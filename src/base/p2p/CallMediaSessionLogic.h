@@ -1,6 +1,6 @@
 #pragma once
 
-#include "libp2p/integration/host/CallMediaDirectService.h"
+#include "base/p2p/CallMediaDirectService.h"
 
 namespace pbr {
 
