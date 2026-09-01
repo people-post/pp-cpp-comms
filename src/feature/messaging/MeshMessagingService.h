@@ -53,10 +53,10 @@ struct ThreadPeerLinkView {
   bool relay_available = false;
 };
 
-class P2pMessagingService : public Module {
+class MeshMessagingService : public Module {
 public:
   /** Amp single entry for chat / history / blob ([A020]); requires `amp_links`. */
-  P2pMessagingService(IThreadStore& store, ContactsStore& contacts, IdentityStore& identity, IRelayClient* relay,
+  MeshMessagingService(IThreadStore& store, ContactsStore& contacts, IdentityStore& identity, IRelayClient* relay,
                       InboxController& inbox, PeerSigningKeyStore& signing_key_store,
                       IPeerSigningKeyResolver& signing_key_resolver, PeerKemKeyStore& kem_key_store,
                       IPeerKemKeyResolver& kem_key_resolver, IPskSessionStore& psk_store,
@@ -153,7 +153,7 @@ public:
   /** D052 — fetch one older-history page when scrolled to top. */
   void ScrollBackfill(const std::string& thread_id, std::function<void(Roe<ChatSyncResult>)> on_complete = {});
   void TailSyncActiveE2eThread();
-  void TickLibp2p();
+  void TickMesh();
   /** Warm connection for an open direct thread (background). */
   void WarmPeerForThread(const std::string& thread_id);
   /** Snapshotted link UX for the open thread (header + soft banner). */

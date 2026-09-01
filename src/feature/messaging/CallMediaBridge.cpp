@@ -1,8 +1,8 @@
-#include "feature/messaging/CallLibp2pMediaBridge.h"
+#include "feature/messaging/CallMediaBridge.h"
 
 #include "base/i18n/LocalizationService.h"
 #include "base/messaging/SfuAttachFanout.h"
-#include "base/p2p/CallMediaFrameCrypto.h"
+#include "base/mesh/CallMediaFrameCrypto.h"
 #include "base/runtime/AppRuntime.h"
 #include "common/Utilities.h"
 
@@ -15,7 +15,7 @@ namespace pbr {
 namespace {
 
 /** Answerer waits for offerer dial; offerer retries can take ~60s — keep chrome aligned. */
-constexpr int64_t kLibp2pConnectTimeoutMs = 75000;
+constexpr int64_t kMeshConnectTimeoutMs = 75000;
 /** Must stay ≤ offerer inbound grace so answerer reverse-dial usually wins first. */
 constexpr int64_t kDialWaitBudgetMs = 12000;
 constexpr int kDialPollMs = 250;
@@ -37,13 +37,13 @@ std::atomic<uint32_t> g_inbound_unmapped_audio_drops{0};
 
 } // namespace
 
-CallLibp2pMediaBridge::CallLibp2pMediaBridge(CallMediaHost& host, CallSessionStore& sessions,
+CallMediaBridge::CallMediaBridge(CallMediaHost& host, CallSessionStore& sessions,
                                              CallMediaKeyStore& media_keys, CallMediaEngine& media,
                                              ICallMediaTransport& direct, IDialRegistry* dial,
                                              ICircuitHopReach* circuit_reach)
     : host_(host), sessions_(sessions), media_keys_(media_keys), media_(media), direct_(direct), dial_(dial),
       circuit_reach_(circuit_reach) {
-  redirectLogger("CallLibp2pMediaBridge");
+  redirectLogger("CallMediaBridge");
 
   direct_.SetInboundHandler([this](CallMediaDirectConnectParams& params, CallMediaDirectCallbacks& cbs) {
     log().info << "Inbound call-media hello call_id=" << params.call_id
@@ -76,12 +76,12 @@ CallLibp2pMediaBridge::CallLibp2pMediaBridge(CallMediaHost& host, CallSessionSto
       log().info << "Inbound call-media hello before media key call_id=" << params.call_id;
     }
     // Prefer call-roster Account ID for PublisherStreamIdForIdentity. Inbound hello's
-    // peer_key is the libp2p PeerId (from remotePeerId); hashing that yields a different
+    // peer_key is the mesh PeerId (from remotePeerId); hashing that yields a different
     // stream_id than SoftMigrate (account:…). Never use P2pPeerIdentityForCall here — with
     // N≥2 remotes it returns an arbitrary peer (dogfood: Moto PeerId → wrong person stream).
     const std::string inbound_peer_id = params.peer_key;
     if (inbound_peer_id.rfind("account:", 0) != 0) {
-      if (auto mapped = host_.P2pRelayIdentityForLibp2pPeerId(params.call_id, inbound_peer_id);
+      if (auto mapped = host_.RelayIdentityForMeshPeerId(params.call_id, inbound_peer_id);
           mapped && mapped->has_value() && !mapped->value().empty()) {
         params.peer_key = mapped->value();
       } else if (!media_peer_identity_.empty() && media_peer_identity_.rfind("account:", 0) == 0) {
@@ -136,7 +136,7 @@ CallLibp2pMediaBridge::CallLibp2pMediaBridge(CallMediaHost& host, CallSessionSto
           log().info << "Ignoring inbound call-media fail after SoftMigrate/SFU call_id=" << call_id
                      << " reason=" << reason;
           direct_.Detach();
-          ClearLibp2pConnectFailed();
+          ClearMeshConnectFailed();
           if (lifecycle_) {
             lifecycle_->Apply(CallLifecycleEvent::DirectConnected, call_id);
           }
@@ -154,7 +154,7 @@ CallLibp2pMediaBridge::CallLibp2pMediaBridge(CallMediaHost& host, CallSessionSto
                      << call_id << " reason=" << reason;
           host_.P2pNoteExpectSfuAttach(call_id);
           direct_.Detach();
-          ClearLibp2pConnectFailed();
+          ClearMeshConnectFailed();
           host_.P2pRequestInboxSync();
           if (lifecycle_) {
             lifecycle_->Apply(CallLifecycleEvent::DirectConnected, call_id);
@@ -163,7 +163,7 @@ CallLibp2pMediaBridge::CallLibp2pMediaBridge(CallMediaHost& host, CallSessionSto
           return;
         }
         log().warning << "Inbound call-media failed call_id=" << call_id << " reason=" << reason;
-        libp2p_connect_failed_ = true;
+        mesh_connect_failed_ = true;
         host_.P2pSetLastMediaError(reason);
         if (lifecycle_) {
           lifecycle_->Apply(CallLifecycleEvent::ConnectFailedEvt, call_id);
@@ -174,17 +174,17 @@ CallLibp2pMediaBridge::CallLibp2pMediaBridge(CallMediaHost& host, CallSessionSto
   });
 }
 
-void CallLibp2pMediaBridge::SetReachDeps(IDialRegistry* dial, ICircuitHopReach* circuit_reach) {
+void CallMediaBridge::SetReachDeps(IDialRegistry* dial, ICircuitHopReach* circuit_reach) {
   dial_ = dial;
   circuit_reach_ = circuit_reach;
 }
 
-void CallLibp2pMediaBridge::SetLifecycle(CallLifecycle* lifecycle) {
+void CallMediaBridge::SetLifecycle(CallLifecycle* lifecycle) {
   lifecycle_ = lifecycle;
 }
 
 
-void CallLibp2pMediaBridge::CommitDirectConnected(const std::string& call_id) {
+void CallMediaBridge::CommitDirectConnected(const std::string& call_id) {
   if (call_id.empty()) {
     return;
   }
@@ -193,14 +193,14 @@ void CallLibp2pMediaBridge::CommitDirectConnected(const std::string& call_id) {
   if (media_.IsActive() && media_.ActiveCallId() == call_id) {
     media_.SetConnectionState("connected");
   }
-  ClearLibp2pConnectFailed();
+  ClearMeshConnectFailed();
   if (lifecycle_) {
     lifecycle_->Apply(CallLifecycleEvent::DirectConnected, call_id);
   }
   host_.P2pNotifyRingChanged();
 }
 
-void CallLibp2pMediaBridge::DeliverInboundDirectMedia(const std::string& call_id, uint8_t channel,
+void CallMediaBridge::DeliverInboundDirectMedia(const std::string& call_id, uint8_t channel,
                                                       const std::vector<uint8_t>& payload) {
   AppRuntime::PostUI([this, call_id, channel, payload]() {
     if (!media_.IsActive() || media_.ActiveCallId() != call_id) {
@@ -214,7 +214,7 @@ void CallLibp2pMediaBridge::DeliverInboundDirectMedia(const std::string& call_id
       std::string account = media_peer_identity_;
       const std::string deferred = inbound_deferred_peer_id_;
       if (account.rfind("account:", 0) != 0 && !deferred.empty()) {
-        if (auto mapped = host_.P2pRelayIdentityForLibp2pPeerId(call_id, deferred);
+        if (auto mapped = host_.RelayIdentityForMeshPeerId(call_id, deferred);
             mapped && mapped->has_value() && !mapped->value().empty()) {
           account = mapped->value();
           media_peer_identity_ = account;
@@ -244,21 +244,21 @@ void CallLibp2pMediaBridge::DeliverInboundDirectMedia(const std::string& call_id
   });
 }
 
-bool CallLibp2pMediaBridge::IsLibp2pConnectFailed() const {
-  return libp2p_connect_failed_;
+bool CallMediaBridge::IsMeshConnectFailed() const {
+  return mesh_connect_failed_;
 }
 
-bool CallLibp2pMediaBridge::Libp2pConnectMissingMic() const {
-  return libp2p_connect_missing_mic_;
+bool CallMediaBridge::MeshConnectMissingMic() const {
+  return mesh_connect_missing_mic_;
 }
 
-void CallLibp2pMediaBridge::ClearLibp2pConnectFailed() {
-  libp2p_connect_failed_ = false;
-  libp2p_connect_missing_mic_ = false;
+void CallMediaBridge::ClearMeshConnectFailed() {
+  mesh_connect_failed_ = false;
+  mesh_connect_missing_mic_ = false;
 }
 
-void CallLibp2pMediaBridge::PollLibp2pConnectHealth() {
-  if (libp2p_connect_failed_ || host_.P2pIsAwaitingSfuRecovery() || !media_.IsActive() || !media_.IsSfuMode()) {
+void CallMediaBridge::PollMeshConnectHealth() {
+  if (mesh_connect_failed_ || host_.P2pIsAwaitingSfuRecovery() || !media_.IsActive() || !media_.IsSfuMode()) {
     return;
   }
   // ConnectOffererWithRetry runs on a worker thread — do not UI-timeout while it is dialing.
@@ -266,7 +266,7 @@ void CallLibp2pMediaBridge::PollLibp2pConnectHealth() {
     return;
   }
   if (media_.IsConnected() && direct_.IsActive()) {
-    ClearLibp2pConnectFailed();
+    ClearMeshConnectFailed();
     return;
   }
   const std::string call_id = media_.ActiveCallId();
@@ -275,7 +275,7 @@ void CallLibp2pMediaBridge::PollLibp2pConnectHealth() {
   }
   // Stream can be up while StartSfu→"connecting" left IsConnected false (chrome stuck).
   if (direct_.IsActive()) {
-    ClearLibp2pConnectFailed();
+    ClearMeshConnectFailed();
     if (media_.IsActive() && !media_.IsConnected()) {
       log().info << "Heal call-media connected from direct stream call_id=" << call_id;
       CommitDirectConnected(call_id);
@@ -290,23 +290,23 @@ void CallLibp2pMediaBridge::PollLibp2pConnectHealth() {
   if (started <= 0) {
     return;
   }
-  if (util::NowUnixMs() - started < kLibp2pConnectTimeoutMs) {
+  if (util::NowUnixMs() - started < kMeshConnectTimeoutMs) {
     return;
   }
-  log().warning << "Libp2p connect timeout call_id=" << call_id;
-  libp2p_connect_failed_ = true;
-  libp2p_connect_missing_mic_ = !media_.HasLocalCapture();
+  log().warning << "Mesh connect timeout call_id=" << call_id;
+  mesh_connect_failed_ = true;
+  mesh_connect_missing_mic_ = !media_.HasLocalCapture();
   if (lifecycle_) {
     lifecycle_->Apply(CallLifecycleEvent::ConnectFailedEvt, call_id);
   }
   host_.P2pNotifyRingChanged();
 }
 
-bool CallLibp2pMediaBridge::ShouldUseLibp2pForPeer(const std::string& /*peer_identity*/) const {
+bool CallMediaBridge::ShouldUseMeshForPeer(const std::string& /*peer_identity*/) const {
   return dial_ != nullptr;
 }
 
-Roe<void> CallLibp2pMediaBridge::EnsurePeerReachableOnIo(const std::string& peer_identity,
+Roe<void> CallMediaBridge::EnsurePeerReachableOnIo(const std::string& peer_identity,
                                                         const uint64_t connect_gen) {
   if (!dial_) {
     return Error("dial registry not available");
@@ -354,7 +354,7 @@ Roe<void> CallLibp2pMediaBridge::EnsurePeerReachableOnIo(const std::string& peer
   return last_error;
 }
 
-Roe<void> CallLibp2pMediaBridge::ConnectOffererWithRetry(const CallMediaDirectConnectParams& params,
+Roe<void> CallMediaBridge::ConnectOffererWithRetry(const CallMediaDirectConnectParams& params,
                                                          const CallMediaDirectCallbacks& cbs) {
   const uint64_t gen = connect_generation_.load(std::memory_order_acquire);
   if (direct_.IsActive()) {
@@ -440,7 +440,7 @@ Roe<void> CallLibp2pMediaBridge::ConnectOffererWithRetry(const CallMediaDirectCo
   return last_error;
 }
 
-Roe<ByteVector> CallLibp2pMediaBridge::LoadActiveMediaKey(const std::string& call_id) const {
+Roe<ByteVector> CallMediaBridge::LoadActiveMediaKey(const std::string& call_id) const {
   auto session = sessions_.LoadSession(call_id);
   if (!session || !session->has_value()) {
     return Error("call session not found");
@@ -455,7 +455,7 @@ Roe<ByteVector> CallLibp2pMediaBridge::LoadActiveMediaKey(const std::string& cal
   return **key;
 }
 
-Roe<void> CallLibp2pMediaBridge::BeginSession(const std::string& call_id, const std::string& peer_identity,
+Roe<void> CallMediaBridge::BeginSession(const std::string& call_id, const std::string& peer_identity,
                                               bool offerer) {
   auto key = LoadActiveMediaKey(call_id);
   if (!key) {
@@ -475,7 +475,7 @@ Roe<void> CallLibp2pMediaBridge::BeginSession(const std::string& call_id, const 
     inbound_remote_stream_.store(stream, std::memory_order_release);
   }
   audio_seq_.store(0);
-  ClearLibp2pConnectFailed();
+  ClearMeshConnectFailed();
   if (!offerer) {
     pending_answerer_call_id_.clear();
     pending_answerer_peer_.clear();
@@ -501,7 +501,7 @@ Roe<void> CallLibp2pMediaBridge::BeginSession(const std::string& call_id, const 
 
   media_.SetOnStateChanged([this](const std::string& state) {
     if (state == "connected") {
-      ClearLibp2pConnectFailed();
+      ClearMeshConnectFailed();
       host_.P2pNotifyRingChanged();
       return;
     }
@@ -584,7 +584,7 @@ Roe<void> CallLibp2pMediaBridge::BeginSession(const std::string& call_id, const 
         log().info << "Ignoring call-media fail after SoftMigrate/SFU call_id=" << captured_call_id
                    << " reason=" << reason;
         direct_.Detach();
-        ClearLibp2pConnectFailed();
+        ClearMeshConnectFailed();
         if (lifecycle_) {
           lifecycle_->Apply(CallLifecycleEvent::DirectConnected, captured_call_id);
         }
@@ -602,7 +602,7 @@ Roe<void> CallLibp2pMediaBridge::BeginSession(const std::string& call_id, const 
                    << " reason=" << reason;
         host_.P2pNoteExpectSfuAttach(captured_call_id);
         direct_.Detach();
-        ClearLibp2pConnectFailed();
+        ClearMeshConnectFailed();
         host_.P2pRequestInboxSync();
         if (lifecycle_) {
           lifecycle_->Apply(CallLifecycleEvent::DirectConnected, captured_call_id);
@@ -611,7 +611,7 @@ Roe<void> CallLibp2pMediaBridge::BeginSession(const std::string& call_id, const 
         return;
       }
       log().warning << "Call-media failed call_id=" << captured_call_id << " reason=" << reason;
-      libp2p_connect_failed_ = true;
+      mesh_connect_failed_ = true;
       host_.P2pSetLastMediaError(reason);
       if (lifecycle_) {
         lifecycle_->Apply(CallLifecycleEvent::ConnectFailedEvt, captured_call_id);
@@ -689,7 +689,7 @@ Roe<void> CallLibp2pMediaBridge::BeginSession(const std::string& call_id, const 
       if (!connected) {
         log().warning << "Call-media give up call_id=" << call_id << " role=" << role
                       << " err=" << connected.error().message;
-        libp2p_connect_failed_ = true;
+        mesh_connect_failed_ = true;
         host_.P2pSetLastMediaError(connected.error().message);
         if (lifecycle_) {
           lifecycle_->Apply(CallLifecycleEvent::ConnectFailedEvt, call_id);
@@ -699,22 +699,22 @@ Roe<void> CallLibp2pMediaBridge::BeginSession(const std::string& call_id, const 
     });
   });
 
-  libp2p_connect_missing_mic_ = false;
+  mesh_connect_missing_mic_ = false;
   host_.P2pNotifyRingChanged();
   return {};
 }
 
-Roe<void> CallLibp2pMediaBridge::StartMediaAsOfferer(const std::string& call_id,
+Roe<void> CallMediaBridge::StartMediaAsOfferer(const std::string& call_id,
                                                      const std::string& peer_identity) {
   return BeginSession(call_id, peer_identity, true);
 }
 
-Roe<void> CallLibp2pMediaBridge::StartMediaAsAnswerer(const std::string& call_id,
+Roe<void> CallMediaBridge::StartMediaAsAnswerer(const std::string& call_id,
                                                       const std::string& peer_identity) {
   return BeginSession(call_id, peer_identity, false);
 }
 
-void CallLibp2pMediaBridge::ScheduleStartMediaAsOfferer(const std::string& call_id,
+void CallMediaBridge::ScheduleStartMediaAsOfferer(const std::string& call_id,
                                                         const std::string& peer_identity) {
   // Mark before UI hop so CallController orphan auto-Leave cannot race CallAccept→Active.
   media_attempted_calls_.insert(call_id);
@@ -741,7 +741,7 @@ void CallLibp2pMediaBridge::ScheduleStartMediaAsOfferer(const std::string& call_
   });
 }
 
-void CallLibp2pMediaBridge::ScheduleStartMediaAsAnswerer(const std::string& call_id,
+void CallMediaBridge::ScheduleStartMediaAsAnswerer(const std::string& call_id,
                                                          const std::string& peer_identity) {
   media_attempted_calls_.insert(call_id);
   AppRuntime::PostUI([this, call_id, peer_identity]() {
@@ -791,7 +791,7 @@ void CallLibp2pMediaBridge::ScheduleStartMediaAsAnswerer(const std::string& call
           const std::string err = Tr("call.error.media_key_timeout");
           log().warning << "Deferred MediaKey wait exhausted call_id=" << call_id
                         << " — ConnectFailed";
-          libp2p_connect_failed_ = true;
+          mesh_connect_failed_ = true;
           host_.P2pSetLastMediaError(err);
           if (lifecycle_) {
             lifecycle_->Apply(CallLifecycleEvent::ConnectFailedEvt, call_id);
@@ -809,7 +809,7 @@ void CallLibp2pMediaBridge::ScheduleStartMediaAsAnswerer(const std::string& call
   });
 }
 
-void CallLibp2pMediaBridge::OnMediaKeyReady(const std::string& call_id) {
+void CallMediaBridge::OnMediaKeyReady(const std::string& call_id) {
   if (call_id.empty()) {
     return;
   }
@@ -840,7 +840,7 @@ void CallLibp2pMediaBridge::OnMediaKeyReady(const std::string& call_id) {
   });
 }
 
-void CallLibp2pMediaBridge::StopLibp2pMedia(const std::string& call_id) {
+void CallMediaBridge::StopMeshMedia(const std::string& call_id) {
   // Abort any Connect worker before Detach — LeaveCall can run while Connect is mid-dial.
   // Do not clear connect_worker_inflight_ here — only the worker clears it (shutdown waits).
   connect_generation_.fetch_add(1, std::memory_order_acq_rel);
@@ -856,7 +856,7 @@ void CallLibp2pMediaBridge::StopLibp2pMedia(const std::string& call_id) {
   direct_.Detach();
   media_peer_identity_.clear();
   media_call_id_.clear();
-  ClearLibp2pConnectFailed();
+  ClearMeshConnectFailed();
   media_attempted_calls_.erase(call_id);
 
   // CallMediaEngine::Stop tears down SDL capture — UI thread only (CALLS.md).
@@ -872,7 +872,7 @@ void CallLibp2pMediaBridge::StopLibp2pMedia(const std::string& call_id) {
   }
 }
 
-void CallLibp2pMediaBridge::ReleaseDirectTransport() {
+void CallMediaBridge::ReleaseDirectTransport() {
   // SoftMigrate: drop 1:1 transport; keep CallMediaEngine capture feeding media_relay.
   connect_generation_.fetch_add(1, std::memory_order_acq_rel);
   const std::string peer = media_peer_identity_;
@@ -887,14 +887,14 @@ void CallLibp2pMediaBridge::ReleaseDirectTransport() {
   // Do not ClearRemoteAudioTracks here — SoftMigrate+2s would wipe live media_relay tracks
   // that already replaced 1:1 (dogfood: streams look healthy then Moto silent on PreferLocal).
   // 1:1 on_audio is already ignored once P2pIsSfuAttached(); stream_id==1 is dropped in engine.
-  ClearLibp2pConnectFailed();
+  ClearMeshConnectFailed();
   if (lifecycle_ && media_.IsActive() && media_.IsSfuMode()) {
     lifecycle_->Apply(CallLifecycleEvent::DirectConnected, media_.ActiveCallId());
   }
   host_.P2pNotifyRingChanged();
 }
 
-void CallLibp2pMediaBridge::NotePeerIdRelayMapping(const std::string& peer_id,
+void CallMediaBridge::NotePeerIdRelayMapping(const std::string& peer_id,
                                                    const std::string& relay_identity) {
   if (peer_id.empty() || relay_identity.rfind("account:", 0) != 0) {
     return;
@@ -909,7 +909,7 @@ void CallLibp2pMediaBridge::NotePeerIdRelayMapping(const std::string& peer_id,
              << " peer_id=" << peer_id << " account=" << relay_identity;
 }
 
-void CallLibp2pMediaBridge::PrepareForTeardown(int timeout_ms) {
+void CallMediaBridge::PrepareForTeardown(int timeout_ms) {
   stopping_.store(true, std::memory_order_release);
   connect_generation_.fetch_add(1, std::memory_order_acq_rel);
   const std::string peer = media_peer_identity_;
@@ -925,7 +925,7 @@ void CallLibp2pMediaBridge::PrepareForTeardown(int timeout_ms) {
   direct_.Detach();
   media_peer_identity_.clear();
   media_call_id_.clear();
-  ClearLibp2pConnectFailed();
+  ClearMeshConnectFailed();
 
   const auto deadline =
       std::chrono::steady_clock::now() + std::chrono::milliseconds(std::max(0, timeout_ms));
@@ -961,7 +961,7 @@ void CallLibp2pMediaBridge::PrepareForTeardown(int timeout_ms) {
   }
 }
 
-Roe<void> CallLibp2pMediaBridge::RetryLibp2pMedia(const std::string& call_id) {
+Roe<void> CallMediaBridge::RetryMeshMedia(const std::string& call_id) {
   if (call_id.empty()) {
     return Error("call_id required");
   }
@@ -978,7 +978,7 @@ Roe<void> CallLibp2pMediaBridge::RetryLibp2pMedia(const std::string& call_id) {
   if (peer.empty()) {
     return Error("No peer for call retry");
   }
-  ClearLibp2pConnectFailed();
+  ClearMeshConnectFailed();
   if (dial_) {
     dial_->ClearCallMediaCircuitHop(peer);
     dial_->ClearDialBackoff(peer);
@@ -990,11 +990,11 @@ Roe<void> CallLibp2pMediaBridge::RetryLibp2pMedia(const std::string& call_id) {
   return BeginSession(call_id, peer, true);
 }
 
-void CallLibp2pMediaBridge::NoteMediaAttempted(const std::string& call_id) {
+void CallMediaBridge::NoteMediaAttempted(const std::string& call_id) {
   media_attempted_calls_.insert(call_id);
 }
 
-bool CallLibp2pMediaBridge::MediaAttempted(const std::string& call_id) const {
+bool CallMediaBridge::MediaAttempted(const std::string& call_id) const {
   return media_attempted_calls_.count(call_id) > 0;
 }
 

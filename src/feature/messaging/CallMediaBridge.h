@@ -6,7 +6,7 @@
 #include "feature/messaging/CallLifecycle.h"
 #include "feature/messaging/CallMediaHost.h"
 #include "feature/messaging/CallTopologyRelayDeps.h"
-#include "base/p2p/ICallMediaTransport.h"
+#include "base/mesh/ICallMediaTransport.h"
 
 #include "common/Module.h"
 
@@ -20,23 +20,23 @@ namespace pbr {
 
 /**
  * 1:1 call media (m1 / V026). Uses CallMediaEngine SFU-mode capture/playback
- * with Opus frames over ICallMediaTransport (libp2p or Amp; [A020]).
+ * with Opus frames over ICallMediaTransport (Amp; [A020]).
  */
-class CallLibp2pMediaBridge : public Module {
+class CallMediaBridge : public Module {
 public:
-  CallLibp2pMediaBridge(CallMediaHost& host, CallSessionStore& sessions, CallMediaKeyStore& media_keys,
+  CallMediaBridge(CallMediaHost& host, CallSessionStore& sessions, CallMediaKeyStore& media_keys,
                         CallMediaEngine& media, ICallMediaTransport& direct, IDialRegistry* dial,
                         ICircuitHopReach* circuit_reach);
 
-  bool IsLibp2pConnectFailed() const;
-  bool Libp2pConnectMissingMic() const;
-  void ClearLibp2pConnectFailed();
-  void PollLibp2pConnectHealth();
+  bool IsMeshConnectFailed() const;
+  bool MeshConnectMissingMic() const;
+  void ClearMeshConnectFailed();
+  void PollMeshConnectHealth();
 
-  /** True when libp2p call-media path is available (direct or circuit-brokered). */
-  bool ShouldUseLibp2pForPeer(const std::string& peer_identity) const;
+  /** True when mesh call-media path is available (direct or circuit-brokered). */
+  bool ShouldUseMeshForPeer(const std::string& peer_identity) const;
 
-  Roe<void> RetryLibp2pMedia(const std::string& call_id);
+  Roe<void> RetryMeshMedia(const std::string& call_id);
 
   Roe<void> StartMediaAsOfferer(const std::string& call_id, const std::string& peer_identity);
   Roe<void> StartMediaAsAnswerer(const std::string& call_id, const std::string& peer_identity);
@@ -46,7 +46,7 @@ public:
   /** Answerer media waits for CallMediaKey (V015 epoch-1-on-accept); kick Start when key lands. */
   void OnMediaKeyReady(const std::string& call_id);
 
-  void StopLibp2pMedia(const std::string& call_id);
+  void StopMeshMedia(const std::string& call_id);
 
   /**
    * SoftMigrate: close 1:1 call-media stream without CallMediaEngine::Stop so SFU capture continues.
@@ -61,11 +61,11 @@ public:
 
   /**
    * Abort in-flight Connect and wait until the worker exits (or timeout).
-   * Must run before destroying this bridge / CallMediaDirectService / libp2p host.
+   * Must run before destroying this bridge / CallMediaDirectService / mesh host.
    */
   void PrepareForTeardown(int timeout_ms = 2000);
 
-  /** True after PrepareForTeardown / StopLibp2pMedia — inbound hello wait must exit. */
+  /** True after PrepareForTeardown / StopMeshMedia — inbound hello wait must exit. */
   bool IsStopping() const { return stopping_.load(std::memory_order_acquire); }
 
   void NoteMediaAttempted(const std::string& call_id);
@@ -102,11 +102,11 @@ private:
   std::string pending_answerer_peer_;
   /** Inbound hello PeerId while stream_id deferred (non-contact / pre-Accept). */
   std::string inbound_deferred_peer_id_;
-  bool libp2p_connect_failed_ = false;
-  bool libp2p_connect_missing_mic_ = false;
+  bool mesh_connect_failed_ = false;
+  bool mesh_connect_missing_mic_ = false;
   /** Connect worker runs on Normal (not Critical) so hello/inbound are not starved. */
   std::atomic<bool> connect_worker_inflight_{false};
-  /** Bumped in StopLibp2pMedia so in-flight Connect workers abort instead of racing Detach/Stop. */
+  /** Bumped in StopMeshMedia so in-flight Connect workers abort instead of racing Detach/Stop. */
   std::atomic<uint64_t> connect_generation_{0};
   std::atomic<bool> stopping_{false};
   std::unordered_set<std::string> media_attempted_calls_;

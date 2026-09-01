@@ -1,8 +1,8 @@
-#include "base/p2p/AmpCircuitHopRegistry.h"
-#include "base/p2p/CallMediaLegCoordinator.h"
-#include "base/p2p/CircuitTunnelCoordinator.h"
+#include "base/mesh/AmpCircuitHopRegistry.h"
+#include "base/mesh/CallMediaLegCoordinator.h"
+#include "base/mesh/CircuitTunnelCoordinator.h"
 #include "amp/link/Types.h"
-#include "base/p2p/tests/support/mesh_triple_harness.h"
+#include "base/mesh/tests/support/mesh_triple_harness.h"
 
 #include <gtest/gtest.h>
 #include <sodium.h>

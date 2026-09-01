@@ -1,12 +1,12 @@
-#include "base/p2p/CallMediaLegCoordinator.h"
+#include "base/mesh/CallMediaLegCoordinator.h"
 
-#include "base/p2p/ProductChannelPolicies.h"
+#include "base/mesh/ProductChannelPolicies.h"
 #include "amp/L3/ChannelSession.h"
 #include "amp/link/PeerLink.h"
-#include "base/p2p/CallMediaBundleLogic.h"
-#include "base/p2p/CallMediaFrameCrypto.h"
-#include "base/p2p/CallMediaSessionLogic.h"
-#include "base/p2p/LengthPrefixedCodec.h"
+#include "base/mesh/CallMediaBundleLogic.h"
+#include "base/mesh/CallMediaFrameCrypto.h"
+#include "base/mesh/CallMediaSessionLogic.h"
+#include "base/mesh/LengthPrefixedCodec.h"
 
 #include "common/ValueJson.h"
 
