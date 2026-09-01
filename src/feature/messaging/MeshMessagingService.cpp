@@ -5,7 +5,7 @@
 #include "feature/messaging/AmpChatBlobService.h"
 #include "feature/messaging/AmpChatHistoryService.h"
 #include "feature/messaging/AmpDirectChatService.h"
-#include "feature/messaging/P2pMessagingService.h"
+#include "feature/messaging/MeshMessagingService.h"
 #include "feature/messaging/PublicPskLockCoordinator.h"
 
 #include "base/crypto/AutoKeyEstablishment.h"
@@ -109,7 +109,7 @@ DirectChatTarget InboundTargetFromEnvelope(const RelayEnvelope& envelope) {
 
 } // namespace
 
-P2pMessagingService::P2pMessagingService(IThreadStore& store, ContactsStore& contacts, IdentityStore& identity,
+MeshMessagingService::MeshMessagingService(IThreadStore& store, ContactsStore& contacts, IdentityStore& identity,
                                          IRelayClient* relay, InboxController& inbox,
                                          PeerSigningKeyStore& signing_key_store,
                                          IPeerSigningKeyResolver& signing_key_resolver, PeerKemKeyStore& kem_key_store,
@@ -121,7 +121,7 @@ P2pMessagingService::P2pMessagingService(IThreadStore& store, ContactsStore& con
       signing_key_store_(signing_key_store), signing_key_resolver_(signing_key_resolver), kem_key_store_(kem_key_store),
       kem_key_resolver_(kem_key_resolver), psk_store_(psk_store), group_roster_(group_roster), amp_links_(amp_links),
       epoch_coordinator_(store), psk_coordinator_(store, psk_store), public_lock_(store, psk_store) {
-  redirectLogger("P2pMessagingService");
+  redirectLogger("MeshMessagingService");
   receive_pipeline_ =
       std::make_unique<RelayReceivePipeline>(store_, signing_key_resolver_, psk_store_, identity_, group_roster_,
                                              invite_gate);
@@ -157,7 +157,7 @@ P2pMessagingService::P2pMessagingService(IThreadStore& store, ContactsStore& con
   });
 }
 
-void P2pMessagingService::RegisterPeerSigningKey(const std::string& peer_identity_kind,
+void MeshMessagingService::RegisterPeerSigningKey(const std::string& peer_identity_kind,
                                                const std::string& peer_identity_value,
                                                const std::string& signing_public_key_b64, const std::string& source) {
   PeerSigningKeyRecord record;
@@ -166,7 +166,7 @@ void P2pMessagingService::RegisterPeerSigningKey(const std::string& peer_identit
   signing_key_store_.Put(peer_identity_kind, peer_identity_value, std::move(record));
 }
 
-void P2pMessagingService::RegisterPeerKemKey(const std::string& peer_identity_kind,
+void MeshMessagingService::RegisterPeerKemKey(const std::string& peer_identity_kind,
                                            const std::string& peer_identity_value,
                                            const std::string& kem_public_key_b64, const std::string& source) {
   PeerKemKeyRecord record;
@@ -175,12 +175,12 @@ void P2pMessagingService::RegisterPeerKemKey(const std::string& peer_identity_ki
   kem_key_store_.Put(peer_identity_kind, peer_identity_value, std::move(record));
 }
 
-void P2pMessagingService::RegisterMockPeerKeyForReply(const std::string& peer_identity_value) {
+void MeshMessagingService::RegisterMockPeerKeyForReply(const std::string& peer_identity_value) {
   RegisterPeerSigningKey(ContactIdKindToString(ContactIdKind::Account), peer_identity_value,
                          kMockPeerSigningPublicKeyB64, "mock_relay");
 }
 
-void P2pMessagingService::SetRelayClient(IRelayClient* relay) {
+void MeshMessagingService::SetRelayClient(IRelayClient* relay) {
   relay_ = relay;
   relay_cursor_.clear();
   poll_pending_ = false;
@@ -200,40 +200,40 @@ void P2pMessagingService::SetRelayClient(IRelayClient* relay) {
   TailSyncActiveE2eThread();
 }
 
-void P2pMessagingService::SetInitiationBillingStore(InitiationBillingStore* store) {
+void MeshMessagingService::SetInitiationBillingStore(InitiationBillingStore* store) {
   initiation_billing_ = store;
   if (receive_pipeline_) {
     receive_pipeline_->SetInitiationBillingStore(store);
   }
 }
 
-void P2pMessagingService::SetCallSessionManager(CallSessionManager* calls) {
+void MeshMessagingService::SetCallSessionManager(CallSessionManager* calls) {
   call_sessions_ = calls;
   if (receive_pipeline_) {
     receive_pipeline_->SetCallSessionManager(calls);
   }
 }
 
-void P2pMessagingService::SetGroupMembership(GroupMembershipService* groups) {
+void MeshMessagingService::SetGroupMembership(GroupMembershipService* groups) {
   groups_ = groups;
 }
 
-void P2pMessagingService::SetProfileDataDir(std::string profile_data_dir) {
+void MeshMessagingService::SetProfileDataDir(std::string profile_data_dir) {
   profile_data_dir_ = std::move(profile_data_dir);
   if (peer_blob_) {
     peer_blob_->SetProfileDataDir(profile_data_dir_);
   }
 }
 
-IChatBlobPeerClient* P2pMessagingService::PeerBlobClient() const {
+IChatBlobPeerClient* MeshMessagingService::PeerBlobClient() const {
   return peer_blob_.get();
 }
 
-IChatBlobPeerService* P2pMessagingService::PeerBlobService() const {
+IChatBlobPeerService* MeshMessagingService::PeerBlobService() const {
   return peer_blob_.get();
 }
 
-void P2pMessagingService::LoadPersistedRelayCursor(const std::string& relay_user_id) {
+void MeshMessagingService::LoadPersistedRelayCursor(const std::string& relay_user_id) {
   if (profile_data_dir_.empty()) {
     return;
   }
@@ -243,14 +243,14 @@ void P2pMessagingService::LoadPersistedRelayCursor(const std::string& relay_user
   }
 }
 
-void P2pMessagingService::PersistRelayCursor(const std::string& relay_user_id) {
+void MeshMessagingService::PersistRelayCursor(const std::string& relay_user_id) {
   if (profile_data_dir_.empty() || relay_cursor_.empty()) {
     return;
   }
   SaveRelayInboxCursor(profile_data_dir_, relay_user_id, relay_cursor_);
 }
 
-void P2pMessagingService::RegisterPeerDirectEndpoint(const std::string& peer_relay_user_id,
+void MeshMessagingService::RegisterPeerDirectEndpoint(const std::string& peer_relay_user_id,
                                                      const std::string& multiaddr) {
   const bool is_adp = static_cast<bool>(pp::amp::ParseAdpMultiaddr(multiaddr));
   if (amp_links_ && is_adp) {
@@ -262,7 +262,7 @@ void P2pMessagingService::RegisterPeerDirectEndpoint(const std::string& peer_rel
   }
 }
 
-void P2pMessagingService::RegisterContactDirectEndpoints(const Contact& contact) {
+void MeshMessagingService::RegisterContactDirectEndpoints(const Contact& contact) {
   const DirectChatTarget target = DirectChatTargetFromContact(contact, ThreadChannel::E2ePublic);
   if (target.peer_identity_value.empty()) {
     return;
@@ -296,12 +296,12 @@ void P2pMessagingService::RegisterContactDirectEndpoints(const Contact& contact)
   }
 }
 
-void P2pMessagingService::SetPeerRouteSources(DirectoryShadowCache* shadows, IDirectoryClient* directory) {
+void MeshMessagingService::SetPeerRouteSources(DirectoryShadowCache* shadows, IDirectoryClient* directory) {
   directory_shadows_ = shadows;
   directory_ = directory;
 }
 
-void P2pMessagingService::NoteAccountRelayRoute(const std::string& account_id,
+void MeshMessagingService::NoteAccountRelayRoute(const std::string& account_id,
                                                 const std::string& relay_user_id) {
   if (!IsAccountIdentityValue(account_id) || !IsRelayUserIdValue(relay_user_id)) {
     return;
@@ -320,7 +320,7 @@ void P2pMessagingService::NoteAccountRelayRoute(const std::string& account_id,
   }
 }
 
-void P2pMessagingService::RememberRouteFromEnvelope(const RelayEnvelope& envelope) {
+void MeshMessagingService::RememberRouteFromEnvelope(const RelayEnvelope& envelope) {
   NoteAccountRelayRoute(envelope.sender_contact_id, envelope.sender_relay_id);
 }
 
@@ -340,7 +340,7 @@ void MaybePublishMemberJoinedAfterIngest(GroupMembershipService* groups, const R
 
 } // namespace
 
-void P2pMessagingService::MaybeSurfaceReceiveFailure(const RelayReceiveOutcome& outcome) {
+void MeshMessagingService::MaybeSurfaceReceiveFailure(const RelayReceiveOutcome& outcome) {
   if (!outcome.receive_failure_notice || outcome.receive_failure_notice->empty()) {
     return;
   }
@@ -407,7 +407,7 @@ void P2pMessagingService::MaybeSurfaceReceiveFailure(const RelayReceiveOutcome& 
   }
 }
 
-void P2pMessagingService::HandleDirectInbound(RelayEnvelope envelope) {
+void MeshMessagingService::HandleDirectInbound(RelayEnvelope envelope) {
   RememberRouteFromEnvelope(envelope);
   auto identity = identity_.Get();
   if (!identity) {
@@ -438,11 +438,11 @@ void P2pMessagingService::HandleDirectInbound(RelayEnvelope envelope) {
   }
 }
 
-void P2pMessagingService::TickLibp2p() {
+void MeshMessagingService::TickMesh() {
   // Amp mesh pump is MeshHost::Tick via MessagingHub; no PeerSessionManager.
 }
 
-void P2pMessagingService::WarmPeerForThread(const std::string& thread_id) {
+void MeshMessagingService::WarmPeerForThread(const std::string& thread_id) {
   if (!amp_links_) {
     return;
   }
@@ -467,7 +467,7 @@ void P2pMessagingService::WarmPeerForThread(const std::string& thread_id) {
   }
 }
 
-ThreadPeerLinkView P2pMessagingService::GetThreadPeerLink(const std::string& thread_id) const {
+ThreadPeerLinkView MeshMessagingService::GetThreadPeerLink(const std::string& thread_id) const {
   ThreadPeerLinkView view;
   auto thread = store_.GetThread(thread_id);
   if (!thread || !*thread || (*thread)->kind != ThreadKind::Direct) {
@@ -572,7 +572,7 @@ ThreadPeerLinkView P2pMessagingService::GetThreadPeerLink(const std::string& thr
   return view;
 }
 
-void P2pMessagingService::RetryPeerDial(const std::string& thread_id) {
+void MeshMessagingService::RetryPeerDial(const std::string& thread_id) {
   if (!amp_links_) {
     return;
   }
@@ -597,7 +597,7 @@ void P2pMessagingService::RetryPeerDial(const std::string& thread_id) {
   }
 }
 
-bool P2pMessagingService::IsE2ePrivateThread(const std::string& thread_id) const {
+bool MeshMessagingService::IsE2ePrivateThread(const std::string& thread_id) const {
   auto thread = store_.GetThread(thread_id);
   if (!thread || !*thread) {
     return false;
@@ -605,11 +605,11 @@ bool P2pMessagingService::IsE2ePrivateThread(const std::string& thread_id) const
   return (*thread)->kind == ThreadKind::Direct && (*thread)->channel == ThreadChannel::E2e;
 }
 
-bool P2pMessagingService::IsThreadCompromised(const std::string& thread_id) const {
+bool MeshMessagingService::IsThreadCompromised(const std::string& thread_id) const {
   return IsE2ePrivateThread(thread_id) && IsE2eThreadCompromised(store_, thread_id);
 }
 
-bool P2pMessagingService::IsPskReadyToSend(const std::string& thread_id) const {
+bool MeshMessagingService::IsPskReadyToSend(const std::string& thread_id) const {
   if (!IsE2ePrivateThread(thread_id)) {
     return true;
   }
@@ -617,7 +617,7 @@ bool P2pMessagingService::IsPskReadyToSend(const std::string& thread_id) const {
   return status && status->has_psk && status->verified;
 }
 
-bool P2pMessagingService::HasActiveLocalCall() const {
+bool MeshMessagingService::HasActiveLocalCall() const {
   if (!call_sessions_) {
     return false;
   }
@@ -625,7 +625,7 @@ bool P2pMessagingService::HasActiveLocalCall() const {
   return active && active->has_value();
 }
 
-Roe<void> P2pMessagingService::MaybeSendPublicAutoRekey(const std::string& thread_id) {
+Roe<void> MeshMessagingService::MaybeSendPublicAutoRekey(const std::string& thread_id) {
   if (HasActiveLocalCall()) {
     return {};
   }
@@ -643,7 +643,7 @@ Roe<void> P2pMessagingService::MaybeSendPublicAutoRekey(const std::string& threa
   return {};
 }
 
-Roe<ThreadMessage> P2pMessagingService::SendPublicPskRotate(const std::string& thread_id,
+Roe<ThreadMessage> MeshMessagingService::SendPublicPskRotate(const std::string& thread_id,
                                                            const PublicPskRotateKind kind) {
   if (HasActiveLocalCall()) {
     return Error("Finish the call first");
@@ -697,7 +697,7 @@ Roe<ThreadMessage> P2pMessagingService::SendPublicPskRotate(const std::string& t
   return sent;
 }
 
-Roe<void> P2pMessagingService::LockPublicThreadToThisDevice(const std::string& thread_id) {
+Roe<void> MeshMessagingService::LockPublicThreadToThisDevice(const std::string& thread_id) {
   auto sent = SendPublicPskRotate(thread_id, PublicPskRotateKind::Lock);
   if (!sent) {
     return sent.error();
@@ -705,11 +705,11 @@ Roe<void> P2pMessagingService::LockPublicThreadToThisDevice(const std::string& t
   return {};
 }
 
-Roe<PublicKeyScope> P2pMessagingService::GetPublicKeyScope(const std::string& thread_id) const {
+Roe<PublicKeyScope> MeshMessagingService::GetPublicKeyScope(const std::string& thread_id) const {
   return public_lock_.GetKeyScope(thread_id);
 }
 
-Roe<bool> P2pMessagingService::CanLockPublicToThisDevice(const std::string& thread_id) const {
+Roe<bool> MeshMessagingService::CanLockPublicToThisDevice(const std::string& thread_id) const {
   if (!support_account_id_.empty()) {
     auto thread = store_.GetThread(thread_id);
     if (thread && *thread && (*thread)->peer_identity_value == support_account_id_) {
@@ -719,18 +719,18 @@ Roe<bool> P2pMessagingService::CanLockPublicToThisDevice(const std::string& thre
   return public_lock_.CanLockToThisDevice(thread_id);
 }
 
-void P2pMessagingService::SetSupportAccountId(std::string account_id) {
+void MeshMessagingService::SetSupportAccountId(std::string account_id) {
   support_account_id_ = std::move(account_id);
 }
 
-void P2pMessagingService::PurgeRetryQueueForThread(const std::string& thread_id) {
+void MeshMessagingService::PurgeRetryQueueForThread(const std::string& thread_id) {
   std::lock_guard lock(retry_mutex_);
   retry_queue_.erase(std::remove_if(retry_queue_.begin(), retry_queue_.end(),
                                      [&](const PendingRelaySend& item) { return item.thread_id == thread_id; }),
                      retry_queue_.end());
 }
 
-Roe<uint32_t> P2pMessagingService::StartNewSecureChat(const std::string& thread_id) {
+Roe<uint32_t> MeshMessagingService::StartNewSecureChat(const std::string& thread_id) {
   if (!IsE2ePrivateThread(thread_id)) {
     return Error("Not a private E2E thread");
   }
@@ -745,7 +745,7 @@ Roe<uint32_t> P2pMessagingService::StartNewSecureChat(const std::string& thread_
   return *new_epoch;
 }
 
-Roe<void> P2pMessagingService::PauseIntegrityOnly(const std::string& thread_id) {
+Roe<void> MeshMessagingService::PauseIntegrityOnly(const std::string& thread_id) {
   if (!IsE2ePrivateThread(thread_id)) {
     return Error("Not a private E2E thread");
   }
@@ -753,7 +753,7 @@ Roe<void> P2pMessagingService::PauseIntegrityOnly(const std::string& thread_id) 
   return epoch_coordinator_.PauseOnly(thread_id);
 }
 
-Roe<std::string> P2pMessagingService::RotatePskAndExportBundle(const std::string& thread_id) {
+Roe<std::string> MeshMessagingService::RotatePskAndExportBundle(const std::string& thread_id) {
   if (!IsE2ePrivateThread(thread_id)) {
     return Error("Not a private E2E thread");
   }
@@ -768,41 +768,41 @@ Roe<std::string> P2pMessagingService::RotatePskAndExportBundle(const std::string
   return bundle;
 }
 
-Roe<PskSessionStatus> P2pMessagingService::GetPskStatus(const std::string& thread_id) const {
+Roe<PskSessionStatus> MeshMessagingService::GetPskStatus(const std::string& thread_id) const {
   return psk_coordinator_.GetStatus(thread_id);
 }
 
-Roe<PskExportView> P2pMessagingService::EnsurePskGenerated(const std::string& thread_id) {
+Roe<PskExportView> MeshMessagingService::EnsurePskGenerated(const std::string& thread_id) {
   return psk_coordinator_.EnsureGenerated(thread_id);
 }
 
-Roe<PskExportView> P2pMessagingService::GetPskExportView(const std::string& thread_id) const {
+Roe<PskExportView> MeshMessagingService::GetPskExportView(const std::string& thread_id) const {
   return psk_coordinator_.GetExportView(thread_id);
 }
 
-Roe<std::string> P2pMessagingService::ExportPskBundleJson(const std::string& thread_id) const {
+Roe<std::string> MeshMessagingService::ExportPskBundleJson(const std::string& thread_id) const {
   return psk_coordinator_.ExportBundleJson(thread_id);
 }
 
-Roe<void> P2pMessagingService::ImportPskRawBase64(const std::string& thread_id, const std::string& raw_b64) {
+Roe<void> MeshMessagingService::ImportPskRawBase64(const std::string& thread_id, const std::string& raw_b64) {
   return psk_coordinator_.ImportRawBase64(thread_id, raw_b64);
 }
 
-Roe<void> P2pMessagingService::ImportPskBundleJson(const std::string& thread_id, const std::string& bundle_json) {
+Roe<void> MeshMessagingService::ImportPskBundleJson(const std::string& thread_id, const std::string& bundle_json) {
   return psk_coordinator_.ImportBundleJson(thread_id, bundle_json);
 }
 
-Roe<void> P2pMessagingService::MarkPskVerified(const std::string& thread_id) {
+Roe<void> MeshMessagingService::MarkPskVerified(const std::string& thread_id) {
   return psk_coordinator_.MarkVerified(thread_id, util::NowUnixMs());
 }
 
-void P2pMessagingService::ScrollBackfill(const std::string& thread_id,
+void MeshMessagingService::ScrollBackfill(const std::string& thread_id,
                                          std::function<void(Roe<ChatSyncResult>)> on_complete) {
   RunSyncOnIo(thread_id, [this, thread_id]() { return chat_sync_->ScrollBackfill(thread_id); },
               std::move(on_complete));
 }
 
-void P2pMessagingService::TailSyncActiveE2eThread() {
+void MeshMessagingService::TailSyncActiveE2eThread() {
   const std::string& active_id = inbox_.ActiveThreadId();
   if (active_id.empty() || !IsE2ePrivateThread(active_id)) {
     return;
@@ -810,7 +810,7 @@ void P2pMessagingService::TailSyncActiveE2eThread() {
   MaybeTailSync(active_id);
 }
 
-void P2pMessagingService::RunSyncOnIo(const std::string& thread_id,
+void MeshMessagingService::RunSyncOnIo(const std::string& thread_id,
                                       std::function<Roe<ChatSyncResult>()> task,
                                       std::function<void(Roe<ChatSyncResult>)> on_complete) {
   if (!chat_sync_ || !IsE2ePrivateThread(thread_id)) {
@@ -851,18 +851,18 @@ void P2pMessagingService::RunSyncOnIo(const std::string& thread_id,
   });
 }
 
-void P2pMessagingService::SyncWithPeer(const std::string& thread_id,
+void MeshMessagingService::SyncWithPeer(const std::string& thread_id,
                                        std::function<void(Roe<ChatSyncResult>)> on_complete) {
   RunSyncOnIo(thread_id, [this, thread_id]() { return chat_sync_->UserInitiatedSync(thread_id); },
               std::move(on_complete));
 }
 
-void P2pMessagingService::RetryGapSync(const std::string& thread_id,
+void MeshMessagingService::RetryGapSync(const std::string& thread_id,
                                        std::function<void(Roe<ChatSyncResult>)> on_complete) {
   RunSyncOnIo(thread_id, [this, thread_id]() { return chat_sync_->RetryGapSync(thread_id); }, std::move(on_complete));
 }
 
-std::optional<std::string> P2pMessagingService::ResolvePeerRelayId(const Thread& thread) const {
+std::optional<std::string> MeshMessagingService::ResolvePeerRelayId(const Thread& thread) const {
   std::unordered_map<std::string, std::string> learned;
   {
     std::lock_guard lock(account_relay_mutex_);
@@ -881,7 +881,7 @@ std::optional<std::string> P2pMessagingService::ResolvePeerRelayId(const Thread&
   return std::nullopt;
 }
 
-std::optional<std::string> P2pMessagingService::ResolvePeerRelayIdWithDirectory(const Thread& thread) {
+std::optional<std::string> MeshMessagingService::ResolvePeerRelayIdWithDirectory(const Thread& thread) {
   if (auto resolved = ResolvePeerRelayId(thread)) {
     return resolved;
   }
@@ -902,7 +902,7 @@ std::optional<std::string> P2pMessagingService::ResolvePeerRelayIdWithDirectory(
   return relay;
 }
 
-TrustLevel P2pMessagingService::ResolveThreadTrust(const Thread& thread) const {
+TrustLevel MeshMessagingService::ResolveThreadTrust(const Thread& thread) const {
   if (thread.participant_contact_ids.empty()) {
     return TrustLevel::Unknown;
   }
@@ -913,12 +913,12 @@ TrustLevel P2pMessagingService::ResolveThreadTrust(const Thread& thread) const {
   return (*contact)->trust;
 }
 
-void P2pMessagingService::EnqueueRetry(PendingRelaySend pending) {
+void MeshMessagingService::EnqueueRetry(PendingRelaySend pending) {
   std::lock_guard lock(retry_mutex_);
   retry_queue_.push_back(std::move(pending));
 }
 
-void P2pMessagingService::NotifyDeliveryIssue(const Thread& thread, const std::string& error_message) {
+void MeshMessagingService::NotifyDeliveryIssue(const Thread& thread, const std::string& error_message) {
   if (!on_delivery_notice_) {
     return;
   }
@@ -970,7 +970,7 @@ void P2pMessagingService::NotifyDeliveryIssue(const Thread& thread, const std::s
   });
 }
 
-void P2pMessagingService::NotifyRelayFallback(const std::string& thread_id) {
+void MeshMessagingService::NotifyRelayFallback(const std::string& thread_id) {
   const std::string notice = "Couldn't reach peer directly — sent via relay.";
   {
     std::lock_guard lock(link_ux_mutex_);
@@ -987,7 +987,7 @@ void P2pMessagingService::NotifyRelayFallback(const std::string& thread_id) {
   });
 }
 
-void P2pMessagingService::MaybeTailSync(const std::string& thread_id) {
+void MeshMessagingService::MaybeTailSync(const std::string& thread_id) {
   WarmPeerForThread(thread_id);
   if (!chat_sync_) {
     return;
@@ -995,7 +995,7 @@ void P2pMessagingService::MaybeTailSync(const std::string& thread_id) {
   AppRuntime::PostWorkerNormal([this, thread_id]() { (void)chat_sync_->TailSync(thread_id); });
 }
 
-void P2pMessagingService::MaybeRepairGap(const std::string& thread_id, const RelayEnvelope& envelope) {
+void MeshMessagingService::MaybeRepairGap(const std::string& thread_id, const RelayEnvelope& envelope) {
   if (!chat_sync_ || !envelope.session_epoch) {
     return;
   }
@@ -1011,7 +1011,7 @@ void P2pMessagingService::MaybeRepairGap(const std::string& thread_id, const Rel
   (void)chat_sync_->RepairGap(thread_id, gap_min, gap_max);
 }
 
-void P2pMessagingService::ApplySendResult(const std::string& thread_id, const std::string& message_id, bool success,
+void MeshMessagingService::ApplySendResult(const std::string& thread_id, const std::string& message_id, bool success,
                                           const std::string& error_message, MessageTransport transport,
                                           bool relay_after_direct_attempt) {
   auto messages = store_.GetMessagesPage(thread_id, std::nullopt, 10000);
@@ -1042,7 +1042,7 @@ void P2pMessagingService::ApplySendResult(const std::string& thread_id, const st
   }
 }
 
-Roe<ThreadMessage> P2pMessagingService::SendUserMessage(const std::string& thread_id, const std::string& text,
+Roe<ThreadMessage> MeshMessagingService::SendUserMessage(const std::string& thread_id, const std::string& text,
                                                          const SendRelayOptions& options) {
   auto thread = store_.GetThread(thread_id);
   if (!thread) {
@@ -1312,12 +1312,12 @@ Roe<ThreadMessage> P2pMessagingService::SendUserMessage(const std::string& threa
     }
     if (!peer_relay_id) {
       ApplySendResult(thread_id, message_id, false,
-                      tried_direct ? "libp2p dial failed" : "Direct thread missing peer relay id");
+                      tried_direct ? "mesh dial failed" : "Direct thread missing peer relay id");
       return;
     }
     if (!relay_) {
       ApplySendResult(thread_id, message_id, false,
-                      tried_direct ? "libp2p dial failed" : "Relay client not configured");
+                      tried_direct ? "mesh dial failed" : "Relay client not configured");
       return;
     }
     const auto result = relay_->Send(envelope);
@@ -1352,7 +1352,7 @@ Roe<ThreadMessage> P2pMessagingService::SendUserMessage(const std::string& threa
   return *appended;
 }
 
-Roe<void> P2pMessagingService::SendChargeRequired(const std::string& peer_identity,
+Roe<void> MeshMessagingService::SendChargeRequired(const std::string& peer_identity,
                                                   const std::optional<int64_t> floor_minor) {
   if (peer_identity.empty()) {
     return Error("Missing peer identity");
@@ -1420,7 +1420,7 @@ Roe<void> P2pMessagingService::SendChargeRequired(const std::string& peer_identi
   return {};
 }
 
-Roe<ThreadMessage> P2pMessagingService::SendGroupMessage(const std::string& thread_id, const std::string& text,
+Roe<ThreadMessage> MeshMessagingService::SendGroupMessage(const std::string& thread_id, const std::string& text,
                                                           const SendRelayOptions& options) {
   auto thread = store_.GetThread(thread_id);
   if (!thread || !*thread || (*thread)->kind != ThreadKind::Group || !(*thread)->group_id) {
@@ -1574,7 +1574,7 @@ Roe<ThreadMessage> P2pMessagingService::SendGroupMessage(const std::string& thre
 
 namespace {
 
-Roe<ThreadMessage> SendAnnotationReaction(P2pMessagingService& p2p, IThreadStore& store, const std::string& thread_id,
+Roe<ThreadMessage> SendAnnotationReaction(MeshMessagingService& mesh_messaging, IThreadStore& store, const std::string& thread_id,
                                           const std::string& target_message_id, const std::string& emoji,
                                           const char* annotation_type) {
   if (target_message_id.empty()) {
@@ -1606,26 +1606,26 @@ Roe<ThreadMessage> SendAnnotationReaction(P2pMessagingService& p2p, IThreadStore
     return Error("Thread not found");
   }
   if ((*thread)->kind == ThreadKind::Group) {
-    return p2p.SendGroupMessage(thread_id, display_text, opts);
+    return mesh_messaging.SendGroupMessage(thread_id, display_text, opts);
   }
-  return p2p.SendUserMessage(thread_id, display_text, opts);
+  return mesh_messaging.SendUserMessage(thread_id, display_text, opts);
 }
 
 } // namespace
 
-Roe<ThreadMessage> P2pMessagingService::SendReaction(const std::string& thread_id,
+Roe<ThreadMessage> MeshMessagingService::SendReaction(const std::string& thread_id,
                                                      const std::string& target_message_id,
                                                      const std::string& emoji) {
   return SendAnnotationReaction(*this, store_, thread_id, target_message_id, emoji, kAnnotationTypeReaction);
 }
 
-Roe<ThreadMessage> P2pMessagingService::ClearReaction(const std::string& thread_id,
+Roe<ThreadMessage> MeshMessagingService::ClearReaction(const std::string& thread_id,
                                                       const std::string& target_message_id,
                                                       const std::string& emoji) {
   return SendAnnotationReaction(*this, store_, thread_id, target_message_id, emoji, kAnnotationTypeReactionClear);
 }
 
-void P2pMessagingService::RetryFailedOutbound() {
+void MeshMessagingService::RetryFailedOutbound() {
   std::vector<PendingRelaySend> pending;
   {
     std::lock_guard lock(retry_mutex_);
@@ -1693,7 +1693,7 @@ void P2pMessagingService::RetryFailedOutbound() {
   });
 }
 
-void P2pMessagingService::PollAndMerge() {
+void MeshMessagingService::PollAndMerge() {
   SyncInboxFromWake(false);
 }
 
@@ -1713,7 +1713,7 @@ std::string FormatUnixMsIso8601Utc(const int64_t unix_ms) {
 
 } // namespace
 
-Roe<RelayDeleteResult> P2pMessagingService::ClearUndeliveredOlderThan(const int older_than_days) {
+Roe<RelayDeleteResult> MeshMessagingService::ClearUndeliveredOlderThan(const int older_than_days) {
   if (!relay_) {
     return Error("Relay client unavailable");
   }
@@ -1728,7 +1728,7 @@ Roe<RelayDeleteResult> P2pMessagingService::ClearUndeliveredOlderThan(const int 
   return relay_->ClearInbox(identity->relay_user_id, FormatUnixMsIso8601Utc(before_ms));
 }
 
-void P2pMessagingService::SyncInboxFromWake(const bool /*force*/) {
+void MeshMessagingService::SyncInboxFromWake(const bool /*force*/) {
   RetryFailedOutbound();
 
   last_relay_poll_ms_ = util::NowUnixMs();
@@ -1852,7 +1852,7 @@ void P2pMessagingService::SyncInboxFromWake(const bool /*force*/) {
             }
             auto ack = relay->AckInbox(ack_user, ack_cursor);
             if (!ack) {
-              logging::getLogger("P2pMessagingService").warning
+              logging::getLogger("MeshMessagingService").warning
                   << "Relay inbox ack failed: " << ack.error().message;
             }
           });
@@ -1876,14 +1876,14 @@ void P2pMessagingService::SyncInboxFromWake(const bool /*force*/) {
   });
 }
 
-void P2pMessagingService::SetAttachmentDownloads(AttachmentDownloadService* downloads) {
+void MeshMessagingService::SetAttachmentDownloads(AttachmentDownloadService* downloads) {
   attachment_downloads_ = downloads;
   if (chat_sync_) {
     chat_sync_->SetAttachmentDownloads(downloads);
   }
 }
 
-void P2pMessagingService::MaybeEnqueueAttachmentDownload(const RelayEnvelope& envelope,
+void MeshMessagingService::MaybeEnqueueAttachmentDownload(const RelayEnvelope& envelope,
                                                            const std::string& thread_id) {
   if (!attachment_downloads_) {
     return;
@@ -1900,7 +1900,7 @@ void P2pMessagingService::MaybeEnqueueAttachmentDownload(const RelayEnvelope& en
   attachment_downloads_->EnqueueFromMessage(thread_id, message);
 }
 
-void P2pMessagingService::NotifyMessagesChanged() {
+void MeshMessagingService::NotifyMessagesChanged() {
   if (on_messages_changed_) {
     AppRuntime::PostUI([this]() {
       if (on_messages_changed_) {
@@ -1910,15 +1910,15 @@ void P2pMessagingService::NotifyMessagesChanged() {
   }
 }
 
-void P2pMessagingService::SetOnMessagesChanged(std::function<void()> callback) {
+void MeshMessagingService::SetOnMessagesChanged(std::function<void()> callback) {
   on_messages_changed_ = std::move(callback);
 }
 
-void P2pMessagingService::SetOnDeliveryNotice(std::function<void(const std::string&)> callback) {
+void MeshMessagingService::SetOnDeliveryNotice(std::function<void(const std::string&)> callback) {
   on_delivery_notice_ = std::move(callback);
 }
 
-void P2pMessagingService::SetOnBackgroundUnread(
+void MeshMessagingService::SetOnBackgroundUnread(
     std::function<void(std::string title, std::string body, std::string thread_id)> callback) {
   on_background_unread_ = std::move(callback);
 }

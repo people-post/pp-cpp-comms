@@ -1,6 +1,6 @@
 #pragma once
 
-#include "base/p2p/ICallMediaTransport.h"
+#include "base/mesh/ICallMediaTransport.h"
 
 #include <cstdint>
 

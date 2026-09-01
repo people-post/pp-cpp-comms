@@ -1,6 +1,6 @@
 #pragma once
 
-#include "base/p2p/ICallMediaTransport.h"
+#include "base/mesh/ICallMediaTransport.h"
 
 namespace pbr {
 
@@ -39,7 +39,7 @@ CallMediaSessionPhaseOutcome DecideCallMediaSessionPhase(CallMediaSessionPhase p
 bool CallMediaFailNotifySuppressed(CallMediaSessionPhase phase);
 
 /**
- * Dual-dial / glare tie-break: the higher libp2p PeerId (base58) keeps outbound
+ * Dual-dial / glare tie-break: the higher mesh PeerId (base58) keeps outbound
  * and closes inbound; the lower PeerId yields and adopts inbound. Equal ids are
  * impossible across two hosts; treated as a loss so both sides cannot keep
  * independent outbound streams.
