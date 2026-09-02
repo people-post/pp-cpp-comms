@@ -1,6 +1,6 @@
-#include "base/crypto/CanonicalAad.h"
+#include "foundation/crypto/CanonicalAad.h"
 
-#include "base/crypto/CryptoConstants.h"
+#include "foundation/crypto/CryptoConstants.h"
 
 #include "common/Serialize.hpp"
 

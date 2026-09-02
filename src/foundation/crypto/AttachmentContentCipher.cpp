@@ -1,8 +1,8 @@
-#include "base/crypto/AttachmentContentCipher.h"
+#include "foundation/crypto/AttachmentContentCipher.h"
 
-#include "base/crypto/AttachmentContentHash.h"
-#include "base/crypto/CryptoConstants.h"
-#include "base/crypto/CryptoUtil.h"
+#include "foundation/crypto/AttachmentContentHash.h"
+#include "foundation/crypto/CryptoConstants.h"
+#include "foundation/crypto/CryptoUtil.h"
 
 #include <sodium.h>
 #include "common/PbrCompat.h"

@@ -1,11 +1,11 @@
-#include "base/crypto/CanonicalAad.h"
-#include "base/crypto/CryptoConstants.h"
-#include "base/crypto/CryptoUtil.h"
-#include "base/crypto/EncryptedPayload.h"
-#include "base/crypto/MessageCipher.h"
-#include "base/crypto/PskFingerprint.h"
-#include "base/crypto/ReplayWindow.h"
-#include "base/crypto/SessionKeyDeriver.h"
+#include "foundation/crypto/CanonicalAad.h"
+#include "foundation/crypto/CryptoConstants.h"
+#include "foundation/crypto/CryptoUtil.h"
+#include "foundation/crypto/EncryptedPayload.h"
+#include "foundation/crypto/MessageCipher.h"
+#include "foundation/crypto/PskFingerprint.h"
+#include "foundation/crypto/ReplayWindow.h"
+#include "foundation/crypto/SessionKeyDeriver.h"
 
 #include <gtest/gtest.h>
 

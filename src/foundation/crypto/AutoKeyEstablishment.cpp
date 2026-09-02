@@ -1,7 +1,7 @@
-#include "base/crypto/AutoKeyEstablishment.h"
+#include "foundation/crypto/AutoKeyEstablishment.h"
 
-#include "base/crypto/CryptoConstants.h"
-#include "base/crypto/CryptoUtil.h"
+#include "foundation/crypto/CryptoConstants.h"
+#include "foundation/crypto/CryptoUtil.h"
 
 #include <sodium.h>
 

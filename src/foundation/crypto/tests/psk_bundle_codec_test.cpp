@@ -1,6 +1,6 @@
-#include "base/crypto/CryptoConstants.h"
-#include "base/crypto/CryptoUtil.h"
-#include "base/crypto/PskBundleCodec.h"
+#include "foundation/crypto/CryptoConstants.h"
+#include "foundation/crypto/CryptoUtil.h"
+#include "foundation/crypto/PskBundleCodec.h"
 
 #include <gtest/gtest.h>
 
