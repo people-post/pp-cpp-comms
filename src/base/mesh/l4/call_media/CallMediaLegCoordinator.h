@@ -1,8 +1,8 @@
 #pragma once
 
 #include "amp/link/MeshRuntime.h"
-#include "base/mesh/CallMediaBundleLogic.h"
-#include "base/mesh/ICallMediaTransport.h"
+#include "base/mesh/l4/call_media/CallMediaBundleLogic.h"
+#include "base/mesh/l4/call_media/ICallMediaTransport.h"
 
 #include <atomic>
 #include <cstdint>
