@@ -1,8 +1,8 @@
-#include "base/mesh/l4/circuit/AmpCircuitHopRegistry.h"
-#include "base/mesh/l4/call_media/CallMediaLegCoordinator.h"
-#include "base/mesh/l4/circuit/CircuitTunnelCoordinator.h"
+#include "domain/mesh/l4/circuit/AmpCircuitHopRegistry.h"
+#include "domain/mesh/l4/call_media/CallMediaLegCoordinator.h"
+#include "domain/mesh/l4/circuit/CircuitTunnelCoordinator.h"
 #include "amp/link/Types.h"
-#include "base/mesh/tests/support/mesh_triple_harness.h"
+#include "domain/mesh/tests/support/mesh_triple_harness.h"
 
 #include <gtest/gtest.h>
 #include <sodium.h>

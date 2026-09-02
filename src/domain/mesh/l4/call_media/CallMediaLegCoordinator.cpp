@@ -1,11 +1,11 @@
-#include "base/mesh/l4/call_media/CallMediaLegCoordinator.h"
+#include "domain/mesh/l4/call_media/CallMediaLegCoordinator.h"
 
-#include "base/mesh/l4/shared/ProductChannelPolicies.h"
+#include "domain/mesh/l4/shared/ProductChannelPolicies.h"
 #include "amp/L3/ChannelSession.h"
 #include "amp/link/PeerLink.h"
-#include "base/mesh/l4/call_media/CallMediaBundleLogic.h"
-#include "base/mesh/l4/call_media/CallMediaFrameCrypto.h"
-#include "base/mesh/l4/call_media/CallMediaSessionLogic.h"
+#include "domain/mesh/l4/call_media/CallMediaBundleLogic.h"
+#include "domain/mesh/l4/call_media/CallMediaFrameCrypto.h"
+#include "domain/mesh/l4/call_media/CallMediaSessionLogic.h"
 #include "common/LengthPrefixedCodec.h"
 
 #include "common/ValueJson.h"
