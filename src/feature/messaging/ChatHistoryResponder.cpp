@@ -1,4 +1,4 @@
-#include "base/messaging/ChatHistoryResponder.h"
+#include "feature/messaging/ChatHistoryResponder.h"
 
 #include "base/crypto/CryptoUtil.h"
 #include "base/messaging/E2eRelayPayloadCodec.h"
