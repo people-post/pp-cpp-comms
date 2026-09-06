@@ -1,7 +1,7 @@
-#include "feature/conversations/ChatSyncService.h"
+#include "feature/conversations/ChatSyncWorkflow.h"
 
 #include "feature/conversations/InboxController.h"
-#include "feature/conversations/AttachmentDownloadService.h"
+#include "feature/conversations/AttachmentFetchWorkflow.h"
 #include "domain/messaging/ChatPayloadCodec.h"
 #include "common/chat/MessagingJson.h"
 #include "common/directory/DirectoryJson.h"
@@ -15,21 +15,21 @@
 
 namespace pbr {
 
-ChatSyncService::ChatSyncService(IThreadStore& store, IdentityStore& identity, ContactsStore& contacts,
+ChatSyncWorkflow::ChatSyncWorkflow(IThreadStore& store, IdentityStore& identity, ContactsStore& contacts,
                                  IRelayClient* relay, RelayReceivePipeline& receive_pipeline, InboxController& inbox,
                                  IChatHistoryPeerClient* peer_client)
     : store_(store), identity_(identity), contacts_(contacts), relay_(relay), peer_client_(peer_client),
       receive_pipeline_(receive_pipeline), inbox_(inbox) {}
 
-void ChatSyncService::SetOnMessagesChanged(std::function<void()> callback) {
+void ChatSyncWorkflow::SetOnMessagesChanged(std::function<void()> callback) {
   on_messages_changed_ = std::move(callback);
 }
 
-void ChatSyncService::SetAttachmentDownloads(AttachmentDownloadService* downloads) {
+void ChatSyncWorkflow::SetAttachmentDownloads(AttachmentFetchWorkflow* downloads) {
   attachment_downloads_ = downloads;
 }
 
-Roe<ChatHistoryRequest> ChatSyncService::BuildRequest(const Thread& thread, const uint32_t session_epoch,
+Roe<ChatHistoryRequest> ChatSyncWorkflow::BuildRequest(const Thread& thread, const uint32_t session_epoch,
                                                       const uint64_t history_floor_seq,
                                                       const std::optional<uint64_t> min_sender_seq,
                                                       const std::optional<uint64_t> max_sender_seq, const size_t limit,
@@ -88,7 +88,7 @@ Roe<ChatHistoryRequest> ChatSyncService::BuildRequest(const Thread& thread, cons
   return request;
 }
 
-bool ChatSyncService::PassesEmptyGapGuard(const std::string& thread_id, const uint32_t session_epoch,
+bool ChatSyncWorkflow::PassesEmptyGapGuard(const std::string& thread_id, const uint32_t session_epoch,
                                           const std::string& seq_owner, const uint64_t gap_max) const {
   SeqRangeQuery query;
   query.session_epoch = session_epoch;
@@ -102,7 +102,7 @@ bool ChatSyncService::PassesEmptyGapGuard(const std::string& thread_id, const ui
   return rows->empty();
 }
 
-void ChatSyncService::CloseEmptyGap(PeerSyncState& state, const uint64_t min_seq, const uint64_t max_seq) const {
+void ChatSyncWorkflow::CloseEmptyGap(PeerSyncState& state, const uint64_t min_seq, const uint64_t max_seq) const {
   for (uint64_t seq = min_seq; seq <= max_seq; ++seq) {
     if (std::find(state.empty_closed_seqs.begin(), state.empty_closed_seqs.end(), seq) ==
         state.empty_closed_seqs.end()) {
@@ -117,7 +117,7 @@ void ChatSyncService::CloseEmptyGap(PeerSyncState& state, const uint64_t min_seq
   }
 }
 
-std::optional<std::pair<uint64_t, uint64_t>> ChatSyncService::ClampGapRange(const uint64_t gap_min,
+std::optional<std::pair<uint64_t, uint64_t>> ChatSyncWorkflow::ClampGapRange(const uint64_t gap_min,
                                                                              const uint64_t gap_max,
                                                                              const uint64_t history_floor_seq) const {
   if (gap_max < gap_min) {
@@ -133,7 +133,7 @@ std::optional<std::pair<uint64_t, uint64_t>> ChatSyncService::ClampGapRange(cons
   return std::make_pair(clamped_min, gap_max);
 }
 
-Roe<ChatSyncResult> ChatSyncService::IngestHistoryResponse(const std::string& thread_id,
+Roe<ChatSyncResult> ChatSyncWorkflow::IngestHistoryResponse(const std::string& thread_id,
                                                            const ChatHistoryRequest& request,
                                                            const ChatHistoryResponse& response,
                                                            const MessageTransport transport) {
@@ -210,7 +210,7 @@ Roe<ChatSyncResult> ChatSyncService::IngestHistoryResponse(const std::string& th
   return result;
 }
 
-void ChatSyncService::AdvanceContiguousThroughStoredSeqs(const std::string& thread_id,
+void ChatSyncWorkflow::AdvanceContiguousThroughStoredSeqs(const std::string& thread_id,
                                                          const uint32_t session_epoch) {
   auto thread = store_.GetThread(thread_id);
   if (!thread || !*thread) {
@@ -250,7 +250,7 @@ void ChatSyncService::AdvanceContiguousThroughStoredSeqs(const std::string& thre
   }
 }
 
-Roe<ChatSyncResult> ChatSyncService::FetchChatTargetMessages(const std::string& thread_id,
+Roe<ChatSyncResult> ChatSyncWorkflow::FetchChatTargetMessages(const std::string& thread_id,
                                                              ChatHistoryRequest request) {
   auto thread = store_.GetThread(thread_id);
   if (!thread || !*thread) {
@@ -291,7 +291,7 @@ Roe<ChatSyncResult> ChatSyncService::FetchChatTargetMessages(const std::string& 
   return IngestHistoryResponse(thread_id, request, *response, MessageTransport::Relay);
 }
 
-Roe<ChatSyncResult> ChatSyncService::TailSync(const std::string& thread_id) {
+Roe<ChatSyncResult> ChatSyncWorkflow::TailSync(const std::string& thread_id) {
   auto thread = store_.GetThread(thread_id);
   if (!thread || !*thread) {
     return Error("Thread not found");
@@ -321,7 +321,7 @@ Roe<ChatSyncResult> ChatSyncService::TailSync(const std::string& thread_id) {
   return FetchChatTargetMessages(thread_id, *request);
 }
 
-Roe<ChatSyncResult> ChatSyncService::RepairGap(const std::string& thread_id, const uint64_t gap_min,
+Roe<ChatSyncResult> ChatSyncWorkflow::RepairGap(const std::string& thread_id, const uint64_t gap_min,
                                                const uint64_t gap_max) {
   auto thread = store_.GetThread(thread_id);
   if (!thread || !*thread) {
@@ -352,12 +352,12 @@ Roe<ChatSyncResult> ChatSyncService::RepairGap(const std::string& thread_id, con
   return FetchChatTargetMessages(thread_id, *request);
 }
 
-void ChatSyncService::MergeSyncResult(ChatSyncResult& aggregate, const ChatSyncResult& partial) const {
+void ChatSyncWorkflow::MergeSyncResult(ChatSyncResult& aggregate, const ChatSyncResult& partial) const {
   aggregate.ingested += partial.ingested;
   aggregate.empty_gap_closed = aggregate.empty_gap_closed || partial.empty_gap_closed;
 }
 
-Roe<ChatSyncResult> ChatSyncService::RepairKnownGap(const std::string& thread_id) {
+Roe<ChatSyncResult> ChatSyncWorkflow::RepairKnownGap(const std::string& thread_id) {
   auto session_epoch = store_.GetChatTargetSessionEpoch(thread_id);
   if (!session_epoch) {
     return session_epoch.error();
@@ -375,7 +375,7 @@ Roe<ChatSyncResult> ChatSyncService::RepairKnownGap(const std::string& thread_id
   return RepairGap(thread_id, sync_state->contiguous_peer_seq + 1, sync_state->loaded_max_seq - 1);
 }
 
-Roe<ChatSyncResult> ChatSyncService::ScrollBackfill(const std::string& thread_id) {
+Roe<ChatSyncResult> ChatSyncWorkflow::ScrollBackfill(const std::string& thread_id) {
   auto thread = store_.GetThread(thread_id);
   if (!thread || !*thread) {
     return Error("Thread not found");
@@ -401,7 +401,7 @@ Roe<ChatSyncResult> ChatSyncService::ScrollBackfill(const std::string& thread_id
   return FetchChatTargetMessages(thread_id, *request);
 }
 
-Roe<ChatSyncResult> ChatSyncService::UserInitiatedSync(const std::string& thread_id) {
+Roe<ChatSyncResult> ChatSyncWorkflow::UserInitiatedSync(const std::string& thread_id) {
   ChatSyncResult aggregate;
 
   auto tail = TailSync(thread_id);
@@ -425,7 +425,7 @@ Roe<ChatSyncResult> ChatSyncService::UserInitiatedSync(const std::string& thread
   return aggregate;
 }
 
-Roe<ChatSyncResult> ChatSyncService::RetryGapSync(const std::string& thread_id) {
+Roe<ChatSyncResult> ChatSyncWorkflow::RetryGapSync(const std::string& thread_id) {
   return RepairKnownGap(thread_id);
 }
 

@@ -1,4 +1,4 @@
-#include "feature/conversations/AttachmentDownloadService.h"
+#include "feature/conversations/AttachmentFetchWorkflow.h"
 
 #include "foundation/crypto/AttachmentContentHash.h"
 #include "foundation/crypto/CryptoConstants.h"
@@ -12,15 +12,15 @@
 
 namespace pbr {
 
-void AttachmentDownloadService::SetProfileDataDir(std::string profile_dir) {
+void AttachmentFetchWorkflow::SetProfileDataDir(std::string profile_dir) {
   profile_dir_ = std::move(profile_dir);
 }
 
-void AttachmentDownloadService::SetProfileId(std::string profile_id) {
+void AttachmentFetchWorkflow::SetProfileId(std::string profile_id) {
   profile_id_ = std::move(profile_id);
 }
 
-void AttachmentDownloadService::SetFetchDependencies(IThreadStore* store, ContactsStore* contacts,
+void AttachmentFetchWorkflow::SetFetchDependencies(IThreadStore* store, ContactsStore* contacts,
                                                      IdentityStore* identity, IChatBlobPeerClient* peer_client) {
   store_ = store;
   contacts_ = contacts;
@@ -28,23 +28,23 @@ void AttachmentDownloadService::SetFetchDependencies(IThreadStore* store, Contac
   peer_client_ = peer_client;
 }
 
-void AttachmentDownloadService::SetSuppressionStore(AttachmentSuppressionStore* suppression) {
+void AttachmentFetchWorkflow::SetSuppressionStore(AttachmentSuppressionStore* suppression) {
   suppression_ = suppression;
 }
 
-void AttachmentDownloadService::SetDownloadPolicy(const AttachmentDownloadPolicy policy) {
+void AttachmentFetchWorkflow::SetDownloadPolicy(const AttachmentDownloadPolicy policy) {
   policy_ = policy;
 }
 
-void AttachmentDownloadService::SetBacklogDrainActive(const bool active) {
+void AttachmentFetchWorkflow::SetBacklogDrainActive(const bool active) {
   backlog_drain_ = active;
 }
 
-void AttachmentDownloadService::SetOnChanged(ChangedCallback callback) {
+void AttachmentFetchWorkflow::SetOnChanged(ChangedCallback callback) {
   on_changed_ = std::move(callback);
 }
 
-Roe<void> AttachmentDownloadService::SetDek(ByteVector dek) {
+Roe<void> AttachmentFetchWorkflow::SetDek(ByteVector dek) {
   if (dek.size() != kDataEncryptionKeySize) {
     return Error("Invalid DEK size");
   }
@@ -58,7 +58,7 @@ Roe<void> AttachmentDownloadService::SetDek(ByteVector dek) {
   return {};
 }
 
-void AttachmentDownloadService::ClearDek() {
+void AttachmentFetchWorkflow::ClearDek() {
   {
     std::lock_guard lock(mutex_);
     if (!dek_.empty()) {
@@ -71,40 +71,40 @@ void AttachmentDownloadService::ClearDek() {
   }
 }
 
-bool AttachmentDownloadService::HasDek() const {
+bool AttachmentFetchWorkflow::HasDek() const {
   std::lock_guard lock(mutex_);
   return dek_.size() == kDataEncryptionKeySize;
 }
 
-ByteVector AttachmentDownloadService::CopyDekUnlocked() const {
+ByteVector AttachmentFetchWorkflow::CopyDekUnlocked() const {
   if (dek_.size() != kDataEncryptionKeySize) {
     return {};
   }
   return dek_;
 }
 
-ByteVector AttachmentDownloadService::CopyDek() const {
+ByteVector AttachmentFetchWorkflow::CopyDek() const {
   std::lock_guard lock(mutex_);
   return CopyDekUnlocked();
 }
 
-std::string AttachmentDownloadService::JobKey(const Job& job) const {
+std::string AttachmentFetchWorkflow::JobKey(const Job& job) const {
   return job.thread_id + "|" + AttachmentHashHex(job.fields.content_hash);
 }
 
-std::string AttachmentDownloadService::JobKey(const std::string& thread_id,
+std::string AttachmentFetchWorkflow::JobKey(const std::string& thread_id,
                                              const std::vector<uint8_t>& content_hash) const {
   return thread_id + "|" + AttachmentHashHex(content_hash);
 }
 
-bool AttachmentDownloadService::ShouldAutoDownload(const Job& job) const {
+bool AttachmentFetchWorkflow::ShouldAutoDownload(const Job& job) const {
   if (suppression_ && suppression_->IsSuppressed(job.thread_id, job.fields.content_hash)) {
     return false;
   }
   return ShouldAutoEnqueueAttachment(policy_, job.fields.byte_length, backlog_drain_);
 }
 
-void AttachmentDownloadService::EnqueueFromMessage(const std::string& thread_id, const ThreadMessage& message,
+void AttachmentFetchWorkflow::EnqueueFromMessage(const std::string& thread_id, const ThreadMessage& message,
                                                    const bool force) {
   if (message.content_type != ChatContentType::Attachment) {
     return;
@@ -116,7 +116,7 @@ void AttachmentDownloadService::EnqueueFromMessage(const std::string& thread_id,
   EnqueueJob(Job{.thread_id = thread_id, .message_id = message.id, .fields = std::move(*fields)}, force);
 }
 
-void AttachmentDownloadService::EnqueueJob(Job job, const bool force) {
+void AttachmentFetchWorkflow::EnqueueJob(Job job, const bool force) {
   if (profile_dir_.empty() || job.thread_id.empty()) {
     return;
   }
@@ -165,7 +165,7 @@ void AttachmentDownloadService::EnqueueJob(Job job, const bool force) {
   }
 }
 
-void AttachmentDownloadService::DrainQueue() {
+void AttachmentFetchWorkflow::DrainQueue() {
   for (;;) {
     Job job;
     {
@@ -182,7 +182,7 @@ void AttachmentDownloadService::DrainQueue() {
   }
 }
 
-void AttachmentDownloadService::RunJob(const Job& job) {
+void AttachmentFetchWorkflow::RunJob(const Job& job) {
   const std::string key = JobKey(job);
   AttachmentFetchContext context;
   context.thread_id = job.thread_id;
@@ -217,7 +217,7 @@ void AttachmentDownloadService::RunJob(const Job& job) {
   MarkReady(key);
 }
 
-void AttachmentDownloadService::MarkFailed(const std::string& key) {
+void AttachmentFetchWorkflow::MarkFailed(const std::string& key) {
   {
     std::lock_guard lock(mutex_);
     active_.erase(key);
@@ -227,7 +227,7 @@ void AttachmentDownloadService::MarkFailed(const std::string& key) {
   NotifyChanged();
 }
 
-void AttachmentDownloadService::MarkReady(const std::string& key) {
+void AttachmentFetchWorkflow::MarkReady(const std::string& key) {
   {
     std::lock_guard lock(mutex_);
     active_.erase(key);
@@ -237,7 +237,7 @@ void AttachmentDownloadService::MarkReady(const std::string& key) {
   NotifyChanged();
 }
 
-void AttachmentDownloadService::MarkPending(const std::string& key) {
+void AttachmentFetchWorkflow::MarkPending(const std::string& key) {
   {
     std::lock_guard lock(mutex_);
     if (active_.contains(key)) {
@@ -258,7 +258,7 @@ void AttachmentDownloadService::MarkPending(const std::string& key) {
   NotifyChanged();
 }
 
-void AttachmentDownloadService::NotifyChanged() {
+void AttachmentFetchWorkflow::NotifyChanged() {
   if (!on_changed_) {
     return;
   }
@@ -269,7 +269,7 @@ void AttachmentDownloadService::NotifyChanged() {
   });
 }
 
-AttachmentDownloadService::DownloadState AttachmentDownloadService::StateFor(
+AttachmentFetchWorkflow::DownloadState AttachmentFetchWorkflow::StateFor(
     const std::string& thread_id, const std::vector<uint8_t>& content_hash, const uint64_t byte_length) const {
   if (profile_dir_.empty() || thread_id.empty() || content_hash.size() != kAttachmentContentHashSize) {
     return DownloadState::Failed;
@@ -302,7 +302,7 @@ AttachmentDownloadService::DownloadState AttachmentDownloadService::StateFor(
   return DownloadState::Downloading;
 }
 
-Roe<std::string> AttachmentDownloadService::EnsureLocalViewPath(const std::string& thread_id,
+Roe<std::string> AttachmentFetchWorkflow::EnsureLocalViewPath(const std::string& thread_id,
                                                                 const std::vector<uint8_t>& content_hash,
                                                                 const std::string& mime,
                                                                 const std::string& filename) {
@@ -313,7 +313,7 @@ Roe<std::string> AttachmentDownloadService::EnsureLocalViewPath(const std::strin
   return EnsureAttachmentViewPath(profile_dir_, thread_id, content_hash, mime, filename, dek_copy, profile_id_);
 }
 
-void AttachmentDownloadService::MaybeBuildPoster(const std::string& thread_id,
+void AttachmentFetchWorkflow::MaybeBuildPoster(const std::string& thread_id,
                                                  const ChatAttachmentFields& fields) {
   if (!IsAttachmentVideoMime(fields.mime) || profile_dir_.empty() || thread_id.empty()) {
     return;
@@ -326,12 +326,12 @@ void AttachmentDownloadService::MaybeBuildPoster(const std::string& thread_id,
                                profile_id_, fields.byte_length);
 }
 
-void AttachmentDownloadService::RetryDownload(const std::string& thread_id, const std::string& message_id,
+void AttachmentFetchWorkflow::RetryDownload(const std::string& thread_id, const std::string& message_id,
                                               IThreadStore& store) {
   RequestDownload(thread_id, message_id, store);
 }
 
-void AttachmentDownloadService::RequestDownload(const std::string& thread_id, const std::string& message_id,
+void AttachmentFetchWorkflow::RequestDownload(const std::string& thread_id, const std::string& message_id,
                                                 IThreadStore& store) {
   auto page = store.GetMessagesPage(thread_id, std::nullopt, 10000);
   if (!page) {
@@ -353,7 +353,7 @@ void AttachmentDownloadService::RequestDownload(const std::string& thread_id, co
   }
 }
 
-void AttachmentDownloadService::EnsureThreadQueued(const std::string& thread_id, IThreadStore& store) {
+void AttachmentFetchWorkflow::EnsureThreadQueued(const std::string& thread_id, IThreadStore& store) {
   auto page = store.GetMessagesPage(thread_id, std::nullopt, 10000);
   if (!page) {
     return;
@@ -363,7 +363,7 @@ void AttachmentDownloadService::EnsureThreadQueued(const std::string& thread_id,
   }
 }
 
-void AttachmentDownloadService::DrainPendingMediaBacklog(IThreadStore& store) {
+void AttachmentFetchWorkflow::DrainPendingMediaBacklog(IThreadStore& store) {
   const bool previous = backlog_drain_;
   backlog_drain_ = true;
   if (auto threads = store.ListThreads()) {
@@ -374,7 +374,7 @@ void AttachmentDownloadService::DrainPendingMediaBacklog(IThreadStore& store) {
   backlog_drain_ = previous;
 }
 
-Roe<void> AttachmentDownloadService::PrepareThreadHistoryClear(const std::string& thread_id, IThreadStore& store) {
+Roe<void> AttachmentFetchWorkflow::PrepareThreadHistoryClear(const std::string& thread_id, IThreadStore& store) {
   auto page = store.GetMessagesPage(thread_id, std::nullopt, 10000);
   if (!page) {
     return page.error();
@@ -434,7 +434,7 @@ Roe<void> AttachmentDownloadService::PrepareThreadHistoryClear(const std::string
   return WipeThreadAttachmentBlobs(profile_dir_, thread_id);
 }
 
-Roe<void> AttachmentDownloadService::ClearAllDownloadedMedia(IThreadStore& store) {
+Roe<void> AttachmentFetchWorkflow::ClearAllDownloadedMedia(IThreadStore& store) {
   auto threads = store.ListThreads();
   if (!threads) {
     return threads.error();

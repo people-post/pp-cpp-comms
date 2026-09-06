@@ -1,4 +1,4 @@
-#include "feature/conversations/GroupMembershipService.h"
+#include "feature/conversations/GroupMembershipWorkflow.h"
 
 #include "domain/people/DirectChatTargetFromContact.h"
 #include "domain/messaging/GroupMembershipCodec.h"
@@ -16,18 +16,18 @@
 
 namespace pbr {
 
-GroupMembershipService::GroupMembershipService(IThreadStore& store, ContactsStore& contacts, IdentityStore& identity,
+GroupMembershipWorkflow::GroupMembershipWorkflow(IThreadStore& store, ContactsStore& contacts, IdentityStore& identity,
                                                GroupRosterStore& roster, GroupInviteGate& invite_gate,
-                                               MeshMessagingService& mesh_messaging)
+                                               MeshDeliveryOrchestrator& mesh_messaging)
     : store_(store), contacts_(contacts), identity_(identity), roster_(roster), invite_gate_(invite_gate), mesh_messaging_(mesh_messaging) {
-  redirectLogger("GroupMembershipService");
+  redirectLogger("GroupMembershipWorkflow");
 }
 
-void GroupMembershipService::SetInboundPolicy(const GroupInvitePolicy policy) {
+void GroupMembershipWorkflow::SetInboundPolicy(const GroupInvitePolicy policy) {
   invite_gate_.SetInboundPolicy(policy);
 }
 
-Roe<std::string> GroupMembershipService::LocalRelayIdentity() const {
+Roe<std::string> GroupMembershipWorkflow::LocalRelayIdentity() const {
   auto id = identity_.Get();
   if (!id) {
     return id.error();
@@ -38,7 +38,7 @@ Roe<std::string> GroupMembershipService::LocalRelayIdentity() const {
   return id->account_id;
 }
 
-Roe<std::string> GroupMembershipService::ResolveRelayIdentity(const std::string& contact_id) const {
+Roe<std::string> GroupMembershipWorkflow::ResolveRelayIdentity(const std::string& contact_id) const {
   auto contact = contacts_.Get(contact_id);
   if (!contact) {
     return contact.error();
@@ -53,7 +53,7 @@ Roe<std::string> GroupMembershipService::ResolveRelayIdentity(const std::string&
   return target.peer_identity_value;
 }
 
-Roe<GroupMetadata> GroupMembershipService::LoadMetadataOrError(const std::string& group_id) const {
+Roe<GroupMetadata> GroupMembershipWorkflow::LoadMetadataOrError(const std::string& group_id) const {
   auto metadata = roster_.LoadMetadata(group_id);
   if (!metadata) {
     return metadata.error();
@@ -64,7 +64,7 @@ Roe<GroupMetadata> GroupMembershipService::LoadMetadataOrError(const std::string
   return **metadata;
 }
 
-Roe<void> GroupMembershipService::AppendMembershipSystemEvent(const std::string& thread_id,
+Roe<void> GroupMembershipWorkflow::AppendMembershipSystemEvent(const std::string& thread_id,
                                                               const GroupMembershipControlType type,
                                                               const std::string& text,
                                                               const std::string& detail_json,
@@ -80,7 +80,7 @@ Roe<void> GroupMembershipService::AppendMembershipSystemEvent(const std::string&
   return {};
 }
 
-Roe<void> GroupMembershipService::SendInviteDirectMessage(const GroupInvitePayload& invite,
+Roe<void> GroupMembershipWorkflow::SendInviteDirectMessage(const GroupInvitePayload& invite,
                                                           const std::string& invitee_contact_id) {
   auto contact = contacts_.Get(invitee_contact_id);
   if (!contact || !*contact) {
@@ -118,7 +118,7 @@ Roe<void> GroupMembershipService::SendInviteDirectMessage(const GroupInvitePaylo
   return {};
 }
 
-Roe<Thread> GroupMembershipService::CreateGroup(const std::string& title,
+Roe<Thread> GroupMembershipWorkflow::CreateGroup(const std::string& title,
                                                 const std::vector<std::string>& member_contact_ids) {
   auto local_identity = LocalRelayIdentity();
   if (!local_identity) {
@@ -171,7 +171,7 @@ Roe<Thread> GroupMembershipService::CreateGroup(const std::string& title,
   return *thread;
 }
 
-Roe<void> GroupMembershipService::InviteMember(const std::string& group_id, const std::string& invitee_contact_id) {
+Roe<void> GroupMembershipWorkflow::InviteMember(const std::string& group_id, const std::string& invitee_contact_id) {
   auto metadata = LoadMetadataOrError(group_id);
   if (!metadata) {
     return metadata.error();
@@ -219,7 +219,7 @@ Roe<void> GroupMembershipService::InviteMember(const std::string& group_id, cons
   return SendInviteDirectMessage(invite, invitee_contact_id);
 }
 
-Roe<void> GroupMembershipService::SendInviteResponseDirectMessage(const std::string& inviter_identity,
+Roe<void> GroupMembershipWorkflow::SendInviteResponseDirectMessage(const std::string& inviter_identity,
                                                                   const std::string& invite_nonce,
                                                                   const std::string& group_id,
                                                                   const GroupMembershipControlType response_type) {
@@ -271,7 +271,7 @@ Roe<void> GroupMembershipService::SendInviteResponseDirectMessage(const std::str
   return {};
 }
 
-Roe<Thread> GroupMembershipService::AcceptInvite(const std::string& invite_nonce) {
+Roe<Thread> GroupMembershipWorkflow::AcceptInvite(const std::string& invite_nonce) {
   auto pending = roster_.LoadPendingInvite(invite_nonce);
   if (!pending || !pending->has_value()) {
     return Error("Invite not found");
@@ -347,7 +347,7 @@ Roe<Thread> GroupMembershipService::AcceptInvite(const std::string& invite_nonce
   return *thread;
 }
 
-Roe<void> GroupMembershipService::DeclineInvite(const std::string& invite_nonce) {
+Roe<void> GroupMembershipWorkflow::DeclineInvite(const std::string& invite_nonce) {
   auto pending = roster_.LoadPendingInvite(invite_nonce);
   if (!pending || !pending->has_value()) {
     return Error("Invite not found");
@@ -375,7 +375,7 @@ Roe<void> GroupMembershipService::DeclineInvite(const std::string& invite_nonce)
   return {};
 }
 
-Roe<void> GroupMembershipService::DismissLocalGroup(const std::string& group_id) {
+Roe<void> GroupMembershipWorkflow::DismissLocalGroup(const std::string& group_id) {
   if (group_id.empty()) {
     return Error("group_id required");
   }
@@ -387,7 +387,7 @@ Roe<void> GroupMembershipService::DismissLocalGroup(const std::string& group_id)
   return {};
 }
 
-Roe<void> GroupMembershipService::ResolveInviteCard(const std::string& inviter_identity,
+Roe<void> GroupMembershipWorkflow::ResolveInviteCard(const std::string& inviter_identity,
                                                     const std::string& invite_nonce, const InviteStatus status,
                                                     const std::string& status_text) {
   DirectChatTarget direct_target;
@@ -422,7 +422,7 @@ Roe<void> GroupMembershipService::ResolveInviteCard(const std::string& inviter_i
   return {};
 }
 
-Roe<void> GroupMembershipService::SendMembershipDirectMessage(const std::string& peer_identity,
+Roe<void> GroupMembershipWorkflow::SendMembershipDirectMessage(const std::string& peer_identity,
                                                               const GroupMembershipControlType control_type,
                                                               const std::string& detail_json,
                                                               const std::string& display) {
@@ -468,7 +468,7 @@ Roe<void> GroupMembershipService::SendMembershipDirectMessage(const std::string&
   return {};
 }
 
-Roe<void> GroupMembershipService::FanOutMembershipEvent(const std::string& group_id,
+Roe<void> GroupMembershipWorkflow::FanOutMembershipEvent(const std::string& group_id,
                                                          const GroupMembershipControlType control_type,
                                                          const std::string& detail_json, const std::string& display,
                                                          const std::string& skip_identity,
@@ -494,7 +494,7 @@ Roe<void> GroupMembershipService::FanOutMembershipEvent(const std::string& group
   return {};
 }
 
-Roe<void> GroupMembershipService::RemoveMemberInternal(const std::string& group_id,
+Roe<void> GroupMembershipWorkflow::RemoveMemberInternal(const std::string& group_id,
                                                         const std::string& member_identity) {
   auto metadata = LoadMetadataOrError(group_id);
   if (!metadata) {
@@ -536,7 +536,7 @@ Roe<void> GroupMembershipService::RemoveMemberInternal(const std::string& group_
                                *local, member_identity);
 }
 
-Roe<void> GroupMembershipService::RemoveMember(const std::string& group_id, const std::string& member_contact_id) {
+Roe<void> GroupMembershipWorkflow::RemoveMember(const std::string& group_id, const std::string& member_contact_id) {
   auto member_identity = ResolveRelayIdentity(member_contact_id);
   if (!member_identity) {
     return member_identity.error();
@@ -544,7 +544,7 @@ Roe<void> GroupMembershipService::RemoveMember(const std::string& group_id, cons
   return RemoveMemberInternal(group_id, *member_identity);
 }
 
-Roe<void> GroupMembershipService::RemoveMemberByIdentity(const std::string& group_id,
+Roe<void> GroupMembershipWorkflow::RemoveMemberByIdentity(const std::string& group_id,
                                                          const std::string& member_identity) {
   if (member_identity.empty()) {
     return Error("member_identity required");
@@ -552,7 +552,7 @@ Roe<void> GroupMembershipService::RemoveMemberByIdentity(const std::string& grou
   return RemoveMemberInternal(group_id, member_identity);
 }
 
-Roe<void> GroupMembershipService::LeaveGroup(const std::string& group_id) {
+Roe<void> GroupMembershipWorkflow::LeaveGroup(const std::string& group_id) {
   auto local = LocalRelayIdentity();
   if (!local) {
     return local.error();
@@ -579,7 +579,7 @@ Roe<void> GroupMembershipService::LeaveGroup(const std::string& group_id) {
   return {};
 }
 
-Roe<void> GroupMembershipService::LeaveAsOwner(const std::string& group_id, const std::string& new_owner_identity) {
+Roe<void> GroupMembershipWorkflow::LeaveAsOwner(const std::string& group_id, const std::string& new_owner_identity) {
   auto local = LocalRelayIdentity();
   if (!local) {
     return local.error();
@@ -632,7 +632,7 @@ Roe<void> GroupMembershipService::LeaveAsOwner(const std::string& group_id, cons
   return {};
 }
 
-void GroupMembershipService::MarkMemberUnreachable(const std::string& group_id, const std::string& member_identity) {
+void GroupMembershipWorkflow::MarkMemberUnreachable(const std::string& group_id, const std::string& member_identity) {
   if (group_id.empty() || member_identity.empty()) {
     return;
   }
@@ -649,7 +649,7 @@ void GroupMembershipService::MarkMemberUnreachable(const std::string& group_id, 
   }
 }
 
-void GroupMembershipService::ClearMemberUnreachable(const std::string& group_id,
+void GroupMembershipWorkflow::ClearMemberUnreachable(const std::string& group_id,
                                                     const std::string& member_identity) {
   if (group_id.empty() || member_identity.empty()) {
     return;
@@ -668,13 +668,13 @@ void GroupMembershipService::ClearMemberUnreachable(const std::string& group_id,
   }
 }
 
-bool GroupMembershipService::IsMemberUnreachable(const std::string& group_id,
+bool GroupMembershipWorkflow::IsMemberUnreachable(const std::string& group_id,
                                                  const std::string& member_identity) const {
   std::lock_guard lock(unreachable_mutex_);
   return unreachable_.find({group_id, member_identity}) != unreachable_.end();
 }
 
-std::vector<std::string> GroupMembershipService::ListUnreachable(const std::string& group_id) const {
+std::vector<std::string> GroupMembershipWorkflow::ListUnreachable(const std::string& group_id) const {
   std::vector<std::string> out;
   std::lock_guard lock(unreachable_mutex_);
   for (const auto& entry : unreachable_) {
@@ -685,7 +685,7 @@ std::vector<std::string> GroupMembershipService::ListUnreachable(const std::stri
   return out;
 }
 
-bool GroupMembershipService::IsOwnerUnreachable(const std::string& group_id) const {
+bool GroupMembershipWorkflow::IsOwnerUnreachable(const std::string& group_id) const {
   auto metadata = roster_.LoadMetadata(group_id);
   if (!metadata || !*metadata) {
     return false;
@@ -693,7 +693,7 @@ bool GroupMembershipService::IsOwnerUnreachable(const std::string& group_id) con
   return IsMemberUnreachable(group_id, (**metadata).owner_identity);
 }
 
-Roe<void> GroupMembershipService::EnsureOwnerUnreachableAdvisory(const std::string& group_id) {
+Roe<void> GroupMembershipWorkflow::EnsureOwnerUnreachableAdvisory(const std::string& group_id) {
   auto metadata = LoadMetadataOrError(group_id);
   if (!metadata) {
     return metadata.error();
@@ -736,7 +736,7 @@ Roe<void> GroupMembershipService::EnsureOwnerUnreachableAdvisory(const std::stri
   return {};
 }
 
-Roe<void> GroupMembershipService::ResolveOwnerUnreachableAdvisory(const std::string& group_id) {
+Roe<void> GroupMembershipWorkflow::ResolveOwnerUnreachableAdvisory(const std::string& group_id) {
   auto thread = store_.FindGroupThread(group_id);
   if (!thread || !*thread) {
     return {};
@@ -757,7 +757,7 @@ Roe<void> GroupMembershipService::ResolveOwnerUnreachableAdvisory(const std::str
   return {};
 }
 
-Roe<Thread> GroupMembershipService::OpenOwnerDirectMessage(const std::string& owner_identity) {
+Roe<Thread> GroupMembershipWorkflow::OpenOwnerDirectMessage(const std::string& owner_identity) {
   if (owner_identity.empty()) {
     return Error("owner_identity required");
   }
@@ -779,7 +779,7 @@ Roe<Thread> GroupMembershipService::OpenOwnerDirectMessage(const std::string& ow
   return store_.FindOrCreateDirectThread(direct_target, contact_id, title);
 }
 
-Roe<Thread> GroupMembershipService::ForkGroup(const std::string& group_id, const std::string& new_title,
+Roe<Thread> GroupMembershipWorkflow::ForkGroup(const std::string& group_id, const std::string& new_title,
                                               const std::vector<std::string>& member_contact_ids) {
   auto local = LocalRelayIdentity();
   if (!local) {
@@ -845,7 +845,7 @@ Roe<Thread> GroupMembershipService::ForkGroup(const std::string& group_id, const
   return *new_thread;
 }
 
-Roe<void> GroupMembershipService::SendRenameDirectMessage(const std::string& member_identity,
+Roe<void> GroupMembershipWorkflow::SendRenameDirectMessage(const std::string& member_identity,
                                                           const std::string& group_id, const std::string& title,
                                                           const uint64_t roster_epoch) {
   auto detail = GroupMembershipCodec::EncodeGroupRenamed(group_id, title, roster_epoch);
@@ -856,7 +856,7 @@ Roe<void> GroupMembershipService::SendRenameDirectMessage(const std::string& mem
                                      "Group renamed to " + title);
 }
 
-Roe<void> GroupMembershipService::RenameGroupShared(const std::string& group_id, const std::string& title) {
+Roe<void> GroupMembershipWorkflow::RenameGroupShared(const std::string& group_id, const std::string& title) {
   if (title.empty()) {
     return Error("Group title required");
   }
@@ -917,7 +917,7 @@ Roe<void> GroupMembershipService::RenameGroupShared(const std::string& group_id,
   return {};
 }
 
-Roe<void> GroupMembershipService::ApplyInboundGroupRenamed(const GroupMembershipCodec::GroupRenamedPayload& payload,
+Roe<void> GroupMembershipWorkflow::ApplyInboundGroupRenamed(const GroupMembershipCodec::GroupRenamedPayload& payload,
                                                            const std::string& actor_identity) {
   auto metadata = roster_.LoadMetadata(payload.group_id);
   if (!metadata) {
@@ -958,11 +958,11 @@ Roe<void> GroupMembershipService::ApplyInboundGroupRenamed(const GroupMembership
   return {};
 }
 
-Roe<std::vector<GroupRosterMember>> GroupMembershipService::ListRoster(const std::string& group_id) const {
+Roe<std::vector<GroupRosterMember>> GroupMembershipWorkflow::ListRoster(const std::string& group_id) const {
   return roster_.ListMembers(group_id);
 }
 
-Roe<bool> GroupMembershipService::IsLocalOwner(const std::string& group_id) const {
+Roe<bool> GroupMembershipWorkflow::IsLocalOwner(const std::string& group_id) const {
   auto local = LocalRelayIdentity();
   if (!local) {
     return local.error();
@@ -974,7 +974,7 @@ Roe<bool> GroupMembershipService::IsLocalOwner(const std::string& group_id) cons
   return *local == *owner;
 }
 
-Roe<std::string> GroupMembershipService::OwnerIdentity(const std::string& group_id) const {
+Roe<std::string> GroupMembershipWorkflow::OwnerIdentity(const std::string& group_id) const {
   auto metadata = LoadMetadataOrError(group_id);
   if (!metadata) {
     return metadata.error();
@@ -982,7 +982,7 @@ Roe<std::string> GroupMembershipService::OwnerIdentity(const std::string& group_
   return metadata->owner_identity;
 }
 
-Roe<void> GroupMembershipService::PublishMemberJoined(const std::string& group_id,
+Roe<void> GroupMembershipWorkflow::PublishMemberJoined(const std::string& group_id,
                                                       const std::string& member_identity,
                                                       const uint64_t roster_epoch) {
   auto local = LocalRelayIdentity();

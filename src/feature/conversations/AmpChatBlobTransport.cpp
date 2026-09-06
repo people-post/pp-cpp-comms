@@ -1,4 +1,4 @@
-#include "feature/conversations/AmpChatBlobService.h"
+#include "feature/conversations/AmpChatBlobTransport.h"
 
 #include "amp/link/PeerLink.h"
 
@@ -30,7 +30,7 @@ std::vector<uint8_t> JsonToBody(const std::string& json_utf8) {
   return std::vector<uint8_t>(json_utf8.begin(), json_utf8.end());
 }
 
-void RunWorker(const AmpChatBlobService::WorkerPost& post_worker, std::function<void()> task) {
+void RunWorker(const AmpChatBlobTransport::WorkerPost& post_worker, std::function<void()> task) {
   if (post_worker) {
     post_worker(std::move(task));
   } else {
@@ -86,7 +86,7 @@ Roe<void> ParsePushAckBody(const std::vector<uint8_t>& body) {
 
 } // namespace
 
-struct AmpChatBlobService::Impl {
+struct AmpChatBlobTransport::Impl {
   Impl(IThreadStore& store_in, IdentityStore& identity_in) : store(store_in), identity(identity_in) {}
 
   IThreadStore& store;
@@ -210,7 +210,7 @@ struct AmpChatBlobService::Impl {
   }
 };
 
-AmpChatBlobService::AmpChatBlobService(IChatPeerLinks& links, IoPump io_pump, IThreadStore& store,
+AmpChatBlobTransport::AmpChatBlobTransport(IChatPeerLinks& links, IoPump io_pump, IThreadStore& store,
                                        IdentityStore& identity, WorkerPost post_worker)
     : impl_(std::make_unique<Impl>(store, identity)), links_(links), io_pump_(std::move(io_pump)),
       post_worker_(std::move(post_worker)) {
@@ -219,19 +219,19 @@ AmpChatBlobService::AmpChatBlobService(IChatPeerLinks& links, IoPump io_pump, IT
   impl_->post_worker = post_worker_;
 }
 
-AmpChatBlobService::~AmpChatBlobService() {
+AmpChatBlobTransport::~AmpChatBlobTransport() {
   Stop();
 }
 
-void AmpChatBlobService::SetProfileDataDir(std::string profile_data_dir) {
+void AmpChatBlobTransport::SetProfileDataDir(std::string profile_data_dir) {
   impl_->profile_data_dir = std::move(profile_data_dir);
 }
 
-void AmpChatBlobService::SetProfileId(std::string profile_id) {
+void AmpChatBlobTransport::SetProfileId(std::string profile_id) {
   impl_->profile_id = std::move(profile_id);
 }
 
-Roe<void> AmpChatBlobService::SetDek(ByteVector dek) {
+Roe<void> AmpChatBlobTransport::SetDek(ByteVector dek) {
   if (dek.size() != kDataEncryptionKeySize) {
     return Error("Invalid DEK size");
   }
@@ -243,7 +243,7 @@ Roe<void> AmpChatBlobService::SetDek(ByteVector dek) {
   return {};
 }
 
-void AmpChatBlobService::ClearDek() {
+void AmpChatBlobTransport::ClearDek() {
   std::lock_guard lock(impl_->dek_mutex);
   if (!impl_->dek.empty()) {
     sodium_memzero(impl_->dek.data(), impl_->dek.size());
@@ -251,7 +251,7 @@ void AmpChatBlobService::ClearDek() {
   }
 }
 
-void AmpChatBlobService::Start() {
+void AmpChatBlobTransport::Start() {
   if (started_) {
     return;
   }
@@ -263,17 +263,17 @@ void AmpChatBlobService::Start() {
                             });
 }
 
-void AmpChatBlobService::Stop() {
+void AmpChatBlobTransport::Stop() {
   started_ = false;
   impl_->stopped.store(true, std::memory_order_release);
   links_.RemoveProtocolHandler(kChatBlobProtocolId);
 }
 
-bool AmpChatBlobService::IsPeerReachable(const std::string& peer_identity_value) const {
+bool AmpChatBlobTransport::IsPeerReachable(const std::string& peer_identity_value) const {
   return links_.GetLinkSnapshot(peer_identity_value).has_endpoint || links_.IsConnected(peer_identity_value);
 }
 
-Roe<std::vector<uint8_t>> AmpChatBlobService::FetchChatBlob(const ChatBlobRequest& request) {
+Roe<std::vector<uint8_t>> AmpChatBlobTransport::FetchChatBlob(const ChatBlobRequest& request) {
   if (!started_) {
     return Error("amp chat-blob service not started");
   }
@@ -361,7 +361,7 @@ Roe<std::vector<uint8_t>> AmpChatBlobService::FetchChatBlob(const ChatBlobReques
   return result_future.get();
 }
 
-Roe<void> AmpChatBlobService::PushChatBlob(const ChatBlobRequest& request,
+Roe<void> AmpChatBlobTransport::PushChatBlob(const ChatBlobRequest& request,
                                            const std::vector<uint8_t>& ciphertext) {
   if (!started_) {
     return Error("amp chat-blob service not started");

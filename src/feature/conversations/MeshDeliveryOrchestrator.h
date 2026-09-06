@@ -11,7 +11,7 @@
 #include "foundation/crypto/IPskSessionStore.h"
 #include "domain/messaging/PeerSigningKeyStore.h"
 #include "domain/messaging/SendRelayOptions.h"
-#include "feature/conversations/ChatSyncService.h"
+#include "feature/conversations/ChatSyncWorkflow.h"
 #include "feature/conversations/DirectoryShadowCache.h"
 #include "domain/messaging/EpochBumpCoordinator.h"
 #include "feature/conversations/InboxController.h"
@@ -22,15 +22,15 @@
 #include "feature/conversations/RelayReceivePipeline.h"
 #include "feature/conversations/GroupInviteGate.h"
 #include "domain/mesh/host/MeshPorts.h"
-#include "feature/conversations/AmpPeerAnnounceService.h"
-#include "feature/conversations/AmpBroadcastService.h"
+#include "feature/conversations/AmpPeerAnnounceTransport.h"
+#include "feature/conversations/AmpBroadcastTransport.h"
 #include "domain/messaging/PeerAnnounceFeed.h"
 #include "domain/messaging/PeerAnnouncePublisher.h"
 #include "domain/messaging/AnnounceLiveJoin.h"
 #include "domain/messaging/AnnounceNotificationInbox.h"
 #include "domain/messaging/AnnounceOverlayReply.h"
 #include "domain/messaging/PeerAnnounceRpcCodec.h"
-#include "domain/net/ServiceClients.h"
+#include "domain/net/OrgBackendClients.h"
 
 #include <atomic>
 #include <functional>
@@ -45,8 +45,8 @@
 namespace pbr {
 
 
-class GroupMembershipService;
-class AttachmentDownloadService;
+class GroupMembershipWorkflow;
+class AttachmentFetchWorkflow;
 class IChatHistoryPeerClient;
 class IChatBlobPeerClient;
 
@@ -62,10 +62,10 @@ struct ThreadPeerLinkView {
   bool relay_available = false;
 };
 
-class MeshMessagingService : public Module {
+class MeshDeliveryOrchestrator : public Module {
 public:
   /** Amp single entry for chat / history / blob ([A020]); requires `amp_links`. */
-  MeshMessagingService(IThreadStore& store, ContactsStore& contacts, IdentityStore& identity, IRelayClient* relay,
+  MeshDeliveryOrchestrator(IThreadStore& store, ContactsStore& contacts, IdentityStore& identity, IRelayClient* relay,
                       InboxController& inbox, PeerSigningKeyStore& signing_key_store,
                       IPeerSigningKeyResolver& signing_key_resolver, PeerKemKeyStore& kem_key_store,
                       IPeerKemKeyResolver& kem_key_resolver, IPskSessionStore& psk_store,
@@ -106,11 +106,11 @@ public:
   void RetryFailedOutbound();
   void SetRelayClient(IRelayClient* relay);
   void BindCallControlInbound(CallControlInboundPorts ports);
-  void SetGroupMembership(GroupMembershipService* groups);
+  void SetGroupMembership(GroupMembershipWorkflow* groups);
   void SetInitiationBillingStore(InitiationBillingStore* store);
   void SetPaymentPromiseStore(PaymentPromiseStore* store);
   void SetProfileDataDir(std::string profile_data_dir);
-  void SetAttachmentDownloads(AttachmentDownloadService* downloads);
+  void SetAttachmentDownloads(AttachmentFetchWorkflow* downloads);
   /** R019 peer-direct attachment blobs (null when mesh unavailable). */
   IChatBlobPeerClient* PeerBlobClient() const;
   IChatBlobPeerService* PeerBlobService() const;
@@ -127,8 +127,8 @@ public:
 
   /** Spine B: local tip publisher (device ML-DSA); null when Amp/identity not ready. */
   PeerAnnouncePublisher* PeerAnnouncePublisherOrNull() const { return peer_announce_publisher_.get(); }
-  AmpPeerAnnounceService* PeerAnnounceServiceOrNull() const { return peer_announce_.get(); }
-  AmpBroadcastService* BroadcastServiceOrNull() const { return broadcast_.get(); }
+  AmpPeerAnnounceTransport* PeerAnnounceServiceOrNull() const { return peer_announce_.get(); }
+  AmpBroadcastTransport* BroadcastServiceOrNull() const { return broadcast_.get(); }
   /**
    * Publish a signed tip locally then 1:1 Amp push to `peer_key`.
    * Requires Amp peer-announce service + device identity keys.
@@ -263,10 +263,10 @@ private:
   IPeerKemKeyResolver& kem_key_resolver_;
   IPskSessionStore& psk_store_;
   GroupRosterStore& group_roster_;
-  GroupMembershipService* groups_ = nullptr;
+  GroupMembershipWorkflow* groups_ = nullptr;
   InitiationBillingStore* initiation_billing_ = nullptr;
   PaymentPromiseStore* payment_promises_ = nullptr;
-  AttachmentDownloadService* attachment_downloads_ = nullptr;
+  AttachmentFetchWorkflow* attachment_downloads_ = nullptr;
   std::string profile_data_dir_;
   IChatPeerLinks* amp_links_ = nullptr;
   std::unique_ptr<RelayReceivePipeline> receive_pipeline_;
@@ -274,11 +274,11 @@ private:
   std::unique_ptr<IChatBlobPeerService> peer_blob_;
   std::unique_ptr<IDirectMessageClient> direct_chat_;
   std::unique_ptr<PeerAnnounceFeed> peer_announce_feed_;
-  std::unique_ptr<AmpPeerAnnounceService> peer_announce_;
-  std::unique_ptr<AmpBroadcastService> broadcast_;
+  std::unique_ptr<AmpPeerAnnounceTransport> peer_announce_;
+  std::unique_ptr<AmpBroadcastTransport> broadcast_;
   std::unique_ptr<PeerAnnouncePublisher> peer_announce_publisher_;
   AnnounceNotificationInbox announce_notifications_;
-  std::unique_ptr<ChatSyncService> chat_sync_;
+  std::unique_ptr<ChatSyncWorkflow> chat_sync_;
   EpochBumpCoordinator epoch_coordinator_;
   PskSessionCoordinator psk_coordinator_;
   PublicPskLockCoordinator public_lock_;
