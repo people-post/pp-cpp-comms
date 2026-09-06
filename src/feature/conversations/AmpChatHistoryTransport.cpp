@@ -1,4 +1,4 @@
-#include "feature/conversations/AmpChatHistoryService.h"
+#include "feature/conversations/AmpChatHistoryTransport.h"
 
 #include "amp/link/PeerLink.h"
 
@@ -27,7 +27,7 @@ std::vector<uint8_t> JsonToBody(const std::string& json_utf8) {
   return std::vector<uint8_t>(json_utf8.begin(), json_utf8.end());
 }
 
-void RunWorker(const AmpChatHistoryService::WorkerPost& post_worker, std::function<void()> task) {
+void RunWorker(const AmpChatHistoryTransport::WorkerPost& post_worker, std::function<void()> task) {
   if (post_worker) {
     post_worker(std::move(task));
   } else {
@@ -45,7 +45,7 @@ std::chrono::milliseconds RemainingTimeout(const Clock::time_point deadline) {
 
 } // namespace
 
-struct AmpChatHistoryService::Impl {
+struct AmpChatHistoryTransport::Impl {
   Impl(IThreadStore& store_in, IdentityStore& identity_in, IPskSessionStore& psk_store_in)
       : store(store_in), identity(identity_in), psk_store(psk_store_in) {}
 
@@ -118,7 +118,7 @@ struct AmpChatHistoryService::Impl {
   }
 };
 
-AmpChatHistoryService::AmpChatHistoryService(IChatPeerLinks& links, IoPump io_pump, IThreadStore& store,
+AmpChatHistoryTransport::AmpChatHistoryTransport(IChatPeerLinks& links, IoPump io_pump, IThreadStore& store,
                                              IdentityStore& identity, IPskSessionStore& psk_store,
                                              WorkerPost post_worker)
     : impl_(std::make_unique<Impl>(store, identity, psk_store)), links_(links), io_pump_(std::move(io_pump)),
@@ -128,11 +128,11 @@ AmpChatHistoryService::AmpChatHistoryService(IChatPeerLinks& links, IoPump io_pu
   impl_->post_worker = post_worker_;
 }
 
-AmpChatHistoryService::~AmpChatHistoryService() {
+AmpChatHistoryTransport::~AmpChatHistoryTransport() {
   Stop();
 }
 
-void AmpChatHistoryService::Start() {
+void AmpChatHistoryTransport::Start() {
   if (started_) {
     return;
   }
@@ -143,21 +143,21 @@ void AmpChatHistoryService::Start() {
   });
 }
 
-void AmpChatHistoryService::Stop() {
+void AmpChatHistoryTransport::Stop() {
   started_ = false;
   impl_->stopped.store(true, std::memory_order_release);
   links_.RemoveProtocolHandler(kChatHistoryProtocolId);
 }
 
-void AmpChatHistoryService::RegisterPeerEndpoint(const std::string& peer_relay_user_id, const std::string& multiaddr) {
+void AmpChatHistoryTransport::RegisterPeerEndpoint(const std::string& peer_relay_user_id, const std::string& multiaddr) {
   (void)links_.RegisterEndpoint(peer_relay_user_id, multiaddr);
 }
 
-bool AmpChatHistoryService::IsPeerReachable(const std::string& peer_identity_value) const {
+bool AmpChatHistoryTransport::IsPeerReachable(const std::string& peer_identity_value) const {
   return links_.GetLinkSnapshot(peer_identity_value).has_endpoint;
 }
 
-Roe<ChatHistoryResponse> AmpChatHistoryService::FetchChatHistory(const ChatHistoryRequest& request) {
+Roe<ChatHistoryResponse> AmpChatHistoryTransport::FetchChatHistory(const ChatHistoryRequest& request) {
   if (!started_) {
     return Error("amp chat-history service not started");
   }

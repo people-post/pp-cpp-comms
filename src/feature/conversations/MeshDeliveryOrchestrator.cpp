@@ -1,17 +1,17 @@
 #include "domain/people/ContactTypes.h"
-#include "feature/conversations/GroupMembershipService.h"
-#include "feature/conversations/AttachmentDownloadService.h"
-#include "feature/conversations/AmpChatBlobService.h"
-#include "feature/conversations/AmpChatHistoryService.h"
-#include "feature/conversations/AmpDirectChatService.h"
-#include "feature/conversations/AmpPeerAnnounceService.h"
-#include "feature/conversations/AmpBroadcastService.h"
+#include "feature/conversations/GroupMembershipWorkflow.h"
+#include "feature/conversations/AttachmentFetchWorkflow.h"
+#include "feature/conversations/AmpChatBlobTransport.h"
+#include "feature/conversations/AmpChatHistoryTransport.h"
+#include "feature/conversations/AmpDirectChatTransport.h"
+#include "feature/conversations/AmpPeerAnnounceTransport.h"
+#include "feature/conversations/AmpBroadcastTransport.h"
 #include "domain/messaging/PeerAnnounceFeed.h"
 #include "domain/messaging/PeerAnnounceKeyResolve.h"
 #include "domain/messaging/AnnounceDmReply.h"
 #include "domain/messaging/AnnounceLiveJoin.h"
 #include "domain/messaging/PeerAnnouncePublisher.h"
-#include "feature/conversations/MeshMessagingService.h"
+#include "feature/conversations/MeshDeliveryOrchestrator.h"
 #include "domain/messaging/PublicPskLockCoordinator.h"
 
 #include "foundation/crypto/AutoKeyEstablishment.h"
@@ -43,7 +43,7 @@
 #include "domain/people/PeerBriefRoute.h"
 #include "common/thread/SyncStateTypes.h"
 #include "domain/mesh/host/MeshPorts.h"
-#include "domain/net/ServiceClientsImpl.h"
+#include "domain/net/OrgBackendClientsImpl.h"
 #include "domain/net/RelayInboxCursor.h"
 #include "domain/people/ContactIdentity.h"
 #include "foundation/runtime/AppLifecycle.h"
@@ -117,7 +117,7 @@ DirectChatTarget InboundTargetFromEnvelope(const RelayEnvelope& envelope) {
 
 } // namespace
 
-MeshMessagingService::MeshMessagingService(IThreadStore& store, ContactsStore& contacts, IdentityStore& identity,
+MeshDeliveryOrchestrator::MeshDeliveryOrchestrator(IThreadStore& store, ContactsStore& contacts, IdentityStore& identity,
                                          IRelayClient* relay, InboxController& inbox,
                                          PeerSigningKeyStore& signing_key_store,
                                          IPeerSigningKeyResolver& signing_key_resolver, PeerKemKeyStore& kem_key_store,
@@ -129,7 +129,7 @@ MeshMessagingService::MeshMessagingService(IThreadStore& store, ContactsStore& c
       signing_key_store_(signing_key_store), signing_key_resolver_(signing_key_resolver), kem_key_store_(kem_key_store),
       kem_key_resolver_(kem_key_resolver), psk_store_(psk_store), group_roster_(group_roster), amp_links_(amp_links),
       epoch_coordinator_(store), psk_coordinator_(store, psk_store), public_lock_(store, psk_store) {
-  redirectLogger("MeshMessagingService");
+  redirectLogger("MeshDeliveryOrchestrator");
   receive_pipeline_ =
       std::make_unique<RelayReceivePipeline>(store_, signing_key_resolver_, psk_store_, identity_, group_roster_,
                                              invite_gate);
@@ -139,20 +139,20 @@ MeshMessagingService::MeshMessagingService(IThreadStore& store, ContactsStore& c
     if (!worker) {
       worker = [](std::function<void()> task) { AppRuntime::PostWorkerNormal(std::move(task)); };
     }
-    auto blob = std::make_unique<AmpChatBlobService>(*amp_links_, amp_io_pump, store_, identity_, worker);
+    auto blob = std::make_unique<AmpChatBlobTransport>(*amp_links_, amp_io_pump, store_, identity_, worker);
     blob->Start();
     peer_blob_ = std::move(blob);
 
-    auto history = std::make_unique<AmpChatHistoryService>(*amp_links_, amp_io_pump, store_, identity_, psk_store_,
+    auto history = std::make_unique<AmpChatHistoryTransport>(*amp_links_, amp_io_pump, store_, identity_, psk_store_,
                                                            worker);
     history->Start();
-    auto chat = std::make_unique<AmpDirectChatService>(*amp_links_, amp_io_pump, worker);
+    auto chat = std::make_unique<AmpDirectChatTransport>(*amp_links_, amp_io_pump, worker);
     chat->SetInboundHandler([this](RelayEnvelope envelope) { HandleDirectInbound(std::move(envelope)); });
     chat->Start();
     peer_history_ = std::move(history);
     direct_chat_ = std::move(chat);
     peer_announce_feed_ = std::make_unique<PeerAnnounceFeed>();
-    peer_announce_ = std::make_unique<AmpPeerAnnounceService>(*amp_links_, *peer_announce_feed_, amp_io_pump,
+    peer_announce_ = std::make_unique<AmpPeerAnnounceTransport>(*amp_links_, *peer_announce_feed_, amp_io_pump,
                                                              worker);
     peer_announce_->SetPublisherKeyResolver([this](const std::string& tip_peer_id) -> std::optional<std::vector<uint8_t>> {
       std::string local_peer_id;
@@ -180,7 +180,7 @@ MeshMessagingService::MeshMessagingService(IThreadStore& store, ContactsStore& c
       log().warning << "peer-announce publisher skipped (device ML-DSA unavailable)";
     }
     peer_announce_->Start();
-    broadcast_ = std::make_unique<AmpBroadcastService>(*amp_links_, amp_io_pump, worker);
+    broadcast_ = std::make_unique<AmpBroadcastTransport>(*amp_links_, amp_io_pump, worker);
     broadcast_->SetPublisherKeyResolver([this](const std::string& peer_id) -> std::optional<std::vector<uint8_t>> {
       std::string local_peer_id;
       std::vector<uint8_t> local_pk;
@@ -203,7 +203,7 @@ MeshMessagingService::MeshMessagingService(IThreadStore& store, ContactsStore& c
   } else {
     log().warning << "direct chat/history/blob unavailable (Amp required)";
   }
-  chat_sync_ = std::make_unique<ChatSyncService>(store_, identity_, contacts_, relay_, *receive_pipeline_, inbox_,
+  chat_sync_ = std::make_unique<ChatSyncWorkflow>(store_, identity_, contacts_, relay_, *receive_pipeline_, inbox_,
                                                  peer_history_.get());
   chat_sync_->SetOnMessagesChanged([this]() {
     if (on_messages_changed_) {
@@ -212,7 +212,7 @@ MeshMessagingService::MeshMessagingService(IThreadStore& store, ContactsStore& c
   });
 }
 
-void MeshMessagingService::RegisterPeerSigningKey(const std::string& peer_identity_kind,
+void MeshDeliveryOrchestrator::RegisterPeerSigningKey(const std::string& peer_identity_kind,
                                                const std::string& peer_identity_value,
                                                const std::string& signing_public_key_b64, const std::string& source) {
   PeerSigningKeyRecord record;
@@ -221,7 +221,7 @@ void MeshMessagingService::RegisterPeerSigningKey(const std::string& peer_identi
   signing_key_store_.Put(peer_identity_kind, peer_identity_value, std::move(record));
 }
 
-Roe<PeerAnnounceTipAck> MeshMessagingService::PublishAndPushAnnounce(const std::string& peer_key,
+Roe<PeerAnnounceTipAck> MeshDeliveryOrchestrator::PublishAndPushAnnounce(const std::string& peer_key,
                                                                      const PeerAnnouncePublisher::Draft& draft,
                                                                      const int64_t now_ms) {
   if (!peer_announce_ || !peer_announce_publisher_) {
@@ -234,7 +234,7 @@ Roe<PeerAnnounceTipAck> MeshMessagingService::PublishAndPushAnnounce(const std::
   return peer_announce_->PushTip(peer_key, *tip);
 }
 
-Roe<ThreadMessage> MeshMessagingService::ReplyToAnnouncePublisher(const std::string& tip_peer_id,
+Roe<ThreadMessage> MeshDeliveryOrchestrator::ReplyToAnnouncePublisher(const std::string& tip_peer_id,
                                                                   const std::string& text) {
   if (tip_peer_id.empty()) {
     return Error("Missing announce publisher peer_id");
@@ -273,7 +273,7 @@ Roe<ThreadMessage> MeshMessagingService::ReplyToAnnouncePublisher(const std::str
 }
 
 
-Roe<ThreadMessage> MeshMessagingService::ReplyToAnnounceOverlay(const std::string& tip_peer_id,
+Roe<ThreadMessage> MeshDeliveryOrchestrator::ReplyToAnnounceOverlay(const std::string& tip_peer_id,
                                                                 const std::string& join_handle,
                                                                 const std::string& text,
                                                                 const std::string& viewer_msg_id) {
@@ -313,7 +313,7 @@ Roe<ThreadMessage> MeshMessagingService::ReplyToAnnounceOverlay(const std::strin
   return SendUserMessage(thread->id, plan->message_body);
 }
 
-Roe<PeerAnnounceTipAck> MeshMessagingService::PublishLiveChatFromOverlay(
+Roe<PeerAnnounceTipAck> MeshDeliveryOrchestrator::PublishLiveChatFromOverlay(
     const std::string& peer_key, const std::string& topic_id, const std::string& program_id,
     const std::string& join_handle, const std::string& viewer_peer_id, const AnnounceOverlayReplyBody& body,
     const int64_t now_ms) {
@@ -332,11 +332,11 @@ Roe<PeerAnnounceTipAck> MeshMessagingService::PublishLiveChatFromOverlay(
   return peer_announce_->PushTip(peer_key, *tip);
 }
 
-Roe<AnnounceLiveJoinPlan> MeshMessagingService::PlanLiveJoinFromAnnounceTip(const PeerAnnounceTip& tip) const {
+Roe<AnnounceLiveJoinPlan> MeshDeliveryOrchestrator::PlanLiveJoinFromAnnounceTip(const PeerAnnounceTip& tip) const {
   return PlanAnnounceLiveJoin(tip);
 }
 
-Roe<AnnounceLiveJoinPlan> MeshMessagingService::PlanLiveJoinFromStoredAnnounce(const std::string& peer_id,
+Roe<AnnounceLiveJoinPlan> MeshDeliveryOrchestrator::PlanLiveJoinFromStoredAnnounce(const std::string& peer_id,
                                                                               const std::string& topic_id,
                                                                               const std::string& program_id) const {
   if (!peer_announce_feed_) {
@@ -351,7 +351,7 @@ Roe<AnnounceLiveJoinPlan> MeshMessagingService::PlanLiveJoinFromStoredAnnounce(c
 
 
 
-void MeshMessagingService::RegisterPeerKemKey(const std::string& peer_identity_kind,
+void MeshDeliveryOrchestrator::RegisterPeerKemKey(const std::string& peer_identity_kind,
                                            const std::string& peer_identity_value,
                                            const std::string& kem_public_key_b64, const std::string& source) {
   PeerKemKeyRecord record;
@@ -360,12 +360,12 @@ void MeshMessagingService::RegisterPeerKemKey(const std::string& peer_identity_k
   kem_key_store_.Put(peer_identity_kind, peer_identity_value, std::move(record));
 }
 
-void MeshMessagingService::RegisterMockPeerKeyForReply(const std::string& peer_identity_value) {
+void MeshDeliveryOrchestrator::RegisterMockPeerKeyForReply(const std::string& peer_identity_value) {
   RegisterPeerSigningKey(ContactIdKindToString(ContactIdKind::Account), peer_identity_value,
                          kMockPeerSigningPublicKeyB64, "mock_relay");
 }
 
-void MeshMessagingService::SetRelayClient(IRelayClient* relay) {
+void MeshDeliveryOrchestrator::SetRelayClient(IRelayClient* relay) {
   relay_ = relay;
   relay_cursor_.clear();
   poll_pending_ = false;
@@ -374,7 +374,7 @@ void MeshMessagingService::SetRelayClient(IRelayClient* relay) {
     LoadPersistedRelayCursor(identity->relay_user_id);
   }
   if (chat_sync_) {
-    chat_sync_ = std::make_unique<ChatSyncService>(store_, identity_, contacts_, relay_, *receive_pipeline_, inbox_,
+    chat_sync_ = std::make_unique<ChatSyncWorkflow>(store_, identity_, contacts_, relay_, *receive_pipeline_, inbox_,
                                                  peer_history_.get());
     chat_sync_->SetOnMessagesChanged([this]() {
       if (on_messages_changed_) {
@@ -385,47 +385,47 @@ void MeshMessagingService::SetRelayClient(IRelayClient* relay) {
   TailSyncActiveE2eThread();
 }
 
-void MeshMessagingService::SetInitiationBillingStore(InitiationBillingStore* store) {
+void MeshDeliveryOrchestrator::SetInitiationBillingStore(InitiationBillingStore* store) {
   initiation_billing_ = store;
   if (receive_pipeline_) {
     receive_pipeline_->SetInitiationBillingStore(store);
   }
 }
 
-void MeshMessagingService::SetPaymentPromiseStore(PaymentPromiseStore* store) {
+void MeshDeliveryOrchestrator::SetPaymentPromiseStore(PaymentPromiseStore* store) {
   payment_promises_ = store;
   if (receive_pipeline_) {
     receive_pipeline_->SetPaymentPromiseStore(store);
   }
 }
 
-void MeshMessagingService::BindCallControlInbound(CallControlInboundPorts ports) {
+void MeshDeliveryOrchestrator::BindCallControlInbound(CallControlInboundPorts ports) {
   call_control_ = std::move(ports);
   if (receive_pipeline_) {
     receive_pipeline_->BindCallControlInbound(call_control_);
   }
 }
 
-void MeshMessagingService::SetGroupMembership(GroupMembershipService* groups) {
+void MeshDeliveryOrchestrator::SetGroupMembership(GroupMembershipWorkflow* groups) {
   groups_ = groups;
 }
 
-void MeshMessagingService::SetProfileDataDir(std::string profile_data_dir) {
+void MeshDeliveryOrchestrator::SetProfileDataDir(std::string profile_data_dir) {
   profile_data_dir_ = std::move(profile_data_dir);
   if (peer_blob_) {
     peer_blob_->SetProfileDataDir(profile_data_dir_);
   }
 }
 
-IChatBlobPeerClient* MeshMessagingService::PeerBlobClient() const {
+IChatBlobPeerClient* MeshDeliveryOrchestrator::PeerBlobClient() const {
   return peer_blob_.get();
 }
 
-IChatBlobPeerService* MeshMessagingService::PeerBlobService() const {
+IChatBlobPeerService* MeshDeliveryOrchestrator::PeerBlobService() const {
   return peer_blob_.get();
 }
 
-void MeshMessagingService::LoadPersistedRelayCursor(const std::string& relay_user_id) {
+void MeshDeliveryOrchestrator::LoadPersistedRelayCursor(const std::string& relay_user_id) {
   if (profile_data_dir_.empty()) {
     return;
   }
@@ -435,26 +435,26 @@ void MeshMessagingService::LoadPersistedRelayCursor(const std::string& relay_use
   }
 }
 
-void MeshMessagingService::PersistRelayCursor(const std::string& relay_user_id) {
+void MeshDeliveryOrchestrator::PersistRelayCursor(const std::string& relay_user_id) {
   if (profile_data_dir_.empty() || relay_cursor_.empty()) {
     return;
   }
   SaveRelayInboxCursor(profile_data_dir_, relay_user_id, relay_cursor_);
 }
 
-void MeshMessagingService::RegisterPeerDirectEndpoint(const std::string& peer_relay_user_id,
+void MeshDeliveryOrchestrator::RegisterPeerDirectEndpoint(const std::string& peer_relay_user_id,
                                                      const std::string& multiaddr) {
   const bool is_adp = IsAdpMultiaddr(multiaddr);
   if (amp_links_ && is_adp) {
     (void)amp_links_->RegisterEndpoint(peer_relay_user_id, multiaddr);
   } else if (amp_links_) {
-    if (auto* amp_history = dynamic_cast<AmpChatHistoryService*>(peer_history_.get())) {
+    if (auto* amp_history = dynamic_cast<AmpChatHistoryTransport*>(peer_history_.get())) {
       amp_history->RegisterPeerEndpoint(peer_relay_user_id, multiaddr);
     }
   }
 }
 
-void MeshMessagingService::RegisterContactDirectEndpoints(const Contact& contact) {
+void MeshDeliveryOrchestrator::RegisterContactDirectEndpoints(const Contact& contact) {
   const DirectChatTarget target = DirectChatTargetFromContact(contact, ThreadChannel::E2ePublic);
   if (target.peer_identity_value.empty()) {
     return;
@@ -488,12 +488,12 @@ void MeshMessagingService::RegisterContactDirectEndpoints(const Contact& contact
   }
 }
 
-void MeshMessagingService::SetPeerRouteSources(DirectoryShadowCache* shadows, IDirectoryClient* directory) {
+void MeshDeliveryOrchestrator::SetPeerRouteSources(DirectoryShadowCache* shadows, IDirectoryClient* directory) {
   directory_shadows_ = shadows;
   directory_ = directory;
 }
 
-void MeshMessagingService::NoteAccountRelayRoute(const std::string& account_id,
+void MeshDeliveryOrchestrator::NoteAccountRelayRoute(const std::string& account_id,
                                                 const std::string& relay_user_id) {
   if (!IsAccountIdentityValue(account_id) || !IsRelayUserIdValue(relay_user_id)) {
     return;
@@ -512,13 +512,13 @@ void MeshMessagingService::NoteAccountRelayRoute(const std::string& account_id,
   }
 }
 
-void MeshMessagingService::RememberRouteFromEnvelope(const RelayEnvelope& envelope) {
+void MeshDeliveryOrchestrator::RememberRouteFromEnvelope(const RelayEnvelope& envelope) {
   NoteAccountRelayRoute(envelope.sender_contact_id, envelope.sender_relay_id);
 }
 
 namespace {
 
-void MaybePublishMemberJoinedAfterIngest(GroupMembershipService* groups, const RelayReceiveOutcome& outcome) {
+void MaybePublishMemberJoinedAfterIngest(GroupMembershipWorkflow* groups, const RelayReceiveOutcome& outcome) {
   if (!outcome.publish_member_joined_group_id || !outcome.publish_member_joined_member_identity) {
     return;
   }
@@ -532,7 +532,7 @@ void MaybePublishMemberJoinedAfterIngest(GroupMembershipService* groups, const R
 
 } // namespace
 
-void MeshMessagingService::MaybeSurfaceReceiveFailure(const RelayReceiveOutcome& outcome) {
+void MeshDeliveryOrchestrator::MaybeSurfaceReceiveFailure(const RelayReceiveOutcome& outcome) {
   if (!outcome.receive_failure_notice || outcome.receive_failure_notice->empty()) {
     return;
   }
@@ -599,7 +599,7 @@ void MeshMessagingService::MaybeSurfaceReceiveFailure(const RelayReceiveOutcome&
   }
 }
 
-void MeshMessagingService::HandleDirectInbound(RelayEnvelope envelope) {
+void MeshDeliveryOrchestrator::HandleDirectInbound(RelayEnvelope envelope) {
   RememberRouteFromEnvelope(envelope);
   auto identity = identity_.Get();
   if (!identity) {
@@ -630,11 +630,11 @@ void MeshMessagingService::HandleDirectInbound(RelayEnvelope envelope) {
   }
 }
 
-void MeshMessagingService::TickMesh() {
+void MeshDeliveryOrchestrator::TickMesh() {
   // Amp mesh pump is MeshHost::Tick via ConversationsHub; no PeerSessionManager.
 }
 
-void MeshMessagingService::WarmPeerForThread(const std::string& thread_id) {
+void MeshDeliveryOrchestrator::WarmPeerForThread(const std::string& thread_id) {
   if (!amp_links_) {
     return;
   }
@@ -659,7 +659,7 @@ void MeshMessagingService::WarmPeerForThread(const std::string& thread_id) {
   }
 }
 
-ThreadPeerLinkView MeshMessagingService::GetThreadPeerLink(const std::string& thread_id) const {
+ThreadPeerLinkView MeshDeliveryOrchestrator::GetThreadPeerLink(const std::string& thread_id) const {
   ThreadPeerLinkView view;
   auto thread = store_.GetThread(thread_id);
   if (!thread || !*thread || (*thread)->kind != ThreadKind::Direct) {
@@ -764,7 +764,7 @@ ThreadPeerLinkView MeshMessagingService::GetThreadPeerLink(const std::string& th
   return view;
 }
 
-void MeshMessagingService::RetryPeerDial(const std::string& thread_id) {
+void MeshDeliveryOrchestrator::RetryPeerDial(const std::string& thread_id) {
   if (!amp_links_) {
     return;
   }
@@ -789,7 +789,7 @@ void MeshMessagingService::RetryPeerDial(const std::string& thread_id) {
   }
 }
 
-bool MeshMessagingService::IsE2ePrivateThread(const std::string& thread_id) const {
+bool MeshDeliveryOrchestrator::IsE2ePrivateThread(const std::string& thread_id) const {
   auto thread = store_.GetThread(thread_id);
   if (!thread || !*thread) {
     return false;
@@ -797,11 +797,11 @@ bool MeshMessagingService::IsE2ePrivateThread(const std::string& thread_id) cons
   return (*thread)->kind == ThreadKind::Direct && (*thread)->channel == ThreadChannel::E2e;
 }
 
-bool MeshMessagingService::IsThreadCompromised(const std::string& thread_id) const {
+bool MeshDeliveryOrchestrator::IsThreadCompromised(const std::string& thread_id) const {
   return IsE2ePrivateThread(thread_id) && IsE2eThreadCompromised(store_, thread_id);
 }
 
-bool MeshMessagingService::IsPskReadyToSend(const std::string& thread_id) const {
+bool MeshDeliveryOrchestrator::IsPskReadyToSend(const std::string& thread_id) const {
   if (!IsE2ePrivateThread(thread_id)) {
     return true;
   }
@@ -809,14 +809,14 @@ bool MeshMessagingService::IsPskReadyToSend(const std::string& thread_id) const 
   return status && status->has_psk && status->verified;
 }
 
-bool MeshMessagingService::HasActiveLocalCall() const {
+bool MeshDeliveryOrchestrator::HasActiveLocalCall() const {
   if (!call_control_.has_active_local_call) {
     return false;
   }
   return call_control_.has_active_local_call();
 }
 
-Roe<void> MeshMessagingService::MaybeSendPublicAutoRekey(const std::string& thread_id) {
+Roe<void> MeshDeliveryOrchestrator::MaybeSendPublicAutoRekey(const std::string& thread_id) {
   if (HasActiveLocalCall()) {
     return {};
   }
@@ -834,7 +834,7 @@ Roe<void> MeshMessagingService::MaybeSendPublicAutoRekey(const std::string& thre
   return {};
 }
 
-Roe<ThreadMessage> MeshMessagingService::SendPublicPskRotate(const std::string& thread_id,
+Roe<ThreadMessage> MeshDeliveryOrchestrator::SendPublicPskRotate(const std::string& thread_id,
                                                            const PublicPskRotateKind kind) {
   if (HasActiveLocalCall()) {
     return Error("Finish the call first");
@@ -888,7 +888,7 @@ Roe<ThreadMessage> MeshMessagingService::SendPublicPskRotate(const std::string& 
   return sent;
 }
 
-Roe<void> MeshMessagingService::LockPublicThreadToThisDevice(const std::string& thread_id) {
+Roe<void> MeshDeliveryOrchestrator::LockPublicThreadToThisDevice(const std::string& thread_id) {
   auto sent = SendPublicPskRotate(thread_id, PublicPskRotateKind::Lock);
   if (!sent) {
     return sent.error();
@@ -896,11 +896,11 @@ Roe<void> MeshMessagingService::LockPublicThreadToThisDevice(const std::string& 
   return {};
 }
 
-Roe<PublicKeyScope> MeshMessagingService::GetPublicKeyScope(const std::string& thread_id) const {
+Roe<PublicKeyScope> MeshDeliveryOrchestrator::GetPublicKeyScope(const std::string& thread_id) const {
   return public_lock_.GetKeyScope(thread_id);
 }
 
-Roe<bool> MeshMessagingService::CanLockPublicToThisDevice(const std::string& thread_id) const {
+Roe<bool> MeshDeliveryOrchestrator::CanLockPublicToThisDevice(const std::string& thread_id) const {
   if (!support_account_id_.empty()) {
     auto thread = store_.GetThread(thread_id);
     if (thread && *thread && (*thread)->peer_identity_value == support_account_id_) {
@@ -910,18 +910,18 @@ Roe<bool> MeshMessagingService::CanLockPublicToThisDevice(const std::string& thr
   return public_lock_.CanLockToThisDevice(thread_id);
 }
 
-void MeshMessagingService::SetSupportAccountId(std::string account_id) {
+void MeshDeliveryOrchestrator::SetSupportAccountId(std::string account_id) {
   support_account_id_ = std::move(account_id);
 }
 
-void MeshMessagingService::PurgeRetryQueueForThread(const std::string& thread_id) {
+void MeshDeliveryOrchestrator::PurgeRetryQueueForThread(const std::string& thread_id) {
   std::lock_guard lock(retry_mutex_);
   retry_queue_.erase(std::remove_if(retry_queue_.begin(), retry_queue_.end(),
                                      [&](const PendingRelaySend& item) { return item.thread_id == thread_id; }),
                      retry_queue_.end());
 }
 
-Roe<uint32_t> MeshMessagingService::StartNewSecureChat(const std::string& thread_id) {
+Roe<uint32_t> MeshDeliveryOrchestrator::StartNewSecureChat(const std::string& thread_id) {
   if (!IsE2ePrivateThread(thread_id)) {
     return Error("Not a private E2E thread");
   }
@@ -936,7 +936,7 @@ Roe<uint32_t> MeshMessagingService::StartNewSecureChat(const std::string& thread
   return *new_epoch;
 }
 
-Roe<void> MeshMessagingService::PauseIntegrityOnly(const std::string& thread_id) {
+Roe<void> MeshDeliveryOrchestrator::PauseIntegrityOnly(const std::string& thread_id) {
   if (!IsE2ePrivateThread(thread_id)) {
     return Error("Not a private E2E thread");
   }
@@ -944,7 +944,7 @@ Roe<void> MeshMessagingService::PauseIntegrityOnly(const std::string& thread_id)
   return epoch_coordinator_.PauseOnly(thread_id);
 }
 
-Roe<std::string> MeshMessagingService::RotatePskAndExportBundle(const std::string& thread_id) {
+Roe<std::string> MeshDeliveryOrchestrator::RotatePskAndExportBundle(const std::string& thread_id) {
   if (!IsE2ePrivateThread(thread_id)) {
     return Error("Not a private E2E thread");
   }
@@ -959,41 +959,41 @@ Roe<std::string> MeshMessagingService::RotatePskAndExportBundle(const std::strin
   return bundle;
 }
 
-Roe<PskSessionStatus> MeshMessagingService::GetPskStatus(const std::string& thread_id) const {
+Roe<PskSessionStatus> MeshDeliveryOrchestrator::GetPskStatus(const std::string& thread_id) const {
   return psk_coordinator_.GetStatus(thread_id);
 }
 
-Roe<PskExportView> MeshMessagingService::EnsurePskGenerated(const std::string& thread_id) {
+Roe<PskExportView> MeshDeliveryOrchestrator::EnsurePskGenerated(const std::string& thread_id) {
   return psk_coordinator_.EnsureGenerated(thread_id);
 }
 
-Roe<PskExportView> MeshMessagingService::GetPskExportView(const std::string& thread_id) const {
+Roe<PskExportView> MeshDeliveryOrchestrator::GetPskExportView(const std::string& thread_id) const {
   return psk_coordinator_.GetExportView(thread_id);
 }
 
-Roe<std::string> MeshMessagingService::ExportPskBundleJson(const std::string& thread_id) const {
+Roe<std::string> MeshDeliveryOrchestrator::ExportPskBundleJson(const std::string& thread_id) const {
   return psk_coordinator_.ExportBundleJson(thread_id);
 }
 
-Roe<void> MeshMessagingService::ImportPskRawBase64(const std::string& thread_id, const std::string& raw_b64) {
+Roe<void> MeshDeliveryOrchestrator::ImportPskRawBase64(const std::string& thread_id, const std::string& raw_b64) {
   return psk_coordinator_.ImportRawBase64(thread_id, raw_b64);
 }
 
-Roe<void> MeshMessagingService::ImportPskBundleJson(const std::string& thread_id, const std::string& bundle_json) {
+Roe<void> MeshDeliveryOrchestrator::ImportPskBundleJson(const std::string& thread_id, const std::string& bundle_json) {
   return psk_coordinator_.ImportBundleJson(thread_id, bundle_json);
 }
 
-Roe<void> MeshMessagingService::MarkPskVerified(const std::string& thread_id) {
+Roe<void> MeshDeliveryOrchestrator::MarkPskVerified(const std::string& thread_id) {
   return psk_coordinator_.MarkVerified(thread_id, util::NowUnixMs());
 }
 
-void MeshMessagingService::ScrollBackfill(const std::string& thread_id,
+void MeshDeliveryOrchestrator::ScrollBackfill(const std::string& thread_id,
                                          std::function<void(Roe<ChatSyncResult>)> on_complete) {
   RunSyncOnIo(thread_id, [this, thread_id]() { return chat_sync_->ScrollBackfill(thread_id); },
               std::move(on_complete));
 }
 
-void MeshMessagingService::TailSyncActiveE2eThread() {
+void MeshDeliveryOrchestrator::TailSyncActiveE2eThread() {
   const std::string& active_id = inbox_.ActiveThreadId();
   if (active_id.empty() || !IsE2ePrivateThread(active_id)) {
     return;
@@ -1001,7 +1001,7 @@ void MeshMessagingService::TailSyncActiveE2eThread() {
   MaybeTailSync(active_id);
 }
 
-void MeshMessagingService::RunSyncOnIo(const std::string& thread_id,
+void MeshDeliveryOrchestrator::RunSyncOnIo(const std::string& thread_id,
                                       std::function<Roe<ChatSyncResult>()> task,
                                       std::function<void(Roe<ChatSyncResult>)> on_complete) {
   if (!chat_sync_ || !IsE2ePrivateThread(thread_id)) {
@@ -1042,18 +1042,18 @@ void MeshMessagingService::RunSyncOnIo(const std::string& thread_id,
   });
 }
 
-void MeshMessagingService::SyncWithPeer(const std::string& thread_id,
+void MeshDeliveryOrchestrator::SyncWithPeer(const std::string& thread_id,
                                        std::function<void(Roe<ChatSyncResult>)> on_complete) {
   RunSyncOnIo(thread_id, [this, thread_id]() { return chat_sync_->UserInitiatedSync(thread_id); },
               std::move(on_complete));
 }
 
-void MeshMessagingService::RetryGapSync(const std::string& thread_id,
+void MeshDeliveryOrchestrator::RetryGapSync(const std::string& thread_id,
                                        std::function<void(Roe<ChatSyncResult>)> on_complete) {
   RunSyncOnIo(thread_id, [this, thread_id]() { return chat_sync_->RetryGapSync(thread_id); }, std::move(on_complete));
 }
 
-std::optional<std::string> MeshMessagingService::ResolvePeerRelayId(const Thread& thread) const {
+std::optional<std::string> MeshDeliveryOrchestrator::ResolvePeerRelayId(const Thread& thread) const {
   std::unordered_map<std::string, std::string> learned;
   {
     std::lock_guard lock(account_relay_mutex_);
@@ -1072,7 +1072,7 @@ std::optional<std::string> MeshMessagingService::ResolvePeerRelayId(const Thread
   return std::nullopt;
 }
 
-std::optional<std::string> MeshMessagingService::ResolvePeerRelayIdWithDirectory(const Thread& thread) {
+std::optional<std::string> MeshDeliveryOrchestrator::ResolvePeerRelayIdWithDirectory(const Thread& thread) {
   if (auto resolved = ResolvePeerRelayId(thread)) {
     return resolved;
   }
@@ -1093,7 +1093,7 @@ std::optional<std::string> MeshMessagingService::ResolvePeerRelayIdWithDirectory
   return relay;
 }
 
-TrustLevel MeshMessagingService::ResolveThreadTrust(const Thread& thread) const {
+TrustLevel MeshDeliveryOrchestrator::ResolveThreadTrust(const Thread& thread) const {
   if (thread.participant_contact_ids.empty()) {
     return TrustLevel::Unknown;
   }
@@ -1104,12 +1104,12 @@ TrustLevel MeshMessagingService::ResolveThreadTrust(const Thread& thread) const 
   return (*contact)->trust;
 }
 
-void MeshMessagingService::EnqueueRetry(PendingRelaySend pending) {
+void MeshDeliveryOrchestrator::EnqueueRetry(PendingRelaySend pending) {
   std::lock_guard lock(retry_mutex_);
   retry_queue_.push_back(std::move(pending));
 }
 
-void MeshMessagingService::NotifyDeliveryIssue(const Thread& thread, const std::string& error_message) {
+void MeshDeliveryOrchestrator::NotifyDeliveryIssue(const Thread& thread, const std::string& error_message) {
   if (!on_delivery_notice_) {
     return;
   }
@@ -1161,7 +1161,7 @@ void MeshMessagingService::NotifyDeliveryIssue(const Thread& thread, const std::
   });
 }
 
-void MeshMessagingService::NotifyRelayFallback(const std::string& thread_id) {
+void MeshDeliveryOrchestrator::NotifyRelayFallback(const std::string& thread_id) {
   const std::string notice = "Couldn't reach peer directly — sent via relay.";
   {
     std::lock_guard lock(link_ux_mutex_);
@@ -1178,7 +1178,7 @@ void MeshMessagingService::NotifyRelayFallback(const std::string& thread_id) {
   });
 }
 
-void MeshMessagingService::MaybeTailSync(const std::string& thread_id) {
+void MeshDeliveryOrchestrator::MaybeTailSync(const std::string& thread_id) {
   WarmPeerForThread(thread_id);
   if (!chat_sync_) {
     return;
@@ -1186,7 +1186,7 @@ void MeshMessagingService::MaybeTailSync(const std::string& thread_id) {
   AppRuntime::PostWorkerNormal([this, thread_id]() { (void)chat_sync_->TailSync(thread_id); });
 }
 
-void MeshMessagingService::MaybeRepairGap(const std::string& thread_id, const RelayEnvelope& envelope) {
+void MeshDeliveryOrchestrator::MaybeRepairGap(const std::string& thread_id, const RelayEnvelope& envelope) {
   if (!chat_sync_ || !envelope.session_epoch) {
     return;
   }
@@ -1202,7 +1202,7 @@ void MeshMessagingService::MaybeRepairGap(const std::string& thread_id, const Re
   (void)chat_sync_->RepairGap(thread_id, gap_min, gap_max);
 }
 
-void MeshMessagingService::ApplySendResult(const std::string& thread_id, const std::string& message_id, bool success,
+void MeshDeliveryOrchestrator::ApplySendResult(const std::string& thread_id, const std::string& message_id, bool success,
                                           const std::string& error_message, MessageTransport transport,
                                           bool relay_after_direct_attempt) {
   auto messages = store_.GetMessagesPage(thread_id, std::nullopt, 10000);
@@ -1233,7 +1233,7 @@ void MeshMessagingService::ApplySendResult(const std::string& thread_id, const s
   }
 }
 
-Roe<ThreadMessage> MeshMessagingService::SendUserMessage(const std::string& thread_id, const std::string& text,
+Roe<ThreadMessage> MeshDeliveryOrchestrator::SendUserMessage(const std::string& thread_id, const std::string& text,
                                                          const SendRelayOptions& options) {
   auto thread = store_.GetThread(thread_id);
   if (!thread) {
@@ -1543,7 +1543,7 @@ Roe<ThreadMessage> MeshMessagingService::SendUserMessage(const std::string& thre
   return *appended;
 }
 
-Roe<void> MeshMessagingService::SendChargeRequired(const std::string& peer_identity,
+Roe<void> MeshDeliveryOrchestrator::SendChargeRequired(const std::string& peer_identity,
                                                   const std::optional<int64_t> floor_minor) {
   if (peer_identity.empty()) {
     return Error("Missing peer identity");
@@ -1611,7 +1611,7 @@ Roe<void> MeshMessagingService::SendChargeRequired(const std::string& peer_ident
   return {};
 }
 
-Roe<ThreadMessage> MeshMessagingService::SendGroupMessage(const std::string& thread_id, const std::string& text,
+Roe<ThreadMessage> MeshDeliveryOrchestrator::SendGroupMessage(const std::string& thread_id, const std::string& text,
                                                           const SendRelayOptions& options) {
   auto thread = store_.GetThread(thread_id);
   if (!thread || !*thread || (*thread)->kind != ThreadKind::Group || !(*thread)->group_id) {
@@ -1765,7 +1765,7 @@ Roe<ThreadMessage> MeshMessagingService::SendGroupMessage(const std::string& thr
 
 namespace {
 
-Roe<ThreadMessage> SendAnnotationReaction(MeshMessagingService& mesh_messaging, IThreadStore& store, const std::string& thread_id,
+Roe<ThreadMessage> SendAnnotationReaction(MeshDeliveryOrchestrator& mesh_messaging, IThreadStore& store, const std::string& thread_id,
                                           const std::string& target_message_id, const std::string& emoji,
                                           const char* annotation_type) {
   if (target_message_id.empty()) {
@@ -1804,19 +1804,19 @@ Roe<ThreadMessage> SendAnnotationReaction(MeshMessagingService& mesh_messaging, 
 
 } // namespace
 
-Roe<ThreadMessage> MeshMessagingService::SendReaction(const std::string& thread_id,
+Roe<ThreadMessage> MeshDeliveryOrchestrator::SendReaction(const std::string& thread_id,
                                                      const std::string& target_message_id,
                                                      const std::string& emoji) {
   return SendAnnotationReaction(*this, store_, thread_id, target_message_id, emoji, kAnnotationTypeReaction);
 }
 
-Roe<ThreadMessage> MeshMessagingService::ClearReaction(const std::string& thread_id,
+Roe<ThreadMessage> MeshDeliveryOrchestrator::ClearReaction(const std::string& thread_id,
                                                       const std::string& target_message_id,
                                                       const std::string& emoji) {
   return SendAnnotationReaction(*this, store_, thread_id, target_message_id, emoji, kAnnotationTypeReactionClear);
 }
 
-void MeshMessagingService::RetryFailedOutbound() {
+void MeshDeliveryOrchestrator::RetryFailedOutbound() {
   std::vector<PendingRelaySend> pending;
   {
     std::lock_guard lock(retry_mutex_);
@@ -1884,7 +1884,7 @@ void MeshMessagingService::RetryFailedOutbound() {
   });
 }
 
-void MeshMessagingService::PollAndMerge() {
+void MeshDeliveryOrchestrator::PollAndMerge() {
   SyncInboxFromWake(false);
 }
 
@@ -1904,7 +1904,7 @@ std::string FormatUnixMsIso8601Utc(const int64_t unix_ms) {
 
 } // namespace
 
-Roe<RelayDeleteResult> MeshMessagingService::ClearUndeliveredOlderThan(const int older_than_days) {
+Roe<RelayDeleteResult> MeshDeliveryOrchestrator::ClearUndeliveredOlderThan(const int older_than_days) {
   if (!relay_) {
     return Error("Relay client unavailable");
   }
@@ -1919,7 +1919,7 @@ Roe<RelayDeleteResult> MeshMessagingService::ClearUndeliveredOlderThan(const int
   return relay_->ClearInbox(identity->relay_user_id, FormatUnixMsIso8601Utc(before_ms));
 }
 
-void MeshMessagingService::SyncInboxFromWake(const bool /*force*/) {
+void MeshDeliveryOrchestrator::SyncInboxFromWake(const bool /*force*/) {
   RetryFailedOutbound();
 
   last_relay_poll_ms_ = util::NowUnixMs();
@@ -2043,7 +2043,7 @@ void MeshMessagingService::SyncInboxFromWake(const bool /*force*/) {
             }
             auto ack = relay->AckInbox(ack_user, ack_cursor);
             if (!ack) {
-              logging::getLogger("MeshMessagingService").warning
+              logging::getLogger("MeshDeliveryOrchestrator").warning
                   << "Relay inbox ack failed: " << ack.error().message;
             }
           });
@@ -2067,14 +2067,14 @@ void MeshMessagingService::SyncInboxFromWake(const bool /*force*/) {
   });
 }
 
-void MeshMessagingService::SetAttachmentDownloads(AttachmentDownloadService* downloads) {
+void MeshDeliveryOrchestrator::SetAttachmentDownloads(AttachmentFetchWorkflow* downloads) {
   attachment_downloads_ = downloads;
   if (chat_sync_) {
     chat_sync_->SetAttachmentDownloads(downloads);
   }
 }
 
-void MeshMessagingService::MaybeEnqueueAttachmentDownload(const RelayEnvelope& envelope,
+void MeshDeliveryOrchestrator::MaybeEnqueueAttachmentDownload(const RelayEnvelope& envelope,
                                                            const std::string& thread_id) {
   if (!attachment_downloads_) {
     return;
@@ -2091,7 +2091,7 @@ void MeshMessagingService::MaybeEnqueueAttachmentDownload(const RelayEnvelope& e
   attachment_downloads_->EnqueueFromMessage(thread_id, message);
 }
 
-void MeshMessagingService::NotifyMessagesChanged() {
+void MeshDeliveryOrchestrator::NotifyMessagesChanged() {
   if (on_messages_changed_) {
     AppRuntime::PostUI([this]() {
       if (on_messages_changed_) {
@@ -2101,15 +2101,15 @@ void MeshMessagingService::NotifyMessagesChanged() {
   }
 }
 
-void MeshMessagingService::SetOnMessagesChanged(std::function<void()> callback) {
+void MeshDeliveryOrchestrator::SetOnMessagesChanged(std::function<void()> callback) {
   on_messages_changed_ = std::move(callback);
 }
 
-void MeshMessagingService::SetOnDeliveryNotice(std::function<void(const std::string&)> callback) {
+void MeshDeliveryOrchestrator::SetOnDeliveryNotice(std::function<void(const std::string&)> callback) {
   on_delivery_notice_ = std::move(callback);
 }
 
-void MeshMessagingService::SetOnBackgroundUnread(
+void MeshDeliveryOrchestrator::SetOnBackgroundUnread(
     std::function<void(std::string title, std::string body, std::string thread_id)> callback) {
   on_background_unread_ = std::move(callback);
 }

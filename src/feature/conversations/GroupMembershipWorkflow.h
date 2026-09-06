@@ -6,7 +6,7 @@
 #include "domain/people/ContactsStore.h"
 #include "domain/people/IdentityStore.h"
 #include "feature/conversations/GroupInviteGate.h"
-#include "feature/conversations/MeshMessagingService.h"
+#include "feature/conversations/MeshDeliveryOrchestrator.h"
 
 #include "common/Module.h"
 
@@ -21,10 +21,10 @@
 
 namespace pbr {
 
-class GroupMembershipService : public Module {
+class GroupMembershipWorkflow : public Module {
 public:
-  GroupMembershipService(IThreadStore& store, ContactsStore& contacts, IdentityStore& identity,
-                         GroupRosterStore& roster, GroupInviteGate& invite_gate, MeshMessagingService& mesh_messaging);
+  GroupMembershipWorkflow(IThreadStore& store, ContactsStore& contacts, IdentityStore& identity,
+                         GroupRosterStore& roster, GroupInviteGate& invite_gate, MeshDeliveryOrchestrator& mesh_messaging);
 
   void SetInboundPolicy(GroupInvitePolicy policy);
 
@@ -100,7 +100,7 @@ private:
   IdentityStore& identity_;
   GroupRosterStore& roster_;
   GroupInviteGate& invite_gate_;
-  MeshMessagingService& mesh_messaging_;
+  MeshDeliveryOrchestrator& mesh_messaging_;
 
   mutable std::mutex unreachable_mutex_;
   std::set<std::pair<std::string, std::string>> unreachable_;

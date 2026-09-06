@@ -1,4 +1,4 @@
-#include "feature/conversations/AmpDirectChatService.h"
+#include "feature/conversations/AmpDirectChatTransport.h"
 
 #include "amp/link/PeerLink.h"
 
@@ -27,7 +27,7 @@ std::vector<uint8_t> JsonToBody(const std::string& json_utf8) {
   return std::vector<uint8_t>(json_utf8.begin(), json_utf8.end());
 }
 
-void RunWorker(const AmpDirectChatService::WorkerPost& post_worker, std::function<void()> task) {
+void RunWorker(const AmpDirectChatTransport::WorkerPost& post_worker, std::function<void()> task) {
   if (post_worker) {
     post_worker(std::move(task));
   } else {
@@ -37,7 +37,7 @@ void RunWorker(const AmpDirectChatService::WorkerPost& post_worker, std::functio
 
 } // namespace
 
-struct AmpDirectChatService::Impl {
+struct AmpDirectChatTransport::Impl {
   IChatPeerLinks* links = nullptr;
   IoPump io_pump;
   WorkerPost post_worker;
@@ -99,18 +99,18 @@ struct AmpDirectChatService::Impl {
   }
 };
 
-AmpDirectChatService::AmpDirectChatService(IChatPeerLinks& links, IoPump io_pump, WorkerPost post_worker)
+AmpDirectChatTransport::AmpDirectChatTransport(IChatPeerLinks& links, IoPump io_pump, WorkerPost post_worker)
     : impl_(std::make_unique<Impl>()), links_(links), io_pump_(std::move(io_pump)), post_worker_(std::move(post_worker)) {
   impl_->links = &links_;
   impl_->io_pump = io_pump_;
   impl_->post_worker = post_worker_;
 }
 
-AmpDirectChatService::~AmpDirectChatService() {
+AmpDirectChatTransport::~AmpDirectChatTransport() {
   Stop();
 }
 
-void AmpDirectChatService::Start() {
+void AmpDirectChatTransport::Start() {
   if (started_) {
     return;
   }
@@ -121,7 +121,7 @@ void AmpDirectChatService::Start() {
   });
 }
 
-void AmpDirectChatService::Stop() {
+void AmpDirectChatTransport::Stop() {
   started_ = false;
   impl_->stopped.store(true, std::memory_order_release);
   links_.RemoveProtocolHandler(kDirectChatProtocolId);
@@ -129,19 +129,19 @@ void AmpDirectChatService::Stop() {
   impl_->inbound = nullptr;
 }
 
-void AmpDirectChatService::SetInboundHandler(InboundHandler handler) {
+void AmpDirectChatTransport::SetInboundHandler(InboundHandler handler) {
   std::lock_guard lock(impl_->handler_mutex);
   impl_->inbound = std::move(handler);
 }
 
-bool AmpDirectChatService::IsPeerReachable(const std::string& peer_identity_value) const {
+bool AmpDirectChatTransport::IsPeerReachable(const std::string& peer_identity_value) const {
   // Nested circuit links are Connected without a registered dial endpoint (same as
-  // AmpChatBlobService / CallMediaLegCoordinator).
+  // AmpChatBlobTransport / CallMediaLegCoordinator).
   return links_.GetLinkSnapshot(peer_identity_value).has_endpoint ||
          links_.IsConnected(peer_identity_value);
 }
 
-Roe<void> AmpDirectChatService::SendEnvelope(const std::string& peer_relay_user_id, const RelayEnvelope& envelope) {
+Roe<void> AmpDirectChatTransport::SendEnvelope(const std::string& peer_relay_user_id, const RelayEnvelope& envelope) {
   if (!started_) {
     return Error("amp direct chat service not started");
   }

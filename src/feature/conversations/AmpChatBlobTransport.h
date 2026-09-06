@@ -4,7 +4,7 @@
 #include "common/thread/IThreadStore.h"
 #include "common/thread/ThreadTypes.h"
 #include "domain/mesh/host/MeshPorts.h"
-#include "domain/net/ServiceClients.h"
+#include "domain/net/OrgBackendClients.h"
 #include "domain/people/IdentityStore.h"
 
 #include "common/Error.h"
@@ -20,17 +20,17 @@ namespace pbr {
 /**
  * `/pp-browser/blob/1.0.0` over AMP ChannelSession ([A020] single entry when Amp is attached).
  */
-class AmpChatBlobService : public IChatBlobPeerService {
+class AmpChatBlobTransport : public IChatBlobPeerService {
 public:
   using IoPump = std::function<void()>;
   using WorkerPost = std::function<void(std::function<void()>)>;
 
-  AmpChatBlobService(IChatPeerLinks& links, IoPump io_pump, IThreadStore& store, IdentityStore& identity,
+  AmpChatBlobTransport(IChatPeerLinks& links, IoPump io_pump, IThreadStore& store, IdentityStore& identity,
                      WorkerPost post_worker = {});
-  ~AmpChatBlobService() override;
+  ~AmpChatBlobTransport() override;
 
-  AmpChatBlobService(const AmpChatBlobService&) = delete;
-  AmpChatBlobService& operator=(const AmpChatBlobService&) = delete;
+  AmpChatBlobTransport(const AmpChatBlobTransport&) = delete;
+  AmpChatBlobTransport& operator=(const AmpChatBlobTransport&) = delete;
 
   void SetProfileDataDir(std::string profile_data_dir) override;
   void SetProfileId(std::string profile_id) override;

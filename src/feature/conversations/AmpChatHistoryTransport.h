@@ -4,7 +4,7 @@
 #include "common/thread/IThreadStore.h"
 #include "common/thread/ThreadTypes.h"
 #include "domain/mesh/host/MeshPorts.h"
-#include "domain/net/ServiceClients.h"
+#include "domain/net/OrgBackendClients.h"
 #include "domain/people/IdentityStore.h"
 
 #include <functional>
@@ -15,17 +15,17 @@
 namespace pbr {
 
 /** D060 peer-direct history on `/pp-browser/rpc/history/1.0.0` — product path when Amp is attached ([A020]). */
-class AmpChatHistoryService : public IChatHistoryPeerClient {
+class AmpChatHistoryTransport : public IChatHistoryPeerClient {
 public:
   using IoPump = std::function<void()>;
   using WorkerPost = std::function<void(std::function<void()>)>;
 
-  AmpChatHistoryService(IChatPeerLinks& links, IoPump io_pump, IThreadStore& store, IdentityStore& identity,
+  AmpChatHistoryTransport(IChatPeerLinks& links, IoPump io_pump, IThreadStore& store, IdentityStore& identity,
                         IPskSessionStore& psk_store, WorkerPost post_worker = {});
-  ~AmpChatHistoryService() override;
+  ~AmpChatHistoryTransport() override;
 
-  AmpChatHistoryService(const AmpChatHistoryService&) = delete;
-  AmpChatHistoryService& operator=(const AmpChatHistoryService&) = delete;
+  AmpChatHistoryTransport(const AmpChatHistoryTransport&) = delete;
+  AmpChatHistoryTransport& operator=(const AmpChatHistoryTransport&) = delete;
 
   void Start();
   void Stop();

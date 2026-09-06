@@ -6,7 +6,7 @@
 #include "domain/messaging/AttachmentSuppressionStore.h"
 #include "common/chat/ChatPayloadTypes.h"
 #include "common/thread/IThreadStore.h"
-#include "domain/net/ServiceClients.h"
+#include "domain/net/OrgBackendClients.h"
 #include "domain/people/ContactsStore.h"
 #include "domain/people/IdentityStore.h"
 
@@ -22,7 +22,7 @@
 namespace pbr {
 
 /** Background CDN fetch + decrypt for chat attachments (R008 / R021). */
-class AttachmentDownloadService : public IDekConsumer {
+class AttachmentFetchWorkflow : public IDekConsumer {
 public:
   enum class DownloadState { Ready, Pending, Downloading, Failed };
 

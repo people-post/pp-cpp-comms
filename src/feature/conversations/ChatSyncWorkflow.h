@@ -2,7 +2,7 @@
 
 #include "common/thread/IThreadStore.h"
 #include "common/thread/ThreadTypes.h"
-#include "domain/net/ServiceClients.h"
+#include "domain/net/OrgBackendClients.h"
 #include "domain/people/IdentityStore.h"
 #include "feature/conversations/RelayReceivePipeline.h"
 
@@ -15,7 +15,7 @@ namespace pbr {
 
 class ContactsStore;
 class InboxController;
-class AttachmentDownloadService;
+class AttachmentFetchWorkflow;
 
 struct ChatSyncResult {
   size_t ingested = 0;
@@ -23,9 +23,9 @@ struct ChatSyncResult {
 };
 
 /** D058 unified E2E backfill — peer-direct (D060) then relay (D027). */
-class ChatSyncService {
+class ChatSyncWorkflow {
 public:
-  ChatSyncService(IThreadStore& store, IdentityStore& identity, ContactsStore& contacts, IRelayClient* relay,
+  ChatSyncWorkflow(IThreadStore& store, IdentityStore& identity, ContactsStore& contacts, IRelayClient* relay,
                   RelayReceivePipeline& receive_pipeline, InboxController& inbox,
                   IChatHistoryPeerClient* peer_client = nullptr);
 
@@ -40,7 +40,7 @@ public:
   Roe<ChatSyncResult> ScrollBackfill(const std::string& thread_id);
 
   void SetOnMessagesChanged(std::function<void()> callback);
-  void SetAttachmentDownloads(AttachmentDownloadService* downloads);
+  void SetAttachmentDownloads(AttachmentFetchWorkflow* downloads);
 
 private:
   Roe<ChatSyncResult> RepairKnownGap(const std::string& thread_id);
@@ -65,7 +65,7 @@ private:
   IChatHistoryPeerClient* peer_client_ = nullptr;
   RelayReceivePipeline& receive_pipeline_;
   InboxController& inbox_;
-  AttachmentDownloadService* attachment_downloads_ = nullptr;
+  AttachmentFetchWorkflow* attachment_downloads_ = nullptr;
   std::function<void()> on_messages_changed_;
 };
 

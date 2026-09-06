@@ -2,7 +2,7 @@
 
 #include "common/thread/ThreadTypes.h"
 #include "domain/mesh/host/MeshPorts.h"
-#include "domain/net/ServiceClients.h"
+#include "domain/net/OrgBackendClients.h"
 #include "common/chat/IDirectMessageClient.h"
 
 #include <functional>
@@ -16,17 +16,17 @@ namespace pbr {
  * `/pp-browser/rpc/chat/1.0.0` over AMP ChannelSession (PeerLinkManager::OpenChannel).
  * Product single-entry when MeshHost Amp is attached ([A020]); legacy path remains for tests/fallback.
  */
-class AmpDirectChatService : public IDirectMessageClient {
+class AmpDirectChatTransport : public IDirectMessageClient {
 public:
   using InboundHandler = IDirectMessageClient::InboundHandler;
   using IoPump = std::function<void()>;
   using WorkerPost = std::function<void(std::function<void()>)>;
 
-  AmpDirectChatService(IChatPeerLinks& links, IoPump io_pump, WorkerPost post_worker = {});
-  ~AmpDirectChatService() override;
+  AmpDirectChatTransport(IChatPeerLinks& links, IoPump io_pump, WorkerPost post_worker = {});
+  ~AmpDirectChatTransport() override;
 
-  AmpDirectChatService(const AmpDirectChatService&) = delete;
-  AmpDirectChatService& operator=(const AmpDirectChatService&) = delete;
+  AmpDirectChatTransport(const AmpDirectChatTransport&) = delete;
+  AmpDirectChatTransport& operator=(const AmpDirectChatTransport&) = delete;
 
   void Start();
   void Stop();
