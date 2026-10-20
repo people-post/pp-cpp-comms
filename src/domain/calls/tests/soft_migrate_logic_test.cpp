@@ -1,4 +1,4 @@
-#include "domain/messaging/SoftMigrateLogic.h"
+#include "domain/calls/SoftMigrateLogic.h"
 
 #include <gtest/gtest.h>
 

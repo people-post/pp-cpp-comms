@@ -1,4 +1,4 @@
-#include "domain/messaging/CallMediaStatusLogic.h"
+#include "domain/calls/CallMediaStatusLogic.h"
 
 #include <gtest/gtest.h>
 

@@ -2,7 +2,7 @@
 
 #include "common/media/MediaRelayStream.h"
 
-#include "domain/messaging/CallTypes.h"
+#include "domain/calls/CallTypes.h"
 
 #include <cstddef>
 #include <cstdint>

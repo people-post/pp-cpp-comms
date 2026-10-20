@@ -1,5 +1,5 @@
-#include "domain/messaging/CallHopAttachLogic.h"
-#include "domain/messaging/CallTypes.h"
+#include "domain/calls/CallHopAttachLogic.h"
+#include "domain/calls/CallTypes.h"
 
 #include <gtest/gtest.h>
 

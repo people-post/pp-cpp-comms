@@ -1,6 +1,6 @@
 #pragma once
 
-#include "domain/messaging/PeerCapsLogic.h"
+#include "domain/calls/PeerCapsLogic.h"
 
 #include <string>
 #include <vector>

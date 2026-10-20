@@ -1,6 +1,6 @@
 #pragma once
 
-#include "domain/messaging/CallTypes.h"
+#include "domain/calls/CallTypes.h"
 #include "mesh/types/MeshHopTypes.h"
 #include "foundation/data/Config.h"
 #include "common/MeshAlias.h"

@@ -1,4 +1,4 @@
-#include "domain/messaging/PeerCapsLogic.h"
+#include "domain/calls/PeerCapsLogic.h"
 
 #include "foundation/data/MeshRole.h"
 #include "common/MeshAlias.h"

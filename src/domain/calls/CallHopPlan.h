@@ -1,7 +1,7 @@
 #pragma once
 
 #include "mesh/types/MeshHopTypes.h"
-#include "domain/messaging/CallTypes.h"
+#include "domain/calls/CallTypes.h"
 #include "common/MeshAlias.h"
 
 #include <map>

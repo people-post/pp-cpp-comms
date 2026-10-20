@@ -1,5 +1,5 @@
-#include "domain/messaging/CallMobility.h"
-#include "domain/messaging/CallPathPolicy.h"
+#include "domain/calls/CallMobility.h"
+#include "domain/calls/CallPathPolicy.h"
 
 #include <gtest/gtest.h>
 

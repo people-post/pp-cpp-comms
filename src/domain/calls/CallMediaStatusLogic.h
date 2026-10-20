@@ -1,8 +1,8 @@
 #pragma once
 
-#include "domain/messaging/CallDirectPlannerLogic.h"
-#include "domain/messaging/CallHopPlannerLogic.h"
-#include "domain/messaging/CallLifecycleTypes.h"
+#include "domain/calls/CallDirectPlannerLogic.h"
+#include "domain/calls/CallHopPlannerLogic.h"
+#include "domain/calls/CallLifecycleTypes.h"
 
 #include <optional>
 

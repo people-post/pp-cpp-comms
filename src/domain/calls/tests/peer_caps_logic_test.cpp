@@ -1,4 +1,4 @@
-#include "domain/messaging/PeerCapsLogic.h"
+#include "domain/calls/PeerCapsLogic.h"
 #include "common/MeshAlias.h"
 
 #include <gtest/gtest.h>

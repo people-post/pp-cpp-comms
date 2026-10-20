@@ -1,4 +1,4 @@
-#include "domain/messaging/CallHopPlan.h"
+#include "domain/calls/CallHopPlan.h"
 #include "common/MeshAlias.h"
 
 #include <gtest/gtest.h>

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "domain/messaging/CallMobility.h"
+#include "domain/calls/CallMobility.h"
 
 #include <cstdint>
 #include <optional>
