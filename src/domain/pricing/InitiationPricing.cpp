@@ -1,4 +1,4 @@
-#include "domain/messaging/InitiationPricing.h"
+#include "domain/pricing/InitiationPricing.h"
 #include "common/PbrCompat.h"
 
 namespace pbr {

@@ -1,9 +1,9 @@
-#include "domain/messaging/PricingControlFamilies.h"
+#include "domain/pricing/PricingControlFamilies.h"
 
-#include "domain/messaging/InitiationBillingCodec.h"
-#include "domain/messaging/InitiationBillingStore.h"
-#include "domain/messaging/PaymentPromiseStore.h"
-#include "domain/messaging/PaymentPromiseWireCodec.h"
+#include "domain/pricing/InitiationBillingCodec.h"
+#include "domain/pricing/InitiationBillingStore.h"
+#include "domain/pricing/PaymentPromiseStore.h"
+#include "domain/pricing/PaymentPromiseWireCodec.h"
 #include "common/Utilities.h"
 
 #include <filesystem>

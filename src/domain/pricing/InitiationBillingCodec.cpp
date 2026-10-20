@@ -1,4 +1,4 @@
-#include "domain/messaging/InitiationBillingCodec.h"
+#include "domain/pricing/InitiationBillingCodec.h"
 
 #include "common/Utilities.h"
 #include "common/ValueJson.h"
