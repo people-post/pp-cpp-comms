@@ -1922,15 +1922,14 @@ void CallHopPath::AttachPickedHop(std::shared_ptr<HopPick> pick, size_t index) {
 
   if (self_hop) {
     RecordPickedHop(*pick, hop.peer_id);
-    FanOutPickedHop(pick->call_id, attach);
   }
   const std::string call_id = pick->call_id;
-  AttachLocalToSfuAsync(call_id, attach, [this, pick, index, self_hop, attach](Roe<void> attached) {
-    OnPickedHopAttached(pick, index, self_hop, attach, std::move(attached));
+  AttachLocalToSfuAsync(call_id, attach, [this, pick, index, attach](Roe<void> attached) {
+    OnPickedHopAttached(pick, index, attach, std::move(attached));
   });
 }
 
-void CallHopPath::OnPickedHopAttached(const std::shared_ptr<HopPick>& pick, size_t index, bool self_hop,
+void CallHopPath::OnPickedHopAttached(const std::shared_ptr<HopPick>& pick, size_t index,
                                       const CallSfuAttachDetail& attach, Roe<void> attached) {
   if (!attached) {
     std::string detail = attached.error().message;
@@ -1942,10 +1941,8 @@ void CallHopPath::OnPickedHopAttached(const std::shared_ptr<HopPick>& pick, size
     Defer([this, pick, index]() { TryPickHop(pick, index + 1); });
     return;
   }
+  // Told to the others by the seat's own announce at its commit (and once more 2 s later): the pick is that seat.
   RecordPickedHop(*pick, attach.hop_peer_id);
-  if (!self_hop) {
-    FanOutPickedHop(pick->call_id, attach);
-  }
   pick->on_done(Roe<void>());
 }
 
@@ -1954,14 +1951,6 @@ void CallHopPath::RecordPickedHop(HopPick& pick, const std::string& hop_peer_id)
     pick.session->sfu_hint = hop_peer_id;
   }
   notes_.NoteCallHop(pick.call_id, hop_peer_id);
-}
-
-void CallHopPath::FanOutPickedHop(const std::string& call_id, const CallSfuAttachDetail& attach) {
-  const LiveSeatNotice notice{attach.hop_peer_id, attach.hop_multiaddr, attach.publisher_stream_id};
-  log().info << "SoftMigrate fan-out CallSfuAttach hop=" << attach.hop_peer_id
-             << " ma=" << (attach.hop_multiaddr.empty() ? "(empty)" : attach.hop_multiaddr) << " call_id=" << call_id;
-  signals_.Send(call_id, {}, notice);
-  migrate_outbox_.After(std::chrono::milliseconds(2000), hop_migrate_event::RefanOutPickedHop{call_id, notice});
 }
 
 mesh::MediaRelayAttachRequest CallHopPath::MakeRelayAttachRequest(const std::string& call_id,
@@ -2286,9 +2275,7 @@ void CallHopPath::HandleMigrateEvent(HopMigrateEvent& event) {
   std::visit(
       [this](auto& e) {
         using E = std::decay_t<decltype(e)>;
-        if constexpr (std::is_same_v<E, hop_migrate_event::RefanOutPickedHop>) {
-          RefanOutPickedHop(e);
-        } else if constexpr (std::is_same_v<E, hop_migrate_event::ReleaseDirectAfterAttach>) {
+        if constexpr (std::is_same_v<E, hop_migrate_event::ReleaseDirectAfterAttach>) {
           ReleaseDirectSettled(e);
         } else if constexpr (std::is_same_v<E, hop_migrate_event::ReleaseDirectWhenHopHeard>) {
           ReleaseDirectWhenHopHeard(e);
@@ -2299,16 +2286,6 @@ void CallHopPath::HandleMigrateEvent(HopMigrateEvent& event) {
         }
       },
       event);
-}
-
-void CallHopPath::RefanOutPickedHop(const hop_migrate_event::RefanOutPickedHop& again) {
-  // V050: the group may have moved since (a later joiner's re-pick) — re-announcing this hop would
-  // send everyone back to it.
-  if (!path_.Seated() || !engine_->Runs() || path_.AttachedRelay() != again.notice.relay_peer_id) {
-    return;
-  }
-  log().info << "SoftMigrate re-fan-out CallSfuAttach call_id=" << again.call_id;
-  signals_.Send(again.call_id, {}, again.notice);
 }
 
 void CallHopPath::ReleaseDirectSettled(const hop_migrate_event::ReleaseDirectAfterAttach& release) {

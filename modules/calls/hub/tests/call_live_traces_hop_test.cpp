@@ -476,6 +476,25 @@ TEST_F(OwnerTraceTest, PairToHopAtTheThirdJoin) {
   Finish("hop_v050_third_join");
 }
 
+TEST_F(OwnerTraceTest, APickedHopIsAnnouncedOnceThenOnceMore) {
+  // The owner's pick is told to the others once as its seat goes live, and once more 2 s later (a roster still
+  // filling): one call_sfu_attach each time, not the pick's and the seat's own side by side.
+  ThirdJoins();
+  TalkOnceAttached();
+  sim_.Advance(3'000);
+  std::map<int64_t, int> at;
+  for (const auto& line : sim_.Trace().Lines()) {
+    if (line.who == "C" && line.what.rfind("fan-out call_sfu_attach", 0) == 0) {
+      ++at[line.at_ms];
+    }
+  }
+  ASSERT_EQ(at.size(), 2u) << sim_.Trace().Text();
+  EXPECT_EQ(at.begin()->second, 1) << "the seat announced once at its commit";
+  EXPECT_EQ(at.rbegin()->second, 1) << "and repeated once";
+  EXPECT_EQ(at.rbegin()->first - at.begin()->first, 2'000);
+  Finish("");
+}
+
 TEST_F(OwnerTraceTest, AFullRelayIsPassedOverForTheNext) {
   relay_.SetFull(true); // the first in C's ranking refuses the seat busy
   ThirdJoins();

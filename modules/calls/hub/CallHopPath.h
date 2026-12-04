@@ -362,10 +362,9 @@ private:
   void TryPickHop(std::shared_ptr<HopPick> pick, size_t index);
   void FailHopPick(HopPick& pick);
   void AttachPickedHop(std::shared_ptr<HopPick> pick, size_t index);
-  void OnPickedHopAttached(const std::shared_ptr<HopPick>& pick, size_t index, bool self_hop,
-                           const CallSfuAttachDetail& attach, Roe<void> attached);
+  void OnPickedHopAttached(const std::shared_ptr<HopPick>& pick, size_t index, const CallSfuAttachDetail& attach,
+                           Roe<void> attached);
   void RecordPickedHop(HopPick& pick, const std::string& hop_peer_id);
-  void FanOutPickedHop(const std::string& call_id, const CallSfuAttachDetail& attach);
 
   // Hop attach steps (AttachLocalToSfuAsync → claim → key → local hop / relay → CompleteHopAttach on the calls owner).
   /** True = this attempt owns the attach; false = coalesced into another (done, not an error). */
@@ -399,7 +398,6 @@ private:
   void OnReattachSlow() override;
   void InstallCurrentKey() override;
   Error Failure(LiveErrorCode code) override;
-  void RefanOutPickedHop(const hop_migrate_event::RefanOutPickedHop& again);
   void ReleaseDirectWhenHopHeard(const hop_migrate_event::ReleaseDirectWhenHopHeard& wait);
   void ReleaseDirectSettled(const hop_migrate_event::ReleaseDirectAfterAttach& release);
   void ReleaseDirectFor(const std::string& call_id);
