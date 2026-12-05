@@ -3238,6 +3238,10 @@ Roe<std::string> ConversationsHub::OwnContactLocator() {
   return own_account_.OwnContactLocator();
 }
 
+Roe<std::string> ConversationsHub::OwnContactCardFile() {
+  return own_account_.OwnContactCardFile();
+}
+
 Roe<ThreadMessage> ConversationsHub::ShareContact(const std::string& thread_id, const std::string& contact_id) {
   return ShareContactStaged(thread_id, contact_id).message;
 }

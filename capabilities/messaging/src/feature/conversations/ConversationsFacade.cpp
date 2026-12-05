@@ -601,6 +601,10 @@ Roe<std::string> ConversationsFacade::OwnContactLocator() {
   return hub_.OwnContactLocator();
 }
 
+Roe<std::string> ConversationsFacade::OwnContactCardFile() {
+  return hub_.OwnContactCardFile();
+}
+
 void ConversationsFacade::AddContactFromLocator(const std::string& text,
                                                 std::function<void(Roe<ContactCardExchange::LocatorAdded>)> done) {
   if (!hub_.IsInitialized()) {

@@ -2,9 +2,12 @@
 
 #include "common/ValueJson.h"
 #include "core/crypto/CryptoUtil.h"
+#include "core/crypto/PeerIdForm.h"
 #include "core/people/AccountCard.h"
+#include "core/people/CardMessaging.h"
 #include "core/people/ContactIdentity.h"
 #include "core/people/card/Card.h"
+#include "common/Utilities.h"
 
 #include <algorithm>
 #include <cctype>
@@ -26,27 +29,85 @@ bool IsBase64UrlChar(const char c) {
   return std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_';
 }
 
+/** The card's name: the nickname when it is one, else the Account ID. */
+std::string CardNameFor(const ContactLocator& locator) {
+  if (IsCardName(locator.nickname)) {
+    return locator.nickname;
+  }
+  if (IsCardName(locator.account_id)) {
+    return locator.account_id;
+  }
+  return {};
+}
+
+/** One `messaging` entry: the relay hint, then up to five devices of PeerId form. */
+Card CardFor(const ContactLocator& locator, const Object* account_card) {
+  Card card;
+  card.name = CardNameFor(locator);
+  CardMessaging messaging{.account_id = locator.account_id};
+  if (IsLocatorRelay(locator.relay)) {
+    messaging.reach.push_back({.relay = locator.relay});
+  }
+  for (const std::string& peer_id : locator.devices) {
+    if (messaging.reach.size() == kMaxCardReachHints ||
+        std::count_if(messaging.reach.begin(), messaging.reach.end(), [](const CardReach& hint) {
+          return hint.device.has_value();
+        }) == static_cast<std::ptrdiff_t>(kMaxCardDeviceHints)) {
+      break;
+    }
+    if (IsMlDsaPeerIdForm(peer_id)) {
+      messaging.reach.push_back({.device = peer_id});
+    }
+  }
+  if (account_card != nullptr) {
+    messaging.account_card = *account_card;
+  }
+  card.entries.push_back(std::move(messaging));
+  return card;
+}
+
+ContactLocator LocatorOf(const std::string& name, const CardMessaging& messaging) {
+  ContactLocator locator{.account_id = messaging.account_id, .nickname = name};
+  if (messaging.account_card) {
+    if (auto held = AccountCardFromJson(*messaging.account_card); held && !held->nickname.empty()) {
+      locator.nickname = held->nickname; // the verified account card's, once ReadCardFileChecked has checked it
+    }
+  }
+  for (const CardReach& hint : messaging.reach) {
+    if (hint.device && locator.devices.size() < kMaxLocatorDevices) {
+      locator.devices.push_back(*hint.device);
+    } else if (hint.relay && locator.relay.origin.empty() && IsLocatorRelay(*hint.relay)) {
+      locator.relay = *hint.relay;
+    }
+  }
+  return locator;
+}
+
+Roe<ContactLocator> LocatorFromCard(const CardRead& read) {
+  for (const CardEntry& entry : read.card.entries) {
+    const auto* messaging = std::get_if<CardMessaging>(&entry);
+    if (!messaging) {
+      continue;
+    }
+    return LocatorOf(read.card.name, *messaging);
+  }
+  return Error("The card names no one to message");
+}
+
 Roe<ContactLocator> LocatorFromCardText(const std::string& text) {
   auto read = FindCardText(text);
   if (!read) {
     return Error("Card does not read: " + read.error().message);
   }
-  for (const CardEntry& entry : read->card.entries) {
-    const auto* messaging = std::get_if<CardMessaging>(&entry);
-    if (!messaging) {
-      continue;
-    }
-    ContactLocator locator{.account_id = messaging->account_id, .nickname = read->card.name};
-    for (const CardReach& hint : messaging->reach) {
-      if (hint.device && locator.devices.size() < kMaxLocatorDevices) {
-        locator.devices.push_back(*hint.device);
-      } else if (hint.relay && locator.relay.origin.empty() && IsLocatorRelay(*hint.relay)) {
-        locator.relay = *hint.relay;
-      }
-    }
-    return locator;
+  return LocatorFromCard(*read);
+}
+
+Roe<ContactLocator> LocatorFromCardFile(const std::string& text) {
+  auto read = ReadCardFileChecked(text, pp::util::NowUnixMs());
+  if (!read) {
+    return Error("Card file does not read: " + read.error().message);
   }
-  return Error("The card names no one to message");
+  return LocatorFromCard(*read);
 }
 
 } // namespace
@@ -72,6 +133,14 @@ std::string EncodeContactLocator(const ContactLocator& locator) {
   return std::string(kContactLocatorPrefix) + Base64UrlEncode(ByteVector(text.begin(), text.end()));
 }
 
+Roe<std::string> ContactCardText(const ContactLocator& locator) {
+  return CardText(CardFor(locator, nullptr));
+}
+
+Roe<std::string> ContactCardFile(const ContactLocator& locator, const Object* account_card) {
+  return CardFileJson(CardFor(locator, account_card));
+}
+
 std::string ContactShareLocator(const Contact& contact) {
   const std::optional<std::string> account = ContactAccountId(contact);
   if (!account || account->empty()) {
@@ -84,7 +153,8 @@ std::string ContactShareLocator(const Contact& contact) {
       locator.devices.push_back(id.value);
     }
   }
-  return EncodeContactLocator(locator);
+  auto text = ContactCardText(locator);
+  return text ? *text : std::string{};
 }
 
 bool HoldsContactLocator(const std::string& text) {
@@ -92,6 +162,14 @@ bool HoldsContactLocator(const std::string& text) {
 }
 
 Roe<ContactLocator> FindContactLocator(const std::string& text) {
+  const size_t first = text.find_first_not_of(" \t\r\n");
+  if (first != std::string::npos && text[first] == '{') {
+    auto from_file = LocatorFromCardFile(text);
+    if (from_file ||
+        (text.find(kCardTextPrefix) == std::string::npos && text.find(kContactLocatorPrefix) == std::string::npos)) {
+      return from_file;
+    }
+  }
   const size_t at = text.find(kContactLocatorPrefix);
   if (text.find(kCardTextPrefix) != std::string::npos) {
     auto from_card = LocatorFromCardText(text);

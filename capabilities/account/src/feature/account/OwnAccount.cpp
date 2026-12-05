@@ -738,7 +738,7 @@ void OwnAccount::RefreshOwnProfileIconSoon() {
   });
 }
 
-Roe<std::string> OwnAccount::OwnContactLocator() {
+Roe<ContactLocator> OwnAccount::OwnLocator() const {
   auto identity = Identity().Get();
   if (!identity || identity->account_id.empty()) {
     return Error("Account not set up");
@@ -763,7 +763,31 @@ Roe<std::string> OwnAccount::OwnContactLocator() {
       }
     }
   }
-  return EncodeContactLocator(locator);
+  return locator;
+}
+
+Roe<std::string> OwnAccount::OwnContactLocator() {
+  auto locator = OwnLocator();
+  if (!locator) {
+    return locator.error();
+  }
+  return ContactCardText(*locator);
+}
+
+Roe<std::string> OwnAccount::OwnContactCardFile() {
+  auto locator = OwnLocator();
+  if (!locator) {
+    return locator.error();
+  }
+  Object card_json;
+  const Object* card = nullptr;
+  if (OwnCards* const own = Own()) {
+    if (auto held = own->Card(util::NowUnixMs())) {
+      card_json = AccountCardToJson(*held);
+      card = &card_json;
+    }
+  }
+  return ContactCardFile(*locator, card);
 }
 
 // --- Linking a device -------------------------------------------------------------------

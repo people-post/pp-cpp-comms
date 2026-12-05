@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/people/OwnCards.h"
+#include "lib/account/ContactLocator.h"
 #include "core/net/RegistrationClient.h"
 #include "feature/account/AccountLockerWorkflow.h"
 #include "core/net/ProfileIconClient.h"
@@ -234,8 +235,10 @@ public:
   std::string OwnIconLocalPath(const std::string& identity);
   /** After a locker sync: fetch our own photo when another device of the account set a new one (off the UI thread). */
   void RefreshOwnProfileIconSoon();
-  /** This account's locator (ACCOUNT_CARD.md#locator-qr-code-invite-link): Account ID, nickname, devices. */
+  /** This account's card, text form (`pp-card-v1:`): Account ID, nickname, devices, the preferred relay. */
   Roe<std::string> OwnContactLocator();
+  /** The same as a `.ppcard` file, carrying this account's card. */
+  Roe<std::string> OwnContactCardFile();
 
   // --- Linking a device (M027; docs/contracts/LINK_DEVICE.md) ---------------------------
   /** New device: a fresh one-time key and the offer it shows (LinkOffer::Begin; the one before is wiped). */
@@ -283,6 +286,8 @@ private:
   }
   /** The profile's Account ID (empty before the identity reads). Any thread. */
   std::string OwnAccountId() const;
+  /** This account as a locator: Account ID, nickname, this device and the others, the preferred relay. */
+  Roe<ContactLocator> OwnLocator() const;
   /** What a restore brought back beyond the account: applied now, or once messaging is up. */
   void QueueRestoredState(AccountStateExtras extras);
 

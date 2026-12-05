@@ -30,26 +30,6 @@ TEST(ContactLocatorTest, ALocatorMustNameAnAccount) {
   EXPECT_FALSE(FindContactLocator(EncodeContactLocator(not_an_account)));
 }
 
-TEST(ContactLocatorTest, AFriendsLocatorCarriesHisOwnNicknameNotTheRemarkAndHisDevices) {
-  Contact friend_contact;
-  friend_contact.id = "c-1";
-  friend_contact.local.display_name = "Mom (private remark)";
-  friend_contact.remote.nickname = "Alice";
-  friend_contact.remote.ids = {{mesh::ContactIdKind::Account, "account:abc", true},
-                               {mesh::ContactIdKind::PeerId, "QmPhone", true},
-                               {mesh::ContactIdKind::PeerId, "QmLaptop", false}};
-  SyncContactMirrors(friend_contact);
-  const std::string encoded = ContactShareLocator(friend_contact);
-  auto found = FindContactLocator(encoded);
-  ASSERT_TRUE(found) << found.error().message;
-  EXPECT_EQ(found->account_id, "account:abc");
-  EXPECT_EQ(found->nickname, "Alice");
-  EXPECT_EQ(found->devices, (std::vector<std::string>{"QmPhone", "QmLaptop"}));
-  EXPECT_EQ(encoded.find("Mom"), std::string::npos);
-}
-
-// pp-specs contracts/sharing/CARD.md (cards step 5): a card's text form is read as a locator, its `messaging` entry
-// naming the account; the old locator is still read.
 std::string SomePeerId(const uint8_t seed) {
   const auto pair = MlDsa::GenerateKeyPairFromSeed(ByteVector(pp::crypto::kMlDsa65SeedBytes, seed)).value();
   return pp::crypto::PeerIdFromMlDsaPublicKey(pair.public_key).value();
@@ -57,6 +37,43 @@ std::string SomePeerId(const uint8_t seed) {
 
 const std::string kAccountId = "account:" + Base64UrlEncode(ByteVector(32, 0x07));
 
+TEST(ContactLocatorTest, AFriendsCardCarriesHisOwnNicknameNotTheRemarkAndHisDevices) {
+  const std::string phone = SomePeerId(0x41);
+  const std::string laptop = SomePeerId(0x42);
+  Contact friend_contact;
+  friend_contact.id = "c-1";
+  friend_contact.local.display_name = "Mom (private remark)";
+  friend_contact.remote.nickname = "Alice";
+  friend_contact.remote.ids = {{mesh::ContactIdKind::Account, kAccountId, true},
+                               {mesh::ContactIdKind::PeerId, phone, true},
+                               {mesh::ContactIdKind::PeerId, laptop, false},
+                               {mesh::ContactIdKind::PeerId, "not-a-peer-id", true}};
+  SyncContactMirrors(friend_contact);
+  const std::string encoded = ContactShareLocator(friend_contact);
+  EXPECT_EQ(encoded.rfind(kCardTextPrefix, 0), 0u) << encoded;
+  auto found = FindContactLocator(encoded);
+  ASSERT_TRUE(found) << found.error().message;
+  EXPECT_EQ(found->account_id, kAccountId);
+  EXPECT_EQ(found->nickname, "Alice");
+  EXPECT_EQ(found->devices, (std::vector<std::string>{phone, laptop})) << "a hint that is not a PeerId is left out";
+  EXPECT_EQ(encoded.find("Mom"), std::string::npos);
+}
+
+TEST(ContactLocatorTest, ACardFileReadsBack) {
+  const ContactLocator locator{.account_id = kAccountId, .nickname = "Alice", .devices = {SomePeerId(0x43)}};
+  auto file = ContactCardFile(locator);
+  ASSERT_TRUE(file) << file.error().message;
+  EXPECT_NE(file->find("pp-card"), std::string::npos);
+  auto found = FindContactLocator(*file);
+  ASSERT_TRUE(found) << found.error().message;
+  EXPECT_EQ(found->account_id, kAccountId);
+  EXPECT_EQ(found->nickname, "Alice");
+  EXPECT_EQ(found->devices, locator.devices);
+  EXPECT_FALSE(FindContactLocator("{\"format\":\"pp-card\",\"version\":1}")) << "a file that is not a card";
+}
+
+// pp-specs contracts/sharing/CARD.md (cards step 5): a card's text form is read as a locator, its `messaging` entry
+// naming the account; the old locator is still read.
 TEST(ContactLocatorTest, ACardsTextFormReadsAsALocator) {
   const RelayId relay_id = RelayId::Parse("relay:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8").value();
   const std::string phone = SomePeerId(0x31);
