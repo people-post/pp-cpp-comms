@@ -377,8 +377,10 @@ public:
   ProfileSecretsEngine* Secrets();
   mesh::IDirectoryClient& Directory();
   ContactCardExchange& ContactCards();
-  /** This account's locator (ACCOUNT_CARD.md#locator-qr-code-invite-link): Account ID, nickname, devices. */
+  /** This account's card, text form (`pp-card-v1:`): Account ID, nickname, devices. */
   Roe<std::string> OwnContactLocator();
+  /** The same as a `.ppcard` file, carrying this account's card. */
+  Roe<std::string> OwnContactCardFile();
   /** Share contact `contact_id` into chat `thread_id` as a contact card (ACCOUNT_CARD.md). */
   Roe<ThreadMessage> ShareContact(const std::string& thread_id, const std::string& contact_id);
   /** ShareContact, saying where it stopped (the card could not be had, or the send failed). */

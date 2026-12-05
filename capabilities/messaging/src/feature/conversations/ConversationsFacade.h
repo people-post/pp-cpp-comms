@@ -269,8 +269,10 @@ public:
   Roe<ThreadMessage> ShareContact(const std::string& thread_id, const std::string& contact_id);
   /** The same, saying where it stopped (see ContactShareResult). */
   ContactShareResult ShareContactStaged(const std::string& thread_id, const std::string& contact_id);
-  /** This account's locator, for a QR code or an invite line. */
+  /** This account's card, text form, for a QR code or an invite line. */
   Roe<std::string> OwnContactLocator();
+  /** This account's card as a `.ppcard` file. */
+  Roe<std::string> OwnContactCardFile();
   /**
    * Adds the person a locator in `text` names (an invite line, a scanned code): the contact, then the
    * account's card from a listed device or the directory. `done` once, on a worker or I/O thread.
