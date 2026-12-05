@@ -67,7 +67,9 @@ Card CardFor(const ContactLocator& locator, const Object* account_card) {
 }
 
 ContactLocator LocatorOf(const std::string& name, const CardMessaging& messaging) {
-  ContactLocator locator{.account_id = messaging.account_id, .nickname = name};
+  // A card must have a name: one with no nickname is named by its Account ID (CardNameFor), which is no nickname.
+  ContactLocator locator{.account_id = messaging.account_id,
+                         .nickname = name == messaging.account_id ? std::string() : name};
   if (messaging.account_card) {
     if (auto held = AccountCardFromJson(*messaging.account_card); held && !held->nickname.empty()) {
       locator.nickname = held->nickname; // the verified account card's, once ReadCardFileChecked has checked it
@@ -131,6 +133,29 @@ std::string EncodeContactLocator(const ContactLocator& locator) {
   }
   const std::string text = DumpJson(json);
   return std::string(kContactLocatorPrefix) + Base64UrlEncode(ByteVector(text.begin(), text.end()));
+}
+
+std::string CardFileNameFor(const std::string& name) {
+  std::string out;
+  for (const char c : name) {
+    const auto byte = static_cast<unsigned char>(c);
+    const bool keep = byte >= 0x80 || std::isalnum(byte) || c == ' ' || c == '-' || c == '_' || c == '.' || c == '\'';
+    if (keep && !(out.empty() && (c == ' ' || c == '.'))) {
+      out += c;
+    }
+  }
+  while (!out.empty() && (out.back() == ' ' || out.back() == '.')) {
+    out.pop_back();
+  }
+  constexpr size_t kMaxStemBytes = 120;
+  if (out.size() > kMaxStemBytes) {
+    size_t cut = kMaxStemBytes;
+    while (cut > 0 && (static_cast<unsigned char>(out[cut]) & 0xC0) == 0x80) {
+      --cut; // never inside a UTF-8 character
+    }
+    out.resize(cut);
+  }
+  return (out.empty() ? std::string("contact") : out) + kCardFileExtension;
 }
 
 Roe<std::string> ContactCardText(const ContactLocator& locator) {

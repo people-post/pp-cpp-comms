@@ -11,6 +11,8 @@
 namespace pbr {
 
 inline constexpr const char* kContactLocatorPrefix = "pp-browser-contact-v1:";
+/** A card file's extension (pp-specs contracts/sharing/FILES.md). */
+inline constexpr const char* kCardFileExtension = ".ppcard";
 
 /**
  * Who to look for and where (docs/contracts/ACCOUNT_CARD.md#locator-qr-code-invite-link): what fits in a QR
@@ -48,6 +50,11 @@ Roe<std::string> ContactCardText(const ContactLocator& locator);
  * entry's account card (the file carries it; the text form does not).
  */
 Roe<std::string> ContactCardFile(const ContactLocator& locator, const Object* account_card = nullptr);
+/**
+ * The file name a shared card goes by: `name` with what a file name should not hold left out (path separators,
+ * control characters, leading dots), at most 120 bytes, and `.ppcard`; "contact.ppcard" when nothing is left.
+ */
+std::string CardFileNameFor(const std::string& name);
 /**
  * What a user hands to someone else to find this contact: a card's text form (ContactCardText) of their Account ID,
  * their OWN nickname (`remote.nickname`, never the private remark `local.display_name`) and their devices. Empty when

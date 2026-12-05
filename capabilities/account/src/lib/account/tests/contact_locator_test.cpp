@@ -125,6 +125,34 @@ TEST(ContactLocatorTest, ALocatorBesideACardThatNamesNoOneIsRead) {
   EXPECT_EQ(found->account_id, kAccountId);
 }
 
+TEST(ContactLocatorTest, ACardNamedByItsAccountIdReadsBackWithNoNickname) {
+  // A card must have a name: with no nickname it is the Account ID, which reads back as no nickname at all.
+  const auto text = ContactCardText({.account_id = kAccountId});
+  ASSERT_TRUE(text) << text.error().message;
+  auto found = FindContactLocator(*text);
+  ASSERT_TRUE(found) << found.error().message;
+  EXPECT_EQ(found->account_id, kAccountId);
+  EXPECT_TRUE(found->nickname.empty());
+}
+
+TEST(ContactLocatorTest, ASharedCardFileIsNamedForItsPerson) {
+  EXPECT_EQ(CardFileNameFor("Alice Chen"), "Alice Chen.ppcard");
+  EXPECT_EQ(CardFileNameFor("陈 Alice"), "陈 Alice.ppcard");
+  EXPECT_EQ(CardFileNameFor("../../etc/passwd"), "etcpasswd.ppcard") << "no path separators, no leading dots";
+  EXPECT_EQ(CardFileNameFor("a\nb:c/d"), "abcd.ppcard");
+  EXPECT_EQ(CardFileNameFor(""), "contact.ppcard");
+  EXPECT_EQ(CardFileNameFor("..."), "contact.ppcard");
+  const std::string long_name(70, 'x');
+  EXPECT_EQ(CardFileNameFor(long_name), long_name + ".ppcard");
+  std::string many;
+  for (int i = 0; i < 60; ++i) {
+    many += "陈"; // 3 bytes each: cut at 120 bytes, on a character's edge
+  }
+  const std::string named = CardFileNameFor(many);
+  EXPECT_EQ(named.size(), 120 + std::string(".ppcard").size());
+  EXPECT_EQ(named.substr(0, 120), many.substr(0, 120));
+}
+
 TEST(ContactLocatorTest, AContactWithoutAnAccountIdHasNoLocator) {
   Contact devices_only;
   devices_only.remote.ids = {{mesh::ContactIdKind::PeerId, "QmPhone", true}};
