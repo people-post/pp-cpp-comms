@@ -3,13 +3,9 @@
 #include <string>
 #include "messaging/types/Names.h"
 
-namespace pbr {
-class MediaDeviceArbiter; // media, still the app's namespace until it moves (CR030)
-} // namespace pbr
-
-namespace pp::messaging {
-using ::pbr::MediaDeviceArbiter;
-} // namespace pp::messaging
+namespace pp::media {
+class MediaDeviceArbiter;
+} // namespace pp::media
 
 namespace pp::messaging {
 

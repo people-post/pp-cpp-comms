@@ -1,8 +1,7 @@
 #pragma once
 
 #include "common/Error.h"
-#include "lib/media/MediaDeviceArbiter.h"
-#include "messaging/voice/MediaNames.h"
+#include "media/MediaDeviceArbiter.h"
 
 #include <atomic>
 #include <cstdint>

@@ -1,0 +1,119 @@
+# The live module (projects/capability-repos CR029 move 4, CR030): the live plane's media session that calls and
+# broadcast share, above media and below both products (it never uses the conversation). One shared vocabulary and
+# seat, each product's workflow on top (media-client-layers L001, L002: mechanism only, no base class). Includes read
+# "live/…", namespace pp::live (cpp-source-layout CS001, CS006). Its targets link only what they name. All of it builds
+# headless too (LS005): it needs only the base, media's types, the mesh and Amp.
+pp_dude_module(live)
+include(PpBrowserFeature)
+
+# Its types: the media leg's health and wire names, the relay stream id, the media sessions' owner — shared by calls,
+# broadcast and the app.
+add_library(pp_live_types STATIC
+  types/LiveHealth.cpp)
+target_include_directories(pp_live_types PUBLIC ${PP_CAPABILITY_SRC})
+target_link_libraries(pp_live_types PUBLIC pp_core_base pp_media_types)
+pp_browser_apply_warnings(pp_live_types)
+
+# The live session's pure logic: a media key wrapped for one peer (MediaKeyWrap); the direct media leg's vocabulary
+# (LivePairSessionTypes), its decisions (LivePairSessionLogic, LiveBundleLogic) and its control channel's wire messages
+# (LiveControlCodec), which transport/ runs; the media seat (LiveMediaClaim), mobility and the path policy
+# (LiveMobility, LivePathPolicy, LivePathMobility), adaptation (LiveAdaptation), the direct and hop planners' decisions
+# (LivePairPlanner, LivePairPathLogic, LiveRelayPlanner, LivePlannerSelectLogic, LiveTxOnlyEscalation,
+# SeedParkOutcome), the hop's epoch key ring (LiveKeyRing), the session's roles (LiveRole), and the participants'
+# liveness clocks and a frame's freshness (ParticipantLiveness, V067; the windows stay the product's).
+pp_browser_add_lib_library(pp_live
+  SOURCES
+    LiveAdaptation.cpp
+    LiveBundleLogic.cpp
+    LiveControlCodec.cpp
+    LiveErrorCode.cpp
+    LiveKeyRing.cpp
+    LiveMediaClaim.cpp
+    LiveMobility.cpp
+    LivePairPathLogic.cpp
+    LivePairSessionLogic.cpp
+    LivePathMobility.cpp
+    LivePathPolicy.cpp
+    LiveRole.cpp
+    LiveSignal.cpp
+    MediaKeyWrap.cpp
+    ParticipantLiveness.cpp
+  PUBLIC_LIBS
+    pp_live_types
+    pp_core_error
+    pp_core_crypto
+    sodium)
+pp_add_test_subdirectory(tests)
+
+# The media legs on the mesh (transport/): the Amp transport, the per-call leg coordinator (bundles, failover, frame
+# crypto), and a live seat's attach request (LiveRelayAttach), which calls' hop path and broadcast's workflows build
+# theirs with. A client of the mesh (its io lane, L4 helpers), not part of it (docs/architecture/MESH.md § Extraction).
+include(PpBrowserDomain)
+pp_browser_add_domain_library(pp_live_transport
+  SOURCES
+    transport/LiveAmpTransport.cpp
+    transport/LiveLinkCoordinator.cpp
+    transport/LiveRelayAttach.cpp
+  PUBLIC_LIBS
+    pp_live_types
+    pp_live
+    pp_mesh_media_plane
+    pp_mesh_shared
+    pp_core_crypto
+    pp_amp_link)
+pp_add_test_subdirectory(transport/tests)
+
+# The live-session engine calls and broadcast compose (hub/; live-sessions S3, LS001). Every part of it is passive
+# (LS006): no posts, timers or waits; the products' runners host the sessions they create
+# (scripts/check/check_owner_runners.sh holds it so).
+#
+# The session (LiveSession: the engine's start and stop, its one key ring, its participants — LiveParticipant, each
+# with its stream id and V067 clock — and their liveness watch, its events' outbox) and its handle on the media engine
+# (LiveEngineHandle), over media's session port (IMediaSessionEngine), never the GUI-only engine; a relay seat's data
+# plane (LiveFrameChannel) on published views (LivePathView) and closable send ports (LiveSendPort); its seat on a media
+# relay (LiveRelaySeat); its two paths (LS003 3): the pair path (LivePairPath: the connect sequence, its Diag lines in
+# LiveConnectDiag, the receive side, the key wait, the recovery) and the relay path (LiveRelayPath: the seat taken and
+# kept, its streams, the liveness step, the recovery); the policy and signals ports (ILivePolicy, ILiveSignals); this
+# device's side (LiveDevice, LiveDoorway).
+pp_browser_add_feature_library(pp_live_hub
+  SOURCES
+    hub/LiveConnectDiag.cpp
+    hub/LiveDevice.cpp
+    hub/LiveDoorway.cpp
+    hub/LiveEngineHandle.cpp
+    hub/LiveFrameChannel.cpp
+    hub/LivePairPath.cpp
+    hub/LivePairPathKeyWait.cpp
+    hub/LivePairPathRecovery.cpp
+    hub/LiveParticipant.cpp
+    hub/LiveRelayPath.cpp
+    hub/LiveRelayPathRecovery.cpp
+    hub/LiveRelayPathSeat.cpp
+    hub/LiveRelaySeat.cpp
+    hub/LiveSendPort.cpp
+    hub/LiveSession.cpp
+  PUBLIC_LIBS
+    pp_live_types
+    pp_live
+    pp_live_transport
+    pp_media_types)
+
+if(PP_BUILD_TESTS)
+  # pp_live_testing (live-sessions S2, LS004): the deterministic fake-network simulator live's, calls' and broadcast's
+  # tests run the paths on — a manual clock and queue (LiveSim), links with delay, loss, reorder and roaming (SimNet), a
+  # media relay and its client (SimRelay), the pair transport with the mesh's dial and circuit reach and NAT kinds
+  # (SimPair), the engine port's 40 ms sender (SimEngine), the golden traces (SimGolden); and the hub's fakes. Test
+  # binaries only; headless.
+  pp_browser_add_feature_library(pp_live_testing
+    SOURCES
+      testing/LiveSim.cpp
+      testing/SimEngine.cpp
+      testing/SimGolden.cpp
+      testing/SimNet.cpp
+      testing/SimPair.cpp
+      testing/SimRelay.cpp
+      testing/SimTrace.cpp
+    PUBLIC_LIBS
+      pp_live_transport)
+  pp_add_test_subdirectory(hub/tests)
+endif()

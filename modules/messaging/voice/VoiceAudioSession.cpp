@@ -1,7 +1,6 @@
 #include "messaging/voice/VoiceAudioSession.h"
 
-#include "lib/media/AudioSession.h"
-#include "messaging/voice/MediaNames.h"
+#include "media/AudioSession.h"
 #include "messaging/types/Names.h"
 
 namespace pp::messaging {

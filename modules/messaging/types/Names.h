@@ -9,6 +9,7 @@
 #include "pricing/types/Names.h"
 #include "conversation/types/Names.h"
 #include "account/types/Names.h"
+#include "media/types/Names.h"
 
 namespace pp::messaging {
 using namespace ::pp::core;
@@ -17,4 +18,5 @@ using namespace ::pp::delivery;
 using namespace ::pp::pricing;
 using namespace ::pp::conversation;
 using namespace ::pp::account;
+using namespace ::pp::media;
 } // namespace pp::messaging

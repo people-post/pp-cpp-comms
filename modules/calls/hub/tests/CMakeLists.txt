@@ -1,0 +1,6 @@
+# The hub's tests: units, the call stack composed over loopback Amp stacks (two or more sides, delivery's and calls'
+# in-memory stores in place of the app's SQLite ones — CR023, CR024), and the paths on live's deterministic simulator
+# (pp_live_testing, live-sessions S2) with their golden traces in live_traces/ (PP_UPDATE_LIVE_TRACES=1 rewrites them).
+pp_browser_add_feature_folder_tests(pp_calls_hub pp_calls_hub_test
+  PRIVATE_DEFINITIONS PP_LIVE_TRACES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/live_traces"
+  LINK_LIBS pp_core_diagnostics pp_crypto pp_core_base pp_mesh_testing pp_delivery_testing pp_conversation_testing pp_calls_testing pp_live_testing)

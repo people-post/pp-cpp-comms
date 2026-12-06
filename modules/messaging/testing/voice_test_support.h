@@ -1,7 +1,6 @@
 #pragma once
 
-#include "lib/media/MediaDeviceArbiter.h"
-#include "messaging/voice/MediaNames.h"
+#include "media/MediaDeviceArbiter.h"
 #include "messaging/voice/VoicePlayer.h"
 #include "messaging/voice/VoiceRecorder.h"
 
