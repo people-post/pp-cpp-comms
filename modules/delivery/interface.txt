@@ -1,0 +1,6 @@
+# What an app may include of delivery beyond types/ and testing/ (capability-repos CR030; checked by
+# scripts/check/check_module_interface.py). It moves with the module: its public surface.
+
+[composition]
+# Our relays' access, which the app's session owns (CR029 move 2a).
+hub/RelayAccess.h

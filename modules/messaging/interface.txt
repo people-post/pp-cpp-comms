@@ -1,0 +1,33 @@
+# What an app may include of messaging beyond types/ and testing/ (capability-repos CR030; checked by
+# scripts/check/check_module_interface.py). It moves with the module: its public surface.
+
+[app]
+# The facade the app's screens and presenters call.
+hub/ConversationsFacade.h
+# The ports the app fills (its shell, contacts, screens, client compatibility).
+hub/MessagingShellPorts.h
+hub/MessagingContactsPorts.h
+hub/MessagingUiPorts.h
+hub/MessagingCompatPorts.h
+# Voice messages and sound files, which the screens drive: recording and playing a clip, the gesture and touch-and-hold,
+# the clip's file, the system's player for sound files, what blocks voice now, and the audio session shared with calls.
+voice/VoicePlayer.h
+voice/VoiceRecorder.h
+voice/VoiceGesture.h
+voice/VoiceTouchHold.h
+voice/VoiceFile.h
+voice/AudioFilePlayer.h
+voice/VoiceSupport.h
+voice/VoiceAudioSession.h
+
+[composition]
+# The app's composition root only (the session that builds and owns the hub, the app's start).
+hub/ConversationsHub.h
+hub/HubSettings.h
+hub/HubPolicyPrefs.h
+hub/HubLifecycleListener.h
+hub/HubMeshOwner.h
+hub/ProfileData.h
+hub/SessionRuntimes.h
+hub/AgentInboundPorts.h
+hub/ContactActionDispatcher.h
