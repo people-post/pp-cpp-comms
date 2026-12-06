@@ -9,7 +9,7 @@
 
 #include <algorithm>
 
-#include "pricing/PricingTypes.h"
+#include "pricing/types/PricingTypes.h"
 #include "common/runtime/AppRuntime.h"
 #include "messaging/AttachmentCache.h"
 #include "messaging/voice/AudioContainerSniff.h"

@@ -7,7 +7,7 @@
 #include "core/people/ContactTypes.h"
 #include "common/Error.h"
 #include "account/hub/ContactRefreshWorkflow.h"
-#include "messaging/hub/ContactShareResult.h"
+#include "messaging/types/ContactShareResult.h"
 #include "messaging/hub/MessagingUiPorts.h"
 
 #include <cstdint>

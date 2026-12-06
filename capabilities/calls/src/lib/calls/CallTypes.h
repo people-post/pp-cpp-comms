@@ -1,7 +1,7 @@
 #pragma once
 
 #include "lib/live/LiveMobility.h"
-#include "pricing/PricingTypes.h"
+#include "pricing/types/PricingTypes.h"
 #include "mesh/types/AddressDisclosure.h"
 #include "common/MeshAlias.h"
 

@@ -7,7 +7,7 @@
 #include "delivery/EnvelopeSigner.h"
 #include "conversation/testing/InMemoryGroupStores.h"
 #include "core/people/PeerSigningKeyStore.h"
-#include "delivery/ReactionTypes.h"
+#include "delivery/types/ReactionTypes.h"
 #include "messaging/RelayReceivePipeline.h"
 #include "messaging/EditMessage.h"
 #include "conversation/testing/InMemoryConversationStore.h"

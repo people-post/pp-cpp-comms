@@ -1,4 +1,4 @@
-#include "messaging/AiImageRef.h"
+#include "messaging/types/AiImageRef.h"
 
 #include <gtest/gtest.h>
 #include "messaging/types/Names.h"

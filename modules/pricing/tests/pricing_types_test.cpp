@@ -1,4 +1,4 @@
-#include "pricing/PricingTypes.h"
+#include "pricing/types/PricingTypes.h"
 
 #include <gtest/gtest.h>
 #include "pricing/types/Names.h"

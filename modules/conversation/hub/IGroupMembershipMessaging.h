@@ -2,7 +2,7 @@
 
 #include "conversation/GroupRosterRules.h"
 #include "delivery/ControlSend.h"
-#include "delivery/SendRelayOptions.h"
+#include "delivery/types/SendRelayOptions.h"
 #include "core/people/OwnCards.h"
 #include "common/Error.h"
 #include "common/WorkerPool.h"

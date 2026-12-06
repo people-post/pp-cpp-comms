@@ -20,7 +20,7 @@
 #include "core/base/Diag.h"
 #include "common/Logger.h"
 #include "common/Utilities.h"
-#include "delivery/IControlLaneSeenStore.h"
+#include "delivery/types/IControlLaneSeenStore.h"
 #include "common/ValueJson.h"
 #include "messaging/types/Names.h"
 

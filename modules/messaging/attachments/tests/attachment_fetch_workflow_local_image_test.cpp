@@ -1,7 +1,7 @@
 #include "content/testing/InMemoryObjectIndex.h"
 #include "messaging/attachments/AttachmentFetchWorkflow.h"
 
-#include "messaging/AiImageRef.h"
+#include "messaging/types/AiImageRef.h"
 #include "core/crypto/CryptoConstants.h"
 #include "messaging/AttachmentPlaintextMemoryCache.h"
 #include "content/CasStore.h"

@@ -4,7 +4,7 @@
 #include "conversation/types/ThreadRecordTypes.h"
 
 #include "common/Error.h"
-#include "delivery/SendRelayOptions.h"
+#include "delivery/types/SendRelayOptions.h"
 
 #include <functional>
 #include <optional>

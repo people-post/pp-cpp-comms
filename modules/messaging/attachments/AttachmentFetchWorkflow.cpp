@@ -12,7 +12,7 @@
 #include "messaging/AttachmentPlaintextMemoryCache.h"
 #include "content/CasStore.h"
 #include "content/PrivateContent.h"
-#include "messaging/AiImageRef.h"
+#include "messaging/types/AiImageRef.h"
 #include "delivery/ChatPayloadCodec.h"
 #include "messaging/voice/AudioFileTags.h"
 #include "messaging/attachments/AttachmentFetch.h"

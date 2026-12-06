@@ -3,7 +3,7 @@
 #include "delivery/ChatPayloadCodec.h"
 #include "delivery/E2ePublicSessionLogic.h"
 #include "delivery/E2eRelayPayloadCodec.h"
-#include "delivery/ReactionTypes.h"
+#include "delivery/types/ReactionTypes.h"
 #include "delivery/RelayClients.h"
 #include "delivery/RelayWirePayload.h"
 

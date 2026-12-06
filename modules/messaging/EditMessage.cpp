@@ -1,7 +1,7 @@
 #include "messaging/EditMessage.h"
 
 #include "delivery/ChatPayloadCodec.h"
-#include "delivery/ReactionTypes.h"
+#include "delivery/types/ReactionTypes.h"
 
 #include "common/ValueJson.h"
 #include "delivery/types/MessagingLimits.h"

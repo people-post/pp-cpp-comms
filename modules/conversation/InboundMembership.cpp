@@ -5,7 +5,7 @@
 #include "conversation/GroupInviteGate.h"
 #include "conversation/GroupMembershipApply.h"
 #include "conversation/GroupRosterSyncCodec.h"
-#include "conversation/GroupRosterVersion.h"
+#include "conversation/types/GroupRosterVersion.h"
 #include "conversation/GroupTypes.h"
 #include "core/people/AccountCard.h"
 #include "common/Utilities.h"

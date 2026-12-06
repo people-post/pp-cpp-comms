@@ -4,8 +4,8 @@
 // and the unread mentions. Never linked into the app or pp-node. The group rosters and invite links in memory are the
 // conversation's (lib/conversation/testing/InMemoryGroupStores.h).
 
-#include "messaging/IThreadLocalPrefsStore.h"
-#include "messaging/IThreadMentionsStore.h"
+#include "messaging/types/IThreadLocalPrefsStore.h"
+#include "messaging/types/IThreadMentionsStore.h"
 
 #include <map>
 #include <mutex>

@@ -5,7 +5,7 @@
 #include "lib/calls/CallTypes.h"
 #include "pricing/IInitiationBillingBook.h"
 #include "core/people/types/ILocalAccount.h"
-#include "pricing/PricingTypes.h"
+#include "pricing/types/PricingTypes.h"
 
 #include <cstdint>
 #include <string>

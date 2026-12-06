@@ -4,7 +4,7 @@
 #include "conversation/hub/IGroupMembershipMessaging.h"
 #include "conversation/GroupInviteLink.h"
 #include "conversation/GroupLinkJoin.h"
-#include "conversation/IGroupInviteLinkStore.h"
+#include "conversation/types/IGroupInviteLinkStore.h"
 #include "conversation/IGroupRosterStore.h"
 #include "core/people/IdentityStore.h"
 

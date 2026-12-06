@@ -1,6 +1,6 @@
 #pragma once
 
-#include "delivery/SendRelayOptions.h"
+#include "delivery/types/SendRelayOptions.h"
 
 #include "common/Error.h"
 #include "delivery/types/RelayEnvelope.h"

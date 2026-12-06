@@ -1,7 +1,7 @@
 #include "pricing/InitiationBillingCodec.h"
 #include "pricing/InitiationBillingStore.h"
 #include "pricing/InitiationPricing.h"
-#include "pricing/PricingTypes.h"
+#include "pricing/types/PricingTypes.h"
 
 #include <filesystem>
 #include <fstream>

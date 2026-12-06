@@ -48,7 +48,7 @@
 #include "delivery/DirectChatTargetFromContact.h"
 #include "delivery/ChatPayloadCodec.h"
 #include "conversation/GroupTypes.h"
-#include "delivery/SendRelayOptions.h"
+#include "delivery/types/SendRelayOptions.h"
 #include "messaging/attachments/AttachmentClient.h"
 #include "content/RelayFileTransfer.h"
 #include "core/net/BlobQuota.h"

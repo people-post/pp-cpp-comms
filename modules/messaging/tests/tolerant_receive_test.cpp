@@ -8,7 +8,7 @@
 #include "delivery/ChatPayloadCodec.h"
 #include "delivery/E2eRelayPayloadCodec.h"
 #include "delivery/PskRotateCodec.h"
-#include "delivery/ReactionTypes.h"
+#include "delivery/types/ReactionTypes.h"
 #include "conversation/testing/InMemoryConversationStore.h"
 #include "messaging/GroupE2ePayloadCodec.h"
 #include "messaging/RelayReceivePipeline.h"

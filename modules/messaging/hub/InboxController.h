@@ -4,7 +4,7 @@
 
 #include "common/Module.h"
 #include "delivery/types/ChatPayloadTypes.h"
-#include "messaging/IThreadMentionsStore.h"
+#include "messaging/types/IThreadMentionsStore.h"
 #include "core/people/ContactsStore.h"
 #include "messaging/TranscriptAssembly.h"
 #include "conversation/types/IThreadStore.h"

@@ -15,7 +15,7 @@
 #include "lib/calls/CallSessionLogic.h"
 #include "delivery/DirectChatTargetFromContact.h"
 #include "lib/calls/PeerCapsLogic.h"
-#include "delivery/SendRelayOptions.h"
+#include "delivery/types/SendRelayOptions.h"
 #include "core/people/ContactIdentity.h"
 #include "core/people/ContactTypes.h"
 #include "core/people/MeshHopPolicy.h"

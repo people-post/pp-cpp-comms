@@ -3,7 +3,7 @@
 #include "common/Utilities.h"
 #include "delivery/ChatPayloadCodec.h"
 #include "delivery/DeliveryNotice.h"
-#include "delivery/ReactionTypes.h"
+#include "delivery/types/ReactionTypes.h"
 #include "delivery/types/ThreadChannel.h"
 
 #include <algorithm>

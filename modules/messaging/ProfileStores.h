@@ -2,13 +2,13 @@
 
 #include "conversation/types/IThreadStore.h"
 #include "core/crypto/IDekConsumer.h"
-#include "delivery/IControlLaneSeenStore.h"
+#include "delivery/types/IControlLaneSeenStore.h"
 #include "delivery/IPeerSessionStore.h"
-#include "delivery/IRelayGrantStore.h"
-#include "conversation/IGroupInviteLinkStore.h"
+#include "delivery/types/IRelayGrantStore.h"
+#include "conversation/types/IGroupInviteLinkStore.h"
 #include "conversation/IGroupRosterStore.h"
-#include "messaging/IThreadLocalPrefsStore.h"
-#include "messaging/IThreadMentionsStore.h"
+#include "messaging/types/IThreadLocalPrefsStore.h"
+#include "messaging/types/IThreadMentionsStore.h"
 #include "core/people/PeerCards.h"
 
 #include "common/Error.h"

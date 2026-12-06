@@ -9,7 +9,7 @@
 #include "delivery/RelayWirePayload.h"
 #include "conversation/testing/InMemoryConversationStore.h"
 #include "delivery/testing/InMemoryDeliveryStores.h"
-#include "delivery/ReactionTypes.h"
+#include "delivery/types/ReactionTypes.h"
 #include "delivery/AutoKeyEstablishment.h"
 #include "core/crypto/MlDsa.h"
 #include "conversation/GroupLinkJoin.h"

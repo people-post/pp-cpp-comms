@@ -5,7 +5,7 @@
 #include "delivery/DeliveryNotice.h"
 #include "conversation/GroupMembershipCodec.h"
 #include "messaging/QuoteReply.h"
-#include "delivery/ReactionTypes.h"
+#include "delivery/types/ReactionTypes.h"
 
 #include "core/types/EmojiKey.h"
 #include "delivery/types/MessagingLimits.h"

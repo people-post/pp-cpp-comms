@@ -4,7 +4,7 @@
 #include "core/people/types/RelayGrant.h"
 #include "delivery/types/SystemControl.h"
 #include "delivery/HttpRelayClient.h"
-#include "delivery/IRelayGrantStore.h"
+#include "delivery/types/IRelayGrantStore.h"
 #include "delivery/RelayGrantNotice.h"
 
 #include <cstdint>

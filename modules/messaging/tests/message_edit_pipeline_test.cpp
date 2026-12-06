@@ -6,7 +6,7 @@
 #include "delivery/ChatPayloadCodec.h"
 #include "delivery/ControlLaneEnvelope.h"
 #include "delivery/OutboundMessage.h"
-#include "delivery/ReactionTypes.h"
+#include "delivery/types/ReactionTypes.h"
 #include "conversation/testing/InMemoryConversationStore.h"
 #include "messaging/EditMessage.h"
 #include "messaging/GroupE2ePayloadCodec.h"
