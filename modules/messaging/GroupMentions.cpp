@@ -1,4 +1,4 @@
-#include "messaging/hub/GroupMentions.h"
+#include "messaging/GroupMentions.h"
 
 #include "common/Utilities.h"
 #include "core/people/types/ShortPersonId.h"

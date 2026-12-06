@@ -2,7 +2,7 @@
 
 #include "core/crypto/DataKeyVault.h"
 #include "core/crypto/ProfileSecretsEngine.h"
-#include "messaging/hub/GroupMentions.h"
+#include "messaging/GroupMentions.h"
 #include "content/AttachmentMetrics.h"
 #include "delivery/types/MessagingLimits.h"
 #include "common/Utilities.h"

@@ -8,6 +8,9 @@ GroupPermissions.h
 GroupMembershipCodec.h
 
 [composition]
+# A live session's conversation (calls' ports, built by the session); the roster sync the probes drive.
+LiveSessionConversation.h
+GroupRosterSync.h
 # The groups' workflows the app's session builds.
 hub/GroupInviteBatch.h
 hub/GroupMembershipWorkflow.h

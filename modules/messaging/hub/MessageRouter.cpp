@@ -53,19 +53,11 @@ bool MessageRouter::IsAgentToolPayload(const ThreadKind kind, const std::optiona
 }
 
 std::optional<std::string> MessageRouter::LocalActionTool(const std::optional<std::string>& user_payload) {
-  if (!user_payload || user_payload->empty()) {
-    return std::nullopt;
-  }
-  const auto doc = TryParseObject(*user_payload);
-  if (!doc || doc->getString("type").value_or("") != "local_action") {
-    return std::nullopt;
-  }
-  return doc->getString("tool").value_or("");
+  return ::pp::messaging::LocalActionTool(user_payload);
 }
 
 bool MessageRouter::IsAgentLocalActionPayload(const std::optional<std::string>& user_payload) {
-  const auto tool = LocalActionTool(user_payload);
-  return tool && (*tool == "open_conversation" || *tool == "start_conversation" || *tool == "search_people");
+  return ::pp::messaging::IsAgentLocalActionPayload(user_payload);
 }
 
 Roe<void> MessageRouter::ValidateUserPayload(const std::optional<std::string>& user_payload) {

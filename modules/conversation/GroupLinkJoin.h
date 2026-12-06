@@ -1,6 +1,7 @@
 #pragma once
 
-#include "conversation/GroupInviteLink.h"
+#include "conversation/types/GroupLinkViews.h"
+#include "conversation/types/GroupInviteLink.h"
 #include "conversation/GroupRosterRules.h"
 #include "conversation/types/IGroupRosterStore.h"
 
@@ -30,43 +31,11 @@ inline constexpr const char kGroupJoinPreviewType[] = "group_join_preview";
 inline constexpr const char kGroupJoinRefusedType[] = "group_join_refused";
 inline constexpr const char kGroupJoinConfirmType[] = "group_join_confirm";
 
-/**
- * Why a join by link was refused (the wire's `reason`). Only a request whose secret matched is ever answered: one for
- * a link this device does not know, or with a wrong secret, gets no reply at all (JudgeJoin's Drop) — a stranger can
- * neither make our devices write to any account nor learn whether a link exists.
- */
-enum class GroupJoinRefusal : uint8_t {
-  Expired,
-  /** Revoked, or its maker is no longer in the group (the link died with them). */
-  Revoked,
-  /** It reached its `max_uses`. */
-  UsedUp,
-  /** The joiner was removed from the group: only an owner's or admin's invite brings them back (G020 5). */
-  Removed,
-  GroupFull,
-  /** The link's answerer took 20 requests for it this hour. */
-  Rate,
-};
-
 /** `{link_id, secret, request_id}`: the joiner → the link's maker. `secret` is lowercase hex. */
 struct GroupJoinRequest {
   std::string request_id;
   std::string link_id;
   ByteVector secret;
-};
-
-/**
- * The answerer's preview, once the link checks out: the group's name and member count (G021 4; never the members), and
- * what the joiner needs to take the join bundle — the group's id and owner (the statement must verify for it, as an
- * invite's `owner_identity`) and the answering device (the confirm names it, so one of the maker's devices admits).
- */
-struct GroupJoinPreview {
-  std::string request_id;
-  std::string group_id;
-  std::string owner_identity;
-  std::string group_title;
-  uint64_t member_count = 0;
-  std::string device;
 };
 
 struct GroupJoinRefused {

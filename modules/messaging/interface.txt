@@ -2,6 +2,10 @@
 # scripts/check/check_module_interface.py). It moves with the module: its public surface.
 
 [app]
+# Mentions in the composer and transcript; a direct chat's link to its peer; what routing to the agent tells the screens.
+GroupMentions.h
+PeerLinkViews.h
+AgentRouting.h
 # Helpers over the public records, without state of their own: attachments (mime, paths, limits, what is safe to open, the download policy), quoting, the transcript's rows, deleting for everyone, links in text, @ai, mention alerts, the model-facing JSON, an AI thread's title; and the store bundle the app's storage fills (ProfileStores).
 AttachmentCache.h
 AttachmentLimits.h
@@ -38,6 +42,8 @@ voice/VoiceSupport.h
 voice/VoiceAudioSession.h
 
 [composition]
+# Attachments' content-store binding (the demo data writes through it).
+attachments/AttachmentContent.h
 # The app's composition root only (the session that builds and owns the hub, the app's start).
 hub/ConversationsHub.h
 hub/HubSettings.h

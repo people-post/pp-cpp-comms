@@ -14,5 +14,8 @@ TextSpans.h
 DeliveryNotice.h
 
 [composition]
+# Direct chat's transport and a peer request's signature, which the app's probes drive (src/app/probes).
+AmpDirectChatTransport.h
+PeerRequestAuth.h
 # Our relays' access, which the app's session owns (CR029 move 2a).
 hub/RelayAccess.h

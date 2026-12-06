@@ -1,5 +1,6 @@
 #pragma once
 
+#include "messaging/AgentRouting.h"
 #include "messaging/AtAiParser.h"
 #include "conversation/types/IThreadStore.h"
 #include "common/Module.h"
@@ -23,7 +24,7 @@ public:
   void SetAgent(AgentInboundPorts agent) { agent_ = std::move(agent); }
 
   /** Error message of a send that needs the agent while a turn runs: nothing was stored or sent; queue and retry. */
-  static constexpr const char* kAgentBusyError = "agent_busy";
+  static constexpr const char* kAgentBusyError = ::pp::messaging::kAgentBusyError;
 
   Roe<void> Route(const std::string& thread_id, const std::string& text,
                   std::optional<std::string> user_payload = std::nullopt);
