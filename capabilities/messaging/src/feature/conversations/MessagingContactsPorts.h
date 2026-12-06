@@ -6,7 +6,7 @@
 #include "core/net/OrgBackendClients.h"
 #include "core/people/ContactTypes.h"
 #include "common/Error.h"
-#include "feature/account/ContactRefreshWorkflow.h"
+#include "account/hub/ContactRefreshWorkflow.h"
 #include "feature/conversations/ContactShareResult.h"
 #include "feature/conversations/MessagingUiPorts.h"
 

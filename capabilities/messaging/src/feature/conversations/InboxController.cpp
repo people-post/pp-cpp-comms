@@ -1,5 +1,5 @@
 #include "feature/conversations/InboxController.h"
-#include "feature/account/ContactCardExchange.h"
+#include "account/hub/ContactCardExchange.h"
 #include "conversation/hub/StrangerHold.h"
 #include "delivery/DeliveryNotice.h"
 #include "core/people/ProfileIconCache.h"

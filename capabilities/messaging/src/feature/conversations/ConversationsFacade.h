@@ -33,7 +33,7 @@
 #include "core/payment/PaymentPromiseTypes.h"
 #include "common/Error.h"
 #include "feature/conversations/ActionNotice.h"
-#include "feature/account/ContactCardExchange.h"
+#include "account/hub/ContactCardExchange.h"
 #include "feature/conversations/ContactShareResult.h"
 #include "conversation/hub/GroupInviteBatch.h"
 #include "feature/conversations/AgentInboundPorts.h"

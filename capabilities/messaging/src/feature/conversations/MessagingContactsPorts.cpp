@@ -1,10 +1,10 @@
 #include "feature/conversations/MessagingContactsPorts.h"
 
 #include "feature/conversations/ConversationsHub.h"
-#include "feature/account/ContactCardExchange.h"
-#include "lib/account/ContactLocator.h"
+#include "account/hub/ContactCardExchange.h"
+#include "account/ContactLocator.h"
 #include "conversation/LiveGroups.h"
-#include "feature/account/PeopleSearch.h"
+#include "account/hub/PeopleSearch.h"
 #include "common/PbrCompat.h"
 #include "common/MeshAlias.h"
 #include "common/Utilities.h"
