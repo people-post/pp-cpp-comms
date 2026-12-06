@@ -12,11 +12,11 @@
 #include "calls/hub/tests/calls_loopback_outbox.h"
 #include "live/hub/LiveDoorway.h"
 #include "calls/hub/tests/calls_on_owner.h"
-#include "calls/CallLifecycleTypes.h"
+#include "calls/types/CallLifecycleTypes.h"
 
 #include "media/MediaEngine.h"
 #include "media/MediaEngineAdapter.h"
-#include "calls/ICallMediaKeyStore.h"
+#include "calls/types/ICallMediaKeyStore.h"
 #include "calls/ICallSessionStore.h"
 #include "calls/CallTypes.h"
 #include "conversation/testing/InMemoryConversationStore.h"

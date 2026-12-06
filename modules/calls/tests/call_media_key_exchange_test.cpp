@@ -2,7 +2,7 @@
 #include "calls/CallMediaKeyExchange.h"
 
 #include "calls/CallControlCodec.h"
-#include "calls/ICallMediaKeyStore.h"
+#include "calls/types/ICallMediaKeyStore.h"
 #include "calls/ICallSessionStore.h"
 #include "core/crypto/CryptoConstants.h"
 #include "core/crypto/CryptoUtil.h"

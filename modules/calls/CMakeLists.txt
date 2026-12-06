@@ -20,11 +20,11 @@ if(NOT PP_HEADLESS)
       CallHopAttachLogic.cpp
       CallHopJoinLogic.cpp
       CallHopPlan.cpp
-      CallLifecycleTypes.cpp
+      types/CallLifecycleTypes.cpp
       CallLiveSignalWire.cpp
       CallMediaErrorText.cpp
       CallMediaKeyExchange.cpp
-      ICallMediaKeyStore.cpp
+      types/ICallMediaKeyStore.cpp
       CallScreen.cpp
       CallSessionLogic.cpp
       CallSessionQueries.cpp

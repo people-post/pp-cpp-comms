@@ -1,7 +1,7 @@
 #pragma once
 
 #include "calls/hub/CallDevice.h"
-#include "calls/CallLifecycleTypes.h"
+#include "calls/types/CallLifecycleTypes.h"
 #include "calls/CallTypes.h"
 #include "pricing/types/PricingTypes.h"
 #include "common/Error.h"

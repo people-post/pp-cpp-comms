@@ -2,7 +2,7 @@
 
 #include "calls/hub/CallDirectPath.h"
 #include "calls/hub/CallDirectPathQueries.h"
-#include "calls/hub/tests/call_stack_compose_support.h"
+#include "calls/testing/call_stack_compose_support.h"
 #include "calls/testing/InMemoryCallStores.h"
 #include "media/MediaEngineAdapter.h"
 #include "amp/L1/Clock.h"

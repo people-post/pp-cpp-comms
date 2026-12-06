@@ -21,7 +21,7 @@
 #include "calls/hub/CallMediaPlane.h"
 #include "live/LiveMediaClaim.h"
 #include "live/LivePathMobility.h"
-#include "calls/ICallMediaKeyStore.h"
+#include "calls/types/ICallMediaKeyStore.h"
 #include "calls/hub/CallReads.h"
 #include "calls/hub/CallSessionManager.h"
 #include "common/Lifetime.h"

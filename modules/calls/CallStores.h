@@ -1,7 +1,7 @@
 #pragma once
 
 #include "core/crypto/IDekConsumer.h"
-#include "calls/ICallMediaKeyStore.h"
+#include "calls/types/ICallMediaKeyStore.h"
 #include "calls/ICallSessionStore.h"
 
 #include <memory>

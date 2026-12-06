@@ -6,7 +6,7 @@
 #include "calls/hub/CallLivePolicy.h"
 #include "live/LiveMediaClaim.h"
 #include "calls/hub/LiveCallMedia.h"
-#include "calls/CallLifecycleTypes.h"
+#include "calls/types/CallLifecycleTypes.h"
 #include "calls/hub/tests/calls_loopback_outbox.h"
 
 #include "media/MediaEngine.h"
@@ -16,7 +16,7 @@
 #include "mesh/types/MediaChannel.h"
 #include "calls/CallControlCodec.h"
 #include "calls/ICallSessionStore.h"
-#include "calls/ICallMediaKeyStore.h"
+#include "calls/types/ICallMediaKeyStore.h"
 #include "core/crypto/CryptoConstants.h"
 #include "calls/CallHopAttachLogic.h"
 #include "calls/SoftMigrateLogic.h"
@@ -44,7 +44,7 @@
 #include <vector>
 #include "calls/hub/CallDirectPath.h"
 #include "calls/hub/CallDirectPathQueries.h"
-#include "calls/hub/tests/call_stack_compose_support.h"
+#include "calls/testing/call_stack_compose_support.h"
 #include "calls/types/Names.h"
 
 namespace pp::calls {

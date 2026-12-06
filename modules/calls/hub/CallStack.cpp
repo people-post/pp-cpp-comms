@@ -10,7 +10,7 @@
 #include "mesh/reachability/Reachability.h"
 #include "mesh/reachability/AmpObservedAddrs.h"
 #include "calls/hub/CallDirectPath.h"
-#include "calls/CallLifecycleTypes.h"
+#include "calls/types/CallLifecycleTypes.h"
 
 #include <functional>
 #include <optional>

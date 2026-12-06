@@ -1,6 +1,6 @@
 #pragma once
 
-#include "calls/CallLifecycleTypes.h"
+#include "calls/types/CallLifecycleTypes.h"
 #include "calls/CallMediaStatusLogic.h"
 #include "calls/CallTypes.h"
 

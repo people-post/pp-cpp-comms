@@ -5,7 +5,7 @@
 #include "calls/CallGuests.h"
 #include "calls/CallTypes.h"
 #include "common/Error.h"
-#include "calls/CallLifecycleTypes.h"
+#include "calls/types/CallLifecycleTypes.h"
 #include "live/LiveMediaClaim.h"
 #include "calls/hub/CallUiState.h"
 #include "media/types/IMediaView.h"

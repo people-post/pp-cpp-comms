@@ -5,7 +5,7 @@
 #include "live/LivePathPolicy.h"
 #include "media/types/MediaPacket.h"
 #include "calls/ICallSessionReader.h"
-#include "calls/ICallMediaKeyStore.h"
+#include "calls/types/ICallMediaKeyStore.h"
 #include "live/hub/LiveEngineHandle.h"
 #include "calls/hub/CallDirectPathQueries.h"
 #include "calls/CallMediaError.h"

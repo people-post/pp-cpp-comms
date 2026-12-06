@@ -2,7 +2,7 @@
 
 #include "live/LivePairPlanner.h"
 #include "live/LiveRelayPlanner.h"
-#include "calls/CallLifecycleTypes.h"
+#include "calls/types/CallLifecycleTypes.h"
 
 #include <optional>
 #include "calls/types/Names.h"

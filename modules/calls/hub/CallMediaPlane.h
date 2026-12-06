@@ -3,7 +3,7 @@
 #include "core/people/MeshNodeReputation.h"
 #include "core/types/MeshConfig.h"
 #include "calls/ICallSessionStore.h"
-#include "calls/ICallMediaKeyStore.h"
+#include "calls/types/ICallMediaKeyStore.h"
 #include "common/Error.h"
 #include "common/Module.h"
 #include "mesh/connectivity/MeshConnectivity.h"

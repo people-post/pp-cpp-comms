@@ -4,7 +4,7 @@
 // is routed by each direct thread's peer. CALLS.md § Topology rules / § Soft-migrate 2→3.
 
 #include "calls/testing/InMemoryCallStores.h"
-#include "calls/hub/tests/call_stack_compose_support.h"
+#include "calls/testing/call_stack_compose_support.h"
 #include "live/types/MediaSessionsOwner.h"
 #include "calls/CallControlCodec.h"
 #include "common/ValueJson.h"

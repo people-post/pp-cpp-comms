@@ -1,0 +1,31 @@
+# What an app may include of calls beyond types/ and testing/ (capability-repos CR030; checked by
+# scripts/check/check_module_interface.py). It moves with the module: its public surface.
+
+[app]
+# The call's vocabulary and the stores' ports, which the app's storage fills (CR024).
+CallTypes.h
+ICallSessionStore.h
+CallStores.h
+# The call-control family a feature binds (how its messages show), and its codec.
+CallControlFamily.h
+CallControlCodec.h
+# Stateless helpers over the public records, which the screens and presenters word and draw: the call screen's rows,
+# a session's reads and queries, a guest's standing, a hop's attach state, a media error's text.
+CallScreen.h
+CallSessionLogic.h
+CallSessionQueries.h
+CallGuests.h
+CallHopAttachLogic.h
+CallMediaErrorText.h
+# The ringtone the incoming-call screen plays.
+audio/CallRingtone.h
+# The calls' UI facade, its state and the ports the app fills for it.
+hub/CallUiBackend.h
+hub/CallUiState.h
+hub/CallFunctionalPorts.h
+
+[composition]
+# The call stack and its session manager, which the app's product stack owns; the network reaction its start wires.
+hub/CallStack.h
+hub/CallSessionManager.h
+hub/LocalNetworkReaction.h

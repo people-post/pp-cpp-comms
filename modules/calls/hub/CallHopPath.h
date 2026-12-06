@@ -1,7 +1,7 @@
 #pragma once
 
 #include "calls/hub/SharedPorts.h"
-#include "calls/CallLifecycleTypes.h"
+#include "calls/types/CallLifecycleTypes.h"
 #include "calls/CallControlCodec.h"
 #include "calls/CallHopPlan.h"
 #include "calls/ICallSessionReader.h"
@@ -14,7 +14,7 @@
 #include "calls/SoftMigrateLogic.h"
 #include "core/people/IContactBook.h"
 #include "core/people/MeshHopPolicy.h"
-#include "calls/ICallMediaKeyStore.h"
+#include "calls/types/ICallMediaKeyStore.h"
 #include "calls/hub/CallHopService.h"
 #include "calls/hub/CallHopPathHostPorts.h"
 #include "calls/hub/CallSessionEvents.h"

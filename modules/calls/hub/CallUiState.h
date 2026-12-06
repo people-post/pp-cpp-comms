@@ -1,6 +1,6 @@
 #pragma once
 
-#include "calls/CallLifecycleTypes.h"
+#include "calls/types/CallLifecycleTypes.h"
 #include "calls/CallMediaError.h"
 #include "live/LiveMediaClaim.h"
 #include "live/types/LiveHealth.h"

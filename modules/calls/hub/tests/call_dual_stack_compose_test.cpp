@@ -1,4 +1,4 @@
-#include "calls/hub/tests/call_stack_compose_support.h"
+#include "calls/testing/call_stack_compose_support.h"
 #include "live/types/MediaSessionsOwner.h"
 #include "calls/CallControlCodec.h"
 #include "common/ValueJson.h"

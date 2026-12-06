@@ -9,7 +9,7 @@
 
 #include "core/crypto/IDekConsumer.h"
 #include "calls/CallStores.h"
-#include "calls/ICallMediaKeyStore.h"
+#include "calls/types/ICallMediaKeyStore.h"
 #include "calls/ICallSessionStore.h"
 
 #include <map>

@@ -8,7 +8,7 @@
 #include "live/hub/LiveEngineHandle.h"
 #include "live/hub/ILivePolicy.h"
 #include "live/hub/LiveSession.h"
-#include "calls/CallLifecycleTypes.h"
+#include "calls/types/CallLifecycleTypes.h"
 #include "live/LiveMediaClaim.h"
 
 #include "common/Error.h"
