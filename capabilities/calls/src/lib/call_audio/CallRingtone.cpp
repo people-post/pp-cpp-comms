@@ -1,5 +1,5 @@
 #include "lib/call_audio/CallRingtone.h"
-#include "lib/media/AudioSession.h"
+#include "media/AudioSession.h"
 #include "lib/call_audio/Ringback.h"
 
 #include <SDL3/SDL.h>

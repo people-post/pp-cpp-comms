@@ -1,6 +1,6 @@
 #pragma once
 
-#include "common/media_engine/MediaTargets.h"
+#include "media/types/MediaTargets.h"
 
 #include <cstdint>
 #include <optional>

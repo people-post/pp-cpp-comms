@@ -1,7 +1,7 @@
 #pragma once
 
-#include "lib/media/AudioSession.h"
-#include "lib/media/MediaDeviceArbiter.h"
+#include "media/AudioSession.h"
+#include "media/MediaDeviceArbiter.h"
 
 #include <atomic>
 #include <chrono>

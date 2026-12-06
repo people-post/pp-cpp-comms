@@ -1,6 +1,6 @@
 #pragma once
 
-#include "common/media_engine/MediaEngineHealth.h"
+#include "media/types/MediaEngineHealth.h"
 
 #include <cstdint>
 #include <optional>

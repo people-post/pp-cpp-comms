@@ -12,8 +12,8 @@
 #include "feature/calls/CallHopRelayDeps.h"
 #include "lib/calls/CallLifecycleTypes.h"
 
-#include "lib/media/MediaEngine.h"
-#include "lib/media/MediaEngineAdapter.h"
+#include "media/MediaEngine.h"
+#include "media/MediaEngineAdapter.h"
 #include "lib/calls/CallControlCodec.h"
 #include "lib/calls/CallMediaKeyExchange.h"
 #include "lib/calls/CallGuests.h"

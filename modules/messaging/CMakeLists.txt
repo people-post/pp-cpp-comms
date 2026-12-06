@@ -60,8 +60,7 @@ if(NOT PP_HEADLESS)
   pp_add_test_subdirectory(tests)
 
   # Voice messages (CR023 step 2): recording and playing a clip as Ogg Opus, the touch-and-hold gesture, and the
-  # audio session they share with calls, on the media capability's device leases. Media is still the app's namespace
-  # until it moves with the realtime plane (CR030), so this one target reads it through the app's bridge.
+  # audio session they share with calls, on the media module's device leases.
   pp_browser_add_lib_library(pp_messaging_voice
     SOURCES
       voice/AudioContainerSniff.cpp
@@ -73,8 +72,7 @@ if(NOT PP_HEADLESS)
       voice/VoicePlayer.cpp
       voice/VoiceRecorder.cpp
     PUBLIC_LIBS
-      pp_lib_media)
-  pp_dude_module_reads_pbr(pp_messaging_voice)
+      pp_media)
   # Sound-file attachments (MP3 ...) play through the system's player: AVAudioPlayer on Apple, MediaPlayer on
   # Android; elsewhere they open in the system's app. Their card's title, artist and cover come from the system's tag
   # reader (AVAsset / MediaMetadataRetriever); elsewhere the card shows the name and a placeholder.

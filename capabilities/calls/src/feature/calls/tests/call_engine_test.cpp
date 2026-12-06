@@ -1,7 +1,7 @@
 #include "feature/live/LiveEngineHandle.h"
 #include "feature/calls/CallMedia.h"
 #include "feature/calls/CallDirectPath.h"
-#include "lib/media/MediaEngineAdapter.h"
+#include "media/MediaEngineAdapter.h"
 
 #include <gtest/gtest.h>
 

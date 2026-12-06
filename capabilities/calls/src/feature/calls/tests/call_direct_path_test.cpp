@@ -14,8 +14,8 @@
 #include "feature/calls/tests/calls_on_owner.h"
 #include "lib/calls/CallLifecycleTypes.h"
 
-#include "lib/media/MediaEngine.h"
-#include "lib/media/MediaEngineAdapter.h"
+#include "media/MediaEngine.h"
+#include "media/MediaEngineAdapter.h"
 #include "lib/calls/ICallMediaKeyStore.h"
 #include "lib/calls/ICallSessionStore.h"
 #include "lib/calls/CallTypes.h"

@@ -3,7 +3,7 @@
 #include "feature/calls/CallLivePolicy.h"
 #include "feature/live/ILivePolicy.h"
 #include "lib/live/LivePathPolicy.h"
-#include "common/media_engine/MediaPacket.h"
+#include "media/types/MediaPacket.h"
 #include "lib/calls/ICallSessionReader.h"
 #include "lib/calls/ICallMediaKeyStore.h"
 #include "feature/live/LiveEngineHandle.h"

@@ -8,7 +8,7 @@
 #include "lib/calls/CallLifecycleTypes.h"
 #include "lib/live/LiveMediaClaim.h"
 #include "feature/calls/CallUiState.h"
-#include "lib/media/IMediaView.h"
+#include "media/IMediaView.h"
 #include "lib/calls/LiveCall.h"
 
 #include <functional>

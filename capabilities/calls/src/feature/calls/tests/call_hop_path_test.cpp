@@ -9,8 +9,8 @@
 #include "lib/calls/CallLifecycleTypes.h"
 #include "feature/calls/tests/calls_loopback_outbox.h"
 
-#include "lib/media/MediaEngine.h"
-#include "lib/media/MediaEngineAdapter.h"
+#include "media/MediaEngine.h"
+#include "media/MediaEngineAdapter.h"
 #include "lib/calls/CallMediaFrameContext.h"
 #include "mesh/l4/shared/MediaFrame.h"
 #include "mesh/types/MediaChannel.h"

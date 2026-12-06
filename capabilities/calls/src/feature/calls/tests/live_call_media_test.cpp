@@ -1,5 +1,5 @@
 #include "feature/calls/LiveCallMedia.h"
-#include "lib/media/MediaEngineAdapter.h"
+#include "media/MediaEngineAdapter.h"
 
 #include <gtest/gtest.h>
 

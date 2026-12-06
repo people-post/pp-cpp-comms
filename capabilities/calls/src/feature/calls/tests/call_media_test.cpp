@@ -4,7 +4,7 @@
 #include "feature/calls/CallDirectPathQueries.h"
 #include "feature/calls/tests/call_stack_compose_support.h"
 #include "lib/calls/testing/InMemoryCallStores.h"
-#include "lib/media/MediaEngineAdapter.h"
+#include "media/MediaEngineAdapter.h"
 #include "amp/L1/Clock.h"
 
 #include <gtest/gtest.h>

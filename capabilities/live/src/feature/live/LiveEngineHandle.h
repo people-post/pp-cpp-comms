@@ -1,9 +1,9 @@
 #pragma once
 
-#include "common/media_engine/IMediaSessionEngine.h"
-#include "common/media_engine/MediaEngineHealth.h"
-#include "common/media_engine/MediaPacket.h"
-#include "common/media_engine/MediaTargets.h"
+#include "media/types/IMediaSessionEngine.h"
+#include "media/types/MediaEngineHealth.h"
+#include "media/types/MediaPacket.h"
+#include "media/types/MediaTargets.h"
 #include "lib/live/LivePathKind.h"
 
 #include <atomic>

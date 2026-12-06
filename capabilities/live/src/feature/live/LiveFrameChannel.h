@@ -1,7 +1,7 @@
 #pragma once
 
 #include "amp/L1/Clock.h"
-#include "common/media_engine/MediaPacket.h"
+#include "media/types/MediaPacket.h"
 #include "feature/live/LiveEngineHandle.h"
 #include "feature/live/LivePathView.h"
 #include "feature/live/LiveSendPort.h"

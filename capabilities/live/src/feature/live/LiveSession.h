@@ -1,7 +1,7 @@
 #pragma once
 
-#include "common/media_engine/IMediaSessionEngine.h"
-#include "common/media_engine/MediaPacket.h"
+#include "media/types/IMediaSessionEngine.h"
+#include "media/types/MediaPacket.h"
 #include "feature/live/ILivePolicy.h"
 #include "feature/live/LiveEngineHandle.h"
 #include "feature/live/LiveEvents.h"

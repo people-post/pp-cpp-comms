@@ -1,6 +1,6 @@
 #pragma once
 
-#include "common/media_engine/IMediaSessionEngine.h"
+#include "media/types/IMediaSessionEngine.h"
 #include "common/live/LiveHealth.h"
 #include "domain/transport/ILiveTransport.h"
 #include "feature/calls/CallSessionEvents.h"

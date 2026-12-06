@@ -1,7 +1,7 @@
 #include "feature/calls/CallUiBackend.h"
 
-#include "lib/media/MediaEngine.h"
-#include "lib/media/CameraCaptureOrientation.h"
+#include "media/MediaEngine.h"
+#include "media/CameraCaptureOrientation.h"
 #include "feature/calls/CallSessionManager.h"
 #include "feature/calls/CallStack.h"
 #include "common/runtime/AppRuntime.h"
