@@ -5,7 +5,7 @@
 #include "common/Utilities.h"
 #include "common/ValueJson.h"
 #include "core/people/types/DirectoryJson.h"
-#include "lib/delivery/SendRelayOptions.h"
+#include "delivery/SendRelayOptions.h"
 #include "core/crypto/CryptoUtil.h"
 
 #include <utility>

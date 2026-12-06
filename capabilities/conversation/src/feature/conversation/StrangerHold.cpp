@@ -1,6 +1,6 @@
 #include "feature/conversation/StrangerHold.h"
 
-#include "lib/delivery/DeliveryNotice.h"
+#include "delivery/DeliveryNotice.h"
 
 namespace pbr {
 

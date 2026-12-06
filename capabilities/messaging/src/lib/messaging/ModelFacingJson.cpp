@@ -1,6 +1,6 @@
 #include "lib/messaging/ModelFacingJson.h"
 
-#include "common/chat/MessagingJson.h"
+#include "delivery/types/MessagingJson.h"
 #include "common/thread/ThreadJson.h"
 #include "core/people/ContactJson.h"
 

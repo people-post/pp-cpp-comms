@@ -1,7 +1,7 @@
 #pragma once
 
-#include "common/chat/MessageRecordTypes.h"
-#include "common/chat/ThreadChannel.h"
+#include "delivery/types/MessageRecordTypes.h"
+#include "delivery/types/ThreadChannel.h"
 
 #include <cstdint>
 #include <optional>

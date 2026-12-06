@@ -1,7 +1,7 @@
 #pragma once
 
 #include "common/thread/IThreadStore.h"
-#include "common/chat/SyncStateTypes.h"
+#include "delivery/types/SyncStateTypes.h"
 
 #include <string>
 

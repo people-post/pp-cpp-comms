@@ -4,7 +4,7 @@
 #include "core/crypto/ProfileSecretsEngine.h"
 #include "feature/conversations/GroupMentions.h"
 #include "content/AttachmentMetrics.h"
-#include "common/chat/MessagingLimits.h"
+#include "delivery/types/MessagingLimits.h"
 #include "common/Utilities.h"
 
 #include <algorithm>
@@ -14,7 +14,7 @@
 #include "lib/messaging/AttachmentCache.h"
 #include "lib/voice/AudioContainerSniff.h"
 #include "core/base/PathUtf8.h"
-#include "lib/delivery/ChatPayloadCodec.h"
+#include "delivery/ChatPayloadCodec.h"
 #include "lib/pricing/InitiationPricing.h"
 #include "core/net/RegistrationClient.h"
 #include "feature/account/PeopleSearch.h"
@@ -24,7 +24,7 @@
 #include "feature/conversations/ConversationsHub.h"
 #include "feature/account/ContactCardExchange.h"
 #include "lib/account/ContactLocator.h"
-#include "feature/delivery/PushDeviceCoordinator.h"
+#include "delivery/hub/PushDeviceCoordinator.h"
 #include "common/Utilities.h"
 #include "common/PbrCompat.h"
 #include "common/MeshAlias.h"

@@ -2,25 +2,25 @@
 
 #include "lib/messaging/SentCopy.h"
 
-#include "lib/delivery/DeliveryNotice.h"
+#include "delivery/DeliveryNotice.h"
 
 #include <cstdlib>
 #include <sstream>
 
-#include "lib/delivery/AutoKeyEstablishment.h"
-#include "common/chat/ChatPayloadTypes.h"
-#include "lib/delivery/E2ePublicSessionLogic.h"
-#include "lib/delivery/E2eRelayPayloadCodec.h"
-#include "lib/delivery/EnvelopeSigner.h"
-#include "lib/delivery/InboundCopy.h"
-#include "common/chat/MessagingJson.h"
+#include "delivery/AutoKeyEstablishment.h"
+#include "delivery/types/ChatPayloadTypes.h"
+#include "delivery/E2ePublicSessionLogic.h"
+#include "delivery/E2eRelayPayloadCodec.h"
+#include "delivery/EnvelopeSigner.h"
+#include "delivery/InboundCopy.h"
+#include "delivery/types/MessagingJson.h"
 #include "core/people/types/ShortPersonId.h"
-#include "common/chat/MessagingLimits.h"
+#include "delivery/types/MessagingLimits.h"
 
 #include "core/base/Diag.h"
 #include "common/Logger.h"
 #include "common/Utilities.h"
-#include "lib/delivery/IControlLaneSeenStore.h"
+#include "delivery/IControlLaneSeenStore.h"
 #include "common/ValueJson.h"
 #include "common/PbrCompat.h"
 #include "common/MeshAlias.h"

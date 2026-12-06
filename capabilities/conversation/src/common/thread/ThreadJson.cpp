@@ -1,6 +1,6 @@
 #include "common/thread/ThreadJson.h"
 
-#include "common/chat/ThreadChannel.h"
+#include "delivery/types/ThreadChannel.h"
 #include "common/ValueJson.h"
 
 #include <cstdint>

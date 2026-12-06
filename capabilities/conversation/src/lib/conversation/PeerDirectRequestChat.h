@@ -1,8 +1,8 @@
 #pragma once
 
 #include "common/Error.h"
-#include "common/chat/ChatBlobTypes.h"
-#include "common/chat/ThreadChannel.h"
+#include "delivery/types/ChatBlobTypes.h"
+#include "delivery/types/ThreadChannel.h"
 #include "content/types/ContentRef.h"
 #include "common/thread/IThreadCatalog.h"
 #include "common/thread/IThreadTranscript.h"

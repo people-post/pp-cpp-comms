@@ -3,8 +3,8 @@
 // stored once, the tail at the last seq, a private chat not marked compromised.
 #include "core/crypto/CryptoConstants.h"
 #include "core/crypto/CryptoUtil.h"
-#include "lib/delivery/ChatPayloadCodec.h"
-#include "lib/delivery/E2eRelayPayloadCodec.h"
+#include "delivery/ChatPayloadCodec.h"
+#include "delivery/E2eRelayPayloadCodec.h"
 #include "lib/conversation/testing/InMemoryConversationStore.h"
 #include "lib/conversation/testing/InMemoryGroupStores.h"
 #include "lib/messaging/RelayReceivePipeline.h"

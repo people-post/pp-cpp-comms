@@ -11,7 +11,7 @@
 #include "core/crypto/AttachmentContentHash.h"
 #include "core/crypto/CryptoConstants.h"
 #include "core/sockets/testing/ScriptedHttpServer.h"
-#include "lib/delivery/ChatPayloadCodec.h"
+#include "delivery/ChatPayloadCodec.h"
 #include "lib/messaging/AttachmentCache.h"
 #include "lib/messaging/ChatAttachmentPrepare.h"
 

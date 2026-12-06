@@ -1,8 +1,8 @@
-#include "lib/delivery/RelayClients.h"
+#include "delivery/RelayClients.h"
 #include "domain/attachments/AttachmentClient.h"
 
 #include "domain/attachments/ChatBlobRequest.h"
-#include "common/chat/MessagingJson.h"
+#include "delivery/types/MessagingJson.h"
 #include "common/ValueJson.h"
 #include "content/AttachmentContentCipher.h"
 #include "core/crypto/CryptoConstants.h"

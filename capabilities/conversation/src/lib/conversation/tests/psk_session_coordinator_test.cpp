@@ -1,7 +1,7 @@
 #include "core/crypto/CryptoConstants.h"
 #include "core/crypto/CryptoUtil.h"
-#include "lib/delivery/PskBundleCodec.h"
-#include "lib/delivery/E2eRelayPayloadCodec.h"
+#include "delivery/PskBundleCodec.h"
+#include "delivery/E2eRelayPayloadCodec.h"
 #include "lib/conversation/testing/InMemoryConversationStore.h"
 #include "lib/conversation/PskSessionCoordinator.h"
 

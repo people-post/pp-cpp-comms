@@ -2,7 +2,7 @@
 
 #include "content/testing/InMemoryObjectIndex.h"
 #include "lib/conversation/testing/InMemoryConversationStore.h"
-#include "lib/delivery/testing/InMemoryDeliveryStores.h"
+#include "delivery/testing/InMemoryDeliveryStores.h"
 #include "lib/messaging/ProfileStores.h"
 #include "lib/conversation/testing/InMemoryGroupStores.h"
 #include "lib/messaging/testing/InMemoryMessagingStores.h"

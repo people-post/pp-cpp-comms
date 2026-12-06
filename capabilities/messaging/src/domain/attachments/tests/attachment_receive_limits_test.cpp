@@ -2,10 +2,10 @@
 #include "domain/attachments/AttachmentFetchWorkflow.h"
 
 #include "core/crypto/AttachmentContentHash.h"
-#include "common/chat/MessagingLimits.h"
+#include "delivery/types/MessagingLimits.h"
 #include "core/crypto/CryptoConstants.h"
 #include "lib/messaging/AttachmentCache.h"
-#include "lib/delivery/ChatPayloadCodec.h"
+#include "delivery/ChatPayloadCodec.h"
 #include "common/Utilities.h"
 
 #include <chrono>

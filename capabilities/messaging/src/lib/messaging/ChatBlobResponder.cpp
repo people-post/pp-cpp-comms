@@ -5,8 +5,8 @@
 #include "core/crypto/AttachmentContentHash.h"
 #include "core/crypto/CryptoUtil.h"
 #include "lib/messaging/AttachmentCache.h"
-#include "lib/delivery/ChatPayloadCodec.h"
-#include "common/chat/MessagingLimits.h"
+#include "delivery/ChatPayloadCodec.h"
+#include "delivery/types/MessagingLimits.h"
 #include <unordered_set>
 #include "common/PbrCompat.h"
 

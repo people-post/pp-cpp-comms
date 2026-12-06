@@ -1,6 +1,6 @@
 #pragma once
 
-#include "common/chat/ChatPayloadTypes.h"
+#include "delivery/types/ChatPayloadTypes.h"
 #include "lib/account/ContactLocator.h"
 #include "core/people/AccountKeyResolver.h"
 #include "core/people/ContactsStore.h"

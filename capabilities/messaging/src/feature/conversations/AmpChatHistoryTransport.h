@@ -1,8 +1,8 @@
 #pragma once
 
-#include "lib/delivery/RelayClients.h"
+#include "delivery/RelayClients.h"
 #include "core/people/PeerSigningKeyStore.h"
-#include "lib/delivery/IPeerSessionStore.h"
+#include "delivery/IPeerSessionStore.h"
 #include "common/thread/IThreadStore.h"
 #include "common/thread/ThreadTypes.h"
 #include "mesh/host/MeshPorts.h"

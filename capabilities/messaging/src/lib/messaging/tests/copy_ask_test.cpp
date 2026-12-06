@@ -1,8 +1,8 @@
 #include "lib/messaging/CopyAsk.h"
 #include "lib/messaging/CardAsk.h"
 
-#include "lib/delivery/ChatPayloadCodec.h"
-#include "lib/delivery/OutboundMessage.h"
+#include "delivery/ChatPayloadCodec.h"
+#include "delivery/OutboundMessage.h"
 
 #include <gtest/gtest.h>
 

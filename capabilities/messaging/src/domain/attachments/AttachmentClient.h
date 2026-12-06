@@ -1,9 +1,9 @@
 #pragma once
 
-#include "lib/delivery/RelayClients.h"
-#include "common/chat/ChatPayloadTypes.h"
+#include "delivery/RelayClients.h"
+#include "delivery/types/ChatPayloadTypes.h"
 #include "common/thread/ThreadRecordTypes.h"
-#include "common/chat/MessagingLimits.h"
+#include "delivery/types/MessagingLimits.h"
 #include "domain/attachments/OutgoingAttachmentStore.h"
 #include "lib/messaging/AttachmentLimits.h"
 #include "lib/messaging/ChatAttachmentPrepare.h"

@@ -2,14 +2,14 @@
 #include "domain/attachments/AttachmentFetchWorkflow.h"
 #include "content/LargeTransferLane.h"
 
-#include "common/chat/MessagingLimits.h"
+#include "delivery/types/MessagingLimits.h"
 #include "core/sockets/testing/LocalHttpServer.h"
 #include "common/Utilities.h"
 #include "core/crypto/CryptoConstants.h"
 #include "common/runtime/AppRuntime.h"
 #include "lib/messaging/AttachmentCache.h"
 #include "lib/messaging/ChatAttachmentPrepare.h"
-#include "lib/delivery/ChatPayloadCodec.h"
+#include "delivery/ChatPayloadCodec.h"
 #include "domain/attachments/AttachmentContent.h"
 
 #include <atomic>

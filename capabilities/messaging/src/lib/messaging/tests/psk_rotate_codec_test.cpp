@@ -1,5 +1,5 @@
 #include "core/crypto/CryptoTypes.h"
-#include "lib/delivery/PskRotateCodec.h"
+#include "delivery/PskRotateCodec.h"
 #include "common/thread/ThreadTypes.h"
 #include "common/ValueJson.h"
 

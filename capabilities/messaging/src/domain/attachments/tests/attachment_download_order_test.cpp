@@ -7,13 +7,13 @@
 #include "domain/attachments/AttachmentFetchWorkflow.h"
 
 #include "common/Utilities.h"
-#include "common/chat/MessagingLimits.h"
+#include "delivery/types/MessagingLimits.h"
 #include "common/runtime/AppRuntime.h"
 #include "common/thread/ThreadRecordTypes.h"
 #include "core/crypto/CryptoConstants.h"
 #include "core/sockets/testing/ScriptedHttpServer.h"
 #include "content/LargeTransferLane.h"
-#include "lib/delivery/ChatPayloadCodec.h"
+#include "delivery/ChatPayloadCodec.h"
 #include "lib/messaging/AttachmentSuppressionStore.h"
 #include "lib/messaging/ChatAttachmentPrepare.h"
 

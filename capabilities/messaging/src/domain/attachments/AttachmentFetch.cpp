@@ -1,6 +1,6 @@
 #include "domain/attachments/AttachmentFetch.h"
 
-#include "common/chat/MessagingLimits.h"
+#include "delivery/types/MessagingLimits.h"
 #include "content/SealedContent.h"
 #include "core/crypto/AttachmentContentHash.h"
 #include "core/error/AppError.h"

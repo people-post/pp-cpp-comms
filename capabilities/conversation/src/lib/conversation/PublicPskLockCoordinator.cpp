@@ -1,12 +1,12 @@
 #include "lib/conversation/PublicPskLockCoordinator.h"
 
-#include "lib/delivery/AutoKeyEstablishment.h"
+#include "delivery/AutoKeyEstablishment.h"
 #include "core/crypto/CryptoConstants.h"
 #include "core/crypto/CryptoUtil.h"
 #include "core/crypto/HybridKem.h"
-#include "lib/delivery/PskBundleCodec.h"
-#include "lib/delivery/E2eRelayPayloadCodec.h"
-#include "common/chat/MessageRecordTypes.h"
+#include "delivery/PskBundleCodec.h"
+#include "delivery/E2eRelayPayloadCodec.h"
+#include "delivery/types/MessageRecordTypes.h"
 #include "common/Utilities.h"
 #include "common/PbrCompat.h"
 

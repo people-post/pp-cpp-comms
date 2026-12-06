@@ -1,7 +1,7 @@
 #pragma once
 
 #include "content/CasStore.h"
-#include "lib/delivery/RelayClients.h"
+#include "delivery/RelayClients.h"
 #include "core/crypto/CryptoTypes.h"
 #include "core/crypto/IDekConsumer.h"
 #include "lib/messaging/AttachmentDownloadPolicy.h"
@@ -9,7 +9,7 @@
 #include "domain/attachments/StoredAttachments.h"
 #include "lib/messaging/AttachmentLimits.h"
 #include "lib/messaging/AttachmentSuppressionStore.h"
-#include "common/chat/ChatPayloadTypes.h"
+#include "delivery/types/ChatPayloadTypes.h"
 #include "common/thread/IThreadStore.h"
 #include "core/net/OrgBackendClients.h"
 #include "core/people/ContactsStore.h"

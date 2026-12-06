@@ -1,7 +1,7 @@
 #pragma once
 
 #include "lib/calls/testing/InMemoryCallStores.h"
-#include "common/chat/SystemControl.h"
+#include "delivery/types/SystemControl.h"
 
 // Shared fixture pieces for multi-CallStack compose tests (dual-stack 1:1, group SFU): one full
 // CallStack + CallUiBackend per participant over its own profile stores, with call-control
@@ -12,7 +12,7 @@
 
 #include "domain/transport/ILiveTransport.h"
 #include "lib/calls/CallTypes.h"
-#include "lib/delivery/OutboundMessage.h"
+#include "delivery/OutboundMessage.h"
 #include "lib/conversation/testing/FakeLiveSessionConversation.h"
 #include "lib/conversation/testing/InMemoryConversationStore.h"
 #include "core/people/ContactsStore.h"

@@ -2,7 +2,7 @@
 
 #include "core/net/RegistrationClient.h"
 #include "core/net/RelayRegistrationsWorkflow.h"
-#include "feature/delivery/AccountRegistrations.h"
+#include "delivery/hub/AccountRegistrations.h"
 #include "core/net/OurRelaysStore.h"
 #include "core/net/ProviderReceipts.h"
 #include "core/people/IdentityStore.h"
@@ -17,9 +17,12 @@
 #include <vector>
 #include "common/PbrCompat.h"
 
+namespace pp::delivery {
+class RelayAccess;
+} // namespace pp::delivery
+
 namespace pbr {
 
-class RelayAccess;
 
 /**
  * The account's registrations with providers (profile-model PM014: a provider runs services; an account registers once

@@ -1,6 +1,6 @@
 #include "lib/messaging/SentCopy.h"
 
-#include "lib/delivery/ChatPayloadCodec.h"
+#include "delivery/ChatPayloadCodec.h"
 #include "lib/messaging/EditMessage.h"
 
 #include "common/ValueJson.h"

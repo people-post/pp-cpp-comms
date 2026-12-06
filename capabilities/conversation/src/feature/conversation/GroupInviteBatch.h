@@ -1,7 +1,7 @@
 #pragma once
 
 #include "common/Error.h"
-#include "common/chat/MessagingLimits.h"
+#include "delivery/types/MessagingLimits.h"
 
 #include <functional>
 #include <string>

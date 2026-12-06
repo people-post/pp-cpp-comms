@@ -5,15 +5,15 @@
 #include "lib/messaging/MessageRowSteps.h"
 #include "lib/messaging/SentCopy.h"
 
-#include "common/chat/SystemControl.h"
+#include "delivery/types/SystemControl.h"
 #include "core/people/types/IContactTrustAccess.h"
 #include "common/thread/IThreadStore.h"
 #include "common/thread/ThreadTypes.h"
 #include "lib/conversation/IGroupRosterStore.h"
 #include "lib/conversation/ThreadReceivePipeline.h"
-#include "lib/delivery/IPeerSessionStore.h"
-#include "lib/delivery/InboundSender.h"
-#include "lib/delivery/LocalKeys.h"
+#include "delivery/IPeerSessionStore.h"
+#include "delivery/InboundSender.h"
+#include "delivery/LocalKeys.h"
 #include "core/people/AccountCard.h"
 #include "core/people/PeerSigningKeyStore.h"
 #include "common/Module.h"
@@ -26,9 +26,12 @@
 #include <vector>
 #include "common/PbrCompat.h"
 
+namespace pp::delivery {
+class IControlLaneSeenStore;
+} // namespace pp::delivery
+
 namespace pbr {
 
-class IControlLaneSeenStore;
 
 class GroupInviteGate;
 

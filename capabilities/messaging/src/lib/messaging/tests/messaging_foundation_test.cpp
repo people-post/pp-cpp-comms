@@ -2,12 +2,12 @@
 #include "core/people/PeerKemKeyStore.h"
 #include "lib/messaging/PlainTextLinks.h"
 #include "lib/messaging/QuoteReply.h"
-#include "common/chat/MessagingJson.h"
+#include "delivery/types/MessagingJson.h"
 #include "common/thread/ThreadJson.h"
 #include "core/people/types/DirectoryJson.h"
 #include "core/people/types/PeopleDiscoveryBlocks.h"
-#include "lib/delivery/RelayWirePayload.h"
-#include "lib/delivery/testing/TypedBlobFakes.h"
+#include "delivery/RelayWirePayload.h"
+#include "delivery/testing/TypedBlobFakes.h"
 
 #include <functional>
 #include "lib/messaging/tests/TestAccount.h"

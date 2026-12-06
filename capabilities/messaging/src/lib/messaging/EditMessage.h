@@ -1,8 +1,8 @@
 #pragma once
 
 #include "common/Error.h"
-#include "common/chat/MessagingLimits.h"
-#include "lib/delivery/SendRelayOptions.h"
+#include "delivery/types/MessagingLimits.h"
+#include "delivery/SendRelayOptions.h"
 #include "common/thread/IThreadStore.h"
 #include "common/thread/IThreadTranscript.h"
 #include "common/thread/ThreadRecordTypes.h"

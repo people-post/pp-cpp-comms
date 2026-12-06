@@ -1,10 +1,10 @@
 #include "lib/conversation/testing/InMemoryConversationStore.h"
 
 #include "common/Utilities.h"
-#include "lib/delivery/ChatPayloadCodec.h"
-#include "lib/delivery/DeliveryNotice.h"
-#include "lib/delivery/ReactionTypes.h"
-#include "common/chat/ThreadChannel.h"
+#include "delivery/ChatPayloadCodec.h"
+#include "delivery/DeliveryNotice.h"
+#include "delivery/ReactionTypes.h"
+#include "delivery/types/ThreadChannel.h"
 
 #include <algorithm>
 

@@ -6,8 +6,8 @@
 // bound family's apply, and the row stored with the app's steps around it (IInboundRowSteps). Messaging's receive
 // pipeline routes copies to it and keeps the control lane, sibling copies and a newer app's envelopes.
 
-#include "common/chat/RelayEnvelope.h"
-#include "common/chat/SystemControl.h"
+#include "delivery/types/RelayEnvelope.h"
+#include "delivery/types/SystemControl.h"
 #include "common/thread/IInboundRowSteps.h"
 #include "common/thread/IThreadStore.h"
 #include "common/thread/ThreadTypes.h"
@@ -17,10 +17,10 @@
 #include "lib/conversation/InboundMembership.h"
 #include "lib/conversation/PublicPskLockCoordinator.h"
 #include "lib/conversation/ThreadTimelineIngest.h"
-#include "lib/delivery/DeliveryNotice.h"
-#include "lib/delivery/IPeerSessionStore.h"
-#include "lib/delivery/InboundSender.h"
-#include "lib/delivery/LocalKeys.h"
+#include "delivery/DeliveryNotice.h"
+#include "delivery/IPeerSessionStore.h"
+#include "delivery/InboundSender.h"
+#include "delivery/LocalKeys.h"
 #include "common/Error.h"
 #include "common/Module.h"
 

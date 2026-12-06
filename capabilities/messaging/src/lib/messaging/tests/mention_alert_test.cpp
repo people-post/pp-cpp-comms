@@ -2,7 +2,7 @@
 #include "lib/messaging/MentionAlert.h"
 #include "lib/conversation/testing/InMemoryGroupStores.h"
 #include "lib/conversation/testing/InMemoryConversationStore.h"
-#include "lib/delivery/TextSpans.h"
+#include "delivery/TextSpans.h"
 
 #include "common/Utilities.h"
 

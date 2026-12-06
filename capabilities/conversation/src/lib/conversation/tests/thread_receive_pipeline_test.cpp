@@ -6,11 +6,11 @@
 #include "lib/conversation/ThreadReceivePipeline.h"
 #include "lib/conversation/testing/InMemoryConversationStore.h"
 #include "lib/conversation/testing/InMemoryGroupStores.h"
-#include "lib/delivery/EnvelopeSigner.h"
-#include "lib/delivery/OutboundMessage.h"
+#include "delivery/EnvelopeSigner.h"
+#include "delivery/OutboundMessage.h"
 #include "core/people/tests/TestAccount.h"
 
-#include "common/chat/RelayStreamKey.h"
+#include "delivery/types/RelayStreamKey.h"
 #include "core/people/types/DirectoryJson.h"
 #include "common/Utilities.h"
 

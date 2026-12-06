@@ -1,6 +1,6 @@
 #pragma once
 
-#include "lib/delivery/IPeerSessionStore.h"
+#include "delivery/IPeerSessionStore.h"
 #include "common/thread/IThreadStore.h"
 #include "common/thread/ThreadTypes.h"
 

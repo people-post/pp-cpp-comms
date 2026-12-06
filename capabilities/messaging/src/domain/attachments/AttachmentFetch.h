@@ -1,8 +1,8 @@
 #pragma once
 
 #include "content/RelayFileTransfer.h"
-#include "lib/delivery/RelayClients.h"
-#include "common/chat/ChatPayloadTypes.h"
+#include "delivery/RelayClients.h"
+#include "delivery/types/ChatPayloadTypes.h"
 #include "common/thread/IThreadCatalog.h"
 #include "core/net/OrgBackendClients.h"
 #include "core/people/ContactsStore.h"

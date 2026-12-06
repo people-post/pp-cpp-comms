@@ -1,12 +1,12 @@
 #pragma once
 
 #include "lib/conversation/GroupRosterRules.h"
-#include "lib/delivery/ControlSend.h"
-#include "lib/delivery/SendRelayOptions.h"
+#include "delivery/ControlSend.h"
+#include "delivery/SendRelayOptions.h"
 #include "core/people/OwnCards.h"
 #include "common/Error.h"
 #include "common/WorkerPool.h"
-#include "common/chat/MessageRecordTypes.h"
+#include "delivery/types/MessageRecordTypes.h"
 
 #include <string>
 #include <vector>

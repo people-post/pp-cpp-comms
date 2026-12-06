@@ -1,10 +1,10 @@
 #include "lib/messaging/EditMessage.h"
 
-#include "lib/delivery/ChatPayloadCodec.h"
-#include "lib/delivery/ReactionTypes.h"
+#include "delivery/ChatPayloadCodec.h"
+#include "delivery/ReactionTypes.h"
 
 #include "common/ValueJson.h"
-#include "common/chat/MessagingLimits.h"
+#include "delivery/types/MessagingLimits.h"
 
 #include <algorithm>
 

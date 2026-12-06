@@ -1,17 +1,17 @@
 #include "lib/messaging/ChatHistoryResponder.h"
 
 #include "lib/conversation/PeerDirectRequestChat.h"
-#include "lib/delivery/PeerRequestAuth.h"
+#include "delivery/PeerRequestAuth.h"
 
-#include "lib/delivery/ChatPayloadCodec.h"
-#include "lib/delivery/ReactionTypes.h"
+#include "delivery/ChatPayloadCodec.h"
+#include "delivery/ReactionTypes.h"
 
 #include "core/crypto/CryptoUtil.h"
-#include "lib/delivery/E2eRelayPayloadCodec.h"
-#include "lib/delivery/EnvelopeSigner.h"
-#include "common/chat/MessagingLimits.h"
-#include "common/chat/RelayStreamKey.h"
-#include "lib/delivery/RelayWirePayload.h"
+#include "delivery/E2eRelayPayloadCodec.h"
+#include "delivery/EnvelopeSigner.h"
+#include "delivery/types/MessagingLimits.h"
+#include "delivery/types/RelayStreamKey.h"
+#include "delivery/RelayWirePayload.h"
 
 #include <algorithm>
 #include <optional>

@@ -3,7 +3,7 @@
 #include "lib/messaging/AtAiParser.h"
 #include "core/types/PlatformLimits.h"
 #include "common/thread/IThreadStore.h"
-#include "lib/delivery/SendRelayOptions.h"
+#include "delivery/SendRelayOptions.h"
 #include "common/Utilities.h"
 #include "common/ValueJson.h"
 #include "common/thread/ThreadTypes.h"

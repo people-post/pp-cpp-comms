@@ -1,9 +1,9 @@
 #pragma once
 
-#include "lib/delivery/IPeerSessionStore.h"
+#include "delivery/IPeerSessionStore.h"
 #include "common/thread/IThreadKeyState.h"
-#include "lib/delivery/PskRotateCodec.h"
-#include "common/chat/RelayEnvelope.h"
+#include "delivery/PskRotateCodec.h"
+#include "delivery/types/RelayEnvelope.h"
 
 #include "common/Error.h"
 

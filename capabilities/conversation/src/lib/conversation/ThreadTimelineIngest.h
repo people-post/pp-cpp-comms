@@ -8,7 +8,7 @@
 #include "common/thread/IThreadStore.h"
 #include "common/thread/ThreadTypes.h"
 #include "lib/conversation/E2eIngestClassifier.h"
-#include "common/chat/SyncStateTypes.h"
+#include "delivery/types/SyncStateTypes.h"
 #include "common/Module.h"
 
 #include <cstddef>

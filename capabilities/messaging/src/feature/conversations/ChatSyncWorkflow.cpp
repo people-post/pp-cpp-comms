@@ -1,15 +1,15 @@
 #include "feature/conversations/ChatSyncWorkflow.h"
 
-#include "lib/delivery/RelayClients.h"
+#include "delivery/RelayClients.h"
 #include "feature/conversations/InboxController.h"
 #include "domain/attachments/AttachmentFetchWorkflow.h"
 #include "lib/messaging/ChatSyncLogic.h"
 #include "lib/conversation/ThreadTimelineIngest.h"
-#include "lib/delivery/ChatPayloadCodec.h"
-#include "common/chat/MessagingJson.h"
+#include "delivery/ChatPayloadCodec.h"
+#include "delivery/types/MessagingJson.h"
 #include "core/people/types/DirectoryJson.h"
-#include "lib/delivery/RelayWirePayload.h"
-#include "common/chat/MessagingLimits.h"
+#include "delivery/RelayWirePayload.h"
+#include "delivery/types/MessagingLimits.h"
 #include "core/people/ContactTypes.h"
 
 #include <algorithm>

@@ -1,6 +1,6 @@
 #include "lib/conversation/InboundMembership.h"
 
-#include "common/chat/RelayStreamKey.h"
+#include "delivery/types/RelayStreamKey.h"
 #include "lib/conversation/GroupChangeLines.h"
 #include "lib/conversation/GroupInviteGate.h"
 #include "lib/conversation/GroupMembershipApply.h"

@@ -1,8 +1,8 @@
-#include "common/chat/MessagingJson.h"
-#include "lib/delivery/EnvelopeSigner.h"
-#include "lib/delivery/RelayWirePayload.h"
+#include "delivery/types/MessagingJson.h"
+#include "delivery/EnvelopeSigner.h"
+#include "delivery/RelayWirePayload.h"
 #include "lib/conversation/testing/InMemoryConversationStore.h"
-#include "lib/delivery/testing/TypedBlobFakes.h"
+#include "delivery/testing/TypedBlobFakes.h"
 #include "core/crypto/CryptoUtil.h"
 
 #include <filesystem>

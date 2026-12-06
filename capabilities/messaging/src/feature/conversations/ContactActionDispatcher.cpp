@@ -1,7 +1,7 @@
 #include "feature/conversations/ContactActionDispatcher.h"
 
 #include "lib/conversation/GroupTypes.h"
-#include "common/chat/MessagingJson.h"
+#include "delivery/types/MessagingJson.h"
 #include "core/net/RegistrationClient.h"
 #include "core/people/ContactIdentity.h"
 #include "core/people/ContactJson.h"

@@ -2,7 +2,7 @@
 
 #include "common/Error.h"
 #include "core/types/ContextBudget.h"
-#include "common/chat/IMessageRows.h"
+#include "delivery/types/IMessageRows.h"
 #include "common/thread/ThreadRecordTypes.h"
 
 #include <algorithm>

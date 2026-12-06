@@ -1,14 +1,14 @@
 #include "lib/messaging/TranscriptAssembly.h"
 
 #include "lib/messaging/AtAiParser.h"
-#include "lib/delivery/ChatPayloadCodec.h"
-#include "lib/delivery/DeliveryNotice.h"
+#include "delivery/ChatPayloadCodec.h"
+#include "delivery/DeliveryNotice.h"
 #include "lib/conversation/GroupMembershipCodec.h"
 #include "lib/messaging/QuoteReply.h"
-#include "lib/delivery/ReactionTypes.h"
+#include "delivery/ReactionTypes.h"
 
 #include "core/types/EmojiKey.h"
-#include "common/chat/MessagingLimits.h"
+#include "delivery/types/MessagingLimits.h"
 
 #include <algorithm>
 #include <map>

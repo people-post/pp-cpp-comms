@@ -3,10 +3,10 @@
 #include "feature/conversations/ContactShareResult.h"
 
 #include "content/CasStore.h"
-#include "lib/delivery/HttpRelayClient.h"
+#include "delivery/HttpRelayClient.h"
 #include "core/base/Secret.h"
 
-#include "common/chat/SystemControl.h"
+#include "delivery/types/SystemControl.h"
 
 #include "core/types/MeshConfig.h"
 #include "lib/conversation/GroupTypes.h"
@@ -79,9 +79,9 @@
 #include "mesh/host/MeshHost.h"
 #include "feature/conversations/HubMeshOwner.h"
 #include "feature/conversations/HubSettings.h"
-#include "lib/delivery/BackendClientSet.h"
-#include "feature/delivery/LinkStatus.h"
-#include "feature/delivery/RelayAccess.h"
+#include "delivery/BackendClientSet.h"
+#include "delivery/hub/LinkStatus.h"
+#include "delivery/hub/RelayAccess.h"
 #include "core/net/RelayRegistrationsWorkflow.h"
 #include "core/net/ProfileIconClient.h"
 #include "core/people/MeshHopPolicy.h"
@@ -105,10 +105,13 @@
 #include "common/PbrCompat.h"
 #include "common/MeshAlias.h"
 
+namespace pp::delivery {
+class IPeerSessionStore;
+} // namespace pp::delivery
+
 namespace pbr {
 
 class AttachmentFetchWorkflow;
-class IPeerSessionStore;
 
 /**
  * The senders whose files download by themselves: every listed contact not blocked, by its id and its account id. A

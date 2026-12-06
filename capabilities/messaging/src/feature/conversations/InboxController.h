@@ -1,9 +1,9 @@
 #pragma once
 
-#include "common/chat/SystemControl.h"
+#include "delivery/types/SystemControl.h"
 
 #include "common/Module.h"
-#include "common/chat/ChatPayloadTypes.h"
+#include "delivery/types/ChatPayloadTypes.h"
 #include "lib/messaging/IThreadMentionsStore.h"
 #include "core/people/ContactsStore.h"
 #include "lib/messaging/TranscriptAssembly.h"

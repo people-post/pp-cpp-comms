@@ -12,7 +12,7 @@
 #include "core/error/AppError.h"
 #include "lib/account/ContactLocator.h"
 #include "feature/account/ProviderRegistrations.h"
-#include "feature/delivery/RelayAccess.h"
+#include "delivery/hub/RelayAccess.h"
 #include "core/crypto/CryptoConstants.h"
 #include "core/crypto/LinkHandshake.h"
 #include "core/people/PeerKemKeyStore.h"

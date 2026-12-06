@@ -4,13 +4,13 @@
 // (messaging's GroupE2ePayloadCodec, which CR029 keeps there).
 
 #include "common/Error.h"
-#include "common/chat/RelayEnvelope.h"
+#include "delivery/types/RelayEnvelope.h"
 #include "common/thread/ThreadTypes.h"
 #include "core/crypto/CryptoTypes.h"
 #include "lib/conversation/GroupCopyState.h"
-#include "lib/delivery/E2ePublicSessionLogic.h"
-#include "lib/delivery/IPeerSessionStore.h"
-#include "lib/delivery/PeerSessionKey.h"
+#include "delivery/E2ePublicSessionLogic.h"
+#include "delivery/IPeerSessionStore.h"
+#include "delivery/PeerSessionKey.h"
 
 #include <string>
 #include "common/PbrCompat.h"

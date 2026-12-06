@@ -10,7 +10,7 @@
 #include "lib/conversation/testing/InMemoryConversationStore.h"
 #include "lib/conversation/tests/GroupChangeTestKit.h"
 
-#include "common/chat/RelayStreamKey.h"
+#include "delivery/types/RelayStreamKey.h"
 
 #include <gtest/gtest.h>
 

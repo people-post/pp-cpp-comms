@@ -8,7 +8,7 @@
 #include "core/crypto/AttachmentContentHash.h"
 #include "core/crypto/CryptoConstants.h"
 #include "content/testing/InMemoryObjectIndex.h"
-#include "lib/delivery/ChatPayloadCodec.h"
+#include "delivery/ChatPayloadCodec.h"
 #include "lib/conversation/testing/InMemoryConversationStore.h"
 #include "core/people/ContactTypes.h"
 

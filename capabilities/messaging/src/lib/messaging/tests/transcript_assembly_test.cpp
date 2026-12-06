@@ -1,8 +1,8 @@
 // Which rows a transcript shows and what folds onto them (the GUI draws them).
 #include "lib/messaging/TranscriptAssembly.h"
 
-#include "lib/delivery/DeliveryNotice.h"
-#include "lib/delivery/ReactionTypes.h"
+#include "delivery/DeliveryNotice.h"
+#include "delivery/ReactionTypes.h"
 
 #include <gtest/gtest.h>
 

@@ -1,8 +1,8 @@
-#include "lib/delivery/ChatPayloadCodec.h"
-#include "lib/delivery/ChatPayloadValidator.h"
-#include "common/chat/MessagingJson.h"
-#include "common/chat/MessagingLimits.h"
-#include "lib/delivery/RelayWirePayload.h"
+#include "delivery/ChatPayloadCodec.h"
+#include "delivery/ChatPayloadValidator.h"
+#include "delivery/types/MessagingJson.h"
+#include "delivery/types/MessagingLimits.h"
+#include "delivery/RelayWirePayload.h"
 #include "lib/conversation/testing/InMemoryConversationStore.h"
 #include "common/ValueJson.h"
 

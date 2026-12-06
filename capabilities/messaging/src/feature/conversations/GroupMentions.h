@@ -2,7 +2,7 @@
 
 #include "common/Lifetime.h"
 #include "lib/conversation/GroupTypes.h"
-#include "lib/delivery/TextSpans.h"
+#include "delivery/TextSpans.h"
 #include "core/people/ContactTypes.h"
 
 #include <cstddef>

@@ -1,7 +1,7 @@
 #include "core/people/types/PeopleDiscoveryBlocks.h"
 
 #include <gtest/gtest.h>
-#include "common/chat/MessagingLimits.h"
+#include "delivery/types/MessagingLimits.h"
 #include "common/ValueJson.h"
 #include "common/PbrCompat.h"
 #include "common/MeshAlias.h"

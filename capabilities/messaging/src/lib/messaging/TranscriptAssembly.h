@@ -1,6 +1,6 @@
 #pragma once
 
-#include "common/chat/SystemControl.h"
+#include "delivery/types/SystemControl.h"
 #include "common/thread/ThreadTypes.h"
 
 #include <cstddef>

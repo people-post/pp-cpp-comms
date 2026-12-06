@@ -25,11 +25,14 @@
 #include <vector>
 #include "common/PbrCompat.h"
 
+namespace pp::delivery {
+class RelayAccess;
+} // namespace pp::delivery
+
 namespace pbr {
 
 class OwnProfileIconSync;
 class ProviderRegistrations;
-class RelayAccess;
 
 /**
  * Our own account (capability-repos CR029 2c, as agreed: one of account's two feature objects, which do not reach each

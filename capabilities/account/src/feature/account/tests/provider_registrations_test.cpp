@@ -5,7 +5,7 @@
 // close with the profile. No relay is configured: the preferred relay's client is the stand-in that refuses.
 #include "feature/account/ProviderRegistrations.h"
 
-#include "feature/delivery/RelayAccess.h"
+#include "delivery/hub/RelayAccess.h"
 #include "core/net/certificate/tests/ReceiptTestKeys.h"
 #include "core/crypto/CryptoConstants.h"
 #include "core/error/AppError.h"

@@ -1,10 +1,10 @@
 #include "lib/conversation/PeerDirectRequestChat.h"
 
-#include "common/chat/MessageRecordTypes.h"
+#include "delivery/types/MessageRecordTypes.h"
 #include "core/people/types/DirectoryJson.h"
 #include "core/crypto/AttachmentContentHash.h"
-#include "lib/delivery/ChatPayloadCodec.h"
-#include "lib/delivery/PeerRequestAuth.h"
+#include "delivery/ChatPayloadCodec.h"
+#include "delivery/PeerRequestAuth.h"
 
 #include <optional>
 #include <utility>

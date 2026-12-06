@@ -4,7 +4,7 @@
 #include "core/base/Metrics.h"
 #include "common/Utilities.h"
 
-#include "common/chat/MessagingLimits.h"
+#include "delivery/types/MessagingLimits.h"
 #include "core/crypto/AttachmentContentHash.h"
 #include "core/crypto/CryptoConstants.h"
 #include "core/runtime/BackgroundActivity.h"
@@ -13,7 +13,7 @@
 #include "content/CasStore.h"
 #include "content/PrivateContent.h"
 #include "lib/messaging/AiImageRef.h"
-#include "lib/delivery/ChatPayloadCodec.h"
+#include "delivery/ChatPayloadCodec.h"
 #include "lib/voice/AudioFileTags.h"
 #include "domain/attachments/AttachmentFetch.h"
 #include "common/runtime/AppRuntime.h"

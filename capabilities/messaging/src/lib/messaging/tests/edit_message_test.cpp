@@ -2,9 +2,9 @@
 // where it arrives; what an applied edit leaves in the row.
 #include "lib/messaging/EditMessage.h"
 
-#include "lib/delivery/ChatPayloadCodec.h"
-#include "lib/delivery/ReactionTypes.h"
-#include "lib/delivery/TextSpans.h"
+#include "delivery/ChatPayloadCodec.h"
+#include "delivery/ReactionTypes.h"
+#include "delivery/TextSpans.h"
 
 #include <gtest/gtest.h>
 

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "common/chat/RelayEnvelope.h"
+#include "delivery/types/RelayEnvelope.h"
 
 #include <cstddef>
 #include <cstdint>

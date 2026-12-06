@@ -1,6 +1,6 @@
 #pragma once
 
-#include "lib/delivery/RelayClients.h"
+#include "delivery/RelayClients.h"
 #include "common/thread/IThreadStore.h"
 #include "common/thread/ThreadTypes.h"
 #include "core/net/OrgBackendClients.h"
@@ -14,11 +14,14 @@
 #include <string>
 #include "common/PbrCompat.h"
 
+namespace pp::delivery {
+class IChatHistoryPeerClient;
+} // namespace pp::delivery
+
 namespace pbr {
 
 class InboxController;
 class AttachmentFetchWorkflow;
-class IChatHistoryPeerClient;
 
 struct ChatSyncResult {
   size_t ingested = 0;

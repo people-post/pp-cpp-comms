@@ -1,7 +1,7 @@
 #pragma once
 
 #include "common/Error.h"
-#include "common/chat/SyncStateTypes.h"
+#include "delivery/types/SyncStateTypes.h"
 #include "common/thread/IThreadKeyState.h"
 #include "common/thread/ThreadRecordTypes.h"
 

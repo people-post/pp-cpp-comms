@@ -3,7 +3,7 @@
 // Messaging's view of a test account (lib/people/tests/TestAccount.h): signing what its device sends and
 // receiving as it.
 
-#include "lib/delivery/EnvelopeSigner.h"
+#include "delivery/EnvelopeSigner.h"
 #include "lib/messaging/RelayReceivePipeline.h"
 #include "core/people/tests/TestAccount.h"
 

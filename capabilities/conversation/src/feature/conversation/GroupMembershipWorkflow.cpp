@@ -3,14 +3,14 @@
 #include "lib/conversation/GroupPermissions.h"
 #include "lib/conversation/GroupRosterVersion.h"
 
-#include "lib/delivery/DirectChatTargetFromContact.h"
+#include "delivery/DirectChatTargetFromContact.h"
 #include "lib/conversation/GroupChangeLines.h"
 #include "lib/conversation/GroupLinkJoin.h"
 #include "lib/conversation/GroupMembershipApply.h"
 #include "lib/conversation/GroupMembershipCodec.h"
 #include "lib/conversation/GroupTypes.h"
-#include "lib/delivery/PairwiseFanoutLogic.h"
-#include "lib/delivery/SendRelayOptions.h"
+#include "delivery/PairwiseFanoutLogic.h"
+#include "delivery/SendRelayOptions.h"
 #include "core/people/ContactJson.h"
 
 #include "core/types/Localized.h"

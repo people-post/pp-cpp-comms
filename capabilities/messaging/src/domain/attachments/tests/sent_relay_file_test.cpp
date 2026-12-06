@@ -3,7 +3,7 @@
 // recipient could not open.
 #include "domain/attachments/SentRelayFile.h"
 
-#include "lib/delivery/ChatPayloadCodec.h"
+#include "delivery/ChatPayloadCodec.h"
 
 #include <gtest/gtest.h>
 

@@ -1,9 +1,9 @@
 #include "lib/conversation/PeerDirectRequestChat.h"
 
 #include "lib/conversation/testing/InMemoryConversationStore.h"
-#include "lib/delivery/ChatPayloadCodec.h"
-#include "lib/delivery/ChatPayloadValidator.h"
-#include "common/chat/MessageRecordTypes.h"
+#include "delivery/ChatPayloadCodec.h"
+#include "delivery/ChatPayloadValidator.h"
+#include "delivery/types/MessageRecordTypes.h"
 #include "core/crypto/AttachmentContentHash.h"
 
 #include <gtest/gtest.h>

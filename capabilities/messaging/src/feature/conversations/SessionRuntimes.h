@@ -1,13 +1,13 @@
 #pragma once
 
-#include "common/chat/SystemControl.h"
+#include "delivery/types/SystemControl.h"
 #include "core/people/AccountKeyResolver.h"
 #include "core/people/DirectoryShadowCache.h"
 #include "feature/account/KnownPeople.h"
 #include "feature/account/OwnAccount.h"
 #include "feature/account/ProviderRegistrations.h"
-#include "feature/delivery/LinkStatus.h"
-#include "feature/delivery/RelayAccess.h"
+#include "delivery/hub/LinkStatus.h"
+#include "delivery/hub/RelayAccess.h"
 #include "core/people/PeerKemKeyStore.h"
 #include "core/people/PeerSigningKeyStore.h"
 

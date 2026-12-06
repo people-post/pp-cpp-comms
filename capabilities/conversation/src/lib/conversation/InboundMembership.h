@@ -5,7 +5,7 @@
 // a dissolve — applied to the group's roster and lines here, and what it leaves the caller to send; a group copy's
 // roster state, and which groups a copy's sender shares with us.
 
-#include "common/chat/RelayEnvelope.h"
+#include "delivery/types/RelayEnvelope.h"
 #include "common/thread/IThreadStore.h"
 #include "common/thread/ThreadTypes.h"
 #include "lib/conversation/GroupChange.h"
@@ -14,9 +14,9 @@
 #include "lib/conversation/GroupRosterStatement.h"
 #include "lib/conversation/GroupRosterSync.h"
 #include "lib/conversation/IGroupRosterStore.h"
-#include "lib/delivery/DeliveryNotice.h"
-#include "lib/delivery/InboundSender.h"
-#include "lib/delivery/LocalKeys.h"
+#include "delivery/DeliveryNotice.h"
+#include "delivery/InboundSender.h"
+#include "delivery/LocalKeys.h"
 #include "common/Error.h"
 #include "common/Module.h"
 

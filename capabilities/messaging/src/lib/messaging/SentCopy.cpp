@@ -1,6 +1,6 @@
 #include "lib/messaging/SentCopy.h"
 
-#include "lib/delivery/ChatPayloadCodec.h"
+#include "delivery/ChatPayloadCodec.h"
 
 #include "core/crypto/CryptoUtil.h"
 #include "common/Utilities.h"

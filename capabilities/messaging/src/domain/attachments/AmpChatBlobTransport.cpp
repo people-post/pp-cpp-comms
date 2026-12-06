@@ -1,7 +1,7 @@
 #include "domain/attachments/AmpChatBlobTransport.h"
 
 #include "core/people/DevicePeerId.h"
-#include "lib/delivery/PeerRequestAuth.h"
+#include "delivery/PeerRequestAuth.h"
 
 #include "mesh/l4/shared/InboundReply.h"
 
@@ -9,7 +9,7 @@
 #include "content/CasLibrary.h"
 #include "lib/messaging/ChatBlobResponder.h"
 #include "domain/attachments/AttachmentContent.h"
-#include "common/chat/MessagingJson.h"
+#include "delivery/types/MessagingJson.h"
 #include "core/error/AppError.h"
 #include "mesh/l4/shared/ProductChannelPolicies.h"
 #include "amp/L3/ChannelSession.h"

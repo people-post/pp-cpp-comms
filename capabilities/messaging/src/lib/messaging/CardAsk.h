@@ -1,6 +1,6 @@
 #pragma once
 
-#include "common/chat/SystemControl.h"
+#include "delivery/types/SystemControl.h"
 #include "common/thread/ThreadRecordTypes.h"
 
 #include "common/Error.h"

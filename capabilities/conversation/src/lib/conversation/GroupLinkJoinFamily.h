@@ -2,7 +2,7 @@
 
 #include "lib/conversation/GroupLinkJoin.h"
 
-#include "common/chat/SystemControl.h"
+#include "delivery/types/SystemControl.h"
 
 #include <functional>
 #include <optional>

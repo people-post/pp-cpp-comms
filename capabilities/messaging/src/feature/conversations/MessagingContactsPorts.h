@@ -1,7 +1,7 @@
 #pragma once
 
 #include "core/people/PeerSigningKeyStore.h"
-#include "common/chat/ChatPayloadTypes.h"
+#include "delivery/types/ChatPayloadTypes.h"
 #include "common/thread/ThreadTypes.h"
 #include "core/net/OrgBackendClients.h"
 #include "core/people/ContactTypes.h"

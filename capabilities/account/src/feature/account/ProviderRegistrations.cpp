@@ -1,8 +1,8 @@
 #include "feature/account/ProviderRegistrations.h"
 
-#include "feature/delivery/PushDeviceCoordinator.h"
-#include "feature/delivery/RelayAccess.h"
-#include "lib/delivery/BackendClientSet.h"
+#include "delivery/hub/PushDeviceCoordinator.h"
+#include "delivery/hub/RelayAccess.h"
+#include "delivery/BackendClientSet.h"
 #include "core/net/certificate/RelayOrigins.h"
 #include "core/people/RegistrationStatus.h"
 #include "core/error/AppError.h"

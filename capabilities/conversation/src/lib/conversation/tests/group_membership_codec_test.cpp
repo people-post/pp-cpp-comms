@@ -1,6 +1,6 @@
 #include "lib/conversation/GroupMembershipCodec.h"
 #include "lib/conversation/GroupTypes.h"
-#include "lib/delivery/OutboundMessage.h"
+#include "delivery/OutboundMessage.h"
 #include "common/thread/ThreadTypes.h"
 #include "common/ValueJson.h"
 

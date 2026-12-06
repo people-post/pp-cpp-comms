@@ -7,9 +7,9 @@
 #include "feature/account/KnownPeople.h"
 
 #include "core/people/AccountKeyResolver.h"
-#include "feature/delivery/RelayAccess.h"
+#include "delivery/hub/RelayAccess.h"
 #include "core/crypto/CryptoConstants.h"
-#include "lib/delivery/BackendClientSet.h"
+#include "delivery/BackendClientSet.h"
 #include "core/net/OrgBackendClientsImpl.h"
 #include "core/people/PeerKemKeyStore.h"
 #include "core/people/PeerSigningKeyStore.h"

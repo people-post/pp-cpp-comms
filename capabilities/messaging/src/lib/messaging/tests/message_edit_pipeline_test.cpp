@@ -2,11 +2,11 @@
 // messaging_cross_cutting_test.cpp do not take: a group, our own other devices (sent_copy on the control lane), the
 // public channel, and a resent edit. Every envelope is built and sealed by the product's own send code (OutboundMessage,
 // GroupE2ePayloadCodec, BuildControlLaneEnvelope, sent_copy) and read by a real RelayReceivePipeline.
-#include "lib/delivery/AutoKeyEstablishment.h"
-#include "lib/delivery/ChatPayloadCodec.h"
-#include "lib/delivery/ControlLaneEnvelope.h"
-#include "lib/delivery/OutboundMessage.h"
-#include "lib/delivery/ReactionTypes.h"
+#include "delivery/AutoKeyEstablishment.h"
+#include "delivery/ChatPayloadCodec.h"
+#include "delivery/ControlLaneEnvelope.h"
+#include "delivery/OutboundMessage.h"
+#include "delivery/ReactionTypes.h"
 #include "lib/conversation/testing/InMemoryConversationStore.h"
 #include "lib/messaging/EditMessage.h"
 #include "lib/messaging/GroupE2ePayloadCodec.h"
@@ -17,7 +17,7 @@
 
 #include "common/Serialize.hpp"
 #include "common/Utilities.h"
-#include "common/chat/RelayStreamKey.h"
+#include "delivery/types/RelayStreamKey.h"
 #include "core/people/types/DirectoryJson.h"
 #include "core/crypto/CryptoConstants.h"
 #include "core/crypto/CryptoUtil.h"

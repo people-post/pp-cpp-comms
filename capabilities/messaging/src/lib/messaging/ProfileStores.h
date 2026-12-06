@@ -2,9 +2,9 @@
 
 #include "common/thread/IThreadStore.h"
 #include "core/crypto/IDekConsumer.h"
-#include "lib/delivery/IControlLaneSeenStore.h"
-#include "lib/delivery/IPeerSessionStore.h"
-#include "lib/delivery/IRelayGrantStore.h"
+#include "delivery/IControlLaneSeenStore.h"
+#include "delivery/IPeerSessionStore.h"
+#include "delivery/IRelayGrantStore.h"
 #include "lib/conversation/IGroupInviteLinkStore.h"
 #include "lib/conversation/IGroupRosterStore.h"
 #include "lib/messaging/IThreadLocalPrefsStore.h"

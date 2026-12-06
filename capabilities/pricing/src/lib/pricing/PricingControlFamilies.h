@@ -3,7 +3,7 @@
 #include "core/payment/PaymentPromiseInbound.h"
 #include "core/payment/PaymentPromiseStore.h"
 
-#include "common/chat/SystemControl.h"
+#include "delivery/types/SystemControl.h"
 
 #include <cstdint>
 #include <functional>

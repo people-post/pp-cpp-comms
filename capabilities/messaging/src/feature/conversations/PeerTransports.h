@@ -4,7 +4,7 @@
 #include "content/CasStore.h"
 #include "common/Module.h"
 #include "common/thread/IThreadStore.h"
-#include "lib/delivery/IPeerSessionStore.h"
+#include "delivery/IPeerSessionStore.h"
 #include "core/people/PeerSigningKeyStore.h"
 #include "core/people/IdentityStore.h"
 #include "mesh/host/MeshPorts.h"
@@ -17,11 +17,14 @@
 #include "common/PbrCompat.h"
 #include "common/MeshAlias.h"
 
-namespace pbr {
-
+namespace pp::delivery {
 class IChatBlobPeerClient;
 class IChatBlobPeerService;
 class IChatHistoryPeerClient;
+} // namespace pp::delivery
+
+namespace pbr {
+
 
 /**
  * Messaging's mesh transports for one Amp peer-links instance ([A020] single entry): chat history and chat blobs

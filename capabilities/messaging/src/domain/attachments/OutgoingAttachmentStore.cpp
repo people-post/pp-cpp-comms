@@ -2,7 +2,7 @@
 
 #include "common/AtomicFileWrite.h"
 #include "core/crypto/FileCipher.h"
-#include "lib/delivery/ChatPayloadCodec.h"
+#include "delivery/ChatPayloadCodec.h"
 #include "common/Utilities.h"
 #include "common/ValueJson.h"
 

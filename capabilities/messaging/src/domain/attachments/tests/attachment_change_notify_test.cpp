@@ -7,7 +7,7 @@
 #include "common/Utilities.h"
 #include "common/runtime/AppRuntime.h"
 #include "core/crypto/CryptoConstants.h"
-#include "lib/delivery/ChatPayloadCodec.h"
+#include "delivery/ChatPayloadCodec.h"
 #include "lib/messaging/AttachmentCache.h"
 #include "lib/messaging/ChatAttachmentPrepare.h"
 

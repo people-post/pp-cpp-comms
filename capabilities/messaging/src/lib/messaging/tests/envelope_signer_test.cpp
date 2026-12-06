@@ -2,9 +2,9 @@
 #include "core/crypto/MlDsa.h"
 #include "core/crypto/SignedBytes.h"
 #include "core/crypto/TypedBlob.h"
-#include "lib/delivery/EnvelopeSigner.h"
+#include "delivery/EnvelopeSigner.h"
 #include "core/people/PeerSigningKeyStore.h"
-#include "common/chat/MessagingJson.h"
+#include "delivery/types/MessagingJson.h"
 
 #include <gtest/gtest.h>
 

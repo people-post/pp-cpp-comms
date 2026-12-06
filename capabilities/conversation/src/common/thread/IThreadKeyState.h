@@ -1,8 +1,8 @@
 #pragma once
 
 #include "common/Error.h"
-#include "common/chat/IChatTargets.h"
-#include "common/chat/MessageRecordTypes.h"
+#include "delivery/types/IChatTargets.h"
+#include "delivery/types/MessageRecordTypes.h"
 
 #include <cstdint>
 #include <optional>

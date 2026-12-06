@@ -1,7 +1,7 @@
 // The chat-history sync rules over a thread's peer watermarks (ChatSyncWorkflow runs the fetches).
 #include "lib/messaging/ChatSyncLogic.h"
 
-#include "common/chat/MessagingLimits.h"
+#include "delivery/types/MessagingLimits.h"
 
 #include <gtest/gtest.h>
 

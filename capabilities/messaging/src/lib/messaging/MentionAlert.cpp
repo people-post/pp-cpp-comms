@@ -1,6 +1,6 @@
 #include "lib/messaging/MentionAlert.h"
 
-#include "lib/delivery/TextSpans.h"
+#include "delivery/TextSpans.h"
 #include "lib/conversation/GroupPermissions.h"
 
 #include <algorithm>

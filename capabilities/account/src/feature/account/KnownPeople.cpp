@@ -2,8 +2,8 @@
 
 #include "core/people/AccountKeyResolver.h"
 #include "feature/account/ContactProfileRefresh.h"
-#include "feature/delivery/RelayAccess.h"
-#include "lib/delivery/BackendClientSet.h"
+#include "delivery/hub/RelayAccess.h"
+#include "delivery/BackendClientSet.h"
 #include "core/net/ProfileIconFetch.h"
 #include "core/net/RelayPins.h"
 #include "core/net/certificate/RelayOrigins.h"

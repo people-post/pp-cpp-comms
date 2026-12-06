@@ -1,10 +1,10 @@
 #pragma once
 
-#include "common/chat/SystemControl.h"
+#include "delivery/types/SystemControl.h"
 #include "common/thread/ThreadRecordTypes.h"
 
 #include "common/Error.h"
-#include "lib/delivery/SendRelayOptions.h"
+#include "delivery/SendRelayOptions.h"
 
 #include <functional>
 #include <optional>

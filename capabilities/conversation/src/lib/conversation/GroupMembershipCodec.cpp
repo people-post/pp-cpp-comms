@@ -1,6 +1,6 @@
 #include "lib/conversation/GroupMembershipCodec.h"
 
-#include "common/chat/ChatPayloadTypes.h"
+#include "delivery/types/ChatPayloadTypes.h"
 #include "common/Utilities.h"
 #include "common/ValueJson.h"
 #include "common/PbrCompat.h"

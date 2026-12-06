@@ -3,7 +3,7 @@
 // (its receive pipeline drops an id it holds), and gets it when the first copy never arrived.
 #include "feature/conversations/QueuedResend.h"
 #include "feature/conversation/StrangerHold.h"
-#include "lib/delivery/DeliveryNotice.h"
+#include "delivery/DeliveryNotice.h"
 
 #include "common/runtime/AppRuntime.h"
 #include "core/error/AppError.h"
@@ -23,11 +23,11 @@
 #include "core/people/testing/InMemoryPeerCards.h"
 
 #include "common/Utilities.h"
-#include "common/chat/RelayStreamKey.h"
+#include "delivery/types/RelayStreamKey.h"
 #include "core/people/types/DirectoryJson.h"
 #include "core/crypto/CryptoConstants.h"
 #include "core/crypto/CryptoUtil.h"
-#include "lib/delivery/OutboundMessage.h"
+#include "delivery/OutboundMessage.h"
 #include "lib/conversation/testing/InMemoryConversationStore.h"
 #include "core/people/CardKeys.h"
 #include "lib/messaging/CopyAsk.h"

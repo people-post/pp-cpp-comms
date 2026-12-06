@@ -1,6 +1,6 @@
 #pragma once
 
-#include "lib/delivery/RelayClients.h"
+#include "delivery/RelayClients.h"
 #include "mesh/host/DisclosureGatedPeerLinks.h"
 #include "common/Module.h"
 #include "core/people/ContactsStore.h"
@@ -14,30 +14,30 @@
 #include "lib/messaging/CopyAsk.h"
 #include "lib/messaging/IThreadMentionsStore.h"
 #include "lib/messaging/SentCopy.h"
-#include "lib/delivery/DeliveryNotice.h"
+#include "delivery/DeliveryNotice.h"
 #include "lib/conversation/IGroupRosterStore.h"
 #include "core/people/PeerKemKeyStore.h"
-#include "lib/delivery/IPeerSessionStore.h"
+#include "delivery/IPeerSessionStore.h"
 #include "core/people/PeerSigningKeyStore.h"
-#include "lib/delivery/SendRelayOptions.h"
+#include "delivery/SendRelayOptions.h"
 #include "feature/conversations/ChatSyncWorkflow.h"
 #include "core/people/AccountKeyResolver.h"
 #include "core/people/OwnCards.h"
-#include "lib/delivery/OutboundMessage.h"
-#include "domain/delivery/AccountCardService.h"
+#include "delivery/OutboundMessage.h"
+#include "delivery/AccountCardService.h"
 #include "core/people/DirectoryShadowCache.h"
 #include "lib/conversation/EpochBumpCoordinator.h"
 #include "feature/conversations/InboxController.h"
 #include "feature/conversations/InboundThreadIndex.h"
-#include "common/chat/IDirectMessageClient.h"
+#include "delivery/types/IDirectMessageClient.h"
 #include "lib/conversation/PskSessionCoordinator.h"
 #include "lib/conversation/PublicPskLockCoordinator.h"
-#include "lib/delivery/E2ePublicSessionLogic.h"
-#include "common/chat/SystemControl.h"
-#include "lib/delivery/IControlLaneSeenStore.h"
-#include "domain/delivery/E2ePublicSessionKeys.h"
-#include "feature/delivery/DeliveryHost.h"
-#include "feature/delivery/PeerAccess.h"
+#include "delivery/E2ePublicSessionLogic.h"
+#include "delivery/types/SystemControl.h"
+#include "delivery/IControlLaneSeenStore.h"
+#include "delivery/E2ePublicSessionKeys.h"
+#include "delivery/hub/DeliveryHost.h"
+#include "delivery/hub/PeerAccess.h"
 #include "feature/conversations/PeerTransports.h"
 #include "feature/conversations/QueuedResend.h"
 #include "lib/messaging/RelayReceivePipeline.h"
@@ -60,12 +60,15 @@
 #include "common/PbrCompat.h"
 #include "common/MeshAlias.h"
 
+namespace pp::delivery {
+class IChatBlobPeerClient;
+class IChatHistoryPeerClient;
+} // namespace pp::delivery
+
 namespace pbr {
 
 class GroupMembershipWorkflow;
 class AttachmentFetchWorkflow;
-class IChatHistoryPeerClient;
-class IChatBlobPeerClient;
 
 /** Product-facing path for chat header chrome (not dial/punch mechanics). */
 enum class ThreadPeerPathKind {

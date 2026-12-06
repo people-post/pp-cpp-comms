@@ -2,9 +2,9 @@
 
 #include "lib/messaging/EditMessage.h"
 
-#include "lib/delivery/ChatPayloadCodec.h"
-#include "lib/delivery/OutboundMessage.h"
-#include "lib/delivery/ReactionTypes.h"
+#include "delivery/ChatPayloadCodec.h"
+#include "delivery/OutboundMessage.h"
+#include "delivery/ReactionTypes.h"
 
 #include "common/Logger.h"
 #include "common/PbrCompat.h"

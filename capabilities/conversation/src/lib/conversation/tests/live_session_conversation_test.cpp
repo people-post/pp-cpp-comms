@@ -2,7 +2,7 @@
 
 #include "lib/conversation/testing/InMemoryConversationStore.h"
 #include "lib/conversation/testing/InMemoryGroupStores.h"
-#include "common/chat/ThreadChannel.h"
+#include "delivery/types/ThreadChannel.h"
 #include "core/people/types/DirectoryJson.h"
 
 #include <gtest/gtest.h>

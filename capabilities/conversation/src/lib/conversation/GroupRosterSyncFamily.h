@@ -4,7 +4,7 @@
 #include "lib/conversation/GroupRosterRules.h"
 #include "lib/conversation/GroupRosterSyncCodec.h"
 
-#include "common/chat/SystemControl.h"
+#include "delivery/types/SystemControl.h"
 
 #include <functional>
 #include <optional>

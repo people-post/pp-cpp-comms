@@ -1,6 +1,6 @@
 #include "domain/attachments/SentRelayFile.h"
 
-#include "lib/delivery/ChatPayloadCodec.h"
+#include "delivery/ChatPayloadCodec.h"
 
 namespace pbr {
 

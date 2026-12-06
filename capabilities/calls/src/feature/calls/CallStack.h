@@ -31,7 +31,7 @@
 #include "common/live/MediaSessionsOwner.h"
 #include "feature/calls/SharedPorts.h"
 #include "feature/calls/CallHopRelayDeps.h"
-#include "common/chat/SystemControl.h"
+#include "delivery/types/SystemControl.h"
 #include "domain/transport/ILiveTransport.h"
 #include "mesh/host/MeshHost.h"
 

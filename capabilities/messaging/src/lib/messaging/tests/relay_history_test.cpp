@@ -1,4 +1,4 @@
-#include "common/chat/MessagingJson.h"
+#include "delivery/types/MessagingJson.h"
 
 #include <gtest/gtest.h>
 

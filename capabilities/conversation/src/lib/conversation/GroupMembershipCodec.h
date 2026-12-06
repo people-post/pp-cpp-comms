@@ -2,7 +2,7 @@
 
 #include "lib/conversation/GroupTypes.h"
 #include "common/thread/ThreadTypes.h"
-#include "lib/delivery/SendRelayOptions.h"
+#include "delivery/SendRelayOptions.h"
 
 #include "common/Error.h"
 #include "common/Value.h"

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "common/chat/ChatPayloadTypes.h"
+#include "delivery/types/ChatPayloadTypes.h"
 #include "common/Error.h"
 
 #include <cstdint>

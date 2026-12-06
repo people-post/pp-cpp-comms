@@ -23,10 +23,13 @@
 #include "common/MeshAlias.h"
 #include "common/PbrCompat.h"
 
+namespace pp::delivery {
+class RelayAccess;
+} // namespace pp::delivery
+
 namespace pbr {
 
 class ContactProfileRefresh;
-class RelayAccess;
 
 /**
  * The people this account knows (capability-repos CR029 2c, as agreed: one of account's two feature objects, which do
