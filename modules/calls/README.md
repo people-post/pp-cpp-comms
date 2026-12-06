@@ -10,16 +10,16 @@ the seat, the path policy, the planners' decisions, the hop's key ring — and t
 `live/hub/`'s `LiveEngineHandle`; calls use live's names since live-sessions S5b). The calls'
 media reach the engine through media's session port (`IMediaSessionEngine`); `CallStack` builds the engine and its
 adapter (`MediaEngineAdapter`). Delivery carries its signaling;
-it never uses messaging. The first capability made repo-ready ([capability-repos CR023](../../projects/capability-repos/DECISIONS.md#cr023--calls-becomes-repo-ready-first)):
+it never uses messaging. The first capability made repo-ready ([capability-repos CR023](https://github.com/people-post/pp-dude/blob/main/projects/capability-repos/DECISIONS.md#cr023--calls-becomes-repo-ready-first)):
 it builds and tests with only what is below it, and reaches its host only through the ports below.
 
 Docs: [docs/README.md](docs/README.md) (architecture, contracts, projects, decisions).
 
 ## What it builds on
 
-The capability order ([DESIGN § Target](../../projects/capability-repos/DESIGN.md#target)): **base, people, net,
+The capability order ([DESIGN § Target](https://github.com/people-post/pp-dude/blob/main/projects/capability-repos/DESIGN.md#target)): **base, people, net,
 content, delivery, pricing, conversation, media, live**, and the pinned libraries (pp-cpp-common, -crypto, -amp, -mesh; SDL3 from pp-cpp-ui for
-media's devices; [`cmake/PpPins.cmake`](../../cmake/PpPins.cmake)) and `third_party/` (Opus, curl, zlib, googletest).
+media's devices; [`cmake/PpPins.cmake`](https://github.com/people-post/pp-dude/blob/main/cmake/PpPins.cmake)) and `third_party/` (Opus, curl, zlib, googletest).
 Not messaging, social, broadcast, node, nor anything of the app's (`src/`): no include root, no link. The gate
 (`scripts/check/check_capability_edges.py`) checks the includes and links, the compiler the include roots (CR022), and
 the standalone build the link closure.
@@ -33,7 +33,7 @@ the standalone build the link closure.
 
 ## Build and test it on its own
 
-[`capabilities/CMakeLists.txt`](../../capabilities/CMakeLists.txt) configures chosen capability folders and everything below them,
+[`capabilities/CMakeLists.txt`](https://github.com/people-post/pp-dude/blob/main/capabilities/CMakeLists.txt) configures chosen capability folders and everything below them,
 without the app — what a capability repo's root will be (CR027):
 
 ```bash
@@ -44,7 +44,7 @@ ctest --test-dir build-calls -L '^capability:calls$' -j
 
 `cmake --build build-calls` builds the folders below too, with their tests (`ctest --test-dir build-calls` runs them
 all). A target that links a `pp_*` name this configure does not define — something above calls — fails configure. The
-pins, `-DPP_SIBLINGS_DIR=..` and the other build options work as in the app ([BUILD § Pins and sibling builds](../../docs/ops/BUILD.md#pins-and-sibling-builds)).
+pins, `-DPP_SIBLINGS_DIR=..` and the other build options work as in the app ([BUILD § Pins and sibling builds](https://github.com/people-post/pp-dude/blob/main/docs/ops/BUILD.md#pins-and-sibling-builds)).
 Linux and macOS desktop; Windows and the phones build calls through the app. CI's **capabilities** job does this on
 every PR that changes calls or anything below it (`build.yml`).
 
