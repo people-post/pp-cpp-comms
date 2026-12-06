@@ -39,7 +39,7 @@
 #include "delivery/E2eRelayPayloadCodec.h"
 #include "delivery/E2ePublicSessionLogic.h"
 #include "messaging/GroupE2ePayloadCodec.h"
-#include "conversation/IGroupRosterStore.h"
+#include "conversation/types/IGroupRosterStore.h"
 #include "delivery/ControlLaneEnvelope.h"
 #include "delivery/EnvelopeSigner.h"
 #include "delivery/InboundCopy.h"

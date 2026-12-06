@@ -1,7 +1,7 @@
 #pragma once
 
 #include "core/crypto/CryptoTypes.h"
-#include "delivery/PeerSessionKey.h"
+#include "delivery/types/PeerSessionKey.h"
 
 #include "common/Error.h"
 
@@ -63,8 +63,8 @@ struct PeerSessionRecord {
 
 /**
  * Where a device keeps its peer sessions (CR024): the port is the rows — load, list, save, and the device pair's
- * numbering, handed out atomically. What the rows mean (an epoch's key, verification, a key bundle) is delivery's,
- * on top of them. The app's storage keeps them (encrypted at rest); tests use an in-memory one.
+ * numbering, handed out atomically. What the rows mean (an epoch's key, verification, a key bundle) is delivery's, on
+ * top of them (delivery/PeerSessions.h). The app's storage keeps them (encrypted at rest); tests use an in-memory one.
  */
 class IPeerSessionStore {
 public:
@@ -79,16 +79,6 @@ public:
    * a new epoch starts at 1). Device-pair keys only; the session must exist.
    */
   virtual Roe<uint64_t> AllocateSenderSeq(const PeerSessionKey& key) = 0;
-
-  /** A fresh random master PSK. */
-  Roe<ByteVector> GenerateMasterPsk() const;
-  /** The master PSK of `envelope_epoch`: the current one, or a retired one; none when neither has it. */
-  Roe<std::optional<std::string>> ResolveMasterPskForEpoch(const PeerSessionKey& key, uint32_t envelope_epoch) const;
-  Roe<void> MarkPskVerified(const PeerSessionKey& key, int64_t verified_at_ms);
-  Roe<bool> IsPskVerified(const PeerSessionKey& key) const;
-  Roe<PskBundleV1> ExportPskBundle(const PeerSessionKey& key) const;
-  /** Adopts the bundle's key (unverified), merging its retired tail into the session's and keeping its KEM state. */
-  Roe<void> ImportPskBundle(const PeerSessionKey& key, const PskBundleV1& bundle);
 };
 
 /**

@@ -2,7 +2,7 @@
 
 #include "conversation/GroupInviteLink.h"
 #include "conversation/GroupRosterRules.h"
-#include "conversation/IGroupRosterStore.h"
+#include "conversation/types/IGroupRosterStore.h"
 
 #include "common/Error.h"
 #include "conversation/types/ThreadRecordTypes.h"

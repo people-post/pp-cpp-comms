@@ -1,6 +1,6 @@
 #pragma once
 
-#include "conversation/GroupTypes.h"
+#include "conversation/types/GroupTypes.h"
 #include "conversation/types/Names.h"
 
 namespace pp::conversation {

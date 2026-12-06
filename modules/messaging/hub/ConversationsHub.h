@@ -9,7 +9,7 @@
 #include "delivery/types/SystemControl.h"
 
 #include "core/types/MeshConfig.h"
-#include "conversation/GroupTypes.h"
+#include "conversation/types/GroupTypes.h"
 #include "core/people/AccountStateCodec.h"
 #include "core/net/HttpLockerClient.h"
 #include "account/hub/AccountLockerWorkflow.h"
@@ -30,7 +30,7 @@
 #include "messaging/hub/InboxController.h"
 #include "messaging/hub/PeerDisplaySources.h"
 #include "core/people/PeerKemKeyStore.h"
-#include "conversation/IGroupRosterStore.h"
+#include "conversation/types/IGroupRosterStore.h"
 #include "core/people/PeerSigningKeyStore.h"
 #include "conversation/GroupInviteGate.h"
 #include "conversation/hub/GroupInviteLinkWorkflow.h"

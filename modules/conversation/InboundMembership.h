@@ -13,7 +13,7 @@
 #include "conversation/GroupMembershipCodec.h"
 #include "conversation/GroupRosterStatement.h"
 #include "conversation/GroupRosterSync.h"
-#include "conversation/IGroupRosterStore.h"
+#include "conversation/types/IGroupRosterStore.h"
 #include "delivery/DeliveryNotice.h"
 #include "delivery/InboundSender.h"
 #include "delivery/LocalKeys.h"

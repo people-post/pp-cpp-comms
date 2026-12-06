@@ -2,7 +2,7 @@
 
 #include "common/Error.h"
 #include "delivery/types/MessageRecordTypes.h"
-#include "delivery/IPeerSessionStore.h"
+#include "delivery/types/IPeerSessionStore.h"
 #include "delivery/E2ePublicSessionLogic.h"
 #include "core/people/AccountCard.h"
 #include "core/people/PeerKemKeyStore.h"

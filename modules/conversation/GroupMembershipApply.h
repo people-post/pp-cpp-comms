@@ -2,7 +2,7 @@
 
 #include "conversation/GroupMembershipCodec.h"
 #include "conversation/GroupRosterStatement.h"
-#include "conversation/IGroupRosterStore.h"
+#include "conversation/types/IGroupRosterStore.h"
 #include "conversation/types/IThreadStore.h"
 
 #include "common/Error.h"

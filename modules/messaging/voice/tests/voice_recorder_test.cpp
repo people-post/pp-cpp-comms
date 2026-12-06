@@ -1,7 +1,7 @@
 #include "messaging/voice/OggOpus.h"
 #include "messaging/voice/VoiceFile.h"
 #include "messaging/voice/VoiceRecorder.h"
-#include "voice_test_support.h"
+#include "messaging/testing/voice_test_support.h"
 
 #include <gtest/gtest.h>
 

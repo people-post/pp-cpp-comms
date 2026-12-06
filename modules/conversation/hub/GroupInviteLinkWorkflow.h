@@ -5,7 +5,7 @@
 #include "conversation/GroupInviteLink.h"
 #include "conversation/GroupLinkJoin.h"
 #include "conversation/types/IGroupInviteLinkStore.h"
-#include "conversation/IGroupRosterStore.h"
+#include "conversation/types/IGroupRosterStore.h"
 #include "core/people/IdentityStore.h"
 
 #include "common/Error.h"

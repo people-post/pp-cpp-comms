@@ -10,7 +10,7 @@
 
 #include "conversation/testing/InMemoryConversationStore.h"
 #include "conversation/types/IGroupInviteLinkStore.h"
-#include "conversation/IGroupRosterStore.h"
+#include "conversation/types/IGroupRosterStore.h"
 
 #include <functional>
 #include <map>

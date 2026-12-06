@@ -1,4 +1,4 @@
-#include "conversation/GroupTypes.h"
+#include "conversation/types/GroupTypes.h"
 
 #include "common/Utilities.h"
 #include "conversation/types/Names.h"

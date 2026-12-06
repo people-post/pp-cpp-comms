@@ -3,8 +3,8 @@
 #include "common/Error.h"
 #include "conversation/types/ILiveSessionConversation.h"
 #include "conversation/types/IThreadCatalog.h"
-#include "conversation/GroupTypes.h"
-#include "conversation/IGroupRosterStore.h"
+#include "conversation/types/GroupTypes.h"
+#include "conversation/types/IGroupRosterStore.h"
 #include "core/people/IContactBook.h"
 
 #include <functional>

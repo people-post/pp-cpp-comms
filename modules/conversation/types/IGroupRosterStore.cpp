@@ -1,4 +1,4 @@
-#include "conversation/IGroupRosterStore.h"
+#include "conversation/types/IGroupRosterStore.h"
 #include "conversation/types/Names.h"
 
 namespace pp::conversation {

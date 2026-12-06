@@ -7,7 +7,7 @@
 #include "delivery/types/RelayEnvelope.h"
 #include "core/crypto/CryptoTypes.h"
 #include "delivery/LocalKeys.h"
-#include "delivery/PeerSessionKey.h"
+#include "delivery/types/PeerSessionKey.h"
 #include "common/Error.h"
 
 #include <optional>

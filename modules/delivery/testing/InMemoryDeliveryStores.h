@@ -8,7 +8,7 @@
 #include "delivery/types/IMessageRows.h"
 #include "core/crypto/IDekConsumer.h"
 #include "delivery/types/IControlLaneSeenStore.h"
-#include "delivery/IPeerSessionStore.h"
+#include "delivery/types/IPeerSessionStore.h"
 #include "delivery/types/IRelayGrantStore.h"
 
 #include <cstdint>

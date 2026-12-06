@@ -4,7 +4,7 @@
 // pp-node.
 
 #include "content/CasStore.h"
-#include "content/IObjectIndex.h"
+#include "content/types/IObjectIndex.h"
 
 #include <map>
 #include <memory>

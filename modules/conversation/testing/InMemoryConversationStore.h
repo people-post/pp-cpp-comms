@@ -15,7 +15,7 @@
 
 #include "conversation/types/IThreadStore.h"
 #include "core/crypto/IDekConsumer.h"
-#include "delivery/IPeerSessionStore.h"
+#include "delivery/types/IPeerSessionStore.h"
 
 #include <functional>
 #include <map>

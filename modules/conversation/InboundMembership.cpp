@@ -6,7 +6,7 @@
 #include "conversation/GroupMembershipApply.h"
 #include "conversation/GroupRosterSyncCodec.h"
 #include "conversation/types/GroupRosterVersion.h"
-#include "conversation/GroupTypes.h"
+#include "conversation/types/GroupTypes.h"
 #include "core/people/AccountCard.h"
 #include "common/Utilities.h"
 #include "common/ValueJson.h"

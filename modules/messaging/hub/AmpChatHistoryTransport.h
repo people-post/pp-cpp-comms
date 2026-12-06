@@ -2,7 +2,7 @@
 
 #include "delivery/RelayClients.h"
 #include "core/people/PeerSigningKeyStore.h"
-#include "delivery/IPeerSessionStore.h"
+#include "delivery/types/IPeerSessionStore.h"
 #include "conversation/types/IThreadStore.h"
 #include "conversation/types/ThreadTypes.h"
 #include "mesh/host/MeshPorts.h"

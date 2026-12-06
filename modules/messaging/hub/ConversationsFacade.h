@@ -10,7 +10,7 @@
 #include "messaging/attachments/StoredAttachments.h"
 #include "messaging/AttachmentLimits.h"
 #include "messaging/types/OutgoingAttachment.h"
-#include "conversation/GroupTypes.h"
+#include "conversation/types/GroupTypes.h"
 #include "conversation/hub/GroupInviteLinkWorkflow.h"
 #include "delivery/hub/NodeRelaysWorkflow.h"
 #include "delivery/hub/RelayRegistrationSignal.h"

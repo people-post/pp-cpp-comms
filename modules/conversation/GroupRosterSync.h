@@ -5,7 +5,7 @@
 #include "conversation/GroupMembershipApply.h"
 #include "conversation/GroupRosterRules.h"
 #include "conversation/GroupRosterStatement.h"
-#include "conversation/IGroupRosterStore.h"
+#include "conversation/types/IGroupRosterStore.h"
 #include "conversation/GroupRosterSyncCodec.h"
 #include "common/Error.h"
 

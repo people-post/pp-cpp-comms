@@ -1,4 +1,5 @@
 #include "messaging/ChatHistoryResponder.h"
+#include "delivery/PeerSessions.h"
 
 #include "conversation/PeerDirectRequestChat.h"
 #include "delivery/PeerRequestAuth.h"
@@ -36,7 +37,7 @@ Roe<RelayEnvelope> OutboundMessageToEnvelope(const ThreadMessage& message, const
   std::optional<std::string> payload_b64;
   if (E2eRelayPayloadCodec::RequiresEncryption(thread.channel)) {
     const PeerSessionKey target_key = E2eRelayPayloadCodec::ChatTargetFromThread(DirectChatTargetOf(thread));
-    auto master_psk_b64 = psk_store.ResolveMasterPskForEpoch(target_key, *message.session_epoch);
+    auto master_psk_b64 = ResolveMasterPskForEpoch(psk_store, target_key, *message.session_epoch);
     if (!master_psk_b64 || !master_psk_b64->has_value()) {
       return Error("PSK not configured for history export");
     }

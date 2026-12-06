@@ -1,4 +1,5 @@
 #include "delivery/E2ePublicSessionLogic.h"
+#include "delivery/PeerSessions.h"
 
 #include "delivery/AutoKeyEstablishment.h"
 #include "core/crypto/CryptoConstants.h"
@@ -83,7 +84,7 @@ TEST_F(E2ePublicSessionLogicTest, EachPeerDeviceHasItsOwnSessionAndNumbering) {
   ASSERT_TRUE(EnsureE2ePublicMasterPsk(*psk_, bob_phone, 2, phone->public_key));
   EXPECT_EQ(psk_->AllocateSenderSeq(bob_phone).value(), 1u);
   EXPECT_EQ(psk_->AllocateSenderSeq(bob_laptop).value(), 2u);
-  EXPECT_TRUE(psk_->ResolveMasterPskForEpoch(bob_phone, 1).value().has_value()) << "the old epoch kept, retired";
+  EXPECT_TRUE(ResolveMasterPskForEpoch(*psk_, bob_phone, 1).value().has_value()) << "the old epoch kept, retired";
 
   auto listed = psk_->List();
   ASSERT_TRUE(listed);
@@ -150,7 +151,7 @@ TEST_F(E2ePublicSessionLogicTest, SendsOpeningAPairAtOnceShareOneSession) {
   EXPECT_EQ(first->master_psk, second->master_psk) << "one session";
   EXPECT_EQ(first->key_init_b64, second->key_init_b64) << "one opener, the stored one";
   EXPECT_NE(first->created, second->created);
-  auto stored = psk_->ResolveMasterPskForEpoch(key, 1);
+  auto stored = ResolveMasterPskForEpoch(*psk_, key, 1);
   ASSERT_TRUE(stored && stored->has_value());
   EXPECT_EQ(Base64Decode(**stored).value(), first->master_psk);
 }

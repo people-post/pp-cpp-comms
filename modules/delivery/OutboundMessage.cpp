@@ -1,4 +1,5 @@
 #include "delivery/OutboundMessage.h"
+#include "delivery/PeerSessions.h"
 
 #include "delivery/ChatPayloadCodec.h"
 #include "delivery/E2ePublicSessionLogic.h"
@@ -145,7 +146,7 @@ Roe<SendKey> ResolveSendKey(const ThreadMessage& message, const DirectChatTarget
   const PeerSessionKey target = E2eRelayPayloadCodec::ChatTargetFromThread(thread_target);
   const uint32_t epoch = *message.session_epoch;
   const bool rotating = options.key_init_b64 && !options.key_init_b64->empty();
-  auto stored = psk_store.ResolveMasterPskForEpoch(target, epoch);
+  auto stored = ResolveMasterPskForEpoch(psk_store, target, epoch);
   if (!stored) {
     return stored.error();
   }

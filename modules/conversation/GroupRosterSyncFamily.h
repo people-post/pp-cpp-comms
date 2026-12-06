@@ -1,6 +1,6 @@
 #pragma once
 
-#include "conversation/IGroupRosterStore.h"
+#include "conversation/types/IGroupRosterStore.h"
 #include "conversation/GroupRosterRules.h"
 #include "conversation/GroupRosterSyncCodec.h"
 

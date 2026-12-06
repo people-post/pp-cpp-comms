@@ -8,7 +8,7 @@
 #include "conversation/GroupLinkJoin.h"
 #include "conversation/GroupMembershipApply.h"
 #include "conversation/GroupMembershipCodec.h"
-#include "conversation/GroupTypes.h"
+#include "conversation/types/GroupTypes.h"
 #include "delivery/PairwiseFanoutLogic.h"
 #include "delivery/types/SendRelayOptions.h"
 #include "core/people/ContactJson.h"

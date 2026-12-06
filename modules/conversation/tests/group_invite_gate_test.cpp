@@ -1,5 +1,5 @@
 #include "conversation/testing/InMemoryGroupStores.h"
-#include "conversation/GroupTypes.h"
+#include "conversation/types/GroupTypes.h"
 #include "conversation/testing/InMemoryConversationStore.h"
 #include "conversation/GroupInviteGate.h"
 

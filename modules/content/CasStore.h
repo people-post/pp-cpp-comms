@@ -1,7 +1,7 @@
 #pragma once
 
-#include "content/CasTypes.h"
-#include "content/IObjectIndex.h"
+#include "content/types/CasTypes.h"
+#include "content/types/IObjectIndex.h"
 
 #include "common/Error.h"
 #include "content/types/Names.h"

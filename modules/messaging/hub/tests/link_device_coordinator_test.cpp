@@ -1,4 +1,5 @@
 #include "core/crypto/CryptoConstants.h"
+#include "delivery/PeerSessions.h"
 #include "core/crypto/CryptoUtil.h"
 #include "core/crypto/DataKeyVault.h"
 #include "conversation/testing/InMemoryConversationStore.h"
@@ -73,7 +74,7 @@ TEST_F(LinkDeviceCoordinatorTest, TheReplySealsTheSeedAloneNoSessionsAndTheNewDe
   public_target.peer_identity_value = "account:bob";
   public_target.channel = ThreadChannel::E2ePublic;
   ASSERT_TRUE(old_threads_->FindOrCreateDirectThread(public_target, "contact-bob", "Bob"));
-  auto public_psk = old_psks_->GenerateMasterPsk();
+  auto public_psk = GenerateMasterPsk();
   ASSERT_TRUE(public_psk);
   PeerSessionRecord public_row;
   public_row.key.peer_identity_kind = "account";

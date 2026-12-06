@@ -1,7 +1,7 @@
 #pragma once
 
 #include "core/crypto/CryptoTypes.h"
-#include "delivery/IPeerSessionStore.h"
+#include "delivery/types/IPeerSessionStore.h"
 
 #include "common/Error.h"
 #include "delivery/types/Names.h"

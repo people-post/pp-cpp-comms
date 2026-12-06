@@ -1,4 +1,5 @@
 #include "delivery/E2ePublicSessionLogic.h"
+#include "delivery/PeerSessions.h"
 
 #include "delivery/AutoKeyEstablishment.h"
 #include "core/crypto/CryptoUtil.h"
@@ -45,7 +46,7 @@ Roe<std::optional<E2ePublicPskEnsureResult>> StoredSession(IPeerSessionStore& ps
     return loaded.error();
   }
   loaded_row = *loaded;
-  auto existing = psk_store.ResolveMasterPskForEpoch(target_key, session_epoch);
+  auto existing = ResolveMasterPskForEpoch(psk_store, target_key, session_epoch);
   if (!existing) {
     return existing.error();
   }

@@ -47,7 +47,7 @@
 #include "messaging/AttachmentCache.h"
 #include "delivery/DirectChatTargetFromContact.h"
 #include "delivery/ChatPayloadCodec.h"
-#include "conversation/GroupTypes.h"
+#include "conversation/types/GroupTypes.h"
 #include "delivery/types/SendRelayOptions.h"
 #include "messaging/attachments/AttachmentClient.h"
 #include "content/RelayFileTransfer.h"
