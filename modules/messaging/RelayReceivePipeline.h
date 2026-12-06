@@ -1,0 +1,263 @@
+#pragma once
+
+#include "messaging/ControlLaneHold.h"
+#include "messaging/GroupE2ePayloadCodec.h"
+#include "messaging/MessageRowSteps.h"
+#include "messaging/SentCopy.h"
+
+#include "delivery/types/SystemControl.h"
+#include "core/people/types/IContactTrustAccess.h"
+#include "conversation/types/IThreadStore.h"
+#include "conversation/types/ThreadTypes.h"
+#include "conversation/IGroupRosterStore.h"
+#include "conversation/ThreadReceivePipeline.h"
+#include "delivery/IPeerSessionStore.h"
+#include "delivery/InboundSender.h"
+#include "delivery/LocalKeys.h"
+#include "core/people/AccountCard.h"
+#include "core/people/PeerSigningKeyStore.h"
+#include "common/Module.h"
+
+#include <functional>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+#include "messaging/types/Names.h"
+
+namespace pp::conversation {
+class GroupInviteGate;
+} // namespace pp::conversation
+
+namespace pp::delivery {
+class IControlLaneSeenStore;
+} // namespace pp::delivery
+
+namespace pp::messaging {
+
+/**
+ * How an envelope went: the thread steps' part (ThreadReceiveOutcome, with the membership step's MembershipOutcome:
+ * what they leave to show and to send), then the routing's and the control lane's.
+ */
+struct RelayReceiveOutcome : public ThreadReceiveOutcome {
+  /** A message another of our devices sent, filed here (M021 d3): no inbox chrome, but its attachment is fetched. */
+  bool sibling_copy = false;
+  /**
+   * A chat record from another account with copies for our other devices but none for this one (M021 §9): the
+   * sending device may not know this device yet — or sent our copy over a link. The caller waits, then asks.
+   */
+  struct MissingCopy {
+    std::string sender_account;
+    std::string sender_device;
+    std::string message_id;
+    std::string group_id;
+  };
+  std::optional<MissingCopy> missing_copy;
+  /**
+   * A verified control-lane message from this account that this device could not read (M024): a record with
+   * copies for our other devices only, or an account copy that did not open. Its sender may hold an older list of
+   * our devices: the caller tells it our card (rate-limited), so its next one has a copy for this device. The
+   * message itself is not asked for again — signaling is stale by then.
+   */
+  std::optional<std::string> show_card_to;
+  /**
+   * A control-lane message that could not be checked for want of its sender's card (none kept, or the sending device
+   * not on it): held for the card (ControlLaneHold), then checked again (ReplayHeldControl).
+   */
+  bool held_for_card = false;
+  /**
+   * The sender verified, and lane messages of its wait for its card (ControlLaneHold): the caller has them checked
+   * again (ReplayHeldControl), off this ingest.
+   */
+  std::optional<std::string> replay_held_from;
+  /**
+   * A notice from another device of our own account verified (its card taken): the account's shared state may have
+   * changed there — the locker is worth a sync (M023 §7).
+   */
+  bool from_sibling = false;
+};
+
+/**
+ * How far a control-lane message's signed time may be from ours (devices' clocks drift); the
+ * seen-store keeps ids at least this long, so a replay inside it is a duplicate.
+ */
+inline constexpr int64_t kControlLaneSignedSkewMs = 60 * 60 * 1000;
+
+/**
+ * Whether a control-lane message may still apply: within the signed-time bound and, when it came
+ * through the relay, waiting there no longer than `max_age_ms` (relay clock).
+ */
+bool ControlLaneFresh(const RelayEnvelope& envelope, int64_t max_age_ms, int64_t now_ms);
+
+/**
+ * v6 receive pipeline steps 0–12: an inbound envelope verified, decrypted, applied and stored. The router: the copy this
+ * device reads, a direct or group copy to the conversation's thread steps (ThreadReceivePipeline, with messaging's row
+ * steps and group copy reader); the control lane, a sibling's sent copies and a newer app's envelopes are its own.
+ */
+class RelayReceivePipeline : public Module {
+public:
+  RelayReceivePipeline(IThreadStore& store, AccountCardLookup account_cards, IPeerSessionStore& psk_store,
+                       LocalKeys local_keys, IGroupRosterStore& group_roster, GroupInviteGate* invite_gate = nullptr);
+
+  /** The system-control families features bind (call control, …). Not owned; null: none. */
+  void SetSystemControls(const SystemControlRegistry* controls) { threads_.SetSystemControls(controls); }
+  /** Where control-lane ids are remembered (at most once per message); none: no dedupe. */
+  void SetControlLaneSeen(IControlLaneSeenStore* seen) { control_lane_seen_ = seen; }
+  /**
+   * projects/privacy T3: direct messages (chat and call control) from a Blocked sender are dropped
+   * on receipt. Not owned; null = no blocking.
+   */
+  void SetContactTrust(IContactTrustAccess* trust) { threads_.SetContactTrust(trust); }
+  /** The sender check's hooks (InboundSender): a carried card to keep, a newer card to fetch, a card to ask for. */
+  void SetOnSenderCard(std::function<void(const AccountCard&)> callback) {
+    sender_.SetOnSenderCard(std::move(callback));
+  }
+  void SetOnSenderCardVersion(
+      std::function<void(const std::string& account, const std::string& device, int64_t issued_at)> callback) {
+    sender_.SetOnSenderCardVersion(std::move(callback));
+  }
+  void SetOnUnknownSenderDevice(
+      std::function<void(const std::string& account, const std::string& device, int64_t issued_at)> callback) {
+    sender_.SetOnUnknownSenderDevice(std::move(callback));
+  }
+  /** A carried card this app cannot read, and the floor a carried card must reach (InboundSender). */
+  void SetOnUnreadableSenderCard(std::function<void(const std::string& account)> callback) {
+    sender_.SetOnUnreadableSenderCard(std::move(callback));
+  }
+  void SetAccountCardFloor(std::function<int64_t(const std::string& account_id)> floor) {
+    sender_.SetAccountCardFloor(std::move(floor));
+  }
+  /**
+   * Another member as the group owner's roster (member_joined) gives them: their card — keep it if it
+   * proves itself (docs/contracts/ACCOUNT_CARD.md).
+   */
+  void SetOnRosterMember(std::function<void(const GroupMembershipCodec::MemberJoinedEntry&)> callback) {
+    threads_.Membership().SetOnRosterMember(std::move(callback));
+  }
+  /** Called after a sender's retract wiped one of their messages here (`original` = the row before). */
+  void SetOnMessageRetracted(
+      std::function<void(const std::string& thread_id, const ThreadMessage& original)> callback) {
+    row_steps_.SetOnMessageRetracted(std::move(callback));
+  }
+  /**
+   * Called after a sender's edit rewrote one of their messages here (`before` / `after` = the row before and after;
+   * DEV/PLAN-message-edit.md). Not called for a message that arrives with its edit already applied.
+   */
+  void SetOnMessageEdited(
+      std::function<void(const std::string& thread_id, const ThreadMessage& before, const ThreadMessage& after)>
+          callback) {
+    row_steps_.SetOnMessageEdited(std::move(callback));
+  }
+  /**
+   * Drops a message's queued send (MeshDeliveryOrchestrator::CancelPendingSend): an edit of ours not sent yet is not
+   * sent once something received here voids it (our delete or a newer edit, from another of our devices).
+   */
+  void SetCancelPendingSend(std::function<void(const std::string& message_id)> cancel) {
+    row_steps_.SetCancelPendingSend(std::move(cancel));
+  }
+
+  /**
+   * The chats' timeline step, whose turn a chat copy takes from its sync state to its commit: history sync changes a
+   * sync state through it too (ThreadTimelineIngest::UpdateSyncState), so neither drops the other's write.
+   */
+  ThreadTimelineIngest& Timeline() { return threads_.Timeline(); }
+
+  RelayReceiveOutcome ProcessEnvelope(const RelayEnvelope& envelope, const std::string& local_account_id,
+                                      bool authorized_older_backfill = false,
+                                      MessageTransport transport = MessageTransport::Relay);
+
+  /** A held lane message checked again (ReplayHeldControl): the envelope as received, and how it went now. */
+  struct HeldControlReplay {
+    RelayEnvelope envelope;
+    RelayReceiveOutcome outcome;
+  };
+  /**
+   * `sender`'s lane messages held for its card (ControlLaneHold), checked again now that a card of its may be kept
+   * (`replay_held_from`, a card kept another way): each as on arrival — freshness counting its wait, first sight,
+   * the family's own checks — oldest first. One still not checkable waits again until its time is up.
+   */
+  std::vector<HeldControlReplay> ReplayHeldControl(const std::string& sender, const std::string& local_account_id);
+  /** Whether lane messages of `sender`'s wait for its card. */
+  bool HoldsControlFrom(const std::string& sender) const;
+
+private:
+  /**
+   * The control lane: verified, decrypted under the pair's e2e_public session, handed to the family
+   * that sends it on the lane while fresh and not seen before. Never stored.
+   */
+  RelayReceiveOutcome ProcessControlEnvelope(const RelayEnvelope& envelope, const std::string& local_account_id,
+                                             std::optional<ControlHoldStart> held_since = std::nullopt);
+  /**
+   * The lane message's sender check (InboundSender::Check). When it fails, the warning and the `control.unverified` line
+   * say why; one that could not be checked for want of the sender's card is held for it (`held_since`: a replayed
+   * one's first hold) — a signature that does not verify is not.
+   */
+  bool CheckControlSender(const RelayEnvelope& envelope, const DirectChatTarget& target,
+                          std::optional<ControlHoldStart> held_since, RelayReceiveOutcome& outcome);
+  /** The failed check's warning (developer log) and `control.unverified` line. */
+  void ReportUnverifiedControl(const RelayEnvelope& envelope, const SenderSignatureCheck& check, bool held) const;
+  /** Hold a lane message for its sender's card (ControlLaneHold); false when its time is up (held already: waits). */
+  bool HoldForCard(const RelayEnvelope& envelope, std::optional<ControlHoldStart> held_since);
+  /**
+   * A control record from another account with copies for our other devices only (M024): once it verifies, its
+   * sender is told our card (`show_card_to`) — it may not know this device yet.
+   */
+  void NoteMissingControlCopy(const RelayEnvelope& received, const std::string& local_account,
+                              RelayReceiveOutcome& outcome);
+  /**
+   * A verified lane copy that did not open under `target_key`: a shareable `control.unreadable` diag line and a
+   * developer-log warning, both with the session we hold and the one the copy offers (AutoKeySessionId, epoch). An
+   * account copy also tells the sender our card (`show_card_to`). The lane moves on: an unreadable copy will not
+   * become readable, and the next message must not wait for it.
+   */
+  void ReportUnreadableControl(const RelayEnvelope& envelope, const PeerSessionKey& target_key, const Error& error,
+                               RelayReceiveOutcome& outcome) const;
+  /**
+   * A sibling's control notice (M022: our own account writes to itself), signature already checked: a sent-message
+   * copy (M021 d3) is opened and filed as a message we sent; anything else is only its card (the device list).
+   */
+  void ApplySiblingNotice(const RelayEnvelope& envelope, const std::string& local_account_id,
+                          const DirectChatTarget& inbound_target, RelayReceiveOutcome& outcome);
+  /** File a sibling's sent message in its chat (public direct, or group), once per message id. */
+  void FileSentCopy(const SentCopy& copy, const RelayEnvelope& envelope, RelayReceiveOutcome& outcome);
+  /**
+   * A higher `envelope_version` (INVENTORY T2), read loosely (ParseRelayEnvelope): unverifiable, so nothing in it is
+   * applied. Its seq in our copy's numbering is closed as empty (never a stored row at it: a genuine message there
+   * would still be taken as a late fill), the chat gets one "update to view" row without a seq, and its sender is
+   * marked — so the thread leaves Gap and no repair asks for it again. Only at the epoch the pair is at now.
+   */
+  RelayReceiveOutcome ProcessNewerEnvelope(const RelayEnvelope& received, const std::string& local_account_id,
+                                           MessageTransport transport);
+  /** The chat a newer envelope's copy files into, and whose numbering it is; none when this device has no such chat. */
+  struct NewerTarget {
+    std::string thread_id;
+    std::string seq_owner;
+    /** The epoch the pair's numbering is at here (a newer envelope never moves it). */
+    std::optional<uint32_t> epoch;
+  };
+  std::optional<NewerTarget> NewerEnvelopeTarget(const RelayEnvelope& envelope, const std::string& local_account_id);
+
+  IThreadStore& store_;
+  /** The sender check (its kept cards and card hooks): the control lane's and the chat steps'. */
+  InboundSender sender_;
+  IPeerSessionStore& psk_store_;
+  LocalKeys local_keys_;
+  IGroupRosterStore& group_roster_;
+  /** What messaging does to a row around its append (retracts, edits, the reaction cap), inside a copy's turn. */
+  MessageRowSteps row_steps_;
+  /** Group copies opened (GroupE2ePayloadCodec). */
+  GroupE2eCopyReader group_copies_;
+  /**
+   * The thread steps (the conversation's, their own logger): a direct or group copy taken into its thread, with the
+   * membership step, the timeline step (a chat copy's turn) and the family registry and contact trust set above.
+   */
+  ThreadReceivePipeline threads_;
+  IControlLaneSeenStore* control_lane_seen_ = nullptr;
+  bool SenderBlocked(const std::string& sender) const { return threads_.SenderBlocked(sender); }
+  /** Lane messages waiting for their sender's card; ingest runs on more than one thread (relay poll, links). */
+  mutable std::mutex control_hold_mutex_;
+  ControlLaneHold control_hold_;
+};
+
+} // namespace pp::messaging

@@ -1,0 +1,19 @@
+#pragma once
+
+#include "core/crypto/CryptoTypes.h"
+
+#include "common/Error.h"
+
+#include <cstdint>
+#include <string>
+#include "delivery/types/Names.h"
+
+namespace pp::delivery {
+
+class SessionKeyDeriver {
+public:
+  static Roe<ByteVector> Derive(const ByteVector& master_psk, CryptoChannel channel, uint32_t session_epoch);
+  static std::string BuildHkdfInfo(CryptoChannel channel, uint32_t session_epoch);
+};
+
+} // namespace pp::delivery

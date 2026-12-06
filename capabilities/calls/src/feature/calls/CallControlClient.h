@@ -2,7 +2,7 @@
 
 #include "common/Error.h"
 #include "common/Module.h"
-#include "common/thread/IThreadTranscript.h"
+#include "conversation/types/IThreadTranscript.h"
 #include "lib/calls/CallControlCodec.h"
 #include "lib/calls/CallSummaryLogic.h"
 #include "lib/calls/ICallSessionReader.h"

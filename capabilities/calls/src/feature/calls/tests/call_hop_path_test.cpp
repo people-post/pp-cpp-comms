@@ -20,7 +20,7 @@
 #include "core/crypto/CryptoConstants.h"
 #include "lib/calls/CallHopAttachLogic.h"
 #include "lib/calls/SoftMigrateLogic.h"
-#include "lib/conversation/testing/InMemoryConversationStore.h"
+#include "conversation/testing/InMemoryConversationStore.h"
 #include "core/people/ContactsStore.h"
 #include "common/runtime/AppRuntime.h"
 #include "common/live/MediaSessionsOwner.h"

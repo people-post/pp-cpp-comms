@@ -1,6 +1,6 @@
 #pragma once
 
-#include "common/thread/ThreadTypes.h"
+#include "conversation/types/ThreadTypes.h"
 #include "lib/calls/CallScreen.h"
 #include "lib/calls/CallTypes.h"
 #include "core/people/ContactTypes.h"

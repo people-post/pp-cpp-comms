@@ -3,9 +3,9 @@
 #include "common/Error.h"
 #include "common/Module.h"
 #include "lib/calls/CallTypes.h"
-#include "lib/pricing/IInitiationBillingBook.h"
+#include "pricing/IInitiationBillingBook.h"
 #include "core/people/types/ILocalAccount.h"
-#include "lib/pricing/PricingTypes.h"
+#include "pricing/PricingTypes.h"
 
 #include <cstdint>
 #include <string>

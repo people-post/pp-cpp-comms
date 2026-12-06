@@ -4,7 +4,7 @@
 #include "lib/calls/CallHopAttachLogic.h"
 #include "lib/calls/CallParticipantLiveness.h"
 #include "lib/live/LivePairPathLogic.h"
-#include "lib/pricing/InitiationPricing.h"
+#include "pricing/InitiationPricing.h"
 
 #include <span>
 

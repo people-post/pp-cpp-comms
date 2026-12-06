@@ -3,7 +3,7 @@
 #include "feature/calls/CallReads.h"
 
 #include "lib/calls/testing/FailingCallSessionStore.h"
-#include "lib/conversation/testing/InMemoryConversationStore.h"
+#include "conversation/testing/InMemoryConversationStore.h"
 
 #include <gtest/gtest.h>
 #include "common/PbrCompat.h"

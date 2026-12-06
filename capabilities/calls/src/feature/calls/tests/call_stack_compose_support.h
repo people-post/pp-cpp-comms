@@ -1,7 +1,7 @@
 #pragma once
 
 #include "lib/calls/testing/InMemoryCallStores.h"
-#include "common/chat/SystemControl.h"
+#include "delivery/types/SystemControl.h"
 
 // Shared fixture pieces for multi-CallStack compose tests (dual-stack 1:1, group SFU): one full
 // CallStack + CallUiBackend per participant over its own profile stores, with call-control
@@ -12,9 +12,9 @@
 
 #include "domain/transport/ILiveTransport.h"
 #include "lib/calls/CallTypes.h"
-#include "lib/delivery/OutboundMessage.h"
-#include "lib/conversation/testing/FakeLiveSessionConversation.h"
-#include "lib/conversation/testing/InMemoryConversationStore.h"
+#include "delivery/OutboundMessage.h"
+#include "conversation/testing/FakeLiveSessionConversation.h"
+#include "conversation/testing/InMemoryConversationStore.h"
 #include "core/people/ContactsStore.h"
 #include "core/people/IdentityStore.h"
 #include "core/crypto/CryptoConstants.h"
@@ -23,7 +23,7 @@
 #include "common/runtime/AppRuntime.h"
 #include "common/PbrCompat.h"
 #include "common/Utilities.h"
-#include "common/thread/ThreadRecordTypes.h"
+#include "conversation/types/ThreadRecordTypes.h"
 #include "feature/live/testing/InboundHelloFake.h"
 #include "common/MeshAlias.h"
 

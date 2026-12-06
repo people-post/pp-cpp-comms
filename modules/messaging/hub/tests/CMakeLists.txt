@@ -1,0 +1,4 @@
+pp_browser_add_feature_folder_tests(
+  pp_messaging_hub
+  pp_messaging_hub_test
+  LINK_LIBS pp_crypto pp_core_base pp_mesh_testing pp_core_net_testing pp_delivery_testing pp_conversation_testing pp_messaging_testing pp_core_people_testing pp_content_testing)

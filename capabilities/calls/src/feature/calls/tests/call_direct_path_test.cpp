@@ -19,7 +19,7 @@
 #include "lib/calls/ICallMediaKeyStore.h"
 #include "lib/calls/ICallSessionStore.h"
 #include "lib/calls/CallTypes.h"
-#include "lib/conversation/testing/InMemoryConversationStore.h"
+#include "conversation/testing/InMemoryConversationStore.h"
 #include "domain/transport/ILiveTransport.h"
 #include "core/crypto/CryptoConstants.h"
 #include "common/runtime/AppRuntime.h"
