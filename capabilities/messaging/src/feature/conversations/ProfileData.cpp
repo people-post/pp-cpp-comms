@@ -42,7 +42,6 @@ Roe<std::unique_ptr<ProfileData>> ProfileData::Open(const ProfileStorage& storag
   profile->content =
       std::make_shared<CasStore>(profile->data_dir, profile->profile_id, storage.open_content_index(profile->data_dir));
   profile->at_rest = std::move(opened_stores->at_rest);
-  profile->profile_db_path = std::move(opened_stores->profile_db_path);
   profile->message_store_bytes = std::move(opened_stores->message_store_bytes);
   profile->contacts = std::make_unique<ContactsStore>(profile->data_dir);
   profile->identity = std::make_unique<IdentityStore>(profile->data_dir, profile->profile_id);

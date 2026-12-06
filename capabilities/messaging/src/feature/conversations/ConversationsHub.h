@@ -346,7 +346,6 @@ public:
   SystemControlRegistry& SystemControls() { return system_controls_; }
   /** The group rosters (from stores open to hub teardown; null outside that). */
   IGroupRosterStore* GroupRosterOrNull() { return group_roster_; }
-  std::string ProfileDbPath() const { return profile_db_path_; }
   /** The profile's content store (private and public objects; Me → Storage), from Initialize to teardown. */
   std::shared_ptr<CasStore> Content() const { return content_; }
   const std::string& ProfileId() const { return profile_id_; }
@@ -992,7 +991,6 @@ private:
   /** The stores encrypted at rest (the profile's data key goes to them). */
   std::vector<IDekConsumer*> at_rest_;
   /** The profile's (copies: they stay after Shutdown, as they always did). */
-  std::string profile_db_path_;
   std::function<uint64_t()> message_store_bytes_;
   IGroupRosterStore* group_roster_ = nullptr;
   IThreadLocalPrefsStore* thread_prefs_ = nullptr;

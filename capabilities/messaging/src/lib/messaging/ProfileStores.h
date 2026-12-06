@@ -41,8 +41,6 @@ struct ProfileStores {
   std::unique_ptr<IPeerCardStore> peer_cards;
   /** The stores above that are encrypted at rest: the hub hands them the profile's data key. */
   std::vector<IDekConsumer*> at_rest;
-  /** The profile database, for the calls stack's stores (`OpenSqliteCallStores`). */
-  std::string profile_db_path;
   /** Bytes the message databases take on disk now (Me → Storage's "chats" share); none: not known. Blocking. */
   std::function<uint64_t()> message_store_bytes;
 };

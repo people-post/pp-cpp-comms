@@ -114,7 +114,6 @@ TEST_F(HubProfileLifetimeTest, TheHubBorrowsTheSessionsStoresAndFreesNoneOfThem)
   EXPECT_EQ(hub_->ProfileId(), data_dir_.filename().string());
   EXPECT_EQ(hub_->ProfileDataDir(), data_dir_.string());
   EXPECT_EQ(hub_->BackendDataDir(), data_dir_.string()); // no backend: the profile's folder
-  EXPECT_EQ(hub_->ProfileDbPath(), "in-memory");
 
   hub_->Shutdown();
   // The hub let go of every store of the profile; the session's are all still open, until it closes them.

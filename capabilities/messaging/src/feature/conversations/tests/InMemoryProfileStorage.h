@@ -34,7 +34,6 @@ inline Roe<ProfileStores> OpenInMemoryProfileStores(const std::string& /*profile
   stores.thread_prefs = std::make_unique<InMemoryThreadLocalPrefsStore>();
   stores.thread_mentions = std::make_unique<InMemoryThreadMentionsStore>();
   stores.peer_cards = std::make_unique<InMemoryPeerCardStore>();
-  stores.profile_db_path = "in-memory";
   stores.message_store_bytes = []() -> uint64_t { return 0; };
   return stores;
 }

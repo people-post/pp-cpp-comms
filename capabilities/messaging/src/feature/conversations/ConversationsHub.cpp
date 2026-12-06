@@ -554,7 +554,6 @@ Roe<void> ConversationsHub::Initialize(const HubSettings& settings, ProfileData&
   thread_mentions_ = profile.thread_mentions.get();
   content_ = profile.content;
   at_rest_ = profile.at_rest;
-  profile_db_path_ = profile.profile_db_path;
   message_store_bytes_ = profile.message_store_bytes;
   contacts_ = profile.contacts.get();
   identity_ = profile.identity.get();

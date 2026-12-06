@@ -204,7 +204,4 @@ Roe<ByteVector> LoadPendingAttachmentCiphertext(const std::string& profile_dir, 
 void RemovePendingAttachmentCiphertext(const std::string& profile_dir, const std::string& thread_id,
                                        const std::vector<uint8_t>& content_hash);
 
-/** Wipe downloaded attachment bytes for every thread and clear private CAS. */
-Roe<void> WipeAllAttachmentCaches(const std::string& profile_dir);
-
 } // namespace pbr

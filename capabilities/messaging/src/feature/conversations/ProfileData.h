@@ -79,7 +79,6 @@ struct ProfileData {
   std::shared_ptr<CasStore> content;
   /** The stores encrypted at rest (the profile's data key goes to them). */
   std::vector<IDekConsumer*> at_rest;
-  std::string profile_db_path;
   std::function<uint64_t()> message_store_bytes;
   std::unique_ptr<ContactsStore> contacts;
   std::unique_ptr<IdentityStore> identity;

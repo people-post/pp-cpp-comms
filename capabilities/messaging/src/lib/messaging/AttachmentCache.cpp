@@ -960,39 +960,4 @@ void RemovePendingAttachmentCiphertext(const std::string& profile_dir, const std
   std::filesystem::remove(path, ec);
 }
 
-Roe<void> WipeAllAttachmentCaches(const std::string& profile_dir) {
-  AttachmentPlaintextMemoryCache::Instance().Clear();
-  if (profile_dir.empty()) {
-    return Error("Attachment cache profile directory is required");
-  }
-  const auto threads_root = std::filesystem::path(ThreadsRoot(profile_dir));
-  std::error_code ec;
-  if (std::filesystem::exists(threads_root, ec)) {
-    for (const auto& entry : std::filesystem::directory_iterator(threads_root, ec)) {
-      if (ec) {
-        return Error("Failed to enumerate thread attachment caches");
-      }
-      if (!entry.is_directory(ec) || ec) {
-        ec.clear();
-        continue;
-      }
-      if (auto wiped = WipeThreadAttachmentBlobs(profile_dir, entry.path().filename().string()); !wiped) {
-        return wiped.error();
-      }
-    }
-  }
-  const auto private_cas = std::filesystem::path(profile_dir) / "cas" / "private";
-  if (std::filesystem::exists(private_cas, ec)) {
-    std::filesystem::remove_all(private_cas, ec);
-    if (ec) {
-      return Error("Failed to wipe private CAS blocks");
-    }
-  }
-  // P2: only private CAS objects exist from attachments; drop the index file.
-  for (const char* name : {"object_index.db", "object_index.db-wal", "object_index.db-shm"}) {
-    std::filesystem::remove(std::filesystem::path(profile_dir) / name, ec);
-  }
-  return {};
-}
-
 } // namespace pbr
