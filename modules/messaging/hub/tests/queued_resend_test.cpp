@@ -34,7 +34,7 @@
 #include "messaging/GroupE2ePayloadCodec.h"
 #include "messaging/RelayReceivePipeline.h"
 #include "conversation/testing/InMemoryGroupStores.h"
-#include "messaging/tests/TestAccount.h"
+#include "messaging/testing/TestAccount.h"
 
 #include <gtest/gtest.h>
 

@@ -22,7 +22,7 @@
 #include "messaging/RelayReceivePipeline.h"
 #include "messaging/EditMessage.h"
 #include "conversation/tests/GroupChangeTestKit.h"
-#include "messaging/tests/TestAccount.h"
+#include "messaging/testing/TestAccount.h"
 #include "core/crypto/AttachmentContentHash.h"
 #include "core/crypto/CryptoConstants.h"
 

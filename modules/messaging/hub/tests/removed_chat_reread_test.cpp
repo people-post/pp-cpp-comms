@@ -25,7 +25,7 @@
 #include "messaging/RelayReceivePipeline.h"
 #include "messaging/SentCopy.h"
 #include "conversation/testing/InMemoryGroupStores.h"
-#include "messaging/tests/TestAccount.h"
+#include "messaging/testing/TestAccount.h"
 #include "core/net/testing/MockOrgBackendClients.h"
 #include "core/people/ContactsStore.h"
 #include "core/people/IdentityStore.h"

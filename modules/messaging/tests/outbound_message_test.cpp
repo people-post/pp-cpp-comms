@@ -11,7 +11,7 @@
 #include "messaging/RelayReceivePipeline.h"
 #include "messaging/EditMessage.h"
 #include "conversation/testing/InMemoryConversationStore.h"
-#include "messaging/tests/TestAccount.h"
+#include "messaging/testing/TestAccount.h"
 #include "delivery/types/MessagingLimits.h"
 #include "delivery/types/RelayStreamKey.h"
 #include "core/people/types/DirectoryJson.h"

@@ -8,7 +8,7 @@
 #include "conversation/testing/InMemoryConversationStore.h"
 #include "conversation/testing/InMemoryGroupStores.h"
 #include "messaging/RelayReceivePipeline.h"
-#include "messaging/tests/TestAccount.h"
+#include "messaging/testing/TestAccount.h"
 
 #include <gtest/gtest.h>
 

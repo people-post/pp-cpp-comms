@@ -226,5 +226,39 @@ TEST_F(SessionThreadTest, AGroupsThreadOrNone) {
   EXPECT_FALSE(*none) << "no DM fallback for a group's session";
 }
 
+// Two threads carry the group's id: the session lands in the one the store files the group's messages in
+// (FindGroupThread: the group's target on the app's store), not in the one the thread list shows first.
+TEST_F(SessionThreadTest, AGroupsSessionLandsWhereTheStoreFilesTheGroup) {
+  class FilesInTheOlder : public InMemoryConversationStore {
+  public:
+    std::string filed;
+    Roe<std::optional<Thread>> FindGroupThread(const std::string& group_id) const override {
+      auto thread = GetThread(filed);
+      if (!thread || !*thread || (*thread)->group_id != group_id) {
+        return std::optional<Thread>();
+      }
+      return *thread;
+    }
+  } threads;
+  auto filed = threads.FindOrCreateGroupThread("group:1", "Group", {});
+  ASSERT_TRUE(filed);
+  threads.filed = filed->id;
+  Thread other;
+  other.id = "thread-group-1-other";
+  other.kind = ThreadKind::Group;
+  other.title = "Group";
+  other.group_id = "group:1";
+  other.updated_at = filed->updated_at + 60'000; // newer: listed first
+  ASSERT_TRUE(threads.UpsertThread(other));
+  auto listed = threads.ListThreads();
+  ASSERT_TRUE(listed && !listed->empty());
+  ASSERT_EQ(listed->front().id, other.id) << "the list shows the other thread first";
+
+  auto resolved = ResolveSessionThread(threads, contacts_, "account:bob", std::string("group:1"));
+  ASSERT_TRUE(resolved) << resolved.error().message;
+  ASSERT_TRUE(*resolved);
+  EXPECT_EQ(**resolved, filed->id);
+}
+
 } // namespace
 } // namespace pp::conversation

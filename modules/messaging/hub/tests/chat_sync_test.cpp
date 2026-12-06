@@ -17,7 +17,7 @@
 #include "messaging/hub/PeerDisplaySources.h"
 #include "conversation/testing/InMemoryGroupStores.h"
 #include "messaging/RelayReceivePipeline.h"
-#include "messaging/tests/TestAccount.h"
+#include "messaging/testing/TestAccount.h"
 #include "delivery/LocalKeysFromIdentity.h"
 
 #include <filesystem>

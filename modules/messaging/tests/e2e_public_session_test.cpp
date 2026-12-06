@@ -18,7 +18,7 @@
 #include "core/people/PeerSigningKeyStore.h"
 #include "core/people/CardKeys.h"
 #include "messaging/RelayReceivePipeline.h"
-#include "messaging/tests/TestAccount.h"
+#include "messaging/testing/TestAccount.h"
 #include "core/crypto/CryptoConstants.h"
 #include "core/crypto/CryptoUtil.h"
 #include "core/people/types/DirectoryJson.h"

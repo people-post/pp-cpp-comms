@@ -1,6 +1,6 @@
 #pragma once
 
-// Messaging's view of a test account (lib/people/tests/TestAccount.h): signing what its device sends and
+// Messaging's view of a test account (core/people/tests/TestAccount.h): signing what its device sends and
 // receiving as it.
 
 #include "delivery/EnvelopeSigner.h"

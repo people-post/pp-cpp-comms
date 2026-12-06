@@ -1,4 +1,5 @@
 #include "conversation/E2eIngestClassifier.h"
+#include "core/crypto/CryptoConstants.h"
 
 #include <gtest/gtest.h>
 #include "conversation/types/Names.h"
@@ -286,4 +287,22 @@ TEST(E2eIngestClassifierTest, AGapEndsWhenTheTailReachesTheHighestStoredSeq) {
   EXPECT_EQ(result.sync_state.contiguous_peer_seq, 7u);
   EXPECT_EQ(result.sync_state.loaded_max_seq, 7u);
   EXPECT_EQ(result.sync_state.phase, PeerSyncPhase::Ok);
+}
+
+TEST(E2eIngestClassifierTest, AnEpochAdvanceIsAcceptedForAPassiveAdopt) {
+  using namespace pp::conversation;
+
+  ReplayWindow replay_window(kReplayWindowSize);
+  IngestClassifierInput input;
+  input.sender_seq = 1;
+  input.session_epoch = 2;
+  input.message_id = "peer-msg";
+  input.sync_state = DefaultPeerSyncState();
+  input.chat_target_epoch = 1;
+  input.strict_mode = true;
+
+  const IngestClassifierResult result = E2eIngestClassifier::Classify(input, replay_window);
+  EXPECT_EQ(result.decision, IngestDecision::AcceptEpochAdvance);
+  EXPECT_TRUE(result.persist_message);
+  EXPECT_EQ(result.sync_state.contiguous_peer_seq, 1u);
 }
