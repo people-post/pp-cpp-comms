@@ -5,7 +5,7 @@
 #include "core/crypto/CryptoConstants.h"
 #include "lib/messaging/AttachmentCache.h"
 #include "delivery/ChatPayloadCodec.h"
-#include "lib/conversation/testing/InMemoryConversationStore.h"
+#include "conversation/testing/InMemoryConversationStore.h"
 #include "core/net/testing/MockOrgBackendClients.h"
 #include "core/people/ContactsStore.h"
 #include "common/Utilities.h"

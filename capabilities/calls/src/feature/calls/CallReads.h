@@ -2,8 +2,8 @@
 
 #include "common/Error.h"
 #include "core/people/types/ILocalAccount.h"
-#include "common/thread/ILiveSessionConversation.h"
-#include "common/thread/IThreadCatalog.h"
+#include "conversation/types/ILiveSessionConversation.h"
+#include "conversation/types/IThreadCatalog.h"
 #include "lib/calls/CallGuests.h"
 #include "lib/calls/CallTypes.h"
 #include "lib/calls/ICallSessionReader.h"

@@ -3,7 +3,7 @@
 #include "delivery/types/MessagingJson.h"
 #include "delivery/types/MessagingLimits.h"
 #include "delivery/RelayWirePayload.h"
-#include "lib/conversation/testing/InMemoryConversationStore.h"
+#include "conversation/testing/InMemoryConversationStore.h"
 #include "common/ValueJson.h"
 
 #include <filesystem>

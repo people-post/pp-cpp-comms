@@ -10,7 +10,7 @@
 #include "lib/messaging/AttachmentLimits.h"
 #include "lib/messaging/AttachmentSuppressionStore.h"
 #include "delivery/types/ChatPayloadTypes.h"
-#include "common/thread/IThreadStore.h"
+#include "conversation/types/IThreadStore.h"
 #include "core/net/OrgBackendClients.h"
 #include "core/people/ContactsStore.h"
 #include "core/people/IdentityStore.h"

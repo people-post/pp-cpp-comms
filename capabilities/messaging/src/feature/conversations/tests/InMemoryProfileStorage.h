@@ -1,10 +1,10 @@
 #pragma once
 
 #include "content/testing/InMemoryObjectIndex.h"
-#include "lib/conversation/testing/InMemoryConversationStore.h"
+#include "conversation/testing/InMemoryConversationStore.h"
 #include "delivery/testing/InMemoryDeliveryStores.h"
 #include "lib/messaging/ProfileStores.h"
-#include "lib/conversation/testing/InMemoryGroupStores.h"
+#include "conversation/testing/InMemoryGroupStores.h"
 #include "lib/messaging/testing/InMemoryMessagingStores.h"
 #include "core/people/testing/InMemoryPeerCards.h"
 

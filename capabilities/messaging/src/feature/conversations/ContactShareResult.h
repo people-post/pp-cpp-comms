@@ -2,7 +2,7 @@
 
 #include "common/Error.h"
 #include "common/PbrCompat.h"
-#include "common/thread/ThreadRecordTypes.h"
+#include "conversation/types/ThreadRecordTypes.h"
 
 namespace pbr {
 

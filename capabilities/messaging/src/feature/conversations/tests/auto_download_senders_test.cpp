@@ -3,13 +3,13 @@
 #include "feature/conversations/ConversationsHub.h"
 
 #include "common/Utilities.h"
-#include "common/thread/ThreadRecordTypes.h"
+#include "conversation/types/ThreadRecordTypes.h"
 #include "domain/attachments/AttachmentFetchWorkflow.h"
 #include "core/crypto/AttachmentContentHash.h"
 #include "core/crypto/CryptoConstants.h"
 #include "content/testing/InMemoryObjectIndex.h"
 #include "delivery/ChatPayloadCodec.h"
-#include "lib/conversation/testing/InMemoryConversationStore.h"
+#include "conversation/testing/InMemoryConversationStore.h"
 #include "core/people/ContactTypes.h"
 
 #include <algorithm>

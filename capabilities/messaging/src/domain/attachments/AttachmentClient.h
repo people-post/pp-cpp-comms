@@ -2,7 +2,7 @@
 
 #include "delivery/RelayClients.h"
 #include "delivery/types/ChatPayloadTypes.h"
-#include "common/thread/ThreadRecordTypes.h"
+#include "conversation/types/ThreadRecordTypes.h"
 #include "delivery/types/MessagingLimits.h"
 #include "domain/attachments/OutgoingAttachmentStore.h"
 #include "lib/messaging/AttachmentLimits.h"

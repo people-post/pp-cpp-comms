@@ -1,6 +1,6 @@
 #pragma once
 
-#include "common/thread/ThreadRecordTypes.h"
+#include "conversation/types/ThreadRecordTypes.h"
 #include "core/people/ContactTypes.h"
 #include "common/Value.h"
 

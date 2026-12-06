@@ -6,7 +6,7 @@
 #include "pricing/PricingTypes.h"
 #include "common/Error.h"
 #include "common/Module.h"
-#include "common/thread/ThreadRecordTypes.h"
+#include "conversation/types/ThreadRecordTypes.h"
 
 #include <cstdint>
 #include <deque>

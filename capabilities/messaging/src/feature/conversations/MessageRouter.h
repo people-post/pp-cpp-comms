@@ -1,7 +1,7 @@
 #pragma once
 
 #include "lib/messaging/AtAiParser.h"
-#include "common/thread/IThreadStore.h"
+#include "conversation/types/IThreadStore.h"
 #include "common/Module.h"
 #include "feature/conversations/AgentInboundPorts.h"
 #include "feature/conversations/InboxController.h"

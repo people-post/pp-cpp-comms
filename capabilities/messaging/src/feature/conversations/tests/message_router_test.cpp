@@ -1,7 +1,7 @@
 #include "feature/conversations/MessageRouter.h"
 
 #include "core/types/PlatformLimits.h"
-#include "common/thread/ThreadTypes.h"
+#include "conversation/types/ThreadTypes.h"
 #include "feature/conversations/SharedAiConsent.h"
 
 #include <gtest/gtest.h>

@@ -2,7 +2,7 @@
 // The same message id, its copy sealed again in the device pair as a first send seals it: the recipient keeps it once
 // (its receive pipeline drops an id it holds), and gets it when the first copy never arrived.
 #include "feature/conversations/QueuedResend.h"
-#include "feature/conversation/StrangerHold.h"
+#include "conversation/hub/StrangerHold.h"
 #include "delivery/DeliveryNotice.h"
 
 #include "common/runtime/AppRuntime.h"
@@ -12,7 +12,7 @@
 #include "feature/conversations/InboxController.h"
 #include "feature/conversations/MeshDeliveryOrchestrator.h"
 #include "feature/conversations/PeerDisplaySources.h"
-#include "lib/conversation/GroupRosterSync.h"
+#include "conversation/GroupRosterSync.h"
 #include "core/net/testing/MockOrgBackendClients.h"
 #include "core/people/ContactsStore.h"
 #include "core/people/IdentityStore.h"
@@ -28,12 +28,12 @@
 #include "core/crypto/CryptoConstants.h"
 #include "core/crypto/CryptoUtil.h"
 #include "delivery/OutboundMessage.h"
-#include "lib/conversation/testing/InMemoryConversationStore.h"
+#include "conversation/testing/InMemoryConversationStore.h"
 #include "core/people/CardKeys.h"
 #include "lib/messaging/CopyAsk.h"
 #include "lib/messaging/GroupE2ePayloadCodec.h"
 #include "lib/messaging/RelayReceivePipeline.h"
-#include "lib/conversation/testing/InMemoryGroupStores.h"
+#include "conversation/testing/InMemoryGroupStores.h"
 #include "lib/messaging/tests/TestAccount.h"
 
 #include <gtest/gtest.h>

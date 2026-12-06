@@ -4,9 +4,9 @@
 // 3d-5): a delete for everyone (retract) and an edit (DEV/PLAN-message-edit.md) applied to the rows they aim at, in
 // either order of arrival, and the cap on a message's reactions.
 
-#include "common/thread/IInboundRowSteps.h"
-#include "common/thread/IThreadStore.h"
-#include "common/thread/ThreadTypes.h"
+#include "conversation/types/IInboundRowSteps.h"
+#include "conversation/types/IThreadStore.h"
+#include "conversation/types/ThreadTypes.h"
 #include "common/Error.h"
 #include "common/Module.h"
 

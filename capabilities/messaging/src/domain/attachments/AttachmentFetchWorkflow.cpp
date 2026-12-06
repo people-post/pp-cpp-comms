@@ -17,7 +17,7 @@
 #include "lib/voice/AudioFileTags.h"
 #include "domain/attachments/AttachmentFetch.h"
 #include "common/runtime/AppRuntime.h"
-#include "common/thread/ThreadRecordTypes.h"
+#include "conversation/types/ThreadRecordTypes.h"
 #include "core/base/ImageMetadata.h"
 
 #include <sodium.h>

@@ -7,7 +7,7 @@
 #include "core/base/Metrics.h"
 #include "common/Utilities.h"
 #include "common/runtime/AppRuntime.h"
-#include "common/thread/ThreadRecordTypes.h"
+#include "conversation/types/ThreadRecordTypes.h"
 #include "core/crypto/AttachmentContentHash.h"
 #include "core/crypto/CryptoConstants.h"
 #include "core/sockets/testing/ScriptedHttpServer.h"

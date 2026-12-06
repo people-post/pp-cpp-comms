@@ -3,7 +3,7 @@
 #include "content/RelayFileTransfer.h"
 #include "delivery/RelayClients.h"
 #include "delivery/types/ChatPayloadTypes.h"
-#include "common/thread/IThreadCatalog.h"
+#include "conversation/types/IThreadCatalog.h"
 #include "core/net/OrgBackendClients.h"
 #include "core/people/ContactsStore.h"
 #include "core/people/IdentityStore.h"

@@ -5,7 +5,7 @@
 #include "common/Module.h"
 #include "core/people/ContactsStore.h"
 #include "core/people/IdentityStore.h"
-#include "common/thread/IThreadStore.h"
+#include "conversation/types/IThreadStore.h"
 #include "pricing/InitiationBillingStore.h"
 #include "core/payment/PaymentPromiseStore.h"
 #include "lib/messaging/CardAsk.h"
@@ -15,7 +15,7 @@
 #include "lib/messaging/IThreadMentionsStore.h"
 #include "lib/messaging/SentCopy.h"
 #include "delivery/DeliveryNotice.h"
-#include "lib/conversation/IGroupRosterStore.h"
+#include "conversation/IGroupRosterStore.h"
 #include "core/people/PeerKemKeyStore.h"
 #include "delivery/IPeerSessionStore.h"
 #include "core/people/PeerSigningKeyStore.h"
@@ -26,12 +26,12 @@
 #include "delivery/OutboundMessage.h"
 #include "delivery/AccountCardService.h"
 #include "core/people/DirectoryShadowCache.h"
-#include "lib/conversation/EpochBumpCoordinator.h"
+#include "conversation/EpochBumpCoordinator.h"
 #include "feature/conversations/InboxController.h"
 #include "feature/conversations/InboundThreadIndex.h"
 #include "delivery/types/IDirectMessageClient.h"
-#include "lib/conversation/PskSessionCoordinator.h"
-#include "lib/conversation/PublicPskLockCoordinator.h"
+#include "conversation/PskSessionCoordinator.h"
+#include "conversation/PublicPskLockCoordinator.h"
 #include "delivery/E2ePublicSessionLogic.h"
 #include "delivery/types/SystemControl.h"
 #include "delivery/IControlLaneSeenStore.h"
@@ -41,7 +41,7 @@
 #include "feature/conversations/PeerTransports.h"
 #include "feature/conversations/QueuedResend.h"
 #include "lib/messaging/RelayReceivePipeline.h"
-#include "lib/conversation/GroupInviteGate.h"
+#include "conversation/GroupInviteGate.h"
 #include "mesh/host/MeshPorts.h"
 #include "core/net/OrgBackendClients.h"
 #include "common/Utilities.h"
@@ -60,6 +60,10 @@
 #include "common/PbrCompat.h"
 #include "common/MeshAlias.h"
 
+namespace pp::conversation {
+class GroupMembershipWorkflow;
+} // namespace pp::conversation
+
 namespace pp::delivery {
 class IChatBlobPeerClient;
 class IChatHistoryPeerClient;
@@ -67,7 +71,6 @@ class IChatHistoryPeerClient;
 
 namespace pbr {
 
-class GroupMembershipWorkflow;
 class AttachmentFetchWorkflow;
 
 /** Product-facing path for chat header chrome (not dial/punch mechanics). */

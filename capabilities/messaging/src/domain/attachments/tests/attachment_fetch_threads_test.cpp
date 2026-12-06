@@ -3,7 +3,7 @@
 // no UI post on that thread. Before, the pump ran the server download inline and its progress posted to the UI
 // while the main thread waited for the io lock: a deadlock the iOS watchdog killed.
 #include "content/testing/InMemoryObjectIndex.h"
-#include "lib/conversation/testing/InMemoryConversationStore.h"
+#include "conversation/testing/InMemoryConversationStore.h"
 #include "domain/attachments/AttachmentContent.h"
 #include "domain/attachments/AttachmentFetch.h"
 #include "domain/attachments/AttachmentFetchWorkflow.h"

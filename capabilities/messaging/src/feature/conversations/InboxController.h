@@ -7,8 +7,8 @@
 #include "lib/messaging/IThreadMentionsStore.h"
 #include "core/people/ContactsStore.h"
 #include "lib/messaging/TranscriptAssembly.h"
-#include "common/thread/IThreadStore.h"
-#include "common/thread/ThreadTypes.h"
+#include "conversation/types/IThreadStore.h"
+#include "conversation/types/ThreadTypes.h"
 #include "core/people/DirectoryShadowCache.h"
 #include "domain/attachments/AttachmentFetchWorkflow.h"
 #include "feature/conversations/PeerDisplaySources.h"
@@ -21,9 +21,12 @@
 #include <vector>
 #include "common/PbrCompat.h"
 
+namespace pp::conversation {
+class GroupMembershipWorkflow;
+} // namespace pp::conversation
+
 namespace pbr {
 
-class GroupMembershipWorkflow;
 
 /** What a message's attachment card shows: its download state and the files on disk. */
 struct TranscriptAttachmentView {

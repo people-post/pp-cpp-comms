@@ -5,7 +5,7 @@
 #include "core/crypto/CryptoConstants.h"
 #include "core/crypto/CryptoUtil.h"
 #include "delivery/E2eRelayPayloadCodec.h"
-#include "lib/conversation/testing/InMemoryConversationStore.h"
+#include "conversation/testing/InMemoryConversationStore.h"
 #include "mesh/testing/mesh_test_harness.h"
 #include "core/people/IdentityStore.h"
 

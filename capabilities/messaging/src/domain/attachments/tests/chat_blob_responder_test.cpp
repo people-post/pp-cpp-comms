@@ -12,7 +12,7 @@
 #include "common/ValueJson.h"
 #include "delivery/ChatPayloadCodec.h"
 #include "delivery/ChatPayloadValidator.h"
-#include "lib/conversation/testing/InMemoryConversationStore.h"
+#include "conversation/testing/InMemoryConversationStore.h"
 #include "core/people/IdentityStore.h"
 #include "delivery/PeerRequestAuth.h"
 #include "core/people/PeerSigningKeyStore.h"

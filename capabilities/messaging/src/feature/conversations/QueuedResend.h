@@ -1,6 +1,6 @@
 #pragma once
 
-#include "common/thread/IThreadStore.h"
+#include "conversation/types/IThreadStore.h"
 
 #include <cstdint>
 #include <functional>

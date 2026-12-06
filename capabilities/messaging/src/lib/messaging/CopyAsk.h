@@ -1,7 +1,7 @@
 #pragma once
 
 #include "delivery/types/SystemControl.h"
-#include "common/thread/ThreadRecordTypes.h"
+#include "conversation/types/ThreadRecordTypes.h"
 
 #include "common/Error.h"
 #include "delivery/SendRelayOptions.h"

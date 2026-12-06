@@ -1,7 +1,7 @@
 #include "lib/messaging/ChatBlobResponder.h"
 
 #include "content/AttachmentContentCipher.h"
-#include "lib/conversation/PeerDirectRequestChat.h"
+#include "conversation/PeerDirectRequestChat.h"
 #include "core/crypto/AttachmentContentHash.h"
 #include "core/crypto/CryptoUtil.h"
 #include "lib/messaging/AttachmentCache.h"

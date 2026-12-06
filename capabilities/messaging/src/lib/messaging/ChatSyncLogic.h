@@ -2,7 +2,7 @@
 
 #include "delivery/types/ChatHistoryTypes.h"
 #include "delivery/types/SyncStateTypes.h"
-#include "common/thread/ThreadTypes.h"
+#include "conversation/types/ThreadTypes.h"
 
 #include <cstddef>
 #include <cstdint>

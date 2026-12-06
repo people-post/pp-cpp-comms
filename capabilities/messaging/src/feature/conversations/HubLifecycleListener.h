@@ -3,7 +3,7 @@
 #include "feature/conversations/HubPolicyPrefs.h"
 #include "core/types/NetworkChange.h"
 #include "common/Error.h"
-#include "lib/conversation/IGroupRosterStore.h"
+#include "conversation/IGroupRosterStore.h"
 
 #include <functional>
 #include "common/PbrCompat.h"

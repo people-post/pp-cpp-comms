@@ -9,7 +9,7 @@
 #include "common/Utilities.h"
 #include "delivery/types/MessagingLimits.h"
 #include "common/runtime/AppRuntime.h"
-#include "common/thread/ThreadRecordTypes.h"
+#include "conversation/types/ThreadRecordTypes.h"
 #include "core/crypto/CryptoConstants.h"
 #include "core/sockets/testing/ScriptedHttpServer.h"
 #include "content/LargeTransferLane.h"

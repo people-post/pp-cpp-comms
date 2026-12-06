@@ -1,6 +1,6 @@
 #pragma once
 
-#include "common/thread/ILiveSessionConversation.h"
+#include "conversation/types/ILiveSessionConversation.h"
 #include "lib/calls/CallTypes.h"
 
 #include <functional>

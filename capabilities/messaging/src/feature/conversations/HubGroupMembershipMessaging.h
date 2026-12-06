@@ -1,6 +1,6 @@
 #pragma once
 
-#include "feature/conversation/IGroupMembershipMessaging.h"
+#include "conversation/hub/IGroupMembershipMessaging.h"
 #include "feature/conversations/MeshDeliveryOrchestrator.h"
 
 #include "common/PbrCompat.h"

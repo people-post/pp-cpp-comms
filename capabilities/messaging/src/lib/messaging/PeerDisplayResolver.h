@@ -1,6 +1,6 @@
 #pragma once
 
-#include "common/thread/ThreadTypes.h"
+#include "conversation/types/ThreadTypes.h"
 #include "core/people/ContactsStore.h"
 #include "core/people/PeerDisplayLabel.h"
 #include "common/MeshAlias.h"

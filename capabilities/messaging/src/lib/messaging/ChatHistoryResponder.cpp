@@ -1,6 +1,6 @@
 #include "lib/messaging/ChatHistoryResponder.h"
 
-#include "lib/conversation/PeerDirectRequestChat.h"
+#include "conversation/PeerDirectRequestChat.h"
 #include "delivery/PeerRequestAuth.h"
 
 #include "delivery/ChatPayloadCodec.h"

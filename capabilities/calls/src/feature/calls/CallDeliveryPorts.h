@@ -3,7 +3,7 @@
 #include "delivery/SendRelayOptions.h"
 #include "delivery/ControlSend.h"
 #include "core/crypto/CryptoTypes.h"
-#include "common/thread/ThreadTypes.h"
+#include "conversation/types/ThreadTypes.h"
 #include "common/Error.h"
 
 #include <functional>

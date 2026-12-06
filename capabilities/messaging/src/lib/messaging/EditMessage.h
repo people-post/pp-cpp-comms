@@ -3,9 +3,9 @@
 #include "common/Error.h"
 #include "delivery/types/MessagingLimits.h"
 #include "delivery/SendRelayOptions.h"
-#include "common/thread/IThreadStore.h"
-#include "common/thread/IThreadTranscript.h"
-#include "common/thread/ThreadRecordTypes.h"
+#include "conversation/types/IThreadStore.h"
+#include "conversation/types/IThreadTranscript.h"
+#include "conversation/types/ThreadRecordTypes.h"
 
 #include <cstddef>
 #include <cstdint>

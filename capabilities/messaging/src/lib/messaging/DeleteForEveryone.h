@@ -1,6 +1,6 @@
 #pragma once
 
-#include "common/thread/ThreadRecordTypes.h"
+#include "conversation/types/ThreadRecordTypes.h"
 
 namespace pbr {
 

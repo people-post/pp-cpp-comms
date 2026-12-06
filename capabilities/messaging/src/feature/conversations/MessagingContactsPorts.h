@@ -2,7 +2,7 @@
 
 #include "core/people/PeerSigningKeyStore.h"
 #include "delivery/types/ChatPayloadTypes.h"
-#include "common/thread/ThreadTypes.h"
+#include "conversation/types/ThreadTypes.h"
 #include "core/net/OrgBackendClients.h"
 #include "core/people/ContactTypes.h"
 #include "common/Error.h"

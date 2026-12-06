@@ -4,7 +4,7 @@
 #include "feature/conversations/InboxController.h"
 #include "domain/attachments/AttachmentFetchWorkflow.h"
 #include "lib/messaging/ChatSyncLogic.h"
-#include "lib/conversation/ThreadTimelineIngest.h"
+#include "conversation/ThreadTimelineIngest.h"
 #include "delivery/ChatPayloadCodec.h"
 #include "delivery/types/MessagingJson.h"
 #include "core/people/types/DirectoryJson.h"

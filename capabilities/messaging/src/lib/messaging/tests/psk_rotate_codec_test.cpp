@@ -1,6 +1,6 @@
 #include "core/crypto/CryptoTypes.h"
 #include "delivery/PskRotateCodec.h"
-#include "common/thread/ThreadTypes.h"
+#include "conversation/types/ThreadTypes.h"
 #include "common/ValueJson.h"
 
 #include <gtest/gtest.h>

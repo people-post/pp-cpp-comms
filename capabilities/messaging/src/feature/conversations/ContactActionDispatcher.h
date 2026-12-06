@@ -2,7 +2,7 @@
 
 #include "common/Module.h"
 #include "feature/conversations/ActionNotice.h"
-#include "common/thread/IThreadStore.h"
+#include "conversation/types/IThreadStore.h"
 #include "core/people/ContactsStore.h"
 #include "core/people/IdentityStore.h"
 #include "feature/conversations/InboxController.h"
@@ -17,9 +17,12 @@
 #include "common/PbrCompat.h"
 #include "common/MeshAlias.h"
 
+namespace pp::conversation {
+class GroupMembershipWorkflow;
+} // namespace pp::conversation
+
 namespace pbr {
 
-class GroupMembershipWorkflow;
 
 /**
  * The account an action must look up in the directory before it runs: `add_contact`, and

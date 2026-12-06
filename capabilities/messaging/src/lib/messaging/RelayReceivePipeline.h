@@ -7,10 +7,10 @@
 
 #include "delivery/types/SystemControl.h"
 #include "core/people/types/IContactTrustAccess.h"
-#include "common/thread/IThreadStore.h"
-#include "common/thread/ThreadTypes.h"
-#include "lib/conversation/IGroupRosterStore.h"
-#include "lib/conversation/ThreadReceivePipeline.h"
+#include "conversation/types/IThreadStore.h"
+#include "conversation/types/ThreadTypes.h"
+#include "conversation/IGroupRosterStore.h"
+#include "conversation/ThreadReceivePipeline.h"
 #include "delivery/IPeerSessionStore.h"
 #include "delivery/InboundSender.h"
 #include "delivery/LocalKeys.h"
@@ -26,6 +26,10 @@
 #include <vector>
 #include "common/PbrCompat.h"
 
+namespace pp::conversation {
+class GroupInviteGate;
+} // namespace pp::conversation
+
 namespace pp::delivery {
 class IControlLaneSeenStore;
 } // namespace pp::delivery
@@ -33,7 +37,6 @@ class IControlLaneSeenStore;
 namespace pbr {
 
 
-class GroupInviteGate;
 
 /**
  * How an envelope went: the thread steps' part (ThreadReceiveOutcome, with the membership step's MembershipOutcome:

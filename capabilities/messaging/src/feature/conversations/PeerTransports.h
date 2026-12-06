@@ -3,7 +3,7 @@
 #include "domain/attachments/AmpChatBlobTransport.h"
 #include "content/CasStore.h"
 #include "common/Module.h"
-#include "common/thread/IThreadStore.h"
+#include "conversation/types/IThreadStore.h"
 #include "delivery/IPeerSessionStore.h"
 #include "core/people/PeerSigningKeyStore.h"
 #include "core/people/IdentityStore.h"

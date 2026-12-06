@@ -16,7 +16,7 @@
 #include "core/error/AppError.h"
 #include "content/AttachmentContentCipher.h"
 #include "delivery/ChatPayloadCodec.h"
-#include "lib/conversation/testing/InMemoryConversationStore.h"
+#include "conversation/testing/InMemoryConversationStore.h"
 #include "lib/messaging/AttachmentSuppressionStore.h"
 #include "lib/messaging/ChatAttachmentPrepare.h"
 #include "lib/messaging/AttachmentLimits.h"

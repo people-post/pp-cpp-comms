@@ -9,7 +9,7 @@
 #include "core/base/testing/TeardownLikeTheApp.h"
 #include "core/crypto/CryptoConstants.h"
 #include "delivery/ChatPayloadCodec.h"
-#include "lib/conversation/testing/InMemoryConversationStore.h"
+#include "conversation/testing/InMemoryConversationStore.h"
 #include "lib/messaging/AiImageRef.h"
 #include "lib/messaging/AttachmentCache.h"
 #include "lib/messaging/AttachmentPlatform.h"

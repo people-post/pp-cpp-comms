@@ -4,7 +4,7 @@
 #include "core/crypto/CryptoConstants.h"
 #include "core/crypto/HybridKem.h"
 #include "core/crypto/CryptoUtil.h"
-#include "lib/conversation/testing/InMemoryConversationStore.h"
+#include "conversation/testing/InMemoryConversationStore.h"
 #include "common/Utilities.h"
 
 #include <algorithm>

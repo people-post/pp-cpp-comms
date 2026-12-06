@@ -1,8 +1,8 @@
 #pragma once
 
 #include "delivery/RelayClients.h"
-#include "common/thread/IThreadStore.h"
-#include "common/thread/ThreadTypes.h"
+#include "conversation/types/IThreadStore.h"
+#include "conversation/types/ThreadTypes.h"
 #include "core/net/OrgBackendClients.h"
 #include "core/people/IdentityStore.h"
 #include "lib/messaging/RelayReceivePipeline.h"

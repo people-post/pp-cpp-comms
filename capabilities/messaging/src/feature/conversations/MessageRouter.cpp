@@ -2,11 +2,11 @@
 
 #include "lib/messaging/AtAiParser.h"
 #include "core/types/PlatformLimits.h"
-#include "common/thread/IThreadStore.h"
+#include "conversation/types/IThreadStore.h"
 #include "delivery/SendRelayOptions.h"
 #include "common/Utilities.h"
 #include "common/ValueJson.h"
-#include "common/thread/ThreadTypes.h"
+#include "conversation/types/ThreadTypes.h"
 #include "common/PbrCompat.h"
 
 namespace pbr {

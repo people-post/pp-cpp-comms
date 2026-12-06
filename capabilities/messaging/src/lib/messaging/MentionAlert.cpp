@@ -1,7 +1,7 @@
 #include "lib/messaging/MentionAlert.h"
 
 #include "delivery/TextSpans.h"
-#include "lib/conversation/GroupPermissions.h"
+#include "conversation/GroupPermissions.h"
 
 #include <algorithm>
 #include "common/PbrCompat.h"

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "delivery/types/SystemControl.h"
-#include "common/thread/ThreadTypes.h"
+#include "conversation/types/ThreadTypes.h"
 
 #include <cstddef>
 #include <optional>

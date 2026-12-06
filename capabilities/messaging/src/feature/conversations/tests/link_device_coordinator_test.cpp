@@ -1,7 +1,7 @@
 #include "core/crypto/CryptoConstants.h"
 #include "core/crypto/CryptoUtil.h"
 #include "core/crypto/DataKeyVault.h"
-#include "lib/conversation/testing/InMemoryConversationStore.h"
+#include "conversation/testing/InMemoryConversationStore.h"
 #include "core/people/IdentityStore.h"
 #include "core/people/LinkDeviceCoordinator.h"
 #include "core/people/LinkOffer.h"

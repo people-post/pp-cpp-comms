@@ -1,7 +1,7 @@
 #include "feature/calls/CallReads.h"
 
 #include "common/Utilities.h"
-#include "common/thread/ThreadRecordTypes.h"
+#include "conversation/types/ThreadRecordTypes.h"
 #include "lib/calls/CallSessionLogic.h"
 #include "lib/calls/CallSessionQueries.h"
 #include "common/PbrCompat.h"

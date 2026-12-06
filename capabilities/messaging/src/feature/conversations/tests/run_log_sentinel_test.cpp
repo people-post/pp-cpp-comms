@@ -9,7 +9,7 @@
 #include "feature/conversations/InboxController.h"
 #include "feature/conversations/PeerDisplaySources.h"
 #include "delivery/ChatPayloadCodec.h"
-#include "lib/conversation/testing/InMemoryConversationStore.h"
+#include "conversation/testing/InMemoryConversationStore.h"
 #include "core/net/testing/MockOrgBackendClients.h"
 #include "core/people/ContactsStore.h"
 #include "common/Utilities.h"

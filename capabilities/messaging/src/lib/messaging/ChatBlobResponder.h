@@ -1,8 +1,8 @@
 #pragma once
 
 #include "core/crypto/CryptoTypes.h"
-#include "common/thread/IThreadStore.h"
-#include "common/thread/ThreadTypes.h"
+#include "conversation/types/IThreadStore.h"
+#include "conversation/types/ThreadTypes.h"
 
 #include "common/Error.h"
 

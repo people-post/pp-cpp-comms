@@ -1,7 +1,7 @@
 #pragma once
 
 #include "common/Error.h"
-#include "common/thread/ThreadRecordTypes.h"
+#include "conversation/types/ThreadRecordTypes.h"
 #include "lib/live/LiveMobility.h"
 #include "feature/calls/CallSessionEvents.h"
 

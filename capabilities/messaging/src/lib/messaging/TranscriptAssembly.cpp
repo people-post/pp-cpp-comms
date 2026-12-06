@@ -3,7 +3,7 @@
 #include "lib/messaging/AtAiParser.h"
 #include "delivery/ChatPayloadCodec.h"
 #include "delivery/DeliveryNotice.h"
-#include "lib/conversation/GroupMembershipCodec.h"
+#include "conversation/GroupMembershipCodec.h"
 #include "lib/messaging/QuoteReply.h"
 #include "delivery/ReactionTypes.h"
 

@@ -1,7 +1,7 @@
 #include "delivery/types/MessagingJson.h"
 #include "delivery/EnvelopeSigner.h"
 #include "delivery/RelayWirePayload.h"
-#include "lib/conversation/testing/InMemoryConversationStore.h"
+#include "conversation/testing/InMemoryConversationStore.h"
 #include "delivery/testing/TypedBlobFakes.h"
 #include "core/crypto/CryptoUtil.h"
 

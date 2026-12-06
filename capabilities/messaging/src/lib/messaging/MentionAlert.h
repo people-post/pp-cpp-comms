@@ -1,7 +1,7 @@
 #pragma once
 
-#include "lib/conversation/IGroupRosterStore.h"
-#include "common/thread/ThreadTypes.h"
+#include "conversation/IGroupRosterStore.h"
+#include "conversation/types/ThreadTypes.h"
 
 #include <cstdint>
 #include <string>

@@ -1,10 +1,10 @@
 #pragma once
 
 #include "delivery/E2ePublicSessionLogic.h"
-#include "lib/conversation/GroupCopyState.h"
-#include "lib/conversation/GroupTypes.h"
-#include "lib/conversation/IGroupCopyReader.h"
-#include "common/thread/ThreadTypes.h"
+#include "conversation/GroupCopyState.h"
+#include "conversation/GroupTypes.h"
+#include "conversation/IGroupCopyReader.h"
+#include "conversation/types/ThreadTypes.h"
 #include "core/crypto/CryptoTypes.h"
 #include "delivery/IPeerSessionStore.h"
 

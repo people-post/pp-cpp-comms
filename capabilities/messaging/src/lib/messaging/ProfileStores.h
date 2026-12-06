@@ -1,12 +1,12 @@
 #pragma once
 
-#include "common/thread/IThreadStore.h"
+#include "conversation/types/IThreadStore.h"
 #include "core/crypto/IDekConsumer.h"
 #include "delivery/IControlLaneSeenStore.h"
 #include "delivery/IPeerSessionStore.h"
 #include "delivery/IRelayGrantStore.h"
-#include "lib/conversation/IGroupInviteLinkStore.h"
-#include "lib/conversation/IGroupRosterStore.h"
+#include "conversation/IGroupInviteLinkStore.h"
+#include "conversation/IGroupRosterStore.h"
 #include "lib/messaging/IThreadLocalPrefsStore.h"
 #include "lib/messaging/IThreadMentionsStore.h"
 #include "core/people/PeerCards.h"
