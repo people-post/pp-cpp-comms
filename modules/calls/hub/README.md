@@ -2,8 +2,8 @@
 
 **Intent:** call **session** orchestration (ring / accept / topology / media bridge).
 
-See [F004](../../../../projects/feature-layer-reorg/DECISIONS.md#f004--calls-home-nested-band-first-then-top-level)
-and [F007](../../../../projects/feature-layer-reorg/DECISIONS.md#f007--vocabulary--end-state-feature-names).
+See [F004](https://github.com/people-post/pp-dude/blob/main/projects/feature-layer-reorg/DECISIONS.md#f004--calls-home-nested-band-first-then-top-level)
+and [F007](https://github.com/people-post/pp-dude/blob/main/projects/feature-layer-reorg/DECISIONS.md#f007--vocabulary--end-state-feature-names).
 
 Built as `pp_feature_calls`. Calls and conversations do not include each other: `feature/product`
 (`CallsParticipant`) owns the `CallStack` and runs it as a `SessionParticipant` of the profile session (`ProductStack`), at the points the hub reports to it. Delivery goes

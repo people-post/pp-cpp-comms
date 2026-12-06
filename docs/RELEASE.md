@@ -1,5 +1,7 @@
 # Releasing pp-cpp-comms
 
+<!-- Moved from pp-dude's docs/RELEASE.md with the comms modules (capability-repos CR030), 2026-12-06; earlier history is pp-dude's. -->
+
 A library: it releases tags, nothing else. Every PR lands on `main` ([build CI](../.github/workflows/build.yml));
 once main's build has passed, a release is a tag on it:
 

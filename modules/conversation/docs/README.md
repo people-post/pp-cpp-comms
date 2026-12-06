@@ -1,19 +1,19 @@
 # conversation — capability docs
 
-The audience layer messaging and calls share ([CR029](../../../projects/capability-repos/DECISIONS.md#cr029--two-axes-audience-layers-and-planes-below-thin-products)
+The audience layer messaging and calls share ([CR029](https://github.com/people-post/pp-dude/blob/main/projects/capability-repos/DECISIONS.md#cr029--two-axes-audience-layers-and-planes-below-thin-products)
 move 3): the conversation a message or a call belongs to, its timeline, its members, its keys and who may enter it. Step 3a brought the thread model and its store ports: the thread (`Thread`, `ThreadKind`), the
 catalog (`IThreadCatalog`: a direct thread per communicating identity and channel, a group's thread), the transcript
 (`IThreadTranscript`: the rows, their pages and context, removed ids), the thread's memory (`IThreadMemory`,
 `ConversationSummary`), its sync (`IThreadSync`: the peer's numbering and receive state, the epoch moves, the durable
 outbox) and the full seam (`IThreadStore`); Thread's JSON (`ThreadJson`) and the integrity check on the sync state
 (`E2eIntegrityUtil`). The app's storage implements the ports in SQLite
-([CR024](../../../projects/capability-repos/DECISIONS.md#cr024--capabilities-own-ideas-the-app-owns-the-database));
+([CR024](https://github.com/people-post/pp-dude/blob/main/projects/capability-repos/DECISIONS.md#cr024--capabilities-own-ideas-the-app-owns-the-database));
 the conversation keeps a store in memory for tests (`InMemoryConversationStore`: the threads and the peer sessions over
 shared rows, as SQLite's `chat_targets` keeps a direct thread and its account-level session on one row).
 
 Step 3b brought the groups' membership, from messaging. Its lib (`lib/conversation`, `pp_lib_conversation`): the
 group's model and its store ports (`GroupTypes`; `IGroupRosterStore`, `IGroupInviteLinkStore`, which the app's SQLite
-stores implement), the owner-signed roster ([G006](../../../projects/group-chat/DECISIONS.md#g006--membership-authority-vs-message-sync), G012:
+stores implement), the owner-signed roster ([G006](https://github.com/people-post/pp-dude/blob/main/projects/group-chat/DECISIONS.md#g006--membership-authority-vs-message-sync), G012:
 `GroupRosterStatement`) and the changes members sign on it (G018: `GroupChange`, the roster they make,
 `GroupRosterRules`), the member check and catch-up (G013: `GroupRosterSync`, `GroupRosterSyncCodec`,
 `GroupRosterSyncFamily` on the control lane; `GroupCopyState`, what a group copy says of its sender's roster), roles
@@ -33,9 +33,9 @@ pairwise copies (`GroupE2ePayloadCodec`, G008, G011) and mentions; the receive p
 
 Step 3c brought the thread-bound key state and admission. The keys (`lib/conversation`), on delivery's pairwise
 sessions: a private chat's PSK generated, imported, verified, rotated and its bundle exported
-([E011](../../../projects/e2e-message-crypto/DECISIONS.md#e011--psk-establishment-ux-private-manual-public-automated-e021), E020:
+([E011](https://github.com/people-post/pp-dude/blob/main/projects/e2e-message-crypto/DECISIONS.md#e011--psk-establishment-ux-private-manual-public-automated-e021), E020:
 `PskSessionCoordinator`, from delivery), a public 1:1 chat's device lock and auto-rekey
-([E027](../../../projects/e2e-message-crypto/DECISIONS.md#e027--public-11-device-lock-rekey-auto-rotate_psk-only-when-both-sides-are-device-bound):
+([E027](https://github.com/people-post/pp-dude/blob/main/projects/e2e-message-crypto/DECISIONS.md#e027--public-11-device-lock-rekey-auto-rotate_psk-only-when-both-sides-are-device-bound):
 `PublicPskLockCoordinator`, from delivery), the epoch-only bump of Start new secure chat and the compromised chat's
 pause (D014, D038: `EpochBumpCoordinator`, from messaging). They work on the thread's key state through
 `IThreadKeyState` (`common/thread`): the session the thread is under (`GetThreadChatTarget`, `ThreadChatTarget`) and
@@ -101,26 +101,23 @@ attachment this device sent there is ever served (`SentAttachmentInThread`). Ser
 cache, the cipher, the receiver's push gate, and history sync itself.
 
 The chat-storage decisions it carries: a direct thread per communicating identity and channel
-([D004](../../../projects/chat-storage-and-memory/DECISIONS.md#d004--separate-threads-per-communicating-identity-and-channel),
-[D079](../../../projects/chat-storage-and-memory/DECISIONS.md#d079--local-contact-vs-communicating-identity-identity-keyed-chattargetkey)),
+([D004](https://github.com/people-post/pp-dude/blob/main/projects/chat-storage-and-memory/DECISIONS.md#d004--separate-threads-per-communicating-identity-and-channel),
+[D079](https://github.com/people-post/pp-dude/blob/main/projects/chat-storage-and-memory/DECISIONS.md#d079--local-contact-vs-communicating-identity-identity-keyed-chattargetkey)),
 thread ids local to each device, the wire routing by the peer's session
-([D056](../../../projects/chat-storage-and-memory/DECISIONS.md#d056--local-thread_id-wire-routes-via-chattargetkey)),
-the chat tiers ([D089](../../../projects/chat-storage-and-memory/DECISIONS.md#d089--three-chat-tiers-both-direct-tiers-e2e-e021):
+([D056](https://github.com/people-post/pp-dude/blob/main/projects/chat-storage-and-memory/DECISIONS.md#d056--local-thread_id-wire-routes-via-chattargetkey)),
+the chat tiers ([D089](https://github.com/people-post/pp-dude/blob/main/projects/chat-storage-and-memory/DECISIONS.md#d089--three-chat-tiers-both-direct-tiers-e2e-e021):
 the tier itself, `ThreadChannel`, is a wire value and delivery's), and the durable outbox kept from the thread store
-([D017](../../../projects/chat-storage-and-memory/DECISIONS.md#d017--durable-outbox-from-thread-store)).
+([D017](https://github.com/people-post/pp-dude/blob/main/projects/chat-storage-and-memory/DECISIONS.md#d017--durable-outbox-from-thread-store)).
 
 **Paths** (`modules/conversation/`, included as `"conversation/…"`, namespace `pp::conversation`; capability-repos CR030, cpp-source-layout CS006): [`conversation/`](../) — the thread logic, membership, keys and the receive pipeline's steps; [`types/`](../types/) — the thread model and its store ports; [`hub/`](../hub/) — the membership workflows, relay grants' peers and the stranger hold.
-(`pp_conversation_common`), [`src/lib/conversation/`](../src/lib/conversation/) (membership, the thread-bound
-keys, the receive's thread steps (the ingest classifier, the membership step, the timeline step, the direct and group bodies), a live session's conversation reads, a peer-direct request's chat, `pp_lib_conversation`; its stores in memory, `pp_lib_conversation_testing`, tests only),
-[`src/feature/conversation/`](../src/feature/conversation/) (the membership workflows, their follow-up after a received control, and admission, `pp_feature_conversation`). Its targets are in [`CMakeLists.txt`](../CMakeLists.txt) and its folders';
-its tests carry the CTest label `capability:conversation`.
+Its targets are in [`CMakeLists.txt`](../CMakeLists.txt); its tests carry the CTest label `capability:conversation`.
 
-**Below it:** delivery, pricing, content, net, people and the base ([capability-repos DESIGN § Target](../../../projects/capability-repos/DESIGN.md#target),
-[SRC_LAYOUT § Capabilities (across layers)](../../../docs/architecture/SRC_LAYOUT.md#capabilities-across-layers)). Delivery
+**Below it:** delivery, pricing, content, net, people and the base ([capability-repos DESIGN § Target](https://github.com/people-post/pp-dude/blob/main/projects/capability-repos/DESIGN.md#target),
+[SRC_LAYOUT § Capabilities (across layers)](https://github.com/people-post/pp-dude/blob/main/docs/architecture/SRC_LAYOUT.md#capabilities-across-layers)). Delivery
 keeps what it carries and puts on the wire — the message row (`ThreadMessage`, its delivery state and transport), a
 direct chat's target (`DirectChatTarget`), the tiers, the peer-direct history and blob requests, the receive
 watermarks (`common/chat/`) — and keeps the pairwise sessions, device pairs included (multi-device
-[M024](../../../projects/multi-device-account/DECISIONS.md#m024--the-control-lane-goes-per-device-a-calls-media-key-rides-the-copy): the control lane uses them). It reaches the threads
+[M024](https://github.com/people-post/pp-dude/blob/main/projects/multi-device-account/DECISIONS.md#m024--the-control-lane-goes-per-device-a-calls-media-key-rides-the-copy): the control lane uses them). It reaches the threads
 through two narrow ports of its own that the conversation's ports extend: `IMessageRows` (a send's row, its outcome's
 mark, the reaction cap; `IThreadTranscript` extends it) and `IChatTargets` (a send's numbering: the sender seq and
 the session epoch; `IThreadKeyState` extends it). Messaging and calls build on it (broadcast through calls); it uses no messaging, calls or
@@ -131,16 +128,16 @@ routing, its control lane and a newer app's envelopes (messaging's `RelayReceive
 
 ## Docs about it
 
-- Contracts: [WIRE_SCHEMAS](../../../docs/contracts/WIRE_SCHEMAS.md) (the membership controls, the owner-signed roster, the member check, invites and links)
+- Contracts: [WIRE_SCHEMAS](https://github.com/people-post/pp-dude/blob/main/docs/contracts/WIRE_SCHEMAS.md) (the membership controls, the owner-signed roster, the member check, invites and links)
 - Vectors: pp-specs `vectors/group_roster_vectors.json` (at the tag `cmake/PpPins.cmake` pins; [pp-specs](https://github.com/people-post/pp-specs/blob/main/vectors/README.md))
-- Projects: [chat-storage-and-memory](../../../projects/chat-storage-and-memory/), [group-chat](../../../projects/group-chat/) (its decisions G004–G023), [e2e-message-crypto](../../../projects/e2e-message-crypto/) (the thread-bound keys), [multi-relay](../../../projects/multi-relay/) (relay grants), [capability-repos](../../../projects/capability-repos/)
-- Decisions: [CR029](../../../projects/capability-repos/DECISIONS.md#cr029--two-axes-audience-layers-and-planes-below-thin-products) (move 3: its own capability),
-  [CR020](../../../projects/capability-repos/DECISIONS.md#cr020--secure-delivery-below-messaging-and-realtime) (delivery below it, amended by move 3),
-  [CR024](../../../projects/capability-repos/DECISIONS.md#cr024--capabilities-own-ideas-the-app-owns-the-database) (ports here, SQL in the app; peer sessions and threads share rows);
-  chat storage [D004](../../../projects/chat-storage-and-memory/DECISIONS.md#d004--separate-threads-per-communicating-identity-and-channel),
-  [D017](../../../projects/chat-storage-and-memory/DECISIONS.md#d017--durable-outbox-from-thread-store),
-  [D056](../../../projects/chat-storage-and-memory/DECISIONS.md#d056--local-thread_id-wire-routes-via-chattargetkey),
-  [D079](../../../projects/chat-storage-and-memory/DECISIONS.md#d079--local-contact-vs-communicating-identity-identity-keyed-chattargetkey),
-  [D089](../../../projects/chat-storage-and-memory/DECISIONS.md#d089--three-chat-tiers-both-direct-tiers-e2e-e021)
+- Projects: [chat-storage-and-memory](https://github.com/people-post/pp-dude/tree/main/projects/chat-storage-and-memory/), [group-chat](https://github.com/people-post/pp-dude/tree/main/projects/group-chat/) (its decisions G004–G023), [e2e-message-crypto](https://github.com/people-post/pp-dude/tree/main/projects/e2e-message-crypto/) (the thread-bound keys), [multi-relay](https://github.com/people-post/pp-dude/tree/main/projects/multi-relay/) (relay grants), [capability-repos](https://github.com/people-post/pp-dude/tree/main/projects/capability-repos/)
+- Decisions: [CR029](https://github.com/people-post/pp-dude/blob/main/projects/capability-repos/DECISIONS.md#cr029--two-axes-audience-layers-and-planes-below-thin-products) (move 3: its own capability),
+  [CR020](https://github.com/people-post/pp-dude/blob/main/projects/capability-repos/DECISIONS.md#cr020--secure-delivery-below-messaging-and-realtime) (delivery below it, amended by move 3),
+  [CR024](https://github.com/people-post/pp-dude/blob/main/projects/capability-repos/DECISIONS.md#cr024--capabilities-own-ideas-the-app-owns-the-database) (ports here, SQL in the app; peer sessions and threads share rows);
+  chat storage [D004](https://github.com/people-post/pp-dude/blob/main/projects/chat-storage-and-memory/DECISIONS.md#d004--separate-threads-per-communicating-identity-and-channel),
+  [D017](https://github.com/people-post/pp-dude/blob/main/projects/chat-storage-and-memory/DECISIONS.md#d017--durable-outbox-from-thread-store),
+  [D056](https://github.com/people-post/pp-dude/blob/main/projects/chat-storage-and-memory/DECISIONS.md#d056--local-thread_id-wire-routes-via-chattargetkey),
+  [D079](https://github.com/people-post/pp-dude/blob/main/projects/chat-storage-and-memory/DECISIONS.md#d079--local-contact-vs-communicating-identity-identity-keyed-chattargetkey),
+  [D089](https://github.com/people-post/pp-dude/blob/main/projects/chat-storage-and-memory/DECISIONS.md#d089--three-chat-tiers-both-direct-tiers-e2e-e021)
 
-This folder holds the capability's own docs and leaves with its code when the capability leaves pp-browser ([CR025](../../../projects/capability-repos/DECISIONS.md#cr025--documentation-lives-with-what-it-describes-pp-specs-public-holds-shared-contracts-vectors-and-cross-repo-programs), [CR005](../../../projects/capability-repos/DECISIONS.md#cr005--move-a-capability-only-when-a-second-app-needs-it)).
+This folder holds the capability's own docs and leaves with its code when the capability leaves pp-browser ([CR025](https://github.com/people-post/pp-dude/blob/main/projects/capability-repos/DECISIONS.md#cr025--documentation-lives-with-what-it-describes-pp-specs-public-holds-shared-contracts-vectors-and-cross-repo-programs), [CR005](https://github.com/people-post/pp-dude/blob/main/projects/capability-repos/DECISIONS.md#cr005--move-a-capability-only-when-a-second-app-needs-it)).

@@ -1,5 +1,7 @@
 # Building pp-cpp-comms
 
+<!-- Moved from pp-dude's docs/BUILD.md with the comms modules (capability-repos CR030), 2026-12-06; earlier history is pp-dude's. -->
+
 The root builds the nine modules, pp-cpp-core's capabilities below them, and their tests:
 
 ```sh
