@@ -9,6 +9,7 @@ include(PpBrowserFeature)
 
 # Its vocabulary: the records and their DTOs (chat payloads, relay envelopes, the message rows and chat targets ports).
 add_library(pp_delivery_types STATIC
+  types/IPeerSessionStore.cpp
   types/ChatPayloadTypes.cpp
   types/MessagingJson.cpp
   types/RelayStreamKey.cpp
@@ -58,7 +59,7 @@ if(NOT PP_HEADLESS)
       RelaySendCoordinator.cpp
       RelayMessageSignPayload.cpp
       RelayWirePayload.cpp
-      IPeerSessionStore.cpp
+      PeerSessions.cpp
       TextSpans.cpp
       TypedSigning.cpp
       AmpDirectChatTransport.cpp

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "pricing/PricingTypes.h"
+#include "pricing/types/PricingTypes.h"
 #include "delivery/types/MessageRecordTypes.h"
 #include "common/Error.h"
 

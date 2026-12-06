@@ -3,7 +3,7 @@
 #include "messaging/EditMessage.h"
 
 #include "delivery/ChatPayloadCodec.h"
-#include "delivery/ReactionTypes.h"
+#include "delivery/types/ReactionTypes.h"
 #include "delivery/TextSpans.h"
 
 #include <gtest/gtest.h>

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "messaging/types/AttachmentDownloadState.h"
 #include "content/CasStore.h"
 #include "delivery/RelayClients.h"
 #include "core/crypto/CryptoTypes.h"
@@ -38,7 +39,7 @@ namespace pp::messaging {
 class AttachmentFetchWorkflow : public IDekConsumer {
 public:
   /** TooLarge: the declared size is above AttachmentLimits::max_receive_bytes; it is never downloaded. */
-  enum class DownloadState { Ready, Pending, Downloading, Failed, TooLarge };
+  using DownloadState = AttachmentDownloadState;
 
   /**
    * What a change notification tells. `progress_only`: nothing but download percents moved since the last one

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "conversation/GroupMembershipCodec.h"
-#include "conversation/IGroupRosterStore.h"
+#include "conversation/types/IGroupRosterStore.h"
 #include "conversation/GroupRosterSync.h"
 #include "conversation/GroupRosterSyncFamily.h"
 #include "core/people/AccountStateCodec.h"

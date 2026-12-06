@@ -4,7 +4,7 @@
 #include "content/CasStore.h"
 #include "common/Module.h"
 #include "conversation/types/IThreadStore.h"
-#include "delivery/IPeerSessionStore.h"
+#include "delivery/types/IPeerSessionStore.h"
 #include "core/people/PeerSigningKeyStore.h"
 #include "core/people/IdentityStore.h"
 #include "mesh/host/MeshPorts.h"

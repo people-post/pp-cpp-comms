@@ -1,7 +1,7 @@
 #include "messaging/AtAiParser.h"
 #include "delivery/ChatPayloadCodec.h"
 #include "delivery/ChatPayloadValidator.h"
-#include "delivery/ReactionTypes.h"
+#include "delivery/types/ReactionTypes.h"
 #include "content/AttachmentContentCipher.h"
 #include "core/crypto/AttachmentContentHash.h"
 #include "core/crypto/CryptoConstants.h"

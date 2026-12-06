@@ -1,11 +1,12 @@
 #pragma once
 
+#include "conversation/types/GroupSendErrors.h"
 #include "conversation/GroupChange.h"
 #include "conversation/GroupCopyState.h"
 #include "conversation/GroupMembershipApply.h"
 #include "conversation/GroupRosterRules.h"
 #include "conversation/GroupRosterStatement.h"
-#include "conversation/IGroupRosterStore.h"
+#include "conversation/types/IGroupRosterStore.h"
 #include "conversation/GroupRosterSyncCodec.h"
 #include "common/Error.h"
 
@@ -316,12 +317,6 @@ Roe<ReplyOutcome> ApplyReply(IGroupRosterStore& roster, const group_roster_sync_
 
 /** An unanswered check is asked again when a group message shows a member is online (G013 amendment). */
 inline constexpr int64_t kCheckRetryMs = 15000;
-
-/** Why a group send was refused (i18n keys the GUI words). */
-inline constexpr const char kGroupCheckingError[] = "chat.group.checking_members";
-inline constexpr const char kGroupRemovedError[] = "chat.group.removed";
-/** A group the owner ended (G016) refuses sends. */
-inline constexpr const char kGroupDissolvedError[] = "chat.group.dissolved";
 
 /** A group may send only while active (not checking its members, not removed, not dissolved). */
 bool MaySend(const GroupMetadata& metadata);

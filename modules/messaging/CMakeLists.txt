@@ -22,7 +22,6 @@ if(NOT PP_HEADLESS)
       RelayReceivePipeline.cpp
       ControlLaneHold.cpp
       ChatSyncLogic.cpp
-      ConversationSummaryCodec.cpp
       GroupE2ePayloadCodec.cpp
       MentionAlert.cpp
       MessageRowSteps.cpp
@@ -32,12 +31,11 @@ if(NOT PP_HEADLESS)
       CardAsk.cpp
       CardAskGate.cpp
       PeerUpdateMarks.cpp
-      TranscriptBodyCodec.cpp
       TranscriptAssembly.cpp
-      TranscriptCipher.cpp
-      SyncStateCodec.cpp
       ModelFacingJson.cpp
       PeerDisplayResolver.cpp
+      GroupMentions.cpp
+      AgentRouting.cpp
     PUBLIC_LIBS
       pp_delivery
       pp_conversation
@@ -128,7 +126,6 @@ if(NOT PP_HEADLESS)
   # orchestration, contact actions, the facade the app and its probes use, and the profile's data and runtimes.
   pp_browser_add_feature_library(pp_messaging_hub
     SOURCES
-      hub/GroupMentions.cpp
       hub/ChatSyncWorkflow.cpp
       hub/ContactActionDispatcher.cpp
       hub/InboxController.cpp

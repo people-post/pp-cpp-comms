@@ -4,7 +4,7 @@
 
 #include "delivery/ChatPayloadCodec.h"
 #include "delivery/OutboundMessage.h"
-#include "delivery/ReactionTypes.h"
+#include "delivery/types/ReactionTypes.h"
 
 #include "common/Logger.h"
 #include "messaging/types/Names.h"

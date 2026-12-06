@@ -1,0 +1,12 @@
+# What an app may include of account beyond types/ and testing/ (capability-repos CR030; checked by
+# scripts/check/check_module_interface.py). It moves with the module: its public surface.
+
+[app]
+# Where a contact's account card is found.
+ContactLocator.h
+
+[composition]
+# The account's workflows the app's session builds.
+hub/AccountLockerWorkflow.h
+hub/ContactCardExchange.h
+hub/ContactRefreshWorkflow.h

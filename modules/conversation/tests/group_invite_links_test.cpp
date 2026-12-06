@@ -1,7 +1,7 @@
 // G021 (o5): invite links — the link's text form, the secret's hash, the wire of a join by link, the answerer's
 // checks (each refusal, the rate, the uses), the drafts of a link, its revoke and a joiner's add, and a link dying
 // with its maker.
-#include "conversation/GroupInviteLink.h"
+#include "conversation/types/GroupInviteLink.h"
 #include "conversation/GroupLinkJoin.h"
 #include "conversation/GroupRosterSync.h"
 #include "conversation/testing/InMemoryGroupStores.h"

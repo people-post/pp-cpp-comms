@@ -1,6 +1,6 @@
 #pragma once
 
-#include "delivery/SendRelayOptions.h"
+#include "delivery/types/SendRelayOptions.h"
 
 #include "common/Error.h"
 #include "delivery/types/RelayEnvelope.h"
@@ -8,7 +8,7 @@
 #include "delivery/types/IMessageRows.h"
 #include "delivery/types/MessageRecordTypes.h"
 #include "core/crypto/CryptoTypes.h"
-#include "delivery/IPeerSessionStore.h"
+#include "delivery/types/IPeerSessionStore.h"
 
 #include <chrono>
 #include <cstdint>

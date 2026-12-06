@@ -10,7 +10,7 @@
 #include "core/crypto/CryptoConstants.h"
 #include "delivery/ChatPayloadCodec.h"
 #include "conversation/testing/InMemoryConversationStore.h"
-#include "messaging/AiImageRef.h"
+#include "messaging/types/AiImageRef.h"
 #include "messaging/AttachmentCache.h"
 #include "messaging/AttachmentPlatform.h"
 #include "messaging/AttachmentSuppressionStore.h"

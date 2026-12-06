@@ -1,7 +1,7 @@
 #pragma once
 
 #include "core/crypto/CryptoTypes.h"
-#include "delivery/IPeerSessionStore.h"
+#include "delivery/types/IPeerSessionStore.h"
 #include "delivery/E2ePublicSessionLogic.h"
 #include "delivery/types/MessageRecordTypes.h"
 #include "delivery/types/RelayEnvelope.h"

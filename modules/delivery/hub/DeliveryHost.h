@@ -6,7 +6,7 @@
 #include "delivery/RelayGrantCoordinator.h"
 #include "delivery/RelayInboxCoordinator.h"
 #include "delivery/ControlSend.h"
-#include "delivery/IRelayGrantStore.h"
+#include "delivery/types/IRelayGrantStore.h"
 #include "delivery/RelayClients.h"
 #include "delivery/RelaySendCoordinator.h"
 #include "common/Error.h"

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "delivery/SendRelayOptions.h"
+#include "delivery/types/SendRelayOptions.h"
 #include "delivery/ControlSend.h"
 #include "core/crypto/CryptoTypes.h"
 #include "conversation/types/ThreadTypes.h"

@@ -8,7 +8,7 @@
 #include "lib/calls/ICallSessionStore.h"
 #include "feature/calls/CallReads.h"
 #include "feature/calls/CallMeshGlue.h"
-#include "pricing/PricingTypes.h"
+#include "pricing/types/PricingTypes.h"
 #include "pricing/IInitiationBillingBook.h"
 #include "conversation/types/IThreadCatalog.h"
 #include "conversation/types/IThreadTranscript.h"

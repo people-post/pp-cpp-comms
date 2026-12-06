@@ -1,6 +1,6 @@
 #pragma once
 
-#include "messaging/hub/ContactShareResult.h"
+#include "messaging/types/ContactShareResult.h"
 
 #include "content/CasStore.h"
 #include "delivery/HttpRelayClient.h"
@@ -9,7 +9,7 @@
 #include "delivery/types/SystemControl.h"
 
 #include "core/types/MeshConfig.h"
-#include "conversation/GroupTypes.h"
+#include "conversation/types/GroupTypes.h"
 #include "core/people/AccountStateCodec.h"
 #include "core/net/HttpLockerClient.h"
 #include "account/hub/AccountLockerWorkflow.h"
@@ -30,7 +30,7 @@
 #include "messaging/hub/InboxController.h"
 #include "messaging/hub/PeerDisplaySources.h"
 #include "core/people/PeerKemKeyStore.h"
-#include "conversation/IGroupRosterStore.h"
+#include "conversation/types/IGroupRosterStore.h"
 #include "core/people/PeerSigningKeyStore.h"
 #include "conversation/GroupInviteGate.h"
 #include "conversation/hub/GroupInviteLinkWorkflow.h"
@@ -41,8 +41,8 @@
 #include "conversation/hub/RelayGrantPeers.h"
 #include "messaging/hub/SessionRuntimes.h"
 #include "messaging/ProfileStores.h"
-#include "messaging/IThreadMentionsStore.h"
-#include "messaging/IThreadLocalPrefsStore.h"
+#include "messaging/types/IThreadMentionsStore.h"
+#include "messaging/types/IThreadLocalPrefsStore.h"
 #include "core/payment/PaymentPromiseInbound.h"
 #include "pricing/InitiationBillingStore.h"
 #include "common/Lifetime.h"
@@ -55,7 +55,7 @@
 #include "messaging/attachments/StoredAttachments.h"
 #include "messaging/AttachmentLimits.h"
 #include "messaging/AttachmentSuppressionStore.h"
-#include "messaging/OutgoingAttachment.h"
+#include "messaging/types/OutgoingAttachment.h"
 #include "messaging/hub/AgentInboundPorts.h"
 #include "messaging/hub/MessageRouter.h"
 #include "messaging/hub/MeshDeliveryOrchestrator.h"

@@ -9,8 +9,8 @@
 // sends, in one step; a member's pair numbering restarts at 1 in a newer pair epoch.
 
 #include "conversation/testing/InMemoryConversationStore.h"
-#include "conversation/IGroupInviteLinkStore.h"
-#include "conversation/IGroupRosterStore.h"
+#include "conversation/types/IGroupInviteLinkStore.h"
+#include "conversation/types/IGroupRosterStore.h"
 
 #include <functional>
 #include <map>

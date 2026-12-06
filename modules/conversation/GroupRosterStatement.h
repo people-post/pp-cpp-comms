@@ -1,6 +1,6 @@
 #pragma once
 
-#include "conversation/GroupTypes.h"
+#include "conversation/types/GroupTypes.h"
 #include "core/crypto/CryptoTypes.h"
 #include "common/Error.h"
 #include "common/ExtArea.h"

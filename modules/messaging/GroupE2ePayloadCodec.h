@@ -2,11 +2,11 @@
 
 #include "delivery/E2ePublicSessionLogic.h"
 #include "conversation/GroupCopyState.h"
-#include "conversation/GroupTypes.h"
+#include "conversation/types/GroupTypes.h"
 #include "conversation/IGroupCopyReader.h"
 #include "conversation/types/ThreadTypes.h"
 #include "core/crypto/CryptoTypes.h"
-#include "delivery/IPeerSessionStore.h"
+#include "delivery/types/IPeerSessionStore.h"
 
 #include "common/Error.h"
 

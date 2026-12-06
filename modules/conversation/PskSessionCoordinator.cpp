@@ -1,4 +1,5 @@
 #include "conversation/PskSessionCoordinator.h"
+#include "delivery/PeerSessions.h"
 
 #include "core/crypto/CryptoUtil.h"
 #include "delivery/PskBundleCodec.h"
@@ -43,8 +44,8 @@ Roe<PskSessionStatus> PskSessionCoordinator::GetStatus(const std::string& thread
   }
   status.has_psk = true;
   status.verified = loaded->value().psk_verified_at.has_value();
-  if (loaded->value().psk_fingerprint) {
-    status.fingerprint = *loaded->value().psk_fingerprint;
+  if (auto fingerprint = delivery::PskFingerprintOf(loaded->value())) {
+    status.fingerprint = *fingerprint;
   }
   status.session_epoch = loaded->value().session_epoch;
   return status;
@@ -63,7 +64,7 @@ Roe<PskExportView> PskSessionCoordinator::EnsureGenerated(const std::string& thr
     return epoch.error();
   }
 
-  auto generated = psk_store_.GenerateMasterPsk();
+  auto generated = GenerateMasterPsk();
   if (!generated) {
     return generated.error();
   }
@@ -93,8 +94,8 @@ Roe<PskExportView> PskSessionCoordinator::GetExportView(const std::string& threa
   }
   PskExportView view;
   view.master_psk_b64 = *loaded->value().master_psk_b64;
-  if (loaded->value().psk_fingerprint) {
-    view.fingerprint = *loaded->value().psk_fingerprint;
+  if (auto fingerprint = delivery::PskFingerprintOf(loaded->value())) {
+    view.fingerprint = *fingerprint;
   }
   return view;
 }
@@ -104,7 +105,7 @@ Roe<std::string> PskSessionCoordinator::ExportBundleJson(const std::string& thre
   if (!key) {
     return key.error();
   }
-  auto bundle = psk_store_.ExportPskBundle(*key);
+  auto bundle = ExportPskBundle(psk_store_, *key);
   if (!bundle) {
     return bundle.error();
   }
@@ -125,7 +126,7 @@ Roe<void> PskSessionCoordinator::ApplyBundleToThread(const std::string& thread_i
     }
   }
 
-  if (auto imported = psk_store_.ImportPskBundle(key, bundle); !imported) {
+  if (auto imported = ImportPskBundle(psk_store_, key, bundle); !imported) {
     return imported.error();
   }
   if (bundle.active_epoch != *current_epoch) {
@@ -177,7 +178,7 @@ Roe<void> PskSessionCoordinator::MarkVerified(const std::string& thread_id, cons
   if (!key) {
     return key.error();
   }
-  return psk_store_.MarkPskVerified(*key, verified_at_ms);
+  return MarkPskVerified(psk_store_, *key, verified_at_ms);
 }
 
 Roe<std::string> PskSessionCoordinator::RotatePskAndExportBundle(const std::string& thread_id,
@@ -204,7 +205,7 @@ Roe<std::string> PskSessionCoordinator::RotatePskAndExportBundle(const std::stri
   record.retired_psks.push_back(std::move(retired));
   PskBundleCodec::CapRetiredTail(record.retired_psks, old_epoch + 1);
 
-  auto new_psk = psk_store_.GenerateMasterPsk();
+  auto new_psk = GenerateMasterPsk();
   if (!new_psk) {
     return new_psk.error();
   }
@@ -218,7 +219,7 @@ Roe<std::string> PskSessionCoordinator::RotatePskAndExportBundle(const std::stri
     return adopted.error();
   }
 
-  auto bundle = psk_store_.ExportPskBundle(*key);
+  auto bundle = ExportPskBundle(psk_store_, *key);
   if (!bundle) {
     return bundle.error();
   }

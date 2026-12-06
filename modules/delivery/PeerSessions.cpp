@@ -1,8 +1,9 @@
-#include "delivery/IPeerSessionStore.h"
+#include "delivery/PeerSessions.h"
 
 #include "core/crypto/CryptoConstants.h"
 #include "core/crypto/CryptoUtil.h"
 #include "delivery/PskBundleCodec.h"
+#include "delivery/PskFingerprint.h"
 
 #include <sodium.h>
 
@@ -13,16 +14,16 @@ namespace pp::delivery {
 
 // What a peer session's rows mean (CR024): delivery's, over the store's Load / Save.
 
-Roe<ByteVector> IPeerSessionStore::GenerateMasterPsk() const {
+Roe<ByteVector> GenerateMasterPsk() {
   EnsureSodiumInit();
   ByteVector psk(kMasterPskSize);
   randombytes_buf(psk.data(), psk.size());
   return psk;
 }
 
-Roe<std::optional<std::string>> IPeerSessionStore::ResolveMasterPskForEpoch(const PeerSessionKey& key,
-                                                                            const uint32_t envelope_epoch) const {
-  auto loaded = Load(key);
+Roe<std::optional<std::string>> ResolveMasterPskForEpoch(const IPeerSessionStore& store, const PeerSessionKey& key,
+                                                         const uint32_t envelope_epoch) {
+  auto loaded = store.Load(key);
   if (!loaded) {
     return loaded.error();
   }
@@ -41,26 +42,26 @@ Roe<std::optional<std::string>> IPeerSessionStore::ResolveMasterPskForEpoch(cons
   return std::optional<std::string>{};
 }
 
-Roe<void> IPeerSessionStore::MarkPskVerified(const PeerSessionKey& key, const int64_t verified_at_ms) {
-  auto loaded = Load(key);
+Roe<void> MarkPskVerified(IPeerSessionStore& store, const PeerSessionKey& key, const int64_t verified_at_ms) {
+  auto loaded = store.Load(key);
   if (!loaded || !loaded->has_value()) {
     return Error("PSK session not found");
   }
   PeerSessionRecord record = **loaded;
   record.psk_verified_at = verified_at_ms;
-  return Save(record);
+  return store.Save(record);
 }
 
-Roe<bool> IPeerSessionStore::IsPskVerified(const PeerSessionKey& key) const {
-  auto loaded = Load(key);
+Roe<bool> IsPskVerified(const IPeerSessionStore& store, const PeerSessionKey& key) {
+  auto loaded = store.Load(key);
   if (!loaded) {
     return loaded.error();
   }
   return loaded->has_value() && loaded->value().psk_verified_at.has_value();
 }
 
-Roe<PskBundleV1> IPeerSessionStore::ExportPskBundle(const PeerSessionKey& key) const {
-  auto loaded = Load(key);
+Roe<PskBundleV1> ExportPskBundle(const IPeerSessionStore& store, const PeerSessionKey& key) {
+  auto loaded = store.Load(key);
   if (!loaded || !loaded->has_value() || !loaded->value().master_psk_b64) {
     return Error("No PSK to export");
   }
@@ -77,7 +78,7 @@ Roe<PskBundleV1> IPeerSessionStore::ExportPskBundle(const PeerSessionKey& key) c
   return bundle;
 }
 
-Roe<void> IPeerSessionStore::ImportPskBundle(const PeerSessionKey& key, const PskBundleV1& bundle) {
+Roe<void> ImportPskBundle(IPeerSessionStore& store, const PeerSessionKey& key, const PskBundleV1& bundle) {
   if (bundle.channel != key.channel) {
     return Error("PSK bundle channel mismatch");
   }
@@ -90,7 +91,7 @@ Roe<void> IPeerSessionStore::ImportPskBundle(const PeerSessionKey& key, const Ps
   record.session_epoch = bundle.active_epoch;
   record.master_psk_b64 = bundle.master_psk_b64;
   record.psk_verified_at = std::nullopt;
-  if (auto existing = Load(key); existing && existing->has_value()) {
+  if (auto existing = store.Load(key); existing && existing->has_value()) {
     record.retired_psks = PskBundleCodec::MergeRetired(existing->value().retired_psks, bundle.retired_epochs);
     record.key_scope = existing->value().key_scope;
     record.thread_kem_pk_b64 = existing->value().thread_kem_pk_b64;
@@ -103,18 +104,22 @@ Roe<void> IPeerSessionStore::ImportPskBundle(const PeerSessionKey& key, const Ps
     record.retired_psks = bundle.retired_epochs;
   }
   PskBundleCodec::CapRetiredTail(record.retired_psks, record.session_epoch);
-  return Save(record);
+  return store.Save(record);
 }
 
-std::vector<PeerSessionRecord> SessionsAChatResetKeeps(std::vector<PeerSessionRecord> sessions) {
-  std::vector<PeerSessionRecord> kept;
-  for (PeerSessionRecord& record : sessions) {
-    if (record.key.channel == CryptoChannel::E2ePublic && record.master_psk_b64) {
-      record.restart_pending = true;
-      kept.push_back(std::move(record));
-    }
+std::optional<std::string> PskFingerprintOf(const PeerSessionRecord& record) {
+  if (!record.master_psk_b64) {
+    return std::nullopt;
   }
-  return kept;
+  auto psk = Base64Decode(*record.master_psk_b64);
+  if (!psk) {
+    return std::nullopt;
+  }
+  auto fingerprint = PskFingerprint::Compute(*psk);
+  if (!fingerprint) {
+    return std::nullopt;
+  }
+  return PskFingerprint::FormatDisplay(*fingerprint);
 }
 
 } // namespace pp::delivery

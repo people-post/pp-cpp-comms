@@ -1,7 +1,7 @@
 #pragma once
 
 #include "pricing/IInitiationBillingBook.h"
-#include "pricing/PricingTypes.h"
+#include "pricing/types/PricingTypes.h"
 #include "common/Error.h"
 #include "common/Module.h"
 

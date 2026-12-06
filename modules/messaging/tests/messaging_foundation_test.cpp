@@ -10,7 +10,7 @@
 #include "delivery/testing/TypedBlobFakes.h"
 
 #include <functional>
-#include "messaging/tests/TestAccount.h"
+#include "messaging/testing/TestAccount.h"
 
 #include <gtest/gtest.h>
 #include "common/ValueJson.h"

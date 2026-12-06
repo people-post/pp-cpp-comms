@@ -1,0 +1,23 @@
+# What an app may include of delivery beyond types/ and testing/ (capability-repos CR030; checked by
+# scripts/check/check_module_interface.py). It moves with the module: its public surface.
+
+[app]
+# Helpers over the public records: a contact's direct-chat target, a payload's checks, a key's fingerprint and rotation record; the relay clients' types.
+DirectChatTargetFromContact.h
+ChatPayloadValidator.h
+PskFingerprint.h
+PskRotateCodec.h
+RelayClients.h
+# A record's payload format and its text spans, and the delivery notices' rows (the app's store keeps and filters them).
+ChatPayloadCodec.h
+TextSpans.h
+DeliveryNotice.h
+
+[composition]
+# The backend's clients our relays' access holds, which the session's settings project into.
+BackendClientSet.h
+# Direct chat's transport and a peer request's signature, which the app's probes drive (src/app/probes).
+AmpDirectChatTransport.h
+PeerRequestAuth.h
+# Our relays' access, which the app's session owns (CR029 move 2a).
+hub/RelayAccess.h

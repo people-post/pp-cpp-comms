@@ -1,7 +1,5 @@
 #pragma once
 
-#include "conversation/GroupRosterStatement.h"
-
 #include "core/crypto/CryptoTypes.h"
 #include "common/Error.h"
 
@@ -10,6 +8,8 @@
 #include "conversation/types/Names.h"
 
 namespace pp::conversation {
+
+struct GroupInviteLink; // the roster's record of a link (GroupRosterStatement.h)
 
 /** G021: the text form of an invite link. */
 inline constexpr const char kGroupJoinLinkPrefix[] = "pp://join/";

@@ -2,7 +2,7 @@
 
 #include "common/Error.h"
 #include "delivery/types/MessagingLimits.h"
-#include "delivery/SendRelayOptions.h"
+#include "delivery/types/SendRelayOptions.h"
 #include "conversation/types/IThreadStore.h"
 #include "conversation/types/IThreadTranscript.h"
 #include "conversation/types/ThreadRecordTypes.h"

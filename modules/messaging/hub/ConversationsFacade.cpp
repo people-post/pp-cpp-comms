@@ -2,14 +2,14 @@
 
 #include "core/crypto/DataKeyVault.h"
 #include "core/crypto/ProfileSecretsEngine.h"
-#include "messaging/hub/GroupMentions.h"
+#include "messaging/GroupMentions.h"
 #include "content/AttachmentMetrics.h"
 #include "delivery/types/MessagingLimits.h"
 #include "common/Utilities.h"
 
 #include <algorithm>
 
-#include "pricing/PricingTypes.h"
+#include "pricing/types/PricingTypes.h"
 #include "common/runtime/AppRuntime.h"
 #include "messaging/AttachmentCache.h"
 #include "messaging/voice/AudioContainerSniff.h"

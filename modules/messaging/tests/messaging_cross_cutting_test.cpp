@@ -9,7 +9,7 @@
 #include "delivery/RelayWirePayload.h"
 #include "conversation/testing/InMemoryConversationStore.h"
 #include "delivery/testing/InMemoryDeliveryStores.h"
-#include "delivery/ReactionTypes.h"
+#include "delivery/types/ReactionTypes.h"
 #include "delivery/AutoKeyEstablishment.h"
 #include "core/crypto/MlDsa.h"
 #include "conversation/GroupLinkJoin.h"
@@ -22,7 +22,7 @@
 #include "messaging/RelayReceivePipeline.h"
 #include "messaging/EditMessage.h"
 #include "conversation/tests/GroupChangeTestKit.h"
-#include "messaging/tests/TestAccount.h"
+#include "messaging/testing/TestAccount.h"
 #include "core/crypto/AttachmentContentHash.h"
 #include "core/crypto/CryptoConstants.h"
 

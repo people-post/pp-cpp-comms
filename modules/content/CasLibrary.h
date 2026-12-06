@@ -1,7 +1,7 @@
 #pragma once
 
 #include "content/CasStore.h"
-#include "content/CasTypes.h"
+#include "content/types/CasTypes.h"
 
 #include "common/Error.h"
 #include "content/types/Names.h"

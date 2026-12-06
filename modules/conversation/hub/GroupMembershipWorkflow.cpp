@@ -1,16 +1,16 @@
 #include "conversation/hub/GroupMembershipWorkflow.h"
 
 #include "conversation/GroupPermissions.h"
-#include "conversation/GroupRosterVersion.h"
+#include "conversation/types/GroupRosterVersion.h"
 
 #include "delivery/DirectChatTargetFromContact.h"
 #include "conversation/GroupChangeLines.h"
 #include "conversation/GroupLinkJoin.h"
 #include "conversation/GroupMembershipApply.h"
 #include "conversation/GroupMembershipCodec.h"
-#include "conversation/GroupTypes.h"
+#include "conversation/types/GroupTypes.h"
 #include "delivery/PairwiseFanoutLogic.h"
-#include "delivery/SendRelayOptions.h"
+#include "delivery/types/SendRelayOptions.h"
 #include "core/people/ContactJson.h"
 
 #include "core/types/Localized.h"

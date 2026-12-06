@@ -3,7 +3,7 @@
 #include "feature/calls/CallDevice.h"
 #include "lib/calls/CallLifecycleTypes.h"
 #include "lib/calls/CallTypes.h"
-#include "pricing/PricingTypes.h"
+#include "pricing/types/PricingTypes.h"
 #include "common/Error.h"
 #include "common/Module.h"
 #include "conversation/types/ThreadRecordTypes.h"

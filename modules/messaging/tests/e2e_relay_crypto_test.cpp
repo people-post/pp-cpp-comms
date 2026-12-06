@@ -8,7 +8,7 @@
 #include "core/crypto/MlDsa.h"
 #include "conversation/testing/InMemoryGroupStores.h"
 #include "messaging/RelayReceivePipeline.h"
-#include "messaging/tests/TestAccount.h"
+#include "messaging/testing/TestAccount.h"
 
 #include <filesystem>
 #include <gtest/gtest.h>

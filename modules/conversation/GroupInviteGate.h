@@ -1,7 +1,7 @@
 #pragma once
 
-#include "conversation/IGroupRosterStore.h"
-#include "conversation/GroupTypes.h"
+#include "conversation/types/IGroupRosterStore.h"
+#include "conversation/types/GroupTypes.h"
 
 #include "common/Error.h"
 

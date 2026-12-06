@@ -1,0 +1,18 @@
+# What an app may include of conversation beyond types/ and testing/ (capability-repos CR030; checked by
+# scripts/check/check_module_interface.py). It moves with the module: its public surface.
+
+[app]
+# Who may do what in a group.
+GroupPermissions.h
+# The membership records' format (the app's store hides them in a direct thread).
+GroupMembershipCodec.h
+
+[composition]
+# A peer's direct thread, which the session's call ports resolve.
+PeerThreadLogic.h
+# A live session's conversation (calls' ports, built by the session); the roster sync the probes drive.
+LiveSessionConversation.h
+GroupRosterSync.h
+# The groups' workflows the app's session builds.
+hub/GroupInviteBatch.h
+hub/GroupMembershipWorkflow.h

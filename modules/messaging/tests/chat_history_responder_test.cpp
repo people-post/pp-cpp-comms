@@ -8,7 +8,7 @@
 #include "delivery/E2eRelayPayloadCodec.h"
 #include "delivery/EnvelopeSigner.h"
 #include "conversation/testing/InMemoryConversationStore.h"
-#include "messaging/tests/TestAccount.h"
+#include "messaging/testing/TestAccount.h"
 #include "delivery/PeerRequestAuth.h"
 #include "delivery/types/RelayStreamKey.h"
 #include "core/people/PeerSigningKeyStore.h"

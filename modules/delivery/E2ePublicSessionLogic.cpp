@@ -1,5 +1,8 @@
 #include "delivery/E2ePublicSessionLogic.h"
 
+#include "delivery/PskBundleCodec.h"
+#include "delivery/PeerSessions.h"
+
 #include "delivery/AutoKeyEstablishment.h"
 #include "core/crypto/CryptoUtil.h"
 
@@ -45,7 +48,7 @@ Roe<std::optional<E2ePublicPskEnsureResult>> StoredSession(IPeerSessionStore& ps
     return loaded.error();
   }
   loaded_row = *loaded;
-  auto existing = psk_store.ResolveMasterPskForEpoch(target_key, session_epoch);
+  auto existing = ResolveMasterPskForEpoch(psk_store, target_key, session_epoch);
   if (!existing) {
     return existing.error();
   }
@@ -179,6 +182,7 @@ Roe<void> ReconcileE2ePublicSession(IPeerSessionStore& psk_store, const PeerSess
     }
     record.retired_psks.push_back(RetiredPskEntry{
         .epoch = record.session_epoch, .master_psk_b64 = *record.master_psk_b64, .retired_at = envelope_timestamp_ms});
+    PskBundleCodec::CapRetiredTail(record.retired_psks, session_epoch);
     record.session_epoch = session_epoch;
     record.master_psk_b64 = Base64Encode(read.master_psk);
     record.auto_key_session_id = AutoKeySessionId(*envelope_key_init_b64);
@@ -244,6 +248,7 @@ Roe<void> RestartE2ePublicSession(IPeerSessionStore& psk_store, const PeerSessio
   if (record.master_psk_b64 && old_epoch < new_epoch) {
     record.retired_psks.push_back(
         RetiredPskEntry{.epoch = old_epoch, .master_psk_b64 = *record.master_psk_b64, .retired_at = now_ms});
+    PskBundleCodec::CapRetiredTail(record.retired_psks, new_epoch);
   }
   record.session_epoch = new_epoch;
   record.master_psk_b64.reset();

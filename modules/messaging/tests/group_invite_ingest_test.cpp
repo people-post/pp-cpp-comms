@@ -18,7 +18,7 @@
 #include "conversation/GroupLinkJoin.h"
 #include "messaging/RelayReceivePipeline.h"
 #include "conversation/tests/GroupChangeTestKit.h"
-#include "messaging/tests/TestAccount.h"
+#include "messaging/testing/TestAccount.h"
 #include "conversation/tests/TestRosterSigner.h"
 #include "conversation/GroupRosterSync.h"
 #include "conversation/GroupRosterSyncCodec.h"

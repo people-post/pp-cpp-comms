@@ -1,4 +1,5 @@
 #include "delivery/E2eRelayPayloadCodec.h"
+#include "delivery/PeerSessions.h"
 
 #include "delivery/AutoKeyEstablishment.h"
 #include "delivery/CanonicalAad.h"
@@ -204,7 +205,7 @@ Roe<std::vector<uint8_t>> E2eRelayPayloadCodec::DecryptEnvelopePlaintext(
     return expected_aad.error();
   }
 
-  auto stored_b64 = psk_store.ResolveMasterPskForEpoch(target_key, envelope.session_epoch);
+  auto stored_b64 = ResolveMasterPskForEpoch(psk_store, target_key, envelope.session_epoch);
   if (!stored_b64) {
     return stored_b64.error();
   }

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "common/Module.h"
-#include "messaging/hub/ActionNotice.h"
+#include "messaging/types/ActionNotice.h"
 #include "conversation/types/IThreadStore.h"
 #include "core/people/ContactsStore.h"
 #include "core/people/IdentityStore.h"

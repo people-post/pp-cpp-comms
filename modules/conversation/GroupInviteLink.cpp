@@ -1,4 +1,5 @@
-#include "conversation/GroupInviteLink.h"
+#include "conversation/GroupRosterStatement.h"
+#include "conversation/types/GroupInviteLink.h"
 
 #include "core/crypto/CryptoUtil.h"
 

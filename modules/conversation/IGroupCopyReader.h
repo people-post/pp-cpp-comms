@@ -9,8 +9,8 @@
 #include "core/crypto/CryptoTypes.h"
 #include "conversation/GroupCopyState.h"
 #include "delivery/E2ePublicSessionLogic.h"
-#include "delivery/IPeerSessionStore.h"
-#include "delivery/PeerSessionKey.h"
+#include "delivery/types/IPeerSessionStore.h"
+#include "delivery/types/PeerSessionKey.h"
 
 #include <string>
 #include "conversation/types/Names.h"

@@ -1,4 +1,5 @@
 #include "messaging/GroupE2ePayloadCodec.h"
+#include "delivery/PeerSessions.h"
 
 #include "delivery/AutoKeyEstablishment.h"
 #include "core/crypto/CryptoUtil.h"
@@ -163,7 +164,7 @@ Roe<GroupEncryptResult> GroupE2ePayloadCodec::EncryptForMembers(
     const uint32_t key_epoch = member.session_epoch;
     ByteVector master_psk;
     std::optional<std::string> key_init_b64;
-    auto stored = psk_store.ResolveMasterPskForEpoch(member.target_key, key_epoch);
+    auto stored = ResolveMasterPskForEpoch(psk_store, member.target_key, key_epoch);
     if (!stored) {
       failed(member);
       continue;

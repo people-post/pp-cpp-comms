@@ -1,5 +1,5 @@
 #include "conversation/GroupMembershipCodec.h"
-#include "conversation/GroupTypes.h"
+#include "conversation/types/GroupTypes.h"
 #include "delivery/OutboundMessage.h"
 #include "conversation/types/ThreadTypes.h"
 #include "common/ValueJson.h"

@@ -2,7 +2,7 @@
 #include "messaging/TranscriptAssembly.h"
 
 #include "delivery/DeliveryNotice.h"
-#include "delivery/ReactionTypes.h"
+#include "delivery/types/ReactionTypes.h"
 
 #include <gtest/gtest.h>
 #include "messaging/types/Names.h"

@@ -1,7 +1,7 @@
 #include "conversation/GroupChangeLines.h"
 
 #include "conversation/GroupMembershipCodec.h"
-#include "conversation/GroupRosterVersion.h"
+#include "conversation/types/GroupRosterVersion.h"
 
 #include "common/Utilities.h"
 

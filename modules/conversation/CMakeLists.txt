@@ -7,6 +7,8 @@ include(PpBrowserFeature)
 
 # Its vocabulary: the thread model (rows, records, the memory) and the store ports (IThreadStore and its parts).
 add_library(pp_conversation_types STATIC
+  types/GroupTypes.cpp
+  types/IGroupRosterStore.cpp
   types/ThreadJson.cpp)
 target_include_directories(pp_conversation_types PUBLIC ${PP_CAPABILITY_SRC})
 target_link_libraries(pp_conversation_types PUBLIC pp_core_base pp_delivery_types)
@@ -35,8 +37,6 @@ if(NOT PP_HEADLESS)
       GroupRosterSync.cpp
       GroupRosterSyncCodec.cpp
       GroupRosterSyncFamily.cpp
-      GroupTypes.cpp
-      IGroupRosterStore.cpp
       InboundMembership.cpp
       LiveGroups.cpp
       LiveSessionConversation.cpp

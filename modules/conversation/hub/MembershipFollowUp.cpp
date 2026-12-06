@@ -1,7 +1,7 @@
 #include "conversation/hub/MembershipFollowUp.h"
 
 #include "conversation/hub/GroupMembershipWorkflow.h"
-#include "conversation/GroupTypes.h"
+#include "conversation/types/GroupTypes.h"
 #include "conversation/types/Names.h"
 
 namespace pp::conversation {
