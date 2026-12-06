@@ -228,6 +228,11 @@ Roe<Thread> InMemoryConversationStore::FindOrCreateDirectThread(const DirectChat
 
 Roe<std::optional<Thread>> InMemoryConversationStore::FindGroupThread(const std::string& group_id) const {
   std::lock_guard lock(mutex_);
+  // The group's target first, as the SQLite store reads `group_targets`: where its messages are filed.
+  if (auto group = groups_.find(group_id); group != groups_.end()) {
+    auto filed = threads_.find(group->second.thread_id);
+    return filed == threads_.end() ? std::optional<Thread>() : std::optional<Thread>(filed->second);
+  }
   for (const auto& [id, thread] : threads_) {
     if (thread.kind == ThreadKind::Group && thread.group_id == group_id) {
       return std::optional<Thread>(thread);
