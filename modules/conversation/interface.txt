@@ -8,6 +8,8 @@ GroupPermissions.h
 GroupMembershipCodec.h
 
 [composition]
+# A peer's direct thread, which the session's call ports resolve.
+PeerThreadLogic.h
 # A live session's conversation (calls' ports, built by the session); the roster sync the probes drive.
 LiveSessionConversation.h
 GroupRosterSync.h

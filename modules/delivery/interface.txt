@@ -14,6 +14,8 @@ TextSpans.h
 DeliveryNotice.h
 
 [composition]
+# The backend's clients our relays' access holds, which the session's settings project into.
+BackendClientSet.h
 # Direct chat's transport and a peer request's signature, which the app's probes drive (src/app/probes).
 AmpDirectChatTransport.h
 PeerRequestAuth.h
