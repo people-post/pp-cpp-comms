@@ -183,6 +183,8 @@ struct StackSide {
   // Outlive the stack (connectivity first: the relay is built on it).
   std::unique_ptr<mesh::MeshConnectivity> connectivity = std::make_unique<mesh::MeshConnectivity>();
   std::unique_ptr<mesh::MeshMediaRelay> media_relay = std::make_unique<mesh::MeshMediaRelay>(*connectivity);
+  /** Who may see this device's addresses, when the side was built with a policy (StackSideOptions::disclosure). */
+  mesh::AddressDisclosureGate disclosure;
   std::unique_ptr<CallStack> stack;
   std::unique_ptr<CallUiBackend> ui;
   std::unique_ptr<FakeCallMediaTransport> transport;
@@ -197,6 +199,8 @@ struct StackSide {
   std::vector<bool> summary_wakes;
   /** What the stack was built with (a test may build its sessions again). */
   CallStackDeps deps;
+  /** The conversation the stack reads (a group's thread, a person's standing); a test may set its answers. */
+  std::shared_ptr<FakeLiveSessionConversation> conversation;
 
   /** Deliver call control to this side, as the receive path does: to the family that owns it. */
   Roe<void> Deliver(ThreadMessage msg, const std::string& sender) const {
@@ -215,6 +219,10 @@ struct StackSideOptions {
   mesh::IMediaRelayClient* relay = nullptr;
   /** The hub's group roster as the calls see it (who is in a group now; standings follow it); unset = none held. */
   std::function<std::optional<std::set<std::string>>(const std::string& group_id)> group_members;
+  /** Changes the stores before the stack takes them (a session store that fails on cue, say). */
+  std::function<void(CallStores&)> stores;
+  /** Who may see this device's addresses (the stack's disclosure gate); unset = no gate. */
+  std::optional<mesh::AddressDisclosurePolicy> disclosure;
 };
 
 /** Build `side` (tag = profile id, dirs under temp). Set `side.mesh_config` / `on_send` before. */
@@ -235,7 +243,11 @@ inline void BuildStackSide(StackSide& side, const std::string& tag, uint8_t dek_
   ASSERT_FALSE(side.local_identity.empty());
 
   side.stack = std::make_unique<CallStack>();
-  ASSERT_TRUE(side.stack->InitializeStores(InMemoryCallStores()));
+  CallStores stores = InMemoryCallStores();
+  if (options.stores) {
+    options.stores(stores);
+  }
+  ASSERT_TRUE(side.stack->InitializeStores(std::move(stores)));
   side.ui = std::make_unique<CallUiBackend>(*side.stack);
 
   CallStackDeps deps;
@@ -293,6 +305,7 @@ inline void BuildStackSide(StackSide& side, const std::string& tag, uint8_t dek_
       return SessionGroupStanding{.member = true, .may_bring_guest = true};
     };
   }
+  side.conversation = conversation;
   deps.conversation = std::move(conversation);
   deps.delivery.sync_inbox_from_wake = [](bool) {};
   deps.mesh_config = [&side]() { return std::make_shared<const MeshConfig>(side.mesh_config); };
@@ -306,6 +319,10 @@ inline void BuildStackSide(StackSide& side, const std::string& tag, uint8_t dek_
 
   deps.connectivity = side.connectivity.get();
   deps.media_relay = side.media_relay.get();
+  if (options.disclosure) {
+    side.disclosure.Publish(*options.disclosure);
+    deps.address_disclosure = &side.disclosure;
+  }
   side.deps = deps;
   side.stack->BuildSessions(deps);
   ASSERT_TRUE(side.ui->Available());
