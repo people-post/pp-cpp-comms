@@ -1,0 +1,15 @@
+# The text keys conversation names (capability-repos CR015, CR030): the words are the app's (assets/locales).
+# One key per line; `prefix.*` for keys built at run time. Checked by scripts/check/check_text_keys.py.
+chat.group.checking_members
+chat.group.dissolved
+chat.group.dissolved_preview
+chat.group.err.already_member
+chat.group.err.invite_not_allowed
+chat.group.err.invite_removed
+chat.group.err.link_gone
+chat.group.err.link_not_allowed
+chat.group.err.link_revoke_not_allowed
+chat.group.err.rename_not_allowed
+chat.group.invite_expired
+chat.group.removed
+group_join.err.own_link
