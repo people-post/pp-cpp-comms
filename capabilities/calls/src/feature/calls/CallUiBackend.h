@@ -1,12 +1,12 @@
 #pragma once
 
 #include "pricing/types/PricingTypes.h"
-#include "common/live/LiveHealth.h"
+#include "live/types/LiveHealth.h"
 #include "lib/calls/CallGuests.h"
 #include "lib/calls/CallTypes.h"
 #include "common/Error.h"
 #include "lib/calls/CallLifecycleTypes.h"
-#include "lib/live/LiveMediaClaim.h"
+#include "live/LiveMediaClaim.h"
 #include "feature/calls/CallUiState.h"
 #include "media/types/IMediaView.h"
 #include "lib/calls/LiveCall.h"

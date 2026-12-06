@@ -2,9 +2,9 @@
 
 #include "lib/calls/CallLiveSignalWire.h"
 
-#include "feature/live/LiveConnectDiag.h"
+#include "live/hub/LiveConnectDiag.h"
 #include "lib/calls/CallControlCodec.h"
-#include "lib/live/LiveMobility.h"
+#include "live/LiveMobility.h"
 
 #include "common/PbrCompat.h"
 #include "common/MeshAlias.h"

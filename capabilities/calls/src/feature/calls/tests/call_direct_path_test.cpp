@@ -2,15 +2,15 @@
 #include "feature/calls/LiveCallMedia.h"
 #include "feature/calls/CallDirectPath.h"
 #include "feature/calls/CallLivePolicy.h"
-#include "domain/transport/MonotonicClock.h"
-#include "domain/transport/MonotonicNowClock.h"
+#include "live/transport/MonotonicClock.h"
+#include "live/transport/MonotonicNowClock.h"
 #include "amp/L1/Clock.h"
-#include "lib/live/LivePairPathLogic.h"
+#include "live/LivePairPathLogic.h"
 #include "common/runtime/RuntimeOwnerExecutor.h"
-#include "common/live/MediaSessionsOwner.h"
+#include "live/types/MediaSessionsOwner.h"
 #include "feature/calls/CallHopRelayDeps.h"
 #include "feature/calls/tests/calls_loopback_outbox.h"
-#include "feature/live/LiveDoorway.h"
+#include "live/hub/LiveDoorway.h"
 #include "feature/calls/tests/calls_on_owner.h"
 #include "lib/calls/CallLifecycleTypes.h"
 
@@ -20,7 +20,7 @@
 #include "lib/calls/ICallSessionStore.h"
 #include "lib/calls/CallTypes.h"
 #include "conversation/testing/InMemoryConversationStore.h"
-#include "domain/transport/ILiveTransport.h"
+#include "live/transport/ILiveTransport.h"
 #include "core/crypto/CryptoConstants.h"
 #include "common/runtime/AppRuntime.h"
 #include "common/PbrCompat.h"
@@ -28,8 +28,8 @@
 
 #include <chrono>
 #include <filesystem>
-#include "feature/live/testing/FakeLivePolicy.h"
-#include "feature/live/testing/InboundHelloFake.h"
+#include "live/testing/FakeLivePolicy.h"
+#include "live/testing/InboundHelloFake.h"
 #include "common/MeshAlias.h"
 
 #include <gtest/gtest.h>

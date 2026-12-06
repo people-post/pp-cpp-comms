@@ -4,22 +4,22 @@
 #include "lib/calls/CallSessionLogic.h"
 #include "lib/calls/CallSessionQueries.h"
 #include "mesh/types/MediaChannel.h"
-#include "lib/live/LivePlannerSelectLogic.h"
-#include "lib/live/LiveRelayPlanner.h"
+#include "live/LivePlannerSelectLogic.h"
+#include "live/LiveRelayPlanner.h"
 
-#include "lib/live/LiveAdaptation.h"
-#include "lib/live/LiveRole.h"
+#include "live/LiveAdaptation.h"
+#include "live/LiveRole.h"
 #include "lib/calls/CallHopPlan.h"
 #include "lib/calls/CallHopAttachLogic.h"
 #include "core/types/Localized.h"
 #include "core/people/ContactTypes.h"
 #include "core/people/PeerDisplayLabel.h"
 #include "common/runtime/AppRuntime.h"
-#include "common/live/MediaSessionsOwner.h"
+#include "live/types/MediaSessionsOwner.h"
 #include "mesh/types/MeshHopDial.h"
 #include "mesh/media_plane/MediaRelayAttach.h"
 #include "lib/calls/CallMediaFrameContext.h"
-#include "domain/transport/LiveRelayAttach.h"
+#include "live/transport/LiveRelayAttach.h"
 
 #include <algorithm>
 #include <atomic>
@@ -34,8 +34,8 @@
 #include <unordered_set>
 #include "common/PbrCompat.h"
 #include "common/MeshAlias.h"
-#include "lib/live/LiveKeyRing.h"
-#include "lib/live/LiveMediaClaim.h"
+#include "live/LiveKeyRing.h"
+#include "live/LiveMediaClaim.h"
 #include "lib/calls/SoftMigrateLogic.h"
 #include <functional>
 

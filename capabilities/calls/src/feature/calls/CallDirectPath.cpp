@@ -2,16 +2,16 @@
 
 #include "lib/calls/CallMediaFrameContext.h"
 
-#include "lib/live/LivePairPathLogic.h"
+#include "live/LivePairPathLogic.h"
 #include "mesh/l4/shared/MediaFrame.h"
 #include "mesh/types/MediaChannel.h"
-#include "lib/live/LiveTxOnlyEscalation.h"
-#include "lib/live/SeedParkOutcome.h"
+#include "live/LiveTxOnlyEscalation.h"
+#include "live/SeedParkOutcome.h"
 
 #include "core/types/Localized.h"
 #include "lib/calls/CallHopAttachLogic.h"
 #include "common/runtime/AppRuntime.h"
-#include "common/live/MediaSessionsOwner.h"
+#include "live/types/MediaSessionsOwner.h"
 
 #include <algorithm>
 #include <atomic>

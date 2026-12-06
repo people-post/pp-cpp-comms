@@ -1,5 +1,5 @@
 #include "feature/calls/tests/call_stack_compose_support.h"
-#include "common/live/MediaSessionsOwner.h"
+#include "live/types/MediaSessionsOwner.h"
 #include "lib/calls/CallControlCodec.h"
 #include "common/ValueJson.h"
 #include "common/MeshAlias.h"

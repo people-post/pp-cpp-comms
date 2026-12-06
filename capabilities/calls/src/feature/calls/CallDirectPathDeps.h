@@ -1,9 +1,9 @@
 #pragma once
 
-#include "domain/transport/ILiveTransport.h"
+#include "live/transport/ILiveTransport.h"
 #include "mesh/reach/PeerReachCoordinator.h"
-#include "lib/live/LivePathPolicy.h"
-#include "feature/live/LiveConnectDiag.h"
+#include "live/LivePathPolicy.h"
+#include "live/hub/LiveConnectDiag.h"
 #include "feature/calls/CallHopRelayDeps.h"
 
 #include <functional>

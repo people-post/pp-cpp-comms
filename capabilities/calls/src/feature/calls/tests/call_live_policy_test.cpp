@@ -3,13 +3,13 @@
 // moves, the device's hop ranking (V054), the quote's payment gate (pricing), the guest reattach's pace and V067's
 // liveness windows, and how long a joiner waits for the hop's attach. A change of any is a decision first, then here.
 #include "feature/calls/CallLivePolicy.h"
-#include "feature/live/LivePairPath.h"
+#include "live/hub/LivePairPath.h"
 
 #include "feature/calls/CallHopRanking.h"
 #include "feature/calls/CallHopRelayDeps.h"
 #include "lib/calls/CallHopAttachLogic.h"
 #include "lib/calls/CallParticipantLiveness.h"
-#include "lib/live/LivePathPolicy.h"
+#include "live/LivePathPolicy.h"
 #include "pricing/InitiationPricing.h"
 #include "core/people/ContactsStore.h"
 #include "common/Utilities.h"

@@ -2,9 +2,9 @@
 
 #include "lib/calls/CallLifecycleTypes.h"
 #include "lib/calls/CallMediaError.h"
-#include "lib/live/LiveMediaClaim.h"
-#include "common/live/LiveHealth.h"
-#include "feature/live/LiveSessionView.h"
+#include "live/LiveMediaClaim.h"
+#include "live/types/LiveHealth.h"
+#include "live/hub/LiveSessionView.h"
 
 #include <optional>
 #include <string>

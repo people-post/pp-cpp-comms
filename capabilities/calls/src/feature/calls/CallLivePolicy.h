@@ -1,8 +1,8 @@
 #pragma once
 
-#include "feature/live/ILivePolicy.h"
-#include "lib/live/LiveMobility.h"
-#include "lib/live/LivePathPolicy.h"
+#include "live/hub/ILivePolicy.h"
+#include "live/LiveMobility.h"
+#include "live/LivePathPolicy.h"
 
 #include <chrono>
 #include <functional>

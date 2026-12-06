@@ -1,7 +1,7 @@
 #pragma once
 
-#include "lib/live/LivePairPlanner.h"
-#include "lib/live/LiveRelayPlanner.h"
+#include "live/LivePairPlanner.h"
+#include "live/LiveRelayPlanner.h"
 #include "lib/calls/CallLifecycleTypes.h"
 
 #include <optional>

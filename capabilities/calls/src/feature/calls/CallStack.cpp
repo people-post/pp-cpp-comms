@@ -6,7 +6,7 @@
 #include "lib/calls/PeerCapsLogic.h"
 #include "core/runtime/AppLifecycle.h"
 #include "common/runtime/AppRuntime.h"
-#include "common/live/MediaSessionsOwner.h"
+#include "live/types/MediaSessionsOwner.h"
 #include "mesh/reachability/Reachability.h"
 #include "mesh/reachability/AmpObservedAddrs.h"
 #include "feature/calls/CallDirectPath.h"

@@ -10,7 +10,7 @@
 #include "feature/calls/CallStack.h"
 #include "feature/calls/CallUiBackend.h"
 
-#include "domain/transport/ILiveTransport.h"
+#include "live/transport/ILiveTransport.h"
 #include "lib/calls/CallTypes.h"
 #include "delivery/OutboundMessage.h"
 #include "conversation/testing/FakeLiveSessionConversation.h"
@@ -24,7 +24,7 @@
 #include "common/PbrCompat.h"
 #include "common/Utilities.h"
 #include "conversation/types/ThreadRecordTypes.h"
-#include "feature/live/testing/InboundHelloFake.h"
+#include "live/testing/InboundHelloFake.h"
 #include "common/MeshAlias.h"
 
 #include <gtest/gtest.h>

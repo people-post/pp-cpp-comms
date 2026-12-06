@@ -6,7 +6,7 @@
 #include "feature/calls/tests/calls_loopback_outbox.h"
 #include "feature/calls/tests/calls_on_owner.h"
 #include "feature/calls/CallDirectPath.h"
-#include "lib/live/LiveMediaClaim.h"
+#include "live/LiveMediaClaim.h"
 #include "feature/calls/CallSessionManager.h"
 #include "feature/calls/CallHopPath.h"
 #include "feature/calls/CallHopRelayDeps.h"
@@ -24,13 +24,13 @@
 #include "conversation/testing/InMemoryConversationStore.h"
 #include "conversation/types/ThreadRecordTypes.h"
 #include "common/ValueJson.h"
-#include "domain/transport/ILiveTransport.h"
+#include "live/transport/ILiveTransport.h"
 #include "core/people/ContactsStore.h"
 #include "core/people/IdentityStore.h"
 #include "core/crypto/CryptoConstants.h"
 #include "core/crypto/CryptoUtil.h"
 #include "common/runtime/AppRuntime.h"
-#include "common/live/MediaSessionsOwner.h"
+#include "live/types/MediaSessionsOwner.h"
 #include "common/Utilities.h"
 
 #include <chrono>
@@ -39,7 +39,7 @@
 #include <map>
 #include <atomic>
 #include <optional>
-#include "feature/live/testing/InboundHelloFake.h"
+#include "live/testing/InboundHelloFake.h"
 #include "feature/calls/CallDirectPath.h"
 
 #include <gtest/gtest.h>

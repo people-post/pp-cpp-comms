@@ -1,18 +1,18 @@
 #pragma once
 
-#include "feature/live/LivePairEvents.h"
-#include "feature/live/LivePairPath.h"
-#include "feature/live/LiveRelayPath.h"
-#include "feature/live/LiveRelaySeat.h"
-#include "domain/transport/ILiveTransport.h"
+#include "live/hub/LivePairEvents.h"
+#include "live/hub/LivePairPath.h"
+#include "live/hub/LiveRelayPath.h"
+#include "live/hub/LiveRelaySeat.h"
+#include "live/transport/ILiveTransport.h"
 #include "mesh/reach/PeerReachCoordinator.h"
 #include "lib/calls/CallTypes.h"
-#include "lib/live/LiveSignal.h"
-#include "lib/live/LivePairPlanner.h"
-#include "lib/live/LiveRelayPlanner.h"
+#include "live/LiveSignal.h"
+#include "live/LivePairPlanner.h"
+#include "live/LiveRelayPlanner.h"
 #include "lib/calls/CallMediaError.h"
-#include "feature/live/LiveDoorway.h"
-#include "feature/live/LiveInboundReply.h"
+#include "live/hub/LiveDoorway.h"
+#include "live/hub/LiveInboundReply.h"
 #include "common/runtime/OwnerSteps.h"
 
 #include <cstdint>

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "feature/live/ILiveSignals.h"
+#include "live/hub/ILiveSignals.h"
 #include "lib/calls/CallLiveSignalWire.h"
 
 #include "common/Error.h"

@@ -1,10 +1,10 @@
 #include "feature/calls/CallSessionWorkflow.h"
 
-#include "feature/live/LiveConnectDiag.h"
+#include "live/hub/LiveConnectDiag.h"
 #include "lib/calls/CallSessionQueries.h"
 #include "lib/calls/CallSummaryLogic.h"
 #include "lib/calls/CallListenAddrsLogic.h"
-#include "lib/live/LivePlannerSelectLogic.h"
+#include "live/LivePlannerSelectLogic.h"
 #include "lib/calls/CallSessionLogic.h"
 #include "lib/calls/PeerCapsLogic.h"
 #include "core/crypto/CryptoUtil.h"

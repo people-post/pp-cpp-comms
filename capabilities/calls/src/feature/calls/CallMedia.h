@@ -1,15 +1,15 @@
 #pragma once
 
 #include "media/types/IMediaSessionEngine.h"
-#include "common/live/LiveHealth.h"
-#include "domain/transport/ILiveTransport.h"
+#include "live/types/LiveHealth.h"
+#include "live/transport/ILiveTransport.h"
 #include "feature/calls/CallSessionEvents.h"
 #include "lib/calls/CallTypes.h"
-#include "feature/live/LiveEngineHandle.h"
-#include "feature/live/ILivePolicy.h"
-#include "feature/live/LiveSession.h"
+#include "live/hub/LiveEngineHandle.h"
+#include "live/hub/ILivePolicy.h"
+#include "live/hub/LiveSession.h"
 #include "lib/calls/CallLifecycleTypes.h"
-#include "lib/live/LiveMediaClaim.h"
+#include "live/LiveMediaClaim.h"
 
 #include "common/Error.h"
 

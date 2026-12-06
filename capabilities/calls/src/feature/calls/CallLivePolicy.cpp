@@ -3,7 +3,7 @@
 #include "feature/calls/CallHopRanking.h"
 #include "lib/calls/CallHopAttachLogic.h"
 #include "lib/calls/CallParticipantLiveness.h"
-#include "lib/live/LivePairPathLogic.h"
+#include "live/LivePairPathLogic.h"
 #include "pricing/InitiationPricing.h"
 
 #include <span>

@@ -7,13 +7,13 @@
 #include "feature/calls/CallDirectPath.h"
 #include "feature/calls/CallLivePolicy.h"
 #include "lib/calls/CallTypes.h"
-#include "lib/live/LivePairPathLogic.h"
+#include "live/LivePairPathLogic.h"
 #include "lib/calls/CallHopAttachLogic.h"
 #include "lib/calls/CallParticipantLiveness.h"
 #include "lib/calls/CallScreen.h"
 #include "lib/calls/CallSessionLogic.h"
-#include "lib/live/LiveBundleLogic.h"
-#include "lib/live/LiveKeyRing.h"
+#include "live/LiveBundleLogic.h"
+#include "live/LiveKeyRing.h"
 
 #include <gtest/gtest.h>
 

@@ -6,10 +6,10 @@
 #include "lib/calls/CallHopPlan.h"
 #include "lib/calls/ICallSessionReader.h"
 #include "feature/calls/ICallSessionNotes.h"
-#include "feature/live/LiveEngineHandle.h"
-#include "feature/live/ILivePolicy.h"
-#include "feature/live/LiveRelayPath.h"
-#include "feature/live/LiveSession.h"
+#include "live/hub/LiveEngineHandle.h"
+#include "live/hub/ILivePolicy.h"
+#include "live/hub/LiveRelayPath.h"
+#include "live/hub/LiveSession.h"
 #include "lib/calls/PeerCapsLogic.h"
 #include "lib/calls/SoftMigrateLogic.h"
 #include "core/people/IContactBook.h"
@@ -22,9 +22,9 @@
 #include "feature/calls/CallLiveSignals.h"
 #include "common/runtime/OwnerOutbox.h"
 #include "common/runtime/OwnerSteps.h"
-#include "lib/live/LiveAdaptation.h"
-#include "lib/live/LiveMediaClaim.h"
-#include "lib/live/LiveRelayPlanner.h"
+#include "live/LiveAdaptation.h"
+#include "live/LiveMediaClaim.h"
+#include "live/LiveRelayPlanner.h"
 #include "lib/calls/CallParticipantLiveness.h"
 #include "amp/L1/Clock.h"
 
@@ -44,7 +44,7 @@
 #include <vector>
 #include <chrono>
 #include "mesh/media_plane/MediaRelayAttach.h"
-#include "feature/live/LiveFrameChannel.h"
+#include "live/hub/LiveFrameChannel.h"
 #include "common/PbrCompat.h"
 
 namespace pbr {

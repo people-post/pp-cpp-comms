@@ -1,7 +1,7 @@
 #pragma once
 
 #include "lib/calls/CallTypes.h"
-#include "lib/live/LiveSignal.h"
+#include "live/LiveSignal.h"
 
 #include "common/Error.h"
 

@@ -3,7 +3,7 @@
 #include "feature/calls/CallUiBackend.h"
 #include "feature/calls/CallHopRelayDeps.h"
 
-#include "domain/transport/ILiveTransport.h"
+#include "live/transport/ILiveTransport.h"
 #include "lib/calls/CallControlCodec.h"
 #include "lib/calls/CallTypes.h"
 #include "conversation/testing/FakeLiveSessionConversation.h"
@@ -15,7 +15,7 @@
 #include "core/types/MeshConfig.h"
 #include "common/runtime/AppRuntime.h"
 #include "common/PbrCompat.h"
-#include "common/live/MediaSessionsOwner.h"
+#include "live/types/MediaSessionsOwner.h"
 #include "common/Utilities.h"
 #include "conversation/types/ThreadRecordTypes.h"
 
@@ -23,7 +23,7 @@
 #include <chrono>
 #include <filesystem>
 #include <functional>
-#include "feature/live/testing/InboundHelloFake.h"
+#include "live/testing/InboundHelloFake.h"
 #include "common/MeshAlias.h"
 
 #include <gtest/gtest.h>

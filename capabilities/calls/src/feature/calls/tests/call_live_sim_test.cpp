@@ -2,7 +2,7 @@
 // call_live_sim_fixtures.h, checked here: a pair connects and reconnects, a guest attaches and reattaches, frames
 // flow. The golden traces of today's behaviour (call_live_traces_*_test) are built on the same fixtures.
 #include "feature/calls/tests/call_live_sim_fixtures.h"
-#include "lib/live/LivePairPathLogic.h"
+#include "live/LivePairPathLogic.h"
 
 #include <gtest/gtest.h>
 

@@ -8,10 +8,10 @@
 #include "feature/calls/CallControlClient.h"
 #include "lib/calls/CallListenAddrsLogic.h"
 #include "lib/calls/CallAnswererKickLogic.h"
-#include "lib/live/LivePlannerSelectLogic.h"
+#include "live/LivePlannerSelectLogic.h"
 
 #include "core/crypto/CryptoUtil.h"
-#include "lib/live/LiveAdaptation.h"
+#include "live/LiveAdaptation.h"
 #include "lib/calls/CallSessionLogic.h"
 #include "delivery/DirectChatTargetFromContact.h"
 #include "lib/calls/PeerCapsLogic.h"
@@ -21,8 +21,8 @@
 #include "core/people/MeshHopPolicy.h"
 #include "common/runtime/AppRuntime.h"
 #include "common/Utilities.h"
-#include "domain/transport/MonotonicClock.h"
-#include "domain/transport/MonotonicNowClock.h"
+#include "live/transport/MonotonicClock.h"
+#include "live/transport/MonotonicNowClock.h"
 
 #include <algorithm>
 #include <type_traits>

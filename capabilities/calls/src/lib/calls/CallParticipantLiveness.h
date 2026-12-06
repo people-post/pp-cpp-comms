@@ -2,8 +2,8 @@
 
 #include "lib/calls/CallHopAttachLogic.h"
 #include "lib/calls/CallSessionLogic.h"
-#include "lib/live/LiveBundleLogic.h"
-#include "lib/live/ParticipantLiveness.h"
+#include "live/LiveBundleLogic.h"
+#include "live/ParticipantLiveness.h"
 
 #include <cstdint>
 
