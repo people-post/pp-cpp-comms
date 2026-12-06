@@ -1,6 +1,6 @@
 #pragma once
 
-#include "lib/pricing/PaymentPromiseTypes.h"
+#include "core/payment/PaymentPromiseTypes.h"
 #include "common/chat/MessageRecordTypes.h"
 #include "common/Error.h"
 

@@ -1,6 +1,6 @@
 #include "lib/pricing/PaymentPromiseWireCodec.h"
-#include "lib/pricing/PaymentPromiseCodec.h"
-#include "lib/pricing/PaymentPromiseTypes.h"
+#include "core/payment/PaymentPromiseCodec.h"
+#include "core/payment/PaymentPromiseTypes.h"
 
 #include <gtest/gtest.h>
 #include "common/PbrCompat.h"
@@ -15,7 +15,7 @@ PaymentPromise SamplePromise() {
   promise.payer_account_id = "account:alice";
   promise.payee_account_id = "account:bob";
   promise.amount_minor = 10;
-  promise.currency = kPricingCurrencyId;
+  promise.currency = kPaymentCurrencyId;
   promise.service_ref = "service:wire";
   promise.state = PaymentPromiseState::Offered;
   promise.created_at_ms = 1700000000000;

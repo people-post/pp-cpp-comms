@@ -1,6 +1,7 @@
 #pragma once
 
-#include "lib/pricing/PaymentPromiseInbound.h"
+#include "core/payment/PaymentPromiseInbound.h"
+#include "core/payment/PaymentPromiseStore.h"
 
 #include "common/chat/SystemControl.h"
 
@@ -13,7 +14,6 @@
 namespace pbr {
 
 class InitiationBillingStore;
-class PaymentPromiseStore;
 
 inline constexpr const char* kInitiationBillingFamily = "billing";
 inline constexpr const char* kPaymentPromiseFamily = "payment promise";

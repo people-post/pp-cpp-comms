@@ -48,7 +48,7 @@ Roe<std::string> InitiationBillingCodec::EncodeChargeRequired(const ChargeRequir
   Object json;
   json.set("peer_identity", detail.peer_identity);
   json.set("floor_minor", detail.floor_minor);
-  json.set("currency", detail.currency.empty() ? kPricingCurrencyId : detail.currency);
+  json.set("currency", detail.currency.empty() ? kPaymentCurrencyId : detail.currency);
   if (!detail.message.empty()) {
     json.set("message", detail.message);
   }
@@ -63,7 +63,7 @@ Roe<ChargeRequiredDetail> InitiationBillingCodec::DecodeChargeRequired(const std
   ChargeRequiredDetail detail;
   detail.peer_identity = json->getString("peer_identity").value_or("");
   detail.floor_minor = json->getIf<int64_t>("floor_minor").value_or(0);
-  detail.currency = json->getString("currency").value_or(std::string(kPricingCurrencyId));
+  detail.currency = json->getString("currency").value_or(std::string(kPaymentCurrencyId));
   detail.message = json->getString("message").value_or("");
   return detail;
 }
@@ -73,7 +73,7 @@ Roe<std::string> InitiationBillingCodec::EncodeInitiationOffer(const InitiationO
   json.set("peer_identity", detail.peer_identity);
   json.set("offer_minor", detail.offer_minor);
   json.set("floor_minor", detail.floor_minor);
-  json.set("currency", detail.currency.empty() ? kPricingCurrencyId : detail.currency);
+  json.set("currency", detail.currency.empty() ? kPaymentCurrencyId : detail.currency);
   return DumpJson(json);
 }
 
@@ -86,7 +86,7 @@ Roe<InitiationOfferDetail> InitiationBillingCodec::DecodeInitiationOffer(const s
   detail.peer_identity = json->getString("peer_identity").value_or("");
   detail.offer_minor = json->getIf<int64_t>("offer_minor").value_or(0);
   detail.floor_minor = json->getIf<int64_t>("floor_minor").value_or(0);
-  detail.currency = json->getString("currency").value_or(std::string(kPricingCurrencyId));
+  detail.currency = json->getString("currency").value_or(std::string(kPaymentCurrencyId));
   return detail;
 }
 
@@ -95,7 +95,7 @@ Roe<std::string> InitiationBillingCodec::EncodeInitiationAccept(const Initiation
   json.set("peer_identity", detail.peer_identity);
   json.set("offer_minor", detail.offer_minor);
   json.set("decision", InitiationChargeDecisionToWire(detail.decision));
-  json.set("currency", detail.currency.empty() ? kPricingCurrencyId : detail.currency);
+  json.set("currency", detail.currency.empty() ? kPaymentCurrencyId : detail.currency);
   return DumpJson(json);
 }
 
@@ -108,7 +108,7 @@ Roe<InitiationAcceptDetail> InitiationBillingCodec::DecodeInitiationAccept(const
   detail.peer_identity = json->getString("peer_identity").value_or("");
   detail.offer_minor = json->getIf<int64_t>("offer_minor").value_or(0);
   detail.decision = InitiationChargeDecisionFromWire(json->getString("decision").value_or("waive"));
-  detail.currency = json->getString("currency").value_or(std::string(kPricingCurrencyId));
+  detail.currency = json->getString("currency").value_or(std::string(kPaymentCurrencyId));
   return detail;
 }
 

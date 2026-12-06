@@ -43,7 +43,7 @@
 #include "lib/messaging/ProfileStores.h"
 #include "lib/messaging/IThreadMentionsStore.h"
 #include "lib/messaging/IThreadLocalPrefsStore.h"
-#include "lib/pricing/PaymentPromiseInbound.h"
+#include "core/payment/PaymentPromiseInbound.h"
 #include "lib/pricing/InitiationBillingStore.h"
 #include "common/Lifetime.h"
 #include "mesh/connectivity/MeshConnectivity.h"
@@ -85,8 +85,8 @@
 #include "core/net/RelayRegistrationsWorkflow.h"
 #include "core/net/ProfileIconClient.h"
 #include "core/people/MeshHopPolicy.h"
-#include "lib/pricing/PaymentPromiseStore.h"
-#include "lib/pricing/PaymentPromiseLifecycle.h"
+#include "core/payment/PaymentPromiseStore.h"
+#include "core/payment/PaymentPromiseLifecycle.h"
 #include "lib/pricing/PaymentPromiseWireCodec.h"
 
 #include <atomic>

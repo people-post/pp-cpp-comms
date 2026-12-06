@@ -253,7 +253,7 @@ struct CallInviteDetail {
   int64_t offer_amount_minor = 0;
   /** Peer's advertised floor used when preparing the offer (informational). */
   int64_t floor_minor = 0;
-  std::string currency = kPricingCurrencyId;
+  std::string currency = kPaymentCurrencyId;
 };
 
 /**

@@ -6,6 +6,7 @@
 #include "feature/account/ProviderRegistrations.h"
 
 #include "feature/delivery/RelayAccess.h"
+#include "core/net/certificate/tests/ReceiptTestKeys.h"
 #include "core/crypto/CryptoConstants.h"
 #include "core/error/AppError.h"
 #include "common/Logger.h"
@@ -110,16 +111,44 @@ TEST_F(ProviderRegistrationsTest, BeforeTheProfileOpensNothingIsThere) {
 }
 
 TEST_F(ProviderRegistrationsTest, OurOtherRelaysRegistrationsOpenAndCloseWithTheProfile) {
-  registrations_.Open(*identity_);
+  registrations_.Open(*identity_, dir_.string());
   const auto opened = registrations_.OtherRelayRegistrations();
   ASSERT_NE(opened, nullptr);
-  registrations_.Open(*identity_); // a reset: the old one is closed and replaced
+  registrations_.Open(*identity_, dir_.string()); // a reset: the old one is closed and replaced
   const auto reopened = registrations_.OtherRelayRegistrations();
   ASSERT_NE(reopened, nullptr);
   EXPECT_NE(reopened, opened);
   EXPECT_TRUE(opened->Due(0).empty()) << "closed: nothing is due";
   registrations_.Close();
   EXPECT_EQ(registrations_.OtherRelayRegistrations(), nullptr);
+}
+
+// A registration that answered a provider receipt (pp-specs PROVIDER_RECEIPT.md) has it kept with the profile, in
+// provider_receipts.json: it opens and closes with the profile, and is there again after a restart.
+TEST_F(ProviderRegistrationsTest, AReceiptTheRegistrationAnsweredIsKeptWithTheProfile) {
+  Ready();
+  EXPECT_EQ(registrations_.Receipts(), nullptr) << "before the profile opens";
+  registrations_.Open(*identity_, dir_.string());
+  ASSERT_NE(registrations_.Receipts(), nullptr);
+  EXPECT_TRUE(registrations_.Receipts()->Held().empty());
+
+  const auto provider = pp::core::test::SeededKey::Of("provider", 0x21);
+  RegistrationResult result;
+  result.success = true;
+  result.account_id = identity_->Get().value().account_id;
+  result.receipt = ProviderReceiptToJson(IssueProviderReceipt(ProviderReceiptTerms{.provider = provider.account_id,
+                                                                                   .account_id = result.account_id,
+                                                                                   .issued_at = util::NowUnixMs()},
+                                                              provider.Signer())
+                                             .value());
+  ASSERT_TRUE(static_cast<bool>(registrations_.FinishRegistration(result, result.account_id)));
+  ASSERT_EQ(registrations_.Receipts()->Held().size(), 1u);
+  EXPECT_EQ(registrations_.Receipts()->Held()[0].receipt.provider, provider.account_id);
+
+  registrations_.Close();
+  EXPECT_EQ(registrations_.Receipts(), nullptr);
+  registrations_.Open(*identity_, dir_.string());
+  EXPECT_EQ(registrations_.Receipts()->Held().size(), 1u) << "kept in the profile";
 }
 
 TEST_F(ProviderRegistrationsTest, RegisterAndFinishAreRefusedUntilTheProfileIsOpenAndWriteNothing) {
@@ -202,7 +231,7 @@ TEST_F(ProviderRegistrationsTest, ARelayNotOursSayingWeAreNotRegisteredHealsNoth
   const auto lines = CapturedLines();
   Ready();
   RegisteredThere();
-  registrations_.Open(*identity_);
+  registrations_.Open(*identity_, dir_.string());
   registrations_.NotRegisteredAt("https://elsewhere.example"); // no relay of ours: not the preferred one
   EXPECT_TRUE(lines->Text().empty());
 }

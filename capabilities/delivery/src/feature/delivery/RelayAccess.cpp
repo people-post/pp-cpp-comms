@@ -610,6 +610,13 @@ std::shared_ptr<IRegistrationClient> RelayAccess::Registration() const {
   return registration_ ? registration_ : unconfigured;
 }
 
+std::optional<ProviderRegistrar> RelayAccess::Registrar(const std::string& name) {
+  if (IsNodeRelayKey(name)) {
+    return node_relays_.Registrar(name);
+  }
+  return clients_.Registrar(name);
+}
+
 std::shared_ptr<IBlobClient> RelayAccess::BlobClient() const {
   std::lock_guard lock(clients_mu_);
   return blob_;

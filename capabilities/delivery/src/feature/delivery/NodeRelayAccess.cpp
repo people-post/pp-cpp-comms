@@ -411,6 +411,22 @@ std::vector<RelayRegistrationsWorkflow::Relay> NodeRelayAccess::Registrations() 
   return relays;
 }
 
+std::optional<ProviderRegistrar> NodeRelayAccess::Registrar(const std::string& key) const {
+  const OurNodeRelaysList list = store_ ? store_->List() : OurNodeRelaysList{};
+  const OurNodeRelay* relay = list.FindKey(key);
+  if (relay == nullptr) {
+    return std::nullopt;
+  }
+  std::lock_guard lock(mu_);
+  for (const Clients& clients : clients_) {
+    if (clients.key == key && clients.transport) {
+      return ProviderRegistrar{.transport = clients.transport,
+                               .audience = std::make_shared<NodeRelayAudience>(relay->peer_id)};
+    }
+  }
+  return std::nullopt; // no mesh, or not built yet
+}
+
 void NodeRelayAccess::Record(const std::string& key, const RelayRegistrationRecord& record) {
   if (!store_) {
     return;

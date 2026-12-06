@@ -156,6 +156,12 @@ public:
    * preferred change replaces it (MR006). Never null (a stand-in that refuses when none is configured). Any thread.
    */
   std::shared_ptr<IRegistrationClient> Registration() const;
+  /**
+   * A relay of ours as its provider's registrar (pp-specs PROVIDER_RECEIPT.md § Calls), by the name its registration
+   * goes by: a node relay's key (over Amp), else an https relay's base URL (a transport for the call, signed for its
+   * pin). None: not ours now, or not reachable.
+   */
+  std::optional<ProviderRegistrar> Registrar(const std::string& name);
   /** The preferred relay's push-device client (shared, as Registration; none: not configured). Any thread. */
   std::shared_ptr<IPushDeviceClient> PushDevices() const;
   /** The org's client-compat client (shared, as Registration; none: not configured). Any thread. */

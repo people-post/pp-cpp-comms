@@ -49,7 +49,7 @@ preferences the hub projects (`HubPolicyPrefs`: attachment downloads, live-sessi
 stay messaging's with their users. Messaging's delivery orchestrator keeps the key actions as forwards onto these
 (sending is messaging's), and the receive's thread steps apply an inbound rotate through `PublicPskLockCoordinator`
 (3d).
-Initiation pricing and payment promises are pricing's, below the conversation.
+Initiation pricing is pricing's and the payment promise pp-cpp-core's (`core/payment`), both below the conversation.
 
 Step 3d splits the receive pipeline. Its first part brought the ingest classifier (`E2eIngestClassifier`, from
 delivery; D013, D020, D046): a received message's place in its thread's numbering — duplicate, bootstrap, contiguous,

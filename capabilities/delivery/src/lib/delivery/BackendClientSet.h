@@ -6,6 +6,7 @@
 #include "core/net/HttpBlobClient.h"
 #include "core/net/HttpLockerClient.h"
 #include "core/net/OrgBackendClientsImpl.h"
+#include "core/net/ProviderReceipts.h"
 #include "core/net/RelayPins.h"
 #include "core/net/SwitchableDirectoryClient.h"
 #include "common/Module.h"
@@ -141,6 +142,12 @@ public:
   const std::string& OrgRelay() const { return org_relay_url_; }
   /** The account locker service's URL (empty when the backend names none). */
   const std::string& LockerHome() const { return home_url_; }
+
+  /**
+   * The https relay at `origin` as its provider's registrar: a transport made for the call (public addresses only as its
+   * clients), signed for its pin. None without pins.
+   */
+  std::optional<ProviderRegistrar> Registrar(const std::string& origin) const;
 
 private:
   /** Ours, preferred first, for `endpoints` (BoundOurRelays). */
