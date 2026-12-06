@@ -3,7 +3,7 @@
 #include "core/people/MeshNodeReputation.h"
 #include "mesh/l4/circuit/client/AmpCircuitHopRegistry.h"
 #include "mesh/reach/MeshReachPorts.h"
-#include "live/transport/ILiveTransport.h"
+#include "live/types/ILiveTransport.h"
 #include "mesh/l4/media_relay/client/IMediaRelayClient.h"
 #include "mesh/media_plane/MediaRelayAttach.h"
 #include "mesh/l4/media_relay/MediaRelayTypes.h"

@@ -3,7 +3,7 @@
 #include "amp/L1/Clock.h"
 #include "amp/link/MeshRuntime.h"
 #include "live/LiveBundleLogic.h"
-#include "live/transport/ILiveTransport.h"
+#include "live/types/ILiveTransport.h"
 
 #include <atomic>
 #include <chrono>

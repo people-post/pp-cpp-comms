@@ -1,7 +1,7 @@
 #pragma once
 
 #include "core/base/Diag.h"
-#include "live/transport/ILiveTransport.h"
+#include "live/types/ILiveTransport.h"
 #include "live/LiveMobility.h"
 #include "mesh/reach/PeerReachCoordinator.h"
 #include "mesh/reach/PeerReachRecord.h"

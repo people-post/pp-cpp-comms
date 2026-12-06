@@ -1,0 +1,21 @@
+# What an app may include of live beyond types/ and testing/ (capability-repos CR030; checked by
+# scripts/check/check_module_interface.py). It moves with the module: its public surface.
+
+[app]
+# What a product builds its live sessions with (broadcast): the session's roles, the bundle of streams it sends, the
+# media key wrapped for one peer, and a seat's attach request on the mesh.
+LiveRole.h
+LiveBundleLogic.h
+MediaKeyWrap.h
+transport/LiveRelayAttach.h
+# How a session adapts to its path, which the call screen shows.
+LiveAdaptation.h
+
+[composition]
+# This device's side of live (its doorway and the sessions' device), which the app's product stack owns.
+hub/LiveDevice.h
+# Mobility (the network's changes), which the app's start wires; the legs on the mesh and their clock, which the call
+# probe drives (src/app/probes).
+LiveMobility.h
+transport/LiveLinkCoordinator.h
+transport/MonotonicClock.h

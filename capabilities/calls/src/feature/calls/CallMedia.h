@@ -2,7 +2,7 @@
 
 #include "media/types/IMediaSessionEngine.h"
 #include "live/types/LiveHealth.h"
-#include "live/transport/ILiveTransport.h"
+#include "live/types/ILiveTransport.h"
 #include "feature/calls/CallSessionEvents.h"
 #include "lib/calls/CallTypes.h"
 #include "live/hub/LiveEngineHandle.h"

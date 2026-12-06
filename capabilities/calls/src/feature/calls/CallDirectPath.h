@@ -20,7 +20,7 @@
 #include "live/hub/LiveSession.h"
 #include "live/hub/LiveDoorway.h"
 #include "mesh/reach/PeerReachCoordinator.h"
-#include "live/transport/ILiveTransport.h"
+#include "live/types/ILiveTransport.h"
 #include "amp/L1/Clock.h"
 
 #include "common/Module.h"

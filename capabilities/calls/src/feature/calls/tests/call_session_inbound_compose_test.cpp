@@ -24,7 +24,7 @@
 #include "conversation/testing/InMemoryConversationStore.h"
 #include "conversation/types/ThreadRecordTypes.h"
 #include "common/ValueJson.h"
-#include "live/transport/ILiveTransport.h"
+#include "live/types/ILiveTransport.h"
 #include "core/people/ContactsStore.h"
 #include "core/people/IdentityStore.h"
 #include "core/crypto/CryptoConstants.h"

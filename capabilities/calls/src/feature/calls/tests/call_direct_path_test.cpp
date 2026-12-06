@@ -20,7 +20,7 @@
 #include "lib/calls/ICallSessionStore.h"
 #include "lib/calls/CallTypes.h"
 #include "conversation/testing/InMemoryConversationStore.h"
-#include "live/transport/ILiveTransport.h"
+#include "live/types/ILiveTransport.h"
 #include "core/crypto/CryptoConstants.h"
 #include "common/runtime/AppRuntime.h"
 #include "common/PbrCompat.h"

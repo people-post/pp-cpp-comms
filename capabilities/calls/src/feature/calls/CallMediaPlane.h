@@ -14,7 +14,7 @@
 #include "feature/calls/CallHopPath.h"
 #include "feature/calls/CallHopRelayDeps.h"
 #include "live/transport/LiveAmpTransport.h"
-#include "live/transport/ILiveTransport.h"
+#include "live/types/ILiveTransport.h"
 #include "mesh/host/MeshHost.h"
 #include "mesh/types/MeshHopTypes.h"
 

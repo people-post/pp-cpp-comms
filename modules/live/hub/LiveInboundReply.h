@@ -1,6 +1,6 @@
 #pragma once
 
-#include "live/transport/ILiveTransport.h"
+#include "live/types/ILiveTransport.h"
 
 #include <atomic>
 #include <utility>

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "amp/L1/Clock.h"
-#include "live/transport/ILiveTransport.h"
+#include "live/types/ILiveTransport.h"
 #include "live/hub/LiveConnectDiag.h"
 #include "live/hub/LiveEngineHandle.h"
 #include "live/hub/LiveEvents.h"

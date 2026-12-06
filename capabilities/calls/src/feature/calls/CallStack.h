@@ -32,7 +32,7 @@
 #include "feature/calls/SharedPorts.h"
 #include "feature/calls/CallHopRelayDeps.h"
 #include "delivery/types/SystemControl.h"
-#include "live/transport/ILiveTransport.h"
+#include "live/types/ILiveTransport.h"
 #include "mesh/host/MeshHost.h"
 
 #include <unordered_map>

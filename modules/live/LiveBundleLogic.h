@@ -1,6 +1,6 @@
 #pragma once
 
-#include "live/LivePairSessionTypes.h"
+#include "live/types/LivePairSessionTypes.h"
 
 #include <bitset>
 #include <climits>

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "live/transport/ILiveTransport.h"
+#include "live/types/ILiveTransport.h"
 #include "mesh/reach/PeerReachCoordinator.h"
 #include "live/LivePathPolicy.h"
 #include "live/hub/LiveConnectDiag.h"
