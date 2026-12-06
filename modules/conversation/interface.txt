@@ -2,6 +2,8 @@
 # scripts/check/check_module_interface.py). It moves with the module: its public surface.
 
 [app]
+# Who may do what in a group.
+GroupPermissions.h
 # The membership records' format (the app's store hides them in a direct thread).
 GroupMembershipCodec.h
 

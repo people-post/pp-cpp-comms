@@ -2,6 +2,21 @@
 # scripts/check/check_module_interface.py). It moves with the module: its public surface.
 
 [app]
+# Helpers over the public records, without state of their own: attachments (mime, paths, limits, what is safe to open, the download policy), quoting, the transcript's rows, deleting for everyone, links in text, @ai, mention alerts, the model-facing JSON, an AI thread's title; and the store bundle the app's storage fills (ProfileStores).
+AttachmentCache.h
+AttachmentLimits.h
+AttachmentDownloadPolicy.h
+AttachmentPlatform.h
+attachments/StoredAttachments.h
+QuoteReply.h
+TranscriptAssembly.h
+DeleteForEveryone.h
+PlainTextLinks.h
+AtAiParser.h
+MentionAlert.h
+ModelFacingJson.h
+AiThreadTitle.h
+ProfileStores.h
 # An edit's record (the app's store tells an edit annotation from a message).
 EditMessage.h
 # The facade the app's screens and presenters call.
