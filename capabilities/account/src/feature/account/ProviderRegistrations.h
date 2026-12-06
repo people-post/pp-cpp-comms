@@ -4,6 +4,7 @@
 #include "core/net/RelayRegistrationsWorkflow.h"
 #include "feature/delivery/AccountRegistrations.h"
 #include "core/net/OurRelaysStore.h"
+#include "core/net/ProviderReceipts.h"
 #include "core/people/IdentityStore.h"
 #include "common/Module.h"
 
@@ -25,6 +26,11 @@ class RelayAccess;
  * per provider, shared by its services, and the registration is the account's, covering its devices through its card;
  * capability-repos CR029 2c). Not built yet: the provider's signed receipt. Today the relay is the registrar (PM014's
  * transition, option C): the registration is made at each relay of ours, and the Brief LLM token comes from it.
+ *
+ * It keeps the account's provider receipts (pp-specs PROVIDER_RECEIPT.md; ProviderReceipts): the one a registration
+ * answered — the preferred relay's, or another relay's of ours — is kept, renewed at that relay with two days left by
+ * the sweep (SweepReceipts), and dropped when it ends; a provider that revokes the account loses its services
+ * (Ports::provider_revoked). A relay that answers none is still option C.
  *
  * It holds the preferred relay's registration (the identity's: register, renew, the self-heal of one lost, MR007,
  * with its backoff; a preferred change renews it, MR006) and our account on our other relays (RelayRegistrationsWorkflow,
@@ -58,6 +64,8 @@ public:
     std::function<RegistrationPublishOpts()> card;
     /** The preferred relay's registration was stored: the account locker keeps the relay binding (a restore needs it). */
     std::function<void()> binding_stored;
+    /** `provider` revoked this account (`receipt_revoked`): its services go, as an ended invite's. Any thread. */
+    std::function<void(const std::string& provider)> provider_revoked;
   };
 
   /** `relays`: our relays (their clients, the list, the push bindings); outlives this. */
@@ -66,8 +74,11 @@ public:
   void SetPorts(Ports ports) { ports_ = std::move(ports); }
 
   // --- The profile's lifetime (the owner's thread) ------------------------------
-  /** The profile opens: our other relays' registrations, with the identity they sign with (after our relays open). */
-  void Open(IdentityStore& identity);
+  /**
+   * The profile opens (`data_dir`): our other relays' registrations, with the identity they sign with (after our relays
+   * open), and the receipts kept (`provider_receipts.json`).
+   */
+  void Open(IdentityStore& identity, const std::string& data_dir);
   /**
    * Shutdown's: our other relays' registrations (a queued run, a revoke) close, after My relays and before the identity
    * they sign with goes. Waits for a run or a revoke in progress.
@@ -121,6 +132,12 @@ public:
   /** Our account on our other relays; none before Open and after Close. Any thread. */
   std::shared_ptr<RelayRegistrationsWorkflow> OtherRelayRegistrations() const;
 
+  // --- Provider receipts -------------------------------------------------------------
+  /** The account's receipts; none before Open and after Close. Any thread. */
+  std::shared_ptr<ProviderReceipts> Receipts() const;
+  /** Renews the receipts due and drops those that ended (the grants' sweep; a worker: it calls the registrars). */
+  void SweepReceipts();
+
   // --- AccountRegistrations: what our relays ask -------------------------------------
   /** The Account ID our relays know us by, once registered (empty: not registered). Any thread. */
   std::string RegisteredAccountId() override;
@@ -145,6 +162,8 @@ private:
    * OtherRelayRegistrations (a queued run, a worker); Close closes it before the identity goes.
    */
   std::shared_ptr<RelayRegistrationsWorkflow> relay_registrations_;
+  /** The account's provider receipts, opened and closed with relay_registrations_ (under its mutex). */
+  std::shared_ptr<ProviderReceipts> receipts_;
   mutable std::mutex relay_registrations_mu_;
   /** The preferred relay's lost registration (MR007 self-heal): when it is made again. */
   std::mutex preferred_loss_mu_;

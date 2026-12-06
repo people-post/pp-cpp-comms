@@ -405,7 +405,7 @@ void ConversationsHub::OpenOurRelays(const HubSettings& settings) {
   // The pins, My relays (its list, seeded once from the deployment's relay and config) and our other relays'
   // registrations, before the clients are built (each signs for its relay's pin, MR007).
   relays_.Open(RelayAccessSettings(settings), data_dir_, MyRelaysPorts());
-  registrations_.Open(*identity_);
+  registrations_.Open(*identity_, data_dir_);
 }
 
 RelayAccess::Ports ConversationsHub::RelayAccessPorts() {
@@ -443,6 +443,18 @@ ProviderRegistrations::Ports ConversationsHub::ProviderRegistrationsPorts() {
   };
   ports.card = [this]() { return own_account_.RegistrationCard(); }; // our card is the account's own to issue
   ports.binding_stored = [this]() { own_account_.PublishAccountLockerSoon(); };
+  // A provider revoked this account (PROVIDER_RECEIPT.md § Revoke): its relays we use go, as an ended invite's do.
+  ports.provider_revoked = [this](const std::string& provider) {
+    AppRuntime::PostWorkerNormal([this, provider]() {
+      NodeRelaysWorkflow* const workflow = relays_.NodeRelays().Workflow();
+      if (workflow == nullptr || shutdown_requested_.load(std::memory_order_acquire)) {
+        return;
+      }
+      for (const RelayId& relay_id : relays_.NodeRelays().OwnedBy(provider)) {
+        (void)workflow->Remove(relay_id); // never ours: a provider does not revoke its own account
+      }
+    });
+  };
   return ports;
 }
 
@@ -2354,6 +2366,7 @@ void ConversationsHub::SweepRelayGrantsSoon() {
     if (RelayInvites* invites = relays_.NodeRelays().Invites()) {
       invites->Sweep(); // invites to our relays: renewed, sent again, revoked for whom is no longer a contact (NR008)
     }
+    registrations_.SweepReceipts(); // provider receipts: renewed with two days left, dropped when ended
   });
 }
 

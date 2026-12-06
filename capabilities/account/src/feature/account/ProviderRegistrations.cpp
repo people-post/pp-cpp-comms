@@ -19,12 +19,35 @@ ProviderRegistrations::ProviderRegistrations(RelayAccess& relays) : relays_(rela
   redirectLogger("ProviderRegistrations");
 }
 
-void ProviderRegistrations::Open(IdentityStore& identity) {
+void ProviderRegistrations::Open(IdentityStore& identity, const std::string& data_dir) {
   Close(); // a reset: closed at Shutdown already
+  ProviderReceipts::Ports receipt_ports;
+  receipt_ports.account_id = [this]() {
+    IdentityStore* const store = Identity();
+    auto held = store ? store->Get() : Roe<LocalIdentity>(Error("no identity"));
+    return held ? held->account_id : std::string();
+  };
+  receipt_ports.sign = relays_.Clients().Signer(); // the account's key: a renewal is the account's call
+  receipt_ports.registrar = [this](const std::string& name) { return relays_.Registrar(name); };
+  receipt_ports.revoked = [this](const std::string& provider) {
+    log().warning << "provider " << provider << " revoked this account: its services go";
+    if (ports_.provider_revoked) {
+      ports_.provider_revoked(provider);
+    }
+  };
+  auto receipts = std::make_shared<ProviderReceipts>(data_dir, std::move(receipt_ports));
+  receipts->Load();
   auto registrations = std::make_shared<RelayRegistrationsWorkflow>(identity);
   registrations->SetCard([this]() { return RegistrationCard(); });
   registrations->SetOnResult([this](const std::string& origin, const RelayRegistrationRecord& record) {
     relays_.RecordRegistration(origin, record); // My relays' row keeps what the relay answered
+  });
+  // A relay that issues provider receipts answered one with our registration: kept, renewed at that relay.
+  registrations->SetOnReceipt([receipts](const std::string& origin, const Object& receipt) {
+    if (auto kept = receipts->Keep(receipt, origin); !kept) {
+      logging::getLogger("ProviderRegistrations").warning << "a receipt from " << origin
+                                                          << " not kept: " << kept.error().message;
+    }
   });
   // A relay that took our registration takes our push token too (any relay holding mail can wake the phone).
   // Not a node relay: it holds no push token (it serves no push; NR4 step 5).
@@ -36,6 +59,7 @@ void ProviderRegistrations::Open(IdentityStore& identity) {
   {
     std::lock_guard lock(relay_registrations_mu_);
     relay_registrations_ = std::move(registrations);
+    receipts_ = std::move(receipts);
   }
 }
 
@@ -44,6 +68,7 @@ void ProviderRegistrations::Close() {
   {
     std::lock_guard lock(relay_registrations_mu_);
     closing = std::move(relay_registrations_);
+    receipts_.reset(); // a sweep in progress holds its own reference
   }
   if (closing) {
     closing->Close();
@@ -94,6 +119,12 @@ Roe<void> ProviderRegistrations::FinishRegistration(const RegistrationResult& re
   }
   if (auto applied = PersistRenewal(*store, result, account_id, PreferredRegistrationHome()); !applied) {
     return applied.error();
+  }
+  if (const auto receipts = Receipts(); receipts && result.receipt) {
+    const std::shared_ptr<IRegistrationClient> preferred = relays_.Registration();
+    if (auto kept = receipts->Keep(*result.receipt, preferred ? preferred->BaseUrl() : std::string()); !kept) {
+      log().warning << "the preferred relay's receipt not kept: " << kept.error().message;
+    }
   }
   if (ports_.binding_stored) {
     ports_.binding_stored(); // the locker keeps the relay binding: a phrase restore needs it
@@ -229,6 +260,17 @@ void ProviderRegistrations::WireOtherRelays() {
 std::shared_ptr<RelayRegistrationsWorkflow> ProviderRegistrations::OtherRelayRegistrations() const {
   std::lock_guard lock(relay_registrations_mu_);
   return relay_registrations_;
+}
+
+std::shared_ptr<ProviderReceipts> ProviderRegistrations::Receipts() const {
+  std::lock_guard lock(relay_registrations_mu_);
+  return receipts_;
+}
+
+void ProviderRegistrations::SweepReceipts() {
+  if (const auto receipts = Receipts(); receipts && !Stopping()) {
+    receipts->Sweep();
+  }
 }
 
 std::string ProviderRegistrations::RegisteredAccountId() {

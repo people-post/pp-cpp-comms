@@ -371,6 +371,15 @@ void BackendClientSet::SetPins(std::shared_ptr<RelayPins> pins) {
   Clear();
 }
 
+std::optional<ProviderRegistrar> BackendClientSet::Registrar(const std::string& origin) const {
+  auto audience = AudienceOf(origin);
+  if (!audience) {
+    return std::nullopt;
+  }
+  return ProviderRegistrar{.transport = std::make_shared<HttpRelayTransport>(origin, PublicOnly(origin)),
+                           .audience = std::move(audience)};
+}
+
 std::shared_ptr<IRelayAudience> BackendClientSet::AudienceOf(const std::string& url) const {
   return pins_ && !url.empty() ? pins_->AudienceFor(url, PublicOnly(url)) : nullptr;
 }

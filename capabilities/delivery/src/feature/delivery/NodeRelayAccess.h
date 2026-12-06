@@ -9,6 +9,7 @@
 #include "lib/delivery/RelayMailboxClient.h"
 
 #include "core/net/internal/RelayRegistrationClient.h"
+#include "core/net/ProviderReceipts.h"
 #include "core/net/RelayRegistrationsWorkflow.h"
 #include "mesh/host/MeshPorts.h"
 
@@ -91,6 +92,8 @@ public:
   std::vector<RelayInbox> Inboxes() const;
   /** The relays our registrations follow, each with what it answered last. */
   std::vector<RelayRegistrationsWorkflow::Relay> Registrations() const;
+  /** Our relay `key` (NodeRelayKey) as a provider's registrar: its transport over Amp, signed for its PeerId. */
+  std::optional<ProviderRegistrar> Registrar(const std::string& key) const;
   /** Keeps what the relay of `key` answered our registration with; a registration held starts its watch. */
   void Record(const std::string& key, const RelayRegistrationRecord& record);
   /** The card's node-relay entries (amp_relays; owned_relays: those naming `account_id` as owner). */
