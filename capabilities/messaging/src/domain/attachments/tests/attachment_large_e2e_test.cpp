@@ -11,13 +11,13 @@
 // The limits are passed in by the test (the shipping default is 50 MB); the CDN is plain http on loopback,
 // which only the test-only flags allow. It uses the real HttpBlobClient, OutgoingAttachmentStore, streamed
 // upload / capped file download and the private CAS, i.e. the same calls the app's send / receive / open make.
-#include "lib/content/testing/InMemoryObjectIndex.h"
+#include "content/testing/InMemoryObjectIndex.h"
 #include "domain/attachments/AttachmentClient.h"
 #include "domain/attachments/AttachmentContent.h"
 #include "domain/attachments/AttachmentFetch.h"
-#include "domain/content/AttachmentMetrics.h"
+#include "content/AttachmentMetrics.h"
 #include "common/chat/MessagingLimits.h"
-#include "lib/content/AttachmentContentCipher.h"
+#include "content/AttachmentContentCipher.h"
 #include "core/crypto/CryptoConstants.h"
 #include "lib/messaging/AttachmentCache.h"
 #include "lib/delivery/ChatPayloadCodec.h"

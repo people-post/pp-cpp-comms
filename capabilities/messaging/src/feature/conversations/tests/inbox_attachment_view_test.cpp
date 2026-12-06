@@ -14,7 +14,7 @@
 #include "domain/attachments/AttachmentContent.h"
 #include "domain/attachments/AttachmentFetchWorkflow.h"
 #include "core/crypto/AttachmentContentHash.h"
-#include "lib/content/testing/InMemoryObjectIndex.h"
+#include "content/testing/InMemoryObjectIndex.h"
 #include "lib/messaging/AttachmentPlatform.h"
 
 #include <filesystem>

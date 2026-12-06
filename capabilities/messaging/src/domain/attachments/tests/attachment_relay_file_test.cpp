@@ -2,10 +2,10 @@
 // of a blob whose send failed after start, the server copy's delete, the log redaction of the link's token, and
 // the one-GET-per-failure rule of the download budget.
 #include "domain/attachments/AttachmentClient.h"
-#include "domain/content/RelayFileTransfer.h"
+#include "content/RelayFileTransfer.h"
 #include "domain/attachments/AttachmentFetch.h"
 #include "domain/attachments/AttachmentFetchWorkflow.h"
-#include "domain/content/RelayFileUrl.h"
+#include "content/RelayFileUrl.h"
 
 #include "common/Logger.h"
 #include "common/Utilities.h"
@@ -14,7 +14,7 @@
 #include "core/sockets/testing/ScriptedHttpServer.h"
 #include "core/crypto/CryptoConstants.h"
 #include "core/error/AppError.h"
-#include "lib/content/AttachmentContentCipher.h"
+#include "content/AttachmentContentCipher.h"
 #include "lib/delivery/ChatPayloadCodec.h"
 #include "lib/conversation/testing/InMemoryConversationStore.h"
 #include "lib/messaging/AttachmentSuppressionStore.h"

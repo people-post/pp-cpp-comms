@@ -1,6 +1,6 @@
-#include "lib/content/testing/InMemoryObjectIndex.h"
+#include "content/testing/InMemoryObjectIndex.h"
 #include "domain/attachments/AttachmentFetchWorkflow.h"
-#include "domain/content/LargeTransferLane.h"
+#include "content/LargeTransferLane.h"
 
 #include "common/chat/MessagingLimits.h"
 #include "core/sockets/testing/LocalHttpServer.h"

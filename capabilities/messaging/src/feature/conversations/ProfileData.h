@@ -1,7 +1,7 @@
 #pragma once
 
-#include "lib/content/CasStore.h"
-#include "lib/content/IObjectIndex.h"
+#include "content/CasStore.h"
+#include "content/IObjectIndex.h"
 #include "lib/messaging/ProfileStores.h"
 #include "core/people/ContactsStore.h"
 #include "core/people/IdentityStore.h"

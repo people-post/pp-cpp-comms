@@ -1,10 +1,10 @@
-#include "lib/content/testing/InMemoryObjectIndex.h"
+#include "content/testing/InMemoryObjectIndex.h"
 #include "domain/attachments/AttachmentFetchWorkflow.h"
 
 #include "lib/messaging/AiImageRef.h"
 #include "core/crypto/CryptoConstants.h"
 #include "lib/messaging/AttachmentPlaintextMemoryCache.h"
-#include "lib/content/CasStore.h"
+#include "content/CasStore.h"
 #include "lib/delivery/ChatPayloadCodec.h"
 #include "lib/conversation/testing/InMemoryConversationStore.h"
 #include "common/thread/ThreadRecordTypes.h"

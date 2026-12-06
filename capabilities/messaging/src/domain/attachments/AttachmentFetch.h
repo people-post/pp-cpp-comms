@@ -1,6 +1,6 @@
 #pragma once
 
-#include "domain/content/RelayFileTransfer.h"
+#include "content/RelayFileTransfer.h"
 #include "lib/delivery/RelayClients.h"
 #include "common/chat/ChatPayloadTypes.h"
 #include "common/thread/IThreadCatalog.h"

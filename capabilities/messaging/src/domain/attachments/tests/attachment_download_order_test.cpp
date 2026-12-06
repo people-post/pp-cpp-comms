@@ -3,7 +3,7 @@
 // so they are never starved, and back to back when nothing else waits. Over the minute's automatic limits, files from
 // anyone wait queued and start when the minute allows (Kenneth 2026-11-29: "慢慢下着呗"); a full store still makes them
 // Download rows. A tap on a download's ring cancels it.
-#include "lib/content/testing/InMemoryObjectIndex.h"
+#include "content/testing/InMemoryObjectIndex.h"
 #include "domain/attachments/AttachmentFetchWorkflow.h"
 
 #include "common/Utilities.h"
@@ -12,7 +12,7 @@
 #include "common/thread/ThreadRecordTypes.h"
 #include "core/crypto/CryptoConstants.h"
 #include "core/sockets/testing/ScriptedHttpServer.h"
-#include "domain/content/LargeTransferLane.h"
+#include "content/LargeTransferLane.h"
 #include "lib/delivery/ChatPayloadCodec.h"
 #include "lib/messaging/AttachmentSuppressionStore.h"
 #include "lib/messaging/ChatAttachmentPrepare.h"

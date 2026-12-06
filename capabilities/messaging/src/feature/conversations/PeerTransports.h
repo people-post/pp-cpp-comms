@@ -1,7 +1,7 @@
 #pragma once
 
 #include "domain/attachments/AmpChatBlobTransport.h"
-#include "lib/content/CasStore.h"
+#include "content/CasStore.h"
 #include "common/Module.h"
 #include "common/thread/IThreadStore.h"
 #include "lib/delivery/IPeerSessionStore.h"

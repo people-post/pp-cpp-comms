@@ -1,4 +1,4 @@
-#include "lib/content/testing/InMemoryObjectIndex.h"
+#include "content/testing/InMemoryObjectIndex.h"
 #include "core/crypto/AttachmentContentHash.h"
 #include "domain/attachments/AttachmentContent.h"
 #include "core/crypto/CryptoConstants.h"

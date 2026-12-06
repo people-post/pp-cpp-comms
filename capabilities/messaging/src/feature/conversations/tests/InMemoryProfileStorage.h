@@ -1,6 +1,6 @@
 #pragma once
 
-#include "lib/content/testing/InMemoryObjectIndex.h"
+#include "content/testing/InMemoryObjectIndex.h"
 #include "lib/conversation/testing/InMemoryConversationStore.h"
 #include "lib/delivery/testing/InMemoryDeliveryStores.h"
 #include "lib/messaging/ProfileStores.h"

@@ -1,6 +1,6 @@
 #include "lib/messaging/ChatAttachmentPrepare.h"
 
-#include "lib/content/SealedContent.h"
+#include "content/SealedContent.h"
 #include "lib/messaging/AttachmentCache.h"
 
 #include "common/PbrCompat.h"

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "common/content/ContentRef.h"
+#include "content/types/ContentRef.h"
 
 #include <cstdint>
 #include <optional>

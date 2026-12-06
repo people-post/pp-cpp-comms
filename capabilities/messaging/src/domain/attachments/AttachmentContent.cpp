@@ -2,7 +2,7 @@
 #include "common/chat/MessagingLimits.h"
 
 #include "common/chat/MessagingLimits.h"
-#include "lib/content/PrivateContent.h"
+#include "content/PrivateContent.h"
 #include "lib/messaging/AttachmentCache.h"
 #include "lib/messaging/AttachmentPlaintextMemoryCache.h"
 

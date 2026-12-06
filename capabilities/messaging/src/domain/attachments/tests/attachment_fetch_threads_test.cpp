@@ -2,7 +2,7 @@
 // That answer must do nothing there but hand the rest to a worker: no server download, no decrypt, no file work and
 // no UI post on that thread. Before, the pump ran the server download inline and its progress posted to the UI
 // while the main thread waited for the io lock: a deadlock the iOS watchdog killed.
-#include "lib/content/testing/InMemoryObjectIndex.h"
+#include "content/testing/InMemoryObjectIndex.h"
 #include "lib/conversation/testing/InMemoryConversationStore.h"
 #include "domain/attachments/AttachmentContent.h"
 #include "domain/attachments/AttachmentFetch.h"

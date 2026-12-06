@@ -2,7 +2,7 @@
 #include "lib/delivery/ChatPayloadCodec.h"
 #include "lib/delivery/ChatPayloadValidator.h"
 #include "lib/delivery/ReactionTypes.h"
-#include "lib/content/AttachmentContentCipher.h"
+#include "content/AttachmentContentCipher.h"
 #include "core/crypto/AttachmentContentHash.h"
 #include "core/crypto/CryptoConstants.h"
 #include "core/types/EmojiKey.h"

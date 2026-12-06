@@ -3,7 +3,7 @@
 #include "common/Error.h"
 #include "common/chat/ChatBlobTypes.h"
 #include "common/chat/ThreadChannel.h"
-#include "common/content/ContentRef.h"
+#include "content/types/ContentRef.h"
 #include "common/thread/IThreadCatalog.h"
 #include "common/thread/IThreadTranscript.h"
 #include "common/thread/ThreadTypes.h"

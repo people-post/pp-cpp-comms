@@ -2,7 +2,7 @@
 
 #include "feature/conversations/ContactShareResult.h"
 
-#include "lib/content/CasStore.h"
+#include "content/CasStore.h"
 #include "lib/delivery/HttpRelayClient.h"
 #include "core/base/Secret.h"
 
@@ -50,7 +50,7 @@
 #include "core/types/NetworkChange.h"
 #include "lib/messaging/AttachmentDownloadPolicy.h"
 #include "mesh/types/AddressDisclosure.h"
-#include "domain/content/LargeTransferLane.h"
+#include "content/LargeTransferLane.h"
 #include "domain/attachments/OutgoingAttachmentStore.h"
 #include "domain/attachments/StoredAttachments.h"
 #include "lib/messaging/AttachmentLimits.h"

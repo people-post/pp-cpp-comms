@@ -1,6 +1,6 @@
 #pragma once
 
-#include "lib/content/CasStore.h"
+#include "content/CasStore.h"
 #include "lib/delivery/RelayClients.h"
 #include "core/crypto/CryptoTypes.h"
 #include "common/thread/IThreadStore.h"

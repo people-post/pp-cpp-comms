@@ -1,9 +1,9 @@
 #include "domain/attachments/AttachmentClient.h"
 
 #include "domain/attachments/ChatBlobRequest.h"
-#include "domain/content/RelayFileTransfer.h"
-#include "domain/content/RelayFileUrl.h"
-#include "lib/content/AttachmentContentCipher.h"
+#include "content/RelayFileTransfer.h"
+#include "content/RelayFileUrl.h"
+#include "content/AttachmentContentCipher.h"
 #include "common/runtime/AppRuntime.h"
 #include "common/Utilities.h"
 #include "common/Logger.h"

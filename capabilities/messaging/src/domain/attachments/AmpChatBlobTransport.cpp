@@ -6,7 +6,7 @@
 #include "mesh/l4/shared/InboundReply.h"
 
 #include "core/crypto/CryptoConstants.h"
-#include "lib/content/CasLibrary.h"
+#include "content/CasLibrary.h"
 #include "lib/messaging/ChatBlobResponder.h"
 #include "domain/attachments/AttachmentContent.h"
 #include "common/chat/MessagingJson.h"

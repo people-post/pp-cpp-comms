@@ -4,7 +4,7 @@
 #include "domain/attachments/ChatBlobRequest.h"
 #include "common/chat/MessagingJson.h"
 #include "common/ValueJson.h"
-#include "lib/content/AttachmentContentCipher.h"
+#include "content/AttachmentContentCipher.h"
 #include "core/crypto/CryptoConstants.h"
 #include "core/crypto/AttachmentContentHash.h"
 #include "core/error/AppError.h"

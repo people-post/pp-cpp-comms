@@ -1,6 +1,6 @@
 #pragma once
 
-#include "domain/content/RelayFile.h"
+#include "content/RelayFile.h"
 
 #include <cstdint>
 #include <string>

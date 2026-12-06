@@ -1,6 +1,6 @@
 #include "domain/attachments/AttachmentFetchWorkflow.h"
 #include "domain/attachments/AttachmentContent.h"
-#include "domain/content/AttachmentMetrics.h"
+#include "content/AttachmentMetrics.h"
 #include "core/base/Metrics.h"
 #include "common/Utilities.h"
 
@@ -10,8 +10,8 @@
 #include "core/runtime/BackgroundActivity.h"
 #include "lib/messaging/AttachmentCache.h"
 #include "lib/messaging/AttachmentPlaintextMemoryCache.h"
-#include "lib/content/CasStore.h"
-#include "lib/content/PrivateContent.h"
+#include "content/CasStore.h"
+#include "content/PrivateContent.h"
 #include "lib/messaging/AiImageRef.h"
 #include "lib/delivery/ChatPayloadCodec.h"
 #include "lib/voice/AudioFileTags.h"
