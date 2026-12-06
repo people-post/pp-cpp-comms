@@ -1,7 +1,7 @@
-#include "lib/pricing/InitiationPricing.h"
-#include "common/PbrCompat.h"
+#include "pricing/InitiationPricing.h"
+#include "pricing/types/Names.h"
 
-namespace pbr {
+namespace pp::pricing {
 
 Roe<void> InitiationPricing::CheckOfferAgainstFloor(const int64_t offer_minor, const int64_t floor_minor) {
   if (!OfferMeetsFloor(offer_minor, floor_minor)) {
@@ -32,4 +32,4 @@ int64_t InitiationPricing::DefaultOfferForFloor(const int64_t floor_minor) {
   return floor_minor < 0 ? 0 : floor_minor;
 }
 
-} // namespace pbr
+} // namespace pp::pricing

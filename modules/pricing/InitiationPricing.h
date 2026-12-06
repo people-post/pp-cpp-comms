@@ -1,13 +1,13 @@
 #pragma once
 
-#include "lib/pricing/PricingTypes.h"
+#include "pricing/PricingTypes.h"
 #include "common/Error.h"
 
 #include <cstdint>
 #include <string>
-#include "common/PbrCompat.h"
+#include "pricing/types/Names.h"
 
-namespace pbr {
+namespace pp::pricing {
 
 /**
  * Pure helpers for initiation / media-relay payment gates (P001).
@@ -33,4 +33,4 @@ struct InitiationPricing {
   static int64_t DefaultOfferForFloor(int64_t floor_minor);
 };
 
-} // namespace pbr
+} // namespace pp::pricing

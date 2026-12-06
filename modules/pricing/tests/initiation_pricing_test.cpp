@@ -1,7 +1,7 @@
-#include "lib/pricing/InitiationBillingCodec.h"
-#include "lib/pricing/InitiationBillingStore.h"
-#include "lib/pricing/InitiationPricing.h"
-#include "lib/pricing/PricingTypes.h"
+#include "pricing/InitiationBillingCodec.h"
+#include "pricing/InitiationBillingStore.h"
+#include "pricing/InitiationPricing.h"
+#include "pricing/PricingTypes.h"
 
 #include <filesystem>
 #include <fstream>
@@ -11,10 +11,11 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include "pricing/types/Names.h"
 
 namespace {
 
-using namespace pbr;
+using namespace pp::pricing;
 
 TEST(InitiationPricingTest, FreeAmountAndRelayRate) {
   EXPECT_TRUE(IsFreeAmount(0));

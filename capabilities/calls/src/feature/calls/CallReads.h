@@ -7,7 +7,7 @@
 #include "lib/calls/CallGuests.h"
 #include "lib/calls/CallTypes.h"
 #include "lib/calls/ICallSessionReader.h"
-#include "lib/pricing/IInitiationBillingBook.h"
+#include "pricing/IInitiationBillingBook.h"
 
 #include <cstdint>
 #include <functional>

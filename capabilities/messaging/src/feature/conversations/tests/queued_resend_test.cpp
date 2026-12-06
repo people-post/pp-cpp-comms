@@ -16,7 +16,7 @@
 #include "core/net/testing/MockOrgBackendClients.h"
 #include "core/people/ContactsStore.h"
 #include "core/people/IdentityStore.h"
-#include "lib/pricing/InitiationBillingStore.h"
+#include "pricing/InitiationBillingStore.h"
 #include "core/people/PeerCards.h"
 #include "core/people/PeerKemKeyStore.h"
 #include "core/people/PeerSigningKeyStore.h"

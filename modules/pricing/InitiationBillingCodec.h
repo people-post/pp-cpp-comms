@@ -1,14 +1,14 @@
 #pragma once
 
-#include "lib/pricing/PricingTypes.h"
+#include "pricing/PricingTypes.h"
 #include "delivery/types/MessageRecordTypes.h"
 #include "common/Error.h"
 
 #include <optional>
 #include <string>
-#include "common/PbrCompat.h"
+#include "pricing/types/Names.h"
 
-namespace pbr {
+namespace pp::pricing {
 
 enum class InitiationBillingControlType {
   ChargeRequired,
@@ -58,4 +58,4 @@ public:
                                                const std::string& detail_json, const std::string& body_text);
 };
 
-} // namespace pbr
+} // namespace pp::pricing

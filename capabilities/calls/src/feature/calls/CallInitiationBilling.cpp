@@ -1,6 +1,6 @@
 #include "feature/calls/CallInitiationBilling.h"
 
-#include "lib/pricing/InitiationPricing.h"
+#include "pricing/InitiationPricing.h"
 
 #include "common/PbrCompat.h"
 

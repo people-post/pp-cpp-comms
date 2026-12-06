@@ -1,4 +1,4 @@
-#include "lib/pricing/InitiationBillingStore.h"
+#include "pricing/InitiationBillingStore.h"
 
 #include "common/AtomicFileWrite.h"
 #include "common/ValueJson.h"
@@ -6,9 +6,9 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
-#include "common/PbrCompat.h"
+#include "pricing/types/Names.h"
 
-namespace pbr {
+namespace pp::pricing {
 
 InitiationBillingStore::InitiationBillingStore(std::string data_dir) : data_dir_(std::move(data_dir)) {
   redirectLogger("InitiationBillingStore");
@@ -197,4 +197,4 @@ bool InitiationBillingStore::IsOpen(const std::string& peer_identity) const {
   return it->second.state == InitiationBillingState::Open;
 }
 
-} // namespace pbr
+} // namespace pp::pricing

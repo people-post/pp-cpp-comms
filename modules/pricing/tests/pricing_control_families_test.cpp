@@ -1,19 +1,19 @@
-#include "lib/pricing/PricingControlFamilies.h"
+#include "pricing/PricingControlFamilies.h"
 
-#include "lib/pricing/InitiationBillingCodec.h"
-#include "lib/pricing/InitiationBillingStore.h"
+#include "pricing/InitiationBillingCodec.h"
+#include "pricing/InitiationBillingStore.h"
 #include "core/payment/PaymentPromiseCodec.h"
 #include "core/payment/PaymentPromiseStore.h"
 #include "core/crypto/MlDsa.h"
 #include "common/ValueJson.h"
-#include "lib/pricing/PaymentPromiseWireCodec.h"
+#include "pricing/PaymentPromiseWireCodec.h"
 #include "common/Utilities.h"
 
 #include <filesystem>
 #include <gtest/gtest.h>
-#include "common/PbrCompat.h"
+#include "pricing/types/Names.h"
 
-namespace pbr {
+namespace pp::pricing {
 namespace {
 
 constexpr const char* kAlice = "account:alice";
@@ -166,4 +166,4 @@ TEST_F(PricingControlFamiliesTest, OfferWithAForgedSignatureIsRefused) {
 }
 
 } // namespace
-} // namespace pbr
+} // namespace pp::pricing

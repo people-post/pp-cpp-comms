@@ -1,7 +1,7 @@
 #include "feature/calls/CallInitiationBilling.h"
 
 #include "common/Utilities.h"
-#include "lib/pricing/InitiationBillingStore.h"
+#include "pricing/InitiationBillingStore.h"
 
 #include <filesystem>
 #include <gtest/gtest.h>

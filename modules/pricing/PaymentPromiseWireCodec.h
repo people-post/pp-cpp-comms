@@ -6,9 +6,9 @@
 
 #include <optional>
 #include <string>
-#include "common/PbrCompat.h"
+#include "pricing/types/Names.h"
 
-namespace pbr {
+namespace pp::pricing {
 
 /** System-message control types for exchanging signed payment-promise receipts (P002). */
 enum class PaymentPromiseControlType {
@@ -34,4 +34,4 @@ public:
                                                const PaymentPromise& promise, const std::string& body_text);
 };
 
-} // namespace pbr
+} // namespace pp::pricing

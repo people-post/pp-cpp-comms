@@ -1,14 +1,14 @@
 #pragma once
 
-#include "lib/pricing/PricingTypes.h"
+#include "pricing/PricingTypes.h"
 #include "common/Error.h"
 
 #include <cstdint>
 #include <optional>
 #include <string>
-#include "common/PbrCompat.h"
+#include "pricing/types/Names.h"
 
-namespace pbr {
+namespace pp::pricing {
 
 struct InitiationPeerBilling {
   InitiationBillingState state = InitiationBillingState::Closed;
@@ -54,4 +54,4 @@ public:
   virtual Roe<void> MarkOpen(const std::string& peer_identity) = 0;
 };
 
-} // namespace pbr
+} // namespace pp::pricing

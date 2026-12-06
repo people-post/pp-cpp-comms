@@ -4,8 +4,9 @@
 
 #include <cstdint>
 #include <string>
+#include "pricing/types/Names.h"
 
-namespace pbr {
+namespace pp::pricing {
 
 /** User-facing label for confirm copy (not localized key). */
 inline constexpr const char* kPricingCurrencyDisplayName = "Credits";
@@ -68,4 +69,4 @@ inline InitiationChargeDecision InitiationChargeDecisionFromWire(const std::stri
   return InitiationChargeDecision::Waive;
 }
 
-} // namespace pbr
+} // namespace pp::pricing

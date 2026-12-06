@@ -1,11 +1,11 @@
-#include "lib/pricing/PaymentPromiseWireCodec.h"
+#include "pricing/PaymentPromiseWireCodec.h"
 
 #include "core/payment/PaymentPromiseCodec.h"
 #include "common/Utilities.h"
 #include "common/ValueJson.h"
-#include "common/PbrCompat.h"
+#include "pricing/types/Names.h"
 
-namespace pbr {
+namespace pp::pricing {
 
 std::string PaymentPromiseWireCodec::ControlTypeToWire(const PaymentPromiseControlType type) {
   switch (type) {
@@ -75,4 +75,4 @@ Roe<ThreadMessage> PaymentPromiseWireCodec::BuildSystemMessage(const std::string
   return message;
 }
 
-} // namespace pbr
+} // namespace pp::pricing

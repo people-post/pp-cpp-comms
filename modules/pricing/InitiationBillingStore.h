@@ -1,7 +1,7 @@
 #pragma once
 
-#include "lib/pricing/IInitiationBillingBook.h"
-#include "lib/pricing/PricingTypes.h"
+#include "pricing/IInitiationBillingBook.h"
+#include "pricing/PricingTypes.h"
 #include "common/Error.h"
 #include "common/Module.h"
 
@@ -10,9 +10,9 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
-#include "common/PbrCompat.h"
+#include "pricing/types/Names.h"
 
-namespace pbr {
+namespace pp::pricing {
 
 /**
  * Per-peer initiation billing state (P001).
@@ -75,4 +75,4 @@ private:
   std::optional<std::string> refused_;
 };
 
-} // namespace pbr
+} // namespace pp::pricing

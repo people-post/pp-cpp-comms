@@ -6,7 +6,7 @@
 #include "core/people/ContactsStore.h"
 #include "core/people/IdentityStore.h"
 #include "common/thread/IThreadStore.h"
-#include "lib/pricing/InitiationBillingStore.h"
+#include "pricing/InitiationBillingStore.h"
 #include "core/payment/PaymentPromiseStore.h"
 #include "lib/messaging/CardAsk.h"
 #include "lib/messaging/CardAskGate.h"

@@ -29,7 +29,7 @@
 #include "core/people/types/IdentityTypes.h"
 #include "core/people/ProfileIdentityView.h"
 #include "core/payment/PaymentPromiseLifecycle.h"
-#include "lib/pricing/PaymentPromiseWireCodec.h"
+#include "pricing/PaymentPromiseWireCodec.h"
 #include "core/payment/PaymentPromiseTypes.h"
 #include "common/Error.h"
 #include "feature/conversations/ActionNotice.h"

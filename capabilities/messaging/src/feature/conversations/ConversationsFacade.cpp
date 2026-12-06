@@ -9,13 +9,13 @@
 
 #include <algorithm>
 
-#include "lib/pricing/PricingTypes.h"
+#include "pricing/PricingTypes.h"
 #include "common/runtime/AppRuntime.h"
 #include "lib/messaging/AttachmentCache.h"
 #include "lib/voice/AudioContainerSniff.h"
 #include "core/base/PathUtf8.h"
 #include "delivery/ChatPayloadCodec.h"
-#include "lib/pricing/InitiationPricing.h"
+#include "pricing/InitiationPricing.h"
 #include "core/net/RegistrationClient.h"
 #include "feature/account/PeopleSearch.h"
 #include "core/crypto/RecoveryPhrase.h"

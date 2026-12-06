@@ -1,18 +1,18 @@
-#include "lib/pricing/PricingControlFamilies.h"
+#include "pricing/PricingControlFamilies.h"
 
-#include "lib/pricing/InitiationBillingCodec.h"
-#include "lib/pricing/InitiationBillingStore.h"
-#include "lib/pricing/InitiationPricing.h"
+#include "pricing/InitiationBillingCodec.h"
+#include "pricing/InitiationBillingStore.h"
+#include "pricing/InitiationPricing.h"
 #include "core/payment/PaymentPromiseStore.h"
-#include "lib/pricing/PaymentPromiseWireCodec.h"
+#include "pricing/PaymentPromiseWireCodec.h"
 
 #include <optional>
 #include <string>
 #include <utility>
 #include "common/ValueJson.h"
-#include "common/PbrCompat.h"
+#include "pricing/types/Names.h"
 
-namespace pbr {
+namespace pp::pricing {
 
 namespace {
 
@@ -153,4 +153,4 @@ SystemControlFamily MakePaymentPromiseFamily(PaymentPromiseStore& store,
   return family;
 }
 
-} // namespace pbr
+} // namespace pp::pricing

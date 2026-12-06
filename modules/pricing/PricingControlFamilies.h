@@ -9,9 +9,9 @@
 #include <functional>
 #include <optional>
 #include <string>
-#include "common/PbrCompat.h"
+#include "pricing/types/Names.h"
 
-namespace pbr {
+namespace pp::pricing {
 
 class InitiationBillingStore;
 
@@ -36,4 +36,4 @@ SystemControlFamily MakePaymentPromiseFamily(PaymentPromiseStore& store,
                                              std::function<std::optional<std::string>()> local_account,
                                              AccountSigningKeyLookup account_key);
 
-} // namespace pbr
+} // namespace pp::pricing

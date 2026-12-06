@@ -10,7 +10,7 @@
 #include "lib/calls/CallHopAttachLogic.h"
 #include "lib/calls/CallParticipantLiveness.h"
 #include "lib/live/LivePathPolicy.h"
-#include "lib/pricing/InitiationPricing.h"
+#include "pricing/InitiationPricing.h"
 #include "core/people/ContactsStore.h"
 #include "common/Utilities.h"
 

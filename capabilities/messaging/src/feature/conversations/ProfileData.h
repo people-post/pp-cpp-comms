@@ -6,7 +6,7 @@
 #include "core/people/ContactsStore.h"
 #include "core/people/IdentityStore.h"
 #include "core/people/PeerCards.h"
-#include "lib/pricing/InitiationBillingStore.h"
+#include "pricing/InitiationBillingStore.h"
 #include "core/payment/PaymentPromiseStore.h"
 
 #include "common/Error.h"

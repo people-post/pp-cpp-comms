@@ -1,13 +1,13 @@
-#include "lib/pricing/PaymentPromiseWireCodec.h"
+#include "pricing/PaymentPromiseWireCodec.h"
 #include "core/payment/PaymentPromiseCodec.h"
 #include "core/payment/PaymentPromiseTypes.h"
 
 #include <gtest/gtest.h>
-#include "common/PbrCompat.h"
+#include "pricing/types/Names.h"
 
 namespace {
 
-using namespace pbr;
+using namespace pp::pricing;
 
 PaymentPromise SamplePromise() {
   PaymentPromise promise;

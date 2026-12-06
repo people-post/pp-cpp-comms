@@ -1,10 +1,10 @@
-#include "lib/pricing/InitiationBillingCodec.h"
+#include "pricing/InitiationBillingCodec.h"
 
 #include "common/Utilities.h"
 #include "common/ValueJson.h"
-#include "common/PbrCompat.h"
+#include "pricing/types/Names.h"
 
-namespace pbr {
+namespace pp::pricing {
 
 std::string InitiationBillingCodec::ControlTypeToWire(const InitiationBillingControlType type) {
   switch (type) {
@@ -131,4 +131,4 @@ Roe<ThreadMessage> InitiationBillingCodec::BuildSystemMessage(const std::string&
   return message;
 }
 
-} // namespace pbr
+} // namespace pp::pricing

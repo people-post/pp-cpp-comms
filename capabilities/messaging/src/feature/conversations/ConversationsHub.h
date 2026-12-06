@@ -44,7 +44,7 @@
 #include "lib/messaging/IThreadMentionsStore.h"
 #include "lib/messaging/IThreadLocalPrefsStore.h"
 #include "core/payment/PaymentPromiseInbound.h"
-#include "lib/pricing/InitiationBillingStore.h"
+#include "pricing/InitiationBillingStore.h"
 #include "common/Lifetime.h"
 #include "mesh/connectivity/MeshConnectivity.h"
 #include "core/types/NetworkChange.h"
@@ -87,7 +87,7 @@
 #include "core/people/MeshHopPolicy.h"
 #include "core/payment/PaymentPromiseStore.h"
 #include "core/payment/PaymentPromiseLifecycle.h"
-#include "lib/pricing/PaymentPromiseWireCodec.h"
+#include "pricing/PaymentPromiseWireCodec.h"
 
 #include <atomic>
 #include <unordered_map>

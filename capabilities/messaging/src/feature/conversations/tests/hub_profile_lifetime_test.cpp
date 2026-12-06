@@ -10,8 +10,8 @@
 #include "core/crypto/ProfileSecretsEngine.h"
 #include "core/crypto/TypedBlob.h"
 #include "core/payment/PaymentPromiseCodec.h"
-#include "lib/pricing/PaymentPromiseWireCodec.h"
-#include "lib/pricing/PricingControlFamilies.h"
+#include "pricing/PaymentPromiseWireCodec.h"
+#include "pricing/PricingControlFamilies.h"
 #include "common/Utilities.h"
 
 #include <gtest/gtest.h>
