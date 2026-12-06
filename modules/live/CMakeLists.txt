@@ -3,8 +3,7 @@
 # seat, each product's workflow on top (media-client-layers L001, L002: mechanism only, no base class). Includes read
 # "live/…", namespace pp::live (cpp-source-layout CS001, CS006). Its targets link only what they name. All of it builds
 # headless too (LS005): it needs only the base, media's types, the mesh and Amp.
-pp_dude_module(live)
-include(PpBrowserFeature)
+pp_comms_module(live)
 
 # Its types: the media leg's health and wire names, the relay stream id, the media sessions' owner — shared by calls,
 # broadcast and the app.
@@ -12,7 +11,7 @@ add_library(pp_live_types STATIC
   types/LiveHealth.cpp)
 target_include_directories(pp_live_types PUBLIC ${PP_CAPABILITY_SRC})
 target_link_libraries(pp_live_types PUBLIC pp_core_base pp_media_types)
-pp_browser_apply_warnings(pp_live_types)
+pp_comms_apply_warnings(pp_live_types)
 
 # The live session's pure logic: a media key wrapped for one peer (MediaKeyWrap); the direct media leg's vocabulary
 # (LivePairSessionTypes), its decisions (LivePairSessionLogic, LiveBundleLogic) and its control channel's wire messages
@@ -21,7 +20,7 @@ pp_browser_apply_warnings(pp_live_types)
 # (LivePairPlanner, LivePairPathLogic, LiveRelayPlanner, LivePlannerSelectLogic, LiveTxOnlyEscalation,
 # SeedParkOutcome), the hop's epoch key ring (LiveKeyRing), the session's roles (LiveRole), and the participants'
 # liveness clocks and a frame's freshness (ParticipantLiveness, V067; the windows stay the product's).
-pp_browser_add_lib_library(pp_live
+pp_comms_add_library(pp_live
   SOURCES
     LiveAdaptation.cpp
     LiveBundleLogic.cpp
@@ -48,8 +47,7 @@ pp_add_test_subdirectory(tests)
 # The media legs on the mesh (transport/): the Amp transport, the per-call leg coordinator (bundles, failover, frame
 # crypto), and a live seat's attach request (LiveRelayAttach), which calls' hop path and broadcast's workflows build
 # theirs with. A client of the mesh (its io lane, L4 helpers), not part of it (docs/architecture/MESH.md § Extraction).
-include(PpBrowserDomain)
-pp_browser_add_domain_library(pp_live_transport
+pp_comms_add_library(pp_live_transport
   SOURCES
     transport/LiveAmpTransport.cpp
     transport/LiveLinkCoordinator.cpp
@@ -75,7 +73,7 @@ pp_add_test_subdirectory(transport/tests)
 # LiveConnectDiag, the receive side, the key wait, the recovery) and the relay path (LiveRelayPath: the seat taken and
 # kept, its streams, the liveness step, the recovery); the policy and signals ports (ILivePolicy, ILiveSignals); this
 # device's side (LiveDevice, LiveDoorway).
-pp_browser_add_feature_library(pp_live_hub
+pp_comms_add_library(pp_live_hub
   SOURCES
     hub/LiveConnectDiag.cpp
     hub/LiveDevice.cpp
@@ -104,7 +102,7 @@ if(PP_BUILD_TESTS)
   # media relay and its client (SimRelay), the pair transport with the mesh's dial and circuit reach and NAT kinds
   # (SimPair), the engine port's 40 ms sender (SimEngine), the golden traces (SimGolden); and the hub's fakes. Test
   # binaries only; headless.
-  pp_browser_add_feature_library(pp_live_testing
+  pp_comms_add_library(pp_live_testing
     SOURCES
       testing/LiveSim.cpp
       testing/SimEngine.cpp

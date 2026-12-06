@@ -1,0 +1,48 @@
+# pp-cpp-comms: the comms modules (pp-dude projects/capability-repos CR030) — the records plane (content, delivery,
+# pricing, conversation, account, messaging) and the realtime plane (media, live, calls) — on pp-cpp-core.
+#
+# An app adds this repo's cmake/ to its module path after pp-cpp-core's, includes this file, and calls
+# pp_comms_add_modules(<names>): each named module with the modules below it, in their order. This repo's own root
+# does the same for its CI.
+include_guard(GLOBAL)
+get_filename_component(PP_COMMS_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
+
+# What each module builds on, pp-cpp-core's capabilities included (projects/capability-repos DESIGN § Target);
+# scripts/check/check_module_edges.py holds the includes to it.
+set(PP_CAPABILITY_BELOW_content base people net)
+set(PP_CAPABILITY_BELOW_delivery base people net content)
+set(PP_CAPABILITY_BELOW_pricing base people payment net content delivery)
+set(PP_CAPABILITY_BELOW_account base people net content delivery)
+set(PP_CAPABILITY_BELOW_conversation base people payment net content delivery pricing)
+set(PP_CAPABILITY_BELOW_media base)
+set(PP_CAPABILITY_BELOW_live base people net media)
+set(PP_CAPABILITY_BELOW_messaging base people payment net content delivery pricing conversation account media)
+set(PP_CAPABILITY_BELOW_calls base people payment net content delivery pricing conversation media live)
+# The order their targets need the ones below them defined first.
+set(PP_COMMS_MODULES content delivery pricing conversation account media live messaging calls)
+
+include(PpCommsModule)
+
+# The named modules and those below them, each added once.
+function(pp_comms_add_modules)
+  set(_pp_want "")
+  foreach(_pp_m IN LISTS ARGN)
+    if(NOT _pp_m IN_LIST PP_COMMS_MODULES)
+      message(FATAL_ERROR "pp_comms_add_modules: no module '${_pp_m}' (modules: ${PP_COMMS_MODULES})")
+    endif()
+    list(APPEND _pp_want ${_pp_m} ${PP_CAPABILITY_BELOW_${_pp_m}})
+  endforeach()
+  if("media" IN_LIST _pp_want)
+    include(PpCommsDependencies) # Opus
+    if(NOT PP_HEADLESS)
+      include(PpCommsUi) # SDL3 for media's devices
+    endif()
+  endif()
+  get_property(_pp_added GLOBAL PROPERTY PP_COMMS_ADDED)
+  foreach(_pp_m IN LISTS PP_COMMS_MODULES)
+    if(_pp_m IN_LIST _pp_want AND NOT _pp_m IN_LIST _pp_added)
+      add_subdirectory("${PP_COMMS_ROOT}/modules/${_pp_m}" "${CMAKE_BINARY_DIR}/comms/${_pp_m}")
+      set_property(GLOBAL APPEND PROPERTY PP_COMMS_ADDED ${_pp_m})
+    endif()
+  endforeach()
+endfunction()

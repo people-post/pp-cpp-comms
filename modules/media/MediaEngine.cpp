@@ -469,7 +469,7 @@ struct MediaEngine::Impl {
   std::atomic<uint64_t> concealed_samples_total{0};
 
   bool capture_available = false;
-#ifdef PP_BROWSER_CALL_DENOISE
+#ifdef PP_CALL_DENOISE
   NoiseSuppressor denoise;
   int64_t last_denoise_log_ms = 0;
 #endif
@@ -1322,7 +1322,7 @@ struct MediaEngine::Impl {
     capture_available = mic_lease && mic_lease->HasDevice();
     audio_waiting.store((want_spec.capture && !mic_lease) || (want_spec.playback && !speaker_lease),
                         std::memory_order_release);
-#ifdef PP_BROWSER_CALL_DENOISE
+#ifdef PP_CALL_DENOISE
     denoise.Reset();
 #endif
     return {};
@@ -1753,7 +1753,7 @@ struct MediaEngine::Impl {
               }
             } else {
               interruption_silence_logged = false;
-#ifdef PP_BROWSER_CALL_DENOISE
+#ifdef PP_CALL_DENOISE
               if (!vpio_on) { // voice processing suppresses noise itself
                 denoise.Process(pcm.data(), pcm.size());
                 const int64_t now_ms = util::MonotonicNowMs();

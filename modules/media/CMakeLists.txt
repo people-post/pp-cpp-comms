@@ -2,7 +2,7 @@
 # realtime feature runs on — calls, broadcast, voice messages, the QR scanner ([L016]: no control thread waits on
 # them). Below all of those; on the base only. Includes read "media/…", namespace pp::media (cpp-source-layout CS001,
 # CS006).
-pp_dude_module(media)
+pp_comms_module(media)
 
 # Its types (headers only): what the engine reports and what it is told to send at, for the features that turn them
 # into their own terms (calls: call quality, adaptation); the packet it sends and receives and the engine as a live
@@ -17,7 +17,7 @@ target_link_libraries(pp_media_types INTERFACE pp_core_base)
 # the session port in its types (MediaEngineAdapter, live-sessions S3). SDL3 devices and the platform codecs: GUI
 # configures only.
 if(NOT PP_HEADLESS)
-  pp_browser_add_lib_library(pp_media
+  pp_comms_add_library(pp_media
     SOURCES
       AudioFocusInterruption.cpp
       AudioResetHandoff.cpp
@@ -43,7 +43,7 @@ if(NOT PP_HEADLESS)
       pp_media_types
       pp_core_base
       pp_core_error
-      ${PP_BROWSER_SDL3_TARGET}
+      ${PP_UI_SDL3_TARGET}
       Opus::opus)
 
   # Domain OS backends — source-select; do not compile MediaCodec TUs on Linux, etc.
@@ -131,10 +131,10 @@ if(NOT PP_HEADLESS)
       pkg_check_modules(PP_LIBVA QUIET libva libva-drm)
     endif()
     if(PP_LIBVA_FOUND)
-      target_compile_definitions(pp_media PRIVATE PP_BROWSER_HAS_LIBVA=1)
+      target_compile_definitions(pp_media PRIVATE PP_HAS_LIBVA=1)
       target_include_directories(pp_media PRIVATE ${PP_LIBVA_INCLUDE_DIRS})
       target_link_libraries(pp_media PRIVATE ${PP_LIBVA_LIBRARIES})
-      message(STATUS "pp-browser: Linux H264 — libva + libva-drm (VA-API)")
+      message(STATUS "pp-cpp-comms: Linux H264 — libva + libva-drm (VA-API)")
     else()
       message(WARNING
         "Linux H264 encode/decode needs libva development packages (best-effort VA-API).\n"
@@ -144,9 +144,9 @@ if(NOT PP_HEADLESS)
     endif()
   endif()
 
-  option(PP_BROWSER_CALL_DENOISE "Run the capture-side noise suppressor in the media engine" ON)
-  if(PP_BROWSER_CALL_DENOISE)
-    target_compile_definitions(pp_media PRIVATE PP_BROWSER_CALL_DENOISE=1)
+  option(PP_CALL_DENOISE "Run the capture-side noise suppressor in the media engine" ON)
+  if(PP_CALL_DENOISE)
+    target_compile_definitions(pp_media PRIVATE PP_CALL_DENOISE=1)
   endif()
 
 

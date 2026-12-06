@@ -3,7 +3,7 @@
 # the records plane below delivery, messaging and posts alike; the file reference they carry (ContentRef, in types/);
 # and content in transit (relay files, the lanes large transfers run on, the transfer metric). Includes read
 # "content/…", namespace pp::content (cpp-source-layout CS001, CS006). It uses people, net and the base.
-pp_dude_module(content)
+pp_comms_module(content)
 
 # Its vocabulary (headers only): the file reference messages and posts carry (ContentRef), for delivery's codecs.
 add_library(pp_content_types INTERFACE)
@@ -15,7 +15,7 @@ if(NOT PP_HEADLESS)
   # The content store (CasStore over the IObjectIndex port; its SQLite one is the app's storage), the library, private
   # content and the attachment content cipher; relay files (their share links, the upload of sealed content, the
   # download, deleting our copy) and the large-transfer lanes. Chat's attachment policy stays messaging's.
-  pp_browser_add_lib_library(pp_content
+  pp_comms_add_library(pp_content
     SOURCES
       AttachmentContentCipher.cpp
       CasLibrary.cpp
@@ -37,7 +37,7 @@ if(NOT PP_HEADLESS)
 
   if(PP_BUILD_TESTS)
     # The content index in memory: test binaries only, never linked into the app.
-    pp_browser_add_lib_library(pp_content_testing
+    pp_comms_add_library(pp_content_testing
       SOURCES
         testing/InMemoryObjectIndex.cpp
       PUBLIC_LIBS

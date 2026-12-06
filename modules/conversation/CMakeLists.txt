@@ -2,8 +2,7 @@
 # the thread model and its store ports (types/), its store in memory, the groups' membership with its workflows, the
 # thread-bound keys and admission, and the receive pipeline's conversation steps. Above delivery and pricing, below
 # messaging and calls. Includes read "conversation/…", namespace pp::conversation (cpp-source-layout CS001, CS006).
-pp_dude_module(conversation)
-include(PpBrowserFeature)
+pp_comms_module(conversation)
 
 # Its vocabulary: the thread model (rows, records, the memory) and the store ports (IThreadStore and its parts).
 add_library(pp_conversation_types STATIC
@@ -12,14 +11,14 @@ add_library(pp_conversation_types STATIC
   types/ThreadJson.cpp)
 target_include_directories(pp_conversation_types PUBLIC ${PP_CAPABILITY_SRC})
 target_link_libraries(pp_conversation_types PUBLIC pp_core_base pp_delivery_types)
-pp_browser_apply_warnings(pp_conversation_types)
+pp_comms_apply_warnings(pp_conversation_types)
 
 # Built with the app only (no headless build uses it yet); its stores are the app's, behind ports (CR024).
 if(NOT PP_HEADLESS)
   # The thread logic, the groups' membership (codecs, rules, roster sync), the thread-bound keys
   # (PskSessionCoordinator, PublicPskLockCoordinator, EpochBumpCoordinator), the receive pipeline's conversation steps
   # (ThreadReceivePipeline, ThreadTimelineIngest, InboundMembership) and a live session's conversation.
-  pp_browser_add_lib_library(pp_conversation
+  pp_comms_add_library(pp_conversation
     SOURCES
       E2eIngestClassifier.cpp
       EpochBumpCoordinator.cpp
@@ -59,7 +58,7 @@ if(NOT PP_HEADLESS)
     # Test binaries only, never linked into the app: its store in memory (threads and peer sessions over shared rows,
     # as the app's SQLite stores keep them, CR024), the group stores in memory (rosters, invite links) and a live
     # session's conversation (FakeLiveSessionConversation).
-    pp_browser_add_lib_library(pp_conversation_testing
+    pp_comms_add_library(pp_conversation_testing
       SOURCES
         testing/FakeLiveSessionConversation.cpp
         testing/InMemoryConversationStore.cpp
@@ -73,7 +72,7 @@ if(NOT PP_HEADLESS)
 
   # Its workflows: the groups' membership (GroupMembershipWorkflow, invites and invite links), who gets a relay grant
   # (RelayGrantPeers) and a stranger's hold (StrangerHold); the conversations hub owns them.
-  pp_browser_add_feature_library(pp_conversation_hub
+  pp_comms_add_library(pp_conversation_hub
     SOURCES
       hub/GroupInviteBatch.cpp
       hub/GroupInviteLinkWorkflow.cpp

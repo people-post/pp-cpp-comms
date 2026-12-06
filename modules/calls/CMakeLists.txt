@@ -4,14 +4,13 @@
 # carries its signaling; it never uses messaging. Includes read "calls/…", namespace pp::calls (cpp-source-layout
 # CS001, CS006). Its targets link only what they name. Nothing of it builds headless (pp-node needs none of it;
 # pp-call-probe is never headless).
-pp_dude_module(calls)
-include(PpBrowserFeature)
+pp_comms_module(calls)
 
 if(NOT PP_HEADLESS)
   # Call vocabulary, control codec, session and media-key stores, and the call's pure hop / migration logic (the seat,
   # path policy and planners' decisions are live's). Messaging carries call control without knowing it
   # (docs/architecture/CALLS.md).
-  pp_browser_add_lib_library(pp_calls
+  pp_comms_add_library(pp_calls
     SOURCES
       CallControlCodec.cpp
       CallControlGate.cpp
@@ -46,7 +45,7 @@ if(NOT PP_HEADLESS)
 
   if(PP_BUILD_TESTS)
     # Calls' stores in memory (sessions, media keys): test binaries only, never linked into the app.
-    pp_browser_add_lib_library(pp_calls_testing
+    pp_comms_add_library(pp_calls_testing
       SOURCES
         testing/InMemoryCallStores.cpp
       PUBLIC_LIBS
@@ -56,7 +55,7 @@ if(NOT PP_HEADLESS)
 
   # The call's sounds: the incoming ringtone and the caller's ringback, on media's speaker lease and audio session (a
   # ringback holds the session while it plays: AudioSession tone holds).
-  pp_browser_add_lib_library(pp_calls_audio
+  pp_comms_add_library(pp_calls_audio
     SOURCES
       audio/CallRingtone.cpp
       audio/Ringback.cpp
@@ -66,7 +65,7 @@ if(NOT PP_HEADLESS)
 
   # Call session orchestration (F004 / F007). Delivery via CallDeliveryPorts; the conversations hub binds
   # CallControlInboundPorts — no MeshDeliveryOrchestrator include.
-  pp_browser_add_feature_library(pp_calls_hub
+  pp_comms_add_library(pp_calls_hub
     SOURCES
       hub/CallDirectPath.cpp
       hub/CallHopService.cpp

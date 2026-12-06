@@ -4,8 +4,7 @@
 # narrow ports it keeps them through (the threads are the conversation's, CR029 move 3); its runtime in hub/ (CR029
 # move 2b). Messaging and realtime both ride it. Includes read "delivery/…", namespace pp::delivery (cpp-source-layout
 # CS001, CS006). It uses content, people, net and the base below them.
-pp_dude_module(delivery)
-include(PpBrowserFeature)
+pp_comms_module(delivery)
 
 # Its vocabulary: the records and their DTOs (chat payloads, relay envelopes, the message rows and chat targets ports).
 add_library(pp_delivery_types STATIC
@@ -16,7 +15,7 @@ add_library(pp_delivery_types STATIC
   types/SystemControl.cpp)
 target_include_directories(pp_delivery_types PUBLIC ${PP_CAPABILITY_SRC})
 target_link_libraries(pp_delivery_types PUBLIC pp_core_base pp_core_people_types pp_content_types)
-pp_browser_apply_warnings(pp_delivery_types)
+pp_comms_apply_warnings(pp_delivery_types)
 pp_add_test_subdirectory(types/tests)
 
 # Built with the app only (no headless build uses it yet); its stores are the app's, behind ports (CR024).
@@ -26,7 +25,7 @@ if(NOT PP_HEADLESS)
   # check and copy (InboundSender, InboundCopy); and getting an envelope to a peer — the mesh transport for direct chat
   # (`/pp/chat/…`), account cards over the mesh, relays over Amp, and the send path (routes, outbox, retries, the
   # control lane, grants, recipients' relays, our inbox polls).
-  pp_browser_add_lib_library(pp_delivery
+  pp_comms_add_library(pp_delivery
     SOURCES
       AutoKeyEstablishment.cpp
       CanonicalAad.cpp
@@ -89,7 +88,7 @@ if(NOT PP_HEADLESS)
 
   if(PP_BUILD_TESTS)
     # Mock relay and peer-history clients and delivery's stores in memory: test binaries only, never linked into the app.
-    pp_browser_add_lib_library(pp_delivery_testing
+    pp_comms_add_library(pp_delivery_testing
       SOURCES
         testing/InMemoryDeliveryStores.cpp
         testing/MockRelayClients.cpp
@@ -103,7 +102,7 @@ if(NOT PP_HEADLESS)
   # bindings on them), the sends and inboxes (DeliveryHost), reaching peers directly (PeerAccess, PeerWarmMarks) and
   # the status line's state (LinkStatus). The account's registrations are account's, asked through
   # AccountRegistrations (CR029 2c).
-  pp_browser_add_feature_library(pp_delivery_hub
+  pp_comms_add_library(pp_delivery_hub
     SOURCES
       hub/DeliveryHost.cpp
       hub/LinkStatus.cpp

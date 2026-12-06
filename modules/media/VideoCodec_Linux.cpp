@@ -14,7 +14,7 @@
 #include <unistd.h>
 #include <vector>
 
-#if defined(PP_BROWSER_HAS_LIBVA)
+#if defined(PP_HAS_LIBVA)
 
 #include <va/va.h>
 #include <va/va_drm.h>
@@ -1838,7 +1838,7 @@ std::unique_ptr<IVideoCodec> CreateOsVideoCodec() {
 
 } // namespace pp::media
 
-#else // !PP_BROWSER_HAS_LIBVA
+#else // !PP_HAS_LIBVA
 
 namespace pp::media {
 
@@ -1848,6 +1848,6 @@ std::unique_ptr<IVideoCodec> CreateOsVideoCodec() {
 
 } // namespace pp::media
 
-#endif // PP_BROWSER_HAS_LIBVA
+#endif // PP_HAS_LIBVA
 
 #endif // defined(__linux__) && !defined(__ANDROID__)

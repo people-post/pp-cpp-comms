@@ -92,7 +92,7 @@ TEST(VoicePlayer, PlaysTheFfmpegReferenceFile) {
   auto state = std::make_shared<RecordingSink::State>();
   PlayerProbe probe;
   VoicePlayer player(Sink(state), probe.Callbacks());
-  player.Play("ref", std::string(PP_BROWSER_MEDIA_TEST_DATA_DIR) + "/voice_ref_1500ms.ogg", 120);
+  player.Play("ref", std::string(PP_MEDIA_TEST_DATA_DIR) + "/voice_ref_1500ms.ogg", 120);
   ASSERT_TRUE(WaitFor([&] { return probe.Count() == 1; }));
   EXPECT_EQ(probe.At(0).second, VoicePlayEnd::Finished);
   EXPECT_EQ(state->Written(), 72000u);

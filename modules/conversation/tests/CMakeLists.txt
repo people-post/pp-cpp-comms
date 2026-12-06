@@ -1,4 +1,4 @@
-pp_browser_add_lib_folder_tests(
+pp_comms_add_folder_tests(
   pp_conversation_testing
   pp_conversation_test
   PRIVATE_DEFINITIONS

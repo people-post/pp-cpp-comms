@@ -2,12 +2,11 @@
 # its stores' ports, attachments, history and the conversations hub; voice messages. Includes read "messaging/…",
 # namespace pp::messaging (cpp-source-layout CS001, CS006). It uses account, conversation, delivery, pricing, content,
 # media and what is below them; its targets link only what they name (no pp_base / pp_feature bundles).
-pp_dude_module(messaging)
-include(PpBrowserFeature)
+pp_comms_module(messaging)
 
 # Built with the app only: its voice messages need media's devices; its stores are the app's, behind ports (CR024).
 if(NOT PP_HEADLESS)
-  pp_browser_add_lib_library(pp_messaging
+  pp_comms_add_library(pp_messaging
     SOURCES
       AttachmentCache.cpp
       AttachmentDownloadPolicy.cpp
@@ -49,7 +48,7 @@ if(NOT PP_HEADLESS)
 
   if(PP_BUILD_TESTS)
     # Messaging's stores in memory (thread prefs, mentions): test binaries only, never linked into the app.
-    pp_browser_add_lib_library(pp_messaging_testing
+    pp_comms_add_library(pp_messaging_testing
       SOURCES
         testing/InMemoryMessagingStores.cpp
       PUBLIC_LIBS
@@ -61,7 +60,7 @@ if(NOT PP_HEADLESS)
 
   # Voice messages (CR023 step 2): recording and playing a clip as Ogg Opus, the touch-and-hold gesture, and the
   # audio session they share with calls, on the media module's device leases.
-  pp_browser_add_lib_library(pp_messaging_voice
+  pp_comms_add_library(pp_messaging_voice
     SOURCES
       voice/AudioContainerSniff.cpp
       voice/AudioFilePlayer.cpp
@@ -97,7 +96,7 @@ if(NOT PP_HEADLESS)
   # AttachmentClient), fetching one (pending → peer → server: AttachmentFetch), background fetch + decrypt
   # (AttachmentFetchWorkflow), and the content store binding (AttachmentContent). Sealing, relay files, the
   # large-transfer lanes and the transfer metric are content's (capability-repos CR029).
-  pp_browser_add_domain_library(pp_messaging_attachments
+  pp_comms_add_library(pp_messaging_attachments
     SOURCES
       attachments/AmpChatBlobTransport.cpp
       attachments/AttachmentClient.cpp
@@ -122,7 +121,7 @@ if(NOT PP_HEADLESS)
 
   # The conversations hub and what it runs: the inbox, routing, chat sync and history over the mesh, the delivery
   # orchestration, contact actions, the facade the app and its probes use, and the profile's data and runtimes.
-  pp_browser_add_feature_library(pp_messaging_hub
+  pp_comms_add_library(pp_messaging_hub
     SOURCES
       hub/ChatSyncWorkflow.cpp
       hub/ContactActionDispatcher.cpp

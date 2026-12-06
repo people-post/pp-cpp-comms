@@ -1,0 +1,13 @@
+# Default owners for every path; a later, more specific line replaces it (the last matching line wins).
+*                                    @yhw1630 @gzdemon77 @leofreiheit
+
+# The chat protocol, the call connection and the live session's legs: a careful read.
+modules/delivery/                    @yhw1630
+modules/messaging/                   @yhw1630
+modules/calls/hub/                   @yhw1630
+modules/live/                        @yhw1630
+.github/                             @yhw1630
+
+# What the build pulls in: library pins and vendored sources.
+cmake/PpPins.cmake                   @yhw1630
+third_party/                         @yhw1630

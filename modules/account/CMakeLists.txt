@@ -3,13 +3,12 @@
 # the account-card locator, our own account and the people we know, and the account's registrations with providers
 # (ProviderRegistrations, its provider receipts). Below messaging. Includes read "account/…", namespace pp::account
 # (cpp-source-layout CS001, CS006).
-pp_dude_module(account)
-include(PpBrowserFeature)
+pp_comms_module(account)
 
 # Built with the app only (no headless build uses it yet).
 if(NOT PP_HEADLESS)
   # The account-card locator (ContactLocator).
-  pp_browser_add_lib_library(pp_account
+  pp_comms_add_library(pp_account
     SOURCES
       ContactLocator.cpp
     PUBLIC_LIBS
@@ -21,7 +20,7 @@ if(NOT PP_HEADLESS)
   # Its workflows, which the conversations hub owns: the account locker, contacts' refresh and card exchange, profile
   # icons, people search, our own account (OwnAccount), the people we know (KnownPeople) and the registrations
   # (ProviderRegistrations).
-  pp_browser_add_feature_library(pp_account_hub
+  pp_comms_add_library(pp_account_hub
     SOURCES
       hub/AccountLockerWorkflow.cpp
       hub/ContactCardExchange.cpp

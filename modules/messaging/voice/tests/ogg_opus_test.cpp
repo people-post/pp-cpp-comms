@@ -19,7 +19,7 @@ std::vector<uint8_t> ReadFile(const std::string& path) {
 }
 
 std::vector<uint8_t> ReferenceFile() {
-  return ReadFile(std::string(PP_BROWSER_MEDIA_TEST_DATA_DIR) + "/voice_ref_1500ms.ogg");
+  return ReadFile(std::string(PP_MEDIA_TEST_DATA_DIR) + "/voice_ref_1500ms.ogg");
 }
 
 /** n real Opus packets of 20 ms (silence encodes to tiny packets). */
