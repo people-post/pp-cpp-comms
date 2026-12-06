@@ -1,0 +1,26 @@
+# What an app may include of media beyond types/ and testing/ (capability-repos CR030; checked by
+# scripts/check/check_module_interface.py). It moves with the module: its public surface.
+
+[app]
+# The devices: who holds the microphone, speaker and camera (leases), the OS audio session, the permissions, the
+# cameras there are and how their frames are turned.
+MediaDeviceArbiter.h
+AudioSession.h
+MicPermission.h
+CameraPermission.h
+CameraCandidates.h
+CameraCaptureOrientation.h
+# The media engine a product's session drives (broadcast's workflows), and the video it sends: frames, levels, the
+# stand-in when no codec is there.
+MediaEngine.h
+VideoYuv.h
+VideoLevelProfile.h
+VideoCodecUnavailable.h
+# What the diagnostics read: the device's vitals and the media threads' CPU.
+DeviceVitals.h
+ThreadCpu.h
+
+[composition]
+# The media host the app's start makes (per platform), and the synthetic camera its probes drive.
+MediaHost.h
+SyntheticVideo.h

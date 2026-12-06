@@ -15,7 +15,7 @@
 #include "media/GuardedVideoCodec.h"
 #include "media/VideoArrivalStats.h"
 #include "core/base/Metrics.h"
-#include "media/IVideoCodec.h"
+#include "media/types/IVideoCodec.h"
 #include "media/MicPermission.h"
 #include "media/MediaDeviceArbiter.h"
 #include "media/NoiseSuppressor.h"

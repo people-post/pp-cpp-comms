@@ -1,5 +1,5 @@
 #include "media/DecodeStallPolicy.h"
-#include "media/IVideoCodec.h"
+#include "media/types/IVideoCodec.h"
 #include "media/VideoCodecOs.h"
 #include "media/VideoYuv.h"
 

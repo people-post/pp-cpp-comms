@@ -1,8 +1,8 @@
 #pragma once
 
 #include "media/GuardedVideoCodec.h"
-#include "media/IMediaView.h"
-#include "media/IVideoCodec.h"
+#include "media/types/IMediaView.h"
+#include "media/types/IVideoCodec.h"
 #include "media/MediaDeviceArbiter.h"
 #include "media/types/MediaEngineHealth.h"
 #include "media/types/MediaPacket.h"

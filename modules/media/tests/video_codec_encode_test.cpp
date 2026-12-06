@@ -1,4 +1,4 @@
-#include "media/IVideoCodec.h"
+#include "media/types/IVideoCodec.h"
 
 #include <gtest/gtest.h>
 

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "media/IVideoCodec.h"
+#include "media/types/IVideoCodec.h"
 
 #include <cstdint>
 #include <vector>

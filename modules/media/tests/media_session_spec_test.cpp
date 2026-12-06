@@ -2,7 +2,7 @@
 #include "media/AudioPlayout.h"
 #include "mesh/types/MediaChannel.h"
 #include "media/DecodeStallPolicy.h"
-#include "media/IVideoCodec.h"
+#include "media/types/IVideoCodec.h"
 
 #include <gtest/gtest.h>
 #include <opus.h>
