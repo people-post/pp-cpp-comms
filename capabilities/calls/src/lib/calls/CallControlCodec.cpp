@@ -190,7 +190,7 @@ Roe<std::string> CallControlCodec::EncodeInvite(const CallInviteDetail& detail) 
   if (detail.offer_amount_minor > 0 || detail.floor_minor > 0) {
     json.set("offer_amount_minor", detail.offer_amount_minor);
     json.set("floor_minor", detail.floor_minor);
-    json.set("currency", detail.currency.empty() ? std::string(kPricingCurrencyId) : detail.currency);
+    json.set("currency", detail.currency.empty() ? std::string(kPaymentCurrencyId) : detail.currency);
   }
   json.set("video_allowed", detail.video_allowed);
   return DumpJson(json);
@@ -224,7 +224,7 @@ Roe<CallInviteDetail> CallControlCodec::DecodeInvite(const std::string& detail_j
   detail.caps = ReadPeerCaps(*json);
   detail.offer_amount_minor = json->getIf<int64_t>("offer_amount_minor").value_or(0);
   detail.floor_minor = json->getIf<int64_t>("floor_minor").value_or(0);
-  detail.currency = json->getString("currency").value_or(std::string(kPricingCurrencyId));
+  detail.currency = json->getString("currency").value_or(std::string(kPaymentCurrencyId));
   detail.video_allowed = json->getIf<bool>("video_allowed").value_or(false);
   return detail;
 }

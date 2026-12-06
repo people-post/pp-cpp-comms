@@ -1,6 +1,6 @@
 #include "lib/pricing/PaymentPromiseWireCodec.h"
 
-#include "lib/pricing/PaymentPromiseCodec.h"
+#include "core/payment/PaymentPromiseCodec.h"
 #include "common/Utilities.h"
 #include "common/ValueJson.h"
 #include "common/PbrCompat.h"

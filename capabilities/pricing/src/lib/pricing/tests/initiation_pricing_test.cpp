@@ -54,7 +54,7 @@ TEST(InitiationBillingCodecTest, ChargeRequiredRoundTrip) {
   ASSERT_TRUE(static_cast<bool>(decoded));
   EXPECT_EQ(decoded->peer_identity, "account:alice");
   EXPECT_EQ(decoded->floor_minor, 42);
-  EXPECT_EQ(decoded->currency, kPricingCurrencyId);
+  EXPECT_EQ(decoded->currency, kPaymentCurrencyId);
   EXPECT_EQ(decoded->message, "please pay");
 }
 

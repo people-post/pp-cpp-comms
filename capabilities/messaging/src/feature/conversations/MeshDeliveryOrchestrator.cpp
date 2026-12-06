@@ -1806,7 +1806,7 @@ Roe<void> MeshDeliveryOrchestrator::SendChargeRequired(const std::string& peer_i
   ChargeRequiredDetail detail;
   detail.peer_identity = identity->account_id;
   detail.floor_minor = floor;
-  detail.currency = kPricingCurrencyId;
+  detail.currency = kPaymentCurrencyId;
   auto detail_json = InitiationBillingCodec::EncodeChargeRequired(detail);
   if (!detail_json) {
     return detail_json.error();

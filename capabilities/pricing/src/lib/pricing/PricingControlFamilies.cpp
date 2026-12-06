@@ -3,7 +3,7 @@
 #include "lib/pricing/InitiationBillingCodec.h"
 #include "lib/pricing/InitiationBillingStore.h"
 #include "lib/pricing/InitiationPricing.h"
-#include "lib/pricing/PaymentPromiseStore.h"
+#include "core/payment/PaymentPromiseStore.h"
 #include "lib/pricing/PaymentPromiseWireCodec.h"
 
 #include <optional>

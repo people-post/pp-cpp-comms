@@ -17,8 +17,8 @@
 #include "core/runtime/AppRuntimeMeshExecutors.h"
 
 #include "core/types/ProtocolIds.h"
-#include "lib/pricing/PaymentPromiseLifecycle.h"
-#include "lib/pricing/PaymentPromiseAvoid.h"
+#include "core/payment/PaymentPromiseLifecycle.h"
+#include "core/payment/PaymentPromiseAvoid.h"
 #include "lib/pricing/PaymentPromiseWireCodec.h"
 #include "lib/pricing/PricingControlFamilies.h"
 #include "lib/conversation/GroupRosterSyncFamily.h"

@@ -38,7 +38,7 @@ Roe<void> CallInitiationBilling::FillInviteOffer(const std::string& invitee, Cal
   }
   invite.offer_amount_minor = offer;
   invite.floor_minor = billing.floor_minor;
-  invite.currency = kPricingCurrencyId;
+  invite.currency = kPaymentCurrencyId;
   return {};
 }
 

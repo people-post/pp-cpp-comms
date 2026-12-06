@@ -2,8 +2,8 @@
 
 #include "lib/pricing/InitiationBillingCodec.h"
 #include "lib/pricing/InitiationBillingStore.h"
-#include "lib/pricing/PaymentPromiseCodec.h"
-#include "lib/pricing/PaymentPromiseStore.h"
+#include "core/payment/PaymentPromiseCodec.h"
+#include "core/payment/PaymentPromiseStore.h"
 #include "core/crypto/MlDsa.h"
 #include "common/ValueJson.h"
 #include "lib/pricing/PaymentPromiseWireCodec.h"

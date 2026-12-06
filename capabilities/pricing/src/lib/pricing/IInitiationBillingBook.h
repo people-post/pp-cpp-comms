@@ -20,7 +20,7 @@ struct InitiationPeerBilling {
   /** Outstanding or last offer from local initiator. */
   int64_t offer_minor = 0;
   /** Currency id (stub pp_credit). */
-  std::string currency = kPricingCurrencyId;
+  std::string currency = kPaymentCurrencyId;
   /** The floor a relay refused our send with (`payment_required`, MR005); none until one did. */
   std::optional<int64_t> relay_floor_minor;
   /** The issue time of the peer's card we kept when the relay said it (0: none); a newer card speaks over it. */

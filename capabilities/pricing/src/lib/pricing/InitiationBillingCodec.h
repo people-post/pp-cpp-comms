@@ -21,7 +21,7 @@ enum class InitiationBillingControlType {
 struct ChargeRequiredDetail {
   std::string peer_identity;
   int64_t floor_minor = 0;
-  std::string currency = kPricingCurrencyId;
+  std::string currency = kPaymentCurrencyId;
   std::string message;
 };
 
@@ -29,14 +29,14 @@ struct InitiationOfferDetail {
   std::string peer_identity;
   int64_t offer_minor = 0;
   int64_t floor_minor = 0;
-  std::string currency = kPricingCurrencyId;
+  std::string currency = kPaymentCurrencyId;
 };
 
 struct InitiationAcceptDetail {
   std::string peer_identity;
   int64_t offer_minor = 0;
   InitiationChargeDecision decision = InitiationChargeDecision::Waive;
-  std::string currency = kPricingCurrencyId;
+  std::string currency = kPaymentCurrencyId;
 };
 
 class InitiationBillingCodec {

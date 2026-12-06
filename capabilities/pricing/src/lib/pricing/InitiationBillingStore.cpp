@@ -64,7 +64,7 @@ Roe<void> InitiationBillingStore::LoadUnlocked() {
     row.state = InitiationBillingStateFromString(row_obj->getString("state").value_or("closed"));
     row.floor_minor = row_obj->getIf<int64_t>("floor_minor").value_or(0);
     row.offer_minor = row_obj->getIf<int64_t>("offer_minor").value_or(0);
-    row.currency = row_obj->getString("currency").value_or(std::string(kPricingCurrencyId));
+    row.currency = row_obj->getString("currency").value_or(std::string(kPaymentCurrencyId));
     row.relay_floor_minor = row_obj->getIf<int64_t>("relay_floor_minor"); // additive: none before a relay said one
     row.relay_floor_card_issued_at = row_obj->getIf<int64_t>("relay_floor_card_issued_at").value_or(0);
     rows_[key] = std::move(row);
@@ -138,7 +138,7 @@ Roe<void> InitiationBillingStore::SetFloor(const std::string& peer_identity, int
   InitiationPeerBilling& row = rows_[peer_identity];
   row.floor_minor = floor_minor;
   if (row.currency.empty()) {
-    row.currency = kPricingCurrencyId;
+    row.currency = kPaymentCurrencyId;
   }
   return SaveUnlocked();
 }
@@ -162,7 +162,7 @@ Roe<void> InitiationBillingStore::MarkOffered(const std::string& peer_identity, 
   row.state = InitiationBillingState::Offered;
   row.offer_minor = offer_minor;
   row.floor_minor = floor_minor;
-  row.currency = kPricingCurrencyId;
+  row.currency = kPaymentCurrencyId;
   return SaveUnlocked();
 }
 
