@@ -224,11 +224,11 @@ carries the shown call's, and the call screen reads people from it. `LivePathMob
 Live's fields and parameters say session id (`session_id`), never call id; the wire keeps `call_id`. Its tests:
 `live_session_test` (the participants, the claim, the paths), the rest as above.
 
-**Paths** (under this folder; includes read as before, e.g. `"common/live/…"`, `"lib/live/…"`,
-`"domain/transport/…"`, `"feature/live/…"`): [`src/common/live/`](../src/common/live/),
-[`src/lib/live/`](../src/lib/live/), [`src/domain/transport/`](../src/domain/transport/),
-[`src/feature/live/`](../src/feature/live/). Its targets are in [`CMakeLists.txt`](../CMakeLists.txt) and its folders'
-(all built headless too); its tests carry the CTest label `capability:live`.
+**Paths** (`modules/live/`, included as `"live/…"`, namespace `pp::live`; capability-repos CR030, cpp-source-layout
+CS006): [`types/`](../types/) — the leg's health, wire names, the pair session's vocabulary and the transport port;
+[`live/`](../) — the pure session logic; [`transport/`](../transport/) — the legs on the mesh; [`hub/`](../hub/) — the
+live-session engine; [`testing/`](../testing/) — the simulator and the hub's fakes. Its targets are in
+[`CMakeLists.txt`](../CMakeLists.txt) (all built headless too); its tests carry the CTest label `capability:live`.
 
 **Below it:** media, people, net and the base; its code uses the base and media only (and the mesh and Amp), its media
 legs' tests people's and net's libs too, for the mesh's test harness

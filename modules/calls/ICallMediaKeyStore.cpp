@@ -1,0 +1,20 @@
+#include "calls/ICallMediaKeyStore.h"
+
+#include "core/crypto/CryptoConstants.h"
+#include "core/crypto/CryptoUtil.h"
+
+#include <sodium.h>
+#include "calls/types/Names.h"
+
+namespace pp::calls {
+
+// A call media key's logic (CR024): calls', over any store.
+
+Roe<ByteVector> ICallMediaKeyStore::GenerateEpochKey() const {
+  EnsureSodiumInit();
+  ByteVector key(32);
+  randombytes_buf(key.data(), key.size());
+  return key;
+}
+
+} // namespace pp::calls

@@ -8,7 +8,7 @@ namespace {
 
 // M5 (final-review): SetSkipDeviceOpenForTest(true) must short-circuit OpenAudioDevices()
 // before it ever touches VoiceProcessingIo::Open() or an SDL device (constructed here in
-// capabilities/calls/src/lib/media/tests because pp_media — and so pp_media_test — already
+// modules/calls/lib/media/tests because pp_media — and so pp_media_test — already
 // links MediaEngine.cpp; no real mic/speaker is opened).
 TEST(MediaEngineHealthTest, SkipDeviceOpenReportsNoAudioIo) {
   MediaEngine engine;

@@ -1,0 +1,25 @@
+#include "calls/hub/LocalNetworkReaction.h"
+
+#include "calls/hub/CallStack.h"
+#include "calls/types/Names.h"
+
+namespace pp::calls {
+
+MobilityAttachment ToMobilityAttachment(const NetworkState& state) {
+  MobilityAttachment attachment;
+  attachment.online = state.online;
+  attachment.cellular = state.transport == NetworkTransport::Cellular;
+  attachment.expensive = state.expensive;
+  return attachment;
+}
+
+void ReactCallsToNetworkChange(const NetworkChange& change, const mesh::LocalNetworkChange* local, CallStack& calls) {
+  if (!local) {
+    calls.OnLocalNetwork(ToMobilityAttachment(change.current), /*changed=*/false, /*moved=*/false);
+    return;
+  }
+  calls.OnLocalNetwork(ToMobilityAttachment(change.current), /*changed=*/local->attachment_changed,
+                       /*moved=*/mesh::DecideLocalNetworkReaction(*local).probe_links);
+}
+
+} // namespace pp::calls
