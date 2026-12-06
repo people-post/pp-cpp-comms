@@ -23,7 +23,6 @@ class RelayAccess;
 
 namespace pp::account {
 
-
 /**
  * The account's registrations with providers (profile-model PM014: a provider runs services; an account registers once
  * per provider, shared by its services, and the registration is the account's, covering its devices through its card;

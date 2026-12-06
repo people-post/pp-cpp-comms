@@ -24,7 +24,6 @@ class IChatHistoryPeerClient;
 
 namespace pp::messaging {
 
-
 /**
  * Messaging's mesh transports for one Amp peer-links instance ([A020] single entry): chat history and chat blobs
  * (thread-scoped; the blobs move later with the conversation layer). They ride the people-facing links delivery's

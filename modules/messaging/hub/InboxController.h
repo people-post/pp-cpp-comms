@@ -27,7 +27,6 @@ class GroupMembershipWorkflow;
 
 namespace pp::messaging {
 
-
 /** What a message's attachment card shows: its download state and the files on disk. */
 struct TranscriptAttachmentView {
   AttachmentFetchWorkflow::DownloadState state = AttachmentFetchWorkflow::DownloadState::Pending;

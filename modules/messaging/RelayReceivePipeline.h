@@ -36,8 +36,6 @@ class IControlLaneSeenStore;
 
 namespace pp::messaging {
 
-
-
 /**
  * How an envelope went: the thread steps' part (ThreadReceiveOutcome, with the membership step's MembershipOutcome:
  * what they leave to show and to send), then the routing's and the control lane's.

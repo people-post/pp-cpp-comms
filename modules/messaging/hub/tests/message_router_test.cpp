@@ -46,8 +46,10 @@ TEST(MessageRouterTest, ASharedAiChatTheUserTickedIsNotAskedAgainUntilItIsCleare
 
 TEST(MessageRouterTest, AiThreadDropsTheAtAiPrefixAndOtherThreadsKeepTheText) {
   EXPECT_EQ(pp::messaging::MessageRouter::TextForAgent(pp::messaging::ThreadKind::Ai, "@ai+ hello"), "hello");
-  EXPECT_EQ(pp::messaging::MessageRouter::TextForAgent(pp::messaging::ThreadKind::Ai, "@ai what time is it"), "what time is it");
-  EXPECT_EQ(pp::messaging::MessageRouter::TextForAgent(pp::messaging::ThreadKind::Ai, "plain question"), "plain question");
+  EXPECT_EQ(pp::messaging::MessageRouter::TextForAgent(pp::messaging::ThreadKind::Ai, "@ai what time is it"),
+            "what time is it");
+  EXPECT_EQ(pp::messaging::MessageRouter::TextForAgent(pp::messaging::ThreadKind::Ai, "plain question"),
+            "plain question");
   EXPECT_EQ(pp::messaging::MessageRouter::TextForAgent(pp::messaging::ThreadKind::Direct, "@ai+ hello"), "@ai+ hello");
 }
 
@@ -86,11 +88,13 @@ TEST(MessageRouterTest, LocalActionPayloadsGoToTheAgentExceptTheRemarkButton) {
   EXPECT_EQ(pp::messaging::MessageRouter::LocalActionTool(remark), std::optional<std::string>("edit_remark"));
   EXPECT_TRUE(pp::messaging::MessageRouter::IsAgentLocalActionPayload(open));
   EXPECT_TRUE(pp::messaging::MessageRouter::IsAgentLocalActionPayload(search));
-  EXPECT_FALSE(pp::messaging::MessageRouter::IsAgentLocalActionPayload(unknown)); // dropped with a warning, no "thinking"
+  EXPECT_FALSE(
+      pp::messaging::MessageRouter::IsAgentLocalActionPayload(unknown)); // dropped with a warning, no "thinking"
   EXPECT_FALSE(pp::messaging::MessageRouter::IsAgentLocalActionPayload(remark));
 
   // Not a local action: other typed payloads, tool payloads without a type, text.
-  EXPECT_FALSE(pp::messaging::MessageRouter::LocalActionTool(std::string(R"({"type":"open_conversation","thread_id":"d1"})")));
+  EXPECT_FALSE(
+      pp::messaging::MessageRouter::LocalActionTool(std::string(R"({"type":"open_conversation","thread_id":"d1"})")));
   EXPECT_FALSE(pp::messaging::MessageRouter::LocalActionTool(std::string(R"({"tool":"search_people"})")));
   EXPECT_FALSE(pp::messaging::MessageRouter::LocalActionTool(std::string("not json")));
   EXPECT_FALSE(pp::messaging::MessageRouter::LocalActionTool(std::nullopt));

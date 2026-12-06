@@ -22,7 +22,6 @@ class GroupMembershipWorkflow;
 
 namespace pp::messaging {
 
-
 /**
  * The account an action must look up in the directory before it runs: `add_contact`, and
  * `start_conversation` without a `contact_id`, name the person by `account_id` only (a people list stores

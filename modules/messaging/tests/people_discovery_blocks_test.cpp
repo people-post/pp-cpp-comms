@@ -316,7 +316,8 @@ TEST(PeopleDiscoveryBlocksTest, SeventeenKeyedHitsFitTheStoredMessage) {
     hit.endpoints.push_back(mesh::DirectoryEndpoint{.peer_id = "Qm" + std::string(44, 'p')});
     hits.push_back(hit);
   }
-  const std::string json = pp::core::BuildPeopleDiscoveryBlocksJson(hits, {}, pp::messaging::PeopleDiscoveryBuildOptions{});
+  const std::string json =
+      pp::core::BuildPeopleDiscoveryBlocksJson(hits, {}, pp::messaging::PeopleDiscoveryBuildOptions{});
   EXPECT_LE(json.size(), pp::messaging::kMaxComposeTextBytes) << "list json bytes=" << json.size();
   EXPECT_EQ(json.find("signing_public_key_b64"), std::string::npos);
   EXPECT_EQ(json.find("directory_hit"), std::string::npos);
