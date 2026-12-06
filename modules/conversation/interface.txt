@@ -1,6 +1,10 @@
 # What an app may include of conversation beyond types/ and testing/ (capability-repos CR030; checked by
 # scripts/check/check_module_interface.py). It moves with the module: its public surface.
 
+[app]
+# The membership records' format (the app's store hides them in a direct thread).
+GroupMembershipCodec.h
+
 [composition]
 # The groups' workflows the app's session builds.
 hub/GroupInviteBatch.h

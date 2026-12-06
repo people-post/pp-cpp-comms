@@ -22,7 +22,6 @@ if(NOT PP_HEADLESS)
       RelayReceivePipeline.cpp
       ControlLaneHold.cpp
       ChatSyncLogic.cpp
-      ConversationSummaryCodec.cpp
       GroupE2ePayloadCodec.cpp
       MentionAlert.cpp
       MessageRowSteps.cpp
@@ -32,10 +31,7 @@ if(NOT PP_HEADLESS)
       CardAsk.cpp
       CardAskGate.cpp
       PeerUpdateMarks.cpp
-      TranscriptBodyCodec.cpp
       TranscriptAssembly.cpp
-      TranscriptCipher.cpp
-      SyncStateCodec.cpp
       ModelFacingJson.cpp
       PeerDisplayResolver.cpp
     PUBLIC_LIBS

@@ -4,6 +4,7 @@
 #include "delivery/types/IPeerSessionStore.h"
 #include "delivery/PeerSessions.h"
 #include "delivery/testing/InMemoryDeliveryStores.h"
+#include "delivery/PskFingerprint.h"
 #include "core/crypto/CryptoUtil.h"
 
 #include <gtest/gtest.h>
@@ -106,6 +107,18 @@ TEST(ControlLaneSeenStoreTest, AnIdIsSeenOnceUntilForgotten) {
   EXPECT_TRUE(seen.FirstSight("carol", "c1", 0).value()) << "per sender";
   seen.Forget("bob", "c1");
   EXPECT_TRUE(seen.FirstSight("bob", "c1", 0).value());
+}
+
+// The fingerprint shown is the session key's own, computed by delivery whatever the store keeps (CR024: the store keeps
+// rows, delivery says what they mean); a session without a key has none.
+TEST(PeerSessionsTest, AFingerprintIsTheKeysWhateverTheStoreKept) {
+  PeerSessionRecord record;
+  record.psk_fingerprint = "stale";
+  EXPECT_EQ(PskFingerprintOf(record), std::nullopt) << "no key, no fingerprint";
+  record.master_psk_b64 = Psk(7);
+  const auto expected = PskFingerprint::Compute(ByteVector(32, 7));
+  ASSERT_TRUE(static_cast<bool>(expected));
+  EXPECT_EQ(PskFingerprintOf(record), PskFingerprint::FormatDisplay(*expected));
 }
 
 } // namespace

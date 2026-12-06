@@ -2,6 +2,8 @@
 # scripts/check/check_module_interface.py). It moves with the module: its public surface.
 
 [app]
+# An edit's record (the app's store tells an edit annotation from a message).
+EditMessage.h
 # The facade the app's screens and presenters call.
 hub/ConversationsFacade.h
 # The ports the app fills (its shell, contacts, screens, client compatibility).

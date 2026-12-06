@@ -3,6 +3,7 @@
 #include "core/crypto/CryptoConstants.h"
 #include "core/crypto/CryptoUtil.h"
 #include "delivery/PskBundleCodec.h"
+#include "delivery/PskFingerprint.h"
 
 #include <sodium.h>
 
@@ -104,6 +105,21 @@ Roe<void> ImportPskBundle(IPeerSessionStore& store, const PeerSessionKey& key, c
   }
   PskBundleCodec::CapRetiredTail(record.retired_psks, record.session_epoch);
   return store.Save(record);
+}
+
+std::optional<std::string> PskFingerprintOf(const PeerSessionRecord& record) {
+  if (!record.master_psk_b64) {
+    return std::nullopt;
+  }
+  auto psk = Base64Decode(*record.master_psk_b64);
+  if (!psk) {
+    return std::nullopt;
+  }
+  auto fingerprint = PskFingerprint::Compute(*psk);
+  if (!fingerprint) {
+    return std::nullopt;
+  }
+  return PskFingerprint::FormatDisplay(*fingerprint);
 }
 
 } // namespace pp::delivery

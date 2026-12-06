@@ -44,8 +44,8 @@ Roe<PskSessionStatus> PskSessionCoordinator::GetStatus(const std::string& thread
   }
   status.has_psk = true;
   status.verified = loaded->value().psk_verified_at.has_value();
-  if (loaded->value().psk_fingerprint) {
-    status.fingerprint = *loaded->value().psk_fingerprint;
+  if (auto fingerprint = delivery::PskFingerprintOf(loaded->value())) {
+    status.fingerprint = *fingerprint;
   }
   status.session_epoch = loaded->value().session_epoch;
   return status;
@@ -94,8 +94,8 @@ Roe<PskExportView> PskSessionCoordinator::GetExportView(const std::string& threa
   }
   PskExportView view;
   view.master_psk_b64 = *loaded->value().master_psk_b64;
-  if (loaded->value().psk_fingerprint) {
-    view.fingerprint = *loaded->value().psk_fingerprint;
+  if (auto fingerprint = delivery::PskFingerprintOf(loaded->value())) {
+    view.fingerprint = *fingerprint;
   }
   return view;
 }

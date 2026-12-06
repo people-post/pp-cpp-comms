@@ -30,6 +30,7 @@ struct PeerSessionRecord {
   PeerSessionKey key;
   uint32_t session_epoch = 1;
   std::optional<std::string> master_psk_b64;
+  /** Kept as stored rows have it; what is shown is computed from the key (delivery's PskFingerprintOf). */
   std::optional<std::string> psk_fingerprint;
   std::optional<int64_t> psk_verified_at;
   std::vector<RetiredPskEntry> retired_psks;

@@ -7,7 +7,6 @@
 #include "delivery/types/RelayStreamKey.h"
 #include "delivery/RelayWirePayload.h"
 #include "conversation/testing/InMemoryConversationStore.h"
-#include "messaging/SyncStateCodec.h"
 #include "core/net/testing/MockOrgBackendClients.h"
 #include "core/people/ContactsStore.h"
 #include "core/crypto/MlDsa.h"

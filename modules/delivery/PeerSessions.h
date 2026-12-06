@@ -21,6 +21,8 @@ Roe<std::optional<std::string>> ResolveMasterPskForEpoch(const IPeerSessionStore
 Roe<void> MarkPskVerified(IPeerSessionStore& store, const PeerSessionKey& key, int64_t verified_at_ms);
 Roe<bool> IsPskVerified(const IPeerSessionStore& store, const PeerSessionKey& key);
 Roe<PskBundleV1> ExportPskBundle(const IPeerSessionStore& store, const PeerSessionKey& key);
+/** The session's key fingerprint as shown to the person, from its master PSK (none without one). */
+std::optional<std::string> PskFingerprintOf(const PeerSessionRecord& record);
 /** Adopts the bundle's key (unverified), merging its retired tail into the session's and keeping its KEM state. */
 Roe<void> ImportPskBundle(IPeerSessionStore& store, const PeerSessionKey& key, const PskBundleV1& bundle);
 

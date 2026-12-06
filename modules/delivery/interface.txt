@@ -1,6 +1,12 @@
 # What an app may include of delivery beyond types/ and testing/ (capability-repos CR030; checked by
 # scripts/check/check_module_interface.py). It moves with the module: its public surface.
 
+[app]
+# A record's payload format and its text spans, and the delivery notices' rows (the app's store keeps and filters them).
+ChatPayloadCodec.h
+TextSpans.h
+DeliveryNotice.h
+
 [composition]
 # Our relays' access, which the app's session owns (CR029 move 2a).
 hub/RelayAccess.h
