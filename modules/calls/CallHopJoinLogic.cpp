@@ -113,11 +113,19 @@ HopFailureAction DecideHopFailure(const HopFailureInput& in) {
   if (!in.sticky_initiator) {
     return HopFailureAction::Ignore; // only the sticky initiator answers hop hints
   }
-  if (!in.guest.empty() && in.already_moved_guest_to_failed_hop) {
-    return HopFailureAction::RefuseGuest; // V050: one hop change per joiner
+  if (in.guest.empty()) {
+    return HopFailureAction::Ignore;
   }
-  if (in.owner.action == HopHintOwnerAction::RefuseGuest || in.guest.empty()) {
-    return in.guest.empty() ? HopFailureAction::Ignore : HopFailureAction::RefuseGuest;
+  // No other hop for the joiner: before refusing it, send it back to ours while that hop works for the group.
+  const auto no_shared_hop = [&in]() {
+    return in.failed_hop_is_ours && in.same_hop_retry_left ? HopFailureAction::RetrySameHop
+                                                           : HopFailureAction::RefuseGuest;
+  };
+  if (in.already_moved_guest_to_failed_hop) {
+    return no_shared_hop(); // V050: one hop change per joiner
+  }
+  if (in.owner.action == HopHintOwnerAction::RefuseGuest) {
+    return no_shared_hop();
   }
   if (!in.may_leave_prefer_local) {
     return HopFailureAction::RefuseGuest;
@@ -126,6 +134,16 @@ HopFailureAction DecideHopFailure(const HopFailureInput& in) {
     return HopFailureAction::RefanOut;
   }
   return in.migrate_in_flight ? HopFailureAction::Coalesce : HopFailureAction::Repick;
+}
+
+HopRefuseAction DecideHopRefuse(const HopRefuseInput& in) {
+  if (!in.in_reply_to.empty()) {
+    return in.in_reply_to == in.open_report_id ? HopRefuseAction::Leave : HopRefuseAction::IgnoreStale;
+  }
+  if (in.report_superseded && in.open_report_id.empty()) {
+    return HopRefuseAction::IgnoreStale;
+  }
+  return HopRefuseAction::Leave;
 }
 
 } // namespace pp::calls

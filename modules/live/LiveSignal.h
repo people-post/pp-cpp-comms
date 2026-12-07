@@ -34,6 +34,8 @@ struct LiveSeatTrouble {
   std::string error;
   /** Relays this device can reach, best first (the one who picks intersects them with its own). */
   std::vector<std::string> reachable;
+  /** This report's id: a refusal names the report it answers (calls: `report_id`). */
+  std::string report_id;
 
   bool operator==(const LiveSeatTrouble&) const = default;
 };
@@ -48,6 +50,8 @@ enum class LiveSeatRefusal {
 struct LiveSeatRefused {
   LiveParticipantId who;
   LiveSeatRefusal reason = LiveSeatRefusal::NoSharedRelay;
+  /** The LiveSeatTrouble (its `report_id`) this answers; empty for a refusal at join (calls: `in_reply_to`). */
+  std::string in_reply_to;
 
   bool operator==(const LiveSeatRefused&) const = default;
 };

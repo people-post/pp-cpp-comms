@@ -380,37 +380,51 @@ protected:
       hops_->SetMediaRelayDeps(std::move(deps));
       topo_->OnRelayDepsChanged();
     });
-    // The members follow the owner's call_sfu_attach onto the hop it names, and talk once seated.
+    // The members follow the owner's call_sfu_attach onto the hop it names, and talk once seated: a fan-out, every
+    // member; one sent to a member alone (the owner's retry of its hop, V069), that member.
     on_fan_out_ = [this](CallControlType type, const std::string& detail_json) {
-      if (type != CallControlType::CallSfuAttach) {
-        return;
+      if (type == CallControlType::CallSfuAttach) {
+        FollowAttach(detail_json, {});
       }
-      for (const auto& [peer_id, endpoint] : hop_names_) {
-        if (detail_json.find(peer_id) == std::string::npos) {
-          continue;
-        }
-        for (auto& [name, member] : members_) {
-          if (member.client->AttachedRelay() == peer_id || seating_[name] == peer_id) {
-            continue; // there already, or on its way (a re-announce)
-          }
-          seating_[name] = peer_id;
-          SimSender* sender = member.sender.get();
-          SeatMember(name, peer_id, [this, name = name, peer_id = peer_id, sender](bool ok) {
-            seating_[name].clear();
-            if (ok && !sender->Running()) {
-              sender->Start();
-            }
-            if (!ok && on_seat_failed_) {
-              on_seat_failed_(name, peer_id);
-            }
-          });
-        }
+    };
+    on_send_direct_ = [this](const std::string& peer_identity, CallControlType type, const std::string& detail_json) {
+      if (type == CallControlType::CallSfuAttach && peer_identity.rfind("account:", 0) == 0) {
+        FollowAttach(detail_json, peer_identity.substr(std::string("account:").size()));
       }
     };
   }
 
+  /** The members (or `only`) take a seat on the hop `detail_json` names, unless there already or on their way. */
+  void FollowAttach(const std::string& detail_json, const std::string& only) {
+    for (const auto& [peer_id, endpoint] : hop_names_) {
+      if (detail_json.find(peer_id) == std::string::npos) {
+        continue;
+      }
+      for (auto& [name, member] : members_) {
+        if (!only.empty() && name != only) {
+          continue;
+        }
+        if (member.client->AttachedRelay() == peer_id || seating_[name] == peer_id) {
+          continue; // there already, or on its way (a re-announce)
+        }
+        seating_[name] = peer_id;
+        SimSender* sender = member.sender.get();
+        SeatMember(name, peer_id, [this, name = name, peer_id = peer_id, sender](bool ok) {
+          seating_[name].clear();
+          if (ok && !sender->Running()) {
+            sender->Start();
+          }
+          if (!ok && on_seat_failed_) {
+            on_seat_failed_(name, peer_id);
+          }
+        });
+      }
+    }
+  }
+
   void TearDown() override {
     on_fan_out_ = nullptr;
+    on_send_direct_ = nullptr;
     HopTraceTest::TearDown();
     relays_.Remove(relay2_);
   }
@@ -461,7 +475,8 @@ TEST_F(OwnerTraceTest, EveryRelayFullAndTheOwnerGivesUp) {
 
 TEST_F(OwnerTraceTest, AJoinerThatCannotReachTheHopMovesTheGroupOnceThenIsRefused) {
   // V050 / V029: B cannot take a seat on the group's hop and tells the owner which hops it can reach; the owner moves
-  // everyone there once. When B fails on that hop too, the owner refuses B (one hop change per joiner).
+  // everyone there once. When B fails on that hop too, the owner sends B back to it (V069: the hop works for the group,
+  // B's network may have been away for a moment) kMaxSameHopRetries times, then refuses B (one hop change per joiner).
   net_.SetLinkUp("B", "relay", false);
   int failures = 0;
   on_seat_failed_ = [this, &failures](const std::string& name, const std::string& hop_peer_id) {
@@ -475,6 +490,7 @@ TEST_F(OwnerTraceTest, AJoinerThatCannotReachTheHopMovesTheGroupOnceThenIsRefuse
     detail.failed_hop_peer_id = hop_peer_id;
     detail.error = "sim: no seat";
     detail.preferred_hop_peer_ids = {kHop2};
+    detail.report_id = "report-" + std::to_string(failures);
     sim_.Note("B", "attach failed: tells the owner");
     if (failures == 1) {
       net_.SetLinkUp("B", "relay2", false); // B's luck does not change: relay2 fails it too
@@ -485,7 +501,7 @@ TEST_F(OwnerTraceTest, AJoinerThatCannotReachTheHopMovesTheGroupOnceThenIsRefuse
   TalkOnceAttached();
   sim_.Advance(15'000);
   Tally();
-  sim_.Advance(5'000);
+  sim_.Advance(10'000); // B's two retries on relay2, about 5 s each, then the refusal
   Finish("hop_v050_one_repick");
 }
 

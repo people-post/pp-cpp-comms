@@ -47,6 +47,7 @@ Roe<CallLiveSignalWire> EncodeCallLiveSignal(const std::string& call_id, const s
           failed.failed_hop_peer_id = s.relay_peer_id;
           failed.error = s.error;
           failed.preferred_hop_peer_ids = s.reachable;
+          failed.report_id = s.report_id;
           return Wire(CallControlType::CallSfuAttachFailed, CallControlCodec::EncodeSfuAttachFailed(failed),
                       "Call hop attach failed");
         } else if constexpr (std::is_same_v<S, LiveSeatRefused>) {
@@ -56,6 +57,7 @@ Roe<CallLiveSignalWire> EncodeCallLiveSignal(const std::string& call_id, const s
           refuse.identity = s.who;
           refuse.reason = RefusalReasonWire(s.reason);
           refuse.message = Localized("call.error.hop_unreachable_guest");
+          refuse.in_reply_to = s.in_reply_to;
           std::string display = refuse.message;
           return Wire(CallControlType::CallHopRefuse, CallControlCodec::EncodeHopRefuse(refuse), std::move(display));
         } else if constexpr (std::is_same_v<S, LivePunch>) {
