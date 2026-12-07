@@ -175,5 +175,54 @@ TEST(CallHopJoinLogicTest, AJoinersHopFailure) {
   EXPECT_EQ(DecideHopFailure(in), HopFailureAction::Ignore) << "nobody to refuse";
 }
 
+// 2026-12-06 lab nightly (group_call_on_the_road): a phone handing over failed its attach on the hop the group was on and
+// had no other to offer. The owner sends it back to that hop, a few times, before it refuses it.
+TEST(CallHopJoinLogicTest, AJoinerThatFailedOnOurWorkingHopIsSentBackBeforeARefusal) {
+  HopFailureInput in;
+  in.sticky_initiator = true;
+  in.guest = "account:g";
+  in.owner = {HopHintOwnerAction::RefuseGuest, ""}; // it offered no other hop
+  in.failed_hop_is_ours = true;
+  in.same_hop_retry_left = true;
+  EXPECT_EQ(DecideHopFailure(in), HopFailureAction::RetrySameHop);
+  in.same_hop_retry_left = false;
+  EXPECT_EQ(DecideHopFailure(in), HopFailureAction::RefuseGuest) << "the retries ran out";
+  in.same_hop_retry_left = true;
+  in.failed_hop_is_ours = false;
+  EXPECT_EQ(DecideHopFailure(in), HopFailureAction::RefuseGuest) << "a hop we are not on is not shown to work";
+
+  in.failed_hop_is_ours = true;
+  in.owner = {HopHintOwnerAction::RePick, "hop:x"};
+  in.already_moved_guest_to_failed_hop = true;
+  EXPECT_EQ(DecideHopFailure(in), HopFailureAction::RetrySameHop) << "moved here for it, and the hop works";
+  in.already_moved_guest_to_failed_hop = false;
+  EXPECT_EQ(DecideHopFailure(in), HopFailureAction::Repick) << "another hop serves it: the move, not a retry";
+  in.may_leave_prefer_local = false;
+  EXPECT_EQ(DecideHopFailure(in), HopFailureAction::RefuseGuest) << "our own LAN hop it cannot reach: no retry";
+}
+
+// A refusal counts only if it answers where the guest is: the report it names is still open.
+TEST(CallHopJoinLogicTest, ARefusalAnswersTheReportItNames) {
+  HopRefuseInput in;
+  EXPECT_EQ(DecideHopRefuse(in), HopRefuseAction::Leave) << "a refusal at join answers no report";
+
+  in.open_report_id = "r2";
+  in.in_reply_to = "r2";
+  EXPECT_EQ(DecideHopRefuse(in), HopRefuseAction::Leave) << "it answers the open report";
+  in.in_reply_to = "r1";
+  EXPECT_EQ(DecideHopRefuse(in), HopRefuseAction::IgnoreStale) << "it answers an earlier report";
+
+  // 2026-12-06: the report was closed by the attach the owner's fan-out began; then its answer came.
+  in.open_report_id.clear();
+  in.report_superseded = true;
+  in.in_reply_to = "r2";
+  EXPECT_EQ(DecideHopRefuse(in), HopRefuseAction::IgnoreStale);
+  in.in_reply_to.clear();
+  EXPECT_EQ(DecideHopRefuse(in), HopRefuseAction::IgnoreStale) << "an older owner's answer to that report";
+
+  in.open_report_id = "r3";
+  EXPECT_EQ(DecideHopRefuse(in), HopRefuseAction::Leave) << "an older owner's answer while a report is open";
+}
+
 } // namespace
 } // namespace pp::calls

@@ -621,7 +621,7 @@ Demand signals (“want hi?”, subscribe set) inform producers so they do not e
 ## V029 — Durable hop rank + guest hop hints
 
 **Date:** 2026-08-03  
-**Status:** Accepted (**implemented**) — **amended by [V054](#v054--one-hop-picker-durable-relays-first-for-the-group-sfu)**: §2 ranks durable relays before contacts' nodes  
+**Status:** Accepted (**implemented**) — **amended by [V054](#v054--one-hop-picker-durable-relays-first-for-the-group-sfu)**: §2 ranks durable relays before contacts' nodes; **by [V069](#v069--a-refusal-names-the-report-it-answers-the-owner-retries-its-working-hop-first)**: §3's refusal names the report, and comes after retries on the owner's working hop  
 **Decision:** For N≥3 SoftMigrate / attach:
 
 1. **Owner picks + broadcasts** (`CallSfuAttach`) remains the sole attach authority (V021/V028).
@@ -1641,3 +1641,32 @@ Topology needs (example of the litmus): arming, cancel epoch, hop-native progres
 
 **Rationale:** the others' own frames already say they hold the key; waiting for them fixes the gap at its root (the minter switching early) without an ack on the wire.
 **Alternatives:** a fixed delay for everyone (the window would be the delay, not the delivery time, and a slow delivery still gaps); an explicit key ack (a wire change, for what the frames already say); receivers buffering frames until the key lands (late audio is dropped by the jitter buffer anyway, V065).
+
+## V069 — A refusal names the report it answers; the owner retries its working hop first
+
+**Date:** 2026-12-07  
+**Status:** Accepted (Hongwei, 2026-12-07)  
+**Decision:**
+
+1. **A report has an id; the refusal names it.** A guest's `call_sfu_attach_failed` carries `report_id`, and the owner's
+   `call_hop_refuse` answering it carries that id as `in_reply_to`. A refusal at join (no report) carries none. Both
+   fields are additive: an older app neither sends nor reads them.
+2. **A guest acts only on a refusal that answers where it is.** Its report stays open until it begins another attach (an
+   owner's attach, a retry) or takes its seat, which close it. A refusal naming the open report ends the call; one
+   naming any other report is ignored and logged. A refusal naming none (a refusal at join, or an older owner's answer)
+   ends the call, unless the guest reported, then began another attach, and has no report open: then it is the older
+   owner's answer to a report that attach moved past.
+3. **The owner sends a guest back to its working hop before refusing it.** When a guest fails on the hop the owner is
+   seated on and no other hop serves it and the group, the owner sends that guest alone the hop's attach again, at most
+   `kMaxSameHopRetries` (2) times per guest and call, then refuses it (V029 §3). Not for the relay the owner hosts
+   itself: a guest outside its LAN may not reach it at all (V035), and another try does not change that.
+
+**Rationale:** The lab nightly's `group_call_on_the_road` (2026-11-30, 2026-12-06, pp-dude #966): a phone handing over
+failed its attach for a moment and reported it with no other hop. Its network came back, the owner's attach began a
+new one, and then the owner's refusal of the first report arrived — and the guest, reading any refusal as current, left
+a call it was rejoining. The answer named nothing the guest could check it against. And the hop worked for everyone
+else: the failure was the guest's network for a moment, which another try serves better than a refusal.  
+**Alternatives rejected:** ignoring any refusal while an attach is under way, without an id (a refusal of a newer
+report, arriving during a retry, would be lost too); retrying the same hop without a bound (a guest that truly cannot
+reach it would wait out every try instead of hearing why).
+

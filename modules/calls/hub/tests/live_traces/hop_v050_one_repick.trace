@@ -58,19 +58,26 @@
 +8700 C report activity
 +10200 B attach failed
 +10200 B attach failed: tells the owner
-+10200 C fan-out call_leave
-+10200 C report changed
-+10200 C report changed
-+10200 C report media-error
-+10200 C send account:B call_hop_refuse
-+10200 C send account:B call_leave
++10200 C send account:B call_sfu_attach hop=relay2
 +15100 A opened C@1:365
 +15100 B opened none
 +15100 C frames A:366
 +15100 C person account:A stream=3935030057 sender=- heard
-+20100 A opened C@1:125
-+20100 A stopped sending
-+20100 B opened none
-+20100 C frames A:125
-+20100 C person account:A stream=3935030057 sender=- heard
-+20100 C stopped sending
++15100 C person account:B stream=3884697200 sender=- heard
++15200 B attach failed
++15200 B attach failed: tells the owner
++15200 C send account:B call_sfu_attach hop=relay2
++20200 B attach failed
++20200 B attach failed: tells the owner
++20200 C fan-out call_leave
++20200 C report changed
++20200 C report changed
++20200 C report media-error
++20200 C send account:B call_hop_refuse
++20200 C send account:B call_leave
++25100 A opened C@1:250
++25100 A stopped sending
++25100 B opened none
++25100 C frames A:250
++25100 C person account:A stream=3935030057 sender=- heard
++25100 C stopped sending

@@ -409,6 +409,11 @@ struct CallSfuAttachFailedDetail {
   std::string error;
   /** Ordered PeerIds the guest can dial (durable/seed); owner intersects with its rank. */
   std::vector<std::string> preferred_hop_peer_ids;
+  /**
+   * This report's id, which the owner's answer (a CallHopRefuse's `in_reply_to`) names, so the guest can tell an answer
+   * to a report it has since moved past (it began another attach) from a current one. Empty from older apps.
+   */
+  std::string report_id;
 };
 
 /** Owner refuses guest after hop-hint intersection empty (V029). */
@@ -419,6 +424,11 @@ struct CallHopRefuseDetail {
   std::string reason;
   /** User-facing sentence (already localized by sender). */
   std::string message;
+  /**
+   * The CallSfuAttachFailed (its `report_id`) this answers. Empty: a refusal at join, which answers no report, or one
+   * from an older app.
+   */
+  std::string in_reply_to;
 };
 
 /** Receiver asks publisher for an IDR (V034). */

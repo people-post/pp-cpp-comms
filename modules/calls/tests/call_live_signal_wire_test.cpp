@@ -80,6 +80,39 @@ TEST(CallLiveSignalWireTest, ARefusedSeatIsTheHopRefuseInCallsOwnWords) {
   EXPECT_EQ(wire.display, zh.at("call.error.hop_unreachable_guest")) << "the envelope carries the same sentence";
 }
 
+// A report carries its id and a refusal names the report it answers (2026-12-06 lab nightly), each only when set: the
+// JSON stays byte for byte an older app's otherwise, and an older app's JSON reads with both empty.
+TEST(CallLiveSignalWireTest, ARefusalNamesTheReportItAnswers) {
+  LiveSeatTrouble trouble{"12D3KooWHopA", "media-relay channel closed", {}};
+  trouble.report_id = "rep-1";
+  const CallLiveSignalWire report = EncodeCallLiveSignal("call:pin", "account:bob", "account:owner", trouble).value();
+  EXPECT_EQ(report.detail_json,
+            R"({"call_id":"call:pin","identity":"account:bob","failed_hop_peer_id":"12D3KooWHopA",)"
+            R"("error":"media-relay channel closed","preferred_hop_peer_ids":[],"report_id":"rep-1"})");
+  EXPECT_EQ(CallControlCodec::DecodeSfuAttachFailed(report.detail_json).value().report_id, "rep-1");
+
+  LiveSeatRefused refused{"account:bob", LiveSeatRefusal::NoSharedRelay};
+  refused.in_reply_to = "rep-1";
+  const CallLiveSignalWire refuse = Encode(refused, "account:bob");
+  EXPECT_EQ(refuse.type, CallControlType::CallHopRefuse);
+  const CallHopRefuseDetail decoded = CallControlCodec::DecodeHopRefuse(refuse.detail_json).value();
+  EXPECT_EQ(decoded.in_reply_to, "rep-1");
+  EXPECT_EQ(decoded.identity, "account:bob");
+
+  // An older app's messages: no id, no in_reply_to.
+  EXPECT_EQ(CallControlCodec::DecodeSfuAttachFailed(
+                R"({"call_id":"call:pin","identity":"account:bob","failed_hop_peer_id":"h","error":"e",)"
+                R"("preferred_hop_peer_ids":[]})")
+                .value()
+                .report_id,
+            "");
+  EXPECT_EQ(CallControlCodec::DecodeHopRefuse(
+                R"({"call_id":"call:pin","identity":"account:bob","reason":"no_shared_hop","message":"m"})")
+                .value()
+                .in_reply_to,
+            "");
+}
+
 TEST(CallLiveSignalWireTest, APunchIsTheOfferOrTheAnswer) {
   LivePunch offer;
   offer.offer = true;

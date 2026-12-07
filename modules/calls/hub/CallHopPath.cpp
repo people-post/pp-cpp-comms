@@ -15,6 +15,7 @@
 #include "core/people/ContactTypes.h"
 #include "core/people/PeerDisplayLabel.h"
 #include "common/runtime/AppRuntime.h"
+#include "common/Utilities.h" // GenerateUuid: a failure report's id
 #include "live/types/MediaSessionsOwner.h"
 #include "mesh/types/MeshHopDial.h"
 #include "mesh/media_plane/MediaRelayAttach.h"
@@ -288,8 +289,11 @@ void CallHopPath::OnMediaStopped(const std::string& call_id) {
   inbound_gate_.pending = false;
   inbound_gate_.last_failed = false;
   inbound_gate_.last_fail_hop.clear();
+  inbound_gate_.open_report_id.clear();
+  inbound_gate_.report_superseded = false;
   reports_.Emit(hop_report::Activity{call_id_, {}});
   hop_hint_repicked_.clear();
+  same_hop_retries_.clear();
   planning_.Forget(call_id);
   if (path_.AttachWaiting() && call_id == call_id_) {
     ClearSfuAttachWait();
@@ -1247,24 +1251,46 @@ void CallHopPath::ReportSfuAttachFailedToInitiator(const std::string& call_id, c
 
   LiveSeatTrouble trouble{failed_hop, error,
                           CapGuestHopPreferences(DialableHopPeerIds(), failed_hop, kMaxGuestHopPreferences)};
+  trouble.report_id = util::GenerateUuid();
   inbound_gate_.last_failed = true;
   inbound_gate_.last_fail_hop = failed_hop;
-  log().info << "ReportSfuAttachFailed to initiator=" << initiator << " prefs=" << trouble.reachable.size();
+  inbound_gate_.open_report_id = trouble.report_id;
+  inbound_gate_.report_superseded = false;
+  log().info << "ReportSfuAttachFailed to initiator=" << initiator << " prefs=" << trouble.reachable.size()
+             << " report_id=" << trouble.report_id;
   reports_.Emit(hop_report::Activity{call_id_, Localized("call.status.looking_for_another_path")});
   reports_.Emit(hop_report::Changed{call_id_});
   signals_.Send(call_id, {initiator}, std::move(trouble));
 }
 
-void CallHopPath::RefuseGuestNoSharedHop(const std::string& call_id, const std::string& guest_identity) {
+void CallHopPath::CloseOpenReport(const char* why) {
+  // A new attempt: its failure is a new one, reported (with its own id) even on the same hop — the owner's retry of
+  // that hop (V069) waits for it, to refuse once the retries run out.
+  inbound_gate_.last_failed = false;
+  inbound_gate_.last_fail_hop.clear();
+  if (inbound_gate_.open_report_id.empty()) {
+    return;
+  }
+  log().info << "attach failure report closed (" << why << ") report_id=" << inbound_gate_.open_report_id
+             << " call_id=" << call_id_;
+  inbound_gate_.open_report_id.clear();
+  inbound_gate_.report_superseded = true;
+}
+
+void CallHopPath::RefuseGuestNoSharedHop(const std::string& call_id, const std::string& guest_identity,
+                                         const std::string& in_reply_to) {
   // As the next event, never on the path that found it (call-control once arrived on Browser IO —
   // SoftMigrate dogfood: malloc corruption / abort when refusing Samsung mid PreferLocal).
-  outbox_.Emit(hop_path_event::RefuseGuest{call_id, guest_identity});
+  outbox_.Emit(hop_path_event::RefuseGuest{call_id, guest_identity, in_reply_to});
 }
 
 void CallHopPath::RefuseGuest(const hop_path_event::RefuseGuest& refuse_event) {
   const std::string& call_id = refuse_event.call_id;
   const std::string& guest_identity = refuse_event.guest_identity;
-  signals_.Send(call_id, {guest_identity}, LiveSeatRefused{guest_identity, LiveSeatRefusal::NoSharedRelay});
+  log().info << "CallHopRefuse to guest=" << guest_identity
+             << " in_reply_to=" << (refuse_event.in_reply_to.empty() ? "(none)" : refuse_event.in_reply_to);
+  signals_.Send(call_id, {guest_identity},
+                LiveSeatRefused{guest_identity, LiveSeatRefusal::NoSharedRelay, refuse_event.in_reply_to});
   std::string display = guest_identity;
   if (auto hit = contacts_.FindByIdentity(guest_identity); hit && hit->has_value()) {
     const std::string title = FormatContactTitle(**hit);
@@ -1371,6 +1397,17 @@ void CallHopPath::OnInboundSfuAttachFailed(const CallSfuAttachFailedDetail& deta
     }
   }
   in.migrate_in_flight = path_.InFlight();
+  // Seated on it ourselves, and not the relay this device hosts: a guest outside our LAN cannot reach that one, and
+  // another try does not change it (V035).
+  std::string own_relay;
+  if (relay_deps_.relay) {
+    if (auto pid = relay_deps_.relay->LocalPeerIdBase58()) {
+      own_relay = *pid;
+    }
+  }
+  in.failed_hop_is_ours = path_.Seated() && !detail.failed_hop_peer_id.empty() &&
+                          detail.failed_hop_peer_id == path_.AttachedRelay() && detail.failed_hop_peer_id != own_relay;
+  in.same_hop_retry_left = same_hop_retries_[guest] < kMaxSameHopRetries;
   const std::string& prefer = in.owner.preferred_hop_peer_id;
   switch (DecideHopFailure(in)) {
     case HopFailureAction::Ignore:
@@ -1380,8 +1417,19 @@ void CallHopPath::OnInboundSfuAttachFailed(const CallSfuAttachFailedDetail& deta
       log().warning << "Hop hint refuse guest=" << guest << " failed_hop=" << detail.failed_hop_peer_id
                     << " prefer=" << prefer << " moved_before=" << (in.already_moved_guest_to_failed_hop ? 1 : 0)
                     << " keep_prefer_local=" << (in.may_leave_prefer_local ? 0 : 1);
-      RefuseGuestNoSharedHop(detail.call_id, guest);
+      RefuseGuestNoSharedHop(detail.call_id, guest, detail.report_id);
       return;
+    case HopFailureAction::RetrySameHop: {
+      // The hop works for the group: the joiner's network may have been away for a moment (a handover). Send the
+      // joiner alone its attach again; it reports again if that fails, and the retries run out.
+      const int attempt = ++same_hop_retries_[guest];
+      log().info << "Hop hint retry same hop=" << detail.failed_hop_peer_id << " guest=" << guest
+                 << " attempt=" << attempt << "/" << kMaxSameHopRetries << " report_id=" << detail.report_id;
+      signals_.Send(detail.call_id, {guest},
+                    LiveSeatNotice{detail.failed_hop_peer_id, ranking_.HopMultiaddr(detail.failed_hop_peer_id),
+                                   PublisherStreamIdForLocal()});
+      return;
+    }
     case HopFailureAction::RefanOut:
       // Already SoftMigrated onto the pick: re-fan-out only (do not Detach again).
       log().info << "Hop hint no-op: already on prefer hop=" << prefer << " guest=" << guest;
@@ -1398,7 +1446,7 @@ void CallHopPath::OnInboundSfuAttachFailed(const CallSfuAttachFailedDetail& deta
       break;
   }
   hop_hint_repicked_[guest] = prefer;
-  StartHopHintRepick(detail.call_id, prefer, guest);
+  StartHopHintRepick(detail.call_id, prefer, guest, detail.report_id);
 }
 
 bool CallHopPath::IsStickyInitiator(const std::string& call_id, const std::string& local_identity) const {
@@ -1430,7 +1478,8 @@ bool CallHopPath::IsOnOrHintedHop(const std::string& call_id, const std::string&
   return session && session->has_value() && (*session)->sfu_hint && *(*session)->sfu_hint == hop_peer_id;
 }
 
-void CallHopPath::StartHopHintRepick(const std::string& call_id, const std::string& prefer, const std::string& guest) {
+void CallHopPath::StartHopHintRepick(const std::string& call_id, const std::string& prefer, const std::string& guest,
+                                     const std::string& report_id) {
   log().info << "Hop hint re-pick prefer=" << prefer << " guest=" << guest;
   reports_.Emit(hop_report::Activity{call_id_, Localized("call.status.switching_media_path")});
   reports_.Emit(hop_report::Changed{call_id_});
@@ -1438,14 +1487,16 @@ void CallHopPath::StartHopHintRepick(const std::string& call_id, const std::stri
   // V035: do not bump the flight generation on hop-hint (Leave/teardown only).
   const uint64_t gen = path_.Generation();
   path_.ClaimFlightAt(gen);
-  MaybeSoftMigrateToSfuAsync(
-      call_id, SoftMigrateTrigger::IceRecover, prefer, gen, [this, call_id, guest, gen](Roe<void> mig) {
-        Defer([this, call_id, mig, guest, gen]() { FinishHopHintRepick(call_id, guest, gen, mig); });
-      });
+  MaybeSoftMigrateToSfuAsync(call_id, SoftMigrateTrigger::IceRecover, prefer, gen,
+                             [this, call_id, guest, report_id, gen](Roe<void> mig) {
+                               Defer([this, call_id, mig, guest, report_id, gen]() {
+                                 FinishHopHintRepick(call_id, guest, report_id, gen, mig);
+                               });
+                             });
 }
 
-void CallHopPath::FinishHopHintRepick(const std::string& call_id, const std::string& guest, uint64_t gen,
-                                      const Roe<void>& mig) {
+void CallHopPath::FinishHopHintRepick(const std::string& call_id, const std::string& guest,
+                                      const std::string& report_id, uint64_t gen, const Roe<void>& mig) {
   if (!path_.OwnsFlight(gen)) {
     return;
   }
@@ -1455,7 +1506,7 @@ void CallHopPath::FinishHopHintRepick(const std::string& call_id, const std::str
     if (mig.error().message != "keep_prefer_local") {
       log().warning << "Hop hint re-pick failed: " << mig.error().message;
     }
-    RefuseGuestNoSharedHop(call_id, guest);
+    RefuseGuestNoSharedHop(call_id, guest, report_id);
     return;
   }
   SyncSfuSubscriptions(call_id);
@@ -1478,6 +1529,17 @@ void CallHopPath::OnInboundHopRefuse(const CallHopRefuseDetail& detail) {
     return;
   }
   if (!detail.identity.empty() && detail.identity != *local) {
+    return;
+  }
+  HopRefuseInput refuse;
+  refuse.in_reply_to = detail.in_reply_to;
+  refuse.open_report_id = inbound_gate_.open_report_id;
+  refuse.report_superseded = inbound_gate_.report_superseded;
+  if (DecideHopRefuse(refuse) == HopRefuseAction::IgnoreStale) {
+    // It answers a report we have moved past (an attach began since, 2026-12-06 lab nightly): that attach decides.
+    log().info << "CallHopRefuse ignored (stale) call_id=" << detail.call_id
+               << " in_reply_to=" << (detail.in_reply_to.empty() ? "(none)" : detail.in_reply_to)
+               << " open_report=" << (refuse.open_report_id.empty() ? "(none)" : refuse.open_report_id);
     return;
   }
   const std::string message = detail.message.empty() ? Localized("call.error.hop_unreachable_guest") : detail.message;
@@ -1939,6 +2001,7 @@ void CallHopPath::AttachLocalToSfuAsync(const std::string& call_id, const CallSf
     on_done(Error("missing hop_peer_id"));
     return;
   }
+  CloseOpenReport("an attach began");
   log().info << "AttachLocalToSfu begin call_id=" << call_id << " hop=" << attach_in.hop_peer_id
              << " ma=" << (attach_in.hop_multiaddr.empty() ? "(empty)" : attach_in.hop_multiaddr)
              << " already_sfu=" << (path_.Seated() ? 1 : 0);
@@ -2173,6 +2236,7 @@ void CallHopPath::ReleaseClaim(const std::string& relay) {
 }
 
 void CallHopPath::OnSeatLive(const LiveSeatAttach& at, const bool fresh) {
+  CloseOpenReport("seated");
   Apply(LiveRelayPlannerEvent::AttachSucceeded, call_id_); // reports Live
   if (fresh) {
     ReleaseDirectAfterHopAttach(at);

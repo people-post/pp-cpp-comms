@@ -19,6 +19,7 @@
 #include "calls/types/ICallMediaKeyStore.h"
 #include "core/crypto/CryptoConstants.h"
 #include "calls/CallHopAttachLogic.h"
+#include "calls/CallHopJoinLogic.h"
 #include "calls/SoftMigrateLogic.h"
 #include "conversation/testing/InMemoryConversationStore.h"
 #include "core/people/ContactsStore.h"
@@ -2049,6 +2050,152 @@ TEST_F(CallHopPathTest, DuplicateInboundSfuAttachDoesNotReAcceptAndAttach) {
 
   AppRuntime::Shutdown();
   AppRuntime::ShutdownUI();
+}
+
+// 2026-12-06 lab nightly (group_call_on_the_road): a guest on a phone reports an attach failure, its network comes back,
+// the owner's attach begins a new one — then the owner's refusal of the first report arrives. It answers a report the
+// guest has moved past: the guest stays.
+class HopRefuseReportTest : public CallHopPathTest {
+protected:
+  const std::string call_id = "call:refuse-report";
+  const std::string hop = "12D3KooWCmqCKgBL47m25WzUgiAPayf3GqKiRosmPvAqp2MQUFYR";
+
+  void SetUp() override {
+    CallHopPathTest::SetUp();
+    AppRuntime::Initialize(MediaSessionsManualRuntimeConfig());
+    AppRuntime::InitializeUI();
+    SeedJoinedCall(call_id, {"account:A", "account:B", "account:C"}, 1000);
+    host_->local_identity = "account:B";
+    relay_->started = true;
+    dial_->endpoints[hop] = "/ip4/1.2.3.4/tcp/443/p2p/" + hop;
+    dial_->force_dialable[hop] = true;
+    CallHopPath::MediaRelayDeps deps;
+    deps.relay = relay_.get();
+    deps.dial = dial_.get();
+    deps.prefer_local_as_hop = false;
+    deps.local_listen_multiaddr = "/ip4/10.0.0.20/udp/4001/adp/2/p2p/12D3KooWGuest";
+    SetRelayDeps(std::move(deps));
+  }
+  void TearDown() override {
+    AppRuntime::Shutdown();
+    AppRuntime::ShutdownUI();
+    CallHopPathTest::TearDown();
+  }
+
+  /** The owner sends a hop the guest cannot reach (a private one off its LAN): the guest reports; its report's id. */
+  std::string ReportAFailure() {
+    CallSfuAttachDetail unreachable;
+    unreachable.call_id = call_id;
+    unreachable.hop_peer_id = "12D3KooWPreferLocal";
+    unreachable.hop_multiaddr = "/ip4/192.168.1.132/udp/59286/adp/2/p2p/12D3KooWPreferLocal";
+    EXPECT_TRUE(topo_->OnInboundSfuAttach(call_id, unreachable));
+    AppRuntime::RunUIAndOwnerTasks();
+    for (const auto& d : host_->directs) {
+      if (d.type == CallControlType::CallSfuAttachFailed && d.peer_identity == "account:A") {
+        return CallControlCodec::DecodeSfuAttachFailed(d.detail_json).value().report_id;
+      }
+    }
+    ADD_FAILURE() << "no CallSfuAttachFailed to the owner";
+    return {};
+  }
+
+  /** The owner's attach to a hop the guest reaches: a new attach begins (and goes live). */
+  void BeginANewAttach() {
+    CallSfuAttachDetail attach;
+    attach.call_id = call_id;
+    attach.hop_peer_id = hop;
+    attach.hop_multiaddr = dial_->endpoints[hop];
+    attach.publisher_stream_id = PublisherStreamIdForIdentity("account:A");
+    ASSERT_TRUE(topo_->OnInboundSfuAttach(call_id, attach));
+    for (int i = 0; i < 200 && !topo_->IsSfuAttached(); ++i) {
+      AppRuntime::RunUIAndOwnerTasks();
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    AppRuntime::RunUIAndOwnerTasks();
+    ASSERT_GE(relay_->attach_calls, 1) << "the new attach began";
+  }
+
+  void Refuse(const std::string& in_reply_to) {
+    CallHopRefuseDetail refuse;
+    refuse.call_id = call_id;
+    refuse.identity = "account:B";
+    refuse.reason = "no_shared_hop";
+    refuse.in_reply_to = in_reply_to;
+    topo_->OnInboundHopRefuse(refuse);
+    AppRuntime::RunUIAndOwnerTasks();
+  }
+};
+
+TEST_F(HopRefuseReportTest, ARefusalOfAReportTheGuestMovedPastDoesNotEndItsCall) {
+  const std::string report_id = ReportAFailure();
+  ASSERT_FALSE(report_id.empty()) << "a report carries its id";
+  BeginANewAttach();
+  Refuse(report_id);
+  EXPECT_TRUE(host_->leave_calls.empty()) << "the refusal answers a report the new attach moved past";
+  Refuse("");
+  EXPECT_TRUE(host_->leave_calls.empty()) << "nor an older owner's answer, which names no report";
+}
+
+TEST_F(HopRefuseReportTest, ARefusalOfTheOpenReportEndsTheCall) {
+  const std::string report_id = ReportAFailure();
+  Refuse("some-earlier-report");
+  EXPECT_TRUE(host_->leave_calls.empty()) << "it answers another report";
+  Refuse(report_id);
+  ASSERT_EQ(host_->leave_calls.size(), 1u);
+  EXPECT_EQ(host_->leave_calls.front(), call_id);
+}
+
+// The owner's side: a guest that failed on the hop the group is on, offering no other, is sent back to it
+// (kMaxSameHopRetries times, to it alone) before the refusal, which names the guest's report.
+TEST_F(CallHopPathTest, TheOwnerSendsAGuestBackToItsWorkingHopBeforeRefusingIt) {
+  const std::string call_id = "call:retry-same-hop";
+  const std::string seed = "12D3KooWCmqCKgBL47m25WzUgiAPayf3GqKiRosmPvAqp2MQUFYR";
+  SeedJoinedCall(call_id, {"account:A", "account:B", "account:C"}, 1000);
+  host_->local_identity = "account:A";
+  relay_->started = true;
+  CallHopPath::MediaRelayDeps deps;
+  deps.relay = relay_.get();
+  deps.dial = dial_.get();
+  deps.prefer_local_as_hop = true;
+  deps.local_advertise_multiaddrs = {"/ip4/10.0.0.1/tcp/18517/p2p/" + relay_->local_peer_id};
+  deps.bootstrap_peers = {"/ip4/54.1.2.3/tcp/443/p2p/" + seed};
+  auto remotes = std::make_shared<std::unordered_map<std::string, std::vector<std::string>>>();
+  (*remotes)["account:B"] = {"/ip4/54.9.9.9/tcp/443/p2p/b"};
+  (*remotes)["account:C"] = {"/ip4/44.1.1.1/tcp/443/p2p/c"};
+  deps.resolve_remote_listen_by_peer = [remotes]() { return *remotes; };
+  SetRelayDeps(std::move(deps));
+  dial_->force_dialable[seed] = true;
+  ASSERT_TRUE(SoftMigrate(call_id, SoftMigrateTrigger::JoinedCountObserved));
+  ASSERT_EQ(relay_->last_quote_hop, seed);
+
+  const auto count = [this](CallControlType type) {
+    int n = 0;
+    for (const auto& d : host_->directs) {
+      n += d.type == type && d.peer_identity == "account:C" ? 1 : 0;
+    }
+    return n;
+  };
+  const int detaches = relay_->detach_calls;
+  for (int report = 1; report <= kMaxSameHopRetries + 1; ++report) {
+    CallSfuAttachFailedDetail fail;
+    fail.call_id = call_id;
+    fail.identity = "account:C";
+    fail.failed_hop_peer_id = seed;
+    fail.error = "media-relay channel closed";
+    fail.report_id = "rep-" + std::to_string(report);
+    topo_->OnInboundSfuAttachFailed(fail);
+    AppRuntime::RunUIAndOwnerTasks();
+  }
+  EXPECT_EQ(count(CallControlType::CallSfuAttach), kMaxSameHopRetries) << "sent back to the seed, to it alone";
+  ASSERT_EQ(count(CallControlType::CallHopRefuse), 1) << "then refused";
+  EXPECT_EQ(relay_->detach_calls, detaches) << "the group stays where it is";
+  for (const auto& d : host_->directs) {
+    if (d.type == CallControlType::CallHopRefuse) {
+      EXPECT_EQ(CallControlCodec::DecodeHopRefuse(d.detail_json).value().in_reply_to,
+                "rep-" + std::to_string(kMaxSameHopRetries + 1))
+          << "the refusal names the report it answers";
+    }
+  }
 }
 
 TEST_F(CallHopPathTest, LeftoverMediaCallIdDoesNotBlockNewCallInboundAttach) {

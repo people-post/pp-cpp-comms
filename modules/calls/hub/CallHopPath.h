@@ -231,7 +231,14 @@ public:
 private:
   void ReportSfuAttachFailedToInitiator(const std::string& call_id, const std::string& failed_hop,
                                         const std::string& error);
-  void RefuseGuestNoSharedHop(const std::string& call_id, const std::string& guest_identity);
+  /** `in_reply_to`: the guest's report this answers (empty: a refusal at join). */
+  void RefuseGuestNoSharedHop(const std::string& call_id, const std::string& guest_identity,
+                              const std::string& in_reply_to = {});
+  /**
+   * A new attach of ours begins (or we are seated): an open failure report is moved past (its answer, if it comes, is
+   * stale), and a failure of the new attempt is reported again, even on the same hop.
+   */
+  void CloseOpenReport(const char* why);
   void RefuseGuest(const hop_path_event::RefuseGuest& refuse_event);
   /** Run `step` as the next event (owner). */
   void Defer(std::function<void()> step);
@@ -279,8 +286,11 @@ private:
   bool LeaveHopForOwnerMove(const std::string& call_id, const CallSfuAttachDetail& attach, const std::string& sender);
   bool HopHintMayLeavePreferLocal(const std::string& prefer_hop_peer_id) const;
   bool IsOnOrHintedHop(const std::string& call_id, const std::string& hop_peer_id) const;
-  void StartHopHintRepick(const std::string& call_id, const std::string& prefer, const std::string& guest);
-  void FinishHopHintRepick(const std::string& call_id, const std::string& guest, uint64_t gen, const Roe<void>& mig);
+  /** `report_id`: the guest's report the move answers (a refusal, if the move fails, names it). */
+  void StartHopHintRepick(const std::string& call_id, const std::string& prefer, const std::string& guest,
+                          const std::string& report_id);
+  void FinishHopHintRepick(const std::string& call_id, const std::string& guest, const std::string& report_id,
+                           uint64_t gen, const Roe<void>& mig);
   // Inbound CallSfuAttach steps (OnInboundSfuAttach → expect → settle without dial → start → finish on the calls owner).
   bool ExpectsInboundSfuAttach(const std::string& call_id, const CallSfuAttachDetail& attach) const;
   void DeferInboundSfuAttach(const std::string& call_id, const CallSfuAttachDetail& attach);
@@ -301,6 +311,10 @@ private:
     /** This path's call's last attach failed (on last_fail_hop). */
     bool last_failed = false;
     std::string last_fail_hop;
+    /** Our CallSfuAttachFailed still waiting for the owner's answer (its report_id); an attach begun since closes it. */
+    std::string open_report_id;
+    /** A report was closed by an attach begun before its answer came (DecideHopRefuse). */
+    bool report_superseded = false;
   };
 
   struct SfuSurface {
@@ -444,6 +458,8 @@ private:
   /** V050: per call, guest → the hop the group moved to for it (one change per joiner). */
   /** Guest → the hop it was moved to after its attach failed (this call). */
   std::map<std::string, std::string> hop_hint_repicked_;
+  /** Guest → how often we sent it back to the hop it failed on (RetrySameHop, at most kMaxSameHopRetries; this call). */
+  std::map<std::string, int> same_hop_retries_;
   /** V050: a joined remote this device invited whose CallAccept has not arrived yet. */
   bool AwaitsOwnInviteeAccept(const std::string& call_id, const std::string& local_identity) const;
 

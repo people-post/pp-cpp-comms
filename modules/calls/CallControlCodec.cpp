@@ -510,6 +510,9 @@ Roe<std::string> CallControlCodec::EncodeSfuAttachFailed(const CallSfuAttachFail
   json.set("failed_hop_peer_id", detail.failed_hop_peer_id);
   json.set("error", detail.error);
   json.set("preferred_hop_peer_ids", ArrayValue(std::move(prefs)));
+  if (!detail.report_id.empty()) {
+    json.set("report_id", detail.report_id); // additive: older apps neither send nor read it
+  }
   return DumpJson(json);
 }
 
@@ -531,6 +534,7 @@ Roe<CallSfuAttachFailedDetail> CallControlCodec::DecodeSfuAttachFailed(const std
       }
     }
   }
+  detail.report_id = json->getString("report_id").value_or("");
   return detail;
 }
 
@@ -540,6 +544,9 @@ Roe<std::string> CallControlCodec::EncodeHopRefuse(const CallHopRefuseDetail& de
   json.set("identity", detail.identity);
   json.set("reason", detail.reason);
   json.set("message", detail.message);
+  if (!detail.in_reply_to.empty()) {
+    json.set("in_reply_to", detail.in_reply_to); // additive: older apps neither send nor read it
+  }
   return DumpJson(json);
 }
 
@@ -554,6 +561,7 @@ Roe<CallHopRefuseDetail> CallControlCodec::DecodeHopRefuse(const std::string& de
   detail.identity = json->getString("identity").value_or("");
   detail.reason = json->getString("reason").value_or("no_shared_hop");
   detail.message = json->getString("message").value_or("");
+  detail.in_reply_to = json->getString("in_reply_to").value_or("");
   return detail;
 }
 

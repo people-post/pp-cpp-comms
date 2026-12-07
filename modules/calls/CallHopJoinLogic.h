@@ -159,7 +159,18 @@ struct HopFailureInput {
   /** Media already runs on (or is hinted to) the pick. */
   bool on_pick = false;
   bool migrate_in_flight = false;
+  /**
+   * We are seated on the hop the joiner failed on, and it is not the relay this device hosts: it works for the group,
+   * so the failure may be the joiner's network for a moment (a phone handing over, 2026-12-06 lab nightly), not a hop
+   * it cannot reach (our own relay, on our LAN, it may well not).
+   */
+  bool failed_hop_is_ours = false;
+  /** The joiner has a try on that same hop left (kMaxSameHopRetries per joiner and call). */
+  bool same_hop_retry_left = false;
 };
+
+/** How often the owner sends a joiner back to the hop it failed on, before refusing it, per joiner and call. */
+inline constexpr int kMaxSameHopRetries = 2;
 
 enum class HopFailureAction {
   /** Not ours to answer. */
@@ -172,8 +183,35 @@ enum class HopFailureAction {
   Coalesce,
   /** Move the group to the pick. */
   Repick,
+  /** No other hop serves the joiner, but ours works for the group: send the joiner its attach again. */
+  RetrySameHop,
 };
 
 HopFailureAction DecideHopFailure(const HopFailureInput& in);
+
+// --- The owner refused our seat (a guest's view) ---
+
+struct HopRefuseInput {
+  /** The refusal's `in_reply_to`: the report it answers (empty: a refusal at join, or from an older app). */
+  std::string in_reply_to;
+  /** Our report still waiting for its answer (empty: none; an attach begun since closes it). */
+  std::string open_report_id;
+  /** We reported a failure, then began another attach before any answer came (the report was closed by it). */
+  bool report_superseded = false;
+};
+
+enum class HopRefuseAction {
+  /** The refusal answers where we are: leave the call. */
+  Leave,
+  /** It answers a report we have moved past: the attach we began since decides. */
+  IgnoreStale,
+};
+
+/**
+ * A refusal naming a report counts only while that report is open. One naming none (a refusal at join, or an older
+ * owner's answer) counts unless we reported, then began another attach, and have no report open now: then it is the
+ * older owner's answer to the report that attach moved past.
+ */
+HopRefuseAction DecideHopRefuse(const HopRefuseInput& in);
 
 } // namespace pp::calls
