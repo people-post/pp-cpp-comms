@@ -1418,7 +1418,7 @@ Topology needs (example of the litmus): arming, cancel epoch, hop-native progres
 ## V059 — Spotlight one person in Immersive
 
 **Date:** 2026-11-04
-**Status:** Accepted (Hongwei, 2026-11-04). Implemented: `gui/CallSpotlight.h`, `gui/CallActiveSpeaker.h`, `ShellCallChromeRml`, `CallVideoTileRenderer` (fill).
+**Status:** Accepted (Hongwei, 2026-11-04). Implemented: `gui/CallSpotlight.h`, `gui/CallActiveSpeaker.h`, `ShellCallChromeRml`, `CallVideoTileRenderer` (fill). Point 2 amended by V070 (2026-12-03).
 
 **Context:** Immersive (V031) shows every participant as an equal card. People want one person bigger — the peer in a 1:1 call, the one speaking or the one they care about in a group.
 
@@ -1432,6 +1432,21 @@ Topology needs (example of the litmus): arming, cancel epoch, hop-native progres
 **Later:** pinch to zoom in the spotlight; for a sharper group spotlight, a higher layer from that sender (simulcast). The speaking level (0.08) is a first guess: tune it from phone calls (the lab's probes send silence).
 
 **Alternatives rejected:** A draggable floating self-view in 1:1 (a strip card does the job with one layout); tap-the-spotlight-to-leave (see 1).
+
+## V070 — Group calls no longer spotlight the active speaker by themselves
+
+**Date:** 2026-12-02 (placed next to V059, which it amends)
+**Status:** Accepted (Hongwei, 2026-12-03). Implemented: `gui/CallSpotlight.h` (the user's tap only), `CallController::NoteActiveSpeaker` (`CallActiveSpeaker::Update` still runs each tick: the speaking ring reads what it heard), `ShellCallChromeRml` (the phone tiles and the desktop's group grid and roster cards carry `row.speaking`), `ShellHost::HandleDismiss` (Escape / back returns to the grid after an open dialog, layer or pushed page).
+
+**Context:** V059 2 made a group call spotlight its active speaker. Testers found the picture jumping to whoever talks distracting, and wanted to pick who is big themselves.
+
+**Decision:**
+1. **A group call shows the grid until the user taps someone** (phone and desktop). Only the user's tap spotlights; a spotlight stays until the user taps another person or goes back to the grid. 1:1 calls are unchanged (the peer is big by default).
+2. **The speaking highlight stays.** Whoever is heard has the lit border (`row.speaking`, from `CallActiveSpeaker::Speaking`), on the phone tiles and on the desktop cards too. `CallActiveSpeaker`'s debounce is kept for it; its `Current()` no longer decides anything on screen.
+3. **Leaving the spotlight (group calls):** a tap on the big tile, the grid button, and Escape / system back (after an open dialog, layer or pushed page, before the platform's own back) all return to the grid. Fill / fit moves from a double tap to a small corner button on the big tile, because the engine sends a click for the first tap of a double tap, so one tile cannot have both. 1:1 calls keep their double tap.
+4. **Media is unaffected.** V059 5 stands: the spotlight is a UI field; subscriptions, quality and decode counts do not read it.
+
+**Alternatives rejected:** a setting to turn auto-spotlight on (one more switch for something nobody asked to keep); a delayed single tap to keep the double tap (adds a lag to every tap).
 
 ## V060 — A call says when it is on hold or its camera is paused
 
