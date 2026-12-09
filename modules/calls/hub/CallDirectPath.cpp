@@ -1419,6 +1419,7 @@ void CallDirectPath::StartDirectConnect(const std::string& call_id, const std::s
   params.media_key = media_key;
   params.frame_context = CallMediaPairContext(call_id); // calls' wire: live's bundle seals under it
   params.offerer = offerer;
+  params.relay_only = PathPolicyFor(call_id).relay_only; // the mesh's paths hold it on every path (privacy T1)
   // Prefer mesh PeerId for OpenChannel. Account: may be "dialable" via a stale alias while the
   // Connected PeerLink lives under PeerId (dogfood 7bd62: AssociationNotReady forever).
   if (peer_identity.rfind("account:", 0) == 0) {

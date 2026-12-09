@@ -242,6 +242,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
     options.offerer = call.offerer;
     options.remote_offerer = call.remote_offerer;
     options.media_epoch = call.params.media_epoch;
+    options.relay_only = call.params.relay_only;
     options.reconnect_window = reconnect_window;
     return options;
   }
@@ -456,11 +457,15 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
     ArmDeadline(call);
 
     LegLog().info << "CallMediaLeg outbound begin call_id=" << params.session_id << " peer=" << params.peer_key
-                  << " role=" << (params.offerer ? "offerer" : "answerer");
+                  << " role=" << (params.offerer ? "offerer" : "answerer")
+                  << " relay_only=" << (params.relay_only ? 1 : 0);
+    // Relay only (privacy T1): the open, and every path the set takes after, relayed (the mesh holds it).
+    mesh::LivePathSpec spec;
+    spec.relay_only = params.relay_only;
     auto tag = std::make_shared<SetTag>();
     std::weak_ptr<Impl> weak = weak_from_this();
-    call.out = paths->Open(params.peer_key, mesh::LivePathSpec{}, SetOptions(call),
-                           std::chrono::milliseconds(within_ms), Events(params.session_id, tag),
+    call.out = paths->Open(params.peer_key, spec, SetOptions(call), std::chrono::milliseconds(within_ms),
+                           Events(params.session_id, tag),
                            [weak, session_id = params.session_id, tag](mesh::LivePathRoe opened) {
                              if (auto self = weak.lock()) {
                                self->OnOutboundControl(session_id, *tag, std::move(opened));

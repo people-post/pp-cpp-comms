@@ -472,8 +472,8 @@ protected:
   /** Relayed call A (offerer) → B, plus (unless `with_direct` is false) a coexisting direct A↔B link. */
   void LiveRelayedSessionWithDirectLink(const bool with_direct = true) {
     // These tests move the call themselves (the automatic move has its own test).
-    a_call_->SetAutoMigrateToDirect(false);
-    b_call_->SetAutoMigrateToDirect(false);
+    a_call_->SetAutoMigrateToDirect(auto_upgrade_);
+    b_call_->SetAutoMigrateToDirect(auto_upgrade_);
     auto nested = EstablishNestedPairPath();
     ASSERT_TRUE(nested) << nested.error().message;
     b_call_->SetInboundHandler(AnswerInline([&](LivePairConnectParams& params, LivePairCallbacks& cbs) {
@@ -504,6 +504,7 @@ protected:
     params.media_key = key_;
     params.frame_context = "frames|pair"; // the product's seal context (calls: CallMediaPairContext)
     params.offerer = true;
+    params.relay_only = relay_only_;
     LivePairCallbacks cbs;
     cbs.on_connected = [&] { a_connected_ = true; };
     cbs.on_path_changed = [&](LiveLinkKind kind) { a_path_ = kind; };
@@ -575,6 +576,10 @@ protected:
     }
   }
 
+  /** The offerer's pair policy says relay only (privacy T1). */
+  bool relay_only_ = false;
+  /** Both ends' automatic move onto a direct link (the calls' default is on; these tests move the call themselves). */
+  bool auto_upgrade_ = false;
   const std::string call_id_ = "call-k3-migrate";
   ByteVector key_ = ByteVector(32, 0x33);
   LiveLinkId leg_{};
@@ -778,6 +783,52 @@ TEST_F(LivePairOnPathsTest, AHangUpSaysByeAndThePeersLegEndsCleanly) {
   EXPECT_FALSE(b_failed_.load());
   EXPECT_EQ(b_lost_.load(), 0);
   EXPECT_FALSE(a_failed_.load()) << "our own hang-up reports nothing";
+}
+
+// Privacy T1 (NETWORK_LAYERS § Decided at step 8, point 3): a relay-only pair's call stays relayed whatever comes up —
+// the offerer's set is opened relay-only (LivePairConnectParams::relay_only, from the pair policy), so neither the
+// automatic upgrade nor a move by kind nor the peer's move takes the direct link, which LiveLinkCoordinator's quiet
+// rebind could.
+TEST_F(LivePairOnPathsTest, ARelayOnlyCallStaysOffTheDirectLink) {
+  relay_only_ = true;
+  auto_upgrade_ = true; // the calls' default: a relay-only set never upgrades
+  LiveRelayedSessionWithDirectLink();
+  (void)PumpVirtualUntil(
+      [&] {
+        SendNext();
+        return false;
+      },
+      std::chrono::milliseconds(1500));
+  EXPECT_EQ(a_call_->ActiveLinkKind(), LiveLinkKind::Relayed) << "no automatic upgrade";
+  EXPECT_EQ(b_call_->ActiveLinkKind(), LiveLinkKind::Relayed);
+
+  // This end's move by kind reaches the relayed link only (the reach is exclude_direct): nothing to move.
+  std::atomic<bool> moved{false};
+  Roe<void> result = Error("pending");
+  a_call_->MigrateLinkToKind(leg_, LiveLinkKind::Direct, [&](Roe<void> r) {
+    result = std::move(r);
+    moved = true;
+  });
+  harness_->PumpUntil([&] { return moved.load(); }, 1000);
+  ASSERT_TRUE(moved.load());
+  EXPECT_FALSE(result);
+  // The peer's move onto the direct link: refused (migrate_ack no, relay only).
+  std::atomic<bool> peer_moved{false};
+  Roe<void> peer_result = Error("pending");
+  b_call_->MigrateLinkToKind(b_call_->PrimaryLinkId(), LiveLinkKind::Direct, [&](Roe<void> r) {
+    peer_result = std::move(r);
+    peer_moved = true;
+  });
+  for (int i = 0; i < 400 && !peer_moved.load(); ++i) {
+    SendNext();
+    harness_->PumpAll();
+  }
+  ASSERT_TRUE(peer_moved.load());
+  EXPECT_FALSE(peer_result);
+  EXPECT_EQ(a_call_->ActiveLinkKind(), LiveLinkKind::Relayed);
+  EXPECT_EQ(b_call_->ActiveLinkKind(), LiveLinkKind::Relayed);
+  EXPECT_FALSE(a_failed_.load());
+  EXPECT_FALSE(b_failed_.load());
 }
 
 TEST_F(AmpCircuitPairComposeTest, CircuitNestedEncryptedVideoOver16KiB) {
