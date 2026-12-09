@@ -685,6 +685,8 @@ LiveInboundPorts CallDevice::MakeDoorwayPorts() {
     return session && session->has_value() && (*session)->state != CallSessionState::Ended;
   };
   ports.frame_context = [](const std::string& call_id) { return CallMediaPairContext(call_id); };
+  // Privacy T1: a relay-only pair's answer takes the peer's set relay-only, whatever reach the offerer dialed with.
+  ports.relay_only = [this](const std::string& call_id) { return live_policy_.PathPolicy(call_id).relay_only; };
   ports.load_key = [this](const std::string& call_id, const uint32_t epoch) -> std::optional<ByteVector> {
     if (auto key = media_keys_.LoadEpochKey(call_id, epoch); key && key->has_value()) {
       return **key;

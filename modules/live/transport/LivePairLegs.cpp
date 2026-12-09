@@ -109,12 +109,15 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
     std::shared_ptr<mesh::LivePathSet> out;
     /** The peer's set: its hello came on it. */
     std::shared_ptr<mesh::LivePathSet> in;
-    /** The inbound set had its media before the call answered its hello. */
-    bool in_ready = false;
     /** The set the call's media rides once ready (`out` or `in`); the other is closed then. */
     std::shared_ptr<mesh::LivePathSet> live;
     /** k4: the live set lost its last path and waits the reconnect window. */
     bool reconnecting = false;
+    /**
+     * Privacy T1: this end's pair policy is relay only — from its connect params (outbound) or its answer (inbound),
+     * either one: every set of the call is opened or taken relay-only.
+     */
+    bool relay_only = false;
     /** For SendMedia callers that name no sender instance (tests, SendAudio): this leg's own. */
     uint64_t own_instance = mesh::NewMediaSenderInstance();
     /** One per leg, as the media key is (A029 H2): each (channel, seq) once under an instance and epoch. */
@@ -214,6 +217,10 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
       if (id == except_session_id) {
         continue;
       }
+      if (call->phase == LiveBundlePhase::InboundHello && !call->out && call->in &&
+          call->in->State().phase == mesh::LivePathState::Phase::Closed) {
+        continue; // its peer's set ended before the answer (unreported until then): no call to be busy with
+      }
       if (call->phase == LiveBundlePhase::MediaReady || call->phase == LiveBundlePhase::AwaitingMedia ||
           call->phase == LiveBundlePhase::InboundHello) {
         return true;
@@ -242,7 +249,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
     options.offerer = call.offerer;
     options.remote_offerer = call.remote_offerer;
     options.media_epoch = call.params.media_epoch;
-    options.relay_only = call.params.relay_only;
+    options.relay_only = call.relay_only;
     options.reconnect_window = reconnect_window;
     return options;
   }
@@ -394,7 +401,8 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
 
   /** Dual dial: StartLink arrived after the peer's hello already made this call's leg. */
   bool AdoptOutboundIntoExisting(Call& existing, const LiveLinkId leg_id, const bool local_offerer,
-                                 LivePairCallbacks& callbacks, LinkConnected& on_finished, const int timeout_ms) {
+                                 const bool relay_only, LivePairCallbacks& callbacks, LinkConnected& on_finished,
+                                 const int timeout_ms) {
     const auto phase = existing.phase;
     if (phase != LiveBundlePhase::InboundHello && phase != LiveBundlePhase::AwaitingMedia &&
         phase != LiveBundlePhase::MediaReady) {
@@ -402,6 +410,12 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
     }
     existing.leg_id = leg_id;
     existing.offerer = local_offerer; // our own role: authoritative over what the inbound hello implied
+    if (relay_only && !existing.relay_only) {
+      existing.relay_only = true; // taken at the answer, if it has not come yet (else the answer's policy holds)
+      if (phase != LiveBundlePhase::InboundHello) {
+        LegLog().warning << "CallMediaLeg relay-only dial joined a leg already taken call_id=" << existing.session_id;
+      }
+    }
     existing.deadline = NowMs() + (timeout_ms > 0 ? timeout_ms : kLiveConnectTimeoutMs);
     ArmDeadline(existing);
     // The inbound handler may not have answered yet.
@@ -433,7 +447,8 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
       return;
     }
     if (Call* existing = Find(params.session_id)) {
-      if (AdoptOutboundIntoExisting(*existing, leg_id, params.offerer, callbacks, on_finished, timeout_ms)) {
+      if (AdoptOutboundIntoExisting(*existing, leg_id, params.offerer, params.relay_only, callbacks, on_finished,
+                                    timeout_ms)) {
         return;
       }
       TearDown(*existing, /*finish_with_abort=*/true, /*notify_failed=*/false, Aborted());
@@ -450,6 +465,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
     call.on_finished = std::move(on_finished);
     call.finished = false;
     call.offerer = params.offerer;
+    call.relay_only = params.relay_only;
     const int64_t within_ms = timeout_ms > 0 ? timeout_ms : kLiveConnectTimeoutMs;
     call.deadline = NowMs() + within_ms;
     call.phase = LiveBundlePhase::OutboundHello;
@@ -657,7 +673,6 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
       target->in->Close(false); // a newer hello on a new set replaces it
     }
     target->in = set;
-    target->in_ready = false;
     target->phase = LiveBundlePhase::InboundHello;
     if (target->params.peer_key.empty()) {
       target->params.peer_key = peer_id;
@@ -670,12 +685,8 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
       target->deadline = NowMs() + kLiveConnectTimeoutMs;
       ArmDeadline(*target);
     }
-    // Taken now, with the hello's epoch and the roles: its events (a close, its media) reach the leg from here on.
-    mesh::LivePathSetOptions options = SetOptions(*target);
-    options.media_epoch = hello.media_epoch;
-    auto tag = std::make_shared<SetTag>();
-    tag->id = set->Id();
-    set->Accept(std::move(options), Events(session_id, tag));
+    // Taken at the answer (AckInboundHello), not here: the set's options hold what only the answer knows — this end's
+    // pair policy (relay only, privacy T1) and the call's epoch — and a set's options are fixed when it is taken.
     LegLog().info << "CallMediaLeg inbound hello call_id=" << session_id << " peer=" << peer_id
                   << " decision=" << (decision == LiveInboundHelloDecision::AcceptAndYield ? "yield" : "accept")
                   << " local_offerer=" << (target->offerer ? 1 : 0);
@@ -727,17 +738,29 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
     if (!call->leg_id) {
       call->leg_id = LiveLinkId{next_leg_id.fetch_add(1, std::memory_order_relaxed)};
     }
+    if (set->State().phase == mesh::LivePathState::Phase::Closed) {
+      // The peer's set ended while the call waited for its answer (its close goes unreported before the set is
+      // taken): nothing to answer on.
+      TearDown(*call, false, false, Fail(LiveTransportErr::Closed, "call-media stream closed before the answer"));
+      return;
+    }
+    call->relay_only = call->relay_only || answer_params.relay_only;
     call->params = std::move(answer_params);
+    call->params.relay_only = call->relay_only;
     call->callbacks = std::move(answer_cbs);
     // The handler may remap peer_key (an account: key for the mixer's stream ids); the leg keeps the PeerId.
     if (!peer_id.empty()) {
       call->params.peer_key = peer_id;
     }
     call->phase = LiveBundlePhase::AwaitingMedia;
+    // Taken with the call's epoch, roles and this end's pair policy: relay only holds on every path the set takes,
+    // whatever reach the peer dialed with. Then the answer, on it (both posted to the lane, in this order).
+    auto tag = std::make_shared<SetTag>();
+    tag->id = set->Id();
+    set->Accept(SetOptions(*call), Events(session_id, tag));
+    LegLog().info << "CallMediaLeg inbound answered call_id=" << session_id
+                  << " relay_only=" << (call->relay_only ? 1 : 0);
     set->SendControl(Utf8Body(EncodeLiveHelloAck(true)));
-    if (call->in_ready) {
-      EnterMediaReady(*call, call->in);
-    }
   }
 
   // ---- the sets' events (the lane) ---------------------------------------------------------------------------------
@@ -771,12 +794,8 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
     }
     if (Holds(call->out, tag.id) && call->phase == LiveBundlePhase::AwaitingMedia) {
       EnterMediaReady(*call, call->out);
-    } else if (Holds(call->in, tag.id)) {
-      if (call->phase == LiveBundlePhase::AwaitingMedia) {
-        EnterMediaReady(*call, call->in);
-      } else {
-        call->in_ready = true; // its media came ahead of the call's answer
-      }
+    } else if (Holds(call->in, tag.id) && call->phase == LiveBundlePhase::AwaitingMedia) {
+      EnterMediaReady(*call, call->in); // a set is taken at the answer: never ready before it
     }
   }
 
@@ -895,7 +914,6 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
       }
     } else if (Holds(call->in, tag.id)) {
       call->in.reset();
-      call->in_ready = false;
       if (call->out && call->phase == LiveBundlePhase::OutboundHello) {
         return; // dual dial: the peer's set ended while ours goes on (we won glare, or it gave up)
       }

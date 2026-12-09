@@ -50,6 +50,11 @@ struct LiveInboundPorts {
   std::function<std::optional<ByteVector>(const std::string& session_id, uint32_t epoch)> load_key;
   /** The product's seal context for the session's pair frames (calls: CallMediaPairContext); empty: none (rejected). */
   std::function<std::string(const std::string& session_id)> frame_context;
+  /**
+   * This end's pair policy is relay only (privacy T1; calls: LivePathPolicy::relay_only): the accepted leg's paths are
+   * all relayed, whatever reach the peer dialed with (LivePairConnectParams::relay_only). Unset: no.
+   */
+  std::function<bool(const std::string& session_id)> relay_only;
   /** Ask for the key to be fetched (e.g. inbox sync); called while waiting. */
   std::function<void(const std::string& session_id)> request_key;
   /** Bundle accepted (key found): the call's 1:1 path takes it and returns its callbacks. */

@@ -44,7 +44,9 @@ struct LivePathState {
  * - its lifecycle: the connect deadline, `on_connected` / `on_failed` (Dropped once it had connected) / `on_path_*`.
  *
  * One leg per call (its session id, the path set's tag). An outbound leg opens a set and says `hello` on it; a peer's
- * `hello` arrives as an inbound set, which the call takes (or which settles glare against its own). The wire is
+ * `hello` arrives as an inbound set, which settles glare against the call's own and is taken (Accept) when the inbound
+ * handler answers — with the call's epoch, its roles and this end's pair policy, so a relay-only answerer's set takes
+ * relayed paths only, whatever reach the offerer dialed with (LivePairConnectParams::relay_only, privacy T1). The wire is
  * LiveLinkCoordinator's, byte for byte: the session's messages (LiveControlCodec) and the path messages, which the
  * mesh writes (mesh/live/LivePathMessages.h).
  *

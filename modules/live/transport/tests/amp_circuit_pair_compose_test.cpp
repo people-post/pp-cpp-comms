@@ -482,6 +482,7 @@ protected:
       params.session_id = call_id_;
       params.media_epoch = 1;
       params.offerer = false;
+      params.relay_only = answer_relay_only_; // the answerer's pair policy (the doorway's relay_only port)
       cbs.on_connected = [&] { b_connected_ = true; };
       cbs.on_media = [&](uint8_t channel, const LiveFrameInfo& info, const std::vector<uint8_t>&) {
         if (channel == 0) {
@@ -578,6 +579,8 @@ protected:
 
   /** The offerer's pair policy says relay only (privacy T1). */
   bool relay_only_ = false;
+  /** The answerer's pair policy says relay only (its answer to the offerer's hello says so). */
+  bool answer_relay_only_ = false;
   /** Both ends' automatic move onto a direct link (the calls' default is on; these tests move the call themselves). */
   bool auto_upgrade_ = false;
   const std::string call_id_ = "call-k3-migrate";
@@ -829,6 +832,76 @@ TEST_F(LivePairOnPathsTest, ARelayOnlyCallStaysOffTheDirectLink) {
   EXPECT_EQ(b_call_->ActiveLinkKind(), LiveLinkKind::Relayed);
   EXPECT_FALSE(a_failed_.load());
   EXPECT_FALSE(b_failed_.load());
+}
+
+// Privacy T1 on the answering end: B's own pair policy is relay only, A dialed with the default reach (it may use a
+// direct link). B takes A's set relay-only at its answer, so a direct link coming up moves the call nowhere: B never
+// upgrades, its own move by kind reaches only the relay, and A's moves onto the direct link — the automatic upgrade
+// and an explicit one — are refused by B (migrate_ack no, relay only). The call stays on the relay at both ends.
+TEST_F(LivePairOnPathsTest, ARelayOnlyAnswererKeepsTheCallOffTheDirectLinkWhateverTheOffererDialed) {
+  answer_relay_only_ = true;
+  auto_upgrade_ = true; // the calls' default on both ends: A's upgrade asks, B refuses
+  LiveRelayedSessionWithDirectLink();
+  ASSERT_EQ(b_call_->ActiveLinkKind(), LiveLinkKind::Relayed);
+  (void)PumpVirtualUntil(
+      [&] {
+        SendNext();
+        return false;
+      },
+      std::chrono::milliseconds(1500));
+  EXPECT_EQ(a_call_->ActiveLinkKind(), LiveLinkKind::Relayed) << "A's automatic upgrade was refused";
+  EXPECT_EQ(b_call_->ActiveLinkKind(), LiveLinkKind::Relayed);
+
+  // A, which dialed with the default reach, moves onto the direct link: B refuses it.
+  std::atomic<bool> moved{false};
+  Roe<void> result = Error("pending");
+  a_call_->MigrateLinkToKind(leg_, LiveLinkKind::Direct, [&](Roe<void> r) {
+    result = std::move(r);
+    moved = true;
+  });
+  for (int i = 0; i < 400 && !moved.load(); ++i) {
+    SendNext();
+    harness_->PumpAll();
+  }
+  ASSERT_TRUE(moved.load());
+  EXPECT_FALSE(result) << "the relay-only answerer refused the move onto the direct link";
+  // B's own move by kind reaches the relayed link only (its set's reach is exclude_direct): nothing to move.
+  std::atomic<bool> b_moved{false};
+  Roe<void> b_result = Error("pending");
+  b_call_->MigrateLinkToKind(b_call_->PrimaryLinkId(), LiveLinkKind::Direct, [&](Roe<void> r) {
+    b_result = std::move(r);
+    b_moved = true;
+  });
+  harness_->PumpUntil([&] { return b_moved.load(); }, 1000);
+  ASSERT_TRUE(b_moved.load());
+  EXPECT_FALSE(b_result);
+
+  // Well past the upgrade's backoff: still on the relay at both ends, never a switch, and media flows.
+  (void)PumpVirtualUntil(
+      [&] {
+        SendNext();
+        return false;
+      },
+      std::chrono::milliseconds(12'000));
+  EXPECT_EQ(a_call_->ActiveLinkKind(), LiveLinkKind::Relayed);
+  EXPECT_EQ(b_call_->ActiveLinkKind(), LiveLinkKind::Relayed);
+  EXPECT_EQ(b_path_.load(), LiveLinkKind::Unknown) << "B's media never changed path";
+  EXPECT_EQ(a_call_->PathState(leg_).active_gen, 0u);
+  EXPECT_FALSE(a_failed_.load());
+  EXPECT_FALSE(b_failed_.load());
+  const size_t before = [&] {
+    std::lock_guard lock(mu_);
+    return b_seqs_.size();
+  }();
+  SendNext();
+  harness_->PumpUntil(
+      [&] {
+        std::lock_guard lock(mu_);
+        return b_seqs_.size() > before;
+      },
+      2000);
+  std::lock_guard lock(mu_);
+  EXPECT_GT(b_seqs_.size(), before);
 }
 
 TEST_F(AmpCircuitPairComposeTest, CircuitNestedEncryptedVideoOver16KiB) {

@@ -121,6 +121,7 @@ bool LiveDoorway::TryLoadKey(LivePairConnectParams& params) const {
   if (auto key = ports_.load_key(params.session_id, params.media_epoch)) {
     params.media_key = std::move(*key);
     params.frame_context = ports_.frame_context ? ports_.frame_context(params.session_id) : std::string();
+    params.relay_only = ports_.relay_only && ports_.relay_only(params.session_id);
     return true;
   }
   return false;
