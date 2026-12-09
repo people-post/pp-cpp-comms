@@ -29,26 +29,26 @@ BriefRelayHealth MapBriefHealth(MeshDeliveryOrchestrator::BriefRelayHealthState 
 } // namespace
 
 // The status bar runs inside SDL's event watch (a live resize), where waiting for the io lock can deadlock against the
-// pump posting to the UI (#816): everything here reads what is published, never under that lock. The host methods
-// (pp-dude capability-repos CR031 step 8) where one reads so: Serving(), AmpGuest()'s DatagramStats(). The relays'
-// figures, the parked relays and the reachability snapshot still come through the mesh's pointers: the one host method
-// with them, OperatorSnapshot(), counts the links under the io lock (AmpRuntime::CountLinks), so it may wait on the lane.
+// pump posting to the UI (#816): everything here reads what is published, never under that lock. It reads the mesh
+// through its host methods (pp-dude capability-repos CR031 step 8): one OperatorSnapshot() — since pp-cpp-amp v7.7.1
+// its link count takes no io lock, and the rest are the services' own short locks and a post that does not wait — and
+// AmpGuest()'s DatagramStats().
+
+namespace {
+
+mesh::RelayRuntimeStats RelayStatsOf(const mesh::MeshOperatorSnapshot& snap) {
+  mesh::RelayRuntimeStats stats;
+  stats.circuit_serving = snap.serving.circuit_relay;
+  stats.media_serving = snap.serving.media_relay;
+  stats.circuit = snap.circuit_relay.value_or(mesh::CircuitRelayRuntimeStats{});
+  stats.media = snap.media_relay.value_or(mesh::MediaRelayRuntimeStats{});
+  return stats;
+}
+
+} // namespace
 
 mesh::RelayRuntimeStats CollectRelayRuntimeStats(mesh::MeshHost* mesh) {
-  mesh::RelayRuntimeStats stats;
-  if (!mesh) {
-    return stats;
-  }
-  const mesh::MeshServing serving = mesh->Serving();
-  stats.circuit_serving = serving.circuit_relay;
-  stats.media_serving = serving.media_relay;
-  if (mesh::CircuitRelayServer* amp_circuit = mesh->AmpCircuitServer()) {
-    stats.circuit = amp_circuit->RuntimeStats();
-  }
-  if (mesh::MediaRelayServer* amp_media = mesh->AmpMediaRelayServer()) {
-    stats.media = amp_media->RuntimeStats();
-  }
-  return stats;
+  return mesh ? RelayStatsOf(mesh->OperatorSnapshot()) : mesh::RelayRuntimeStats{};
 }
 
 MeshTrafficRates MeshTrafficRatesBetween(const MeshTrafficTotals& before, const MeshTrafficTotals& now) {
@@ -102,11 +102,10 @@ MeshTrafficTotals CollectMeshTrafficTotals(mesh::MeshHost* mesh, const size_t li
   totals.retransmits = traffic.retransmits;
   totals.rtt_samples = traffic.rtt_samples;
   totals.rtt_sum_ms = traffic.rtt_sum_ms;
-  const mesh::RelayRuntimeStats load = CollectRelayRuntimeStats(mesh);
+  const mesh::MeshOperatorSnapshot snap = mesh->OperatorSnapshot();
+  const mesh::RelayRuntimeStats load = RelayStatsOf(snap);
   totals.relayed_bytes = load.circuit.bytes_relayed + load.media.bytes_relayed;
-  if (mesh::CircuitClientCoordinator* circuit = mesh->AmpCircuitClient()) {
-    totals.parked_relays = circuit->ParkedRelayCount();
-  }
+  totals.parked_relays = snap.parked_relays.value_or(totals.parked_relays);
   return totals;
 }
 
@@ -120,7 +119,7 @@ MessagingShellPorts MakeMessagingShellPorts(MessagingShellPortsDeps deps) {
     facts.host_running = mesh && mesh->IsRunning();
     facts.last_error = deps.last_mesh_error ? deps.last_mesh_error() : std::string{};
     if (mesh) {
-      const mesh::ReachabilitySnapshot reach = mesh->Reachability().Snapshot();
+      const mesh::ReachabilitySnapshot reach = mesh->OperatorSnapshot().reachability;
       facts.reachability = reach.status;
       facts.has_global_ipv6 = reach.signals.has_global_ipv6;
       facts.dial_back_ok = reach.signals.dial_back_ok;
