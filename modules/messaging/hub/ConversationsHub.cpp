@@ -62,13 +62,9 @@
 #include "core/runtime/AppLifecycle.h"
 #include "core/runtime/BackgroundSyncScheduler.h"
 #include "common/runtime/AppRuntime.h"
-#include "amp/link/IoLaneMutex.h"
-#include "amp/link/NamedTask.h"
 #include "mesh/l4/circuit/CircuitBridgeTarget.h"
 #include "mesh/l4/circuit/CircuitRelayTypes.h"
 #include "mesh/l4/media_relay/MediaRelayTypes.h"
-#include "mesh/l4/circuit/client/CircuitClientCoordinator.h"
-#include "mesh/l4/circuit/serve/CircuitRelayServer.h"
 #include "mesh/reachability/LanMdnsDiscovery.h"
 #include "mesh/reachability/AmpObservedAddrs.h"
 #include "common/SettledWait.h"
@@ -993,14 +989,14 @@ Roe<void> ConversationsHub::AttachAmpMessagingStack() {
     return {};
   }
 
-  // A peer quiet for kRecentPeerWarmMs loses chat's / the call's warm mark (#577): the chat links port can mark,
-  // not clear, so the clear goes to Amp, as MeshPorts' MarkWarm does.
+  // A peer quiet for kRecentPeerWarmMs loses chat's / the call's warm mark (#577): through the chat links port, which
+  // marks it (MarkWarm) under the same dial key — a key or a PeerId, as the mark was made — and clears it (ClearWarm,
+  // mesh v11.3; pp-dude capability-repos CR031 step 8). The port posts it to the lane: the caller (the warm marks'
+  // sweep, on a worker) never waits for the lane's turn (#816).
   mesh_messaging_->SetClearPeerWarm([this](const std::string& peer_key) {
     mesh::MeshHost* now = MeshHostOrNull();
-    if (pp::amp::AmpStack* amp = now ? now->Amp() : nullptr) {
-      // Posted: the caller (the warm marks' sweep, on a worker) never waits for the lane's turn (#816).
-      amp->Runtime().PostToIo(
-          pp::amp::Named("clear a warm mark", [&links = amp->Links(), peer_key] { links.ClearWarm(peer_key); }));
+    if (auto chat = now ? now->ChatDeps() : std::nullopt) {
+      chat->links.ClearWarm(peer_key);
     }
   });
   // Keep the same MeshDeliveryOrchestrator instance — timers / SyncInbox workers may already
