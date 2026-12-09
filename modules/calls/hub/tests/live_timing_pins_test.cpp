@@ -14,6 +14,7 @@
 #include "calls/CallSessionLogic.h"
 #include "live/LiveBundleLogic.h"
 #include "live/LiveKeyRing.h"
+#include "mesh/live/LivePathLogic.h"
 
 #include <gtest/gtest.h>
 
@@ -63,17 +64,19 @@ TEST(LiveTimingPinsTest, TheConstantsTheTracesDependOn) {
   EXPECT_EQ(CallLivePolicy::kGuestReattachSlowRetry.count(), 3'000);
 
   // K008: the active path heartbeats every 500 ms, a standby every 10 s (hot); the active path silent 1.5 s fails over
-  // (≈ 3 missed heartbeats); a call with no path waits 30 s for one.
-  EXPECT_EQ(kLiveActiveHeartbeatMs, 500);
-  EXPECT_EQ(kLiveStandbyHeartbeatMs, 10'000);
-  EXPECT_EQ(kLiveActiveSilenceFailoverMs, 1'500);
+  // (≈ 3 missed heartbeats); a call with no path waits 30 s for one. The paths' timings are the mesh's live paths'
+  // since pp-dude capability-repos CR031 step 8 (mesh/live/LivePathLogic.h), the window's length the calls' (each set's).
+  EXPECT_EQ(mesh::kLivePathActiveHeartbeatMs, 500);
+  EXPECT_EQ(mesh::kLivePathStandbyHeartbeatMs, 10'000);
+  EXPECT_EQ(mesh::kLivePathActiveSilenceFailoverMs, 1'500);
   EXPECT_EQ(kLiveReconnectWindowMs, 30'000);
+  EXPECT_EQ(mesh::kLivePathReconnectWindowMs, kLiveReconnectWindowMs);
   // k4 / k7 around K008: silent 3 s with no standby is lost; a standby silent 25 s is stale; no second failover for
   // 3 s; a quiet rebind has 1 s before the loss is said.
-  EXPECT_EQ(kLiveActiveSilenceLostMs, 3'000);
-  EXPECT_EQ(kLiveStandbyStaleMs, 25'000);
-  EXPECT_EQ(kLiveFailoverHoldDownMs, 3'000);
-  EXPECT_EQ(kLiveQuietRebindGraceMs, 1'000);
+  EXPECT_EQ(mesh::kLivePathActiveSilenceLostMs, 3'000);
+  EXPECT_EQ(mesh::kLivePathStandbyStaleMs, 25'000);
+  EXPECT_EQ(mesh::kLivePathFailoverHoldDownMs, 3'000);
+  EXPECT_EQ(mesh::kLivePathQuietRebindGraceMs, 1'000);
 
   // The 1:1 path's own timings (pinned before live-sessions S4c moved its resilience; the re-anchor's are calls' answer
   // to ILivePolicy::Recovery(PairPath) since): K014: a re-anchor that did not reach the peer tries again every 2 s for
@@ -137,23 +140,23 @@ TEST(LiveTimingPinsTest, TheLogicTurnsAtThePinnedTimes) {
   EXPECT_EQ(ring.ForOpen(7'000).size(), 1u) << "the grace's end";
 
   // K008: silent 1.5 s with a standby fails over; 3 s without one is lost.
-  LiveFailoverInput in;
+  mesh::LiveFailoverInput in;
   in.peer_heartbeats = true;
   in.have_standby = true;
   in.standby_link_alive = true;
   in.active_silence_ms = 1'499;
-  EXPECT_FALSE(ShouldFailOverToStandby(in));
+  EXPECT_FALSE(mesh::ShouldFailOverToStandby(in));
   in.active_silence_ms = 1'500;
-  EXPECT_TRUE(ShouldFailOverToStandby(in));
+  EXPECT_TRUE(mesh::ShouldFailOverToStandby(in));
   in.since_failover_ms = 2'999;
-  EXPECT_FALSE(ShouldFailOverToStandby(in)) << "held down";
+  EXPECT_FALSE(mesh::ShouldFailOverToStandby(in)) << "held down";
   in.since_failover_ms = 3'000;
-  EXPECT_TRUE(ShouldFailOverToStandby(in));
+  EXPECT_TRUE(mesh::ShouldFailOverToStandby(in));
   in.have_standby = false;
   in.active_silence_ms = 2'999;
-  EXPECT_FALSE(ShouldEnterPathLost(in));
+  EXPECT_FALSE(mesh::ShouldEnterPathLost(in));
   in.active_silence_ms = 3'000;
-  EXPECT_TRUE(ShouldEnterPathLost(in));
+  EXPECT_TRUE(mesh::ShouldEnterPathLost(in));
 }
 
 } // namespace

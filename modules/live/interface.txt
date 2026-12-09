@@ -14,8 +14,9 @@ LiveAdaptation.h
 [composition]
 # This device's side of live (its doorway and the sessions' device), which the app's product stack owns.
 hub/LiveDevice.h
-# Mobility (the network's changes), which the app's start wires; the legs on the mesh and their clock, which the call
-# probe drives (src/app/probes).
+# Mobility (the network's changes), which the app's start wires; the 1:1 legs on the mesh's live paths, their transport
+# and their clock, which the call probe drives (src/app/probes).
 LiveMobility.h
-transport/LiveLinkCoordinator.h
+transport/LivePairLegs.h
+transport/LivePathsTransport.h
 transport/MonotonicClock.h

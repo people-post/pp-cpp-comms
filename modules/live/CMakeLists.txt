@@ -14,7 +14,7 @@ target_link_libraries(pp_live_types PUBLIC pp_core_base pp_media_types)
 pp_comms_apply_warnings(pp_live_types)
 
 # The live session's pure logic: a media key wrapped for one peer (MediaKeyWrap); the direct media leg's vocabulary
-# (LivePairSessionTypes), its decisions (LivePairSessionLogic, LiveBundleLogic) and its control channel's wire messages
+# (LivePairSessionTypes), its session's decisions (LivePairSessionLogic, LiveBundleLogic) and messages
 # (LiveControlCodec), which transport/ runs; the media seat (LiveMediaClaim), mobility and the path policy
 # (LiveMobility, LivePathPolicy, LivePathMobility), adaptation (LiveAdaptation), the direct and hop planners' decisions
 # (LivePairPlanner, LivePairPathLogic, LiveRelayPlanner, LivePlannerSelectLogic, LiveTxOnlyEscalation,
@@ -44,17 +44,20 @@ pp_comms_add_library(pp_live
     sodium)
 pp_add_test_subdirectory(tests)
 
-# The media legs on the mesh (transport/): the Amp transport, the per-call leg coordinator (bundles, failover, frame
-# crypto), and a live seat's attach request (LiveRelayAttach), which calls' hop path and broadcast's workflows build
-# theirs with. A client of the mesh (its io lane, L4 helpers), not part of it (docs/architecture/MESH.md § Extraction).
+# The media legs on the mesh (transport/): the 1:1 call's session on the mesh's live paths (LivePairLegs: hello, glare,
+# busy, bye, frame crypto; the paths themselves — migration, failover, liveness — are the mesh's, pp-dude
+# capability-repos CR031 step 8), the transport behind ILiveTransport (LivePathsTransport), and a live seat's attach
+# request (LiveRelayAttach), which calls' hop path and broadcast's workflows build theirs with. A client of the mesh,
+# not part of it (docs/architecture/MESH.md § Extraction).
 pp_comms_add_library(pp_live_transport
   SOURCES
-    transport/LiveAmpTransport.cpp
-    transport/LiveLinkCoordinator.cpp
+    transport/LivePairLegs.cpp
+    transport/LivePathsTransport.cpp
     transport/LiveRelayAttach.cpp
   PUBLIC_LIBS
     pp_live_types
     pp_live
+    pp_mesh_live
     pp_mesh_media_plane
     pp_mesh_shared
     pp_core_crypto

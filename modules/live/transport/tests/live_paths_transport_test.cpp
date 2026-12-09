@@ -1,5 +1,7 @@
-#include "live/transport/LiveAmpTransport.h"
-#include "live/transport/LiveLinkCoordinator.h"
+#include "live/transport/LivePairLegs.h"
+#include "live/transport/LivePathsTransport.h"
+#include "mesh/live/LivePathPort.h"
+#include "mesh/live/LivePaths.h"
 #include "mesh/testing/mesh_test_harness.h"
 
 #include <gtest/gtest.h>
@@ -14,23 +16,33 @@
 namespace pp::live {
 namespace {
 
+/** `runtime`'s live paths through Amp's port, timed on `clock` (the harness's). */
+std::shared_ptr<mesh::LivePaths> PathsOn(pp::amp::AmpRuntime& runtime, const pp::adp::Clock& clock) {
+  mesh::LivePaths::Options options;
+  options.timer_clock = &clock;
+  return mesh::LivePaths::Create(runtime, mesh::AmpLivePathPort(runtime), options);
+}
+
 /**
  * One transport serves a device's calls in turn (CallMediaPlane builds one per mesh; each call's
  * 1:1 path borrows it, V056). Its hang-up and detach name the call: a late stop of an ended call
  * must not say `bye` on, or tear down, the next call's leg (K014).
  */
-class LiveAmpTransportTest : public ::testing::Test {
+class LivePathsTransportTest : public ::testing::Test {
 protected:
   void SetUp() override {
     ASSERT_GE(sodium_init(), 0);
     auto created = mesh::test::AmpMeshHarness::Create();
     ASSERT_TRUE(static_cast<bool>(created));
     harness_ = std::move(*created);
-    ASSERT_TRUE(static_cast<bool>(harness_->mgr_a().RegisterEndpoint("b", harness_->ma_b)));
-    ASSERT_TRUE(static_cast<bool>(harness_->mgr_b().RegisterEndpoint("a", harness_->ma_a)));
+    ASSERT_TRUE(static_cast<bool>(harness_->runtime_a->RegisterEndpoint("b", harness_->ma_b)));
+    ASSERT_TRUE(static_cast<bool>(harness_->runtime_b->RegisterEndpoint("a", harness_->ma_a)));
 
-    a_ = std::make_unique<LiveAmpTransport>(*harness_->runtime_a, *harness_->clock, LiveAmpTransport::IoPump{});
-    b_ = std::make_unique<LiveLinkCoordinator>(*harness_->runtime_b, *harness_->clock);
+    a_ = std::make_unique<LivePathsTransport>(PathsOn(*harness_->runtime_a, *harness_->clock),
+                                              harness_->runtime_a->Guest(), *harness_->clock,
+                                              LivePathsTransport::IoPump{});
+    b_ = std::make_unique<LivePairLegs>(PathsOn(*harness_->runtime_b, *harness_->clock), harness_->runtime_b->Guest(),
+                                        *harness_->clock);
     a_->Start();
     b_->Start();
     b_->SetInboundHandler(AnswerInline([this](LivePairConnectParams& params, LivePairCallbacks& cbs) {
@@ -70,13 +82,13 @@ protected:
 
   const ByteVector key_ = ByteVector(32, 0x5a);
   std::unique_ptr<mesh::test::AmpMeshHarness> harness_;
-  std::unique_ptr<LiveAmpTransport> a_;
-  std::unique_ptr<LiveLinkCoordinator> b_;
+  std::unique_ptr<LivePathsTransport> a_;
+  std::unique_ptr<LivePairLegs> b_;
   std::atomic<int> b_connected_{0};
   std::atomic<int> b_remote_ended_{0};
 };
 
-TEST_F(LiveAmpTransportTest, LateHangUpOfAnEndedSessionLeavesTheNextSessionsLinkAlone) {
+TEST_F(LivePathsTransportTest, LateHangUpOfAnEndedSessionLeavesTheNextSessionsLinkAlone) {
   Connect("call-first", 1);
   a_->HangUp("call-first");
   harness_->PumpUntil([&] { return b_remote_ended_.load(std::memory_order_acquire) >= 1; });
@@ -105,7 +117,7 @@ TEST_F(LiveAmpTransportTest, LateHangUpOfAnEndedSessionLeavesTheNextSessionsLink
 }
 
 // A call that never had media on this transport has nothing to hang up: the live call is kept.
-TEST_F(LiveAmpTransportTest, HangUpOrDetachOfAnUnknownSessionDropsNothing) {
+TEST_F(LivePathsTransportTest, HangUpOrDetachOfAnUnknownSessionDropsNothing) {
   Connect("call-live", 1);
   a_->HangUp("call-other");
   a_->Detach("call-other");

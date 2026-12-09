@@ -53,39 +53,6 @@ LiveHelloAckDecision DecideLiveHelloAck(const LiveHelloAckContext& ctx) {
   return LiveHelloAckDecision::Fail;
 }
 
-LiveChannelCloseAction RouteLiveChannelClose(const LiveChannelCloseInput& in) {
-  if (in.placeholder) {
-    return LiveChannelCloseAction::DropPlaceholder;
-  }
-  switch (in.slot) {
-    case LivePathSlot::Candidate:
-      return LiveChannelCloseAction::AbandonCandidate;
-    case LivePathSlot::Retiring:
-      return LiveChannelCloseAction::DropRetiring;
-    case LivePathSlot::Standby:
-      return LiveChannelCloseAction::DropStandby;
-    case LivePathSlot::Active:
-      break;
-  }
-  // K014: whoever closed it — the peer's hang-up comes as `bye` first (the leg is gone by its close).
-  if (in.phase == LiveBundlePhase::MediaReady && !in.local_cancel) {
-    return LiveChannelCloseAction::ActivePathClosed;
-  }
-  if (in.phase == LiveBundlePhase::Idle) {
-    return LiveChannelCloseAction::Ignore;
-  }
-  if (in.local_cancel || in.phase == LiveBundlePhase::Closing) {
-    return LiveChannelCloseAction::TearDownQuietly;
-  }
-  // Dual-dial: the peer abandoned its outbound (our inbound) after we won glare, or we rejected it —
-  // the winning outbound control stays.
-  if (in.role == LiveChannelRole::InboundControl && in.phase == LiveBundlePhase::OutboundHello) {
-    return LiveChannelCloseAction::DropInboundControl;
-  }
-  // Any other channel of a connecting leg closing fails it; the peer closing it is reported.
-  return in.remote_terminal ? LiveChannelCloseAction::TearDownReported : LiveChannelCloseAction::TearDownQuietly;
-}
-
 LivePairSessionPhase LiveBundlePhaseToSessionPhase(const LiveBundlePhase phase) {
   switch (phase) {
     case LiveBundlePhase::Idle:
@@ -122,88 +89,6 @@ LiveLinkPhase LiveBundlePhaseToLinkPhase(const LiveBundlePhase phase) {
 
 bool LiveBundlePhaseIsActive(const LiveBundlePhase phase) {
   return phase != LiveBundlePhase::Idle && phase != LiveBundlePhase::Closing;
-}
-
-bool ShouldFailOverToStandby(const LiveFailoverInput& in) {
-  if (!in.have_standby || !in.standby_link_alive) {
-    return false;
-  }
-  if (in.peer_heartbeats && in.standby_silence_ms >= kLiveStandbyStaleMs) {
-    return false;
-  }
-  if (in.active_link_lost) {
-    return true;
-  }
-  return !in.awaiting_bye && in.peer_heartbeats && in.active_silence_ms >= kLiveActiveSilenceFailoverMs &&
-         in.since_failover_ms >= kLiveFailoverHoldDownMs;
-}
-
-bool ShouldEnterPathLost(const LiveFailoverInput& in) {
-  if (ShouldFailOverToStandby(in)) {
-    return false;
-  }
-  if (in.active_link_lost) {
-    return true;
-  }
-  return !in.awaiting_bye && in.peer_heartbeats && in.active_silence_ms >= kLiveActiveSilenceLostMs &&
-         in.since_failover_ms >= kLiveFailoverHoldDownMs;
-}
-
-LiveActiveCloseAction DecideLiveActiveClose(const LiveActiveCloseInput& in) {
-  if (in.role == LiveChannelRole::Media && in.remote_close && in.control_open) {
-    return LiveActiveCloseAction::AwaitControl;
-  }
-  if (in.retiring_alive) {
-    return LiveActiveCloseAction::FallBackToRetiring;
-  }
-  if (in.standby_alive) {
-    return LiveActiveCloseAction::FailOverToStandby;
-  }
-  return LiveActiveCloseAction::PathLost;
-}
-
-bool LiveSeqWindow::Accept(const uint32_t seq) {
-  const auto anchor = [&]() {
-    have_ = true;
-    highest_ = seq;
-    seen_.reset();
-    seen_.set(0);
-    return true;
-  };
-  if (!have_) {
-    return anchor();
-  }
-  if (seq > highest_) {
-    const uint32_t shift = seq - highest_;
-    if (shift >= kWindow) {
-      seen_.reset();
-    } else {
-      seen_ <<= shift;
-    }
-    seen_.set(0);
-    highest_ = seq;
-    return true;
-  }
-  const uint32_t behind = highest_ - seq;
-  if (behind >= kWindow) {
-    return anchor(); // far behind: the sender restarted its seq
-  }
-  if (seen_.test(behind)) {
-    return false;
-  }
-  seen_.set(behind);
-  return true;
-}
-
-LiveRetiringAction DecideLiveRetiring(const LiveRetiringInput& in) {
-  if (in.link_lost || in.since_switch_ms >= kLiveRetireAbandonMs) {
-    return LiveRetiringAction::Drop;
-  }
-  if (in.drove_switch && !in.release_sent && in.can_send && in.since_switch_ms >= kLiveRetireAfterSwitchMs &&
-      (in.rx_since_switch || in.since_switch_ms >= kLiveRetireAtMostMs)) {
-    return LiveRetiringAction::SendRelease;
-  }
-  return LiveRetiringAction::Keep;
 }
 
 } // namespace pp::live

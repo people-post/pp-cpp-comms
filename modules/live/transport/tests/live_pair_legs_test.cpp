@@ -1,5 +1,12 @@
-#include "live/transport/LiveLinkCoordinator.h"
+// A 1:1 call's session on the mesh's live paths (LivePairLegs; pp-dude capability-repos CR031 step 8): hello and its
+// answer, the dual-dial glare, busy, bye, the frames sealed under the call's key, the leg's lifecycle. Two Amp
+// runtimes on the mesh's VirtualClock harness, each with its legs on its own live paths (Amp's port). The paths'
+// mechanics — migration, standby, failover, silence, rebind, the reconnect window — are the mesh's, tested there
+// (pp-cpp-mesh src/live/tests).
+#include "live/transport/LivePairLegs.h"
 #include "mesh/l4/shared/ProductChannelPolicies.h"
+#include "mesh/live/LivePathPort.h"
+#include "mesh/live/LivePaths.h"
 #include "mesh/types/MediaChannel.h"
 #include "mesh/testing/mesh_harness_support.h"
 #include "mesh/testing/mesh_test_harness.h"
@@ -47,7 +54,15 @@ struct LinkCompletion {
   }
 };
 
-class LiveLinkCoordinatorTest : public ::testing::Test {
+/** Legs on `runtime`: its live paths through Amp's port, timed on `clock` (the harness's). */
+std::unique_ptr<LivePairLegs> MakeLegs(pp::amp::AmpRuntime& runtime, const pp::adp::Clock& clock) {
+  mesh::LivePaths::Options options;
+  options.timer_clock = &clock;
+  return std::make_unique<LivePairLegs>(mesh::LivePaths::Create(runtime, mesh::AmpLivePathPort(runtime), options),
+                                        runtime.Guest(), clock);
+}
+
+class LivePairLegsTest : public ::testing::Test {
 protected:
   void SetUp() override {
     ASSERT_GE(sodium_init(), 0);
@@ -56,11 +71,11 @@ protected:
     ASSERT_TRUE(static_cast<bool>(created));
     harness_ = std::move(*created);
 
-    ASSERT_TRUE(static_cast<bool>(harness_->mgr_a().RegisterEndpoint("b", harness_->ma_b)));
-    ASSERT_TRUE(static_cast<bool>(harness_->mgr_b().RegisterEndpoint("a", harness_->ma_a)));
+    ASSERT_TRUE(static_cast<bool>(harness_->runtime_a->RegisterEndpoint("b", harness_->ma_b)));
+    ASSERT_TRUE(static_cast<bool>(harness_->runtime_b->RegisterEndpoint("a", harness_->ma_a)));
 
-    a_call_ = std::make_unique<LiveLinkCoordinator>(*harness_->runtime_a, *harness_->clock);
-    b_call_ = std::make_unique<LiveLinkCoordinator>(*harness_->runtime_b, *harness_->clock);
+    a_call_ = MakeLegs(*harness_->runtime_a, *harness_->clock);
+    b_call_ = MakeLegs(*harness_->runtime_b, *harness_->clock);
     a_call_->Start();
     b_call_->Start();
   }
@@ -87,35 +102,11 @@ protected:
   }
 
   std::unique_ptr<mesh::test::AmpMeshHarness> harness_;
-  /** A timer clock apart from the runtime's (the product's split: monotonic timers, wall-clock amp). */
-  pp::adp::VirtualClock timer_clock_{5'000'000};
-  std::unique_ptr<LiveLinkCoordinator> a_call_;
-  std::unique_ptr<LiveLinkCoordinator> b_call_;
+  std::unique_ptr<LivePairLegs> a_call_;
+  std::unique_ptr<LivePairLegs> b_call_;
 };
 
-// An inbound control channel is held as a placeholder until its hello / migrate. One that ends
-// first carries no call: it is dropped (placeholders used to stay for the process's lifetime).
-TEST_F(LiveLinkCoordinatorTest, ControlChannelThatEndsBeforeHelloIsDropped) {
-  for (int round = 0; round < 3; ++round) {
-    std::optional<uint32_t> channel;
-    harness_->mgr_a().OpenChannel("b", kLivePairProtocolId, pp::amp::CallMediaControlChannelPolicy(),
-                                  [&](const pp::amp::PeerLinkManager::ChannelRoe& ch) {
-                                    if (ch.isOk()) {
-                                      channel = ch.value();
-                                    }
-                                  });
-    harness_->PumpUntil([&] { return b_call_->PlaceholderCountForTest() == 1; });
-    ASSERT_TRUE(channel.has_value());
-    ASSERT_EQ(b_call_->PlaceholderCountForTest(), 1u) << "round " << round;
-    auto* link = harness_->mgr_a().FindLink("b");
-    ASSERT_TRUE(link && link->Mux());
-    ASSERT_TRUE(static_cast<bool>(link->Mux()->CloseChannel(*channel)));
-    harness_->PumpUntil([&] { return b_call_->PlaceholderCountForTest() == 0; });
-    EXPECT_EQ(b_call_->PlaceholderCountForTest(), 0u) << "round " << round;
-  }
-}
-
-TEST_F(LiveLinkCoordinatorTest, HelloAndEncryptedAudioRoundTrip) {
+TEST_F(LivePairLegsTest, HelloAndEncryptedAudioRoundTrip) {
   const std::string session_id = "call-amp-duplex";
   ByteVector media_key(32, 0x42);
 
@@ -194,16 +185,13 @@ TEST_F(LiveLinkCoordinatorTest, HelloAndEncryptedAudioRoundTrip) {
   EXPECT_FALSE(a_call_->ActiveLinkCounters().available);
 }
 
-// B16: on_connected / on_finished are invoked from inside the Amp IO drain; the transport and the
-// bridge re-enter the coordinator from those callbacks (PrimaryLinkId / IsActive). The coordinator
-// must not hold its own (non-recursive) mutex while invoking them, or the IO strand deadlocks.
-// Stop is idempotent: the destructor's Stop must not touch the runtime again. A second
-// RemoveProtocolHandler dropped the replacement owner's handler (and after MeshHost::Stop it
-// locked a freed runtime mutex — pp-call-probe teardown hang, 2026-09-25).
-TEST_F(LiveLinkCoordinatorTest, DestroyAfterStopKeepsReplacementHandler) {
+// Stop is idempotent: the destructor's Stop must not touch the runtime again. A second stop of the old owner's
+// serving dropped the replacement owner's (and after MeshHost::Stop it locked a freed runtime mutex — pp-call-probe
+// teardown hang, 2026-09-25).
+TEST_F(LivePairLegsTest, DestroyAfterStopKeepsReplacementHandler) {
   auto old_b = std::move(b_call_);
   old_b->Stop();
-  b_call_ = std::make_unique<LiveLinkCoordinator>(*harness_->runtime_b, *harness_->clock);
+  b_call_ = MakeLegs(*harness_->runtime_b, *harness_->clock);
   b_call_->Start();
   old_b.reset();
 
@@ -234,7 +222,10 @@ TEST_F(LiveLinkCoordinatorTest, DestroyAfterStopKeepsReplacementHandler) {
   EXPECT_TRUE(answerer_connected.load(std::memory_order_acquire));
 }
 
-TEST_F(LiveLinkCoordinatorTest, CallbacksMayReenterCoordinator) {
+// B16: on_connected / on_finished run on the Amp lane; the transport and the bridge re-enter the legs from those
+// callbacks (PrimaryLinkId / IsActive). The legs must not hold their own (non-recursive) mutex while invoking them,
+// or the lane deadlocks.
+TEST_F(LivePairLegsTest, CallbacksMayReenterTheLegs) {
   const std::string session_id = "call-amp-reenter";
   ByteVector media_key(32, 0x24);
 
@@ -274,7 +265,7 @@ TEST_F(LiveLinkCoordinatorTest, CallbacksMayReenterCoordinator) {
   const LiveLinkId leg_id = a_call_->StartLink(
       params, std::move(cbs),
       [&, inner](LiveTransportRoe result) mutable {
-        // Mirrors LiveAmpTransport::ConnectAsync, which calls PrimaryLinkId() here.
+        // Mirrors LivePathsTransport::ConnectAsync, which calls PrimaryLinkId() here.
         leg_in_finished = a_call_->PrimaryLinkId();
         inner(std::move(result));
       },
@@ -297,73 +288,10 @@ TEST_F(LiveLinkCoordinatorTest, CallbacksMayReenterCoordinator) {
   EXPECT_EQ(a_call_->Phase(), LivePairSessionPhase::Idle);
 }
 
-// B18: EnsureAssociation may move a Connected link's dial alias (one alias per link). The leg bound
-// on that link must survive: resolve by authenticated remote PeerId, not only by the alias.
-TEST_F(LiveLinkCoordinatorTest, AliasRebindKeepsLinkAlive) {
-  const std::string session_id = "call-amp-alias";
-  ByteVector media_key(32, 0x33);
-
-  std::atomic<bool> b_connected{false};
-  std::atomic<bool> b_failed{false};
-  std::atomic<int> b_audio{0};
-  b_call_->SetInboundHandler(AnswerInline([&](LivePairConnectParams& params, LivePairCallbacks& cbs) {
-    params.media_key = media_key;
-    params.frame_context = "frames|pair"; // the product's seal context (calls: CallMediaPairContext)
-    params.session_id = session_id;
-    params.media_epoch = 1;
-    params.offerer = false;
-    cbs.on_connected = [&] { b_connected.store(true, std::memory_order_release); };
-    cbs.on_failed = [&](const LiveTransportFailure&) { b_failed.store(true, std::memory_order_release); };
-    cbs.on_audio = [&](const std::vector<uint8_t>&) { b_audio.fetch_add(1, std::memory_order_acq_rel); };
-  }));
-
-  LivePairConnectParams params;
-  params.peer_key = "b";
-  params.session_id = session_id;
-  params.media_epoch = 1;
-  params.media_key = media_key;
-  params.frame_context = "frames|pair"; // the product's seal context (calls: CallMediaPairContext)
-  params.offerer = true;
-
-  LinkCompletion leg_done;
-  const LiveLinkId leg_id = a_call_->StartLink(params, {}, leg_done.Fn(), 5000);
-  ASSERT_TRUE(leg_id);
-  leg_done.PumpUntilDone(*harness_);
-  ASSERT_TRUE(leg_done.result) << leg_done.result.error().message;
-  harness_->PumpUntil([&] { return b_connected.load(std::memory_order_acquire); });
-  ASSERT_TRUE(b_connected.load(std::memory_order_acquire));
-  ASSERT_EQ(b_call_->Phase(), LivePairSessionPhase::MediaReady);
-
-  // Move B's inbound link alias: EnsureAssociation on a new key whose endpoint carries A's PeerId
-  // rebinds the existing Connected link to that key (the production path that broke the leg).
-  ASSERT_TRUE(static_cast<bool>(harness_->mgr_b().RegisterEndpoint("moved-alias", harness_->ma_a)));
-  std::atomic<bool> assoc_done{false};
-  harness_->runtime_b->PostToIo([&] {
-    harness_->mgr_b().EnsureAssociation(
-        "moved-alias", [&](pp::amp::PeerLinkManager::LinkRoe) { assoc_done.store(true, std::memory_order_release); });
-  });
-  harness_->PumpUntil([&] { return assoc_done.load(std::memory_order_acquire); });
-  ASSERT_TRUE(assoc_done.load(std::memory_order_acquire));
-  ASSERT_NE(harness_->mgr_b().FindLink("moved-alias"), nullptr);
-
-  // Let the io tick (TickDeadlines) run for a while — the leg must not be torn down as "peer link lost".
-  (void)PumpVirtualUntil([] { return false; }, std::chrono::milliseconds(2500));
-  EXPECT_FALSE(b_failed.load(std::memory_order_acquire));
-  EXPECT_EQ(b_call_->Phase(), LivePairSessionPhase::MediaReady);
-
-  const std::vector<uint8_t> opus = {1, 2, 3, 4};
-  auto sent = a_call_->SendAudio(leg_id, opus, 1, 0);
-  ASSERT_TRUE(sent) << sent.error().message;
-  harness_->PumpUntil([&] { return b_audio.load(std::memory_order_acquire) > 0; });
-  EXPECT_GT(b_audio.load(std::memory_order_acquire), 0);
-}
-
-// B19: audio rides ADP best-effort (no retransmit). One lost datagram used to pin the receiver's
-// replay window; once the sender was a window ahead every later frame was rejected — one-way audio.
 // k3-0: a second hello for a live call (a migrate hello to a peer without migration, or a stray
 // retry) is refused on its own channel — it used to evict the live inbound control channel first,
 // whose Close reached the peer and failed the call.
-TEST_F(LiveLinkCoordinatorTest, SecondHelloForALiveSessionLeavesTheSessionAlone) {
+TEST_F(LivePairLegsTest, SecondHelloForALiveSessionLeavesTheSessionAlone) {
   const std::string session_id = "call-amp-second-hello";
   ByteVector media_key(32, 0x5a);
   std::atomic<bool> b_connected{false};
@@ -399,12 +327,12 @@ TEST_F(LiveLinkCoordinatorTest, SecondHelloForALiveSessionLeavesTheSessionAlone)
 
   // A raw second control channel carrying a hello for the same call.
   std::optional<uint32_t> extra;
-  harness_->mgr_a().OpenChannel("b", kLivePairProtocolId, pp::amp::CallMediaControlChannelPolicy(),
-                                [&](const pp::amp::PeerLinkManager::ChannelRoe& ch) {
-                                  if (ch.isOk()) {
-                                    extra = ch.value();
-                                  }
-                                });
+  harness_->runtime_a->OpenChannel("b", kLivePairProtocolId, pp::amp::CallMediaControlChannelPolicy(),
+                                   [&](const pp::amp::PeerLinkManager::ChannelRoe& ch) {
+                                     if (ch.isOk()) {
+                                       extra = ch.value();
+                                     }
+                                   });
   harness_->PumpUntil([&] {
     auto* link = harness_->mgr_a().FindLink("b");
     return extra.has_value() && link && link->Mux() && link->Mux()->State(*extra) == pp::amp::ChannelState::Open;
@@ -445,53 +373,10 @@ TEST_F(LiveLinkCoordinatorTest, SecondHelloForALiveSessionLeavesTheSessionAlone)
   EXPECT_GT(b_audio.load(), 0) << "and media still flows on its channels";
 }
 
-TEST_F(LiveLinkCoordinatorTest, AudioSurvivesSingleDatagramLoss) {
-  const std::string session_id = "call-amp-loss";
-  ByteVector media_key(32, 0x55);
-  std::atomic<bool> b_connected{false};
-  std::atomic<int> b_audio{0};
-  b_call_->SetInboundHandler(AnswerInline([&](LivePairConnectParams& params, LivePairCallbacks& cbs) {
-    params.media_key = media_key;
-    params.frame_context = "frames|pair"; // the product's seal context (calls: CallMediaPairContext)
-    params.session_id = session_id;
-    params.media_epoch = 1;
-    params.offerer = false;
-    cbs.on_connected = [&] { b_connected.store(true, std::memory_order_release); };
-    cbs.on_audio = [&](const std::vector<uint8_t>&) { b_audio.fetch_add(1, std::memory_order_acq_rel); };
-  }));
-  LivePairConnectParams params;
-  params.peer_key = "b";
-  params.session_id = session_id;
-  params.media_epoch = 1;
-  params.media_key = media_key;
-  params.frame_context = "frames|pair"; // the product's seal context (calls: CallMediaPairContext)
-  params.offerer = true;
-  LinkCompletion leg_done;
-  const LiveLinkId leg_id = a_call_->StartLink(params, {}, leg_done.Fn(), 5000);
-  ASSERT_TRUE(leg_id);
-  leg_done.PumpUntilDone(*harness_);
-  ASSERT_TRUE(leg_done.result) << leg_done.result.error().message;
-  harness_->PumpUntil([&] { return b_connected.load(std::memory_order_acquire); });
-  ASSERT_TRUE(b_connected.load(std::memory_order_acquire));
-
-  const std::vector<uint8_t> opus = {9, 9, 9, 9};
-  constexpr int kFrames = 300; // > replay window (64) after the hole
-  for (int i = 1; i <= kFrames; ++i) {
-    if (i == 10) {
-      harness_->io_a->DropNext(1); // lose exactly one audio datagram A→B
-    }
-    auto sent = a_call_->SendAudio(leg_id, opus, static_cast<uint32_t>(i), 0);
-    ASSERT_TRUE(sent) << sent.error().message;
-    harness_->PumpBoth();
-  }
-  harness_->PumpUntil([&] { return b_audio.load(std::memory_order_acquire) >= kFrames - 1; }, 200);
-  EXPECT_GE(b_audio.load(std::memory_order_acquire), kFrames - 1);
-}
-
 // B20: on_media must carry the wire seq/mark. With seq always 0 the playout jitter buffer treated every
 // frame as a duplicate and audio was 100% packet-loss concealment ("杂音"). V066: and the capture time and the sender
 // instance it is on — the receiver schedules playout by them (#605: seq is no clock).
-TEST_F(LiveLinkCoordinatorTest, OnMediaCarriesSeqMarkAndCaptureTime) {
+TEST_F(LivePairLegsTest, OnMediaCarriesSeqMarkAndCaptureTime) {
   const std::string session_id = "call-amp-seq";
   ByteVector media_key(32, 0x66);
   std::atomic<bool> b_connected{false};
@@ -549,154 +434,7 @@ TEST_F(LiveLinkCoordinatorTest, OnMediaCarriesSeqMarkAndCaptureTime) {
   }
 }
 
-// The capture thread sends while the mesh drops the link under the leg: dropping a link orphans
-// its channel sessions (clears their queues) on the io strand, so sends must enqueue under the
-// runtime io lock — unlocked, the two corrupted the session queue (hard-w5 cold-upgrade answerer
-// SIGSEGV, 2026-09-29). Crashes rarely in a plain build; ASan / TSan catch the race every time.
-// The test's own link mutation runs under the io lock too, as the mesh pump's would.
-TEST_F(LiveLinkCoordinatorTest, SendsFromAnotherThreadSurviveTheLinkDropping) {
-  ByteVector media_key(32, 0x5a);
-  std::atomic<bool> b_connected{false};
-  b_call_->SetInboundHandler(AnswerInline([&](LivePairConnectParams& params, LivePairCallbacks& cbs) {
-    params.media_key = media_key;
-    params.frame_context = "frames|pair"; // the product's seal context (calls: CallMediaPairContext)
-    params.media_epoch = 1;
-    params.offerer = false;
-    cbs.on_connected = [&] { b_connected.store(true, std::memory_order_release); };
-  }));
-  LivePairConnectParams params;
-  params.peer_key = "b";
-  params.session_id = "call-amp-send-vs-drop";
-  params.media_epoch = 1;
-  params.media_key = media_key;
-  params.frame_context = "frames|pair"; // the product's seal context (calls: CallMediaPairContext)
-  params.offerer = true;
-  LinkCompletion done;
-  const LiveLinkId leg = a_call_->StartLink(params, {}, done.Fn(), 5000);
-  ASSERT_TRUE(leg);
-  done.PumpUntilDone(*harness_);
-  ASSERT_TRUE(done.result) << done.result.error().message;
-  harness_->PumpUntil([&] { return b_connected.load(std::memory_order_acquire); });
-
-  std::atomic<bool> stop{false};
-  std::atomic<int> sent{0};
-  std::thread capture([&] {
-    const std::vector<uint8_t> opus(160, 0x11);
-    uint32_t seq = 0;
-    while (!stop.load(std::memory_order_acquire)) {
-      if (a_call_->SendAudio(leg, opus, ++seq, 0)) {
-        sent.fetch_add(1, std::memory_order_relaxed);
-      }
-    }
-  });
-  // Joins on every exit, including a failed ASSERT (a joinable std::thread would terminate).
-  struct StopCapture {
-    std::atomic<bool>& stop;
-    std::thread& thread;
-    ~StopCapture() {
-      stop.store(true, std::memory_order_release);
-      if (thread.joinable()) {
-        thread.join();
-      }
-    }
-  } stop_capture{stop, capture};
-  auto pump_until = [&](const std::function<bool()>& ready) {
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    while (!ready() && std::chrono::steady_clock::now() < deadline) {
-      harness_->PumpBoth();
-      std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
-    return ready();
-  };
-
-  // The capture thread is really sending before the link goes.
-  ASSERT_TRUE(pump_until([&] { return sent.load(std::memory_order_relaxed) >= 20; }));
-  const bool closed = harness_->runtime_a->WithIoLock([&] {
-    auto* link = harness_->mgr_a().FindLink("b");
-    if (!link || !link->ConnectionOrNull()) {
-      return false;
-    }
-    link->ConnectionOrNull()->Close();
-    return true;
-  });
-  ASSERT_TRUE(closed) << "no live link to b";
-  // Keep sending while the pump drops the link (orphaning the leg's sessions) and the leg starts
-  // reconnecting — the window the lab crash sat in. Surviving it is the assertion.
-  const int sent_before_drop = sent.load(std::memory_order_relaxed);
-  for (int i = 0; i < 50; ++i) {
-    harness_->PumpBoth();
-    std::this_thread::sleep_for(std::chrono::milliseconds(1));
-  }
-  EXPECT_GT(sent_before_drop, 0);
-  a_call_->DetachLink(leg);
-  harness_->PumpBoth();
-}
-
-// B21: A evicts a Connected link (no auth RX for kAliveTimeoutMs) while B still sees it alive.
-// A's redial must not be rejected by B as a "duplicate" of the stale inbound link.
-TEST_F(LiveLinkCoordinatorTest, RedialAfterPeerSilentlyDroppedLink) {
-  ByteVector media_key(32, 0x77);
-  std::atomic<int> b_connected{0};
-  b_call_->SetInboundHandler(AnswerInline([&](LivePairConnectParams& params, LivePairCallbacks& cbs) {
-    params.media_key = media_key;
-    params.frame_context = "frames|pair"; // the product's seal context (calls: CallMediaPairContext)
-    params.media_epoch = 1;
-    params.offerer = false;
-    cbs.on_connected = [&] { b_connected.fetch_add(1, std::memory_order_acq_rel); };
-  }));
-  auto start = [&](const std::string& session_id, LinkCompletion& done) {
-    LivePairConnectParams params;
-    params.peer_key = "b";
-    params.session_id = session_id;
-    params.media_epoch = 1;
-    params.media_key = media_key;
-    params.frame_context = "frames|pair"; // the product's seal context (calls: CallMediaPairContext)
-    params.offerer = true;
-    return a_call_->StartLink(params, {}, done.Fn(), 5000);
-  };
-
-  LinkCompletion first;
-  const LiveLinkId leg1 = start("call-amp-zombie-1", first);
-  ASSERT_TRUE(leg1);
-  first.PumpUntilDone(*harness_);
-  ASSERT_TRUE(first.result) << first.result.error().message;
-  harness_->PumpUntil([&] { return b_connected.load(std::memory_order_acquire) >= 1; });
-  const std::string a_id = harness_->mgr_a().LocalPeerId();
-  ASSERT_NE(harness_->mgr_b().FindLinkByPeerId(a_id), nullptr);
-
-  // End the call first so no channel traffic refreshes liveness (matches the field trace:
-  // eviction happened 5 s after hangup). A hangup says bye: B's leg goes too (K014).
-  a_call_->HangUpLink(leg1);
-  for (int i = 0; i < 5; ++i) {
-    harness_->PumpBoth();
-  }
-  ASSERT_NE(harness_->mgr_a().FindLink("b"), nullptr);
-
-  // A loses its side of the association and its Close never reaches B (field: A evicted the
-  // link after 5 s without RX; nothing told B).
-  {
-    auto* link = harness_->mgr_a().FindLink("b");
-    ASSERT_NE(link, nullptr);
-    ASSERT_NE(link->ConnectionOrNull(), nullptr);
-    harness_->io_a->DropNext(1);
-    link->ConnectionOrNull()->Close();
-  }
-  for (int i = 0; i < 5; ++i) {
-    harness_->PumpBoth();
-  }
-  EXPECT_EQ(harness_->mgr_a().FindLink("b"), nullptr) << "A should have evicted its closed link";
-  EXPECT_NE(harness_->mgr_b().FindLinkByPeerId(a_id), nullptr) << "B still holds its (stale) inbound link";
-
-  LinkCompletion second;
-  const LiveLinkId leg2 = start("call-amp-zombie-2", second);
-  ASSERT_TRUE(leg2);
-  second.PumpUntilDone(*harness_);
-  ASSERT_TRUE(second.result) << second.result.error().message;
-  harness_->PumpUntil([&] { return b_connected.load(std::memory_order_acquire) >= 2; });
-  EXPECT_GE(b_connected.load(std::memory_order_acquire), 2);
-}
-
-TEST_F(LiveLinkCoordinatorTest, DetachUnblocksConnectWait) {
+TEST_F(LivePairLegsTest, DetachUnblocksConnectWait) {
   // B holds its answer (a key that never lands in time): A's Detach must still finish the leg.
   const std::string session_id = "call-amp-detach-wait";
   ByteVector media_key(32, 0x11);
@@ -738,7 +476,7 @@ TEST_F(LiveLinkCoordinatorTest, DetachUnblocksConnectWait) {
   EXPECT_EQ(a_call_->Phase(), LivePairSessionPhase::Idle);
 }
 
-TEST_F(LiveLinkCoordinatorTest, HelloAndEncryptedVideoRoundTripOver16KiB) {
+TEST_F(LivePairLegsTest, HelloAndEncryptedVideoRoundTripOver16KiB) {
   const std::string session_id = "call-amp-video";
   ByteVector media_key(32, 0x42);
 
@@ -803,7 +541,7 @@ TEST_F(LiveLinkCoordinatorTest, HelloAndEncryptedVideoRoundTripOver16KiB) {
   harness_->PumpBoth();
 }
 
-TEST_F(LiveLinkCoordinatorTest, FailAfterDetachDoesNotCallOnFailed) {
+TEST_F(LivePairLegsTest, FailAfterDetachDoesNotCallOnFailed) {
   const std::string session_id = "call-amp-fail-after-detach";
   ByteVector media_key(32, 0x33);
   std::atomic<int> local_failed{0};
@@ -839,9 +577,9 @@ TEST_F(LiveLinkCoordinatorTest, FailAfterDetachDoesNotCallOnFailed) {
   EXPECT_EQ(local_failed.load(), 0);
 }
 
-TEST_F(LiveLinkCoordinatorTest, ConnectTimeoutReturnsIdle) {
-  ASSERT_TRUE(
-      static_cast<bool>(harness_->mgr_a().RegisterEndpoint("blackhole", "/ip4/10.0.0.99/udp/59999/adp/2/p2p/QmBob")));
+TEST_F(LivePairLegsTest, ConnectTimeoutReturnsIdle) {
+  ASSERT_TRUE(static_cast<bool>(
+      harness_->runtime_a->RegisterEndpoint("blackhole", "/ip4/10.0.0.99/udp/59999/adp/2/p2p/QmBob")));
 
   LivePairConnectParams params;
   params.peer_key = "blackhole";
@@ -866,78 +604,7 @@ TEST_F(LiveLinkCoordinatorTest, ConnectTimeoutReturnsIdle) {
   EXPECT_FALSE(a_call_->IsLinkActive(leg_id));
 }
 
-// The leg's timers run on the clock it is given, not amp's: in the product that one is monotonic and amp's
-// follows the wall clock. A wall-clock step (NTP, a manual change) while a call is reconnecting neither ends
-// the reconnect window early nor holds it open: the window runs out by the timer clock alone.
-TEST_F(LiveLinkCoordinatorTest, AWallClockStepLeavesTheReconnectWindowToTheTimerClock) {
-  a_call_->Stop();
-  b_call_->Stop();
-  a_call_ = std::make_unique<LiveLinkCoordinator>(*harness_->runtime_a, timer_clock_);
-  b_call_ = std::make_unique<LiveLinkCoordinator>(*harness_->runtime_b, timer_clock_);
-  a_call_->Start();
-  b_call_->Start();
-  constexpr int64_t kWindowMs = 300;
-  a_call_->SetReconnectWindowForTest(std::chrono::milliseconds(kWindowMs));
-  b_call_->SetReconnectWindowForTest(std::chrono::milliseconds(kWindowMs));
-
-  ByteVector media_key(32, 0x6b);
-  std::atomic<bool> b_connected{false};
-  b_call_->SetInboundHandler(AnswerInline([&](LivePairConnectParams& params, LivePairCallbacks& cbs) {
-    params.media_key = media_key;
-    params.frame_context = "frames|pair"; // the product's seal context (calls: CallMediaPairContext)
-    params.media_epoch = 1;
-    params.offerer = false;
-    cbs.on_connected = [&] { b_connected.store(true, std::memory_order_release); };
-  }));
-  LivePairConnectParams params;
-  params.peer_key = "b";
-  params.session_id = "call-amp-wall-step";
-  params.media_epoch = 1;
-  params.media_key = media_key;
-  params.frame_context = "frames|pair"; // the product's seal context (calls: CallMediaPairContext)
-  params.offerer = true;
-  std::atomic<bool> a_failed{false};
-  std::atomic<LiveTransportErr> a_fail_code{LiveTransportErr::Ok};
-  LivePairCallbacks cbs;
-  cbs.on_failed = [&](const LiveTransportFailure& failure) {
-    a_fail_code.store(failure.GetCode());
-    a_failed.store(true, std::memory_order_release);
-  };
-  LinkCompletion done;
-  const LiveLinkId leg = a_call_->StartLink(params, std::move(cbs), done.Fn(), 5000);
-  ASSERT_TRUE(leg);
-  done.PumpUntilDone(*harness_);
-  ASSERT_TRUE(done.result) << done.result.error().message;
-  harness_->PumpUntil([&] { return b_connected.load(std::memory_order_acquire); });
-  ASSERT_TRUE(b_connected.load(std::memory_order_acquire));
-
-  // A's only link goes: the call has no path and waits out its window.
-  ASSERT_TRUE(harness_->runtime_a->WithIoLock([&] {
-    auto* link = harness_->mgr_a().FindLink("b");
-    if (!link || !link->ConnectionOrNull()) {
-      return false;
-    }
-    link->ConnectionOrNull()->Close();
-    return true;
-  })) << "no live link to b";
-  ASSERT_TRUE(PumpVirtualUntil([&] { return a_call_->PathState(leg).reconnecting; }, std::chrono::seconds(1)));
-
-  // The wall clock (amp's) jumps a minute ahead: past the window on amp's clock, not on the timer clock.
-  harness_->clock->Advance(60'000);
-  (void)PumpVirtualUntil([&] { return a_failed.load(std::memory_order_acquire); }, std::chrono::milliseconds(500));
-  EXPECT_FALSE(a_failed.load(std::memory_order_acquire)) << "a wall-clock step ended the reconnect window";
-  EXPECT_TRUE(a_call_->PathState(leg).reconnecting);
-  EXPECT_EQ(a_call_->Phase(), LivePairSessionPhase::MediaReady);
-
-  // The timer clock reaches the window's end: the next io tick ends the call — not held back by the step.
-  timer_clock_.Advance(kWindowMs + 1);
-  ASSERT_TRUE(
-      PumpVirtualUntil([&] { return a_failed.load(std::memory_order_acquire); }, std::chrono::milliseconds(200)));
-  EXPECT_EQ(a_fail_code.load(), LiveTransportErr::Dropped);
-  EXPECT_EQ(a_call_->Phase(), LivePairSessionPhase::Idle);
-}
-
-TEST_F(LiveLinkCoordinatorTest, ClearInboundHandlerRejectsLateInbound) {
+TEST_F(LivePairLegsTest, ClearInboundHandlerRejectsLateInbound) {
   const std::string session_id = "call-amp-handler-cleared";
   ByteVector media_key(32, 0x55);
 
@@ -963,7 +630,7 @@ TEST_F(LiveLinkCoordinatorTest, ClearInboundHandlerRejectsLateInbound) {
   EXPECT_FALSE(a_call_->IsLinkActive(leg_id));
 }
 
-TEST_F(LiveLinkCoordinatorTest, ConnectDetachKCycleNoHang) {
+TEST_F(LivePairLegsTest, ConnectDetachKCycleNoHang) {
   constexpr int kCycles = 5;
   const ByteVector media_key(32, 0x42);
 
@@ -1027,7 +694,7 @@ TEST_F(LiveLinkCoordinatorTest, ConnectDetachKCycleNoHang) {
   }
 }
 
-TEST_F(LiveLinkCoordinatorTest, DualDialExactlyOneAdoptEachSide) {
+TEST_F(LivePairLegsTest, DualDialExactlyOneAdoptEachSide) {
   const std::string session_id = "call-dual-dial";
   ByteVector media_key(32, 0x66);
 
@@ -1066,15 +733,15 @@ TEST_F(LiveLinkCoordinatorTest, DualDialExactlyOneAdoptEachSide) {
   // one Connected PeerLink per PeerId; dual call-media opens share that mux (channel glare).
   // Ownership canary ([A027]): TearDown/CloseQuiet under dual open must not UAF.
   std::atomic<bool> a_assoc{false};
-  harness_->mgr_a().EnsureAssociation("b", [&](pp::amp::PeerLinkManager::LinkRoe r) {
+  harness_->runtime_a->EnsureAssociation("b", [&](pp::amp::PeerLinkManager::LinkRoe r) {
     a_assoc.store(static_cast<bool>(r), std::memory_order_release);
   });
   harness_->PumpUntil([&] { return a_assoc.load(std::memory_order_acquire); }, 2000);
   ASSERT_TRUE(a_assoc.load(std::memory_order_acquire));
-  harness_->mgr_b().EnsureAssociation("a", {});
-  harness_->PumpUntil([&] { return harness_->mgr_b().IsConnected("a"); }, 2000);
-  ASSERT_TRUE(harness_->mgr_b().IsConnected("a"));
-  ASSERT_TRUE(harness_->mgr_a().IsConnected("b"));
+  harness_->runtime_b->EnsureAssociation("a", {});
+  harness_->PumpUntil([&] { return harness_->runtime_b->IsConnected("a"); }, 2000);
+  ASSERT_TRUE(harness_->runtime_b->IsConnected("a"));
+  ASSERT_TRUE(harness_->runtime_a->IsConnected("b"));
 
   LivePairConnectParams a_params;
   a_params.peer_key = "b";
@@ -1145,7 +812,7 @@ TEST_F(LiveLinkCoordinatorTest, DualDialExactlyOneAdoptEachSide) {
 }
 
 /** Regression: after inbound wins MediaReady, a late/yielded outbound must not TearDown the bundle. */
-TEST_F(LiveLinkCoordinatorTest, YieldedOutboundFailureKeepsInboundMediaReady) {
+TEST_F(LivePairLegsTest, YieldedOutboundFailureKeepsInboundMediaReady) {
   const std::string session_id = "call-yield-keep-inbound";
   ByteVector media_key(32, 0x71);
 
@@ -1167,14 +834,14 @@ TEST_F(LiveLinkCoordinatorTest, YieldedOutboundFailureKeepsInboundMediaReady) {
   }));
 
   std::atomic<bool> a_assoc{false};
-  harness_->mgr_a().EnsureAssociation("b", [&](pp::amp::PeerLinkManager::LinkRoe r) {
+  harness_->runtime_a->EnsureAssociation("b", [&](pp::amp::PeerLinkManager::LinkRoe r) {
     a_assoc.store(static_cast<bool>(r), std::memory_order_release);
   });
   harness_->PumpUntil([&] { return a_assoc.load(std::memory_order_acquire); }, 2000);
   ASSERT_TRUE(a_assoc.load(std::memory_order_acquire));
-  harness_->mgr_b().EnsureAssociation("a", {});
-  harness_->PumpUntil([&] { return harness_->mgr_b().IsConnected("a"); }, 2000);
-  ASSERT_TRUE(harness_->mgr_b().IsConnected("a"));
+  harness_->runtime_b->EnsureAssociation("a", {});
+  harness_->PumpUntil([&] { return harness_->runtime_b->IsConnected("a"); }, 2000);
+  ASSERT_TRUE(harness_->runtime_b->IsConnected("a"));
 
   LivePairConnectParams a_params;
   a_params.peer_key = "b";
@@ -1224,7 +891,7 @@ TEST_F(LiveLinkCoordinatorTest, YieldedOutboundFailureKeepsInboundMediaReady) {
 // A connect attempt's clean start (DetachSessionUnlessActive) runs on the IO strand, where hellos are admitted: a hello
 // admitted before it ran — the answerer dialing at the same time as the offerer — keeps its bundle, and the call
 // connects on it. Its own call's live bundle is kept whatever phase it is in.
-TEST_F(LiveLinkCoordinatorTest, DetachUnlessActiveKeepsAnAdmittedHello) {
+TEST_F(LivePairLegsTest, DetachUnlessActiveKeepsAnAdmittedHello) {
   const std::string session_id = "call-detach-unless-active";
   ByteVector media_key(32, 0x5a);
   b_call_->SetInboundHandler(AnswerInline([&](LivePairConnectParams& params, LivePairCallbacks&) {
@@ -1235,7 +902,7 @@ TEST_F(LiveLinkCoordinatorTest, DetachUnlessActiveKeepsAnAdmittedHello) {
     params.offerer = false;
   }));
   std::atomic<bool> a_assoc{false};
-  harness_->mgr_a().EnsureAssociation("b", [&](pp::amp::PeerLinkManager::LinkRoe r) {
+  harness_->runtime_a->EnsureAssociation("b", [&](pp::amp::PeerLinkManager::LinkRoe r) {
     a_assoc.store(static_cast<bool>(r), std::memory_order_release);
   });
   harness_->PumpUntil([&] { return a_assoc.load(std::memory_order_acquire); }, 2000);
@@ -1291,19 +958,15 @@ struct AmpTripleMeshHarness {
   pp::amp::MshIdentity alice;
   pp::amp::MshIdentity bob;
   pp::amp::MshIdentity charlie;
-  std::unique_ptr<pp::amp::MeshRuntime> runtime_a;
-  std::unique_ptr<pp::amp::MeshRuntime> runtime_b;
-  std::unique_ptr<pp::amp::MeshRuntime> runtime_c;
+  std::unique_ptr<pp::amp::AmpRuntime> runtime_a;
+  std::unique_ptr<pp::amp::AmpRuntime> runtime_b;
+  std::unique_ptr<pp::amp::AmpRuntime> runtime_c;
   std::string peer_id_a;
   std::string peer_id_b;
   std::string peer_id_c;
   std::string ma_a;
   std::string ma_b;
   std::string ma_c;
-
-  pp::amp::PeerLinkManager& mgr_a() { return runtime_a->Links(); }
-  pp::amp::PeerLinkManager& mgr_b() { return runtime_b->Links(); }
-  pp::amp::PeerLinkManager& mgr_c() { return runtime_c->Links(); }
 
   static pp::Roe<std::unique_ptr<AmpTripleMeshHarness>> Create() {
     auto harness = std::make_unique<AmpTripleMeshHarness>();
@@ -1346,11 +1009,11 @@ struct AmpTripleMeshHarness {
 
     const auto link_config = mesh::test::AmpMeshTestLinkConfig();
     harness->runtime_a =
-        std::make_unique<pp::amp::MeshRuntime>(*harness->ep_a, harness->alice, harness->peer_id_a, link_config);
+        std::make_unique<pp::amp::AmpRuntime>(*harness->ep_a, harness->alice, harness->peer_id_a, link_config);
     harness->runtime_b =
-        std::make_unique<pp::amp::MeshRuntime>(*harness->ep_b, harness->bob, harness->peer_id_b, link_config);
+        std::make_unique<pp::amp::AmpRuntime>(*harness->ep_b, harness->bob, harness->peer_id_b, link_config);
     harness->runtime_c =
-        std::make_unique<pp::amp::MeshRuntime>(*harness->ep_c, harness->charlie, harness->peer_id_c, link_config);
+        std::make_unique<pp::amp::AmpRuntime>(*harness->ep_c, harness->charlie, harness->peer_id_c, link_config);
     harness->runtime_a->Start();
     harness->runtime_b->Start();
     harness->runtime_c->Start();
@@ -1383,20 +1046,23 @@ struct AmpTripleMeshHarness {
   }
 };
 
-TEST(LiveLinkTripleTest, SecondInboundRejectedThenEndAndAccept) {
+TEST(LivePairLegsTripleTest, SecondInboundRejectedThenEndAndAccept) {
   ASSERT_GE(sodium_init(), 0);
   auto created = AmpTripleMeshHarness::Create();
   ASSERT_TRUE(static_cast<bool>(created));
   auto harness = std::move(*created);
 
-  ASSERT_TRUE(static_cast<bool>(harness->mgr_a().RegisterEndpoint("b", harness->ma_b)));
-  ASSERT_TRUE(static_cast<bool>(harness->mgr_b().RegisterEndpoint("a", harness->ma_a)));
-  ASSERT_TRUE(static_cast<bool>(harness->mgr_b().RegisterEndpoint("c", harness->ma_c)));
-  ASSERT_TRUE(static_cast<bool>(harness->mgr_c().RegisterEndpoint("b", harness->ma_b)));
+  ASSERT_TRUE(static_cast<bool>(harness->runtime_a->RegisterEndpoint("b", harness->ma_b)));
+  ASSERT_TRUE(static_cast<bool>(harness->runtime_b->RegisterEndpoint("a", harness->ma_a)));
+  ASSERT_TRUE(static_cast<bool>(harness->runtime_b->RegisterEndpoint("c", harness->ma_c)));
+  ASSERT_TRUE(static_cast<bool>(harness->runtime_c->RegisterEndpoint("b", harness->ma_b)));
 
-  LiveLinkCoordinator a_call(*harness->runtime_a, *harness->clock);
-  LiveLinkCoordinator b_call(*harness->runtime_b, *harness->clock);
-  LiveLinkCoordinator c_call(*harness->runtime_c, *harness->clock);
+  auto legs_a = MakeLegs(*harness->runtime_a, *harness->clock);
+  auto legs_b = MakeLegs(*harness->runtime_b, *harness->clock);
+  auto legs_c = MakeLegs(*harness->runtime_c, *harness->clock);
+  LivePairLegs& a_call = *legs_a;
+  LivePairLegs& b_call = *legs_b;
+  LivePairLegs& c_call = *legs_c;
   a_call.Start();
   b_call.Start();
   c_call.Start();
@@ -1491,17 +1157,86 @@ TEST(LiveLinkTripleTest, SecondInboundRejectedThenEndAndAccept) {
   a_call.Stop();
 }
 
-// B39: a send on the link failing marks it stale (the next attempt dials fresh) — by code.
-TEST(LiveLinkCodesTest, ALinkThatCannotSendIsStale) {
-  using Links = pp::amp::PeerLinkManager;
-  const auto wrap = [](const Links::Err code) {
-    return LiveLinkCoordinator::WrapLinkFailure(Links::Failure::Of(code, "x")).GetCode();
+// The calls read a move's code (CallDirectPath's re-anchor: AlreadyOnLink means the call is on the reached link). A move
+// by kind onto the kind the call rides reaches the link it is on: nothing to move, coded so.
+TEST_F(LivePairLegsTest, AMoveOntoTheLinkTheCallRidesSaysAlreadyOnLink) {
+  const ByteVector media_key(32, 0x2c);
+  std::atomic<bool> b_connected{false};
+  b_call_->SetInboundHandler(AnswerInline([&](LivePairConnectParams& params, LivePairCallbacks& cbs) {
+    params.media_key = media_key;
+    params.frame_context = "frames|pair";
+    params.offerer = false;
+    cbs.on_connected = [&] { b_connected.store(true, std::memory_order_release); };
+  }));
+  LivePairConnectParams params;
+  params.peer_key = "b";
+  params.session_id = "call-move-same-link";
+  params.media_key = media_key;
+  params.frame_context = "frames|pair";
+  params.offerer = true;
+  LinkCompletion leg_done;
+  const LiveLinkId leg = a_call_->StartLink(params, {}, leg_done.Fn(), 5000);
+  ASSERT_TRUE(leg);
+  leg_done.PumpUntilDone(*harness_);
+  ASSERT_TRUE(leg_done.result) << leg_done.result.error().message;
+  harness_->PumpUntil([&] { return b_connected.load(std::memory_order_acquire); });
+  ASSERT_EQ(a_call_->ActiveLinkKind(), LiveLinkKind::Direct);
+
+  std::atomic<bool> moved{false};
+  Roe<void> result = Error("pending");
+  a_call_->MigrateLinkToKind(leg, LiveLinkKind::Direct, [&](Roe<void> r) {
+    result = std::move(r);
+    moved.store(true, std::memory_order_release);
+  });
+  harness_->PumpUntil([&] { return moved.load(std::memory_order_acquire); });
+  ASSERT_TRUE(moved.load(std::memory_order_acquire));
+  ASSERT_FALSE(result);
+  EXPECT_EQ(result.error().code, static_cast<int32_t>(LiveTransportErr::AlreadyOnLink)) << result.error().message;
+  EXPECT_EQ(a_call_->Phase(), LivePairSessionPhase::MediaReady) << "the call stays where it is";
+
+  // No relayed link to the peer: a standby of that kind is refused, and the call is unharmed.
+  std::atomic<bool> added{false};
+  Roe<void> standby = Error("pending");
+  a_call_->AddStandbyLinkOfKind(leg, LiveLinkKind::Relayed, [&](Roe<void> r) {
+    standby = std::move(r);
+    added.store(true, std::memory_order_release);
+  });
+  harness_->PumpUntil([&] { return added.load(std::memory_order_acquire); });
+  ASSERT_TRUE(added.load(std::memory_order_acquire));
+  EXPECT_FALSE(standby);
+  EXPECT_FALSE(a_call_->PathState(leg).standby);
+  EXPECT_EQ(a_call_->Phase(), LivePairSessionPhase::MediaReady);
+
+  // A leg with no live set refuses at once.
+  std::atomic<bool> refused{false};
+  a_call_->MigrateLinkToKind(LiveLinkId{9999}, LiveLinkKind::Relayed,
+                             [&](Roe<void> r) { refused.store(!r, std::memory_order_release); });
+  EXPECT_TRUE(refused.load(std::memory_order_acquire));
+}
+
+// What a live-paths failure reads as at the call (CODED_FAILURE.md): B39's stale link is the paths' LinkGone (the
+// link went under the open: the next attempt dials fresh); the link kinds fold punched into direct.
+TEST(LivePairLegsCodesTest, APathsFailureReadsAsTheCallsCode) {
+  const auto code = [](const mesh::LivePathErr err) {
+    return LivePairLegs::FromPaths(mesh::LivePathFailure::Of(err, "x")).GetCode();
   };
-  EXPECT_EQ(wrap(Links::Err::TransportFailed), LiveTransportErr::StaleLink);
-  EXPECT_EQ(wrap(Links::Err::EndpointNotRegistered), LiveTransportErr::Unreachable);
-  EXPECT_EQ(wrap(Links::Err::ChannelOpenFailed), LiveTransportErr::ChannelFailed);
-  EXPECT_EQ(wrap(Links::Err::DialTimeout), LiveTransportErr::LinkFailed);
-  EXPECT_EQ(wrap(Links::Err::VersionMismatch), LiveTransportErr::Unreachable);
+  EXPECT_EQ(code(mesh::LivePathErr::LinkGone), LiveTransportErr::StaleLink);
+  EXPECT_EQ(code(mesh::LivePathErr::NoAddress), LiveTransportErr::Unreachable);
+  EXPECT_EQ(code(mesh::LivePathErr::Unreachable), LiveTransportErr::Unreachable);
+  EXPECT_EQ(code(mesh::LivePathErr::VersionMismatch), LiveTransportErr::Unreachable);
+  EXPECT_EQ(code(mesh::LivePathErr::Refused), LiveTransportErr::ChannelFailed);
+  EXPECT_EQ(code(mesh::LivePathErr::RefusedNoHandler), LiveTransportErr::ChannelFailed);
+  EXPECT_EQ(code(mesh::LivePathErr::Busy), LiveTransportErr::LinkFailed);
+  EXPECT_EQ(code(mesh::LivePathErr::HandshakeFailed), LiveTransportErr::LinkFailed);
+  EXPECT_EQ(code(mesh::LivePathErr::Timeout), LiveTransportErr::Timeout);
+  EXPECT_EQ(code(mesh::LivePathErr::AlreadyOnLink), LiveTransportErr::AlreadyOnLink);
+  EXPECT_EQ(code(mesh::LivePathErr::Closed), LiveTransportErr::Closed);
+  EXPECT_EQ(code(mesh::LivePathErr::NotStarted), LiveTransportErr::NotStarted);
+  EXPECT_EQ(code(mesh::LivePathErr::PeerRefused), LiveTransportErr::Generic);
+  EXPECT_EQ(LivePairLegs::KindOf(mesh::PeerLinkKind::Direct), LiveLinkKind::Direct);
+  EXPECT_EQ(LivePairLegs::KindOf(mesh::PeerLinkKind::Punched), LiveLinkKind::Direct);
+  EXPECT_EQ(LivePairLegs::KindOf(mesh::PeerLinkKind::Relayed), LiveLinkKind::Relayed);
+  EXPECT_EQ(LivePairLegs::KindOf(mesh::PeerLinkKind::Unknown), LiveLinkKind::Unknown);
 }
 
 } // namespace

@@ -6,6 +6,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include "calls/types/Names.h"
 
 namespace pp::calls {
@@ -32,23 +33,30 @@ void CallMediaPlane::OnMeshStarted() {
   if (!m || !m->IsRunning()) {
     return;
   }
-  call_media_amp_.reset();
-  if (!m->Amp()) {
-    log().warning << "call-media transport unavailable (Amp required)";
+  call_media_.reset();
+  // The call's paths are the mesh's (pp-dude capability-repos CR031 step 8): its live paths on the connectivity's
+  // port, timed on a monotonic clock (the Amp clock follows the wall clock); the legs post and time on Amp's lane.
+  std::optional<pp::amp::AmpGuest> lane = m->AmpGuest();
+  mesh::LivePaths::Options options;
+  options.timer_clock = &MonotonicClock::Process();
+  std::shared_ptr<mesh::LivePaths> paths =
+      connectivity_ && lane ? mesh::LivePaths::Create(*connectivity_, options) : nullptr;
+  if (!paths) {
+    log().warning << "call-media transport unavailable (the mesh's live paths need Amp and a wired connectivity)";
     return;
   }
   auto pump = [m]() { m->Tick(); };
-  // The legs' timers on a monotonic clock: the runtime's amp clock follows the wall clock.
-  call_media_amp_ = std::make_unique<LiveAmpTransport>(m->Amp()->Runtime(), MonotonicClock::Process(), std::move(pump));
-  call_media_amp_->Start();
-  log().info << "call-media transport=amp";
+  call_media_ =
+      std::make_unique<LivePathsTransport>(std::move(paths), *lane, MonotonicClock::Process(), std::move(pump));
+  call_media_->Start();
+  log().info << "call-media transport=live-paths";
 }
 
 ILiveTransport* CallMediaPlane::Transport() {
   if (test_media_transport_) {
     return test_media_transport_;
   }
-  return call_media_amp_.get();
+  return call_media_.get();
 }
 
 void CallMediaPlane::BindTestMediaPath(ILiveTransport* transport) {
@@ -167,7 +175,7 @@ void CallMediaPlane::StopTransport() {
 }
 
 void CallMediaPlane::FinishMeshStop() {
-  call_media_amp_.reset();
+  call_media_.reset();
 }
 
 void CallMediaPlane::DetachRelayClient() {
@@ -183,7 +191,7 @@ void CallMediaPlane::DetachTransport() {
 }
 
 void CallMediaPlane::Clear() {
-  call_media_amp_.reset();
+  call_media_.reset();
   test_media_transport_ = nullptr;
 }
 

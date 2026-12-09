@@ -1,4 +1,4 @@
-#include "live/transport/LiveAmpTransport.h"
+#include "live/transport/LivePathsTransport.h"
 
 #include <chrono>
 #include <future>
@@ -12,33 +12,34 @@ using Clock = std::chrono::steady_clock;
 
 } // namespace
 
-LiveAmpTransport::LiveAmpTransport(pp::amp::MeshRuntime& runtime, const pp::adp::Clock& timer_clock, IoPump io_pump)
-    : coordinator_(runtime, timer_clock), io_pump_(std::move(io_pump)) {}
+LivePathsTransport::LivePathsTransport(std::shared_ptr<mesh::LivePaths> paths, pp::amp::AmpGuest lane,
+                                       const pp::adp::Clock& timer_clock, IoPump io_pump)
+    : legs_(std::move(paths), lane, timer_clock), io_pump_(std::move(io_pump)) {}
 
-LiveAmpTransport::~LiveAmpTransport() {
+LivePathsTransport::~LivePathsTransport() {
   alive_->store(false, std::memory_order_release);
   Stop();
 }
 
-void LiveAmpTransport::Start() {
+void LivePathsTransport::Start() {
   if (started_.exchange(true, std::memory_order_acq_rel)) {
     return;
   }
-  coordinator_.Start();
+  legs_.Start();
 }
 
-void LiveAmpTransport::Stop() {
+void LivePathsTransport::Stop() {
   if (!started_.exchange(false, std::memory_order_acq_rel)) {
     return;
   }
-  coordinator_.Stop();
+  legs_.Stop();
   std::lock_guard lock(mu_);
   active_leg_ = {};
   active_params_ = {};
 }
 
-void LiveAmpTransport::SetInboundHandler(LiveInboundHandler handler) {
-  coordinator_.SetInboundHandler(
+void LivePathsTransport::SetInboundHandler(LiveInboundHandler handler) {
+  legs_.SetInboundHandler(
       [this, alive = alive_, handler = std::move(handler)](LivePairConnectParams params, LiveInboundAnswer answer) {
         {
           std::lock_guard lock(mu_);
@@ -59,37 +60,37 @@ void LiveAmpTransport::SetInboundHandler(LiveInboundHandler handler) {
       });
 }
 
-void LiveAmpTransport::ClearInboundHandler() {
-  coordinator_.ClearInboundHandler();
+void LivePathsTransport::ClearInboundHandler() {
+  legs_.ClearInboundHandler();
 }
 
-LiveLinkId LiveAmpTransport::ActiveLinkId() const {
+LiveLinkId LivePathsTransport::ActiveLinkId() const {
   std::lock_guard lock(mu_);
-  if (active_leg_ && coordinator_.IsLinkActive(active_leg_)) {
+  if (active_leg_ && legs_.IsLinkActive(active_leg_)) {
     return active_leg_;
   }
-  return coordinator_.PrimaryLinkId();
+  return legs_.PrimaryLinkId();
 }
 
-bool LiveAmpTransport::IsActive() const {
-  return coordinator_.IsActive();
+bool LivePathsTransport::IsActive() const {
+  return legs_.IsActive();
 }
 
-LivePairConnectParams LiveAmpTransport::ActiveParams() const {
+LivePairConnectParams LivePathsTransport::ActiveParams() const {
   {
     std::lock_guard lock(mu_);
     if (!active_params_.session_id.empty()) {
       return active_params_;
     }
   }
-  return coordinator_.ActiveParams();
+  return legs_.ActiveParams();
 }
 
-LivePairSessionPhase LiveAmpTransport::Phase() const {
-  return coordinator_.Phase();
+LivePairSessionPhase LivePathsTransport::Phase() const {
+  return legs_.Phase();
 }
 
-void LiveAmpTransport::MigrateTo(const LiveLinkKind kind, std::function<void(Roe<void>)> done) {
+void LivePathsTransport::MigrateTo(const LiveLinkKind kind, std::function<void(Roe<void>)> done) {
   const LiveLinkId leg = ActiveLinkId();
   if (!leg) {
     if (done) {
@@ -97,19 +98,19 @@ void LiveAmpTransport::MigrateTo(const LiveLinkKind kind, std::function<void(Roe
     }
     return;
   }
-  coordinator_.MigrateLinkToKind(leg, kind, std::move(done));
+  legs_.MigrateLinkToKind(leg, kind, std::move(done));
 }
 
-void LiveAmpTransport::SetAutoMigrateToDirect(const bool allow) {
-  coordinator_.SetAutoMigrateToDirect(allow);
+void LivePathsTransport::SetAutoMigrateToDirect(const bool allow) {
+  legs_.SetAutoMigrateToDirect(allow);
 }
 
-LiveLinkKind LiveAmpTransport::StandbyLinkKind() const {
+LiveLinkKind LivePathsTransport::StandbyLinkKind() const {
   const LiveLinkId leg = ActiveLinkId();
-  return leg ? coordinator_.PathState(leg).standby_kind : LiveLinkKind::Unknown;
+  return leg ? legs_.PathState(leg).standby_kind : LiveLinkKind::Unknown;
 }
 
-void LiveAmpTransport::AddStandby(const LiveLinkKind kind, std::function<void(Roe<void>)> done) {
+void LivePathsTransport::AddStandby(const LiveLinkKind kind, std::function<void(Roe<void>)> done) {
   const LiveLinkId leg = ActiveLinkId();
   if (!leg) {
     if (done) {
@@ -117,43 +118,43 @@ void LiveAmpTransport::AddStandby(const LiveLinkKind kind, std::function<void(Ro
     }
     return;
   }
-  coordinator_.AddStandbyLinkOfKind(leg, kind, std::move(done));
+  legs_.AddStandbyLinkOfKind(leg, kind, std::move(done));
 }
 
-std::string LiveAmpTransport::ActiveRemotePeerId() const {
-  return coordinator_.ActiveRemotePeerId();
+std::string LivePathsTransport::ActiveRemotePeerId() const {
+  return legs_.ActiveRemotePeerId();
 }
 
-LiveLinkCounters LiveAmpTransport::ActiveLinkCounters() const {
-  return coordinator_.ActiveLinkCounters();
+LiveLinkCounters LivePathsTransport::ActiveLinkCounters() const {
+  return legs_.ActiveLinkCounters();
 }
 
-LiveLinkKind LiveAmpTransport::ActiveLinkKind() const {
-  return coordinator_.ActiveLinkKind();
+LiveLinkKind LivePathsTransport::ActiveLinkKind() const {
+  return legs_.ActiveLinkKind();
 }
 
-void LiveAmpTransport::Detach(const std::string& session_id) {
-  coordinator_.DetachSession(session_id);
+void LivePathsTransport::Detach(const std::string& session_id) {
+  legs_.DetachSession(session_id);
   ForgetSession(session_id);
 }
 
-void LiveAmpTransport::DetachUnlessActive(const std::string& session_id) {
-  // The bundle's phase is read on the IO strand, where a peer's hello is admitted (LiveLinkCoordinator).
-  coordinator_.DetachSessionUnlessActive(session_id);
+void LivePathsTransport::DetachUnlessActive(const std::string& session_id) {
+  // The leg's phase is read under the lock a peer's hello is admitted under (LivePairLegs).
+  legs_.DetachSessionUnlessActive(session_id);
 }
 
-void LiveAmpTransport::DetachAll() {
-  coordinator_.DetachAll();
+void LivePathsTransport::DetachAll() {
+  legs_.DetachAll();
   std::lock_guard lock(mu_);
   active_leg_ = {};
 }
 
-void LiveAmpTransport::HangUp(const std::string& session_id) {
-  coordinator_.HangUpSession(session_id);
+void LivePathsTransport::HangUp(const std::string& session_id) {
+  legs_.HangUpSession(session_id);
   ForgetSession(session_id);
 }
 
-void LiveAmpTransport::ForgetSession(const std::string& session_id) {
+void LivePathsTransport::ForgetSession(const std::string& session_id) {
   if (session_id.empty()) {
     return;
   }
@@ -163,8 +164,8 @@ void LiveAmpTransport::ForgetSession(const std::string& session_id) {
   }
 }
 
-void LiveAmpTransport::ConnectAsync(const LivePairConnectParams& params, LivePairCallbacks callbacks,
-                                    std::function<void(LiveTransportRoe)> on_done, int timeout_ms) {
+void LivePathsTransport::ConnectAsync(const LivePairConnectParams& params, LivePairCallbacks callbacks,
+                                      std::function<void(LiveTransportRoe)> on_done, int timeout_ms) {
   if (!started_.load(std::memory_order_acquire)) {
     if (on_done) {
       on_done(LiveTransportFailure::Of(LiveTransportErr::NotStarted, "amp call-media transport not started"));
@@ -187,12 +188,12 @@ void LiveAmpTransport::ConnectAsync(const LivePairConnectParams& params, LivePai
     active_params_ = params;
   }
 
-  const LiveLinkId leg_id = coordinator_.StartLink(
+  const LiveLinkId leg_id = legs_.StartLink(
       params, std::move(callbacks),
       [this, on_done = std::move(on_done)](LiveTransportRoe result) mutable {
         if (result) {
           std::lock_guard lock(mu_);
-          active_leg_ = coordinator_.PrimaryLinkId();
+          active_leg_ = legs_.PrimaryLinkId();
         }
         if (on_done) {
           on_done(std::move(result));
@@ -205,8 +206,8 @@ void LiveAmpTransport::ConnectAsync(const LivePairConnectParams& params, LivePai
   }
 }
 
-LiveTransportRoe LiveAmpTransport::Connect(const LivePairConnectParams& params, LivePairCallbacks callbacks,
-                                           int timeout_ms) {
+LiveTransportRoe LivePathsTransport::Connect(const LivePairConnectParams& params, LivePairCallbacks callbacks,
+                                             int timeout_ms) {
   auto result_promise = std::make_shared<std::promise<LiveTransportRoe>>();
   auto result_future = result_promise->get_future();
   auto settled = std::make_shared<std::atomic<bool>>(false);
@@ -250,22 +251,22 @@ LiveTransportRoe LiveAmpTransport::Connect(const LivePairConnectParams& params, 
   return result_future.get();
 }
 
-Roe<void> LiveAmpTransport::SendAudio(const std::vector<uint8_t>& opus_payload, const uint32_t seq,
-                                      const uint8_t mark) {
+Roe<void> LivePathsTransport::SendAudio(const std::vector<uint8_t>& opus_payload, const uint32_t seq,
+                                        const uint8_t mark) {
   const LiveLinkId id = ActiveLinkId();
   if (!id) {
     return Error("amp call-media: no active leg");
   }
-  return coordinator_.SendAudio(id, opus_payload, seq, mark);
+  return legs_.SendAudio(id, opus_payload, seq, mark);
 }
 
-Roe<void> LiveAmpTransport::SendMedia(const uint8_t channel, const std::vector<uint8_t>& payload, const uint32_t seq,
-                                      const uint8_t mark, const uint64_t instance, const uint32_t capture_ts) {
+Roe<void> LivePathsTransport::SendMedia(const uint8_t channel, const std::vector<uint8_t>& payload, const uint32_t seq,
+                                        const uint8_t mark, const uint64_t instance, const uint32_t capture_ts) {
   const LiveLinkId id = ActiveLinkId();
   if (!id) {
     return Error("amp call-media: no active leg");
   }
-  return coordinator_.SendMedia(id, channel, payload, seq, mark, instance, capture_ts);
+  return legs_.SendMedia(id, channel, payload, seq, mark, instance, capture_ts);
 }
 
 } // namespace pp::live
