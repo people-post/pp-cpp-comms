@@ -432,8 +432,7 @@ struct LiveLinkCoordinator::Impl : std::enable_shared_from_this<Impl> {
 
   bool PeerLinkMissing(const Bundle& bundle) const { return PathLinkMissing(bundle, bundle.active); }
 
-  void DropPathRole(const Bundle& bundle, Path& path, const LiveChannelRole role) {
-    pp::amp::PeerLink* link = ResolvePathLink(bundle, path);
+  void DropPathRole(const Bundle& /*bundle*/, Path& path, const LiveChannelRole role) {
     std::shared_ptr<pp::amp::ChannelSession>* slot = nullptr;
     switch (role) {
       case LiveChannelRole::OutboundControl:
@@ -450,7 +449,7 @@ struct LiveLinkCoordinator::Impl : std::enable_shared_from_this<Impl> {
     if (*slot) {
       UnindexChannel((*slot)->ChannelId());
     }
-    mesh::CloseQuietSlot(*slot, link);
+    mesh::CloseQuietSlot(*slot);
   }
 
   void DropRole(Bundle& bundle, const LiveChannelRole role) { DropPathRole(bundle, bundle.active, role); }

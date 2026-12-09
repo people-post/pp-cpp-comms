@@ -1,6 +1,7 @@
 # pp-cpp-comms (people-post; pp-dude projects/capability-repos CR030): the comms modules — content, delivery, pricing,
-# conversation, account, messaging, media, live, calls — on pp-cpp-core. An app builds them through
-# cmake/PpComms.cmake; this root builds them on their own, with their tests, for this repo's CI:
+# conversation, account, messaging, media, live, calls — on pp-cpp-core, the mesh and Amp. An app builds them through
+# cmake/PpComms.cmake; this root builds them on their own, with their tests, for this repo's CI (the mesh and Amp added
+# by cmake/PpCommsMesh.cmake, since pp-cpp-core v3.0.0 adds neither):
 #
 #   cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 #   cmake --build build -j
@@ -60,6 +61,7 @@ include(PpPins)
 include(PpCore) # pp-cpp-core at its pin: its cmake/ joins the module path
 include(PpComms)
 set(PP_CAPABILITY_ORDER_EXTRA ${PP_COMMS_MODULES})
+set(PP_CAPABILITIES_APP_MODULES PpCommsMesh) # pp-cpp-amp and pp-cpp-mesh, which core v3 no longer adds
 include(PpCapabilitiesRoot) # pp-cpp-core's: the build's settings, the dependencies, core's folders
 
 set(_pp_modules "")
