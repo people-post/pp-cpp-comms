@@ -14,3 +14,8 @@ app's projects, and the ones still shared with it, stay in [pp-dude's projects](
 | [audio-resilience](audio-resilience/) | The class of OS and hardware audio failures, against five invariants |
 
 The calls' architecture: [docs/architecture/CALLS.md](../architecture/CALLS.md).
+
+What the user sees of a call (the ring on screen, the call screen and its modes, the spotlight, the phone's own call
+screens) is the app's: pp-dude's [docs/architecture/CALLS.md](https://github.com/people-post/pp-dude/blob/main/docs/architecture/CALLS.md)
+and its [call-screen project](https://github.com/people-post/pp-dude/blob/main/projects/call-screen/README.md), where V018, V031,
+V059 and V064 moved (2026-12-09, capability-repos CR025).
