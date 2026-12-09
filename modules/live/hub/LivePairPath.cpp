@@ -253,8 +253,8 @@ void LivePairPath::OpenBundle(const uint64_t seq, const int attempt) {
 }
 
 void LivePairPath::ArmWatchdog(const uint64_t seq, const int attempt) {
-  // CallMediaLeg TickDeadlines may not fire while OpenChannel / dial is stuck on a nested
-  // MeshRuntime::Pump (dogfood 19f845 / 612b). B42: the watchdog fails only this attempt — it
+  // The leg's connect deadline (LivePairLegs) may not fire while an open / dial is stuck on a nested
+  // AmpRuntime::Pump (dogfood 19f845 / 612b). B42: the watchdog fails only this attempt — it
   // goes through the normal failure path, so remaining attempts still run.
   connect_outbox_.Cancel(watchdog_timer_id_);
   watchdog_timer_id_ = connect_outbox_.After(std::chrono::milliseconds(attempt_timeout_ms_ + 1000),

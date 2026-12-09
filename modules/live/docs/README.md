@@ -28,6 +28,20 @@ the direct leg's vocabulary (`LivePairSessionTypes`), its pure decisions (`LiveP
 glare; `LiveBundleLogic`: hello, close, failover) and its control channel's messages (`LiveControlCodec`).
 Calls' session drives them; pp-call-probe links them too.
 
+Since pp-cpp-comms v0.3.0 (pp-dude capability-repos CR031 step 8, NETWORK_LAYERS § *Decided at step 8: a call's paths
+belong to the mesh*) a 1:1 call's paths are the mesh's: pp-cpp-mesh v11.4's live paths (`mesh::LivePaths`, one path set
+per call) own the mechanics `LiveLinkCoordinator` held — opening control and media on a reached link, make-before-break
+migration, heartbeats and silence, failover to the standby, falling back, quiet rebind (relay-only held there too), the
+reconnect window, de-dupe across paths — and `LiveLinkCoordinator` is gone. What stays here is the call:
+`transport/LivePairLegs` runs a leg per call on a path set — its session on the set's control channel (`hello` /
+`hello_ack`, the dual-dial glare between this end's set and the peer's, busy, PB-018, a fresh hello replacing a
+reconnecting leg, `bye`), its media key (seal, open, the send guard), the connect deadline, and the calls' path choices
+as `LivePathSpec`s (a move or standby onto a link of a kind; the automatic upgrade on or off; the reconnect window's
+length). `transport/LivePathsTransport` (was `LiveAmpTransport`) puts it behind `ILiveTransport`; calls'
+`CallMediaPlane` builds it from the connectivity's live paths and the mesh's Amp guest view. `LiveBundleLogic` keeps the
+session's decisions, `LiveControlCodec` the session's messages; the path messages and decisions are the mesh's
+(`mesh/live/LivePathMessages.h`, `LivePathLogic.h`), the same bytes on the wire.
+
 Step 4c brought the pure session logic from calls, to `lib/live`: the media seat, the exclusive lock on the devices'
 media with its epoch and attach ticket (`LiveMediaClaim`, V036); this device's mobility class and the pair's path policy
 (`LiveMobility`, `LivePathPolicy`, `LivePathMobility`, k6); adaptation to the leg's health (`LiveAdaptation`, which
@@ -126,8 +140,8 @@ link from `PeerReachCoordinator`, then the bundle opened on it, a watchdog per a
 give-up — with the Diag channel's connect lines (`LiveConnectDiag`, moved with it), and its receive side on the
 transport's I/O (`Receive`, reading only the atomics of its `ReceiveGate`: open, the bound stream, the next bind ask,
 whether the relay seat carries the media); since S5b it is part of the pair path, `LivePairPath` (below). The pieces of
-a pair are: the bundle, its failover and its io-lane lock, `domain/transport` (`LiveAmpTransport`,
-`LiveLinkCoordinator`); the glare and the session phases, `lib/live` (`LivePairSessionLogic`); the connect sequence,
+a pair are: the call's session on the mesh's live paths, `transport/` (`LivePathsTransport`, `LivePairLegs`; the paths'
+failover is the mesh's); the glare and the session phases, `lib/live` (`LivePairSessionLogic`); the connect sequence,
 the Diag lines and the receive side, `feature/live` (`LivePairPath`, `LiveConnectDiag`); an inbound hello's
 answer-once holder, `feature/live` (`LiveInboundReply`); the doorway that parks inbound hellos until their key
 (`LiveDoorway`, LiveDevice's). Its tests: `live_pair_path_test` (the sequence, the Diag lines, the receive side with an

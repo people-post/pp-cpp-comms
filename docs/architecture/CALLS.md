@@ -37,7 +37,7 @@ What the device shows about calls is a **projection of its calls** ([`LiveCalls`
 | **LivePairPath** | The outbound 1:1 bundle: per attempt reach a link then open the bundle; watchdog (B42), 5 retries, fresh-link feedback (B39) |
 | **LiveDoorway** | Device level (V056; live's, held by `LiveDevice`): owns the call-media transport's inbound handler — a hello is an event on the calls owner, parked until its epoch key is available, then handed to the call's 1:1 path (`LiveInboundPorts::on_accepted`) |
 | **PeerReachCoordinator** | Call-agnostic link establishment to one peer (dial → circuit → punch, seed park); `Reach` / `Await` modes |
-| **ILiveTransport** | 1:1 `/pp/realtime/1.0.0` — Amp `LiveAmpTransport` / `LiveLinkCoordinator` ([A020](https://github.com/people-post/pp-dude/blob/main/projects/adp/DECISIONS.md#a020--single-transport-entry-per-protocol) / D10) |
+| **ILiveTransport** | 1:1 `/pp/realtime/1.0.0` — `LivePathsTransport` / `LivePairLegs` on the mesh's live paths (pp-dude capability-repos CR031 step 8; [A020](https://github.com/people-post/pp-dude/blob/main/projects/adp/DECISIONS.md#a020--single-transport-entry-per-protocol) / D10) |
 | **ConversationsHub** | N025 listen + mDNS as **call-driven** commands (`WantEphemeralListen`), not tick side effects |
 
 The projection, per call (first match wins for a Calling / Joined call):
@@ -188,7 +188,7 @@ flowchart TB
     Topo[CallHopPath]
   end
   subgraph domain [domain/transport, live's]
-    Amp[LiveAmpTransport / LegCoordinator]
+    Amp[LivePathsTransport / LivePairLegs]
   end
   subgraph lib [lib/calls, lib/media]
     Live[LiveCalls]
@@ -217,7 +217,7 @@ flowchart TB
 
 ## Call media paths (1:1 — call-path-resilience)
 
-A 1:1 call's media rides a **path**: control + media channels bound on one link to the peer, either direct (ADP, dialed or punched) or relayed (a nested link over a circuit carrier). The call keeps a small **path set** and moves between paths without restarting — `LiveLinkCoordinator` (feature/call_media) owns it; `CallDirectPath` (feature/calls) decides when to ask. Wire: [AMP-CHANNEL.md § Path migration / § Path liveness and failover / § Ending a call](https://github.com/people-post/pp-dude/blob/main/docs/contracts/AMP-CHANNEL.md#path-migration-make-before-break--call-path-resilience-k3). Decisions: [projects/call-path-resilience/DECISIONS.md](../projects/call-path-resilience/DECISIONS.md).
+A 1:1 call's media rides a **path**: control + media channels bound on one link to the peer, either direct (ADP, dialed or punched) or relayed (a nested link over a circuit carrier). The call keeps a small **path set** and moves between paths without restarting — the mesh's live paths (`mesh::LivePaths`, pp-cpp-mesh v11.4; pp-dude capability-repos CR031 step 8) own it, live's `LivePairLegs` holds the call's session on it, and `CallDirectPath` (calls) decides when to ask (a move or a standby by link kind, the upgrade on or off). Wire: [AMP-CHANNEL.md § Path migration / § Path liveness and failover / § Ending a call](https://github.com/people-post/pp-dude/blob/main/docs/contracts/AMP-CHANNEL.md#path-migration-make-before-break--call-path-resilience-k3). Decisions: [projects/call-path-resilience/DECISIONS.md](../projects/call-path-resilience/DECISIONS.md).
 
 | Path | Meaning |
 |------|---------|
@@ -510,7 +510,7 @@ hold nothing about a peer.
 
 | Class | Lines | Job | Per peer |
 |-------|------:|-----|----------|
-| `LiveAmpTransport`, `LiveLinkCoordinator` | 350, 2904 | The pair's Amp bundles, failover, frame crypto (io lane, own lock) | a bundle per session, with its remote PeerId and receive seqs |
+| `LivePathsTransport`, `LivePairLegs` | 357, 1547 | The pair's session on the mesh's live paths: hello, glare, busy, bye, frame crypto, the connect deadline (own lock, after the lane's); the paths' failover is the mesh's | a leg per session, with its remote PeerId and path set |
 | `PeerReachCoordinator`, the `media_relay` client (`AttachToMediaRelayAsync`) | pp-cpp-mesh | Reach a peer or a relay; the relay session | none |
 
 ### Where each peer's state lives
@@ -561,7 +561,7 @@ Today's classes measured against [COMPONENTS.md](https://github.com/people-post/
 |---------|-------|-------|--------|
 | Session rows, invites, participants | `lib/calls` | `ICallSessionStore` (written only by the session workflow) over `ICallSessionReader` (what every other part holds), `CallTypes`, `CallSessionLogic`; what a call's rows say and a peer's roster applied to them in **`CallSessionQueries`** (`call_queries::*`, `ApplyCallRosterToStore`) | Unchanged |
 | Control encode/decode | `lib/calls` | `CallControlCodec` | Unchanged |
-| 1:1 media legs on the mesh | live's `domain/transport` + `lib/live` | `LiveAmpTransport`, `LiveLinkCoordinator` (bundles, failover, frame crypto); the leg's vocabulary and pure decisions (`LivePairSessionTypes`, `LivePairSessionLogic`, `LiveBundleLogic`) and its control channel's messages (`LiveControlCodec`) | Moved from calls (CR029 move 4b): the live session calls and broadcast share |
+| 1:1 media legs on the mesh | live's `transport/` + `lib/live` | `LivePathsTransport`, `LivePairLegs` (the call's session and frame crypto on the mesh's live paths, CR031 step 8; LiveLinkCoordinator's bundles and failover moved to the mesh); the leg's vocabulary and pure decisions (`LivePairSessionTypes`, `LivePairSessionLogic`, `LiveBundleLogic`) and its control channel's messages (`LiveControlCodec`) | Moved from calls (CR029 move 4b): the live session calls and broadcast share |
 | PC / Opus / H264 / SDL | `lib/media` | `MediaEngine` | libp2p/SFU packet transport only |
 | Adaptation policy | `lib/live` (live) | `LiveAdaptation`, `LiveTopology` (the engine applies `MediaTargets`) | Moved from `lib/media` (CR023 step 2), then to live (CR029 move 4c) |
 | Call stack ownership (phase assembly + media plane) | `feature/calls` | **`CallStack`** + **`CallMediaPlane`** | Stack owns stores / the device (`CallDevice`) and the session manager over it / the read side (`CallReads`) and phase-orders the plane; plane owns the call_media Amp transport and builds the 1:1 path's deps and the topology's relay deps (the device owns the seat; each call's `CallMedia` its paths) ([V040](../projects/p2p-av-calls/DECISIONS.md#v040--callmediaplane--callstack-ownership-collapse)); dial registry / circuit reach / parking are the hub's shared `MeshConnectivity` and the media_relay client its `MeshMediaRelay`, both borrowed ([L015](../projects/media-client-layers/DECISIONS.md#l015--a-neutral-meshmediaplane-in-libmesh-owned-by-the-product-hub-lent-to-calls-and-broadcast)); `CallsParticipant` (`feature/product`) owns the stack and drives it from the hub's lifecycle; `CallUiBackend` binds the stack |
@@ -897,7 +897,7 @@ is live until the hop attaches (`LiveCalls::NoteDirectHandedToHop`).
 | `modules/live/LiveKeyRing.*` | One hop attach's epoch keys: which seals (a minted one once the others hold it), which open (V068) |
 | `modules/calls/CallParticipantLiveness.*` | V067's rule, pure: which frames are fresh (`PublisherFrameFreshness`), who is reconnecting / gone (`ParticipantLivenessWatch`) |
 | `modules/calls/hub/CallDirectPath.*` | Amp 1:1 media — key defer, dial/retry, connect-fail; embeds `CallDirectArmingPorts` / `CallDirectSeatPorts` (V048); its connect sequence and receive side are live's `LivePairPath` (`modules/live/hub/`, aliased `LivePairPath` until S5's rename); the offerer's key resend answers the pair leg's `KeyNeeded` (live-sessions S5) |
-| `modules/live/transport/LiveAmpTransport.*` | Amp call-media transport (`pp_domain_transport`: pp-browser's realtime protocol, a client of the mesh) |
+| `modules/live/transport/LivePathsTransport.*`, `LivePairLegs.*` | The call-media transport (`pp_live_transport`: the realtime protocol's session on the mesh's live paths, a client of the mesh) |
 | `modules/calls/CallMediaFrameContext.h` | The seal contexts of a call's [media frames](https://github.com/people-post/pp-dude/blob/main/docs/contracts/WIRE_SCHEMAS.md#media-frames): 1:1 (`CallMediaPairContext`, which calls pass in the pair's connect params and the doorway's answer) and through a hop (`CallMediaSfuContext`, which calls pass to live's relay seat channel); live spells neither (live-sessions S5c) |
 | `modules/calls/hub/CallHopPath.*` | Hop planner façade; embeds `CallHopArmingPorts` / `CallHopPathSeatPorts`; projects into owned Workflow (V046/V048) |
 | `modules/calls/hub/CallHopPathHostPorts.h` | CallDevice→Topology HostPorts (V046); Topology projects migrate subset to Workflow |
