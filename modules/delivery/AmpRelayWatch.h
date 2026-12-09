@@ -47,7 +47,7 @@ public:
     /** The relay refused the watch with this answer. On the worker. */
     std::function<void(const RelayAnswer& answer)> on_refused;
     WorkerPost post_worker;
-    /** Timers (MeshRuntime::PostAfter): the back-off and the silence check. Required. */
+    /** Timers (AmpRuntime::PostAfter): the back-off and the silence check. Required. */
     IoAfter post_after;
     /** Monotonic ms: when a frame was last heard. None: the steady clock. */
     std::function<int64_t()> now_ms;

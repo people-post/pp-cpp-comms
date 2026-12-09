@@ -12,7 +12,7 @@ with their history ([capability-repos CR030](https://github.com/people-post/pp-d
 | `conversation` | the thread model and its store ports, groups' membership and its workflows | pricing |
 | `account` | the account locker, contact refresh, card exchange, people search | delivery |
 | `media` | devices, hardware codecs and the media engine | core's base |
-| `live` | the live plane's media session calls and broadcast share: its legs on the mesh, the live-session engine | media |
+| `live` | the live plane's media session calls and broadcast share: a call's session on the mesh's live paths, the live-session engine | media |
 | `messaging` | chat: the inbox, attachments, history, voice messages, the conversations hub | conversation, account, media |
 | `calls` | 1:1 and group calls: vocabulary, stores, the call stack | conversation, live |
 
@@ -33,6 +33,10 @@ Add this repo at a tag to the app's pins, its `cmake/` to the module path after 
 include(PpComms)
 pp_comms_add_modules(messaging calls) # each with the modules below it
 ```
+
+The modules on the mesh (delivery, live, messaging, calls) link pp-cpp-mesh and pp-cpp-amp, which pp-cpp-core no longer
+adds (v3.0.0): the app adds them first, as `cmake/PpCppAmp.cmake` and `cmake/PpCppMesh.cmake` do (pp-node's files,
+kept identical here; this repo's own root loads them through `cmake/PpCommsMesh.cmake`).
 
 The modules' own tests stay off in an app's build (`PP_COMMS_TESTS`); their `testing/` kits build with the app's tests.
 

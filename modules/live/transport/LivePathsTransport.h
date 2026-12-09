@@ -1,8 +1,10 @@
 #pragma once
 
-#include "amp/link/MeshRuntime.h"
-#include "live/transport/LiveLinkCoordinator.h"
+#include "amp/L1/Clock.h"
+#include "amp/link/AmpGuest.h"
+#include "live/transport/LivePairLegs.h"
 #include "live/types/ILiveTransport.h"
+#include "mesh/live/LivePaths.h"
 
 #include <atomic>
 #include <functional>
@@ -13,19 +15,24 @@
 namespace pp::live {
 
 /**
- * Amp call-media transport over LiveLinkCoordinator ([A020]/ [A021]).
- * Prefer ConnectAsync — MeshHost MeshPump drives Amp; sync Connect is for tests/harnesses.
+ * The 1:1 call-media transport ([A020] / [A021]) on the mesh's live paths: the device's legs (LivePairLegs) behind
+ * ILiveTransport, with the call the device shows (the active leg). pp-dude capability-repos CR031 step 8.
+ * Prefer ConnectAsync — the mesh's driver drives Amp; sync Connect is for tests/harnesses.
  */
-class LiveAmpTransport : public ILiveTransport {
+class LivePathsTransport : public ILiveTransport {
 public:
   using IoPump = std::function<void()>;
 
-  /** `timer_clock`: the legs' timers (LiveLinkCoordinator) — MonotonicClock::Process() in the product. */
-  LiveAmpTransport(pp::amp::MeshRuntime& runtime, const pp::adp::Clock& timer_clock, IoPump io_pump);
-  ~LiveAmpTransport() override;
+  /**
+   * On `paths` and `lane` (LivePairLegs): the product's from the mesh's connectivity (`mesh::LivePaths::Create`) and
+   * `MeshHost::AmpGuest()`; `timer_clock` the legs' timers — MonotonicClock::Process() in the product.
+   */
+  LivePathsTransport(std::shared_ptr<mesh::LivePaths> paths, pp::amp::AmpGuest lane, const pp::adp::Clock& timer_clock,
+                     IoPump io_pump);
+  ~LivePathsTransport() override;
 
-  LiveAmpTransport(const LiveAmpTransport&) = delete;
-  LiveAmpTransport& operator=(const LiveAmpTransport&) = delete;
+  LivePathsTransport(const LivePathsTransport&) = delete;
+  LivePathsTransport& operator=(const LivePathsTransport&) = delete;
 
   void Start() override;
   void Stop() override;
@@ -58,14 +65,14 @@ public:
   Roe<void> SendMedia(uint8_t channel, const std::vector<uint8_t>& payload, uint32_t seq, uint8_t mark = 0,
                       uint64_t instance = 0, uint32_t capture_ts = 0) override;
 
-  LiveLinkCoordinator& Coordinator() { return coordinator_; }
+  LivePairLegs& Legs() { return legs_; }
 
 private:
   LiveLinkId ActiveLinkId() const;
   /** `session_id` is gone: drop the leg it left, unless the transport already serves another call. */
   void ForgetSession(const std::string& session_id);
 
-  LiveLinkCoordinator coordinator_;
+  LivePairLegs legs_;
   IoPump io_pump_;
   mutable std::mutex mu_;
   LiveLinkId active_leg_{};

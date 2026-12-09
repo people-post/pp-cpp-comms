@@ -13,7 +13,7 @@
 #include "calls/hub/CallDirectPathQueries.h"
 #include "calls/hub/CallHopPath.h"
 #include "calls/hub/CallHopRelayDeps.h"
-#include "live/transport/LiveAmpTransport.h"
+#include "live/transport/LivePathsTransport.h"
 #include "live/types/ILiveTransport.h"
 #include "mesh/host/MeshHost.h"
 #include "mesh/types/MeshHopTypes.h"
@@ -65,9 +65,9 @@ public:
     media_relay_ = media_relay;
   }
 
-  /** Mesh up: create / start the Amp call-media transport. */
+  /** Mesh up: create / start the call-media transport on the mesh's live paths. */
   void OnMeshStarted();
-  /** Test / harness: use this transport instead of Amp call-media (not owned). */
+  /** Test / harness: use this transport instead of the live paths' (not owned). */
   void BindTestMediaPath(ILiveTransport* transport);
   /** What the 1:1 path runs on (transport, dial, reach, seed hooks); not usable without a transport. */
   CallDirectPathDeps DirectPathDeps();
@@ -94,7 +94,7 @@ private:
   CallMediaPlaneDeps deps_;
   mesh::MeshConnectivity* connectivity_ = nullptr;
   mesh::MeshMediaRelay* media_relay_ = nullptr;
-  std::unique_ptr<LiveAmpTransport> call_media_amp_;
+  std::unique_ptr<LivePathsTransport> call_media_;
   ILiveTransport* test_media_transport_ = nullptr;
 };
 

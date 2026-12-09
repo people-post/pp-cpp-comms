@@ -54,6 +54,14 @@ struct LivePairConnectParams {
    */
   std::string frame_context;
   bool offerer = true;
+  /**
+   * This end's pair policy is relay only (projects/privacy T1, LivePathPolicy::relay_only): every path the leg's set
+   * takes is relayed — its open, moves, standbys, quiet rebinds, no automatic upgrade, a peer's move onto a direct link
+   * refused (the mesh's live paths hold it; pp-dude capability-repos CR031 step 8, NETWORK_LAYERS § Decided at step 8,
+   * point 3). An outbound leg's connect params say it; an inbound leg's answer does (LiveInboundPorts::relay_only),
+   * whatever reach the peer dialed with.
+   */
+  bool relay_only = false;
 };
 
 /** Kind of mesh link the active call-media channels are bound on (path label truth). */

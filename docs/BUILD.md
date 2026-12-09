@@ -32,7 +32,11 @@ The libraries it builds on are pinned in [`cmake/PpPins.cmake`](../cmake/PpPins.
 `-D<PREFIX>_GIT_TAG=…` overrides one tag, `-D<PREFIX>_SOURCE_DIR=…` builds one library from a checkout, and
 `-DPP_SIBLINGS_DIR=..` builds every one from checkouts beside this one. `cmake/CompilerCache.cmake`,
 `HostCores.cmake` and `PpFetchPin.cmake` are copies of pp-cpp-core's at its pin (the root loads them before fetching
-it); `scripts/check/check_core_cmake_copies.sh` keeps them so.
+it); `scripts/check/check_core_cmake_copies.sh` keeps them so. pp-cpp-core adds neither pp-cpp-amp nor pp-cpp-mesh since
+v3.0.0: `cmake/PpCommsMesh.cmake` adds them for the modules on the mesh (delivery, live, messaging, calls), through
+`cmake/PpCppAmp.cmake` and `cmake/PpCppMesh.cmake`, which are pp-node's files byte for byte (an app whose module path
+holds both repos' `cmake/`, as pp-dude's does, loads the same file either way);
+`scripts/check/check_node_cmake_copies.sh` keeps them so, against the pp-node commit it names.
 
 ## Checks
 
@@ -46,3 +50,5 @@ CI's lint job runs, and each can run locally:
 | `scripts/check/check_owner_runners.sh` | only a hub's runner posts, schedules or waits |
 | `scripts/check/check_format.sh` | clang-format 23.1.5 (`pip install clang-format==23.1.5`; `--fix` formats) |
 | `scripts/check/check_private_infra.sh` | no private relay deployment detail (a public repository) |
+| `scripts/check/check_core_cmake_copies.sh` | the CMake modules a root loads before fetching pp-cpp-core are core's at its pin |
+| `scripts/check/check_node_cmake_copies.sh` | `cmake/PpCppAmp.cmake` and `cmake/PpCppMesh.cmake` are pp-node's |

@@ -110,7 +110,7 @@ inline LiveInboundHandler AnswerInline(std::function<void(LivePairConnectParams&
 
 /**
  * Single product entry for 1:1 call-media transport ([A020]).
- * Amp: LiveAmpTransport → LiveLinkCoordinator.
+ * The mesh's live paths: LivePathsTransport → LivePairLegs (pp-dude capability-repos CR031 step 8).
  */
 class ILiveTransport {
 public:

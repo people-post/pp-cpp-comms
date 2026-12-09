@@ -9,6 +9,7 @@
 
 #include <cstdio>
 #include <memory>
+#include <optional>
 
 namespace pp::messaging {
 namespace {
@@ -27,17 +28,24 @@ BriefRelayHealth MapBriefHealth(MeshDeliveryOrchestrator::BriefRelayHealthState 
 
 } // namespace
 
+// The status bar runs inside SDL's event watch (a live resize), where waiting for the io lock can deadlock against the
+// pump posting to the UI (#816): everything here reads what is published, never under that lock. The host methods
+// (pp-dude capability-repos CR031 step 8) where one reads so: Serving(), AmpGuest()'s DatagramStats(). The relays'
+// figures, the parked relays and the reachability snapshot still come through the mesh's pointers: the one host method
+// with them, OperatorSnapshot(), counts the links under the io lock (AmpRuntime::CountLinks), so it may wait on the lane.
+
 mesh::RelayRuntimeStats CollectRelayRuntimeStats(mesh::MeshHost* mesh) {
   mesh::RelayRuntimeStats stats;
   if (!mesh) {
     return stats;
   }
+  const mesh::MeshServing serving = mesh->Serving();
+  stats.circuit_serving = serving.circuit_relay;
+  stats.media_serving = serving.media_relay;
   if (mesh::CircuitRelayServer* amp_circuit = mesh->AmpCircuitServer()) {
-    stats.circuit_serving = amp_circuit->IsStarted() && amp_circuit->ServeInbound();
     stats.circuit = amp_circuit->RuntimeStats();
   }
   if (mesh::MediaRelayServer* amp_media = mesh->AmpMediaRelayServer()) {
-    stats.media_serving = amp_media->IsStarted() && amp_media->ServeInbound();
     stats.media = amp_media->RuntimeStats();
   }
   return stats;
@@ -80,15 +88,14 @@ MeshTrafficRates MeshTrafficSampler::Sample(const MeshTrafficTotals& now) {
 MeshTrafficTotals CollectMeshTrafficTotals(mesh::MeshHost* mesh, const size_t links) {
   MeshTrafficTotals totals;
   totals.at = std::chrono::steady_clock::now();
-  if (!mesh || !mesh->IsRunning() || !mesh->Amp()) {
+  const std::optional<pp::amp::AmpGuest> amp = mesh && mesh->IsRunning() ? mesh->AmpGuest() : std::nullopt;
+  if (!amp) {
     return totals;
   }
-  auto& runtime = mesh->Amp()->Runtime();
   totals.available = true;
-  // The count the io lane published, not a read under the io lock: this runs inside SDL's event watch during a live
-  // resize, where waiting for that lock can deadlock against the pump posting to the UI (#816).
+  // The count the io lane published, not a read under the io lock (#816: see above).
   totals.links = links;
-  const pp::adp::EndpointStats traffic = runtime.GetEndpoint().Stats();
+  const pp::adp::EndpointStats traffic = amp->DatagramStats();
   totals.sent_bytes = traffic.tx_bytes;
   totals.received_bytes = traffic.rx_bytes;
   totals.reliable_sent = traffic.reliable_sent;

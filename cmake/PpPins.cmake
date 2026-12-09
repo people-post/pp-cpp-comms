@@ -6,11 +6,12 @@
 include_guard(GLOBAL)
 include(PpFetchPin)
 
-#      repo           tag                  used by
-pp_pin(pp-cpp-common  TAG v1.7.1)          # the runtime, JSON, logging
-pp_pin(pp-cpp-crypto  TAG v2.0.0)          # sodium, ML-KEM / ML-DSA (namespace pp::crypto)
-pp_pin(pp-cpp-amp     TAG v7.0.0)          # the Amp links (live's legs, delivery's direct transport)
-pp_pin(pp-cpp-mesh    TAG v11.0.0)         # the mesh host and its services
-pp_pin(pp-cpp-core    TAG v2.6.0)          # base, people, payment, net (cmake/PpCore.cmake)
-pp_pin(pp-cpp-ui      TAG v0.6.4)          # SDL3 for media's devices (not built headless)
-pp_pin(pp-specs       TAG v1.3.0)          # tests: the shared contracts' frozen vectors
+#      repo              tag                  used by
+pp_pin(pp-cpp-common     TAG v1.8.0)          # the runtime, JSON, logging
+pp_pin(pp-cpp-crypto     TAG v2.0.0)          # sodium, ML-KEM / ML-DSA (namespace pp::crypto)
+pp_pin(pp-cpp-mesh-types TAG v1.0.0)          # the mesh's vocabulary (pp-cpp-core's cmake/PpCppMeshTypes.cmake)
+pp_pin(pp-cpp-amp        TAG v7.7.0)          # the Amp links (cmake/PpCppAmp.cmake): delivery's direct transport
+pp_pin(pp-cpp-mesh       TAG v11.4.0)         # the mesh host, its services and a call's live paths (cmake/PpCppMesh.cmake)
+pp_pin(pp-cpp-core       TAG v3.0.0)          # base, people, payment, net (cmake/PpCore.cmake)
+pp_pin(pp-cpp-ui         TAG v0.6.4)          # SDL3 for media's devices (not built headless)
+pp_pin(pp-specs          TAG v1.3.0)          # tests: the shared contracts' frozen vectors
