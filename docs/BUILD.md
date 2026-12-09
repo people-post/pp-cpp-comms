@@ -38,6 +38,19 @@ v3.0.0: `cmake/PpCommsMesh.cmake` adds them for the modules on the mesh (deliver
 holds both repos' `cmake/`, as pp-dude's does, loads the same file either way);
 `scripts/check/check_node_cmake_copies.sh` keeps them so, against the pp-node commit it names.
 
+## CI
+
+`.github/workflows/build.yml`'s `changes` job decides what a change needs built, as pp-cpp-core's does:
+
+| Change | Builds |
+|--------|--------|
+| Docs only (`*.md`, `docs/`, `LICENSE`) | nothing (lint runs) |
+| A draft PR, or a PR that touches nothing a platform builds differently (outside `modules/`, `cmake/`, `CMakeLists.txt`, `third_party/`, `.gitattributes`, the workflow) | Linux and Linux headless |
+| Any other PR, a push to main, a tag, a manual run | every platform: Linux (and headless), macOS, Windows, iOS, Android |
+
+`required` passes when every job passed or was skipped as planned, and fails when a planned build was skipped. Pushes
+to main save the compiler caches every later run restores.
+
 ## Checks
 
 CI's lint job runs, and each can run locally:

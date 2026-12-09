@@ -2,7 +2,10 @@ name: build
 
 # The comms modules on every platform they ship on (pp-dude projects/capability-repos CR030): Linux, macOS and Windows
 # build and run the tests; Linux also builds headless (live and the records plane, without media's devices); iOS and
-# Android build the libraries. `required` is the one check branch protection names.
+# Android build the libraries. `changes` decides what a change needs built, as pp-cpp-core's and pp-dude's do: docs
+# alone build nothing (lint still runs); a draft PR, or a PR that changes nothing a platform builds differently, builds
+# on Linux alone; anything else, a push to main, a tag and a manual run build everything. `required` is the one check
+# branch protection names.
 
 on:
   push:
@@ -48,21 +51,77 @@ jobs:
       - name: C++ formatting (clang-format 23.1.5)
         run: ./scripts/check/check_format.sh
 
+  changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      # The build job's matrix (JSON), empty when nothing is built.
+      desktop: ${{ steps.plan.outputs.desktop }}
+      # iOS and Android build: everything is built.
+      phones: ${{ steps.plan.outputs.phones }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+      - uses: dorny/paths-filter@v4
+        id: code
+        if: github.event_name != 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/')
+        with:
+          # A file counts as code when it matches every pattern, i.e. none of the docs paths.
+          predicate-quantifier: every
+          filters: |
+            code:
+              - '!**/*.md'
+              - '!docs/**'
+              - '!LICENSE'
+      - uses: dorny/paths-filter@v4
+        id: platform
+        if: github.event_name == 'pull_request'
+        with:
+          filters: |
+            platform:
+              - 'modules/**'
+              - 'cmake/**'
+              - 'CMakeLists.txt'
+              - 'third_party/**'
+              - '.gitattributes'
+              - '.github/workflows/build.yml'
+      - name: Plan
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          CODE: ${{ steps.code.outputs.code }}
+          PLATFORM: ${{ steps.platform.outputs.platform }}
+        run: |
+          linux='{"os":"ubuntu-24.04","name":"linux"},{"os":"ubuntu-24.04","name":"linux-headless","headless":true}'
+          others='{"os":"macos","name":"macos"},{"os":"windows-2022","name":"windows"}'
+          if [ "$EVENT" = workflow_dispatch ] || [[ "$REF" == refs/tags/* ]]; then
+            plan=all
+          elif [ "$CODE" != true ]; then
+            plan=none
+          elif [ "$EVENT" = pull_request ] && { [ "$DRAFT" = true ] || [ "$PLATFORM" != true ]; }; then
+            plan=linux
+          else
+            plan=all
+          fi
+          case "$plan" in
+            none) desktop='[]'; phones=false ;;
+            linux) desktop="[$linux]"; phones=false ;;
+            all) desktop="[$linux,$others]"; phones=true ;;
+          esac
+          echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
+          echo "phones=$phones" >> "$GITHUB_OUTPUT"
+          echo "Plan: $plan (desktop $desktop, phones $phones)"
+
   build:
+    needs: changes
+    if: needs.changes.outputs.desktop != '[]'
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-24.04
-            name: linux
-          - os: ubuntu-24.04
-            name: linux-headless
-            headless: true
-          - os: macos
-            name: macos
-          - os: windows-2022
-            name: windows
+        include: ${{ fromJSON(needs.changes.outputs.desktop) }}
     name: build (${{ matrix.name }})
     # macOS runs on the self-hosted Mac (org variable CI_MAC_BUILD_LABELS; hosted macos-15 when unset), except a fork
     # PR's: its code would run on that Mac as its user.
@@ -196,6 +255,8 @@ jobs:
           key: ${{ steps.ccache-restore.outputs.cache-primary-key }}
 
   ios:
+    needs: changes
+    if: needs.changes.outputs.phones == 'true'
     timeout-minutes: 90
     # The self-hosted Mac, as the macOS build (a fork PR's on hosted macos-15).
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.CI_MAC_BUILD_LABELS || '"macos-15"') || 'macos-15' }}
@@ -238,6 +299,8 @@ jobs:
           key: ${{ steps.ccache-restore.outputs.cache-primary-key }}
 
   android:
+    needs: changes
+    if: needs.changes.outputs.phones == 'true'
     timeout-minutes: 90
     runs-on: ubuntu-24.04
     env:
@@ -283,17 +346,29 @@ jobs:
           path: ${{ env.CCACHE_DIR }}
           key: ${{ steps.ccache-restore.outputs.cache-primary-key }}
 
-  # The one check branch protection names: every job above passed (a skipped or cancelled one fails it).
+  # The one check branch protection names: every job passed or was skipped as planned. A build planned yet skipped
+  # (a skip passed down where none was meant) fails it.
   required:
     if: always()
-    needs: [lint, build, ios, android]
+    needs: [lint, changes, build, ios, android]
     runs-on: ubuntu-24.04
     steps:
-      - name: All jobs passed
+      - name: Every job passed or was skipped as planned
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          CHANGES: ${{ needs.changes.result }}
+          DESKTOP: ${{ needs.changes.outputs.desktop }}
+          PHONES: ${{ needs.changes.outputs.phones }}
+          BUILD: ${{ needs.build.result }}
+          IOS: ${{ needs.ios.result }}
+          ANDROID: ${{ needs.android.result }}
         run: |
-          results='${{ toJSON(needs) }}'
-          echo "$results"
-          if echo "$results" | grep -E '"result": "(failure|cancelled|skipped)"' >/dev/null; then
-            echo "A required job did not pass"
-            exit 1
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$RESULTS" | jq -e 'to_entries | all(.value.result == "success" or .value.result == "skipped")' >/dev/null
+          [ "$CHANGES" = success ] || { echo "::error::changes did not pass"; exit 1; }
+          if [ "$DESKTOP" != '[]' ] && [ "$BUILD" = skipped ]; then
+            echo "::error::a build was planned ($DESKTOP) but the build job was skipped"; exit 1
+          fi
+          if [ "$PHONES" = true ] && { [ "$IOS" = skipped ] || [ "$ANDROID" = skipped ]; }; then
+            echo "::error::the phones were planned but a phone job was skipped"; exit 1
           fi
