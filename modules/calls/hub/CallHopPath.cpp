@@ -575,12 +575,12 @@ void CallHopPath::RunHeldMove(const std::string& call_id, const std::string& pre
     return;
   }
   log().info << "Flush pending hop prefer=" << prefer << " call_id=" << call_id;
-  const uint64_t gen = path_.JoinFlight();
-  MaybeSoftMigrateToSfuAsync(call_id, SoftMigrateTrigger::IceRecover, prefer, gen,
-                             [this, call_id, gen](Roe<void> /*mig*/) {
-                               Defer([this, call_id, gen]() {
-                                 if (!path_.EndOwnedFlight(gen) && !path_.EndFlight(gen)) {
-                                   return; // another take owns the flight, and this one is fenced off
+  const LiveRelayPath::Take take = path_.JoinTake();
+  MaybeSoftMigrateToSfuAsync(call_id, SoftMigrateTrigger::IceRecover, prefer, take.gen,
+                             [this, call_id, take](Roe<void> /*mig*/) {
+                               Defer([this, call_id, take]() {
+                                 if (!path_.EndTake(take)) {
+                                   return; // another take owns the flight
                                  }
                                  FlushNextTake();
                                  reports_.Emit(hop_report::Changed{call_id_});
@@ -662,14 +662,15 @@ void CallHopPath::AttachFromInviteHint(const std::string& call_id, const std::st
     DeferInboundSfuAttach(call_id, attach);
     return;
   }
-  const uint64_t gen = path_.ClaimFlight();
-  AttachLocalToSfuAsync(call_id, attach, [this, call_id, gen](Roe<void> ok) {
-    Defer([this, call_id, ok, gen]() { FinishInviteHintAttach(call_id, gen, ok); });
+  const LiveRelayPath::Take take = path_.BeginTake();
+  AttachLocalToSfuAsync(call_id, attach, [this, call_id, take](Roe<void> ok) {
+    Defer([this, call_id, ok, take]() { FinishInviteHintAttach(call_id, take, ok); });
   });
 }
 
-void CallHopPath::FinishInviteHintAttach(const std::string& call_id, uint64_t gen, const Roe<void>& ok) {
-  if (!path_.EndFlight(gen)) {
+void CallHopPath::FinishInviteHintAttach(const std::string& call_id, const LiveRelayPath::Take& take,
+                                         const Roe<void>& ok) {
+  if (!path_.EndTake(take)) {
     return; // superseded
   }
   if (!ok) {
@@ -786,11 +787,11 @@ bool CallHopPath::OnRemoteAcceptJoined(const std::string& call_id, size_t n_join
   }
   reports_.Emit(hop_report::MediaAttempted{call_id});
   StepMove(call_id);
-  const uint64_t gen = path_.ClaimFlight();
-  MaybeSoftMigrateToSfuAsync(call_id, SoftMigrateTrigger::RemoteAcceptObserved, {}, gen,
-                             [this, call_id, joiner_identity, gen](Roe<void> mig) {
-                               Defer([this, call_id, joiner_identity, mig, gen]() {
-                                 FinishRemoteAcceptMigrate(call_id, joiner_identity, gen, mig);
+  const LiveRelayPath::Take take = path_.BeginTake();
+  MaybeSoftMigrateToSfuAsync(call_id, SoftMigrateTrigger::RemoteAcceptObserved, {}, take.gen,
+                             [this, call_id, joiner_identity, take](Roe<void> mig) {
+                               Defer([this, call_id, joiner_identity, mig, take]() {
+                                 FinishRemoteAcceptMigrate(call_id, joiner_identity, take, mig);
                                });
                              });
   return true;
@@ -825,9 +826,9 @@ void CallHopPath::RefanOutHopForJoiner(const std::string& call_id, const std::st
 }
 
 void CallHopPath::FinishRemoteAcceptMigrate(const std::string& call_id, const std::string& joiner_identity,
-                                            uint64_t gen, const Roe<void>& mig) {
-  if (!path_.IsGenerationCurrent(gen)) {
-    return;
+                                            const LiveRelayPath::Take& take, const Roe<void>& mig) {
+  if (!path_.EndTake(take)) {
+    return; // superseded
   }
   if (SettleFinishedMigrate(call_id)) {
     return;
@@ -923,12 +924,12 @@ void CallHopPath::OnJoinedCountObserved(const std::string& call_id, size_t n_joi
   reports_.Emit(hop_report::Activity{call_id_, Localized("call.status.setting_up_group")});
   reports_.Emit(hop_report::Changed{call_id_});
   StepMove(call_id);
-  const uint64_t gen = path_.ClaimFlight();
+  const LiveRelayPath::Take take = path_.BeginTake();
   MaybeSoftMigrateToSfuAsync(
-      call_id, SoftMigrateTrigger::JoinedCountObserved, {}, gen, [this, call_id, gen](Roe<void> mig) {
-        Defer([this, call_id, mig, gen]() {
-          if (!path_.IsGenerationCurrent(gen)) {
-            return;
+      call_id, SoftMigrateTrigger::JoinedCountObserved, {}, take.gen, [this, call_id, take](Roe<void> mig) {
+        Defer([this, call_id, mig, take]() {
+          if (!path_.EndTake(take)) {
+            return; // superseded
           }
           if (SettleFinishedMigrate(call_id)) {
             return;
@@ -1229,26 +1230,26 @@ void CallHopPath::StartInboundSfuAttach(const std::string& call_id, const CallSf
   BeginSfuAttachWait(call_id);
   reports_.Emit(hop_report::Activity{call_id_, Localized("call.status.connecting_media_relay")});
   reports_.Emit(hop_report::Changed{call_id_});
-  const uint64_t gen = path_.ClaimFlight();
-  AttachLocalToSfuAsync(call_id, attach, [this, call_id, attach, gen](Roe<void> ok) {
-    const bool superseded = !path_.IsGenerationCurrent(gen);
+  const LiveRelayPath::Take take = path_.BeginTake();
+  AttachLocalToSfuAsync(call_id, attach, [this, call_id, attach, take](Roe<void> ok) {
+    const bool superseded = !path_.TakeCurrent(take);
     if (superseded) {
-      log().info << "OnInboundSfuAttach worker gen moved want=" << gen << " have=" << path_.Generation()
+      log().info << "OnInboundSfuAttach worker gen moved want=" << take.gen << " have=" << path_.Generation()
                  << " attached=" << (path_.Seated() ? 1 : 0) << " ok=" << (ok ? 1 : 0);
     }
-    Defer([this, call_id, attach, gen, superseded, ok]() {
+    Defer([this, call_id, attach, take, superseded, ok]() {
       if (superseded) {
-        FinishSupersededInboundSfuAttach(call_id, gen, ok);
+        FinishSupersededInboundSfuAttach(call_id, take, ok);
       } else {
-        FinishInboundSfuAttach(call_id, attach, gen, ok);
+        FinishInboundSfuAttach(call_id, attach, take, ok);
       }
     });
   });
 }
 
-void CallHopPath::FinishInboundSfuAttach(const std::string& call_id, const CallSfuAttachDetail& attach, uint64_t gen,
-                                         const Roe<void>& ok) {
-  if (!path_.EndFlight(gen)) {
+void CallHopPath::FinishInboundSfuAttach(const std::string& call_id, const CallSfuAttachDetail& attach,
+                                         const LiveRelayPath::Take& take, const Roe<void>& ok) {
+  if (!path_.EndTake(take)) {
     return; // superseded
   }
   if (ok) {
@@ -1271,9 +1272,10 @@ void CallHopPath::FinishInboundSfuAttach(const std::string& call_id, const CallS
   reports_.Emit(hop_report::Changed{call_id_});
 }
 
-void CallHopPath::FinishSupersededInboundSfuAttach(const std::string& call_id, uint64_t gen, const Roe<void>& ok) {
+void CallHopPath::FinishSupersededInboundSfuAttach(const std::string& call_id, const LiveRelayPath::Take& take,
+                                                   const Roe<void>& ok) {
   const bool duplex = IsOnSfuForCall(call_id);
-  const bool owns_flight = path_.OwnsFlight(gen);
+  const bool owns_flight = path_.OwnsFlight(take.gen); // fenced off, yet nothing else claimed the flight since
   if (owns_flight || duplex) {
     path_.ReleaseFlight();
   }
@@ -1580,18 +1582,19 @@ void CallHopPath::StartHopHintRepick(const std::string& call_id, const std::stri
   reports_.Emit(hop_report::Changed{call_id_});
   BeginSfuAttachWait(call_id);
   // V035: do not bump the flight generation on hop-hint (Leave/teardown only).
-  const uint64_t gen = path_.JoinFlight();
-  MaybeSoftMigrateToSfuAsync(call_id, SoftMigrateTrigger::IceRecover, prefer, gen,
-                             [this, call_id, guest, report_id, gen](Roe<void> mig) {
-                               Defer([this, call_id, mig, guest, report_id, gen]() {
-                                 FinishHopHintRepick(call_id, guest, report_id, gen, mig);
+  const LiveRelayPath::Take take = path_.JoinTake();
+  MaybeSoftMigrateToSfuAsync(call_id, SoftMigrateTrigger::IceRecover, prefer, take.gen,
+                             [this, call_id, guest, report_id, take](Roe<void> mig) {
+                               Defer([this, call_id, mig, guest, report_id, take]() {
+                                 FinishHopHintRepick(call_id, guest, report_id, take, mig);
                                });
                              });
 }
 
 void CallHopPath::FinishHopHintRepick(const std::string& call_id, const std::string& guest,
-                                      const std::string& report_id, uint64_t gen, const Roe<void>& mig) {
-  if (!path_.EndOwnedFlight(gen)) {
+                                      const std::string& report_id, const LiveRelayPath::Take& take,
+                                      const Roe<void>& mig) {
+  if (!path_.EndTake(take)) {
     return; // another take owns the flight
   }
   if (!mig) {
@@ -2337,13 +2340,13 @@ void CallHopPath::RepickAfterRelayLost(const std::string& call_id) {
   session_.LeaveSeat(); // the steady re-takes stop with the seat
   notes_.NoteCallHop(call_id, {});
   BeginSfuAttachWait(call_id); // a pick that finds none leaves when the wait runs out
-  const uint64_t gen = path_.ClaimFlight();
+  const LiveRelayPath::Take take = path_.BeginTake();
   auto pick = std::make_shared<HopPick>();
   pick->call_id = call_id;
-  pick->expected_gen = gen;
+  pick->expected_gen = take.gen;
   pick->local_identity = *local;
-  pick->on_done = [this, call_id, gen](Roe<void> mig) {
-    Defer([this, call_id, gen, mig]() { FinishRelayLostRepick(call_id, gen, mig); });
+  pick->on_done = [this, call_id, take](Roe<void> mig) {
+    Defer([this, call_id, take, mig]() { FinishRelayLostRepick(call_id, take, mig); });
   };
   if (auto session = sessions_.LoadSession(call_id); session && session->has_value()) {
     pick->session = **session;
@@ -2363,9 +2366,10 @@ void CallHopPath::RepickAfterRelayLost(const std::string& call_id) {
   TryPickHop(std::move(pick), 0);
 }
 
-void CallHopPath::FinishRelayLostRepick(const std::string& call_id, const uint64_t gen, const Roe<void>& mig) {
-  if (!path_.EndOwnedFlight(gen)) {
-    return; // another take owns the flight
+void CallHopPath::FinishRelayLostRepick(const std::string& call_id, const LiveRelayPath::Take& take,
+                                        const Roe<void>& mig) {
+  if (!path_.EndTake(take)) {
+    return; // superseded, or stopped
   }
   if (!mig) {
     log().warning << "re-pick after the relay was lost failed: " << mig.error().message << " call_id=" << call_id;

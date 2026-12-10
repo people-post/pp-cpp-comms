@@ -216,6 +216,22 @@ public:
   /** Own the flight at the current generation, fencing nothing (a move queued behind the last one); its generation. */
   uint64_t JoinFlight();
   void ReleaseFlight() { in_flight_ = false; }
+  /**
+   * A take of the relay (one in flight, one next): its flight generation, and how it ends — a fresh take while nothing
+   * newer (another take, a stop) fenced it off; one that joined the flight while it still owns the flight.
+   */
+  struct Take {
+    uint64_t gen = 0;
+    bool joined = false;
+  };
+  /** A fresh take: it fences off every earlier one. */
+  Take BeginTake() { return Take{ClaimFlight(), false}; }
+  /** A take that joins the flight at the current generation (a move held behind the last one): it fences nothing. */
+  Take JoinTake() { return Take{JoinFlight(), true}; }
+  /** `take` finished: false when it no longer may end the flight (by how it began); else the flight is released. */
+  bool EndTake(const Take& take) { return take.joined ? EndOwnedFlight(take.gen) : EndFlight(take.gen); }
+  /** `take` is still the current one (a fresh take: nothing fenced it off since). */
+  bool TakeCurrent(const Take& take) const { return IsGenerationCurrent(take.gen); }
   /** A take claimed at `gen` finished: false when it is stale (fenced off since); else the flight is released. */
   bool EndFlight(uint64_t gen);
   /** The same, for a take that joined the flight: false when another claimed it since. */

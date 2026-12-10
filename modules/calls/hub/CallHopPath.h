@@ -289,14 +289,14 @@ private:
   bool MigrateFlightBusyFor(const std::string& call_id) const;
   // Local accept steps (OnLocalAcceptJoined → invite hint / group without hint / stay direct).
   void AttachFromInviteHint(const std::string& call_id, const std::string& hop_peer_id);
-  void FinishInviteHintAttach(const std::string& call_id, uint64_t gen, const Roe<void>& ok);
+  void FinishInviteHintAttach(const std::string& call_id, const LiveRelayPath::Take& take, const Roe<void>& ok);
   void JoinGroupWithoutHint(const std::string& call_id, size_t n_joined);
   void StayDirectAfterAccept(const std::string& call_id, size_t n_joined);
   // Remote accept steps.
   /** A joiner that missed the SoftMigrate fan-out is told the hop (the hop itself, or the call's owner). */
   void RefanOutHopForJoiner(const std::string& call_id, const std::string& joiner_identity);
-  void FinishRemoteAcceptMigrate(const std::string& call_id, const std::string& joiner_identity, uint64_t gen,
-                                 const Roe<void>& mig);
+  void FinishRemoteAcceptMigrate(const std::string& call_id, const std::string& joiner_identity,
+                                 const LiveRelayPath::Take& take, const Roe<void>& mig);
   // Hop hint (guest could not reach our hop) steps.
   bool IsStickyInitiator(const std::string& call_id, const std::string& local_identity) const;
   /**
@@ -318,14 +318,14 @@ private:
    * the next (not the lost one), which it names at one more; the members follow that number. Not the owner: nothing.
    */
   void RepickAfterRelayLost(const std::string& call_id);
-  void FinishRelayLostRepick(const std::string& call_id, uint64_t gen, const Roe<void>& mig);
+  void FinishRelayLostRepick(const std::string& call_id, const LiveRelayPath::Take& take, const Roe<void>& mig);
   bool HopHintMayLeavePreferLocal(const std::string& prefer_hop_peer_id) const;
   bool IsOnOrHintedHop(const std::string& call_id, const std::string& hop_peer_id) const;
   /** `report_id`: the guest's report the move answers (a refusal, if the move fails, names it). */
   void StartHopHintRepick(const std::string& call_id, const std::string& prefer, const std::string& guest,
                           const std::string& report_id);
   void FinishHopHintRepick(const std::string& call_id, const std::string& guest, const std::string& report_id,
-                           uint64_t gen, const Roe<void>& mig);
+                           const LiveRelayPath::Take& take, const Roe<void>& mig);
   // Inbound CallSfuAttach steps (OnInboundSfuAttach → expect → settle without dial → start → finish on the calls owner).
   bool ExpectsInboundSfuAttach(const std::string& call_id, const CallSfuAttachDetail& attach) const;
   void DeferInboundSfuAttach(const std::string& call_id, const CallSfuAttachDetail& attach);
@@ -333,9 +333,10 @@ private:
   bool SettleInboundSfuAttachWithoutDial(const std::string& call_id, const CallSfuAttachDetail& attach);
   bool RefusePrivateHopMultiaddr(const std::string& call_id, const CallSfuAttachDetail& attach);
   void StartInboundSfuAttach(const std::string& call_id, const CallSfuAttachDetail& attach);
-  void FinishInboundSfuAttach(const std::string& call_id, const CallSfuAttachDetail& attach, uint64_t gen,
-                              const Roe<void>& ok);
-  void FinishSupersededInboundSfuAttach(const std::string& call_id, uint64_t gen, const Roe<void>& ok);
+  void FinishInboundSfuAttach(const std::string& call_id, const CallSfuAttachDetail& attach,
+                              const LiveRelayPath::Take& take, const Roe<void>& ok);
+  void FinishSupersededInboundSfuAttach(const std::string& call_id, const LiveRelayPath::Take& take,
+                                        const Roe<void>& ok);
 
   /** SoftMigrate in-flight / hop pick race state. */
   /** Deferred inbound CallSfuAttach + last failure. Calls owner only (hop migrate and topology). */
