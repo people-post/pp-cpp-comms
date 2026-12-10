@@ -1,0 +1,45 @@
++0 A report changed
++0 A report changed
++0 A report media-attempted
++0 A report media-attempted
++40 A dialed B
++40 A hello call:sim-pair to B direct
++40 A report key-resend-wanted
++60 B connected
++60 B hello-in call:sim-pair from A
++60 B pair live call:sim-pair direct
++80 A pair live call:sim-pair direct
++80 A report changed
++80 A report changed
++80 A report connected
++80 A report connected
++80 A sending
++80 B sending
++1080 A frames B:25
++1080 A path lost call:sim-pair
++1080 A person account:peer stream=3369783730 sender=- heard
++1080 A report changed
++1080 A report progress Reconnecting
++1080 B frames A:25
++1080 B path lost
++1080 B path lost call:sim-pair
++1080 net A-B direct down
++4080 A dial peerB timed out
++8580 A dial peerB timed out
++13080 A dial peerB timed out
++13200 A migrate call:sim-pair relayed
++13200 A reached B relayed
++13230 B migrated call:sim-pair relayed
++13230 B path changed
++13260 A migrated call:sim-pair relayed
++13260 A report connected
++14260 A frames B:25
++14260 A person account:peer stream=3369783730 sender=- heard
++14260 A the direct link is back
++14260 B frames A:24
++14260 net A-B direct up
++44260 A frames B:750
++44260 A person account:peer stream=3369783730 sender=- heard
++44260 A stopped sending
++44260 B frames A:750
++44260 B stopped sending

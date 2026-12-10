@@ -1,0 +1,62 @@
++25 relay quote q1 A
++75 relay seat A call:sim-hop
++100 A attached relay call:sim-hop
++125 relay quote q2 B
++175 relay seat B call:sim-hop
++200 B attached relay call:sim-hop
++225 relay quote q3 C
++275 relay seat C call:sim-hop
++300 C attached relay call:sim-hop
++300 C fan-out call_sfu_attach hop=relay
++300 C report activity
++300 C report media-attempted
++300 C send account:A call_video_refresh
++300 C send account:B call_video_refresh
++400 A sending
++400 B sending
++400 C sending
++1400 A moves the group to relay2
++1400 A opened B@1:24 C@1:24
++1400 B opened A@1:24 C@1:24
++1400 C frames A:24 B:24
++1400 C person account:A stream=3935030057 sender=muted,hold heard
++1400 C person account:B stream=3884697200 sender=- heard
++1425 relay2 quote q1 A
++1425 relay2 quote q2 B
++1475 relay2 seat A call:sim-hop
++1475 relay2 seat B call:sim-hop
++1500 A attached relay2 call:sim-hop
++1500 A session replaced
++1500 B attached relay2 call:sim-hop
++1500 B session replaced
++1600 C A's notice for relay2
++1600 C detach
++1600 C report activity
++1600 C report changed
++1600 C report progress Attaching
++1625 relay2 quote q3 C
++1675 relay2 seat C call:sim-hop
++1700 C attached relay2 call:sim-hop
++1700 C fan-out call_sfu_attach hop=relay2
++1700 C report activity
++1700 C report activity
++1700 C report changed
++1700 C report media-attempted
++1700 C report progress Live
++2700 A opened B@1:32 C@1:27
++2700 B opened A@1:32 C@1:27
++2700 C frames A:27 B:27
++2700 C person account:A stream=3935030057 sender=muted,hold heard
++2700 C person account:B stream=3884697200 sender=- heard
++2700 C seated=yes wait=off flight=off engine=runs
++3700 C fan-out call_sfu_attach hop=relay2
++3800 C report activity
++5200 C report activity
++5700 A opened B@1:75 C@1:75
++5700 A stopped sending
++5700 B opened A@1:75 C@1:75
++5700 B stopped sending
++5700 C frames A:75 B:75
++5700 C person account:A stream=3935030057 sender=muted,hold heard
++5700 C person account:B stream=3884697200 sender=- heard
++5700 C stopped sending

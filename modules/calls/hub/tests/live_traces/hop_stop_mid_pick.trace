@@ -1,0 +1,24 @@
++0 C B accepted (3 joined)
++0 C report activity
++0 C report activity
++0 C report activity
++0 C report changed
++0 C report changed
++0 C report changed
++0 C report media-attempted
++0 C report progress Migrating
++25 relay quote q1 C
++50 C seated=no wait=on flight=on engine=stopped
++51 C left the call
++51 C report activity
++51 C report progress Idle
++75 relay seat C call:sim-hop
++100 C attached relay call:sim-hop
++100 C detach
++100 C report media-attempted
++5051 A opened none
++5051 B opened none
++5051 C frames none
++5051 C person account:A stream=3935030057 sender=- heard
++5051 C person account:B stream=3884697200 sender=- heard
++5051 C seated=no wait=off flight=off engine=stopped

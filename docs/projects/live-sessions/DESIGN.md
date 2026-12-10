@@ -901,7 +901,8 @@ today's `CallHopPath` / `CallDirectPath` so its traces pin today's behaviour.
   No real threads: the data-plane "threads" are steps the simulator runs in a fixed order, and a seed per test drives
   every random choice. Same seed, same trace.
 - **What it simulates:** devices and links with delay, loss and reorder; a link going down and back; a relay (quote,
-  accept or refuse, capacity full, forward by stream id, its session dropped, the relay gone); roaming (an address
+  accept or refuse, capacity full, forward by stream id, its session dropped, the relay gone; this device's own
+  relay, which seats it without a quote, S5d); roaming (an address
   change, `OnLocalNetworkMoved`, a mobility class flip, K012–K013); NAT matrices where direct fails and punched or
   circuit works (K015; V025: no auto-relay for a pair); one-way media (TX-only); a mesh rewire while frames flow
   (bug 2); a rotation during a reattach (bug 1); a device asleep past the window (V067 6).

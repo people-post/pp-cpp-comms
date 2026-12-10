@@ -52,7 +52,38 @@ protected:
     EXPECT_TRUE(MatchesGoldenTrace(name, Golden()));
   }
 
+  /** A, the answerer, before the call's key: its row's epoch 2 has no key stored yet (V015: the offerer sends it). */
+  void AnswerBeforeTheKey() {
+    auto session = sessions_.LoadSession(kCall);
+    ASSERT_TRUE(session && session->has_value());
+    CallSession updated = **session;
+    updated.media_epoch = 2;
+    updated.media_key_id = "mk:2";
+    ASSERT_TRUE(sessions_.UpsertSession(updated));
+    host_.live.AdmitInvited(kCall, {"account:peer"});
+    host_.live.MarkAccepting(kCall);
+    host_.live.MarkJoined(kCall);
+    host_.live.SetMediaStatus(kCall, CallMediaStatus::DirectConnecting, "test");
+    // As calls' session manager: the key is ready, the answerer starts.
+    on_report_ = [this](const DirectReport& report) {
+      if (const auto* ready = std::get_if<direct_report::MediaKeyReady>(&report)) {
+        OnCallsOwner([&] { bridge_->ScheduleStartMediaAsAnswerer(ready->call_id, ready->peer_identity); });
+      }
+    };
+    OnCallsOwner([&] { bridge_->ScheduleStartMediaAsAnswerer(kCall, "account:peer"); });
+    sim_.Note("A", "answers (no key yet)");
+  }
+
+  /** The pair's path policy from the two mobility classes (K013): ours Stationary, the peer's `peer_class_`. */
+  void UseMobilityPolicy() {
+    mobility_policy_.SetPathPolicySource(
+        [this](const LiveSessionId&) { return DecideCallPathPolicy(MobilityClass::Stationary, peer_class_); });
+    OnCallsOwner([&] { bridge_->SetLivePolicy(&mobility_policy_); });
+  }
+
   FrameTally tally_{sim_};
+  MobilityClass peer_class_ = MobilityClass::Stationary;
+  CallLivePolicy mobility_policy_;
 };
 
 // --- Connect -----------------------------------------------------------------------------------------------------
@@ -181,6 +212,139 @@ TEST_F(PairTraceTest, TxOnlyEscalatesOntoACircuit) {
   b_send_.Start();
   sim_.Advance(2'000);
   Finish("pair_tx_only_escalation");
+}
+
+// --- live-sessions S5d step 0: the sequences no trace held yet (LS008 6: pinned before they move) ----------------
+
+TEST_F(PairTraceTest, TheAnswerersKeyWaitEndsWhenTheKeyArrives) {
+  // V015: A answers before the offerer's key reached it: it looks for the key every second, asking its inbox each
+  // round; the key is stored during round 3 and the next look finds it: the answerer starts and connects.
+  AnswerBeforeTheKey();
+  sim_.Advance(2'500);
+  ASSERT_TRUE(keys_.PutEpochKey(kCall, 2, live_sim::CallKey()));
+  sim_.Note("A", "key epoch 2 stored");
+  ASSERT_TRUE(sim_.AdvanceUntil([&] { return DirectLive(); }, 10'000)) << sim_.Trace().Text();
+  a_send_.Start();
+  b_send_.Start();
+  sim_.Advance(1'000);
+  Finish("pair_key_wait_arrives");
+}
+
+TEST_F(PairTraceTest, TheAnswerersKeyWaitGivesUp) {
+  // V015: the key never comes: after its rounds (three here; 90 in the product) the wait gives up and the call's
+  // connect fails (media_key_timeout), never stuck waiting.
+  OnCallsOwner([&] { bridge_->SetMediaKeyInboxPollRoundsForTest(3); });
+  AnswerBeforeTheKey();
+  sim_.Advance(6'000);
+  Finish("pair_key_wait_gives_up");
+}
+
+TEST_F(PairTraceTest, AMobilityClassFlipMidCall) {
+  // K013: the pair's policy is its two mobility classes. A call on a circuit punches for a direct link (3 s in, then
+  // 20 s after a miss); the peer turns Mobile: the punches stop (a mobile pair anchors on the relay); it turns
+  // Stationary again: they start over. The NAT opens, the next punch lands, the call moves onto the direct link and
+  // a relayed standby is kept behind it.
+  UseMobilityPolicy();
+  net_.SetNat("A", "B", SimNat::CircuitOnly);
+  net_.Connect("A", "B", SimLinkSpec{30, 0, 0}, SimPathKind::Relayed);
+  ConnectAndTalk(20'000);
+  EXPECT_EQ(a_.ActiveLinkKind(), LiveLinkKind::Relayed);
+  sim_.Advance(9'000); // the first punch (3 s in) missed
+  Tally();
+  peer_class_ = MobilityClass::Mobile;
+  OnCallsOwner([&] { bridge_->OnPathPolicyChanged(kCall); });
+  sim_.Note("A", "B is Mobile now");
+  sim_.Advance(30'000); // no punch (the second would have come 20 s after the miss)
+  Tally();
+  peer_class_ = MobilityClass::Stationary;
+  OnCallsOwner([&] { bridge_->OnPathPolicyChanged(kCall); });
+  sim_.Note("A", "B is Stationary again");
+  net_.SetNat("A", "B", SimNat::Open);
+  ASSERT_TRUE(sim_.AdvanceUntil([&] { return LiveOn(LiveLinkKind::Direct); }, 10'000)) << sim_.Trace().Text();
+  sim_.Advance(10'000);
+  Finish("pair_mobility_flip");
+}
+
+TEST_F(PairTraceTest, TheUpgradesPunchesRunOut) {
+  // k3 / K013: a call on a circuit punches for a direct link 3, 20 and 60 s apart (each punch misses: the NAT never
+  // opens), then stays on the relay.
+  net_.SetNat("A", "B", SimNat::CircuitOnly);
+  net_.Connect("A", "B", SimLinkSpec{30, 0, 0}, SimPathKind::Relayed);
+  ConnectAndTalk(20'000);
+  sim_.Advance(1'000);
+  Tally();
+  sim_.Advance(110'000);
+  Finish("pair_upgrade_gives_up");
+}
+
+TEST_F(PairTraceTest, TheStandbysAsksRunOut) {
+  // K003 / K013: a direct call asks a relayed standby 5, 20 and 60 s apart (no circuit to the peer each time), then
+  // stops asking (a lost path re-anchors instead).
+  ConnectAndTalk();
+  sim_.Advance(1'000);
+  Tally();
+  sim_.Advance(110'000);
+  Finish("pair_standby_gives_up");
+}
+
+TEST_F(PairTraceTest, AReanchorOntoARelayedLink) {
+  // k4: the direct link goes before any standby (no other link associated): Reconnecting; the offerer re-anchors and
+  // reaches the peer over a circuit; the call moves there and is live. The upgrade is not armed after a re-anchor onto
+  // a relayed link (CURRENT_STATE's open item, pinned as it is): the direct link comes back and nothing punches.
+  net_.Connect("A", "B", SimLinkSpec{30, 0, 0}, SimPathKind::Relayed);
+  ConnectAndTalk();
+  sim_.Advance(1'000);
+  Tally();
+  net_.SetLinkUp("A", "B", false);
+  ASSERT_TRUE(sim_.AdvanceUntil([&] { return LiveOn(LiveLinkKind::Relayed); }, 20'000)) << sim_.Trace().Text();
+  sim_.Advance(1'000);
+  Tally();
+  net_.SetLinkUp("A", "B", true);
+  sim_.Note("A", "the direct link is back");
+  sim_.Advance(30'000);
+  Finish("pair_reanchor_onto_relayed");
+}
+
+TEST_F(PairTraceTest, ATxOnlyEscalationWhoseCircuitFailsRestarts) {
+  // k3-4: TX-only on a direct call with no circuit to the peer: the circuit under the call fails, so the call restarts
+  // break before make (A detaches and begins the session again, insisting on a relayed link). While that reach runs,
+  // B dials A again on the direct link (A's doorway answers it: the call's 1:1 path takes the hello); when A's reach
+  // fails, the direct path that recovered meanwhile commits (B44: connected, not failed).
+  a_.SetInboundHandler([this](LivePairConnectParams params, LiveInboundAnswer answer) {
+    sim_.Owner().Post([this, params = std::move(params), answer = std::move(answer)]() mutable {
+      LivePairCallbacks callbacks =
+          bridge_->AcceptInbound(LiveInboundHello{params.session_id, params.media_epoch, params.peer_key});
+      params.media_key = live_sim::CallKey(); // the doorway answers with the call's key
+      answer(std::move(params), std::move(callbacks));
+    });
+  });
+  PlaceAndStart();
+  ASSERT_TRUE(sim_.AdvanceUntil([&] { return DirectLive(); }, 5'000)) << sim_.Trace().Text();
+  a_send_.Start();
+  sim_.Advance(2'000);
+  Tally();
+  OnCallsOwner([&] { bridge_->EscalateTxOnlyForTest(kCall); });
+  sim_.Note("A", "TX-only");
+  ASSERT_TRUE(sim_.AdvanceUntil([&] { return a_.Connects() >= 1 && !a_.IsActive(); }, 10'000)) << sim_.Trace().Text();
+  sim_.Advance(1'000); // A's restart is reaching for a relayed link
+  LivePairConnectParams redial;
+  redial.peer_key = "peerA";
+  redial.session_id = kCall;
+  redial.media_key = live_sim::CallKey();
+  redial.frame_context = CallMediaPairContext(kCall);
+  redial.offerer = true;
+  LivePairCallbacks callbacks;
+  callbacks.on_media = [this](uint8_t, const LiveFrameInfo&, const std::vector<uint8_t>& payload) {
+    b_got_.Deliver(payload);
+  };
+  b_.ConnectAsync(
+      redial, std::move(callbacks),
+      [this](LiveTransportRoe connected) { sim_.Note("B", connected ? "redialed" : "redial failed"); }, 5'000);
+  sim_.Note("B", "dials A again");
+  sim_.Advance(10'000);
+  b_send_.Start();
+  sim_.Advance(2'000);
+  Finish("pair_tx_only_restart");
 }
 
 } // namespace

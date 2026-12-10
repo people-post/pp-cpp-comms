@@ -96,6 +96,22 @@ mesh::MediaRelayRoe<mesh::MediaRelayAttachResult> SimRelay::OnAttach(SimRelayCli
   return result;
 }
 
+mesh::MediaRelayRoe<mesh::MediaRelayAttachResult> SimRelay::SeatLocal(SimRelayClient& client,
+                                                                      const std::string& session_id) {
+  if (gone_) {
+    return MediaRelayFailure::Of(MediaRelayErr::Generic, "sim: our relay is gone");
+  }
+  const std::string peer = client.net_.PeerIdOf(client.Name());
+  seats_[peer] = Seat{&client, session_id, {}};
+  seat_order_.erase(std::remove(seat_order_.begin(), seat_order_.end(), peer), seat_order_.end());
+  seat_order_.push_back(peer);
+  Note("seat " + client.Name() + " " + session_id + " (its own)");
+  mesh::MediaRelayAttachResult result;
+  result.ok = true;
+  result.session_token = "sim:" + session_id + ":" + client.Name();
+  return result;
+}
+
 bool SimRelay::Subscribed(const std::string& client_peer_id, const uint32_t stream_id,
                           const uint16_t channel_id) const {
   const auto it = seats_.find(client_peer_id);
@@ -353,6 +369,7 @@ void SimRelayClient::Commit(SimRelay& relay, const std::string& hop_peer_key, co
   }
   attached_ = true;
   reader_started_ = false;
+  local_hop_ = false;
   attached_relay_ = hop_peer_key;
   session_id_ = session_id;
   ++session_;
@@ -377,8 +394,18 @@ void SimRelayClient::RemoveClientTransportLostObserver(uint64_t token) {
 }
 
 mesh::MediaRelayRoe<mesh::MediaRelayAttachResult> SimRelayClient::AttachAsLocalHop(
-    const std::string& /*session_id*/, std::function<void(mesh::MediaDataFrame)> /*on_frame*/) {
-  return MediaRelayFailure::Of(MediaRelayErr::Generic, "sim: this device as the hop is not modelled");
+    const std::string& session_id, std::function<void(mesh::MediaDataFrame)> on_frame) {
+  if (!own_relay_) {
+    return MediaRelayFailure::Of(MediaRelayErr::Generic, "sim: this device runs no relay");
+  }
+  auto seated = own_relay_->SeatLocal(*this, session_id);
+  if (!seated) {
+    return seated;
+  }
+  Commit(*own_relay_, own_relay_->PeerId(), session_id, std::move(on_frame));
+  local_hop_ = true;
+  reader_started_ = true; // its own relay hands it its frames: no reader to start
+  return seated;
 }
 
 mesh::MediaRelayRoe<void> SimRelayClient::Subscribe(uint32_t stream_id, uint16_t channel_id) {
@@ -428,6 +455,7 @@ void SimRelayClient::Detach() {
   Note("detach");
   attached_ = false;
   reader_started_ = false;
+  local_hop_ = false;
   ++session_;
   // Observers hear it on the mesh's I/O, after this returns (a notice already queued may still arrive after Remove).
   std::weak_ptr<bool> alive = alive_;
@@ -450,6 +478,7 @@ void SimRelayClient::Lose(mesh::MediaRelayClientLoss loss) {
     }
     attached_ = false;
     reader_started_ = false;
+    local_hop_ = false;
     ++session_;
   }
   Note(loss == mesh::MediaRelayClientLoss::Replaced ? "session replaced" : "session lost");

@@ -459,7 +459,12 @@ protected:
                                            }
                                          },
                                          report);
+                                     if (on_report_) {
+                                       on_report_(report);
+                                     }
                                    }};
+  /** What the test does about a report too (it plays calls' session manager, as far as a scenario needs). */
+  std::function<void(const DirectReport&)> on_report_;
   std::unique_ptr<CallDirectPath> bridge_;
 };
 

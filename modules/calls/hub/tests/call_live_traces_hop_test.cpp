@@ -133,6 +133,25 @@ protected:
     }
   }
 
+  /** `from`'s seat notice for `hop` (a `call_sfu_attach` naming its stream), as calls decode it. */
+  CallSfuAttachDetail NoticeFrom(const std::string& from, const std::string& hop) {
+    CallSfuAttachDetail attach;
+    attach.call_id = kCall;
+    attach.hop_peer_id = hop;
+    attach.hop_multiaddr = HopMultiaddr(hop);
+    attach.publisher_stream_id = PublisherStreamIdForIdentity("account:" + from);
+    return attach;
+  }
+
+  /** C's group path as its screen and calls' tables read it, into the trace. */
+  void NoteHopState() {
+    std::string what = std::string("seated=") + (topo_->IsSfuAttached() ? "yes" : "no") +
+                       " wait=" + (topo_->IsSfuAttachWaitActive() ? "on" : "off") +
+                       " flight=" + (topo_->IsSoftMigrateInFlight() ? "on" : "off") +
+                       " engine=" + (media_.HealthSnapshot().active ? "runs" : "stopped");
+    sim_.Note("C", what);
+  }
+
   FrameTally tally_{sim_};
   std::map<std::string, std::map<std::string, std::map<uint32_t, size_t>>> opened_tallied_;
   std::map<std::string, uint64_t> unopened_tallied_;
@@ -503,6 +522,228 @@ TEST_F(OwnerTraceTest, AJoinerThatCannotReachTheHopMovesTheGroupOnceThenIsRefuse
   Tally();
   sim_.Advance(10'000); // B's two retries on relay2, about 5 s each, then the refusal
   Finish("hop_v050_one_repick");
+}
+
+// --- live-sessions S5d step 0: the sequences no trace held yet (LS008 6: pinned before they move) ----------------
+
+TEST_F(HopTraceTest, TheAttachWaitExpires) {
+  // V021 / V025: a joiner waits to be told the group's relay (calls: 45 s). C (a guest; A owns the call) accepts as the
+  // third: nobody tells it a relay. One of the others leaves meanwhile and C's 1:1 still carries the call: at the
+  // deadline the wait clears (a 1:1 call is never failed for a relay it no longer needs). The other comes back, the
+  // call is a group again and C waits again; with no relay at the deadline it leaves (no_media_relay_hop).
+  for (auto& [name, member] : members_) {
+    (void)name;
+    member.sender->Start();
+  }
+  OnCallsOwner([&] { (void)topo_->OnLocalAcceptJoined(kCall, 3, std::nullopt); });
+  sim_.Note("C", "accepted as the third (no hint)");
+  sim_.Advance(1'000);
+  NoteHopState();
+  sim_.Advance(1);
+  CallParticipant b;
+  b.call_id = kCall;
+  b.identity = "account:B";
+  b.state = CallParticipantState::Left;
+  ASSERT_TRUE(sessions_.UpsertParticipant(b));
+  TellSessionWhoIsIn();
+  ASSERT_TRUE(OnCallsOwner([&] { // the call's 1:1 path's start (its session's engine on the pair)
+    return static_cast<bool>(live_session_.StartEngineFor(LivePathKind::Pair, [](const MediaEngine::MediaPacket&) {}));
+  }));
+  sim_.Note("C", "B left; C's 1:1 carries the call");
+  sim_.Advance(45'000);
+  NoteHopState();
+  sim_.Advance(1);
+  OnCallsOwner([&] { live_session_.StopEngine(); });
+  b.state = CallParticipantState::Joined;
+  b.joined_at = 1001;
+  ASSERT_TRUE(sessions_.UpsertParticipant(b));
+  TellSessionWhoIsIn();
+  OnCallsOwner([&] { topo_->OnJoinedCountObserved(kCall, 3); });
+  sim_.Note("C", "B back (3 joined); the 1:1 gone");
+  sim_.Advance(1'000);
+  NoteHopState();
+  sim_.Advance(45'000);
+  NoteHopState();
+  Finish("hop_attach_wait_expires");
+}
+
+/** C a guest, with a second relay: relay2, which everyone reaches too. */
+class GuestTwoRelaysTest : public HopTraceTest {
+protected:
+  static constexpr char kHop2[] = "12D3KooW9xCm2jWjNVrwh51SWCQBMYdMyeU3NpT85QhLVkF6PcNM";
+
+  void SetUp() override {
+    net_.AddEndpoint("relay2", kHop2, "5.6.7.8");
+    relays_.Add(relay2_);
+    hop_names_[kHop2] = "relay2";
+    HopTraceTest::SetUp();
+    for (const std::string name : {"A", "B", "C"}) {
+      net_.Connect(name, "relay2", SimLinkSpec{25, 0, 0});
+    }
+  }
+
+  void TearDown() override {
+    HopTraceTest::TearDown();
+    relays_.Remove(relay2_);
+  }
+
+  SimRelay relay2_{net_, SimRelaySpec{"relay2"}};
+};
+
+TEST_F(GuestTwoRelaysTest, ANoticeDuringAFlightCoalescesOrWaits) {
+  // A notice that comes while C's path has a flight (InboundSfuAttachDeferredWhileSoftMigrateInFlight, as a trace):
+  // B's accept starts C's move (it waits to be told, A owns the call) and A's notice for relay comes in the same step:
+  // it waits and runs when the flight ends — the "do not bump the generation" fix (a parallel attach detached a live
+  // one). While that attach runs, A's notice for relay again coalesces into it (no second attach), and B's for relay2
+  // waits; the attach to relay succeeds and the waiting one goes.
+  for (auto& [name, member] : members_) {
+    (void)name;
+    member.sender->Start();
+  }
+  OnCallsOwner([&] {
+    (void)topo_->OnRemoteAcceptJoined(kCall, 3, "account:B");
+    (void)topo_->OnInboundSfuAttach(kCall, NoticeFrom("A", kHop), "account:A");
+  });
+  sim_.Note("C", "B accepted; A's notice for relay in the same step");
+  sim_.Advance(30); // the flight ended, the notice ran: C's attach to relay is in flight (its quote answered)
+  NoteHopState();
+  sim_.Advance(1);
+  OnCallsOwner([&] { (void)topo_->OnInboundSfuAttach(kCall, NoticeFrom("A", kHop), "account:A"); });
+  sim_.Note("C", "A's notice for relay again (attaching it)");
+  OnCallsOwner([&] { (void)topo_->OnInboundSfuAttach(kCall, NoticeFrom("B", kHop2), "account:B"); });
+  sim_.Note("C", "B's notice for relay2 (attaching relay)");
+  ASSERT_TRUE(sim_.AdvanceUntil([&] { return topo_->IsSfuAttached(); }, 10'000)) << sim_.Trace().Text();
+  StartC();
+  sim_.Advance(1'000);
+  NoteHopState();
+  Tally();
+  sim_.Advance(3'000);
+  Finish("hop_notice_during_flight");
+}
+
+TEST_F(GuestTwoRelaysTest, TheOwnerMovesTheGroupWhileAGuestIsSeated) {
+  // V050: the owner (A) moves the group to relay2 while C is seated on relay: A and B take seats there and A's notice
+  // names it. C, a guest, follows the owner's notice only: it leaves its seat on relay, then takes relay2's.
+  JoinAndTalk();
+  sim_.Advance(1'000);
+  Tally();
+  SeatMember("A", kHop2);
+  SeatMember("B", kHop2);
+  sim_.Note("A", "moves the group to relay2");
+  sim_.Advance(200); // A and B are seated there
+  OnCallsOwner([&] { (void)topo_->OnInboundSfuAttach(kCall, NoticeFrom("A", kHop2), "account:A"); });
+  sim_.Note("C", "A's notice for relay2");
+  ASSERT_TRUE(sim_.AdvanceUntil([&] { return c_client_->AttachedRelay() == kHop2 && topo_->IsSfuAttached(); }, 10'000))
+      << sim_.Trace().Text();
+  sim_.Advance(1'000);
+  NoteHopState();
+  Tally();
+  sim_.Advance(3'000);
+  Finish("hop_owner_moves_group");
+}
+
+TEST_F(HopTraceTest, AGuestReattachGoesSteadyThenANetworkMoveStartsItOver) {
+  // A guest's lost seat (CallLivePolicy's guest reattach): three quick attempts (at once, then 0.4 s and 0.8 s after
+  // a miss; each runs to its quote's timeout), then the "slow" notice and the steady pace (3 s after a miss; the notice
+  // again after each). The device's network moves while it waits at that pace: the attempts start over at once, with
+  // the quick backoff again. The path comes back and the next attempt takes the seat.
+  JoinAndTalk();
+  sim_.Advance(1'000);
+  Tally();
+  net_.SetLinkUp("C", "relay", false);
+  sim_.Advance(26'000);
+  NoteHopState();
+  Tally();
+  sim_.Advance(1);
+  OnCallsOwner([&] { topo_->OnLocalNetworkMoved(); });
+  sim_.Note("C", "network moved");
+  sim_.Advance(4'000);
+  net_.SetLinkUp("C", "relay", true);
+  ASSERT_TRUE(sim_.AdvanceUntil([&] { return c_client_->IsAttached(); }, 20'000)) << sim_.Trace().Text();
+  sim_.Advance(1'000);
+  NoteHopState();
+  Tally();
+  sim_.Advance(2'000);
+  Finish("hop_reattach_steady_then_network_move");
+}
+
+/**
+ * C owns the call (OwnerTraceTest) and runs a relay of its own, which it may host the call's seats on (a durable Node:
+ * `prefer_local_as_hop`, a public advertise address): its pick puts its own relay first (PreferLocalMediaHop). A and B
+ * reach it over their links to C.
+ */
+class OwnRelayTraceTest : public OwnerTraceTest {
+protected:
+  void SetUp() override {
+    OwnerTraceTest::SetUp();
+    relays_.Add(relay_c_);
+    hop_names_[net_.PeerIdOf("C")] = "C";
+    for (const std::string name : {"A", "B"}) {
+      net_.Connect(name, "C", SimLinkSpec{25, 0, 0});
+    }
+    c_client_->SetOwnRelay(&relay_c_);
+    OnCallsOwner([&] {
+      topo_->UnwatchRelay();
+      CallHopMediaRelayDeps deps;
+      deps.relay = c_client_.get();
+      deps.dial = &c_dial_;
+      deps.bootstrap_peers = {HopMultiaddr(kHop), HopMultiaddr(kHop2)};
+      deps.prefer_local_as_hop = true;
+      deps.local_advertise_multiaddrs = {"/ip4/9.9.9.3/udp/443/p2p/" + net_.PeerIdOf("C")};
+      hops_->SetMediaRelayDeps(std::move(deps));
+      topo_->OnRelayDepsChanged();
+    });
+  }
+
+  void TearDown() override {
+    OwnerTraceTest::TearDown();
+    relays_.Remove(relay_c_);
+  }
+
+  SimRelay relay_c_{net_, SimRelaySpec{"C"}};
+};
+
+TEST_F(OwnRelayTraceTest, ThisDeviceIsTheRelay) {
+  // The third joins: C seats the call on its own relay (no quote), announces it before the attach and again as its
+  // seat goes live, and once more 3.5 s later (a self hop's late announce, for whoever the first ones missed).
+  ThirdJoins();
+  TalkOnceAttached();
+  sim_.Advance(2'000);
+  Tally();
+  sim_.Advance(3'000);
+  NoteHopState();
+  Finish("hop_own_relay");
+}
+
+TEST_F(OwnerTraceTest, AStopDuringThePickStartsNothing) {
+  // C (the owner) picks relay at the third join; C leaves while that attach is in flight. The relay answers late: the
+  // answer is dropped — the seat left, no engine started after the stop (Linux quit dogfood: a StartDuplex after Leave
+  // double-freed the SDL device). Calls' arming is bound as the device binds it (CallDevice::MakeHopArmingPorts): the
+  // call's media status gates the hop, and the Leave's close moves the media cancel generation the commit checks.
+  host_.live.AdmitPlaced(kCall, {"account:A", "account:B"});
+  host_.live.NoteOutboundStarted(kCall);
+  host_.live.SetMediaStatus(kCall, CallMediaStatus::DirectLive, "test: the 1:1 with A");
+  OnCallsOwner([&] {
+    CallHopArmingPorts arming;
+    arming.hop_ops_allowed = [this]() { return host_.live.AllowsHopPath(); };
+    arming.direct_failed = [this]() { return host_.live.Status() == CallMediaStatus::Failed; };
+    arming.soft_migrate_may_arm = [this]() { return host_.live.SoftMigrateMayArm(); };
+    arming.media_cancel_gen = [this]() { return host_.live.MediaCancelGen(); };
+    arming.arming_debug_name = [this]() { return CallMediaStatusName(host_.live.Status()); };
+    topo_->SetHopArmingPorts(std::move(arming));
+  });
+  ThirdJoins();
+  sim_.Advance(50); // C's attach to relay is in flight (its quote answered)
+  NoteHopState();
+  sim_.Advance(1);
+  OnCallsOwner([&] {
+    host_.live.Close(kCall, LiveCallEndReason::LocalLeave); // calls' Leave: the call closes, its media stops
+    topo_->OnMediaStopped(kCall);
+  });
+  sim_.Note("C", "left the call");
+  sim_.Advance(5'000);
+  NoteHopState();
+  Finish("hop_stop_mid_pick");
 }
 
 } // namespace

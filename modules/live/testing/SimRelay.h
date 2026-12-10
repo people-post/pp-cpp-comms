@@ -79,6 +79,8 @@ private:
   };
 
   // Reached by its clients (on arrival at the relay, through the SimNet).
+  /** The device that runs this relay seats itself in `session_id` (no quote: its own relay, AttachAsLocalHop). */
+  mesh::MediaRelayRoe<mesh::MediaRelayAttachResult> SeatLocal(SimRelayClient& client, const std::string& session_id);
   mesh::MediaRelayRoe<mesh::MediaRelayQuote> OnQuote(const std::string& from, const mesh::MediaRelayQuoteRequest& req);
   mesh::MediaRelayRoe<mesh::MediaRelayAttachResult> OnAttach(SimRelayClient& client, const std::string& quote_id,
                                                              const std::string& session_id);
@@ -155,7 +157,10 @@ public:
   void StartClientFrameReader() override;
   uint64_t AddClientTransportLostObserver(std::function<void(mesh::MediaRelayClientLoss)> observer) override;
   void RemoveClientTransportLostObserver(uint64_t token) override;
-  /** Not modelled: this device as the hop (PreferLocalMediaHop). Refused. */
+  /**
+   * This device as the hop (PreferLocalMediaHop): seated on its own relay (`SetOwnRelay`), its frames handed to
+   * `on_frame` at once; refused when it runs none.
+   */
   mesh::MediaRelayRoe<mesh::MediaRelayAttachResult> AttachAsLocalHop(
       const std::string& session_id, std::function<void(mesh::MediaDataFrame)> on_frame) override;
   mesh::MediaRelayRoe<void> Subscribe(uint32_t stream_id, uint16_t channel_id) override;
@@ -163,10 +168,12 @@ public:
   mesh::MediaRelayRoe<void> SendFrame(const mesh::MediaDataFrame& frame) override;
   void Detach() override;
   bool IsAttached() const override { return attached_; }
-  bool IsLocalHopAttached() const override { return false; }
+  bool IsLocalHopAttached() const override { return attached_ && local_hop_; }
 
   // --- The simulation's -------------------------------------------------------------------------------
   void SetStarted(bool started) { started_ = started; }
+  /** This device runs `relay` (its endpoint is this device's): `AttachAsLocalHop` seats it there. Null: none. */
+  void SetOwnRelay(SimRelay* relay) { own_relay_ = relay; }
   const std::string& Name() const { return name_; }
   /** The hop it is attached to ("" when none). */
   const std::string& AttachedRelay() const { return attached_relay_; }
@@ -197,6 +204,9 @@ private:
   bool started_ = true;
   bool attached_ = false;
   bool reader_started_ = false;
+  /** The relay this device runs (AttachAsLocalHop's), and whether the session is seated there now. */
+  SimRelay* own_relay_ = nullptr;
+  bool local_hop_ = false;
   std::string attached_relay_;
   std::string session_id_;
   /** Bumped by each attach and each loss: a frame or a reply for an older session is dropped. */

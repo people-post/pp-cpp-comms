@@ -97,7 +97,10 @@ public:
   void Unwatch(uint64_t id);
 
   // --- Datagrams -------------------------------------------------------------------------------------
-  /** False when dropped at once (no path, down, lost); `deliver` runs at `to` otherwise, unless dropped in flight. */
+  /**
+   * False when dropped at once (no path, down, lost); `deliver` runs at `to` otherwise, unless dropped in flight. A
+   * device reaches itself at once, with no path (its own relay, `SimRelayClient::SetOwnRelay`).
+   */
   bool Send(const std::string& from, const std::string& to, SimPathKind kind, bool reliable,
             std::function<void()> deliver);
 

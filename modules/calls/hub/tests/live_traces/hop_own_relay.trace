@@ -1,0 +1,46 @@
++0 C B accepted (3 joined)
++0 C attached C call:sim-hop
++0 C fan-out call_sfu_attach hop=C
++0 C fan-out call_sfu_attach hop=C
++0 C report activity
++0 C report activity
++0 C report activity
++0 C report activity
++0 C report changed
++0 C report changed
++0 C report changed
++0 C report changed
++0 C report media-attempted
++0 C report media-attempted
++0 C report progress Live
++0 C report progress Migrating
++0 C seat C call:sim-hop (its own)
++0 C send account:A call_video_refresh
++0 C send account:B call_video_refresh
++0 C sending
++25 C quote q1 A
++25 C quote q2 B
++75 C seat A call:sim-hop
++75 C seat B call:sim-hop
++100 A attached C call:sim-hop
++100 A sending
++100 B attached C call:sim-hop
++100 B sending
++2000 A opened B@1:47 C@1:46
++2000 B opened A@1:47 C@1:46
++2000 C fan-out call_sfu_attach hop=C
++2000 C fan-out call_sfu_attach hop=C
++2000 C frames A:47 B:47
++2000 C person account:A stream=3935030057 sender=- heard
++2000 C person account:B stream=3884697200 sender=- heard
++3500 C fan-out call_sfu_attach hop=C
++3500 C report activity
++5000 A opened B@1:75 C@1:75
++5000 A stopped sending
++5000 B opened A@1:75 C@1:75
++5000 B stopped sending
++5000 C frames A:75 B:75
++5000 C person account:A stream=3935030057 sender=- heard
++5000 C person account:B stream=3884697200 sender=- heard
++5000 C seated=yes wait=off flight=off engine=runs
++5000 C stopped sending

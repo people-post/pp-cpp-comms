@@ -1,0 +1,64 @@
++25 relay quote q1 A
++75 relay seat A call:sim-hop
++100 A attached relay call:sim-hop
++125 relay quote q2 B
++175 relay seat B call:sim-hop
++200 B attached relay call:sim-hop
++225 relay quote q3 C
++275 relay seat C call:sim-hop
++300 C attached relay call:sim-hop
++300 C fan-out call_sfu_attach hop=relay
++300 C report activity
++300 C report media-attempted
++300 C send account:A call_video_refresh
++300 C send account:B call_video_refresh
++400 A sending
++400 B sending
++400 C sending
++1400 A opened B@1:24 C@1:24
++1400 B opened A@1:24 C@1:24
++1400 C frames A:24 B:24
++1400 C person account:A stream=3935030057 sender=muted,hold heard
++1400 C person account:B stream=3884697200 sender=- heard
++1400 C report activity
++1400 C report progress Attaching
++1400 C session lost
++1400 net C-relay direct down
++2300 C fan-out call_sfu_attach hop=relay
++6800 C report activity
++12600 C report activity
++17600 C report media-error
++20600 C report activity
++25600 C report media-error
++27400 A opened B@1:650 C@1:1
++27400 B opened A@1:650 C@1:1
++27400 C frames none
++27400 C person account:A stream=3935030057 sender=muted,hold heard
++27400 C person account:B stream=3884697200 sender=- heard
++27400 C seated=yes wait=off flight=off engine=runs
++27401 C network moved
++27401 C report activity
++27401 C report progress Attaching
++31401 net C-relay direct up
++32801 C report activity
++32826 relay quote q4 C
++32876 relay seat C call:sim-hop
++32901 C attached relay call:sim-hop
++32901 C fan-out call_sfu_attach hop=relay
++32901 C report activity
++32901 C report progress Live
++33901 A opened B@1:163 C@1:24
++33901 B opened A@1:163 C@1:24
++33901 C frames A:24 B:24
++33901 C person account:A stream=3935030057 sender=muted,hold heard
++33901 C person account:B stream=3884697200 sender=- heard
++33901 C seated=yes wait=off flight=off engine=runs
++34901 C fan-out call_sfu_attach hop=relay
++35901 A opened B@1:50 C@1:50
++35901 A stopped sending
++35901 B opened A@1:50 C@1:50
++35901 B stopped sending
++35901 C frames A:50 B:50
++35901 C person account:A stream=3935030057 sender=muted,hold heard
++35901 C person account:B stream=3884697200 sender=- heard
++35901 C stopped sending
