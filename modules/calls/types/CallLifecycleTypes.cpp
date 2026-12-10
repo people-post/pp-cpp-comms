@@ -43,22 +43,10 @@ const char* CallMediaStatusName(const CallMediaStatus status) {
   switch (status) {
     case CallMediaStatus::None:
       return "None";
-    case CallMediaStatus::Deciding:
-      return "Deciding";
-    case CallMediaStatus::DirectConnecting:
-      return "DirectConnecting";
-    case CallMediaStatus::HopWaiting:
-      return "HopWaiting";
-    case CallMediaStatus::HopAttaching:
-      return "HopAttaching";
-    case CallMediaStatus::DirectLive:
-      return "DirectLive";
-    case CallMediaStatus::HopLive:
-      return "HopLive";
-    case CallMediaStatus::Migrating:
-      return "Migrating";
-    case CallMediaStatus::DegradedTxOnly:
-      return "DegradedTxOnly";
+    case CallMediaStatus::Connecting:
+      return "Connecting";
+    case CallMediaStatus::Live:
+      return "Live";
     case CallMediaStatus::Reconnecting:
       return "Reconnecting";
   }

@@ -11,6 +11,7 @@
 // come from each participant's simulated 40 ms sender: the device's own through the path's send function (the hop
 // channel's) or its transport.
 #include "calls/testing/InMemoryCallStores.h"
+#include "live/testing/SessionPaths.h"
 #include "calls/hub/CallDirectPath.h"
 #include "calls/hub/CallHopPath.h"
 #include "calls/hub/CallHopRelayDeps.h"
@@ -29,8 +30,7 @@
 #include "calls/CallSessionQueries.h"
 #include "calls/types/ICallMediaKeyStore.h"
 #include "calls/ICallSessionStore.h"
-#include "live/LivePairPlanner.h"
-#include "live/LiveRelayPlanner.h"
+#include "live/LiveSessionPath.h"
 #include "media/MediaEngine.h"
 #include "media/MediaEngineAdapter.h"
 #include "core/people/ContactsStore.h"
@@ -314,7 +314,8 @@ inline std::string DirectReportText(const DirectReport& report) {
       [](const auto& r) -> std::string {
         using R = std::decay_t<decltype(r)>;
         if constexpr (std::is_same_v<R, direct_report::Progress>) {
-          return std::string("report progress ") + LivePairPlannerPhaseName(r.phase);
+          return std::string("report progress ") + LivePathStateName(r.path.state) +
+                 (r.path.why == LiveSessionPath::Why::None ? "" : std::string("/") + LivePathWhyName(r.path.why));
         } else if constexpr (std::is_same_v<R, direct_report::Connected>) {
           return "report connected";
         } else if constexpr (std::is_same_v<R, direct_report::HandedToHop>) {
@@ -420,7 +421,7 @@ protected:
   void PlaceAndStart() {
     host_.live.AdmitPlaced(kCall, {"account:peer"});
     host_.live.NoteOutboundStarted(kCall);
-    host_.live.SetMediaStatus(kCall, CallMediaStatus::DirectConnecting, "test");
+    host_.live.NotePath(kCall, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
     OnCallsOwner([&] { (void)bridge_->ScheduleStartMediaAsOfferer(kCall, "account:peer"); });
     NoteStatus();
   }
@@ -428,7 +429,7 @@ protected:
     return std::string(CallMediaStatusName(host_.live.Status())) + " phase=" + CallPhaseName(host_.live.Phase());
   }
   void NoteStatus() { status_.Note(sim_, "A", StatusNow()); }
-  bool DirectLive() const { return host_.live.Status() == CallMediaStatus::DirectLive; }
+  bool DirectLive() const { return host_.live.Status() == CallMediaStatus::Live; }
 
   LiveSim sim_{21, util::MonotonicNowMs()}; // the engine's own times are on the process's clock
   SimAppRuntime app_{sim_};
@@ -465,7 +466,7 @@ protected:
                                          [&](const auto& r) {
                                            using R = std::decay_t<decltype(r)>;
                                            if constexpr (std::is_same_v<R, direct_report::Progress>) {
-                                             host_.live.ReportDirectProgress(r.call_id, r.phase);
+                                             host_.live.NoteSessionPath(r.call_id, r.path);
                                            } else if constexpr (std::is_same_v<R, direct_report::Connected>) {
                                              host_.live.NoteMediaConnected(r.call_id);
                                            } else if constexpr (std::is_same_v<R, direct_report::MediaFailed>) {
@@ -529,7 +530,12 @@ inline std::string HopReportText(const HopReport& report) {
       [](const auto& r) -> std::string {
         using R = std::decay_t<decltype(r)>;
         if constexpr (std::is_same_v<R, hop_report::Progress>) {
-          return std::string("report progress ") + LiveRelayPlannerPhaseName(r.phase);
+          // The relay's: the state, on which transport, and the take beside it.
+          return std::string("report progress ") + LivePathStateName(r.path.state) +
+                 (r.path.why == LiveSessionPath::Why::None ? "" : std::string("/") + LivePathWhyName(r.path.why)) +
+                 (r.path.On(LivePathKind::RelaySeat) ? " relay" : " pair") +
+                 (r.path.take == LiveSessionPath::Take::None ? ""
+                                                             : std::string(" take ") + LivePathTakeName(r.path.take));
         } else if constexpr (std::is_same_v<R, hop_report::Changed>) {
           return "report changed";
         } else if constexpr (std::is_same_v<R, hop_report::MediaError>) {
@@ -905,7 +911,7 @@ protected:
         sim_.Note("C", HopReportText(report));
         // As CallDevice::OnHopReport takes them, as far as the call's Status reads them.
         if (const auto* progress = std::get_if<hop_report::Progress>(&report)) {
-          host_.live.ReportHopProgress(progress->call_id, progress->phase);
+          host_.live.NoteSessionPath(progress->call_id, progress->path);
         } else if (const auto* attempted = std::get_if<hop_report::MediaAttempted>(&report)) {
           host_.live.NoteMediaAttempted(attempted->call_id);
         }

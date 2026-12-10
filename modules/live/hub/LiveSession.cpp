@@ -116,8 +116,16 @@ void LiveSession::StopRelayPath() {
 }
 
 void LiveSession::ConnectPair(LivePairConnectRequest request, LivePairConnectHooks hooks) {
+  ++path_epoch_; // a connect supersedes the pair's earlier work
   if (pair_path_) {
-    pair_path_->Start(std::move(request), std::move(hooks));
+    pair_path_->Start(std::move(request), std::move(hooks), path_epoch_);
+  }
+}
+
+void LiveSession::AbortPair() {
+  ++path_epoch_;
+  if (pair_path_) {
+    pair_path_->Abort();
   }
 }
 
@@ -162,6 +170,14 @@ void LiveSession::StopEngine() {
 
 Roe<void> LiveSession::SetCamera(const bool enabled, const int display_rotation_degrees) {
   return engine_.SetCameraEnabled(enabled, display_rotation_degrees);
+}
+
+LivePathStep LiveSession::StepPath(const LivePathEvent event, const LivePathFacts& facts) {
+  const LivePathStep step = DecidePathStep(path_, event, facts);
+  if (step.decision == LivePathDecision::Transition) {
+    path_ = step.next;
+  }
+  return step;
 }
 
 } // namespace pp::live

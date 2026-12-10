@@ -87,8 +87,8 @@ struct LivePairConnectHooks {
  * inbound hellos are the device's doorway's (LiveDoorway, V056).
  *
  * Threading: passive, on the owner (`kMediaSessionsOwner`, LS006): its timers are delayed events through its owner's
- * outboxes, which the owner hands back (`Handle`, `OnUpgradeDue`, `OnStandbyDue`, `OnReanchorDue`). `InFlight()` is
- * safe from any thread.
+ * outboxes, which the owner hands back (`Handle`, `OnUpgradeDue`, `OnStandbyDue`, `OnReanchorDue`). Other threads read
+ * what its owner publishes, never the path itself.
  */
 class LivePairPath : public Module {
 public:
@@ -106,8 +106,11 @@ public:
   LivePairPath(const LivePairPath&) = delete;
   LivePairPath& operator=(const LivePairPath&) = delete;
 
-  /** Aborts any sequence in flight, then starts a new one. After Shutdown: fails the callbacks. */
-  void Start(LivePairConnectRequest request, LivePairConnectHooks hooks);
+  /**
+   * Aborts any sequence in flight, then starts a new one under the session's path `epoch` (a fresh one: the session
+   * bumps it for each connect). After Shutdown: fails the callbacks.
+   */
+  void Start(LivePairConnectRequest request, LivePairConnectHooks hooks, uint64_t epoch);
   /**
    * Invalidates the sequence, cancels timers and the pending reach, clears InFlight. Completes nothing (the caller
    * initiated it — the cancel / abort contract).
@@ -123,7 +126,7 @@ public:
   /** One of its own events, back on the owner. */
   void Handle(ConnectEvent& event);
 
-  bool InFlight() const { return inflight_.load(std::memory_order_acquire); }
+  bool InFlight() const { return inflight_; }
 
   /** Per-attempt ConnectAsync timeout (<= 0 = production default). */
   void SetAttemptTimeoutMsForTest(int timeout_ms);
@@ -240,21 +243,24 @@ public:
   static std::optional<std::chrono::milliseconds> NextWait(const LiveRecovery& recovery, int attempt);
 
 private:
-  bool Current(uint64_t seq) const;
+  /** `epoch` is the running sequence's (and the path is not shut down): an event under it is current. */
+  bool Current(uint64_t epoch) const;
   bool MediaReady() const;
-  void BeginAttempt(uint64_t seq, int attempt);
-  void OnLinkReady(uint64_t seq, int attempt, mesh::PeerReachCoordinator::ReachRoe reached);
-  void OpenBundle(uint64_t seq, int attempt);
-  void ArmWatchdog(uint64_t seq, int attempt);
-  void OnWatchdog(uint64_t seq, int attempt);
-  void OnAttemptFinished(uint64_t seq, int attempt, LiveTransportRoe connected);
-  void Finish(uint64_t seq, LiveTransportRoe result);
+  void BeginAttempt(int attempt);
+  void OnLinkReady(int attempt, mesh::PeerReachCoordinator::ReachRoe reached);
+  void OpenBundle(int attempt);
+  void ArmWatchdog(int attempt);
+  void OnWatchdog(int attempt);
+  void OnAttemptFinished(int attempt, LiveTransportRoe connected);
+  void Finish(LiveTransportRoe result);
   void CancelTimers();
   const char* Role() const;
   ILiveTransport& transport_;
   mesh::PeerReachCoordinator& reach_;
-  std::atomic<uint64_t> seq_{0};
-  std::atomic<bool> inflight_{false};
+  /** The session's path epoch the running sequence was started under (0: none runs). */
+  uint64_t epoch_ = 0;
+  /** A sequence runs: started, not yet finished or aborted (one connect at a time). */
+  bool inflight_ = false;
   std::atomic<bool> shut_down_{false};
   OwnerOutbox<ConnectEvent> connect_outbox_;
 

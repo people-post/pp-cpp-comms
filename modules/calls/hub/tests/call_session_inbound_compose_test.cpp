@@ -914,7 +914,8 @@ TEST_F(CallSessionInboundComposeTest, InboundAcceptAsOffererSchedulesDirectMedia
 
   // The call's coordinator starts its real 1:1 path (over the fake transport): what it runs with is looked at.
   OnCallsOwner([&] { device_->LiveCallsForTest().NoteOutboundStarted(call_id); });
-  device_->LiveCallsForTest().SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
+  device_->LiveCallsForTest().NotePath(call_id,
+                                       CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
 
   CallAcceptDetail accept;
   accept.call_id = call_id;
@@ -932,7 +933,7 @@ TEST_F(CallSessionInboundComposeTest, InboundAcceptAsOffererSchedulesDirectMedia
     CallMedia* call = device_->CallMediaOf().Find(call_id);
     ASSERT_NE(call, nullptr);
     ASSERT_NE(call->DirectIfBuilt(), nullptr) << "the 1:1 path started";
-    EXPECT_NE(call->DirectIfBuilt()->DirectPlannerPhase(), LivePairPlannerPhase::Idle);
+    EXPECT_TRUE(call->DirectIfBuilt()->Path().Is(LiveSessionPath::State::Connecting));
     EXPECT_EQ(device_->PairParticipant(call_id), std::optional<std::string>("account:peer"));
     call->StopMedia(); // TearDown inherits no armed connect
   });
@@ -2286,9 +2287,9 @@ TEST_F(CallGuestComposeTest, AMembersDeviceWithoutTheRosterYetAddsPeopleAGuestsD
   EXPECT_EQ(refused.error().message, "Guests can't add people to this call");
 }
 
-// LS009 change 1: in a group call a failed 1:1 leg does not end the call. It waits for the owner's relay
-// (HopWaiting: the hop may act, the attach wait runs), which brings this member in or runs out (MediaUnavailable).
-TEST_F(CallGuestComposeTest, AGroupCallsFailedDirectLegWaitsForItsRelay) {
+// LS009 changes 1, 7 and 8: a failed pair ends the call for this member in a group call too (two joined: a pair call;
+// three: the relay from the start), with its end record. It no longer waits for a relay.
+TEST_F(CallGuestComposeTest, AGroupCallsFailedPairEndsItForThisMember) {
   const std::string call_id = "call:group-leg-failed";
   SeedGroupCallWithGuest(call_id);
   LiveCalls& live = device_->LiveCallsForTest();
@@ -2308,10 +2309,10 @@ TEST_F(CallGuestComposeTest, AGroupCallsFailedDirectLegWaitsForItsRelay) {
   AppRuntime::RunAllOwnerTasks();
   const LiveCall* call = live.Find(call_id);
   ASSERT_NE(call, nullptr);
-  EXPECT_TRUE(call->IsOpen()) << "the group call goes on";
-  EXPECT_EQ(live.Status(call_id), CallMediaStatus::HopWaiting) << "waiting for its relay";
-  EXPECT_TRUE(live.AllowsHopPath(call_id)) << "the owner's attach takes it in";
-  EXPECT_EQ(live.LastFailed(), nullptr) << "no end record: it has not ended";
+  EXPECT_FALSE(call->IsOpen()) << "the call ended for this member";
+  EXPECT_EQ(call->EndReason(), LiveCallEndReason::MediaUnavailable);
+  ASSERT_NE(live.LastFailed(), nullptr) << "its end record";
+  EXPECT_EQ(live.LastFailed()->Id(), call_id);
 }
 
 // LS009 change 2: the call's key rides every invite, the invitee's only way to it. A device that no longer holds the

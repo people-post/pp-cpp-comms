@@ -1,4 +1,5 @@
 #include "calls/testing/InMemoryCallStores.h"
+#include "live/testing/SessionPaths.h"
 #include "calls/hub/LiveCallMedia.h"
 #include "calls/hub/CallDirectPath.h"
 #include "calls/hub/CallLivePolicy.h"
@@ -509,14 +510,14 @@ protected:
   /** We placed `call_id` and its 1:1 path connected over the fake transport (DirectLive). */
   void ConnectOfferer(const std::string& call_id) {
     Placed(call_id);
-    host_->live.SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
+    host_->live.NotePath(call_id, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
     OnCallsOwner([&] { return bridge_->ScheduleStartMediaAsOfferer(call_id, "account:peer"); });
     for (int i = 0; i < 400 && transport_->connect_async_calls == 0; ++i) {
       AppRuntime::RunUIAndOwnerTasks();
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
     AppRuntime::RunUIAndOwnerTasks();
-    ASSERT_EQ(host_->live.Status(), CallMediaStatus::DirectLive);
+    ASSERT_EQ(host_->live.Status(), CallMediaStatus::Live);
   }
 
   /** The call's 1:1 path (V056: one per call), as its `CallMedia` builds it; the fixture plays the owner. */
@@ -614,7 +615,7 @@ protected:
         [&](const auto& r) {
           using R = std::decay_t<decltype(r)>;
           if constexpr (std::is_same_v<R, direct_report::Progress>) {
-            live.ReportDirectProgress(r.call_id, r.phase);
+            live.NoteSessionPath(r.call_id, r.path);
           } else if constexpr (std::is_same_v<R, direct_report::Connected>) {
             live.NoteMediaConnected(r.call_id);
           } else if constexpr (std::is_same_v<R, direct_report::HandedToHop>) {
@@ -729,7 +730,7 @@ TEST_F(CallDirectPathTest, ReservationRenewedWhileSessionLiveStopsOnStop) {
   bridge_->SetReserveRenewIntervalMsForTest(30);
   ASSERT_TRUE(keys_->PutEpochKey(call_id, 1, TestMediaKey()));
   Answered(call_id);
-  host_->live.SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
+  host_->live.NotePath(call_id, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
   OnCallsOwner([&] { return bridge_->ScheduleStartMediaAsAnswerer(call_id, "account:peer"); });
   AppRuntime::RunUIAndOwnerTasks();
   ASSERT_GE(reserves.load(), 1) << "BeginSession parks once";
@@ -764,7 +765,7 @@ TEST_F(CallDirectPathTest, AnAnswererWithItsKeyStartsMedia) {
   ASSERT_TRUE(keys_->PutEpochKey(call_id, 1, TestMediaKey()));
 
   Answered(call_id);
-  host_->live.SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
+  host_->live.NotePath(call_id, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
   ASSERT_TRUE(host_->live.AllowsDirectPath());
 
   OnCallsOwner([&] { return bridge_->ScheduleStartMediaAsAnswerer(call_id, "account:peer"); });
@@ -783,7 +784,7 @@ TEST_F(CallDirectPathTest, AnAnswererWithoutItsKeyFailsAtOnce) {
   SeedActiveCall(call_id);
 
   Answered(call_id);
-  host_->live.SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
+  host_->live.NotePath(call_id, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
 
   OnCallsOwner([&] { return bridge_->ScheduleStartMediaAsAnswerer(call_id, "account:peer"); });
   AppRuntime::RunUIAndOwnerTasks();
@@ -803,7 +804,8 @@ TEST_F(CallDirectPathTest, HopLiveStatusDoesNotStartDirectDuplex) {
 
   Answered(call_id);
   host_->live.NoteMediaConnected(call_id);
-  host_->live.SetMediaStatus(call_id, CallMediaStatus::HopLive, "test");
+  host_->live.NotePath(call_id, CallMediaPath::Hop); // the call's pick arms its path (LS009 change 8)
+  host_->live.NoteSessionPath(call_id, live_testing::RelayPathAt(LiveSessionPath::State::Live)); // the relay carries it
   ASSERT_FALSE(host_->live.AllowsDirectPath());
   ASSERT_TRUE(host_->live.AllowsHopPath());
 
@@ -812,7 +814,7 @@ TEST_F(CallDirectPathTest, HopLiveStatusDoesNotStartDirectDuplex) {
 
   // InCall + HopLive: ScheduleStart must not re-arm Direct or StartDuplex.
   EXPECT_FALSE(media_->IsActive());
-  EXPECT_EQ(host_->live.Status(), CallMediaStatus::HopLive);
+  EXPECT_EQ(host_->live.Status(), CallMediaStatus::Live);
 }
 
 TEST_F(CallDirectPathTest, OffererScheduleStartActivatesMedia) {
@@ -821,7 +823,7 @@ TEST_F(CallDirectPathTest, OffererScheduleStartActivatesMedia) {
   ASSERT_TRUE(keys_->PutEpochKey(call_id, 1, TestMediaKey()));
 
   Placed(call_id);
-  host_->live.SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
+  host_->live.NotePath(call_id, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
   ASSERT_TRUE(host_->live.AllowsDirectPath());
 
   OnCallsOwner([&] { return bridge_->ScheduleStartMediaAsOfferer(call_id, "account:peer"); });
@@ -839,7 +841,7 @@ TEST_F(CallDirectPathTest, ReleaseDirectTransportDetachesWithoutStoppingEngine) 
   ASSERT_TRUE(keys_->PutEpochKey(call_id, 1, TestMediaKey()));
 
   Answered(call_id);
-  host_->live.SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
+  host_->live.NotePath(call_id, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
   OnCallsOwner([&] { return bridge_->ScheduleStartMediaAsAnswerer(call_id, "account:peer"); });
   AppRuntime::RunUIAndOwnerTasks();
   ASSERT_TRUE(media_->IsActive());
@@ -863,7 +865,7 @@ TEST_F(CallDirectPathTest, CarrierOnlyLinkIsNotLabelledDirect) {
   dial_->carrier_only.insert("account:peer");
 
   Answered(call_id);
-  host_->live.SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
+  host_->live.NotePath(call_id, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
   OnCallsOwner([&] { return bridge_->ScheduleStartMediaAsAnswerer(call_id, "account:peer"); });
 
   for (int i = 0; i < 200; ++i) {
@@ -891,7 +893,7 @@ TEST_F(CallDirectPathTest, DialableDialBackoffDoesNotHammerEnsureUsesCircuit) {
   dial_->connected["account:peer"] = false;
 
   Answered(call_id);
-  host_->live.SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
+  host_->live.NotePath(call_id, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
   OnCallsOwner([&] { return bridge_->ScheduleStartMediaAsAnswerer(call_id, "account:peer"); });
 
   for (int i = 0; i < 200; ++i) {
@@ -933,7 +935,7 @@ TEST_F(CallDirectPathTest, CircuitHopMissStopsMediaOnConnectFailed) {
   bridge_->SetDialWaitBudgetMsForTest(400);
   bridge_->SetAnswererAwaitHoldMsForTest(400); // H013: the answerer's own limit, shortened
   Answered(call_id);
-  host_->live.SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
+  host_->live.NotePath(call_id, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
   OnCallsOwner([&] { return bridge_->ScheduleStartMediaAsAnswerer(call_id, "account:peer"); });
   AppRuntime::RunUIAndOwnerTasks();
   ASSERT_TRUE(media_->IsActive()) << "BeginSession starts engine before Ensure settles";
@@ -949,7 +951,7 @@ TEST_F(CallDirectPathTest, CircuitHopMissStopsMediaOnConnectFailed) {
   EXPECT_EQ(host_->connect_failed_reports, 1) << "err=" << host_->last_error;
   EXPECT_TRUE(host_->last_failure.has_value()) << "the call's end record";
   EXPECT_FALSE(media_->IsActive()) << "ConnectFailed must StopMeshMedia (no zombie TX)";
-  EXPECT_EQ(bridge_->DirectPlannerPhase(), LivePairPlannerPhase::Idle);
+  EXPECT_TRUE(bridge_->Path().Is(LiveSessionPath::State::Stopped)) << "its media stopped on the failure";
   OnCallsOwner([&] { bridge_->PrepareForTeardown(0); });
 }
 
@@ -965,7 +967,7 @@ TEST_F(CallDirectPathTest, TheCallersGiveUpEndsTheAnswerersWait) {
   circuit_->dial = nullptr;
   bridge_->SetDialWaitBudgetMsForTest(400); // the hold stays 60 s
   Answered(call_id);
-  host_->live.SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
+  host_->live.NotePath(call_id, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
   OnCallsOwner([&] { return bridge_->ScheduleStartMediaAsAnswerer(call_id, "account:peer"); });
   for (int i = 0; i < 100; ++i) { // ~1 s: past the dial budget, still waiting
     AppRuntime::RunUIAndOwnerTasks();
@@ -999,7 +1001,7 @@ TEST_F(CallDirectPathTest, FailedAttemptsKeepTheCallWhenThePeersHelloCompletes) 
   transport_->half_open = true; // the peer's inbound hello is in progress the whole time
 
   Answered(call_id);
-  host_->live.SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
+  host_->live.NotePath(call_id, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
   OnCallsOwner([&] { return bridge_->ScheduleStartMediaAsAnswerer(call_id, "account:peer"); });
   const auto pump_until = [&](const std::function<bool()>& done, int rounds) {
     for (int i = 0; i < rounds && !done(); ++i) {
@@ -1015,7 +1017,7 @@ TEST_F(CallDirectPathTest, FailedAttemptsKeepTheCallWhenThePeersHelloCompletes) 
 
   transport_->half_open = false;
   transport_->active = true; // the peer's hello completed: direct media is up
-  pump_until([&] { return bridge_->DirectPlannerPhase() == LivePairPlannerPhase::Live; }, 600);
+  pump_until([&] { return bridge_->Path().Is(LiveSessionPath::State::Live); }, 600);
   EXPECT_EQ(host_->connect_failed_reports, 0);
   EXPECT_TRUE(media_->IsActive()) << "the recovered path keeps the call's media";
   OnCallsOwner([&] { bridge_->PrepareForTeardown(0); });
@@ -1034,7 +1036,7 @@ TEST_F(CallDirectPathTest, PathWorkTargetsThePeersPeerIdNotALinkAlias) {
   bridge_->SetDirectUpgradeDelayMsForTest(20);
 
   Placed(call_id);
-  host_->live.SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
+  host_->live.NotePath(call_id, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
   OnCallsOwner([&] { return bridge_->ScheduleStartMediaAsOfferer(call_id, "account:peer"); });
   for (int i = 0; i < 100 && transport_->connect_async_calls == 0; ++i) {
     AppRuntime::RunUIAndOwnerTasks();
@@ -1061,7 +1063,7 @@ TEST_F(CallDirectPathTest, RelayedOffererPunchesForADirectPathUntilItMoves) {
   bridge_->SetDirectUpgradeDelayMsForTest(20);
 
   Placed(call_id);
-  host_->live.SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
+  host_->live.NotePath(call_id, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
   OnCallsOwner([&] { return bridge_->ScheduleStartMediaAsOfferer(call_id, "account:peer"); });
   for (int i = 0; i < 400 && circuit_->upgrade_calls.load() < 2; ++i) {
     AppRuntime::RunUIAndOwnerTasks();
@@ -1094,7 +1096,7 @@ TEST_F(CallDirectPathTest, TxOnlyCallMovesOntoACircuitWithoutRestarting) {
   host_->account_to_peer["account:peer"] = "12D3KooWTxOnlyPeer";
   transport_->link_kind = LiveLinkKind::Direct;
   Placed(call_id);
-  host_->live.SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
+  host_->live.NotePath(call_id, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
   OnCallsOwner([&] { return bridge_->ScheduleStartMediaAsOfferer(call_id, "account:peer"); });
   for (int i = 0; i < 400 && transport_->connect_async_calls == 0; ++i) {
     AppRuntime::RunUIAndOwnerTasks();
@@ -1117,7 +1119,7 @@ TEST_F(CallDirectPathTest, TxOnlyCallMovesOntoACircuitWithoutRestarting) {
   EXPECT_EQ(transport_->connect_async_calls, 1) << "no new session";
   EXPECT_EQ(bridge_->MediaPathKind(), "circuit");
   EXPECT_TRUE(media_->IsActive());
-  EXPECT_EQ(host_->live.Status(), CallMediaStatus::DirectLive) << "connected again on the circuit";
+  EXPECT_EQ(host_->live.Status(), CallMediaStatus::Live) << "connected again on the circuit";
   OnCallsOwner([&] { bridge_->PrepareForTeardown(0); });
 }
 
@@ -1130,7 +1132,7 @@ TEST_F(CallDirectPathTest, TxOnlyCallThatCannotMoveRestartsViaCircuit) {
   transport_->link_kind = LiveLinkKind::Direct;
   transport_->migrate_ok = false;
   Placed(call_id);
-  host_->live.SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
+  host_->live.NotePath(call_id, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
   OnCallsOwner([&] { return bridge_->ScheduleStartMediaAsOfferer(call_id, "account:peer"); });
   for (int i = 0; i < 400 && transport_->connect_async_calls == 0; ++i) {
     AppRuntime::RunUIAndOwnerTasks();
@@ -1162,14 +1164,14 @@ TEST_F(CallDirectPathTest, LostPathReconnectsOntoTheReachedLink) {
   transport_->fail_first_n_migrates = 1;
   bridge_->SetReanchorRetryMsForTest(20);
   Placed(call_id);
-  host_->live.SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
+  host_->live.NotePath(call_id, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
   OnCallsOwner([&] { return bridge_->ScheduleStartMediaAsOfferer(call_id, "account:peer"); });
   for (int i = 0; i < 400 && transport_->connect_async_calls == 0; ++i) {
     AppRuntime::RunUIAndOwnerTasks();
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
   AppRuntime::RunUIAndOwnerTasks();
-  ASSERT_EQ(host_->live.Status(), CallMediaStatus::DirectLive);
+  ASSERT_EQ(host_->live.Status(), CallMediaStatus::Live);
   const int detaches = transport_->detach_calls;
 
   ASSERT_TRUE(transport_->last_callbacks.on_path_lost);
@@ -1183,7 +1185,7 @@ TEST_F(CallDirectPathTest, LostPathReconnectsOntoTheReachedLink) {
   AppRuntime::RunUIAndOwnerTasks();
   EXPECT_TRUE(saw_reconnecting) << "the call shows Reconnecting, not failed";
   EXPECT_EQ(transport_->migrate_calls.load(), 2) << "a failed move is retried";
-  EXPECT_EQ(host_->live.Status(), CallMediaStatus::DirectLive) << "connected again";
+  EXPECT_EQ(host_->live.Status(), CallMediaStatus::Live) << "connected again";
   EXPECT_EQ(host_->live.Phase(), CallPhase::InCall);
   EXPECT_EQ(transport_->detach_calls, detaches) << "the call was never torn down";
   EXPECT_TRUE(media_->IsActive());
@@ -1382,14 +1384,14 @@ TEST_F(CallDirectPathTest, AReconnectOntoTheLinkTheCallRidesIsConnected) {
   transport_->link_kind = LiveLinkKind::Direct;
   bridge_->SetReanchorRetryMsForTest(20);
   Placed(call_id);
-  host_->live.SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
+  host_->live.NotePath(call_id, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
   OnCallsOwner([&] { return bridge_->ScheduleStartMediaAsOfferer(call_id, "account:peer"); });
   for (int i = 0; i < 400 && transport_->connect_async_calls == 0; ++i) {
     AppRuntime::RunUIAndOwnerTasks();
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
   AppRuntime::RunUIAndOwnerTasks();
-  ASSERT_EQ(host_->live.Status(), CallMediaStatus::DirectLive);
+  ASSERT_EQ(host_->live.Status(), CallMediaStatus::Live);
 
   transport_->already_on_link = true;
   ASSERT_TRUE(transport_->last_callbacks.on_path_lost);
@@ -1398,7 +1400,7 @@ TEST_F(CallDirectPathTest, AReconnectOntoTheLinkTheCallRidesIsConnected) {
     AppRuntime::RunUIAndOwnerTasks();
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
-  for (int i = 0; i < 400 && host_->live.Status() != CallMediaStatus::DirectLive; ++i) {
+  for (int i = 0; i < 400 && host_->live.Status() != CallMediaStatus::Live; ++i) {
     AppRuntime::RunUIAndOwnerTasks();
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
@@ -1406,7 +1408,7 @@ TEST_F(CallDirectPathTest, AReconnectOntoTheLinkTheCallRidesIsConnected) {
     AppRuntime::RunUIAndOwnerTasks();
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
-  EXPECT_EQ(host_->live.Status(), CallMediaStatus::DirectLive) << "connected, not left Reconnecting";
+  EXPECT_EQ(host_->live.Status(), CallMediaStatus::Live) << "connected, not left Reconnecting";
   EXPECT_EQ(transport_->migrate_calls.load(), 1) << "no retry loop on a link the call already rides";
   OnCallsOwner([&] { bridge_->PrepareForTeardown(0); });
 }
@@ -1421,7 +1423,7 @@ TEST_F(CallDirectPathTest, NetworkChangeRestartsTheDirectUpgrade) {
   transport_->link_kind = LiveLinkKind::Relayed;
   bridge_->SetDirectUpgradeDelayMsForTest(20);
   Placed(call_id);
-  host_->live.SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
+  host_->live.NotePath(call_id, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
   OnCallsOwner([&] { return bridge_->ScheduleStartMediaAsOfferer(call_id, "account:peer"); });
   for (int i = 0; i < 400 && circuit_->upgrade_calls.load() < 3; ++i) {
     AppRuntime::RunUIAndOwnerTasks();
@@ -1455,14 +1457,14 @@ TEST_F(CallDirectPathTest, NetworkChangeReanchorsAReconnectingCallAtOnce) {
   bridge_->SetReanchorRetryMsForTest(60'000); // the retry would come far too late
   bridge_->SetNetworkSettleMsForTest(20);
   Placed(call_id);
-  host_->live.SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
+  host_->live.NotePath(call_id, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
   OnCallsOwner([&] { return bridge_->ScheduleStartMediaAsOfferer(call_id, "account:peer"); });
   for (int i = 0; i < 400 && transport_->connect_async_calls == 0; ++i) {
     AppRuntime::RunUIAndOwnerTasks();
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
   AppRuntime::RunUIAndOwnerTasks();
-  ASSERT_EQ(host_->live.Status(), CallMediaStatus::DirectLive);
+  ASSERT_EQ(host_->live.Status(), CallMediaStatus::Live);
 
   ASSERT_TRUE(transport_->last_callbacks.on_path_lost);
   transport_->last_callbacks.on_path_lost();
@@ -1474,12 +1476,12 @@ TEST_F(CallDirectPathTest, NetworkChangeReanchorsAReconnectingCallAtOnce) {
   ASSERT_EQ(host_->live.Status(), CallMediaStatus::Reconnecting);
 
   CallsOwner().RunAndWait([&] { bridge_->OnLocalNetworkChanged(); });
-  for (int i = 0; i < 200 && host_->live.Status() != CallMediaStatus::DirectLive; ++i) {
+  for (int i = 0; i < 200 && host_->live.Status() != CallMediaStatus::Live; ++i) {
     AppRuntime::RunUIAndOwnerTasks();
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
   EXPECT_EQ(transport_->migrate_calls.load(), 2);
-  EXPECT_EQ(host_->live.Status(), CallMediaStatus::DirectLive) << "reconnected on the new network";
+  EXPECT_EQ(host_->live.Status(), CallMediaStatus::Live) << "reconnected on the new network";
   OnCallsOwner([&] { bridge_->PrepareForTeardown(0); });
 }
 
@@ -1497,13 +1499,13 @@ TEST_F(CallDirectPathTest, MobilePairStaysOnTheRelayUntilThePolicyAllowsAnUpgrad
     return DecideCallPathPolicy(MobilityClass::Stationary, remote.load());
   };
   Placed(call_id);
-  host_->live.SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
+  host_->live.NotePath(call_id, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
   OnCallsOwner([&] { return bridge_->ScheduleStartMediaAsOfferer(call_id, "account:peer"); });
   for (int i = 0; i < 40; ++i) {
     AppRuntime::RunUIAndOwnerTasks();
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
-  ASSERT_EQ(bridge_->DirectPlannerPhase(), LivePairPlannerPhase::Live);
+  ASSERT_TRUE(bridge_->Path().Is(LiveSessionPath::State::Live));
   EXPECT_EQ(circuit_->upgrade_calls.load(), 0) << "the relay is the anchor";
   EXPECT_FALSE(transport_->auto_migrate_to_direct.load())
       << "nor may the transport move the call onto a direct link that happens to be up";
@@ -1533,7 +1535,7 @@ TEST_F(CallDirectPathTest, AnAnchorPairsOffererRacesTheCircuitBesideItsDial) {
     return DecideCallPathPolicy(MobilityClass::Mobile, MobilityClass::Stationary);
   };
   Placed(call_id);
-  host_->live.SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
+  host_->live.NotePath(call_id, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
   OnCallsOwner([&] { return bridge_->ScheduleStartMediaAsOfferer(call_id, "account:peer"); });
   for (int i = 0; i < 200 && transport_->connect_async_calls == 0; ++i) {
     AppRuntime::RunUIAndOwnerTasks();
@@ -1557,7 +1559,7 @@ TEST_F(CallDirectPathTest, AStationaryPairsOffererDialsBeforeTheCircuit) {
     return DecideCallPathPolicy(MobilityClass::Stationary, MobilityClass::Stationary);
   };
   Placed(call_id);
-  host_->live.SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
+  host_->live.NotePath(call_id, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
   OnCallsOwner([&] { return bridge_->ScheduleStartMediaAsOfferer(call_id, "account:peer"); });
   for (int i = 0; i < 50; ++i) {
     AppRuntime::RunUIAndOwnerTasks();
@@ -1581,7 +1583,7 @@ TEST_F(CallDirectPathTest, ARelayOnlyPairsOffererNeverDials) {
     return RelayOnlyPolicy(DecideCallPathPolicy(MobilityClass::Mobile, MobilityClass::Stationary));
   };
   Placed(call_id);
-  host_->live.SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
+  host_->live.NotePath(call_id, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
   OnCallsOwner([&] { return bridge_->ScheduleStartMediaAsOfferer(call_id, "account:peer"); });
   for (int i = 0; i < 200 && transport_->connect_async_calls == 0; ++i) {
     AppRuntime::RunUIAndOwnerTasks();
@@ -1606,7 +1608,7 @@ TEST_F(CallDirectPathTest, MobilePairAnswererDoesNotPunch) {
     return DecideCallPathPolicy(MobilityClass::Mobile, MobilityClass::Stationary);
   };
   Answered(call_id);
-  host_->live.SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
+  host_->live.NotePath(call_id, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
   OnCallsOwner([&] { return bridge_->ScheduleStartMediaAsAnswerer(call_id, "account:peer"); });
   for (int i = 0; i < 100; ++i) {
     AppRuntime::RunUIAndOwnerTasks();
@@ -1628,7 +1630,7 @@ TEST_F(CallDirectPathTest, DirectCallGetsARelayedStandby) {
   transport_->standby_ok = false; // the first add is refused (the relay was full)
   bridge_->SetRelayStandbyDelayMsForTest(20);
   Placed(call_id);
-  host_->live.SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
+  host_->live.NotePath(call_id, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
   OnCallsOwner([&] { return bridge_->ScheduleStartMediaAsOfferer(call_id, "account:peer"); });
   for (int i = 0; i < 400 && transport_->add_standby_calls.load() < 1; ++i) {
     AppRuntime::RunUIAndOwnerTasks();
@@ -1667,7 +1669,7 @@ TEST_F(CallDirectPathTest, DirectBoundCallReachedOverTheRelayStillGetsAStandby) 
   bridge_->SetRelayStandbyDelayMsForTest(300);
   bridge_->SetDirectUpgradeDelayMsForTest(20);
   Placed(call_id);
-  host_->live.SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
+  host_->live.NotePath(call_id, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
   OnCallsOwner([&] { return bridge_->ScheduleStartMediaAsOfferer(call_id, "account:peer"); });
   // Bound already: media starts on the existing stream (no ConnectAsync). Wait for exactly that —
   // a wait that never ends outlasts the TX-only grace on slow runners (macOS CI), which then moves
@@ -1701,7 +1703,7 @@ TEST_F(CallDirectPathTest, EnsureReachResolvesAccountToMeshPeerId) {
   dial_->force_dialable.clear();
 
   Answered(call_id);
-  host_->live.SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
+  host_->live.NotePath(call_id, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
   OnCallsOwner([&] { return bridge_->ScheduleStartMediaAsAnswerer(call_id, "account:peer"); });
 
   for (int i = 0; i < 200; ++i) {
@@ -1734,7 +1736,7 @@ TEST_F(CallDirectPathTest, StaleConnectedLinkIsDroppedAndRedialed) {
   transport_->fail_first_n_connects = 1;
 
   Answered(call_id);
-  host_->live.SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
+  host_->live.NotePath(call_id, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
   ASSERT_TRUE(host_->live.AllowsDirectPath());
 
   OnCallsOwner([&] { return bridge_->ScheduleStartMediaAsAnswerer(call_id, "account:peer"); });
@@ -1776,7 +1778,7 @@ TEST_F(CallDirectPathTest, WatchdogFailsOnlyTheAttempt) {
   transport_->hang_first_n_connects = 1;
 
   Answered(call_id);
-  host_->live.SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
+  host_->live.NotePath(call_id, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
   ASSERT_TRUE(host_->live.AllowsDirectPath());
 
   OnCallsOwner([&] { return bridge_->ScheduleStartMediaAsAnswerer(call_id, "account:peer"); });
@@ -1813,14 +1815,14 @@ TEST_F(CallDirectPathTest, HalfOpenBundleIsNotAConnection) {
   transport_->fail_first_n_connects = 1;
 
   Answered(call_id);
-  host_->live.SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
+  host_->live.NotePath(call_id, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
   OnCallsOwner([&] { return bridge_->ScheduleStartMediaAsAnswerer(call_id, "account:peer"); });
   AppRuntime::RunUIAndOwnerTasks();
 
   for (int i = 0; i < 500 && transport_->connect_async_calls < 2; ++i) {
     AppRuntime::RunUIAndOwnerTasks();
     if (transport_->connect_async_calls < 2) { // attempt 2 may legitimately connect
-      EXPECT_NE(host_->live.Status(), CallMediaStatus::DirectLive) << "half-open bundle committed as Live";
+      EXPECT_NE(host_->live.Status(), CallMediaStatus::Live) << "half-open bundle committed as Live";
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }

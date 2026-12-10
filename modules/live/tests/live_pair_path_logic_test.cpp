@@ -7,6 +7,19 @@
 namespace pp::live {
 namespace {
 
+LiveSessionPath LivePath() {
+  LiveSessionPath path;
+  path.state = LiveSessionPath::State::Live;
+  return path;
+}
+
+LiveSessionPath Recovering(const LiveSessionPath::Why why) {
+  LiveSessionPath path;
+  path.state = LiveSessionPath::State::Recovering;
+  path.why = why;
+  return path;
+}
+
 PairHealthInput Connecting() {
   PairHealthInput in;
   in.engine_running = true;
@@ -100,11 +113,11 @@ TEST(LivePairPathLogicTest, AFailedCarrier) {
 }
 
 TEST(LivePairPathLogicTest, NetworkChange) {
-  EXPECT_EQ(DecideOnNetworkChange(LivePairPlannerPhase::Reconnecting, false, false), NetworkChangeAction::Reanchor);
-  EXPECT_EQ(DecideOnNetworkChange(LivePairPlannerPhase::Live, true, true), NetworkChangeAction::RestartDirectUpgrade);
-  EXPECT_EQ(DecideOnNetworkChange(LivePairPlannerPhase::Live, true, false), NetworkChangeAction::None)
-      << "the answerer follows";
-  EXPECT_EQ(DecideOnNetworkChange(LivePairPlannerPhase::Live, false, true), NetworkChangeAction::None)
+  EXPECT_EQ(DecideOnNetworkChange(Recovering(LiveSessionPath::Why::LinkLost), false, false),
+            NetworkChangeAction::Reanchor);
+  EXPECT_EQ(DecideOnNetworkChange(LivePath(), true, true), NetworkChangeAction::RestartDirectUpgrade);
+  EXPECT_EQ(DecideOnNetworkChange(LivePath(), true, false), NetworkChangeAction::None) << "the answerer follows";
+  EXPECT_EQ(DecideOnNetworkChange(LivePath(), false, true), NetworkChangeAction::None)
       << "a direct path fails over by itself";
 }
 

@@ -2,6 +2,7 @@
 
 #include "calls/types/CallLifecycleTypes.h"
 #include "live/LiveMediaClaim.h"
+#include "live/LiveSessionPath.h"
 
 #include <cstdint>
 #include <optional>
@@ -41,7 +42,6 @@ struct CallScreen {
     WaitingForMediaPath,
     Connected,
     Reconnecting,
-    SendingOnly,
     CouldntConnect,
     /** Was connected, then lost its path for good: the screen closes by itself. */
     Disconnected,
@@ -256,6 +256,8 @@ struct InCallSignals {
   CallRecovery recovery = CallRecovery::None;
   bool media_chrome_live = false;
   CallMediaStatus media_status = CallMediaStatus::None;
+  /** What a connecting call does on the relay's side: picks the words (waiting for its relay, a move, an attach). */
+  LiveSessionPath::Take take = LiveSessionPath::Take::None;
   bool media_active = false;
   /** The call stack's activity line (empty: none). */
   std::string activity;

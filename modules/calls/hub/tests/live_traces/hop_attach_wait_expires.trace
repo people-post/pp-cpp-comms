@@ -10,12 +10,12 @@
 +200 C report activity
 +200 C report changed
 +200 C report media-attempted
-+200 C report progress WaitingAttach
-+200 C report progress WaitingAttach
++200 C report progress Connecting relay take Waiting
++200 C report progress Connecting relay take Waiting
 +200 C status None phase=Idle recovery=WaitingForHop
 +1200 C seated=no wait=on flight=off engine=stopped
 +1201 C B left; C's 1:1 carries the call
-+45200 C report progress Idle
++45200 C report progress Idle relay
 +45200 C status None phase=Idle recovery=None
 +46201 C seated=no wait=off flight=off engine=runs
 +46202 C B back (3 joined); the 1:1 gone
@@ -27,13 +27,13 @@
 +46202 C report inbox-sync-wanted
 +46202 C report inbox-sync-wanted
 +46202 C report media-attempted
-+46202 C report progress Migrating
++46202 C report progress Connecting relay take Move
 +46202 C status None phase=Idle recovery=Migrating
 +46202 C status None phase=Idle recovery=WaitingForHop
 +47202 C seated=no wait=on flight=off engine=stopped
 +91202 C report leave-wanted
 +91202 C report media-error
-+91202 C report progress Idle
++91202 C report progress Idle relay
 +91202 C status None phase=Idle recovery=None
 +92202 A opened B@1:2299
 +92202 A stopped sending

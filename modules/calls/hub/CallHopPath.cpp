@@ -5,7 +5,7 @@
 #include "calls/CallSessionQueries.h"
 #include "mesh/types/MediaChannel.h"
 #include "live/LivePlannerSelectLogic.h"
-#include "live/LiveRelayPlanner.h"
+#include "live/LivePlannerSelectLogic.h"
 
 #include "live/LiveAdaptation.h"
 #include "live/LiveRole.h"
@@ -198,77 +198,81 @@ void CallHopPath::OnAttachWaitTimerFire() {
     ClearSfuAttachWait();
     return;
   }
-  Apply(LiveRelayPlannerEvent::AttachWaitExpired, call_id_);
+  StepPath(LivePathEvent::RelayGaveUp, call_id_);
   // Attach-wait expiry runs PollPendingSfuAttach for eject / recovery (timer primary path).
   PollPendingSfuAttach();
 }
 
-LiveRelayPlannerApplyContext CallHopPath::BuildHopPlannerContext(const std::string& call_id, size_t joined_count,
-                                                                 bool has_sfu_hint) const {
+CallHopPath::HopFacts CallHopPath::HopFactsFor(const std::string& call_id) const {
+  size_t n_joined = 0;
+  bool has_hint = false;
+  if (!call_id.empty()) {
+    if (auto j = sessions_.CountJoined(call_id)) {
+      n_joined = *j;
+    }
+    if (auto session = sessions_.LoadSession(call_id);
+        session && session->has_value() && (*session)->sfu_hint && !(*session)->sfu_hint->empty()) {
+      has_hint = true;
+    }
+  }
   const auto arming_ports = arming_.Get();
-  LiveRelayPlannerApplyContext ctx;
-  ctx.allows_relay_path = !arming_ports->IsBound() || arming_ports->hop_ops_allowed();
-  ctx.should_arm_relay = ShouldArmRelayPlanner(joined_count);
-  ctx.has_relay_hint = has_sfu_hint;
-  ctx.soft_migrate_in_flight = path_.InFlight();
-  ctx.relay_attached = path_.Seated() && engine_->Runs();
-  return ctx;
-}
-
-void CallHopPath::SetHopPlannerPhase(const LiveRelayPlannerPhase next, const LiveRelayPlannerEvent ev,
-                                     const std::string& call_id) {
-  const LiveRelayPlannerPhase prev = sfu_.hop_planner_phase;
-  sfu_.hop_planner_phase = next;
-  log().info << "planner=Hop phase=" << LiveRelayPlannerPhaseName(prev) << "->" << LiveRelayPlannerPhaseName(next)
-             << " event=" << LiveRelayPlannerEventName(ev) << " call_id=" << call_id
-             << " migrate_gen=" << path_.Generation();
-}
-
-void CallHopPath::ReportHopProgress(const LiveRelayPlannerPhase phase, const std::string& call_id) {
-  reports_.Emit(hop_report::Progress{call_id, phase});
+  HopFacts facts;
+  facts.allows_relay_path = !arming_ports->IsBound() || arming_ports->hop_ops_allowed();
+  facts.should_arm_relay = ShouldArmRelayPlanner(n_joined);
+  facts.has_relay_hint = has_hint;
+  facts.relay_attached = path_.Seated() && engine_->Runs();
+  return facts;
 }
 
 void CallHopPath::SetReports(OwnerOutbox<HopReport> reports) {
   reports_ = std::move(reports);
 }
 
-void CallHopPath::Apply(LiveRelayPlannerEvent ev, const std::string& call_id) {
-  size_t n_joined = 0;
-  if (!call_id.empty()) {
-    if (auto j = sessions_.CountJoined(call_id)) {
-      n_joined = *j;
-    }
-  }
-  bool has_hint = false;
-  if (!call_id.empty()) {
-    if (auto session = sessions_.LoadSession(call_id);
-        session && session->has_value() && (*session)->sfu_hint && !(*session)->sfu_hint->empty()) {
-      has_hint = true;
-    }
-  }
-  const LiveRelayPlannerApplyContext ctx = BuildHopPlannerContext(call_id, n_joined, has_hint);
-  const LiveRelayPlannerPhaseOutcome out = DecideLiveRelayPlannerPhase(sfu_.hop_planner_phase, ev, ctx);
-  if (out.decision == LiveRelayPlannerDecision::Ignore) {
-    log().info << "planner=Hop ignore event=" << LiveRelayPlannerEventName(ev)
-               << " phase=" << LiveRelayPlannerPhaseName(sfu_.hop_planner_phase) << " call_id=" << call_id
-               << " allows_hop=" << (ctx.allows_relay_path ? 1 : 0);
+void CallHopPath::StepPath(const LivePathEvent event, const std::string& call_id, const bool report_keep) {
+  LivePathFacts facts;
+  facts.by = LivePathKind::RelaySeat;
+  facts.media_live = path_.Seated() && engine_->Runs();
+  const LiveSessionPath prev = session_.Path();
+  const LivePathStep step = session_.StepPath(event, facts);
+  const LiveSessionPath& now = session_.Path();
+  if (step.decision == LivePathDecision::Ignore) {
+    log().info << "path ignore event=" << LivePathEventName(event) << " state=" << LivePathStateName(prev.state)
+               << " call_id=" << call_id;
     return;
   }
-  if (out.decision == LiveRelayPlannerDecision::Transition && out.next != sfu_.hop_planner_phase) {
-    SetHopPlannerPhase(out.next, ev, call_id);
+  if (step.decision == LivePathDecision::Transition) {
+    log().info << "path=" << LivePathStateName(prev.state) << "/" << LivePathTakeName(prev.take) << "->"
+               << LivePathStateName(now.state) << "/" << LivePathWhyName(now.why) << "/" << LivePathTakeName(now.take)
+               << " event=" << LivePathEventName(event) << " call_id=" << call_id
+               << " migrate_gen=" << path_.Generation();
   } else {
-    log().info << "planner=Hop keep phase=" << LiveRelayPlannerPhaseName(sfu_.hop_planner_phase)
-               << " event=" << LiveRelayPlannerEventName(ev) << " call_id=" << call_id;
+    log().info << "path keep state=" << LivePathStateName(prev.state) << " event=" << LivePathEventName(event)
+               << " call_id=" << call_id;
   }
-  // The call's media status follows every transition the planner decides, here and only here
-  // (a status without a planner transition — a join decision, a guest's reattach — is reported
-  // where it is decided).
-  if (out.decision == LiveRelayPlannerDecision::Transition) {
-    ReportHopProgress(out.next, call_id);
+  if (step.supersedes_pair) {
+    // LS009 change 7: the take supersedes the pair's connect in progress; the pair lets go (its late completions are
+    // past the epoch the release moves).
+    log().info << "the relay's take supersedes the connecting pair call_id=" << call_id;
+    ReleaseDirectFor(call_id.empty() ? call_id_ : call_id);
   }
-  if (ev == LiveRelayPlannerEvent::Stop) {
+  // The call's media status follows the path's steps the relay takes: reported here and only here.
+  if (step.decision == LivePathDecision::Transition || report_keep) {
+    reports_.Emit(hop_report::Progress{call_id.empty() ? call_id_ : call_id, now});
+  }
+  if (event == LivePathEvent::Stop) {
     path_.CancelAttachWaitTimer();
   }
+}
+
+void CallHopPath::StepMove(const std::string& call_id) {
+  // A move is the relay's to make once the group arms it, the product lets the relay act, or the relay is in play.
+  const HopFacts facts = HopFactsFor(call_id);
+  const LiveSessionPath& path = session_.Path();
+  if (!(facts.should_arm_relay || facts.allows_relay_path || path.RelayInPlay())) {
+    log().info << "path ignore event=RelayMove (no group yet, the relay not armed) call_id=" << call_id;
+    return;
+  }
+  StepPath(LivePathEvent::RelayMove, call_id);
 }
 
 void CallHopPath::OnMediaStopped(const std::string& call_id) {
@@ -278,7 +282,7 @@ void CallHopPath::OnMediaStopped(const std::string& call_id) {
   const auto seat_ports = seat_.Get();
   // Invalidate in-flight SoftMigrate / AttachLocalToSfu so they cannot StartDuplex after Leave
   // (Linux quit dogfood: double-free from SDL reopen during teardown).
-  Apply(LiveRelayPlannerEvent::Stop, call_id);
+  StepPath(LivePathEvent::Stop, call_id);
   path_.CancelFlights();
   if (seat_ports->IsBound()) {
     seat_ports->cancel_attach_for_call(call_id);
@@ -440,10 +444,10 @@ void CallHopPath::OnLiveEvent(const live_event::CutOff& cut_off) {
   if (cut_off.on) {
     // V067 8: the call went quiet for us, not one of them for everyone — the call reconnects, nobody is dimmed.
     reports_.Emit(hop_report::Activity{call_id_, Localized("call.status.reconnecting")});
-    reports_.Emit(hop_report::Progress{call_id_, LiveRelayPlannerPhase::Attaching});
+    StepPath(LivePathEvent::NeverHeard, call_id_, /*report_keep=*/true);
   } else if (cut_off.carrying) {
     reports_.Emit(hop_report::Activity{call_id_, {}});
-    reports_.Emit(hop_report::Progress{call_id_, LiveRelayPlannerPhase::Live});
+    StepPath(LivePathEvent::Seated, call_id_, /*report_keep=*/true);
   } // else our own recovery owns the line now
   reports_.Emit(hop_report::Changed{call_id_});
 }
@@ -632,7 +636,9 @@ bool CallHopPath::OnLocalAcceptJoined(const std::string& call_id, size_t n_joine
   if (!ForThisCall(call_id, "OnLocalAcceptJoined")) {
     return false;
   }
-  Apply(LiveRelayPlannerEvent::LocalAcceptN3, call_id);
+  if (const HopFacts facts = HopFactsFor(call_id); facts.should_arm_relay || facts.has_relay_hint) {
+    StepPath(facts.has_relay_hint ? LivePathEvent::RelayAttach : LivePathEvent::RelayWait, call_id);
+  }
   bool group_call = false;
   if (auto session = sessions_.LoadSession(call_id); session && session->has_value()) {
     auto offered = sessions_.ListParticipants(call_id);
@@ -653,7 +659,7 @@ bool CallHopPath::OnLocalAcceptJoined(const std::string& call_id, size_t n_joine
 }
 
 void CallHopPath::AttachFromInviteHint(const std::string& call_id, const std::string& hop_peer_id) {
-  ReportHopProgress(LiveRelayPlannerPhase::Attaching, call_id);
+  StepPath(LivePathEvent::RelayAttach, call_id, /*report_keep=*/true);
   CallSfuAttachDetail attach;
   attach.call_id = call_id;
   attach.hop_peer_id = hop_peer_id;
@@ -715,18 +721,18 @@ void CallHopPath::JoinGroupWithoutHint(const std::string& call_id, size_t n_join
     case JoinWithoutHintAction::AlreadyOnHop:
       ClearSfuAttachWait();
       SyncSfuSubscriptions(call_id);
-      Apply(LiveRelayPlannerEvent::AttachSucceeded, call_id);
+      StepPath(LivePathEvent::Seated, call_id);
       return;
     case JoinWithoutHintAction::KeepFlight:
       // Dogfood: CallSfuAttach often starts AcceptAndAttach before AcceptInvite finishes; bumping
       // the migrate generation would abort that worker before StartDuplex (guest stuck Connecting).
       log().info << "OnLocalAcceptJoined keep in-flight SoftMigrate/attach call_id=" << call_id;
-      ReportHopProgress(LiveRelayPlannerPhase::Attaching, call_id);
+      StepPath(LivePathEvent::RelayAttach, call_id, /*report_keep=*/true);
       return;
     case JoinWithoutHintAction::WaitForAttach:
       // Must not bump the generation or hold the flight (it defers the inbound attach).
       log().info << "OnLocalAcceptJoined WaitForAttach call_id=" << call_id << " n=" << n_joined;
-      ReportHopProgress(LiveRelayPlannerPhase::WaitingAttach, call_id);
+      StepPath(LivePathEvent::RelayWait, call_id, /*report_keep=*/true);
       FlushPendingInboundSfuAttach();
       return;
   }
@@ -795,7 +801,7 @@ bool CallHopPath::OnRemoteAcceptJoined(const std::string& call_id, size_t n_join
     return true;
   }
   reports_.Emit(hop_report::MediaAttempted{call_id});
-  Apply(LiveRelayPlannerEvent::SoftMigrateRequested, call_id);
+  StepMove(call_id);
   const uint64_t gen = path_.ClaimFlight();
   MaybeSoftMigrateToSfuAsync(call_id, SoftMigrateTrigger::RemoteAcceptObserved, {}, gen,
                              [this, call_id, joiner_identity, gen](Roe<void> mig) {
@@ -879,7 +885,7 @@ void CallHopPath::OnPeerMediaRelayCapLearned(const std::string& call_id, const s
                << " n=" << in.joined_count << " peer=" << peer_id;
     return;
   }
-  Apply(LiveRelayPlannerEvent::SoftMigrateRequested, call_id);
+  StepMove(call_id);
   MaybeSoftMigrateToSfuAsync(call_id, SoftMigrateTrigger::JoinedCountObserved, {}, 0, [this](Roe<void> mig) {
     if (!mig) {
       log().warning << "SoftMigrate (relay-cap nudge) failed: " << mig.error().message;
@@ -932,7 +938,7 @@ void CallHopPath::OnJoinedCountObserved(const std::string& call_id, size_t n_joi
   BeginSfuAttachWait(call_id);
   reports_.Emit(hop_report::Activity{call_id_, Localized("call.status.setting_up_group")});
   reports_.Emit(hop_report::Changed{call_id_});
-  Apply(LiveRelayPlannerEvent::SoftMigrateRequested, call_id);
+  StepMove(call_id);
   const uint64_t gen = path_.ClaimFlight();
   MaybeSoftMigrateToSfuAsync(
       call_id, SoftMigrateTrigger::JoinedCountObserved, {}, gen, [this, call_id, gen](Roe<void> mig) {
@@ -976,8 +982,9 @@ Roe<void> CallHopPath::OnInboundSfuAttach(const std::string& call_id, const Call
   if (!ExpectsInboundSfuAttach(call_id, attach)) {
     return {};
   }
-  Apply(LiveRelayPlannerEvent::RelayAttachInbound, call_id);
-  if (!LeaveHopForOwnerMove(call_id, attach, sender) && SettleInboundSfuAttachWithoutDial(call_id, attach)) {
+  const bool moved = LeaveHopForOwnerMove(call_id, attach, sender); // a move leaves the old seat first
+  StepPath(LivePathEvent::RelayAttach, call_id);
+  if (!moved && SettleInboundSfuAttachWithoutDial(call_id, attach)) {
     return {};
   }
   StartInboundSfuAttach(call_id, attach);
@@ -1016,8 +1023,9 @@ Roe<void> CallHopPath::OnInboundGroupRelay(const std::string& call_id, const Cal
   if (!ExpectsInboundSfuAttach(call_id, attach)) {
     return {};
   }
-  Apply(LiveRelayPlannerEvent::RelayAttachInbound, call_id);
-  if (!LeaveSeatForMove(call_id, notice.relay) && SettleInboundSfuAttachWithoutDial(call_id, attach)) {
+  const bool moved = LeaveSeatForMove(call_id, notice.relay); // a move leaves the old seat first
+  StepPath(LivePathEvent::RelayAttach, call_id);
+  if (!moved && SettleInboundSfuAttachWithoutDial(call_id, attach)) {
     return {};
   }
   StartInboundSfuAttach(call_id, attach);
@@ -1720,7 +1728,7 @@ bool CallHopPath::PassSoftMigrateArmingGate(const std::string& call_id, SoftMigr
     case SoftMigrateArming::Proceed:
       return true;
     case SoftMigrateArming::ArmAndProceed:
-      Apply(LiveRelayPlannerEvent::SoftMigrateRequested, call_id); // reports Migrating
+      StepMove(call_id); // reports Migrating
       return true;
     case SoftMigrateArming::StayDirect:
       log().info << "MaybeSoftMigrateToSfuAsync skipped (1:1 stay Direct) call_id=" << call_id
@@ -2320,7 +2328,7 @@ void CallHopPath::ReleaseClaim(const std::string& relay) {
 
 void CallHopPath::OnSeatLive(const LiveSeatAttach& at, const bool fresh) {
   CloseOpenReport("seated");
-  Apply(LiveRelayPlannerEvent::AttachSucceeded, call_id_); // reports Live
+  StepPath(LivePathEvent::Seated, call_id_); // reports Live
   if (fresh) {
     ReleaseDirectAfterHopAttach(at);
   } else {
@@ -2334,13 +2342,13 @@ void CallHopPath::OnReattaching(const int attempt) {
   if (attempt == 1) {
     // The hop path is down: the call is no longer live (it read Connected while nothing flowed).
     // Recovery() (Reattaching, then HopLost) keeps the Reconnecting line up until a reattach succeeds.
-    reports_.Emit(hop_report::Progress{call_id_, LiveRelayPlannerPhase::Attaching});
+    StepPath(LivePathEvent::SeatLost, call_id_, /*report_keep=*/true);
   }
 }
 
 void CallHopPath::OnReattached() {
   reports_.Emit(hop_report::Activity{call_id_, {}});
-  reports_.Emit(hop_report::Progress{call_id_, LiveRelayPlannerPhase::Live});
+  StepPath(LivePathEvent::Seated, call_id_, /*report_keep=*/true);
 }
 
 void CallHopPath::OnReattachSlow() {

@@ -12,7 +12,7 @@
 #include "live/LiveMediaClaim.h"
 #include "calls/hub/CallSessionEvents.h"
 #include "common/runtime/OwnerOutbox.h"
-#include "live/LivePairPlanner.h"
+#include "live/LiveSessionPath.h"
 #include "calls/hub/CallHopRelayDeps.h"
 #include "calls/hub/CallDirectPathDeps.h"
 #include "calls/hub/CallMedia.h"
@@ -121,7 +121,7 @@ public:
   /** Test: the TX-only grace expired now (skips the 15 s / 80-frame gate). */
   void EscalateTxOnlyForTest(const std::string& call_id) {
     pair_.NoteTxOnlyEscalated();
-    Apply(LivePairPlannerEvent::TxOnlyGraceExpired, call_id, media_peer_identity_);
+    Step(LivePathEvent::NeverHeard, call_id, media_peer_identity_);
   }
   /**
    * k5: the device's network changed (calls owner). Links are being re-validated — Amp evicts the
@@ -199,9 +199,6 @@ public:
   /** True while an async Connect sequence is in flight (shutdown measurement). */
   bool IsConnectWorkerInflight() const { return pair_.InFlight(); }
 
-  /** True after PrepareForTeardown. */
-  bool IsStopping() const { return stopping_.load(std::memory_order_acquire); }
-
   /** Keep dial/circuit pointers valid when ConversationsHub rewires deps (the mobile listen sync). */
   void SetReachDeps(mesh::PeerReachPorts reach);
   /** Fire-and-forget bootstrap seed warm (CallStack::WarmBootstrapSeedSessions). */
@@ -225,9 +222,12 @@ public:
   /** The active 1:1 call-media link's figures (unavailable when no direct call is bound). */
   LiveLinkCounters MediaLinkCounters() const;
 
-  /** V039 Direct planner Apply — product callbacks on the calls owner. */
-  void Apply(LivePairPlannerEvent ev, const std::string& call_id = {}, const std::string& peer_identity = {});
-  LivePairPlannerPhase DirectPlannerPhase() const { return direct_planner_phase_; }
+  /** One step of the session's path (LS009 machine 2) for `event`, and what this path does on it (calls owner). */
+  LivePathDecision Step(LivePathEvent event, const std::string& call_id = {}, const std::string& peer_identity = {});
+  /** The product arms the 1:1 path (its Status, until LS009 change 8 lands in 5c): asked before a connect. */
+  bool DirectArmed() const;
+  /** The session's path now (its pair transport). */
+  const LiveSessionPath& Path() const { return session_.Path(); }
 
 private:
   Roe<void> BeginSession(const std::string& call_id, const std::string& peer_identity, bool offerer);
@@ -299,8 +299,9 @@ private:
   /** NAT dogfood: dialable "direct" with TX-only → force circuit ensure + re-dial. */
   void MaybeEscalateTxOnlyDirect();
   void EscalateTxOnlyViaCircuit(const std::string& call_id, const std::string& peer);
-  void SetDirectPlannerPhase(LivePairPlannerPhase next, LivePairPlannerEvent ev, const std::string& call_id);
-  LivePairPlannerApplyContext BuildDirectPlannerContext(const std::string& call_id, const std::string& peer_identity);
+  /** The path moved from `prev` on `event`: the health timer follows the state. */
+  void OnPathChanged(const LiveSessionPath& prev, LivePathEvent event, const std::string& call_id);
+  LivePathFacts PathFacts(const std::string& call_id, const std::string& peer_identity);
   /** Arm health / TX-only / connect-timeout timer (pm3). */
   void ArmDirectHealthTimer();
   void CancelDirectHealthTimer();
@@ -399,8 +400,6 @@ private:
   bool peer_ended_ = false;
 
   std::string media_peer_identity_;
-  /** This path's media session runs (BeginSession .. stop). */
-  bool media_session_ = false;
   /** Inbound hello PeerId while stream_id deferred (non-contact / pre-Accept). */
   std::string inbound_deferred_peer_id_;
   /**
@@ -421,7 +420,6 @@ private:
   std::shared_ptr<SeedParkState> seed_park_state_ = std::make_shared<SeedParkState>();
   /** Bumped by AbortConnectSequence; the StartDuplex send fn drops TX from an older generation. */
   std::atomic<uint64_t> connect_generation_{0};
-  std::atomic<bool> stopping_{false};
   OwnerOutbox<DirectPathEvent> outbox_;
   /** Steps waiting for a result from another thread (reach / upgrade / standby / migrate answers). */
   OwnerSteps steps_;
@@ -429,11 +427,15 @@ private:
    * The callback to hand an async API: it only reports its result (any thread); `step` runs with it
    * on the owner, as the path's next event.
    */
+  /** Work issued under `epoch` is still current: the path has not superseded it since (LS009's epoch rule). */
+  bool Current(uint64_t epoch) const { return epoch == session_.PathEpoch(); }
+  /** The session's path as the pair sees it: its own when the pair is the transport (or stopped), else Idle. */
+  LiveSessionPath PairPath() const;
   template <typename T>
   std::function<void(T)> OnOwner(std::function<void(T)> step) {
     const uint64_t id = steps_.StoreFor<T>(std::move(step));
-    return [outbox = outbox_, id](T value) {
-      outbox.Emit(direct_event::StepReady{OwnerStepReady{id, std::make_shared<std::any>(std::move(value))}});
+    return [outbox = outbox_, id, epoch = session_.PathEpoch()](T value) {
+      outbox.Emit(direct_event::StepReady{OwnerStepReady{id, std::make_shared<std::any>(std::move(value))}, epoch});
     };
   }
   void OnPathChanged(const std::string& call_id, LiveLinkKind kind);
@@ -448,7 +450,6 @@ private:
   int64_t answerer_await_hold_ms_ = kCallAnswererAwaitHoldMs;
   /** Inside the 15 s StartReserve lease so consecutive leases overlap. */
   int reserve_renew_interval_ms_ = kReserveRenewIntervalMs;
-  LivePairPlannerPhase direct_planner_phase_ = LivePairPlannerPhase::Idle;
   std::atomic<uint32_t> audio_seq_{0};
   /** The sender instance of audio_seq_'s numbering: drawn anew whenever it restarts (A029 H2 media frame nonce). */
   std::atomic<uint64_t> audio_instance_{0};

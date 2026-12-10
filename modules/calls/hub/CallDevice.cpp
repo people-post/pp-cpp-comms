@@ -127,7 +127,7 @@ void CallDevice::OnHopReport(const HopReport& report) {
       [this](const auto& r) {
         using R = std::decay_t<decltype(r)>;
         if constexpr (std::is_same_v<R, hop_report::Progress>) {
-          live_calls_.ReportHopProgress(r.call_id, r.phase);
+          live_calls_.NoteSessionPath(r.call_id, r.path);
         } else if constexpr (std::is_same_v<R, hop_report::Changed>) {
           NotifyRingChanged();
         } else if constexpr (std::is_same_v<R, hop_report::MediaError>) {
@@ -360,19 +360,8 @@ void CallDevice::OnDirectMediaFailed(const std::string& call_id, const LiveCallF
   if (!call || !call->IsOpen()) {
     return;
   }
-  auto session = sessions_.LoadSession(call_id);
-  auto offered = sessions_.ListParticipants(call_id);
-  const bool group =
-      session && session->has_value() && CallSessionLogic::IsGroupCall(**session, offered ? offered->size() : 0);
-  if (group) {
-    // The owner's relay can still bring this member in; the attach wait runs out to MediaUnavailable.
-    log().info << "1:1 leg failed in a group call: wait for its relay call_id=" << call_id;
-    if (CallMedia* call_media = call_media_.Find(call_id)) {
-      call_media->ExpectHopAttach();
-    }
-    live_calls_.NoteDirectHandedToHop(call_id);
-    return;
-  }
+  // A failed pair ends the call for this member, in a group call too (LS009 changes 1, 7 and 8: with three joined
+  // the relay runs from the start; a relay take supersedes a pair still connecting).
   live_calls_.NoteMediaFailure(call_id, failure);
   // As the next event: the leave stops the media and the path, never inside the path's report.
   outbox_.Emit(session_event::EndOnMediaFailure{call_id});
@@ -458,7 +447,7 @@ void CallDevice::OnDirectReport(const DirectReport& report) {
       [this](const auto& r) {
         using R = std::decay_t<decltype(r)>;
         if constexpr (std::is_same_v<R, direct_report::Progress>) {
-          live_calls_.ReportDirectProgress(r.call_id, r.phase);
+          live_calls_.NoteSessionPath(r.call_id, r.path);
         } else if constexpr (std::is_same_v<R, direct_report::Connected>) {
           live_calls_.NoteMediaConnected(r.call_id);
         } else if constexpr (std::is_same_v<R, direct_report::HandedToHop>) {

@@ -71,7 +71,10 @@ enum class LiveCallEndReason {
 
 /** How a call's media is doing (V037 Status) and what it has reached — per call. */
 struct LiveCallMediaProgress {
-  CallMediaStatus status = CallMediaStatus::None;
+  /** Our accept landed, or our placed call started: its media is being set up (a ring is not). */
+  bool setting_up = false;
+  /** The session's path as its paths last reported it: the Status is its projection (LS009 5c). */
+  LiveSessionPath session_path;
   /** Media went live: the call shows InCall. */
   bool reached_live = false;
   /**
@@ -132,6 +135,10 @@ public:
   const std::vector<std::string>& Peers() const { return peers_; }
   std::optional<std::string> SolePeer() const;
   const LiveCallMediaProgress& MediaProgress() const { return progress_; }
+  /** What its media shows (a projection: CallMediaStatusOf). */
+  CallMediaStatus MediaStatus() const;
+  /** What a connecting call is doing on the relay's side, for the screen's words (CallMediaTakeOf). */
+  LiveSessionPath::Take MediaTake() const;
   /** What the call's media is busy with, for the in-call chrome ("Switching media path…"); empty: nothing. */
   const std::string& Activity() const { return activity_; }
   /**
@@ -190,7 +197,9 @@ public:
   CallPhase Phase() const;
   /** A call's media Status (empty `call_id`: the active call); None when there is no such open call. */
   CallMediaStatus Status(const std::string& call_id = {}) const;
-  /** The planner that Status arms. */
+  /** What a connecting call does on the relay's side (empty `call_id`: the active call), for the screen's words. */
+  LiveSessionPath::Take Take(const std::string& call_id = {}) const;
+  /** The planner the call's pick arms. */
   CallArmedPlanner ArmedPlanner(const std::string& call_id = {}) const;
   /** Which path carries the call's media (empty `call_id`: the active call). */
   CallMediaPath Path(const std::string& call_id = {}) const;
@@ -206,26 +215,23 @@ public:
   void SetOnChanged(std::function<void()> fn) { on_changed_ = std::move(fn); }
 
   // --- A call's media progress (empty `call_id`: the active call) -------------------------------
-  void SetMediaStatus(const std::string& call_id, CallMediaStatus status, const char* reason);
   /** The path decided for the call (its join). Hop stays: a group call never goes back to Direct. */
   void NotePath(const std::string& call_id, CallMediaPath path);
   /** A media path started for the call (any state but unknown). */
   void NoteMediaAttempted(const std::string& call_id);
   bool MediaAttempted(const std::string& call_id) const;
-  /** A path planner's progress, shown as the call's Status (CallMediaStatusLogic). */
-  void ReportDirectProgress(const std::string& call_id, LivePairPlannerPhase phase);
-  void ReportHopProgress(const std::string& call_id, LiveRelayPlannerPhase phase);
-  /** The 1:1 planner asks to arm while the Status does not allow it yet (set-up phases only). */
+  /**
+   * The call's session's path moved (either path reports each step): the Status follows (CallMediaStatusOf); the
+   * relay having the call puts it on the hop for good; media flowing marks the call live.
+   */
+  void NoteSessionPath(const std::string& call_id, const LiveSessionPath& path);
+  /** The 1:1 path asks to be picked for a call not decided yet (set-up phases only). */
   void RequestDirectArming(const std::string& call_id);
   /** Our placed call starts deciding its path (unless a path already runs). */
   void NoteOutboundStarted(const std::string& call_id);
   /** The media connected (1:1 connect, or a live hop). */
   void NoteMediaConnected(const std::string& call_id);
-  /**
-   * The 1:1 stream ended because the call is moving onto the hop, which is not attached yet: a
-   * direct status waits for the hop (HopWaiting); a hop already in progress keeps its status.
-   * Nothing is live meanwhile.
-   */
+  /** The 1:1 stream ended because the call is moving onto the hop, which is not attached yet: the hop has it. */
   void NoteDirectHandedToHop(const std::string& call_id);
   /**
    * The call's media failed for good (LS009 change 1): `failure` is kept as its end record; the caller ends the call
@@ -258,7 +264,8 @@ private:
   void PruneEnded();
   LiveCall* Resolve(const std::string& call_id);
   const LiveCall* Resolve(const std::string& call_id) const;
-  void SetStatus(LiveCall& call, CallMediaStatus next, const char* reason);
+  /** The call's media starts being set up (once): late path work for an earlier decision aborts. */
+  void StartSettingUp(LiveCall& call, const char* reason);
   void Changed() const;
 
   std::map<std::string, LiveCall> calls_;

@@ -50,7 +50,7 @@ TEST_F(PairOnTheSimulatorTest, ALinkThatGoesAndComesBackIsReconnectedOnManualTim
   net_.SetLinkUp("A", "B", false);
   sim_.Advance(1'500);
   EXPECT_EQ(sim_.Trace().Count("A", "path lost"), 1u);
-  EXPECT_EQ(sim_.Trace().Count("A", "report progress Reconnecting"), 1u)
+  EXPECT_EQ(sim_.Trace().Count("A", "report progress Recovering/LinkLost"), 1u)
       << sim_.Trace().TextWithout({"frame-in", "got"});
   EXPECT_EQ(b_got_.From("A"), before) << "nothing crosses a path that is down";
 
@@ -95,7 +95,7 @@ TEST_F(PairOnTheSimulatorTest, AReconnectingCallsReanchorTriesAgain2sAfterAMiss)
   run(18'000);
   EXPECT_EQ(dials, (std::vector<int64_t>{1, 4'500, 9'000, 11'000, 15'500}))
       << sim_.Trace().TextWithout({"frame-in", "got"});
-  EXPECT_EQ(sim_.Trace().Count("A", "report progress Reconnecting"), 1u);
+  EXPECT_EQ(sim_.Trace().Count("A", "report progress Recovering/LinkLost"), 1u);
 }
 
 // k3 / K013: a relayed call, Live, has its offerer punch for a direct link at +3 / +20 / +60 s — also when it got onto
@@ -115,7 +115,7 @@ TEST_F(PairOnTheSimulatorTest, AFailoverOntoTheRelayedStandbyTriesForDirectAgain
   EXPECT_GE(sim_.ElapsedMs() - failed_over, kDirectUpgradeDelaysMs[0]) << "the first upgrade punch, 3 s after";
   EXPECT_LE(sim_.ElapsedMs() - failed_over, kDirectUpgradeDelaysMs[0] + 500);
   EXPECT_EQ(sim_.Trace().Count("A", "reached B direct"), 1u) << "the upgrade's punch";
-  EXPECT_EQ(sim_.Trace().Count("A", "report progress Reconnecting"), 0u);
+  EXPECT_EQ(sim_.Trace().Count("A", "report progress Recovering/LinkLost"), 0u);
 }
 
 TEST_F(PairOnTheSimulatorTest, AfterAFailoverAPunchTheNatRefusesIsTriedAgainAt20s) {
@@ -151,7 +151,7 @@ TEST_F(PairOnTheSimulatorTest, AQuietRebindOntoARelayedLinkTriesForDirectAgainAn
       << sim_.Trace().TextWithout({"frame-in", "got"});
   EXPECT_GE(sim_.ElapsedMs() - rebound, kDirectUpgradeDelaysMs[0]);
   EXPECT_LE(sim_.ElapsedMs() - rebound, kDirectUpgradeDelaysMs[0] + 500);
-  EXPECT_EQ(sim_.Trace().Count("A", "report progress Reconnecting"), 0u);
+  EXPECT_EQ(sim_.Trace().Count("A", "report progress Recovering/LinkLost"), 0u);
 }
 
 // --- The group path ------------------------------------------------------------------------------------------------

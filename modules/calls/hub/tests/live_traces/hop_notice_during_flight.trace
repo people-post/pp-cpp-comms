@@ -18,16 +18,13 @@
 +200 C report changed
 +200 C report inbox-sync-wanted
 +200 C report media-attempted
-+200 C report progress Attaching
-+200 C report progress Attaching
-+200 C report progress Migrating
++200 C report progress Connecting relay take Attach
++200 C report progress Connecting relay take Move
 +200 C status None phase=Idle recovery=Migrating
 +225 relay quote q3 C
 +230 C seated=no wait=on flight=on engine=stopped
 +231 C A's notice for relay again (attaching it)
 +231 C B's notice for relay2 (attaching relay)
-+231 C report progress Attaching
-+231 C report progress Attaching
 +275 relay seat C call:sim-hop
 +300 C attached relay call:sim-hop
 +300 C fan-out call_sfu_attach hop=relay
@@ -35,12 +32,12 @@
 +300 C report activity
 +300 C report changed
 +300 C report media-attempted
-+300 C report progress Live
++300 C report progress Live relay
 +300 C send account:A call_video_refresh
 +300 C send account:B call_video_refresh
-+300 C status Deciding phase=JoinedLocal recovery=Migrating
-+300 C status HopLive phase=InCall recovery=Migrating
-+300 C status HopLive phase=InCall recovery=None
++300 C status Live phase=InCall recovery=Migrating
++300 C status Live phase=InCall recovery=None
++300 C status None phase=JoinedLocal recovery=Migrating
 +301 C sending
 +1301 A opened B@1:27 C@1:24
 +1301 B opened A@1:27 C@1:24

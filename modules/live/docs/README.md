@@ -48,7 +48,7 @@ Step 4c brought the pure session logic from calls, to `lib/live`: the media seat
 media with its epoch and attach ticket (`LiveMediaClaim`, V036); this device's mobility class and the pair's path policy
 (`LiveMobility`, `LivePathPolicy`, `LivePathMobility`, k6); adaptation to the leg's health (`LiveAdaptation`, which
 gives media's engine `MediaTargets`, and the N-way topology); the direct and hop planners' phase tables and decisions
-(`LivePairPlanner`, `LivePairPathLogic`, `LiveRelayPlanner`, the N→planner choice
+(`LiveSessionPath`, the session's one path machine; `LivePairPathLogic`, the N→planner choice
 `LivePlannerSelectLogic`, the TX-only escalation `LiveTxOnlyEscalation`, the seeds' park outcome
 `SeedParkOutcome`, V039); the leg's errors and their words (`CallMediaError`, `CallMediaErrorText`, calls' again since
 live-sessions S5: words are the product's); and a hop attach's epoch key ring (`LiveKeyRing`, V068, from calls'

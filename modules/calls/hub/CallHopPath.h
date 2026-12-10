@@ -25,7 +25,7 @@
 #include "common/runtime/OwnerSteps.h"
 #include "live/LiveAdaptation.h"
 #include "live/LiveMediaClaim.h"
-#include "live/LiveRelayPlanner.h"
+#include "live/LiveSessionPath.h"
 #include "calls/CallParticipantLiveness.h"
 #include "amp/L1/Clock.h"
 
@@ -231,9 +231,14 @@ public:
   LiveRelayHealth HopHealth() const;
   void OnParticipantGone(const std::string& call_id, const std::string& identity);
 
-  /** V039 Hop planner Apply. */
-  void Apply(LiveRelayPlannerEvent ev, const std::string& call_id = {});
-  LiveRelayPlannerPhase HopPlannerPhase() const;
+  /**
+   * One step of the session's path for the relay seat (LS009 machine 2: the relay's take, seat and loss), reported
+   * when it moves the path (and, `report_keep`, when it keeps it: a status decided here). Whether the relay may act is
+   * asked before it steps. A take that supersedes the pair's connect lets the pair go (LS009 change 7).
+   */
+  void StepPath(LivePathEvent event, const std::string& call_id, bool report_keep = false);
+  /** The relay takes the call over (a soft migrate, a move to the group's next relay): reports Migrating. */
+  void StepMove(const std::string& call_id);
 
   /**
    * Tests (live-sessions S2's simulator): the call's hop data plane, so a test's engine port sends through the send
@@ -272,10 +277,14 @@ private:
   void FlushPendingHopPrefer(const std::string& call_id);
   /** Apply deferred CallSfuAttach after SoftMigrate finishes (calls owner). */
   void FlushPendingInboundSfuAttach();
-  void SetHopPlannerPhase(LiveRelayPlannerPhase next, LiveRelayPlannerEvent ev, const std::string& call_id);
-  void ReportHopProgress(LiveRelayPlannerPhase phase, const std::string& call_id);
-  LiveRelayPlannerApplyContext BuildHopPlannerContext(const std::string& call_id, size_t joined_count,
-                                                      bool has_sfu_hint) const;
+  /** What the relay's steps read (the product's arming, the group's size, the invite's hint, the seat). */
+  struct HopFacts {
+    bool allows_relay_path = false;
+    bool should_arm_relay = false; // N≥3
+    bool has_relay_hint = false;
+    bool relay_attached = false;
+  };
+  HopFacts HopFactsFor(const std::string& call_id) const;
   /** The attach wait's deadline came (its manager's current arm): the planner's expiry, then the poll's word. */
   void OnAttachWaitTimerFire();
   /** Learn publisher_stream_id from CallSfuAttach even when roster lacks that peer (dogfood). */
@@ -347,14 +356,9 @@ private:
     bool report_superseded = false;
   };
 
-  struct SfuSurface {
-    LiveRelayPlannerPhase hop_planner_phase = LiveRelayPlannerPhase::Idle;
-  };
-
   // The hop state (V057 6: one owner — this path; the migrate flight, the attach wait and the seat's recovery are its
   // relay path's, path_, live's since live-sessions S4b).
   InboundAttachGate inbound_gate_;
-  SfuSurface sfu_;
   /** The group's relay (LS009 machine 4): the owner's last numbered word, as sent (owner) or followed (member). */
   CallGroupRelay group_relay_;
   /**

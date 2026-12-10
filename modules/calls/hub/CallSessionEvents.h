@@ -8,8 +8,7 @@
 #include "mesh/reach/PeerReachCoordinator.h"
 #include "calls/CallTypes.h"
 #include "live/LiveSignal.h"
-#include "live/LivePairPlanner.h"
-#include "live/LiveRelayPlanner.h"
+#include "live/LiveSessionPath.h"
 #include "calls/CallMediaError.h"
 #include "calls/LiveCall.h"
 #include "live/hub/LiveDoorway.h"
@@ -172,6 +171,7 @@ struct ReserveRenewTick {};
 struct RecoveryGraceOver {
   std::string call_id;
   std::string error;
+  uint64_t epoch = 0; // the path's epoch it was issued under
 };
 /** A bundle connected (transport I/O). */
 struct BundleConnected {
@@ -201,6 +201,7 @@ struct PathChanged {
 struct EscalateRestart {
   std::string call_id;
   std::string peer;
+  uint64_t epoch = 0; // the path's epoch it was issued under
 };
 /** Start the offerer side of `call_id` (after the arming that scheduled it). */
 struct StartOfferer {
@@ -218,6 +219,7 @@ struct ForConnect {
 /** A stored step's result arrived (a reach / upgrade / standby / migrate answer). */
 struct StepReady {
   OwnerStepReady step;
+  uint64_t epoch = 0; // the path's epoch the step was stored under
 };
 
 } // namespace direct_event
@@ -235,10 +237,10 @@ using DirectPathEvent =
  */
 namespace direct_report {
 
-/** The path's planner moved (Reconnecting, DegradedTxOnly, …). */
+/** The session's path moved (connecting, recovering): the Status follows. */
 struct Progress {
   std::string call_id;
-  LivePairPlannerPhase phase = LivePairPlannerPhase::Idle;
+  LiveSessionPath path;
 };
 /** Media flows over the 1:1 path (or over the hop that replaced it). */
 struct Connected {
@@ -306,10 +308,10 @@ using DirectReport = std::variant<direct_report::Progress, direct_report::Connec
 /** What a call's group (hop) path tells the device (V057 2): events on the calls owner's queue. */
 namespace hop_report {
 
-/** The path's planner moved. */
+/** The session's path moved for the relay (a take, a seat, a loss): the Status follows. */
 struct Progress {
   std::string call_id;
-  LiveRelayPlannerPhase phase = LiveRelayPlannerPhase::Idle;
+  LiveSessionPath path;
 };
 /** What the device shows about the call may have changed (the ring / call chrome refreshes). */
 struct Changed {

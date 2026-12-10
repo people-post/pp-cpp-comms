@@ -8,6 +8,7 @@
 #include "live/hub/LiveFrameChannel.h"
 #include "live/hub/LivePairPath.h"
 #include "live/hub/LiveParticipant.h"
+#include "live/LiveSessionPath.h"
 #include "live/hub/LiveRelayPath.h"
 #include "live/hub/LiveRelaySeat.h"
 #include "live/hub/LiveSendPort.h"
@@ -191,6 +192,19 @@ public:
   void StopRelayPath();
   /** Connect the pair to its participant as the product asks (who dials is the product's, V038). */
   void ConnectPair(LivePairConnectRequest request, LivePairConnectHooks hooks);
+  /** Abort the pair's connect in flight: its late completions are no longer current (the path's epoch moved). */
+  void AbortPair();
+
+  // --- The session's path (LS009 machine 2: how its bytes flow; S5e step 5) ----------------------------------------
+  /** How the session's bytes flow now (the pair's transport; the relay's joins it in S5e step 5b). */
+  const LiveSessionPath& Path() const { return path_; }
+  /**
+   * The path's epoch (LS009's epoch rule): bumped by each command that supersedes the path's earlier work (a pair
+   * connect, an abort: a stop and a release abort). Work issued under an older one is no longer current.
+   */
+  uint64_t PathEpoch() const { return path_epoch_; }
+  /** One step of the path: the state moves as `DecidePathStep` says for `event` and `facts`; the step is returned. */
+  LivePathStep StepPath(LivePathEvent event, const LivePathFacts& facts);
 
   // --- Its events ----------------------------------------------------------------------------------
   /** Where the session's events go (the product's handler, on the owner); lent to its paths. */
@@ -208,6 +222,8 @@ private:
   void OnStreamDropped(const LiveParticipantId& who) override { participants_.Forget(who); }
   void OnClocksReset() override { participants_.ResetClocks(); }
 
+  LiveSessionPath path_;
+  uint64_t path_epoch_ = 0; // the path's epoch (LS009): bumped by each pair connect or abort; 0 = none yet
   LiveParticipants participants_;
   LiveParticipantId self_;
   uint32_t local_stream_id_ = 0;

@@ -10,9 +10,11 @@
 +300 C fan-out call_sfu_attach hop=relay
 +300 C report activity
 +300 C report media-attempted
++300 C report progress Live relay
 +300 C send account:A call_video_refresh
 +300 C send account:B call_video_refresh
-+300 C status Deciding phase=JoinedLocal recovery=None
++300 C status Live phase=InCall recovery=None
++300 C status None phase=JoinedLocal recovery=None
 +400 A sending
 +400 B sending
 +400 C sending
@@ -34,8 +36,8 @@
 +1600 C detach
 +1600 C report activity
 +1600 C report changed
-+1600 C report progress Attaching
-+1600 C status HopAttaching phase=MediaConnecting recovery=Migrating
++1600 C report progress Connecting relay take Attach
++1600 C status Connecting phase=InCall recovery=Migrating
 +1625 relay2 quote q3 C
 +1675 relay2 seat C call:sim-hop
 +1700 C attached relay2 call:sim-hop
@@ -44,9 +46,9 @@
 +1700 C report activity
 +1700 C report changed
 +1700 C report media-attempted
-+1700 C report progress Live
-+1700 C status HopLive phase=InCall recovery=Migrating
-+1700 C status HopLive phase=InCall recovery=None
++1700 C report progress Live relay
++1700 C status Live phase=InCall recovery=Migrating
++1700 C status Live phase=InCall recovery=None
 +2700 A opened B@1:32 C@1:27
 +2700 B opened A@1:32 C@1:27
 +2700 C frames A:27 B:27

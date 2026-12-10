@@ -649,7 +649,7 @@ protected:
         [this](const auto& r) {
           using R = std::decay_t<decltype(r)>;
           if constexpr (std::is_same_v<R, hop_report::Progress>) {
-            host_->live.ReportHopProgress(r.call_id, r.phase);
+            host_->live.NoteSessionPath(r.call_id, r.path);
           } else if constexpr (std::is_same_v<R, hop_report::Changed>) {
             ++host_->ring_notifies;
           } else if constexpr (std::is_same_v<R, hop_report::MediaError>) {
@@ -677,7 +677,7 @@ TEST_F(CallHopPathTest, InboundSfuAttachIgnoredWhenStatusDirectConnecting) {
   live.AdmitInvited(call_id, {"account:A", "account:C"});
   live.MarkAccepting(call_id);
   live.MarkJoined(call_id);
-  live.SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
+  live.NotePath(call_id, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
   ASSERT_TRUE(live.AllowsDirectPath());
   ASSERT_FALSE(live.AllowsHopPath());
   topo_->SetHopArmingPorts(TestHopArmingPorts(&live));
@@ -1448,6 +1448,46 @@ TEST_F(CallHopPathTest, LocalAcceptKeepsInFlightInboundAttach) {
   EXPECT_GE(relay_->attach_calls, 1);
   EXPECT_EQ(relay_->detach_calls, 0);
 
+  AppRuntime::Shutdown();
+  AppRuntime::ShutdownUI();
+}
+
+// LS009 change 7: the owner's relay reaches a member whose pair is still connecting: the take supersedes the pair (the
+// path connects on the relay, the pair lets go) instead of running beside it; the pair's late success changes nothing.
+TEST_F(CallHopPathTest, ATakeSupersedesAPairStillConnecting) {
+  AppRuntime::Initialize(MediaSessionsManualRuntimeConfig());
+  AppRuntime::InitializeUI();
+  AppRuntime::PauseWorkers();
+
+  const std::string call_id = "call:take-supersedes-pair";
+  SeedJoinedCall(call_id, {"account:A", "account:B", "account:C"}, 1000);
+  host_->local_identity = "account:B";
+  LiveSession& session = *live_sessions_.at(call_id);
+  LivePathFacts pair_facts;
+  pair_facts.peer_known = true;
+  OnCallsOwner([&] { (void)session.StepPath(LivePathEvent::Connect, pair_facts); });
+  ASSERT_TRUE(session.Path().Is(LiveSessionPath::State::Connecting));
+  ASSERT_TRUE(session.Path().On(LivePathKind::Pair));
+
+  CallSfuAttachDetail attach;
+  attach.call_id = call_id;
+  attach.hop_peer_id = "12D3KooWCmqCKgBL47m25WzUgiAPayf3GqKiRosmPvAqp2MQUFYR";
+  attach.hop_multiaddr = "/ip4/1.2.3.4/tcp/443/p2p/12D3KooWCmqCKgBL47m25WzUgiAPayf3GqKiRosmPvAqp2MQUFYR";
+  dial_->endpoints[attach.hop_peer_id] = attach.hop_multiaddr;
+  dial_->force_dialable[attach.hop_peer_id] = true;
+  ASSERT_TRUE(topo_->OnInboundSfuAttach(call_id, attach));
+
+  OnCallsOwner([&] {
+    EXPECT_TRUE(session.Path().On(LivePathKind::RelaySeat)) << "the take superseded the pair";
+    EXPECT_TRUE(session.Path().Runs()) << "connecting on the relay, or seated already (the fake relay answers at once)";
+    EXPECT_EQ(session.StepPath(LivePathEvent::Connected, pair_facts).decision, LivePathDecision::Ignore)
+        << "the pair's late success changes nothing";
+    EXPECT_EQ(session.StepPath(LivePathEvent::Connect, pair_facts).decision, LivePathDecision::Ignore)
+        << "nor does the pair start again";
+  });
+
+  AppRuntime::ResumeWorkers();
+  AppRuntime::RunUIAndOwnerTasks();
   AppRuntime::Shutdown();
   AppRuntime::ShutdownUI();
 }

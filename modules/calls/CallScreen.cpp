@@ -35,8 +35,6 @@ const char* CallScreenStatusName(const CallScreen::Status status) {
       return "connected";
     case CallScreen::Status::Reconnecting:
       return "reconnecting";
-    case CallScreen::Status::SendingOnly:
-      return "sending_only";
     case CallScreen::Status::CouldntConnect:
       return "couldnt_connect";
     case CallScreen::Status::Disconnected:
@@ -145,9 +143,7 @@ InCallStatus DecideInCallStatus(const InCallSignals& s) {
   // Connected when the call's media is live (InCall + DirectLive|HopLive): the call's own state, not
   // the seat's (a reattach keeps the seat bound while nothing flows).
   out.media_connected = s.media_chrome_live;
-  const bool media_connecting =
-      s.media_status == CallMediaStatus::DirectConnecting || s.media_status == CallMediaStatus::HopAttaching ||
-      s.media_status == CallMediaStatus::HopWaiting || s.media_status == CallMediaStatus::Migrating;
+  const bool media_connecting = s.media_status == CallMediaStatus::Connecting;
   bool activity = !s.activity.empty();
   if (activity && out.media_connected && !recovering) {
     out.activity_spent = true;
@@ -166,20 +162,18 @@ InCallStatus DecideInCallStatus(const InCallSignals& s) {
     // k4: the call lost its path and waits for a new one; the call timer keeps running.
     out.status = Status::Reconnecting;
     out.show_elapsed = true;
-  } else if (s.media_status == CallMediaStatus::DegradedTxOnly) {
-    out.status = Status::SendingOnly;
   } else if (out.media_connected) {
     out.status = Status::Connected;
     out.show_elapsed = true;
   } else if (!s.media_active && s.media_status == CallMediaStatus::None) {
     out.status = Status::Calling;
   } else if (s.recovery == CallRecovery::Migrating || s.recovery == CallRecovery::WaitingForHop || media_connecting) {
-    // V037: Migrating / HopWaiting own the line; a migrate in flight is a latch only.
-    if (s.media_status == CallMediaStatus::Migrating ||
-        (s.media_status != CallMediaStatus::HopWaiting && s.media_status != CallMediaStatus::HopAttaching &&
-         s.recovery == CallRecovery::Migrating)) {
+    // V037: a move or a wait for the relay owns the line (the path's take, LS009 change 9); a migrate in flight is a
+    // latch only.
+    using Take = LiveSessionPath::Take;
+    if (s.take == Take::Move || (s.take == Take::None && s.recovery == CallRecovery::Migrating)) {
       out.status = Status::SettingUpGroup;
-    } else if (s.media_status == CallMediaStatus::HopWaiting || s.recovery == CallRecovery::WaitingForHop) {
+    } else if (s.take == Take::Waiting || s.recovery == CallRecovery::WaitingForHop) {
       out.status = Status::WaitingForMediaPath;
     } else {
       out.status = Status::Connecting;

@@ -1,40 +1,56 @@
 #include "calls/CallMediaStatusLogic.h"
 
 #include <gtest/gtest.h>
+
+#include <vector>
+#include "live/testing/SessionPaths.h"
 #include "calls/types/Names.h"
 
 namespace pp::calls {
 namespace {
 
-// V037: a path planner's progress shows as the call's media Status; idle / stopping change nothing.
-TEST(CallMediaStatusLogicTest, PlannerProgressMapsToStatus) {
-  EXPECT_EQ(MediaStatusForHopProgress(LiveRelayPlannerPhase::WaitingAttach), CallMediaStatus::HopWaiting);
-  EXPECT_EQ(MediaStatusForHopProgress(LiveRelayPlannerPhase::Attaching), CallMediaStatus::HopAttaching);
-  EXPECT_EQ(MediaStatusForHopProgress(LiveRelayPlannerPhase::Live), CallMediaStatus::HopLive);
-  EXPECT_EQ(MediaStatusForHopProgress(LiveRelayPlannerPhase::Migrating), CallMediaStatus::Migrating);
-  EXPECT_EQ(MediaStatusForHopProgress(LiveRelayPlannerPhase::Idle), std::nullopt);
-  EXPECT_EQ(MediaStatusForHopProgress(LiveRelayPlannerPhase::Stopping), std::nullopt);
-
-  for (const auto phase : {LivePairPlannerPhase::Arming, LivePairPlannerPhase::Connecting}) {
-    EXPECT_EQ(MediaStatusForDirectProgress(phase), CallMediaStatus::DirectConnecting);
-  }
-  EXPECT_EQ(MediaStatusForDirectProgress(LivePairPlannerPhase::DegradedTxOnly), CallMediaStatus::DegradedTxOnly);
-  EXPECT_EQ(MediaStatusForDirectProgress(LivePairPlannerPhase::Reconnecting), CallMediaStatus::Reconnecting);
-  EXPECT_EQ(MediaStatusForDirectProgress(LivePairPlannerPhase::Live), std::nullopt)
-      << "DirectConnected moves the call to DirectLive, with its phase";
-}
-
-// A SoftMigrate arms only from a 1:1 or undecided Status — never over a hop already in progress. A 1:1
-// that is reconnecting is still a 1:1: a third join takes it to the hop (lab group_call_three).
-TEST(CallMediaStatusLogicTest, SoftMigrateArmsFromDirectStatusesOnly) {
-  for (const auto status :
-       {CallMediaStatus::None, CallMediaStatus::Deciding, CallMediaStatus::DirectConnecting,
-        CallMediaStatus::DirectLive, CallMediaStatus::DegradedTxOnly, CallMediaStatus::Reconnecting}) {
-    EXPECT_TRUE(SoftMigrateMayArm(status)) << static_cast<int>(status);
-  }
-  for (const auto status : {CallMediaStatus::HopWaiting, CallMediaStatus::HopAttaching, CallMediaStatus::HopLive,
-                            CallMediaStatus::Migrating}) {
-    EXPECT_FALSE(SoftMigrateMayArm(status)) << static_cast<int>(status);
+// LS009 5c (change 9): the Status is a projection of the call's pick and its session's path, as a table.
+TEST(CallMediaStatusLogicTest, TheStatusIsAProjectionOfTheCallAndItsPath) {
+  using S = LiveSessionPath::State;
+  using W = LiveSessionPath::Why;
+  using Take = LiveSessionPath::Take;
+  using live_testing::PairPathAt;
+  using live_testing::RelayPathAt;
+  struct Row {
+    CallMediaFacts facts;
+    CallMediaStatus status;
+    Take take;
+  };
+  const LiveSessionPath idle;
+  LiveSessionPath pair_moving = PairPathAt(S::Live);
+  pair_moving.take = Take::Move;
+  const std::vector<Row> rows = {
+      {{CallMediaPath::Undecided, idle}, CallMediaStatus::None, Take::None}, // a ring, or deciding its path
+      {{CallMediaPath::Direct, idle}, CallMediaStatus::Connecting, Take::None},
+      {{CallMediaPath::Direct, PairPathAt(S::Connecting)}, CallMediaStatus::Connecting, Take::None},
+      {{CallMediaPath::Direct, PairPathAt(S::Live)}, CallMediaStatus::Live, Take::None},
+      {{CallMediaPath::Direct, PairPathAt(S::Recovering, W::LinkLost)}, CallMediaStatus::Reconnecting, Take::None},
+      {{CallMediaPath::Direct, PairPathAt(S::Recovering, W::NeverHeard)},
+       CallMediaStatus::Reconnecting,
+       Take::None},                                                             // LS009 change 3
+      {{CallMediaPath::Hop, idle}, CallMediaStatus::Connecting, Take::Waiting}, // the relay's, no take yet
+      {{CallMediaPath::Hop, RelayPathAt(S::Connecting, Take::Waiting)}, CallMediaStatus::Connecting, Take::Waiting},
+      {{CallMediaPath::Hop, RelayPathAt(S::Connecting, Take::Attach)}, CallMediaStatus::Connecting, Take::Attach},
+      {{CallMediaPath::Hop, pair_moving}, CallMediaStatus::Connecting, Take::Move}, // the 2 -> 3 move
+      {{CallMediaPath::Hop, RelayPathAt(S::Live)}, CallMediaStatus::Live, Take::None},
+      {{CallMediaPath::Hop, RelayPathAt(S::Recovering)}, CallMediaStatus::Reconnecting, Take::None},
+      // k4: a call that was live never reads Connecting again unless it moves onto the relay.
+      {{CallMediaPath::Direct, PairPathAt(S::Connecting), true}, CallMediaStatus::Reconnecting, Take::None},
+      {{CallMediaPath::Direct, PairPathAt(S::Stopped), true}, CallMediaStatus::Reconnecting, Take::None},
+      {{CallMediaPath::Hop, pair_moving, true}, CallMediaStatus::Connecting, Take::Move},
+      {{CallMediaPath::Hop, idle, true}, CallMediaStatus::Connecting, Take::Waiting},
+      {{CallMediaPath::Hop, RelayPathAt(S::Live), true}, CallMediaStatus::Live, Take::None},
+  };
+  for (const Row& row : rows) {
+    EXPECT_EQ(CallMediaStatusOf(row.facts), row.status)
+        << CallMediaPathName(row.facts.pick) << " " << LivePathStateName(row.facts.path.state);
+    EXPECT_EQ(CallMediaTakeOf(row.facts), row.take)
+        << CallMediaPathName(row.facts.pick) << " " << LivePathStateName(row.facts.path.state);
   }
 }
 

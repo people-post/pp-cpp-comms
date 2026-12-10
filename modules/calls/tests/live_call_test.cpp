@@ -144,19 +144,21 @@ TEST(LiveCallsTest, TheRingIsTheNewestRingingOrAcceptingCall) {
   EXPECT_EQ(calls.TheRing(), nullptr);
 }
 
-// V055: the call owns its path, one value. The join decides it; a Hop status (the hop's progress, a
-// 1:1 stream handed to a hop) puts it on the hop for good; a later Direct decision does not undo that.
+// V055: the call owns its path, one value. The join decides it (LS009 change 8: the joined count picks it, and the
+// Status never does); the relay having the call (its progress, a 1:1 stream handed to it) puts it on the hop for
+// good; a later Direct decision does not undo that.
 TEST(LiveCallsTest, TheCallKeepsOnePathAndGroupIsOneWay) {
   LiveCalls calls;
   calls.AdmitPlaced("call:1", {"account:bob"});
   calls.MarkJoined("call:1");
   EXPECT_EQ(calls.Path("call:1"), CallMediaPath::Undecided);
-  calls.SetMediaStatus("call:1", CallMediaStatus::DirectConnecting, "test");
-  EXPECT_EQ(calls.Path("call:1"), CallMediaPath::Direct) << "a Direct status decides an undecided call";
+  EXPECT_FALSE(calls.AllowsDirectPath("call:1")) << "nothing armed before the pick";
+  calls.NotePath("call:1", CallMediaPath::Direct);
+  EXPECT_EQ(calls.Path("call:1"), CallMediaPath::Direct) << "the join's pick";
+  EXPECT_TRUE(calls.AllowsDirectPath("call:1"));
   calls.NoteDirectHandedToHop("call:1");
   EXPECT_EQ(calls.Path("call:1"), CallMediaPath::Hop);
   calls.NotePath("call:1", CallMediaPath::Direct);
-  calls.SetMediaStatus("call:1", CallMediaStatus::DirectConnecting, "test");
   EXPECT_EQ(calls.Path("call:1"), CallMediaPath::Hop) << "a group call never goes back to Direct";
 
   calls.AdmitPlaced("call:2", {"account:carol"});

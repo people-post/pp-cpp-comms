@@ -49,28 +49,36 @@ void LivePairPath::SetConnectOutbox(OwnerOutbox<ConnectEvent> outbox) {
 }
 
 void LivePairPath::Handle(ConnectEvent& event) {
+  // The one check (LS009's epoch rule): an event of a sequence the session has superseded since (a stop, an abort, a
+  // newer connect) runs no step. Only a finished attempt leaves something behind: its bundle goes, unless a newer
+  // sequence is connecting the same session and may adopt it.
+  const uint64_t epoch = std::visit([](const auto& e) { return e.epoch; }, event);
+  if (!Current(epoch)) {
+    if (std::holds_alternative<connect_event::AttemptDone>(event) &&
+        (!InFlight() || transport_.ActiveParams().session_id != request_.params.session_id)) {
+      transport_.Detach(request_.params.session_id);
+    }
+    return;
+  }
   std::visit(
       [this](auto& e) {
         using E = std::decay_t<decltype(e)>;
         if constexpr (std::is_same_v<E, connect_event::LinkReady>) {
-          if (Current(e.seq)) {
-            reach_id_ = 0;
-            OnLinkReady(e.seq, e.attempt, std::move(e.reached));
-          }
+          reach_id_ = 0;
+          OnLinkReady(e.attempt, std::move(e.reached));
         } else if constexpr (std::is_same_v<E, connect_event::AttemptDone>) {
           log().info << "ConnectAsync done attempt=" << e.attempt << " ok=" << (e.connected ? 1 : 0)
                      << (e.connected ? "" : (" err=" + e.connected.error().message));
-          OnAttemptFinished(e.seq, e.attempt, std::move(e.connected));
+          OnAttemptFinished(e.attempt, std::move(e.connected));
         } else if constexpr (std::is_same_v<E, connect_event::WatchdogDue>) {
-          OnWatchdog(e.seq, e.attempt);
+          OnWatchdog(e.attempt);
         } else if constexpr (std::is_same_v<E, connect_event::RetryDue>) {
-          if (retry_timer_id_ != 0 && Current(e.seq)) {
+          if (retry_timer_id_ != 0) {
             retry_timer_id_ = 0;
-            BeginAttempt(e.seq, e.attempt + 1);
+            BeginAttempt(e.attempt + 1);
           }
         } else if constexpr (std::is_same_v<E, connect_event::Finished>) {
-          // Skipped if Abort / Start ran since — a stale give-up must not tear down a newer session.
-          if (Current(e.seq) && hooks_.on_finished) {
+          if (hooks_.on_finished) {
             hooks_.on_finished(std::move(e.result));
           }
         } else {
@@ -84,8 +92,8 @@ void LivePairPath::SetAttemptTimeoutMsForTest(const int timeout_ms) {
   attempt_timeout_ms_ = timeout_ms > 0 ? timeout_ms : kConnectAttemptTimeoutMs;
 }
 
-bool LivePairPath::Current(const uint64_t seq) const {
-  return seq_.load(std::memory_order_acquire) == seq && !shut_down_.load(std::memory_order_acquire);
+bool LivePairPath::Current(const uint64_t epoch) const {
+  return epoch != 0 && epoch == epoch_ && !shut_down_.load(std::memory_order_acquire);
 }
 
 bool LivePairPath::MediaReady() const {
@@ -105,14 +113,14 @@ void LivePairPath::CancelTimers() {
 void LivePairPath::Abort() {
   // Sequence state is calls-owner only (no lock).
   PP_ASSERT_ON_OWNER(kMediaSessionsOwner);
-  seq_.fetch_add(1, std::memory_order_acq_rel);
+  epoch_ = 0; // its events are no longer current
   CancelTimers();
-  // Completes the pending reach inline; its continuation sees the new sequence and returns.
+  // Completes the pending reach inline; its event is no longer current.
   if (reach_id_ != 0) {
     reach_.Cancel(std::exchange(reach_id_, 0));
   }
   // The cancelled timers / reach were the completers for InFlight — clear it here.
-  inflight_.store(false, std::memory_order_release);
+  inflight_ = false;
 }
 
 void LivePairPath::Shutdown() {
@@ -133,7 +141,7 @@ int64_t LivePairPath::DiagMs() const {
       .count();
 }
 
-void LivePairPath::Start(LivePairConnectRequest request, LivePairConnectHooks hooks) {
+void LivePairPath::Start(LivePairConnectRequest request, LivePairConnectHooks hooks, const uint64_t epoch) {
   PP_ASSERT_ON_OWNER(kMediaSessionsOwner);
   Abort();
   if (AppRuntime::IsShuttingDown() || shut_down_.load(std::memory_order_acquire)) {
@@ -145,10 +153,11 @@ void LivePairPath::Start(LivePairConnectRequest request, LivePairConnectHooks ho
   }
   request_ = std::move(request);
   hooks_ = std::move(hooks);
+  epoch_ = epoch;
   fresh_link_next_ = false;
   attempt_reused_link_ = false;
   attempt_current_ = 0;
-  inflight_.store(true, std::memory_order_release);
+  inflight_ = true;
   // V049 / B31: simultaneous open — both roles dial immediately. Carrier / home NAT only pass
   // flows the inside host started. Amp A026 elects one PeerLink; the transport claims one stream.
   reach_.AbandonDial(request_.params.peer_key);
@@ -167,15 +176,12 @@ void LivePairPath::Start(LivePairConnectRequest request, LivePairConnectHooks ho
   if (LiveDiagBudget::Shared().Allow(request_.params.session_id, LiveDiagEvent::Net)) {
     LiveNetLine(request_.params.session_id, request_.params.offerer, DiagEnv()).Emit();
   }
-  BeginAttempt(seq_.load(std::memory_order_acquire), 1);
+  BeginAttempt(1);
 }
 
-void LivePairPath::BeginAttempt(const uint64_t seq, const int attempt) {
-  if (!Current(seq)) {
-    return;
-  }
+void LivePairPath::BeginAttempt(const int attempt) {
   if (MediaReady()) {
-    Finish(seq, {});
+    Finish({});
     return;
   }
   mesh::PeerReachRequest reach = request_.reach;
@@ -184,13 +190,13 @@ void LivePairPath::BeginAttempt(const uint64_t seq, const int attempt) {
   }
   reach.fresh_link = std::exchange(fresh_link_next_, false);
   attempt_reused_link_ = false;
-  reach_id_ = reach_.Ensure(std::move(reach),
-                            [outbox = connect_outbox_, seq, attempt](mesh::PeerReachCoordinator::ReachRoe reached) {
-                              outbox.Emit(connect_event::LinkReady{seq, attempt, std::move(reached)});
-                            });
+  reach_id_ = reach_.Ensure(std::move(reach), [outbox = connect_outbox_, epoch = epoch_,
+                                               attempt](mesh::PeerReachCoordinator::ReachRoe reached) {
+    outbox.Emit(connect_event::LinkReady{epoch, attempt, std::move(reached)});
+  });
 }
 
-void LivePairPath::OnLinkReady(const uint64_t seq, const int attempt, mesh::PeerReachCoordinator::ReachRoe reached) {
+void LivePairPath::OnLinkReady(const int attempt, mesh::PeerReachCoordinator::ReachRoe reached) {
   diag_attempts_ = std::max(diag_attempts_, attempt);
   const bool diag_room = LiveDiagBudget::Shared().Allow(request_.params.session_id, LiveDiagEvent::Reach);
   if (!reached) {
@@ -200,7 +206,7 @@ void LivePairPath::OnLinkReady(const uint64_t seq, const int attempt, mesh::Peer
     if (diag_room) {
       LiveReachFailLine(request_.params.session_id, request_.params.offerer, attempt, reached.error(), DiagMs()).Emit();
     }
-    Finish(seq, WrapReachFailure(reached.error()));
+    Finish(WrapReachFailure(reached.error()));
     return;
   }
   diag_reach_failed_ = false;
@@ -213,16 +219,14 @@ void LivePairPath::OnLinkReady(const uint64_t seq, const int attempt, mesh::Peer
   }
   attempt_reused_link_ = reached->reused_link;
   if (hooks_.on_link_ready) {
-    hooks_.on_link_ready(reached->kind);
+    hooks_.on_link_ready(reached->kind); // the link's kind, noted: it runs nothing
   }
-  if (Current(seq)) {
-    OpenBundle(seq, attempt);
-  }
+  OpenBundle(attempt);
 }
 
-void LivePairPath::OpenBundle(const uint64_t seq, const int attempt) {
+void LivePairPath::OpenBundle(const int attempt) {
   if (MediaReady()) {
-    Finish(seq, {});
+    Finish({});
     return;
   }
   reach_.AbandonDial(request_.params.peer_key);
@@ -234,26 +238,26 @@ void LivePairPath::OpenBundle(const uint64_t seq, const int attempt) {
              << " call_id=" << request_.params.session_id << " peer=" << request_.params.peer_key << " role=" << Role()
              << " timeout_ms=" << attempt_timeout_ms_ << " media_key_len=" << request_.params.media_key.size();
   // Armed before ConnectAsync: a synchronous completion must find (and cancel) it.
-  ArmWatchdog(seq, attempt);
+  ArmWatchdog(attempt);
   transport_.ConnectAsync(
       request_.params, request_.callbacks,
-      [outbox = connect_outbox_, seq, attempt](LiveTransportRoe connected) {
-        outbox.Emit(connect_event::AttemptDone{seq, attempt, std::move(connected)});
+      [outbox = connect_outbox_, epoch = epoch_, attempt](LiveTransportRoe connected) {
+        outbox.Emit(connect_event::AttemptDone{epoch, attempt, std::move(connected)});
       },
       attempt_timeout_ms_);
 }
 
-void LivePairPath::ArmWatchdog(const uint64_t seq, const int attempt) {
+void LivePairPath::ArmWatchdog(const int attempt) {
   // The leg's connect deadline (LivePairLegs) may not fire while an open / dial is stuck on a nested AmpRuntime::Pump
   // (seen in a dogfood run). The watchdog fails only this attempt — it goes through the normal failure path, so
   // remaining attempts still run.
   connect_outbox_.Cancel(watchdog_timer_id_);
   watchdog_timer_id_ = connect_outbox_.After(std::chrono::milliseconds(attempt_timeout_ms_ + 1000),
-                                             connect_event::WatchdogDue{seq, attempt});
+                                             connect_event::WatchdogDue{epoch_, attempt});
 }
 
-void LivePairPath::OnWatchdog(const uint64_t seq, const int attempt) {
-  if (watchdog_timer_id_ == 0 || !Current(seq) || !InFlight() || attempt_current_ != attempt) {
+void LivePairPath::OnWatchdog(const int attempt) {
+  if (watchdog_timer_id_ == 0 || !InFlight() || attempt_current_ != attempt) {
     return;
   }
   log().warning << "ConnectAsync watchdog call_id=" << request_.params.session_id
@@ -261,19 +265,11 @@ void LivePairPath::OnWatchdog(const uint64_t seq, const int attempt) {
   watchdog_timer_id_ = 0;
   // Detach may not deliver on_finished if Mesh IO is wedged — force attempt progress.
   transport_.Detach(request_.params.session_id);
-  OnAttemptFinished(seq, attempt,
+  OnAttemptFinished(attempt,
                     LiveTransportFailure::Of(LiveTransportErr::Timeout, "amp call-media connect timed out (watchdog)"));
 }
 
-void LivePairPath::OnAttemptFinished(const uint64_t seq, const int attempt, LiveTransportRoe connected) {
-  if (!Current(seq)) {
-    // Superseded sequence: drop its bundle (Abort / restart already settled InFlight) — unless
-    // a newer sequence is connecting the same session and may adopt it.
-    if (!InFlight() || transport_.ActiveParams().session_id != request_.params.session_id) {
-      transport_.Detach(request_.params.session_id);
-    }
-    return;
-  }
+void LivePairPath::OnAttemptFinished(const int attempt, LiveTransportRoe connected) {
   // A late completion of an attempt the watchdog already moved past must not re-finish.
   if (attempt != attempt_current_) {
     return;
@@ -281,7 +277,7 @@ void LivePairPath::OnAttemptFinished(const uint64_t seq, const int attempt, Live
   connect_outbox_.Cancel(watchdog_timer_id_);
   if (connected || MediaReady()) {
     log().info << "Connect ok call_id=" << request_.params.session_id << " role=" << Role();
-    Finish(seq, {});
+    Finish({});
     return;
   }
   log().warning << "Connect failed attempt=" << attempt << " err=" << connected.error().message;
@@ -293,11 +289,11 @@ void LivePairPath::OnAttemptFinished(const uint64_t seq, const int attempt, Live
     log().info << "next attempt needs a fresh link peer=" << request_.params.peer_key << " attempt=" << attempt;
   }
   if (attempt >= kConnectAttempts) {
-    Finish(seq, connected.error());
+    Finish(connected.error());
     return;
   }
   retry_timer_id_ =
-      connect_outbox_.After(std::chrono::milliseconds(kRetryDelayMs), connect_event::RetryDue{seq, attempt});
+      connect_outbox_.After(std::chrono::milliseconds(kRetryDelayMs), connect_event::RetryDue{epoch_, attempt});
 }
 
 LiveTransportFailure LivePairPath::WrapReachFailure(const mesh::PeerReachCoordinator::Failure& child) {
@@ -338,11 +334,11 @@ LiveTransportFailure LivePairPath::WrapReachFailure(const mesh::PeerReachCoordin
                                   ::pp::detail::AppendFrom("call-media: peer not reached", "reach", child.message));
 }
 
-void LivePairPath::Finish(const uint64_t seq, LiveTransportRoe result) {
-  if (!Current(seq) || !InFlight()) {
-    return; // superseded, or already finished (duplicate completion)
+void LivePairPath::Finish(LiveTransportRoe result) {
+  if (!InFlight()) {
+    return; // already finished (a duplicate completion)
   }
-  inflight_.store(false, std::memory_order_release);
+  inflight_ = false;
   CancelTimers();
   if (!result) {
     log().info << "Connect give up call_id=" << request_.params.session_id << " role=" << Role()
@@ -365,7 +361,7 @@ void LivePairPath::Finish(const uint64_t seq, LiveTransportRoe result) {
     LiveResultLine(request_.params.session_id, facts, result ? LiveConnectEnv{} : DiagEnv()).Emit();
   }
   // An event, not inline: the owner's handler may restart or stop the session.
-  connect_outbox_.Emit(connect_event::Finished{seq, std::move(result)});
+  connect_outbox_.Emit(connect_event::Finished{epoch_, std::move(result)});
 }
 
 void LivePairPath::Receive(ReceiveGate& gate, LiveEngineHandle& engine,

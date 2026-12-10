@@ -7,6 +7,7 @@
 // per window (`frames B:25`), not each frame. Pinned as today's paths do it, oddities included: the first connect
 // reports `connected` twice, the relayed standby is tried 5 s after a connect.
 #include "calls/hub/tests/call_live_sim_fixtures.h"
+#include "live/testing/SessionPaths.h"
 
 #include <gtest/gtest.h>
 
@@ -63,7 +64,7 @@ protected:
     host_.live.AdmitInvited(kCall, {"account:peer"});
     host_.live.MarkAccepting(kCall);
     host_.live.MarkJoined(kCall);
-    host_.live.SetMediaStatus(kCall, CallMediaStatus::DirectConnecting, "test");
+    host_.live.NotePath(kCall, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
     OnCallsOwner([&] { bridge_->ScheduleStartMediaAsAnswerer(kCall, "account:peer"); });
     sim_.Note("A", "answers (the invite carried no key)");
   }

@@ -49,13 +49,13 @@ BundleFailureAction DecideBundleFailure(const BundleFailureInput& in) {
   return BundleFailureAction::Fail;
 }
 
-NetworkChangeAction DecideOnNetworkChange(const LivePairPlannerPhase phase, const bool on_relay, const bool offerer) {
-  if (phase == LivePairPlannerPhase::Reconnecting) {
+NetworkChangeAction DecideOnNetworkChange(const LiveSessionPath& path, const bool on_relay, const bool offerer) {
+  if (path.Recovering(LiveSessionPath::Why::LinkLost)) {
     return NetworkChangeAction::Reanchor;
   }
   // Live on a direct path: if it died with the old network, the transport fails over to the
   // standby or reports the path lost.
-  if (phase == LivePairPlannerPhase::Live && on_relay && offerer) {
+  if (path.Is(LiveSessionPath::State::Live) && on_relay && offerer) {
     return NetworkChangeAction::RestartDirectUpgrade;
   }
   return NetworkChangeAction::None;
