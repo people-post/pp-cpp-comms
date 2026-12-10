@@ -142,12 +142,19 @@ void LiveRelayPath::RefreshAdaptation(const bool camera_wanted, const bool video
   in.muted = engine_.IsMuted();
   in.per_user_up_bps = quoted_up_bps_;
   in.allow_video_hi = false;
-  double pressure = engine_.PathPressure();
+  // The uplink's own reading (the transport's congestion controller on the link to the hop), not the jitter buffer of
+  // what comes in: one controller per bitrate (pp-specs traffic-classes TC006). On this device's own hop there is no
+  // link to read: no pressure from it.
+  double pressure = 0.0;
   if (mesh::IMediaRelayClient* relay = seat_.Relay()) {
-    pressure = std::max(pressure, relay->PathPressure());
+    pressure = relay->PathPressure();
+    if (const auto budget = relay->SendBudget()) {
+      pressure = std::max(pressure, LiveAdaptation::PressureFromPath(budget->queue_delay_ms, budget->loss_permille));
+      in.per_user_up_bps = LiveAdaptation::UpBpsWithin(quoted_up_bps_, budget->bytes_per_s);
+    }
   }
   in.path_pressure = pressure;
-  engine_.NoteUplinkBudget(quoted_up_bps_);
+  engine_.NoteUplinkBudget(in.per_user_up_bps);
   const LiveAdaptationDecision decision = adaptation_steadier_.Step(LiveAdaptation::Evaluate(in), clock_.NowMs());
   // Logged when it changes, with what it was judged on: a session whose video stopped says why.
   const std::string logged =

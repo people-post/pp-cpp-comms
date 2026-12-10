@@ -111,6 +111,20 @@ MediaTargets LiveAdaptation::ToMediaTargets(const LiveAdaptationDecision& decisi
   return targets;
 }
 
+double LiveAdaptation::PressureFromPath(const int64_t queue_delay_ms, const uint32_t loss_permille) {
+  const double from_delay = queue_delay_ms > 0 ? static_cast<double>(queue_delay_ms) / 125.0 : 0.0;
+  const double from_loss = static_cast<double>(loss_permille) / 100.0;
+  return std::clamp(std::max(from_delay, from_loss), 0.0, 1.0);
+}
+
+int64_t LiveAdaptation::UpBpsWithin(const int64_t quoted_up_bps, const uint64_t path_bytes_per_s) {
+  if (path_bytes_per_s == 0) {
+    return quoted_up_bps;
+  }
+  const auto path_bps = static_cast<int64_t>(path_bytes_per_s * 8);
+  return quoted_up_bps <= 0 ? path_bps : std::min(quoted_up_bps, path_bps);
+}
+
 bool LiveAdaptation::CameraPathAllowsVideo(const double path_pressure, const int64_t per_user_up_bps) {
   LiveAdaptationInput in;
   in.camera_user_wants = true;
