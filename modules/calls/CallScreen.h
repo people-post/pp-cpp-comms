@@ -253,29 +253,21 @@ bool StepNoMediaWatch(NoMediaWatch& watch, const NoMediaSample& sample);
 
 /** What the in-call status decision reads. */
 struct InCallSignals {
-  /** The 1:1 mesh path could not be set up (the call stack's "couldn't connect"). */
-  bool direct_connect_failed = false;
-  bool direct_missing_mic = false;
-  bool direct_seed_unreachable = false;
   /** Why the hop path is being recovered (None: it is not). */
   CallRecovery recovery = CallRecovery::None;
-  /** The call is on the group (hop) path — the call's path, not the engine's packet mode (1:1 uses it too). */
-  bool on_hop = false;
-  bool group_context = false;
   bool media_chrome_live = false;
   CallMediaStatus media_status = CallMediaStatus::None;
   bool media_active = false;
   /** The call stack's activity line (empty: none). */
   std::string activity;
-  /** Media was live at some point in this call (a later failure is "disconnected", not "couldn't connect"). */
+  /** Media was live at some point in this call. */
   bool was_connected = false;
 };
 
 struct InCallStatus {
   CallScreen::Status status = CallScreen::Status::Calling;
   bool media_connected = false;
-  bool show_retry = false;
-  /** False: the "add people" button is hidden (a call that could not connect). */
+  /** False: the "add people" button is hidden. */
   bool show_invite = true;
   CallScreen::Hint hint = CallScreen::Hint::None;
   /** The activity line is spent (media is live): the stack's activity is to be cleared. */

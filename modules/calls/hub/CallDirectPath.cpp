@@ -381,7 +381,6 @@ void CallDirectPath::Apply(LivePairPlannerEvent ev, const std::string& call_id, 
     case LivePairPlannerEvent::ConnectSucceeded:
     case LivePairPlannerEvent::ScheduleOfferer:
     case LivePairPlannerEvent::ScheduleAnswerer:
-    case LivePairPlannerEvent::ConnectStarted:
     case LivePairPlannerEvent::ReleaseTransport:
     case LivePairPlannerEvent::Stop:
       break;
@@ -839,14 +838,9 @@ void CallDirectPath::CommitDirectConnected(const std::string& call_id) {
   Apply(LivePairPlannerEvent::ConnectSucceeded, call_id, media_peer_identity_);
   if (direct_planner_phase_ != LivePairPlannerPhase::Live &&
       direct_planner_phase_ != LivePairPlannerPhase::DegradedTxOnly) {
-    // Connected after this side's connect failed: the call may still be open (failed ≠ closed) —
-    // the lifecycle resumes media over this stream if so; after Leave it ignores it.
-    if (media_failure_ != MediaFailure::None && failed_open_ && call_id == call_id_ &&
-        !failed_open_->resume_requested && DirectMediaReady()) {
-      log().info << "call-media connected after connect failed call_id=" << call_id << " — resume?";
-      failed_open_->resume_requested = true;
-      reports_.Emit(direct_report::PeerReconnected{call_id});
-    }
+    // Connected after this side's connect failed: a 1:1 call has ended on it (LS009 change 1), a group's leg waits
+    // for its relay. Nothing resumes over it.
+    log().info << "call-media connected after the path stopped call_id=" << call_id << " — ignored";
     return;
   }
   ClearMediaFailure();
@@ -882,10 +876,6 @@ void CallDirectPath::RebindInboundStream(const std::string& call_id) {
   const uint32_t stream = session_.StreamIdOf(account);
   receive_->remote_stream.store(stream, std::memory_order_release);
   log().info << "Inbound call-media rebound stream_id=" << stream << " account=" << account << " call_id=" << call_id;
-}
-
-bool CallDirectPath::IsMeshConnectFailed() const {
-  return media_failure_ == MediaFailure::ConnectFailed;
 }
 
 bool CallDirectPath::MeshConnectMissingMic() const {
@@ -1102,26 +1092,20 @@ void CallDirectPath::SurfaceConnectFailed(const std::string& call_id, const std:
   if (!err.empty()) {
     reports_.Emit(direct_report::MediaError{call_id_, err, kind});
   }
-  // H013: the caller tells the answerer it stopped (read before StopMeshMedia clears the session).
-  const bool tell_peer =
-      session_offerer_ && !call_id.empty() && media_session_ && call_id == call_id_ && !media_peer_identity_.empty();
-  const std::string gave_up_peer = media_peer_identity_;
-  // StopMeshMedia also resets the seed-park outcome; this failure is what it explains (dogfood 2026-10-01:
-  // the "turn off your VPN" hint never showed because the stop ran first).
-  const bool seed_unreachable = MeshConnectSeedUnreachable();
+  // The end record's hints, read before StopMeshMedia resets them: this failure is what they explain (dogfood
+  // 2026-10-01: the "turn off your VPN" hint never showed because the stop ran first).
+  LiveCallFailure failure;
+  failure.kind = kind;
+  failure.missing_mic = MeshConnectMissingMic();
+  failure.seed_unreachable = MeshConnectSeedUnreachable();
   StopFailedMedia(call_id, stop_media);
   if (!call_id.empty()) {
     reports_.Emit(direct_report::MediaAttempted{call_id});
   }
   Apply(LivePairPlannerEvent::ConnectFailed, call_id, media_peer_identity_);
-  reports_.Emit(direct_report::ConnectFailed{call_id});
-  if (tell_peer) {
-    reports_.Emit(direct_report::GaveUpReaching{call_id, gave_up_peer});
-  }
   media_failure_ = MediaFailure::ConnectFailed;
-  if (seed_unreachable) {
-    seed_park_state_->unreachable.store(true, std::memory_order_release);
-  }
+  // A 1:1 call ends on it with this record (the peer hears our leave); a group's leg waits for its relay.
+  reports_.Emit(direct_report::MediaFailed{call_id, failure});
   reports_.Emit(direct_report::Changed{call_id_});
 }
 
@@ -1130,8 +1114,8 @@ void CallDirectPath::SurfaceDropped(const std::string& call_id, const std::strin
   reports_.Emit(direct_report::MediaError{call_id_, reason, CallMediaErrorKind::Dropped});
   StopFailedMedia(call_id, /*stop_media=*/true);
   Apply(LivePairPlannerEvent::Dropped, call_id, media_peer_identity_);
-  reports_.Emit(direct_report::Dropped{call_id});
   media_failure_ = MediaFailure::Dropped;
+  reports_.Emit(direct_report::MediaFailed{call_id, LiveCallFailure{CallMediaErrorKind::Dropped}});
   reports_.Emit(direct_report::Changed{call_id_});
 }
 
@@ -1139,14 +1123,9 @@ void CallDirectPath::StopFailedMedia(const std::string& call_id, const bool stop
   // Stop late EnsureViaCircuit / StartBridge before chrome refresh (dogfood SIGSEGV after give-up).
   reach_.AbortCircuitAttempts();
   if (stop_media && engine_->Runs()) {
-    // StopMeshMedia clears the failure and the failed-open mark for Leave hygiene — the call is still
-    // open, so the caller re-asserts the failure and this the mark.
-    StopMeshMedia(call_id);
+    StopMeshMedia(call_id); // it clears the failure: the caller records it after
   } else if (!media_peer_identity_.empty()) {
     reach_.AbandonDial(media_peer_identity_);
-  }
-  if (!call_id.empty()) {
-    failed_open_ = FailedOpenCall{};
   }
 }
 
@@ -1300,7 +1279,6 @@ void CallDirectPath::ResetDirectSessionState(const std::string& call_id, const s
   if (!(media_session_ && call_id == call_id_)) {
     pair_.ResetTxOnly();
   }
-  failed_open_.reset();
   reports_.Emit(direct_report::MediaAttempted{call_id});
   media_session_ = true;
   media_peer_identity_ = peer_identity;
@@ -1546,7 +1524,6 @@ void CallDirectPath::StopMeshMedia(const std::string& call_id) {
   peer_ended_ = false;
   pair_.ResetTxOnly();
   ClearMediaFailure();
-  failed_open_.reset();
 
   // This call's media only (V057): another call's leftover is the device's to stop (the seat and
   // LiveCallMedia::StopMediaExcept, before a call takes media — dogfood cbe535). The call's media
@@ -1660,9 +1637,6 @@ CallDirectPathStatus CallDirectPath::Status() const {
   CallDirectPathStatus out;
   out.media_path_kind = MediaPathKind();
   out.link = MediaLinkCounters();
-  out.connect_failed = IsMeshConnectFailed();
-  out.missing_mic = out.connect_failed && MeshConnectMissingMic();
-  out.seed_unreachable = out.connect_failed && MeshConnectSeedUnreachable();
   out.connect_inflight = IsConnectWorkerInflight();
   return out;
 }
@@ -1694,92 +1668,6 @@ void CallDirectPath::PrepareForTeardown(int /*timeout_ms*/) {
   if (!call_id.empty() && engine_->Runs()) {
     StopOwnEngine("1:1 stop");
   }
-}
-
-Roe<void> CallDirectPath::RetryMeshMedia(const std::string& call_id) {
-  if (call_id.empty()) {
-    return Error("call_id required");
-  }
-  if (!ForThisCall(call_id, "RetryMeshMedia")) {
-    return Error("not this path's call");
-  }
-  // Restarts the engine and the connect sequence — calls owner only.
-  PP_ASSERT_ON_OWNER(kMediaSessionsOwner);
-  auto session = sessions_.LoadSession(call_id);
-  if (!session || !session->has_value() || (*session)->state == CallSessionState::Ended) {
-    return Error("Call session not found");
-  }
-  std::string peer = media_peer_identity_;
-  if (peer.empty()) {
-    if (const auto call = PeerRoleFromLiveCall(call_id)) {
-      peer = call->peer_identity;
-    }
-  }
-  if (peer.empty()) {
-    if (auto resolved = host_.PeerIdentityForCall(call_id); resolved && resolved->has_value()) {
-      peer = **resolved;
-    }
-  }
-  if (peer.empty()) {
-    return Error("No peer for call retry");
-  }
-  ClearMediaFailure();
-  reach_.ForgetPath(peer);
-  if (engine_->Runs()) {
-    StopOwnEngine("retry");
-  }
-  direct_.Detach(call_id_);
-  ArmPlannerForRestart(call_id, peer, true);
-  return BeginSession(call_id, peer, true);
-}
-
-void CallDirectPath::ArmPlannerForRestart(const std::string& call_id, const std::string& peer_identity,
-                                          const bool offerer) {
-  Apply(offerer ? LivePairPlannerEvent::ScheduleOfferer : LivePairPlannerEvent::ScheduleAnswerer, call_id,
-        peer_identity);
-  Apply(LivePairPlannerEvent::ConnectStarted, call_id, peer_identity);
-}
-
-Roe<void> CallDirectPath::ResumeMeshMediaFromInbound(const std::string& call_id) {
-  if (call_id.empty()) {
-    return Error("call_id required");
-  }
-  if (!ForThisCall(call_id, "ResumeMeshMediaFromInbound")) {
-    return Error("not this path's call");
-  }
-  PP_ASSERT_ON_OWNER(kMediaSessionsOwner);
-  auto session = sessions_.LoadSession(call_id);
-  if (!session || !session->has_value() || (*session)->state == CallSessionState::Ended) {
-    return Error("Call session not found");
-  }
-  if (!failed_open_ || call_id != call_id_) {
-    return Error("call is not failed-open here");
-  }
-  if (!DirectMediaReady()) {
-    return Error("peer stream gone before resume");
-  }
-  const auto call = PeerRoleFromLiveCall(call_id);
-  if (!call) {
-    return Error("No live 1:1 call to resume");
-  }
-  log().info << "resume call media over the peer's stream call_id=" << call_id
-             << " role=" << (call->offerer ? "offerer" : "answerer");
-  ClearMediaFailure();
-  ArmPlannerForRestart(call_id, call->peer_identity, call->offerer);
-  // BeginSession keeps the active inbound bundle (StopPriorDirectAttempt) and commits it.
-  return BeginSession(call_id, call->peer_identity, call->offerer);
-}
-
-std::optional<CallDirectPath::CallPeerRole> CallDirectPath::PeerRoleFromLiveCall(const std::string& call_id) const {
-  const LiveCall* call = host_.LiveCallOf(call_id);
-  if (!call || !call->IsOpen()) {
-    return std::nullopt;
-  }
-  auto peer = call->SolePeer();
-  if (!peer) {
-    return std::nullopt;
-  }
-  return CallPeerRole{*peer, call->Origin() == LiveCallOrigin::Placed};
 }
 
 } // namespace pp::calls

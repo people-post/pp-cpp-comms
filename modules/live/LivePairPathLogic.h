@@ -99,7 +99,7 @@ enum class BundleFailureAction {
   CarriedByRelay,
   /** The call is moving to a hop: drop the 1:1 transport and wait for the attach. */
   AwaitRelay,
-  /** The call's media failed (it stays open: Retry / the peer's reconnect resumes it). */
+  /** The call's media failed for good (a 1:1 call ends on it, LS009 change 1). */
   Fail,
 };
 

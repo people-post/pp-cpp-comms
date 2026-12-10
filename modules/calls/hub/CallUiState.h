@@ -2,6 +2,7 @@
 
 #include "calls/types/CallLifecycleTypes.h"
 #include "calls/CallMediaError.h"
+#include "calls/LiveCall.h"
 #include "live/LiveMediaClaim.h"
 #include "live/types/LiveHealth.h"
 #include "live/hub/LiveSessionView.h"
@@ -34,9 +35,6 @@ struct CallUiState {
   // Session manager / topology / bridge
   /** Why the hop path is being recovered (one reason; CallHopPath::Recovery). */
   CallRecovery recovery = CallRecovery::None;
-  bool direct_connect_failed = false;
-  bool direct_connect_missing_mic = false;
-  bool direct_connect_seed_unreachable = false;
   std::string media_activity;
   /** Pending media error for the GUI to show once (TakeLastMediaError). */
   std::optional<CallMediaError> last_media_error;
@@ -44,6 +42,12 @@ struct CallUiState {
   std::string remote_ended_call_id;
   /** That end was the peer declining our call (else it ended the call). */
   bool remote_ended_declined = false;
+  /**
+   * The last call that ended on a media failure (LS009 change 1: a 1:1 call that could not connect, or dropped), and
+   * its end record: the app's failed page (its kind) and hints. Empty id: none kept.
+   */
+  std::string failed_call_id;
+  LiveCallFailure failed_call;
   LiveRelayHealth hop_health;
   std::string media_path_kind;
   LiveLinkCounters media_link;

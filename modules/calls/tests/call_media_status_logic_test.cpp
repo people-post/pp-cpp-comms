@@ -33,7 +33,7 @@ TEST(CallMediaStatusLogicTest, SoftMigrateArmsFromDirectStatusesOnly) {
     EXPECT_TRUE(SoftMigrateMayArm(status)) << static_cast<int>(status);
   }
   for (const auto status : {CallMediaStatus::HopWaiting, CallMediaStatus::HopAttaching, CallMediaStatus::HopLive,
-                            CallMediaStatus::Migrating, CallMediaStatus::Failed}) {
+                            CallMediaStatus::Migrating}) {
     EXPECT_FALSE(SoftMigrateMayArm(status)) << static_cast<int>(status);
   }
 }
@@ -42,8 +42,7 @@ TEST(CallMediaStatusLogicTest, DirectArmingRequestHonoredDuringSetUpOnly) {
   for (const auto phase : {CallPhase::Accepting, CallPhase::JoinedLocal, CallPhase::MediaConnecting}) {
     EXPECT_TRUE(ShouldHonorDirectArmingRequest(phase)) << static_cast<int>(phase);
   }
-  for (const auto phase :
-       {CallPhase::Idle, CallPhase::Ringing, CallPhase::OutboundCalling, CallPhase::InCall, CallPhase::ConnectFailed}) {
+  for (const auto phase : {CallPhase::Idle, CallPhase::Ringing, CallPhase::OutboundCalling, CallPhase::InCall}) {
     EXPECT_FALSE(ShouldHonorDirectArmingRequest(phase)) << static_cast<int>(phase);
   }
 }

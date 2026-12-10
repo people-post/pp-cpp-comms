@@ -19,8 +19,6 @@ const char* CallPhaseName(const CallPhase phase) {
       return "MediaConnecting";
     case CallPhase::InCall:
       return "InCall";
-    case CallPhase::ConnectFailed:
-      return "ConnectFailed";
   }
   return "Unknown";
 }
@@ -61,8 +59,6 @@ const char* CallMediaStatusName(const CallMediaStatus status) {
       return "Migrating";
     case CallMediaStatus::DegradedTxOnly:
       return "DegradedTxOnly";
-    case CallMediaStatus::Failed:
-      return "Failed";
     case CallMediaStatus::Reconnecting:
       return "Reconnecting";
   }

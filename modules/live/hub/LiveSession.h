@@ -52,7 +52,7 @@ struct LivePairPathSpec {
 
 /**
  * One live session (live-sessions LS001, DESIGN § Components): what a session is while it lives, whichever product
- * holds it — today calls' CallMedia, one per admission of a call (a failed, open call keeps it for Retry, V056 3). Its
+ * holds it — today calls' CallMedia, one per admission of a call. Its
  * state has one writer, the owner (`kMediaSessionsOwner`, LS002): the products' runners host it; it never posts,
  * schedules or waits (LS006).
  *

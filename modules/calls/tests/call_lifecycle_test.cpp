@@ -68,19 +68,29 @@ TEST_F(CallLifecycleTest, PlacedCallRingsOutUntilAnsweredAndKeepsARunningPath) {
   EXPECT_EQ(live_.Phase(), CallPhase::InCall);
 }
 
-TEST_F(CallLifecycleTest, FailedCallStaysOpenAndARestartConnectsAgain) {
+// LS009 change 1: a call's media failure is kept as its end record once it closes (MediaUnavailable), and the last
+// call that ended on one stays findable for the app's failed page.
+TEST_F(CallLifecycleTest, AFailedCallKeepsItsFailureAsItsEndRecord) {
   Answered("call:f");
-  live_.NoteMediaConnected("call:f");
-  live_.NoteMediaFailed("call:f");
-  EXPECT_EQ(live_.Phase(), CallPhase::ConnectFailed);
-  EXPECT_EQ(live_.Status(), CallMediaStatus::Failed);
-  EXPECT_FALSE(live_.AllowsDirectPath()) << "Failed arms nothing";
-  ASSERT_NE(live_.Active(), nullptr) << "the call is still open";
+  live_.RequestDirectArming("call:f");
+  LiveCallFailure failure;
+  failure.kind = CallMediaErrorKind::ConnectTimeout;
+  failure.missing_mic = true;
+  live_.NoteMediaFailure("call:f", failure);
+  EXPECT_EQ(live_.LastFailed(), nullptr) << "still open: not an ended call yet";
+  live_.Close("call:f", LiveCallEndReason::MediaUnavailable);
+  const LiveCall* failed = live_.LastFailed();
+  ASSERT_NE(failed, nullptr);
+  EXPECT_EQ(failed->Id(), "call:f");
+  EXPECT_EQ(failed->EndReason(), LiveCallEndReason::MediaUnavailable);
+  ASSERT_TRUE(failed->Failure());
+  EXPECT_EQ(*failed->Failure(), failure);
 
-  live_.SetMediaStatus("call:f", CallMediaStatus::DirectConnecting, "RetryClicked");
-  EXPECT_EQ(live_.Phase(), CallPhase::MediaConnecting) << "a restart connects, not InCall from before";
-  live_.NoteMediaConnected("call:f");
-  EXPECT_EQ(live_.Phase(), CallPhase::InCall);
+  Answered("call:g");
+  live_.Close("call:g", LiveCallEndReason::LocalLeave);
+  EXPECT_EQ(live_.LastFailed(), failed) << "a later ordinary end keeps it";
+  Answered("call:f");
+  EXPECT_EQ(live_.LastFailed(), nullptr) << "re-admitted: no end record";
 }
 
 TEST_F(CallLifecycleTest, ADirectStreamHandedToTheHopWaitsForItNotConnected) {
@@ -101,7 +111,7 @@ TEST_F(CallLifecycleTest, ADirectStreamHandedToTheHopWaitsForItNotConnected) {
   EXPECT_EQ(live_.Status(), CallMediaStatus::HopLive);
 }
 
-TEST_F(CallLifecycleTest, TheCallTimerCountsTheCallThroughAFailureAndAReconnect) {
+TEST_F(CallLifecycleTest, TheCallTimerCountsTheCallThroughAReconnect) {
   Answered("call:t");
   EXPECT_EQ(live_.Active()->MediaProgress().live_since_ms, 0) << "never live yet";
   live_.RequestDirectArming("call:t");
@@ -109,9 +119,7 @@ TEST_F(CallLifecycleTest, TheCallTimerCountsTheCallThroughAFailureAndAReconnect)
   const int64_t since = live_.Active()->MediaProgress().live_since_ms;
   EXPECT_GT(since, 0);
   live_.ReportDirectProgress("call:t", LivePairPlannerPhase::Reconnecting);
-  live_.NoteMediaFailed("call:t");
-  EXPECT_EQ(live_.Active()->MediaProgress().live_since_ms, since) << "\"was connected\" outlives the failure";
-  live_.SetMediaStatus("call:t", CallMediaStatus::DirectConnecting, "RetryClicked");
+  EXPECT_EQ(live_.Active()->MediaProgress().live_since_ms, since) << "\"was connected\" outlives the reconnect";
   live_.NoteMediaConnected("call:t");
   EXPECT_EQ(live_.Active()->MediaProgress().live_since_ms, since) << "the timer does not restart";
 }
@@ -179,7 +187,7 @@ TEST_F(CallLifecycleTest, EventsForClosedOrUnknownCallsChangeNothing) {
   Answered("call:x");
   live_.Close("call:x", LiveCallEndReason::LocalLeave);
   live_.NoteMediaConnected("call:x");
-  live_.NoteMediaFailed("call:unknown");
+  live_.NoteMediaFailure("call:unknown", LiveCallFailure{});
   EXPECT_EQ(live_.Phase(), CallPhase::Idle);
   EXPECT_EQ(live_.Status(), CallMediaStatus::None);
   EXPECT_EQ(live_.Find("call:x")->MediaProgress().status, CallMediaStatus::Deciding) << "a closed call keeps its last";

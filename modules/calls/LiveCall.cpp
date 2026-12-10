@@ -64,7 +64,6 @@ CallArmedPlanner PlannerFor(const CallMediaStatus status) {
     case CallMediaStatus::Migrating:
       return CallArmedPlanner::Topology;
     case CallMediaStatus::None:
-    case CallMediaStatus::Failed:
       return CallArmedPlanner::None;
   }
   return CallArmedPlanner::None;
@@ -169,9 +168,6 @@ CallPhase LiveCall::Phase() const {
     case LiveCallState::Joined:
       break;
   }
-  if (progress_.status == CallMediaStatus::Failed) {
-    return CallPhase::ConnectFailed;
-  }
   if (progress_.reached_live) {
     return CallPhase::InCall;
   }
@@ -242,6 +238,11 @@ const LiveCall* LiveCalls::LastEnded() const {
 const LiveCall* LiveCalls::LastEndedByPeer() const {
   const LiveCall* call = last_ended_by_peer_.empty() ? nullptr : Find(last_ended_by_peer_);
   return call && call->EndedByPeer() ? call : nullptr; // re-admitted or pruned: no news
+}
+
+const LiveCall* LiveCalls::LastFailed() const {
+  const LiveCall* call = last_failed_.empty() ? nullptr : Find(last_failed_);
+  return call && !call->IsOpen() && call->Failure() ? call : nullptr; // re-admitted or pruned: none
 }
 
 const LiveCall* LiveCalls::Shown() const {
@@ -367,8 +368,6 @@ void LiveCalls::SetStatus(LiveCall& call, const CallMediaStatus next, const char
     if (progress.live_since_ms == 0) {
       progress.live_since_ms = util::MonotonicNowMs();
     }
-  } else if (next == CallMediaStatus::Failed) {
-    progress.reached_live = false;
   }
   LiveCallLog().info << "status=" << CallMediaStatusName(prev) << "->" << CallMediaStatusName(next)
                      << " phase=" << CallPhaseName(prev_phase) << "->" << CallPhaseName(call.Phase())
@@ -409,7 +408,7 @@ void LiveCalls::NoteOutboundStarted(const std::string& call_id) {
     return;
   }
   const CallMediaStatus status = call->progress_.status;
-  if (status == CallMediaStatus::None || status == CallMediaStatus::Deciding || status == CallMediaStatus::Failed) {
+  if (status == CallMediaStatus::None || status == CallMediaStatus::Deciding) {
     SetStatus(*call, CallMediaStatus::Deciding, "OutboundStarted");
   }
 }
@@ -447,16 +446,15 @@ void LiveCalls::NoteDirectHandedToHop(const std::string& call_id) {
   }
 }
 
-void LiveCalls::NoteMediaFailed(const std::string& call_id) {
-  if (LiveCall* call = Resolve(call_id)) {
-    SetStatus(*call, CallMediaStatus::Failed, "ConnectFailed");
+void LiveCalls::NoteMediaFailure(const std::string& call_id, const LiveCallFailure& failure) {
+  LiveCall* call = Find(call_id);
+  if (!call || !call->IsOpen()) {
+    return;
   }
-}
-
-void LiveCalls::NoteMediaDropped(const std::string& call_id) {
-  if (LiveCall* call = Resolve(call_id)) {
-    SetStatus(*call, CallMediaStatus::Failed, "Dropped");
-  }
+  call->failure_ = failure;
+  LiveCallLog().info << "media failed call_id=" << call_id << " kind=" << static_cast<int>(failure.kind)
+                     << " missing_mic=" << (failure.missing_mic ? 1 : 0)
+                     << " seed_unreachable=" << (failure.seed_unreachable ? 1 : 0);
 }
 
 LiveCall& LiveCalls::AdmitPlaced(const std::string& call_id, const std::vector<std::string>& peers) {
@@ -565,6 +563,9 @@ void LiveCalls::Close(const std::string& call_id, const LiveCallEndReason reason
   ++media_cancel_gen_; // late path work for the closed call aborts
   if (call->EndedByPeer()) {
     last_ended_by_peer_ = call_id;
+  }
+  if (call->failure_) {
+    last_failed_ = call_id;
   }
   ended_order_.push_back(call_id);
   PruneEnded();

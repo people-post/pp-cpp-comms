@@ -197,16 +197,6 @@ void CallMedia::RequestKeyframe() {
   session_.RequestKeyframe();
 }
 
-Roe<void> CallMedia::Retry() {
-  CallDirectPath* direct = DirectIfBuilt();
-  return direct ? direct->RetryMeshMedia(call_id_) : Roe<void>(Error("direct media path unavailable"));
-}
-
-Roe<void> CallMedia::ResumeFromInbound() {
-  CallDirectPath* direct = DirectIfBuilt();
-  return direct ? direct->ResumeMeshMediaFromInbound(call_id_) : Roe<void>(Error("direct media path unavailable"));
-}
-
 void CallMedia::OnMediaKeyInstalled(const CallMediaKeyOrigin origin) {
   if (hop_) {
     hop_->OnMediaKeyInstalled(call_id_, origin);

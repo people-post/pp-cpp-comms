@@ -748,33 +748,6 @@ TEST_F(CallSessionInboundComposeTest, AcceptClickedDedupesWhileInFlight) {
   EXPECT_TRUE(device_->LastError().empty()) << device_->LastError();
 }
 
-// PR #239 review: two inbound bundles can each raise PeerReconnected before the first queued resume
-// runs. Only a failed call resumes; a resume that fails after the call went live again must not
-// knock it back to ConnectFailed.
-TEST_F(CallSessionInboundComposeTest, ADuplicateResumeThatFailsLeavesTheResumedCallInCall) {
-  const std::string call_id = "call:resume-dup";
-  SeedOffererRingingCall(call_id);
-  LiveCalls& live = device_->LiveCallsForTest();
-  live.MarkJoined(call_id);
-  live.NoteMediaConnected(call_id);
-  live.NoteMediaFailed(call_id);
-  ASSERT_EQ(device_->Live().Phase(), CallPhase::ConnectFailed);
-
-  // What the call's 1:1 path reports when the peer's connection for the failed call reaches it.
-  const auto peer_reconnected = [&] {
-    CallMedia* media = device_->CallMediaOf().Media(call_id);
-    ASSERT_TRUE(media && media->Direct());
-    SessionEvent report{
-        session_event::FromDirectPath{call_id, media->DirectSerial(), direct_report::PeerReconnected{call_id}}};
-    device_->Handle(report);
-  };
-  OnCallsOwner(peer_reconnected);
-  OnCallsOwner(peer_reconnected);   // ignored: no longer failed
-  live.NoteMediaConnected(call_id); // the first resume committed the peer's stream
-  AppRuntime::RunAllOwnerTasks();   // the queued resume finds nothing to resume and fails
-  EXPECT_EQ(device_->Live().Phase(), CallPhase::InCall);
-}
-
 // Accept asks for the circuit park but does not wait for it: a seed silently gone held every
 // answer for the whole park (≤ 12 s). The accept commits at once; the park lands when it lands.
 TEST_F(CallSessionInboundComposeTest, AcceptParksWithoutWaitingForThePark) {
@@ -1034,7 +1007,7 @@ TEST_F(CallSessionInboundComposeTest, AConnectGiveUpFromSomeoneElseIsIgnored) {
                                                   "account:mallory");
   ASSERT_TRUE(msg);
   EXPECT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:mallory"); }));
-  EXPECT_FALSE(device_->IsDirectConnectFailed());
+  EXPECT_TRUE(device_->Live().Find(call_id) && device_->Live().Find(call_id)->IsOpen()) << "not the peer's: ignored";
 }
 
 // video-voice-choice: callee answers an incoming video invite as voice-only. AcceptInvite must
@@ -1395,7 +1368,8 @@ TEST_F(CallSessionInboundComposeTest, VoiceAnswerNarrowingFollowsTheCallOrigin) 
 
 TEST_F(CallSessionInboundComposeTest, AKeylessInviteCannotConnect) {
   // LS009 change 2: the key rides the invite. An invite without one (an older app whose key store failed) has none
-  // coming: answering it fails the connect at once, and a key sent later as CallMediaKey starts nothing.
+  // coming: answering it fails the connect at once, which ends the call (LS009 change 1), and a key sent later as
+  // CallMediaKey starts nothing.
   const std::string call_id = "call:media-key";
   auto msg = MakeInviteMessage(call_id);
   ASSERT_TRUE(msg);
@@ -1403,9 +1377,16 @@ TEST_F(CallSessionInboundComposeTest, AKeylessInviteCannotConnect) {
 
   OnCallsOwner([&] { return csm_->Apply(CallLifecycleEvent::InviteSeen, call_id); });
   OnCallsOwner([&] { return csm_->Apply(CallLifecycleEvent::AcceptClicked, call_id); });
-  DrainUntil([&]() { return device_->Live().Phase() == CallPhase::ConnectFailed; });
-  EXPECT_EQ(device_->Live().Phase(), CallPhase::ConnectFailed);
-  EXPECT_TRUE(device_->Live().MediaAttempted(call_id));
+  const auto ended = [&]() {
+    const LiveCall* call = device_->Live().Find(call_id);
+    return call && call->State() == LiveCallState::Ended;
+  };
+  DrainUntil(ended);
+  ASSERT_TRUE(ended());
+  const LiveCall* call = device_->Live().Find(call_id);
+  EXPECT_EQ(call->EndReason(), LiveCallEndReason::MediaUnavailable);
+  ASSERT_TRUE(call->Failure()) << "its end record";
+  EXPECT_EQ(device_->Live().LastFailed(), call);
   EXPECT_FALSE(media_->IsActive());
 
   CallMediaKeyDetail key_detail;
@@ -1421,13 +1402,9 @@ TEST_F(CallSessionInboundComposeTest, AKeylessInviteCannotConnect) {
   ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*key_msg, "account:peer"); }));
   DrainUntil([&]() { return media_->IsActive(); }, 500);
   EXPECT_FALSE(media_->IsActive()) << "a late key starts nothing";
-  EXPECT_EQ(device_->Live().Phase(), CallPhase::ConnectFailed);
-
-  OnCallsOwner([&] { return csm_->Apply(CallLifecycleEvent::LeaveClicked, call_id); });
-  DrainUntil([&]() {
-    auto session = sessions_->LoadSession(call_id);
-    return session && session->has_value() && (*session)->state == CallSessionState::Ended;
-  });
+  auto session = sessions_->LoadSession(call_id);
+  ASSERT_TRUE(session && session->has_value());
+  EXPECT_EQ((*session)->state, CallSessionState::Ended) << "the call's row ended with it";
 }
 
 TEST_F(CallSessionInboundComposeTest, InboundPeerLeaveEndsActiveOneToOne) {
@@ -1836,43 +1813,6 @@ TEST_F(CallSessionInboundComposeTest, InboundSfuAttachFailedDispatched) {
                                                   "account:peer");
   ASSERT_TRUE(msg);
   ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
-}
-
-TEST_F(CallSessionInboundComposeTest, RetryP2pMediaAfterConnectFailed) {
-  const std::string call_id = "call:retry";
-  SeedOffererRingingCall(call_id);
-  OnCallsOwner([&] { device_->LiveCallsForTest().NoteOutboundStarted(call_id); });
-  device_->LiveCallsForTest().SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
-
-  CallAcceptDetail accept;
-  accept.call_id = call_id;
-  accept.identity = "account:peer";
-  auto detail = CallControlCodec::EncodeAccept(accept);
-  ASSERT_TRUE(detail);
-  auto msg = CallControlCodec::BuildSystemMessage("thread:out", CallControlType::CallAccept, "Accepted", *detail,
-                                                  "account:peer");
-  ASSERT_TRUE(msg);
-  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
-  DrainUntil([&]() { return device_->Live().MediaAttempted(call_id) || media_->IsActive(); });
-  ASSERT_TRUE(device_->Live().MediaAttempted(call_id));
-
-  OnCallsOwner([&] { device_->LiveCallsForTest().NoteMediaFailed(call_id); });
-  EXPECT_EQ(device_->Live().Phase(), CallPhase::ConnectFailed);
-  EXPECT_FALSE(device_->Live().AllowsDirectPath());
-
-  OnCallsOwner([&] { return csm_->Apply(CallLifecycleEvent::RetryClicked, call_id); });
-  EXPECT_TRUE(device_->Live().AllowsDirectPath()) << "RetryClicked re-arms DirectConnecting";
-  DrainUntil([&]() {
-    return device_->Live().Phase() == CallPhase::MediaConnecting || device_->Live().Phase() == CallPhase::InCall;
-  });
-  EXPECT_TRUE(device_->Live().Phase() == CallPhase::MediaConnecting || device_->Live().Phase() == CallPhase::InCall)
-      << "phase=" << CallPhaseName(device_->Live().Phase()) << " err=" << device_->LastError();
-
-  OnCallsOwner([&] { return csm_->Apply(CallLifecycleEvent::LeaveClicked, call_id); });
-  DrainUntil([&]() {
-    auto session = sessions_->LoadSession(call_id);
-    return session && session->has_value() && (*session)->state == CallSessionState::Ended;
-  });
 }
 
 TEST_F(CallSessionInboundComposeTest, StartCallOutboundCreatesSessionAndInvite) {
@@ -2347,6 +2287,34 @@ TEST_F(CallGuestComposeTest, AMembersDeviceWithoutTheRosterYetAddsPeopleAGuestsD
   auto refused = OnCallsOwner([&] { return csm_->InviteParticipant(call_id, "account:ivy"); });
   ASSERT_FALSE(refused) << "guests do not bring guests";
   EXPECT_EQ(refused.error().message, "Guests can't add people to this call");
+}
+
+// LS009 change 1 and #380: in a group call a failed 1:1 leg does not end the call. It waits for the owner's relay
+// (HopWaiting: the hop may act, the attach wait runs), which brings this member in or runs out (MediaUnavailable).
+TEST_F(CallGuestComposeTest, AGroupCallsFailedDirectLegWaitsForItsRelay) {
+  const std::string call_id = "call:group-leg-failed";
+  SeedGroupCallWithGuest(call_id);
+  LiveCalls& live = device_->LiveCallsForTest();
+  OnCallsOwner([&] {
+    live.AdmitPlaced(call_id, {"account:peer", "account:bob", "account:erin"});
+    live.MarkJoined(call_id);
+    live.RequestDirectArming(call_id);
+  });
+  OnCallsOwner([&] {
+    CallMedia* media = device_->CallMediaOf().Media(call_id);
+    ASSERT_TRUE(media && media->Direct());
+    SessionEvent report{session_event::FromDirectPath{
+        call_id, media->DirectSerial(),
+        direct_report::MediaFailed{call_id, LiveCallFailure{CallMediaErrorKind::ConnectTimeout}}}};
+    device_->Handle(report);
+  });
+  AppRuntime::RunAllOwnerTasks();
+  const LiveCall* call = live.Find(call_id);
+  ASSERT_NE(call, nullptr);
+  EXPECT_TRUE(call->IsOpen()) << "the group call goes on";
+  EXPECT_EQ(live.Status(call_id), CallMediaStatus::HopWaiting) << "waiting for its relay";
+  EXPECT_TRUE(live.AllowsHopPath(call_id)) << "the owner's attach takes it in";
+  EXPECT_EQ(live.LastFailed(), nullptr) << "no end record: it has not ended";
 }
 
 // LS009 change 2: the call's key rides every invite, the invitee's only way to it. A device that no longer holds the

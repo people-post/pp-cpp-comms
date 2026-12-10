@@ -208,7 +208,6 @@ LiveRelayPlannerApplyContext CallHopPath::BuildHopPlannerContext(const std::stri
   const auto arming_ports = arming_.Get();
   LiveRelayPlannerApplyContext ctx;
   ctx.allows_relay_path = !arming_ports->IsBound() || arming_ports->hop_ops_allowed();
-  ctx.direct_failed = arming_ports->IsBound() && arming_ports->direct_failed && arming_ports->direct_failed();
   ctx.should_arm_relay = ShouldArmRelayPlanner(joined_count);
   ctx.has_relay_hint = has_sfu_hint;
   ctx.soft_migrate_in_flight = path_.InFlight();
@@ -1027,7 +1026,6 @@ bool CallHopPath::ExpectsInboundSfuAttach(const std::string& call_id, const Call
     in.n_joined = *joined;
   }
   in.status_allows_hop = !arming_ports->IsBound() || arming_ports->hop_ops_allowed();
-  in.direct_failed = arming_ports->IsBound() && arming_ports->direct_failed && arming_ports->direct_failed();
   in.attach_wait_for_call = path_.AttachWaiting() && call_id == call_id_;
   in.flight_for_call = path_.InFlight() && path_.InFlight() && call_id == call_id_;
   in.on_hop = path_.Seated();

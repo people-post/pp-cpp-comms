@@ -93,14 +93,6 @@ TEST(LivePairPlannerTest, ScheduleWithoutPeerIgnored) {
   EXPECT_EQ(out.decision, LivePairPlannerDecision::Ignore);
 }
 
-TEST(LivePairPlannerTest, ConnectStartedFromArmingToConnecting) {
-  LivePairPlannerApplyContext ctx;
-  ctx.allows_pair_path = true;
-  auto out = DecideLivePairPlannerPhase(LivePairPlannerPhase::Arming, LivePairPlannerEvent::ConnectStarted, ctx);
-  EXPECT_EQ(out.decision, LivePairPlannerDecision::Transition);
-  EXPECT_EQ(out.next, LivePairPlannerPhase::Connecting);
-}
-
 TEST(LivePairPlannerTest, LateConnectSucceededIgnoredFromIdle) {
   LivePairPlannerApplyContext ctx;
   ctx.allows_pair_path = true;

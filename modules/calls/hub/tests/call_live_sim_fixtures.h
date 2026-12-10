@@ -319,16 +319,14 @@ inline std::string DirectReportText(const DirectReport& report) {
           return "report connected";
         } else if constexpr (std::is_same_v<R, direct_report::HandedToHop>) {
           return "report handed-to-hop";
-        } else if constexpr (std::is_same_v<R, direct_report::ConnectFailed>) {
-          return "report connect-failed";
-        } else if constexpr (std::is_same_v<R, direct_report::Dropped>) {
-          return "report dropped";
+        } else if constexpr (std::is_same_v<R, direct_report::MediaFailed>) {
+          const char* kind = r.failure.kind == CallMediaErrorKind::Dropped          ? "dropped"
+                             : r.failure.kind == CallMediaErrorKind::ConnectTimeout ? "connect-timeout"
+                                                                                    : "connect-failed";
+          return std::string("report media-failed ") + kind + (r.failure.missing_mic ? " missing-mic" : "") +
+                 (r.failure.seed_unreachable ? " seed-unreachable" : "");
         } else if constexpr (std::is_same_v<R, direct_report::PeerEnded>) {
           return "report peer-ended";
-        } else if constexpr (std::is_same_v<R, direct_report::GaveUpReaching>) {
-          return "report gave-up-reaching";
-        } else if constexpr (std::is_same_v<R, direct_report::PeerReconnected>) {
-          return "report peer-reconnected";
         } else if constexpr (std::is_same_v<R, direct_report::MediaAttempted>) {
           return "report media-attempted";
         } else if constexpr (std::is_same_v<R, direct_report::Changed>) {
@@ -470,10 +468,10 @@ protected:
                                              host_.live.ReportDirectProgress(r.call_id, r.phase);
                                            } else if constexpr (std::is_same_v<R, direct_report::Connected>) {
                                              host_.live.NoteMediaConnected(r.call_id);
-                                           } else if constexpr (std::is_same_v<R, direct_report::ConnectFailed>) {
-                                             host_.live.NoteMediaFailed(r.call_id);
-                                           } else if constexpr (std::is_same_v<R, direct_report::Dropped>) {
-                                             host_.live.NoteMediaDropped(r.call_id);
+                                           } else if constexpr (std::is_same_v<R, direct_report::MediaFailed>) {
+                                             // A 1:1 call ends on it (CallDevice: its end record, then the leave).
+                                             host_.live.NoteMediaFailure(r.call_id, r.failure);
+                                             host_.live.Close(r.call_id, LiveCallEndReason::MediaUnavailable);
                                            } else if constexpr (std::is_same_v<R, direct_report::MediaAttempted>) {
                                              host_.live.NoteMediaAttempted(r.call_id);
                                            }

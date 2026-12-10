@@ -355,37 +355,38 @@ void CallDevice::KickAnswererAfterAccept(const std::string& call_id) {
   outbox_.Emit(session_event::AnswererKickRetry{call_id});
 }
 
-void CallDevice::RestartMedia(const std::string& call_id_arg, const bool resume) {
-  const char* what = resume ? "PeerReconnected" : "RetryClicked";
-  const LiveCall* active = live_calls_.Active();
-  const std::string call_id = call_id_arg.empty() && active ? active->Id() : call_id_arg;
+void CallDevice::OnDirectMediaFailed(const std::string& call_id, const LiveCallFailure& failure) {
   const LiveCall* call = live_calls_.Find(call_id);
-  // Only a failed, still-open call restarts; a resume only for the call this device is in.
-  if (!call || call->Phase() != CallPhase::ConnectFailed || (resume && (!active || active->Id() != call_id))) {
-    log().info << what << " ignored (call not failed-open) call_id=" << call_id;
+  if (!call || !call->IsOpen()) {
     return;
   }
-  // Re-arm Direct before the restart → BeginSession (Failed blocks AllowsDirectPath).
-  live_calls_.SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, what);
-  // As the next event: the restart runs the engine and the bridge's connect sequence — never inside
-  // the click (or the bridge callback) that asked for it.
-  outbox_.Emit(session_event::MediaRestart{call_id, resume});
+  auto session = sessions_.LoadSession(call_id);
+  auto offered = sessions_.ListParticipants(call_id);
+  const bool group =
+      session && session->has_value() && CallSessionLogic::IsGroupCall(**session, offered ? offered->size() : 0);
+  if (group) {
+    // #380: the owner's relay can still bring this member in; the attach wait runs out to MediaUnavailable.
+    log().info << "1:1 leg failed in a group call: wait for its relay call_id=" << call_id;
+    if (CallMedia* call_media = call_media_.Find(call_id)) {
+      call_media->ExpectHopAttach();
+    }
+    live_calls_.NoteDirectHandedToHop(call_id);
+    return;
+  }
+  live_calls_.NoteMediaFailure(call_id, failure);
+  // As the next event: the leave stops the media and the path, never inside the path's report.
+  outbox_.Emit(session_event::EndOnMediaFailure{call_id});
 }
 
-void CallDevice::RunMediaRestart(const std::string& call_id, const bool resume) {
-  const char* what = resume ? "PeerReconnected" : "RetryClicked";
-  const Roe<void> restarted = resume ? ResumeDirectMedia(call_id) : RetryDirectMedia(call_id);
-  if (!restarted) {
-    log().warning << what << " media restart failed call_id=" << call_id << " err=" << restarted.error().message;
-    // Back to Failed only while the call is still open and not live again (a duplicate restart
-    // whose call already resumed must not knock it down — PR #239 review).
-    const LiveCall* again = live_calls_.Find(call_id);
-    if (again && again->IsOpen() && !again->MediaProgress().reached_live) {
-      live_calls_.NoteMediaFailed(call_id);
-    }
-    return;
+void CallDevice::EndOnMediaFailure(const std::string& call_id) {
+  const LiveCall* call = live_calls_.Find(call_id);
+  if (!call || !call->IsOpen()) {
+    return; // ended meanwhile (the peer's leave, ours)
   }
-  NotifyCallStateChanged();
+  log().info << "1:1 call ends: its media failed call_id=" << call_id;
+  if (auto left = LeaveCall(call_id, LiveCallEndReason::MediaUnavailable); !left) {
+    log().warning << "ending a failed call failed call_id=" << call_id << " err=" << left.error().message;
+  }
 }
 
 void CallDevice::RetryAnswererKick(const std::string& call_id) {
@@ -415,8 +416,8 @@ void CallDevice::Handle(SessionEvent& event) {
         using E = std::decay_t<decltype(e)>;
         if constexpr (std::is_same_v<E, session_event::AnswererKickRetry>) {
           RetryAnswererKick(e.call_id);
-        } else if constexpr (std::is_same_v<E, session_event::MediaRestart>) {
-          RunMediaRestart(e.call_id, e.resume);
+        } else if constexpr (std::is_same_v<E, session_event::EndOnMediaFailure>) {
+          EndOnMediaFailure(e.call_id);
         } else if constexpr (std::is_same_v<E, WorkflowEvent>) {
           workflow_.Handle(e);
         } else if constexpr (std::is_same_v<E, session_event::ForHopPath>) {
@@ -462,16 +463,10 @@ void CallDevice::OnDirectReport(const DirectReport& report) {
           live_calls_.NoteMediaConnected(r.call_id);
         } else if constexpr (std::is_same_v<R, direct_report::HandedToHop>) {
           live_calls_.NoteDirectHandedToHop(r.call_id);
-        } else if constexpr (std::is_same_v<R, direct_report::ConnectFailed>) {
-          live_calls_.NoteMediaFailed(r.call_id);
-        } else if constexpr (std::is_same_v<R, direct_report::Dropped>) {
-          live_calls_.NoteMediaDropped(r.call_id);
+        } else if constexpr (std::is_same_v<R, direct_report::MediaFailed>) {
+          OnDirectMediaFailed(r.call_id, r.failure);
         } else if constexpr (std::is_same_v<R, direct_report::PeerEnded>) {
           workflow_.NotePeerEndedCall(r.call_id, r.peer_identity);
-        } else if constexpr (std::is_same_v<R, direct_report::GaveUpReaching>) {
-          SendConnectGiveUp(r.call_id, r.peer_identity);
-        } else if constexpr (std::is_same_v<R, direct_report::PeerReconnected>) {
-          RestartMedia(r.call_id, true);
         } else if constexpr (std::is_same_v<R, direct_report::MediaAttempted>) {
           live_calls_.NoteMediaAttempted(r.call_id);
         } else if constexpr (std::is_same_v<R, direct_report::Changed>) {
@@ -505,7 +500,6 @@ void CallDevice::SetMediaRelayDeps(MediaRelayDeps deps) {
 CallHopArmingPorts CallDevice::MakeHopArmingPorts() {
   CallHopArmingPorts ports;
   ports.hop_ops_allowed = [this]() { return live_calls_.AllowsHopPath(); };
-  ports.direct_failed = [this]() { return live_calls_.Status() == CallMediaStatus::Failed; };
   ports.soft_migrate_may_arm = [this]() { return live_calls_.SoftMigrateMayArm(); };
   ports.media_cancel_gen = [this]() { return live_calls_.MediaCancelGen(); };
   ports.arming_debug_name = [this]() { return CallMediaStatusName(live_calls_.Status()); };
@@ -923,48 +917,9 @@ CallRecovery CallDevice::Recovery() const {
   return ActivePathsView().recovery;
 }
 
-bool CallDevice::IsDirectConnectFailed() const {
-  return ActivePathsView().direct.connect_failed;
-}
-
-bool CallDevice::DirectConnectMissingMic() const {
-  return ActivePathsView().direct.missing_mic;
-}
-
-bool CallDevice::DirectConnectSeedUnreachable() const {
-  return ActivePathsView().direct.seed_unreachable;
-}
-
-Roe<void> CallDevice::RetryDirectMedia(const std::string& call_id) {
-  CallMedia* call_media = call_media_.Media(call_id);
-  if (call_media && live_calls_.MediaAttempted(call_id)) {
-    return call_media->Retry();
-  }
-  return Error("Call media retry unavailable");
-}
-
-Roe<void> CallDevice::ResumeDirectMedia(const std::string& call_id) {
-  CallMedia* call_media = call_media_.Media(call_id);
-  return call_media ? call_media->ResumeFromInbound() : Roe<void>(Error("Call media resume unavailable"));
-}
-
 void CallDevice::DropFollowUps() {
   // Hub teardown, before the store and delivery go: queued follow-ups (a roster fan-out) must not run (PR #216).
   workflow_.DropFollowUps();
-}
-
-void CallDevice::SendConnectGiveUp(const std::string& call_id, const std::string& peer_identity) {
-  // Live's "gave up reaching" on calls' wire (H013: call_connect_give_up).
-  auto local = control_.LocalAccountIdentity();
-  auto wire = EncodeCallLiveSignal(call_id, local ? *local : std::string(), peer_identity, LiveGaveUpReaching{});
-  if (!wire) {
-    return;
-  }
-  if (auto sent = control_.SendDirect(peer_identity, wire->type, wire->detail_json, wire->display); !sent) {
-    log().warning << "CallConnectGiveUp send failed call_id=" << call_id << " err=" << sent.error().message;
-    return;
-  }
-  log().info << "CallConnectGiveUp sent call_id=" << call_id << " peer=" << peer_identity;
 }
 
 Roe<std::string> CallDevice::LocalIdentity() const {

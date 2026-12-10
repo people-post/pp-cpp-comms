@@ -105,9 +105,10 @@ public:
   int ring_notifies = 0;
   int inbox_syncs = 0;
   int peer_ended_reports = 0;
+  /** MediaFailed reports: connect failures (any kind but Dropped) and K014 drops. */
   int connect_failed_reports = 0;
   int dropped_reports = 0;
-  int gave_up_reports = 0;
+  std::optional<LiveCallFailure> last_failure;
   std::string last_error;
   CallMediaErrorKind last_error_kind = CallMediaErrorKind::Other;
   std::string last_error_user;
@@ -618,14 +619,12 @@ protected:
             live.NoteMediaConnected(r.call_id);
           } else if constexpr (std::is_same_v<R, direct_report::HandedToHop>) {
             live.NoteDirectHandedToHop(r.call_id);
-          } else if constexpr (std::is_same_v<R, direct_report::ConnectFailed>) {
-            ++host_->connect_failed_reports;
-            live.NoteMediaFailed(r.call_id);
-          } else if constexpr (std::is_same_v<R, direct_report::Dropped>) {
-            ++host_->dropped_reports;
-            live.NoteMediaDropped(r.call_id);
-          } else if constexpr (std::is_same_v<R, direct_report::GaveUpReaching>) {
-            ++host_->gave_up_reports;
+          } else if constexpr (std::is_same_v<R, direct_report::MediaFailed>) {
+            ++(r.failure.kind == CallMediaErrorKind::Dropped ? host_->dropped_reports : host_->connect_failed_reports);
+            host_->last_failure = r.failure;
+            // A 1:1 call ends on it (CallDevice: its end record, then the leave).
+            live.NoteMediaFailure(r.call_id, r.failure);
+            live.Close(r.call_id, LiveCallEndReason::MediaUnavailable);
           } else if constexpr (std::is_same_v<R, direct_report::PeerEnded>) {
             ++host_->peer_ended_reports;
           } else if constexpr (std::is_same_v<R, direct_report::MediaAttempted>) {
@@ -774,7 +773,7 @@ TEST_F(CallDirectPathTest, AnAnswererWithItsKeyStartsMedia) {
   EXPECT_TRUE(host_->live.MediaAttempted(call_id));
   EXPECT_TRUE(media_->IsActive());
   EXPECT_EQ(media_->ActiveSessionId(), call_id);
-  EXPECT_NE(host_->live.Phase(), CallPhase::ConnectFailed);
+  EXPECT_EQ(host_->connect_failed_reports, 0);
 }
 
 TEST_F(CallDirectPathTest, AnAnswererWithoutItsKeyFailsAtOnce) {
@@ -791,8 +790,8 @@ TEST_F(CallDirectPathTest, AnAnswererWithoutItsKeyFailsAtOnce) {
 
   EXPECT_TRUE(host_->live.MediaAttempted(call_id));
   EXPECT_FALSE(media_->IsActive());
-  EXPECT_EQ(host_->live.Phase(), CallPhase::ConnectFailed) << "got phase=" << CallPhaseName(host_->live.Phase());
-  EXPECT_TRUE(bridge_->IsMeshConnectFailed());
+  EXPECT_EQ(host_->connect_failed_reports, 1);
+  EXPECT_TRUE(host_->last_failure.has_value()) << "the call's end record";
   EXPECT_FALSE(host_->last_error.empty());
   OnCallsOwner([&] { bridge_->PrepareForTeardown(0); });
 }
@@ -869,7 +868,7 @@ TEST_F(CallDirectPathTest, CarrierOnlyLinkIsNotLabelledDirect) {
 
   for (int i = 0; i < 200; ++i) {
     AppRuntime::RunUIAndOwnerTasks();
-    if (transport_->connect_async_calls > 0 || host_->live.Phase() == CallPhase::ConnectFailed) {
+    if (transport_->connect_async_calls > 0 || host_->connect_failed_reports > 0) {
       break;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -897,7 +896,7 @@ TEST_F(CallDirectPathTest, DialableDialBackoffDoesNotHammerEnsureUsesCircuit) {
 
   for (int i = 0; i < 200; ++i) {
     AppRuntime::RunUIAndOwnerTasks();
-    if (transport_->connect_async_calls > 0 || host_->live.Phase() == CallPhase::ConnectFailed ||
+    if (transport_->connect_async_calls > 0 || host_->connect_failed_reports > 0 ||
         host_->live.Phase() == CallPhase::InCall) {
       break;
     }
@@ -910,8 +909,8 @@ TEST_F(CallDirectPathTest, DialableDialBackoffDoesNotHammerEnsureUsesCircuit) {
   EXPECT_GE(dial_->clear_backoff_calls, 1) << "Ensure miss must ClearDialBackoff for circuit pivot";
   // AbortInflightDial before ConnectAsync is OK; EnsureAssociation *miss callback* must not Abort
   // (dial already finished — double ScheduleDropLink AVs). Miss path only Clears backoff.
-  EXPECT_NE(host_->live.Phase(), CallPhase::ConnectFailed)
-      << "circuit Connected should prevent ConnectFailed; phase=" << CallPhaseName(host_->live.Phase())
+  EXPECT_EQ(host_->connect_failed_reports, 0)
+      << "circuit Connected should prevent a connect failure; phase=" << CallPhaseName(host_->live.Phase())
       << " err=" << host_->last_error;
   EXPECT_GT(transport_->connect_async_calls, 0);
   OnCallsOwner([&] { bridge_->PrepareForTeardown(0); });
@@ -941,14 +940,14 @@ TEST_F(CallDirectPathTest, CircuitHopMissStopsMediaOnConnectFailed) {
 
   for (int i = 0; i < 300; ++i) {
     AppRuntime::RunUIAndOwnerTasks();
-    if (host_->live.Phase() == CallPhase::ConnectFailed && !media_->IsActive()) {
+    if (host_->connect_failed_reports > 0 && !media_->IsActive()) {
       break;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
 
-  EXPECT_EQ(host_->live.Phase(), CallPhase::ConnectFailed) << "err=" << host_->last_error;
-  EXPECT_TRUE(bridge_->IsMeshConnectFailed());
+  EXPECT_EQ(host_->connect_failed_reports, 1) << "err=" << host_->last_error;
+  EXPECT_TRUE(host_->last_failure.has_value()) << "the call's end record";
   EXPECT_FALSE(media_->IsActive()) << "ConnectFailed must StopMeshMedia (no zombie TX)";
   EXPECT_EQ(bridge_->DirectPlannerPhase(), LivePairPlannerPhase::Idle);
   OnCallsOwner([&] { bridge_->PrepareForTeardown(0); });
@@ -972,18 +971,18 @@ TEST_F(CallDirectPathTest, TheCallersGiveUpEndsTheAnswerersWait) {
     AppRuntime::RunUIAndOwnerTasks();
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
-  ASSERT_NE(host_->live.Phase(), CallPhase::ConnectFailed) << "still waiting for the caller";
+  ASSERT_EQ(host_->connect_failed_reports, 0) << "still waiting for the caller";
   ASSERT_TRUE(bridge_->IsConnectWorkerInflight());
 
   OnCallsOwner([&] { bridge_->OnPeerGaveUpReaching("call:another"); });
   EXPECT_TRUE(bridge_->IsConnectWorkerInflight()) << "a give-up for another call is not ours";
   OnCallsOwner([&] { bridge_->OnPeerGaveUpReaching(call_id); });
-  for (int i = 0; i < 100 && host_->live.Phase() != CallPhase::ConnectFailed; ++i) {
+  for (int i = 0; i < 100 && host_->connect_failed_reports == 0; ++i) {
     AppRuntime::RunUIAndOwnerTasks();
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
-  EXPECT_EQ(host_->live.Phase(), CallPhase::ConnectFailed);
-  EXPECT_TRUE(bridge_->IsMeshConnectFailed());
+  EXPECT_EQ(host_->connect_failed_reports, 1);
+  EXPECT_TRUE(host_->last_failure.has_value()) << "the call's end record";
   EXPECT_FALSE(media_->IsActive()) << "the wait's end stops media like any connect give-up";
   OnCallsOwner([&] { bridge_->PrepareForTeardown(0); });
 }
@@ -1012,13 +1011,12 @@ TEST_F(CallDirectPathTest, FailedAttemptsKeepTheCallWhenThePeersHelloCompletes) 
   ASSERT_TRUE(
       pump_until([&] { return !bridge_->IsConnectWorkerInflight() && transport_->connect_async_calls >= 5; }, 1500))
       << "attempts=" << transport_->connect_async_calls;
-  EXPECT_NE(host_->live.Phase(), CallPhase::ConnectFailed) << "failure held for the in-progress hello";
+  EXPECT_EQ(host_->connect_failed_reports, 0) << "failure held for the in-progress hello";
 
   transport_->half_open = false;
   transport_->active = true; // the peer's hello completed: direct media is up
   pump_until([&] { return bridge_->DirectPlannerPhase() == LivePairPlannerPhase::Live; }, 600);
-  EXPECT_NE(host_->live.Phase(), CallPhase::ConnectFailed);
-  EXPECT_FALSE(bridge_->IsMeshConnectFailed());
+  EXPECT_EQ(host_->connect_failed_reports, 0);
   EXPECT_TRUE(media_->IsActive()) << "the recovered path keeps the call's media";
   OnCallsOwner([&] { bridge_->PrepareForTeardown(0); });
 }
@@ -1194,7 +1192,7 @@ TEST_F(CallDirectPathTest, LostPathReconnectsOntoTheReachedLink) {
 
 // K014: a connected call's stream that goes with no word from its leg is a dropped call — within
 // seconds, not left InCall with no media until the 75 s connect budget, and never a connect failure:
-// the screen reads the kind (no "couldn't connect"), and the peer is not told we gave up reaching it.
+// the screen reads the kind (no "couldn't connect"), and the call's end record is a drop.
 TEST_F(CallDirectPathTest, AConnectedStreamThatGoesIsADroppedCallNeverAConnectTimeout) {
   const std::string call_id = "call:dropped";
   SeedActiveCall(call_id);
@@ -1202,16 +1200,16 @@ TEST_F(CallDirectPathTest, AConnectedStreamThatGoesIsADroppedCallNeverAConnectTi
   ASSERT_NO_FATAL_FAILURE(ConnectOfferer(call_id));
 
   transport_->active = false; // the leg went; no report reached the path
-  for (int i = 0; i < 600 && host_->live.Status() != CallMediaStatus::Failed; ++i) {
+  for (int i = 0; i < 600 && host_->dropped_reports == 0; ++i) {
     AppRuntime::RunUIAndOwnerTasks();
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
-  EXPECT_EQ(host_->live.Status(), CallMediaStatus::Failed) << "surfaced within seconds";
+  EXPECT_EQ(host_->dropped_reports, 1) << "surfaced within seconds";
+  ASSERT_TRUE(host_->last_failure);
+  EXPECT_EQ(host_->last_failure->kind, CallMediaErrorKind::Dropped) << "the call's end record";
   EXPECT_EQ(host_->last_error_kind, CallMediaErrorKind::Dropped) << host_->last_error;
   EXPECT_EQ(host_->dropped_reports, 1);
-  EXPECT_EQ(host_->connect_failed_reports, 0);
-  EXPECT_EQ(host_->gave_up_reports, 0) << "the offerer reached the peer; it did not give up reaching it";
-  EXPECT_FALSE(bridge_->IsMeshConnectFailed()) << "no \"couldn't connect\" on the screen";
+  EXPECT_EQ(host_->connect_failed_reports, 0) << "no \"couldn't connect\" on the screen";
   OnCallsOwner([&] { bridge_->PrepareForTeardown(0); });
 }
 
@@ -1229,7 +1227,6 @@ TEST_F(CallDirectPathTest, AGoneStreamDropsTheCallAtItsGraceOnThePathsClock) {
   manual_clock_.Advance(kPairStreamGoneGraceMs - 1);
   HealthTick();
   EXPECT_EQ(host_->dropped_reports, 0) << "1 ms short of the grace";
-  EXPECT_NE(host_->live.Status(), CallMediaStatus::Failed);
 
   manual_clock_.Advance(1);
   HealthTick();
@@ -1250,16 +1247,13 @@ TEST_F(CallDirectPathTest, TheLegsDroppedCodeIsADroppedCallNotAConnectFailure) {
   ASSERT_TRUE(transport_->last_callbacks.on_failed);
   transport_->active = false;
   transport_->last_callbacks.on_failed(LiveTransportFailure::Of(LiveTransportErr::Dropped, "anything at all"));
-  for (int i = 0; i < 100 && host_->live.Status() != CallMediaStatus::Failed; ++i) {
+  for (int i = 0; i < 100 && host_->dropped_reports == 0; ++i) {
     AppRuntime::RunUIAndOwnerTasks();
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
-  EXPECT_EQ(host_->live.Status(), CallMediaStatus::Failed);
   EXPECT_EQ(host_->last_error_kind, CallMediaErrorKind::Dropped);
   EXPECT_EQ(host_->dropped_reports, 1);
   EXPECT_EQ(host_->connect_failed_reports, 0);
-  EXPECT_EQ(host_->gave_up_reports, 0);
-  EXPECT_FALSE(bridge_->IsMeshConnectFailed());
   EXPECT_FALSE(media_->IsActive()) << "the dropped call's media stopped";
   OnCallsOwner([&] { bridge_->PrepareForTeardown(0); });
 }
@@ -1279,8 +1273,8 @@ TEST_F(CallDirectPathTest, ThePeersByeIsNotAFailure) {
   // Past the health grace (kPairStreamGoneGraceMs) and a few ticks.
   for (int i = 0; i < 350; ++i) {
     AppRuntime::RunUIAndOwnerTasks();
-    looked_failed |=
-        host_->live.Status() == CallMediaStatus::Failed || host_->live.Status() == CallMediaStatus::Reconnecting;
+    looked_failed |= host_->dropped_reports + host_->connect_failed_reports > 0 ||
+                     host_->live.Status() == CallMediaStatus::Reconnecting;
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
   EXPECT_EQ(host_->peer_ended_reports, 1);
@@ -1712,7 +1706,7 @@ TEST_F(CallDirectPathTest, EnsureReachResolvesAccountToMeshPeerId) {
 
   for (int i = 0; i < 200; ++i) {
     AppRuntime::RunUIAndOwnerTasks();
-    if (circuit_->call_media_ensure_calls > 0 || host_->live.Phase() == CallPhase::ConnectFailed ||
+    if (circuit_->call_media_ensure_calls > 0 || host_->connect_failed_reports > 0 ||
         transport_->connect_async_calls > 0) {
       break;
     }

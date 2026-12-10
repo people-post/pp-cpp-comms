@@ -35,9 +35,9 @@
 +30330 A dial peerB timed out
 +31080 A dropped call:sim-pair
 +31080 A report changed
-+31080 A report dropped
 +31080 A report media-error
-+31080 A status Failed phase=ConnectFailed
++31080 A report media-failed dropped
++31080 A status None phase=Idle
 +31080 B dropped call:sim-pair
 +36080 A frames none
 +36080 A person account:peer stream=3369783730 sender=- heard

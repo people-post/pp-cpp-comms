@@ -19,30 +19,32 @@ TEST(CallScreenTest, NothingStartedYetReadsCalling) {
   EXPECT_TRUE(Decide(s).show_invite);
 }
 
-TEST(CallScreenTest, LiveMediaIsConnectedWithTheTimerAndNoRetry) {
+TEST(CallScreenTest, LiveMediaIsConnectedWithTheTimer) {
   InCallSignals s;
   s.media_chrome_live = true;
-  s.direct_connect_failed = false;
   const InCallStatus out = Decide(s);
   EXPECT_EQ(out.status, Status::Connected);
   EXPECT_TRUE(out.media_connected);
   EXPECT_TRUE(out.show_elapsed);
-  EXPECT_FALSE(out.show_retry);
 }
 
-TEST(CallScreenTest, AFailedMeshPathCouldNotConnectWithItsHintAndRetry) {
-  InCallSignals s;
-  s.direct_connect_failed = true;
-  InCallStatus out = Decide(s);
-  EXPECT_EQ(out.status, Status::CouldntConnect);
-  EXPECT_EQ(out.hint, CallScreen::Hint::DirectConnect);
-  EXPECT_TRUE(out.show_retry);
-  EXPECT_FALSE(out.show_invite);
-
-  s.group_context = true;
-  EXPECT_EQ(Decide(s).hint, CallScreen::Hint::GroupMedia);
-  s.on_hop = true; // the hop owns recovery: no Retry
-  EXPECT_FALSE(Decide(s).show_retry);
+// LS009 change 1: a 1:1 call whose media failed for good has ended (the app keeps its failed page from the end
+// record); a group call's failed leg waits for its relay. An open call never reads "couldn't connect" or "disconnected".
+TEST(CallScreenTest, AnOpenCallNeverReadsCouldntConnectOrDisconnected) {
+  for (const CallMediaStatus status :
+       {CallMediaStatus::None, CallMediaStatus::Deciding, CallMediaStatus::DirectConnecting,
+        CallMediaStatus::HopWaiting, CallMediaStatus::HopAttaching, CallMediaStatus::DirectLive,
+        CallMediaStatus::HopLive, CallMediaStatus::Migrating, CallMediaStatus::DegradedTxOnly,
+        CallMediaStatus::Reconnecting}) {
+    for (const bool was_connected : {false, true}) {
+      InCallSignals s;
+      s.media_status = status;
+      s.was_connected = was_connected;
+      const Status shown = Decide(s).status;
+      EXPECT_NE(shown, Status::CouldntConnect) << static_cast<int>(status);
+      EXPECT_NE(shown, Status::Disconnected) << static_cast<int>(status);
+    }
+  }
 }
 
 TEST(CallScreenTest, ActivityShowsUntilMediaIsLive) {
@@ -77,29 +79,6 @@ TEST(CallScreenTest, AConnectedCallSwitchingPathReadsReconnectingNotTheStacksAct
   EXPECT_EQ(out.hint, CallScreen::Hint::None);
 }
 
-TEST(CallScreenTest, ADroppedCallHasNoHintLineBeyondItsFailedPage) {
-  InCallSignals s;
-  s.was_connected = true;
-  s.media_status = CallMediaStatus::Failed;
-  const InCallStatus out = Decide(s);
-  EXPECT_EQ(out.status, Status::Disconnected);
-  EXPECT_EQ(out.hint, CallScreen::Hint::None);
-}
-
-TEST(CallScreenTest, AFailureAfterBeingConnectedReadsDisconnected) {
-  InCallSignals s;
-  s.media_status = CallMediaStatus::Failed;
-  EXPECT_EQ(Decide(s).status, Status::CouldntConnect) << "never connected: the user may retry";
-  s.was_connected = true;
-  EXPECT_EQ(Decide(s).status, Status::Disconnected);
-  InCallSignals mesh; // the mesh path reports the failure after the reconnect window: still "disconnected"
-  mesh.direct_connect_failed = true;
-  mesh.was_connected = true;
-  const InCallStatus out = Decide(mesh);
-  EXPECT_EQ(out.status, Status::Disconnected);
-  EXPECT_FALSE(out.show_retry);
-}
-
 TEST(CallScreenTest, ReconnectingKeepsTheTimerAndOutranksConnected) {
   InCallSignals s;
   s.media_status = CallMediaStatus::Reconnecting;
@@ -129,15 +108,6 @@ TEST(CallScreenTest, TheHopPathSteps) {
   EXPECT_EQ(Decide(s).status, Status::SettingUpGroup);
   s.recovery = CallRecovery::WaitingForHop;
   EXPECT_EQ(Decide(s).status, Status::WaitingForMediaPath);
-}
-
-TEST(CallScreenTest, AFailedPathCouldNotConnectWithoutAHint) {
-  InCallSignals s;
-  s.media_status = CallMediaStatus::Failed;
-  InCallStatus out = Decide(s);
-  EXPECT_EQ(out.status, Status::CouldntConnect);
-  EXPECT_EQ(out.hint, CallScreen::Hint::None);
-  EXPECT_TRUE(out.show_invite);
 }
 
 // The line reads the call's state only, never the engine's: media running on a call that is not live
@@ -200,23 +170,6 @@ TEST(CallScreenTest, TheCountGivesWayToWhatTheUserMustRead) {
   EXPECT_FALSE(ShowsParticipantCount(one_to_one));
 }
 
-TEST(CallScreenTest, ACouldntConnectCallThatMigratesAgainReadsConnecting) {
-  InCallSignals s;
-  s.direct_connect_failed = true;
-  s.media_active = true;
-  s.group_context = true;
-  EXPECT_EQ(Decide(s).status, Status::CouldntConnect);
-  s.media_status = CallMediaStatus::HopAttaching;
-  EXPECT_EQ(Decide(s).status, Status::Connecting);
-  EXPECT_FALSE(Decide(s).show_retry);
-  s.media_status = CallMediaStatus::HopWaiting;
-  EXPECT_EQ(Decide(s).status, Status::WaitingForMediaPath);
-  s.media_status = CallMediaStatus::Migrating;
-  EXPECT_EQ(Decide(s).status, Status::SettingUpGroup);
-  s.media_status = CallMediaStatus::None;
-  EXPECT_EQ(Decide(s).status, Status::CouldntConnect) << "when it stops moving, the latch is still there";
-}
-
 TEST(CallScreenTest, ACallThatHungUpByItselfBeforeConnectingIsReported) {
   const CallScreen stuck = GroupScreen(Status::WaitingForMediaPath, false, false);
   const CallScreen gone;
@@ -235,8 +188,7 @@ TEST(CallScreenTest, ACallThatWasLiveIsNotLostForGoodWhileItsPathMoves) {
        {CallMediaStatus::Migrating, CallMediaStatus::HopAttaching, CallMediaStatus::HopWaiting}) {
     InCallSignals s;
     s.was_connected = true;
-    s.direct_connect_failed = true; // latched from the 1:1 path
-    s.media_status = moving;        // a third person joined: the call moves onto a hop
+    s.media_status = moving; // a third person joined: the call moves onto a hop
     EXPECT_NE(Decide(s).status, Status::Disconnected) << static_cast<int>(moving);
     EXPECT_NE(Decide(s).status, Status::CouldntConnect) << static_cast<int>(moving);
   }

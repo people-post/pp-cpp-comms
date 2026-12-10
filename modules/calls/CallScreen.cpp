@@ -142,7 +142,6 @@ InCallStatus DecideInCallStatus(const InCallSignals& s) {
   using Status = CallScreen::Status;
   InCallStatus out;
   const bool recovering = s.recovery != CallRecovery::None;
-  out.show_retry = s.direct_connect_failed && !recovering && !s.on_hop;
   // Connected when the call's media is live (InCall + DirectLive|HopLive): the call's own state, not
   // the seat's (a reattach keeps the seat bound while nothing flows).
   out.media_connected = s.media_chrome_live;
@@ -154,25 +153,9 @@ InCallStatus DecideInCallStatus(const InCallSignals& s) {
     out.activity_spent = true;
     activity = false;
   }
-  const bool failed = s.media_status == CallMediaStatus::Failed;
-  // "Couldn't connect" is a latch: the state machine moving the call onto another path (migrating,
-  // attaching to a hop, waiting for one) makes it "connecting" again.
-  const bool path_moving = s.media_status == CallMediaStatus::Migrating ||
-                           s.media_status == CallMediaStatus::HopAttaching ||
-                           s.media_status == CallMediaStatus::HopWaiting;
-  if (path_moving) {
-    out.show_retry = false;
-  }
-  if (s.was_connected && !out.media_connected && ((s.direct_connect_failed && !path_moving) || failed)) {
-    // Was live, then lost its path for good: no retry hint, the screen closes by itself (B89).
-    out.status = Status::Disconnected;
-    out.show_retry = false;
-    out.show_invite = false;
-  } else if (s.direct_connect_failed && !path_moving) {
-    out.status = Status::CouldntConnect;
-    out.hint = s.group_context ? CallScreen::Hint::GroupMedia : CallScreen::Hint::DirectConnect;
-    out.show_invite = false;
-  } else if (activity && s.was_connected && !out.media_connected) {
+  // A 1:1 call whose media failed for good has ended (LS009 change 1): the app keeps its failed page from the end
+  // record. An open call is never "couldn't connect" or "disconnected" here.
+  if (activity && s.was_connected && !out.media_connected) {
     // A live call moving to another path ("switching line", "looking for another way"): that is a reconnect, and the
     // reconnect capsule is its only prompt (#181) — the stack's activity words are not shown on top of it.
     out.status = Status::Reconnecting;
@@ -188,9 +171,6 @@ InCallStatus DecideInCallStatus(const InCallSignals& s) {
   } else if (out.media_connected) {
     out.status = Status::Connected;
     out.show_elapsed = true;
-    out.show_retry = false;
-  } else if (failed) {
-    out.status = Status::CouldntConnect;
   } else if (!s.media_active && s.media_status == CallMediaStatus::None) {
     out.status = Status::Calling;
   } else if (s.recovery == CallRecovery::Migrating || s.recovery == CallRecovery::WaitingForHop || media_connecting) {
