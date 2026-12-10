@@ -43,17 +43,16 @@ const char* CallRecoveryName(CallRecovery recovery);
 
 /** Media Status under Calling-like / InCall. Arms at most one planner. */
 enum class CallMediaStatus {
+  /** No media to show: no call, a ring, or a call still deciding its path. */
   None = 0,
-  Deciding,
-  DirectConnecting,
-  HopWaiting,
-  HopAttaching,
-  DirectLive,
-  HopLive,
-  Migrating,
+  /** The call's media is being set up (the path's take says what the relay's side is doing). */
+  Connecting,
+  /** Media flows. */
+  Live,
   /**
-   * The call's path is recovering (LS009 change 3): its link was lost (k4: the transport's ≤ 30 s window) or nothing
-   * was ever heard on it (TX-only, escalating onto a circuit) — UI "Reconnecting…", timer runs on.
+   * The call's path is recovering (LS009 change 3): its link was lost (k4: the transport's ≤ 30 s window), nothing
+   * was ever heard on it (TX-only, escalating onto a circuit), or its relay seat was lost — UI "Reconnecting…", the
+   * timer runs on.
    */
   Reconnecting,
 };

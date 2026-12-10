@@ -32,9 +32,7 @@ TEST(CallScreenTest, LiveMediaIsConnectedWithTheTimer) {
 // record); a group call's failed leg waits for its relay. An open call never reads "couldn't connect" or "disconnected".
 TEST(CallScreenTest, AnOpenCallNeverReadsCouldntConnectOrDisconnected) {
   for (const CallMediaStatus status :
-       {CallMediaStatus::None, CallMediaStatus::Deciding, CallMediaStatus::DirectConnecting,
-        CallMediaStatus::HopWaiting, CallMediaStatus::HopAttaching, CallMediaStatus::DirectLive,
-        CallMediaStatus::HopLive, CallMediaStatus::Migrating, CallMediaStatus::Reconnecting}) {
+       {CallMediaStatus::None, CallMediaStatus::Connecting, CallMediaStatus::Live, CallMediaStatus::Reconnecting}) {
     for (const bool was_connected : {false, true}) {
       InCallSignals s;
       s.media_status = status;
@@ -49,7 +47,8 @@ TEST(CallScreenTest, AnOpenCallNeverReadsCouldntConnectOrDisconnected) {
 TEST(CallScreenTest, ActivityShowsUntilMediaIsLive) {
   InCallSignals s;
   s.activity = "Switching media path";
-  s.media_status = CallMediaStatus::Migrating;
+  s.media_status = CallMediaStatus::Connecting;
+  s.take = LiveSessionPath::Take::Move;
   InCallStatus out = Decide(s);
   EXPECT_EQ(out.status, Status::Activity);
   EXPECT_FALSE(out.activity_spent);
@@ -70,7 +69,8 @@ TEST(CallScreenTest, AConnectedCallSwitchingPathReadsReconnectingNotTheStacksAct
   InCallSignals s;
   s.was_connected = true;
   s.activity = "Switching to another line…";
-  s.media_status = CallMediaStatus::HopWaiting;
+  s.media_status = CallMediaStatus::Connecting;
+  s.take = LiveSessionPath::Take::Waiting;
   s.recovery = CallRecovery::WaitingForHop;
   const InCallStatus out = Decide(s);
   EXPECT_EQ(out.status, Status::Reconnecting);
@@ -90,26 +90,30 @@ TEST(CallScreenTest, ReconnectingKeepsTheTimerAndOutranksConnected) {
 TEST(CallScreenTest, TheHopPathSteps) {
   InCallSignals s;
   s.media_active = true;
-  s.media_status = CallMediaStatus::Migrating;
+  s.media_status = CallMediaStatus::Connecting;
+  s.take = LiveSessionPath::Take::Move;
   EXPECT_EQ(Decide(s).status, Status::SettingUpGroup);
-  s.media_status = CallMediaStatus::HopWaiting;
+  s.media_status = CallMediaStatus::Connecting;
+  s.take = LiveSessionPath::Take::Waiting;
   EXPECT_EQ(Decide(s).status, Status::WaitingForMediaPath);
-  s.media_status = CallMediaStatus::HopAttaching;
+  s.media_status = CallMediaStatus::Connecting;
+  s.take = LiveSessionPath::Take::Attach;
   EXPECT_EQ(Decide(s).status, Status::Connecting);
-  s.recovery = CallRecovery::Migrating; // a latch only: HopAttaching still owns the line
+  s.recovery = CallRecovery::Migrating; // a latch only: an attach still owns the line
   EXPECT_EQ(Decide(s).status, Status::Connecting);
-  s.media_status = CallMediaStatus::DirectConnecting; // the latch shows once nothing else does
+  s.media_status = CallMediaStatus::Connecting;
+  s.take = LiveSessionPath::Take::None; // the latch shows once nothing else does
   EXPECT_EQ(Decide(s).status, Status::SettingUpGroup);
   s.recovery = CallRecovery::WaitingForHop;
   EXPECT_EQ(Decide(s).status, Status::WaitingForMediaPath);
 }
 
 // The line reads the call's state only, never the engine's: media running on a call that is not live
-// yet is Connecting.
+// yet (its chrome not live) is Connecting.
 TEST(CallScreenTest, MediaRunningOnACallNotLiveYetReadsConnecting) {
   InCallSignals s;
   s.media_active = true;
-  s.media_status = CallMediaStatus::DirectLive; // not connecting, not live (chrome) yet
+  s.media_status = CallMediaStatus::Live; // not connecting, not live (chrome) yet
   EXPECT_EQ(Decide(s).status, Status::Connecting);
   s.recovery = CallRecovery::Reattaching; // the group path is being recovered
   EXPECT_EQ(Decide(s).status, Status::Reconnecting);
@@ -120,12 +124,14 @@ TEST(CallScreenTest, MediaRunningOnACallNotLiveYetReadsConnecting) {
 
   InCallSignals connecting; // the call is connecting before the engine runs
   connecting.media_active = false;
-  connecting.media_status = CallMediaStatus::DirectConnecting;
+  connecting.media_status = CallMediaStatus::Connecting;
+  connecting.take = LiveSessionPath::Take::None;
   EXPECT_EQ(Decide(connecting).status, Status::Connecting);
 
   InCallSignals reattaching; // a guest's hop reattach: the call is not live, whatever the seat says
   reattaching.media_active = true;
-  reattaching.media_status = CallMediaStatus::HopAttaching;
+  reattaching.media_status = CallMediaStatus::Connecting;
+  reattaching.take = LiveSessionPath::Take::Attach;
   reattaching.recovery = CallRecovery::Reattaching;
   reattaching.was_connected = true;
   EXPECT_FALSE(Decide(reattaching).media_connected);
@@ -178,11 +184,12 @@ TEST(CallScreenTest, ACallThatHungUpByItselfBeforeConnectingIsReported) {
 }
 
 TEST(CallScreenTest, ACallThatWasLiveIsNotLostForGoodWhileItsPathMoves) {
-  for (const CallMediaStatus moving :
-       {CallMediaStatus::Migrating, CallMediaStatus::HopAttaching, CallMediaStatus::HopWaiting}) {
+  for (const LiveSessionPath::Take moving :
+       {LiveSessionPath::Take::Move, LiveSessionPath::Take::Attach, LiveSessionPath::Take::Waiting}) {
     InCallSignals s;
     s.was_connected = true;
-    s.media_status = moving; // a third person joined: the call moves onto a hop
+    s.media_status = CallMediaStatus::Connecting; // a third person joined: the call moves onto a hop
+    s.take = moving;
     EXPECT_NE(Decide(s).status, Status::Disconnected) << static_cast<int>(moving);
     EXPECT_NE(Decide(s).status, Status::CouldntConnect) << static_cast<int>(moving);
   }

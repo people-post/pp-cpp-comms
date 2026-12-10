@@ -3,26 +3,16 @@
 #include <gtest/gtest.h>
 
 #include <string>
+#include "live/testing/SessionPaths.h"
 #include "calls/types/Names.h"
 
 namespace pp::calls {
 namespace {
 
-LiveSessionPath RelayPath(const LiveSessionPath::State state,
-                          const LiveSessionPath::Take take = LiveSessionPath::Take::None) {
-  LiveSessionPath path;
-  path.state = state;
-  path.transport = LivePathKind::RelaySeat;
-  path.take = take;
-  return path;
-}
-
-LiveSessionPath LinkLostPath() {
-  LiveSessionPath path;
-  path.state = LiveSessionPath::State::Recovering;
-  path.why = LiveSessionPath::Why::LinkLost;
-  return path;
-}
+using live_testing::PairPathAt;
+using live_testing::RelayPathAt;
+using State = LiveSessionPath::State;
+using Take = LiveSessionPath::Take;
 
 // V037: what the device shows (State = phase, Status = the call's media) is projected from its calls.
 class CallLifecycleTest : public ::testing::Test {
@@ -35,7 +25,7 @@ protected:
   LiveCalls live_;
 };
 
-TEST_F(CallLifecycleTest, AnswererRingsAcceptsWaitsForTheKeyAndGoesLive) {
+TEST_F(CallLifecycleTest, AnswererRingsAcceptsPicksItsPathAndGoesLive) {
   EXPECT_EQ(live_.Phase(), CallPhase::Idle);
   live_.AdmitInvited("call:a", {"account:peer"});
   EXPECT_EQ(live_.Phase(), CallPhase::Ringing);
@@ -47,43 +37,42 @@ TEST_F(CallLifecycleTest, AnswererRingsAcceptsWaitsForTheKeyAndGoesLive) {
 
   live_.MarkJoined("call:a");
   EXPECT_EQ(live_.Phase(), CallPhase::JoinedLocal);
-  EXPECT_EQ(live_.Status(), CallMediaStatus::Deciding);
+  EXPECT_EQ(live_.Status(), CallMediaStatus::None) << "deciding its path: nothing to show yet";
   EXPECT_EQ(live_.ArmedPlanner(), CallArmedPlanner::Lifecycle) << "deciding arms no path planner yet";
   EXPECT_FALSE(live_.AllowsDirectPath());
   EXPECT_FALSE(live_.AllowsHopPath());
 
-  live_.RequestDirectArming("call:a");
+  live_.NotePath("call:a", CallMediaPath::Direct); // the join's pick (LS009 change 8)
   EXPECT_EQ(live_.Phase(), CallPhase::MediaConnecting);
-  EXPECT_EQ(live_.Status(), CallMediaStatus::DirectConnecting) << "the 1:1 path arms";
+  EXPECT_EQ(live_.Status(), CallMediaStatus::Connecting) << "the 1:1 path arms";
   EXPECT_TRUE(live_.AllowsDirectPath());
 
-  live_.NoteMediaConnected("call:a");
+  live_.NoteSessionPath("call:a", PairPathAt(State::Live));
   EXPECT_EQ(live_.Phase(), CallPhase::InCall);
-  EXPECT_EQ(live_.Status(), CallMediaStatus::DirectLive);
+  EXPECT_EQ(live_.Status(), CallMediaStatus::Live);
   // k4: losing the path mid-call shows Reconnecting under InCall, never back to Connecting.
-  live_.ReportDirectProgress("call:a", LinkLostPath());
+  live_.NoteSessionPath("call:a", PairPathAt(State::Recovering, LiveSessionPath::Why::LinkLost));
   EXPECT_EQ(live_.Phase(), CallPhase::InCall);
   EXPECT_EQ(live_.Status(), CallMediaStatus::Reconnecting);
 }
-
 TEST_F(CallLifecycleTest, PlacedCallRingsOutUntilAnsweredAndKeepsARunningPath) {
   live_.AdmitPlaced("call:out", {"account:peer"});
   live_.NoteOutboundStarted("call:out");
   EXPECT_EQ(live_.Phase(), CallPhase::OutboundCalling);
-  EXPECT_EQ(live_.Status(), CallMediaStatus::Deciding);
+  EXPECT_EQ(live_.Status(), CallMediaStatus::None);
 
   // A fast accept can start the 1:1 path first: OutboundStarted must not regress it.
-  live_.SetMediaStatus("call:out", CallMediaStatus::DirectConnecting, "test");
+  live_.NotePath("call:out", CallMediaPath::Direct);
+  live_.NoteSessionPath("call:out", PairPathAt(State::Connecting));
   live_.NoteOutboundStarted("call:out");
-  EXPECT_EQ(live_.Status(), CallMediaStatus::DirectConnecting);
+  EXPECT_EQ(live_.Status(), CallMediaStatus::Connecting);
   EXPECT_EQ(live_.Phase(), CallPhase::OutboundCalling) << "nobody answered yet";
 
   live_.MarkJoined("call:out"); // the peer answered
   EXPECT_EQ(live_.Phase(), CallPhase::MediaConnecting);
-  live_.NoteMediaConnected("call:out");
+  live_.NoteSessionPath("call:out", PairPathAt(State::Live));
   EXPECT_EQ(live_.Phase(), CallPhase::InCall);
 }
-
 // LS009 change 1: a call's media failure is kept as its end record once it closes (MediaUnavailable), and the last
 // call that ended on one stays findable for the app's failed page.
 TEST_F(CallLifecycleTest, AFailedCallKeepsItsFailureAsItsEndRecord) {
@@ -112,21 +101,20 @@ TEST_F(CallLifecycleTest, AFailedCallKeepsItsFailureAsItsEndRecord) {
 TEST_F(CallLifecycleTest, ADirectStreamHandedToTheHopWaitsForItNotConnected) {
   Answered("call:h");
   live_.RequestDirectArming("call:h");
-  live_.NoteMediaConnected("call:h");
-  ASSERT_EQ(live_.Status(), CallMediaStatus::DirectLive);
-  // The 1:1 stream ends because the call moves onto the hop, not attached yet.
+  live_.NoteSessionPath("call:h", PairPathAt(State::Live));
+  ASSERT_EQ(live_.Status(), CallMediaStatus::Live);
+  // The 1:1 stream ends because the call moves onto the hop, not attached yet: the pair lets go.
+  live_.NoteSessionPath("call:h", PairPathAt(State::Idle));
   live_.NoteDirectHandedToHop("call:h");
-  EXPECT_EQ(live_.Status(), CallMediaStatus::HopWaiting) << "nothing is live until the hop attaches";
+  EXPECT_EQ(live_.Status(), CallMediaStatus::Connecting) << "nothing is live until the hop attaches";
+  EXPECT_EQ(live_.Take(), Take::Waiting) << "waiting for its relay";
   EXPECT_EQ(live_.Phase(), CallPhase::InCall) << "it was live: the call goes on, waiting";
 
-  // A hop already attaching keeps its own status.
-  live_.ReportHopProgress("call:h", RelayPath(LiveSessionPath::State::Connecting, LiveSessionPath::Take::Attach));
-  live_.NoteDirectHandedToHop("call:h");
-  EXPECT_EQ(live_.Status(), CallMediaStatus::HopAttaching);
-  live_.ReportHopProgress("call:h", RelayPath(LiveSessionPath::State::Live));
-  EXPECT_EQ(live_.Status(), CallMediaStatus::HopLive);
+  live_.NoteSessionPath("call:h", RelayPathAt(State::Connecting, Take::Attach));
+  EXPECT_EQ(live_.Take(), Take::Attach);
+  live_.NoteSessionPath("call:h", RelayPathAt(State::Live));
+  EXPECT_EQ(live_.Status(), CallMediaStatus::Live);
 }
-
 TEST_F(CallLifecycleTest, TheCallTimerCountsTheCallThroughAReconnect) {
   Answered("call:t");
   EXPECT_EQ(live_.Active()->MediaProgress().live_since_ms, 0) << "never live yet";
@@ -134,51 +122,51 @@ TEST_F(CallLifecycleTest, TheCallTimerCountsTheCallThroughAReconnect) {
   live_.NoteMediaConnected("call:t");
   const int64_t since = live_.Active()->MediaProgress().live_since_ms;
   EXPECT_GT(since, 0);
-  live_.ReportDirectProgress("call:t", LinkLostPath());
+  live_.NoteSessionPath("call:t", PairPathAt(State::Recovering, LiveSessionPath::Why::LinkLost));
   EXPECT_EQ(live_.Active()->MediaProgress().live_since_ms, since) << "\"was connected\" outlives the reconnect";
   live_.NoteMediaConnected("call:t");
   EXPECT_EQ(live_.Active()->MediaProgress().live_since_ms, since) << "the timer does not restart";
 }
 
-TEST_F(CallLifecycleTest, HopStatusesArmTheGroupPathOnly) {
+TEST_F(CallLifecycleTest, TheRelayHavingTheCallArmsTheGroupPathOnly) {
   Answered("call:g");
-  live_.ReportHopProgress("call:g", RelayPath(LiveSessionPath::State::Connecting, LiveSessionPath::Take::Waiting));
-  EXPECT_EQ(live_.Status(), CallMediaStatus::HopWaiting);
+  live_.NoteSessionPath("call:g", RelayPathAt(State::Connecting, Take::Waiting));
+  EXPECT_EQ(live_.Status(), CallMediaStatus::Connecting);
+  EXPECT_EQ(live_.Take(), Take::Waiting);
   EXPECT_TRUE(live_.AllowsHopPath());
   EXPECT_FALSE(live_.AllowsDirectPath());
   EXPECT_FALSE(live_.SoftMigrateMayArm()) << "no SoftMigrate over a hop in progress";
   EXPECT_EQ(live_.ArmedPlanner(), CallArmedPlanner::Topology);
 
-  live_.NoteMediaConnected("call:g");
-  EXPECT_EQ(live_.Status(), CallMediaStatus::HopLive) << "connected while on the hop is HopLive";
+  live_.NoteSessionPath("call:g", RelayPathAt(State::Live));
+  EXPECT_EQ(live_.Status(), CallMediaStatus::Live);
   EXPECT_EQ(live_.Phase(), CallPhase::InCall);
-  live_.ReportHopProgress("call:g", RelayPath(LiveSessionPath::State::Idle));
-  EXPECT_EQ(live_.Status(), CallMediaStatus::HopLive) << "idle / stopping progress changes nothing";
+  live_.NoteSessionPath("call:g", RelayPathAt(State::Stopped));
+  EXPECT_EQ(live_.Path(), CallMediaPath::Hop) << "hop for good";
 }
-
 TEST_F(CallLifecycleTest, DirectArmingRequestHonouredWhileSettingUpOnly) {
   live_.AdmitPlaced("call:o", {"account:peer"});
   live_.NoteOutboundStarted("call:o");
   live_.RequestDirectArming("call:o");
-  EXPECT_EQ(live_.Status(), CallMediaStatus::Deciding) << "an unanswered outbound call does not arm";
+  EXPECT_EQ(live_.Path("call:o"), CallMediaPath::Undecided) << "an unanswered outbound call does not arm";
   live_.MarkJoined("call:o");
   live_.RequestDirectArming("call:o");
-  EXPECT_EQ(live_.Status(), CallMediaStatus::DirectConnecting);
+  EXPECT_EQ(live_.Status(), CallMediaStatus::Connecting);
+  EXPECT_TRUE(live_.AllowsDirectPath());
 
   live_.Close("call:o", LiveCallEndReason::LocalLeave);
   Answered("call:i");
-  live_.ReportHopProgress("call:i", RelayPath(LiveSessionPath::State::Live));
+  live_.NoteSessionPath("call:i", RelayPathAt(State::Live));
   live_.RequestDirectArming("call:i");
-  EXPECT_EQ(live_.Status(), CallMediaStatus::HopLive) << "an InCall call never re-arms Direct";
+  EXPECT_EQ(live_.Path("call:i"), CallMediaPath::Hop) << "an InCall call never re-arms Direct";
 }
-
 TEST_F(CallLifecycleTest, CancelGenerationBumpsOnADecisionAndOnClose) {
   const uint64_t start = live_.MediaCancelGen();
   Answered("call:c"); // Deciding
   const uint64_t deciding = live_.MediaCancelGen();
   EXPECT_GT(deciding, start);
-  live_.SetMediaStatus("call:c", CallMediaStatus::Deciding, "test");
-  EXPECT_EQ(live_.MediaCancelGen(), deciding) << "staying Deciding is not a new decision";
+  live_.NoteOutboundStarted("call:c");
+  EXPECT_EQ(live_.MediaCancelGen(), deciding) << "still setting up is not a new decision";
   live_.Close("call:c", LiveCallEndReason::RemoteEnded);
   EXPECT_GT(live_.MediaCancelGen(), deciding) << "late path work for a closed call aborts";
 }
@@ -206,7 +194,7 @@ TEST_F(CallLifecycleTest, EventsForClosedOrUnknownCallsChangeNothing) {
   live_.NoteMediaFailure("call:unknown", LiveCallFailure{});
   EXPECT_EQ(live_.Phase(), CallPhase::Idle);
   EXPECT_EQ(live_.Status(), CallMediaStatus::None);
-  EXPECT_EQ(live_.Find("call:x")->MediaProgress().status, CallMediaStatus::Deciding) << "a closed call keeps its last";
+  EXPECT_TRUE(live_.Find("call:x")->MediaProgress().setting_up) << "a closed call keeps its last";
 }
 
 TEST_F(CallLifecycleTest, EveryChangeToWhatIsShownIsAnnounced) {

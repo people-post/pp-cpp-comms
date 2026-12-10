@@ -731,7 +731,6 @@ void CallSessionWorkflow::ArmMediaAfterAccept(CallSession& row, const std::strin
       row.sfu_hint.reset();
       (void)sessions_.UpsertSession(row);
     }
-    live_calls_.SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "ScheduleStartDirect");
     // Drop stale SoftMigrate chrome ("Connecting group media…") from a prior hop attempt.
     live_calls_.NoteActivity(call_id, {});
     // Remember peer for the answerer kick — PeerIdentityForCall can lag roster.
@@ -1823,7 +1822,6 @@ void CallSessionWorkflow::StartMediaAfterRemoteAccept(const CallAcceptDetail& ac
   live_calls_.NotePath(accept.call_id, path);
   const bool stays_direct = path == CallMediaPath::Direct;
   if (stays_direct) {
-    live_calls_.SetMediaStatus(accept.call_id, CallMediaStatus::DirectConnecting, "ScheduleStartDirect");
     host_.duplex.schedule_start_direct(accept.call_id, identity, true);
   }
   // Prefetch + roster fan-out as the next event, after media kickoff — avoid starving MediaKey/Connect.

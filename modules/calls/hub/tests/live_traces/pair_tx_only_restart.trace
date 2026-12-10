@@ -2,7 +2,8 @@
 +0 A report changed
 +0 A report media-attempted
 +0 A report media-attempted
-+0 A status DirectConnecting phase=OutboundCalling
++0 A report progress Connecting
++0 A status Connecting phase=OutboundCalling
 +40 A dialed B
 +40 A hello call:sim-pair to B direct
 +60 B connected
@@ -13,8 +14,9 @@
 +80 A report changed
 +80 A report connected
 +80 A report connected
++80 A report progress Live
 +80 A sending
-+80 A status DirectLive phase=InCall
++80 A status Live phase=InCall
 +2080 A TX-only
 +2080 A frames none
 +2080 A person account:peer stream=3369783730 sender=- heard
@@ -26,6 +28,7 @@
 +7080 A report changed
 +7080 A report changed
 +7080 A report media-attempted
++7080 A report progress Connecting
 +7100 B path lost
 +7100 B path lost call:sim-pair
 +8080 B dials A again
@@ -35,7 +38,8 @@
 +8100 A report changed
 +8100 A report connected
 +8100 A report inbound-hello
-+8100 A status DirectLive phase=InCall
++8100 A report progress Live
++8100 A status Live phase=InCall
 +8120 B pair live call:sim-pair direct
 +8120 B redialed
 +12080 A reach peerB circuit failed

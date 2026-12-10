@@ -13,8 +13,8 @@
 +300 C report progress Live relay
 +300 C send account:A call_video_refresh
 +300 C send account:B call_video_refresh
-+300 C status Deciding phase=JoinedLocal recovery=None
-+300 C status HopLive phase=InCall recovery=None
++300 C status Live phase=InCall recovery=None
++300 C status None phase=JoinedLocal recovery=None
 +400 A sending
 +400 B sending
 +400 C sending
@@ -25,7 +25,7 @@
 +5300 C report activity
 +5300 C report changed
 +5300 C report progress Recovering/NeverHeard relay
-+5300 C status HopAttaching phase=InCall recovery=None
++5300 C status Reconnecting phase=InCall recovery=None
 +11400 A opened B@1:26 C@1:274
 +11400 A sending
 +11400 B opened A@1:26 C@1:274
@@ -36,7 +36,7 @@
 +12300 C report activity
 +12300 C report changed
 +12300 C report progress Live relay
-+12300 C status HopLive phase=InCall recovery=None
++12300 C status Live phase=InCall recovery=None
 +14400 A opened B@1:74 C@1:75
 +14400 A stopped sending
 +14400 B opened A@1:74 C@1:75

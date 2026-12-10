@@ -916,7 +916,6 @@ TEST_F(CallSessionInboundComposeTest, InboundAcceptAsOffererSchedulesDirectMedia
   OnCallsOwner([&] { device_->LiveCallsForTest().NoteOutboundStarted(call_id); });
   device_->LiveCallsForTest().NotePath(call_id,
                                        CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
-  device_->LiveCallsForTest().SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
 
   CallAcceptDetail accept;
   accept.call_id = call_id;
@@ -2311,7 +2310,8 @@ TEST_F(CallGuestComposeTest, AGroupCallsFailedDirectLegWaitsForItsRelay) {
   const LiveCall* call = live.Find(call_id);
   ASSERT_NE(call, nullptr);
   EXPECT_TRUE(call->IsOpen()) << "the group call goes on";
-  EXPECT_EQ(live.Status(call_id), CallMediaStatus::HopWaiting) << "waiting for its relay";
+  EXPECT_EQ(live.Status(call_id), CallMediaStatus::Connecting);
+  EXPECT_EQ(live.Take(call_id), LiveSessionPath::Take::Waiting) << "waiting for its relay";
   EXPECT_TRUE(live.AllowsHopPath(call_id)) << "the owner's attach takes it in";
   EXPECT_EQ(live.LastFailed(), nullptr) << "no end record: it has not ended";
 }

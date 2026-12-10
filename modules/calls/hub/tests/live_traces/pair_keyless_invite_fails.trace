@@ -4,7 +4,9 @@
 +0 A report media-attempted
 +0 A report media-error
 +0 A report media-failed connect-failed
-+0 A status DirectConnecting phase=MediaConnecting
++0 A report progress Connecting
++0 A report progress Idle
++0 A status Connecting phase=MediaConnecting
 +0 A status None phase=Idle
 +6000 A frames none
 +6000 A person account:peer stream=3369783730 sender=- heard

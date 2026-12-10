@@ -239,6 +239,7 @@ void CallStack::PublishUiState() {
     const LiveCalls& live = call_device_->Live();
     state.phase = live.Phase();
     state.media_status = live.Status();
+    state.media_take = live.Take();
     state.media_path = live.Path();
     if (const LiveCall* shown = live.Shown()) {
       state.active_call_id = shown->Id();

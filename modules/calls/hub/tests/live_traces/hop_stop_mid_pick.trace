@@ -7,8 +7,8 @@
 +0 C report changed
 +0 C report media-attempted
 +0 C report progress Connecting relay take Move
-+0 C status DirectLive phase=InCall recovery=Migrating
-+0 C status Migrating phase=InCall recovery=Migrating
++0 C status Connecting phase=InCall recovery=Migrating
++0 C status Live phase=InCall recovery=Migrating
 +25 relay quote q1 C
 +50 C seated=no wait=on flight=on engine=stopped
 +51 C left the call

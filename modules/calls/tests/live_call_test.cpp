@@ -152,16 +152,13 @@ TEST(LiveCallsTest, TheCallKeepsOnePathAndGroupIsOneWay) {
   calls.AdmitPlaced("call:1", {"account:bob"});
   calls.MarkJoined("call:1");
   EXPECT_EQ(calls.Path("call:1"), CallMediaPath::Undecided);
-  calls.SetMediaStatus("call:1", CallMediaStatus::DirectConnecting, "test");
-  EXPECT_EQ(calls.Path("call:1"), CallMediaPath::Undecided) << "a Status never picks the path";
-  EXPECT_FALSE(calls.AllowsDirectPath("call:1")) << "nor arms it";
+  EXPECT_FALSE(calls.AllowsDirectPath("call:1")) << "nothing armed before the pick";
   calls.NotePath("call:1", CallMediaPath::Direct);
   EXPECT_EQ(calls.Path("call:1"), CallMediaPath::Direct) << "the join's pick";
   EXPECT_TRUE(calls.AllowsDirectPath("call:1"));
   calls.NoteDirectHandedToHop("call:1");
   EXPECT_EQ(calls.Path("call:1"), CallMediaPath::Hop);
   calls.NotePath("call:1", CallMediaPath::Direct);
-  calls.SetMediaStatus("call:1", CallMediaStatus::DirectConnecting, "test");
   EXPECT_EQ(calls.Path("call:1"), CallMediaPath::Hop) << "a group call never goes back to Direct";
 
   calls.AdmitPlaced("call:2", {"account:carol"});

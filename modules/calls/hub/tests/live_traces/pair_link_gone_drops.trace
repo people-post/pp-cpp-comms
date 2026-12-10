@@ -2,7 +2,8 @@
 +0 A report changed
 +0 A report media-attempted
 +0 A report media-attempted
-+0 A status DirectConnecting phase=OutboundCalling
++0 A report progress Connecting
++0 A status Connecting phase=OutboundCalling
 +40 A dialed B
 +40 A hello call:sim-pair to B direct
 +60 B connected
@@ -13,8 +14,9 @@
 +80 A report changed
 +80 A report connected
 +80 A report connected
++80 A report progress Live
 +80 A sending
-+80 A status DirectLive phase=InCall
++80 A status Live phase=InCall
 +80 B sending
 +1080 A frames B:25
 +1080 A path lost call:sim-pair
@@ -37,6 +39,7 @@
 +31080 A report changed
 +31080 A report media-error
 +31080 A report media-failed dropped
++31080 A report progress Stopped
 +31080 A status None phase=Idle
 +31080 B dropped call:sim-pair
 +36080 A frames none

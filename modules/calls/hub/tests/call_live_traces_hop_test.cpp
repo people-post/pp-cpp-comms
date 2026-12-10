@@ -8,6 +8,7 @@
 // opening what the relay forwards them with every key it holds. A trace counts per window what reached C's relay
 // client (`frames A:25 B:25`) and what each member opened by sender and epoch (`opened C@1:25`), not each frame.
 #include "calls/hub/tests/call_live_sim_fixtures.h"
+#include "live/testing/SessionPaths.h"
 
 #include <gtest/gtest.h>
 
@@ -919,7 +920,7 @@ TEST_F(OwnerTraceTest, AStopDuringThePickStartsNothing) {
   host_.live.AdmitPlaced(kCall, {"account:A", "account:B"});
   host_.live.NoteOutboundStarted(kCall);
   host_.live.NotePath(kCall, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
-  host_.live.SetMediaStatus(kCall, CallMediaStatus::DirectLive, "test: the 1:1 with A");
+  host_.live.NoteSessionPath(kCall, live_testing::PairPathAt(LiveSessionPath::State::Live)); // the 1:1 carries it
   OnCallsOwner([&] {
     CallHopArmingPorts arming;
     arming.hop_ops_allowed = [this]() { return host_.live.AllowsHopPath(); };

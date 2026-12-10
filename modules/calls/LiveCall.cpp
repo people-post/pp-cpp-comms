@@ -21,23 +21,6 @@ bool IsActiveState(const LiveCallState state) {
   return state == LiveCallState::Calling || state == LiveCallState::Accepting || state == LiveCallState::Joined;
 }
 
-bool IsLiveStatus(const CallMediaStatus status) {
-  return status == CallMediaStatus::DirectLive || status == CallMediaStatus::HopLive;
-}
-
-bool IsConnectingStatus(const CallMediaStatus status) {
-  switch (status) {
-    case CallMediaStatus::DirectConnecting:
-    case CallMediaStatus::HopWaiting:
-    case CallMediaStatus::HopAttaching:
-    case CallMediaStatus::Migrating:
-    case CallMediaStatus::Reconnecting:
-      return true;
-    default:
-      return false;
-  }
-}
-
 /**
  * Which path the call's pick arms (LS009 change 8): the joined count picks it at the join (two joined: the pair; three
  * or more: the relay), and the relay keeps it once it has the call (V050). The Status the paths report never arms them.
@@ -159,10 +142,20 @@ CallPhase LiveCall::Phase() const {
   if (state_ == LiveCallState::Calling) {
     return CallPhase::OutboundCalling; // nobody answered yet
   }
-  if (IsConnectingStatus(progress_.status) || origin_ == LiveCallOrigin::Placed) {
+  const CallMediaStatus status = MediaStatus();
+  if (status == CallMediaStatus::Connecting || status == CallMediaStatus::Reconnecting ||
+      origin_ == LiveCallOrigin::Placed) {
     return CallPhase::MediaConnecting;
   }
   return CallPhase::JoinedLocal;
+}
+
+CallMediaStatus LiveCall::MediaStatus() const {
+  return CallMediaStatusOf(CallMediaFacts{progress_.path, progress_.session_path, progress_.reached_live});
+}
+
+LiveSessionPath::Take LiveCall::MediaTake() const {
+  return CallMediaTakeOf(CallMediaFacts{progress_.path, progress_.session_path, progress_.reached_live});
 }
 
 std::optional<std::string> LiveCall::SolePeer() const {
@@ -262,12 +255,17 @@ CallPhase LiveCalls::Phase() const {
 
 CallMediaStatus LiveCalls::Status(const std::string& call_id) const {
   const LiveCall* call = Resolve(call_id);
-  return call ? call->progress_.status : CallMediaStatus::None;
+  return call ? call->MediaStatus() : CallMediaStatus::None;
+}
+
+LiveSessionPath::Take LiveCalls::Take(const std::string& call_id) const {
+  const LiveCall* call = Resolve(call_id);
+  return call ? call->MediaTake() : LiveSessionPath::Take::None;
 }
 
 CallArmedPlanner LiveCalls::ArmedPlanner(const std::string& call_id) const {
   const LiveCall* call = Resolve(call_id);
-  if (!call || call->progress_.status == CallMediaStatus::None) {
+  if (!call || (!call->progress_.setting_up && call->progress_.path == CallMediaPath::Undecided)) {
     return CallArmedPlanner::None; // not set up (a ring, no call)
   }
   return PlannerFor(call->progress_.path);
@@ -338,54 +336,50 @@ void LiveCalls::Changed() const {
   }
 }
 
-void LiveCalls::SetStatus(LiveCall& call, const CallMediaStatus next, const char* reason) {
-  LiveCallMediaProgress& progress = call.progress_;
-  const CallMediaStatus prev = progress.status;
-  const CallPhase prev_phase = call.Phase();
-  if (next == CallMediaStatus::Deciding && prev != CallMediaStatus::Deciding) {
-    ++media_cancel_gen_; // a new path decision: late work for the previous one aborts
+void LiveCalls::StartSettingUp(LiveCall& call, const char* reason) {
+  if (call.progress_.setting_up) {
+    return;
   }
-  progress.status = next; // what the screen shows; it never picks or arms a path (LS009 change 8)
-  if (IsLiveStatus(next)) {
+  call.progress_.setting_up = true;
+  ++media_cancel_gen_; // a new path decision: late work for the previous one aborts
+  LiveCallLog().info << "media setting up call_id=" << call.call_id_ << " reason=" << (reason ? reason : "")
+                     << " phase=" << CallPhaseName(call.Phase()) << " cancel_gen=" << media_cancel_gen_;
+  Changed();
+}
+
+void LiveCalls::NoteSessionPath(const std::string& call_id, const LiveSessionPath& path) {
+  LiveCall* call = Resolve(call_id);
+  if (!call || call->progress_.session_path == path) {
+    return;
+  }
+  LiveCallMediaProgress& progress = call->progress_;
+  const CallMediaStatus prev = call->MediaStatus();
+  const CallPhase prev_phase = call->Phase();
+  progress.session_path = path;
+  if (path.RelayInPlay() && progress.path != CallMediaPath::Hop) {
+    progress.path = CallMediaPath::Hop; // the relay has the call (V050: for good)
+  } else if (path.On(LivePathKind::Pair) && path.Is(LiveSessionPath::State::Live) &&
+             progress.path == CallMediaPath::Undecided) {
+    progress.path = CallMediaPath::Direct; // the pair carries a call not decided yet
+  }
+  if (path.Is(LiveSessionPath::State::Live)) {
     progress.reached_live = true;
     if (progress.live_since_ms == 0) {
       progress.live_since_ms = util::MonotonicNowMs();
     }
   }
-  LiveCallLog().info << "status=" << CallMediaStatusName(prev) << "->" << CallMediaStatusName(next)
-                     << " phase=" << CallPhaseName(prev_phase) << "->" << CallPhaseName(call.Phase())
-                     << " reason=" << (reason ? reason : "") << " call_id=" << call.call_id_
-                     << " cancel_gen=" << media_cancel_gen_
-                     << " armed=" << CallArmedPlannerName(PlannerFor(progress.path));
+  LiveCallLog().info << "status=" << CallMediaStatusName(prev) << "->" << CallMediaStatusName(call->MediaStatus())
+                     << " phase=" << CallPhaseName(prev_phase) << "->" << CallPhaseName(call->Phase())
+                     << " path=" << LivePathStateName(path.state) << "/" << LivePathTakeName(path.take)
+                     << " call_id=" << call->call_id_ << " armed=" << CallArmedPlannerName(PlannerFor(progress.path));
   Changed();
-}
-
-void LiveCalls::SetMediaStatus(const std::string& call_id, const CallMediaStatus status, const char* reason) {
-  if (LiveCall* call = Resolve(call_id)) {
-    SetStatus(*call, status, reason);
-  }
-}
-
-void LiveCalls::ReportDirectProgress(const std::string& call_id, const LiveSessionPath& path) {
-  if (const auto status = MediaStatusForDirectProgress(path)) {
-    SetMediaStatus(call_id, *status, "DirectProgress");
-  }
-}
-
-void LiveCalls::ReportHopProgress(const std::string& call_id, const LiveSessionPath& path) {
-  if (path.RelayInPlay()) {
-    NotePath(call_id, CallMediaPath::Hop); // the relay has the call (V050: for good)
-  }
-  if (const auto status = MediaStatusForHopProgress(path)) {
-    SetMediaStatus(call_id, *status, "HopProgress");
-  }
 }
 
 void LiveCalls::RequestDirectArming(const std::string& call_id) {
   LiveCall* call = Resolve(call_id);
   if (call && call->progress_.path == CallMediaPath::Undecided && ShouldHonorDirectArmingRequest(call->Phase())) {
-    call->progress_.path = CallMediaPath::Direct; // announced with the status, once
-    SetStatus(*call, CallMediaStatus::DirectConnecting, "RequestDirectArming");
+    call->progress_.path = CallMediaPath::Direct;
+    Changed();
   }
 }
 
@@ -395,10 +389,7 @@ void LiveCalls::NoteOutboundStarted(const std::string& call_id) {
   if (!call) {
     return;
   }
-  const CallMediaStatus status = call->progress_.status;
-  if (status == CallMediaStatus::None || status == CallMediaStatus::Deciding) {
-    SetStatus(*call, CallMediaStatus::Deciding, "OutboundStarted");
-  }
+  StartSettingUp(*call, "OutboundStarted");
 }
 
 void LiveCalls::NoteMediaConnected(const std::string& call_id) {
@@ -406,19 +397,15 @@ void LiveCalls::NoteMediaConnected(const std::string& call_id) {
   if (!call) {
     return;
   }
-  const CallMediaStatus status = call->progress_.status;
-  if (status == CallMediaStatus::HopAttaching || status == CallMediaStatus::HopWaiting ||
-      status == CallMediaStatus::HopLive || status == CallMediaStatus::Migrating) {
-    SetStatus(*call, CallMediaStatus::HopLive, "Connected");
-  } else if (status != CallMediaStatus::DirectLive) {
-    if (call->progress_.path == CallMediaPath::Undecided) {
-      call->progress_.path = CallMediaPath::Direct; // the pair carries it (announced with the status, once)
-    }
-    SetStatus(*call, CallMediaStatus::DirectLive, "Connected");
-  } else {
-    call->progress_.reached_live = true;
-    Changed();
+  // The session's path says what flows (its own report); this marks the call as having been live.
+  if (call->progress_.path == CallMediaPath::Undecided) {
+    call->progress_.path = CallMediaPath::Direct; // the pair carries a call not decided yet
   }
+  call->progress_.reached_live = true;
+  if (call->progress_.live_since_ms == 0) {
+    call->progress_.live_since_ms = util::MonotonicNowMs();
+  }
+  Changed();
 }
 
 void LiveCalls::NoteDirectHandedToHop(const std::string& call_id) {
@@ -426,16 +413,7 @@ void LiveCalls::NoteDirectHandedToHop(const std::string& call_id) {
   if (!call) {
     return;
   }
-  NotePath(call_id, CallMediaPath::Hop);
-  switch (call->progress_.status) {
-    case CallMediaStatus::HopWaiting:
-    case CallMediaStatus::HopAttaching:
-    case CallMediaStatus::HopLive:
-    case CallMediaStatus::Migrating:
-      return; // the hop's own progress owns the status
-    default:
-      SetStatus(*call, CallMediaStatus::HopWaiting, "DirectHandedToHop");
-  }
+  NotePath(call_id, CallMediaPath::Hop); // the relay has it: waiting for its seat (CallMediaTakeOf)
 }
 
 void LiveCalls::NoteMediaFailure(const std::string& call_id, const LiveCallFailure& failure) {
@@ -517,9 +495,9 @@ void LiveCalls::MarkJoined(const std::string& call_id) {
   LiveCallLog().info << "joined call_id=" << call_id << " from=" << LiveCallStateName(call->state_);
   const bool our_accept = call->origin_ == LiveCallOrigin::Invited;
   call->state_ = LiveCallState::Joined;
-  if (our_accept && call->progress_.status == CallMediaStatus::None) {
-    // Our accept landed: the call decides its path (Direct / Hop) — Deciding arms no planner yet.
-    SetStatus(*call, CallMediaStatus::Deciding, "AcceptJoined");
+  if (our_accept && !call->progress_.setting_up) {
+    // Our accept landed: the call decides its path (Direct / Hop) — no planner is armed until it does.
+    StartSettingUp(*call, "AcceptJoined");
     return;
   }
   Changed();

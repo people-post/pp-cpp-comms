@@ -13,8 +13,8 @@
 +300 C report progress Live relay
 +300 C send account:A call_video_refresh
 +300 C send account:B call_video_refresh
-+300 C status Deciding phase=JoinedLocal recovery=None
-+300 C status HopLive phase=InCall recovery=None
++300 C status Live phase=InCall recovery=None
++300 C status None phase=JoinedLocal recovery=None
 +400 A sending
 +400 B sending
 +400 C sending
@@ -26,8 +26,8 @@
 +1400 C report activity
 +1400 C report progress Recovering/SeatLost relay
 +1400 C session lost
-+1400 C status HopAttaching phase=InCall recovery=Reattaching
-+1400 C status HopLive phase=InCall recovery=Reattaching
++1400 C status Live phase=InCall recovery=Reattaching
++1400 C status Reconnecting phase=InCall recovery=Reattaching
 +1400 net C-relay direct down
 +1700 C key epoch 2 taken
 +2300 C fan-out call_sfu_attach hop=relay
@@ -37,17 +37,17 @@
 +2900 C person account:A stream=3935030057 sender=muted,hold heard
 +2900 C person account:B stream=3884697200 sender=- heard
 +2900 net C-relay direct up
-+6400 C status HopAttaching phase=InCall recovery=HopLost
++6400 C status Reconnecting phase=InCall recovery=HopLost
 +6800 C report activity
-+6800 C status HopAttaching phase=InCall recovery=Reattaching
++6800 C status Reconnecting phase=InCall recovery=Reattaching
 +6825 relay quote q4 C
 +6875 relay seat C call:sim-hop
 +6900 C attached relay call:sim-hop
 +6900 C fan-out call_sfu_attach hop=relay
 +6900 C report activity
 +6900 C report progress Live relay
-+6900 C status HopAttaching phase=InCall recovery=None
-+6900 C status HopLive phase=InCall recovery=None
++6900 C status Live phase=InCall recovery=None
++6900 C status Reconnecting phase=InCall recovery=None
 +7100 A opened B@2:105 C@2:4
 +7100 B opened A@2:105 C@2:4
 +7100 C frames A:4 B:4

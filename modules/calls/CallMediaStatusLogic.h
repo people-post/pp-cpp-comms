@@ -9,73 +9,47 @@
 namespace pp::calls {
 
 /**
- * Pure rules between the path planners and the call's media Status (V037 "State + Status"): what a
- * planner's progress shows as, and when a planner may arm. LiveCalls applies them.
+ * The call's media Status is a projection (LS009 5c, change 9): of the path its join picked and its session's path as
+ * the paths last reported it. Nothing writes it. LiveCalls applies these.
  */
-
-/** The media Status the session's path shows as for the relay (its take, its seat); nullopt: no change. */
-inline std::optional<CallMediaStatus> MediaStatusForHopProgress(const LiveSessionPath& path) {
-  // The relay's take, on Connecting(relay) or beside the pair that carries.
-  const auto take_status = [&path]() -> std::optional<CallMediaStatus> {
-    switch (path.take) {
-      case LiveSessionPath::Take::Waiting:
-        return CallMediaStatus::HopWaiting;
-      case LiveSessionPath::Take::Attach:
-        return CallMediaStatus::HopAttaching;
-      case LiveSessionPath::Take::Move:
-        return CallMediaStatus::Migrating;
-      case LiveSessionPath::Take::None:
-        return std::nullopt;
-    }
-    return std::nullopt;
-  };
-  if (!path.On(LivePathKind::RelaySeat)) {
-    return path.Runs() ? take_status() : std::nullopt;
-  }
-  switch (path.state) {
-    case LiveSessionPath::State::Connecting: {
-      const auto status = take_status();
-      return status ? status : std::optional<CallMediaStatus>(CallMediaStatus::HopAttaching);
-    }
-    case LiveSessionPath::State::Live:
-      return CallMediaStatus::HopLive;
-    case LiveSessionPath::State::Recovering:
-      return CallMediaStatus::HopAttaching; // re-taking its seat (or cut off): the line reads "Reconnecting…"
-    case LiveSessionPath::State::Idle:
-    case LiveSessionPath::State::Stopped:
-      return std::nullopt;
-  }
-  return std::nullopt;
-}
+struct CallMediaFacts {
+  /** The path the join picked (the joined count; the relay keeps it once it has the call). */
+  CallMediaPath pick = CallMediaPath::Undecided;
+  /** The session's path. */
+  LiveSessionPath path;
+  /** The call's media has been live (a call that was live never reads Connecting again: k4). */
+  bool was_live = false;
+};
 
 /**
- * The media Status the session's path shows as on the 1:1 transport; nullopt: no change. Live is not reported here —
- * DirectConnected (a lifecycle event) moves the call to DirectLive. Recovering, for either reason, is Reconnecting
- * (LS009 change 3).
+ * What a connecting call is doing on the relay's side, for the screen's words: the path's take, or, for a call the
+ * relay has picked with no take yet, waiting for the owner's relay.
  */
-inline std::optional<CallMediaStatus> MediaStatusForDirectProgress(const LiveSessionPath& path) {
-  switch (path.state) {
-    case LiveSessionPath::State::Connecting:
-      return CallMediaStatus::DirectConnecting;
-    case LiveSessionPath::State::Recovering:
-      return CallMediaStatus::Reconnecting;
-    case LiveSessionPath::State::Live:
-    case LiveSessionPath::State::Idle:
-    case LiveSessionPath::State::Stopped:
-      return std::nullopt;
+inline LiveSessionPath::Take CallMediaTakeOf(const CallMediaFacts& f) {
+  if (f.path.take != LiveSessionPath::Take::None) {
+    return f.path.take;
   }
-  return std::nullopt;
+  if (f.pick == CallMediaPath::Hop && !f.path.Runs()) {
+    return LiveSessionPath::Take::Waiting;
+  }
+  return LiveSessionPath::Take::None;
 }
 
-/**
- * A SoftMigrate to the group path may arm from a 1:1 (or not yet decided) Status only — a 1:1 that is
- * reconnecting included: a third join must still take the call to the hop (lab group_call_three: it was
- * refused, and the joiner ejected, while the 1:1 reconnected).
- */
-inline bool SoftMigrateMayArm(const CallMediaStatus status) {
-  return status == CallMediaStatus::DirectLive || status == CallMediaStatus::DirectConnecting ||
-         status == CallMediaStatus::Reconnecting || status == CallMediaStatus::Deciding ||
-         status == CallMediaStatus::None;
+/** What the call's media shows: None until a path is picked or runs, then Connecting, Live or Reconnecting. */
+inline CallMediaStatus CallMediaStatusOf(const CallMediaFacts& f) {
+  if (f.path.Is(LiveSessionPath::State::Live) && f.path.take == LiveSessionPath::Take::None) {
+    return CallMediaStatus::Live;
+  }
+  if (f.path.Is(LiveSessionPath::State::Recovering)) {
+    return CallMediaStatus::Reconnecting; // a lost link, never heard, a lost seat or the relay's cut-off
+  }
+  if (f.path.Runs() || f.path.take != LiveSessionPath::Take::None || f.pick != CallMediaPath::Undecided) {
+    // A call that was live and is not moving onto the relay is getting its media back (an escalation's restart, a
+    // lost path): Reconnecting, the timer running on.
+    return f.was_live && CallMediaTakeOf(f) == LiveSessionPath::Take::None ? CallMediaStatus::Reconnecting
+                                                                           : CallMediaStatus::Connecting;
+  }
+  return CallMediaStatus::None; // a ring, or a call deciding its path: nothing to show yet
 }
 
 /**

@@ -22,6 +22,8 @@ struct CallUiState {
   // Lifecycle
   CallPhase phase = CallPhase::Idle;
   CallMediaStatus media_status = CallMediaStatus::None;
+  /** What a connecting call does on the relay's side (waiting for its relay, a move, an attach): the screen's words. */
+  LiveSessionPath::Take media_take = LiveSessionPath::Take::None;
   /** Which path carries the shown call (the call's one value). */
   CallMediaPath media_path = CallMediaPath::Undecided;
   std::string active_call_id;
@@ -66,10 +68,7 @@ struct CallUiState {
   bool want_ephemeral_listen = false;      // mobile listen desire
   bool connect_in_flight = false;          // call-media Connect sequence running
 
-  bool MediaChromeLive() const {
-    return phase == CallPhase::InCall &&
-           (media_status == CallMediaStatus::DirectLive || media_status == CallMediaStatus::HopLive);
-  }
+  bool MediaChromeLive() const { return phase == CallPhase::InCall && media_status == CallMediaStatus::Live; }
   bool ShouldSuppressRing(const std::string& call_id) const {
     if (call_id.empty()) {
       return false;

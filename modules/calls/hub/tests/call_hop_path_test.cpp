@@ -649,7 +649,7 @@ protected:
         [this](const auto& r) {
           using R = std::decay_t<decltype(r)>;
           if constexpr (std::is_same_v<R, hop_report::Progress>) {
-            host_->live.ReportHopProgress(r.call_id, r.path);
+            host_->live.NoteSessionPath(r.call_id, r.path);
           } else if constexpr (std::is_same_v<R, hop_report::Changed>) {
             ++host_->ring_notifies;
           } else if constexpr (std::is_same_v<R, hop_report::MediaError>) {
@@ -678,7 +678,6 @@ TEST_F(CallHopPathTest, InboundSfuAttachIgnoredWhenStatusDirectConnecting) {
   live.MarkAccepting(call_id);
   live.MarkJoined(call_id);
   live.NotePath(call_id, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
-  live.SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
   ASSERT_TRUE(live.AllowsDirectPath());
   ASSERT_FALSE(live.AllowsHopPath());
   topo_->SetHopArmingPorts(TestHopArmingPorts(&live));

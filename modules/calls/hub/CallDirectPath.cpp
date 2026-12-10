@@ -206,6 +206,7 @@ bool CallDirectPath::YieldsToHop(const std::string& call_id, const std::string& 
       if (call_media) {
         call_media->ExpectHopAttach();
       }
+      Step(LivePathEvent::Release, call_id_, media_peer_identity_); // the pair lets go: the relay has the call
       direct_.Detach(call_id_);
       ClearMediaFailure();
       reports_.Emit(direct_report::InboxSyncWanted{call_id_});
@@ -359,6 +360,7 @@ LivePathDecision CallDirectPath::Step(const LivePathEvent event, const std::stri
   }
   if (step.decision == LivePathDecision::Transition && !(step.next == prev)) {
     OnPathChanged(prev, event, call_id);
+    reports_.Emit(direct_report::Progress{call_id_, session_.Path()}); // the call's Status is its projection
   } else {
     log().info << "path keep state=" << LivePathStateName(prev.state) << " event=" << LivePathEventName(event)
                << " call_id=" << call_id;
@@ -376,7 +378,6 @@ LivePathDecision CallDirectPath::Step(const LivePathEvent event, const std::stri
           }
         }
         if (!cid.empty() && !peer.empty()) {
-          reports_.Emit(direct_report::Progress{cid, session_.Path()});
           EscalateTxOnlyViaCircuit(cid, peer);
         }
       }
@@ -390,7 +391,6 @@ LivePathDecision CallDirectPath::Step(const LivePathEvent event, const std::stri
       break;
     case LivePathEvent::LinkLost:
       if (moved) {
-        reports_.Emit(direct_report::Progress{call_id, session_.Path()});
         reports_.Emit(direct_report::Changed{call_id_});
         // The offerer reaches the peer again and moves the call onto that link; the answerer's
         // transport accepts the migrate (invite / accept is the agreement, as for the first connect).
