@@ -160,17 +160,6 @@ TEST_F(CallLifecycleTest, DirectArmingRequestHonouredWhileSettingUpOnly) {
   live_.RequestDirectArming("call:i");
   EXPECT_EQ(live_.Path("call:i"), CallMediaPath::Hop) << "an InCall call never re-arms Direct";
 }
-TEST_F(CallLifecycleTest, CancelGenerationBumpsOnADecisionAndOnClose) {
-  const uint64_t start = live_.MediaCancelGen();
-  Answered("call:c"); // Deciding
-  const uint64_t deciding = live_.MediaCancelGen();
-  EXPECT_GT(deciding, start);
-  live_.NoteOutboundStarted("call:c");
-  EXPECT_EQ(live_.MediaCancelGen(), deciding) << "still setting up is not a new decision";
-  live_.Close("call:c", LiveCallEndReason::RemoteEnded);
-  EXPECT_GT(live_.MediaCancelGen(), deciding) << "late path work for a closed call aborts";
-}
-
 TEST_F(CallLifecycleTest, TheActiveCallIsShownOverARingAndTheRingAfterIt) {
   Answered("call:in");
   live_.NoteMediaConnected("call:in");

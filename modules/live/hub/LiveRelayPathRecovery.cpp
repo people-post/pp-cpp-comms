@@ -10,13 +10,17 @@ namespace pp::live {
 
 uint64_t LiveRelayPath::ClaimFlight() {
   const uint64_t gen = generation_.fetch_add(1, std::memory_order_acq_rel) + 1;
-  ClaimFlightAt(gen);
+  flight_gen_ = gen;
+  in_flight_ = true;
   return gen;
 }
 
-void LiveRelayPath::ClaimFlightAt(const uint64_t gen) {
-  flight_gen_ = gen;
-  in_flight_ = true;
+bool LiveRelayPath::EndFlight(const uint64_t gen) {
+  if (!IsGenerationCurrent(gen)) {
+    return false;
+  }
+  ReleaseFlight();
+  return true;
 }
 
 void LiveRelayPath::LeaveRelay() {
@@ -24,10 +28,42 @@ void LiveRelayPath::LeaveRelay() {
   attaching_relay_.clear();
 }
 
-std::string LiveRelayPath::TakePendingMove() {
-  std::string relay = std::move(pending_move_);
-  pending_move_.clear();
-  return relay;
+LiveRelayPath::DialStart LiveRelayPath::BeginDial(const std::string& relay) {
+  if (!dialing_relay_.empty()) {
+    return dialing_relay_ == relay ? DialStart::SameRelay : DialStart::OtherRelay;
+  }
+  dialing_relay_ = relay;
+  log().info << "dial relay=" << relay << " session=" << session_;
+  return DialStart::Started;
+}
+
+void LiveRelayPath::EndDial(const std::string& relay) {
+  if (!dialing_relay_.empty() && dialing_relay_ == relay) {
+    dialing_relay_.clear();
+  }
+}
+
+bool LiveRelayPath::HoldNext(NextTake take) {
+  if (next_) {
+    if (take.version < next_->version) {
+      return false; // the group has moved on since that word
+    }
+    if (take.version == next_->version && take.kind == NextTake::Kind::Attach && next_->kind == NextTake::Kind::Move) {
+      return false; // a notice does not replace the product's own move
+    }
+  }
+  next_ = std::move(take);
+  return true;
+}
+
+std::optional<LiveRelayPath::NextTake> LiveRelayPath::TakeNext() {
+  return std::exchange(next_, std::nullopt);
+}
+
+void LiveRelayPath::ClearNext(const std::optional<NextTake::Kind> only) {
+  if (next_ && (!only || next_->kind == *only)) {
+    next_.reset();
+  }
 }
 
 // --- The attach wait --------------------------------------------------------------------------------------------------

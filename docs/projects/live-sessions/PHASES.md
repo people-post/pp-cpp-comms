@@ -388,7 +388,7 @@ The steps:
       two keys for one epoch (moving it is then one line); and `call_group_relay` also carries `relay_multiaddr`.
       Known gap, for step 6: when the owner's device dies with the relay it hosted, the members' liveness clocks
       pause while they re-take it, so nobody takes the owner as gone and nobody hands over.
-- [ ] **5. The path machine** (DESIGN § The machines, 2). `LiveSessionPath` (Idle, Connecting, Live, Recovering with
+- [x] **5. The path machine** (DESIGN § The machines, 2). `LiveSessionPath` (Idle, Connecting, Live, Recovering with
       its reason, Stopped; the transport and the relay take as data) and `DecidePathStep`, owned by `LiveSession`,
       with `LivePairPath` and `LiveRelayPath` as executors. The session's path epoch is checked once at each owner's
       entry. With it go: both planners' stored phases and their `Apply`, the relay path's flags and flight API, the
@@ -403,10 +403,14 @@ The steps:
       state. It lands in slices, each leaving the code consistent, the traces re-recorded where reports change:
       - [x] 5a, the pair: the machine replaces the pair planner; the pair's connect runs under the path's epoch, the
         1:1 path's completions carry it; Stopped; `stopping_` goes.
-      - [ ] 5b, the relay: the relay planner goes (done: a relay transport and take on the machine); changes 7 and 8
-        (done: a take supersedes a connecting pair, the media session goes, the call's pick arms its path, a group
-        call's failed pair ends it for that member); then the relay's fences become the take's version and the epoch
-        (the flight claim, the inbound gate, the held move, the attach ticket, `CallMedia`'s path serials).
+      - [x] 5b, the relay: the relay planner goes (a relay transport and take on the machine); changes 7 and 8 (a
+        take supersedes a connecting pair, the media session goes, the call's pick arms its path, a group call's
+        failed pair ends it for that member); the relay's fences, as built (Hongwei, 2026-12-10: "one take, one
+        next", small steps): the held notice and the held move are the executor's one next take, the group's version
+        picking it (C3, C4); the attach ticket is the session's dial (C2); a take is a ticket that ends the flight while
+        it is current, of one kind since V035's "never bump on a hint" was amended (C1); the media cancel generation
+        goes (G1). Kept, with reasons (DESIGN § The epoch rule): the flight generation as the relay take's number
+        (G11), the attempt in flight (C5), the path serials and timer arms (G3/G4, G12/G13).
       - [x] 5c, the Status: a projection, Connecting, Live or Reconnecting, with the take for the screen's words
         (change 9); nothing writes it. The arming ports read the call's pick. The app follows (its media frame and
         presenter: the take).

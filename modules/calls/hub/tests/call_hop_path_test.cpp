@@ -70,7 +70,6 @@ CallHopArmingPorts TestHopArmingPorts(LiveCalls* live) {
   CallHopArmingPorts ports;
   ports.hop_ops_allowed = [live]() { return live->AllowsHopPath(); };
   ports.soft_migrate_may_arm = [live]() { return live->SoftMigrateMayArm(); };
-  ports.media_cancel_gen = [live]() { return live->MediaCancelGen(); };
   ports.arming_debug_name = [live]() { return CallMediaStatusName(live->Status()); };
   return ports;
 }
@@ -84,15 +83,7 @@ CallHopPathSeatPorts TestTopologySeatPorts(LiveMediaClaim* seat) {
   ports.bound_call_id = [seat]() { return seat->BoundSessionId(); };
   ports.acquire = [seat](const std::string& call_id) { return seat->Acquire(call_id); };
   ports.allows_path_op = [seat](const LiveMediaClaim::Token& token) { return seat->AllowsPathOp(token); };
-  ports.begin_attach = [seat](const std::string& call_id, const std::string& hop,
-                              LiveMediaClaim::AttachTicket* ticket) { return seat->BeginAttach(call_id, hop, ticket); };
-  ports.end_attach_if_matching = [seat](const std::string& call_id, const std::string& hop) {
-    seat->EndAttachIfMatching(call_id, hop);
-  };
-  ports.has_attach_in_flight = [seat]() { return seat->HasAttachInFlight(); };
-  ports.attaching_hop = [seat]() { return seat->AttachingRelayPeerId(); };
   ports.note_start = [seat](const std::string& call_id) { seat->NoteStart(call_id); };
-  ports.cancel_attach_for_call = [seat](const std::string& call_id) { seat->CancelAttachForSession(call_id); };
   return ports;
 }
 
@@ -1401,7 +1392,7 @@ TEST_F(CallHopPathTest, InboundSfuAttachDeferredWhileSoftMigrateInFlight) {
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
   AppRuntime::RunUIAndOwnerTasks();
-  EXPECT_TRUE(attached) << "FlushPendingInboundSfuAttach should attach after SoftMigrate";
+  EXPECT_TRUE(attached) << "the held notice should attach after SoftMigrate (FlushNextTake)";
   EXPECT_GE(relay_->attach_calls, 1);
   EXPECT_EQ(relay_->detach_calls, 0);
 

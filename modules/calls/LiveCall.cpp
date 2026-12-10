@@ -341,9 +341,8 @@ void LiveCalls::StartSettingUp(LiveCall& call, const char* reason) {
     return;
   }
   call.progress_.setting_up = true;
-  ++media_cancel_gen_; // a new path decision: late work for the previous one aborts
   LiveCallLog().info << "media setting up call_id=" << call.call_id_ << " reason=" << (reason ? reason : "")
-                     << " phase=" << CallPhaseName(call.Phase()) << " cancel_gen=" << media_cancel_gen_;
+                     << " phase=" << CallPhaseName(call.Phase());
   Changed();
 }
 
@@ -530,7 +529,6 @@ void LiveCalls::Close(const std::string& call_id, const LiveCallEndReason reason
   call->state_at_close_ = call->state_;
   call->state_ = LiveCallState::Ended;
   call->end_reason_ = reason;
-  ++media_cancel_gen_; // late path work for the closed call aborts
   if (call->EndedByPeer()) {
     last_ended_by_peer_ = call_id;
   }

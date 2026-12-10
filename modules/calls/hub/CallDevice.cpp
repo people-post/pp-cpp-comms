@@ -490,7 +490,6 @@ CallHopArmingPorts CallDevice::MakeHopArmingPorts() {
   CallHopArmingPorts ports;
   ports.hop_ops_allowed = [this]() { return live_calls_.AllowsHopPath(); };
   ports.soft_migrate_may_arm = [this]() { return live_calls_.SoftMigrateMayArm(); };
-  ports.media_cancel_gen = [this]() { return live_calls_.MediaCancelGen(); };
   ports.arming_debug_name = [this]() { return CallMediaStatusName(live_calls_.Status()); };
   return ports;
 }
@@ -702,15 +701,7 @@ CallHopPathSeatPorts CallDevice::MakeTopologySeatPorts() {
   ports.bound_call_id = [seat]() { return seat->BoundSessionId(); };
   ports.acquire = [seat](const std::string& call_id) { return seat->Acquire(call_id); };
   ports.allows_path_op = [seat](const LiveMediaClaim::Token& token) { return seat->AllowsPathOp(token); };
-  ports.begin_attach = [seat](const std::string& call_id, const std::string& hop,
-                              LiveMediaClaim::AttachTicket* ticket) { return seat->BeginAttach(call_id, hop, ticket); };
-  ports.end_attach_if_matching = [seat](const std::string& call_id, const std::string& hop) {
-    seat->EndAttachIfMatching(call_id, hop);
-  };
-  ports.has_attach_in_flight = [seat]() { return seat->HasAttachInFlight(); };
-  ports.attaching_hop = [seat]() { return seat->AttachingRelayPeerId(); };
   ports.note_start = [seat](const std::string& call_id) { seat->NoteStart(call_id); };
-  ports.cancel_attach_for_call = [seat](const std::string& call_id) { seat->CancelAttachForSession(call_id); };
   return ports;
 }
 

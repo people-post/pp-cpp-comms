@@ -209,8 +209,6 @@ public:
   bool AllowsHopPath(const std::string& call_id = {}) const;
   /** A SoftMigrate may arm from the active call's Status. */
   bool SoftMigrateMayArm() const;
-  /** Bumped when a call starts deciding its path or closes: late path work compares it and aborts. */
-  uint64_t MediaCancelGen() const { return media_cancel_gen_; }
   /** Runs after anything that can change what the device shows (phase, Status, the shown call). */
   void SetOnChanged(std::function<void()> fn) { on_changed_ = std::move(fn); }
 
@@ -264,12 +262,11 @@ private:
   void PruneEnded();
   LiveCall* Resolve(const std::string& call_id);
   const LiveCall* Resolve(const std::string& call_id) const;
-  /** The call's media starts being set up (once): late path work for an earlier decision aborts. */
+  /** The call's media starts being set up (once): the planner it arms is the lifecycle's until a path is picked. */
   void StartSettingUp(LiveCall& call, const char* reason);
   void Changed() const;
 
   std::map<std::string, LiveCall> calls_;
-  uint64_t media_cancel_gen_ = 0;
   std::string last_ended_by_peer_;
   std::string last_failed_;
   std::function<void()> on_changed_;

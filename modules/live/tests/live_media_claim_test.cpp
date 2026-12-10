@@ -106,27 +106,5 @@ TEST(LiveMediaClaimTest, PathTokenAllowsAfterNoteStart) {
   EXPECT_FALSE(seat.AllowsPathOp(stale));
 }
 
-TEST(LiveMediaClaimTest, AttachFlightSerializesRelays) {
-  LiveMediaClaim seat;
-  LiveMediaClaim::AttachTicket a;
-  EXPECT_EQ(seat.BeginAttach("call:1", "hop-a", &a), LiveMediaClaim::AttachBeginResult::Started);
-  EXPECT_TRUE(seat.HasAttachInFlight());
-  EXPECT_EQ(seat.AttachingRelayPeerId(), "hop-a");
-
-  LiveMediaClaim::AttachTicket same;
-  EXPECT_EQ(seat.BeginAttach("call:1", "hop-a", &same), LiveMediaClaim::AttachBeginResult::CoalescedSameRelay);
-  EXPECT_EQ(same.gen, a.gen);
-
-  LiveMediaClaim::AttachTicket other;
-  EXPECT_EQ(seat.BeginAttach("call:1", "hop-b", &other), LiveMediaClaim::AttachBeginResult::DeferredOtherRelay);
-
-  seat.EndAttach(a);
-  EXPECT_FALSE(seat.HasAttachInFlight());
-
-  EXPECT_EQ(seat.BeginAttach("call:1", "hop-b", &other), LiveMediaClaim::AttachBeginResult::Started);
-  seat.EndAttachIfMatching("call:1", "hop-b");
-  EXPECT_FALSE(seat.HasAttachInFlight());
-}
-
 } // namespace
 } // namespace pp::live

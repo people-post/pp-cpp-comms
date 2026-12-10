@@ -254,13 +254,13 @@ TEST_F(LiveRelayPathTest, LeavingTheSeatAndStoppingLetGoOfTheRelay) {
 
   path_.SetSeated(true);
   path_.SetAttachedRelay("peerRelay");
-  path_.SetPendingMove("peerOther");
+  path_.HoldNext({LiveRelayPath::NextTake::Kind::Move, "peerOther", {}, 0, 0});
   const uint64_t gen = path_.ClaimFlight();
   path_.StartLivenessWatch();
   path_.Stop();
   EXPECT_FALSE(path_.Seated());
   EXPECT_TRUE(path_.AttachedRelay().empty());
-  EXPECT_TRUE(path_.PendingMove().empty());
+  EXPECT_FALSE(path_.Next().has_value());
   EXPECT_FALSE(path_.InFlight());
   EXPECT_FALSE(path_.IsGenerationCurrent(gen)) << "a flight begun before the stop is fenced off";
   EXPECT_EQ(participants_.resets, 1) << "the liveness watch stopped: the clocks start over";

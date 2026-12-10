@@ -57,7 +57,6 @@ namespace pp::calls {
 struct CallHopArmingPorts {
   std::function<bool()> hop_ops_allowed;
   std::function<bool()> soft_migrate_may_arm;
-  std::function<uint64_t()> media_cancel_gen;
   std::function<const char*()> arming_debug_name;
 
   bool IsBound() const { return static_cast<bool>(hop_ops_allowed); }
@@ -72,14 +71,7 @@ struct CallHopPathSeatPorts {
   std::function<std::string()> bound_call_id;
   std::function<LiveMediaClaim::Token(const std::string& call_id)> acquire;
   std::function<bool(const LiveMediaClaim::Token& token)> allows_path_op;
-  std::function<LiveMediaClaim::AttachBeginResult(const std::string& call_id, const std::string& hop,
-                                                  LiveMediaClaim::AttachTicket* ticket)>
-      begin_attach;
-  std::function<void(const std::string& call_id, const std::string& hop)> end_attach_if_matching;
-  std::function<bool()> has_attach_in_flight;
-  std::function<std::string()> attaching_hop;
   std::function<void(const std::string& call_id)> note_start;
-  std::function<void(const std::string& call_id)> cancel_attach_for_call;
 
   bool IsBound() const { return static_cast<bool>(is_bound); }
 };
@@ -274,9 +266,12 @@ private:
   bool IsActiveCallForTopology(const std::string& call_id) const;
   /** Tell the joined that the call is on `hop_peer_id` (our publisher stream with it): a seat notice. */
   void FanOutSfuAttachForHop(const std::string& call_id, const std::string& hop_peer_id);
-  void FlushPendingHopPrefer(const std::string& call_id);
-  /** Apply deferred CallSfuAttach after SoftMigrate finishes (calls owner). */
-  void FlushPendingInboundSfuAttach();
+  /** The owner's held move onto `prefer` runs now (it waits again behind a flight that still runs). */
+  void RunHeldMove(const std::string& call_id, const std::string& prefer);
+  /** The owner's move onto `prefer`, asked while a flight runs: it waits (one take, one next). */
+  void HoldMove(const std::string& prefer);
+  /** The take waiting for the flight runs now (a held notice is followed; a held move is made). */
+  void FlushNextTake();
   /** What the relay's steps read (the product's arming, the group's size, the invite's hint, the seat). */
   struct HopFacts {
     bool allows_relay_path = false;
@@ -293,14 +288,14 @@ private:
   bool MigrateFlightBusyFor(const std::string& call_id) const;
   // Local accept steps (OnLocalAcceptJoined → invite hint / group without hint / stay direct).
   void AttachFromInviteHint(const std::string& call_id, const std::string& hop_peer_id);
-  void FinishInviteHintAttach(const std::string& call_id, uint64_t gen, const Roe<void>& ok);
+  void FinishInviteHintAttach(const std::string& call_id, const LiveRelayPath::Take& take, const Roe<void>& ok);
   void JoinGroupWithoutHint(const std::string& call_id, size_t n_joined);
   void StayDirectAfterAccept(const std::string& call_id, size_t n_joined);
   // Remote accept steps.
   /** A joiner that missed the SoftMigrate fan-out is told the hop (the hop itself, or the call's owner). */
   void RefanOutHopForJoiner(const std::string& call_id, const std::string& joiner_identity);
-  void FinishRemoteAcceptMigrate(const std::string& call_id, const std::string& joiner_identity, uint64_t gen,
-                                 const Roe<void>& mig);
+  void FinishRemoteAcceptMigrate(const std::string& call_id, const std::string& joiner_identity,
+                                 const LiveRelayPath::Take& take, const Roe<void>& mig);
   // Hop hint (guest could not reach our hop) steps.
   bool IsStickyInitiator(const std::string& call_id, const std::string& local_identity) const;
   /**
@@ -322,14 +317,14 @@ private:
    * the next (not the lost one), which it names at one more; the members follow that number. Not the owner: nothing.
    */
   void RepickAfterRelayLost(const std::string& call_id);
-  void FinishRelayLostRepick(const std::string& call_id, uint64_t gen, const Roe<void>& mig);
+  void FinishRelayLostRepick(const std::string& call_id, const LiveRelayPath::Take& take, const Roe<void>& mig);
   bool HopHintMayLeavePreferLocal(const std::string& prefer_hop_peer_id) const;
   bool IsOnOrHintedHop(const std::string& call_id, const std::string& hop_peer_id) const;
   /** `report_id`: the guest's report the move answers (a refusal, if the move fails, names it). */
   void StartHopHintRepick(const std::string& call_id, const std::string& prefer, const std::string& guest,
                           const std::string& report_id);
   void FinishHopHintRepick(const std::string& call_id, const std::string& guest, const std::string& report_id,
-                           uint64_t gen, const Roe<void>& mig);
+                           const LiveRelayPath::Take& take, const Roe<void>& mig);
   // Inbound CallSfuAttach steps (OnInboundSfuAttach → expect → settle without dial → start → finish on the calls owner).
   bool ExpectsInboundSfuAttach(const std::string& call_id, const CallSfuAttachDetail& attach) const;
   void DeferInboundSfuAttach(const std::string& call_id, const CallSfuAttachDetail& attach);
@@ -337,16 +332,14 @@ private:
   bool SettleInboundSfuAttachWithoutDial(const std::string& call_id, const CallSfuAttachDetail& attach);
   bool RefusePrivateHopMultiaddr(const std::string& call_id, const CallSfuAttachDetail& attach);
   void StartInboundSfuAttach(const std::string& call_id, const CallSfuAttachDetail& attach);
-  void FinishInboundSfuAttach(const std::string& call_id, const CallSfuAttachDetail& attach, uint64_t gen,
-                              const Roe<void>& ok);
-  void FinishSupersededInboundSfuAttach(const std::string& call_id, uint64_t gen, const Roe<void>& ok);
+  void FinishInboundSfuAttach(const std::string& call_id, const CallSfuAttachDetail& attach,
+                              const LiveRelayPath::Take& take, const Roe<void>& ok);
+  void FinishSupersededInboundSfuAttach(const std::string& call_id, const LiveRelayPath::Take& take,
+                                        const Roe<void>& ok);
 
   /** SoftMigrate in-flight / hop pick race state. */
   /** Deferred inbound CallSfuAttach + last failure. Calls owner only (hop migrate and topology). */
   struct InboundAttachGate {
-    std::optional<CallSfuAttachDetail> pending_attach;
-    /** A CallSfuAttach for this path's call is deferred. */
-    bool pending = false;
     /** This path's call's last attach failed (on last_fail_hop). */
     bool last_failed = false;
     std::string last_fail_hop;
@@ -435,7 +428,6 @@ private:
   void StopEngine(const char* why) override;
   bool SessionActive() override;
   void RefreshAdaptation() override;
-  void ReleaseClaim(const std::string& relay) override;
   /** The planner reads Live; a fresh start lets the 1:1 leg go once the hop is heard. */
   void OnSeatLive(const LiveSeatAttach& at, bool fresh) override;
   void OnReattaching(int attempt) override;
