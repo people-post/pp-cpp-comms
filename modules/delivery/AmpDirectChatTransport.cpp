@@ -64,11 +64,14 @@ struct AmpDirectChatTransport::Impl {
 };
 
 pp::amp::ChannelPolicy AmpDirectChatTransport::OpenPolicy() {
-  return pp::amp::ControlJsonChannelPolicy();
+  // Chat shares by weight, after a call's audio and control (pp-specs traffic-classes TC001).
+  pp::amp::ChannelPolicy policy = pp::amp::ControlJsonChannelPolicy();
+  policy.traffic = pp::amp::TrafficClass::Messages;
+  return policy;
 }
 
 pp::amp::ChannelPolicy AmpDirectChatTransport::InboundPolicy() {
-  return mesh::InboundReplyPolicy(pp::amp::ControlJsonChannelPolicy());
+  return mesh::InboundReplyPolicy(OpenPolicy());
 }
 
 AmpDirectChatTransport::AmpDirectChatTransport(std::shared_ptr<PeerPort> port, WorkerPost post_worker)
