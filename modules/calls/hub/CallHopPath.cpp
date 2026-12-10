@@ -575,12 +575,12 @@ void CallHopPath::RunHeldMove(const std::string& call_id, const std::string& pre
     return;
   }
   log().info << "Flush pending hop prefer=" << prefer << " call_id=" << call_id;
-  const LiveRelayPath::Take take = path_.JoinTake();
+  const LiveRelayPath::Take take = path_.BeginTake();
   MaybeSoftMigrateToSfuAsync(call_id, SoftMigrateTrigger::IceRecover, prefer, take.gen,
                              [this, call_id, take](Roe<void> /*mig*/) {
                                Defer([this, call_id, take]() {
                                  if (!path_.EndTake(take)) {
-                                   return; // another take owns the flight
+                                   return; // superseded
                                  }
                                  FlushNextTake();
                                  reports_.Emit(hop_report::Changed{call_id_});
@@ -1581,8 +1581,9 @@ void CallHopPath::StartHopHintRepick(const std::string& call_id, const std::stri
   reports_.Emit(hop_report::Activity{call_id_, Localized("call.status.switching_media_path")});
   reports_.Emit(hop_report::Changed{call_id_});
   BeginSfuAttachWait(call_id);
-  // V035: do not bump the flight generation on hop-hint (Leave/teardown only).
-  const LiveRelayPath::Take take = path_.JoinTake();
+  // A fresh take (LS009, S5e 5b): hints during a flight wait as the next take, so this bump fences only stale
+  // continuations (V035's "never bump on a hop hint" predates that).
+  const LiveRelayPath::Take take = path_.BeginTake();
   MaybeSoftMigrateToSfuAsync(call_id, SoftMigrateTrigger::IceRecover, prefer, take.gen,
                              [this, call_id, guest, report_id, take](Roe<void> mig) {
                                Defer([this, call_id, mig, guest, report_id, take]() {

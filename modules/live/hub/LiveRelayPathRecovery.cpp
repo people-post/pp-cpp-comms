@@ -15,22 +15,8 @@ uint64_t LiveRelayPath::ClaimFlight() {
   return gen;
 }
 
-uint64_t LiveRelayPath::JoinFlight() {
-  flight_gen_ = Generation();
-  in_flight_ = true;
-  return flight_gen_;
-}
-
 bool LiveRelayPath::EndFlight(const uint64_t gen) {
   if (!IsGenerationCurrent(gen)) {
-    return false;
-  }
-  ReleaseFlight();
-  return true;
-}
-
-bool LiveRelayPath::EndOwnedFlight(const uint64_t gen) {
-  if (!OwnsFlight(gen)) {
     return false;
   }
   ReleaseFlight();

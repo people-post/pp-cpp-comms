@@ -92,10 +92,10 @@ TEST(LiveRelayPathRecoveryTest, AFlightFencesEveryEarlierContinuation) {
   paths.ReleaseFlight();
   EXPECT_FALSE(paths.InFlight());
 
-  // A move queued behind the last flight owns it without fencing anyone; a stop fences everything.
-  EXPECT_EQ(paths.JoinFlight(), second);
-  EXPECT_TRUE(paths.IsGenerationCurrent(second));
-  EXPECT_TRUE(paths.EndOwnedFlight(second)) << "a joined take ends the flight it owns";
+  // A take ends the flight while it is current; a stop fences everything.
+  const LiveRelayPath::Take take = paths.BeginTake();
+  EXPECT_TRUE(paths.TakeCurrent(take));
+  EXPECT_TRUE(paths.EndTake(take));
   EXPECT_FALSE(paths.InFlight());
   const uint64_t third = paths.ClaimFlight();
   paths.CancelFlights();

@@ -684,6 +684,7 @@ Moved to the app, with its other decisions about what the user sees (2026-12-09)
 
 **Date:** 2026-09-14  
 **Status:** Accepted (**implementing**) — **amended by [V054](#v054--one-hop-picker-durable-relays-first-for-the-group-sfu)**: a Node that is not the owner never picks  
+**Amended 2026-12-10** by live-sessions [LS009](../live-sessions/DECISIONS.md#ls009--one-state-machine-per-real-fact-planners-are-pure-functions-completions-carry-the-owners-epoch) (S5e step 5b, Hongwei): point 4's "not on every hop-hint" goes. A hint that arrives during a flight waits as the relay path's one next take, so a re-pick starts a fresh take; its bump fences only stale continuations, not an attach in flight.  
 **Decision:** SoftMigrate first-hop selection is **scope-aware** (relay scope link → site → org), not PreferLocal-first with hop-hint recovery.
 
 1. **Call hop scope** — From joined peers’ invite/accept `listen_multiaddrs` vs local advertise:

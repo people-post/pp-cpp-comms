@@ -212,29 +212,22 @@ public:
   void CancelFlights() { generation_.fetch_add(1, std::memory_order_acq_rel); }
   /** A new flight: earlier ones are fenced off and this one owns the flight; its generation. */
   uint64_t ClaimFlight();
-  /** Own the flight at the current generation, fencing nothing (a move queued behind the last one); its generation. */
-  uint64_t JoinFlight();
   void ReleaseFlight() { in_flight_ = false; }
   /**
-   * A take of the relay (one in flight, one next): its flight generation, and how it ends — a fresh take while nothing
-   * newer (another take, a stop) fenced it off; one that joined the flight while it still owns the flight.
+   * A take of the relay (one in flight, one next): its flight generation. A take fences off every earlier one; it ends
+   * the flight while nothing newer (another take, a stop) fenced it off. (A take asked while one runs waits as the
+   * next: none joins the flight.)
    */
   struct Take {
     uint64_t gen = 0;
-    bool joined = false;
   };
-  /** A fresh take: it fences off every earlier one. */
-  Take BeginTake() { return Take{ClaimFlight(), false}; }
-  /** A take that joins the flight at the current generation (a move held behind the last one): it fences nothing. */
-  Take JoinTake() { return Take{JoinFlight(), true}; }
-  /** `take` finished: false when it no longer may end the flight (by how it began); else the flight is released. */
-  bool EndTake(const Take& take) { return take.joined ? EndOwnedFlight(take.gen) : EndFlight(take.gen); }
-  /** `take` is still the current one (a fresh take: nothing fenced it off since). */
+  Take BeginTake() { return Take{ClaimFlight()}; }
+  /** `take` finished: false when it is stale (fenced off since); else the flight is released. */
+  bool EndTake(const Take& take) { return EndFlight(take.gen); }
+  /** `take` is still the current one (nothing fenced it off since). */
   bool TakeCurrent(const Take& take) const { return IsGenerationCurrent(take.gen); }
   /** A take claimed at `gen` finished: false when it is stale (fenced off since); else the flight is released. */
   bool EndFlight(uint64_t gen);
-  /** The same, for a take that joined the flight: false when another claimed it since. */
-  bool EndOwnedFlight(uint64_t gen);
   bool InFlight() const { return in_flight_; }
   /** The flight was claimed at `gen` (and none since). */
   bool OwnsFlight(uint64_t gen) const { return flight_gen_ == gen; }
