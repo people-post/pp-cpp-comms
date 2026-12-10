@@ -158,8 +158,9 @@ struct LiveRelayPathPorts {
  *
  * - **the migrate flight:** one move onto (or between) relays at a time; a generation fences every continuation of an
  *   older one (an attach answering late, a pick's next step), and the relays being attached and attached;
- * - **relay move:** a move asked while a flight runs waits for it (`PendingMove`); leaving a relay for another is
- *   asked of the policy (`MayMigrate`);
+ * - **one take, one next:** a take asked while a flight runs waits for it, at most one (`HoldNext`): nothing cancels a
+ *   dial, and the group's version picks which take waits (live-sessions DESIGN § Behaviour changes, "One take, one
+ *   next"); leaving a relay for another is asked of the policy (`MayMigrate`);
  * - **the attach wait:** how long a session waits to be told its relay (`ILivePolicy::AttachWait`), its deadline on
  *   the owner's clock, its timer;
  * - **the seat:** taking it (on this device's own relay, or through the session's `LiveRelaySeat`), the commit's
@@ -231,15 +232,34 @@ public:
   /** The session leaves its relay (the seat goes): neither attached nor attaching. */
   void LeaveRelay();
 
-  // --- Relay move ---------------------------------------------------------------------------------------------------
+  // --- One take, one next -------------------------------------------------------------------------------------------
   /** The policy's word on a move (`ILivePolicy::MayMigrate`). */
   bool MayMigrate(LiveMigration move) const { return policy_.MayMigrate(session_, move); }
-  /** A move to `relay` asked while a flight runs: it waits for the flight. */
-  const std::string& PendingMove() const { return pending_move_; }
-  void SetPendingMove(std::string relay) { pending_move_ = std::move(relay); }
-  /** The waiting move, now taken (empty: none). */
-  std::string TakePendingMove();
-  void ClearPendingMove() { pending_move_.clear(); }
+  /**
+   * A take asked while a flight runs, waiting for it. `Attach` follows the relay the product was told (a notice, a
+   * hint); `Move` is the product's own move onto `relay` (a re-pick the session's owner makes). `version` is the
+   * group's numbered choice the take is for (0: unnumbered).
+   */
+  struct NextTake {
+    enum class Kind : uint8_t { Attach, Move };
+    Kind kind = Kind::Attach;
+    std::string relay;
+    std::string relay_addr;
+    /** The publisher stream the notice named (an attach). */
+    uint32_t stream = 0;
+    uint64_t version = 0;
+  };
+  /**
+   * Hold `take` as the next one: at most one waits. An older version than the one waiting is ignored, and an attach
+   * never replaces a move of the same version (the move is the product's own choice); otherwise the latest wins. True
+   * when it is the one waiting now.
+   */
+  bool HoldNext(NextTake take);
+  const std::optional<NextTake>& Next() const { return next_; }
+  /** The waiting take, now taken (none: nothing waits). */
+  std::optional<NextTake> TakeNext();
+  /** Nothing waits any more (`only`: just a waiting take of that kind). */
+  void ClearNext(std::optional<NextTake::Kind> only = std::nullopt);
 
   // --- The attach wait ----------------------------------------------------------------------------------------------
   /** Wait to be told the relay: the deadline is now plus the policy's wait (`ILivePolicy::AttachWait`); re-arms. */
@@ -459,7 +479,7 @@ private:
   uint64_t flight_gen_ = 0;
   std::string attaching_relay_;
   std::string attached_relay_;
-  std::string pending_move_;
+  std::optional<NextTake> next_;
 
   // The attach wait.
   bool attach_waiting_ = false;

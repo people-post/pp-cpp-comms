@@ -24,10 +24,27 @@ void LiveRelayPath::LeaveRelay() {
   attaching_relay_.clear();
 }
 
-std::string LiveRelayPath::TakePendingMove() {
-  std::string relay = std::move(pending_move_);
-  pending_move_.clear();
-  return relay;
+bool LiveRelayPath::HoldNext(NextTake take) {
+  if (next_) {
+    if (take.version < next_->version) {
+      return false; // the group has moved on since that word
+    }
+    if (take.version == next_->version && take.kind == NextTake::Kind::Attach && next_->kind == NextTake::Kind::Move) {
+      return false; // a notice does not replace the product's own move
+    }
+  }
+  next_ = std::move(take);
+  return true;
+}
+
+std::optional<LiveRelayPath::NextTake> LiveRelayPath::TakeNext() {
+  return std::exchange(next_, std::nullopt);
+}
+
+void LiveRelayPath::ClearNext(const std::optional<NextTake::Kind> only) {
+  if (next_ && (!only || next_->kind == *only)) {
+    next_.reset();
+  }
 }
 
 // --- The attach wait --------------------------------------------------------------------------------------------------

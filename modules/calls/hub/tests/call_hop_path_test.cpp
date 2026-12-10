@@ -1401,7 +1401,7 @@ TEST_F(CallHopPathTest, InboundSfuAttachDeferredWhileSoftMigrateInFlight) {
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
   AppRuntime::RunUIAndOwnerTasks();
-  EXPECT_TRUE(attached) << "FlushPendingInboundSfuAttach should attach after SoftMigrate";
+  EXPECT_TRUE(attached) << "the held notice should attach after SoftMigrate (FlushNextTake)";
   EXPECT_GE(relay_->attach_calls, 1);
   EXPECT_EQ(relay_->detach_calls, 0);
 

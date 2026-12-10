@@ -274,9 +274,12 @@ private:
   bool IsActiveCallForTopology(const std::string& call_id) const;
   /** Tell the joined that the call is on `hop_peer_id` (our publisher stream with it): a seat notice. */
   void FanOutSfuAttachForHop(const std::string& call_id, const std::string& hop_peer_id);
-  void FlushPendingHopPrefer(const std::string& call_id);
-  /** Apply deferred CallSfuAttach after SoftMigrate finishes (calls owner). */
-  void FlushPendingInboundSfuAttach();
+  /** The owner's held move onto `prefer` runs now (it waits again behind a flight that still runs). */
+  void RunHeldMove(const std::string& call_id, const std::string& prefer);
+  /** The owner's move onto `prefer`, asked while a flight runs: it waits (one take, one next). */
+  void HoldMove(const std::string& prefer);
+  /** The take waiting for the flight runs now (a held notice is followed; a held move is made). */
+  void FlushNextTake();
   /** What the relay's steps read (the product's arming, the group's size, the invite's hint, the seat). */
   struct HopFacts {
     bool allows_relay_path = false;
@@ -344,9 +347,6 @@ private:
   /** SoftMigrate in-flight / hop pick race state. */
   /** Deferred inbound CallSfuAttach + last failure. Calls owner only (hop migrate and topology). */
   struct InboundAttachGate {
-    std::optional<CallSfuAttachDetail> pending_attach;
-    /** A CallSfuAttach for this path's call is deferred. */
-    bool pending = false;
     /** This path's call's last attach failed (on last_fail_hop). */
     bool last_failed = false;
     std::string last_fail_hop;

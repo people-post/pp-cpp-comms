@@ -44,7 +44,7 @@ void LiveRelayPath::Stop() {
   SetSeated(false);
   ReleaseFlight();
   LeaveRelay();
-  ClearPendingMove();
+  ClearNext();
   channel_.ResetStreams();
   StopLivenessWatch();
   ResetRecovery();

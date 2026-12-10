@@ -115,13 +115,35 @@ TEST(LiveRelayPathRecoveryTest, TheRelaysAndAMoveWaitingForTheFlight) {
   EXPECT_TRUE(paths.AttachedRelay().empty());
   EXPECT_TRUE(paths.AttachingRelay().empty());
 
-  paths.SetPendingMove("relay:c");
-  EXPECT_EQ(paths.PendingMove(), "relay:c");
-  EXPECT_EQ(paths.TakePendingMove(), "relay:c");
-  EXPECT_TRUE(paths.PendingMove().empty()) << "taken once";
-  paths.SetPendingMove("relay:d");
-  paths.ClearPendingMove();
-  EXPECT_TRUE(paths.TakePendingMove().empty());
+  using Next = LiveRelayPath::NextTake;
+  EXPECT_TRUE(paths.HoldNext({Next::Kind::Move, "relay:c", {}, 0, 0}));
+  ASSERT_TRUE(paths.Next().has_value());
+  EXPECT_EQ(paths.TakeNext()->relay, "relay:c");
+  EXPECT_FALSE(paths.Next().has_value()) << "taken once";
+  paths.HoldNext({Next::Kind::Move, "relay:d", {}, 0, 0});
+  paths.ClearNext();
+  EXPECT_FALSE(paths.TakeNext().has_value());
+}
+
+// One take, one next (live-sessions DESIGN): at most one take waits for the flight; the group's version picks it.
+TEST(LiveRelayPathRecoveryTest, OneTakeWaitsAndTheGroupsVersionPicksIt) {
+  using Next = LiveRelayPath::NextTake;
+  const FakeLivePolicy policy = Policy();
+  pp::adp::VirtualClock clock;
+  FakeLiveSignals signals;
+  Rig rig(policy, signals, clock);
+  LiveRelayPath& paths = rig.path;
+  EXPECT_TRUE(paths.HoldNext({Next::Kind::Attach, "relay:a", {}, 7, 2}));
+  EXPECT_TRUE(paths.HoldNext({Next::Kind::Attach, "relay:b", {}, 8, 2})) << "the latest of one version wins";
+  EXPECT_FALSE(paths.HoldNext({Next::Kind::Attach, "relay:c", {}, 9, 1})) << "an older version is ignored";
+  EXPECT_EQ(paths.Next()->relay, "relay:b");
+  EXPECT_TRUE(paths.HoldNext({Next::Kind::Move, "relay:m", {}, 0, 2})) << "the product's own move";
+  EXPECT_FALSE(paths.HoldNext({Next::Kind::Attach, "relay:n", {}, 9, 2})) << "a notice does not replace it";
+  EXPECT_TRUE(paths.HoldNext({Next::Kind::Attach, "relay:v3", {}, 9, 3})) << "a newer version does";
+  paths.ClearNext(Next::Kind::Move);
+  EXPECT_TRUE(paths.Next().has_value()) << "only a waiting move would go";
+  paths.ClearNext(Next::Kind::Attach);
+  EXPECT_FALSE(paths.Next().has_value());
 }
 
 TEST(LiveRelayPathRecoveryTest, MovesAreThePolicys) {

@@ -288,8 +288,7 @@ void CallHopPath::OnMediaStopped(const std::string& call_id) {
     seat_ports->cancel_attach_for_call(call_id);
   }
   session_.StopRelayPath(); // the seat, the flights, the streams, the liveness watch, the recovery: live's to let go
-  inbound_gate_.pending_attach.reset();
-  inbound_gate_.pending = false;
+  path_.ClearNext();
   inbound_gate_.last_failed = false;
   inbound_gate_.last_fail_hop.clear();
   inbound_gate_.open_report_id.clear();
@@ -474,8 +473,7 @@ bool CallHopPath::SettleFinishedMigrate(const std::string& call_id) {
   }
   ClearSfuAttachWait();
   SyncSfuSubscriptions(call_id);
-  inbound_gate_.pending_attach.reset();
-  inbound_gate_.pending = false;
+  path_.ClearNext(LiveRelayPath::NextTake::Kind::Attach);
   reports_.Emit(hop_report::Changed{call_id_});
   return true;
 }
@@ -570,18 +568,14 @@ void CallHopPath::FanOutSfuAttachForHop(const std::string& call_id, const std::s
   }
 }
 
-void CallHopPath::FlushPendingHopPrefer(const std::string& call_id) {
-  if (path_.PendingMove().empty() || call_id.empty()) {
-    return;
-  }
-  const std::string prefer = path_.TakePendingMove();
+void CallHopPath::RunHeldMove(const std::string& call_id, const std::string& prefer) {
   if (!path_.AttachedRelay().empty() && prefer == path_.AttachedRelay()) {
     FanOutSfuAttachForHop(call_id, prefer);
     SyncSfuSubscriptions(call_id);
     return;
   }
   if (path_.InFlight()) {
-    path_.SetPendingMove(prefer);
+    HoldMove(prefer);
     return;
   }
   log().info << "Flush pending hop prefer=" << prefer << " call_id=" << call_id;
@@ -594,8 +588,7 @@ void CallHopPath::FlushPendingHopPrefer(const std::string& call_id) {
                                    return;
                                  }
                                  path_.ReleaseFlight();
-                                 FlushPendingHopPrefer(call_id);
-                                 FlushPendingInboundSfuAttach();
+                                 FlushNextTake();
                                  reports_.Emit(hop_report::Changed{call_id_});
                                });
                              });
@@ -702,10 +695,9 @@ void CallHopPath::FinishInviteHintAttach(const std::string& call_id, uint64_t ge
     }
     ReportSfuAttachFailedToInitiator(call_id, hop, ok.error().message);
   } else {
-    inbound_gate_.pending_attach.reset();
-    inbound_gate_.pending = false;
+    path_.ClearNext(LiveRelayPath::NextTake::Kind::Attach);
   }
-  FlushPendingInboundSfuAttach();
+  FlushNextTake();
   reports_.Emit(hop_report::Changed{call_id_});
 }
 
@@ -733,7 +725,7 @@ void CallHopPath::JoinGroupWithoutHint(const std::string& call_id, size_t n_join
       // Must not bump the generation or hold the flight (it defers the inbound attach).
       log().info << "OnLocalAcceptJoined WaitForAttach call_id=" << call_id << " n=" << n_joined;
       StepPath(LivePathEvent::RelayWait, call_id, /*report_keep=*/true);
-      FlushPendingInboundSfuAttach();
+      FlushNextTake();
       return;
   }
 }
@@ -745,8 +737,7 @@ void CallHopPath::StayDirectAfterAccept(const std::string& call_id, size_t n_joi
   path_.CancelFlights();
   path_.ReleaseFlight();
   path_.SetAttachingRelay({});
-  inbound_gate_.pending_attach.reset();
-  inbound_gate_.pending = false;
+  path_.ClearNext(LiveRelayPath::NextTake::Kind::Attach);
   reports_.Emit(hop_report::Activity{call_id_, {}});
   log().info << "OnLocalAcceptJoined → P2P ScheduleStart call_id=" << call_id << " n=" << n_joined;
 }
@@ -862,7 +853,7 @@ void CallHopPath::FinishRemoteAcceptMigrate(const std::string& call_id, const st
     }
   }
   // Non-initiator WaitForAttach: keep wait; apply deferred CallSfuAttach from owner.
-  FlushPendingInboundSfuAttach();
+  FlushNextTake();
   reports_.Emit(hop_report::Changed{call_id_});
 }
 
@@ -954,7 +945,7 @@ void CallHopPath::OnJoinedCountObserved(const std::string& call_id, size_t n_joi
             reports_.Emit(hop_report::MediaError{call_id_, mig.error().message, mig.error().user});
             // Do not LeaveCall here — attach-wait / inviter eject paths handle failure.
           } else {
-            FlushPendingInboundSfuAttach();
+            FlushNextTake();
             if (!path_.Seated()) {
               reports_.Emit(hop_report::InboxSyncWanted{call_id_});
             }
@@ -1141,8 +1132,40 @@ bool CallHopPath::ExpectsInboundSfuAttach(const std::string& call_id, const Call
 }
 
 void CallHopPath::DeferInboundSfuAttach(const std::string& call_id, const CallSfuAttachDetail& attach) {
-  inbound_gate_.pending_attach = attach;
-  inbound_gate_.pending = true;
+  // One take, one next (live-sessions DESIGN): it waits for the flight; the notice's publisher is noted now.
+  NoteRemotePublisherFromAttach(attach);
+  if (!path_.HoldNext({LiveRelayPath::NextTake::Kind::Attach, attach.hop_peer_id, attach.hop_multiaddr,
+                       attach.publisher_stream_id, group_relay_.version})) {
+    log().info << "OnInboundSfuAttach not held (a newer take waits) call_id=" << call_id
+               << " hop=" << attach.hop_peer_id;
+  }
+}
+
+void CallHopPath::HoldMove(const std::string& prefer) {
+  (void)path_.HoldNext({LiveRelayPath::NextTake::Kind::Move, prefer, {}, 0, group_relay_.version});
+}
+
+void CallHopPath::FlushNextTake() {
+  auto next = path_.TakeNext();
+  if (!next) {
+    return;
+  }
+  if (next->kind == LiveRelayPath::NextTake::Kind::Move) {
+    RunHeldMove(call_id_, next->relay);
+    return;
+  }
+  CallSfuAttachDetail attach;
+  attach.call_id = call_id_;
+  attach.hop_peer_id = next->relay;
+  attach.hop_multiaddr = next->relay_addr;
+  attach.publisher_stream_id = next->stream;
+  if (IsOnSfuForCall(call_id_)) {
+    NoteRemotePublisherFromAttach(attach);
+    SyncSfuSubscriptions(call_id_);
+    return;
+  }
+  log().info << "FlushNextTake call_id=" << call_id_ << " hop=" << attach.hop_peer_id;
+  (void)OnInboundSfuAttach(call_id_, attach);
 }
 
 bool CallHopPath::SettleInboundSfuAttachWithoutDial(const std::string& call_id, const CallSfuAttachDetail& attach) {
@@ -1238,8 +1261,7 @@ void CallHopPath::FinishInboundSfuAttach(const std::string& call_id, const CallS
   }
   path_.ReleaseFlight();
   if (ok) {
-    inbound_gate_.pending_attach.reset();
-    inbound_gate_.pending = false;
+    path_.ClearNext(LiveRelayPath::NextTake::Kind::Attach);
     SyncSfuSubscriptions(call_id);
     reports_.Emit(hop_report::Activity{call_id_, {}});
     reports_.Emit(hop_report::Changed{call_id_});
@@ -1266,14 +1288,13 @@ void CallHopPath::FinishSupersededInboundSfuAttach(const std::string& call_id, u
   }
   if (duplex) {
     // Attach finished (StartDuplex may still be settling on another worker).
-    inbound_gate_.pending_attach.reset();
-    inbound_gate_.pending = false;
+    path_.ClearNext(LiveRelayPath::NextTake::Kind::Attach);
     ClearSfuAttachWait();
     SyncSfuSubscriptions(call_id);
     reports_.Emit(hop_report::Activity{call_id_, {}});
   } else {
     if (owns_flight) {
-      FlushPendingInboundSfuAttach();
+      FlushNextTake();
     }
     // Never ReportSfuAttachFailed under a superseded gen — that makes the owner RefuseGuest →
     // CallHopRefuse → LeaveCall mid-call (dogfood: Connected then aborted). Wait for a fresh fan-out.
@@ -1282,23 +1303,6 @@ void CallHopPath::FinishSupersededInboundSfuAttach(const std::string& call_id, u
     }
   }
   reports_.Emit(hop_report::Changed{call_id_});
-}
-
-void CallHopPath::FlushPendingInboundSfuAttach() {
-  if (!inbound_gate_.pending_attach || !inbound_gate_.pending) {
-    return;
-  }
-  const std::string call_id = inbound_gate_.pending ? call_id_ : std::string{};
-  const CallSfuAttachDetail attach = *inbound_gate_.pending_attach;
-  inbound_gate_.pending_attach.reset();
-  inbound_gate_.pending = false;
-  if (IsOnSfuForCall(call_id)) {
-    NoteRemotePublisherFromAttach(attach);
-    SyncSfuSubscriptions(call_id);
-    return;
-  }
-  log().info << "FlushPendingInboundSfuAttach call_id=" << call_id << " hop=" << attach.hop_peer_id;
-  (void)OnInboundSfuAttach(call_id, attach);
 }
 
 std::vector<std::string> CallHopPath::DialableHopPeerIds() const {
@@ -1539,7 +1543,7 @@ void CallHopPath::OnInboundSfuAttachFailed(const CallSfuAttachFailedDetail& deta
       reports_.Emit(hop_report::Changed{call_id_});
       return;
     case HopFailureAction::Coalesce:
-      path_.SetPendingMove(prefer);
+      HoldMove(prefer);
       log().info << "Hop hint coalesced prefer=" << prefer << " guest=" << guest;
       return;
     case HopFailureAction::Repick:
@@ -1612,8 +1616,7 @@ void CallHopPath::FinishHopHintRepick(const std::string& call_id, const std::str
   SyncSfuSubscriptions(call_id);
   reports_.Emit(hop_report::Activity{call_id_, {}});
   reports_.Emit(hop_report::Changed{call_id_});
-  FlushPendingHopPrefer(call_id);
-  FlushPendingInboundSfuAttach();
+  FlushNextTake();
 }
 
 void CallHopPath::OnInboundHopRefuse(const CallHopRefuseDetail& detail) {
@@ -2130,9 +2133,7 @@ Roe<bool> CallHopPath::ClaimHopAttachFlight(const std::string& call_id, const Ca
       case LiveMediaClaim::AttachBeginResult::DeferredOtherRelay:
         log().info << "AttachLocalToSfu coalesce (other hop in flight) call_id=" << call_id
                    << " in_flight_hop=" << seat_ports->attaching_hop() << " requested=" << attach.hop_peer_id;
-        inbound_gate_.pending_attach = attach;
-        inbound_gate_.pending = true;
-        NoteRemotePublisherFromAttach(attach);
+        DeferInboundSfuAttach(call_id, attach);
         BeginSfuAttachWait(call_id);
         return false;
       case LiveMediaClaim::AttachBeginResult::CoalescedSameRelay:
