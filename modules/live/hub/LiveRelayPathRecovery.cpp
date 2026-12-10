@@ -24,6 +24,21 @@ void LiveRelayPath::LeaveRelay() {
   attaching_relay_.clear();
 }
 
+LiveRelayPath::DialStart LiveRelayPath::BeginDial(const std::string& relay) {
+  if (!dialing_relay_.empty()) {
+    return dialing_relay_ == relay ? DialStart::SameRelay : DialStart::OtherRelay;
+  }
+  dialing_relay_ = relay;
+  log().info << "dial relay=" << relay << " session=" << session_;
+  return DialStart::Started;
+}
+
+void LiveRelayPath::EndDial(const std::string& relay) {
+  if (!dialing_relay_.empty() && dialing_relay_ == relay) {
+    dialing_relay_.clear();
+  }
+}
+
 bool LiveRelayPath::HoldNext(NextTake take) {
   if (next_) {
     if (take.version < next_->version) {

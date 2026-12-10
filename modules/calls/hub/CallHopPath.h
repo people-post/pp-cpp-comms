@@ -72,14 +72,7 @@ struct CallHopPathSeatPorts {
   std::function<std::string()> bound_call_id;
   std::function<LiveMediaClaim::Token(const std::string& call_id)> acquire;
   std::function<bool(const LiveMediaClaim::Token& token)> allows_path_op;
-  std::function<LiveMediaClaim::AttachBeginResult(const std::string& call_id, const std::string& hop,
-                                                  LiveMediaClaim::AttachTicket* ticket)>
-      begin_attach;
-  std::function<void(const std::string& call_id, const std::string& hop)> end_attach_if_matching;
-  std::function<bool()> has_attach_in_flight;
-  std::function<std::string()> attaching_hop;
   std::function<void(const std::string& call_id)> note_start;
-  std::function<void(const std::string& call_id)> cancel_attach_for_call;
 
   bool IsBound() const { return static_cast<bool>(is_bound); }
 };
@@ -435,7 +428,6 @@ private:
   void StopEngine(const char* why) override;
   bool SessionActive() override;
   void RefreshAdaptation() override;
-  void ReleaseClaim(const std::string& relay) override;
   /** The planner reads Live; a fresh start lets the 1:1 leg go once the hop is heard. */
   void OnSeatLive(const LiveSeatAttach& at, bool fresh) override;
   void OnReattaching(int attempt) override;

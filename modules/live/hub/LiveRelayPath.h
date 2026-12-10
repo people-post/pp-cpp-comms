@@ -123,8 +123,6 @@ public:
   virtual bool SessionActive() = 0;
   /** Re-judge adaptation (the product says whether video is allowed). */
   virtual void RefreshAdaptation() = 0;
-  /** The attach for `relay` ended its claim on the device's media seat (committed, or failed). */
-  virtual void ReleaseClaim(const std::string& relay) = 0;
   /** The seat is live (`fresh`: the engine started for it now, the pair path may go). */
   virtual void OnSeatLive(const LiveSeatAttach& at, bool fresh) = 0;
   /** The reattach after a lost transport: attempt `attempt` starts; it succeeded. */
@@ -231,6 +229,18 @@ public:
   void SetAttachedRelay(std::string relay) { attached_relay_ = std::move(relay); }
   /** The session leaves its relay (the seat goes): neither attached nor attaching. */
   void LeaveRelay();
+
+  /** How a dial starts: this one, the same relay's already dialing (coalesce), or another's (it waits). */
+  enum class DialStart : uint8_t { Started, SameRelay, OtherRelay };
+  /**
+   * The relay a seat is being dialed on now (empty: none): the take in flight. A pick names its relay before it dials
+   * (`AttachingRelay`); this is the dial itself, one at a time (one take, one next). It ends when the seat commits,
+   * when the dial fails (`EndDial`) and at a stop.
+   */
+  const std::string& DialingRelay() const { return dialing_relay_; }
+  DialStart BeginDial(const std::string& relay);
+  /** The dial on `relay` ended (another relay's dial is not this one's to end). */
+  void EndDial(const std::string& relay);
 
   // --- One take, one next -------------------------------------------------------------------------------------------
   /** The policy's word on a move (`ILivePolicy::MayMigrate`). */
@@ -480,6 +490,7 @@ private:
   std::string attaching_relay_;
   std::string attached_relay_;
   std::optional<NextTake> next_;
+  std::string dialing_relay_;
 
   // The attach wait.
   bool attach_waiting_ = false;

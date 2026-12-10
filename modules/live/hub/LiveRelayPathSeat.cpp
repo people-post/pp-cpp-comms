@@ -45,6 +45,7 @@ void LiveRelayPath::Stop() {
   ReleaseFlight();
   LeaveRelay();
   ClearNext();
+  dialing_relay_.clear();
   channel_.ResetStreams();
   StopLivenessWatch();
   ResetRecovery();
@@ -252,7 +253,7 @@ void LiveRelayPath::MarkSeatLive(const LiveSeatAttach& at, const bool fresh_star
   AnnounceSeat(at.target);
   ClearAttachWait();
   host_->RefreshAdaptation();
-  host_->ReleaseClaim(at.target.relay_peer_id);
+  EndDial(at.target.relay_peer_id); // the take in flight committed
   StartLivenessWatch();
   host_->OnSeatLive(at, fresh_start);
 }

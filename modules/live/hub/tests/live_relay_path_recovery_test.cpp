@@ -146,6 +146,28 @@ TEST(LiveRelayPathRecoveryTest, OneTakeWaitsAndTheGroupsVersionPicksIt) {
   EXPECT_FALSE(paths.Next().has_value());
 }
 
+// The take in flight: one dial at a time — the same relay coalesces, another waits; it ends on its relay only, and at a
+// stop (what the device's attach ticket did, now the session's own).
+TEST(LiveRelayPathRecoveryTest, OneDialAtATime) {
+  const FakeLivePolicy policy = Policy();
+  pp::adp::VirtualClock clock;
+  FakeLiveSignals signals;
+  Rig rig(policy, signals, clock);
+  LiveRelayPath& paths = rig.path;
+  using Dial = LiveRelayPath::DialStart;
+  EXPECT_EQ(paths.BeginDial("relay:a"), Dial::Started);
+  EXPECT_EQ(paths.DialingRelay(), "relay:a");
+  EXPECT_EQ(paths.BeginDial("relay:a"), Dial::SameRelay);
+  EXPECT_EQ(paths.BeginDial("relay:b"), Dial::OtherRelay);
+  paths.EndDial("relay:b");
+  EXPECT_EQ(paths.DialingRelay(), "relay:a") << "not that relay's dial to end";
+  paths.EndDial("relay:a");
+  EXPECT_TRUE(paths.DialingRelay().empty());
+  EXPECT_EQ(paths.BeginDial("relay:b"), Dial::Started);
+  paths.Stop();
+  EXPECT_TRUE(paths.DialingRelay().empty()) << "a stop ends it";
+}
+
 TEST(LiveRelayPathRecoveryTest, MovesAreThePolicys) {
   FakeLivePolicy policy = Policy();
   pp::adp::VirtualClock clock;

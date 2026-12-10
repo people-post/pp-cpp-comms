@@ -279,14 +279,10 @@ void CallHopPath::OnMediaStopped(const std::string& call_id) {
   if (!ForThisCall(call_id, "OnMediaStopped")) {
     return;
   }
-  const auto seat_ports = seat_.Get();
   // Invalidate in-flight SoftMigrate / AttachLocalToSfu so they cannot StartDuplex after Leave
   // (Linux quit dogfood: double-free from SDL reopen during teardown).
   StepPath(LivePathEvent::Stop, call_id);
   path_.CancelFlights();
-  if (seat_ports->IsBound()) {
-    seat_ports->cancel_attach_for_call(call_id);
-  }
   session_.StopRelayPath(); // the seat, the flights, the streams, the liveness watch, the recovery: live's to let go
   path_.ClearNext();
   inbound_gate_.last_failed = false;
@@ -1169,7 +1165,6 @@ void CallHopPath::FlushNextTake() {
 }
 
 bool CallHopPath::SettleInboundSfuAttachWithoutDial(const std::string& call_id, const CallSfuAttachDetail& attach) {
-  const auto seat_ports = seat_.Get();
   if (path_.Seated() && engine_->Runs()) {
     // Already attached (duplicate fan-out / late roster / peer publisher announce).
     NoteRemotePublisherFromAttach(attach);
@@ -1179,11 +1174,11 @@ bool CallHopPath::SettleInboundSfuAttachWithoutDial(const std::string& call_id, 
     reports_.Emit(hop_report::Changed{call_id_});
     return true;
   }
-  // An attach already dialing (seat flight, or attaching_hop even if path_.InFlight() briefly
+  // An attach already dialing (the take in flight, or a pick's relay even if path_.InFlight() briefly
   // cleared): same hop coalesces; a different hop waits — never a parallel Detach.
-  const bool seat_in_flight = seat_ports->IsBound() && seat_ports->has_attach_in_flight();
-  const std::string in_flight_hop = seat_in_flight ? seat_ports->attaching_hop() : path_.AttachingRelay();
-  if (seat_in_flight || !in_flight_hop.empty()) {
+  const bool dialing = !path_.DialingRelay().empty();
+  const std::string in_flight_hop = dialing ? path_.DialingRelay() : path_.AttachingRelay();
+  if (dialing || !in_flight_hop.empty()) {
     if (in_flight_hop == attach.hop_peer_id) {
       log().info << "OnInboundSfuAttach coalesce (attaching same hop) call_id=" << call_id
                  << " hop=" << attach.hop_peer_id;
@@ -1988,7 +1983,6 @@ void CallHopPath::FailHopPick(HopPick& pick) {
 }
 
 void CallHopPath::AttachPickedHop(std::shared_ptr<HopPick> pick, size_t index) {
-  const auto seat_ports = seat_.Get();
   const mesh::MeshHopCandidate& hop = pick->ranked[index];
   const bool self_hop = !pick->local_peer_id.empty() && hop.peer_id == pick->local_peer_id;
   if (!self_hop && (!relay_deps_.dial || !relay_deps_.dial->IsDialable(hop.peer_id))) {
@@ -2006,11 +2000,11 @@ void CallHopPath::AttachPickedHop(std::shared_ptr<HopPick> pick, size_t index) {
   }
   log().info << "SoftMigrate try hop=" << hop.peer_id << " affinity=" << static_cast<int>(hop.affinity)
              << " ma=" << (hop_ma.empty() ? "(circuit)" : hop_ma);
-  // Seat BeginAttach runs inside AttachLocalToSfuAsync (single owner). If another hop is
-  // already attaching, skip this candidate so SoftMigrate does not stall on coalesce no-op.
-  if (seat_ports->IsBound() && seat_ports->has_attach_in_flight() && seat_ports->attaching_hop() != hop.peer_id) {
-    log().info << "SoftMigrate defer hop (seat attach in flight) call_id=" << pick->call_id << " hop=" << hop.peer_id
-               << " in_flight=" << seat_ports->attaching_hop();
+  // The dial starts inside AttachLocalToSfuAsync (one take in flight). If another hop is
+  // already dialing, skip this candidate so SoftMigrate does not stall on coalesce no-op.
+  if (!path_.DialingRelay().empty() && path_.DialingRelay() != hop.peer_id) {
+    log().info << "SoftMigrate defer hop (a dial in flight) call_id=" << pick->call_id << " hop=" << hop.peer_id
+               << " in_flight=" << path_.DialingRelay();
     TryPickHop(std::move(pick), index + 1);
     return;
   }
@@ -2124,39 +2118,27 @@ void CallHopPath::AttachLocalToSfuAsync(const std::string& call_id, const CallSf
 }
 
 Roe<bool> CallHopPath::ClaimHopAttachFlight(const std::string& call_id, const CallSfuAttachDetail& attach) {
-  const auto seat_ports = seat_.Get();
-  // SoftMigrate sets attaching_hop / seat BeginAttach before calling us — same hop means we
-  // own this attempt. A different in-flight hop must not start a parallel AcceptAndAttach.
-  if (seat_ports->IsBound()) {
-    LiveMediaClaim::AttachTicket ticket;
-    switch (seat_ports->begin_attach(call_id, attach.hop_peer_id, &ticket)) {
-      case LiveMediaClaim::AttachBeginResult::DeferredOtherRelay:
-        log().info << "AttachLocalToSfu coalesce (other hop in flight) call_id=" << call_id
-                   << " in_flight_hop=" << seat_ports->attaching_hop() << " requested=" << attach.hop_peer_id;
-        DeferInboundSfuAttach(call_id, attach);
-        BeginSfuAttachWait(call_id);
-        return false;
-      case LiveMediaClaim::AttachBeginResult::CoalescedSameRelay:
-        // SoftMigrate may have set attaching_hop before calling us; only skip when a *foreign*
-        // AcceptAndAttach already owns the hop (attaching set by a prior AttachLocalToSfuAsync).
-        // First claim for this hop always BeginAttach→Started; Coalesced means parallel entry.
-        log().info << "AttachLocalToSfu coalesce (same hop in flight) call_id=" << call_id
-                   << " hop=" << attach.hop_peer_id;
-        path_.SetAttachingRelay(attach.hop_peer_id);
-        NoteRemotePublisherFromAttach(attach);
-        BeginSfuAttachWait(call_id);
-        return false;
-      case LiveMediaClaim::AttachBeginResult::Rejected:
-        return Error("attach rejected");
-      default:
-        break;
-    }
-  } else if (!path_.AttachingRelay().empty() && path_.AttachingRelay() != attach.hop_peer_id) {
-    log().info << "AttachLocalToSfu coalesce (other hop in flight) call_id=" << call_id
-               << " in_flight_hop=" << path_.AttachingRelay() << " requested=" << attach.hop_peer_id;
-    NoteRemotePublisherFromAttach(attach);
-    BeginSfuAttachWait(call_id);
-    return false;
+  if (attach.hop_peer_id.empty()) {
+    return Error("attach rejected");
+  }
+  // One take in flight (live-sessions DESIGN, "One take, one next"): a pick names its relay (AttachingRelay) before
+  // the dial starts here; the same relay already dialing is a parallel entry (coalesce), another relay's waits.
+  switch (path_.BeginDial(attach.hop_peer_id)) {
+    case LiveRelayPath::DialStart::OtherRelay:
+      log().info << "AttachLocalToSfu coalesce (other hop in flight) call_id=" << call_id
+                 << " in_flight_hop=" << path_.DialingRelay() << " requested=" << attach.hop_peer_id;
+      DeferInboundSfuAttach(call_id, attach);
+      BeginSfuAttachWait(call_id);
+      return false;
+    case LiveRelayPath::DialStart::SameRelay:
+      log().info << "AttachLocalToSfu coalesce (same hop in flight) call_id=" << call_id
+                 << " hop=" << attach.hop_peer_id;
+      path_.SetAttachingRelay(attach.hop_peer_id);
+      NoteRemotePublisherFromAttach(attach);
+      BeginSfuAttachWait(call_id);
+      return false;
+    case LiveRelayPath::DialStart::Started:
+      break;
   }
   path_.SetAttachingRelay(attach.hop_peer_id);
   return true;
@@ -2167,14 +2149,11 @@ std::function<void(Roe<void>)> CallHopPath::ReleaseHopAttachFlightOnError(const 
                                                                           std::function<void(Roe<void>)> on_done) {
   // Any failure clears the attach flight so SoftMigrate / inbound can retry.
   return [this, call_id, hop, on_done = std::move(on_done)](Roe<void> r) {
-    const auto seat_ports = seat_.Get();
     if (!r) {
       if (path_.AttachingRelay() == hop) {
         path_.SetAttachingRelay({});
       }
-      if (seat_ports->IsBound()) {
-        seat_ports->end_attach_if_matching(call_id, hop);
-      }
+      path_.EndDial(hop);
     }
     on_done(std::move(r));
   };
@@ -2319,12 +2298,6 @@ bool CallHopPath::SessionActive() {
 
 void CallHopPath::RefreshAdaptation() {
   RefreshAdaptation(call_id_);
-}
-
-void CallHopPath::ReleaseClaim(const std::string& relay) {
-  if (const auto seat_ports = seat_.Get(); seat_ports->IsBound()) {
-    seat_ports->end_attach_if_matching(call_id_, relay);
-  }
 }
 
 void CallHopPath::OnSeatLive(const LiveSeatAttach& at, const bool fresh) {

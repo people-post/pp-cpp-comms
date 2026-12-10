@@ -41,7 +41,6 @@ public:
   void StopEngine(const char* /*why*/) override { engine_.Stop(); }
   bool SessionActive() override { return true; }
   void RefreshAdaptation() override {}
-  void ReleaseClaim(const std::string& /*relay*/) override {}
   void OnSeatLive(const LiveSeatAttach& /*at*/, bool /*fresh*/) override {}
   void OnReattaching(int /*attempt*/) override {}
   void OnReattached() override {}
