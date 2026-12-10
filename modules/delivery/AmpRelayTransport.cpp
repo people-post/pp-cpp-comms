@@ -127,8 +127,17 @@ Roe<RelayAnswer> AmpRelayTransport::Call(const std::string_view op, const Object
               });
 
   // A worker thread waits; the mesh's driver runs the lane meanwhile.
-  if (future.wait_until(deadline) != std::future_status::ready) {
-    (*finish)(NoAnswer(Err::Network::Timeout, "no answer in time"));
+  if (future.wait_until(deadline) != std::future_status::ready && !settled->exchange(true, std::memory_order_acq_rel)) {
+    // Given up here, on the caller's thread: the channel is the io lane's, so it closes there (`finish` runs on the
+    // lane and would close it in place).
+    promise->set_value(NoAnswer(Err::Network::Timeout, "no answer in time"));
+    if (auto post_io = PostToIoOf(port_->Guest())) {
+      post_io([session_holder]() {
+        if (*session_holder) {
+          (*session_holder)->Close();
+        }
+      });
+    }
   }
   auto frame = future.get();
   if (!frame) {
