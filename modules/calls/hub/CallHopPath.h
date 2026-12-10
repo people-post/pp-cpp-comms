@@ -445,7 +445,6 @@ private:
   void OnReattachSlow() override;
   void InstallCurrentKey() override;
   Error Failure(LiveErrorCode code) override;
-  void ReleaseDirectWhenHopHeard(const hop_migrate_event::ReleaseDirectWhenHopHeard& wait);
   void ReleaseDirectSettled(const hop_migrate_event::ReleaseDirectAfterAttach& release);
   void ReleaseDirectFor(const std::string& call_id);
   /** Call policy for a relay attach: session id / auth = call id; quote sized by roster + video. */

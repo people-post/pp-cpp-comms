@@ -2480,8 +2480,6 @@ void CallHopPath::HandleMigrateEvent(HopMigrateEvent& event) {
         using E = std::decay_t<decltype(e)>;
         if constexpr (std::is_same_v<E, hop_migrate_event::ReleaseDirectAfterAttach>) {
           ReleaseDirectSettled(e);
-        } else if constexpr (std::is_same_v<E, hop_migrate_event::ReleaseDirectWhenHopHeard>) {
-          ReleaseDirectWhenHopHeard(e);
         } else if constexpr (std::is_same_v<E, hop_migrate_event::Continue>) {
           steps_.Run(e.id);
         } else {
@@ -2511,37 +2509,14 @@ void CallHopPath::ReleaseDirectSettled(const hop_migrate_event::ReleaseDirectAft
   reports_.Emit(hop_report::Activity{call_id_, {}});
 }
 
-void CallHopPath::ReleaseDirectWhenHopHeard(const hop_migrate_event::ReleaseDirectWhenHopHeard& wait) {
-  const bool still_on_hop = path_.Seated() && engine_->Runs();
-  std::vector<int64_t> heard_ms;
-  if (still_on_hop) {
-    const MediaEngineHealth health = engine_->HealthSnapshot();
-    if (health.packet_mode) {
-      for (const MediaStreamHealth& stream : health.streams) {
-        heard_ms.push_back(stream.last_rx_ms);
-      }
-    }
-  }
-  const int64_t now_ms = clock_.NowMs();
-  if (!ReleaseDirectAfterHopAttachNow(still_on_hop, heard_ms, wait.attached_ms, now_ms, wait.deadline_ms)) {
-    if (migrate_outbox_.After(std::chrono::milliseconds(kKeepDirectRecheckMs), wait) != 0) {
-      return; // looked at again shortly
-    }
-  }
-  log().info << "ReleaseDirect after hop attach call_id=" << wait.call_id
-             << " waited_ms=" << (now_ms - wait.attached_ms) << " heard=" << heard_ms.size();
-  ReleaseDirectFor(wait.call_id);
-}
-
 void CallHopPath::ReleaseDirectAfterHopAttach(const LiveSeatAttach& at) {
   // Clear Connecting immediately, and again after a settle delay. Do not gate on migrate gen — stampede leaves
-  // gen_at_start permanently stale (dogfood UI). The 1:1 leg goes once the others are heard on the hop (at most
-  // kKeepDirectUntilHopHeardMs): until then its live link is how the peer gets our CallSfuAttach at once, control going
-  // direct-first.
+  // gen_at_start permanently stale (dogfood UI). The 1:1 leg's media goes at the seat's commit (LS009 change 4: the
+  // engine never sends on both); its link stays for the call's control (direct-first beats the inbox) until the call's
+  // media stops.
   reports_.Emit(hop_report::Activity{call_id_, {}});
-  const int64_t attached_ms = clock_.NowMs();
-  ReleaseDirectWhenHopHeard(hop_migrate_event::ReleaseDirectWhenHopHeard{
-      .call_id = call_id_, .attached_ms = attached_ms, .deadline_ms = attached_ms + kKeepDirectUntilHopHeardMs});
+  log().info << "ReleaseDirect at the seat's commit call_id=" << call_id_;
+  ReleaseDirectFor(call_id_);
   CallSfuAttachDetail fanout; // what the attach was told, as fanned out again for a self hop (BuildSfuAttachFanout)
   fanout.call_id = call_id_;
   fanout.hop_peer_id = at.target.relay_peer_id;

@@ -106,20 +106,13 @@ struct ReleaseDirectAfterAttach {
   CallSfuAttachDetail fanout;
   bool self_hop = false;
 };
-/** Look again whether the others are heard on the hop, and drop the 1:1 leg when they are. */
-struct ReleaseDirectWhenHopHeard {
-  std::string call_id;
-  int64_t attached_ms = 0;
-  int64_t deadline_ms = 0;
-};
 /** A stored step's turn (a deferred step, or the circuit reach answered for a picked hop). */
 struct Continue {
   uint64_t id = 0;
 };
 } // namespace hop_migrate_event
 
-using HopMigrateEvent = std::variant<hop_migrate_event::ReleaseDirectAfterAttach,
-                                     hop_migrate_event::ReleaseDirectWhenHopHeard, hop_migrate_event::Continue>;
+using HopMigrateEvent = std::variant<hop_migrate_event::ReleaseDirectAfterAttach, hop_migrate_event::Continue>;
 
 /** V050 hop planning's own events. */
 namespace planning_event {

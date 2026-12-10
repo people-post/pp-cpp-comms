@@ -847,11 +847,17 @@ TEST_F(CallDirectPathTest, ReleaseDirectTransportDetachesWithoutStoppingEngine) 
   ASSERT_TRUE(media_->IsActive());
 
   const int detaches_before = transport_->detach_calls;
+  const int aborts_before = dial_->abort_inflight_calls;
   OnCallsOwner([&] { bridge_->ReleaseDirectTransport(); });
 
   EXPECT_GT(transport_->detach_calls, detaches_before);
   EXPECT_TRUE(media_->IsActive()) << "SoftMigrate ReleaseDirect must keep engine capture";
   EXPECT_EQ(media_->ActiveSessionId(), call_id);
+  // LS009 change 4: the pair's media went at the seat's commit; its link stays for the call's control.
+  EXPECT_EQ(dial_->abort_inflight_calls, aborts_before) << "the peer's link is not let go with the media";
+  OnCallsOwner([&] { bridge_->StopMeshMedia(call_id); });
+  EXPECT_GT(dial_->abort_inflight_calls, aborts_before) << "it goes when the call's media stops";
+  EXPECT_EQ(dial_->last_abort_peer, "account:peer");
 }
 
 // Dogfood 2026-09-24: the answerer's only link to the caller was the relay carrier; the reach

@@ -427,8 +427,10 @@ The steps:
         probes the owner's device and another member's (Hongwei: "probe before judging"); only an owner unreachable
         while the other answers is taken as gone, and the hand-over runs.
       - The app: the peer's reconnecting marker on a 1:1 call (it reads the session view's quiet).
-- [ ] **7. The pair's media closes at the seat's commit** (change 4). The pair link stays for control; the
-      "keep direct until heard" recheck (`kKeepDirectUntilHopHeardMs`, its event and its 500 ms timer) goes.
+- [x] **7. The pair's media closes at the seat's commit** (change 4). The pair link stays for control; the
+      "keep direct until heard" recheck (`kKeepDirectUntilHopHeardMs`, its event and its 500 ms timer) goes. As built
+      (2026-12-10): the release drops the pair's bundle and keeps the reach's hold on the peer (`control_peer_`) until
+      the call's media stops.
 - [ ] **8. Docs as built.** CALLS § State machines a call runs (measured again), CALLS' sequences and file map, DESIGN
       § Components (the path card), the app's owner-runner rules (the epoch rule), live's docs README, and the
       status lines of the decisions LS009 amends, as implemented.

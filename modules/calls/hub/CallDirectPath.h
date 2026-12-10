@@ -402,6 +402,8 @@ private:
   bool peer_ended_ = false;
 
   std::string media_peer_identity_;
+  /** The peer whose link the pair keeps for the call's control after its media went to the relay (LS009 change 4). */
+  std::string control_peer_;
   /** Inbound hello PeerId while stream_id deferred (non-contact / pre-Accept). */
   std::string inbound_deferred_peer_id_;
   /**

@@ -1557,6 +1557,9 @@ void CallDirectPath::StopMeshMedia(const std::string& call_id) {
   CancelReanchor();
   const std::string peer = media_peer_identity_;
   reach_.ReleasePeer(peer);
+  if (!control_peer_.empty()) {
+    reach_.ReleasePeer(std::exchange(control_peer_, std::string{})); // the link kept for control goes with the media
+  }
   if (CallOverHere()) {
     direct_.HangUp(call_id_); // K014: the peer hears `bye` — the close that follows is the call's end
   } else {
@@ -1634,8 +1637,9 @@ void CallDirectPath::ReleaseDirectTransportBody() {
   Step(LivePathEvent::Release, call_id_, media_peer_identity_);
   AbortConnectSequence();
   CancelDirectHealthTimer();
-  const std::string peer = media_peer_identity_;
-  reach_.ReleasePeer(peer);
+  // The pair's media goes (the bundle); its link stays for the call's control (LS009 change 4: direct-first beats the
+  // inbox) until the call's media stops.
+  control_peer_ = media_peer_identity_;
   direct_.Detach(call_id_);
   media_peer_identity_.clear();
   reach_kind_ = mesh::PeerLinkKind::Unknown;
@@ -1707,6 +1711,9 @@ void CallDirectPath::PrepareForTeardown(int /*timeout_ms*/) {
   CancelReanchor();
   const std::string peer = media_peer_identity_;
   reach_.ReleasePeer(peer);
+  if (!control_peer_.empty()) {
+    reach_.ReleasePeer(std::exchange(control_peer_, std::string{})); // the link kept for control goes with the media
+  }
   direct_.Detach(call_id_);
   media_peer_identity_.clear();
   ClearMediaFailure();
