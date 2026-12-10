@@ -325,9 +325,9 @@ TEST_F(BackendClientSetOriginTest, ByDefaultEveryServiceIsTheOrgsRelay) {
 // The token is renewed where it was issued, `token/renew` under the LLM prefix of the org's origin.
 TEST_F(BackendClientSetOriginTest, TheOrgsRegistryRenewsTheLlmToken) {
   Apply({OtherRelay(), OrgRelay()});
-  EXPECT_FALSE(clients_.Registration()->TakesBriefLlmKey()) << "the preferred relay is not the org's";
+  EXPECT_FALSE(clients_.Registration()->TakesBackendLlmKey()) << "the preferred relay is not the org's";
   const std::shared_ptr<IRegistrationClient> org = clients_.OurRelays()[1].registration;
-  ASSERT_TRUE(org->TakesBriefLlmKey());
+  ASSERT_TRUE(org->TakesBackendLlmKey());
   auto renewed = org->RenewLlmToken("account:me", kSignedFinish);
   ASSERT_TRUE(renewed) << renewed.error().message;
   EXPECT_EQ(renewed->llm_token.Reveal(), "ppl1.renewed");

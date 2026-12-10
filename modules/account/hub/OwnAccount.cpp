@@ -63,8 +63,8 @@ void FillRegistrationFields(ProfileIdentityView& view, const LocalIdentity& iden
   view.register_label = RegistrationActionLabel(status);
   view.show_register = true;
   view.show_rotate = (status == RegistrationStatus::Active || status == RegistrationStatus::ExpiringSoon) &&
-                     !identity.brief_llm_api_key.empty();
-  view.brief_llm_key_masked = MaskLlmApiKey(identity.brief_llm_api_key.Reveal());
+                     !identity.backend_llm_api_key.empty();
+  view.backend_llm_key_masked = MaskLlmApiKey(identity.backend_llm_api_key.Reveal());
 }
 
 } // namespace

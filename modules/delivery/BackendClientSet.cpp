@@ -114,11 +114,11 @@ void BackendClientSet::WireOrgLlmKey() {
   };
   // Only the org's relay's client renews, and only at the token service the backend names (none: nowhere).
   if (registration_) {
-    registration_->SetTakesBriefLlmKey(takes(relay_url_));
+    registration_->SetTakesBackendLlmKey(takes(relay_url_));
     registration_->SetLlmTokenUrl(takes(relay_url_) ? llm_token_url_ : std::string());
   }
   for (const Extra& extra : extras_) {
-    extra.registration->SetTakesBriefLlmKey(takes(extra.origin));
+    extra.registration->SetTakesBackendLlmKey(takes(extra.origin));
     extra.registration->SetLlmTokenUrl(takes(extra.origin) ? llm_token_url_ : std::string());
   }
 }

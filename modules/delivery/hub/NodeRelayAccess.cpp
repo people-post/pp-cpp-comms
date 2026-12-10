@@ -258,7 +258,7 @@ void NodeRelayAccess::Rebuild() {
       }
       clients.registration = std::make_shared<RelayRegistrationClient>(registering);
       clients.registration->SetAudience(audience);
-      clients.registration->SetTakesBriefLlmKey(false); // the AI service token is the org relay's
+      clients.registration->SetTakesBackendLlmKey(false); // the AI service token is the org relay's
       if (relay.registration.state == RelayRegistrationRecord::State::Registered) {
         StartWatchLocked(clients);
       }

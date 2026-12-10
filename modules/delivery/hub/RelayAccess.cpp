@@ -246,7 +246,7 @@ void RelayAccess::NoteOrgRelayWithoutId(const Settings& settings, const std::str
 bool RelayAccess::FirstUseAllowed(const std::string& origin) {
   // A developer build may take a bare origin of ours on its first answer; the org's origins too in a build that names
   // no PeerId for its compiled backend — a dogfood build, logged as a warning when it happens. A release build's custom
-  // backend (or PP_BROWSER_ORIGIN) without one: never.
+  // backend (or PP_ORIGIN) without one: never.
   if (IsOrgOrigin(origin) && org_relay_pending_) {
     return false; // the build's placeholder relay id fails closed, in every build
   }

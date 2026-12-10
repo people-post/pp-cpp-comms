@@ -101,7 +101,7 @@ TEST_F(NodeRelayAccessTest, WhileTheMeshIsAttachedEachRelayHasAnInboxAndARegistr
   ASSERT_EQ(registrations.size(), 1u);
   EXPECT_EQ(registrations[0].origin, key);
   ASSERT_NE(registrations[0].client, nullptr);
-  EXPECT_FALSE(registrations[0].client->TakesBriefLlmKey()) << "the LLM token is the org relay's";
+  EXPECT_FALSE(registrations[0].client->TakesBackendLlmKey()) << "the LLM token is the org relay's";
   EXPECT_EQ(access_.CardEntries().size(), 1u);
   EXPECT_EQ(access_.OwnedBy("account:me"), std::vector<RelayId>{IdOf(0x21)});
 

@@ -36,7 +36,7 @@ they read (the address book, the kept cards and their rows, the key resolver, th
 conversations hub borrows them, fills their ports and opens and closes them with each profile. A stranger's price read from its kept card stays pricing's (the
 hub's card readers), as does what the directory's hits say of it. What the locker keeps of groups and relay grants, and a restore's groups and
 grants once messaging is up, stay messaging's (through `OwnAccount`'s ports). The renewal of the org's AI service token
-is the app's (its session's, logging as `BriefLlmTokenRenewal`), on our relays' registrations until the provider's receipt replaces
+is the app's (its session's), on our relays' registrations until the provider's receipt replaces
 them. The account card service stays delivery's; contact actions, sharing a contact into a chat and peer labels stay
 messaging's.
 
