@@ -579,10 +579,9 @@ void CallHopPath::RunHeldMove(const std::string& call_id, const std::string& pre
   MaybeSoftMigrateToSfuAsync(call_id, SoftMigrateTrigger::IceRecover, prefer, gen,
                              [this, call_id, gen](Roe<void> /*mig*/) {
                                Defer([this, call_id, gen]() {
-                                 if (!path_.OwnsFlight(gen) && !path_.IsGenerationCurrent(gen)) {
-                                   return;
+                                 if (!path_.EndOwnedFlight(gen) && !path_.EndFlight(gen)) {
+                                   return; // another take owns the flight, and this one is fenced off
                                  }
-                                 path_.ReleaseFlight();
                                  FlushNextTake();
                                  reports_.Emit(hop_report::Changed{call_id_});
                                });
