@@ -73,6 +73,8 @@ struct LiveHelloAckContext {
   bool from_outbound_control = false;
   bool offerer = false;
   bool local_wins_glare = true;
+  /** The refusal said "glare": the peer won the race, and its own hello is on its way. */
+  bool refused_for_glare = false;
 };
 
 LiveHelloAckDecision DecideLiveHelloAck(const LiveHelloAckContext& ctx);

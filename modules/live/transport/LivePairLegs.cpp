@@ -1,5 +1,7 @@
 #include "live/transport/LivePairLegs.h"
 
+#include "mesh/live/LivePathLogic.h"
+
 #include "live/LiveControlCodec.h"
 #include "live/LivePairSessionLogic.h"
 #include "mesh/l4/shared/MediaFrame.h"
@@ -114,6 +116,18 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
     /** k4: the live set lost its last path and waits the reconnect window. */
     bool reconnecting = false;
     /**
+     * A fresh hello from the call's own peer while its live set still carries media: held until that set's path is
+     * lost (the peer tore it down and redialed, its close still on the way — then the hello is taken, as k4) or
+     * kHeldHelloMs pass (a stray retry, or a peer migrating by hello: refused as busy, k3-0).
+     */
+    struct HeldHello {
+      std::shared_ptr<mesh::LivePathSet> set;
+      std::string peer_id;
+      std::vector<uint8_t> first;
+      uint64_t gen = 0;
+    };
+    std::optional<HeldHello> held_hello;
+    /**
      * This end's pair policy is relay only — from its connect params (outbound) or its answer (inbound), either one:
      * every set of the call is opened or taken relay-only.
      */
@@ -168,6 +182,8 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
   std::atomic<bool> auto_upgrade{true};
   /** k4: the calls' reconnect window, each set's (mu). */
   std::chrono::milliseconds reconnect_window{kLiveReconnectWindowMs};
+  /** Held hellos so far (mu): a timer for an older one does nothing. */
+  uint64_t held_hello_gen = 0;
   std::atomic<uint64_t> next_leg_id{1};
   /** session id → leg (mu). */
   std::unordered_map<std::string, std::unique_ptr<Call>> calls;
@@ -316,6 +332,9 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
         (*slot)->Close(/*say_bye=*/false);
         slot->reset();
       }
+    }
+    if (call->held_hello) {
+      call->held_hello->set->Close(false);
     }
     calls.erase(session_id);
   }
@@ -534,6 +553,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
     ctx.from_outbound_control = Holds(call->out, tag.id);
     ctx.offerer = call->offerer;
     ctx.local_wins_glare = LocalWins(*call, {});
+    ctx.refused_for_glare = !ack.ok && ack.error == "glare";
     switch (DecideLiveHelloAck(ctx)) {
       case LiveHelloAckDecision::IgnoreStale:
         return;
@@ -574,6 +594,52 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
 
   // ---- inbound -----------------------------------------------------------------------------------------------------
 
+  /** How long a fresh hello waits for its call's live path to end (the paths' silence to lose it, and a margin). */
+  static constexpr int64_t kHeldHelloMs = mesh::kLivePathActiveSilenceLostMs + 1000;
+
+  /** Under `mu`: answer a held hello as busy, on its own set (k3-0), and close that set only. */
+  static void RefuseHeldHello(Call::HeldHello& held) {
+    held.set->SendControl(Utf8Body(EncodeLiveHelloAck(false, "busy")));
+    held.set->Close(false);
+  }
+
+  /** Under `mu` (Call::held_hello): hold `set`'s hello; one held before it is refused (the newer redial wins). */
+  void HoldHello(Call& call, const std::shared_ptr<mesh::LivePathSet>& set, const std::string& peer_id,
+                 const std::vector<uint8_t>& first) {
+    if (call.held_hello) {
+      RefuseHeldHello(*call.held_hello);
+    }
+    const uint64_t gen = ++held_hello_gen;
+    call.held_hello = Call::HeldHello{set, peer_id, first, gen};
+    LegLog().info << "CallMediaLeg fresh hello held for the live set's end call_id=" << call.session_id;
+    lane.PostAfter(
+        std::chrono::milliseconds(kHeldHelloMs), [weak = weak_from_this(), session_id = call.session_id, gen]() {
+          if (auto self = weak.lock()) {
+            CallbackLock lock(*self);
+            Call* held_call = self->Find(session_id);
+            if (held_call && held_call->held_hello && held_call->held_hello->gen == gen) {
+              LegLog().info << "CallMediaLeg inbound hello reject call_id=" << session_id << " reason=busy (held)";
+              RefuseHeldHello(*held_call->held_hello);
+              held_call->held_hello.reset();
+            }
+          }
+        });
+  }
+
+  /** Under `mu`: the call's live path ended — a hello held for it goes through as the peer's redial (k4). */
+  void ReleaseHeldHello(Call& call) {
+    if (!call.held_hello) {
+      return;
+    }
+    Call::HeldHello held = std::move(*call.held_hello);
+    call.held_hello.reset();
+    pending_user_cbs.push_back([weak = weak_from_this(), held = std::move(held)]() {
+      if (auto self = weak.lock()) {
+        self->OnInboundSet(held.set, held.peer_id, held.first);
+      }
+    });
+  }
+
   /** A peer's set: its first control message, which must be the call's `hello`. On the lane. */
   void OnInboundSet(const std::shared_ptr<mesh::LivePathSet>& set, const std::string& peer_id,
                     const std::vector<uint8_t>& first) {
@@ -586,7 +652,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
     InboundHandler handler;
     {
       CallbackLock lock(*this);
-      ask = AdmitInboundHello(set, peer_id, *hello);
+      ask = AdmitInboundHello(set, peer_id, *hello, first);
       handler = inbound;
     }
     if (!ask) {
@@ -610,13 +676,21 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
    * refuse it on its own set. The params to ask the inbound handler with when it is taken.
    */
   std::optional<LivePairConnectParams> AdmitInboundHello(const std::shared_ptr<mesh::LivePathSet>& set,
-                                                         const std::string& peer_id, const LiveControl& hello) {
+                                                         const std::string& peer_id, const LiveControl& hello,
+                                                         const std::vector<uint8_t>& first) {
     const std::string& session_id = hello.session_id;
     Call* target = Find(session_id);
     // Once a call's leg is bound to a peer, a hello for it from another PeerId (anyone who learned the call
     // id can dial) neither joins it nor replaces it while it reconnects.
     const bool from_another_peer =
         target && !target->remote_peer_id.empty() && !peer_id.empty() && target->remote_peer_id != peer_id;
+    if (target && !from_another_peer && !target->reconnecting && target->live &&
+        target->phase == LiveBundlePhase::MediaReady) {
+      // Busy, or the peer's redial whose old set's close is still on the way (Amp keeps no order across a link's
+      // channels; on another link, none either): which, the old path's end tells. Hold it till then.
+      HoldHello(*target, set, peer_id, first);
+      return std::nullopt;
+    }
     if (target && target->reconnecting && !from_another_peer) {
       // k4: a peer that lost the path the old way (tear down, redial) sends a fresh hello: take it instead of
       // waiting out the window for a migration it will never send.
@@ -887,6 +961,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
     if (call->callbacks.on_path_lost) {
       pending_user_cbs.push_back(call->callbacks.on_path_lost);
     }
+    ReleaseHeldHello(*call); // the peer's redial, held for this
   }
 
   /** A set of the call's is gone by itself: a live one had no path within the window; one not ready failed. */
