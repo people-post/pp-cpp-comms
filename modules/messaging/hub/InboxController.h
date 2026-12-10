@@ -95,9 +95,9 @@ public:
    */
   void AfterMessageDeleted(const std::string& thread_id, const ThreadMessage& original);
   /**
-   * After a message's text was replaced by an edit (its sender's, or ours — DEV/PLAN-message-edit.md): its mention
-   * marker goes (the edited text is plain), a summary that folded it in is forgotten, and the list preview shows the
-   * new text when it is the newest message. The chat does not move up the list.
+   * After a message's text was replaced by an edit (its sender's, or ours): its mention marker goes (the edited text is
+   * plain), a summary that folded it in is forgotten, and the list preview shows the new text when it is the newest
+   * message. The chat does not move up the list.
    */
   void AfterMessageEdited(const std::string& thread_id, const ThreadMessage& before, const ThreadMessage& after);
   Roe<void> ForgetThreadMemory(const std::string& thread_id);
@@ -119,7 +119,7 @@ public:
   Roe<void> UpdatePreview(const std::string& thread_id, const std::string& preview, bool assistant_text = false);
 
   /**
-   * The thread's transcript entries (D031), drawn by the GUI with Facts().
+   * The thread's transcript entries, drawn by the GUI with Facts().
    * @param oldest_inclusive when set, load pages until this display_order is included
    *        (expanded window after scroll-up); otherwise newest page only.
    */
@@ -142,7 +142,7 @@ public:
 
   void SetProfileDataDir(std::string profile_dir);
   void SetAttachmentDownloads(AttachmentFetchWorkflow* downloads);
-  /** The unread-mention marker (G015): a thread's rows go when it is opened or deleted, a message's when it is. */
+  /** The unread-mention marker: a thread's rows go when it is opened or deleted, a message's when it is. */
   void SetThreadMentions(IThreadMentionsStore* mentions) { mentions_ = mentions; }
   /**
    * Drops a message's queued send (MeshDeliveryOrchestrator::CancelPendingSend): an edit of ours not sent yet goes

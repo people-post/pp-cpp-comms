@@ -1,8 +1,8 @@
-// The group objects' frozen vectors (release-compatibility SIGNED_FORMATS § 2.5, § 6): roster statement v4, dissolved
-// v4, owner transfer v2 and roster change v2 — the signed bytes of fixed inputs (an empty area, one unknown
-// non-critical entry), signed fixtures, and the receiver's verdict on each refusal (pp-specs' vectors/group_roster_vectors.json).
-// The app tells only "update needed" (AppError::NewerFormat) from a refusal, so a group fixture's verdict is
-// `accepted`, `needs_update` or `refused`. PP_WRITE_GROUP_ROSTER_VECTORS=<path> writes a fresh file.
+// The group objects' frozen vectors: roster statement v4, dissolved v4, owner transfer v2 and roster change v2 — the
+// signed bytes of fixed inputs (an empty area, one unknown non-critical entry), signed fixtures, and the receiver's
+// verdict on each refusal (pp-specs' vectors/group_roster_vectors.json). The app tells only "update needed"
+// (AppError::NewerFormat) from a refusal, so a group fixture's verdict is `accepted`, `needs_update` or `refused`.
+// PP_WRITE_GROUP_ROSTER_VECTORS=<path> writes a fresh file.
 
 #include "conversation/GroupChange.h"
 #include "conversation/GroupRosterStatement.h"
@@ -276,15 +276,15 @@ TEST(GroupRosterVectorsTest, WriteAFreshFileWhenAsked) {
   ASSERT_TRUE(kFile.Write(BuildVectors()));
 }
 
-// RC020-VEC: the committed file is what this build makes, but for the hedged signatures (the sign bytes and the
-// change id are frozen).
+// The committed file is what this build makes, but for the hedged signatures (the sign bytes and the change id are
+// frozen).
 TEST(GroupRosterVectorsTest, TheCommittedFileIsWhatTheBuildersMake) {
   EXPECT_EQ(VectorFile::Text(WithoutKeys(kFile.Read(), kSignatureKeys)),
             VectorFile::Text(WithoutKeys(BuildVectors(), kSignatureKeys)))
       << kFile.RegenerateHint();
 }
 
-// RC020-ORDER: each committed fixture gets its verdict from the receiver's order.
+// Each committed fixture gets its verdict from the receiver's order.
 TEST(GroupRosterVectorsTest, EachFixtureGetsItsVerdict) {
   const Object committed = kFile.Read();
   for (const auto& [list, key] :

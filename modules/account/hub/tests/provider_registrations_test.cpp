@@ -1,8 +1,8 @@
-// The account's registrations (profile-model PM014; today at our relays): before the profile opens nothing is there
-// and what is asked says so; register and finish are refused until the profile is open and messaging up, and write
-// nothing; the preferred relay's lost registration is made again only when we believe it current, at once, then after
-// a backoff; a preferred change renews whatever the auto-renew preference; our other relays' registrations open and
-// close with the profile. No relay is configured: the preferred relay's client is the stand-in that refuses.
+// The account's registrations (today at our relays): before the profile opens nothing is there and what is asked says
+// so; register and finish are refused until the profile is open and messaging up, and write nothing; the preferred
+// relay's lost registration is made again only when we believe it current, at once, then after a backoff; a preferred
+// change renews whatever the auto-renew preference; our other relays' registrations open and close with the profile. No
+// relay is configured: the preferred relay's client is the stand-in that refuses.
 #include "account/hub/ProviderRegistrations.h"
 
 #include "delivery/hub/RelayAccess.h"

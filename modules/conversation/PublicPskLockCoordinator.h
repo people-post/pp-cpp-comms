@@ -27,7 +27,7 @@ struct PublicPskRotatePlan {
   PublicPskRotateKind kind = PublicPskRotateKind::Lock;
 };
 
-/** E027 — in-band public 1:1 device-lock / D2D auto-rekey. Not private OOB rotate. */
+/** In-band public 1:1 device-lock / D2D auto-rekey. Not private OOB rotate. */
 class PublicPskLockCoordinator {
 public:
   PublicPskLockCoordinator(IThreadKeyState& targets, IPeerSessionStore& psk_store);

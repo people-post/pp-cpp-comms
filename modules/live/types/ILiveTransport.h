@@ -15,7 +15,7 @@
 
 namespace pp::live {
 
-/** Why a call-media connect failed (docs/contracts/CODED_FAILURE.md, call-media leg). */
+/** Why a call-media connect failed (its coded failure, call-media leg). */
 enum class LiveTransportErr : int32_t {
   Ok = 0,
   NotStarted,
@@ -63,13 +63,13 @@ struct LivePairCallbacks {
   std::function<void()> on_connected;
   std::function<void(const std::vector<uint8_t>& opus_payload)> on_audio;
   /** V034: all channels (0=Opus, 1=H264). When set, preferred over on_audio. */
-  /** `info` comes from the wire frame: the playout jitter buffer orders and de-dupes on seq (B20), schedules by
+  /** `info` comes from the wire frame: the playout jitter buffer orders and de-dupes on seq, schedules by
    *  capture time (V066). */
   std::function<void(uint8_t channel, const LiveFrameInfo& info, const std::vector<uint8_t>& payload)> on_media;
   /**
-   * The leg failed; callers read the code, never the message (CODED_FAILURE.md). Before MediaReady a connect
-   * failure (`Unreachable`, `Timeout`, `HelloRejected`, …); a leg that had connected and ends under the call
-   * reports `LiveTransportErr::Dropped` (K014: the call dropped, never a connect failure).
+   * The leg failed; callers read the code, never the message. Before MediaReady a connect failure (`Unreachable`,
+   * `Timeout`, `HelloRejected`, …); a leg that had connected and ends under the call reports
+   * `LiveTransportErr::Dropped` (K014: the call dropped, never a connect failure).
    */
   std::function<void(const LiveTransportFailure& failure)> on_failed;
   /** k3: media moved to another path of the call (make-before-break migration); `kind` is the new path's. */
@@ -109,8 +109,8 @@ inline LiveInboundHandler AnswerInline(std::function<void(LivePairConnectParams&
 }
 
 /**
- * Single product entry for 1:1 call-media transport ([A020]).
- * The mesh's live paths: LivePathsTransport → LivePairLegs (pp-dude capability-repos CR031 step 8).
+ * Single product entry for 1:1 call-media transport.
+ * The mesh's live paths: LivePathsTransport → LivePairLegs.
  */
 class ILiveTransport {
 public:

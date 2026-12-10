@@ -1,6 +1,6 @@
 // A hub whose backend clients were never built (no backend address: the UI demo app, a blank custom backend) hands out
-// a registration client that reports an error instead of dereferencing null (DEV/PLAN-ui-demo-data.md). The blob
-// client is not handed out: each use takes the hub's copy and reports "not configured" when there is none.
+// a registration client that reports an error instead of dereferencing null. The blob client is not handed out: each
+// use takes the hub's copy and reports "not configured" when there is none.
 #include "messaging/hub/ConversationsHub.h"
 
 #include "core/base/testing/TeardownLikeTheApp.h"

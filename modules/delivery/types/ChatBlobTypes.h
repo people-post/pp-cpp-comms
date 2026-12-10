@@ -11,7 +11,7 @@
 
 namespace pp::delivery {
 
-/** R019 peer-direct attachment blobs (the wire id is common/ProtocolIds.h's). */
+/** Peer-direct attachment blobs (the wire id is common/ProtocolIds.h's). */
 inline constexpr const char* kChatBlobProtocolId = kBlobProtocolId;
 
 enum class ChatBlobOp { Fetch, Push, FetchPublic };
@@ -26,9 +26,9 @@ struct ChatBlobRequest {
   std::string content_hash_hex;
   ThreadChannel channel = ThreadChannel::E2e;
   /**
-   * Peer-direct (Amp) requests only: who asks, from which device link, when — signed with the
-   * requester's account key (PeerRequestAuth v2, release-compatibility SIGNED_FORMATS § 2.7). The responder serves
-   * the account's thread only when the signature verifies and requester_peer_id is the authenticated link's peer.
+   * Peer-direct (Amp) requests only: who asks, from which device link, when — signed with the requester's account key
+   * (PeerRequestAuth v2). The responder serves the account's thread only when the signature verifies and
+   * requester_peer_id is the authenticated link's peer.
    */
   std::string requester_account_id;
   std::string requester_peer_id;

@@ -314,7 +314,7 @@ protected:
     ASSERT_TRUE(root && root->contains("registrations") && root->getObject("relays")) << text;
     root->erase("registrations");
     // An older app kept the preferred relay's cursor apart (`cursor`, `cursor_relay`); this app keeps every relay's by
-    // origin (profile-model P3). The one relay here is the preferred one.
+    // origin. The one relay here is the preferred one.
     const Object relays = *root->getObject("relays");
     ASSERT_EQ(relays.size(), 1u) << text;
     for (const auto& [origin, cursor] : relays.fields()) {

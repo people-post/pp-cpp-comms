@@ -23,7 +23,7 @@ namespace pp::delivery {
 
 /**
  * One request, one answer, to a peer on a PeerPort: what comms' request transports (chat, account cards, chat history,
- * chat blobs, relay calls) and an app capability's own (pp-dude's broadcast) share beyond their port. A request opens a
+ * chat blobs, relay calls) and an app capability's own (a broadcast, say) share beyond their port. A request opens a
  * channel to a PeerId, sends its frames and takes the first frame the peer sends back; the server reads a request's
  * frames, answers on the worker and the channel closes after its reply. Each protocol keeps its own wire: its policies,
  * its frames, its timeout.

@@ -8,7 +8,7 @@
 
 namespace pp::calls {
 
-// A call media key's logic (CR024): calls', over any store.
+// A call media key's logic: calls', over any store.
 
 Roe<ByteVector> ICallMediaKeyStore::GenerateEpochKey() const {
   EnsureSodiumInit();

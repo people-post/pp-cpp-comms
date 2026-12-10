@@ -22,7 +22,7 @@ struct PskSessionStatus {
   uint32_t session_epoch = 1;
 };
 
-/** E011/E020 — PSK generate, import, verify, and rotate orchestration. */
+/** PSK generate, import, verify, and rotate orchestration. */
 class PskSessionCoordinator {
 public:
   PskSessionCoordinator(IThreadKeyState& targets, IPeerSessionStore& psk_store);

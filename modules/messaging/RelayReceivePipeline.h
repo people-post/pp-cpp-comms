@@ -41,11 +41,11 @@ namespace pp::messaging {
  * what they leave to show and to send), then the routing's and the control lane's.
  */
 struct RelayReceiveOutcome : public ThreadReceiveOutcome {
-  /** A message another of our devices sent, filed here (M021 d3): no inbox chrome, but its attachment is fetched. */
+  /** A message another of our devices sent, filed here: no inbox chrome, but its attachment is fetched. */
   bool sibling_copy = false;
   /**
-   * A chat record from another account with copies for our other devices but none for this one (M021 §9): the
-   * sending device may not know this device yet — or sent our copy over a link. The caller waits, then asks.
+   * A chat record from another account with copies for our other devices but none for this one: the sending device may
+   * not know this device yet — or sent our copy over a link. The caller waits, then asks.
    */
   struct MissingCopy {
     std::string sender_account;
@@ -55,10 +55,10 @@ struct RelayReceiveOutcome : public ThreadReceiveOutcome {
   };
   std::optional<MissingCopy> missing_copy;
   /**
-   * A verified control-lane message from this account that this device could not read (M024): a record with
-   * copies for our other devices only, or an account copy that did not open. Its sender may hold an older list of
-   * our devices: the caller tells it our card (rate-limited), so its next one has a copy for this device. The
-   * message itself is not asked for again — signaling is stale by then.
+   * A verified control-lane message from this account that this device could not read: a record with copies for our
+   * other devices only, or an account copy that did not open. Its sender may hold an older list of our devices: the
+   * caller tells it our card (rate-limited), so its next one has a copy for this device. The message itself is not
+   * asked for again — signaling is stale by then.
    */
   std::optional<std::string> show_card_to;
   /**
@@ -73,7 +73,7 @@ struct RelayReceiveOutcome : public ThreadReceiveOutcome {
   std::optional<std::string> replay_held_from;
   /**
    * A notice from another device of our own account verified (its card taken): the account's shared state may have
-   * changed there — the locker is worth a sync (M023 §7).
+   * changed there — the locker is worth a sync.
    */
   bool from_sibling = false;
 };
@@ -105,8 +105,8 @@ public:
   /** Where control-lane ids are remembered (at most once per message); none: no dedupe. */
   void SetControlLaneSeen(IControlLaneSeenStore* seen) { control_lane_seen_ = seen; }
   /**
-   * projects/privacy T3: direct messages (chat and call control) from a Blocked sender are dropped
-   * on receipt. Not owned; null = no blocking.
+   * Direct messages (chat and call control) from a Blocked sender are dropped on receipt. Not owned; null = no
+   * blocking.
    */
   void SetContactTrust(IContactTrustAccess* trust) { threads_.SetContactTrust(trust); }
   /** The sender check's hooks (InboundSender): a carried card to keep, a newer card to fetch, a card to ask for. */
@@ -129,8 +129,7 @@ public:
     sender_.SetAccountCardFloor(std::move(floor));
   }
   /**
-   * Another member as the group owner's roster (member_joined) gives them: their card — keep it if it
-   * proves itself (docs/contracts/ACCOUNT_CARD.md).
+   * Another member as the group owner's roster (member_joined) gives them: their card — keep it if it proves itself.
    */
   void SetOnRosterMember(std::function<void(const GroupMembershipCodec::MemberJoinedEntry&)> callback) {
     threads_.Membership().SetOnRosterMember(std::move(callback));
@@ -141,8 +140,8 @@ public:
     row_steps_.SetOnMessageRetracted(std::move(callback));
   }
   /**
-   * Called after a sender's edit rewrote one of their messages here (`before` / `after` = the row before and after;
-   * DEV/PLAN-message-edit.md). Not called for a message that arrives with its edit already applied.
+   * Called after a sender's edit rewrote one of their messages here (`before` / `after` = the row before and after).
+   * Not called for a message that arrives with its edit already applied.
    */
   void SetOnMessageEdited(
       std::function<void(const std::string& thread_id, const ThreadMessage& before, const ThreadMessage& after)>
@@ -200,8 +199,8 @@ private:
   /** Hold a lane message for its sender's card (ControlLaneHold); false when its time is up (held already: waits). */
   bool HoldForCard(const RelayEnvelope& envelope, std::optional<ControlHoldStart> held_since);
   /**
-   * A control record from another account with copies for our other devices only (M024): once it verifies, its
-   * sender is told our card (`show_card_to`) — it may not know this device yet.
+   * A control record from another account with copies for our other devices only: once it verifies, its sender is told
+   * our card (`show_card_to`) — it may not know this device yet.
    */
   void NoteMissingControlCopy(const RelayEnvelope& received, const std::string& local_account,
                               RelayReceiveOutcome& outcome);
@@ -214,18 +213,18 @@ private:
   void ReportUnreadableControl(const RelayEnvelope& envelope, const PeerSessionKey& target_key, const Error& error,
                                RelayReceiveOutcome& outcome) const;
   /**
-   * A sibling's control notice (M022: our own account writes to itself), signature already checked: a sent-message
-   * copy (M021 d3) is opened and filed as a message we sent; anything else is only its card (the device list).
+   * A sibling's control notice (our own account writes to itself), signature already checked: a sent-message copy is
+   * opened and filed as a message we sent; anything else is only its card (the device list).
    */
   void ApplySiblingNotice(const RelayEnvelope& envelope, const std::string& local_account_id,
                           const DirectChatTarget& inbound_target, RelayReceiveOutcome& outcome);
   /** File a sibling's sent message in its chat (public direct, or group), once per message id. */
   void FileSentCopy(const SentCopy& copy, const RelayEnvelope& envelope, RelayReceiveOutcome& outcome);
   /**
-   * A higher `envelope_version` (INVENTORY T2), read loosely (ParseRelayEnvelope): unverifiable, so nothing in it is
-   * applied. Its seq in our copy's numbering is closed as empty (never a stored row at it: a genuine message there
-   * would still be taken as a late fill), the chat gets one "update to view" row without a seq, and its sender is
-   * marked — so the thread leaves Gap and no repair asks for it again. Only at the epoch the pair is at now.
+   * A higher `envelope_version`, read loosely (ParseRelayEnvelope): unverifiable, so nothing in it is applied. Its seq
+   * in our copy's numbering is closed as empty (never a stored row at it: a genuine message there would still be taken
+   * as a late fill), the chat gets one "update to view" row without a seq, and its sender is marked — so the thread
+   * leaves Gap and no repair asks for it again. Only at the epoch the pair is at now.
    */
   RelayReceiveOutcome ProcessNewerEnvelope(const RelayEnvelope& received, const std::string& local_account_id,
                                            MessageTransport transport);

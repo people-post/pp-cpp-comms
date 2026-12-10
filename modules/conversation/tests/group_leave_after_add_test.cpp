@@ -1,8 +1,8 @@
-// G018: a member brought in by an add leaves, or is removed. What every other member's roster (the rows the member
-// list shows) says once the leave or removal arrives — the adder's, a third member's and the owner's — when the add
-// was still held (unfolded), when the owner had folded it, and when the leaver (remover) held the statement that
-// folded it but the receiver did not. Device-level, as the receive path runs it: ReceiveChange on each device's own
-// store, the leave (removal) drafted by its signer's device from what it holds (DraftLeave, DraftRemove).
+// A member brought in by an add leaves, or is removed. What every other member's roster (the rows the member list
+// shows) says once the leave or removal arrives — the adder's, a third member's and the owner's — when the add was
+// still held (unfolded), when the owner had folded it, and when the leaver (remover) held the statement that folded it
+// but the receiver did not. Device-level, as the receive path runs it: ReceiveChange on each device's own store, the
+// leave (removal) drafted by its signer's device from what it holds (DraftLeave, DraftRemove).
 #include "conversation/GroupRosterSync.h"
 #include "common/ValueJson.h"
 #include "conversation/testing/InMemoryGroupStores.h"
@@ -395,7 +395,7 @@ TEST_F(GroupLeaveAfterAddTest, ALeaveNamesItsOwnHeldAddsFirstThenTheNewestFoldsU
   EXPECT_TRUE(grc::CheckShape(leave)) << "within the bound a receiver checks";
 }
 
-// ---- Removal by an admin (G020): the same gap and the same fix ----
+// ---- Removal by an admin: the same gap and the same fix ----
 
 // Alice (the owner) adds Erin and folds it into statement 6, which reaches Bob (admin) but not Carol. Bob removes
 // Erin. R2 voids a *member's* add the removal did not see, but an owner's or admin's add stands unless the removal

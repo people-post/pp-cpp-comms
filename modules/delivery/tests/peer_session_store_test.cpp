@@ -1,6 +1,6 @@
-// Peer sessions (CR024): what the rows mean is delivery's (an epoch's key, verification, a key bundle), over any
-// store; here delivery's sessions in memory. A direct thread sharing its account-level session's row, as the app's
-// store keeps them, is the conversation's store's (lib/conversation/tests).
+// Peer sessions: what the rows mean is delivery's (an epoch's key, verification, a key bundle), over any store; here
+// delivery's sessions in memory. A direct thread sharing its account-level session's row, as the app's store keeps
+// them, is the conversation's store's (lib/conversation/tests).
 #include "delivery/types/IPeerSessionStore.h"
 #include "delivery/PeerSessions.h"
 #include "delivery/testing/InMemoryDeliveryStores.h"
@@ -109,8 +109,8 @@ TEST(ControlLaneSeenStoreTest, AnIdIsSeenOnceUntilForgotten) {
   EXPECT_TRUE(seen.FirstSight("bob", "c1", 0).value());
 }
 
-// The fingerprint shown is the session key's own, computed by delivery whatever the store keeps (CR024: the store keeps
-// rows, delivery says what they mean); a session without a key has none.
+// The fingerprint shown is the session key's own, computed by delivery whatever the store keeps (the store keeps rows,
+// delivery says what they mean); a session without a key has none.
 TEST(PeerSessionsTest, AFingerprintIsTheKeysWhateverTheStoreKept) {
   PeerSessionRecord record;
   record.psk_fingerprint = "stale";

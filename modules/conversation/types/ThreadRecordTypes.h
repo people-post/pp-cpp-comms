@@ -25,7 +25,7 @@ struct Thread {
   std::vector<std::string> participant_contact_ids;
   std::string peer_identity_kind;
   std::string peer_identity_value;
-  /** Wire group scope when kind=Group (D076). */
+  /** Wire group scope when kind=Group. */
   std::optional<std::string> group_id;
   int64_t updated_at = 0;
   int unread_count = 0;
@@ -49,9 +49,9 @@ inline DirectChatTarget DirectChatTargetOf(const Thread& thread) {
 }
 
 /**
- * `ThreadMessage::generation` of a message that belongs to an on-device app action (the user's command, the
- * question asked back, the template answer, the list to pick from). Shown in the chat, but never part of the
- * history or context sent to a model: it may carry contact remarks (DEV/PLAN-local-app-actions.md).
+ * `ThreadMessage::generation` of a message that belongs to an on-device app action (the user's command, the question
+ * asked back, the template answer, the list to pick from). Shown in the chat, but never part of the history or context
+ * sent to a model: it may carry contact remarks.
  */
 inline constexpr const char* kLocalActionGeneration = "local_action";
 
@@ -60,12 +60,12 @@ inline bool IsLocalActionMessage(const ThreadMessage& message) {
 }
 
 /**
- * `ThreadMessage::generation` of a news item read in an AI conversation (DEV/PLAN-news-inline-digest.md): the request
- * (the item's URL and a fixed sentence), the faithful digest of the article, and the "could not be read" answer. Never
- * shown in the chat (the digest shows in the reader sheet), never a preview, an unread count or the chat's name; they
- * stay in the history sent to the model, so a follow-up knows what was read. A digest brief_AI translated from the
- * article's language (done.translated) is kNewsDigestTranslatedGeneration: the same as a digest everywhere, and the
- * reader says it is an AI translation.
+ * `ThreadMessage::generation` of a news item read in an AI conversation: the request (the item's URL and a fixed
+ * sentence), the faithful digest of the article, and the "could not be read" answer. Never shown in the chat (the
+ * digest shows in the reader sheet), never a preview, an unread count or the chat's name; they stay in the history sent
+ * to the model, so a follow-up knows what was read. A digest the AI translated from the article's language
+ * (done.translated) is kNewsDigestTranslatedGeneration: the same as a digest everywhere, and the reader says it is an
+ * AI translation.
  */
 inline constexpr const char* kNewsRequestGeneration = "news_request";
 inline constexpr const char* kNewsDigestGeneration = "news_digest";

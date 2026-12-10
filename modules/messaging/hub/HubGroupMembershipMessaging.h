@@ -8,9 +8,9 @@
 namespace pp::messaging {
 
 /**
- * The conversation's membership workflows reach messaging's sends and inbox through this (CR029 move 3, step 3b):
- * each call goes to the delivery orchestrator as it did. The hub makes one with each orchestrator and drops it with
- * the workflows, before the orchestrator goes.
+ * The conversation's membership workflows reach messaging's sends and inbox through this: each call goes to the
+ * delivery orchestrator as it did. The hub makes one with each orchestrator and drops it with the workflows, before the
+ * orchestrator goes.
  */
 class HubGroupMembershipMessaging final : public IGroupMembershipMessaging {
 public:

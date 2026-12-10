@@ -12,10 +12,10 @@
 namespace pp::conversation {
 
 /**
- * An invite link this device made (G021), kept to show it again (its text and QR): the roster holds only the secret's
- * hash, so the secret lives here — encrypted at rest under the profile's data key. Answering a join needs only the
- * roster (the hash); a link the roster no longer names is still known here, so its join is refused as revoked or
- * expired rather than unknown.
+ * An invite link this device made, kept to show it again (its text and QR): the roster holds only the secret's hash, so
+ * the secret lives here — encrypted at rest under the profile's data key. Answering a join needs only the roster (the
+ * hash); a link the roster no longer names is still known here, so its join is refused as revoked or expired rather
+ * than unknown.
  */
 struct KeptInviteLink {
   std::string link_id;
@@ -28,7 +28,7 @@ struct KeptInviteLink {
   int64_t created_at = 0;
 };
 
-/** Where a device keeps the invite links it made (CR024: the app's storage keeps them; tests use an in-memory one). */
+/** Where a device keeps the invite links it made (the app's storage keeps them; tests use an in-memory one). */
 class IGroupInviteLinkStore {
 public:
   virtual ~IGroupInviteLinkStore() = default;

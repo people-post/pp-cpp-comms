@@ -1,4 +1,4 @@
-// Whether a relay file of ours is known to be gone (B236: before a message of ours is sent again as itself, messaging's
+// Whether a relay file of ours is known to be gone (before a message of ours is sent again as itself, messaging's
 // SentRelayFileGone checks the link it carries).
 #include "content/RelayFile.h"
 
@@ -26,8 +26,8 @@ RelayFileListResult Files(const std::vector<std::string>& blob_ids) {
   return listed;
 }
 
-// R6: the relay's own `expires_at` decides for a file it lists (the token lasts 7 days / 10 downloads,
-// WIRE_SCHEMAS.md), not our guess from the send time.
+// The relay's own `expires_at` decides for a file it lists (the token lasts 7 days / 10 downloads), not our guess from
+// the send time.
 TEST(RelayFileTest, AListedFileIsGoneOnceItsExpiryHasPassed) {
   RelayFileListResult ours = Files({kBlobId});
   ours.files[0].expires_at = "2001-09-09T01:46:40Z"; // 1'000'000'000'000 ms

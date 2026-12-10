@@ -42,7 +42,7 @@ void InstallTestPsk(InMemoryPeerSessions& psk_store, const Thread& thread) {
 }
 
 TEST(E2eRelayCryptoTest, EncryptDecryptRoundTrip) {
-  const std::filesystem::path data_dir = std::filesystem::temp_directory_path() / "pp_browser_e2e_relay_crypto";
+  const std::filesystem::path data_dir = std::filesystem::temp_directory_path() / "pp_comms_e2e_relay_crypto";
   std::filesystem::remove_all(data_dir);
   InMemoryConversationStore store;
   InMemoryPeerSessions psk_store(store);
@@ -97,7 +97,7 @@ TEST(E2eRelayCryptoTest, EncryptDecryptRoundTrip) {
 }
 
 TEST(E2eRelayCryptoTest, ReceivePipelineDecryptsEncryptedEnvelope) {
-  const std::filesystem::path data_dir = std::filesystem::temp_directory_path() / "pp_browser_e2e_pipeline_crypto";
+  const std::filesystem::path data_dir = std::filesystem::temp_directory_path() / "pp_comms_e2e_pipeline_crypto";
   std::filesystem::remove_all(data_dir);
   InMemoryConversationStore store;
   InMemoryPeerSessions psk_store(store);

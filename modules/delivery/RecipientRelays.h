@@ -16,11 +16,12 @@
 namespace pp::delivery {
 
 /**
- * A recipient's relays, for sending in list order (multi-relay R2): the list of the newest card we keep for its
- * account (KeptRelays, MR002; before any card, the relays it started with: a QR locator's origin, R4), and — when
- * every relay on it said the recipient is not registered there — its newest card fetched: from its devices over the mesh (the card exchange, bounded by kDeviceAskTimeoutMs), then from the
- * directories of our relays and our other directory providers, which keep the card each account registered with. A card is kept only once it verifies
- * against the Account ID (AccountKeyResolver). Refresh blocks: a worker's (the send's).
+ * A recipient's relays, for sending in list order: the list of the newest card we keep for its account (KeptRelays;
+ * before any card, the relays it started with: a QR locator's origin), and — when every relay on it said the recipient
+ * is not registered there — its newest card fetched: from its devices over the mesh (the card exchange, bounded by
+ * kDeviceAskTimeoutMs), then from the directories of our relays and our other directory providers, which keep the card
+ * each account registered with. A card is kept only once it verifies against the Account ID (AccountKeyResolver).
+ * Refresh blocks: a worker's (the send's).
  */
 class RecipientRelays : public Module {
 public:
@@ -56,9 +57,9 @@ public:
    * starting relays, none named); empty: none known.
    */
   std::vector<AccountCardRelay> Of(const std::string& account_id);
-  /** Its relays reached over Amp: its newest card's `amp_relays` (node-relay NR004); none without a card. */
+  /** Its relays reached over Amp: its newest card's `amp_relays`; none without a card. */
   std::vector<AmpRelay> AmpOf(const std::string& account_id);
-  /** How it asks to be delivered to: its newest card's `delivery` (NR009); `first` without one. */
+  /** How it asks to be delivered to: its newest card's `delivery`; `first` without one. */
   DeliveryMode DeliveryOf(const std::string& account_id);
   /** Fetch `account_id`'s newest card and give its relays (blocking, bounded). */
   std::vector<AccountCardRelay> Refresh(const std::string& account_id);

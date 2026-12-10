@@ -25,7 +25,7 @@ class IChatHistoryPeerClient;
 namespace pp::messaging {
 
 /**
- * Messaging's mesh transports on one node's ports ([A020] single entry): chat history and chat blobs (thread-scoped;
+ * Messaging's mesh transports on one node's ports (a single entry): chat history and chat blobs (thread-scoped;
  * the blobs move later with the conversation layer). They open on the node delivery's PeerAccess attached to, by its
  * targets (an account's devices, the address-disclosure gate), as direct chat and the account-card exchange do.
  * Attach after PeerAccess attaches, detach before it detaches (the transports stop serving their ports).

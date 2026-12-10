@@ -62,8 +62,8 @@ void KnownPeople::Open(ContactsStore& contacts, AccountKeyResolver& keys, const 
   contact_profile_refresh_ = std::make_unique<ContactProfileRefresh>(contacts, relays_.Directory());
   contact_refresh_ = std::make_unique<ContactRefreshWorkflow>(contacts, keys, *contact_cards_);
   contact_refresh_->SetOurRelays(CardDirectories());
-  // The page's *identity doesn't match* (MR007, MR008): our pins disagree with the card's relay id, or a send found
-  // the audience refused.
+  // The page's *identity doesn't match*: our pins disagree with the card's relay id, or a send found the audience
+  // refused.
   contact_refresh_->SetIdentityMismatch(
       [this](const std::string& account_id, const std::string& origin, const RelayId& relay_id) {
         const auto pins = relays_.Pins();
@@ -83,7 +83,7 @@ void KnownPeople::Close() {
 }
 
 void KnownPeople::WireCardReaders() {
-  // A directory lookup's card is the account's word on its relays and price (multi-relay R2): kept once it verifies.
+  // A directory lookup's card is the account's word on its relays and price: kept once it verifies.
   // Not ours: our own card is OwnCards'.
   relays_.Clients().DirectoryCards().Set([this](const std::string& account_id, const Object& card) {
     IdentityStore* const store = ports_.identity ? ports_.identity() : nullptr;

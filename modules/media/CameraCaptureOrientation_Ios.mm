@@ -138,10 +138,9 @@ CameraCaptureTransform ResolveCameraCaptureTransform(SDL_CameraID camera_id, int
   t.encode_width = 360;
   t.encode_height = 640;
 
-  // AVFoundation does not expose Android-style SENSOR_ORIENTATION and SDL CoreMedia leaves the
-  // connection's videoOrientation unset, so we rotate buffers ourselves. Unlike Android (front
-  // sensor 270°), both iPhone cameras need 90° CW in portrait — using 270° for the front camera
-  // turned every iPhone selfie stream upside down (B51).
+  // AVFoundation does not expose Android-style SENSOR_ORIENTATION and SDL CoreMedia leaves the connection's
+  // videoOrientation unset, so we rotate buffers ourselves. Unlike Android (front sensor 270°), both iPhone cameras
+  // need 90° CW in portrait — using 270° for the front camera turned every iPhone selfie stream upside down.
   const SDL_CameraPosition pos = SDL_GetCameraPosition(camera_id);
   const bool front = (pos != SDL_CAMERA_POSITION_BACK_FACING);
   t.front_facing = front;

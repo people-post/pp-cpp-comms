@@ -1,4 +1,4 @@
-// G018 wired (o2): the one apply path (the held statement plus the held changes → the roster store), how a received
+// The changes wired: the one apply path (the held statement plus the held changes → the roster store), how a received
 // change is held, the producers' drafts (leave, removal), the owner's fold, the change floor, the state a group copy
 // carries and the catch-up it starts, and the member check reply carrying the changes the asker lacks.
 #include "conversation/GroupRosterSync.h"
@@ -118,7 +118,7 @@ TEST_F(GroupChangesWiredTest, TheRosterIsTheStatementPlusTheChangesHeld) {
   EXPECT_EQ(received.held, grs::ChangeHeld::Proved);
   EXPECT_EQ(Members(), Sorted({alice.Id(), bob.Id(), carol.Id(), dave.Id(), erin.Id()}));
   const GroupRosterMember erin_row = roster_->FindMember(kGroupId, erin.Id()).value().value();
-  EXPECT_EQ(erin_row.added_by, carol.Id()) << "who brought whom, in the store (G019)";
+  EXPECT_EQ(erin_row.added_by, carol.Id()) << "who brought whom, in the store";
   EXPECT_EQ(erin_row.joined_at, add.at);
   EXPECT_EQ(erin_row.role, MemberRole::Member);
   EXPECT_EQ(received.applied.joined, std::vector<std::string>{erin.Id()});
@@ -207,7 +207,7 @@ TEST_F(GroupChangesWiredTest, AChangeFromSomeoneRemovedDoesNotCount) {
 TEST_F(GroupChangesWiredTest, AnAdminsRemovalCountsAndAMembersDoesNot) {
   Seed(*roster_, Statement());
   const grs::ChangeReceived by_member = Receive(dave.Remove(carol.Id()));
-  EXPECT_TRUE(roster_->IsMember(kGroupId, carol.Id()).value()) << "a member removes no one (G017)";
+  EXPECT_TRUE(roster_->IsMember(kGroupId, carol.Id()).value()) << "a member removes no one";
   EXPECT_TRUE(by_member.applied.newly_applied.empty());
 
   const GroupChange by_admin = bob.Remove(carol.Id());
@@ -225,7 +225,7 @@ TEST_F(GroupChangesWiredTest, AnOwnersLeaveDoesNotCount) {
   Seed(*roster_, Statement());
   GroupChange draft = alice.Draft(GroupChangeKind::Leave);
   const grs::ChangeReceived received = Receive(alice.Signed(draft));
-  EXPECT_TRUE(roster_->IsMember(kGroupId, alice.Id()).value()) << "the owner transfers or dissolves (G009, G016)";
+  EXPECT_TRUE(roster_->IsMember(kGroupId, alice.Id()).value()) << "the owner transfers or dissolves";
   EXPECT_TRUE(received.applied.newly_applied.empty());
 }
 
@@ -271,7 +271,7 @@ TEST_F(GroupChangesWiredTest, ARemovalIsDraftedOnlyWhereTheRosterAllowsIt) {
       << "the owner removes an admin";
 }
 
-// ---- The owner's fold (G018 item 4) ----
+// ---- The owner's fold ----
 
 TEST_F(GroupChangesWiredTest, TheOwnerFoldsWhatItHoldsAndMembersDropWhatWasFolded) {
   Seed(*roster_, Statement()); // the owner's device
@@ -343,7 +343,7 @@ TEST_F(GroupChangesWiredTest, AChangeBelowTheFloorIsDroppedAsTooOld) {
   EXPECT_FALSE(roster_->IsMember(kGroupId, erin.Id()).value());
 }
 
-// ---- Keeping members in step (G018 item 5) ----
+// ---- Keeping members in step ----
 
 TEST_F(GroupChangesWiredTest, ACopySaysWhichRosterItsSenderHolds) {
   Seed(*roster_, Statement());
@@ -471,7 +471,7 @@ TEST_F(GroupChangesWiredTest, AppliedChangesReadAsTheGroupsMembershipLines) {
   EXPECT_EQ(removed->member_identity, dave.Id());
   EXPECT_EQ(removed->removed_by, bob.Id());
   EXPECT_EQ(lines[1].sender_contact_id, bob.Id());
-  // G017: a member's rename reads as "Carol renamed the group …", from its signer.
+  // A member's rename reads as "Carol renamed the group …", from its signer.
   auto renamed = GroupMembershipCodec::DecodeGroupRenamedFromMessage(lines[2]);
   ASSERT_TRUE(renamed);
   EXPECT_EQ(renamed->title, "Bikers");

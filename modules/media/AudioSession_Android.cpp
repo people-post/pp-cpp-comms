@@ -259,9 +259,9 @@ int CaptureReopenSettleDelayMs() {
 }
 
 void ApplyCaptureAudioHints() {
-  // Stock SDL 3.4.16 (B35): "Communications" role → AAUDIO_USAGE_VOICE_COMMUNICATION; input
-  // preset 7 = VOICE_COMMUNICATION engages the OEM AEC/NS. Speaker-only tablets keep MEDIA
-  // usage (paired with MODE_NORMAL in the host's call mode; IN_COMMUNICATION+MEDIA is whisper-quiet).
+  // Stock SDL 3.4.16: "Communications" role → AAUDIO_USAGE_VOICE_COMMUNICATION; input preset 7 = VOICE_COMMUNICATION
+  // engages the OEM AEC/NS. Speaker-only tablets keep MEDIA usage (paired with MODE_NORMAL in the host's call mode;
+  // IN_COMMUNICATION+MEDIA is whisper-quiet).
   const bool communications = SupportsSpeakerToggle();
   SessionLog().info << "AudioSession capture hints " << (communications ? "communications (preset 7)" : "media")
                     << " earpiece_known=" << (g_has_earpiece.load() >= 0 ? 1 : 0);

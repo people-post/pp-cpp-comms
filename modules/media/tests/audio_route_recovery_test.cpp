@@ -22,9 +22,9 @@ namespace {
 
 using namespace std::chrono_literals;
 
-// Android's mic around a speaker tap (DEV/PLAN-android-mic-dies-after-speaker.md). The fake models what SDL does on
-// the phone: an OS route change while a recording stream is open disconnects it, and from then on every mic open
-// "succeeds" but delivers nothing (SDL's dead default recording device) until the audio stack is rebuilt.
+// Android's mic around a speaker tap. The fake models what SDL does on the phone: an OS route change while a recording
+// stream is open disconnects it, and from then on every mic open "succeeds" but delivers nothing (SDL's dead default
+// recording device) until the audio stack is rebuilt.
 
 bool WaitFor(const std::function<bool()>& done, std::chrono::milliseconds budget = 3s) {
   const auto deadline = std::chrono::steady_clock::now() + budget;

@@ -1,5 +1,5 @@
-// Editing a sent message (DEV/PLAN-message-edit.md): who may edit which message, until when; how an edit is judged
-// where it arrives; what an applied edit leaves in the row.
+// Editing a sent message: who may edit which message, until when; how an edit is judged where it arrives; what an
+// applied edit leaves in the row.
 #include "messaging/EditMessage.h"
 
 #include "delivery/ChatPayloadCodec.h"

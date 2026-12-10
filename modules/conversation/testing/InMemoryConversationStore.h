@@ -2,8 +2,9 @@
 
 // The conversation's store in memory — the threads (IThreadStore, and so delivery's IMessageRows and IChatTargets) and
 // the peer sessions (delivery's IPeerSessionStore) over shared rows — for tests of capabilities that keep records
-// through these ports (CR024) instead of the app's SQLite storage. Never linked into the app or pp-node. Delivery's
-// own stores in memory (the sessions alone, the rows, seen ids, grants) are lib/delivery/testing/InMemoryDeliveryStores.h.
+// through these ports instead of the app's SQLite storage. Never linked into an app or a serving node.
+// Delivery's own stores in memory (the sessions alone, the rows, seen ids, grants) are
+// lib/delivery/testing/InMemoryDeliveryStores.h.
 //
 // It follows the SQLite stores where callers see the difference: a direct thread and the account-level session
 // with its peer are one row, so they share the session epoch (a session saved first gets its thread later); a

@@ -1,6 +1,6 @@
-// "Send run logs" (DEV/PLAN-send-run-logs.md, step 1): the words a person types must not reach the log. Each case
-// puts a unique sentinel into one input path that this target can drive (message text, a contact's name, a group's
-// name, an attachment's file name), with every logger at the lowest level, and finds it in no line written.
+// "Send run logs": the words a person types must not reach the log. Each case puts a unique sentinel into one input
+// path that this target can drive (message text, a contact's name, a group's name, an attachment's file name), with
+// every logger at the lowest level, and finds it in no line written.
 // The paths this target cannot drive (the relay send itself, Amp / mesh) rest on the audit and the pre-filter.
 //
 // Run only these: --gtest_filter='RunLogSentinel*' (the rest of this binary opens the microphone and camera).

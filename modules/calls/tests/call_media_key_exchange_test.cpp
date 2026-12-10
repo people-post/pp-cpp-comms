@@ -56,7 +56,7 @@ protected:
   std::unique_ptr<CallMediaKeyExchange> exchange_;
 };
 
-/** A CallMediaKey for `epoch`: the key itself (M024). */
+/** A CallMediaKey for `epoch`: the key itself. */
 std::string MediaKeyDetail(const char* call, uint32_t epoch, const ByteVector& key) {
   CallMediaKeyDetail detail;
   detail.call_id = call;
@@ -66,8 +66,8 @@ std::string MediaKeyDetail(const char* call, uint32_t epoch, const ByteVector& k
   return CallControlCodec::EncodeMediaKey(detail).value();
 }
 
-// M024: the key itself rides the lane copy sealed for this device; it is taken and stored. Moving the call to its
-// epoch is the workflow's (the rows' one writer, #381): the exchange only says which key it took.
+// The key itself rides the lane copy sealed for this device; it is taken and stored. Moving the call to its epoch is
+// the workflow's (the rows' one writer): the exchange only says which key it took.
 TEST_F(CallMediaKeyExchangeTest, TheKeyItselfIsTaken) {
   auto taken = exchange_->HandleInbound(MediaKeyDetail(kCall, 2, Bytes(0x77)), "account:caller");
   ASSERT_TRUE(taken);
@@ -91,7 +91,7 @@ TEST_F(CallMediaKeyExchangeTest, AMessageWithNoKeyIsNotTaken) {
   EXPECT_FALSE(keys_->LoadEpochKey(kCall, 2).value());
 }
 
-// A key of the wrong size is refused, not stored, and the call stays on the epoch it has a key for (#381).
+// A key of the wrong size is refused, not stored, and the call stays on the epoch it has a key for.
 TEST_F(CallMediaKeyExchangeTest, AMalformedKeyIsNotTaken) {
   auto taken = exchange_->HandleInbound(MediaKeyDetail(kCall, 2, Bytes(0x10, 16)), "account:caller");
   ASSERT_TRUE(taken);

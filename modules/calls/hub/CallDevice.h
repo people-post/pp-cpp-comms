@@ -98,7 +98,7 @@ public:
   /** An event a part reported, back from the calls owner's queue. */
   void Handle(SessionEvent& event);
   void SetOnRingChanged(RingChangedFn callback);
-  /** Second listener — mesh (N025 listen) must not overwrite UI chrome refresh. */
+  /** Second listener — the mesh's mobile listen must not overwrite UI chrome refresh. */
   void SetOnRingChangedMesh(RingChangedFn callback);
   /** Runs after anything that can change what the device shows (phase, Status, the shown call). */
   void SetOnCallStateChanged(std::function<void()> fn) { on_call_state_changed_ = std::move(fn); }
@@ -107,7 +107,7 @@ public:
   /** The glue, for a harness that adjusts one of it after the build. */
   CallMeshGlue& MeshGlue() { return mesh_; }
   void SetMediaRelayDeps(MediaRelayDeps deps);
-  /** Optional P001 initiation billing (outbound dial gate + inbound offer check). */
+  /** Optional initiation billing (outbound dial gate + inbound offer check). */
   void SetInitiationBillingStore(IInitiationBillingBook* store);
   /** Hub teardown: drop queued follow-ups (a roster fan-out) before the store and delivery go. */
   void DropFollowUps();
@@ -298,7 +298,7 @@ private:
   CallControlClient control_;
   /** The call's media keys between the peers (after control_, which carries them). */
   CallMediaKeyExchange key_exchange_;
-  /** P001 initiation pricing the workflow applies on invite / accept. */
+  /** Initiation pricing the workflow applies on invite / accept. */
   CallInitiationBilling billing_;
   /** Reach signals over call-control (after control_, their carrier). */
   CallReachSignals reach_signals_;

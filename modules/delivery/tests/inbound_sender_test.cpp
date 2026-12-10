@@ -1,5 +1,5 @@
-// A received envelope's sender check (M021): signed by a device its account card lists — the kept card, or a newer
-// one riding the envelope — and the card hooks it calls on the way. The receive pipeline's tests cover it in place.
+// A received envelope's sender check: signed by a device its account card lists — the kept card, or a newer one riding
+// the envelope — and the card hooks it calls on the way. The receive pipeline's tests cover it in place.
 #include "delivery/InboundSender.h"
 
 #include "delivery/EnvelopeSigner.h"

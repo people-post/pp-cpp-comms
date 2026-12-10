@@ -66,7 +66,7 @@ Roe<RelayDeleteResult> MockRelayClient::AckInbox(const std::string& /*requester_
   if (cursor.empty()) {
     return result;
   }
-  // Soft-ack (M013): validate cursor shape only; do not erase shared mock mailbox.
+  // Soft-ack: validate cursor shape only; do not erase shared mock mailbox.
   try {
     (void)std::stoull(cursor);
   } catch (...) {

@@ -22,7 +22,7 @@ namespace {
 
 using namespace std::chrono_literals;
 
-// B231: a route change belongs to its call; the next one starts with none on record.
+// A route change belongs to its call; the next one starts with none on record.
 TEST(AudioSessionInterruptionTest, ClearingTheRouteChangeAtACallsEndForgetsIt) {
   AudioSession::ClearRouteChange();
   EXPECT_EQ(AudioSession::LastRouteChangeMs(), 0);
@@ -242,7 +242,7 @@ private:
 };
 
 // A reopen asked for while the OS has the session (a route change starved the capture just as a phone call took the
-// session) opens nothing — every open would fail and drop what is held (B178) — and runs once the interruption ends.
+// session) opens nothing — every open would fail and drop what is held — and runs once the interruption ends.
 TEST(AudioSessionInterruptionTest, AReopenAskedWhileTheOsHasTheSessionWaitsForItsEnd) {
   AudioSession::ClearInterruption();
   std::atomic<int> opens{0};
@@ -298,9 +298,9 @@ private:
   std::vector<int> failing_;
 };
 
-// A call on voice processing (echo cancellation) whose reopen fell back to separate devices — the pair would not
-// open just then — tries the pair again when the OS gives the session back; before, it stayed on the separate
-// devices (and their echo) for the rest of the call (B178). An ordinary reopen keeps the devices it has.
+// A call on voice processing (echo cancellation) whose reopen fell back to separate devices — the pair would not open
+// just then — tries the pair again when the OS gives the session back; before, it stayed on the separate devices (and
+// their echo) for the rest of the call. An ordinary reopen keeps the devices it has.
 TEST(AudioSessionInterruptionTest, TheSessionComingBackTriesVoiceProcessingAgain) {
   AudioSession::ClearInterruption();
   std::atomic<int> voice_opens{0};

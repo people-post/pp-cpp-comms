@@ -1,13 +1,13 @@
 # Audio resilience — phases
 
-<!-- Moved from pp-dude's projects/audio-resilience/PHASES.md with the comms modules (capability-repos CR030), 2026-12-06; earlier history is pp-dude's. -->
+<!-- Moved here from the app's repo with the comms modules, 2026-12-06; earlier history is there. -->
 
 Ordering and checkboxes only. **Status:** [CURRENT_STATE.md](CURRENT_STATE.md). **Spec:** [DESIGN.md](DESIGN.md).
 
 ```
 ar0 (docs) ── ar1 (hearing + invariants) ──┬── ar2 (fault matrix, gtest) ──┐
                                             └── ar3 (AudioSession split + emulator) ── ar4 (lab OS events) ── ar5 (random sequences)
-ar2 + ar3 ── ar7 (the call reconciles its devices, AR006; with B233 step 2)
+ar2 + ar3 ── ar7 (the call reconciles its devices, AR006; when the app's audio-path freeze lifts)
 ar6 (device check list) runs alongside from ar1; promotion to docs/ at the end of each phase
 ```
 
@@ -24,8 +24,8 @@ ar2 and ar3 can run in parallel once ar1 is in. ar3 is the delicate phase (AR004
 
 ## ar1 — Hearing check and the invariants (B1, B2)
 
-- [ ] Synthetic tone mic endpoint (a frequency per user) as a backend for gtests; `pp-app-probe --synthetic-audio`
-- [ ] Heard read-out per remote stream (level, tone present, since) in `MediaEngineHealth` and the probe's `state`; no audio content leaves the process (DIAGNOSTICS.md)
+- [ ] Synthetic tone mic endpoint (a frequency per user) as a backend for gtests; an app probe's `--synthetic-audio`
+- [ ] Heard read-out per remote stream (level, tone present, since) in `MediaEngineHealth` and the probe's `state`; no audio content leaves the process
 - [ ] Fix I1 / I2 times from what the code can promise; write them in DESIGN
 - [ ] Cross-call ledger read-out (`AudioSession`, arbiter, engine retirements) for tests; probe `audio_state`
 - [ ] gtest helpers: `ExpectHears(a, b, within)`, `ExpectCleanSlate()`, `ExpectNoHostageDevices(within)`
@@ -39,9 +39,9 @@ ar2 and ar3 can run in parallel once ar1 is in. ar3 is the delicate phase (AR004
 
 - [ ] Scriptable fault backend: per kind (mic, speaker, voice pair) × operation (open, read, write, close) × behaviour (fail, hang until let go, silence, slow) × from step
 - [ ] Matrix D6 × M3–M7 × {separate devices, voice pair}, each against I3, I4, I5
-- [ ] The mic gap (DESIGN § Findings): a second mic session starts between a failed voice-pair attempt and the plain mic lease; the session that started first keeps the mic. Decide its fix with B233 step 2
-- [ ] The set-once cases (DESIGN § Findings, 2026-12-01): the Android route bookkeeping, a mic feeding silence, a ringtone over a call rewriting the iOS session, the override after a route change, a dropped speaker tap, the return to the app. Each a case against I1 / I2; decide their fix with B233 step 2
-- [ ] Bring in `media_engine_redial_test` (I4: an ended call's stuck thread) and decide fix 1 (`LetGo`, draft [#680](https://github.com/people-post/pp-dude/pull/680)) with the matrix's results in hand
+- [ ] The mic gap (DESIGN § Findings): a second mic session starts between a failed voice-pair attempt and the plain mic lease; the session that started first keeps the mic. Decide its fix as the audio-path freeze lifts
+- [ ] The set-once cases (DESIGN § Findings, 2026-12-01): the Android route bookkeeping, a mic feeding silence, a ringtone over a call rewriting the iOS session, the override after a route change, a dropped speaker tap, the return to the app. Each a case against I1 / I2; decide their fix as the audio-path freeze lifts
+- [ ] Bring in `media_engine_redial_test` (I4: an ended call's stuck thread) and decide fix 1 (`LetGo`, a draft in the app) with the matrix's results in hand
 - [ ] Each red case: a finding row in DESIGN, then its fix in the owning project
 
 **Exit:** the matrix runs in CI; every case is green or a recorded finding.
@@ -62,7 +62,7 @@ ar2 and ar3 can run in parallel once ar1 is in. ar3 is the delicate phase (AR004
 
 - [ ] Probe commands: `other_app_audio`, `os_call`, `siri`, `route`, `media_reset`, `suspend` / `resume` (SIGSTOP / SIGCONT), `revoke_mic`, `audio_state`
 - [ ] Scenarios: one per disruption × the moments that matter (start with D1 × M3, D1 + D5 × M3 → M7 — the 2026-11-19 sequence — and D2 without "ended")
-- [ ] Tags (`audio`) in `app_lab_select.py`; the path → tag table covers `lib/media`, `AudioSession*`, `CallSystemUi*`
+- [ ] Tags (`audio`) in the app lab's scenario selection; its path → tag table covers media, `AudioSession*`, `CallSystemUi*`
 
 **Exit:** the 2026-11-19 sequence runs as a lab scenario with its invariants checked.
 
@@ -77,7 +77,7 @@ ar2 and ar3 can run in parallel once ar1 is in. ar3 is the delicate phase (AR004
 
 ## ar7 — The call reconciles its devices (AR006)
 
-Needs ar2's fault backend and ar3's emulator to test it; lands with B233 step 2 (it changes how devices are opened and configured).
+Needs ar2's fault backend and ar3's emulator to test it; lands when the audio-path freeze lifts (it changes how devices are opened and configured).
 
 - [ ] Wanted vs observed per call (DESIGN § Device reconciliation): the mic's signal (exact-zero frames), the OS's route and session settings read back (iOS; Android through the host, with an `AudioDeviceCallback`)
 - [ ] The reconcile step on the call's tick and on every OS notice; paused during an interruption or a route change in flight
@@ -94,6 +94,6 @@ Needs ar2's fault backend and ar3's emulator to test it; lands with B233 step 2 
 
 ## Promotion
 
-- [ ] TESTING.md / TEST_STRATEGY.md: the audio invariants and where each is checked; the hearing check as the proof of "audio works"
+- [ ] The app's testing docs: the audio invariants and where each is checked; the hearing check as the proof of "audio works"
 - [ ] CALLS.md: the invariants the call's audio promises (I1–I5), once they hold
 - [ ] Mark AR decisions superseded by the docs they land in

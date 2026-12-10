@@ -1,7 +1,7 @@
-// Editing a sent message (DEV/PLAN-message-edit.md) through the receive pipeline on the paths the private-chat cases in
+// Editing a sent message through the receive pipeline on the paths the private-chat cases in
 // messaging_cross_cutting_test.cpp do not take: a group, our own other devices (sent_copy on the control lane), the
-// public channel, and a resent edit. Every envelope is built and sealed by the product's own send code (OutboundMessage,
-// GroupE2ePayloadCodec, BuildControlLaneEnvelope, sent_copy) and read by a real RelayReceivePipeline.
+// public channel, and a resent edit. Every envelope is built and sealed by the product's own send code
+// (OutboundMessage, GroupE2ePayloadCodec, BuildControlLaneEnvelope, sent_copy) and read by a real RelayReceivePipeline.
 #include "delivery/AutoKeyEstablishment.h"
 #include "delivery/ChatPayloadCodec.h"
 #include "delivery/ControlLaneEnvelope.h"
@@ -519,8 +519,8 @@ TEST_F(SentCopyEditPipelineTest, ACopyNeverReachesAPrivateChat) {
   EXPECT_EQ(phone_->RowsHolding(secure.id, "copied words"), 0u);
 }
 
-// T1 (release-compatibility): our other device runs a newer app; its message of a type this one does not know is
-// filed as "update to view", stored as it came — before, the store refused it and the copy was lost.
+// Our other device runs a newer app; its message of a type this one does not know is filed as "update to view", stored
+// as it came — before, the store refused it and the copy was lost.
 TEST_F(SentCopyEditPipelineTest, OurOtherDevicesMessageOfANewerTypeIsFiledAsUpdateToView) {
   std::ostringstream oss;
   {

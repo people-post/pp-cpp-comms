@@ -21,9 +21,9 @@
 namespace pp::account {
 
 /**
- * Contacts passed hand to hand (docs/contracts/ACCOUNT_CARD.md, contact_card sub_version 2): the card a
- * contact is shared with — its account's newest signed card, else its key card — and what a received
- * one adds once it checks out: the account's keys and a contact. No directory involved.
+ * Contacts passed hand to hand (contact_card sub_version 2): the card a contact is shared with — its account's newest
+ * signed card, else its key card — and what a received one adds once it checks out: the account's keys and a contact.
+ * No directory involved.
  */
 class ContactCardExchange : public Module {
 public:
@@ -70,20 +70,20 @@ public:
     bool keys_known = false;
   };
   /**
-   * Adds the person a locator names (QR code, invite line): the contact (its listed devices as endpoint
-   * rows, the locator's relay origin as its relay list until a card is kept — one not on a public host only where
-   * SetLocalRelaysAllowed allows it), then the account's card — from a
-   * listed device over Amp, else the card the locator's relay keeps for it (multi-relay R4), else the directory
-   * when one is configured. Without keys yet the contact still stands; the person's first message brings them.
-   * `done` once, on a worker or I/O thread. `stored`, when given, once on the calling thread as soon as the contact is
-   * in the address book, before its card is asked for (the card can take many seconds; the person is there already).
+   * Adds the person a locator names (QR code, invite line): the contact (its listed devices as endpoint rows, the
+   * locator's relay origin as its relay list until a card is kept — one not on a public host only where
+   * SetLocalRelaysAllowed allows it), then the account's card — from a listed device over Amp, else the card the
+   * locator's relay keeps for it, else the directory when one is configured. Without keys yet the contact still stands;
+   * the person's first message brings them. `done` once, on a worker or I/O thread. `stored`, when given, once on the
+   * calling thread as soon as the contact is in the address book, before its card is asked for (the card can take many
+   * seconds; the person is there already).
    */
   void AddFromLocator(const ContactLocator& locator, std::function<void(Roe<LocatorAdded>)> done,
                       std::function<void(const Contact&)> stored = {});
   /**
-   * A contact whose account's card is still unknown (an add whose devices were out of reach, #409): asks
-   * for it again the same way — its devices, its locator's relay, then the directory — at most once per
-   * kRefetchAfterMs per account. `done(true)` once a card is kept; nothing is asked (and `done(false)`) when one already is.
+   * A contact whose account's card is still unknown (an add whose devices were out of reach): asks for it again the
+   * same way — its devices, its locator's relay, then the directory — at most once per kRefetchAfterMs per account.
+   * `done(true)` once a card is kept; nothing is asked (and `done(false)`) when one already is.
    */
   void RefreshIfMissing(const Contact& contact, std::function<void(bool kept)> done);
   static constexpr int64_t kRefetchAfterMs = 30 * 1000;

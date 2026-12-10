@@ -21,11 +21,10 @@
 namespace pp::messaging {
 
 /**
- * One copy of a group message (G010/G011): a pairwise e2e_public message, numbered in the pair — the
- * pair's session epoch and this sender's own seq for the group in that pair. The pair is a device pair
- * (M021: `target_key.peer_device` is one of the member's devices), or the member's account when we know
- * no device of theirs yet (an account copy). A copy is only ever read in its pair, so numbering per pair
- * is all a receiver needs; a lost counter is the pair's restart (D014).
+ * One copy of a group message: a pairwise e2e_public message, numbered in the pair — the pair's session epoch and this
+ * sender's own seq for the group in that pair. The pair is a device pair (`target_key.peer_device` is one of the
+ * member's devices), or the member's account when we know no device of theirs yet (an account copy). A copy is only
+ * ever read in its pair, so numbering per pair is all a receiver needs; a lost counter is the pair's restart.
  */
 struct GroupMemberTarget {
   std::string member_identity;
@@ -55,10 +54,10 @@ struct GroupEncryptResult {
   std::vector<std::string> failed_member_identities;
 };
 
-/** D095 — N ciphertexts per group message using pairwise e2e_public keys. */
+/** N ciphertexts per group message using pairwise e2e_public keys. */
 class GroupE2ePayloadCodec {
 public:
-  /** The pair's session key with `member_identity` — with one of its devices, or its account (M021). */
+  /** The pair's session key with `member_identity` — with one of its devices, or its account. */
   static PeerSessionKey PairTargetKey(const std::string& member_identity, const std::string& member_device = {});
   static Roe<GroupEncryptResult> EncryptForMembers(
       const std::string& text, const std::string& group_id, const std::string& sender_contact_id,
@@ -80,9 +79,9 @@ public:
   static bool IsGroupEnvelope(const RelayEnvelope& envelope);
 
   /**
-   * A group copy's AEAD plaintext (G018 items 5 and 7): `group_copy_version` u8 = 2, `group_id` LenUtf8,
-   * `statement_epoch` u64 BE, `changes_hash` LenUtf8, the message's ChatPayload LenBytes, nothing after. The relay
-   * sees no group id; the AEAD binds the copy to the group it names.
+   * A group copy's AEAD plaintext: `group_copy_version` u8 = 2, `group_id` LenUtf8, `statement_epoch` u64 BE,
+   * `changes_hash` LenUtf8, the message's ChatPayload LenBytes, nothing after. The relay sees no group id; the AEAD
+   * binds the copy to the group it names.
    */
   static Roe<std::vector<uint8_t>> EncodeCopyPlaintext(const std::string& group_id,
                                                        const std::vector<uint8_t>& chat_payload,

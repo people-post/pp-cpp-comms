@@ -26,7 +26,7 @@ struct SendRelayOptions {
   /**
    * Route outbound send onto Critical workers (time-critical signaling: call control, charge_required).
    * Avoids Accept/MediaKey sitting behind PollInbox. Transport is still Amp-first when dialable,
-   * then the Brief relay, to the peer's Account ID.
+   * then the relay, to the peer's Account ID.
    */
   bool critical_lane = false;
   /**
@@ -36,13 +36,13 @@ struct SendRelayOptions {
    */
   std::optional<bool> wake;
   /**
-   * When set, attach this `key_init_b64` and encrypt with the **current** stored PSK
-   * (E027 `psk_rotate`, or call AutoKey pre-warm before the first CallInvite send).
+   * When set, attach this `key_init_b64` and encrypt with the **current** stored PSK (`psk_rotate`, or call AutoKey
+   * pre-warm before the first CallInvite send).
    */
   std::optional<std::string> key_init_b64;
   /**
    * The message's id and send time, when the caller fixed them before the send: an edit is stamped when the user taps
-   * Send (its receivers judge that time), and a re-sent edit keeps its first time (DEV/PLAN-message-edit.md).
+   * Send (its receivers judge that time), and a re-sent edit keeps its first time.
    */
   std::optional<std::string> message_id;
   std::optional<int64_t> timestamp_ms;

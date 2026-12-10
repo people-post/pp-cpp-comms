@@ -91,11 +91,11 @@ public:
   /** `expected_account_id`: the account the network half ran for; another one stored now is refused. */
   Roe<LocalIdentity> PersistRegistrationRenewal(const RegistrationResult& result,
                                                 const std::string& expected_account_id);
-  /** Blocking (HTTP): binds this device's push tokens. Called off the UI thread (gui MessagingReadyTasks). */
+  /** Blocking (HTTP): binds this device's push tokens. Called off the UI thread (the app's ready tasks). */
   Roe<void> SyncPushDevices();
   /** Whether the saved backend differs from the running one: push is unbound from the running backend meanwhile. */
   void SetBackendSwitchPending(bool pending);
-  /** Linking a device (M027; ConversationsHub::BeginLinkOffer and the rest): the new device's offer, kept in memory. */
+  /** Linking a device (ConversationsHub::BeginLinkOffer and the rest): the new device's offer, kept in memory. */
   Roe<LinkOffer::Shown> BeginLinkOffer();
   void ForgetLinkOffer();
   /** Main device: the 4 digits of a new device's offer, scanned or pasted. */
@@ -103,20 +103,20 @@ public:
   /** Main device, after the digits matched: the sealed reply's bytes (its QR code; LinkPayloadText for the text). */
   Roe<ByteVector> SealLinkReply(const std::string& scanned_or_pasted);
   /**
-   * The account's recovery phrase (multi-device M023 §2), once `pin` proves to be this profile's PIN; nullopt when the
-   * account has no recovery seed (minted before M023). A wrong PIN is a Pin-category error.
+   * The account's recovery phrase, once `pin` proves to be this profile's PIN; nullopt when the account has no recovery
+   * seed (minted before recovery phrases). A wrong PIN is a Pin-category error.
    */
   Roe<std::optional<SecretText>> RecoveryPhrase(const SecretText& pin);
   /** Whether the account has a recovery phrase to show (needs the vault unlocked; false otherwise). */
   bool HasRecoveryPhrase();
   /** New device: the main device's reply, scanned or pasted; the account comes here (ConversationsHub::ImportLinkReply). */
   Roe<void> ImportLinkDevice(const std::string& reply_scanned_or_pasted, const SecretText& pin);
-  /** Fresh install: the account back from its recovery phrase (M023; ConversationsHub::RestoreFromRecoveryPhrase). */
+  /** Fresh install: the account back from its recovery phrase (ConversationsHub::RestoreFromRecoveryPhrase). */
   Roe<void> RestoreFromRecoveryPhrase(const SecretText& phrase, const SecretText& pin,
                                       const std::vector<std::string>& saved_copies = {});
-  /** The account's state sealed as an exported locker file's text (M023 §6 amendment; the user keeps it). */
+  /** The account's state sealed as an exported locker file's text (the user keeps it). */
   Roe<std::string> ExportAccountCopy();
-  /** The account's devices (M021 d4): the newest list, its first the main device; whether this one is signed out. */
+  /** The account's devices: the newest list, its first the main device; whether this one is signed out. */
   Roe<OwnDeviceList> OwnDevices();
   /** The account's device names (locker `device_names`), unfiltered: show only those on OwnDevices(). */
   std::vector<DeviceNameEntry> OwnDeviceNames();
@@ -132,15 +132,15 @@ public:
   void SetOnOwnDevicesChanged(std::function<void()> callback);
   /** The same change, to the Chats page's removed-device notice (ConversationsHub::SetDeviceRemovedWatch). */
   void SetDeviceRemovedWatch(std::function<void()> callback);
-  /** Me → My relays (multi-relay R3): ours with their state; the changes block (call on a worker). */
+  /** Me → My relays: ours with their state; the changes block (call on a worker). */
   Roe<OurRelaysStatus> OurRelays();
-  /** Adds the relay a relay link names (MR008: `https://host#<PeerId>`). */
+  /** Adds the relay a relay link names (`https://host#<PeerId>`). */
   Roe<void> AddOurRelay(const std::string& typed);
   Roe<void> RemoveOurRelay(const std::string& origin);
   Roe<void> MakeOurRelayPreferred(const std::string& origin);
   /**
-   * Me → My relays, its node relays (node-relay NR4; ConversationsHub's, which says more): ours and friends' we were
-   * invited to, the delivery choice, our invites and others' to us. A change to any of them is an our-relays change
+   * Me → My relays, its node relays (ConversationsHub's, which says more): ours and friends' we were invited to, the
+   * delivery choice, our invites and others' to us. A change to any of them is an our-relays change
    * (SetOnOurRelaysChanged). The calls block: a worker.
    */
   std::vector<NodeRelayStatus> NodeRelays();
@@ -198,8 +198,8 @@ public:
   /** Send again the edit of our message that did not go out (ConversationsHub::ResendEdit). */
   Roe<ThreadMessage> ResendEdit(const std::string& thread_id, const std::string& message_id);
   /**
-   * B236: whether the 1:1 chat `thread_id` is held — the recipient has not added us and a refused message of ours is
-   * still queued — so nothing more is sent for now (MeshDeliveryOrchestrator::ChatSendHeld). Blocking (the store).
+   * Whether the 1:1 chat `thread_id` is held — the recipient has not added us and a refused message of ours is still
+   * queued — so nothing more is sent for now (MeshDeliveryOrchestrator::ChatSendHeld). Blocking (the store).
    */
   bool ChatSendHeld(const std::string& thread_id);
   /** Send our failed message again as itself, after a tap on its red mark (ConversationsHub::ResendMessageAsync). */
@@ -225,7 +225,7 @@ public:
    * Starts the photo fetch when the contact has one that is not cached, like the Contacts list does.
    */
   std::string ContactIconPath(const std::string& contact_id);
-  /** The thread's transcript (D031 window); the GUI draws it with TranscriptFactsFor(). */
+  /** The thread's transcript (a window of it); the GUI draws it with TranscriptFactsFor(). */
   std::vector<TranscriptRow> BuildTranscript(const std::string& thread_id, std::optional<int64_t> oldest_inclusive,
                                              std::optional<int64_t> newest_inclusive = std::nullopt);
   TranscriptFacts TranscriptFactsFor();
@@ -252,11 +252,11 @@ public:
   Roe<ThreadMessage> SendUserMessage(const std::string& thread_id, const std::string& text, SendRelayOptions opts);
   Roe<ThreadMessage> SendGroupMessage(const std::string& thread_id, const std::string& text, SendRelayOptions opts);
   /**
-   * A group text with marked ranges (mentions, `@everyone` — G015): spans checked (structure, ranges; a bad range
-   * is dropped, the text stays) and sent in the ChatPayload (type 6); the row keeps them in `payload_json`.
+   * A group text with marked ranges (mentions, `@everyone`): spans checked (structure, ranges; a bad range is dropped,
+   * the text stays) and sent in the ChatPayload (type 6); the row keeps them in `payload_json`.
    */
   Roe<ThreadMessage> SendGroupText(const std::string& thread_id, const std::string& text, std::vector<TextSpan> spans);
-  /** The chats with an unread message that mentions us (G015 marker); empty when unknown. */
+  /** The chats with an unread message that mentions us; empty when unknown. */
   std::set<std::string> ThreadsWithMentions();
   /** Those chats with how many unread mentions each has; empty when unknown. */
   std::map<std::string, int> MentionCounts();
@@ -264,7 +264,7 @@ public:
   std::optional<std::string> OldestMention(const std::string& thread_id);
   /** The newest mention over every chat, read or not (Home's Mentions widget); none when none or unknown. */
   std::optional<IThreadMentionsStore::Mention> LatestMention();
-  /** Share contact `contact_id` into a chat as a contact card (ACCOUNT_CARD.md): its account's card, its name. */
+  /** Share contact `contact_id` into a chat as a contact card: its account's card, its name. */
   Roe<ThreadMessage> ShareContact(const std::string& thread_id, const std::string& contact_id);
   /** The same, saying where it stopped (see ContactShareResult). */
   ContactShareResult ShareContactStaged(const std::string& thread_id, const std::string& contact_id);
@@ -282,8 +282,8 @@ public:
   /** Whose card `card` is (the Account ID), checked like *Add* checks it but kept nowhere; why not, if it is not good. */
   Roe<std::string> CheckContactCard(const ChatContactCardFields& card);
   /**
-   * The contact's account card is asked for again when none is kept (#409), `done(kept)` once, on any thread. Nothing
-   * is asked, and `done(false)`, when the contact is gone.
+   * The contact's account card is asked for again when none is kept, `done(kept)` once, on any thread. Nothing is
+   * asked, and `done(false)`, when the contact is gone.
    */
   void RefreshContactCard(const std::string& contact_id, std::function<void(bool kept)> done);
   Roe<ThreadMessage> SendReaction(const std::string& thread_id, const std::string& target_message_id,
@@ -292,14 +292,14 @@ public:
                                    const std::string& emoji);
   void SetOnMessagesChanged(std::function<void()> callback);
   void SetOnDeliveryNotice(std::function<void(const DeliveryNotice&)> callback);
-  /** title, body, thread id, and whether the message mentions us (G015: alerts even in a muted group). */
+  /** title, body, thread id, and whether the message mentions us (it alerts even in a muted group). */
   void SetOnBackgroundUnread(std::function<void(std::string, std::string, std::string, bool)> callback);
   /** (message id, thread id) of each inbound message stored, on the UI thread. */
   void SetOnInboundMessage(std::function<void(std::string, std::string)> callback);
   /** The chat a recent inbound message (or, by call id, a call summary) was stored in. */
   std::optional<std::string> ThreadOfInbound(const std::string& id) const;
   void SyncInboxFromWake(bool force);
-  /** When the send of our message `message_id` still under way started; none when nothing of it is under way (#210). */
+  /** When the send of our message `message_id` still under way started; none when nothing of it is under way. */
   std::optional<int64_t> SendStartedMs(const std::string& message_id);
   void TailSyncActiveE2eThread();
   void WarmPeerForThread(const std::string& thread_id);
@@ -333,7 +333,7 @@ public:
 
   // --- Groups ---------------------------------------------------------------
   Roe<void> DismissLocalGroup(const std::string& group_id);
-  /** G016: the owner ends the group for everyone; its chat stays here, read-only. */
+  /** The owner ends the group for everyone; its chat stays here, read-only. */
   Roe<void> DissolveGroup(const std::string& group_id);
   bool IsGroupDissolved(const std::string& group_id);
   Roe<bool> IsLocalOwner(const std::string& group_id);
@@ -347,29 +347,29 @@ public:
   bool IsOwnerUnreachable(const std::string& group_id);
   /**
    * Something `account` sent needs a newer app here (a message kept as "update to view", a newer account card): the
-   * chat with it says so (release-compatibility INVENTORY U1, U2).
+   * chat with it says so.
    */
   bool PeerNeedsNewerApp(const std::string& account);
   Roe<void> RenameGroupShared(const std::string& group_id, const std::string& title);
   Roe<void> RemoveMemberByIdentity(const std::string& group_id, const std::string& member_identity);
-  /** G017, owner-only: make a member an admin, or a member again (GroupMembershipWorkflow::SetMemberRole). */
+  /** Owner-only: make a member an admin, or a member again (GroupMembershipWorkflow::SetMemberRole). */
   Roe<void> SetMemberRole(const std::string& group_id, const std::string& member_identity, MemberRole role);
-  /** G017, owner-only: set the group Open or Managed. */
+  /** Owner-only: set the group Open or Managed. */
   Roe<void> SetGroupPreset(const std::string& group_id, GroupPreset preset);
   Roe<GroupPreset> GroupPresetOf(const std::string& group_id);
   /** Our role in the group (Owner by its recorded owner); none when we are not in it. */
   std::optional<MemberRole> LocalGroupRole(const std::string& group_id);
-  /** G019 5: the members `account` brought in, as the roster holds it now. */
+  /** The members `account` brought in, as the roster holds it now. */
   std::vector<std::string> GroupMembersAddedBy(const std::string& group_id, const std::string& account);
-  /** G020 6: the accounts `account` removed who are still out. */
+  /** The accounts `account` removed who are still out. */
   std::vector<std::string> GroupAccountsRemovedBy(const std::string& group_id, const std::string& account);
-  /** G020 6, owner and admins: remove everyone `account` added who is ours to remove; how many removals went out. */
+  /** Owner and admins: remove everyone `account` added who is ours to remove; how many removals went out. */
   Roe<size_t> RemoveEveryoneAddedBy(const std::string& group_id, const std::string& account);
-  /** G020 6, the owner: invite again everyone `account` removed; how many invites went out. */
+  /** The owner: invite again everyone `account` removed; how many invites went out. */
   Roe<size_t> ReinviteEveryoneRemovedBy(const std::string& group_id, const std::string& account);
-  /** G019: invite by account (someone not a contact, e.g. met in the group), per the preset. */
+  /** Invite by account (someone not a contact, e.g. met in the group), per the preset. */
   Roe<void> InviteIdentity(const std::string& group_id, const std::string& account);
-  // G021, invite links (GroupInviteLinkWorkflow).
+  // Invite links (GroupInviteLinkWorkflow).
   /** A new link to the group (per the preset); `lifetime_ms` 0: 7 days; `max_uses` 0: no limit. Blocking. */
   Roe<GroupInviteLinkWorkflow::MadeLink> MakeInviteLink(const std::string& group_id, uint64_t max_uses = 0,
                                                         int64_t lifetime_ms = 0);
@@ -386,8 +386,9 @@ public:
   std::optional<GroupJoinState> JoinByLinkState(const std::string& request_id);
   std::vector<std::string> ListUnreachableMembers(const std::string& group_id);
   /**
-   * Whoever the preset lets invite (G019): send `contact_id` a normal group invite. Refuses when the roster already holds kGroupMemberLimit
-   * members. Resolves the invitee, seals and writes on the calling thread: the UI thread uses InviteMembersAsync.
+   * Whoever the preset lets invite: send `contact_id` a normal group invite. Refuses when the roster already holds
+   * kGroupMemberLimit members. Resolves the invitee, seals and writes on the calling thread: the UI thread uses
+   * InviteMembersAsync.
    */
   Roe<void> InviteMember(const std::string& group_id, const std::string& contact_id);
   /** UI thread: one InviteMember per contact on a worker (a failure does not stop the rest); `done` runs on the UI thread. */
@@ -416,14 +417,14 @@ public:
   bool ExpectsAgentWork(const std::string& thread_id, const std::string& text,
                         const std::optional<std::string>& user_payload);
 
-  // --- Pricing (P001) -------------------------------------------------------
+  // --- Pricing --------------------------------------------------------------
   /** True when peer initiation floor > 0, relationship not open, and payment rails unavailable. */
   bool IsInitiationOutboundBlocked(const std::string& peer_identity);
   /** The peer's initiation floor as last heard (its directory row, a `payment_required`), pp_credit minor units. */
   int64_t InitiationFloorOf(const std::string& peer_identity);
   Roe<void> SendChargeRequired(const std::string& peer_identity, std::optional<int64_t> floor_minor = std::nullopt);
 
-  // --- Payment promises (P002 / P003) ----------------------------------------
+  // --- Payment promises ------------------------------------------------------
   Roe<PaymentPromise> CreatePaymentPromiseOffer(const PaymentPromiseLifecycle::OfferParams& params);
   Roe<PaymentPromise> CreatePaymentPromiseOfferForThread(const std::string& thread_id,
                                                          PaymentPromiseLifecycle::OfferParams params);
@@ -519,7 +520,7 @@ public:
   AttachmentLimits CurrentAttachmentLimits() const;
   /** The server space is filling up: called on the UI thread with the percent used (said once per 80 / 90). */
   void SetOnBlobSpaceWarning(std::function<void(int percent)> callback);
-  /** What the relay's polls say about this account's registration (B216): called on the UI thread. */
+  /** What the relay's polls say about this account's registration: called on the UI thread. */
   void SetOnRelayRegistrationSignal(std::function<void(RelayRegistrationSignal)> callback);
   void EnsureThreadAttachments(const std::string& thread_id);
   void RetryAttachmentDownload(const std::string& thread_id, const std::string& message_id);
@@ -575,17 +576,16 @@ public:
   Roe<LocalIdentity> FinishAndPersistRegistration(const std::string& nickname);
   Roe<RegistrationResult> UpdateRegisteredNickname(const std::string& nickname);
   /**
-   * A profile reset leaves our relays (#328). On the account's only device (OwnCards::OnlyDevice) the account's
-   * registration goes — off the directory, with every push binding; its mailbox is gone. While another device is on
-   * the account (or that cannot be told) the registration stays, for the others: only this device's push bindings go
-   * (M019 phase 1). It stays on the account's device list until the main device takes it off (no device can take
-   * itself off, OwnCards::RemoveDevice).
+   * A profile reset leaves our relays. On the account's only device (OwnCards::OnlyDevice) the account's registration
+   * goes — off the directory, with every push binding; its mailbox is gone. While another device is on the account (or
+   * that cannot be told) the registration stays, for the others: only this device's push bindings go. It stays on the
+   * account's device list until the main device takes it off (no device can take itself off, OwnCards::RemoveDevice).
    */
   Roe<void> LeaveRelaysOnReset();
 
   /**
    * Escape hatch for lifecycle / bridges that legitimately need the hub
-   * (e.g. ConfigApplyBridge Apply slices). Prefer facade methods otherwise.
+   * (e.g. the app's config-apply slices). Prefer facade methods otherwise.
    */
 
   ConversationsHub& Hub() { return hub_; }

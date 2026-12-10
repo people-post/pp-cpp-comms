@@ -15,11 +15,10 @@ inline constexpr int64_t kNeedsUpdateNoticeGapMs = 24 * 60 * 60 * 1000;
 inline constexpr size_t kPeerUpdateMarksMax = 512;
 
 /**
- * Who has sent this device something only a newer app reads (ReceiveFailure::NeedsUpdate, INVENTORY U1): a message
- * kept as "update to view", or an account card of a newer version (U2). The chat with such a peer says so in its
- * header, and the user is told once per peer per kNeedsUpdateNoticeGapMs. In memory: the next such message marks
- * the peer again after a restart (its stored "update to view" rows stay). Pure: the caller locks, and gives the
- * clock (util::MonotonicNowMs).
+ * Who has sent this device something only a newer app reads (ReceiveFailure::NeedsUpdate): a message kept as "update to
+ * view", or an account card of a newer version. The chat with such a peer says so in its header, and the user is told
+ * once per peer per kNeedsUpdateNoticeGapMs. In memory: the next such message marks the peer again after a restart (its
+ * stored "update to view" rows stay). Pure: the caller locks, and gives the clock (util::MonotonicNowMs).
  */
 class PeerUpdateMarks {
 public:

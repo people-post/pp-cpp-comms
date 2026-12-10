@@ -145,7 +145,7 @@ TEST_F(GroupInviteGateTest, OurOwnOutgoingInvitesDoNotFillTheInboundCap) {
   EXPECT_TRUE(*allowed);
 }
 
-/** G022: an invite Alice made during the call `call_id`. */
+/** An invite Alice made during the call `call_id`. */
 GroupInvitePayload MakeCallInvite(const std::string& call_id, const std::string& inviter = "account:alice") {
   GroupInvitePayload invite = MakeInvite(inviter);
   invite.context = kGroupInviteContextLiveSession;

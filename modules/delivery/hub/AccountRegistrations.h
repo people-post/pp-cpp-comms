@@ -8,10 +8,10 @@
 namespace pp::delivery {
 
 /**
- * What our relays ask of the account's registrations (capability-repos CR029 2c; profile-model PM014: the account
- * registers once per provider, today at the provider's relay, the relay being the registrar). RelayAccess is relays
- * only: it asks the account whether it is registered at a relay of ours, and tells it when a relay says it is not.
- * account's ProviderRegistrations answers; the owner (the conversations hub) hands it over (RelayAccess::Ports).
+ * What our relays ask of the account's registrations (the account registers once per provider, today at the provider's
+ * relay, the relay being the registrar). RelayAccess is relays only: it asks the account whether it is registered at a
+ * relay of ours, and tells it when a relay says it is not. account's ProviderRegistrations answers; the owner (the
+ * conversations hub) hands it over (RelayAccess::Ports).
  */
 class AccountRegistrations {
 public:
@@ -22,7 +22,7 @@ public:
   /** Another relay of ours (not the preferred one) holds our registration (this run). Any thread. */
   virtual bool RegisteredAt(const std::string& origin) = 0;
   /**
-   * A relay of ours answered `not_registered` / `registration_expired` (MR007 self-heal; a worker, messaging up): our
+   * A relay of ours answered `not_registered` / `registration_expired` (self-heal; a worker, messaging up): our
    * registration there is made again (a relay not ours: nothing of ours is there).
    */
   virtual void NotRegisteredAt(const std::string& origin) = 0;

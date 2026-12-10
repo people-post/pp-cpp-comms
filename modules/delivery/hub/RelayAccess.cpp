@@ -46,7 +46,7 @@ private:
 
 RelayAccess::RelayAccess() {
   redirectLogger("RelayAccess");
-  // A name search asks our other relays' directories on workers while it asks the first itself (multi-relay R2).
+  // A name search asks our other relays' directories on workers while it asks the first itself.
   clients_.SetDirectoryWorker([](std::function<void()> task) {
     if (!AppRuntime::IsRunning()) {
       task(); // no pool (a test, start-up): in turn
@@ -61,18 +61,18 @@ void RelayAccess::Open(const Settings& settings, const std::string& data_dir, My
   org_first_use_ = settings.org_first_use;
   org_relay_pending_ = settings.org_relay_pending;
   data_dir_ = data_dir;
-  // Before My relays (its ports read them) and the clients (each signs for its relay's pin, MR007).
+  // Before My relays (its ports read them) and the clients (each signs for its relay's pin).
   checking_passes_.store(0, std::memory_order_release); // a reset: a pass dropped at Shutdown holds no card back
   OpenRelayPins();
-  // My relays (multi-relay R3, MR006): the profile's list, seeded once from the deployment's relay and config.
+  // My relays: the profile's list, seeded once from the deployment's relay and config.
   CloseMyRelays(); // a profile reset: the old workflow (closed at Shutdown) goes before the store it changes
   our_relays_ = std::make_unique<OurRelaysStore>(data_dir_);
   our_relays_->LoadOrSeed(clients_.OrgRelayOf({.relay = settings.relay}),
                           RelayId::Parse(settings.relay.relay_id).value_or(RelayId{}), settings.relay_extra_base_urls,
                           settings.developer_relays);
   FillMyRelaysPorts(my_relays);
-  // Our node relays (NR4 step 5): their own list beside My relays', changed on the same terms (the main device; the
-  // services follow, or the change is undone; the card goes out).
+  // Our node relays: their own list beside My relays', changed on the same terms (the main device; the services follow,
+  // or the change is undone; the card goes out).
   NodeRelayAccess::Ports node;
   node.main_device = my_relays.main_device;
   node.apply = [apply = my_relays.apply]() -> Roe<void> {
@@ -82,8 +82,8 @@ void RelayAccess::Open(const Settings& settings, const std::string& data_dir, My
   node.account_id = [this]() { return ports_.account_id ? ports_.account_id() : std::string(); };
   node.changed = [this]() { NotifyOurRelaysChanged(); };
   node_relays_.Open(data_dir_, std::move(node));
-  // A send's Amp copies (NR006 / NR009): our node relays' clients, or another account's proven over Amp; on the
-  // background, never in the send's way.
+  // A send's Amp copies: our node relays' clients, or another account's proven over Amp; on the background, never in
+  // the send's way.
   clients_.SetAmpClients(
       [this](const AmpRelay& relay, const RelaySendHooks& hooks) { return node_relays_.AmpClient(relay, hooks); },
       [](std::function<void()> task) { AppRuntime::PostWorkerBackground(std::move(task)); });
@@ -127,14 +127,14 @@ void RelayAccess::ExpectRelayIdentities(const Settings& settings) {
   if (!pins) {
     return;
   }
-  // The org's first (the build's or the config's anchor), then ours (MR008, SIGNED_FORMATS § 3.5).
+  // The org's first (the build's or the config's anchor), then ours.
   const auto expect = [&pins](const std::string& origin, const RelayId& relay_id) {
     if (!origin.empty() && !relay_id.empty()) {
       (void)pins->Expect(origin, relay_id); // a full store is logged and leaves that relay unused
     }
   };
   // The locker service's own address names its relay id only where it is the registration URL's or the org relay's;
-  // anywhere else its id is unknown and the relay cannot be signed for (fails closed, profile-model PM002).
+  // anywhere else its id is unknown and the relay cannot be signed for (fails closed).
   const std::string home_relay_id =
       SameRelay(clients_.LockerHome(), settings.registration.base_url)
           ? (settings.registration.relay_id.empty() && SameRelay(clients_.LockerHome(), clients_.OrgRelay())
@@ -145,7 +145,7 @@ void RelayAccess::ExpectRelayIdentities(const Settings& settings) {
   const RelayId home_id = RelayId::Parse(home_relay_id).value_or(RelayId{});
   expect(clients_.OrgRelay(), org_id);
   expect(clients_.LockerHome(), home_id);
-  // The build's certificate for the org's relay: the floor, so its audience is known before the first fetch (Q10).
+  // The build's certificate for the org's relay: the floor, so its audience is known before the first fetch.
   if (!org_id.empty() && !settings.org_relay_certificate_b64.empty()) {
     (void)pins->OfferCertificate(org_id, settings.org_relay_certificate_b64, "the build");
   }
@@ -214,7 +214,7 @@ void RelayAccess::OfferOrgRelayCertificate(const std::string& certificate_b64) {
 }
 
 bool RelayAccess::KeepsPin(const std::string& origin) {
-  // Ours and the org's origins (a relay not ours is never pinned, MR007).
+  // Ours and the org's origins (a relay not ours is never pinned).
   std::lock_guard lock(kept_pins_mu_);
   return std::any_of(kept_pins_.begin(), kept_pins_.end(),
                      [&origin](const std::string& kept) { return SameRelay(kept, origin); });
@@ -238,15 +238,15 @@ void RelayAccess::NoteOrgRelayWithoutId(const Settings& settings, const std::str
   if (settings.org_first_use) {
     return;
   }
-  // MR008 item 4: a release build takes no relay on its first answer, the org's neither (Me → Network says so).
+  // A release build takes no relay on its first answer, the org's neither (Me → Network says so).
   log().error << "the backend's relay at " << origin << " names no relay ID: it is not used (set " << setting
               << " to the relay:… after # in the relay's link)";
 }
 
 bool RelayAccess::FirstUseAllowed(const std::string& origin) {
-  // MR008 item 4: a developer build may take a bare origin of ours on its first answer; the org's origins too in a
-  // build that names no PeerId for its compiled backend — a dogfood build, logged as a warning when it happens. A
-  // release build's custom backend (or PP_BROWSER_ORIGIN) without one: never.
+  // A developer build may take a bare origin of ours on its first answer; the org's origins too in a build that names
+  // no PeerId for its compiled backend — a dogfood build, logged as a warning when it happens. A release build's custom
+  // backend (or PP_BROWSER_ORIGIN) without one: never.
   if (IsOrgOrigin(origin) && org_relay_pending_) {
     return false; // the build's placeholder relay id fails closed, in every build
   }
@@ -346,7 +346,7 @@ void RelayAccess::OnRelayOutdated(const std::string& origin) {
   if (Stopping()) {
     return;
   }
-  // The relay is the one to update (U11): its row says so, not "update the app"; nothing else is blocked.
+  // The relay is the one to update: its row says so, not "update the app"; nothing else is blocked.
   MarkRelayRowFailed(origin, kRegistrationRelayUpgrade,
                      "is older than this app and needs an update "
                      "(400 relay_upgrade_required)");
@@ -472,8 +472,8 @@ void RelayAccess::CloseClients() {
 
 void RelayAccess::FillMyRelaysPorts(MyRelaysWorkflow::Ports& ports) {
   ports.probe = [this](const std::string& base_url) -> Roe<void> {
-    // The cheapest unauthenticated GET every relay answers (SERVICE_ENDPOINTS § Client compatibility discovery); a
-    // public address only outside developer builds (a name that resolves inside is refused at connect time).
+    // The cheapest unauthenticated GET every relay answers; a public address only outside developer builds (a name that
+    // resolves inside is refused at connect time).
     auto answered = HttpClientCompatClient(base_url, !developer_relays_).Fetch();
     if (!answered) {
       return answered.error();
@@ -576,7 +576,7 @@ Roe<void> RelayAccess::MakePreferred(const std::string& origin) {
 }
 
 void RelayAccess::Restore(const AccountStateRelays& relays) {
-  // The locker's relays are `{origin, relay_id}` (SIGNED_FORMATS § 2.6; the codec checked each id's form).
+  // The locker's relays are `{origin, relay_id}` (the codec checked each id's form).
   std::vector<RelayAddress> addresses;
   for (const AccountStateRelay& relay : relays.list) {
     if (auto relay_id = RelayId::Parse(relay.relay_id)) {
@@ -594,7 +594,7 @@ void RelayAccess::Restore(const AccountStateRelays& relays) {
 AccountStateRelays RelayAccess::LockerRelays() const {
   AccountStateRelays relays;
   if (our_relays_) {
-    // The locker names each relay by its relay id (SIGNED_FORMATS § 2.6); one whose id is not known yet is left out.
+    // The locker names each relay by its relay id; one whose id is not known yet is left out.
     for (const OurRelayEntry& entry : our_relays_->List().relays) {
       if (!entry.relay_id.empty()) {
         relays.list.push_back(AccountStateRelay{.origin = entry.origin, .relay_id = entry.relay_id.ToString()});

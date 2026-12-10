@@ -32,13 +32,13 @@ namespace {
 
 struct PumpedHost {
   std::unique_ptr<mesh::MeshHost> host;
-  /** Its connectivity, wired: the product's ports (MeshPort) are made on it. */
+  /** Its connectivity, wired: the app's ports (MeshPort) are made on it. */
   std::unique_ptr<mesh::MeshConnectivity> connectivity;
   std::unique_ptr<PeerPorts> ports;
   std::string peer_id;
   std::string listen_ma;
 
-  /** The product's order (THREADING.md § Shutdown order). */
+  /** The app's shutdown order. */
   void Stop() {
     connectivity->InvalidateAsyncOps();
     host->Stop();
@@ -48,8 +48,8 @@ struct PumpedHost {
 };
 
 /**
- * Wall-clock UDP host on 127.0.0.1 driven by its own MeshPump (pp-call-probe threading), its connectivity wired as a
- * product's: the transports open on the mesh's ports (MeshPort), reaching the peer first.
+ * Wall-clock UDP host on 127.0.0.1 driven by its own MeshPump (a call probe's threading), its connectivity wired as the
+ * app's: the transports open on the mesh's ports (MeshPort), reaching the peer first.
  */
 Roe<PumpedHost> MakePumpedHost() {
   auto keys = MlDsa::GenerateKeyPair();
@@ -119,13 +119,13 @@ RelayEnvelope MakeEnvelope() {
   return envelope;
 }
 
-// pp-call-probe runs AttachDrive::MeshPump and sends call control with the sync SendEnvelope from
-// its UI thread (not the Drive thread). Hard lab: every invite timed out ("amp direct chat send
-// timed out") after the probe moved off manual Tick (2026-09-25). On the mesh's port (v12): the send reaches the peer
-// itself (its address booked under its PeerId) before it opens.
+// A call probe runs AttachDrive::MeshPump and sends call control with the sync SendEnvelope from its UI thread (not the
+// Drive thread). Hard lab: every invite timed out ("amp direct chat send timed out") after the probe moved off manual
+// Tick (2026-09-25). On the mesh's port (v12): the send reaches the peer itself (its address booked under its PeerId)
+// before it opens.
 TEST(AmpDirectChatMeshPumpTest, SyncSendFromNonDriveThreadIsAcked) {
   ASSERT_GE(sodium_init(), 0);
-  // Like the product: under MeshPump, L4 inbound handlers do their work on AppRuntime workers.
+  // Like the app: under MeshPump, L4 inbound handlers do their work on AppRuntime workers.
   AppRuntime::Initialize(AppRuntimeConfig{});
   auto a = MakePumpedHost();
   ASSERT_TRUE(static_cast<bool>(a)) << a.error().message;

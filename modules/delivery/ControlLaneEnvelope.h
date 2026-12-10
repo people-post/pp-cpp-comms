@@ -15,8 +15,8 @@
 namespace pp::delivery {
 
 /**
- * One copy of a lane message: for one of the peer's devices, under that device pair's e2e_public session (M021,
- * the chat stream's), or — no device — the account copy, under the account pair's.
+ * One copy of a lane message: for one of the peer's devices, under that device pair's e2e_public session (the chat
+ * stream's), or — no device — the account copy, under the account pair's.
  */
 struct ControlLaneCopy {
   /** The peer's device it is for; empty for the account copy (every device of the account reads it). */
@@ -30,27 +30,26 @@ struct ControlLaneCopy {
 /** Who sends to whom on the control lane, and the copies (each under its pair's e2e_public session). */
 struct ControlLaneSendParams {
   std::string sender_account_id;
-  /** The peer's Account ID: who it is for, and its relay inbox (multi-relay MR001). */
+  /** The peer's Account ID: who it is for, and its relay inbox. */
   std::string peer_account_id;
   /** One per device of the peer's we know, or the one account copy (1 to kMaxRelayCopies). */
   std::vector<ControlLaneCopy> copies;
-  /** This device's PeerId (M021): it signs the envelope. */
+  /** This device's PeerId: it signs the envelope. */
   std::string sender_device;
   /**
-   * Our account card (JSON; docs/contracts/ACCOUNT_CARD.md), when this envelope carries it
-   * (ControlLaneCarriesCard): about 13 KB plus 4 KB per device, so not on every lane message.
+   * Our account card (JSON), when this envelope carries it (ControlLaneCarriesCard): about 13 KB plus 4 KB per device,
+   * so not on every lane message.
    */
   std::optional<Object> sender_card;
-  /** Our newest card's `issued_at`, on every envelope (M021 d6): a peer holding an older one asks for it. */
+  /** Our newest card's `issued_at`, on every envelope: a peer holding an older one asks for it. */
   std::optional<int64_t> sender_card_at;
   /** The relay index within the lane's stream (unique, rising per sender). */
   uint64_t order_key = 0;
 };
 
 /**
- * Whether a lane message to an account goes as its one account copy (M024): only when we hold no card for it
- * (`peer_devices` 0: a first contact). Otherwise one copy per device on the peer's newest card, each under that
- * device pair's session.
+ * Whether a lane message to an account goes as its one account copy: only when we hold no card for it (`peer_devices`
+ * 0: a first contact). Otherwise one copy per device on the peer's newest card, each under that device pair's session.
  */
 bool ControlLaneUsesAccountCopy(size_t peer_devices);
 
@@ -75,10 +74,10 @@ bool ControlLaneCarriesCard(bool opens_session, bool asked, const std::vector<st
                             int64_t card_at);
 
 /**
- * A signed control-lane envelope carrying `control` (an identified system message): route
- * kRelayRouteControl, unsequenced (seq 0), its own relay stream; one record with `params.copies` — the same
- * plaintext sealed in each copy's session (M024: a copy per device of the peer's, or the account copy). `sign`
- * signs the envelope's sign bytes with this device's key (raw: EnvelopeSigner::Sign types the signature).
+ * A signed control-lane envelope carrying `control` (an identified system message): route kRelayRouteControl,
+ * unsequenced (seq 0), its own relay stream; one record with `params.copies` — the same plaintext sealed in each copy's
+ * session (a copy per device of the peer's, or the account copy). `sign` signs the envelope's sign bytes with this
+ * device's key (raw: EnvelopeSigner::Sign types the signature).
  */
 Roe<RelayEnvelope> BuildControlLaneEnvelope(const ControlLaneSendParams& params, const ThreadMessage& control,
                                             const std::function<Roe<std::string>(const std::vector<uint8_t>&)>& sign);

@@ -251,7 +251,7 @@ TEST(PeerRpcTest, AfterStopNothingIsServed) {
   EXPECT_EQ(handled.load(), 0);
 }
 
-// A worker that waits for its answer while the lane runs on another thread (the product's driver).
+// A worker that waits for its answer while the lane runs on another thread (the app's driver).
 TEST(PeerRpcTest, AskAndWaitAnswersWhileTheLaneRunsElsewhere) {
   auto pair = Pair::Make();
   PeerRpcServer server(Serving([](std::vector<std::vector<uint8_t>> frames, const std::string&,

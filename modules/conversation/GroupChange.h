@@ -15,12 +15,12 @@
 
 namespace pp::conversation {
 
-/** What a change does to the roster (G018 item 2). */
+/** What a change does to the roster. */
 enum class GroupChangeKind : uint8_t { Add, Leave, Remove, Rename, LinkAdd, LinkRevoke };
 
 /**
- * A roster change a member or admin signs on top of the owner's statement (G018): signed by the signing **device**
- * (item 9), checked against the signer's account card. Which body fields a kind carries:
+ * A roster change a member or admin signs on top of the owner's statement: signed by the signing **device**, checked
+ * against the signer's account card. Which body fields a kind carries:
  *
  * | kind          | body                                                                       |
  * |---------------|----------------------------------------------------------------------------|
@@ -31,8 +31,8 @@ enum class GroupChangeKind : uint8_t { Add, Leave, Remove, Rename, LinkAdd, Link
  * | `link_add`    | `link_id`, `secret_hash`, `expires_at`, `max_uses` (0: no limit)           |
  * | `link_revoke` | `link_id`                                                                  |
  *
- * Fields a kind does not carry are left empty; a change carrying one does not pass CheckShape. Roster change v2
- * (SIGNED_FORMATS § 2.5): JSON `change_version: 2`.
+ * Fields a kind does not carry are left empty; a change carrying one does not pass CheckShape. Roster change v2: JSON
+ * `change_version: 2`.
  */
 struct GroupChange {
   std::string group_id;
@@ -49,7 +49,7 @@ struct GroupChange {
   std::string member;
   std::string invite_nonce;
   std::string link_id;
-  /** A re-admit: the id of the removal it lifts (G018 R2). */
+  /** A re-admit: the id of the removal it lifts (R2). */
   std::string readmits;
   /** Change ids; sorted in the signed bytes. */
   std::vector<std::string> adds;
@@ -85,9 +85,9 @@ std::optional<GroupChangeKind> KindFromString(const std::string& value);
 inline constexpr uint8_t kChangeVersion = 2;
 
 /**
- * The bytes the device signs (SIGNED_FORMATS § 2.5): `"pp-browser:group-roster-change" 00 ‖ u8 2`, group, base epoch
- * (u64), signer, signer device, at (u64), kind, then the kind's body (DESIGN § Change), then the extension area.
- * Strings are a u32 BE length then the bytes; integers u64 BE; id lists a u64 BE count then each id, sorted.
+ * The bytes the device signs: `"pp-browser:group-roster-change" 00 ‖ u8 2`, group, base epoch (u64), signer, signer
+ * device, at (u64), kind, then the kind's body (the table on GroupChange), then the extension area. Strings are a u32
+ * BE length then the bytes; integers u64 BE; id lists a u64 BE count then each id, sorted.
  */
 ByteVector SignBytes(const GroupChange& change);
 
@@ -122,7 +122,7 @@ Object ToJson(const GroupChange& change);
 Roe<GroupChange> FromJson(const Object& json);
 
 /**
- * G018 item 5: lowercase hex of BLAKE2b-256 over the tag `pp-browser:group-changes-v1`, the count (u64 BE) and the
+ * The changes hash: lowercase hex of BLAKE2b-256 over the tag `pp-browser:group-changes-v1`, the count (u64 BE) and the
  * sorted, distinct ids (each u32 BE length then bytes) of the unfolded changes a device holds. Order-free.
  */
 std::string ChangesHash(std::vector<std::string> ids);

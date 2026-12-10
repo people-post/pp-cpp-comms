@@ -33,13 +33,13 @@ struct NodeRelayStatus {
 };
 
 /**
- * Our node relays: adding one by its link (pp-specs contracts/relay/LINK.md) and removing it (pp-dude node-relay NR4,
- * step 5). A node relay is checked before it is kept — reached over Amp at the link's PeerId, its certificate proving
- * the link's relay id, serving Amp and certifying that PeerId (FetchAmpRelayIdentity) — and the services follow the
- * list (the ports): its inbox polled and watched, our registration there, the card's `amp_relays` / `owned_relays`.
+ * Our node relays: adding one by its link (pp-specs contracts/relay/LINK.md) and removing it. A node relay is checked
+ * before it is kept — reached over Amp at the link's PeerId, its certificate proving the link's relay id, serving Amp
+ * and certifying that PeerId (FetchAmpRelayIdentity) — and the services follow the list (the ports): its inbox polled
+ * and watched, our registration there, the card's `amp_relays` / `owned_relays`.
  *
  * Only the main device changes the list, as My relays'. Our own relays, and another account's that invited us (we hold
- * its owner's invite: RelayInvites; NR008); one whose certificate names another owner, or none, is refused (kNotOurs).
+ * its owner's invite: RelayInvites); one whose certificate names another owner, or none, is refused (kNotOurs).
  *
  * Calls block (Amp, the file): a worker thread. One change at a time.
  */
@@ -70,7 +70,7 @@ public:
   /** Adds the relay of an invite we hold (RelayInvites): as Add, by the link the invite came with. */
   Roe<void> AcceptInvite(const RelayId& relay_id);
   Roe<void> Remove(const RelayId& relay_id);
-  /** How contacts deliver to us (NR009): kept, then on our card (the services follow, as for a change of relays). */
+  /** How contacts deliver to us: kept, then on our card (the services follow, as for a change of relays). */
   Roe<void> SetDelivery(DeliveryMode mode);
   DeliveryMode Delivery() const;
   /** An inbox of a node relay was polled (`key`: NodeRelayKey). Any thread. */

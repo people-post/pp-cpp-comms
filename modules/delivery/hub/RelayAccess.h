@@ -29,44 +29,44 @@
 namespace pp::delivery {
 
 /**
- * Relay access: how this profile reaches relays and is reachable at them, on the records plane below the products
- * (capability-repos CR029 move 2b, its first cut out of messaging's hub). What goes through them is DeliveryHost's. It
- * holds the backend's clients for one profile (BackendClientSet, built from the settings and My relays' list), the list
- * itself (OurRelaysStore, changed through MyRelaysWorkflow, with what each relay answered our registration), the
- * identity each relay of ours and the org's origins are expected to prove (RelayPins, MR007 / MR008), the push
- * bindings there (PushBindingGate; PushDeviceCoordinator) and what the relay's polls say of our registration (B216).
+ * Relay access: how this profile reaches relays and is reachable at them, on the records plane below the products (its
+ * first cut out of messaging's hub). What goes through them is DeliveryHost's. It holds the backend's clients for one
+ * profile (BackendClientSet, built from the settings and My relays' list), the list itself (OurRelaysStore, changed
+ * through MyRelaysWorkflow, with what each relay answered our registration), the identity each relay of ours and the
+ * org's origins are expected to prove (RelayPins), the push bindings there (PushBindingGate; PushDeviceCoordinator) and
+ * what the relay's polls say of our registration.
  *
- * Relays only (CR029 2c): the account's registrations there are the account's (profile-model PM014; account's
- * ProviderRegistrations), which RelayAccess asks through one interface (AccountRegistrations: our registered Account
- * ID, whether a relay of ours holds our registration, a relay saying it does not, a relay leaving or staying). What
- * else is not delivery's reaches it through Ports its owner sets (the conversations hub, which owns one and delegates
- * to it): a pin change re-issuing our card, whether messaging is up, and the owner's shutdown. My relays' account-side
- * ports (the main device, `apply`, the preferred relay's registration, the announce) are the owner's too (Open).
+ * Relays only: the account's registrations there are the account's (account's ProviderRegistrations), which RelayAccess
+ * asks through one interface (AccountRegistrations: our registered Account ID, whether a relay of ours holds our
+ * registration, a relay saying it does not, a relay leaving or staying). What else is not delivery's reaches it through
+ * Ports its owner sets (the conversations hub, which owns one and delegates to it): a pin change re-issuing our card,
+ * whether messaging is up, and the owner's shutdown. My relays' account-side ports (the main device, `apply`, the
+ * preferred relay's registration, the announce) are the owner's too (Open).
  *
  * Threads as the owner's: the clients are applied, and the relays' identities expected and checked, on the owner's
  * thread (the hub's, UI); the accessors that say so are read from any thread (copies under a lock).
  */
 class RelayAccess : public Module {
 public:
-  /** What it reads of the app's settings, as values (CR015): the owner projects them (HubSettings). */
+  /** What it reads of the app's settings, as values: the owner projects them (HubSettings). */
   struct Settings {
     /** The org's relay (config `relay`): client compatibility, and the first of our relays by default. */
     ServiceEndpointConfig relay;
-    /** Our other relays' base URLs (`relay.extra_base_urls`, multi-relay R2), after `relay`'s; read at start. */
+    /** Our other relays' base URLs (`relay.extra_base_urls`), after `relay`'s; read at start. */
     std::vector<std::string> relay_extra_base_urls;
     DirectoryConfig directory;
     ServiceEndpointConfig registration;
-    /** The backend table's other services by their own addresses (profile-model PM002): **empty is absent**. */
+    /** The backend table's other services by their own addresses: **empty is absent**. */
     std::string account_locker_url;
     std::string client_compat_url;
     std::string llm_token_url;
     /** A developer build: a relay added may be plain `http://` or not on a public host; a bare origin of ours pins on first use. */
     bool developer_relays = false;
-    /** The org's origins may be pinned on their first valid certificate when nothing names their relay id (MR008 item 4). */
+    /** The org's origins may be pinned on their first valid certificate when nothing names their relay id. */
     bool org_first_use = false;
     /** The build names a placeholder for the org relay's id: it fails closed (never used, never pinned on first use). */
     bool org_relay_pending = false;
-    /** The build's certificate for the org's relay (standard base64; "" none): the floor its pins start from (Q10). */
+    /** The build's certificate for the org's relay (standard base64; "" none): the floor its pins start from. */
     std::string org_relay_certificate_b64;
   };
 
@@ -77,9 +77,9 @@ public:
     /** Messaging is up (any thread): the registrations, the pins' follow-ups and the push bindings wait for it. */
     std::function<bool()> messaging_ready;
     /**
-     * The account's registrations at our relays (account's ProviderRegistrations, PM014): asked whether a relay of ours
-     * holds our registration, told when one says it does not, when one leaves or stays. Outlives this RelayAccess's
-     * profile (the owner's lifetime). Null: not registered anywhere, nothing healed or revoked.
+     * The account's registrations at our relays (account's ProviderRegistrations): asked whether a relay of ours holds
+     * our registration, told when one says it does not, when one leaves or stays. Outlives this RelayAccess's profile
+     * (the owner's lifetime). Null: not registered anywhere, nothing healed or revoked.
      */
     AccountRegistrations* registrations = nullptr;
     /**
@@ -100,8 +100,8 @@ public:
   // --- The profile's lifetime (the owner's thread) ------------------------------
   /**
    * The profile opens (`data_dir`): the pins and My relays (its list, seeded once from the deployment's relay and the
-   * config). Before the clients are built: each signs for its relay's pin (MR007). `my_relays`: My relays' ports the
-   * owner fills (main_device, apply, register_preferred, preferred_registration, announce); the others are ours (the
+   * config). Before the clients are built: each signs for its relay's pin. `my_relays`: My relays' ports the owner
+   * fills (main_device, apply, register_preferred, preferred_registration, announce); the others are ours (the
    * registration's half of `leave`, `rejoin` and `register_others` asks Ports::registrations).
    */
   void Open(const Settings& settings, const std::string& data_dir, MyRelaysWorkflow::Ports my_relays);
@@ -110,9 +110,9 @@ public:
   /** The clients follow `settings` and our list: built, rebuilt or kept (BackendClientSet::Apply). */
   void ApplyClients(const Settings& settings);
   /**
-   * The relay ids every relay of ours and the org's origins are expected to prove (MR008): the org's from the build or
-   * the config (`relay.relay_id`, `registration.relay_id`) with the build's certificate as its floor, ours from the
-   * list. Before the card lists them.
+   * The relay ids every relay of ours and the org's origins are expected to prove: the org's from the build or the
+   * config (`relay.relay_id`, `registration.relay_id`) with the build's certificate as its floor, ours from the list.
+   * Before the card lists them.
    */
   void ExpectRelayIdentities(const Settings& settings);
   /**
@@ -132,7 +132,7 @@ public:
    * relays' last (NodeRelayAccess: never the preferred one).
    */
   std::vector<RelayInbox> Inboxes() const;
-  /** Our node relays (NR4 step 5): their list, workflow and clients over Amp. Opened by the owner after Open. */
+  /** Our node relays: their list, workflow and clients over Amp. Opened by the owner after Open. */
   NodeRelayAccess& NodeRelays() { return node_relays_; }
   /**
    * Shutdown's first step: My relays (a change in progress ends; its ports stop at `stopping`), before what its ports
@@ -149,11 +149,11 @@ public:
   SwitchableDirectoryClient& Directory() { return directory_; }
   /** False when no HTTP directory provider is configured. */
   bool HasDirectory() const { return directory_.Configured(); }
-  /** The preferred relay's message client (shared: work in flight keeps the one it started with, MR006). Owner's thread. */
+  /** The preferred relay's message client (shared: work in flight keeps the one it started with). Owner's thread. */
   std::shared_ptr<IRelayClient> Relay() const { return relay_; }
   /**
    * The preferred relay's registration client, shared: a registration in flight keeps the one it started with when a
-   * preferred change replaces it (MR006). Never null (a stand-in that refuses when none is configured). Any thread.
+   * preferred change replaces it. Never null (a stand-in that refuses when none is configured). Any thread.
    */
   std::shared_ptr<IRegistrationClient> Registration() const;
   /**
@@ -168,27 +168,27 @@ public:
   std::shared_ptr<IClientCompatClient> ClientCompat() const;
   /** The preferred relay's blob client now (none: not configured); a send holds its copy until it ends. Any thread. */
   std::shared_ptr<IBlobClient> BlobClient() const;
-  /** Our relays' origins, preferred first (multi-relay R2). */
+  /** Our relays' origins, preferred first. */
   std::vector<std::string> OurRelayOrigins() const;
   /** The message client of our relay at `origin` (shared; none when it is not ours). */
   std::shared_ptr<IRelayClient> OurRelayClient(const std::string& origin) const;
-  /** Our other relays that hold our registration, with their push-device clients (multi-relay R2). */
+  /** Our other relays that hold our registration, with their push-device clients. */
   std::vector<std::pair<std::string, std::shared_ptr<IPushDeviceClient>>> OtherRelayPushDevices();
   /** Keeps this device's push binding off the running backend while a switch to another one awaits restart. */
   PushBindingGate& PushGate() { return push_gate_; }
 
   // --- Our relays and their identities ---------------------------------------------
-  /** My relays' list (MR006); null before the profile opens. */
+  /** My relays' list; null before the profile opens. */
   OurRelaysStore* Store() const { return our_relays_.get(); }
-  /** The profile's relay pins (MR007); none before the profile opens and after CloseClients. Any thread. */
+  /** The profile's relay pins; none before the profile opens and after CloseClients. Any thread. */
   std::shared_ptr<RelayPins> Pins() const;
-  /** Changing the list (MR006); none before Open and after CloseWorkflows. Any thread (the page's worker). */
+  /** Changing the list; none before Open and after CloseWorkflows. Any thread (the page's worker). */
   std::shared_ptr<MyRelaysWorkflow> MyRelays() const;
   /** A pin the store keeps when full: ours and the org's origins (the only ones pinned). Any thread. */
   bool KeepsPin(const std::string& origin);
   /**
    * `client-compat` carried the org relay's certificate: offered to the relay pins (on a worker) for the relay id the
-   * org's relay is expected to prove; kept when it verifies and is higher than the one held (SIGNED_FORMATS § 3.4).
+   * org's relay is expected to prove; kept when it verifies and is higher than the one held.
    */
   void OfferOrgRelayCertificate(const std::string& certificate_b64);
   /**
@@ -197,7 +197,7 @@ public:
    */
   void RecordRegistration(const std::string& origin, const RelayRegistrationRecord& record);
 
-  // --- Me → My relays (multi-relay R3, MR006) ------------------------------------------
+  // --- Me → My relays ----------------------------------------------------------------
   /** Ours, preferred first, each with its state. */
   Roe<OurRelaysStatus> Status();
   /** Adds the relay `typed` links (MyRelaysWorkflow::Add); messaging up. Blocks (HTTP): a worker. */
@@ -218,7 +218,7 @@ public:
    */
   void SetOnOrgRelayRequiresUpgrade(std::function<void()> callback);
 
-  // --- What the relay's polls say of our registration (B216) -----------------------------
+  // --- What the relay's polls say of our registration ------------------------------------
   /** Called on the UI thread with what the relay's polls say about this account's registration. */
   void SetOnRelayRegistrationSignal(std::function<void(RelayRegistrationSignal)> callback);
   /** A poll's answer (any thread: the poll worker): posted to the UI thread (NotRegistered coalesced). */
@@ -248,9 +248,9 @@ private:
   /** My relays' ports that are ours (the probe, leave, the identity ports, changed); `ports` has the owner's. */
   void FillMyRelaysPorts(MyRelaysWorkflow::Ports& ports);
   /**
-   * An origin no address names a relay id for may be pinned on its first valid certificate (MR008 item 4): a developer
-   * build's relays of ours, and the org's origins in a build or config that names none for them — never the org's
-   * when the build names a placeholder (Settings::org_relay_pending: fails closed). Any thread.
+   * An origin no address names a relay id for may be pinned on its first valid certificate: a developer build's relays
+   * of ours, and the org's origins in a build or config that names none for them — never the org's when the build names
+   * a placeholder (Settings::org_relay_pending: fails closed). Any thread.
    */
   bool FirstUseAllowed(const std::string& origin);
   /**
@@ -276,7 +276,7 @@ private:
    * another relay of ours keeps it on its row (Me → My relays: needs a newer version of the app), blocking nothing.
    */
   void OnRelayRequiresUpgrade(const std::string& origin);
-  /** A relay answered `400 relay_upgrade_required` (any thread): it is older than this app; its row says so (U11). */
+  /** A relay answered `400 relay_upgrade_required` (any thread): it is older than this app; its row says so. */
   void OnRelayOutdated(const std::string& origin);
   /** That relay of ours shows a failed registration with `reason` (once: a row saying so already is left). */
   void MarkRelayRowFailed(const std::string& origin, const std::string& reason, const char* why);
@@ -289,7 +289,7 @@ private:
   bool org_relay_pending_ = false;
   std::string data_dir_;
 
-  /** The preferred relay's (shared: work in flight keeps the client it started with, MR006). The owner's thread. */
+  /** The preferred relay's (shared: work in flight keeps the client it started with). The owner's thread. */
   std::shared_ptr<IRelayClient> relay_;
   PushBindingGate push_gate_;
   /** The one directory client everything keeps; its backend follows the configuration (none: not configured). */
@@ -306,20 +306,20 @@ private:
   std::shared_ptr<IClientCompatClient> client_compat_;
   std::shared_ptr<IBlobClient> blob_;
 
-  /** My relays (MR006): the profile's list and each relay's last registration. */
+  /** My relays: the profile's list and each relay's last registration. */
   std::unique_ptr<OurRelaysStore> our_relays_;
   NodeRelayAccess node_relays_;
   /**
-   * The profile's relay pins (multi-relay MR007): who every signed relay call is for. Opened with the profile, before
-   * the clients are built; its hooks are cleared at CloseClients (a client in flight may hold it longer). Read by
-   * workers (the My relays ports, the contact page): set and read under relay_pins_mu_.
+   * The profile's relay pins: who every signed relay call is for. Opened with the profile, before the clients are
+   * built; its hooks are cleared at CloseClients (a client in flight may hold it longer). Read by workers (the My
+   * relays ports, the contact page): set and read under relay_pins_mu_.
    */
   mutable std::mutex relay_pins_mu_;
   std::shared_ptr<RelayPins> relay_pins_;
   /** The relays whose pins stay when the pin store is full: ours and the org's origins (read on any thread). */
   std::mutex kept_pins_mu_;
   std::vector<std::string> kept_pins_;
-  /** The org's origins (its relay, its registration URL), under kept_pins_mu_: first use may pin them (MR008). */
+  /** The org's origins (its relay, its registration URL), under kept_pins_mu_: first use may pin them. */
   std::vector<std::string> org_origins_;
   /** CheckRelayIdentitiesSoon passes queued or running (the card waits for them). */
   std::atomic<int> checking_passes_{0};

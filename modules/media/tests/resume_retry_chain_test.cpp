@@ -121,7 +121,7 @@ TEST(ResumeRetryChainTest, AlreadyStops) {
   EXPECT_FALSE(chain.Running());
 }
 
-// B217: resumed, then the OS took the audio again two seconds later — that interruption needs its own chain.
+// Resumed, then the OS took the audio again two seconds later — that interruption needs its own chain.
 TEST(ResumeRetryChainTest, ABeganAfterAStopStartsANewChain) {
   Chain chain;
   ASSERT_TRUE(chain.OnBegan(kT0));

@@ -55,7 +55,7 @@ ByteVector TestDek() {
 class PipelineHarness {
 public:
   explicit PipelineHarness(const std::string& suffix, const ThreadChannel channel)
-      : data_dir(std::filesystem::temp_directory_path() / ("pp_browser_cross_cutting_" + suffix)),
+      : data_dir(std::filesystem::temp_directory_path() / ("pp_comms_cross_cutting_" + suffix)),
         store(),
         local(test::TestAccount::Make()),
         roster_store(store),
@@ -304,8 +304,7 @@ public:
 
 } // namespace
 
-// A redelivery, or the same message through two of our relays (multi-relay R2, SERVICE_ENDPOINTS § Several relays):
-// stored once.
+// A redelivery, or the same message through two of our relays: stored once.
 TEST(MessagingCrossCuttingTest, DuplicateRelayMessageIdIsBenignDuplicate) {
   PipelineHarness harness("dedup", ThreadChannel::E2e);
   const RelayEnvelope envelope = harness.MakeSignedEnvelope("dup-msg-1", 1, "hello", ThreadChannel::E2e);
@@ -486,7 +485,7 @@ TEST(MessagingCrossCuttingTest, E2ePublicIngestUsesEncryptedAutoKeyPath) {
 }
 
 TEST(MessagingCrossCuttingTest, ChatTargetRoutingFindsDirectThread) {
-  const std::filesystem::path data_dir = std::filesystem::temp_directory_path() / "pp_browser_cross_cutting_routing";
+  const std::filesystem::path data_dir = std::filesystem::temp_directory_path() / "pp_comms_cross_cutting_routing";
   std::filesystem::remove_all(data_dir);
   InMemoryConversationStore store;
   ASSERT_TRUE(store.SetDek(TestDek()));
@@ -801,7 +800,7 @@ TEST(MessagingCrossCuttingTest, AGroupFullRefusalIsNewsInTheGroup) {
   EXPECT_EQ(outcome.about_us_group_thread_id, group->id);
 }
 
-// ---- an owner's refusal of our accept (G014): applied once, while the invite is the live one ------------------------
+// ---- an owner's refusal of our accept: applied once, while the invite is the live one -------------------------------
 
 /** The hike group owned by the peer, with our invite `nonce` (made at roster epoch 2) accepted, and its thread. */
 Thread SeedAcceptedInvite(PipelineHarness& harness, const std::string& nonce) {
@@ -1121,7 +1120,7 @@ TEST(MessagingCrossCuttingTest, ControlFamilyFailureRefusesTheMessage) {
   EXPECT_FALSE(harness.Stored("ctl-4").has_value());
 }
 
-// ---- Editing a sent message (DEV/PLAN-message-edit.md) ----
+// ---- Editing a sent message ----
 
 namespace {
 

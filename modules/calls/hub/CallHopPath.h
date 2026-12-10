@@ -389,7 +389,7 @@ private:
   bool SessionActive() override;
   void RefreshAdaptation() override;
   void ReleaseClaim(const std::string& relay) override;
-  /** The planner reads Live; a fresh start lets the 1:1 leg go once the hop is heard (#431). */
+  /** The planner reads Live; a fresh start lets the 1:1 leg go once the hop is heard. */
   void OnSeatLive(const LiveSeatAttach& at, bool fresh) override;
   void OnReattaching(int attempt) override;
   void OnReattached() override;

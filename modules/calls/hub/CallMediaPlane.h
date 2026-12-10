@@ -40,7 +40,7 @@ struct CallMediaPlaneDeps {
   std::function<mesh::MeshHost*()> mesh;
   std::function<std::shared_ptr<const MeshConfig>()> mesh_config;
   std::function<std::vector<mesh::MeshDirectoryNode>()> list_directory_nodes;
-  /** N032: this profile's verdicts on mesh nodes (the media hop ranking demotes what it distrusts). */
+  /** This profile's verdicts on mesh nodes (the media hop ranking demotes what it distrusts). */
   std::function<std::shared_ptr<MeshNodeReputation>()> node_reputation;
   std::function<std::vector<mesh::MeshDirectoryNode>()> list_dht_nodes;
   std::function<bool()> seed_dial_ok;

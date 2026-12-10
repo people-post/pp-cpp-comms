@@ -1,8 +1,8 @@
 #pragma once
 
-// What messaging does to a received row around its append (the conversation's IInboundRowSteps, CR029 move 3 step
-// 3d-5): a delete for everyone (retract) and an edit (DEV/PLAN-message-edit.md) applied to the rows they aim at, in
-// either order of arrival, and the cap on a message's reactions.
+// What messaging does to a received row around its append (the conversation's IInboundRowSteps): a delete for everyone
+// (retract) and an edit applied to the rows they aim at, in either order of arrival, and the cap on a message's
+// reactions.
 
 #include "conversation/types/IInboundRowSteps.h"
 #include "conversation/types/IThreadStore.h"

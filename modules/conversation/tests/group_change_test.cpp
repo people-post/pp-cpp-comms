@@ -1,5 +1,5 @@
-// A roster change (G018 item 2) and its signature (item 9): signed by the device, checked against the signer's
-// card; the change id and the changes hash (item 5); the owner's statement v3 fields.
+// A roster change and its signature: signed by the device, checked against the signer's card; the change id and the
+// changes hash; the owner's statement v3 fields.
 #include "conversation/GroupChange.h"
 #include "conversation/GroupRosterStatement.h"
 #include "conversation/tests/GroupChangeTestKit.h"
@@ -217,7 +217,7 @@ TEST(GroupChangeTest, ShapeChecksEachKind) {
   EXPECT_FALSE(grc::Sign(unsigned_by, [](const ByteVector&) -> Roe<std::string> { return std::string("sig"); }));
 }
 
-// Golden vectors: roster change v2 (SIGNED_FORMATS § 2.5) as DESIGN § Change writes it, computed outside this code.
+// Golden vectors: roster change v2 (its bytes as GroupChange.h states them), computed outside this code.
 TEST(GroupChangeTest, TheChangeIdIsTheHashOfTheDocumentedBytes) {
   GroupChange add;
   add.group_id = "group:g1";
@@ -247,7 +247,7 @@ TEST(GroupChangeTest, TheChangesHashIsOfTheSortedDistinctIds) {
   EXPECT_NE(grc::ChangesHash({"ab"}), grc::ChangesHash({"a", "b"})) << "length-prefixed: ids cannot run together";
 }
 
-// ---- The owner's statement, v3 (G018 item 1) ----
+// ---- The owner's statement, v3 ----
 
 GroupRosterStatement FullStatement(Person& alice) {
   GroupRosterStatement draft;

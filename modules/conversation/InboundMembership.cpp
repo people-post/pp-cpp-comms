@@ -36,7 +36,7 @@ void InboundMembership::KeepCarriedStatement(const ThreadMessage& message, const
   auto detail = group_roster_sync_codec::DetailOf(message);
   auto statement = detail ? group_roster_sync_codec::StatementIn(*detail) : std::nullopt;
   if (!statement) {
-    return; // an event from an app before G012
+    return; // an event from an app before owner-signed rosters
   }
   group_roster_sync::GroupViewApplied applied;
   if (auto kept = group_roster_sync::KeepAndCatchUp(group_roster_, *statement, sender_.AccountCards(),
@@ -66,7 +66,7 @@ void InboundMembership::FinishView(const std::string& group_id, group_roster_syn
     return;
   }
   if (applied.new_title) {
-    (void)group_change_lines::FollowTitle(store_, group_id, *applied.new_title); // a rename that counts (G017)
+    (void)group_change_lines::FollowTitle(store_, group_id, *applied.new_title); // a rename that counts
   }
   auto about_us =
       group_change_lines::Append(store_, group_id, applied.newly_applied, (*metadata)->roster_epoch, local_account);
@@ -83,8 +83,8 @@ void InboundMembership::FinishView(const std::string& group_id, group_roster_syn
                  (change.kind == GroupChangeKind::Leave && change.signer == local_account);
         });
     if (about_us && !line_about_us) {
-      // A roster that simply leaves us out (our removal lost, or not here yet): the removal it is, naming no one
-      // (G013); the removal coming later finds us no member and adds nothing.
+      // A roster that simply leaves us out (our removal lost, or not here yet): the removal it is, naming no one; the
+      // removal coming later finds us no member and adds nothing.
       about_us = group_change_lines::AppendRemovedUs(store_, group_id, (*metadata)->roster_epoch, local_account,
                                                      (*metadata)->owner_identity);
       if (!about_us) {
@@ -211,7 +211,7 @@ Roe<void> InboundMembership::ApplyJoinBundle(ThreadMessage& message,
   const int64_t now_ms = util::NowUnixMs();
   const group_roster_sync_codec::CarriedChanges carried = group_roster_sync_codec::ChangesIn(*detail, joined.group_id);
   // The owner's statement, checked for the owner the invite named, and the changes, each proving itself, must give a
-  // roster with us in it (G018 item 6) — before anything is kept: the inviter can make up neither.
+  // roster with us in it — before anything is kept: the inviter can make up neither.
   if (auto proves = group_roster_sync::CheckJoin(group_roster_, *statement, carried.changes, sender_.AccountCards(),
                                                  now_ms, local_account);
       !proves) {
@@ -452,8 +452,8 @@ Roe<void> InboundMembership::ApplyInviteRefused(const ThreadMessage& message, co
   // The invite is marked refused last, after the roster and the line: a crash in between leaves it accepted, so the
   // refusal coming again finishes the job (each step repeats harmlessly) instead of being taken for a late copy.
   if (refused->reason == kInviteRefusedGroupDissolved) {
-    // G016: the owner ended the group before our accept reached it. If we had already made the group on accept, it
-    // ends here too — the chat stays, saying so; the invite's card ends either way.
+    // The owner ended the group before our accept reached it. If we had already made the group on accept, it ends here
+    // too — the chat stays, saying so; the invite's card ends either way.
     auto ended = EndGroupInRoster(group_roster_, refused->group_id, actor_identity, 0);
     if (ended && ended->applied) {
       if (auto added = EnsureDissolvedLine(store_, refused->group_id, actor_identity, actor_identity);
@@ -467,8 +467,8 @@ Roe<void> InboundMembership::ApplyInviteRefused(const ThreadMessage& message, co
     (void)group_roster_.UpdateInviteStatus(refused->invite_nonce, InviteStatus::Expired);
     return {};
   }
-  // G014 (or G019: the inviter may no longer add us): we were never added — drop the group we made on accept; its
-  // chat stays, read-only, saying why.
+  // The group was full (or the inviter may no longer add us): we were never added — drop the group we made on accept;
+  // its chat stays, read-only, saying why.
   if (!local_account.empty()) {
     (void)group_roster_.RemoveMember(refused->group_id, local_account);
   }
@@ -501,8 +501,8 @@ Roe<void> InboundMembership::ApplyInviteRefused(const ThreadMessage& message, co
 Roe<void> InboundMembership::ApplyInviteAccepted(const GroupMembershipCodec::InviteResponsePayload& response,
                                                  const std::string& actor_identity, const std::string& local_account,
                                                  MembershipOutcome* outcome) const {
-  // An invite this device issued is required: as the owner it adds them (then publishes member_joined); as a member
-  // or admin it signs the add (G019).
+  // An invite this device issued is required: as the owner it adds them (then publishes member_joined); as a member or
+  // admin it signs the add.
   auto applied = ApplyInviteAcceptToRoster(group_roster_, response.invite_nonce, actor_identity, response.group_id,
                                            local_account, util::NowUnixMs());
   if (!applied) {
@@ -612,7 +612,7 @@ Roe<void> InboundMembership::Apply(ThreadMessage& message, const std::string& ac
       return {};
     }
     if (!local_account.empty() && joined->member_identity == local_account) {
-      return ApplyJoinBundle(message, *joined, actor_identity, local_account, outcome); // G019: we joined
+      return ApplyJoinBundle(message, *joined, actor_identity, local_account, outcome); // we joined
     }
     if (auto applied = ApplyMemberJoinedToRoster(group_roster_, *joined, actor_identity); !applied) {
       return applied.error();
@@ -629,7 +629,7 @@ Roe<void> InboundMembership::Apply(ThreadMessage& message, const std::string& ac
       GroupMembershipCodec::MemberJoinedPayload line = *joined;
       line.members.clear();
       line.invite_nonce.clear();
-      auto detail = GroupMembershipCodec::EncodeMemberJoined(line); // with who added them (G019 5)
+      auto detail = GroupMembershipCodec::EncodeMemberJoined(line); // with who added them
       if (detail) {
         auto sys = GroupMembershipCodec::BuildSystemMessage((*thread)->id, GroupMembershipControlType::MemberJoined,
                                                             "Member joined the group", *detail, actor_identity);
@@ -696,7 +696,7 @@ Roe<void> InboundMembership::Apply(ThreadMessage& message, const std::string& ac
     }
     KeepCarriedStatement(message, local_account, outcome);
     if (!local_account.empty() && removed->member_identity == local_account) {
-      MarkRemovedHere(removed->group_id); // G020 3: the chat stays, read-only
+      MarkRemovedHere(removed->group_id); // the chat stays, read-only
     }
     auto thread = store_.FindGroupThread(removed->group_id);
     if (thread && *thread) {
@@ -782,13 +782,13 @@ Roe<void> InboundMembership::Apply(ThreadMessage& message, const std::string& ac
   if (local_account.empty() || invite->invitee_identity != local_account) {
     return Error("Invite rejected: not addressed to the local account");
   }
-  // A group we already know: not one that ended, nor one we are in already. Members invite too (G019); the owner
-  // the invite names is checked when the join bundle comes (its statement must verify for it).
+  // A group we already know: not one that ended, nor one we are in already. Members invite too; the owner the invite
+  // names is checked when the join bundle comes (its statement must verify for it).
   if (auto known = group_roster_.LoadMetadata(invite->group_id); !known) {
     return known.error();
   } else if (*known) {
     if ((*known)->sync_state == GroupSyncState::Dissolved) {
-      return {}; // G016: the group is over; an invite to it is void
+      return {}; // the group is over; an invite to it is void
     }
     auto member = group_roster_.IsMember(invite->group_id, local_account);
     if (!member) {
@@ -838,7 +838,7 @@ Roe<void> InboundMembership::Apply(ThreadMessage& message, const std::string& ac
   if (auto recorded = group_roster_.UpsertPendingInvite(pending); !recorded) {
     return recorded.error();
   }
-  invite_gate_->NoteInviteInSession(*invite); // G022: made during a call: that call shows it too
+  invite_gate_->NoteInviteInSession(*invite); // made during a call: that call shows it too
   message.chat_actions = GroupMembershipCodec::BuildInviteChatActions(*invite);
   return {};
 }

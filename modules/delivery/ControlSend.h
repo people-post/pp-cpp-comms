@@ -19,8 +19,8 @@ struct ControlSend {
   /** Our account card rides it whatever the peer was sent before: the peer may hold none of our cards. */
   bool with_card = false;
   /**
-   * The relay keeps it its full window, not kControlLaneRelayTtlMs: state the peer needs whenever it comes back
-   * (a relay grant, MR005), not live signaling.
+   * The relay keeps it its full window, not kControlLaneRelayTtlMs: state the peer needs whenever it comes back (a
+   * relay grant), not live signaling.
    */
   bool keep = false;
 };

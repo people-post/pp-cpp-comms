@@ -18,7 +18,7 @@ void QueueFrames(Policy& p, int frames, int64_t span_ms) {
   }
 }
 
-// B125: a starting MediaCodec takes frames for seconds before its first output — not a stall.
+// A starting MediaCodec takes frames for seconds before its first output — not a stall.
 TEST(DecodeStallPolicyTest, FiftyNineFramesOverSixSecondsIsNotStalled) {
   Policy p;
   p.Restart(kT0);

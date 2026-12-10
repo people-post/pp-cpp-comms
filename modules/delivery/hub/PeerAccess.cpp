@@ -124,7 +124,7 @@ PeerReach PeerAccess::ReachOf(const std::string& key, const std::string& peer_id
   if (!address_disclosure_ || address_disclosure_->AllowsDirect(key) || address_disclosure_->AllowsDirect(peer_id)) {
     return PeerReach::Full;
   }
-  return PeerReach::ExistingLinkOnly; // outside the audience: never reached actively (privacy T1, P003)
+  return PeerReach::ExistingLinkOnly; // outside the audience: never reached actively
 }
 
 bool PeerAccess::Reaches(const std::string& peer_key) const {
@@ -208,7 +208,7 @@ void PeerAccess::RegisterEndpoints(const std::string& peer_key, const std::vecto
     if (ma.empty()) {
       continue;
     }
-    // B6: never register undialable ADP hosts (0.0.0.0 / :: / link-local) into the dial book.
+    // Never register undialable ADP hosts (0.0.0.0 / :: / link-local) into the dial book.
     if (mesh::IsAdpMultiaddr(ma) && !mesh::IsUsableAdpListen(ma)) {
       continue;
     }
@@ -304,7 +304,7 @@ void PeerAccess::WarmByKey(const std::string& peer_key) {
   for (const std::string& peer_id : PeerIdsOf(peer_key)) {
     warm_marks_.Warm(peer_id, now_ms);
     if (ReachOf(peer_key, peer_id) == PeerReach::Full) {
-      node_->Prefetch(peer_id); // on the lane: opening a chat runs on the UI thread, which must not wait for it (#816)
+      node_->Prefetch(peer_id); // on the lane: opening a chat runs on the UI thread, which must not wait for it
     }
   }
 }

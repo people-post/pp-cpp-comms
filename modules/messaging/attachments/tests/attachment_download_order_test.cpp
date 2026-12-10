@@ -1,8 +1,8 @@
-// B248: which queued download starts next. A tapped file first; then files from other people, first come first
-// served; files the account's other devices sent come after them, but one of theirs after every three of the others'
-// so they are never starved, and back to back when nothing else waits. Over the minute's automatic limits, files from
-// anyone wait queued and start when the minute allows (Kenneth 2026-11-29: "慢慢下着呗"); a full store still makes them
-// Download rows. A tap on a download's ring cancels it.
+// Which queued download starts next. A tapped file first; then files from other people, first come first served; files
+// the account's other devices sent come after them, but one of theirs after every three of the others' so they are
+// never starved, and back to back when nothing else waits. Over the minute's automatic limits, files from anyone wait
+// queued and start when the minute allows; a full store still makes them Download rows. A tap on a download's ring
+// cancels it.
 #include "content/testing/InMemoryObjectIndex.h"
 #include "messaging/attachments/AttachmentFetchWorkflow.h"
 
@@ -259,7 +259,7 @@ TEST_F(DownloadOrderTest, TappedFirstThenOthersThenTheOwnDevices) {
   EXPECT_EQ(StartOrder(), (std::vector<std::string>{"tapped", "other", "own"}));
 }
 
-// Kenneth 2026-11-28 (B248): own devices' files come last but are never starved: one after every three of the others'.
+// Own devices' files come last but are never starved: one after every three of the others'.
 TEST_F(DownloadOrderTest, OneOwnDeviceFileStartsAfterEveryThreeOfTheOthers) {
   AppRuntime::PauseWorkers();
   workflow_.EnqueueFromMessage("t1", File("s1", kOwn));
@@ -372,7 +372,7 @@ TEST_F(DownloadOrderTest, ABudgetWakeLostToAResetIsSetAgainByTheNextKick) {
   EXPECT_EQ(CountIn(names, State::Pending), 0u);
 }
 
-// The same burst from another person (Kenneth 2026-11-29): no Download rows either; ten a minute, never more.
+// The same burst from another person: no Download rows either; ten a minute, never more.
 TEST_F(DownloadOrderTest, ThirtyFilesFromAnotherPersonAlsoStartAMinuteAtATimeAndNoneIsADownloadRow) {
   const std::vector<std::string> names = Burst("a", "alice", 30);
   EXPECT_EQ(CountIn(names, State::Pending), 0u) << "queued, not Download rows";
@@ -698,7 +698,7 @@ TEST_F(DownloadOrderTest, TheNetworkStillGatesALargeOwnDeviceFile) {
   EXPECT_EQ(server_.Requests().size(), 0u);
 }
 
-// --- A cancelled transfer and the download that replaces it (review of 8716fdb68, item 1). ---
+// --- A cancelled transfer and the download that replaces it. ---
 
 /**
  * A tap on the ring of the file being downloaded, then on Download before the cancelled transfer has ended: the new
@@ -1003,8 +1003,8 @@ TEST_F(DownloadOrderTest, DISABLED_BacklogCost) {
   EXPECT_EQ(server_.Requests().size(), 0u);
 }
 
-// B248: a tap on Download must change the card to the ring at once. The workflow's state is Downloading as soon as the
-// tap queues the job, but the chat redraws only when told: each tap is exactly one state change (not progress only),
+// A tap on Download must change the card to the ring at once. The workflow's state is Downloading as soon as the tap
+// queues the job, but the chat redraws only when told: each tap is exactly one state change (not progress only),
 // whether the cancelled file never started or its cancelled transfer is still winding down.
 class TapNotifiesTest : public DownloadOrderTest {
 protected:

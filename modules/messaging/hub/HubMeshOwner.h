@@ -14,12 +14,12 @@
 namespace pp::messaging {
 
 /**
- * What messaging reads of the mesh it rides, from the mesh's owner (feature/product's `ProductMesh`, capability-repos
- * CR018). Messaging never builds, starts or stops the mesh: the profile session brings it up and takes it down (CR029
- * move 2a step 2a-4: the hub says when, through its HubLifecycleListener) and tells messaging when its transports
- * attach and detach (ConversationsHub::AttachToMesh / DetachFromMesh). Through this port the hub reaches the running
- * mesh for its own work (its transports, a card's reach to a device, the registration's addresses) and answers the
- * facade and the status bar as it always did (reachability, the probe, the last start error, the link count).
+ * What messaging reads of the mesh it rides, from the mesh's owner (the app's). Messaging never builds, starts or stops
+ * the mesh: the profile session brings it up and takes it down (the hub says when, through its HubLifecycleListener)
+ * and tells messaging when its transports attach and detach (ConversationsHub::AttachToMesh / DetachFromMesh). Through
+ * this port the hub reaches the running mesh for its own work (its transports, a card's reach to a device, the
+ * registration's addresses) and answers the facade and the status bar as it always did (reachability, the probe, the
+ * last start error, the link count).
  *
  * Set on the hub before Initialize; it outlives the hub. Any thread unless noted.
  */
@@ -42,8 +42,8 @@ public:
   /** Try a UPnP port mapping (inside a probe). No-op while no mesh runs. */
   virtual void TryUpnpPortMapping() = 0;
   /**
-   * The mesh's link count as its io lane last published it (the status bar's traffic popover). Never takes the io lock
-   * (#816). 0 while no mesh runs.
+   * The mesh's link count as its io lane last published it (the status bar's traffic popover). Never takes the io lock.
+   * 0 while no mesh runs.
    */
   virtual size_t LinkCount() const = 0;
   /**

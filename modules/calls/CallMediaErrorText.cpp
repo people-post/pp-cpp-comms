@@ -33,7 +33,7 @@ bool LooksTechnical(const std::string& text) {
 bool CallMediaErrorShownOnCallScreen(const CallMediaError& error) {
   // K014: a call that was connected and lost its media for good shows "Call dropped" on the failed page; a 1:1
   // call that never connected within its budget shows "Couldn't reach them" there. Saying either again as a
-  // toast or banner is a duplicate (#181); the raw reason stays in the log.
+  // toast or banner is a duplicate; the raw reason stays in the log.
   return error.kind == CallMediaErrorKind::Dropped || error.kind == CallMediaErrorKind::ConnectTimeout;
 }
 

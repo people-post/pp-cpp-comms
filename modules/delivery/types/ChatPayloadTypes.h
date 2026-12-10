@@ -20,7 +20,7 @@ struct ChatAnnotationFields {
   std::string value;
 };
 
-/** Someone's contact, shared in a chat (WIRE_SCHEMAS.md contact_card sub_version 3, ACCOUNT_CARD.md). */
+/** Someone's contact, shared in a chat (contact_card sub_version 3). */
 struct ChatContactCardFields {
   /** The sharer's name for the person: a label, not an identity. */
   std::string display_name;

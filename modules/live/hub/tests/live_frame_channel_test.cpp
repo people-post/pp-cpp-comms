@@ -96,7 +96,7 @@ TEST_F(LiveFrameChannelTest, ARotationReachesOnlyALiveRing) {
   EXPECT_EQ(keys->Current(util::MonotonicNowMs()).epoch, 2u) << "the committed attach's ring takes the rotation";
 }
 
-// --- B003: no cleartext media path ----------------------------------------------------------------------
+// --- No cleartext media path ----------------------------------------------------------------------------
 
 /** A relay client that keeps what is sent on it. */
 class SentFramesRelay final : public mesh::IMediaRelayClient {
@@ -193,8 +193,8 @@ TEST_F(LiveFrameChannelTest, ItsSealedFrameIsTheOnePinned) {
 }
 
 TEST_F(LiveFrameChannelTest, ASendWithNoRelayClientIsACountedDrop) {
-  // S0 (#890): the device's relay deps cleared under the call (a mesh stop) — every send the engine makes meanwhile is
-  // a counted drop, as one the client refuses is. The engine runs the call (its own sends go elsewhere).
+  // S0: the device's relay deps cleared under the call (a mesh stop) — every send the engine makes meanwhile is a
+  // counted drop, as one the client refuses is. The engine runs the call (its own sends go elsewhere).
   ASSERT_TRUE(engine_.StartDuplex("call:hop", {}));
   channel_->SetLocalStreamId(7);
   auto keys = std::make_shared<LiveKeyRing>();
@@ -377,7 +377,7 @@ TEST_F(RelayChannelOnAManualClockTest, ARotationWeMintedSealsAtItsHoldBound) {
   EXPECT_TRUE(mesh::OpenMediaFrame(rotated, context, 2, relay.sent[1])) << "at the bound: the new one";
 }
 
-// --- DESIGN § Threads rule 4: a transport is reached through a closable port (#890, #912) ---------------------------
+// --- DESIGN § Threads rule 4: a transport is reached through a closable port ----------------------------------------
 
 TEST(LiveSendPortTest, ACloseWaitsOutASendInFlightAndNothingGoesAfter) {
   std::mutex mu;
@@ -459,7 +459,7 @@ public:
 TEST_F(LiveFrameChannelTest, DataThreadsRaceTheOwnersChanges) {
   // The engine's capture thread sends and the relay's I/O thread delivers while the owner swaps the view (streams in
   // and out, the relay's port closed and a new one opened, as a mesh rewire does). No frame reaches a client once its
-  // port closed (#890), every send is either taken or a counted drop (#912), and nothing races (TSan).
+  // port closed, every send is either taken or a counted drop, and nothing races (TSan).
   ASSERT_TRUE(engine_.StartDuplex("call:hop", {}));
   channel_->SetLocalStreamId(7);
   auto keys = std::make_shared<LiveKeyRing>();

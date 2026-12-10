@@ -15,10 +15,10 @@
 namespace pp::delivery {
 
 /**
- * The e2e_public sessions a control-lane send goes under: with one of a peer's devices (the device pair's, M021 —
- * the chat stream's own), or with the peer's account (the account pair's: an account copy, a first contact). Opened on first use from the peer's KEM public key — the device's on its card, the
- * account's from the directory (M015); a session opened now carries the key_init the first send attaches. Any
- * thread.
+ * The e2e_public sessions a control-lane send goes under: with one of a peer's devices (the device pair's — the chat
+ * stream's own), or with the peer's account (the account pair's: an account copy, a first contact). Opened on first use
+ * from the peer's KEM public key — the device's on its card, the account's from the directory; a session opened now
+ * carries the key_init the first send attaches. Any thread.
  */
 class E2ePublicSessionKeys {
 public:
@@ -39,7 +39,7 @@ public:
   Roe<Session> Resolve(const std::string& peer_identity);
   /** The device pair's session with `device` of `peer_identity`'s (as its newest card lists it), opened to its KEM. */
   Roe<Session> ResolveDevice(const std::string& peer_identity, const AccountCardDevice& device);
-  /** The peer's account KEM public key (directory, M015). */
+  /** The peer's account KEM public key (directory). */
   Roe<ByteVector> PeerKemPublicKey(const PeerSessionKey& key) const;
 
 private:

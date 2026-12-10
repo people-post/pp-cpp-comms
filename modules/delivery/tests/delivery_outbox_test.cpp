@@ -228,8 +228,8 @@ TEST_F(DeliveryOutboxTest, ARelaySendReportsDelivered) {
   EXPECT_EQ(Outcomes()[0].transport, MessageTransport::Relay);
 }
 
-// #431 (a): call control to a peer with a live link goes over it at once as well as by the relay
-// (an inbox can lag tens of seconds); without a live link, the relay alone as before.
+// Call control to a peer with a live link goes over it at once as well as by the relay (an inbox can lag tens of
+// seconds); without a live link, the relay alone as before.
 TEST_F(DeliveryOutboxTest, CallControlAlsoGoesOverALiveLinkAtOnce) {
   for (const bool connected : {true, false}) {
     FakeRelay relay(0);
@@ -259,7 +259,7 @@ TEST_F(DeliveryOutboxTest, ARefusedSendIsReportedFailedThenDeliveredByARetry) {
   Drain();
   ASSERT_EQ(Outcomes().size(), 1u);
   EXPECT_FALSE(Outcomes()[0].ok);
-  EXPECT_TRUE(Outcomes()[0].retrying) << "queued for a retry: the row stays queued (B236)";
+  EXPECT_TRUE(Outcomes()[0].retrying) << "queued for a retry: the row stays queued";
   outbox->Retry();
   Drain();
   ASSERT_EQ(Outcomes().size(), 2u);
@@ -367,9 +367,9 @@ TEST_F(DeliveryOutboxTest, NoRouteAndNoDirectTransportFailsAsNoAddress) {
   EXPECT_TRUE(relay.sent.empty());
 }
 
-// #210: while a row's send is under way (first try or a queued retry) the outbox says since when, so the chat shows a
-// clock; once its last request ends — however it ends — it says nothing, so the chat shows the red mark or nothing.
-// What is reported and when it is retried stays as above.
+// While a row's send is under way (first try or a queued retry) the outbox says since when, so the chat shows a clock;
+// once its last request ends — however it ends — it says nothing, so the chat shows the red mark or nothing. What is
+// reported and when it is retried stays as above.
 
 TEST_F(DeliveryOutboxTest, AFailedFirstSendStaysActiveUntilItsRetriesAreUsedUp) {
   FakeRelay relay(100);
@@ -427,8 +427,8 @@ TEST_F(DeliveryOutboxTest, ARefusedSendEndsItAtOnce) {
   EXPECT_EQ(relay.SentCount(), 1u);
 }
 
-// Multi-relay MR003: a recipient not registered on our relay is a final refusal, worded as such — no route to look
-// up again (the Account ID is the address), nothing queued.
+// A recipient not registered on our relay is a final refusal, worded as such — no route to look up again (the Account
+// ID is the address), nothing queued.
 TEST_F(DeliveryOutboxTest, ARecipientNotOnTheRelayFailsAtOnceAndIsNotQueued) {
   FakeRelay relay(1, AppError::Network(Err::Network::RecipientNotRegistered, "recipient_not_registered"));
   auto outbox = MakeOutbox(relay);
@@ -464,8 +464,8 @@ TEST_F(DeliveryOutboxTest, ARecipientNotOnTheRelayIsReachedOverALinkWhenOneCanBe
   EXPECT_EQ(direct.Sent(), (std::vector<std::string>{"m1"}));
 }
 
-// MR005: a stranger's send to a recipient that charges is refused with the price; final, and the outcome carries the
-// floor so the chat can show it (pricing P001).
+// A stranger's send to a recipient that charges is refused with the price; final, and the outcome carries the floor so
+// the chat can show it.
 TEST_F(DeliveryOutboxTest, APaymentRequiredIsFinalAndCarriesTheFloor) {
   FakeRelay relay(1, AppError::Network(Err::Network::PaymentRequired,
                                        "Relay send: the recipient charges strangers initiation_floor=250"));
@@ -479,7 +479,7 @@ TEST_F(DeliveryOutboxTest, APaymentRequiredIsFinalAndCarriesTheFloor) {
   EXPECT_FALSE(outbox->SendStartedMs("m1"));
 }
 
-// MR005: a stranger's quota spent is worth trying again — later: a retry before its backoff does not send it.
+// A stranger's quota spent is worth trying again — later: a retry before its backoff does not send it.
 TEST_F(DeliveryOutboxTest, AStrangerQuotaRefusalWaitsOutItsBackoff) {
   FakeRelay relay(1, AppError::Auth(Err::Auth::StrangerQuota, "stranger_quota_exceeded"));
   auto outbox = MakeOutbox(relay);
@@ -683,7 +683,7 @@ TEST_F(DeliveryOutboxTest, CancelOfALaterItemInARetrySkipsItAndLeavesTheOthers) 
   auto outbox = MakeOutbox(relay);
   outbox->Send(ToRelay("t1", "m1"));
   Drain();
-  outbox->Send(ToRelay("t2", "m2")); // another chat: within one chat m2 would wait behind m1, untried (B236)
+  outbox->Send(ToRelay("t2", "m2")); // another chat: within one chat m2 would wait behind m1, untried
   Drain();
   ASSERT_EQ(relay.Sent(), (std::vector<std::string>{"m1", "m2"}));
   relay.Hold();
@@ -739,9 +739,9 @@ TEST_F(DeliveryOutboxTest, CancelOfAMessageWithNothingUnderWayRemembersNothing) 
   EXPECT_EQ(outbox->CancelledCountForTest(), 0u);
 }
 
-// B236: a message shows "queued" while the outbox still tries and "failed" only once it gives up. The row is marked
-// as the app marks it (ApplyOutcomeToRow, from the outcome handler, the outbox asked whether anything of the message is
-// still under way), and every state it takes is recorded.
+// A message shows "queued" while the outbox still tries and "failed" only once it gives up. The row is marked as the
+// app marks it (ApplyOutcomeToRow, from the outcome handler, the outbox asked whether anything of the message is still
+// under way), and every state it takes is recorded.
 
 class OutboxRowTest : public DeliveryOutboxTest {
 protected:
@@ -879,9 +879,9 @@ TEST_F(OutboxRowTest, AQueuedSendDroppedForAPausedChatFailsWithItsLastReason) {
   EXPECT_EQ(FailedReasons(), (std::vector<SendFailure>{SendFailure::NotAddedYet}));
 }
 
-// B236: a relay that takes the message while the app is going to the background. The send already on its way holds the
-// app awake (BackgroundActivity) and its answer is written on the worker that sent it — no later task, which a paused
-// app would not run, is needed to record it.
+// A relay that takes the message while the app is going to the background. The send already on its way holds the app
+// awake (BackgroundActivity) and its answer is written on the worker that sent it — no later task, which a paused app
+// would not run, is needed to record it.
 TEST_F(OutboxRowTest, AnAnswerThatComesAfterTheAppWentToTheBackgroundIsRecorded) {
   GatedRelay relay;
   relay.Hold();
@@ -936,8 +936,8 @@ private:
   std::vector<std::function<void(DirectSendRoe)>> kept_;
 };
 
-// B236 R4 (b): a direct send the transport never answers (or whose callback it drops) ends after the outbox's own
-// timeout as a retryable failure: the relay goes next, the row is marked, nothing stays "under way" for ever.
+// A direct send the transport never answers (or whose callback it drops) ends after the outbox's own timeout as a
+// retryable failure: the relay goes next, the row is marked, nothing stays "under way" for ever.
 TEST_F(OutboxRowTest, ADirectSendThatIsNeverAnsweredEndsAndTheRelayGoesNext) {
   for (const bool drop : {false, true}) {
     ASSERT_TRUE(store_.UpdateMessageDelivery(thread_id_, "m1", MessageDelivery::Pending, std::nullopt, false));
@@ -985,7 +985,7 @@ TEST_F(OutboxRowTest, ARetryOverALinkThatNeverAnswersStillEnds) {
   EXPECT_EQ(Delivery(), MessageDelivery::Failed) << "ended, not a clock for ever";
 }
 
-// B236 R4 (a): queued sends retried while no relay is set count their tries and end, instead of waiting for ever.
+// Queued sends retried while no relay is set count their tries and end, instead of waiting for ever.
 TEST_F(OutboxRowTest, RetriesWithNoRelayCountAndEnd) {
   FakeRelay relay(1);
   auto outbox = MakeRowOutbox(relay);
@@ -1071,8 +1071,8 @@ TEST_F(OutboxRowTest, EveryPathLetsItsBackgroundTimeGo) {
   }
 }
 
-// M022: a message goes as several records (a device's copy over its link, the relay record for the rest). One ending
-// in failure while another is still tried leaves it queued; the last one decides.
+// A message goes as several records (a device's copy over its link, the relay record for the rest). One ending in
+// failure while another is still tried leaves it queued; the last one decides.
 TEST_F(OutboxRowTest, OneCopyFailingWhileAnotherIsTriedLeavesTheRowQueued) {
   for (const bool second_gets_through : {false, true}) {
     ASSERT_TRUE(store_.UpdateMessageDelivery(thread_id_, "m1", MessageDelivery::Pending, std::nullopt, false));
@@ -1109,7 +1109,7 @@ TEST_F(OutboxRowTest, OneCopyFailingWhileAnotherIsTriedLeavesTheRowQueued) {
   }
 }
 
-// --- B236: a chat's messages arrive in the order they were sent ---------------------------------------------------
+// --- A chat's messages arrive in the order they were sent ---------------------------------------------------------
 
 /**
  * A relay that records each send in order; a message named in `refusals` is refused (with its error) that many times

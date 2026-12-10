@@ -7,10 +7,10 @@
 namespace pp::media {
 
 /**
- * iOS: while the OS has the live session (AudioSession::IsInterrupted), try to take it back every kInterval until it
- * is back or the session ends (B217: Siri sends no "interruption ended", and the one try when the app came back ran
- * too early; nothing tried again for 6.5 minutes). Pure: AudioSession_Ios owns one, touches it only on its resume
- * queue, keeps the time and runs the steps (setActive) itself.
+ * iOS: while the OS has the live session (AudioSession::IsInterrupted), try to take it back every kInterval until it is
+ * back or the session ends (Siri sends no "interruption ended", and the one try when the app came back ran too early;
+ * nothing tried again for 6.5 minutes). Pure: AudioSession_Ios owns one, touches it only on its resume queue, keeps the
+ * time and runs the steps (setActive) itself.
  *
  * - An interruption that begins starts a chain unless one runs (OnBegan); its first tick is kInterval later.
  * - A tick stops the chain once the session ended or is no longer interrupted (resumed another way), waits while the

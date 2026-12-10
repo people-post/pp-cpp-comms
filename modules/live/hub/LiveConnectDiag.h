@@ -19,10 +19,10 @@
 namespace pp::live {
 
 /**
- * Call-connection events for "Send diagnostics" (docs/contracts/DIAGNOSTICS.md § Diag events): enough, per
- * call and joinable across both devices by the call id, to say why a connect failed — without the developer
- * log. Lines are built here (so a test reads the exact text) and emitted by the caller; every value is a
- * count, a duration, a word from a fixed list, a `Ref` or a `Call`. Text detail stays in the developer log.
+ * Call-connection events for "Send diagnostics" (its Diag events): enough, per call and joinable across both devices by
+ * the call id, to say why a connect failed — without the developer log. Lines are built here (so a test reads the exact
+ * text) and emitted by the caller; every value is a count, a duration, a word from a fixed list, a `Ref` or a `Call`.
+ * Text detail stays in the developer log.
  */
 
 /** Addresses by family and class — counts only, never an address. */

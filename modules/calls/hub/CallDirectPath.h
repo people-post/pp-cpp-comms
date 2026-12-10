@@ -65,9 +65,9 @@ struct CallDirectSeatPorts {
 };
 
 /**
- * 1:1 call media (m1 / V026) — V036 Phase 3 **Direct path** plugin under LiveMediaClaim.
- * Runs the engine through its call's LiveEngineHandle (V057) with Opus frames over ILiveTransport
- * (Amp; [A020]). Path Start / ReleaseTransport require a seat token when the seat is wired.
+ * 1:1 call media (m1 / V026) — V036 Phase 3 **Direct path** plugin under LiveMediaClaim. Runs the engine through its
+ * call's LiveEngineHandle (V057) with Opus frames over ILiveTransport (Amp). Path Start / ReleaseTransport require a
+ * seat token when the seat is wired.
  */
 class CallDirectPath : public Module {
 public:
@@ -187,10 +187,9 @@ public:
   void NotePeerIdRelayMapping(const std::string& peer_id, const std::string& relay_identity);
 
   /**
-   * Abort in-flight Connect (`AbortConnectSequence` + connect Shutdown + Detach); late Connect
-   * callbacks no-op on sequence. Must run before destroying this bridge / transport / mesh host.
-   * The abort is synchronous; `timeout_ms` is accepted for existing callers and unused.
-   * See THREADING.md Cancel / Abort contract (arm ⇒ complete on cancel).
+   * Abort in-flight Connect (`AbortConnectSequence` + connect Shutdown + Detach); late Connect callbacks no-op on
+   * sequence. Must run before destroying this bridge / transport / mesh host. The abort is synchronous; `timeout_ms` is
+   * accepted for existing callers and unused. Anything armed completes on cancel.
    */
   void PrepareForTeardown(int timeout_ms = 0);
   void DetachReach();
@@ -203,7 +202,7 @@ public:
   /** True after PrepareForTeardown. */
   bool IsStopping() const { return stopping_.load(std::memory_order_acquire); }
 
-  /** Keep dial/circuit pointers valid when ConversationsHub rewires deps (N025 listen sync). */
+  /** Keep dial/circuit pointers valid when ConversationsHub rewires deps (the mobile listen sync). */
   void SetReachDeps(mesh::PeerReachPorts reach);
   /** Fire-and-forget bootstrap seed warm (CallStack::WarmBootstrapSeedSessions). */
   /** The connect sequence's Diag-line probe (calls owner); empty clears it. */
@@ -266,8 +265,7 @@ private:
   /** A failed call's media goes (reach aborted; the engine stopped when `stop_media`); the call stays open. */
   void StopFailedMedia(const std::string& call_id, bool stop_media);
   /**
-   * Bump the send generation (gates 1:1 TX) and abort the connect sequence (timers, pending
-   * reach, InFlight cleared — THREADING.md Cancel / Abort contract).
+   * Bump the send generation (gates 1:1 TX) and abort the connect sequence (timers, pending reach, InFlight cleared).
    */
   void AbortConnectSequence();
   Roe<ByteVector> LoadActiveMediaKey(const std::string& call_id) const;

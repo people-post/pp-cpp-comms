@@ -22,7 +22,7 @@ PushDeviceRegistration MakeRegistration(const RelayAccess& relays, const std::st
   reg.platform = IPushDeviceRegistrar::Instance().PlatformName();
   reg.device_id = IPushDeviceRegistrar::Instance().DeviceId();
   reg.push_token = token;
-  reg.account_id = relays.RegisteredAccountId(); // push tokens are registered per relay, by Account ID (MR001)
+  reg.account_id = relays.RegisteredAccountId(); // push tokens are registered per relay, by Account ID
   return reg;
 }
 
@@ -60,8 +60,8 @@ Roe<void> PushDeviceCoordinator::UnregisterWith(IPushDeviceClient& client, const
 }
 
 Roe<void> PushDeviceCoordinator::Register(RelayAccess& relays) {
-  // Registered whatever "Show notifications" says (P005 / P010): in the background a phone is
-  // reached by push only, and calls ring with alerts off too; the setting hides message banners.
+  // Registered whatever "Show notifications" says: in the background a phone is reached by push only, and calls ring
+  // with alerts off too; the setting hides message banners.
   if (!relays.MessagingReady() || relays.PushGate().Suspended()) {
     return {};
   }
@@ -77,8 +77,8 @@ Roe<void> PushDeviceCoordinator::Register(RelayAccess& relays) {
   if (reg.account_id.empty()) {
     return Error("Account not registered on the relay");
   }
-  // Every relay of ours that holds our registration may hold mail, and wakes the phone for it (multi-relay R2). The
-  // preferred relay's answer is the one reported; another's failure is logged and tried at the next sync.
+  // Every relay of ours that holds our registration may hold mail, and wakes the phone for it. The preferred relay's
+  // answer is the one reported; another's failure is logged and tried at the next sync.
   const std::string voip_token = IPushDeviceRegistrar::Instance().VoipPushToken();
   const bool voip_wanted = IPushDeviceRegistrar::VoipPushWanted();
   for (const auto& [origin, other] : relays.OtherRelayPushDevices()) {
@@ -171,9 +171,9 @@ void PushDeviceCoordinator::OnBackendSwitchPending(RelayAccess& relays, const bo
   switch (relays.PushGate().OnSwitchPending(pending)) {
     case PushBindingGate::Action::Unbind:
       AppRuntime::PostWorkerNormal([&relays]() {
-        // Every relay that holds a binding of ours, not the preferred one alone (profile-model P4, #746): after the
-        // restart this account is not on this device any more. A binding id not known (a restart since it was made)
-        // is learned from the relay and removed (HttpPushDeviceClient::UnregisterDevice).
+        // Every relay that holds a binding of ours, not the preferred one alone: after the restart this account is not
+        // on this device any more. A binding id not known (a restart since it was made) is learned from the relay and
+        // removed (HttpPushDeviceClient::UnregisterDevice).
         auto unbound = UnregisterEverywhere(relays);
         if (!unbound) {
           PushLog().warning << "Push unbind on the old backend failed: " << AppError::Log(unbound.error());

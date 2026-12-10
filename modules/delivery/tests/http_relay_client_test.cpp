@@ -22,15 +22,15 @@
 namespace pp::delivery {
 namespace {
 
-// The relay's message API by Account ID (multi-relay MR001 / MR003 / MR005): what a send carries, how the client meets
-// the relay's refusals it can answer itself (our key, a grant it does not take), and how it reports the rest.
+// The relay's message API by Account ID: what a send carries, how the client meets the relay's refusals it can answer
+// itself (our key, a grant it does not take), and how it reports the rest.
 
 using test::ScriptedHttpServer;
 using Reply = ScriptedHttpServer::Reply;
 
 constexpr const char kMe[] = "account:me";
 constexpr const char kBob[] = "account:bob";
-/** The relay's PeerId (MR007): every call is signed for it. */
+/** The relay's PeerId: every call is signed for it. */
 constexpr const char kAudience[] = "QmTWkSQAcGsETogTFKrPJ3GzdHG3vP9UwXVyp2HeK9YBvP";
 
 /** A pinned audience that records what the relay refused. */
@@ -142,11 +142,11 @@ TEST_F(HttpRelayClientTest, ASendNamesBothAccountsAndCarriesTheRecipientsGrant) 
   EXPECT_FALSE(bodies[0].contains("sender_public_key_b64")) << "registered here: the relay holds our key";
   const Object* grant = bodies[0].getObject("grant");
   ASSERT_NE(grant, nullptr);
-  EXPECT_EQ(grant->getIf<int64_t>("grant_version"), 2) << "grant v2 (SIGNED_FORMATS § 2.4)";
+  EXPECT_EQ(grant->getIf<int64_t>("grant_version"), 2) << "grant v2";
   EXPECT_EQ(RelayGrantFromJson(*grant).value(), BobsGrant());
 }
 
-// MR007-AUD: a send names the relay it is for, in its body and in the bytes signed.
+// A send names the relay it is for, in its body and in the bytes signed.
 TEST_F(HttpRelayClientTest, ASendNamesItsRelayInBodyAndBytes) {
   Script({});
   ASSERT_TRUE(client_.Send(EnvelopeTo(kBob)));
@@ -165,7 +165,7 @@ TEST_F(HttpRelayClientTest, ASendNamesItsRelayInBodyAndBytes) {
   EXPECT_EQ(signed_[0], BuildRelayApiSendSignBytes(kAudience, record, timestamp));
 }
 
-// MR007-AUD / MR007-PIN: `wrong_audience` is its own refusal, and the audience hears it (its identity is asked again).
+// `wrong_audience` is its own refusal, and the audience hears it (its identity is asked again).
 TEST_F(HttpRelayClientTest, AWrongAudienceIsReportedToTheAudience) {
   Script(
       {Reply{.status = 401, .headers = {}, .body = R"({"error":"Signed for another relay","code":"wrong_audience"})"}});
@@ -203,9 +203,9 @@ TEST_F(HttpRelayClientTest, AnUpgradeRequiredIsReportedToTheAudience) {
   EXPECT_FALSE(IsClientUpgradeRequired(uncoded.error())) << "only the relay's code says so";
 }
 
-// U10/U11: a relay older than this app (a newer sign version than it reads) says so with 400
-// `relay_upgrade_required`, or, before that code, `unsupported_sign_version`: typed as "the relay needs an update", not
-// "update the app", heard by the audience under the one code, and final for a send.
+// A relay older than this app (a newer sign version than it reads) says so with 400 `relay_upgrade_required`, or,
+// before that code, `unsupported_sign_version`: typed as "the relay needs an update", not "update the app", heard by
+// the audience under the one code, and final for a send.
 TEST_F(HttpRelayClientTest, ARelayOlderThanThisAppIsTypedApartFromAnAppTooOld) {
   for (const char* code : {"relay_upgrade_required", "unsupported_sign_version"}) {
     audience_->refused.clear();
@@ -228,7 +228,7 @@ TEST_F(HttpRelayClientTest, ARelayOlderThanThisAppIsTypedApartFromAnAppTooOld) {
   EXPECT_FALSE(OutboxRetryAgain(1, sent.error())) << "final, as the 400 was before it was typed";
 }
 
-// MR007-HEAL: a poll answered not_registered reports the lost registration.
+// A poll answered not_registered reports the lost registration.
 TEST_F(HttpRelayClientTest, APollAnsweredNotRegisteredIsReportedToTheAudience) {
   server_.SetHandler([](const ScriptedHttpServer::Request&) {
     return Reply{.status = 403, .headers = {}, .body = R"({"error":"Account not registered","code":"not_registered"})"};
@@ -239,7 +239,7 @@ TEST_F(HttpRelayClientTest, APollAnsweredNotRegisteredIsReportedToTheAudience) {
   EXPECT_EQ(audience_->refused, std::vector<std::string>{"not_registered"});
 }
 
-// MR007-PIN: no call is signed for a relay whose identity changed.
+// No call is signed for a relay whose identity changed.
 TEST_F(HttpRelayClientTest, NothingGoesToARelayWhoseIdentityChanged) {
   audience_->changed = true;
   Script({});
@@ -268,7 +268,7 @@ TEST_F(HttpRelayClientTest, ARelayWithoutOurKeyGetsItOnTheNextTry) {
   EXPECT_FALSE(bodies[0].contains("sender_public_key_b64"));
   EXPECT_EQ(bodies[1].getString("sender_public_key_b64").value_or(""),
             Base64Encode(TypedSigningPublicKey(Base64Decode(kHeldAccountKeyB64()).value()).value()))
-      << "the held key, typed (SIGNED_FORMATS § 2.8)";
+      << "the held key, typed";
 }
 
 TEST_F(HttpRelayClientTest, AGrantTheRelayRefusesIsReportedAndTheSendGoesOnceAsAStrangers) {

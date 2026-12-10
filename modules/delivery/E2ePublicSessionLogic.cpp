@@ -174,9 +174,9 @@ Roe<void> ReconcileE2ePublicSession(IPeerSessionStore& psk_store, const PeerSess
     return {}; // an earlier epoch (retired): not this rule's to change
   }
   if (have_row && record.master_psk_b64 && record.session_epoch < session_epoch) {
-    // The peer started the pair's next epoch with a session it opened (it lost its numbering — a restore
-    // or a chat reset — and restarts at seq 1 rather than rewinding, D014): move there, keeping the
-    // previous session for messages still on their way under it.
+    // The peer started the pair's next epoch with a session it opened (it lost its numbering — a restore or a chat
+    // reset — and restarts at seq 1 rather than rewinding): move there, keeping the previous session for messages still
+    // on their way under it.
     if (!read.via_key_init || !envelope_key_init_b64 || envelope_key_init_b64->empty()) {
       return {};
     }

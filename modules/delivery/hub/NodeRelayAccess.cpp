@@ -34,7 +34,7 @@ private:
 
 /**
  * A relay of another account's that admits us by its owner's invite: our registration (`register`) carries the invite
- * we hold to it now (the newest; NR008), every other call goes as it is.
+ * we hold to it now (the newest), every other call goes as it is.
  */
 class InviteCarryingTransport : public IRelayTransport {
 public:
@@ -248,7 +248,7 @@ void NodeRelayAccess::Rebuild() {
       std::shared_ptr<IRelayTransport> registering = clients.transport;
       const std::string ours = ports_.account_id ? ports_.account_id() : std::string();
       if (relay.owner != ours) {
-        // Another account's relay: we are admitted by its owner's invite, the newest we hold (NR008).
+        // Another account's relay: we are admitted by its owner's invite, the newest we hold.
         registering = std::make_shared<InviteCarryingTransport>(
             clients.transport, [store = store_.get(), relay_id = relay.relay_id]() -> std::optional<Object> {
               const OurNodeRelaysList now = store->List();
@@ -258,7 +258,7 @@ void NodeRelayAccess::Rebuild() {
       }
       clients.registration = std::make_shared<RelayRegistrationClient>(registering);
       clients.registration->SetAudience(audience);
-      clients.registration->SetTakesBriefLlmKey(false); // the Brief LLM token is the org relay's (MR006)
+      clients.registration->SetTakesBriefLlmKey(false); // the AI service token is the org relay's
       if (relay.registration.state == RelayRegistrationRecord::State::Registered) {
         StartWatchLocked(clients);
       }

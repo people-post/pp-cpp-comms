@@ -11,7 +11,7 @@
 
 namespace pp::messaging {
 
-/** `control_type` of a sent-message copy to our own devices (multi-device M021 d3). */
+/** `control_type` of a sent-message copy to our own devices. */
 inline constexpr const char kSentCopyControlType[] = "sent_copy";
 
 /** Where a message we sent went: a peer account's public chat, or a group. Exactly one is set. */
@@ -28,10 +28,10 @@ struct SentCopy {
 };
 
 /**
- * Sent-message copies (M021 d3): what one of our devices sent shows on the others. The copy is a control-lane
- * notice to our own account (`ControlLane::NotifySiblings`): one record in our shared mailbox, sealed to our
- * account KEM, signed by the sending device — no session or numbering between siblings. It carries the message's
- * stored row (ChatPayload) and where it went.
+ * Sent-message copies: what one of our devices sent shows on the others. The copy is a control-lane notice to our own
+ * account (`ControlLane::NotifySiblings`): one record in our shared mailbox, sealed to our account KEM, signed by the
+ * sending device — no session or numbering between siblings. It carries the message's stored row (ChatPayload) and
+ * where it went.
  */
 namespace sent_copy {
 

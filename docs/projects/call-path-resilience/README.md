@@ -1,11 +1,11 @@
 # Call path resilience
 
-<!-- Moved from pp-dude's projects/call-path-resilience/README.md with the comms modules (capability-repos CR030), 2026-12-06; earlier history is pp-dude's. -->
+<!-- Moved here from the app's repo with the comms modules, 2026-12-06; earlier history is there. -->
 
 **Status:** Planned — design agreed 2026-09-24; no phase landed  
 **Owner:** Hongwei + agents  
-**Stable refs:** [CALLS.md](../../architecture/CALLS.md), [MESH.md](https://github.com/people-post/pp-dude/blob/main/docs/architecture/MESH.md), [NETWORKING.md](https://github.com/people-post/pp-dude/blob/main/docs/architecture/NETWORKING.md)  
-**Related:** [p2p-av-calls](../p2p-av-calls/) (planners, V038/V049), [media-hop-reachability](https://github.com/people-post/pp-cpp-mesh/tree/main/docs/projects/media-hop-reachability) (punch / circuit, L3.25c), [adp](https://github.com/people-post/pp-dude/tree/main/projects/adp/) (A003 path migrate, A024 nested carrier), [network-status-chrome](https://github.com/people-post/pp-dude/tree/main/projects/network-status-chrome/) (path display), [hard-lab](https://github.com/people-post/pp-dude/tree/main/projects/hard-lab/)
+**Stable refs:** [CALLS.md](../../architecture/CALLS.md)  
+**Related:** [p2p-av-calls](../p2p-av-calls/) (planners, V038/V049), [media-hop-reachability](https://github.com/people-post/pp-cpp-mesh/tree/main/docs/projects/media-hop-reachability) (punch / circuit, L3.25c), [pp-cpp-amp decisions](https://github.com/people-post/pp-cpp-amp/blob/main/docs/DECISIONS.md) (A003 path migrate, A024 nested carrier)
 
 ## One-line goal
 
@@ -25,7 +25,7 @@ Nothing moves a live 1:1 call between links today, no one owns the relay once a 
 | In | Out |
 |----|-----|
 | Amp link events (connected / dropped + reason / path change / transport kind) and app logging | Amp-internal logging framework |
-| Amp link hygiene bugs found in the survey | New L4 protocol ids (frozen — A028/N030) |
+| Amp link hygiene bugs found in the survey | New L4 protocol ids (frozen) |
 | Call links kept alive (hot) and relay kept as warm standby for the call | Multipath media (sending on two paths at once) beyond the migration overlap |
 | Make-before-break migration of 1:1 call media between links, explicit two-sided relay release | N≥3 SFU SoftMigrate changes (owned by p2p-av-calls) |
 | Media-liveness failover + "Reconnecting…" instead of teardown | ICE / TURN |

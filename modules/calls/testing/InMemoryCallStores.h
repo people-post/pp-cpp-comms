@@ -1,11 +1,11 @@
 #pragma once
 
-// Calls' stores in memory, for its tests and the tests above it (CR024): the call sessions, participants and invites,
-// and the media key slots. Never linked into the app or pp-node.
+// Calls' stores in memory, for its tests and the tests above it: the call sessions, participants and invites, and the
+// media key slots. Never linked into an app or a serving node.
 //
-// Like the SQLite ones: active sessions are those not ended, newest first; a group's calls newest first; a
-// participant keeps the earliest joined_at of a stay and a new stay starts a new one (B102); the invites still to
-// answer are the pending ones, newest first; a media key slot is one per (call, epoch), a new key replacing it.
+// Like the SQLite ones: active sessions are those not ended, newest first; a group's calls newest first; a participant
+// keeps the earliest joined_at of a stay and a new stay starts a new one; the invites still to answer are the pending
+// ones, newest first; a media key slot is one per (call, epoch), a new key replacing it.
 
 #include "core/crypto/IDekConsumer.h"
 #include "calls/CallStores.h"

@@ -10,10 +10,10 @@
 namespace pp::delivery {
 
 /**
- * Which relays failed us lately (multi-relay R2, sending in list order): a relay a send could not reach (a transport
- * failure or a 5xx) is tried after the healthy ones for kRelayFailedForMs; a send it takes clears it. A relay's
- * answer about the recipient (not registered, a price, a quota) says nothing about its health. By origin
- * (RelayOriginKey). Its times are on the monotonic clock (util::MonotonicNowMs). Thread-safe.
+ * Which relays failed us lately (sending in list order): a relay a send could not reach (a transport failure or a 5xx)
+ * is tried after the healthy ones for kRelayFailedForMs; a send it takes clears it. A relay's answer about the
+ * recipient (not registered, a price, a quota) says nothing about its health. By origin (RelayOriginKey). Its times are
+ * on the monotonic clock (util::MonotonicNowMs). Thread-safe.
  */
 class RelayHealth {
 public:

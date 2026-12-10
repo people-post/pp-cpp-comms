@@ -27,7 +27,7 @@ namespace {
 constexpr int64_t kMinBitrateBps = 200000;
 constexpr int64_t kMaxBitrateBps = 4000000;
 constexpr auto kCodecTimeoutUs = 20000LL;
-/** Wait for a decoder input buffer (under the media lock — B125: was 50 ms, plus up to 600 ms for output). */
+/** Wait for a decoder input buffer (under the media lock — was 50 ms, plus up to 600 ms for output). */
 constexpr auto kDecodeInputTimeoutUs = 10000LL;
 /** The one retry after draining outputs waits longer (≤ 40 ms in all) before the frame is dropped. */
 constexpr auto kDecodeInputRetryTimeoutUs = 30000LL;
@@ -39,8 +39,8 @@ constexpr int kMaxDrainedOutputs = 32;
 /** Device API level from which the decoder is asked for low-latency output (MediaFormat "low-latency"). */
 constexpr int kLowLatencyApiLevel = 30;
 /**
- * Off until proven on devices: a vivo's calls owner hung in the decoder's teardown on the first video
- * call with low-latency on (B128, #452). The code and its fallback stay; flip to try it again.
+ * Off until proven on devices: a vivo's calls owner hung in the decoder's teardown on the first video call with
+ * low-latency on. The code and its fallback stay; flip to try it again.
  */
 constexpr bool kTryLowLatencyDecoder = false;
 /** At most one "input buffer unavailable" warning this often. */
@@ -494,7 +494,7 @@ private:
   DecodeStallPolicy stall_;
   int input_drops_ = 0;
   int64_t last_input_drop_warn_ms_ = 0;
-  /** Diagnostics (B125): the first output of each configured codec, slow decodes. */
+  /** Diagnostics: the first output of each configured codec, slow decodes. */
   int64_t configured_at_ms_ = 0;
   int queued_since_configure_ = 0;
   bool first_output_logged_ = false;
@@ -711,9 +711,9 @@ Roe<void> AndroidVideoCodec::EnsureDecoderConfigured(const uint8_t* sps, size_t 
     }
     return format;
   };
-  // Most capable first: low-latency output (API 30+, B125), then without it (some decoders reject
-  // the key), then without the explicit color format (some devices reject that). MediaCodec may
-  // have reset the component after a configure failure, so each retry starts from a new instance.
+  // Most capable first: low-latency output (API 30+), then without it (some decoders reject the key), then without the
+  // explicit color format (some devices reject that). MediaCodec may have reset the component after a configure
+  // failure, so each retry starts from a new instance.
   struct ConfigureAttempt {
     bool with_color;
     bool low_latency;
@@ -869,9 +869,9 @@ Roe<std::optional<VideoFrameRgba>> AndroidVideoCodec::DecodeAccessUnit(const uin
     idr_wait_.Stop();
   }
 
-  // B125: this runs under the engine's media lock, so never wait long. No input buffer → take the
-  // ready outputs (that frees input buffers) and try once more; still none → drop this frame and
-  // everything up to the next IDR, and fail so the engine asks for one now.
+  // This runs under the engine's media lock, so never wait long. No input buffer → take the ready outputs (that frees
+  // input buffers) and try once more; still none → drop this frame and everything up to the next IDR, and fail so the
+  // engine asks for one now.
   ssize_t buf_index = AMediaCodec_dequeueInputBuffer(decoder_, kDecodeInputTimeoutUs);
   if (buf_index < 0) {
     DrainOutputs();
@@ -1073,7 +1073,7 @@ void AndroidVideoCodec::ResetDecoder() {
   decoder_configured_ = false;
   dec_frame_index_ = 0;
   dec_color_format_ = kColorFormatNv12;
-  // The next picture must be an IDR (B125: after a rebuild, or a call's first frames).
+  // The next picture must be an IDR (after a rebuild, or a call's first frames).
   idr_wait_.Start(SteadyMs());
   input_starved_frames_ = 0;
   stall_.Restart(SteadyMs());

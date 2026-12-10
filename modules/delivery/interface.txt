@@ -1,5 +1,5 @@
-# What an app may include of delivery beyond types/ and testing/ (capability-repos CR030; checked by
-# scripts/check/check_module_interface.py). It moves with the module: its public surface.
+# What an app may include of delivery beyond types/ and testing/ (checked by scripts/check/check_module_interface.py).
+# It moves with the module: its public surface.
 
 [app]
 # Helpers over the public records: a contact's direct-chat target, a payload's checks, a key's fingerprint and rotation record; the relay clients' types.
@@ -13,7 +13,7 @@ ChatPayloadCodec.h
 TextSpans.h
 DeliveryNotice.h
 # The node's protocol ports a peer protocol serves and opens on (the mesh's MeshPort, or Amp's in a harness): comms'
-# transports and an app capability's own (pp-dude's broadcast) share the one seam.
+# transports and an app capability's own (a broadcast, say) share the one seam.
 PeerPort.h
 # One request, one answer on a port (AskPeer, PeerRpcServer): comms' request transports and an app capability's own.
 PeerRpc.h
@@ -21,8 +21,8 @@ PeerRpc.h
 [composition]
 # The backend's clients our relays' access holds, which the session's settings project into.
 BackendClientSet.h
-# Direct chat's transport and a peer request's signature, which the app's probes drive (src/app/probes).
+# Direct chat's transport and a peer request's signature, which the app's probes drive.
 AmpDirectChatTransport.h
 PeerRequestAuth.h
-# Our relays' access, which the app's session owns (CR029 move 2a).
+# Our relays' access, which the app's session owns.
 hub/RelayAccess.h

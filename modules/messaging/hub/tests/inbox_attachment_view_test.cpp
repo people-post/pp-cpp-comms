@@ -153,7 +153,7 @@ TEST_F(InboxAttachmentViewTest, ALargeFileHasNoViewUntilItIsOpened) {
   EXPECT_TRUE(before.local_path.empty());
   EXPECT_TRUE(before.inline_image_ok);
 
-  // An Open made the full picture's view: the bubble still never shows it (B203), it waits for the preview.
+  // An Open made the full picture's view: the bubble still never shows it, it waits for the preview.
   const auto after = ViewOf(4, PngHeader(10, 10), large, /*write_view=*/true);
   EXPECT_TRUE(after.on_demand);
   EXPECT_TRUE(after.local_path.empty());
@@ -265,7 +265,7 @@ TEST_F(InboxAttachmentViewTest, AStoredLargePictureWithoutItsThumbnailGetsItMade
   inbox_->SetAttachmentDownloads(nullptr);
 }
 
-// --- B203: the bubble shows a preview or a placeholder, never the full picture --------------------------------------
+// --- The bubble shows a preview or a placeholder, never the full picture --------------------------------------------
 
 /** Pictures stored in a real workflow (encrypted store, DEK, workers), so drawing a card can ask for its preview. */
 class InboxPicturePreviewTest : public InboxAttachmentViewTest {

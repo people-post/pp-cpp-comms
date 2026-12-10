@@ -44,11 +44,10 @@ struct ControlLaneHoldDrops {
 };
 
 /**
- * Control-lane envelopes that could not be checked yet — no card kept for the sender, or the sending device not on
- * the one kept (a device just linked to an account we know; a device of ours just linked, which knows nobody yet) —
- * waiting for the sender's card, then checked again (#555). Bounded per sender, in all and in time, the oldest
- * dropped first. In memory only: the relay has these acked already, so a restart loses them. Pure: the caller
- * locks, and gives the clock.
+ * Control-lane envelopes that could not be checked yet — no card kept for the sender, or the sending device not on the
+ * one kept (a device just linked to an account we know; a device of ours just linked, which knows nobody yet) — waiting
+ * for the sender's card, then checked again. Bounded per sender, in all and in time, the oldest dropped first. In
+ * memory only: the relay has these acked already, so a restart loses them. Pure: the caller locks, and gives the clock.
  */
 class ControlLaneHold {
 public:

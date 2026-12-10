@@ -120,7 +120,7 @@ void RelayInboxCoordinator::Sync(const bool force, const std::string& account_id
       continue; // not registered there yet: it would refuse the poll
     }
     if (BackingOff(*inbox, now)) {
-      continue; // it refused us for good a moment ago (T14): asking every 2 s changes nothing
+      continue; // it refused us for good a moment ago: asking every 2 s changes nothing
     }
     // Always mark a poll asked for: one in flight polls once more after it (a call's key may land meanwhile).
     inbox->again.store(true);
@@ -292,7 +292,7 @@ void RelayInboxCoordinator::SaveCursorsLocked() {
   RelayInboxCursors file;
   file.registrations = mailboxes_;
   file.rereads = rereads_;
-  // Every relay's cursor by its origin, the preferred one's too (profile-model P3: no slot names a "preferred" relay).
+  // Every relay's cursor by its origin, the preferred one's too (no slot names a "preferred" relay).
   file.others = cursors_;
   SaveRelayInboxCursors(profile_data_dir_, cursors_account_, file);
 }

@@ -32,7 +32,7 @@ bool GroupE2ePayloadCodec::IsGroupEnvelope(const RelayEnvelope& envelope) {
 
 namespace {
 
-// 2 (G018 item 5): the sender's statement epoch and changes hash. Version 1 (no state) is not read: unreleased.
+// 2: the sender's statement epoch and changes hash. Version 1 (no state) is not read: unreleased.
 constexpr uint8_t kGroupCopyVersion = 2;
 constexpr size_t kChangesHashChars = 64;
 /** A group id is ours (`group:` + a UUID) or another app's: bounded, and plain text (it is stored and bound). */
@@ -91,7 +91,7 @@ Roe<GroupCopyPlaintext> GroupE2ePayloadCodec::DecodeCopyPlaintext(const std::vec
   uint8_t version = 0;
   ar & version;
   if (!ar.failed() && version > kGroupCopyVersion) {
-    // A newer app's copy, opened under a good AEAD: "update needed", not "couldn't decrypt" (INVENTORY T3).
+    // A newer app's copy, opened under a good AEAD: "update needed", not "couldn't decrypt".
     return AppError::NewerFormat("group copy version " + std::to_string(version));
   }
   if (ar.failed() || version != kGroupCopyVersion) {
@@ -125,7 +125,7 @@ Roe<GroupEncryptResult> GroupE2ePayloadCodec::EncryptForMembers(
     const std::string& message_id, const int64_t timestamp, const std::vector<GroupMemberTarget>& members,
     IPeerSessionStore& psk_store, const std::function<Roe<ByteVector>(const PeerSessionKey&)>& resolve_peer_kem_public,
     const std::optional<std::vector<uint8_t>>& chat_payload_plaintext, const GroupCopyState& state) {
-  // One plaintext for every copy (G018 item 7): the group id, then the message's ChatPayload.
+  // One plaintext for every copy: the group id, then the message's ChatPayload.
   std::vector<uint8_t> chat_payload;
   if (chat_payload_plaintext && !chat_payload_plaintext->empty()) {
     chat_payload = *chat_payload_plaintext;
@@ -154,8 +154,8 @@ Roe<GroupEncryptResult> GroupE2ePayloadCodec::EncryptForMembers(
       result.copies.emplace_back(); // never an account copy to ourselves
       continue;
     }
-    // Each member's copy is a pairwise e2e_public message at the pair's own epoch, opened (and announced
-    // until the peer is heard under it) exactly as a 1:1 send opens it (G011).
+    // Each member's copy is a pairwise e2e_public message at the pair's own epoch, opened (and announced until the peer
+    // is heard under it) exactly as a 1:1 send opens it.
     auto loaded = psk_store.Load(member.target_key);
     if (!loaded) {
       failed(member);

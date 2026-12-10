@@ -12,9 +12,9 @@
 namespace pp::conversation {
 
 /**
- * Who this account gives a relay grant (multi-relay MR005): every contact it has not blocked, and every member of a
- * group it is in (group members are not always contacts, and group mail must not be throttled as a stranger's). A
- * blocked contact gets none, in a group or not. Any thread.
+ * Who this account gives a relay grant: every contact it has not blocked, and every member of a group it is in (group
+ * members are not always contacts, and group mail must not be throttled as a stranger's). A blocked contact gets none,
+ * in a group or not. Any thread.
  */
 class RelayGrantPeers {
 public:

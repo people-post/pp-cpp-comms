@@ -11,7 +11,7 @@
 
 namespace pp::delivery {
 
-// What a peer session's rows mean (CR024): delivery's, over the store's Load / Save (types/IPeerSessionStore.h).
+// What a peer session's rows mean: delivery's, over the store's Load / Save (types/IPeerSessionStore.h).
 
 /** A fresh random master PSK. */
 Roe<ByteVector> GenerateMasterPsk();

@@ -83,7 +83,7 @@ std::optional<ByteVector> CallMediaKeyExchange::OpenKey(const std::string& media
   if (media_key_b64.empty()) {
     return std::nullopt; // an invite whose key goes separately (CallMediaKey)
   }
-  // M024: the lane copy that carried it was sealed for this device.
+  // The lane copy that carried it was sealed for this device.
   auto key = Base64Decode(media_key_b64);
   if (key && key->size() == kCallMediaKeyBytes) {
     return std::move(*key);
@@ -116,7 +116,7 @@ Roe<std::optional<CallMediaKeyExchange::TakenKey>> CallMediaKeyExchange::HandleI
   log().info << "Inbound CallMediaKey call_id=" << key->call_id << " epoch=" << key->media_epoch
              << " from=" << sender_identity;
   // The key first: the session moves to an epoch only once that epoch's key is here. Moving it first
-  // left a call whose key failed to open on an epoch with no key, which a resend could not repair (#381).
+  // left a call whose key failed to open on an epoch with no key, which a resend could not repair.
   if (!TakeKey(key->call_id, key->media_epoch, key->media_key_id, key->media_key_b64, sender_identity,
                "CallMediaKey")) {
     return std::optional<TakenKey>{};

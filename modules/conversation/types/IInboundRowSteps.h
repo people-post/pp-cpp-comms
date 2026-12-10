@@ -9,9 +9,9 @@
 namespace pp::conversation {
 
 /**
- * What the app does to a received row on each side of its append (CR029 move 3, step 3d-5): the receive's thread steps
- * (ThreadReceivePipeline) store a chat copy's row and call these around the store; messaging fills them (its rows'
- * withdrawals and edits, the reaction cap: MessageRowSteps), and files a sibling's sent copy through them too.
+ * What the app does to a received row on each side of its append: the receive's thread steps (ThreadReceivePipeline)
+ * store a chat copy's row and call these around the store; messaging fills them (its rows' withdrawals and edits, the
+ * reaction cap: MessageRowSteps), and files a sibling's sent copy through them too.
  *
  * On a chat copy both run inside its turn in its timeline (ThreadTimelineIngest::Turn), between the copy's sync state
  * and its commit: they, and every hook they call, must never ingest again (a receive, a relay batch: it would wait for

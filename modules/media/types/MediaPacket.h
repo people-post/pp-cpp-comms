@@ -8,13 +8,13 @@
 namespace pp::media {
 
 /**
- * An encoded media packet (the session's user carries it, e.g. as an N021 MediaDataFrame): what a media engine hands
- * its send function and is given back on receive. Neutral and headless (live-sessions S3): a live session's legs carry
- * it without the engine (MediaEngine::MediaPacket is this type).
+ * An encoded media packet (the session's user carries it, e.g. as a MediaDataFrame): what a media engine hands its send
+ * function and is given back on receive. Neutral and headless (live-sessions S3): a live session's legs carry it
+ * without the engine (MediaEngine::MediaPacket is this type).
  * channel: 0 = audio (reliable_ordered), 1 = video_lo (latest_lossy).
  */
 struct MediaPacket {
-  /** Publisher stream id (N021); 0 for 1:1 direct. */
+  /** Publisher stream id; 0 for 1:1 direct. */
   uint32_t stream_id = 0;
   uint16_t channel_id = 0;
   uint32_t seq = 0;

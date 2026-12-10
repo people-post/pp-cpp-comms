@@ -1,9 +1,8 @@
 # Projects
 
-The design projects of the comms modules' realtime plane, moved from pp-dude with them
-([capability-repos CR030](https://github.com/people-post/pp-dude/blob/main/projects/capability-repos/DECISIONS.md#cr030--pp-cpp-comms-what-to-do-before-the-cut)).
-Each keeps its `README.md`, `DECISIONS.md` and `CURRENT_STATE.md`; their history before the move is pp-dude's. The
-app's projects, and the ones still shared with it, stay in [pp-dude's projects](https://github.com/people-post/pp-dude/blob/main/projects/README.md).
+The design projects of the comms modules' realtime plane, moved here from the app's repo with them.
+Each keeps its `README.md`, `DECISIONS.md` and `CURRENT_STATE.md`; their history before the move is in the app's repo.
+The app's projects, and the ones still shared with it, stay there.
 
 | Project | What |
 |---------|------|
@@ -16,6 +15,5 @@ app's projects, and the ones still shared with it, stay in [pp-dude's projects](
 The calls' architecture: [docs/architecture/CALLS.md](../architecture/CALLS.md).
 
 What the user sees of a call (the ring on screen, the call screen and its modes, the spotlight, the phone's own call
-screens) is the app's: pp-dude's [docs/architecture/CALLS.md](https://github.com/people-post/pp-dude/blob/main/docs/architecture/CALLS.md)
-and its [call-screen project](https://github.com/people-post/pp-dude/blob/main/projects/call-screen/README.md), where V018, V031,
-V059 and V064 moved (2026-12-09, capability-repos CR025).
+screens) is the app's, with its own architecture doc and call-screen project, where V018, V031, V059 and V064 moved
+(2026-12-09).

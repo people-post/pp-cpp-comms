@@ -10,7 +10,7 @@
 namespace pp::calls {
 namespace {
 
-// V062 / group-chat G017: what each role may do in a group's call under each preset (the product layer maps roles).
+// V062: what each role may do in a group's call under each preset (the app maps roles).
 CallGroupStanding Owner() {
   return {.member = true, .may_bring_guest = true, .may_remove_guest = true, .may_invite_to_group = true};
 }
@@ -54,9 +54,8 @@ TEST(CallGuestsTest, ManagedMembersAndGuestsBringNoGuests) {
   EXPECT_TRUE(AddsPeopleToCall(true, OpenMember(), true)) << "a guest who joined the group since is a member";
 }
 
-// 51b358328 (B123): a member's device that does not hold the group's roster yet (just joined; a restored device still
-// checking, G013) cannot tell a member from a stranger, and an unknown roster never refuses a group call: it adds
-// people as ordinary invites.
+// A member's device that does not hold the group's roster yet (just joined; a restored device still checking) cannot
+// tell a member from a stranger, and an unknown roster never refuses a group call: it adds people as ordinary invites.
 TEST(CallGuestsTest, AMembersDeviceWithoutTheRosterYetAddsPeople) {
   EXPECT_EQ(DecideCallAdd(true, kNoRoster, false, kNoRoster), CallAddVerdict::Plain);
   EXPECT_TRUE(AddsPeopleToCall(true, kNoRoster, false));

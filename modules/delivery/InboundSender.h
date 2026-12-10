@@ -1,8 +1,8 @@
 #pragma once
 
-// A received envelope's sender, checked (M021): its signature with the sending device's key from the sender's
-// account card — the card the envelope carries when it proves itself, else the kept one — and the card asks and
-// keeps that check leads to. What the control lane and the chat steps of the receive pipeline share.
+// A received envelope's sender, checked: its signature with the sending device's key from the sender's account card —
+// the card the envelope carries when it proves itself, else the kept one — and the card asks and keeps that check leads
+// to. What the control lane and the chat steps of the receive pipeline share.
 
 #include "delivery/types/MessageRecordTypes.h"
 #include "delivery/types/RelayEnvelope.h"
@@ -32,8 +32,8 @@ struct SenderSignatureCheck {
      */
     Mismatch,
     /**
-     * A newer app's (SIGNED_FORMATS § 1.1): the key or signature names an algorithm this build does not know, or the
-     * signature verified and the extension area holds a critical entry it does not understand. Not acted on.
+     * A newer app's: the key or signature names an algorithm this build does not know, or the signature verified and
+     * the extension area holds a critical entry it does not understand. Not acted on.
      */
     NeedsUpdate,
     /** Not checkable at all: no sending device of an account, a malformed signature or key (`error` says). */
@@ -49,7 +49,7 @@ struct SenderSignatureCheck {
   std::string error;
 };
 
-/** An account's newest kept account card — its device list (docs/contracts/ACCOUNT_CARD.md); none when not known. */
+/** An account's newest kept account card — its device list; none when not known. */
 using AccountCardLookup = std::function<std::optional<AccountCard>(const std::string& account_id)>;
 
 /**
@@ -62,13 +62,12 @@ public:
   explicit InboundSender(AccountCardLookup account_cards);
 
   /**
-   * A sender's account card that verified the envelope it came with, newer than any kept
-   * (docs/contracts/ACCOUNT_CARD.md): keep it.
+   * A sender's account card that verified the envelope it came with, newer than any kept: keep it.
    */
   void SetOnSenderCard(std::function<void(const AccountCard&)> callback) { on_sender_card_ = std::move(callback); }
   /**
-   * A verified envelope whose sender says its account card is newer (`sender_card_at`) than the one it was
-   * checked with (M021 d6): `(account, sending device, issued_at)` — the caller fetches the newer card.
+   * A verified envelope whose sender says its account card is newer (`sender_card_at`) than the one it was checked
+   * with: `(account, sending device, issued_at)` — the caller fetches the newer card.
    */
   void SetOnSenderCardVersion(
       std::function<void(const std::string& account, const std::string& device, int64_t issued_at)> callback) {
@@ -84,10 +83,10 @@ public:
     on_unknown_sender_device_ = std::move(callback);
   }
   /**
-   * An envelope carried an account card for its sender in a newer `card_version` than this app reads (INVENTORY U2):
-   * `(account)` — the sender needs a newer app here, and asking for its card again only brings the same card back.
-   * Called before the unknown-device ask, so the caller can stop that ask (CardAskGate::NoteUnreadable). Unverified
-   * (the card cannot be read): it only marks and backs off.
+   * An envelope carried an account card for its sender in a newer `card_version` than this app reads: `(account)` — the
+   * sender needs a newer app here, and asking for its card again only brings the same card back. Called before the
+   * unknown-device ask, so the caller can stop that ask (CardAskGate::NoteUnreadable). Unverified (the card cannot be
+   * read): it only marks and backs off.
    */
   void SetOnUnreadableSenderCard(std::function<void(const std::string& account)> callback) {
     on_unreadable_sender_card_ = std::move(callback);
@@ -101,10 +100,9 @@ public:
   }
 
   /**
-   * Checked with the sending device's key from the sender's account card (M021): the card the envelope
-   * carries when it proves itself and is newer than the one kept, else the kept one. A device the card does
-   * not list is refused. With why it failed (the card it checked with; a missing card or device apart from a
-   * mismatch).
+   * Checked with the sending device's key from the sender's account card: the card the envelope carries when it proves
+   * itself and is newer than the one kept, else the kept one. A device the card does not list is refused. With why it
+   * failed (the card it checked with; a missing card or device apart from a mismatch).
    */
   SenderSignatureCheck Check(const RelayEnvelope& envelope, const DirectChatTarget& target) const;
   /** Check, as true (verified), false (a mismatch) or the error why it could not be checked. */

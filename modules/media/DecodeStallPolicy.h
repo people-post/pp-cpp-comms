@@ -7,16 +7,16 @@
 namespace pp::media {
 
 /**
- * The error a decoder returns once it has taken many frames and produced none for a long time
- * (B125). The engine requests a keyframe on it and, when it repeats, rebuilds the decoder.
+ * The error a decoder returns once it has taken many frames and produced none for a long time. The engine requests a
+ * keyframe on it and, when it repeats, rebuilds the decoder.
  */
 inline constexpr std::string_view kDecoderStalledError = "decoder stalled";
 
 /**
- * Whether a hardware decoder that accepts input but gives no output is stalled, not starting up
- * (B125: Android MediaCodec takes several frames before its first output). Pure; times in ms.
- * Stalled = at least kStallFrames frames queued AND at least kStallMs since the last output (or the
- * configure), not counting frames queued while a requested keyframe is still on its way.
+ * Whether a hardware decoder that accepts input but gives no output is stalled, not starting up (Android MediaCodec
+ * takes several frames before its first output). Pure; times in ms. Stalled = at least kStallFrames frames queued AND
+ * at least kStallMs since the last output (or the configure), not counting frames queued while a requested keyframe is
+ * still on its way.
  */
 class DecodeStallPolicy {
 public:
@@ -59,9 +59,9 @@ private:
 };
 
 /**
- * "Drop every frame until the next IDR" after a lost frame or a rebuild (B125). The keyframe request
- * or the IDR itself can be lost too, so while waiting the decoder asks again every kAskAgainMs
- * (a decode error makes the engine ask). Pure; times in steady-clock ms.
+ * "Drop every frame until the next IDR" after a lost frame or a rebuild. The keyframe request or the IDR itself can be
+ * lost too, so while waiting the decoder asks again every kAskAgainMs (a decode error makes the engine ask). Pure;
+ * times in steady-clock ms.
  */
 class IdrWait {
 public:
@@ -90,9 +90,9 @@ private:
 };
 
 /**
- * When the engine rebuilds a stalled decoder (B125): after kStallsBeforeReset stalls in a row (no
- * frame between), at most kMaxResets times per call and at least kMinResetGapMs apart — a rebuild
- * runs under the media lock, so it must not repeat. Pure; times in steady-clock ms.
+ * When the engine rebuilds a stalled decoder: after kStallsBeforeReset stalls in a row (no frame between), at most
+ * kMaxResets times per call and at least kMinResetGapMs apart — a rebuild runs under the media lock, so it must not
+ * repeat. Pure; times in steady-clock ms.
  */
 class DecoderResetBudget {
 public:

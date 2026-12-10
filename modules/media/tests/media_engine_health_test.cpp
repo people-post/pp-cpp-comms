@@ -6,9 +6,8 @@
 namespace pp::media {
 namespace {
 
-// M5 (final-review): SetSkipDeviceOpenForTest(true) must short-circuit OpenAudioDevices()
-// before it ever touches VoiceProcessingIo::Open() or an SDL device (constructed here in
-// modules/calls/lib/media/tests because pp_media — and so pp_media_test — already
+// SetSkipDeviceOpenForTest(true) must short-circuit OpenAudioDevices() before it ever touches VoiceProcessingIo::Open()
+// or an SDL device (constructed here in modules/calls/lib/media/tests because pp_media — and so pp_media_test — already
 // links MediaEngine.cpp; no real mic/speaker is opened).
 TEST(MediaEngineHealthTest, SkipDeviceOpenReportsNoAudioIo) {
   MediaEngine engine;
@@ -57,7 +56,7 @@ TEST(MediaEngineHealthTest, VideoFieldsStartAtRest) {
   EXPECT_EQ(fresh.video_fetch_ms, 0);
 }
 
-// B233: "a microphone is wanted and no capture device is open" is true only when nothing else explains the silence.
+// "A microphone is wanted and no capture device is open" is true only when nothing else explains the silence.
 TEST(MicWantedButNotOpenTest, HoldsOnlyWhenNothingElseExplainsTheSilence) {
   MicWantedInputs in;
   in.engine_running = true;
@@ -127,7 +126,7 @@ TEST(MicMissingClockTest, AnExcludedStateInTheMiddleRestartsTheCount) {
   EXPECT_FALSE(clock.Step(true, false, 6500).ever_open);
 }
 
-// B233: the engine opening or re-opening its own audio is not a missing microphone, for at most kMicOpenGraceMs.
+// The engine opening or re-opening its own audio is not a missing microphone, for at most kMicOpenGraceMs.
 TEST(MicMissingReportedTest, ASlowFirstOpenOfFourSecondsIsNotReported) {
   EXPECT_EQ(MicMissingReportedMs(4000, /*engine_opening=*/true), 0);
 }
@@ -144,7 +143,7 @@ TEST(MicMissingReportedTest, AHungOpenOfTwelveSecondsIsReported) {
 }
 
 TEST(MicMissingReportedTest, TheConfirmedFailureIsReportedAtOnceWhenTheOpenSequenceHasFinished) {
-  // Lease present with no device, nothing opening any more (B233): the raw time is what the call grades on.
+  // Lease present with no device, nothing opening any more: the raw time is what the call grades on.
   EXPECT_EQ(MicMissingReportedMs(3000, /*engine_opening=*/false), 3000);
   EXPECT_EQ(MicMissingReportedMs(0, true), 0);
   EXPECT_EQ(MicMissingReportedMs(0, false), 0);

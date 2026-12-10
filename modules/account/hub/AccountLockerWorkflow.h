@@ -29,16 +29,16 @@ enum class AccountSyncResult {
 };
 
 /**
- * True when a locker sync can never run in this state, whatever is retried: the account has no recovery seed (from
- * before M023), this device is not registered, or it was signed out (taken off the account). Not for "not yet" states
+ * True when a locker sync can never run in this state, whatever is retried: the account has no recovery seed (an older
+ * account), this device is not registered, or it was signed out (taken off the account). Not for "not yet" states
  * (messaging still starting, offline): those stay pending.
  */
 bool LockerSyncImpossible(bool has_recovery_seed, bool registered, bool signed_out);
 
 /**
- * The account locker as a product step (multi-device M023 s3): publish this account's state to the locker
- * provider (the relay) sealed under keys from the recovery seed, and fetch / open a locker from a seed (restore).
- * The relay half of a write is signed by the account; the snapshot by the locker key. Any thread (blocking I/O).
+ * The account locker as a product step: publish this account's state to the locker provider (the relay) sealed under
+ * keys from the recovery seed, and fetch / open a locker from a seed (restore). The relay half of a write is signed by
+ * the account; the snapshot by the locker key. Any thread (blocking I/O).
  */
 class AccountLockerWorkflow : public Module {
 public:
@@ -47,8 +47,8 @@ public:
     std::function<Roe<std::vector<AccountStateGroup>>()> groups;
     std::function<Roe<std::vector<PeerCardFloor>>()> card_floors;
     /**
-     * Groups the locker holds as dissolved by the owner (G016), taken here at a sync: the account's own state, so
-     * a device that missed the dissolve (it was off) ends the group too. Null: not taken.
+     * Groups the locker holds as dissolved by the owner, taken here at a sync: the account's own state, so a device
+     * that missed the dissolve (it was off) ends the group too. Null: not taken.
      */
     std::function<void(const std::vector<AccountStateGroup>&)> take_dissolved;
     /**
@@ -57,7 +57,7 @@ public:
      * owner-signed statements, no messages), as a phrase restore does. Null: not taken.
      */
     std::function<void(const std::vector<AccountStateGroup>&)> take_groups;
-    /** The grants given to us that this device holds (multi-relay MR005), for the locker. Null: none published. */
+    /** The grants given to us that this device holds, for the locker. Null: none published. */
     std::function<Roe<std::vector<AccountStateGrant>>()> grants;
     /**
      * The grants the locker holds, taken here at a sync: another device of the account received them, and this one
@@ -107,11 +107,11 @@ public:
   void ForgetDeviceName(const std::string& peer_id, int64_t now_ms);
 
   /**
-   * Sync the account's state with its locker, both ways (M023 §7): note what changed here since the last sync (the
-   * contact clock), take what changed on another device (newer registers win — contacts put in, edited or taken out
-   * here), then store the merged state as a version newer than any seen — unless it is what the locker holds already
-   * (no write). Errors when the account has no recovery seed (minted before M023) or is not registered on the relay, and when the locker
-   * cannot be read (writing blind would drop another device's state). The version stored or found.
+   * Sync the account's state with its locker, both ways: note what changed here since the last sync (the contact
+   * clock), take what changed on another device (newer registers win — contacts put in, edited or taken out here), then
+   * store the merged state as a version newer than any seen — unless it is what the locker holds already (no write).
+   * Errors when the account has no recovery seed (an older account) or is not registered on the relay, and when the
+   * locker cannot be read (writing blind would drop another device's state). The version stored or found.
    */
   Roe<uint64_t> Publish();
 
@@ -135,7 +135,7 @@ public:
 
   /**
    * The account's state as this device has it, sealed as a locker snapshot (a version above any seen) inside an
-   * exported locker file's JSON — the user keeps it where they like (M023 §6 amendment). No network.
+   * exported locker file's JSON — the user keeps it where they like. No network.
    */
   Roe<std::string> ExportFileJson();
 

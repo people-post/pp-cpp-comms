@@ -12,8 +12,8 @@
 namespace pp::conversation {
 namespace {
 
-// Multi-relay MR005: who gets a relay grant — every contact not blocked, and every member of a group we are in (members
-// are not always contacts, and group mail must not be throttled as a stranger's); never a blocked contact, never us.
+// Who gets a relay grant — every contact not blocked, and every member of a group we are in (members are not always
+// contacts, and group mail must not be throttled as a stranger's); never a blocked contact, never us.
 
 class RelayGrantPeersTest : public ::testing::Test {
 protected:

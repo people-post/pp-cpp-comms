@@ -27,29 +27,28 @@ struct Contact;
 namespace pp::delivery {
 
 /**
- * Reaching peers directly, on the records plane below the products (capability-repos CR029 move 2b, its third cut out
- * of messaging's MeshDeliveryOrchestrator): the node's protocol ports ([A020] single entry; PeerPorts — the mesh's
- * MeshPort in a product), the direct-chat transport and the account-card exchange on them; who a key names (an
- * account's devices — the PeerIds its contact's addresses name and its kept card lists — since a port opens by PeerId
- * only) and how each may be reached (the address-disclosure gate for people-facing traffic, projects/privacy T1: a peer
- * outside the audience only over a link already up, everyone else with the mesh's full reach); where peers listen (the
- * dial book: a contact's addresses, the directory's nodes, the bootstrap seeds, a DHT answer, each ranked for this
- * device and booked under the PeerId it names); and the warm mark on a peer's link while a call or a chat with it is
- * recent (PeerWarmMarks, #577).
+ * Reaching peers directly, on the records plane below the products (its third cut out of messaging's
+ * MeshDeliveryOrchestrator): the node's protocol ports (the single entry; PeerPorts — the mesh's MeshPort in an app),
+ * the direct-chat transport and the account-card exchange on them; who a key names (an account's devices — the PeerIds
+ * its contact's addresses name and its kept card lists — since a port opens by PeerId only) and how each may be reached
+ * (the address-disclosure gate for people-facing traffic: a peer outside the audience only over a link already up,
+ * everyone else with the mesh's full reach); where peers listen (the dial book: a contact's addresses, the directory's
+ * nodes, the bootstrap seeds, a DHT answer, each ranked for this device and booked under the PeerId it names); and the
+ * warm mark on a peer's link while a call or a chat with it is recent (PeerWarmMarks).
  *
- * Which peers' endpoints go to it is the owner's decision, as CR018 splits it with the mesh's owner: the hub chooses
- * (its contacts, the mesh owner's directory nodes and seeds, LAN finds), and messaging decides when chat warms a peer
- * (opening a chat: a thread resolved to its peer key; a thread is not delivery's). Chat history and chat blobs are
- * messaging's (thread-scoped): they open on the same node's ports with the same targets (Node, Targets), attached
- * after it and detached before it.
+ * Which peers' endpoints go to it is the owner's decision, split with the mesh's owner: the hub chooses (its contacts,
+ * the mesh owner's directory nodes and seeds, LAN finds), and messaging decides when chat warms a peer (opening a chat:
+ * a thread resolved to its peer key; a thread is not delivery's). Chat history and chat blobs are messaging's
+ * (thread-scoped): they open on the same node's ports with the same targets (Node, Targets), attached after it and
+ * detached before it.
  *
  * What is not delivery's reaches it through Ports its owner sets (the orchestrator, which owns one and delegates to
  * it): where an inbound direct-chat envelope goes (the receive pipeline) and an account's devices from its kept card.
  *
  * Threads: Attach / Detach and the setters on the owner's thread (the hub's, UI); the transports are safe to use from
- * any thread while attached; the warm marks and the alias book hold their own locks. The registrations and the reads
- * go to the node's guest (its reads are what the io lane published while the host publishes link state); warming a
- * link never waits for the lane (#816).
+ * any thread while attached; the warm marks and the alias book hold their own locks. The registrations and the reads go
+ * to the node's guest (its reads are what the io lane published while the host publishes link state); warming a link
+ * never waits for the lane.
  */
 class PeerAccess : public Module {
 public:
@@ -93,7 +92,7 @@ public:
   AmpAccountCardTransport* AccountCards() const { return account_card_.get(); }
   /** The direct-chat transport is attached and reaches `peer_key` now. */
   bool Reaches(const std::string& peer_key) const;
-  /** A link to `peer_id` is up (a device's copy goes over it, M022). */
+  /** A link to `peer_id` is up (a device's copy goes over it). */
   bool LinkedTo(const std::string& peer_id) const;
   /**
    * `key`'s link as a UI shows it: the PeerId it names with a link up, else one with an address, else its first; an

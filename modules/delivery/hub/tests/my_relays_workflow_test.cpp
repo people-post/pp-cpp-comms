@@ -19,9 +19,9 @@
 namespace pp::delivery {
 namespace {
 
-// Changing my relays (multi-relay R3, MR006, MR008; SERVICE_ENDPOINTS § My relays): each change is kept, the services
-// follow it, our registration goes where it is new and leaves where we left, and the card with the new list is
-// announced. Only the main device changes the list; a linked device follows the card's.
+// Changing my relays: each change is kept, the services follow it, our registration goes where it is new and leaves
+// where we left, and the card with the new list is announced. Only the main device changes the list; a linked device
+// follows the card's.
 
 constexpr const char kA[] = "https://a.example/api/relay";
 constexpr const char kB[] = "https://b.example/api/relay";
@@ -32,7 +32,7 @@ constexpr const char kIdTextC[] = "relay:AgICAgICAgICAgICAgICAgICAgICAgICAgICAgI
 const RelayId kPeerA = RelayId::Parse(kIdTextA).value();
 const RelayId kPeerB = RelayId::Parse(kIdTextB).value();
 const RelayId kPeerC = RelayId::Parse(kIdTextC).value();
-// What a person pastes (MR008): the relay's link, its address with its relay id.
+// What a person pastes: the relay's link, its address with its relay id.
 const std::string kLinkC = std::string("https://c.example#") + kIdTextC;
 
 using Steps = std::vector<std::string>;
@@ -146,7 +146,7 @@ TEST_F(MyRelaysWorkflowTest, ARelayAddedAnswersIsKeptLastAndRegisteredOnAndTheCa
   ASSERT_EQ(ErrorOf(workflow_->Add(std::string("https://C.example#") + kIdTextC, false)), "ok");
   EXPECT_EQ(steps_, Steps({"probe " + std::string(kC), "identity " + std::string(kC) + " relay:AgIC", "apply a,b,c",
                            "register_others", "announce"}))
-      << "checked against its link before anything is signed for it (MR008-PIN)";
+      << "checked against its link before anything is signed for it";
   EXPECT_EQ(store_->List().Origins(), Origins({kA, kB, kC}));
   EXPECT_EQ(store_->List().relays.back().relay_id, kPeerC) << "kept with the relay id its link names";
   EXPECT_EQ(changed_, 1);
@@ -154,7 +154,7 @@ TEST_F(MyRelaysWorkflowTest, ARelayAddedAnswersIsKeptLastAndRegisteredOnAndTheCa
   EXPECT_EQ(reread.LoadOrSeed(kA, RelayId{}, {}, false).Origins(), Origins({kA, kB, kC})) << "kept in the profile";
 }
 
-// MR008 (what the user sees): Add's identity refusals; nothing is kept for a relay that does not answer to its link.
+// What the user sees: Add's identity refusals; nothing is kept for a relay that does not answer to its link.
 TEST_F(MyRelaysWorkflowTest, ARelayThatDoesNotAnswerToItsLinkIsNotAdded) {
   identity_check_ = AddIdentityCheck{.result = AddIdentityCheck::Result::Unavailable};
   EXPECT_EQ(ErrorOf(workflow_->Add(kLinkC, false)), MyRelaysWorkflow::kIdentityUnavailable);
@@ -170,8 +170,8 @@ TEST_F(MyRelaysWorkflowTest, ARelayThatDoesNotAnswerToItsLinkIsNotAdded) {
   EXPECT_EQ(store_->List().Origins(), Origins({kA, kB}));
 }
 
-// MR008 item 4: a release build takes a relay by its link only; a developer build may add a bare origin, which is
-// checked on first use (its certificate's relay id is kept with it).
+// A release build takes a relay by its link only; a developer build may add a bare origin, which is checked on first
+// use (its certificate's relay id is kept with it).
 TEST_F(MyRelaysWorkflowTest, ABareOriginIsRefusedOutsideDeveloperBuilds) {
   EXPECT_EQ(ErrorOf(workflow_->Add("https://c.example", false)), MyRelaysWorkflow::kLinkHasNoId);
   EXPECT_EQ(ErrorOf(workflow_->Add("https://c.example#QmbSD2vbEJTdL9PW5w5mr3pak9EYyoiYfiqCPJJ6AxJBig", false)),
@@ -184,8 +184,8 @@ TEST_F(MyRelaysWorkflowTest, ABareOriginIsRefusedOutsideDeveloperBuilds) {
   EXPECT_EQ(store_->List().relays.back().relay_id, kPeerC);
 }
 
-// MR007, MR008: Remove… drops the pin once the services left the relay; a relay that does not match its link gets no
-// revoke (never signed for).
+// Remove… drops the pin once the services left the relay; a relay that does not match its link gets no revoke (never
+// signed for).
 TEST_F(MyRelaysWorkflowTest, RemoveDropsThePinAndRevokesNothingForAMismatch) {
   ASSERT_EQ(ErrorOf(workflow_->Remove(kB)), "ok");
   EXPECT_EQ(steps_.front(), "leave " + std::string(kB));
@@ -198,8 +198,8 @@ TEST_F(MyRelaysWorkflowTest, RemoveDropsThePinAndRevokesNothingForAMismatch) {
   EXPECT_EQ(steps_.back(), "drop_pin " + std::string(kC));
 }
 
-// MR008: a relay that does not match its link shows so, and the org's origin's mismatch shows on any device; there is
-// nothing to accept (a new key is a new address).
+// A relay that does not match its link shows so, and the org's origin's mismatch shows on any device; there is nothing
+// to accept (a new key is a new address).
 TEST_F(MyRelaysWorkflowTest, AMismatchShowsAndEachRelayNamesItsRelayId) {
   mismatch_ = kB;
   org_mismatch_ = "https://org.example/api/relay";
@@ -279,7 +279,7 @@ TEST_F(MyRelaysWorkflowTest, APreferredRelayThatRefusesStaysPreferredAndSaysWhy)
   EXPECT_EQ(store_->List().Preferred(), kB);
   const OurRelaysStatus status = workflow_->Status();
   EXPECT_EQ(status.relays[0].registration.state, RelayRegistrationRecord::State::Failed);
-  EXPECT_EQ(status.relays[0].registration.reason, "unreachable") << "a code the page words (D3)";
+  EXPECT_EQ(status.relays[0].registration.reason, "unreachable") << "a code the page words";
 }
 
 TEST_F(MyRelaysWorkflowTest, AChangeTheServicesDoNotFollowIsUndoneAndRefused) {
@@ -294,7 +294,7 @@ TEST_F(MyRelaysWorkflowTest, AChangeTheServicesDoNotFollowIsUndoneAndRefused) {
   EXPECT_EQ(reread.LoadOrSeed(kA, RelayId{}, {}, false).Origins(), Origins({kA, kB})) << "undone in the profile too";
 }
 
-// T3: a Remove the services did not follow is undone: the relay, left already, is ours again and keeps its pin.
+// A Remove the services did not follow is undone: the relay, left already, is ours again and keeps its pin.
 TEST_F(MyRelaysWorkflowTest, ARemoveTheServicesDoNotFollowIsUndoneAndTheRelayRejoined) {
   apply_ok_ = false;
   EXPECT_EQ(ErrorOf(workflow_->Remove(kB)), MyRelaysWorkflow::kNotApplied);
@@ -302,7 +302,7 @@ TEST_F(MyRelaysWorkflowTest, ARemoveTheServicesDoNotFollowIsUndoneAndTheRelayRej
   EXPECT_EQ(store_->List().Origins(), Origins({kA, kB}));
 }
 
-// An Add the services did not follow drops the pin it wrote: a relay not ours is never pinned (MR007).
+// An Add the services did not follow drops the pin it wrote: a relay not ours is never pinned.
 TEST_F(MyRelaysWorkflowTest, AnAddTheServicesDoNotFollowDropsThePinItWrote) {
   apply_ok_ = false;
   identity_check_ = AddIdentityCheck{.result = AddIdentityCheck::Result::Ok, .pinned_now = true};
@@ -353,7 +353,7 @@ TEST_F(MyRelaysWorkflowTest, ALinkedDeviceFollowsTheCardsList) {
   const std::vector<RelayAddress> card{{.origin = kC, .relay_id = kPeerC}, {.origin = kA, .relay_id = kPeerA}};
   workflow_->FollowCard(card);
   EXPECT_EQ(store_->List().Origins(), Origins({kC, kA}));
-  EXPECT_EQ(store_->List().relays[0].relay_id, kPeerC) << "each with the relay id our own card names (MR008)";
+  EXPECT_EQ(store_->List().relays[0].relay_id, kPeerC) << "each with the relay id our own card names";
   EXPECT_EQ(steps_, Steps({"apply c,a", "register_preferred " + std::string(kC), "register_others", "announce"}));
   steps_.clear();
   workflow_->FollowCard(card);
@@ -365,8 +365,8 @@ TEST_F(MyRelaysWorkflowTest, ALinkedDeviceFollowsTheCardsList) {
   EXPECT_EQ(store_->List().Origins(), Origins({kC, kA})) << "the main device's list is its own";
 }
 
-// D2: a restore from the locker brings the person's list back on any device (the restored one is the main device
-// with no card yet); registering and the announce are the restore's own steps.
+// A restore from the locker brings the person's list back on any device (the restored one is the main device with no
+// card yet); registering and the announce are the restore's own steps.
 TEST_F(MyRelaysWorkflowTest, ARestoreTakesTheLockersList) {
   main_device_ = false;
   const std::vector<RelayAddress> locker{{.origin = kC, .relay_id = kPeerC}, {.origin = kA, .relay_id = kPeerA}};
@@ -390,8 +390,8 @@ TEST_F(MyRelaysWorkflowTest, EachRelaysReachabilityIsItsLastPoll) {
   EXPECT_EQ(changed_, 2) << "the page reads again on a change of state, not on every poll";
 }
 
-// D4: never "Registering…" forever: a preferred relay the identity holds no registration on reads NotRegistered and
-// the others wait for it; another relay's registration whose end passed reads Expired.
+// Never "Registering…" forever: a preferred relay the identity holds no registration on reads NotRegistered and the
+// others wait for it; another relay's registration whose end passed reads Expired.
 TEST_F(MyRelaysWorkflowTest, ARegistrationMissingOrEndedSaysSo) {
   registered_at_.clear();
   OurRelaysStatus status = workflow_->Status();

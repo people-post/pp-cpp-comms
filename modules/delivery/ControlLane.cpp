@@ -127,7 +127,7 @@ Roe<std::vector<ControlLaneCopy>> ControlLane::CopiesFor(const std::string& peer
     return std::vector<ControlLaneCopy>{std::move(*copy)};
   }
   // A copy per device, each in its pair's session (the chat stream's): one device's session is not another's, so
-  // whichever of them opened theirs, each reads its own (B186).
+  // whichever of them opened theirs, each reads its own.
   std::vector<ControlLaneCopy> copies;
   std::optional<Error> failure;
   const auto self = own_keys_.DevicePeerId();
@@ -167,7 +167,7 @@ Roe<void> ControlLane::Send(const std::string& peer_identity, const ThreadMessag
     return copies.error();
   }
 
-  // The relay delivers to the peer's Account ID (its inbox, MR001); Amp to a peer it reaches.
+  // The relay delivers to the peer's Account ID (its inbox); Amp to a peer it reaches.
   const bool relay_addressable = IsAccountIdentityValue(peer_identity);
   IDirectMessageClient* chat = direct_chat_ ? direct_chat_() : nullptr;
   if (!relay_addressable && !(chat && chat->IsPeerReachable(peer_identity))) {
@@ -187,8 +187,8 @@ Roe<void> ControlLane::Send(const std::string& peer_identity, const ThreadMessag
     return device.error();
   }
   params.sender_device = *device;
-  // The card (~13 KB + 4 KB a device) only when a device addressed may not hold it — once per record, whichever
-  // copy needed it; the version always (M021 d6).
+  // The card (~13 KB + 4 KB a device) only when a device addressed may not hold it — once per record, whichever copy
+  // needed it; the version always.
   if (auto own = own_keys_.Card(util::NowUnixMs())) {
     params.sender_card_at = own->issued_at;
     if (CarryCard(peer_identity, addressed, opens_session, with_card || urgent, own->issued_at)) {
@@ -210,10 +210,9 @@ Roe<void> ControlLane::Send(const std::string& peer_identity, const ThreadMessag
   // what the peer needs whenever it is back (`keep`: a relay grant) stays the relay's full window.
   envelope.relay_ttl_s = keep ? 0 : RelayTtlSecondsOf(control);
   const std::string message_id = envelope.message_id;
-  // Off the caller's thread, on the critical lane (signaling must not queue behind inbox polls); the
-  // relay when a route is known, and over a live link to the peer at once as well (#431: an inbox
-  // can lag tens of seconds; the receiver's control lane takes the first copy). No row to mark: a
-  // relay failure is retried while fresh.
+  // Off the caller's thread, on the critical lane (signaling must not queue behind inbox polls); the relay when a route
+  // is known, and over a live link to the peer at once as well (an inbox can lag tens of seconds; the receiver's
+  // control lane takes the first copy). No row to mark: a relay failure is retried while fresh.
   outbox_.Send(
       DeliveryRequest{.envelope = std::move(envelope),
                       .message_id = message_id,

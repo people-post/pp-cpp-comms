@@ -15,9 +15,8 @@
 namespace pp::messaging {
 namespace {
 
-// attachment_suppressions.json (R020; DATA_LAYOUT): what the person deleted stays deleted. INVENTORY S3: the file says
-// its schema from now on; a file without one (every file before) is today's; a newer app's is refused and never
-// written over.
+// attachment_suppressions.json: what the person deleted stays deleted. The file says its schema from now on; a file
+// without one (every file before) is today's; a newer app's is refused and never written over.
 class AttachmentSuppressionStoreTest : public ::testing::Test {
 protected:
   void SetUp() override {

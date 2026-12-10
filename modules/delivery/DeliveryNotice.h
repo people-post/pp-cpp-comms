@@ -42,20 +42,20 @@ enum class SendFailure {
   RelayUnreachable,
   /** The relay answered, and did not take the message. */
   RelayRejected,
-  /** The recipient is not registered on our relay (it left it): nothing there to deliver to (MR003). */
+  /** The recipient is not registered on our relay (it left it): nothing there to deliver to. */
   RecipientNotOnRelay,
-  /** The recipient charges strangers to open a conversation, and payment is not available yet (P001 / MR005). */
+  /** The recipient charges strangers to open a conversation, and payment is not available yet. */
   PaymentRequired,
   /**
    * The relay has no registration for us (IsRelayUserNotRegistered). Kept for the chat's "update my card" fix; a relay
-   * since multi-relay R1 takes a send from an account it does not know (as a foreign sender's), so no send fails so.
+   * now takes a send from an account it does not know (as a foreign sender's), so no send fails so.
    */
   SenderNotRegistered,
   /** The peer's app speaks another version of the mesh's link: one of the two needs an update (DirectSendErr). */
   VersionMismatch,
   /**
-   * The recipient has not added us (no grant from it): the relay took the few messages a stranger may send and
-   * refused the rest (MR005 stranger quota), until the outbox gave up on it.
+   * The recipient has not added us (no grant from it): the relay took the few messages a stranger may send and refused
+   * the rest (its stranger quota), until the outbox gave up on it.
    */
   NotAddedYet,
 };
@@ -68,9 +68,9 @@ std::optional<SendFailure> SendFailureFromWire(const std::string& wire);
 SendFailure SendFailureFromDirect(DirectSendErr code);
 
 /**
- * A relay send's failure, by its app error category and code (foundation/error/AppError). A rate
- * limit reads `RelayRateLimited` (`SendFailureForThread` turns it into `RelayBusy` for a trusted peer); the stranger
- * quota reads `NotAddedYet` (B236: the recipient has not added us yet).
+ * A relay send's failure, by its app error category and code (foundation/error/AppError). A rate limit reads
+ * `RelayRateLimited` (`SendFailureForThread` turns it into `RelayBusy` for a trusted peer); the stranger quota reads
+ * `NotAddedYet` (the recipient has not added us yet).
  */
 SendFailure SendFailureFromRelay(const Error& error);
 
@@ -99,7 +99,7 @@ enum class ReceiveFailure {
   /**
    * The sender's app is newer than this one: what it sent is a version or kind this app does not read (a content
    * type, a payload, sub, group-copy or blob version, an account card). Not a forgery and not "couldn't decrypt":
-   * this app needs an update. The message is kept as "update to view", its seq consumed (INVENTORY U1).
+   * this app needs an update. The message is kept as "update to view", its seq consumed.
    */
   NeedsUpdate,
 };
@@ -150,9 +150,9 @@ std::optional<std::string> SendFailureRowReason(const ThreadMessage& message);
 std::optional<std::string> SendFailureRowMessageId(const ThreadMessage& message);
 
 /**
- * A local transcript line saying the chat is held (B236): the recipient has not added us, the relay refused a send of
- * ours for its stranger quota, and that message (the probe) is still being tried. A stored System row, never sent or
- * mirrored (local, not relay_visible), with no words — the transcript words it — naming its probe; one per probe.
+ * A local transcript line saying the chat is held: the recipient has not added us, the relay refused a send of ours for
+ * its stranger quota, and that message (the probe) is still being tried. A stored System row, never sent or mirrored
+ * (local, not relay_visible), with no words — the transcript words it — naming its probe; one per probe.
  */
 inline constexpr const char* kStrangerHeldControlType = "stranger_held";
 std::string StrangerHeldRowId(const std::string& probe_message_id);

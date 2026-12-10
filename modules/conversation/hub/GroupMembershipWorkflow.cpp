@@ -119,7 +119,7 @@ Roe<void> GroupMembershipWorkflow::AppendMembershipSystemEvent(const std::string
 
 Roe<void> GroupMembershipWorkflow::SendInviteDirectMessage(const GroupInvitePayload& invite,
                                                            const std::string& invitee_contact_id) {
-  // The DM with the invitee: their contact's, else (G022: someone met in a call) the one with their account.
+  // The DM with the invitee: their contact's, else (someone met in a call) the one with their account.
   DirectChatTarget direct_target;
   direct_target.peer_identity_kind = ContactIdKindToString(mesh::ContactIdKind::Account);
   direct_target.peer_identity_value = invite.invitee_identity;
@@ -173,7 +173,7 @@ Roe<Thread> GroupMembershipWorkflow::StartGroup(const std::string& title, const 
   }
 
   if (invitee_count + 1 > kMaxGroupMembers) {
-    return Error(kGroupFullError); // G014: the owner and its members
+    return Error(kGroupFullError); // the owner and its members
   }
   const std::string group_id = GenerateGroupId();
 
@@ -315,9 +315,9 @@ Roe<void> GroupMembershipWorkflow::InviteIdentity(const std::string& group_id, c
     return local.error();
   }
   if (metadata->sync_state == GroupSyncState::Dissolved) {
-    return Error(group_roster_sync::kGroupDissolvedError); // G016: no invites into an ended group
+    return Error(group_roster_sync::kGroupDissolvedError); // no invites into an ended group
   }
-  // G019: whoever the preset lets invite (G017: Open, any member; Managed, the owner and admins).
+  // Whoever the preset lets invite (Open, any member; Managed, the owner and admins).
   const std::optional<MemberRole> role = LocalRole(group_id);
   if (!role || !GroupAllows(GroupAction::Invite, *role, metadata->policy.preset)) {
     return Error(kGroupInviteNotAllowedError);
@@ -326,12 +326,12 @@ Roe<void> GroupMembershipWorkflow::InviteIdentity(const std::string& group_id, c
     return Error(metadata->sync_state == GroupSyncState::Removed ? group_roster_sync::kGroupRemovedError
                                                                  : group_roster_sync::kGroupCheckingError);
   }
-  // G020 5: someone removed comes back only through the owner or an admin (their add then re-admits, R2).
+  // Someone removed comes back only through the owner or an admin (their add then re-admits, R2).
   if (!GroupAllows(GroupAction::Readmit, *role, metadata->policy.preset) &&
       group_roster_sync::RemovedEntry(roster_, group_id, invitee_identity, ChangeCards(), util::NowUnixMs())) {
     return Error(kGroupInviteRemovedError);
   }
-  // G014: the active roster only — pending invites do not count (an accept that comes when full is refused).
+  // The active roster only — pending invites do not count (an accept that comes when full is refused).
   auto members = roster_.ListMembers(group_id);
   if (members && members->size() >= kMaxGroupMembers) {
     return Error(kGroupFullError);
@@ -347,9 +347,9 @@ Roe<void> GroupMembershipWorkflow::InviteIdentity(const std::string& group_id, c
   invite.expires_at = util::NowUnixMs() + kGroupInviteTtlMs;
   invite.actor_role = *role;
   invite.owner_identity = metadata->owner_identity;
-  invite.member_count = members ? members->size() : 0; // G019 3: the count, never the members
+  invite.member_count = members ? members->size() : 0; // the count, never the members
   if (!session_id.empty()) {
-    invite.context = kGroupInviteContextLiveSession; // G022: the invitee's device shows it in that call
+    invite.context = kGroupInviteContextLiveSession; // the invitee's device shows it in that call
     invite.call_id = session_id;
   }
 
@@ -367,7 +367,7 @@ Roe<void> GroupMembershipWorkflow::InviteIdentity(const std::string& group_id, c
   if (auto recorded = invite_gate_.RecordPendingInvite(pending); !recorded) {
     return recorded.error();
   }
-  // Pending only — the invitee is not an encrypt target until the owner's member_joined or our signed add (G019).
+  // Pending only — the invitee is not an encrypt target until the owner's member_joined or our signed add.
   return SendInviteDirectMessage(invite, invitee_contact_id);
 }
 
@@ -433,8 +433,7 @@ Roe<Thread> GroupMembershipWorkflow::EnterAcceptedGroup(const PendingGroupInvite
   const std::string title = pending.group_title.empty() ? std::string(kDefaultGroupTitle) : pending.group_title;
   const uint64_t roster_epoch = pending.roster_epoch == 0 ? 1 : pending.roster_epoch;
 
-  // G019: the owner the invite named (a member's invite), else the inviter; the join bundle's statement must verify
-  // for it.
+  // The owner the invite named (a member's invite), else the inviter; the join bundle's statement must verify for it.
   const std::string owner_identity = pending.Owner();
   GroupMetadata metadata;
   metadata.group_id = pending.group_id;
@@ -477,7 +476,7 @@ Roe<Thread> GroupMembershipWorkflow::EnterAcceptedGroup(const PendingGroupInvite
   (void)roster_.UpdateInviteStatus(pending.invite_nonce, InviteStatus::Accepted);
   (void)roster_.UpsertGroupTarget(pending.group_id, thread->id, 1, 1);
 
-  // G022: a group made during a call this device was in says so on its first line.
+  // A group made during a call this device was in says so on its first line.
   const bool made_in_session = !invite_gate_.SessionOfInvite(pending.invite_nonce).empty();
   invite_gate_.ForgetInviteInSession(pending.invite_nonce);
   GroupMembershipCodec::MemberJoinedPayload joined;
@@ -486,7 +485,7 @@ Roe<Thread> GroupMembershipWorkflow::EnterAcceptedGroup(const PendingGroupInvite
   joined.role = MemberRole::Member;
   joined.roster_epoch = roster_epoch;
   joined.context = made_in_session ? kGroupInviteContextLiveSession : "";
-  if (by_link) { // G021: "You joined by Alice's link"
+  if (by_link) { // "You joined by Alice's link"
     joined.added_by = pending.inviter_identity;
     joined.by_link = true;
   }
@@ -546,7 +545,7 @@ Roe<Thread> GroupMembershipWorkflow::AcceptInvite(const std::string& invite_nonc
   }
 
   if (IsDissolved((*pending)->group_id)) {
-    (void)roster_.UpdateInviteStatus(invite_nonce, InviteStatus::Expired); // G016: an invite to an ended group is void
+    (void)roster_.UpdateInviteStatus(invite_nonce, InviteStatus::Expired); // an invite to an ended group is void
     return Error(group_roster_sync::kGroupDissolvedError);
   }
 
@@ -738,7 +737,7 @@ Roe<void> GroupMembershipWorkflow::RemoveMemberInternal(const std::string& group
     return Error(*local == metadata->owner_identity ? "Owner cannot remove self — transfer ownership or leave"
                                                     : "Leave the group instead");
   }
-  // G018: the removal is this device's signed `remove` (it names the adds and changes of the member it holds).
+  // The removal is this device's signed `remove` (it names the adds and changes of the member it holds).
   auto device = OwnDevice();
   auto draft =
       device ? group_roster_sync::DraftRemove(roster_, group_id, *local, *device, member_identity, util::NowUnixMs())
@@ -774,7 +773,7 @@ Roe<void> GroupMembershipWorkflow::RemoveAsOwner(const std::string& group_id, co
     return metadata.error();
   }
   if (removal) {
-    // Folded by the statement signed below: its id is the removal a re-admit names (G018 R2).
+    // Folded by the statement signed below: its id is the removal a re-admit names (R2).
     (void)group_roster_sync::HoldChange(roster_, *removal, ChangeCards(), util::NowUnixMs(), /*line_shown=*/true);
   }
   // The same change every member applies from the event (one rule for both replicas).
@@ -792,7 +791,7 @@ Roe<void> GroupMembershipWorkflow::RemoveAsOwner(const std::string& group_id, co
   update.unlock(); // not across the sends below
   // A removed member must not keep showing as "invited, waiting".
   (void)roster_.ExpireOutboundInvitesTo(group_id, member_identity);
-  // The removed member reads nothing that follows: no copy is made for it (every copy is pairwise, G011).
+  // The removed member reads nothing that follows: no copy is made for it (every copy is pairwise).
   ClearMemberUnreachable(group_id, member_identity);
 
   auto thread = store_.FindGroupThread(group_id);
@@ -804,7 +803,7 @@ Roe<void> GroupMembershipWorkflow::RemoveAsOwner(const std::string& group_id, co
       !line) {
     return line.error();
   }
-  // The roster has lost them already: the members first, then the one removed (G020 2).
+  // The roster has lost them already: the members first, then the one removed.
   return FanOutMembershipEvent(group_id, GroupMembershipControlType::MemberRemoved, sent, "Member removed", *local,
                                member_identity);
 }
@@ -864,9 +863,8 @@ Roe<void> GroupMembershipWorkflow::LeaveGroup(const std::string& group_id) {
   if (*local == metadata->owner_identity) {
     return Error("Owner must transfer ownership before leaving");
   }
-  // G018: our signed `leave` (it names the adds that brought us in and our own changes the owner has not folded),
-  // to every member while we still hold the roster. Best-effort: leaving here always proceeds, so a close cannot get
-  // stuck.
+  // Our signed `leave` (it names the adds that brought us in and our own changes the owner has not folded), to every
+  // member while we still hold the roster. Best-effort: leaving here always proceeds, so a close cannot get stuck.
   const int64_t now_ms = util::NowUnixMs();
   auto device = OwnDevice();
   auto draft = device ? group_roster_sync::DraftLeave(roster_, group_id, *local, *device, now_ms)
@@ -973,8 +971,8 @@ Roe<void> GroupMembershipWorkflow::LeaveAsOwner(const std::string& group_id, con
   if (!detail) {
     return detail.error();
   }
-  // G012: the hand-over, signed by us, lets members (and devices restored from an older locker snapshot) trust
-  // the new owner's statements.
+  // The hand-over, signed by us, lets members (and devices restored from an older locker snapshot) trust the new
+  // owner's statements.
   std::string sent = *detail;
   if (auto identity = identity_.Get(); identity && !identity->account_signing_public_key_b64.empty()) {
     if (auto handed = group_roster_statement::SignTransfer(identity_, identity->account_signing_public_key_b64,
@@ -1118,7 +1116,7 @@ Roe<void> GroupMembershipWorkflow::DissolveGroup(const std::string& group_id) {
     log().info << "Group dissolved group=" << group_id << " sends=" << sends.size();
   }
   AppendDissolvedLine(group_id, *local, kLocalSelfContactId); // our own line reads "You dissolved…"
-  // Our other devices end it too (M021 sibling lane; best effort — a device that was off finds the locker's tombstone).
+  // Our other devices end it too (the sibling lane; best effort — a device that was off finds the locker's tombstone).
   if (!sibling_detail.empty()) {
     if (auto notice =
             GroupMembershipCodec::BuildSystemMessage(std::string(), GroupMembershipControlType::GroupDissolvedSibling,
@@ -1246,7 +1244,7 @@ Roe<void> GroupMembershipWorkflow::EnsureOwnerUnreachableAdvisory(const std::str
     return metadata.error();
   }
   if (metadata->sync_state == GroupSyncState::Dissolved) {
-    return {}; // G016: an ended group has no owner to wait for
+    return {}; // an ended group has no owner to wait for
   }
   auto thread = store_.FindGroupThread(group_id);
   if (!thread || !*thread) {
@@ -1522,7 +1520,7 @@ Roe<void> GroupMembershipWorkflow::RenameGroupShared(const std::string& group_id
     return Error(group_roster_sync::kGroupDissolvedError);
   }
   if (*local != metadata->owner_identity) {
-    return RenameAsMember(group_id, title); // G017: per the preset, as a signed change (G018)
+    return RenameAsMember(group_id, title); // per the preset, as a signed change
   }
 
   metadata->title = title;
@@ -1636,7 +1634,7 @@ Roe<size_t> GroupMembershipWorkflow::RemoveEveryoneAddedBy(const std::string& gr
     return Error("Only the owner and admins remove people from the group");
   }
   size_t sent = 0;
-  // One removal each (G020 6), as the owner or the admin we are.
+  // One removal each, as the owner or the admin we are.
   for (const std::string& identity : group_roster_sync::RemovableAddedBy(roster_, group_id, *local, account)) {
     if (auto removed = RemoveMemberInternal(group_id, identity); removed) {
       ++sent;
@@ -1733,8 +1731,7 @@ Roe<std::string> GroupMembershipWorkflow::JoinBundleDetail(GroupMembershipCodec:
   if (!local) {
     return local.error();
   }
-  // The newcomer keys every member pairwise (docs/contracts/ACCOUNT_CARD.md); it takes a card only for someone the
-  // roster it proves lists.
+  // The newcomer keys every member pairwise; it takes a card only for someone the roster it proves lists.
   size_t card_bytes = 0;
   for (GroupMembershipCodec::MemberJoinedEntry& entry : joined.members) {
     if (entry.member_identity == *local || entry.member_identity == joined.member_identity) {
@@ -1757,7 +1754,7 @@ Roe<std::string> GroupMembershipWorkflow::JoinBundleDetail(GroupMembershipCodec:
   if (!with_statement) {
     return with_statement.error();
   }
-  // G018 item 6: every change it holds, all signed — the newcomer checks each and trusts no one, us included.
+  // Every change it holds, all signed — the newcomer checks each and trusts no one, us included.
   return group_roster_sync_codec::WithChanges(*with_statement,
                                               group_roster_sync::ChangesForNewcomer(roster_, joined.group_id, first));
 }
@@ -1813,7 +1810,7 @@ Roe<void> GroupMembershipWorkflow::PublishMemberJoined(const std::string& group_
   payload.member_identity = member_identity;
   payload.role = MemberRole::Member;
   payload.roster_epoch = roster_epoch;
-  payload.added_by = *local; // G019 5: "Alice added Carol"
+  payload.added_by = *local; // "Alice added Carol"
   for (const GroupRosterMember& row : *roster) {
     payload.members.push_back({.member_identity = row.member_identity, .role = row.role});
   }
@@ -1826,7 +1823,7 @@ Roe<void> GroupMembershipWorkflow::PublishMemberJoined(const std::string& group_
     (void)AppendMembershipSystemEvent((*thread)->id, GroupMembershipControlType::MemberJoined,
                                       "Member joined the group", *plain, *local);
   }
-  // The owner's statement of the roster with the newcomer in it (G012), signed once, rides both.
+  // The owner's statement of the roster with the newcomer in it, signed once, rides both.
   auto statement = SignRoster(group_id);
   if (!statement) {
     log().warning << "Roster not signed group=" << group_id << ": " << statement.error().message;
@@ -1845,7 +1842,7 @@ Roe<void> GroupMembershipWorkflow::PublishMemberJoined(const std::string& group_
   auto members_encoded = GroupMembershipCodec::EncodeMemberJoined(for_members);
   auto members_detail =
       members_encoded ? group_roster_sync_codec::WithStatement(*members_encoded, *statement) : members_encoded;
-  // The newcomer gets the join bundle (G019), the same a member's invite sends.
+  // The newcomer gets the join bundle, the same a member's invite sends.
   GroupMembershipCodec::MemberJoinedPayload for_newcomer = payload;
   for_newcomer.invite_nonce = invite_nonce;
   auto newcomer_detail = JoinBundleDetail(for_newcomer, *statement, {});
@@ -2071,7 +2068,7 @@ Roe<GroupRosterStatement> GroupMembershipWorkflow::SignRoster(const std::string&
   if (!members) {
     return members.error();
   }
-  // G018 item 4: every statement the owner signs folds the changes it holds (a leave, an admin's removal, ...).
+  // Every statement the owner signs folds the changes it holds (a leave, an admin's removal, ...).
   RosterParts parts = RosterPartsOf(*metadata, *members, handed);
   const int64_t now_ms = util::NowUnixMs();
   GroupRosterStatement draft = group_roster_sync::OwnerDraft(
@@ -2134,7 +2131,7 @@ Roe<void> GroupMembershipWorkflow::AnswerRosterRequest(const group_roster_sync_c
   }
   group_roster_sync_codec::RosterReply reply;
   if ((*metadata)->sync_state == GroupSyncState::Dissolved && (*metadata)->owner_identity == *local) {
-    // G016: the owner answers with its dissolve, signed again over the roster it held (else the one it kept).
+    // The owner answers with its dissolve, signed again over the roster it held (else the one it kept).
     reply.group_id = request.group_id;
     reply.request_id = request.request_id;
     const auto held = group_roster_sync::Held(**metadata);
@@ -2262,7 +2259,7 @@ void GroupMembershipWorkflow::OnChangesApplied(const std::string& group_id, cons
   if (!local || !metadata || !*metadata) {
     return;
   }
-  (void)group_change_lines::FollowTitle(store_, group_id, (*metadata)->title); // a rename among them (G017)
+  (void)group_change_lines::FollowTitle(store_, group_id, (*metadata)->title); // a rename among them
   if (auto lines = group_change_lines::Append(store_, group_id, changes, (*metadata)->roster_epoch, *local); !lines) {
     log().warning << "group change lines not written group=" << group_id << ": " << lines.error().message;
   }
@@ -2289,7 +2286,7 @@ Roe<void> GroupMembershipWorkflow::StartRosterCheck(const std::string& group_id)
 void GroupMembershipWorkflow::ScheduleRosterReask(const std::string& group_id, const std::string& request_id,
                                                   const size_t attempt) {
   if (attempt >= std::size(kRosterReaskDelaysMs)) {
-    return; // a member's next group message, or the next start, still asks again (G013)
+    return; // a member's next group message, or the next start, still asks again
   }
   // The workflow goes with the messaging session (profile reset, account switch); a re-ask that outlives it does nothing.
   AppRuntime::ScheduleCoordinatorOneShot(
@@ -2330,7 +2327,7 @@ Roe<void> GroupMembershipWorkflow::StartRosterCheckAttempt(const std::string& gr
     auto control = GroupMembershipCodec::BuildSystemMessage(
         std::string(), GroupMembershipControlType::GroupRosterRequest, "Checking group members", detail, *local);
     if (control) {
-      // With our card: the asker may be a restored device its members do not know yet (G013).
+      // With our card: the asker may be a restored device its members do not know yet.
       sends.push_back(ControlSend{.peer_identity = identity, .control = std::move(*control), .with_card = true});
     }
   }
@@ -2387,7 +2384,7 @@ Roe<std::vector<AccountStateGroup>> GroupMembershipWorkflow::StateGroups() const
                                              [&](const GroupRosterMember& m) { return m.member_identity == *local; });
     if ((*metadata)->sync_state == GroupSyncState::Dissolved) {
       group.left = true;
-      group.dissolved = true; // terminal: no copy of the group, whatever its epoch, brings it back (G016)
+      group.dissolved = true; // terminal: no copy of the group, whatever its epoch, brings it back
       groups.push_back(std::move(group));
       continue;
     }

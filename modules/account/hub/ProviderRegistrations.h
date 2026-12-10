@@ -24,20 +24,20 @@ class RelayAccess;
 namespace pp::account {
 
 /**
- * The account's registrations with providers (profile-model PM014: a provider runs services; an account registers once
- * per provider, shared by its services, and the registration is the account's, covering its devices through its card;
- * capability-repos CR029 2c). Not built yet: the provider's signed receipt. Today the relay is the registrar (PM014's
- * transition, option C): the registration is made at each relay of ours, and the Brief LLM token comes from it.
+ * The account's registrations with providers (a provider runs services; an account registers once per provider, shared
+ * by its services, and the registration is the account's, covering its devices through its card). Not built yet: the
+ * provider's signed receipt. Today the relay is the registrar (a transition): the registration is made at each relay of
+ * ours, and the org's AI service token comes from it.
  *
  * It keeps the account's provider receipts (pp-specs PROVIDER_RECEIPT.md; ProviderReceipts): the one a registration
  * answered — the preferred relay's, or another relay's of ours — is kept, renewed at that relay with two days left by
  * the sweep (SweepReceipts), and dropped when it ends; a provider that revokes the account loses its services
- * (Ports::provider_revoked). A relay that answers none is still option C.
+ * (Ports::provider_revoked). A relay that answers none is still the registrar (the transition above).
  *
- * It holds the preferred relay's registration (the identity's: register, renew, the self-heal of one lost, MR007,
- * with its backoff; a preferred change renews it, MR006) and our account on our other relays (RelayRegistrationsWorkflow,
- * multi-relay R2: every list change registers on the new ones). Our relays (delivery's RelayAccess, relays only) ask it
- * through AccountRegistrations; it reads their clients and list from them.
+ * It holds the preferred relay's registration (the identity's: register, renew, the self-heal of one lost, with its
+ * backoff; a preferred change renews it) and our account on our other relays (RelayRegistrationsWorkflow: every list
+ * change registers on the new ones). Our relays (delivery's RelayAccess, relays only) ask it through
+ * AccountRegistrations; it reads their clients and list from them.
  *
  * What is not registration reaches it through Ports its owner sets (the conversations hub, which owns one for its
  * lifetime, as long as RelayAccess, and forwards to it): our card to carry (issuing it is the account's own), whether
@@ -62,7 +62,7 @@ public:
     std::function<IdentityStore*()> identity;
     /** The addresses the directory may publish for us (privacy Y2: none for a narrower audience). The hub's thread. */
     std::function<std::vector<std::string>()> listen_addrs;
-    /** Our account card to carry on register/finish (MR002 / MR005), when there is one to give. Any thread. */
+    /** Our account card to carry on register/finish, when there is one to give. Any thread. */
     std::function<RegistrationPublishOpts()> card;
     /** The preferred relay's registration was stored: the account locker keeps the relay binding (a restore needs it). */
     std::function<void()> binding_stored;
@@ -106,7 +106,7 @@ public:
    */
   Roe<void> FinishRegistration(const RegistrationResult& result, const std::string& account_id);
   /**
-   * The preferred relay's lost registration (MR007 self-heal; a worker): made again whatever the auto-renew preference,
+   * The preferred relay's lost registration (its self-heal; a worker): made again whatever the auto-renew preference,
    * when we believe it current, at once or after its backoff (PreferredHealDue); push binds again. `now_ms` (wall)
    * judges the stored registration's expiry, `mono_ms` (util::MonotonicNowMs) the backoff.
    */
@@ -117,8 +117,8 @@ public:
    */
   bool PreferredHealDue(int64_t mono_ms);
   /**
-   * A preferred change (My relays' `register_preferred`, MR006; a worker): the registration is renewed at the new
-   * preferred relay, whatever the auto-renew preference (the card lists the new order), then push binds there.
+   * A preferred change (My relays' `register_preferred`; a worker): the registration is renewed at the new preferred
+   * relay, whatever the auto-renew preference (the card lists the new order), then push binds there.
    */
   Roe<void> RenewAtPreferred();
   /** The identity's registration on the preferred relay, as a My relays record (none: not registered there). */
@@ -128,7 +128,7 @@ public:
   /** register/finish's extras for this account: its current card (Ports::card), when it has one to give. */
   RegistrationPublishOpts RegistrationCard();
 
-  // --- Our other relays (multi-relay R2) -------------------------------------------
+  // --- Our other relays ------------------------------------------------------------
   /** Our other relays to their registrations, each with what it answered before this start. The owner's thread. */
   void WireOtherRelays();
   /** Our account on our other relays; none before Open and after Close. Any thread. */
@@ -160,14 +160,14 @@ private:
   RelayAccess& relays_;
   Ports ports_;
   /**
-   * Our account on our other relays (multi-relay R2); with the identity it signs with. Read with
-   * OtherRelayRegistrations (a queued run, a worker); Close closes it before the identity goes.
+   * Our account on our other relays; with the identity it signs with. Read with OtherRelayRegistrations (a queued run,
+   * a worker); Close closes it before the identity goes.
    */
   std::shared_ptr<RelayRegistrationsWorkflow> relay_registrations_;
   /** The account's provider receipts, opened and closed with relay_registrations_ (under its mutex). */
   std::shared_ptr<ProviderReceipts> receipts_;
   mutable std::mutex relay_registrations_mu_;
-  /** The preferred relay's lost registration (MR007 self-heal): when it is made again. */
+  /** The preferred relay's lost registration (its self-heal): when it is made again. */
   std::mutex preferred_loss_mu_;
   RegistrationLossBackoff preferred_loss_;
   int64_t preferred_heal_due_ms_ = 0; // util::MonotonicNowMs, as preferred_loss_'s times (0: none)

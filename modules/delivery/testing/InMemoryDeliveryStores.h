@@ -2,8 +2,8 @@
 
 // Delivery's stores in memory, for tests of delivery's own code and of what rides it: the peer sessions
 // (IPeerSessionStore) on their own, the message rows a send and its outcome write (IMessageRows), the control lane's
-// seen ids and the relay grants. Never linked into the app or pp-node. The sessions a thread shares a row with
-// (CR024) are the thread store's in memory, above delivery.
+// seen ids and the relay grants. Never linked into an app or a serving node. The sessions a thread shares a row with
+// are the thread store's in memory, above delivery.
 
 #include "delivery/types/IMessageRows.h"
 #include "core/crypto/IDekConsumer.h"

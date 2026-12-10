@@ -309,7 +309,7 @@ TEST_F(AttachmentLogRedactionTest, NoLogLineCarriesTheShareTokenOrTheStorageUrl)
 
 TEST_F(AttachmentLogRedactionTest, ALinkSentBeforeTheBlobRoutesStillOpens) {
   // The link a message carries is used as sent: one from before the move names the `files/` family, which the relay
-  // serves until relay 1.0 (that release deletes the pre-release data with it, RC020 Q12).
+  // serves until relay 1.0 (that release deletes the pre-release data with it).
   const std::string blob_id = "0b8c2a52-6f2e-4a52-9d1e-1f2a3b4c5d6e";
   auto prepared = PrepareChatAttachmentFromBytes(std::vector<uint8_t>(4000, 0x5a), "old.bin", "", 1'000'000);
   ASSERT_TRUE(prepared);

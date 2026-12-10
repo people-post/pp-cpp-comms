@@ -9,10 +9,10 @@
 namespace pp::delivery {
 
 /**
- * How long a peer stays warm after the last call or message with it (this device's clock). A warm peer's link
- * keeps a keepalive cadence — through a relay, the relay link under its carrier too (pp-cpp-amp v5.5.0) — so a
- * call a few minutes later reuses it instead of building a new circuit (#577). Past it the mark is cleared: a
- * carrier held forever to everyone ever called costs a keepalive and a relay splice each.
+ * How long a peer stays warm after the last call or message with it (this device's clock). A warm peer's link keeps a
+ * keepalive cadence — through a relay, the relay link under its carrier too (pp-cpp-amp v5.5.0) — so a call a few
+ * minutes later reuses it instead of building a new circuit. Past it the mark is cleared: a carrier held forever to
+ * everyone ever called costs a keepalive and a relay splice each.
  */
 inline constexpr int64_t kRecentPeerWarmMs = 10 * 60 * 1000;
 

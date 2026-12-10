@@ -18,9 +18,9 @@
 namespace pp::messaging {
 
 /**
- * D060 peer-direct history on `/pp/rpc/history/1.0.0` — product path when Amp is attached ([A020]): one request and
- * its page per channel, on a port of the mesh (delivery::PeerPort), opened to the PeerId the request's peer names
- * (PeerTargets) and reached as they say.
+ * Peer-direct history on `/pp/rpc/history/1.0.0` — the path when Amp is attached: one request and its page per
+ * channel, on a port of the mesh (delivery::PeerPort), opened to the PeerId the request's peer names (PeerTargets) and
+ * reached as they say.
  */
 class AmpChatHistoryTransport : public IChatHistoryPeerClient {
 public:

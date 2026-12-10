@@ -34,7 +34,7 @@ class ResponderHarness {
 public:
   explicit ResponderHarness(const std::string& suffix)
       : data_dir(std::filesystem::temp_directory_path() /
-                 ("pp_browser_chat_history_" + suffix + "_" + util::GenerateUuid())),
+                 ("pp_comms_chat_history_" + suffix + "_" + util::GenerateUuid())),
         store(),
         local(test::TestAccount::Make()),
         psk_store(store),
@@ -234,7 +234,7 @@ TEST(ChatHistoryResponderTest, ServedCopiesAreAddressedToTheAccountThatSigned) {
             BuildCanonicalRelayStreamKey(harness.local.account_id, harness.requester_account, ThreadChannel::E2e, 1));
 }
 
-// ---- Editing a sent message (DEV/PLAN-message-edit.md): what history serves of an edited message ----
+// ---- Editing a sent message: what history serves of an edited message ----
 
 namespace {
 

@@ -18,7 +18,7 @@
 namespace pp::delivery {
 
 /**
- * Invites to node relays (node-relay NR008, NR4 step 7), both ways, on the control lane (relay_invite notices):
+ * Invites to node relays, both ways, on the control lane (relay_invite notices):
  *
  * - **Ours to give:** the owner invites a contact to a relay we own: an invite signed with our account key (the
  *   provider's authority), 90 days, sent with the relay's link; kept in our node relays' list until it ends. The sweep

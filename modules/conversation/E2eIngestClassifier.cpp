@@ -19,7 +19,7 @@ void RemoveLateFillSeq(PeerSyncState& state, const uint64_t sender_seq) {
   seqs.erase(std::remove(seqs.begin(), seqs.end(), sender_seq), seqs.end());
 }
 
-/** D046 relaxed: accept inbound without lowering contiguous_peer_seq. */
+/** Relaxed: accept inbound without lowering contiguous_peer_seq. */
 void ApplyRelaxedPersist(PeerSyncState& state, const uint64_t sender_seq) {
   if (state.loaded_min_seq == 0 || sender_seq < state.loaded_min_seq) {
     state.loaded_min_seq = sender_seq;
@@ -96,8 +96,8 @@ IngestClassifierResult E2eIngestClassifier::Classify(const IngestClassifierInput
     return result;
   }
 
-  // Strict private e2e: compromised latches forever until rotate/pause UX (D038).
-  // Relaxed e2e_public/group (D046): clear latch and continue classifying.
+  // Strict private e2e: compromised latches forever until rotate/pause UX.
+  // Relaxed e2e_public/group: clear latch and continue classifying.
   if (input.sync_state.phase == PeerSyncPhase::Compromised) {
     if (input.strict_mode) {
       result.decision = IngestDecision::SoftCompromised;
@@ -114,8 +114,8 @@ IngestClassifierResult E2eIngestClassifier::Classify(const IngestClassifierInput
       result.reason = "another message holds this seq";
       return result;
     }
-    // D046 LWW: keep first-seen (peer, epoch, sender_seq); discard conflicting inbound. A sender that lost
-    // its numbering must start a new epoch, not rewind in this one (D014).
+    // LWW: keep first-seen (peer, epoch, sender_seq); discard conflicting inbound. A sender that lost its numbering
+    // must start a new epoch, not rewind in this one.
     result.decision = IngestDecision::SilentDiscard;
     result.reason = "another message holds this seq (a sender rewound within the epoch)";
     return result;
@@ -156,7 +156,7 @@ IngestClassifierResult E2eIngestClassifier::Classify(const IngestClassifierInput
       result.reason = "seq went back in a private chat";
       return result;
     }
-    // D046: accept rewind/non-contiguous; contiguous advances only on strict increase.
+    // Accept rewind/non-contiguous; contiguous advances only on strict increase.
     result.decision = IngestDecision::AcceptBackfill;
     result.persist_message = true;
     ApplyRelaxedPersist(result.sync_state, input.sender_seq);
@@ -194,7 +194,7 @@ IngestClassifierResult E2eIngestClassifier::Classify(const IngestClassifierInput
       result.reason = "out of order in a private chat";
       return result;
     }
-    // D046: peer restart-looking seq=1 — accept without latching compromised.
+    // Peer restart-looking seq=1 — accept without latching compromised.
     result.decision = IngestDecision::AcceptBackfill;
     result.persist_message = true;
     ApplyRelaxedPersist(result.sync_state, input.sender_seq);
@@ -227,8 +227,8 @@ IngestClassifierResult E2eIngestClassifier::Classify(const IngestClassifierInput
       result.reason = "out of order in a private chat";
       return result;
     }
-    // D046: gap beyond replay window — still persist; leave Gap for UI repair without
-    // pretending the contiguous tail jumped across the hole.
+    // Gap beyond replay window — still persist; leave Gap for UI repair without pretending the contiguous tail jumped
+    // across the hole.
     result.decision = IngestDecision::AcceptGap;
     result.persist_message = true;
     result.sync_state.phase = PeerSyncPhase::Gap;

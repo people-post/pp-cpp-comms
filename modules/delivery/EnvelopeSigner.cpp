@@ -83,7 +83,7 @@ Roe<void> EnvelopeSigner::CheckBodyShape(const RelayEnvelope& envelope) {
   if (envelope.route.kind == kRelayRouteGroup) {
     return {};
   }
-  // A control-lane record carries a copy per device of the peer's, or the account copy, as a direct one (M024).
+  // A control-lane record carries a copy per device of the peer's, or the account copy, as a direct one.
   if (envelope.route.kind == kRelayRouteDirect || envelope.route.kind == kRelayRouteControl) {
     return {};
   }
@@ -123,8 +123,8 @@ Roe<std::vector<uint8_t>> EnvelopeSigner::BuildSignBytes(const RelayEnvelope& en
   out.U8(RouteKindByte(envelope.route)).U8(ChannelByte(envelope.route)).I64(envelope.timestamp);
   out.Utf8(envelope.message_id).Utf8(envelope.sender_contact_id).Utf8(envelope.sender_device);
 
-  // Each copy (M022), by recipient device: who it is for, its numbering in that pair, the session it may
-  // open, and exactly what that device decrypts. Copies for one device cannot be moved to another.
+  // Each copy, by recipient device: who it is for, its numbering in that pair, the session it may open, and exactly
+  // what that device decrypts. Copies for one device cannot be moved to another.
   const std::vector<RelayCopy> listed = RelayCopiesOf(envelope);
   std::vector<const RelayCopy*> copies;
   for (const RelayCopy& copy : listed) {

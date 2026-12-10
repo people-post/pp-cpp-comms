@@ -76,8 +76,8 @@ TEST(CallSummaryLogicTest, AGroupNotesTheCallAsItWentHere) {
 }
 
 TEST(CallSummaryLogicTest, ACallAnsweredOnAnotherOfOurDevicesLeavesNoHistoryHere) {
-  // M021 d5: the device that took it (and the caller) keep the history; a sibling that only rang writes no
-  // "missed call" — in a group either.
+  // The device that took it (and the caller) keep the history; a sibling that only rang writes no "missed call" — in a
+  // group either.
   EXPECT_FALSE(
       PlanCallSummary(Session("owner", true), {Joined("owner", 1'000)}, "me", LiveCallEndReason::AnsweredElsewhere, 0));
   EXPECT_FALSE(

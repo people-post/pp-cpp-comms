@@ -9,11 +9,11 @@
 namespace pp::media {
 
 /**
- * The lab's stand-in for a camera and a hardware H.264 codec (pp-app-probe --synthetic-video): no GPU and no
- * camera in a container, and the question there is the transport's, not the picture's. Access units are sized
- * like the real encoder's at the same settings — a keyframe of kKeyframeSeconds of the target every
- * kKeyframeIntervalSeconds (or when asked), the rest sized to the target bitrate — so the network carries what a
- * phone sends; each decodes to a small grey frame.
+ * The lab's stand-in for a camera and a hardware H.264 codec (an app probe's --synthetic-video): no GPU and no camera
+ * in a container, and the question there is the transport's, not the picture's. Access units are sized like the real
+ * encoder's at the same settings — a keyframe of kKeyframeSeconds of the target every kKeyframeIntervalSeconds (or when
+ * asked), the rest sized to the target bitrate — so the network carries what a phone sends; each decodes to a small
+ * grey frame.
  */
 struct SyntheticVideo {
   /** A keyframe carries about this long of the target bitrate (20 KB at 400 kbit/s, the hardware encoders'). */

@@ -194,7 +194,7 @@ TEST(LiveHealthTest, LogLineCarriesFecCounter) {
   EXPECT_NE(line.find(" io_underrun="), std::string::npos) << line;
 }
 
-// B225: where the video thread is and how long it has been inside one frame fetch, at a glance.
+// Where the video thread is and how long it has been inside one frame fetch, at a glance.
 TEST(LiveHealthTest, LogLineCarriesTheVideoThreadStage) {
   LiveHealthView v;
   v.engine.video_stage = "wait_frame";
@@ -204,7 +204,7 @@ TEST(LiveHealthTest, LogLineCarriesTheVideoThreadStage) {
   EXPECT_NE(line.find(" vstage=wait_frame vstage_ms=4200 vfetch_ms=4100 "), std::string::npos) << line;
 }
 
-// #605: a stream whose every packet comes after its slot shows in the log at a glance.
+// A stream whose every packet comes after its slot shows in the log at a glance.
 TEST(LiveHealthTest, LogLineCarriesLateDrops) {
   LiveHealthView v;
   v.engine.jitter_speech_drops = 2;
@@ -289,7 +289,7 @@ TEST(LiveHealthTest, DetailsShowTheNetworkLineOnlyWhenGiven) {
   EXPECT_NE(FormatLiveDetailsText(view, 0, false, copy).find("Network: Round trip 42 ms"), std::string::npos);
 }
 
-// --- B231: buffer pressure right after a local route change (the speaker toggle) is not a weak signal.
+// --- Buffer pressure right after a local route change (the speaker toggle) is not a weak signal.
 
 /** One evaluation as CallMediaFrame does it: the gate's pressure grades, the engine's figure stays for the log. */
 LiveHealthView EvaluateGated(LiveBufferPressureGate& gate, LiveHealthInput in, const int64_t route_changed_ms) {
@@ -449,7 +449,7 @@ TEST(LiveBufferPressureGateTest, LossRightAfterARouteChangeStillDropsTheBars) {
   }
 }
 
-// B233: a wanted microphone with no open device (the engine says how long) is not an excellent call.
+// A wanted microphone with no open device (the engine says how long) is not an excellent call.
 TEST(LiveHealthTest, NoMicAfterThreeSecondsOfAWantedMicrophoneThatIsNotOpen) {
   auto in = BaseHealthyInput();
   in.engine.mic_missing_ms = kLiveMicNotOpenAfterMs - 1;
@@ -465,7 +465,7 @@ TEST(LiveHealthTest, NoMicAfterThreeSecondsOfAWantedMicrophoneThatIsNotOpen) {
   EXPECT_EQ(EvaluateLiveHealth(in).quality, LivePathQuality::Excellent) << "the microphone opened by itself";
 }
 
-// Desktop: a missing or OS-blocked microphone is not graded, as before B233 (the engine's fact is still in the view).
+// Desktop: a missing or OS-blocked microphone is not graded, as before (the engine's fact is still in the view).
 TEST(LiveHealthTest, WhereTheHintDoesNotApplyAMissingMicrophoneIsNotGraded) {
   auto in = BaseHealthyInput();
   in.engine.mic_missing_ms = 30'000;
@@ -489,7 +489,7 @@ TEST(LiveHealthTest, ReconnectingStillComesBeforeNoMic) {
   EXPECT_TRUE(v.mic_not_open) << "the fact stays; only the grade gives way";
 }
 
-// B233: NoMic is the grade only where nothing else is wrong; it never hides no audio or one-way audio.
+// NoMic is the grade only where nothing else is wrong; it never hides no audio or one-way audio.
 TEST(LiveHealthTest, ARealNoAudioKeepsItsGradeWhileTheMicrophoneIsNotOpen) {
   auto in = BaseHealthyInput();
   in.engine.mic_missing_ms = 20'000;

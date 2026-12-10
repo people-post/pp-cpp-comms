@@ -1,5 +1,5 @@
-// Relay files of ours (CR029: content's): deleting our copy by the link's blob id, and which download failures spent
-// one of a file's downloads.
+// Relay files of ours (content's): deleting our copy by the link's blob id, and which download failures spent one of a
+// file's downloads.
 #include "content/RelayFileTransfer.h"
 
 #include "core/error/AppError.h"

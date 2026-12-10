@@ -1,7 +1,6 @@
-# The media module (projects/capability-repos CR023 step 2, CR030): the devices, hardware codecs and media engine every
-# realtime feature runs on — calls, broadcast, voice messages, the QR scanner ([L016]: no control thread waits on
-# them). Below all of those; on the base only. Includes read "media/…", namespace pp::media (cpp-source-layout CS001,
-# CS006).
+# The media module: the devices, hardware codecs and media engine every realtime feature runs on — calls, broadcast,
+# voice messages, the QR scanner ([L016]: no control thread waits on them). Below all of those; on the base only.
+# Includes read "media/…", namespace pp::media (cpp-source-layout CS001, CS006).
 pp_comms_module(media)
 
 # Its types (headers only): what the engine reports and what it is told to send at, for the features that turn them

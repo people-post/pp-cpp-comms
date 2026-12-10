@@ -1,6 +1,6 @@
-// When a control-lane envelope carries our account card (~13 KB + 4 KB per device): only when a device it addresses
-// may not hold it. Every lane message used to carry it, and the relay filled up with them; then it went once per
-// account, and a device linked to the account later never got it (#555).
+// When a control-lane envelope carries our account card (~13 KB + 4 KB per device): only when a device it addresses may
+// not hold it. Every lane message used to carry it, and the relay filled up with them; then it went once per account,
+// and a device linked to the account later never got it.
 #include "delivery/ControlLaneEnvelope.h"
 
 #include <gtest/gtest.h>
@@ -28,7 +28,7 @@ TEST(ControlLaneCardTest, AnOpenerOrAnAskCarriesItWhateverWasSent) {
   EXPECT_TRUE(ControlLaneCarriesCard(false, true, {100}, 100)) << "the caller knows the peer may hold none of ours";
 }
 
-// #555: the account was told, but a device linked to it since was not — the record carries the card, once.
+// The account was told, but a device linked to it since was not — the record carries the card, once.
 TEST(ControlLaneCardTest, ADeviceNotToldYetGetsItThoughItsSiblingsWere) {
   EXPECT_TRUE(ControlLaneCarriesCard(false, false, {100, std::nullopt}, 100));
   EXPECT_TRUE(ControlLaneCarriesCard(false, false, {200, 100}, 200)) << "one device has only an older one";

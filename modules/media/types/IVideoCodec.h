@@ -66,9 +66,9 @@ public:
    */
   virtual Roe<EncodedAccessUnit> Encode(const VideoFrameI420& frame, bool force_keyframe) = 0;
   /**
-   * Input: Annex-B access unit (possibly multiple NALs). nullopt = no frame to show from this call
-   * (a decoder still filling its pipeline, or a frame dropped until the next IDR) — not an error:
-   * callers neither log it nor ask for a keyframe (B125).
+   * Input: Annex-B access unit (possibly multiple NALs). nullopt = no frame to show from this call (a decoder still
+   * filling its pipeline, or a frame dropped until the next IDR) — not an error: callers neither log it nor ask for a
+   * keyframe.
    */
   virtual Roe<std::optional<VideoFrameRgba>> Decode(const uint8_t* annex_b, size_t size) = 0;
 
@@ -97,7 +97,7 @@ inline Roe<std::optional<VideoFrameRgba>> OneFrameDecodeResult(Roe<VideoFrameRgb
 std::unique_ptr<IVideoCodec> CreatePlatformVideoCodec();
 
 /**
- * Every platform codec from `make` instead (the lab's SyntheticVideo, pp-app-probe --synthetic-video). Set it at
+ * Every platform codec from `make` instead (the lab's SyntheticVideo, an app probe's --synthetic-video). Set it at
  * startup, before any codec is made; empty restores the OS's.
  */
 void SetPlatformVideoCodecOverride(std::function<std::unique_ptr<IVideoCodec>()> make);

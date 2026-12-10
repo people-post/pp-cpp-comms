@@ -37,7 +37,7 @@ struct IngestClassifierInput {
   bool strict_mode = true;
   std::optional<std::string> existing_message_id_at_seq;
   bool has_message_id = false;
-  /** D059/D058 — authorized older-history fetch below contiguous tail. */
+  /** Authorized older-history fetch below contiguous tail. */
   bool authorized_older_backfill = false;
 };
 
@@ -49,7 +49,7 @@ struct IngestClassifierResult {
   const char* reason = "";
 };
 
-/** D013 ingest classifier — authoritative over ReplayWindow (D020). */
+/** Ingest classifier — authoritative over ReplayWindow. */
 class E2eIngestClassifier {
 public:
   static IngestClassifierResult Classify(const IngestClassifierInput& input, ReplayWindow& replay_window);

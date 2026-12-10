@@ -147,7 +147,7 @@ TEST_F(InboundMembershipTest, ACopyWhoseSenderHoldsANewerRosterAsksForACatchUp) 
   EXPECT_EQ(newer.catch_up_ask, kBob);
 }
 
-// G017 with G018: an owner's role or preset change carries its signed roster, which applies with the changes held.
+// An owner's role or preset change carries its signed roster, which applies with the changes held.
 class GroupSettingTest : public ::testing::Test {
 protected:
   test::Person& alice = test::Named("alice"); // the owner
@@ -251,8 +251,8 @@ TEST_F(GroupSettingTest, ASettingWhoseRosterDropsUsTellsUsWeWereRemoved) {
   EXPECT_EQ(outcome.about_us_group_thread_id, group_thread_id_);
 }
 
-// G013 / G020 3: a newer owner statement that no longer lists us (our removal lost, or not here yet) is our removal,
-// with no one named as its signer: the removed state and its line ("You were removed from the group").
+// A newer owner statement that no longer lists us (our removal lost, or not here yet) is our removal, with no one named
+// as its signer: the removed state and its line ("You were removed from the group").
 TEST_F(GroupSettingTest, AStatementThatLeavesUsOutTellsUsWeWereRemoved) {
   Join(carol.Id());
   MembershipOutcome outcome;

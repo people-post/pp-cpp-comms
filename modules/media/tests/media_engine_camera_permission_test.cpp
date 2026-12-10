@@ -60,8 +60,8 @@ bool WaitFor(const std::function<bool()>& done, std::chrono::milliseconds budget
   return done();
 }
 
-// B147: a phone whose camera permission was off showed no prompt and no hint — the camera stayed
-// "on" with nothing behind it. A refusal now turns video off and says why.
+// A phone whose camera permission was off showed no prompt and no hint — the camera stayed "on" with nothing behind it.
+// A refusal now turns video off and says why.
 TEST(MediaEngineCameraPermissionTest, ACameraTheOsRefusedTurnsVideoOffAndSaysWhy) {
   MediaDeviceArbiter devices(std::make_unique<SilentBackend>(/*denied=*/true));
   MediaEngine engine(devices);

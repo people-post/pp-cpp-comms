@@ -1,6 +1,6 @@
 #pragma once
 
-// Messaging's relay and peer-history ports, mocked for tests (never linked into the app or pp-node).
+// Messaging's relay and peer-history ports, mocked for tests (never linked into an app or a serving node).
 
 #include "delivery/RelayClients.h"
 
@@ -49,7 +49,7 @@ private:
   std::string fetch_history_error_;
 };
 
-/** Test double for D060 peer-direct fetch. */
+/** Test double for peer-direct fetch. */
 class MockChatHistoryPeerClient : public IChatHistoryPeerClient {
 public:
   void SetPeerReachable(const std::string& peer_identity_value, const bool reachable = true) {

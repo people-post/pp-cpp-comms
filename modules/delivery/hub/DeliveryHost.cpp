@@ -112,24 +112,24 @@ std::string DeliveryHost::InboxMailbox(const std::string& origin, const bool pre
   return inbox_mailbox_ ? inbox_mailbox_(origin, preferred) : std::string();
 }
 
-void DeliveryHost::SetOnBriefRelayHealthChanged(std::function<void(BriefRelayHealthState)> callback) {
-  std::lock_guard lock(brief_relay_health_cb_mu_);
-  on_brief_relay_health_changed_ = std::move(callback);
+void DeliveryHost::SetOnRelayPollChanged(std::function<void(RelayPollState)> callback) {
+  std::lock_guard lock(relay_poll_cb_mu_);
+  on_relay_poll_changed_ = std::move(callback);
 }
 
 void DeliveryHost::SetOnRelayNotRegistered(std::function<void()> callback) {
-  std::lock_guard lock(brief_relay_health_cb_mu_);
+  std::lock_guard lock(relay_poll_cb_mu_);
   on_relay_not_registered_ = std::move(callback);
 }
 
-void DeliveryHost::StoreBriefRelayHealth(const BriefRelayHealthState state) {
-  if (brief_relay_health_.exchange(static_cast<int>(state), std::memory_order_relaxed) == static_cast<int>(state)) {
+void DeliveryHost::StoreRelayPoll(const RelayPollState state) {
+  if (relay_poll_.exchange(static_cast<int>(state), std::memory_order_relaxed) == static_cast<int>(state)) {
     return;
   }
-  std::function<void(BriefRelayHealthState)> callback;
+  std::function<void(RelayPollState)> callback;
   {
-    std::lock_guard lock(brief_relay_health_cb_mu_); // the poll worker vs. the owner's reset
-    callback = on_brief_relay_health_changed_;
+    std::lock_guard lock(relay_poll_cb_mu_); // the poll worker vs. the owner's reset
+    callback = on_relay_poll_changed_;
   }
   if (callback) {
     callback(state);
@@ -158,7 +158,7 @@ Roe<RelayDeleteResult> DeliveryHost::ClearUndeliveredOlderThan(const int older_t
   if (!cleared) {
     return cleared;
   }
-  // Our other relays' inboxes too (multi-relay R2), best effort: the preferred relay's answer is the one reported.
+  // Our other relays' inboxes too, best effort: the preferred relay's answer is the one reported.
   for (const RelayInbox& inbox : inboxes_.Inboxes()) {
     if (inbox.client == relay || !InboxReady(inbox.origin)) {
       continue;
@@ -182,7 +182,7 @@ void DeliveryHost::SyncInbox(const bool force) {
     return;
   }
   // Every poll asked for is kept (RelayInboxCoordinator): one asked while another is in flight runs after it — a
-  // call's MediaKey may land meanwhile. HTTP polls never run on Browser IO (a 30 s curl wait starved AcceptInvite).
+  // call's MediaKey may land meanwhile. HTTP polls never run on the IO worker (a 30 s curl wait starved AcceptInvite).
   inboxes_.Sync(force, identity->account_id);
 }
 
@@ -191,7 +191,7 @@ RelayInboxCoordinator::Ports DeliveryHost::InboxPorts() {
   ports.poll = [](std::function<void()> fn) { AppRuntime::PostWorkerBackground(std::move(fn)); };
   // Front of IO so ingest is not stuck behind other long work; HTTP already finished.
   ports.ingest = [](std::function<void()> fn) { AppRuntime::PostWorkerCritical(std::move(fn)); };
-  // Ack off Browser IO — another HTTP round-trip must not stall the queue.
+  // Ack off the IO worker — another HTTP round-trip must not stall the queue.
   ports.ack = [](std::function<void()> fn) { AppRuntime::PostWorkerNormal(std::move(fn)); };
   ports.take = [this](const RelayInboxCoordinator::Batch& batch, const std::string& account_id) {
     if (ports_.take) {
@@ -210,11 +210,11 @@ RelayInboxCoordinator::Ports DeliveryHost::InboxPorts() {
     if (!preferred) {
       return; // another relay re-registers by itself (RelayRegistrationsWorkflow)
     }
-    StoreBriefRelayHealth(failure ? BriefRelayHealthState::Failed : BriefRelayHealthState::Ok);
+    StoreRelayPoll(failure ? RelayPollState::Failed : RelayPollState::Ok);
     if (failure && IsRelayUserNotRegistered(*failure)) {
       std::function<void()> callback;
       {
-        std::lock_guard lock(brief_relay_health_cb_mu_); // the poll worker vs. the owner's reset
+        std::lock_guard lock(relay_poll_cb_mu_); // the poll worker vs. the owner's reset
         callback = on_relay_not_registered_;
       }
       if (callback) {
@@ -229,9 +229,9 @@ RelayInboxCoordinator::Ports DeliveryHost::InboxPorts() {
 
 Roe<void> DeliveryHost::SendControl(const std::string& peer_identity, const ThreadMessage& control, const bool urgent,
                                     const bool with_card) {
-  // M021 d4 (#777): a device the account's newest list leaves out does not speak for it, on the lane as in a chat.
-  // Every caller here (calls, group invite-link and membership / roster controls) speaks for the account; the card,
-  // copy and device-list asks a signed-out device still needs go to the lane directly (Lane()), not through here.
+  // A device the account's newest list leaves out does not speak for it, on the lane as in a chat. Every caller here
+  // (calls, group invite-link and membership / roster controls) speaks for the account; the card, copy and device-list
+  // asks a signed-out device still needs go to the lane directly (Lane()), not through here.
   if (own_cards_.SignedOut()) {
     return SignedOutSendError();
   }
@@ -278,8 +278,8 @@ void DeliveryHost::OnGrantReceived(const std::string& grantor) {
 }
 
 std::optional<std::string> DeliveryHost::RelayRecipientFor(const std::string& account_id) {
-  // The relay delivers to the Account ID (its inbox, MR001): any account may be sent to; one not registered on our
-  // relay is refused there (recipient_not_registered).
+  // The relay delivers to the Account ID (its inbox): any account may be sent to; one not registered on our relay is
+  // refused there (recipient_not_registered).
   if (!IsAccountIdentityValue(account_id)) {
     return std::nullopt;
   }

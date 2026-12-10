@@ -157,7 +157,7 @@ InCallStatus DecideInCallStatus(const InCallSignals& s) {
   // record. An open call is never "couldn't connect" or "disconnected" here.
   if (activity && s.was_connected && !out.media_connected) {
     // A live call moving to another path ("switching line", "looking for another way"): that is a reconnect, and the
-    // reconnect capsule is its only prompt (#181) — the stack's activity words are not shown on top of it.
+    // reconnect capsule is its only prompt — the stack's activity words are not shown on top of it.
     out.status = Status::Reconnecting;
     out.show_elapsed = true;
   } else if (activity) {

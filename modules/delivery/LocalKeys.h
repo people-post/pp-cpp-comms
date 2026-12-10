@@ -10,8 +10,8 @@
 namespace pp::delivery {
 
 /**
- * This device's account id and KEM keys (people's): what decrypting, PSK rotation and group membership
- * need of the local identity — the account's KEM opens account copies, the device's its device pairs (M021).
+ * This device's account id and KEM keys (people's): what decrypting, PSK rotation and group membership need of the
+ * local identity — the account's KEM opens account copies, the device's its device pairs.
  */
 struct LocalKeys {
   std::function<Roe<std::string>()> account_id;

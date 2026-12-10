@@ -1,4 +1,4 @@
-// Card asks (M021 d6 / M025): an envelope's unsigned `sender_card_at` never stops a later ask; asks are bounded.
+// Card asks: an envelope's unsigned `sender_card_at` never stops a later ask; asks are bounded.
 #include "messaging/CardAskGate.h"
 
 #include <gtest/gtest.h>
@@ -75,7 +75,7 @@ TEST(CardAskGateTest, RemembersAtMostTheCapAndForgetsPastTheGap) {
   EXPECT_EQ(gate.Size(), 1u) << "asks past the gap decide nothing and are forgotten";
 }
 
-// #896: the gaps count on the monotonic clock; the wall clock only judges a hint's claimed time.
+// The gaps count on the monotonic clock; the wall clock only judges a hint's claimed time.
 TEST(CardAskGateTest, TheGapsDoNotMoveWithTheWallClock) {
   CardAskGate gate;
   constexpr int64_t kMono = 5'000'000;
@@ -89,7 +89,7 @@ TEST(CardAskGateTest, TheGapsDoNotMoveWithTheWallClock) {
       << "a hint past the wall clock's skew recorded no version: a real one asks at once";
 }
 
-// U2: an account whose card is a newer card_version than this app reads is not asked again and again.
+// An account whose card is a newer card_version than this app reads is not asked again and again.
 TEST(CardAskGateTest, AnUnreadableCardStopsTheAsksForADay) {
   CardAskGate gate;
   gate.NoteUnreadable("bob", kNow);

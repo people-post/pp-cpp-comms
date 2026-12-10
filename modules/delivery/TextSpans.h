@@ -10,7 +10,7 @@
 
 namespace pp::delivery {
 
-/** What a span of a message's text marks (WIRE_SCHEMAS § text_spans, group-chat G015). */
+/** What a span of a message's text marks. */
 enum class TextSpanKind : uint8_t {
   /** A member, by account id. */
   Mention = 1,
@@ -36,12 +36,12 @@ struct TextSpan {
 namespace text_spans {
 
 inline constexpr size_t kMaxSpans = 64;
-/** The group size limit (G014): no message mentions more members than a group has. */
+/** The group size limit: no message mentions more members than a group has. */
 inline constexpr size_t kMaxMentions = 50;
 
 /**
- * Structure (WIRE_SCHEMAS level 1): at most kMaxSpans spans and kMaxMentions mentions, one mention per
- * account, at most one everyone span, a mention names an account. An error rejects the whole message.
+ * Structure: at most kMaxSpans spans and kMaxMentions mentions, one mention per account, at most one everyone span, a
+ * mention names an account. An error rejects the whole message.
  */
 Roe<void> CheckStructure(const std::vector<TextSpan>& spans);
 

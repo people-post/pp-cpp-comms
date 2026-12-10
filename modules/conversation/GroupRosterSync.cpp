@@ -252,7 +252,7 @@ Roe<GroupViewApplied> ApplyView(IGroupRosterStore& roster, const std::string& gr
     if (auto dropped = roster.DeleteGroupChanges(group_id, all); !dropped) {
       return dropped.error();
     }
-    return applied; // G016: an ended group holds no roster and no changes
+    return applied; // an ended group holds no roster and no changes
   }
   const std::optional<GroupRosterStatement> held = Held(*metadata);
   if (!held || held->roster_epoch < metadata->roster_epoch) {
@@ -551,7 +551,7 @@ std::optional<MemberRole> OwnRole(IGroupRosterStore& roster, const GroupMetadata
   return (*self)->role;
 }
 
-/** An add of `member` by us: for the invite `invite_nonce`, or for a join by the link `link_id` (G021). */
+/** An add of `member` by us: for the invite `invite_nonce`, or for a join by the link `link_id`. */
 Roe<GroupChange> DraftAddOf(IGroupRosterStore& roster, const std::string& group_id, const std::string& local_identity,
                             const std::string& local_device, const std::string& member, const std::string& invite_nonce,
                             const std::string& link_id, const GroupCardLookup& cards, const int64_t now_ms) {
@@ -574,7 +574,7 @@ Roe<GroupChange> DraftAddOf(IGroupRosterStore& roster, const std::string& group_
     return Error(kGroupAlreadyMemberError);
   }
   if (const auto removed = RemovedEntry(roster, group_id, member, cards, now_ms)) {
-    // R2: only the owner or an admin brings them back, by an invite (a join by link is never a re-admit, G021).
+    // R2: only the owner or an admin brings them back, by an invite (a join by link is never a re-admit).
     if (!link_id.empty() || !GroupAllows(GroupAction::Readmit, *role, metadata->policy.preset)) {
       return Error(kGroupInviteRemovedError);
     }
@@ -957,7 +957,7 @@ group_roster_sync_codec::CarriedChanges ChangesForNewcomer(IGroupRosterStore& ro
 
 Roe<bool> KeepStatement(IGroupRosterStore& roster, const GroupRosterStatement& statement) {
   if (statement.dissolved) {
-    return Error("roster statement: a dissolve is not a roster"); // G016: never held as the group's roster
+    return Error("roster statement: a dissolve is not a roster"); // never held as the group's roster
   }
   auto lock = IGroupRosterStore::LockForUpdate();
   auto metadata = MetadataOf(roster, statement.group_id);
@@ -974,7 +974,7 @@ Roe<bool> KeepStatement(IGroupRosterStore& roster, const GroupRosterStatement& s
     return false;
   }
   metadata->roster_statement_json = ToJsonText(statement);
-  metadata->policy.preset = statement.preset; // the owner's latest word, also for a newcomer (G017)
+  metadata->policy.preset = statement.preset; // the owner's latest word, also for a newcomer
   if (auto saved = roster.UpsertMetadata(*metadata); !saved) {
     return saved.error();
   }
@@ -1027,7 +1027,7 @@ Roe<Check> BeginCheck(IGroupRosterStore& roster, const std::string& group_id, co
   check.ask.assign(ask.begin(), ask.end());
 
   if (metadata->sync_state == GroupSyncState::Dissolved) {
-    check.ask.clear(); // G016: an ended group checks nothing and asks no one
+    check.ask.clear(); // an ended group checks nothing and asks no one
     return check;
   }
   if (metadata->sync_state != GroupSyncState::Removed) {
@@ -1054,8 +1054,7 @@ Roe<std::optional<group_roster_sync_codec::RosterReply>> Answer(IGroupRosterStor
   group_roster_sync_codec::RosterReply reply;
   reply.group_id = request.group_id;
   reply.request_id = request.request_id;
-  reply.statement =
-      Held(**metadata); // for a dissolved group (G016): the owner's dissolve, which ends the asker's check
+  reply.statement = Held(**metadata); // for a dissolved group: the owner's dissolve, which ends the asker's check
   if ((*metadata)->sync_state == GroupSyncState::Active) {
     auto member = roster.IsMember(request.group_id, asker);
     if (!member) {
@@ -1131,8 +1130,8 @@ Roe<ReplyOutcome> ApplyReply(IGroupRosterStore& roster, const group_roster_sync_
   }
   const GroupRosterStatement& statement = *reply.statement;
   if (statement.dissolved) {
-    // G016: the owner ended the group (a member relays its dissolve, or the owner answers with it). Authority as for
-    // any dissolve; one that does not hold tells us nothing.
+    // The owner ended the group (a member relays its dissolve, or the owner answers with it). Authority as for any
+    // dissolve; one that does not hold tells us nothing.
     auto ended = ApplyDissolvedStatement(roster, statement, local_identity);
     if (!ended || !ended->applied) {
       return ReplyOutcome::Ignored;

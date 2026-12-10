@@ -19,7 +19,7 @@ enum class LivePathQuality {
   Reconnecting = 4,
   NoAudio = 5,
   /**
-   * B233: a microphone is wanted and no capture device has been open for kLiveMicNotOpenAfterMs (the engine's
+   * A microphone is wanted and no capture device has been open for kLiveMicNotOpenAfterMs (the engine's
    * MediaEngineHealth::mic_missing_ms). Appended last so the numbers of the others (metrics history) keep meaning.
    */
   NoMic = 6,
@@ -89,7 +89,7 @@ struct LiveRelayHealth {
   uint64_t unopened_frames = 0;
 };
 
-/** B233: a wanted microphone with no open device grades the call NoMic (and the page says so) after this long. */
+/** A wanted microphone with no open device grades the call NoMic (and the page says so) after this long. */
 inline constexpr int64_t kLiveMicNotOpenAfterMs = 3000;
 
 /** The engine's wanted-but-not-open microphone has lasted long enough to say so. */
@@ -101,19 +101,19 @@ inline bool LiveMicNotOpen(const MediaEngineHealth& engine) {
 inline constexpr double kLivePressurePoor = 0.75;
 inline constexpr double kLivePressureFair = 0.4;
 inline constexpr double kLivePressureGood = 0.15;
-/** B231: the engine's buffer pressure grades the call Poor only once it has stayed at kLivePressurePoor this long. */
+/** The engine's buffer pressure grades the call Poor only once it has stayed at kLivePressurePoor this long. */
 inline constexpr int64_t kLiveBufferPressureSustainMs = 1000;
-/** B231: the engine's buffer pressure is held (not graded anew) this long after a local audio route change. */
+/** The engine's buffer pressure is held (not graded anew) this long after a local audio route change. */
 inline constexpr int64_t kLiveRouteChangeSettleMs = 3000;
-/** B231: after such a window ends, no other starts for this long (pressure is masked 3 s in any 13 s at most). */
+/** After such a window ends, no other starts for this long (pressure is masked 3 s in any 13 s at most). */
 inline constexpr int64_t kLiveRouteChangeCooldownMs = 10000;
-/** B231: evaluation that skips more than this lets the gate forget what it saw (a pause is not a steady state). */
+/** Evaluation that skips more than this lets the gate forget what it saw (a pause is not a steady state). */
 inline constexpr int64_t kLivePressurePauseMs = 2000;
 
 /**
- * B231: a local audio route change (the speaker toggle, the OS's route change) refills the jitter buffer — its depth
- * jumps and the engine's pressure reads 1 for up to ~2 s with no loss on the network — so the signal bars flashed weak
- * on every speaker tap. The engine's pressure that may grade the call: none within kLiveRouteChangeSettleMs of a route
+ * A local audio route change (the speaker toggle, the OS's route change) refills the jitter buffer — its depth jumps
+ * and the engine's pressure reads 1 for up to ~2 s with no loss on the network — so the signal bars flashed weak on
+ * every speaker tap. The engine's pressure that may grade the call: none within kLiveRouteChangeSettleMs of a route
  * change, and a spike at kLivePressurePoor counts as Fair until it has lasted kLiveBufferPressureSustainMs. The hop's
  * pressure and the loss signs (no audio in, none out) are not touched: they still grade at once.
  */
@@ -151,7 +151,7 @@ struct LiveHealthInput {
    * Used when hop is not attached (1:1 Amp also sets engine.packet_mode for capture).
    */
   std::string reach_path_kind;
-  /** B233: grade a wanted microphone with no open device NoMic (phones; desktop keeps grading as before). */
+  /** Grade a wanted microphone with no open device NoMic (phones; desktop keeps grading as before). */
   bool grade_mic_not_open = true;
   /** The call's link, sampled by the caller (rates need two samples). */
   LiveLinkHealth link;
@@ -162,9 +162,9 @@ struct LiveHealthInput {
 struct LiveHealthView {
   /** The grade the page uses (status line, label, metrics): the network grade, or NoMic where nothing else is wrong. */
   LivePathQuality quality = LivePathQuality::Good;
-  /** The grade the network alone gives (never NoMic): the signal bars, tone and quality flags follow it (B233). */
+  /** The grade the network alone gives (never NoMic): the signal bars, tone and quality flags follow it. */
   LivePathQuality network_quality = LivePathQuality::Good;
-  /** B233: a wanted microphone has no open device (phones; grade_mic_not_open): the pill and the short line follow this. */
+  /** A wanted microphone has no open device (phones; grade_mic_not_open): the pill and the short line follow this. */
   bool mic_not_open = false;
   LiveAudioAsymmetry asymmetry = LiveAudioAsymmetry::None;
   /** 0..4 segment fill (0 empty … 4 full) — same language as statusbar reach bars. */

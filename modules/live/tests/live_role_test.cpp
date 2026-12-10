@@ -1,5 +1,5 @@
-// A live session's roles and the seat it asks a media relay for (CR029 move 4d): the session id is the auth, the
-// product's rates pass through, and the direction a role does not use is 0.
+// A live session's roles and the seat it asks a media relay for: the session id is the auth, the product's rates pass
+// through, and the direction a role does not use is 0.
 #include "live/LiveRole.h"
 
 #include <gtest/gtest.h>

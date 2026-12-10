@@ -19,7 +19,7 @@ bool AdvanceContiguous(PeerSyncState& state, const std::function<bool(uint64_t)>
     return std::find(state.empty_closed_seqs.begin(), state.empty_closed_seqs.end(), seq) !=
            state.empty_closed_seqs.end();
   };
-  // A seq closed as empty (a refused message's, T5) counts as held: the tail moves past it.
+  // A seq closed as empty (a refused message's) counts as held: the tail moves past it.
   while (state.contiguous_peer_seq < state.loaded_max_seq &&
          (stored(state.contiguous_peer_seq + 1) || closed(state.contiguous_peer_seq + 1))) {
     ++state.contiguous_peer_seq;
@@ -46,7 +46,7 @@ std::optional<ThreadTimelineIngest::DirectStart> ThreadTimelineIngest::DirectSyn
   if (new_thread) {
     start.sync_state = DefaultPeerSyncState();
   } else if (device_copy) {
-    // The device pair's numbering (M021): its own receive state, from scratch for a pair new to us.
+    // The device pair's numbering: its own receive state, from scratch for a pair new to us.
     start.chat_target_epoch = epoch_before.value_or(copy.session_epoch);
     auto loaded_sync_state = store_.GetPeerSyncState(copy.thread_id, copy.session_epoch, copy.numbering);
     start.sync_state = loaded_sync_state ? *loaded_sync_state : DefaultPeerSyncState();
@@ -62,7 +62,7 @@ std::optional<ThreadTimelineIngest::DirectStart> ThreadTimelineIngest::DirectSyn
     if (loaded_sync_state) {
       start.sync_state = *loaded_sync_state;
     } else if (!copy.numbering.empty()) {
-      start.sync_state = DefaultPeerSyncState(); // a sending device's account copies, new to us (M021)
+      start.sync_state = DefaultPeerSyncState(); // a sending device's account copies, new to us
     } else if (copy.session_epoch > start.chat_target_epoch) {
       start.sync_state = DefaultPeerSyncState(); // the peer moved the pair to an epoch nothing is held in yet
     } else {

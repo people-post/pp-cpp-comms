@@ -12,7 +12,7 @@
 
 namespace pp::delivery {
 
-// What a peer session's rows mean (CR024): delivery's, over the store's Load / Save.
+// What a peer session's rows mean: delivery's, over the store's Load / Save.
 
 Roe<ByteVector> GenerateMasterPsk() {
   EnsureSodiumInit();

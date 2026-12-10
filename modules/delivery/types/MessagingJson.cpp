@@ -51,8 +51,8 @@ bool IsSafeMessageId(const std::string& id) {
 }
 
 /**
- * A signed object's outside version (release-compatibility SIGNED_FORMATS § 1.1): the integer at `key`, nullopt when
- * missing or not one. foundation/crypto's OutsideVersionOfJson, which common/ may not include.
+ * A signed object's outside version: the integer at `key`, nullopt when missing or not one. foundation/crypto's
+ * OutsideVersionOfJson, which common/ may not include.
  */
 std::optional<int64_t> OutsideVersion(const Object& json, const std::string& key) {
   if (auto value = json.getIf<int64_t>(key)) {
@@ -67,10 +67,9 @@ std::optional<int64_t> OutsideVersion(const Object& json, const std::string& key
 constexpr char kExtB64[] = "ext_b64";
 
 /**
- * A JSON object's signed extension area (docs/contracts/SIGNED_EXTENSIONS.md § The extension area): `ext_b64`, the
- * entries in standard base64; absent or "" is the empty area; anything else that does not decode is malformed. The
- * rule of foundation/crypto's ReadExtB64 / WriteExtB64, with the libraries alone (common/ does not include
- * foundation/).
+ * A JSON object's signed extension area: `ext_b64`, the entries in standard base64; absent or "" is the empty area;
+ * anything else that does not decode is malformed. The rule of foundation/crypto's ReadExtB64 / WriteExtB64, with the
+ * libraries alone (common/ does not include foundation/).
  */
 Roe<pp::ExtArea> ReadExt(const Object& json) {
   if (!json.contains(kExtB64)) {
@@ -100,7 +99,7 @@ void WriteExt(Object& json, const pp::ExtArea& ext) {
   }
 }
 
-/** PeerRequestAuth v2's version and extension area (SIGNED_FORMATS § 2.7); a bad area is kept for its step 2. */
+/** PeerRequestAuth v2's version and extension area; a bad area is kept for its step 2. */
 template <typename Request>
 void ReadPeerRequestAuthExtras(const Object& json, Request& request) {
   request.auth_version = OutsideVersion(json, "auth_version");
@@ -334,9 +333,9 @@ Object RelayEnvelopeToApplicationJson(const RelayEnvelope& envelope) {
 namespace {
 
 /**
- * A newer app's envelope (release-compatibility INVENTORY T2): a higher `envelope_version`. Only what routes and numbers it — who sent it, to which of our devices, at which epoch and
- * seq — is read, loosely. Its body and signature are a newer app's: nothing in it is decrypted, verified or acted on.
- * The receiver closes those seqs as empty and shows "update to view".
+ * A newer app's envelope: a higher `envelope_version`. Only what routes and numbers it — who sent it, to which of our
+ * devices, at which epoch and seq — is read, loosely. Its body and signature are a newer app's: nothing in it is
+ * decrypted, verified or acted on. The receiver closes those seqs as empty and shows "update to view".
  */
 Roe<RelayEnvelope> ParseNewerRelayEnvelope(const Object& json, const int64_t version) {
   auto message_id = json.getString("message_id");
@@ -407,7 +406,7 @@ Roe<RelayEnvelope> ParseRelayEnvelope(const Object& json) {
   if (json.contains("thread_id")) {
     return Error("Legacy relay envelope thread_id is not supported");
   }
-  // 1. The outside version, before anything is parsed (SIGNED_FORMATS § 1.1): release 1 reads only its own.
+  // 1. The outside version, before anything is parsed: release 1 reads only its own.
   const std::optional<int64_t> version_opt = OutsideVersion(json, "envelope_version");
   if (!version_opt || *version_opt < kRelayEnvelopeVersion) {
     return Error("Envelope made by an older app (envelope_version " +
@@ -417,7 +416,7 @@ Roe<RelayEnvelope> ParseRelayEnvelope(const Object& json) {
     if (*version_opt > INT32_MAX) { // compared before narrowing
       return Error("envelope_version out of range");
     }
-    return ParseNewerRelayEnvelope(json, *version_opt); // a newer app's: routing and numbering only (T2)
+    return ParseNewerRelayEnvelope(json, *version_opt); // a newer app's: routing and numbering only
   }
   const int version = kRelayEnvelopeVersion;
   // 2. Its fields.
@@ -464,7 +463,7 @@ Roe<RelayEnvelope> ParseRelayEnvelope(const Object& json) {
     return Error("Remote content_rml is not supported on wire");
   }
   if (e2e->contains("payload_b64") || e2e->contains("member_payloads") || e2e->contains("key_init_b64")) {
-    return Error("body.e2e carries copies only (envelope v2, M022)");
+    return Error("body.e2e carries copies only (envelope v2)");
   }
   const Array* copies = e2e->getArray("copies");
   if (!copies || copies->elements.empty() || copies->elements.size() > kMaxRelayCopies) {
@@ -515,8 +514,8 @@ Roe<RelayEnvelope> ParseRelayEnvelope(const Object& json) {
     envelope.body.e2e.sender_card_at = *card_at;
   }
   if (const Object* sender_card = e2e->getObject("sender_card")) {
-    // On the control lane the sender decides when its card rides (ControlLaneCarriesCard): a ringing invite or an
-    // ask carries it under a confirmed device session too (M024).
+    // On the control lane the sender decides when its card rides (ControlLaneCarriesCard): a ringing invite or an ask
+    // carries it under a confirmed device session too.
     const bool control = route->getString("kind").value_or("") == kRelayRouteControl;
     if (!introduces && !control) {
       return Error("body.e2e.sender_card without a key_init or an account copy");
@@ -549,8 +548,8 @@ Roe<RelayEnvelope> ParseRelayEnvelope(const Object& json) {
   } else if (auto channel_value = route->getString("channel")) {
     envelope.route.channel = ThreadChannelFromString(*channel_value);
   }
-  // No route names a group (G018 item 7: a group copy carries its group id inside its ciphertext); one that
-  // does is from before that cutover. The control lane carries a copy per device or the account copy (M024).
+  // No route names a group (a group copy carries its group id inside its ciphertext); one that does is from before that
+  // cutover. The control lane carries a copy per device or the account copy.
   if (route->contains("group_id")) {
     return Error("Envelope route with a group_id");
   }
@@ -629,7 +628,7 @@ Roe<RelayWireSendRecord> RelayWireSendRecordFromEnvelope(const RelayEnvelope& en
   const std::string serialized = DumpJson(RelayEnvelopeToApplicationJson(envelope));
   const ::pp::crypto::ByteVector bytes(serialized.begin(), serialized.end());
   RelayWireSendRecord record;
-  // The relay names both parties by Account ID (MR001): the sending account signs the record.
+  // The relay names both parties by Account ID: the sending account signs the record.
   record.sender_account_id = envelope.sender_contact_id;
   record.recipient_account_id = *envelope.recipient_account_id;
   record.stream_id = envelope.stream_key;

@@ -1,6 +1,6 @@
-// The recipient's delivery (node-relay NR006, NR009): `first` — the first https relay that takes it, and a copy into the
-// first healthy Amp relay; `all` — every relay, only the first copy accepted carrying the push hints; a stranger's send
-// always one copy; the Amp copies never failing the send.
+// The recipient's delivery: `first` — the first https relay that takes it, and a copy into the first healthy Amp relay;
+// `all` — every relay, only the first copy accepted carrying the push hints; a stranger's send always one copy; the Amp
+// copies never failing the send.
 
 #include "delivery/RelaySendCoordinator.h"
 
@@ -165,7 +165,7 @@ TEST_F(RelaySendDeliveryTest, AStrangersSendStopsAtTheFirstRelayWhateverTheDeliv
   grant_held_ = false;
   mode_ = DeliveryMode::All;
   ASSERT_TRUE(coordinator_.Send(EnvelopeTo(kBob)));
-  EXPECT_EQ(Got(), std::vector<std::string>{kBobsA}) << "no more copies, no Amp copy (NR009)";
+  EXPECT_EQ(Got(), std::vector<std::string>{kBobsA}) << "no more copies, no Amp copy";
 }
 
 TEST_F(RelaySendDeliveryTest, OurOwnAccountGetsACopyAtOurNodeRelay) {

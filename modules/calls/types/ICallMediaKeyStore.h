@@ -12,9 +12,9 @@
 namespace pp::calls {
 
 /**
- * Where a device keeps its call media keys, one per call and media epoch (V011, CR024): the port is the slots; a
- * fresh key is calls', on top. The key travels to a peer inside the control-lane copy sealed for its device (M024).
- * The app's storage keeps them (encrypted at rest); tests use an in-memory one.
+ * Where a device keeps its call media keys, one per call and media epoch (V011): the port is the slots; a fresh key is
+ * calls', on top. The key travels to a peer inside the control-lane copy sealed for its device. The app's storage keeps
+ * them (encrypted at rest); tests use an in-memory one.
  */
 class ICallMediaKeyStore {
 public:

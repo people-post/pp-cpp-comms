@@ -1,8 +1,7 @@
-// Cross-implementation vectors for every signed relay call at sign version 4 (release-compatibility SIGNED_FORMATS
-// § 2.8, § 6, INVENTORY F5; multi-relay MR007; docs/contracts/SERVICE_ENDPOINTS.md § The audience): each domain and
-// relay API op signed by one account for relay `a`, with an empty extension area and with one unknown non-critical
-// entry; the refusals a relay answers, in its order (version, audience, parse, algorithm ids, signature, extensions);
-// the relays' keys and PeerIds; answer fixtures with unknown keys; an account card and cards that must be refused.
+// Cross-implementation vectors for every signed relay call at sign version 4: each domain and relay API op signed by
+// one account for relay `a`, with an empty extension area and with one unknown non-critical entry; the refusals a relay
+// answers, in its order (version, audience, parse, algorithm ids, signature, extensions); the relays' keys and PeerIds;
+// answer fixtures with unknown keys; an account card and cards that must be refused.
 //
 // The relay (pp-relay-apis `relay-sign-vectors.json`) copies the committed file byte for byte and reproduces every
 // row; a change to either side's bytes changes it here first. `RelayAnswer` below is the relay's check as this file
@@ -80,7 +79,7 @@ constexpr char kClientUpgrade[] = "client_upgrade_required";
 constexpr char kRelayUpgrade[] = "relay_upgrade_required";
 constexpr char kMalformed[] = "malformed";
 
-/** Extension types no build defines (SIGNED_EXTENSIONS § Extension types: none at release 1). */
+/** Extension types no build defines (none at release 1). */
 constexpr uint16_t kUnknownType = 0x0042;
 constexpr uint16_t kUnknownCriticalType = 0x8042;
 
@@ -131,7 +130,7 @@ std::string Sign(const ByteVector& bytes) {
   return Base64Encode(SignTyped(Keys().account.secret_key, bytes).value());
 }
 
-/** The account's KEM binding v2 blob over its typed keys (SIGNED_FORMATS § 2.3), standard base64. */
+/** The account's KEM binding v2 blob over its typed keys, standard base64. */
 std::string KemBindingB64() {
   const VectorKeys& keys = Keys();
   const ByteVector signature =
@@ -529,12 +528,12 @@ std::optional<std::string> AlgorithmAnswer(const TypedRead& read) {
 }
 
 /**
- * What relay `relay_peer` answers `body` for `spec`'s call (SIGNED_FORMATS § 2.8, § 1.1): the sign version from the
- * body first (none or older → client_upgrade_required, newer → relay_upgrade_required, before anything else); the
- * audience (absent or another relay's → wrong_audience); the fields and the area (malformed); the typed blobs' ids
- * (unknown → relay_upgrade_required); the signature over the bytes built with the relay's own PeerId (bad_signature);
- * an unknown critical entry (relay_upgrade_required, after the signature). Unknown body keys and unknown non-critical
- * entries are ignored. The key is the account's (registered there), or for register/finish the body's own.
+ * What relay `relay_peer` answers `body` for `spec`'s call: the sign version from the body first (none or older →
+ * client_upgrade_required, newer → relay_upgrade_required, before anything else); the audience (absent or another
+ * relay's → wrong_audience); the fields and the area (malformed); the typed blobs' ids (unknown →
+ * relay_upgrade_required); the signature over the bytes built with the relay's own PeerId (bad_signature); an unknown
+ * critical entry (relay_upgrade_required, after the signature). Unknown body keys and unknown non-critical entries are
+ * ignored. The key is the account's (registered there), or for register/finish the body's own.
  */
 std::string RelayAnswer(const CallSpec& spec, const Object& body, const std::string& relay_peer) {
   if (!body.contains("sign_version") || body.isNull("sign_version")) {
@@ -823,7 +822,7 @@ Object Answers() {
   return answers;
 }
 
-// ---- Answer fixtures (F5): what the app reads, unknown keys beside it ---------------------------------------------
+// ---- Answer fixtures: what the app reads, unknown keys beside it --------------------------------------------------
 
 Object Fixture(const std::string& name, const std::string& path, Object answer, const std::string& why) {
   answer.set("future_key", ObjectValue([] {
@@ -888,7 +887,7 @@ Array ResponseRows() {
   return rows;
 }
 
-// ---- The account card (v5, cutover W2; account_card_vectors.json holds the whole set) ---------------------------
+// ---- The account card (v5; account_card_vectors.json holds the whole set) ---------------------------------------
 
 /** The account's raw ML-DSA-65 signature, base64: what the identity's signer gives (the card types it). */
 Roe<std::string> RawSign(const ByteVector& bytes) {
@@ -1055,8 +1054,8 @@ TEST(RelaySignVectorsTest, WriteAFreshFileWhenAsked) {
   ASSERT_TRUE(kFile.Write(BuildVectors()));
 }
 
-// F5: the committed file is what this build makes (but for the hedged signatures): a change to any builder changes
-// the file, which the relay copies.
+// The committed file is what this build makes (but for the hedged signatures): a change to any builder changes the
+// file, which the relay copies.
 TEST(RelaySignVectorsTest, TheCommittedFileIsWhatTheBuildersMake) {
   EXPECT_EQ(Str(Committed(), "format"), kFormat);
   EXPECT_EQ(VectorFile::Text(WithoutKeys(Committed(), kSignatureKeys)),
@@ -1064,8 +1063,8 @@ TEST(RelaySignVectorsTest, TheCommittedFileIsWhatTheBuildersMake) {
       << kFile.RegenerateHint();
 }
 
-// SIGNED_FORMATS § 2.8: every call's bytes are its body's for relay `a` (the area its ext_b64 names), signed by the
-// account; the plain rows carry sign_version 4 and name `a`.
+// Every call's bytes are its body's for relay `a` (the area its ext_b64 names), signed by the account; the plain rows
+// carry sign_version 4 and name `a`.
 TEST(RelaySignVectorsTest, EveryCallsBytesAreItsBodysAndSigned) {
   const VectorKeys& keys = Keys();
   const TypedRead account_key =
@@ -1099,7 +1098,7 @@ TEST(RelaySignVectorsTest, EveryCallsBytesAreItsBodysAndSigned) {
   }
 }
 
-// F5 / SIGNED_FORMATS § 2.8: what relays `a` and `b` answer each row, by the relay's check as the file states it.
+// What relays `a` and `b` answer each row, by the relay's check as the file states it.
 TEST(RelaySignVectorsTest, EachRelayAnswersWhatTheRowExpects) {
   const VectorKeys& keys = Keys();
   for (const Object* row : Rows("calls")) {
@@ -1114,8 +1113,8 @@ TEST(RelaySignVectorsTest, EachRelayAnswersWhatTheRowExpects) {
   }
 }
 
-// Every domain (17: `blob-list` went with the CDN's list route, relay R4) and every relay API op is covered, each with
-// an empty area and with an unknown non-critical entry; the refusals run on one call of each kind.
+// Every domain (17: `blob-list` went with the CDN's list route) and every relay API op is covered, each with an empty
+// area and with an unknown non-critical entry; the refusals run on one call of each kind.
 TEST(RelaySignVectorsTest, EveryDomainAndOpIsCovered) {
   std::set<std::string> domains;
   std::set<int64_t> ops;
@@ -1153,7 +1152,7 @@ TEST(RelaySignVectorsTest, TheHistoryBodyNamesTheStreamItsBytesSign) {
                                          request.session_epoch));
 }
 
-/** `binding_b64` is the account's KEM binding v2 blob over its typed keys (SIGNED_FORMATS § 2.3). */
+/** `binding_b64` is the account's KEM binding v2 blob over its typed keys. */
 bool VerifiesKemBinding(const std::string& binding_b64) {
   const VectorKeys& keys = Keys();
   auto blob = Base64Decode(binding_b64);
@@ -1171,7 +1170,7 @@ bool VerifiesKemBinding(const std::string& binding_b64) {
                          ReadTypedBlob(pp::crypto::BlobKind::kSignature, signature, "binding")));
 }
 
-// MR007-ID: the relays' keys come from their seeds and name the PeerIds a node's would (MESH_IDENTITY's fixtures); the
+// The relays' keys come from their seeds and name the PeerIds a node's would (the mesh identity fixtures); the
 // account's typed keys come from theirs, and its KEM binding v2 verifies.
 TEST(RelaySignVectorsTest, TheKeysDeriveFromTheirSeeds) {
   for (const char* name : {"a", "b"}) {
@@ -1213,7 +1212,7 @@ TEST(RelaySignVectorsTest, TheKeysDeriveFromTheirSeeds) {
   }
 }
 
-// F5: the app reads each answer fixture, unknown keys beside its fields.
+// The app reads each answer fixture, unknown keys beside its fields.
 TEST(RelaySignVectorsTest, TheAppReadsEachAnswerFixture) {
   const VectorKeys& keys = Keys();
   const Object* identity = Response("relay_identity");

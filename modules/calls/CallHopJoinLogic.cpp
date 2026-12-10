@@ -101,7 +101,7 @@ bool ExpectsGroupAttach(const InboundAttachInput& in) {
     return false;
   }
   // A late accepter tries direct before it knows the group's size; when that fails, its call waits for the relay
-  // (HopWaiting, which lets the hop act), and the owner's attach takes it in (#380).
+  // (HopWaiting, which lets the hop act), and the owner's attach takes it in.
   if (!in.status_allows_hop) {
     return false;
   }

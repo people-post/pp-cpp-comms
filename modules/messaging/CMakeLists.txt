@@ -1,10 +1,10 @@
-# The messaging module (projects/capability-repos CR008, CR020, CR022, CR030): chat on top of delivery — the inbox,
-# its stores' ports, attachments, history and the conversations hub; voice messages. Includes read "messaging/…",
-# namespace pp::messaging (cpp-source-layout CS001, CS006). It uses account, conversation, delivery, pricing, content,
-# media and what is below them; its targets link only what they name (no pp_base / pp_feature bundles).
+# The messaging module: chat on top of delivery — the inbox, its stores' ports, attachments, history and the
+# conversations hub; voice messages. Includes read "messaging/…", namespace pp::messaging (cpp-source-layout CS001,
+# CS006). It uses account, conversation, delivery, pricing, content, media and what is below them; its targets link only
+# what they name (no pp_base / pp_feature bundles).
 pp_comms_module(messaging)
 
-# Built with the app only: its voice messages need media's devices; its stores are the app's, behind ports (CR024).
+# Built with the app only: its voice messages need media's devices; its stores are the app's, behind ports.
 if(NOT PP_HEADLESS)
   pp_comms_add_library(pp_messaging
     SOURCES
@@ -58,8 +58,8 @@ if(NOT PP_HEADLESS)
   endif()
   pp_add_test_subdirectory(tests)
 
-  # Voice messages (CR023 step 2): recording and playing a clip as Ogg Opus, the touch-and-hold gesture, and the
-  # audio session they share with calls, on the media module's device leases.
+  # Voice messages: recording and playing a clip as Ogg Opus, the touch-and-hold gesture, and the audio session they
+  # share with calls, on the media module's device leases.
   pp_comms_add_library(pp_messaging_voice
     SOURCES
       voice/AudioContainerSniff.cpp
@@ -95,7 +95,7 @@ if(NOT PP_HEADLESS)
   # AmpChatBlobTransport), sending one (a direct push raced with the server upload, staging and resume:
   # AttachmentClient), fetching one (pending → peer → server: AttachmentFetch), background fetch + decrypt
   # (AttachmentFetchWorkflow), and the content store binding (AttachmentContent). Sealing, relay files, the
-  # large-transfer lanes and the transfer metric are content's (capability-repos CR029).
+  # large-transfer lanes and the transfer metric are content's.
   pp_comms_add_library(pp_messaging_attachments
     SOURCES
       attachments/AmpChatBlobTransport.cpp

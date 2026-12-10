@@ -1,8 +1,8 @@
-# The live module (projects/capability-repos CR029 move 4, CR030): the live plane's media session that calls and
-# broadcast share, above media and below both products (it never uses the conversation). One shared vocabulary and
-# seat, each product's workflow on top (media-client-layers L001, L002: mechanism only, no base class). Includes read
-# "live/…", namespace pp::live (cpp-source-layout CS001, CS006). Its targets link only what they name. All of it builds
-# headless too (LS005): it needs only the base, media's types, the mesh and Amp.
+# The live module: the live plane's media session that calls and broadcast share, above media and below both products
+# (it never uses the conversation). One shared vocabulary and seat, each product's workflow on top (media-client-layers
+# L001, L002: mechanism only, no base class). Includes read "live/…", namespace pp::live (cpp-source-layout CS001,
+# CS006). Its targets link only what they name. All of it builds headless too (LS005): it needs only the base, media's
+# types, the mesh and Amp.
 pp_comms_module(live)
 
 # Its types: the media leg's health and wire names, the relay stream id, the media sessions' owner — shared by calls,
@@ -45,10 +45,9 @@ pp_comms_add_library(pp_live
 pp_add_test_subdirectory(tests)
 
 # The media legs on the mesh (transport/): the 1:1 call's session on the mesh's live paths (LivePairLegs: hello, glare,
-# busy, bye, frame crypto; the paths themselves — migration, failover, liveness — are the mesh's, pp-dude
-# capability-repos CR031 step 8), the transport behind ILiveTransport (LivePathsTransport), and a live seat's attach
-# request (LiveRelayAttach), which calls' hop path and broadcast's workflows build theirs with. A client of the mesh,
-# not part of it (docs/architecture/MESH.md § Extraction).
+# busy, bye, frame crypto; the paths themselves — migration, failover, liveness — are the mesh's), the transport behind
+# ILiveTransport (LivePathsTransport), and a live seat's attach request (LiveRelayAttach), which calls' hop path and
+# broadcast's workflows build theirs with. A client of the mesh, not part of it.
 pp_comms_add_library(pp_live_transport
   SOURCES
     transport/LivePairLegs.cpp

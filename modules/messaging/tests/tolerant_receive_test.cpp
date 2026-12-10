@@ -1,6 +1,6 @@
-// Readers that tolerate what they do not know (release-compatibility INVENTORY T1, T3, T5, U1, U2): a newer app's
-// message is kept as "update to view" with its seq consumed, a refusal after a good verify consumes its seq, and a
-// newer account card marks its sender instead of being asked for again and again.
+// Readers that tolerate what they do not know: a newer app's message is kept as "update to view" with its seq consumed,
+// a refusal after a good verify consumes its seq, and a newer account card marks its sender instead of being asked for
+// again and again.
 #include "core/crypto/CryptoConstants.h"
 #include "core/crypto/CryptoUtil.h"
 #include "core/crypto/EncryptedPayload.h"
@@ -157,8 +157,8 @@ protected:
   std::unique_ptr<RelayReceivePipeline> pipeline_;
 };
 
-// T1: an unknown content type is stored as received and shown as "update to view"; its seq is consumed, so the next
-// message is contiguous.
+// An unknown content type is stored as received and shown as "update to view"; its seq is consumed, so the next message
+// is contiguous.
 TEST_F(TolerantReceiveTest, AnUnknownContentTypeIsKeptAsUpdateToViewAndItsSeqConsumed) {
   const std::vector<uint8_t> newer = PayloadBytes(1, 42, "a poll");
   const RelayReceiveOutcome outcome = pipeline_->ProcessEnvelope(Envelope(1, newer), local_.account_id);
@@ -180,7 +180,7 @@ TEST_F(TolerantReceiveTest, AnUnknownContentTypeIsKeptAsUpdateToViewAndItsSeqCon
   EXPECT_FALSE(next.receive_failure);
 }
 
-// T3: a higher payload_version after a good decrypt is "update needed", not "couldn't decrypt", and is kept.
+// A higher payload_version after a good decrypt is "update needed", not "couldn't decrypt", and is kept.
 TEST_F(TolerantReceiveTest, AHigherPayloadVersionIsUpdateNeededNotDecryptFailed) {
   const RelayReceiveOutcome outcome =
       pipeline_->ProcessEnvelope(Envelope(1, PayloadBytes(2, 0, "v2 layout")), local_.account_id);
@@ -194,7 +194,7 @@ TEST_F(TolerantReceiveTest, AHigherPayloadVersionIsUpdateNeededNotDecryptFailed)
   EXPECT_EQ(Sync().contiguous_peer_seq, 1u);
 }
 
-// T3: an unknown sub_version of a known type is the same.
+// An unknown sub_version of a known type is the same.
 TEST_F(TolerantReceiveTest, AHigherSubVersionIsUpdateNeeded) {
   std::vector<uint8_t> bytes = PayloadBytes(1, 5, ""); // attachment
   bytes.push_back(9);                                  // its sub_version, newer than 1
@@ -205,7 +205,7 @@ TEST_F(TolerantReceiveTest, AHigherSubVersionIsUpdateNeeded) {
   EXPECT_EQ(Rows().at(0).content_type, ChatContentType::Unsupported);
 }
 
-// T3: a higher blob byte (signed, so not a forgery) is stood in for; crypto stays strict for anything else.
+// A higher blob byte (signed, so not a forgery) is stood in for; crypto stays strict for anything else.
 TEST_F(TolerantReceiveTest, AHigherBlobByteIsStoodInForAndItsSeqConsumed) {
   const RelayReceiveOutcome outcome = pipeline_->ProcessEnvelope(
       Envelope(1, *ChatPayloadCodec::EncodeText("x"), [](ByteVector& blob) { blob[0] = kEncryptedPayloadVersion + 1; }),
@@ -230,8 +230,8 @@ TEST_F(TolerantReceiveTest, ABrokenCiphertextIsStillDecryptFailedAndNotKept) {
   EXPECT_TRUE(Rows().empty());
 }
 
-// T5: a reaction over the cap is refused after a good verify, and its seq is consumed — in a private chat a resend
-// is not read as the seq going back (no compromise latch).
+// A reaction over the cap is refused after a good verify, and its seq is consumed — in a private chat a resend is not
+// read as the seq going back (no compromise latch).
 TEST_F(TolerantReceiveTest, AReactionOverTheCapIsRefusedAndItsSeqConsumed) {
   ASSERT_EQ(pipeline_->ProcessEnvelope(TextEnvelope(1, "target"), local_.account_id).decision,
             IngestDecision::AcceptBootstrap);
@@ -263,7 +263,7 @@ TEST_F(TolerantReceiveTest, AReactionOverTheCapIsRefusedAndItsSeqConsumed) {
             IngestDecision::AcceptContiguous);
 }
 
-// T5 + U1: a psk_rotate with a wrap a newer app made is "update needed", and its seq is consumed.
+// A psk_rotate with a wrap a newer app made is "update needed", and its seq is consumed.
 TEST_F(TolerantReceiveTest, ARotateWithAnUnknownWrapIsUpdateNeededAndItsSeqConsumed) {
   ThreadMessage rotate;
   rotate.content_type = ChatContentType::System;
@@ -287,7 +287,7 @@ TEST_F(TolerantReceiveTest, ARotateWithAnUnknownWrapIsUpdateNeededAndItsSeqConsu
             IngestDecision::AcceptContiguous);
 }
 
-// U2: a card of a newer card_version riding an envelope tells the caller, before any ask for the card.
+// A card of a newer card_version riding an envelope tells the caller, before any ask for the card.
 TEST_F(TolerantReceiveTest, ANewerCardRidingAnEnvelopeMarksItsSender) {
   std::vector<std::string> unreadable;
   std::vector<std::string> asked;
@@ -348,7 +348,7 @@ TEST(TolerantCodecTest, BrokenOrOlderPayloadsAreStillRefused) {
   retired.push_back(2); // contact card sub_version 2: retired, not newer
   EXPECT_FALSE(ChatPayloadCodec::DecodeToMessageFields(retired));
   std::vector<uint8_t> trailing = *ChatPayloadCodec::EncodeText("x");
-  trailing.push_back(0); // a known version with bytes after its end (T4 is other work)
+  trailing.push_back(0); // a known version with bytes after its end (not tolerated here)
   EXPECT_FALSE(ChatPayloadCodec::DecodeToMessageFields(trailing));
 }
 
@@ -383,7 +383,7 @@ TEST(TolerantCodecTest, ANewerBlobByteAndGroupCopyVersionAreNewerFormatNotBroken
   EXPECT_TRUE(AppError::IsNewerFormat(read.error()));
 }
 
-// ---- T2: a higher envelope_version -----------------------------------------------------------------------------
+// ---- A higher envelope_version ---------------------------------------------------------------------------------
 
 /** `envelope` as a newer app would send it: a higher version and a body this app cannot read. */
 Object NewerEnvelopeJson(const RelayEnvelope& envelope, const int64_t version = kRelayEnvelopeVersion + 1) {
@@ -493,7 +493,7 @@ TEST_F(NewerEnvelopeTest, TwoCopiesTakenTogetherShowOneRow) {
   EXPECT_TRUE(Closed(Sync(), 2));
 }
 
-// The stall INVENTORY § 2.1 names: later messages came first and the thread sat in Gap, repairing for good.
+// The stall this ends: later messages came first and the thread sat in Gap, repairing for good.
 TEST_F(NewerEnvelopeTest, ArrivingAfterLaterMessagesItTakesTheThreadOutOfGap) {
   ASSERT_EQ(pipeline_->ProcessEnvelope(TextEnvelope(1, "one"), local_.account_id).decision,
             IngestDecision::AcceptBootstrap);
@@ -533,7 +533,7 @@ TEST_F(NewerEnvelopeTest, AtAnotherEpochOnlyTheRowIsShown) {
   EXPECT_EQ(Sync().contiguous_peer_seq, 1u);
 }
 
-// ---- Envelope v4 (release-compatibility SIGNED_FORMATS § 2.1): algorithm ids, the extension area --------------------
+// ---- Envelope v4: algorithm ids, the extension area -----------------------------------------------------------------
 
 pp::ExtArea Area(const uint16_t type) {
   return pp::ExtArea::FromEntries({{.type = type, .value = {1, 2}}}).value();

@@ -1,7 +1,7 @@
-// B248: the peer transport answers a chat-blob fetch on its own thread (the mesh pump, holding the mesh's io lock).
-// That answer must do nothing there but hand the rest to a worker: no server download, no decrypt, no file work and
-// no UI post on that thread. Before, the pump ran the server download inline and its progress posted to the UI
-// while the main thread waited for the io lock: a deadlock the iOS watchdog killed.
+// The peer transport answers a chat-blob fetch on its own thread (the mesh pump, holding the mesh's io lock). That
+// answer must do nothing there but hand the rest to a worker: no server download, no decrypt, no file work and no UI
+// post on that thread. Before, the pump ran the server download inline and its progress posted to the UI while the main
+// thread waited for the io lock: a deadlock the iOS watchdog killed.
 #include "content/testing/InMemoryObjectIndex.h"
 #include "conversation/testing/InMemoryConversationStore.h"
 #include "messaging/attachments/AttachmentContent.h"
@@ -493,7 +493,7 @@ TEST_F(FetchThreadsTest, WithoutARuntimeAFetchEndsNotReadyUnlessTheTestSwitchRun
   EXPECT_EQ(Gets("pic"), 1u);
 }
 
-// --- A profile reset while a download runs (review of #879, point 1; pp-cpp-common TeardownEpoch). ---
+// --- A profile reset while a download runs (pp-cpp-common TeardownEpoch). ---
 
 // The peer is asked for a tapped file, then a profile reset runs (the gate closes and reopens: a new teardown epoch).
 // The transfer belongs to the run before: it no longer holds the queue, so a file tapped after the reset is fetched.

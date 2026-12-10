@@ -54,10 +54,10 @@ constexpr std::chrono::milliseconds kSystemActivationWait{3000};
 constexpr int kDeactivateRetries = 5;
 constexpr int64_t kDeactivateRetryNs = 150 * NSEC_PER_MSEC;
 
-#if defined(PP_BROWSER_DEV_RESUME_RETRY_ONLY) && PP_BROWSER_DEV_RESUME_RETRY_ONLY
+#if defined(PP_DEV_RESUME_RETRY_ONLY) && PP_DEV_RESUME_RETRY_ONLY
 /**
- * Local dev builds only (DEV/tools/install-iphone.sh RETRY_ONLY=1; CI and TestFlight never define it): the
- * "interruption ended" and app-became-active resumes only log, so the retry chain is tested alone (B217).
+ * Local dev builds only (-DPP_DEV_RESUME_RETRY_ONLY=1; CI and TestFlight never define it): the "interruption ended" and
+ * app-became-active resumes only log, so the retry chain is tested alone.
  */
 constexpr bool kRetryOnly = true;
 #else
@@ -310,14 +310,14 @@ void InstallInterruptionObservers() {
                     usingBlock:^(NSNotification* note) {
                       const bool call = g_session_active.load();
                       if (!call && !g_voice_playback.load()) {
-                        return; // a call's route (B178), or a voice message being played
+                        return; // a call's route, or a voice message being played
                       }
                       const auto reason = static_cast<AVAudioSessionRouteChangeReason>(
                           [note.userInfo[AVAudioSessionRouteChangeReasonKey] unsignedIntegerValue]);
                       if (call && (reason == AVAudioSessionRouteChangeReasonNewDeviceAvailable ||
                                    reason == AVAudioSessionRouteChangeReasonOldDeviceUnavailable ||
                                    reason == AVAudioSessionRouteChangeReasonOverride)) {
-                        NoteRouteChanged(); // a device came or went: the call's quality holds for a moment (B231)
+                        NoteRouteChanged(); // a device came or went: the call's quality holds for a moment
                       }
                       const ShareWord reason_word = RouteChangeReasonWord(reason);
                       const ShareWord output = OutputPortWord();
@@ -408,7 +408,7 @@ void InstallInterruptionObservers() {
 
 /**
  * Diagnostic: what iOS actually ended up with (category / mode / options / output port), the microphone in use (port
- * type, which of the phone's microphones) and the I/O it runs at (B230).
+ * type, which of the phone's microphones) and the I/O it runs at.
  */
 void LogRoute(const char* where) {
   AVAudioSession* session = [AVAudioSession sharedInstance];
@@ -427,7 +427,7 @@ void LogRoute(const char* where) {
                     << " other_audio=" << (session.otherAudioPlaying ? 1 : 0);
 }
 
-/** A ConfigureVoipSession step that failed: its error code (B230; the session goes on as before). */
+/** A ConfigureVoipSession step that failed: its error code (the session goes on as before). */
 void LogConfigureFailure(const char* what, NSError* error) {
   SessionLog().warning << "AudioSession configure: " << what
                        << " failed code=" << (error != nil ? static_cast<long>(error.code) : 0L);
@@ -563,8 +563,8 @@ void ActivateForVoip() {
     PostInterruptionBegan(std::chrono::steady_clock::now(), gen);
   }
   if (session_starts) {
-    // How this call's audio began (B230): on the phone's call screen (CallKit owns the session: answered or placed
-    // there) or in the app, and the app's state then. locked: protected data unavailable (a passcode-locked phone).
+    // How this call's audio began: on the phone's call screen (CallKit owns the session: answered or placed there) or
+    // in the app, and the app's state then. locked: protected data unavailable (a passcode-locked phone).
     const int protected_data = g_protected_data.load();
     SessionLog().info << "AudioSession call audio starts: via=" << (managed ? "system_ui" : "app")
                       << " app=" << ResumeRetryChain::Word(g_app_state.load())
@@ -582,7 +582,7 @@ void ActivateForVoip() {
 void Deactivate() {
   g_session_active.store(false);
   if (IsInterrupted()) {
-    // The call ended while the OS still had its audio: nothing gave it back (B217).
+    // The call ended while the OS still had its audio: nothing gave it back.
     SessionLog().info << "AudioSession Deactivate: still interrupted";
     MetricsLine("call.audio_resume").Add("result", "ended_interrupted").Emit();
   }

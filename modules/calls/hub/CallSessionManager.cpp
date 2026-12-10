@@ -183,7 +183,7 @@ Roe<void> CallSessionManager::SetLocalVideoEnabled(bool enabled, const int displ
     return cam.error();
   }
   // Whatever the camera was told, any "paused" is over: the others are never left on "Camera paused" by a user's close
-  // or by an open that did not come through SetLocalVideoPaused(false) (B225).
+  // or by an open that did not come through SetLocalVideoPaused(false).
   video_paused_call_id_.clear();
   (void)workflow_.PublishLocalMedia(call_id, *local,
                                     {std::nullopt, enabled && call_media->CameraOn(), std::nullopt, false});
@@ -482,7 +482,7 @@ bool CallSessionManager::SenderMaySend(const CallControlType type, const std::st
       }
       return true;
     case CallControlSender::OwnAccount:
-      return true; // M021 d5: HandleAnsweredElsewhere takes it from our own account only
+      return true; // HandleAnsweredElsewhere takes it from our own account only
     case CallControlSender::OfferedOrInCall:
       if (SenderMayJoin(detail_json, sender_identity) || SenderIsInCall(detail_json, sender_identity)) {
         return true;

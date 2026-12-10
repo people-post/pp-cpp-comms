@@ -1,8 +1,8 @@
-// Envelope v4's frozen vectors (release-compatibility SIGNED_FORMATS § 2.1, § 6): the signed bytes of one fixed
-// envelope with an empty extension area and with one unknown non-critical entry, and signed fixtures with the verdict
-// the receiver's order gives each (accepted, older, needs update before verifying, needs update after it, forged,
-// malformed). The file is pp-specs' vectors/envelope_vectors.json; PP_WRITE_ENVELOPE_VECTORS=<path> writes a fresh one
-// (the device keys come from fixed seeds; ML-DSA signatures are randomized, so only they differ between runs).
+// Envelope v4's frozen vectors: the signed bytes of one fixed envelope with an empty extension area and with one
+// unknown non-critical entry, and signed fixtures with the verdict the receiver's order gives each (accepted, older,
+// needs update before verifying, needs update after it, forged, malformed). The file is pp-specs'
+// vectors/envelope_vectors.json; PP_WRITE_ENVELOPE_VECTORS=<path> writes a fresh one (the device keys come from fixed
+// seeds; ML-DSA signatures are randomized, so only they differ between runs).
 
 #include "delivery/EnvelopeSigner.h"
 
@@ -218,7 +218,7 @@ SignedVerdict VerdictOf(const Object& json, const std::string& device_key_b64) {
     return !version || *version < kRelayEnvelopeVersion ? SignedVerdict::Older : SignedVerdict::Malformed;
   }
   if (RelayEnvelopeNeedsUpdate(*parsed)) {
-    return SignedVerdict::NeedsUpdate; // a newer app's (T2): nothing verified
+    return SignedVerdict::NeedsUpdate; // a newer app's: nothing verified
   }
   return EnvelopeSigner::Receive(*parsed, device_key_b64).verdict;
 }

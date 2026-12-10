@@ -16,8 +16,8 @@
 namespace pp::conversation {
 
 /**
- * G007 — inbound group invite spam controls; G022 — the consent an invite made during a live session (a call) carries,
- * and the invites that came in a live session this device is in (its participant shows them: the call's banner).
+ * Inbound group invite spam controls, the consent an invite made during a live session (a call) carries, and the
+ * invites that came in a live session this device is in (its participant shows them: the call's banner).
  */
 class GroupInviteGate {
 public:
@@ -27,12 +27,12 @@ public:
   enum class InviterStanding { Unknown, Contact, Blocked };
   using StandingFn = std::function<InviterStanding(const std::string& identity)>;
   /**
-   * G022: this device is in the live session `session_id` right now, and `inviter_identity` is in it too. The
-   * session's participant to say — filled in the product layer (messaging never names its participants). Any thread.
+   * This device is in the live session `session_id` right now, and `inviter_identity` is in it too. The session's
+   * participant to say — filled in the product layer (messaging never names its participants). Any thread.
    */
   using InLiveSessionFn = std::function<bool(const std::string& session_id, const std::string& inviter_identity)>;
 
-  /** An invite to a group made during a live session, still waiting here (G022). */
+  /** An invite to a group made during a live session, still waiting here. */
   struct InviteInSession {
     std::string invite_nonce;
     std::string group_id;
@@ -47,12 +47,12 @@ public:
 
   void SetInboundPolicy(GroupInvitePolicy policy);
   GroupInvitePolicy inbound_policy() const { return inbound_policy_; }
-  /** G022: how the gate asks about live sessions (empty: no session makes a stranger's invite welcome). */
+  /** How the gate asks about live sessions (empty: no session makes a stranger's invite welcome). */
   void SetInLiveSession(InLiveSessionFn in_live_session);
 
   /**
    * Whether an inbound invite may be kept: never from a blocked inviter, nor under `nobody`; under `contacts_only` a
-   * stranger's only when it was made during a live session this device is in with them right now (G022 amendment).
+   * stranger's only when it was made during a live session this device is in with them right now.
    */
   Roe<bool> AllowsInboundInvite(const GroupInvitePayload& invite) const;
   /** True when an invite from this inviter is refused only because they are not a contact (policy: contacts only). */
@@ -60,7 +60,7 @@ public:
   Roe<void> RecordPendingInvite(const PendingGroupInvite& invite) const;
 
   /**
-   * G022: an inbound invite made during a live session was kept; the session shows it until answered. No-op for other
+   * An inbound invite made during a live session was kept; the session shows it until answered. No-op for other
    * invites.
    */
   void NoteInviteInSession(const GroupInvitePayload& invite);

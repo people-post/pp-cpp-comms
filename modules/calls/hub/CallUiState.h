@@ -15,8 +15,8 @@
 namespace pp::calls {
 
 /**
- * What the GUI reads about the call stack, published by the calls owner after each of its steps
- * (thread-ownership t2b): the GUI never reads owner memory directly.
+ * What the GUI reads about the call stack, published by the calls owner after each of its steps: the GUI never reads
+ * owner memory directly.
  */
 struct CallUiState {
   // Lifecycle
@@ -63,7 +63,7 @@ struct CallUiState {
   // Stack-level (hub / app reads from UI).
   bool available = false;                  // sessions + lifecycle exist
   const void* sessions_identity = nullptr; // changes when the session manager is rebuilt
-  bool want_ephemeral_listen = false;      // N025 mobile listen desire
+  bool want_ephemeral_listen = false;      // mobile listen desire
   bool connect_in_flight = false;          // call-media Connect sequence running
 
   bool MediaChromeLive() const {

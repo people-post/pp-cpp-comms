@@ -112,9 +112,9 @@ void FetchAttachmentCiphertextAsync(const ContentRef& fields, const AttachmentFe
   const bool large_with_url = fields.byte_length > kMaxDirectAttachmentBytes && !fields.url.empty();
   if (!large_with_url && context.peer_client && context.store && context.contacts && context.identity &&
       !context.thread_id.empty()) {
-    // The peer transport answers on its own thread: the mesh pump, holding the mesh's io lock (B248). There the answer
-    // only posts the rest to a worker: the server download, its progress (which notifies the UI), and on success the
-    // size check, the decrypt and the file work all run on that worker, never on the answering thread.
+    // The peer transport answers on its own thread: the mesh pump, holding the mesh's io lock. There the answer only
+    // posts the rest to a worker: the server download, its progress (which notifies the UI), and on success the size
+    // check, the decrypt and the file work all run on that worker, never on the answering thread.
     FetchAttachmentCiphertextFromPeerAsync(
         fields, context, [fields, context, finish](Roe<std::vector<uint8_t>> peer_bytes) mutable {
           auto rest = [fields, context, finish, peer_bytes = std::move(peer_bytes)]() mutable {

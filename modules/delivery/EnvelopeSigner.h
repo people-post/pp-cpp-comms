@@ -14,8 +14,8 @@
 namespace pp::delivery {
 
 /**
- * Envelope v4's signed bytes, signature and receipt (release-compatibility SIGNED_FORMATS § 2.1; docs/contracts/
- * MESSAGE_ENCRYPTION.md § Canonical relay-envelope signing bytes), signed by the sending device's ML-DSA-65 key:
+ * Envelope v4's signed bytes, signature and receipt (the canonical relay-envelope signing bytes), signed by the sending
+ * device's ML-DSA-65 key:
  *
  *   "pp-browser:relay-envelope" 00 ‖ u8 4
  *   ‖ u8 route_kind ‖ u8 channel ‖ i64 timestamp
@@ -34,9 +34,9 @@ public:
   /** BLAKE2b-256 over exactly what a device decrypts in one copy: 0x02 ‖ LenBytes(payload). */
   static Roe<std::vector<uint8_t>> CopyHash(const RelayCopy& copy);
   /**
-   * 1 to kMaxRelayCopies copies, one per device (at most one account copy) — on the control lane too: a copy per
-   * device of the peer's, or the account copy (M024). Anything else is malformed — signing and verifying both refuse
-   * it. (No route names a group: a group copy carries its group id inside its ciphertext, G018 item 7.)
+   * 1 to kMaxRelayCopies copies, one per device (at most one account copy) — on the control lane too: a copy per device
+   * of the peer's, or the account copy. Anything else is malformed — signing and verifying both refuse it. (No route
+   * names a group: a group copy carries its group id inside its ciphertext.)
    */
   static Roe<void> CheckBodyShape(const RelayEnvelope& envelope);
   /**
@@ -51,11 +51,10 @@ public:
    */
   static Roe<std::optional<std::string>> UnknownAlgorithm(const RelayEnvelope& envelope);
   /**
-   * The receiver's order (SIGNED_FORMATS § 1.1) for an envelope ParseRelayEnvelope read: its version, its body's shape,
-   * the typed signature's and the key's algorithm ids, the signature over the rebuilt bytes by `device_key_b64` (the
-   * sending device's key, as its account card holds it), then the extension area's critical entries (none understood
-   * at release 1: an unknown one, once the signature verified, is NeedsUpdate). Forged is a signature that does not
-   * verify.
+   * The receiver's order for an envelope ParseRelayEnvelope read: its version, its body's shape, the typed signature's
+   * and the key's algorithm ids, the signature over the rebuilt bytes by `device_key_b64` (the sending device's key, as
+   * its account card holds it), then the extension area's critical entries (none understood at release 1: an unknown
+   * one, once the signature verified, is NeedsUpdate). Forged is a signature that does not verify.
    */
   static SignedReceipt Receive(const RelayEnvelope& envelope, const std::string& device_key_b64);
 

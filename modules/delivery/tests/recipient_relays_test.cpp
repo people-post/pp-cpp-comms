@@ -16,9 +16,9 @@
 namespace pp::delivery {
 namespace {
 
-// A recipient's relays for sending in list order (multi-relay R2): its kept card's list; and when every relay on it
-// said it is not registered, its newest card — its devices first, then our relays' directories — kept only when it
-// verifies, newest wins.
+// A recipient's relays for sending in list order: its kept card's list; and when every relay on it said it is not
+// registered, its newest card — its devices first, then our relays' directories — kept only when it verifies, newest
+// wins.
 
 constexpr const char kOurs[] = "https://ours.example/api/relay";
 constexpr const char kBobsOld[] = "https://old.example/api/relay";
@@ -98,7 +98,7 @@ TEST_F(RecipientRelaysTest, AnAccountWithoutACardHasNoList) {
 TEST_F(RecipientRelaysTest, TheKeptCardsListInItsOrder) {
   ASSERT_TRUE(keys_->AddAccountCard(BobsCard(1000, {kBobsOld, kOurs}), 10'000, "device"));
   EXPECT_EQ(OriginsOf(relays_->Of(bob_.account_id)), Origins({kBobsOld, kOurs}));
-  // SIGNED_FORMATS § 3.3: each with the relay id the card signed for it, whose certificate proves the audience.
+  // Each with the relay id the card signed for it, whose certificate proves the audience.
   const auto relays = relays_->Of(bob_.account_id);
   EXPECT_EQ(relays[0].relay_id, test::RelayIdOf(0x10));
   EXPECT_EQ(relays[1].relay_id, test::RelayIdOf(0x11));
@@ -108,7 +108,7 @@ TEST_F(RecipientRelaysTest, AStartingRelayNamesNoRelayId) {
   relays_->SetStartingRelays([](const std::string&) { return Origins({kLocators}); });
   const auto relays = relays_->Of(bob_.account_id);
   ASSERT_EQ(relays.size(), 1u);
-  EXPECT_TRUE(relays[0].relay_id.empty()) << "signed for by its pin, fetched (MR007)";
+  EXPECT_TRUE(relays[0].relay_id.empty()) << "signed for by its pin, fetched";
 }
 
 TEST_F(RecipientRelaysTest, ARefreshAsksTheDevicesFirst) {
@@ -149,7 +149,7 @@ TEST_F(RecipientRelaysTest, TheRoutesAreTheseLookups) {
   EXPECT_EQ(OriginsOf(routes.relays_of(bob_.account_id)), Origins({kBobsNew}));
 }
 
-// Multi-relay R4: a contact added by QR starts with its locator's preferred origin, until a card of it is kept.
+// A contact added by QR starts with its locator's preferred origin, until a card of it is kept.
 TEST_F(RecipientRelaysTest, BeforeACardTheStartingRelaysAreTheList) {
   relays_->SetStartingRelays(
       [&](const std::string& account_id) { return account_id == bob_.account_id ? Origins({kLocators}) : Origins{}; });

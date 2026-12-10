@@ -22,9 +22,9 @@
 namespace pp::messaging {
 
 /**
- * `/pp/blob/1.0.0` over a port of the mesh (delivery::PeerPort; [A020] single entry when Amp is attached): a fetch or
- * a push per channel, opened to the PeerId the request's peer names (PeerTargets) and reached as they say — the
- * mesh's full reach, or a link already up for a peer outside the address-disclosure audience.
+ * `/pp/blob/1.0.0` over a port of the mesh (delivery::PeerPort; single entry when Amp is attached): a fetch or a push
+ * per channel, opened to the PeerId the request's peer names (PeerTargets) and reached as they say — the mesh's full
+ * reach, or a link already up for a peer outside the address-disclosure audience.
  */
 class AmpChatBlobTransport : public IChatBlobPeerService {
 public:

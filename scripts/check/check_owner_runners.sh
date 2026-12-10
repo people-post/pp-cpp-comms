@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Guard the owner runners (pp-dude docs/architecture/THREADING.md § Owner runners).
+# Guard the owner runners.
 #
 # Each component tree on an owner thread has one runner, its root: the only type in the tree that posts, schedules or
 # waits. Every other type in the tree is a passive component: it reports through its OwnerOutbox and gets timers from

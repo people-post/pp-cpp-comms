@@ -13,7 +13,7 @@ namespace {
 
 /**
  * `group_id`'s roster as this device holds it: none when it holds none; empty when the owner dissolved the group
- * (G016: nobody is in it). Any other empty roster is a group this device does not hold, which says nothing.
+ * (nobody is in it). Any other empty roster is a group this device does not hold, which says nothing.
  */
 std::optional<std::vector<GroupRosterMember>> HeldRoster(const IGroupRosterStore& rosters,
                                                          const std::string& group_id) {
@@ -38,7 +38,7 @@ SessionGroupStanding GroupStandingOfMember(const MemberRole role, const GroupPre
   standing.member = true;
   standing.may_bring_guest = GroupAllows(GroupAction::BringSessionGuest, role, preset);
   standing.may_remove_guest = GroupAllows(GroupAction::RemoveSessionGuest, role, preset);
-  // Members invite per the preset (group-chat G019): whoever may invite may add a guest to the group.
+  // Members invite per the preset: whoever may invite may add a guest to the group.
   standing.may_invite_to_group = GroupAllows(GroupAction::Invite, role, preset);
   return standing;
 }

@@ -85,7 +85,7 @@ enum class CallControlType {
    */
   CallJoinRequest,
   /**
-   * M021 d5: to our own other devices — this device took (or declined) an incoming call, so theirs stop ringing.
+   * To our own other devices — this device took (or declined) an incoming call, so theirs stop ringing.
    * Honoured only from our own account.
    */
   CallAnsweredElsewhere,
@@ -232,7 +232,7 @@ struct CallInviteDetail {
   /** Optional epoch-1 media key (same fields as CallMediaKey) so Accept need not wait on a second inbox row. */
   uint32_t media_epoch = 1;
   std::string media_key_id;
-  /** The key itself (base64; M024): the lane copy it rides is sealed for one device of the invitee's. */
+  /** The key itself (base64): the lane copy it rides is sealed for one device of the invitee's. */
   std::string media_key_b64;
   /**
    * Inviter LAN listen multiaddrs (`/ip4/…/tcp/…/p2p/…`) for answerer reverse-dial when mDNS
@@ -247,8 +247,7 @@ struct CallInviteDetail {
   /** Optional capability ads (absent: none). */
   CallPeerCaps caps;
   /**
-   * Initiation offer (P001): pp_credit minor units the caller prepared before dial.
-   * Missing on wire → 0 (free).
+   * Initiation offer: pp_credit minor units the caller prepared before dial. Missing on wire → 0 (free).
    */
   int64_t offer_amount_minor = 0;
   /** Peer's advertised floor used when preparing the offer (informational). */
@@ -257,8 +256,8 @@ struct CallInviteDetail {
 };
 
 /**
- * A call invite "who can call me" dropped (CallSessionManager): told to this device's UI only, never to the
- * caller (DEV/PLAN-call-stranger-declined.md). The UI decides what, if anything, to show and record.
+ * A call invite "who can call me" dropped (CallSessionManager): told to this device's UI only, never to the caller. The
+ * UI decides what, if anything, to show and record.
  */
 struct BlockedCallInvite {
   std::string call_id;
@@ -296,7 +295,7 @@ struct CallAcceptDetail {
   std::string libp2p_peer_id;
   /** Optional capability ads (absent: none). */
   CallPeerCaps caps;
-  /** Recipient charge decision for initiation offer (P001); missing on the wire → waive (the free path). */
+  /** Recipient charge decision for initiation offer; missing on the wire → waive (the free path). */
   InitiationChargeDecision charge_decision = InitiationChargeDecision::Waive;
   /** Echo of offer amount being waived or taken. */
   int64_t offer_amount_minor = 0;
@@ -349,8 +348,8 @@ struct CallMediaKeyDetail {
   uint32_t media_epoch = 1;
   std::string media_key_id;
   /**
-   * The key itself (base64; M024). A control-lane message is sealed per device of the peer's, each copy in that
-   * device pair's session (or the account copy in the account pair's): the copy is the wrap.
+   * The key itself (base64). A control-lane message is sealed per device of the peer's, each copy in that device pair's
+   * session (or the account copy in the account pair's): the copy is the wrap.
    */
   std::string media_key_b64;
 };

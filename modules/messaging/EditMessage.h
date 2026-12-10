@@ -18,11 +18,11 @@
 namespace pp::messaging {
 
 /**
- * Editing a sent message (DEV/PLAN-message-edit.md, WIRE_SCHEMAS.md `annotation_type = "edit"`). An edit is an
- * annotation from the message's own sender whose `value` is the whole new text; where it is accepted the target row is
- * rewritten in place (same id, seq, order and send time) and marked in its `payload_json` with `edited_at` (the edit's
- * send time) and `edited_by` (the edit's message id). Only the newest accepted edit's row keeps its text; every other
- * edit row aimed at the same message is blanked (kept for its id and seq, its text gone).
+ * Editing a sent message (`annotation_type = "edit"`). An edit is an annotation from the message's own sender whose
+ * `value` is the whole new text; where it is accepted the target row is rewritten in place (same id, seq, order and
+ * send time) and marked in its `payload_json` with `edited_at` (the edit's send time) and `edited_by` (the edit's
+ * message id). Only the newest accepted edit's row keeps its text; every other edit row aimed at the same message is
+ * blanked (kept for its id and seq, its text gone).
  */
 
 /** Our own message can be edited this long after it was sent. */
@@ -37,7 +37,7 @@ inline constexpr size_t kMaxEditTextBytes = kMaxComposeTextBytes;
  */
 inline constexpr size_t kEditPayloadHeadroomBytes = 1024;
 
-/** `payload_json` keys of an edited message row (DATA_LAYOUT.md). */
+/** `payload_json` keys of an edited message row. */
 inline constexpr const char* kEditedAtKey = "edited_at";
 inline constexpr const char* kEditedByKey = "edited_by";
 

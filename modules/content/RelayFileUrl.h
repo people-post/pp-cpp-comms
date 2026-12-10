@@ -8,9 +8,9 @@ namespace pp::content {
 /**
  * The share link of a relay file: `<origin>/api/relay/v1/blob/<blob_id>/download?t=<token>`, as the relay's
  * `blob/complete` answers it (`share_path`; the app keeps the link whole, it never builds one). A message sent before
- * the app moved to the `blob/` routes carries the legacy family, `/api/relay/v1/files/<blob_id>/download`: it is read the same
- * (the relay serves both until relay 1.0 removes the `files` family, RC018 item 5; a file lasts 7 days after `complete`,
- * and relay 1.0's deploy deletes the pre-release data, RC020 Q12).
+ * the app moved to the `blob/` routes carries the legacy family, `/api/relay/v1/files/<blob_id>/download`: it is read
+ * the same (the relay serves both until relay 1.0 removes the `files` family; a file lasts 7 days after `complete`, and
+ * relay 1.0's deploy deletes the pre-release data).
  * The token is the download credential (anyone holding the link can download until the file expires), so a link is
  * never logged whole: logs and errors carry the blob id or the redacted form only.
  */

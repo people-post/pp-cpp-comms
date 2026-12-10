@@ -107,7 +107,7 @@ struct ReleaseDirectAfterAttach {
   CallSfuAttachDetail fanout;
   bool self_hop = false;
 };
-/** #431 (b): look again whether the others are heard on the hop, and drop the 1:1 leg when they are. */
+/** Look again whether the others are heard on the hop, and drop the 1:1 leg when they are. */
 struct ReleaseDirectWhenHopHeard {
   std::string call_id;
   int64_t attached_ms = 0;

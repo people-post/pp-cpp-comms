@@ -68,7 +68,7 @@ Roe<ChatHistoryRequest> ChatSyncWorkflow::BuildRequest(const Thread& thread, con
   }
 
   ChatHistoryRequest request;
-  // Both parties by Account ID (multi-relay MR001), on the relay and over a link alike.
+  // Both parties by Account ID, on the relay and over a link alike.
   if (local_identity->account_id.empty() || thread.peer_identity_value.rfind("account:", 0) != 0) {
     return Error("Direct thread missing an Account ID for history");
   }

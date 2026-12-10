@@ -135,9 +135,9 @@ public:
    * true from the request until it is turned off or the open fails (then TakeCameraFailure says why).
    */
   /**
-   * Send video at `level` (docs/contracts/MEDIA_CHANNELS.md), sized and paced by its profile
-   * (`VideoLevelProfile`; a broadcast publisher's negotiated level). Takes effect when the camera
-   * next opens. Calls never set it: they send the default level at the camera's size.
+   * Send video at `level`, sized and paced by its profile (`VideoLevelProfile`; a broadcast publisher's negotiated
+   * level). Takes effect when the camera next opens. Calls never set it: they send the default level at the camera's
+   * size.
    */
   void SetVideoLevel(uint8_t level);
   uint8_t VideoLevel() const;
@@ -193,10 +193,9 @@ public:
   /** Force next encoded AU to be an IDR (SoftMigrate / call_video_refresh). */
   void RequestVideoKeyframe();
   /**
-   * Test-only: StartDuplex / SetCameraEnabled skip SDL mic/camera open (silence TX, no device prompts).
-   * Audio leases come from a private device-less arbiter, so several engines in one test process
-   * never contend. Product must leave this false. Used by call compose fixtures (PR #216 follow-up).
-   * Call before Start.
+   * Test-only: StartDuplex / SetCameraEnabled skip SDL mic/camera open (silence TX, no device prompts). Audio leases
+   * come from a private device-less arbiter, so several engines in one test process never contend. Product must leave
+   * this false. Used by call compose fixtures. Call before Start.
    */
   void SetSkipDeviceOpenForTest(bool skip);
   /**

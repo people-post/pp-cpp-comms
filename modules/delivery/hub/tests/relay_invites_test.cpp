@@ -1,5 +1,5 @@
-// Invites to node relays (node-relay NR008, NR4 step 7): the owner invites a contact to a relay it owns and keeps it
-// renewed; the invitee keeps an invite its owner signed and confirms it; a revoke tells the relay, then the invitee.
+// Invites to node relays: the owner invites a contact to a relay it owns and keeps it renewed; the invitee keeps an
+// invite its owner signed and confirms it; a revoke tells the relay, then the invitee.
 
 #include "delivery/hub/RelayInvites.h"
 

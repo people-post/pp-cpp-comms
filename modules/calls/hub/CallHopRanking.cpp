@@ -82,12 +82,12 @@ std::vector<mesh::MeshHopCandidate> CallHopRanking::Ranked() const {
       return mesh::ServiceLoadRefusesNew(deps_->hop_load(hop.peer_id));
     });
   }
-  if (deps_->trusted_relays_only) { // privacy T4: a relay sees both ends' addresses
+  if (deps_->trusted_relays_only) { // privacy: a relay sees both ends' addresses
     ranked = KeepTrustedRelays(std::move(ranked), TrustedRelayPeerIds(contacts, deps_->bootstrap_peers));
   }
-  // Only group calls take a media hop: durable relays first, whatever prefer_contacts says (#385).
+  // Only group calls take a media hop: durable relays first, whatever prefer_contacts says.
   ranked = DurableRelaysFirst(std::move(ranked));
-  // N032: what this profile distrusts, a second relay of one operator, and old nodes are tried after the rest.
+  // What this profile distrusts, a second relay of one operator, and old nodes are tried after the rest.
   const std::shared_ptr<MeshNodeReputation> reputation = deps_->node_reputation ? deps_->node_reputation() : nullptr;
   const RelaySetContext context =
       MakeRelaySetContext(contacts, directory_nodes, deps_->bootstrap_peers, deps_->preferred_min_node_version,

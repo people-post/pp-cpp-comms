@@ -12,7 +12,7 @@ namespace pp::content {
 
 inline constexpr size_t kCasContentIdSize = 32;
 
-/** Confidentiality realm for profile CAS (C001–C005). */
+/** Confidentiality realm for profile CAS. */
 enum class CasRealm : uint8_t { Private = 0, Public = 1 };
 
 inline const char* CasRealmToString(const CasRealm realm) {
@@ -41,7 +41,7 @@ struct CasObjectMeta {
   std::string mime;
   std::string filename;
   uint64_t byte_length = 0;
-  /** Hex of private content_id when this public object was published from private (C002). */
+  /** Hex of private content_id when this public object was published from private. */
   std::string published_from_hex;
   bool pinned = true;
   int64_t created_at_ms = 0;

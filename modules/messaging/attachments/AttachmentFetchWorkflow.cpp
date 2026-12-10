@@ -47,10 +47,9 @@ ShareWord FetchSourceWord(const AttachmentFetchSource source) {
 }
 
 /**
- * `attachment.fetch`: one line per finished download (B248). `source` pushed / peer / server, `ms` from its start to
- * stored, `bytes` the declared size, `result` ok / failed / not_ready / not_stored / cancelled, `queued` the jobs
- * still waiting when it started, `own` 1 when another of the account's devices sent it. No ids, names, hashes or
- * links.
+ * `attachment.fetch`: one line per finished download. `source` pushed / peer / server, `ms` from its start to stored,
+ * `bytes` the declared size, `result` ok / failed / not_ready / not_stored / cancelled, `queued` the jobs still waiting
+ * when it started, `own` 1 when another of the account's devices sent it. No ids, names, hashes or links.
  */
 void EmitAttachmentFetchMetric(const AttachmentFetchSource source, const int64_t ms, const uint64_t bytes,
                                const ShareWord result, const size_t queued, const bool own) {
@@ -693,7 +692,7 @@ void AttachmentFetchWorkflow::EnqueueJob(Job job, const bool force) {
     }
     // A full store leaves the file as a "Download" row. A job waiting for the network to be known is charged when it is
     // judged, right before it starts. A file over its sender's minute waits queued and is charged when the minute
-    // allows (Kenneth 2026-11-29: downloaded slowly in the background, whoever sent it).
+    // allows (downloaded slowly in the background, whoever sent it).
     BudgetVerdict admit = BudgetVerdict::Admitted;
     if (!already_throttled && verdict != AutoVerdict::NetworkUnknown) {
       admit = AdmitAutoDownload(job.sender, job.fields.byte_length);
@@ -746,7 +745,7 @@ void AttachmentFetchWorkflow::EnqueueJob(Job job, const bool force) {
   } else if (force) {
     // A tap on Download (or Retry): the card is the ring from this turn on. The state is Downloading as soon as the job
     // is queued, whatever the drain does with it (it may wait for a cancelled transfer of the same bytes to end, a
-    // minute at most): without this the chat redraws at its next unrelated sync (B248).
+    // minute at most): without this the chat redraws at its next unrelated sync.
     NotifyChanged();
   }
   if (continue_drain) {
@@ -1445,7 +1444,7 @@ void AttachmentFetchWorkflow::EndFetchWrite(const Job& job, CasStore& content, c
     // Under the lock, as the local delete does: a send storing the same bytes (AcquireBytesForSend) came first and
     // keeps them, or comes after and writes them again.
     if (take_back && owns && !relied_on && !bytes_in_use_.contains(hex)) {
-      (void)content.Delete(CasRealm::Private, job.fields.content_hash); // the object id is the content hash (R016)
+      (void)content.Delete(CasRealm::Private, job.fields.content_hash); // the object id is the content hash
       AttachmentPlaintextMemoryCache::Instance().Erase(hex);
     }
   }
@@ -1482,8 +1481,8 @@ void AttachmentFetchWorkflow::NotifyProgress(const std::string& key, const int p
 }
 
 void AttachmentFetchWorkflow::PostChange(const bool state, const std::string& key, const int percent) {
-  // No runtime (start-up, quit): no post. The caller may be the mesh pump with the mesh's io lock (a peer answer's
-  // "not ready" end), and a post wakes the UI event loop (B248's lock class). The flag is left alone.
+  // No runtime (start-up, quit): no post. The caller may be the mesh pump with the mesh's io lock (a peer answer's "not
+  // ready" end), and a post wakes the UI event loop. The flag is left alone.
   ChangedCallback callback;
   {
     std::lock_guard lock(on_changed_mu_);
@@ -1659,7 +1658,7 @@ void DeleteLocalBytes(const std::string& profile_dir, CasStore& content, const s
   if (content_hash.size() != kAttachmentContentHashSize) {
     return;
   }
-  (void)content.Delete(CasRealm::Private, content_hash); // the object id is the content hash (R016)
+  (void)content.Delete(CasRealm::Private, content_hash); // the object id is the content hash
   AttachmentPlaintextMemoryCache::Instance().Erase(AttachmentHashHex(content_hash));
   DeleteThreadViewFiles(profile_dir, thread_id, content_hash, mime, filename);
 }

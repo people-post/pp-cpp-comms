@@ -1,6 +1,5 @@
-// Our node relays at work (node-relay NR4 step 5): while the mesh is attached each relay of the list has its clients
-// over Amp — an inbox to poll and a registration to keep, keyed by NodeRelayKey, never the preferred relay's — and
-// they go with the mesh.
+// Our node relays at work: while the mesh is attached each relay of the list has its clients over Amp — an inbox to
+// poll and a registration to keep, keyed by NodeRelayKey, never the preferred relay's — and they go with the mesh.
 
 #include "delivery/hub/NodeRelayAccess.h"
 

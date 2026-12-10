@@ -1,11 +1,11 @@
-// A manual end-to-end run of a large attachment against scripts/dev/fake_blob_server.py (the relay's files routes
-// on loopback), to read the peak memory of a send, a receive and an open. Skipped unless PP_E2E_BLOB_URL is set
-// (manual: `cost/flake` in TESTING.md's skip taxonomy); run one phase per process so the process high-water mark
-// belongs to that phase alone, against the same server (it keeps the blob between them):
+// A manual end-to-end run of a large attachment against a test blob server (the relay's files routes on loopback), to
+// read the peak memory of a send, a receive and an open. Skipped unless PP_E2E_BLOB_URL is set (manual: `cost/flake` in
+// the app's skip taxonomy); run one phase per process so the process high-water mark belongs to that phase alone,
+// against the same server (it keeps the blob between them):
 //
-//   python3 scripts/dev/fake_blob_server.py --port 8767 &
+//   <a test blob server on port 8767> &
 //   for p in send receive open; do
-//     PP_E2E_BLOB_URL=http://127.0.0.1:8767 PP_E2E_DIR=<dir> PP_E2E_PHASE=$p PP_E2E_MB=100 pp_browser_domain_attachments_test --gtest_filter='LargeAttachmentE2e*'
+//     PP_E2E_BLOB_URL=http://127.0.0.1:8767 PP_E2E_DIR=<dir> PP_E2E_PHASE=$p PP_E2E_MB=100 pp_messaging_attachments_test --gtest_filter='LargeAttachmentE2e*'
 //   done
 //
 // The limits are passed in by the test (the shipping default is 50 MB); the CDN is plain http on loopback,

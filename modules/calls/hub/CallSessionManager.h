@@ -81,7 +81,7 @@ public:
   Roe<void> ApplyInboundControl(ThreadMessage& message, const std::string& sender_identity,
                                 std::optional<int64_t> relay_created_at_ms = std::nullopt,
                                 std::optional<int64_t> relay_server_time_ms = std::nullopt);
-  /** projects/privacy T3: who may call us; an invite from outside is dropped silently. */
+  /** Privacy: who may call us; an invite from outside is dropped silently. */
   void SetInboundCallAudience(mesh::InboundAudience audience) { inbound_call_audience_ = audience; }
   /**
    * An invite the audience dropped, told to this device (on the calls owner); nothing goes to the caller. Ones
@@ -97,7 +97,7 @@ private:
   void OnAcceptResult(const std::string& call_id, const Roe<void>& accepted);
   void ClickDecline(const std::string& call_id);
   void ClickLeave(const std::string& call_id);
-  /** M021 d5: this device took / declined an incoming call — tell our other devices, so theirs stop ringing. */
+  /** This device took / declined an incoming call — tell our other devices, so theirs stop ringing. */
   void TellOwnDevicesAnswered(const std::string& call_id, bool accepted);
 
   /** The inbound gate (V057 4): `sender_identity` may send `type` about the detail's call. */
@@ -130,7 +130,7 @@ private:
   Roe<void> HandleInboundConnectGiveUp(const std::string& detail_json, const std::string& sender_identity);
   Roe<void> HandleInboundEnded(const std::string& detail_json, const std::string& sender_identity,
                                const std::string& local_identity);
-  /** M021 d5: a sibling's notice (our own account only) that it took / declined a call ringing here too. */
+  /** A sibling's notice (our own account only) that it took / declined a call ringing here too. */
   Roe<void> HandleAnsweredElsewhere(const std::string& detail_json, const std::string& sender_identity,
                                     const std::string& local_identity);
 

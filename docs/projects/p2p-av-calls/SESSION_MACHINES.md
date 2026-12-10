@@ -1,14 +1,12 @@
 # Call / host session machines
 
-<!-- Moved from pp-dude's projects/p2p-av-calls/SESSION_MACHINES.md with the comms modules (capability-repos CR030), 2026-12-06; earlier history is pp-dude's. -->
+<!-- Moved here from the app's repo with the comms modules, 2026-12-06; earlier history is there. -->
 
 **Tier:** project (design)  
 **Status:** Design frozen (s1) — **s2 call-media SM implementing**  
 **ADR:** [V033](DECISIONS.md#v033--transport-session-machines-not-host-wide-inbound-sm)  
 **Code map:** [CALLS.md](../../architecture/CALLS.md)  
-**Admit matrix:** [HOST_RECEIVE_POLICY.md](HOST_RECEIVE_POLICY.md)  
-**Mesh twin (media-relay attach):** [MEDIA_RELAY_ATTACH.md](https://github.com/people-post/pp-dude/blob/main/projects/p2p-mesh/MEDIA_RELAY_ATTACH.md)  
-**Threads:** [THREADING.md](https://github.com/people-post/pp-dude/blob/main/docs/architecture/THREADING.md)
+**Admit matrix:** [HOST_RECEIVE_POLICY.md](HOST_RECEIVE_POLICY.md)
 
 Design for making **long-lived** mesh host protocol sessions robust at the architecture level. The working dogfood path took hard-won patches; this doc captures the intended machines **before** structural edits.
 
@@ -20,7 +18,7 @@ Design for making **long-lived** mesh host protocol sessions robust at the archi
 
 Product UX already has a call phase: [`CallPhase`](../../../modules/calls/types/CallLifecycleTypes.h), projected per call by [`LiveCall::Phase`](../../../modules/calls/LiveCall.h) (V052; it replaced `CallLifecycle` and its `Apply(event)`). **Transport** sessions under it do not.
 
-**Rule:** design thoroughly → freeze V033 / N026 → refactor **one** machine at a time behind behavior-preserving tests → dogfood. No drive-by cleanup of working paths.
+**Rule:** design thoroughly → freeze V033 and the mesh's media-relay attach machine → refactor **one** machine at a time behind behavior-preserving tests → dogfood. No drive-by cleanup of working paths.
 
 ---
 
@@ -40,7 +38,7 @@ Product UX already has a call phase: [`CallPhase`](../../../modules/calls/types/
 | Host-wide inbound request SM | Protocols differ (RPC vs duplex); wrong granularity |
 | SM for chat / chat-history / dial-back | Linear request/response; ceremony without payoff |
 | Hierarchical / framework SMs | Repo style is flat enum + `Apply` |
-| Absorbing `CallLifecycle` into host | SRC_LAYOUT; UX phases ≠ stream phases |
+| Absorbing `CallLifecycle` into host | Product SM stays in the feature, transport SM in the host; UX phases ≠ stream phases |
 | Rewriting Yamux / multiselect | Session ownership is the bug, not the router |
 | Wire-shape changes for the refactor | Lifecycle cleanup must not require protocol bumps |
 
@@ -71,14 +69,14 @@ flowchart TB
 |-------|------|--------------|
 | **CallLifecycle** | Ring / accept / media-connecting / InCall | Stream adopt, hello glare, Yamux pump |
 | **Bridge / Topology** | When to dial, retry, SoftMigrate, attach | Internal host phase bits |
-| **CallMediaDirectService SM** | One active 1:1 media session | Invite TTL, N025 listen desire |
+| **CallMediaDirectService SM** | One active 1:1 media session | Invite TTL, call-scoped listen desire |
 | **MediaRelay attach SM** | Per-inbound-stream control handshake | Hop eligibility / pricing (mesh) |
 | **DuplexFrameSession** | Frame R/W + `StreamIoPolicy` (cap / drop / `read_once`) | Session admit / glare / call / thread state |
 | **Fork Router** | Multiselect → handler | App session policy |
 
 Chat and chat-history **use the same pipe** (`ControlJsonIoPolicy`); they still have **no** product state machine (linear request/response — V033 non-goal).
 
-**Two machines, not one.** Call-media is “one active duplex.” Media-relay is “many HostSessions × participants × per-stream control.” Specs live next to their owners: this file (call-media) and [MEDIA_RELAY_ATTACH.md](https://github.com/people-post/pp-dude/blob/main/projects/p2p-mesh/MEDIA_RELAY_ATTACH.md).
+**Two machines, not one.** Call-media is “one active duplex.” Media-relay is “many HostSessions × participants × per-stream control.” Specs live next to their owners: this file (call-media) and the mesh's media-relay attach spec.
 
 ---
 
@@ -108,7 +106,7 @@ void Apply(XxxEvent ev, /* small context */);
 | `setProtocolHandler` entry | Amp **MeshPump** | Hop immediately for any work that might block a general pool thread |
 | Call-media hello/ack (stream R/W) | Amp pump / async | **Never** `BlockingRead`/`BlockingWrite` on general WorkerPool — peer may stall forever |
 | Inbound handler / key fill (app logic) | Worker **Normal** or MeshControl | May hop after async hello read; must not hold a live stream wait on Critical |
-| Blocking Connect / `IoPumpUntil` facades | **MeshControlPool** (MeshHost-owned) | Interim until async `Connect(cb)` / A022-style callbacks; never park general WorkerPool |
+| Blocking Connect / `IoPumpUntil` facades | **MeshControlPool** (MeshHost-owned) | Interim until async `Connect(cb)` callbacks; never park general WorkerPool |
 | Sync L4 RPC wrappers (test/harness façades) | MeshControlPool (default 1) or caller | SoftMigrate/attach/reattach, circuit hop reach, punch, and CallMediaBridge peer-reach product paths are Async; sync wrappers remain for tests |
 | SM `Apply` | **One strand per service** (mutex on Impl or serial queue) | All transitions enter there |
 | Duplex media R/W | Amp pump | Async pump; no BlockingWrite for fan-out |
@@ -257,7 +255,7 @@ Rewrite-debt tracking: [PHASES rd](PHASES.md#rd--amp-call-media-rewrite-debt-v03
 
 ## Media-relay
 
-Per-stream attach handshake and HostSession ownership: **[p2p-mesh MEDIA_RELAY_ATTACH.md](https://github.com/people-post/pp-dude/blob/main/projects/p2p-mesh/MEDIA_RELAY_ATTACH.md)** (N026).  
+Per-stream attach handshake and HostSession ownership: the mesh's media-relay attach spec.  
 QoS / admit numbers stay in [HOST_RECEIVE_POLICY.md](HOST_RECEIVE_POLICY.md) and V032.
 
 ---
@@ -272,7 +270,7 @@ Defer unless bridge bugs block dogfood. Sketch only: `Admit → DialTarget → O
 
 | Step | What |
 |------|------|
-| **s0** | This design + V033 / N026 (docs only) |
+| **s0** | This design + V033 + the mesh's media-relay attach spec (docs only) |
 | **s1** | Freeze open questions below; write behavior catalog / unit-test skeletons (no behavior change) |
 | **s2** | Call-media SM strangler in `CallMediaDirectService` — loopback goldens (**done**) |
 | **s3a+s3b** | Media-relay inbound + client attach SM (**done**) |
@@ -292,7 +290,7 @@ Defer unless bridge bugs block dogfood. Sketch only: `Admit → DialTarget → O
 | Connect API | Keep **blocking** bridge-facing `Connect()` for s2; waiter/timeout owned inside the SM. Stream hello is async+deadline; **async Connect(cb)** deferred (bridge retry API). |
 | Failed phase | **Instant notify → Idle** (log failure event; do not stick in `Failed`). |
 | Second Connect while busy | **Detach-then-Connect** (abort prior waiter, then dial). |
-| Scope | **s2 = call-media only**; media-relay N026 after call-media SM. |
+| Scope | **s2 = call-media only**; media-relay attach after call-media SM. |
 
 **Glare note (preserve dogfood):** Reject inbound only while outbound **offerer** hello is in flight (`offerer_glare`) **and** local PeerId > remote (ICE-style). The lower PeerId yields: abandon outbound, adopt inbound. Do **not** reject inbound during `Dialing`. Dual-dial then shares one stream — loopback `DualDialExactlyOneAdoptEachSide` (audio round-trip).
 

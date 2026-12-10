@@ -12,10 +12,10 @@
 namespace pp::messaging {
 
 /**
- * The unread live group messages that mention this account (group-chat G015 marker): one per message. Written on
- * arrival (or when a held mention is decided), never by history sync; a thread's are read when it is opened (only its
- * newest is kept, read, for Home's widget) and go when it is deleted or cleared, a message's when it is deleted. Per
- * device. The app's storage keeps them (CR024); tests use an in-memory one.
+ * The unread live group messages that mention this account: one per message. Written on arrival (or when a held mention
+ * is decided), never by history sync; a thread's are read when it is opened (only its newest is kept, read, for Home's
+ * widget) and go when it is deleted or cleared, a message's when it is deleted. Per device. The app's storage keeps
+ * them; tests use an in-memory one.
  */
 class IThreadMentionsStore {
 public:

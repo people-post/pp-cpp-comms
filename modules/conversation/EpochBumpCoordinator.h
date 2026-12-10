@@ -9,15 +9,15 @@
 
 namespace pp::conversation {
 
-/** D014/D068/D085 — local epoch bump and compromised resolution (the conversation's thread-bound key state). */
+/** Local epoch bump and compromised resolution (the conversation's thread-bound key state). */
 class EpochBumpCoordinator {
 public:
   explicit EpochBumpCoordinator(IThreadStore& store);
 
-  /** Epoch-only bump (D014) — Start new secure chat without PSK rotation. */
+  /** Epoch-only bump — Start new secure chat without PSK rotation. */
   Roe<uint32_t> StartNewSecureChat(const std::string& thread_id);
 
-  /** D038 — user picks pause only; keeps sync_state=compromised with user_resolution. */
+  /** User picks pause only; keeps sync_state=compromised with user_resolution. */
   Roe<void> PauseOnly(const std::string& thread_id);
 
 private:

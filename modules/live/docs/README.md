@@ -1,10 +1,10 @@
 # live — capability docs
 
-The live plane's media session that calls and broadcast share ([CR029](https://github.com/people-post/pp-dude/blob/main/projects/capability-repos/DECISIONS.md#cr029--two-axes-audience-layers-and-planes-below-thin-products)
-move 4): above media's devices, codecs and engine, below both products, and without the conversation — a call's
-conversation is calls' own business, a show's audience broadcast's. "One live-session type with roles" is one shared
-vocabulary and seat — the session id, the publisher and subscriber roles, the keys, the stream ids, the frame contexts
-— with each product's workflow on top, not a class hierarchy
+The live plane's media session that calls and broadcast share (its own since move 4, in steps 4a–4d): above media's
+devices, codecs and engine, below both products, and without the conversation — a call's conversation is calls' own
+business, a show's audience broadcast's. "One live-session type with roles" is one shared vocabulary and seat — the
+session id, the publisher and subscriber roles, the keys, the stream ids, the frame contexts — with each product's
+workflow on top, not a class hierarchy
 ([media-client-layers L001](../../../docs/projects/media-client-layers/DECISIONS.md#l001--broadcast-is-a-sibling-feature-of-calls-not-part-of-the-call-path),
 [L002](../../../docs/projects/media-client-layers/DECISIONS.md#l002--shared-layers-must-be-feature-neutral): mechanism
 only). A group call is everyone publishing, a broadcast one publisher and many viewers. Since 2026-12-01
@@ -18,7 +18,7 @@ leg's health and its terms (`LiveHealth`, from media's engine health), the direc
 identity every subscriber knows — calls give the Account id, broadcast the publisher's mesh PeerId) and the owner
 thread the media sessions run on (`MediaSessionsOwner`, which the app registers). Its lib (`lib/live`, `pp_lib_live`):
 a media key wrapped for one peer under a pairwise session key (`MediaKeyWrap`, V015; broadcast's join ticket wraps its
-show key so, a call's key rides its control-lane copy, M024).
+show key so, a call's key rides its control-lane copy).
 
 Step 4b brought the media legs from calls. On the mesh's links (`domain/transport`, `pp_domain_transport`): the Amp
 transport (`LiveAmpTransport`), the link coordinator (`LiveLinkCoordinator`: a session's pair bundles,
@@ -26,24 +26,23 @@ their failover, the io lane they run on), sealing a pair's frames under the cont
 `CallMediaPairContext` since live-sessions S5c; live's `LiveFrameCrypto` spelled it before); in its lib, what they run:
 the direct leg's vocabulary (`LivePairSessionTypes`), its pure decisions (`LivePairSessionLogic`: the phase table,
 glare; `LiveBundleLogic`: hello, close, failover) and its control channel's messages (`LiveControlCodec`).
-Calls' session drives them; pp-call-probe links them too.
+Calls' session drives them; the app's call probe links them too.
 
-Since pp-cpp-comms v0.3.0 (pp-dude capability-repos CR031 step 8, NETWORK_LAYERS § *Decided at step 8: a call's paths
-belong to the mesh*) a 1:1 call's paths are the mesh's: pp-cpp-mesh v11.4's live paths (`mesh::LivePaths`, one path set
-per call) own the mechanics `LiveLinkCoordinator` held — opening control and media on a reached link, make-before-break
-migration, heartbeats and silence, failover to the standby, falling back, quiet rebind (relay-only held there too), the
-reconnect window, de-dupe across paths — and `LiveLinkCoordinator` is gone. What stays here is the call:
-`transport/LivePairLegs` runs a leg per call on a path set — its session on the set's control channel (`hello` /
+Since pp-cpp-comms v0.3.0 a 1:1 call's paths are the mesh's: pp-cpp-mesh v11.4's live paths (`mesh::LivePaths`, one path
+set per call) own the mechanics `LiveLinkCoordinator` held — opening control and media on a reached link,
+make-before-break migration, heartbeats and silence, failover to the standby, falling back, quiet rebind (relay-only
+held there too), the reconnect window, de-dupe across paths — and `LiveLinkCoordinator` is gone. What stays here is the
+call: `transport/LivePairLegs` runs a leg per call on a path set — its session on the set's control channel (`hello` /
 `hello_ack`, the dual-dial glare between this end's set and the peer's, busy, PB-018, a fresh hello replacing a
 reconnecting leg, `bye`), its media key (seal, open, the send guard), the connect deadline, and the calls' path choices
 as `LivePathSpec`s (a move or standby onto a link of a kind; the automatic upgrade on or off; the reconnect window's
 length). `transport/LivePathsTransport` (was `LiveAmpTransport`) puts it behind `ILiveTransport`; calls'
-`CallMediaPlane` builds it from the connectivity's live paths and the mesh's Amp guest view. Since v0.4.0 (mesh v12, CR031
-step 9) the mesh names no product protocol: the call passes its own, `LivePathsTransport::Protocol()` —
-`/pp/realtime/1.0.0` with `CallMediaControlChannelPolicy` and `CallMediaChannelPolicy` by class, as released peers open
-and serve it (`live_paths_transport_test` pins it) — and the transport has no io pump (the mesh's driver runs the lane). `LiveBundleLogic` keeps the
-session's decisions, `LiveControlCodec` the session's messages; the path messages and decisions are the mesh's
-(`mesh/live/LivePathMessages.h`, `LivePathLogic.h`), the same bytes on the wire.
+`CallMediaPlane` builds it from the connectivity's live paths and the mesh's Amp guest view. Since v0.4.0 (mesh v12) the
+mesh names no product protocol: the call passes its own, `LivePathsTransport::Protocol()` — `/pp/realtime/1.0.0` with
+`CallMediaControlChannelPolicy` and `CallMediaChannelPolicy` by class, as released peers open and serve it
+(`live_paths_transport_test` pins it) — and the transport has no io pump (the mesh's driver runs the lane).
+`LiveBundleLogic` keeps the session's decisions, `LiveControlCodec` the session's messages; the path messages and
+decisions are the mesh's (`mesh/live/LivePathMessages.h`, `LivePathLogic.h`), the same bytes on the wire.
 
 Step 4c brought the pure session logic from calls, to `lib/live`: the media seat, the exclusive lock on the devices'
 media with its epoch and attach ticket (`LiveMediaClaim`, V036); this device's mobility class and the pair's path policy
@@ -79,7 +78,7 @@ hop path and broadcast's two workflows build their attach that way; a 1:1 call a
 planning's quote probes ask only a quote.
 
 Move 4 is done: no step changed the wire or stored data. Calls' hop and direct data paths (`CallHopPath`,
-`CallDirectPath`) stay calls' until their split, a follow-up with its own design (PHASES § P5):
+`CallDirectPath`) stay calls' until their split, a follow-up with its own design:
 [live-sessions](../../../docs/projects/live-sessions/README.md) builds one live-session engine here, which calls and
 broadcast compose (accepted 2026-12-01, LS001–LS006; in progress).
 
@@ -154,7 +153,7 @@ This device's side of every session is `LiveDevice` (LS006): one per device and 
 seat (`LiveMediaClaim`: one session has the media, V036), the pair doorway (`LiveDoorway`, moved here: an inbound
 pair hello answered at once, refused without its key, handed to the session it names), and the mesh's one relay client (L013) as a published
 view (`LiveRelayView`: the attach ports and a `LiveSendPort` onto the client, the old port closed before a rewire's new
-one opens). The app's session (`ProductStack`) builds it and lends it to calls' stack (`CallStackDeps::live_device`;
+one opens). The app's profile session builds it and lends it to calls' stack (`CallStackDeps::live_device`;
 broadcast's in S6); a stack built without one (tests, probes) builds its own; the stack resets it as new when it lets
 go. Passive: the runner that holds it drives it. Its tests: `live_device_test`, `live_doorway_test`. The media
 engine and its adapter stay with calls' stack until broadcast shares it (S6: today broadcast runs two engines of its
@@ -239,24 +238,18 @@ carries the shown call's, and the call screen reads people from it. `LivePathMob
 Live's fields and parameters say session id (`session_id`), never call id; the wire keeps `call_id`. Its tests:
 `live_session_test` (the participants, the claim, the paths), the rest as above.
 
-**Paths** (`modules/live/`, included as `"live/…"`, namespace `pp::live`; capability-repos CR030, cpp-source-layout
-CS006): [`types/`](../types/) — the leg's health, wire names, the pair session's vocabulary and the transport port;
+**Paths** (`modules/live/`, included as `"live/…"`, namespace `pp::live`; cpp-source-layout CS006): [`types/`](../types/) — the leg's health, wire names, the pair session's vocabulary and the transport port;
 [`live/`](../) — the pure session logic; [`transport/`](../transport/) — the legs on the mesh; [`hub/`](../hub/) — the
 live-session engine; [`testing/`](../testing/) — the simulator and the hub's fakes. Its targets are in
 [`CMakeLists.txt`](../CMakeLists.txt) (all built headless too); its tests carry the CTest label `capability:live`.
 
 **Below it:** media, people, net and the base; its code uses the base and media only (and the mesh and Amp), its media
-legs' tests people's and net's libs too, for the mesh's test harness
-([capability-repos DESIGN § Target](https://github.com/people-post/pp-dude/blob/main/projects/capability-repos/DESIGN.md#target),
-[SRC_LAYOUT § Capabilities (across layers)](https://github.com/people-post/pp-dude/blob/main/docs/architecture/SRC_LAYOUT.md#capabilities-across-layers)).
+legs' tests people's and net's libs too, for the mesh's test harness.
 Above it: calls and broadcast.
 
 ## Docs about it
 
-- Architecture: [CALLS](../../../docs/architecture/CALLS.md) (the legs, the hop's relay stream and seat), [MESH](https://github.com/people-post/pp-dude/blob/main/docs/architecture/MESH.md) (call media: a client of the mesh), [THREADING](https://github.com/people-post/pp-dude/blob/main/docs/architecture/THREADING.md) (the io lane, the leg's timers)
-- Contracts: [AMP-CHANNEL § Call-media bundle](https://github.com/people-post/pp-dude/blob/main/docs/contracts/AMP-CHANNEL.md#call-media-bundle) (the leg's channels: path migration, failover, `bye`)
-- Contracts: [MEDIA_CHANNELS](https://github.com/people-post/pp-dude/blob/main/docs/contracts/MEDIA_CHANNELS.md), [WIRE_SCHEMAS](https://github.com/people-post/pp-dude/blob/main/docs/contracts/WIRE_SCHEMAS.md) (§ Media frames), [MESSAGE_ENCRYPTION](https://github.com/people-post/pp-dude/blob/main/docs/contracts/MESSAGE_ENCRYPTION.md) (`MediaKeyWrap`)
-- Projects: [live-sessions](../../../docs/projects/live-sessions/) (the engine, accepted 2026-12-01), [media-client-layers](../../../docs/projects/media-client-layers/), [p2p-av-calls](../../../docs/projects/p2p-av-calls/), [peer-scoped-broadcast](https://github.com/people-post/pp-dude/tree/main/projects/peer-scoped-broadcast/)
-- Decisions: [CR003](https://github.com/people-post/pp-dude/blob/main/projects/capability-repos/DECISIONS.md#cr003--calls-and-broadcast-are-one-repo-realtime), [CR029](https://github.com/people-post/pp-dude/blob/main/projects/capability-repos/DECISIONS.md#cr029--two-axes-audience-layers-and-planes-below-thin-products) (move 4, as agreed)
+- Architecture: [CALLS](../../../docs/architecture/CALLS.md) (the legs, the hop's relay stream and seat), pp-cpp-mesh's [THREADING](https://github.com/people-post/pp-cpp-mesh/blob/main/docs/THREADING.md) (the I/O lane, the live paths)
+- Projects: [live-sessions](../../../docs/projects/live-sessions/) (the engine, accepted 2026-12-01), [media-client-layers](../../../docs/projects/media-client-layers/), [p2p-av-calls](../../../docs/projects/p2p-av-calls/)
 
-This folder holds the capability's own docs and leaves with its code when the capability leaves pp-browser ([CR025](https://github.com/people-post/pp-dude/blob/main/projects/capability-repos/DECISIONS.md#cr025--documentation-lives-with-what-it-describes-pp-specs-public-holds-shared-contracts-vectors-and-cross-repo-programs), [CR005](https://github.com/people-post/pp-dude/blob/main/projects/capability-repos/DECISIONS.md#cr005--move-a-capability-only-when-a-second-app-needs-it)). The contracts and projects above stay where they are until then; shared ones go to pp-specs after release 1.
+This folder holds the capability's own docs: documentation lives with what it describes.

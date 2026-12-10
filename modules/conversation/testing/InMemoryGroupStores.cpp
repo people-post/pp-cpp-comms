@@ -325,7 +325,7 @@ Roe<uint64_t> InMemoryGroupRosterStore::AllocateGroupSenderSeq(const std::string
 Roe<uint64_t> InMemoryGroupRosterStore::AllocateMemberSeq(const std::string& group_id,
                                                           const std::string& member_identity, uint32_t pair_epoch,
                                                           const std::string& member_device) const {
-  // A device pair counts on its own: its counter is the member's with the device (M021).
+  // A device pair counts on its own: its counter is the member's with the device.
   const std::string counter = member_device.empty() ? member_identity : member_identity + "/" + member_device;
   std::lock_guard lock(mutex_);
   MemberSeq& seq = member_seqs_[{group_id, counter}];

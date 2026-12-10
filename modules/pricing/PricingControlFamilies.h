@@ -27,10 +27,9 @@ inline constexpr const char* kPaymentPromiseFamily = "payment promise";
 SystemControlFamily MakeInitiationBillingFamily(InitiationBillingStore& store, std::function<int64_t()> local_floor);
 
 /**
- * Payment promises (offer, accept, outcome) as a system-control family: applied in order, shown as
- * their own text. One is staged only when its sender is our counterparty on it and it passes
- * MergeInboundPaymentPromise (signed, a legal change of our copy); committing it takes the user's
- * accept (P003), which checks again. `local_account` is our account id.
+ * Payment promises (offer, accept, outcome) as a system-control family: applied in order, shown as their own text. One
+ * is staged only when its sender is our counterparty on it and it passes MergeInboundPaymentPromise (signed, a legal
+ * change of our copy); committing it takes the user's accept, which checks again. `local_account` is our account id.
  */
 SystemControlFamily MakePaymentPromiseFamily(PaymentPromiseStore& store,
                                              std::function<std::optional<std::string>()> local_account,

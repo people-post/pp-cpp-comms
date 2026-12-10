@@ -1,5 +1,5 @@
-// CallReads::ActiveLocalCall (DEV/PLAN-call-ui-never-detached.md 1): a read that fails is an error, never "no call" —
-// the call screen took that for the call's end while this device was still in it, mic open.
+// CallReads::ActiveLocalCall: a read that fails is an error, never "no call" — the call screen took that for the call's
+// end while this device was still in it, mic open.
 #include "calls/hub/CallReads.h"
 
 #include "calls/testing/FailingCallSessionStore.h"

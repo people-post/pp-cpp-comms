@@ -30,8 +30,7 @@ ByteVector TestDek() {
 class E2ePublicSessionLogicTest : public ::testing::Test {
 protected:
   void SetUp() override {
-    data_dir_ =
-        std::filesystem::temp_directory_path() / ("pp_browser_e2e_public_session_logic_" + util::GenerateUuid());
+    data_dir_ = std::filesystem::temp_directory_path() / ("pp_comms_e2e_public_session_logic_" + util::GenerateUuid());
     std::filesystem::remove_all(data_dir_);
     store_ = std::make_unique<InMemoryConversationStore>();
     psk_ = std::make_unique<InMemoryPeerSessions>(*store_);
@@ -52,8 +51,8 @@ protected:
   std::unique_ptr<InMemoryPeerSessions> psk_;
 };
 
-// M021: a session per device pair, apart from the account's and from the peer's other devices, numbered in
-// the pair — a new epoch numbers from 1.
+// A session per device pair, apart from the account's and from the peer's other devices, numbered in the pair — a new
+// epoch numbers from 1.
 TEST_F(E2ePublicSessionLogicTest, EachPeerDeviceHasItsOwnSessionAndNumbering) {
   auto phone = HybridKem::GenerateKeyPair();
   auto laptop = HybridKem::GenerateKeyPair();
@@ -79,7 +78,7 @@ TEST_F(E2ePublicSessionLogicTest, EachPeerDeviceHasItsOwnSessionAndNumbering) {
   nobody.peer_device = "QmUnknown";
   EXPECT_FALSE(psk_->AllocateSenderSeq(nobody)) << "no session to number in";
 
-  // The pair restarts at its next epoch (D014): numbering there starts over; the laptop's goes on.
+  // The pair restarts at its next epoch: numbering there starts over; the laptop's goes on.
   ASSERT_TRUE(RestartE2ePublicSession(*psk_, bob_phone, 1, 2, 1000));
   ASSERT_TRUE(EnsureE2ePublicMasterPsk(*psk_, bob_phone, 2, phone->public_key));
   EXPECT_EQ(psk_->AllocateSenderSeq(bob_phone).value(), 1u);

@@ -19,7 +19,7 @@ LivePathPolicy DecideCallPathPolicy(const MobilityClass local, const MobilityCla
   if (any_mobile) {
     // A mobile end rebinds: a punched path dies with the next NAT mapping. The relay carries the
     // call; direct dialing still runs (a reachable peer needs no punch), but the circuit the call
-    // anchors on is built beside it, not after the dial's budget (#577).
+    // anchors on is built beside it, not after the dial's budget.
     policy.punch_at_start = false;
     policy.race_circuit_at_start = true;
     policy.upgrade_to_direct = false;

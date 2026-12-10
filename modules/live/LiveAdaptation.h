@@ -9,7 +9,7 @@
 
 namespace pp::live {
 
-/** App media roles for V024 (map to N021 channel_type at SFU edge). */
+/** App media roles for V024 (map to the channel_type at the SFU edge). */
 enum class LiveMediaRole {
   Audio,
   VideoLo,
@@ -35,7 +35,7 @@ struct LiveAdaptationDecision {
   bool publish_video_hi = false;
   /**
    * The path carries video now (publish_video_lo || publish_video_hi): video goes out, and the screen offers the
-   * camera. False pauses the video send only — the camera and the user's switch stay as they are (#474).
+   * camera. False pauses the video send only — the camera and the user's switch stay as they are.
    */
   bool video_fits = false;
   int64_t target_audio_bps = 32'000;
@@ -47,8 +47,8 @@ struct LiveAdaptationDecision {
 };
 
 /**
- * A call re-judges its adaptation every second (the hop path's liveness tick), so a pause decided on a passing
- * reading never sticks for the whole call (#888). A pause for path pressure holds until the pressure has stayed below
+ * A call re-judges its adaptation every second (the hop path's liveness tick), so a pause decided on a passing reading
+ * never sticks for the whole call. A pause for path pressure holds until the pressure has stayed below
  * kLivePressurePoor for kSteadyMs, so a path near the line does not turn video on and off every second; any other
  * change (the camera, the budget, a pause for pressure) applies at once.
  */
@@ -93,7 +93,7 @@ public:
   /** Map path_pressure 0..1 → Opus target within [kMinAudioBps, comfort]. */
   static int64_t AudioBpsForPressure(double path_pressure, int64_t comfort_bps = kComfortAudioBps);
 
-  /** N021 mapping for SFU path. */
+  /** The channel_type mapping for the SFU path. */
   static const char* ChannelTypeName(LiveMediaRole role);
 };
 

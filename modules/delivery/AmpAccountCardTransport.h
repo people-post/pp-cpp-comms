@@ -13,10 +13,10 @@
 namespace pp::delivery {
 
 /**
- * `/pp/account-card/1.0.0` (docs/contracts/ACCOUNT_CARD.md#card-exchange-over-amp): one get_card request,
- * one reply, per channel, on a port of the mesh (PeerPort). Serves this account's card through `Answer` (the policy is
- * the caller's: who may have it), and asks another device for its account's card — reached as the targets say (the
- * disclosure gate: a device outside the audience only over a link already up). Codecs and checks stay Amp-free.
+ * `/pp/account-card/1.0.0`: one get_card request, one reply, per channel, on a port of the mesh (PeerPort). Serves this
+ * account's card through `Answer` (the policy is the caller's: who may have it), and asks another device for its
+ * account's card — reached as the targets say (the disclosure gate: a device outside the audience only over a link
+ * already up). Codecs and checks stay Amp-free.
  */
 class AmpAccountCardTransport {
 public:

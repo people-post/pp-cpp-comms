@@ -1,14 +1,14 @@
 # Host receive policy (call media)
 
-<!-- Moved from pp-dude's projects/p2p-av-calls/HOST_RECEIVE_POLICY.md with the comms modules (capability-repos CR030), 2026-12-06; earlier history is pp-dude's. -->
+<!-- Moved here from the app's repo with the comms modules, 2026-12-06; earlier history is there. -->
 
 **Tier:** project  
 **ADR:** [V032](DECISIONS.md#v032--media-qos-enforcement-playout-sfu-e2e)  
 **Code map:** [CALLS.md](../../architecture/CALLS.md)
 
-Admission, queue, drop, and meter rules for every inbound request a libp2p / messaging host can receive on the call path. Complements wire shapes in [WIRE_SCHEMAS](https://github.com/people-post/pp-dude/blob/main/docs/contracts/WIRE_SCHEMAS.md) and mesh N019/N021.
+Admission, queue, drop, and meter rules for every inbound request a libp2p / messaging host can receive on the call path. Complements the wire shapes and the mesh relay's budget and framing rules.
 
-**Session lifecycle (how admit rows become transitions):** [SESSION_MACHINES.md](SESSION_MACHINES.md) (call-media, V033) · [MEDIA_RELAY_ATTACH.md](https://github.com/people-post/pp-dude/blob/main/projects/p2p-mesh/MEDIA_RELAY_ATTACH.md) (N026).
+**Session lifecycle (how admit rows become transitions):** [SESSION_MACHINES.md](SESSION_MACHINES.md) (call-media, V033).
 
 ---
 
@@ -19,7 +19,7 @@ Admission, queue, drop, and meter rules for every inbound request a libp2p / mes
 | Signaling | `call_*` E2E controls (+ HTTP inbox) | `RelayReceivePipeline` → `CallSessionManager` |
 | 1:1 media | `/pp/realtime/1.0.0` | `CallMediaDirectService` + bridge |
 | Group media | `/pp-mesh/datagram-relay/1.0.0` | `MediaRelayService` |
-| Reachability | circuit-relay, dial-back, N025 | enable dials only |
+| Reachability | circuit-relay, dial-back, call-scoped listen (V027) | enable dials only |
 
 ---
 
@@ -59,7 +59,7 @@ No call-control-specific rate limit beyond general messaging / HTTP relay limits
 | `accept` | Known quote; same admission | — | — |
 | `attach` | Auth stub `auth == call_id`; max **8** participants/session; call-scoped strangers OK after session exists | — | Bind per-peer A↑/A↓ |
 | subscribe / unsub / detach | Attached participant | Subscribe from Joined roster **and** from inbound `CallSfuAttach.publisher_stream_id` (roster may lag). After attach, each peer fan-outs its own publisher stream so others can subscribe without waiting for CallRoster | — |
-| Data frame (audio, stamped `Forward`: forwarded as it came, never resent — [V065](DECISIONS.md#v065--call-audio-keeps-a-delay-budget-audio-before-video)) | Attached + subscribed peers with an open data lane | The A↑ / A↓ budgets and **ceiling_bytes** are quoted, not enforced by the hop today. In and out only on the member's data lane (Amp `ChannelSession`, best effort; direct or nested through a circuit) on the mesh pump: a frame goes to the socket in the same round, so the lane holds no queue to rank in; losses past capacity are the kernel's (STRESS_LAB). Media on a control channel is dropped; a member without a lane gets nothing (`no_lane`) ([MEDIA_CHANNELS § Channel type](https://github.com/people-post/pp-dude/blob/main/docs/contracts/MEDIA_CHANNELS.md#channel-type-relay-qos)). Stale video is dropped before any of that. A stuck **or failed** peer write must not stall/remove that peer’s uplink (failed write → drop outbound queue, keep reading; only read EOF / explicit `detach` / cancel → `CleanupParticipant`). Corrupt media/control frames → skip, do not tear down. **Never** BlockingWrite on the worker pool for fanout. **Never** LatestLossy skip-to-latest on audio | `bytes_up` / `bytes_down` / `bytes_total`; per-peer in `media_health hop_peers=`; `CleanupParticipant` logged |
+| Data frame (audio, stamped `Forward`: forwarded as it came, never resent — [V065](DECISIONS.md#v065--call-audio-keeps-a-delay-budget-audio-before-video)) | Attached + subscribed peers with an open data lane | The A↑ / A↓ budgets and **ceiling_bytes** are quoted, not enforced by the hop today. In and out only on the member's data lane (Amp `ChannelSession`, best effort; direct or nested through a circuit) on the mesh pump: a frame goes to the socket in the same round, so the lane holds no queue to rank in; losses past capacity are the kernel's. Media on a control channel is dropped; a member without a lane gets nothing (`no_lane`). Stale video is dropped before any of that. A stuck **or failed** peer write must not stall/remove that peer’s uplink (failed write → drop outbound queue, keep reading; only read EOF / explicit `detach` / cancel → `CleanupParticipant`). Corrupt media/control frames → skip, do not tear down. **Never** BlockingWrite on the worker pool for fanout. **Never** LatestLossy skip-to-latest on audio | `bytes_up` / `bytes_down` / `bytes_total`; per-peer in `media_health hop_peers=`; `CleanupParticipant` logged |
 | Data frame (video = `LatestLossy`, `channel_id=1`) | Same | Stale `seq` (mark=0) → drop; same bps/ceiling rules; hop never inspects H264. Payload is already app AEAD under the **one shared call media key** (V004) — one ciphertext per AU, hop fans out | Same |
 
 Hop stays **blind** (no decode, no call keys).
@@ -106,4 +106,4 @@ Hop stays **blind** (no decode, no call keys).
 - Paid pricing / C↑ node capacity auction  
 - Congestion-control feedback protocol (RTCP-like) — later  
 - Video publish on libp2p (deferred)  
-Fork `src/lib/libp2p` internals except via integration services
+Fork the app's libp2p internals except via integration services

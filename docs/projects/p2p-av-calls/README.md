@@ -1,11 +1,11 @@
 # P2P A/V calls
 
-<!-- Moved from pp-dude's projects/p2p-av-calls/README.md with the comms modules (capability-repos CR030), 2026-12-06; earlier history is pp-dude's. -->
+<!-- Moved here from the app's repo with the comms modules, 2026-12-06; earlier history is there. -->
 
 **Status:** **a4 thin landed**; **V026 / m1** = Amp voice (Android↔Android LAN OK 2026-08-02); **V034** video_lo; **m2** teardown done; **V038** rewrite debt (D0–D2 landed; D3/D4 dogfood open)  
 **Owner:** Hongwei + agents  
 **Stable refs:** (promote after ship) wire / wake / media-key contracts  
-**Related:** [NETWORKING.md](https://github.com/people-post/pp-dude/blob/main/docs/architecture/NETWORKING.md), [p2p-mesh](https://github.com/people-post/pp-dude/tree/main/projects/p2p-mesh/) (N022), [media-hop-reachability](https://github.com/people-post/pp-cpp-mesh/tree/main/docs/projects/media-hop-reachability), [peer-scoped-broadcast](https://github.com/people-post/pp-dude/tree/main/projects/peer-scoped-broadcast/) ([program board](https://github.com/people-post/pp-dude/blob/main/projects/peer-scoped-broadcast/PROGRAM.md)) (peer-scoped announce + live broadcast sketch), [group-chat](https://github.com/people-post/pp-dude/tree/main/projects/group-chat/), [e2e-message-crypto](https://github.com/people-post/pp-dude/tree/main/projects/e2e-message-crypto/), [push-notifications](https://github.com/people-post/pp-dude/tree/main/projects/push-notifications/), [P2P_MESSAGING.md](https://github.com/people-post/pp-dude/blob/main/docs/architecture/P2P_MESSAGING.md), [CALLS.md](../../architecture/CALLS.md)
+**Related:** [media-hop-reachability](https://github.com/people-post/pp-cpp-mesh/tree/main/docs/projects/media-hop-reachability), [CALLS.md](../../architecture/CALLS.md)
 
 ## One-line goal
 
@@ -36,15 +36,15 @@
 | [HOST_RECEIVE_POLICY.md](HOST_RECEIVE_POLICY.md) | **Active** (project) | Host admit / queue / drop / meter matrix (V032) |
 | [SESSION_MACHINES.md](SESSION_MACHINES.md) | **Active** (project) | Transport session SMs for call-media (+ link to media-relay attach) — **docs before code** (V033) |
 
-Agents: code “where does X live?” → **CALLS**. Product “should we…?” → **DESIGN / DECISIONS**. “What works on devices?” → **CURRENT_STATE**. Host session robustness → **SESSION_MACHINES** / mesh [MEDIA_RELAY_ATTACH](https://github.com/people-post/pp-dude/blob/main/projects/p2p-mesh/MEDIA_RELAY_ATTACH.md).
+Agents: code “where does X live?” → **CALLS**. Product “should we…?” → **DESIGN / DECISIONS**. “What works on devices?” → **CURRENT_STATE**. Host session robustness → **SESSION_MACHINES**.
 
 ## Dependencies
 
 | Prerequisite | Why | Notes |
 |--------------|-----|--------|
-| Mesh **nr → nu → n3** + **N022** | NAT / Client dial; libp2p invest | Mobile default Client; **V027** call-scoped Wi‑Fi listen |
-| Mesh **n4-media** `media_relay` | Group + undialable 1:1 hop | N021; hop-reachability **in Amp mesh** (L1+; punch H009) |
-| HTTP Brief backend | Preferred org APIs / settle UX | Chain settle backup (N022) |
+| Mesh **nr → nu → n3** | NAT / Client dial; libp2p invest | Mobile default Client; **V027** call-scoped Wi‑Fi listen |
+| Mesh **n4-media** `media_relay` | Group + undialable 1:1 hop | Hop-reachability **in Amp mesh** (L1+; punch H009) |
+| HTTP org backend | Preferred org APIs / settle UX | Chain settle backup |
 | Direct E2E messaging | Signaling + key wrap | Guests pairwise |
 | Push Wave 1 + **`call_wake`** | Background ring | |
 | Opus + SDL audio | Voice-first (V026) | **V034** H264 video_lo on the same streams |

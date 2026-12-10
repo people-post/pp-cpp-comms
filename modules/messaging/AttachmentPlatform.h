@@ -11,8 +11,8 @@
 namespace pp::messaging {
 
 /**
- * What the attachment cache asks of the OS (capability-repos CR014 / CR015): the app installs the platform's
- * (feature/product ProductStack); with none installed, nothing is marked and no poster is made.
+ * What the attachment cache asks of the OS: the app installs the platform's; with none installed, nothing is marked and
+ * no poster is made.
  */
 struct AttachmentPlatform {
   /** Mark a written file as downloaded from the internet (macOS quarantine, Windows zone). */

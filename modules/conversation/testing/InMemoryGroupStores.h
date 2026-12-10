@@ -1,7 +1,7 @@
 #pragma once
 
-// The conversation's group stores in memory, for its tests and the tests of capabilities above it (CR024): the group
-// rosters and the invite links this device made. Never linked into the app or pp-node.
+// The conversation's group stores in memory, for its tests and the tests of capabilities above it: the group rosters
+// and the invite links this device made. Never linked into an app or a serving node.
 //
 // The roster shares each group's send target (its thread and numbering) with the conversation's in-memory store, as
 // the SQLite roster and thread store share `group_targets`. Like the SQLite ones: an invite once stored is not
@@ -99,7 +99,7 @@ private:
   mutable std::map<std::string, std::map<std::string, StoredGroupChange>> changes_;
 };
 
-/** The invite links this device made (G021); the secret kept as given (no data key in tests). */
+/** The invite links this device made; the secret kept as given (no data key in tests). */
 class InMemoryGroupInviteLinkStore : public IGroupInviteLinkStore {
 public:
   Roe<void> Keep(const KeptInviteLink& link) const override;

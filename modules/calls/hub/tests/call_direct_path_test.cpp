@@ -137,7 +137,7 @@ public:
     ++ensure_association_calls;
     last_ensure_peer = peer_key;
     if (hang_dial) {
-      held_dials.push_back(std::move(on_done)); // a handshake that never answers (#577)
+      held_dials.push_back(std::move(on_done)); // a handshake that never answers
       return;
     }
     if (on_done) {
@@ -407,7 +407,7 @@ public:
   int hang_first_n_connects = 0;
   std::string connect_fail_message =
       "amp link: transport failed [adp: adp udp: sendto dst=192.168.0.103:54410 errno=64]";
-  /** A send on the link failed: the link is dead (B39 — the bridge drops it and redials). */
+  /** A send on the link failed: the link is dead (the bridge drops it and redials). */
   LiveTransportErr connect_fail_code = LiveTransportErr::StaleLink;
   LivePairConnectParams last_params;
   LivePairConnectParams active_params;
@@ -1519,8 +1519,8 @@ TEST_F(CallDirectPathTest, MobilePairStaysOnTheRelayUntilThePolicyAllowsAnUpgrad
   OnCallsOwner([&] { bridge_->PrepareForTeardown(0); });
 }
 
-// K015 (#577): the offerer of a pair whose relay is the anchor builds the circuit beside its direct
-// dial — a dial that never answers no longer holds the call for the dial's 12 s budget.
+// K015: the offerer of a pair whose relay is the anchor builds the circuit beside its direct dial — a dial that never
+// answers no longer holds the call for the dial's 12 s budget.
 TEST_F(CallDirectPathTest, AnAnchorPairsOffererRacesTheCircuitBesideItsDial) {
   const std::string call_id = "call:anchor-race";
   SeedActiveCall(call_id);
@@ -1569,7 +1569,7 @@ TEST_F(CallDirectPathTest, AStationaryPairsOffererDialsBeforeTheCircuit) {
   OnCallsOwner([&] { bridge_->PrepareForTeardown(0); });
 }
 
-// K015 with projects/privacy T1: a relay-only pair has no direct dial to race — only the relay.
+// K015 for a relay-only pair: it has no direct dial to race — only the relay.
 TEST_F(CallDirectPathTest, ARelayOnlyPairsOffererNeverDials) {
   const std::string call_id = "call:relay-only-no-race";
   SeedActiveCall(call_id);
@@ -1719,9 +1719,8 @@ TEST_F(CallDirectPathTest, EnsureReachResolvesAccountToMeshPeerId) {
 }
 
 TEST_F(CallDirectPathTest, StaleConnectedLinkIsDroppedAndRedialed) {
-  // B39: amp still reports the old link Connected after the peer changed network — the first
-  // ConnectAsync hits a dead link ("transport failed"); the bridge must DropLink and redial
-  // instead of reusing the same stale link on every attempt.
+  // Amp still reports the old link Connected after the peer changed network — the first ConnectAsync hits a dead link
+  // ("transport failed"); the bridge must DropLink and redial instead of reusing the same stale link on every attempt.
   const std::string call_id = "call:stale-link";
   SeedActiveCall(call_id);
   ASSERT_TRUE(keys_->PutEpochKey(call_id, 1, TestMediaKey()));
@@ -1763,8 +1762,8 @@ TEST_F(CallDirectPathTest, StaleConnectedLinkIsDroppedAndRedialed) {
 }
 
 TEST_F(CallDirectPathTest, WatchdogFailsOnlyTheAttempt) {
-  // B42: the per-attempt ConnectAsync watchdog must fail only the stuck attempt, not the whole
-  // 5-attempt sequence — attempt 2 must still be dialed and allowed to succeed.
+  // The per-attempt ConnectAsync watchdog must fail only the stuck attempt, not the whole 5-attempt sequence — attempt
+  // 2 must still be dialed and allowed to succeed.
   const std::string call_id = "call:watchdog-attempt";
   SeedActiveCall(call_id);
   ASSERT_TRUE(keys_->PutEpochKey(call_id, 1, TestMediaKey()));

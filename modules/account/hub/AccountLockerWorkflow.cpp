@@ -23,11 +23,11 @@ namespace pp::account {
 namespace {
 
 constexpr const char kStateFile[] = "account_locker.json";
-/** `account_locker.json`'s schema (INVENTORY S3): a file without one is this one; a newer one is never written over. */
+/** `account_locker.json`'s schema: a file without one is this one; a newer one is never written over. */
 constexpr uint64_t kStateSchemaVersion = 1;
-/** An exported locker file (M023 §6): the provider record as the relay stores it. Its shape is unchanged by record v2. */
+/** An exported locker file: the provider record as the relay stores it. Its shape is unchanged by record v2. */
 constexpr const char kLockerFileFormat[] = "pp-browser-account-locker-file-v1";
-/** What a device says when a newer app wrote the locker (SIGNED_FORMATS § 2.6): it reads nothing and writes nothing. */
+/** What a device says when a newer app wrote the locker: it reads nothing and writes nothing. */
 constexpr const char kNewerLockerMessage[] =
     "Your account's locker was saved by a newer version of the app: update this app to sync it";
 
@@ -59,7 +59,7 @@ Roe<std::string> AccountLockerWorkflow::RegisteredAccount() {
   if (!identity) {
     return identity.error();
   }
-  // The relay keeps a locker for an account registered there (the Account ID signs the write, MR001).
+  // The relay keeps a locker for an account registered there (the Account ID signs the write).
   if (!identity->registered || identity->account_id.empty()) {
     return Error("Not registered with the relay yet");
   }
@@ -290,7 +290,7 @@ Roe<uint64_t> AccountLockerWorkflow::Publish() {
     return seed.error();
   }
   if (!*seed) {
-    return Error("This account has no recovery seed (minted before M023): nothing to seal a locker with");
+    return Error("This account has no recovery seed (minted before recovery phrases): nothing to seal a locker with");
   }
   auto keys = LockerKeysOf(**seed);
   if (!keys) {
@@ -304,7 +304,7 @@ Roe<uint64_t> AccountLockerWorkflow::Publish() {
     return Error("Locker not read, not published: " + stored.error().message);
   }
   if (*stored && (*stored)->newer_format) {
-    // A newer app wrote the locker (SIGNED_FORMATS § 2.6): what it holds is not read, so it is not written over.
+    // A newer app wrote the locker: what it holds is not read, so it is not written over.
     log().warning << "Account locker not published: a newer app wrote it";
     return AppError::NewerFormat(kNewerLockerMessage);
   }
@@ -461,7 +461,7 @@ Roe<std::optional<AccountLockerWorkflow::Fetched>> AccountLockerWorkflow::Fetch(
     return keys.error();
   }
   const std::string locker_id = BytesToHex(keys->locker_id);
-  // Every copy within reach — the provider's and any saved file — and the newest valid one wins (M023 §5).
+  // Every copy within reach — the provider's and any saved file — and the newest valid one wins.
   std::vector<LockerSnapshot> candidates;
   bool newer_format = false; // a copy a newer app wrote: skipped, and the locker not written over
   for (const std::string& file_json : saved_copies) {

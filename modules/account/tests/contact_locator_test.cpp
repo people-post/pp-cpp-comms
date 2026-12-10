@@ -73,8 +73,8 @@ TEST(ContactLocatorTest, ACardFileReadsBack) {
   EXPECT_FALSE(FindContactLocator("{\"format\":\"pp-card\",\"version\":1}")) << "a file that is not a card";
 }
 
-// pp-specs contracts/sharing/CARD.md (cards step 5): a card's text form is read as a locator, its `messaging` entry
-// naming the account; the old locator is still read.
+// pp-specs contracts/sharing/CARD.md: a card's text form is read as a locator, its `messaging` entry naming the
+// account; the old locator is still read.
 TEST(ContactLocatorTest, ACardsTextFormReadsAsALocator) {
   const RelayId relay_id = RelayId::Parse("relay:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8").value();
   const std::string phone = SomePeerId(0x31);
@@ -161,9 +161,8 @@ TEST(ContactLocatorTest, AContactWithoutAnAccountIdHasNoLocator) {
   EXPECT_TRUE(ContactShareLocator(devices_only).empty());
 }
 
-// Multi-relay R4 (MR004), MR008 as SIGNED_FORMATS § 3.3 amends it: the locator may carry the preferred relay's address
-// — its origin, within the card's bounds, and its relay id — so the receiver signs its first send for the PeerId that
-// relay's certificate proves.
+// The locator may carry the preferred relay's address — its origin, within the card's bounds, and its relay id — so the
+// receiver signs its first send for the PeerId that relay's certificate proves.
 const RelayId kRelayId = RelayId::Parse("relay:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8").value();
 
 TEST(ContactLocatorTest, CarriesThePreferredRelaysAddress) {
@@ -214,7 +213,7 @@ TEST(ContactLocatorTest, ARelayOutsideTheBoundsOrWithoutItsRelayIdIsLeftOut) {
 }
 
 TEST(ContactLocatorTest, ALocatorWithoutARelayReadsAsBefore) {
-  // As an app before R4 wrote it (no `relay`): the same locator, no relay.
+  // As an older app wrote it (no `relay`): the same locator, no relay.
   const std::string json = R"({"account_id":"account:abc","nickname":"Bob","devices":["QmPhone"]})";
   auto found =
       FindContactLocator(std::string(kContactLocatorPrefix) + Base64UrlEncode(ByteVector(json.begin(), json.end())));

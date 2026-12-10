@@ -12,9 +12,9 @@
 namespace pp::calls {
 
 /**
- * V062: where an account stands in a call's group, in the calls' words: what the group's roster and preset (group-chat
- * G017) let them do in its call. Read from the conversation (`ILiveSessionConversation::StandingIn`, `CallStandingOf`);
- * calls never names roles.
+ * V062: where an account stands in a call's group, in the calls' words: what the group's roster and preset let them do
+ * in its call. Read from the conversation (`ILiveSessionConversation::StandingIn`, `CallStandingOf`); calls never names
+ * roles.
  */
 struct CallGroupStanding {
   /** In the group's roster (any role). */
@@ -31,8 +31,8 @@ struct CallGroupStanding {
 
 /**
  * `account`'s standing in `group_id`; none when this device holds no roster for the group — a guest's device, or a
- * member's that does not hold it yet (just joined; a restored device still checking, G013), which this cannot tell
- * apart. An account the held roster does not list stands as a non-member.
+ * member's that does not hold it yet (just joined; a restored device still checking), which this cannot tell apart. An
+ * account the held roster does not list stands as a non-member.
  */
 using CallGroupStandingFn =
     std::function<std::optional<CallGroupStanding>(const std::string& group_id, const std::string& account)>;
@@ -45,7 +45,7 @@ std::optional<CallGroupStanding> CallStandingOf(const std::optional<SessionGroup
  * member does (guests only if the preset lets them, DecideCallAdd), one out of the group does not. With no roster here
  * (`self` none): not when this device came as a guest (`self_labelled_guest`: its own row names who brought it, as
  * the guest invite left it) — guests do not bring guests; else it is a member's device without the roster yet, and an
- * unknown roster never refuses a group's call (51b358328, B123).
+ * unknown roster never refuses a group's call.
  */
 bool AddsPeopleToCall(bool group_call, const std::optional<CallGroupStanding>& self, bool self_labelled_guest);
 
@@ -109,7 +109,7 @@ struct CallRemoveCheck {
  * V062 3: a received `call_remove`. Members are never removed from a call (they could tap Join again; removal from the
  * group drops them). A device that holds the roster checks the sender may remove guests. One that holds none cannot
  * check, and follows it only about someone labelled a guest: itself when it came as one (it leaves), another as the
- * members do. A member's device without the roster yet is no guest's: named, it stays (51b358328, B123).
+ * members do. A member's device without the roster yet is no guest's: named, it stays.
  */
 CallRemoveVerdict DecideCallRemove(const CallRemoveCheck& check);
 

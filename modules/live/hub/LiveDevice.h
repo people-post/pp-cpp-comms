@@ -21,12 +21,11 @@ struct LiveRelayView {
 };
 
 /**
- * This device's side of every live session (live-sessions S3, DESIGN § Components; LS006): what is one per device
- * and never a "current session" — the media seat (`LiveMediaClaim`: one session has the media, V036 / V055 3), the
- * pair doorway (`LiveDoorway`: an inbound pair hello answered at once, handed to the session it names), and
- * the mesh's one relay client (L013) as a published view with its send port. The app's session (`ProductStack`)
- * builds it and lends it to the products' runners (calls today, broadcast in S6); a product's stack built without one
- * (tests, probes) builds its own.
+ * This device's side of every live session (live-sessions S3, DESIGN § Components; LS006): what is one per device and
+ * never a "current session" — the media seat (`LiveMediaClaim`: one session has the media, V036 / V055 3), the pair
+ * doorway (`LiveDoorway`: an inbound pair hello answered at once, handed to the session it names), and the mesh's one
+ * relay client (L013) as a published view with its send port. The app's session builds it and lends it to the products'
+ * runners (calls today, broadcast in S6); a product's stack built without one (tests, probes) builds its own.
  *
  * Passive (LS006): it never posts, schedules or waits; the runner that holds it drives it, on the owner
  * (`kMediaSessionsOwner`). `Relay()` is safe from any thread (it reads the published view).

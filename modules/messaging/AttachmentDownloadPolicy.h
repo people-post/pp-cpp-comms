@@ -14,10 +14,10 @@ std::string AttachmentDownloadPolicyToString(AttachmentDownloadPolicy policy);
 AttachmentDownloadPolicy AttachmentDownloadPolicyFromString(const std::string& value);
 
 /**
- * R021 / R008 — whether ingest / thread-open should auto-queue CDN fetch. `smart_max_bytes` is the largest
- * size the Smart policy starts by itself (AttachmentLimits::auto_download_max_bytes; common cannot include lib).
- * `network_allows_all_auto`: the current network is one the person ticked for "download everything"; on any
- * other network AlwaysAuto behaves as Smart.
+ * Whether ingest / thread-open should auto-queue CDN fetch. `smart_max_bytes` is the largest size the Smart policy
+ * starts by itself (AttachmentLimits::auto_download_max_bytes; common cannot include lib). `network_allows_all_auto`:
+ * the current network is one the person ticked for "download everything"; on any other network AlwaysAuto behaves as
+ * Smart.
  */
 bool ShouldAutoEnqueueAttachment(AttachmentDownloadPolicy policy, uint64_t byte_length, uint64_t smart_max_bytes,
                                  bool network_allows_all_auto);

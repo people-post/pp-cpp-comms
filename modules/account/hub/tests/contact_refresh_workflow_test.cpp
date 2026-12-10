@@ -433,8 +433,8 @@ TEST_F(ContactRefreshWorkflowTest, TheLookupsRunOnTheBlockingLaneAndTheResultOnT
   EXPECT_EQ(ContactAccountId(Stored(id)).value_or(""), bob_.account_id);
 }
 
-// Multi-relay MR001: relays know people by Account ID only, so a contact without one (named by something else)
-// asks neither its devices nor any relay.
+// Relays know people by Account ID only, so a contact without one (named by something else) asks neither its devices
+// nor any relay.
 TEST_F(ContactRefreshWorkflowTest, AContactWithoutAnAccountIdAsksNoOne) {
   auto empty = contacts_->AddEmpty();
   ASSERT_TRUE(empty);
@@ -496,9 +496,8 @@ TEST_F(ContactRefreshWorkflowTest, ThePreferredRelaysReachabilityIsWhatItLastAns
   EXPECT_EQ(PageRelay(id).reach, ContactRelayView::Reach::NotRegistered);
 }
 
-// MR007 § Pins (what the user sees): the page says *identity doesn't match* when the relay id the contact's card names
-// for its preferred relay disagrees with our pins (or a send found its audience refused) — whatever the relay last
-// answered.
+// What the user sees: the page says *identity doesn't match* when the relay id the contact's card names for its
+// preferred relay disagrees with our pins (or a send found its audience refused) — whatever the relay last answered.
 TEST_F(ContactRefreshWorkflowTest, APreferredRelayWhoseIdentityDoesNotMatchSaysSo) {
   const std::string id = AddBobByQr();
   KeepBobsCard({kBobsA, kBobsB});

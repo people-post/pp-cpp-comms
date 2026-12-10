@@ -1,8 +1,8 @@
 # Proposal: call waiting between PP calls (Hold & Accept, Switch)
 
-<!-- Moved from pp-dude's projects/p2p-av-calls/PROPOSAL-call-waiting.md with the comms modules (capability-repos CR030), 2026-12-06; earlier history is pp-dude's. -->
+<!-- Moved here from the app's repo with the comms modules, 2026-12-06; earlier history is there. -->
 
-**Status:** Decided — **not now** ([V064](DECISIONS.md#v064--call-waiting-hold--accept-not-now), 2026-11-07): the alternative at the end shipped instead (clearer conflict ring, "Call {name} back?"). Kept as the input for a later call-waiting decision; PR #539 folded in here.
+**Status:** Decided — **not now** ([V064](DECISIONS.md#v064--call-waiting-hold--accept-not-now), 2026-11-07): the alternative at the end shipped instead (clearer conflict ring, "Call {name} back?"). Kept as the input for a later call-waiting decision; its PR folded in here.
 
 **For:** Hongwei (decision). **From:** Kenneth. **Status:** proposal, 2026-11-06. No code yet.
 

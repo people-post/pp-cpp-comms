@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# cmake/PpCppAmp.cmake and cmake/PpCppMesh.cmake add pp-cpp-amp and pp-cpp-mesh, which pp-cpp-core added until v3.0.0
-# (pp-dude capability-repos CR031 step 8). They are pp-node's files byte for byte: pp-dude's module path holds pp-dude's,
-# pp-cpp-core's, this repo's and pp-node's cmake/, so whichever copy it loads must be the same file. comms pins no
-# pp-node tag (it builds on nothing of pp-node's), so the pp-node commit compared against is named here; move it when
-# pp-node changes either file (pp-node first, then this copy and this ref).
+# cmake/PpCppAmp.cmake and cmake/PpCppMesh.cmake add pp-cpp-amp and pp-cpp-mesh, which pp-cpp-core added until v3.0.0.
+# They are the serving node's files (pp-node, fetched below) byte for byte: an app's module path holds its own,
+# pp-cpp-core's, this repo's and the node's cmake/, so whichever copy it loads must be the same file. comms pins no
+# node tag (it builds on nothing of the node's), so the node commit compared against is named here; move it when the
+# node changes either file (the node first, then this copy and this ref).
 #
 #   ./scripts/check/check_node_cmake_copies.sh                       # against PP_NODE_REF below (fetched)
 #   PP_NODE_DIR=../pp-node ./scripts/check/check_node_cmake_copies.sh   # against a checkout's working tree
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 modules=(PpCppAmp PpCppMesh)
-# pp-node main, 2026-12-09 (#49, CR031 step 7c): the files as pp-node loads them.
+# The node's main, 2026-12-09: the files as the node loads them.
 PP_NODE_REF=378d701dffcea742d4b27f3fad745db0dbd1595c
 
 tmp=""

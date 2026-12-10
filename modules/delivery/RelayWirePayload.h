@@ -9,7 +9,7 @@
 
 namespace pp::delivery {
 
-/** Pre-crypto wire helper: ChatPayload bytes in body.e2e.payload_b64 (D073). */
+/** Pre-crypto wire helper: ChatPayload bytes in body.e2e.payload_b64. */
 class RelayWirePayload {
 public:
   static Roe<std::string> EncodePlaintextText(const std::string& text);

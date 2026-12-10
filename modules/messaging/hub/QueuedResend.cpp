@@ -51,7 +51,7 @@ QueuedResumePlan PlanQueuedResume(const IThreadStore& store, const int64_t now_m
     }
   }
   // The outbox lists by when each record was last written (a resend rewrites it): the chat's order is the messages'
-  // own (B236: they arrive in the order they were sent).
+  // own (they arrive in the order they were sent).
   std::stable_sort(resend.begin(), resend.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
   for (auto& [at, row] : resend) {
     plan.resend.push_back(std::move(row));

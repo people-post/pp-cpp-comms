@@ -1,8 +1,8 @@
 #pragma once
 
-// Typed blobs of the right shape for tests that build an envelope by hand (envelope v4, release-compatibility
-// SIGNED_FORMATS § 2.1): the receiver reads every typed blob's algorithm id and size before it verifies, so a fake
-// signature, key_init or payload must be one — of the right algorithm and size, whatever its bytes.
+// Typed blobs of the right shape for tests that build an envelope by hand (envelope v4): the receiver reads every typed
+// blob's algorithm id and size before it verifies, so a fake signature, key_init or payload must be one — of the right
+// algorithm and size, whatever its bytes.
 
 #include "core/crypto/CryptoUtil.h"
 #include "core/crypto/HybridKem.h"

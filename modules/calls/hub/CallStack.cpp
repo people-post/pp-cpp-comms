@@ -38,7 +38,7 @@ CallStack::~CallStack() {
   });
 }
 
-// --- hub-facing lifecycle edges: run on the calls owner, the caller waits (t2b-3) ---------------
+// --- hub-facing lifecycle edges: run on the calls owner, the caller waits -----------------------
 
 void CallStack::BuildSessions(const CallStackDeps& deps) {
   executor_.RunAndWait([&]() { BuildSessionsOnOwner(deps); });
@@ -477,8 +477,8 @@ void CallStack::BindCallControlInbound() {
     return;
   }
   CallControlFamilyPorts inbound;
-  // Receive threads hand call control to the calls owner (thread-ownership t2a, T003): fire and
-  // forget with a copy — ApplyInboundControl only reads the message; failures are logged there.
+  // Receive threads hand call control to the calls owner: fire and forget with a copy — ApplyInboundControl only reads
+  // the message; failures are logged there.
   inbound.receive = [loop = loop_.Share()](const ThreadMessage& message, const SystemControlContext& context) {
     loop.Enqueue(calls_event::CallControlReceived{message, context.sender_identity, context.relay_created_at_ms,
                                                   context.relay_server_time_ms});
@@ -713,8 +713,8 @@ std::vector<std::string> CallStack::LocalCallListenMultiaddrs() const {
   if (addrs.empty()) {
     addrs.push_back(view->amp_listen_multiaddr);
   }
-  // B40: a peer dialed our 169.254.x link-local address first. Never advertise addresses the
-  // peer cannot dial (link-local, wildcard, loopback) in call signaling.
+  // A peer once dialed our 169.254.x link-local address first. Never advertise addresses the peer cannot dial
+  // (link-local, wildcard, loopback) in call signaling.
   std::erase_if(addrs, [](const std::string& ma) { return !mesh::IsUsableAdpListen(ma); });
   return mesh::RankAmpDialMultiaddrs(std::move(addrs));
 }
@@ -777,7 +777,7 @@ void CallStack::SyncHubEphemeralListen() {
     deps_.sync_mobile_ephemeral_listen();
     return;
   }
-  // Owner / receive threads: the hub (N025 listen) runs on UI.
+  // Owner / receive threads: the hub's mobile listen sync runs on UI.
   AppRuntime::PostUI([sync = deps_.sync_mobile_ephemeral_listen]() { sync(); });
 }
 

@@ -8,10 +8,10 @@
 namespace pp::content {
 
 /**
- * A file by reference (capability-repos CR029: the records plane's, for messages and posts alike): where its
- * ciphertext is (`url`: a relay file's share link, empty when it went peer-direct), what it is (`mime`, `filename`,
- * `byte_length` of the plaintext), its content hash, and the key and nonce that open it (AttachmentContentCipher).
- * A chat message carries one as its attachment (WIRE_SCHEMAS.md; R004/R007).
+ * A file by reference (the records plane's, for messages and posts alike): where its ciphertext is (`url`: a relay
+ * file's share link, empty when it went peer-direct), what it is (`mime`, `filename`, `byte_length` of the plaintext),
+ * its content hash, and the key and nonce that open it (AttachmentContentCipher). A chat message carries one as its
+ * attachment.
  */
 struct ContentRef {
   std::string url;

@@ -244,9 +244,9 @@ void LivePairPath::OpenBundle(const uint64_t seq, const int attempt) {
 }
 
 void LivePairPath::ArmWatchdog(const uint64_t seq, const int attempt) {
-  // The leg's connect deadline (LivePairLegs) may not fire while an open / dial is stuck on a nested
-  // AmpRuntime::Pump (dogfood 19f845 / 612b). B42: the watchdog fails only this attempt — it
-  // goes through the normal failure path, so remaining attempts still run.
+  // The leg's connect deadline (LivePairLegs) may not fire while an open / dial is stuck on a nested AmpRuntime::Pump
+  // (seen in a dogfood run). The watchdog fails only this attempt — it goes through the normal failure path, so
+  // remaining attempts still run.
   connect_outbox_.Cancel(watchdog_timer_id_);
   watchdog_timer_id_ = connect_outbox_.After(std::chrono::milliseconds(attempt_timeout_ms_ + 1000),
                                              connect_event::WatchdogDue{seq, attempt});
@@ -274,7 +274,7 @@ void LivePairPath::OnAttemptFinished(const uint64_t seq, const int attempt, Live
     }
     return;
   }
-  // B42: a late completion of an attempt the watchdog already moved past must not re-finish.
+  // A late completion of an attempt the watchdog already moved past must not re-finish.
   if (attempt != attempt_current_) {
     return;
   }
@@ -286,8 +286,8 @@ void LivePairPath::OnAttemptFinished(const uint64_t seq, const int attempt, Live
   }
   log().warning << "Connect failed attempt=" << attempt << " err=" << connected.error().message;
   reach_.AbandonDial(request_.params.peer_key);
-  // B39: the attempt ran on an already-"connected" link, or failed like a dead link — the next
-  // reach drops it and redials fresh DialBook candidates instead of reusing the stale PeerLink.
+  // The attempt ran on an already-"connected" link, or failed like a dead link — the next reach drops it and redials
+  // fresh DialBook candidates instead of reusing the stale PeerLink.
   if (attempt_reused_link_ || connected.error().GetCode() == LiveTransportErr::StaleLink) {
     fresh_link_next_ = true;
     log().info << "next attempt needs a fresh link peer=" << request_.params.peer_key << " attempt=" << attempt;

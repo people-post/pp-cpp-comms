@@ -20,8 +20,8 @@ struct ClearMessagesOptions {
 
 /**
  * How long the id of a message whose chat was cleared or deleted is remembered (IThreadTranscript::WasMessageRemoved):
- * the relay keeps a record 90 days from when it stored it (SERVICE_ENDPOINTS § inbox), before the removal, so the
- * record is gone there 90 days after it at the latest; a day more for the two clocks.
+ * the relay keeps a record 90 days from when it stored it, before the removal, so the record is gone there 90 days
+ * after it at the latest; a day more for the two clocks.
  */
 inline constexpr int64_t kRemovedMessageIdKeepMs = 91LL * 24 * 60 * 60 * 1000;
 /**
@@ -54,7 +54,7 @@ class IThreadTranscript : public IMessageRows {
 public:
   ~IThreadTranscript() override = default;
 
-  /** Tests and export only — feature code uses GetMessagesPage / GetMessagesForContext (D057). */
+  /** Tests and export only — feature code uses GetMessagesPage / GetMessagesForContext. */
   virtual Roe<std::vector<ThreadMessage>> GetMessages(const std::string& thread_id) const = 0;
   virtual Roe<std::vector<ThreadMessage>> GetMessagesPage(const std::string& thread_id,
                                                           std::optional<int64_t> before_display_order,
@@ -148,10 +148,10 @@ public:
     return out;
   }
   /**
-   * "Delete for me": wipe the message's content (text, payload, attachment / image references) and keep an
-   * id-only tombstone (`ChatContentType::Deleted`) — same row, same id / seq / order — so dedupe and history sync
-   * still see the id and never bring the message back. false when the id is unknown. Built on GetMessage and
-   * UpdateMessage, for every store (CR024).
+   * "Delete for me": wipe the message's content (text, payload, attachment / image references) and keep an id-only
+   * tombstone (`ChatContentType::Deleted`) — same row, same id / seq / order — so dedupe and history sync still see the
+   * id and never bring the message back. false when the id is unknown. Built on GetMessage and UpdateMessage, for every
+   * store.
    */
   Roe<bool> DeleteMessageContent(const std::string& thread_id, const std::string& message_id) {
     auto message = GetMessage(thread_id, message_id);
@@ -182,9 +182,9 @@ public:
    * Whether `sender`'s message `message_id` was a message of a chat cleared (ClearMessages) or deleted (DeleteThread)
    * here, while the relay may still hold its record (kRemovedMessageIdKeepMs): such a message has no row left for
    * HasMessageId to find, so a copy that comes again — a mailbox read from its start, a sibling's sent copy, a peer's
-   * history — would be new. Per sender (D107): a message id is its sender's (D005), so one contact's ids never drop
-   * another's message; `sender` as a row holds it, an Account ID or kLocalSelfContactId (RemovedMessageSender). A
-   * store that keeps none: never.
+   * history — would be new. Per sender: a message id is its sender's, so one contact's ids never drop another's
+   * message; `sender` as a row holds it, an Account ID or kLocalSelfContactId (RemovedMessageSender). A store that
+   * keeps none: never.
    */
   virtual Roe<bool> WasMessageRemoved(const std::string& sender, const std::string& message_id) const {
     (void)sender;

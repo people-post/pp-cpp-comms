@@ -156,7 +156,7 @@ RotationRun RunRotation(const int64_t to_b_ms, const int64_t to_c_ms) {
 }
 
 TEST(LiveKeyRingTest, ARotationCostsTheOthersNoFramesOfTheMinters) {
-  // #617's follow-up: the key took ~1.2 s to reach the others, and the minter sealed with it at once.
+  // The key took ~1.2 s to reach the others, and the minter sealed with it at once.
   const RotationRun run = RunRotation(/*to_b_ms=*/1200, /*to_c_ms=*/1250);
   EXPECT_EQ((run.unopened.count({'A', 'B'}) ? run.unopened.at({'A', 'B'}) : 0), 0)
       << "the minter waits until B holds the new key";

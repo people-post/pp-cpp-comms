@@ -20,8 +20,8 @@ namespace pp::calls {
  */
 struct CallDeliveryPorts {
   /**
-   * Call signaling to a peer on the control lane (no thread, never a transcript row; a copy per device of the
-   * peer's, M024). `urgent`: a call invite — the relay wakes the peer as for an incoming call (P012).
+   * Call signaling to a peer on the control lane (no thread, never a transcript row; a copy per device of the peer's).
+   * `urgent`: a call invite — the relay wakes the peer as for an incoming call.
    */
   std::function<pp::Roe<void>(const std::string& peer_identity, const ThreadMessage& control, bool urgent)>
       send_control;
@@ -31,8 +31,8 @@ struct CallDeliveryPorts {
    */
   std::function<void(std::vector<ControlSend> sends, ControlSendsDone done)> send_control_to_many;
   /**
-   * A control notice to our own account's other devices (M021 d5: a call answered here stops ringing there);
-   * nothing when this device is the account's only one. Unset: not told.
+   * A control notice to our own account's other devices (a call answered here stops ringing there); nothing when this
+   * device is the account's only one. Unset: not told.
    */
   std::function<pp::Roe<void>(const ThreadMessage& control)> notify_own_devices;
   /** A message into a thread's chat stream (direct or group): the call summary. */
@@ -40,8 +40,8 @@ struct CallDeliveryPorts {
                                        const SendRelayOptions& options)>
       send_to_thread;
   /**
-   * The people of a call we answered or are in: they get our relay grant (multi-relay MR005), so their signaling to
-   * us is a contact's on our relay, not a stranger's held to its small quota. Any thread; returns at once. Unset: none.
+   * The people of a call we answered or are in: they get our relay grant, so their signaling to us is a contact's on
+   * our relay, not a stranger's held to its small quota. Any thread; returns at once. Unset: none.
    */
   std::function<void(std::vector<std::string> accounts)> grant_call_peers;
   std::function<void(bool force)> sync_inbox_from_wake;

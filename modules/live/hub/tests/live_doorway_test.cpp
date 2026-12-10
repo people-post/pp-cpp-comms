@@ -134,7 +134,7 @@ TEST_F(LiveDoorwayTest, AHelloWithoutItsKeyIsRefusedAtOnce) {
   EXPECT_EQ(fx.accepted.load(), 0);
 }
 
-// THREADING.md: teardown drops the raw-this handler; a later hello reaches nothing.
+// Teardown drops the raw-this handler; a later hello reaches nothing.
 TEST_F(LiveDoorwayTest, ShutdownDropsTheHandler) {
   InboundFixture fx;
   fx.key_stored = true;

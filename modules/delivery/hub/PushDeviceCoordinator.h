@@ -12,12 +12,12 @@ class RelayAccess;
 
 /**
  * Registers this device's push token with our relays. Always, whatever "Show notifications" says:
- * in the background a phone is reached by push only (P010), and calls ring with alerts off too; the
- * setting hides message banners only (P005). Account revoke deletes the relay's device rows.
+ * in the background a phone is reached by push only, and calls ring with alerts off too; the setting hides message
+ * banners only. Account revoke deletes the relay's device rows.
  */
 class PushDeviceCoordinator {
 public:
-  /** On the preferred relay and on each other relay of ours that holds our registration (multi-relay R2). */
+  /** On the preferred relay and on each other relay of ours that holds our registration. */
   static Roe<void> Register(RelayAccess& relays);
   /** On one other relay of ours, once it took our registration (RelayRegistrationsWorkflow). */
   static Roe<void> RegisterOn(RelayAccess& relays, const std::string& origin);

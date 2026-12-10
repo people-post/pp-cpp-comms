@@ -1,7 +1,7 @@
 // The path signals' wire, pinned byte for byte (live-sessions S2, LS004): the `detail` JSON calls' codec puts out for
 // each `call_*` signal the hop and direct paths send, for fixed inputs, and that it decodes back to those inputs.
 // Live speaks neutral signals and calls maps them onto this wire unchanged (live-sessions DESIGN § Wire; LS003): a
-// change here is a wire change, which needs the release-compatibility rule (RC001), not a refactor.
+// change here is a wire change, not a refactor.
 #include "calls/CallControlCodec.h"
 #include "calls/CallMediaFrameContext.h"
 #include "calls/CallTypes.h"
@@ -126,7 +126,7 @@ TEST(CallPathSignalPinsTest, HopRefuseIsPinned) {
   EXPECT_EQ(out.message, in.message);
 }
 
-// --- The epoch key: call_media_key (V003, M024) ---------------------------------------------------------------------
+// --- The epoch key: call_media_key (V003) ---------------------------------------------------------------------------
 
 TEST(CallPathSignalPinsTest, MediaKeyIsPinned) {
   CallMediaKeyDetail in;

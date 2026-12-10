@@ -1,9 +1,8 @@
-# Cross-network dogfood B25–B31 (PR #214)
+# Cross-network dogfood B25–B31
 
-<!-- Moved from pp-dude's projects/p2p-av-calls/CROSS_NETWORK_B25_B31.md with the comms modules (capability-repos CR030), 2026-12-06; earlier history is pp-dude's. -->
+<!-- Moved here from the app's repo with the comms modules, 2026-12-06; earlier history is there. -->
 
-**Source:** [PR #214](https://github.com/people-post/pp-dude/pull/214) (Kenneth, 2026-09-23).  
-**Client follow-up:** [PR #215](https://github.com/people-post/pp-dude/pull/215).  
+**Source:** an app PR (Kenneth, 2026-09-23); the client fixes followed in the next one.  
 **Test matrix:** phone on CN cellular ↔ Mac home Wi‑Fi; develop `5acdb51e3`, amp v2.1.8 / ui v0.3.1.
 
 | Id | Summary | Status |

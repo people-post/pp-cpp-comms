@@ -13,7 +13,7 @@ namespace pp::core::test {
 using namespace ::pp::delivery;
 
 /**
- * Send over the product's asynchronous path and wait for its outcome, driving `pump` (the test's io) meanwhile.
+ * Send over the app's asynchronous path and wait for its outcome, driving `pump` (the test's io) meanwhile.
  * Past `budget` with no outcome: a NotConfirmed failure.
  */
 inline DirectSendRoe SendAndWait(IDirectMessageClient& chat, const std::string& key, const RelayEnvelope& envelope,

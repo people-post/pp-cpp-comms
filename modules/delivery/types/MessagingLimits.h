@@ -11,7 +11,7 @@ inline constexpr size_t kMaxE2ePlaintextBytes = 128 * 1024;
 inline constexpr size_t kMaxRelayEnvelopeBytes = 256 * 1024;
 inline constexpr size_t kMaxRelayEnvelopeJsonBytes = 256 * 1024;
 inline constexpr size_t kMaxPollBatchMessages = 100;
-/** A group holds at most this many members (the owner's device checks it; G014 may add a hard stop). */
+/** A group holds at most this many members (the owner's device checks it; a hard stop may come). */
 inline constexpr int kGroupMemberLimit = 50;
 /** WorkManager backup when alerts on (milliseconds). */
 inline constexpr uint64_t kWorkManagerAlertsOnBackupIntervalMs = 3ULL * 60ULL * 60ULL * 1000ULL;
@@ -21,12 +21,12 @@ inline constexpr int kMaxOutboxRetryAttempts = 5;
 inline constexpr int kMaxGapRepairRounds = 5;
 inline constexpr uint64_t kMaxGapRepairSeqSpan = 500;
 inline constexpr size_t kDefaultTailSyncLimit = 50;
-/** D059 — one older-history page per user-initiated sync. */
+/** One older-history page per user-initiated sync. */
 inline constexpr size_t kUserSyncOlderHistoryLimit = 25;
 inline constexpr size_t kDefaultMessagesPageSize = 100;
 /**
- * Shown messages a chat opens with when switched to (DEV/PLAN-chat-first-screen-rows.md): a direct or AI chat, a group.
- * Older ones come a page (kDefaultMessagesPageSize) at a time when scrolled up, or when the screen is not filled.
+ * Shown messages a chat opens with when switched to: a direct or AI chat, a group. Older ones come a page
+ * (kDefaultMessagesPageSize) at a time when scrolled up, or when the screen is not filled.
  */
 inline constexpr size_t kChatFirstScreenMessagesDirect = 30;
 inline constexpr size_t kChatFirstScreenMessagesGroup = 50;
@@ -43,7 +43,7 @@ inline constexpr size_t kMaxMessagesDomWindow = 200;
  */
 inline constexpr size_t kMessagesDomWindowTrimBatch = 50;
 inline constexpr size_t kMaxOpenThreadDbs = 16;
-/** D042 — cap merged annotations per target message. */
+/** Cap merged annotations per target message. */
 inline constexpr size_t kMaxAnnotationsPerTarget = 32;
 
 /**
@@ -53,7 +53,7 @@ inline constexpr size_t kMaxAnnotationsPerTarget = 32;
  */
 inline constexpr uint64_t kMaxDirectAttachmentBytes = 4ULL * 1024ULL * 1024ULL;
 
-/** D040 — AI compaction (v3). */
+/** AI compaction (v3). */
 inline constexpr int kCompactionTurnThreshold = 20;
 inline constexpr size_t kMaxSummaryBytes = 8 * 1024;
 inline constexpr int kCompactionMinTurnsKept = 6;

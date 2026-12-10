@@ -1,5 +1,5 @@
-// B216: a relay poll answered 403 `not_registered` is told apart from every other failure, so the app can register
-// again; every other status (and a transport failure) keeps its old type.
+// A relay poll answered 403 `not_registered` is told apart from every other failure, so the app can register again;
+// every other status (and a transport failure) keeps its old type.
 #include "delivery/HttpRelayClient.h"
 #include "delivery/RelayClients.h"
 

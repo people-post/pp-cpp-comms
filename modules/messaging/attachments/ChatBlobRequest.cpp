@@ -23,7 +23,7 @@ Roe<ChatBlobRequest> BuildChatBlobRequest(const Thread& thread, ContactsStore& /
   if (local_identity->account_id.empty()) {
     return Error("Local account identity missing");
   }
-  // Both parties by Account ID (multi-relay MR001): the thread's peer is its account.
+  // Both parties by Account ID: the thread's peer is its account.
   const std::string& peer_account = thread.peer_identity_value;
   if (peer_account.rfind("account:", 0) != 0) {
     return Error("Direct thread peer has no Account ID for chat-blob");
@@ -35,8 +35,8 @@ Roe<ChatBlobRequest> BuildChatBlobRequest(const Thread& thread, ContactsStore& /
   request.requester_identity_value = local_identity->account_id;
   request.peer_identity_kind = ContactIdKindToString(mesh::ContactIdKind::Account);
   request.peer_identity_value = peer_account;
-  // Sent empty: a thread id is local to each device (D056) and the receiver finds its chat from who signed (#876).
-  // The field stays in the signed bytes until the next auth version drops it.
+  // Sent empty: a thread id is local to each device and the receiver finds its chat from who signed. The field stays in
+  // the signed bytes until the next auth version drops it.
   request.thread_id.clear();
   request.content_hash_hex = AttachmentHashHex(content_hash);
   request.channel = thread.channel;

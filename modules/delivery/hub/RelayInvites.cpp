@@ -63,7 +63,7 @@ Roe<void> RelayInvites::Invite(const std::string& invitee, const RelayId& relay_
     return r.relay_id == relay_id && !ours.empty() && r.owner == ours;
   });
   if (relay == list.relays.end()) {
-    return Error("relay_not_ours"); // only the owner invites (NR008)
+    return Error("relay_not_ours"); // only the owner invites
   }
   if (invitee.empty() || invitee == ours || (ports_.invitable && !ports_.invitable(invitee))) {
     return Error("relay_invitee_not_a_contact");
@@ -171,7 +171,7 @@ void RelayInvites::Sweep() {
   std::sort(ended.begin(), ended.end());
   ended.erase(std::unique(ended.begin(), ended.end()), ended.end());
   for (const std::string& invitee : ended) {
-    (void)Revoke(invitee, false); // its waiting mail stays fetchable until it expires (NR008)
+    (void)Revoke(invitee, false); // its waiting mail stays fetchable until it expires
   }
 }
 

@@ -156,10 +156,10 @@ int64_t Delay(const Listener& ear, const std::vector<Sent>& wire, const uint32_t
   return *ear.PlayedAt(seq) - sent.recv_ms;
 }
 
-// #605: a sender's audio pauses (a Siri interruption or a hold, a speaker toggle, a mute) and then goes on at the
-// nominal rate: its seq takes up where it stopped, its capture time has moved on by the pause. The packet that ends
-// the pause plays on time — the target's delay after it arrives, as before the pause — and every packet after it
-// plays: none is late, the receiver never needs a redial. (Seq as a clock dropped every one of them, forever.)
+// A sender's audio pauses (a Siri interruption or a hold, a speaker toggle, a mute) and then goes on at the nominal
+// rate: its seq takes up where it stopped, its capture time has moved on by the pause. The packet that ends the pause
+// plays on time — the target's delay after it arrives, as before the pause — and every packet after it plays: none is
+// late, the receiver never needs a redial. (Seq as a clock dropped every one of them, forever.)
 class SenderPause : public ::testing::TestWithParam<int64_t> {};
 
 TEST_P(SenderPause, AudioResumesOnTimeAndNothingAfterIsLate) {
@@ -181,8 +181,8 @@ TEST_P(SenderPause, AudioResumesOnTimeAndNothingAfterIsLate) {
 
 INSTANTIATE_TEST_SUITE_P(Pauses, SenderPause, ::testing::Values(200, 1000, 2000, 7000));
 
-// #593 at 40 ms: the sender goes on capturing, nothing arrives for 1.2 s, then the backlog comes in a burst and the
-// stream goes on. The backlog is stale — the head passed its time while the stream was out: dropped as late,
+// An outage at 40 ms: the sender goes on capturing, nothing arrives for 1.2 s, then the backlog comes in a burst and
+// the stream goes on. The backlog is stale — the head passed its time while the stream was out: dropped as late,
 // concealed, never waited for. The target stays low, no delay is added past it (nothing to shed later), and no speech
 // is cut.
 TEST(AudioPlayoutCaptureTime, AnOutageBacklogIsLateAndAddsNoDelay) {

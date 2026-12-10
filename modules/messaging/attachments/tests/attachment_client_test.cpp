@@ -139,8 +139,8 @@ protected:
   std::shared_ptr<MockBlobClient> blob_ = std::make_shared<MockBlobClient>();
 };
 
-// A thread id is local to each device (D056) and the receiver finds its chat from who signed (#876): a direct push
-// carries no thread id of ours (sent empty; the field goes at the next auth version), and a receiver still reads it.
+// A thread id is local to each device and the receiver finds its chat from who signed: a direct push carries no thread
+// id of ours (sent empty; the field goes at the next auth version), and a receiver still reads it.
 TEST_F(AttachmentClientTest, ADirectPushCarriesNoThreadIdOfOurs) {
   auto fields = Upload(1000, Options(direct_));
   ASSERT_TRUE(fields) << fields.error().message;
@@ -176,8 +176,8 @@ TEST_F(AttachmentClientTest, DirectFailureFallsBackToTheServer) {
 }
 
 TEST_F(AttachmentClientTest, TheSendKeepsTheClientItStartedWithWhenTheCallersIsReplaced) {
-  // The preferred relay changes while a send waits on the direct push (MR006): the caller's client is rebuilt and
-  // its old one dropped. The send finishes on the client it started with, which it holds until then.
+  // The preferred relay changes while a send waits on the direct push: the caller's client is rebuilt and its old one
+  // dropped. The send finishes on the client it started with, which it holds until then.
   peer_.push_ok = false;
   std::weak_ptr<MockBlobClient> started = blob_;
   bool held_after_drop = false;
@@ -219,7 +219,7 @@ TEST_F(AttachmentClientTest, GroupAttachmentsAreServerOnly) {
 
 TEST_F(AttachmentClientTest, AboveTheDirectLimitSkipsDirectAndGoesToTheServer) {
   auto options = Options(direct_);
-  options.max_plaintext_bytes = 20ULL * 1000ULL * 1000ULL; // a raised limit, as step 2 will ship
+  options.max_plaintext_bytes = 20ULL * 1000ULL * 1000ULL; // a raised limit
   auto fields = Upload(static_cast<size_t>(kMaxDirectAttachmentBytes) + 1, options);
   ASSERT_TRUE(fields) << fields.error().message;
   EXPECT_EQ(peer_.push_calls, 0) << "bigger than kMaxDirectAttachmentBytes never tries the 15 s direct path";

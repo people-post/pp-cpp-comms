@@ -12,11 +12,11 @@
 namespace pp::delivery {
 
 /**
- * A node relay's identity, asked over Amp (`relay_identity`, pp-specs contracts/relay/AMP.md; node-relay NR002) and
- * checked before anything is signed for it: the answer as `GET /v1/relay-identity`'s (ParseRelayIdentity), its
- * certificate read as a reader that knows the Amp binding does (version 1 or 2, ReceiveRelayCertificate) for `pinned`
- * (empty: a first use), naming the relay id the answer names, serving Amp (`bindings` bit 1), and certifying
- * `peer_id` — the PeerId the Amp session dialled and authenticated, so calls are signed for the relay we reach.
+ * A node relay's identity, asked over Amp (`relay_identity`, pp-specs contracts/relay/AMP.md) and checked before
+ * anything is signed for it: the answer as `GET /v1/relay-identity`'s (ParseRelayIdentity), its certificate read as a
+ * reader that knows the Amp binding does (version 1 or 2, ReceiveRelayCertificate) for `pinned` (empty: a first use),
+ * naming the relay id the answer names, serving Amp (`bindings` bit 1), and certifying `peer_id` — the PeerId the Amp
+ * session dialled and authenticated, so calls are signed for the relay we reach.
  *
  * Refused (nothing pinned, nothing signed): no answer, the transport's error (Err::Network Unreachable, Timeout); a
  * refused answer or any check that fails, Err::Network::RelayIdentityUnavailable; a certificate newer than this app

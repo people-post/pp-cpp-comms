@@ -1,6 +1,6 @@
 // The 1:1 call-media control channel's wire messages, byte for byte: the session's (LiveControlCodec, comms') and the
-// path messages, which the mesh's live paths write since pp-dude capability-repos CR031 step 8 (no wire change: a call
-// between a comms on LiveLinkCoordinator, v0.2, and one on the live paths moves, keeps and releases its paths).
+// path messages, which the mesh's live paths write (no wire change: a call between a comms on LiveLinkCoordinator,
+// v0.2, and one on the live paths moves, keeps and releases its paths).
 #include "live/LiveControlCodec.h"
 #include "mesh/live/LivePathMessages.h"
 

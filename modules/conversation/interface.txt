@@ -1,4 +1,4 @@
-# What an app may include of conversation beyond types/ and testing/ (capability-repos CR030; checked by
+# What an app may include of conversation beyond types/ and testing/ (checked by
 # scripts/check/check_module_interface.py). It moves with the module: its public surface.
 
 [app]

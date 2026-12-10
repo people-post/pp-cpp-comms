@@ -1,4 +1,4 @@
-// Who a group message's mentions reach (group-chat G015): checked against the local roster on arrival.
+// Who a group message's mentions reach: checked against the local roster on arrival.
 #include "messaging/MentionAlert.h"
 #include "conversation/testing/InMemoryGroupStores.h"
 #include "conversation/testing/InMemoryConversationStore.h"
@@ -94,7 +94,7 @@ TEST_F(MentionAlertTest, EveryoneIsTheOwnersAndTheAdmins) {
   EXPECT_TRUE(Reaches(From(kOwner, "@everyone dinner", {Everyone()})));
   EXPECT_FALSE(Reaches(From(kBob, "@everyone spam", {Everyone()}))) << "a member cannot reach the whole group";
 
-  // G017: the owner makes Bob an admin (the roles of the signed roster this device holds).
+  // The owner makes Bob an admin (the roles of the signed roster this device holds).
   GroupRosterMember bob;
   bob.member_identity = kBob;
   bob.role = MemberRole::Admin;
@@ -104,7 +104,7 @@ TEST_F(MentionAlertTest, EveryoneIsTheOwnersAndTheAdmins) {
 
 TEST_F(MentionAlertTest, NotWhileTheGroupIsCheckingOrAfterWeWereRemoved) {
   SetSyncState(GroupSyncState::Checking);
-  EXPECT_FALSE(Reaches(From(kBob, "@C hi", {MentionOf(kMe)}))) << "the roster may be stale (G013)";
+  EXPECT_FALSE(Reaches(From(kBob, "@C hi", {MentionOf(kMe)}))) << "the roster may be stale";
   SetSyncState(GroupSyncState::Removed);
   EXPECT_FALSE(Reaches(From(kOwner, "@everyone", {Everyone()})));
 }

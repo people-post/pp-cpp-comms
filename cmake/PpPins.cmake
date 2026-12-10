@@ -1,7 +1,7 @@
 # pp-cpp-comms' pin list: every people-post library this repo builds against, at one release tag each, for its own CI
-# (pp-dude projects/capability-repos CR012; DESIGN rule 4: an app's pin list owns the version set it ships, so an app
-# building these modules passes its own tags). -D<PREFIX>_GIT_TAG=… overrides one tag for a build,
-# -D<PREFIX>_SOURCE_DIR=… one library's source, -DPP_SIBLINGS_DIR=.. all of them (docs/BUILD.md).
+# (an app's pin list owns the version set it ships, so an app building these modules passes its own tags).
+# -D<PREFIX>_GIT_TAG=… overrides one tag for a build, -D<PREFIX>_SOURCE_DIR=… one library's source, -DPP_SIBLINGS_DIR=..
+# all of them (docs/BUILD.md).
 
 include_guard(GLOBAL)
 include(PpFetchPin)

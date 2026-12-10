@@ -19,33 +19,33 @@
 
 namespace pp::delivery {
 
-/** One of our relay inboxes (multi-relay R2): the relay's origin and its client. */
+/** One of our relay inboxes: the relay's origin and its client. */
 struct RelayInbox {
   std::string origin;
   std::shared_ptr<IRelayClient> client;
 };
 
 /**
- * Polls every relay inbox of ours (multi-relay R2; docs/contracts/SERVICE_ENDPOINTS.md § Several relays): the
- * preferred relay at every sync (the app's pace, BackgroundSyncScheduler), the others at every
- * kOtherRelaysEverySyncs-th — and all of them on a forced sync (a push or a wake: any relay may hold the mail that
- * woke us). Another relay is polled only once we are registered there. Each inbox keeps its own cursor (persisted,
- * RelayInboxCursors, by relay: a relay made preferred keeps its cursor, one no longer ours loses it) and one poll at a time; a batch is handed to `take` on the ingest lane, then acked on the relay
- * it came from. A message that arrives through two relays is taken twice: the receive pipeline drops the second by
- * its id. A cursor counts in one mailbox: the registration we held there (Ports::mailbox, kept beside the cursor). A
- * fresh registration is a new mailbox numbered from the start, so a cursor kept for another one, or while it was not
- * known, is dropped and that inbox is read from its start (what was taken already is dropped as seen); cursors from a
- * file that noted no mailbox at all (an older app's) are read again once, in two phases per relay (RelayInboxReread):
- * first on from the kept cursor exactly as before, until an empty page; then from the inbox's start, skipping what the
- * relay stored before the file's last write (kRereadFloorSlackMs), until an empty page. A relay that refuses the poll for good (IsPermanentRelayRefusal: `426 client_upgrade_required`, `400
- * relay_upgrade_required` / `unsupported_sign_version`, `401 wrong_audience`; release-compatibility T14) is not polled
- * again, forced or not, for kRefusedFirstMs, doubling to kRefusedMaxMs while it keeps refusing; an answer ends the
- * back-off. Thread-safe; the polls' HTTP runs on the `poll` lane.
+ * Polls every relay inbox of ours: the preferred relay at every sync (the app's pace, BackgroundSyncScheduler), the
+ * others at every kOtherRelaysEverySyncs-th — and all of them on a forced sync (a push or a wake: any relay may hold
+ * the mail that woke us). Another relay is polled only once we are registered there. Each inbox keeps its own cursor
+ * (persisted, RelayInboxCursors, by relay: a relay made preferred keeps its cursor, one no longer ours loses it) and
+ * one poll at a time; a batch is handed to `take` on the ingest lane, then acked on the relay it came from. A message
+ * that arrives through two relays is taken twice: the receive pipeline drops the second by its id. A cursor counts in
+ * one mailbox: the registration we held there (Ports::mailbox, kept beside the cursor). A fresh registration is a new
+ * mailbox numbered from the start, so a cursor kept for another one, or while it was not known, is dropped and that
+ * inbox is read from its start (what was taken already is dropped as seen); cursors from a file that noted no mailbox
+ * at all (an older app's) are read again once, in two phases per relay (RelayInboxReread): first on from the kept
+ * cursor exactly as before, until an empty page; then from the inbox's start, skipping what the relay stored before the
+ * file's last write (kRereadFloorSlackMs), until an empty page. A relay that refuses the poll for good
+ * (IsPermanentRelayRefusal: `426 client_upgrade_required`, `400 relay_upgrade_required` / `unsupported_sign_version`,
+ * `401 wrong_audience`) is not polled again, forced or not, for kRefusedFirstMs, doubling to kRefusedMaxMs while it
+ * keeps refusing; an answer ends the back-off. Thread-safe; the polls' HTTP runs on the `poll` lane.
  */
 class RelayInboxCoordinator : public Module {
 public:
   static constexpr int kOtherRelaysEverySyncs = 4;
-  /** After a permanent refusal (T14): the first wait before that relay is polled again, and the longest. */
+  /** After a permanent refusal: the first wait before that relay is polled again, and the longest. */
   static constexpr int64_t kRefusedFirstMs = 60 * 1000;
   static constexpr int64_t kRefusedMaxMs = 30 * 60 * 1000;
   /**
@@ -109,7 +109,7 @@ private:
     bool preferred = false;
     std::atomic<bool> pending{false};
     std::atomic<bool> again{false};
-    /** A permanent refusal's back-off (T14): not polled before refused_until_ms; 0: none. Guarded by mutex_. */
+    /** A permanent refusal's back-off: not polled before refused_until_ms; 0: none. Guarded by mutex_. */
     int64_t refused_until_ms = 0;
     int64_t refused_backoff_ms = 0;
   };

@@ -18,12 +18,11 @@ namespace pp::calls {
 inline constexpr size_t kCallMediaKeyBytes = 32;
 
 /**
- * A call's media epoch keys between the peers: mint (a new call, a rotation), put into an invite,
- * send as CallMediaKey (on accept, after a rotation), and take a peer's key in (invite or
- * CallMediaKey) — stored. The invite always carries its key (LS009 change 2). The key rides
- * the control-lane message itself (M024: each copy sealed for one device of the peer's). The call session
- * workflow decides when, and records the epoch on the call's row (the rows' one writer, V055); this does
- * the key work. Calls owner.
+ * A call's media epoch keys between the peers: mint (a new call, a rotation), put into an invite, send as CallMediaKey
+ * (on accept, after a rotation), and take a peer's key in (invite or CallMediaKey) — stored. The invite always carries
+ * its key (LS009 change 2). The key rides the control-lane message itself (each copy sealed for one device of the
+ * peer's). The call session workflow decides when, and records the epoch on the call's row (the rows' one writer,
+ * V055); this does the key work. Calls owner.
  */
 class CallMediaKeyExchange : public Module {
 public:
@@ -71,8 +70,8 @@ public:
   Roe<void> SendCurrent(const std::string& call_id, const std::string& peer_identity);
 
   /**
-   * Take the key `sender_identity` sent us (`what`: where it came, for the log): the key itself, in the message
-   * (M024). Stored: key ready runs, and true. None, or one of the wrong size (logged): not taken.
+   * Take the key `sender_identity` sent us (`what`: where it came, for the log): the key itself, in the message.
+   * Stored: key ready runs, and true. None, or one of the wrong size (logged): not taken.
    */
   bool TakeKey(const std::string& call_id, uint32_t epoch, const std::string& key_id, const std::string& media_key_b64,
                const std::string& sender_identity, const char* what);

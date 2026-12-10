@@ -17,7 +17,7 @@ struct ContactRefreshResult {
     Answered,   // a device gave its account's card, and it checked out
     NotReached, // no device answered (offline, or what it gave did not hold)
   };
-  /** One relay asked by Account ID, in the order asked (multi-relay R3). */
+  /** One relay asked by Account ID, in the order asked. */
   struct RelayAsk {
     enum class Whose {
       Theirs, // one of the contact's relays (its card's list, else its QR locator's origin)

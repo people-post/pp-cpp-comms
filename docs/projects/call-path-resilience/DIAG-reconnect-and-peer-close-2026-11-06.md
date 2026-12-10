@@ -1,6 +1,6 @@
 # Diagnosis: reconnect window never redials; peer_close shown as a failure
 
-<!-- Moved from pp-dude's projects/call-path-resilience/DIAG-reconnect-and-peer-close-2026-11-06.md with the comms modules (capability-repos CR030), 2026-12-06; earlier history is pp-dude's. -->
+<!-- Moved here from the app's repo with the comms modules, 2026-12-06; earlier history is there. -->
 
 **Date:** 2026-11-06 · **Source:** iPhone logs from tonight's device tests · **For:** Hongwei (call connection)
 

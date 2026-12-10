@@ -24,7 +24,7 @@ inline size_t AudioPacketsFor(int ms, int packet_ms) {
 }
 
 /**
- * Arrival-jitter estimator for one publisher (adaptive jitter target, DEV/PLAN-adaptive-jitter.md §1).
+ * Arrival-jitter estimator for one publisher (adaptive jitter target).
  * Lateness = relative delay (recv_ms − capture time) above its 5 s sliding minimum, bucketed per packet in a
  * forgetting histogram (~10 s memory). Target = 99th-percentile bucket + 1 packet, clamped to 60..300 ms
  * (3..15 packets of 20 ms, 2..7 of 40 ms). Rises as soon as late packets arrive; decays as old samples fade. Its top
@@ -32,10 +32,10 @@ inline size_t AudioPacketsFor(int ms, int packet_ms) {
  * The capture time is the sender's (V066): a sender that pauses sends nothing and its clock moves on, so a pause is
  * no lateness; the minimum follows a clock drift between the two ends.
  *
- * An outage is not jitter (#593: the stream stopped for 1.2 s, then its backlog came in a burst; the target pinned at
- * its top for the rest of the call). A packet later than the target's top could ever hold starts an outage, and the
- * backlog — every packet still later than the target was before it — is left out: no target could have played it in
- * time, so it is concealed, never waited for.
+ * An outage is not jitter (the stream stopped for 1.2 s, then its backlog came in a burst; the target pinned at its top
+ * for the rest of the call). A packet later than the target's top could ever hold starts an outage, and the backlog —
+ * every packet still later than the target was before it — is left out: no target could have played it in time, so it
+ * is concealed, never waited for.
  */
 class AudioArrivalJitter {
 public:
@@ -146,7 +146,7 @@ struct AudioPacket {
   /** The sender session (MediaDataFrame::instance), whose clock the capture times are on; another one restarts. */
   uint64_t instance = 0;
   /** Monotonic (steady_clock) receive time in ms — not wall clock, so an NTP step can't look
-   *  like packet lateness to the arrival-jitter estimator (M6). */
+   *  like packet lateness to the arrival-jitter estimator. */
   int64_t recv_ms = 0;
   /** Audio the packet holds (ms, from its Opus TOC); 0 = kAudioMinPacketMs. */
   int duration_ms = 0;
@@ -170,17 +170,17 @@ struct AudioPlayoutPop {
  *
  * The playout head is a position on the sender's clock: the capture time of the next sample to play. It starts at the
  * first packet once the minimum target (60 ms) is queued and moves on by what each 20 ms slot plays or conceals, so a
- * packet captured at t plays about target after a packet captured at t arrives — the anchor, plus the target, plus t.
- * A packet whose whole span the head has passed is a late drop. A gap in capture time with no seq missing is a sender
+ * packet captured at t plays about target after a packet captured at t arrives — the anchor, plus the target, plus t. A
+ * packet whose whole span the head has passed is a late drop. A gap in capture time with no seq missing is a sender
  * pause: silence, played as Empty slots (not an underrun) and, above the target, skipped down to it — so the packet
- * that ends a pause plays on time however long the pause was (#605). A missing seq is a loss: a Gap slot (FEC from
- * the next packet when that one is queued), or skipped when the buffer is deep or the hole wide. Seq orders packets,
- * shows losses and duplicates; it is never a clock.
+ * that ends a pause plays on time however long the pause was. A missing seq is a loss: a Gap slot (FEC from the next
+ * packet when that one is queued), or skipped when the buffer is deep or the hole wide. Seq orders packets, shows
+ * losses and duplicates; it is never a clock.
  *
- * An underrun (nothing queued) waits for the stream while the delay stays within the target's top (WaitBudgetMs,
- * V065's budget): a late packet is played, the schedule moves later by the wait. Past the budget the stream is in an
- * outage or a pause: the head goes to where the time is and moves on with it — the stale backlog that ends an outage
- * is late (concealed, never waited for, #593), the packet that ends a pause is on time.
+ * An underrun (nothing queued) waits for the stream while the delay stays within the target's top (WaitBudgetMs, V065's
+ * budget): a late packet is played, the schedule moves later by the wait. Past the budget the stream is in an outage or
+ * a pause: the head goes to where the time is and moves on with it — the stale backlog that ends an outage is late
+ * (concealed, never waited for), the packet that ends a pause is on time.
  *
  * Clock drift (the two ends' clocks differ by tens of ppm) needs no estimator: a slower receiver queues more, shed by
  * the engine skipping decoded silence above the target; a faster one runs dry, and the underrun's wait moves the
@@ -383,7 +383,7 @@ private:
       ++it;
     }
     if (it != queue_.end() && it->packet.seq == held.packet.seq) {
-      return; // duplicate — not lateness, don't feed the estimator (M4)
+      return; // duplicate — not lateness, don't feed the estimator
     }
     arrival_.OnArrival(held.at, held.packet.recv_ms);
     queue_.insert(it, std::move(held));
@@ -393,9 +393,9 @@ private:
   }
 
   /**
-   * Prime at the minimum target (60 ms), not the adaptive one: a single early outlier can otherwise skew
-   * TargetFrames() (tiny sample count) and delay first audio for no reason (M3). The adaptive target keeps governing
-   * hole-skip, OverTarget and catch-up.
+   * Prime at the minimum target (60 ms), not the adaptive one: a single early outlier can otherwise skew TargetFrames()
+   * (tiny sample count) and delay first audio for no reason. The adaptive target keeps governing hole-skip, OverTarget
+   * and catch-up.
    */
   bool Prime() {
     if (queue_.size() < arrival_.MinTargetFrames()) {

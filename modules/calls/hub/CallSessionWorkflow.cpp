@@ -23,8 +23,8 @@ namespace {
 
 /**
  * A decision about a group call whose people could not be read (a leave, a decline, the alone check) is tried again
- * unread_roster_retry_ms_ later (1 s), at most kUnreadRosterMaxReads reads in all; then it is made from the live call's own peers
- * (DEV/PLAN-call-ui-never-detached.md, B199).
+ * unread_roster_retry_ms_ later (1 s), at most kUnreadRosterMaxReads reads in all; then it is made from the live call's
+ * own peers.
  */
 constexpr int kUnreadRosterMaxReads = 5;
 
@@ -244,13 +244,13 @@ Roe<Thread> CallSessionWorkflow::CheckCanStartCall(const std::string& origin_thr
   if ((*thread)->kind != ThreadKind::Direct && (*thread)->kind != ThreadKind::Group) {
     return Error("Calls require a direct or group thread");
   }
-  // A group call needs us in the group: one that was dissolved (G016) or that we left has no members to call. A
-  // roster this device does not hold yet says nothing and does not refuse.
+  // A group call needs us in the group: one that was dissolved or that we left has no members to call. A roster this
+  // device does not hold yet says nothing and does not refuse.
   if ((*thread)->kind == ThreadKind::Group && (*thread)->group_id &&
       KnownOutOfGroup(*(*thread)->group_id, local_identity)) {
     return Error("You are no longer in this group");
   }
-  // P001: block outbound dial when initiation offer > 0 and payment rails unavailable.
+  // Block outbound dial when initiation offer > 0 and payment rails unavailable.
   if (auto payable = billing_.CheckCanPlace(invitee_identities, local_identity); !payable) {
     return payable.error();
   }
@@ -429,7 +429,7 @@ Roe<CallInviteDetail> CallSessionWorkflow::BuildInvite(const CallSession& sessio
     host_.reach.prefetch_reach(invitee_identity);
   }
   // The call's key rides the invite, always (LS009 change 2): an invitee has no other way to it, so no key, no invite.
-  // The key itself: the invite's lane copy is sealed for one device of the invitee's (M024).
+  // The key itself: the invite's lane copy is sealed for one device of the invitee's.
   auto key = key_exchange_.Current(call_id);
   if (!key) {
     return Error("No media key for the call: " + key.error().message);
@@ -709,7 +709,7 @@ bool CallSessionWorkflow::AcceptSuperseded(const std::string& call_id) {
 
 void CallSessionWorkflow::ArmMediaAfterAccept(CallSession& row, const std::string& inviter,
                                               const CallAcceptDetail& accept) {
-  // Runs on the calls owner (thread-ownership t2a). Do not wait on ListenOn / PollInbox here.
+  // Runs on the calls owner. Do not wait on ListenOn / PollInbox here.
   // N→planner: Topology for N≥3 / hint; else Bridge Direct (LivePlannerSelectLogic / V038).
   const std::string& call_id = row.call_id;
   auto joined_after = sessions_.CountJoined(call_id);
@@ -858,8 +858,8 @@ Roe<void> CallSessionWorkflow::DeclineInvite(const std::string& call_id) {
   if (!host_.wire.send_direct) {
     return Error("Call session workflow host ports not bound");
   }
-  // As LeaveCall: the local side is done whether or not the peer could be told (a signed-out or offline device
-  // refuses the send, #777) — a refused send must not leave the invite ringing or block the next call.
+  // As LeaveCall: the local side is done whether or not the peer could be told (a signed-out or offline device refuses
+  // the send) — a refused send must not leave the invite ringing or block the next call.
   if (auto sent = host_.wire.send_direct((*pending)->inviter_identity, CallControlType::CallDecline, *detail,
                                          "Call declined", true);
       !sent) {
@@ -955,8 +955,8 @@ Roe<void> CallSessionWorkflow::RotateMediaKeyAmong(const std::string& call_id,
 }
 
 namespace {
-// After a rotation the key goes again at these times: CallMediaKey has no ack, and a member that missed
-// it would seal with the old epoch for the rest of the call (#381). Receiving it again is harmless.
+// After a rotation the key goes again at these times: CallMediaKey has no ack, and a member that missed it would seal
+// with the old epoch for the rest of the call. Receiving it again is harmless.
 constexpr int64_t kMediaKeyResendAfterMs[] = {2'000, 6'000, 15'000};
 } // namespace
 
@@ -1016,8 +1016,8 @@ Roe<void> CallSessionWorkflow::EndCallLocal(CallSession& session, const std::opt
     DropRejoin(session.call_id);
   }
   live_calls_.Close(session.call_id, reason);
-  // The decision is recorded before the media stops (#452): nothing about a slow stop may leave the
-  // call looking live. The stop itself never waits on the devices (L016).
+  // The decision is recorded before the media stops: nothing about a slow stop may leave the call looking live. The
+  // stop itself never waits on the devices (L016).
   session.state = CallSessionState::Ended;
   session.ended_at = util::NowUnixMs();
   const auto saved = sessions_.UpsertSession(session);
@@ -1166,8 +1166,8 @@ Roe<void> CallSessionWorkflow::LeaveCall(const std::string& call_id, const LiveC
     return {};
   }
   call_media_.StopMedia(call_id);
-  // Leaving is once: a second way into here (the stop running twice, #380) must not send another
-  // call_leave the others then drop as from someone no longer in the call.
+  // Leaving is once: a second way into here (the stop running twice) must not send another call_leave the others then
+  // drop as from someone no longer in the call.
   if (auto me = sessions_.FindParticipant(call_id, *local);
       me && me->has_value() && (*me)->state == CallParticipantState::Left) {
     return {};
@@ -1217,8 +1217,8 @@ Roe<void> CallSessionWorkflow::LeaveCall(const std::string& call_id, const LiveC
                   << (group ? " (a group's: left, the call not ended for the others)" : " (1:1: ended)")
                   << " err=" << rows.error().message;
     if (group) {
-      // This device is out (the call closed, its media stopped, its leave and history line sent); whether the call
-      // ends for the others is not known (DEV/PLAN-call-ui-never-detached.md).
+      // This device is out (the call closed, its media stopped, its leave and history line sent); whether the call ends
+      // for the others is not known.
       reports_.Emit(workflow_report::Changed{});
       return {};
     }
@@ -1521,21 +1521,21 @@ bool CallSessionWorkflow::ShouldIgnoreInvite(const CallInviteDetail& invite, con
     return true;
   }
   // A group call from someone the roster this device holds does not list (removed, or the group was dissolved and
-  // nobody is in it, G016) does not ring. A roster not held yet says nothing and is no reason to stay silent.
+  // nobody is in it) does not ring. A roster not held yet says nothing and is no reason to stay silent.
   if (invite.origin_group_id && !invite.origin_group_id->empty() &&
       KnownOutOfGroup(*invite.origin_group_id, sender_identity)) {
     log().info << "CallInvite ignored; sender not in the group call_id=" << invite.call_id;
     return true;
   }
-  // B24: a replayed invite for a call this device already ended must not re-arm the ring
-  // (it hijacked the accept button mid-call and joined a dead call id).
+  // A replayed invite for a call this device already ended must not re-arm the ring (it hijacked the accept button
+  // mid-call and joined a dead call id).
   if (auto ended = sessions_.LoadSession(invite.call_id); ended && ended->has_value() &&
                                                           (*ended)->state == CallSessionState::Ended &&
                                                           !join_requested_until_ms_.contains(invite.call_id)) {
     log().info << "CallInvite ignored (ended session) call_id=" << invite.call_id;
     return true;
   }
-  // P001: when we charge (local floor > 0), auto-reject offers below floor.
+  // When we charge (local floor > 0), auto-reject offers below floor.
   if (!billing_.TakeInboundOffer(sender_identity, invite)) {
     CallDeclineDetail decline;
     decline.call_id = invite.call_id;
@@ -1733,8 +1733,8 @@ Roe<void> CallSessionWorkflow::ApplyRemoteAccept(const CallAcceptDetail& accept,
   if (const LiveCall* ours = live_calls_.Find(accept.call_id); ours && ours->State() == LiveCallState::Calling) {
     live_calls_.MarkJoined(accept.call_id);
   }
-  // B40: register the accept's listen addrs only for a live session. The relay replays old
-  // Accepts on every poll; registering those overwrote the DialBook with stale endpoints.
+  // Register the accept's listen addrs only for a live session. The relay replays old Accepts on every poll;
+  // registering those overwrote the DialBook with stale endpoints.
   if (host_.reach.register_peer_listen && !accept.listen_multiaddrs.empty()) {
     host_.reach.register_peer_listen(identity, accept.listen_multiaddrs);
   }
@@ -1931,8 +1931,8 @@ Roe<void> CallSessionWorkflow::ParticipantGone(const std::string& call_id, const
   participant.left_at = util::NowUnixMs();
   (void)WriteParticipant(participant);
   auto session = sessions_.LoadSession(call_id);
-  // B24: relay inbox replays old call-control; an ended call's Leave must not re-run EndCallLocal
-  // (which stops whatever media a newer call is using).
+  // The relay inbox replays old call-control; an ended call's Leave must not re-run EndCallLocal (which stops whatever
+  // media a newer call is using).
   if (session && session->has_value() && (*session)->state == CallSessionState::Ended) {
     log().info << "Inbound CallLeave ignored (ended session) call_id=" << call_id << " from=" << identity;
     return {};
@@ -2696,7 +2696,7 @@ void CallSessionWorkflow::SweepJoinsAndAloneCalls(const std::string& local_ident
         return !p.identity.empty() && p.identity != local_identity;
       });
     } else if (++alone_unread_reads_[call_id] < kUnreadRosterMaxReads) {
-      // A failed read is not "nobody else": looked at again in a second (DEV/PLAN-call-ui-never-detached.md, B199).
+      // A failed read is not "nobody else": looked at again in a second.
       log().warning << "Alone in group call: the call's people could not be read; asking again call_id=" << call_id
                     << " err=" << joined.error().message;
       it->second = mono_ms - CallSessionLogic::kAloneInGroupCallMs + unread_roster_retry_ms_;

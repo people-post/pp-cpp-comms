@@ -1,9 +1,9 @@
 #pragma once
 
-// The receive pipeline's timeline step (D013, D020, D046; INVENTORY T2, T5): a received copy's place in its thread's
-// numbering — the thread's sync state for the sender's numbering loaded, the ingest classifier run over the sender's
-// replay window, and the outcome committed (the message stored with the state it leaves, the thread's epoch adopted, a
-// refused message's seq consumed, a private chat latched compromised, a newer app's seq closed).
+// The receive pipeline's timeline step: a received copy's place in its thread's numbering — the thread's sync state for
+// the sender's numbering loaded, the ingest classifier run over the sender's replay window, and the outcome committed
+// (the message stored with the state it leaves, the thread's epoch adopted, a refused message's seq consumed, a private
+// chat latched compromised, a newer app's seq closed).
 
 #include "conversation/types/IThreadStore.h"
 #include "conversation/types/ThreadTypes.h"
@@ -32,7 +32,7 @@ struct TimelineCopy {
   std::string sender;
   /** Whose seqs the thread counts: a direct thread's participant, a group copy's sender. */
   std::string seq_owner;
-  /** The sending device's numbering (M021, delivery's CopyNumbering): empty for the account's. */
+  /** The sending device's numbering (delivery's CopyNumbering): empty for the account's. */
   std::string numbering;
 };
 
@@ -76,10 +76,10 @@ public:
     uint32_t chat_target_epoch = 0;
   };
   /**
-   * A direct copy's start: a chat opened for it (`new_thread`) or a device pair's numbering (`device_copy`, M021)
-   * starts from scratch when nothing is held; the account pair's needs its state unless the copy is a sending
-   * device's account copy or at an epoch the peer moved to. `epoch_before`: the pair's epoch as read before the copy
-   * was opened. None: refused (logged).
+   * A direct copy's start: a chat opened for it (`new_thread`) or a device pair's numbering (`device_copy`) starts from
+   * scratch when nothing is held; the account pair's needs its state unless the copy is a sending device's account copy
+   * or at an epoch the peer moved to. `epoch_before`: the pair's epoch as read before the copy was opened. None:
+   * refused (logged).
    */
   std::optional<DirectStart> DirectSyncState(const TimelineCopy& copy, bool new_thread, bool device_copy,
                                              std::optional<uint32_t> epoch_before) const;
@@ -94,12 +94,12 @@ public:
   IngestClassifierResult Classify(const TimelineCopy& copy, const PeerSyncState& sync_state, uint32_t chat_target_epoch,
                                   bool strict, bool authorized_older_backfill);
 
-  /** D038: a private chat's numbering latches compromised (until a rotate or the pause). */
+  /** A private chat's numbering latches compromised (until a rotate or the pause). */
   void LatchCompromised(const TimelineCopy& copy, const IngestClassifierResult& classified);
   /**
    * A message refused after its sender verified (a membership or control that did not apply, the annotation cap, a
-   * psk_rotate refused): its seq is consumed — closed as empty in its numbering's sync state — so sync never stalls
-   * on it (INVENTORY T5). Not at an epoch advance: the epoch moves with a stored message only.
+   * psk_rotate refused): its seq is consumed — closed as empty in its numbering's sync state — so sync never stalls on
+   * it. Not at an epoch advance: the epoch moves with a stored message only.
    */
   void ConsumeRefusedSeq(const TimelineCopy& copy, const IngestClassifierResult& classified);
   /**
@@ -116,9 +116,9 @@ public:
   bool Commit(const TimelineCopy& copy, const ThreadMessage& persisted, const IngestClassifierResult& classified,
               std::optional<uint32_t> advanced_from);
   /**
-   * A newer app's copy (T2) at the epoch the pair is at: unless a row holds its seq, the seq is closed as empty (a
-   * genuine message there would still be taken as a late fill) and the tail moves through it and whatever was held
-   * after it, so the thread leaves Gap and no repair asks for it again.
+   * A newer app's copy at the epoch the pair is at: unless a row holds its seq, the seq is closed as empty (a genuine
+   * message there would still be taken as a late fill) and the tail moves through it and whatever was held after it, so
+   * the thread leaves Gap and no repair asks for it again.
    */
   void CloseNewerSeq(const TimelineCopy& copy);
 

@@ -21,7 +21,7 @@ const char* EnvOrNull(const char* name) {
 }
 
 std::optional<std::vector<uint8_t>> LoadSignKeyFromEnv() {
-  const char* hex = EnvOrNull("PP_BROWSER_RELAY_INTEGRATION_SIGN_KEY_HEX");
+  const char* hex = EnvOrNull("PP_RELAY_INTEGRATION_SIGN_KEY_HEX");
   if (hex == nullptr) {
     return std::nullopt;
   }
@@ -35,23 +35,23 @@ std::optional<std::vector<uint8_t>> LoadSignKeyFromEnv() {
 } // namespace
 
 TEST(RelayLiveIntegrationTest, FetchChatHistoryAgainstLiveRelayWhenConfigured) {
-  const char* base_url = EnvOrNull("PP_BROWSER_RELAY_INTEGRATION_URL");
+  const char* base_url = EnvOrNull("PP_RELAY_INTEGRATION_URL");
   if (base_url == nullptr) {
-    GTEST_SKIP() << "Set PP_BROWSER_RELAY_INTEGRATION_URL to run live relay integration (D093)";
+    GTEST_SKIP() << "Set PP_RELAY_INTEGRATION_URL to run live relay integration";
   }
 
-  const char* requester = EnvOrNull("PP_BROWSER_RELAY_INTEGRATION_REQUESTER");
-  const char* peer = EnvOrNull("PP_BROWSER_RELAY_INTEGRATION_PEER");
+  const char* requester = EnvOrNull("PP_RELAY_INTEGRATION_REQUESTER");
+  const char* peer = EnvOrNull("PP_RELAY_INTEGRATION_PEER");
   if (requester == nullptr || peer == nullptr) {
-    GTEST_SKIP() << "Set PP_BROWSER_RELAY_INTEGRATION_REQUESTER and PP_BROWSER_RELAY_INTEGRATION_PEER";
+    GTEST_SKIP() << "Set PP_RELAY_INTEGRATION_REQUESTER and PP_RELAY_INTEGRATION_PEER";
   }
 
   auto sign_key = LoadSignKeyFromEnv();
   if (!sign_key) {
-    GTEST_SKIP() << "Set PP_BROWSER_RELAY_INTEGRATION_SIGN_KEY_HEX (ML-DSA-65 secret key, hex)";
+    GTEST_SKIP() << "Set PP_RELAY_INTEGRATION_SIGN_KEY_HEX (ML-DSA-65 secret key, hex)";
   }
   if (sign_key->size() != kMlDsa65SecretKeyBytes) {
-    GTEST_SKIP() << "PP_BROWSER_RELAY_INTEGRATION_SIGN_KEY_HEX must be ML-DSA-65 secret (" << kMlDsa65SecretKeyBytes
+    GTEST_SKIP() << "PP_RELAY_INTEGRATION_SIGN_KEY_HEX must be ML-DSA-65 secret (" << kMlDsa65SecretKeyBytes
                  << " bytes)";
   }
 

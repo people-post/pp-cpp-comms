@@ -473,7 +473,7 @@ protected:
 
   std::filesystem::path data_dir_;
   std::unique_ptr<InMemoryConversationStore> store_;
-  /** The in-memory rows; their reads can be made to fail (DEV/PLAN-call-ui-never-detached.md). */
+  /** The in-memory rows; their reads can be made to fail. */
   std::unique_ptr<FailingCallSessionStore> sessions_;
   std::unique_ptr<InMemoryCallMediaKeyStore> keys_;
   std::unique_ptr<ContactsStore> contacts_;
@@ -506,7 +506,7 @@ protected:
   /** The last CallAccept on the wire (the answerer start may send more after it). */
   std::string last_sent_accept_payload_;
   int sent_rosters_ = 0;
-  /** Who the calls asked to get our relay grant (multi-relay MR005), in order. */
+  /** Who the calls asked to get our relay grant, in order. */
   std::vector<std::string> granted_;
   /** CallEnded put on the wire. */
   int sent_ended_ = 0;
@@ -573,7 +573,7 @@ TEST_F(CallSessionInboundComposeTest, StaleInviteDroppedByRelayAge) {
   EXPECT_FALSE(pending->has_value());
 }
 
-// B24: an invite read after the call ended here (its leave came first, or a replay) rings nothing.
+// An invite read after the call ended here (its leave came first, or a replay) rings nothing.
 TEST_F(CallSessionInboundComposeTest, AReplayedInviteForACallAlreadyEndedRingsNothing) {
   const std::string call_id = "call:over";
   auto msg = MakeInviteMessage(call_id);
@@ -694,8 +694,8 @@ TEST_F(CallSessionInboundComposeTest, DeclineClearsPendingInvite) {
   EXPECT_GE(sent_control_messages_, 1);
 }
 
-// #777: a device whose sends are refused (signed out, or offline) still declines locally: no invite left ringing for
-// up to the invite's lifetime, the participant Declined, and a new call can be placed at once.
+// A device whose sends are refused (signed out, or offline) still declines locally: no invite left ringing for up to
+// the invite's lifetime, the participant Declined, and a new call can be placed at once.
 TEST_F(CallSessionInboundComposeTest, ADeclineWhoseSendIsRefusedStillClearsTheInviteAndFreesTheLine) {
   const std::string call_id = "call:decline-refused";
   auto msg = MakeInviteMessage(call_id);
@@ -1066,8 +1066,8 @@ TEST_F(CallSessionInboundComposeTest, AcceptFansOutTheRoster) {
   EXPECT_GT(sent_rosters_, 0);
 }
 
-// Multi-relay MR005: answering a call grants the caller (and anyone joined in it), so its signaling to us is a
-// contact's on our relay, not a stranger's held to 3 an hour (the lab's stranger calls, grown calls).
+// Answering a call grants the caller (and anyone joined in it), so its signaling to us is a contact's on our relay, not
+// a stranger's held to 3 an hour (the lab's stranger calls, grown calls).
 TEST_F(CallSessionInboundComposeTest, AnsweringACallGrantsTheCaller) {
   const std::string call_id = "call:grant-on-answer";
   auto msg = MakeInviteMessage(call_id);
@@ -1080,8 +1080,8 @@ TEST_F(CallSessionInboundComposeTest, AnsweringACallGrantsTheCaller) {
   EXPECT_EQ(std::find(granted_.begin(), granted_.end(), local_identity_), granted_.end()) << "never ourselves";
 }
 
-// MR005: someone joining a call we are in is granted — its own accept, or its own roster saying it joined; a
-// roster's word about third parties grants nobody.
+// Someone joining a call we are in is granted — its own accept, or its own roster saying it joined; a roster's word
+// about third parties grants nobody.
 TEST_F(CallSessionInboundComposeTest, SomeoneJoiningACallWeAreInIsGrantedByItsOwnWordOnly) {
   const std::string call_id = "call:grant-on-join";
   SeedOffererRingingCall(call_id);
@@ -1124,8 +1124,8 @@ TEST_F(CallSessionInboundComposeTest, SomeoneJoiningACallWeAreInIsGrantedByItsOw
       << "Carol, by her own roster; not Dave, whom only her roster names";
 }
 
-// PR #216 follow-up: DropFollowUps (hub teardown, before the store and delivery go) drops a
-// roster fan-out the accept already reported but the owner has not run yet.
+// DropFollowUps (hub teardown, before the store and delivery go) drops a roster fan-out the accept already reported but
+// the owner has not run yet.
 TEST_F(CallSessionInboundComposeTest, DropFollowUpsDropsAQueuedRosterFanOut) {
   const std::string call_id = "call:roster-dropped";
   auto msg = MakeInviteMessage(call_id);
@@ -1327,9 +1327,9 @@ TEST_F(CallSessionInboundComposeTest, GroupVoiceAnswerDoesNotNarrowCaller) {
   EXPECT_TRUE(**video_allowed) << "voice-only Accept from one of >=2 invitees must not narrow the whole call";
 }
 
-// PR #230 review: narrowing keys on the call's origin, not the live row count. A group-thread call
-// with a single invitee (2 rows) stays video-allowed; a direct call still narrows after the caller
-// added a guest (3 rows) before the voice-only accept arrived — both sides then agree.
+// Narrowing keys on the call's origin, not the live row count. A group-thread call with a single invitee (2 rows) stays
+// video-allowed; a direct call still narrows after the caller added a guest (3 rows) before the voice-only accept
+// arrived — both sides then agree.
 TEST_F(CallSessionInboundComposeTest, VoiceAnswerNarrowingFollowsTheCallOrigin) {
   const std::string group_call = "call:group-one-invitee";
   SeedOffererRingingCall(group_call, /*video_allowed=*/true);
@@ -1654,8 +1654,8 @@ TEST_F(CallSessionInboundComposeTest, InboundHopRefuseEndsBoundCall) {
   EXPECT_EQ(err->kind, CallMediaErrorKind::Other);
   EXPECT_EQ(err->message, "No shared hop");
   // The owner's sentence (V029, localized by the sender) is the user's words: the notice shows it as is. Unmarked, the
-  // notice layer took it for developer text and showed the generic error (#178's rule) — the refused guest read
-  // "Something went wrong".
+  // notice layer took it for developer text and showed the generic error — the refused guest read "Something went
+  // wrong".
   EXPECT_EQ(err->user, "No shared hop");
 }
 
@@ -1845,7 +1845,7 @@ std::string DetailOf(const std::string& payload_json) {
   return payload ? payload->getString("detail").value_or("") : std::string();
 }
 
-// M024: an invite carries the media key itself — its lane copy is sealed for one device of the callee's.
+// An invite carries the media key itself — its lane copy is sealed for one device of the callee's.
 TEST_F(CallSessionInboundComposeTest, AnInviteCarriesTheKey) {
   Thread thread;
   thread.id = "thread-dm-key-forms";
@@ -1863,8 +1863,8 @@ TEST_F(CallSessionInboundComposeTest, AnInviteCarriesTheKey) {
   EXPECT_EQ(Base64Decode(invite->media_key_b64).value(), **key) << "the key itself";
 }
 
-// M024: a device that reads its own lane copy takes the key it carries — no session of the calls' own, so a callee
-// whose account session went another device's way (B186) still has the key.
+// A device that reads its own lane copy takes the key it carries — no session of the calls' own, so a callee whose
+// account session went another device's way still has the key.
 TEST_F(CallSessionInboundComposeTest, AnInvitesKeyIsTakenFromItsLaneCopy) {
   const std::string call_id = "call:key-in-copy";
   auto msg = MakeInviteMessage(call_id);
@@ -1911,8 +1911,7 @@ TEST_F(CallSessionInboundComposeTest, InviteAnsweringAJoinRequestIsNotUrgent) {
   EXPECT_FALSE(invite_urgent_[1]);
 }
 
-// PR #240 review: a new call whose invites cannot go out must leave the current call alone, and must
-// not stay behind ringing.
+// A new call whose invites cannot go out must leave the current call alone, and must not stay behind ringing.
 TEST_F(CallSessionInboundComposeTest, StartCallThatCannotInviteKeepsTheCurrentCall) {
   for (const char* id : {"thread-dm-a", "thread-dm-b"}) {
     Thread thread;
@@ -2078,7 +2077,7 @@ TEST_F(CallSessionInboundComposeTest, MuteAndVideoControlsOnActiveMedia) {
   EXPECT_GT(sent_control_messages_, before_hold) << "hold should fan-out CallRoster";
   ASSERT_TRUE(OnCallsOwner([&] { return csm_->SetLocalOnHold(false); }));
   EXPECT_FALSE(sessions_->FindParticipant(call_id, local_identity_).value()->media.on_hold);
-  // B221: the hold's mic change goes out with the hold in ONE roster, and both land in the roster's own row.
+  // The hold's mic change goes out with the hold in ONE roster, and both land in the roster's own row.
   const int before_both = sent_control_messages_;
   ASSERT_TRUE(OnCallsOwner([&] { return csm_->SetLocalOnHold(true, true); }));
   EXPECT_EQ(sent_control_messages_ - before_both, 1) << "mute + hold = one roster, not two";
@@ -2098,9 +2097,8 @@ TEST_F(CallSessionInboundComposeTest, MuteAndVideoControlsOnActiveMedia) {
   EXPECT_EQ(sent_control_messages_, before_pause);
   ASSERT_TRUE(OnCallsOwner([&] { return csm_->SetLocalVideoPaused(false, 0); }));
 
-  // B225: SetLocalVideoEnabled, open or close, ends any "paused" (the roster row and the manager's own mark): the
-  // others are never left on "Camera paused" by a user's close, nor by an open that did not come through the pause's
-  // own undo.
+  // SetLocalVideoEnabled, open or close, ends any "paused" (the roster row and the manager's own mark): the others are
+  // never left on "Camera paused" by a user's close, nor by an open that did not come through the pause's own undo.
   for (const bool enabled : {false, true}) {
     auto row = sessions_->FindParticipant(call_id, local_identity_);
     ASSERT_TRUE(row && row->has_value());
@@ -2269,9 +2267,8 @@ TEST_F(CallGuestComposeTest, AMembersDeviceWithoutTheRosterYetIsNotRemoved) {
   EXPECT_EQ(StateOf(call_id, local_identity_), CallParticipantState::Joined) << "a member: it stays";
 }
 
-// 51b358328 (B123) and V062 2: a member's device that does not hold the roster yet adds people to the group's call as
-// ordinary invites (it cannot tell a member from a stranger); a guest's device (its own row names who brought it)
-// adds nobody.
+// V062 2: a member's device that does not hold the roster yet adds people to the group's call as ordinary invites (it
+// cannot tell a member from a stranger); a guest's device (its own row names who brought it) adds nobody.
 TEST_F(CallGuestComposeTest, AMembersDeviceWithoutTheRosterYetAddsPeopleAGuestsDoesNot) {
   const std::string call_id = "call:add-no-roster";
   SeedGroupCallWithGuest(call_id);
@@ -2289,7 +2286,7 @@ TEST_F(CallGuestComposeTest, AMembersDeviceWithoutTheRosterYetAddsPeopleAGuestsD
   EXPECT_EQ(refused.error().message, "Guests can't add people to this call");
 }
 
-// LS009 change 1 and #380: in a group call a failed 1:1 leg does not end the call. It waits for the owner's relay
+// LS009 change 1: in a group call a failed 1:1 leg does not end the call. It waits for the owner's relay
 // (HopWaiting: the hop may act, the attach wait runs), which brings this member in or runs out (MediaUnavailable).
 TEST_F(CallGuestComposeTest, AGroupCallsFailedDirectLegWaitsForItsRelay) {
   const std::string call_id = "call:group-leg-failed";
@@ -2410,10 +2407,9 @@ TEST_F(CallGuestComposeTest, RemovingFromHereNeedsOwnerOrAdminAndAGuest) {
   EXPECT_EQ(StateOf(call_id, "account:erin"), CallParticipantState::Left);
 }
 
-// DEV/PLAN-call-ui-never-detached.md reviews 3 and 4 (B199): a read of the call's people that fails never ends a call
-// that may go on, and never keeps one that is certainly over. A 1:1 call needs no count: its one peer leaving or
-// declining, or this device leaving, is the end. A group's call does what it can now and decides "is anyone left" once
-// readable — or from the live call after a few failed reads.
+// A read of the call's people that fails never ends a call that may go on, and never keeps one that is certainly over.
+// A 1:1 call needs no count: its one peer leaving or declining, or this device leaving, is the end. A group's call does
+// what it can now and decides "is anyone left" once readable — or from the live call after a few failed reads.
 TEST_F(CallSessionInboundComposeTest, AOneToOnePeerLeavingEndsTheCallWhenTheRosterCannotBeRead) {
   const std::string call_id = "call:leave-unread";
   ASSERT_NO_FATAL_FAILURE(SeedConnectedCall(call_id, /*group=*/false));

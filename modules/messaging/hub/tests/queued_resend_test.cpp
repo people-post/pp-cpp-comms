@@ -1,4 +1,4 @@
-// B236: a message of ours sent again as itself — after a restart (what was still queued) or by a tap on its red mark.
+// A message of ours sent again as itself — after a restart (what was still queued) or by a tap on its red mark.
 // The same message id, its copy sealed again in the device pair as a first send seals it: the recipient keeps it once
 // (its receive pipeline drops an id it holds), and gets it when the first copy never arrived.
 #include "messaging/hub/QueuedResend.h"
@@ -116,7 +116,7 @@ struct Side {
   RelayEnvelope Seal(const ThreadMessage& message, const Side& peer, const bool resend) {
     SendRelayOptions options;
     if (resend) {
-      options = copy_ask::ResendOptions(message); // wakes nobody (P022)
+      options = copy_ask::ResendOptions(message); // wakes nobody
     }
     const AccountCardDevice device = peer.keys.device.Entry();
     const PeerSessionKey pair = GroupE2ePayloadCodec::PairTargetKey(peer.keys.account_id, device.peer_id);
@@ -212,7 +212,7 @@ TEST_F(QueuedResendTest, AFirstCopyThatNeverArrivedIsReadFromTheOneSentAgain) {
   EXPECT_TRUE(bob_->Receive(alice_->Seal(alice_->Store(chat, "next"), *bob_, false)).persisted);
 }
 
-// B236 R3: the copy dropped by its id is no new message for the recipient — nothing is stored, so the receive paths
+// The copy dropped by its id is no new message for the recipient — nothing is stored, so the receive paths
 // (MeshDeliveryOrchestrator: OnInboundMessagePersisted, the inbound and background notices) raise no unread count and
 // no notice: each of them runs only for a persisted outcome.
 TEST_F(QueuedResendTest, TheCopyDroppedByItsIdIsNoNewMessageForTheRecipient) {
@@ -227,9 +227,9 @@ TEST_F(QueuedResendTest, TheCopyDroppedByItsIdIsNoNewMessageForTheRecipient) {
   EXPECT_FALSE(again.missing_copy) << "no copy asked for either";
 }
 
-// B236 R2 (open, see the report): the copy sent again is numbered anew in its device pair, so the number the first
-// copy (or the dropped one) used is a hole on the recipient's side: the next message is accepted, but as past a gap,
-// and the pair's contiguous count stays below the hole. Nothing is lost or held back; what remains is the repair.
+// The copy sent again is numbered anew in its device pair, so the number the first copy (or the dropped one) used is a
+// hole on the recipient's side: the next message is accepted, but as past a gap, and the pair's contiguous count stays
+// below the hole. Nothing is lost or held back; what remains is the repair.
 TEST_F(QueuedResendTest, TheNumberADroppedCopyUsedStaysAHoleTheNextMessagesAreReadPastIt) {
   const Thread chat = alice_->PublicChatWith(*bob_);
   const ThreadMessage first = alice_->Store(chat, "one");
@@ -532,7 +532,7 @@ TEST_F(StoredResendTest, AFailedMessageGoesAgainAsItselfAndIsMarkedSent) {
   Drain();
   ASSERT_EQ(relay_->SentWithId("m1"), 1u) << "the same message id";
   EXPECT_EQ(relay_->Sent().front().recipient_account_id.value_or(""), bob_.account_id);
-  EXPECT_TRUE(relay_->Sent().front().relay_wake_hint.empty()) << "P022: a re-sent copy wakes nobody";
+  EXPECT_TRUE(relay_->Sent().front().relay_wake_hint.empty()) << "a re-sent copy wakes nobody";
   EXPECT_EQ(Delivery(chat_.id, "m1"), MessageDelivery::Relayed);
   auto again = mesh_->ResendStoredMessage(chat_.id, "m1");
   EXPECT_FALSE(again) << "delivered: never sent again";
@@ -594,7 +594,7 @@ TEST_F(StoredResendTest, AGroupWeWereRemovedFromOrStillCheckingSendsNothing) {
   EXPECT_TRUE(relay_->Sent().empty());
 }
 
-// R7 + the resume: what was still queued shows queued from the first frame, goes once at the first sync, and a tap
+// The resume: what was still queued shows queued from the first frame, goes once at the first sync, and a tap
 // racing the resume makes no second copy.
 TEST_F(StoredResendTest, AfterAStartTheQueuedRowsShowQueuedThenGoOnceEvenWithATapRacing) {
   Add(chat_.id, "q1", MessageDelivery::Pending);
@@ -619,7 +619,7 @@ TEST_F(StoredResendTest, AfterAStartTheQueuedRowsShowQueuedThenGoOnceEvenWithATa
   Drain();
   EXPECT_EQ(relay_->SentWithId("q1"), 1u) << "the tap and the resume: one copy";
   for (const RelayEnvelope& envelope : relay_->Sent()) {
-    EXPECT_TRUE(envelope.relay_wake_hint.empty()) << "the start's resend wakes nobody either (P022)";
+    EXPECT_TRUE(envelope.relay_wake_hint.empty()) << "the start's resend wakes nobody either";
   }
   EXPECT_EQ(relay_->SentWithId("q2"), 1u);
   EXPECT_EQ(relay_->SentWithId("old"), 0u);
@@ -638,11 +638,11 @@ TEST_F(StoredResendTest, AResumedSendRefusedForGoodEndsRed) {
   EXPECT_FALSE(mesh_->SendStartedMs("q1")) << "nothing of it is tried any more: the red mark";
 }
 
-// B236 R2, evidence for the transport owner (no product change): a device-pair copy that never arrives (here: lost on
-// the way) leaves a hole in that pair's numbering on the recipient. Driven through the real relay poll path of the
-// recipient's orchestrator: one copy, the hole, then five genuine messages, the sender answering every history ask
-// empty. Recorded: the decision for each message, the history asks the recipient makes (MaybeRepairGap), and whether
-// the empty answers close the pair's hole.
+// Evidence for the transport owner (no code change): a device-pair copy that never arrives (here: lost on the way)
+// leaves a hole in that pair's numbering on the recipient. Driven through the real relay poll path of the recipient's
+// orchestrator: one copy, the hole, then five genuine messages, the sender answering every history ask empty. Recorded:
+// the decision for each message, the history asks the recipient makes (MaybeRepairGap), and whether the empty answers
+// close the pair's hole.
 TEST_F(StoredResendTest, ADevicePairHoleIsAskedAboutOnEveryLaterMessageAndNeverCloses) {
   const LocalIdentity me = *identity_.Get();
   mesh_->SetProfileDataDir(dir_.string());
@@ -717,7 +717,7 @@ TEST_F(StoredResendTest, ADevicePairHoleIsAskedAboutOnEveryLaterMessageAndNeverC
                  std::to_string(asks_after_each[0]) + "," + std::to_string(asks_after_each[1]) + "," +
                      std::to_string(asks_after_each[2]) + "," + std::to_string(asks_after_each[3]) + "," +
                      std::to_string(asks_after_each[4]));
-  std::cout << "[ R2 evidence ] history asks after each of 5 messages (cumulative): " << asks_after_each[0] << ","
+  std::cout << "[ evidence ] history asks after each of 5 messages (cumulative): " << asks_after_each[0] << ","
             << asks_after_each[1] << "," << asks_after_each[2] << "," << asks_after_each[3] << "," << asks_after_each[4]
             << "; ranges:" << ranges << "; pair contiguous=" << pair_state->contiguous_peer_seq
             << " phase=" << static_cast<int>(pair_state->phase) << " loaded_max=" << pair_state->loaded_max_seq
@@ -728,7 +728,7 @@ TEST_F(StoredResendTest, ADevicePairHoleIsAskedAboutOnEveryLaterMessageAndNeverC
   EXPECT_EQ(pair_state->phase, PeerSyncPhase::Gap);
 }
 
-// --- B236: a chat held while the recipient has not added us -----------------------------------------------------
+// --- A chat held while the recipient has not added us -----------------------------------------------------------
 
 const Error kStrangerQuota = AppError::Auth(Err::Auth::StrangerQuota, "stranger_quota_exceeded");
 
@@ -807,7 +807,7 @@ TEST_F(StoredResendTest, AnotherRefusalReasonDoesNotHoldTheChat) {
   EXPECT_EQ(HeldLines(store_, chat_.id), 0u);
 }
 
-// B236: after a restart the queued messages of a chat go again in the order they were written — whatever order the
+// After a restart the queued messages of a chat go again in the order they were written — whatever order the
 // store lists them in — and, refused for the stranger quota, still in that order once the grant comes.
 TEST_F(StoredResendTest, AfterARestartAChatsQueuedMessagesGoInTheOrderWritten) {
   const std::vector<std::string> written = {"w1", "w2", "w3", "w4", "w5"};
@@ -871,9 +871,9 @@ TEST_F(StoredResendTest, AResendInARestoredPairStartsItsNextEpochFirstAndThePeer
   EXPECT_EQ(read.persisted_message->id, "m1");
 }
 
-// Pre-PR review 1: a recipient that charges, and no way to pay (P001): a new send is refused before anything is stored
-// or sent; a resend of a row of that chat is refused the same way — never sent blindly — and the start's resume of one
-// ends red rather than queued.
+// A recipient that charges, and no way to pay: a new send is refused before anything is stored or sent; a resend of a
+// row of that chat is refused the same way — never sent blindly — and the start's resume of one ends red rather than
+// queued.
 TEST_F(StoredResendTest, ARecipientThatChargesRefusesAResendAsItRefusesANewSend) {
   InitiationBillingStore billing(dir_.string());
   ASSERT_TRUE(billing.SetRelayFloor(bob_.account_id, 100)); // the relay's payment_required
@@ -921,7 +921,7 @@ TEST_F(StoredResendTest, ANewMessageBeforeTheFirstSyncGoesAfterTheChatsQueuedRow
   }
 }
 
-// --- B236: our other devices get a message only once it is through ------------------------------------------------
+// --- Our other devices get a message only once it is through ------------------------------------------------------
 
 class MirrorTest : public StoredResendTest {
 protected:
@@ -1007,7 +1007,7 @@ TEST_F(MirrorTest, AGroupMessageIsMirroredOnceAMemberGotIt) {
   EXPECT_EQ(mirrored_.front().second.group_id, "g1");
 }
 
-// --- #777: the control lane obeys the signed-out rule as chat sends do (M021 d4) ---------------------------------
+// --- The control lane obeys the signed-out rule as chat sends do -------------------------------------------------
 
 /**
  * (No direct link is wired into this fixture — amp_links is null — so a control send can only reach the relay fake;

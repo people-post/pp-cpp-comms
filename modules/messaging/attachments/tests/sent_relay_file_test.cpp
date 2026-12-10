@@ -1,5 +1,5 @@
-// B236: before a picture / file / voice message of ours is sent again as itself (a tap on its red mark), whether the
-// server copy it points at is known to be gone — then the tap says so in plain words instead of sending a message the
+// Before a picture / file / voice message of ours is sent again as itself (a tap on its red mark), whether the server
+// copy it points at is known to be gone — then the tap says so in plain words instead of sending a message the
 // recipient could not open.
 #include "messaging/attachments/SentRelayFile.h"
 

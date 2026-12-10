@@ -8,8 +8,8 @@
 namespace pp::delivery {
 
 /**
- * What a send's outcome does to the transcript row it carries (B236): a message shows "queued" while the outbox still
- * tries and "failed" only once it gives up, so
+ * What a send's outcome does to the transcript row it carries: a message shows "queued" while the outbox still tries
+ * and "failed" only once it gives up, so
  * - a failure the outbox tries again after (`retrying`) leaves the row as it is (queued);
  * - a delivery marks it delivered (one copy or member out is enough);
  * - a final failure marks it failed — unless another request of the same message is still under way

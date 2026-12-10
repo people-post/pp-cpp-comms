@@ -24,8 +24,8 @@
 namespace pp::delivery {
 namespace {
 
-// A held `watch` (pp-specs contracts/relay/AMP.md § watch; NR4 step 4): B serves a relay that keeps each watch's
-// channel and says mail, ping or no when the test tells it to; A watches it.
+// A held `watch` (pp-specs contracts/relay/AMP.md § watch): B serves a relay that keeps each watch's channel and says
+// mail, ping or no when the test tells it to; A watches it.
 
 class AmpRelayWatchTest : public ::testing::Test {
 protected:

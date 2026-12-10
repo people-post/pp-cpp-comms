@@ -77,11 +77,11 @@ bool AttachmentTriesPeerDirect(const std::optional<Thread>& thread, uint64_t pla
 uint64_t AttachmentQuotaNeededBytes(const Error& quota_error);
 
 /**
- * Deliver an already staged attachment (a retry, also after the app was killed): the same ciphertext and key, a
- * direct push first when it is small and the contact is reachable, the server beside it once the push has run for
+ * Deliver an already staged attachment (a retry, also after the app was killed): the same ciphertext and key, a direct
+ * push first when it is small and the contact is reachable, the server beside it once the push has run for
  * kDirectHeadStart (or at once on its failure); the first to deliver gives the result. A record already delivered
  * returns its fields at once. `options.outgoing` and `options.dek` are required. The send holds `blob` until it ends:
- * the client it started with, whatever the caller's client becomes meanwhile (a preferred relay changed, MR006).
+ * the client it started with, whatever the caller's client becomes meanwhile (a preferred relay changed).
  */
 void ResumeChatAttachmentAsync(std::shared_ptr<IBlobClient> blob, IdentityStore& identity,
                                const OutgoingAttachmentRecord& record, ChatAttachmentUploadOptions options,

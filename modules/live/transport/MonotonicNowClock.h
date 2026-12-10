@@ -9,12 +9,12 @@
 namespace pp::live {
 
 /**
- * A `pp::adp::Clock` on `util::MonotonicNowMs()`: ms that only move forward and go on counting while the device
- * sleeps (THREADING § Clocks), so a gap that spans a suspend shows as one. The call paths' clock (`CallHopPath`,
- * `LiveFrameChannel`, `CallDirectPath`): call liveness, the attach wait and the keys' hold windows count on it.
- * Not `MonotonicClock`, which reads steady_clock (it stops while Linux and Android are suspended); compare its times
- * only with each other. Stateless, so any thread may read it (the hop's frames are sealed and opened on the data
- * threads); a test passes a `pp::adp::VirtualClock`, whose reads are atomic.
+ * A `pp::adp::Clock` on `util::MonotonicNowMs()`: ms that only move forward and go on counting while the device sleeps,
+ * so a gap that spans a suspend shows as one. The call paths' clock (`CallHopPath`, `LiveFrameChannel`,
+ * `CallDirectPath`): call liveness, the attach wait and the keys' hold windows count on it. Not `MonotonicClock`, which
+ * reads steady_clock (it stops while Linux and Android are suspended); compare its times only with each other.
+ * Stateless, so any thread may read it (the hop's frames are sealed and opened on the data threads); a test passes a
+ * `pp::adp::VirtualClock`, whose reads are atomic.
  */
 class MonotonicNowClock final : public pp::adp::Clock {
 public:

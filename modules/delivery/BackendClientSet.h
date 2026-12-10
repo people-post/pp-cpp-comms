@@ -21,25 +21,26 @@
 namespace pp::delivery {
 
 /**
- * The backend's clients for one profile (capability-repos CR018), built from its endpoints and rebuilt when
- * they change. A client whose endpoint did not change is kept. Signed requests use the signer once set.
+ * The backend's clients for one profile, built from its endpoints and rebuilt when they change. A client whose endpoint
+ * did not change is kept. Signed requests use the signer once set.
  *
- * Two origins (multi-relay MR006): the **org's** (the config's `relay` / `registration`, the deployment's) and **our
- * relays**, preferred first (My relays, the profile's; by default the org's relay and `relay.extra_base_urls`). The
- * preferred relay carries the relay services: messages and push (Relay, PushDevices), registration, profile photos,
- * blobs and chat files (Blob); the directory asks it first unless one is configured apart. The org's keeps client
- * compatibility (ClientCompat) and the home of what is not moved yet: account lockers (Locker) and stream history
- * (HistoryRelay, while that relay is ours). A relay of ours the deployment does not configure (one the person added)
- * is spoken to over https to public addresses only, outside developer builds (PublicOnly). A registration client keeps the Brief LLM key only on the org's relay.
+ * Two origins: the **org's** (the config's `relay` / `registration`, the deployment's) and **our relays**, preferred
+ * first (My relays, the profile's; by default the org's relay and `relay.extra_base_urls`). The preferred relay carries
+ * the relay services: messages and push (Relay, PushDevices), registration, profile photos, blobs and chat files
+ * (Blob); the directory asks it first unless one is configured apart. The org's keeps client compatibility
+ * (ClientCompat) and the home of what is not moved yet: account lockers (Locker) and stream history (HistoryRelay,
+ * while that relay is ours). A relay of ours the deployment does not configure (one the person added) is spoken to over
+ * https to public addresses only, outside developer builds (PublicOnly). A registration client keeps the AI service key
+ * only on the org's relay.
  *
  * Our other relays get a message, push-device and registration client each (OurRelays). The directory asks the
  * configured one and then each other relay of ours it does not name (OurRelaysDirectory): a name search all at once, a
  * lookup in order; the cards its lookups carry go to DirectoryCards. Sends go through one stable RelaySendCoordinator
  * (Sender): into the recipient's relays in list order, with a client of its own for a relay not ours.
  *
- * Every signed call names its relay (multi-relay MR007, MR008): the clients of our relays and of the org's
- * registration URL sign for the PeerId each is expected to answer to (SetPins: RelayPins::AudienceFor), a relay not
- * ours for the PeerId the recipient's card (or QR code) names. The owner's thread.
+ * Every signed call names its relay: the clients of our relays and of the org's registration URL sign for the PeerId
+ * each is expected to answer to (SetPins: RelayPins::AudienceFor), a relay not ours for the PeerId the recipient's card
+ * (or QR code) names. The owner's thread.
  */
 class BackendClientSet : public Module {
 public:
@@ -52,9 +53,9 @@ public:
     /** The org's registration URL (config `registration`): the home of stream history. */
     ServiceEndpointConfig registration;
     /**
-     * The services the backend's table names (profile-model PM002), each by its own address: **empty is absent** — no
-     * client is made and no default or other service's address stands in. The account lockers' home, client
-     * compatibility's, and the Brief LLM token service (the org's registration client renews there).
+     * The services the backend's table names, each by its own address: **empty is absent** — no client is made and no
+     * default or other service's address stands in. The account lockers' home, client compatibility's, and the org's AI
+     * service token (the org's registration client renews there).
      */
     std::string account_locker;
     std::string client_compat;
@@ -102,12 +103,12 @@ public:
    */
   void SetPins(std::shared_ptr<RelayPins> pins);
   const std::shared_ptr<RelayPins>& Pins() const { return pins_; }
-  /** The relay sends' grants and our key (MR003 / MR005), for the relay client now and after a rebuild. */
+  /** The relay sends' grants and our key, for the relay client now and after a rebuild. */
   void SetRelaySendHooks(RelaySendHooks hooks);
   /**
-   * Clients for relays reached over Amp (a contact's node relays, ours; node-relay NR006 / NR009): `maker` is given the
-   * relay and our send hooks now, and checks the relay's identity before anything is signed for it (blocking: it runs
-   * on `post`, the background the Amp copies go on). None: no Amp copy is sent.
+   * Clients for relays reached over Amp (a contact's node relays, ours): `maker` is given the relay and our send hooks
+   * now, and checks the relay's identity before anything is signed for it (blocking: it runs on `post`, the background
+   * the Amp copies go on). None: no Amp copy is sent.
    */
   using AmpClientMaker =
       std::function<std::shared_ptr<IRelayClient>(const AmpRelay& relay, const RelaySendHooks& hooks)>;
@@ -119,7 +120,7 @@ public:
   /** Drops every client (the profile closes). */
   void Clear();
 
-  /** Shared: work in flight keeps the client it started with when a change replaces it (MR006). */
+  /** Shared: work in flight keeps the client it started with when a change replaces it. */
   std::shared_ptr<IRelayClient> Relay() const { return relay_; }
   /** Where the outbox sends: by the recipient's relay list (stable for this set's life). */
   RelaySendCoordinator& Sender() { return sender_; }
@@ -127,13 +128,13 @@ public:
   std::vector<OurRelay> OurRelays() const;
   /** The preferred relay's (shared, as Relay). */
   std::shared_ptr<IPushDeviceClient> PushDevices() const { return push_devices_; }
-  /** The client-compat service's (MR006; shared, as Relay): null when the backend names none. */
+  /** The client-compat service's (shared, as Relay): null when the backend names none. */
   std::shared_ptr<IClientCompatClient> ClientCompat() const { return client_compat_; }
   /** The preferred relay's (shared, as Relay). */
   std::shared_ptr<IRegistrationClient> Registration() const { return registration_; }
   /** The preferred relay's: profile photos and chat files (shared, as Relay). */
   std::shared_ptr<IBlobClient> Blob() const { return blob_; }
-  /** The account locker service's (MR006; shared, as Relay): null when the backend names none. */
+  /** The account locker service's (shared, as Relay): null when the backend names none. */
   std::shared_ptr<ILockerClient> Locker() const { return locker_; }
   /** Stream history: the relay of ours at the org's registration URL, where it was kept; else the preferred one. */
   std::shared_ptr<IRelayClient> HistoryRelay() const;
@@ -161,8 +162,8 @@ private:
   /** The account locker service (the table's; empty: none). */
   void ApplyHome(const std::string& url);
   void ApplyExtraRelays(const std::vector<std::string>& origins, size_t asked);
-  /** Each registration client of ours keeps the Brief LLM key only when its relay is the org's (every Apply). */
-  void WireBriefLlmKey();
+  /** Each registration client of ours keeps the AI service key only when its relay is the org's (every Apply). */
+  void WireOrgLlmKey();
   /** The directory the holders see: the configured one, then the directory of each other relay of ours it does not name. */
   void WireDirectory();
   /** The directory client of our relay at `origin`, kept while it stays ours. */

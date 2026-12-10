@@ -13,13 +13,13 @@
 namespace pp::conversation {
 namespace {
 
-// V062 / G017: who brings and removes guests in a group's live session, by role and preset.
+// V062: who brings and removes guests in a group's live session, by role and preset.
 TEST(LiveSessionConversationTest, RolesAndPresetsInTheGroupsSession) {
   const SessionGroupStanding open_member = GroupStandingOfMember(MemberRole::Member, GroupPreset::Open);
   EXPECT_TRUE(open_member.member);
   EXPECT_TRUE(open_member.may_bring_guest) << "Open: any member brings a guest";
   EXPECT_FALSE(open_member.may_remove_guest);
-  EXPECT_TRUE(open_member.may_invite_to_group) << "Open: any member adds a guest to the group (G019)";
+  EXPECT_TRUE(open_member.may_invite_to_group) << "Open: any member adds a guest to the group";
 
   const SessionGroupStanding managed_member = GroupStandingOfMember(MemberRole::Member, GroupPreset::Managed);
   EXPECT_FALSE(managed_member.may_bring_guest) << "Managed: the owner and admins only";

@@ -80,8 +80,8 @@ std::function<void(mesh::MediaDataFrame)> LiveFrameChannel::MakeFrameSink(std::s
     pkt.instance = frame.instance;
     pkt.capture_ts = frame.capture_ts;
     const int64_t now = self->clock_.NowMs();
-    // The newest epoch first; the previous one while the others switch to it. No key: nothing opens it (B003: never
-    // taken in clear).
+    // The newest epoch first; the previous one while the others switch to it. No key: nothing opens it (never taken in
+    // clear).
     const std::vector<LiveKeyRing::Key> open_with = keys->ForOpen(now);
     Roe<std::vector<uint8_t>> plain = Error("no key opened the frame");
     for (const LiveKeyRing::Key& key : open_with) {
@@ -117,7 +117,7 @@ MediaPacketSendFn LiveFrameChannel::MakeSendFn() {
           guard = std::make_shared<mesh::MediaFrameSendGuard>()](const MediaPacket& pkt) {
     const std::shared_ptr<const LivePathView> view = self->View(); // once per frame
     if (!view->send || !view->send->IsOpen()) {
-      self->engine_->NoteOutboundDrop(); // no transport now (the relay deps changed, #890): a counted drop (#912)
+      self->engine_->NoteOutboundDrop(); // no transport now (the relay deps changed): a counted drop
       return;
     }
     mesh::MediaDataFrame frame;
@@ -133,8 +133,8 @@ MediaPacketSendFn LiveFrameChannel::MakeSendFn() {
       return;
     }
     const LiveKeyRing::Key key = view->keys->Current(self->clock_.NowMs()); // V003 / V068: the newest the others hold
-    // No key: dropped (B003: never sent in clear). Never the same (channel, seq) twice under one instance and epoch:
-    // it would repeat a nonce (A029 H2).
+    // No key: dropped (never sent in clear). Never the same (channel, seq) twice under one instance and epoch: it would
+    // repeat a nonce (A029 H2).
     if (key.key.empty() || !guard->Admit(pkt.instance, key.epoch, static_cast<uint8_t>(pkt.channel_id), pkt.seq) ||
         !mesh::SealMediaFrame(key.key, view->frame_context, key.epoch, frame, pkt.payload)) {
       self->engine_->NoteOutboundDrop();

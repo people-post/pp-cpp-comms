@@ -67,7 +67,7 @@ TEST(CallScreenTest, ActivityShowsUntilMediaIsLive) {
 }
 
 TEST(CallScreenTest, AConnectedCallSwitchingPathReadsReconnectingNotTheStacksActivityWords) {
-  // #181: the reconnect capsule is the only prompt; "Switching to another line…" is not shown on top of it.
+  // The reconnect capsule is the only prompt; "Switching to another line…" is not shown on top of it.
   InCallSignals s;
   s.was_connected = true;
   s.activity = "Switching to another line…";
@@ -150,7 +150,7 @@ CallScreen GroupScreen(Status status, bool media_connected, bool was_connected) 
 }
 
 TEST(CallScreenTest, AGroupKeepsItsParticipantCountWhileItSetsItselfUpAgain) {
-  // B102: someone rejoined — the media path moves (setting up / waiting for the hop) and the count stayed hidden.
+  // Someone rejoined — the media path moves (setting up / waiting for the hop) and the count stayed hidden.
   EXPECT_TRUE(ShowsParticipantCount(GroupScreen(Status::Connected, true, true)));
   EXPECT_TRUE(ShowsParticipantCount(GroupScreen(Status::SettingUpGroup, false, true)));
   EXPECT_TRUE(ShowsParticipantCount(GroupScreen(Status::WaitingForMediaPath, false, true)));
@@ -194,7 +194,7 @@ TEST(CallScreenTest, ACallThatWasLiveIsNotLostForGoodWhileItsPathMoves) {
   }
 }
 
-// --- B97: a live group call where nothing arrives from anyone ends after 30 s --------------------
+// --- A live group call where nothing arrives from anyone ends after 30 s -------------------------
 
 NoMediaSample LiveGroup(const int64_t now, const int64_t last_rx) {
   NoMediaSample sample;
@@ -368,8 +368,8 @@ TEST(CameraFlipTest, ShownOnlyOnPhonesWithTheCameraOn) {
   EXPECT_FALSE(ShowsCameraFlip(true, /*show_camera=*/false, true)) << "no flip without the camera button";
 }
 
-// B130: path pressure (live jitter state) crossed its limit while the camera was on and sending; the
-// camera button and with it the flip button vanished. The controls follow the camera, not the verdict.
+// Path pressure (live jitter state) crossed its limit while the camera was on and sending; the camera button and with
+// it the flip button vanished. The controls follow the camera, not the verdict.
 TEST(CameraFlipTest, CameraAndFlipStayWhileTheCameraIsOnWhenThePathStopsAllowingVideo) {
   const bool encoder = true;
   // Connected, path allows video, camera on: both shown.
@@ -412,7 +412,7 @@ TEST(CancelCallTest, GoneOnceTheCallMovesOnOrForOtherScreens) {
   EXPECT_FALSE(ShowsCancelCall(CallScreen{})) << "no call";
 }
 
-// G022: "Make a group…" — a call with no group behind it (it started 1:1 and grew), three or more in it.
+// "Make a group…" — a call with no group behind it (it started 1:1 and grew), three or more in it.
 TEST(CallScreenTest, MakeAGroupIsOfferedOnAGrownCallOfThreeOrMore) {
   EXPECT_FALSE(OffersMakeGroup(/*tied_to_group=*/false, 2)) << "a 1:1 call: the direct chat is the place";
   EXPECT_TRUE(OffersMakeGroup(false, 3));
@@ -421,7 +421,7 @@ TEST(CallScreenTest, MakeAGroupIsOfferedOnAGrownCallOfThreeOrMore) {
   EXPECT_FALSE(OffersMakeGroup(false, 0));
 }
 
-// G022: the banner shows the oldest invite made in this call that was not put off; Not now hides only that one.
+// The banner shows the oldest invite made in this call that was not put off; Not now hides only that one.
 TEST(CallScreenTest, TheGroupBannerShowsTheFirstInviteNotPutOff) {
   const CallGroupInvite first{.invite_id = "n1", .group_title = "Ann, Bo, Cy", .maker_identity = "account:ann"};
   const CallGroupInvite second{.invite_id = "n2", .group_title = "Weekend", .maker_identity = "account:bo"};

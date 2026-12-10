@@ -1,5 +1,5 @@
-// The conversation's store in memory (CR024): a direct thread and its account-level session are one row, as in the
-// app's SQLite store, whichever comes first; what a session's rows mean is delivery's (lib/delivery/tests).
+// The conversation's store in memory: a direct thread and its account-level session are one row, as in the app's SQLite
+// store, whichever comes first; what a session's rows mean is delivery's (lib/delivery/tests).
 #include "conversation/testing/InMemoryConversationStore.h"
 
 #include <gtest/gtest.h>

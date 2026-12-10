@@ -4,7 +4,7 @@
 
 namespace pp::delivery {
 
-/** What the relay's polls say about this account's registration (B216), for the UI. */
+/** What the relay's polls say about this account's registration, for the UI. */
 enum class RelayRegistrationSignal {
   /** A poll was answered "Relay user not registered" (coalesced: at most one waiting on the UI thread). */
   NotRegistered,

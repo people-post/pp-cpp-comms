@@ -6,7 +6,7 @@
 
 namespace pp::messaging {
 
-// What the screens need to know of routing a message to the agent (capability-repos CR030; MessageRouter routes).
+// What the screens need to know of routing a message to the agent (MessageRouter routes).
 
 /** The error a send to the agent comes back with while the agent is busy: the screen queues the message. */
 inline constexpr const char kAgentBusyError[] = "agent_busy";

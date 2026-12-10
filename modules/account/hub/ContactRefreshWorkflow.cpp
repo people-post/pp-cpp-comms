@@ -94,7 +94,7 @@ void MergeDirectoryEndpoints(Contact& contact, const mesh::DirectoryHit& hit, Co
   }
 }
 
-/** The Account ID from an answer that verified (it is the relay's address too, multi-relay MR001). */
+/** The Account ID from an answer that verified (it is the relay's address too). */
 void MergeDirectoryIds(Contact& contact, const mesh::DirectoryHit& hit, ContactRefreshResult& result) {
   const auto offered_account = PrimaryAccountIdFromHit(hit);
   if (!ContactAccountId(contact) && offered_account) {
@@ -252,7 +252,7 @@ bool ContactRefreshWorkflow::Start(const std::string& contact_id, std::function<
 }
 
 void ContactRefreshWorkflow::AskRelays(const std::shared_ptr<Run>& run) {
-  if (!run->account_id.empty()) { // relays know people by Account ID only (MR001)
+  if (!run->account_id.empty()) { // relays know people by Account ID only
     AskRelaysInOrder(*run);
   }
   post_ui_([this, alive = std::weak_ptr<int>(alive_), run]() {
@@ -357,7 +357,7 @@ bool ContactRefreshWorkflow::TakeRelayAnswer(Run& run, StoredAccountRow row) {
 }
 
 ContactRefreshWorkflow::CardTaken ContactRefreshWorkflow::TakeRelayCard(Run& run, const Object& card) {
-  // The card the account registered there (multi-relay R2): kept when it verifies; the newest card wins.
+  // The card the account registered there: kept when it verifies; the newest card wins.
   auto kept = keys_.AddCarriedCard(card, util::NowUnixMs(), "relay", run.account_id);
   if (kept) {
     return CardTaken::Kept;

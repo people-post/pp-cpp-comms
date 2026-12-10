@@ -11,7 +11,7 @@ namespace pp::pricing {
 /** User-facing label for confirm copy (not localized key). */
 inline constexpr const char* kPricingCurrencyDisplayName = "Credits";
 
-/** Media-relay quote rate: free when <= 0 (P001 — no volunteer special-case). */
+/** Media-relay quote rate: free when <= 0 (no volunteer special-case). */
 inline constexpr bool IsFreeRelayRate(const double rate) {
   return rate <= 0.0;
 }

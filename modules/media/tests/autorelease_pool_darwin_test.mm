@@ -7,10 +7,10 @@
 
 static bool g_deallocated = false;
 
-@interface PbrPoolProbe : NSObject
+@interface PpPoolProbe : NSObject
 @end
 
-@implementation PbrPoolProbe
+@implementation PpPoolProbe
 - (void)dealloc {
   g_deallocated = true;
   [super dealloc];
@@ -25,7 +25,7 @@ TEST(AutoreleasePoolScopeDarwinTest, AutoreleasedObjectDiesWithTheScope) {
   g_deallocated = false;
   {
     AutoreleasePoolScope pool;
-    [[[PbrPoolProbe alloc] init] autorelease];
+    [[[PpPoolProbe alloc] init] autorelease];
     EXPECT_FALSE(g_deallocated);
   }
   EXPECT_TRUE(g_deallocated);

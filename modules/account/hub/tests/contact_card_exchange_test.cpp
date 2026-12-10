@@ -19,7 +19,7 @@
 namespace pp::account {
 namespace {
 
-// A QR code's relay is its address: its origin and the PeerId it answers to (MR008).
+// A QR code's relay is its address: its origin and the PeerId it answers to.
 const RelayId kLocatorRelayId = RelayId::Parse("relay:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8").value();
 
 constexpr int64_t kNow = 1'761'235'200'000;
@@ -82,7 +82,7 @@ TEST_F(ContactCardExchangeTest, AddingASignedCardKeepsTheKeysAndDevices) {
     }
     return false;
   };
-  EXPECT_TRUE(has(mesh::ContactIdKind::Account, bob_.account_id)) << "its Account ID is its relay inbox (MR001)";
+  EXPECT_TRUE(has(mesh::ContactIdKind::Account, bob_.account_id)) << "its Account ID is its relay inbox";
   EXPECT_EQ(contact->remote.ids.size(), 2u) << "the account and its device, nothing else";
   const std::string kind = ContactIdKindToString(mesh::ContactIdKind::Account);
   EXPECT_TRUE(kem_.Get(kind, bob_.account_id).has_value()) << "Bob can be written to with no directory";
@@ -208,7 +208,7 @@ TEST_F(ContactCardExchangeTest, AnInviteWithNoDeviceReachedStillAddsThePerson) {
   EXPECT_EQ((*result)->contact.remote.endpoints[0].peer_id, "QmBobPhone");
 }
 
-// Multi-relay R4: a contact added by QR starts with the locator's preferred relay as its relay list, until its card.
+// A contact added by QR starts with the locator's preferred relay as its relay list, until its card.
 TEST_F(ContactCardExchangeTest, AnInviteWithARelayStartsTheContactsRelayListWithIt) {
   exchange_->SetCardFetcher([](const std::string&, const std::string&, std::function<void(Roe<PeerCardRecord>)> done) {
     done(Error("not reached"));

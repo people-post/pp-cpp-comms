@@ -12,7 +12,7 @@
 
 namespace pp::conversation {
 
-/** Wire for the roster sync controls (G012 / G013) and the statement roster events carry. */
+/** Wire for the roster sync controls and the statement roster events carry. */
 namespace group_roster_sync_codec {
 
 struct RosterRequest {
@@ -20,7 +20,7 @@ struct RosterRequest {
   std::string request_id;
   /** The roster epoch the asker holds (informational). */
   uint64_t roster_epoch = 0;
-  /** G018 item 5: the epoch of the owner's statement the asker holds, and the hash of its unfolded changes. */
+  /** The epoch of the owner's statement the asker holds, and the hash of its unfolded changes. */
   uint64_t statement_epoch = 0;
   std::string changes_hash;
   /** A reply that said `more`: send the changes after this id (in id order). Empty: from the first. */
@@ -35,8 +35,8 @@ struct RosterReply {
   /** The replier knows the asker is no longer a member. */
   bool removed = false;
   /**
-   * G018 item 5: the unfolded changes the replier holds (after the request's `after`, in id order), when its changes
-   * hash differs from the asker's; bounded (kMaxReplyChanges, kReplyChangesBudgetBytes).
+   * The unfolded changes the replier holds (after the request's `after`, in id order), when its changes hash differs
+   * from the asker's; bounded (kMaxReplyChanges, kReplyChangesBudgetBytes).
    */
   std::vector<GroupChange> changes;
   /** More changes than one reply carries: ask again `after` the last one. */
@@ -49,22 +49,22 @@ inline constexpr size_t kMaxReplyChanges = 64;
 inline constexpr size_t kReplyChangesBudgetBytes = 96 * 1024;
 
 /**
- * G019: who an inviter's `add` brings in, riding the `group_change` that carries it to the members — their account
- * card (as the inviter keeps it; unchecked here: kept once it proves itself and the add counts), so members key the
- * newcomer with no lookup (its Account ID is its relay inbox, multi-relay MR001). Not signed.
+ * Who an inviter's `add` brings in, riding the `group_change` that carries it to the members — their account card (as
+ * the inviter keeps it; unchecked here: kept once it proves itself and the add counts), so members key the newcomer
+ * with no lookup (its Account ID is its relay inbox). Not signed.
  */
 struct ChangeNewcomer {
   std::string member_identity;
   std::optional<Object> card;
 };
 
-/** `group_change` detail (G018): `{ group_id, change, newcomer? }`, the change as GroupChange JSON. */
+/** `group_change` detail: `{ group_id, change, newcomer? }`, the change as GroupChange JSON. */
 std::string EncodeChange(const GroupChange& change, const std::optional<ChangeNewcomer>& newcomer = std::nullopt);
 Roe<GroupChange> DecodeChange(const std::string& detail_json);
 /** The newcomer a `group_change` detail carries, if any. */
 std::optional<ChangeNewcomer> NewcomerIn(const std::string& detail_json);
 
-/** G019: changes carried by a join bundle (`member_joined` to the newcomer), `more` when not all fit. */
+/** Changes carried by a join bundle (`member_joined` to the newcomer), `more` when not all fit. */
 struct CarriedChanges {
   std::vector<GroupChange> changes;
   bool more = false;

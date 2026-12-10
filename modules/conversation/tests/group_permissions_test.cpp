@@ -1,4 +1,4 @@
-// Who may do what in a group (G017): the one table every check asks.
+// Who may do what in a group: the one table every check asks.
 #include "conversation/GroupPermissions.h"
 
 #include <gtest/gtest.h>
@@ -68,7 +68,7 @@ TEST(GroupPermissionsTest, WhoIsInChargeIsTheOwnersAlone) {
 
 TEST(GroupPermissionsTest, EveryoneButTheOwnerMayLeave) {
   for (const GroupPreset preset : {kOpen, kManaged}) {
-    EXPECT_FALSE(GroupAllows(GroupAction::Leave, kOwner, preset)) << "the owner transfers or dissolves (G009, G016)";
+    EXPECT_FALSE(GroupAllows(GroupAction::Leave, kOwner, preset)) << "the owner transfers or dissolves";
     EXPECT_TRUE(GroupAllows(GroupAction::Leave, kAdmin, preset));
     EXPECT_TRUE(GroupAllows(GroupAction::Leave, kMember, preset));
   }

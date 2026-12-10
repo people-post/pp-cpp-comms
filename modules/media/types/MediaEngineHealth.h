@@ -77,10 +77,10 @@ inline bool VideoThreadStuck(const int64_t video_fetch_ms, const std::string& vi
 }
 
 /**
- * B233: a microphone is wanted for the call but no capture device is open. What the engine can tell from its own state,
- * with nothing else changed by asking: the session captures, the engine runs, the user has not muted, and no device
- * is open. Not counted (the silence has a known reason of its own): the OS permission is denied or still unanswered, the
- * OS has the audio session (a phone call, Siri), or a route change is queued or running.
+ * A microphone is wanted for the call but no capture device is open. What the engine can tell from its own state, with
+ * nothing else changed by asking: the session captures, the engine runs, the user has not muted, and no device is open.
+ * Not counted (the silence has a known reason of its own): the OS permission is denied or still unanswered, the OS has
+ * the audio session (a phone call, Siri), or a route change is queued or running.
  */
 struct MicWantedInputs {
   bool engine_running = false;
@@ -164,7 +164,7 @@ struct MediaEngineHealth {
    */
   bool capture_lost = false;
   /**
-   * B233: a microphone is wanted and no capture device has been open for this long (ms; MicWantedButNotOpen,
+   * A microphone is wanted and no capture device has been open for this long (ms; MicWantedButNotOpen,
    * MicMissingClock); 0 when that is not so — also while muted, while the OS permission is not granted, while the OS
    * holds the session, and during a route change. Read-only: nothing is retried or reopened because of it.
    */
@@ -183,7 +183,7 @@ struct MediaEngineHealth {
   /** Live audio device path: "vpio" (OS voice processing / AEC), "sdl", or "none". */
   std::string audio_io = "none";
   /** The engine was started and not stopped (with or without audio devices). A sample taken after it
-   *  stopped has all-zero counters; the call summary keeps the last running sample instead (B125). */
+   *  stopped has all-zero counters; the call summary keeps the last running sample instead. */
   bool engine_running = false;
   /** VPIO render callbacks padded with zeros, per call, after playout started (0 on SDL). */
   uint64_t io_underruns = 0;

@@ -27,11 +27,11 @@
 namespace pp::conversation {
 
 /**
- * Invite links (G021), all three sides on one device: the maker makes and revokes links (signed `link_add` /
- * `link_revoke`, the secret kept encrypted to show the link again); the maker's device answers join requests on the
- * control lane (GroupLinkJoinFamily) by the roster it holds and admits a confirmed joiner (GroupMembershipWorkflow's
- * add, with the link's id); and the joiner asks, sees the preview and confirms. Join state lives in memory: a join
- * outlives no restart (the joiner asks again). The joiner's state is read, not pushed (JoinState).
+ * Invite links, all three sides on one device: the maker makes and revokes links (signed `link_add` / `link_revoke`,
+ * the secret kept encrypted to show the link again); the maker's device answers join requests on the control lane
+ * (GroupLinkJoinFamily) by the roster it holds and admits a confirmed joiner (GroupMembershipWorkflow's add, with the
+ * link's id); and the joiner asks, sees the preview and confirms. Join state lives in memory: a join outlives no
+ * restart (the joiner asks again). The joiner's state is read, not pushed (JoinState).
  */
 class GroupInviteLinkWorkflow : public Module {
 public:

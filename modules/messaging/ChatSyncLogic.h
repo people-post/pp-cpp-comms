@@ -13,9 +13,9 @@
 namespace pp::messaging {
 
 /**
- * Pure chat-history sync rules over a thread's peer watermarks (D037 / D071): which sender
- * sequences a tail sync, a gap repair or an older backfill asks for, and how an answer moves the
- * watermarks. ChatSyncWorkflow runs the fetches and ingests through the receive pipeline.
+ * Pure chat-history sync rules over a thread's peer watermarks: which sender sequences a tail sync, a gap repair or an
+ * older backfill asks for, and how an answer moves the watermarks. ChatSyncWorkflow runs the fetches and ingests
+ * through the receive pipeline.
  */
 namespace chat_sync {
 

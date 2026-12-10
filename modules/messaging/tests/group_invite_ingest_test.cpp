@@ -310,8 +310,8 @@ TEST(GroupInviteIngestTest, AReDeliveredInviteLeavesTheLiveInviteAlone) {
   EXPECT_TRUE(again_second.superseded_invite_cards.empty());
 }
 
-// G022: someone met in a call (not a contact) invites us from it: kept, and shown in that call, only while we are
-// in the call with them; it stays the ordinary invite (Accept / Decline / Block on the card).
+// Someone met in a call (not a contact) invites us from it: kept, and shown in that call, only while we are in the call
+// with them; it stays the ordinary invite (Accept / Decline / Block on the card).
 TEST(GroupInviteIngestTest, AStrangersInviteFromOurLiveCallIsKeptAndShownInTheCall) {
   PartyHarness invitee("call_invitee", "account:bob", "account:alice");
   invitee.contacts.known.clear(); // Alice was brought into the call by someone else
@@ -429,7 +429,7 @@ TEST(GroupInviteIngestTest, InboundAcceptAddsInviteeToOwnerRoster) {
   EXPECT_EQ(targets.size(), 1u);
 }
 
-// G014: an accept that comes when the group is full adds no one; the owner is asked to tell the invitee.
+// An accept that comes when the group is full adds no one; the owner is asked to tell the invitee.
 TEST(GroupInviteIngestTest, InboundAcceptWhenFullAsksTheOwnerToRefuse) {
   PartyHarness owner("owner", "account:alice", "account:bob");
   GroupMetadata metadata;
@@ -465,7 +465,7 @@ TEST(GroupInviteIngestTest, InboundAcceptWhenFullAsksTheOwnerToRefuse) {
   EXPECT_FALSE(owner.roster.IsMember("group:hike", "account:bob").value());
 }
 
-// G014 invitee side: the owner's refusal drops the group made on accept — read-only, with a line saying why.
+// The invitee side: the owner's refusal drops the group made on accept — read-only, with a line saying why.
 TEST(GroupInviteIngestTest, AnInviteRefusedByItsOwnerDropsTheGroup) {
   PartyHarness invitee("invitee", "account:bob", "account:alice");
   PendingGroupInvite pending;
@@ -558,7 +558,7 @@ TEST(GroupInviteIngestTest, InboundAcceptAppliesEvenWhenDmSoftCompromised) {
 }
 
 TEST(GroupInviteIngestTest, InboundAcceptOnPublicClearsCompromisedLatch) {
-  // D046: e2e_public clears compromised and continues normal ingest.
+  // e2e_public clears compromised and continues normal ingest.
   PartyHarness owner("accept_public_relaxed", "account:alice", "account:bob", ThreadChannel::E2ePublic);
 
   GroupMetadata metadata;
@@ -590,7 +590,7 @@ TEST(GroupInviteIngestTest, InboundAcceptOnPublicClearsCompromisedLatch) {
   compromised.loaded_min_seq = 1;
   compromised.loaded_max_seq = 5;
   compromised.phase = PeerSyncPhase::Compromised;
-  // The state of what Bob's device numbered in its account copies (M021: per sending device on a public chat).
+  // The state of what Bob's device numbered in its account copies (per sending device on a public chat).
   ASSERT_TRUE(owner.store.SetPeerSyncState(owner.dm_thread.id, 1, compromised, owner.peer.device.peer_id + "@account"));
 
   auto detail = GroupMembershipCodec::EncodeInviteResponse("nonce-accept-public", "group:hike");
@@ -720,8 +720,8 @@ TEST(GroupInviteIngestTest, InboundMemberJoinedHandsOverTheOwnersCardsAndStoresN
   }
 }
 
-// G019 / G018 item 6: the newcomer joins from a member's bundle — the owner's statement, the member's signed add, the
-// members' cards — and checks each itself: nothing it carries is taken on the inviter's word.
+// The newcomer joins from a member's bundle — the owner's statement, the member's signed add, the members' cards — and
+// checks each itself: nothing it carries is taken on the inviter's word.
 class JoinBundleIngestTest : public ::testing::Test {
 protected:
   test::Person& alice = test::Named("alice");
@@ -851,7 +851,7 @@ TEST_F(JoinBundleIngestTest, ABundleForAnInviteWeDidNotTakeFromItsSenderIsRefuse
   EXPECT_TRUE(erin_.roster.ListGroupChanges(test::kGroupId).value().empty());
 }
 
-// G021: a stranger joined by Carol's link — the bundle is taken from the answerer of a join it confirmed (the record
+// A stranger joined by Carol's link — the bundle is taken from the answerer of a join it confirmed (the record
 // GroupMembershipWorkflow::JoinByLink keeps, group_link_join::JoinRecord), and checked like any other.
 class LinkJoinBundleIngestTest : public ::testing::Test {
 protected:
@@ -1106,7 +1106,7 @@ TEST(GroupInviteIngestTest, AnInviteFromANonContactIsToldApartFromOtherMembershi
 }
 
 // An invite is recorded only when its sender is the inviter and we are the invitee, and never to a group we are in or
-// one that ended; a member's invite counts (G019).
+// one that ended; a member's invite counts.
 TEST(GroupInviteIngestTest, AnInviteIsRecordedOnlyFromItsInviterToUs) {
   PartyHarness bob("invite_bind", "account:bob", "account:alice");
   const auto send = [&bob](GroupInvitePayload invite, uint64_t seq) {
@@ -1139,7 +1139,7 @@ TEST(GroupInviteIngestTest, AnInviteIsRecordedOnlyFromItsInviterToUs) {
   invite.group_id = "group:known";
   invite.inviter_identity = "account:alice";
   invite.invite_nonce = "from-a-member";
-  EXPECT_TRUE(send(invite, 3)) << "G019: a member invites too; the owner is checked when the join bundle comes";
+  EXPECT_TRUE(send(invite, 3)) << "a member invites too; the owner is checked when the join bundle comes";
   EXPECT_EQ(bob.roster.LoadPendingInvite("from-a-member").value()->Owner(), "account:alice")
       << "an invite that names no owner is the inviter's own";
   ASSERT_TRUE(bob.roster.UpsertMember("group:known", GroupRosterMember{.member_identity = "account:bob"}));
@@ -1151,7 +1151,7 @@ TEST(GroupInviteIngestTest, AnInviteIsRecordedOnlyFromItsInviterToUs) {
   EXPECT_TRUE(send(invite, 4));
 }
 
-// G016: the owner dissolves a group for everyone. Bob is a member; the owner signs with its own account key.
+// The owner dissolves a group for everyone. Bob is a member; the owner signs with its own account key.
 class GroupDissolvedIngestTest : public ::testing::Test {
 protected:
   static constexpr const char* kGroup = "group:hike";
@@ -1470,9 +1470,9 @@ TEST(GroupInviteIngestTest, AnInviteRefusedBecauseTheGroupWasDissolvedEndsTheInv
 namespace pp::messaging {
 namespace {
 
-// projects/privacy T3: a Blocked sender's direct messages (chat and call control alike) are dropped
-// on receipt — before the thread, the inbox or a ring sees them.
-// --- G017: the owner makes a member admin, or sets the preset ---------------------------------------------------
+// A Blocked sender's direct messages (chat and call control alike) are dropped on receipt — before the thread, the
+// inbox or a ring sees them.
+// --- The owner makes a member admin, or sets the preset ---------------------------------------------------------
 
 class GroupSettingIngestTest : public GroupDissolvedIngestTest {
 protected:
@@ -1555,7 +1555,7 @@ TEST(GroupSettingCodecTest, ARoleChangeNeverMakesAnOwner) {
   EXPECT_FALSE(GroupMembershipCodec::DecodeGroupPresetChanged(R"({"group_id":"group:g","preset":"anarchy"})"));
 }
 
-// ---- G018 wired: a member's or admin's change arrives as `group_change` ----
+// ---- A member's or admin's change arrives as `group_change` ----
 
 /**
  * Bob's device in the group of Alice (owner), Bob, Carol (admin) and Dave, holding Alice's statement; changes reach
@@ -1623,8 +1623,8 @@ protected:
   uint64_t seq_ = 0;
 };
 
-// The leave is the leaver's signed change now (G018): handed on by a member, it takes Dave off and the group's chat
-// says so; an old app's member_left changes nothing.
+// The leave is the leaver's signed change now: handed on by a member, it takes Dave off and the group's chat says so;
+// an old app's member_left changes nothing.
 TEST_F(GroupChangeIngestTest, ALeaveChangeReplacesMemberLeft) {
   const auto legacy = GroupMembershipCodec::EncodeMemberLeft(test::kGroupId, alice.Id(), 6);
   ASSERT_TRUE(legacy);
@@ -1669,7 +1669,7 @@ TEST_F(GroupChangeIngestTest, AChangeWhoseCardIsMissingIsKeptToProveLater) {
   EXPECT_EQ(applied->newly_applied.size(), 1u);
 }
 
-// G017 / G020: an admin's removal counts, and the line says who; a member's does not.
+// An admin's removal counts, and the line says who; a member's does not.
 TEST_F(GroupChangeIngestTest, AnAdminRemovesAMemberAndAMemberCannot) {
   (void)Receive(Carded(dave.Remove(carol.Id()), dave));
   EXPECT_TRUE(IsMember(carol)) << "a member removes no one";
@@ -1685,7 +1685,7 @@ TEST_F(GroupChangeIngestTest, AnAdminRemovesAMemberAndAMemberCannot) {
   EXPECT_EQ(payload->removed_by, carol.Id());
 }
 
-// G020 3: removed by an admin, Bob's chat stays, read-only, and he is told who did it.
+// Removed by an admin, Bob's chat stays, read-only, and he is told who did it.
 TEST_F(GroupChangeIngestTest, RemovedByAnAdminTheGroupGoesReadOnly) {
   const RelayReceiveOutcome outcome = Receive(Carded(carol.Remove(bob.Id()), carol));
   EXPECT_FALSE(outcome.receive_failure);

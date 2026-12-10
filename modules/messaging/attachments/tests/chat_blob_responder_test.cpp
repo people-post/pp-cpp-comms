@@ -38,7 +38,7 @@ class ChatBlobResponderHarness {
 public:
   explicit ChatBlobResponderHarness(const std::string& suffix)
       : data_dir(std::filesystem::temp_directory_path() /
-                 ("pp_browser_chat_blob_" + suffix + "_" + util::GenerateUuid())),
+                 ("pp_comms_chat_blob_" + suffix + "_" + util::GenerateUuid())),
         store(),
         identity(data_dir.string(), "test"),
         requester((data_dir / "requester").string(), "requester"),
@@ -223,8 +223,8 @@ TEST(ChatBlobResponderTest, ServePushAcceptsHashBeforeAttachmentMessageArrives) 
   harness.SeedAttachmentMessage(fields);
 }
 
-// A thread id is local to each device (chat-storage D056): the requester names its own chat, never ours. The
-// responder finds its chat with the requester from who signed the request (both devices mint their ids apart).
+// A thread id is local to each device: the requester names its own chat, never ours. The responder finds its chat with
+// the requester from who signed the request (both devices mint their ids apart).
 TEST(ChatBlobResponderTest, AFetchNamingTheRequestersOwnThreadIdIsServedFromOurs) {
   ChatBlobResponderHarness harness("fetch-own-thread-id");
   const auto fields = harness.MakeAttachmentFields();

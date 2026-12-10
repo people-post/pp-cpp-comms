@@ -1,8 +1,7 @@
-// A 1:1 call's session on the mesh's live paths (LivePairLegs; pp-dude capability-repos CR031 step 8): hello and its
-// answer, the dual-dial glare, busy, bye, the frames sealed under the call's key, the leg's lifecycle. Two Amp
-// runtimes on the mesh's VirtualClock harness, each with its legs on its own live paths (Amp's port). The paths'
-// mechanics — migration, standby, failover, silence, rebind, the reconnect window — are the mesh's, tested there
-// (pp-cpp-mesh src/live/tests).
+// A 1:1 call's session on the mesh's live paths (LivePairLegs): hello and its answer, the dual-dial glare, busy, bye,
+// the frames sealed under the call's key, the leg's lifecycle. Two Amp runtimes on the mesh's VirtualClock harness,
+// each with its legs on its own live paths (Amp's port). The paths' mechanics — migration, standby, failover, silence,
+// rebind, the reconnect window — are the mesh's, tested there (pp-cpp-mesh src/live/tests).
 #include "live/transport/LivePairLegs.h"
 #include "live/transport/LivePathsTransport.h"
 #include "mesh/l4/shared/ProductChannelPolicies.h"
@@ -187,9 +186,9 @@ TEST_F(LivePairLegsTest, HelloAndEncryptedAudioRoundTrip) {
   EXPECT_FALSE(a_call_->ActiveLinkCounters().available);
 }
 
-// Stop is idempotent: the destructor's Stop must not touch the runtime again. A second stop of the old owner's
-// serving dropped the replacement owner's (and after MeshHost::Stop it locked a freed runtime mutex — pp-call-probe
-// teardown hang, 2026-09-25).
+// Stop is idempotent: the destructor's Stop must not touch the runtime again. A second stop of the old owner's serving
+// dropped the replacement owner's (and after MeshHost::Stop it locked a freed runtime mutex — a call probe's teardown
+// hang, 2026-09-25).
 TEST_F(LivePairLegsTest, DestroyAfterStopKeepsReplacementHandler) {
   auto old_b = std::move(b_call_);
   old_b->Stop();
@@ -224,9 +223,9 @@ TEST_F(LivePairLegsTest, DestroyAfterStopKeepsReplacementHandler) {
   EXPECT_TRUE(answerer_connected.load(std::memory_order_acquire));
 }
 
-// B16: on_connected / on_finished run on the Amp lane; the transport and the bridge re-enter the legs from those
-// callbacks (PrimaryLinkId / IsActive). The legs must not hold their own (non-recursive) mutex while invoking them,
-// or the lane deadlocks.
+// The callbacks on_connected / on_finished run on the Amp lane; the transport and the bridge re-enter the legs from
+// those callbacks (PrimaryLinkId / IsActive). The legs must not hold their own (non-recursive) mutex while invoking
+// them, or the lane deadlocks.
 TEST_F(LivePairLegsTest, CallbacksMayReenterTheLegs) {
   const std::string session_id = "call-amp-reenter";
   ByteVector media_key(32, 0x24);
@@ -376,9 +375,9 @@ TEST_F(LivePairLegsTest, SecondHelloForALiveSessionLeavesTheSessionAlone) {
   EXPECT_GT(b_audio.load(), 0) << "and media still flows on its channels";
 }
 
-// B20: on_media must carry the wire seq/mark. With seq always 0 the playout jitter buffer treated every
-// frame as a duplicate and audio was 100% packet-loss concealment ("杂音"). V066: and the capture time and the sender
-// instance it is on — the receiver schedules playout by them (#605: seq is no clock).
+// The on_media callback must carry the wire seq/mark. With seq always 0 the playout jitter buffer treated every frame
+// as a duplicate and audio was 100% packet-loss concealment ("杂音"). V066: and the capture time and the sender instance
+// it is on — the receiver schedules playout by them (seq is no clock).
 TEST_F(LivePairLegsTest, OnMediaCarriesSeqMarkAndCaptureTime) {
   const std::string session_id = "call-amp-seq";
   ByteVector media_key(32, 0x66);
@@ -1217,8 +1216,8 @@ TEST_F(LivePairLegsTest, AMoveOntoTheLinkTheCallRidesSaysAlreadyOnLink) {
   EXPECT_TRUE(refused.load(std::memory_order_acquire));
 }
 
-// What a live-paths failure reads as at the call (CODED_FAILURE.md): B39's stale link is the paths' LinkGone (the
-// link went under the open: the next attempt dials fresh); the link kinds fold punched into direct.
+// What a live-paths failure reads as at the call: a stale link is the paths' LinkGone (the link went under the open:
+// the next attempt dials fresh); the link kinds fold punched into direct.
 TEST(LivePairLegsCodesTest, APathsFailureReadsAsTheCallsCode) {
   const auto code = [](const mesh::LivePathErr err) {
     return LivePairLegs::FromPaths(mesh::LivePathFailure::Of(err, "x")).GetCode();

@@ -7,14 +7,14 @@
 
 namespace pp::messaging {
 
-// What a direct chat's header shows of its link to the peer (capability-repos CR030).
+// What a direct chat's header shows of its link to the peer.
 
 /** Product-facing path for chat header chrome (not dial/punch mechanics). */
 enum class ThreadPeerPathKind {
   None = 0,
   Direct,     // live ADP PeerLink
   ViaHop,     // live circuit/media carrier PeerLink
-  ViaRelay,   // Brief/HTTP message relay only (no live mesh link)
+  ViaRelay,   // the HTTP message relay only (no live mesh link)
   Connecting, // dial / handshake / punch — short-lived
   Degraded,   // backoff / retry soon
   Failed,     // offline / can't connect
@@ -31,7 +31,7 @@ struct ThreadPeerLinkView {
   bool show_retry = false;
   int backoff_seconds = 0;
   bool has_direct_endpoint = false;
-  /** Messages can go via the Brief relay (the peer has an Account ID, its inbox, and a relay is configured). */
+  /** Messages can go via a relay (the peer has an Account ID, its inbox, and a relay is configured). */
   bool relay_available = false;
   bool carrier_backed = false;
 };

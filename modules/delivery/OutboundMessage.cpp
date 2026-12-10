@@ -281,8 +281,8 @@ RelayEnvelope EnvelopeFrom(const ThreadMessage& message, const EnvelopeSender& s
   envelope.sender_device = sender.device;
   envelope.order_key = order_key;
   envelope.timestamp = message.timestamp;
-  // Our card rides a session opener, and every account copy: either may reach someone who knows none of our
-  // devices yet — the card is what they check our device's signature with (M021).
+  // Our card rides a session opener, and every account copy: either may reach someone who knows none of our devices yet
+  // — the card is what they check our device's signature with.
   const bool introduces = std::any_of(copies.begin(), copies.end(), [](const RelayCopy& copy) {
     return (copy.key_init_b64 && !copy.key_init_b64->empty()) || copy.recipient_device.empty();
   });
@@ -290,7 +290,7 @@ RelayEnvelope EnvelopeFrom(const ThreadMessage& message, const EnvelopeSender& s
     envelope.body.e2e.sender_card = sender.card;
   }
   if (sender.card) {
-    envelope.body.e2e.sender_card_at = sender.card->getIf<int64_t>("issued_at"); // M021 d6: on every envelope
+    envelope.body.e2e.sender_card_at = sender.card->getIf<int64_t>("issued_at"); // on every envelope
   }
   if (copies.size() == 1) {
     const RelayCopy only = copies.front();
@@ -390,8 +390,8 @@ bool IsNetworkCode(const Error& failure, const Err::Network code) {
 }
 
 /**
- * The relay refused the request itself (#391): the same bytes would be refused again. A relay older than this app
- * (`relay_upgrade_required`, typed since U11; a 400 counted here before) refuses them until it is updated.
+ * The relay refused the request itself: the same bytes would be refused again. A relay older than this app
+ * (`relay_upgrade_required`, now typed; a 400 counted here before) refuses them until it is updated.
  */
 bool RelayRefused(const Error& failure) {
   return (AppError::CategoryOf(failure) == ErrorCategory::Auth &&

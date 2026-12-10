@@ -104,7 +104,7 @@ TEST(CallHopJoinLogicTest, TheRosterMigratesOnlyAFirstGroup) {
   EXPECT_EQ(DecideJoinedCountHop(in), JoinedCountHopAction::SyncSubscriptions);
 }
 
-// #380: a late accepter that took a group call for 1:1 and failed its direct attempt waits for the relay (HopWaiting,
+// A late accepter that took a group call for 1:1 and failed its direct attempt waits for the relay (HopWaiting,
 // which lets the hop act): the hop's attach takes it in. A call whose Status keeps the hop out is not displaced.
 TEST(CallHopJoinLogicTest, AGroupCallWaitingForItsRelayTakesTheHop) {
   InboundAttachInput in;

@@ -21,26 +21,24 @@ inline constexpr int64_t kCardReaskGapMs = 10 * 60 * 1000;
 inline constexpr size_t kUnverifiedCardAsksPerWindow = 8;
 inline constexpr int64_t kUnverifiedCardAskWindowMs = 60 * 1000;
 /**
- * An account whose card came in a newer `card_version` than this app reads (INVENTORY U2) is asked again no sooner
- * than this, whatever the source: the answer would be the same unreadable card until this app is updated (or the
- * peer's app goes back).
+ * An account whose card came in a newer `card_version` than this app reads is asked again no sooner than this, whatever
+ * the source: the answer would be the same unreadable card until this app is updated (or the peer's app goes back).
  */
 inline constexpr int64_t kCardUnreadableReaskGapMs = 24 * 60 * 60 * 1000;
 /** Accounts remembered at most (asked within kCardReaskGapMs); past it, the longest-asked go first. */
 inline constexpr size_t kCardAskAccountsMax = 512;
 
 /**
- * Whether to ask an account's device for its card (`card_ask`, M021 d6 / M025). An envelope's `sender_card_at` is an
- * unsigned hint, so nothing it says may stop a later ask: asks are remembered by when they went, and an account is
- * asked again after kCardReaskGapMs whatever list version was claimed. Only a verified envelope's hint, no further
- * ahead than kCardAtClockSkewMs, counts as a version, and a newer one than last asked for asks at once. An
- * unverified envelope (no card to check it with) asks at most once per account per gap and, from all senders
- * together, at most kUnverifiedCardAsksPerWindow per window: anyone can forge one, naming any account. Bounded:
- * entries past the gap are forgotten (they decide nothing), and at most kCardAskAccountsMax are kept. An account whose
- * card is a newer card_version than this app reads (NoteUnreadable) is not asked at all for
- * kCardUnreadableReaskGapMs (INVENTORY U2). Pure: the caller locks, and gives the clocks: the wall clock
- * (util::NowUnixMs) only to judge a hint's `claimed_at`, the monotonic one (util::MonotonicNowMs) for every gap and
- * window here.
+ * Whether to ask an account's device for its card (`card_ask`). An envelope's `sender_card_at` is an unsigned hint, so
+ * nothing it says may stop a later ask: asks are remembered by when they went, and an account is asked again after
+ * kCardReaskGapMs whatever list version was claimed. Only a verified envelope's hint, no further ahead than
+ * kCardAtClockSkewMs, counts as a version, and a newer one than last asked for asks at once. An unverified envelope (no
+ * card to check it with) asks at most once per account per gap and, from all senders together, at most
+ * kUnverifiedCardAsksPerWindow per window: anyone can forge one, naming any account. Bounded: entries past the gap are
+ * forgotten (they decide nothing), and at most kCardAskAccountsMax are kept. An account whose card is a newer
+ * card_version than this app reads (NoteUnreadable) is not asked at all for kCardUnreadableReaskGapMs. Pure: the caller
+ * locks, and gives the clocks: the wall clock (util::NowUnixMs) only to judge a hint's `claimed_at`, the monotonic one
+ * (util::MonotonicNowMs) for every gap and window here.
  */
 class CardAskGate {
 public:

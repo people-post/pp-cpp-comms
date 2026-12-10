@@ -1,5 +1,5 @@
 // The values a live session puts on the wire, pinned byte for byte: calls and broadcast derive them the same way on
-// every device and release, so a change here breaks a call or a show between versions (CR029 move 4: no wire change).
+// every device and release, so a change here breaks a call or a show between versions.
 #include "live/types/LiveProtocol.h"
 #include "live/types/MediaRelayStream.h"
 #include "live/MediaKeyWrap.h"

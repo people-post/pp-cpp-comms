@@ -192,7 +192,7 @@ TEST(GroupMembershipCodecTest, GroupDissolvedHasItsOwnWireNameAndIsNotRosterBook
             GroupMembershipControlType::GroupDissolvedSibling);
 }
 
-// G022: an invite made during a call carries `context: call` and the call id; other invites carry neither.
+// An invite made during a call carries `context: call` and the call id; other invites carry neither.
 TEST(GroupMembershipCodecTest, InviteMadeInACallRoundTrips) {
   GroupInvitePayload payload;
   payload.group_id = "group:call";
@@ -230,7 +230,7 @@ TEST(GroupMembershipCodecTest, InviteMadeInACallRoundTrips) {
   EXPECT_FALSE(plain_decoded->MadeInLiveSession());
 }
 
-// G022: the first line of a group made in a call says so (`context` on the local member_joined).
+// The first line of a group made in a call says so (`context` on the local member_joined).
 TEST(GroupMembershipCodecTest, MemberJoinedKeepsTheCallContext) {
   GroupMembershipCodec::MemberJoinedPayload joined;
   joined.group_id = "group:call";

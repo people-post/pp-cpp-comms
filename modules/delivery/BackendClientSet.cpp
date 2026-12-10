@@ -22,8 +22,8 @@ std::string OrDefault(const std::string& value, const std::string& fallback) {
 }
 
 /**
- * The directory the holders see: one left at the org's relay (its default, MR006) follows our preferred relay; one
- * configured apart from it stays.
+ * The directory the holders see: one left at the org's relay (its default) follows our preferred relay; one configured
+ * apart from it stays.
  */
 DirectoryConfig FollowingPreferred(DirectoryConfig directory, const std::string& org_relay,
                                    const std::string& preferred) {
@@ -84,7 +84,7 @@ void BackendClientSet::Apply(const Endpoints& endpoints) {
   ApplyHome(endpoints.account_locker);
   const size_t asked = endpoints.our_relays.empty() ? endpoints.extra_relays.size() + 1 : endpoints.our_relays.size();
   ApplyExtraRelays(ours, asked);
-  WireBriefLlmKey();
+  WireOrgLlmKey();
   WireSender();
   WireDirectory();
 }
@@ -107,7 +107,7 @@ void BackendClientSet::ApplyClientCompat(const std::string& url) {
   client_compat_ = std::make_shared<HttpClientCompatClient>(url);
 }
 
-void BackendClientSet::WireBriefLlmKey() {
+void BackendClientSet::WireOrgLlmKey() {
   // On every Apply: the org's relay may change while a registration client is kept (its relay's endpoint did not).
   const auto takes = [this](const std::string& url) {
     return !org_relay_url_.empty() && !url.empty() && SameRelay(url, org_relay_url_);
@@ -169,7 +169,7 @@ void BackendClientSet::ApplyDirectory(DirectoryConfig directory) {
   for (const ServiceEndpointConfig& provider : EffectiveDirectoryProviders(directory)) {
     const std::string transport = provider.transport.empty() ? "http" : provider.transport;
     if (transport != "http") {
-      // Amp providers need the mesh: the mesh's owner asks them through its directory twin (N029 nd4).
+      // Amp providers need the mesh: the mesh's owner asks them through its directory twin.
       continue;
     }
     fingerprint.append(provider.base_url).push_back('|');
@@ -259,7 +259,7 @@ void BackendClientSet::ApplyHome(const std::string& url) {
   }
   home_url_ = url;
   locker_ = std::make_shared<HttpLockerClient>(url);
-  locker_->SetAudience(AudienceOf(url)); // the org's origin (MR006), pinned whether or not it is one of ours
+  locker_->SetAudience(AudienceOf(url)); // the org's origin, pinned whether or not it is one of ours
   locker_->SetAuthSigner(Signer());      // before it is handed out, never after
 }
 
@@ -339,12 +339,12 @@ void BackendClientSet::WireSender() {
   } else {
     sender_.SetCardRelayCheck(nullptr);
   }
-  // A relay not ours gets a client of its own, signed by us and with our send hooks (copies: set on this thread),
-  // for the PeerId the certificate of the relay id the recipient's card (or QR code) names proves (SIGNED_FORMATS
-  // § 3.4: cached under its relay id, never ours); none named: no client (nothing is signed for a relay whose address names nothing, and no one else's relay
-  // writes our pins). Its origin came from a contact: held to a public host (IsPublicRelayOrigin), none is made for
-  // one outside it, and its requests go to public addresses only.
-  // A relay reached over Amp (NR006 / NR009) gets its client from the maker, with our send hooks as they are now.
+  // A relay not ours gets a client of its own, signed by us and with our send hooks (copies: set on this thread), for
+  // the PeerId the certificate of the relay id the recipient's card (or QR code) names proves (cached under its relay
+  // id, never ours); none named: no client (nothing is signed for a relay whose address names nothing, and no one
+  // else's relay writes our pins). Its origin came from a contact: held to a public host (IsPublicRelayOrigin), none is
+  // made for one outside it, and its requests go to public addresses only.
+  // A relay reached over Amp gets its client from the maker, with our send hooks as they are now.
   if (amp_maker_) {
     sender_.SetAmpClients(
         [maker = amp_maker_, hooks = send_hooks_](const AmpRelay& relay) { return maker(relay, hooks); });

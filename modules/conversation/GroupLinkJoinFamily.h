@@ -25,10 +25,10 @@ struct GroupLinkJoinHandlers {
 };
 
 /**
- * G021's join by link as a control-lane family, separate from the roster check's (`group roster`): its peers are
- * strangers rather than members, and nothing here may assume the sender is in a group — the handlers judge each
- * message. Never stored, applied once while fresh, an account copy carrying the sender's card (the two have never
- * met). A message from our own account is ignored.
+ * The join by link as a control-lane family, separate from the roster check's (`group roster`): its peers are strangers
+ * rather than members, and nothing here may assume the sender is in a group — the handlers judge each message. Never
+ * stored, applied once while fresh, an account copy carrying the sender's card (the two have never met). A message from
+ * our own account is ignored.
  */
 SystemControlFamily MakeGroupLinkJoinFamily(std::function<std::optional<std::string>()> local_account,
                                             GroupLinkJoinHandlers handlers);

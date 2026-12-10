@@ -270,10 +270,10 @@ protected:
       options.relay = relays_[i].get();
       options.group_members = [this, i](const std::string& /*group_id*/) -> std::optional<std::set<std::string>> {
         if (dissolved_) {
-          return std::set<std::string>{}; // a dissolved group (G016): a roster with nobody in it
+          return std::set<std::string>{}; // a dissolved group: a roster with nobody in it
         }
         if (unknown_roster_) {
-          return std::nullopt; // a roster this device does not hold (G016 says nothing about such a group)
+          return std::nullopt; // a roster this device does not hold
         }
         if (!group_of_[i].empty()) {
           return group_of_[i];
@@ -303,7 +303,7 @@ protected:
   }
 
   void TearDown() override {
-    // Soft-stop stacks first, then join AppRuntime before destroying stores (PR #216 follow-up).
+    // Soft-stop stacks first, then join AppRuntime before destroying stores.
     for (StackSide& side : sides_) {
       SoftStopStackSide(side);
     }
@@ -780,8 +780,8 @@ TEST_F(CallGroupStackComposeTest, InitiatorLeaveKeepsTheRestOnTheHop) {
   EXPECT_GE(RxFrom(kC, kB), c_before + kMinRxFrames) << "C stopped hearing B:" << Describe(call_id);
 }
 
-// #617 / V067: whoever leaves, the others' engines let go of their stream — no track left concealing it (about 50
-// underruns a second) until the call ends.
+// V067: whoever leaves, the others' engines let go of their stream — no track left concealing it (about 50 underruns a
+// second) until the call ends.
 TEST_F(CallGroupStackComposeTest, ALeaversStreamLeavesTheOthersEngines) {
   const std::string call_id = RunGroupCallToHopLive();
   ASSERT_FALSE(call_id.empty());
@@ -983,9 +983,8 @@ TEST_F(CallGroupStackComposeTest, RosterBeforeTheAcceptStillMakesTheAdjustment) 
   }
 }
 
-// PR #233 review: only the inviter hears a CallAccept. C declines and B (not the initiator) adds D —
-// D's accept reaches B alone, so A must form the group from the CallRoster, not wait for an accept
-// that never comes.
+// Only the inviter hears a CallAccept. C declines and B (not the initiator) adds D — D's accept reaches B alone, so A
+// must form the group from the CallRoster, not wait for an accept that never comes.
 TEST_F(CallGroupStackComposeTest, GuestAddedByANonInitiatorFormsTheGroupFromTheRoster) {
   const std::string call_id = StartGroupCall();
   ASSERT_FALSE(call_id.empty());
@@ -1293,7 +1292,7 @@ TEST_F(CallGroupStackComposeTest, AMemberWhoLeftRejoins) {
       },
       20000);
   EXPECT_TRUE(GroupLive(call_id)) << "the call did not come back for everyone:" << Describe(call_id);
-  // B102 (#410): everyone shows the one who came back among the call's members — the ones who stayed too.
+  // Everyone shows the one who came back among the call's members — the ones who stayed too.
   DrainUntil(
       [&]() {
         PumpWire();
@@ -1412,7 +1411,7 @@ TEST_F(CallGroupStackComposeTest, AByeBeforeALeaveAndRejoinDoesNotEndTheNewJoin)
   EXPECT_TRUE(GroupLive(call_id)) << Describe(call_id);
 }
 
-// B103: a group chat gets the call's record when this device leaves — not only when the call ends.
+// A group chat gets the call's record when this device leaves — not only when the call ends.
 TEST_F(CallGroupStackComposeTest, LeavingAGroupCallWritesTheRecordAtOnceAndRejoiningRewritesIt) {
   group_id_ = "group-1";
   const std::string call_id = RunGroupCallToHopLive();
@@ -1548,7 +1547,7 @@ TEST_F(CallGroupStackComposeTest, TheOneRemovedLeavesTheCall) {
   EXPECT_EQ(sides_[kC].ui->JoinableCallInThread("thread-group-call"), std::nullopt);
 }
 
-// G016: the owner dissolves the group mid-call: every device hears the group ended and leaves the call.
+// The owner dissolves the group mid-call: every device hears the group ended and leaves the call.
 TEST_F(CallGroupStackComposeTest, ADissolvedGroupEndsItsLiveCall) {
   group_id_ = "group-1";
   const std::string call_id = RunGroupCallToHopLive();
@@ -1573,8 +1572,8 @@ TEST_F(CallGroupStackComposeTest, ADissolvedGroupEndsItsLiveCall) {
   EXPECT_EQ(sides_[kB].ui->JoinableCallInThread("thread-group-call"), std::nullopt);
 }
 
-// G016, the other way: a roster this device does not hold yet (a member who just joined, a restored device still
-// checking) is not a dissolved group. The call is placed and the invite rings.
+// The other way: a roster this device does not hold yet (a member who just joined, a restored device still checking) is
+// not a dissolved group. The call is placed and the invite rings.
 TEST_F(CallGroupStackComposeTest, AnUnknownRosterStillPlacesAndRings) {
   group_id_ = "group-1";
   unknown_roster_ = true;
@@ -1594,7 +1593,7 @@ TEST_F(CallGroupStackComposeTest, AnUnknownRosterStillPlacesAndRings) {
   EXPECT_TRUE(sides_[kB].ui->TopPendingInvite().value().has_value()) << "B rang";
 }
 
-// G016: no call can be started in a dissolved group.
+// No call can be started in a dissolved group.
 TEST_F(CallGroupStackComposeTest, ADissolvedGroupCannotStartACall) {
   group_id_ = "group-1";
   dissolved_ = true;
@@ -1612,8 +1611,8 @@ TEST_F(CallGroupStackComposeTest, ADissolvedGroupCannotStartACall) {
   EXPECT_FALSE(sides_[kB].ui->TopPendingInvite().value().has_value()) << "nothing rang";
 }
 
-// G016: a group call from someone the roster does not list does not ring (B no longer lists A: A was removed or the
-// group ended here); C, whose roster still lists A, is rung.
+// A group call from someone the roster does not list does not ring (B no longer lists A: A was removed or the group
+// ended here); C, whose roster still lists A, is rung.
 TEST_F(CallGroupStackComposeTest, AGroupCallFromANonMemberDoesNotRing) {
   group_id_ = "group-1";
   group_of_[kB] = {sides_[kB].local_identity, sides_[kC].local_identity};

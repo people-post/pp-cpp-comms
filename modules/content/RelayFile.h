@@ -20,7 +20,7 @@ inline constexpr size_t kRelayFileListCap = 500;
  * `now_ms`. From `our_files` (our completed files on the relay we upload to; null when not known): listed — gone once
  * its `expires_at` has passed; missing from a complete list — gone (deleted or expired). Not known from the relay —
  * gone past kRelayFileLifetimeMs after the send. False when it cannot tell otherwise (no link, or not a relay file
- * link). The link's download count (WIRE_SCHEMAS: 10) is not known here.
+ * link). The link's download count (10) is not known here.
  */
 bool RelayFileGone(const std::string& url, int64_t sent_at_ms, int64_t now_ms, const RelayFileListResult* our_files);
 

@@ -29,10 +29,10 @@ namespace pp::calls {
  * worker before the old one has finished tearing down) can never cross-wire generations — see
  * RunLoop for the ordering rules.
  *
- * Tone::IncomingRing follows the phone's ringer (DEV/PLAN-android-incoming-call-screen.md step 4): the app passes in
- * how it wants a ring now (SetOutputPorts; this capability asks no platform), at Start() and at each Refresh(), and the
- * ring sounds, vibrates (through the app's port), both or neither; a change while ringing switches at the next
- * Refresh(). The outgoing ringback is never affected.
+ * Tone::IncomingRing follows the phone's ringer: the app passes in how it wants a ring now (SetOutputPorts; this
+ * capability asks no platform), at Start() and at each Refresh(), and the ring sounds, vibrates (through the app's
+ * port), both or neither; a change while ringing switches at the next Refresh(). The outgoing ringback is never
+ * affected.
  */
 class CallRingtone {
 public:

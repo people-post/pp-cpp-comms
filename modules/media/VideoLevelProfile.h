@@ -8,8 +8,8 @@
 namespace pp::media {
 
 /**
- * What this client sends at a video level (docs/contracts/MEDIA_CHANNELS.md: levels are ordered,
- * their meaning is the client's). Level 1 is the calls' single level.
+ * What this client sends at a video level (levels are ordered, their meaning is the client's). Level 1 is the calls'
+ * single level.
  */
 struct VideoLevelProfile {
   int width = 640;

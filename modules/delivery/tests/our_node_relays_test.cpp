@@ -1,5 +1,5 @@
-// Our node relays (node-relay NR4 step 5): a list beside My relays', keyed by relay id, at most four (the card's
-// amp_relays bound), kept in our_node_relays.json.
+// Our node relays: a list beside My relays', keyed by relay id, at most four (the card's amp_relays bound), kept in
+// our_node_relays.json.
 
 #include "delivery/OurNodeRelays.h"
 

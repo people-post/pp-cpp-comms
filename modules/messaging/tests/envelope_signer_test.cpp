@@ -61,11 +61,11 @@ TEST(EnvelopeSignerTest, CopyHashMatchesFrozenVector) {
   EXPECT_EQ(BytesToHex(*body_hash), "f046c5fdbe2e312864d2dc1386e8c63eda7062f3ce2a2c1abed3860a1a566f3c");
 }
 
-// The signed bytes, frozen: every signed field set to a fixed value (two copies, a key_init, an e2e_public route).
-// A receiver checks `envelope_version` before it verifies, so changing what is signed — the sign domain or version,
-// a field covered, its order or encoding — without bumping a version the receiver checks makes every older peer see
-// forgeries instead of "update" (docs/contracts/COMPATIBILITY.md, "Changing what is signed"; #555). If this hash
-// changes, bump such a version in the same change and update both expectations here (and envelope_vectors.json).
+// The signed bytes, frozen: every signed field set to a fixed value (two copies, a key_init, an e2e_public route). A
+// receiver checks `envelope_version` before it verifies, so changing what is signed — the sign domain or version, a
+// field covered, its order or encoding — without bumping a version the receiver checks makes every older peer see
+// forgeries instead of "update". If this hash changes, bump such a version in the same change and update both
+// expectations here (and envelope_vectors.json).
 TEST(EnvelopeSignerTest, SignBytesMatchFrozenHash) {
   EXPECT_EQ(kRelayEnvelopeVersion, 4) << "the version a receiver checks before it verifies";
   RelayEnvelope envelope;
@@ -112,8 +112,8 @@ TEST(EnvelopeSignerTest, SignAndReceiveRoundTrip) {
   EXPECT_TRUE(receipt.accepted()) << receipt.detail;
 }
 
-// The receiver's order (SIGNED_FORMATS § 1.1) for an envelope: each refusal its own verdict, "update needed" never a
-// forgery, the extension area read only after the signature.
+// The receiver's order for an envelope: each refusal its own verdict, "update needed" never a forgery, the extension
+// area read only after the signature.
 TEST(EnvelopeSignerTest, ReceiveRunsTheReceiversOrder) {
   const std::string key = TypedKey(DeviceKeys());
   RelayEnvelope envelope = MakeE2eVectorEnvelope();
@@ -188,7 +188,7 @@ TEST(EnvelopeSignerTest, SignBytesCoverEveryFieldTheReceiverActsOn) {
   EXPECT_TRUE(differs(with_copy(other))) << "the copy's epoch";
   other = copy;
   other.recipient_device = "QmSomeDevice";
-  EXPECT_TRUE(differs(with_copy(other))) << "the device the copy is for (M022)";
+  EXPECT_TRUE(differs(with_copy(other))) << "the device the copy is for";
   RelayEnvelope changed = base;
   changed.sender_contact_id = "account:someone-else";
   EXPECT_TRUE(differs(changed)) << "the sending account";
@@ -222,9 +222,9 @@ TEST(EnvelopeSignerTest, SignBytesCoverEveryFieldTheReceiverActsOn) {
   EXPECT_NE(*group_bytes, *base_bytes) << "the route kind";
 }
 
-// Envelope v4 (SIGNED_FORMATS § 2.1): one version, after a domain without -vN; the bytes name no relay id (MR001) nor
-// group (G018 item 7) — a group copy carries its group id inside its ciphertext, bound there by the AEAD and by the
-// copy hash these bytes sign. The extension area is the last field (empty: its u64 length 0).
+// Envelope v4: one version, after a domain without -vN; the bytes name no relay id nor group — a group copy carries its
+// group id inside its ciphertext, bound there by the AEAD and by the copy hash these bytes sign. The extension area is
+// the last field (empty: its u64 length 0).
 TEST(EnvelopeSignerTest, SignBytesAreV4AndNameNoGroupNorRelayId) {
   RelayEnvelope group = MakeE2eVectorEnvelope();
   group.route.kind = kRelayRouteGroup;
@@ -258,7 +258,7 @@ TEST(EnvelopeSignerTest, SignBytesAreV4AndNameNoGroupNorRelayId) {
   EXPECT_EQ(
       std::vector<uint8_t>(bytes->begin() + 37, bytes->begin() + 37 + static_cast<std::ptrdiff_t>(expected.size())),
       expected)
-      << "no group id (G018) nor relay id (MR001) between the sender's account and its device";
+      << "no group id nor relay id between the sender's account and its device";
 }
 
 // One body shape per route: the signer refuses (and so verification fails on) anything else.
@@ -279,14 +279,14 @@ TEST(EnvelopeSignerTest, MalformedEnvelopesAreRefused) {
   control.route.kind = kRelayRouteControl;
   EXPECT_TRUE(EnvelopeSigner::BuildSignBytes(control)) << "the control lane: the account copy";
   control.body.e2e.copies.front().recipient_device = "QmDevice";
-  EXPECT_TRUE(EnvelopeSigner::BuildSignBytes(control)) << "or a copy per device of the peer's (M024)";
+  EXPECT_TRUE(EnvelopeSigner::BuildSignBytes(control)) << "or a copy per device of the peer's";
   RelayEnvelope control_twice = control;
   control_twice.body.e2e.copies.push_back(control.body.e2e.copies.front());
   EXPECT_FALSE(EnvelopeSigner::BuildSignBytes(control_twice)) << "never two copies for one device";
 
   RelayEnvelope group = base;
   group.route.kind = kRelayRouteGroup;
-  EXPECT_TRUE(EnvelopeSigner::BuildSignBytes(group)) << "a group envelope names no group (G018 item 7)";
+  EXPECT_TRUE(EnvelopeSigner::BuildSignBytes(group)) << "a group envelope names no group";
 
   RelayEnvelope unknown = base;
   unknown.route.kind = "other";

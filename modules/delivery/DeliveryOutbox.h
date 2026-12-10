@@ -34,7 +34,7 @@ struct DeliveryRequest {
   std::string message_id;
   /** Amp dial key of the peer (its account); empty: relay only. */
   std::string amp_peer_key;
-  /** The peer's Account ID when the relay may carry it (its inbox, multi-relay MR001); none: Amp only. */
+  /** The peer's Account ID when the relay may carry it (its inbox); none: Amp only. */
   std::optional<std::string> relay_recipient;
   /**
    * The account to dial over Amp when the relay says it does not know the recipient (`recipient_not_registered`: a
@@ -47,7 +47,7 @@ struct DeliveryRequest {
   /** One member's copy of a group message (their account): its outcome is that member's, not the row's. */
   std::string group_member;
   /**
-   * One of a message's several records (M022: a device's copy over its link, the relay record for the rest):
+   * One of a message's several records (a device's copy over its link, the relay record for the rest):
    * the row is delivered once any is, and failed only while none is. Names the device, or "relay".
    */
   std::string copy_device;
@@ -70,17 +70,17 @@ struct DeliveryOutcome {
   int64_t initiation_floor = 0;
   /**
    * A failure after which the outbox tries again (queued for a retry, or a control-lane retry scheduled): not the
-   * request's end, so its row stays queued (B236). False on every outcome that ends the request.
+   * request's end, so its row stays queued. False on every outcome that ends the request.
    */
   bool retrying = false;
-  /** The relay refused it for its stranger quota (the recipient has not added us): the chat is held (B236). */
+  /** The relay refused it for its stranger quota (the recipient has not added us): the chat is held. */
   bool stranger_quota = false;
 };
 
 /**
  * Gets envelopes to peers: Amp first when the peer is reachable that way (DirectSendTriesAmpFirst:
  * the critical lane prefers the relay, and also sends over a live link at once — ControlAlsoGoesDirect),
- * else — or after a direct failure — the Brief relay, to the peer's Account ID. A failed relay send is
+ * else — or after a direct failure — the relay, to the peer's Account ID. A failed relay send is
  * queued and retried when the inbox syncs (OutboxRetryAgain; one refused for the recipient's stranger quota
  * not before its backoff, StrangerQuotaRetryAfter), except on the control lane: signaling is live, so it is
  * sent again on a short backoff while it is fresh (ControlRetryAfter). Sends run on the worker pool, never
@@ -106,7 +106,7 @@ public:
   /**
    * Send what is queued again (when the inbox is synced: the relay is likely reachable) — only `only_thread`'s when
    * named. In the order the messages were first sent, one after another per 1:1 chat (or group member): an item not
-   * due, or failing and queued again, holds back the later ones of its chat (B236: they arrive in the order sent).
+   * due, or failing and queued again, holds back the later ones of its chat (they arrive in the order sent).
    */
   void Retry(const std::string& only_thread = {});
   /**
@@ -208,7 +208,7 @@ private:
    */
   bool TryAmpFallback(const DeliveryRequest& request, uint64_t serial, const Error& relay_failure,
                       std::shared_ptr<BackgroundActivity> background);
-  /** `chat`'s SendEnvelopeAsync, ended by `direct_send_timeout_` when the transport never answers (B236 R4). */
+  /** `chat`'s SendEnvelopeAsync, ended by `direct_send_timeout_` when the transport never answers. */
   void SendDirect(IDirectMessageClient* chat, const std::string& peer_key, const RelayEnvelope& envelope,
                   std::function<void(DirectSendRoe)> on_done);
   /** Schedule the control-lane send again after `failure` (ControlRetryAfter); false: given up. */
@@ -237,7 +237,7 @@ private:
   std::vector<Pending> queue_;
   /** By message id (SendStartedMs). */
   std::unordered_map<std::string, ActiveSend> active_;
-  /** Order lanes a retry batch is sending now: another batch leaves them alone (B236). */
+  /** Order lanes a retry batch is sending now: another batch leaves them alone. */
   std::unordered_set<std::string> batch_lanes_;
   /**
    * A cancelled message's requests up to this serial: none of them starts another attempt. Only while the message is

@@ -47,7 +47,7 @@ Error RelayHttpStatusError(const ShareWord action, long status_code, const std::
   return AppError::Network(refused ? Err::Network::HttpRejected : Err::Network::HttpError, detail);
 }
 
-/** A refused call: the audience hears the codes it acts on (MR007); else the status says it, as before. */
+/** A refused call: the audience hears the codes it acts on; else the status says it, as before. */
 Error RelayCallRefusal(IRelayAudience* audience, const ShareWord action, const long status, const std::string& body) {
   if (auto typed = NoteRelayRefusal(audience, status, body)) {
     return *typed;
@@ -55,7 +55,7 @@ Error RelayCallRefusal(IRelayAudience* audience, const ShareWord action, const l
   return RelayHttpStatusError(action, status, body);
 }
 
-/** A send's refusal the client meets itself (its key, its grant) or the caller handles by kind (MR003 / MR005 / MR007). */
+/** A send's refusal the client meets itself (its key, its grant) or the caller handles by kind. */
 Error RelaySendRefusal(IRelayAudience* audience, const long status, const std::string& code, const std::string& body) {
   if (auto typed = NoteRelayRefusal(audience, status, body)) {
     return *typed; // wrong_audience: the sender tries the recipient's next relay
@@ -127,9 +127,9 @@ Roe<void> RelayMailboxClient::PostSend(RelayWireSendRecord& record, const RelayE
   record.signature = signed_send->signature;
 
   Object send_body = RelayWireSendRecordToJson(record);
-  WriteExtB64(send_body, signed_send->ext); // the area it signed (SIGNED_FORMATS § 2.8)
+  WriteExtB64(send_body, signed_send->ext); // the area it signed
   if (record.grant) {
-    send_body.set("grant", RelayGrantToJson(*record.grant)); // grant v2 (SIGNED_FORMATS § 2.4)
+    send_body.set("grant", RelayGrantToJson(*record.grant)); // grant v2
   }
   const auto answer = transport_->Call(relay_op::kSend, send_body);
   if (!answer) {
@@ -159,7 +159,7 @@ Roe<void> RelayMailboxClient::Send(const RelayEnvelope& envelope) {
     return record.error();
   }
   const RelaySendHooks hooks = SendHooks();
-  // A contact's send carries the recipient's grant (MR005); a send to our own mailbox needs none.
+  // A contact's send carries the recipient's grant; a send to our own mailbox needs none.
   if (record->recipient_account_id != record->sender_account_id && hooks.grant_for) {
     record->grant = hooks.grant_for(record->recipient_account_id);
   }
@@ -216,7 +216,7 @@ Roe<RelayPollResult> RelayMailboxClient::PollInbox(const std::string& requester_
   }
   if (answer->status < 200 || answer->status >= 300) {
     if (auto typed = NoteRelayRefusal(audience_.get(), answer->status, answer->body)) {
-      return *typed; // wrong_audience: the pin is checked again (MR007)
+      return *typed; // wrong_audience: the pin is checked again
     }
     return RelayPollHttpError(answer->status, answer->body);
   }

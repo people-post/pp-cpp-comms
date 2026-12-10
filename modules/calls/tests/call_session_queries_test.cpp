@@ -290,7 +290,7 @@ TEST(RecentCallsTest, NewestFirstAndAnIncomingCallNeverAnsweredIsMissed) {
   EXPECT_EQ(call_queries::RecentCalls(calls, "account:me", 3).size(), 3u) << "`limit` rows read";
 }
 
-// G022: what lets someone met in a call invite us to the group they made there — both of us in it, now.
+// What lets someone met in a call invite us to the group they made there — both of us in it, now.
 TEST_F(CallSessionQueriesTest, InLiveCallWithNeedsBothJoinedInACallStillOn) {
   Participant("account:alice", CallParticipantState::Joined, 10);
   Participant("account:bob", CallParticipantState::Joined, 20);

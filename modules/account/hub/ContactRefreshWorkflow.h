@@ -21,7 +21,7 @@
 
 namespace pp::account {
 
-/** The contact page's relay line (multi-relay R3): the contact's preferred relay, and whether it answered for it. */
+/** The contact page's relay line: the contact's preferred relay, and whether it answered for it. */
 struct ContactRelayView {
   enum class List {
     NotKnown,   // no card kept yet, and no locator gave a relay
@@ -33,7 +33,7 @@ struct ContactRelayView {
     Reachable,        // at the last refresh it answered for the account, verifiably
     NotRegistered,    // at the last refresh it answered without the account (our copy of its list may be stale)
     Unreachable,      // at the last refresh it could not be asked, or what it answered did not verify
-    IdentityMismatch, // the PeerId its card names is not the relay's by our pins, or the relay refused it (MR007)
+    IdentityMismatch, // the PeerId its card names is not the relay's by our pins, or the relay refused it
   };
   List list = List::NotKnown;
   std::string origin;
@@ -69,15 +69,15 @@ Contact MergeContactRefresh(Contact contact, const ContactRefreshInputs& inputs,
                             ContactRefreshResult& result);
 
 /**
- * The contact page's Refresh (multi-relay R0, R3): asks, in order of trust, the contact's devices over the mesh for
- * its account's card (a forced ask, ContactCardExchange::AskDevices); then the contact's relays in list order
- * (ContactRelays: its kept card's, else its QR locator's origin), by Account ID (`GET /users/by-account`, public);
- * then our relays (SetOurRelays) not asked already — up to the first relay whose answer for the account verifies: it
- * is for that Account ID, and its row's keys (and its stored card, if it carries one) verify against it
- * (AccountKeyResolver: VerifyAccountCard, VerifyKeyCard). An answer that does not verify contributes nothing — no keys,
- * card, name, photo or addresses — and the next relay is asked (Outcome::Rejected). What each relay answered is
- * remembered for the contact page (PreferredRelay). The relay steps run on the blocking lane; the merge, the write and `done` run on the UI lane. One
- * run per contact at a time.
+ * The contact page's Refresh: asks, in order of trust, the contact's devices over the mesh for its account's card (a
+ * forced ask, ContactCardExchange::AskDevices); then the contact's relays in list order (ContactRelays: its kept
+ * card's, else its QR locator's origin), by Account ID (`GET /users/by-account`, public); then our relays
+ * (SetOurRelays) not asked already — up to the first relay whose answer for the account verifies: it is for that
+ * Account ID, and its row's keys (and its stored card, if it carries one) verify against it (AccountKeyResolver:
+ * VerifyAccountCard, VerifyKeyCard). An answer that does not verify contributes nothing — no keys, card, name, photo or
+ * addresses — and the next relay is asked (Outcome::Rejected). What each relay answered is remembered for the contact
+ * page (PreferredRelay). The relay steps run on the blocking lane; the merge, the write and `done` run on the UI lane.
+ * One run per contact at a time.
  */
 class ContactRefreshWorkflow {
 public:
@@ -102,7 +102,7 @@ public:
   void SetOurRelays(std::vector<std::string> origins);
   /**
    * Whether the contact's card entry `{origin, relay_id}` does not match the relay (our pins disagree, or a send found
-   * its audience refused, MR007/MR008): the page says *identity doesn't match*. None: never. Any thread.
+   * its audience refused): the page says *identity doesn't match*. None: never. Any thread.
    */
   using IdentityMismatchFn =
       std::function<bool(const std::string& account_id, const std::string& origin, const RelayId& relay_id)>;

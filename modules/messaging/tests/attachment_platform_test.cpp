@@ -15,7 +15,7 @@ namespace pp::messaging {
 namespace {
 
 // A view of an attachment is a file from someone else: the OS is told it was downloaded (quarantine), through
-// the platform's hook the app installs (capability-repos CR015).
+// the platform's hook the app installs.
 class AttachmentPlatformTest : public ::testing::Test {
 protected:
   void SetUp() override {

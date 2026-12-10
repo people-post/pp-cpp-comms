@@ -17,14 +17,14 @@ class IPeerSigningKeyResolver;
 
 namespace pp::messaging {
 
-/** D060 responder — serve signed outbound envelopes from local thread.db. */
+/** Chat-history responder — serve signed outbound envelopes from local thread.db. */
 class ChatHistoryResponder {
 public:
   using SignBytesFn = std::function<Roe<std::string>(const std::vector<uint8_t>& sign_bytes)>;
 
   /**
    * @param local_account_id Our Account ID: the stream the request must target, the E2E AAD and envelope sender.
-   * @param local_device This device's PeerId: the served envelopes are its account copies (M021).
+   * @param local_device This device's PeerId: the served envelopes are its account copies.
    * @param sign_bytes Signs EnvelopeSigner::BuildSignBytes output with this device's key (raw; EnvelopeSigner::Sign
    *        types it).
    * @param remote_peer_id The authenticated Amp peer the request came from: the request must be

@@ -28,7 +28,7 @@ Roe<bool> GroupInviteGate::AllowsInboundInvite(const GroupInvitePayload& invite)
     return false;
   }
   if (standing == InviterStanding::Unknown && inbound_policy_ == GroupInvitePolicy::ContactsOnly) {
-    // G022: someone met in the live session we are both in right now is not a stranger for the invite they made there. It
+    // Someone met in the live session we are both in right now is not a stranger for the invite they made there. It
     // stays the ordinary invite: nobody is added without Join.
     const bool met_in_session =
         invite.MadeInLiveSession() && in_live_session_ && in_live_session_(invite.call_id, invite.inviter_identity);

@@ -123,7 +123,7 @@ TEST(AutoDownloadBudgetTest, BytesPerMinuteAreCountedPerSender) {
   EXPECT_FALSE(budget.TryAcquire("bob", 1, 4, 10, 20'000'000));
 }
 
-// #474: attachments live on the files relay (#465), so the warning reads its byte quota, not /blobs.
+// Attachments live on the files relay, so the warning reads its byte quota, not /blobs.
 TEST(BlobSpaceTest, PercentIsOfTheFilesRelaysQuotaAndHasNoDenominatorGuess) {
   EXPECT_EQ(BlobSpaceUsedPercent({.bytes_used = 850, .quota_bytes = 1'000}), 85);
   EXPECT_EQ(BlobSpaceUsedPercent({.bytes_used = 1'800, .quota_bytes = 2'000}), 90);

@@ -1,6 +1,6 @@
 #pragma once
 
-// An account that signs roster statements (G012) with its own ML-DSA key, as IdentityStore does.
+// An account that signs roster statements with its own ML-DSA key, as IdentityStore does.
 
 #include "core/crypto/CryptoUtil.h"
 #include "core/crypto/MlDsa.h"

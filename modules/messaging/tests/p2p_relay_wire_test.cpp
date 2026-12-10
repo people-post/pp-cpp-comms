@@ -125,7 +125,7 @@ TEST(P2pRelayWireTest, TheSendersCardRidesWithAKeyInitAndTheDevicesAreSigned) {
 }
 
 TEST(P2pRelayWireTest, EveryEnvelopeMaySayHowNewItsSendersListIs) {
-  // M021 d6: `sender_card_at` on any copy, card or not; not signed (a false value costs one card ask).
+  // `sender_card_at` on any copy, card or not; not signed (a false value costs one card ask).
   using namespace pp::messaging;
   RelayEnvelope envelope;
   envelope.envelope_version = kRelayEnvelopeVersion;
@@ -268,7 +268,7 @@ TEST(P2pRelayWireTest, RelayWireRecordNamesBothAccounts) {
 
   const auto wire = RelayWireSendRecordFromEnvelope(envelope);
   ASSERT_TRUE(static_cast<bool>(wire));
-  EXPECT_EQ(wire.value().sender_account_id, "account:aliceAccountId") << "the sending account (MR001)";
+  EXPECT_EQ(wire.value().sender_account_id, "account:aliceAccountId") << "the sending account";
   EXPECT_EQ(wire.value().recipient_account_id, "account:bob456");
   const Object json = RelayWireSendRecordToJson(wire.value());
   EXPECT_EQ(json.getString("sender_account_id"), std::optional<std::string>("account:aliceAccountId"));
@@ -424,7 +424,7 @@ TEST(P2pRelayWireTest, WakeHintAcceptsOnlyShortPlainIds) {
 TEST(P2pRelayWireTest, DirectTargetRoutingAndOutboxReconcile) {
   using namespace pp::messaging;
 
-  const std::filesystem::path data_dir = std::filesystem::temp_directory_path() / "pp_browser_p2p_routing_test";
+  const std::filesystem::path data_dir = std::filesystem::temp_directory_path() / "pp_comms_p2p_routing_test";
   std::filesystem::remove_all(data_dir);
   InMemoryConversationStore store;
   ASSERT_TRUE(store.SetDek(TestDek()));

@@ -10,7 +10,7 @@
 
 namespace pp::calls {
 
-/** A profile's call stores, as calls use them (CR024): ports only. The app's storage opens them; tests in memory. */
+/** A profile's call stores, as calls use them: ports only. The app's storage opens them; tests in memory. */
 struct CallStores {
   std::unique_ptr<ICallSessionStore> sessions;
   std::unique_ptr<ICallMediaKeyStore> media_keys;

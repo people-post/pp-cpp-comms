@@ -130,10 +130,10 @@ constexpr const char* kEncoderStuckMessage = "Video isn't responding — restart
 constexpr int64_t kRemoteVideoStallSoftMs = 2000;
 /** Hard stall: drop last frame so the tile does not freeze forever. */
 constexpr int64_t kRemoteVideoStallHardMs = 5000;
-/** A getter waiting this long for the media mutex is logged (B125), at most kMaxLockWaitWarns per session. */
+/** A getter waiting this long for the media mutex is logged, at most kMaxLockWaitWarns per session. */
 constexpr int64_t kLockWaitWarnMs = 50;
 constexpr int kMaxLockWaitWarns = 10;
-/** A Stop() step (thread join, decoder hand-off, audio teardown) longer than this is a WARN (B128). */
+/** A Stop() step (thread join, decoder hand-off, audio teardown) longer than this is a WARN. */
 constexpr int64_t kSlowStopStepMs = 500;
 
 /** For Impl, which is not the Module (same channel as MediaEngine::log()). */
@@ -170,10 +170,10 @@ int64_t SteadyNowMs() {
       .count();
 }
 
-/** A join still waiting after this logs which stage the thread is in (B128), then keeps waiting. */
+/** A join still waiting after this logs which stage the thread is in, then keeps waiting. */
 constexpr auto kJoinStageWarnAfter = std::chrono::milliseconds(2000);
 
-/** Where a media thread is (B128: Stop hung joining one; which session was it in?). */
+/** Where a media thread is (Stop hung joining one; which session was it in?). */
 enum class MediaThreadStage : uint8_t {
   Idle,
   OpenDevices, // capture: audio leases open / reopen
@@ -303,9 +303,9 @@ struct MediaEngine::Shared {
   /** Under `mu`; a session takes a copy when it starts. */
   std::function<std::unique_ptr<IVideoCodec>()> make_video_codec = CreatePlatformVideoCodec;
   /**
-   * Remote video is decoded here, never on the thread that received it (#816: that is the mesh's io lane, and a decode
-   * waits on the hardware codec for up to its budget). One thread for the engine: each stream's access units are
-   * decoded in order (RemoteDecoder::pending). ~MediaEngine stops it first, so no session is ever released on it.
+   * Remote video is decoded here, never on the thread that received it (that is the mesh's io lane, and a decode waits
+   * on the hardware codec for up to its budget). One thread for the engine: each stream's access units are decoded in
+   * order (RemoteDecoder::pending). ~MediaEngine stops it first, so no session is ever released on it.
    */
   std::unique_ptr<pp::ThreadExecutor> video_decode = std::make_unique<pp::ThreadExecutor>();
   /** Where devices come from: `own_devices` (constructor) or `test_devices` (skip-open); under `mu`. */
@@ -323,7 +323,7 @@ struct MediaEngine::Shared {
   std::atomic<int64_t> last_uplink_bps{0};
   std::atomic<int64_t> adaptation_target_video_bps{0};
   std::atomic<int64_t> adaptation_target_audio_bps{MediaTargets::kDefaultAudioBps};
-  /** The level outgoing video is sent at (docs/contracts/MEDIA_CHANNELS.md). */
+  /** The level outgoing video is sent at. */
   std::atomic<uint8_t> video_level{mesh::kDefaultVideoLevel};
   /** Set by SetVideoLevel: the level's profile sizes the encode and sets its bitrate (broadcast). */
   std::atomic<bool> video_level_profile{false};
@@ -524,9 +524,9 @@ struct MediaEngine::Impl {
   /** Decoders dropped for not responding, per stream; a stream past the cap shows no video. Under `mutex`. */
   std::unordered_map<uint32_t, int> decoder_restarts;
   /**
-   * One remote stream's decoder. Decoding runs outside `mutex` (#474: a hung codec held it 1.5-5 s per step and
-   * stalled playout and capture); `decode_mu` keeps one decode at a time on it (two readers can deliver a stream
-   * while a path migrates). Shared: Stop or a stuck-decoder drop may take it out of the map mid-decode.
+   * One remote stream's decoder. Decoding runs outside `mutex` (a hung codec held it 1.5-5 s per step and stalled
+   * playout and capture); `decode_mu` keeps one decode at a time on it (two readers can deliver a stream while a path
+   * migrates). Shared: Stop or a stuck-decoder drop may take it out of the map mid-decode.
    */
   struct RemoteDecoder {
     std::mutex decode_mu;
@@ -542,10 +542,10 @@ struct MediaEngine::Impl {
   std::unordered_map<uint32_t, std::shared_ptr<RemoteDecoder>> remote_decoders;
   /** Per remote video stream: how its frames reached us, before decoding (the transport's share of smoothness). */
   std::unordered_map<uint32_t, VideoArrivalStats> video_arrivals;
-  /** Per remote video stream: when a stalled decoder is rebuilt (B125). Cleared with the decoders. */
+  /** Per remote video stream: when a stalled decoder is rebuilt. Cleared with the decoders. */
   std::unordered_map<uint32_t, DecoderResetBudget> decoder_resets;
   std::atomic<int> video_decode_fail_logs{0};
-  /** Getter waits for `mutex` over kLockWaitWarnMs logged this session (B125: is decode holding it?). */
+  /** Getter waits for `mutex` over kLockWaitWarnMs logged this session (is decode holding it?). */
   std::atomic<int> lock_wait_warns{0};
   static constexpr size_t kMaxRemoteVideoDecoders = 4;
   /**
@@ -588,7 +588,7 @@ struct MediaEngine::Impl {
   std::atomic<bool> capture_running{false};
   std::atomic<bool> video_running{false};
   std::atomic<bool> playout_running{false};
-  /** Where each media thread is, for a join that does not return (B128). */
+  /** Where each media thread is, for a join that does not return. */
   MediaThreadStageTracker capture_stage;
   MediaThreadStageTracker playout_stage;
   MediaThreadStageTracker video_stage;
@@ -609,7 +609,7 @@ struct MediaEngine::Impl {
   std::atomic<int> route_state{static_cast<int>(IMediaView::AudioRouteChange::None)};
   /** Capture is gone even after a reopen and an audio rebuild (MediaEngineHealth::capture_lost). */
   std::atomic<bool> capture_lost{false};
-  /** B233: how long a wanted microphone has had no open device; read-only, fed by HealthSnapshot (MicMissingClock). */
+  /** How long a wanted microphone has had no open device; read-only, fed by HealthSnapshot (MicMissingClock). */
   MicMissingClock mic_missing_clock;
   /** The capture thread is reopening / rebuilding the audio devices (IMediaView::AudioDevicesReopening). */
   std::atomic<bool> audio_reopening{false};
@@ -626,7 +626,7 @@ struct MediaEngine::Impl {
   /**
    * Set with audio_reopen_requested when the OS gave the session back (interruption end): that reopen tries the
    * voice-processing pair again even when separate leases are held — a reopen that ran during the interruption fell
-   * back to them, and nothing else ever went back (B174).
+   * back to them, and nothing else ever went back.
    */
   std::atomic<bool> audio_reopen_retry_voice{false};
   /** This session had a voice-processing pair (capture thread only): only then is it worth trying again. */
@@ -695,8 +695,8 @@ struct MediaEngine::Impl {
   }
 
   /**
-   * A public getter's hold on `mutex` (B125: the UI thread polls several every frame; does decode
-   * keep it waiting?). Times the wait; a long one is logged after the lock is released.
+   * A public getter's hold on `mutex` (the UI thread polls several every frame; does decode keep it waiting?). Times
+   * the wait; a long one is logged after the lock is released.
    */
   class TimedGetterLock {
   public:
@@ -1068,9 +1068,8 @@ struct MediaEngine::Impl {
   }
 
   /**
-   * Playout slots this tick, clocked from the speaker's queue (B37): keep ~60 ms queued — a voice-
-   * processing unit pulls device-sized chunks, so one chunk plus a frame there — and shed a slot
-   * above the high-water mark. Under `mutex`.
+   * Playout slots this tick, clocked from the speaker's queue: keep ~60 ms queued — a voice-processing unit pulls
+   * device-sized chunks, so one chunk plus a frame there — and shed a slot above the high-water mark. Under `mutex`.
    */
   int PlayoutSlotsLocked(AudioDeviceLease& out) {
     size_t render_chunk = 0;
@@ -1307,8 +1306,8 @@ struct MediaEngine::Impl {
     }
     const bool voice = mic && mic->IsVoiceDuplex();
     if (voip && !voice) {
-      // SDL's coreaudio backend rewrites the AVAudioSession category/options with ModeDefault and
-      // DefaultToSpeaker when it opens devices (B36). Re-apply our VoiceChat mode + earpiece route.
+      // SDL's coreaudio backend rewrites the AVAudioSession category/options with ModeDefault and DefaultToSpeaker when
+      // it opens devices. Re-apply our VoiceChat mode + earpiece route.
       ActivateAudioSession();
     }
     if (speaker && !speaker->HasDevice()) {
@@ -1362,7 +1361,7 @@ struct MediaEngine::Impl {
     // Runs even while the OS has the session: on Android the tap is what asks for the call's audio focus again.
     apply();
     if (AudioSession::IsInterrupted()) {
-      // Every open fails while the OS has the session (B174): the interruption's end reopens.
+      // Every open fails while the OS has the session: the interruption's end reopens.
       audio_reopen_requested.store(true, std::memory_order_release);
     } else {
       audio_reopen_requested.store(false, std::memory_order_release); // this reopen covers one asked for
@@ -1503,7 +1502,7 @@ struct MediaEngine::Impl {
       OpusEncoder* bitrate_enc = nullptr;
       int64_t applied_audio_bps = 0;
       int64_t last_capture_starve_reopen_ms = 0;
-      // When the audio devices were last (re)opened: voice processing gets a warm-up (B56).
+      // When the audio devices were last (re)opened: voice processing gets a warm-up.
       int64_t capture_opened_ms = last_capture_pcm_ms;
       // I3: consecutive starvation-triggered reopens while on voice processing; 3 in a row falls
       // back to SDL for the rest of this call. Capture-thread-local.
@@ -1527,9 +1526,9 @@ struct MediaEngine::Impl {
       // When the last rebuild ran, until PCM comes back (the recovery metric).
       int64_t reset_ok_ms = 0;
       while (capture_running.load()) {
-        // While the OS has the session (a phone call, or a route change that interrupted it) every open fails and
-        // drops what is held: nothing opens until the interruption's end, whose handler asks for the reopen (B174).
-        // Read once a frame: the starve and silence rules below see the same answer.
+        // While the OS has the session (a phone call, or a route change that interrupted it) every open fails and drops
+        // what is held: nothing opens until the interruption's end, whose handler asks for the reopen. Read once a
+        // frame: the starve and silence rules below see the same answer.
         const bool os_has_session = AudioSession::IsInterrupted();
         if (!os_has_session) {
           reopen_deferred_logged = false;
@@ -1672,8 +1671,8 @@ struct MediaEngine::Impl {
               reset_ran = false;
               capture_lost.store(false, std::memory_order_release);
             }
-            // Not on the first PCM after a reopen: a unit that starts and stalls again is still
-            // starving "in a row" — otherwise the SDL fallback below never triggered (B56).
+            // Not on the first PCM after a reopen: a unit that starts and stalls again is still starving "in a row" —
+            // otherwise the SDL fallback below never triggered.
             if (vpio_on && CaptureStarvePolicy::HealthyAfterOpen(last_capture_pcm_ms - capture_opened_ms)) {
               vpio_starve_reopens = 0;
             }
@@ -2134,8 +2133,8 @@ struct MediaEngine::Impl {
     CameraGeometry geometry;
     bool need_keyframe = true;
     int64_t applied_bps = 0;
-    // Camera start timing (video start took 4-6 s on device, 2026-09-29): request → lease (device
-    // thread queue + open) → first frame. Steady clock: an NTP step must not skew it (cf. M6).
+    // Camera start timing (video start took 4-6 s on device, 2026-09-29): request → lease (device thread queue + open)
+    // → first frame. Steady clock: an NTP step must not skew it.
     std::optional<std::chrono::steady_clock::time_point> camera_requested;
     int64_t camera_lease_ms = 0;
     auto ms_since = [](std::chrono::steady_clock::time_point t) {
@@ -2228,10 +2227,9 @@ struct MediaEngine::Impl {
       video_fetch_since_ms.store(0, std::memory_order_relaxed);
       if (!frame) {
         if (camera->PermissionDenied()) {
-          // No frame will ever come: say so, with where to allow it, instead of a camera that is
-          // "on" and black (B147, a phone that never showed the prompt again). The next turn of the
-          // loop closes the lease like the person turning video off.
-          // The reason is noted before video goes off (whoever sees it off finds why), and only the
+          // No frame will ever come: say so, with where to allow it, instead of a camera that is "on" and black (a
+          // phone that never showed the prompt again). The next turn of the loop closes the lease like the person
+          // turning video off. The reason is noted before video goes off (whoever sees it off finds why), and only the
           // refused request is withdrawn: a switch the person flips at the same moment stays.
           EngineLog().info << "camera permission denied by the OS";
           NoteCameraFailure(CameraFailure::Kind::PermissionDenied, "camera permission denied");
@@ -2280,8 +2278,8 @@ struct MediaEngine::Impl {
     }
     // Decoded at playout (packet-level jitter buffer: FEC on a gap needs the next packet).
     const int64_t recv_ms = util::MonotonicNowMs();
-    // Steady clock for the jitter estimator (AudioPacket.recv_ms): a wall-clock (NTP) step
-    // would otherwise look like packet lateness (M6). rx_age / health compare MonotonicNowMs (recv_ms).
+    // Steady clock for the jitter estimator (AudioPacket.recv_ms): a wall-clock (NTP) step would otherwise look like
+    // packet lateness. rx_age / health compare MonotonicNowMs (recv_ms).
     const int64_t recv_mono_ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
             .count();
@@ -2326,7 +2324,7 @@ struct MediaEngine::Impl {
     return it != remote_decoders.end() && it->second == decoder;
   }
 
-  /** Not under `mutex` (#474): one access unit through the stream's decoder, the frame to the screen. */
+  /** Not under `mutex`: one access unit through the stream's decoder, the frame to the screen. */
   /**
    * The receiving thread's part (the mesh's io lane, a relay reader): the access unit joins the stream's queue and the
    * decode thread decodes the queue in order. A stream past kMaxQueuedVideo is behind: what waits is dropped and a fresh
@@ -2507,10 +2505,9 @@ struct MediaEngine::Impl {
   }
 
   /**
-   * B125: a decoder that stays stalled is rebuilt — two stalls in a row, at most twice per call, ten
-   * seconds apart. The budget is kept under the media lock; the rebuild runs under the decoder's own
-   * (the caller holds it), not the media lock. The next packet configures it again; it shows nothing
-   * until an IDR, which the stall has already asked for.
+   * A decoder that stays stalled is rebuilt — two stalls in a row, at most twice per call, ten seconds apart. The
+   * budget is kept under the media lock; the rebuild runs under the decoder's own (the caller holds it), not the media
+   * lock. The next packet configures it again; it shows nothing until an IDR, which the stall has already asked for.
    */
   void ResetStalledDecoder(uint32_t stream_id, const std::shared_ptr<RemoteDecoder>& decoder) {
     const auto started = std::chrono::steady_clock::now();
@@ -2631,7 +2628,7 @@ struct MediaEngine::Impl {
       std::lock_guard lock(mutex);
       stopping_session = session_id;
     }
-    // B128: which step of a stop hangs (codec teardown vs. capture / playout / camera joins).
+    // Which step of a stop hangs (codec teardown vs. capture / playout / camera joins).
     const auto timed_step = [&stopping_session](const char* step, const auto& run) {
       const auto from = std::chrono::steady_clock::now();
       run();
@@ -2654,8 +2651,8 @@ struct MediaEngine::Impl {
       ReleaseAudioSessionIfUnchanged(audio_session_seen);
     });
     timed_step("join_video", [&] { JoinVideoThread("media stop"); });
-    // B125 / B128: destroying a hardware codec can take ~1 s on a phone (or block for good when the
-    // vendor codec is wedged): taken out under the lock, destroyed after it.
+    // Destroying a hardware codec can take ~1 s on a phone (or block for good when the vendor codec is wedged): taken
+    // out under the lock, destroyed after it.
     timed_step("codecs", [&] {
       std::unique_ptr<IVideoCodec> codec;
       std::unordered_map<uint32_t, std::shared_ptr<RemoteDecoder>> decoders;
@@ -2890,10 +2887,10 @@ void MediaEngine::SwapSend(Impl& impl, std::shared_ptr<PacketSendFn> abandoned_s
 
 void MediaEngine::OnInboundPacket(const MediaPacket& packet) {
   const std::shared_ptr<Impl> impl = Session();
-  // Audio is taken under mutex: ReleaseAudioLocked (stop, a failed Start) destroys the remote tracks'
-  // Opus decoders while the media_relay client reader can already deliver frames (guest attach
-  // dogfood crash). Video is decoded after it (#474), on the engine's decode thread (#816: this runs on
-  // the mesh's io lane): only its decoder is found under it, and the access unit is queued.
+  // Audio is taken under mutex: ReleaseAudioLocked (stop, a failed Start) destroys the remote tracks' Opus decoders
+  // while the media_relay client reader can already deliver frames (guest attach dogfood crash). Video is decoded after
+  // it, on the engine's decode thread (this runs on the mesh's io lane): only its decoder is found under it, and the
+  // access unit is queued.
   std::shared_ptr<Impl::RemoteDecoder> video_decoder;
   {
     std::unique_lock lock(impl->mutex);
@@ -3047,7 +3044,7 @@ MediaEngineHealth MediaEngine::HealthSnapshot() const {
       h.jitter_late_drops += track->jitter.drops_late();
     }
   }
-  // B233: watch only. The OS facts are read here, outside the lock, and nothing below touches a device or a thread.
+  // Watch only. The OS facts are read here, outside the lock, and nothing below touches a device or a thread.
   mic_inputs.os_has_session = AudioSession::IsInterrupted();
   mic_inputs.route_change_pending =
       impl->route_state.load(std::memory_order_acquire) != static_cast<int>(IMediaView::AudioRouteChange::None);
@@ -3075,8 +3072,8 @@ MediaEngineHealth MediaEngine::HealthSnapshot() const {
 }
 
 void MediaEngine::Stop() {
-  // The session's threads and devices are released on its own thread (FinishRetired): a stop never
-  // waits on hardware, so the calls owner going on with the next invite cannot be held by it (#452).
+  // The session's threads and devices are released on its own thread (FinishRetired): a stop never waits on hardware,
+  // so the calls owner going on with the next invite cannot be held by it.
   (void)Retire(ReplaceSession());
 }
 

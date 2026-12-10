@@ -55,17 +55,17 @@ struct PeerSessionRecord {
    */
   std::optional<int64_t> auto_key_peer_heard_ms;
   /**
-   * This device's numbering in the pair was lost (the session was kept through a reset of the chat store,
-   * which deletes the threads — SessionsAChatResetKeeps): the next send starts the pair's next epoch at
-   * seq 1 rather than rewinding in this one (D014, #378).
+   * This device's numbering in the pair was lost (the session was kept through a reset of the chat store, which deletes
+   * the threads — SessionsAChatResetKeeps): the next send starts the pair's next epoch at seq 1 rather than rewinding
+   * in this one.
    */
   bool restart_pending = false;
 };
 
 /**
- * Where a device keeps its peer sessions (CR024): the port is the rows — load, list, save, and the device pair's
- * numbering, handed out atomically. What the rows mean (an epoch's key, verification, a key bundle) is delivery's, on
- * top of them (delivery/PeerSessions.h). The app's storage keeps them (encrypted at rest); tests use an in-memory one.
+ * Where a device keeps its peer sessions: the port is the rows — load, list, save, and the device pair's numbering,
+ * handed out atomically. What the rows mean (an epoch's key, verification, a key bundle) is delivery's, on top of them
+ * (delivery/PeerSessions.h). The app's storage keeps them (encrypted at rest); tests use an in-memory one.
  */
 class IPeerSessionStore {
 public:
@@ -76,16 +76,16 @@ public:
   virtual Roe<std::vector<PeerSessionRecord>> List() const = 0;
   virtual Roe<void> Save(const PeerSessionRecord& record) = 0;
   /**
-   * Our next `sender_seq` in a device pair's session at its current epoch (M021: numbering is the pair's;
-   * a new epoch starts at 1). Device-pair keys only; the session must exist.
+   * Our next `sender_seq` in a device pair's session at its current epoch (numbering is the pair's; a new epoch starts
+   * at 1). Device-pair keys only; the session must exist.
    */
   virtual Roe<uint64_t> AllocateSenderSeq(const PeerSessionKey& key) = 0;
 };
 
 /**
  * Of `sessions`, the ones a reset of the chat store keeps — the public sessions with a key, Reset chats' and the one
- * below a schema floor alike — each marked to restart: their epoch is what lets each pair start its next one instead
- * of this device rewinding its numbering where the peer still holds the old messages (D014, #378). Sealed or not:
+ * below a schema floor alike — each marked to restart: their epoch is what lets each pair start its next one instead of
+ * this device rewinding its numbering where the peer still holds the old messages. Sealed or not:
  * the rule reads only the channel and whether a key is there.
  */
 std::vector<PeerSessionRecord> SessionsAChatResetKeeps(std::vector<PeerSessionRecord> sessions);

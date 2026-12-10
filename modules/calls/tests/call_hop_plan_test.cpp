@@ -263,7 +263,7 @@ TEST(CallHopReportTest, WhatAnInviteeReports) {
   EXPECT_EQ(report.planned_hop_ok, std::optional<bool>(false));
 }
 
-// #385: a group call's SFU hop is a durable relay when one is usable; a contact's node is the fallback.
+// A group call's SFU hop is a durable relay when one is usable; a contact's node is the fallback.
 TEST(CallHopPlanTest, DurableRelaysComeBeforeContactsNodes) {
   auto hop = [](const std::string& id, mesh::MeshHopAffinity affinity) {
     mesh::MeshHopCandidate c;

@@ -130,7 +130,7 @@ TEST_F(OutboundMessageTest, AFirstPublicSendOpensTheSessionAndThePeerReadsIt) {
   EXPECT_EQ(first->recipient_account_id, "account:bob");
   EXPECT_EQ(first->stream_key, BuildDeviceRelayStreamKey(alice_->keys.account_id, "account:bob",
                                                          ThreadChannel::E2ePublic, alice_->keys.device.peer_id))
-      << "the sending device's stream: an account's devices share its Account ID (M022, MR001)";
+      << "the sending device's stream: an account's devices share its Account ID";
   ASSERT_EQ(first->body.e2e.copies.size(), 1u) << "one account copy: Bob's devices are not known yet";
   EXPECT_TRUE(first->body.e2e.copies.front().recipient_device.empty());
 
@@ -192,9 +192,9 @@ TEST_F(OutboundMessageTest, TheRowAndTheReactionCap) {
       << "nor an edit";
 }
 
-// Our edit (DEV/PLAN-message-edit.md): it goes out as an `edit` annotation with the id and send time fixed at the tap,
-// numbered and queued as any message (its own row here is what history serves later), our message reads the new text
-// here at once, and the peer applies it.
+// Our edit: it goes out as an `edit` annotation with the id and send time fixed at the tap, numbered and queued as any
+// message (its own row here is what history serves later), our message reads the new text here at once, and the peer
+// applies it.
 TEST_F(OutboundMessageTest, AnEditGoesOutAsAnEditAnnotationStampedAtTheTap) {
   const Thread thread = alice_->DirectThreadTo(*bob_, ThreadChannel::E2ePublic);
   auto original = alice_->Send(thread, *bob_, "see you at 8");
@@ -330,7 +330,7 @@ TEST(OutboundSendRulesTest, WhoMaySendAndHow) {
   EXPECT_TRUE(DirectSendTriesAmpFirst(true, false, true)) << "an Amp-only peer";
   EXPECT_FALSE(DirectSendTriesAmpFirst(false, false, false));
 
-  // #431 (a): call control also goes over a live link, at once; nothing else changes.
+  // Call control also goes over a live link, at once; nothing else changes.
   EXPECT_TRUE(ControlAlsoGoesDirect(true, true, true)) << "control, a live link, a relay route";
   EXPECT_FALSE(ControlAlsoGoesDirect(false, true, true)) << "no live link: the relay alone, as before";
   EXPECT_FALSE(ControlAlsoGoesDirect(true, false, true)) << "Amp-only peer: Amp alone, as before";
@@ -353,7 +353,7 @@ TEST(OutboundSendRulesTest, AGroupMembersEnvelopeCarriesACopyPerDevice) {
       .recipient_device = "QmBLaptop", .session_epoch = 1, .sender_seq = 3, .payload_b64 = "cGF5bG9hZDI="};
   RelayEnvelope e = BuildGroupMemberEnvelope(message, {}, sender, "group-1", "account:b", {phone, laptop}, 11);
   EXPECT_EQ(e.route.kind, "group");
-  EXPECT_EQ(e.body.e2e.copies, (std::vector<RelayCopy>{phone, laptop})) << "one record, each device's copy (M022)";
+  EXPECT_EQ(e.body.e2e.copies, (std::vector<RelayCopy>{phone, laptop})) << "one record, each device's copy";
   EXPECT_EQ(e.order_key, 11u) << "the record's own relay index";
   EXPECT_EQ(e.stream_key, BuildGroupRelayStreamKey("group-1", "account:a", "account:b", "QmA"));
   EXPECT_NE(BuildGroupMemberEnvelope(message, {}, sender, "group-1", "account:c", {phone}, 12).stream_key, e.stream_key)
@@ -384,7 +384,7 @@ TEST(OutboxRetryTest, WhatIsStillWorthSending) {
   EXPECT_TRUE(OutboxRetryAgain(kMaxOutboxRetryAttempts - 1, unreachable));
   EXPECT_FALSE(OutboxRetryAgain(kMaxOutboxRetryAttempts, unreachable)) << "then it fails";
   EXPECT_TRUE(OutboxRetryAgain(1, AppError::Network(Err::Network::HttpError, "502"))) << "a server hiccup";
-  // #391: the relay refused the request itself (a 400): the same bytes would be refused again.
+  // The relay refused the request itself (a 400): the same bytes would be refused again.
   EXPECT_FALSE(OutboxRetryAgain(1, AppError::Network(Err::Network::HttpRejected, "400")));
 }
 

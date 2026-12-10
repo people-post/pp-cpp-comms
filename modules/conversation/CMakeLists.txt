@@ -1,7 +1,7 @@
-# The conversation module (projects/capability-repos CR029 move 3, CR030): the conversation messaging and calls share —
-# the thread model and its store ports (types/), its store in memory, the groups' membership with its workflows, the
-# thread-bound keys and admission, and the receive pipeline's conversation steps. Above delivery and pricing, below
-# messaging and calls. Includes read "conversation/…", namespace pp::conversation (cpp-source-layout CS001, CS006).
+# The conversation module: the conversation messaging and calls share — the thread model and its store ports (types/),
+# its store in memory, the groups' membership with its workflows, the thread-bound keys and admission, and the receive
+# pipeline's conversation steps. Above delivery and pricing, below messaging and calls. Includes read "conversation/…",
+# namespace pp::conversation (cpp-source-layout CS001, CS006).
 pp_comms_module(conversation)
 
 # Its vocabulary: the thread model (rows, records, the memory) and the store ports (IThreadStore and its parts).
@@ -13,7 +13,7 @@ target_include_directories(pp_conversation_types PUBLIC ${PP_CAPABILITY_SRC})
 target_link_libraries(pp_conversation_types PUBLIC pp_core_base pp_delivery_types)
 pp_comms_apply_warnings(pp_conversation_types)
 
-# Built with the app only (no headless build uses it yet); its stores are the app's, behind ports (CR024).
+# Built with the app only (no headless build uses it yet); its stores are the app's, behind ports.
 if(NOT PP_HEADLESS)
   # The thread logic, the groups' membership (codecs, rules, roster sync), the thread-bound keys
   # (PskSessionCoordinator, PublicPskLockCoordinator, EpochBumpCoordinator), the receive pipeline's conversation steps
@@ -55,9 +55,9 @@ if(NOT PP_HEADLESS)
       sodium)
 
   if(PP_BUILD_TESTS)
-    # Test binaries only, never linked into the app: its store in memory (threads and peer sessions over shared rows,
-    # as the app's SQLite stores keep them, CR024), the group stores in memory (rosters, invite links) and a live
-    # session's conversation (FakeLiveSessionConversation).
+    # Test binaries only, never linked into the app: its store in memory (threads and peer sessions over shared rows, as
+    # the app's SQLite stores keep them), the group stores in memory (rosters, invite links) and a live session's
+    # conversation (FakeLiveSessionConversation).
     pp_comms_add_library(pp_conversation_testing
       SOURCES
         testing/FakeLiveSessionConversation.cpp
