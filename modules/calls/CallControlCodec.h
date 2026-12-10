@@ -28,6 +28,8 @@ public:
   /** V062: `{ call_id, identity }` — both required. */
   static Roe<std::string> EncodeRemove(const CallRemoveDetail& detail);
   static Roe<CallRemoveDetail> DecodeRemove(const std::string& detail_json);
+  static Roe<std::string> EncodeGroupRelay(const CallGroupRelayDetail& detail);
+  static Roe<CallGroupRelayDetail> DecodeGroupRelay(const std::string& detail_json);
   static Roe<std::string> EncodeJoinRequest(const CallJoinRequestDetail& detail);
   static Roe<CallJoinRequestDetail> DecodeJoinRequest(const std::string& detail_json);
 

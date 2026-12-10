@@ -12,6 +12,7 @@
 +25 relay quote q1 C
 +75 relay seat C call:sim-hop
 +100 C attached relay call:sim-hop
++100 C fan-out call_group_relay hop=relay v1
 +100 C fan-out call_sfu_attach hop=relay
 +100 C report activity
 +100 C report changed
@@ -45,6 +46,7 @@
 +5125 relay2 quote q1 C
 +5175 relay2 seat C call:sim-hop
 +5200 C attached relay2 call:sim-hop
++5200 C fan-out call_group_relay hop=relay2 v2
 +5200 C fan-out call_sfu_attach hop=relay2
 +5200 C report activity
 +5200 C report activity
@@ -60,6 +62,7 @@
 +8700 C report activity
 +10200 B attach failed
 +10200 B attach failed: tells the owner
++10200 C send account:B call_group_relay hop=relay2 v2
 +10200 C send account:B call_sfu_attach hop=relay2
 +15100 A opened C@1:365
 +15100 B opened none
@@ -68,6 +71,7 @@
 +15100 C person account:B stream=3884697200 sender=- heard
 +15200 B attach failed
 +15200 B attach failed: tells the owner
++15200 C send account:B call_group_relay hop=relay2 v2
 +15200 C send account:B call_sfu_attach hop=relay2
 +20200 B attach failed
 +20200 B attach failed: tells the owner

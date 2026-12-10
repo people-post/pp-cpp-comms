@@ -143,6 +143,17 @@ protected:
     return attach;
   }
 
+  /** `from`'s numbered notice of the group's relay (`call_group_relay`, LS009 change 5), as calls decode it. */
+  CallGroupRelayDetail GroupRelayFrom(const std::string& from, const uint64_t version, const std::string& hop) {
+    CallGroupRelayDetail notice;
+    notice.call_id = kCall;
+    notice.version = version;
+    notice.relay = hop;
+    notice.relay_multiaddr = HopMultiaddr(hop);
+    notice.owner = "account:" + from;
+    return notice;
+  }
+
   /** C's group path as its screen and calls' tables read it, into the trace. */
   void NoteHopState() {
     std::string what = std::string("seated=") + (topo_->IsSfuAttached() ? "yes" : "no") +
@@ -659,6 +670,37 @@ TEST_F(GuestTwoRelaysTest, TheOwnerMovesTheGroupWhileAGuestIsSeated) {
   Tally();
   sim_.Advance(3'000);
   Finish("hop_owner_moves_group");
+}
+
+TEST_F(GuestTwoRelaysTest, TheOwnersNumberedMoveIsFollowedAndOlderWordsAreNot) {
+  // LS009 change 5: the owner (A) moves the group to relay2 and says so by number (v1). C, seated on relay, follows it.
+  // Then A's older words arrive late: its seat notice for relay (an owner that numbers its moves moves the group by
+  // number only: its attach is its stream) and a repeat of v1. C stays on relay2; a number from B, not the owner,
+  // is not followed either.
+  JoinAndTalk();
+  sim_.Advance(1'000);
+  SeatMember("A", kHop2);
+  SeatMember("B", kHop2);
+  sim_.Note("A", "moves the group to relay2");
+  sim_.Advance(200);
+  OnCallsOwner([&] { (void)topo_->OnInboundGroupRelay(kCall, GroupRelayFrom("A", 1, kHop2), "account:A"); });
+  sim_.Note("C", "A's call_group_relay v1 = relay2");
+  ASSERT_TRUE(sim_.AdvanceUntil([&] { return c_client_->AttachedRelay() == kHop2 && topo_->IsSfuAttached(); }, 10'000))
+      << sim_.Trace().Text();
+  sim_.Advance(500);
+  OnCallsOwner([&] { (void)topo_->OnInboundSfuAttach(kCall, NoticeFrom("A", kHop), "account:A"); });
+  sim_.Note("C", "A's late seat notice for relay");
+  OnCallsOwner([&] { (void)topo_->OnInboundGroupRelay(kCall, GroupRelayFrom("A", 1, kHop2), "account:A"); });
+  sim_.Note("C", "A's v1 again");
+  OnCallsOwner([&] { (void)topo_->OnInboundGroupRelay(kCall, GroupRelayFrom("B", 9, kHop), "account:B"); });
+  sim_.Note("C", "B's call_group_relay v9 = relay (not the owner)");
+  sim_.Advance(2'000);
+  EXPECT_EQ(c_client_->AttachedRelay(), kHop2) << sim_.Trace().Text();
+  EXPECT_EQ(topo_->GroupRelay().version, 1u);
+  NoteHopState();
+  Tally();
+  sim_.Advance(2'000);
+  Finish("hop_group_relay_numbered_move");
 }
 
 /** The others can reach relay2; C cannot (its link there is down). */

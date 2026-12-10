@@ -337,6 +337,35 @@ Roe<CallRemoveDetail> CallControlCodec::DecodeRemove(const std::string& detail_j
   return CallRemoveDetail{*call_id, *identity};
 }
 
+Roe<std::string> CallControlCodec::EncodeGroupRelay(const CallGroupRelayDetail& detail) {
+  Object json;
+  json.set("call_id", detail.call_id);
+  json.set("version", static_cast<int64_t>(detail.version));
+  json.set("relay", detail.relay);
+  json.set("relay_multiaddr", detail.relay_multiaddr);
+  json.set("owner", detail.owner);
+  return DumpJson(json);
+}
+
+Roe<CallGroupRelayDetail> CallControlCodec::DecodeGroupRelay(const std::string& detail_json) {
+  auto json = TryParseObject(detail_json);
+  auto call_id = json ? json->getString("call_id") : std::nullopt;
+  auto version = json ? json->getIf<int64_t>("version") : std::nullopt;
+  auto relay = json ? json->getString("relay") : std::nullopt;
+  auto owner = json ? json->getString("owner") : std::nullopt;
+  if (!json || !call_id || call_id->empty() || !version || *version <= 0 || !relay || relay->empty() || !owner ||
+      owner->empty()) {
+    return Error("Invalid call_group_relay detail");
+  }
+  CallGroupRelayDetail detail;
+  detail.call_id = *call_id;
+  detail.version = static_cast<uint64_t>(*version);
+  detail.relay = *relay;
+  detail.relay_multiaddr = json->getString("relay_multiaddr").value_or("");
+  detail.owner = *owner;
+  return detail;
+}
+
 Roe<std::string> CallControlCodec::EncodeJoinRequest(const CallJoinRequestDetail& detail) {
   Object json;
   json.set("call_id", detail.call_id);

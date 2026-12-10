@@ -43,6 +43,7 @@ TEST(CallPathSignalPinsTest, TheTypeNamesArePinned) {
       {CallControlType::CallPunchAnswer, "call_punch_answer"},
       {CallControlType::CallConnectGiveUp, "call_connect_give_up"},
       {CallControlType::CallVideoRefresh, "call_video_refresh"},
+      {CallControlType::CallGroupRelay, "call_group_relay"},
   };
   for (const auto& [type, wire] : pins) {
     EXPECT_EQ(CallControlTypeToWire(type), wire);
@@ -71,6 +72,32 @@ TEST(CallPathSignalPinsTest, SfuAttachIsPinned) {
   EXPECT_EQ(out.hop_multiaddr, in.hop_multiaddr);
   EXPECT_EQ(out.quote_id, in.quote_id);
   EXPECT_EQ(out.publisher_stream_id, in.publisher_stream_id);
+}
+
+// --- The group's relay: call_group_relay (LS009 change 5; additive, S5e step 4) ------------------------------------
+
+TEST(CallPathSignalPinsTest, GroupRelayIsPinned) {
+  CallGroupRelayDetail in;
+  in.call_id = "call:pin";
+  in.version = 3;
+  in.relay = "12D3KooWHop";
+  in.relay_multiaddr = "/ip4/203.0.113.7/udp/4001/quic-v1/p2p/12D3KooWHop";
+  in.owner = "account:alice";
+  const std::string json = CallControlCodec::EncodeGroupRelay(in).value();
+  EXPECT_EQ(json, R"({"call_id":"call:pin","version":3,"relay":"12D3KooWHop",)"
+                  R"("relay_multiaddr":"/ip4/203.0.113.7/udp/4001/quic-v1/p2p/12D3KooWHop","owner":"account:alice"})");
+
+  const CallGroupRelayDetail out = CallControlCodec::DecodeGroupRelay(json).value();
+  EXPECT_EQ(out.call_id, in.call_id);
+  EXPECT_EQ(out.version, in.version);
+  EXPECT_EQ(out.relay, in.relay);
+  EXPECT_EQ(out.relay_multiaddr, in.relay_multiaddr);
+  EXPECT_EQ(out.owner, in.owner);
+
+  EXPECT_FALSE(CallControlCodec::DecodeGroupRelay(R"({"call_id":"call:pin","version":0,"relay":"r","owner":"o"})"))
+      << "no version: not a move";
+  EXPECT_FALSE(CallControlCodec::DecodeGroupRelay(R"({"call_id":"call:pin","version":1,"relay":"","owner":"o"})"));
+  EXPECT_FALSE(CallControlCodec::DecodeGroupRelay(R"({"call_id":"call:pin","version":1,"relay":"r"})"));
 }
 
 // --- LiveSeatTrouble: call_sfu_attach_failed (V029) -----------------------------------------------------------------

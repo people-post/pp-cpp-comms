@@ -40,6 +40,8 @@ Roe<bool> AwaitingExplicitAnswer(const ICallSessionReader& sessions, const std::
 bool AwaitsOwnInviteeAccept(const ICallSessionReader& sessions, const std::string& call_id,
                             const std::string& local_identity);
 
+/** The group's owner (V021, LS009 change 5): the earliest joiner (SelectCallInitiator); empty: no rows. */
+std::string GroupOwner(const ICallSessionReader& sessions, const std::string& call_id);
 /** `local_identity` is the call's sticky initiator (V021): the earliest joiner (SelectCallInitiator). */
 bool IsStickyInitiator(const ICallSessionReader& sessions, const std::string& call_id,
                        const std::string& local_identity);

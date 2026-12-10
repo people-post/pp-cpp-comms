@@ -2097,6 +2097,19 @@ Roe<void> CallSessionWorkflow::HandleInboundSfuAttach(const std::string& detail_
   return {};
 }
 
+Roe<void> CallSessionWorkflow::HandleInboundGroupRelay(const std::string& detail_json,
+                                                       const std::string& sender_identity) {
+  auto notice = CallControlCodec::DecodeGroupRelay(detail_json);
+  if (!notice) {
+    return notice.error();
+  }
+  if (CallMedia* call = call_media_.Media(notice->call_id)) {
+    (void)call->OnInboundGroupRelay(*notice, sender_identity);
+  }
+  reports_.Emit(workflow_report::Changed{});
+  return {};
+}
+
 Roe<void> CallSessionWorkflow::HandleInboundSfuAttachFailed(const std::string& detail_json,
                                                             const std::string& sender_identity) {
   auto failed = CallControlCodec::DecodeSfuAttachFailed(detail_json);

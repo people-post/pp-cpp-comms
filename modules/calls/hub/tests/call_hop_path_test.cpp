@@ -183,6 +183,15 @@ public:
   std::string local_identity = "account:B";
   std::vector<std::string> leave_calls;
   std::vector<FanOut> fanouts;
+  /** The last fan-out of `type` (the owner's seat announce is followed by its numbered call_group_relay). */
+  const FanOut* LastFanOut(const CallControlType type) const {
+    for (auto it = fanouts.rbegin(); it != fanouts.rend(); ++it) {
+      if (it->type == type) {
+        return &*it;
+      }
+    }
+    return nullptr;
+  }
   std::vector<Direct> directs;
   std::vector<std::string> media_attempted;
   std::string last_media_error;
@@ -722,12 +731,20 @@ TEST_F(CallHopPathTest, MidCallInitiatorPicksAndQuotes) {
   if (ok) {
     EXPECT_GE(relay_->attach_calls, 1);
     EXPECT_GE(relay_->reader_starts, 1);
-    ASSERT_FALSE(host_->fanouts.empty());
-    EXPECT_EQ(host_->fanouts.back().type, CallControlType::CallSfuAttach);
-    auto decoded = CallControlCodec::DecodeSfuAttach(host_->fanouts.back().detail_json);
+    const auto* attach = host_->LastFanOut(CallControlType::CallSfuAttach);
+    ASSERT_NE(attach, nullptr);
+    auto decoded = CallControlCodec::DecodeSfuAttach(attach->detail_json);
     ASSERT_TRUE(decoded);
     EXPECT_TRUE(decoded->quote_id.empty()) << "fan-out must not reuse consumed quote_id";
     EXPECT_FALSE(decoded->hop_peer_id.empty());
+    // LS009 change 5: the owner names the pick by number too, after the seat's announce.
+    ASSERT_FALSE(host_->fanouts.empty());
+    EXPECT_EQ(host_->fanouts.back().type, CallControlType::CallGroupRelay);
+    auto relay = CallControlCodec::DecodeGroupRelay(host_->fanouts.back().detail_json);
+    ASSERT_TRUE(relay);
+    EXPECT_EQ(relay->version, 1u);
+    EXPECT_EQ(relay->relay, decoded->hop_peer_id);
+    EXPECT_EQ(relay->owner, "account:A");
   }
 }
 
@@ -822,8 +839,8 @@ TEST_F(CallHopPathTest, PreferLocalOwnerHopOverInCallContact) {
   EXPECT_EQ(relay_->quote_calls, 0);
   EXPECT_EQ(relay_->reader_starts, 0);
   EXPECT_GE(host_->direct_transport.detach_calls, 1) << "must drop 1:1 call-media after SoftMigrate";
-  ASSERT_FALSE(host_->fanouts.empty());
-  auto decoded = CallControlCodec::DecodeSfuAttach(host_->fanouts.back().detail_json);
+  ASSERT_NE(host_->LastFanOut(CallControlType::CallSfuAttach), nullptr);
+  auto decoded = CallControlCodec::DecodeSfuAttach(host_->LastFanOut(CallControlType::CallSfuAttach)->detail_json);
   ASSERT_TRUE(decoded);
   EXPECT_EQ(decoded->hop_peer_id, relay_->local_peer_id);
   EXPECT_FALSE(decoded->hop_multiaddr.empty()) << "remotes need dialable hop_multiaddr";
@@ -849,8 +866,8 @@ TEST_F(CallHopPathTest, EphemeralStartedDoesNotPreferLocalWithoutFlag) {
   auto ok = SoftMigrate(call_id, SoftMigrateTrigger::JoinedCountObserved);
   EXPECT_EQ(relay_->local_hop_calls, 0);
   if (ok) {
-    ASSERT_FALSE(host_->fanouts.empty());
-    auto decoded = CallControlCodec::DecodeSfuAttach(host_->fanouts.back().detail_json);
+    ASSERT_NE(host_->LastFanOut(CallControlType::CallSfuAttach), nullptr);
+    auto decoded = CallControlCodec::DecodeSfuAttach(host_->LastFanOut(CallControlType::CallSfuAttach)->detail_json);
     ASSERT_TRUE(decoded);
     EXPECT_NE(decoded->hop_peer_id, relay_->local_peer_id);
   }
@@ -1138,8 +1155,8 @@ TEST_F(CallHopPathTest, WideScopePicksOrgSeedNotPreferLocal) {
   EXPECT_EQ(relay_->local_hop_calls, 0) << "Wide must not PreferLocal with private advertise MA";
   EXPECT_GE(relay_->quote_calls, 1);
   EXPECT_EQ(relay_->last_quote_hop, seed);
-  ASSERT_FALSE(host_->fanouts.empty());
-  auto decoded = CallControlCodec::DecodeSfuAttach(host_->fanouts.back().detail_json);
+  ASSERT_NE(host_->LastFanOut(CallControlType::CallSfuAttach), nullptr);
+  auto decoded = CallControlCodec::DecodeSfuAttach(host_->LastFanOut(CallControlType::CallSfuAttach)->detail_json);
   ASSERT_TRUE(decoded);
   EXPECT_EQ(decoded->hop_peer_id, seed);
   EXPECT_NE(decoded->hop_multiaddr.find("54."), std::string::npos);

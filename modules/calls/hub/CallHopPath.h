@@ -3,6 +3,7 @@
 #include "calls/hub/SharedPorts.h"
 #include "calls/types/CallLifecycleTypes.h"
 #include "calls/CallControlCodec.h"
+#include "calls/CallGroupRelay.h"
 #include "calls/CallHopPlan.h"
 #include "calls/ICallSessionReader.h"
 #include "calls/hub/ICallSessionNotes.h"
@@ -202,6 +203,14 @@ public:
    */
   Roe<void> OnInboundSfuAttach(const std::string& call_id, const CallSfuAttachDetail& attach,
                                const std::string& sender = {});
+  /**
+   * LS009 change 5: the group's owner named the group's relay by number. A member follows the owner's newer notices
+   * (moving there when it names another relay) and nothing else (DecideGroupRelayNotice).
+   */
+  Roe<void> OnInboundGroupRelay(const std::string& call_id, const CallGroupRelayDetail& notice,
+                                const std::string& sender);
+  /** The group's relay as this device knows it (the owner's last numbered word; version 0: none). */
+  const CallGroupRelay& GroupRelay() const { return group_relay_; }
   /** Guest attach failed with hop preferences (V029) — initiator only. */
   void OnInboundSfuAttachFailed(const CallSfuAttachFailedDetail& detail);
   /** Owner refused guest after empty hop intersection (V029). */
@@ -280,8 +289,20 @@ private:
                                  const Roe<void>& mig);
   // Hop hint (guest could not reach our hop) steps.
   bool IsStickyInitiator(const std::string& call_id, const std::string& local_identity) const;
-  /** V050: attached to another hop and the owner fanned out a new one — let go of ours. True = detached. */
+  /**
+   * V050: attached to another hop and the owner fanned out a new one — let go of ours. True = detached. Only an owner
+   * that does not number its moves (a released app) moves the group by `call_sfu_attach` (OwnerAttachIsAMove).
+   */
   bool LeaveHopForOwnerMove(const std::string& call_id, const CallSfuAttachDetail& attach, const std::string& sender);
+  /** Seated on another relay than `relay`, and a move may run: let go of the seat. True = detached. */
+  bool LeaveSeatForMove(const std::string& call_id, const std::string& relay);
+  // The group's relay (LS009 change 5).
+  /** The owner names `relay` the group's at one more than the version it knows, to everyone joined. */
+  void AnnounceGroupRelay(const std::string& call_id, const std::string& relay, const std::string& relay_multiaddr);
+  /** The owner tells `to` (empty: everyone joined) the group's relay as it stands: no new number. */
+  void TellGroupRelay(const std::string& call_id, const std::string& to);
+  /** The group's owner by the rule now (the earliest joined); empty: no rows. */
+  std::string GroupOwnerOf(const std::string& call_id) const;
   bool HopHintMayLeavePreferLocal(const std::string& prefer_hop_peer_id) const;
   bool IsOnOrHintedHop(const std::string& call_id, const std::string& hop_peer_id) const;
   /** `report_id`: the guest's report the move answers (a refusal, if the move fails, names it). */
@@ -323,6 +344,8 @@ private:
   // relay path's, path_, live's since live-sessions S4b).
   InboundAttachGate inbound_gate_;
   SfuSurface sfu_;
+  /** The group's relay (LS009 machine 4): the owner's last numbered word, as sent (owner) or followed (member). */
+  CallGroupRelay group_relay_;
   /**
    * The call's media keys (V003 epochs, V068's hold): its live session's one ring, for every attach of this path, so a
    * reattach or a move to another hop changes the seat, not the keys (live-sessions LS002 rule 3).

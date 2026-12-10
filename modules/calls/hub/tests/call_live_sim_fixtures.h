@@ -679,7 +679,7 @@ protected:
     ports.local_account_identity = []() -> Roe<std::string> { return std::string("account:C"); };
     ports.fan_out_joined = [this](const std::string&, CallControlType type, const std::string& detail_json,
                                   const std::string&, const std::string&) -> Roe<void> {
-      sim_.Note("C", "fan-out " + CallControlTypeToWire(type) + HopNamed(detail_json));
+      sim_.Note("C", "fan-out " + CallControlTypeToWire(type) + HopNamed(detail_json) + VersionOf(type, detail_json));
       if (on_fan_out_) {
         on_fan_out_(type, detail_json);
       }
@@ -687,7 +687,8 @@ protected:
     };
     ports.send_direct = [this](const std::string& peer_identity, CallControlType type, const std::string& detail_json,
                                const std::string&) -> Roe<void> {
-      sim_.Note("C", "send " + peer_identity + " " + CallControlTypeToWire(type) + HopNamed(detail_json));
+      sim_.Note("C", "send " + peer_identity + " " + CallControlTypeToWire(type) + HopNamed(detail_json) +
+                         VersionOf(type, detail_json));
       if (on_send_direct_) {
         on_send_direct_(peer_identity, type, detail_json);
       }
@@ -787,6 +788,15 @@ protected:
   }
 
   /** ` hop=<relay>` when a signal's detail names a relay of the simulation (by its PeerId); empty otherwise. */
+  /** A `call_group_relay`'s number (LS009 change 5), as " vN"; nothing for other types. */
+  static std::string VersionOf(const CallControlType type, const std::string& detail_json) {
+    if (type != CallControlType::CallGroupRelay) {
+      return {};
+    }
+    auto notice = CallControlCodec::DecodeGroupRelay(detail_json);
+    return notice ? " v" + std::to_string(notice->version) : std::string(" v?");
+  }
+
   std::string HopNamed(const std::string& detail_json) const {
     std::string named;
     for (const auto& [peer_id, endpoint] : hop_names_) {

@@ -556,6 +556,9 @@ void CallHopPath::FanOutSfuAttachForHop(const std::string& call_id, const std::s
   }
   signals_.Send(call_id, {},
                 LiveSeatNotice{hop_peer_id, ranking_.HopMultiaddr(hop_peer_id), PublisherStreamIdForLocal()});
+  if (hop_peer_id == group_relay_.relay) {
+    TellGroupRelay(call_id, {}); // the group's relay again, by its number (no move)
+  }
 }
 
 void CallHopPath::FlushPendingHopPrefer(const std::string& call_id) {
@@ -846,6 +849,7 @@ void CallHopPath::RefanOutHopForJoiner(const std::string& call_id, const std::st
     }
     log().info << "OnRemoteAcceptJoined re-fan-out CallSfuAttach (remote hop) joiner=" << joiner_identity;
     path_.AnnounceSeat(*path_.RemoteSeat());
+    TellGroupRelay(call_id, joiner_identity);
     return;
   }
   auto hop = relay_deps_.relay->LocalPeerIdBase58();
@@ -855,6 +859,7 @@ void CallHopPath::RefanOutHopForJoiner(const std::string& call_id, const std::st
   }
   log().info << "OnRemoteAcceptJoined re-fan-out CallSfuAttach joiner=" << joiner_identity;
   signals_.Send(call_id, {}, LiveSeatNotice{*hop, ranking_.HopMultiaddr(*hop), PublisherStreamIdForLocal()});
+  TellGroupRelay(call_id, joiner_identity);
 }
 
 void CallHopPath::FinishRemoteAcceptMigrate(const std::string& call_id, const std::string& joiner_identity,
@@ -985,6 +990,13 @@ Roe<void> CallHopPath::OnInboundSfuAttach(const std::string& call_id, const Call
   log().info << "OnInboundSfuAttach call_id=" << call_id << " hop=" << attach.hop_peer_id
              << " ma=" << (attach.hop_multiaddr.empty() ? "(empty)" : attach.hop_multiaddr)
              << " sfu=" << (path_.Seated() ? 1 : 0) << " inflight=" << (path_.InFlight() ? 1 : 0);
+  if (!path_.Seated() && !group_relay_.relay.empty() && attach.hop_peer_id != group_relay_.relay &&
+      !OwnerAttachIsAMove(group_relay_, GroupOwnerOf(call_id))) {
+    // The owner numbers its moves (LS009 change 5): the group's relay is its last word, not an attach naming another.
+    log().info << "OnInboundSfuAttach not the group's relay v" << group_relay_.version << "=" << group_relay_.relay
+               << " — not taken hop=" << attach.hop_peer_id;
+    return {};
+  }
   if (!ExpectsInboundSfuAttach(call_id, attach)) {
     return {};
   }
@@ -996,18 +1008,96 @@ Roe<void> CallHopPath::OnInboundSfuAttach(const std::string& call_id, const Call
   return {};
 }
 
+Roe<void> CallHopPath::OnInboundGroupRelay(const std::string& call_id, const CallGroupRelayDetail& notice,
+                                          const std::string& sender) {
+  if (!ForThisCall(call_id, "OnInboundGroupRelay")) {
+    return {};
+  }
+  const std::string relay_now = path_.Seated() ? path_.AttachedRelay() : path_.AttachingRelay();
+  const std::string owner = GroupOwnerOf(call_id);
+  const GroupRelayStep step = DecideGroupRelayNotice(group_relay_, notice, sender, owner, relay_now);
+  log().info << "OnInboundGroupRelay call_id=" << call_id << " v" << notice.version << "=" << notice.relay
+             << " from=" << sender << " owner=" << owner << " known=v" << group_relay_.version
+             << " now=" << (relay_now.empty() ? "(none)" : relay_now) << " step="
+             << (step == GroupRelayStep::Ignore ? "ignore" : step == GroupRelayStep::Record ? "record" : "move");
+  if (step == GroupRelayStep::Ignore) {
+    return {};
+  }
+  group_relay_ = GroupRelayOf(notice);
+  if (step == GroupRelayStep::Record) {
+    return {};
+  }
+  CallSfuAttachDetail attach;
+  attach.call_id = call_id;
+  attach.hop_peer_id = notice.relay;
+  attach.hop_multiaddr = notice.relay_multiaddr.empty() ? ranking_.HopMultiaddr(notice.relay) : notice.relay_multiaddr;
+  if (!ExpectsInboundSfuAttach(call_id, attach)) {
+    return {};
+  }
+  Apply(LiveRelayPlannerEvent::RelayAttachInbound, call_id);
+  if (!LeaveSeatForMove(call_id, notice.relay) && SettleInboundSfuAttachWithoutDial(call_id, attach)) {
+    return {};
+  }
+  StartInboundSfuAttach(call_id, attach);
+  return {};
+}
+
 bool CallHopPath::LeaveHopForOwnerMove(const std::string& call_id, const CallSfuAttachDetail& attach,
                                        const std::string& sender) {
-  if (!path_.Seated() || attach.hop_peer_id.empty() || path_.AttachedRelay().empty() ||
-      path_.AttachedRelay() == attach.hop_peer_id || sender.empty() || !IsStickyInitiator(call_id, sender) ||
+  if (sender.empty() || !IsStickyInitiator(call_id, sender) || !OwnerAttachIsAMove(group_relay_, sender)) {
+    return false; // not the owner's, or an owner that numbers its moves: its attach is its stream
+  }
+  return LeaveSeatForMove(call_id, attach.hop_peer_id);
+}
+
+bool CallHopPath::LeaveSeatForMove(const std::string& call_id, const std::string& relay) {
+  if (!path_.Seated() || relay.empty() || path_.AttachedRelay().empty() || path_.AttachedRelay() == relay ||
       !path_.MayMigrate(LiveMigration::RelayMove)) {
     return false;
   }
-  log().info << "OnInboundSfuAttach owner moved the group " << path_.AttachedRelay() << " → " << attach.hop_peer_id
-             << " call_id=" << call_id;
-  session_.LeaveSeat(); // the owner's new hop is taken as the inbound attach goes on
+  log().info << "owner moved the group " << path_.AttachedRelay() << " → " << relay << " call_id=" << call_id;
+  session_.LeaveSeat(); // the owner's new relay is taken as the attach goes on
   notes_.NoteCallHop(call_id, {});
   return true;
+}
+
+std::string CallHopPath::GroupOwnerOf(const std::string& call_id) const {
+  return call_queries::GroupOwner(sessions_, call_id);
+}
+
+void CallHopPath::AnnounceGroupRelay(const std::string& call_id, const std::string& relay,
+                                     const std::string& relay_multiaddr) {
+  auto local = host_.local_account_identity();
+  if (!local || relay.empty() || !IsStickyInitiator(call_id, *local)) {
+    return;
+  }
+  const CallGroupRelayDetail next = NextGroupRelay(
+      group_relay_, call_id, relay, relay_multiaddr.empty() ? ranking_.HopMultiaddr(relay) : relay_multiaddr, *local);
+  group_relay_ = GroupRelayOf(next);
+  log().info << "group relay v" << next.version << "=" << relay << " call_id=" << call_id;
+  TellGroupRelay(call_id, {});
+}
+
+void CallHopPath::TellGroupRelay(const std::string& call_id, const std::string& to) {
+  auto local = host_.local_account_identity();
+  if (!local || group_relay_.version == 0 || group_relay_.owner != *local) {
+    return; // nothing numbered, or not ours to say
+  }
+  CallGroupRelayDetail notice;
+  notice.call_id = call_id;
+  notice.version = group_relay_.version;
+  notice.relay = group_relay_.relay;
+  notice.relay_multiaddr = group_relay_.relay_multiaddr;
+  notice.owner = group_relay_.owner;
+  auto detail = CallControlCodec::EncodeGroupRelay(notice);
+  if (!detail) {
+    return;
+  }
+  if (to.empty()) {
+    (void)host_.fan_out_joined(call_id, CallControlType::CallGroupRelay, *detail, "", *local);
+  } else {
+    (void)host_.send_direct(to, CallControlType::CallGroupRelay, *detail, "");
+  }
 }
 
 bool CallHopPath::ExpectsInboundSfuAttach(const std::string& call_id, const CallSfuAttachDetail& attach) const {
@@ -1426,6 +1516,7 @@ void CallHopPath::OnInboundSfuAttachFailed(const CallSfuAttachFailedDetail& deta
       signals_.Send(detail.call_id, {guest},
                     LiveSeatNotice{detail.failed_hop_peer_id, ranking_.HopMultiaddr(detail.failed_hop_peer_id),
                                    PublisherStreamIdForLocal()});
+      TellGroupRelay(detail.call_id, guest);
       return;
     }
     case HopFailureAction::RefanOut:
@@ -1939,8 +2030,10 @@ void CallHopPath::OnPickedHopAttached(const std::shared_ptr<HopPick>& pick, size
     Defer([this, pick, index]() { TryPickHop(pick, index + 1); });
     return;
   }
-  // Told to the others by the seat's own announce at its commit (and once more 2 s later): the pick is that seat.
+  // Told to the others by the seat's own announce at its commit (and once more 2 s later), and by number (LS009
+  // change 5): the group's relay is this pick.
   RecordPickedHop(*pick, attach.hop_peer_id);
+  AnnounceGroupRelay(pick->call_id, attach.hop_peer_id, attach.hop_multiaddr);
   pick->on_done(Roe<void>());
 }
 

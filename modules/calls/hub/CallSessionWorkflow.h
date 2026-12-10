@@ -283,6 +283,8 @@ public:
   /** `sender_identity`: the lane's verified sender — joined, and in a call we are in, it gets our relay grant. */
   Roe<void> HandleInboundRoster(const std::string& detail_json, const std::string& sender_identity);
   Roe<void> HandleInboundSfuAttach(const std::string& detail_json, const std::string& sender_identity);
+  /** LS009 change 5: the group's owner named the group's relay by number (`call_group_relay`). */
+  Roe<void> HandleInboundGroupRelay(const std::string& detail_json, const std::string& sender_identity);
   Roe<void> HandleInboundSfuAttachFailed(const std::string& detail_json, const std::string& sender_identity);
   Roe<void> HandleInboundHopRefuse(const std::string& detail_json);
   Roe<void> HandleInboundVideoRefresh(const std::string& detail_json, const std::string& sender_identity);

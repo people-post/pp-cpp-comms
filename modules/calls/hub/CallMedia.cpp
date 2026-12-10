@@ -240,6 +240,11 @@ Roe<void> CallMedia::OnInboundSfuAttach(const CallSfuAttachDetail& attach, const
   return hop ? hop->OnInboundSfuAttach(call_id_, attach, sender) : Roe<void>(Error("no group path for the call"));
 }
 
+Roe<void> CallMedia::OnInboundGroupRelay(const CallGroupRelayDetail& notice, const std::string& sender) {
+  CallHopPath* hop = Hop();
+  return hop ? hop->OnInboundGroupRelay(call_id_, notice, sender) : Roe<void>(Error("no group path for the call"));
+}
+
 void CallMedia::OnInboundSfuAttachFailed(const CallSfuAttachFailedDetail& detail) {
   if (hop_) {
     hop_->OnInboundSfuAttachFailed(detail);

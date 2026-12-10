@@ -101,6 +101,12 @@ enum class CallControlType {
    * guest off anyway.
    */
   CallRemove,
+  /**
+   * LS009 change 5 (live-sessions S5e step 4): the group's owner (the earliest joined) names the group's relay, by
+   * number. A member follows the highest version from the current owner and nothing else. Additive: a released app
+   * drops it (no family owns it on its lane) and follows the owner's `call_sfu_attach` as before.
+   */
+  CallGroupRelay,
 };
 
 /** H013: at most this many parked relays in a CallAccept (the caller's StartBridge attempts). */
@@ -319,6 +325,18 @@ struct CallDeclineDetail {
 struct CallLeaveDetail {
   std::string call_id;
   std::string identity;
+};
+
+/** LS009 change 5: the group's relay, numbered, from its owner (`call_group_relay`). */
+struct CallGroupRelayDetail {
+  std::string call_id;
+  /** Each move the owner makes, and each hand-over, is one more; a member ignores what is not newer. */
+  uint64_t version = 0;
+  /** The relay's peer id and the address to take a seat at (as `call_sfu_attach`'s hop). */
+  std::string relay;
+  std::string relay_multiaddr;
+  /** Who announced it: the owner by the rule when it sent it. */
+  std::string owner;
 };
 
 /** V062: take `identity` (a guest) out of the group's call `call_id`. */

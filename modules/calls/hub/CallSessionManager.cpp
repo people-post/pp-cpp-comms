@@ -615,6 +615,8 @@ Roe<void> CallSessionManager::ApplyInboundControl(ThreadMessage& message, const 
       return HandleInboundConnectGiveUp(detail_json, sender_identity);
     case CallControlType::CallRemove:
       return workflow_.HandleInboundRemove(detail_json, sender_identity, *local);
+    case CallControlType::CallGroupRelay:
+      return workflow_.HandleInboundGroupRelay(detail_json, sender_identity);
   }
   return {};
 }
