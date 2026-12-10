@@ -918,6 +918,7 @@ TEST_F(OwnerTraceTest, AStopDuringThePickStartsNothing) {
   // call's media status gates the hop, and the Leave's close moves the media cancel generation the commit checks.
   host_.live.AdmitPlaced(kCall, {"account:A", "account:B"});
   host_.live.NoteOutboundStarted(kCall);
+  host_.live.NotePath(kCall, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
   host_.live.SetMediaStatus(kCall, CallMediaStatus::DirectLive, "test: the 1:1 with A");
   OnCallsOwner([&] {
     CallHopArmingPorts arming;

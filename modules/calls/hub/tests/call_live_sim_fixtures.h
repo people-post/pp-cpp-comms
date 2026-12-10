@@ -420,6 +420,7 @@ protected:
   void PlaceAndStart() {
     host_.live.AdmitPlaced(kCall, {"account:peer"});
     host_.live.NoteOutboundStarted(kCall);
+    host_.live.NotePath(kCall, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
     host_.live.SetMediaStatus(kCall, CallMediaStatus::DirectConnecting, "test");
     OnCallsOwner([&] { (void)bridge_->ScheduleStartMediaAsOfferer(kCall, "account:peer"); });
     NoteStatus();

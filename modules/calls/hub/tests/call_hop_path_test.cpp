@@ -677,6 +677,7 @@ TEST_F(CallHopPathTest, InboundSfuAttachIgnoredWhenStatusDirectConnecting) {
   live.AdmitInvited(call_id, {"account:A", "account:C"});
   live.MarkAccepting(call_id);
   live.MarkJoined(call_id);
+  live.NotePath(call_id, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
   live.SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
   ASSERT_TRUE(live.AllowsDirectPath());
   ASSERT_FALSE(live.AllowsHopPath());

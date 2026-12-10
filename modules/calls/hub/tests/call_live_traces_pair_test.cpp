@@ -63,6 +63,7 @@ protected:
     host_.live.AdmitInvited(kCall, {"account:peer"});
     host_.live.MarkAccepting(kCall);
     host_.live.MarkJoined(kCall);
+    host_.live.NotePath(kCall, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
     host_.live.SetMediaStatus(kCall, CallMediaStatus::DirectConnecting, "test");
     OnCallsOwner([&] { bridge_->ScheduleStartMediaAsAnswerer(kCall, "account:peer"); });
     sim_.Note("A", "answers (the invite carried no key)");

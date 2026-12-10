@@ -914,6 +914,8 @@ TEST_F(CallSessionInboundComposeTest, InboundAcceptAsOffererSchedulesDirectMedia
 
   // The call's coordinator starts its real 1:1 path (over the fake transport): what it runs with is looked at.
   OnCallsOwner([&] { device_->LiveCallsForTest().NoteOutboundStarted(call_id); });
+  device_->LiveCallsForTest().NotePath(call_id,
+                                       CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
   device_->LiveCallsForTest().SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
 
   CallAcceptDetail accept;

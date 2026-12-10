@@ -38,31 +38,18 @@ bool IsConnectingStatus(const CallMediaStatus status) {
   }
 }
 
-bool AllowsDirect(const CallMediaStatus status) {
-  return status == CallMediaStatus::DirectConnecting || status == CallMediaStatus::DirectLive ||
-         status == CallMediaStatus::Reconnecting;
-}
-
-bool AllowsHop(const CallMediaStatus status) {
-  return status == CallMediaStatus::HopWaiting || status == CallMediaStatus::HopAttaching ||
-         status == CallMediaStatus::HopLive || status == CallMediaStatus::Migrating;
-}
-
-CallArmedPlanner PlannerFor(const CallMediaStatus status) {
-  switch (status) {
-    case CallMediaStatus::Deciding:
+/**
+ * Which path the call's pick arms (LS009 change 8): the joined count picks it at the join (two joined: the pair; three
+ * or more: the relay), and the relay keeps it once it has the call (V050). The Status the paths report never arms them.
+ */
+CallArmedPlanner PlannerFor(const CallMediaPath path) {
+  switch (path) {
+    case CallMediaPath::Undecided:
       return CallArmedPlanner::Lifecycle;
-    case CallMediaStatus::DirectConnecting:
-    case CallMediaStatus::DirectLive:
-    case CallMediaStatus::Reconnecting:
+    case CallMediaPath::Direct:
       return CallArmedPlanner::Bridge;
-    case CallMediaStatus::HopWaiting:
-    case CallMediaStatus::HopAttaching:
-    case CallMediaStatus::HopLive:
-    case CallMediaStatus::Migrating:
+    case CallMediaPath::Hop:
       return CallArmedPlanner::Topology;
-    case CallMediaStatus::None:
-      return CallArmedPlanner::None;
   }
   return CallArmedPlanner::None;
 }
@@ -279,7 +266,11 @@ CallMediaStatus LiveCalls::Status(const std::string& call_id) const {
 }
 
 CallArmedPlanner LiveCalls::ArmedPlanner(const std::string& call_id) const {
-  return PlannerFor(Status(call_id));
+  const LiveCall* call = Resolve(call_id);
+  if (!call || call->progress_.status == CallMediaStatus::None) {
+    return CallArmedPlanner::None; // not set up (a ring, no call)
+  }
+  return PlannerFor(call->progress_.path);
 }
 
 CallMediaPath LiveCalls::Path(const std::string& call_id) const {
@@ -321,15 +312,15 @@ bool LiveCalls::MediaAttempted(const std::string& call_id) const {
 }
 
 bool LiveCalls::AllowsDirectPath(const std::string& call_id) const {
-  return AllowsDirect(Status(call_id));
+  return ArmedPlanner(call_id) == CallArmedPlanner::Bridge;
 }
 
 bool LiveCalls::AllowsHopPath(const std::string& call_id) const {
-  return AllowsHop(Status(call_id));
+  return ArmedPlanner(call_id) == CallArmedPlanner::Topology;
 }
 
 bool LiveCalls::SoftMigrateMayArm() const {
-  return pp::calls::SoftMigrateMayArm(Status());
+  return ArmedPlanner() != CallArmedPlanner::Topology; // a pair call (or one not decided yet) may move to the relay
 }
 
 LiveCall* LiveCalls::Resolve(const std::string& call_id) {
@@ -354,13 +345,7 @@ void LiveCalls::SetStatus(LiveCall& call, const CallMediaStatus next, const char
   if (next == CallMediaStatus::Deciding && prev != CallMediaStatus::Deciding) {
     ++media_cancel_gen_; // a new path decision: late work for the previous one aborts
   }
-  progress.status = next;
-  // The status names its path: a Hop status puts the call on the hop for good; a Direct one decides it.
-  if (AllowsHop(next)) {
-    progress.path = CallMediaPath::Hop;
-  } else if (AllowsDirect(next) && progress.path == CallMediaPath::Undecided) {
-    progress.path = CallMediaPath::Direct;
-  }
+  progress.status = next; // what the screen shows; it never picks or arms a path (LS009 change 8)
   if (IsLiveStatus(next)) {
     progress.reached_live = true;
     if (progress.live_since_ms == 0) {
@@ -370,7 +355,8 @@ void LiveCalls::SetStatus(LiveCall& call, const CallMediaStatus next, const char
   LiveCallLog().info << "status=" << CallMediaStatusName(prev) << "->" << CallMediaStatusName(next)
                      << " phase=" << CallPhaseName(prev_phase) << "->" << CallPhaseName(call.Phase())
                      << " reason=" << (reason ? reason : "") << " call_id=" << call.call_id_
-                     << " cancel_gen=" << media_cancel_gen_ << " armed=" << CallArmedPlannerName(PlannerFor(next));
+                     << " cancel_gen=" << media_cancel_gen_
+                     << " armed=" << CallArmedPlannerName(PlannerFor(progress.path));
   Changed();
 }
 
@@ -387,6 +373,9 @@ void LiveCalls::ReportDirectProgress(const std::string& call_id, const LiveSessi
 }
 
 void LiveCalls::ReportHopProgress(const std::string& call_id, const LiveSessionPath& path) {
+  if (path.RelayInPlay()) {
+    NotePath(call_id, CallMediaPath::Hop); // the relay has the call (V050: for good)
+  }
   if (const auto status = MediaStatusForHopProgress(path)) {
     SetMediaStatus(call_id, *status, "HopProgress");
   }
@@ -394,7 +383,8 @@ void LiveCalls::ReportHopProgress(const std::string& call_id, const LiveSessionP
 
 void LiveCalls::RequestDirectArming(const std::string& call_id) {
   LiveCall* call = Resolve(call_id);
-  if (call && !AllowsDirect(call->progress_.status) && ShouldHonorDirectArmingRequest(call->Phase())) {
+  if (call && call->progress_.path == CallMediaPath::Undecided && ShouldHonorDirectArmingRequest(call->Phase())) {
+    call->progress_.path = CallMediaPath::Direct; // announced with the status, once
     SetStatus(*call, CallMediaStatus::DirectConnecting, "RequestDirectArming");
   }
 }
@@ -421,6 +411,9 @@ void LiveCalls::NoteMediaConnected(const std::string& call_id) {
       status == CallMediaStatus::HopLive || status == CallMediaStatus::Migrating) {
     SetStatus(*call, CallMediaStatus::HopLive, "Connected");
   } else if (status != CallMediaStatus::DirectLive) {
+    if (call->progress_.path == CallMediaPath::Undecided) {
+      call->progress_.path = CallMediaPath::Direct; // the pair carries it (announced with the status, once)
+    }
     SetStatus(*call, CallMediaStatus::DirectLive, "Connected");
   } else {
     call->progress_.reached_live = true;
@@ -433,6 +426,7 @@ void LiveCalls::NoteDirectHandedToHop(const std::string& call_id) {
   if (!call) {
     return;
   }
+  NotePath(call_id, CallMediaPath::Hop);
   switch (call->progress_.status) {
     case CallMediaStatus::HopWaiting:
     case CallMediaStatus::HopAttaching:
