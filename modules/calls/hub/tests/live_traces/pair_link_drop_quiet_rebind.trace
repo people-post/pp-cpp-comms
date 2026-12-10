@@ -2,6 +2,7 @@
 +0 A report changed
 +0 A report media-attempted
 +0 A report media-attempted
++0 A status DirectConnecting phase=OutboundCalling
 +40 A dialed B
 +40 A hello call:sim-pair to B direct
 +40 A report key-resend-wanted
@@ -14,6 +15,7 @@
 +80 A report connected
 +80 A report connected
 +80 A sending
++80 A status DirectLive phase=InCall
 +80 B sending
 +1080 A frames B:25
 +1080 A path down call:sim-pair (holding 1 s)

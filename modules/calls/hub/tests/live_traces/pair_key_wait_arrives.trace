@@ -3,6 +3,7 @@
 +0 A report media-attempted
 +0 A report media-attempted
 +0 A report media-deferred
++0 A status DirectConnecting phase=MediaConnecting
 +1000 A report inbox-sync-wanted
 +2000 A report inbox-sync-wanted
 +2500 A key epoch 2 stored
@@ -22,6 +23,7 @@
 +3080 A report connected
 +3080 A report connected
 +3080 A sending
++3080 A status DirectLive phase=InCall
 +3080 B sending
 +4080 A frames B:25
 +4080 A person account:peer stream=3369783730 sender=- heard

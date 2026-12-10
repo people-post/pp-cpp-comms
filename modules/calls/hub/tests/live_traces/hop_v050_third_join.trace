@@ -7,6 +7,7 @@
 +0 C report changed
 +0 C report media-attempted
 +0 C report progress Migrating
++0 C status None phase=Idle recovery=Migrating
 +25 relay quote q1 C
 +75 relay seat C call:sim-hop
 +100 C attached relay call:sim-hop
@@ -19,6 +20,9 @@
 +100 C send account:A call_video_refresh
 +100 C send account:B call_video_refresh
 +100 C sending
++100 C status Deciding phase=JoinedLocal recovery=Migrating
++100 C status HopLive phase=InCall recovery=Migrating
++100 C status HopLive phase=InCall recovery=None
 +125 relay quote q2 A
 +125 relay quote q3 B
 +175 relay seat A call:sim-hop

@@ -3,11 +3,13 @@
 +0 A report media-attempted
 +0 A report media-attempted
 +0 A report media-deferred
++0 A status DirectConnecting phase=MediaConnecting
 +1000 A report inbox-sync-wanted
 +2000 A report inbox-sync-wanted
 +3000 A report changed
 +3000 A report connect-failed
 +3000 A report media-error
++3000 A status Failed phase=ConnectFailed
 +6000 A frames none
 +6000 A person account:peer stream=3369783730 sender=- heard
 +6000 B frames none
