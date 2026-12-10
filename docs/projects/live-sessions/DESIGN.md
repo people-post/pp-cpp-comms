@@ -481,11 +481,13 @@ reports on, were most of what was left), accepted by Hongwei on 2026-12-10:
    three or more the relay, and a pair call that gains a third moves once (change 4). The Status no longer arms the
    paths it reports on: the arming ports, the step's `allowed` fact and the `Deciding` status's gating go. (The
    invite's size does not pick it: a released app in a two-person group call dials the pair.)
-9. **The screen's media Status is Connecting, Live or Reconnecting, with the transport.** The call screen already
-   treats the four connecting statuses (direct connecting, waiting for the relay, attaching, migrating) alike. A take
-   is then one datum, the group relay's version being taken (or none while the owner's notice is awaited), so the
-   relay's epoch rule is one version comparison: the flight claim, the held move and the attach ticket are that
-   comparison. The app's media frame reads the three values; the words it shows do not change.
+9. **The screen's media Status is Connecting, Live or Reconnecting, with the transport and the take.** The four
+   connecting statuses (direct connecting, waiting for the relay, attaching, migrating) are one, Connecting; the words
+   the screen picks among them ("Waiting for media path", "Setting up group", "Connecting") come from the path's take
+   (waiting for the owner's relay, a move, an attach), so no word changes (Hongwei, 2026-12-10: option (a), keeping
+   the words). The take also carries the group relay's version it is for, so the relay's epoch rule is one version
+   comparison: the flight claim, the held move and the attach ticket are that comparison. The app's media frame reads
+   the three values and the take.
 
 #### The machines
 
@@ -594,8 +596,8 @@ The accessors the call screen reads stay, by name, through S5e: `CallUiBackend`'
 values change only where a behaviour changes, and the step that changes one says so: `Failed` and the failure
 accessors move to the ended call's record (change 1), the key-pending status goes (change 2), `DegradedTxOnly` reads
 as `Reconnecting` (change 3, as the screen shows it today), a 1:1 peer can read `quiet` (change 6), and the Status is
-one of Connecting, Live and Reconnecting with `MediaPath()` saying which transport (change 9; during a relay take it
-reads Connecting, where it read `Migrating`). `quiet` stays a boolean, read from the participant's state.
+one of Connecting, Live and Reconnecting, with `MediaPath()` saying which transport and the take which words a
+connecting call shows (change 9; during a relay move it reads Connecting with a move, where it read `Migrating`). `quiet` stays a boolean, read from the participant's state.
 
 #### With traffic classes
 
