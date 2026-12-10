@@ -12,7 +12,6 @@
 +75 relay seat C call:sim-hop
 +100 C attached relay call:sim-hop
 +100 C fan-out call_sfu_attach hop=relay
-+100 C fan-out call_sfu_attach hop=relay
 +100 C report activity
 +100 C report changed
 +100 C report media-attempted
@@ -33,7 +32,6 @@
 +200 B sending
 +2100 A opened B@1:47 C@1:46
 +2100 B opened A@1:47 C@1:46
-+2100 C fan-out call_sfu_attach hop=relay
 +2100 C fan-out call_sfu_attach hop=relay
 +2100 C frames A:47 B:47
 +2100 C person account:A stream=3935030057 sender=- heard

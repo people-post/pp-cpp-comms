@@ -13,7 +13,6 @@
 +75 relay seat C call:sim-hop
 +100 C attached relay call:sim-hop
 +100 C fan-out call_sfu_attach hop=relay
-+100 C fan-out call_sfu_attach hop=relay
 +100 C report activity
 +100 C report changed
 +100 C report media-attempted
@@ -28,7 +27,6 @@
 +175 relay seat A call:sim-hop
 +200 A attached relay call:sim-hop
 +200 A sending
-+2100 C fan-out call_sfu_attach hop=relay
 +2100 C fan-out call_sfu_attach hop=relay
 +3600 C report activity
 +5100 B attach failed
@@ -48,7 +46,6 @@
 +5175 relay2 seat C call:sim-hop
 +5200 C attached relay2 call:sim-hop
 +5200 C fan-out call_sfu_attach hop=relay2
-+5200 C fan-out call_sfu_attach hop=relay2
 +5200 C report activity
 +5200 C report activity
 +5200 C report changed
@@ -59,7 +56,6 @@
 +5275 relay2 seat A call:sim-hop
 +5300 A attached relay2 call:sim-hop
 +5300 A session replaced
-+7200 C fan-out call_sfu_attach hop=relay2
 +7200 C fan-out call_sfu_attach hop=relay2
 +8700 C report activity
 +10200 B attach failed

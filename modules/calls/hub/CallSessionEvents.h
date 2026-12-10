@@ -97,12 +97,6 @@ using WorkflowReport = std::variant<workflow_report::Changed, workflow_report::N
 /** The group path's move-to-hop / attach flows' events (V050 group hop flows). */
 namespace hop_migrate_event {
 
-/** 2 s after a picked hop's fan-out: send it once more if the call is still on that hop. */
-struct RefanOutPickedHop {
-  std::string call_id;
-  /** The picked hop, as fanned out (calls' `call_sfu_attach`). */
-  LiveSeatNotice notice;
-};
 /** After a hop attach settled: drop the 1:1 path (and, for a self hop, fan out once more). */
 struct ReleaseDirectAfterAttach {
   std::string call_id;
@@ -122,7 +116,7 @@ struct Continue {
 };
 } // namespace hop_migrate_event
 
-using HopMigrateEvent = std::variant<hop_migrate_event::RefanOutPickedHop, hop_migrate_event::ReleaseDirectAfterAttach,
+using HopMigrateEvent = std::variant<hop_migrate_event::ReleaseDirectAfterAttach,
                                      hop_migrate_event::ReleaseDirectWhenHopHeard, hop_migrate_event::Continue>;
 
 /** V050 hop planning's own events. */

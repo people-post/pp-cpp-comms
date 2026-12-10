@@ -1,7 +1,6 @@
 +0 C B accepted (3 joined)
 +0 C attached C call:sim-hop
 +0 C fan-out call_sfu_attach hop=C
-+0 C fan-out call_sfu_attach hop=C
 +0 C report activity
 +0 C report activity
 +0 C report activity
@@ -32,7 +31,6 @@
 +100 B sending
 +2000 A opened B@1:47 C@1:46
 +2000 B opened A@1:47 C@1:46
-+2000 C fan-out call_sfu_attach hop=C
 +2000 C fan-out call_sfu_attach hop=C
 +2000 C frames A:47 B:47
 +2000 C person account:A stream=3935030057 sender=- heard
