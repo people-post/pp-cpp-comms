@@ -213,9 +213,13 @@ public:
   void CancelFlights() { generation_.fetch_add(1, std::memory_order_acq_rel); }
   /** A new flight: earlier ones are fenced off and this one owns the flight; its generation. */
   uint64_t ClaimFlight();
-  /** Own the flight at the current generation, fencing nothing (a move queued behind the last one). */
-  void ClaimFlightAt(uint64_t gen);
+  /** Own the flight at the current generation, fencing nothing (a move queued behind the last one); its generation. */
+  uint64_t JoinFlight();
   void ReleaseFlight() { in_flight_ = false; }
+  /** A take claimed at `gen` finished: false when it is stale (fenced off since); else the flight is released. */
+  bool EndFlight(uint64_t gen);
+  /** The same, for a take that joined the flight: false when another claimed it since. */
+  bool EndOwnedFlight(uint64_t gen);
   bool InFlight() const { return in_flight_; }
   /** The flight was claimed at `gen` (and none since). */
   bool OwnsFlight(uint64_t gen) const { return flight_gen_ == gen; }

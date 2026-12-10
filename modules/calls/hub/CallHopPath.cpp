@@ -575,8 +575,7 @@ void CallHopPath::RunHeldMove(const std::string& call_id, const std::string& pre
     return;
   }
   log().info << "Flush pending hop prefer=" << prefer << " call_id=" << call_id;
-  const uint64_t gen = path_.Generation();
-  path_.ClaimFlightAt(gen);
+  const uint64_t gen = path_.JoinFlight();
   MaybeSoftMigrateToSfuAsync(call_id, SoftMigrateTrigger::IceRecover, prefer, gen,
                              [this, call_id, gen](Roe<void> /*mig*/) {
                                Defer([this, call_id, gen]() {
@@ -671,10 +670,9 @@ void CallHopPath::AttachFromInviteHint(const std::string& call_id, const std::st
 }
 
 void CallHopPath::FinishInviteHintAttach(const std::string& call_id, uint64_t gen, const Roe<void>& ok) {
-  if (!path_.IsGenerationCurrent(gen)) {
-    return;
+  if (!path_.EndFlight(gen)) {
+    return; // superseded
   }
-  path_.ReleaseFlight();
   if (!ok) {
     if (path_.Seated() && engine_->Runs()) {
       SyncSfuSubscriptions(call_id);
@@ -1115,7 +1113,7 @@ bool CallHopPath::ExpectsInboundSfuAttach(const std::string& call_id, const Call
   }
   in.status_allows_hop = !arming_ports->IsBound() || arming_ports->hop_ops_allowed();
   in.attach_wait_for_call = path_.AttachWaiting() && call_id == call_id_;
-  in.flight_for_call = path_.InFlight() && path_.InFlight() && call_id == call_id_;
+  in.flight_for_call = path_.InFlight() && call_id == call_id_;
   in.on_hop = path_.Seated();
   const bool expect_group_attach = ExpectsGroupAttach(in);
   if (!expect_group_attach) {
@@ -1193,7 +1191,7 @@ bool CallHopPath::SettleInboundSfuAttachWithoutDial(const std::string& call_id, 
   // SoftMigrate PickHop may be mid-AcceptAndAttach. Bumping gen Detach's that stream and races
   // libp2p asio (Moto SIGSEGV on pp-worker). Defer until SoftMigrate clears in-flight.
   if (path_.InFlight()) {
-    if (path_.InFlight() && call_id != call_id_) {
+    if (call_id != call_id_) {
       log().info << "OnInboundSfuAttach ignored (SoftMigrate in flight for other call)"
                  << " pending_call=" << call_id_ << " call_id=" << call_id;
       return true;
@@ -1251,10 +1249,9 @@ void CallHopPath::StartInboundSfuAttach(const std::string& call_id, const CallSf
 
 void CallHopPath::FinishInboundSfuAttach(const std::string& call_id, const CallSfuAttachDetail& attach, uint64_t gen,
                                          const Roe<void>& ok) {
-  if (!path_.IsGenerationCurrent(gen)) {
-    return;
+  if (!path_.EndFlight(gen)) {
+    return; // superseded
   }
-  path_.ReleaseFlight();
   if (ok) {
     path_.ClearNext(LiveRelayPath::NextTake::Kind::Attach);
     SyncSfuSubscriptions(call_id);
@@ -1584,8 +1581,7 @@ void CallHopPath::StartHopHintRepick(const std::string& call_id, const std::stri
   reports_.Emit(hop_report::Changed{call_id_});
   BeginSfuAttachWait(call_id);
   // V035: do not bump the flight generation on hop-hint (Leave/teardown only).
-  const uint64_t gen = path_.Generation();
-  path_.ClaimFlightAt(gen);
+  const uint64_t gen = path_.JoinFlight();
   MaybeSoftMigrateToSfuAsync(call_id, SoftMigrateTrigger::IceRecover, prefer, gen,
                              [this, call_id, guest, report_id, gen](Roe<void> mig) {
                                Defer([this, call_id, mig, guest, report_id, gen]() {
@@ -1596,10 +1592,9 @@ void CallHopPath::StartHopHintRepick(const std::string& call_id, const std::stri
 
 void CallHopPath::FinishHopHintRepick(const std::string& call_id, const std::string& guest,
                                       const std::string& report_id, uint64_t gen, const Roe<void>& mig) {
-  if (!path_.OwnsFlight(gen)) {
-    return;
+  if (!path_.EndOwnedFlight(gen)) {
+    return; // another take owns the flight
   }
-  path_.ReleaseFlight();
   if (!mig) {
     // keep_prefer_local: SoftMigrate chose to stay on our own hop — the guest cannot reach it.
     if (mig.error().message != "keep_prefer_local") {
@@ -2370,10 +2365,9 @@ void CallHopPath::RepickAfterRelayLost(const std::string& call_id) {
 }
 
 void CallHopPath::FinishRelayLostRepick(const std::string& call_id, const uint64_t gen, const Roe<void>& mig) {
-  if (!path_.OwnsFlight(gen)) {
-    return;
+  if (!path_.EndOwnedFlight(gen)) {
+    return; // another take owns the flight
   }
-  path_.ReleaseFlight();
   if (!mig) {
     log().warning << "re-pick after the relay was lost failed: " << mig.error().message << " call_id=" << call_id;
     reports_.Emit(hop_report::Changed{call_id_}); // the attach wait runs out to a leave

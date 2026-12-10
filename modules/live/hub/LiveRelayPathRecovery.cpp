@@ -10,13 +10,31 @@ namespace pp::live {
 
 uint64_t LiveRelayPath::ClaimFlight() {
   const uint64_t gen = generation_.fetch_add(1, std::memory_order_acq_rel) + 1;
-  ClaimFlightAt(gen);
+  flight_gen_ = gen;
+  in_flight_ = true;
   return gen;
 }
 
-void LiveRelayPath::ClaimFlightAt(const uint64_t gen) {
-  flight_gen_ = gen;
+uint64_t LiveRelayPath::JoinFlight() {
+  flight_gen_ = Generation();
   in_flight_ = true;
+  return flight_gen_;
+}
+
+bool LiveRelayPath::EndFlight(const uint64_t gen) {
+  if (!IsGenerationCurrent(gen)) {
+    return false;
+  }
+  ReleaseFlight();
+  return true;
+}
+
+bool LiveRelayPath::EndOwnedFlight(const uint64_t gen) {
+  if (!OwnsFlight(gen)) {
+    return false;
+  }
+  ReleaseFlight();
+  return true;
 }
 
 void LiveRelayPath::LeaveRelay() {
