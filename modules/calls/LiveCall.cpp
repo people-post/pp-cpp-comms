@@ -386,8 +386,8 @@ void LiveCalls::ReportDirectProgress(const std::string& call_id, const LiveSessi
   }
 }
 
-void LiveCalls::ReportHopProgress(const std::string& call_id, const LiveRelayPlannerPhase phase) {
-  if (const auto status = MediaStatusForHopProgress(phase)) {
+void LiveCalls::ReportHopProgress(const std::string& call_id, const LiveSessionPath& path) {
+  if (const auto status = MediaStatusForHopProgress(path)) {
     SetMediaStatus(call_id, *status, "HopProgress");
   }
 }

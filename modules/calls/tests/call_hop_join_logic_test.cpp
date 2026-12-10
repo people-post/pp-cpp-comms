@@ -1,6 +1,6 @@
 // The group path's decisions as people join a call (CallHopPath runs the outcomes).
 #include "calls/CallHopJoinLogic.h"
-#include "live/LiveRelayPlanner.h"
+#include "live/LiveSessionPath.h"
 
 #include <gtest/gtest.h>
 #include "calls/types/Names.h"
@@ -113,13 +113,17 @@ TEST(CallHopJoinLogicTest, AGroupCallWaitingForItsRelayTakesTheHop) {
   in.status_allows_hop = false; // a live direct path
   EXPECT_FALSE(ExpectsGroupAttach(in)) << "a live direct path is not displaced";
 
-  LiveRelayPlannerApplyContext ctx;
-  ctx.allows_relay_path = true;
-  ctx.should_arm_relay = true;
-  const auto out =
-      DecideLiveRelayPlannerPhase(LiveRelayPlannerPhase::Idle, LiveRelayPlannerEvent::RelayAttachInbound, ctx);
-  EXPECT_EQ(out.decision, LiveRelayPlannerDecision::Transition);
-  EXPECT_EQ(out.next, LiveRelayPlannerPhase::Attaching);
+  // The pair gave up and left the waiting take: the owner's notice attaches on the relay.
+  LiveSessionPath waiting;
+  waiting.state = LiveSessionPath::State::Connecting;
+  waiting.transport = LivePathKind::RelaySeat;
+  waiting.take = LiveSessionPath::Take::Waiting;
+  LivePathFacts facts;
+  facts.by = LivePathKind::RelaySeat;
+  facts.allowed = true;
+  const LivePathStep out = DecidePathStep(waiting, LivePathEvent::RelayAttach, facts);
+  EXPECT_EQ(out.decision, LivePathDecision::Transition);
+  EXPECT_EQ(out.next.take, LiveSessionPath::Take::Attach);
 }
 
 TEST(CallHopJoinLogicTest, AStrayAttachNeverTakesA1To1Call) {

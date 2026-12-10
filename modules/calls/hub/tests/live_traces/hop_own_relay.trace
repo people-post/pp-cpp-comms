@@ -12,8 +12,8 @@
 +0 C report changed
 +0 C report media-attempted
 +0 C report media-attempted
-+0 C report progress Live
-+0 C report progress Migrating
++0 C report progress Connecting relay take Move
++0 C report progress Live relay
 +0 C seat C call:sim-hop (its own)
 +0 C send account:A call_video_refresh
 +0 C send account:B call_video_refresh

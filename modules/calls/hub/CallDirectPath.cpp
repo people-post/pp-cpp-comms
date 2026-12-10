@@ -315,6 +315,14 @@ void CallDirectPath::SetSeatPorts(CallDirectSeatPorts ports) {
   seat_ = std::move(ports);
 }
 
+LiveSessionPath CallDirectPath::PairPath() const {
+  const LiveSessionPath& path = session_.Path();
+  if (path.On(LivePathKind::Pair) || path.Is(LiveSessionPath::State::Stopped)) {
+    return path;
+  }
+  return LiveSessionPath{}; // the relay's (or nothing yet): nothing of the pair's runs
+}
+
 LivePathFacts CallDirectPath::PathFacts(const std::string& call_id, const std::string& peer_identity) {
   LivePathFacts facts;
   facts.allowed = !arming_.IsBound() || (arming_.direct_ops_allowed && arming_.direct_ops_allowed());
@@ -324,7 +332,7 @@ LivePathFacts CallDirectPath::PathFacts(const std::string& call_id, const std::s
 }
 
 void CallDirectPath::OnPathChanged(const LiveSessionPath& prev, const LivePathEvent event, const std::string& call_id) {
-  const LiveSessionPath& now = session_.Path();
+  const LiveSessionPath& now = PairPath();
   log().info << "path=" << LivePathStateName(prev.state) << "/" << LivePathWhyName(prev.why) << "->"
              << LivePathStateName(now.state) << "/" << LivePathWhyName(now.why) << " event=" << LivePathEventName(event)
              << " call_id=" << call_id << " connect_gen=" << connect_generation_.load(std::memory_order_acquire);
@@ -355,7 +363,7 @@ void CallDirectPath::Step(const LivePathEvent event, const std::string& call_id,
   const bool moved = step.decision == LivePathDecision::Transition;
   switch (event) {
     case LivePathEvent::NeverHeard:
-      if (session_.Path().Recovering(LiveSessionPath::Why::NeverHeard)) {
+      if (PairPath().Recovering(LiveSessionPath::Why::NeverHeard)) {
         std::string peer = peer_identity.empty() ? media_peer_identity_ : peer_identity;
         const std::string cid = call_id.empty() ? call_id_ : call_id;
         if (peer.empty() && !cid.empty()) {
@@ -393,6 +401,12 @@ void CallDirectPath::Step(const LivePathEvent event, const std::string& call_id,
     case LivePathEvent::Escalated:
     case LivePathEvent::Release:
     case LivePathEvent::Stop:
+    case LivePathEvent::RelayWait: // the relay's events: not stepped here
+    case LivePathEvent::RelayAttach:
+    case LivePathEvent::RelayMove:
+    case LivePathEvent::Seated:
+    case LivePathEvent::SeatLost:
+    case LivePathEvent::RelayGaveUp:
       break;
   }
 }
@@ -494,7 +508,7 @@ void CallDirectPath::OnPathChanged(const std::string& call_id, const LiveLinkKin
              << " path=" << (kind == LiveLinkKind::Relayed ? "circuit" : "direct");
   // A live call moved onto a relayed link: a failover onto its relayed standby (K003 / K013) or a quiet rebind (K011).
   // (A reconnect's re-anchor and the TX-only escalation come from other phases.)
-  const bool relayed_from_live = kind == LiveLinkKind::Relayed && session_.Path().Is(LiveSessionPath::State::Live);
+  const bool relayed_from_live = kind == LiveLinkKind::Relayed && PairPath().Is(LiveSessionPath::State::Live);
   if (kind == LiveLinkKind::Direct) {
     CancelDirectUpgrade();
     ArmRelayStandby(call_id); // after a failover onto a direct standby, keep a relay behind it
@@ -587,7 +601,7 @@ void CallDirectPath::CancelDirectUpgrade() {
 
 void CallDirectPath::OnDirectUpgradeFire() {
   const std::string call_id = pair_.UpgradeArmed() ? call_id_ : std::string{};
-  if (call_id.empty() || !session_.Path().Is(LiveSessionPath::State::Live) || MediaPathKind() != "circuit") {
+  if (call_id.empty() || !PairPath().Is(LiveSessionPath::State::Live) || MediaPathKind() != "circuit") {
     CancelDirectUpgrade();
     return;
   }
@@ -636,7 +650,7 @@ void CallDirectPath::CancelRelayStandby() {
 
 void CallDirectPath::OnRelayStandbyFire() {
   const std::string call_id = pair_.StandbyArmed() ? call_id_ : std::string{};
-  const bool still_wanted = !call_id.empty() && session_.Path().Is(LiveSessionPath::State::Live) &&
+  const bool still_wanted = !call_id.empty() && PairPath().Is(LiveSessionPath::State::Live) &&
                             MediaPathKind() != "circuit" && PathPolicyFor(call_id).want_relay_standby;
   if (!still_wanted) {
     CancelRelayStandby();
@@ -710,10 +724,10 @@ void CallDirectPath::OnPathPolicyChanged(const std::string& call_id) {
   ApplyPathPolicyToTransport(call_id);
   if (!policy.upgrade_to_direct) {
     CancelDirectUpgrade();
-  } else if (session_.Path().Is(LiveSessionPath::State::Live)) {
+  } else if (PairPath().Is(LiveSessionPath::State::Live)) {
     ArmDirectUpgrade(call_id);
   }
-  if (session_.Path().Is(LiveSessionPath::State::Live)) {
+  if (PairPath().Is(LiveSessionPath::State::Live)) {
     ArmRelayStandby(call_id);
   }
 }
@@ -725,7 +739,7 @@ void CallDirectPath::OnLocalNetworkChanged() {
   if (call_id.empty()) {
     return;
   }
-  switch (DecideOnNetworkChange(session_.Path(), MediaPathKind() == "circuit", session_offerer_)) {
+  switch (DecideOnNetworkChange(PairPath(), MediaPathKind() == "circuit", session_offerer_)) {
     case NetworkChangeAction::Reanchor:
       log().info << "network changed: re-anchoring after the links settle call_id=" << call_id;
       ScheduleReanchor(LivePairPath::ReanchorWhen::AfterNetworkMove); // K012: once the links settle
@@ -757,7 +771,7 @@ void CallDirectPath::CancelReanchor() {
 }
 
 void CallDirectPath::Reanchor(const std::string& call_id) {
-  if (!engine_->Runs() || !session_.Path().Recovering(LiveSessionPath::Why::LinkLost)) {
+  if (!engine_->Runs() || !PairPath().Recovering(LiveSessionPath::Why::LinkLost)) {
     return;
   }
   const std::string peer_id = CallPeerMeshId();
@@ -771,7 +785,7 @@ void CallDirectPath::Reanchor(const std::string& call_id) {
              << " exclude_direct=" << (request.exclude_direct ? 1 : 0)
              << " race_circuit=" << (request.race_circuit ? 1 : 0);
   const auto retry = [this, call_id]() {
-    if (session_.Path().Recovering(LiveSessionPath::Why::LinkLost) && pair_.ReanchorArmed() && call_id == call_id_) {
+    if (PairPath().Recovering(LiveSessionPath::Why::LinkLost) && pair_.ReanchorArmed() && call_id == call_id_) {
       ScheduleReanchor(LivePairPath::ReanchorWhen::AfterMiss); // K014: every 2 s for the window
     }
   };
@@ -783,7 +797,7 @@ void CallDirectPath::Reanchor(const std::string& call_id) {
           return;
         }
         reanchor_reach_id_ = 0;
-        if (!session_.Path().Recovering(LiveSessionPath::Why::LinkLost)) {
+        if (!PairPath().Recovering(LiveSessionPath::Why::LinkLost)) {
           return;
         }
         if (!reached) {
@@ -821,7 +835,7 @@ void CallDirectPath::CancelEscalateReach() {
 }
 
 void CallDirectPath::OnDirectHealthTimerFire() {
-  if (session_.Path().Is(LiveSessionPath::State::Idle) || session_.Path().Is(LiveSessionPath::State::Stopped)) {
+  if (PairPath().Is(LiveSessionPath::State::Idle) || PairPath().Is(LiveSessionPath::State::Stopped)) {
     CancelDirectHealthTimer();
     return;
   }
@@ -833,8 +847,7 @@ void CallDirectPath::CommitDirectConnected(const std::string& call_id) {
     return;
   }
   Step(LivePathEvent::Connected, call_id, media_peer_identity_);
-  if (!session_.Path().Is(LiveSessionPath::State::Live) &&
-      !session_.Path().Recovering(LiveSessionPath::Why::NeverHeard)) {
+  if (!PairPath().Is(LiveSessionPath::State::Live) && !PairPath().Recovering(LiveSessionPath::Why::NeverHeard)) {
     // Connected after this side's connect failed: a 1:1 call has ended on it (LS009 change 1), a group's leg waits
     // for its relay. Nothing resumes over it.
     log().info << "call-media connected after the path stopped call_id=" << call_id << " — ignored";
@@ -960,7 +973,7 @@ void CallDirectPath::MaybeEscalateTxOnlyDirect() {
   LiveTxOnlyEscalationInput in;
   in.already_done = pair_.TxOnlyEscalated();
   in.relay_attached = HopAttachedFor(call_id_);
-  in.stopping = session_.Path().Is(LiveSessionPath::State::Stopped);
+  in.stopping = PairPath().Is(LiveSessionPath::State::Stopped);
   // Bound-link truth: never "escalate via circuit" when media already rides a relay carrier.
   in.media_path_kind = MediaPathKind();
   in.has_circuit_reach = reach_.HasCircuitReach();
@@ -1000,7 +1013,7 @@ void CallDirectPath::EscalateTxOnlyViaCircuit(const std::string& call_id, const 
       OnOwner<mesh::PeerReachCoordinator::ReachRoe>(
           [this, call_id, peer](mesh::PeerReachCoordinator::ReachRoe reached) {
             escalate_reach_id_ = 0;
-            if (!engine_->Runs() || !session_.Path().Recovering(LiveSessionPath::Why::NeverHeard)) {
+            if (!engine_->Runs() || !PairPath().Recovering(LiveSessionPath::Why::NeverHeard)) {
               return;
             }
             if (!reached) {
@@ -1017,7 +1030,7 @@ void CallDirectPath::EscalateTxOnlyViaCircuit(const std::string& call_id, const 
                                   log().info << "TX-only escalate: call moved onto the circuit call_id=" << call_id;
                                   return; // on_path_changed → PathMigrated brings the planner back to Live
                                 }
-                                if (session_.Path().Recovering(LiveSessionPath::Why::NeverHeard)) {
+                                if (PairPath().Recovering(LiveSessionPath::Why::NeverHeard)) {
                                   log().warning << "TX-only escalate: migration failed (" << moved.error().message
                                                 << ") — restarting via circuit";
                                   EscalateBreakBeforeMake(call_id, peer);
@@ -1408,7 +1421,7 @@ void CallDirectPath::ScheduleStartMediaAsOfferer(const std::string& call_id, con
 
 void CallDirectPath::RunOffererStart(const std::string& call_id, const std::string& peer_identity) {
   Step(LivePathEvent::Connect, call_id, peer_identity);
-  if (!session_.Path().Is(LiveSessionPath::State::Connecting)) {
+  if (!PairPath().Is(LiveSessionPath::State::Connecting)) {
     return;
   }
   auto session = sessions_.LoadSession(call_id);
@@ -1443,7 +1456,7 @@ void CallDirectPath::RunAnswererStart(const std::string& call_id, const std::str
   log().info << "ScheduleStartMediaAsAnswerer call_id=" << call_id << " peer=" << peer_identity;
   // The owner armed the call for the 1:1 path before starting it here (calls down).
   Step(LivePathEvent::Connect, call_id, peer_identity);
-  if (!session_.Path().Is(LiveSessionPath::State::Connecting)) {
+  if (!PairPath().Is(LiveSessionPath::State::Connecting)) {
     return;
   }
   auto session = sessions_.LoadSession(call_id);

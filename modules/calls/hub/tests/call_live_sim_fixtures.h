@@ -30,7 +30,6 @@
 #include "calls/types/ICallMediaKeyStore.h"
 #include "calls/ICallSessionStore.h"
 #include "live/LiveSessionPath.h"
-#include "live/LiveRelayPlanner.h"
 #include "media/MediaEngine.h"
 #include "media/MediaEngineAdapter.h"
 #include "core/people/ContactsStore.h"
@@ -530,7 +529,12 @@ inline std::string HopReportText(const HopReport& report) {
       [](const auto& r) -> std::string {
         using R = std::decay_t<decltype(r)>;
         if constexpr (std::is_same_v<R, hop_report::Progress>) {
-          return std::string("report progress ") + LiveRelayPlannerPhaseName(r.phase);
+          // The relay's: the state, on which transport, and the take beside it.
+          return std::string("report progress ") + LivePathStateName(r.path.state) +
+                 (r.path.why == LiveSessionPath::Why::None ? "" : std::string("/") + LivePathWhyName(r.path.why)) +
+                 (r.path.On(LivePathKind::RelaySeat) ? " relay" : " pair") +
+                 (r.path.take == LiveSessionPath::Take::None ? ""
+                                                             : std::string(" take ") + LivePathTakeName(r.path.take));
         } else if constexpr (std::is_same_v<R, hop_report::Changed>) {
           return "report changed";
         } else if constexpr (std::is_same_v<R, hop_report::MediaError>) {
@@ -906,7 +910,7 @@ protected:
         sim_.Note("C", HopReportText(report));
         // As CallDevice::OnHopReport takes them, as far as the call's Status reads them.
         if (const auto* progress = std::get_if<hop_report::Progress>(&report)) {
-          host_.live.ReportHopProgress(progress->call_id, progress->phase);
+          host_.live.ReportHopProgress(progress->call_id, progress->path);
         } else if (const auto* attempted = std::get_if<hop_report::MediaAttempted>(&report)) {
           host_.live.NoteMediaAttempted(attempted->call_id);
         }

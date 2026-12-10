@@ -429,6 +429,8 @@ private:
    */
   /** Work issued under `epoch` is still current: the path has not superseded it since (LS009's epoch rule). */
   bool Current(uint64_t epoch) const { return epoch == session_.PathEpoch(); }
+  /** The session's path as the pair sees it: its own when the pair is the transport (or stopped), else Idle. */
+  LiveSessionPath PairPath() const;
   template <typename T>
   std::function<void(T)> OnOwner(std::function<void(T)> step) {
     const uint64_t id = steps_.StoreFor<T>(std::move(step));

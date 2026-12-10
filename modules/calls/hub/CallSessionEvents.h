@@ -9,7 +9,6 @@
 #include "calls/CallTypes.h"
 #include "live/LiveSignal.h"
 #include "live/LiveSessionPath.h"
-#include "live/LiveRelayPlanner.h"
 #include "calls/CallMediaError.h"
 #include "calls/LiveCall.h"
 #include "live/hub/LiveDoorway.h"
@@ -309,10 +308,10 @@ using DirectReport = std::variant<direct_report::Progress, direct_report::Connec
 /** What a call's group (hop) path tells the device (V057 2): events on the calls owner's queue. */
 namespace hop_report {
 
-/** The path's planner moved. */
+/** The session's path moved for the relay (a take, a seat, a loss): the Status follows. */
 struct Progress {
   std::string call_id;
-  LiveRelayPlannerPhase phase = LiveRelayPlannerPhase::Idle;
+  LiveSessionPath path;
 };
 /** What the device shows about the call may have changed (the ring / call chrome refreshes). */
 struct Changed {

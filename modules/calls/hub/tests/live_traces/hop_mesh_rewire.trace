@@ -10,9 +10,11 @@
 +300 C fan-out call_sfu_attach hop=relay
 +300 C report activity
 +300 C report media-attempted
++300 C report progress Live relay
 +300 C send account:A call_video_refresh
 +300 C send account:B call_video_refresh
 +300 C status Deciding phase=JoinedLocal recovery=None
++300 C status HopLive phase=InCall recovery=None
 +400 A sending
 +400 B sending
 +400 C sending
@@ -24,16 +26,16 @@
 +1400 C person account:B stream=3884697200 sender=- heard
 +1900 C mesh started
 +1900 C report activity
-+1900 C report progress Attaching
-+1900 C status Deciding phase=JoinedLocal recovery=Reattaching
-+1900 C status HopAttaching phase=MediaConnecting recovery=Reattaching
++1900 C report progress Recovering/SeatLost relay
++1900 C status HopAttaching phase=InCall recovery=Reattaching
++1900 C status HopLive phase=InCall recovery=Reattaching
 +1925 relay quote q4 C
 +1975 relay seat C call:sim-hop
 +2000 C attached relay call:sim-hop
 +2000 C fan-out call_sfu_attach hop=relay
 +2000 C report activity
-+2000 C report progress Live
-+2000 C status HopAttaching phase=MediaConnecting recovery=None
++2000 C report progress Live relay
++2000 C status HopAttaching phase=InCall recovery=None
 +2000 C status HopLive phase=InCall recovery=None
 +2300 C fan-out call_sfu_attach hop=relay
 +2400 A opened B@1:25 C@1:9

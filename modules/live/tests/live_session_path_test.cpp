@@ -14,6 +14,7 @@ using State = LiveSessionPath::State;
 using Why = LiveSessionPath::Why;
 using Decision = LivePathDecision;
 using Event = LivePathEvent;
+using Take = LiveSessionPath::Take;
 
 LiveSessionPath At(const State state, const Why why = Why::None) {
   LiveSessionPath path;
@@ -142,6 +143,111 @@ TEST(LiveSessionPathTest, ASuccessTheProductDoesNotArmIsOnlyKeptOnALivePath) {
   facts.allowed = false;
   EXPECT_EQ(DecidePathStep(At(State::Connecting), Event::Connected, facts).decision, Decision::Ignore);
   EXPECT_EQ(DecidePathStep(At(State::Live), Event::Connected, facts).decision, Decision::Keep);
+}
+
+// The relay's half (S5e step 5b): a take is data, on Connecting(relay) or beside the pair that carries; once seated the
+// relay carries, and the pair's events no longer apply.
+LiveSessionPath OnRelay(const State state, const Why why = Why::None, const Take take = Take::None) {
+  LiveSessionPath path = At(state, why);
+  path.transport = LivePathKind::RelaySeat;
+  path.take = take;
+  return path;
+}
+
+LiveSessionPath WithTake(LiveSessionPath path, const Take take) {
+  path.take = take;
+  return path;
+}
+
+LivePathFacts ByRelay() {
+  LivePathFacts facts = Allowed();
+  facts.by = LivePathKind::RelaySeat;
+  return facts;
+}
+
+TEST(LiveSessionPathTest, TheRelaysEventsAgainstEveryState) {
+  const LiveSessionPath idle = At(State::Idle);
+  const LiveSessionPath live = At(State::Live);
+  const LiveSessionPath connecting = At(State::Connecting);
+  const LiveSessionPath stopped = At(State::Stopped);
+  const std::vector<Row> rows = {
+      // A take with nothing running connects on the relay.
+      {idle, Event::RelayWait, Decision::Transition, OnRelay(State::Connecting, Why::None, Take::Waiting)},
+      {idle, Event::RelayAttach, Decision::Transition, OnRelay(State::Connecting, Why::None, Take::Attach)},
+      {stopped, Event::RelayMove, Decision::Transition, OnRelay(State::Connecting, Why::None, Take::Move)},
+      // Beside the pair that runs, it is data.
+      {live, Event::RelayMove, Decision::Transition, WithTake(live, Take::Move)},
+      {connecting, Event::RelayAttach, Decision::Transition, WithTake(connecting, Take::Attach)},
+      {WithTake(live, Take::Attach), Event::RelayAttach, Decision::Keep, WithTake(live, Take::Attach)},
+      // On the relay: a newer take while connecting replaces the old; seated, an attach is kept, a move connects.
+      {OnRelay(State::Connecting, Why::None, Take::Waiting), Event::RelayAttach, Decision::Transition,
+       OnRelay(State::Connecting, Why::None, Take::Attach)},
+      {OnRelay(State::Live), Event::RelayAttach, Decision::Transition,
+       OnRelay(State::Connecting, Why::None, Take::Attach)}, // its seat no longer carries (facts below)
+      {OnRelay(State::Live), Event::RelayMove, Decision::Transition, OnRelay(State::Connecting, Why::None, Take::Move)},
+      {OnRelay(State::Recovering, Why::SeatLost), Event::RelayAttach, Decision::Transition,
+       OnRelay(State::Connecting, Why::None, Take::Attach)},
+      // Seated: the relay carries (from the pair too); never after a stop.
+      {WithTake(live, Take::Move), Event::Seated, Decision::Transition, OnRelay(State::Live)},
+      {OnRelay(State::Connecting, Why::None, Take::Attach), Event::Seated, Decision::Transition, OnRelay(State::Live)},
+      {OnRelay(State::Recovering, Why::SeatLost), Event::Seated, Decision::Transition, OnRelay(State::Live)},
+      {OnRelay(State::Live), Event::Seated, Decision::Keep, OnRelay(State::Live)},
+      {stopped, Event::Seated, Decision::Ignore, stopped},
+      {idle, Event::Seated, Decision::Transition, OnRelay(State::Live)}, // a seat that carries: the relay carries
+      // Lost, or unheard (the cut-off): it recovers on the relay.
+      {OnRelay(State::Live), Event::SeatLost, Decision::Transition, OnRelay(State::Recovering, Why::SeatLost)},
+      {OnRelay(State::Live), Event::NeverHeard, Decision::Transition, OnRelay(State::Recovering, Why::NeverHeard)},
+      {live, Event::SeatLost, Decision::Ignore, live},
+      // Given up: the relay's connect idles; a take beside the pair ends, the pair carries on.
+      {OnRelay(State::Connecting, Why::None, Take::Waiting), Event::RelayGaveUp, Decision::Transition,
+       OnRelay(State::Idle)},
+      {WithTake(live, Take::Attach), Event::RelayGaveUp, Decision::Transition, live},
+      {OnRelay(State::Live), Event::RelayGaveUp, Decision::Ignore, OnRelay(State::Live)},
+      // A stop from the relay stops the session.
+      {OnRelay(State::Live), Event::Stop, Decision::Transition, OnRelay(State::Stopped)},
+  };
+  for (const Row& row : rows) {
+    const LivePathStep step = DecidePathStep(row.from, row.event, ByRelay());
+    EXPECT_EQ(step.decision, row.decision)
+        << LivePathStateName(row.from.state) << " + " << LivePathEventName(row.event);
+    EXPECT_EQ(step.next, row.to) << LivePathStateName(row.from.state) << " + " << LivePathEventName(row.event) << " -> "
+                                 << LivePathStateName(step.next.state) << "/" << LivePathTakeName(step.next.take);
+  }
+  LivePathFacts seated = ByRelay();
+  seated.media_live = true;
+  EXPECT_EQ(DecidePathStep(OnRelay(State::Live), Event::RelayAttach, seated).decision, Decision::Keep)
+      << "seated on it already";
+  EXPECT_EQ(DecidePathStep(OnRelay(State::Live), Event::RelayMove, seated).next,
+            OnRelay(State::Connecting, Why::None, Take::Move))
+      << "a move goes to the next relay";
+  LivePathFacts not_armed = ByRelay();
+  not_armed.allowed = false;
+  EXPECT_EQ(DecidePathStep(idle, Event::RelayAttach, not_armed).decision, Decision::Ignore) << "not armed";
+}
+
+TEST(LiveSessionPathTest, ThePairsEventsAfterTheRelayCarriesAreIgnored) {
+  for (const LiveSessionPath& relay : {OnRelay(State::Live), OnRelay(State::Recovering, Why::SeatLost)}) {
+    for (const Event event : {Event::Connect, Event::Connected, Event::Failed, Event::NeverHeard, Event::Escalated,
+                              Event::Migrated, Event::LinkLost}) {
+      EXPECT_EQ(DecidePathStep(relay, event, Allowed()).decision, Decision::Ignore) << LivePathEventName(event);
+    }
+    EXPECT_EQ(DecidePathStep(relay, Event::Release, Allowed()).decision, Decision::Keep) << "the pair let go already";
+  }
+}
+
+TEST(LiveSessionPathTest, ThePairEndingHandsARunningTakeToTheRelay) {
+  // A group's failed direct leg waits for the owner's relay (LS009 change 1); a released pair leaves the take running.
+  const LiveSessionPath waiting = WithTake(At(State::Connecting), Take::Waiting);
+  EXPECT_EQ(DecidePathStep(waiting, Event::Failed, Allowed()).next,
+            OnRelay(State::Connecting, Why::None, Take::Waiting));
+  const LiveSessionPath moving = WithTake(At(State::Live), Take::Move);
+  EXPECT_EQ(DecidePathStep(moving, Event::Release, Allowed()).next, OnRelay(State::Connecting, Why::None, Take::Move));
+  EXPECT_EQ(DecidePathStep(At(State::Live), Event::Release, Allowed()).next, At(State::Idle))
+      << "no take: nothing runs";
+  // The pair starting while the relay's take waits: the take stays, as data beside it.
+  const LivePathStep started =
+      DecidePathStep(OnRelay(State::Connecting, Why::None, Take::Waiting), Event::Connect, Allowed());
+  EXPECT_EQ(started.next, WithTake(At(State::Connecting), Take::Waiting));
 }
 
 } // namespace

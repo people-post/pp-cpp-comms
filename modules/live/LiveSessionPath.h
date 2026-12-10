@@ -9,9 +9,11 @@ namespace pp::live {
 
 /**
  * How a session's bytes flow (live-sessions LS009, machine 2): one per session, owned by `LiveSession`, its transport
- * as data. It replaces the pair planner's phases (S5e step 5): Arming folds into Connecting; TX-only and Reconnecting
- * are one Recovering with its reason (LS009 change 3); Stopping becomes Stopped. The paths are its executors; they run
- * what a step decides and report back.
+ * as data. It replaces both planners' phases (S5e step 5): Arming folds into Connecting; TX-only and Reconnecting are
+ * one Recovering with its reason (LS009 change 3); Stopping becomes Stopped; the relay's WaitingAttach, Attaching and
+ * Migrating are a take (data), on Connecting(relay) or beside the pair that carries. The paths are its executors; they
+ * run what a step decides and report back. The bytes go one way at a time, and once the relay carries they never go
+ * back to the pair (V050).
  */
 struct LiveSessionPath {
   enum class State : uint8_t {
@@ -30,16 +32,34 @@ struct LiveSessionPath {
     None,
     /** The link's heartbeats were lost (the transport's reconnect window runs). */
     LinkLost,
-    /** We send and have heard nothing for the TX-only grace (a relayed route is built once). */
+    /** We send and have heard nothing: the pair's TX-only grace (a relayed route is built once), or the relay's
+       cut-off (V067 8: we hear nobody while the others hear each other). */
     NeverHeard,
+    /** The relay seat was lost (its re-takes run). */
+    SeatLost,
+  };
+  /** The relay seat being taken: on Connecting(relay), or beside the pair while it carries (make-before-break). */
+  enum class Take : uint8_t {
+    None,
+    /** The group's relay is not known yet: waiting for its owner's notice. */
+    Waiting,
+    /** Taking the seat on a known relay. */
+    Attach,
+    /** Moving the call onto the relay (from the pair, or to the group's next relay). */
+    Move,
   };
   State state = State::Idle;
   Why why = Why::None;
-  /** The transport the state is about (the pair today; the relay joins it in S5e step 5b). */
+  /** The transport the state is about. */
   LivePathKind transport = LivePathKind::None;
+  Take take = Take::None;
 
   bool Is(const State s) const { return state == s; }
   bool Recovering(const Why w) const { return state == State::Recovering && why == w; }
+  /** The state is about transport `kind`. */
+  bool On(const LivePathKind kind) const { return transport == kind; }
+  /** Connecting, Live or Recovering: something runs. */
+  bool Runs() const { return state == State::Connecting || state == State::Live || state == State::Recovering; }
   bool operator==(const LiveSessionPath&) const = default;
 };
 
@@ -63,13 +83,29 @@ enum class LivePathEvent : uint8_t {
   Release,
   /** The session's media stopped. */
   Stop,
+
+  // The relay's (reported `by` the relay seat):
+  /** The group's relay is not known yet: wait for its owner's notice. */
+  RelayWait,
+  /** Take the seat on a known relay. */
+  RelayAttach,
+  /** Move the call onto the relay (from the pair, or to the group's next relay). */
+  RelayMove,
+  /** The seat is taken and carries. */
+  Seated,
+  /** The seat was lost (its re-takes run). */
+  SeatLost,
+  /** The take is given up (the attach wait ran out). */
+  RelayGaveUp,
 };
 
 /** What the step reads beside the state. */
 struct LivePathFacts {
+  /** The executor the event is about: the pair's events, or the relay seat's. */
+  LivePathKind by = LivePathKind::Pair;
   /** The product lets this transport act (its Status arms it). */
   bool allowed = false;
-  /** Media runs for this session on this transport now. */
+  /** Media runs for this session on this transport now (the relay: seated, the engine running). */
   bool media_live = false;
   /** Whom to connect to is known. */
   bool peer_known = false;
@@ -94,6 +130,7 @@ LivePathStep DecidePathStep(const LiveSessionPath& now, LivePathEvent event, con
 
 const char* LivePathStateName(LiveSessionPath::State state);
 const char* LivePathWhyName(LiveSessionPath::Why why);
+const char* LivePathTakeName(LiveSessionPath::Take take);
 const char* LivePathEventName(LivePathEvent event);
 
 } // namespace pp::live

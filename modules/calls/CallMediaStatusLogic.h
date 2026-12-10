@@ -1,7 +1,6 @@
 #pragma once
 
 #include "live/LiveSessionPath.h"
-#include "live/LiveRelayPlanner.h"
 #include "calls/types/CallLifecycleTypes.h"
 
 #include <optional>
@@ -14,19 +13,36 @@ namespace pp::calls {
  * planner's progress shows as, and when a planner may arm. LiveCalls applies them.
  */
 
-/** The media Status a group (hop) planner phase shows as; nullopt: no change (idle / stopping). */
-inline std::optional<CallMediaStatus> MediaStatusForHopProgress(const LiveRelayPlannerPhase phase) {
-  switch (phase) {
-    case LiveRelayPlannerPhase::WaitingAttach:
-      return CallMediaStatus::HopWaiting;
-    case LiveRelayPlannerPhase::Attaching:
-      return CallMediaStatus::HopAttaching;
-    case LiveRelayPlannerPhase::Live:
+/** The media Status the session's path shows as for the relay (its take, its seat); nullopt: no change. */
+inline std::optional<CallMediaStatus> MediaStatusForHopProgress(const LiveSessionPath& path) {
+  // The relay's take, on Connecting(relay) or beside the pair that carries.
+  const auto take_status = [&path]() -> std::optional<CallMediaStatus> {
+    switch (path.take) {
+      case LiveSessionPath::Take::Waiting:
+        return CallMediaStatus::HopWaiting;
+      case LiveSessionPath::Take::Attach:
+        return CallMediaStatus::HopAttaching;
+      case LiveSessionPath::Take::Move:
+        return CallMediaStatus::Migrating;
+      case LiveSessionPath::Take::None:
+        return std::nullopt;
+    }
+    return std::nullopt;
+  };
+  if (!path.On(LivePathKind::RelaySeat)) {
+    return path.Runs() ? take_status() : std::nullopt;
+  }
+  switch (path.state) {
+    case LiveSessionPath::State::Connecting: {
+      const auto status = take_status();
+      return status ? status : std::optional<CallMediaStatus>(CallMediaStatus::HopAttaching);
+    }
+    case LiveSessionPath::State::Live:
       return CallMediaStatus::HopLive;
-    case LiveRelayPlannerPhase::Migrating:
-      return CallMediaStatus::Migrating;
-    case LiveRelayPlannerPhase::Idle:
-    case LiveRelayPlannerPhase::Stopping:
+    case LiveSessionPath::State::Recovering:
+      return CallMediaStatus::HopAttaching; // re-taking its seat (or cut off): the line reads "Reconnecting…"
+    case LiveSessionPath::State::Idle:
+    case LiveSessionPath::State::Stopped:
       return std::nullopt;
   }
   return std::nullopt;
