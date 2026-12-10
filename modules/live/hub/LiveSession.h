@@ -198,6 +198,11 @@ public:
   // --- The session's path (LS009 machine 2: how its bytes flow; S5e step 5) ----------------------------------------
   /** How the session's bytes flow now (the pair's transport; the relay's joins it in S5e step 5b). */
   const LiveSessionPath& Path() const { return path_; }
+  /**
+   * The path's epoch (LS009's epoch rule): bumped by each command that supersedes the path's earlier work (a pair
+   * connect, an abort: a stop and a release abort). Work issued under an older one is no longer current.
+   */
+  uint64_t PathEpoch() const { return path_epoch_; }
   /** One step of the path: the state moves as `DecidePathStep` says for `event` and `facts`; the step is returned. */
   LivePathStep StepPath(LivePathEvent event, const LivePathFacts& facts);
 

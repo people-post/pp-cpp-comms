@@ -45,6 +45,7 @@ inline std::optional<CallMediaStatus> MediaStatusForDirectProgress(const LiveSes
       return CallMediaStatus::Reconnecting;
     case LiveSessionPath::State::Live:
     case LiveSessionPath::State::Idle:
+    case LiveSessionPath::State::Stopped:
       return std::nullopt;
   }
   return std::nullopt;
@@ -57,8 +58,8 @@ inline std::optional<CallMediaStatus> MediaStatusForDirectProgress(const LiveSes
  */
 inline bool SoftMigrateMayArm(const CallMediaStatus status) {
   return status == CallMediaStatus::DirectLive || status == CallMediaStatus::DirectConnecting ||
-         status == CallMediaStatus::Reconnecting ||
-         status == CallMediaStatus::Deciding || status == CallMediaStatus::None;
+         status == CallMediaStatus::Reconnecting || status == CallMediaStatus::Deciding ||
+         status == CallMediaStatus::None;
 }
 
 /**

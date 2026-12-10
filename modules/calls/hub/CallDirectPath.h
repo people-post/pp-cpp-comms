@@ -199,9 +199,6 @@ public:
   /** True while an async Connect sequence is in flight (shutdown measurement). */
   bool IsConnectWorkerInflight() const { return pair_.InFlight(); }
 
-  /** True after PrepareForTeardown. */
-  bool IsStopping() const { return stopping_.load(std::memory_order_acquire); }
-
   /** Keep dial/circuit pointers valid when ConversationsHub rewires deps (the mobile listen sync). */
   void SetReachDeps(mesh::PeerReachPorts reach);
   /** Fire-and-forget bootstrap seed warm (CallStack::WarmBootstrapSeedSessions). */
@@ -423,7 +420,6 @@ private:
   std::shared_ptr<SeedParkState> seed_park_state_ = std::make_shared<SeedParkState>();
   /** Bumped by AbortConnectSequence; the StartDuplex send fn drops TX from an older generation. */
   std::atomic<uint64_t> connect_generation_{0};
-  std::atomic<bool> stopping_{false};
   OwnerOutbox<DirectPathEvent> outbox_;
   /** Steps waiting for a result from another thread (reach / upgrade / standby / migrate answers). */
   OwnerSteps steps_;
@@ -431,11 +427,13 @@ private:
    * The callback to hand an async API: it only reports its result (any thread); `step` runs with it
    * on the owner, as the path's next event.
    */
+  /** Work issued under `epoch` is still current: the path has not superseded it since (LS009's epoch rule). */
+  bool Current(uint64_t epoch) const { return epoch == session_.PathEpoch(); }
   template <typename T>
   std::function<void(T)> OnOwner(std::function<void(T)> step) {
     const uint64_t id = steps_.StoreFor<T>(std::move(step));
-    return [outbox = outbox_, id](T value) {
-      outbox.Emit(direct_event::StepReady{OwnerStepReady{id, std::make_shared<std::any>(std::move(value))}});
+    return [outbox = outbox_, id, epoch = session_.PathEpoch()](T value) {
+      outbox.Emit(direct_event::StepReady{OwnerStepReady{id, std::make_shared<std::any>(std::move(value))}, epoch});
     };
   }
   void OnPathChanged(const std::string& call_id, LiveLinkKind kind);

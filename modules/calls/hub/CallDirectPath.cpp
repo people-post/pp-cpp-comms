@@ -318,7 +318,6 @@ void CallDirectPath::SetSeatPorts(CallDirectSeatPorts ports) {
 LivePathFacts CallDirectPath::PathFacts(const std::string& call_id, const std::string& peer_identity) {
   LivePathFacts facts;
   facts.allowed = !arming_.IsBound() || (arming_.direct_ops_allowed && arming_.direct_ops_allowed());
-  facts.stopping = stopping_.load(std::memory_order_acquire);
   facts.peer_known = !peer_identity.empty();
   facts.media_live = !call_id.empty() && engine_->Runs() && (DirectMediaReady() || MediaConnected(call_id));
   return facts;
@@ -332,7 +331,7 @@ void CallDirectPath::OnPathChanged(const LiveSessionPath& prev, const LivePathEv
   if (now.Is(LiveSessionPath::State::Connecting) || now.Is(LiveSessionPath::State::Live) ||
       now.Recovering(LiveSessionPath::Why::NeverHeard)) {
     ArmDirectHealthTimer();
-  } else if (now.Is(LiveSessionPath::State::Idle)) {
+  } else if (now.Is(LiveSessionPath::State::Idle) || now.Is(LiveSessionPath::State::Stopped)) {
     CancelDirectHealthTimer();
   }
 }
@@ -453,7 +452,9 @@ void CallDirectPath::Handle(DirectPathEvent& event) {
         } else if constexpr (std::is_same_v<E, LivePairPathEvent>) {
           HandlePathEvent(e);
         } else if constexpr (std::is_same_v<E, direct_event::RecoveryGraceOver>) {
-          FailUnlessDirectRecovered(e.call_id, e.error, /*grace_used=*/true);
+          if (Current(e.epoch)) {
+            FailUnlessDirectRecovered(e.call_id, e.error, /*grace_used=*/true);
+          }
         } else if constexpr (std::is_same_v<E, direct_event::BundleConnected>) {
           log().info << e.label << " connected call_id=" << e.call_id;
           CommitDirectConnected(e.call_id);
@@ -466,7 +467,9 @@ void CallDirectPath::Handle(DirectPathEvent& event) {
         } else if constexpr (std::is_same_v<E, direct_event::PathChanged>) {
           OnPathChanged(e.call_id, e.kind);
         } else if constexpr (std::is_same_v<E, direct_event::EscalateRestart>) {
-          RestartAfterEscalate(e.call_id, e.peer);
+          if (Current(e.epoch)) {
+            RestartAfterEscalate(e.call_id, e.peer);
+          }
         } else if constexpr (std::is_same_v<E, direct_event::StartOfferer>) {
           RunOffererStart(e.call_id, e.peer);
         } else if constexpr (std::is_same_v<E, direct_event::RebindInboundStream>) {
@@ -474,7 +477,11 @@ void CallDirectPath::Handle(DirectPathEvent& event) {
         } else if constexpr (std::is_same_v<E, direct_event::ForConnect>) {
           pair_.Handle(e.event);
         } else if constexpr (std::is_same_v<E, direct_event::StepReady>) {
-          steps_.Run(e.step.id, e.step.value.get());
+          if (Current(e.epoch)) {
+            steps_.Run(e.step.id, e.step.value.get());
+          } else {
+            steps_.Drop(e.step.id); // issued under work the path has superseded since
+          }
         } else {
           static_assert(!sizeof(E), "handle every DirectPathEvent");
         }
@@ -533,7 +540,7 @@ void CallDirectPath::ArmReserveRenewal() {
 }
 
 void CallDirectPath::OnReserveRenewFire() {
-  if (stopping_.load(std::memory_order_acquire) || !media_session_) {
+  if (!media_session_) {
     CancelReserveRenewal();
     return;
   }
@@ -580,8 +587,7 @@ void CallDirectPath::CancelDirectUpgrade() {
 
 void CallDirectPath::OnDirectUpgradeFire() {
   const std::string call_id = pair_.UpgradeArmed() ? call_id_ : std::string{};
-  if (stopping_.load(std::memory_order_acquire) || call_id.empty() || !(media_session_ && call_id == call_id_) ||
-      !session_.Path().Is(LiveSessionPath::State::Live) || MediaPathKind() != "circuit") {
+  if (call_id.empty() || !session_.Path().Is(LiveSessionPath::State::Live) || MediaPathKind() != "circuit") {
     CancelDirectUpgrade();
     return;
   }
@@ -591,7 +597,7 @@ void CallDirectPath::OnDirectUpgradeFire() {
   reach_.UpgradeToDirect(
       peer_id,
       OnOwner<mesh::PeerReachCoordinator::UpgradeRoe>([this, call_id](mesh::PeerReachCoordinator::UpgradeRoe result) {
-        if (!(pair_.UpgradeArmed() && call_id == call_id_)) {
+        if (!pair_.UpgradeArmed()) {
           return;
         }
         if (result) {
@@ -630,8 +636,7 @@ void CallDirectPath::CancelRelayStandby() {
 
 void CallDirectPath::OnRelayStandbyFire() {
   const std::string call_id = pair_.StandbyArmed() ? call_id_ : std::string{};
-  const bool still_wanted = !stopping_.load(std::memory_order_acquire) && !call_id.empty() && media_session_ &&
-                            call_id == call_id_ && session_.Path().Is(LiveSessionPath::State::Live) &&
+  const bool still_wanted = !call_id.empty() && session_.Path().Is(LiveSessionPath::State::Live) &&
                             MediaPathKind() != "circuit" && PathPolicyFor(call_id).want_relay_standby;
   if (!still_wanted) {
     CancelRelayStandby();
@@ -695,7 +700,7 @@ void CallDirectPath::ApplyPathPolicyToTransport(const std::string& call_id) {
 // --- k6: the pair's path policy changed (a mobility class flipped mid-call) ----------------------
 
 void CallDirectPath::OnPathPolicyChanged(const std::string& call_id) {
-  if (stopping_.load(std::memory_order_acquire) || call_id.empty() || !(media_session_ && call_id == call_id_)) {
+  if (call_id.empty() || !(media_session_ && call_id == call_id_)) {
     return;
   }
   const LivePathPolicy policy = PathPolicyFor(call_id);
@@ -717,7 +722,7 @@ void CallDirectPath::OnPathPolicyChanged(const std::string& call_id) {
 
 void CallDirectPath::OnLocalNetworkChanged() {
   const std::string call_id = media_session_ ? call_id_ : std::string{};
-  if (stopping_.load(std::memory_order_acquire) || call_id.empty()) {
+  if (call_id.empty()) {
     return;
   }
   switch (DecideOnNetworkChange(session_.Path(), MediaPathKind() == "circuit", session_offerer_)) {
@@ -752,7 +757,7 @@ void CallDirectPath::CancelReanchor() {
 }
 
 void CallDirectPath::Reanchor(const std::string& call_id) {
-  if (stopping_.load() || !engine_->Runs() || !session_.Path().Recovering(LiveSessionPath::Why::LinkLost)) {
+  if (!engine_->Runs() || !session_.Path().Recovering(LiveSessionPath::Why::LinkLost)) {
     return;
   }
   const std::string peer_id = CallPeerMeshId();
@@ -816,7 +821,7 @@ void CallDirectPath::CancelEscalateReach() {
 }
 
 void CallDirectPath::OnDirectHealthTimerFire() {
-  if (session_.Path().Is(LiveSessionPath::State::Idle)) {
+  if (session_.Path().Is(LiveSessionPath::State::Idle) || session_.Path().Is(LiveSessionPath::State::Stopped)) {
     CancelDirectHealthTimer();
     return;
   }
@@ -955,7 +960,7 @@ void CallDirectPath::MaybeEscalateTxOnlyDirect() {
   LiveTxOnlyEscalationInput in;
   in.already_done = pair_.TxOnlyEscalated();
   in.relay_attached = HopAttachedFor(call_id_);
-  in.stopping = stopping_.load();
+  in.stopping = session_.Path().Is(LiveSessionPath::State::Stopped);
   // Bound-link truth: never "escalate via circuit" when media already rides a relay carrier.
   in.media_path_kind = MediaPathKind();
   in.has_circuit_reach = reach_.HasCircuitReach();
@@ -995,7 +1000,7 @@ void CallDirectPath::EscalateTxOnlyViaCircuit(const std::string& call_id, const 
       OnOwner<mesh::PeerReachCoordinator::ReachRoe>(
           [this, call_id, peer](mesh::PeerReachCoordinator::ReachRoe reached) {
             escalate_reach_id_ = 0;
-            if (stopping_.load() || !engine_->Runs() || !session_.Path().Recovering(LiveSessionPath::Why::NeverHeard)) {
+            if (!engine_->Runs() || !session_.Path().Recovering(LiveSessionPath::Why::NeverHeard)) {
               return;
             }
             if (!reached) {
@@ -1005,7 +1010,7 @@ void CallDirectPath::EscalateTxOnlyViaCircuit(const std::string& call_id, const 
               return;
             }
             direct_.MigrateTo(LiveLinkKind::Relayed, OnOwner<Roe<void>>([this, call_id, peer](Roe<void> moved) {
-                                if (stopping_.load() || !engine_->Runs()) {
+                                if (!engine_->Runs()) {
                                   return;
                                 }
                                 if (moved) {
@@ -1030,11 +1035,11 @@ void CallDirectPath::EscalateBreakBeforeMake(const std::string& call_id, const s
   AbortConnectSequence();
   force_circuit_ensure_ = true; // consumed by the next reach (BuildReachRequest)
   direct_.Detach(call_id_);
-  outbox_.Emit(direct_event::EscalateRestart{call_id, peer});
+  outbox_.Emit(direct_event::EscalateRestart{call_id, peer, session_.PathEpoch()});
 }
 
 void CallDirectPath::RestartAfterEscalate(const std::string& call_id, const std::string& peer) {
-  if (stopping_.load() || !engine_->Runs()) {
+  if (!engine_->Runs()) {
     return;
   }
   log().info << "TX-only escalate BeginSession role=" << (session_offerer_ ? "offerer" : "answerer")
@@ -1052,12 +1057,6 @@ void CallDirectPath::AbortConnectSequence() {
 
 void CallDirectPath::FailUnlessDirectRecovered(const std::string& call_id, const std::string& err,
                                                const bool grace_used) {
-  if (stopping_.load()) {
-    return;
-  }
-  if (grace_used && !(media_session_ && call_id == call_id_)) {
-    return; // the session moved on during the grace (stopped / another call)
-  }
   const LivePairSessionPhase phase = direct_.Phase();
   LiveConnectFailureFacts facts;
   facts.direct_media_ready = DirectMediaReady();
@@ -1071,7 +1070,7 @@ void CallDirectPath::FailUnlessDirectRecovered(const std::string& call_id, const
       return;
     case LiveConnectFailureDecision::WaitForHello:
       log().info << "connect attempt failed while the peer's hello is in progress — grace call_id=" << call_id;
-      (void)outbox_.After(kInboundRecoveryGrace, direct_event::RecoveryGraceOver{call_id, err});
+      (void)outbox_.After(kInboundRecoveryGrace, direct_event::RecoveryGraceOver{call_id, err, session_.PathEpoch()});
       return;
     case LiveConnectFailureDecision::Fail:
       break;
@@ -1634,7 +1633,6 @@ void CallDirectPath::PrepareForTeardown(int /*timeout_ms*/) {
   arming_ = {};
   seat_ = {};
   receive_->remote_stream.store(0, std::memory_order_release);
-  stopping_.store(true, std::memory_order_release);
   reach_.AbortCircuitAttempts();
   Step(LivePathEvent::Stop, media_session_ ? call_id_ : std::string{}, media_peer_identity_);
   AbortConnectSequence();

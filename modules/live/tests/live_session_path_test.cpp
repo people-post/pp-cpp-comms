@@ -43,6 +43,7 @@ TEST(LiveSessionPathTest, EveryStateAgainstEveryEvent) {
   const LiveSessionPath live = At(State::Live);
   const LiveSessionPath link_lost = At(State::Recovering, Why::LinkLost);
   const LiveSessionPath never_heard = At(State::Recovering, Why::NeverHeard);
+  const LiveSessionPath stopped = At(State::Stopped);
   const std::vector<Row> rows = {
       // Connect: a connect starts (or starts again) unless media for it runs already (facts below).
       {idle, Event::Connect, Decision::Transition, connecting},
@@ -86,17 +87,27 @@ TEST(LiveSessionPathTest, EveryStateAgainstEveryEvent) {
       {live, Event::LinkLost, Decision::Transition, link_lost},
       {link_lost, Event::LinkLost, Decision::Ignore, link_lost},
       {never_heard, Event::LinkLost, Decision::Transition, link_lost},
-      // Release and Stop: nothing runs here.
+      // Release: nothing runs here. Stop: stopped until a new connect.
       {idle, Event::Release, Decision::Keep, idle},
       {connecting, Event::Release, Decision::Transition, idle},
       {live, Event::Release, Decision::Transition, idle},
       {link_lost, Event::Release, Decision::Transition, idle},
       {never_heard, Event::Release, Decision::Transition, idle},
-      {idle, Event::Stop, Decision::Keep, idle},
-      {connecting, Event::Stop, Decision::Transition, idle},
-      {live, Event::Stop, Decision::Transition, idle},
-      {link_lost, Event::Stop, Decision::Transition, idle},
-      {never_heard, Event::Stop, Decision::Transition, idle},
+      {idle, Event::Stop, Decision::Transition, stopped},
+      {connecting, Event::Stop, Decision::Transition, stopped},
+      {live, Event::Stop, Decision::Transition, stopped},
+      {link_lost, Event::Stop, Decision::Transition, stopped},
+      {never_heard, Event::Stop, Decision::Transition, stopped},
+      // Stopped: only a connect starts it again; late completions find it stopped.
+      {stopped, Event::Connect, Decision::Transition, connecting},
+      {stopped, Event::Connected, Decision::Ignore, stopped},
+      {stopped, Event::Failed, Decision::Ignore, stopped},
+      {stopped, Event::NeverHeard, Decision::Ignore, stopped},
+      {stopped, Event::Escalated, Decision::Ignore, stopped},
+      {stopped, Event::Migrated, Decision::Ignore, stopped},
+      {stopped, Event::LinkLost, Decision::Ignore, stopped},
+      {stopped, Event::Release, Decision::Keep, stopped},
+      {stopped, Event::Stop, Decision::Keep, stopped},
   };
   for (const Row& row : rows) {
     const LivePathStep step = DecidePathStep(row.from, row.event, Allowed());
@@ -131,17 +142,6 @@ TEST(LiveSessionPathTest, ASuccessTheProductDoesNotArmIsOnlyKeptOnALivePath) {
   facts.allowed = false;
   EXPECT_EQ(DecidePathStep(At(State::Connecting), Event::Connected, facts).decision, Decision::Ignore);
   EXPECT_EQ(DecidePathStep(At(State::Live), Event::Connected, facts).decision, Decision::Keep);
-}
-
-TEST(LiveSessionPathTest, WhileStoppingOnlyAStopOrAReleaseApplies) {
-  LivePathFacts facts = Allowed();
-  facts.stopping = true;
-  for (const Event event : {Event::Connect, Event::Connected, Event::Failed, Event::NeverHeard, Event::Escalated,
-                            Event::Migrated, Event::LinkLost}) {
-    EXPECT_EQ(DecidePathStep(At(State::Live), event, facts).decision, Decision::Ignore) << LivePathEventName(event);
-  }
-  EXPECT_EQ(DecidePathStep(At(State::Live), Event::Stop, facts).decision, Decision::Transition);
-  EXPECT_EQ(DecidePathStep(At(State::Live), Event::Release, facts).decision, Decision::Transition);
 }
 
 } // namespace

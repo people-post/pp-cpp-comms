@@ -172,6 +172,7 @@ struct ReserveRenewTick {};
 struct RecoveryGraceOver {
   std::string call_id;
   std::string error;
+  uint64_t epoch = 0; // the path's epoch it was issued under
 };
 /** A bundle connected (transport I/O). */
 struct BundleConnected {
@@ -201,6 +202,7 @@ struct PathChanged {
 struct EscalateRestart {
   std::string call_id;
   std::string peer;
+  uint64_t epoch = 0; // the path's epoch it was issued under
 };
 /** Start the offerer side of `call_id` (after the arming that scheduled it). */
 struct StartOfferer {
@@ -218,6 +220,7 @@ struct ForConnect {
 /** A stored step's result arrived (a reach / upgrade / standby / migrate answer). */
 struct StepReady {
   OwnerStepReady step;
+  uint64_t epoch = 0; // the path's epoch the step was stored under
 };
 
 } // namespace direct_event

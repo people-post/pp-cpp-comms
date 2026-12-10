@@ -26,16 +26,12 @@ LivePathStep To(const LiveSessionPath& now, const State state, const Why why = W
 } // namespace
 
 LivePathStep DecidePathStep(const LiveSessionPath& now, const LivePathEvent event, const LivePathFacts& facts) {
-  if (facts.stopping && event != LivePathEvent::Stop && event != LivePathEvent::Release) {
-    return Ignore(now);
-  }
   switch (event) {
     case LivePathEvent::Connect: {
       if (!facts.allowed) {
         return Ignore(now);
       }
-      if (facts.media_live &&
-          (now.Is(State::Live) || now.Is(State::Connecting) || now.Recovering(Why::NeverHeard))) {
+      if (facts.media_live && (now.Is(State::Live) || now.Is(State::Connecting) || now.Recovering(Why::NeverHeard))) {
         return Keep(now); // already carrying (or connecting) this session's media
       }
       if (!facts.peer_known) {
@@ -46,7 +42,7 @@ LivePathStep DecidePathStep(const LiveSessionPath& now, const LivePathEvent even
       return step;
     }
     case LivePathEvent::Connected:
-      if (now.Is(State::Idle)) {
+      if (now.Is(State::Idle) || now.Is(State::Stopped)) {
         return Ignore(now); // a late success after a stop or a failure
       }
       if (!facts.allowed && !now.Is(State::Live)) {
@@ -54,7 +50,7 @@ LivePathStep DecidePathStep(const LiveSessionPath& now, const LivePathEvent even
       }
       return now.Is(State::Live) ? Keep(now) : To(now, State::Live);
     case LivePathEvent::Failed:
-      return now.Is(State::Idle) ? Ignore(now) : To(now, State::Idle);
+      return now.Is(State::Idle) || now.Is(State::Stopped) ? Ignore(now) : To(now, State::Idle);
     case LivePathEvent::NeverHeard:
       return now.Is(State::Live) ? To(now, State::Recovering, Why::NeverHeard) : Ignore(now);
     case LivePathEvent::Escalated:
@@ -68,10 +64,11 @@ LivePathStep DecidePathStep(const LiveSessionPath& now, const LivePathEvent even
       return now.Is(State::Recovering) ? To(now, State::Live) : Ignore(now);
     case LivePathEvent::LinkLost:
       return now.Is(State::Live) || now.Recovering(Why::NeverHeard) ? To(now, State::Recovering, Why::LinkLost)
-                                                                     : Ignore(now);
+                                                                    : Ignore(now);
     case LivePathEvent::Release:
+      return now.Is(State::Idle) || now.Is(State::Stopped) ? Keep(now) : To(now, State::Idle);
     case LivePathEvent::Stop:
-      return now.Is(State::Idle) ? Keep(now) : To(now, State::Idle);
+      return now.Is(State::Stopped) ? Keep(now) : To(now, State::Stopped);
   }
   return Ignore(now);
 }
@@ -86,6 +83,8 @@ const char* LivePathStateName(const LiveSessionPath::State state) {
       return "Live";
     case State::Recovering:
       return "Recovering";
+    case State::Stopped:
+      return "Stopped";
   }
   return "?";
 }

@@ -949,7 +949,7 @@ TEST_F(CallDirectPathTest, CircuitHopMissStopsMediaOnConnectFailed) {
   EXPECT_EQ(host_->connect_failed_reports, 1) << "err=" << host_->last_error;
   EXPECT_TRUE(host_->last_failure.has_value()) << "the call's end record";
   EXPECT_FALSE(media_->IsActive()) << "ConnectFailed must StopMeshMedia (no zombie TX)";
-  EXPECT_TRUE(bridge_->Path().Is(LiveSessionPath::State::Idle));
+  EXPECT_TRUE(bridge_->Path().Is(LiveSessionPath::State::Stopped)) << "its media stopped on the failure";
   OnCallsOwner([&] { bridge_->PrepareForTeardown(0); });
 }
 

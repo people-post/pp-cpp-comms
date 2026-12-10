@@ -10,12 +10,12 @@ namespace pp::live {
 /**
  * How a session's bytes flow (live-sessions LS009, machine 2): one per session, owned by `LiveSession`, its transport
  * as data. It replaces the pair planner's phases (S5e step 5): Arming folds into Connecting; TX-only and Reconnecting
- * are one Recovering with its reason (LS009 change 3). The paths are its executors; they run what a step decides and
- * report back.
+ * are one Recovering with its reason (LS009 change 3); Stopping becomes Stopped. The paths are its executors; they run
+ * what a step decides and report back.
  */
 struct LiveSessionPath {
   enum class State : uint8_t {
-    /** Nothing runs (not started, released to another path, or stopped and ready to start again). */
+    /** Nothing runs (not started, released to another path, or failed). */
     Idle,
     /** A connect runs (the pair's sequence; an escalation onto another link). */
     Connecting,
@@ -23,6 +23,8 @@ struct LiveSessionPath {
     Live,
     /** Media stopped flowing while the session lasts: `why` says what was lost. */
     Recovering,
+    /** The session's media was stopped (a stop, or its owner's teardown): only a new connect starts it again. */
+    Stopped,
   };
   enum class Why : uint8_t {
     None,
@@ -71,8 +73,6 @@ struct LivePathFacts {
   bool media_live = false;
   /** Whom to connect to is known. */
   bool peer_known = false;
-  /** The session is being torn down: only a stop or a release still applies. */
-  bool stopping = false;
 };
 
 enum class LivePathDecision : uint8_t {
