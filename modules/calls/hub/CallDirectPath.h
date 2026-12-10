@@ -400,8 +400,6 @@ private:
   bool peer_ended_ = false;
 
   std::string media_peer_identity_;
-  /** This path's media session runs (BeginSession .. stop). */
-  bool media_session_ = false;
   /** Inbound hello PeerId while stream_id deferred (non-contact / pre-Accept). */
   std::string inbound_deferred_peer_id_;
   /**

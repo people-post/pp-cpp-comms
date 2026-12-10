@@ -164,7 +164,7 @@ void CallDirectPath::OnPathLost(const std::string& call_id) {
 }
 
 void CallDirectPath::OnPeerEnded(const std::string& call_id) {
-  if (!ForThisCall(call_id, "PeerEnded") || !media_session_) {
+  if (!ForThisCall(call_id, "PeerEnded") || !PairPath().Runs()) {
     return;
   }
   // K014: the peer hung up. Its call_leave (control lane) ends the call; until then nothing here
@@ -559,7 +559,7 @@ void CallDirectPath::ArmReserveRenewal() {
 }
 
 void CallDirectPath::OnReserveRenewFire() {
-  if (!media_session_) {
+  if (!PairPath().Runs()) {
     CancelReserveRenewal();
     return;
   }
@@ -719,7 +719,7 @@ void CallDirectPath::ApplyPathPolicyToTransport(const std::string& call_id) {
 // --- k6: the pair's path policy changed (a mobility class flipped mid-call) ----------------------
 
 void CallDirectPath::OnPathPolicyChanged(const std::string& call_id) {
-  if (call_id.empty() || !(media_session_ && call_id == call_id_)) {
+  if (call_id != call_id_ || !PairPath().Runs()) {
     return;
   }
   const LivePathPolicy policy = PathPolicyFor(call_id);
@@ -740,10 +740,10 @@ void CallDirectPath::OnPathPolicyChanged(const std::string& call_id) {
 // --- k5: the device's network changed -----------------------------------------------------------
 
 void CallDirectPath::OnLocalNetworkChanged() {
-  const std::string call_id = media_session_ ? call_id_ : std::string{};
-  if (call_id.empty()) {
+  if (!PairPath().Runs()) {
     return;
   }
+  const std::string& call_id = call_id_;
   switch (DecideOnNetworkChange(PairPath(), MediaPathKind() == "circuit", session_offerer_)) {
     case NetworkChangeAction::Reanchor:
       log().info << "network changed: re-anchoring after the links settle call_id=" << call_id;
@@ -984,7 +984,7 @@ void CallDirectPath::MaybeEscalateTxOnlyDirect() {
   in.has_circuit_reach = reach_.HasCircuitReach();
   in.direct_active = direct_.IsActive();
   in.active_session_id = call_id;
-  in.media_session_id = media_session_ ? call_id_ : std::string{};
+  in.media_session_id = PairPath().Runs() ? call_id_ : std::string{};
   in.rx_audio_frames = snap.rx_audio_frames;
   in.tx_audio_frames = snap.tx_audio_frames;
   in.direct_connected_at_ms = direct_connected_at_ms_;
@@ -1142,8 +1142,8 @@ void CallDirectPath::StopFailedMedia(const std::string& call_id, const bool stop
 }
 
 void CallDirectPath::OnPeerGaveUpReaching(const std::string& call_id) {
-  if (call_id.empty() || !(media_session_ && call_id == call_id_) || session_offerer_ ||
-      media_failure_ != MediaFailure::None || !pair_.InFlight()) {
+  if (call_id != call_id_ || !PairPath().Runs() || session_offerer_ || media_failure_ != MediaFailure::None ||
+      !pair_.InFlight()) {
     log().info << "peer gave up reaching us; not waiting for it call_id=" << call_id;
     return;
   }
@@ -1288,11 +1288,7 @@ Roe<void> CallDirectPath::BeginSession(const std::string& call_id, const std::st
 
 void CallDirectPath::ResetDirectSessionState(const std::string& call_id, const std::string& peer_identity,
                                              bool offerer) {
-  if (!(media_session_ && call_id == call_id_)) {
-    pair_.ResetTxOnly();
-  }
   reports_.Emit(direct_report::MediaAttempted{call_id});
-  media_session_ = true;
   media_peer_identity_ = peer_identity;
   session_offerer_ = offerer;
   direct_connected_at_ms_ = 0;
@@ -1452,6 +1448,7 @@ void CallDirectPath::RunOffererStart(const std::string& call_id, const std::stri
     return;
   }
   log().info << "StartMediaAsOfferer call_id=" << call_id << " peer=" << peer_identity;
+  pair_.ResetTxOnly(); // a fresh start (an escalation's restart keeps its "escalated once")
   if (auto started = StartMediaAsOfferer(call_id, peer_identity); !started) {
     log().warning << "StartMediaAsOfferer failed: " << started.error().message;
     SurfaceConnectFailed(call_id, started.error().message, /*stop_media=*/true);
@@ -1496,6 +1493,7 @@ void CallDirectPath::RunAnswererStart(const std::string& call_id, const std::str
     return;
   }
   log().info << "ScheduleStartMediaAsAnswerer BeginSession StartDuplex call_id=" << call_id;
+  pair_.ResetTxOnly(); // a fresh start (an escalation's restart keeps its "escalated once")
   if (auto started = StartMediaAsAnswerer(call_id, peer_identity); !started) {
     log().warning << "StartMediaAsAnswerer failed: " << started.error().message;
     SurfaceConnectFailed(call_id, started.error().message, /*stop_media=*/true);
@@ -1531,7 +1529,6 @@ void CallDirectPath::StopMeshMedia(const std::string& call_id) {
     direct_.Detach(call_id_); // the call stays open (a failed connect, a restart): a lost path to the peer
   }
   media_peer_identity_.clear();
-  media_session_ = false;
   reach_kind_ = mesh::PeerLinkKind::Unknown;
   force_circuit_ensure_ = false;
   session_offerer_ = false;
@@ -1600,7 +1597,7 @@ void CallDirectPath::ReleaseDirectTransport(const LiveMediaClaim::Token& token) 
 
 void CallDirectPath::ReleaseDirectTransportBody() {
   // SoftMigrate: drop 1:1 transport; keep MediaEngine capture feeding media_relay.
-  Step(LivePathEvent::Release, media_session_ ? call_id_ : std::string{}, media_peer_identity_);
+  Step(LivePathEvent::Release, call_id_, media_peer_identity_);
   AbortConnectSequence();
   CancelDirectHealthTimer();
   const std::string peer = media_peer_identity_;
@@ -1664,7 +1661,8 @@ void CallDirectPath::PrepareForTeardown(int /*timeout_ms*/) {
   seat_ = {};
   receive_->remote_stream.store(0, std::memory_order_release);
   reach_.AbortCircuitAttempts();
-  Step(LivePathEvent::Stop, media_session_ ? call_id_ : std::string{}, media_peer_identity_);
+  const bool ran = PairPath().Runs() || engine_->RunsOn(LivePathKind::Pair); // this path ran the call's media
+  Step(LivePathEvent::Stop, call_id_, media_peer_identity_);
   AbortConnectSequence();
   pair_.Shutdown();
   CancelDirectHealthTimer();
@@ -1674,14 +1672,12 @@ void CallDirectPath::PrepareForTeardown(int /*timeout_ms*/) {
   CancelEscalateReach();
   CancelReanchor();
   const std::string peer = media_peer_identity_;
-  const std::string call_id = media_session_ ? call_id_ : std::string{};
   reach_.ReleasePeer(peer);
   direct_.Detach(call_id_);
   media_peer_identity_.clear();
-  media_session_ = false;
   ClearMediaFailure();
 
-  if (!call_id.empty() && engine_->Runs()) {
+  if (ran && engine_->Runs()) {
     StopOwnEngine("1:1 stop");
   }
 }
