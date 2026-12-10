@@ -572,6 +572,22 @@ accessors move to the ended call's record (change 1), the key-pending status goe
 as `Reconnecting` (change 3, as the screen shows it today), a 1:1 peer can read `quiet` (change 6). During a relay take
 the Status shows `Migrating`, as today. `quiet` stays a boolean, read from the participant's state.
 
+#### With traffic classes
+
+[pp-specs programs/traffic-classes](https://github.com/people-post/pp-specs/pull/28) (one scheduler per device, classes
+on every request; proposed 2026-12-10) touches this design in three places, none of which changes a step here:
+
+- **The executors carry tracks, not audio and video.** The pair and relay executors move a session's tracks without
+  special-casing their kinds, so the traffic classes' interactive data track (its TC009) is one more track kind: no
+  new path state, its gap requests and the relay's repair cache are the track's own.
+- **Recovering (`LinkLost`) stays the transport's signal.** The path set's heartbeats decide that a link is lost; a
+  congestion controller's estimate budgets the path and never judges it. Per-stream ordering (its TC004) makes the
+  signal trustworthy: today a lost file fragment can hold heartbeats back long enough to look like a lost link.
+- **The adaptation consumes the scheduler's budget** once the per-path budgets ship (its TC006, phase 2), in place of
+  its own estimate from the jitter buffer: one controller per bitrate. A follow-up after S5e.
+
+`call_group_relay` (change 5), like all call signalling, is Control.
+
 #### What this does not do
 
 - **It does not make calls' path classes small.** What they decide stays calls': V050, V054, V029, V062, the words.

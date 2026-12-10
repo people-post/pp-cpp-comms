@@ -392,7 +392,8 @@ The steps:
       claim's attach ticket, the inbound gate and the held move (the group relay's version does their work), and
       TX-only and Reconnecting as states (Recovering with `NeverHeard` and `LinkLost`, change 3). The pair's recovery
       acts (upgrade, standby, re-anchor, the `NeverHeard` escalation) are the pair executor's, run on the path's
-      actions. This is the largest step; it may land as several PRs, each leaving the code consistent, and the traces
+      actions. The executors carry a session's tracks without special-casing audio and video, so a later track kind
+      (traffic classes' interactive data) needs no new path state. This is the largest step; it may land as several PRs, each leaving the code consistent, and the traces
       are re-recorded where reports change.
 - [ ] **6. The participant, on both paths** (DESIGN § The machines, 3; change 6). `LiveParticipant`'s one enum
       (Admitted, Heard, Quiet, Gone, Left) in place of `in_session_` and the clock's bools; the admission number
