@@ -1,12 +1,16 @@
 #include "core/people/PeerSigningKeyStore.h"
 #include "core/people/CardKeys.h"
 #include "messaging/hub/AmpChatHistoryTransport.h"
+#include "messaging/attachments/AmpChatBlobTransport.h"
+#include "messaging/hub/PeerTransports.h"
 
 #include "core/crypto/CryptoConstants.h"
 #include "core/crypto/CryptoUtil.h"
 #include "delivery/E2eRelayPayloadCodec.h"
 #include "conversation/testing/InMemoryConversationStore.h"
 #include "mesh/testing/mesh_test_harness.h"
+#include "delivery/PeerPort.h"
+#include "delivery/testing/PumpInBackground.h"
 #include "core/people/IdentityStore.h"
 
 #include "common/Utilities.h"
@@ -124,13 +128,12 @@ protected:
     ASSERT_TRUE(static_cast<bool>(created));
     mesh_ = std::move(*created);
 
+    ports_a_ = delivery::AmpPeerPorts(*mesh_->runtime_a);
+    ports_b_ = delivery::AmpPeerPorts(*mesh_->runtime_b);
     responder_history_ = std::make_unique<AmpChatHistoryTransport>(
-        mesh_->chat_b(), [this] { mesh_->PumpBoth(); }, *data_->store, *data_->identity, *data_->psk_store,
-        keys_resolver_, AmpChatHistoryTransport::WorkerPost{}, mesh_->MakePostIoB(), mesh_->MakePostAfterB());
-    client_history_ = std::make_unique<AmpChatHistoryTransport>(
-        mesh_->chat_a(), [this] { mesh_->PumpBoth(); }, *data_->store, *data_->identity, *data_->psk_store,
-        keys_resolver_, AmpChatHistoryTransport::WorkerPost{}, mesh_->MakePostIoA(), mesh_->MakePostAfterA());
-    client_history_->SetLocalPeerIdForTest(mesh_->peer_id_a);
+        ports_b_->Port(kChatHistoryProtocolId, AmpChatHistoryTransport::OpenPolicy()), *data_->store, *data_->identity,
+        *data_->psk_store, keys_resolver_);
+    client_history_ = MakeClient({});
     PeerSigningKeyRecord key;
     key.signing_public_key_b64 =
         TypedKeyB64(pp::crypto::BlobKind::kSignaturePublicKey, data_->identity->Get()->account_signing_public_key_b64)
@@ -138,7 +141,8 @@ protected:
     key.source = "test";
     keys_.Put("account", data_->identity->Get()->account_id, key);
 
-    ASSERT_TRUE(static_cast<bool>(mesh_->chat_a().RegisterEndpoint(data_->identity->Get()->account_id, mesh_->ma_b)));
+    // A port opens by PeerId: the responder's account names its device (B), whose address is booked under its PeerId.
+    ASSERT_TRUE(static_cast<bool>(mesh_->runtime_a->RegisterEndpoint(mesh_->peer_id_b, mesh_->ma_b)));
 
     responder_history_->Start();
     client_history_->Start();
@@ -149,14 +153,33 @@ protected:
     responder_history_->Stop();
     client_history_.reset();
     responder_history_.reset();
+    ports_a_.reset();
+    ports_b_.reset();
     mesh_.reset();
     data_.reset();
+  }
+
+  /** A's client, opening to B for the responder's account (its one device). */
+  std::unique_ptr<AmpChatHistoryTransport> MakeClient(AmpChatHistoryTransport::WorkerPost worker) {
+    auto client = std::make_unique<AmpChatHistoryTransport>(
+        ports_a_->Port(kChatHistoryProtocolId, AmpChatHistoryTransport::OpenPolicy()), *data_->store, *data_->identity,
+        *data_->psk_store, keys_resolver_, std::move(worker));
+    client->SetLocalPeerIdForTest(mesh_->peer_id_a);
+    delivery::PeerTargets targets;
+    targets.peer_ids_of = [this](const std::string& key) {
+      return key == data_->identity->Get()->account_id ? std::vector<std::string>{mesh_->peer_id_b}
+                                                       : std::vector<std::string>{key};
+    };
+    client->SetTargets(std::move(targets));
+    return client;
   }
 
   PeerSigningKeyStore keys_;
   PeerSigningKeyResolver keys_resolver_{keys_};
   std::unique_ptr<HistoryHarness> data_;
   std::unique_ptr<mesh::test::AmpMeshHarness> mesh_;
+  std::unique_ptr<delivery::PeerPorts> ports_a_;
+  std::unique_ptr<delivery::PeerPorts> ports_b_;
   std::unique_ptr<AmpChatHistoryTransport> responder_history_;
   std::unique_ptr<AmpChatHistoryTransport> client_history_;
 };
@@ -175,7 +198,12 @@ TEST_F(AmpChatHistoryTransportTest, FetchHistoryRoundTrip) {
   request.limit = 10;
   request.order = "asc";
 
-  auto response = client_history_->FetchChatHistory(request);
+  Roe<ChatHistoryResponse> response = Error("not asked");
+  {
+    // The fetch blocks, as on a worker: the harness is driven meanwhile, as a product's driver thread does.
+    test::PumpInBackground pump([this] { mesh_->PumpBoth(); });
+    response = client_history_->FetchChatHistory(request);
+  }
   ASSERT_TRUE(response) << response.error().message;
   ASSERT_EQ(response->messages.size(), 2u);
   EXPECT_EQ(response->messages[0].sender_seq, 1u);
@@ -189,15 +217,10 @@ TEST_F(AmpChatHistoryTransportTest, TheResponseIsParsedAndHandedOverOnTheWorkerN
   std::mutex queue_mu;
   std::vector<std::function<void()>> worker_queue; // the test is the worker: it runs these after pumping
   client_history_->Stop();
-  client_history_ = std::make_unique<AmpChatHistoryTransport>(
-      mesh_->chat_a(), [this] { mesh_->PumpBoth(); }, *data_->store, *data_->identity, *data_->psk_store,
-      keys_resolver_,
-      [&](std::function<void()> task) {
-        std::lock_guard lock(queue_mu);
-        worker_queue.push_back(std::move(task));
-      },
-      mesh_->MakePostIoA(), mesh_->MakePostAfterA());
-  client_history_->SetLocalPeerIdForTest(mesh_->peer_id_a);
+  client_history_ = MakeClient([&](std::function<void()> task) {
+    std::lock_guard lock(queue_mu);
+    worker_queue.push_back(std::move(task));
+  });
   client_history_->Start();
 
   ChatHistoryRequest request;
@@ -239,6 +262,75 @@ TEST_F(AmpChatHistoryTransportTest, TheResponseIsParsedAndHandedOverOnTheWorkerN
   ASSERT_TRUE(handed_on_worker.has_value());
   EXPECT_TRUE(*handed_on_worker);
   EXPECT_EQ(messages, 1u);
+}
+
+/** A node's ports, recording what each was made with (Amp's underneath). */
+class RecordingPorts final : public delivery::PeerPorts {
+public:
+  explicit RecordingPorts(pp::amp::AmpRuntime& runtime) : inner_(delivery::AmpPeerPorts(runtime)) {}
+  std::shared_ptr<delivery::PeerPort> Port(const std::string& protocol_id, pp::amp::ChannelPolicy policy) override {
+    made.emplace_back(protocol_id, policy);
+    return inner_->Port(protocol_id, std::move(policy));
+  }
+  std::optional<pp::amp::AmpGuest> Guest() const override { return inner_->Guest(); }
+  void Prefetch(const std::string& peer_id) override { inner_->Prefetch(peer_id); }
+
+  std::vector<std::pair<std::string, pp::amp::ChannelPolicy>> made;
+
+private:
+  std::unique_ptr<delivery::PeerPorts> inner_;
+};
+
+void ExpectPolicy(const pp::amp::ChannelPolicy& got, const pp::amp::ChannelClass cls, const bool read_once,
+                  const size_t max_message_bytes, const std::chrono::milliseconds read_timeout) {
+  EXPECT_EQ(got.cls, cls);
+  EXPECT_EQ(got.read_once, read_once);
+  EXPECT_EQ(got.max_message_bytes, max_message_bytes);
+  EXPECT_EQ(got.read_timeout, read_timeout);
+  EXPECT_EQ(got.keepalive, pp::amp::KeepaliveTier::None);
+}
+
+// The wire as released peers see it: chat history and chat blobs, each its protocol id and the policy its port opens
+// with, and the policy a peer's request channel is bound with (kept open for the reply).
+TEST_F(AmpChatHistoryTransportTest, HistoryAndBlobsOpenAndServeTheirProtocolsWithTheReleasedPolicies) {
+  RecordingPorts ports(*mesh_->runtime_b);
+  responder_history_->Stop(); // B's history is the attached transports' now
+  PeerTransports transports(*data_->store, *data_->identity, keys_resolver_, *data_->psk_store);
+  transports.Attach(ports, {}, [](std::function<void()> task) { task(); });
+  ASSERT_TRUE(transports.Attached());
+  ASSERT_EQ(ports.made.size(), 2u);
+  using pp::amp::AmpChannelLimits;
+  using pp::amp::ChannelClass;
+  EXPECT_EQ(ports.made[0].first, "/pp/blob/1.0.0");
+  ExpectPolicy(ports.made[0].second, ChannelClass::Bulk, true, AmpChannelLimits::kMaxBulkFrameBytes,
+               std::chrono::milliseconds(15000));
+  EXPECT_EQ(ports.made[1].first, "/pp/rpc/history/1.0.0");
+  ExpectPolicy(ports.made[1].second, ChannelClass::Control, true, AmpChannelLimits::kMaxChatStreamJsonBytes,
+               std::chrono::milliseconds(8000));
+  ExpectPolicy(AmpChatBlobTransport::InboundPolicy(), ChannelClass::Bulk, false, AmpChannelLimits::kMaxBulkFrameBytes,
+               std::chrono::milliseconds(15000));
+  ExpectPolicy(AmpChatHistoryTransport::InboundPolicy(), ChannelClass::Control, false,
+               AmpChannelLimits::kMaxChatStreamJsonBytes, std::chrono::milliseconds(8000));
+
+  // And B answers A's fetch through it, as before.
+  data_->SeedOutbound(1, "alpha");
+  ChatHistoryRequest request;
+  request.requester_identity_kind = "account";
+  request.requester_identity_value = "account:requester";
+  request.peer_identity_kind = "account";
+  request.peer_identity_value = data_->identity->Get()->account_id;
+  request.channel = ThreadChannel::E2e;
+  request.session_epoch = 1;
+  request.limit = 10;
+  request.order = "asc";
+  Roe<ChatHistoryResponse> response = Error("not asked");
+  {
+    test::PumpInBackground pump([this] { mesh_->PumpBoth(); });
+    response = client_history_->FetchChatHistory(request);
+  }
+  ASSERT_TRUE(response) << response.error().message;
+  EXPECT_EQ(response->messages.size(), 1u);
+  transports.Detach();
 }
 
 } // namespace

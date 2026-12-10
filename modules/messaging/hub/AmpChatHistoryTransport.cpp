@@ -20,8 +20,7 @@
 #include <vector>
 #include "common/ValueJson.h"
 #include "messaging/types/Names.h"
-#include "mesh/shared/AmpParkUntil.h"
-#include "common/Lifetime.h"
+#include "mesh/shared/AmpUntilSettled.h"
 
 namespace pp::messaging {
 
@@ -31,10 +30,6 @@ using Clock = std::chrono::steady_clock;
 
 std::vector<uint8_t> JsonToBody(const std::string& json_utf8) {
   return std::vector<uint8_t>(json_utf8.begin(), json_utf8.end());
-}
-
-int64_t SteadyDeadlineMs(const Clock::time_point deadline) {
-  return std::chrono::duration_cast<std::chrono::milliseconds>(deadline.time_since_epoch()).count();
 }
 
 void RunWorker(const AmpChatHistoryTransport::WorkerPost& post_worker, std::function<void()> task) {
@@ -55,7 +50,7 @@ std::chrono::milliseconds RemainingTimeout(const Clock::time_point deadline) {
 
 } // namespace
 
-struct AmpChatHistoryTransport::Impl {
+struct AmpChatHistoryTransport::Impl : std::enable_shared_from_this<Impl> {
   Impl(IThreadStore& store_in, IdentityStore& identity_in, IPeerSessionStore& psk_store_in,
        IPeerSigningKeyResolver& signing_keys_in)
       : store(store_in), identity(identity_in), psk_store(psk_store_in), signing_keys(signing_keys_in) {}
@@ -64,21 +59,21 @@ struct AmpChatHistoryTransport::Impl {
   IdentityStore& identity;
   IPeerSessionStore& psk_store;
   IPeerSigningKeyResolver& signing_keys;
-  mesh::IChatPeerLinks* links = nullptr;
-  IoPump io_pump;
+  std::shared_ptr<delivery::PeerPort> port;
   WorkerPost post_worker;
-  IoPost post_io;
-  std::atomic<bool> stopped{false};
-
-  /** Guards protocol-handler raw Impl* past Stop — OWNERSHIP.md § Lifetime. */
-  pp::Lifetime deferred;
+  std::atomic<bool> stopped{true};
 
   void ServeRequest(std::shared_ptr<mesh::InboundReply> reply, std::vector<uint8_t> body,
                     const std::string& remote_peer_id) {
-    RunWorker(post_worker, [this, reply, remote_peer_id, body = std::move(body)]() mutable {
-      if (stopped.load(std::memory_order_acquire)) {
+    RunWorker(post_worker, [weak = weak_from_this(), reply, remote_peer_id, body = std::move(body)]() mutable {
+      auto self = weak.lock();
+      if (!self || self->stopped.load(std::memory_order_acquire)) {
         return;
       }
+      IThreadStore& store = self->store;
+      IdentityStore& identity = self->identity;
+      IPeerSessionStore& psk_store = self->psk_store;
+      IPeerSigningKeyResolver& signing_keys = self->signing_keys;
       const std::string json_utf8(body.begin(), body.end());
       auto root = TryParseObject(json_utf8);
       if (!root) {
@@ -99,7 +94,7 @@ struct AmpChatHistoryTransport::Impl {
       }
       auto response = ChatHistoryResponder::Serve(
           store, psk_store, *request, local_account_id, *local_device,
-          [this](const std::vector<uint8_t>& bytes) { return identity.SignDeviceBytes(bytes); }, remote_peer_id,
+          [&identity](const std::vector<uint8_t>& bytes) { return identity.SignDeviceBytes(bytes); }, remote_peer_id,
           signing_keys, util::NowUnixMs());
       if (!response) {
         // A request this app cannot read (a newer auth version or critical extension) is told so; any other refusal
@@ -114,74 +109,88 @@ struct AmpChatHistoryTransport::Impl {
     });
   }
 
-  void HandleInboundChannel(pp::amp::LinkHandle link, const std::string& remote_peer_id, const uint32_t channel_id) {
-    if (stopped.load(std::memory_order_acquire) || !links || remote_peer_id.empty()) {
+  /** A peer's request channel: kept open for the worker's reply (InboundReply.h). On the io lane. */
+  void HandleInbound(pp::amp::PortChannel channel) {
+    if (stopped.load(std::memory_order_acquire) || channel.peer_id.empty() || !channel.session) {
+      if (channel.session) {
+        channel.session->Reset();
+      }
       return;
     }
-    auto session_holder = std::make_shared<std::shared_ptr<pp::amp::ChannelSession>>();
-    *session_holder = links->BindChannelOnLink(
-        link, channel_id, mesh::InboundReplyPolicy(pp::amp::ControlJsonChannelPolicy()),
-        [this, session_holder, remote_peer_id](Roe<std::vector<uint8_t>> frame) {
-          auto session = *session_holder;
-          if (!session || !frame || stopped.load(std::memory_order_acquire)) {
+    (void)channel.session->SetPolicy(InboundPolicy());
+    // The handler holds its session (nothing else does): a closed session drops its handlers, and the session with them.
+    std::shared_ptr<pp::amp::ChannelSession> own = channel.session;
+    std::weak_ptr<Impl> weak = weak_from_this();
+    channel.session->SetFrameHandler(
+        [weak, own, remote_peer_id = channel.peer_id,
+         post_io = delivery::PostToIoOf(port ? port->Guest() : std::nullopt)](Roe<std::vector<uint8_t>> frame) {
+          auto self = weak.lock();
+          const std::shared_ptr<pp::amp::ChannelSession>& session = own;
+          if (!self || !session || !frame || self->stopped.load(std::memory_order_acquire)) {
             return false;
           }
           // Keep the channel open for the worker's reply (InboundReply.h); `reply` closes it.
-          ServeRequest(mesh::MakeInboundReply(session, post_io), std::move(*frame), remote_peer_id);
+          self->ServeRequest(mesh::MakeInboundReply(session, post_io), std::move(*frame), remote_peer_id);
           return true;
         });
   }
 };
 
-AmpChatHistoryTransport::AmpChatHistoryTransport(mesh::IChatPeerLinks& links, IoPump io_pump, IThreadStore& store,
+pp::amp::ChannelPolicy AmpChatHistoryTransport::OpenPolicy() {
+  return pp::amp::ControlJsonChannelPolicy();
+}
+
+pp::amp::ChannelPolicy AmpChatHistoryTransport::InboundPolicy() {
+  return mesh::InboundReplyPolicy(pp::amp::ControlJsonChannelPolicy());
+}
+
+AmpChatHistoryTransport::AmpChatHistoryTransport(std::shared_ptr<delivery::PeerPort> port, IThreadStore& store,
                                                  IdentityStore& identity, IPeerSessionStore& psk_store,
-                                                 IPeerSigningKeyResolver& signing_keys, WorkerPost post_worker,
-                                                 IoPost post_io, IoAfter post_after)
-    : impl_(std::make_unique<Impl>(store, identity, psk_store, signing_keys)),
-      links_(links),
-      io_pump_(std::move(io_pump)),
-      post_worker_(std::move(post_worker)),
-      post_io_(std::move(post_io)),
-      post_after_(std::move(post_after)) {
-  impl_->links = &links_;
-  impl_->io_pump = io_pump_;
+                                                 IPeerSigningKeyResolver& signing_keys, WorkerPost post_worker)
+    : impl_(std::make_shared<Impl>(store, identity, psk_store, signing_keys)),
+      port_(std::move(port)),
+      post_worker_(std::move(post_worker)) {
+  impl_->port = port_;
   impl_->post_worker = post_worker_;
-  impl_->post_io = post_io_;
 }
 
 AmpChatHistoryTransport::~AmpChatHistoryTransport() {
   Stop();
 }
 
+void AmpChatHistoryTransport::SetTargets(delivery::PeerTargets targets) {
+  targets_ = std::move(targets);
+}
+
 void AmpChatHistoryTransport::Start() {
-  if (started_) {
+  if (started_ || !port_) {
     return;
   }
   started_ = true;
   impl_->stopped.store(false, std::memory_order_release);
-  links_.SetProtocolHandler(
-      kChatHistoryProtocolId,
-      impl_->deferred.Bind([impl = impl_.get()](pp::amp::LinkHandle handle, const std::string& remote_peer_id,
-                                                const uint32_t channel_id) {
-        impl->HandleInboundChannel(handle, remote_peer_id, channel_id);
-      }));
+  std::weak_ptr<Impl> weak = impl_;
+  (void)port_->Serve([weak](pp::amp::PortChannel channel) {
+    if (auto impl = weak.lock()) {
+      impl->HandleInbound(std::move(channel));
+    } else if (channel.session) {
+      channel.session->Reset();
+    }
+  });
 }
 
 void AmpChatHistoryTransport::Stop() {
-  // Idempotent: the destructor Stops again, possibly after MeshHost::Stop freed the runtime.
+  // Idempotent: the destructor Stops again, after the mesh went (the port is detached then: nothing to undo).
   if (!started_) {
     return;
   }
   started_ = false;
   impl_->stopped.store(true, std::memory_order_release);
-  links_.RemoveProtocolHandler(kChatHistoryProtocolId);
-  impl_->deferred.Invalidate();
+  port_->StopServing();
 }
 
 bool AmpChatHistoryTransport::IsPeerReachable(const std::string& peer_identity_value) const {
-  // What the io lane published (the live state on the lane): the send path never waits for its turn (#816).
-  return links_.PublishedIsReachable(peer_identity_value) ||
-         links_.PublishedLinkSnapshot(peer_identity_value).has_endpoint;
+  // The guest's reads: what the io lane published while the host publishes link state (#816).
+  return port_ && !targets_.Pick(port_->Guest(), peer_identity_value).empty();
 }
 
 void AmpChatHistoryTransport::FetchChatHistoryAsync(const ChatHistoryRequest& request,
@@ -255,65 +264,44 @@ void AmpChatHistoryTransport::FetchChatHistoryAsync(const ChatHistoryRequest& re
     return;
   }
   const std::string request_json = DumpJson(ChatHistoryRequestToJson(signed_request));
-  const auto read_timeout = RemainingTimeout(deadline);
-
-  links_.EnsureAssociation(peer_key, [this, peer_key, request_json, finish, settled, session_holder, deadline,
-                                      read_timeout](mesh::IChatPeerLinks::LinkRoe assoc) mutable {
-    if (!assoc) {
-      (*finish)(Error(assoc.error().message));
-      return;
+  const std::string target = targets_.Pick(port_->Guest(), peer_key);
+  if (target.empty()) {
+    (*finish)(Error("Peer-direct endpoint not registered"));
+    return;
+  }
+  pp::amp::PortHandlers handlers;
+  handlers.on_frame = [finish](Roe<std::vector<uint8_t>> frame) {
+    if (!frame) {
+      (*finish)(Error("Failed to read chat-history response"));
+      return false;
     }
-    links_.OpenChannel(peer_key, kChatHistoryProtocolId, pp::amp::ControlJsonChannelPolicy(read_timeout),
-                       [this, peer_key, request_json, finish, settled, session_holder, deadline,
-                        read_timeout](mesh::IChatPeerLinks::ChannelRoe channel) mutable {
-                         if (!channel) {
-                           (*finish)(Error(channel.error().message));
-                           return;
-                         }
-                         if (impl_->stopped.load(std::memory_order_acquire)) {
-                           (*finish)(Error("amp chat-history service stopped"));
-                           return;
-                         }
-                         const uint32_t channel_id = *channel;
-                         links_.WhenChannelOpen(
-                             peer_key, channel_id, SteadyDeadlineMs(deadline),
-                             [this, peer_key, channel_id, request_json, finish, settled, session_holder, deadline,
-                              read_timeout](bool open) mutable {
-                               if (impl_->stopped.load(std::memory_order_acquire)) {
-                                 (*finish)(Error("amp chat-history service stopped"));
-                                 return;
-                               }
-                               if (!open) {
-                                 (*finish)(Error("amp chat-history: channel open failed"));
-                                 return;
-                               }
-
-                               *session_holder = links_.BindChannel(
-                                   peer_key, channel_id, pp::amp::ControlJsonChannelPolicy(read_timeout),
-                                   [finish](Roe<std::vector<uint8_t>> frame) {
-                                     if (!frame) {
-                                       (*finish)(Error("Failed to read chat-history response"));
-                                       return false;
-                                     }
-                                     (*finish)(std::string(frame->begin(), frame->end()));
-                                     return false;
-                                   });
-                               if (!*session_holder) {
-                                 (*finish)(Error("amp chat-history: channel open failed"));
-                                 return;
-                               }
-
-                               if (!(*session_holder)->EnqueueOutbound(JsonToBody(request_json))) {
-                                 (*finish)(Error("Failed to send chat-history request"));
-                                 return;
-                               }
-
-                               mesh::AmpScheduleUntilSettled(
-                                   post_io_, io_pump_, settled, deadline,
-                                   [finish]() { (*finish)(Error("amp chat-history fetch timed out")); }, post_after_);
-                             });
-                       });
-  });
+    (*finish)(std::string(frame->begin(), frame->end()));
+    return false;
+  };
+  std::weak_ptr<Impl> weak = impl_;
+  port_->Open(
+      target, targets_.ReachOf(peer_key, target), RemainingTimeout(deadline), std::move(handlers),
+      [weak, port = port_, request_json, finish, settled, session_holder, deadline](mesh::MeshPortOpenRoe opened) {
+        if (opened) {
+          *session_holder = opened.value().channel.session;
+        }
+        auto impl = weak.lock();
+        if (!impl || impl->stopped.load(std::memory_order_acquire)) {
+          (*finish)(Error("amp chat-history service stopped"));
+          return;
+        }
+        if (!opened) {
+          (*finish)(Error(opened.error().message));
+          return;
+        }
+        if (!*session_holder || !(*session_holder)->Send(JsonToBody(request_json))) {
+          (*finish)(Error("Failed to send chat-history request"));
+          return;
+        }
+        mesh::AmpScheduleUntilSettled(
+            delivery::PostToIoOf(port->Guest()), settled, deadline,
+            [finish]() { (*finish)(Error("amp chat-history fetch timed out")); }, delivery::PostAfterOf(port->Guest()));
+      });
 }
 
 Roe<ChatHistoryResponse> AmpChatHistoryTransport::FetchChatHistory(const ChatHistoryRequest& request) {
@@ -329,9 +317,8 @@ Roe<ChatHistoryResponse> AmpChatHistoryTransport::FetchChatHistory(const ChatHis
     }
   });
 
-  mesh::AmpParkUntil([&] { return result_future.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready; },
-                     deadline, io_pump_);
-  if (result_future.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready) {
+  // A worker thread waits; the mesh's driver runs the lane meanwhile.
+  if (result_future.wait_until(deadline) != std::future_status::ready) {
     return Error("amp chat-history fetch timed out");
   }
   return result_future.get();

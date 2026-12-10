@@ -27,7 +27,6 @@
 #include "live/types/MediaSessionsOwner.h"
 #include "common/SettledWait.h"
 #include "common/Utilities.h"
-#include "mesh/shared/AmpParkUntil.h"
 
 #include <algorithm>
 #include <chrono>
@@ -50,6 +49,21 @@
 
 namespace pp::calls {
 namespace {
+
+/**
+ * Wait until `done` or `deadline`, running `pump` meanwhile (none: a 1 ms sleep) — the owner's queue when the test is
+ * parked on it. (What the mesh's AmpParkUntil did for these waits; it left at v12.)
+ */
+void ParkUntil(const std::function<bool()>& done, const std::chrono::steady_clock::time_point deadline,
+               const std::function<void()>& pump) {
+  while (!done() && std::chrono::steady_clock::now() < deadline) {
+    if (pump) {
+      pump();
+    } else {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+  }
+}
 
 /** The hop arming / progress ports as CallSessionManager binds them. */
 CallHopArmingPorts TestHopArmingPorts(LiveCalls* live) {
@@ -452,7 +466,7 @@ protected:
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
       };
     }
-    mesh::AmpParkUntil([&] { return wait.IsSettled(); }, std::chrono::steady_clock::now() + budget, pump);
+    ParkUntil([&] { return wait.IsSettled(); }, std::chrono::steady_clock::now() + budget, pump);
     return wait.Wait(std::chrono::milliseconds(1), Error("topology flow timed out"));
   }
 
@@ -2403,7 +2417,7 @@ TEST_F(CallHopPathTest, SomeoneOutOfTheRosterLosesTheirStreamAtTheNextStep) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
       };
     }
-    mesh::AmpParkUntil(done, std::chrono::steady_clock::now() + budget, pump);
+    ParkUntil(done, std::chrono::steady_clock::now() + budget, pump);
   };
   // Let the watch see C joined once (it steps every second), then the roster says C left.
   park([] { return false; }, std::chrono::milliseconds(kParticipantLivenessStepMs + 300));

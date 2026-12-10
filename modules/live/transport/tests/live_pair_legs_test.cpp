@@ -4,6 +4,7 @@
 // mechanics — migration, standby, failover, silence, rebind, the reconnect window — are the mesh's, tested there
 // (pp-cpp-mesh src/live/tests).
 #include "live/transport/LivePairLegs.h"
+#include "live/transport/LivePathsTransport.h"
 #include "mesh/l4/shared/ProductChannelPolicies.h"
 #include "mesh/live/LivePathPort.h"
 #include "mesh/live/LivePaths.h"
@@ -58,8 +59,9 @@ struct LinkCompletion {
 std::unique_ptr<LivePairLegs> MakeLegs(pp::amp::AmpRuntime& runtime, const pp::adp::Clock& clock) {
   mesh::LivePaths::Options options;
   options.timer_clock = &clock;
-  return std::make_unique<LivePairLegs>(mesh::LivePaths::Create(runtime, mesh::AmpLivePathPort(runtime), options),
-                                        runtime.Guest(), clock);
+  return std::make_unique<LivePairLegs>(
+      mesh::LivePaths::Create(runtime, mesh::AmpLivePathPort(runtime, LivePathsTransport::Protocol()), options),
+      runtime.Guest(), clock);
 }
 
 class LivePairLegsTest : public ::testing::Test {
@@ -328,30 +330,31 @@ TEST_F(LivePairLegsTest, SecondHelloForALiveSessionLeavesTheSessionAlone) {
   // A raw second control channel carrying a hello for the same call.
   std::optional<uint32_t> extra;
   harness_->runtime_a->OpenChannel("b", kLivePairProtocolId, pp::amp::CallMediaControlChannelPolicy(),
-                                   [&](const pp::amp::PeerLinkManager::ChannelRoe& ch) {
+                                   [&](const pp::amp::ChannelRoe& ch) {
                                      if (ch.isOk()) {
                                        extra = ch.value();
                                      }
                                    });
   harness_->PumpUntil([&] {
-    auto* link = harness_->mgr_a().FindLink("b");
-    return extra.has_value() && link && link->Mux() && link->Mux()->State(*extra) == pp::amp::ChannelState::Open;
+    const auto link = harness_->runtime_a->ConnectedLinkFor("b");
+    return extra.has_value() && link &&
+           harness_->runtime_a->GetChannelState(*link, *extra) == pp::amp::ChannelState::Open;
   });
   ASSERT_TRUE(extra.has_value());
   std::mutex mu;
   std::string reply;
-  auto session = harness_->mgr_a().BindChannel("b", *extra, pp::amp::CallMediaControlChannelPolicy(),
-                                               [&](Roe<std::vector<uint8_t>> body) {
-                                                 if (body) {
-                                                   std::lock_guard lock(mu);
-                                                   reply.assign(body->begin(), body->end());
-                                                 }
-                                                 return true;
-                                               });
+  auto session = harness_->runtime_a->BindChannel("b", *extra, pp::amp::CallMediaControlChannelPolicy(),
+                                                  [&](Roe<std::vector<uint8_t>> body) {
+                                                    if (body) {
+                                                      std::lock_guard lock(mu);
+                                                      reply.assign(body->begin(), body->end());
+                                                    }
+                                                    return true;
+                                                  });
   ASSERT_NE(session, nullptr);
   const std::string hello =
       R"({"v":1,"type":"hello","call_id":")" + session_id + R"(","media_epoch":1,"role":"offerer"})";
-  ASSERT_TRUE(session->EnqueueOutbound(std::vector<uint8_t>(hello.begin(), hello.end())));
+  ASSERT_TRUE(session->Send(std::vector<uint8_t>(hello.begin(), hello.end())));
   harness_->PumpUntil([&] {
     std::lock_guard lock(mu);
     return !reply.empty();
@@ -733,9 +736,8 @@ TEST_F(LivePairLegsTest, DualDialExactlyOneAdoptEachSide) {
   // one Connected PeerLink per PeerId; dual call-media opens share that mux (channel glare).
   // Ownership canary ([A027]): TearDown/CloseQuiet under dual open must not UAF.
   std::atomic<bool> a_assoc{false};
-  harness_->runtime_a->EnsureAssociation("b", [&](pp::amp::PeerLinkManager::LinkRoe r) {
-    a_assoc.store(static_cast<bool>(r), std::memory_order_release);
-  });
+  harness_->runtime_a->EnsureAssociation(
+      "b", [&](pp::amp::LinkRoe r) { a_assoc.store(static_cast<bool>(r), std::memory_order_release); });
   harness_->PumpUntil([&] { return a_assoc.load(std::memory_order_acquire); }, 2000);
   ASSERT_TRUE(a_assoc.load(std::memory_order_acquire));
   harness_->runtime_b->EnsureAssociation("a", {});
@@ -834,9 +836,8 @@ TEST_F(LivePairLegsTest, YieldedOutboundFailureKeepsInboundMediaReady) {
   }));
 
   std::atomic<bool> a_assoc{false};
-  harness_->runtime_a->EnsureAssociation("b", [&](pp::amp::PeerLinkManager::LinkRoe r) {
-    a_assoc.store(static_cast<bool>(r), std::memory_order_release);
-  });
+  harness_->runtime_a->EnsureAssociation(
+      "b", [&](pp::amp::LinkRoe r) { a_assoc.store(static_cast<bool>(r), std::memory_order_release); });
   harness_->PumpUntil([&] { return a_assoc.load(std::memory_order_acquire); }, 2000);
   ASSERT_TRUE(a_assoc.load(std::memory_order_acquire));
   harness_->runtime_b->EnsureAssociation("a", {});
@@ -902,9 +903,8 @@ TEST_F(LivePairLegsTest, DetachUnlessActiveKeepsAnAdmittedHello) {
     params.offerer = false;
   }));
   std::atomic<bool> a_assoc{false};
-  harness_->runtime_a->EnsureAssociation("b", [&](pp::amp::PeerLinkManager::LinkRoe r) {
-    a_assoc.store(static_cast<bool>(r), std::memory_order_release);
-  });
+  harness_->runtime_a->EnsureAssociation(
+      "b", [&](pp::amp::LinkRoe r) { a_assoc.store(static_cast<bool>(r), std::memory_order_release); });
   harness_->PumpUntil([&] { return a_assoc.load(std::memory_order_acquire); }, 2000);
   ASSERT_TRUE(a_assoc.load(std::memory_order_acquire));
 
@@ -949,18 +949,19 @@ struct AmpTripleMeshHarness {
   std::shared_ptr<pp::adp::MemoryDatagramIo> io_a;
   std::shared_ptr<pp::adp::MemoryDatagramIo> io_b;
   std::shared_ptr<pp::adp::MemoryDatagramIo> io_c;
-  std::unique_ptr<pp::adp::Endpoint> ep_a;
-  std::unique_ptr<pp::adp::Endpoint> ep_b;
-  std::unique_ptr<pp::adp::Endpoint> ep_c;
   pp::adp::IpEndpoint addr_a;
   pp::adp::IpEndpoint addr_b;
   pp::adp::IpEndpoint addr_c;
   pp::amp::MshIdentity alice;
   pp::amp::MshIdentity bob;
   pp::amp::MshIdentity charlie;
-  std::unique_ptr<pp::amp::AmpRuntime> runtime_a;
-  std::unique_ptr<pp::amp::AmpRuntime> runtime_b;
-  std::unique_ptr<pp::amp::AmpRuntime> runtime_c;
+  /** The nodes (Amp's supported node, v8: AmpStack::Create); the runtimes are theirs. */
+  std::unique_ptr<pp::amp::AmpStack> stack_a;
+  std::unique_ptr<pp::amp::AmpStack> stack_b;
+  std::unique_ptr<pp::amp::AmpStack> stack_c;
+  pp::amp::AmpRuntime* runtime_a = nullptr;
+  pp::amp::AmpRuntime* runtime_b = nullptr;
+  pp::amp::AmpRuntime* runtime_c = nullptr;
   std::string peer_id_a;
   std::string peer_id_b;
   std::string peer_id_c;
@@ -978,11 +979,6 @@ struct AmpTripleMeshHarness {
     harness->io_a = std::make_shared<pp::adp::MemoryDatagramIo>(harness->hub, harness->addr_a);
     harness->io_b = std::make_shared<pp::adp::MemoryDatagramIo>(harness->hub, harness->addr_b);
     harness->io_c = std::make_shared<pp::adp::MemoryDatagramIo>(harness->hub, harness->addr_c);
-    harness->ep_a = std::make_unique<pp::adp::Endpoint>(harness->io_a, harness->clock);
-    harness->ep_b = std::make_unique<pp::adp::Endpoint>(harness->io_b, harness->clock);
-    harness->ep_c = std::make_unique<pp::adp::Endpoint>(harness->io_c, harness->clock);
-    harness->ep_b->SetAcceptEnabled(true);
-    harness->ep_c->SetAcceptEnabled(true);
 
     auto alice_keys = pp::crypto::MlDsa::GenerateKeyPair();
     auto bob_keys = pp::crypto::MlDsa::GenerateKeyPair();
@@ -1007,13 +1003,20 @@ struct AmpTripleMeshHarness {
     harness->peer_id_b = *bob_id;
     harness->peer_id_c = *charlie_id;
 
-    const auto link_config = mesh::test::AmpMeshTestLinkConfig();
-    harness->runtime_a =
-        std::make_unique<pp::amp::AmpRuntime>(*harness->ep_a, harness->alice, harness->peer_id_a, link_config);
-    harness->runtime_b =
-        std::make_unique<pp::amp::AmpRuntime>(*harness->ep_b, harness->bob, harness->peer_id_b, link_config);
-    harness->runtime_c =
-        std::make_unique<pp::amp::AmpRuntime>(*harness->ep_c, harness->charlie, harness->peer_id_c, link_config);
+    auto stack_a = mesh::test::MakeHarnessStack(harness->io_a, harness->clock, harness->alice, harness->peer_id_a);
+    auto stack_b = mesh::test::MakeHarnessStack(harness->io_b, harness->clock, harness->bob, harness->peer_id_b);
+    auto stack_c = mesh::test::MakeHarnessStack(harness->io_c, harness->clock, harness->charlie, harness->peer_id_c);
+    if (!stack_a || !stack_b || !stack_c) {
+      return pp::Error("triple harness: stack failed");
+    }
+    harness->stack_a = std::move(*stack_a);
+    harness->stack_b = std::move(*stack_b);
+    harness->stack_c = std::move(*stack_c);
+    harness->runtime_a = &harness->stack_a->Runtime();
+    harness->runtime_b = &harness->stack_b->Runtime();
+    harness->runtime_c = &harness->stack_c->Runtime();
+    harness->runtime_b->SetAcceptInbound(true);
+    harness->runtime_c->SetAcceptInbound(true);
     harness->runtime_a->Start();
     harness->runtime_b->Start();
     harness->runtime_c->Start();

@@ -133,7 +133,7 @@ public:
     return IsConnected(peer_key) && carrier_only.count(peer_key) == 0;
   }
 
-  void EnsureAssociation(const std::string& peer_key, mesh::IChatPeerLinks::LinkCb on_done) override {
+  void EnsureAssociation(const std::string& peer_key, mesh::DialCb on_done) override {
     ++ensure_association_calls;
     last_ensure_peer = peer_key;
     if (hang_dial) {
@@ -144,7 +144,7 @@ public:
       if (ensure_result) {
         on_done({});
       } else {
-        on_done(mesh::IChatPeerLinks::Failure::Of(mesh::IChatPeerLinks::Err::Generic, ensure_error));
+        on_done(mesh::DialFailure::Of(mesh::DialErr::Generic, ensure_error));
       }
     }
   }
@@ -197,7 +197,7 @@ public:
   std::string ensure_error = "ensure association not available";
   /** EnsureAssociation never finishes (its callbacks are held, never run). */
   bool hang_dial = false;
-  std::vector<mesh::IChatPeerLinks::LinkCb> held_dials;
+  std::vector<mesh::DialCb> held_dials;
 };
 
 class FakeCircuitHopReach final : public mesh::ICircuitHopReach {

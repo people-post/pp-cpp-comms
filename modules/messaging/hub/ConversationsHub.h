@@ -4,6 +4,7 @@
 
 #include "content/CasStore.h"
 #include "delivery/HttpRelayClient.h"
+#include "delivery/PeerPort.h"
 #include "core/base/Secret.h"
 
 #include "delivery/types/SystemControl.h"
@@ -1069,6 +1070,8 @@ private:
 
   // --- The mesh (the owner's; the session starts and stops it) ---------------------------------------------
   HubMeshOwner* mesh_owner_ = nullptr;
+  /** The node's ports on the mesh's connectivity, from AttachAmpMessagingStack to DetachFromMesh (owner's thread). */
+  std::unique_ptr<delivery::PeerPorts> peer_ports_;
   Host host_;
   std::function<void()> on_peer_icons_changed_;
   /** Me → Storage's callbacks: set on the UI thread, read (copied under the lock) where a change is reported. */

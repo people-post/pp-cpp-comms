@@ -1,11 +1,10 @@
 #pragma once
 
+#include "delivery/PeerPort.h"
 #include "delivery/types/MessageRecordTypes.h"
-#include "mesh/host/MeshPorts.h"
 #include "core/net/OrgBackendClients.h"
 #include "delivery/types/IDirectMessageClient.h"
 
-#include <chrono>
 #include <functional>
 #include <memory>
 #include <string>
@@ -14,22 +13,21 @@
 namespace pp::delivery {
 
 /**
- * `/pp/rpc/chat/1.0.0` over AMP ChannelSession (PeerLinkManager::OpenChannel).
- * Product single-entry when MeshHost Amp is attached ([A020]). Sends are asynchronous (SendEnvelopeAsync).
+ * `/pp/rpc/chat/1.0.0` over a port of the mesh (PeerPort: MeshPort in a product): one envelope out and an ack back per
+ * channel. Product single-entry when MeshHost Amp is attached ([A020]). Sends are asynchronous (SendEnvelopeAsync).
+ *
+ * A send to a key — an Account ID, or a device's PeerId — opens to one PeerId it names (PeerTargets: a device with a
+ * link up first, else one this node may dial), reached as the targets say: the mesh's full reach (dial, punch, relay
+ * circuit), or only a link already up for a peer outside the address-disclosure audience.
  */
 class AmpDirectChatTransport : public IDirectMessageClient {
 public:
   /** A peer's envelope, with the PeerId of the link it came over (authenticated by the link). */
   using InboundHandler = std::function<void(RelayEnvelope envelope, std::string from_peer_id)>;
-  /** The PeerIds of an account's devices this device knows (its kept cards), for a key the links do not resolve. */
-  using DevicesOf = std::function<std::vector<std::string>(const std::string& key)>;
-  using IoPump = std::function<void()>;
   using WorkerPost = std::function<void(std::function<void()>)>;
-  using IoPost = std::function<void(std::function<void()>)>;
-  using IoAfter = std::function<void(std::chrono::milliseconds, std::function<void()>)>;
 
-  AmpDirectChatTransport(mesh::IChatPeerLinks& links, IoPump io_pump, WorkerPost post_worker = {}, IoPost post_io = {},
-                         IoAfter post_after = {});
+  /** On `port` (the chat protocol's; outlives nothing: the transport holds it). Null: every send is NotStarted. */
+  explicit AmpDirectChatTransport(std::shared_ptr<PeerPort> port, WorkerPost post_worker = {});
   ~AmpDirectChatTransport() override;
 
   AmpDirectChatTransport(const AmpDirectChatTransport&) = delete;
@@ -39,11 +37,9 @@ public:
   void Stop();
 
   void SetInboundHandler(InboundHandler handler);
-  void SetDevicesOf(DevicesOf devices_of);
-  /**
-   * The link key a send to `key` uses: `key` when the links reach it, else one of its devices — one with a
-   * live link first; "" when none.
-   */
+  /** Who a key names and how each may be reached (set before Start; none: the key is the PeerId, reached fully). */
+  void SetTargets(PeerTargets targets);
+  /** The PeerId a send to `key` opens to now (PeerTargets::Pick); "" when none. */
   std::string ReachableKey(const std::string& key) const;
 
   bool IsPeerReachable(const std::string& peer_identity_value) const override;
@@ -51,18 +47,18 @@ public:
   void SendEnvelopeAsync(const std::string& peer_account_id, const RelayEnvelope& envelope,
                          std::function<void(DirectSendRoe)> on_done) override;
 
-  /** Opening the chat channel failed at the link: our code, the link's chain in `message`. */
-  static DirectSendFailure WrapLinkFailure(const mesh::IChatPeerLinks::Failure& link);
+  /** The wire (kept as released peers see it): what the port opens with, and what a peer's channel is bound with. */
+  static pp::amp::ChannelPolicy OpenPolicy();
+  static pp::amp::ChannelPolicy InboundPolicy();
+  /** Opening the chat channel failed: our code, the open's chain in `message`. */
+  static DirectSendFailure WrapOpenFailure(const pp::amp::PortOpenFailure& open);
 
 private:
   struct Impl;
-  std::unique_ptr<Impl> impl_;
-  mesh::IChatPeerLinks& links_;
-  IoPump io_pump_;
+  std::shared_ptr<Impl> impl_;
+  std::shared_ptr<PeerPort> port_;
   WorkerPost post_worker_;
-  IoPost post_io_;
-  IoAfter post_after_;
-  DevicesOf devices_of_;
+  PeerTargets targets_;
   bool started_ = false;
 };
 

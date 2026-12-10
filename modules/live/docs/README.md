@@ -38,7 +38,10 @@ reconnect window, de-dupe across paths — and `LiveLinkCoordinator` is gone. Wh
 reconnecting leg, `bye`), its media key (seal, open, the send guard), the connect deadline, and the calls' path choices
 as `LivePathSpec`s (a move or standby onto a link of a kind; the automatic upgrade on or off; the reconnect window's
 length). `transport/LivePathsTransport` (was `LiveAmpTransport`) puts it behind `ILiveTransport`; calls'
-`CallMediaPlane` builds it from the connectivity's live paths and the mesh's Amp guest view. `LiveBundleLogic` keeps the
+`CallMediaPlane` builds it from the connectivity's live paths and the mesh's Amp guest view. Since v0.4.0 (mesh v12, CR031
+step 9) the mesh names no product protocol: the call passes its own, `LivePathsTransport::Protocol()` —
+`/pp/realtime/1.0.0` with `CallMediaControlChannelPolicy` and `CallMediaChannelPolicy` by class, as released peers open
+and serve it (`live_paths_transport_test` pins it) — and the transport has no io pump (the mesh's driver runs the lane). `LiveBundleLogic` keeps the
 session's decisions, `LiveControlCodec` the session's messages; the path messages and decisions are the mesh's
 (`mesh/live/LivePathMessages.h`, `LivePathLogic.h`), the same bytes on the wire.
 

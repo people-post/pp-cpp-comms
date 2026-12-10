@@ -9,6 +9,9 @@ CallStores.h
 # The call-control family a feature binds (how its messages show), and its codec.
 CallControlFamily.h
 CallControlCodec.h
+# The seal contexts a call's media frames carry (the 1:1 pair's, a group call's): a probe or a peer that seals frames
+# itself must name the same one a released peer opens with.
+CallMediaFrameContext.h
 # Stateless helpers over the public records, which the screens and presenters word and draw: the call screen's rows,
 # a session's reads and queries, a guest's standing, a hop's attach state, a media error's text.
 CallScreen.h

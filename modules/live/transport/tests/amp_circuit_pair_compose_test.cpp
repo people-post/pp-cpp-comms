@@ -2,6 +2,7 @@
 #include "mesh/l4/circuit/client/AmpCircuitHopRegistry.h"
 #include "live/LiveBundleLogic.h"
 #include "live/transport/LivePairLegs.h"
+#include "live/transport/LivePathsTransport.h"
 #include "mesh/live/LivePathLogic.h"
 #include "mesh/live/LivePathPort.h"
 #include "mesh/live/LivePaths.h"
@@ -64,6 +65,15 @@ struct WaitFailure<mesh::CircuitTunnelBridgeResult> {
   using type = mesh::CircuitClientCoordinator::Failure;
 };
 
+/** The Connected links `runtime` has to `peer_id` (direct and relayed). */
+size_t ConnectedLinks(pp::amp::AmpRuntime& runtime, const std::string& peer_id) {
+  size_t connected = 0;
+  for (const pp::amp::LinkSnapshotEx& link : runtime.LinksOfPeer(peer_id)) {
+    connected += link.base.phase == pp::amp::PeerLinkPhase::Connected ? 1 : 0;
+  }
+  return connected;
+}
+
 class AmpCircuitPairComposeTest : public ::testing::Test {
 protected:
   void SetUp() override {
@@ -120,8 +130,9 @@ protected:
   std::unique_ptr<LivePairLegs> MakeLegs(pp::amp::AmpRuntime& runtime) {
     mesh::LivePaths::Options options;
     options.timer_clock = harness_->clock.get();
-    return std::make_unique<LivePairLegs>(mesh::LivePaths::Create(runtime, mesh::AmpLivePathPort(runtime), options),
-                                          runtime.Guest(), *harness_->clock);
+    return std::make_unique<LivePairLegs>(
+        mesh::LivePaths::Create(runtime, mesh::AmpLivePathPort(runtime, LivePathsTransport::Protocol()), options),
+        runtime.Guest(), *harness_->clock);
   }
 
   template <typename Result>
@@ -144,8 +155,8 @@ protected:
       };
     }
 
-    pp::amp::PeerLinkManager::LinkCb LinkFn() {
-      return [this](pp::amp::PeerLinkManager::LinkRoe r) {
+    pp::amp::LinkCb LinkFn() {
+      return [this](pp::amp::LinkRoe r) {
         if (r) {
           result = Roe<void>();
         } else {
@@ -255,7 +266,7 @@ TEST_F(AmpCircuitPairComposeTest, CircuitNestedHelloAndEncryptedAudioRoundTrip) 
   auto nested = EstablishNestedPairPath();
   ASSERT_TRUE(nested) << nested.error().message;
   ASSERT_TRUE(harness_->runtime_a->IsConnected(harness_->peer_id_b));
-  ASSERT_TRUE(harness_->mgr_b().FindLinkByPeerId(harness_->peer_id_a) != nullptr);
+  ASSERT_TRUE(!harness_->runtime_b->LinksOfPeer(harness_->peer_id_a).empty());
 
   const std::string session_id = "call-amp-circuit-nested";
   ByteVector media_key(32, 0x42);
@@ -337,16 +348,19 @@ TEST_F(AmpCircuitPairComposeTest, CircuitNestedHelloAndEncryptedAudioRoundTrip) 
 TEST_F(AmpCircuitPairComposeTest, LinkOpensOnTheCarrierWhileADeadDialHoldsTheKey) {
   const std::string dead = "/ip4/192.0.2.1/udp/1/adp/2/p2p/" + harness_->peer_id_a;
   ASSERT_TRUE(static_cast<bool>(harness_->runtime_b->RegisterEndpoint(harness_->peer_id_a, dead)));
-  harness_->runtime_b->EnsureAssociation(harness_->peer_id_a, [](pp::amp::PeerLinkManager::LinkRoe) {});
+  harness_->runtime_b->EnsureAssociation(harness_->peer_id_a, [](pp::amp::LinkRoe) {});
   harness_->PumpAll();
 
   auto nested = EstablishNestedPairPath();
   ASSERT_TRUE(nested) << nested.error().message;
-  auto* keyed = harness_->mgr_b().FindLink(harness_->peer_id_a);
-  ASSERT_TRUE(keyed && !keyed->IsCarrierBacked() && keyed->Phase() != pp::amp::PeerLinkPhase::Connected)
+  const pp::amp::LinkSnapshotEx keyed = harness_->runtime_b->SnapshotByDialKey(harness_->peer_id_a);
+  ASSERT_TRUE(keyed.transport != pp::amp::TransportClass::Carrier &&
+              keyed.base.phase != pp::amp::PeerLinkPhase::Connected)
       << "the dead dial still holds the key";
-  ASSERT_NE(harness_->mgr_b().FindConnectedLinkByPeerId(harness_->peer_id_a, pp::amp::TransportClass::Carrier),
-            nullptr);
+  const pp::amp::LinkSnapshotEx carrier =
+      harness_->runtime_b->SnapshotByPeerId(harness_->peer_id_a, pp::amp::TransportClass::Carrier);
+  ASSERT_TRUE(carrier.transport == pp::amp::TransportClass::Carrier &&
+              carrier.base.phase == pp::amp::PeerLinkPhase::Connected);
 
   const ByteVector media_key(32, 0x42);
   a_call_->SetInboundHandler(AnswerInline([&](LivePairConnectParams& params, LivePairCallbacks&) {
@@ -534,10 +548,10 @@ protected:
     harness_->runtime_a->EnsureAssociation("b-direct", direct_wait.LinkFn());
     direct_wait.PumpUntilDone(*harness_);
     ASSERT_TRUE(direct_wait.result) << direct_wait.result.error().message;
-    auto* direct = harness_->mgr_a().FindLink("b-direct");
-    ASSERT_NE(direct, nullptr);
-    ASSERT_FALSE(direct->IsCarrierBacked());
-    direct_link_ = direct->Handle();
+    const pp::amp::LinkSnapshotEx direct = harness_->runtime_a->SnapshotByDialKey("b-direct");
+    ASSERT_EQ(direct.base.phase, pp::amp::PeerLinkPhase::Connected);
+    ASSERT_NE(direct.transport, pp::amp::TransportClass::Carrier);
+    direct_link_ = direct.handle;
   }
 
   /** One audio frame each way, as a live call sends. */
@@ -979,7 +993,7 @@ TEST_F(AmpCircuitPairComposeTest, BridgeAfterAnswererWarmToRelay) {
   b_assoc.PumpUntilDone(*harness_);
   ASSERT_TRUE(b_assoc.result) << b_assoc.result.error().message;
   ASSERT_TRUE(harness_->runtime_b->IsConnected("relay"));
-  ASSERT_TRUE(harness_->mgr_r().FindLinkByPeerId(harness_->peer_id_b) != nullptr);
+  ASSERT_TRUE(!harness_->runtime_r->LinksOfPeer(harness_->peer_id_b).empty());
 
   Wait<void> a_assoc;
   harness_->runtime_a->EnsureAssociation("relay", a_assoc.LinkFn());
@@ -1000,7 +1014,7 @@ TEST_F(AmpCircuitPairComposeTest, PeerIdOnlyNestDoesNotPoisonRelayBookWithPrivat
   harness_->runtime_b->EnsureAssociation("relay", b_assoc.LinkFn());
   b_assoc.PumpUntilDone(*harness_);
   ASSERT_TRUE(b_assoc.result) << b_assoc.result.error().message;
-  ASSERT_TRUE(harness_->mgr_r().FindLinkByPeerId(harness_->peer_id_b) != nullptr);
+  ASSERT_TRUE(!harness_->runtime_r->LinksOfPeer(harness_->peer_id_b).empty());
 
   Wait<void> a_assoc;
   harness_->runtime_a->EnsureAssociation("relay", a_assoc.LinkFn());
@@ -1033,7 +1047,7 @@ TEST_F(AmpCircuitPairComposeTest, PeerIdOnlyPrefersConnectedOverStalePrivatePref
   harness_->runtime_b->EnsureAssociation("relay", b_assoc.LinkFn());
   b_assoc.PumpUntilDone(*harness_);
   ASSERT_TRUE(b_assoc.result) << b_assoc.result.error().message;
-  ASSERT_TRUE(harness_->mgr_r().FindLinkByPeerId(harness_->peer_id_b) != nullptr);
+  ASSERT_TRUE(!harness_->runtime_r->LinksOfPeer(harness_->peer_id_b).empty());
 
   Wait<void> a_assoc;
   harness_->runtime_a->EnsureAssociation("relay", a_assoc.LinkFn());
@@ -1043,7 +1057,7 @@ TEST_F(AmpCircuitPairComposeTest, PeerIdOnlyPrefersConnectedOverStalePrivatePref
   const std::string private_ma = "/ip4/10.255.255.1/udp/9/adp/2/p2p/" + harness_->peer_id_b;
   ASSERT_TRUE(static_cast<bool>(harness_->runtime_r->RegisterEndpoint(harness_->peer_id_b, private_ma)));
   ASSERT_EQ(harness_->runtime_r->PreferredMultiaddr(harness_->peer_id_b).value_or(""), private_ma);
-  ASSERT_GT(harness_->mgr_r().CountConnectedLinksForPeerId(harness_->peer_id_b), 0);
+  ASSERT_GT(ConnectedLinks(*harness_->runtime_r, harness_->peer_id_b), 0);
 
   auto nested = EstablishNestedPairPath(/*peer_id_only=*/true);
   ASSERT_TRUE(nested) << nested.error().message;
@@ -1062,7 +1076,7 @@ TEST_F(AmpCircuitPairComposeTest, PeerIdOnlyPrivatePreferredFastFailsWhenNotConn
   ASSERT_TRUE(a_assoc.result) << a_assoc.result.error().message;
 
   // Do not park B. Poison hop book with a private Preferred for B.
-  ASSERT_EQ(harness_->mgr_r().CountConnectedLinksForPeerId(harness_->peer_id_b), 0u);
+  ASSERT_EQ(ConnectedLinks(*harness_->runtime_r, harness_->peer_id_b), 0u);
   const std::string private_ma = "/ip4/10.255.255.1/udp/9/adp/2/p2p/" + harness_->peer_id_b;
   ASSERT_TRUE(static_cast<bool>(harness_->runtime_r->RegisterEndpoint(harness_->peer_id_b, private_ma)));
   ASSERT_EQ(harness_->runtime_r->PreferredMultiaddr(harness_->peer_id_b).value_or(""), private_ma);
@@ -1106,7 +1120,7 @@ TEST_F(AmpCircuitPairComposeTest, PeerIdOnlyServeDialResumesWhenFarLinkConnects)
   harness_->runtime_a->EnsureAssociation("relay", a_assoc.LinkFn());
   a_assoc.PumpUntilDone(*harness_);
   ASSERT_TRUE(a_assoc.result) << a_assoc.result.error().message;
-  ASSERT_EQ(harness_->mgr_r().CountConnectedLinksForPeerId(harness_->peer_id_b), 0u);
+  ASSERT_EQ(ConnectedLinks(*harness_->runtime_r, harness_->peer_id_b), 0u);
 
   mesh::CircuitBridgeTarget target;
   target.target_peer_id = harness_->peer_id_b;
@@ -1127,7 +1141,7 @@ TEST_F(AmpCircuitPairComposeTest, PeerIdOnlyServeDialResumesWhenFarLinkConnects)
   harness_->runtime_b->EnsureAssociation("relay", b_assoc.LinkFn());
   b_assoc.PumpUntilDone(*harness_);
   ASSERT_TRUE(b_assoc.result) << b_assoc.result.error().message;
-  ASSERT_GT(harness_->mgr_r().CountConnectedLinksForPeerId(harness_->peer_id_b), 0u);
+  ASSERT_GT(ConnectedLinks(*harness_->runtime_r, harness_->peer_id_b), 0u);
 
   bridge_wait.PumpUntilDone(*harness_);
   ASSERT_TRUE(bridge_wait.result) << bridge_wait.result.error().message;

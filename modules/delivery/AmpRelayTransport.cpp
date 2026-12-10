@@ -8,7 +8,7 @@
 #include <memory>
 #include <utility>
 #include "common/ValueJson.h"
-#include "mesh/shared/AmpParkUntil.h"
+#include "mesh/shared/AmpUntilSettled.h"
 #include "delivery/types/Names.h"
 
 namespace pp::delivery {
@@ -16,10 +16,6 @@ namespace pp::delivery {
 namespace {
 
 using Clock = std::chrono::steady_clock;
-
-int64_t SteadyDeadlineMs(const Clock::time_point deadline) {
-  return std::chrono::duration_cast<std::chrono::milliseconds>(deadline.time_since_epoch()).count();
-}
 
 std::chrono::milliseconds Remaining(const Clock::time_point deadline) {
   const auto now = Clock::now();
@@ -52,19 +48,18 @@ Roe<RelayAnswer> ReadRelayAmpAnswer(const std::string& frame) {
   return RelayAnswer{.status = static_cast<long>(*status), .body = DumpJson(body)};
 }
 
-AmpRelayTransport::AmpRelayTransport(mesh::IChatPeerLinks& links, std::string relay_peer_id,
-                                     std::vector<std::string> hints, IoPump io_pump, IoPost post_io, IoAfter post_after)
-    : links_(links),
-      relay_peer_id_(std::move(relay_peer_id)),
-      hints_(RelayDialHints(relay_peer_id_, hints)),
-      io_pump_(std::move(io_pump)),
-      post_io_(std::move(post_io)),
-      post_after_(std::move(post_after)) {}
+pp::amp::ChannelPolicy RelayCallPolicy() {
+  return pp::amp::ControlJsonChannelPolicy(std::chrono::milliseconds(8000));
+}
+
+AmpRelayTransport::AmpRelayTransport(std::shared_ptr<PeerPort> port, std::string relay_peer_id,
+                                     std::vector<std::string> hints)
+    : port_(std::move(port)), relay_peer_id_(std::move(relay_peer_id)), hints_(RelayDialHints(relay_peer_id_, hints)) {}
 
 void AmpRelayTransport::RegisterHintsOnce() {
   std::call_once(hints_registered_, [this] {
-    if (!hints_.empty()) {
-      (void)links_.RegisterEndpoints(relay_peer_id_, hints_);
+    if (std::optional<pp::amp::AmpGuest> guest = port_->Guest(); guest && !hints_.empty()) {
+      (void)guest->RegisterEndpoints(relay_peer_id_, hints_);
     }
   });
 }
@@ -73,7 +68,7 @@ Roe<RelayAnswer> AmpRelayTransport::Call(const std::string_view op, const Object
   if (relay_peer_id_.empty()) {
     return AppError::Config(Err::Config::MissingKey, "Relay over Amp: no PeerId");
   }
-  if (detached_.load(std::memory_order_acquire)) {
+  if (detached_.load(std::memory_order_acquire) || !port_) {
     return NoAnswer(Err::Network::Unreachable, "the mesh is not up");
   }
   Object request;
@@ -86,7 +81,6 @@ Roe<RelayAnswer> AmpRelayTransport::Call(const std::string_view op, const Object
   RegisterHintsOnce();
 
   const auto deadline = Clock::now() + answer_timeout_;
-  const auto read_timeout = Remaining(deadline);
   auto settled = std::make_shared<std::atomic<bool>>(false);
   auto promise = std::make_shared<std::promise<Roe<std::string>>>();
   auto future = promise->get_future();
@@ -103,63 +97,47 @@ Roe<RelayAnswer> AmpRelayTransport::Call(const std::string_view op, const Object
         promise->set_value(std::move(value));
       });
 
-  const std::string peer = relay_peer_id_;
-  // The callbacks may run after a timed-out Call returned: they hold the links (the mesh's, which outlive any call)
-  // and copies of the io hooks, never this transport.
-  mesh::IChatPeerLinks* links = &links_;
-  const IoPump io_pump = io_pump_;
-  const IoPost post_io = post_io_;
-  const IoAfter post_after = post_after_;
-  links->EnsureAssociation(peer, [links, io_pump, post_io, post_after, peer, request_json, finish, settled,
-                                  session_holder, deadline, read_timeout](mesh::IChatPeerLinks::LinkRoe link) {
-    if (!link) {
-      (*finish)(NoAnswer(Err::Network::Unreachable, "no link: " + link.error().message));
-      return;
+  // The callbacks may run after a timed-out Call returned: they hold the port (which outlives any call) and the
+  // call's own state, never this transport.
+  pp::amp::PortHandlers handlers;
+  handlers.on_frame = [finish](Roe<std::vector<uint8_t>> frame) {
+    if (!frame) {
+      (*finish)(NoAnswer(Err::Network::Unreachable, "the channel closed before an answer"));
+    } else {
+      (*finish)(std::string(frame->begin(), frame->end()));
     }
-    links->OpenChannel(
-        peer, kRpcRelayProtocolId, pp::amp::ControlJsonChannelPolicy(read_timeout),
-        [links, io_pump, post_io, post_after, peer, request_json, finish, settled, session_holder, deadline,
-         read_timeout](mesh::IChatPeerLinks::ChannelRoe channel) {
-          if (!channel) {
-            (*finish)(NoAnswer(Err::Network::Unreachable, "no channel: " + channel.error().message));
-            return;
-          }
-          const uint32_t channel_id = *channel;
-          links->WhenChannelOpen(
-              peer, channel_id, SteadyDeadlineMs(deadline),
-              [links, io_pump, post_io, post_after, peer, channel_id, request_json, finish, settled, session_holder,
-               deadline, read_timeout](const bool open) {
-                if (!open) {
-                  (*finish)(NoAnswer(Err::Network::Unreachable, "the channel did not open"));
+    return false; // one answer per channel
+  };
+  port_->Open(relay_peer_id_, PeerReach::Full, Remaining(deadline), std::move(handlers),
+              [port = port_, request_json, finish, settled, session_holder, deadline](mesh::MeshPortOpenRoe opened) {
+                if (!opened) {
+                  (*finish)(NoAnswer(Err::Network::Unreachable, "no channel: " + opened.error().message));
                   return;
                 }
-                *session_holder = links->BindChannel(
-                    peer, channel_id, pp::amp::ControlJsonChannelPolicy(read_timeout),
-                    [finish](Roe<std::vector<uint8_t>> frame) {
-                      if (!frame) {
-                        (*finish)(NoAnswer(Err::Network::Unreachable, "the channel closed before an answer"));
-                      } else {
-                        (*finish)(std::string(frame->begin(), frame->end()));
-                      }
-                      return false; // one answer per channel
-                    });
+                *session_holder = opened.value().channel.session;
                 if (!*session_holder ||
-                    !(*session_holder)
-                         ->EnqueueOutbound(std::vector<uint8_t>(request_json.begin(), request_json.end()))) {
+                    !(*session_holder)->Send(std::vector<uint8_t>(request_json.begin(), request_json.end()))) {
                   (*finish)(NoAnswer(Err::Network::Unreachable, "the request could not be sent"));
                   return;
                 }
                 mesh::AmpScheduleUntilSettled(
-                    post_io, io_pump, settled, deadline,
-                    [finish]() { (*finish)(NoAnswer(Err::Network::Timeout, "no answer in time")); }, post_after);
+                    PostToIoOf(port->Guest()), settled, deadline,
+                    [finish]() { (*finish)(NoAnswer(Err::Network::Timeout, "no answer in time")); },
+                    PostAfterOf(port->Guest()));
               });
-        });
-  });
 
-  mesh::AmpParkUntil([&] { return future.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready; },
-                     deadline, io_pump_);
-  if (future.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready) {
-    (*finish)(NoAnswer(Err::Network::Timeout, "no answer in time"));
+  // A worker thread waits; the mesh's driver runs the lane meanwhile.
+  if (future.wait_until(deadline) != std::future_status::ready && !settled->exchange(true, std::memory_order_acq_rel)) {
+    // Given up here, on the caller's thread: the channel is the io lane's, so it closes there (`finish` runs on the
+    // lane and would close it in place).
+    promise->set_value(NoAnswer(Err::Network::Timeout, "no answer in time"));
+    if (auto post_io = PostToIoOf(port_->Guest())) {
+      post_io([session_holder]() {
+        if (*session_holder) {
+          (*session_holder)->Close();
+        }
+      });
+    }
   }
   auto frame = future.get();
   if (!frame) {

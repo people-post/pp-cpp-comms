@@ -39,15 +39,14 @@ void CallMediaPlane::OnMeshStarted() {
   std::optional<pp::amp::AmpGuest> lane = m->AmpGuest();
   mesh::LivePaths::Options options;
   options.timer_clock = &MonotonicClock::Process();
+  options.protocol = LivePathsTransport::Protocol(); // the call's own: the mesh names no product protocol (v12)
   std::shared_ptr<mesh::LivePaths> paths =
       connectivity_ && lane ? mesh::LivePaths::Create(*connectivity_, options) : nullptr;
   if (!paths) {
     log().warning << "call-media transport unavailable (the mesh's live paths need Amp and a wired connectivity)";
     return;
   }
-  auto pump = [m]() { m->Tick(); };
-  call_media_ =
-      std::make_unique<LivePathsTransport>(std::move(paths), *lane, MonotonicClock::Process(), std::move(pump));
+  call_media_ = std::make_unique<LivePathsTransport>(std::move(paths), *lane, MonotonicClock::Process());
   call_media_->Start();
   log().info << "call-media transport=live-paths";
 }

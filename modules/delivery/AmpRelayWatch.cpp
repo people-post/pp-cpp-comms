@@ -22,23 +22,18 @@ int64_t SteadyNowMs() {
   return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count();
 }
 
-/**
- * A held exchange: every frame read, none awaited (the pings and the silence check keep it honest), and its link kept
- * warm while it is open: a cold link silent for 5 s is evicted (pp-cpp-amp docs/KEEPALIVE.md), and a watch is silent
- * but for the relay's pings every 30 s.
- */
-pp::amp::ChannelPolicy WatchPolicy() {
+/** How long a watch's channel may take to open (a call's answer wait, AMP.md § Limits). */
+constexpr auto kOpenTimeout = std::chrono::milliseconds(8000);
+
+} // namespace
+
+pp::amp::ChannelPolicy RelayWatchPolicy() {
   pp::amp::ChannelPolicy policy = pp::amp::ControlJsonChannelPolicy();
   policy.read_once = false;
   policy.read_timeout = std::chrono::milliseconds{0};
   policy.keepalive = pp::amp::KeepaliveTier::Warm;
   return policy;
 }
-
-/** How long a watch's channel may take to open (a call's answer wait, AMP.md § Limits). */
-constexpr auto kOpenTimeout = std::chrono::milliseconds(8000);
-
-} // namespace
 
 struct AmpRelayWatch::State : std::enable_shared_from_this<State> {
   explicit State(Options given)
@@ -67,8 +62,9 @@ struct AmpRelayWatch::State : std::enable_shared_from_this<State> {
   }
 
   void After(const int64_t ms, std::function<void()> task) const {
-    if (options.post_after) {
-      options.post_after(std::chrono::milliseconds(std::max<int64_t>(ms, 1)), std::move(task));
+    const IoAfter after = options.post_after ? options.post_after : PostAfterOf(options.port->Guest());
+    if (after) {
+      after(std::chrono::milliseconds(std::max<int64_t>(ms, 1)), std::move(task));
     }
   }
 
@@ -126,7 +122,7 @@ struct AmpRelayWatch::State : std::enable_shared_from_this<State> {
     request.set("body", *body);
     const std::string json = DumpJson(request);
 
-    mesh::IChatPeerLinks* links = options.links;
+    const std::shared_ptr<PeerPort> port = options.port;
     const std::string peer = options.relay_peer_id;
     bool register_hints = false;
     {
@@ -135,50 +131,13 @@ struct AmpRelayWatch::State : std::enable_shared_from_this<State> {
       hints_registered = true;
     }
     if (register_hints) {
-      (void)links->RegisterEndpoints(peer, hints);
-    }
-    const int64_t open_by =
-        std::chrono::duration_cast<std::chrono::milliseconds>((Clock::now() + kOpenTimeout).time_since_epoch()).count();
-    std::weak_ptr<State> weak = weak_from_this();
-    links->EnsureAssociation(peer, [weak, gen, links, peer, json, open_by](mesh::IChatPeerLinks::LinkRoe link) {
-      auto s = weak.lock();
-      if (!s || !s->Current(gen)) {
-        return;
+      if (std::optional<pp::amp::AmpGuest> guest = port->Guest()) {
+        (void)guest->RegisterEndpoints(peer, hints);
       }
-      if (!link) {
-        s->Fail(gen, false);
-        return;
-      }
-      links->OpenChannel(peer, kRpcRelayProtocolId, WatchPolicy(),
-                         [weak, gen, links, peer, json, open_by](mesh::IChatPeerLinks::ChannelRoe channel) {
-                           auto s = weak.lock();
-                           if (!s || !s->Current(gen)) {
-                             return;
-                           }
-                           if (!channel) {
-                             s->Fail(gen, false);
-                             return;
-                           }
-                           const uint32_t id = *channel;
-                           links->WhenChannelOpen(peer, id, open_by, [weak, gen, links, peer, id, json](bool open) {
-                             auto s = weak.lock();
-                             if (s && s->Current(gen)) {
-                               s->Bound(gen, open, *links, peer, id, json);
-                             }
-                           });
-                         });
-    });
-  }
-
-  /** The channel of `gen` opened (or not): read every frame on it, and send the watch. */
-  void Bound(const uint64_t gen, const bool open, mesh::IChatPeerLinks& links, const std::string& peer,
-             const uint32_t id, const std::string& json) {
-    if (!open) {
-      Fail(gen, false);
-      return;
     }
     std::weak_ptr<State> weak = weak_from_this();
-    auto bound = links.BindChannel(peer, id, WatchPolicy(), [weak, gen](Roe<std::vector<uint8_t>> frame) {
+    pp::amp::PortHandlers handlers;
+    handlers.on_frame = [weak, gen](Roe<std::vector<uint8_t>> frame) {
       auto s = weak.lock();
       if (!s) {
         return false;
@@ -188,18 +147,37 @@ struct AmpRelayWatch::State : std::enable_shared_from_this<State> {
         return false;
       }
       return s->Heard(gen, std::string(frame->begin(), frame->end()));
-    });
-    if (bound) {
-      // The relay's close, a reset or the link dropping (our own Close comes after `gen` ended: ignored).
-      bound->SetClosedCallback([weak, gen](const char* reason) {
-        if (auto s = weak.lock(); s && s->Current(gen)) {
-          logging::getLogger("AmpRelayWatch").info << "watch on " << s->options.relay_peer_id
-                                                   << " closed: " << (reason ? reason : "");
-          s->Fail(gen, false);
-        }
-      });
+    };
+    // The relay's close, a reset or the link dropping (our own Close comes after `gen` ended: ignored).
+    handlers.on_closed = [weak, gen](const pp::amp::ChannelEnd& end) {
+      if (auto s = weak.lock(); s && s->Current(gen)) {
+        logging::getLogger("AmpRelayWatch").info << "watch on " << s->options.relay_peer_id << " closed: " << end.text;
+        s->Fail(gen, false);
+      }
+    };
+    port->Open(peer, PeerReach::Full, kOpenTimeout, std::move(handlers),
+               [weak, gen, json](mesh::MeshPortOpenRoe opened) {
+                 auto s = weak.lock();
+                 if (!s) {
+                   if (opened && opened.value().channel.session) {
+                     opened.value().channel.session->Close();
+                   }
+                   return;
+                 }
+                 s->Opened(gen, std::move(opened), json);
+               });
+  }
+
+  /** The channel of `gen` opened (or not): send the watch on it, and hold it. */
+  void Opened(const uint64_t gen, mesh::MeshPortOpenRoe opened, const std::string& json) {
+    std::shared_ptr<pp::amp::ChannelSession> bound = opened ? opened.value().channel.session : nullptr;
+    if (!Current(gen)) {
+      if (bound) {
+        bound->Close();
+      }
+      return;
     }
-    if (!bound || !bound->EnqueueOutbound(std::vector<uint8_t>(json.begin(), json.end()))) {
+    if (!bound || !bound->Send(std::vector<uint8_t>(json.begin(), json.end()))) {
       if (bound) {
         bound->Close();
       }
@@ -314,8 +292,8 @@ AmpRelayWatch::~AmpRelayWatch() {
 }
 
 void AmpRelayWatch::Start() {
-  if (state_->options.links == nullptr || state_->options.relay_peer_id.empty() || !state_->options.post_after) {
-    logging::getLogger("AmpRelayWatch").warning << "watch not started: no links, PeerId or timers";
+  if (state_->options.port == nullptr || state_->options.relay_peer_id.empty()) {
+    logging::getLogger("AmpRelayWatch").warning << "watch not started: no port or PeerId";
     return;
   }
   state_->Start();

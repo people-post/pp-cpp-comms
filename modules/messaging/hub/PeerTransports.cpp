@@ -39,19 +39,26 @@ IChatBlobPeerService* PeerTransports::BlobService() const {
   return blob_.get();
 }
 
-void PeerTransports::Attach(mesh::IChatPeerLinks& people, std::function<void()> io_pump, WorkerPost worker_post,
-                            WorkerPost post_io, PostAfter post_after) {
-  if (links_ == &people && history_ && blob_) {
-    return; // already attached to these links
+void PeerTransports::Attach(delivery::PeerPorts& node, delivery::PeerTargets targets, WorkerPost worker_post) {
+  if (node_ == &node && history_ && blob_) {
+    return; // already attached to this node
   }
   Detach();
-  links_ = &people;
   if (!worker_post) {
     worker_post = [](std::function<void()> task) { AppRuntime::PostWorkerNormal(std::move(task)); };
   }
+  std::shared_ptr<delivery::PeerPort> blob_port = node.Port(kChatBlobProtocolId, AmpChatBlobTransport::OpenPolicy());
+  std::shared_ptr<delivery::PeerPort> history_port =
+      node.Port(kChatHistoryProtocolId, AmpChatHistoryTransport::OpenPolicy());
+  if (!blob_port || !history_port) {
+    log().warning << "Attach: no ports on the node (the mesh is not wired)";
+    return;
+  }
+  node_ = &node;
 
-  auto blob = std::make_unique<AmpChatBlobTransport>(people, io_pump, store_, identity_, signing_key_resolver_,
-                                                     worker_post, post_io, post_after);
+  auto blob = std::make_unique<AmpChatBlobTransport>(std::move(blob_port), store_, identity_, signing_key_resolver_,
+                                                     worker_post);
+  blob->SetTargets(targets);
   blob->Start();
   if (!profile_data_dir_.empty()) {
     blob->SetProfileDataDir(profile_data_dir_);
@@ -59,19 +66,20 @@ void PeerTransports::Attach(mesh::IChatPeerLinks& people, std::function<void()> 
   blob->SetContent(content_);
   blob_ = std::move(blob);
 
-  auto history = std::make_unique<AmpChatHistoryTransport>(people, io_pump, store_, identity_, psk_store_,
-                                                           signing_key_resolver_, worker_post, post_io, post_after);
+  auto history = std::make_unique<AmpChatHistoryTransport>(std::move(history_port), store_, identity_, psk_store_,
+                                                           signing_key_resolver_, worker_post);
+  history->SetTargets(std::move(targets));
   history->Start();
   history_ = std::move(history);
-  // Delivery's PeerAccess attached direct chat and the account cards on these links just before.
+  // Delivery's PeerAccess attached direct chat and the account cards on this node just before.
   log().info << "direct chat/history/blob/account-card transport=amp";
 }
 
 void PeerTransports::Detach() {
-  // Destructors call Stop() → RemoveProtocolHandler on the links; Amp must still be alive.
+  // The transports stop serving their ports (a port the mesh detached already touches nothing).
   history_.reset();
   blob_.reset();
-  links_ = nullptr;
+  node_ = nullptr;
 }
 
 } // namespace pp::messaging

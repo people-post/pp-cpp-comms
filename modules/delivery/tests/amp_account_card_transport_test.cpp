@@ -1,5 +1,6 @@
 #include "delivery/AmpAccountCardTransport.h"
 
+#include "delivery/PeerPort.h"
 #include "mesh/testing/mesh_test_harness.h"
 
 #include <gtest/gtest.h>
@@ -22,12 +23,12 @@ TEST(AmpAccountCardTransportTest, OneRequestOneAnswerNamingTheAskingDevice) {
   auto created = mesh::test::AmpMeshHarness::Create();
   ASSERT_TRUE(static_cast<bool>(created));
   auto harness = std::move(*created);
-  ASSERT_TRUE(static_cast<bool>(harness->chat_a().RegisterEndpoint("b", harness->ma_b)));
-  ASSERT_TRUE(static_cast<bool>(harness->chat_b().RegisterEndpoint("a", harness->ma_a)));
-  AmpAccountCardTransport a(
-      harness->chat_a(), [&] { harness->PumpBoth(); }, {}, harness->MakePostIoA(), harness->MakePostAfterA());
-  AmpAccountCardTransport b(
-      harness->chat_b(), [&] { harness->PumpBoth(); }, {}, harness->MakePostIoB(), harness->MakePostAfterB());
+  ASSERT_TRUE(static_cast<bool>(harness->runtime_a->RegisterEndpoint(harness->peer_id_b, harness->ma_b)));
+  ASSERT_TRUE(static_cast<bool>(harness->runtime_b->RegisterEndpoint(harness->peer_id_a, harness->ma_a)));
+  auto ports_a = AmpPeerPorts(*harness->runtime_a);
+  auto ports_b = AmpPeerPorts(*harness->runtime_b);
+  AmpAccountCardTransport a(ports_a->Port(kAccountCardProtocolId, AmpAccountCardTransport::OpenPolicy()), {});
+  AmpAccountCardTransport b(ports_b->Port(kAccountCardProtocolId, AmpAccountCardTransport::OpenPolicy()), {});
   a.Start();
   b.Start();
 
@@ -43,7 +44,7 @@ TEST(AmpAccountCardTransportTest, OneRequestOneAnswerNamingTheAskingDevice) {
   std::mutex mu;
   std::condition_variable cv;
   std::optional<Roe<AccountCardReply>> got;
-  a.FetchAsync("b", AccountCardRequest{.account_id = "account:bob"}, [&](Roe<AccountCardReply> reply) {
+  a.FetchAsync(harness->peer_id_b, AccountCardRequest{.account_id = "account:bob"}, [&](Roe<AccountCardReply> reply) {
     std::lock_guard lock(mu);
     got = std::move(reply);
     cv.notify_one();
@@ -72,19 +73,18 @@ TEST(AmpAccountCardTransportTest, TheCallersContinuationRunsOnTheWorkerNotTheLan
   auto created = mesh::test::AmpMeshHarness::Create();
   ASSERT_TRUE(static_cast<bool>(created));
   auto harness = std::move(*created);
-  ASSERT_TRUE(static_cast<bool>(harness->chat_a().RegisterEndpoint("b", harness->ma_b)));
-  ASSERT_TRUE(static_cast<bool>(harness->chat_b().RegisterEndpoint("a", harness->ma_a)));
+  ASSERT_TRUE(static_cast<bool>(harness->runtime_a->RegisterEndpoint(harness->peer_id_b, harness->ma_b)));
+  ASSERT_TRUE(static_cast<bool>(harness->runtime_b->RegisterEndpoint(harness->peer_id_a, harness->ma_a)));
+  auto ports_a = AmpPeerPorts(*harness->runtime_a);
+  auto ports_b = AmpPeerPorts(*harness->runtime_b);
   std::mutex queue_mu;
   std::vector<std::function<void()>> worker_queue; // the test is the worker: it runs these after pumping
-  AmpAccountCardTransport a(
-      harness->chat_a(), [&] { harness->PumpBoth(); },
-      [&](std::function<void()> task) {
-        std::lock_guard lock(queue_mu);
-        worker_queue.push_back(std::move(task));
-      },
-      harness->MakePostIoA(), harness->MakePostAfterA());
-  AmpAccountCardTransport b(
-      harness->chat_b(), [&] { harness->PumpBoth(); }, {}, harness->MakePostIoB(), harness->MakePostAfterB());
+  AmpAccountCardTransport a(ports_a->Port(kAccountCardProtocolId, AmpAccountCardTransport::OpenPolicy()),
+                            [&](std::function<void()> task) {
+                              std::lock_guard lock(queue_mu);
+                              worker_queue.push_back(std::move(task));
+                            });
+  AmpAccountCardTransport b(ports_b->Port(kAccountCardProtocolId, AmpAccountCardTransport::OpenPolicy()), {});
   a.Start();
   b.Start();
   b.SetAnswer([](const AccountCardRequest& request, const std::string&) {
@@ -96,7 +96,7 @@ TEST(AmpAccountCardTransportTest, TheCallersContinuationRunsOnTheWorkerNotTheLan
 
   bool on_worker = false;
   std::optional<bool> answered_on_worker;
-  a.FetchAsync("b", AccountCardRequest{.account_id = "account:bob"},
+  a.FetchAsync(harness->peer_id_b, AccountCardRequest{.account_id = "account:bob"},
                [&](Roe<AccountCardReply> reply) { answered_on_worker = on_worker && static_cast<bool>(reply); });
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(8);
   bool queued = false;

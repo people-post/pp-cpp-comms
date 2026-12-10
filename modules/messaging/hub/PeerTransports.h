@@ -7,7 +7,7 @@
 #include "delivery/types/IPeerSessionStore.h"
 #include "core/people/PeerSigningKeyStore.h"
 #include "core/people/IdentityStore.h"
-#include "mesh/host/MeshPorts.h"
+#include "delivery/PeerPort.h"
 
 #include <chrono>
 #include <functional>
@@ -25,11 +25,10 @@ class IChatHistoryPeerClient;
 namespace pp::messaging {
 
 /**
- * Messaging's mesh transports for one Amp peer-links instance ([A020] single entry): chat history and chat blobs
- * (thread-scoped; the blobs move later with the conversation layer). They ride the people-facing links delivery's
- * PeerAccess holds (its PeopleLinks: behind the address-disclosure gate), which also carries direct chat, the
- * account-card exchange and the peers' dial endpoints. Attach after PeerAccess attaches, detach before it detaches (the
- * transports' destructors unregister from the links).
+ * Messaging's mesh transports on one node's ports ([A020] single entry): chat history and chat blobs (thread-scoped;
+ * the blobs move later with the conversation layer). They open on the node delivery's PeerAccess attached to, by its
+ * targets (an account's devices, the address-disclosure gate), as direct chat and the account-card exchange do.
+ * Attach after PeerAccess attaches, detach before it detaches (the transports stop serving their ports).
  *
  * Attach / Detach / the setters on the stack's thread; the transports themselves are safe to use from any thread while
  * attached.
@@ -37,7 +36,6 @@ namespace pp::messaging {
 class PeerTransports : public Module {
 public:
   using WorkerPost = std::function<void(std::function<void()>)>;
-  using PostAfter = std::function<void(std::chrono::milliseconds, std::function<void()>)>;
 
   PeerTransports(IThreadStore& store, IdentityStore& identity, IPeerSigningKeyResolver& signing_key_resolver,
                  IPeerSessionStore& psk_store);
@@ -50,13 +48,12 @@ public:
   void SetContent(std::shared_ptr<CasStore> content);
 
   /**
-   * Build the transports on `people` (PeerAccess::PeopleLinks; idempotent while attached to the same links). Detach
-   * before those links go.
+   * Build the transports on ports of `node` (PeerAccess::Node), opening by `targets` (PeerAccess::Targets; idempotent
+   * while attached to the same node). Detach before the node goes. Setup thread: the ports are made here.
    */
-  void Attach(mesh::IChatPeerLinks& people, std::function<void()> io_pump = {}, WorkerPost worker_post = {},
-              WorkerPost post_io = {}, PostAfter post_after = {});
+  void Attach(delivery::PeerPorts& node, delivery::PeerTargets targets, WorkerPost worker_post = {});
   void Detach();
-  bool Attached() const { return links_ != nullptr; }
+  bool Attached() const { return node_ != nullptr; }
 
   IChatHistoryPeerClient* History() const { return history_.get(); }
   IChatBlobPeerClient* BlobClient() const;
@@ -69,8 +66,8 @@ private:
   IPeerSessionStore& psk_store_;
   std::string profile_data_dir_;
   std::shared_ptr<CasStore> content_;
-  /** The people-facing links the transports ride (PeerAccess's; it outlives them). */
-  mesh::IChatPeerLinks* links_ = nullptr;
+  /** The node the transports' ports are on (PeerAccess's; it outlives them). */
+  delivery::PeerPorts* node_ = nullptr;
   std::unique_ptr<IChatHistoryPeerClient> history_;
   std::unique_ptr<AmpChatBlobTransport> blob_;
 };

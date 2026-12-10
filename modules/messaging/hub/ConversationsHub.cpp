@@ -173,12 +173,13 @@ bool ConversationsHub::AttachToMesh() {
 }
 
 void ConversationsHub::DetachFromMesh() {
-  // Our node relays' clients ride the links: detached first (a poll still holding one is refused without touching the
-  // links); their inboxes and registrations are rebuilt at the next attach.
+  // Our node relays' clients open on the node's ports: detached first (a poll still holding one is refused without
+  // touching them); their inboxes and registrations are rebuilt at the next attach.
   relays_.NodeRelays().DetachMesh();
   if (mesh_messaging_) {
     mesh_messaging_->DetachAmpTransports();
   }
+  peer_ports_.reset(); // after everything on it
 }
 
 ConversationsHub::~ConversationsHub() {
@@ -969,43 +970,17 @@ Roe<void> ConversationsHub::AttachAmpMessagingStack() {
     return Error("local messaging stack not built");
   }
 
-  mesh::IChatPeerLinks* amp_links = nullptr;
-  std::function<void()> amp_pump;
-  std::function<void(std::function<void()>)> amp_worker;
-  std::function<void(std::function<void()>)> amp_post_io;
-  std::function<void(std::chrono::milliseconds, std::function<void()>)> amp_post_after;
-  if (auto chat = mesh->ChatDeps(); chat) {
-    amp_links = &chat->links;
-    amp_pump = std::move(chat->io.io_pump);
-    amp_worker = std::move(chat->io.post_worker);
-    amp_post_io = std::move(chat->io.post_io);
-    amp_post_after = std::move(chat->io.post_after);
-  }
-  if (amp_pump && !amp_worker) {
-    amp_worker = [](std::function<void()> task) { AppRuntime::PostWorkerNormal(std::move(task)); };
-  }
-  if (!amp_links) {
-    log().warning << "AttachAmpMessagingStack: Amp chat deps unavailable";
-    return {};
-  }
-
-  // A peer quiet for kRecentPeerWarmMs loses chat's / the call's warm mark (#577): through the chat links port, which
-  // marks it (MarkWarm) under the same dial key — a key or a PeerId, as the mark was made — and clears it (ClearWarm,
-  // mesh v11.3; pp-dude capability-repos CR031 step 8). The port posts it to the lane: the caller (the warm marks'
-  // sweep, on a worker) never waits for the lane's turn (#816).
-  mesh_messaging_->SetClearPeerWarm([this](const std::string& peer_key) {
-    mesh::MeshHost* now = MeshHostOrNull();
-    if (auto chat = now ? now->ChatDeps() : std::nullopt) {
-      chat->links.ClearWarm(peer_key);
-    }
-  });
+  // The node's ports, on the mesh's connectivity (MeshPort; pp-dude capability-repos CR031 step 9): new at each attach,
+  // since a rewire detaches the ports of the last one. The transports move onto them before the old ones go.
+  std::unique_ptr<delivery::PeerPorts> ports = delivery::MeshPeerPorts(mesh_owner_->Connectivity());
+  const auto worker = [](std::function<void()> task) { AppRuntime::PostWorkerNormal(std::move(task)); };
   // Keep the same MeshDeliveryOrchestrator instance — timers / SyncInbox workers may already
   // hold `this`. Recreating here caused "mutex lock failed: Invalid argument" + segfault.
-  // Our node relays ride the plain links (a relay's operator sees addresses), with the same io (NR4 step 5).
-  mesh::MeshIoContext node_io{
-      .io_pump = amp_pump, .post_worker = amp_worker, .post_io = amp_post_io, .post_after = amp_post_after};
-  mesh_messaging_->AttachAmpTransports(amp_links, std::move(amp_pump), std::move(amp_worker), std::move(amp_post_io),
-                                       std::move(amp_post_after));
+  mesh_messaging_->AttachAmpTransports(ports.get(), worker);
+  if (!mesh_messaging_->Peers().Attached()) {
+    log().warning << "AttachAmpMessagingStack: no ports on the mesh (not wired)";
+    return {};
+  }
   relays_.NodeRelays().SetOnMail([this]() {
     // A node relay's watch: mail is waiting there. Polled now, as on a wake (off the mesh's lane).
     AppRuntime::PostWorkerNormal([this]() {
@@ -1014,7 +989,9 @@ Roe<void> ConversationsHub::AttachAmpMessagingStack() {
       }
     });
   });
-  relays_.NodeRelays().AttachMesh(amp_links, std::move(node_io));
+  // Our node relays on the same node: the relay's protocol, the mesh's full reach and no disclosure gate (NR4 step 5).
+  relays_.NodeRelays().AttachMesh(*ports, worker);
+  peer_ports_ = std::move(ports);
   WireOurRelays(); // their inboxes and registrations join ours
   WireAttachmentDownloads();
   // Same orchestrator, now with Amp transports: what rides the hub keeps what it built on it (rebuilding

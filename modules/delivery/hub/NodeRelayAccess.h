@@ -11,7 +11,7 @@
 #include "core/net/internal/RelayRegistrationClient.h"
 #include "core/net/ProviderReceipts.h"
 #include "core/net/RelayRegistrationsWorkflow.h"
-#include "mesh/host/MeshPorts.h"
+#include "delivery/PeerPort.h"
 
 #include <functional>
 #include <memory>
@@ -24,8 +24,8 @@ namespace pp::delivery {
 
 /**
  * Our node relays at work (pp-dude node-relay NR4, step 5): the list (OurNodeRelaysStore) and its workflow, and for
- * each relay, while the mesh is attached, its clients over Amp — one AmpRelayTransport on the plain links carrying the
- * mailbox (RelayMailboxClient), our registration (RelayRegistrationClient) and a held watch (AmpRelayWatch).
+ * each relay, while the mesh is attached, its clients over Amp — one AmpRelayTransport (the mesh's full reach, no
+ * disclosure gate: a relay's operator sees addresses) carrying the mailbox (RelayMailboxClient), our registration (RelayRegistrationClient) and a held watch (AmpRelayWatch).
  *
  * What it hands on: the inboxes messaging polls (after the https relays': never the preferred one), the relays our
  * registrations follow (keyed by NodeRelayKey; no push binding), and the card's `amp_relays` / `owned_relays`. A
@@ -61,11 +61,12 @@ public:
   /** A watch said mail is waiting (any thread): poll now. */
   void SetOnMail(std::function<void()> on_mail);
   /**
-   * The mesh is up: the plain links (not the disclosure-gated ones: a relay's operator sees addresses) and its io. The
-   * clients are built for the list now (Rebuild). The links outlive Detach.
+   * The mesh is up: the relay protocol's ports are made on `ports` (a call's and a watch's; no disclosure gate: a
+   * relay's operator sees addresses), the watches' callbacks go to `post_worker`. The clients are built for the list
+   * now (Rebuild). Setup thread (the ports are made here).
    */
-  void AttachMesh(mesh::IChatPeerLinks* links, mesh::MeshIoContext io);
-  /** The mesh goes: every watch stops and every client goes (before the links do). */
+  void AttachMesh(PeerPorts& ports, std::function<void(std::function<void()>)> post_worker);
+  /** The mesh goes: every watch stops and every client goes (before the mesh does). */
   void DetachMesh();
   /** The clients follow the list (an Add, a Remove, a start). Watches start for the relays we hold a registration at. */
   void Rebuild();
@@ -102,7 +103,7 @@ public:
   DeliveryMode Delivery() const;
   /**
    * A client for sending into `relay` over Amp (node-relay NR006 / NR009): ours, its mailbox client; another's, made on
-   * the plain links for the PeerId its hints end in, once its certificate proved it over Amp (FetchAmpRelayIdentity;
+   * the relay port for the PeerId its hints end in, once its certificate proved it over Amp (FetchAmpRelayIdentity;
    * checked again after kAmpProvenForMs), signed by us with `hooks` (its grant, our key when asked). None: no mesh, no
    * PeerId in its hints, or it does not prove itself now. Blocks (Amp): the background the Amp copies run on.
    */
@@ -120,7 +121,7 @@ private:
   };
   /** Our relay `relay` is told the invite of `invitee` ended: its signed `invite-revoke` (NR008), over Amp. */
   Roe<void> RevokeAtRelay(const OurNodeRelay& relay, const std::string& invitee, bool delete_mail);
-  /** The identity check an Add runs: over Amp, on the links attached now. */
+  /** The identity check an Add runs: over Amp, on the port attached now. */
   Roe<RelayCertificate> CheckIdentity(const NodeRelayLink& link) const;
   void StartWatchLocked(Clients& clients);
 
@@ -130,11 +131,12 @@ private:
   std::unique_ptr<RelayInvites> invites_;
   InvitePorts invite_ports_; // guarded by mu_
   mutable std::mutex mu_;
-  mesh::IChatPeerLinks* links_ = nullptr; // guarded by mu_
-  mesh::MeshIoContext io_;                // guarded by mu_
-  RelayAuthSigner signer_;                // guarded by mu_
-  std::function<void()> on_mail_;         // guarded by mu_
-  std::vector<Clients> clients_;          // guarded by mu_
+  std::shared_ptr<PeerPort> call_port_;                    // guarded by mu_: the relay protocol, RelayCallPolicy
+  std::shared_ptr<PeerPort> watch_port_;                   // guarded by mu_: the relay protocol, RelayWatchPolicy
+  std::function<void(std::function<void()>)> post_worker_; // guarded by mu_
+  RelayAuthSigner signer_;                                 // guarded by mu_
+  std::function<void()> on_mail_;                          // guarded by mu_
+  std::vector<Clients> clients_;                           // guarded by mu_
   /** Another account's Amp relay: proven at `proven_ms` (monotonic) for `peer_id`. */
   struct Other {
     RelayId relay_id;

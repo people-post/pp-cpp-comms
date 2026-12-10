@@ -40,7 +40,7 @@ public:
   bool IsConnected(const std::string& peer_key) const override;
   bool IsConnectedDirect(const std::string& peer_key) const override;
   bool IsConnectedRelayed(const std::string& peer_key) const override;
-  void EnsureAssociation(const std::string& peer_key, mesh::IChatPeerLinks::LinkCb on_done) override;
+  void EnsureAssociation(const std::string& peer_key, mesh::DialCb on_done) override;
   std::optional<std::string> PreferredMultiaddr(const std::string& peer_key) const override;
   void ClearDialBackoff(const std::string& /*peer_key*/) override {}
   void AbortInflightDial(const std::string& /*peer_key*/) override {}

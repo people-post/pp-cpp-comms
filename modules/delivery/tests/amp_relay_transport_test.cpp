@@ -14,6 +14,8 @@
 #include "core/people/CardKeys.h"
 #include "mesh/l4/shared/InboundReply.h"
 #include "mesh/testing/mesh_test_harness.h"
+#include "delivery/PeerPort.h"
+#include "delivery/testing/PumpInBackground.h"
 #include "amp/L3/ChannelPolicy.h"
 #include "amp/L3/ChannelSession.h"
 #include "crypto/PeerId.h"
@@ -58,13 +60,10 @@ TEST(AmpRelayAnswerTest, AFrameThatIsNotAnAnswerIsRefused) {
 }
 
 TEST(AmpRelayTransportHintsTest, EachHintEndsInTheRelaysPeerIdAndOthersAreDropped) {
-  auto mesh = mesh::test::AmpMeshHarness::Create();
-  ASSERT_TRUE(static_cast<bool>(mesh));
   const AmpRelayTransport transport(
-      (*mesh)->chat_a(), "12D3KooRelay",
+      nullptr, "12D3KooRelay",
       {"/ip4/10.0.0.2/udp/4001/quic-v1", "/ip4/10.0.0.3/udp/4001/quic-v1/p2p/12D3KooRelay",
-       "/ip4/10.0.0.4/udp/4001/quic-v1/p2p/12D3KooOther"},
-      {});
+       "/ip4/10.0.0.4/udp/4001/quic-v1/p2p/12D3KooOther"});
   EXPECT_EQ(transport.Hints(), (std::vector<std::string>{"/ip4/10.0.0.2/udp/4001/quic-v1/p2p/12D3KooRelay",
                                                          "/ip4/10.0.0.3/udp/4001/quic-v1/p2p/12D3KooRelay"}));
 }
@@ -78,40 +77,48 @@ protected:
     auto created = mesh::test::AmpMeshHarness::Create();
     ASSERT_TRUE(static_cast<bool>(created));
     mesh_ = std::move(*created);
-    mesh_->chat_b().SetProtocolHandler(
-        kRpcRelayProtocolId, [this](pp::amp::LinkHandle link, const std::string&, const uint32_t channel_id) {
-          auto holder = std::make_shared<std::shared_ptr<pp::amp::ChannelSession>>();
-          *holder = mesh_->chat_b().BindChannelOnLink(
-              link, channel_id, mesh::InboundReplyPolicy(pp::amp::ControlJsonChannelPolicy()),
-              [this, holder](Roe<std::vector<uint8_t>> frame) {
-                if (!frame || !*holder) {
-                  return false;
-                }
-                const std::string request(frame->begin(), frame->end());
-                std::string answer;
-                {
-                  std::lock_guard lock(mu_);
-                  requests_.push_back(request);
-                  answer = answer_;
-                }
-                if (!answer.empty()) {
-                  mesh::MakeInboundReply(*holder, mesh_->MakePostIoB())
-                      ->Send(std::vector<uint8_t>(answer.begin(), answer.end()));
-                }
-                return true;
-              });
-        });
+    ports_a_ = AmpPeerPorts(*mesh_->runtime_a);
+    ports_b_ = AmpPeerPorts(*mesh_->runtime_b);
+    port_a_ = ports_a_->Port(kRpcRelayProtocolId, RelayCallPolicy());
+    server_ = ports_b_->Port(kRpcRelayProtocolId, RelayCallPolicy());
+    ASSERT_TRUE(server_->Serve([this](pp::amp::PortChannel channel) {
+      (void)channel.session->SetPolicy(mesh::InboundReplyPolicy(pp::amp::ControlJsonChannelPolicy()));
+      std::shared_ptr<pp::amp::ChannelSession> own = channel.session; // the handler holds it until it closes
+      channel.session->SetFrameHandler([this, own](Roe<std::vector<uint8_t>> frame) {
+        const std::shared_ptr<pp::amp::ChannelSession>& session = own;
+        if (!frame || !session) {
+          return false;
+        }
+        const std::string request(frame->begin(), frame->end());
+        std::string answer;
+        {
+          std::lock_guard lock(mu_);
+          requests_.push_back(request);
+          answer = answer_;
+        }
+        if (!answer.empty()) {
+          mesh::MakeInboundReply(session, mesh_->MakePostIoB())
+              ->Send(std::vector<uint8_t>(answer.begin(), answer.end()));
+        }
+        return true;
+      });
+    }));
+    // The calls block, as on a worker: the harness is driven meanwhile, as a product's driver thread does.
+    pump_ = std::make_unique<test::PumpInBackground>([this] { mesh_->PumpBoth(); });
   }
 
   void TearDown() override {
-    mesh_->chat_b().RemoveProtocolHandler(kRpcRelayProtocolId);
+    pump_.reset();
+    server_->StopServing();
+    server_.reset();
+    port_a_.reset();
+    ports_a_.reset();
+    ports_b_.reset();
     mesh_.reset();
   }
 
   std::shared_ptr<AmpRelayTransport> Transport() {
-    return std::make_shared<AmpRelayTransport>(mesh_->chat_a(), mesh_->peer_id_b, std::vector<std::string>{mesh_->ma_b},
-                                               AmpRelayTransport::IoPump([this] { mesh_->PumpBoth(); }),
-                                               mesh_->MakePostIoA(), mesh_->MakePostAfterA());
+    return std::make_shared<AmpRelayTransport>(port_a_, mesh_->peer_id_b, std::vector<std::string>{mesh_->ma_b});
   }
   std::vector<std::string> Requests() {
     std::lock_guard lock(mu_);
@@ -119,6 +126,11 @@ protected:
   }
 
   std::unique_ptr<mesh::test::AmpMeshHarness> mesh_;
+  std::unique_ptr<PeerPorts> ports_a_;
+  std::unique_ptr<PeerPorts> ports_b_;
+  std::shared_ptr<PeerPort> port_a_;
+  std::shared_ptr<PeerPort> server_;
+  std::unique_ptr<test::PumpInBackground> pump_;
   std::mutex mu_;
   std::vector<std::string> requests_;
   std::string answer_ = R"({"status":200,"body":{"messages":[],"next_cursor":"c9"}})";
@@ -172,9 +184,11 @@ TEST_F(AmpRelayTransportTest, TheMailboxClientRunsOverItAsOverHttps) {
 }
 
 TEST_F(AmpRelayTransportTest, NoAnswerInTimeIsATimeout) {
-  // The relay takes the call and says nothing. The timer is Amp's (PostAfter), on the harness's virtual clock: 300 ms
-  // of it pass in a few real ones.
-  answer_.clear();
+  // The relay takes the call and says nothing: the call gives up at its deadline.
+  {
+    std::lock_guard lock(mu_);
+    answer_.clear();
+  }
   const auto transport = Transport();
   transport->SetAnswerTimeoutForTest(std::chrono::milliseconds(300));
   const auto answer = transport->Call(relay_op::kPollInbox, Object{});
