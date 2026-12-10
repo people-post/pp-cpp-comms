@@ -259,7 +259,7 @@ private:
   void StopMediaForSeat(const std::string& call_id, uint64_t epoch_at_post, bool force);
   /**
    * The 1:1 path failed for good (LS009 change 1): a 1:1 call ends with `failure` as its end record (as the next
-   * event); a group call's leg waits for its relay (#380), which brings it in or runs out (MediaUnavailable).
+   * event); a group call's leg waits for its relay, which brings it in or runs out (MediaUnavailable).
    */
   void OnDirectMediaFailed(const std::string& call_id, const LiveCallFailure& failure);
   /** The queued ending of a 1:1 call whose media failed (MediaUnavailable). */

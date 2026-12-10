@@ -251,7 +251,7 @@ struct HandedToHop {
 /**
  * The 1:1 path failed for good (LS009 change 1): no path could be set up (a connect failure, its timeout), or K014's
  * drop (connected, then its media lost: the reconnect window ran out, the link went). The path has stopped; the device
- * ends a 1:1 call with `failure` as its end record, and a group call waits for its relay (#380).
+ * ends a 1:1 call with `failure` as its end record, and a group call waits for its relay.
  */
 struct MediaFailed {
   std::string call_id;
