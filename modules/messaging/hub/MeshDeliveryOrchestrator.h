@@ -2,7 +2,7 @@
 
 #include "messaging/PeerLinkViews.h"
 #include "delivery/RelayClients.h"
-#include "mesh/host/DisclosureGatedPeerLinks.h"
+#include "delivery/PeerPort.h"
 #include "common/Module.h"
 #include "core/people/ContactsStore.h"
 #include "core/people/IdentityStore.h"
@@ -75,15 +75,11 @@ class AttachmentFetchWorkflow;
 
 class MeshDeliveryOrchestrator : public Module {
 public:
-  /** Amp single entry for chat / history / blob ([A020]); requires `amp_links`. */
+  /** Amp single entry for chat / history / blob ([A020]): the mesh's transports attach later (AttachAmpTransports). */
   MeshDeliveryOrchestrator(IThreadStore& store, ContactsStore& contacts, IdentityStore& identity,
                            std::shared_ptr<IRelayClient> relay, InboxController& inbox,
                            AccountKeyResolver& account_keys, IPeerSessionStore& psk_store,
-                           IGroupRosterStore& group_roster, GroupInviteGate* invite_gate = nullptr,
-                           mesh::IChatPeerLinks* amp_links = nullptr, std::function<void()> amp_io_pump = {},
-                           std::function<void(std::function<void()>)> amp_worker_post = {},
-                           std::function<void(std::function<void()>)> amp_post_io = {},
-                           std::function<void(std::chrono::milliseconds, std::function<void()>)> amp_post_after = {});
+                           IGroupRosterStore& group_roster, GroupInviteGate* invite_gate = nullptr);
 
   Roe<ThreadMessage> SendUserMessage(const std::string& thread_id, const std::string& text,
                                      const SendRelayOptions& options = {});
@@ -253,16 +249,14 @@ public:
   /** M021 d6: another account asks for our newer card (`card_ask`): the device named sends it (`device_list`). */
   void AnswerCardAsk(const std::string& to_device, const std::string& asker_account);
   /**
-   * The mesh's transports on `amp_links`: delivery's (PeerAccess: direct chat, the account cards), then messaging's
-   * (chat history, chat blobs) on its gated links; the chat sync and the card exchange take them.
+   * The mesh's transports on ports of `node` (it outlives them: DetachAmpTransports first): delivery's (PeerAccess:
+   * direct chat, the account cards), then messaging's (chat history, chat blobs) with its targets; the chat sync and
+   * the card exchange take them. `worker_post` runs their work off the io lane (none: the app's workers). Setup thread.
    */
-  void AttachAmpTransports(mesh::IChatPeerLinks* amp_links, std::function<void()> amp_io_pump = {},
-                           std::function<void(std::function<void()>)> amp_worker_post = {},
-                           std::function<void(std::function<void()>)> amp_post_io = {},
-                           std::function<void(std::chrono::milliseconds, std::function<void()>)> amp_post_after = {});
+  void AttachAmpTransports(delivery::PeerPorts* node, std::function<void(std::function<void()>)> worker_post = {});
   /**
-   * Stop Amp protocol handlers and drop transport objects while MeshHost/Amp is still alive (messaging's, then
-   * PeerAccess's). Required before MeshHost::Stop — otherwise ~Amp*Transport::Stop UAFs PeerLinks.
+   * Stop serving the ports and drop the transport objects (messaging's, then PeerAccess's) before the node they are
+   * on goes.
    */
   void DetachAmpTransports();
   /** R019 peer-direct attachment blobs (null when mesh unavailable). */
@@ -335,10 +329,6 @@ public:
   void WarmPeerForThread(const std::string& thread_id);
   /** Warm Amp association by PeerId / dial key (call prefetch shares this with chat; PeerAccess::WarmByKey). */
   void WarmPeerByKey(const std::string& peer_key);
-  /** How a peer's warm mark comes off once it lapses (Amp ClearWarm). Set before AttachAmpTransports. */
-  void SetClearPeerWarm(std::function<void(const std::string& peer_key)> clear) {
-    peers_.SetClearWarm(std::move(clear));
-  }
   /**
    * Our card to each of `accounts` on the control lane (the `device_list` notice, as to our siblings): a device
    * they do not know yet — one restored from a recovery phrase — is on their list before they next write.
@@ -350,8 +340,8 @@ public:
   void RetryPeerDial(const std::string& thread_id);
 
   /**
-   * Delivery's peer reach (capability-repos CR029 move 2b): the peer links and the direct-chat transport, the dial
-   * book, the warm marks. Owned here (its transports' ports reach this orchestrator), from construction to its end.
+   * Delivery's peer reach (capability-repos CR029 move 2b): the node's ports and the direct-chat transport, who a key
+   * names, the dial book, the warm marks. Owned here (its transports' ports reach this orchestrator), from construction to its end.
    */
   PeerAccess& Peers() { return peers_; }
 

@@ -81,13 +81,11 @@ Error FailOutbound(IThreadStore& store, ThreadMessage& message, Error error) {
 
 } // namespace
 
-MeshDeliveryOrchestrator::MeshDeliveryOrchestrator(
-    IThreadStore& store, ContactsStore& contacts, IdentityStore& identity, std::shared_ptr<IRelayClient> relay,
-    InboxController& inbox, AccountKeyResolver& account_keys, IPeerSessionStore& psk_store,
-    IGroupRosterStore& group_roster, GroupInviteGate* invite_gate, mesh::IChatPeerLinks* amp_links,
-    std::function<void()> amp_io_pump, std::function<void(std::function<void()>)> amp_worker_post,
-    std::function<void(std::function<void()>)> amp_post_io,
-    std::function<void(std::chrono::milliseconds, std::function<void()>)> amp_post_after)
+MeshDeliveryOrchestrator::MeshDeliveryOrchestrator(IThreadStore& store, ContactsStore& contacts,
+                                                   IdentityStore& identity, std::shared_ptr<IRelayClient> relay,
+                                                   InboxController& inbox, AccountKeyResolver& account_keys,
+                                                   IPeerSessionStore& psk_store, IGroupRosterStore& group_roster,
+                                                   GroupInviteGate* invite_gate)
     : store_(store),
       contacts_(contacts),
       identity_(identity),
@@ -107,13 +105,7 @@ MeshDeliveryOrchestrator::MeshDeliveryOrchestrator(
   WireCardHooks();
   WireReceivePipeline(invite_gate);
   WireOutbox();
-  // Blob + chat/history: Amp single entry ([A020] / D10). May also AttachAmpTransports later.
-  if (amp_links) {
-    AttachAmpTransports(amp_links, std::move(amp_io_pump), std::move(amp_worker_post), std::move(amp_post_io),
-                        std::move(amp_post_after));
-  } else {
-    log().warning << "direct chat/history/blob unavailable (Amp required)";
-  }
+  // Blob + chat/history: Amp single entry ([A020] / D10), attached with the mesh (AttachAmpTransports).
   chat_sync_ = std::make_unique<ChatSyncWorkflow>(store_, identity_, delivery_.PreferredRelay(), *receive_pipeline_,
                                                   inbox_, transports_.History());
   chat_sync_->SetOnMessagesChanged([this]() {
@@ -1078,15 +1070,14 @@ ThreadPeerLinkView MeshDeliveryOrchestrator::GetThreadPeerLink(const std::string
   const std::string& peer = (*thread)->peer_identity_value;
   // The relay delivers to the peer's Account ID (MR001).
   view.relay_available = delivery_.PreferredRelay() != nullptr && IsAccountIdentityValue(peer);
-  mesh::IChatPeerLinks* links = peers_.Links();
-  if (peer.empty() || !links) {
+  if (peer.empty() || !peers_.Attached()) {
     view.path_kind = view.relay_available && !peer.empty() ? ThreadPeerPathKind::ViaRelay : ThreadPeerPathKind::Failed;
     return view;
   }
   // The UI's read (the chat header every 400 ms, each new message, the call screen) never waits for the io lock, which
-  // the pump holds for a whole turn (#816): the link state as the lane last published it (at most a walk old). Without a
-  // lane (no Amp: tests, the relay-only stack) the links answer in place.
-  const mesh::MeshPeerLinkSnapshot snap = links->PublishedLinkSnapshot(peer);
+  // the pump holds for a whole turn (#816): the node's guest reads the link state as the lane last published it while
+  // the host publishes it. The peer is an account: the link shown is its device's (PeerAccess::LinkSnapshot).
+  const mesh::MeshPeerLinkSnapshot snap = peers_.LinkSnapshot(peer);
   view.phase = snap.phase;
   view.has_direct_endpoint = snap.has_endpoint;
   view.carrier_backed = snap.carrier_backed;
@@ -2478,19 +2469,16 @@ void MeshDeliveryOrchestrator::SetAttachmentDownloads(AttachmentFetchWorkflow* d
   }
 }
 
-void MeshDeliveryOrchestrator::AttachAmpTransports(
-    mesh::IChatPeerLinks* amp_links, std::function<void()> amp_io_pump,
-    std::function<void(std::function<void()>)> amp_worker_post, std::function<void(std::function<void()>)> amp_post_io,
-    std::function<void(std::chrono::milliseconds, std::function<void()>)> amp_post_after) {
-  if (amp_links && peers_.Links() != amp_links) {
-    transports_.Detach(); // they ride the links PeerAccess is about to let go of
+void MeshDeliveryOrchestrator::AttachAmpTransports(delivery::PeerPorts* node,
+                                                   std::function<void(std::function<void()>)> worker_post) {
+  if (node && peers_.Node() != node) {
+    transports_.Detach(); // they open on the node PeerAccess is about to let go of
   }
-  // Delivery's direct chat and account cards first, then messaging's history and blobs on the same gated links.
-  if (!peers_.Attach(amp_links, amp_io_pump, amp_worker_post, amp_post_io, amp_post_after)) {
+  // Delivery's direct chat and account cards first, then messaging's history and blobs on the same node and targets.
+  if (!peers_.Attach(node, worker_post)) {
     return;
   }
-  transports_.Attach(*peers_.PeopleLinks(), std::move(amp_io_pump), std::move(amp_worker_post), std::move(amp_post_io),
-                     std::move(amp_post_after));
+  transports_.Attach(*peers_.Node(), peers_.Targets(), std::move(worker_post));
   if (chat_sync_) {
     chat_sync_->SetPeerHistoryClient(transports_.History());
   }
@@ -2511,7 +2499,7 @@ void MeshDeliveryOrchestrator::DetachAmpTransports() {
     chat_sync_->SetPeerHistoryClient(nullptr);
   }
   card_service_.Attach(nullptr);
-  transports_.Detach(); // they ride PeerAccess's links: before it
+  transports_.Detach(); // they open on PeerAccess's node: before it
   peers_.Detach();
 }
 
