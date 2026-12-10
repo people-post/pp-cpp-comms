@@ -592,7 +592,7 @@ Numbers are the rows of [CALLS § The machines](../../architecture/CALLS.md#the-
 | C6 one connect | **The path's state** (Connecting) |
 | C5 one reattach | **Kept**, the executor's attempt in flight: Recovering also spans the back-off between attempts, which must not block the next one |
 | C7 one resume, A3 `stopping_` | **Gone** (change 1) and **Stopped** |
-| G8 the peer bye's number | **The participant's admission** |
+| G8 the peer bye's number | **Kept** (S5e 6b, found building it): a peer that said bye and accepts again with its leave lost is still joined on the same row (a join stamp renews only after a leave), so only the bye's own number, settled by the peer's next accept or leave, tells its grace from the new join |
 | G2 the call instance; G5, G6, G7, G16 | **Kept**: each is one check at its owner's entry |
 | G9, G14, G15, G20, A1, A2, A4–A9 | **Kept**: a data thread, a mechanism's correlation, the wire, or teardown |
 
