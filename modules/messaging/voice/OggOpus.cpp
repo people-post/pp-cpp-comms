@@ -118,7 +118,7 @@ std::vector<uint8_t> BuildOggOpus(const std::vector<std::vector<uint8_t>>& packe
   head.push_back(0); // mapping family 0: mono or stereo, no table
   AppendPage(out, params.serial, sequence++, kFlagBegin, 0, {static_cast<uint8_t>(head.size())}, head);
 
-  const std::string vendor = "pp-browser";
+  const std::string vendor = "pp-cpp-comms"; // the encoder's name, as the field means
   std::vector<uint8_t> tags = {'O', 'p', 'u', 's', 'T', 'a', 'g', 's'};
   PutLe32(tags, static_cast<uint32_t>(vendor.size()));
   tags.insert(tags.end(), vendor.begin(), vendor.end());

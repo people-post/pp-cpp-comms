@@ -2,6 +2,7 @@
 // volume). Java reports progress and the end through two native methods, tagged with the Play's token so a file that
 // was replaced or stopped reports nothing.
 #include "messaging/voice/AudioFilePlayer.h"
+#include "messaging/voice/AudioFilePlayer_Android.h"
 
 #include <jni.h>
 #include <SDL3/SDL.h>
@@ -109,39 +110,59 @@ std::unique_ptr<IAudioFilePlayer> CreateSystemAudioFilePlayer() {
 
 } // namespace pp::messaging
 
-/** PpAudioFilePlayer.nativeAudioFileProgress (the main thread). */
-extern "C" JNIEXPORT void JNICALL Java_dev_pp_1browser_app_PpAudioFilePlayer_nativeAudioFileProgress(JNIEnv*, jclass,
-                                                                                                     jlong token,
-                                                                                                     jint position_ms,
-                                                                                                     jint duration_ms) {
+namespace pp::messaging {
+namespace {
+
+/** The player class's nativeAudioFileProgress (the main thread). */
+void JNICALL NativeAudioFileProgress(JNIEnv*, jclass, jlong token, jint position_ms, jint duration_ms) {
   std::function<void(int64_t, int64_t)> on_progress;
   {
-    std::lock_guard lock(pp::messaging::g_mutex);
-    if (token != pp::messaging::g_token) {
+    std::lock_guard lock(g_mutex);
+    if (token != g_token) {
       return;
     }
-    on_progress = pp::messaging::g_callbacks.on_progress;
+    on_progress = g_callbacks.on_progress;
   }
   if (on_progress) {
     on_progress(position_ms, duration_ms);
   }
 }
 
-/** PpAudioFilePlayer.nativeAudioFileEnded (the main thread): `finished` false = the file could not be decoded. */
-extern "C" JNIEXPORT void JNICALL Java_dev_pp_1browser_app_PpAudioFilePlayer_nativeAudioFileEnded(JNIEnv*, jclass,
-                                                                                                  jlong token,
-                                                                                                  jboolean finished) {
-  std::function<void(pp::messaging::VoicePlayEnd)> on_ended;
+/** The player class's nativeAudioFileEnded (the main thread): `finished` false = the file could not be decoded. */
+void JNICALL NativeAudioFileEnded(JNIEnv*, jclass, jlong token, jboolean finished) {
+  std::function<void(VoicePlayEnd)> on_ended;
   {
-    std::lock_guard lock(pp::messaging::g_mutex);
-    if (token != pp::messaging::g_token) {
+    std::lock_guard lock(g_mutex);
+    if (token != g_token) {
       return;
     }
-    on_ended = std::move(pp::messaging::g_callbacks.on_ended);
-    pp::messaging::g_token = 0;
-    pp::messaging::g_callbacks = {};
+    on_ended = std::move(g_callbacks.on_ended);
+    g_token = 0;
+    g_callbacks = {};
   }
   if (on_ended) {
-    on_ended(finished ? pp::messaging::VoicePlayEnd::Finished : pp::messaging::VoicePlayEnd::Unplayable);
+    on_ended(finished ? VoicePlayEnd::Finished : VoicePlayEnd::Unplayable);
   }
 }
+
+} // namespace
+
+bool RegisterAudioFilePlayerNatives(JNIEnv* env, jclass player_class) {
+  if (env == nullptr || player_class == nullptr) {
+    return false;
+  }
+  // JNINativeMethod's strings are `char*` in some jni.h versions, `const char*` in others.
+  const JNINativeMethod methods[] = {
+      {const_cast<char*>("nativeAudioFileProgress"), const_cast<char*>("(JII)V"),
+       reinterpret_cast<void*>(&NativeAudioFileProgress)},
+      {const_cast<char*>("nativeAudioFileEnded"), const_cast<char*>("(JZ)V"),
+       reinterpret_cast<void*>(&NativeAudioFileEnded)},
+  };
+  if (env->RegisterNatives(player_class, methods, 2) != JNI_OK) {
+    env->ExceptionClear();
+    return false;
+  }
+  return true;
+}
+
+} // namespace pp::messaging
