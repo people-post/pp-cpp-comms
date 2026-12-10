@@ -360,19 +360,8 @@ void CallDevice::OnDirectMediaFailed(const std::string& call_id, const LiveCallF
   if (!call || !call->IsOpen()) {
     return;
   }
-  auto session = sessions_.LoadSession(call_id);
-  auto offered = sessions_.ListParticipants(call_id);
-  const bool group =
-      session && session->has_value() && CallSessionLogic::IsGroupCall(**session, offered ? offered->size() : 0);
-  if (group) {
-    // The owner's relay can still bring this member in; the attach wait runs out to MediaUnavailable.
-    log().info << "1:1 leg failed in a group call: wait for its relay call_id=" << call_id;
-    if (CallMedia* call_media = call_media_.Find(call_id)) {
-      call_media->ExpectHopAttach();
-    }
-    live_calls_.NoteDirectHandedToHop(call_id);
-    return;
-  }
+  // A failed pair ends the call for this member, in a group call too (LS009 changes 1, 7 and 8: with three joined
+  // the relay runs from the start; a relay take supersedes a pair still connecting).
   live_calls_.NoteMediaFailure(call_id, failure);
   // As the next event: the leave stops the media and the path, never inside the path's report.
   outbox_.Emit(session_event::EndOnMediaFailure{call_id});

@@ -2287,9 +2287,9 @@ TEST_F(CallGuestComposeTest, AMembersDeviceWithoutTheRosterYetAddsPeopleAGuestsD
   EXPECT_EQ(refused.error().message, "Guests can't add people to this call");
 }
 
-// LS009 change 1: in a group call a failed 1:1 leg does not end the call. It waits for the owner's relay
-// (HopWaiting: the hop may act, the attach wait runs), which brings this member in or runs out (MediaUnavailable).
-TEST_F(CallGuestComposeTest, AGroupCallsFailedDirectLegWaitsForItsRelay) {
+// LS009 changes 1, 7 and 8: a failed pair ends the call for this member in a group call too (two joined: a pair call;
+// three: the relay from the start), with its end record. It no longer waits for a relay.
+TEST_F(CallGuestComposeTest, AGroupCallsFailedPairEndsItForThisMember) {
   const std::string call_id = "call:group-leg-failed";
   SeedGroupCallWithGuest(call_id);
   LiveCalls& live = device_->LiveCallsForTest();
@@ -2309,11 +2309,10 @@ TEST_F(CallGuestComposeTest, AGroupCallsFailedDirectLegWaitsForItsRelay) {
   AppRuntime::RunAllOwnerTasks();
   const LiveCall* call = live.Find(call_id);
   ASSERT_NE(call, nullptr);
-  EXPECT_TRUE(call->IsOpen()) << "the group call goes on";
-  EXPECT_EQ(live.Status(call_id), CallMediaStatus::Connecting);
-  EXPECT_EQ(live.Take(call_id), LiveSessionPath::Take::Waiting) << "waiting for its relay";
-  EXPECT_TRUE(live.AllowsHopPath(call_id)) << "the owner's attach takes it in";
-  EXPECT_EQ(live.LastFailed(), nullptr) << "no end record: it has not ended";
+  EXPECT_FALSE(call->IsOpen()) << "the call ended for this member";
+  EXPECT_EQ(call->EndReason(), LiveCallEndReason::MediaUnavailable);
+  ASSERT_NE(live.LastFailed(), nullptr) << "its end record";
+  EXPECT_EQ(live.LastFailed()->Id(), call_id);
 }
 
 // LS009 change 2: the call's key rides every invite, the invitee's only way to it. A device that no longer holds the
