@@ -233,10 +233,10 @@ public:
 
   /**
    * One step of the session's path for the relay seat (LS009 machine 2: the relay's take, seat and loss), reported
-   * when it moves the path (and, `report_keep`, when it keeps it: a status decided here). `allowed` is the product's
-   * word that the relay may act for this event.
+   * when it moves the path (and, `report_keep`, when it keeps it: a status decided here). Whether the relay may act is
+   * asked before it steps. A take that supersedes the pair's connect lets the pair go (LS009 change 7).
    */
-  void StepPath(LivePathEvent event, const std::string& call_id, bool allowed = true, bool report_keep = false);
+  void StepPath(LivePathEvent event, const std::string& call_id, bool report_keep = false);
   /** The relay takes the call over (a soft migrate, a move to the group's next relay): reports Migrating. */
   void StepMove(const std::string& call_id);
 

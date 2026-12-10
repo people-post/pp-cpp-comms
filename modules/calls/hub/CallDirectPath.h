@@ -223,7 +223,9 @@ public:
   LiveLinkCounters MediaLinkCounters() const;
 
   /** One step of the session's path (LS009 machine 2) for `event`, and what this path does on it (calls owner). */
-  void Step(LivePathEvent event, const std::string& call_id = {}, const std::string& peer_identity = {});
+  LivePathDecision Step(LivePathEvent event, const std::string& call_id = {}, const std::string& peer_identity = {});
+  /** The product arms the 1:1 path (its Status, until LS009 change 8 lands in 5c): asked before a connect. */
+  bool DirectArmed() const;
   /** The session's path now (its pair transport). */
   const LiveSessionPath& Path() const { return session_.Path(); }
 

@@ -46,7 +46,7 @@ LivePathStep WithTake(const LiveSessionPath& now, const LiveSessionPath::Take ta
   return LivePathStep{LivePathDecision::Transition, next};
 }
 
-/** Nothing runs on the pair any more: the relay's take, if one runs, carries on as Connecting(relay). */
+/** Nothing runs on the pair any more: a take beside it (the 2 → 3 move) carries on as Connecting(relay). */
 LivePathStep PairEnds(const LiveSessionPath& now) {
   if (now.take != LiveSessionPath::Take::None) {
     LivePathStep step = To(now, State::Connecting);
@@ -62,15 +62,12 @@ LivePathStep RelayStep(const LiveSessionPath& now, const LivePathEvent event, co
     case LivePathEvent::RelayWait:
     case LivePathEvent::RelayAttach:
     case LivePathEvent::RelayMove: {
-      if (!facts.allowed) {
-        return Ignore(now);
-      }
       const LiveSessionPath::Take take = TakeOf(event);
       if (on_relay && now.Is(State::Live) && facts.media_live && event != LivePathEvent::RelayMove) {
         return Keep(now); // seated on it already
       }
-      if (now.On(LivePathKind::Pair) && now.Runs()) {
-        return WithTake(now, take); // the pair carries while the seat is taken (make-before-break)
+      if (now.On(LivePathKind::Pair) && (now.Is(State::Live) || now.Is(State::Recovering))) {
+        return WithTake(now, take); // the pair carries while the seat is taken (the 2 → 3 move, make-before-break)
       }
       if (on_relay && now.Is(State::Connecting)) {
         return WithTake(now, take);
@@ -78,6 +75,7 @@ LivePathStep RelayStep(const LiveSessionPath& now, const LivePathEvent event, co
       LivePathStep step = To(now, State::Connecting);
       step.next.transport = LivePathKind::RelaySeat;
       step.next.take = take;
+      step.supersedes_pair = now.On(LivePathKind::Pair) && now.Is(State::Connecting); // LS009 change 7
       return step;
     }
     case LivePathEvent::Seated: {
@@ -133,8 +131,8 @@ LivePathStep DecidePathStep(const LiveSessionPath& now, const LivePathEvent even
   const bool on_pair = now.On(LivePathKind::Pair);
   switch (event) {
     case LivePathEvent::Connect: {
-      if (!facts.allowed) {
-        return Ignore(now);
+      if (now.RelayInPlay()) {
+        return Ignore(now); // the relay supersedes the pair (LS009 change 7)
       }
       if (on_pair && facts.media_live &&
           (now.Is(State::Live) || now.Is(State::Connecting) || now.Recovering(Why::NeverHeard))) {
@@ -143,7 +141,6 @@ LivePathStep DecidePathStep(const LiveSessionPath& now, const LivePathEvent even
       if (!facts.peer_known) {
         return Ignore(now);
       }
-      // A take that waits on Connecting(relay) stays, as data beside the pair.
       LivePathStep step = To(now, State::Connecting);
       step.next.transport = LivePathKind::Pair;
       return step;
@@ -164,15 +161,15 @@ LivePathStep DecidePathStep(const LiveSessionPath& now, const LivePathEvent even
       if (!now.Runs()) {
         return Ignore(now); // a late success after a stop or a failure
       }
-      if (!facts.allowed && !now.Is(State::Live)) {
-        return Ignore(now);
-      }
       return now.Is(State::Live) ? Keep(now) : To(now, State::Live);
     case LivePathEvent::Failed:
       return now.Runs() ? PairEnds(now) : Ignore(now);
     case LivePathEvent::NeverHeard:
       return now.Is(State::Live) ? To(now, State::Recovering, Why::NeverHeard) : Ignore(now);
     case LivePathEvent::Escalated:
+      if (now.take != LiveSessionPath::Take::None) {
+        return Ignore(now); // the relay's move takes the call: the pair does not connect again beside it
+      }
       return now.Is(State::Live) || now.Recovering(Why::NeverHeard) ? To(now, State::Connecting) : Ignore(now);
     case LivePathEvent::Migrated:
       // Only a session with media has a path to move. Live stays Live; a recovering one (TX-only escalated make-before-

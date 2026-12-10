@@ -323,9 +323,12 @@ LiveSessionPath CallDirectPath::PairPath() const {
   return LiveSessionPath{}; // the relay's (or nothing yet): nothing of the pair's runs
 }
 
+bool CallDirectPath::DirectArmed() const {
+  return !arming_.IsBound() || (arming_.direct_ops_allowed && arming_.direct_ops_allowed());
+}
+
 LivePathFacts CallDirectPath::PathFacts(const std::string& call_id, const std::string& peer_identity) {
   LivePathFacts facts;
-  facts.allowed = !arming_.IsBound() || (arming_.direct_ops_allowed && arming_.direct_ops_allowed());
   facts.peer_known = !peer_identity.empty();
   facts.media_live = !call_id.empty() && engine_->Runs() && (DirectMediaReady() || MediaConnected(call_id));
   return facts;
@@ -344,14 +347,15 @@ void CallDirectPath::OnPathChanged(const LiveSessionPath& prev, const LivePathEv
   }
 }
 
-void CallDirectPath::Step(const LivePathEvent event, const std::string& call_id, const std::string& peer_identity) {
+LivePathDecision CallDirectPath::Step(const LivePathEvent event, const std::string& call_id,
+                                      const std::string& peer_identity) {
   const LivePathFacts facts = PathFacts(call_id, peer_identity);
   const LiveSessionPath prev = session_.Path();
   const LivePathStep step = session_.StepPath(event, facts);
   if (step.decision == LivePathDecision::Ignore) {
     log().info << "path ignore event=" << LivePathEventName(event) << " state=" << LivePathStateName(prev.state)
-               << " call_id=" << call_id << " allows_direct=" << (facts.allowed ? 1 : 0);
-    return;
+               << " call_id=" << call_id;
+    return step.decision;
   }
   if (step.decision == LivePathDecision::Transition && !(step.next == prev)) {
     OnPathChanged(prev, event, call_id);
@@ -409,6 +413,7 @@ void CallDirectPath::Step(const LivePathEvent event, const std::string& call_id,
     case LivePathEvent::RelayGaveUp:
       break;
   }
+  return step.decision;
 }
 
 void CallDirectPath::SetOutbox(OwnerOutbox<DirectPathEvent> outbox) {
@@ -1040,7 +1045,10 @@ void CallDirectPath::EscalateTxOnlyViaCircuit(const std::string& call_id, const 
 }
 
 void CallDirectPath::EscalateBreakBeforeMake(const std::string& call_id, const std::string& peer) {
-  Step(LivePathEvent::Escalated, call_id, peer);
+  if (Step(LivePathEvent::Escalated, call_id, peer) == LivePathDecision::Ignore) {
+    log().info << "TX-only escalate: not restarting (the relay's move takes the call) call_id=" << call_id;
+    return;
+  }
   reach_kind_ = mesh::PeerLinkKind::Unknown;
   direct_connected_at_ms_ = 0;
   reach_.ForgetPath(peer);
@@ -1420,6 +1428,10 @@ void CallDirectPath::ScheduleStartMediaAsOfferer(const std::string& call_id, con
 }
 
 void CallDirectPath::RunOffererStart(const std::string& call_id, const std::string& peer_identity) {
+  if (!DirectArmed()) {
+    log().info << "StartMediaAsOfferer skip: the 1:1 path is not armed call_id=" << call_id;
+    return;
+  }
   Step(LivePathEvent::Connect, call_id, peer_identity);
   if (!PairPath().Is(LiveSessionPath::State::Connecting)) {
     return;
@@ -1455,6 +1467,10 @@ void CallDirectPath::ScheduleStartMediaAsAnswerer(const std::string& call_id, co
 void CallDirectPath::RunAnswererStart(const std::string& call_id, const std::string& peer_identity) {
   log().info << "ScheduleStartMediaAsAnswerer call_id=" << call_id << " peer=" << peer_identity;
   // The owner armed the call for the 1:1 path before starting it here (calls down).
+  if (!DirectArmed()) {
+    log().info << "ScheduleStartMediaAsAnswerer skip: the 1:1 path is not armed call_id=" << call_id;
+    return;
+  }
   Step(LivePathEvent::Connect, call_id, peer_identity);
   if (!PairPath().Is(LiveSessionPath::State::Connecting)) {
     return;
@@ -1599,7 +1615,8 @@ void CallDirectPath::ReleaseDirectTransportBody() {
   // 1:1 on_audio is already ignored once the hop is attached; stream_id==1 is dropped in engine.
   ClearMediaFailure();
   // The hop's attach completion reports the call live (LiveCall Status) — not ReleaseDirect alone.
-  if (engine_->Runs()) {
+  if (engine_->Runs() && session_.Path().Is(LiveSessionPath::State::Live)) {
+    // Released after the relay's seat carries (not a take that superseded a pair still connecting: LS009 change 7).
     reports_.Emit(direct_report::Connected{call_id_});
   }
   reports_.Emit(direct_report::Changed{call_id_});

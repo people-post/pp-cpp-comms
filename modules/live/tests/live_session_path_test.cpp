@@ -26,7 +26,6 @@ LiveSessionPath At(const State state, const Why why = Why::None) {
 
 LivePathFacts Allowed() {
   LivePathFacts facts;
-  facts.allowed = true;
   facts.peer_known = true;
   return facts;
 }
@@ -119,11 +118,8 @@ TEST(LiveSessionPathTest, EveryStateAgainstEveryEvent) {
   }
 }
 
-TEST(LiveSessionPathTest, AConnectNeedsThePathAllowedAndAPeerAndKeepsMediaThatRuns) {
+TEST(LiveSessionPathTest, AConnectNeedsAPeerAndKeepsMediaThatRuns) {
   LivePathFacts facts = Allowed();
-  facts.allowed = false;
-  EXPECT_EQ(DecidePathStep(At(State::Idle), Event::Connect, facts).decision, Decision::Ignore) << "not armed";
-  facts = Allowed();
   facts.peer_known = false;
   EXPECT_EQ(DecidePathStep(At(State::Idle), Event::Connect, facts).decision, Decision::Ignore) << "nobody to dial";
   facts = Allowed();
@@ -138,15 +134,9 @@ TEST(LiveSessionPathTest, AConnectNeedsThePathAllowedAndAPeerAndKeepsMediaThatRu
   EXPECT_EQ(started.next.transport, LivePathKind::Pair);
 }
 
-TEST(LiveSessionPathTest, ASuccessTheProductDoesNotArmIsOnlyKeptOnALivePath) {
-  LivePathFacts facts = Allowed();
-  facts.allowed = false;
-  EXPECT_EQ(DecidePathStep(At(State::Connecting), Event::Connected, facts).decision, Decision::Ignore);
-  EXPECT_EQ(DecidePathStep(At(State::Live), Event::Connected, facts).decision, Decision::Keep);
-}
-
-// The relay's half (S5e step 5b): a take is data, on Connecting(relay) or beside the pair that carries; once seated the
-// relay carries, and the pair's events no longer apply.
+// The relay's half (S5e step 5b): a take is data, on Connecting(relay) or beside the live pair (the 2 → 3 move); it
+// supersedes a pair still connecting (LS009 change 7); once seated the relay carries, and the pair's events no longer
+// apply.
 LiveSessionPath OnRelay(const State state, const Why why = Why::None, const Take take = Take::None) {
   LiveSessionPath path = At(state, why);
   path.transport = LivePathKind::RelaySeat;
@@ -177,7 +167,7 @@ TEST(LiveSessionPathTest, TheRelaysEventsAgainstEveryState) {
       {stopped, Event::RelayMove, Decision::Transition, OnRelay(State::Connecting, Why::None, Take::Move)},
       // Beside the pair that runs, it is data.
       {live, Event::RelayMove, Decision::Transition, WithTake(live, Take::Move)},
-      {connecting, Event::RelayAttach, Decision::Transition, WithTake(connecting, Take::Attach)},
+      {connecting, Event::RelayAttach, Decision::Transition, OnRelay(State::Connecting, Why::None, Take::Attach)},
       {WithTake(live, Take::Attach), Event::RelayAttach, Decision::Keep, WithTake(live, Take::Attach)},
       // On the relay: a newer take while connecting replaces the old; seated, an attach is kept, a move connects.
       {OnRelay(State::Connecting, Why::None, Take::Waiting), Event::RelayAttach, Decision::Transition,
@@ -220,9 +210,10 @@ TEST(LiveSessionPathTest, TheRelaysEventsAgainstEveryState) {
   EXPECT_EQ(DecidePathStep(OnRelay(State::Live), Event::RelayMove, seated).next,
             OnRelay(State::Connecting, Why::None, Take::Move))
       << "a move goes to the next relay";
-  LivePathFacts not_armed = ByRelay();
-  not_armed.allowed = false;
-  EXPECT_EQ(DecidePathStep(idle, Event::RelayAttach, not_armed).decision, Decision::Ignore) << "not armed";
+  EXPECT_TRUE(DecidePathStep(connecting, Event::RelayAttach, ByRelay()).supersedes_pair)
+      << "the pair's connect in progress lets go (LS009 change 7)";
+  EXPECT_FALSE(DecidePathStep(live, Event::RelayMove, ByRelay()).supersedes_pair) << "a live pair carries the move";
+  EXPECT_FALSE(DecidePathStep(idle, Event::RelayWait, ByRelay()).supersedes_pair);
 }
 
 TEST(LiveSessionPathTest, ThePairsEventsAfterTheRelayCarriesAreIgnored) {
@@ -235,19 +226,18 @@ TEST(LiveSessionPathTest, ThePairsEventsAfterTheRelayCarriesAreIgnored) {
   }
 }
 
-TEST(LiveSessionPathTest, ThePairEndingHandsARunningTakeToTheRelay) {
-  // A group's failed direct leg waits for the owner's relay (LS009 change 1); a released pair leaves the take running.
-  const LiveSessionPath waiting = WithTake(At(State::Connecting), Take::Waiting);
-  EXPECT_EQ(DecidePathStep(waiting, Event::Failed, Allowed()).next,
-            OnRelay(State::Connecting, Why::None, Take::Waiting));
+TEST(LiveSessionPathTest, ThePairEndingHandsARunningMoveToTheRelay) {
+  // The live pair lost during the 2 → 3 move: the move goes on; a released pair leaves the take running.
   const LiveSessionPath moving = WithTake(At(State::Live), Take::Move);
+  EXPECT_EQ(DecidePathStep(moving, Event::Failed, Allowed()).next, OnRelay(State::Connecting, Why::None, Take::Move));
   EXPECT_EQ(DecidePathStep(moving, Event::Release, Allowed()).next, OnRelay(State::Connecting, Why::None, Take::Move));
   EXPECT_EQ(DecidePathStep(At(State::Live), Event::Release, Allowed()).next, At(State::Idle))
       << "no take: nothing runs";
-  // The pair starting while the relay's take waits: the take stays, as data beside it.
-  const LivePathStep started =
-      DecidePathStep(OnRelay(State::Connecting, Why::None, Take::Waiting), Event::Connect, Allowed());
-  EXPECT_EQ(started.next, WithTake(At(State::Connecting), Take::Waiting));
+  // Once the relay is in play the pair does not start, nor connect again beside a move (LS009 change 7).
+  EXPECT_EQ(DecidePathStep(OnRelay(State::Connecting, Why::None, Take::Waiting), Event::Connect, Allowed()).decision,
+            Decision::Ignore);
+  EXPECT_EQ(DecidePathStep(moving, Event::Connect, Allowed()).decision, Decision::Ignore);
+  EXPECT_EQ(DecidePathStep(moving, Event::Escalated, Allowed()).decision, Decision::Ignore);
 }
 
 } // namespace

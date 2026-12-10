@@ -120,7 +120,6 @@ TEST(CallHopJoinLogicTest, AGroupCallWaitingForItsRelayTakesTheHop) {
   waiting.take = LiveSessionPath::Take::Waiting;
   LivePathFacts facts;
   facts.by = LivePathKind::RelaySeat;
-  facts.allowed = true;
   const LivePathStep out = DecidePathStep(waiting, LivePathEvent::RelayAttach, facts);
   EXPECT_EQ(out.decision, LivePathDecision::Transition);
   EXPECT_EQ(out.next.take, LiveSessionPath::Take::Attach);

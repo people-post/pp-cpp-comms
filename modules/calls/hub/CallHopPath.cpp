@@ -228,18 +228,16 @@ void CallHopPath::SetReports(OwnerOutbox<HopReport> reports) {
   reports_ = std::move(reports);
 }
 
-void CallHopPath::StepPath(const LivePathEvent event, const std::string& call_id, const bool allowed,
-                           const bool report_keep) {
+void CallHopPath::StepPath(const LivePathEvent event, const std::string& call_id, const bool report_keep) {
   LivePathFacts facts;
   facts.by = LivePathKind::RelaySeat;
-  facts.allowed = allowed;
   facts.media_live = path_.Seated() && engine_->Runs();
   const LiveSessionPath prev = session_.Path();
   const LivePathStep step = session_.StepPath(event, facts);
   const LiveSessionPath& now = session_.Path();
   if (step.decision == LivePathDecision::Ignore) {
     log().info << "path ignore event=" << LivePathEventName(event) << " state=" << LivePathStateName(prev.state)
-               << " call_id=" << call_id << " allows_hop=" << (allowed ? 1 : 0);
+               << " call_id=" << call_id;
     return;
   }
   if (step.decision == LivePathDecision::Transition) {
@@ -250,6 +248,12 @@ void CallHopPath::StepPath(const LivePathEvent event, const std::string& call_id
   } else {
     log().info << "path keep state=" << LivePathStateName(prev.state) << " event=" << LivePathEventName(event)
                << " call_id=" << call_id;
+  }
+  if (step.supersedes_pair) {
+    // LS009 change 7: the take supersedes the pair's connect in progress; the pair lets go (its late completions are
+    // past the epoch the release moves).
+    log().info << "the relay's take supersedes the connecting pair call_id=" << call_id;
+    ReleaseDirectFor(call_id.empty() ? call_id_ : call_id);
   }
   // The call's media status follows the path's steps the relay takes: reported here and only here.
   if (step.decision == LivePathDecision::Transition || report_keep) {
@@ -264,9 +268,11 @@ void CallHopPath::StepMove(const std::string& call_id) {
   // A move is the relay's to make once the group arms it, the product lets the relay act, or the relay is in play.
   const HopFacts facts = HopFactsFor(call_id);
   const LiveSessionPath& path = session_.Path();
-  const bool relay_in_play =
-      path.take != LiveSessionPath::Take::None || (path.On(LivePathKind::RelaySeat) && path.Runs());
-  StepPath(LivePathEvent::RelayMove, call_id, facts.should_arm_relay || facts.allows_relay_path || relay_in_play);
+  if (!(facts.should_arm_relay || facts.allows_relay_path || path.RelayInPlay())) {
+    log().info << "path ignore event=RelayMove (no group yet, the relay not armed) call_id=" << call_id;
+    return;
+  }
+  StepPath(LivePathEvent::RelayMove, call_id);
 }
 
 void CallHopPath::OnMediaStopped(const std::string& call_id) {
@@ -438,10 +444,10 @@ void CallHopPath::OnLiveEvent(const live_event::CutOff& cut_off) {
   if (cut_off.on) {
     // V067 8: the call went quiet for us, not one of them for everyone — the call reconnects, nobody is dimmed.
     reports_.Emit(hop_report::Activity{call_id_, Localized("call.status.reconnecting")});
-    StepPath(LivePathEvent::NeverHeard, call_id_, true, /*report_keep=*/true);
+    StepPath(LivePathEvent::NeverHeard, call_id_, /*report_keep=*/true);
   } else if (cut_off.carrying) {
     reports_.Emit(hop_report::Activity{call_id_, {}});
-    StepPath(LivePathEvent::Seated, call_id_, true, /*report_keep=*/true);
+    StepPath(LivePathEvent::Seated, call_id_, /*report_keep=*/true);
   } // else our own recovery owns the line now
   reports_.Emit(hop_report::Changed{call_id_});
 }
@@ -653,7 +659,7 @@ bool CallHopPath::OnLocalAcceptJoined(const std::string& call_id, size_t n_joine
 }
 
 void CallHopPath::AttachFromInviteHint(const std::string& call_id, const std::string& hop_peer_id) {
-  StepPath(LivePathEvent::RelayAttach, call_id, true, /*report_keep=*/true);
+  StepPath(LivePathEvent::RelayAttach, call_id, /*report_keep=*/true);
   CallSfuAttachDetail attach;
   attach.call_id = call_id;
   attach.hop_peer_id = hop_peer_id;
@@ -721,12 +727,12 @@ void CallHopPath::JoinGroupWithoutHint(const std::string& call_id, size_t n_join
       // Dogfood: CallSfuAttach often starts AcceptAndAttach before AcceptInvite finishes; bumping
       // the migrate generation would abort that worker before StartDuplex (guest stuck Connecting).
       log().info << "OnLocalAcceptJoined keep in-flight SoftMigrate/attach call_id=" << call_id;
-      StepPath(LivePathEvent::RelayAttach, call_id, true, /*report_keep=*/true);
+      StepPath(LivePathEvent::RelayAttach, call_id, /*report_keep=*/true);
       return;
     case JoinWithoutHintAction::WaitForAttach:
       // Must not bump the generation or hold the flight (it defers the inbound attach).
       log().info << "OnLocalAcceptJoined WaitForAttach call_id=" << call_id << " n=" << n_joined;
-      StepPath(LivePathEvent::RelayWait, call_id, true, /*report_keep=*/true);
+      StepPath(LivePathEvent::RelayWait, call_id, /*report_keep=*/true);
       FlushPendingInboundSfuAttach();
       return;
   }
@@ -977,7 +983,7 @@ Roe<void> CallHopPath::OnInboundSfuAttach(const std::string& call_id, const Call
     return {};
   }
   const bool moved = LeaveHopForOwnerMove(call_id, attach, sender); // a move leaves the old seat first
-  StepPath(LivePathEvent::RelayAttach, call_id, HopFactsFor(call_id).allows_relay_path);
+  StepPath(LivePathEvent::RelayAttach, call_id);
   if (!moved && SettleInboundSfuAttachWithoutDial(call_id, attach)) {
     return {};
   }
@@ -1018,7 +1024,7 @@ Roe<void> CallHopPath::OnInboundGroupRelay(const std::string& call_id, const Cal
     return {};
   }
   const bool moved = LeaveSeatForMove(call_id, notice.relay); // a move leaves the old seat first
-  StepPath(LivePathEvent::RelayAttach, call_id, HopFactsFor(call_id).allows_relay_path);
+  StepPath(LivePathEvent::RelayAttach, call_id);
   if (!moved && SettleInboundSfuAttachWithoutDial(call_id, attach)) {
     return {};
   }
@@ -2336,13 +2342,13 @@ void CallHopPath::OnReattaching(const int attempt) {
   if (attempt == 1) {
     // The hop path is down: the call is no longer live (it read Connected while nothing flowed).
     // Recovery() (Reattaching, then HopLost) keeps the Reconnecting line up until a reattach succeeds.
-    StepPath(LivePathEvent::SeatLost, call_id_, true, /*report_keep=*/true);
+    StepPath(LivePathEvent::SeatLost, call_id_, /*report_keep=*/true);
   }
 }
 
 void CallHopPath::OnReattached() {
   reports_.Emit(hop_report::Activity{call_id_, {}});
-  StepPath(LivePathEvent::Seated, call_id_, true, /*report_keep=*/true);
+  StepPath(LivePathEvent::Seated, call_id_, /*report_keep=*/true);
 }
 
 void CallHopPath::OnReattachSlow() {
