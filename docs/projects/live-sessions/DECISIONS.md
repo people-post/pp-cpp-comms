@@ -402,7 +402,11 @@ for the relay and the keys; numbered moves; a hand-over), and extends
 [V067](../p2p-av-calls/DECISIONS.md#v067--every-participant-sends-every-40-ms-each-device-watches-each-participant)
 to the pair path. Keeps [LS007](#ls007--session-and-participants-the-only-things-a-product-and-its-ui-see)'s session
 and participants, [V057](../p2p-av-calls/DECISIONS.md#v057--the-calls-media-is-the-paths-only-way-to-the-engine-parts-report-events)'s
-single writer and "parts report events", and V050's monotonic hop.
+single writer and "parts report events", and V050's monotonic hop. **Amended 2026-12-10** (Hongwei, while step 5
+was built) with three more behaviour changes, DESIGN § Behaviour changes 7–9: a relay take supersedes a pair still
+connecting, so a group's failed direct leg no longer waits for the relay (decision 4's first change); the joined count
+picks the transport, not the Status; the screen's Status is Connecting, Live or Reconnecting, and the take is the
+group relay's version.
 
 **Context:** a call is complicated because too many state machines describe the same few facts, and keep each other
 in step through callbacks and events.
@@ -431,7 +435,7 @@ two names for "recovering", members sorting many copies of one announcement).
    the input. `LivePairPath` and `LiveRelayPath` become executors.
 3. **Completions carry the owner's epoch, checked once** at the owner's one entry point (DESIGN § The epoch rule).
    The epoch rides live's envelope (`LiveSessionEvent`), not pp-cpp-common.
-4. **Six behaviour changes** (DESIGN § Behaviour changes): a 1:1 call that cannot connect ends (a group's failed
+4. **Six behaviour changes** (DESIGN § Behaviour changes; three more by the amendment above): a 1:1 call that cannot connect ends (a group's failed
    direct leg waits for the relay); the media key is mandatory in the invite; the path's one Recovering state carries
    its reason; the pair's media closes at the seat's commit and its link stays for control; the group's relay has one
    owner rule, numbered moves and a hand-over; participant liveness runs on 1:1 calls too.

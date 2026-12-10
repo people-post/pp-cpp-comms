@@ -422,9 +422,10 @@ and were corrected; what was found is noted.
    bundle arrives later (V056 3). Instead, the call ends with `LiveCallEndReason::MediaUnavailable` (an existing reason:
    no wire change, the peer ends with `RemoteEnded`), and its end record keeps the failure's kind and hint (the missing
    mic, the unreachable seed), which today live on `CallDirectPath`. The app's **Call again** starts a new call, as its
-   1:1 page already offers; it shows the same kept failed page whether our side or the peer ended the call. **In a
-   group call a failed direct leg does not end the call:** the owner's relay can still bring that member in, so
-   the path waits for it, and leaves when the attach wait runs out (45 s), as it does today. Lost: the peer's late
+   1:1 page already offers; it shows the same kept failed page whether our side or the peer ended the call. A failed
+   pair ends the call for this member in a group call too (changes 7 and 8: with two joined it is a pair call, with
+   three the relay runs from the start; it first read "a group's failed direct leg waits for the relay"). A member
+   waiting for the owner's relay leaves when the attach wait runs out (45 s), as it does today. Lost: the peer's late
    connect resuming the call after we gave up; both sides call again instead (the tests already cover the race).
 2. **The media key is mandatory in the invite.** Each epoch has one shared key, minted by the caller and already
    carried in the invite (V004); only a keyless invite, which the schema allows today, makes the answerer wait. The
@@ -466,12 +467,32 @@ and were corrected; what was found is noted.
    shows them reconnecting. Nothing catches that today. Cut-off and shut-out stay group-only (they need two others),
    and a 1:1 peer's Gone does not end the call: the link's 30 s window does.
 
+Three more, found while building step 5 (the pair and the relay running at once, and the Status arming the paths it
+reports on, were most of what was left), accepted by Hongwei on 2026-12-10:
+
+7. **A relay take supersedes a pair still connecting.** Today a group call can connect the pair and take a seat at
+   once, and the pair's failure hands over to the relay. Instead, a take aborts a pair connect in progress (the path's
+   epoch moves, so its late completions are dropped). The one overlap left is change 4's: a live pair carries while the
+   seat for the third is taken. With it go the "failed direct leg waits for the relay" hand-over of change 1, and
+   `CallDirectPath`'s media session. Lost: a late joiner whose pair would have connected before the seat. A released
+   app's pair hello in that window is refused, as one for an ended call is; checked in a mixed-version call first.
+8. **The call picks the transport, not the Status.** The joined count picks it, by the rule every version already
+   shares (`ShouldArmRelayPlanner`: three or more joined is the relay): a call with two joined runs the pair, one with
+   three or more the relay, and a pair call that gains a third moves once (change 4). The Status no longer arms the
+   paths it reports on: the arming ports, the step's `allowed` fact and the `Deciding` status's gating go. (The
+   invite's size does not pick it: a released app in a two-person group call dials the pair.)
+9. **The screen's media Status is Connecting, Live or Reconnecting, with the transport.** The call screen already
+   treats the four connecting statuses (direct connecting, waiting for the relay, attaching, migrating) alike. A take
+   is then one datum, the group relay's version being taken (or none while the owner's notice is awaited), so the
+   relay's epoch rule is one version comparison: the flight claim, the held move and the attach ticket are that
+   comparison. The app's media frame reads the three values; the words it shows do not change.
+
 #### The machines
 
 | Machine | Owner (thread: `kMediaSessionsOwner`) | States | Data it holds | Epoch |
 |---|---|---|---|---|
 | **1. The call** (calls' `LiveCall`) | `CallSessionWorkflow`, its one writer (V055). The stored rows are its persisted image, written in the same step | Calling, Ringing, Accepting, Joined, Ended. Each invitee's social state is the row's: Invited, Ringing, Joined, Left, Declined, Missed | The end reason and the end record (a failure's kind and hint: change 1); origin; `live_since_ms`; the peers backup for unreadable rows | `LiveCall::Instance()` (exists) |
-| **2. The path** (how the bytes flow; live's, one per `LiveSession`) | The session. `LivePairPath` and `LiveRelayPath` are its **executors**: they hold the link or the seat, the streams and the frames, run the actions they are given and report completions. They keep no state about the sequence | **Idle**, **Connecting**, **Live**, **Recovering** (`LinkLost`, `NeverHeard`, `SeatLost`), **Stopped**. The transport is data: pair or relay | Transport: pair (link kind, offerer, the peer, the upgrade's, standby's and re-anchor's attempts, `NeverHeard` acted on once) or relay (the relay, the group's version it follows, the attempts, the wait's deadline). A relay take while the pair carries is data on Live (the take in progress), not a state | `path_epoch_`, bumped by a command that supersedes: `Stop`, `ConnectPair`, a take for a newer group version |
+| **2. The path** (how the bytes flow; live's, one per `LiveSession`) | The session. `LivePairPath` and `LiveRelayPath` are its **executors**: they hold the link or the seat, the streams and the frames, run the actions they are given and report completions. They keep no state about the sequence | **Idle**, **Connecting**, **Live**, **Recovering** (`LinkLost`, `NeverHeard`, `SeatLost`), **Stopped**. The transport is data: pair or relay | Transport: pair (link kind, offerer, the peer, the upgrade's, standby's and re-anchor's attempts, `NeverHeard` acted on once) or relay (the relay, the group's version it follows, the attempts, the wait's deadline). A relay take is data (the group relay version being taken): on Connecting(relay), or on Live(pair) during the 2 → 3 move (change 7); never beside a pair still connecting | `path_epoch_`, bumped by a command that supersedes: `Stop`, `ConnectPair`, a take for a newer group version |
 | **3. The participant** (live's `LiveParticipant`) | The session (its one writer) | Admitted (not heard yet), Heard, Quiet, Gone, Left | Id, role, stream id, sender state (muted, camera, on hold, camera paused), the V067 clock's times | Its admission number: a rejoin is a new admission |
 | **4. The group's relay** (calls', per group call) | `CallHopPath` on each device; the owner's device writes it, the others follow | No states: the owner (by the rule) and the latest `{version, relay}` | The owner's picker data on the owner's device: the ranking walked, the accept reports, the retry budget | The version (a member ignores anything older) |
 
@@ -482,11 +503,12 @@ V036; its attach ticket goes), the doorway (now: route a hello to its session or
 The path's transitions:
 
 ```
- Idle ─connect (pair, or a group's relay)─▶ Connecting ─connected─▶ Live
+ Idle ─connect (pair: two joined; relay: three or more, change 8)─▶ Connecting ─connected─▶ Live
  Live ─link lost / never heard / seat lost─▶ Recovering ─recovered─▶ Live
  Live(pair) ─take relay v(n) … committed─▶ Live(relay)        (the pair's media closes; its link stays for control)
- Connecting(pair, 1:1) ─gave up─▶ Stopped, and the call ends (change 1)
- Connecting(pair, group) ─gave up─▶ Connecting, waiting for the owner's relay, until the attach wait ends
+ Connecting(pair) ─take relay v(n)─▶ Connecting(relay)        (the pair's connect aborts, change 7)
+ Connecting(pair) ─gave up─▶ Stopped, and the call ends (change 1)
+ Connecting(relay) ─the attach wait ends─▶ Idle, and the call leaves
  any ─stop─▶ Stopped
 ```
 
@@ -533,7 +555,7 @@ Numbers are the rows of [CALLS § The machines](../../architecture/CALLS.md#the-
 | 6 | The relay planner's phase | **Machine 2** with a relay transport, and **machine 4** for the group's choice |
 | 7 | The relay path's 12 flags | **Machine 2's data**. `LiveRelayPath` keeps the seat, streams, adaptation and key install as an executor |
 | 8 | The pair path's flags | **Machine 2's data**. `LivePairPath` keeps the connect sequence's mechanism as an executor; its recovery acts are the executor's, driven by the path's actions |
-| 9 | `CallDirectPath`'s media session | **Gone**: a 1:1 failure ends the call (change 1); `stopping_` is Stopped |
+| 9 | `CallDirectPath`'s media session | **Gone**: a 1:1 failure ends the call (change 1), a take aborts a pair still connecting (change 7); `stopping_` is Stopped |
 | 10 | The inbound attach gate | **Gone**: machine 4's version comparison |
 | 11 | `LiveMediaClaim` | Keeps the bound session and its token (V036). Its **attach ticket goes**: only the bound session takes a seat, and machine 4 says which |
 | 12 | `LiveParticipant` | **Machine 3**, with an explicit enum, on pair and relay paths (change 6) |
@@ -571,8 +593,9 @@ The accessors the call screen reads stay, by name, through S5e: `CallUiBackend`'
 `MediaPath()`, the failure accessors, and `SessionView()`'s `LiveParticipantView` (`sender` fields and `quiet`). Their
 values change only where a behaviour changes, and the step that changes one says so: `Failed` and the failure
 accessors move to the ended call's record (change 1), the key-pending status goes (change 2), `DegradedTxOnly` reads
-as `Reconnecting` (change 3, as the screen shows it today), a 1:1 peer can read `quiet` (change 6). During a relay take
-the Status shows `Migrating`, as today. `quiet` stays a boolean, read from the participant's state.
+as `Reconnecting` (change 3, as the screen shows it today), a 1:1 peer can read `quiet` (change 6), and the Status is
+one of Connecting, Live and Reconnecting with `MediaPath()` saying which transport (change 9; during a relay take it
+reads Connecting, where it read `Migrating`). `quiet` stays a boolean, read from the participant's state.
 
 #### With traffic classes
 

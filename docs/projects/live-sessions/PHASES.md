@@ -388,18 +388,26 @@ The steps:
       two keys for one epoch (moving it is then one line); and `call_group_relay` also carries `relay_multiaddr`.
       Known gap, for step 6: when the owner's device dies with the relay it hosted, the members' liveness clocks
       pause while they re-take it, so nobody takes the owner as gone and nobody hands over.
-- [ ] **5. The path machine** (DESIGN § The machines, 2). `LivePathState` (Idle, Connecting, Live, Recovering with its
-      reason, Stopped; the transport as data) and `DecidePathStep`, owned by `LiveSession`, with `LivePairPath` and
-      `LiveRelayPath` as executors. The session's envelope carries the path's epoch, checked once in `Handle`. With it
-      go: both planners' stored phases and their `Apply`, the relay path's flags and flight API, the pair path's
-      `inflight_` and sequence numbers, `CallDirectPath`'s media session and `stopping_` checks, `CallMedia`'s path
+- [ ] **5. The path machine** (DESIGN § The machines, 2). `LiveSessionPath` (Idle, Connecting, Live, Recovering with
+      its reason, Stopped; the transport and the relay take as data) and `DecidePathStep`, owned by `LiveSession`,
+      with `LivePairPath` and `LiveRelayPath` as executors. The session's path epoch is checked once at each owner's
+      entry. With it go: both planners' stored phases and their `Apply`, the relay path's flags and flight API, the
+      pair path's sequence numbers, `CallDirectPath`'s media session and `stopping_` checks, `CallMedia`'s path
       serials, the media Status's writes and the arming ports (the Status is `CallMediaStatusOf`, a projection), the
       claim's attach ticket, the inbound gate and the held move (the group relay's version does their work), and
-      TX-only and Reconnecting as states (Recovering with `NeverHeard` and `LinkLost`, change 3). The pair's recovery
-      acts (upgrade, standby, re-anchor, the `NeverHeard` escalation) are the pair executor's, run on the path's
-      actions. The executors carry a session's tracks without special-casing audio and video, so a later track kind
-      (traffic classes' interactive data) needs no new path state. This is the largest step; it may land as several PRs, each leaving the code consistent, and the traces
-      are re-recorded where reports change.
+      TX-only and Reconnecting as states (Recovering with `NeverHeard` and `LinkLost`, change 3). Changes 7–9
+      (2026-12-10) set its shape: a take supersedes a pair still connecting, the joined count picks the transport,
+      and the Status is Connecting, Live or Reconnecting. The pair's recovery acts (upgrade, standby, re-anchor, the
+      `NeverHeard` escalation) are the pair executor's. The executors carry a session's tracks without
+      special-casing audio and video, so a later track kind (traffic classes' interactive data) needs no new path
+      state. It lands in slices, each leaving the code consistent, the traces re-recorded where reports change:
+      - [x] 5a, the pair: the machine replaces the pair planner; the pair's connect runs under the path's epoch, the
+        1:1 path's completions carry it; Stopped; `stopping_` goes.
+      - [ ] 5b, the relay: the relay planner goes (its first cut is done: a relay transport and take on the
+        machine); then changes 7 and 8 (a take aborts a connecting pair; the joined count picks the transport; the
+        media session goes); then the relay's fences become the take's version and the epoch.
+      - [ ] 5c, the Status: a projection, Connecting, Live or Reconnecting (change 9); the arming ports and the
+        Status writes go. The app follows (its media frame).
 - [ ] **6. The participant, on both paths** (DESIGN § The machines, 3; change 6). `LiveParticipant`'s one enum
       (Admitted, Heard, Quiet, Gone, Left) in place of `in_session_` and the clock's bools; the admission number
       replaces K014's bye number. The pair path samples the engine's per-stream receive time each step, so a 1:1 peer
