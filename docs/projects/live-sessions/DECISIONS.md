@@ -3,7 +3,7 @@
 <!-- Moved from pp-dude's projects/live-sessions/DECISIONS.md with the comms modules (capability-repos CR030), 2026-12-06; earlier history is pp-dude's. -->
 
 Prefix **LS**. LS001–LS006 proposed 2026-11-30 and accepted as written by Hongwei on 2026-12-01 (LS007 accepted
-2026-12-03; LS008 accepted 2026-12-04, with one amendment), with DESIGN's five open
+2026-12-03; LS008 accepted 2026-12-04, with one amendment; LS009 accepted 2026-12-10, rewritten with six behaviour changes), with DESIGN's five open
 questions on their defaults (each under the decision it belongs to, "Settled with it"). The Status lines of the
 decisions they supersede or amend changed in the same PR ([DESIGN § Status lines](DESIGN.md#status-lines-that-change-on-acceptance)).
 Context for all of them: Hongwei's direction of 2026-11-30 — think beyond earlier decisions that were shaped by caution
@@ -287,7 +287,7 @@ call-path-resilience's [K003](../call-path-resilience/DECISIONS.md#k003--relay-s
 [K011](../call-path-resilience/DECISIONS.md#k011--a-lost-path-with-another-live-link-to-the-peer-rebinds-quietly)–[K015](../call-path-resilience/DECISIONS.md#k015--a-call-whose-relay-is-the-anchor-races-the-circuit-beside-the-direct-dial-the-app-remembers-its-last-good-relays)
 and B44 (a recovered direct path commits); H013 (the answerer's advertised relays, pp-cpp-mesh); and broadcast's
 [B010](https://github.com/people-post/pp-dude/blob/main/projects/peer-scoped-broadcast/DECISIONS.md#b010--relay-loss-recovery-only-end-ends-a-show-a-viewer-stops-after-30-s-without-media),
-the second user of the same sequences (S6).
+the second user of the same sequences (S6). **Amended 2026-12-10** by [LS009](#ls009--one-state-machine-per-real-fact-planners-are-pure-functions-completions-carry-the-owners-epoch) (decisions 1, 3, 5 and 6).
 
 **Context:** S5c put both paths inside the session, and calls command them where a path starts, leaves, moves or stops.
 Calls still drive each path's steps, though. `CallHopPath` uses the relay path 164 times: it claims and releases the
@@ -385,3 +385,77 @@ inside, broadcast's B010 is a set of answers, not a third driver.
    broadcast answers "never".
 
 Steps: [PHASES § S5d](PHASES.md#s5d--the-paths-run-their-own-sequence-ls008).
+
+## LS009 — One state machine per real fact; planners are pure functions; completions carry the owner's epoch
+
+**Date:** 2026-12-04, rewritten 2026-12-10  
+**Status:** Accepted (Hongwei, 2026-12-10), with the six behaviour changes of
+[DESIGN § Behaviour changes](DESIGN.md#behaviour-changes), each checked in the code first. Amends
+[LS008](#ls008--a-path-runs-its-own-sequence-products-command-and-answer): decision 1 (each path its own machine)
+becomes one path machine per session, the paths its executors; decision 3's flight and the device's attach ticket
+become the group relay's version and the path's epoch; decision 5's three seated parts are not built; decision 6
+(behaviour, wire and stored data unchanged) gives way to the named changes. Amends
+[V056](../p2p-av-calls/DECISIONS.md#v056--device-level-and-call-level-the-media-paths-are-per-call-objects) 3 (a
+failed 1:1 call no longer stays open) and
+[V054](../p2p-av-calls/DECISIONS.md#v054--one-hop-picker-durable-relays-first-for-the-group-sfu) (one owner rule
+for the relay and the keys; numbered moves; a hand-over), and extends
+[V067](../p2p-av-calls/DECISIONS.md#v067--every-participant-sends-every-40-ms-each-device-watches-each-participant)
+to the pair path. Keeps [LS007](#ls007--session-and-participants-the-only-things-a-product-and-its-ui-see)'s session
+and participants, [V057](../p2p-av-calls/DECISIONS.md#v057--the-calls-media-is-the-paths-only-way-to-the-engine-parts-report-events)'s
+single writer and "parts report events", and V050's monotonic hop.
+
+**Context:** a call is complicated because too many state machines describe the same few facts, and keep each other
+in step through callbacks and events.
+[CALLS § State machines a call runs](../../architecture/CALLS.md#state-machines-a-call-runs-as-built), measured on
+`main`, finds 18 machines in calls and live and 36 generation counters, claims and alive flags. Eight of the machines
+hold one fact, the way the call's bytes flow: the media Status, the two planners' phases, the relay path's twelve
+flags, the pair path's flags, `CallDirectPath`'s media session, the inbound attach gate and the claim's attach ticket.
+The Status is the planners' phases renamed, and it gates the planners: a cycle. LS008's S5d moved code between layers
+and calls plus live grew by 666 lines, because moving code does not remove a second machine.
+
+The first draft (2026-12-04) kept every behaviour, wire format and trace byte-equal, and made each step take lines
+out. Hongwei, 2026-12-10: fewer lines should be the natural result of a clean design and honest code that matches it,
+not a rule; drop the constraints that do not serve the design, and change behaviour where it simplifies the system.
+Several states existed only to keep a behaviour not worth its machinery (a failed call kept open, a keyless invite,
+two names for "recovering", members sorting many copies of one announcement).
+
+**Decision:**
+1. **One machine per real fact.** The call is calls' `LiveCall` (Calling, Ringing, Accepting, Joined, Ended), with
+   the stored rows as its persisted image. How the bytes flow is one path machine per `LiveSession`: Idle,
+   Connecting, Live, Recovering (with its reason), Stopped; the transport (pair or relay) is its data. Each person is a
+   `LiveParticipant` (Admitted, Heard, Quiet, Gone, Left). The group's relay is calls' per group call: its owner and
+   the latest numbered choice. Other facts keep their small machines: the device's media claim, the doorway, the key
+   ring's hold, mobility, the pair bundle's wire protocol.
+2. **Everything else is a pure function, an answer or data.** The planners' tables become the path's step function;
+   calls' Status and gates are projections; calls' relay choices are a pure function of the group relay, its facts and
+   the input. `LivePairPath` and `LiveRelayPath` become executors.
+3. **Completions carry the owner's epoch, checked once** at the owner's one entry point (DESIGN § The epoch rule).
+   The epoch rides live's envelope (`LiveSessionEvent`), not pp-cpp-common.
+4. **Six behaviour changes** (DESIGN § Behaviour changes): a 1:1 call that cannot connect ends (a group's failed
+   direct leg waits for the relay); the media key is mandatory in the invite; the path's one Recovering state carries
+   its reason; the pair's media closes at the seat's commit and its link stays for control; the group's relay has one
+   owner rule, numbered moves and a hand-over; participant liveness runs on 1:1 calls too.
+5. **How done is judged:** each fact has one owner; every decision is a pure function tested as a table; no fence
+   guards one machine against another; the UI's accessors keep their names, and a changed value is named in its step.
+   Traces are re-recorded where behaviour changes, each diff reviewed in a named commit. Line counts are reported, not
+   required.
+
+**Rationale:** when one fact has one machine, nothing keeps machines in step: no progress reports into a second state,
+no arming ports back, no second coalescing and no fence in each step. A pure step function is tested as a table, and
+the owner's one check replaces the fences. Where a behaviour existed only to be kept in step, changing it removes the
+machine outright instead of moving it. Broadcast's workflows already have this shape.
+
+**Alternatives:**
+- **The first draft** (keep every behaviour, nine steps that each take lines out). It kept the states that exist only
+  for behaviours worth changing (Failed, KeyWait, TxOnly, HandingOff, the move claims), and made a measurement the
+  gate instead of the design.
+- **Finish LS008 as planned.** Measured at +666 lines, every overlapping machine kept.
+- **Keep the machines and sync them through one event stream or observers.** The syncing is the problem.
+- **A statechart or workflow library.** LS008 rejected it; THREADING § Owner runners rules out coroutines.
+- **One machine for the whole call.** Three facts with different lifetimes: a participant outlives a path change.
+- **Two path machines plus a hand-off flag.** Keeps the Status as a projection over two states and a flag.
+- **A gap-first 2 → 3 switch, or a key in the accept.** Checked and rejected: the first doubles the gap and loses
+  the 1:1 fallback; the second adds a wait (an accept can arrive after the hello), since one shared key already rides
+  the invite.
+
+Steps: [PHASES § S5e](PHASES.md#s5e--one-machine-per-fact-ls009).
