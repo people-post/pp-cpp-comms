@@ -79,6 +79,8 @@ struct LiveSeatAttach {
   /** The path manager's flight generation, and the product's admission stamp, when the attach began. */
   uint64_t gen_at_start = 0;
   uint64_t stamp_at_start = 0;
+  /** The path's stops when the attach began (the path stamps it): a stop since fences it off. */
+  uint64_t stops_at_start = 0;
   /** The session's key the attach seals with (the product's, loaded by it). */
   uint32_t epoch = 1;
   ByteVector key;
@@ -451,6 +453,8 @@ private:
 
   // The migrate flight.
   std::atomic<uint64_t> generation_{0};
+  /** Bumped at each stop: every attach begun before it is fenced off at its commit. */
+  uint64_t stops_ = 0;
   bool in_flight_ = false;
   uint64_t flight_gen_ = 0;
   std::string attaching_relay_;

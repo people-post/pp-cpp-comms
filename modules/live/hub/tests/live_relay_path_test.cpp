@@ -5,6 +5,7 @@
 #include "live/hub/LiveRelayPath.h"
 #include "live/testing/FakeLivePolicy.h"
 #include "live/testing/FakeParticipantsOwner.h"
+#include "live/testing/FakeRelayPathHost.h"
 #include "live/testing/FakeLiveSignals.h"
 #include "live/testing/FakeSessionEngine.h"
 #include "live/testing/LiveSim.h"
@@ -124,7 +125,10 @@ protected:
   }};
   FakeSessionEngine engine_;
   std::shared_ptr<LiveEngineHandle> handle_ = std::make_shared<LiveEngineHandle>("session:sim", engine_);
-  LiveFrameChannel channel_{"session:sim", RelayContext("session:sim"), handle_, nullptr, sim_.Clock()};
+  /** Shared, as the session holds it (its send function and frame sink hold it too). */
+  std::shared_ptr<LiveFrameChannel> shared_channel_ =
+      std::make_shared<LiveFrameChannel>("session:sim", RelayContext("session:sim"), handle_, nullptr, sim_.Clock());
+  LiveFrameChannel& channel_ = *shared_channel_;
   ParticipantLivenessWatch liveness_{Windows()};
   FakeLiveSignals signals_;
   /** The product can vouch for its people now (calls: its rows read). */
@@ -260,6 +264,30 @@ TEST_F(LiveRelayPathTest, LeavingTheSeatAndStoppingLetGoOfTheRelay) {
   EXPECT_FALSE(path_.InFlight());
   EXPECT_FALSE(path_.IsGenerationCurrent(gen)) << "a flight begun before the stop is fenced off";
   EXPECT_EQ(participants_.resets, 1) << "the liveness watch stopped: the clocks start over";
+}
+
+// A stop fences off every attach begun before it, whatever the product's own gate says: the relay's late answer is
+// dropped — the seat left, no engine started (Linux quit dogfood: a StartDuplex after Leave double-freed the SDL device).
+// Calls' commit gate (its media cancel generation, which a Leave moves) caught it first (hop_stop_mid_pick); a product
+// without one did not.
+TEST_F(LiveRelayPathTest, AStopFencesOffAnAttachInFlight) {
+  FakeRelayPathHost host{"session:sim", engine_};
+  path_.SetHost(&host);
+  for (const bool claimed : {false, true}) {
+    LiveSeatAttach at;
+    at.target = LiveSeatNotice{"peerRelay", "/ip4/1.2.3.4/udp/443/p2p/peerRelay", 9};
+    at.gen_at_start = claimed ? path_.ClaimFlight() : path_.Generation(); // a flight's attach, or an unfenced one
+    ASSERT_TRUE(host.LoadKey(at));
+    std::optional<Roe<void>> done;
+    path_.TakeSeat(std::move(at), [&done](Roe<void> r) { done = std::move(r); });
+    ASSERT_FALSE(done.has_value());
+    path_.Stop();
+    ASSERT_TRUE(sim_.AdvanceUntil([&] { return done.has_value(); }, 10'000));
+    EXPECT_FALSE(*done) << (claimed ? "a flight's attach" : "an unfenced attach") << " answered after the stop";
+    EXPECT_FALSE(path_.Seated());
+    EXPECT_EQ(host.engine_starts, 0) << "no engine start after the stop";
+    EXPECT_FALSE(a_.IsAttached()) << "the seat the relay gave late is left";
+  }
 }
 
 } // namespace

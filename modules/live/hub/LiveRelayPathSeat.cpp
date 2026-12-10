@@ -36,6 +36,7 @@ void LiveRelayPath::MoveSeat(LiveSeatAttach at, std::function<void(Roe<void>)> d
 }
 
 void LiveRelayPath::Stop() {
+  ++stops_; // an attach answering after this commits nothing
   CancelFlights();
   if (Seated() && seat_.HasRelay()) {
     seat_.Detach();
@@ -74,6 +75,7 @@ void LiveRelayPath::Defer(std::function<void()> step) {
 }
 
 void LiveRelayPath::TakeSeat(LiveSeatAttach at, std::function<void(Roe<void>)> done) {
+  at.stops_at_start = stops_;
   if (mesh::IMediaRelayClient* relay = seat_.Relay()) {
     if (auto local_pid = relay->LocalPeerIdBase58()) {
       at.own_relay = *local_pid == at.target.relay_peer_id;
@@ -151,6 +153,12 @@ Roe<void> LiveRelayPath::CommitSeat(const LiveSeatAttach& at, const int64_t up_b
   if (auto admitted = host_->Admits(at); !admitted) {
     seat_.Detach();
     return admitted;
+  }
+  // Stopped since the attach began: fenced off whatever its generation (an unfenced attach, or a flight the stop did not
+  // take back, would otherwise start the engine after the stop).
+  if (at.stops_at_start != stops_) {
+    seat_.Detach();
+    return Error("attach aborted: the relay path stopped");
   }
   const bool gen_current = IsGenerationCurrent(at.gen_at_start);
   if (!gen_current) {
