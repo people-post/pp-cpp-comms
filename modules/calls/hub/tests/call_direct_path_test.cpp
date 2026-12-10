@@ -437,7 +437,7 @@ protected:
     circuit_->dial = dial_.get();
     transport_ = std::make_unique<FakeCallMediaTransport>();
     // The device's doorway hands inbound hellos to the path, as CallSessionManager wires it.
-    doorway_ = std::make_unique<LiveDoorway>(*transport_, MonotonicClock::Process());
+    doorway_ = std::make_unique<LiveDoorway>(*transport_);
     doorway_->SetOutbox(doorway_events_.Get());
     LiveInboundPorts inbound;
     inbound.session_open = [this](const std::string& call_id) {

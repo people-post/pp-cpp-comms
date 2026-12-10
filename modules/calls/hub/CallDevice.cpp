@@ -94,9 +94,6 @@ CallDevice::CallDevice(const IThreadCatalog& threads, IThreadTranscript& transcr
       peer_accounts_(contacts) {
   redirectLogger("CallDevice");
   key_exchange_.SetOnKeyReady([this](const std::string& call_id) {
-    if (LiveDoorway* doorway = device_.Doorway()) {
-      doorway->NotifyKeyAvailable(); // wake inbound hellos waiting for a key
-    }
     if (CallMedia* call = call_media_.Find(call_id)) {
       call->OnMediaKeyReady();
     }
@@ -665,12 +662,12 @@ void CallDevice::PrepareDirectPathForStop(const int wait_ms) {
   call_media_.BindDirectPathFactory({}); // no new path while the mesh stops
   call_media_.ForEachDirectPath([wait_ms](CallDirectPath& path) { path.PrepareForTeardown(wait_ms); });
   if (LiveDoorway* doorway = device_.Doorway()) {
-    doorway->Shutdown(); // waiting hellos released, the handler dropped: late streams reach nothing
+    doorway->Shutdown(); // the handler dropped: late streams reach nothing
   }
 }
 
 void CallDevice::BuildDoorway(ILiveTransport& transport) {
-  LiveDoorway& doorway = device_.BuildDoorway(transport, MonotonicClock::Process());
+  LiveDoorway& doorway = device_.BuildDoorway(transport);
   const uint64_t generation = ++doorway_generation_;
   doorway.SetOutbox(outbox_.For<DoorwayEvent>([generation](DoorwayEvent event) {
     return SessionEvent{session_event::ForDoorway{generation, std::move(event)}};
@@ -693,8 +690,6 @@ LiveInboundPorts CallDevice::MakeDoorwayPorts() {
     }
     return std::nullopt;
   };
-  // Offerer often dials before the relay delivers CallMediaKey — keep inbox sync running.
-  ports.request_key = [this](const std::string& /*call_id*/) { RequestInboxSync(); };
   ports.on_accepted = [this](const LiveInboundHello& hello) {
     // The call's own media takes it (its 1:1 path built now when it has none yet).
     CallMedia* call = call_media_.Media(hello.session_id);
