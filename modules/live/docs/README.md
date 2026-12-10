@@ -33,7 +33,7 @@ set per call) own the mechanics `LiveLinkCoordinator` held — opening control a
 make-before-break migration, heartbeats and silence, failover to the standby, falling back, quiet rebind (relay-only
 held there too), the reconnect window, de-dupe across paths — and `LiveLinkCoordinator` is gone. What stays here is the
 call: `transport/LivePairLegs` runs a leg per call on a path set — its session on the set's control channel (`hello` /
-`hello_ack`, the dual-dial glare between this end's set and the peer's, busy, PB-018, a fresh hello replacing a
+`hello_ack`, the dual-dial glare between this end's set and the peer's, busy, a hello for another peer, a fresh hello replacing a
 reconnecting leg, `bye`), its media key (seal, open, the send guard), the connect deadline, and the calls' path choices
 as `LivePathSpec`s (a move or standby onto a link of a kind; the automatic upgrade on or off; the reconnect window's
 length). `transport/LivePathsTransport` (was `LiveAmpTransport`) puts it behind `ILiveTransport`; calls'

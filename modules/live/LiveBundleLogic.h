@@ -39,7 +39,7 @@ enum class LiveInboundHelloDecision {
   RejectBusy,
   /** Local wins glare — reject inbound, keep outbound. */
   RejectGlare,
-  /** The call's bundle belongs to another peer (PB-018) — reject inbound, keep the bundle. */
+  /** The call's bundle belongs to another peer — reject inbound, keep the bundle. */
   RejectPeer,
 };
 

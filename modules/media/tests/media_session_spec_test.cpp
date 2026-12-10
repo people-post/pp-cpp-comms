@@ -89,7 +89,7 @@ TEST_F(MediaSessionSpecTest, PlaybackOnlyReceivesAndNeverSends) {
   EXPECT_FALSE(engine_.SetCameraEnabled(true)) << "camera needs a capturing session";
 }
 
-// PB-051: a remote that fans out packets under ever-new stream ids must not make us allocate an
+// A remote that fans out packets under ever-new stream ids must not make us allocate an
 // Opus decoder and jitter buffer per id without end. Tracks beyond the cap are dropped; the ones we
 // already have keep receiving.
 TEST_F(MediaSessionSpecTest, RemoteAudioTracksAreCapped) {

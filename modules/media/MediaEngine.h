@@ -60,7 +60,7 @@ public:
   using MediaPacket = ::pp::media::MediaPacket;
   using PacketSendFn = MediaPacketSendFn;
   /** Remote audio tracks (one Opus decoder + jitter buffer per publisher stream_id) kept at once; packets
-   *  for further stream ids are dropped (PB-051). Video decoders have their own cap of 4. */
+   *  for further stream ids are dropped. Video decoders have their own cap of 4. */
   static constexpr size_t kMaxRemoteAudioTracks = 8;
 
   /**

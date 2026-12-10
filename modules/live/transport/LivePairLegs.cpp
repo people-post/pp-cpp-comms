@@ -606,14 +606,14 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
   }
 
   /**
-   * Under `mu`: settle a hello against the call's leg (PB-018, a reconnecting leg, busy, glare) and take its set, or
+   * Under `mu`: settle a hello against the call's leg (a hello for another peer, a reconnecting leg, busy, glare) and take its set, or
    * refuse it on its own set. The params to ask the inbound handler with when it is taken.
    */
   std::optional<LivePairConnectParams> AdmitInboundHello(const std::shared_ptr<mesh::LivePathSet>& set,
                                                          const std::string& peer_id, const LiveControl& hello) {
     const std::string& session_id = hello.session_id;
     Call* target = Find(session_id);
-    // PB-018: once a call's leg is bound to a peer, a hello for it from another PeerId (anyone who learned the call
+    // Once a call's leg is bound to a peer, a hello for it from another PeerId (anyone who learned the call
     // id can dial) neither joins it nor replaces it while it reconnects.
     const bool from_another_peer =
         target && !target->remote_peer_id.empty() && !peer_id.empty() && target->remote_peer_id != peer_id;

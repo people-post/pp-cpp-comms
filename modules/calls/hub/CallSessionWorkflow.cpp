@@ -1505,7 +1505,7 @@ bool CallSessionWorkflow::ShouldIgnoreInvite(const CallInviteDetail& invite, con
                                              const std::string& local_identity,
                                              const std::optional<int64_t> relay_created_at_ms,
                                              const std::optional<int64_t> relay_server_time_ms) {
-  // PB-054: an invite names its sender as the inviter (every client writes its own identity). One
+  // An invite names its sender as the inviter (every client writes its own identity). One
   // naming someone else would ring as that caller, send our accept to them, and make them the
   // call's initiator — whom SenderIsInCall then trusts.
   if (!invite.inviter_identity.empty() && invite.inviter_identity != sender_identity) {
@@ -2293,7 +2293,7 @@ bool CallSessionWorkflow::AnswersRejoin(const CallInviteDetail& invite, const st
     return false;
   }
   if (!invite.inviter_identity.empty() && invite.inviter_identity != sender_identity) {
-    return false; // PB-054: never ends our part (ShouldIgnoreInvite drops it)
+    return false; // Never ends our part (ShouldIgnoreInvite drops it)
   }
   auto session = sessions_.LoadSession(invite.call_id);
   if (!session || !session->has_value() || !(*session)->origin_group_id ||

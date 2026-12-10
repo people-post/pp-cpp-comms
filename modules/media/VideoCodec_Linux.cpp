@@ -303,7 +303,7 @@ bool ParseSpsRbsp(const uint8_t* rbsp, size_t size, ParsedSps& out) {
     (void)br.ReadSe();
     const uint32_t n = br.ReadUe();
     // num_ref_frames_in_pic_order_cnt_cycle is peer-controlled ue(v) (up to ~4 billion); the spec caps
-    // it at 255. Bound it so a hostile SPS cannot force a multi-billion-iteration loop (PB-024).
+    // it at 255. Bound it so a hostile SPS cannot force a multi-billion-iteration loop.
     if (n > 255) {
       return false;
     }
@@ -332,7 +332,7 @@ bool ParseSpsRbsp(const uint8_t* rbsp, size_t size, ParsedSps& out) {
   }
   // pic_width_in_mbs_minus1 / pic_height_in_map_units_minus1 / crop_* are peer-controlled ue(v) values
   // (up to ~4 billion each): compute in int64_t and bound the result to a generous real-world ceiling,
-  // so a hostile SPS cannot overflow the int math into a bogus width/height (PB-024).
+  // so a hostile SPS cannot overflow the int math into a bogus width/height.
   constexpr int64_t kMaxReasonableDimension = 16384;
   const int64_t width_mbs = static_cast<int64_t>(out.pic_width_in_mbs_minus1) + 1;
   const int64_t height_mbs =

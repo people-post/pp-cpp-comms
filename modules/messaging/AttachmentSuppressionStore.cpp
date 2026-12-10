@@ -47,7 +47,7 @@ Roe<void> AttachmentSuppressionStore::LoadUnlocked() const {
   if (!input) {
     return Error("Failed to read attachment suppression store");
   }
-  // An oversized file reads as unparseable (PB-063).
+  // An oversized file reads as unparseable.
   const auto text = ReadBounded(input, kMaxProfileJsonFileBytes);
   const auto root = text ? TryParseObject(*text) : std::nullopt;
   if (!root) {

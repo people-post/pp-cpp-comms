@@ -70,7 +70,7 @@ void CallDirectPath::BindInboundPeer(const std::string& call_id, const std::stri
   // (dogfood: Moto PeerId → wrong person stream).
   std::string identity = inbound_peer_id;
   // Whether the hello's PeerId is known to be this account's (a contact's device, a learned mapping):
-  // only then may it stand for the account's answer (PB-018) — a guessed identity just labels the stream.
+  // only then may it stand for the account's answer — a guessed identity just labels the stream.
   bool identity_known = inbound_peer_id.rfind("account:", 0) == 0;
   if (inbound_peer_id.rfind("account:", 0) != 0) {
     if (auto mapped = host_.RelayIdentityForMeshPeerId(call_id, inbound_peer_id);

@@ -544,7 +544,7 @@ TEST_F(CallSessionInboundComposeTest, InboundInviteCreatesPendingAndRingingSessi
   EXPECT_EQ((*self)->state, CallParticipantState::Ringing);
 }
 
-// PB-054: an invite names its sender as the inviter. One sent by account:mallory naming account:peer
+// An invite names its sender as the inviter. One sent by account:mallory naming account:peer
 // would ring as peer and make peer the call's initiator: it does not ring at all.
 TEST_F(CallSessionInboundComposeTest, AnInviteNamingSomeoneElseAsTheCallerDoesNotRing) {
   const std::string call_id = "call:spoofed-inviter";

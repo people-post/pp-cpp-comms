@@ -36,7 +36,7 @@ struct LivePathState {
  * failover, quiet rebind, the reconnect window, de-dupe across paths — and this keeps what is the call's:
  *
  * - its session on the set's control channel: `hello` / `hello_ack`, the dual-dial glare (offerer, then PeerId), busy
- *   (one live call per device), PB-018 (a hello for a call bound to another PeerId), `bye` (K014), the inbound answer;
+ *   (one live call per device), a hello for a call bound to another PeerId, `bye` (K014), the inbound answer;
  * - its media key: frames sealed and opened under the call's key and context, the send guard (A029 H2);
  * - the path choices the calls' policy makes, as `LivePathSpec`s (a move or a standby onto a link of a kind, the
  *   automatic upgrade on or off) and the reconnect window's length;
