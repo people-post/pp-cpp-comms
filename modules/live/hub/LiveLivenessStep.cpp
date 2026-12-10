@@ -1,0 +1,90 @@
+#include "live/hub/LiveLivenessStep.h"
+
+#include <string>
+#include "live/types/Names.h"
+
+namespace pp::live {
+namespace {
+
+logging::Logger& LivenessLog() {
+  static logging::Logger logger = logging::getLogger("LiveLiveness");
+  return logger;
+}
+
+} // namespace
+
+ParticipantLivenessSample SampleParticipants(const LiveParticipants& people, const LiveLivenessInput& in) {
+  ParticipantLivenessSample sample;
+  sample.now_ms = in.now_ms;
+  // This device unknown, or the product cannot vouch for its people now: the clocks pause, nobody is taken as left
+  // and nobody stays quiet (the participants are still in the sample: their quiet ends).
+  sample.peers_known = in.self.has_value() && in.people_known;
+  for (const LiveParticipant* participant : people.InSession()) {
+    if (!in.self || participant->Id() != *in.self) {
+      sample.peers.push_back(
+          {participant->Id(), in.frame_ms ? in.frame_ms(participant->StreamId()) : 0, participant->Clock()});
+    }
+  }
+  for (const LiveParticipant* participant : people.Departed()) {
+    sample.departed.push_back({participant->Id(), 0, participant->Clock()});
+  }
+  if (!sample.peers_known) {
+    return sample;
+  }
+  sample.our_media_live = in.our_media_live;
+  sample.last_unopened_ms = in.last_unopened_ms;
+  return sample;
+}
+
+bool ReportLivenessStep(const ParticipantLivenessStep& step, const ParticipantLivenessSample& sample,
+                        const LiveLivenessWindows& windows, const LiveSessionId& session,
+                        const OwnerOutbox<LiveEvent>& events, const bool pair) {
+  auto& log = LivenessLog();
+  const int64_t gone_s = windows.gone_ms / 1000;
+  for (const std::string& who : step.left) {
+    events.Emit(live_event::Left{who, LiveLeftWhy::Departed}); // out some other way: their stream goes
+  }
+  if (step.away_too_long) {
+    // Asleep (or frozen) longer than the others wait: they took us as gone and moved the key on without us.
+    log.warning << "this device sent nothing for " << gone_s << " s (asleep): the others took it as gone — giving up "
+                << "session=" << session;
+    events.Emit(live_event::GaveUp{LiveErrorCode::AwayTooLong});
+    return true;
+  }
+  if (step.cut_off_changed) {
+    if (step.cut_off) {
+      log.warning << "the session went quiet for this device (everyone at once, or frames no key opens) session="
+                  << session;
+    } else {
+      log.info << "the session is heard again session=" << session;
+    }
+    events.Emit(live_event::CutOff{step.cut_off, sample.our_media_live});
+  }
+  if (step.rejoin) {
+    log.warning << "cut off long enough that the others took this device as gone session=" << session;
+    events.Emit(live_event::TakenAsGone{});
+  }
+  if (step.disconnected) {
+    log.warning << "shut out of the session and not let back in — giving up session=" << session;
+    events.Emit(live_event::GaveUp{LiveErrorCode::ShutOut});
+    return true;
+  }
+  if (step.quiet_changed) {
+    std::string who;
+    for (const std::string& identity : step.quiet) {
+      who += (who.empty() ? "" : ",") + identity;
+    }
+    log.info << "participants reconnecting=[" << who << "] session=" << session;
+    events.Emit(live_event::Quiet{step.quiet});
+  }
+  for (const std::string& who : step.gone) {
+    log.warning << "nothing from " << who << " for " << gone_s << " s: taking them as gone session=" << session
+                << (pair ? " (1:1: the link's window ends the session, not this)" : "");
+    if (!pair) {
+      events.Emit(live_event::Left{who, LiveLeftWhy::Gone});
+    }
+  }
+  return false;
+}
+
+} // namespace pp::live
