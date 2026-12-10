@@ -286,7 +286,6 @@ private:
   void AttachFromInviteHint(const std::string& call_id, const std::string& hop_peer_id);
   void FinishInviteHintAttach(const std::string& call_id, uint64_t gen, const Roe<void>& ok);
   void JoinGroupWithoutHint(const std::string& call_id, size_t n_joined);
-  void FinishJoinSoftMigrate(const std::string& call_id, uint64_t gen, const Roe<void>& mig, bool attached_when_done);
   void StayDirectAfterAccept(const std::string& call_id, size_t n_joined);
   // Remote accept steps.
   /** A joiner that missed the SoftMigrate fan-out is told the hop (the hop itself, or the call's owner). */

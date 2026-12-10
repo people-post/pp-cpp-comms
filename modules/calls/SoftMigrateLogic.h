@@ -21,11 +21,7 @@ enum class SoftMigrateTrigger {
    * CallRoster notifies the initiator to SoftMigrate.
    */
   RemoteAcceptObserved = 0,
-  /**
-   * Local just joined an N≥3 call without an sfu_hint — wait for CallSfuAttach; never pick.
-   */
-  LocalJoinedWithoutHint = 1,
-  /** ICE fail / hop re-pick — epoch coordinator only. */
+  /** A re-pick that names its relay (a guest's report, a held move): the owner's, never decided here. */
   IceRecover = 2,
   /**
    * Joined count changed via CallRoster (or equivalent). Same first-pick rule as
@@ -72,8 +68,8 @@ struct SoftMigrateDecisionInput {
 
 /**
  * Who picks the hop (V050): the owner — the earliest-joined initiator — and nobody else; every other member waits for
- * its CallSfuAttach. Which relay hosts is the owner's ranking, never a reason to change who picks. Re-pick / ICE: epoch
- * coordinator.
+ * its CallSfuAttach. Which relay hosts is the owner's ranking, never a reason to change who picks. A re-pick names its
+ * relay and is the owner's (LS009 change 5): it never asks this.
  */
 SoftMigrateAction DecideSoftMigrate(const SoftMigrateDecisionInput& in);
 

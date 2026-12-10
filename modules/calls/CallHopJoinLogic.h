@@ -56,8 +56,6 @@ struct JoinWithoutHintInput {
   bool on_hop_for_call = false;
   /** A SoftMigrate / attach for this call is in flight (an inbound attach raced our accept). */
   bool flight_busy_for_call = false;
-  /** This device may host the hop itself (PreferLocal with its relay started). */
-  bool may_prefer_local_hop = false;
 };
 
 enum class JoinWithoutHintAction {
@@ -65,10 +63,8 @@ enum class JoinWithoutHintAction {
   AlreadyOnHop,
   /** Keep the in-flight attach (re-claiming would abort it before it starts). */
   KeepFlight,
-  /** Wait for the owner's CallSfuAttach. */
+  /** Wait for the owner's relay (only the owner picks: V054, LS009 change 5). */
   WaitForAttach,
-  /** Pick a hop (SoftMigrate). */
-  PickHop,
 };
 
 JoinWithoutHintAction DecideJoinWithoutHint(const JoinWithoutHintInput& in);

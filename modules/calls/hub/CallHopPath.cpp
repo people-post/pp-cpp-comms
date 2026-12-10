@@ -495,6 +495,11 @@ std::vector<std::string> CallHopPath::JoinedMembersOtherThan(const std::string& 
 
 bool CallHopPath::ResolveGroupHopForJoin(const std::string& call_id, const std::string& joiner_identity) {
   auto local = host_.local_account_identity();
+  if (!local || !IsStickyInitiator(call_id, *local)) {
+    // LS009 change 5: the join is the owner's to decide (its pick, and the joiner's failure reports to it). A member
+    // that invited them neither adjusts the plan nor refuses them.
+    return true;
+  }
   const auto outcome = planning_.ResolveAtJoin(call_id, joiner_identity,
                                                JoinedRemoteIdentities(call_id, local ? *local : std::string()));
   if (outcome.adjusted_plan) {
@@ -706,8 +711,6 @@ void CallHopPath::JoinGroupWithoutHint(const std::string& call_id, size_t n_join
   JoinWithoutHintInput in;
   in.on_hop_for_call = IsOnSfuForCall(call_id);
   in.flight_busy_for_call = MigrateFlightBusyFor(call_id);
-  // PreferLocal Node may PickHop on LocalJoinedWithoutHint; phones/guests WaitForAttach.
-  in.may_prefer_local_hop = relay_deps_.prefer_local_as_hop && relay_deps_.relay && relay_deps_.relay->IsStarted();
   switch (DecideJoinWithoutHint(in)) {
     case JoinWithoutHintAction::AlreadyOnHop:
       ClearSfuAttachWait();
@@ -726,38 +729,7 @@ void CallHopPath::JoinGroupWithoutHint(const std::string& call_id, size_t n_join
       ReportHopProgress(LiveRelayPlannerPhase::WaitingAttach, call_id);
       FlushPendingInboundSfuAttach();
       return;
-    case JoinWithoutHintAction::PickHop:
-      break;
   }
-  ReportHopProgress(LiveRelayPlannerPhase::Attaching, call_id);
-  const uint64_t gen = path_.ClaimFlight();
-  MaybeSoftMigrateToSfuAsync(
-      call_id, SoftMigrateTrigger::LocalJoinedWithoutHint, {}, gen, [this, call_id, gen](Roe<void> mig) {
-        const bool attached = path_.Seated();
-        Defer([this, call_id, mig, attached, gen]() { FinishJoinSoftMigrate(call_id, gen, mig, attached); });
-      });
-}
-
-void CallHopPath::FinishJoinSoftMigrate(const std::string& call_id, uint64_t gen, const Roe<void>& mig,
-                                        bool attached_when_done) {
-  if (!path_.IsGenerationCurrent(gen)) {
-    return;
-  }
-  if (SettleFinishedMigrate(call_id)) {
-    return;
-  }
-  if (!mig) {
-    log().warning << "MaybeSoftMigrateToSfu failed: " << mig.error().message;
-    reports_.Emit(hop_report::MediaError{call_id_, mig.error().message, mig.error().user});
-    ClearSfuAttachWait();
-    reports_.Emit(hop_report::LeaveWanted{call_id});
-  } else if (!attached_when_done && !path_.Seated()) {
-    // Wait for CallSfuAttach (LocalJoinedWithoutHint → WaitForAttach).
-    FlushPendingInboundSfuAttach();
-  } else {
-    ClearSfuAttachWait();
-  }
-  reports_.Emit(hop_report::Changed{call_id_});
 }
 
 void CallHopPath::StayDirectAfterAccept(const std::string& call_id, size_t n_joined) {
@@ -870,7 +842,11 @@ void CallHopPath::FinishRemoteAcceptMigrate(const std::string& call_id, const st
   if (SettleFinishedMigrate(call_id)) {
     return;
   }
-  if (!mig) {
+  auto local = host_.local_account_identity();
+  if (!mig && (!local || !IsStickyInitiator(call_id, *local))) {
+    // LS009 change 5: not the owner: the joiner is not ours to eject; the owner's pick or its failure report decides.
+    log().warning << "MaybeSoftMigrateToSfu failed (not the owner: the joiner stays): " << mig.error().message;
+  } else if (!mig) {
     log().warning << "MaybeSoftMigrateToSfu failed: " << mig.error().message;
     if (mig.error().message.empty()) {
       const std::string words = Localized("call.error.no_media_relay_hop");

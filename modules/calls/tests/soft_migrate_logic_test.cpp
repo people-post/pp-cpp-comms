@@ -71,16 +71,6 @@ TEST(SoftMigrateLogicTest, MidCallInitiatorPicksOnRosterOrAccept) {
   EXPECT_EQ(DecideSoftMigrate(in), SoftMigrateAction::PickHop);
 }
 
-TEST(SoftMigrateLogicTest, JoinerWithoutHintWaits) {
-  SoftMigrateDecisionInput in;
-  in.local_identity = "account:C";
-  in.initiator_identity = "account:A";
-  in.joined_identities = {"account:A", "account:B", "account:C"};
-  in.sfu_hint_empty = true;
-  in.trigger = SoftMigrateTrigger::LocalJoinedWithoutHint;
-  EXPECT_EQ(DecideSoftMigrate(in), SoftMigrateAction::WaitForAttach);
-}
-
 TEST(SoftMigrateLogicTest, HintAlreadySetInitiatorWaits) {
   SoftMigrateDecisionInput in;
   in.local_identity = "account:A";
@@ -91,18 +81,17 @@ TEST(SoftMigrateLogicTest, HintAlreadySetInitiatorWaits) {
   EXPECT_EQ(DecideSoftMigrate(in), SoftMigrateAction::WaitForAttach);
 }
 
-TEST(SoftMigrateLogicTest, IceRecoverOnlyCoordinatorPicks) {
+// A re-pick names its relay and is the owner's (LS009 change 5): unnamed, it decides nothing, for anyone.
+TEST(SoftMigrateLogicTest, AnUnnamedRepickDecidesNothing) {
   SoftMigrateDecisionInput in;
   in.joined_identities = {"account:A", "account:B", "account:C"};
   in.initiator_identity = "account:B";
   in.sfu_hint_empty = false;
   in.trigger = SoftMigrateTrigger::IceRecover;
-
-  in.local_identity = "account:A"; // lex-min coordinator
-  EXPECT_EQ(DecideSoftMigrate(in), SoftMigrateAction::PickHop);
-
-  in.local_identity = "account:B";
-  EXPECT_EQ(DecideSoftMigrate(in), SoftMigrateAction::WaitForAttach);
+  for (const char* local : {"account:A", "account:B", "account:C"}) {
+    in.local_identity = local;
+    EXPECT_EQ(DecideSoftMigrate(in), SoftMigrateAction::NoOp) << local;
+  }
 }
 
 TEST(SoftMigrateLogicTest, AlreadyOnSfuIsNoOp) {

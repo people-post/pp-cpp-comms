@@ -695,17 +695,6 @@ TEST_F(CallHopPathTest, InboundSfuAttachIgnoredWhenStatusDirectConnecting) {
   EXPECT_FALSE(topo_->IsSfuAttached());
 }
 
-TEST_F(CallHopPathTest, LocalJoinedWithoutHintDoesNotQuote) {
-  const std::string call_id = "call:wait";
-  SeedJoinedCall(call_id, {"account:A", "account:B", "account:C"}, 1000);
-  host_->local_identity = "account:C";
-
-  auto ok = SoftMigrate(call_id, SoftMigrateTrigger::LocalJoinedWithoutHint);
-  ASSERT_TRUE(ok);
-  EXPECT_EQ(relay_->quote_calls, 0);
-  EXPECT_TRUE(host_->fanouts.empty());
-}
-
 TEST_F(CallHopPathTest, MidCallNonInitiatorDoesNotQuote) {
   const std::string call_id = "call:mid-b";
   SeedJoinedCall(call_id, {"account:A", "account:B", "account:C"}, 1000);
@@ -895,10 +884,10 @@ TEST_F(CallHopPathTest, AttachSelfHopUsesLocalPublisher) {
   EXPECT_TRUE(topo_->IsSfuAttached());
 }
 
-TEST_F(CallHopPathTest, IceRecoverNonCoordinatorDoesNotQuote) {
+TEST_F(CallHopPathTest, AnUnnamedRepickDoesNotQuote) {
   const std::string call_id = "call:ice";
   SeedJoinedCall(call_id, {"account:A", "account:B", "account:C"}, 1000);
-  host_->local_identity = "account:B"; // coordinator is account:A
+  host_->local_identity = "account:A"; // even the owner: a re-pick names its relay
 
   auto ok = SoftMigrate(call_id, SoftMigrateTrigger::IceRecover);
   ASSERT_TRUE(ok);
@@ -989,6 +978,33 @@ TEST_F(CallHopPathTest, HopHintRefusesWhenGuestPrefsMissOwnerDialable) {
     }
   }
   EXPECT_TRUE(refused);
+}
+
+// LS009 change 5: the join is the owner's to decide. A move for a joiner that fails before any pick (no media relay
+// here) ejects the joiner only on the owner's device; a member that invited them leaves them in (the owner's pick, or
+// their failure report to it, decides).
+TEST_F(CallHopPathTest, AMemberThatInvitedSomeoneNeverEjectsThem) {
+  host_->local_identity = "account:B";
+  SeedJoinedCall("call:eject", {"account:A", "account:B", "account:D"}, 1000); // A joined first: the owner
+  SetRelayDeps({}); // no media relay: the move fails before it decides anything
+  OnCallsOwner([&] { ASSERT_TRUE(topo_->OnRemoteAcceptJoined("call:eject", 3, "account:D")); });
+  AppRuntime::RunUIAndOwnerTasks();
+  for (const auto& d : host_->directs) {
+    EXPECT_FALSE(d.type == CallControlType::CallLeave && d.peer_identity == "account:D") << "not ours to eject";
+  }
+}
+
+TEST_F(CallHopPathTest, TheOwnerEjectsAJoinerWhoseMoveFailed) {
+  host_->local_identity = "account:A";
+  SeedJoinedCall("call:eject", {"account:A", "account:B", "account:D"}, 1000);
+  SetRelayDeps({});
+  OnCallsOwner([&] { ASSERT_TRUE(topo_->OnRemoteAcceptJoined("call:eject", 3, "account:D")); });
+  AppRuntime::RunUIAndOwnerTasks();
+  bool ejected = false;
+  for (const auto& d : host_->directs) {
+    ejected |= d.type == CallControlType::CallLeave && d.peer_identity == "account:D";
+  }
+  EXPECT_TRUE(ejected);
 }
 
 // V050: one picker. A durable Node that is not the call's owner waits for the owner's attach instead of making itself
