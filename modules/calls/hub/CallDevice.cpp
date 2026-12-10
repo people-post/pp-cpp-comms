@@ -478,8 +478,6 @@ void CallDevice::OnDirectReport(const DirectReport& report) {
           NotifyRingChanged();
         } else if constexpr (std::is_same_v<R, direct_report::MediaError>) {
           SetLastMediaError({r.kind, r.message, {}, r.user});
-        } else if constexpr (std::is_same_v<R, direct_report::MediaKeyResendWanted>) {
-          ResendMediaKey(r.call_id, r.peer_identity);
         } else if constexpr (std::is_same_v<R, direct_report::InboxSyncWanted>) {
           RequestInboxSync();
         } else if constexpr (std::is_same_v<R, direct_report::InboundHello>) {
@@ -1031,17 +1029,6 @@ Roe<std::optional<std::string>> CallDevice::RelayIdentityForMeshPeerId(const std
     }
   }
   return peer_accounts_.AccountForPeerId(peer_id, participants);
-}
-
-void CallDevice::ResendMediaKey(const std::string& call_id, const std::string& peer_identity) {
-  if (call_id.empty() || peer_identity.empty()) {
-    return;
-  }
-  auto session = sessions_.LoadSession(call_id);
-  if (!session || !session->has_value() || (*session)->state == CallSessionState::Ended) {
-    return;
-  }
-  (void)key_exchange_.SendCurrent(call_id, peer_identity);
 }
 
 void CallDevice::ApplyInboundHello(const std::string& call_id, const std::string& identity,

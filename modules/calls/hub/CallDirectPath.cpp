@@ -1223,14 +1223,6 @@ void CallDirectPath::ApplyReachPolicy(mesh::PeerReachRequest& request, const std
 
 LivePairConnectHooks CallDirectPath::MakeConnectHooks(const std::string& call_id) {
   LivePairConnectHooks hooks;
-  hooks.key_needed = [this, call_id](const live_event::KeyNeeded& needed) {
-    // Live's KeyNeeded: the answerer often defers waiting on the relay — the offerer resends the epoch key each
-    // attempt. MediaKey is addressed by roster account:, not the mesh dial PeerId.
-    const std::string key_peer = (!media_peer_identity_.empty() && media_peer_identity_.rfind("account:", 0) == 0)
-                                     ? media_peer_identity_
-                                     : needed.who;
-    reports_.Emit(direct_report::MediaKeyResendWanted{call_id, key_peer});
-  };
   hooks.on_link_ready = [this](const mesh::PeerLinkKind kind) { reach_kind_ = kind; };
   hooks.on_finished = [this, call_id](LiveTransportRoe result) {
     if (DirectMediaReady()) {

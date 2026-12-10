@@ -335,8 +335,6 @@ inline std::string DirectReportText(const DirectReport& report) {
           return "report changed";
         } else if constexpr (std::is_same_v<R, direct_report::MediaError>) {
           return "report media-error";
-        } else if constexpr (std::is_same_v<R, direct_report::MediaKeyResendWanted>) {
-          return "report key-resend-wanted";
         } else if constexpr (std::is_same_v<R, direct_report::InboxSyncWanted>) {
           return "report inbox-sync-wanted";
         } else {

@@ -226,12 +226,6 @@ void LivePairPath::OpenBundle(const uint64_t seq, const int attempt) {
     return;
   }
   reach_.AbandonDial(request_.params.peer_key);
-  if (request_.params.offerer && hooks_.key_needed) {
-    hooks_.key_needed(live_event::KeyNeeded{request_.params.peer_key});
-    if (!Current(seq)) {
-      return;
-    }
-  }
   // A prior attempt's dead leg goes; a live one stays — the peer's hello may have been admitted on the
   // transport's strand while this attempt reached its link (both roles dial at once, V049).
   transport_.DetachUnlessActive(request_.params.session_id);

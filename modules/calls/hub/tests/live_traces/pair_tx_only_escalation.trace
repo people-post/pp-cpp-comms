@@ -5,7 +5,6 @@
 +0 A status DirectConnecting phase=OutboundCalling
 +40 A dialed B
 +40 A hello call:sim-pair to B direct
-+40 A report key-resend-wanted
 +60 B connected
 +60 B hello-in call:sim-pair from A
 +60 B pair live call:sim-pair direct

@@ -152,7 +152,7 @@ I/O-against-owner race) and `live_connect_diag_test`.
 
 This device's side of every session is `LiveDevice` (LS006): one per device and never a "current session" — the media
 seat (`LiveMediaClaim`: one session has the media, V036), the pair doorway (`LiveDoorway`, moved here: an inbound
-pair hello parked until its key, handed to the session it names), and the mesh's one relay client (L013) as a published
+pair hello answered at once, refused without its key, handed to the session it names), and the mesh's one relay client (L013) as a published
 view (`LiveRelayView`: the attach ports and a `LiveSendPort` onto the client, the old port closed before a rewire's new
 one opens). The app's session (`ProductStack`) builds it and lends it to calls' stack (`CallStackDeps::live_device`;
 broadcast's in S6); a stack built without one (tests, probes) builds its own; the stack resets it as new when it lets
@@ -206,15 +206,13 @@ and adaptation's mechanism — asking the product, through `ILiveRelayPathHost`,
 admission, the engine's hold and words. The liveness tick's findings go up as `LiveEvent`s
 (`feature/live/LiveEvents.h`: who left and why, who is quiet, cut off, taken as gone, `GaveUp` with a `LiveErrorCode`)
 through the session's outbox (`LiveSession::Outbox`, S5b), never as a return value; the product reads its roster
-through the path's ports and says each event in its own words. A pair waits for the session's key before it starts
-(V015: a look every round, at most N looks; the product reads its store), and its offerer raises `KeyNeeded` before
-each attempt opens its bundle (the other end may lack the key); the product answers by sending its key again. Live's
-lib holds no words: the call screen's error kinds and the text they map to went to calls (`CallMediaError`,
+through the path's ports and says each event in its own words. A pair starts with the session's key, which the
+invite carried (LS009 change 2): live neither waits for a key nor asks for one again. Live's lib holds no words: the call screen's error kinds and the text they map to went to calls (`CallMediaError`,
 `CallMediaErrorText`), and the quality labels' keys to the app (`CallQualityText`, S5b). Its tests:
-`live_signals_test`, `live_relay_path_test`, `live_pair_path_key_wait_test`.
+`live_signals_test`, `live_relay_path_test`, `live_pair_path_test`.
 
 S5b (LS003 3) folded each path's parts into one class a session holds per path: **`LivePairPath`** — the pair link's
-connect sequence and receive side, its recovery and its key wait — and **`LiveRelayPath`** — its seat's streams,
+connect sequence and receive side and its recovery (its key wait went in S5e step 2) — and **`LiveRelayPath`** — its seat's streams,
 taking and keeping the seat, its recovery and announce, the participants' liveness tick; `LiveRelaySeat` stays the
 relay path's seat. Each is passive: its timers come back through its owner's outbox (`LivePairPathEvent`,
 `LiveRelayPathEvent`; a pair's connect sequence keeps its own `ConnectEvent`s). The same PR moved the hop's seal

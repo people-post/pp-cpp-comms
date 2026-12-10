@@ -232,7 +232,6 @@ private:
   Roe<std::optional<std::string>> RelayIdentityForMeshPeerId(const std::string& call_id,
                                                              const std::string& peer_id) const override;
   // What the 1:1 path reported (DirectReport)
-  void ResendMediaKey(const std::string& call_id, const std::string& peer_identity);
   void ApplyInboundHello(const std::string& call_id, const std::string& identity, const std::string& peer_id);
 
   Roe<void> MaybeRotateMediaKey(const std::string& call_id, const std::string& leaver_identity);

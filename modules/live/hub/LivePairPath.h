@@ -50,11 +50,6 @@ struct LivePairConnectRequest {
 };
 
 struct LivePairConnectHooks {
-  /**
-   * This device offers and is about to open the bundle (each attempt, once its link is ready): the other end may lack
-   * the session's key (`live_event::KeyNeeded`, its `who` the peer's key); the product sends it again.
-   */
-  std::function<void(const live_event::KeyNeeded&)> key_needed;
   /** Link settled for an attempt. */
   std::function<void(mesh::PeerLinkKind kind)> on_link_ready;
   /**

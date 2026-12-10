@@ -103,7 +103,6 @@ public:
 
   std::unordered_map<std::string, std::string> account_to_peer;
   int ring_notifies = 0;
-  int media_key_resends = 0;
   int inbox_syncs = 0;
   int peer_ended_reports = 0;
   int connect_failed_reports = 0;
@@ -637,8 +636,6 @@ protected:
             host_->last_error = r.message;
             host_->last_error_kind = r.kind;
             host_->last_error_user = r.user;
-          } else if constexpr (std::is_same_v<R, direct_report::MediaKeyResendWanted>) {
-            ++host_->media_key_resends;
           } else if constexpr (std::is_same_v<R, direct_report::InboxSyncWanted>) {
             ++host_->inbox_syncs;
           }

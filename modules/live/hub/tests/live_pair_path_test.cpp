@@ -81,10 +81,6 @@ protected:
 
   LivePairConnectHooks Hooks() {
     LivePairConnectHooks h;
-    h.key_needed = [this](const live_event::KeyNeeded& needed) {
-      ++key_needed_;
-      key_needed_for_ = needed.who;
-    };
     h.on_link_ready = [this](mesh::PeerLinkKind kind) { last_kind_ = kind; };
     h.on_finished = [this](LiveTransportRoe r) {
       ++finished_;
@@ -127,8 +123,6 @@ protected:
   std::unique_ptr<LivePairPath> connect_;
   /** Reset before `connect_`: its queued events point at the coordinator. */
   std::unique_ptr<LoopbackOutbox<ConnectEvent>> events_;
-  int key_needed_ = 0;
-  std::string key_needed_for_;
   int finished_ = 0;
   std::optional<LiveTransportRoe> result_;
   mesh::PeerLinkKind last_kind_ = mesh::PeerLinkKind::Unknown;
@@ -141,8 +135,6 @@ TEST_F(LivePairPathTest, ConnectsOnFirstAttempt) {
   ASSERT_TRUE(result_ && *result_);
   EXPECT_EQ(finished_, 1);
   EXPECT_EQ(transport_->connect_calls, 1);
-  EXPECT_EQ(key_needed_, 1);
-  EXPECT_EQ(key_needed_for_, kPeer) << "KeyNeeded names the peer the bundle opens to";
   EXPECT_EQ(last_kind_, mesh::PeerLinkKind::Direct);
   EXPECT_FALSE(connect_->InFlight());
 }
@@ -168,7 +160,6 @@ TEST_F(LivePairPathTest, FailureOnReusedLinkRedialsFresh) {
   ASSERT_TRUE(result_ && *result_) << result_->error().message;
   EXPECT_EQ(transport_->connect_calls, 2);
   EXPECT_EQ(dial_->drop_calls, 1) << "second reach must drop the stale link";
-  EXPECT_EQ(key_needed_, 2) << "an offerer's key is asked again per attempt";
 }
 
 // B42: the watchdog fails only the stuck attempt; the next attempt still runs.

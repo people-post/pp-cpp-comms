@@ -290,11 +290,6 @@ struct MediaError {
   /** Calls' own sentence for it when the path worded it (shown as is); empty: `message` is raw text. */
   std::string user;
 };
-/** The offerer's connect retries: send the call's current media key to `peer_identity` again. */
-struct MediaKeyResendWanted {
-  std::string call_id;
-  std::string peer_identity;
-};
 /** The path waits for the relay's notice: fetch the relay inbox now. */
 struct InboxSyncWanted {
   std::string call_id;
@@ -311,12 +306,11 @@ struct InboundHello {
 
 } // namespace direct_report
 
-using DirectReport =
-    std::variant<direct_report::Progress, direct_report::Connected, direct_report::HandedToHop,
-                 direct_report::ConnectFailed, direct_report::Dropped, direct_report::PeerEnded,
-                 direct_report::GaveUpReaching, direct_report::PeerReconnected, direct_report::MediaAttempted,
-                 direct_report::Changed, direct_report::MediaError, direct_report::MediaKeyResendWanted,
-                 direct_report::InboxSyncWanted, direct_report::InboundHello>;
+using DirectReport = std::variant<direct_report::Progress, direct_report::Connected, direct_report::HandedToHop,
+                                  direct_report::ConnectFailed, direct_report::Dropped, direct_report::PeerEnded,
+                                  direct_report::GaveUpReaching, direct_report::PeerReconnected,
+                                  direct_report::MediaAttempted, direct_report::Changed, direct_report::MediaError,
+                                  direct_report::InboxSyncWanted, direct_report::InboundHello>;
 
 /** What a call's group (hop) path tells the device (V057 2): events on the calls owner's queue. */
 namespace hop_report {
