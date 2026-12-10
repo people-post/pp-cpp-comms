@@ -356,8 +356,8 @@ protected:
 
   /** A reaches B (dial, else circuit then punch), then connects the call (as its offerer when `offerer`). */
   std::optional<LiveTransportRoe> Connect(bool offerer = false) {
-    std::optional<mesh::IChatPeerLinks::LinkRoe> dialed;
-    dial_a_.EnsureAssociation("peerB", [&](mesh::IChatPeerLinks::LinkRoe r) { dialed = std::move(r); });
+    std::optional<mesh::DialRoe> dialed;
+    dial_a_.EnsureAssociation("peerB", [&](mesh::DialRoe r) { dialed = std::move(r); });
     sim_.AdvanceUntil([&] { return dialed.has_value(); }, 10'000);
     if (!*dialed) {
       std::optional<mesh::CircuitReachRoe> reached;
@@ -452,8 +452,8 @@ TEST_F(SimPairTest, ALostPathComesBackByAMigrateWithinTheWindow) {
   EXPECT_EQ(b_got_.From("A"), before) << "nothing gets through";
 
   net_.SetLinkUp("A", "B", true);
-  std::optional<mesh::IChatPeerLinks::LinkRoe> dialed;
-  dial_a_.EnsureAssociation("peerB", [&](mesh::IChatPeerLinks::LinkRoe r) { dialed = std::move(r); });
+  std::optional<mesh::DialRoe> dialed;
+  dial_a_.EnsureAssociation("peerB", [&](mesh::DialRoe r) { dialed = std::move(r); });
   ASSERT_TRUE(sim_.AdvanceUntil([&] { return dialed.has_value(); }, 1000));
   std::optional<Roe<void>> moved;
   a_.MigrateTo(LiveLinkKind::Direct, [&](Roe<void> r) { moved = std::move(r); });

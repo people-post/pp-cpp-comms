@@ -6,8 +6,8 @@
 namespace pp::live::live_testing {
 namespace {
 
-using LinkErr = mesh::IChatPeerLinks::Err;
-using LinkFailure = mesh::IChatPeerLinks::Failure;
+using LinkErr = mesh::DialErr;
+using LinkFailure = mesh::DialFailure;
 
 /** Two one-way delays: a handshake, a request and its answer. */
 int64_t RoundTrip(const SimNet& net, const std::string& a, const std::string& b, SimPathKind kind) {
@@ -81,7 +81,7 @@ bool SimDial::HasPeerCircuitHop(const std::string& peer_key) const {
   return IsConnectedRelayed(peer_key);
 }
 
-void SimDial::EnsureAssociation(const std::string& peer_key, mesh::IChatPeerLinks::LinkCb on_done) {
+void SimDial::EnsureAssociation(const std::string& peer_key, mesh::DialCb on_done) {
   ++dials_;
   const std::string peer = net_.EndpointOf(peer_key);
   auto lane = net_.Sim().Lane();

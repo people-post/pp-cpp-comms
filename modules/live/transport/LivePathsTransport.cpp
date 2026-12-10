@@ -1,5 +1,8 @@
 #include "live/transport/LivePathsTransport.h"
 
+#include "live/types/LiveProtocol.h"
+#include "mesh/l4/shared/ProductChannelPolicies.h"
+
 #include <chrono>
 #include <future>
 #include <thread>
@@ -12,9 +15,15 @@ using Clock = std::chrono::steady_clock;
 
 } // namespace
 
+mesh::LivePathProtocol LivePathsTransport::Protocol() {
+  return mesh::LivePathProtocol{
+      .protocol_id = kLivePairProtocolId,
+      .policies = {pp::amp::CallMediaControlChannelPolicy(), pp::amp::CallMediaChannelPolicy()}};
+}
+
 LivePathsTransport::LivePathsTransport(std::shared_ptr<mesh::LivePaths> paths, pp::amp::AmpGuest lane,
-                                       const pp::adp::Clock& timer_clock, IoPump io_pump)
-    : legs_(std::move(paths), lane, timer_clock), io_pump_(std::move(io_pump)) {}
+                                       const pp::adp::Clock& timer_clock)
+    : legs_(std::move(paths), lane, timer_clock) {}
 
 LivePathsTransport::~LivePathsTransport() {
   alive_->store(false, std::memory_order_release);
@@ -225,7 +234,7 @@ LiveTransportRoe LivePathsTransport::Connect(const LivePairConnectParams& params
   ConnectAsync(
       params, std::move(callbacks), [finish](LiveTransportRoe result) { finish(std::move(result)); }, timeout_ms);
 
-  // Product MeshPump drives Amp. Harnesses without a pump may supply io_pump_ (Tick).
+  // The mesh's driver thread drives Amp meanwhile (a hand-driven harness uses ConnectAsync).
   const auto deadline = Clock::now() + std::chrono::milliseconds(std::max(timeout_ms, 1));
   while (Clock::now() < deadline) {
     if (result_future.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready) {
@@ -235,11 +244,7 @@ LiveTransportRoe LivePathsTransport::Connect(const LivePairConnectParams& params
       finish(LiveTransportRoe());
       break;
     }
-    if (io_pump_) {
-      io_pump_();
-    } else {
-      std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
 
   if (result_future.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready) {

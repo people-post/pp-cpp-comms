@@ -20,7 +20,7 @@ namespace {
 std::shared_ptr<mesh::LivePaths> PathsOn(pp::amp::AmpRuntime& runtime, const pp::adp::Clock& clock) {
   mesh::LivePaths::Options options;
   options.timer_clock = &clock;
-  return mesh::LivePaths::Create(runtime, mesh::AmpLivePathPort(runtime), options);
+  return mesh::LivePaths::Create(runtime, mesh::AmpLivePathPort(runtime, LivePathsTransport::Protocol()), options);
 }
 
 /**
@@ -39,8 +39,7 @@ protected:
     ASSERT_TRUE(static_cast<bool>(harness_->runtime_b->RegisterEndpoint("a", harness_->ma_a)));
 
     a_ = std::make_unique<LivePathsTransport>(PathsOn(*harness_->runtime_a, *harness_->clock),
-                                              harness_->runtime_a->Guest(), *harness_->clock,
-                                              LivePathsTransport::IoPump{});
+                                              harness_->runtime_a->Guest(), *harness_->clock);
     b_ = std::make_unique<LivePairLegs>(PathsOn(*harness_->runtime_b, *harness_->clock), harness_->runtime_b->Guest(),
                                         *harness_->clock);
     a_->Start();
@@ -129,6 +128,32 @@ TEST_F(LivePathsTransportTest, HangUpOrDetachOfAnUnknownSessionDropsNothing) {
   EXPECT_EQ(b_remote_ended_.load(), 0);
   EXPECT_EQ(a_->Phase(), LivePairSessionPhase::MediaReady);
   EXPECT_EQ(b_->Phase(), LivePairSessionPhase::MediaReady);
+}
+
+// The wire as released peers see it: the call's protocol id on the mesh's live paths, its control (reliable, held hot,
+// no read timeout) and its media (best effort, no read timeout) by class.
+TEST(LivePathsTransportWireTest, TheCallsProtocolIsTheReleasedOne) {
+  const mesh::LivePathProtocol protocol = LivePathsTransport::Protocol();
+  EXPECT_EQ(protocol.protocol_id, "/pp/realtime/1.0.0");
+  EXPECT_TRUE(mesh::IsLivePathProtocol(protocol));
+  ASSERT_EQ(protocol.policies.size(), 2u);
+  const pp::amp::ChannelPolicy& control = protocol.policies[0];
+  EXPECT_EQ(control.cls, pp::amp::ChannelClass::RealtimeControl);
+  EXPECT_FALSE(control.read_once);
+  EXPECT_EQ(control.max_message_bytes, pp::amp::AmpChannelLimits::kMaxChatStreamJsonBytes);
+  EXPECT_EQ(control.read_timeout, std::chrono::milliseconds(0));
+  EXPECT_EQ(control.keepalive, pp::amp::KeepaliveTier::Hot);
+  const pp::amp::ChannelPolicy& media = protocol.policies[1];
+  EXPECT_EQ(media.cls, pp::amp::ChannelClass::Realtime);
+  EXPECT_FALSE(media.read_once);
+  EXPECT_EQ(media.max_message_bytes, pp::amp::AmpChannelLimits::kMaxCallMediaFrameBytes);
+  EXPECT_EQ(media.read_timeout, std::chrono::milliseconds(0));
+  EXPECT_EQ(media.keepalive, pp::amp::KeepaliveTier::None);
+  // The mesh's own (what its lab and harnesses run): the same policies.
+  const pp::amp::PortPolicies mesh_policies = mesh::LivePathPolicies();
+  ASSERT_EQ(mesh_policies.size(), 2u);
+  EXPECT_EQ(mesh_policies[0].cls, control.cls);
+  EXPECT_EQ(mesh_policies[1].cls, media.cls);
 }
 
 } // namespace
