@@ -33,6 +33,8 @@ public:
   bool InSession() const { return in_session_; }
   /** Their sender state, as the product's wire says it (calls: the roster's row for them). */
   const LiveSenderState& SenderState() const { return sender_; }
+  /** How they are (LS009 machine 3): Left when out of the session, else their clock's state. */
+  LiveParticipantState State() const { return in_session_ ? clock_.state : LiveParticipantState::Left; }
   /** Their V067 clock (stepped by the session's liveness watch). */
   const LiveParticipantClock& Clock() const { return clock_; }
 

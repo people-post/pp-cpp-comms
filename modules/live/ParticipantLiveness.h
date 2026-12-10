@@ -67,6 +67,16 @@ private:
 };
 
 /**
+ * How a participant is (live-sessions LS009 machine 3): admitted and not heard yet, heard, quiet (nothing heard for the
+ * quiet window: their tile reads "Reconnecting…"), gone (said once, taken as a leave would be; quiet too), or left (out
+ * of the session, its clock still running until its leave is reported). The clock holds the first four; `Left` is the
+ * participant's, who is out of the session.
+ */
+enum class LiveParticipantState : uint8_t { Admitted, Heard, Quiet, Gone, Left };
+
+const char* LiveParticipantStateName(LiveParticipantState state);
+
+/**
  * One participant's V067 clock (live-sessions S5c: each participant holds its own, `LiveParticipant`, and the session
  * is its one writer; the watch reads it in a step's sample and returns it stepped). A value.
  */
@@ -75,11 +85,12 @@ struct LiveParticipantClock {
   bool watched = false;
   /** When they were first seen joined (or seen again after a pause); meaningful while `watched`. */
   int64_t first_seen_ms = 0;
-  /** Taken as gone (said once), until their leave lands (the clock starts over) or they are out of the session. */
-  bool gone = false;
-  /** V067: nothing heard from them for the quiet window (their tile reads "Reconnecting…"); gone ones stay quiet. */
-  bool quiet = false;
+  /** Admitted, Heard, Quiet or Gone (gone until their leave lands and the clock starts over); never Left. */
+  LiveParticipantState state = LiveParticipantState::Admitted;
 
+  /** Their tile reads "Reconnecting…" (quiet, or gone). */
+  bool Quiet() const { return state == LiveParticipantState::Quiet || state == LiveParticipantState::Gone; }
+  bool Gone() const { return state == LiveParticipantState::Gone; }
   void Reset() { *this = {}; }
 };
 
