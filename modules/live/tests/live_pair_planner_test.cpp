@@ -54,8 +54,8 @@ TEST(LivePairPlannerTest, PathMigratedKeepsALiveSessionAndIsIgnoredOtherwise) {
       DecideLivePairPlannerPhase(LivePairPlannerPhase::DegradedTxOnly, LivePairPlannerEvent::PathMigrated, ctx);
   EXPECT_EQ(degraded.decision, LivePairPlannerDecision::Transition);
   EXPECT_EQ(degraded.next, LivePairPlannerPhase::Live);
-  for (const auto phase : {LivePairPlannerPhase::Idle, LivePairPlannerPhase::Arming, LivePairPlannerPhase::KeyWait,
-                           LivePairPlannerPhase::Connecting, LivePairPlannerPhase::Stopping}) {
+  for (const auto phase : {LivePairPlannerPhase::Idle, LivePairPlannerPhase::Arming, LivePairPlannerPhase::Connecting,
+                           LivePairPlannerPhase::Stopping}) {
     EXPECT_EQ(DecideLivePairPlannerPhase(phase, LivePairPlannerEvent::PathMigrated, ctx).decision,
               LivePairPlannerDecision::Ignore);
   }
@@ -93,20 +93,12 @@ TEST(LivePairPlannerTest, ScheduleWithoutPeerIgnored) {
   EXPECT_EQ(out.decision, LivePairPlannerDecision::Ignore);
 }
 
-TEST(LivePairPlannerTest, KeyReadyFromKeyWaitToConnecting) {
+TEST(LivePairPlannerTest, ConnectStartedFromArmingToConnecting) {
   LivePairPlannerApplyContext ctx;
   ctx.allows_pair_path = true;
-  ctx.has_media_key = true;
-  auto out = DecideLivePairPlannerPhase(LivePairPlannerPhase::KeyWait, LivePairPlannerEvent::KeyReady, ctx);
+  auto out = DecideLivePairPlannerPhase(LivePairPlannerPhase::Arming, LivePairPlannerEvent::ConnectStarted, ctx);
   EXPECT_EQ(out.decision, LivePairPlannerDecision::Transition);
   EXPECT_EQ(out.next, LivePairPlannerPhase::Connecting);
-}
-
-TEST(LivePairPlannerTest, KeyTimeoutClearsKeyWait) {
-  LivePairPlannerApplyContext ctx;
-  auto out = DecideLivePairPlannerPhase(LivePairPlannerPhase::KeyWait, LivePairPlannerEvent::KeyTimeout, ctx);
-  EXPECT_EQ(out.decision, LivePairPlannerDecision::Transition);
-  EXPECT_EQ(out.next, LivePairPlannerPhase::Idle);
 }
 
 TEST(LivePairPlannerTest, LateConnectSucceededIgnoredFromIdle) {
@@ -147,12 +139,6 @@ TEST(LivePairPlannerTest, StoppingIgnoresConnectSucceeded) {
   ctx.allows_pair_path = true;
   auto out = DecideLivePairPlannerPhase(LivePairPlannerPhase::Connecting, LivePairPlannerEvent::ConnectSucceeded, ctx);
   EXPECT_EQ(out.decision, LivePairPlannerDecision::Ignore);
-}
-
-TEST(LivePairPlannerTest, PhaseAfterArm) {
-  EXPECT_EQ(PairPlannerPhaseAfterArm(true, false), LivePairPlannerPhase::Connecting);
-  EXPECT_EQ(PairPlannerPhaseAfterArm(false, false), LivePairPlannerPhase::KeyWait);
-  EXPECT_EQ(PairPlannerPhaseAfterArm(false, true), LivePairPlannerPhase::Connecting);
 }
 
 // B44: when a connect sequence gives up, the call shows Failed unless media is already up or the

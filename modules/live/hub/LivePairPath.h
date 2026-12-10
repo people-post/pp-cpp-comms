@@ -35,15 +35,10 @@ struct UpgradeDue {};
 struct StandbyDue {};
 /** The next re-anchor came due (k4, K014). */
 struct ReanchorDue {};
-/** A key wait's next look is due: round `round` of wait `wait` (a newer wait, or none, makes it stale). */
-struct KeyPollDue {
-  uint64_t wait = 0;
-  int round = 0;
-};
 } // namespace live_pair_path_event
 
-using LivePairPathEvent = std::variant<live_pair_path_event::UpgradeDue, live_pair_path_event::StandbyDue,
-                                       live_pair_path_event::ReanchorDue, live_pair_path_event::KeyPollDue>;
+using LivePairPathEvent =
+    std::variant<live_pair_path_event::UpgradeDue, live_pair_path_event::StandbyDue, live_pair_path_event::ReanchorDue>;
 
 /** One connect sequence: the link to reach and the pair bundle to open on it. */
 struct LivePairConnectRequest {
@@ -73,7 +68,7 @@ struct LivePairConnectHooks {
 /**
  * A session's pair path (live-sessions LS003 3, DESIGN § Components: Path): its way to one participant over a pair
  * link (direct, punched or circuit-relayed), owning its link's connect sequence, its streams' receive side and its
- * recovery (the pair leg, the pair path manager and the key wait, folded in S5b), asking the product's `ILivePolicy`
+ * recovery (the pair leg and the pair path manager, folded in S5b), asking the product's `ILivePolicy`
  * at each choice —
  *
  * - **the connect sequence:** per attempt, reach a link (PeerReachCoordinator) then open the bundle on it
@@ -82,10 +77,6 @@ struct LivePairConnectHooks {
  *   lines (LiveConnectDiag). Its timers, reach and bundle results come back through its connect outbox as
  *   `ConnectEvent`s, handled by `Handle`;
  * - **the receive side** on the transport's I/O (`Receive`, through a `ReceiveGate` the owner sets);
- * - **the key wait:** before it starts, the answerer waits for the session's key (V015: it comes from the offerer; the
- *   product mints and sends keys): one wait at a time for one participant, a look every `key_round` for at most
- *   `key_rounds` looks, then the wait gives up. What a look reads (the product's key store) and what each outcome means
- *   (start, ask the inbox again, fail the session) are the owner's;
  * - **the upgrade (k3):** a relayed pair punches for a direct link — whether is the pair's `PathPolicy`
  *   (`upgrade_to_direct`: never for a Mobile pair, K013), how often its `Recovery(LiveLoss::PairDirect)`;
  * - **the standby (K003):** a direct pair asks a relayed standby — whether is `PathPolicy` (`want_relay_standby`), how
@@ -102,16 +93,16 @@ struct LivePairConnectHooks {
  *
  * Threading: passive, on the owner (`kMediaSessionsOwner`, THREADING.md § Owner runners, LS006): its timers are
  * delayed events through its owner's outboxes, which the owner hands back (`Handle`, `OnUpgradeDue`, `OnStandbyDue`,
- * `OnReanchorDue`, `OnKeyPollDue`). `InFlight()` is safe from any thread.
+ * `OnReanchorDue`). `InFlight()` is safe from any thread.
  */
 class LivePairPath : public Module {
 public:
   /**
    * `policy` outlives the path (the session's product; `SetPolicy` replaces it); the transport and the reach outlive it
-   * too. The key wait makes `key_rounds` looks, one every `key_round`.
+   * too.
    */
   LivePairPath(LiveSessionId session, const ILivePolicy& policy, ILiveTransport& transport,
-               mesh::PeerReachCoordinator& reach, int key_rounds, std::chrono::milliseconds key_round);
+               mesh::PeerReachCoordinator& reach);
 
   /** A peer reach that found no link, as this layer's code (CODED_FAILURE.md: wrap the child). */
   static LiveTransportFailure WrapReachFailure(const mesh::PeerReachCoordinator::Failure& child);
@@ -172,35 +163,6 @@ public:
   static void Receive(ReceiveGate& gate, LiveEngineHandle& engine, const OwnerOutbox<LivePairStreamUnbound>& unbound,
                       const pp::adp::Clock& wait_clock, const std::string& session_id, uint32_t fixed_stream,
                       uint8_t channel, const LiveFrameInfo& info, const std::vector<uint8_t>& payload);
-
-  // --- The key wait --------------------------------------------------------------------------------------------------
-  /** What a look came to. */
-  enum class KeyLook {
-    /** Not the current wait's (the key came, the session stopped, a newer wait began): nothing to do. */
-    Stale,
-    /** The key is there: the owner starts (and ends the wait). */
-    Ready,
-    /** Not yet: the next look is armed (the owner may ask its carrier again). */
-    Again,
-    /** The looks are spent: the owner gives up (and ends the wait). */
-    GaveUp,
-  };
-
-  /** The looks a wait makes (tests: 0 looks once, at once, and gives up). */
-  void SetKeyWaitRounds(int rounds) { key_rounds_ = rounds < 0 ? 0 : rounds; }
-
-  /**
-   * Wait for the key for `who`: the first look is due after a round, or at once (as the next event) when the wait
-   * makes no rounds. True: a round runs first (the owner may ask its carrier for the key meanwhile).
-   */
-  bool BeginKeyWait(LiveParticipantId who);
-  /** The look `due` came: `key_present` is asked only when a look may still find it. */
-  KeyLook OnKeyPollDue(const live_pair_path_event::KeyPollDue& due, const std::function<bool()>& key_present);
-  /** The wait is over (the key came, it gave up, the session stopped): later looks are stale. */
-  void EndKeyWait();
-  bool KeyWaiting() const { return key_waiting_; }
-  /** Whom the wait is for (empty: no one named). */
-  const LiveParticipantId& KeyWaitFor() const { return key_who_; }
 
   void SetPolicy(const ILivePolicy& policy) { policy_ = &policy; }
   /** The pair's path policy for the session (`ILivePolicy::PathPolicy`). */
@@ -346,12 +308,6 @@ private:
   std::chrono::milliseconds network_settle_for_test_{0};
 
   bool tx_only_escalated_ = false;
-  // The key wait.
-  int key_rounds_;
-  const std::chrono::milliseconds key_round_;
-  bool key_waiting_ = false;
-  LiveParticipantId key_who_;
-  uint64_t key_wait_ = 0;
 };
 
 } // namespace pp::live

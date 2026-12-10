@@ -41,7 +41,7 @@ CallDirectPath::CallDirectPath(std::string call_id, CallDirectPathQueries& host,
       clock_(clock),
       wait_clock_(wait_clock),
       reach_(std::move(reach)),
-      pair_(session.OpenPairPath(LivePairPathSpec{&direct, &reach_, kMediaKeyInboxPollRounds, kMediaKeyPollRound})) {
+      pair_(session.OpenPairPath(LivePairPathSpec{&direct, &reach_})) {
   redirectLogger("CallDirectPath");
 }
 
@@ -83,8 +83,6 @@ void CallDirectPath::BindInboundPeer(const std::string& call_id, const std::stri
           sole && sole->has_value() && sole->value() == media_peer_identity_) {
         identity = media_peer_identity_;
       }
-    } else if (!pair_.KeyWaitFor().empty() && pair_.KeyWaitFor().rfind("account:", 0) == 0) {
-      identity = pair_.KeyWaitFor();
     }
   }
   if (!identity.empty() && identity.rfind("account:", 0) == 0) {
@@ -305,10 +303,6 @@ void CallDirectPath::SetDirectArmingPorts(CallDirectArmingPorts ports) {
   arming_ = std::move(ports);
 }
 
-void CallDirectPath::SetMediaKeyInboxPollRoundsForTest(const int rounds) {
-  pair_.SetKeyWaitRounds(rounds);
-}
-
 void CallDirectPath::SetDialWaitBudgetMsForTest(const int budget_ms) {
   reach_.SetDialBudgetMsForTest(budget_ms);
 }
@@ -330,11 +324,6 @@ LivePairPlannerApplyContext CallDirectPath::BuildDirectPlannerContext(const std:
   if (!call_id.empty() && engine_->Runs() && (DirectMediaReady() || MediaConnected(call_id))) {
     ctx.media_live_same_call = true;
   }
-  if (!call_id.empty()) {
-    if (auto key = LoadActiveMediaKey(call_id); key) {
-      ctx.has_media_key = true;
-    }
-  }
   return ctx;
 }
 
@@ -348,10 +337,8 @@ void CallDirectPath::SetDirectPlannerPhase(const LivePairPlannerPhase next, cons
   if (next == LivePairPlannerPhase::Connecting || next == LivePairPlannerPhase::Live ||
       next == LivePairPlannerPhase::DegradedTxOnly) {
     ArmDirectHealthTimer();
-  } else if (next == LivePairPlannerPhase::Idle || next == LivePairPlannerPhase::KeyWait) {
-    if (next == LivePairPlannerPhase::Idle) {
-      CancelDirectHealthTimer();
-    }
+  } else if (next == LivePairPlannerPhase::Idle) {
+    CancelDirectHealthTimer();
   }
 }
 
@@ -389,13 +376,12 @@ void CallDirectPath::Apply(LivePairPlannerEvent ev, const std::string& call_id, 
       break;
     case LivePairPlannerEvent::CircuitEscalated:
       break;
-    case LivePairPlannerEvent::KeyTimeout:
     case LivePairPlannerEvent::ConnectFailed:
     case LivePairPlannerEvent::Dropped:
     case LivePairPlannerEvent::ConnectSucceeded:
     case LivePairPlannerEvent::ScheduleOfferer:
     case LivePairPlannerEvent::ScheduleAnswerer:
-    case LivePairPlannerEvent::KeyReady:
+    case LivePairPlannerEvent::ConnectStarted:
     case LivePairPlannerEvent::ReleaseTransport:
     case LivePairPlannerEvent::Stop:
       break;
@@ -449,8 +435,6 @@ void CallDirectPath::HandlePathEvent(const LivePairPathEvent& event) {
           if (pair_.OnReanchorDue()) {
             Reanchor(call_id_);
           }
-        } else if constexpr (std::is_same_v<E, live_pair_path_event::KeyPollDue>) {
-          OnKeyPollDue(e);
         } else {
           static_assert(!sizeof(E), "handle every LivePairPathEvent");
         }
@@ -494,8 +478,6 @@ void CallDirectPath::Handle(DirectPathEvent& event) {
           RestartAfterEscalate(e.call_id, e.peer);
         } else if constexpr (std::is_same_v<E, direct_event::StartOfferer>) {
           RunOffererStart(e.call_id, e.peer);
-        } else if constexpr (std::is_same_v<E, direct_event::MediaKeyReady>) {
-          StartDeferredAnswerer(e.call_id);
         } else if constexpr (std::is_same_v<E, direct_event::RebindInboundStream>) {
           RebindInboundStream(e.call_id);
         } else if constexpr (std::is_same_v<E, direct_event::ForConnect>) {
@@ -843,8 +825,7 @@ void CallDirectPath::CancelEscalateReach() {
 }
 
 void CallDirectPath::OnDirectHealthTimerFire() {
-  if (direct_planner_phase_ == LivePairPlannerPhase::Idle || direct_planner_phase_ == LivePairPlannerPhase::KeyWait ||
-      direct_planner_phase_ == LivePairPlannerPhase::Stopping) {
+  if (direct_planner_phase_ == LivePairPlannerPhase::Idle || direct_planner_phase_ == LivePairPlannerPhase::Stopping) {
     CancelDirectHealthTimer();
     return;
   }
@@ -1342,9 +1323,6 @@ void CallDirectPath::ResetDirectSessionState(const std::string& call_id, const s
   audio_seq_.store(0);
   audio_instance_.store(mesh::NewMediaSenderInstance()); // a restarted numbering is a new sender instance
   ClearMediaFailure();
-  if (!offerer) {
-    pair_.EndKeyWait();
-  }
 }
 
 bool CallDirectPath::StopPriorDirectAttempt(bool offerer) {
@@ -1470,8 +1448,7 @@ void CallDirectPath::ScheduleStartMediaAsOfferer(const std::string& call_id, con
 void CallDirectPath::RunOffererStart(const std::string& call_id, const std::string& peer_identity) {
   Apply(LivePairPlannerEvent::ScheduleOfferer, call_id, peer_identity);
   if (direct_planner_phase_ != LivePairPlannerPhase::Arming &&
-      direct_planner_phase_ != LivePairPlannerPhase::Connecting &&
-      direct_planner_phase_ != LivePairPlannerPhase::KeyWait) {
+      direct_planner_phase_ != LivePairPlannerPhase::Connecting) {
     return;
   }
   auto session = sessions_.LoadSession(call_id);
@@ -1508,8 +1485,7 @@ void CallDirectPath::RunAnswererStart(const std::string& call_id, const std::str
   // The owner armed the call for the 1:1 path before starting it here (calls down).
   Apply(LivePairPlannerEvent::ScheduleAnswerer, call_id, peer_identity);
   if (direct_planner_phase_ != LivePairPlannerPhase::Arming &&
-      direct_planner_phase_ != LivePairPlannerPhase::Connecting &&
-      direct_planner_phase_ != LivePairPlannerPhase::KeyWait) {
+      direct_planner_phase_ != LivePairPlannerPhase::Connecting) {
     return;
   }
   auto session = sessions_.LoadSession(call_id);
@@ -1526,10 +1502,13 @@ void CallDirectPath::RunAnswererStart(const std::string& call_id, const std::str
     return;
   }
   if (auto key = LoadActiveMediaKey(call_id); !key) {
-    DeferAnswererUntilMediaKey(call_id, peer_identity, key.error().message);
+    // LS009 change 2: the key rides the invite. A keyless invite (an older app whose key store failed) has none
+    // coming: the call cannot connect.
+    log().warning << "ScheduleStartMediaAsAnswerer no media key call_id=" << call_id << " err=" << key.error().message;
+    SurfaceConnectFailed(call_id, "no media key: the invite carried none", /*stop_media=*/false);
     return;
   }
-  log().info << "ScheduleStartMediaAsAnswerer key ready — BeginSession StartDuplex call_id=" << call_id;
+  log().info << "ScheduleStartMediaAsAnswerer BeginSession StartDuplex call_id=" << call_id;
   SetDirectPlannerPhase(LivePairPlannerPhase::Connecting, LivePairPlannerEvent::ScheduleAnswerer, call_id);
   if (auto started = StartMediaAsAnswerer(call_id, peer_identity); !started) {
     log().warning << "StartMediaAsAnswerer failed: " << started.error().message;
@@ -1538,85 +1517,6 @@ void CallDirectPath::RunAnswererStart(const std::string& call_id, const std::str
     log().info << "answerer StartDuplex ok call_id=" << call_id << " direct=" << (direct_.IsActive() ? 1 : 0)
                << " engine=" << (engine_->Runs() ? 1 : 0);
   }
-}
-
-void CallDirectPath::DeferAnswererUntilMediaKey(const std::string& call_id, const std::string& peer_identity,
-                                                const std::string& reason) {
-  // V015: epoch-1 key is sent by offerer on CallAccept — defer until it lands.
-  SetDirectPlannerPhase(LivePairPlannerPhase::KeyWait, LivePairPlannerEvent::ScheduleAnswerer, call_id);
-  log().info << "Defer answerer media until CallMediaKey call_id=" << call_id << " reason=" << reason;
-  reports_.Emit(direct_report::MediaAttempted{call_id});
-  reports_.Emit(direct_report::MediaDeferred{call_id});
-  // Live's key wait: a look every round (a delayed event naming the wait; a newer wait, or none, makes it stale).
-  if (pair_.BeginKeyWait(peer_identity)) {
-    reports_.Emit(direct_report::InboxSyncWanted{call_id_}); // ask the inbox for the key meanwhile
-  }
-}
-
-void CallDirectPath::OnKeyPollDue(const live_pair_path_event::KeyPollDue& due) {
-  // Accept-time SyncInbox often races the offerer's MediaKey send — keep polling (one request a
-  // round; SyncInbox coalesces, so a request need not start HTTP).
-  if (stopping_.load(std::memory_order_acquire)) {
-    return; // Leave
-  }
-  switch (pair_.OnKeyPollDue(due, [this]() { return static_cast<bool>(LoadActiveMediaKey(call_id_)); })) {
-    case LivePairPath::KeyLook::Stale:
-      return; // key arrived, Leave, or a newer wait
-    case LivePairPath::KeyLook::Ready:
-      log().info << "Deferred MediaKey found in store — kick start call_id=" << call_id_;
-      OnMediaKeyReady(call_id_);
-      return;
-    case LivePairPath::KeyLook::Again:
-      reports_.Emit(direct_report::InboxSyncWanted{call_id_});
-      return;
-    case LivePairPath::KeyLook::GaveUp:
-      // Surface failure — do not leave chrome stuck in MediaPending forever.
-      OnDeferredMediaKeyTimeout(call_id_);
-      return;
-  }
-}
-
-void CallDirectPath::OnDeferredMediaKeyTimeout(const std::string& call_id) {
-  if (!(pair_.KeyWaiting() && call_id == call_id_)) {
-    return; // key arrived, Leave, or superseding Accept
-  }
-  pair_.EndKeyWait();
-  log().warning << "Deferred MediaKey wait exhausted call_id=" << call_id << " — ConnectFailed";
-  media_failure_ = MediaFailure::ConnectFailed;
-  const std::string words = Localized("call.error.media_key_timeout");
-  reports_.Emit(direct_report::MediaError{call_id_, words, CallMediaErrorKind::Other, words});
-  Apply(LivePairPlannerEvent::KeyTimeout, call_id);
-  reports_.Emit(direct_report::ConnectFailed{call_id});
-  reports_.Emit(direct_report::Changed{call_id_});
-}
-
-void CallDirectPath::OnMediaKeyReady(const std::string& call_id) {
-  if (call_id.empty() || !ForThisCall(call_id, "OnMediaKeyReady")) {
-    return;
-  }
-  // The start runs as its own event, never inside the key exchange that reported the key.
-  outbox_.Emit(direct_event::MediaKeyReady{call_id});
-}
-
-void CallDirectPath::StartDeferredAnswerer(const std::string& call_id) {
-  std::string peer = pair_.KeyWaitFor();
-  const bool pending = pair_.KeyWaiting() && call_id == call_id_;
-  if (!pending) {
-    // Key stored for later Accept LoadActiveMediaKey — do NOT auto-start. Late keys from a
-    // prior call were starting answerer media on the wrong call_id (Samsung dogfood).
-    log().info << "CallMediaKey stored (not deferred yet) call_id=" << call_id;
-    return;
-  }
-  if (peer.empty()) {
-    if (auto resolved = host_.PeerIdentityForCall(call_id); resolved && resolved->has_value()) {
-      peer = **resolved;
-    }
-  }
-  log().info << "CallMediaKey ready — starting deferred answerer media call_id=" << call_id;
-  pair_.EndKeyWait();
-  Apply(LivePairPlannerEvent::KeyReady, call_id, peer);
-  // The owner arms the call and starts the answerer through the call's media (calls down).
-  reports_.Emit(direct_report::MediaKeyReady{call_id, peer});
 }
 
 void CallDirectPath::StopMeshMedia(const std::string& call_id) {
@@ -1638,9 +1538,6 @@ void CallDirectPath::StopMeshMedia(const std::string& call_id) {
   CancelEscalateReach();
   CancelReanchor();
   const std::string peer = media_peer_identity_;
-  if (pair_.KeyWaiting() && call_id == call_id_) {
-    pair_.EndKeyWait();
-  }
   reach_.ReleasePeer(peer);
   if (CallOverHere()) {
     direct_.HangUp(call_id_); // K014: the peer hears `bye` — the close that follows is the call's end
@@ -1796,7 +1693,6 @@ void CallDirectPath::PrepareForTeardown(int /*timeout_ms*/) {
   CancelReanchor();
   const std::string peer = media_peer_identity_;
   const std::string call_id = media_session_ ? call_id_ : std::string{};
-  pair_.EndKeyWait();
   reach_.ReleasePeer(peer);
   direct_.Detach(call_id_);
   media_peer_identity_.clear();
@@ -1849,7 +1745,7 @@ void CallDirectPath::ArmPlannerForRestart(const std::string& call_id, const std:
                                           const bool offerer) {
   Apply(offerer ? LivePairPlannerEvent::ScheduleOfferer : LivePairPlannerEvent::ScheduleAnswerer, call_id,
         peer_identity);
-  Apply(LivePairPlannerEvent::KeyReady, call_id, peer_identity);
+  Apply(LivePairPlannerEvent::ConnectStarted, call_id, peer_identity);
 }
 
 Roe<void> CallDirectPath::ResumeMeshMediaFromInbound(const std::string& call_id) {

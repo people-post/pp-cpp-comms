@@ -36,11 +36,9 @@ TEST_F(CallLifecycleTest, AnswererRingsAcceptsWaitsForTheKeyAndGoesLive) {
   EXPECT_FALSE(live_.AllowsDirectPath());
   EXPECT_FALSE(live_.AllowsHopPath());
 
-  live_.NoteMediaDeferred("call:a");
-  EXPECT_EQ(live_.Phase(), CallPhase::MediaPending);
-  live_.NoteMediaKeyReady("call:a");
+  live_.RequestDirectArming("call:a");
   EXPECT_EQ(live_.Phase(), CallPhase::MediaConnecting);
-  EXPECT_EQ(live_.Status(), CallMediaStatus::DirectConnecting) << "key ready prefers Direct";
+  EXPECT_EQ(live_.Status(), CallMediaStatus::DirectConnecting) << "the 1:1 path arms";
   EXPECT_TRUE(live_.AllowsDirectPath());
 
   live_.NoteMediaConnected("call:a");
@@ -87,7 +85,7 @@ TEST_F(CallLifecycleTest, FailedCallStaysOpenAndARestartConnectsAgain) {
 
 TEST_F(CallLifecycleTest, ADirectStreamHandedToTheHopWaitsForItNotConnected) {
   Answered("call:h");
-  live_.NoteMediaKeyReady("call:h");
+  live_.RequestDirectArming("call:h");
   live_.NoteMediaConnected("call:h");
   ASSERT_EQ(live_.Status(), CallMediaStatus::DirectLive);
   // The 1:1 stream ends because the call moves onto the hop, not attached yet.
@@ -106,7 +104,7 @@ TEST_F(CallLifecycleTest, ADirectStreamHandedToTheHopWaitsForItNotConnected) {
 TEST_F(CallLifecycleTest, TheCallTimerCountsTheCallThroughAFailureAndAReconnect) {
   Answered("call:t");
   EXPECT_EQ(live_.Active()->MediaProgress().live_since_ms, 0) << "never live yet";
-  live_.NoteMediaKeyReady("call:t");
+  live_.RequestDirectArming("call:t");
   live_.NoteMediaConnected("call:t");
   const int64_t since = live_.Active()->MediaProgress().live_since_ms;
   EXPECT_GT(since, 0);
@@ -194,7 +192,7 @@ TEST_F(CallLifecycleTest, EveryChangeToWhatIsShownIsAnnounced) {
   EXPECT_EQ(changes, 1);
   live_.MarkAccepting("call:n");
   live_.MarkJoined("call:n");
-  live_.NoteMediaKeyReady("call:n");
+  live_.RequestDirectArming("call:n");
   live_.NoteMediaConnected("call:n");
   live_.Close("call:n", LiveCallEndReason::LocalLeave);
   EXPECT_EQ(changes, 6);

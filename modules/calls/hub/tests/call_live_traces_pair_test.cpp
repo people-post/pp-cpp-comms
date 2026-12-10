@@ -52,8 +52,8 @@ protected:
     EXPECT_TRUE(MatchesGoldenTrace(name, Golden()));
   }
 
-  /** A, the answerer, before the call's key: its row's epoch 2 has no key stored yet (V015: the offerer sends it). */
-  void AnswerBeforeTheKey() {
+  /** A answers a keyless invite: its row's epoch 2 has no key stored (LS009 change 2: none is coming). */
+  void AnswerAKeylessInvite() {
     auto session = sessions_.LoadSession(kCall);
     ASSERT_TRUE(session && session->has_value());
     CallSession updated = **session;
@@ -64,14 +64,8 @@ protected:
     host_.live.MarkAccepting(kCall);
     host_.live.MarkJoined(kCall);
     host_.live.SetMediaStatus(kCall, CallMediaStatus::DirectConnecting, "test");
-    // As calls' session manager: the key is ready, the answerer starts.
-    on_report_ = [this](const DirectReport& report) {
-      if (const auto* ready = std::get_if<direct_report::MediaKeyReady>(&report)) {
-        OnCallsOwner([&] { bridge_->ScheduleStartMediaAsAnswerer(ready->call_id, ready->peer_identity); });
-      }
-    };
     OnCallsOwner([&] { bridge_->ScheduleStartMediaAsAnswerer(kCall, "account:peer"); });
-    sim_.Note("A", "answers (no key yet)");
+    sim_.Note("A", "answers (the invite carried no key)");
   }
 
   /** The pair's path policy from the two mobility classes (K013): ours Stationary, the peer's `peer_class_`. */
@@ -216,27 +210,12 @@ TEST_F(PairTraceTest, TxOnlyEscalatesOntoACircuit) {
 
 // --- live-sessions S5d step 0: the sequences no trace held yet (LS008 6: pinned before they move) ----------------
 
-TEST_F(PairTraceTest, TheAnswerersKeyWaitEndsWhenTheKeyArrives) {
-  // V015: A answers before the offerer's key reached it: it looks for the key every second, asking its inbox each
-  // round; the key is stored during round 3 and the next look finds it: the answerer starts and connects.
-  AnswerBeforeTheKey();
-  sim_.Advance(2'500);
-  ASSERT_TRUE(keys_.PutEpochKey(kCall, 2, live_sim::CallKey()));
-  sim_.Note("A", "key epoch 2 stored");
-  ASSERT_TRUE(sim_.AdvanceUntil([&] { return DirectLive(); }, 10'000)) << sim_.Trace().Text();
-  a_send_.Start();
-  b_send_.Start();
-  sim_.Advance(1'000);
-  Finish("pair_key_wait_arrives");
-}
-
-TEST_F(PairTraceTest, TheAnswerersKeyWaitGivesUp) {
-  // V015: the key never comes: after its rounds (three here; 90 in the product) the wait gives up and the call's
-  // connect fails (media_key_timeout), never stuck waiting.
-  OnCallsOwner([&] { bridge_->SetMediaKeyInboxPollRoundsForTest(3); });
-  AnswerBeforeTheKey();
+TEST_F(PairTraceTest, AKeylessInviteCannotConnect) {
+  // LS009 change 2: the key rides the invite; an invite without one (an older app whose key store failed) has none
+  // coming. The answerer's connect fails at once: no wait, no engine, nothing dialed.
+  AnswerAKeylessInvite();
   sim_.Advance(6'000);
-  Finish("pair_key_wait_gives_up");
+  Finish("pair_keyless_invite_fails");
 }
 
 TEST_F(PairTraceTest, AMobilityClassFlipMidCall) {

@@ -48,9 +48,6 @@ struct LiveRelayPathSpec {
 struct LivePairPathSpec {
   ILiveTransport* transport = nullptr;
   mesh::PeerReachCoordinator* reach = nullptr;
-  /** The answerer's key wait: this many looks, one every `key_round`. */
-  int key_rounds = 0;
-  std::chrono::milliseconds key_round{0};
 };
 
 /**

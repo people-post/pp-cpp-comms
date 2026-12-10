@@ -631,8 +631,6 @@ protected:
             ++host_->peer_ended_reports;
           } else if constexpr (std::is_same_v<R, direct_report::MediaAttempted>) {
             live.NoteMediaAttempted(r.call_id);
-          } else if constexpr (std::is_same_v<R, direct_report::MediaDeferred>) {
-            live.NoteMediaDeferred(r.call_id);
           } else if constexpr (std::is_same_v<R, direct_report::Changed>) {
             ++host_->ring_notifies;
           } else if constexpr (std::is_same_v<R, direct_report::MediaError>) {
@@ -643,12 +641,6 @@ protected:
             ++host_->media_key_resends;
           } else if constexpr (std::is_same_v<R, direct_report::InboxSyncWanted>) {
             ++host_->inbox_syncs;
-          } else if constexpr (std::is_same_v<R, direct_report::MediaKeyReady>) {
-            live.NoteMediaKeyReady(r.call_id);
-            if (bridge_ && !r.peer_identity.empty()) {
-              live.RequestDirectArming(r.call_id);
-              bridge_->ScheduleStartMediaAsAnswerer(r.call_id, r.peer_identity);
-            }
           }
         },
         report);
@@ -769,8 +761,8 @@ TEST_F(CallDirectPathTest, ReservationRenewedWhileSessionLiveStopsOnStop) {
   EXPECT_EQ(reserves.load(), after_stop) << "no renewals after StopMeshMedia";
 }
 
-TEST_F(CallDirectPathTest, KeyReadyScheduleStartActivatesMedia) {
-  // Product glue: ScheduleStartMediaAsAnswerer (Kick / Accept) → BeginSession StartDuplex when key present.
+TEST_F(CallDirectPathTest, AnAnswererWithItsKeyStartsMedia) {
+  // Product glue: ScheduleStartMediaAsAnswerer (Kick / Accept) → BeginSession StartDuplex with the invite's key.
   const std::string call_id = "call:answerer-key";
   SeedActiveCall(call_id);
   ASSERT_TRUE(keys_->PutEpochKey(call_id, 1, TestMediaKey()));
@@ -785,10 +777,12 @@ TEST_F(CallDirectPathTest, KeyReadyScheduleStartActivatesMedia) {
   EXPECT_TRUE(host_->live.MediaAttempted(call_id));
   EXPECT_TRUE(media_->IsActive());
   EXPECT_EQ(media_->ActiveSessionId(), call_id);
-  EXPECT_NE(host_->live.Phase(), CallPhase::MediaPending);
+  EXPECT_NE(host_->live.Phase(), CallPhase::ConnectFailed);
 }
 
-TEST_F(CallDirectPathTest, MissingKeyDefersMediaPending) {
+TEST_F(CallDirectPathTest, AnAnswererWithoutItsKeyFailsAtOnce) {
+  // LS009 change 2: the key rides the invite. Without it (a keyless invite) none is coming: the connect fails at
+  // once, no wait, no engine.
   const std::string call_id = "call:answerer-nokey";
   SeedActiveCall(call_id);
 
@@ -800,38 +794,9 @@ TEST_F(CallDirectPathTest, MissingKeyDefersMediaPending) {
 
   EXPECT_TRUE(host_->live.MediaAttempted(call_id));
   EXPECT_FALSE(media_->IsActive());
-  EXPECT_EQ(host_->live.Phase(), CallPhase::MediaPending);
-  // Inbox poll is PostWorkerBackground — assert defer contract here; sync may land after RunUITasks.
-  OnCallsOwner([&] { bridge_->PrepareForTeardown(0); });
-}
-
-TEST_F(CallDirectPathTest, MissingKeyWaitExhaustionConnectFailed) {
-  // CALLS / CURRENT_STATE: deferred MediaKey exhaustion → ConnectFailed (not stuck MediaPending).
-  const std::string call_id = "call:answerer-key-timeout";
-  SeedActiveCall(call_id);
-
-  Answered(call_id);
-  host_->live.SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
-  bridge_->SetMediaKeyInboxPollRoundsForTest(0);
-
-  OnCallsOwner([&] { return bridge_->ScheduleStartMediaAsAnswerer(call_id, "account:peer"); });
-  AppRuntime::RunUIAndOwnerTasks();
-  // Deferred first (MediaPending). With 0 poll rounds the exhaustion can land in the same drain,
-  // so the call may already be past it — the end state below is the oracle.
-  EXPECT_TRUE(host_->live.Phase() == CallPhase::MediaPending || host_->live.Phase() == CallPhase::ConnectFailed)
-      << "got phase=" << CallPhaseName(host_->live.Phase());
-
-  for (int i = 0; i < 500; ++i) {
-    AppRuntime::RunUIAndOwnerTasks();
-    if (host_->live.Phase() == CallPhase::ConnectFailed) {
-      break;
-    }
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-  }
   EXPECT_EQ(host_->live.Phase(), CallPhase::ConnectFailed) << "got phase=" << CallPhaseName(host_->live.Phase());
   EXPECT_TRUE(bridge_->IsMeshConnectFailed());
   EXPECT_FALSE(host_->last_error.empty());
-  EXPECT_EQ(host_->last_error_user, host_->last_error) << "calls' own sentence: the notice shows it as is";
   OnCallsOwner([&] { bridge_->PrepareForTeardown(0); });
 }
 
@@ -870,27 +835,6 @@ TEST_F(CallDirectPathTest, OffererScheduleStartActivatesMedia) {
   EXPECT_TRUE(media_->IsActive());
   EXPECT_EQ(media_->ActiveSessionId(), call_id);
   // Offerer Connect waits inbound grace before ConnectAsync — do not assert dial yet.
-}
-
-TEST_F(CallDirectPathTest, DeferredKeyThenOnMediaKeyReadyActivatesMedia) {
-  const std::string call_id = "call:deferred-key";
-  SeedActiveCall(call_id);
-
-  Answered(call_id);
-  host_->live.SetMediaStatus(call_id, CallMediaStatus::DirectConnecting, "test");
-
-  OnCallsOwner([&] { return bridge_->ScheduleStartMediaAsAnswerer(call_id, "account:peer"); });
-  AppRuntime::RunUIAndOwnerTasks();
-  EXPECT_EQ(host_->live.Phase(), CallPhase::MediaPending);
-  EXPECT_FALSE(media_->IsActive());
-
-  ASSERT_TRUE(keys_->PutEpochKey(call_id, 1, TestMediaKey()));
-  OnCallsOwner([&] { return bridge_->OnMediaKeyReady(call_id); });
-  AppRuntime::RunUIAndOwnerTasks();
-
-  EXPECT_TRUE(media_->IsActive());
-  EXPECT_EQ(media_->ActiveSessionId(), call_id);
-  EXPECT_NE(host_->live.Phase(), CallPhase::MediaPending);
 }
 
 TEST_F(CallDirectPathTest, ReleaseDirectTransportDetachesWithoutStoppingEngine) {

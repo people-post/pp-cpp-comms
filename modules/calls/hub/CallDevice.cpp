@@ -93,11 +93,6 @@ CallDevice::CallDevice(const IThreadCatalog& threads, IThreadTranscript& transcr
       workflow_(threads, sessions, reads, hop_service_, key_exchange_, billing_, live_calls_, call_media_),
       peer_accounts_(contacts) {
   redirectLogger("CallDevice");
-  key_exchange_.SetOnKeyReady([this](const std::string& call_id) {
-    if (CallMedia* call = call_media_.Find(call_id)) {
-      call->OnMediaKeyReady();
-    }
-  });
   live_policy_.SetRanking(&hop_service_.Ranking());
   BindSeat();
   call_media_.BindHopPathFactory([this](const std::string& call_id, const uint64_t serial, LiveSession& session,
@@ -479,10 +474,6 @@ void CallDevice::OnDirectReport(const DirectReport& report) {
           RestartMedia(r.call_id, true);
         } else if constexpr (std::is_same_v<R, direct_report::MediaAttempted>) {
           live_calls_.NoteMediaAttempted(r.call_id);
-        } else if constexpr (std::is_same_v<R, direct_report::MediaDeferred>) {
-          live_calls_.NoteMediaDeferred(r.call_id);
-        } else if constexpr (std::is_same_v<R, direct_report::MediaKeyReady>) {
-          OnAnswererKeyReady(r.call_id, r.peer_identity);
         } else if constexpr (std::is_same_v<R, direct_report::Changed>) {
           NotifyRingChanged();
         } else if constexpr (std::is_same_v<R, direct_report::MediaError>) {
@@ -498,16 +489,6 @@ void CallDevice::OnDirectReport(const DirectReport& report) {
         }
       },
       report);
-}
-
-void CallDevice::OnAnswererKeyReady(const std::string& call_id, const std::string& peer_identity) {
-  live_calls_.NoteMediaKeyReady(call_id);
-  if (peer_identity.empty()) {
-    return;
-  }
-  // The deferred answerer goes ahead on the 1:1 path: arm it there, then start it (calls down).
-  live_calls_.RequestDirectArming(call_id);
-  ScheduleStartDirectMedia(call_id, peer_identity, /*offerer=*/false);
 }
 
 void CallDevice::SetInitiationBillingStore(IInitiationBillingBook* store) {

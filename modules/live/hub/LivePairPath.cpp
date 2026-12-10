@@ -30,15 +30,12 @@ logging::Logger& ReceiveLog() {
 } // namespace
 
 LivePairPath::LivePairPath(LiveSessionId session, const ILivePolicy& policy, ILiveTransport& transport,
-                           mesh::PeerReachCoordinator& reach, const int key_rounds,
-                           const std::chrono::milliseconds key_round)
+                           mesh::PeerReachCoordinator& reach)
     : transport_(transport),
       reach_(reach),
       attempt_timeout_ms_(kConnectAttemptTimeoutMs),
       session_(std::move(session)),
-      policy_(&policy),
-      key_rounds_(key_rounds),
-      key_round_(key_round) {
+      policy_(&policy) {
   redirectLogger("LivePairPath");
 }
 

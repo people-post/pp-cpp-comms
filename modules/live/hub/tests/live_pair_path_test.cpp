@@ -50,8 +50,7 @@ protected:
         mesh::PeerReachPorts{dial_.get(), circuit_.get(), AppRuntime::MakeLaneForTesting()});
     reach_->SetDialBudgetMsForTest(200);
     transport_ = std::make_unique<FakePairTransport>();
-    connect_ =
-        std::make_unique<LivePairPath>("session:1", policy_, *transport_, *reach_, 1, std::chrono::milliseconds(1'000));
+    connect_ = std::make_unique<LivePairPath>("session:1", policy_, *transport_, *reach_);
     events_ = Loopback(connect_.get());
     dial_->connected.insert(kPeer);
   }

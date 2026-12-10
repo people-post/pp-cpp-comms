@@ -72,8 +72,6 @@ struct LiveCallMediaProgress {
   CallMediaStatus status = CallMediaStatus::None;
   /** Media went live since the last failure: the call shows InCall. */
   bool reached_live = false;
-  /** The answerer waits for the call's media key (MediaPending). */
-  bool key_pending = false;
   /**
    * When the call's media first went live (util::MonotonicNowMs; 0: never). Kept through a failure, a reconnect
    * and a path change: the call timer counts the call, and "was connected" reads it.
@@ -120,7 +118,7 @@ public:
   /**
    * What the call shows as (V037 State): Ringing / Accepting as its call state; a placed call nobody
    * answered yet is OutboundCalling; once in the call its media decides — ConnectFailed, InCall (live
-   * since the last failure), MediaPending (key wait), MediaConnecting, else JoinedLocal. Ended: Idle.
+   * since the last failure), MediaConnecting, else JoinedLocal. Ended: Idle.
    */
   CallPhase Phase() const;
 
@@ -199,10 +197,6 @@ public:
   void RequestDirectArming(const std::string& call_id);
   /** Our placed call starts deciding its path (unless a path already runs). */
   void NoteOutboundStarted(const std::string& call_id);
-  /** The answerer's media waits for the key. */
-  void NoteMediaDeferred(const std::string& call_id);
-  /** The key arrived: the media connects. */
-  void NoteMediaKeyReady(const std::string& call_id);
   /** The media connected (1:1 connect, or a live hop). */
   void NoteMediaConnected(const std::string& call_id);
   /**

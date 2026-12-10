@@ -10,7 +10,6 @@ namespace pp::live {
 enum class LivePairPlannerPhase : uint8_t {
   Idle = 0,
   Arming,
-  KeyWait,
   Connecting,
   Live,
   DegradedTxOnly,
@@ -22,8 +21,8 @@ enum class LivePairPlannerPhase : uint8_t {
 enum class LivePairPlannerEvent : uint8_t {
   ScheduleOfferer = 0,
   ScheduleAnswerer,
-  KeyReady,
-  KeyTimeout,
+  /** Armed, the connect starts (the session's key is the invite's, LS009 change 2). */
+  ConnectStarted,
   ConnectSucceeded,
   ConnectFailed,
   TxOnlyGraceExpired,
@@ -48,7 +47,6 @@ struct LivePairPlannerApplyContext {
   bool allows_pair_path = false;
   bool media_live_same_call = false;
   bool peer_nonempty = false;
-  bool has_media_key = false;
   bool stopping = false;
 };
 
@@ -63,8 +61,6 @@ inline const char* LivePairPlannerPhaseName(LivePairPlannerPhase p) {
       return "Idle";
     case LivePairPlannerPhase::Arming:
       return "Arming";
-    case LivePairPlannerPhase::KeyWait:
-      return "KeyWait";
     case LivePairPlannerPhase::Connecting:
       return "Connecting";
     case LivePairPlannerPhase::Live:
@@ -85,10 +81,8 @@ inline const char* LivePairPlannerEventName(LivePairPlannerEvent ev) {
       return "ScheduleOfferer";
     case LivePairPlannerEvent::ScheduleAnswerer:
       return "ScheduleAnswerer";
-    case LivePairPlannerEvent::KeyReady:
-      return "KeyReady";
-    case LivePairPlannerEvent::KeyTimeout:
-      return "KeyTimeout";
+    case LivePairPlannerEvent::ConnectStarted:
+      return "ConnectStarted";
     case LivePairPlannerEvent::ConnectSucceeded:
       return "ConnectSucceeded";
     case LivePairPlannerEvent::ConnectFailed:
@@ -190,9 +184,8 @@ inline LivePairPlannerPhaseOutcome DecideLivePairPlannerPhase(LivePairPlannerPha
       out.next = LivePairPlannerPhase::Arming;
       return out;
 
-    case LivePairPlannerEvent::KeyReady:
-      if (phase != LivePairPlannerPhase::KeyWait && phase != LivePairPlannerPhase::Arming &&
-          phase != LivePairPlannerPhase::Idle) {
+    case LivePairPlannerEvent::ConnectStarted:
+      if (phase != LivePairPlannerPhase::Arming && phase != LivePairPlannerPhase::Idle) {
         if (phase == LivePairPlannerPhase::Connecting || phase == LivePairPlannerPhase::Live) {
           out.decision = LivePairPlannerDecision::Keep;
           return out;
@@ -206,15 +199,6 @@ inline LivePairPlannerPhaseOutcome DecideLivePairPlannerPhase(LivePairPlannerPha
       }
       out.decision = LivePairPlannerDecision::Transition;
       out.next = LivePairPlannerPhase::Connecting;
-      return out;
-
-    case LivePairPlannerEvent::KeyTimeout:
-      if (phase != LivePairPlannerPhase::KeyWait && phase != LivePairPlannerPhase::Arming) {
-        out.decision = LivePairPlannerDecision::Ignore;
-        return out;
-      }
-      out.decision = LivePairPlannerDecision::Transition;
-      out.next = LivePairPlannerPhase::Idle;
       return out;
 
     case LivePairPlannerEvent::ConnectSucceeded:
@@ -263,14 +247,6 @@ inline LivePairPlannerPhaseOutcome DecideLivePairPlannerPhase(LivePairPlannerPha
 
   out.decision = LivePairPlannerDecision::Ignore;
   return out;
-}
-
-/** After Arming: answerer without key → KeyWait; else Connecting. */
-inline LivePairPlannerPhase PairPlannerPhaseAfterArm(bool offerer, bool has_media_key) {
-  if (!offerer && !has_media_key) {
-    return LivePairPlannerPhase::KeyWait;
-  }
-  return LivePairPlannerPhase::Connecting;
 }
 
 /**

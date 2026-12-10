@@ -242,7 +242,6 @@ private:
   LiveInboundPorts MakeDoorwayPorts();
   /** What the 1:1 path reported (events up): move the call's state, or call the path down. */
   void OnDirectReport(const DirectReport& report);
-  void OnAnswererKeyReady(const std::string& call_id, const std::string& peer_identity);
   void BindWorkflowHostPorts();
   CallSessionWorkflow::WirePorts MakeWorkflowWirePorts();
   /** What the session workflow reported (events up). */

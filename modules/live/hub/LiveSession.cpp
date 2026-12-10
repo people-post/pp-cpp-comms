@@ -83,8 +83,7 @@ void LiveSession::CloseRelayPath() {
 }
 
 LivePairPath& LiveSession::OpenPairPath(const LivePairPathSpec spec) {
-  pair_path_ = std::make_unique<LivePairPath>(session_id_, policy_, *spec.transport, *spec.reach, spec.key_rounds,
-                                              spec.key_round);
+  pair_path_ = std::make_unique<LivePairPath>(session_id_, policy_, *spec.transport, *spec.reach);
   return *pair_path_;
 }
 

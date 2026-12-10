@@ -9,14 +9,13 @@
 
 namespace pp::calls {
 
-/** Call chrome / shell State. JoinedLocal / MediaPending / MediaConnecting are Calling-like. */
+/** Call chrome / shell State. JoinedLocal / MediaConnecting are Calling-like. */
 enum class CallPhase {
   Idle = 0,
   Ringing,
   Accepting,
   OutboundCalling,
   JoinedLocal,
-  MediaPending,
   MediaConnecting,
   InCall,
   ConnectFailed,

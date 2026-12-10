@@ -204,10 +204,6 @@ struct StartOfferer {
   std::string call_id;
   std::string peer;
 };
-/** The call's media key landed (key exchange, or found by the key poll). */
-struct MediaKeyReady {
-  std::string call_id;
-};
 /** 1:1 frames arrive with no stream bound yet (transport I/O): try to bind it from what we know. */
 struct RebindInboundStream {
   std::string call_id;
@@ -227,8 +223,8 @@ using DirectPathEvent =
     std::variant<direct_event::HealthTick, direct_event::ReserveRenewTick, LivePairPathEvent,
                  direct_event::RecoveryGraceOver, direct_event::BundleConnected, direct_event::BundleFailed,
                  direct_event::PathLost, direct_event::PeerEnded, direct_event::PathChanged,
-                 direct_event::EscalateRestart, direct_event::StartOfferer, direct_event::MediaKeyReady,
-                 direct_event::RebindInboundStream, direct_event::ForConnect, direct_event::StepReady>;
+                 direct_event::EscalateRestart, direct_event::StartOfferer, direct_event::RebindInboundStream,
+                 direct_event::ForConnect, direct_event::StepReady>;
 
 /**
  * What the 1:1 path reports to the calls it serves (V055: events up, in its own terms). The calls'
@@ -277,18 +273,9 @@ struct GaveUpReaching {
 struct PeerReconnected {
   std::string call_id;
 };
-/** The path started trying media for the call (connect, key wait or failure). */
+/** The path started trying media for the call (connect or failure). */
 struct MediaAttempted {
   std::string call_id;
-};
-/** The answerer's media waits for the call's key. */
-struct MediaDeferred {
-  std::string call_id;
-};
-/** The key the answerer waited for landed: its 1:1 start can go ahead with `peer_identity`. */
-struct MediaKeyReady {
-  std::string call_id;
-  std::string peer_identity;
 };
 
 /** What the device shows about the call may have changed (the ring / call chrome refreshes). */
@@ -308,7 +295,7 @@ struct MediaKeyResendWanted {
   std::string call_id;
   std::string peer_identity;
 };
-/** The answerer waits for the key: fetch the relay inbox now. */
+/** The path waits for the relay's notice: fetch the relay inbox now. */
 struct InboxSyncWanted {
   std::string call_id;
 };
@@ -328,9 +315,8 @@ using DirectReport =
     std::variant<direct_report::Progress, direct_report::Connected, direct_report::HandedToHop,
                  direct_report::ConnectFailed, direct_report::Dropped, direct_report::PeerEnded,
                  direct_report::GaveUpReaching, direct_report::PeerReconnected, direct_report::MediaAttempted,
-                 direct_report::MediaDeferred, direct_report::MediaKeyReady, direct_report::Changed,
-                 direct_report::MediaError, direct_report::MediaKeyResendWanted, direct_report::InboxSyncWanted,
-                 direct_report::InboundHello>;
+                 direct_report::Changed, direct_report::MediaError, direct_report::MediaKeyResendWanted,
+                 direct_report::InboxSyncWanted, direct_report::InboundHello>;
 
 /** What a call's group (hop) path tells the device (V057 2): events on the calls owner's queue. */
 namespace hop_report {

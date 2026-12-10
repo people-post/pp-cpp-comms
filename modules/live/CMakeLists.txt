@@ -73,7 +73,7 @@ pp_add_test_subdirectory(transport/tests)
 # (LiveEngineHandle), over media's session port (IMediaSessionEngine), never the GUI-only engine; a relay seat's data
 # plane (LiveFrameChannel) on published views (LivePathView) and closable send ports (LiveSendPort); its seat on a media
 # relay (LiveRelaySeat); its two paths (LS003 3): the pair path (LivePairPath: the connect sequence, its Diag lines in
-# LiveConnectDiag, the receive side, the key wait, the recovery) and the relay path (LiveRelayPath: the seat taken and
+# LiveConnectDiag, the receive side, the recovery) and the relay path (LiveRelayPath: the seat taken and
 # kept, its streams, the liveness step, the recovery); the policy and signals ports (ILivePolicy, ILiveSignals); this
 # device's side (LiveDevice, LiveDoorway).
 pp_comms_add_library(pp_live_hub
@@ -84,7 +84,6 @@ pp_comms_add_library(pp_live_hub
     hub/LiveEngineHandle.cpp
     hub/LiveFrameChannel.cpp
     hub/LivePairPath.cpp
-    hub/LivePairPathKeyWait.cpp
     hub/LivePairPathRecovery.cpp
     hub/LiveParticipant.cpp
     hub/LiveRelayPath.cpp

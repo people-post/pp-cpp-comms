@@ -331,10 +331,6 @@ inline std::string DirectReportText(const DirectReport& report) {
           return "report peer-reconnected";
         } else if constexpr (std::is_same_v<R, direct_report::MediaAttempted>) {
           return "report media-attempted";
-        } else if constexpr (std::is_same_v<R, direct_report::MediaDeferred>) {
-          return "report media-deferred";
-        } else if constexpr (std::is_same_v<R, direct_report::MediaKeyReady>) {
-          return "report media-key-ready";
         } else if constexpr (std::is_same_v<R, direct_report::Changed>) {
           return "report changed";
         } else if constexpr (std::is_same_v<R, direct_report::MediaError>) {
