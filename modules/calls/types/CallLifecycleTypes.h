@@ -51,8 +51,10 @@ enum class CallMediaStatus {
   DirectLive,
   HopLive,
   Migrating,
-  DegradedTxOnly,
-  /** k4: the call lost its path and waits (≤ 30 s) for a new one — UI "Reconnecting…", timer runs on. */
+  /**
+   * The call's path is recovering (LS009 change 3): its link was lost (k4: the transport's ≤ 30 s window) or nothing
+   * was ever heard on it (TX-only, escalating onto a circuit) — UI "Reconnecting…", timer runs on.
+   */
   Reconnecting,
 };
 

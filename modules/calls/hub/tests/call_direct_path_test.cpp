@@ -614,7 +614,7 @@ protected:
         [&](const auto& r) {
           using R = std::decay_t<decltype(r)>;
           if constexpr (std::is_same_v<R, direct_report::Progress>) {
-            live.ReportDirectProgress(r.call_id, r.phase);
+            live.ReportDirectProgress(r.call_id, r.path);
           } else if constexpr (std::is_same_v<R, direct_report::Connected>) {
             live.NoteMediaConnected(r.call_id);
           } else if constexpr (std::is_same_v<R, direct_report::HandedToHop>) {
@@ -949,7 +949,7 @@ TEST_F(CallDirectPathTest, CircuitHopMissStopsMediaOnConnectFailed) {
   EXPECT_EQ(host_->connect_failed_reports, 1) << "err=" << host_->last_error;
   EXPECT_TRUE(host_->last_failure.has_value()) << "the call's end record";
   EXPECT_FALSE(media_->IsActive()) << "ConnectFailed must StopMeshMedia (no zombie TX)";
-  EXPECT_EQ(bridge_->DirectPlannerPhase(), LivePairPlannerPhase::Idle);
+  EXPECT_TRUE(bridge_->Path().Is(LiveSessionPath::State::Idle));
   OnCallsOwner([&] { bridge_->PrepareForTeardown(0); });
 }
 
@@ -1015,7 +1015,7 @@ TEST_F(CallDirectPathTest, FailedAttemptsKeepTheCallWhenThePeersHelloCompletes) 
 
   transport_->half_open = false;
   transport_->active = true; // the peer's hello completed: direct media is up
-  pump_until([&] { return bridge_->DirectPlannerPhase() == LivePairPlannerPhase::Live; }, 600);
+  pump_until([&] { return bridge_->Path().Is(LiveSessionPath::State::Live); }, 600);
   EXPECT_EQ(host_->connect_failed_reports, 0);
   EXPECT_TRUE(media_->IsActive()) << "the recovered path keeps the call's media";
   OnCallsOwner([&] { bridge_->PrepareForTeardown(0); });
@@ -1503,7 +1503,7 @@ TEST_F(CallDirectPathTest, MobilePairStaysOnTheRelayUntilThePolicyAllowsAnUpgrad
     AppRuntime::RunUIAndOwnerTasks();
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
-  ASSERT_EQ(bridge_->DirectPlannerPhase(), LivePairPlannerPhase::Live);
+  ASSERT_TRUE(bridge_->Path().Is(LiveSessionPath::State::Live));
   EXPECT_EQ(circuit_->upgrade_calls.load(), 0) << "the relay is the anchor";
   EXPECT_FALSE(transport_->auto_migrate_to_direct.load())
       << "nor may the transport move the call onto a direct link that happens to be up";

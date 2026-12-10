@@ -1,6 +1,6 @@
 #pragma once
 
-#include "live/LivePairPlanner.h"
+#include "live/LiveSessionPath.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -115,7 +115,7 @@ enum class NetworkChangeAction {
   RestartDirectUpgrade,
 };
 
-NetworkChangeAction DecideOnNetworkChange(LivePairPlannerPhase phase, bool on_relay, bool offerer);
+NetworkChangeAction DecideOnNetworkChange(const LiveSessionPath& path, bool on_relay, bool offerer);
 
 // --- k3 / k6: try for a direct link; keep a relayed standby ---------------------------------------
 
@@ -144,5 +144,37 @@ inline constexpr int kRelayStandbyDelaysMs[] = {5000, 20000, 60000};
 
 /** The delay before attempt `attempt` (0-based) from `delays`; none once they run out. */
 std::optional<int> RetryDelayMs(std::span<const int> delays, int attempt);
+
+/**
+ * What is known when a call's connect sequence has given up (B44): media up anyway commits, a hello in progress gets
+ * one short grace, else the connect fails (a 1:1 call ends on it, LS009 change 1).
+ */
+struct LiveConnectFailureFacts {
+  /** Direct media is up anyway (the peer's own redial / hello landed). */
+  bool direct_media_ready = false;
+  /** The peer's hello is mid-handshake on an inbound bundle. */
+  bool inbound_in_progress = false;
+  /** The one hello grace was already given. */
+  bool hello_grace_used = false;
+};
+
+enum class LiveConnectFailureDecision {
+  /** Direct media is up: commit Connected. */
+  Commit,
+  /** Hold the failure one short grace for the peer's hello in progress. */
+  WaitForHello,
+  /** The connect failed (a 1:1 call ends on it, LS009 change 1). */
+  Fail,
+};
+
+inline LiveConnectFailureDecision DecideConnectFailure(const LiveConnectFailureFacts& f) {
+  if (f.direct_media_ready) {
+    return LiveConnectFailureDecision::Commit;
+  }
+  if (f.inbound_in_progress && !f.hello_grace_used) {
+    return LiveConnectFailureDecision::WaitForHello;
+  }
+  return LiveConnectFailureDecision::Fail;
+}
 
 } // namespace pp::live

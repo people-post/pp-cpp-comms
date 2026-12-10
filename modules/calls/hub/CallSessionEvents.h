@@ -8,7 +8,7 @@
 #include "mesh/reach/PeerReachCoordinator.h"
 #include "calls/CallTypes.h"
 #include "live/LiveSignal.h"
-#include "live/LivePairPlanner.h"
+#include "live/LiveSessionPath.h"
 #include "live/LiveRelayPlanner.h"
 #include "calls/CallMediaError.h"
 #include "calls/LiveCall.h"
@@ -235,10 +235,10 @@ using DirectPathEvent =
  */
 namespace direct_report {
 
-/** The path's planner moved (Reconnecting, DegradedTxOnly, …). */
+/** The session's path moved (connecting, recovering): the Status follows. */
 struct Progress {
   std::string call_id;
-  LivePairPlannerPhase phase = LivePairPlannerPhase::Idle;
+  LiveSessionPath path;
 };
 /** Media flows over the 1:1 path (or over the hop that replaced it). */
 struct Connected {

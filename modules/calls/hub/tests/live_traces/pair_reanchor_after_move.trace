@@ -20,7 +20,7 @@
 +1080 A path lost call:sim-pair
 +1080 A person account:peer stream=3369783730 sender=- heard
 +1080 A report changed
-+1080 A report progress Reconnecting
++1080 A report progress Recovering/LinkLost
 +1080 A status Reconnecting phase=InCall
 +1080 B frames A:25
 +1080 B path lost

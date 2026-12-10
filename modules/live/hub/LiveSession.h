@@ -8,6 +8,7 @@
 #include "live/hub/LiveFrameChannel.h"
 #include "live/hub/LivePairPath.h"
 #include "live/hub/LiveParticipant.h"
+#include "live/LiveSessionPath.h"
 #include "live/hub/LiveRelayPath.h"
 #include "live/hub/LiveRelaySeat.h"
 #include "live/hub/LiveSendPort.h"
@@ -192,6 +193,12 @@ public:
   /** Connect the pair to its participant as the product asks (who dials is the product's, V038). */
   void ConnectPair(LivePairConnectRequest request, LivePairConnectHooks hooks);
 
+  // --- The session's path (LS009 machine 2: how its bytes flow; S5e step 5) ----------------------------------------
+  /** How the session's bytes flow now (the pair's transport; the relay's joins it in S5e step 5b). */
+  const LiveSessionPath& Path() const { return path_; }
+  /** One step of the path: the state moves as `DecidePathStep` says for `event` and `facts`; the step is returned. */
+  LivePathStep StepPath(LivePathEvent event, const LivePathFacts& facts);
+
   // --- Its events ----------------------------------------------------------------------------------
   /** Where the session's events go (the product's handler, on the owner); lent to its paths. */
   void SetOutbox(OwnerOutbox<LiveEvent> outbox);
@@ -208,6 +215,7 @@ private:
   void OnStreamDropped(const LiveParticipantId& who) override { participants_.Forget(who); }
   void OnClocksReset() override { participants_.ResetClocks(); }
 
+  LiveSessionPath path_;
   LiveParticipants participants_;
   LiveParticipantId self_;
   uint32_t local_stream_id_ = 0;

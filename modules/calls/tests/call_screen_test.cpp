@@ -34,8 +34,7 @@ TEST(CallScreenTest, AnOpenCallNeverReadsCouldntConnectOrDisconnected) {
   for (const CallMediaStatus status :
        {CallMediaStatus::None, CallMediaStatus::Deciding, CallMediaStatus::DirectConnecting,
         CallMediaStatus::HopWaiting, CallMediaStatus::HopAttaching, CallMediaStatus::DirectLive,
-        CallMediaStatus::HopLive, CallMediaStatus::Migrating, CallMediaStatus::DegradedTxOnly,
-        CallMediaStatus::Reconnecting}) {
+        CallMediaStatus::HopLive, CallMediaStatus::Migrating, CallMediaStatus::Reconnecting}) {
     for (const bool was_connected : {false, true}) {
       InCallSignals s;
       s.media_status = status;
@@ -86,11 +85,6 @@ TEST(CallScreenTest, ReconnectingKeepsTheTimerAndOutranksConnected) {
   const InCallStatus out = Decide(s);
   EXPECT_EQ(out.status, Status::Reconnecting);
   EXPECT_TRUE(out.show_elapsed);
-
-  InCallSignals degraded;
-  degraded.media_status = CallMediaStatus::DegradedTxOnly;
-  degraded.media_chrome_live = true;
-  EXPECT_EQ(Decide(degraded).status, Status::SendingOnly);
 }
 
 TEST(CallScreenTest, TheHopPathSteps) {

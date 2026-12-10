@@ -17,8 +17,8 @@
 +80 A status DirectLive phase=InCall
 +2080 A frames none
 +2080 A person account:peer stream=3369783730 sender=- heard
-+2080 A report progress DegradedTxOnly
-+2080 A status DegradedTxOnly phase=InCall
++2080 A report progress Recovering/NeverHeard
++2080 A status Reconnecting phase=InCall
 +2080 B frames A:50
 +2200 A migrate call:sim-pair relayed
 +2200 A reached B relayed

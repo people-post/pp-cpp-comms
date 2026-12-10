@@ -164,4 +164,12 @@ Roe<void> LiveSession::SetCamera(const bool enabled, const int display_rotation_
   return engine_.SetCameraEnabled(enabled, display_rotation_degrees);
 }
 
+LivePathStep LiveSession::StepPath(const LivePathEvent event, const LivePathFacts& facts) {
+  const LivePathStep step = DecidePathStep(path_, event, facts);
+  if (step.decision == LivePathDecision::Transition) {
+    path_ = step.next;
+  }
+  return step;
+}
+
 } // namespace pp::live

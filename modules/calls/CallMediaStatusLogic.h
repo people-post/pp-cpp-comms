@@ -1,6 +1,6 @@
 #pragma once
 
-#include "live/LivePairPlanner.h"
+#include "live/LiveSessionPath.h"
 #include "live/LiveRelayPlanner.h"
 #include "calls/types/CallLifecycleTypes.h"
 
@@ -33,21 +33,18 @@ inline std::optional<CallMediaStatus> MediaStatusForHopProgress(const LiveRelayP
 }
 
 /**
- * The media Status a 1:1 (direct) planner phase shows as; nullopt: no change. Live is not reported
- * here — DirectConnected (a lifecycle event) moves the call to DirectLive with its phase.
+ * The media Status the session's path shows as on the 1:1 transport; nullopt: no change. Live is not reported here —
+ * DirectConnected (a lifecycle event) moves the call to DirectLive. Recovering, for either reason, is Reconnecting
+ * (LS009 change 3).
  */
-inline std::optional<CallMediaStatus> MediaStatusForDirectProgress(const LivePairPlannerPhase phase) {
-  switch (phase) {
-    case LivePairPlannerPhase::Arming:
-    case LivePairPlannerPhase::Connecting:
+inline std::optional<CallMediaStatus> MediaStatusForDirectProgress(const LiveSessionPath& path) {
+  switch (path.state) {
+    case LiveSessionPath::State::Connecting:
       return CallMediaStatus::DirectConnecting;
-    case LivePairPlannerPhase::DegradedTxOnly:
-      return CallMediaStatus::DegradedTxOnly;
-    case LivePairPlannerPhase::Reconnecting:
+    case LiveSessionPath::State::Recovering:
       return CallMediaStatus::Reconnecting;
-    case LivePairPlannerPhase::Live:
-    case LivePairPlannerPhase::Idle:
-    case LivePairPlannerPhase::Stopping:
+    case LiveSessionPath::State::Live:
+    case LiveSessionPath::State::Idle:
       return std::nullopt;
   }
   return std::nullopt;
@@ -60,7 +57,7 @@ inline std::optional<CallMediaStatus> MediaStatusForDirectProgress(const LivePai
  */
 inline bool SoftMigrateMayArm(const CallMediaStatus status) {
   return status == CallMediaStatus::DirectLive || status == CallMediaStatus::DirectConnecting ||
-         status == CallMediaStatus::DegradedTxOnly || status == CallMediaStatus::Reconnecting ||
+         status == CallMediaStatus::Reconnecting ||
          status == CallMediaStatus::Deciding || status == CallMediaStatus::None;
 }
 

@@ -29,7 +29,7 @@
 #include "calls/CallSessionQueries.h"
 #include "calls/types/ICallMediaKeyStore.h"
 #include "calls/ICallSessionStore.h"
-#include "live/LivePairPlanner.h"
+#include "live/LiveSessionPath.h"
 #include "live/LiveRelayPlanner.h"
 #include "media/MediaEngine.h"
 #include "media/MediaEngineAdapter.h"
@@ -314,7 +314,8 @@ inline std::string DirectReportText(const DirectReport& report) {
       [](const auto& r) -> std::string {
         using R = std::decay_t<decltype(r)>;
         if constexpr (std::is_same_v<R, direct_report::Progress>) {
-          return std::string("report progress ") + LivePairPlannerPhaseName(r.phase);
+          return std::string("report progress ") + LivePathStateName(r.path.state) +
+                 (r.path.why == LiveSessionPath::Why::None ? "" : std::string("/") + LivePathWhyName(r.path.why));
         } else if constexpr (std::is_same_v<R, direct_report::Connected>) {
           return "report connected";
         } else if constexpr (std::is_same_v<R, direct_report::HandedToHop>) {
@@ -465,7 +466,7 @@ protected:
                                          [&](const auto& r) {
                                            using R = std::decay_t<decltype(r)>;
                                            if constexpr (std::is_same_v<R, direct_report::Progress>) {
-                                             host_.live.ReportDirectProgress(r.call_id, r.phase);
+                                             host_.live.ReportDirectProgress(r.call_id, r.path);
                                            } else if constexpr (std::is_same_v<R, direct_report::Connected>) {
                                              host_.live.NoteMediaConnected(r.call_id);
                                            } else if constexpr (std::is_same_v<R, direct_report::MediaFailed>) {

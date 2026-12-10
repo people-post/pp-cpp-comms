@@ -57,8 +57,6 @@ const char* CallMediaStatusName(const CallMediaStatus status) {
       return "HopLive";
     case CallMediaStatus::Migrating:
       return "Migrating";
-    case CallMediaStatus::DegradedTxOnly:
-      return "DegradedTxOnly";
     case CallMediaStatus::Reconnecting:
       return "Reconnecting";
   }

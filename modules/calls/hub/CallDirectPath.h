@@ -12,7 +12,7 @@
 #include "live/LiveMediaClaim.h"
 #include "calls/hub/CallSessionEvents.h"
 #include "common/runtime/OwnerOutbox.h"
-#include "live/LivePairPlanner.h"
+#include "live/LiveSessionPath.h"
 #include "calls/hub/CallHopRelayDeps.h"
 #include "calls/hub/CallDirectPathDeps.h"
 #include "calls/hub/CallMedia.h"
@@ -121,7 +121,7 @@ public:
   /** Test: the TX-only grace expired now (skips the 15 s / 80-frame gate). */
   void EscalateTxOnlyForTest(const std::string& call_id) {
     pair_.NoteTxOnlyEscalated();
-    Apply(LivePairPlannerEvent::TxOnlyGraceExpired, call_id, media_peer_identity_);
+    Step(LivePathEvent::NeverHeard, call_id, media_peer_identity_);
   }
   /**
    * k5: the device's network changed (calls owner). Links are being re-validated — Amp evicts the
@@ -225,9 +225,10 @@ public:
   /** The active 1:1 call-media link's figures (unavailable when no direct call is bound). */
   LiveLinkCounters MediaLinkCounters() const;
 
-  /** V039 Direct planner Apply — product callbacks on the calls owner. */
-  void Apply(LivePairPlannerEvent ev, const std::string& call_id = {}, const std::string& peer_identity = {});
-  LivePairPlannerPhase DirectPlannerPhase() const { return direct_planner_phase_; }
+  /** One step of the session's path (LS009 machine 2) for `event`, and what this path does on it (calls owner). */
+  void Step(LivePathEvent event, const std::string& call_id = {}, const std::string& peer_identity = {});
+  /** The session's path now (its pair transport). */
+  const LiveSessionPath& Path() const { return session_.Path(); }
 
 private:
   Roe<void> BeginSession(const std::string& call_id, const std::string& peer_identity, bool offerer);
@@ -299,8 +300,9 @@ private:
   /** NAT dogfood: dialable "direct" with TX-only → force circuit ensure + re-dial. */
   void MaybeEscalateTxOnlyDirect();
   void EscalateTxOnlyViaCircuit(const std::string& call_id, const std::string& peer);
-  void SetDirectPlannerPhase(LivePairPlannerPhase next, LivePairPlannerEvent ev, const std::string& call_id);
-  LivePairPlannerApplyContext BuildDirectPlannerContext(const std::string& call_id, const std::string& peer_identity);
+  /** The path moved from `prev` on `event`: the health timer follows the state. */
+  void OnPathChanged(const LiveSessionPath& prev, LivePathEvent event, const std::string& call_id);
+  LivePathFacts PathFacts(const std::string& call_id, const std::string& peer_identity);
   /** Arm health / TX-only / connect-timeout timer (pm3). */
   void ArmDirectHealthTimer();
   void CancelDirectHealthTimer();
@@ -448,7 +450,6 @@ private:
   int64_t answerer_await_hold_ms_ = kCallAnswererAwaitHoldMs;
   /** Inside the 15 s StartReserve lease so consecutive leases overlap. */
   int reserve_renew_interval_ms_ = kReserveRenewIntervalMs;
-  LivePairPlannerPhase direct_planner_phase_ = LivePairPlannerPhase::Idle;
   std::atomic<uint32_t> audio_seq_{0};
   /** The sender instance of audio_seq_'s numbering: drawn anew whenever it restarts (A029 H2 media frame nonce). */
   std::atomic<uint64_t> audio_instance_{0};

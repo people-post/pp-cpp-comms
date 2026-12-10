@@ -18,8 +18,8 @@
 +2080 A TX-only
 +2080 A frames none
 +2080 A person account:peer stream=3369783730 sender=- heard
-+2080 A report progress DegradedTxOnly
-+2080 A status DegradedTxOnly phase=InCall
++2080 A report progress Recovering/NeverHeard
++2080 A status Reconnecting phase=InCall
 +2080 B frames A:50
 +7080 A detach call:sim-pair
 +7080 A reach peerB circuit failed

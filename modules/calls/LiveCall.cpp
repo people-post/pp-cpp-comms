@@ -32,7 +32,6 @@ bool IsConnectingStatus(const CallMediaStatus status) {
     case CallMediaStatus::HopAttaching:
     case CallMediaStatus::Migrating:
     case CallMediaStatus::Reconnecting:
-    case CallMediaStatus::DegradedTxOnly:
       return true;
     default:
       return false;
@@ -40,8 +39,8 @@ bool IsConnectingStatus(const CallMediaStatus status) {
 }
 
 bool AllowsDirect(const CallMediaStatus status) {
-  return status == CallMediaStatus::DirectConnecting || status == CallMediaStatus::DegradedTxOnly ||
-         status == CallMediaStatus::DirectLive || status == CallMediaStatus::Reconnecting;
+  return status == CallMediaStatus::DirectConnecting || status == CallMediaStatus::DirectLive ||
+         status == CallMediaStatus::Reconnecting;
 }
 
 bool AllowsHop(const CallMediaStatus status) {
@@ -55,7 +54,6 @@ CallArmedPlanner PlannerFor(const CallMediaStatus status) {
       return CallArmedPlanner::Lifecycle;
     case CallMediaStatus::DirectConnecting:
     case CallMediaStatus::DirectLive:
-    case CallMediaStatus::DegradedTxOnly:
     case CallMediaStatus::Reconnecting:
       return CallArmedPlanner::Bridge;
     case CallMediaStatus::HopWaiting:
@@ -382,8 +380,8 @@ void LiveCalls::SetMediaStatus(const std::string& call_id, const CallMediaStatus
   }
 }
 
-void LiveCalls::ReportDirectProgress(const std::string& call_id, const LivePairPlannerPhase phase) {
-  if (const auto status = MediaStatusForDirectProgress(phase)) {
+void LiveCalls::ReportDirectProgress(const std::string& call_id, const LiveSessionPath& path) {
+  if (const auto status = MediaStatusForDirectProgress(path)) {
     SetMediaStatus(call_id, *status, "DirectProgress");
   }
 }

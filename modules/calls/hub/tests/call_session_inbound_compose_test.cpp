@@ -932,7 +932,7 @@ TEST_F(CallSessionInboundComposeTest, InboundAcceptAsOffererSchedulesDirectMedia
     CallMedia* call = device_->CallMediaOf().Find(call_id);
     ASSERT_NE(call, nullptr);
     ASSERT_NE(call->DirectIfBuilt(), nullptr) << "the 1:1 path started";
-    EXPECT_NE(call->DirectIfBuilt()->DirectPlannerPhase(), LivePairPlannerPhase::Idle);
+    EXPECT_FALSE(call->DirectIfBuilt()->Path().Is(LiveSessionPath::State::Idle));
     EXPECT_EQ(device_->PairParticipant(call_id), std::optional<std::string>("account:peer"));
     call->StopMedia(); // TearDown inherits no armed connect
   });

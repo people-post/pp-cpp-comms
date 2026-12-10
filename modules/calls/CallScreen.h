@@ -41,7 +41,6 @@ struct CallScreen {
     WaitingForMediaPath,
     Connected,
     Reconnecting,
-    SendingOnly,
     CouldntConnect,
     /** Was connected, then lost its path for good: the screen closes by itself. */
     Disconnected,

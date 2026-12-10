@@ -15,13 +15,21 @@ TEST(CallMediaStatusLogicTest, PlannerProgressMapsToStatus) {
   EXPECT_EQ(MediaStatusForHopProgress(LiveRelayPlannerPhase::Idle), std::nullopt);
   EXPECT_EQ(MediaStatusForHopProgress(LiveRelayPlannerPhase::Stopping), std::nullopt);
 
-  for (const auto phase : {LivePairPlannerPhase::Arming, LivePairPlannerPhase::Connecting}) {
-    EXPECT_EQ(MediaStatusForDirectProgress(phase), CallMediaStatus::DirectConnecting);
-  }
-  EXPECT_EQ(MediaStatusForDirectProgress(LivePairPlannerPhase::DegradedTxOnly), CallMediaStatus::DegradedTxOnly);
-  EXPECT_EQ(MediaStatusForDirectProgress(LivePairPlannerPhase::Reconnecting), CallMediaStatus::Reconnecting);
-  EXPECT_EQ(MediaStatusForDirectProgress(LivePairPlannerPhase::Live), std::nullopt)
-      << "DirectConnected moves the call to DirectLive, with its phase";
+  const auto path = [](const LiveSessionPath::State state, const LiveSessionPath::Why why) {
+    LiveSessionPath p;
+    p.state = state;
+    p.why = why;
+    return p;
+  };
+  using S = LiveSessionPath::State;
+  using W = LiveSessionPath::Why;
+  EXPECT_EQ(MediaStatusForDirectProgress(path(S::Connecting, W::None)), CallMediaStatus::DirectConnecting);
+  EXPECT_EQ(MediaStatusForDirectProgress(path(S::Recovering, W::LinkLost)), CallMediaStatus::Reconnecting);
+  EXPECT_EQ(MediaStatusForDirectProgress(path(S::Recovering, W::NeverHeard)), CallMediaStatus::Reconnecting)
+      << "LS009 change 3: never heard reads as reconnecting";
+  EXPECT_EQ(MediaStatusForDirectProgress(path(S::Live, W::None)), std::nullopt)
+      << "DirectConnected moves the call to DirectLive";
+  EXPECT_EQ(MediaStatusForDirectProgress(path(S::Idle, W::None)), std::nullopt);
 }
 
 // A SoftMigrate arms only from a 1:1 or undecided Status — never over a hop already in progress. A 1:1
@@ -29,7 +37,7 @@ TEST(CallMediaStatusLogicTest, PlannerProgressMapsToStatus) {
 TEST(CallMediaStatusLogicTest, SoftMigrateArmsFromDirectStatusesOnly) {
   for (const auto status :
        {CallMediaStatus::None, CallMediaStatus::Deciding, CallMediaStatus::DirectConnecting,
-        CallMediaStatus::DirectLive, CallMediaStatus::DegradedTxOnly, CallMediaStatus::Reconnecting}) {
+        CallMediaStatus::DirectLive, CallMediaStatus::Reconnecting}) {
     EXPECT_TRUE(SoftMigrateMayArm(status)) << static_cast<int>(status);
   }
   for (const auto status : {CallMediaStatus::HopWaiting, CallMediaStatus::HopAttaching, CallMediaStatus::HopLive,

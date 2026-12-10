@@ -8,6 +8,13 @@
 namespace pp::calls {
 namespace {
 
+LiveSessionPath LinkLostPath() {
+  LiveSessionPath path;
+  path.state = LiveSessionPath::State::Recovering;
+  path.why = LiveSessionPath::Why::LinkLost;
+  return path;
+}
+
 // V037: what the device shows (State = phase, Status = the call's media) is projected from its calls.
 class CallLifecycleTest : public ::testing::Test {
 protected:
@@ -45,7 +52,7 @@ TEST_F(CallLifecycleTest, AnswererRingsAcceptsWaitsForTheKeyAndGoesLive) {
   EXPECT_EQ(live_.Phase(), CallPhase::InCall);
   EXPECT_EQ(live_.Status(), CallMediaStatus::DirectLive);
   // k4: losing the path mid-call shows Reconnecting under InCall, never back to Connecting.
-  live_.ReportDirectProgress("call:a", LivePairPlannerPhase::Reconnecting);
+  live_.ReportDirectProgress("call:a", LinkLostPath());
   EXPECT_EQ(live_.Phase(), CallPhase::InCall);
   EXPECT_EQ(live_.Status(), CallMediaStatus::Reconnecting);
 }
@@ -118,7 +125,7 @@ TEST_F(CallLifecycleTest, TheCallTimerCountsTheCallThroughAReconnect) {
   live_.NoteMediaConnected("call:t");
   const int64_t since = live_.Active()->MediaProgress().live_since_ms;
   EXPECT_GT(since, 0);
-  live_.ReportDirectProgress("call:t", LivePairPlannerPhase::Reconnecting);
+  live_.ReportDirectProgress("call:t", LinkLostPath());
   EXPECT_EQ(live_.Active()->MediaProgress().live_since_ms, since) << "\"was connected\" outlives the reconnect";
   live_.NoteMediaConnected("call:t");
   EXPECT_EQ(live_.Active()->MediaProgress().live_since_ms, since) << "the timer does not restart";

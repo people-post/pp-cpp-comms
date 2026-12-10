@@ -35,8 +35,6 @@ const char* CallScreenStatusName(const CallScreen::Status status) {
       return "connected";
     case CallScreen::Status::Reconnecting:
       return "reconnecting";
-    case CallScreen::Status::SendingOnly:
-      return "sending_only";
     case CallScreen::Status::CouldntConnect:
       return "couldnt_connect";
     case CallScreen::Status::Disconnected:
@@ -166,8 +164,6 @@ InCallStatus DecideInCallStatus(const InCallSignals& s) {
     // k4: the call lost its path and waits for a new one; the call timer keeps running.
     out.status = Status::Reconnecting;
     out.show_elapsed = true;
-  } else if (s.media_status == CallMediaStatus::DegradedTxOnly) {
-    out.status = Status::SendingOnly;
   } else if (out.media_connected) {
     out.status = Status::Connected;
     out.show_elapsed = true;

@@ -458,7 +458,7 @@ void CallDevice::OnDirectReport(const DirectReport& report) {
       [this](const auto& r) {
         using R = std::decay_t<decltype(r)>;
         if constexpr (std::is_same_v<R, direct_report::Progress>) {
-          live_calls_.ReportDirectProgress(r.call_id, r.phase);
+          live_calls_.ReportDirectProgress(r.call_id, r.path);
         } else if constexpr (std::is_same_v<R, direct_report::Connected>) {
           live_calls_.NoteMediaConnected(r.call_id);
         } else if constexpr (std::is_same_v<R, direct_report::HandedToHop>) {
