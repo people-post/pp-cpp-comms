@@ -3,30 +3,19 @@
 #include "common/runtime/AppRuntime.h"
 #include "live/types/MediaSessionsOwner.h"
 
-#include <chrono>
 #include <type_traits>
 #include <utility>
 #include <variant>
 #include "live/types/Names.h"
 
 namespace pp::live {
-namespace {
 
-/** Inbound hello waits this long for the epoch key (offerer dials before the relay delivers it). */
-constexpr int kKeyWaitMs = 8000;
-/** Re-ask for the key this often while a hello is parked. */
-constexpr int kKeyPollMs = 250;
-
-} // namespace
-
-LiveDoorway::LiveDoorway(ILiveTransport& transport, const pp::adp::Clock& clock)
-    : transport_(transport), clock_(clock), key_wait_ms_(kKeyWaitMs) {
+LiveDoorway::LiveDoorway(ILiveTransport& transport) : transport_(transport) {
   redirectLogger("CallMediaDoorway");
 }
 
 LiveDoorway::~LiveDoorway() {
   shut_down_.store(true, std::memory_order_release);
-  RejectPending("doorway gone");
   // Do not ClearInboundHandler here: a replacement may already have installed its own. Ours holds no
   // pointer to us — a late hello reaches a dropped outbox and is NACKed (the offerer retries).
 }
@@ -42,25 +31,12 @@ void LiveDoorway::SetPorts(LiveInboundPorts ports) {
   InstallHandler();
 }
 
-void LiveDoorway::SetKeyWaitMsForTest(const int wait_ms) {
-  key_wait_ms_ = wait_ms > 0 ? wait_ms : kKeyWaitMs;
-}
-
 void LiveDoorway::Handle(DoorwayEvent& event) {
   std::visit(
       [this](auto& e) {
         using E = std::decay_t<decltype(e)>;
         if constexpr (std::is_same_v<E, doorway_event::InboundHello>) {
           OnHello(std::move(e.hello));
-        } else if constexpr (std::is_same_v<E, doorway_event::KeyAvailable>) {
-          RecheckPending(/*ask_again=*/false);
-        } else if constexpr (std::is_same_v<E, doorway_event::KeyPollTick>) {
-          if (key_poll_timer_id_ == 0) {
-            return; // cancelled since
-          }
-          key_poll_timer_id_ = 0;
-          RecheckPending(/*ask_again=*/true);
-          ArmKeyPoll();
         } else {
           static_assert(!sizeof(E), "handle every DoorwayEvent");
         }
@@ -70,7 +46,6 @@ void LiveDoorway::Handle(DoorwayEvent& event) {
 
 void LiveDoorway::Shutdown() {
   shut_down_.store(true, std::memory_order_release);
-  RejectPending("shutting down");
   if (installed_) {
     transport_.ClearInboundHandler();
     installed_ = false;
@@ -89,10 +64,6 @@ void LiveDoorway::InstallHandler() {
   installed_ = true;
 }
 
-void LiveDoorway::NotifyKeyAvailable() {
-  outbox_.Emit(doorway_event::KeyAvailable{});
-}
-
 void LiveDoorway::OnHello(std::shared_ptr<LiveInboundReply> hello) {
   PP_ASSERT_ON_OWNER(kMediaSessionsOwner);
   LivePairConnectParams& params = hello->Params();
@@ -103,15 +74,13 @@ void LiveDoorway::OnHello(std::shared_ptr<LiveInboundReply> hello) {
     hello->Reject();
     return;
   }
-  if (TryLoadKey(params)) {
-    Accept(*hello);
+  if (!TryLoadKey(params)) {
+    // The key rides the invite (LS009 change 2): none stored, none coming. The offerer tries again.
+    log().warning << "Inbound rejected: no media key call_id=" << params.session_id << " epoch=" << params.media_epoch;
+    hello->Reject();
     return;
   }
-  if (ports_.request_key) {
-    ports_.request_key(params.session_id);
-  }
-  pending_.push_back(PendingHello{std::move(hello), clock_.NowMs() + key_wait_ms_});
-  ArmKeyPoll();
+  Accept(*hello);
 }
 
 bool LiveDoorway::TryLoadKey(LivePairConnectParams& params) const {
@@ -138,56 +107,6 @@ void LiveDoorway::Accept(LiveInboundReply& reply) {
     cbs = ports_.on_accepted(hello);
   }
   reply.Accept(std::move(cbs));
-}
-
-void LiveDoorway::RecheckPending(const bool ask_again) {
-  PP_ASSERT_ON_OWNER(kMediaSessionsOwner);
-  const int64_t now = clock_.NowMs();
-  std::vector<PendingHello> still;
-  auto parked = std::move(pending_);
-  pending_.clear();
-  for (auto& hello : parked) {
-    LivePairConnectParams& params = hello.reply->Params();
-    if (!ports_.session_open || !ports_.session_open(params.session_id)) {
-      hello.reply->Reject(); // ended while parked
-      continue;
-    }
-    if (TryLoadKey(params)) {
-      Accept(*hello.reply);
-      continue;
-    }
-    if (now >= hello.deadline_ms) {
-      // No key in time: the transport NACKs the hello; the offerer retries.
-      log().info << "Inbound rejected: media key not ready call_id=" << params.session_id;
-      hello.reply->Reject();
-      continue;
-    }
-    if (ask_again && ports_.request_key) {
-      ports_.request_key(params.session_id);
-    }
-    still.push_back(std::move(hello));
-  }
-  // Appended, not assigned: an answer runs inline and could, in principle, park another hello.
-  for (auto& hello : still) {
-    pending_.push_back(std::move(hello));
-  }
-}
-
-void LiveDoorway::ArmKeyPoll() {
-  if (key_poll_timer_id_ != 0 || pending_.empty()) {
-    return;
-  }
-  key_poll_timer_id_ = outbox_.After(std::chrono::milliseconds(kKeyPollMs), doorway_event::KeyPollTick{});
-}
-
-void LiveDoorway::RejectPending(const char* why) {
-  outbox_.Cancel(key_poll_timer_id_);
-  auto parked = std::move(pending_);
-  pending_.clear();
-  for (auto& hello : parked) {
-    log().info << "Inbound rejected (" << why << ") call_id=" << hello.reply->Params().session_id;
-    hello.reply->Reject();
-  }
 }
 
 } // namespace pp::live

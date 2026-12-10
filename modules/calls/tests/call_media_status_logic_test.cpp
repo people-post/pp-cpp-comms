@@ -15,8 +15,7 @@ TEST(CallMediaStatusLogicTest, PlannerProgressMapsToStatus) {
   EXPECT_EQ(MediaStatusForHopProgress(LiveRelayPlannerPhase::Idle), std::nullopt);
   EXPECT_EQ(MediaStatusForHopProgress(LiveRelayPlannerPhase::Stopping), std::nullopt);
 
-  for (const auto phase :
-       {LivePairPlannerPhase::Arming, LivePairPlannerPhase::KeyWait, LivePairPlannerPhase::Connecting}) {
+  for (const auto phase : {LivePairPlannerPhase::Arming, LivePairPlannerPhase::Connecting}) {
     EXPECT_EQ(MediaStatusForDirectProgress(phase), CallMediaStatus::DirectConnecting);
   }
   EXPECT_EQ(MediaStatusForDirectProgress(LivePairPlannerPhase::DegradedTxOnly), CallMediaStatus::DegradedTxOnly);
@@ -40,8 +39,7 @@ TEST(CallMediaStatusLogicTest, SoftMigrateArmsFromDirectStatusesOnly) {
 }
 
 TEST(CallMediaStatusLogicTest, DirectArmingRequestHonoredDuringSetUpOnly) {
-  for (const auto phase :
-       {CallPhase::Accepting, CallPhase::JoinedLocal, CallPhase::MediaPending, CallPhase::MediaConnecting}) {
+  for (const auto phase : {CallPhase::Accepting, CallPhase::JoinedLocal, CallPhase::MediaConnecting}) {
     EXPECT_TRUE(ShouldHonorDirectArmingRequest(phase)) << static_cast<int>(phase);
   }
   for (const auto phase :

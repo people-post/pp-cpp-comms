@@ -15,8 +15,6 @@ const char* CallPhaseName(const CallPhase phase) {
       return "OutboundCalling";
     case CallPhase::JoinedLocal:
       return "JoinedLocal";
-    case CallPhase::MediaPending:
-      return "MediaPending";
     case CallPhase::MediaConnecting:
       return "MediaConnecting";
     case CallPhase::InCall:

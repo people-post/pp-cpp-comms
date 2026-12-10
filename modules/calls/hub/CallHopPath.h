@@ -471,8 +471,6 @@ private:
   void OnLiveEvent(const live_event::CutOff& cut_off);
   void OnLiveEvent(const live_event::TakenAsGone& taken);
   void OnLiveEvent(const live_event::GaveUp& gave_up);
-  /** A pair leg's (the offerer's key resend, CallDirectPath): never from the relay leg. */
-  void OnLiveEvent(const live_event::KeyNeeded& /*needed*/) {}
   /** The call's live session's liveness watch (built on calls' windows, CallLivenessWindows). */
   ParticipantLivenessWatch& liveness_;
   /** The call's session opens its relay path on what this path lends it (S5c): calls' seal context, relay and signals. */

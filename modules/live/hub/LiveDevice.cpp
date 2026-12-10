@@ -7,8 +7,8 @@ namespace pp::live {
 
 LiveDevice::LiveDevice() : relay_(std::make_shared<const LiveRelayView>()) {}
 
-LiveDoorway& LiveDevice::BuildDoorway(ILiveTransport& transport, const pp::adp::Clock& clock) {
-  doorway_ = std::make_unique<LiveDoorway>(transport, clock);
+LiveDoorway& LiveDevice::BuildDoorway(ILiveTransport& transport) {
+  doorway_ = std::make_unique<LiveDoorway>(transport);
   return *doorway_;
 }
 

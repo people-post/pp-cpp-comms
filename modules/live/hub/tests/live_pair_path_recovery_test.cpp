@@ -40,8 +40,7 @@ struct Timers {
 
 /** A pair path with idle lent parts (a reach with no ports, a fake transport): these tests drive its recovery alone. */
 struct PairRig {
-  PairRig(const ILivePolicy& policy, int key_rounds = 1, milliseconds key_round = milliseconds(1'000))
-      : path("session:1", policy, transport, reach, key_rounds, key_round) {}
+  explicit PairRig(const ILivePolicy& policy) : path("session:1", policy, transport, reach) {}
   mesh::PeerReachCoordinator reach{mesh::PeerReachPorts{}};
   live_testing::FakePairTransport transport;
   LivePairPath path;

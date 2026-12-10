@@ -5,8 +5,6 @@
 #include "live/testing/SimNet.h"
 #include "live/testing/SimRelay.h"
 
-#include "live/transport/MonotonicClock.h"
-
 #include <gtest/gtest.h>
 
 #include <memory>
@@ -61,9 +59,9 @@ TEST_F(LiveDeviceTest, ARewiredRelayClosesTheOldPortFirstAndPublishesTheNew) {
 
 TEST_F(LiveDeviceTest, ItsDoorwayIsReplacedWithThePairTransportAndDropped) {
   FakePairTransport transport;
-  LiveDoorway& first = device_.BuildDoorway(transport, MonotonicClock::Process());
+  LiveDoorway& first = device_.BuildDoorway(transport);
   EXPECT_EQ(device_.Doorway(), &first);
-  LiveDoorway& second = device_.BuildDoorway(transport, MonotonicClock::Process());
+  LiveDoorway& second = device_.BuildDoorway(transport);
   EXPECT_EQ(device_.Doorway(), &second);
   device_.DropDoorway();
   EXPECT_EQ(device_.Doorway(), nullptr);
@@ -74,7 +72,7 @@ TEST_F(LiveDeviceTest, AResetIsANewDevice) {
   (void)device_.Seat().Acquire("session:1");
   EXPECT_TRUE(device_.Seat().IsBound("session:1"));
   FakePairTransport transport;
-  (void)device_.BuildDoorway(transport, MonotonicClock::Process());
+  (void)device_.BuildDoorway(transport);
   SimRelayClient client(net_, relays_, "A");
   device_.SetRelay(PortsOnto(client));
   const std::shared_ptr<const LiveRelayView> view = device_.Relay();

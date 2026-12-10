@@ -532,9 +532,8 @@ TEST_F(CallUiBackendStackTest, InviteAcceptLeaveThroughBackend) {
       << "posted, not applied: the snapshot changes only after the owner's step";
 
   DrainUntil([&]() {
-    return ui_->Phase() == CallPhase::JoinedLocal || ui_->Phase() == CallPhase::MediaPending ||
-           ui_->Phase() == CallPhase::MediaConnecting || ui_->Phase() == CallPhase::InCall ||
-           ui_->Phase() == CallPhase::ConnectFailed;
+    return ui_->Phase() == CallPhase::JoinedLocal || ui_->Phase() == CallPhase::MediaConnecting ||
+           ui_->Phase() == CallPhase::InCall || ui_->Phase() == CallPhase::ConnectFailed;
   });
   EXPECT_NE(ui_->Phase(), CallPhase::Accepting) << ui_->LastError();
   EXPECT_NE(ui_->Phase(), CallPhase::Ringing) << ui_->LastError();

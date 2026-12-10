@@ -106,15 +106,13 @@ public:
   Roe<void> ResumeMeshMediaFromInbound(const std::string& call_id);
   /**
    * Retry / resume restart a call whose planner went Idle on failure: arm it again (Schedule →
-   * Arming, key already held → Connecting) so the restarted connect's ConnectSucceeded lands.
+   * Arming → Connecting) so the restarted connect's ConnectSucceeded lands.
    */
   void ArmPlannerForRestart(const std::string& call_id, const std::string& peer_identity, bool offerer);
 
   void ScheduleStartMediaAsOfferer(const std::string& call_id, const std::string& peer_identity);
   void ScheduleStartMediaAsAnswerer(const std::string& call_id, const std::string& peer_identity);
 
-  /** Answerer media waits for CallMediaKey (V015 epoch-1-on-accept); kick Start when key lands. */
-  void OnMediaKeyReady(const std::string& call_id);
   /** The doorway accepted an inbound bundle for `hello.call_id`: bind its peer, return its callbacks (calls owner). */
   LivePairCallbacks AcceptInbound(const LiveInboundHello& hello);
 
@@ -124,18 +122,9 @@ public:
   /** A call with no media yet is a connect timeout after this: the answerer waits for the offerer's dial and its
    *  retries (about 60 s, H013's hold) — the chrome stays aligned with it. */
   static constexpr int64_t kMeshConnectTimeoutMs = 75000;
-  /** The deferred answerer polls its inbox for the media key this many rounds (V015: the key rides the accept). */
-  static constexpr int kMediaKeyInboxPollRounds = 90;
-  /** One round of that poll: 90 rounds ≈ 90 s, a slow inbox and the offerer's resend window. */
-  static constexpr std::chrono::milliseconds kMediaKeyPollRound{1000};
   /** A circuit reservation (StartReserve's 15 s lease) is renewed this often, so one lease overlaps the next. */
   static constexpr int kReserveRenewIntervalMs = 10000;
 
-  /**
-   * Test seam: answerer deferred-key inbox poll rounds (production default 90 ≈ 90s).
-   * Set 0 so KeyTimeout → ConnectFailed is reachable without a long sleep.
-   */
-  void SetMediaKeyInboxPollRoundsForTest(int rounds);
   /** Shrink the peer-reach direct-dial budget for gtests (0 = production default). */
   void SetDialWaitBudgetMsForTest(int budget_ms);
   /** Tests: the answerer's wait for the caller's circuit (kCallAnswererAwaitHoldMs). */
@@ -257,14 +246,9 @@ public:
 
 private:
   Roe<void> BeginSession(const std::string& call_id, const std::string& peer_identity, bool offerer);
-  // Start steps (each runs as its own event; the key poll is a delayed event per round).
+  // Start steps (each runs as its own event).
   void RunOffererStart(const std::string& call_id, const std::string& peer_identity);
   void RunAnswererStart(const std::string& call_id, const std::string& peer_identity);
-  void DeferAnswererUntilMediaKey(const std::string& call_id, const std::string& peer_identity,
-                                  const std::string& reason);
-  void OnKeyPollDue(const live_pair_path_event::KeyPollDue& due);
-  void OnDeferredMediaKeyTimeout(const std::string& call_id);
-  void StartDeferredAnswerer(const std::string& call_id);
   // BeginSession steps.
   void ResetDirectSessionState(const std::string& call_id, const std::string& peer_identity, bool offerer);
   /** Stop the prior engine session / connect; true when an inbound direct stream is kept. */
@@ -414,12 +398,10 @@ private:
   mesh::PeerReachCoordinator reach_;
   /**
    * The call's pair path (live's LivePairPath, held by the call's live session since S5c, which this path opens on its
-   * transport and reach; the pair leg, the pair path manager of live-sessions S4c and the key wait of S5, folded in
-   * S5b): connect attempts (reach + bundle open, watchdog, retry), the answerer's wait for the
-   * call's key (a look every kMediaKeyPollRound, kMediaKeyInboxPollRounds looks, V015), the upgrade's and the
-   * standby's schedules, the re-anchor's, the TX-only escalation's once — each asking the policy (calls' unless set).
-   * It owns no call state: this path acts on what it reports (the reach, the migration, the standby's add; the key
-   * store it reads and what each key look means).
+   * transport and reach; the pair leg and the pair path manager of live-sessions S4c, folded in S5b): connect
+   * attempts (reach + bundle open, watchdog, retry), the upgrade's and the standby's schedules, the re-anchor's, the
+   * TX-only escalation's once — each asking the policy (calls' unless set). It owns no call state: this path acts on
+   * what it reports (the reach, the migration, the standby's add).
    */
   LivePairPath& pair_;
   /** Link kind the last successful reach settled on (calls owner). */

@@ -7,7 +7,6 @@ call.error.hop_unreachable_guest
 call.error.hop_unreachable_owner
 call.error.local_media_relay_unavailable
 call.error.media_failed
-call.error.media_key_timeout
 call.error.media_unavailable
 call.error.migrate_timeout
 call.error.no_media_relay_hop

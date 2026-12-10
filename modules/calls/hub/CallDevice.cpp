@@ -93,14 +93,6 @@ CallDevice::CallDevice(const IThreadCatalog& threads, IThreadTranscript& transcr
       workflow_(threads, sessions, reads, hop_service_, key_exchange_, billing_, live_calls_, call_media_),
       peer_accounts_(contacts) {
   redirectLogger("CallDevice");
-  key_exchange_.SetOnKeyReady([this](const std::string& call_id) {
-    if (LiveDoorway* doorway = device_.Doorway()) {
-      doorway->NotifyKeyAvailable(); // wake inbound hellos waiting for a key
-    }
-    if (CallMedia* call = call_media_.Find(call_id)) {
-      call->OnMediaKeyReady();
-    }
-  });
   live_policy_.SetRanking(&hop_service_.Ranking());
   BindSeat();
   call_media_.BindHopPathFactory([this](const std::string& call_id, const uint64_t serial, LiveSession& session,
@@ -482,16 +474,10 @@ void CallDevice::OnDirectReport(const DirectReport& report) {
           RestartMedia(r.call_id, true);
         } else if constexpr (std::is_same_v<R, direct_report::MediaAttempted>) {
           live_calls_.NoteMediaAttempted(r.call_id);
-        } else if constexpr (std::is_same_v<R, direct_report::MediaDeferred>) {
-          live_calls_.NoteMediaDeferred(r.call_id);
-        } else if constexpr (std::is_same_v<R, direct_report::MediaKeyReady>) {
-          OnAnswererKeyReady(r.call_id, r.peer_identity);
         } else if constexpr (std::is_same_v<R, direct_report::Changed>) {
           NotifyRingChanged();
         } else if constexpr (std::is_same_v<R, direct_report::MediaError>) {
           SetLastMediaError({r.kind, r.message, {}, r.user});
-        } else if constexpr (std::is_same_v<R, direct_report::MediaKeyResendWanted>) {
-          ResendMediaKey(r.call_id, r.peer_identity);
         } else if constexpr (std::is_same_v<R, direct_report::InboxSyncWanted>) {
           RequestInboxSync();
         } else if constexpr (std::is_same_v<R, direct_report::InboundHello>) {
@@ -501,16 +487,6 @@ void CallDevice::OnDirectReport(const DirectReport& report) {
         }
       },
       report);
-}
-
-void CallDevice::OnAnswererKeyReady(const std::string& call_id, const std::string& peer_identity) {
-  live_calls_.NoteMediaKeyReady(call_id);
-  if (peer_identity.empty()) {
-    return;
-  }
-  // The deferred answerer goes ahead on the 1:1 path: arm it there, then start it (calls down).
-  live_calls_.RequestDirectArming(call_id);
-  ScheduleStartDirectMedia(call_id, peer_identity, /*offerer=*/false);
 }
 
 void CallDevice::SetInitiationBillingStore(IInitiationBillingBook* store) {
@@ -665,12 +641,12 @@ void CallDevice::PrepareDirectPathForStop(const int wait_ms) {
   call_media_.BindDirectPathFactory({}); // no new path while the mesh stops
   call_media_.ForEachDirectPath([wait_ms](CallDirectPath& path) { path.PrepareForTeardown(wait_ms); });
   if (LiveDoorway* doorway = device_.Doorway()) {
-    doorway->Shutdown(); // waiting hellos released, the handler dropped: late streams reach nothing
+    doorway->Shutdown(); // the handler dropped: late streams reach nothing
   }
 }
 
 void CallDevice::BuildDoorway(ILiveTransport& transport) {
-  LiveDoorway& doorway = device_.BuildDoorway(transport, MonotonicClock::Process());
+  LiveDoorway& doorway = device_.BuildDoorway(transport);
   const uint64_t generation = ++doorway_generation_;
   doorway.SetOutbox(outbox_.For<DoorwayEvent>([generation](DoorwayEvent event) {
     return SessionEvent{session_event::ForDoorway{generation, std::move(event)}};
@@ -693,8 +669,6 @@ LiveInboundPorts CallDevice::MakeDoorwayPorts() {
     }
     return std::nullopt;
   };
-  // Offerer often dials before the relay delivers CallMediaKey — keep inbox sync running.
-  ports.request_key = [this](const std::string& /*call_id*/) { RequestInboxSync(); };
   ports.on_accepted = [this](const LiveInboundHello& hello) {
     // The call's own media takes it (its 1:1 path built now when it has none yet).
     CallMedia* call = call_media_.Media(hello.session_id);
@@ -1055,17 +1029,6 @@ Roe<std::optional<std::string>> CallDevice::RelayIdentityForMeshPeerId(const std
     }
   }
   return peer_accounts_.AccountForPeerId(peer_id, participants);
-}
-
-void CallDevice::ResendMediaKey(const std::string& call_id, const std::string& peer_identity) {
-  if (call_id.empty() || peer_identity.empty()) {
-    return;
-  }
-  auto session = sessions_.LoadSession(call_id);
-  if (!session || !session->has_value() || (*session)->state == CallSessionState::Ended) {
-    return;
-  }
-  (void)key_exchange_.SendCurrent(call_id, peer_identity);
 }
 
 void CallDevice::ApplyInboundHello(const std::string& call_id, const std::string& identity,

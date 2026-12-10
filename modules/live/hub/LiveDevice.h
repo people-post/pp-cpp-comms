@@ -1,6 +1,5 @@
 #pragma once
 
-#include "amp/L1/Clock.h"
 #include "live/types/ILiveTransport.h"
 #include "live/hub/LiveDoorway.h"
 #include "live/hub/LiveSendPort.h"
@@ -24,7 +23,7 @@ struct LiveRelayView {
 /**
  * This device's side of every live session (live-sessions S3, DESIGN § Components; LS006): what is one per device
  * and never a "current session" — the media seat (`LiveMediaClaim`: one session has the media, V036 / V055 3), the
- * pair doorway (`LiveDoorway`: an inbound pair hello parked until its key, handed to the session it names), and
+ * pair doorway (`LiveDoorway`: an inbound pair hello answered at once, handed to the session it names), and
  * the mesh's one relay client (L013) as a published view with its send port. The app's session (`ProductStack`)
  * builds it and lends it to the products' runners (calls today, broadcast in S6); a product's stack built without one
  * (tests, probes) builds its own.
@@ -44,10 +43,10 @@ public:
 
   // --- The pair doorway -------------------------------------------------------------------------
   /**
-   * A doorway on `transport` (the pair transport now), replacing the one before; `clock` times a parked hello's key
-   * wait. The product sets its outbox and ports.
+   * A doorway on `transport` (the pair transport now), replacing the one before. The product sets its outbox and
+   * ports.
    */
-  LiveDoorway& BuildDoorway(ILiveTransport& transport, const pp::adp::Clock& clock);
+  LiveDoorway& BuildDoorway(ILiveTransport& transport);
   /** The doorway now (null: none, the pair transport is gone). */
   LiveDoorway* Doorway() const { return doorway_.get(); }
   /** The pair transport goes: its doorway goes with it. */

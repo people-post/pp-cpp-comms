@@ -178,9 +178,6 @@ CallPhase LiveCall::Phase() const {
   if (state_ == LiveCallState::Calling) {
     return CallPhase::OutboundCalling; // nobody answered yet
   }
-  if (progress_.key_pending) {
-    return CallPhase::MediaPending;
-  }
   if (IsConnectingStatus(progress_.status) || origin_ == LiveCallOrigin::Placed) {
     return CallPhase::MediaConnecting;
   }
@@ -367,13 +364,11 @@ void LiveCalls::SetStatus(LiveCall& call, const CallMediaStatus next, const char
   }
   if (IsLiveStatus(next)) {
     progress.reached_live = true;
-    progress.key_pending = false;
     if (progress.live_since_ms == 0) {
       progress.live_since_ms = util::MonotonicNowMs();
     }
   } else if (next == CallMediaStatus::Failed) {
     progress.reached_live = false;
-    progress.key_pending = false;
   }
   LiveCallLog().info << "status=" << CallMediaStatusName(prev) << "->" << CallMediaStatusName(next)
                      << " phase=" << CallPhaseName(prev_phase) << "->" << CallPhaseName(call.Phase())
@@ -417,39 +412,6 @@ void LiveCalls::NoteOutboundStarted(const std::string& call_id) {
   if (status == CallMediaStatus::None || status == CallMediaStatus::Deciding || status == CallMediaStatus::Failed) {
     SetStatus(*call, CallMediaStatus::Deciding, "OutboundStarted");
   }
-}
-
-void LiveCalls::NoteMediaDeferred(const std::string& call_id) {
-  LiveCall* call = Resolve(call_id);
-  if (!call) {
-    return;
-  }
-  const CallPhase phase = call->Phase();
-  if (phase == CallPhase::Accepting || phase == CallPhase::JoinedLocal || phase == CallPhase::OutboundCalling ||
-      phase == CallPhase::MediaConnecting) {
-    call->progress_.key_pending = true;
-    LiveCallLog().info << "media waits for the key call_id=" << call->call_id_;
-    Changed();
-  }
-}
-
-void LiveCalls::NoteMediaKeyReady(const std::string& call_id) {
-  LiveCall* call = Resolve(call_id);
-  if (!call) {
-    return;
-  }
-  const CallPhase phase = call->Phase();
-  if (phase != CallPhase::MediaPending && phase != CallPhase::JoinedLocal && phase != CallPhase::Accepting) {
-    return;
-  }
-  call->progress_.key_pending = false;
-  const CallMediaStatus status = call->progress_.status;
-  if (status == CallMediaStatus::None || status == CallMediaStatus::Deciding) {
-    // Key ready without an explicit path yet: prefer Direct until a SoftMigrate.
-    SetStatus(*call, CallMediaStatus::DirectConnecting, "MediaKeyReady");
-    return;
-  }
-  Changed();
 }
 
 void LiveCalls::NoteMediaConnected(const std::string& call_id) {

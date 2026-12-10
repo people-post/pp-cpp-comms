@@ -348,7 +348,7 @@ protected:
     OnCallsOwner([&] { return csm_->Apply(CallLifecycleEvent::InviteSeen, call_id); });
     OnCallsOwner([&] { return csm_->Apply(CallLifecycleEvent::AcceptClicked, call_id); });
     DrainUntil([&]() {
-      return device_->Live().Phase() == CallPhase::JoinedLocal || device_->Live().Phase() == CallPhase::MediaPending ||
+      return device_->Live().Phase() == CallPhase::JoinedLocal ||
              device_->Live().Phase() == CallPhase::MediaConnecting || device_->Live().Phase() == CallPhase::InCall ||
              media_->IsActive();
     });
@@ -820,9 +820,8 @@ TEST_F(CallSessionInboundComposeTest, InviteAcceptLeaveProductCompose) {
   EXPECT_NE(device_->Live().Phase(), CallPhase::Idle);
 
   DrainUntil([&]() {
-    return device_->Live().Phase() == CallPhase::JoinedLocal || device_->Live().Phase() == CallPhase::MediaPending ||
-           device_->Live().Phase() == CallPhase::MediaConnecting || device_->Live().Phase() == CallPhase::InCall ||
-           media_->IsActive();
+    return device_->Live().Phase() == CallPhase::JoinedLocal || device_->Live().Phase() == CallPhase::MediaConnecting ||
+           device_->Live().Phase() == CallPhase::InCall || media_->IsActive();
   });
 
   EXPECT_NE(device_->Live().Phase(), CallPhase::Accepting) << device_->LastError();
@@ -1394,7 +1393,9 @@ TEST_F(CallSessionInboundComposeTest, VoiceAnswerNarrowingFollowsTheCallOrigin) 
   EXPECT_FALSE(**direct_allowed) << "a direct call narrows even with a guest already invited";
 }
 
-TEST_F(CallSessionInboundComposeTest, InboundMediaKeyIsTakenAndKicksAnswerer) {
+TEST_F(CallSessionInboundComposeTest, AKeylessInviteCannotConnect) {
+  // LS009 change 2: the key rides the invite. An invite without one (an older app whose key store failed) has none
+  // coming: answering it fails the connect at once, and a key sent later as CallMediaKey starts nothing.
   const std::string call_id = "call:media-key";
   auto msg = MakeInviteMessage(call_id);
   ASSERT_TRUE(msg);
@@ -1402,38 +1403,25 @@ TEST_F(CallSessionInboundComposeTest, InboundMediaKeyIsTakenAndKicksAnswerer) {
 
   OnCallsOwner([&] { return csm_->Apply(CallLifecycleEvent::InviteSeen, call_id); });
   OnCallsOwner([&] { return csm_->Apply(CallLifecycleEvent::AcceptClicked, call_id); });
-  DrainUntil([&]() {
-    return device_->Live().Phase() == CallPhase::JoinedLocal || device_->Live().Phase() == CallPhase::MediaPending ||
-           device_->Live().Phase() == CallPhase::MediaConnecting || media_->IsActive();
-  });
-  // Accept without pre-seeded key → MediaPending / KeyWait.
+  DrainUntil([&]() { return device_->Live().Phase() == CallPhase::ConnectFailed; });
+  EXPECT_EQ(device_->Live().Phase(), CallPhase::ConnectFailed);
   EXPECT_TRUE(device_->Live().MediaAttempted(call_id));
-  if (media_->IsActive()) {
-    // Rare: key race; still exercise the inbound key below.
-  } else {
-    EXPECT_TRUE(device_->Live().Phase() == CallPhase::MediaPending ||
-                device_->Live().Phase() == CallPhase::JoinedLocal ||
-                device_->Live().Phase() == CallPhase::MediaConnecting);
-  }
+  EXPECT_FALSE(media_->IsActive());
 
-  const ByteVector media_key = TestMediaKey();
   CallMediaKeyDetail key_detail;
   key_detail.call_id = call_id;
   key_detail.media_epoch = 1;
   key_detail.media_key_id = "mk:1";
-  key_detail.media_key_b64 = Base64Encode(media_key);
+  key_detail.media_key_b64 = Base64Encode(TestMediaKey());
   auto key_json = CallControlCodec::EncodeMediaKey(key_detail);
   ASSERT_TRUE(key_json);
   auto key_msg = CallControlCodec::BuildSystemMessage("thread:inbox", CallControlType::CallMediaKey, "Media key",
                                                       *key_json, "account:peer");
   ASSERT_TRUE(key_msg);
   ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*key_msg, "account:peer"); }));
-
-  DrainUntil([&]() { return media_->IsActive(); });
-  EXPECT_TRUE(media_->IsActive());
-  auto stored = keys_->LoadEpochKey(call_id, 1);
-  ASSERT_TRUE(stored && stored->has_value());
-  EXPECT_EQ(**stored, media_key);
+  DrainUntil([&]() { return media_->IsActive(); }, 500);
+  EXPECT_FALSE(media_->IsActive()) << "a late key starts nothing";
+  EXPECT_EQ(device_->Live().Phase(), CallPhase::ConnectFailed);
 
   OnCallsOwner([&] { return csm_->Apply(CallLifecycleEvent::LeaveClicked, call_id); });
   DrainUntil([&]() {
@@ -2359,6 +2347,32 @@ TEST_F(CallGuestComposeTest, AMembersDeviceWithoutTheRosterYetAddsPeopleAGuestsD
   auto refused = OnCallsOwner([&] { return csm_->InviteParticipant(call_id, "account:ivy"); });
   ASSERT_FALSE(refused) << "guests do not bring guests";
   EXPECT_EQ(refused.error().message, "Guests can't add people to this call");
+}
+
+// LS009 change 2: the call's key rides every invite, the invitee's only way to it. A device that no longer holds the
+// call's key sends no invite (its invitee could not connect).
+TEST_F(CallGuestComposeTest, EveryInviteCarriesTheCallsKeyAndNoneGoesWithout) {
+  const std::string call_id = "call:invite-key";
+  SeedGroupCallWithGuest(call_id);
+
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->InviteParticipant(call_id, "account:hal"); }));
+  auto invite = CallControlCodec::DecodeInvite(TryParseObject(last_sent_payload_)->getString("detail").value_or(""));
+  ASSERT_TRUE(invite);
+  EXPECT_EQ(invite->media_epoch, 1u);
+  EXPECT_EQ(invite->media_key_id, "mk:1");
+  EXPECT_EQ(invite->media_key_b64, Base64Encode(TestMediaKey()));
+
+  auto session = sessions_->LoadSession(call_id);
+  ASSERT_TRUE(session && session->has_value());
+  CallSession rotated = **session;
+  rotated.media_epoch = 2; // a key this device never stored
+  rotated.media_key_id = "mk:2";
+  ASSERT_TRUE(sessions_->UpsertSession(rotated));
+  last_sent_payload_.clear();
+  auto refused = OnCallsOwner([&] { return csm_->InviteParticipant(call_id, "account:ivy"); });
+  ASSERT_FALSE(refused);
+  EXPECT_NE(refused.error().message.find("No media key"), std::string::npos) << refused.error().message;
+  EXPECT_TRUE(last_sent_payload_.empty()) << "no invite without the key";
 }
 
 // V062 2: a roster naming a guest is taken only from a bringer the group's preset lets bring one.

@@ -40,7 +40,6 @@ inline std::optional<CallMediaStatus> MediaStatusForDirectProgress(const LivePai
   switch (phase) {
     case LivePairPlannerPhase::Arming:
     case LivePairPlannerPhase::Connecting:
-    case LivePairPlannerPhase::KeyWait:
       return CallMediaStatus::DirectConnecting;
     case LivePairPlannerPhase::DegradedTxOnly:
       return CallMediaStatus::DegradedTxOnly;
@@ -67,11 +66,10 @@ inline bool SoftMigrateMayArm(const CallMediaStatus status) {
 
 /**
  * The 1:1 planner asks to arm while the Status does not allow the direct path yet: honoured only in
- * the phases where a call is being set up (accept / joined / key or media pending).
+ * the phases where a call is being set up (accept / joined / media connecting).
  */
 inline bool ShouldHonorDirectArmingRequest(const CallPhase phase) {
-  return phase == CallPhase::Accepting || phase == CallPhase::JoinedLocal || phase == CallPhase::MediaPending ||
-         phase == CallPhase::MediaConnecting;
+  return phase == CallPhase::Accepting || phase == CallPhase::JoinedLocal || phase == CallPhase::MediaConnecting;
 }
 
 } // namespace pp::calls

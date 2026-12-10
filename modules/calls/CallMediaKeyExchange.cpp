@@ -104,10 +104,6 @@ bool CallMediaKeyExchange::TakeKey(const std::string& call_id, const uint32_t ep
     return false;
   }
   log().info << what << " media key stored call_id=" << call_id << " epoch=" << epoch << " key_id=" << key_id;
-  // Mesh answerer Start waits for the epoch key (V015): kick the deferred start.
-  if (on_key_ready_) {
-    on_key_ready_(call_id);
-  }
   return true;
 }
 

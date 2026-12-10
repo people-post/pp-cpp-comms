@@ -8,7 +8,6 @@
 +12000 A dial peerB timed out
 +12080 A hello call:sim-pair to B direct
 +12080 A reached B direct
-+12080 A report key-resend-wanted
 +12100 B connected
 +12100 B hello-in call:sim-pair from A
 +12100 B pair live call:sim-pair direct

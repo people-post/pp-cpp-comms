@@ -96,9 +96,6 @@ TEST(LiveTimingPinsTest, TheConstantsTheTracesDependOn) {
   EXPECT_EQ(CallDirectPath::kInboundRecoveryGrace.count(), 3'000);
   EXPECT_EQ(CallDirectPath::kMeshConnectTimeoutMs, 75'000);
   EXPECT_EQ(kCallAnswererAwaitHoldMs, 60'000);
-  // V015: the deferred answerer polls for the media key 90 rounds of 1 s.
-  EXPECT_EQ(CallDirectPath::kMediaKeyInboxPollRounds, 90);
-  EXPECT_EQ(CallDirectPath::kMediaKeyPollRound.count(), 1'000);
 }
 
 // The values above are the ones the logic reads: stepped at the pinned times, it turns exactly there.

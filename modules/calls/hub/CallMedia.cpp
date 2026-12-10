@@ -207,12 +207,6 @@ Roe<void> CallMedia::ResumeFromInbound() {
   return direct ? direct->ResumeMeshMediaFromInbound(call_id_) : Roe<void>(Error("direct media path unavailable"));
 }
 
-void CallMedia::OnMediaKeyReady() {
-  if (direct_) {
-    direct_->OnMediaKeyReady(call_id_);
-  }
-}
-
 void CallMedia::OnMediaKeyInstalled(const CallMediaKeyOrigin origin) {
   if (hop_) {
     hop_->OnMediaKeyInstalled(call_id_, origin);
