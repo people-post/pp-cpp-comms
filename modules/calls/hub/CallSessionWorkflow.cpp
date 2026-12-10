@@ -428,14 +428,15 @@ Roe<CallInviteDetail> CallSessionWorkflow::BuildInvite(const CallSession& sessio
   if (host_.reach.prefetch_reach) {
     host_.reach.prefetch_reach(invitee_identity);
   }
-  // Embed epoch key in invite — separate CallMediaKey inbox rows are often ingested without
-  // call-control side effects (BenignDuplicate / classifier), so Accept never sees the key.
-  invite.media_epoch = session.media_epoch;
-  invite.media_key_id = session.media_key_id;
-  if (auto key = key_exchange_.Current(call_id); key) {
-    // The key itself: the invite's lane copy is sealed for one device of the invitee's (M024).
-    invite.media_key_b64 = Base64Encode(key->key);
+  // The call's key rides the invite, always (LS009 change 2): an invitee has no other way to it, so no key, no invite.
+  // The key itself: the invite's lane copy is sealed for one device of the invitee's (M024).
+  auto key = key_exchange_.Current(call_id);
+  if (!key) {
+    return Error("No media key for the call: " + key.error().message);
   }
+  invite.media_epoch = key->epoch;
+  invite.media_key_id = key->key_id;
+  invite.media_key_b64 = Base64Encode(key->key);
   if (host_.reach.local_listen_multiaddrs && MayLearnOurAddress(invitee_identity)) {
     FillCallListenFields(host_.reach.local_listen_multiaddrs(), invite.libp2p_peer_id, invite.listen_multiaddrs);
   }

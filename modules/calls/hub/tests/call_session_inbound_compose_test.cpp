@@ -2349,6 +2349,32 @@ TEST_F(CallGuestComposeTest, AMembersDeviceWithoutTheRosterYetAddsPeopleAGuestsD
   EXPECT_EQ(refused.error().message, "Guests can't add people to this call");
 }
 
+// LS009 change 2: the call's key rides every invite, the invitee's only way to it. A device that no longer holds the
+// call's key sends no invite (its invitee could not connect).
+TEST_F(CallGuestComposeTest, EveryInviteCarriesTheCallsKeyAndNoneGoesWithout) {
+  const std::string call_id = "call:invite-key";
+  SeedGroupCallWithGuest(call_id);
+
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->InviteParticipant(call_id, "account:hal"); }));
+  auto invite = CallControlCodec::DecodeInvite(TryParseObject(last_sent_payload_)->getString("detail").value_or(""));
+  ASSERT_TRUE(invite);
+  EXPECT_EQ(invite->media_epoch, 1u);
+  EXPECT_EQ(invite->media_key_id, "mk:1");
+  EXPECT_EQ(invite->media_key_b64, Base64Encode(TestMediaKey()));
+
+  auto session = sessions_->LoadSession(call_id);
+  ASSERT_TRUE(session && session->has_value());
+  CallSession rotated = **session;
+  rotated.media_epoch = 2; // a key this device never stored
+  rotated.media_key_id = "mk:2";
+  ASSERT_TRUE(sessions_->UpsertSession(rotated));
+  last_sent_payload_.clear();
+  auto refused = OnCallsOwner([&] { return csm_->InviteParticipant(call_id, "account:ivy"); });
+  ASSERT_FALSE(refused);
+  EXPECT_NE(refused.error().message.find("No media key"), std::string::npos) << refused.error().message;
+  EXPECT_TRUE(last_sent_payload_.empty()) << "no invite without the key";
+}
+
 // V062 2: a roster naming a guest is taken only from a bringer the group's preset lets bring one.
 TEST_F(CallGuestComposeTest, ARosterGuestFromABringerNotAllowedIsDropped) {
   const std::string call_id = "call:guest-roster";
