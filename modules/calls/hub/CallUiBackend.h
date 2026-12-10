@@ -163,6 +163,8 @@ public:
     return !call_id.empty() && state->active_call_id == call_id ? state->live_since_ms : 0;
   }
   CallMediaStatus MediaStatus() const { return State()->media_status; }
+  /** What a connecting call does on the relay's side (the screen's words: waiting for its relay, a move, an attach). */
+  LiveSessionPath::Take MediaTake() const { return State()->media_take; }
   CallMediaPath MediaPath() const { return State()->media_path; }
   std::string LastError() const { return State()->last_error; }
   std::string LastErrorKey() const { return State()->last_error_key; }
