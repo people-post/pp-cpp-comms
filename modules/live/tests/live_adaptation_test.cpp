@@ -1,4 +1,5 @@
 #include "live/LiveAdaptation.h"
+#include "live/types/LiveHealth.h"
 
 #include <gtest/gtest.h>
 #include "live/types/Names.h"
@@ -146,4 +147,30 @@ TEST(LiveAdaptationTest, PressureLowersAudioBps) {
 }
 
 } // namespace
+// pp-specs traffic-classes TC006: the uplink's pressure comes from the transport's congestion controller (queueing
+// delay, loss on the link), and its limit caps the quote's allowance.
+TEST(LiveAdaptationTest, PressureAndAllowanceComeFromThePath) {
+  EXPECT_DOUBLE_EQ(LiveAdaptation::PressureFromPath(-1, 0), 0.0) << "not known yet";
+  EXPECT_DOUBLE_EQ(LiveAdaptation::PressureFromPath(0, 0), 0.0);
+  EXPECT_LT(LiveAdaptation::PressureFromPath(15, 0), kLivePressureGood) << "the controller's clear line";
+  EXPECT_NEAR(LiveAdaptation::PressureFromPath(50, 0), kLivePressureFair, 0.01) << "its congested line";
+  EXPECT_GE(LiveAdaptation::PressureFromPath(95, 0), kLivePressurePoor);
+  EXPECT_DOUBLE_EQ(LiveAdaptation::PressureFromPath(10'000, 0), 1.0);
+  EXPECT_GE(LiveAdaptation::PressureFromPath(0, 100), 1.0) << "10 % loss";
+  EXPECT_NEAR(LiveAdaptation::PressureFromPath(0, 50), 0.5, 0.01);
+
+  EXPECT_EQ(LiveAdaptation::UpBpsWithin(500'000, 0), 500'000) << "no limit: the quote's";
+  EXPECT_EQ(LiveAdaptation::UpBpsWithin(500'000, 20'000), 160'000) << "the path's limit, lower";
+  EXPECT_EQ(LiveAdaptation::UpBpsWithin(100'000, 20'000), 100'000) << "the quote's, lower";
+  EXPECT_EQ(LiveAdaptation::UpBpsWithin(0, 20'000), 160'000) << "no quote: the path's";
+  // A congested path turns video off as a poor one did (the decision is the same; its input is the uplink's now).
+  LiveAdaptationInput in;
+  in.camera_user_wants = true;
+  in.per_user_up_bps = LiveAdaptation::UpBpsWithin(1'000'000, 200'000);
+  in.path_pressure = LiveAdaptation::PressureFromPath(120, 0);
+  EXPECT_FALSE(LiveAdaptation::Evaluate(in).video_fits);
+  in.path_pressure = LiveAdaptation::PressureFromPath(10, 0);
+  EXPECT_TRUE(LiveAdaptation::Evaluate(in).video_fits);
+}
+
 } // namespace pp::live

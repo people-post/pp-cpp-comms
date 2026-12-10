@@ -93,6 +93,16 @@ public:
   /** Map path_pressure 0..1 → Opus target within [kMinAudioBps, comfort]. */
   static int64_t AudioBpsForPressure(double path_pressure, int64_t comfort_bps = kComfortAudioBps);
 
+  /**
+   * The pressure on this end's uplink to the path (pp-specs traffic-classes TC006: one controller per bitrate — the
+   * transport's congestion controller, not the jitter buffer of what comes in): from its queueing delay (ms over the
+   * path's base; < 0: not known) and loss (‰). Fair (0.4) at the controller's 50 ms, poor (0.75) near 95 ms; 10 %
+   * loss is poor and more.
+   */
+  static double PressureFromPath(int64_t queue_delay_ms, uint32_t loss_permille);
+  /** The uplink allowance: the quote's, or the path's limit (bits per second) when that is lower; 0 for either: none. */
+  static int64_t UpBpsWithin(int64_t quoted_up_bps, uint64_t path_bytes_per_s);
+
   /** The channel_type mapping for the SFU path. */
   static const char* ChannelTypeName(LiveMediaRole role);
 };
