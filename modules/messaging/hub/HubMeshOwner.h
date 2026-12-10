@@ -1,5 +1,6 @@
 #pragma once
 
+#include "amp/L3/TrafficClass.h"
 #include "mesh/connectivity/MeshConnectivity.h"
 #include "mesh/host/MeshHost.h"
 #include "mesh/reachability/Reachability.h"
@@ -45,6 +46,15 @@ public:
    * (#816). 0 while no mesh runs.
    */
   virtual size_t LinkCount() const = 0;
+  /**
+   * What a transfer outside the transport of class `cls` may take now (Amp's TransferBudget; pp-specs traffic-classes
+   * TC010): automatic downloads wait while it says paused (a call or a live session is on). Never takes the io lock.
+   * The default knows no budget: nothing is ever paused.
+   */
+  virtual pp::amp::TrafficBudget TransferBudget(pp::amp::TrafficClass cls) const {
+    (void)cls;
+    return {};
+  }
   /**
    * The app's callback when reachability was measured again, or a Node's outbound-only state lasted (the banner).
    * Set and cleared on the UI thread; nullptr clears it. Run on the UI thread or the coordinator's tick; once a clear

@@ -771,7 +771,9 @@ void AttachmentFetchWorkflow::DrainQueue() {
     std::optional<Job> candidate;
     bool candidate_rejudged = false;
     bool awaits_cancelled_end = false;
+    bool held_for_tier_one = false;
     std::vector<Job> held_back;
+    const bool hold_background = BackgroundHeld(); // asked outside the lock: it reads the node's counts
     {
       std::lock_guard lock(mutex_);
       drain_posted_epoch_.reset(); // this step runs
@@ -825,8 +827,11 @@ void AttachmentFetchWorkflow::DrainQueue() {
         // A job not charged yet needs its sender's limits when it starts (a tapped one never does): skipped while they
         // are spent this pass. A file whose cancelled transfer has not ended waits for that end (which kicks the drain),
         // or for its bound (the budget wake comes back for it).
-        const bool skipped =
-            (tier != 1 && !it->charged && over_budget_senders.contains(it->sender)) || winding_down(*it);
+        // One nobody tapped waits while a call or a live session is on (TC010); the budget wake looks again.
+        const bool held_for_call = tier != 1 && hold_background;
+        held_for_tier_one = held_for_tier_one || held_for_call;
+        const bool skipped = held_for_call || (tier != 1 && !it->charged && over_budget_senders.contains(it->sender)) ||
+                             winding_down(*it);
         if (!skipped && !first_of_tier[tier]) {
           first_of_tier[tier] = static_cast<size_t>(it - queue_.begin());
         }
@@ -855,7 +860,7 @@ void AttachmentFetchWorkflow::DrainQueue() {
       NotifyChanged();
     }
     if (!candidate) {
-      if (!over_budget_senders.empty() || awaits_cancelled_end) {
+      if (!over_budget_senders.empty() || awaits_cancelled_end || held_for_tier_one) {
         ScheduleBudgetWake();
       }
       return;
@@ -978,6 +983,8 @@ void AttachmentFetchWorkflow::DrainQueue() {
         bool start = true;
         bool cancelled = false;
         bool requeued = false;
+        bool held_for_call = false;
+        const bool hold_background = BackgroundHeld();
         {
           std::lock_guard lock(mutex_);
           const std::string key = JobKey(job);
@@ -993,6 +1000,16 @@ void AttachmentFetchWorkflow::DrainQueue() {
               IndexQueuedLocked(job);
               requeued = true;
             }
+          } else if (!cancelled && hold_background && !forced_.contains(key)) {
+            // A call or a live session began while it waited behind another large file (TC010): it goes back to the
+            // queue, still charged, and starts once the call is over; a running one would have finished.
+            start = false;
+            active_.erase(key);
+            progress_.erase(key);
+            queue_.insert(queue_.begin(), job);
+            IndexQueuedLocked(job);
+            requeued = true;
+            held_for_call = true;
           } else if (!cancelled && RejudgeLocked(job)) {
             const AutoVerdict verdict = AutoVerdictLocked(job.fields);
             if (verdict != AutoVerdict::Yes && verdict != AutoVerdict::YesOnThisNetwork) {
@@ -1011,6 +1028,9 @@ void AttachmentFetchWorkflow::DrainQueue() {
             RefundBudget(job);
           }
           NotifyChanged();
+          if (held_for_call) {
+            KickDrain(); // the drain holds it with the others and sets the wake that looks again
+          }
           return;
         }
         RunJobAsync(std::move(job), []() {});
@@ -1025,6 +1045,20 @@ void AttachmentFetchWorkflow::DrainQueue() {
     });
     return;
   }
+}
+
+void AttachmentFetchWorkflow::SetBackgroundHold(std::function<bool()> held) {
+  std::lock_guard lock(mutex_);
+  background_hold_ = std::move(held);
+}
+
+bool AttachmentFetchWorkflow::BackgroundHeld() const {
+  std::function<bool()> held;
+  {
+    std::lock_guard lock(mutex_);
+    held = background_hold_;
+  }
+  return held && held();
 }
 
 void AttachmentFetchWorkflow::ContinueDrainOnWorker() {
