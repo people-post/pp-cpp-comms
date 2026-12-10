@@ -642,6 +642,74 @@ TEST_F(GuestTwoRelaysTest, TheOwnerMovesTheGroupWhileAGuestIsSeated) {
   Finish("hop_owner_moves_group");
 }
 
+/** The others can reach relay2; C cannot (its link there is down). */
+class GuestCannotReachRelay2Test : public GuestTwoRelaysTest {
+protected:
+  void SetUp() override {
+    GuestTwoRelaysTest::SetUp();
+    net_.SetLinkUp("C", "relay2", false);
+  }
+
+  /** C seated on relay and talking; then the owner (A) and B move to relay2, and A's notice names it. */
+  void OwnerMovesToRelay2() {
+    JoinAndTalk();
+    sim_.Advance(1'000);
+    SeatMember("A", kHop2);
+    SeatMember("B", kHop2);
+    sim_.Note("A", "moves the group to relay2");
+    sim_.Advance(200); // A and B are seated there
+    OnCallsOwner([&] { (void)topo_->OnInboundSfuAttach(kCall, NoticeFrom("A", kHop2), "account:A"); });
+    sim_.Note("C", "A's notice for relay2 (C cannot reach it)");
+  }
+  bool Sent(const std::string& what) { return sim_.Trace().Text().find(what) != std::string::npos; }
+};
+
+TEST_F(GuestCannotReachRelay2Test, AGuestThatCannotTakeTheOwnersRelayAsksTheOwner) {
+  // V029: the owner moves the group to a relay this guest cannot reach. C's take fails and C tells the owner
+  // (call_sfu_attach_failed), which decides what follows (V069: it retries its working relay first); C never picks a
+  // relay of its own.
+  OwnerMovesToRelay2();
+  ASSERT_TRUE(sim_.AdvanceUntil([&] { return Sent("call_sfu_attach_failed"); }, 30'000)) << sim_.Trace().Text();
+  sim_.Advance(1'000);
+  NoteHopState();
+  Finish("hop_guest_take_fails_asks_owner");
+}
+
+TEST_F(GuestCannotReachRelay2Test, ATakeThatFailsAfterTheStopReportsNothing) {
+  // A superseded take tells nobody (FinishSupersededInboundSfuAttach): C's take of relay2 for the owner's notice is in
+  // flight when C leaves, which cancels the flight. The take then fails; C does not report it to the owner (a failure
+  // reported under a superseded flight made the owner refuse the guest: dogfood). Within a call no event supersedes a
+  // guest's take today: an accept joins the flight, a roster count skips it and a notice is parked. As built, the
+  // stale failure arms the attach wait again after the stop (S5e step 5's epoch check drops it).
+  OwnerMovesToRelay2();
+  sim_.Advance(50); // the take of relay2 is in flight
+  OnCallsOwner([&] {
+    host_.live.Close(kCall, LiveCallEndReason::LocalLeave); // calls' Leave: the call closes, its media stops
+    topo_->OnMediaStopped(kCall);
+  });
+  sim_.Note("C", "left the call");
+  sim_.Advance(30'000);
+  NoteHopState();
+  EXPECT_FALSE(Sent("call_sfu_attach_failed")) << sim_.Trace().Text();
+  Finish("hop_guest_stop_mid_take");
+}
+
+TEST_F(GuestCannotReachRelay2Test, TheOwnersNoticeDuringAFailingTakeIsParked) {
+  // The owner moves the group to relay2, which C cannot reach, then back to relay while C's take of relay2 is in
+  // flight. The second notice is parked behind the take (the inbound gate). As built, the take's failure is reported
+  // (call_sfu_attach_failed) and the parked notice is dropped: C waits unseated for the owner's next notice. S5e step 4
+  // (numbered moves) makes C follow the latest notice instead.
+  OwnerMovesToRelay2();
+  sim_.Advance(50); // the take of relay2 is in flight
+  SeatMember("A", kHop);
+  SeatMember("B", kHop);
+  OnCallsOwner([&] { (void)topo_->OnInboundSfuAttach(kCall, NoticeFrom("A", kHop), "account:A"); });
+  sim_.Note("C", "A's notice for relay (the group moves back)");
+  sim_.Advance(30'000);
+  NoteHopState();
+  Finish("hop_notice_during_failing_take");
+}
+
 TEST_F(HopTraceTest, AGuestReattachGoesSteadyThenANetworkMoveStartsItOver) {
   // A guest's lost seat (CallLivePolicy's guest reattach): three quick attempts (at once, then 0.4 s and 0.8 s after
   // a miss; each runs to its quote's timeout), then the "slow" notice and the steady pace (3 s after a miss; the notice

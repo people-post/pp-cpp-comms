@@ -1,0 +1,49 @@
++25 relay quote q1 A
++75 relay seat A call:sim-hop
++100 A attached relay call:sim-hop
++125 relay quote q2 B
++175 relay seat B call:sim-hop
++200 B attached relay call:sim-hop
++200 net C-relay2 direct down
++225 relay quote q3 C
++275 relay seat C call:sim-hop
++300 C attached relay call:sim-hop
++300 C fan-out call_sfu_attach hop=relay
++300 C report activity
++300 C report media-attempted
++300 C send account:A call_video_refresh
++300 C send account:B call_video_refresh
++300 C status Deciding phase=JoinedLocal recovery=None
++400 A sending
++400 B sending
++400 C sending
++1400 A moves the group to relay2
++1425 relay2 quote q1 A
++1425 relay2 quote q2 B
++1475 relay2 seat A call:sim-hop
++1475 relay2 seat B call:sim-hop
++1500 A attached relay2 call:sim-hop
++1500 A session replaced
++1500 B attached relay2 call:sim-hop
++1500 B session replaced
++1600 C A's notice for relay2 (C cannot reach it)
++1600 C detach
++1600 C report activity
++1600 C report changed
++1600 C report progress Attaching
++1600 C status HopAttaching phase=MediaConnecting recovery=Migrating
++6600 C report activity
++6600 C report changed
++6600 C report changed
++6600 C report media-error
++6600 C send account:A call_sfu_attach_failed hop=relay2
++6600 C status HopAttaching phase=MediaConnecting recovery=WaitingForHop
++7600 A opened B@1:178 C@1:27
++7600 A stopped sending
++7600 B opened A@1:178 C@1:27
++7600 B stopped sending
++7600 C frames A:27 B:27
++7600 C person account:A stream=3935030057 sender=muted,hold heard
++7600 C person account:B stream=3884697200 sender=- heard
++7600 C seated=no wait=on flight=off engine=runs
++7600 C stopped sending
