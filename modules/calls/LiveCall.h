@@ -1,6 +1,7 @@
 #pragma once
 
 #include "calls/types/CallLifecycleTypes.h"
+#include "calls/CallMediaError.h"
 #include "calls/CallMediaStatusLogic.h"
 #include "calls/CallTypes.h"
 
@@ -18,8 +19,9 @@ namespace pp::calls {
 enum class LiveCallOrigin { Placed, Invited };
 
 /**
- * Call-level state. How the media is doing (connecting / live / failed) is not a call state: a call
- * whose connection failed is still Joined — open until someone closes it.
+ * Call-level state. How the media is doing (connecting / live) is not a call state. A 1:1 call whose media fails for
+ * good ends (MediaUnavailable, its failure as the end record: LS009 change 1); a group call's failed leg waits for
+ * its relay.
  */
 enum class LiveCallState {
   /** Placed; nobody has joined yet. */
@@ -70,7 +72,7 @@ enum class LiveCallEndReason {
 /** How a call's media is doing (V037 Status) and what it has reached — per call. */
 struct LiveCallMediaProgress {
   CallMediaStatus status = CallMediaStatus::None;
-  /** Media went live since the last failure: the call shows InCall. */
+  /** Media went live: the call shows InCall. */
   bool reached_live = false;
   /**
    * When the call's media first went live (util::MonotonicNowMs; 0: never). Kept through a failure, a reconnect
@@ -79,7 +81,7 @@ struct LiveCallMediaProgress {
   int64_t live_since_ms = 0;
   /** Which path carries the call: decided at the join, Hop for good once the hop has it. */
   CallMediaPath path = CallMediaPath::Undecided;
-  /** A media path was started for the call in this process (a Retry needs one to restart). */
+  /** A media path was started for the call in this process. */
   bool media_attempted = false;
 };
 
@@ -87,6 +89,21 @@ const char* LiveCallStateName(LiveCallState state);
 const char* LiveCallEndReasonName(LiveCallEndReason reason);
 /** How a call went for its summary, from the starter's side: completed when someone answered, else by why it ended. */
 CallOutcome SummaryOutcome(bool answered, LiveCallEndReason reason);
+
+/**
+ * How a call's media failed for good, kept as its end record (LS009 change 1): a 1:1 call that cannot connect, or that
+ * loses its media, ends with MediaUnavailable and this. The kind says which page the screen keeps; the hints, what may
+ * help.
+ */
+struct LiveCallFailure {
+  CallMediaErrorKind kind = CallMediaErrorKind::Other;
+  /** No microphone was capturing when the connect timed out. */
+  bool missing_mic = false;
+  /** The relay seed the call parked on could not be reached (a VPN or a firewall in the way). */
+  bool seed_unreachable = false;
+
+  bool operator==(const LiveCallFailure&) const = default;
+};
 
 /**
  * One call as it lives on this device, from admission to close — the in-process counterpart of the
@@ -109,6 +126,8 @@ public:
    */
   bool EndedByPeer() const;
   bool IsOpen() const { return state_ != LiveCallState::Ended; }
+  /** Its media failed for good (its end record once it ended with MediaUnavailable); none: it did not. */
+  const std::optional<LiveCallFailure>& Failure() const { return failure_; }
   /** Remote roster identities in the call (account:…); a 1:1 call has one. */
   const std::vector<std::string>& Peers() const { return peers_; }
   std::optional<std::string> SolePeer() const;
@@ -117,8 +136,8 @@ public:
   const std::string& Activity() const { return activity_; }
   /**
    * What the call shows as (V037 State): Ringing / Accepting as its call state; a placed call nobody
-   * answered yet is OutboundCalling; once in the call its media decides — ConnectFailed, InCall (live
-   * since the last failure), MediaConnecting, else JoinedLocal. Ended: Idle.
+   * answered yet is OutboundCalling; once in the call its media decides — InCall (live), MediaConnecting,
+   * else JoinedLocal. Ended: Idle.
    */
   CallPhase Phase() const;
 
@@ -134,6 +153,7 @@ private:
   std::vector<std::string> peers_;
   LiveCallMediaProgress progress_;
   std::string activity_;
+  std::optional<LiveCallFailure> failure_;
 };
 
 /**
@@ -156,6 +176,8 @@ public:
   const LiveCall* LastEnded() const;
   /** The most recent call the peer ended or declined (news for the user) — later local closes keep it. */
   const LiveCall* LastEndedByPeer() const;
+  /** The most recent call that ended on a media failure (its end record: the failed page) — later closes keep it. */
+  const LiveCall* LastFailed() const;
   /** The call this device shows: the active call, else the ring; null when idle. */
   const LiveCall* Shown() const;
   /** The call being accepted, if any. */
@@ -205,14 +227,11 @@ public:
    * Nothing is live meanwhile.
    */
   void NoteDirectHandedToHop(const std::string& call_id);
-  /** No media path: the call stays open, failed (Retry / the peer's reconnect resumes it). */
-  void NoteMediaFailed(const std::string& call_id);
   /**
-   * K014: the call was connected and lost its media for good — Failed as NoteMediaFailed (it stays open; the
-   * screen says "Call dropped" and closes it, a late reconnect of the peer's still resumes it), told apart in
-   * the status log as a drop, never a connect failure.
+   * The call's media failed for good (LS009 change 1): `failure` is kept as its end record; the caller ends the call
+   * (MediaUnavailable). K014's drop is a failure of kind Dropped, never a connect failure.
    */
-  void NoteMediaDropped(const std::string& call_id);
+  void NoteMediaFailure(const std::string& call_id, const LiveCallFailure& failure);
   /** The call's media activity line (empty clears it). */
   void NoteActivity(const std::string& call_id, std::string text);
 
@@ -245,6 +264,7 @@ private:
   std::map<std::string, LiveCall> calls_;
   uint64_t media_cancel_gen_ = 0;
   std::string last_ended_by_peer_;
+  std::string last_failed_;
   std::function<void()> on_changed_;
   std::vector<std::string> ended_order_;
   uint64_t next_instance_ = 1;

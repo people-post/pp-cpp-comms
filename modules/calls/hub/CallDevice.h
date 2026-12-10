@@ -164,8 +164,6 @@ public:
    * AllowsDirectPath — covers worker PostUI races that left seat bound Idle / no BeginSession.
    */
   void KickAnswererDirectMediaIfArmed(const std::string& call_id);
-  /** A failed, open call: Retry (this side dials) or resume over the peer's reconnect. */
-  void RestartMedia(const std::string& call_id, bool resume);
 
   // --- What the device shows (the stack publishes it) ------------------------------------------
   /** The call whose accept is in flight (clicked, or being accepted); empty if none. */
@@ -186,9 +184,6 @@ public:
   bool IsAwaitingSfuRecovery() const;
   /** Why the hop path is being recovered (the screen's status line). */
   CallRecovery Recovery() const;
-  bool IsDirectConnectFailed() const;
-  bool DirectConnectMissingMic() const;
-  bool DirectConnectSeedUnreachable() const;
   bool IsDirectConnectInFlight() const;
   std::optional<CallMediaError> TakeLastMediaError();
   /** Non-mutating read (UI snapshot); the GUI takes it through the owner. */
@@ -262,16 +257,16 @@ private:
   void BindSeat();
   /** The seat released (or was taken over): stop that call's media. */
   void StopMediaForSeat(const std::string& call_id, uint64_t epoch_at_post, bool force);
-  void RunMediaRestart(const std::string& call_id, bool resume);
-  Roe<void> RetryDirectMedia(const std::string& call_id);
-  /** A failed, open call: the peer's connection reached us — restart media keeping its stream. */
-  Roe<void> ResumeDirectMedia(const std::string& call_id);
+  /**
+   * The 1:1 path failed for good (LS009 change 1): a 1:1 call ends with `failure` as its end record (as the next
+   * event); a group call's leg waits for its relay (#380), which brings it in or runs out (MediaUnavailable).
+   */
+  void OnDirectMediaFailed(const std::string& call_id, const LiveCallFailure& failure);
+  /** The queued ending of a 1:1 call whose media failed (MediaUnavailable). */
+  void EndOnMediaFailure(const std::string& call_id);
   void RetryAnswererKick(const std::string& call_id);
   /** Flush deferred inbox/TailSync when no ActiveLocalCall remains. */
   void MaybeCatchUpAfterCall();
-
-  /** H013: we placed this 1:1 call and our connect gave up — tell the peer. */
-  void SendConnectGiveUp(const std::string& call_id, const std::string& peer_identity);
 
   IContactBook& contacts_;
   /** Read-only here: the workflow writes the rows (V055). */

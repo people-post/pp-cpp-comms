@@ -256,10 +256,11 @@ void CallStack::PublishUiState() {
       state.remote_ended_call_id = ended->Id();
       state.remote_ended_declined = ended->EndReason() == LiveCallEndReason::DeclinedByPeer;
     }
+    if (const LiveCall* failed = call_device_->Live().LastFailed()) {
+      state.failed_call_id = failed->Id();
+      state.failed_call = *failed->Failure();
+    }
     state.recovery = call_device_->Recovery();
-    state.direct_connect_failed = call_device_->IsDirectConnectFailed();
-    state.direct_connect_missing_mic = call_device_->DirectConnectMissingMic();
-    state.direct_connect_seed_unreachable = call_device_->DirectConnectSeedUnreachable();
     state.last_media_error = call_device_->PeekLastMediaError();
     state.hop_health = call_device_->HopHealth();
     state.session = call_device_->SessionView();

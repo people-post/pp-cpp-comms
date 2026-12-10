@@ -18,7 +18,6 @@ enum class CallPhase {
   JoinedLocal,
   MediaConnecting,
   InCall,
-  ConnectFailed,
 };
 
 /**
@@ -53,7 +52,6 @@ enum class CallMediaStatus {
   HopLive,
   Migrating,
   DegradedTxOnly,
-  Failed,
   /** k4: the call lost its path and waits (≤ 30 s) for a new one — UI "Reconnecting…", timer runs on. */
   Reconnecting,
 };
@@ -86,7 +84,6 @@ enum class CallLifecycleEvent {
   AcceptClicked,
   DeclineClicked,
   LeaveClicked,
-  RetryClicked,
 };
 
 const char* CallPhaseName(CallPhase phase);

@@ -100,13 +100,12 @@ bool ExpectsGroupAttach(const InboundAttachInput& in) {
   if (!in.active_call) {
     return false;
   }
-  const bool group = ShouldArmRelayPlanner(in.n_joined);
-  // A late accepter tries direct before it knows the group's size; when that fails, the hop's attach
-  // still takes it into the call (#380) instead of waiting out the attach wait it would then refuse.
-  if (!in.status_allows_hop && !(in.direct_failed && group)) {
+  // A late accepter tries direct before it knows the group's size; when that fails, its call waits for the relay
+  // (HopWaiting, which lets the hop act), and the owner's attach takes it in (#380).
+  if (!in.status_allows_hop) {
     return false;
   }
-  return group || in.attach_wait_for_call || in.flight_for_call || in.on_hop;
+  return ShouldArmRelayPlanner(in.n_joined) || in.attach_wait_for_call || in.flight_for_call || in.on_hop;
 }
 
 HopFailureAction DecideHopFailure(const HopFailureInput& in) {

@@ -533,7 +533,7 @@ TEST_F(CallUiBackendStackTest, InviteAcceptLeaveThroughBackend) {
 
   DrainUntil([&]() {
     return ui_->Phase() == CallPhase::JoinedLocal || ui_->Phase() == CallPhase::MediaConnecting ||
-           ui_->Phase() == CallPhase::InCall || ui_->Phase() == CallPhase::ConnectFailed;
+           ui_->Phase() == CallPhase::InCall || !ui_->FailedCallId().empty();
   });
   EXPECT_NE(ui_->Phase(), CallPhase::Accepting) << ui_->LastError();
   EXPECT_NE(ui_->Phase(), CallPhase::Ringing) << ui_->LastError();
@@ -662,7 +662,7 @@ TEST_F(CallUiBackendStackTest, ThePairsPolicyReadsThePairsParticipantNotTheLastC
   ASSERT_TRUE(stack_->MediaKeys()->PutEpochKey(call_id, 1, TestMediaKey()));
   ui_->Apply(CallLifecycleEvent::InviteSeen, call_id);
   ui_->Apply(CallLifecycleEvent::AcceptClicked, call_id);
-  DrainUntil([&]() { return transport_->connect_async_calls >= 1 || ui_->Phase() == CallPhase::ConnectFailed; });
+  DrainUntil([&]() { return transport_->connect_async_calls >= 1 || !ui_->FailedCallId().empty(); });
   ASSERT_GE(transport_->connect_async_calls, 1) << "the pair runs with account:peer";
   ASSERT_EQ(stack_->LocalMobility(), MobilityClass::Unknown);
   EXPECT_EQ(stack_->PathPolicyFor(call_id).relay_role, LiveRelayRole::Standby) << "a stationary peer";
@@ -713,13 +713,13 @@ TEST_F(CallUiBackendStackTest, InviteAcceptMediaPathThroughBackend) {
   DrainUntil([&]() {
     return (stack_->Engine() && stack_->Engine()->IsActive() && stack_->Engine()->ActiveSessionId() == call_id) ||
            ui_->Phase() == CallPhase::InCall || ui_->Phase() == CallPhase::MediaConnecting ||
-           ui_->Phase() == CallPhase::ConnectFailed;
+           !ui_->FailedCallId().empty();
   });
   ASSERT_TRUE(stack_->Engine());
   EXPECT_TRUE(stack_->Engine()->IsActive()) << "phase=" << CallPhaseName(ui_->Phase()) << " err=" << ui_->LastError();
   EXPECT_EQ(stack_->Engine()->ActiveSessionId(), call_id);
   // Peer reach settles on its lane, so the dial follows StartDuplex asynchronously.
-  DrainUntil([&]() { return transport_->connect_async_calls >= 1 || ui_->Phase() == CallPhase::ConnectFailed; });
+  DrainUntil([&]() { return transport_->connect_async_calls >= 1 || !ui_->FailedCallId().empty(); });
   EXPECT_GE(transport_->connect_async_calls, 1)
       << "phase=" << CallPhaseName(ui_->Phase()) << " err=" << ui_->LastError();
   EXPECT_TRUE(transport_->active);

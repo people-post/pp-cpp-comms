@@ -243,10 +243,15 @@ protected:
   }
 
   /**
-   * DEV/PLAN-call-failed-redial.md 3: a 1:1 call the offerer placed and the answerer answered, that could not connect
-   * on either side (the media path never came up): both ConnectFailed, the call still open on both.
+   * DEV/PLAN-call-failed-redial.md 3, as LS009 change 1 has it: a 1:1 call the offerer placed and the answerer
+   * answered whose media failed on both sides (the path never came up). Each side ends it (MediaUnavailable) and tells
+   * the other. `hold_leaves`: those leaves are held until ReleaseHeld (the redial races).
    */
-  std::string BothFailed(const std::string& thread_id) {
+  std::string BothFailed(const std::string& thread_id, const bool hold_leaves = false) {
+    if (hold_leaves) {
+      hold_to_offer_ = IsCallEnd;
+      hold_to_answer_ = IsCallEnd;
+    }
     offer_.transport->fail_connects = true;
     answer_.transport->fail_connects = true;
     auto started = StartCallNow(*offer_.ui, thread_id, false, {answer_.local_identity});
@@ -265,14 +270,25 @@ protected:
              answer_.ui->Phase() != CallPhase::Ringing;
     });
     for (StackSide* side : {&offer_, &answer_}) {
-      side->stack->RunOnOwner([call_id](CallDevice& calls) { calls.LiveCallsForTest().NoteMediaFailed(call_id); });
+      // What the call's 1:1 path reports when it gives up (unless its own connect failed already).
+      side->stack->RunOnOwner([call_id](CallDevice& calls) {
+        CallMedia* media = calls.CallMediaOf().Find(call_id);
+        if (media && media->DirectIfBuilt()) {
+          SessionEvent report{session_event::FromDirectPath{call_id, media->DirectSerial(),
+                                                            direct_report::MediaFailed{call_id, LiveCallFailure{}}}};
+          calls.Handle(report);
+        }
+      });
     }
+    const auto ended = [&](StackSide& side) {
+      const LiveCall* call = Live(side, call_id);
+      return call && call->State() == LiveCallState::Ended;
+    };
     DrainUntil([&]() {
       PumpWire();
-      return offer_.ui->Phase() == CallPhase::ConnectFailed && answer_.ui->Phase() == CallPhase::ConnectFailed;
+      return ended(offer_) && ended(answer_);
     });
-    EXPECT_EQ(offer_.ui->Phase(), CallPhase::ConnectFailed);
-    EXPECT_EQ(answer_.ui->Phase(), CallPhase::ConnectFailed);
+    EXPECT_TRUE(ended(offer_) && ended(answer_)) << "a 1:1 call whose media failed ends on both sides";
     offer_.transport->fail_connects = false;
     answer_.transport->fail_connects = false;
     return call_id;
@@ -674,12 +690,12 @@ TEST_F(CallDualStackComposeTest, AnswerersHelloActsAsAcceptWhenTheRelayAcceptIsL
   FinishAnswerLeaveExpectBothIdle(call_id);
 }
 
-// Failed is not closed: both sides' connects fail and both show ConnectFailed, the call still open.
-// The answerer's Retry dials the offerer, whose failed-but-open call accepts that connection and
-// resumes media over it — both sides InCall, with no redial on the offerer.
-TEST_F(CallDualStackComposeTest, RetryFromOneSideReconnectsAFailedOpenCallOnBoth) {
+// LS009 change 1: a 1:1 call that cannot connect ends. Both sides' connects fail: each ends the call (MediaUnavailable)
+// with its failure as the end record, or takes the other's leave first (RemoteEnded). Either way nothing stays open,
+// and the side that gave up has its end record for the app's failed page.
+TEST_F(CallDualStackComposeTest, AOneToOneCallThatCannotConnectEndsOnBothSides) {
   Thread thread;
-  thread.id = "thread-dual-fail-retry";
+  thread.id = "thread-dual-fail-ends";
   thread.kind = ThreadKind::Direct;
   thread.title = "Answer";
   thread.updated_at = util::NowUnixMs();
@@ -689,40 +705,37 @@ TEST_F(CallDualStackComposeTest, RetryFromOneSideReconnectsAFailedOpenCallOnBoth
   auto started = StartCallNow(*offer_.ui, thread.id, false, {answer_.local_identity});
   ASSERT_TRUE(started) << started.error().message;
   const std::string call_id = started->call_id;
-  auto key = offer_.stack->MediaKeys()->LoadEpochKey(call_id, 1);
-  ASSERT_TRUE(key && key->has_value());
-  ASSERT_TRUE(answer_.stack->MediaKeys()->PutEpochKey(call_id, 1, **key));
   PumpWire();
   answer_.ui->Apply(CallLifecycleEvent::InviteSeen, call_id);
   answer_.ui->Apply(CallLifecycleEvent::AcceptClicked, call_id);
+  const auto ended = [&](StackSide& side) {
+    const LiveCall* call = Live(side, call_id);
+    return call && call->State() == LiveCallState::Ended;
+  };
   DrainUntil(
       [&]() {
         PumpWire();
-        return offer_.ui->Phase() == CallPhase::ConnectFailed && answer_.ui->Phase() == CallPhase::ConnectFailed;
+        return ended(offer_) && ended(answer_);
       },
       30000);
-  ASSERT_EQ(offer_.ui->Phase(), CallPhase::ConnectFailed);
-  ASSERT_EQ(answer_.ui->Phase(), CallPhase::ConnectFailed);
-  // Failed is not closed: both LiveCalls are still Joined.
-  ExpectLive(offer_, call_id, LiveCallState::Joined, LiveCallEndReason::None, "offer failed");
-  ExpectLive(answer_, call_id, LiveCallState::Joined, LiveCallEndReason::None, "answer failed");
-  const int offer_dials = offer_.transport->connect_async_calls;
-
-  answer_.transport->fail_connects = false;
-  answer_.ui->Apply(CallLifecycleEvent::RetryClicked, call_id);
-  DrainUntil([&]() {
-    PumpWire();
-    return offer_.ui->Phase() == CallPhase::InCall && answer_.ui->Phase() == CallPhase::InCall;
-  });
-  EXPECT_EQ(answer_.ui->Phase(), CallPhase::InCall);
-  EXPECT_EQ(offer_.ui->Phase(), CallPhase::InCall) << "the offerer's failed call accepted the peer's retry";
-  EXPECT_TRUE(offer_.stack->Engine() && offer_.stack->Engine()->IsActive());
-  EXPECT_EQ(offer_.transport->connect_async_calls, offer_dials) << "resumed over the inbound stream, no redial";
-  FinishAnswerLeaveExpectBothIdle(call_id);
-  const auto offer_end = offer_.ui->TakeRemoteEnd();
-  ASSERT_TRUE(offer_end.has_value());
-  EXPECT_EQ(offer_end->call_id, call_id);
-  EXPECT_FALSE(offer_end->declined);
+  ASSERT_TRUE(ended(offer_)) << "offer";
+  ASSERT_TRUE(ended(answer_)) << "answer";
+  bool any_failed = false;
+  for (StackSide* side : {&offer_, &answer_}) {
+    const LiveCall* call = Live(*side, call_id);
+    EXPECT_TRUE(call->EndReason() == LiveCallEndReason::MediaUnavailable ||
+                call->EndReason() == LiveCallEndReason::RemoteEnded)
+        << LiveCallEndReasonName(call->EndReason());
+    if (call->EndReason() == LiveCallEndReason::MediaUnavailable) {
+      any_failed = true;
+      EXPECT_TRUE(call->Failure()) << "its end record";
+      DrainUntil([&]() { return side->ui->FailedCallId() == call_id; }, 2000);
+      EXPECT_EQ(side->ui->FailedCallId(), call_id) << "the UI reads it";
+    }
+  }
+  EXPECT_TRUE(any_failed) << "someone gave up";
+  EXPECT_EQ(offer_.ui->Phase(), CallPhase::Idle);
+  EXPECT_EQ(answer_.ui->Phase(), CallPhase::Idle);
 }
 
 TEST_F(CallDualStackComposeTest, OfferLeaveClearsAnswererIdle) {
@@ -785,9 +798,8 @@ TEST_F(CallDualStackComposeTest, APeersByeWithoutItsLeaveEndsTheCallAsTheirs) {
   DrainUntil(
       [&]() {
         AppRuntime::RunUIAndOwnerTasks();
-        looked_failed |= answer_.ui->Phase() == CallPhase::ConnectFailed ||
-                         answer_.stack->Device()->Live().Status(call_id) == CallMediaStatus::Reconnecting ||
-                         answer_.stack->Device()->Live().Status(call_id) == CallMediaStatus::Failed;
+        looked_failed |= answer_.ui->FailedCallId() == call_id ||
+                         answer_.stack->Device()->Live().Status(call_id) == CallMediaStatus::Reconnecting;
         const LiveCall* call = Live(answer_, call_id);
         return call && call->State() == LiveCallState::Ended;
       },
@@ -820,8 +832,7 @@ TEST_F(CallDualStackComposeTest, ALeaveWhileReconnectingEndsTheCallAsTheirs) {
   bool looked_failed = false;
   DrainUntil([&]() {
     PumpWire();
-    looked_failed |= answer_.ui->Phase() == CallPhase::ConnectFailed ||
-                     answer_.stack->Device()->Live().Status(call_id) == CallMediaStatus::Failed;
+    looked_failed |= answer_.ui->FailedCallId() == call_id;
     const LiveCall* call = Live(answer_, call_id);
     return call && call->State() == LiveCallState::Ended;
   });
@@ -970,17 +981,15 @@ TEST_F(CallDualStackComposeTest, AcceptSecondInviteEndsPriorActiveCall) {
 }
 
 // --- DEV/PLAN-call-failed-redial.md 3: "Call again" on a 1:1 call that could not connect ---------------------------
-// The call stack as it is (no change for this): "Call again" is the failed call's leave, then a new call, on one owner
-// queue; the failed page's "Try later" is the leave alone; when the new invite reaches a side whose failed call is
-// still open, its presenter ends that call first (EndsFailedCallForRing), which the test does by hand here.
+// LS009 change 1: a 1:1 call whose media failed has ended on both sides (each side's own failure, or the other's
+// leave); "Call again" is a new call. What stays to pin is the old call's leaves arriving around the new call.
 
-TEST_F(CallDualStackComposeTest, CallAgainFromOneFailedSideEndsTheOtherSidesFailedCallAndRingsIt) {
+TEST_F(CallDualStackComposeTest, CallAgainAfterAFailedCallRingsTheOtherSide) {
   const Thread thread = DmOn(offer_, "thread-redial-one");
   const std::string failed = BothFailed(thread.id);
   ASSERT_FALSE(failed.empty());
   const std::string again = CallAgain(offer_, answer_, thread.id, failed);
   PumpWire();
-  ExpectLive(answer_, failed, LiveCallState::Ended, LiveCallEndReason::RemoteEnded, "answer's failed call");
   auto pending = answer_.ui->TopPendingInvite();
   ASSERT_TRUE(pending && pending->has_value()) << "the new call rings";
   EXPECT_EQ((*pending)->call_id, again);
@@ -995,15 +1004,13 @@ TEST_F(CallDualStackComposeTest, CallAgainFromOneFailedSideEndsTheOtherSidesFail
 // The new invite overtakes the failed call's leave; the leave lands right after the ring (before the answer).
 TEST_F(CallDualStackComposeTest, CallAgainWhoseInviteOvertakesTheLeaveEndsInOneCall) {
   const Thread thread = DmOn(offer_, "thread-redial-overtake");
-  const std::string failed = BothFailed(thread.id);
-  hold_to_answer_ = IsCallEnd;
+  const std::string failed = BothFailed(thread.id, /*hold_leaves=*/true);
   const std::string again = CallAgain(offer_, answer_, thread.id, failed);
   PumpWire();
   ASSERT_FALSE(held_to_answer_any_.empty()) << "the leave was held";
   auto pending = answer_.ui->TopPendingInvite();
   ASSERT_TRUE(pending && pending->has_value());
-  EXPECT_EQ((*pending)->call_id, again) << "rings over the failed call still open";
-  answer_.ui->Apply(CallLifecycleEvent::LeaveClicked, failed); // its presenter ends the failed call first
+  EXPECT_EQ((*pending)->call_id, again) << "rings";
   ReleaseHeld();
   PumpWire();
   Answer(answer_, again);
@@ -1012,18 +1019,16 @@ TEST_F(CallDualStackComposeTest, CallAgainWhoseInviteOvertakesTheLeaveEndsInOneC
     return BothIn(again);
   });
   EXPECT_TRUE(BothIn(again)) << "exactly the new call, both in it";
-  ExpectLive(answer_, failed, LiveCallState::Ended, LiveCallEndReason::LocalLeave, "the leave ended only the old call");
+  ExpectLive(answer_, failed, LiveCallState::Ended, LiveCallEndReason::MediaUnavailable, "only the old call ended");
   ExpectLive(answer_, again, LiveCallState::Joined, LiveCallEndReason::None, "answer's new call");
 }
 
 // The failed call's leave arrives only after the new call is up.
 TEST_F(CallDualStackComposeTest, CallAgainWhoseLeaveLandsAfterTheNewCallConnectedLeavesItUp) {
   const Thread thread = DmOn(offer_, "thread-redial-late-leave");
-  const std::string failed = BothFailed(thread.id);
-  hold_to_answer_ = IsCallEnd;
+  const std::string failed = BothFailed(thread.id, /*hold_leaves=*/true);
   const std::string again = CallAgain(offer_, answer_, thread.id, failed);
   PumpWire();
-  answer_.ui->Apply(CallLifecycleEvent::LeaveClicked, failed);
   Answer(answer_, again);
   DrainUntil([&]() {
     PumpWire();
@@ -1060,9 +1065,7 @@ TEST_F(CallDualStackComposeTest, BothPressingCallAgainAtOnceEndInOneCall) {
 TEST_F(CallDualStackComposeTest, BothCallAgainWithTheInvitesAheadOfTheLeavesEndInOneCall) {
   const Thread offer_thread = DmOn(offer_, "thread-redial-both-overtake-a");
   const Thread answer_thread = DmOn(answer_, "dm:" + offer_.local_identity);
-  const std::string failed = BothFailed(offer_thread.id);
-  hold_to_offer_ = IsCallEnd;
-  hold_to_answer_ = IsCallEnd;
+  const std::string failed = BothFailed(offer_thread.id, /*hold_leaves=*/true);
   const std::string from_offer = CallAgain(offer_, answer_, offer_thread.id, failed);
   const std::string from_answer = CallAgain(answer_, offer_, answer_thread.id, failed);
   const std::string winner = std::min(from_offer, from_answer);
@@ -1081,9 +1084,7 @@ TEST_F(CallDualStackComposeTest, BothCallAgainWithTheInvitesAheadOfTheLeavesEndI
 TEST_F(CallDualStackComposeTest, BothCallAgainWithTheLeavesAfterTheCallConnectedLeaveItUp) {
   const Thread offer_thread = DmOn(offer_, "thread-redial-both-late-a");
   const Thread answer_thread = DmOn(answer_, "dm:" + offer_.local_identity);
-  const std::string failed = BothFailed(offer_thread.id);
-  hold_to_offer_ = IsCallEnd;
-  hold_to_answer_ = IsCallEnd;
+  const std::string failed = BothFailed(offer_thread.id, /*hold_leaves=*/true);
   const std::string from_offer = CallAgain(offer_, answer_, offer_thread.id, failed);
   const std::string from_answer = CallAgain(answer_, offer_, answer_thread.id, failed);
   const std::string winner = std::min(from_offer, from_answer);
@@ -1103,11 +1104,9 @@ TEST_F(CallDualStackComposeTest, BothCallAgainWithTheLeavesAfterTheCallConnected
 // reaches the new caller's calling page and changes nothing there.
 TEST_F(CallDualStackComposeTest, CallAgainReachesASideThatAlreadyPressedTryLater) {
   const Thread thread = DmOn(offer_, "thread-redial-try-later");
-  const std::string failed = BothFailed(thread.id);
+  const std::string failed = BothFailed(thread.id, /*hold_leaves=*/true); // the answerer's "Try later": its leave
   hold_invites_to_answer_ = true;
-  hold_to_offer_ = IsCallEnd;
   const std::string again = CallAgain(offer_, answer_, thread.id, failed);
-  answer_.ui->Apply(CallLifecycleEvent::LeaveClicked, failed); // Try later
   PumpWire();
   ASSERT_EQ(offer_.ui->Phase(), CallPhase::OutboundCalling);
   ReleaseHeld(); // the answerer's leave of the old call reaches the calling side

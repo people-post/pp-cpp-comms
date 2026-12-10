@@ -104,34 +104,24 @@ TEST(CallHopJoinLogicTest, TheRosterMigratesOnlyAFirstGroup) {
   EXPECT_EQ(DecideJoinedCountHop(in), JoinedCountHopAction::SyncSubscriptions);
 }
 
-// #380: a late accepter that took a group call for 1:1 and failed its direct attempt still takes the
-// hop's attach; a 1:1 call that failed does not.
-TEST(CallHopJoinLogicTest, AGroupCallWhoseDirectAttemptFailedTakesTheHop) {
+// #380: a late accepter that took a group call for 1:1 and failed its direct attempt waits for the relay (HopWaiting,
+// which lets the hop act): the hop's attach takes it in. A call whose Status keeps the hop out is not displaced.
+TEST(CallHopJoinLogicTest, AGroupCallWaitingForItsRelayTakesTheHop) {
   InboundAttachInput in;
   in.active_call = true;
-  in.status_allows_hop = false; // Status Failed
-  in.direct_failed = true;
+  in.status_allows_hop = true; // HopWaiting
   in.n_joined = 3;
-  in.attach_wait_for_call = true;
   EXPECT_TRUE(ExpectsGroupAttach(in));
-  in.n_joined = 2;
-  EXPECT_FALSE(ExpectsGroupAttach(in)) << "a failed 1:1 call stays off the hop";
-  in.n_joined = 3;
-  in.direct_failed = false;
+  in.status_allows_hop = false; // a live direct path
   EXPECT_FALSE(ExpectsGroupAttach(in)) << "a live direct path is not displaced";
 
   LiveRelayPlannerApplyContext ctx;
-  ctx.allows_relay_path = false;
-  ctx.direct_failed = true;
+  ctx.allows_relay_path = true;
   ctx.should_arm_relay = true;
   const auto out =
       DecideLiveRelayPlannerPhase(LiveRelayPlannerPhase::Idle, LiveRelayPlannerEvent::RelayAttachInbound, ctx);
   EXPECT_EQ(out.decision, LiveRelayPlannerDecision::Transition);
   EXPECT_EQ(out.next, LiveRelayPlannerPhase::Attaching);
-  ctx.should_arm_relay = false;
-  EXPECT_EQ(
-      DecideLiveRelayPlannerPhase(LiveRelayPlannerPhase::Idle, LiveRelayPlannerEvent::RelayAttachInbound, ctx).decision,
-      LiveRelayPlannerDecision::Ignore);
 }
 
 TEST(CallHopJoinLogicTest, AStrayAttachNeverTakesA1To1Call) {

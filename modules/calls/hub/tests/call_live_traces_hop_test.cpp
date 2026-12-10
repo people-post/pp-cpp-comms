@@ -813,7 +813,6 @@ TEST_F(OwnerTraceTest, AStopDuringThePickStartsNothing) {
   OnCallsOwner([&] {
     CallHopArmingPorts arming;
     arming.hop_ops_allowed = [this]() { return host_.live.AllowsHopPath(); };
-    arming.direct_failed = [this]() { return host_.live.Status() == CallMediaStatus::Failed; };
     arming.soft_migrate_may_arm = [this]() { return host_.live.SoftMigrateMayArm(); };
     arming.media_cancel_gen = [this]() { return host_.live.MediaCancelGen(); };
     arming.arming_debug_name = [this]() { return CallMediaStatusName(host_.live.Status()); };

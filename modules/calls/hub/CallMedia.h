@@ -32,10 +32,6 @@ struct CallDirectPathStatus {
   /** How the link runs (direct | punched | circuit …); empty before it does. */
   std::string media_path_kind;
   LiveLinkCounters link;
-  /** No 1:1 path could be kept for the call (it stays open, failed). */
-  bool connect_failed = false;
-  bool missing_mic = false;
-  bool seed_unreachable = false;
   /** A connect attempt is dialing. */
   bool connect_inflight = false;
 };
@@ -222,9 +218,6 @@ public:
   bool CameraOn() const;
   /** Our own video: send a keyframe (a viewer asked). */
   void RequestKeyframe();
-  /** A failed, open call: Retry / resume over the peer's connection (the 1:1 driver runs them). */
-  Roe<void> Retry();
-  Roe<void> ResumeFromInbound();
 
 private:
   std::string call_id_;

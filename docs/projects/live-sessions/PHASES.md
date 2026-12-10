@@ -369,7 +369,7 @@ The steps:
       parking go; the doorway refuses a hello whose key is missing. The stale "V015" comments go with them. pp-dude:
       WIRE_SCHEMAS (the invite's key required). Done (`refactor/s5e-invite-key`); `CallPhase::MediaPending` goes from
       the UI's phases.
-- [ ] **3. A 1:1 call that cannot connect ends** (change 1). The direct path's give-up ends the call with
+- [x] **3. A 1:1 call that cannot connect ends** (change 1). The direct path's give-up ends the call with
       `MediaUnavailable` and an end record (the failure's kind and hint) on `LiveCall`. Retry, the failed-open
       session, the resume on a later bundle and `CallConnectGiveUp`'s "fail too" go for 1:1; a group's failed direct
       leg waits for the owner's relay (#380). The ending goes through the event queue, as `MediaRestart` does today.

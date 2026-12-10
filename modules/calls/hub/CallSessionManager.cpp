@@ -56,9 +56,6 @@ void CallSessionManager::Apply(const CallLifecycleEvent ev, const std::string& c
     case CallLifecycleEvent::LeaveClicked:
       ClickLeave(call_id);
       return;
-    case CallLifecycleEvent::RetryClicked:
-      device_.RestartMedia(call_id, false);
-      return;
     case CallLifecycleEvent::InviteSeen:
     case CallLifecycleEvent::InviteCleared:
       // The ring is the LiveCall's: nothing to change, only to show.

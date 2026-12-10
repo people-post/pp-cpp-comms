@@ -11,6 +11,7 @@
 #include "live/LivePairPlanner.h"
 #include "live/LiveRelayPlanner.h"
 #include "calls/CallMediaError.h"
+#include "calls/LiveCall.h"
 #include "live/hub/LiveDoorway.h"
 #include "live/hub/LiveInboundReply.h"
 #include "common/runtime/OwnerSteps.h"
@@ -30,10 +31,12 @@ namespace session_event {
 struct AnswererKickRetry {
   std::string call_id;
 };
-/** A failed, open call restarts its media (Retry, or resume over the peer's reconnect). */
-struct MediaRestart {
+/**
+ * A 1:1 call whose media failed for good ends (LS009 change 1, MediaUnavailable) — as the next event, never inside
+ * the path's report that said so.
+ */
+struct EndOnMediaFailure {
   std::string call_id;
-  bool resume = false;
 };
 
 } // namespace session_event
@@ -245,16 +248,14 @@ struct Connected {
 struct HandedToHop {
   std::string call_id;
 };
-/** No 1:1 path could be set up: the call stays open, failed (Retry / the peer's reconnect resumes it). */
-struct ConnectFailed {
-  std::string call_id;
-};
 /**
- * K014: the call was connected and lost its media for good (the reconnect window ran out, the link went):
- * it stays open, failed, until it closes by itself — a dropped call, never a connect failure.
+ * The 1:1 path failed for good (LS009 change 1): no path could be set up (a connect failure, its timeout), or K014's
+ * drop (connected, then its media lost: the reconnect window ran out, the link went). The path has stopped; the device
+ * ends a 1:1 call with `failure` as its end record, and a group call waits for its relay (#380).
  */
-struct Dropped {
+struct MediaFailed {
   std::string call_id;
+  LiveCallFailure failure;
 };
 /**
  * K014: the peer `peer_identity` ended the call (its call-media `bye`). Not a failure: its call_leave
@@ -263,15 +264,6 @@ struct Dropped {
 struct PeerEnded {
   std::string call_id;
   std::string peer_identity;
-};
-/** H013: we placed this 1:1 call and stopped trying to reach `peer_identity` — tell it. */
-struct GaveUpReaching {
-  std::string call_id;
-  std::string peer_identity;
-};
-/** A connection for this failed call came up (the peer's retry). */
-struct PeerReconnected {
-  std::string call_id;
 };
 /** The path started trying media for the call (connect or failure). */
 struct MediaAttempted {
@@ -307,10 +299,9 @@ struct InboundHello {
 } // namespace direct_report
 
 using DirectReport = std::variant<direct_report::Progress, direct_report::Connected, direct_report::HandedToHop,
-                                  direct_report::ConnectFailed, direct_report::Dropped, direct_report::PeerEnded,
-                                  direct_report::GaveUpReaching, direct_report::PeerReconnected,
-                                  direct_report::MediaAttempted, direct_report::Changed, direct_report::MediaError,
-                                  direct_report::InboxSyncWanted, direct_report::InboundHello>;
+                                  direct_report::MediaFailed, direct_report::PeerEnded, direct_report::MediaAttempted,
+                                  direct_report::Changed, direct_report::MediaError, direct_report::InboxSyncWanted,
+                                  direct_report::InboundHello>;
 
 /** What a call's group (hop) path tells the device (V057 2): events on the calls owner's queue. */
 namespace hop_report {
@@ -409,7 +400,7 @@ struct ForDoorway {
 
 } // namespace session_event
 
-using SessionEvent = std::variant<session_event::AnswererKickRetry, session_event::MediaRestart, WorkflowEvent,
+using SessionEvent = std::variant<session_event::AnswererKickRetry, session_event::EndOnMediaFailure, WorkflowEvent,
                                   session_event::ForHopPath, session_event::ForDirectPath,
                                   session_event::FromDirectPath, session_event::FromHopPath, session_event::ForDoorway,
                                   session_event::ForHopService, session_event::FromWorkflow, session_event::ForSession>;

@@ -21,8 +21,6 @@ enum class LivePairPlannerPhase : uint8_t {
 enum class LivePairPlannerEvent : uint8_t {
   ScheduleOfferer = 0,
   ScheduleAnswerer,
-  /** Armed, the connect starts (the session's key is the invite's, LS009 change 2). */
-  ConnectStarted,
   ConnectSucceeded,
   ConnectFailed,
   TxOnlyGraceExpired,
@@ -81,8 +79,6 @@ inline const char* LivePairPlannerEventName(LivePairPlannerEvent ev) {
       return "ScheduleOfferer";
     case LivePairPlannerEvent::ScheduleAnswerer:
       return "ScheduleAnswerer";
-    case LivePairPlannerEvent::ConnectStarted:
-      return "ConnectStarted";
     case LivePairPlannerEvent::ConnectSucceeded:
       return "ConnectSucceeded";
     case LivePairPlannerEvent::ConnectFailed:
@@ -184,23 +180,6 @@ inline LivePairPlannerPhaseOutcome DecideLivePairPlannerPhase(LivePairPlannerPha
       out.next = LivePairPlannerPhase::Arming;
       return out;
 
-    case LivePairPlannerEvent::ConnectStarted:
-      if (phase != LivePairPlannerPhase::Arming && phase != LivePairPlannerPhase::Idle) {
-        if (phase == LivePairPlannerPhase::Connecting || phase == LivePairPlannerPhase::Live) {
-          out.decision = LivePairPlannerDecision::Keep;
-          return out;
-        }
-        out.decision = LivePairPlannerDecision::Ignore;
-        return out;
-      }
-      if (!ctx.allows_pair_path) {
-        out.decision = LivePairPlannerDecision::Ignore;
-        return out;
-      }
-      out.decision = LivePairPlannerDecision::Transition;
-      out.next = LivePairPlannerPhase::Connecting;
-      return out;
-
     case LivePairPlannerEvent::ConnectSucceeded:
       if (phase != LivePairPlannerPhase::Connecting && phase != LivePairPlannerPhase::Arming &&
           phase != LivePairPlannerPhase::DegradedTxOnly && phase != LivePairPlannerPhase::Live &&
@@ -250,9 +229,8 @@ inline LivePairPlannerPhaseOutcome DecideLivePairPlannerPhase(LivePairPlannerPha
 }
 
 /**
- * What is known when a call's connect sequence has given up (B44). A failed connection leaves the
- * call open: the call shows Failed, and a later connection for it — the peer's retry, or ours —
- * reconnects it (PeerReconnected). Only closing (either side) ends the call.
+ * What is known when a call's connect sequence has given up (B44): media up anyway commits, a hello in progress gets
+ * one short grace, else the connect fails (a 1:1 call ends on it, LS009 change 1).
  */
 struct LiveConnectFailureFacts {
   /** Direct media is up anyway (the peer's own redial / hello landed). */
@@ -268,7 +246,7 @@ enum class LiveConnectFailureDecision {
   Commit,
   /** Hold the failure one short grace for the peer's hello in progress. */
   WaitForHello,
-  /** Show Failed; the call stays open (Retry / the peer's connection can still reconnect it). */
+  /** The connect failed (a 1:1 call ends on it, LS009 change 1). */
   Fail,
 };
 

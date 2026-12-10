@@ -88,8 +88,6 @@ public:
   }
   ~CallDirectPath();
 
-  /** The 1:1 connect gave up: the call never connected (a dropped call is no connect failure, K014). */
-  bool IsMeshConnectFailed() const;
   std::string PairPeer() const { return media_peer_identity_; }
   bool MeshConnectMissingMic() const;
   /** The last bootstrap seed park for this connect timed out: no seed reachable (VPN / firewall). */
@@ -97,18 +95,6 @@ public:
   /** The call's media is no longer failed (connected again, restarted, stopped): connect failed or dropped. */
   void ClearMediaFailure();
   void PollMeshConnectHealth();
-
-  Roe<void> RetryMeshMedia(const std::string& call_id);
-  /**
-   * The call failed but is still open, and the peer's connection for it is up (its Retry): restart
-   * the engine as this side's role and commit over that stream (no Detach, no redial).
-   */
-  Roe<void> ResumeMeshMediaFromInbound(const std::string& call_id);
-  /**
-   * Retry / resume restart a call whose planner went Idle on failure: arm it again (Schedule →
-   * Arming → Connecting) so the restarted connect's ConnectSucceeded lands.
-   */
-  void ArmPlannerForRestart(const std::string& call_id, const std::string& peer_identity, bool offerer);
 
   void ScheduleStartMediaAsOfferer(const std::string& call_id, const std::string& peer_identity);
   void ScheduleStartMediaAsAnswerer(const std::string& call_id, const std::string& peer_identity);
@@ -289,8 +275,7 @@ private:
   void CommitDirectConnected(const std::string& call_id);
   /**
    * The connect sequence gave up (DecideConnectFailure): commit if the peer's redial restored direct
-   * media, hold one short grace for its hello in progress (B44), else surface Failed — the call
-   * stays open, and a later connection for it reconnects it (PeerReconnected).
+   * media, hold one short grace for its hello in progress (B44), else fail: a 1:1 call ends on it (LS009 change 1).
    */
   void FailUnlessDirectRecovered(const std::string& call_id, const std::string& err, bool grace_used = false);
   /** UI: map an accepted inbound bundle's mesh PeerId to the roster identity / mixer stream. */
@@ -420,7 +405,10 @@ private:
   bool media_session_ = false;
   /** Inbound hello PeerId while stream_id deferred (non-contact / pre-Accept). */
   std::string inbound_deferred_peer_id_;
-  /** How the call's media failed while the call stays open (failed ≠ closed); None: it has not. */
+  /**
+   * How this path's media failed (a 1:1 call ends on it, a group's leg waits for its relay): later failures and the
+   * peer's give-up find it failed already. None: it has not.
+   */
   enum class MediaFailure : uint8_t { None, ConnectFailed, Dropped };
   MediaFailure media_failure_ = MediaFailure::None;
   bool mesh_connect_missing_mic_ = false;
@@ -463,22 +451,6 @@ private:
   /** Inside the 15 s StartReserve lease so consecutive leases overlap. */
   int reserve_renew_interval_ms_ = kReserveRenewIntervalMs;
   LivePairPlannerPhase direct_planner_phase_ = LivePairPlannerPhase::Idle;
-  /**
-   * This path's connect gave up while the call stays open (failed ≠ closed; LiveCall's Failed). Its
-   * peer and role are the LiveCall's (P2pLiveCall). Set by SurfaceConnectFailed / SurfaceDropped after the stop;
-   * cleared by any other stop (Leave) or a new session.
-   */
-  struct FailedOpenCall {
-    /** PeerReconnected already raised: a second inbound bundle must not queue a second resume. */
-    bool resume_requested = false;
-  };
-  /** A 1:1 call's peer and this side's media role, from its LiveCall (placed → offerer). */
-  struct CallPeerRole {
-    std::string peer_identity;
-    bool offerer = false;
-  };
-  std::optional<CallPeerRole> PeerRoleFromLiveCall(const std::string& call_id) const;
-  std::optional<FailedOpenCall> failed_open_;
   std::atomic<uint32_t> audio_seq_{0};
   /** The sender instance of audio_seq_'s numbering: drawn anew whenever it restarts (A029 H2 media frame nonce). */
   std::atomic<uint64_t> audio_instance_{0};

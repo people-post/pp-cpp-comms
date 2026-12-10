@@ -38,8 +38,6 @@ enum class LiveRelayPlannerDecision : uint8_t {
 
 struct LiveRelayPlannerApplyContext {
   bool allows_relay_path = false;
-  /** The direct attempt failed (Status Failed): a group call still takes its hop's attach (#380). */
-  bool direct_failed = false;
   bool should_arm_relay = false; // N≥3 / effective planner N
   bool has_relay_hint = false;
   bool soft_migrate_in_flight = false;
@@ -140,7 +138,7 @@ inline LiveRelayPlannerPhaseOutcome DecideLiveRelayPlannerPhase(LiveRelayPlanner
       return out;
 
     case LiveRelayPlannerEvent::RelayAttachInbound:
-      if (!ctx.allows_relay_path && !(ctx.direct_failed && ctx.should_arm_relay)) {
+      if (!ctx.allows_relay_path) {
         out.decision = LiveRelayPlannerDecision::Ignore;
         return out;
       }

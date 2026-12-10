@@ -142,9 +142,9 @@ public:
   CallRecovery Recovery() const { return State()->recovery; }
   /** A hop-path recovery is in progress (not None / HopLost). */
   bool IsAwaitingSfuRecovery() const { return RecoveryInFlight(Recovery()); }
-  bool IsDirectConnectFailed() const { return State()->direct_connect_failed; }
-  bool DirectConnectMissingMic() const { return State()->direct_connect_missing_mic; }
-  bool DirectConnectSeedUnreachable() const { return State()->direct_connect_seed_unreachable; }
+  /** The last call that ended on a media failure (empty: none) and its end record (LiveCall::Failure). */
+  std::string FailedCallId() const { return State()->failed_call_id; }
+  LiveCallFailure FailedCall() const { return State()->failed_call; }
   std::string PeekMediaActivity() const { return State()->media_activity; }
   LiveRelayHealth HopHealth() const { return State()->hop_health; }
   int64_t AloneUntilMs() const { return State()->alone_until_ms; }

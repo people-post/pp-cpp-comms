@@ -55,8 +55,6 @@ namespace pp::calls {
  */
 struct CallHopArmingPorts {
   std::function<bool()> hop_ops_allowed;
-  /** The call's direct attempt failed (Status Failed): a group call still takes its hop's attach (#380). */
-  std::function<bool()> direct_failed;
   std::function<bool()> soft_migrate_may_arm;
   std::function<uint64_t()> media_cancel_gen;
   std::function<const char*()> arming_debug_name;
