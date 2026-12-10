@@ -244,7 +244,7 @@ TEST(PeerRpcTest, AfterStopNothingIsServed) {
   server.Stop();
 
   Answer answer;
-  AskPeer(pair->a, pair->To("ping"), answer.Sink());
+  AskPeer(pair->a, pair->To("ping", milliseconds(300)), answer.Sink()); // nothing serves: its deadline ends it
   pair->PumpUntil([&] { return answer.Has(); });
   ASSERT_TRUE(answer.got.has_value());
   EXPECT_FALSE(*answer.got);
