@@ -1,5 +1,6 @@
 +0 C B accepted (3 joined)
 +0 C attached C call:sim-hop
++0 C fan-out call_group_relay hop=C v1
 +0 C fan-out call_sfu_attach hop=C
 +0 C report activity
 +0 C report activity

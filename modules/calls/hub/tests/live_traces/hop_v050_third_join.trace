@@ -11,6 +11,7 @@
 +25 relay quote q1 C
 +75 relay seat C call:sim-hop
 +100 C attached relay call:sim-hop
++100 C fan-out call_group_relay hop=relay v1
 +100 C fan-out call_sfu_attach hop=relay
 +100 C report activity
 +100 C report changed

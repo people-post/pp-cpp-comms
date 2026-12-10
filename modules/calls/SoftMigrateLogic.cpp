@@ -1,7 +1,6 @@
 #include "calls/SoftMigrateLogic.h"
 
 #include "live/LivePlannerSelectLogic.h"
-#include "calls/CallSessionLogic.h"
 
 #include <algorithm>
 #include "calls/types/Names.h"
@@ -36,9 +35,6 @@ SoftMigrateAction DecideSoftMigrate(const SoftMigrateDecisionInput& in) {
   }
 
   switch (in.trigger) {
-    case SoftMigrateTrigger::LocalJoinedWithoutHint:
-      return SoftMigrateAction::WaitForAttach;
-
     case SoftMigrateTrigger::RemoteAcceptObserved:
     case SoftMigrateTrigger::JoinedCountObserved:
       // V038/V050: a group forms at 3 joined — re-checked when the decision runs, since the join
@@ -54,13 +50,9 @@ SoftMigrateAction DecideSoftMigrate(const SoftMigrateDecisionInput& in) {
       }
       return SoftMigrateAction::WaitForAttach;
 
-    case SoftMigrateTrigger::IceRecover: {
-      const auto coordinator = CallSessionLogic::SelectEpochCoordinator(in.joined_identities);
-      if (coordinator && *coordinator == in.local_identity) {
-        return SoftMigrateAction::PickHop;
-      }
-      return SoftMigrateAction::WaitForAttach;
-    }
+    case SoftMigrateTrigger::IceRecover:
+      // A re-pick names its relay (a guest's report, a held move): it never asks who picks. Unnamed, nothing to do.
+      return SoftMigrateAction::NoOp;
   }
   return SoftMigrateAction::NoOp;
 }

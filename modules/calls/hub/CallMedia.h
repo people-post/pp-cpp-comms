@@ -158,6 +158,10 @@ public:
   void OnJoinedCountObserved(size_t n_joined);
   /** Inbound hop control for the call (an attach builds the group path if needed). */
   Roe<void> OnInboundSfuAttach(const CallSfuAttachDetail& attach, const std::string& sender);
+  /** The group's owner named the group's relay by number (LS009 change 5). */
+  Roe<void> OnInboundGroupRelay(const CallGroupRelayDetail& notice, const std::string& sender);
+  /** Someone left the group call (their row is Left now): the owner by the rule may be another (a hand-over). */
+  void OnGroupOwnerMayHaveChanged();
   void OnInboundSfuAttachFailed(const CallSfuAttachFailedDetail& detail);
   void OnInboundHopRefuse(const CallHopRefuseDetail& detail);
   void ClearSfuAttachWait();

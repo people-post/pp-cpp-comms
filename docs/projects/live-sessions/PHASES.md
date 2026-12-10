@@ -375,7 +375,7 @@ The steps:
       leg waits for the owner's relay. The ending goes through the event queue, as `MediaRestart` does today.
       The app: the kept failed page for our own end too, its hint from the end record, the 3 s "leave a dropped call"
       timer goes, the failed-redial tests follow.
-- [ ] **4. The group's relay: one owner, numbered moves, a hand-over** (change 5). One owner rule (the earliest
+- [x] **4. The group's relay: one owner, numbered moves, a hand-over** (change 5). One owner rule (the earliest
       joined) for the relay and the key rotation. `call_group_relay {call_id, version, relay, owner}` from the owner;
       a member follows the highest version and ignores older ones and other senders' notices for moves
       (`call_sfu_attach` stays a publisher's stream). Until no owner in range lacks it, a member still follows a
@@ -383,7 +383,11 @@ The steps:
       is gone, and re-picks when the relay's re-takes fail. The join decision is the owner's: a member who invited
       someone no longer refuses or ejects them. The owner's relay-cap nudge goes under the version; the dead
       branches (`JoinGroupWithoutHint`'s local pick, the `IceRecover` coordinator rule) go. Wire: additive; byte pins
-      for the new message.
+      for the new message. Done (`feat/s5e-group-relay`), with two differences, decided 2026-12-10: **the key rotation
+      keeps its owner (the smallest identity)** until released apps are out of range, since a mixed call would mint
+      two keys for one epoch (moving it is then one line); and `call_group_relay` also carries `relay_multiaddr`.
+      Known gap, for step 6: when the owner's device dies with the relay it hosted, the members' liveness clocks
+      pause while they re-take it, so nobody takes the owner as gone and nobody hands over.
 - [ ] **5. The path machine** (DESIGN § The machines, 2). `LivePathState` (Idle, Connecting, Live, Recovering with its
       reason, Stopped; the transport as data) and `DecidePathStep`, owned by `LiveSession`, with `LivePairPath` and
       `LiveRelayPath` as executors. The session's envelope carries the path's epoch, checked once in `Handle`. With it

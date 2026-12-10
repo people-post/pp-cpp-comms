@@ -27,6 +27,7 @@ CallControlSender WhoMaySend(const CallControlType type) {
     case CallControlType::CallCapsUpdate:
     case CallControlType::CallConnectGiveUp:
     case CallControlType::CallRemove:
+    case CallControlType::CallGroupRelay:
       return CallControlSender::InCall;
     case CallControlType::CallSummary:
       return CallControlSender::Nobody;

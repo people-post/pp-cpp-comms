@@ -1995,6 +1995,9 @@ Roe<void> CallSessionWorkflow::ParticipantGone(const std::string& call_id, const
     (*session)->state = next;
     (void)sessions_.UpsertSession(**session);
     (void)MaybeRotateMediaKey(call_id, identity);
+    if (CallMedia* call = call_media_.Find(call_id)) {
+      call->OnGroupOwnerMayHaveChanged(); // LS009 change 5: the leaver may have been the group's owner
+    }
   }
   reports_.Emit(workflow_report::Changed{});
   return {};
@@ -2092,6 +2095,19 @@ Roe<void> CallSessionWorkflow::HandleInboundSfuAttach(const std::string& detail_
   }
   if (CallMedia* call = call_media_.Media(attach->call_id)) {
     (void)call->OnInboundSfuAttach(*attach, sender_identity);
+  }
+  reports_.Emit(workflow_report::Changed{});
+  return {};
+}
+
+Roe<void> CallSessionWorkflow::HandleInboundGroupRelay(const std::string& detail_json,
+                                                       const std::string& sender_identity) {
+  auto notice = CallControlCodec::DecodeGroupRelay(detail_json);
+  if (!notice) {
+    return notice.error();
+  }
+  if (CallMedia* call = call_media_.Media(notice->call_id)) {
+    (void)call->OnInboundGroupRelay(*notice, sender_identity);
   }
   reports_.Emit(workflow_report::Changed{});
   return {};

@@ -450,8 +450,10 @@ and were corrected; what was found is noted.
    name two different owners (the earliest joined picks the relay, the smallest identity rotates the keys). A dropped
    owner stays owner for 30 s or more, failure reports go to a dead device, and nobody re-picks when the relay dies.
    Instead:
-   - **one owner rule**, the earliest joined (ties by identity), for the relay and the key rotation alike;
-   - **a numbered move**, `call_group_relay {call_id, version, relay, owner}`, sent only by the owner; a member follows
+   - **one owner rule**, the earliest joined (ties by identity), for the relay and the key rotation alike (the
+     rotation moves once released apps are out of range: until then it keeps the smallest identity, which every
+     version shares — S5e step 4, decided 2026-12-10);
+   - **a numbered move**, `call_group_relay {call_id, version, relay, relay_multiaddr, owner}`, sent only by the owner; a member follows
      the highest version from the current owner and ignores everything else, so the claims become one comparison.
      `call_sfu_attach` keeps its other meaning (a publisher's stream). Additive on the wire;
    - **an explicit hand-over**: when the owner leaves, or V067 marks it gone, the next by the rule re-announces the

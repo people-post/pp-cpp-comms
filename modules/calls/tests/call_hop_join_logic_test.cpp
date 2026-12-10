@@ -55,9 +55,7 @@ TEST(CallHopJoinLogicTest, OurAcceptStaysDirectUntilThreeJoined) {
   EXPECT_EQ(DecideLocalAcceptHop(2, false, /*group_call=*/true), LocalAcceptHopAction::StayDirect);
 
   JoinWithoutHintInput in;
-  EXPECT_EQ(DecideJoinWithoutHint(in), JoinWithoutHintAction::WaitForAttach) << "phones wait for the owner";
-  in.may_prefer_local_hop = true;
-  EXPECT_EQ(DecideJoinWithoutHint(in), JoinWithoutHintAction::PickHop);
+  EXPECT_EQ(DecideJoinWithoutHint(in), JoinWithoutHintAction::WaitForAttach) << "a joiner waits for the owner";
   in.flight_busy_for_call = true;
   EXPECT_EQ(DecideJoinWithoutHint(in), JoinWithoutHintAction::KeepFlight) << "an inbound attach raced the accept";
   in.on_hop_for_call = true;

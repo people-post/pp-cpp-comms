@@ -159,6 +159,8 @@ std::string CallControlTypeToWire(const CallControlType type) {
       return "call_connect_give_up";
     case CallControlType::CallRemove:
       return "call_remove";
+    case CallControlType::CallGroupRelay:
+      return "call_group_relay";
   }
   return "call_invite";
 }
@@ -223,6 +225,9 @@ std::optional<CallControlType> CallControlTypeFromWire(const std::string& value)
   }
   if (value == "call_remove") {
     return CallControlType::CallRemove;
+  }
+  if (value == "call_group_relay") {
+    return CallControlType::CallGroupRelay;
   }
   return std::nullopt;
 }

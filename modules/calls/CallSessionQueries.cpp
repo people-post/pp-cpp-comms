@@ -104,11 +104,10 @@ bool AwaitsOwnInviteeAccept(const ICallSessionReader& sessions, const std::strin
   return false;
 }
 
-bool IsStickyInitiator(const ICallSessionReader& sessions, const std::string& call_id,
-                       const std::string& local_identity) {
+std::string GroupOwner(const ICallSessionReader& sessions, const std::string& call_id) {
   auto joined = JoinedParticipants(sessions, call_id);
   if (!joined) {
-    return false;
+    return {};
   }
   std::vector<SoftMigrateJoinedPeer> peers;
   peers.reserve(joined->size());
@@ -118,7 +117,13 @@ bool IsStickyInitiator(const ICallSessionReader& sessions, const std::string& ca
     peer.joined_at = p.joined_at;
     peers.push_back(std::move(peer));
   }
-  return SelectCallInitiator(peers) == local_identity;
+  return SelectCallInitiator(peers);
+}
+
+bool IsStickyInitiator(const ICallSessionReader& sessions, const std::string& call_id,
+                       const std::string& local_identity) {
+  const std::string owner = GroupOwner(sessions, call_id);
+  return !owner.empty() && owner == local_identity;
 }
 
 bool InLiveCallWith(const ICallSessionReader& sessions, const std::string& local_identity, const std::string& call_id,

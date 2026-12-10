@@ -54,7 +54,7 @@ JoinWithoutHintAction DecideJoinWithoutHint(const JoinWithoutHintInput& in) {
   if (in.flight_busy_for_call) {
     return JoinWithoutHintAction::KeepFlight;
   }
-  return in.may_prefer_local_hop ? JoinWithoutHintAction::PickHop : JoinWithoutHintAction::WaitForAttach;
+  return JoinWithoutHintAction::WaitForAttach;
 }
 
 RemoteAcceptHopAction DecideRemoteAcceptHop(const RemoteAcceptHopInput& in) {

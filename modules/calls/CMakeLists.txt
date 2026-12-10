@@ -16,6 +16,7 @@ if(NOT PP_HEADLESS)
       CallControlFamily.cpp
       CallGuests.cpp
       CallHopAttachLogic.cpp
+      CallGroupRelay.cpp
       CallHopJoinLogic.cpp
       CallHopPlan.cpp
       types/CallLifecycleTypes.cpp
