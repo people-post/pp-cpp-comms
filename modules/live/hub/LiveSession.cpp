@@ -116,8 +116,16 @@ void LiveSession::StopRelayPath() {
 }
 
 void LiveSession::ConnectPair(LivePairConnectRequest request, LivePairConnectHooks hooks) {
+  ++path_epoch_; // a connect supersedes the pair's earlier work
   if (pair_path_) {
-    pair_path_->Start(std::move(request), std::move(hooks));
+    pair_path_->Start(std::move(request), std::move(hooks), path_epoch_);
+  }
+}
+
+void LiveSession::AbortPair() {
+  ++path_epoch_;
+  if (pair_path_) {
+    pair_path_->Abort();
   }
 }
 

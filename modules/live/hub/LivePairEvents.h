@@ -12,35 +12,36 @@ namespace pp::live {
 
 // What a pair path's connect sequence reports to its owner (live-sessions S3; LivePairPath since S5b), through the
 // outbox the owner gave it; the owner hands each back to it (`LivePairPath::Handle`), or acts on it (an unbound
-// stream).
+// stream). Each carries the session's path epoch its sequence runs under (LS009's epoch rule): checked once, in
+// Handle.
 
 namespace connect_event {
 
-/** Attempt `attempt` of sequence `seq` has its link (or failed to get one). */
+/** Attempt `attempt` of the sequence run under `epoch` has its link (or failed to get one). */
 struct LinkReady {
-  uint64_t seq = 0;
+  uint64_t epoch = 0;
   int attempt = 0;
   mesh::PeerReachCoordinator::ReachRoe reached;
 };
 /** Attempt `attempt`'s bundle open finished. */
 struct AttemptDone {
-  uint64_t seq = 0;
+  uint64_t epoch = 0;
   int attempt = 0;
   LiveTransportRoe connected;
 };
 /** Attempt `attempt` ran past its watchdog. */
 struct WatchdogDue {
-  uint64_t seq = 0;
+  uint64_t epoch = 0;
   int attempt = 0;
 };
 /** The pause before attempt `attempt + 1` ended. */
 struct RetryDue {
-  uint64_t seq = 0;
+  uint64_t epoch = 0;
   int attempt = 0;
 };
-/** Sequence `seq` ended: hand its result to the owner (never inside the step that ended it). */
+/** The sequence run under `epoch` ended: hand its result to the owner (never inside the step that ended it). */
 struct Finished {
-  uint64_t seq = 0;
+  uint64_t epoch = 0;
   LiveTransportRoe result;
 };
 

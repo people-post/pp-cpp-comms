@@ -324,8 +324,7 @@ LivePathFacts CallDirectPath::PathFacts(const std::string& call_id, const std::s
   return facts;
 }
 
-void CallDirectPath::OnPathChanged(const LiveSessionPath& prev, const LivePathEvent event,
-                                   const std::string& call_id) {
+void CallDirectPath::OnPathChanged(const LiveSessionPath& prev, const LivePathEvent event, const std::string& call_id) {
   const LiveSessionPath& now = session_.Path();
   log().info << "path=" << LivePathStateName(prev.state) << "/" << LivePathWhyName(prev.why) << "->"
              << LivePathStateName(now.state) << "/" << LivePathWhyName(now.why) << " event=" << LivePathEventName(event)
@@ -1048,7 +1047,7 @@ void CallDirectPath::RestartAfterEscalate(const std::string& call_id, const std:
 
 void CallDirectPath::AbortConnectSequence() {
   connect_generation_.fetch_add(1, std::memory_order_acq_rel);
-  pair_.Abort();
+  session_.AbortPair();
 }
 
 void CallDirectPath::FailUnlessDirectRecovered(const std::string& call_id, const std::string& err,

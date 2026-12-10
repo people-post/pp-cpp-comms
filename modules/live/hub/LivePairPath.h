@@ -106,8 +106,11 @@ public:
   LivePairPath(const LivePairPath&) = delete;
   LivePairPath& operator=(const LivePairPath&) = delete;
 
-  /** Aborts any sequence in flight, then starts a new one. After Shutdown: fails the callbacks. */
-  void Start(LivePairConnectRequest request, LivePairConnectHooks hooks);
+  /**
+   * Aborts any sequence in flight, then starts a new one under the session's path `epoch` (a fresh one: the session
+   * bumps it for each connect). After Shutdown: fails the callbacks.
+   */
+  void Start(LivePairConnectRequest request, LivePairConnectHooks hooks, uint64_t epoch);
   /**
    * Invalidates the sequence, cancels timers and the pending reach, clears InFlight. Completes nothing (the caller
    * initiated it — the cancel / abort contract).
@@ -240,20 +243,22 @@ public:
   static std::optional<std::chrono::milliseconds> NextWait(const LiveRecovery& recovery, int attempt);
 
 private:
-  bool Current(uint64_t seq) const;
+  /** `epoch` is the running sequence's (and the path is not shut down): an event under it is current. */
+  bool Current(uint64_t epoch) const;
   bool MediaReady() const;
-  void BeginAttempt(uint64_t seq, int attempt);
-  void OnLinkReady(uint64_t seq, int attempt, mesh::PeerReachCoordinator::ReachRoe reached);
-  void OpenBundle(uint64_t seq, int attempt);
-  void ArmWatchdog(uint64_t seq, int attempt);
-  void OnWatchdog(uint64_t seq, int attempt);
-  void OnAttemptFinished(uint64_t seq, int attempt, LiveTransportRoe connected);
-  void Finish(uint64_t seq, LiveTransportRoe result);
+  void BeginAttempt(int attempt);
+  void OnLinkReady(int attempt, mesh::PeerReachCoordinator::ReachRoe reached);
+  void OpenBundle(int attempt);
+  void ArmWatchdog(int attempt);
+  void OnWatchdog(int attempt);
+  void OnAttemptFinished(int attempt, LiveTransportRoe connected);
+  void Finish(LiveTransportRoe result);
   void CancelTimers();
   const char* Role() const;
   ILiveTransport& transport_;
   mesh::PeerReachCoordinator& reach_;
-  std::atomic<uint64_t> seq_{0};
+  /** The session's path epoch the running sequence was started under (0: none runs). */
+  uint64_t epoch_ = 0;
   std::atomic<bool> inflight_{false};
   std::atomic<bool> shut_down_{false};
   OwnerOutbox<ConnectEvent> connect_outbox_;
