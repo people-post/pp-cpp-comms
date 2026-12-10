@@ -1,6 +1,6 @@
 # P2P A/V calls — decisions
 
-<!-- Moved from pp-dude's projects/p2p-av-calls/DECISIONS.md with the comms modules (capability-repos CR030), 2026-12-06; earlier history is pp-dude's. -->
+<!-- Moved here from the app's repo with the comms modules, 2026-12-06; earlier history is there. -->
 
 > **How to read this file.** It is history: what was decided, when and why, in order, never rewritten. Later entries amend or supersede earlier ones, and code sometimes moved on before an entry recorded it. So:
 > - **What holds now is [docs/architecture/CALLS.md](../../architecture/CALLS.md).** Where this file and CALLS.md disagree, CALLS.md is right.
@@ -11,10 +11,8 @@
 > |-------|--------------|------------------|
 > | Group call SFU hop: who picks, which relay | [CALLS.md § Group call hop](../../architecture/CALLS.md#group-call-hop--the-rule-now) | V021 → V023 → V028 → V029 → V035 → V050 → **V054** |
 > | Group topology (1:1 first, planned hop, monotonic) | [CALLS.md § Topology rules](../../architecture/CALLS.md#topology-rules-v021--v026--v038) | V021 → V038 → **V050**, V053 |
-> | Who is still in a group call (a participant whose app died) | [CALLS.md § Participant liveness](../../architecture/CALLS.md#participant-liveness-v067) | B97, V053 → **V067** |
+> | Who is still in a group call (a participant whose app died) | [CALLS.md § Participant liveness](../../architecture/CALLS.md#participant-liveness-v067) | the call-wide no-media watch, V053 → **V067** |
 | When a rotated media key is sealed with | [CALLS.md § Media key rotation](../../architecture/CALLS.md#media-key-rotation-v003-v068) | V003 → **V068** |
-
-Cross-project refs: [p2p-mesh N009–N015](https://github.com/people-post/pp-dude/blob/main/projects/p2p-mesh/DECISIONS.md), [push P001–P004](https://github.com/people-post/pp-dude/blob/main/projects/push-notifications/DECISIONS.md), [group-chat G008](https://github.com/people-post/pp-dude/blob/main/projects/group-chat/DECISIONS.md), [e2e E022](https://github.com/people-post/pp-dude/blob/main/projects/e2e-message-crypto/DECISIONS.md).
 
 ---
 
@@ -22,8 +20,8 @@ Cross-project refs: [p2p-mesh N009–N015](https://github.com/people-post/pp-dud
 
 **Date:** 2026-07-28  
 **Status:** **Superseded by [V026](#v026--libp2p-only-call-media-http--libp2p-networking)**  
-**Decision:** **Signaling and call state** ride the Brief mesh / E2E messaging path. **Media** uses a **WebRTC-shaped** stack (ICE + encrypted realtime media). **Fallback** is mesh Node **`audio_relay` / `video_relay`** SFU (or TURN-like), preferring contact-first then org seed (N014). Do **not** implement a long-lived custom Opus-over-mesh media stack as the product path.  
-**Rationale:** Mobile is always Client (no listen); NAT makes pure full-mesh unreliable; WebRTC delivers expected call quality and congestion control; mesh keeps discovery, SFU ops, and product crypto under Brief.  
+**Decision:** **Signaling and call state** ride the mesh / E2E messaging path. **Media** uses a **WebRTC-shaped** stack (ICE + encrypted realtime media). **Fallback** is mesh Node **`audio_relay` / `video_relay`** SFU (or TURN-like), preferring contact-first then org seed. Do **not** implement a long-lived custom Opus-over-mesh media stack as the product path.  
+**Rationale:** Mobile is always Client (no listen); NAT makes pure full-mesh unreliable; WebRTC delivers expected call quality and congestion control; mesh keeps discovery, SFU ops, and product crypto under the org's control.  
 **Alternatives:** (A) Full WebRTC including third-party SaaS SFU only — rejected as default (ops may still use extra seeds). (B) Custom A/V solely on libp2p streams — rejected for v1 product quality/time.
 
 ---
@@ -51,7 +49,7 @@ Cross-project refs: [p2p-mesh N009–N015](https://github.com/people-post/pp-dud
 
 **Date:** 2026-07-28  
 **Updated:** 2026-08-18 — **V034** video_lo uses this same rule (one seal per AU; hop copies ciphertext).  
-**Decision:** All joined call participants share **one** media key per epoch — **not** one key per subscriber. Key **wrap** to each peer uses existing **pairwise** E2E channels. Do **not** use group-chat N ciphertexts (G008/D095) for media frames. Publisher AEAD-seals each audio or video AU **once**; the hop fans out that ciphertext.  
+**Decision:** All joined call participants share **one** media key per epoch — **not** one key per subscriber. Key **wrap** to each peer uses existing **pairwise** E2E channels. Do **not** use group-chat N ciphertexts for media frames. Publisher AEAD-seals each audio or video AU **once**; the hop fans out that ciphertext.  
 **Rationale:** Realtime uplink cost — per-target encrypt would multiply video bytes by N−1. SFU stays blind (one ciphertext class). Chat pairwise remains for confidentiality of key distribution.  
 **Alternatives:** Per-recipient media encrypt (rejected — N× uplink); MLS sender keys for v1 (deferred).
 
@@ -69,7 +67,7 @@ Cross-project refs: [p2p-mesh N009–N015](https://github.com/people-post/pp-dud
 ## V006 — `call_wake` push shape
 
 **Date:** 2026-07-28  
-**Decision:** Introduce opaque push type **`call_wake`**, distinct from **`inbox_wake`**. Payload carries **no** `call_id`, names, or media. Client treats wake as “fetch pending call invites / sync then ring.” Vault-locked behavior follows push P003 (generic incoming-call copy, no decrypt-for-banner).  
+**Decision:** Introduce opaque push type **`call_wake`**, distinct from **`inbox_wake`**. Payload carries **no** `call_id`, names, or media. Client treats wake as “fetch pending call invites / sync then ring.” Vault-locked: generic incoming-call copy, no decrypt-for-banner.  
 **Rationale:** Lets the client prioritize call UI over chat badge; keeps E2E threat model on the push path.  
 **Alternatives:** Overload `inbox_wake` only (rejected — weak ring UX); put `call_id` in push (rejected — metadata to FCM/relay).
 
@@ -87,7 +85,7 @@ Cross-project refs: [p2p-mesh N009–N015](https://github.com/people-post/pp-dud
 ## V008 — Org seed SFU required for mobile v1; more seeds post-release
 
 **Date:** 2026-07-28  
-**Decision:** v1 mobile↔mobile assumes at least one **org `pp-node` seed** offering volunteer **audio/video SFU** (mesh capabilities). **Additional SFU seeds** are an explicit **ops** follow-up after release (not blocked on a single seed forever). Desktop friend Nodes with caps on remain preferred via N014 when available.  
+**Decision:** v1 mobile↔mobile assumes at least one **org seed** (a serving node) offering volunteer **audio/video SFU** (mesh capabilities). **Additional SFU seeds** are an explicit **ops** follow-up after release (not blocked on a single seed forever). Desktop friend Nodes with caps on remain preferred (contact-first) when available.  
 **Rationale:** Clients cannot host; without seed SFU, NAT’d mobile calls fail the “normal app” bar.  
 **Alternatives:** Desktop-only video until many Seeds (rejected for v1 scope); third-party TURN SaaS as sole path (avoid as default).
 
@@ -159,14 +157,14 @@ Cross-project refs: [p2p-mesh N009–N015](https://github.com/people-post/pp-dud
 
 **Rationale:** CMake-friendly, small footprint, fits vendored `third_party/` + BoringSSL via existing `FindOpenSSL.cmake`, SDL already owns the shell, leaves room for a3 video blit without Chromium.
 
-**Spike exit:** 1:1 Opus on LAN through Brief signaling; document LAN vs NAT in CURRENT_STATE.
+**Spike exit:** 1:1 Opus on LAN through mesh signaling; document LAN vs NAT in CURRENT_STATE.
 
 ---
 
 ## V015 — Pairwise wrap AAD for `call_media_key`
 
 **Date:** 2026-07-28  
-**Status:** Superseded for calls by [multi-device M024](https://github.com/people-post/pp-dude/blob/main/projects/multi-device-account/DECISIONS.md#m024--the-control-lane-goes-per-device-a-calls-media-key-rides-the-copy) (2026-11-08): the key rides the control-lane message itself (`media_key_b64`), each copy sealed for one device; this wrap, under the account pair's session, went beside it for one bridge release; neither sent nor read since 2026-11-12 (no bridges pre-release; [COMPATIBILITY § Clean cutovers](https://github.com/people-post/pp-dude/blob/main/docs/contracts/COMPATIBILITY.md#clean-cutovers-pre-release)). Shipped form: [WIRE_SCHEMAS § Call media keys](https://github.com/people-post/pp-dude/blob/main/docs/contracts/WIRE_SCHEMAS.md).  
+**Status:** Superseded for calls (2026-11-08, when the control lane went per device): the key rides the control-lane message itself (`media_key_b64`), each copy sealed for one device; this wrap, under the account pair's session, went beside it for one bridge release; neither sent nor read since 2026-11-12 (no bridges pre-release).  
 **Decision:** Inner wrap of epoch key bytes uses `MessageCipher` under the peer's active pairwise session key (`SessionKeyDeriver` + `IPskSessionStore`), channel matching call DMs (`e2e_public` today). AAD string:
 
 `call_media_key|<call_id>|<media_epoch>|<media_key_id>`
@@ -247,7 +245,7 @@ Same pattern as a2 (V010): LAN dogfood proves media + UI; NAT claims wait for or
 
 ## V018 — Video capture / render path in SDL + RmlUi shell
 
-Moved to pp-dude, with the app's other decisions about what the user sees (2026-12-09, capability-repos CR025): [projects/call-screen/DECISIONS.md § V018](https://github.com/people-post/pp-dude/blob/main/projects/call-screen/DECISIONS.md#v018--video-capture--render-path-in-sdl--rmlui-shell).
+Moved to the app, with its other decisions about what the user sees (2026-12-09).
 
 ## V019 — Unified call media shape; Voice/Video entry only
 
@@ -281,11 +279,11 @@ Moved to pp-dude, with the app's other decisions about what the user sees (2026-
 | Topology | **True SFU** — each participant uplinks once; SFU fans out. **Not** TURN-as-SFU (N−1 PCs through relay). **Not** full-mesh. |
 | Audio + video | a4 includes **both** Opus audio and H264 video through the SFU. |
 | Codecs | **Reuse** a3 platform HW path (V017–V019). Do **not** expand encode/decode matrix for newer devices/codecs in a4 — that is a separate later slice. |
-| SFU hosts | Org **`pp-node`** + desktop **`media_relay`** (blind; volunteer **default on** — N018 / V021). Mobile default Client; call-scoped listen / in-call hop — **V027** / **N025**. |
-| Mesh gate | a4 media depends on mesh **n4-media**. Hop pick: **V023** / **N020**. |
+| SFU hosts | Org **serving node** + desktop **`media_relay`** (blind; volunteer **default on** — V021). Mobile default Client; call-scoped listen / in-call hop — **V027**. |
+| Mesh gate | a4 media depends on mesh **n4-media**. Hop pick: **V023**. |
 | Blindness / migrate | See **V021**. |
 | Bandwidth / bills | See **V022**. |
-| Pricing | Schema now (rate 0); **regulates** later — not revenue-first (V023 / N020). |
+| Pricing | Schema now (rate 0); **regulates** later — not revenue-first (V023). |
 | Out of a4 “done” | Full-mesh group media; peer `message_relay`; paid SFU UI/settle; network-adaptive / new device codecs. |
 
 **a4 exit criteria (claimable when mesh SFU exists):**
@@ -296,15 +294,14 @@ Moved to pp-dude, with the app's other decisions about what the user sees (2026-
 4. Docs: CURRENT_STATE marks SFU group path; do not over-claim NAT until seed+desktop dogfood covers the intended matrix  
 
 **Rationale:** Full-mesh uplink and glare cost dominate mobile; V007 already forbids shipping full-mesh at 16. Parallel LAN-mesh (a2/a3 style) would create a throwaway topology. True SFU is the durable product path.  
-**Alternatives:** LAN full-mesh for a4 dogfood then SFU later (rejected — dual media paths); TURN-only (rejected — still N−1 encode/upload); wait for paid pricing before SFU (rejected — N017).  
-**Cross-link:** Mesh [N017](https://github.com/people-post/pp-dude/blob/main/projects/p2p-mesh/DECISIONS.md#n017--split-n4-media-sfu-first-message-relay-separate-pricing-later).
+**Alternatives:** LAN full-mesh for a4 dogfood then SFU later (rejected — dual media paths); TURN-only (rejected — still N−1 encode/upload); wait for paid pricing before SFU (rejected — SFU first, pricing later).
 
 ---
 
 ## V021 — Blind media forwarder; 1:1 P2P; soft migrate to group SFU
 
 **Date:** 2026-07-30  
-**Decision:** Refine V020’s “true SFU” into a **homegrown blind selective forwarder** (mesh **n4-media** / N018). The relay **must not** learn media contents: no call media keys on the relay, no codec decode, no audio-vs-video inspection of payloads.
+**Decision:** Refine V020’s “true SFU” into a **homegrown blind selective forwarder** (mesh **n4-media**). The relay **must not** learn media contents: no call media keys on the relay, no codec decode, no audio-vs-video inspection of payloads.
 
 | Topic | Rule |
 |-------|------|
@@ -315,19 +312,18 @@ Moved to pp-dude, with the app's other decisions about what the user sees (2026-
 | **Invite → N≥3** | **Same `call_id` / session** — do **not** end-and-restart a new call. Soft-migrate: coordinator picks SFU → all joined peers attach → tear down the 1:1 PC. UX may briefly show reconnecting; product copy must not feel like “call ended.” |
 | **N drops to 2** | **Stay on SFU** until hangup for v1 (avoid P2P↔SFU flip-flop). Optional later: re-P2P when alone-as-pair. |
 | **Who picks SFU** | **Initiator** at start; thereafter **epoch coordinator** (V002) applies the **same pick policy** on invite-to-group, hop failure, or other reestablish events → **re-pick** and reattach. |
-| **Stack** | **Own** forwarder on `pp-node` / desktop Node runtime — relay only; no vendored LiveKit/mediasoup as the product path. |
-| **Hosts** | Org seed + desktop Node; capability **default volunteer on** when Node is on (N018). Mobile: default Client; **V027** call-scoped listen on Wi‑Fi. |
+| **Stack** | **Own** forwarder on the serving node / desktop Node runtime — relay only; no vendored LiveKit/mediasoup as the product path. |
+| **Hosts** | Org seed + desktop Node; capability **default volunteer on** when Node is on. Mobile: default Client; **V027** call-scoped listen on Wi‑Fi. |
 
 **Rationale:** Aligns confidentiality with V004 (SFU must not need keys); bandwidth-limited friend Nodes are real; soft-migrate preserves history/roster/key epoch continuity better than tear-down; staying on SFU after N→2 keeps one media code path.  
-**Alternatives:** Classic DTLS-terminating media SFU that sees clear RTP (rejected — contents exposure); hard end/restart call on 3rd invite (rejected — worse UX); separate audio/video relay processes that classify codecs (rejected — needs content awareness); return to P2P when N=2 in v1 (deferred — flip-flop risk).  
-**Cross-link:** Mesh [N018](https://github.com/people-post/pp-dude/blob/main/projects/p2p-mesh/DECISIONS.md#n018--blind-media_relay-bandwidth-budgets-volunteer-default-on).
+**Alternatives:** Classic DTLS-terminating media SFU that sees clear RTP (rejected — contents exposure); hard end/restart call on 3rd invite (rejected — worse UX); separate audio/video relay processes that classify codecs (rejected — needs content awareness); return to P2P when N=2 in v1 (deferred — flip-flop risk).
 
 ---
 
 ## V022 — Media relay bandwidth (↑/↓) + quote; no surprise payer bills
 
 **Date:** 2026-07-30  
-**Decision:** Define **upload and download** budgets separately for blind `media_relay` sessions, with a **pre-attach quote** so the **session payer** never gets a surprising bill. SFU **pick priority ranking remains TBD** (separate discussion); this ADR only locks metering / caps / billing UX shape. Mesh twin: [N019](https://github.com/people-post/pp-dude/blob/main/projects/p2p-mesh/DECISIONS.md#n019--media_relay-updown-budgets-quotes-no-surprise-bills).
+**Decision:** Define **upload and download** budgets separately for blind `media_relay` sessions, with a **pre-attach quote** so the **session payer** never gets a surprising bill. SFU **pick priority ranking remains TBD** (separate discussion); this ADR only locks metering / caps / billing UX shape.
 
 ### Perspectives
 
@@ -335,7 +331,7 @@ Moved to pp-dude, with the app's other decisions about what the user sees (2026-
 |-------------|------|
 | **Participant** | Bound by per-user uplink / downlink allowances |
 | **Payer** | Settles metered usage (v1: **call initiator**, sticky for the session) |
-| **Relay** | Advertises capacity, grants session budgets, enforces byte caps, may charge later (N010) |
+| **Relay** | Advertises capacity, grants session budgets, enforces byte caps, may charge later |
 
 ### Budget numbers (bytes/s or equivalent)
 
@@ -356,11 +352,11 @@ Camera / send policy uses **A↑** (and session **B↑**). Receive / subscribe p
 3. **Payer explicitly accepts** the quote (volunteer: accept is still required for caps; money = 0).  
 4. Relay **must not bill above** the accepted ceiling. Enforcement = rate-limit / drop / force Camera off when caps hit — not open-ended metering.  
 5. **Re-quote + re-accept** when N grows, Camera would exceed **A↑**, re-pick hop, or payer would exceed ceiling. No silent upsell.  
-6. Paid settle UI may ship later (N017); **schema and quote flow are designed now** so volunteer=`rate 0` uses the same path.
+6. Paid settle UI may ship later; **schema and quote flow are designed now** so volunteer=`rate 0` uses the same path.
 
 **Rationale:** Fan-out makes download dominate relay cost; splitting ↑/↓ matches physics. Initiator-as-payer is the simplest hostless rule. Ceilings prevent bill shock when pricing turns on.  
 **Alternatives:** Single combined bps (rejected — hides fan-out); bill without quote (rejected); each participant pays own share in v1 (deferred); coordinator as payer (rejected — initiator is clearer for “who started the call”).  
-**Pick policy:** Locked in **V023** / mesh **N020** (was TBD when V022 shipped).
+**Pick policy:** Locked in **V023** (was TBD when V022 shipped).
 
 ---
 
@@ -368,7 +364,7 @@ Camera / send policy uses **A↑** (and session **B↑**). Receive / subscribe p
 
 **Date:** 2026-07-30  
 **Status:** Accepted — **amended by [V054](#v054--one-hop-picker-durable-relays-first-for-the-group-sfu)**: the group SFU hop ranks durable relays before contacts (the closed set stays for other relay roles)  
-**Decision:** Hop selection for blind `media_relay` is a **risk-aware scorer over eligibility classes**, not a hardcoded contacts→seed→public list. **Making money is not the product goal**; the **pricing model exists to regulate** scarcity, strangers, and abuse over time. Mesh twin: [N020](https://github.com/people-post/pp-dude/blob/main/projects/p2p-mesh/DECISIONS.md#n020--media-hop-pick-short-term-closed-set-pricing-as-regulation). **Scope escalation (outer loop):** [N023](https://github.com/people-post/pp-dude/blob/main/projects/p2p-mesh/DECISIONS.md#n023--relay-scope-and-domain-bridging-not-geography-tiers) / [RELAY_SCOPE.md](https://github.com/people-post/pp-dude/blob/main/projects/p2p-mesh/RELAY_SCOPE.md) — short term still closed set; `link`/`site` boost same-LAN contacts only.
+**Decision:** Hop selection for blind `media_relay` is a **risk-aware scorer over eligibility classes**, not a hardcoded contacts→seed→public list. **Making money is not the product goal**; the **pricing model exists to regulate** scarcity, strangers, and abuse over time. **Scope escalation (outer loop):** relay scope (link → site → org), not geography tiers — short term still closed set; `link`/`site` boost same-LAN contacts only.
 
 ### Thesis
 
@@ -406,11 +402,11 @@ Bonds/stake for public relays; receipts / soft reputation; anti-dumping (outlier
 
 ### Explicit non-goals (short term)
 
-Open public directory; paid settle UI; pure `min(price)` sort; hardcoded N014 stage list as the algorithm.
+Open public directory; paid settle UI; pure `min(price)` sort; hardcoded contact-first stage list as the algorithm.
 
 **Rationale:** Closed set removes sybil/cheap-bait/capture for v1; scorer + quote schema avoid a rewrite when regulation via price turns on; friend preference without guaranteeing flaky home uplinks.  
 **Alternatives:** Hardcoded priority list (rejected — brittle, gameable); open public + min price in v1 (rejected — abuse); revenue-first paid SFU (rejected).  
-**Updates:** Softens “pick TBD” in V020–V022; aligns with N014 as **illustrative outcome** (see N020).
+**Updates:** Softens “pick TBD” in V020–V022; contact-first is an **illustrative outcome**, not the algorithm.
 
 ---
 
@@ -419,17 +415,17 @@ Open public directory; paid settle UI; pure `min(price)` sort; hardcoded N014 st
 **Date:** 2026-07-30  
 **Updated:** 2026-07-30 — policy applies to **1:1 P2P** as well as group/SFU  
 **Status:** Accepted; audio's "FIFO; even if late" / `reliable_ordered` is **superseded by** [V065](#v065--call-audio-keeps-a-delay-budget-audio-before-video) (a delay budget: on time or concealed, never resent; the priority below stands)  
-**Decision:** One **adaptation policy** for all calls: priority **audio ≫ video_lo ≫ video_hi**, producer rate control first, prefer fluent low video over stalled high. **Transport backends differ**; do not force 1:1 through `media_relay` when P2P ICE works. Mesh hop framing: [N021](https://github.com/people-post/pp-dude/blob/main/projects/p2p-mesh/DECISIONS.md#n021--generic-media_relay-framing-qos-channel-types). **No new codec matrix** in a4 — reuse Opus + H264 HW (V017–V019).
+**Decision:** One **adaptation policy** for all calls: priority **audio ≫ video_lo ≫ video_hi**, producer rate control first, prefer fluent low video over stalled high. **Transport backends differ**; do not force 1:1 through `media_relay` when P2P ICE works. **No new codec matrix** in a4 — reuse Opus + H264 HW (V017–V019).
 
 ### Same policy brain, two backends
 
 | | **1:1 P2P** (ICE OK) | **SFU / group** (N≥3 only; see V025) |
 |--|----------------------|--------------------------------------------------|
-| Transport | Existing libdatachannel PeerConnection / RTP | `media_relay` + N021 framing |
+| Transport | Existing libdatachannel PeerConnection / RTP | `media_relay` + generic relay framing |
 | Fan-out | N/A (one peer) | Subscribe `(stream_id, channel_id)` |
 | Producer | Same: publish audio; lo/hi by uplink + network | Same |
 | Receiver demand | Peer feedback / “want hi” via signaling or datachannel | Subscribe set to hop |
-| Stale video / audio FIFO | Sender rate + receiver jitter/playout; stack may drop late video | Relay `latest_lossy` / `reliable_ordered` (N021) |
+| Stale video / audio FIFO | Sender rate + receiver jitter/playout; stack may drop late video | Relay `latest_lossy` / `reliable_ordered` |
 | ↑/↓ quotes (V022) | N/A on pure P2P; apply when a hop is used | Full A/B/C + quote |
 
 **Agents:** Implement adaptation as a **shared module** (publish set, bitrate ladder, focus-hi). Wire P2P and relay as backends. Soft-migrate 1:1→group (V021) keeps the same roles so policy does not restart from scratch.
@@ -458,11 +454,11 @@ On P2P, map the same roles to RTP/tracks; QoS semantics are identical even if he
 |-------|-----|----------|
 | **1. Producer** (cheapest) | Sender | Send rate + layers (reserve audio; then lo; then hi). Stop hi→lo under congestion. |
 | **2. Receiver** | Each participant | Demand: need lo vs hi (and whose video in group). P2P = feedback; SFU = subscribe. |
-| **3. Path** | P2P stack and/or relay | Last resort: drop stale video; never skip-to-latest on audio. Relay uses N021; P2P uses local/playout policy. |
+| **3. Path** | P2P stack and/or relay | Last resort: drop stale video; never skip-to-latest on audio. Relay uses its channel types; P2P uses local/playout policy. |
 
 ### Relay-only details (when hop is used)
 
-- Fan-out by subscription; byte **B↓** pressure → per-`channel_type` policy (N021).  
+- Fan-out by subscription; byte **B↓** pressure → per-`channel_type` policy.  
 - Shed order: **video_hi → video_lo → never sacrifice audio FIFO**.  
 - Relay is **not** the primary rate controller.
 
@@ -474,7 +470,7 @@ Demand signals (“want hi?”, subscribe set) inform producers so they do not e
 
 | Slice | Scope |
 |-------|--------|
-| **a4 must (SFU)** | N021 framing + subscribe; audio + ≥1 video `latest_lossy`; producer rate + Camera; relay stale-drop |
+| **a4 must (SFU)** | Relay framing + subscribe; audio + ≥1 video `latest_lossy`; producer rate + Camera; relay stale-drop |
 | **a4 / follow-on (1:1)** | Same priority ladder + producer rate on P2P path (may start as single video layer); share policy module with SFU |
 | **a4 polish / a5** | Full **video_lo + video_hi**; focus-only hi; encode-hi-only-when-useful on both backends |
 
@@ -505,15 +501,15 @@ Demand signals (“want hi?”, subscribe set) inform producers so they do not e
 ## V026 — Libp2p-only call media; HTTP + libp2p networking
 
 **Date:** 2026-07-31  
-**Decision:** Product networking is **HTTP + libp2p only** ([NETWORKING.md](https://github.com/people-post/pp-dude/blob/main/docs/architecture/NETWORKING.md)). Call **media** (1:1 and group) uses **libp2p** — direct streams and/or blind `media_relay` — with **app-layer E2E** under the shared call media key (V004). **Voice-first**; video on libp2p is deferred. Do **not** extend WebRTC/libdatachannel/ICE as the product path.
+**Decision:** Product networking is **HTTP + libp2p only**. Call **media** (1:1 and group) uses **libp2p** — direct streams and/or blind `media_relay` — with **app-layer E2E** under the shared call media key (V004). **Voice-first**; video on libp2p is deferred. Do **not** extend WebRTC/libdatachannel/ICE as the product path.
 
 | Topic | Rule |
 |-------|------|
 | **N=2** | Prefer **direct libp2p** media between dialable peers; if undialable, use mesh hop / circuit (explicit path — not ICE Retry). |
 | **N≥3** | Blind `media_relay` star (V020/V021 topology intent retained; transport is libp2p only). |
 | **Signaling** | Keep system `call_*` controls; `call_sdp` / `call_ice` are **legacy** (remove with teardown). Hop reachability is **in Amp mesh** ([media-hop-reachability](https://github.com/people-post/pp-cpp-mesh/tree/main/docs/projects/media-hop-reachability) H007 — no app addr gather; punch planned H009). |
-| **HTTP** | Preferred for org backend (Brief, billing UX) when reachable. |
-| **Settle** | HTTP backend preferred for price/settle; **chain settle backup** when HTTP unavailable ([N022](https://github.com/people-post/pp-dude/blob/main/projects/p2p-mesh/DECISIONS.md#n022--libp2p-investment-http-settle-preferred-chain-backup)). |
+| **HTTP** | Preferred for the org's backend (its services, billing UX) when reachable. |
+| **Settle** | HTTP backend preferred for price/settle; **chain settle backup** when HTTP unavailable. |
 | **Teardown** | Remove libdatachannel PeerConnection path from product on a dedicated phase after voice-on-libp2p dogfood; until then treat PC code as legacy. |
 
 **Supersedes / updates:** [V001](#v001--hybrid-media-stack-option-c) (hybrid WebRTC); product intent of [V014](#v014--media-stack-libdatachannel--libopus--sdl) (libdatachannel transport); [V021](#v021--blind-media-forwarder-11-p2p-soft-migrate-to-group-sfu) “1:1 stay on ICE P2P”; [V024](#v024--adaptive-call-media-11-p2p-and-sfu-generic-relay-channels) dual WebRTC/SFU backends → one mesh media backend family; [V025](#v025--no-auto-sfu-for-11-ice-fail-retry-on-p2p) ICE Retry as product recovery.
@@ -524,15 +520,15 @@ Demand signals (“want hi?”, subscribe set) inform producers so they do not e
 
 **Dogfood claimed (2026-08-02):** Android ↔ Android LAN 1:1 bidirectional voice on libp2p `call-media` (moto g7 play ↔ Samsung SM-T380). Desktop matrix and NAT/hop not claimed. Details: [CURRENT_STATE.md](CURRENT_STATE.md).
 
-**Cross-link:** [media-hop-reachability](https://github.com/people-post/pp-cpp-mesh/tree/main/docs/projects/media-hop-reachability) (dialability); mesh N018–N022.
+**Cross-link:** [media-hop-reachability](https://github.com/people-post/pp-cpp-mesh/tree/main/docs/projects/media-hop-reachability) (dialability).
 
 ---
 
 ## V027 — Mobile call-scoped listen on Wi‑Fi
 
 **Date:** 2026-08-01  
-**Status:** Accepted (**implemented** — see mesh N025 / `ConversationsHub::SyncMobileEphemeralListen`)  
-**Decision:** Mobile does **not** become a full mesh **Node**. During an **active foreground call on Wi‑Fi**, the app may **listen ephemerally** and publish dialable addrs (mesh **N025**) so that:
+**Status:** Accepted (**implemented** — `ConversationsHub::SyncMobileEphemeralListen`)  
+**Decision:** Mobile does **not** become a full mesh **Node**. During an **active foreground call on Wi‑Fi**, the app may **listen ephemerally** and publish dialable addrs so that:
 
 | Scenario | Benefit |
 |----------|---------|
@@ -542,13 +538,13 @@ Demand signals (“want hi?”, subscribe set) inform producers so they do not e
 
 **Does not replace:** **`call_wake`** for incoming when app is background/killed (V006). **Does not replace:** org seed / desktop hop on **cellular** or when not in an eligible call session (V008 still applies off-LAN).
 
-**Optional later:** user opt-in **Help on Wi‑Fi** (N025 mode 3) outside a call — separate from call-scoped listen; strict caps.
+**Optional later:** user opt-in **Help on Wi‑Fi** outside a call — separate from call-scoped listen; strict caps.
 
 **Gating (product):** Wi‑Fi detected + foreground call (or explicit Wi‑Fi helper); **contacts-only** relay admission on mobile; no public/paid relay surface on phone.
 
 **Rationale:** Client-only mobile blocked LAN PeerId call goals; full Node wrong for OS/battery. Call-scoped listen aligns with when the user already expects realtime media and the app is foreground.  
 **Alternatives:** Require desktop/seed for all mobile LAN (rejected for UX); full mobile Node (rejected); ICE-only LAN forever (superseded by V026).  
-**Mesh ADR:** [N025](https://github.com/people-post/pp-dude/blob/main/projects/p2p-mesh/DECISIONS.md#n025--mobile-call-scoped-listen-on-wi-fi-not-full-node). **Phase:** [m1](PHASES.md#m1--libp2p-only-voice-v026) + mesh [nm](https://github.com/people-post/pp-dude/blob/main/projects/p2p-mesh/PHASES.md#nm--mobile-call-scoped-listen-n025).
+**Phase:** [m1](PHASES.md#m1--libp2p-only-voice-v026).
 
 **Dogfood:** Mobile LAN 1:1 path exercised with call-scoped listen (2026-08-02) — see V026 dogfood note / [CURRENT_STATE.md](CURRENT_STATE.md).
 
@@ -598,23 +594,23 @@ Demand signals (“want hi?”, subscribe set) inform producers so they do not e
 3. **Ranking:** PreferLocal (durable) + org seeds always eligible; **contact** hops only if cached `media_relay` ad is true (fail closed). PreferLocal self is prepended after this filter.
 4. **Versioning:** bump `caps.v` only on semantic break; newer unknown `v` → treat as unusable for hop pick (do not fail invite parse).
 5. **UX:** SoftMigrate / attach failures surface friendly copy (`call.error.no_media_relay_hop`, `call.error.local_media_relay_unavailable`) — not raw `media_relay not started`.
-6. **Follow-up:** Identify capability ads (mesh PHASES ns) so hops are known before a call.
+6. **Follow-up:** Identify capability ads so hops are known before a call.
 
-**Rationale:** Dogfood: tablets publish listen addrs (N025) and were wrongly SoftMigrated into SFU host → `media_relay not started` / Couldn't connect.
+**Rationale:** Dogfood: tablets publish listen addrs (call-scoped listen, V027) and were wrongly SoftMigrated into SFU host → `media_relay not started` / Couldn't connect.
 
-**Cross-link:** V029; [COMPATIBILITY.md](https://github.com/people-post/pp-dude/blob/main/docs/contracts/COMPATIBILITY.md) additive wire; mesh [PHASES ns](https://github.com/people-post/pp-dude/blob/main/projects/p2p-mesh/PHASES.md).
+**Cross-link:** V029.
 
 ---
 
 ## V031 — Call chrome modes (Minimized / Expanded / Immersive)
 
-Moved to pp-dude, with the app's other decisions about what the user sees (2026-12-09, capability-repos CR025): [projects/call-screen/DECISIONS.md § V031](https://github.com/people-post/pp-dude/blob/main/projects/call-screen/DECISIONS.md#v031--call-chrome-modes-minimized--expanded--immersive).
+Moved to the app, with its other decisions about what the user sees (2026-12-09).
 
 ## V032 — Media QoS enforcement, playout, SFU E2E
 
 **Date:** 2026-08-06  
 **Status:** Accepted (implementing); **amended by** [V065](#v065--call-audio-keeps-a-delay-budget-audio-before-video) — audio keeps a delay budget and goes before video where they queue together (a best-effort lane holds no queue to drop the oldest from; no media rides a reliable channel — V065 2, 6), and the receiver's jitter target is 60–300 ms adaptive with a 400 ms cap, not 60 / 200 ms (V065 8)  
-**Decision:** Close the structural gaps between N019/N021/V024 **docs** and host/receiver **code** before further quality tuning. Policy matrix: [HOST_RECEIVE_POLICY.md](HOST_RECEIVE_POLICY.md).
+**Decision:** Close the structural gaps between the relay budget / framing and V024 **docs** and host/receiver **code** before further quality tuning. Policy matrix: [HOST_RECEIVE_POLICY.md](HOST_RECEIVE_POLICY.md).
 
 | Area | Rule |
 |------|------|
@@ -631,15 +627,15 @@ Moved to pp-dude, with the app's other decisions about what the user sees (2026-
 
 **Alternatives rejected:** MCU mix on hop (breaks blindness); hop-side jitter buffer (wrong layer); shared single OpusDecoder for all publishers; defer SFU E2E indefinitely.
 
-**Cross-link:** V022 / V024; mesh N019 / N021; [CALLS.md](../../architecture/CALLS.md); [HOST_RECEIVE_POLICY.md](HOST_RECEIVE_POLICY.md).
+**Cross-link:** V022 / V024; [CALLS.md](../../architecture/CALLS.md); [HOST_RECEIVE_POLICY.md](HOST_RECEIVE_POLICY.md).
 
 ---
 
 ## V033 — Transport session machines (not host-wide inbound SM)
 
 **Date:** 2026-08-07  
-**Status:** Accepted (**s2a done** — call-media phases in code; media-relay N026 **s3a+s3b done**; circuit compose loopbacks green)  
-**Decision:** Introduce explicit **flat enum + `Apply(event)`** state machines for **long-lived** mesh host media sessions — first **`CallMediaDirectService`** (one active 1:1 session), then **`MediaRelayService`** per-inbound-stream attach ([N026](https://github.com/people-post/pp-dude/blob/main/projects/p2p-mesh/DECISIONS.md#n026--media_relay-per-stream-attach-state-machine)). Do **not** build a host-wide “incoming request” state machine. Do **not** rewrite one-shot RPCs (chat, chat-history, dial-back) as SMs. Do **not** move product `CallPhase` / `CallLifecycle` into `base/p2p`.
+**Status:** Accepted (**s2a done** — call-media phases in code; media-relay attach **s3a+s3b done**; circuit compose loopbacks green)  
+**Decision:** Introduce explicit **flat enum + `Apply(event)`** state machines for **long-lived** mesh host media sessions — first **`CallMediaDirectService`** (one active 1:1 session), then **`MediaRelayService`** per-inbound-stream attach. Do **not** build a host-wide “incoming request” state machine. Do **not** rewrite one-shot RPCs (chat, chat-history, dial-back) as SMs. Do **not** move product `CallPhase` / `CallLifecycle` into `base/p2p`.
 
 | Rule | Detail |
 |------|--------|
@@ -653,14 +649,14 @@ Moved to pp-dude, with the app's other decisions about what the user sees (2026-
 
 **Alternatives rejected:** Host-wide inbound SM; hierarchical/Harel frameworks; absorbing CallLifecycle into the host; big-bang rewrite of ConversationsHub; SM-ifying chat/dial-back.
 
-**Cross-link:** [CALLS.md](../../architecture/CALLS.md) (CallLifecycle + critical races); [HOST_RECEIVE_POLICY.md](HOST_RECEIVE_POLICY.md); mesh [N026](https://github.com/people-post/pp-dude/blob/main/projects/p2p-mesh/DECISIONS.md#n026--media_relay-per-stream-attach-state-machine); [THREADING.md](https://github.com/people-post/pp-dude/blob/main/docs/architecture/THREADING.md).
+**Cross-link:** [CALLS.md](../../architecture/CALLS.md) (CallLifecycle + critical races); [HOST_RECEIVE_POLICY.md](HOST_RECEIVE_POLICY.md).
 
 ---
 
 ## V034 — Video on libp2p (video_lo; E2E; same streams)
 
 **Date:** 2026-08-18  
-**Status:** Accepted (**implementing**); the hop-queue rule stands as [V065](#v065--call-audio-keeps-a-delay-budget-audio-before-video) states it: video is shed before audio wherever they queue together (V063 had dropped it); `ReliableOrdered` is now `Forward` (V065 7); the frame row (v2, "decrypt v1 bodies as channel 0") by [adp A029](https://github.com/people-post/pp-cpp-amp/blob/main/docs/DECISIONS.md#a029--a-smaller-packet-one-sealed-header-derived-nonces-no-second-tag) H2 — one media frame, any other version refused ([WIRE_SCHEMAS § Media frames](https://github.com/people-post/pp-dude/blob/main/docs/contracts/WIRE_SCHEMAS.md#media-frames))  
+**Status:** Accepted (**implementing**); the hop-queue rule stands as [V065](#v065--call-audio-keeps-a-delay-budget-audio-before-video) states it: video is shed before audio wherever they queue together (V063 had dropped it); `ReliableOrdered` is now `Forward` (V065 7); the frame row (v2, "decrypt v1 bodies as channel 0") by [adp A029](https://github.com/people-post/pp-cpp-amp/blob/main/docs/DECISIONS.md#a029--a-smaller-packet-one-sealed-header-derived-nonces-no-second-tag) H2 — one media frame, any other version refused  
 **Decision:** Product **video** rides the existing libp2p voice path — not WebRTC. Capture/encode/decode/tiles stay the a3 SDL + platform HW H264 stack ([V017](#v017--video-codec-h264-via-platform-hw) / [V018](#v018--video-capture--render-path-in-sdl--rmlui-shell)). Transport is **encrypted H264 video_lo** on the same 1:1 duplex and the same blind `media_relay` hop as Opus.
 
 | Topic | Rule |
@@ -669,12 +665,12 @@ Moved to pp-dude, with the app's other decisions about what the user sees (2026-
 | **Layer** | **video_lo only.** `allow_video_hi` stays false; simulcast / `video_hi` is a later horizon. |
 | **1:1** | Same `/pp-browser/realtime/1.0.0` duplex as audio. Frame **v2**: `ver=2 \| seq \| mark \| channel \| nonce \| ct`. Channel `0` = Opus, `1` = H264 AU. Decrypt **v1** bodies as channel 0 (voice interop). Cap **128 KiB** (no NAL fragmentation in this slice). |
 | **E2E / uplink** | **One key per call epoch** ([V004](#v004--shared-call-media-key-not-group-n-ciphertext)), not per subscriber. Publisher AEAD-seals each AU **once**; hop copies that ciphertext to subscribers. Per-target encrypt is rejected — it would multiply video uplink by N−1. AAD `stream_id` + channel is replay binding, not a per-peer key. |
-| **Group / SFU** | Existing N021 `channel_id=1` + `LatestLossy` + `mark=1` on IDR. Hop **never** inspects H264. Same shared-key AEAD on **all** channels as audio. |
+| **Group / SFU** | Existing relay framing `channel_id=1` + `LatestLossy` + `mark=1` on IDR. Hop **never** inspects H264. Same shared-key AEAD on **all** channels as audio. |
 | **Hop queues** | Never shed `ReliableOrdered` (audio) to enqueue `LatestLossy` (video). Drop stale video first. |
 | **Camera** | On once connected for video calls ([V051](#v051--voice-or-video-answer-video-calls-start-with-the-camera-on); was off on join, V009). Adaptation `camera_user_wants` follows `IsCameraEnabled()`. Missing encoder/decoder must not tear down voice ([V019](#v019--unified-call-media-shape-voicevideo-entry-only)). |
 | **IDR** | Encoder `force_keyframe` on start / SoftMigrate send-swap / inbound `call_video_refresh`. Periodic IDR remains a backstop. |
 | **Group UI** | Expanded: one remote stage + local PiP. Immersive: per-peer tiles (cap concurrent HW decoders, e.g. 4). |
-| **Non-goals** | `video_hi`, screen share, recording, CallKit, libdatachannel, Linux soft-codec, N021 header change. |
+| **Non-goals** | `video_hi`, screen share, recording, CallKit, libdatachannel, Linux soft-codec, relay header change. |
 
 **Updates:** [V026](#v026--libp2p-only-call-media-http--libp2p-networking) “video deferred” — video_lo is now in scope after voice-on-libp2p. [V024](#v024--adaptive-call-media-11-p2p-and-sfu-generic-relay-channels) single-layer mapping unchanged.
 
@@ -688,7 +684,7 @@ Moved to pp-dude, with the app's other decisions about what the user sees (2026-
 
 **Date:** 2026-09-14  
 **Status:** Accepted (**implementing**) — **amended by [V054](#v054--one-hop-picker-durable-relays-first-for-the-group-sfu)**: a Node that is not the owner never picks  
-**Decision:** SoftMigrate first-hop selection is **scope-aware** (N023 link → site → org), not PreferLocal-first with hop-hint recovery.
+**Decision:** SoftMigrate first-hop selection is **scope-aware** (relay scope link → site → org), not PreferLocal-first with hop-hint recovery.
 
 1. **Call hop scope** — From joined peers’ invite/accept `listen_multiaddrs` vs local advertise:
    - `Link` if every remote shares IPv4 /24 with local
@@ -711,9 +707,9 @@ Moved to pp-dude, with the app's other decisions about what the user sees (2026-
 
 **Supersedes / amends:** V028§3 PreferLocal-first ranking; V029 hop-hint as primary recovery (hints remain under FSM as rare re-pick). Keeps V021 owner pick, V025 no 1:1 auto-SFU, V027/V029 no phone PreferLocal host, V030 caps filter.
 
-**Rationale:** Cross-net dogfood PreferLocal-prepended private LAN MA into `CallSfuAttach` → guest timeout → hop-hint SoftMigrate gen stampede / stuck Connecting. Same RFC1918 /24 across different LANs falsely inferred Link — PreferLocal requires Amp/mDNS confirmation. Scope-aware first pick + idempotent migration matches [RELAY_SCOPE.md](https://github.com/people-post/pp-dude/blob/main/projects/p2p-mesh/RELAY_SCOPE.md).
+**Rationale:** Cross-net dogfood PreferLocal-prepended private LAN MA into `CallSfuAttach` → guest timeout → hop-hint SoftMigrate gen stampede / stuck Connecting. Same RFC1918 /24 across different LANs falsely inferred Link — PreferLocal requires Amp/mDNS confirmation. Scope-aware first pick + idempotent migration matches relay scope.
 
-**Cross-link:** [CALLS.md](../../architecture/CALLS.md); V021–V030; mesh N023.
+**Cross-link:** [CALLS.md](../../architecture/CALLS.md); V021–V030.
 
 ---
 
@@ -826,7 +822,7 @@ Moved to pp-dude, with the app's other decisions about what the user sees (2026-
 
 **Alternatives:** Always SoftMigrate 1:1 to `media_relay` when undialable (rejected — false group path); revive WebRTC/ICE for NAT (rejected — V026 one peer stack).
 
-**Cross-link:** [V025](#v025--no-auto-sfu-for-11-ice-fail-retry-on-p2p); [V026](#v026--libp2p-only-call-media-http--libp2p-networking); [V037](#v037--calllifecycle-state--status-one-planner-armed); [L4_PROTOCOL_KINDS.md](https://github.com/people-post/pp-dude/blob/main/docs/contracts/L4_PROTOCOL_KINDS.md) (NAT → circuit; call over NAT → nested realtime); [CALL_MEDIA_CIRCUIT.md](https://github.com/people-post/pp-dude/blob/main/projects/adp/CALL_MEDIA_CIRCUIT.md); [CALLS.md](../../architecture/CALLS.md); phase [rd](PHASES.md#rd--amp-call-media-rewrite-debt-v038).
+**Cross-link:** [V025](#v025--no-auto-sfu-for-11-ice-fail-retry-on-p2p); [V026](#v026--libp2p-only-call-media-http--libp2p-networking); [V037](#v037--calllifecycle-state--status-one-planner-armed); [CALLS.md](../../architecture/CALLS.md); phase [rd](PHASES.md#rd--amp-call-media-rewrite-debt-v038).
 
 ---
 
@@ -834,7 +830,7 @@ Moved to pp-dude, with the app's other decisions about what the user sees (2026-
 
 **Date:** 2026-09-14  
 **Status:** Accepted (phased)  
-**Decision:** Layer **Apply-based planner machines** under `CallLifecycle` Status arming. Product chrome stays Lifecycle; N=2 media path is the **Direct planner** (today `CallMediaBridge`); N≥3 SoftMigrate/attach is the **Hop planner** (today `CallTopologyController`). Transport duplex/attach SMs remain under V033 / N026. No class rename campaign.
+**Decision:** Layer **Apply-based planner machines** under `CallLifecycle` Status arming. Product chrome stays Lifecycle; N=2 media path is the **Direct planner** (today `CallMediaBridge`); N≥3 SoftMigrate/attach is the **Hop planner** (today `CallTopologyController`). Transport duplex/attach SMs remain under V033. No class rename campaign.
 
 ### Layering
 
@@ -883,7 +879,7 @@ Moved to pp-dude, with the app's other decisions about what the user sees (2026-
 
 **Date:** 2026-09-17  
 **Status:** Accepted — outcomes superseded by [CALLS.md](../../architecture/CALLS.md) (ConversationsHub / CallStack + file map)  
-**Decision:** `CallStack` is a **phase assembler** only. Co-lived mesh-media objects move under **`CallMediaPlane`**. N025 listen *desire* lives solely on `CallLifecycle` (no duplicate stack bool).
+**Decision:** `CallStack` is a **phase assembler** only. Co-lived mesh-media objects move under **`CallMediaPlane`**. Call-scoped listen *desire* lives solely on `CallLifecycle` (no duplicate stack bool).
 
 ### Ownership
 
@@ -895,10 +891,10 @@ Moved to pp-dude, with the app's other decisions about what the user sees (2026-
 ### Rules
 
 1. Hub / `CallUiBackend` / Application keep calling **`CallStack::*`**; stack thin-forwards to the plane where needed.
-2. Do **not** recreate dial registry / bridge mid-call on N025 listen sync — rebuild bridge only when `CallSessionManager*` changes.
+2. Do **not** recreate dial registry / bridge mid-call on call-scoped listen sync — rebuild bridge only when `CallSessionManager*` changes.
 3. Listen desire: `CallLifecycle::WantEphemeralListen` only; stack callback only runs Hub `sync_mobile_ephemeral_listen`.
 4. Seat stays on CallStack (not inside CSM) in this ADR.
-5. Hub still owns mesh admission, LAN mDNS note glue, N025 listen *execution*.
+5. Hub still owns mesh admission, LAN mDNS note glue, call-scoped listen *execution*.
 
 ### Phases
 
@@ -1003,7 +999,7 @@ ScheduleStart / Retry / MediaAttempted / connect-fail health / NotePeerIdRelayMa
 1. Stack installs ports after CSM exists; mesh stop / reset clears ports with `{}` and wires topology null.
 2. Topology remains a CSM-owned child — `WireTopology*` is allowed; Bridge still gets seat/lifecycle from `BindBridge`.
 3. Behavior-preserving Accept / Kick / Sweep / StopMedia / hop bind.
-4. **Do not** split `CallSessionManager` across more `.cpp` files for size — [AGENTS.md](https://github.com/people-post/pp-dude/blob/main/AGENTS.md#conventions); inbound arms stay in `CallSessionManager.cpp`.
+4. **Do not** split `CallSessionManager` across more `.cpp` files for size; inbound arms stay in `CallSessionManager.cpp`.
 
 **Rationale:** Completes V041/V042 independence for the remaining CSM sibling facets.
 
@@ -1069,7 +1065,7 @@ Topology/MediaHost, dial-book maps, delivery, port install, device mute/camera, 
 
 ### Rules
 
-1. No same-class multi-`.cpp` splits ([AGENTS.md](https://github.com/people-post/pp-dude/blob/main/AGENTS.md)).
+1. No same-class multi-`.cpp` splits.
 2. Behavior-preserving SoftMigrate / attach races (port null-guards only).
 3. Pure who-picks stay in `SoftMigrateLogic` / `CallHopAttachLogic` / `LiveRelayPlanner`.
 4. Do not start Workflow extract until Host + Lifecycle/Seat ports exist.
@@ -1103,7 +1099,7 @@ Topology/MediaHost, dial-book maps, delivery, port install, device mute/camera, 
 
 **Date:** 2026-09-18  
 **Status:** Accepted — project guideline; first code follow-up in [PHASES.md](PHASES.md#ha--hop-arming-vocabulary-v048). Amended by [V055](#v055--call-model-first-one-owner-per-fact-calls-down--events-up-one-media-call-per-device): owned parts report to their owner as events, not through port bags; the vocabulary rule stands  
-**Decision:** Adopt a **repo-wide** composition rule: lower peers must not embed **codes, calls, or concepts** from higher peers. Ports that smuggle a sibling’s domain model (enums, chrome status writers) are upward coupling even when raw pointers are gone. Canonical write-up: [COMPOSITION_VOCABULARY.md](https://github.com/people-post/pp-dude/blob/main/docs/architecture/COMPOSITION_VOCABULARY.md).
+**Decision:** Adopt a **repo-wide** composition rule: lower peers must not embed **codes, calls, or concepts** from higher peers. Ports that smuggle a sibling’s domain model (enums, chrome status writers) are upward coupling even when raw pointers are gone.
 
 Ownership stays under composition roots (`Application`, `CallStack`, …). **Dependency of meaning** points downward or sideways via narrow ports that speak the **consumer’s needs**; the root **projects** outcomes upward.
 
@@ -1112,11 +1108,11 @@ Ownership stays under composition roots (`Application`, `CallStack`, …). **Dep
 1. Design ports from the lower peer’s POV (“what do I need / report?”), not from the higher peer’s type sheet.
 2. Higher products observe lower progress; lower products do not write higher chrome/policy enums.
 3. Shared neutral contracts may live in `common/`; higher-owned phase/Status types must not appear in lower headers.
-4. Applies beyond calls (mesh, UI↔functional, feature peers) — same litmus as [COMPOSITION_VOCABULARY.md](https://github.com/people-post/pp-dude/blob/main/docs/architecture/COMPOSITION_VOCABULARY.md).
+4. Applies beyond calls (mesh, UI↔functional, feature peers) — same litmus.
 
 ### First application (calls)
 
-`CallTopologyController` speaks hop needs via **`CallHopArmingPorts`** (struct on Topology header). Owned **`CallHopMigrateWorkflow`** speaks migrate/attach needs via **`CallHopMigrateHostPorts`** / **`CallHopMigrateArmingPorts`** / **`CallHopMigrateSeatPorts`** (Topology projects). `CallMediaBridge` speaks Direct needs via **`CallDirectArmingPorts`** / **`CallDirectSeatPorts`**. **`CallDirectPath` / `CallHopPath`** take Ops only (no standing Bridge/Seat pointers). Stack / Topology private `Make*` adapters map → Lifecycle Status / `Apply` events — see [COMPOSITION_VOCABULARY.md § Port type ownership](https://github.com/people-post/pp-dude/blob/main/docs/architecture/COMPOSITION_VOCABULARY.md#port-type-ownership).
+`CallTopologyController` speaks hop needs via **`CallHopArmingPorts`** (struct on Topology header). Owned **`CallHopMigrateWorkflow`** speaks migrate/attach needs via **`CallHopMigrateHostPorts`** / **`CallHopMigrateArmingPorts`** / **`CallHopMigrateSeatPorts`** (Topology projects). `CallMediaBridge` speaks Direct needs via **`CallDirectArmingPorts`** / **`CallDirectSeatPorts`**. **`CallDirectPath` / `CallHopPath`** take Ops only (no standing Bridge/Seat pointers). Stack / Topology private `Make*` adapters map → Lifecycle Status / `Apply` events.
 
 Topology needs (example of the litmus): arming, cancel epoch, hop-native progress, seat bind — not `CallMediaStatus` / `CallPhase`.
 
@@ -1126,14 +1122,14 @@ Topology needs (example of the litmus): arming, cancel epoch, hop-native progres
 - Deepening ownership trees so Topology becomes a Lifecycle child.
 - Moving hop SoftMigrate races into Lifecycle.
 
-**Cross-link:** [COMPOSITION_VOCABULARY.md](https://github.com/people-post/pp-dude/blob/main/docs/architecture/COMPOSITION_VOCABULARY.md); [OWNERSHIP.md](https://github.com/people-post/pp-dude/blob/main/docs/architecture/OWNERSHIP.md); [V037](#v037--calllifecycle-state--status-one-planner-armed); [V039](#v039--call-directhop-planner-machines); [V046](#v046--calltopologycontroller-independence); [CALLS.md](../../architecture/CALLS.md#calltopologycontroller-v046v047).
+**Cross-link:** [V037](#v037--calllifecycle-state--status-one-planner-armed); [V039](#v039--call-directhop-planner-machines); [V046](#v046--calltopologycontroller-independence); [CALLS.md](../../architecture/CALLS.md#calltopologycontroller-v046v047).
 
 ---
 
 ## V049 — Simultaneous dial on Accept (cross-NAT open)
 
 **Date:** 2026-09-23  
-**Status:** Accepted — addresses dogfood **B31** ([PR #214](https://github.com/people-post/pp-dude/pull/214))  
+**Status:** Accepted — addresses dogfood **B31** ([CROSS_NETWORK_B25_B31.md](CROSS_NETWORK_B25_B31.md))  
 **Decision:** On call-media Connect, **both offerer and answerer dial immediately**. Within the dial budget, **re-attempt `EnsureAssociation`** after a short backoff when a miss (or ok-but-not-connected) leaves no Connected PeerLink. Do **not** wait a long offerer-only inbound grace before the first dial.
 
 **Rationale:** Carrier IPv6 and home-router firewalls drop unsolicited inbound UDP. A flow works only after the inside host has sent to that remote IP:port. The previous policy (answerer dials once; offerer waits ~15 s then falls back) made **Mac → phone** succeed (phone opens the carrier hole; Mac dials into it) and **phone → Mac** fail (Mac dials into a closed hole and stops; windows barely overlap). Amp already elects one PeerLink under [A026](https://github.com/people-post/pp-cpp-amp/blob/main/docs/DECISIONS.md#a026--one-session-per-peerid-under-dual-dial-mesh-election); `CallMediaDirect` claims one stream — the old Critical-pool dual-hello deadlock is gone.
@@ -1167,7 +1163,7 @@ Topology needs (example of the litmus): arming, cancel epoch, hop-native progres
 | Third join (≥3 joined) | SoftMigrate onto the planned hop — or, if an accept reported it unreachable, **one** adjustment to a relay nobody reported unreachable and the refusing participant positively reached (a hop still being probed is unknown and excludes nothing — invitees may accept before their probes finish). No such relay → keep the planned hop and refuse the joiner (`CallHopRefuse`). The initiator decides from the joiner's **CallAccept** (it carries the report), never from a CallRoster that happens to arrive first — for a joiner it invited itself (a CallAccept goes only to the inviter; a guest another member added reaches the initiator only as a roster, so that roster forms the group). The decision is made once per call: after the plan is kept or adjusted, later joins take the later-join path. |
 | Later joins | Re-pick **only** when the current hop is **insufficient** for the newcomer: the hop is **full** (quote / attach refused for capacity) or the newcomer **cannot reach** it — both surface as the newcomer's attach failure, reported to the owner (`CallSfuAttachFailed`), so no separate wire reason is needed. The new hop must be one no member reported unreachable (their accept reports; a hop they never probed is unknown) and the newcomer can dial. Everyone moves — guests follow a `CallSfuAttach` for a different hop only from the owner (other members' attaches are publisher announces). One attempt per join (failing again on the hop the group moved to → refuse; without it the group ping-pongs between hops); failure → keep the hop, refuse the joiner. |
 | Anyone leaves | No re-evaluation. N dropping to 2 stays on the hop until hangup (V038 row "N drops to 2"). Recovery from a hop **failure** (guest re-attach, re-pick) is not re-evaluation and stays. |
-| Initiator leaves | The earliest-joined remaining participant becomes the hop owner for re-picks (`SoftMigrateLogic` initiator = earliest `joined_at` among Joined). Paid-hop ownership handover (confirmation dialog, prepaid window, renewal) is deferred to pricing [P004](https://github.com/people-post/pp-dude/blob/main/projects/pricing/DECISIONS.md#p004--paid-hop-ownership-handover-deferred). |
+| Initiator leaves | The earliest-joined remaining participant becomes the hop owner for re-picks (`SoftMigrateLogic` initiator = earliest `joined_at` among Joined). Paid-hop ownership handover (confirmation dialog, prepaid window, renewal) is deferred to pricing. |
 
 **Invariants:** join stamps (`joined_at`) come from one clock — the inviter stamps each join, invites and `CallRoster` carry the stamps, and an invitee never stamps itself or the inviter from its own clock — so every side names the same next owner from its own rows; ties break by identity. Invites carry the full roster (every invitee, not a snapshot taken mid-loop) **and** planners arm on joined count — the two ship together. The first acceptor's path used to depend on invite order (it took the 1:1 path only because its invite omitted later invitees); fixing the roster alone would make it wait for a hop while the initiator dials it directly.
 
@@ -1182,7 +1178,7 @@ Topology needs (example of the litmus): arming, cancel epoch, hop-native progres
 ## V051 — Voice or video answer; video calls start with the camera on
 
 **Date:** 2026-09-28  
-**Status:** Accepted — PR #230 (supersedes V009's camera default)  
+**Status:** Accepted (supersedes V009's camera default)  
 **Decision:** The caller picks **voice** or **video** when starting a call. A video ring offers **Answer as voice** besides Answer. A video call turns the local camera **on** once media connects (the user can turn it off); a voice call never does.
 
 | Rule | Detail |
@@ -1199,7 +1195,7 @@ Topology needs (example of the litmus): arming, cancel epoch, hop-native progres
 
 **Date:** 2026-09-29  
 **Status:** Accepted — outcomes in [CALLS.md § Call lifecycle](../../architecture/CALLS.md#call-lifecycle); supersedes the `CallLifecycle` class of [V037](#v037--calllifecycle-state--status-one-planner-armed) / [V041](#v041--calllifecycle-signaling-ports--stack-composition-root) / [V043](#v043--callsessionlifecycleports--callmediaseatports) (their State + Status rules stand)  
-**Decision:** There is no separate phase machine. Each `LiveCall` carries its call state and its own media progress (Status, live since the last failure, waiting for the key); `LiveCall::Phase()` projects them to `CallPhase`, and the device shows the active call, else the ring. `CallSessionManager::Apply(event)` runs the user's clicks (accept / decline / leave / retry / resume, answerer kick) and moves the call's media progress on media events. CSM builds the path arming ports over `LiveCalls`; the stack publishes the projection, refreshes chrome and wakes N025 listen on changes.
+**Decision:** There is no separate phase machine. Each `LiveCall` carries its call state and its own media progress (Status, live since the last failure, waiting for the key); `LiveCall::Phase()` projects them to `CallPhase`, and the device shows the active call, else the ring. `CallSessionManager::Apply(event)` runs the user's clicks (accept / decline / leave / retry / resume, answerer kick) and moves the call's media progress on media events. CSM builds the path arming ports over `LiveCalls`; the stack publishes the projection, refreshes chrome and wakes call-scoped listen on changes.
 
 | Rule | Detail |
 |------|--------|
@@ -1230,20 +1226,20 @@ Topology needs (example of the litmus): arming, cancel epoch, hop-native progres
 
 **Rationale:** In a group, declining is "not now", not "never" — people drop out and back in. Ending a group call for the last person, and with it everyone's way back in, makes the call die the moment the second-to-last leaves. Removal is usually for a reason; keeping the removed person in the call (and its key) surprises the owner. The join handshake reuses the mid-call invite instead of letting a stale view of the call pick a media path: the answering participant knows the roster and the hop.
 
-**Cross-link:** app lab `pp_app_lab.py` group scenarios; CALLS.md § Group calls.
+**Cross-link:** the app lab's group scenarios; CALLS.md § Group calls.
 
 ---
 
 ## V054 — One hop picker; durable relays first for the group SFU
 
 **Date:** 2026-10-25
-**Status:** Accepted (**implemented**, [#385](https://github.com/people-post/pp-dude/issues/385)) — the current rule is [CALLS.md § Group call hop](../../architecture/CALLS.md#group-call-hop--the-rule-now) **Amended 2026-12-10** by [LS009](../live-sessions/DECISIONS.md#ls009--one-state-machine-per-real-fact-planners-are-pure-functions-completions-carry-the-owners-epoch): one owner rule (the earliest joined) for the relay and the key rotation, numbered moves from the owner (`call_group_relay`), and a hand-over when the owner leaves or is gone.
+**Status:** Accepted (**implemented**) — the current rule is [CALLS.md § Group call hop](../../architecture/CALLS.md#group-call-hop--the-rule-now) **Amended 2026-12-10** by [LS009](../live-sessions/DECISIONS.md#ls009--one-state-machine-per-real-fact-planners-are-pure-functions-completions-carry-the-owners-epoch): one owner rule (the earliest joined) for the relay and the key rotation, numbered moves from the owner (`call_group_relay`), and a hand-over when the owner leaves or is gone.
 **Decision:**
 1. **The owner is the only picker** (earliest-joined; V050). Every other member waits for its `CallSfuAttach`. Retired: a phone owner deferring its pick to "a durable media_relay Node" (a code rule from 2026-09-17, never recorded here) and a non-owner PreferLocal Node picking itself (an override V035 was implemented with).
 2. **Participants suggest, the owner decides** — V050's planned hop, accept reports and attach-failure hints, unchanged.
 3. **Durable relays first:** for the group SFU hop the owner ranks org seeds and directory / DHT `media_relay` nodes before contacts' nodes, whatever `prefer_contacts_for_routing` says; the owner's own Node on a LAN-confirmed `Link` stays first (V035).
 
-**Rationale:** The deferral counted any listed media relay as a Node that would pick, but relays never pick; prod's seeds are listed in the directory, so a phone-owned group call never reached a hop (#385). Two pickers race. An SFU's upload grows with the square of the members, so a durable relay is the likely right host as a group grows; the old "short-term closed set" preference (V023) put a contact's home node first.
+**Rationale:** The deferral counted any listed media relay as a Node that would pick, but relays never pick; prod's seeds are listed in the directory, so a phone-owned group call never reached a hop. Two pickers race. An SFU's upload grows with the square of the members, so a durable relay is the likely right host as a group grows; the old "short-term closed set" preference (V023) put a contact's home node first.
 
 **Later:** a desktop Node in the call offers itself (first in its `reachable_hops`) for a small all-LAN call; load / RTT hints among durable relays.
 
@@ -1254,7 +1250,7 @@ Topology needs (example of the litmus): arming, cancel epoch, hop-native progres
 ## V055 — Call model first: one owner per fact, calls down / events up, one media call per device
 
 **Date:** 2026-11-02
-**Status:** Accepted (Hongwei, 2026-11-02); decision 3 amended by [V056](#v056--device-level-and-call-level-the-media-paths-are-per-call-objects). Amends [V042](#v042--calldirectmediaports--csm-without-callmediabridge), [V043](#v043--callsessionlifecycleports--callmediaseatports) and, for owned parts, [V048](#v048--composition-vocabulary-no-upward-concepts); the rule is [COMPOSITION_VOCABULARY.md § Ports](https://github.com/people-post/pp-dude/blob/main/docs/architecture/COMPOSITION_VOCABULARY.md#ports). Work: [PHASES § cm](PHASES.md#cm--call-model-v055).
+**Status:** Accepted (Hongwei, 2026-11-02); decision 3 amended by [V056](#v056--device-level-and-call-level-the-media-paths-are-per-call-objects). Amends [V042](#v042--calldirectmediaports--csm-without-callmediabridge), [V043](#v043--callsessionlifecycleports--callmediaseatports) and, for owned parts, [V048](#v048--composition-vocabulary-no-upward-concepts). Work: [PHASES § cm](PHASES.md#cm--call-model-v055).
 **Context:** A survey of calls (2026-11-02) found the rules "hold no pointer to a sibling" (V042 / V043) and "ports in the consumer's vocabulary" (V048) were met by adding ports, not by deciding who owns what: about 200 `std::function`s across 20 port structs, plus a 12-virtual host and 14 callback members on the session manager; the same few session-manager effects reached through four or five port shapes; ports that loop back into their owner (topology → "leave call" → session manager → seat → topology). Meanwhile the same fact had many writers: the active call in about 8 places, the media path in 7, failure details in 4 classes, the session rows written by 5 classes; the seat kept a media state nobody read. The ports hid types but encapsulated nothing.
 **Decision:**
 1. **One owner per fact.** Each fact about a call has one writer; the rest read it or send that owner events. `LiveCall` owns call state, media status, path, failure and recovery reason (CALLS.md § Call state: one owner); the session workflow is the one writer of the session rows; the seat is the exclusive lock only.
@@ -1271,7 +1267,7 @@ Topology needs (example of the litmus): arming, cancel epoch, hop-native progres
 **Context:** V055 decision 3 had the per-call media session "created when its media starts and destroyed when it stops", with path strategies behind it. Read that way, the 1:1 bridge and the hop topology had to split into a long-lived service plus per-call state: a failed call stays open (its path must outlive its media), and an inbound 1:1 hello can arrive before the call's media starts. Both paths mixed device-level parts with about 20 (bridge) and six clusters (hop) of per-call fields, each with its own call id and "is this still my call" checks.
 **Decision:**
 1. **Two levels.** *Device level* — one of each, long-lived, never a "current call": the media engine and the seat (one call has media), the mesh services (connectivity / reach, relay client), the hop service (relay deps, hop ranking, hop planning — it runs before a call has media), a doorway for inbound call media (hands a hello to the call it names, holding it while that call is not there yet), and `LiveCalls`. A device-level part may hold a call id only as an index. *Call level* — one per open call, alive from admission to close: `LiveCall` (its facts) and the call's media session, which holds at most one path.
-2. **The paths are whole per-call objects.** The 1:1 path (today's bridge) and the group path (today's topology + migrate workflow) are built for one call and know it; they report to their session (V055 events, the call implied). Direct → Hop is a hand-off, never back: the session holds both paths while the 1:1 leg keeps the link until the others are heard on the hop (#431), then releases the 1:1 leg. A call's paths share one flag, "the hop carries this call's media" (the hop path writes it, the 1:1 path reads it on transport I/O).
+2. **The paths are whole per-call objects.** The 1:1 path (today's bridge) and the group path (today's topology + migrate workflow) are built for one call and know it; they report to their session (V055 events, the call implied). Direct → Hop is a hand-off, never back: the session holds both paths while the 1:1 leg keeps the link until the others are heard on the hop, then releases the 1:1 leg. A call's paths share one flag, "the hop carries this call's media" (the hop path writes it, the 1:1 path reads it on transport I/O).
 3. **The session lives with the call** (admission to close), not with its media: a failed, open call keeps its path for Retry and the peer's reconnect.
 4. **Facts the paths kept about the call move to `LiveCall`** (media attempted, failed but open).
 **Rationale:** The split service / per-call-state shape would keep two objects per path and a routing layer between them; per-call objects remove the current-call fields, the generation stamps and the call-id checks outright, and make the session the only thing that touches the engine.
@@ -1301,7 +1297,7 @@ Topology needs (example of the litmus): arming, cancel epoch, hop-native progres
 **Date:** 2026-11-02
 **Status:** Accepted (Hongwei, 2026-11-02). Work: [PHASES § cl](PHASES.md#cl--call-control-on-a-live-lane-v058).
 
-**Context:** Call control was meant to reuse messaging, live instead of stored. It does: it rides the control lane ([P2P_MESSAGING § The control lane](https://github.com/people-post/pp-dude/blob/main/docs/architecture/P2P_MESSAGING.md#the-control-lane)) — E2E per pair, unsequenced, never stored, relay first plus a copy over a live link. Three things fell short of "live" or of "reuse":
+**Context:** Call control was meant to reuse messaging, live instead of stored. It does: it rides the control lane — E2E per pair, unsequenced, never stored, relay first plus a copy over a live link. Three things fell short of "live" or of "reuse":
 
 - A relay send that failed was retried only on the next inbox wake, and a quiet inbox may not wake for a long time.
 - A group call fans its control out by hand. Calls loop over members in four places (`FanOutToJoined`, its ringing variant, `InviteAll`, which stops at the first failure, and `SendToEveryoneOffered`), and group membership has its own `FanOutPairwise`.
@@ -1312,11 +1308,11 @@ Topology needs (example of the litmus): arming, cancel epoch, hop-native progres
 2. **One multi-recipient control send in delivery** (`ControlLane::SendToMany`). It resolves each recipient (its route, maybe a directory lookup; the pair's session, maybe opened) and seals its copy on the critical workers, in parallel, and gives one result per recipient. Today each of those ran serially on the caller's thread, which for calls is the calls loop. The users:
    - **Calls' fire-and-forget fan-outs** (roster, attach, ended, join requests): `CallControlClient::SendToEach`.
    - **Group membership's roster check**, and the device-list notice to contacts.
-   - **Not group membership's member events.** They ride the stored, ordered chat stream (G016's pending sends depend on it), not the control lane.
+   - **Not group membership's member events.** They ride the stored, ordered chat stream (group membership's pending sends depend on it), not the control lane.
    - **Not invites.** They stay synchronous on the calls loop, because an accept must find its invite recorded. They become best-effort: whoever can be invited rings, and a start fails only when nobody could be (it used to stop at the first failure, after earlier invitees had rung).
 3. **Group roster changes are events.** Messaging publishes them (a member left or was removed, the group dissolved). Calls subscribes and drops the one-second poll.
-4. **Acks are deferred.** A control ack could only say "queued". The call family's apply is asynchronous (queued on the calls loop), so the ack cannot say "applied". The family that must know its peer has a message, media keys, already resends it (#381), and that resend also covers a key the peer cannot open yet. Latency is the relay's delivery time, which an ack does not shorten. What an ack would catch, a message the relay took that was lost before it was applied, is rare. Revisit if the lab shows such losses.
-5. **Send-once group control is a design note, not work.** One copy for the group would need one of three things: a group key (groups have none: [group-chat](https://github.com/people-post/pp-dude/blob/main/projects/group-chat/DESIGN.md) is pairwise, N ciphertexts per message), relay fan-out (the relay does not know groups), or the hop carrying control. Each is a wire and trust change. At ≤ 50 members (G014), parallel pairwise copies (2) are enough.
+4. **Acks are deferred.** A control ack could only say "queued". The call family's apply is asynchronous (queued on the calls loop), so the ack cannot say "applied". The family that must know its peer has a message, media keys, already resends it, and that resend also covers a key the peer cannot open yet. Latency is the relay's delivery time, which an ack does not shorten. What an ack would catch, a message the relay took that was lost before it was applied, is rare. Revisit if the lab shows such losses.
+5. **Send-once group control is a design note, not work.** One copy for the group would need one of three things: a group key (groups have none: group chat is pairwise, N ciphertexts per message), relay fan-out (the relay does not know groups), or the hop carrying control. Each is a wire and trust change. At ≤ 50 members (the group size limit), parallel pairwise copies (2) are enough.
 
 **Rationale:** Control already reuses messaging. What it lacked was the "live" part (1) and a group-shaped edge onto it (2, 3), and none of that needs a wire change. Acks and a group key would cost a protocol for problems the call family already covers or that the size limit keeps small.
 
@@ -1326,7 +1322,7 @@ Topology needs (example of the litmus): arming, cancel epoch, hop-native progres
 
 ## V059 — Spotlight one person in Immersive
 
-Moved to pp-dude, with the app's other decisions about what the user sees (2026-12-09, capability-repos CR025): [projects/call-screen/DECISIONS.md § V059](https://github.com/people-post/pp-dude/blob/main/projects/call-screen/DECISIONS.md#v059--spotlight-one-person-in-immersive).
+Moved to the app, with its other decisions about what the user sees (2026-12-09).
 
 ## V060 — A call says when it is on hold or its camera is paused
 
@@ -1349,9 +1345,9 @@ Moved to pp-dude, with the app's other decisions about what the user sees (2026-
 ## V061 — Android keeps a call's microphone in the background
 
 **Date:** 2026-11-05
-**Status:** Accepted (Hongwei, 2026-11-05: the follow-ups of the interruption audit). Implemented: `OngoingCallService` (foundation/platform), `PpCallService.java`, `CallController::SyncOngoingCall`.
+**Status:** Accepted (Hongwei, 2026-11-05: the follow-ups of the interruption audit). Implemented: the app's platform `OngoingCallService`, `PpCallService.java`, `CallController::SyncOngoingCall`.
 
-**Context:** Android gives an app in the background silence from the microphone (9+) unless it runs a foreground service, and from Android 14 that service must be of the microphone type. Only the opt-in "Stay connected" service (P011, `specialUse`) ran one, so a call with the app in the background (another app opened, the screen locked) sent silence.
+**Context:** Android gives an app in the background silence from the microphone (9+) unless it runs a foreground service, and from Android 14 that service must be of the microphone type. Only the opt-in "Stay connected" service (`specialUse`) ran one, so a call with the app in the background (another app opened, the screen locked) sent silence.
 
 **Decision:**
 1. **While this device is in a call** (the presenter's active call), `PpCallService` runs: a foreground service of type `microphone`, with an ongoing-call notification — who the call is with, Hang up (the system's call style; a tap opens the app). It stops when the call ends, or with the app's activity.
@@ -1364,18 +1360,18 @@ Moved to pp-dude, with the app's other decisions about what the user sees (2026-
 ## V062 — Guests in a group's call: labelled, brought by members, removed by owner and admins
 
 **Date:** 2026-11-05
-**Status:** Accepted (Hongwei, 2026-11-05) — **implemented 2026-11-05** (`lib/calls/CallGuests`, `call_remove`, the `guest` / `brought_by` fields; the current rule is [CALLS.md § Guests in a group's call](../../architecture/CALLS.md)); with the open-groups work ([group-chat G017–G022](https://github.com/people-post/pp-dude/blob/main/projects/group-chat/DECISIONS.md#g017--open-groups-roles-and-two-presets), PHASES § O there). Amends V053 (who is in a group's call). "Add {name} to the group" is offered to the owner until members invite (group-chat o4).
+**Status:** Accepted (Hongwei, 2026-11-05) — **implemented 2026-11-05** (`lib/calls/CallGuests`, `call_remove`, the `guest` / `brought_by` fields; the current rule is [CALLS.md § Guests in a group's call](../../architecture/CALLS.md)); with the open-groups work. Amends V053 (who is in a group's call). "Add {name} to the group" is offered to the owner until members invite.
 
 **Context:** Guests already exist: any participant can add anyone to any call from the in-call "Add people" picker (`CallPresenter::InviteToActiveCall`, the mid-call invite), and a guest joins without joining the group (DESIGN row 4). What a group's call lacks is a way to see who is a guest, a say for the group in who may bring one, and a way to remove one — today nobody can remove anyone from a call.
 
 **Decision:**
 
 1. **Brought by.** In a group's call (`origin_group_id`), the mid-call invite to someone outside the group's roster carries `guest: true` and `brought_by` (the member who sent it). Every participant shows "{name} joined as {brought_by}'s guest", and the guest's tile is labelled "Guest".
-2. **Who may bring a guest:** a group member allowed to invite under the group's preset (G017: any member in an Open group, admins and the owner in a Managed one). Guests do not bring guests: a guest's device has no roster to check against, and chains of strangers would follow. Each participant's device checks the bringer against the group's roster and refuses an invite that breaks the rule.
-3. **Who may remove a guest:** the group's owner and admins (G017). `call_remove {call_id, identity}` from one of them, checked against the group roster, is taken by every participant as that guest's leave: the media key rotates without them (V003), and their device leaves. A device that ignores it is cut off by the rotation. **Members are not removed from a call:** a member could tap Join again at once (V053); to keep a member out, remove them from the group, which drops them from its call (V053, unchanged).
-4. **A guest stays a guest.** No chat history, no member list, no group membership. A guest who leaves cannot ask to rejoin (V053: only members may ask); a member in the call brings them back. A member allowed to invite can turn them into a group invite ("Add {name} to the group"), which the guest still accepts (G019).
+2. **Who may bring a guest:** a group member allowed to invite under the group's preset (any member in an Open group, admins and the owner in a Managed one). Guests do not bring guests: a guest's device has no roster to check against, and chains of strangers would follow. Each participant's device checks the bringer against the group's roster and refuses an invite that breaks the rule.
+3. **Who may remove a guest:** the group's owner and admins. `call_remove {call_id, identity}` from one of them, checked against the group roster, is taken by every participant as that guest's leave: the media key rotates without them (V003), and their device leaves. A device that ignores it is cut off by the rotation. **Members are not removed from a call:** a member could tap Join again at once (V053); to keep a member out, remove them from the group, which drops them from its call (V053, unchanged).
+4. **A guest stays a guest.** No chat history, no member list, no group membership. A guest who leaves cannot ask to rejoin (V053: only members may ask); a member in the call brings them back. A member allowed to invite can turn them into a group invite ("Add {name} to the group"), which the guest still accepts.
 5. **What the guest is told:** "Joining shows you to the N people in this call." Signalling needs their card on every participant's device.
-6. **Calls with no group are unchanged:** anyone may add people, and nobody removes anyone (anyone can leave). Groups bring roles; a call that needs them can become a group ([G022](https://github.com/people-post/pp-dude/blob/main/projects/group-chat/DECISIONS.md#g022--make-a-group-during-a-call)).
+6. **Calls with no group are unchanged:** anyone may add people, and nobody removes anyone (anyone can leave). Groups bring roles; a call that needs them can become a group.
 
 **Rationale:** An open group lets its members bring friends into its call; order is kept the way the group keeps it, by its owner and admins, under the same preset as invites. Labelling guests and who brought them keeps an open call accountable without a gate.
 **Alternatives:** A separate guest setting (a second knob next to the preset); guests bring guests (unchecked chains); removal of members from a call (undone by Join); the bringer may remove its guest (a second rule next to the group's); a host for ad-hoc calls (calls are hostless, DESIGN row 5).
@@ -1384,48 +1380,48 @@ Moved to pp-dude, with the app's other decisions about what the user sees (2026-
 ## V063 — Call audio is best effort; the codec recovers losses
 
 **Date:** 2026-11-06
-**Status:** **Superseded by [V065](#v065--call-audio-keeps-a-delay-budget-audio-before-video)** (2026-11-11): audio keeps a delay budget and goes before video wherever they queue together; "no class priority" was drift, not design. Was: Accepted (Hongwei, 2026-11-06), recording what the code had done since 2026-08 (1:1) and 2026-11-03 (groups: pp-cpp-mesh v3.1.0, the hop's data lane), superseding audio's `reliable_ordered` / "FIFO; even if late" in V024 and N021 and the hop-queue rule in V032 / V034. The current rule: [MEDIA_CHANNELS § Channel type](https://github.com/people-post/pp-dude/blob/main/docs/contracts/MEDIA_CHANNELS.md#channel-type-relay-qos).
+**Status:** **Superseded by [V065](#v065--call-audio-keeps-a-delay-budget-audio-before-video)** (2026-11-11): audio keeps a delay budget and goes before video wherever they queue together; "no class priority" was drift, not design. Was: Accepted (Hongwei, 2026-11-06), recording what the code had done since 2026-08 (1:1) and 2026-11-03 (groups: pp-cpp-mesh v3.1.0, the hop's data lane), superseding audio's `reliable_ordered` / "FIFO; even if late" in V024 and the relay framing and the hop-queue rule in V032 / V034.
 
-**Context:** V024 and N021 put call audio on `reliable_ordered` (deliver in order, even if late), and V032 / V034 told the hop never to shed it for video. An audit while stress-testing pp-node (2026-11-06, [STRESS_LAB.md](https://github.com/people-post/pp-dude/blob/main/docs/ops/STRESS_LAB.md)) found the code had moved on: audio is not resent on any normal path, and the stamp changes nothing.
+**Context:** V024 and the relay framing put call audio on `reliable_ordered` (deliver in order, even if late), and V032 / V034 told the hop never to shed it for video. An audit while stress-testing a serving node (2026-11-06) found the code had moved on: audio is not resent on any normal path, and the stamp changes nothing.
 
 **Decision:**
 
-1. **Every normal path is best effort.** A 1:1 call's media rides the BestEffort `Realtime` channel, direct or through a circuit (the inner media channel is BestEffort; the outer splice too, [CALL_MEDIA_CIRCUIT](https://github.com/people-post/pp-dude/blob/main/projects/adp/CALL_MEDIA_CIRCUIT.md)). A group call's media rides the participant's data lane on the hop (`/pp-mesh/media-relay-data/1.0.0`, BestEffort, the oldest dropped). A lost frame costs that frame, never a stall.
-2. **The fallback stays reliable.** Without a data lane (a hop reached through a circuit, or one older than pp-cpp-mesh v3.1.0) group media rides the participant's control channel, which is Reliable. That is a compatibility path, not a policy. *Amended 2026-11-11 (pp-cpp-mesh v6.8.0):* a lane that is opening, or that timed out or ended, is no longer a reason for the fallback. Until then a slow lane open put a member's media on the reliable channel for the rest of its call, seconds late. Now media waits for the lane, dropped meanwhile, and the fallback drops a frame past 150 ms (audio) or 300 ms (video) of queue. Current rule: [MEDIA_CHANNELS § Channel type](https://github.com/people-post/pp-dude/blob/main/docs/contracts/MEDIA_CHANNELS.md#channel-type-relay-qos).
+1. **Every normal path is best effort.** A 1:1 call's media rides the BestEffort `Realtime` channel, direct or through a circuit (the inner media channel is BestEffort; the outer splice too). A group call's media rides the participant's data lane on the hop (`/pp-mesh/media-relay-data/1.0.0`, BestEffort, the oldest dropped). A lost frame costs that frame, never a stall.
+2. **The fallback stays reliable.** Without a data lane (a hop reached through a circuit, or one older than pp-cpp-mesh v3.1.0) group media rides the participant's control channel, which is Reliable. That is a compatibility path, not a policy. *Amended 2026-11-11 (pp-cpp-mesh v6.8.0):* a lane that is opening, or that timed out or ended, is no longer a reason for the fallback. Until then a slow lane open put a member's media on the reliable channel for the rest of its call, seconds late. Now media waits for the lane, dropped meanwhile, and the fallback drops a frame past 150 ms (audio) or 300 ms (video) of queue.
 3. **`ReliableOrdered` is a label.** Senders still stamp audio `0` (the wire keeps its values); a hop treats it like any other frame. Only `LatestLossy` changes a hop's behaviour (the stale non-keyframe drop). The hop's queues have no class priority.
 4. **The codec covers losses:** Opus in-band FEC (tuned for 10 % loss), loss concealment on a gap, and the receiver's jitter buffer (target 60–400 ms, adapting to arrival jitter; at most 800 ms).
 5. **Resending audio is rejected for real-time calls:** a resent 20 ms frame arrives after its playout slot, and under load resends add to the very queue that is late. Audio before video stays a sender rule (V024's priority and rate ladder), not a transport class.
 
 **Rationale:** Late audio is worse than lost audio in a conversation; FEC and concealment hide single losses well. One best-effort lane per peer keeps the hop simple and blind.
-**Open:** a deadline on real-time media in a link's send queue — under overload media waits there instead of being dropped (STRESS_LAB § What limits a node, with the data plane's threading).
+**Open:** a deadline on real-time media in a link's send queue — under overload media waits there instead of being dropped (what limits a node under stress, with the data plane's threading).
 
 
 ## V064 — Call waiting (Hold & Accept): not now
 
-Moved to pp-dude, with the app's other decisions about what the user sees (2026-12-09, capability-repos CR025): [projects/call-screen/DECISIONS.md § V064](https://github.com/people-post/pp-dude/blob/main/projects/call-screen/DECISIONS.md#v064--call-waiting-hold--accept-not-now).
+Moved to the app, with its other decisions about what the user sees (2026-12-09).
 
 ## V065 — Call audio keeps a delay budget; audio before video
 
 **Date:** 2026-11-11
-**Status:** Accepted (Hongwei, 2026-11-11) — **supersedes [V063](#v063--call-audio-is-best-effort-the-codec-recovers-losses)**. **Amended by [V066](#v066--media-frames-carry-their-capture-time-playout-schedules-by-it-the-frame-has-an-extension-block)** (2026-11-13): decision 8's buffer schedules by the sender's capture time, not by seq; budget, target, cap and silence catch-up unchanged. It restores the middle ground of V024 (audio ≫ video), N021, V032 (drop the oldest audio, never skip to the latest) and V034 (never shed audio to queue video), as a delay budget instead of "deliver even if late". Decisions 6–8 were taken the same day, after the audit in decision 2 (pp-cpp-mesh v7.0.0, pp-cpp-amp v6.0.0). The current rule: [MEDIA_CHANNELS § Channel type](https://github.com/people-post/pp-dude/blob/main/docs/contracts/MEDIA_CHANNELS.md#channel-type-relay-qos).
+**Status:** Accepted (Hongwei, 2026-11-11) — **supersedes [V063](#v063--call-audio-is-best-effort-the-codec-recovers-losses)**. **Amended by [V066](#v066--media-frames-carry-their-capture-time-playout-schedules-by-it-the-frame-has-an-extension-block)** (2026-11-13): decision 8's buffer schedules by the sender's capture time, not by seq; budget, target, cap and silence catch-up unchanged. It restores the middle ground of V024 (audio ≫ video), V032 (drop the oldest audio, never skip to the latest) and V034 (never shed audio to queue video), as a delay budget instead of "deliver even if late". Decisions 6–8 were taken the same day, after the audit in decision 2 (pp-cpp-mesh v7.0.0, pp-cpp-amp v6.0.0).
 
 **Context:** V063 found that call audio was best effort on every normal path and that the hop's queues had no class priority, and made that the rule. That accepted drift as design. Plain best effort gives up "audio before video" wherever the two share a queue; strict reliability ("deliver even if late") makes a conversation lag behind itself. What a listener needs is audio on time, and its losses covered.
 
 **Decision:**
 
 1. **A delay budget.** Call audio aims at about 300 ms mouth to ear, and never more than 400 ms (ITU-T G.114: conversation stays usable to ~400 ms). Inside the budget audio comes first, and a loss is recovered where it can be: Opus in-band FEC, the jitter buffer waiting for a late packet. Past the budget a frame is concealed, never waited for.
-2. **Audio before video wherever they queue together.** Under congestion video is shed first; audio drops only its own oldest frames and never skips to the latest. Transports stay content-agnostic: if a link or a hop needs to know, it gets a generic rank per frame, never "audio" or "video" ([COMPOSITION_VOCABULARY](https://github.com/people-post/pp-dude/blob/main/docs/architecture/COMPOSITION_VOCABULARY.md)). Where media waited (audit 2026-11-11):
-   - **A best-effort lane holds nothing.** The 1:1 `Realtime` channel (direct or through a circuit) and a member's data lane to the hop, both ways, send in the same pump round, straight to the socket. Under overload frames are lost in the kernel: a node's receive buffer ([STRESS_LAB](https://github.com/people-post/pp-dude/blob/main/docs/ops/STRESS_LAB.md)), a phone link's queue. Those are first in, first out, and the app cannot rank in them. There only the sender's rate acts (V024's ladder: video gives way first).
+2. **Audio before video wherever they queue together.** Under congestion video is shed first; audio drops only its own oldest frames and never skips to the latest. Transports stay content-agnostic: if a link or a hop needs to know, it gets a generic rank per frame, never "audio" or "video". Where media waited (audit 2026-11-11):
+   - **A best-effort lane holds nothing.** The 1:1 `Realtime` channel (direct or through a circuit) and a member's data lane to the hop, both ways, send in the same pump round, straight to the socket. Under overload frames are lost in the kernel: a node's receive buffer, a phone link's queue. Those are first in, first out, and the app cannot rank in them. There only the sender's rate acts (V024's ladder: video gives way first).
    - **The reliable fallback was the one shared queue** (media on a hop's control channel: a hop behind a circuit, or one older than the data lane). A first cut dropped video there sooner than audio; decision 6 removed the fallback instead.
 3. **Catch-up is never heard.** The receiver never plays faster to catch up and never cuts speech while there is silence to skip.
 4. **No resends in this step.** NACK / resend inside the budget, Opus DRED, adaptive FEC and time-scaling are decisions of their own.
-5. **Measured by what users hear.** The app lab reports, per listener: concealed audio time (PLC and FEC), speech cut to catch up, packets that came after their slot, underruns (`heard_<name>`, [TEST_STRATEGY § Video](https://github.com/people-post/pp-dude/blob/main/docs/ops/TEST_STRATEGY.md)).
+5. **Measured by what users hear.** The app lab reports, per listener: concealed audio time (PLC and FEC), speech cut to catch up, packets that came after their slot, underruns (`heard_<name>`).
 6. **Media rides a best-effort lane on every path; nothing carries it reliably.** Both lanes — a reliable control channel and a best-effort data lane — exist on every connection to a hop: direct, and through a circuit. A hop reachable only through a circuit is reached by a link nested through the relay (A024, as a 1:1 call's peer is), and both lanes open on it. Media is never sent on a control channel: until the lane is open it is dropped and the lane tried again. A hop that does not serve the lane is not a media hop: the attach fails, and the caller picks another hop or path. **No compatibility with hops older than the data lane**, and no other bridge for older peers: pre-release, old code goes. The reliable fallback, its 150 / 300 ms deadlines, the media-relay tunnel through a circuit and the channels' drop-oldest outbound queues (they never filled) are removed.
 7. **A frame's channel type says only what a relay does with it:** `Forward` (audio: every frame forwarded as it came) or `LatestLossy` (video: a stale non-keyframe is dropped). It was `ReliableOrdered`, a label nothing honoured. The wire keeps its values (0, 1); a third value (2, `BestEffort`) is refused.
-8. **The jitter buffer holds at most 400 ms** (the budget). Its adaptive target runs 60–300 ms, so there is room above it to catch up in silences. Above the target the engine skips decoded silence, one frame per slot; past the cap it skips silence first, as much as the excess, and cuts speech to the cap only when the head of the buffer is speech. A surplus within the cap is no longer trimmed after 500 ms (that cut speech whatever it held). **An outage is not jitter** ([#593](https://github.com/people-post/pp-dude/issues/593): a relayed call's audio stopped for 0.6–1.5 s every 10–30 s, then came in a burst; the target pinned at its 400 ms top for the rest of the call and the overflow cut speech): a packet later than the target's top could hold starts an outage, and its backlog does not feed the target. An underrun waits for the next packet up to the target's top, then conceals its slots; their packets are dropped as late when they come.
+8. **The jitter buffer holds at most 400 ms** (the budget). Its adaptive target runs 60–300 ms, so there is room above it to catch up in silences. Above the target the engine skips decoded silence, one frame per slot; past the cap it skips silence first, as much as the excess, and cuts speech to the cap only when the head of the buffer is speech. A surplus within the cap is no longer trimmed after 500 ms (that cut speech whatever it held). **An outage is not jitter** (a reported case: a relayed call's audio stopped for 0.6–1.5 s every 10–30 s, then came in a burst; the target pinned at its 400 ms top for the rest of the call and the overflow cut speech): a packet later than the target's top could hold starts an outage, and its backlog does not feed the target. An underrun waits for the next packet up to the target's top, then conceals its slots; their packets are dropped as late when they come.
 
 **Rationale:** Late audio is worse than lost audio, and lost audio is worse than lost video. A budget says when to stop waiting; "audio first" says what gives way before that. Both keep the hop blind. One lane kind per purpose on every path leaves nothing to fall back to, so nothing can quietly make media reliable again.
-**Alternatives:** keep V063 (pure best effort: video can push audio out of a shared queue); reliable audio (N021: a conversation that falls behind); a separate lane per class (two lanes per member, for a queue that is not in userspace); keep the fallback with per-kind deadlines (the first cut of decision 2: still media on a reliable channel, for hops no release needs); derive the relay's class from the channel byte instead of a type (it would tie a relay to the app's channel layout; the type keeps it blind).
+**Alternatives:** keep V063 (pure best effort: video can push audio out of a shared queue); reliable audio (a conversation that falls behind); a separate lane per class (two lanes per member, for a queue that is not in userspace); keep the fallback with per-kind deadlines (the first cut of decision 2: still media on a reliable channel, for hops no release needs); derive the relay's class from the channel byte instead of a type (it would tie a relay to the app's channel layout; the type keeps it blind).
 **Open:**
 - Audio first at the bottleneck itself (a phone's uplink, a member's downlink): the sender's rate and the subscriber's choice of video are the levers there. On a 600 kbit/s uplink with no loss, listeners lose 0.6–1.6 % of the audio (lab, 2026-11-11), most likely behind video keyframes in the phone's own queue.
 - Speech is still cut when a burst past the cap starts with speech (counted as speech drops).
@@ -1434,26 +1430,26 @@ Moved to pp-dude, with the app's other decisions about what the user sees (2026-
 ## V066 — Media frames carry their capture time; playout schedules by it; the frame has an extension block
 
 **Date:** 2026-11-13
-**Status:** Accepted (Hongwei, 2026-11-13). Amends [V065](#v065--call-audio-keeps-a-delay-budget-audio-before-video) decision 8. Current rule: [WIRE_SCHEMAS § Media frames](https://github.com/people-post/pp-dude/blob/main/docs/contracts/WIRE_SCHEMAS.md#media-frames), [CALLS.md § Audio playout](../../architecture/CALLS.md). pp-cpp-mesh v8.0.0 (frame v4).
+**Status:** Accepted (Hongwei, 2026-11-13). Amends [V065](#v065--call-audio-keeps-a-delay-budget-audio-before-video) decision 8. Current rule: [CALLS.md § Audio playout](../../architecture/CALLS.md). pp-cpp-mesh v8.0.0 (frame v4).
 
-**Context:** #605: after a sender's audio paused for a second or more (a Siri interruption or hold, a speaker toggle, a mute), the receiver never played it again until redial. V065's buffer (9c150e948, for #593) treated `seq` as a clock: during an underrun the expected seq moved on with wall time, so a network gap's stale backlog was dropped as late. But a sender that pauses sends nothing and uses no seq; it resumes one seq after where it stopped, behind the moved-on expectation, at the nominal rate — every packet late, forever. Before V065 the buffer waited and played the next packet (a pause was fine, a burst queued its backlog as delay: #593). Seq cannot tell the two apart; time can.
+**Context:** after a sender's audio paused for a second or more (a Siri interruption or hold, a speaker toggle, a mute), the receiver never played it again until redial. V065's buffer (for the outage bursts) treated `seq` as a clock: during an underrun the expected seq moved on with wall time, so a network gap's stale backlog was dropped as late. But a sender that pauses sends nothing and uses no seq; it resumes one seq after where it stopped, behind the moved-on expectation, at the nominal rate — every packet late, forever. Before V065 the buffer waited and played the next packet (a pause was fine, a burst queued its backlog as delay: the outage bursts). Seq cannot tell the two apart; time can.
 
 **Decision:**
 1. **The sender is honest about time.** Every media frame carries `capture_ts`: ms since the sender session started, of its first sample (audio: counted in the packets' length while the microphone streams, stepped to the steady clock across a gap — `AudioCaptureClock`; video: the camera frame's time). It is in the frame's core header, authenticated as associated data; the nonce is unchanged.
-2. **The receiver schedules by time; seq keeps order.** A playout head on the sender's clock; a packet plays its target delay after it arrives; one whose time has passed is a late drop (#593's backlog); a time gap with no seq missing is a pause (silence, then on time — #605); a missing seq is a loss (FEC / PLC). Clock drift is absorbed by silence catch-up and underruns, no estimator. A new `instance` starts over; a stream only late for a second is re-timed.
+2. **The receiver schedules by time; seq keeps order.** A playout head on the sender's clock; a packet plays its target delay after it arrives; one whose time has passed is a late drop (an outage's backlog); a time gap with no seq missing is a pause (silence, then on time); a missing seq is a loss (FEC / PLC). Clock drift is absorbed by silence catch-up and underruns, no estimator. A new `instance` starts over; a stream only late for a second is re-timed.
 3. **The frame can grow without a cutover.** Frame v4 adds an extension block after the core: `ext_len`, then `type · len · value`; a receiver skips types it does not know, except those with the must-understand bit (0x80), which drop the frame at receivers (hops forward them); malformed blocks are dropped everywhere. The version changes only when the core, the seal or the nonce changes meaning.
 4. **`jb_late_drops`** goes into the `media_health` line, so a stream stuck as late would show at a glance.
 
-**Rationale:** a sequence number answers "which packet, is one missing"; a timestamp answers "when". Using one for both forced a guess (#593 vs #605). Putting the time in the core, not an extension, keeps the frame smaller (4 B, not 7) and at a fixed offset; the extension block keeps the next optional field from needing a cutover.
+**Rationale:** a sequence number answers "which packet, is one missing"; a timestamp answers "when". Using one for both forced a guess (an outage's burst vs a sender's pause). Putting the time in the core, not an extension, keeps the frame smaller (4 B, not 7) and at a fixed offset; the extension block keeps the next optional field from needing a cutover.
 **Alternatives:** receiver-only (re-anchor when late packets keep coming at the nominal pace without the lag shrinking: a heuristic, fails on a paced backlog); time-based seq (no format change, but a pause then reads as loss and FEC never applies across it); the capture time as an extension (+3 B a frame for a field every frame has).
-**Cost:** a wire cutover — frame v3 and v4 do not interoperate; apps and pp-node (hops) ship together ([COMPATIBILITY.md](https://github.com/people-post/pp-dude/blob/main/docs/contracts/COMPATIBILITY.md)). 5 B more per frame (the 4 B time, the 1 B `ext_len`).
+**Cost:** a wire cutover — frame v3 and v4 do not interoperate; apps and serving nodes (hops) ship together. 5 B more per frame (the 4 B time, the 1 B `ext_len`).
 
 ## V067 — Every participant sends every 40 ms; each device watches each participant
 
 **Date:** 2026-11-16
-**Status:** Accepted (Hongwei, 2026-11-16) → built (2026-11-16); amended 2026-11-17 (8: a device cut off itself asks back in — its first Open item; the second is [V068](#v068--a-rotations-minter-seals-with-the-new-key-once-the-others-hold-it)). Narrows B97's call-wide watch (`StepNoMediaWatch`) to a group call off the hop; composes with V053's wait alone and V003's rotation. The current rule: [CALLS.md § Participant liveness](../../architecture/CALLS.md#participant-liveness-v067). **Extended 2026-12-10** by [LS009](../live-sessions/DECISIONS.md#ls009--one-state-machine-per-real-fact-planners-are-pure-functions-completions-carry-the-owners-epoch): participant liveness on the pair path too; cut-off and shut-out stay group-only.
+**Status:** Accepted (Hongwei, 2026-11-16) → built (2026-11-16); amended 2026-11-17 (8: a device cut off itself asks back in — its first Open item; the second is [V068](#v068--a-rotations-minter-seals-with-the-new-key-once-the-others-hold-it)). Narrows the call-wide no-media watch (`StepNoMediaWatch`) to a group call off the hop; composes with V053's wait alone and V003's rotation. The current rule: [CALLS.md § Participant liveness](../../architecture/CALLS.md#participant-liveness-v067). **Extended 2026-12-10** by [LS009](../live-sessions/DECISIONS.md#ls009--one-state-machine-per-real-fact-planners-are-pure-functions-completions-carry-the-owners-epoch): participant liveness on the pair path too; cut-off and shut-out stay group-only.
 
-**Context:** [#617](https://github.com/people-post/pp-dude/issues/617): in a 3-party video call one phone's app was killed by iOS. A killed process sends no `call_leave`; the other two kept him in the call, his last video frame on screen, and nothing would ever have removed him. A participant left only by `call_leave`, a media `bye` or a decline. Heartbeats are per media path, and in the SFU topology the path ends at the hop, which stays up when a publisher dies; the only timeout was call-wide (B97: nothing from anyone for 30 s ends the call). The follow-up on the issue adds that even after a clean leave the departed publisher's stream stays subscribed and in the engine until the call ends (playout concealing it, ~50 underruns/s). Small groups have no direct mesh (N ≥ 3 is always the hop, V038); a group call with two on its 1:1 path has that path's own liveness.
+**Context:** in a 3-party video call one phone's app was killed by iOS. A killed process sends no `call_leave`; the other two kept him in the call, his last video frame on screen, and nothing would ever have removed him. A participant left only by `call_leave`, a media `bye` or a decline. Heartbeats are per media path, and in the SFU topology the path ends at the hop, which stays up when a publisher dies; the only timeout was call-wide (nothing from anyone for 30 s ends the call). The follow-up on the issue adds that even after a clean leave the departed publisher's stream stays subscribed and in the engine until the call ends (playout concealing it, ~50 underruns/s). Small groups have no direct mesh (N ≥ 3 is always the hop, V038); a group call with two on its 1:1 path has that path's own liveness.
 
 **Decision:**
 
@@ -1462,7 +1458,7 @@ Moved to pp-dude, with the app's other decisions about what the user sees (2026-
    | Path | Before | Now |
    |------|--------|-----|
    | Mute | zeros the PCM, frames go on | same |
-   | OS audio interruption (iOS phone call, Siri; the session held elsewhere) | silence, frames go on (#605); opens fail → the no-mic path | same |
+   | OS audio interruption (iOS phone call, Siri; the session held elsewhere) | silence, frames go on; opens fail → the no-mic path | same |
    | No mic: permission denied, refused, none | paced silence | same |
    | Mic gives nothing: wedged, starved, lost for good (`capture_lost`), voice processing given up (falls back to SDL) | silence after 500 ms | same |
    | Capture thread held by device work: the first open behind the OS mic prompt (the open budget is 20 s, per device), the mic handover wait, the ringback session wait, a reopen, an audio rebuild, a route change, the SDL fallback's reopen | **nothing sent** for as long as it took | **closed:** the engine's silence keeper (`pp.keeper`) sends silence after 1 s (`kSilenceKeeperAfterMs`), on the same sequence and capture clock, until the capture thread sends again |
@@ -1471,7 +1467,7 @@ Moved to pp-dude, with the app's other decisions about what the user sees (2026-
 
 2. **What is a sign of life:** a frame that opened under the call's key and advanced its sender's sequence (frame v4's `seq` per channel and `instance`, V066). The hop cannot forge a frame; a repeat or an older seq counts for nothing (`PublisherFrameFreshness`, four sender instances kept per stream and channel). Noted per publisher stream by the group path's data plane.
 3. **The rule, on every receiver of a group call on the hop** (`ParticipantLivenessWatch`, stepped every second by the call's `CallHopPath`): nothing for 3 s → that participant's tile reads "Reconnecting…" (zh-Hans 重新连接中…), dimmed, their last picture not shown as live, on phone tiles and desktop cards; nothing for 30 s (`kLiveReconnectWindowMs`, the 1:1 reconnect window) → gone, exactly as their leave (`ParticipantGone`: out of the live call, the key rotates without them per V003, the roster says so), and the screen says "{name} lost connection". Frames resuming before that clear it. Someone not heard yet (joining the hop) is not dimmed and is taken as gone only after their attach wait plus the window (75 s). Someone gone who comes back rejoins through the normal join request (V053).
-4. **Each device decides alone,** from the same signal: no coordinator authority over who is gone (the key's coordinator among the rest rotates, as on any leave). The last other taken as gone leaves this device alone: V053's 2 min wait. B97's call-wide count no longer runs on the hop (it would race the per-participant rule at 30 s); it stays for a group call on its 1:1 path.
+4. **Each device decides alone,** from the same signal: no coordinator authority over who is gone (the key's coordinator among the rest rotates, as on any leave). The last other taken as gone leaves this device alone: V053's 2 min wait. The call-wide count no longer runs on the hop (it would race the per-participant rule at 30 s); it stays for a group call on its 1:1 path.
 5. **Our side pauses it.** While our own media is not live (not attached, being moved, reattaching, the hop lost) or this device was asleep (two steps more than 5 s apart), every clock starts over and nobody is dimmed: our own drop removes nobody.
 6. **Asleep for the whole window** (the process suspended at least 30 s while in the call): the others have taken this device as gone and moved the key on, so it leaves and says so ("You were away too long, so you left the call"); the group's Join takes it back.
 7. **A departed publisher's stream goes, however they left** (a leave, a removal, an ejection, 3, or a roster that no longer lists them as joined — the key's coordinator sends one with the rotated key, often before this device's own window ends): the hop path drops the stream (what the hop still forwards of it is dropped) and the engine lets it go (`MediaEngine::ReleaseRemoteStream`: the audio track, the video decoder, its frames; the slot is free for someone new).
@@ -1487,7 +1483,7 @@ Moved to pp-dude, with the app's other decisions about what the user sees (2026-
 
 **Not built:** a hop-side "publisher went away" hint (the relay telling subscribers that a publisher's session ended). Considered: faster for a dead app, but it trusts the relay with who is in the call (a relay could drop someone by lying) and only covers a dead hop session, not a publisher whose app hangs or whose uplink dies with its session up; the media itself is the signal every receiver can verify. Also not built: an unsubscribe to the relay for a gone stream (the mesh client has none; a leaver sends nothing, so the relay forwards nothing).
 
-**Rationale:** the call already sends the signal (B97 relied on it); using it per participant needs no wire change and no new authority, and makes "in the call" mean "heard from lately" for everyone the same way. The window is the 1:1 call's, so a phone in a tunnel survives the same outage in both kinds of call.
+**Rationale:** the call already sends the signal (the call-wide watch relied on it); using it per participant needs no wire change and no new authority, and makes "in the call" mean "heard from lately" for everyone the same way. The window is the 1:1 call's, so a phone in a tunnel survives the same outage in both kinds of call.
 **Alternatives:** a roster TTL refreshed by control messages (a new heartbeat on the control lane: more traffic, and a dead media path with live control would still look alive); a relay hint (above); a shorter gone window (a phone switching networks takes longer than 10 s, K008).
 **Open** (both taken 2026-11-17):
 - ~~A device cut off by its own network for longer than the window comes back with the old key.~~ → 8.
@@ -1500,7 +1496,7 @@ Moved to pp-dude, with the app's other decisions about what the user sees (2026-
 **Date:** 2026-11-17
 **Status:** Accepted (Hongwei's brief, 2026-11-17) → built (2026-11-17). Makes V003's overlap exact. The current rule: [CALLS.md § Media key rotation](../../architecture/CALLS.md#media-key-rotation-v003-v068).
 
-**Context:** #617's follow-up: after a leave (or a participant taken as gone, V067), the key's coordinator minted the next epoch, sent it (`CallMediaKey`, no ack) and sealed its own media with it at once. The key reached the others about 1.2 s later; meanwhile none of the coordinator's frames opened for them (~30 frames per receiver: an audio gap). V003 asked for overlapping epochs; receivers did keep the previous epoch for 3 s, but that covers the other direction only — nobody can open a frame under a key not yet received.
+**Context:** V067's follow-up: after a leave (or a participant taken as gone, V067), the key's coordinator minted the next epoch, sent it (`CallMediaKey`, no ack) and sealed its own media with it at once. The key reached the others about 1.2 s later; meanwhile none of the coordinator's frames opened for them (~30 frames per receiver: an audio gap). V003 asked for overlapping epochs; receivers did keep the previous epoch for 3 s, but that covers the other direction only — nobody can open a frame under a key not yet received.
 
 **Decision:**
 1. **The minter keeps sealing with the old epoch until each remaining participant has shown it holds the new one**: a frame of theirs that opened under the new epoch (`LiveKeyRing::NoteOpened`). The others switch when the key reaches them (as before), so their first new frames are the acknowledgement — no wire change, no new message. Bounded: at most 3 s (`kSealHoldMaxMs`), then it seals with the new key whoever showed it (a member who never got it is cut off from the minter's media until a resend lands, as before).
@@ -1533,7 +1529,7 @@ Moved to pp-dude, with the app's other decisions about what the user sees (2026-
    `kMaxSameHopRetries` (2) times per guest and call, then refuses it (V029 §3). Not for the relay the owner hosts
    itself: a guest outside its LAN may not reach it at all (V035), and another try does not change that.
 
-**Rationale:** The lab nightly's `group_call_on_the_road` (2026-11-30, 2026-12-06, pp-dude #966): a phone handing over
+**Rationale:** The lab nightly's `group_call_on_the_road` (2026-11-30, 2026-12-06): a phone handing over
 failed its attach for a moment and reported it with no other hop. Its network came back, the owner's attach began a
 new one, and then the owner's refusal of the first report arrived — and the guest, reading any refusal as current, left
 a call it was rejoining. The answer named nothing the guest could check it against. And the hop worked for everyone

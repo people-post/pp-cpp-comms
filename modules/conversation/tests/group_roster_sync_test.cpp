@@ -239,7 +239,7 @@ TEST_F(GroupRosterSyncTest, CodecRoundTripsTheControlsAndTheEventFields) {
   ASSERT_TRUE(with);
   ASSERT_TRUE(group_roster_sync_codec::StatementIn(*with));
   EXPECT_EQ(group_roster_sync_codec::StatementIn(*with)->roster_epoch, 4u);
-  EXPECT_FALSE(group_roster_sync_codec::StatementIn(removed)) << "an event from an app before G012";
+  EXPECT_FALSE(group_roster_sync_codec::StatementIn(removed)) << "an event from an app before owner-signed rosters";
   TestSigner bob;
   auto handed = group_roster_statement::SignTransfer(alice_, alice_.Key(), kGroup, bob.Id(), 5).value();
   auto transferred = group_roster_sync_codec::WithTransfer(removed, handed);
@@ -286,7 +286,7 @@ TEST_F(GroupRosterSyncTest, TheCheckRidesTheControlLane) {
   EXPECT_EQ(Metadata().roster_epoch, 4u);
 }
 
-// G016: a group the owner ended is over for every roster rule.
+// A group the owner ended is over for every roster rule.
 TEST_F(GroupRosterSyncTest, ASoloOwnerEndsItsGroupWithNothingToSend) {
   Seed(Statement(2, {}));
   ASSERT_EQ(Members(), (std::vector<std::string>{alice_.Id()}));
@@ -357,7 +357,7 @@ GroupRosterStatement DissolveOf(TestSigner& owner, const std::string& group, uin
   return group_roster_statement::Sign(owner, owner.Key(), group, epoch, rows, std::move(chain), true).value();
 }
 
-// G016: a dissolved group answers a member check with the owner's dissolve; the asker, a restored member, ends its group.
+// A dissolved group answers a member check with the owner's dissolve; the asker, a restored member, ends its group.
 TEST_F(GroupRosterSyncTest, ADissolvedGroupAnswersWithTheDissolveAndTheAskerEndsToo) {
   Seed(Statement(3, {bob_, carol_}));
   const GroupRosterStatement dissolve = DissolveOf(alice_, kGroup, 4, {bob_, carol_});
@@ -388,8 +388,8 @@ TEST_F(GroupRosterSyncTest, ADissolvedGroupAnswersWithTheDissolveAndTheAskerEnds
   EXPECT_EQ(*again, ReplyOutcome::Ignored) << "a group already over takes nothing more";
 }
 
-// G016 authority: a dissolve is judged like any owner statement — the owner we know (or its successor), not older
-// than our roster, and not by an owner who had already handed the group on.
+// Authority: a dissolve is judged like any owner statement — the owner we know (or its successor), not older than our
+// roster, and not by an owner who had already handed the group on.
 TEST_F(GroupRosterSyncTest, ADissolveNeedsTheCurrentOwnerAtAnEpochNotOlderThanOurs) {
   TestSigner a, b;
   const GroupOwnerTransfer a_to_b = group_roster_statement::SignTransfer(a, a.Key(), kGroup, b.Id(), 5).value();
@@ -428,9 +428,8 @@ TEST_F(GroupRosterSyncTest, AFormerOwnersDissolveLosesToTheChainWeHold) {
   EXPECT_EQ(Metadata().sync_state, GroupSyncState::Active);
 }
 
-// G016: ending a group dissolves it in one step — the roster, the invites and what is still to send land together
-// (that a failure part-way leaves it all as it was, and that the sends survive a restart, is the app storage's:
-// sqlite_group_roster_store_test).
+// Ending a group dissolves it in one step — the roster, the invites and what is still to send land together (that a
+// failure part-way leaves it all as it was, and that the sends survive a restart, is for the app storage's tests).
 TEST_F(GroupRosterSyncTest, EndingAGroupDissolvesItAndKeepsWhatIsStillToSend) {
   Seed(Statement(3, {bob_, carol_}));
   PendingGroupSend send{kGroup, bob_, "group_dissolved", "{}", "The group owner dissolved this group"};
@@ -458,7 +457,7 @@ TEST_F(GroupRosterSyncTest, EndingAGroupDissolvesItAndKeepsWhatIsStillToSend) {
   EXPECT_TRUE(roster_->ListPendingSends().value().empty());
 }
 
-// G016: the owner's other device says the group is dissolved; no one else's word counts.
+// The owner's other device says the group is dissolved; no one else's word counts.
 TEST_F(GroupRosterSyncTest, AnOwnersOtherDeviceEndsTheGroupAndNoOneElseCan) {
   Seed(Statement(3, {bob_, carol_}));
   std::vector<GroupDissolvedEnd> heard;
@@ -486,8 +485,8 @@ TEST_F(GroupRosterSyncTest, AnOwnersOtherDeviceEndsTheGroupAndNoOneElseCan) {
   EXPECT_EQ(heard.size(), 1u) << "a repeat is heard once";
 }
 
-// G013 amendment: a timed re-ask asks again only while its own check still waits — not once answered, and not when a
-// newer check (a member's message, a restart) began with its own re-asks.
+// A timed re-ask asks again only while its own check still waits — not once answered, and not when a newer check (a
+// member's message, a restart) began with its own re-asks.
 TEST(GroupRosterSyncReaskTest, OnlyTheCheckStillWaitingIsAskedAgain) {
   GroupMetadata metadata;
   metadata.sync_state = GroupSyncState::Checking;

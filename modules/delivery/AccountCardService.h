@@ -20,10 +20,9 @@
 namespace pp::delivery {
 
 /**
- * Account cards between devices (docs/contracts/ACCOUNT_CARD.md#card-exchange-over-amp): serves this
- * account's card to the devices that ask (AnswerCardRequest decides who may have it), asks a device for
- * its account's card, and learns an account's devices from the cards they give — the card being the one
- * thing that says a device speaks for an account. Any thread.
+ * Account cards between devices: serves this account's card to the devices that ask (AnswerCardRequest decides who may
+ * have it), asks a device for its account's card, and learns an account's devices from the cards they give — the card
+ * being the one thing that says a device speaks for an account. Any thread.
  */
 class AccountCardService : public Module {
 public:
@@ -60,8 +59,8 @@ public:
   static constexpr int64_t kRetryAfterMs = 15 * 1000;
   static constexpr int kMaxTries = 3;
   /**
-   * How long making a device reachable may take before the ask counts it not reached (#409: a reach that
-   * never answered held the directory fallback behind it forever).
+   * How long making a device reachable may take before the ask counts it not reached (a reach that never answered held
+   * the directory fallback behind it forever).
    */
   static constexpr int64_t kReachTimeoutMs = 20 * 1000;
 

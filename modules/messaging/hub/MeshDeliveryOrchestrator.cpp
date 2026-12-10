@@ -105,7 +105,7 @@ MeshDeliveryOrchestrator::MeshDeliveryOrchestrator(IThreadStore& store, Contacts
   WireCardHooks();
   WireReceivePipeline(invite_gate);
   WireOutbox();
-  // Blob + chat/history: Amp single entry ([A020] / D10), attached with the mesh (AttachAmpTransports).
+  // Blob + chat/history: Amp single entry, attached with the mesh (AttachAmpTransports).
   chat_sync_ = std::make_unique<ChatSyncWorkflow>(store_, identity_, delivery_.PreferredRelay(), *receive_pipeline_,
                                                   inbox_, transports_.History());
   chat_sync_->SetOnMessagesChanged([this]() {
@@ -116,8 +116,8 @@ MeshDeliveryOrchestrator::MeshDeliveryOrchestrator(IThreadStore& store, Contacts
 }
 
 void MeshDeliveryOrchestrator::WireCardHooks() {
-  // Our device list changed here (a device linked in, a sibling's newer list, the nickname): our other devices
-  // hear, through our own mailbox (M022).
+  // Our device list changed here (a device linked in, a sibling's newer list, the nickname): our other devices hear,
+  // through our own mailbox.
   own_cards_.SetOnChanged([this](const AccountCard& card) {
     log().info << "own account card now lists " << card.devices.size() << " device(s)";
     AppRuntime::PostWorkerNormal([this]() { NotifySiblings(); });
@@ -145,7 +145,7 @@ void MeshDeliveryOrchestrator::WireReceivePipeline(GroupInviteGate* invite_gate)
       psk_store_, LocalKeysFromIdentity(identity_), group_roster_, invite_gate);
   receive_pipeline_->SetContactTrust(&contacts_);
   // A session opener's newer card that verified it: the sender's devices are answerable from now on. Our own
-  // account's (a sibling's notice) is our device list (M021).
+  // account's (a sibling's notice) is our device list.
   receive_pipeline_->SetOnSenderCard([this](const AccountCard& card) {
     auto identity = identity_.Get();
     if (identity && card.keys.account_id == identity->account_id) {
@@ -158,7 +158,7 @@ void MeshDeliveryOrchestrator::WireReceivePipeline(GroupInviteGate* invite_gate)
       log().warning << "sender's account card not kept: " << kept.error().message;
       return;
     }
-    // G018: a change held for want of this card may count now.
+    // A change held for want of this card may count now.
     if (groups_) {
       AppRuntime::PostWorkerNormal([this, account = card.keys.account_id]() {
         if (groups_) {
@@ -167,7 +167,7 @@ void MeshDeliveryOrchestrator::WireReceivePipeline(GroupInviteGate* invite_gate)
       });
     }
   });
-  // M021 d6: a sender whose list is newer than ours (a device taken out): ask its device for the card.
+  // A sender whose list is newer than ours (a device taken out): ask its device for the card.
   receive_pipeline_->SetOnSenderCardVersion(
       [this](const std::string& account, const std::string& device, const int64_t issued_at) {
         auto own = identity_.Get();
@@ -204,7 +204,7 @@ void MeshDeliveryOrchestrator::WireReceivePipeline(GroupInviteGate* invite_gate)
           !kept) {
         log().warning << "roster card not kept: " << kept.error().message;
       } else {
-        ReplayHeldControl(member.member_identity); // its lane messages that waited for a card (#555)
+        ReplayHeldControl(member.member_identity); // its lane messages that waited for a card
       }
     }
   });
@@ -236,7 +236,7 @@ void MeshDeliveryOrchestrator::WireOutbox() {
                           std::function<void(Roe<PeerCardRecord>)> done) {
     card_service_.Fetch(peer_id, account_id, std::move(done));
   };
-  // A contact added by QR is written to its locator's relay until its card is kept (multi-relay R4).
+  // A contact added by QR is written to its locator's relay until its card is kept.
   ports.starting_relays = [this](const std::string& account_id) {
     auto contact = contacts_.FindByIdentity(account_id, mesh::ContactIdKind::Account);
     return contact && *contact ? ContactRelays(**contact, std::nullopt).origins : std::vector<std::string>{};
@@ -247,8 +247,8 @@ void MeshDeliveryOrchestrator::WireOutbox() {
   // On the worker that finished the send: the row is marked before the UI hears of it.
   ports.sent = [this](const DeliveryOutcome& outcome) {
     if (!outcome.ok && outcome.retrying) {
-      // B236: the outbox tries again (a stranger quota's backoff, a relay that did not answer): the row stays queued,
-      // nothing is told yet — only the outbox giving up fails it.
+      // The outbox tries again (a stranger quota's backoff, a relay that did not answer): the row stays queued, nothing
+      // is told yet — only the outbox giving up fails it.
       log().info << "send not through yet message_id=" << outcome.message_id << " (" << outcome.detail
                  << "): it stays queued";
       if (outcome.stranger_quota && outcome.group_member.empty()) {
@@ -273,8 +273,8 @@ void MeshDeliveryOrchestrator::NotePaymentRequired(const std::string& recipient,
   if (!initiation_billing_ || recipient.empty()) {
     return;
   }
-  // The relay refused a stranger's send to a recipient that charges (MR005): its price, as P001's charge_required
-  // would say it — the chat shows it, and the outbound gate holds sends while no payment can be made.
+  // The relay refused a stranger's send to a recipient that charges: its price, as a charge_required would say it —
+  // the chat shows it, and the outbound gate holds sends while no payment can be made.
   // The relay's answer is the authority (it reads the card the recipient registered): when our kept card says another
   // price, or we keep none, the card is fetched again — its devices, then the directories (RecipientRelays).
   log().info << "relay refused a stranger's send: " << recipient << " charges floor=" << floor;
@@ -363,7 +363,7 @@ void MeshDeliveryOrchestrator::MirrorDelivered(const std::string& thread_id, con
   if ((*thread)->kind == ThreadKind::Group && (*thread)->group_id) {
     MirrorToSiblings(sent, SentCopyTarget{.group_id = *(*thread)->group_id});
   } else if ((*thread)->kind == ThreadKind::Direct && (*thread)->channel == ThreadChannel::E2ePublic) {
-    // Public chats only: a private Secure chat stays on its device (M014).
+    // Public chats only: a private Secure chat stays on its device.
     MirrorToSiblings(sent, SentCopyTarget{.peer_account = (*thread)->peer_identity_value});
   }
 }
@@ -673,7 +673,7 @@ void MeshDeliveryOrchestrator::NotifySiblings() {
 
 Roe<EnvelopeSender> MeshDeliveryOrchestrator::OwnSender(const LocalIdentity& identity) {
   if (own_cards_.SignedOut()) {
-    return SignedOutSendError(); // M021 d4: the account's newest list leaves this device out
+    return SignedOutSendError(); // the account's newest list leaves this device out
   }
   auto device = own_cards_.DevicePeerId();
   if (!device) {
@@ -772,7 +772,7 @@ void MeshDeliveryOrchestrator::RegisterContactDirectEndpoints(const Contact& con
 
 void MeshDeliveryOrchestrator::NoteVerifiedSender(const RelayEnvelope& envelope, const bool sender_verified) {
   // A verified envelope: its sender is online now — a grant of ours it has not confirmed goes again, one of its we
-  // lack is asked for (MR005).
+  // lack is asked for.
   if (sender_verified) {
     delivery_.RelayGrants().NoteHeardFrom(envelope.sender_contact_id);
   }
@@ -991,7 +991,7 @@ void MeshDeliveryOrchestrator::HandleDirectInbound(RelayEnvelope envelope, const
       });
       MaybeEnqueueAttachmentDownload(outcome);
       NoteMention(outcome, identity->account_id);
-      // Over a link, as from the relay: the user away gets a notice (a mention alerts in a muted group, G015).
+      // Over a link, as from the relay: the user away gets a notice (a mention alerts in a muted group).
       if (auto notice = BackgroundNoticeFor(outcome, identity->account_id); notice && on_background_unread_) {
         AppRuntime::PostUI([this, notice = std::move(*notice)]() mutable {
           if (on_background_unread_) {
@@ -1049,7 +1049,7 @@ Roe<ByteVector> MeshDeliveryOrchestrator::PeerKemPublicKey(const PeerSessionKey&
   if (key.peer_device.empty()) {
     return session_keys_.PeerKemPublicKey(key); // the account's (an account copy)
   }
-  // The device's own, as the peer's newest kept card lists it (M021).
+  // The device's own, as the peer's newest kept card lists it.
   auto kept = account_keys_.Kept(key.peer_identity_value);
   if (!kept || !kept->has_value() || !(*kept)->newest_card) {
     return Error("No account card for the peer");
@@ -1068,15 +1068,15 @@ ThreadPeerLinkView MeshDeliveryOrchestrator::GetThreadPeerLink(const std::string
     return view;
   }
   const std::string& peer = (*thread)->peer_identity_value;
-  // The relay delivers to the peer's Account ID (MR001).
+  // The relay delivers to the peer's Account ID.
   view.relay_available = delivery_.PreferredRelay() != nullptr && IsAccountIdentityValue(peer);
   if (peer.empty() || !peers_.Attached()) {
     view.path_kind = view.relay_available && !peer.empty() ? ThreadPeerPathKind::ViaRelay : ThreadPeerPathKind::Failed;
     return view;
   }
   // The UI's read (the chat header every 400 ms, each new message, the call screen) never waits for the io lock, which
-  // the pump holds for a whole turn (#816): the node's guest reads the link state as the lane last published it while
-  // the host publishes it. The peer is an account: the link shown is its device's (PeerAccess::LinkSnapshot).
+  // the pump holds for a whole turn: the node's guest reads the link state as the lane last published it while the host
+  // publishes it. The peer is an account: the link shown is its device's (PeerAccess::LinkSnapshot).
   const mesh::MeshPeerLinkSnapshot snap = peers_.LinkSnapshot(peer);
   view.phase = snap.phase;
   view.has_direct_endpoint = snap.has_endpoint;
@@ -1498,8 +1498,8 @@ bool MeshDeliveryOrchestrator::ChatSendHeld(const std::string& thread_id) const 
 
 void MeshDeliveryOrchestrator::ApplySendOutcome(const DeliveryOutcome& outcome) {
   // The outbox ends a request before it reports it: anything of the message still known to it is another request
-  // (another copy, M022), which then decides. The delivery state only is written: a whole row read earlier would write
-  // back words blanked since (a voided edit of ours).
+  // (another copy), which then decides. The delivery state only is written: a whole row read earlier would write back
+  // words blanked since (a voided edit of ours).
   const bool still_under_way = delivery_.Outbox().SendStartedMs(outcome.message_id).has_value();
   const RowMarkResult row = ApplyOutcomeToRow(store_, outcome, still_under_way);
   if (row.delivered_now) {
@@ -1527,15 +1527,15 @@ Roe<void> MeshDeliveryOrchestrator::StartNextPairEpochIfRestored(const PeerSessi
   if (!loaded->has_value() || !(*loaded)->restart_pending) {
     return {};
   }
-  // This device lost its numbering in the pair (its sessions kept through *Reset chats*): the pair moves to
-  // its next epoch at seq 1 instead of rewinding in this one (D014, #378) — for the 1:1 chat and for every
-  // group copy, which are numbered in the pair too (G010). A fresh session opens there with this send's
-  // key_init, which is how the peer follows; the old one is kept retired.
+  // This device lost its numbering in the pair (its sessions kept through *Reset chats*): the pair moves to its next
+  // epoch at seq 1 instead of rewinding in this one — for the 1:1 chat and for every group copy, which are numbered in
+  // the pair too. A fresh session opens there with this send's key_init, which is how the peer follows; the old one is
+  // kept retired.
   const uint32_t old_epoch = (*loaded)->session_epoch;
   uint32_t new_epoch = old_epoch + 1;
   DirectChatTarget direct{key.peer_identity_kind, key.peer_identity_value, ThreadChannel::E2ePublic};
   if (!key.peer_device.empty()) {
-    // A device pair numbers on its own (M021): its session's next epoch, the thread's count untouched.
+    // A device pair numbers on its own: its session's next epoch, the thread's count untouched.
   } else if (auto thread = store_.FindDirectThread(direct); thread && thread->has_value()) {
     auto bumped = store_.BumpLocalChatTargetEpoch((**thread).id); // the 1:1 count starts over too
     if (!bumped) {
@@ -1552,7 +1552,7 @@ Roe<void> MeshDeliveryOrchestrator::StartNextPairEpochIfRestored(const PeerSessi
 }
 
 Roe<void> MeshDeliveryOrchestrator::PrepareDirectDispatch(const Thread& thread, const bool system_control) {
-  // P001: first initiate blocked when peer floor > 0 and payment rails unavailable.
+  // First initiate blocked when peer floor > 0 and payment rails unavailable.
   if (!system_control && initiation_billing_ && !initiation_billing_->IsOpen(thread.peer_identity_value)) {
     const InitiationPeerBilling billing = initiation_billing_->Get(thread.peer_identity_value);
     const int64_t offer = InitiationPricing::DefaultOfferForFloor(billing.floor_minor);
@@ -1601,7 +1601,7 @@ Roe<ThreadMessage> MeshDeliveryOrchestrator::SendUserMessage(const std::string& 
   if (auto allowed = CheckDirectSendAllowed(gate); !allowed) {
     return allowed.error();
   }
-  // P001: first initiate blocked when peer floor > 0 and payment rails unavailable.
+  // First initiate blocked when peer floor > 0 and payment rails unavailable.
   // System/control traffic (call invite, charge_required, …) must not hit this gate.
   const bool system_control = options.content_type && *options.content_type == ChatContentType::System;
   if (!system_control && (*thread)->channel == ThreadChannel::E2ePublic) {
@@ -1613,7 +1613,7 @@ Roe<ThreadMessage> MeshDeliveryOrchestrator::SendUserMessage(const std::string& 
     return prepared.error();
   }
   if (!system_control && (*thread)->kind == ThreadKind::Direct) {
-    ResumeAwaitingIn(thread_id); // the chat's rows the start sends again go first: they were written first (B236)
+    ResumeAwaitingIn(thread_id); // the chat's rows the start sends again go first: they were written first
   }
   ThreadMessage outbound = NewOutboundMessage(thread_id, text, options, util::GenerateUuid(), util::NowUnixMs());
   if (options.stored_payload_json) {
@@ -1642,7 +1642,7 @@ Roe<ThreadMessage> MeshDeliveryOrchestrator::SendUserMessage(const std::string& 
   }
   if (!system_control && (*thread)->channel == ThreadChannel::E2ePublic) {
     (void)public_lock_.NoteTraffic(thread_id);
-    // Our other devices get their copy once the recipient's is accepted (MirrorDelivered), not now (B236).
+    // Our other devices get their copy once the recipient's is accepted (MirrorDelivered), not now.
   }
   return *appended;
 }
@@ -1663,17 +1663,17 @@ Roe<void> MeshDeliveryOrchestrator::DispatchDirect(const Thread& thread, const T
   if (!sender) {
     return sender.error();
   }
-  // The relay delivers to the peer's Account ID (MR001), as Amp dials it.
+  // The relay delivers to the peer's Account ID, as Amp dials it.
   const std::string& route_party = amp_peer_key;
-  // A public chat goes to each of the peer's devices on its card, each copy in its device pair (M021); with no
-  // device known yet (a first contact), or a key rotation of the account-level session, as one account copy.
+  // A public chat goes to each of the peer's devices on its card, each copy in its device pair; with no device known
+  // yet (a first contact), or a key rotation of the account-level session, as one account copy.
   const bool rotating = options.key_init_b64 && !options.key_init_b64->empty();
   const std::vector<AccountCardDevice> devices = thread.channel == ThreadChannel::E2ePublic && !rotating
                                                      ? PeerDevices(amp_peer_key)
                                                      : std::vector<AccountCardDevice>{};
   if (!devices.empty()) {
-    // M022: a device we have a live link to gets its copy over it (the relay if that fails — a record of its
-    // own); every other device's copy shares one relay record to the account.
+    // A device we have a live link to gets its copy over it (the relay if that fails — a record of its own); every
+    // other device's copy shares one relay record to the account.
     std::optional<Error> failure;
     bool any = false;
     std::vector<RelayCopy> relay_copies;
@@ -1830,8 +1830,8 @@ Roe<ThreadMessage> MeshDeliveryOrchestrator::SendGroupMessage(const std::string&
   if (!thread || !*thread || (*thread)->kind != ThreadKind::Group || !(*thread)->group_id) {
     return Error("Not a group thread");
   }
-  // G013: a restored group checks its members before it sends (a stale roster would encrypt to someone
-  // removed since); a group we were removed from is read-only. Refused before anything is stored.
+  // A restored group checks its members before it sends (a stale roster would encrypt to someone removed since); a
+  // group we were removed from is read-only. Refused before anything is stored.
   if (auto metadata = group_roster_.LoadMetadata(*(*thread)->group_id);
       metadata && *metadata && !group_roster_sync::MaySend(**metadata)) {
     switch ((*metadata)->sync_state) {
@@ -1870,7 +1870,7 @@ Roe<ThreadMessage> MeshDeliveryOrchestrator::SendGroupMessage(const std::string&
   if (on_messages_changed_) {
     AppRuntime::PostUI([this]() { on_messages_changed_(); });
   }
-  // Our other devices get their copy once a member's is accepted (MirrorDelivered), not now (B236).
+  // Our other devices get their copy once a member's is accepted (MirrorDelivered), not now.
   return *appended;
 }
 
@@ -1878,8 +1878,8 @@ Roe<void> MeshDeliveryOrchestrator::DispatchGroup(const Thread& thread, const Th
                                                   const std::string& text, const SendRelayOptions& options,
                                                   const std::vector<GroupRosterMember>& members,
                                                   const LocalIdentity& identity) {
-  // One copy per member device on the member's card, each numbered in its device pair (M021, G010/G011); a
-  // member we know no device of yet gets one account copy.
+  // One copy per member device on the member's card, each numbered in its device pair; a member we know no device of
+  // yet gets one account copy.
   std::vector<GroupMemberTarget> targets;
   for (const GroupRosterMember& member : members) {
     if (member.member_identity == identity.account_id) {
@@ -1916,7 +1916,7 @@ Roe<void> MeshDeliveryOrchestrator::DispatchGroup(const Thread& thread, const Th
   auto resolve_kem = [this](const PeerSessionKey& key) { return PeerKemPublicKey(key); };
 
   std::optional<std::vector<uint8_t>> rich_plaintext;
-  // Rich content, or a text with marked ranges (mentions, G015): the whole ChatPayload, not the bare text.
+  // Rich content, or a text with marked ranges (mentions): the whole ChatPayload, not the bare text.
   if ((options.content_type && *options.content_type != ChatContentType::Text) ||
       !text_spans::FromPayloadJson(message.payload_json).empty()) {
     auto plaintext = ChatPayloadCodec::EncodeToRow(message);
@@ -1927,7 +1927,7 @@ Roe<void> MeshDeliveryOrchestrator::DispatchGroup(const Thread& thread, const Th
   }
 
   const std::string group_id = *thread.group_id;
-  // G018 item 5: every copy says which roster we hold, so a member behind or ahead of us notices.
+  // Every copy says which roster we hold, so a member behind or ahead of us notices.
   auto encrypted = GroupE2ePayloadCodec::EncryptForMembers(
       text, group_id, identity.account_id, message.id, message.timestamp, targets, psk_store_, resolve_kem,
       rich_plaintext, group_roster_sync::CopyState(group_roster_, group_id));
@@ -1953,7 +1953,7 @@ Roe<void> MeshDeliveryOrchestrator::DispatchGroup(const Thread& thread, const Th
     return sender.error();
   }
   bool any_missed = !encrypted->failed_member_identities.empty();
-  // Per member (M022): copies for devices we have a live link to go over it, the rest in one relay record.
+  // Per member: copies for devices we have a live link to go over it, the rest in one relay record.
   std::map<std::string, std::vector<RelayCopy>> relay_copies;
   std::vector<std::string> members_in_order;
   for (size_t i = 0; i < targets.size() && i < encrypted->copies.size(); ++i) {
@@ -2045,7 +2045,7 @@ void MeshDeliveryOrchestrator::ApplyGroupMemberOutcome(const DeliveryOutcome& ou
       MarkGroupMemberMissed(*group_id, outcome.group_member);
     }
     NotifyGroupMembersMissed(outcome.thread_id, outcome.message_id);
-    // The last member's copy to end, with none out: the message failed (B236; a group's reason is not told per row).
+    // The last member's copy to end, with none out: the message failed (a group's reason is not told per row).
     if (ApplyOutcomeToRow(store_, outcome, delivery_.Outbox().SendStartedMs(outcome.message_id).has_value()).changed &&
         on_messages_changed_) {
       AppRuntime::PostUI([this]() { on_messages_changed_(); });
@@ -2181,7 +2181,7 @@ Roe<bool> MeshDeliveryOrchestrator::ResendStoredMessage(const std::string& threa
   }
   std::vector<GroupRosterMember> members;
   if ((*thread)->kind == ThreadKind::Group) {
-    // As a first send (G013): a group we were removed from, or one still being checked, sends nothing.
+    // As a first send: a group we were removed from, or one still being checked, sends nothing.
     if (auto metadata = group_roster_.LoadMetadata(*(*thread)->group_id);
         metadata && *metadata && !group_roster_sync::MaySend(**metadata)) {
       switch ((*metadata)->sync_state) {
@@ -2212,7 +2212,7 @@ Roe<bool> MeshDeliveryOrchestrator::ResendStoredMessage(const std::string& threa
       return allowed.error();
     }
     // As a first send: the initiation billing gate (a recipient that charges, and no way to pay: refused here as a new
-    // send is, never sent blindly), and a pair restored without our numbering starting its next epoch (D014).
+    // send is, never sent blindly), and a pair restored without our numbering starting its next epoch.
     if (auto prepared = PrepareDirectDispatch(**thread, /*system_control=*/false); !prepared) {
       if (message.delivery == MessageDelivery::Pending) {
         (void)FailOutbound(store_, message, prepared.error()); // the start's resume: red, not left queued
@@ -2231,7 +2231,7 @@ Roe<bool> MeshDeliveryOrchestrator::ResendStoredMessage(const std::string& threa
   }
   message.delivery = MessageDelivery::Pending;
   // What the stored row's send carried (its content beyond the text), as a copy asked for is sealed again. It wakes
-  // nobody (P022: a re-sent copy does not wake): a recipient that has it would get a second "new message" alert; one
+  // nobody (a re-sent copy does not wake): a recipient that has it would get a second "new message" alert; one
   // that does not gets it at its next poll, when the app opens, or with the next message that wakes it.
   SendRelayOptions options = copy_ask::ResendOptions(message);
   options.update_preview = false;
@@ -2344,7 +2344,7 @@ void MeshDeliveryOrchestrator::PollAndMerge() {
 }
 
 void MeshDeliveryOrchestrator::SyncInboxFromWake(const bool force) {
-  // The first sync with a relay after the start: what was queued when the app last stopped goes again (B236).
+  // The first sync with a relay after the start: what was queued when the app last stopped goes again.
   if (delivery_.PreferredRelay() && !queued_sends_resumed_.exchange(true)) {
     AppRuntime::PostWorkerNormal([this]() { ResumeQueuedSends(); });
   }
@@ -2484,8 +2484,8 @@ void MeshDeliveryOrchestrator::AttachAmpTransports(delivery::PeerPorts* node,
   }
   card_service_.Attach(peers_.AccountCards());
   // Once a start, with other devices on our list: they hear our card again (a notice lost to a restart). A
-  // mesh that comes up again later (network change, foreground) does not repeat it for the same card (#391:
-  // one notice per bring-up, each refused and retried).
+  // mesh that comes up again later (network change, foreground) does not repeat it for the same card (that was one
+  // notice per bring-up, each refused and retried).
   AppRuntime::PostWorkerNormal([this]() {
     if (auto card = own_cards_.Card(util::NowUnixMs());
         card && card->devices.size() > 1 && siblings_told_card_at_.exchange(card->issued_at) != card->issued_at) {
@@ -2724,7 +2724,7 @@ void MeshDeliveryOrchestrator::DecideHeldMentions(const std::string& group_id) {
       continue;
     }
     if (verdict != MentionVerdict::Us || now_ms - held.held_at_ms >= kHeldMentionMaxAgeMs) {
-      continue; // not ours after all, or too late to alert (G015 limit 3)
+      continue; // not ours after all, or too late to alert
     }
     RelayReceiveOutcome decided;
     decided.persisted = true;

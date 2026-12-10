@@ -14,8 +14,8 @@ TEST(CaptureStarvePolicyTest, SdlDeviceReopensAfterHalfASecond) {
   EXPECT_EQ(P::ReopenAfterMs(false, 60'000), P::kSilenceAfterMs);
 }
 
-// B56: voice processing that has not warmed up is not "starved" at 500 ms — reopening it then
-// restarted it in a loop for up to a minute.
+// Voice processing that has not warmed up is not "starved" at 500 ms — reopening it then restarted it in a loop for up
+// to a minute.
 TEST(CaptureStarvePolicyTest, VoiceProcessingGetsAWarmUpAfterEachOpen) {
   EXPECT_EQ(P::ReopenAfterMs(true, 0), P::kVoiceWarmupMs);
   EXPECT_EQ(P::ReopenAfterMs(true, 700), P::kVoiceWarmupMs) << "the 2026-09-29 loop reopened here";

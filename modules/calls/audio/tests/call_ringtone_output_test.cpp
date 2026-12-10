@@ -93,7 +93,7 @@ std::string WriteRingWav() {
   return path;
 }
 
-/** The incoming ring following an injected phone ringer (DEV/PLAN-android-incoming-call-screen.md step 4). */
+/** The incoming ring following an injected phone ringer. */
 class CallRingtoneOutputTest : public ::testing::Test {
 protected:
   CallRingtoneOutputTest() : devices_(std::make_unique<FakeSpeakerBackend>(speakers_)) {

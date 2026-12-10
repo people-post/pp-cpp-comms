@@ -33,7 +33,7 @@ ByteVector TestDek() {
 
 struct InboxTestEnv {
   explicit InboxTestEnv(const std::string& suffix) {
-    data_dir = std::filesystem::temp_directory_path() / ("pp_browser_inbox_" + suffix);
+    data_dir = std::filesystem::temp_directory_path() / ("pp_comms_inbox_" + suffix);
     std::filesystem::remove_all(data_dir);
     store = std::make_unique<InMemoryConversationStore>();
     store->SetHiddenInDirectThread(&GroupMembershipCodec::IsHiddenInDirectThread); // as the app's storage does
@@ -460,7 +460,7 @@ TEST(InboxControllerTest, AnAiChatCanBeMadeWithoutOpeningIt) {
   EXPECT_EQ(listed->size(), 2u);
 }
 
-// G016: a dissolved group's chat is deleted like any chat (nobody is left to tell); the line shows in the group only.
+// A dissolved group's chat is deleted like any chat (nobody is left to tell); the line shows in the group only.
 TEST(InboxControllerTest, ADissolvedGroupChatReadsWithItsLineAndDeletes) {
   InboxTestEnv env("dissolved_group_chat");
   auto group = env.store->FindOrCreateGroupThread("group:hike", "Weekend hike", {});
@@ -541,7 +541,7 @@ TEST(InboxControllerUnreadTest, ACardIsCheckedOncePerMessageAndTheAnswerKept) {
   EXPECT_EQ(checks, 2) << "a failure is kept too";
 }
 
-// ---- Editing a sent message (DEV/PLAN-message-edit.md): what follows on this device ----
+// ---- Editing a sent message: what follows on this device ----
 
 namespace {
 
@@ -597,8 +597,8 @@ TEST(InboxMessageEditTest, AnEditOfTheNewestMessageIsThePreviewAndTheChatDoesNot
   EXPECT_EQ(loaded.unread_count, 0);
 }
 
-// A news read's request and digest after the list (DEV/PLAN-news-inline-digest.md) are hidden and never the preview:
-// the list is still the newest message shown, so editing it changes the preview.
+// A news read's request and digest after the list are hidden and never the preview: the list is still the newest
+// message shown, so editing it changes the preview.
 TEST(InboxMessageEditTest, AnEditOfTheMessageBeforeANewsReadIsThePreview) {
   InboxTestEnv env("edit_preview_news");
   const Thread chat = EditChat(env, "thread-edit-news", ThreadKind::Ai);

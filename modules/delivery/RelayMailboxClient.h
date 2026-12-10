@@ -23,7 +23,7 @@ namespace pp::delivery {
  */
 Error RelayPollHttpError(long status_code, const std::string& body);
 
-/** What a relay send adds for the relay's sender and contact checks (multi-relay MR003 / MR005). Any thread. */
+/** What a relay send adds for the relay's sender and contact checks. Any thread. */
 struct RelaySendHooks {
   /** The recipient's grant to us, attached to the send; none: a stranger's send. Never asked for a self-send. */
   std::function<std::optional<RelayGrant>(const std::string& recipient_account_id)> grant_for;
@@ -33,19 +33,20 @@ struct RelaySendHooks {
    */
   std::function<void(const std::string& recipient_account_id)> grant_refused;
   /**
-   * Our account's ML-DSA public key as the identity holds it (raw, base64), sent typed (`sender_public_key_b64`, SIGNED_FORMATS
-   * § 2.8) when the relay asks for it (`sender_key_required`).
+   * Our account's ML-DSA public key as the identity holds it (raw, base64), sent typed (`sender_public_key_b64`) when
+   * the relay asks for it (`sender_key_required`).
    */
   std::function<std::string()> sender_public_key;
 };
 
 /**
- * The relay's mailbox calls over a transport (HTTPS or Amp, RelayTransport.h): send, inbox poll / ack / clear, stream history (signed per call by our
- * account for the relay its audience names, MR007; every party an Account ID, MR001). A send carries the recipient's
- * grant when we hold one, and goes again once with our key when the relay asks for it, or without the grant when the
- * relay refuses it. Its refusals come back by code: `recipient_not_registered` (Err::Network::RecipientNotRegistered),
- * `payment_required` (PaymentRequired, with the floor), `stranger_quota_exceeded` (Err::Auth::StrangerQuota), a rate
- * limit, `wrong_audience` (Err::Auth::WrongAudience; the audience hears it, as `not_registered`).
+ * The relay's mailbox calls over a transport (HTTPS or Amp, RelayTransport.h): send, inbox poll / ack / clear, stream
+ * history (signed per call by our account for the relay its audience names; every party an Account ID). A send carries
+ * the recipient's grant when we hold one, and goes again once with our key when the relay asks for it, or without the
+ * grant when the relay refuses it. Its refusals come back by code: `recipient_not_registered`
+ * (Err::Network::RecipientNotRegistered), `payment_required` (PaymentRequired, with the floor),
+ * `stranger_quota_exceeded` (Err::Auth::StrangerQuota), a rate limit, `wrong_audience` (Err::Auth::WrongAudience; the
+ * audience hears it, as `not_registered`).
  */
 class RelayMailboxClient : public IRelayClient {
 public:

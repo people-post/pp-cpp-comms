@@ -1,4 +1,4 @@
-// Sealed content (CR029): a file by reference opens only with its own key and nonce, at exactly its declared length.
+// Sealed content: a file by reference opens only with its own key and nonce, at exactly its declared length.
 #include "content/SealedContent.h"
 
 #include "content/AttachmentContentCipher.h"

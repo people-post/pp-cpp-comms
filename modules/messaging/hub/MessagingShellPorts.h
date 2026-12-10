@@ -68,17 +68,17 @@ struct MeshTrafficView {
   MeshTrafficRates rates;
 };
 
-/** Last known HTTP Brief / relay poll outcome for ambient chrome. */
-enum class BriefRelayHealth {
+/** The preferred relay's last known HTTP poll outcome, for the ambient chrome. */
+enum class RelayPollHealth {
   Unknown,
   Ok,
   Failed,
 };
 
-/** What the status bar shows, as read: the GUI words it (gui/shell/StatusbarText). */
+/** What the status bar shows, as read: the app's GUI words it. */
 struct StatusbarFacts {
   bool messaging_ready = false;
-  BriefRelayHealth brief_health = BriefRelayHealth::Unknown;
+  RelayPollHealth relay_poll_health = RelayPollHealth::Unknown;
   bool host_running = false;
   std::string last_error;
   mesh::ReachabilityStatus reachability = mesh::ReachabilityStatus::Unknown;
@@ -115,7 +115,7 @@ struct MessagingShellPortsDeps {
   /** Current mesh host; null before the libp2p stack is up (degrade gracefully). */
   std::function<mesh::MeshHost*()> mesh;
   std::function<bool()> messaging_ready;
-  std::function<BriefRelayHealth()> brief_health;
+  std::function<RelayPollHealth()> relay_poll_health;
   std::function<bool()> help_network_enabled;
   std::function<std::string()> last_mesh_error;
   std::function<void()> retest_reachability;
@@ -126,7 +126,7 @@ struct MessagingShellPortsDeps {
 
 /**
  * Mesh traffic totals from a (possibly null) mesh host; `links` is the link count the io lane published
- * (ConversationsHub::MeshLinkCount). Takes no io lock: the status bar may call it inside SDL's event watch (#816).
+ * (ConversationsHub::MeshLinkCount). Takes no io lock: the status bar may call it inside SDL's event watch.
  */
 MeshTrafficTotals CollectMeshTrafficTotals(mesh::MeshHost* mesh, size_t links);
 

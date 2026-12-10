@@ -15,10 +15,10 @@ namespace pp::delivery {
 
 // The wire ids (kRpcChatProtocolId, kRpcHistoryProtocolId, …) are common/ProtocolIds.h's.
 inline constexpr const char* kDirectChatProtocolId = kRpcChatProtocolId;
-/** D060 peer-direct history — `/pp/rpc/history/1.0.0` (rpc kind; own OPEN). */
+/** Peer-direct history — `/pp/rpc/history/1.0.0` (rpc kind; own OPEN). */
 inline constexpr const char* kChatHistoryProtocolId = kRpcHistoryProtocolId;
 
-/** Why a direct send did not go through (docs/contracts/CODED_FAILURE.md). */
+/** Why a direct send did not go through. */
 enum class DirectSendErr : int32_t {
   Ok = 0,
   /** Direct messaging (the mesh) is not running. */
@@ -54,8 +54,8 @@ public:
   virtual ~IDirectMessageClient() = default;
   virtual bool IsPeerReachable(const std::string& peer_identity_value) const = 0;
   /**
-   * A link to `peer_key` is up now (M022: that device gets its copy over it, the others share the relay);
-   * an account: to any of its devices.
+   * A link to `peer_key` is up now (that device gets its copy over it, the others share the relay); an account: to any
+   * of its devices.
    */
   virtual bool IsPeerConnected(const std::string& peer_key) const { return false; }
   /** Send `envelope`; `on_done` runs once, with the peer's ack or why the send failed. */

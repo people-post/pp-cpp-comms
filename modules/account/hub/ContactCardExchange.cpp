@@ -214,8 +214,8 @@ RelayAddress ContactCardExchange::UsableLocatorRelay(const RelayAddress& relay) 
 }
 
 void ContactCardExchange::KeepLocatorRelay(Contact& contact, const RelayAddress& relay) {
-  // Its relay list until its card is kept (ContactRelays, multi-relay R4): a first message can go to its mailbox,
-  // signed for the PeerId the certificate of the relay id the locator names proves (MR008, SIGNED_FORMATS § 3.4).
+  // Its relay list until its card is kept (ContactRelays): a first message can go to its mailbox, signed for the PeerId
+  // the certificate of the relay id the locator names proves.
   if (relay.origin.empty() || relay.relay_id.empty() ||
       (contact.remote.locator_relay == relay.origin && contact.remote.locator_relay_id == relay.relay_id)) {
     return;

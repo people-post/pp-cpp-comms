@@ -1,5 +1,4 @@
-// Mentions in group messages (WIRE_SCHEMAS § text_spans, group-chat G015): the wire form, its two
-// levels of checks, and the local form a stored message keeps.
+// Mentions in group messages: the wire form, its two levels of checks, and the local form a stored message keeps.
 #include "delivery/ChatPayloadCodec.h"
 #include "delivery/ChatPayloadValidator.h"
 #include "delivery/TextSpans.h"

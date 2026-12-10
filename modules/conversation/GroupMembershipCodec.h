@@ -22,7 +22,7 @@ public:
 
   static Roe<std::string> EncodeInviteResponse(const std::string& invite_nonce, const std::string& group_id);
   static Roe<std::pair<std::string, std::string>> DecodeInviteResponse(const std::string& detail_json);
-  /** `group_invite_refused` (G014): `{ group_id, invite_nonce, reason }`. */
+  /** `group_invite_refused`: `{ group_id, invite_nonce, reason }`. */
   static Roe<std::string> EncodeInviteRefused(const std::string& invite_nonce, const std::string& group_id,
                                               const std::string& reason);
   struct InviteResponsePayload {
@@ -48,20 +48,20 @@ public:
     std::string member_identity;
     MemberRole role = MemberRole::Member;
     uint64_t roster_epoch = 0;
-    /** Optional full roster snapshot (G006 late-joiner backfill). Empty = primary member only. */
+    /** Optional full roster snapshot (late-joiner backfill). Empty = primary member only. */
     std::vector<MemberJoinedEntry> members;
-    /** G019 5: who brought them in (the inviter); the line reads "Alice added Carol". Empty: not said. */
+    /** Who brought them in (the inviter); the line reads "Alice added Carol". Empty: not said. */
     std::string added_by;
-    /** G021: `added_by` let them in by their invite link (the line reads "Carol joined by Alice's link"). */
+    /** `added_by` let them in by their invite link (the line reads "Carol joined by Alice's link"). */
     bool by_link = false;
     /**
-     * G019: the invite this join answers, on the copy the inviter sends the newcomer (the join bundle): the newcomer
-     * takes it only for an invite of its own from that sender.
+     * The invite this join answers, on the copy the inviter sends the newcomer (the join bundle): the newcomer takes it
+     * only for an invite of its own from that sender.
      */
     std::string invite_nonce;
     /**
-     * G022: `call` on a group's first line (local, never sent) when the group was made during a call: the line reads
-     * "Group made during a call". Empty otherwise.
+     * `call` on a group's first line (local, never sent) when the group was made during a call: the line reads "Group
+     * made during a call". Empty otherwise.
      */
     std::string context;
   };
@@ -74,7 +74,7 @@ public:
   static Roe<std::string> WithoutCards(MemberJoinedPayload payload);
   static Roe<std::string> EncodeMemberLeft(const std::string& group_id, const std::string& member_identity,
                                            uint64_t roster_epoch);
-  /** `removed_by`: who removed them (G020: the owner or an admin), shown in the line; empty: not said. */
+  /** `removed_by`: who removed them (the owner or an admin), shown in the line; empty: not said. */
   static Roe<std::string> EncodeMemberRemoved(const std::string& group_id, const std::string& member_identity,
                                               uint64_t roster_epoch, const std::string& removed_by = {});
   static Roe<std::string> EncodeOwnerTransferred(const std::string& group_id, const std::string& new_owner_identity,
@@ -89,7 +89,7 @@ public:
     std::string group_id;
     std::string member_identity;
     uint64_t roster_epoch = 0;
-    /** G020: who removed them (`by`); empty when the event does not say. */
+    /** Who removed them (`by`); empty when the event does not say. */
     std::string removed_by;
   };
   struct OwnerTransferredPayload {
@@ -108,7 +108,7 @@ public:
   static Roe<OwnerTransferredPayload> DecodeOwnerTransferred(const std::string& detail_json);
   static Roe<OwnerTransferredPayload> DecodeOwnerTransferredFromMessage(const ThreadMessage& message);
 
-  /** G017: the owner made `member_identity` an admin or a member again (the owner-signed roster rides it too). */
+  /** The owner made `member_identity` an admin or a member again (the owner-signed roster rides it too). */
   struct MemberRoleChangedPayload {
     std::string group_id;
     std::string member_identity;
@@ -118,7 +118,7 @@ public:
   static Roe<std::string> EncodeMemberRoleChanged(const MemberRoleChangedPayload& payload);
   static Roe<MemberRoleChangedPayload> DecodeMemberRoleChanged(const std::string& detail_json);
   static Roe<MemberRoleChangedPayload> DecodeMemberRoleChangedFromMessage(const ThreadMessage& message);
-  /** G017: the owner set the group Open or Managed (the owner-signed roster rides it too). */
+  /** The owner set the group Open or Managed (the owner-signed roster rides it too). */
   struct GroupPresetChangedPayload {
     std::string group_id;
     GroupPreset preset = GroupPreset::Open;
@@ -140,8 +140,8 @@ public:
   static Roe<GroupRenamedPayload> DecodeGroupRenamedFromMessage(const ThreadMessage& message);
   static Roe<std::string> EncodeGroupForked(const GroupForkPayload& payload);
   /**
-   * The group's own "dissolved" line (G016): `{ group_id, owner }`, no signature. The wire form is the owner-signed
-   * roster (`group_roster_sync_codec::EncodeStatement`); this is what the group's chat keeps.
+   * The group's own "dissolved" line: `{ group_id, owner }`, no signature. The wire form is the owner-signed roster
+   * (`group_roster_sync_codec::EncodeStatement`); this is what the group's chat keeps.
    */
   static Roe<std::string> EncodeGroupDissolved(const std::string& group_id, const std::string& owner_identity);
 

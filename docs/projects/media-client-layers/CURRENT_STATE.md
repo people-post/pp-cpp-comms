@@ -1,6 +1,6 @@
 # Media client layers — current state
 
-<!-- Moved from pp-dude's projects/media-client-layers/CURRENT_STATE.md with the comms modules (capability-repos CR030), 2026-12-06; earlier history is pp-dude's. -->
+<!-- Moved here from the app's repo with the comms modules, 2026-12-06; earlier history is there. -->
 
 **Last updated:** 2026-11-02
 **Branch:** `refactor/peer-reach-coordinator` (stacked — [L007](DECISIONS.md#l007--stack-on-the-l0-branch))
@@ -9,14 +9,14 @@
 
 | Phase | State |
 |-------|-------|
-| L016 — hardware never blocks control | Done (2026-11-02, #452): `CallMediaEngine` makes a session per Start and retires it on its own cleanup thread (audio released before the video join); `MediaDeviceArbiter` lanes per family (audio, camera) with budgets, a stuck state and automatic recovery; camera / mic / scanner wait for a busy device (a camera stuck 30 s is given up, "restart the app"); hardware codecs behind `GuardedVideoCodec` (budgets, hung ones replaced ×3); `media.device_stuck` / `device_back` / `codec_stuck` diag events; `EndCallLocal` saves `Ended` before stopping media ([L016](DECISIONS.md#l016--no-control-thread-waits-on-hardware-per-session-media-a-background-cleanup-devices-with-budgets)) |
+| L016 — hardware never blocks control | Done (2026-11-02): `CallMediaEngine` makes a session per Start and retires it on its own cleanup thread (audio released before the video join); `MediaDeviceArbiter` lanes per family (audio, camera) with budgets, a stuck state and automatic recovery; camera / mic / scanner wait for a busy device (a camera stuck 30 s is given up, "restart the app"); hardware codecs behind `GuardedVideoCodec` (budgets, hung ones replaced ×3); `media.device_stuck` / `device_back` / `codec_stuck` diag events; `EndCallLocal` saves `Ended` before stopping media ([L016](DECISIONS.md#l016--no-control-thread-waits-on-hardware-per-session-media-a-background-cleanup-devices-with-budgets)) |
 | l0 — 1:1 split | Done: `PeerReachCoordinator`, `LivePairPath` (both directions), bridge = call policy; stop / retry on UI; glare antisymmetric; SFU attach completion on UI; hard-lab COLD phases |
 | l1 — reach in `lib/mesh` | Done: `lib/mesh/reachability/{MeshReachPorts.h, PeerReachCoordinator, AmpCircuitHopReach}`, neutral names. Hop reach stays a separate *service reach* ([L008](DECISIONS.md#l008--two-kinds-of-reach-link-reach-and-service-reach)) |
 | l2 — relay attach | Done: `lib/mesh/l4/media_relay/{IMediaRelayClient.h, AmpMediaRelayClient, MediaRelayAttach}`; group attach + guest reattach use `AttachToMediaRelayAsync` ([L009](DECISIONS.md#l009--relay-attach-is-a-stateless-capability-recovery-stays-with-each-feature)); wire `call_id` unchanged |
 | l8 — neutral mesh media plane | Done: `MeshMediaPlane` (`lib/mesh/media_plane`; since split into `MeshConnectivity` in `lib/mesh/connectivity` + `MeshMediaRelay`) owned by `ConversationsHub`, lent to calls and broadcast (L015, supersedes L014); owner runs mesh-start / refresh / stop sequences; hard-w5 `all` green |
-| l7 — call-side cleanup | Done: calls on relay session-end observers (handler slot removed); blocking wrappers gone; SoftMigrate / hop attach / topology handlers / bridge session start split (SoftMigrate no longer leaks its hop pick). The CSM port-rebind race (TSan) was closed by [thread-ownership](https://github.com/people-post/pp-dude/blob/main/projects/_archive/thread-ownership/CURRENT_STATE.md) t2a (ports bound once) |
+| l7 — call-side cleanup | Done: calls on relay session-end observers (handler slot removed); blocking wrappers gone; SoftMigrate / hop attach / topology handlers / bridge session start split (SoftMigrate no longer leaks its hop pick). The CSM port-rebind race (TSan) was closed by binding the ports once |
 | l6 — broadcast out of calls | Done: call-side arm / accept path, `BroadcastSessionCoordinator`, `AnnounceLiveJoin`, SoftMigrate broadcast skip removed; the legacy `Broadcast` row kind removed 2026-11-12 (no bridges pre-release) |
-| l5c — hard lab | Done: **B-HARD-BCAST-NAT** broadcaster → pp-node relay → 2 viewers under dual SNAT (hard-w5 `all`, 3/3) |
+| l5c — hard lab | Done: **B-HARD-BCAST-NAT** broadcaster → serving-node relay → 2 viewers under dual SNAT (hard-w5 `all`, 3/3) |
 | l5b — broadcaster wiring | Done: hub owns the broadcaster; facade `GoLive` / `EndLive`; broadcaster → relay → viewer compose test green (TSan / ASan clean); pp-cpp-amp v2.3.2 pinned |
 | l5a — broadcaster workflow | Done: `BroadcasterWorkflow` (go live → key to ticket server → relay attach → capture-only sealed frames → Live tip; re-attach / re-announce; End) on ports, gtests |
 | l4c — product wiring | Done: `AmpBroadcastRpcClient`; `BroadcastHub::ForMesh` owned by `ConversationsHub` on borrowed call-plane mesh objects ([L014](DECISIONS.md#l014--broadcast-borrows-the-call-planes-mesh-objects-until-a-neutral-mesh-media-plane-exists)); facade `WatchLiveAnnounce`; three-node compose test (ticket → relay → playback). No UI entry yet |
@@ -27,9 +27,9 @@
 
 ## Next
 
-**l7** — call-side cleanup ([PHASES](PHASES.md#l7--call-side-cleanup-after-the-split)). Also open: watch / go-live UI entry; neutral mesh media plane (L014 exit); announce push to followers (Spine D); admission-serving relays (B1). Before a release: dogfood the device arbiter (PHASES l3b).
+**l7** — call-side cleanup ([PHASES](PHASES.md#l7--call-side-cleanup-after-the-split)). Also open: watch / go-live UI entry; neutral mesh media plane (L014 exit); announce push to followers; admission-serving relays. Before a release: dogfood the device arbiter (PHASES l3b).
 
-Known, not from this work (seen 2026-09-26): `--suite node` / `call-hop` fail on this lab machine — pp-node's advertised listen switches to the seed-observed `172.126.x` address, unreachable from the host (same with or without the Amp change); `COLD-DIRTY` nested-circuit dial timeout still intermittent (1 of 3 hard-w5 runs); `AmpCircuitPairComposeTest` leaks a `LiveLinkCoordinator::Impl` under LeakSanitizer (identical on Amp v2.3.0 and v2.3.2); TSan fails `CallSessionInboundComposeTest` / `CallUiBackendStackTest` (≈14 cases, identical before l6): mostly the CSM port-rebind race (since closed by thread-ownership t2a), plus a few SQLite WAL shared-memory reports; the TSan build fails to compile `http_client_test` / `llm_client_test` (`atomic_thread_fence` with `-fsanitize=thread`, GCC 14) — build test targets individually.
+Known, not from this work (seen 2026-09-26): `--suite node` / `call-hop` fail on this lab machine — the serving node's advertised listen switches to the seed-observed `172.126.x` address, unreachable from the host (same with or without the Amp change); `COLD-DIRTY` nested-circuit dial timeout still intermittent (1 of 3 hard-w5 runs); `AmpCircuitPairComposeTest` leaks a `LiveLinkCoordinator::Impl` under LeakSanitizer (identical on Amp v2.3.0 and v2.3.2); TSan fails `CallSessionInboundComposeTest` / `CallUiBackendStackTest` (≈14 cases, identical before l6): mostly the CSM port-rebind race (since closed: ports bound once), plus a few SQLite WAL shared-memory reports; the TSan build fails to compile `http_client_test` / `llm_client_test` (`atomic_thread_fence` with `-fsanitize=thread`, GCC 14) — build test targets individually.
 
 ## Open questions
 

@@ -27,11 +27,13 @@ struct AgentInboundPorts {
   std::function<void(const std::string& thread_id, const std::string& text, const std::string& payload,
                      bool in_peer_chat)>
       submit_local_action;
-  /** Brief preset: the text asks to operate the app (a shared "@ai+"/"@ai++" then shares nothing). Optional. */
+  /**
+   * The AI service preset: the text asks to operate the app (a shared "@ai+"/"@ai++" then shares nothing). Optional.
+   */
   std::function<bool(const std::string& text)> is_app_action_request;
   /** No turn can start in `thread_id` now (one runs there, or as many as allowed run elsewhere). A send there that
    * needs the agent then fails with `MessageRouter::kAgentBusyError` before any side effect (nothing stored, nothing
-   * sent to a peer), so the UI can queue it (B112). Optional. */
+   * sent to a peer), so the UI can queue it. Optional. */
   std::function<bool(const std::string& thread_id)> is_busy;
 
   bool IsBound() const { return static_cast<bool>(submit_scoped_assist) && static_cast<bool>(submit_to_thread); }

@@ -11,11 +11,10 @@
 namespace pp::messaging {
 
 /**
- * Who hears the hub's lifecycle: one listener, the app's profile session (feature/product's ProductStack, capability-
- * repos CR029 move 2a step 2a-3). The session runs the features riding the profile at these points, in its own
- * order; the hub only says where it is — at the points, on the threads and in the order it always
- * drove its participants — and never knows what rides it. The mesh is the session's to bring up and stop (step 2a-4):
- * the hub says when (BringUpMesh, StopMesh, …), and the session runs the mesh's points for what rides it.
+ * Who hears the hub's lifecycle: one listener, the app's profile session. The session runs the features riding the
+ * profile at these points, in its own order; the hub only says where it is — at the points, on the threads and in the
+ * order it always drove its participants — and never knows what rides it. The mesh is the session's to bring up and
+ * stop: the hub says when (BringUpMesh, StopMesh, …), and the session runs the mesh's points for what rides it.
  *
  * Set on the hub before Initialize (ConversationsHub::SetLifecycleListener) and cleared after its Shutdown, before the
  * listener goes. Read from any thread. Threads below are the hub's: "the hub's thread" is the UI thread, except where
@@ -46,7 +45,7 @@ public:
   virtual void OnPolicyPrefs(const HubPolicyPrefs& prefs) {}
   /**
    * Messaging is up and starts its coordinator timers (EnsureMessagingReady's thread: UI, or the PIN unlock's worker):
-   * the session starts its own among them (the app's: the Brief LLM token's renewal, CR029 move 2d).
+   * the session starts its own among them (the app's: the renewal of the org's AI service token).
    */
   virtual void StartSessionTimers() {}
   /**
@@ -64,7 +63,7 @@ public:
   /** Shutdown's last step for what rides the hub: free everything (its DEK consumers are unregistered) (UI). */
   virtual void OnShutdown() {}
 
-  // --- The mesh: the session brings it up and stops it (capability-repos CR018, CR029 move 2a step 2a-4) -----------
+  // --- The mesh: the session brings it up and stops it -------------------------------------------------------------
   // The hub says where messaging is; the session runs the mesh's sequence there (and the features riding it at its
   // points). Messaging's own part stays the hub's: AttachToMesh / DetachFromMesh, the orchestrator's tick.
   /**
@@ -113,7 +112,7 @@ public:
   virtual void OnContactsChanged() {}
   /**
    * Who may learn our address is due again now, on the caller's thread: our own account's device list changed (the
-   * orchestrator's thread), or a card fetch to a contact just added is about to dial it (UI, #409).
+   * orchestrator's thread), or a card fetch to a contact just added is about to dial it (UI).
    */
   virtual void RepublishAddressDisclosure() {}
   /** Shutdown was requested (RequestShutdown): unblock waits. Any thread. */

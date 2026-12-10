@@ -1,9 +1,8 @@
-# The delivery module (projects/capability-repos CR020, CR022, CR030): pairwise and public E2E sessions, envelopes and
-# their codecs, the control lane, the outbox, the relay's message client, a received envelope's sender check and copy
-# (CR029 move 3, step 3d), and the records they carry (messages, channels, a direct chat's target, in types/) with the
-# narrow ports it keeps them through (the threads are the conversation's, CR029 move 3); its runtime in hub/ (CR029
-# move 2b). Messaging and realtime both ride it. Includes read "delivery/…", namespace pp::delivery (cpp-source-layout
-# CS001, CS006). It uses content, people, net and the base below them.
+# The delivery module: pairwise and public E2E sessions, envelopes and their codecs, the control lane, the outbox, the
+# relay's message client, a received envelope's sender check and copy, and the records they carry (messages, channels, a
+# direct chat's target, in types/) with the narrow ports it keeps them through (the threads are the conversation's); its
+# runtime in hub/. Messaging and realtime both ride it. Includes read "delivery/…", namespace pp::delivery
+# (cpp-source-layout CS001, CS006). It uses content, people, net and the base below them.
 pp_comms_module(delivery)
 
 # Its vocabulary: the records and their DTOs (chat payloads, relay envelopes, the message rows and chat targets ports).
@@ -18,7 +17,7 @@ target_link_libraries(pp_delivery_types PUBLIC pp_core_base pp_core_people_types
 pp_comms_apply_warnings(pp_delivery_types)
 pp_add_test_subdirectory(types/tests)
 
-# Built with the app only (no headless build uses it yet); its stores are the app's, behind ports (CR024).
+# Built with the app only (no headless build uses it yet); its stores are the app's, behind ports.
 if(NOT PP_HEADLESS)
   # Sessions (key derivation, AAD, PSK bundles and fingerprints, auto key establishment), envelopes and their signing,
   # the record payload codecs, the control lane's envelopes, the relay's message client, a received envelope's sender
@@ -99,11 +98,10 @@ if(NOT PP_HEADLESS)
   endif()
   pp_add_test_subdirectory(tests)
 
-  # Its runtime (CR029 move 2b), composed here rather than in messaging's hub: relay access (RelayAccess: the backend's
-  # clients, the relays this account uses and their identity pins, My relays, node relays and their invites, the push
-  # bindings on them), the sends and inboxes (DeliveryHost), reaching peers directly (PeerAccess, PeerWarmMarks) and
-  # the status line's state (LinkStatus). The account's registrations are account's, asked through
-  # AccountRegistrations (CR029 2c).
+  # Its runtime, composed here rather than in messaging's hub: relay access (RelayAccess: the backend's clients, the
+  # relays this account uses and their identity pins, My relays, node relays and their invites, the push bindings on
+  # them), the sends and inboxes (DeliveryHost), reaching peers directly (PeerAccess, PeerWarmMarks) and the status
+  # line's state (LinkStatus). The account's registrations are account's, asked through AccountRegistrations.
   pp_comms_add_library(pp_delivery_hub
     SOURCES
       hub/DeliveryHost.cpp

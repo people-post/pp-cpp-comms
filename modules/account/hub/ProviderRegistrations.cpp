@@ -50,7 +50,7 @@ void ProviderRegistrations::Open(IdentityStore& identity, const std::string& dat
     }
   });
   // A relay that took our registration takes our push token too (any relay holding mail can wake the phone).
-  // Not a node relay: it holds no push token (it serves no push; NR4 step 5).
+  // Not a node relay: it holds no push token (it serves no push).
   registrations->SetOnRegistered([this](const std::string& origin) {
     if (!IsNodeRelayKey(origin)) {
       (void)PushDeviceCoordinator::RegisterOn(relays_, origin);
@@ -162,7 +162,7 @@ void ProviderRegistrations::HealPreferredRegistration(const int64_t now_ms, cons
     return; // lost again soon after the last heal: after its backoff
   }
   log().warning << "the preferred relay no longer holds our registration; registering again";
-  // Whatever the auto-renew preference: the person registered there already (MR007 self-heal).
+  // Whatever the auto-renew preference: the person registered there already (the self-heal).
   auto renewed = FinishAndPersistRegistration(*registration, *store, identity->nickname, {}, RegistrationCard(),
                                               PreferredRegistrationHome());
   if (!renewed) {
@@ -190,7 +190,7 @@ Roe<void> ProviderRegistrations::RenewAtPreferred() {
     return Error("no identity");
   }
   // The card now lists the new order, so it goes whatever the auto-renew preference (ShouldPublishAccountCard),
-  // and the registration records the relay it was made at (#602's backend-switch path).
+  // and the registration records the relay it was made at (the backend-switch path).
   auto renewed = MaybeAutoRenewRegistration(*relays_.Registration(), *store, true, RegistrationCard(),
                                             PreferredRegistrationHome());
   if (!renewed) {
@@ -248,7 +248,7 @@ void ProviderRegistrations::WireOtherRelays() {
       others.push_back({.origin = relay.origin, .client = relay.registration, .last = std::move(last)});
     }
   }
-  // Our node relays (NR4 step 5), registered on over Amp, keyed by NodeRelayKey.
+  // Our node relays, registered on over Amp, keyed by NodeRelayKey.
   for (RelayRegistrationsWorkflow::Relay& node : relays_.NodeRelays().Registrations()) {
     others.push_back(std::move(node));
   }

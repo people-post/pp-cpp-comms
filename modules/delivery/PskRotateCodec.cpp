@@ -62,7 +62,7 @@ Roe<PskRotateDetail> PskRotateCodec::Decode(const ThreadMessage& message) {
   }
   if (!parsed->wrap_kind.empty() && parsed->wrap_kind != kPskRotateWrapAccountKem &&
       parsed->wrap_kind != kPskRotateWrapThreadKem) {
-    // A wrap a newer app made: "update needed", not a broken rotate (INVENTORY T5).
+    // A wrap a newer app made: "update needed", not a broken rotate.
     return AppError::NewerFormat("psk_rotate wrap_kind " + parsed->wrap_kind);
   }
   if (auto valid = Validate(*parsed); !valid) {

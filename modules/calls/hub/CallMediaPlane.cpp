@@ -34,8 +34,8 @@ void CallMediaPlane::OnMeshStarted() {
     return;
   }
   call_media_.reset();
-  // The call's paths are the mesh's (pp-dude capability-repos CR031 step 8): its live paths on the connectivity's
-  // port, timed on a monotonic clock (the Amp clock follows the wall clock); the legs post and time on Amp's lane.
+  // The call's paths are the mesh's: its live paths on the connectivity's port, timed on a monotonic clock (the Amp
+  // clock follows the wall clock); the legs post and time on Amp's lane.
   std::optional<pp::amp::AmpGuest> lane = m->AmpGuest();
   mesh::LivePaths::Options options;
   options.timer_clock = &MonotonicClock::Process();

@@ -51,7 +51,7 @@ public:
                                      const std::string& display, const std::string& skip_identity);
   /**
    * The call's media key to `peer_identity` (CallMediaKey): the key itself, its lane copies sealed per device of the
-   * peer's (M024).
+   * peer's.
    */
   Roe<void> SendMediaKey(const std::string& call_id, const std::string& peer_identity, uint32_t media_epoch,
                          const std::string& media_key_id, const ByteVector& key_bytes);

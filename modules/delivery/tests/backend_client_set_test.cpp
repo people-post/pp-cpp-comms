@@ -33,7 +33,7 @@ BackendClientSet::Endpoints At(const std::string& relay, const std::string& dire
   return endpoints;
 }
 
-// The backend's clients follow the config's endpoints (capability-repos CR018).
+// The backend's clients follow the config's endpoints.
 TEST(BackendClientSetTest, BuildsEveryClientForItsEndpoint) {
   SwitchableDirectoryClient directory;
   BackendClientSet clients(directory);
@@ -47,9 +47,9 @@ TEST(BackendClientSetTest, BuildsEveryClientForItsEndpoint) {
   EXPECT_TRUE(directory.Configured());
 }
 
-// MR007, MR008-PIN, SIGNED_FORMATS § 3.4: every client of a relay signs for the PeerId its held certificate proves for
-// the relay id its address names; the lockers at the org's registration URL for its. Nothing is asked of the relays
-// to sign when the certificates are held (the build's, client-compat's).
+// Every client of a relay signs for the PeerId its held certificate proves for the relay id its address names; the
+// lockers at the org's registration URL for its. Nothing is asked of the relays to sign when the certificates are held
+// (the build's, client-compat's).
 TEST(BackendClientSetTest, EachRelaysClientsSignForItsPin) {
   const test::TestRelay relay_a(0x21);
   const test::TestRelay relay_b(0x22);
@@ -105,8 +105,8 @@ TEST(BackendClientSetTest, NoEndpointAndNoDefaultLeavesTheClientsOut) {
   EXPECT_FALSE(directory.Configured());
 }
 
-// Profile-model PM002: a service the backend's table does not name is absent — the defaults, the org relay and the
-// registration URL do not stand in for it.
+// A service the backend's table does not name is absent — the defaults, the org relay and the registration URL do not
+// stand in for it.
 TEST(BackendClientSetTest, AServiceTheEndpointsDoNotNameIsAbsentWhateverTheDefaultsHold) {
   SwitchableDirectoryClient directory;
   BackendClientSet clients(directory);
@@ -143,7 +143,7 @@ TEST(BackendClientSetTest, AnUnchangedEndpointKeepsItsClientsAndAChangedOneRebui
   ILockerClient* locker = clients.Locker().get();
   clients.Apply(At("https://relay.example", "https://directory.example", "https://registration.other"));
   EXPECT_EQ(clients.Relay().get(), relay);
-  EXPECT_EQ(clients.Registration().get(), registration) << "registration is the preferred relay's (MR006)";
+  EXPECT_EQ(clients.Registration().get(), registration) << "registration is the preferred relay's";
   // The new client is made before the old one goes, so a rebuilt client never shares the old address.
   EXPECT_NE(clients.Locker().get(), locker) << "a changed endpoint gets a new client";
   EXPECT_NE(clients.Locker(), nullptr);
@@ -154,7 +154,7 @@ TEST(BackendClientSetTest, AnUnchangedEndpointKeepsItsClientsAndAChangedOneRebui
 }
 
 TEST(BackendClientSetTest, AClientTakenBeforeAChangeStaysUsableAfterIt) {
-  // A worker took the preferred relay's clients, then the preferred relay changed (MR006): what it holds is its own.
+  // A worker took the preferred relay's clients, then the preferred relay changed: what it holds is its own.
   SwitchableDirectoryClient directory;
   BackendClientSet clients(directory);
   clients.Apply(At("https://relay.example", "https://directory.example", "https://registration.example"));
@@ -182,8 +182,8 @@ TEST(BackendClientSetTest, ClearDropsEveryClient) {
   EXPECT_EQ(clients.Blob(), nullptr);
 }
 
-// Our other relays (multi-relay R2): a message, push and registration client each, after the preferred relay; at
-// most four in all; the sends go through the one sender, which knows them.
+// Our other relays: a message, push and registration client each, after the preferred relay; at most four in all; the
+// sends go through the one sender, which knows them.
 TEST(BackendClientSetTest, OurOtherRelaysGetClientsOfTheirOwnAfterThePreferredOne) {
   SwitchableDirectoryClient directory;
   BackendClientSet clients(directory);
@@ -233,7 +233,7 @@ TEST(BackendClientSetTest, AForeignRelayOutsideThePolicyGetsNoClient) {
   EXPECT_NE(clients.Sender().ClientFor({.origin = "https://other.example/api/relay", .relay_id = named}), nullptr)
       << "a card's relay: its audience is what that relay id's certificate proves (ContactAudience)";
   EXPECT_EQ(clients.Sender().ClientFor({.origin = "https://unnamed.example/api/relay"}), nullptr)
-      << "MR008: a relay not ours whose address names no relay id gets nothing signed";
+      << "a relay not ours whose address names no relay id gets nothing signed";
   EXPECT_NE(clients.Sender().ClientFor({.origin = "https://relay.example"}), nullptr) << "our own relay";
 }
 
@@ -244,8 +244,7 @@ TEST(BackendClientSetTest, OurOwnRelayOnAPrivateAddressKeepsItsClient) {
   EXPECT_NE(clients.Sender().ClientFor({.origin = "http://192.168.1.10:8080"}), nullptr);
 }
 
-// Relay services follow the preferred relay; org services stay on the org's origin (multi-relay MR006,
-// docs/contracts/SERVICE_ENDPOINTS.md § Relay services and org services).
+// Relay services follow the preferred relay; org services stay on the org's origin.
 class BackendClientSetOriginTest : public ::testing::Test {
 protected:
   using Reply = test::ScriptedHttpServer::Reply;
@@ -320,15 +319,15 @@ TEST_F(BackendClientSetOriginTest, ByDefaultEveryServiceIsTheOrgsRelay) {
   EXPECT_EQ(Asked(org_, "/v1/client-compat"), 1u);
   EXPECT_EQ(Asked(org_, "/v1/users/by-account/"), 1u);
   EXPECT_EQ(Asked(org_, "/v1/search"), 0u) << "the legacy search is never asked (relay 1.0 removes it)";
-  EXPECT_EQ(FinishedKey(), "brf_llm_x") << "the org's relay gives the Brief LLM token, not the legacy key";
+  EXPECT_EQ(FinishedKey(), "brf_llm_x") << "the org's relay gives the AI service token, not the legacy key";
 }
 
-// RC018 item 2: the token is renewed where it was issued, `token/renew` under the LLM prefix of the org's origin.
-TEST_F(BackendClientSetOriginTest, TheOrgsRegistryRenewsTheBriefLlmToken) {
+// The token is renewed where it was issued, `token/renew` under the LLM prefix of the org's origin.
+TEST_F(BackendClientSetOriginTest, TheOrgsRegistryRenewsTheLlmToken) {
   Apply({OtherRelay(), OrgRelay()});
-  EXPECT_FALSE(clients_.Registration()->TakesBriefLlmKey()) << "the preferred relay is not the org's";
+  EXPECT_FALSE(clients_.Registration()->TakesBackendLlmKey()) << "the preferred relay is not the org's";
   const std::shared_ptr<IRegistrationClient> org = clients_.OurRelays()[1].registration;
-  ASSERT_TRUE(org->TakesBriefLlmKey());
+  ASSERT_TRUE(org->TakesBackendLlmKey());
   auto renewed = org->RenewLlmToken("account:me", kSignedFinish);
   ASSERT_TRUE(renewed) << renewed.error().message;
   EXPECT_EQ(renewed->llm_token.Reveal(), "ppl1.renewed");
@@ -373,7 +372,7 @@ TEST_F(BackendClientSetOriginTest, RelayServicesFollowThePreferredRelayAndOrgSer
       << "the directory left at the org's relay follows the preferred one";
   EXPECT_EQ(Asked(org_, "/v1/users/by-account/"), 1u) << "and asks our other relay too";
 
-  EXPECT_EQ(FinishedKey(), "") << "another relay's Brief LLM key is not the org's: not kept";
+  EXPECT_EQ(FinishedKey(), "") << "another relay's AI service key is not the org's: not kept";
   auto org_key =
       clients_.OurRelays()[1].registration->FinishRegistration("c", "pk", "me", kSignedFinish, "ml-dsa-65", "kem");
   ASSERT_TRUE(org_key);
@@ -381,8 +380,8 @@ TEST_F(BackendClientSetOriginTest, RelayServicesFollowThePreferredRelayAndOrgSer
   EXPECT_EQ(org_key->llm_token_expires_at, "2099-01-08T00:00:00.000Z");
 }
 
-// S4: a relay the person added (not configured) is spoken to on public addresses only, outside developer builds: a
-// name that resolves to this device or a private network later is refused at connect time. The configured stay.
+// A relay the person added (not configured) is spoken to on public addresses only, outside developer builds: a name
+// that resolves to this device or a private network later is refused at connect time. The configured stay.
 TEST_F(BackendClientSetOriginTest, ARelayThePersonAddedIsHeldToPublicAddressesOutsideDeveloperBuilds) {
   clients_.SetLocalRelaysAllowed(false);
   Apply({OrgRelay(), OtherRelay()});
@@ -404,8 +403,8 @@ TEST_F(BackendClientSetOriginTest, ARelayThePersonAddedIsHeldToPublicAddressesOu
   EXPECT_EQ(Asked(other_, "/v1/"), 0u);
 }
 
-// T1: a client in use is never written: it signs through the set's one signer slot, set before it is handed out, so
-// a signer given later reaches it and an Apply that keeps it changes nothing on it.
+// A client in use is never written: it signs through the set's one signer slot, set before it is handed out, so a
+// signer given later reaches it and an Apply that keeps it changes nothing on it.
 TEST_F(BackendClientSetOriginTest, AClientTakenBeforeTheSignerSignsWithItAndApplyNeverRewritesIt) {
   auto pins = std::make_shared<RelayPins>("");
   const test::TestRelay org(0x23);
@@ -430,7 +429,7 @@ TEST_F(BackendClientSetOriginTest, AClientTakenBeforeTheSignerSignsWithItAndAppl
   EXPECT_EQ(signed_calls, 2);
 }
 
-TEST_F(BackendClientSetOriginTest, TheBriefLlmKeyFollowsTheOrgsRelayWhenOnlyTheOrgChanges) {
+TEST_F(BackendClientSetOriginTest, TheLlmKeyFollowsTheOrgsRelayWhenOnlyTheOrgChanges) {
   // Our list stays (org's relay preferred, the other after it): their clients are kept, but the org's relay moves to
   // the other one. Which client keeps the key is decided again at every Apply, not when a client was built.
   Apply({OrgRelay(), OtherRelay()});
@@ -457,9 +456,9 @@ TEST_F(BackendClientSetOriginTest, StreamHistoryFallsToThePreferredRelayOnceTheO
   EXPECT_EQ(Asked(org_, "/v1/client-compat"), 1u);
 }
 
-// The directory asks our relays (multi-relay R2): an Account ID search every one of them (`users/by-account`, the legacy
-// `GET /search` never), merged, the preferred relay's first; a lookup in order; the card a lookup answer carries goes
-// to DirectoryCards.
+// The directory asks our relays: an Account ID search every one of them (`users/by-account`, the legacy `GET /search`
+// never), merged, the preferred relay's first; a lookup in order; the card a lookup answer carries goes to
+// DirectoryCards.
 class BackendClientSetDirectoryTest : public ::testing::Test {
 protected:
   using Reply = test::ScriptedHttpServer::Reply;

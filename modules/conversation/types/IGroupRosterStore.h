@@ -14,9 +14,9 @@
 namespace pp::conversation {
 
 /**
- * A control message still to go to one recipient when a group ended (G016): the dissolve to a member, a refusal to an
- * invitee. Written in the same transaction that ends the group, so a crash or an offline start loses neither; a row
- * goes once its copy has reached the outbox.
+ * A control message still to go to one recipient when a group ended: the dissolve to a member, a refusal to an invitee.
+ * Written in the same transaction that ends the group, so a crash or an offline start loses neither; a row goes once
+ * its copy has reached the outbox.
  */
 struct PendingGroupSend {
   std::string group_id;
@@ -27,7 +27,7 @@ struct PendingGroupSend {
   std::string display;
 };
 
-/** What ends a group in one transaction (G016). */
+/** What ends a group in one transaction. */
 struct GroupEnding {
   std::string owner_identity;
   uint64_t roster_epoch = 0;
@@ -37,9 +37,9 @@ struct GroupEnding {
 };
 
 /**
- * A roster change (G018) this device holds and the owner has not folded yet, as received: the change's JSON
- * (GroupChange.h), its signer's card when it carried one. Not in the account locker: a restored device gets the
- * changes from the member check (G013).
+ * A roster change this device holds and the owner has not folded yet, as received: the change's JSON (GroupChange.h),
+ * its signer's card when it carried one. Not in the account locker: a restored device gets the changes from the member
+ * check.
  */
 struct StoredGroupChange {
   std::string group_id;
@@ -56,14 +56,13 @@ struct GroupRosterChange {
   std::string group_id;
   /** A member taken off the roster (left, removed, or dropped by a roster check); empty: no one was. */
   std::string member_gone;
-  /** The group ended (G016): its roster is empty, nobody is in it. */
+  /** The group ended: its roster is empty, nobody is in it. */
   bool ended = false;
 };
 
 /**
- * Where a device keeps its groups (CR024): metadata, rosters, invites, the sends a dissolve still owes, and each
- * group's numbering (its send target, its members' pair numbering). The app's storage keeps them; tests use an
- * in-memory one.
+ * Where a device keeps its groups: metadata, rosters, invites, the sends a dissolve still owes, and each group's
+ * numbering (its send target, its members' pair numbering). The app's storage keeps them; tests use an in-memory one.
  */
 class IGroupRosterStore {
 public:
@@ -105,10 +104,10 @@ public:
   /** Marks this group's pending invites received from one inviter expired (a newer one came); returns them. */
   virtual Roe<std::vector<PendingGroupInvite>> ExpireInboundInvitesFrom(const std::string& group_id,
                                                                         const std::string& inviter_identity) const = 0;
-  /** Voids every pending invite to or from this group (it was dissolved, G016); returns the ones voided. */
+  /** Voids every pending invite to or from this group (it was dissolved); returns the ones voided. */
   virtual Roe<std::vector<PendingGroupInvite>> ExpirePendingInvitesOf(const std::string& group_id) const = 0;
   /**
-   * G016: end the group in ONE transaction — roster emptied, send target dropped, pending invites voided, metadata
+   * End the group in ONE transaction — roster emptied, send target dropped, pending invites voided, metadata
    * `dissolved` (owner, epoch raised to at least `ending.roster_epoch`, `statement_json` held) and `ending.sends`
    * recorded — so a crash leaves all of it or none. Nullopt (nothing changed) when the group is unknown or already
    * dissolved; else the invites voided.
@@ -142,8 +141,8 @@ public:
   virtual Roe<std::optional<std::string>> FindThreadIdForGroup(const std::string& group_id) const = 0;
   virtual Roe<uint64_t> AllocateGroupSenderSeq(const std::string& group_id) const = 0;
   /**
-   * Our next seq for `member_identity`'s copy of a group message, at the pair's session epoch (G010/G011) —
-   * the pair with `member_device`, one of the member's devices (M021), or with none the member's account.
+   * Our next seq for `member_identity`'s copy of a group message, at the pair's session epoch — the pair with
+   * `member_device`, one of the member's devices, or with none the member's account.
    */
   virtual Roe<uint64_t> AllocateMemberSeq(const std::string& group_id, const std::string& member_identity,
                                           uint32_t pair_epoch, const std::string& member_device = {}) const = 0;

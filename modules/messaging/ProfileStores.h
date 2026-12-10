@@ -23,17 +23,17 @@
 namespace pp::messaging {
 
 /**
- * A profile's stores, as messaging uses them (CR024): ports only. The app's storage opens them on its database
- * (`src/lib/storage`); tests hand in in-memory ones.
+ * A profile's stores, as messaging uses them: ports only. The app's storage opens them on its database; tests hand in
+ * in-memory ones.
  */
 struct ProfileStores {
   std::unique_ptr<IThreadStore> threads;
   std::unique_ptr<IPeerSessionStore> peer_sessions;
   std::unique_ptr<IControlLaneSeenStore> control_lane_seen;
-  /** The relay grants we hold and gave (multi-relay MR005); none: sends go as a stranger's, none are issued. */
+  /** The relay grants we hold and gave; none: sends go as a stranger's, none are issued. */
   std::unique_ptr<IRelayGrantStore> relay_grants;
   std::unique_ptr<IGroupRosterStore> rosters;
-  /** The invite links this device made, their secrets encrypted (G021); none: links are made but not shown again. */
+  /** The invite links this device made, their secrets encrypted; none: links are made but not shown again. */
   std::unique_ptr<IGroupInviteLinkStore> invite_links;
   std::unique_ptr<IThreadLocalPrefsStore> thread_prefs;
   std::unique_ptr<IThreadMentionsStore> thread_mentions;

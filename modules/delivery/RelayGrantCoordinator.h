@@ -28,8 +28,8 @@ namespace pp::delivery {
 class ControlLane;
 
 /**
- * This account's relay grants (multi-relay MR005). A relay cannot see contact lists: it takes a send as a contact's
- * when it carries the recipient's grant, else as a stranger's (the recipient's price, or a small quota and no push).
+ * This account's relay grants. A relay cannot see contact lists: it takes a send as a contact's when it carries the
+ * recipient's grant, else as a stranger's (the recipient's price, or a small quota and no push).
  *
  * - **Issue:** each granted peer (a contact not blocked, a member of a group we are in — the hub says who) gets a
  *   grant, 30 days long, renewed once less than kRelayGrantRenewBeforeMs is left; none for a peer no longer granted
@@ -47,9 +47,9 @@ class ControlLane;
  *   held to the stranger quota. These are ordinary 30-day grants, but nobody renews them: only a contact or a group
  *   member is renewed (EnsureGranted). A blocked account gets none.
  * - Self-sends need none.
- * - **A grant this app cannot read** (a newer `grant_version`, algorithm or critical extension, SIGNED_FORMATS § 2.4)
- *   is none: its grantor runs a newer app (NeedsNewerApp), and is not asked for a grant again while this app runs (it
- *   would only send the same one).
+ * - **A grant this app cannot read** (a newer `grant_version`, algorithm or critical extension) is none: its grantor
+ *   runs a newer app (NeedsNewerApp), and is not asked for a grant again while this app runs (it would only send the
+ *   same one).
  *
  * Any thread.
  */

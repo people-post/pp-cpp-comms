@@ -172,7 +172,7 @@ TEST(MessagingFoundationTest, RelayEnvelopeParserRefusesMixedShapes) {
     Object route;
     route.set("kind", "group");
     json.set("route", route);
-  })) << "a group copy's route names no group (G018 item 7)";
+  })) << "a group copy's route names no group";
   EXPECT_FALSE(with([](Object& json) {
     Object route;
     route.set("kind", "group");

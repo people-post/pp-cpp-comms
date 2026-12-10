@@ -30,7 +30,7 @@ struct CallMediaError {
   std::string key;
   /**
    * Calls' own sentence for it, already in the user's language (a group path's words, with their names and hints; a
-   * refusing owner's, from the wire): shown as is. Empty: `message` is raw text the notice layer maps (#178, B89).
+   * refusing owner's, from the wire): shown as is. Empty: `message` is raw text the notice layer maps.
    */
   std::string user;
 

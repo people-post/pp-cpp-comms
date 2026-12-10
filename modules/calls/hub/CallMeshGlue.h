@@ -25,7 +25,7 @@ struct CallMeshGlue {
   std::function<CallPeerCaps()> local_peer_caps;
   /** H013: the relays this node is parked on now (a callee advertises them in its CallAccept). */
   std::function<std::vector<std::string>()> parked_relays;
-  /** projects/privacy T1: who may learn our listen addresses (and gets a signalling punch answer). Null = anyone. */
+  /** Privacy: who may learn our listen addresses (and gets a signalling punch answer). Null = anyone. */
   const mesh::AddressDisclosureGate* address_disclosure = nullptr;
 
   // --- tells

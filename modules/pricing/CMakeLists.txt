@@ -1,7 +1,7 @@
-# The pricing module (projects/capability-repos CR008, CR030): what contacting someone costs, for messages and calls
-# alike — initiation billing (its codec and store) — and the system-control families billing and payment promises ride
-# (projects/pricing/). The payment promise itself is pp-cpp-core's (core/payment). Includes read "pricing/…",
-# namespace pp::pricing (cpp-source-layout CS001, CS006). It uses delivery and what is below it.
+# The pricing module: what contacting someone costs, for messages and calls alike — initiation billing (its codec and
+# store) — and the system-control families billing and payment promises ride. The payment promise itself is
+# pp-cpp-core's (core/payment). Includes read "pricing/…", namespace pp::pricing (cpp-source-layout CS001, CS006). It
+# uses delivery and what is below it.
 pp_comms_module(pricing)
 
 # Built with the app only (no headless build uses it yet); its stores are JSON files in the profile.

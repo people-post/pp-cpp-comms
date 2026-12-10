@@ -26,7 +26,7 @@ MentionVerdict MentionVerdictFor(const ThreadMessage& message, const std::string
     return MentionVerdict::Held; // the roster is not known yet
   }
   if ((*metadata)->sync_state == GroupSyncState::Checking) {
-    return MentionVerdict::Held; // G013: the roster may be stale until the check settles
+    return MentionVerdict::Held; // the roster may be stale until the check settles
   }
   if ((*metadata)->sync_state != GroupSyncState::Active) {
     return MentionVerdict::No; // removed
@@ -37,7 +37,7 @@ MentionVerdict MentionVerdictFor(const ThreadMessage& message, const std::string
     return MentionVerdict::No;
   }
   if (text_spans::MentionsEveryone(spans)) {
-    // `@everyone` is the owner's and the admins' (G017), by the roles of the signed roster this device holds.
+    // `@everyone` is the owner's and the admins', by the roles of the signed roster this device holds.
     auto sender = roster.FindMember(group_id, message.sender_contact_id);
     const MemberRole role = sender && *sender ? (*sender)->role : MemberRole::Member;
     const bool owner = message.sender_contact_id == (*metadata)->owner_identity;

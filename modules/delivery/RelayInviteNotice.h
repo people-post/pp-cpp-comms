@@ -17,10 +17,9 @@
 namespace pp::delivery {
 
 /**
- * Invites to a node relay between two accounts' apps (node-relay NR008, NR4 step 7), on the control lane, peer to peer
- * — as relay grants travel (docs/contracts/ACCOUNT_CARD.md § Relay invites): the relay's owner sends the invite and the
- * relay's link (`relay_invite`); the invitee confirms it kept it (`relay_invite_ack`); the owner says it ended
- * (`relay_invite_end`: revoked, the invitee drops the relay).
+ * Invites to a node relay between two accounts' apps, on the control lane, peer to peer — as relay grants travel: the
+ * relay's owner sends the invite and the relay's link (`relay_invite`); the invitee confirms it kept it
+ * (`relay_invite_ack`); the owner says it ended (`relay_invite_end`: revoked, the invitee drops the relay).
  */
 namespace relay_invite {
 

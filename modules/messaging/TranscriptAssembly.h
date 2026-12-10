@@ -29,7 +29,7 @@ struct TranscriptRow {
   bool control = false;
   /** An AI answer: the "@ai" question it answers, shown on top like a quote. */
   std::optional<std::string> asked_question;
-  /** Reactions (D098: each person's latest per emoji; cleared ones gone). */
+  /** Reactions (each person's latest per emoji; cleared ones gone). */
   std::vector<TranscriptReaction> reactions;
   /** Other annotations on the message, as their text. */
   std::vector<std::string> annotation_badges;
@@ -41,8 +41,8 @@ struct TranscriptRow {
  * onto their targets (at most kMaxAnnotationsPerTarget each), the asked question on each AI
  * answer, and unlinked annotations as their own rows; all in display order. Drawing is the GUI's.
  * `thread_kind`: in a direct chat a group's membership events (stored there because they travel as direct
- * messages) are not shown — only the group invitation is; `group_dissolved` (G016) shows as a line in the group's own
- * chat only: the DM that carried it is not read.
+ * messages) are not shown — only the group invitation is; `group_dissolved` shows as a line in the group's own chat
+ * only: the DM that carried it is not read.
  */
 std::vector<TranscriptRow> AssembleTranscript(const std::vector<ThreadMessage>& messages,
                                               const SystemControlRegistry* controls,

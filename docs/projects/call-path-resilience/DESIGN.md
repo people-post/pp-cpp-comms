@@ -1,6 +1,6 @@
 # Call path resilience — design
 
-<!-- Moved from pp-dude's projects/call-path-resilience/DESIGN.md with the comms modules (capability-repos CR030), 2026-12-06; earlier history is pp-dude's. -->
+<!-- Moved here from the app's repo with the comms modules, 2026-12-06; earlier history is there. -->
 
 **Phase status:** [CURRENT_STATE.md](CURRENT_STATE.md) only. **Order:** [PHASES.md](PHASES.md). **Rationale:** [DECISIONS.md](DECISIONS.md).
 
@@ -30,9 +30,9 @@ A call has one **session** (call id, media key, epoch, sequence space) and, unde
 
 ## Current state (2026-09-24)
 
-Survey of pp-browser + pp-cpp-amp at `af5c8af60` / amp `v2.1.9`. File refs are for orientation; headers on disk win.
+Survey of the app + pp-cpp-amp at `af5c8af60` / amp `v2.1.9`. File refs are for orientation; headers on disk win.
 
-> **Corrections (2026-09-27 resurvey):** there is no post-Live Ensure/punch loop any more (reach is one-shot, owned by `LivePairPath`); chat `MarkWarm` before the link exists is remembered (k1); reservations are renewed during a call (`CallMediaBridge::ArmReserveRenewal`) and reserve / park live in `CircuitRendezvousCoordinator`; reserved relays and media-relay hops are hot (the media link is not); the answerer's wait before CallAccept is the seed park (`park_circuit`), asynchronous since thread-ownership; `TryUpgradeToDirectAsync` has no caller; the gaps table below is otherwise still accurate for k3–k6.
+> **Corrections (2026-09-27 resurvey):** there is no post-Live Ensure/punch loop any more (reach is one-shot, owned by `LivePairPath`); chat `MarkWarm` before the link exists is remembered (k1); reservations are renewed during a call (`CallMediaBridge::ArmReserveRenewal`) and reserve / park live in `CircuitRendezvousCoordinator`; reserved relays and media-relay hops are hot (the media link is not); the answerer's wait before CallAccept is the seed park (`park_circuit`), asynchronous since the threading rework; `TryUpgradeToDirectAsync` has no caller; the gaps table below is otherwise still accurate for k3–k6.
 
 ### Dogfood trace (answerer)
 
@@ -58,7 +58,7 @@ Probable tail (code-consistent, not yet proven by link logs): relay path goes si
 | Keepalive | Calls never `MarkHot`. Chat `MarkWarm` runs before the link exists (no-op). Only outbound links send keepalives. | `MeshDeliveryOrchestrator.cpp`, `PeerLinkManager::MaybeSendKeepalives` |
 | Dead links | Warm/hot links on a dead path are never evicted (only on received Close). Connected carrier link whose carrier closes → Backoff, never dropped. Inbound handshake error → Backoff, never dropped. `idle_ttl` unused. | `PeerLink.cpp`, `PeerLinkManager::Tick` |
 | Failover | Only TX-only escalate (RX total 0, non-circuit, once). No RX-stall-after-Live handling; `TryRecoverViaSfu` uncalled. | `LiveTxOnlyEscalation.h` |
-| Network change | No OS listener on any platform. `NetworkConnectivity::IsOnWifi` has no production caller. Reachability probe only at startup / manual. | `foundation/platform/NetworkConnectivity.*`, `ReachabilityEngine` |
+| Network change | No OS listener on any platform. `NetworkConnectivity::IsOnWifi` has no production caller. Reachability probe only at startup / manual. | the app's platform `NetworkConnectivity.*`, `ReachabilityEngine` |
 | Path learning | ADP follows an authenticated packet's new source (A003) **before** the replay check — a replayed packet can redirect the path. | `amp/src/L1/Connection.cpp` `MaybeLearnPath` |
 
 What already works and is reused: ADP association migrates on the **remote** address change without re-handshake (A003); call-media frames are link-portable (AAD `call-media|call_id|epoch|seq|channel`, no path term) and the jitter buffer de-dupes on seq; ADP and nested-carrier links to one PeerId may coexist (A024/A026).
@@ -91,7 +91,7 @@ Path kind: Direct (dialed ADP) | Punched (ADP via ACP burst) | Relayed (nested o
 | `PathChanged` | link id, old/new remote endpoint (from `Connection::OnPathChange`) |
 | `Suspect` | link id, silence ms (warm/hot link past liveness threshold — see M2) |
 
-Snapshots gain transport kind, remote endpoint and last-rx age. pp-browser logs every event (`[MeshLink]` logger) — the log file then answers "which link died and why".
+Snapshots gain transport kind, remote endpoint and last-rx age. The app logs every event (`[MeshLink]` logger) — the log file then answers "which link died and why".
 
 ### M2 — Link hygiene and liveness (Amp) → k1
 
@@ -140,7 +140,7 @@ Failure at any step before 4 → drop candidate, stay on current path. `TryUpgra
 | Own observed address changes; remote `PathChanged` counts | dial-back observed addr, M1 `PathChanged` | Churn (strongest, measured) |
 | Sleep/wake, VPN up/down | OS power / interface events | Churn |
 
-Classes: `Stationary`, `Mobile`, `Unknown` (treated as Mobile for relay retention, Stationary for punch attempts). Override: config key + `--mobility=stationary|mobile` for dogfood / hard-lab; optional user preference "Connection preference: Automatic / Prefer direct / Prefer stable" (later; UI copy per UI_DESIGN_SYSTEM).
+Classes: `Stationary`, `Mobile`, `Unknown` (treated as Mobile for relay retention, Stationary for punch attempts). Override: config key + `--mobility=stationary|mobile` for dogfood / hard-lab; optional user preference "Connection preference: Automatic / Prefer direct / Prefer stable" (later).
 
 Exchanged as optional `caps.mobility` (`"stationary"|"mobile"|"unknown"`) in CallInvite/CallAccept caps — **no `v` bump** (`ReadPeerCaps` zeroes caps on unknown `v`). Updated mid-call through a call-control `caps_update` if the class flips. Both sides compute the same **pair policy**:
 
@@ -157,21 +157,21 @@ Relay **standby is requested for every call but best-effort** — a loaded relay
 
 ### M7 — Network change handling → k5
 
-`foundation/platform/NetworkMonitor` (event API, replaces the one-shot `NetworkConnectivity` poll): Android `ConnectivityManager.registerDefaultNetworkCallback`, iOS/macOS `NWPathMonitor`, Windows `NotifyIpInterfaceChange` + network cost, Linux netlink `RTMGRP_IPV4/6_IFADDR` (fallback: `getifaddrs` diff every 2 s). Event → `lib/mesh` reaction:
+The app's platform `NetworkMonitor` (event API, replaces the one-shot `NetworkConnectivity` poll): Android `ConnectivityManager.registerDefaultNetworkCallback`, iOS/macOS `NWPathMonitor`, Windows `NotifyIpInterfaceChange` + network cost, Linux netlink `RTMGRP_IPV4/6_IFADDR` (fallback: `getifaddrs` diff every 2 s). Event → `lib/mesh` reaction:
 
 1. Mark all ADP links **suspect** and send an immediate keepalive burst (hot and warm); evict on no reply within 2 s (M2).
 2. Re-run the reachability probe (observed address, UPnP) and refresh advertised addrs / punch candidates.
 3. Active calls: trigger M5 re-anchor if the active path is suspect; recompute mobility class; `caps_update` if changed.
 4. No socket rebind: the mesh socket is always dual-stack `[::]` (K010), so a family change (e.g. IPv6-only cellular with NAT64) needs no action.
 
-## Wire summary (promote to `docs/contracts/WIRE_SCHEMAS.md` when shipped)
+## Wire summary (promote to the wire contracts when shipped)
 
 | Carrier | Change | Compat |
 |---------|--------|--------|
 | Call-media hello JSON | `type:"migrate"`, `path_gen`; replies `migrate_ok` / reject | Old peers reject unknown type → no migration, call stays as today |
 | Call-media control channel | `path_release{path_gen}` / ack; `hb` heartbeat | Ignored by old peers (unknown op) |
 | Call-control caps | optional `caps.mobility`; `caps_update` message | Unknown key ignored; missing ⇒ `unknown` |
-| L4 protocol ids | none | A028/N030 freeze respected |
+| L4 protocol ids | none | L4 freeze respected |
 
 ## Failure UX
 
@@ -187,9 +187,9 @@ Path label must reflect the **active path** (fixes the "Punched while on circuit
 ## Testing
 
 - Amp gtests: every drop reason emits one `Dropped`; carrier-closed / handshake-error links dropped; warm/hot dead detection on `VirtualClock`; replayed packet from new address does not move the path.
-- pp-browser loopback (existing call-media partition fixtures): relay → punched migrate with continuous seq; kill active path with standby present (gap ≤ 2 s); kill all paths → Reconnecting → recover; old-peer interop (migrate rejected, call continues).
+- Loopback (existing call-media partition fixtures): relay → punched migrate with continuous seq; kill active path with standby present (gap ≤ 2 s); kill all paths → Reconnecting → recover; old-peer interop (migrate rejected, call continues).
 - Hard lab: new wave — punch then drop relay; NAT rebinding mid-call (change SNAT mapping); short UDP NAT timeout (cellular-ish); network flip on one node. Mobility override flag drives both policies on one machine.
-- Dogfood: `scripts/dev/pp_dogfood.sh -- --debug` on both ends; link events make the 10 s question answerable.
+- Dogfood: a dogfood run with `--debug` on both ends; link events make the 10 s question answerable.
 
 ## Open questions
 

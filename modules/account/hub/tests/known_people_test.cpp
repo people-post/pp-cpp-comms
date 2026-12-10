@@ -1,9 +1,9 @@
-// The people we know (capability-repos CR029 2c): before the profile opens nothing is there and nothing is asked; a
-// contact's photo is fetched once at a time and a failed one waits kIconFetchRetryAfter before the next try; a sweep of
-// the contacts' profiles looks one up at a time, kSweepGap apart, skips fresh ones at once and stops when the owner
-// shuts down; a directory hit names a contact that has none; cards are asked at the http directories the settings name,
-// once each; the directory's card for our own account is not kept as another's, and after Unwire none is; a contact's
-// nickname never reaches the logs. Its work runs on the test's queues (Runner), one task at a time, on this thread.
+// The people we know: before the profile opens nothing is there and nothing is asked; a contact's photo is fetched once
+// at a time and a failed one waits kIconFetchRetryAfter before the next try; a sweep of the contacts' profiles looks
+// one up at a time, kSweepGap apart, skips fresh ones at once and stops when the owner shuts down; a directory hit
+// names a contact that has none; cards are asked at the http directories the settings name, once each; the directory's
+// card for our own account is not kept as another's, and after Unwire none is; a contact's nickname never reaches the
+// logs. Its work runs on the test's queues (Runner), one task at a time, on this thread.
 #include "account/hub/KnownPeople.h"
 
 #include "core/people/AccountKeyResolver.h"

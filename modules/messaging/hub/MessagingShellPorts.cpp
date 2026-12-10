@@ -14,25 +14,24 @@
 namespace pp::messaging {
 namespace {
 
-BriefRelayHealth MapBriefHealth(MeshDeliveryOrchestrator::BriefRelayHealthState health) {
+RelayPollHealth MapRelayPollHealth(MeshDeliveryOrchestrator::RelayPollState health) {
   switch (health) {
-    case MeshDeliveryOrchestrator::BriefRelayHealthState::Ok:
-      return BriefRelayHealth::Ok;
-    case MeshDeliveryOrchestrator::BriefRelayHealthState::Failed:
-      return BriefRelayHealth::Failed;
-    case MeshDeliveryOrchestrator::BriefRelayHealthState::Unknown:
+    case MeshDeliveryOrchestrator::RelayPollState::Ok:
+      return RelayPollHealth::Ok;
+    case MeshDeliveryOrchestrator::RelayPollState::Failed:
+      return RelayPollHealth::Failed;
+    case MeshDeliveryOrchestrator::RelayPollState::Unknown:
     default:
-      return BriefRelayHealth::Unknown;
+      return RelayPollHealth::Unknown;
   }
 }
 
 } // namespace
 
 // The status bar runs inside SDL's event watch (a live resize), where waiting for the io lock can deadlock against the
-// pump posting to the UI (#816): everything here reads what is published, never under that lock. It reads the mesh
-// through its host methods (pp-dude capability-repos CR031 step 8): one OperatorSnapshot() — since pp-cpp-amp v7.7.1
-// its link count takes no io lock, and the rest are the services' own short locks and a post that does not wait — and
-// AmpGuest()'s DatagramStats().
+// pump posting to the UI: everything here reads what is published, never under that lock. It reads the mesh through its
+// host methods: one OperatorSnapshot() — since pp-cpp-amp v7.7.1 its link count takes no io lock, and the rest are the
+// services' own short locks and a post that does not wait — and AmpGuest()'s DatagramStats().
 
 namespace {
 
@@ -93,7 +92,7 @@ MeshTrafficTotals CollectMeshTrafficTotals(mesh::MeshHost* mesh, const size_t li
     return totals;
   }
   totals.available = true;
-  // The count the io lane published, not a read under the io lock (#816: see above).
+  // The count the io lane published, not a read under the io lock (see above).
   totals.links = links;
   const pp::adp::EndpointStats traffic = amp->DatagramStats();
   totals.sent_bytes = traffic.tx_bytes;
@@ -115,7 +114,7 @@ MessagingShellPorts MakeMessagingShellPorts(MessagingShellPortsDeps deps) {
     mesh::MeshHost* mesh = deps.mesh ? deps.mesh() : nullptr;
     StatusbarFacts facts;
     facts.messaging_ready = deps.messaging_ready && deps.messaging_ready();
-    facts.brief_health = deps.brief_health ? deps.brief_health() : BriefRelayHealth::Unknown;
+    facts.relay_poll_health = deps.relay_poll_health ? deps.relay_poll_health() : RelayPollHealth::Unknown;
     facts.host_running = mesh && mesh->IsRunning();
     facts.last_error = deps.last_mesh_error ? deps.last_mesh_error() : std::string{};
     if (mesh) {
@@ -149,7 +148,7 @@ MessagingShellPorts MakeMessagingShellPorts(ConversationsHub& hub) {
   MessagingShellPortsDeps deps;
   deps.mesh = [&hub]() -> mesh::MeshHost* { return hub.Mesh(); };
   deps.messaging_ready = [&hub]() { return hub.IsMessagingReady(); };
-  deps.brief_health = [&hub]() { return MapBriefHealth(hub.MeshMessaging().BriefRelayHealth()); };
+  deps.relay_poll_health = [&hub]() { return MapRelayPollHealth(hub.MeshMessaging().RelayPoll()); };
   deps.help_network_enabled = [&hub]() { return hub.IsHelpNetworkEnabled(); };
   deps.last_mesh_error = [&hub]() { return hub.LastMeshError(); };
   deps.retest_reachability = [&hub]() { hub.RunReachabilityProbe(false); };

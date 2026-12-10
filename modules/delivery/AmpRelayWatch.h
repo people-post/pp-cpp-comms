@@ -21,10 +21,10 @@ namespace pp::delivery {
 pp::amp::ChannelPolicy RelayWatchPolicy();
 
 /**
- * A held `watch` on one relay over Amp, so a connected device need not poll (pp-specs contracts/relay/AMP.md § watch;
- * node-relay NR4 step 4). It opens a channel to the relay's PeerId on `/pp/rpc/relay/1.0.0` with no read timeout and
- * sends `{op: "watch", body}`, the body a fresh signed `poll_inbox` one; the relay keeps the channel and says
- * `{op: "mail"}` when mail arrives for the account, `{op: "ping"}` every 30 s otherwise.
+ * A held `watch` on one relay over Amp, so a connected device need not poll (pp-specs contracts/relay/AMP.md § watch).
+ * It opens a channel to the relay's PeerId on `/pp/rpc/relay/1.0.0` with no read timeout and sends `{op: "watch",
+ * body}`, the body a fresh signed `poll_inbox` one; the relay keeps the channel and says `{op: "mail"}` when mail
+ * arrives for the account, `{op: "ping"}` every 30 s otherwise.
  *
  * - `on_mail` runs on each mail and on each (re)opening, since mail may have come while it was closed: the owner polls.
  * - A refused watch is answered like any call (an answer frame) and closed: `on_refused` hears the answer

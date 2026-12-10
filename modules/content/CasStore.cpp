@@ -83,7 +83,7 @@ Roe<ByteVector> CasStore::ReadBlockFile(const std::string& path) const {
   if (!in) {
     return Error("CAS block not found");
   }
-  // Bounded (PB-063) and one allocation of the file's size: a large attachment's block is read once, not grown.
+  // Bounded and one allocation of the file's size: a large attachment's block is read once, not grown.
   std::error_code ec;
   const auto size = std::filesystem::file_size(path, ec);
   if (ec) {

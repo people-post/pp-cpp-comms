@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # OS #ifdefs stay in the platform backends: no module's portable file uses one. The backends are the files named
-# *_{Win32,Posix,Darwin,Linux,Android,Ios,Apple,Default}.* beside the code they serve (pp-dude
-# docs/architecture/PLATFORM_CODE.md). Tests are not checked.
+# *_{Win32,Posix,Darwin,Linux,Android,Ios,Apple,Default}.* beside the code they serve. Tests are not checked.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"

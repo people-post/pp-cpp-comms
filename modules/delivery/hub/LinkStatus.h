@@ -13,9 +13,8 @@
 namespace pp::delivery {
 
 /**
- * The status line's state (#175), on the records plane below the products (capability-repos CR029 move 2b, with
- * PeerAccess its third cut out of messaging's hub): the OS network and our preferred relay's last poll
- * (DeliveryHost's health), combined.
+ * The status line's state, on the records plane below the products (with PeerAccess its third cut out of messaging's
+ * hub): the OS network and our preferred relay's last poll (DeliveryHost's health), combined.
  *   Offline    the OS network is down (or only a tunnel is up);
  *   Online     the OS network is up and the last relay poll was Ok;
  *   Connecting the OS network is up and the last poll Failed, or no poll result for kUnknownGrace after the network
@@ -32,7 +31,7 @@ namespace pp::delivery {
 class LinkStatus {
 public:
   enum class State { Unknown, Offline, Connecting, Online };
-  using RelayHealth = DeliveryHost::BriefRelayHealthState;
+  using RelayHealth = DeliveryHost::RelayPollState;
   using Scheduler = std::function<void(std::chrono::milliseconds, std::function<void()>)>;
   static constexpr std::chrono::milliseconds kUnknownGrace{5000};
 
@@ -42,7 +41,7 @@ public:
    */
   struct Ports {
     /**
-     * The relay health's source forgets its last result too (DeliveryHost::ResetBriefRelayHealth: no callback), so the
+     * The relay health's source forgets its last result too (DeliveryHost::ResetRelayPoll: no callback), so the
      * next result, Ok included, counts as a change. Called under this object's lock.
      */
     std::function<void()> reset_relay_health;

@@ -753,9 +753,9 @@ TEST_F(EngineDeviceLeaseTest, FlipCameraReopensWithTheOtherFacing) {
   engine.Stop();
 }
 
-// #83 (Kenneth 2026-11-05, iPhone): "after the camera was turned off once, flip no longer works". The engine side:
-// off and on again (also quickly, while the slow close of the last one is still on its way), the flip still takes the
-// other facing, and the facing chosen before the camera went off is the one it comes back with.
+// Kenneth, 2026-11-05, iPhone: "after the camera was turned off once, flip no longer works". The engine side: off and
+// on again (also quickly, while the slow close of the last one is still on its way), the flip still takes the other
+// facing, and the facing chosen before the camera went off is the one it comes back with.
 TEST_F(EngineDeviceLeaseTest, FlipCameraStillWorksAfterTheCameraWasTurnedOffAndOn) {
   const auto camera_opens = [this]() {
     const auto events = log_.Events();
@@ -915,7 +915,7 @@ TEST_F(EngineDeviceLeaseTest, ReopenKeepsLeasesAndReplacesEndpoints) {
   engine.Stop();
 }
 
-/** Encoder stub whose ConfigureEncoder blocks until released — a camera/encoder step that hangs (B128). */
+/** Encoder stub whose ConfigureEncoder blocks until released — a camera/encoder step that hangs. */
 class HangingEncoder final : public IVideoCodec {
 public:
   struct Gate {
@@ -959,10 +959,9 @@ struct EngineLogCapture : logging::Handler {
   std::vector<std::string> lines;
 };
 
-// #452 / L016: a camera step that hangs (B128) never holds the caller of Stop — the calls owner, which
-// must go on with the next invite. Stop returns at once; the stopped session cleans up on its own
-// thread, says where its video thread is stuck, and lets the mic go first, so the next call starts
-// with a mic while the old camera is still stuck.
+// L016: a camera step that hangs never holds the caller of Stop — the calls owner, which must go on with the next
+// invite. Stop returns at once; the stopped session cleans up on its own thread, says where its video thread is stuck,
+// and lets the mic go first, so the next call starts with a mic while the old camera is still stuck.
 TEST_F(EngineDeviceLeaseTest, StopNeverWaitsOnAStuckCameraAndTheNextCallGetsTheMic) {
   auto capture = std::make_shared<EngineLogCapture>();
   logging::getLogger("MediaEngine").addHandler(capture);

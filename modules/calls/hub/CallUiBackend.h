@@ -24,8 +24,8 @@ class CallSessionManager;
 class CallStack;
 
 /**
- * Sealed UI-facing façade over the call stack (thread-ownership t2b). Call state is owned
- * by the calls owner (`CallStack`'s executor), never read or written from UI directly:
+ * Sealed UI-facing façade over the call stack. Call state is owned by the calls owner (`CallStack`'s executor), never
+ * read or written from UI directly:
  * - **intents** post to the owner; ones with a result deliver it on UI through `on_done`;
  * - **owner state** (phase, status, flags, seat, hop health, …) reads the snapshot the owner
  *   publishes after each step (`CallStack::UiState`);
@@ -111,7 +111,7 @@ public:
   Roe<std::optional<CallSession>> ActiveLocalCall();
   /** V053: a group call this device may join from `thread_id`: StartCall on it joins (the button reads Join). */
   std::optional<std::string> JoinableCallInThread(const std::string& thread_id) const;
-  /** The joinable group call of `thread_id` as a chat's call bar shows it (DEV/PLAN-ui-batch8-group-pages.md 4). */
+  /** The joinable group call of `thread_id` as a chat's call bar shows it. */
   struct JoinableCallInfo {
     std::string call_id;
     CallMediaMode media_mode = CallMediaMode::Voice;
@@ -133,7 +133,7 @@ public:
   std::optional<CallGroupStanding> GroupStanding(const std::string& group_id, const std::string& account) const;
   /** V062: this device checks guests in a group's call (else every group call shows as before: no guests). */
   bool ChecksGuests() const;
-  /** P001 initiation offer stored for inbound inviter (0 if none). */
+  /** Initiation offer stored for inbound inviter (0 if none). */
   int64_t InitiationOfferMinorForPeer(const std::string& peer_identity) const;
 
   // --- Owner state (published snapshot) ----------------------------------------------------------

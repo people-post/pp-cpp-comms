@@ -13,8 +13,8 @@
 namespace pp::delivery {
 
 /**
- * `/pp/rpc/chat/1.0.0` over a port of the mesh (PeerPort: MeshPort in a product): one envelope out and an ack back per
- * channel. Product single-entry when MeshHost Amp is attached ([A020]). Sends are asynchronous (SendEnvelopeAsync).
+ * `/pp/rpc/chat/1.0.0` over a port of the mesh (PeerPort: MeshPort in an app): one envelope out and an ack back per
+ * channel. The single entry when MeshHost Amp is attached. Sends are asynchronous (SendEnvelopeAsync).
  *
  * A send to a key — an Account ID, or a device's PeerId — opens to one PeerId it names (PeerTargets: a device with a
  * link up first, else one this node may dial), reached as the targets say: the mesh's full reach (dial, punch, relay

@@ -1,7 +1,7 @@
-# The account module (projects/capability-repos CR029 move 2c, CR030): the identity and account workflows over people's
-# data that need net and delivery — the account locker, contact refresh, card exchange, profile icons, people search,
-# the account-card locator, our own account and the people we know, and the account's registrations with providers
-# (ProviderRegistrations, its provider receipts). Below messaging. Includes read "account/…", namespace pp::account
+# The account module: the identity and account workflows over people's data that need net and delivery — the account
+# locker, contact refresh, card exchange, profile icons, people search, the account-card locator, our own account and
+# the people we know, and the account's registrations with providers (ProviderRegistrations, its provider receipts).
+# Below messaging. Includes read "account/…", namespace pp::account
 # (cpp-source-layout CS001, CS006).
 pp_comms_module(account)
 

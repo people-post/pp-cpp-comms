@@ -1,4 +1,4 @@
-# The text keys messaging names (capability-repos CR015, CR030): the words are the app's (assets/locales).
+# The text keys messaging names: the words are the app's (assets/locales).
 # One key per line; `prefix.*` for keys built at run time. Checked by scripts/check/check_text_keys.py.
 chat.attachment.pick_again
 chat.attachment.too_large

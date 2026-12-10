@@ -152,7 +152,7 @@ TEST_F(LivePairPathTest, AttemptKeepsAHelloAdmittedWhileItReached) {
   EXPECT_EQ(transport_->detach_calls, 0) << "the admitted leg must not be detached";
 }
 
-// B39: an attempt that failed on a reused "connected" link makes the next reach drop it and redial.
+// An attempt that failed on a reused "connected" link makes the next reach drop it and redial.
 TEST_F(LivePairPathTest, FailureOnReusedLinkRedialsFresh) {
   transport_->fail_first_n = 1;
   OnMediaSessionsOwner([&] { connect_->Start(Request(), Hooks()); });
@@ -162,7 +162,7 @@ TEST_F(LivePairPathTest, FailureOnReusedLinkRedialsFresh) {
   EXPECT_EQ(dial_->drop_calls, 1) << "second reach must drop the stale link";
 }
 
-// B42: the watchdog fails only the stuck attempt; the next attempt still runs.
+// The watchdog fails only the stuck attempt; the next attempt still runs.
 TEST_F(LivePairPathTest, WatchdogFailsOnlyTheAttempt) {
   connect_->SetAttemptTimeoutMsForTest(100);
   transport_->hang_first_n = 1;
@@ -190,9 +190,9 @@ TEST_F(LivePairPathTest, GivesUpAfterAllAttempts) {
   EXPECT_FALSE(connect_->InFlight());
 }
 
-// --- the connect sequence's lines of the Diag channel (docs/contracts/DIAGNOSTICS.md) ------------------------
+// --- the connect sequence's lines of the Diag channel --------------------------------------------------------
 
-/** A circuit step that finds the target parked on no relay, as the field reports of #416 read. */
+/** A circuit step that finds the target parked on no relay, as field reports read. */
 class RefusingCircuitReach final : public mesh::ICircuitHopReach {
 public:
   mesh::CircuitReachRoe TryEnsureHopReachable(const std::string&) override { return {}; }
@@ -209,7 +209,7 @@ protected:
   void SetUp() override {
     LivePairPathTest::SetUp();
     dir_ = std::filesystem::temp_directory_path() /
-           (std::string("pp-browser-call-diag-") + ::testing::UnitTest::GetInstance()->current_test_info()->name());
+           (std::string("pp-comms-call-diag-") + ::testing::UnitTest::GetInstance()->current_test_info()->name());
     std::error_code ec;
     std::filesystem::remove_all(dir_, ec);
     std::filesystem::create_directories(dir_ / "logs", ec);
@@ -358,7 +358,7 @@ TEST(LivePairPathWrapTest, AReachFailureIsWrappedAsTransportCodes) {
   EXPECT_NE(wrap(ReachErr::NoAnswer).message.find("why"), std::string::npos);
 }
 
-// THREADING.md Cancel / Abort: abort clears InFlight itself and completes nothing.
+// Cancel / abort: abort clears InFlight itself and completes nothing.
 TEST_F(LivePairPathTest, AbortClearsInFlightWithoutFinishing) {
   connect_->SetAttemptTimeoutMsForTest(100);
   transport_->hang_first_n = 1;

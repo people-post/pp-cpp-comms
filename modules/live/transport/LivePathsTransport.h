@@ -15,9 +15,9 @@
 namespace pp::live {
 
 /**
- * The 1:1 call-media transport ([A020] / [A021]) on the mesh's live paths: the device's legs (LivePairLegs) behind
- * ILiveTransport, with the call the device shows (the active leg). pp-dude capability-repos CR031 step 8.
- * Prefer ConnectAsync — the mesh's driver drives Amp; sync Connect is for tests/harnesses.
+ * The 1:1 call-media transport on the mesh's live paths: the device's legs (LivePairLegs) behind ILiveTransport, with
+ * the call the device shows (the active leg). Prefer ConnectAsync — the mesh's driver drives Amp; sync Connect is for
+ * tests/harnesses.
  */
 class LivePathsTransport : public ILiveTransport {
 public:

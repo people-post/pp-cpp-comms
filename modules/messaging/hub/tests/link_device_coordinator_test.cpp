@@ -68,7 +68,7 @@ TEST_F(LinkDeviceCoordinatorTest, TheReplySealsTheSeedAloneNoSessionsAndTheNewDe
   auto saved = old_identity.Update(seeded);
   ASSERT_TRUE(saved);
 
-  // The old device's account-level public session with Bob: its own, never copied (M021).
+  // The old device's account-level public session with Bob: its own, never copied.
   DirectChatTarget public_target;
   public_target.peer_identity_kind = "account";
   public_target.peer_identity_value = "account:bob";

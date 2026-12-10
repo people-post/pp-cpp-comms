@@ -21,11 +21,11 @@ public:
   int64_t floor = 0;
 };
 
-// P001 initiation pricing as the call's invite / accept apply it (payment rails are not live yet).
+// Initiation pricing as the call's invite / accept apply it (payment rails are not live yet).
 class CallInitiationBillingTest : public ::testing::Test {
 protected:
   void SetUp() override {
-    dir_ = std::filesystem::temp_directory_path() / ("pp_browser_call_billing_" + util::GenerateUuid());
+    dir_ = std::filesystem::temp_directory_path() / ("pp_comms_call_billing_" + util::GenerateUuid());
     store_ = std::make_unique<InitiationBillingStore>(dir_.string());
     billing_ = std::make_unique<CallInitiationBilling>(account_);
   }
@@ -100,8 +100,8 @@ TEST_F(CallInitiationBillingTest, InboundOfferBelowOurFloorIsRefusedElseBooked) 
   EXPECT_TRUE(store_->IsOpen("caller"));
 }
 
-// A stranger's price for a call is its card's (multi-relay MR005), not the directory's entry (which relays no longer
-// fill): a card that charges blocks the call before any invite goes; one that is free lets it ring.
+// A stranger's price for a call is its card's, not the directory's entry (which relays no longer fill): a card that
+// charges blocks the call before any invite goes; one that is free lets it ring.
 TEST_F(CallInitiationBillingTest, TheStrangersCardSaysWhetherACallCanBePlaced) {
   billing_->SetStore(store_.get());
   int64_t card_floor = 6;

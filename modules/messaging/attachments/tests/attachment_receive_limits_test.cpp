@@ -161,8 +161,8 @@ TEST_F(ReceiveLimitsTest, OnADisallowedNetworkTheMinuteStaysAt20Mb) {
   EXPECT_TRUE(workflow_.TryAutoDownloadBudget("alice", 500'000)) << "the waiting five are not charged yet";
 }
 
-// Kenneth 2026-11-29: over the minute is not a Download row any more; the file waits queued for the next minute
-// (the DownloadOrderTest cases run the minutes).
+// Over the minute is not a Download row any more; the file waits queued for the next minute (the DownloadOrderTest
+// cases run the minutes).
 TEST_F(ReceiveLimitsTest, TheEleventhSmallFileInAMinuteWaitsForTheNextWhateverThePolicy) {
   workflow_.SetDownloadPolicy(AttachmentDownloadPolicy::AlwaysAuto);
   workflow_.SetAutoAllowedOnNetwork(true);

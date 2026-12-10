@@ -18,8 +18,8 @@ namespace pp::conversation {
 namespace group_roster_statement {
 namespace {
 
-// The signing domains (SIGNED_FORMATS § 2.5): the version is the byte after the domain, the same number as the JSON's
-// `statement_version` / `transfer_version`. Nothing older is read (the signed-format cutover is a clean break).
+// The signing domains: the version is the byte after the domain, the same number as the JSON's `statement_version` /
+// `transfer_version`. Nothing older is read (the signed-format cutover is a clean break).
 constexpr const char kStatementDomain[] = "pp-browser:group-roster-statement";
 constexpr const char kDissolvedDomain[] = "pp-browser:group-dissolved";
 constexpr const char kTransferDomain[] = "pp-browser:group-owner-transfer";
@@ -99,7 +99,7 @@ bool AllUnique(const std::vector<T>& items, Key key) {
   return true;
 }
 
-/** The G018 lists: removed accounts unique and not members, link ids unique, folded ids unique and above the floor. */
+/** The lists: removed accounts unique and not members, link ids unique, folded ids unique and above the floor. */
 Roe<void> CheckLists(const GroupRosterStatement& statement) {
   if (!AllUnique(statement.removed, [](const GroupRemovedMember& r) -> const std::string& { return r.identity; })) {
     return Error("roster statement: empty or repeated removed account");
@@ -195,7 +195,7 @@ Object LinkToJson(const GroupInviteLink& link) {
   return row;
 }
 
-/** The G018 fields: title, removed, links, folded, the change floor (each omitted when empty). */
+/** The open group's fields: title, removed, links, folded, the change floor (each omitted when empty). */
 void PutOpenGroupJson(Object& json, const GroupRosterStatement& statement) {
   if (!statement.title.empty() || statement.title_version > 0) {
     json.set("title", statement.title);

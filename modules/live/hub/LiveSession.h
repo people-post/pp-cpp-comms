@@ -181,7 +181,7 @@ public:
   const LivePairPath* PairPath() const { return pair_path_.get(); }
 
   // --- The product's commands to its paths (owner) -----------------------------------------------------
-  /** Take the relay seat `at` names (the product's choice of relay, V054 / B007); `done` hears how it went. */
+  /** Take the relay seat `at` names (the product's choice of relay, V054); `done` hears how it went. */
   void TakeSeat(LiveSeatAttach at, std::function<void(Roe<void>)> done);
   /** Move the relay seat to the one `at` names (the product's choice, V054): the seat on another relay goes first. */
   void MoveSeat(LiveSeatAttach at, std::function<void(Roe<void>)> done);

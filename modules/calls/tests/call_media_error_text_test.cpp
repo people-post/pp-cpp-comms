@@ -1,5 +1,5 @@
 // Transport failure text never reaches the user as is: it maps to a locale key, or passes through
-// only when it is already a feature's sentence (B89, 2026-10-23).
+// only when it is already a feature's sentence.
 #include "calls/CallMediaErrorText.h"
 
 #include <gtest/gtest.h>
@@ -10,7 +10,7 @@ namespace pp::calls {
 namespace {
 
 TEST(CallMediaErrorTextTest, DroppedAndConnectTimeoutAreToldByTheCallScreen) {
-  // #181: the failed page already says "Call dropped" / "Couldn't reach them"; no second prompt.
+  // The failed page already says "Call dropped" / "Couldn't reach them"; no second prompt.
   EXPECT_TRUE(CallMediaErrorShownOnCallScreen({CallMediaErrorKind::Dropped, "anything"}));
   EXPECT_TRUE(CallMediaErrorShownOnCallScreen({CallMediaErrorKind::ConnectTimeout, "anything"}));
   EXPECT_FALSE(CallMediaErrorShownOnCallScreen({CallMediaErrorKind::Other, "call-media migrate: timed out"}));

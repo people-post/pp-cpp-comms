@@ -66,7 +66,7 @@ void DeliveryOutbox::Finish(DeliveryOutcome outcome) {
   if (!thread_id.empty()) {
     std::lock_guard lock(mutex_);
     EndActiveLocked(outcome.message_id);
-    // Its chat's later messages that waited untried behind it go now, in order (B236).
+    // Its chat's later messages that waited untried behind it go now, in order.
     followers = !active_.contains(outcome.message_id) && outcome.group_member.empty() &&
                 std::any_of(queue_.begin(), queue_.end(), [&](const Pending& item) {
                   return item.thread_id == thread_id && item.group_member.empty() && item.attempt_count == 0;
@@ -209,9 +209,9 @@ void DeliveryOutbox::Send(DeliveryRequest request) {
   const bool critical = request.critical_lane;
   const uint64_t serial = BeginActive(request.thread_id, request.message_id, !request.group_member.empty());
   if (!critical && request.relay_recipient) {
-    // In a 1:1 chat messages arrive in the order they were sent (B236): one still on its way — or queued for a retry —
-    // holds a later one back; it waits in the queue, untried, and goes right after the earlier one (Finish) or with
-    // the next retry, in order.
+    // In a 1:1 chat messages arrive in the order they were sent: one still on its way — or queued for a retry — holds a
+    // later one back; it waits in the queue, untried, and goes right after the earlier one (Finish) or with the next
+    // retry, in order.
     std::lock_guard lock(mutex_);
     if (WaitsBehindEarlierLocked(request.thread_id, request.message_id)) {
       log().info << "send waits behind an earlier message of its chat message_id=" << request.message_id;
@@ -233,8 +233,8 @@ void DeliveryOutbox::Send(DeliveryRequest request) {
       return;
     }
     // From the attempt's start until its outcome is written (the row marked, in the outcome handler): an app going to
-    // the background meanwhile is given the time to hear the answer and record it (B236: a relay that took the message
-    // while the app was being suspended left the row unsent for good).
+    // the background meanwhile is given the time to hear the answer and record it (a relay that took the message while
+    // the app was being suspended left the row unsent for good).
     auto background = std::make_shared<BackgroundActivity>("message send");
     auto post_continue = [critical = request.critical_lane](std::function<void()> fn) {
       if (critical) {
@@ -316,8 +316,8 @@ void DeliveryOutbox::Send(DeliveryRequest request) {
     const bool reachable = chat && !request.amp_peer_key.empty() && chat->IsPeerReachable(request.amp_peer_key);
     const bool connected = chat && !request.amp_peer_key.empty() && chat->IsPeerConnected(request.amp_peer_key);
     if (ControlAlsoGoesDirect(connected, request.relay_recipient.has_value(), request.critical_lane)) {
-      // #431 (a): a live link carries it in milliseconds where the inbox can take tens of seconds; the
-      // relay copy still goes (the outcome is its), and the receiver applies whichever lands first.
+      // A live link carries it in milliseconds where the inbox can take tens of seconds; the relay copy still goes (the
+      // outcome is its), and the receiver applies whichever lands first.
       chat->SendEnvelopeAsync(
           request.amp_peer_key, request.envelope,
           [this, message_id = request.message_id, peer = request.amp_peer_key](DirectSendRoe direct) {
@@ -364,9 +364,9 @@ void DeliveryOutbox::Send(DeliveryRequest request) {
 
 void DeliveryOutbox::SendDirect(IDirectMessageClient* chat, const std::string& peer_key, const RelayEnvelope& envelope,
                                 std::function<void(DirectSendRoe)> on_done) {
-  // B236 R4: whatever the transport does, the attempt ends — its answer, or after direct_send_timeout_ a retryable
-  // "not confirmed" (the relay next, or the queue). Whichever comes first is the one; the other is dropped. A
-  // transport that drops the callback unanswered leaves the timer's copy to end it.
+  // Whatever the transport does, the attempt ends — its answer, or after direct_send_timeout_ a retryable "not
+  // confirmed" (the relay next, or the queue). Whichever comes first is the one; the other is dropped. A transport that
+  // drops the callback unanswered leaves the timer's copy to end it.
   struct Once {
     std::atomic<bool> done{false};
     std::function<void(DirectSendRoe)> on_done;
@@ -519,7 +519,7 @@ void DeliveryOutbox::RetryControlNow(Pending item) {
 
 void DeliveryOutbox::Cancel(const std::string& message_id) {
   std::vector<uint64_t> timers;
-  std::vector<std::string> wake; // chats whose later messages waited behind this one, untried (B236)
+  std::vector<std::string> wake; // chats whose later messages waited behind this one, untried
   {
     std::lock_guard lock(mutex_);
     std::vector<std::string> threads;
@@ -615,8 +615,8 @@ void DeliveryOutbox::Retry(const std::string& only_thread) {
     std::lock_guard lock(mutex_);
     std::vector<Pending> all;
     all.swap(queue_);
-    // In the order they were first sent (B236): a lane's (a 1:1 chat's, a group member's) items go one after another,
-    // and one not due yet (a stranger-quota backoff) holds back every later one of its lane.
+    // In the order they were first sent: a lane's (a 1:1 chat's, a group member's) items go one after another, and one
+    // not due yet (a stranger-quota backoff) holds back every later one of its lane.
     std::stable_sort(all.begin(), all.end(), [](const Pending& a, const Pending& b) { return a.serial < b.serial; });
     std::unordered_map<std::string, std::string> held; // lane -> the message holding it (its other copies may go)
     for (Pending& item : all) {
@@ -653,19 +653,19 @@ void DeliveryOutbox::Retry(const std::string& only_thread) {
     return true;
   });
   for (const Pending& item : dropped) {
-    Finish(DroppedOutcome(item)); // its row was queued until now: the last failure is its end (B236)
+    Finish(DroppedOutcome(item)); // its row was queued until now: the last failure is its end
   }
   if (pending.empty()) {
     EndBatch(lanes, {});
     return;
   }
   AppRuntime::PostWorkerNormal([this, lanes, pending = std::move(pending)]() mutable {
-    // As a first send's: the batch's outcomes are written before the app may be suspended (B236).
+    // As a first send's: the batch's outcomes are written before the app may be suspended.
     auto background = std::make_shared<BackgroundActivity>("message retry");
-    // No relay set (yet): each item still counts the try (try_relay: "Relay client not configured"), so one never
-    // waits forever on a relay that does not come — it fails once its retries are used up (B236 R4).
+    // No relay set (yet): each item still counts the try (try_relay: "Relay client not configured"), so one never waits
+    // forever on a relay that does not come — it fails once its retries are used up.
     auto still_pending = std::make_shared<std::vector<Pending>>();
-    // A lane whose item failed and is tried again later: its later items wait, untried, behind it (B236).
+    // A lane whose item failed and is tried again later: its later items wait, untried, behind it.
     auto blocked = std::make_shared<std::unordered_map<std::string, std::string>>(); // lane -> the failed message
     // Held by this call and by each send still in flight; it reaches itself only weakly. A strong
     // self-capture was a cycle that kept every batch's closure alive after it ended.

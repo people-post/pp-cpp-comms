@@ -13,8 +13,8 @@
 namespace pp::calls {
 
 /**
- * G022: an invite to a group someone in this call made "with everyone here", still waiting on this device. The call
- * shows it as a banner (Join / Not now); messaging holds the invite itself (the product layer hands it over).
+ * An invite to a group someone in this call made "with everyone here", still waiting on this device. The call shows it
+ * as a banner (Join / Not now); messaging holds the invite itself (the app hands it over).
  */
 struct CallGroupInvite {
   /** The invite's id (its nonce): what Join accepts. */
@@ -27,9 +27,9 @@ struct CallGroupInvite {
 };
 
 /**
- * The call surface as the user sees it, decided without a GUI (CallPresenter). The desktop and
- * mobile chrome render it (CallController: words, avatars, video); pp-app-probe reports it to the
- * app lab. Semantic only: no translated text except the call stack's own activity line.
+ * The call surface as the user sees it, decided without a GUI (CallPresenter). The desktop and mobile chrome render it
+ * (CallController: words, avatars, video); an app probe reports it to the app's lab. Semantic only: no translated text
+ * except the call stack's own activity line.
  */
 struct CallScreen {
   enum class Kind { None, Ringing, Answering, InCall };
@@ -43,7 +43,7 @@ struct CallScreen {
     Reconnecting,
     SendingOnly,
     CouldntConnect,
-    /** Was connected, then lost its path for good: the screen closes by itself (B89). */
+    /** Was connected, then lost its path for good: the screen closes by itself. */
     Disconnected,
     /** The call stack's own words (`activity`), e.g. a path switch in progress. */
     Activity,
@@ -100,7 +100,7 @@ struct CallScreen {
     bool operator==(const EndingCall&) const = default;
   };
   EndingCall ending;
-  /** P001: the caller's initiation offer (0: none) and whether the take-all answer can be offered. */
+  /** The caller's initiation offer (0: none) and whether the take-all answer can be offered. */
   int64_t offer_minor = 0;
   bool charge_enabled = false;
   /** Answering: answered with video (the camera comes on once connected). */
@@ -131,9 +131,9 @@ struct CallScreen {
   bool speaker_on = false;
   bool show_retry = false;
   bool show_invite = false;
-  /** G022: "Make a group…" (OffersMakeGroup). */
+  /** "Make a group…" (OffersMakeGroup). */
   bool show_make_group = false;
-  /** G022: the banner of a group made in this call that this device may join (none: no banner). */
+  /** The banner of a group made in this call that this device may join (none: no banner). */
   std::optional<CallGroupInvite> group_invite;
   bool media_connected = false;
   /** Media was live at some point in this call. */
@@ -170,10 +170,9 @@ bool ShowsParticipantCount(const CallScreen& screen);
 bool ShowsCancelCall(const CallScreen& screen);
 
 /**
- * The camera button: needs a video encoder and a path that allows video — but never hides while the
- * camera is on. The path verdict follows live jitter pressure and flaps (B130: on a relayed cellular
- * call it crossed the limit 5 s in and took the off switch and the flip button away from a camera
- * that kept sending).
+ * The camera button: needs a video encoder and a path that allows video — but never hides while the camera is on. The
+ * path verdict follows live jitter pressure and flaps (on a relayed cellular call it crossed the limit 5 s in and took
+ * the off switch and the flip button away from a camera that kept sending).
  */
 bool ShowsCameraButton(bool encoder_available, bool path_allows_video, bool camera_on);
 
@@ -197,23 +196,23 @@ bool EndedAlone(const CallScreen& before, const CallScreen& after, int64_t now_m
  */
 std::vector<std::string> LostConnection(const CallScreen& before, const CallScreen& after);
 
-/** G022: "Make a group…" shows once this many are in a call (the local device included). */
+/** "Make a group…" shows once this many are in a call (the local device included). */
 inline constexpr size_t kMakeGroupMinPeople = 3;
 
 /**
- * G022: the call screen offers "Make a group…": a call not tied to a group (`origin_group_id` empty — it started 1:1
- * and grew) with kMakeGroupMinPeople or more joined. Any participant may; they become the group's owner.
+ * The call screen offers "Make a group…": a call not tied to a group (`origin_group_id` empty — it started 1:1 and
+ * grew) with kMakeGroupMinPeople or more joined. Any participant may; they become the group's owner.
  */
 bool OffersMakeGroup(bool tied_to_group, size_t joined);
 
 /**
- * G022: the banner the call shows: the first of `waiting` (the invites made in this call, oldest first) that the user
- * has not put off with "Not now" (`not_now`: invite ids). None: no banner.
+ * The banner the call shows: the first of `waiting` (the invites made in this call, oldest first) that the user has not
+ * put off with "Not now" (`not_now`: invite ids). None: no banner.
  */
 std::optional<CallGroupInvite> PickGroupInviteBanner(const std::vector<CallGroupInvite>& waiting,
                                                      const std::set<std::string>& not_now);
 
-/** A live group call in which nothing arrives from anyone for this long ends (B97). */
+/** A live group call in which nothing arrives from anyone for this long ends. */
 inline constexpr int64_t kGroupNoMediaEndMs = 30'000;
 /** Media heard this recently counts as arriving. */
 inline constexpr int64_t kMediaArrivingWindowMs = 2'000;

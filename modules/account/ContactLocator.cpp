@@ -21,7 +21,7 @@ namespace {
 
 constexpr size_t kMaxLocatorDevices = 16;
 
-/** A locator's relay as the card bounds it, with its relay id (MR008: a relay address carries it). */
+/** A locator's relay as the card bounds it, with its relay id (a relay address carries it). */
 bool IsLocatorRelay(const RelayAddress& relay) {
   return IsCardRelayOrigin(relay.origin) && !relay.relay_id.empty();
 }
@@ -238,7 +238,7 @@ Roe<ContactLocator> FindContactLocator(const std::string& text) {
     const RelayAddress named{.origin = relay->getString("origin").value_or(""),
                              .relay_id = RelayId::Parse(relay->getString("relay_id").value_or("")).value_or(RelayId{})};
     if (IsLocatorRelay(named)) {
-      locator.relay = named; // the preferred relay's address (R4, MR008); one out of bounds, or unnamed, is no hint
+      locator.relay = named; // the preferred relay's address; one out of bounds, or unnamed, is no hint
     }
   }
   return locator;

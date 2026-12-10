@@ -1,4 +1,4 @@
-// A peer whose app is newer than ours (INVENTORY U1): marked, and told about once a day, not once a message.
+// A peer whose app is newer than ours: marked, and told about once a day, not once a message.
 #include "messaging/PeerUpdateMarks.h"
 
 #include <gtest/gtest.h>

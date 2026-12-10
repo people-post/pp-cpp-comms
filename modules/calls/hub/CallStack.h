@@ -63,20 +63,19 @@ struct CallStackDeps {
   IThreadTranscript* transcript = nullptr;
   IContactBook* contacts = nullptr;
   const ILocalAccount* account = nullptr;
-  /** P001 initiation pricing between peers (the hub's; may be null). */
+  /** Initiation pricing between peers (the hub's; may be null). */
   IInitiationBillingBook* initiation_billing = nullptr;
   /** Delivery + dial registration; filled from MeshDeliveryOrchestrator without typing it here. */
   CallDeliveryPorts delivery;
   /**
-   * The conversation a call belongs to (CR029 move 5): the thread an invite lands in, a group's members and
-   * standing (V058 3, V062). The stack keeps it while its sessions live. Null: no thread is resolved and groups are
-   * not checked (tools).
+   * The conversation a call belongs to: the thread an invite lands in, a group's members and standing (V058 3, V062).
+   * The stack keeps it while its sessions live. Null: no thread is resolved and groups are not checked (tools).
    */
   std::shared_ptr<ILiveSessionConversation> conversation;
   /**
    * This device's live side (live-sessions S3, LS006: the media seat, the pair doorway, the relay view), lent by the
-   * app's session (ProductStack) and shared with broadcast later; it outlives the stack. Null: the stack builds its
-   * own (tests, probes).
+   * app's session and shared with broadcast later; it outlives the stack. Null: the stack builds its own (tests,
+   * probes).
    */
   LiveDevice* live_device = nullptr;
   /** Where call control is bound as a system-control family (after the session manager is built; unbound with it). */
@@ -88,9 +87,9 @@ struct CallStackDeps {
   /** The app's mesh config as last published (immutable snapshot — read from any owner). */
   std::function<std::shared_ptr<const MeshConfig>()> mesh_config;
 
-  /** Cached mesh_node rows from Brief directory (n-dir). */
+  /** Cached mesh_node rows from the org's directory (n-dir). */
   std::function<std::vector<mesh::MeshDirectoryNode>()> list_directory_nodes;
-  /** N032: this profile's verdicts on mesh nodes (the media hop ranking demotes what it distrusts). */
+  /** This profile's verdicts on mesh nodes (the media hop ranking demotes what it distrusts). */
   std::function<std::shared_ptr<MeshNodeReputation>()> node_reputation;
   /** DHT peer_routing cache (n2-caps); directory-shaped nodes. */
   std::function<std::vector<mesh::MeshDirectoryNode>()> list_dht_nodes;
@@ -117,7 +116,7 @@ struct CallStackDeps {
    * connectivity's slot themselves (a bench, the call probe).
    */
   std::function<void(std::function<void(const std::string& relay_peer_id)> hook)> set_on_relay_chosen;
-  /** Who may learn our address (projects/privacy T1; hub-owned, outlives the stack). Null = anyone. */
+  /** Who may learn our address (privacy; hub-owned, outlives the stack). Null = anyone. */
   const mesh::AddressDisclosureGate* address_disclosure = nullptr;
 };
 
@@ -163,7 +162,7 @@ public:
   /** k6: this endpoint's mobility class as advertised in caps (any thread). */
   MobilityClass LocalMobility() const { return mobility_.LocalClass(); }
   /** k6: the path policy of a call (calls owner). */
-  /** projects/privacy T3: who may call us (applied on the calls owner). */
+  /** Privacy: who may call us (applied on the calls owner). */
   void SetInboundCallAudience(mesh::InboundAudience audience);
   /** CallSessionManager::SetOnInviteBlocked, kept here so a rebuilt session manager has it too. */
   void SetOnInviteBlocked(std::function<void(const BlockedCallInvite&)> callback);
@@ -183,7 +182,7 @@ public:
   /** Final teardown: reset media engine / key store / session store. */
   void Shutdown();
 
-  /** GUI view of the call stack, published by the calls owner after each step (t2b). */
+  /** GUI view of the call stack, published by the calls owner after each step. */
   std::shared_ptr<const CallUiState> UiState() const { return ui_state_.Get(); }
   /** Build and publish the UI snapshot (on the calls owner: after-task hook, bind points). */
   void PublishUiState();
@@ -225,16 +224,16 @@ public:
   /** True while CallDirectPath Connect sequence is in flight (cheap for shutdown marks). */
   bool IsConnectWorkerInflight() const;
   /**
-   * Bind the device's call-state hook (chrome refresh, N025 listen). Calls owner only, at the bind
-   * points (BuildSessions / BindMediaProducts) — never per ring change: the hook runs on the owner, so
-   * re-binding elsewhere would swap a std::function while it runs (B49).
+   * Bind the device's call-state hook (chrome refresh, the mobile listen). Calls owner only, at the bind points
+   * (BuildSessions / BindMediaProducts) — never per ring change: the hook runs on the owner, so re-binding elsewhere
+   * would swap a std::function while it runs.
    */
   void BindCallState();
   /** Test-only: times BindCallState bound the port sets. */
   int CallStateBindsForTest() const { return call_state_binds_.load(std::memory_order_relaxed); }
   /** The GUI's chrome refresh: runs on UI after anything that can change what the calls show. */
   void SetOnChromeRefresh(std::function<void()> fn);
-  /** N025 desire: a call is shown (ringing, calling or in a call). */
+  /** The mobile listen desire: a call is shown (ringing, calling or in a call). */
   bool WantEphemeralListen() const;
   bool HasActiveLocalCall();
 
@@ -266,7 +265,7 @@ private:
   void AbortCallMediaForShutdownOnOwner();
   void RegisterCallPeerListenMultiaddrsOnOwner(const std::string& identity, const std::vector<std::string>& multiaddrs);
   void ReleaseOnOwner();
-  /** Wake the hub's N025 listen sync (on UI) after publishing the listen desire. */
+  /** Wake the hub's mobile listen sync (on UI) after publishing the listen desire. */
   void SyncHubEphemeralListen();
 
   mesh::MeshHost* mesh() const { return deps_.mesh ? deps_.mesh() : nullptr; }
@@ -281,10 +280,10 @@ private:
   void BindMeshMediaHooks();
   mesh::MeshConnectivity* connectivity() const { return deps_.connectivity; }
   mesh::MeshMediaRelay* media_relay() const { return deps_.media_relay; }
-  /** What the calls show may have changed: refresh chrome, wake N025 listen when its desire flips. */
+  /** What the calls show may have changed: refresh chrome, wake the mobile listen when its desire flips. */
   void OnCallStateChangedOnOwner();
 
-  /** The calls owner's executor: every call object gets it from here (THREADING.md § Owner runners). */
+  /** The calls owner's executor: every call object gets it from here. */
   /** The calls owner: the media-sessions owner thread (UI without one); hooks publish the UI state. */
   RuntimeOwnerExecutor executor_{kMediaSessionsOwner};
   /** The calls owner's event queue: every input and delayed event goes through Dispatch. */

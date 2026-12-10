@@ -30,8 +30,8 @@ struct RelayDeleteResult {
 };
 
 /**
- * The relay answered a poll with 403 `not_registered`: it has no active registration for our account (a new server,
- * or one that lost it). Registering again with the same account key fixes it (B216).
+ * The relay answered a poll with 403 `not_registered`: it has no active registration for our account (a new server, or
+ * one that lost it). Registering again with the same account key fixes it.
  */
 bool IsRelayUserNotRegistered(const Error& error);
 
@@ -46,7 +46,7 @@ public:
   virtual Roe<ChatHistoryResponse> FetchChatHistory(const ChatHistoryRequest& request) = 0;
 };
 
-/** D060 peer-direct history — `/pp/rpc/history/1.0.0` (rpc kind; own OPEN). */
+/** Peer-direct history — `/pp/rpc/history/1.0.0` (rpc kind; own OPEN). */
 class IChatHistoryPeerClient {
 public:
   virtual ~IChatHistoryPeerClient() = default;
@@ -83,7 +83,7 @@ public:
   }
 };
 
-/** Product blob entry (Amp or libp2p) — DEK + profile wiring for ConversationsHub. */
+/** The blob entry (Amp or libp2p) — DEK + profile wiring for ConversationsHub. */
 class IChatBlobPeerService : public IChatBlobPeerClient, public IDekConsumer {
 public:
   ~IChatBlobPeerService() override = default;

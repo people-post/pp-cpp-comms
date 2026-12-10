@@ -35,8 +35,8 @@
 namespace pp::delivery {
 namespace {
 
-// The relay protocol over Amp (pp-specs contracts/relay/AMP.md; node-relay NR002, NR4 step 3): one channel per call,
-// `{op, body}` out and `{status, code?, body}` back, and a node relay's identity checked before anything is signed.
+// The relay protocol over Amp (pp-specs contracts/relay/AMP.md): one channel per call, `{op, body}` out and `{status,
+// code?, body}` back, and a node relay's identity checked before anything is signed.
 
 constexpr int64_t kNow = 1'800'000'000'000;
 

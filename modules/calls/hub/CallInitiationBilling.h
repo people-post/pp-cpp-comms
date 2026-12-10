@@ -15,10 +15,10 @@
 namespace pp::calls {
 
 /**
- * P001 call-initiation pricing on the call's invite / accept: the offer an invite carries to a peer
- * not yet open, the payable checks (outbound offer, take-all on accept), our floor against an
- * inbound offer, and the per-peer book (offered / open). No store bound: calls are free and carry
- * no pricing. The call session workflow asks at each step. Calls owner.
+ * Call-initiation pricing on the call's invite / accept: the offer an invite carries to a peer not yet open, the
+ * payable checks (outbound offer, take-all on accept), our floor against an inbound offer, and the per-peer book
+ * (offered / open). No store bound: calls are free and carry no pricing. The call session workflow asks at each step.
+ * Calls owner.
  */
 class CallInitiationBilling : public Module {
 public:

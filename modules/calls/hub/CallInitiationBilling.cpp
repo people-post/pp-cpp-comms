@@ -64,7 +64,7 @@ Roe<void> CallInitiationBilling::CheckCanAccept(const InitiationChargeDecision d
 
 void CallInitiationBilling::FillAccept(const int64_t offer_minor, const InitiationChargeDecision decision,
                                        CallAcceptDetail& accept) const {
-  // P001: the recipient chooses waive (0) or take_all (rails checked before).
+  // The recipient chooses waive (0) or take_all (rails checked before).
   if (store_) {
     accept.offer_amount_minor = offer_minor;
     accept.charge_decision = decision;
@@ -88,7 +88,7 @@ bool CallInitiationBilling::TakeInboundOffer(const std::string& sender_identity,
   if (local_floor <= 0) {
     return true;
   }
-  // P001: when we charge (local floor > 0), offers below it are refused.
+  // When we charge (local floor > 0), offers below it are refused.
   if (auto ok = InitiationPricing::CheckOfferAgainstFloor(invite.offer_amount_minor, local_floor); !ok) {
     log().info << "CallInvite rejected offer_too_low call_id=" << invite.call_id
                << " offer=" << invite.offer_amount_minor << " floor=" << local_floor;

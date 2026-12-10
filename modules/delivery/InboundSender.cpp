@@ -50,7 +50,7 @@ SenderSignatureCheck InboundSender::Check(const RelayEnvelope& envelope, const D
       carried = std::move(card.value());
     }
     check.carried_refused = !carried;
-    // A newer app's card (U2): it cannot be read, so asking the device for its card only brings this one back.
+    // A newer app's card: it cannot be read, so asking the device for its card only brings this one back.
     if (!carried && on_unreadable_sender_card_ && IsNewerAccountCard(*card_json) &&
         card_json->getString("account_id").value_or(target.peer_identity_value) == target.peer_identity_value) {
       on_unreadable_sender_card_(target.peer_identity_value);
@@ -83,7 +83,7 @@ SenderSignatureCheck InboundSender::Check(const RelayEnvelope& envelope, const D
   if (carried && on_sender_card_) {
     on_sender_card_(*carried);
   }
-  // M021 d6: the sender says its list is newer than the one we checked with — fetch it from the sending device.
+  // The sender says its list is newer than the one we checked with — fetch it from the sending device.
   if (on_sender_card_version_ && envelope.body.e2e.sender_card_at &&
       *envelope.body.e2e.sender_card_at > card->issued_at) {
     on_sender_card_version_(target.peer_identity_value, envelope.sender_device, *envelope.body.e2e.sender_card_at);

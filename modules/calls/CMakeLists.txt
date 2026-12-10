@@ -1,9 +1,8 @@
-# The calls module (projects/capability-repos CR003, CR020, CR022, CR030): 1:1 and group audio / video calls — the call
-# vocabulary and stores, the call sounds (audio/) and the session orchestration (hub/), on the media module's engine and
-# devices and the live session it shares with broadcast (modules/live: the media legs on the mesh are live's). Delivery
-# carries its signaling; it never uses messaging. Includes read "calls/…", namespace pp::calls (cpp-source-layout
-# CS001, CS006). Its targets link only what they name. Nothing of it builds headless (pp-node needs none of it;
-# pp-call-probe is never headless).
+# The calls module: 1:1 and group audio / video calls — the call vocabulary and stores, the call sounds (audio/) and the
+# session orchestration (hub/), on the media module's engine and devices and the live session it shares with broadcast
+# (modules/live: the media legs on the mesh are live's). Delivery carries its signaling; it never uses messaging.
+# Includes read "calls/…", namespace pp::calls (cpp-source-layout CS001, CS006). Its targets link only what they name.
+# Nothing of it builds headless (a serving node needs none of it; a call probe is never headless).
 pp_comms_module(calls)
 
 if(NOT PP_HEADLESS)
@@ -63,8 +62,8 @@ if(NOT PP_HEADLESS)
       pp_media)
   pp_add_test_subdirectory(audio/tests)
 
-  # Call session orchestration (F004 / F007). Delivery via CallDeliveryPorts; the conversations hub binds
-  # CallControlInboundPorts — no MeshDeliveryOrchestrator include.
+  # Call session orchestration. Delivery via CallDeliveryPorts; the conversations hub binds CallControlInboundPorts — no
+  # MeshDeliveryOrchestrator include.
   pp_comms_add_library(pp_calls_hub
     SOURCES
       hub/CallDirectPath.cpp

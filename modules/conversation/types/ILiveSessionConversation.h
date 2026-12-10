@@ -10,8 +10,8 @@
 namespace pp::conversation {
 
 /**
- * V062 / G017: what an account's place in a group lets it do in the group's live session — the one table
- * (`GroupAllows`): bring a guest per the preset, remove one as owner or admin, invite to the group itself.
+ * V062: what an account's place in a group lets it do in the group's live session — the one table (`GroupAllows`):
+ * bring a guest per the preset, remove one as owner or admin, invite to the group itself.
  */
 struct SessionGroupStanding {
   /** In the group's roster (any role). */
@@ -20,17 +20,17 @@ struct SessionGroupStanding {
   bool may_bring_guest = false;
   /** May take a guest out of the group's live session (the owner and admins). */
   bool may_remove_guest = false;
-  /** May invite someone to the group itself (G019: whoever may invite). */
+  /** May invite someone to the group itself (whoever may invite). */
   bool may_invite_to_group = false;
 
   bool operator==(const SessionGroupStanding&) const = default;
 };
 
 /**
- * The conversation a live session belongs to, as this device holds it (CR029: every live session belongs to a
- * conversation — the pair, or a group): the thread it lands in, and the group's members and standing. A product that
- * runs live sessions takes it from the conversation instead of reading threads and rosters itself; nothing on the wire
- * names a thread (a thread is local to each device). As thread-safe as the stores it reads.
+ * The conversation a live session belongs to, as this device holds it (every live session belongs to a conversation —
+ * the pair, or a group): the thread it lands in, and the group's members and standing. A product that runs live
+ * sessions takes it from the conversation instead of reading threads and rosters itself; nothing on the wire names a
+ * thread (a thread is local to each device). As thread-safe as the stores it reads.
  */
 class ILiveSessionConversation {
 public:

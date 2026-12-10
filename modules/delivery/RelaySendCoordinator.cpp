@@ -202,7 +202,7 @@ RelaySendCoordinator::Try RelaySendCoordinator::TryRelay(const AccountCardRelay&
   }
   const Error& failure = result.error();
   if (IsAuthCode(failure, Err::Auth::WrongAudience)) {
-    // The relay is not the one the card's PeerId names (it rotated, or the card is wrong): not unhealthy (MR007).
+    // The relay is not the one the card's PeerId names (it rotated, or the card is wrong): not unhealthy.
     const std::string recipient = envelope.recipient_account_id.value_or("");
     std::lock_guard lock(mutex_);
     mismatched_[std::make_tuple(recipient, RelayOriginKey(relay.origin), EntryName(relay))] =
@@ -228,7 +228,7 @@ RelaySendCoordinator::Pass RelaySendCoordinator::SendAlong(const std::vector<Acc
                                                            const RelayEnvelope& envelope, const bool every) {
   Pass pass{.result = NoRelay()};
   bool accepted = false;
-  RelayEnvelope copy = envelope; // after the first copy accepted: without the push hints (NR009)
+  RelayEnvelope copy = envelope; // after the first copy accepted: without the push hints
   const std::string recipient = envelope.recipient_account_id.value_or("");
   std::vector<std::string> origins;
   for (const AccountCardRelay& relay : relays) {
@@ -330,7 +330,7 @@ Roe<void> RelaySendCoordinator::Send(const RelayEnvelope& envelope) {
   const std::string recipient = envelope.recipient_account_id.value_or("");
   const bool to_self = !recipient.empty() && recipient == envelope.sender_contact_id;
   // More than one copy only for a contact's send (we hold its grant) or our own account's; a stranger's stops at the
-  // first relay that takes it, whatever the recipient's delivery (NR009).
+  // first relay that takes it, whatever the recipient's delivery.
   RelayRoutes routes;
   {
     std::lock_guard lock(mutex_);
@@ -392,7 +392,7 @@ void RelaySendCoordinator::SendAmpCopies(const std::string& recipient, const Del
       if (sent) {
         health->NoteOk(key);
         if (mode == DeliveryMode::First) {
-          return; // the first healthy Amp relay that takes it (NR006)
+          return; // the first healthy Amp relay that takes it
         }
         continue;
       }

@@ -418,9 +418,9 @@ void CallHopPath::OnLivenessDue(const live_relay_path_event::LivenessDue& due) {
   if (!path_.OnLivenessDue(due, our_media_live)) {
     return; // a stale step
   }
-  // Re-judged every tick, not only at an attach, a quote or a camera switch: a pause decided on a passing reading
-  // (the path's pressure while the call moved to the hop) would otherwise hold for the rest of the call (#888). What
-  // the step found comes after, as the session's events (OnLiveEvent).
+  // Re-judged every tick, not only at an attach, a quote or a camera switch: a pause decided on a passing reading (the
+  // path's pressure while the call moved to the hop) would otherwise hold for the rest of the call. What the step found
+  // comes after, as the session's events (OnLiveEvent).
   RefreshAdaptation(call_id_);
 }
 
@@ -1277,7 +1277,7 @@ void CallHopPath::CloseOpenReport(const char* why) {
 
 void CallHopPath::RefuseGuestNoSharedHop(const std::string& call_id, const std::string& guest_identity,
                                          const std::string& in_reply_to) {
-  // As the next event, never on the path that found it (call-control once arrived on Browser IO —
+  // As the next event, never on the path that found it (call-control once arrived on the IO worker —
   // SoftMigrate dogfood: malloc corruption / abort when refusing Samsung mid PreferLocal).
   outbox_.Emit(hop_path_event::RefuseGuest{call_id, guest_identity, in_reply_to});
 }
@@ -1740,7 +1740,7 @@ SoftMigrateAction CallHopPath::DecideFirstSoftMigrate(const HopPick& pick, SoftM
 
   // The owner picks; everyone else waits for its CallSfuAttach (V050). Who hosts is the owner's ranking
   // (durable relays first, its own Node on a confirmed LAN) — never a reason for a second picker or for
-  // the owner to wait (#385).
+  // the owner to wait.
   const SoftMigrateAction action = DecideSoftMigrate(decision_in);
   log().info << "SoftMigrate decide action=" << static_cast<int>(action) << " trigger=" << static_cast<int>(trigger)
              << " joined=" << decision_in.joined_identities.size() << " initiator=" << decision_in.initiator_identity
@@ -2182,7 +2182,7 @@ void CallHopPath::OnSeatAnswered(const LiveSeatAttach& at, const int64_t up_bps)
     notes_.NoteCallHop(call_id_, at.target.relay_peer_id);
   }
   path_.SetQuotedUpBps(up_bps);
-  // One input for every adaptation (#474): the call's video permission, the mute and the relay's pressure too.
+  // One input for every adaptation: the call's video permission, the mute and the relay's pressure too.
   RefreshAdaptation(call_id_);
   channel_->SetLocalStreamId(PublisherStreamIdForLocal());
   reports_.Emit(hop_report::MediaAttempted{call_id_});
@@ -2329,10 +2329,10 @@ void CallHopPath::ReleaseDirectWhenHopHeard(const hop_migrate_event::ReleaseDire
 }
 
 void CallHopPath::ReleaseDirectAfterHopAttach(const LiveSeatAttach& at) {
-  // Clear Connecting immediately, and again after a settle delay. Do not gate on migrate gen —
-  // stampede leaves gen_at_start permanently stale (dogfood UI). #431 (b): the 1:1 leg goes once the
-  // others are heard on the hop (at most kKeepDirectUntilHopHeardMs): until then its live link is how
-  // the peer gets our CallSfuAttach at once, control going direct-first.
+  // Clear Connecting immediately, and again after a settle delay. Do not gate on migrate gen — stampede leaves
+  // gen_at_start permanently stale (dogfood UI). The 1:1 leg goes once the others are heard on the hop (at most
+  // kKeepDirectUntilHopHeardMs): until then its live link is how the peer gets our CallSfuAttach at once, control going
+  // direct-first.
   reports_.Emit(hop_report::Activity{call_id_, {}});
   const int64_t attached_ms = clock_.NowMs();
   ReleaseDirectWhenHopHeard(hop_migrate_event::ReleaseDirectWhenHopHeard{

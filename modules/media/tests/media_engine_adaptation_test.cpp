@@ -98,8 +98,8 @@ bool WaitFor(const std::function<bool()>& done, std::chrono::milliseconds budget
   return done();
 }
 
-// #474: a path that cannot carry video pauses the video send; it never turns the camera off, so the
-// person's switch and the roster stay as they are, and video comes back by itself — with a keyframe.
+// A path that cannot carry video pauses the video send; it never turns the camera off, so the person's switch and the
+// roster stay as they are, and video comes back by itself — with a keyframe.
 TEST(MediaEngineAdaptationTest, APathTooWeakForVideoPausesTheSendAndKeepsTheCamera) {
   EncodeLog encodes;
   MediaDeviceArbiter devices(std::make_unique<FrameBackend>());
@@ -193,8 +193,8 @@ int64_t Field(const std::string& line, const std::string& key) {
   return at == std::string::npos ? -1 : std::stoll(line.substr(at + needle.size()));
 }
 
-// #888: the sending side says what its video did as the session stops (`video.tx`), so a stream nobody received is
-// told apart from one never sent: the frames and keyframes sent, and those adaptation held back.
+// The sending side says what its video did as the session stops (`video.tx`), so a stream nobody received is told apart
+// from one never sent: the frames and keyframes sent, and those adaptation held back.
 TEST(MediaEngineAdaptationTest, TheVideoSendIsReportedAsTheSessionStops) {
   (void)VideoTxLines().Take();
   EncodeLog encodes;

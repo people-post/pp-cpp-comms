@@ -7,7 +7,7 @@
 
 namespace pp::messaging {
 
-// What the assistant's tools hand to the selected model about people and threads (PB-057). The model
+// What the assistant's tools hand to the selected model about people and threads. The model
 // needs to name and pick; it does not need keys, addresses, endpoints, icons or message previews, and the
 // selected model may be a third-party cloud. The user's remark (local.display_name) is private to the
 // device and is never included; only the person's own nickname (remote.nickname) names them.

@@ -1,4 +1,4 @@
-// A received copy as this device reads it (M021, M022): whose it is, the key that opens it, its session and numbering.
+// A received copy as this device reads it: whose it is, the key that opens it, its session and numbering.
 #include "delivery/InboundCopy.h"
 
 #include <gtest/gtest.h>

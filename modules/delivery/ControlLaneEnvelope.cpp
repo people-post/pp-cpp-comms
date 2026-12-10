@@ -36,7 +36,7 @@ bool ControlLaneCarriesCard(const bool opens_session, const bool asked,
 }
 
 bool ControlLaneUsesAccountCopy(const size_t peer_devices) {
-  return peer_devices == 0; // no card for the peer: its account KEM opens a first contact (M021 §5)
+  return peer_devices == 0; // no card for the peer: its account KEM opens a first contact
 }
 
 namespace {
@@ -103,8 +103,8 @@ Roe<RelayEnvelope> BuildControlLaneEnvelope(const ControlLaneSendParams& params,
   envelope.sender_device = params.sender_device;
   envelope.route.kind = kRelayRouteControl;
   envelope.route.channel = ThreadChannel::E2ePublic;
-  // Our card rides when the peer may not hold it (ControlLaneCarriesCard); the version rides every envelope, for a
-  // peer with an older one to ask (M021 d6).
+  // Our card rides when the peer may not hold it (ControlLaneCarriesCard); the version rides every envelope, for a peer
+  // with an older one to ask.
   envelope.body.e2e.sender_card = params.sender_card;
   envelope.body.e2e.sender_card_at = params.sender_card_at;
   if (params.sender_card && !envelope.body.e2e.sender_card_at) {
@@ -116,8 +116,8 @@ Roe<RelayEnvelope> BuildControlLaneEnvelope(const ControlLaneSendParams& params,
     envelope.body.e2e.copies = std::move(copies);
   }
   envelope.order_key = params.order_key;
-  // Per sending device: an account's devices share its Account ID, and the relay keeps one row per sender,
-  // stream and index (M022).
+  // Per sending device: an account's devices share its Account ID, and the relay keeps one row per sender, stream and
+  // index.
   envelope.stream_key =
       BuildControlRelayStreamKey(params.sender_account_id, params.peer_account_id) + ":from:" + params.sender_device;
   envelope.recipient_account_id = params.peer_account_id;

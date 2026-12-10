@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Each module's text keys are declared (pp-dude projects/capability-repos CR015, CR030 step 2).
+"""Each module's text keys are declared.
 
 A module names user-facing text by catalog key; the app's catalogs hold the words, through core's Localized() and
 the translator the app installs. A module's text_keys.txt lists the keys it names: what any app built on it must

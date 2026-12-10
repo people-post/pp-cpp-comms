@@ -67,8 +67,8 @@ struct LivePairConnectHooks {
  * at each choice —
  *
  * - **the connect sequence:** per attempt, reach a link (PeerReachCoordinator) then open the bundle on it
- *   (ILiveTransport::ConnectAsync), with a per-attempt watchdog (B42) and up to kConnectAttempts retries; a failed
- *   attempt that ran on a reused or dead link asks the next reach for a fresh link (B39); the Diag channel's connect
+ *   (ILiveTransport::ConnectAsync), with a per-attempt watchdog and up to kConnectAttempts retries; a failed
+ *   attempt that ran on a reused or dead link asks the next reach for a fresh link; the Diag channel's connect
  *   lines (LiveConnectDiag). Its timers, reach and bundle results come back through its connect outbox as
  *   `ConnectEvent`s, handled by `Handle`;
  * - **the receive side** on the transport's I/O (`Receive`, through a `ReceiveGate` the owner sets);
@@ -86,9 +86,9 @@ struct LivePairConnectHooks {
  * (domain/transport), and the link's own failover and quiet rebind are the coordinator's, unchanged. Outbound only:
  * inbound hellos are the device's doorway's (LiveDoorway, V056).
  *
- * Threading: passive, on the owner (`kMediaSessionsOwner`, THREADING.md § Owner runners, LS006): its timers are
- * delayed events through its owner's outboxes, which the owner hands back (`Handle`, `OnUpgradeDue`, `OnStandbyDue`,
- * `OnReanchorDue`). `InFlight()` is safe from any thread.
+ * Threading: passive, on the owner (`kMediaSessionsOwner`, LS006): its timers are delayed events through its owner's
+ * outboxes, which the owner hands back (`Handle`, `OnUpgradeDue`, `OnStandbyDue`, `OnReanchorDue`). `InFlight()` is
+ * safe from any thread.
  */
 class LivePairPath : public Module {
 public:
@@ -99,7 +99,7 @@ public:
   LivePairPath(LiveSessionId session, const ILivePolicy& policy, ILiveTransport& transport,
                mesh::PeerReachCoordinator& reach);
 
-  /** A peer reach that found no link, as this layer's code (CODED_FAILURE.md: wrap the child). */
+  /** A peer reach that found no link, as this layer's code (a coded failure: wrap the child). */
   static LiveTransportFailure WrapReachFailure(const mesh::PeerReachCoordinator::Failure& child);
   ~LivePairPath() override;
 
@@ -109,8 +109,8 @@ public:
   /** Aborts any sequence in flight, then starts a new one. After Shutdown: fails the callbacks. */
   void Start(LivePairConnectRequest request, LivePairConnectHooks hooks);
   /**
-   * Invalidates the sequence, cancels timers and the pending reach, clears InFlight. Completes
-   * nothing (the caller initiated it — THREADING.md Cancel / Abort contract).
+   * Invalidates the sequence, cancels timers and the pending reach, clears InFlight. Completes nothing (the caller
+   * initiated it — the cancel / abort contract).
    */
   void Abort();
   /** Abort and refuse later Starts. */

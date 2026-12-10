@@ -88,30 +88,29 @@ void WaitUntilToneHoldsReleased(std::chrono::milliseconds timeout = std::chrono:
  * went, or an override; not a category change, not our own configuration), now. Any thread.
  */
 void NoteRouteChanged();
-/** The call is over: forget the last route change, so the next call does not see it (B231). Any thread. */
+/** The call is over: forget the last route change, so the next call does not see it. Any thread. */
 void ClearRouteChange();
-/** When NoteRouteChanged last ran (util::MonotonicNowMs; 0: never). A call's quality reads it (B231). Any thread. */
+/** When NoteRouteChanged last ran (util::MonotonicNowMs; 0: never). A call's quality reads it. Any thread. */
 int64_t LastRouteChangeMs();
 
 /**
- * The call's voice-processing unit started (iOS, VoiceProcessingIo_Apple): developer log only (B230 diagnostics) of what
- * the unit reports (-1: could not be read) and the session's category / mode. Never blocks the caller (the log line is
+ * The call's voice-processing unit started (iOS, VoiceProcessingIo_Apple): developer log only (diagnostics) of what the
+ * unit reports (-1: could not be read) and the session's category / mode. Never blocks the caller (the log line is
  * written from a background queue), never changes the session. No-op elsewhere.
  */
 void NotifyVoiceProcessingStarted(double sample_rate, int channels, int bypass, int agc);
 
 /**
  * True where the OS microphone permission state is real and a wanted microphone with no open device is a fault of this
- * call (iOS, Android): the call page then says so (B233). False on desktop, where a machine without a usable
- * microphone, or with it blocked in the OS privacy settings, looks the same from here and hang-up-and-restart would be
- * wrong advice; there the page keeps what it said before. Pure platform fact; the call's health still records it.
+ * call (iOS, Android): the call page then says so. False on desktop, where a machine without a usable microphone, or
+ * with it blocked in the OS privacy settings, looks the same from here and hang-up-and-restart would be wrong advice;
+ * there the page keeps what it said before. Pure platform fact; the call's health still records it.
  */
 bool MicNotOpenHintApplies();
 
 /**
- * B233 diagnostics gate: set once at startup by the app (true wherever the staging origin is compiled in, today every
- * iOS build; see CallKitDiagnostics.h). The platform's diagnostic lines below are written only while it is on. Any
- * thread.
+ * The microphone diagnostics gate: set once at startup by the app (true wherever the staging origin is compiled in,
+ * today every iOS build). The platform's diagnostic lines below are written only while it is on. Any thread.
  */
 void SetDiagnosticsEnabled(bool enabled);
 bool DiagnosticsEnabled();
@@ -138,7 +137,7 @@ bool SupportsSpeakerToggle();
 /**
  * The speaker route as this session sees it, for a log line (empty where there is none): what the call wants, and what
  * the OS was last set to or reports. MediaEngine logs it after each activation, so a call that came out on the wrong
- * route says what was wanted and what was routed (#888 follow-up).
+ * route says what was wanted and what was routed.
  */
 std::string RouteStateForLog();
 /** The live session's speaker choice. */

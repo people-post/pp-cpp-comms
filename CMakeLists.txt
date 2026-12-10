@@ -1,7 +1,7 @@
-# pp-cpp-comms (people-post; pp-dude projects/capability-repos CR030): the comms modules — content, delivery, pricing,
-# conversation, account, messaging, media, live, calls — on pp-cpp-core, the mesh and Amp. An app builds them through
-# cmake/PpComms.cmake; this root builds them on their own, with their tests, for this repo's CI (the mesh and Amp added
-# by cmake/PpCommsMesh.cmake, since pp-cpp-core v3.0.0 adds neither):
+# pp-cpp-comms (people-post): the comms modules — content, delivery, pricing, conversation, account, messaging, media,
+# live, calls — on pp-cpp-core, the mesh and Amp. An app builds them through cmake/PpComms.cmake; this root builds them
+# on their own, with their tests, for this repo's CI (the mesh and Amp added by cmake/PpCommsMesh.cmake, since
+# pp-cpp-core v3.0.0 adds neither):
 #
 #   cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 #   cmake --build build -j
@@ -24,7 +24,7 @@ if(CMAKE_HOST_APPLE AND NOT CMAKE_SYSTEM_NAME MATCHES "iOS|Android")
   endif()
 endif()
 if(WIN32)
-  # As pp-dude's root: pp-cpp-crypto's BoringSSL assembles with NASM, and pp-cpp-ui's vendored libpng does
+  # As an app's root does: pp-cpp-crypto's BoringSSL assembles with NASM, and pp-cpp-ui's vendored libpng does
   # project(... LANGUAGES C ASM) from a subdirectory, which leaves CMAKE_ASM_COMPILE_OBJECT unset at generate time
   # unless the root declares generic ASM. Generic ASM must not claim `.asm` (the extension map is last-wins: it would
   # take BoringSSL's NASM sources), and has no MSVC mapping: a cl-compatible stub, and empty runtime-library options.
@@ -44,7 +44,7 @@ else()
 endif()
 
 if(MSVC)
-  # As pp-dude's root: the default (/MD) CRT for every library, no windows.h min/max macros, Windows 7+, and UTF-8
+  # As an app's root does: the default (/MD) CRT for every library, no windows.h min/max macros, Windows 7+, and UTF-8
   # sources (without /utf-8, MSVC on a non-English Windows reads them in the local code page: C4819).
   set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL" CACHE STRING "MSVC runtime library" FORCE)
   add_compile_definitions(NOMINMAX _WIN32_WINNT=0x0601)

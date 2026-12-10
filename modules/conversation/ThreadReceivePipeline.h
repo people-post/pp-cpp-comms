@@ -1,10 +1,10 @@
 #pragma once
 
-// The receive pipeline's thread steps (CR029 move 3, step 3d-5): a chat copy, direct or a group's, taken into its
-// thread — the thread found (a public chat opened for it), the sender admitted and its signature checked, the copy
-// read under the pair's session, its place in the thread's numbering (the timeline step), the membership step and a
-// bound family's apply, and the row stored with the app's steps around it (IInboundRowSteps). Messaging's receive
-// pipeline routes copies to it and keeps the control lane, sibling copies and a newer app's envelopes.
+// The receive pipeline's thread steps: a chat copy, direct or a group's, taken into its thread — the thread found (a
+// public chat opened for it), the sender admitted and its signature checked, the copy read under the pair's session,
+// its place in the thread's numbering (the timeline step), the membership step and a bound family's apply, and the row
+// stored with the app's steps around it (IInboundRowSteps). Messaging's receive pipeline routes copies to it and keeps
+// the control lane, sibling copies and a newer app's envelopes.
 
 #include "delivery/types/RelayEnvelope.h"
 #include "delivery/types/SystemControl.h"
@@ -74,15 +74,15 @@ void MarkReceiveFailure(ThreadReceiveOutcome& outcome, const std::string& sender
                         const std::string& detail, const std::optional<std::string>& thread_id = std::nullopt,
                         const std::string& family = {});
 /**
- * A newer app's message, read as Unsupported (or stood in for): "update needed" for its sender. No failure line in
- * the chat: the stored "update to view" row is the line (INVENTORY U1).
+ * A newer app's message, read as Unsupported (or stood in for): "update needed" for its sender. No failure line in the
+ * chat: the stored "update to view" row is the line.
  */
 void MarkNeedsUpdate(ThreadReceiveOutcome& outcome, const std::string& sender, const std::string& detail);
 /** What an Unsupported message is, for the log: its payload's facts without the kept bytes. */
 std::string UnreadableDetail(const ThreadMessage& message);
 /**
- * The row for a newer app's message nothing readable was kept of (a newer blob or group copy: NewerFormat after a
- * good verify): "update to view", stored so its seq is consumed (INVENTORY T3).
+ * The row for a newer app's message nothing readable was kept of (a newer blob or group copy: NewerFormat after a good
+ * verify): "update to view", stored so its seq is consumed.
  */
 ThreadMessage UnreadablePlaceholder(const Error& error);
 /** The envelope's sender is the direct thread's peer. */
@@ -109,7 +109,7 @@ public:
   /** The system-control families features bind. Not owned; null: none. */
   void SetSystemControls(const SystemControlRegistry* controls) { controls_ = controls; }
   const SystemControlRegistry* SystemControls() const { return controls_; }
-  /** projects/privacy T3: a Blocked sender's direct and group copies are dropped. Not owned; null: no blocking. */
+  /** A Blocked sender's direct and group copies are dropped. Not owned; null: no blocking. */
   void SetContactTrust(IContactTrustAccess* trust) { contact_trust_ = trust; }
   bool SenderBlocked(const std::string& sender) const;
 

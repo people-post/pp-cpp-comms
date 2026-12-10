@@ -1,5 +1,5 @@
-# pp-cpp-comms: the comms modules (pp-dude projects/capability-repos CR030) — the records plane (content, delivery,
-# pricing, conversation, account, messaging) and the realtime plane (media, live, calls) — on pp-cpp-core.
+# pp-cpp-comms: the comms modules — the records plane (content, delivery, pricing, conversation, account, messaging) and
+# the realtime plane (media, live, calls) — on pp-cpp-core.
 #
 # An app adds this repo's cmake/ to its module path after pp-cpp-core's, includes this file, and calls
 # pp_comms_add_modules(<names>): each named module with the modules below it, in their order. This repo's own root
@@ -7,8 +7,8 @@
 include_guard(GLOBAL)
 get_filename_component(PP_COMMS_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 
-# What each module builds on, pp-cpp-core's capabilities included (projects/capability-repos DESIGN § Target);
-# scripts/check/check_module_edges.py holds the includes to it.
+# What each module builds on, pp-cpp-core's capabilities included; scripts/check/check_module_edges.py holds the
+# includes to it.
 set(PP_CAPABILITY_BELOW_content base people net)
 set(PP_CAPABILITY_BELOW_delivery base people net content)
 set(PP_CAPABILITY_BELOW_pricing base people payment net content delivery)

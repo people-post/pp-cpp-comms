@@ -122,7 +122,7 @@ TEST(LiveBundleLogicTest, PhaseMapsMatchSessionVocabulary) {
 } // namespace
 } // namespace pp::live
 
-// PB-018: a hello from a PeerId other than the one the call's bundle is bound to is refused in every
+// A hello from a PeerId other than the one the call's bundle is bound to is refused in every
 // phase — above all when we dial and lose glare, where a stranger's hello would pass for the answer.
 TEST(LiveBundleLogicTest, AHelloFromAnotherPeerIsRefusedInEveryPhase) {
   using namespace pp::live;

@@ -25,7 +25,7 @@ namespace pp::calls {
  */
 CallSfuAttachDetail BuildSfuAttachFanout(const CallSfuAttachDetail& after_local_attach);
 
-// --- The 1:1 leg across a move to the hop (#431 b) ---
+// --- The 1:1 leg across a move to the hop ---
 
 /** The 1:1 leg is kept at most this long after our hop attach, waiting to hear the others there. */
 inline constexpr int64_t kKeepDirectUntilHopHeardMs = 10'000;

@@ -1,5 +1,5 @@
-// A live seat's attach request on the mesh (CR029 move 4d): the hop, its dial hint and the seat's fields, field by
-// field; the quote's video offer keeps the mesh's defaults for the product to set.
+// A live seat's attach request on the mesh: the hop, its dial hint and the seat's fields, field by field; the quote's
+// video offer keeps the mesh's defaults for the product to set.
 #include "live/transport/LiveRelayAttach.h"
 #include "mesh/types/MediaChannel.h"
 

@@ -54,10 +54,10 @@ RelayReceiveOutcome RelayReceivePipeline::ProcessEnvelope(const RelayEnvelope& r
                                                           const bool authorized_older_backfill,
                                                           const MessageTransport transport) {
   if (RelayEnvelopeNeedsUpdate(received)) {
-    return ProcessNewerEnvelope(received, local_account_id, transport); // a newer app's (T2)
+    return ProcessNewerEnvelope(received, local_account_id, transport); // a newer app's
   }
-  // The typed blobs' algorithm ids, before anything is verified (SIGNED_FORMATS § 1.1 step 3): one this build does not
-  // know is a newer app's, read as a higher version is; a malformed one is refused.
+  // The typed blobs' algorithm ids, before anything is verified: one this build does not know is a newer app's, read as
+  // a higher version is; a malformed one is refused.
   if (auto unknown = EnvelopeSigner::UnknownAlgorithm(received); !unknown) {
     RelayReceiveOutcome refused;
     refused.decision = IngestDecision::HardReject;
@@ -68,8 +68,8 @@ RelayReceiveOutcome RelayReceivePipeline::ProcessEnvelope(const RelayEnvelope& r
     return ProcessNewerEnvelope(newer, local_account_id, transport);
   }
   if (received.ext.HasUnknownCritical({})) {
-    // A critical extension this build does not understand (SIGNED_FORMATS § 2.1): a newer app's like a newer
-    // version — but only once the signature verified (step 5: an unsigned envelope must not raise "update needed").
+    // A critical extension this build does not understand: a newer app's like a newer version — but only once the
+    // signature verified (an unsigned envelope must not raise "update needed").
     const SenderSignatureCheck check = sender_.Check(received, InboundTargetFromEnvelope(received));
     if (check.result != SenderSignatureCheck::Result::NeedsUpdate) {
       RelayReceiveOutcome refused;
@@ -80,8 +80,8 @@ RelayReceiveOutcome RelayReceivePipeline::ProcessEnvelope(const RelayEnvelope& r
     newer.needs_update = check.error;
     return ProcessNewerEnvelope(newer, local_account_id, transport);
   }
-  // The copy this device reads (M022): its own, else the account copy. With copies for our other devices
-  // only, the message is theirs (or one is missing for us).
+  // The copy this device reads: its own, else the account copy. With copies for our other devices only, the message is
+  // theirs (or one is missing for us).
   auto self = local_keys_.device_peer_id ? local_keys_.device_peer_id() : Roe<std::string>(Error("no device"));
   const std::optional<RelayEnvelope> selected = SelectRelayCopy(received, self ? *self : std::string());
   RelayReceiveOutcome outcome;
@@ -90,7 +90,7 @@ RelayReceiveOutcome RelayReceivePipeline::ProcessEnvelope(const RelayEnvelope& r
     const bool chat = received.route.kind == kRelayRouteGroup || received.route.kind == kRelayRouteDirect;
     if (chat && self && !received.sender_contact_id.empty() && received.sender_contact_id != local_account_id &&
         !received.sender_device.empty() && !received.message_id.empty()) {
-      // A group record names no group (G018 item 7): its stream id, computed for the groups we share, tells.
+      // A group record names no group: its stream id, computed for the groups we share, tells.
       std::string group_id;
       if (received.route.kind == kRelayRouteGroup) {
         group_id = InboundMembership::GroupOfStream(
@@ -115,7 +115,7 @@ RelayReceiveOutcome RelayReceivePipeline::ProcessEnvelope(const RelayEnvelope& r
   } else {
     threads_.ProcessDirect(*selected, local_account_id, authorized_older_backfill, transport, outcome);
   }
-  // A sender that verified has a card kept now: what of its waited for one may be checked (#555).
+  // A sender that verified has a card kept now: what of its waited for one may be checked.
   if (outcome.sender_verified && HoldsControlFrom(received.sender_contact_id)) {
     outcome.replay_held_from = received.sender_contact_id;
   }
@@ -188,13 +188,13 @@ RelayReceiveOutcome RelayReceivePipeline::ProcessControlEnvelope(const RelayEnve
     return outcome;
   }
   if (WhoseCopy(envelope, local_keys_) == CopyTo::Sibling) {
-    outcome.decision = IngestDecision::SilentDiscard; // another device's copy, in the shared mailbox (M013)
+    outcome.decision = IngestDecision::SilentDiscard; // another device's copy, in the shared mailbox
     return outcome;
   }
   const DirectChatTarget inbound_target = InboundTargetFromEnvelope(envelope);
   if (envelope.sender_contact_id == local_account_id) {
-    // A sibling's notice (M022): the account card it carries — the device list — is what counts, taken once
-    // the envelope verifies with it (SetOnSenderCard). Nothing else to apply.
+    // A sibling's notice: the account card it carries — the device list — is what counts, taken once the envelope
+    // verifies with it (SetOnSenderCard). Nothing else to apply.
     outcome.sender_verified = CheckControlSender(received, inbound_target, held_since, outcome);
     outcome.from_sibling = outcome.sender_verified;
     outcome.decision = IngestDecision::SilentDiscard;
@@ -214,8 +214,8 @@ RelayReceiveOutcome RelayReceivePipeline::ProcessControlEnvelope(const RelayEnve
   if (!kem_private) {
     return outcome;
   }
-  // A device's copy is read in our pair with the sending device (the chat stream's session); the account copy in
-  // the account pair's (M024).
+  // A device's copy is read in our pair with the sending device (the chat stream's session); the account copy in the
+  // account pair's.
   const PeerSessionKey target_key = CopyTargetKey(envelope, inbound_target, CryptoChannel::E2ePublic);
   AutoKeyRead read;
   auto decrypted =
@@ -285,8 +285,8 @@ bool RelayReceivePipeline::CheckControlSender(const RelayEnvelope& envelope, con
   if (check.result == SenderSignatureCheck::Result::Verified) {
     return true;
   }
-  // Only a want of the card waits for it (#555): it is asked for (SetOnUnknownSenderDevice), and the message is
-  // checked again once a card is kept. A signature that does not verify will not verify later.
+  // Only a want of the card waits for it: it is asked for (SetOnUnknownSenderDevice), and the message is checked again
+  // once a card is kept. A signature that does not verify will not verify later.
   const bool wants_card = check.result == SenderSignatureCheck::Result::NoCard ||
                           check.result == SenderSignatureCheck::Result::DeviceNotOnCard;
   outcome.held_for_card = wants_card && HoldForCard(envelope, held_since);
@@ -438,7 +438,7 @@ void RelayReceivePipeline::ReportUnreadableControl(const RelayEnvelope& envelope
   line.Ref("sender", envelope.sender_contact_id).Fail("error", error).Emit();
   if (account_copy) {
     // An account copy goes to a peer whose devices the sender does not know (or, for a while, one with a single
-    // device): our card shows it this device, so its next message has a copy under our device pair (M024).
+    // device): our card shows it this device, so its next message has a copy under our device pair.
     outcome.show_card_to = envelope.sender_contact_id;
   }
 }
@@ -473,8 +473,8 @@ void RelayReceivePipeline::ApplySiblingNotice(const RelayEnvelope& envelope, con
     FileSentCopy(**copy, envelope, outcome);
     return;
   }
-  // Another lane notice of ours (M021 d5: a call taken on a sibling): its family applies it, fresh and once,
-  // as any lane message — the family knows it is from our own account (the context's sender).
+  // Another lane notice of ours (a call taken on a sibling): its family applies it, fresh and once, as any lane message
+  // — the family knows it is from our own account (the context's sender).
   ThreadMessage message = std::move(*decrypted);
   const auto family = threads_.SystemControls() ? threads_.SystemControls()->Find(message) : std::nullopt;
   if (!family || !family->on_lane || !family->on_lane(message)) {
@@ -510,11 +510,11 @@ void RelayReceivePipeline::FileSentCopy(const SentCopy& copy, const RelayEnvelop
     }
     if (auto metadata = group_roster_.LoadMetadata(copy.target.group_id);
         metadata && *metadata && (*metadata)->sync_state == GroupSyncState::Dissolved) {
-      return; // G016: nothing more is filed in a group that ended
+      return; // nothing more is filed in a group that ended
     }
     thread_id = (*thread)->id;
   } else {
-    // Public chats only (private Secure stays on one device, M014). A chat this device has not opened yet is.
+    // Public chats only (private Secure stays on one device). A chat this device has not opened yet is.
     const DirectChatTarget target{.peer_identity_kind = "account",
                                   .peer_identity_value = copy.target.peer_account,
                                   .channel = ThreadChannel::E2ePublic};
@@ -533,7 +533,7 @@ void RelayReceivePipeline::FileSentCopy(const SentCopy& copy, const RelayEnvelop
   }
   ThreadMessage message = copy.message;
   if (message.content_type == ChatContentType::Unsupported) {
-    // Our other device runs a newer app (T1): its message is filed as "update to view", stored as it came.
+    // Our other device runs a newer app: its message is filed as "update to view", stored as it came.
     MarkNeedsUpdate(outcome, envelope.sender_contact_id, UnreadableDetail(message));
   }
   message.thread_id = thread_id;

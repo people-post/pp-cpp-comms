@@ -18,14 +18,13 @@
 namespace pp::delivery {
 
 /**
- * Our node relays (pp-dude node-relay NR4, step 5): relays with no `https://` address, a pp-node-plus reached over Amp
- * at its PeerId, that we receive on. A list of their own beside My relays' (OurRelaysStore, keyed by origin): a node
- * relay is never the preferred relay — it serves no blobs, push, directory or LLM — and the card names it in
- * `amp_relays` (NR004), not `relays`.
+ * Our node relays: relays with no `https://` address, a serving node reached over Amp at its PeerId, that we receive
+ * on. A list of their own beside My relays' (OurRelaysStore, keyed by origin): a node relay is never the preferred
+ * relay — it serves no blobs, push, directory or LLM — and the card names it in `amp_relays`, not `relays`.
  */
 inline constexpr size_t kMaxOurNodeRelays = 4; // the card's amp_relays bound (pp-specs CARD_ENTRIES.md)
 
-/** An invite we issued to our relay (we own it; NR008): to whom, for how long, and whether its invitee confirmed it. */
+/** An invite we issued to our relay (we own it): to whom, for how long, and whether its invitee confirmed it. */
 struct IssuedInvite {
   std::string invitee_account_id;
   int64_t issued_at = 0;
@@ -38,7 +37,7 @@ struct IssuedInvite {
   bool operator==(const IssuedInvite&) const = default;
 };
 
-/** An invite another account gave us to its relay (NR008): pending until we add the relay, then its admission. */
+/** An invite another account gave us to its relay: pending until we add the relay, then its admission. */
 struct ReceivedInvite {
   RelayInvite invite;
   NodeRelayLink link;
@@ -74,11 +73,11 @@ bool IsNodeRelayKey(const std::string& key);
 struct OurNodeRelaysList {
   std::vector<OurNodeRelay> relays;
   /**
-   * How contacts deliver to us (the card's `delivery`, node-relay NR009): `first` (the default) or `all`, the person's
-   * choice. Kept here, with the relays it is about; it covers the https relays too.
+   * How contacts deliver to us (the card's `delivery`): `first` (the default) or `all`, the person's choice. Kept here,
+   * with the relays it is about; it covers the https relays too.
    */
   DeliveryMode delivery = DeliveryMode::First;
-  /** Invites to other accounts' relays (NR008), one per relay, the newest kept: pending, or the admission of one added. */
+  /** Invites to other accounts' relays, one per relay, the newest kept: pending, or the admission of one added. */
   std::vector<ReceivedInvite> received;
 
   const OurNodeRelay* Find(const RelayId& relay_id) const;
@@ -86,7 +85,7 @@ struct OurNodeRelaysList {
   const OurNodeRelay* FindKey(const std::string& key) const;
   /** The card's `amp_relays`: each relay with its hints, in the list's order. */
   std::vector<AmpRelay> CardEntries() const;
-  /** The card's `owned_relays`: those whose certificate names `account_id` as owner (NR011). */
+  /** The card's `owned_relays`: those whose certificate names `account_id` as owner. */
   std::vector<RelayId> OwnedBy(const std::string& account_id) const;
   /** The invite we hold to `relay_id` (another account's relay); null when none. */
   const ReceivedInvite* InviteTo(const RelayId& relay_id) const;
@@ -102,9 +101,8 @@ Roe<OurNodeRelaysList> WithNodeRelayAdded(const OurNodeRelaysList& list, OurNode
 Roe<OurNodeRelaysList> WithNodeRelayRemoved(const OurNodeRelaysList& list, const RelayId& relay_id);
 
 /**
- * The profile's node relays and our delivery (`our_node_relays.json`, schema 1; docs/contracts/DATA_LAYOUT.md). None kept: an empty
- * list. A newer app's file (a newer schema) is refused and never written. Thread-safe (a registration answers on a
- * worker).
+ * The profile's node relays and our delivery (`our_node_relays.json`, schema 1). None kept: an empty list. A newer
+ * app's file (a newer schema) is refused and never written. Thread-safe (a registration answers on a worker).
  */
 class OurNodeRelaysStore {
 public:

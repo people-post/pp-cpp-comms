@@ -65,7 +65,7 @@ public:
 class SyncTestHarness {
 public:
   explicit SyncTestHarness(const std::string& suffix)
-      : data_dir(std::filesystem::temp_directory_path() / ("pp_browser_chat_sync_" + suffix)),
+      : data_dir(std::filesystem::temp_directory_path() / ("pp_comms_chat_sync_" + suffix)),
         store(),
         identity(data_dir.string(), "test"),
         psk_store(store),
@@ -269,7 +269,7 @@ TEST(ChatSyncTest, RepairGapIngestsMissingPeerMessage) {
 }
 
 TEST(ChatSyncTest, HistoryIsAskedOfTheRelaySetLaterTheOldOneLetGo) {
-  // My relays moved stream history to another relay (MR006): the same workflow asks it from then on.
+  // My relays moved stream history to another relay: the same workflow asks it from then on.
   SyncTestHarness harness("history_relay_moves");
   harness.SeedPeerSeq(1, "one");
   auto moved = std::make_shared<MockRelayClient>();

@@ -151,7 +151,7 @@ void AmpChatHistoryTransport::Stop() {
 }
 
 bool AmpChatHistoryTransport::IsPeerReachable(const std::string& peer_identity_value) const {
-  // The guest's reads: what the io lane published while the host publishes link state (#816).
+  // The guest's reads: what the io lane published while the host publishes link state.
   return port_ && !targets_.Pick(port_->Guest(), peer_identity_value).empty();
 }
 
@@ -179,7 +179,7 @@ void AmpChatHistoryTransport::FetchChatHistoryAsync(const ChatHistoryRequest& re
 
   auto finish = std::make_shared<std::function<void(Roe<std::string>)>>();
   // A frame, a timeout or a failed open completes on the io lane: the response (up to a page of 100 messages) is parsed
-  // on a worker, and the caller's continuation runs there too (#816).
+  // on a worker, and the caller's continuation runs there too.
   *finish = [finish_once, post_worker = post_worker_](Roe<std::string> value) {
     RunWorker(post_worker, [finish_once, value = std::make_shared<Roe<std::string>>(std::move(value))]() {
       if (!*value) {

@@ -9,13 +9,12 @@
 namespace pp::delivery {
 namespace {
 
-// The message API's bytes (MR007-AUD, SIGNED_FORMATS § 2.8: sign version 4, the relay's PeerId after it, the empty
-// area last; every party an Account ID, MR001), computed independently with a struct script. The relay checks the full
-// set in relay_sign_vectors.json.
+// The message API's bytes (sign version 4, the relay's PeerId after it, the empty area last; every party an Account
+// ID), computed independently with a struct script. The relay checks the full set in relay_sign_vectors.json.
 
 constexpr const char kAudience[] = "QmTWkSQAcGsETogTFKrPJ3GzdHG3vP9UwXVyp2HeK9YBvP";
 
-/** The Account ID of 1952 bytes of 0x42 (M002's cross-repo golden). */
+/** The Account ID of 1952 bytes of 0x42 (the cross-repo golden). */
 constexpr const char kGoldenAccount[] = "account:GfmolD8fsSJ4FcK1d_6wOhTbZaVr0_ELv9iiZG0_Idk";
 /** The Account ID of 1952 bytes of 0x01: the golden sends' recipient. */
 constexpr const char kGoldenRecipient[] = "account:rXRl8_CuSzpM1FI15SM4hzrcy5NjJOp2fdmeA6mdmL0";

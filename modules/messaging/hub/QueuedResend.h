@@ -12,14 +12,14 @@
 namespace pp::messaging {
 
 /**
- * Sending a stored message of ours again as itself (B236): the same message id, its copies sealed again for the peer's
- * (or each member's) devices as a first send seals them, so a recipient that has it already drops the copy (the
- * receive pipeline drops a message id it holds: IngestDecision::BenignDuplicate) and one that does not gets it.
+ * Sending a stored message of ours again as itself: the same message id, its copies sealed again for the peer's (or
+ * each member's) devices as a first send seals them, so a recipient that has it already drops the copy (the receive
+ * pipeline drops a message id it holds: IngestDecision::BenignDuplicate) and one that does not gets it.
  *
  * Allowed for a message of ours sent from this device (a sibling's sent copy is that device's to send), meant for the
  * wire, carrying a send mark (text, picture / file / voice, card, payment), in a public 1:1 chat or a group: their
- * device pairs number without a strict count on the receiving side (D046), so a copy numbered anew is read. A private
- * (e2e) chat's strict numbering is not re-sealed.
+ * device pairs number without a strict count on the receiving side, so a copy numbered anew is read. A private (e2e)
+ * chat's strict numbering is not re-sealed.
  */
 bool StoredResendAllowed(const Thread& thread, const ThreadMessage& message);
 

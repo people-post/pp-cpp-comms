@@ -1,7 +1,6 @@
 #pragma once
 
-// The content index in memory, for social's tests and the tests above it (CR024). Never linked into the app or
-// pp-node.
+// The content index in memory, for social's tests and the tests above it. Never linked into an app or a serving node.
 
 #include "content/CasStore.h"
 #include "content/types/IObjectIndex.h"

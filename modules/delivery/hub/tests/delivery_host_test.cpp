@@ -1,6 +1,6 @@
-// Delivery's sends and inboxes (DeliveryHost, CR029 move 2b): the preferred relay's polls set its health only on a
-// change and say when it does not know us, another relay's do neither; a held sync polls nothing; a poll's batch and a
-// send's outcome reach the owner's ports; clearing what the relays hold sums the inboxes we may read.
+// Delivery's sends and inboxes (DeliveryHost): the preferred relay's polls set its health only on a change and say when
+// it does not know us, another relay's do neither; a held sync polls nothing; a poll's batch and a send's outcome reach
+// the owner's ports; clearing what the relays hold sums the inboxes we may read.
 #include "delivery/hub/DeliveryHost.h"
 
 #include "delivery/E2ePublicSessionKeys.h"
@@ -126,7 +126,7 @@ private:
 
 class DeliveryHostTest : public ::testing::Test {
 protected:
-  using Health = DeliveryHost::BriefRelayHealthState;
+  using Health = DeliveryHost::RelayPollState;
 
   void SetUp() override {
     AppRuntime::Initialize(AppRuntimeConfig{});
@@ -158,7 +158,7 @@ protected:
                                   outcomes_.push_back(outcome);
                                 }});
     host_->SetProfileDataDir(dir_.string());
-    host_->SetOnBriefRelayHealthChanged([this](const Health health) {
+    host_->SetOnRelayPollChanged([this](const Health health) {
       std::lock_guard lock(mu_);
       health_changes_.push_back(health);
     });
@@ -253,7 +253,7 @@ protected:
 
 TEST(DeliveryHostStaticTest, TheRelayRecipientIsTheAccountIdItself) {
   const test::TestAccount bob = test::TestAccount::Make();
-  EXPECT_EQ(DeliveryHost::RelayRecipientFor(bob.account_id), bob.account_id) << "its inbox (MR001)";
+  EXPECT_EQ(DeliveryHost::RelayRecipientFor(bob.account_id), bob.account_id) << "its inbox";
   EXPECT_EQ(DeliveryHost::RelayRecipientFor("bob-without-an-account"), std::nullopt);
   EXPECT_EQ(DeliveryHost::RelayRecipientFor(""), std::nullopt);
 }
@@ -272,15 +272,15 @@ TEST_F(DeliveryHostTest, APollsBatchReachesTheOwnerForOurAccount) {
 TEST_F(DeliveryHostTest, ThePreferredRelaysPollsSetItsHealthOnAChangeAndSayWhenItDoesNotKnowUs) {
   auto preferred = std::make_shared<FakeRelay>();
   UseRelays(preferred);
-  EXPECT_EQ(host_->BriefRelayHealth(), Health::Unknown);
+  EXPECT_EQ(host_->RelayPoll(), Health::Unknown);
   SyncAndWait(1);
   ASSERT_TRUE(WaitFor([&] { return HealthChanges().size() == 1u; }));
-  EXPECT_EQ(host_->BriefRelayHealth(), Health::Ok);
+  EXPECT_EQ(host_->RelayPoll(), Health::Ok);
   SyncAndWait(1);
   EXPECT_EQ(HealthChanges(), (std::vector<Health>{Health::Ok})) << "the same result again is no change";
 
-  host_->ResetBriefRelayHealth();
-  EXPECT_EQ(host_->BriefRelayHealth(), Health::Unknown);
+  host_->ResetRelayPoll();
+  EXPECT_EQ(host_->RelayPoll(), Health::Unknown);
   EXPECT_EQ(HealthChanges().size(), 1u) << "a reset is not told";
   SyncAndWait(1);
   ASSERT_TRUE(WaitFor([&] { return HealthChanges().size() == 2u; })) << "Ok after a reset counts as a change";
@@ -288,7 +288,7 @@ TEST_F(DeliveryHostTest, ThePreferredRelaysPollsSetItsHealthOnAChangeAndSayWhenI
   preferred->Refuse(AppError::Auth(Err::Auth::NotRegistered, "not_registered"));
   SyncAndWait(1);
   ASSERT_TRUE(WaitFor([&] { return NotRegistered() == 1; }));
-  EXPECT_EQ(host_->BriefRelayHealth(), Health::Failed);
+  EXPECT_EQ(host_->RelayPoll(), Health::Failed);
   EXPECT_EQ(HealthChanges(), (std::vector<Health>{Health::Ok, Health::Ok, Health::Failed}));
   EXPECT_EQ(Polled().back(), std::string(kPreferred) + " failed");
 }
@@ -300,7 +300,7 @@ TEST_F(DeliveryHostTest, AnotherRelaysRefusalLeavesTheHealthAndTheRegistrationAl
   UseRelays(preferred, other);
   SyncAndWait(2); // forced: every inbox of ours
   ASSERT_TRUE(WaitFor([&] { return HealthChanges().size() == 1u; }));
-  EXPECT_EQ(host_->BriefRelayHealth(), Health::Ok);
+  EXPECT_EQ(host_->RelayPoll(), Health::Ok);
   EXPECT_EQ(NotRegistered(), 0) << "another relay re-registers by itself";
   const std::vector<std::string> polled = Polled();
   EXPECT_NE(std::find(polled.begin(), polled.end(), std::string(kOther) + " failed"), polled.end())

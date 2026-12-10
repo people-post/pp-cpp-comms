@@ -68,7 +68,7 @@ struct DirectSendGate {
 /** Whether this device may send on the thread now (and why not). */
 Roe<void> CheckDirectSendAllowed(const DirectSendGate& gate);
 
-/** The peer's account KEM public key (the directory's, M015). */
+/** The peer's account KEM public key (the directory's). */
 using PeerKemPublicFn = std::function<Roe<ByteVector>(const PeerSessionKey&)>;
 
 struct SealedPayload {
@@ -86,7 +86,7 @@ Roe<SealedPayload> SealDirectPayload(const ThreadMessage& message, const DirectC
                                      const std::string& sender_account_id, const SendRelayOptions& options,
                                      IPeerSessionStore& psk_store, const PeerKemPublicFn& peer_kem);
 
-/** A copy of a message for one of the peer's devices (M021): numbered in that device pair, sealed under its session. */
+/** A copy of a message for one of the peer's devices: numbered in that device pair, sealed under its session. */
 struct PairCopy {
   ThreadMessage numbered;
   SealedPayload sealed;
@@ -103,17 +103,17 @@ Roe<PairCopy> SealPairCopy(const ThreadMessage& message, const std::string& send
 
 /** Who sends, as an envelope names us. */
 struct EnvelopeSender {
-  /** Our Account ID: the envelope's sender and, on the relay, the sending account (multi-relay MR001). */
+  /** Our Account ID: the envelope's sender and, on the relay, the sending account. */
   std::string account_id;
-  /** This device's PeerId (M021): it signs the envelope. */
+  /** This device's PeerId: it signs the envelope. */
   std::string device;
   /** Our account card (JSON), carried with every key_init so the peer can verify and answer every device. */
   std::optional<Object> card;
 };
 
-/** The account copy of a numbered message (M021: every device of the account reads it). */
+/** The account copy of a numbered message (every device of the account reads it). */
 RelayCopy AccountCopy(const ThreadMessage& numbered, SealedPayload sealed);
-/** A device's copy (M021), as SealPairCopy numbered and sealed it. */
+/** A device's copy, as SealPairCopy numbered and sealed it. */
 RelayCopy DeviceCopy(const std::string& device, PairCopy copy);
 
 /**
@@ -126,9 +126,9 @@ RelayCopy DeviceCopy(const std::string& device, PairCopy copy);
 bool RaisesWakePush(const ThreadMessage& message, const SendRelayOptions& options);
 
 /**
- * A direct send's envelope to the account `recipient` (its relay inbox, MR001): one relay record with `copies` for
- * the account's devices, or the account copy (M022). `order_key`: its relay index. `options`: the send's, for
- * whether it wakes the recipient (RaisesWakePush).
+ * A direct send's envelope to the account `recipient` (its relay inbox): one relay record with `copies` for the
+ * account's devices, or the account copy. `order_key`: its relay index. `options`: the send's, for whether it wakes the
+ * recipient (RaisesWakePush).
  */
 RelayEnvelope BuildDirectEnvelope(const ThreadMessage& message, const SendRelayOptions& options,
                                   const EnvelopeSender& sender, ThreadChannel channel, const std::string& recipient,
@@ -141,20 +141,19 @@ RelayEnvelope BuildDirectEnvelope(const ThreadMessage& message, const SendRelayO
 bool DirectSendTriesAmpFirst(bool amp_reachable, bool has_relay_route, bool critical_lane);
 
 /**
- * #431 (a): control-lane signaling to a peer with a live link goes over it as well as by the relay — at once,
- * not after a relay failure. The relay is kept (it reaches every device and survives a link that is
- * about to drop); the receiver's control lane takes the first copy and drops the other.
+ * Control-lane signaling to a peer with a live link goes over it as well as by the relay — at once, not after a relay
+ * failure. The relay is kept (it reaches every device and survives a link that is about to drop); the receiver's
+ * control lane takes the first copy and drops the other.
  */
 bool ControlAlsoGoesDirect(bool peer_connected, bool has_relay_route, bool critical_lane);
 
 // --- A group send -------------------------------------------------------------------------------------
 
 /**
- * One member's envelope of a group send: `copies` for the member's devices (each a pairwise payload numbered
- * in its device pair, with a key_init while that session is ours and not yet confirmed), or the member's
- * account copy (M022), addressed to the member's account (its relay inbox, MR001). The route names no group
- * (G018 item 7: the copies carry it inside); `group_id` only makes the pair's stream id. `options`: the send's, for
- * whether it wakes the member (RaisesWakePush).
+ * One member's envelope of a group send: `copies` for the member's devices (each a pairwise payload numbered in its
+ * device pair, with a key_init while that session is ours and not yet confirmed), or the member's account copy,
+ * addressed to the member's account (its relay inbox). The route names no group (the copies carry it inside);
+ * `group_id` only makes the pair's stream id. `options`: the send's, for whether it wakes the member (RaisesWakePush).
  */
 RelayEnvelope BuildGroupMemberEnvelope(const ThreadMessage& message, const SendRelayOptions& options,
                                        const EnvelopeSender& sender, const std::string& group_id,
@@ -172,19 +171,18 @@ inline constexpr int64_t kControlRetryWindowMs = 2 * 60 * 1000;
 bool OutboxSendStillWanted(bool control_lane, int64_t age_ms, bool thread_paused);
 
 /**
- * After another failed relay attempt (`attempts` so far, the last ending in `failure`): queue it again, or
- * give up (failed) — at once when the relay refused the request itself (#391: a rejected notice was sent
- * again on every poll).
+ * After another failed relay attempt (`attempts` so far, the last ending in `failure`): queue it again, or give up
+ * (failed) — at once when the relay refused the request itself (a rejected notice was sent again on every poll).
  */
 bool OutboxRetryAgain(int attempts, const Error& failure);
 
-/** The relay answered a send `recipient_not_registered`: the recipient is not on this relay (MR003). Final. */
+/** The relay answered a send `recipient_not_registered`: the recipient is not on this relay. Final. */
 bool RelayRecipientNotRegistered(const Error& failure);
-/** The relay answered a send `payment_required` (MR005): the recipient charges strangers. Final until paid. */
+/** The relay answered a send `payment_required`: the recipient charges strangers. Final until paid. */
 bool RelayPaymentRequired(const Error& failure);
 /** The recipient's initiation floor (pp_credit minor units) a `payment_required` named; 0 when it named none. */
 int64_t RelayPaymentRequiredFloor(const Error& failure);
-/** The relay answered a send `stranger_quota_exceeded` (MR005): sent again later, after a backoff. */
+/** The relay answered a send `stranger_quota_exceeded`: sent again later, after a backoff. */
 bool RelayStrangerQuota(const Error& failure);
 /** How long a send refused for the stranger quota waits before its next try (`attempts` so far): 1 min, doubling to 16. */
 std::chrono::milliseconds StrangerQuotaRetryAfter(int attempts);

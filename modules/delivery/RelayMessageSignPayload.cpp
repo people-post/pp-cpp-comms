@@ -6,7 +6,7 @@
 
 namespace pp::delivery {
 
-// The bytes themselves are pp-cpp-core's (lib/net/RelayMailboxSignPayload.h), which a relay (pp-node-plus's mailbox)
+// The bytes themselves are pp-cpp-core's (core/net/RelayMailboxSignPayload.h), which a relay (a serving node's mailbox)
 // rebuilds from the same plain fields to check them; these adapt the app's records to them.
 
 std::vector<uint8_t> BuildRelayApiSendSignBytes(const std::string& audience, const RelayWireSendRecord& record,

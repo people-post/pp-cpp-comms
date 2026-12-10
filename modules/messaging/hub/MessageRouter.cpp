@@ -152,7 +152,7 @@ Roe<void> MessageRouter::Route(const std::string& thread_id, const std::string& 
   }
 
   const AtAiParseResult at_ai = ParseAtAiPrefix(text);
-  // A group used to send "@ai++ …" as plain text while the chat already showed "thinking" (B111).
+  // A group used to send "@ai++ …" as plain text while the chat already showed "thinking".
   if (HandlesAtAi((*thread)->kind) && at_ai.is_ai_invoke) {
     if (AgentBusy(thread_id)) {
       return Error(kAgentBusyError); // nothing sent, no confirm asked: the UI queues it

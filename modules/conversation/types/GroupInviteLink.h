@@ -11,13 +11,13 @@ namespace pp::conversation {
 
 struct GroupInviteLink; // the roster's record of a link (GroupRosterStatement.h)
 
-/** G021: the text form of an invite link. */
+/** The text form of an invite link. */
 inline constexpr const char kGroupJoinLinkPrefix[] = "pp://join/";
 
 /**
- * An invite link (G021): a random id and secret, its expiry and the account of the member who made it — nothing
- * about the group. Text: `pp://join/` + base64url (unpadded) of link_id[16] ‖ secret[16] ‖ expires_at (u64 BE, ms) ‖
- * the maker's account id (UTF-8, the rest of the bytes).
+ * An invite link: a random id and secret, its expiry and the account of the member who made it — nothing about the
+ * group. Text: `pp://join/` + base64url (unpadded) of link_id[16] ‖ secret[16] ‖ expires_at (u64 BE, ms) ‖ the maker's
+ * account id (UTF-8, the rest of the bytes).
  */
 struct GroupJoinLink {
   /** The 16 id bytes as lowercase hex: the `link_id` the roster's `link_add` carries. */
@@ -34,7 +34,7 @@ namespace group_invite_link {
 
 inline constexpr size_t kLinkIdBytes = 16;
 inline constexpr size_t kSecretBytes = 16;
-/** G021 2: a link lives 7 days unless its maker says otherwise. */
+/** A link lives 7 days unless its maker says otherwise. */
 inline constexpr int64_t kDefaultLifetimeMs = 7LL * 24 * 60 * 60 * 1000;
 /** A maker's account id in a link, at most (an account id is ~50 bytes). */
 inline constexpr size_t kMaxMakerBytes = 128;

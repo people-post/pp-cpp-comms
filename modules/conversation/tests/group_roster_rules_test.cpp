@@ -1,5 +1,5 @@
-// The roster from the owner's statement plus changes (G018 R1–R6), the owner's fold (item 4), and the core
-// property: the same statement and the same set of changes give the same roster in any order.
+// The roster from the owner's statement plus changes (R1–R6), the owner's fold, and the core property: the same
+// statement and the same set of changes give the same roster in any order.
 #include "conversation/GroupRosterRules.h"
 #include "conversation/tests/GroupChangeTestKit.h"
 
@@ -140,7 +140,7 @@ TEST_F(GroupRosterRulesTest, AStatementMemberLeavesButTheOwnerCannot) {
   EXPECT_FALSE(view.Lists(dave.Id()));
   EXPECT_TRUE(view.Lists(alice.Id()));
   EXPECT_TRUE(Is(view, dave_leaves, Status::Applied));
-  EXPECT_TRUE(Is(view, alice_leaves, Status::Void, Reason::NotAllowed)) << "the owner transfers or dissolves (G009)";
+  EXPECT_TRUE(Is(view, alice_leaves, Status::Void, Reason::NotAllowed)) << "the owner transfers or dissolves";
 }
 
 TEST_F(GroupRosterRulesTest, ALeaveBySomeoneNobodyAddedWaitsForTheirAdd) {
@@ -167,7 +167,7 @@ TEST_F(GroupRosterRulesTest, ARemovalWinsOverAConcurrentMembersAdd) {
   EXPECT_EQ(view.removed[0].removed_by, bob.Id());
 }
 
-// G018 R2 voids "any *member's* add" the removal did not see: an owner's or admin's add it did not see stands.
+// R2 voids "any *member's* add" the removal did not see: an owner's or admin's add it did not see stands.
 TEST_F(GroupRosterRulesTest, AnOwnersAddTheRemovalDidNotSeeStands) {
   const GroupChange seen = carol.Add(erin.Id());
   const GroupChange removal = bob.Remove(erin.Id(), {grc::Id(seen)});
@@ -190,7 +190,7 @@ TEST_F(GroupRosterRulesTest, AfterAFoldedRemovalOnlyAnOwnersOrAdminsReadmitNamin
 
   const std::vector<std::pair<GroupChange, Reason>> refused = {
       {carol.Add(erin.Id(), "invite-1", "removal-1"), Reason::NotAllowed},  // a member cannot re-admit
-      {carol.Add(erin.Id()), Reason::NotReadmitted},                        // a member's plain re-add (G020 5)
+      {carol.Add(erin.Id()), Reason::NotReadmitted},                        // a member's plain re-add
       {alice.Add(erin.Id()), Reason::NotReadmitted},                        // even the owner names the removal
       {bob.Add(erin.Id(), "invite-1", "removal-2"), Reason::NotReadmitted}, // not this removal
   };
@@ -230,8 +230,8 @@ TEST_F(GroupRosterRulesTest, TheOwnerRemovesAnyoneButItselfAnAdminOnlyMembers) {
   EXPECT_FALSE(Compute(s, {alice.Remove(bob.Id())}).Lists(bob.Id()));
 }
 
-// A removal needs no member to act on: it still bars members' adds of that account (an admin's power; G020 has no
-// ban list, and this is not one: an owner or admin re-admits).
+// A removal needs no member to act on: it still bars members' adds of that account (an admin's power; there is no ban
+// list, and this is not one: an owner or admin re-admits).
 TEST_F(GroupRosterRulesTest, ARemovalOfSomeoneNotInTheGroupStillBarsMembersAdds) {
   const GroupChange removal = bob.Remove("account:zed");
   const GroupChange add = carol.Add("account:zed");
@@ -262,7 +262,7 @@ TEST_F(GroupRosterRulesTest, ARemovedInvitersAddsAreKeptByTheRemoversKeeps) {
   const GroupChange keeping = bob.Remove(carol.Id(), {}, {grc::Id(add)});
   GroupRosterView view = Compute({add, keeping});
   EXPECT_FALSE(view.Lists(carol.Id()));
-  ASSERT_TRUE(view.Lists(erin.Id())) << "G019 5: removing an inviter keeps the people they brought";
+  ASSERT_TRUE(view.Lists(erin.Id())) << "removing an inviter keeps the people they brought";
   EXPECT_EQ(view.Find(erin.Id())->added_by, carol.Id());
   EXPECT_TRUE(Is(view, add, Status::Applied));
 
@@ -480,7 +480,7 @@ TEST_F(GroupRosterRulesTest, AForgedCopyIsDroppedAndLosesToTheRealOne) {
   EXPECT_EQ(view.verdicts.size(), 1u) << "copies of one change are one change";
 }
 
-// ---- G017 presets ----
+// ---- Presets ----
 
 TEST_F(GroupRosterRulesTest, AManagedGroupStopsMembersAddsRenamesAndLinks) {
   const GroupRosterStatement managed = Statement([](GroupRosterStatement& d) { d.preset = GroupPreset::Managed; });
@@ -496,7 +496,7 @@ TEST_F(GroupRosterRulesTest, AManagedGroupStopsMembersAddsRenamesAndLinks) {
   EXPECT_TRUE(Is(Compute(managed, {carol.Leave()}), carol.Leave(), Status::Applied)) << "anyone leaves";
 }
 
-// ---- Links (G021) ----
+// ---- Links ----
 
 TEST_F(GroupRosterRulesTest, ALinkLivesWhileItsMakerIsInTheGroupAndUntilItExpires) {
   const GroupChange link = carol.LinkAdd("link-1");
@@ -625,7 +625,7 @@ TEST_F(GroupRosterRulesTest, ADissolvedGroupHasNoRoster) {
   EXPECT_TRUE(Is(view, add, Status::Dropped, Reason::Dissolved));
 }
 
-// ---- G018 item 4: the owner folds ----
+// ---- The owner folds ----
 
 std::vector<GroupChange> MixedChanges(const Person& alice, const Person& bob, const Person& carol, const Person& dave,
                                       const Person& erin, const Person& frank) {
@@ -722,7 +722,7 @@ TEST_F(GroupRosterRulesTest, FoldingAVoidChangeKeepsItVoidAfterAReappointment) {
   EXPECT_FALSE(Compute(unfolded, {backdated}).Lists(carol.Id())) << "unfolded, it would count again";
 }
 
-// ---- The change floor (G018: `folded` bounded) ----
+// ---- The change floor (`folded` bounded) ----
 
 TEST_F(GroupRosterRulesTest, AChangeMadeAgainstAStatementBelowTheFloorIsDroppedAsTooOld) {
   GroupChange old_draft = carol.Draft(GroupChangeKind::Add);

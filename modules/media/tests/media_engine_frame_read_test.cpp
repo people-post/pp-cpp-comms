@@ -1,6 +1,6 @@
-// DEV/PLAN-call-frame-cost.md step 2: the UI reads a video frame only when it is not the one it already has. The
-// engine compares the caller's last sequence number under the frame lock and copies nothing when it is the same.
-// No real devices: the camera and the decoder are stubs that hand the engine frames on demand.
+// The UI reads a video frame only when it is not the one it already has. The engine compares the caller's last sequence
+// number under the frame lock and copies nothing when it is the same. No real devices: the camera and the decoder are
+// stubs that hand the engine frames on demand.
 #include "media/MediaEngine.h"
 #include "media/MediaDeviceArbiter.h"
 #include "media/VideoCodecUnavailable.h"

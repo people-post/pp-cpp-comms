@@ -128,7 +128,7 @@ Roe<ByteVector> LoadPinnedPublicCasBytes(const CasStore& content, const ByteVect
 
 Roe<void> CacheFetchedPublicCas(CasStore& content, const ByteVector& content_id, const ByteVector& bytes,
                                 const std::string_view mime, const std::string_view filename) {
-  // Peer-fetched public → unpinned Cache (C013).
+  // Peer-fetched public → unpinned Cache.
   return content.PutPublic(content_id, bytes, mime, filename, /*published_from_hex=*/{}, /*pinned=*/false);
 }
 

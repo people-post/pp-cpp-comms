@@ -121,7 +121,7 @@ LiveHealthView EvaluateLiveHealth(const LiveHealthInput& in) {
     out.quality_bars = 4;
   }
   out.network_quality = out.quality;
-  // B233: the microphone fact is its own: the pill and the short status line follow it, whatever the grade is. The grade
+  // The microphone fact is its own: the pill and the short status line follow it, whatever the grade is. The grade
   // becomes NoMic only where nothing else is wrong (a reconnect, no audio, one-way audio); the bars and the network
   // grade stay what the network says, because a closed microphone is not a bad line.
   out.mic_not_open = in.grade_mic_not_open && LiveMicNotOpen(in.engine);

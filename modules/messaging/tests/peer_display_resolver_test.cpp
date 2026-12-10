@@ -15,7 +15,7 @@ namespace {
 class PeerDisplayResolverTest : public ::testing::Test {
 protected:
   void SetUp() override {
-    data_dir_ = std::filesystem::temp_directory_path() / ("pp_browser_peer_resolver_" + util::GenerateUuid());
+    data_dir_ = std::filesystem::temp_directory_path() / ("pp_comms_peer_resolver_" + util::GenerateUuid());
     std::filesystem::create_directories(data_dir_);
     contacts_ = std::make_unique<ContactsStore>(data_dir_.string());
     PeerDisplaySources sources;

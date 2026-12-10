@@ -499,8 +499,8 @@ TEST(AudioJitterBufferTest, RestartResetsJitterTarget) {
   EXPECT_EQ(buf.TargetFrames(), 3u);
 }
 
-// M3: priming must not wait for the adaptive target — a single early outlier (tiny sample count,
-// so it dominates the histogram) must not delay first audio to the target's top.
+// Priming must not wait for the adaptive target — a single early outlier (tiny sample count, so it dominates the
+// histogram) must not delay first audio to the target's top.
 TEST(AudioJitterBufferTest, PrimesAtSixtyMsEvenAfterEarlyOutlier) {
   AudioJitterBuffer buf;
   buf.Push(PktAt(1, 1000));
@@ -516,8 +516,7 @@ TEST(AudioJitterBufferTest, PrimesAtSixtyMsEvenAfterEarlyOutlier) {
   EXPECT_EQ(buf.PopForPlayout().seq, 2u);
 }
 
-// M4: a duplicate packet is a retransmit/dup delivery, not a late arrival — it must not feed the
-// jitter estimator.
+// A duplicate packet is a retransmit/dup delivery, not a late arrival — it must not feed the jitter estimator.
 TEST(AudioJitterBufferTest, DuplicatesDoNotRaiseTarget) {
   AudioJitterBuffer buf;
   for (uint32_t s = 1; s <= 300; ++s) {
@@ -631,11 +630,11 @@ TEST(AudioJitterBufferTest, PressureStaysLowAtElevatedTargetWhenHeldNearTarget) 
   EXPECT_LT(buf.Pressure(0), 0.75);
 }
 
-// #593 (a relayed call): steady 20 ms arrivals, then nothing for 1.2 s while the sender goes on capturing, then the
-// backlog — 60 frames in 200 ms — and steady again. An outage is not jitter: the target stays where it was (it pinned
-// at its 400 ms top for the rest of that call); the backlog, whose time the head passed while the stream was out, is
-// late (concealed, never waited for); and the stream plays on at the target's delay, none added: no surplus to shed,
-// no speech cut.
+// An outage (a relayed call): steady 20 ms arrivals, then nothing for 1.2 s while the sender goes on capturing, then
+// the backlog — 60 frames in 200 ms — and steady again. An outage is not jitter: the target stays where it was (it
+// pinned at its 400 ms top for the rest of that call); the backlog, whose time the head passed while the stream was
+// out, is late (concealed, never waited for); and the stream plays on at the target's delay, none added: no surplus to
+// shed, no speech cut.
 TEST(AudioJitterBufferTest, AnOutageThenItsBacklogIsNotJitter) {
   AudioJitterBuffer buf;
   uint32_t seq = 1;

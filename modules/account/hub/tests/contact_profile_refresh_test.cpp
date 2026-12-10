@@ -88,7 +88,7 @@ TEST_F(ContactProfileRefreshTest, AStaleContactTakesTheNewNicknameAndPhotoAndKee
   auto result = refresh_->RefreshIfStale(id_, kNow, kNow);
   EXPECT_TRUE(result.looked_up);
   EXPECT_EQ(directory_.lookups, 1);
-  EXPECT_EQ(directory_.last_account_id, "account:ada") << "by Account ID (MR001)";
+  EXPECT_EQ(directory_.last_account_id, "account:ada") << "by Account ID";
   ASSERT_TRUE(result.updated.has_value());
   EXPECT_EQ(result.updated->remote.nickname, "Ada L.");
   ASSERT_TRUE(result.updated->remote.icon.has_value());

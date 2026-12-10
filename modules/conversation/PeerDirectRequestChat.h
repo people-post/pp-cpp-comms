@@ -20,9 +20,9 @@ class IPeerSigningKeyResolver;
 namespace pp::conversation {
 
 /**
- * The chat a peer-direct (Amp) request asks in, on this device. A thread id is local to each device (chat-storage
- * D056): the one a requester names is its own and never matches ours, so the chat is found from who signed the
- * request (delivery's PeerRequestAuth) and the channel. Serving what the request asks for is the product's.
+ * The chat a peer-direct (Amp) request asks in, on this device. A thread id is local to each device: the one a
+ * requester names is its own and never matches ours, so the chat is found from who signed the request (delivery's
+ * PeerRequestAuth) and the channel. Serving what the request asks for is the product's.
  */
 namespace PeerDirectRequestChat {
 

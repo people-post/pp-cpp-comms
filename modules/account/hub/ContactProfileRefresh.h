@@ -14,11 +14,10 @@
 namespace pp::account {
 
 /**
- * Keeps a contact's nickname and profile photo current (B142): a contact whose last directory answer is older
- * than `kStaleMs` is looked up again by its Account ID and only `remote.nickname`, `remote.icon` and
- * `remote.fetched_at` are updated (ContactsStore::ApplyProfileRefresh). The scan itself asks once with `force`. A
- * lookup is not repeated within `kStaleMs`, answered or not (kept in memory, from the moment it starts). Blocking:
- * call it off the UI thread.
+ * Keeps a contact's nickname and profile photo current: a contact whose last directory answer is older than `kStaleMs`
+ * is looked up again by its Account ID and only `remote.nickname`, `remote.icon` and `remote.fetched_at` are updated
+ * (ContactsStore::ApplyProfileRefresh). The scan itself asks once with `force`. A lookup is not repeated within
+ * `kStaleMs`, answered or not (kept in memory, from the moment it starts). Blocking: call it off the UI thread.
  */
 class ContactProfileRefresh {
 public:

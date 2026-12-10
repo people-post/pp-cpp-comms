@@ -1,8 +1,7 @@
 # pp-cpp-comms
 
 The comms modules people-post's apps build their messaging and calls on, on top of
-[pp-cpp-core](https://github.com/people-post/pp-cpp-core). They left [pp-dude](https://github.com/people-post/pp-dude)
-with their history ([capability-repos CR030](https://github.com/people-post/pp-dude/blob/main/projects/capability-repos/DECISIONS.md#cr030--pp-cpp-comms-what-to-do-before-the-cut)).
+[pp-cpp-core](https://github.com/people-post/pp-cpp-core). They left the app's repository with their history.
 
 | Module | Holds | Builds on |
 |--------|-------|-----------|
@@ -23,7 +22,7 @@ kit: in-memory stores, fakes, harnesses and conformance suites an app runs on it
 `docs/`. What an app may include is `types/`, `testing/` (from tests) and what the module's `interface.txt` names.
 
 The modules hold no storage: the app owns the database, its schemas and encryption, and fills each module's store
-ports (CR024). They name user-facing text by catalog key (`text_keys.txt`); the app's catalogs hold the words (CR015).
+ports. They name user-facing text by catalog key (`text_keys.txt`); the app's catalogs hold the words.
 
 ## Using it from an app
 
@@ -35,8 +34,8 @@ pp_comms_add_modules(messaging calls) # each with the modules below it
 ```
 
 The modules on the mesh (delivery, live, messaging, calls) link pp-cpp-mesh and pp-cpp-amp, which pp-cpp-core no longer
-adds (v3.0.0): the app adds them first, as `cmake/PpCppAmp.cmake` and `cmake/PpCppMesh.cmake` do (pp-node's files,
-kept identical here; this repo's own root loads them through `cmake/PpCommsMesh.cmake`).
+adds (v3.0.0): the app adds them first, as `cmake/PpCppAmp.cmake` and `cmake/PpCppMesh.cmake` do (a serving node's
+files, kept identical here; this repo's own root loads them through `cmake/PpCommsMesh.cmake`).
 
 The modules' own tests stay off in an app's build (`PP_COMMS_TESTS`); their `testing/` kits build with the app's tests.
 

@@ -94,8 +94,8 @@ TEST(MobilityClassifierTest, ChurnSignalsCloseTogetherCountOnce) {
   EXPECT_EQ(d.Evaluate(t0 + minutes(2)), MobilityClass::Stationary) << "two moves, four signals";
 }
 
-// PR #228 review: a churn-driven Mobile relaxes with time alone — the classifier says when to
-// re-evaluate, and at that time Evaluate returns Stationary without any new event.
+// A churn-driven Mobile relaxes with time alone — the classifier says when to re-evaluate, and at that time Evaluate
+// returns Stationary without any new event.
 TEST(MobilityClassifierTest, ChurnDrivenMobileNamesWhenItCanRelax) {
   const auto t0 = Clock::now();
   MobilityClassifier c;
@@ -152,7 +152,7 @@ TEST(MobilityWireTest, RoundTripsAndUnknownValues) {
   EXPECT_EQ(ParseMobilityClass("teleporting"), MobilityClass::Unknown) << "a newer value";
 }
 
-// projects/privacy T1: relay only, whatever the mobility pair would allow.
+// Relay only, whatever the mobility pair would allow.
 TEST(LivePathPolicyTest, RelayOnlyDropsEveryDirectStep) {
   const LivePathPolicy base; // what calls decides for a stationary pair (CallPathPolicyTest)
   ASSERT_TRUE(base.punch_at_start);

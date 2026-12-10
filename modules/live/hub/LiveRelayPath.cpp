@@ -149,7 +149,7 @@ void LiveRelayPath::RefreshAdaptation(const bool camera_wanted, const bool video
   in.path_pressure = pressure;
   engine_.NoteUplinkBudget(quoted_up_bps_);
   const LiveAdaptationDecision decision = adaptation_steadier_.Step(LiveAdaptation::Evaluate(in), clock_.NowMs());
-  // Logged when it changes, with what it was judged on: a session whose video stopped says why (#888).
+  // Logged when it changes, with what it was judged on: a session whose video stopped says why.
   const std::string logged =
       std::string("video=") + (decision.video_fits ? "on" : "off") + " reason=" + decision.reason;
   if (logged != adaptation_logged_) {

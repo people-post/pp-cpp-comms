@@ -9,7 +9,7 @@
 
 namespace pp::delivery {
 
-/** BLAKE2b-256 fingerprint display (E011). */
+/** BLAKE2b-256 fingerprint display. */
 class PskFingerprint {
 public:
   static Roe<ByteVector> Compute(const ByteVector& master_psk);

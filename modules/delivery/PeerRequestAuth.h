@@ -25,8 +25,7 @@ namespace pp::delivery {
  * PeerId and the time. The responder serves the signer's thread only, and only on the link of the PeerId it signed (a
  * copied request does not work from another peer).
  *
- * v2 (release-compatibility SIGNED_FORMATS § 2.7), the request's `auth_version` outside and the byte after the domain
- * inside:
+ * v2, the request's `auth_version` outside and the byte after the domain inside:
  *
  *   "pp-browser:peer-request" 00 ‖ u8 2 ‖ LenUtf8 kind ("history" | "blob" | "account-card")
  *   ‖ LenUtf8 requester_account_id ‖ LenUtf8 requester_peer_id ‖ i64 timestamp_ms ‖ (the kind's fields) ‖ ext area
@@ -62,20 +61,21 @@ Roe<void> Sign(AccountCardRequest& request, const std::string& account_id, const
 using SigningKeySource = std::function<Roe<std::string>()>;
 
 /**
- * Steps 1–5 of the receiver's order (SIGNED_FORMATS § 1.1): `auth_version` (missing or below 2: Older; above: NeedsUpdate,
- * nothing verified), the auth fields and the extension area (Malformed), the signature's and the key's algorithm ids
- * (unknown: NeedsUpdate), the signature over the rebuilt bytes (Forged), the area's critical entries (none understood
- * at release 1: NeedsUpdate). The request's own checks (its link, its time) are Verify's.
+ * Steps 1–5 of the receiver's order: `auth_version` (missing or below 2: Older; above: NeedsUpdate, nothing verified),
+ * the auth fields and the extension area (Malformed), the signature's and the key's algorithm ids (unknown:
+ * NeedsUpdate), the signature over the rebuilt bytes (Forged), the area's critical entries (none understood at release
+ * 1: NeedsUpdate). The request's own checks (its link, its time) are Verify's.
  */
 SignedReceipt Receive(const ChatHistoryRequest& request, const SigningKeySource& signing_key_b64);
 SignedReceipt Receive(const ChatBlobRequest& request, const SigningKeySource& signing_key_b64);
 SignedReceipt Receive(const AccountCardRequest& request, const SigningKeySource& signing_key_b64);
 
 /**
- * The receiver's order (SIGNED_FORMATS § 1.1), then the request's own checks: verified, from `remote_peer_id`, recent —
- * the request's `requester_account_id` may be trusted. A newer `auth_version`, an unknown algorithm id or (once the
- * signature verified) an unknown critical extension is `AppError::NewerFormat`: the server answers `update_needed` (UpdateNeededRefusalToJson, common/chat/MessagingJson.h).
- * Every other refusal is one plain error ("Request not authorized"), its reason in our log only.
+ * The receiver's order, then the request's own checks: verified, from `remote_peer_id`, recent — the request's
+ * `requester_account_id` may be trusted. A newer `auth_version`, an unknown algorithm id or (once the signature
+ * verified) an unknown critical extension is `AppError::NewerFormat`: the server answers `update_needed`
+ * (UpdateNeededRefusalToJson, common/chat/MessagingJson.h). Every other refusal is one plain error ("Request not
+ * authorized"), its reason in our log only.
  */
 Roe<void> Verify(const ChatHistoryRequest& request, const std::string& remote_peer_id, int64_t now_ms,
                  IPeerSigningKeyResolver& keys);

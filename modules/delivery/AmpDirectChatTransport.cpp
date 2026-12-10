@@ -161,8 +161,8 @@ DirectSendFailure AmpDirectChatTransport::WrapOpenFailure(const pp::amp::PortOpe
 }
 
 std::string AmpDirectChatTransport::ReachableKey(const std::string& key) const {
-  // The guest's reads: what the io lane published while the host publishes link state, so the send path never waits
-  // for its turn (#816).
+  // The guest's reads: what the io lane published while the host publishes link state, so the send path never waits for
+  // its turn.
   return port_ ? targets_.Pick(port_->Guest(), key) : std::string();
 }
 

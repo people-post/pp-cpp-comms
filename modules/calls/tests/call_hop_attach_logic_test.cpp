@@ -116,7 +116,7 @@ TEST(CallHopAttachLogicTest, WaitExpiredWithNobodyConnectedLeavesTheCall) {
   EXPECT_EQ(PollSfuAttachWait(pair), SfuAttachWaitPollResult::ClearAsP2p);
 }
 
-// #431 (b): the 1:1 leg stays across the move to the hop until the others are heard there.
+// The 1:1 leg stays across the move to the hop until the others are heard there.
 TEST(CallHopAttachLogicTest, TheDirectLegStaysUntilEveryoneIsHeardOnTheHop) {
   const int64_t attached = 1000;
   const int64_t deadline = attached + kKeepDirectUntilHopHeardMs;

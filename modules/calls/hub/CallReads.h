@@ -27,8 +27,8 @@ namespace pp::calls {
 class CallReads {
 public:
   /**
-   * `conversation`: a group's members and standing (CR029 move 5); null: neither is checked (every group counts as
-   * ours, guests unchecked). `billing` may be null. Both outlive this.
+   * `conversation`: a group's members and standing; null: neither is checked (every group counts as ours, guests
+   * unchecked). `billing` may be null. Both outlive this.
    */
   CallReads(const ICallSessionReader& sessions, const ILocalAccount& account, const IThreadCatalog& threads,
             const ILiveSessionConversation* conversation, const IInitiationBillingBook* billing);
@@ -64,7 +64,7 @@ public:
   Roe<std::vector<CallParticipant>> JoinedParticipants(const std::string& call_id) const;
   /** Every participant row of `call_id`, in any state (this device's own row too). */
   Roe<std::vector<CallParticipant>> Participants(const std::string& call_id) const;
-  /** P001: the initiation offer the inviter `peer_identity` made (0 if none). */
+  /** The initiation offer the inviter `peer_identity` made (0 if none). */
   int64_t InitiationOfferMinorForPeer(const std::string& peer_identity) const;
 
 private:

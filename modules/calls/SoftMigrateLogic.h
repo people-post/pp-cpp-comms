@@ -71,9 +71,9 @@ struct SoftMigrateDecisionInput {
 };
 
 /**
- * Who picks the hop (V050, #385): the owner — the earliest-joined initiator — and nobody else; every
- * other member waits for its CallSfuAttach. Which relay hosts is the owner's ranking, never a reason to
- * change who picks. Re-pick / ICE: epoch coordinator.
+ * Who picks the hop (V050): the owner — the earliest-joined initiator — and nobody else; every other member waits for
+ * its CallSfuAttach. Which relay hosts is the owner's ranking, never a reason to change who picks. Re-pick / ICE: epoch
+ * coordinator.
  */
 SoftMigrateAction DecideSoftMigrate(const SoftMigrateDecisionInput& in);
 

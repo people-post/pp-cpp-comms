@@ -310,7 +310,7 @@ void ConversationsFacade::SetLiveSessionQuery(std::function<bool(const Thread& t
 Roe<Thread> ConversationsFacade::OpenThread(const std::string& thread_id) {
   auto opened = hub_.Inbox().OpenThread(thread_id);
   if (opened && opened->kind == ThreadKind::Direct) {
-    // B142: opening a chat is when a changed photo or name should show; stale ones are looked up in the background.
+    // Opening a chat is when a changed photo or name should show; stale ones are looked up in the background.
     for (const std::string& contact_id : opened->participant_contact_ids) {
       hub_.RefreshContactProfileIfStale(contact_id);
     }
@@ -1590,7 +1590,7 @@ Roe<LocalIdentity> ConversationsFacade::FinishAndPersistRegistration(const std::
   auto registered = pp::core::FinishAndPersistRegistration(*hub_.Registration(), hub_.Identity(), nickname, {},
                                                            hub_.RegistrationCard(), hub_.PreferredRegistrationHome());
   if (registered) {
-    hub_.RegisterOnOtherRelaysSoon(); // our other relays follow the preferred one (multi-relay R2)
+    hub_.RegisterOnOtherRelaysSoon(); // our other relays follow the preferred one
   }
   return registered;
 }
@@ -1605,7 +1605,7 @@ Roe<void> ConversationsFacade::LeaveRelaysOnReset() {
     // empty mailbox, and what was sent before it is lost.
     return PushDeviceCoordinator::UnregisterEverywhere(hub_.Relays());
   }
-  // Our other relays first (best effort, multi-relay R2), while the identity still says it is registered.
+  // Our other relays first (best effort), while the identity still says it is registered.
   if (const auto others = hub_.OtherRelayRegistrations()) {
     others->RevokeAll();
   }

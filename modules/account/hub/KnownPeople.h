@@ -30,17 +30,17 @@ namespace pp::account {
 class ContactProfileRefresh;
 
 /**
- * The people this account knows (capability-repos CR029 2c, as agreed: one of account's two feature objects, which do
- * not reach each other; our own account, OwnAccount, is the first): our contacts and the peers whose cards we hold,
- * kept fresh. It never includes or reaches OwnAccount: what one needs of the other goes through their owner's ports.
+ * The people this account knows (as agreed: one of account's two feature objects, which do not reach each other; our
+ * own account, OwnAccount, is the first): our contacts and the peers whose cards we hold, kept fresh. It never includes
+ * or reaches OwnAccount: what one needs of the other goes through their owner's ports.
  *
- * Contacts kept fresh: a contact's nickname and photo from the directory when its answer is stale (B142,
- * ContactProfileRefresh), one contact at a time or every contact in a sweep spaced out; the contact page's Refresh (its
- * devices, its relays, then ours: ContactRefreshWorkflow) and its relay line. Their photos: fetched off the UI thread,
- * one at a time per cache key, a failed one not asked again for a while; a directory hit's too. Other people's cards:
- * contacts passed hand to hand (ContactCardExchange), the directory's lookup cards kept once they verify, the nickname
- * a kept card carries, and where an account's stored card is asked (our relays, preferred first, then the other http
- * directories the settings name). The people search's sources.
+ * Contacts kept fresh: a contact's nickname and photo from the directory when its answer is stale
+ * (ContactProfileRefresh), one contact at a time or every contact in a sweep spaced out; the contact page's Refresh
+ * (its devices, its relays, then ours: ContactRefreshWorkflow) and its relay line. Their photos: fetched off the UI
+ * thread, one at a time per cache key, a failed one not asked again for a while; a directory hit's too. Other people's
+ * cards: contacts passed hand to hand (ContactCardExchange), the directory's lookup cards kept once they verify, the
+ * nickname a kept card carries, and where an account's stored card is asked (our relays, preferred first, then the
+ * other http directories the settings name). The people search's sources.
  *
  * People's data objects stay its owner's (the conversations hub, which owns one for its lifetime and forwards its calls
  * to it): the address book, the identity, the kept cards and their key resolver reach it through Ports, as do the
@@ -140,10 +140,10 @@ public:
 
   // --- Contacts kept fresh ------------------------------------------------------------
   /**
-   * B142: when the contact's last directory answer is older than ContactProfileRefresh::kStaleMs, looks it up on a
-   * background worker and takes its new nickname and photo. Cheap and silent when fresh. Any thread. `force` skips the
-   * staleness check (a contact just added by QR code, whose relay id is still missing); a lookup made lately is still
-   * not repeated.
+   * When the contact's last directory answer is older than ContactProfileRefresh::kStaleMs, looks it up on a background
+   * worker and takes its new nickname and photo. Cheap and silent when fresh. Any thread. `force` skips the staleness
+   * check (a contact just added by QR code, whose relay id is still missing); a lookup made lately is still not
+   * repeated.
    */
   void RefreshContactProfileIfStale(const std::string& contact_id, bool force = false);
   /** The same for every contact, one lookup at a time, at most one every kSweepGap; fresh ones cost nothing. */
@@ -154,7 +154,7 @@ public:
    * contact or the profile is not open. UI thread.
    */
   bool RefreshContact(const std::string& contact_id, std::function<void(const ContactRefreshResult&)> done);
-  /** The contact page's relay line: its preferred relay and what it answered at the last refresh (multi-relay R3). */
+  /** The contact page's relay line: its preferred relay and what it answered at the last refresh. */
   ContactRelayView ContactRelay(const Contact& contact);
   /**
    * The directory cached a hit: its photo is fetched, and a contact added from a bare id (a stranger who wrote first)

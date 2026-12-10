@@ -9,11 +9,10 @@
 namespace pp::delivery {
 
 /**
- * A thread's chat target as delivery uses it (CR029 move 3, step 3a): the numbering of our sends, the sender seq and
- * the session epoch a send goes out under (D056: a thread id is local; the session is the peer's). The thread's key
- * state — the session it is under, its epoch moved with the key — is the conversation's (step 3c: IThreadKeyState,
- * which extends this); the app's thread store fills both, a direct thread and its account-level session being one row
- * (CR024).
+ * A thread's chat target as delivery uses it: the numbering of our sends, the sender seq and the session epoch a send
+ * goes out under (a thread id is local; the session is the peer's). The thread's key state — the session it is under,
+ * its epoch moved with the key — is the conversation's (IThreadKeyState, which extends this); the app's thread store
+ * fills both, a direct thread and its account-level session being one row.
  */
 class IChatTargets {
 public:

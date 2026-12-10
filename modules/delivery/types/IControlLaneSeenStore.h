@@ -9,9 +9,9 @@
 namespace pp::delivery {
 
 /**
- * Control-lane ids already applied, per sender: a lane message is applied at most once — a relay redelivery, a
- * second transport or a replay within the freshness window is dropped. Any thread. The app's storage keeps them
- * (CR024); tests use an in-memory one.
+ * Control-lane ids already applied, per sender: a lane message is applied at most once — a relay redelivery, a second
+ * transport or a replay within the freshness window is dropped. Any thread. The app's storage keeps them; tests use an
+ * in-memory one.
  */
 class IControlLaneSeenStore {
 public:

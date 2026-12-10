@@ -450,7 +450,7 @@ struct LeaseSlot {
           [closing = std::move(closing), holder = holder, kind = kind,
            released_at = std::chrono::steady_clock::now()]() mutable {
             closing.reset();
-            // B233: when the close finished, for the tone holders (iOS diagnostics only).
+            // When the close finished, for the tone holders (iOS diagnostics only).
             if (kind == MediaDeviceKind::Speaker) {
               AudioSession::NoteToneStreamClosed(holder.c_str(), std::chrono::duration_cast<std::chrono::milliseconds>(
                                                                      std::chrono::steady_clock::now() - released_at)

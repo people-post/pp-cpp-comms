@@ -1,10 +1,10 @@
 #pragma once
 
-// A newer app's message over a thread store (release-compatibility INVENTORY T1, T3; CR030): the receive pipeline
-// keeps an unknown content type as received, shows it as "update to view", consumes its seq, and the row reads back
-// the same after a restart. Each store a profile's chats are kept in runs these cases, the in-memory one in messaging's
-// tests and the app's SQLite one in its storage tests (where the store once refused the row and the seq stalled).
-// Include this in one test file of a binary and instantiate the suite with the store's kind:
+// A newer app's message over a thread store: the receive pipeline keeps an unknown content type as received, shows it
+// as "update to view", consumes its seq, and the row reads back the same after a restart. Each store a profile's chats
+// are kept in runs these cases, the in-memory one in messaging's tests and the app's SQLite one in its storage tests
+// (where the store once refused the row and the seq stalled). Include this in one test file of a binary and instantiate
+// the suite with the store's kind:
 //   INSTANTIATE_TEST_SUITE_P(Sqlite, TolerantReceiveConformance,
 //                            ::testing::Values(ThreadStoreKind{"Sqlite", make}), ThreadStoreKindName);
 #include "common/Serialize.hpp"

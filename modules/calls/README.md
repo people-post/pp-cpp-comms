@@ -1,6 +1,6 @@
 # calls
 
-The calls module (`modules/calls`, includes `calls/…`, namespace `pp::calls`; capability-repos CR030).
+The calls module (`modules/calls`, includes `calls/…`, namespace `pp::calls`).
 
 1:1 and group audio / video calls: the call vocabulary and its store ports (`calls/`), the call's sounds
 (`calls/audio/`) and the session orchestration and composition root (`calls/hub/`: `CallStack`, `CallUiBackend`),
@@ -9,20 +9,19 @@ wire names, the media sessions' owner, the media legs on the mesh, `live/transpo
 the seat, the path policy, the planners' decisions, the hop's key ring — and the session's handle on the engine,
 `live/hub/`'s `LiveEngineHandle`; calls use live's names since live-sessions S5b). The calls'
 media reach the engine through media's session port (`IMediaSessionEngine`); `CallStack` builds the engine and its
-adapter (`MediaEngineAdapter`). Delivery carries its signaling;
-it never uses messaging. The first capability made repo-ready ([capability-repos CR023](https://github.com/people-post/pp-dude/blob/main/projects/capability-repos/DECISIONS.md#cr023--calls-becomes-repo-ready-first)):
-it builds and tests with only what is below it, and reaches its host only through the ports below.
+adapter (`MediaEngineAdapter`). Delivery carries its signaling; it never uses messaging. The first capability made
+repo-ready: it builds and tests with only what is below it, and reaches its host only through the ports below.
 
-Docs: [docs/README.md](docs/README.md) (architecture, contracts, projects, decisions).
+Docs: [docs/README.md](docs/README.md) (architecture, transport, projects).
 
 ## What it builds on
 
-The capability order ([DESIGN § Target](https://github.com/people-post/pp-dude/blob/main/projects/capability-repos/DESIGN.md#target)): **base, people, net,
-content, delivery, pricing, conversation, media, live**, and the pinned libraries (pp-cpp-common, -crypto, -amp, -mesh; SDL3 from pp-cpp-ui for
-media's devices; [`cmake/PpPins.cmake`](https://github.com/people-post/pp-dude/blob/main/cmake/PpPins.cmake)) and `third_party/` (Opus, curl, zlib, googletest).
-Not messaging, social, broadcast, node, nor anything of the app's (`src/`): no include root, no link. The gate
-(`scripts/check/check_capability_edges.py`) checks the includes and links, the compiler the include roots (CR022), and
-the standalone build the link closure.
+The capability order: **base, people, net, content, delivery, pricing, conversation, media, live**, and the pinned
+libraries (pp-cpp-common, -crypto, -amp, -mesh; SDL3 from pp-cpp-ui for media's devices;
+[`cmake/PpPins.cmake`](../../cmake/PpPins.cmake)) and `third_party/` (Opus, curl, zlib, googletest). Not messaging,
+social, broadcast, node, nor anything of the app's (`src/`): no include root, no link. The gate
+(`scripts/check/check_module_edges.py`) checks the includes and links, the compiler the include roots, and the
+standalone build the link closure.
 
 | Target | What | Links (besides the base) |
 |--------|------|--------------------------|
@@ -33,35 +32,35 @@ the standalone build the link closure.
 
 ## Build and test it on its own
 
-[`capabilities/CMakeLists.txt`](https://github.com/people-post/pp-dude/blob/main/capabilities/CMakeLists.txt) configures chosen capability folders and everything below them,
-without the app — what a capability repo's root will be (CR027):
+The root [`CMakeLists.txt`](../../CMakeLists.txt) configures chosen modules and everything below them, without an app
+([docs/BUILD.md](../../docs/BUILD.md)):
 
 ```bash
-cmake -S capabilities -B build-calls -DCMAKE_BUILD_TYPE=Debug -DPP_CAPABILITIES=calls
+cmake -S . -B build-calls -DCMAKE_BUILD_TYPE=Debug -DPP_CAPABILITIES=calls
 cmake --build build-calls --target pp_capability_calls_tests -j   # calls' tests and what they link
 ctest --test-dir build-calls -L '^capability:calls$' -j
 ```
 
 `cmake --build build-calls` builds the folders below too, with their tests (`ctest --test-dir build-calls` runs them
 all). A target that links a `pp_*` name this configure does not define — something above calls — fails configure. The
-pins, `-DPP_SIBLINGS_DIR=..` and the other build options work as in the app ([BUILD § Pins and sibling builds](https://github.com/people-post/pp-dude/blob/main/docs/ops/BUILD.md#pins-and-sibling-builds)).
-Linux and macOS desktop; Windows and the phones build calls through the app. CI's **capabilities** job does this on
-every PR that changes calls or anything below it (`build.yml`).
+pins, `-DPP_SIBLINGS_DIR=..` and the other build options are in
+[docs/BUILD.md § Pins and sibling builds](../../docs/BUILD.md#pins-and-sibling-builds). CI builds it on every platform
+([docs/BUILD.md § CI](../../docs/BUILD.md#ci)).
 
 ## The host contract
 
-What an app gives calls, all as values and ports; calls asks no platform and no app code of its own. pp-browser's
-composition is `feature/product/CallsParticipant` (with `ProductMesh`, `ProductStack`); the probes and
+What an app gives calls, all as values and ports; calls asks no platform and no app code of its own. The app's
+composition is its calls participant (with its mesh owner and its profile session); the probes and
 `hub/tests` fill the same ports with fakes.
 
 **Storage and identity**
 - `CallStack::InitializeStores(CallStores)`: the call session and media-key stores (`ICallSessionStore`,
-  `ICallMediaKeyStore`). The app's are SQLite (`src/lib/storage`, `OpenSqliteCallStores`); in memory:
+  `ICallMediaKeyStore`). The app's are SQLite, in its storage; in memory:
   `testing/`.
 - `CallStackDeps`: the chats a call starts from (`IThreadCatalog`), where a summary lands (`IThreadTranscript`), contacts
   (`IContactBook`), this account (`ILocalAccount`), initiation pricing (`IInitiationBillingBook`), the system-control
   registry call control binds into, and the conversation a call belongs to (`ILiveSessionConversation`, the
-  conversation's port, CR029 move 5): the thread an invite lands in, a group's members and standing (pp-browser: the
+  conversation's port): the thread an invite lands in, a group's members and standing (an app: the
   conversation's `LiveSessionConversation` over the profile's stores; tests: its `FakeLiveSessionConversation`).
 
 **Delivery and the mesh** (`CallStackDeps`)
@@ -72,8 +71,8 @@ composition is `feature/product/CallsParticipant` (with `ProductMesh`, `ProductS
   prefetch, the relay-chosen hook, the address-disclosure gate.
 
 **Runtime**
-- The owner thread calls runs on: `kMediaSessionsOwner` (live's `common/live/MediaSessionsOwner.h`), which the host registers
-  in its `AppRuntimeConfig` (pp-browser: `feature/product/ProductOwners`).
+- The owner thread calls runs on: `kMediaSessionsOwner` (live's `live/types/MediaSessionsOwner.h`), which the host registers
+  in its `AppRuntimeConfig` (the app: where it registers its owner threads).
 - Text by key through the base's `Localized` port (the host's catalogs answer); call history rows are codes
   (`CallSummaryRow::Outcome`) the host words.
 
@@ -89,12 +88,12 @@ composition is `feature/product/CallsParticipant` (with `ProductMesh`, `ProductS
 - **Audio route:** the host's speaker button drives media's session (`SupportsSpeakerToggle`, `IsSpeakerphoneOn`,
   `SetSpeakerphoneOn`, `ForgetSpeakerChoice` when a call ends); calls' ringback holds the session through it.
 - **The call system UI** (CallKit on iOS, the call notification / ConnectionService on Android) is the host's
-  (pp-browser: `foundation/platform/CallSystemUi`, the presenters' `CallSystemUiBridge`): it reports a call there and
+  (the app: its platform layer's call system UI and a presenter's bridge to it): it reports a call there and
   answers from there into `CallUiBackend`, and tells media's session who owns the audio session (`SetSystemManaged`,
   `NotifySystemActivation`). Calls never names it.
 - **The Android hooks:** media asks the host through `MediaHost` (the call's audio mode, the speakerphone route, whether
   there is an earpiece, retaking the call's audio focus, the device's power and heat), and the host reports into
-  `AudioSession::NotifyHostCallAudioFocus` / `NotifyHostResumed`. pp-browser fills them in `src/app/MediaHost_Android.cpp`
+  `AudioSession::NotifyHostCallAudioFocus` / `NotifyHostResumed`. The app fills them in its Android media host
   (its activity's methods and native callbacks), installed from `main` before any call; desktop and iOS ask nothing.
 - Diagnostics: `AudioSession::SetDiagnosticsEnabled` (the host's choice, at startup).
 

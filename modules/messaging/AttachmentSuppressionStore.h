@@ -13,8 +13,8 @@
 namespace pp::messaging {
 
 /**
- * Profile-local tombstones for attachment hashes (R020), in `attachment_suppressions.json` (DATA_LAYOUT). A file it
- * cannot read — a newer app's included — refuses every change, so it is never written over (INVENTORY S3).
+ * Profile-local tombstones for attachment hashes, in `attachment_suppressions.json`. A file it cannot read — a newer
+ * app's included — refuses every change, so it is never written over.
  */
 class AttachmentSuppressionStore {
 public:

@@ -15,8 +15,8 @@
 
 namespace pp::messaging {
 
-// Mentions in a group chat (group-chat G015), the parts the GUI needs without a GUI: what the composer's
-// `@` picker lists and inserts, the spans a draft is sent with, and which spans a transcript highlights.
+// Mentions in a group chat, the parts the GUI needs without a GUI: what the composer's `@` picker lists and inserts,
+// the spans a draft is sent with, and which spans a transcript highlights.
 
 /** The English everyone word: the everyone line always answers to it, whatever language it inserts. */
 inline constexpr const char* kEveryoneMentionWord = "everyone";
@@ -179,19 +179,19 @@ struct ComposerMention {
 void PruneRecordedMentions(const std::string& text, std::vector<ComposerMention>& recorded);
 
 /**
- * The spans to send `text` with: each recorded mention takes the first occurrence of its token that no other
- * has claimed, whatever order the picks were made in (picks of the same token, so same-name members, go in pick
- * order); the span covers exactly the token. A token edited away (not found, or run into a longer word) is
- * dropped, and so is a second mention of the same account or a second `@everyone` (the receiver would reject
- * the whole message, G015). In byte order; ranges are UTF-8 bytes. Two same-name members can still swap when
- * the user moves one of their tokens past the other, or types one of the names by hand before a picked one.
+ * The spans to send `text` with: each recorded mention takes the first occurrence of its token that no other has
+ * claimed, whatever order the picks were made in (picks of the same token, so same-name members, go in pick order); the
+ * span covers exactly the token. A token edited away (not found, or run into a longer word) is dropped, and so is a
+ * second mention of the same account or a second `@everyone` (the receiver would reject the whole message). In byte
+ * order; ranges are UTF-8 bytes. Two same-name members can still swap when the user moves one of their tokens past the
+ * other, or types one of the names by hand before a picked one.
  */
 std::vector<TextSpan> MentionSpansForDraft(const std::string& text, const std::vector<ComposerMention>& recorded);
 
 /** What deciding a highlight needs: the group's current roster, who may use `@everyone`, and who we are. */
 struct MentionRoster {
   std::set<std::string> members;
-  /** Who may use `@everyone` (G017): the owner the signed roster names (G012) and its admins. */
+  /** Who may use `@everyone`: the owner the signed roster names and its admins. */
   std::set<std::string> everyone_senders;
   std::string local_account;
 
@@ -218,16 +218,16 @@ struct MentionRun {
 };
 
 /**
- * How much of a message's text its mentions may mark: a reply that quotes another message (QuoteReply.h)
- * marks only its own words — the quote under it is a copy, and a copy drops mentions (G015).
+ * How much of a message's text its mentions may mark: a reply that quotes another message (QuoteReply.h) marks only its
+ * own words — the quote under it is a copy, and a copy drops mentions.
  */
 size_t MentionTextLimit(const std::string& text);
 
 /**
- * The spans of a message to highlight now (G015: eligibility is checked at display, so a late roster restores
- * them): a mention of a current member, `@everyone` only from the owner. `sender_account` is the message's
- * sender (ours: `roster.local_account`). Only spans inside the first `text_limit` bytes count (a reply's own
- * words, not the quote under it); a range that is not valid in `text` is not highlighted. In byte order.
+ * The spans of a message to highlight now (eligibility is checked at display, so a late roster restores them): a
+ * mention of a current member, `@everyone` only from the owner. `sender_account` is the message's sender (ours:
+ * `roster.local_account`). Only spans inside the first `text_limit` bytes count (a reply's own words, not the quote
+ * under it); a range that is not valid in `text` is not highlighted. In byte order.
  */
 std::vector<MentionRun> EligibleMentionRuns(const std::string& text, size_t text_limit,
                                             const std::vector<TextSpan>& spans, const MentionRoster& roster,

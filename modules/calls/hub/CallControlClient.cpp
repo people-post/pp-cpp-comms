@@ -41,7 +41,7 @@ Roe<void> CallControlClient::SendDirect(const std::string& peer_identity, const 
   if (!control) {
     return control.error();
   }
-  // A call invite rings: the relay wakes the peer as for an incoming call (P012).
+  // A call invite rings: the relay wakes the peer as for an incoming call.
   const bool urgent = urgent_allowed && type == CallControlType::CallInvite;
   return delivery_.send_control(peer_identity, *control, urgent);
 }
@@ -184,7 +184,7 @@ Roe<void> CallControlClient::SendMediaKey(const std::string& call_id, const std:
   key_detail.call_id = call_id;
   key_detail.media_epoch = media_epoch;
   key_detail.media_key_id = media_key_id;
-  // The key itself: the lane copy each of the peer's devices reads is sealed in that device's session (M024).
+  // The key itself: the lane copy each of the peer's devices reads is sealed in that device's session.
   key_detail.media_key_b64 = Base64Encode(key_bytes);
   auto key_json = CallControlCodec::EncodeMediaKey(key_detail);
   if (!key_json) {

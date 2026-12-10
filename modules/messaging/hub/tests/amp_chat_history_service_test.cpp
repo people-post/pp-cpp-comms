@@ -39,12 +39,12 @@ ByteVector TestDek() {
   return dek;
 }
 
-/** Windows CI: close SQLite before remove_all (TEST_STRATEGY.md). */
+/** Windows CI: close SQLite before remove_all. */
 class HistoryHarness {
 public:
   explicit HistoryHarness(const std::string& suffix)
       : data_dir(std::filesystem::temp_directory_path() /
-                 ("pp_browser_amp_history_" + suffix + "_" + util::GenerateUuid())) {
+                 ("pp_comms_amp_history_" + suffix + "_" + util::GenerateUuid())) {
     std::filesystem::remove_all(data_dir);
     store = std::make_unique<InMemoryConversationStore>();
     identity = std::make_unique<IdentityStore>(data_dir.string(), "test");
@@ -218,7 +218,7 @@ TEST_F(AmpChatHistoryTransportTest, FetchHistoryRoundTrip) {
   EXPECT_EQ(response->messages[1].sender_seq, 2u);
 }
 
-// #816: the response arrives on the io lane; it is parsed (up to a page of 100 messages) and handed to the caller on the
+// The response arrives on the io lane; it is parsed (up to a page of 100 messages) and handed to the caller on the
 // worker, never inside the lane's turn.
 TEST_F(AmpChatHistoryTransportTest, TheResponseIsParsedAndHandedOverOnTheWorkerNotTheLane) {
   data_->SeedOutbound(1, "alpha");

@@ -60,7 +60,7 @@ private:
 
 /**
  * A hub on an in-memory profile in a temp folder of its own (no backend: no clients reach out), on runtimes the test
- * holds as the session does (ProductStack).
+ * holds as the app's profile session does.
  */
 class HubProfileLifetimeTest : public ::testing::Test {
 protected:
@@ -75,7 +75,7 @@ protected:
     std::filesystem::remove_all(data_dir_, ec);
   }
 
-  /** As ProductStack::OpenProfile: the profile, then the runtimes' profile part on it, then the hub on them. */
+  /** As the app's profile session opens: the profile, then the runtimes' profile part on it, then the hub on them. */
   Roe<void> Open() {
     auto opened = ProfileData::Open(InMemoryStorage(), data_dir_.string(), "");
     if (!opened) {
@@ -86,7 +86,7 @@ protected:
     runtimes_.OpenProfile(*profile_);
     return hub_->Initialize(HubSettings{}, *profile_);
   }
-  /** As ProductStack::CloseProfile: the hub's Shutdown, then the runtimes' profile part, then the profile. */
+  /** As the app's profile session closes: the hub's Shutdown, then the runtimes' profile part, then the profile. */
   void Close() {
     hub_->Shutdown();
     runtimes_.CloseProfile();
@@ -419,7 +419,7 @@ TEST_F(HubProfileLifetimeTest, TheStatusLinesHealthPortIsBoundToTheOrchestratorO
   ASSERT_TRUE(Open());
   EXPECT_TRUE(runtimes_.link_status.RelayHealthBound());
   runtimes_.link_status.NewSession(); // resets the orchestrator's copy through the port
-  EXPECT_EQ(hub_->MeshMessaging().BriefRelayHealth(), MeshDeliveryOrchestrator::BriefRelayHealthState::Unknown);
+  EXPECT_EQ(hub_->MeshMessaging().RelayPoll(), MeshDeliveryOrchestrator::RelayPollState::Unknown);
   hub_->Shutdown();
   EXPECT_FALSE(runtimes_.link_status.RelayHealthBound()) << "taken off before the orchestrator went";
   runtimes_.link_status.NewSession(); // reaches nothing

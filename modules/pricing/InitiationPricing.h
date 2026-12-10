@@ -10,7 +10,7 @@
 namespace pp::pricing {
 
 /**
- * Pure helpers for initiation / media-relay payment gates (P001).
+ * Pure helpers for initiation / media-relay payment gates.
  * Settlement is unavailable — positive amounts are unpayable.
  */
 struct InitiationPricing {

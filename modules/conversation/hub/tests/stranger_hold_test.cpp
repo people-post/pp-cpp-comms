@@ -1,5 +1,5 @@
-// B236: a 1:1 chat held while the recipient has not added us — its "held" line holds the chat only while the probe it
-// names is still queued. The hold's sends and the outbox around it are messaging's tests (queued_resend_test).
+// A 1:1 chat held while the recipient has not added us — its "held" line holds the chat only while the probe it names
+// is still queued. The hold's sends and the outbox around it are messaging's tests (queued_resend_test).
 #include "conversation/hub/StrangerHold.h"
 #include "delivery/DeliveryNotice.h"
 

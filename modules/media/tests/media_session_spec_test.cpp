@@ -89,7 +89,7 @@ TEST_F(MediaSessionSpecTest, PlaybackOnlyReceivesAndNeverSends) {
   EXPECT_FALSE(engine_.SetCameraEnabled(true)) << "camera needs a capturing session";
 }
 
-// PB-051: a remote that fans out packets under ever-new stream ids must not make us allocate an
+// A remote that fans out packets under ever-new stream ids must not make us allocate an
 // Opus decoder and jitter buffer per id without end. Tracks beyond the cap are dropped; the ones we
 // already have keep receiving.
 TEST_F(MediaSessionSpecTest, RemoteAudioTracksAreCapped) {
@@ -364,7 +364,7 @@ public:
   void ResetDecoder() override {}
 };
 
-// B58: the UI trusts arriving frames over a peer's roster "camera off"; frames stop → not live.
+// The UI trusts arriving frames over a peer's roster "camera off"; frames stop → not live.
 TEST_F(MediaSessionSpecTest, RemoteVideoIsLiveOnlyWhileFramesArrive) {
   engine_.SetVideoCodecFactoryForTest([] { return std::make_unique<FrameDecoder>(); });
   ASSERT_TRUE(engine_.StartDuplex("call:live", CountingSend()));
@@ -449,8 +449,8 @@ protected:
   }
 };
 
-// B125: a hardware decoder still starting up has no frame yet. That is not an error: no keyframe
-// request (each one made the sender produce a large IDR) and no frame published.
+// A hardware decoder still starting up has no frame yet. That is not an error: no keyframe request (each one made the
+// sender produce a large IDR) and no frame published.
 TEST_F(RemoteVideoDecodeTest, EmptyDecodeOutputIsNotAnErrorAndAsksNoKeyframe) {
   auto script = std::make_shared<DecodeScript>();
   StartWith(script);
@@ -485,7 +485,7 @@ TEST_F(RemoteVideoDecodeTest, TwoStalledErrorsResetTheDecoderOnce) {
   EXPECT_EQ(script->decodes.load(), 4) << "the rebuilt decoder is configured again and keeps decoding";
 }
 
-/** Decode-only stub whose destructor blocks until released, like a wedged vendor codec (B128). */
+/** Decode-only stub whose destructor blocks until released, like a wedged vendor codec. */
 class WedgedDecoder final : public IVideoCodec {
 public:
   struct Gate {
@@ -512,7 +512,7 @@ private:
   std::shared_ptr<Gate> gate_;
 };
 
-// B128: Stop runs on the calls owner thread; a decoder whose teardown hangs must not hang it.
+// Stop runs on the calls owner thread; a decoder whose teardown hangs must not hang it.
 TEST_F(MediaSessionSpecTest, StopDoesNotWaitForADecoderTeardown) {
   auto gate = std::make_shared<WedgedDecoder::Gate>();
   engine_.SetVideoCodecFactoryForTest([gate] { return std::make_unique<WedgedDecoder>(gate); });

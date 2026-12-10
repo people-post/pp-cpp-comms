@@ -1,8 +1,7 @@
 #pragma once
 
-// The in-memory call sessions, with reads that fail on demand — what a damaged or busy profile.db gives
-// (DEV/PLAN-call-ui-never-detached.md): for the tests of what the calls and the call screen do then. Never linked
-// into the app or pp-node.
+// The in-memory call sessions, with reads that fail on demand — what a damaged or busy profile.db gives: for the tests
+// of what the calls and the call screen do then. Never linked into an app or a serving node.
 
 #include "calls/testing/InMemoryCallStores.h"
 

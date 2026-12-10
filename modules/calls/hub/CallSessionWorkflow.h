@@ -118,7 +118,7 @@ public:
     std::function<void(int timeout_ms, std::function<void(bool ready)> done)> park_circuit;
     std::function<void(const std::string& relay, const std::string& peer_id)> note_mesh_peer_id_for_relay;
     std::function<std::vector<std::string>()> local_listen_multiaddrs;
-    /** projects/privacy T1: our listen addresses go only to peers this allows (unset = all). */
+    /** Privacy: our listen addresses go only to peers this allows (unset = all). */
     std::function<bool(const std::string& peer)> may_learn_our_address;
     std::function<CallPeerCaps()> local_peer_caps;
     std::function<std::string()> local_mesh_peer_id;
@@ -289,7 +289,7 @@ public:
   /** `sender_identity`: who ended it — a sender no longer in the call does not end it for those still in (V067 8). */
   Roe<void> HandleInboundEnded(const std::string& detail_json, const std::string& sender_identity,
                                const std::string& local_identity);
-  /** M021 d5: another of our devices took (or declined) this call — stop it ringing here, no history. */
+  /** Another of our devices took (or declined) this call — stop it ringing here, no history. */
   Roe<void> StopRingingAnsweredElsewhere(const std::string& call_id, const std::string& local_identity);
   /** V053: someone the call was offered to asks to join — invite them if this device is in it. */
   Roe<void> HandleInboundJoinRequest(const std::string& detail_json, const std::string& sender_identity,
@@ -340,7 +340,7 @@ private:
   /** V062 2: drop the entries of a received roster for `session` that this device does not take (refused guests). */
   void DropRefusedGuests(const CallSession& session, std::vector<CallRosterEntry>& entries,
                          const std::string& local_identity) const;
-  /** G016: a roster this device holds that lacks `identity`; a roster it does not hold (nullopt) is not "out". */
+  /** A roster this device holds that lacks `identity`; a roster it does not hold (nullopt) is not "out". */
   bool KnownOutOfGroup(const std::string& group_id, const std::string& identity) const;
   /** `identity` is no longer in the call (left, or out of its group). */
   Roe<void> ParticipantGone(const std::string& call_id, const std::string& identity, const std::string& local_identity);
@@ -379,7 +379,7 @@ private:
   // --- InviteParticipant steps ---
   /** Not ended, room to join, and a hop for a third participant (V021). */
   Roe<void> CheckCanInvite(const CallSession& session);
-  /** projects/privacy T1: whether `peer` may get our listen addresses in call signalling. */
+  /** Privacy: whether `peer` may get our listen addresses in call signalling. */
   bool MayLearnOurAddress(const std::string& peer) const {
     return !host_.reach.may_learn_our_address || host_.reach.may_learn_our_address(peer);
   }
@@ -443,9 +443,9 @@ private:
                                        InitiationChargeDecision charge_decision);
   /** Joined in the store and on the LiveCall. */
   Roe<void> CommitLocalJoin(CallSession& row, const std::string& local_identity);
-  /** Our relay grant to everyone joined in `call_id` but us (we answered or joined it; MR005). */
+  /** Our relay grant to everyone joined in `call_id` but us (we answered or joined it). */
   void GrantJoinedPeers(const std::string& call_id, const std::string& local_identity);
-  /** Our relay grant to `accounts` (MR005), when a host is bound to give it. */
+  /** Our relay grant to `accounts`, when a host is bound to give it. */
   void GrantCallPeers(std::vector<std::string> accounts);
   /** Another accept / a leave moved on while our CallAccept was on the wire: leave this one. */
   bool AcceptSuperseded(const std::string& call_id);
@@ -462,7 +462,7 @@ private:
   CallHopService& hops_;
   /** The call's media keys between the peers (owned by CallDevice). */
   CallMediaKeyExchange& key_exchange_;
-  /** P001 initiation pricing on invite / accept (owned by CallDevice). */
+  /** Initiation pricing on invite / accept (owned by CallDevice). */
   CallInitiationBilling& billing_;
   /** The calls live on this device (owned by CallDevice); driven where the store rows change. */
   LiveCalls& live_calls_;
@@ -519,7 +519,7 @@ private:
   int64_t unread_roster_retry_ms_ = 1'000;
   /** The last sweep: a long gap means the app slept, and the alone waits start over. */
   int64_t last_alone_sweep_ms_ = 0;
-  /** #381: an epoch this device rotated to, resent to the members a few times (no ack on the wire). */
+  /** An epoch this device rotated to, resent to the members a few times (no ack on the wire). */
   struct MediaKeyResend {
     uint32_t epoch = 0;
     int64_t rotated_at_ms = 0;

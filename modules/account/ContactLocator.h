@@ -15,19 +15,18 @@ inline constexpr const char* kContactLocatorPrefix = "pp-browser-contact-v1:";
 inline constexpr const char* kCardFileExtension = ".ppcard";
 
 /**
- * Who to look for and where (docs/contracts/ACCOUNT_CARD.md#locator-qr-code-invite-link): what fits in a QR
- * code or an invite line. Unsigned — the Account ID is what the person showed; the card fetched for it
- * decides everything else, and the devices are hints.
+ * Who to look for and where: what fits in a QR code or an invite line. Unsigned — the Account ID is what the person
+ * showed; the card fetched for it decides everything else, and the devices are hints.
  */
 struct ContactLocator {
   std::string account_id;
   std::string nickname;
   std::vector<std::string> devices;
   /**
-   * The account's preferred relay (multi-relay R4, MR008 as SIGNED_FORMATS § 3.3 amends it): its address, an
-   * `https://` origin of at most 128 bytes (the card's bound) and the relay id its certificate proves, so a contact
-   * added this way can write before it has the card; empty: none. JSON `relay: {"origin", "relay_id": "relay:…"}`.
-   * Optional: a locator without it reads as before, and an app that does not know it ignores it.
+   * The account's preferred relay: its address, an `https://` origin of at most 128 bytes (the card's bound) and the
+   * relay id its certificate proves, so a contact added this way can write before it has the card; empty: none. JSON
+   * `relay: {"origin", "relay_id": "relay:…"}`. Optional: a locator without it reads as before, and an app that does
+   * not know it ignores it.
    */
   RelayAddress relay;
 
@@ -35,8 +34,8 @@ struct ContactLocator {
 };
 
 /**
- * `pp-browser-contact-v1:<base64url-unpadded(JSON)>`; a `relay` outside MR004's bounds, or naming no relay id, is left
- * out. What an older app wrote: this one reads it and no longer writes it.
+ * `pp-browser-contact-v1:<base64url-unpadded(JSON)>`; a `relay` outside the card's bounds, or naming no relay id, is
+ * left out. What an older app wrote: this one reads it and no longer writes it.
  */
 std::string EncodeContactLocator(const ContactLocator& locator);
 /**
@@ -64,9 +63,9 @@ std::string ContactShareLocator(const Contact& contact);
 /** `text` holds a locator's or a card's prefix (`pp-browser-contact-v1:`, `pp-card-v1:`): what FindContactLocator reads. */
 bool HoldsContactLocator(const std::string& text);
 /**
- * The first locator in `text` (an invite line may wrap it in words); an error when there is none. A `relay` outside
- * MR004's bounds, or without a relay id of the `relay:` form (MR008; a `peer_id` is not read), is dropped (the locator
- * still holds).
+ * The first locator in `text` (an invite line may wrap it in words); an error when there is none. A `relay` outside the
+ * card's bounds, or without a relay id of the `relay:` form (a `peer_id` is not read), is dropped (the locator still
+ * holds).
  *
  * A card's text form (`pp-card-v1:`, pp-specs contracts/sharing/CARD.md) is read first when `text` holds one: its first
  * `messaging` entry, the card's name as the nickname (a hint, as a locator's), its `device` hints and its first `relay`

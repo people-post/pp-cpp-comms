@@ -205,8 +205,7 @@ Roe<void> InboxController::DeleteMessageForMe(const std::string& thread_id, cons
   if (!*deleted) {
     return Error("Message not found");
   }
-  // Its edit rows go blank too, and an edit of ours still queued is not sent: no edited words outlive the message
-  // (DEV/PLAN-message-edit.md).
+  // Its edit rows go blank too, and an edit of ours still queued is not sent: no edited words outlive the message.
   (void)BlankEditRowsFor(store_, thread_id, message_id, {}, cancel_pending_send_);
   AfterMessageDeleted(thread_id, original);
   return {};
@@ -264,7 +263,7 @@ void InboxController::AfterMessageEdited(const std::string& thread_id, const Thr
 void InboxController::AfterMessageDeleted(const std::string& thread_id, const ThreadMessage& original) {
   const std::string& message_id = original.id;
   if (mentions_) {
-    (void)mentions_->DropMessage(thread_id, message_id); // a deleted mention leaves no marker (G015)
+    (void)mentions_->DropMessage(thread_id, message_id); // a deleted mention leaves no marker
   }
   if (attachment_downloads_ && (original.content_type == ChatContentType::Attachment || original.ai_image_json)) {
     // The rest of the thread, so bytes another message here still shows are kept. Reading it decrypts the
@@ -727,7 +726,7 @@ std::vector<TranscriptRow> InboxController::BuildTranscript(const std::string& t
   const bool direct_thread = kind == ThreadKind::Direct;
   // A news item read in an AI chat (its request and digest) is never drawn: the digest shows in the reader sheet.
   const auto drop_hidden_news = [](std::vector<ThreadMessage>& page) { std::erase_if(page, IsHiddenNewsMessage); };
-  // A "held" line (B236) shows only while it holds its chat (its probe still queued); afterwards it is gone.
+  // A "held" line shows only while it holds its chat (its probe still queued); afterwards it is gone.
   const auto drop_spent_holds = [this](std::vector<ThreadMessage>& page) {
     std::erase_if(page, [this](const ThreadMessage& message) {
       return StrangerHeldRowProbe(message) && !StrangerHeldLineShown(store_, message);
@@ -864,9 +863,9 @@ TranscriptAttachmentView InboxController::AttachmentView(const ThreadMessage& me
   };
   bool wants_preview = false;
   if (IsAttachmentImageMime(fields->mime)) {
-    // B203: a bubble shows the picture's preview (kImagePreviewMaxSide), the picture itself only when it is no longer
-    // than that, else a placeholder of its size until the preview is made; a picture whose preview cannot be made is
-    // a file card. A tap opens the full picture either way.
+    // A bubble shows the picture's preview (kImagePreviewMaxSide), the picture itself only when it is no longer than
+    // that, else a placeholder of its size until the preview is made; a picture whose preview cannot be made is a file
+    // card. A tap opens the full picture either way.
     const std::string preview = AttachmentPosterPath(profile_data_dir_, message.thread_id, fields->content_hash);
     const bool preview_exists = AttachmentPosterExists(profile_data_dir_, message.thread_id, fields->content_hash);
     const bool preview_failed =

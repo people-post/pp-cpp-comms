@@ -16,7 +16,7 @@
 namespace pp::delivery {
 namespace {
 
-// The directory as our relays answer it (multi-relay R2; DESIGN "A name search asks the relays the user has listed"):
+// The directory as our relays answer it (a name search asks the relays the user has listed):
 // a search asks every relay of ours at once and merges, a lookup asks them in order; a relay down fails neither.
 
 mesh::DirectoryHit Entry(const std::string& account_id, const std::string& nickname) {

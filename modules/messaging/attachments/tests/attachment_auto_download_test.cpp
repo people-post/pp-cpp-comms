@@ -484,8 +484,8 @@ TEST_F(AutoDownloadByNetworkTest, AThumbnailThatCannotBeMadeIsNotTriedAgainThisS
   EXPECT_TRUE(workflow_.ChatPreviewFailed("t1", fields.content_hash)) << "its row is a file card";
 }
 
-// Kenneth 2026-11-06: a sound file's music card reads the file's own tags once, on a worker, and draws them after the
-// change notification; a lock forgets them with the view cache (they were read from plaintext).
+// A sound file's music card reads the file's own tags once, on a worker, and draws them after the change notification;
+// a lock forgets them with the view cache (they were read from plaintext).
 TEST_F(AutoDownloadByNetworkTest, ASoundFilesTagsAreReadOnceOnAWorkerAndForgottenAtALock) {
   const std::vector<uint8_t> hash(32, 7);
   const std::filesystem::path view = dir_ / "song.mp3";

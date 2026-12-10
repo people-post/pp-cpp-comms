@@ -65,7 +65,7 @@ struct MessagingContactsPorts {
   std::function<void(const std::string& thread_id)> warm_peer_for_thread;
   std::function<Roe<void>(const std::string& thread_id)> ensure_psk_generated;
   /**
-   * Add the person a pasted invite names (a locator, ACCOUNT_CARD.md). `added` once, on the calling thread: the
+   * Add the person a pasted invite names (a locator). `added` once, on the calling thread: the
    * contact's id as soon as it is stored, or why it was not. After a stored contact, `card` once the account's card
    * was asked for (its devices, its relay, the directory: seconds), with whether its keys are known now; on a worker or
    * I/O thread.
@@ -82,18 +82,17 @@ struct MessagingContactsPorts {
   std::function<Roe<std::string>(const ChatContactCardFields& card)> check_contact_card;
   /** Share a contact into a chat as a contact card. */
   std::function<ContactShareResult(const std::string& thread_id, const std::string& contact_id)> share_contact;
-  /** B236: the chat sends nothing for now (the recipient has not added us; ConversationsFacade::ChatSendHeld). */
+  /** The chat sends nothing for now (the recipient has not added us; ConversationsFacade::ChatSendHeld). */
   std::function<bool(const std::string& thread_id)> send_held;
   /** The keys a directory entry carries for its account (each kept only when it proves to be the account's). */
   std::function<void(const mesh::DirectoryHit& hit)> register_peer_keys_from_directory;
 
   std::function<bool(const Contact& contact)> is_contact_reachable;
   /**
-   * A contact whose account's card is still unknown: ask for it again (#409). `done(true)` once one is kept;
-   * on any thread.
+   * A contact whose account's card is still unknown: ask for it again. `done(true)` once one is kept; on any thread.
    */
   std::function<void(const Contact& contact, std::function<void(bool kept)> done)> refresh_contact_card;
-  /** The contact's nickname and photo again when its last directory answer is stale; background, silent (B142). */
+  /** The contact's nickname and photo again when its last directory answer is stale; background, silent. */
   std::function<void(const std::string& contact_id)> refresh_contact_profile;
   /**
    * The contact page's Refresh: its devices, then its relays, then ours, off the UI thread (ContactRefreshWorkflow).
@@ -101,7 +100,7 @@ struct MessagingContactsPorts {
    */
   std::function<bool(const std::string& contact_id, std::function<void(const ContactRefreshResult&)> done)>
       refresh_contact;
-  /** The contact page's relay line: its preferred relay and what it answered at the last refresh (multi-relay R3). */
+  /** The contact page's relay line: its preferred relay and what it answered at the last refresh. */
   std::function<ContactRelayView(const Contact& contact)> contact_relay;
   /** The groups this account is in now, each with its chat (ListLiveGroups): the Groups page. Unordered. */
   std::function<Roe<std::vector<GroupListEntry>>()> list_groups;

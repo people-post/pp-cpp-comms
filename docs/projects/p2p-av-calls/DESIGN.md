@@ -1,13 +1,11 @@
 # P2P A/V calls — design
 
-<!-- Moved from pp-dude's projects/p2p-av-calls/DESIGN.md with the comms modules (capability-repos CR030), 2026-12-06; earlier history is pp-dude's. -->
+<!-- Moved here from the app's repo with the comms modules, 2026-12-06; earlier history is there. -->
 
 **Product design + open decisions** for voice/video calls (entities, lifecycle, crypto, invite rules). Maturity tags: unmarked items ship in the first call slice; **`[later]`** next; **`[future]`** deferred.
 
 **Code map** (modules, layers, extraction target — single source): [docs/architecture/CALLS.md](../../architecture/CALLS.md).  
 **ADRs:** [DECISIONS.md](DECISIONS.md). **Dogfood board:** [CURRENT_STATE.md](CURRENT_STATE.md).
-
-Cross-project: [p2p-mesh](https://github.com/people-post/pp-dude/tree/main/projects/p2p-mesh/), [group-chat](https://github.com/people-post/pp-dude/tree/main/projects/group-chat/), [e2e-message-crypto](https://github.com/people-post/pp-dude/tree/main/projects/e2e-message-crypto/), [push-notifications](https://github.com/people-post/pp-dude/tree/main/projects/push-notifications/).
 
 ---
 
@@ -26,7 +24,7 @@ Cross-project: [p2p-mesh](https://github.com/people-post/pp-dude/tree/main/proje
 | 9 | History | System messages: Call started / ended (missed/declined later) |
 | 10 | Media key | One shared call media key; **rotate on every leave**; overlapping epochs for UX |
 | 11 | Recording | Out of v1 |
-| 12 | SFU hosts | Org `pp-node` + desktop **`media_relay`** (blind forwarder; volunteer default on) (V008 / V020 / V021 / N018) |
+| 12 | SFU hosts | Org serving node + desktop **`media_relay`** (blind forwarder; volunteer default on) (V008 / V020 / V021) |
 | 13 | Delivery | **m1** Amp LAN 1:1 voice (mobile claimed); **a4** group via blind SFU (V020/V021) — no full-mesh; rewrite debt [rd](PHASES.md#rd--amp-call-media-rewrite-debt-v038) |
 | 14 | Persistence | `call_*` in **profile.db**; keys vault-backed (V011) |
 | 15 | Signaling carrier | Direct E2E `ChatPayload` system controls (V012) |
@@ -37,9 +35,9 @@ Cross-project: [p2p-mesh](https://github.com/people-post/pp-dude/tree/main/proje
 | 20 | Call media shape | Always Opus + H264 video_lo on Amp (V019/V034); Voice/Video = entry UX only; audio mandatory / video best-effort |
 | 21 | Topology | N=2 Amp direct → punch → **circuit** (V038); N≥3 SoftMigrate `media_relay` (V021); no SoftMigrate-for-NAT |
 | 22 | Relay privacy | Relay never holds call media keys / never decodes payloads (V021) |
-| 23 | Relay bandwidth / bills | **A↑/A↓**, **B↑/B↓**, **C↑/C↓**; quote + ceiling; initiator pays (V022 / N019) |
-| 24 | Hop pick | Closed set contacts∪seed short-term; risk-aware score; pricing regulates later (V023 / N020) |
-| 25 | Adaptive media | **Same policy** for 1:1 Amp and SFU (audio ≫ lo ≫ hi; producer first); backends differ (V024 / N021) |
+| 23 | Relay bandwidth / bills | **A↑/A↓**, **B↑/B↓**, **C↑/C↓**; quote + ceiling; initiator pays (V022) |
+| 24 | Hop pick | Closed set contacts∪seed short-term; risk-aware score; pricing regulates later (V023) |
+| 25 | Adaptive media | **Same policy** for 1:1 Amp and SFU (audio ≫ lo ≫ hi; producer first); backends differ (V024) |
 
 Detail and rationale: [DECISIONS.md](DECISIONS.md). Do not duplicate the code-module diagram here — see [CALLS.md](../../architecture/CALLS.md).
 
@@ -130,7 +128,7 @@ Schema details land with a1 (migrations + store API).
 
 4. Media
    N=2: direct Amp call-media when dialable; else punch → circuit (V038) — never SoftMigrate for NAT
-   N≥3: SoftMigrate to media_relay (contact-first, then seed — V023/N020)
+   N≥3: SoftMigrate to media_relay (contact-first, then seed — V023)
    Encrypt media under shared call media key (app AEAD; V004)
 
 5. Mid-call
@@ -193,7 +191,7 @@ Invitees who are not in the origin group still use **direct** E2E only.
 
 | | 1:1 Amp call-media | SFU / group |
 |--|--------------------|-------------|
-| Backend | `/pp/realtime/1.0.0` (direct / circuit) | N021 `media_relay` channels |
+| Backend | `/pp/realtime/1.0.0` (direct / circuit) | `media_relay` channels |
 | Producer | audio; then lo/hi by uplink | same |
 | Receiver demand | health / focus | subscribe `(stream_id, channel_id)` |
 | Path QoS | local rate + playout; drop stale video; audio within a delay budget, before video ([V065](DECISIONS.md#v065--call-audio-keeps-a-delay-budget-audio-before-video)) | relay `LatestLossy` (stale-dropped, shed first); audio `Forward`, never resent |
@@ -204,25 +202,25 @@ Invitees who are not in the origin group still use **direct** E2E only.
 | **Receiver** | Demand lo vs hi (focus hi in group if downlink allows) |
 | **Path** | Last resort shed; never skip-to-latest on audio |
 
-Priority: **audio ≫ video_lo ≫ video_hi**. No new codecs in a4. Relay framing details: N021 (SFU path only).
+Priority: **audio ≫ video_lo ≫ video_hi**. No new codecs in a4. Relay framing applies to the SFU path only.
 
 ### SFU and mesh
 
-Consumes p2p-mesh **n4-media** (N017–N021):
+Consumes the mesh's **n4-media**:
 
 | Capability | Call use |
 |------------|----------|
-| `media_relay` | Generic multiplexed forwarder — framing/QoS (N021); ↑/↓ budgets (N019); call maps A/V (V024) |
+| `media_relay` | Generic multiplexed forwarder — framing/QoS; ↑/↓ budgets (V022); call maps A/V (V024) |
 | Circuit relay | Help dial peers / SFU hops when NATed (N=2 call-media carrier — V038; also SoftMigrate hop reach) |
-| Contact-first (N014) | Intent: prefer friends; **media algorithm = N020 / V023** |
+| Contact-first | Intent: prefer friends; **media algorithm = V023** |
 
 **Blindness:** Relay never holds call media keys and never decodes payloads. Clear metadata is **QoS/routing only** (`channel_type` ≠ codec). Clients AEAD payloads under the shared call key (V004/V021).
 
-**Bandwidth + payer (V022 / N019):** **A↑/A↓**, **B↑/B↓**, **C↑/C↓**. Camera / publish layers from **A↑**. Quote + ceiling; initiator pays; volunteer rate 0.
+**Bandwidth + payer (V022):** **A↑/A↓**, **B↑/B↓**, **C↑/C↓**. Camera / publish layers from **A↑**. Quote + ceiling; initiator pays; volunteer rate 0.
 
-**Hop pick (V023 / N020):** Short-term **contacts ∪ org seed** only. Filter → score → quote. Pricing regulates later.
+**Hop pick (V023):** Short-term **contacts ∪ org seed** only. Filter → score → quote. Pricing regulates later.
 
-**Mobile Client** default: does not host. **Call-scoped listen on Wi‑Fi** (N025 / V027): during a foreground call, mobile may listen ephemerally and optionally act as an **in-call** hop — contacts-only, not a full Node. **Always-on hosts:** org `pp-node` + desktop Node (`media_relay` **default on**, volunteer).
+**Mobile Client** default: does not host. **Call-scoped listen on Wi‑Fi** (V027): during a foreground call, mobile may listen ephemerally and optionally act as an **in-call** hop — contacts-only, not a full Node. **Always-on hosts:** org serving node + desktop Node (`media_relay` **default on**, volunteer).
 
 ### Defaults
 
@@ -260,16 +258,16 @@ Threat note: a leaver who retained the old key can decrypt grace-window packets;
 
 ## Push: `call_wake`
 
-Extends [push-notifications](https://github.com/people-post/pp-dude/tree/main/projects/push-notifications/) (P001 opaque wakes).
+Extends the push design's opaque wakes.
 
 | Field | Rule |
 |-------|------|
 | `type` | `call_wake` (distinct from `inbox_wake`) |
 | Content | **No** names, `call_id`, or media in the push body |
-| Client | On wake → sync/fetch pending call invites → show incoming-call UI (or generic “Incoming call” if vault locked — align with P003) |
+| Client | On wake → sync/fetch pending call invites → show incoming-call UI (or generic “Incoming call” if vault locked) |
 | Alerts off | Same as inbox: unregister / no banner; user may miss rings (document) |
 
-Desktop dead-process: no remote wake (P004) — documented limitation.
+Desktop dead-process: no remote wake — documented limitation.
 
 CallKit / ConnectionService full OS integration: `[later]` / platform follow-up; v1 may use high-priority local notification → tap → in-app ring.
 
@@ -322,33 +320,31 @@ Not protected in v1: call metadata to SFU (participant count, timing), classical
 
 ---
 
-## Relation to p2p-mesh delivery
+## Relation to mesh delivery
 
 Honest mobile / group video needs mesh progress roughly:
 
-`n1` (done) → `np` (`pp-node`) → `nr` / `nu` → `n3` circuit → **n4-media true SFU** (seed + desktop checkboxes, volunteer) → a4
+`n1` (done) → `np` (serving node) → `nr` / `nu` → `n3` circuit → **n4-media true SFU** (seed + desktop checkboxes, volunteer) → a4
 
 **Delivery (V010 / V016 / V020):** **a1–a3** done on LAN (voice + 1:1 video; Win/macOS/Android matrix incl. **Win↔Mac**). **a4 requires true SFU** (no full-mesh). NAT’d mobile green path after seed + desktop SFU dogfood. **iOS** wiring in a3 (device dogfood optional).
 
 ### Mesh alignment (a0) — locked guidance
 
-**SFU choice priority:** Locked **V023 / N020** — short-term **contacts ∪ org seed**; score affinity + quality + capacity; no open public; pricing regulates mid/long term.
+**SFU choice priority:** Locked **V023** — short-term **contacts ∪ org seed**; score affinity + quality + capacity; no open public; pricing regulates mid/long term.
 
 **SFU host profile (ops + desktop):**
 
 | Setting | v1 call expectation |
 |---------|---------------------|
-| Org `pp-node` | Always Node; **`media_relay` on**, pricing `volunteer` |
+| Org serving node | Always Node; **`media_relay` on**, pricing `volunteer` |
 | Desktop Node | **`media_relay` default on** (volunteer); user may turn off |
 | `capabilities.circuit_relay` | **on** (help Clients dial SFU) |
-| `pricing.*` | Schema ready; volunteer-only until paid ships (N017) |
-| Blindness | No call keys; opaque payload; QoS via clear framing only (N021 / V024) |
-| Bandwidth | **↑/↓** per-user + session + node; quote/ceiling before attach (V022 / N019) |
-| Framing | `stream_id \| channel_id \| channel_type \| seq \| mark` (N021) |
-| Listen | Seed: public multiaddr (e.g. tcp/443) — fail loud if busy (N016) |
+| `pricing.*` | Schema ready; volunteer-only until paid ships |
+| Blindness | No call keys; opaque payload; QoS via clear framing only (V024) |
+| Bandwidth | **↑/↓** per-user + session + node; quote/ceiling before attach (V022) |
+| Framing | `stream_id \| channel_id \| channel_type \| seq \| mark` |
+| Listen | Seed: public multiaddr (e.g. tcp/443) — fail loud if busy |
 | Scale-out | More SFU seeds post-release (V008); `bootstrap_peers` / config |
-
-Exact capability JSON keys in [p2p-mesh DESIGN § Configuration](https://github.com/people-post/pp-dude/blob/main/projects/p2p-mesh/DESIGN.md#configuration); media relay behavior in [§ Services — Media relay](https://github.com/people-post/pp-dude/blob/main/projects/p2p-mesh/DESIGN.md#media-relay).
 
 **LAN dogfood (m1 Amp voice):** Two devices with Amp dialability (LAN mDNS and/or invite `listen_multiaddrs`). Group (a4) uses SoftMigrate → `media_relay` — not LAN full-mesh. Historical a2/a3 ICE LAN video is not the product path after m2.
 

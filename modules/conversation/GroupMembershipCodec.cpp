@@ -65,13 +65,13 @@ Roe<std::string> GroupMembershipCodec::EncodeInvite(const GroupInvitePayload& pa
     json.set("expires_at", *payload.expires_at);
   }
   if (!payload.owner_identity.empty() && payload.owner_identity != payload.inviter_identity) {
-    json.set("owner_identity", payload.owner_identity); // G019, additive
+    json.set("owner_identity", payload.owner_identity); // additive
   }
   if (payload.member_count > 0) {
-    json.setJsonUInt("member_count", payload.member_count); // G019 3: the count, never the members
+    json.setJsonUInt("member_count", payload.member_count); // the count, never the members
   }
   if (!payload.context.empty()) {
-    json.set("context", payload.context); // G022, additive
+    json.set("context", payload.context); // additive
   }
   if (!payload.call_id.empty()) {
     json.set("call_id", payload.call_id);
@@ -214,10 +214,10 @@ Roe<std::string> GroupMembershipCodec::EncodeMemberJoined(const MemberJoinedPayl
     json.set("context", payload.context);
   }
   if (!payload.added_by.empty()) {
-    json.set("added_by", payload.added_by); // G019 5, additive
+    json.set("added_by", payload.added_by); // additive
   }
   if (payload.by_link) {
-    json.set("by_link", true); // G021: "Carol joined by Alice's link", additive
+    json.set("by_link", true); // "Carol joined by Alice's link", additive
   }
   if (!payload.invite_nonce.empty()) {
     json.set("invite_nonce", payload.invite_nonce);

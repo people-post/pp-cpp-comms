@@ -10,8 +10,8 @@
 namespace pp::delivery {
 namespace {
 
-// The per-relay health memory of sending in list order (multi-relay R2): a relay that failed lately goes after the
-// healthy ones, for a bounded time; the list's order holds within each group.
+// The per-relay health memory of sending in list order: a relay that failed lately goes after the healthy ones, for a
+// bounded time; the list's order holds within each group.
 
 using Origins = std::vector<std::string>;
 

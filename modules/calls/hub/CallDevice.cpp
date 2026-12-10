@@ -184,7 +184,7 @@ CallSessionWorkflow::WirePorts CallDevice::MakeWorkflowWirePorts() {
                               SummaryWrite write) {
     return control_.SendSummary(thread_id, summary, local_only, write);
   };
-  // The conversation resolves where the call lands (CR029 move 5): the group's thread, else the DM with the inviter.
+  // The conversation resolves where the call lands: the group's thread, else the DM with the inviter.
   ports.resolve_call_thread = [this](const std::string& inviter,
                                      const std::optional<std::string>& group_id) -> std::optional<std::string> {
     if (!conversation_) {
@@ -365,7 +365,7 @@ void CallDevice::OnDirectMediaFailed(const std::string& call_id, const LiveCallF
   const bool group =
       session && session->has_value() && CallSessionLogic::IsGroupCall(**session, offered ? offered->size() : 0);
   if (group) {
-    // #380: the owner's relay can still bring this member in; the attach wait runs out to MediaUnavailable.
+    // The owner's relay can still bring this member in; the attach wait runs out to MediaUnavailable.
     log().info << "1:1 leg failed in a group call: wait for its relay call_id=" << call_id;
     if (CallMedia* call_media = call_media_.Find(call_id)) {
       call_media->ExpectHopAttach();
@@ -494,8 +494,8 @@ void CallDevice::SetMediaRelayDeps(MediaRelayDeps deps) {
   call_media_.ForEachHopPath([](CallHopPath& hop) { hop.OnRelayDepsChanged(); });
 }
 
-// Port setters swap a snapshot; the workflow / topology host ports (bound once in the ctor) read the
-// current snapshot per call — never rebuilt under a running caller (thread-ownership t2a).
+// Port setters swap a snapshot; the workflow / topology host ports (bound once in the ctor) read the current snapshot
+// per call — never rebuilt under a running caller.
 
 CallHopArmingPorts CallDevice::MakeHopArmingPorts() {
   CallHopArmingPorts ports;
@@ -655,7 +655,7 @@ LiveInboundPorts CallDevice::MakeDoorwayPorts() {
     return session && session->has_value() && (*session)->state != CallSessionState::Ended;
   };
   ports.frame_context = [](const std::string& call_id) { return CallMediaPairContext(call_id); };
-  // Privacy T1: a relay-only pair's answer takes the peer's set relay-only, whatever reach the offerer dialed with.
+  // Privacy: a relay-only pair's answer takes the peer's set relay-only, whatever reach the offerer dialed with.
   ports.relay_only = [this](const std::string& call_id) { return live_policy_.PathPolicy(call_id).relay_only; };
   ports.load_key = [this](const std::string& call_id, const uint32_t epoch) -> std::optional<ByteVector> {
     if (auto key = media_keys_.LoadEpochKey(call_id, epoch); key && key->has_value()) {
@@ -918,7 +918,7 @@ CallRecovery CallDevice::Recovery() const {
 }
 
 void CallDevice::DropFollowUps() {
-  // Hub teardown, before the store and delivery go: queued follow-ups (a roster fan-out) must not run (PR #216).
+  // Hub teardown, before the store and delivery go: queued follow-ups (a roster fan-out) must not run.
   workflow_.DropFollowUps();
 }
 

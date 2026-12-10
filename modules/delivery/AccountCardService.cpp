@@ -71,7 +71,7 @@ AccountCardReply AccountCardService::Answer(const AccountCardRequest& request, c
   context.audience_everyone = audience_everyone_;
   AccountCardReply reply = AnswerCardRequest(request, remote_peer_id, context);
   if (update_needed) {
-    // A request this app cannot read (SIGNED_FORMATS § 2.7): told so, not answered as a stranger's.
+    // A request this app cannot read: told so, not answered as a stranger's.
     reply = AccountCardReply{.error = kAccountCardUpdateNeeded};
   }
   log().info << "card asked by " << remote_peer_id << ": "

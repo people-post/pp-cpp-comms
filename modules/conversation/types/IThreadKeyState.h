@@ -20,12 +20,11 @@ struct ThreadChatTarget {
 };
 
 /**
- * A thread's key state (CR029 move 3, step 3c): the pairwise session it is under, and its session epoch moved with
- * the key — a rotate or an imported bundle cancels the old epoch's unsent rows and adopts the new epoch (E020, D068),
- * Start new secure chat bumps the epoch alone (D014). What a send needs of it, its numbering, is delivery's
- * IChatTargets, which this extends. PskSessionCoordinator and PublicPskLockCoordinator work on it; the sync port
- * (IThreadSync) extends it, and the app's thread store fills it (CR024), a direct thread and its account-level session
- * being one `chat_targets` row.
+ * A thread's key state: the pairwise session it is under, and its session epoch moved with the key — a rotate or an
+ * imported bundle cancels the old epoch's unsent rows and adopts the new epoch; Start new secure chat bumps the epoch
+ * alone. What a send needs of it, its numbering, is delivery's IChatTargets, which this extends. PskSessionCoordinator
+ * and PublicPskLockCoordinator work on it; the sync port (IThreadSync) extends it, and the app's thread store fills it,
+ * a direct thread and its account-level session being one `chat_targets` row.
  */
 class IThreadKeyState : public IChatTargets {
 public:

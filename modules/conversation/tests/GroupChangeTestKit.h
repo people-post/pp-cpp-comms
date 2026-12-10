@@ -1,6 +1,6 @@
 #pragma once
 
-// People who sign a group's roster (G018): each an account (its key signs the owner's statement and its own card)
+// People who sign a group's roster: each an account (its key signs the owner's statement and its own card)
 // with named devices (their keys sign changes), and a book of the cards a device holds.
 
 #include "conversation/GroupChange.h"
@@ -77,7 +77,7 @@ public:
     return Signed(std::move(c), device);
   }
 
-  /** G021: this account's add of `member`, who joined by the link `link_id`. */
+  /** This account's add of `member`, who joined by the link `link_id`. */
   GroupChange AddByLink(const std::string& member, const std::string& link_id, const std::string& device = "1") const {
     GroupChange c = Draft(GroupChangeKind::Add, device);
     c.member = member;

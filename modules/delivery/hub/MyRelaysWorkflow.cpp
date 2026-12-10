@@ -134,7 +134,7 @@ Roe<void> MyRelaysWorkflow::Add(const std::string& typed, const bool developer_b
     return Error(OriginProblemCode(parsed.problem));
   }
   if (parsed.relay_id.empty() && !developer_build) {
-    return Error(kLinkHasNoId); // MR008: only its address names the relay id it must prove
+    return Error(kLinkHasNoId); // only its address names the relay id it must prove
   }
   if (!IsPublicRelayOrigin(parsed.base_url, developer_build)) {
     return Error(kLocal); // before it is asked: the probe would reach into this device's network
@@ -157,7 +157,7 @@ Roe<void> MyRelaysWorkflow::Add(const std::string& typed, const bool developer_b
   auto committed = next ? Commit(*next, false) : Roe<void>(next.error());
   if (!committed) {
     if (pinned_now && ports_.drop_pin) {
-      ports_.drop_pin(parsed.base_url); // not ours after all: a relay not ours is never pinned (MR007)
+      ports_.drop_pin(parsed.base_url); // not ours after all: a relay not ours is never pinned
     }
     return committed;
   }

@@ -1,6 +1,6 @@
-// G019 / G020 (o4): members invite per the preset and their device signs the add; the inviter's checks of an accept;
-// a re-admit of someone removed (only the owner or an admin); a member's rename; the join bundle's changes; and the
-// bulk remedies' targets ("Remove everyone {name} added", "Re-invite everyone {name} removed").
+// Members invite per the preset and their device signs the add; the inviter's checks of an accept; a re-admit of
+// someone removed (only the owner or an admin); a member's rename; the join bundle's changes; and the bulk remedies'
+// targets ("Remove everyone {name} added", "Re-invite everyone {name} removed").
 #include "conversation/GroupMembershipApply.h"
 #include "conversation/GroupMembershipCodec.h"
 #include "conversation/GroupRosterSync.h"
@@ -125,7 +125,7 @@ protected:
   std::unique_ptr<InMemoryGroupRosterStore> roster_;
 };
 
-// ---- Who may invite (G017, G019 1) ----
+// ---- Who may invite ----
 
 TEST_F(GroupMemberInvitesTest, AnOpenGroupsMemberSignsTheAddAndItCountsWithWhoBroughtThem) {
   Seed(Statement());
@@ -140,7 +140,7 @@ TEST_F(GroupMemberInvitesTest, AnOpenGroupsMemberSignsTheAddAndItCountsWithWhoBr
   const grs::ChangeReceived received = Receive(*add);
   EXPECT_EQ(received.held, grs::ChangeHeld::Proved);
   EXPECT_TRUE(IsMember(erin.Id()));
-  EXPECT_EQ(AddedBy(erin.Id()), carol.Id()) << "the member list shows who added them (G019 5)";
+  EXPECT_EQ(AddedBy(erin.Id()), carol.Id()) << "the member list shows who added them";
   EXPECT_EQ(received.applied.joined, std::vector<std::string>{erin.Id()});
 }
 
@@ -155,7 +155,7 @@ TEST_F(GroupMemberInvitesTest, AManagedGroupsMemberMayNotInviteButAnAdminMay) {
   Receive(*by_admin);
   EXPECT_TRUE(IsMember(erin.Id()));
 
-  // A member's add made anyway (a modified client) does not count here (G017 4, R3).
+  // A member's add made anyway (a modified client) does not count here (R3).
   Receive(carol.Add(frank.Id(), "invite-2"));
   EXPECT_FALSE(IsMember(frank.Id()));
 }
@@ -168,7 +168,7 @@ TEST_F(GroupMemberInvitesTest, NoAddForSomeoneAlreadyInOrForOurselves) {
   EXPECT_FALSE(DraftAddBy(carol, carol.Id()));
 }
 
-// ---- The inviter's checks of an accept (G019 2, G014) ----
+// ---- The inviter's checks of an accept ----
 
 TEST_F(GroupMemberInvitesTest, AnAcceptOfAMembersInviteIsTheMembersToSign) {
   Seed(Statement());
@@ -229,7 +229,7 @@ TEST_F(GroupMemberInvitesTest, TheOwnersOwnAcceptAddsAtOnceAndSaysWhoAdded) {
   EXPECT_EQ(*again, InviteAccepted::Already);
 }
 
-// ---- Re-admit (G020 5, R2) ----
+// ---- Re-admit (R2) ----
 
 TEST_F(GroupMemberInvitesTest, AnAdminReadmitsSomeoneRemovedAndAMemberMayNot) {
   Seed(Statement());
@@ -269,7 +269,7 @@ TEST_F(GroupMemberInvitesTest, AReadmitNamesTheStatementsRemovalOnceItIsFolded) 
   EXPECT_TRUE(IsMember(dave.Id()));
 }
 
-// ---- A member's rename (G017) ----
+// ---- A member's rename ----
 
 TEST_F(GroupMemberInvitesTest, AnOpenGroupsMemberRenamesWithTheNextTitleVersion) {
   Seed(Statement());
@@ -299,7 +299,7 @@ TEST_F(GroupMemberInvitesTest, AManagedGroupsMemberMayNotRename) {
   EXPECT_EQ(roster_->LoadMetadata(kGroupId).value().value().title, "Hikers");
 }
 
-// ---- The join bundle (G018 item 6, G019 2) ----
+// ---- The join bundle ----
 
 TEST_F(GroupMemberInvitesTest, TheBundleCarriesTheAddFirstAndEachCardOnce) {
   Seed(Statement());
@@ -365,7 +365,7 @@ TEST_F(GroupMemberInvitesTest, TheNewcomerChecksTheBundleItselfAndTrustsNoOne) {
   EXPECT_EQ(newcomer.FindMember(kGroupId, erin.Id()).value()->added_by, carol.Id());
 }
 
-// ---- The bulk remedies (G020 6) ----
+// ---- The bulk remedies ----
 
 TEST_F(GroupMemberInvitesTest, RemoveEveryoneAMemberAddedTargetsWhomTheRoleMayRemove) {
   Seed(Statement());
@@ -419,7 +419,7 @@ TEST_F(GroupMemberInvitesTest, ReinviteEveryoneAnAdminRemovedFindsThoseStillOut)
   EXPECT_EQ(found, expected) << "Erin was the owner's removal";
 }
 
-// ---- Wire (G019 3) ----
+// ---- Wire ----
 
 TEST(GroupInviteWireTest, TheInviteCarriesTheCountAndTheOwnerNeverTheMembers) {
   GroupInvitePayload invite;
@@ -432,7 +432,7 @@ TEST(GroupInviteWireTest, TheInviteCarriesTheCountAndTheOwnerNeverTheMembers) {
   invite.owner_identity = "account:alice";
   invite.member_count = 4;
   const std::string detail = GroupMembershipCodec::EncodeInvite(invite).value();
-  EXPECT_EQ(detail.find("members\""), std::string::npos) << "no member list before a join (G019 3)";
+  EXPECT_EQ(detail.find("members\""), std::string::npos) << "no member list before a join";
   auto decoded = GroupMembershipCodec::DecodeInvite(detail);
   ASSERT_TRUE(decoded);
   EXPECT_EQ(decoded->member_count, 4u);

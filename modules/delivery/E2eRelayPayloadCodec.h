@@ -32,7 +32,7 @@ struct E2eEncryptResult {
   std::optional<std::string> key_init_b64;
 };
 
-/** E2E ciphertext in body.e2e.payload_b64 (D090) — base/messaging wire codec. */
+/** E2E ciphertext in body.e2e.payload_b64 — base/messaging wire codec. */
 class E2eRelayPayloadCodec {
 public:
   static CryptoChannel ChannelFromThread(ThreadChannel channel);
@@ -58,7 +58,7 @@ public:
                                             const PeerSessionKey& target_key, IPeerSessionStore& psk_store,
                                             const std::optional<ByteVector>& local_kem_private_key = std::nullopt,
                                             AutoKeyRead* read = nullptr);
-  /** The same, up to the AEAD plaintext (a group copy wraps its ChatPayload, G018 item 7). */
+  /** The same, up to the AEAD plaintext (a group copy wraps its ChatPayload). */
   static Roe<std::vector<uint8_t>> DecryptEnvelopePlaintext(
       const RelayEnvelope& envelope, const std::string& local_contact_id, const PeerSessionKey& target_key,
       IPeerSessionStore& psk_store, const std::optional<ByteVector>& local_kem_private_key = std::nullopt,

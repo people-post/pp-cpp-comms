@@ -28,7 +28,7 @@ struct ChatSyncResult {
   bool empty_gap_closed = false;
 };
 
-/** D058 unified E2E backfill — peer-direct (D060) then relay (D027). */
+/** Unified E2E backfill — peer-direct, then relay. */
 class ChatSyncWorkflow {
 public:
   ChatSyncWorkflow(IThreadStore& store, IdentityStore& identity, std::shared_ptr<IRelayClient> relay,
@@ -43,21 +43,21 @@ public:
   Roe<ChatSyncResult> RepairGap(const std::string& thread_id, uint64_t gap_min, uint64_t gap_max);
   void RepairGapAsync(const std::string& thread_id, uint64_t gap_min, uint64_t gap_max,
                       std::function<void(Roe<ChatSyncResult>)> on_done);
-  /** D059 — tail + known gap repair + one older-history page when applicable. */
+  /** Tail + known gap repair + one older-history page when applicable. */
   Roe<ChatSyncResult> UserInitiatedSync(const std::string& thread_id);
   void UserInitiatedSyncAsync(const std::string& thread_id, std::function<void(Roe<ChatSyncResult>)> on_done);
-  /** D059 — gap banner: repair known gap range only (not unsent outbox). */
+  /** Gap banner: repair known gap range only (not unsent outbox). */
   Roe<ChatSyncResult> RetryGapSync(const std::string& thread_id);
   void RetryGapSyncAsync(const std::string& thread_id, std::function<void(Roe<ChatSyncResult>)> on_done);
-  /** D052 — scroll-triggered older history page. */
+  /** Scroll-triggered older history page. */
   Roe<ChatSyncResult> ScrollBackfill(const std::string& thread_id);
   void ScrollBackfillAsync(const std::string& thread_id, std::function<void(Roe<ChatSyncResult>)> on_done);
 
   void SetOnMessagesChanged(std::function<void()> callback);
   void SetAttachmentDownloads(AttachmentFetchWorkflow* downloads);
   /**
-   * Where stream history is asked from now on (multi-relay MR006: the relay that holds it; it follows My relays). A
-   * sync in flight finishes on the relay it started with. Any thread.
+   * Where stream history is asked from now on (the relay that holds it; it follows My relays). A sync in flight
+   * finishes on the relay it started with. Any thread.
    */
   void SetHistoryRelay(std::shared_ptr<IRelayClient> relay);
   /** Clear Amp history client before MeshHost/Amp teardown (non-owning). */

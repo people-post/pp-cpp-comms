@@ -1,7 +1,8 @@
 // live-sessions S4: calls' answers to live's policy port (CallLivePolicy, ILivePolicy) are today's decisions, each the
-// value calls' paths read before the port: the pair policy (K013, privacy T1, through the stack's source), V050's
-// moves, the device's hop ranking (V054), the quote's payment gate (pricing), the guest reattach's pace and V067's
-// liveness windows, and how long a joiner waits for the hop's attach. A change of any is a decision first, then here.
+// value calls' paths read before the port: the pair policy (K013, the privacy audience, through the stack's source),
+// V050's moves, the device's hop ranking (V054), the quote's payment gate (pricing), the guest reattach's pace and
+// V067's liveness windows, and how long a joiner waits for the hop's attach. A change of any is a decision first, then
+// here.
 #include "calls/hub/CallLivePolicy.h"
 #include "live/hub/LivePairPath.h"
 
@@ -46,7 +47,7 @@ TEST(CallLivePolicyTest, ThePairPolicyIsTheStacksForTheCall) {
   // relayed standby).
   ExpectSamePathPolicy(policy.PathPolicy("call:1"), LivePathPolicy{});
 
-  // K013 / K015 from the two mobility classes, and T1's relay-only narrowing, as the stack's source decides them.
+  // K013 / K015 from the two mobility classes, and privacy's relay-only narrowing, as the stack's source decides them.
   std::vector<std::string> asked;
   policy.SetPathPolicySource([&asked](const LiveSessionId& call_id) {
     asked.push_back(call_id);
@@ -228,8 +229,8 @@ TEST(CallPathPolicyTest, PairTable) {
   EXPECT_TRUE(us.want_relay_standby);
 }
 
-// #577 (K015): a pair whose relay is the anchor builds the circuit beside the direct dial; a pair
-// that keeps a direct path dials first and builds the circuit only after the dial's budget.
+// K015: a pair whose relay is the anchor builds the circuit beside the direct dial; a pair that keeps a direct path
+// dials first and builds the circuit only after the dial's budget.
 TEST(CallPathPolicyTest, OnlyAnAnchorPairRacesTheCircuitAtStart) {
   const MobilityClass all[] = {MobilityClass::Unknown, MobilityClass::Stationary, MobilityClass::Mobile};
   for (auto a : all) {

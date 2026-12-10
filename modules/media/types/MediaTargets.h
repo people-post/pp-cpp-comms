@@ -14,8 +14,8 @@ struct MediaTargets {
   static constexpr int64_t kDefaultAudioBps = 24'000;
 
   /**
-   * False: no video goes out while the path cannot carry it. The camera, its preview and the user's switch stay as
-   * they are (the policy never turns the camera off, #474); video resumes with a keyframe once this is true again.
+   * False: no video goes out while the path cannot carry it. The camera, its preview and the user's switch stay as they
+   * are (the policy never turns the camera off); video resumes with a keyframe once this is true again.
    */
   bool send_video = true;
   /** Opus target; 0 keeps kDefaultAudioBps. */

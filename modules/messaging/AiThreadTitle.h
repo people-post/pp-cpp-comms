@@ -14,7 +14,7 @@ namespace pp::messaging {
  */
 
 inline constexpr size_t kAiThreadTitleMaxChars = 24;
-/** The link handshake's text forms (`pp-browser-link-offer:` / `-reply:`, LINK_DEVICE.md): never a title. */
+/** The link handshake's text forms (`pp-browser-link-offer:` / `-reply:`): never a title. */
 inline constexpr std::string_view kDeviceLinkPrefix = "pp-browser-link-";
 
 namespace ai_title_detail {

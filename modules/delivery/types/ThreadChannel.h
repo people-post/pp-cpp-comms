@@ -5,7 +5,7 @@
 
 namespace pp::delivery {
 
-/** Direct P2P tier (D089). None for AI / non-E2E threads. */
+/** Direct P2P tier. None for AI / non-E2E threads. */
 enum class ThreadChannel { None, E2e, E2ePublic };
 
 inline bool ThreadChannelIsE2e(const ThreadChannel channel) {

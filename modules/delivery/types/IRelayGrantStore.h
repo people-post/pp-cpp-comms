@@ -13,9 +13,9 @@
 namespace pp::delivery {
 
 /**
- * The relay grants of this account (multi-relay MR005): the ones others gave us, attached to our sends into their
- * inboxes, and when we gave each of ours, to renew it in time. Any thread. The app's storage keeps them in
- * profile.db (CR024); tests use an in-memory one.
+ * The relay grants of this account: the ones others gave us, attached to our sends into their inboxes, and when we gave
+ * each of ours, to renew it in time. Any thread. The app's storage keeps them in profile.db; tests use an in-memory
+ * one.
  */
 class IRelayGrantStore {
 public:

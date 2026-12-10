@@ -227,7 +227,7 @@ TEST_F(AttachmentCacheAtRestTest, LargeImageThumbnailIsMadeFromBytesInMemoryAndO
   EXPECT_EQ(*thumb, AttachmentPosterPath(profile_dir_, thread_id_, *hash));
   EXPECT_TRUE(AttachmentPosterExists(profile_dir_, thread_id_, *hash));
   EXPECT_TRUE(same_bytes) << "the hook gets the decrypted picture itself";
-  EXPECT_EQ(seen_dimension, kImagePreviewMaxSide); // the chat bubble's preview size (B203)
+  EXPECT_EQ(seen_dimension, kImagePreviewMaxSide); // the chat bubble's preview size
   EXPECT_TRUE(files_while_running.empty()) << "nothing was written for the hook";
   EXPECT_TRUE(AttachmentLocalPath(profile_dir_, thread_id_, *hash, "image/png", "pic.png").empty())
       << "no plaintext view is left behind";
@@ -276,9 +276,9 @@ TEST_F(AttachmentCacheAtRestTest, ExtensionIgnoresPeerSuppliedFilename) {
   EXPECT_EQ(AttachmentExtensionFromMime("application/octet-stream", "x.exe"), "");
 }
 
-// Review (#238): mimes outside the fixed map (docx / zip / audio …) open through the OS after the
-// confirm dialog, which dispatches on the extension — so an inert filename extension is kept,
-// lower-cased; an executable or script one never is, and image / video mimes never take one.
+// Mimes outside the fixed map (docx / zip / audio …) open through the OS after the confirm dialog, which dispatches on
+// the extension — so an inert filename extension is kept, lower-cased; an executable or script one never is, and image
+// / video mimes never take one.
 TEST_F(AttachmentCacheAtRestTest, ExtensionKeepsInertFilenameExtensionForConfirmedOpens) {
   EXPECT_EQ(AttachmentExtensionFromMime("application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                                         "Report.DOCX"),
@@ -302,9 +302,8 @@ std::vector<uint8_t> PendingHash(const uint8_t seed) {
 }
 } // namespace
 
-// Review (#238): pushes with no matching message yet (orphans) are bounded — 64 per thread — but
-// blobs the thread's messages name are real attachments (maybe left unopened because auto-download
-// deferred them) and neither count nor get refused.
+// Pushes with no matching message yet (orphans) are bounded — 64 per thread — but blobs the thread's messages name are
+// real attachments (maybe left unopened because auto-download deferred them) and neither count nor get refused.
 TEST_F(AttachmentCacheAtRestTest, PendingCapBoundsOrphansOnly) {
   const std::vector<uint8_t> blob{1, 2, 3};
   for (int i = 0; i < 64; ++i) {

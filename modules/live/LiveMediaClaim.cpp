@@ -68,8 +68,8 @@ void LiveMediaClaim::Release(const std::string& session_id) {
     }
     // Epoch stays put — NoteStart/Acquire bump to invalidate in-flight Stop.
     log().info << "Release call_id=" << target << " epoch=" << epoch_at_post << " bound_now=" << bound_session_id_;
-    // B24: a stale Leave/Ended for an *older* call (relay inbox replays them on every poll)
-    // must not stop the engine that a live, different call is holding.
+    // A stale Leave/Ended for an *older* call (relay inbox replays them on every poll) must not stop the engine that a
+    // live, different call is holding.
     if (!bound_session_id_.empty() && bound_session_id_ != target && attach_session_id_ != target) {
       log().info << "Release ignored: seat held by another call bound=" << bound_session_id_ << " release=" << target;
       return;

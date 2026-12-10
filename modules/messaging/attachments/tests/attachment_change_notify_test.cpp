@@ -1,6 +1,6 @@
-// B248: every change notification redraws the whole loaded chat on the UI thread. A batch of downloads asked for one
-// per five percent of each and one per state change, none merged. Now at most one waits on the UI thread at a time,
-// and progress asks for one at most every 250 ms (state changes are not held back).
+// Every change notification redraws the whole loaded chat on the UI thread. A batch of downloads asked for one per five
+// percent of each and one per state change, none merged. Now at most one waits on the UI thread at a time, and progress
+// asks for one at most every 250 ms (state changes are not held back).
 #include "content/testing/InMemoryObjectIndex.h"
 #include "messaging/attachments/AttachmentFetchWorkflow.h"
 

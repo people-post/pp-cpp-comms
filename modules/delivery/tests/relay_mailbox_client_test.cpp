@@ -18,8 +18,8 @@
 namespace pp::delivery {
 namespace {
 
-// The relay's mailbox calls over any transport (node-relay NR002): each call goes as its op (pp-specs AMP.md § Frames)
-// with its signed HTTPS body, and the answer is read the same whichever binding carried it.
+// The relay's mailbox calls over any transport: each call goes as its op (pp-specs AMP.md § Frames) with its signed
+// HTTPS body, and the answer is read the same whichever binding carried it.
 
 constexpr const char kMe[] = "account:me";
 constexpr const char kBob[] = "account:bob";
@@ -132,7 +132,7 @@ TEST_F(RelayMailboxClientTest, ARefusalIsReadFromTheAnswerWhicheverBindingCarrie
   auto polled = client_.PollInbox(kMe, "");
   ASSERT_FALSE(polled);
   EXPECT_TRUE(IsRelayUserNotRegistered(polled.error()));
-  EXPECT_EQ(audience_->refused, std::vector<std::string>{"not_registered"}) << "the audience hears it (MR007)";
+  EXPECT_EQ(audience_->refused, std::vector<std::string>{"not_registered"}) << "the audience hears it";
 }
 
 } // namespace

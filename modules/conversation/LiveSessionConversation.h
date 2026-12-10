@@ -15,12 +15,12 @@
 
 namespace pp::conversation {
 
-/** A member's standing in the group's live session, by their role and the group's preset (G017). */
+/** A member's standing in the group's live session, by their role and the group's preset. */
 SessionGroupStanding GroupStandingOfMember(MemberRole role, GroupPreset preset);
 
 /**
- * Who is in `group_id` now, as this device's roster store says: none when it holds no roster for the group; nobody
- * when the owner dissolved it (G016).
+ * Who is in `group_id` now, as this device's roster store says: none when it holds no roster for the group; nobody when
+ * the owner dissolved it.
  */
 std::optional<std::set<std::string>> GroupMembersNow(const IGroupRosterStore& rosters, const std::string& group_id);
 
@@ -33,10 +33,10 @@ std::optional<SessionGroupStanding> GroupStandingOf(const IGroupRosterStore& ros
                                                     const std::string& account);
 
 /**
- * The thread a live session lands in on this device (CR029: every live session belongs to a conversation). A group's
+ * The thread a live session lands in on this device (every live session belongs to a conversation). A group's
  * (`group_id`): its thread here, where the group's messages are filed (`FindGroupThread`: the group's target first),
- * none when this device has none — never the pair's DM. Else the pair's: the DM with
- * `peer`, the private E2E one when there is one, else the public one, made when missing (titled by the contact).
+ * none when this device has none — never the pair's DM. Else the pair's: the DM with `peer`, the private E2E one when
+ * there is one, else the public one, made when missing (titled by the contact).
  * An error only when the pair's DM can be neither found nor made.
  */
 Roe<std::optional<std::string>> ResolveSessionThread(IThreadCatalog& threads, const IContactBook& contacts,

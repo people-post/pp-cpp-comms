@@ -11,11 +11,11 @@
 
 namespace pp::delivery {
 
-/** Binary ChatPayload v1 codec (D087) — text, system, and post-v4 rich types. */
+/** Binary ChatPayload v1 codec — text, system, and post-v4 rich types. */
 class ChatPayloadCodec {
 public:
   static Roe<std::vector<uint8_t>> EncodeText(const std::string& text);
-  /** Text with marked ranges (text_spans, G015); plain text when there are none. */
+  /** Text with marked ranges (text_spans); plain text when there are none. */
   static Roe<std::vector<uint8_t>> EncodeText(const std::string& text, const std::vector<TextSpan>& spans);
   static Roe<std::vector<uint8_t>> EncodeAnnotation(const ChatAnnotationFields& fields);
   static Roe<std::vector<uint8_t>> EncodeContactCard(const ChatContactCardFields& fields, const std::string& text);

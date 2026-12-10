@@ -9,11 +9,11 @@
 namespace pp::media {
 
 /**
- * What media asks of the app that hosts it (projects/capability-repos CR023 step 5: the host contract). Media reaches
- * the OS itself (SDL's devices, the platform codecs, iOS's AVAudioSession, Android SDK calls through SDL's activity)
- * but never the app's own code. Where the OS work lives in the app — Android: the activity owns AudioManager's call
- * mode, communication device and audio focus, and the battery / thermal readers — media asks through these ports, and
- * the app tells it what happened through AudioSession's Notify*Host* entry points.
+ * What media asks of the app that hosts it (the host contract). Media reaches the OS itself (SDL's devices, the
+ * platform codecs, iOS's AVAudioSession, Android SDK calls through SDL's activity) but never the app's own code. Where
+ * the OS work lives in the app — Android: the activity owns AudioManager's call mode, communication device and audio
+ * focus, and the battery / thermal readers — media asks through these ports, and the app tells it what happened through
+ * AudioSession's Notify*Host* entry points.
  *
  * Set once at startup (the app's main), before any call. An unset port answers as a host that cannot be asked yet: a
  * call to make reports "not done", a question has no answer. Platforms that ask nothing leave it empty. Ports may be

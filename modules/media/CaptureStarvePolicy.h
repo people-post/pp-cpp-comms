@@ -6,7 +6,7 @@
 namespace pp::media {
 
 /**
- * When a mic that delivers no PCM gets reopened (B56, device test 2026-09-29).
+ * When a mic that delivers no PCM gets reopened (device test 2026-09-29).
  *
  * After ~500 ms without PCM the capture loop sends silence either way. An SDL device is reopened
  * then too (a wedged Android AudioRecord never recovers by itself). Voice processing (Apple VPIO)

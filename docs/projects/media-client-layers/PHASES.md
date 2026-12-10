@@ -1,6 +1,6 @@
 # Media client layers — phases
 
-<!-- Moved from pp-dude's projects/media-client-layers/PHASES.md with the comms modules (capability-repos CR030), 2026-12-06; earlier history is pp-dude's. -->
+<!-- Moved here from the app's repo with the comms modules, 2026-12-06; earlier history is there. -->
 
 Ordering and checkboxes only. **Status:** [CURRENT_STATE.md](CURRENT_STATE.md). **Spec:** [DESIGN.md](DESIGN.md).
 
@@ -73,12 +73,12 @@ Split in three ([L010](DECISIONS.md#l010--l3-splits-spec-first-then-a-device-own
 
 - [x] `MediaRelayFrameCrypto` (`lib/mesh/l4/media_relay`): seal / open with a feature-owned AAD context; call SFU framing delegates (bytes unchanged — cross-open test)
 - [x] `BroadcastMediaFrameContext`, `BroadcastPublisherStreamId` (`lib/broadcast/BroadcastMedia.h`)
-- [x] `BroadcastViewerLadder` (`lib/messaging`): client side of B007 — admit / redirect (budget, path stamp) / refuse / no-admission-service / attach-failed; gtests
+- [x] `BroadcastViewerLadder` (`lib/messaging`): client side of the admit-or-redirect ladder — admit / redirect (budget, path stamp) / refuse / no-admission-service / attach-failed; gtests
 
 ### l4b — `feature/broadcast` viewer workflow + hub (done)
 
 - [x] `feature/broadcast` library (`pp_feature_broadcast`) + `BroadcastHub` (owns a playback engine + the viewer); own watch state, no `CallSessionStore` / `CallLifecycle`; `check_feature_includes.sh` bans calls ↔ broadcast includes
-- [x] `BroadcastViewerWorkflow` (UI thread at the time — now the media-sessions owner, thread-ownership t2b-4; `DeferredSelf` generations): reach publisher → ticket → verify / extract key → `BroadcastViewerLadder` → receive-only attach via `AttachToMediaRelayAsync` (paid quotes declined) → subscribe the publisher stream (audio) → playback-only engine session (speaker lease); re-admit on relay loss (backoff; fails after 3 consecutive); Stop detaches, stops playback, drops late completions — a late successful attach after Stop is detached
+- [x] `BroadcastViewerWorkflow` (UI thread at the time — now the media-sessions owner; `DeferredSelf` generations): reach publisher → ticket → verify / extract key → `BroadcastViewerLadder` → receive-only attach via `AttachToMediaRelayAsync` (paid quotes declined) → subscribe the publisher stream (audio) → playback-only engine session (speaker lease); re-admit on relay loss (backoff; fails after 3 consecutive); Stop detaches, stops playback, drops late completions — a late successful attach after Stop is detached
 - [x] Relay transport-loss **observers** (`Add/RemoveClientTransportLostObserver`) next to the calls' handler slot, so both features hear losses without stealing each other's handler
 - [x] gtests (fake ports, real ML-DSA tickets, real playback engine on a device-less arbiter): admit / redirect / no-admission / ticket hop / attach failure / refusal / ticket problems / relay busy / loss + give-up / stop / late attach / paid quote / hub; TSan + ASan clean
 
@@ -97,21 +97,21 @@ Split in three ([L010](DECISIONS.md#l010--l3-splits-spec-first-then-a-device-own
 
 ### l5a — `BroadcasterWorkflow` (done)
 
-- [x] Go live: fresh 32-byte key + join handle per show (B004) → program key to the ticket server (port) → attach to the first reachable relay via `AttachToMediaRelayAsync` (publish-only quote, paid declined) → capture-only engine (mic lease) whose frames are sealed under `broadcast-media|program|join` and sent on `BroadcastPublisherStreamId(self)` → Live tip (hop + L1 hints)
+- [x] Go live: fresh 32-byte key + join handle per show → program key to the ticket server (port) → attach to the first reachable relay via `AttachToMediaRelayAsync` (publish-only quote, paid declined) → capture-only engine (mic lease) whose frames are sealed under `broadcast-media|program|join` and sent on `BroadcastPublisherStreamId(self)` → Live tip (hop + L1 hints)
 - [x] Relay loss: re-attach same hop first (tip stays valid), else the next hop + re-announce + re-point tickets; fails after 3 consecutive losses. End: Ended tip, key cleared, detach, capture stopped; a late attach after End is detached; never announces a show no relay accepted
 - [x] gtests (fake relay, real capture engine on a device-less arbiter; frames opened with the viewer's label)
 
 ### l5b — Product wiring (done)
 
-- [x] `BroadcastHub` owns the broadcaster (own capture engine) next to the viewer; `ForMesh` ports: `MeshDeliveryOrchestrator::PutLiveProgramKey` / `ClearLiveProgramKey` (serving `AmpBroadcastTransport`), `PublishAnnounceTip` (`PeerAnnouncePublisher`, local feed — pushing to followers is Spine D), `NewBroadcastMediaKey` / `NewBroadcastJoinHandle`
+- [x] `BroadcastHub` owns the broadcaster (own capture engine) next to the viewer; `ForMesh` ports: `MeshDeliveryOrchestrator::PutLiveProgramKey` / `ClearLiveProgramKey` (serving `AmpBroadcastTransport`), `PublishAnnounceTip` (`PeerAnnouncePublisher`, local feed — pushing to followers is separate work), `NewBroadcastMediaKey` / `NewBroadcastJoinHandle`
 - [x] Facade `GoLive` / `EndLive` / `BroadcastLiveStatus`
 - [x] Compose test `BroadcasterToRelayToViewerEndToEnd`: real broadcaster (capture engine, real ticket server) → relay → real viewer from the announced tip; after End a late viewer is refused a ticket
 - [x] Found + fixed on the way: relay client send deadlock + off-io race + one-way session eviction (own commit); pp-cpp-amp v2.3.1 (dropped link closes its channel sessions — use-after-free) and v2.3.2 (thread-safe test network / clock)
 
 ### l5c — Hard lab (done)
 
-- [x] **B-HARD-BCAST-NAT** (`--suite hard-w5 --phase broadcast`, in `all`): `pp-call-probe --role broadcaster` (peer-a, behind SNAT) goes live through the pp-node hop; two `--role viewer` probes (peer-b, behind the other SNAT) get the tip from `/share`, a ticket from the publisher over a relay circuit, a prompt admission refusal from the hop (pp-cpp-amp v2.3.0) and ≥100 decoded frames each — product `BroadcastHub` on `ProductStackHarness`
-- [ ] Redirect case: needs a relay that serves admission (peer-scoped-broadcast B1); viewers behind separate NATs (a third lab peer)
+- [x] **B-HARD-BCAST-NAT** (`--suite hard-w5 --phase broadcast`, in `all`): a call probe with `--role broadcaster` (peer-a, behind SNAT) goes live through a serving-node hop; two `--role viewer` probes (peer-b, behind the other SNAT) get the tip from `/share`, a ticket from the publisher over a relay circuit, a prompt admission refusal from the hop (pp-cpp-amp v2.3.0) and ≥100 decoded frames each — the app's broadcast hub on the call probe's harness
+- [ ] Redirect case: needs a relay that serves admission; viewers behind separate NATs (a third lab peer)
 
 **Exit (l5):** a broadcaster publishes and viewers listen end to end — compose-tested and hard-lab green. **Met.**
 
@@ -119,7 +119,7 @@ Split in three ([L010](DECISIONS.md#l010--l3-splits-spec-first-then-a-device-own
 
 - [x] Deleted `BroadcastSessionCoordinator`, `CallTopologyController::OnAnnounceViewerJoined`, `ArmJoinFromLiveAnnounce` / `AcceptLiveAnnounceJoin` (CSM, `CallUiBackend`), the facade / orchestrator `Plan*` / `Arm*` / `JoinLiveAnnounceFromTip` entry points, `AnnounceLiveJoin.*` and `ApplyBroadcastJoinTicket`; SoftMigrate has no `is_broadcast` input. The only watch entry is `WatchLiveAnnounce` → `BroadcastHub`
 - [x] `CallSessionKind::Broadcast` stays a parsed legacy value only: nothing creates it, and `AcceptInvite` refuses such rows (older builds may have persisted them) — the kind itself removed 2026-11-12 (no bridges pre-release)
-- [x] peer-scoped-broadcast CURRENT_STATE / PHASES point at `feature/broadcast`
+- [x] The app's broadcast project (CURRENT_STATE / PHASES) points at `feature/broadcast`
 
 **Exit (l6):** calls hold no broadcast code; `check_feature_includes.sh` bans the edge both ways. **Met.**
 
@@ -131,7 +131,7 @@ Leftovers in `CallMediaBridge` / `CallTopologyController` / `CallHopMigrateWorkf
 - [x] Hop attach split: `AttachLocalToSfuAsync` (claim flight → media key → local hop / relay) and `CompleteHopAttach` (still-wanted check → already-live / superseded / stale-owner → `StartHopMedia` → `MarkHopAttachLive` → release direct) over one `HopAttach`; the second arming / cancel-gen check before StartSfu (same UI turn as the first) is gone
 - [x] Topology handlers split: `OnInboundSfuAttach` (expect → settle without dial → start → current / superseded finish), `OnLocalAcceptJoined` (invite hint / group without hint / stay direct), `OnRemoteAcceptJoined`, `OnInboundSfuAttachFailed` (hop-hint re-pick); `ClaimMigrateFlight` / `ReleaseMigrateFlight` replace the copied generation bump and flight resets
 - [x] Bridge split: `BeginSession` (reset → stop prior → seed park → engine → direct connect), `ScheduleStartMediaAsAnswerer` (UI start, media-key wait, worker poll, timeout); guest reattach reuses the `HopAttach` pieces
-- [x] Found by the hard lab on the way: the media plane replaced its relay client under the topology (mesh start / rewire / reset); with the session-end observer the topology then unregistered from a destroyed client (SIGSEGV, B-HARD-CALL-NAT-STACK). `CallStack::UnbindRelayDependents` clears the topology's relay deps first; `ProductStackHarnessTest` (loopback product stack) guards it. hard-w5 `all` green after l7
+- [x] Found by the hard lab on the way: the media plane replaced its relay client under the topology (mesh start / rewire / reset); with the session-end observer the topology then unregistered from a destroyed client (SIGSEGV, B-HARD-CALL-NAT-STACK). `CallStack::UnbindRelayDependents` clears the topology's relay deps first; the call probe harness's test (a loopback product stack) guards it. hard-w5 `all` green after l7
 - [x] `CallMediaPlane::ReserveOnBootstrapSeedsOnIo` (~160) / `EnsureBootstrapSeedParkedAsync` (~100) — split as they moved to `MeshMediaPlane` (l8)
 - [ ] TSan: `CallSessionManager::BindWorkflowHostPorts` rewrites the workflow's port `std::function`s on UI (`SetDirectMediaPorts` / `SetLifecyclePorts`, e.g. mesh stop) while call workers (`HandleInboundAccept`, `AcceptInvite`) call them — ~1.3k reports across `CallSessionInboundComposeTest` / `CallUiBackendStackTest`, identical before l6. Needs ports that are bound once (or swapped atomically) — calls threading work
 - [x] Blocking wrappers (`MaybeSoftMigrateToSfu` / `AttachLocalToSfu` / `ReattachGuestSfuTransport`, parking up to 60 s) removed from the workflow and topology — tests drive the async forms through a fixture `AwaitFlow`; dead topology forwarders (`ReattachGuestSfuTransport*`, `CompleteAttachLocalToSfu`) removed
@@ -139,10 +139,10 @@ Leftovers in `CallMediaBridge` / `CallTopologyController` / `CallHopMigrateWorkf
 
 ## l8 — Neutral mesh media plane ([L015](DECISIONS.md#l015--a-neutral-meshmediaplane-in-domainmesh-owned-by-the-product-hub-lent-to-calls-and-broadcast))
 
-- [x] `lib/mesh/media_plane/MeshMediaPlane`: media_relay client, dial registry + listen book, circuit reach + punch, rendezvous parking; hop candidates by port (`feature/conversations/MeshMediaPlaneWiring` over `MeshHopPolicy`); calls' R1 announce / signaling punch are hooks. `CallMediaPlane` keeps the call_media transport, bridge and topology relay deps
-- [x] `ConversationsHub` / `ProductStackHarness` own it; `CallStack` borrows it (`CallStackDeps::mesh_media`, `DetachMeshMedia` / `RebindMeshMedia`); broadcast takes `RelayAttachPorts` from it; the owner runs the mesh-start, capability-refresh and stop sequences; `SharedRelayAttachPorts` / `CallStack::StopMesh` / the stack's reach wrappers removed; L014 superseded. l8a and l8b landed together (calls cannot include the conversations wiring)
+- [x] `lib/mesh/media_plane/MeshMediaPlane`: media_relay client, dial registry + listen book, circuit reach + punch, rendezvous parking; hop candidates by port (the conversations hub's wiring over `MeshHopPolicy`); calls' R1 announce / signaling punch are hooks. `CallMediaPlane` keeps the call_media transport, bridge and topology relay deps
+- [x] `ConversationsHub` / the call probe's harness own it; `CallStack` borrows it (`CallStackDeps::mesh_media`, `DetachMeshMedia` / `RebindMeshMedia`); broadcast takes `RelayAttachPorts` from it; the owner runs the mesh-start, capability-refresh and stop sequences; `SharedRelayAttachPorts` / `CallStack::StopMesh` / the stack's reach wrappers removed; L014 superseded. l8a and l8b landed together (calls cannot include the conversations wiring)
 - [x] Parking flows split while moving; the cold-reserve walk no longer holds itself (`shared_ptr<function>` self-capture leaked every reserve pass), a pending park still answers `false` at its deadline after mesh stop
-- [x] `MeshMediaPlaneTest` (listen book, no-mesh wiring); `ProductStackHarnessTest` drives the owner's rewire sequence
+- [x] `MeshMediaPlaneTest` (listen book, no-mesh wiring); the call probe harness's test drives the owner's rewire sequence
 - [x] Reach mechanics out of the plane into `lib/mesh/reachability`: `PunchIntroducerWalk` (the punch step reach calls — introducer walk, B29 next-introducer, H012 signaling fallback, upgrade punch) and `CircuitRendezvousCoordinator` (one relay surface: `DialableRelayIds` for circuit reach, warm / reserve / late reserve / park-await / re-park for inbound). `MeshMediaPlane` is composition + lifecycle only (`Rendezvous()` accessor)
 - [ ] LeakSanitizer in untouched Amp code, seen once the punch / circuit suites ran under ASan: `AmpPunchCoordinator` (`RunIntroducerConnect` / `TryUpgradePunch` closures — `AmpPunchCoordinatorTest` ×6, `AmpPunchCircuitUpgradeTest`), circuit bridge (`AmpCircuitHopReachTest` ×7), `LiveLinkCoordinator` (known). Likely the same self-owning-closure pattern fixed in l7 / l8
 
@@ -152,6 +152,6 @@ Leftovers in `CallMediaBridge` / `CallTopologyController` / `CallHopMigrateWorkf
 - [ ] `AmpChatBlobTransport` inbound handler has the same session-holder cycle the broadcast server had (not fixed here — out of scope)
 
 - [ ] Viewer video (channel 1 decode path; subscribe plan adds channel)
-- [ ] Tree relay upstream leg uses the viewer client ([L005](DECISIONS.md#l005--a-tree-relay-pulls-upstream-with-the-viewer-client)) — with peer-scoped-broadcast B1
+- [ ] Tree relay upstream leg uses the viewer client ([L005](DECISIONS.md#l005--a-tree-relay-pulls-upstream-with-the-viewer-client)) — with admission-serving relays
 - [ ] Relay per-program keyframe cache (relay side)
 - [ ] Allow call + broadcast at once: per-holder `media_relay` client sessions (the coordinator holds one today), arbiter mic policy. Until then calls ignore `Replaced` / `Detached` (their own migrations and leaves cause those too), so a call does not notice another feature taking the client

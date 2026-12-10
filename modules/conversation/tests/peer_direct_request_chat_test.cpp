@@ -55,7 +55,7 @@ protected:
   InMemoryConversationStore store_;
 };
 
-// The chat of a signed request is ours with the signer on its channel, whatever thread id the request names (D056).
+// The chat of a signed request is ours with the signer on its channel, whatever thread id the request names.
 TEST_F(PeerDirectRequestChatTest, TheRequestersChatIsOurDirectThreadWithItOnTheChannel) {
   const Thread e2e = MakeDirectThread(kRequester, ThreadChannel::E2e);
   MakeDirectThread("account:someone-else", ThreadChannel::E2e);

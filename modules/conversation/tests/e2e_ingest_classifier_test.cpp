@@ -202,7 +202,7 @@ TEST(E2eIngestClassifierTest, AuthorizedBackfillAcceptsOlderSeqBelowContiguous) 
   EXPECT_EQ(result.sync_state.loaded_min_seq, 3u);
 }
 
-// PB-064: replay windows live in memory; after a restart the window starts at 0 while the persisted
+// Replay windows live in memory; after a restart the window starts at 0 while the persisted
 // state says 50 messages came in order. A strict private chat's message 52 arriving before 51 is a gap
 // to fill, not a sign the chat was tampered with.
 TEST(E2eIngestClassifierTest, AGapAfterARestartIsAGapNotACompromise) {

@@ -181,7 +181,7 @@ TEST(GroupRosterStatementTest, ThePresetAndTheAdminsAreWhatTheOwnerSigned) {
       group_roster_statement::Sign(alice, alice.Key(), "group:g1", 4, rows, {}, false, GroupPreset::Managed).value();
   EXPECT_TRUE(group_roster_statement::Verify(managed, alice.Id())) << "an admin beside the owner is a valid roster";
 
-  // The preset is part of what the owner signs (G017): a member cannot open a managed group.
+  // The preset is part of what the owner signs: a member cannot open a managed group.
   GroupRosterStatement opened = managed;
   opened.preset = GroupPreset::Open;
   EXPECT_FALSE(group_roster_statement::Verify(opened, alice.Id()));

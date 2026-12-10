@@ -34,10 +34,9 @@ Roe<RelayAnswer> ReadRelayAmpAnswer(const std::string& frame);
  * § Limits); a request over 256 KiB is refused before it goes (final, as an HTTP 4xx).
  *
  * The relay is opened at its PeerId with the mesh's full reach (dial, punch, relay circuit) and no disclosure gate — a
- * relay's operator sees addresses (privacy T4) — at its address hints, registered on the first call: multiaddrs, each
- * ending in `/p2p/<the relay's PeerId>` (one without it gets it; one naming another PeerId is dropped). Amp
- * authenticates the PeerId it dials; the relay's certificate must certify it (AmpRelayIdentity) before calls are signed
- * for it.
+ * relay's operator sees addresses — at its address hints, registered on the first call: multiaddrs, each ending in
+ * `/p2p/<the relay's PeerId>` (one without it gets it; one naming another PeerId is dropped). Amp authenticates the
+ * PeerId it dials; the relay's certificate must certify it (AmpRelayIdentity) before calls are signed for it.
  *
  * Call blocks until the answer: a worker thread, never the io lane. Errors: no answer is Err::Network Unreachable (no
  * link, no channel) or Timeout.

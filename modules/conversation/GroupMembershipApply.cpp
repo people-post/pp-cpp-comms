@@ -38,7 +38,7 @@ Roe<std::optional<InviteAccepted>> CheckAcceptedInvite(IGroupRosterStore& roster
     (void)roster.UpdateInviteStatus(invite.invite_nonce, InviteStatus::Expired);
     return Error("Invite expired");
   }
-  // G014: sent while not full, accepted when full — refused (the caller tells the invitee).
+  // Sent while not full, accepted when full — refused (the caller tells the invitee).
   if (auto members = roster.ListMembers(invite.group_id); members && members->size() >= kMaxGroupMembers) {
     (void)roster.UpdateInviteStatus(invite.invite_nonce, InviteStatus::Expired);
     return Error(kGroupFullError);
@@ -54,7 +54,7 @@ Roe<InviteAccepted> AddAsOwner(IGroupRosterStore& roster, const PendingGroupInvi
   member.member_identity = member_identity;
   member.role = MemberRole::Member;
   member.joined_at = now_ms;
-  member.added_by = local_identity; // G019 5: "Alice added Carol"
+  member.added_by = local_identity; // "Alice added Carol"
   if (auto upserted = roster.UpsertMember(invite.group_id, member); !upserted) {
     return upserted.error();
   }
@@ -94,7 +94,7 @@ Roe<InviteAccepted> ApplyInviteAcceptToRoster(IGroupRosterStore& roster, const s
     return Error("Invite accept for a group this device does not hold");
   }
   if ((*metadata)->sync_state == GroupSyncState::Dissolved) {
-    // G016: the group is over; the caller refuses the accept as it does a full one.
+    // The group is over; the caller refuses the accept as it does a full one.
     return Error(group_roster_sync::kGroupDissolvedError);
   }
   auto checked = CheckAcceptedInvite(roster, invite, member_identity, group_id, now_ms);
@@ -107,7 +107,7 @@ Roe<InviteAccepted> ApplyInviteAcceptToRoster(IGroupRosterStore& roster, const s
   if ((*metadata)->owner_identity == local_identity) {
     return AddAsOwner(roster, invite, **metadata, member_identity, local_identity, now_ms);
   }
-  // G019: a member's or admin's invite — still ours to make under the preset and our role now (G017)?
+  // A member's or admin's invite — still ours to make under the preset and our role now?
   auto self = roster.FindMember(invite.group_id, local_identity);
   if (!self) {
     return self.error();

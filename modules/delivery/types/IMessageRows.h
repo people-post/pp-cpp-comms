@@ -12,9 +12,9 @@
 namespace pp::delivery {
 
 /**
- * The message rows as delivery uses them (CR029 move 3, step 3a): a send of ours appends its row, the outbox marks a
- * send's outcome on it (DeliveryRowMark), and the reaction cap counts what is aimed at a message (OutboundMessage).
- * The conversation's transcript port is this and more; the app's thread store fills both over the same rows (CR024).
+ * The message rows as delivery uses them: a send of ours appends its row, the outbox marks a send's outcome on it
+ * (DeliveryRowMark), and the reaction cap counts what is aimed at a message (OutboundMessage).
+ * The conversation's transcript port is this and more; the app's thread store fills both over the same rows.
  */
 class IMessageRows {
 public:

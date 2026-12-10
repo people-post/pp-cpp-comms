@@ -1,5 +1,5 @@
-// Adding and removing our node relays (node-relay NR4 step 5): by the relay's link, checked over Amp first, our own
-// relays only for now, and the services follow the list or the change is undone.
+// Adding and removing our node relays: by the relay's link, checked over Amp first, our own relays only for now, and
+// the services follow the list or the change is undone.
 
 #include "delivery/hub/NodeRelaysWorkflow.h"
 

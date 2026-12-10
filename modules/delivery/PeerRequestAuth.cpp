@@ -52,7 +52,7 @@ Roe<void> SignImpl(Request& request, const std::string& account_id, const std::s
   return {};
 }
 
-/** The receiver's order (SIGNED_FORMATS § 1.1): version, parse, algorithm ids, verify, extensions. */
+/** The receiver's order: version, parse, algorithm ids, verify, extensions. */
 template <typename Request>
 SignedReceipt ReceiveImpl(const Request& request, const SigningKeySource& signing_key_b64) {
   TypedRead key;

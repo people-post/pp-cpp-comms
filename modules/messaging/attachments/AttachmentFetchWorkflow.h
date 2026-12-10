@@ -35,7 +35,7 @@
 
 namespace pp::messaging {
 
-/** Background CDN fetch + decrypt for chat attachments (R008 / R021). */
+/** Background CDN fetch + decrypt for chat attachments. */
 class AttachmentFetchWorkflow : public IDekConsumer {
 public:
   /** TooLarge: the declared size is above AttachmentLimits::max_receive_bytes; it is never downloaded. */
@@ -239,7 +239,7 @@ public:
   /** The thread is gone: cancel its downloads and drop its attachment suppression entries. */
   void ForgetThread(const std::string& thread_id);
 
-  /** Best-effort video poster under blobs_view (R012); ignores errors. */
+  /** Best-effort video poster under blobs_view; ignores errors. */
   void MaybeBuildPoster(const std::string& thread_id, const ContentRef& fields, bool after_open = false);
 
   /**

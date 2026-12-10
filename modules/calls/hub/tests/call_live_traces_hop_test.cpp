@@ -167,8 +167,8 @@ TEST_F(HopTraceTest, AGuestAttaches) {
 }
 
 TEST_F(HopTraceTest, GuestReattachWithARotationInBetween) {
-  // Bug 1 (fixed in #890): C's relay path goes, the others rotate the key while C is away, C reattaches: its frames
-  // open under the new epoch (the send function reads the live ring, not the first attach's).
+  // Bug 1 (fixed): C's relay path goes, the others rotate the key while C is away, C reattaches: its frames open under
+  // the new epoch (the send function reads the live ring, not the first attach's).
   JoinAndTalk();
   sim_.Advance(1'000);
   Tally();
@@ -187,8 +187,8 @@ TEST_F(HopTraceTest, GuestReattachWithARotationInBetween) {
 }
 
 TEST_F(HopTraceTest, MeshRewireWhileSending) {
-  // Bug 2 (fixed in #890): the mesh stops and starts under a call on its hop while C's engine sends — the deps change in
-  // the device's order (unwatch, rewire, watch); the old client goes in between. Sends meet no client or a client not
+  // Bug 2 (fixed): the mesh stops and starts under a call on its hop while C's engine sends — the deps change in the
+  // device's order (unwatch, rewire, watch); the old client goes in between. Sends meet no client or a client not
   // attached: drops, counted where the send function counts them, never a crash. The new client has no session for the
   // call: C reattaches through it at once, as for a lost session.
   JoinAndTalk();

@@ -66,7 +66,7 @@ TEST(AmpAccountCardTransportTest, OneRequestOneAnswerNamingTheAskingDevice) {
   b.Stop();
 }
 
-// #816: a reply arrives on the io lane; what the caller does with it (verify the card, write the card store and
+// A reply arrives on the io lane; what the caller does with it (verify the card, write the card store and
 // contacts.json) runs on the worker, never inside the lane's turn.
 TEST(AmpAccountCardTransportTest, TheCallersContinuationRunsOnTheWorkerNotTheLane) {
   ASSERT_GE(sodium_init(), 0);

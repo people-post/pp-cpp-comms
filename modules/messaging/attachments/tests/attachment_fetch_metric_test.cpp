@@ -1,6 +1,6 @@
-// B248 F: one `attachment.fetch` metric per finished download: where the bytes came from, how long, how big, how it
-// ended, how many waited behind it, and whether the account's other device sent it. Nothing that names anyone or
-// anything (no ids, names, hashes, links).
+// One `attachment.fetch` metric per finished download: where the bytes came from, how long, how big, how it ended, how
+// many waited behind it, and whether the account's other device sent it. Nothing that names anyone or anything (no ids,
+// names, hashes, links).
 #include "content/testing/InMemoryObjectIndex.h"
 #include "messaging/attachments/AttachmentFetchWorkflow.h"
 

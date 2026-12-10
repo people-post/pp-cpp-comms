@@ -83,7 +83,7 @@ Roe<void> ApplyReply(IGroupRosterStore& roster, const std::string& local_account
   return {};
 }
 
-/** The owner's other device says it dissolved a group (G016): the same dissolve, from our own account. */
+/** The owner's other device says it dissolved a group: the same dissolve, from our own account. */
 Roe<void> ApplySiblingDissolved(IGroupRosterStore& roster, const std::string& local_account, const std::string& detail,
                                 const std::string& sender, const DissolvedFn& on_dissolved) {
   if (sender != local_account) {

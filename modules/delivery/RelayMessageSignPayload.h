@@ -1,9 +1,8 @@
 #pragma once
 
-// What the relay's message API signs, call by call (release-compatibility SIGNED_FORMATS § 2.8): the relay API header
-// (lib/net/RelayApiSignPayload.h, sign version 4: the relay the call is for, `audience`, multi-relay MR007, then `op`
-// and `timestamp`), the call's fields, every party by Account ID (MR001), and the extension area. Empty for an empty
-// audience.
+// What the relay's message API signs, call by call: the relay API header (core/net/RelayApiSignPayload.h, sign version
+// 4: the relay the call is for, `audience`, then `op` and `timestamp`), the call's fields, every party by Account ID,
+// and the extension area. Empty for an empty audience.
 
 #include "delivery/types/RelayEnvelope.h"
 #include "delivery/types/ChatHistoryTypes.h"

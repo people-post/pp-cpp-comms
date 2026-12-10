@@ -452,8 +452,8 @@ TEST_F(GroupRosterInviteApplyTest, OnlyANewerOwnerRenameChangesTheTitle) {
   EXPECT_EQ((*meta)->title_version, 2u);
 }
 
-// G014: at most 50 active members. An invite sent while there was room but accepted once the group is full
-// is refused — the member is not added and the invite closes (the owner then tells the invitee).
+// At most 50 active members. An invite sent while there was room but accepted once the group is full is refused — the
+// member is not added and the invite closes (the owner then tells the invitee).
 TEST_F(GroupRosterInviteApplyTest, AnAcceptWhenTheGroupIsFullIsRefused) {
   SeedOwnedGroup(1);
   for (size_t i = 0; i + 1 < kMaxGroupMembers; ++i) { // 49 members: room for one more
@@ -496,7 +496,7 @@ TEST_F(GroupRosterInviteApplyTest, ConcurrentAcceptsBothLandAndEachBumpsTheEpoch
   for (int i = 0; i < kInvitees; ++i) {
     workers.emplace_back([this, i, &applied]() {
       // One roster for every worker: the update lock keeps each accept's read-then-bump whole (that the app's many
-      // connections to profile.db hold up too is sqlite_group_roster_store_test's).
+      // database connections hold up too is for its storage tests).
       auto accepted =
           ApplyInviteAcceptToRoster(*roster_, "nonce-" + std::to_string(i), "account:member" + std::to_string(i),
                                     "group:hike", "account:alice", util::NowUnixMs());

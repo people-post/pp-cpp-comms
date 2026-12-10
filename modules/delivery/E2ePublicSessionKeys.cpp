@@ -41,7 +41,7 @@ Roe<E2ePublicSessionKeys::Session> E2ePublicSessionKeys::ResolveDevice(const std
   session.target_key.peer_identity_value = peer_identity;
   session.target_key.channel = CryptoChannel::E2ePublic;
   session.target_key.peer_device = device.peer_id;
-  // The device pair's session (M021), shared with the chat stream; opened to the device's own KEM key.
+  // The device pair's session, shared with the chat stream; opened to the device's own KEM key.
   auto resolved = ResolveE2ePublicSendSession(psk_store_, session.target_key, [&device]() {
     return RawKemPublicKey(device.kem_public_key_b64, "the device KEM key");
   });

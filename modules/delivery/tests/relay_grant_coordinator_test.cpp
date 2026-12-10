@@ -35,8 +35,8 @@
 namespace pp::delivery {
 namespace {
 
-// Multi-relay MR005: who we grant gets a grant, renewed in time and not after a Stop; the grants given to us are kept
-// only when they are the grantor's own, for us, and ride our sends to them; a refused one is asked for again.
+// Who we grant gets a grant, renewed in time and not after a Stop; the grants given to us are kept only when they are
+// the grantor's own, for us, and ride our sends to them; a refused one is asked for again.
 
 ByteVector TestDek() {
   EnsureSodiumInit();
@@ -214,9 +214,9 @@ TEST_F(RelayGrantCoordinatorTest, AGrantedPeerGetsAGrantOfOursOverTheLaneAndOnly
   EXPECT_GT(grant_store_.IssuedTo(bob_.account_id).value()->grant.issued_at, grant.issued_at);
 }
 
-// MR005: a call we answered or are in grants its people, contacts or not (a stranger's call, a call grown past our
-// contacts) — an ordinary grant, sent at once; never to a blocked account; and nobody renews it unless the peer is
-// also a contact or a group member.
+// A call we answered or are in grants its people, contacts or not (a stranger's call, a call grown past our contacts) —
+// an ordinary grant, sent at once; never to a blocked account; and nobody renews it unless the peer is also a contact
+// or a group member.
 TEST_F(RelayGrantCoordinatorTest, ACallsPeopleAreGrantedOnceNeverIfBlockedAndNotRenewed) {
   grants_->SetBlockedPeer([](const std::string& account) { return account == "account:blocked"; });
   grants_->GrantSessionPeers({bob_.account_id, "account:blocked", me_});
@@ -324,8 +324,8 @@ TEST_F(RelayGrantCoordinatorTest, NoUsableGrantFromAGrantedPeerIsAskedForOnlyWhe
   EXPECT_EQ(Settled("account:stranger"), 0) << "a stranger is not asked";
 }
 
-// SIGNED_FORMATS § 2.4: a grant this app cannot read is none and no forgery; its grantor runs a newer app and is not
-// asked again (it would send the same grant), until a grant we can read comes from it.
+// A grant this app cannot read is none and no forgery; its grantor runs a newer app and is not asked again (it would
+// send the same grant), until a grant we can read comes from it.
 TEST_F(RelayGrantCoordinatorTest, AGrantANewerAppWroteIsNoneAndItsGrantorIsNotAskedAgain) {
   Grant(bob_.account_id);
   // Ours to Bob is held and confirmed, so nothing heard from Bob sends it: the relay's count below is asks alone.
@@ -400,8 +400,8 @@ TEST_F(RelayGrantCoordinatorTest, AGrantTheLockerCarriedIsKeptOnlyWhenItProvesIt
   EXPECT_EQ(grants_->ReceivedForLocker().value(), std::vector<RelayGrant>{grant}) << "and the locker gets it back";
 }
 
-// D8: a locker sync (under the locker's lock, every few minutes) checks a grant against kept keys only; a restore,
-// which keeps no key yet, looks its grantor up.
+// A locker sync (under the locker's lock, every few minutes) checks a grant against kept keys only; a restore, which
+// keeps no key yet, looks its grantor up.
 TEST_F(RelayGrantCoordinatorTest, ALockerSyncChecksGrantsAgainstKeptKeysOnlyARestoreLooksThemUp) {
   const test::TestAccount carol = test::TestAccount::Make(); // a grantor whose key is not kept
   const RelayGrant from_carol =
@@ -474,8 +474,8 @@ TEST_F(RelayGrantCoordinatorTest, AConfirmedGrantGoesAgainWhenItsGranteeHasANewD
   EXPECT_EQ(Settled(bob_.account_id), 4) << "nothing issued to them, or nothing left to send";
 }
 
-// #896: the rate windows count on the monotonic clock: a wall clock set back (or forward) neither holds a due resend
-// back nor lets one through early.
+// The rate windows count on the monotonic clock: a wall clock set back (or forward) neither holds a due resend back nor
+// lets one through early.
 TEST_F(RelayGrantCoordinatorTest, ItsRateWindowsDoNotMoveWithTheWallClock) {
   Grant(bob_.account_id);
   ASSERT_TRUE(grant_store_.PutReceived(BobsGrant(now_.load()))); // we hold Bob's: nothing to ask for

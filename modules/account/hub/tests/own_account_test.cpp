@@ -1,10 +1,10 @@
-// Our own account (capability-repos CR029 2c): before messaging is built nothing of ours is there and what is asked
-// says so; with our card (people's OwnCards over a fresh account) this device is the main and only one, and our
-// registrations carry the card; linking a device needs a registered main device, and the digits shown for an offer are
-// the offer's; both device listeners hear a change; our devices are announced to our contacts' accounts only while
-// messaging is up; a device's name never reaches the logs. The locker opens and closes with messaging and gives our
-// relays with our card's issue time; a run with nothing restored hands no grant on and announces nothing; the Me page's
-// view, the nickname, the photo and our locator say what they did. No AppRuntime: what is posted does not run.
+// Our own account: before messaging is built nothing of ours is there and what is asked says so; with our card
+// (people's OwnCards over a fresh account) this device is the main and only one, and our registrations carry the card;
+// linking a device needs a registered main device, and the digits shown for an offer are the offer's; both device
+// listeners hear a change; our devices are announced to our contacts' accounts only while messaging is up; a device's
+// name never reaches the logs. The locker opens and closes with messaging and gives our relays with our card's issue
+// time; a run with nothing restored hands no grant on and announces nothing; the Me page's view, the nickname, the
+// photo and our locator say what they did. No AppRuntime: what is posted does not run.
 #include "account/hub/OwnAccount.h"
 
 #include "core/people/AccountKeyResolver.h"

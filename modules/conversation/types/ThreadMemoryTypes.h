@@ -11,7 +11,7 @@ struct ConversationSummary {
   int schema_version = 1;
   std::string text;
   int version = 0;
-  /** Messages at or below this display_order are represented by summary (D040). */
+  /** Messages at or below this display_order are represented by summary. */
   std::optional<int64_t> compacted_through_display_order;
   int64_t updated_at = 0;
 };

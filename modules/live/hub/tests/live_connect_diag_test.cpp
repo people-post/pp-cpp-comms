@@ -11,7 +11,7 @@
 namespace pp::live {
 namespace {
 
-const char* kSession = "call:ddc19c94-a3a1-4f57-b5e6-a22c198cb406"; // the failed call of #416
+const char* kSession = "call:ddc19c94-a3a1-4f57-b5e6-a22c198cb406"; // a failed call from the field
 
 std::vector<std::string> IphoneAdvertised() {
   // One private v4 (carrier NAT range) and fifteen global v6, as the iPhone advertised on cellular.

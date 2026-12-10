@@ -1,11 +1,11 @@
 # Media client layers
 
-<!-- Moved from pp-dude's projects/media-client-layers/README.md with the comms modules (capability-repos CR030), 2026-12-06; earlier history is pp-dude's. -->
+<!-- Moved here from the app's repo with the comms modules, 2026-12-06; earlier history is there. -->
 
 **Status:** Planned — design agreed 2026-09-26; l0 landed (1:1 split)
 **Owner:** Hongwei + agents
-**Stable refs:** [CALLS.md](../../architecture/CALLS.md), [MESH.md](https://github.com/people-post/pp-dude/blob/main/docs/architecture/MESH.md), [THREADING.md](https://github.com/people-post/pp-dude/blob/main/docs/architecture/THREADING.md), [SRC_LAYOUT.md](https://github.com/people-post/pp-dude/blob/main/docs/architecture/SRC_LAYOUT.md)
-**Related:** [peer-scoped-broadcast](https://github.com/people-post/pp-dude/tree/main/projects/peer-scoped-broadcast/) (B001 broadcast ≠ call, B002 media tree, B007 ladder), [p2p-av-calls](../p2p-av-calls/) (topology / SoftMigrate), [call-path-resilience](../call-path-resilience/) (k3 path set), [hard-lab](https://github.com/people-post/pp-dude/tree/main/projects/hard-lab/)
+**Stable refs:** [CALLS.md](../../architecture/CALLS.md)
+**Related:** [p2p-av-calls](../p2p-av-calls/) (topology / SoftMigrate), [call-path-resilience](../call-path-resilience/) (k3 path set)
 
 ## One-line goal
 
@@ -14,7 +14,7 @@ Split the **client side** of real-time media into shared, feature-neutral layers
 ## Why
 
 - 1:1 was split this way first (`PeerReachCoordinator` → `LivePairPath` → `CallMediaBridge`, branch `refactor/peer-reach-coordinator`). The same mechanisms (reach a hop, attach a `media_relay` session, reattach on loss) are duplicated or tangled inside `CallTopologyController` / `CallHopMigrateWorkflow`.
-- Broadcast is **not a call** ([B001](https://github.com/people-post/pp-dude/blob/main/projects/peer-scoped-broadcast/DECISIONS.md#b001--broadcast-is-not-a-large-group-call)) but its viewer path rode the group-call path until l6 removed it: `AcceptLiveAnnounceJoin` → `CallTopologyController::OnAnnounceViewerJoined` → group `AttachLocalToSfuAsync`, sharing SoftMigrate flight state, attaching as a **publisher**, and never using the ticket / admit-or-redirect client RPC (`AmpBroadcastTransport::RequestTicket` / `RequestViewerAttach` had no product caller).
+- Broadcast is **not a call** but its viewer path rode the group-call path until l6 removed it: `AcceptLiveAnnounceJoin` → `CallTopologyController::OnAnnounceViewerJoined` → group `AttachLocalToSfuAsync`, sharing SoftMigrate flight state, attaching as a **publisher**, and never using the ticket / admit-or-redirect client RPC (`AmpBroadcastTransport::RequestTicket` / `RequestViewerAttach` had no product caller).
 - No broadcast UI is wired yet, so separating now is cheap; after UI lands on the call-shaped path it is not.
 
 ## Scope

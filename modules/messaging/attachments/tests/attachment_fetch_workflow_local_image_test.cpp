@@ -46,7 +46,7 @@ ByteVector ReadAll(const std::string& path) {
 class LocalImageHarness {
 public:
   LocalImageHarness()
-      : data_dir(std::filesystem::temp_directory_path() / ("pp_browser_ai_image_" + util::GenerateUuid())) {
+      : data_dir(std::filesystem::temp_directory_path() / ("pp_comms_ai_image_" + util::GenerateUuid())) {
     std::filesystem::create_directories(data_dir);
     workflow.SetProfileDataDir(data_dir.string());
     workflow.SetContent(content);
@@ -204,7 +204,7 @@ TEST(AttachmentFetchWorkflowLocalImageTest, DeleteThreadMediaRemovesCasObjectsAn
   }
 }
 
-// --- Chat picture previews (B203, DEV/PLAN-chat-picture-previews.md) ---------------------------------------------
+// --- Chat picture previews ---------------------------------------------------------------------------------------
 
 bool WaitUntil(const std::function<bool()>& done, const std::chrono::milliseconds budget = std::chrono::seconds(10)) {
   const auto deadline = std::chrono::steady_clock::now() + budget;

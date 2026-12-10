@@ -1,8 +1,8 @@
 #pragma once
 
-// Conversation's roster logic over a roster store (CR030): each store a roster is kept in runs these cases, the
-// in-memory one in conversation's tests and the app's SQLite one in its storage tests. Include this in one test file of
-// a binary and instantiate the suite with the store's kind:
+// Conversation's roster logic over a roster store: each store a roster is kept in runs these cases, the in-memory one
+// in conversation's tests and the app's SQLite one in its storage tests. Include this in one test file of a binary and
+// instantiate the suite with the store's kind:
 //   INSTANTIATE_TEST_SUITE_P(Sqlite, GroupRosterConformance, ::testing::Values(RosterKind{"Sqlite", make}),
 //                            RosterKindName);
 #include "common/Utilities.h"

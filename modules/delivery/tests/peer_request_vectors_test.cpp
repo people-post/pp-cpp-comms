@@ -1,8 +1,7 @@
-// PeerRequestAuth v2's frozen vectors (release-compatibility SIGNED_FORMATS § 2.7, § 6): the signed bytes of a fixed
-// history, blob and account-card request (the history one also with one unknown non-critical entry), and signed
-// fixtures with the verdict the receiver's order gives each. The file is pp-specs' vectors/peer_request_vectors.json;
-// PP_WRITE_PEER_REQUEST_VECTORS=<path> writes a fresh one (keys from fixed seeds; ML-DSA signatures are randomized,
-// so only they differ between runs).
+// PeerRequestAuth v2's frozen vectors: the signed bytes of a fixed history, blob and account-card request (the history
+// one also with one unknown non-critical entry), and signed fixtures with the verdict the receiver's order gives each.
+// The file is pp-specs' vectors/peer_request_vectors.json; PP_WRITE_PEER_REQUEST_VECTORS=<path> writes a fresh one
+// (keys from fixed seeds; ML-DSA signatures are randomized, so only they differ between runs).
 
 #include "delivery/PeerRequestAuth.h"
 

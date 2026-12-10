@@ -1,4 +1,4 @@
-// Relay stream ids: opaque keys the relay indexes records by. A group copy's stream names no group (G018 item 7).
+// Relay stream ids: opaque keys the relay indexes records by. A group copy's stream names no group.
 #include "delivery/types/RelayStreamKey.h"
 
 #include <gtest/gtest.h>
@@ -10,7 +10,7 @@ namespace {
 const std::string kGroup = "group:550e8400-e29b-41d4-a716-446655440000";
 
 TEST(RelayStreamKeyTest, AGroupStreamIsAHashOfTheGroupAndThePairFromOneDevice) {
-  // BLAKE2b-128 over LenUtf8 of the tag, the group id, then the pair's accounts, lower first (WIRE_SCHEMAS).
+  // BLAKE2b-128 over LenUtf8 of the tag, the group id, then the pair's accounts, lower first.
   EXPECT_EQ(BuildGroupRelayStreamKey(kGroup, "account:alice", "account:bob", "QmAlicePhone"),
             "v1:g:3623fab6a219a3dcf495917aae0294ce:from:QmAlicePhone");
 }

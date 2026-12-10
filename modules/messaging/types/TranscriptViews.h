@@ -12,8 +12,8 @@
 
 namespace pp::messaging {
 
-// What drawing a transcript reads (the screens' view of the messages; capability-repos CR030): an attachment card's
-// state, a voice bubble's, the mark beside a message of ours, and the facts a transcript needs besides its entries.
+// What drawing a transcript reads (the screens' view of the messages): an attachment card's state, a voice bubble's,
+// the mark beside a message of ours, and the facts a transcript needs besides its entries.
 
 /** What a message's attachment card shows: its download state and the files on disk. */
 struct TranscriptAttachmentView {
@@ -35,9 +35,9 @@ struct TranscriptAttachmentView {
   int image_width = 0;
   int image_height = 0;
   /**
-   * A picture whose preview is not made yet (B203): the bubble is a placeholder of the picture's size (the fallback
-   * size, kPicturePlaceholderFallback*, when it is not known without decrypting) and `local_path` is empty; the
-   * preview has been asked for. A picture's bubble never shows the full picture once it is longer than the preview.
+   * A picture whose preview is not made yet: the bubble is a placeholder of the picture's size (the fallback size,
+   * kPicturePlaceholderFallback*, when it is not known without decrypting) and `local_path` is empty; the preview has
+   * been asked for. A picture's bubble never shows the full picture once it is longer than the preview.
    */
   bool picture_placeholder = false;
   /**
@@ -67,8 +67,8 @@ struct VoiceBubbleState {
 };
 
 /**
- * The mark beside a message of ours (#210): a clock while a send of it is under way, the red mark when it did not go
- * out, nothing once it is out. The presenter decides it; the transcript draws it.
+ * The mark beside a message of ours: a clock while a send of it is under way, the red mark when it did not go out,
+ * nothing once it is out. The presenter decides it; the transcript draws it.
  */
 enum class SendMark { None, Queued, Failed };
 

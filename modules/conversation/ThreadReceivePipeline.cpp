@@ -231,8 +231,8 @@ void ThreadReceivePipeline::ProcessDirect(const RelayEnvelope& envelope, const s
     outcome.decision = IngestDecision::SilentDiscard;
     return;
   }
-  // The shared mailbox (M013) holds every device's copies: another device's is not ours to read; our own
-  // account's siblings do not write to us yet (M021 d3).
+  // The shared mailbox holds every device's copies: another device's is not ours to read; our own account's siblings do
+  // not write to us yet.
   if (WhoseCopy(envelope, local_keys_) == CopyTo::Sibling || envelope.sender_contact_id == local_account_id) {
     outcome.decision = IngestDecision::SilentDiscard;
     return;
@@ -332,7 +332,7 @@ void ThreadReceivePipeline::ProcessDirect(const RelayEnvelope& envelope, const s
       CopyTargetKey(envelope, inbound_target, E2eRelayPayloadCodec::ChannelFromThread(envelope.route.channel));
   std::optional<uint32_t> epoch_before;
   if (device_copy) {
-    // A device pair's epoch is its session's (M021), not the thread's.
+    // A device pair's epoch is its session's, not the thread's.
     if (auto loaded = psk_store_.Load(copy_key); loaded && loaded->has_value()) {
       epoch_before = (*loaded)->session_epoch;
     }
@@ -376,7 +376,7 @@ void ThreadReceivePipeline::ProcessDirect(const RelayEnvelope& envelope, const s
                          resolved_thread_id.empty() ? std::nullopt : std::optional(resolved_thread_id));
       return;
     }
-    // A newer blob byte, after a good verify: stood in for by "update to view", its seq consumed (INVENTORY T3).
+    // A newer blob byte, after a good verify: stood in for by "update to view", its seq consumed.
     message = decrypted ? std::move(*decrypted) : UnreadablePlaceholder(decrypted.error());
 
     if (decrypted && envelope.route.channel == ThreadChannel::E2ePublic && local_kem_private_key.has_value() &&
@@ -428,7 +428,7 @@ void ThreadReceivePipeline::ProcessDirect(const RelayEnvelope& envelope, const s
     return;
   }
   if (message.content_type == ChatContentType::Unsupported) {
-    // A newer app's message (T1, T3): stored as "update to view" below, its seq consumed like any other.
+    // A newer app's message: stored as "update to view" below, its seq consumed like any other.
     MarkNeedsUpdate(outcome, envelope.sender_contact_id, UnreadableDetail(message));
   }
 
@@ -458,7 +458,7 @@ void ThreadReceivePipeline::ProcessDirect(const RelayEnvelope& envelope, const s
     return envelope.sender_contact_id;
   }();
 
-  // Refused only once the seq is classified, so a refused rotate consumes its seq (T5).
+  // Refused only once the seq is classified, so a refused rotate consumes its seq.
   const Roe<void> rotate_checked = ValidateInboundPskRotate(envelope, message);
 
   // From here to its commit or refusal, the copy's turn in its timeline (one copy at a time, whichever worker).
@@ -515,7 +515,7 @@ void ThreadReceivePipeline::ProcessDirect(const RelayEnvelope& envelope, const s
     log().info << "refuse message_id=" << envelope.message_id << " sender=" << envelope.sender_contact_id
                << " epoch=" << envelope.session_epoch << " seq=" << envelope.sender_seq << ": " << classified.reason;
     if (classified.decision == IngestDecision::SoftCompromised && strict_channel) {
-      // D038: private e2e latches compromised until rotate/pause.
+      // Private e2e latches compromised until rotate/pause.
       timeline_.LatchCompromised(copy, classified);
       // Defense-in-depth: membership DMs still apply on a frozen private stream.
       if (AppliesOutOfOrder(message)) {
@@ -656,8 +656,8 @@ void ThreadReceivePipeline::ProcessGroup(const RelayEnvelope& envelope, const st
     outcome.decision = IngestDecision::HardReject;
     return;
   }
-  // The copy names its group only inside its ciphertext (G018 item 7). Unread, it is refused from a blocked
-  // sender, or one in no group with us; once read, the group it names must be one of those (below).
+  // The copy names its group only inside its ciphertext. Unread, it is refused from a blocked sender, or one in no
+  // group with us; once read, the group it names must be one of those (below).
   if (SenderBlocked(envelope.sender_contact_id)) {
     outcome.decision = IngestDecision::HardReject;
     return;
@@ -667,7 +667,7 @@ void ThreadReceivePipeline::ProcessGroup(const RelayEnvelope& envelope, const st
     outcome.decision = IngestDecision::HardReject;
     return;
   }
-  // Another device's copy in the shared mailbox (M013); our own account's siblings do not write yet (M021 d3).
+  // Another device's copy in the shared mailbox; our own account's siblings do not write yet.
   if (WhoseCopy(envelope, local_keys_) == CopyTo::Sibling || envelope.sender_contact_id == local_account_id) {
     outcome.decision = IngestDecision::SilentDiscard;
     return;
@@ -704,8 +704,8 @@ void ThreadReceivePipeline::ProcessGroup(const RelayEnvelope& envelope, const st
   const PeerSessionKey pair_key = CopyTargetKey(envelope, inbound_target, CryptoChannel::E2ePublic);
   AutoKeyRead read;
   auto decrypted = group_copies_.Read(envelope, local_account_id, pair_key, psk_store_, *kem_private, &read);
-  // A newer copy or blob version, after a good verify (T3): the group the stream id shows (a hint, unsigned, but
-  // only a group both share) gets the "update to view" row, so the member's seq there is consumed.
+  // A newer copy or blob version, after a good verify: the group the stream id shows (a hint, unsigned, but only a
+  // group both share) gets the "update to view" row, so the member's seq there is consumed.
   const std::optional<std::string> newer_in_group =
       !decrypted && AppError::IsNewerFormat(decrypted.error())
           ? InboundMembership::GroupOfStream(envelope, shared, local_account_id)
@@ -733,16 +733,16 @@ void ThreadReceivePipeline::ProcessGroup(const RelayEnvelope& envelope, const st
   }
   ThreadMessage message;
   if (decrypted) {
-    membership_.NoteCopyState(group_id, decrypted->state, envelope.sender_contact_id, outcome); // G018 item 5
-    // G013: while our check of a restored group goes unanswered, a member's message shows it is online.
+    membership_.NoteCopyState(group_id, decrypted->state, envelope.sender_contact_id, outcome);
+    // While our check of a restored group goes unanswered, a member's message shows it is online.
     if (auto metadata = group_roster_.LoadMetadata(group_id);
         metadata && *metadata && (*metadata)->sync_state == GroupSyncState::Checking &&
         util::NowUnixMs() - (*metadata)->sync_requested_at >= group_roster_sync::kCheckRetryMs) {
       outcome.restart_roster_check_group_id = group_id;
     }
     message = std::move(decrypted->message);
-    // Signed by the member (checked above) and read: what that proves about the pair's session is kept,
-    // at the pair's epoch, as for a 1:1 message — so the next copy, without the key_init, is read too (G011).
+    // Signed by the member (checked above) and read: what that proves about the pair's session is kept, at the pair's
+    // epoch, as for a 1:1 message — so the next copy, without the key_init, is read too.
     if (auto kept = ReconcileE2ePublicSession(psk_store_, pair_key, envelope.session_epoch, read,
                                               envelope.body.e2e.key_init_b64, envelope.timestamp);
         !kept) {

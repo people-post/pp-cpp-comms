@@ -437,7 +437,7 @@ protected:
     if (media_) {
       media_->Stop();
     }
-    // Idempotent: tests that Initialize AppRuntime join the pool before store_ reset (PR #216).
+    // Idempotent: tests that Initialize AppRuntime join the pool before store_ reset.
     AppRuntime::Shutdown();
     AppRuntime::ShutdownUI();
     topo_.reset();
@@ -974,8 +974,8 @@ TEST_F(CallHopPathTest, HopHintRefusesWhenGuestPrefsMissOwnerDialable) {
   EXPECT_TRUE(refused);
 }
 
-// #385 (V050): one picker. A durable Node that is not the call's owner waits for the owner's attach
-// instead of making itself the hop — two pickers raced each other.
+// V050: one picker. A durable Node that is not the call's owner waits for the owner's attach instead of making itself
+// the hop — two pickers raced each other.
 TEST_F(CallHopPathTest, ANodeThatIsNotTheOwnerWaitsForTheOwnersAttach) {
   const std::string call_id = "call:node-not-owner";
   // B joined first (the owner); A is a PreferLocal Node.
@@ -998,8 +998,8 @@ TEST_F(CallHopPathTest, ANodeThatIsNotTheOwnerWaitsForTheOwnersAttach) {
   EXPECT_TRUE(host_->fanouts.empty()) << "only the owner sends CallSfuAttach";
 }
 
-// #385: the owner picks even when a durable relay is listed (prod lists its seeds in the directory).
-// It used to wait for that relay to pick — relays never pick, so nobody did.
+// The owner picks even when a durable relay is listed (prod lists its seeds in the directory). It used to wait for that
+// relay to pick — relays never pick, so nobody did.
 TEST_F(CallHopPathTest, TheOwnerPicksWhenADurableRelayIsListed) {
   const std::string call_id = "call:owner-picks";
   SeedJoinedCall(call_id, {"account:A", "account:B", "account:C"}, 1000);
@@ -1022,8 +1022,8 @@ TEST_F(CallHopPathTest, TheOwnerPicksWhenADurableRelayIsListed) {
   EXPECT_EQ(relay_->local_hop_calls, 0) << "a phone never hosts";
 }
 
-// A hop that advertises media_relay but said full (p2p-mesh N033: a park reply's "loads") is not ranked, even when
-// it is the only one around: it would refuse the call, so nobody asks it.
+// A hop that advertises media_relay but said full (a park reply's "loads") is not ranked, even when it is the only one
+// around: it would refuse the call, so nobody asks it.
 TEST_F(CallHopPathTest, AnAdvertisedHopThatSaidFullIsNotAsked) {
   const std::string call_id = "call:skip-full";
   SeedJoinedCall(call_id, {"account:A", "account:B", "account:C"}, 1000);
@@ -1450,8 +1450,8 @@ TEST_F(CallHopPathTest, StartSfuDespiteMigrateGenStampede) {
   EXPECT_GE(relay_->attach_calls, 1);
 }
 
-// A group call asks the relay for a seat that publishes and subscribes: every field of the attach request,
-// pinned (CR029 4d). Up is the call's quote want (audio, + low video when allowed), down that times N-1.
+// A group call asks the relay for a seat that publishes and subscribes: every field of the attach request, pinned. Up
+// is the call's quote want (audio, + low video when allowed), down that times N-1.
 TEST_F(CallHopPathTest, GroupAttachAsksForAPublishingAndSubscribingSeat) {
   const std::string call_id = "call:seat-voice";
   SeedJoinedCall(call_id, {"account:A", "account:B", "account:C"}, 1000);
@@ -1601,9 +1601,9 @@ TEST_F(CallHopPathTest, GuestReattachOnTransportLost) {
   AppRuntime::ShutdownUI();
 }
 
-// #888: the group path re-judges its adaptation on every liveness tick, not only at an attach, a quote or a camera
-// switch: a change of the path's pressure reaches the engine within a tick or two. (Before, a decision made at the
-// attach held until the next quote, so a passing reading at the attach could keep video off for the whole call.)
+// The group path re-judges its adaptation on every liveness tick, not only at an attach, a quote or a camera switch: a
+// change of the path's pressure reaches the engine within a tick or two. (Before, a decision made at the attach held
+// until the next quote, so a passing reading at the attach could keep video off for the whole call.)
 TEST_F(CallHopPathTest, TheLivenessTickReappliesAdaptationWhenThePathChanges) {
   AppRuntime::Initialize(MediaSessionsManualRuntimeConfig());
   AppRuntime::InitializeUI();
@@ -2301,9 +2301,8 @@ TEST_F(CallHopPathTest, LeftoverMediaCallIdDoesNotBlockNewCallInboundAttach) {
   new_topo.reset();
 }
 
-// V067 (and #617's follow-up): whoever leaves the call — a leave, a removal, or taken as gone — their stream goes from
-// the hop path and the engine: no track left concealing a stream nobody sends, and what the hop still forwards of it
-// is dropped.
+// V067: whoever leaves the call — a leave, a removal, or taken as gone — their stream goes from the hop path and the
+// engine: no track left concealing a stream nobody sends, and what the hop still forwards of it is dropped.
 TEST_F(CallHopPathTest, AGoneParticipantsStreamIsLetGo) {
   const std::string call_id = "call:gone-stream";
   SeedJoinedCall(call_id, {"account:A", "account:B", "account:C"}, 1000);

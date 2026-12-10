@@ -93,7 +93,7 @@ TEST(DeliveryNoticeTest, ARateLimitReadsAsBusyForATrustedPeer) {
   EXPECT_EQ(SendFailureForThread(SendFailure::PeerNoAnswer, true), SendFailure::PeerNoAnswer);
 }
 
-// B236: the stranger quota is its own reason — the recipient has not added us — for a contact too (never "busy").
+// The stranger quota is its own reason — the recipient has not added us — for a contact too (never "busy").
 TEST(DeliveryNoticeTest, TheStrangerQuotaReadsAsNotAddedYet) {
   const SendFailure quota =
       SendFailureFromRelay(AppError::Auth(Err::Auth::StrangerQuota, "Relay send: the recipient's quota for strangers"));

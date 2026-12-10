@@ -255,7 +255,7 @@ void GroupInviteLinkWorkflow::OnRequest(const GroupJoinRequest& request, const s
     Refuse(joiner, request.request_id, GroupJoinRefusal::Rate);
     return;
   }
-  // The group's shared name and how many are in it: never who (G021 4).
+  // The group's shared name and how many are in it: never who.
   GroupJoinPreview preview{.request_id = request.request_id,
                            .group_id = group_id,
                            .owner_identity = view->owner_identity,

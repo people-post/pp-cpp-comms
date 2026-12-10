@@ -32,7 +32,7 @@ struct CheckedGroupChange {
   GroupChange change;
   std::string id;
   GroupChangeProof proof = GroupChangeProof::NoCard;
-  /** Its device is on the signer's newest card (G018 R6). */
+  /** Its device is on the signer's newest card (R6). */
   bool device_current = false;
 };
 
@@ -64,7 +64,7 @@ enum class GroupChangeReason : uint8_t {
   // Dropped.
   OtherGroup,
   Folded,
-  /** Made against a statement older than the latest's change floor (G018: a change that old is lost). */
+  /** Made against a statement older than the latest's change floor (a change that old is lost). */
   TooOld,
   Dissolved,
   Malformed,
@@ -122,7 +122,7 @@ struct GroupRosterViewMember {
   std::string added_in;
 };
 
-/** Why a link the roster knows no longer lets anyone in (G021). */
+/** Why a link the roster knows no longer lets anyone in. */
 enum class GroupLinkEnd : uint8_t {
   /** A `link_revoke` by its maker, an admin or the owner counts. */
   Revoked,
@@ -138,14 +138,21 @@ struct GroupEndedLink {
 };
 
 /**
- * How many statements a change may lag behind (G018, the change floor): folding at epoch e raises the floor to
+ * How many statements a change may lag behind (the change floor): folding at epoch e raises the floor to
  * e − kChangeFloorLag. Each statement is one owner act (an add, a removal, a role, a fold), so 32 is weeks of a busy
- * group's life — far longer than a change spends in flight from a device that was offline — while `folded`, which
- * rides every statement, names only the changes of the last 32 statements.
+ * group's life — far longer than a change spends in flight from a device that was offline — while `folded`, which rides
+ * every statement, names only the changes of the last 32 statements.
  */
 inline constexpr uint64_t kChangeFloorLag = 32;
 
-/** The roster: the latest statement plus every unfolded change, by R1–R6 (G018). */
+/**
+ * The roster: the latest statement plus every unfolded change, by six rules. R1: a `leave` or `remove` that names an
+ * add undoes it. R2: a removal wins: a member's add of the removed account is void, and only an owner's or admin's
+ * re-admit naming the removal brings them back. R3: a change counts while its signer is in the group (or a `remove`
+ * or `leave` of the signer keeps it) and may make it under the latest statement. R4: of renames, the highest title
+ * version wins, then the higher role, then the lower change id. R5: at most 50 members. R6: a change's device is on
+ * the signer's newest card (unless folded or kept).
+ */
 struct GroupRosterView {
   std::string group_id;
   uint64_t statement_epoch = 0;
@@ -180,9 +187,9 @@ struct GroupRosterView {
 };
 
 /**
- * G018: the roster from `latest` (the newest owner statement this device holds, already verified) and `changes`.
- * A function of the set: the same statement and changes give the same view in any order. A dissolved statement
- * gives an empty roster.
+ * The roster from `latest` (the newest owner statement this device holds, already verified) and `changes`. A function
+ * of the set: the same statement and changes give the same view in any order. A dissolved statement gives an empty
+ * roster.
  */
 GroupRosterView ComputeRoster(const GroupRosterStatement& latest, const std::vector<GroupChange>& changes,
                               const GroupCardLookup& cards, int64_t now_ms);
@@ -190,7 +197,7 @@ GroupRosterView ComputeRoster(const GroupRosterStatement& latest, const std::vec
 GroupRosterView ComputeRosterChecked(const GroupRosterStatement& latest, const std::vector<CheckedGroupChange>& changes,
                                      int64_t now_ms);
 
-/** Whether the owner folds a change with this verdict (G018 item 4): all held changes but those that may yet count. */
+/** Whether the owner folds a change with this verdict: all held changes but those that may yet count. */
 bool FoldsIn(const GroupChangeVerdict& verdict);
 
 /**

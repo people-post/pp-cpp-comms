@@ -37,8 +37,8 @@ std::string AttachmentMimeFromFilename(const std::string& filename);
 std::string AttachmentExtensionFromContent(const std::vector<uint8_t>& head);
 
 /**
- * The long side, in pixels, of a picture's preview (B203): what a chat bubble shows instead of the picture, and the
- * storage grid's cell (the same file, AttachmentPosterPath). One place to change it.
+ * The long side, in pixels, of a picture's preview: what a chat bubble shows instead of the picture, and the storage
+ * grid's cell (the same file, AttachmentPosterPath). One place to change it.
  */
 inline constexpr int kImagePreviewMaxSide = 640;
 /** A picture longer than the preview on its long side gets a preview; a smaller one is shown from its own file. */
@@ -148,7 +148,7 @@ bool AttachmentPosterExists(const std::string& profile_dir, const std::string& t
                             const std::vector<uint8_t>& content_hash);
 
 /**
- * Ensure a JPEG poster under blobs_view for a video attachment (R012).
+ * Ensure a JPEG poster under blobs_view for a video attachment.
  * Best-effort extract; soft placeholder when over inline size or on decode failure.
  * `known_byte_length` skips full decrypt/materialize when the video exceeds `max_receive_bytes`.
  */

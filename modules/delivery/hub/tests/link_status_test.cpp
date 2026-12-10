@@ -1,5 +1,5 @@
-// The Chats header's status line (#175): the OS network and the relay's last poll become one state. The 5 s "no poll
-// result yet" timer is faked: the test holds the scheduled task and fires it by hand.
+// The Chats header's status line: the OS network and the relay's last poll become one state. The 5 s "no poll result
+// yet" timer is faked: the test holds the scheduled task and fires it by hand.
 #include "delivery/hub/LinkStatus.h"
 
 #include <gtest/gtest.h>

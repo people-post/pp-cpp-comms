@@ -38,13 +38,13 @@ struct CallHopMediaRelayDeps {
   std::shared_ptr<pp::Executor> work;
   std::vector<std::string> bootstrap_peers;
   bool prefer_contacts = true;
-  /** projects/privacy T4: only org seeds and Friendly contacts' nodes carry call media. */
+  /** Privacy: only org seeds and Friendly contacts' nodes carry call media. */
   bool trusted_relays_only = false;
   /** Cached mesh_node listings (n-dir). */
   std::function<std::vector<mesh::MeshDirectoryNode>()> list_directory_nodes;
-  /** N032: this profile's verdicts on mesh nodes (the media hop ranking demotes what it distrusts). */
+  /** This profile's verdicts on mesh nodes (the media hop ranking demotes what it distrusts). */
   std::function<std::shared_ptr<MeshNodeReputation>()> node_reputation;
-  /** N032: relays said to run older than this (or nothing) are ranked after the others; empty = none. */
+  /** Relays said to run older than this (or nothing) are ranked after the others; empty = none. */
   std::string preferred_min_node_version;
   /** DHT peer_routing cache (n2-caps). */
   std::function<std::vector<mesh::MeshDirectoryNode>()> list_dht_nodes;
@@ -52,7 +52,7 @@ struct CallHopMediaRelayDeps {
   std::function<bool()> seed_dial_ok;
   /** The mesh's reach record holds this peer down (it could not be reached lately): not a hop now. */
   std::function<bool(const std::string& peer_id)> reach_held_down;
-  /** What this peer said of its own group-call load (p2p-mesh N033): its residual capacity in the ranking. */
+  /** What this peer said of its own group-call load: its residual capacity in the ranking. */
   std::function<mesh::ServiceLoad(const std::string& peer_id)> hop_load;
   /**
    * PreferLocalMediaHop / AttachAsLocalHop — durable Node only (desktop/org).

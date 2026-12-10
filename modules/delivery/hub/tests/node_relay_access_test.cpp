@@ -1,6 +1,5 @@
-// Our node relays at work (node-relay NR4 step 5): while the mesh is attached each relay of the list has its clients
-// over Amp — an inbox to poll and a registration to keep, keyed by NodeRelayKey, never the preferred relay's — and
-// they go with the mesh.
+// Our node relays at work: while the mesh is attached each relay of the list has its clients over Amp — an inbox to
+// poll and a registration to keep, keyed by NodeRelayKey, never the preferred relay's — and they go with the mesh.
 
 #include "delivery/hub/NodeRelayAccess.h"
 
@@ -102,7 +101,7 @@ TEST_F(NodeRelayAccessTest, WhileTheMeshIsAttachedEachRelayHasAnInboxAndARegistr
   ASSERT_EQ(registrations.size(), 1u);
   EXPECT_EQ(registrations[0].origin, key);
   ASSERT_NE(registrations[0].client, nullptr);
-  EXPECT_FALSE(registrations[0].client->TakesBriefLlmKey()) << "the LLM token is the org relay's";
+  EXPECT_FALSE(registrations[0].client->TakesBackendLlmKey()) << "the LLM token is the org relay's";
   EXPECT_EQ(access_.CardEntries().size(), 1u);
   EXPECT_EQ(access_.OwnedBy("account:me"), std::vector<RelayId>{IdOf(0x21)});
 

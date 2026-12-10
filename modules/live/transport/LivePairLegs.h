@@ -31,13 +31,12 @@ struct LivePathState {
 };
 
 /**
- * A device's 1:1 call-media legs on the mesh's live paths (`mesh::LivePaths`, pp-dude capability-repos CR031 step 8;
- * NETWORK_LAYERS § Decided at step 8): the call's session on a path set. The mesh owns the paths — opening control and
- * media on a reached link, make-before-break migration, heartbeats, silence, failover, quiet rebind, the reconnect
- * window, de-dupe across paths — and this keeps what is the call's:
+ * A device's 1:1 call-media legs on the mesh's live paths (`mesh::LivePaths`): the call's session on a path set. The
+ * mesh owns the paths — opening control and media on a reached link, make-before-break migration, heartbeats, silence,
+ * failover, quiet rebind, the reconnect window, de-dupe across paths — and this keeps what is the call's:
  *
  * - its session on the set's control channel: `hello` / `hello_ack`, the dual-dial glare (offerer, then PeerId), busy
- *   (one live call per device), PB-018 (a hello for a call bound to another PeerId), `bye` (K014), the inbound answer;
+ *   (one live call per device), a hello for a call bound to another PeerId, `bye` (K014), the inbound answer;
  * - its media key: frames sealed and opened under the call's key and context, the send guard (A029 H2);
  * - the path choices the calls' policy makes, as `LivePathSpec`s (a move or a standby onto a link of a kind, the
  *   automatic upgrade on or off) and the reconnect window's length;
@@ -46,13 +45,13 @@ struct LivePathState {
  * One leg per call (its session id, the path set's tag). An outbound leg opens a set and says `hello` on it; a peer's
  * `hello` arrives as an inbound set, which settles glare against the call's own and is taken (Accept) when the inbound
  * handler answers — with the call's epoch, its roles and this end's pair policy, so a relay-only answerer's set takes
- * relayed paths only, whatever reach the offerer dialed with (LivePairConnectParams::relay_only, privacy T1). The wire is
- * LiveLinkCoordinator's, byte for byte: the session's messages (LiveControlCodec) and the path messages, which the
- * mesh writes (mesh/live/LivePathMessages.h).
+ * relayed paths only, whatever reach the offerer dialed with (LivePairConnectParams::relay_only). The wire is
+ * LiveLinkCoordinator's, byte for byte: the session's messages (LiveControlCodec) and the path messages, which the mesh
+ * writes (mesh/live/LivePathMessages.h).
  *
  * Threading: any thread calls in; the live paths' events arrive on the Amp lane. State is behind one lock, taken after
  * the lane's and before the live paths' (whose calls post to the lane and never wait); user callbacks run after it is
- * released (B16). Timers (the connect deadline) are Amp lane timers (`lane`), checked against `timer_clock`.
+ * released. Timers (the connect deadline) are Amp lane timers (`lane`), checked against `timer_clock`.
  */
 class LivePairLegs {
 public:
@@ -62,7 +61,7 @@ public:
   using LinkConnected = std::function<void(LiveTransportRoe result)>;
   using InboundHandler = LiveInboundHandler;
 
-  /** What a live-paths failure reads as at the call (CODED_FAILURE.md, call-media leg). */
+  /** What a live-paths failure reads as at the call (its coded failure, call-media leg). */
   static LiveTransportFailure FromPaths(const mesh::LivePathFailure& failure);
   static LiveLinkKind KindOf(mesh::PeerLinkKind kind);
 

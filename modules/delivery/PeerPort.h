@@ -24,9 +24,8 @@ class MeshConnectivity;
 namespace pp::delivery {
 
 /**
- * How an open may reach its peer (pp-dude capability-repos NETWORK_LAYERS § Decided at step 9, "cleaner while it
- * breaks"): the mesh's full reach, or only a link that is up now — a peer outside the address-disclosure audience is
- * never actively reached, so it never learns our address from us (projects/privacy T1, P003).
+ * How an open may reach its peer: the mesh's full reach, or only a link that is up now — a peer outside the
+ * address-disclosure audience is never actively reached, so it never learns our address from us.
  */
 enum class PeerReach {
   /** Dial, then punch, then a relay circuit (MeshPort's open). */
@@ -77,7 +76,7 @@ public:
   virtual std::optional<pp::amp::AmpGuest> Guest() const = 0;
   /**
    * Dial `peer_id` now, opening nothing (a chat opened, a call's prefetch): its registered addresses only, the warm
-   * prefetch a send's full reach then finds up. Any thread: on the io lane, never waiting for its turn (#816).
+   * prefetch a send's full reach then finds up. Any thread: on the io lane, never waiting for its turn.
    */
   virtual void Prefetch(const std::string& peer_id) = 0;
 };
@@ -106,7 +105,7 @@ struct PeerTargets {
   PeerReach ReachOf(const std::string& key, const std::string& peer_id) const;
   /**
    * The PeerId an open for `key` uses now: one with a link up first, else one this node may dial (an address is
-   * registered and the reach is Full); "" when none. Reads `guest` as its io lane last published (#816).
+   * registered and the reach is Full); "" when none. Reads `guest` as its io lane last published.
    */
   std::string Pick(const std::optional<pp::amp::AmpGuest>& guest, const std::string& key) const;
   /** `peer_id` has a link up (direct or relayed). */

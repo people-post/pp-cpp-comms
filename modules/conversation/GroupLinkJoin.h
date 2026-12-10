@@ -21,10 +21,10 @@
 namespace pp::conversation {
 
 /**
- * G021, joining by an invite link: the joiner's device asks the link's maker on the control lane; the maker's device
- * checks the link against the roster it holds and answers with a preview or a refusal; the joiner confirms and the
- * maker's device signs the `add` with the link's id and sends the join bundle (G019). Its own `control_type`s (not
- * membership DMs): a stranger speaks them, never stored, applied once while fresh.
+ * Joining by an invite link: the joiner's device asks the link's maker on the control lane; the maker's device checks
+ * the link against the roster it holds and answers with a preview or a refusal; the joiner confirms and the maker's
+ * device signs the `add` with the link's id and sends the join bundle. Its own `control_type`s (not membership DMs): a
+ * stranger speaks them, never stored, applied once while fresh.
  */
 inline constexpr const char kGroupJoinRequestType[] = "group_join_request";
 inline constexpr const char kGroupJoinPreviewType[] = "group_join_preview";
@@ -53,10 +53,10 @@ using GroupJoinMessage = std::variant<GroupJoinRequest, GroupJoinPreview, GroupJ
 
 namespace group_link_join {
 
-/** A join request's answerer takes at most this many an hour per link (G021 5). */
+/** A join request's answerer takes at most this many an hour per link. */
 inline constexpr size_t kRequestsPerHour = 20;
 inline constexpr int64_t kRateWindowMs = 60 * 60 * 1000;
-/** The joiner waits this long for an answer (the maker may be offline: G021's stated limit). */
+/** The joiner waits this long for an answer (the maker may be offline). */
 inline constexpr int64_t kAnswerTimeoutMs = 15'000;
 /** A preview the joiner has not confirmed within this is forgotten on both sides. */
 inline constexpr int64_t kPreviewLifetimeMs = 10 * 60 * 1000;
@@ -106,19 +106,19 @@ struct JoinJudgement {
 };
 
 /**
- * G021 4, the answerer's checks, in order. First the secret, against the roster's hash of the link (live or ended) or
- * the secret of a link this device made: no link here or no match — Drop. Then, answered: the rate (Rate), revoked or
- * its maker out (Revoked; a link this device made that the roster no longer names — folded away after its revoke, or
- * the group gone from here — reads Revoked, or Expired past its expiry), expired, our own standing (we must be in the
- * group and still allowed to add: else Revoked), its uses (UsedUp), the removed list (Removed) and the size limit
- * (GroupFull; someone already in is let through, they get the bundle again). Else Accept.
+ * The answerer's checks, in order. First the secret, against the roster's hash of the link (live or ended) or the
+ * secret of a link this device made: no link here or no match — Drop. Then, answered: the rate (Rate), revoked or its
+ * maker out (Revoked; a link this device made that the roster no longer names — folded away after its revoke, or the
+ * group gone from here — reads Revoked, or Expired past its expiry), expired, our own standing (we must be in the group
+ * and still allowed to add: else Revoked), its uses (UsedUp), the removed list (Removed) and the size limit (GroupFull;
+ * someone already in is let through, they get the bundle again). Else Accept.
  */
 JoinJudgement JudgeJoin(const JoinCase& join);
 
 /**
- * The requests a device drops (G021: no reply) are counted together, whatever their link, and logged at most once a
- * minute with how many came — so a flood of made-up requests costs the secret check and nothing else (no send, no
- * log line each). Thread-safe.
+ * The requests a device drops (no reply) are counted together, whatever their link, and logged at most once a minute
+ * with how many came — so a flood of made-up requests costs the secret check and nothing else (no send, no log line
+ * each). Thread-safe.
  */
 class DroppedJoinLog {
 public:
@@ -141,7 +141,7 @@ std::optional<LinkGroup> FindLinkGroup(IGroupRosterStore& roster, const std::str
                                        const GroupCardLookup& cards, int64_t now_ms);
 
 /**
- * The joiner's record of a confirmed join (G021): an accepted invite from `answerer` under the request id, naming the
+ * The joiner's record of a confirmed join: an accepted invite from `answerer` under the request id, naming the
  * preview's group and owner — so the join bundle is taken from the answerer of a join we confirmed, for it alone, and
  * its statement must verify for that owner (RelayReceivePipeline::ApplyJoinBundle, as for an invite).
  */
@@ -149,7 +149,7 @@ PendingGroupInvite JoinRecord(const std::string& request_id, const std::string& 
                               const std::string& owner_identity, const std::string& answerer,
                               const std::string& local_identity, int64_t now_ms);
 
-/** At most kRequestsPerHour join requests per link in any hour (G021 5); in memory. Thread-safe. */
+/** At most kRequestsPerHour join requests per link in any hour; in memory. Thread-safe. */
 class JoinRequestLimiter {
 public:
   bool Allow(const std::string& link_id, int64_t now_ms);

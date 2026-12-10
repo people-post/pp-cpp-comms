@@ -1,6 +1,6 @@
 # P2P A/V calls — device findings
 
-<!-- Moved from pp-dude's projects/p2p-av-calls/DEVICE_NOTES.md with the comms modules (capability-repos CR030), 2026-12-06; earlier history is pp-dude's. -->
+<!-- Moved here from the app's repo with the comms modules, 2026-12-06; earlier history is there. -->
 
 What dogfood on real devices found, and the fix each led to. The rules they produced are in
 [docs/architecture/CALLS.md § Phone audio rules](../../architecture/CALLS.md); this file keeps

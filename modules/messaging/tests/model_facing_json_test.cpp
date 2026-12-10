@@ -5,7 +5,7 @@
 #include <gtest/gtest.h>
 #include "messaging/types/Names.h"
 
-// PB-057: the model sees names and ids, never keys, addresses, endpoints, icons or message text.
+// The model sees names and ids, never keys, addresses, endpoints, icons or message text.
 TEST(ModelFacingJsonTest, ContactKeepsNamesAndIdOnly) {
   pp::core::Contact contact;
   contact.id = "contact:1";

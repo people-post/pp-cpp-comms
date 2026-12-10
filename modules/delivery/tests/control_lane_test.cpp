@@ -227,7 +227,7 @@ TEST_F(ControlLaneTest, ASendToManyReportsEachPeerOnceInOrder) {
   EXPECT_TRUE(got[2].queued);
   auto to = relay_.To();
   std::sort(to.begin(), to.end());
-  EXPECT_EQ(to, (std::vector<std::string>{"account:bob", "account:dave"})) << "by Account ID (MR001)";
+  EXPECT_EQ(to, (std::vector<std::string>{"account:bob", "account:dave"})) << "by Account ID";
 }
 
 // An urgent invite carries its call_id as the push's wake hint; a quiet signal carries none.
@@ -248,8 +248,8 @@ TEST_F(ControlLaneTest, AnUrgentInviteCarriesItsCallIdAsTheWakeHint) {
   EXPECT_EQ(hints, (std::vector<std::string>{"", "call-123-abc"}));
 }
 
-// M024 (#555 B186): a peer whose card we hold gets one record with a copy per device on it, each under that device
-// pair's session — never the account copy whichever device opened that, and never the account pair's opener.
+// A peer whose card we hold gets one record with a copy per device on it, each under that device pair's session — never
+// the account copy whichever device opened that, and never the account pair's opener.
 TEST_F(ControlLaneTest, APeerWithACardGetsACopyPerDevice) {
   const test::TestAccount bob = test::TestAccount::Make();
   const test::TestDevice tablet = test::TestDevice::Make();
@@ -338,8 +338,8 @@ TEST_F(ControlLaneTest, APeerWithNoCardGetsTheAccountCopy) {
   EXPECT_EQ(*copies.front().key_init_b64, *opened->key_init_b64) << "the session's opener, not a second session";
 }
 
-// #555: our card went to Bob's account once — then Bob linked a tablet. Its first record from us carries the card
-// (the tablet holds no card of ours), though Bob's phone has it and the tablet's session needs no opener.
+// Our card went to Bob's account once — then Bob linked a tablet. Its first record from us carries the card (the tablet
+// holds no card of ours), though Bob's phone has it and the tablet's session needs no opener.
 TEST_F(ControlLaneTest, ADeviceLinkedAfterWeToldTheAccountGetsOurCard) {
   const test::TestAccount bob = test::TestAccount::Make();
   const test::TestDevice laptop = test::TestDevice::Make();

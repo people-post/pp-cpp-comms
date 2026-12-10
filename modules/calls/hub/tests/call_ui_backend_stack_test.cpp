@@ -258,7 +258,7 @@ protected:
     transport_.reset();
     dial_.reset();
     AppRuntime::ShutdownUI();
-    // Join the pool before resetting stores a worker may still touch (PR #216 follow-up).
+    // Join the pool before resetting stores a worker may still touch.
     AppRuntime::Shutdown();
     identity_.reset();
     contacts_.reset();
@@ -361,8 +361,8 @@ TEST_F(CallUiBackendStackTest, AvailableAndSessionsIdentityStable) {
   EXPECT_FALSE(stack_->WantEphemeralListen());
 }
 
-// projects/privacy T3: "who can call me" — with contacts only, a stranger's invite never rings (and
-// nothing is sent back); a contact's does.
+// Privacy: "who can call me" — with contacts only, a stranger's invite never rings (and nothing is sent back); a
+// contact's does.
 TEST_F(CallUiBackendStackTest, ContactsOnlyCallAudienceDropsAStrangersInvite) {
   stack_->SetInboundCallAudience(mesh::InboundAudience::ContactsOnly);
   AppRuntime::RunUIAndOwnerTasks();
@@ -384,8 +384,8 @@ TEST_F(CallUiBackendStackTest, ContactsOnlyCallAudienceDropsAStrangersInvite) {
   EXPECT_EQ(ui_->LastRingCallId(), "call:contact");
 }
 
-// DEV/PLAN-call-stranger-declined.md (a): the dropped invite is told to this device's UI — once, with its call id
-// and the setting — and still nothing goes back to the caller.
+// The dropped invite is told to this device's UI — once, with its call id and the setting — and still nothing goes back
+// to the caller.
 TEST_F(CallUiBackendStackTest, AnInviteTheAudienceDropsIsToldToTheUiOnce) {
   ListenForBlocked();
   stack_->SetInboundCallAudience(mesh::InboundAudience::ContactsOnly);
@@ -611,8 +611,8 @@ TEST_F(CallUiBackendStackTest, PinnedMobilityRidesTheAcceptAndSetsThePolicy) {
   EXPECT_TRUE(AppRuntime::DrainWorkersThenUI(std::chrono::milliseconds(2000)));
 }
 
-// projects/privacy T1: a call with a peer outside the audience runs on the relay only — no direct
-// dial, no punch, no move onto a direct link — whatever the mobility policy would allow.
+// Privacy: a call with a peer outside the audience runs on the relay only — no direct dial, no punch, no move onto a
+// direct link — whatever the mobility policy would allow.
 TEST_F(CallUiBackendStackTest, PeerOutsideTheAudienceGetsARelayOnlyCall) {
   mesh::AddressDisclosurePolicy contacts_only;
   contacts_only.audience = mesh::DirectAudience::Contacts;
@@ -786,9 +786,9 @@ TEST_F(CallUiBackendStackTest, StartCallAndLeaveViaBackend) {
 }
 
 TEST_F(CallUiBackendStackTest, RingChangesDoNotRebindCallStatePorts) {
-  // B49: port sets used to be re-bound on every ring change (relay-receive thread) and every
-  // accessor query while the bridge / CSM called them → SIGABRT in std::function::operator=.
-  // Binding happens only at the owner's bind points (BuildSessions / BindMediaProducts).
+  // Port sets used to be re-bound on every ring change (relay-receive thread) and every accessor query while the bridge
+  // / CSM called them → SIGABRT in std::function::operator=. Binding happens only at the owner's bind points
+  // (BuildSessions / BindMediaProducts).
   const int binds = stack_->CallStateBindsForTest();
   EXPECT_GT(binds, 0);
   for (int i = 0; i < 5; ++i) {

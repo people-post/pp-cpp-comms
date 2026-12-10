@@ -14,7 +14,7 @@
 
 namespace pp::messaging {
 
-/** `control_type` of a missing-copy ask (multi-device M021 §9). */
+/** `control_type` of a missing-copy ask. */
 inline constexpr const char kCopyAskControlType[] = "copy_ask";
 inline constexpr const char kCopyAskFamily[] = "copy_ask";
 

@@ -70,8 +70,8 @@ bool WaitFor(const std::function<bool()>& done, std::chrono::milliseconds budget
   return done();
 }
 
-// B125 / L016: a hardware codec's slow teardown (~1 s on phones) never holds the caller of Stop or a
-// getter: Stop returns at once, and the codec is destroyed on its own thread (GuardedVideoCodec).
+// L016: a hardware codec's slow teardown (~1 s on phones) never holds the caller of Stop or a getter: Stop returns at
+// once, and the codec is destroyed on its own thread (GuardedVideoCodec).
 TEST(MediaEngineStopTest, SlowTeardownHoldsNeitherStopNorGetters) {
   std::atomic<int> codecs_made{0};
   MediaDeviceArbiter devices(std::make_unique<StubBackend>());

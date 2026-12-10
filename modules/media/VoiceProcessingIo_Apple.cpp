@@ -268,9 +268,9 @@ bool VoiceProcessingIo::Open(std::string* reason) {
   desc.componentSubType = kAudioUnitSubType_VoiceProcessingIO;
   desc.componentManufacturer = kAudioUnitManufacturer_Apple;
 #if !TARGET_OS_OSX
-  // Re-assert the call session here, on the device thread, right before the unit is built: a
-  // ringback / ringtone SDL stream closed just ahead of us in the device queue rewrites the
-  // AVAudioSession on close (B36), and VPIO then failed AudioOutputUnitStart with 'what'.
+  // Re-assert the call session here, on the device thread, right before the unit is built: a ringback / ringtone SDL
+  // stream closed just ahead of us in the device queue rewrites the AVAudioSession on close, and VPIO then failed
+  // AudioOutputUnitStart with 'what'.
   AudioSession::ActivateForVoip();
 #endif
   AudioComponent comp = AudioComponentFindNext(nullptr, &desc);
@@ -380,7 +380,7 @@ bool VoiceProcessingIo::Open(std::string* reason) {
   }
 #if !TARGET_OS_OSX
   {
-    // Read back, never set (B230 diagnostics): the microphone side's format, and whether voice processing / AGC run.
+    // Read back, never set (diagnostics): the microphone side's format, and whether voice processing / AGC run.
     AudioStreamBasicDescription mic{};
     UInt32 mic_size = sizeof(mic);
     const bool mic_ok = AudioUnitGetProperty(unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, kInputBus,

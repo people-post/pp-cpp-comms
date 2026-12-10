@@ -15,9 +15,9 @@
 namespace pp::messaging {
 
 /**
- * A chat's transcript as the inbox builds it, for tests of what screens draw from it (capability-repos CR030: a
- * screen's test reaches messaging through its testing/, not its hub). It wires the inbox to `store` and `contacts` the
- * way the hub does, with the people's names from `shadows`, and lets a test change what the transcript shows.
+ * A chat's transcript as the inbox builds it, for tests of what screens draw from it (a screen's test reaches messaging
+ * through its testing/, not its hub). It wires the inbox to `store` and `contacts` the way the hub does, with the
+ * people's names from `shadows`, and lets a test change what the transcript shows.
  */
 class TranscriptHarness {
 public:

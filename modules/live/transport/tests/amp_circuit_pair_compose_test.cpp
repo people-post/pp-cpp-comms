@@ -342,9 +342,9 @@ TEST_F(AmpCircuitPairComposeTest, CircuitNestedHelloAndEncryptedAudioRoundTrip) 
   EXPECT_EQ(a_call_->Phase(), LivePairSessionPhase::Idle);
 }
 
-// #235 (callee side): B's own dial to A's dead address holds A's dial key when A's relay carrier
-// arrives, so the accepted carrier is not aliased under it. B's call leg opens on that carrier
-// instead of waiting on the dead dial until the call times out.
+// Callee side: B's own dial to A's dead address holds A's dial key when A's relay carrier arrives, so the accepted
+// carrier is not aliased under it. B's call leg opens on that carrier instead of waiting on the dead dial until the
+// call times out.
 TEST_F(AmpCircuitPairComposeTest, LinkOpensOnTheCarrierWhileADeadDialHoldsTheKey) {
   const std::string dead = "/ip4/192.0.2.1/udp/1/adp/2/p2p/" + harness_->peer_id_a;
   ASSERT_TRUE(static_cast<bool>(harness_->runtime_b->RegisterEndpoint(harness_->peer_id_a, dead)));
@@ -591,7 +591,7 @@ protected:
     }
   }
 
-  /** The offerer's pair policy says relay only (privacy T1). */
+  /** The offerer's pair policy says relay only. */
   bool relay_only_ = false;
   /** The answerer's pair policy says relay only (its answer to the offerer's hello says so). */
   bool answer_relay_only_ = false;
@@ -802,10 +802,9 @@ TEST_F(LivePairOnPathsTest, AHangUpSaysByeAndThePeersLegEndsCleanly) {
   EXPECT_FALSE(a_failed_.load()) << "our own hang-up reports nothing";
 }
 
-// Privacy T1 (NETWORK_LAYERS § Decided at step 8, point 3): a relay-only pair's call stays relayed whatever comes up —
-// the offerer's set is opened relay-only (LivePairConnectParams::relay_only, from the pair policy), so neither the
-// automatic upgrade nor a move by kind nor the peer's move takes the direct link, which LiveLinkCoordinator's quiet
-// rebind could.
+// A relay-only pair's call stays relayed whatever comes up — the offerer's set is opened relay-only
+// (LivePairConnectParams::relay_only, from the pair policy), so neither the automatic upgrade nor a move by kind nor
+// the peer's move takes the direct link, which LiveLinkCoordinator's quiet rebind could.
 TEST_F(LivePairOnPathsTest, ARelayOnlyCallStaysOffTheDirectLink) {
   relay_only_ = true;
   auto_upgrade_ = true; // the calls' default: a relay-only set never upgrades
@@ -848,10 +847,10 @@ TEST_F(LivePairOnPathsTest, ARelayOnlyCallStaysOffTheDirectLink) {
   EXPECT_FALSE(b_failed_.load());
 }
 
-// Privacy T1 on the answering end: B's own pair policy is relay only, A dialed with the default reach (it may use a
+// Relay only on the answering end: B's own pair policy is relay only, A dialed with the default reach (it may use a
 // direct link). B takes A's set relay-only at its answer, so a direct link coming up moves the call nowhere: B never
-// upgrades, its own move by kind reaches only the relay, and A's moves onto the direct link — the automatic upgrade
-// and an explicit one — are refused by B (migrate_ack no, relay only). The call stays on the relay at both ends.
+// upgrades, its own move by kind reaches only the relay, and A's moves onto the direct link — the automatic upgrade and
+// an explicit one — are refused by B (migrate_ack no, relay only). The call stays on the relay at both ends.
 TEST_F(LivePairOnPathsTest, ARelayOnlyAnswererKeepsTheCallOffTheDirectLinkWhateverTheOffererDialed) {
   answer_relay_only_ = true;
   auto_upgrade_ = true; // the calls' default on both ends: A's upgrade asks, B refuses

@@ -23,9 +23,10 @@
 namespace pp::delivery {
 
 /**
- * Our node relays at work (pp-dude node-relay NR4, step 5): the list (OurNodeRelaysStore) and its workflow, and for
- * each relay, while the mesh is attached, its clients over Amp — one AmpRelayTransport (the mesh's full reach, no
- * disclosure gate: a relay's operator sees addresses) carrying the mailbox (RelayMailboxClient), our registration (RelayRegistrationClient) and a held watch (AmpRelayWatch).
+ * Our node relays at work: the list (OurNodeRelaysStore) and its workflow, and for each relay, while the mesh is
+ * attached, its clients over Amp — one AmpRelayTransport (the mesh's full reach, no disclosure gate: a relay's operator
+ * sees addresses) carrying the mailbox (RelayMailboxClient), our registration (RelayRegistrationClient) and a held
+ * watch (AmpRelayWatch).
  *
  * What it hands on: the inboxes messaging polls (after the https relays': never the preferred one), the relays our
  * registrations follow (keyed by NodeRelayKey; no push binding), and the card's `amp_relays` / `owned_relays`. A
@@ -102,10 +103,10 @@ public:
   /** How contacts deliver to us (our card's `delivery`). */
   DeliveryMode Delivery() const;
   /**
-   * A client for sending into `relay` over Amp (node-relay NR006 / NR009): ours, its mailbox client; another's, made on
-   * the relay port for the PeerId its hints end in, once its certificate proved it over Amp (FetchAmpRelayIdentity;
-   * checked again after kAmpProvenForMs), signed by us with `hooks` (its grant, our key when asked). None: no mesh, no
-   * PeerId in its hints, or it does not prove itself now. Blocks (Amp): the background the Amp copies run on.
+   * A client for sending into `relay` over Amp: ours, its mailbox client; another's, made on the relay port for the
+   * PeerId its hints end in, once its certificate proved it over Amp (FetchAmpRelayIdentity; checked again after
+   * kAmpProvenForMs), signed by us with `hooks` (its grant, our key when asked). None: no mesh, no PeerId in its hints,
+   * or it does not prove itself now. Blocks (Amp): the background the Amp copies run on.
    */
   std::shared_ptr<IRelayClient> AmpClient(const AmpRelay& relay, const RelaySendHooks& hooks);
   static constexpr int64_t kAmpProvenForMs = 60 * 60 * 1000;
@@ -119,7 +120,7 @@ private:
     std::shared_ptr<RelayRegistrationClient> registration;
     std::shared_ptr<AmpRelayWatch> watch;
   };
-  /** Our relay `relay` is told the invite of `invitee` ended: its signed `invite-revoke` (NR008), over Amp. */
+  /** Our relay `relay` is told the invite of `invitee` ended: its signed `invite-revoke`, over Amp. */
   Roe<void> RevokeAtRelay(const OurNodeRelay& relay, const std::string& invitee, bool delete_mail);
   /** The identity check an Add runs: over Amp, on the port attached now. */
   Roe<RelayCertificate> CheckIdentity(const NodeRelayLink& link) const;

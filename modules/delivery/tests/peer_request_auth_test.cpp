@@ -1,6 +1,6 @@
-// PeerRequestAuth v2 (release-compatibility SIGNED_FORMATS § 2.7): the receiver's order through Verify — a request
-// this app cannot read is "update needed" (the server answers update_needed), every other refusal one plain error —
-// and the request's own checks after it (its link, its time). The frozen bytes are peer_request_vectors_test's.
+// PeerRequestAuth v2: the receiver's order through Verify — a request this app cannot read is "update needed" (the
+// server answers update_needed), every other refusal one plain error — and the request's own checks after it (its link,
+// its time). The frozen bytes are peer_request_vectors_test's.
 
 #include "delivery/PeerRequestAuth.h"
 
@@ -89,7 +89,7 @@ TEST(PeerRequestAuthTest, AVerifiedRequestIsServedOnlyOnItsLinkAndInItsTime) {
   EXPECT_FALSE(PeerRequestAuth::Verify(request, "QmAsker", kNow, no_keys)) << "no key for the asker";
 }
 
-// RC020-ORDER step 1: a newer auth_version is "update needed" — before anything is verified, so even unsigned.
+// A newer auth_version is "update needed" — before anything is verified, so even unsigned.
 TEST(PeerRequestAuthTest, ANewerVersionIsUpdateNeededBeforeVerifying) {
   Keys keys;
   ChatHistoryRequest request = SignedHistory();

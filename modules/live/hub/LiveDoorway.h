@@ -45,8 +45,8 @@ struct LiveInboundPorts {
   /** The product's seal context for the session's pair frames (calls: CallMediaPairContext); empty: none (rejected). */
   std::function<std::string(const std::string& session_id)> frame_context;
   /**
-   * This end's pair policy is relay only (privacy T1; calls: LivePathPolicy::relay_only): the accepted leg's paths are
-   * all relayed, whatever reach the peer dialed with (LivePairConnectParams::relay_only). Unset: no.
+   * This end's pair policy is relay only (calls: LivePathPolicy::relay_only): the accepted leg's paths are all relayed,
+   * whatever reach the peer dialed with (LivePairConnectParams::relay_only). Unset: no.
    */
   std::function<bool(const std::string& session_id)> relay_only;
   /** Bundle accepted (key found): the call's 1:1 path takes it and returns its callbacks. */

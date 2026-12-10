@@ -114,8 +114,8 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
     /** k4: the live set lost its last path and waits the reconnect window. */
     bool reconnecting = false;
     /**
-     * Privacy T1: this end's pair policy is relay only — from its connect params (outbound) or its answer (inbound),
-     * either one: every set of the call is opened or taken relay-only.
+     * This end's pair policy is relay only — from its connect params (outbound) or its answer (inbound), either one:
+     * every set of the call is opened or taken relay-only.
      */
     bool relay_only = false;
     /** For SendMedia callers that name no sender instance (tests, SendAudio): this leg's own. */
@@ -136,8 +136,8 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
 
   mutable std::mutex mu;
   /**
-   * User callbacks captured while `mu` is held, run by CallbackLock once it is released: the transport and the
-   * calls re-enter the legs from them (PrimaryLinkId / IsActive), and `mu` is not recursive (B16).
+   * User callbacks captured while `mu` is held, run by CallbackLock once it is released: the transport and the calls
+   * re-enter the legs from them (PrimaryLinkId / IsActive), and `mu` is not recursive.
    */
   std::vector<std::function<void()>> pending_user_cbs;
 
@@ -475,7 +475,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
     LegLog().info << "CallMediaLeg outbound begin call_id=" << params.session_id << " peer=" << params.peer_key
                   << " role=" << (params.offerer ? "offerer" : "answerer")
                   << " relay_only=" << (params.relay_only ? 1 : 0);
-    // Relay only (privacy T1): the open, and every path the set takes after, relayed (the mesh holds it).
+    // Relay only: the open, and every path the set takes after, relayed (the mesh holds it).
     mesh::LivePathSpec spec;
     spec.relay_only = params.relay_only;
     auto tag = std::make_shared<SetTag>();
@@ -606,14 +606,14 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
   }
 
   /**
-   * Under `mu`: settle a hello against the call's leg (PB-018, a reconnecting leg, busy, glare) and take its set, or
+   * Under `mu`: settle a hello against the call's leg (a hello for another peer, a reconnecting leg, busy, glare) and take its set, or
    * refuse it on its own set. The params to ask the inbound handler with when it is taken.
    */
   std::optional<LivePairConnectParams> AdmitInboundHello(const std::shared_ptr<mesh::LivePathSet>& set,
                                                          const std::string& peer_id, const LiveControl& hello) {
     const std::string& session_id = hello.session_id;
     Call* target = Find(session_id);
-    // PB-018: once a call's leg is bound to a peer, a hello for it from another PeerId (anyone who learned the call
+    // Once a call's leg is bound to a peer, a hello for it from another PeerId (anyone who learned the call
     // id can dial) neither joins it nor replaces it while it reconnects.
     const bool from_another_peer =
         target && !target->remote_peer_id.empty() && !peer_id.empty() && target->remote_peer_id != peer_id;
@@ -686,7 +686,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
       ArmDeadline(*target);
     }
     // Taken at the answer (AckInboundHello), not here: the set's options hold what only the answer knows — this end's
-    // pair policy (relay only, privacy T1) and the call's epoch — and a set's options are fixed when it is taken.
+    // pair policy (relay only) and the call's epoch — and a set's options are fixed when it is taken.
     LegLog().info << "CallMediaLeg inbound hello call_id=" << session_id << " peer=" << peer_id
                   << " decision=" << (decision == LiveInboundHelloDecision::AcceptAndYield ? "yield" : "accept")
                   << " local_offerer=" << (target->offerer ? 1 : 0);
@@ -972,7 +972,7 @@ LiveTransportFailure LivePairLegs::FromPaths(const mesh::LivePathFailure& failur
       code = LiveTransportErr::ChannelFailed;
       break;
     case LivePathErr::LinkGone:
-      code = LiveTransportErr::StaleLink; // B39: the link went under the open — the next attempt dials fresh
+      code = LiveTransportErr::StaleLink; // the link went under the open — the next attempt dials fresh
       break;
     case LivePathErr::Timeout:
       code = LiveTransportErr::Timeout;
@@ -1214,7 +1214,7 @@ LiveLinkCounters LivePairLegs::ActiveLinkCounters() const {
   if (!set) {
     return {};
   }
-  // What the io lane published: never under the io lock (#816), nor the legs' lock.
+  // What the io lane published: never under the io lock, nor the legs' lock.
   const mesh::LivePathCounters counters = set->Counters();
   if (!counters.available) {
     return {};
@@ -1383,8 +1383,8 @@ Roe<void> LivePairLegs::SendMedia(const LiveLinkId id, const uint8_t channel, co
       !sealed) {
     return sealed.error();
   }
-  // Onto the active path from this thread: the paths post it to the lane, never waiting for its turn (#816); past the
-  // frames that may wait, refused.
+  // Onto the active path from this thread: the paths post it to the lane, never waiting for its turn; past the frames
+  // that may wait, refused.
   if (auto sent = set->Send(mesh::EncodeMediaDataFrame(frame)); !sent) {
     return Error(::pp::detail::AppendFrom("amp call-media: send", mesh::LivePathErrName(sent.error().GetCode()),
                                           sent.error().message));

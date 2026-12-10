@@ -56,9 +56,9 @@ struct E2ePublicSendSession {
 };
 
 /**
- * The session a send to `target_key` goes under: the stored session at its current epoch (1 when there is none),
- * opened to `peer_kem_public` (asked for only then) if missing. An account pair (no `peer_device`: an account copy)
- * or a device pair (M021) alike; the chat stream numbers in it, the control lane does not.
+ * The session a send to `target_key` goes under: the stored session at its current epoch (1 when there is none), opened
+ * to `peer_kem_public` (asked for only then) if missing. An account pair (no `peer_device`: an account copy) or a
+ * device pair alike; the chat stream numbers in it, the control lane does not.
  */
 Roe<E2ePublicSendSession> ResolveE2ePublicSendSession(IPeerSessionStore& psk_store, const PeerSessionKey& target_key,
                                                       const std::function<Roe<ByteVector>()>& peer_kem_public);
@@ -72,8 +72,8 @@ Roe<E2ePublicSendSession> ResolveE2ePublicSendSession(IPeerSessionStore& psk_sto
  *   (the peer moves to ours instead; both sides decide the same) — or unless the envelope is older
  *   (its signed timestamp, the peer's clock) than one the peer already sent under our session: a late
  *   or replayed opener does not roll the pair back;
- * - read under a key_init for a later epoch than ours: the peer restarted the pair there (D014) — we move
- *   to that epoch and session, the previous one kept (retired) for late messages.
+ * - read under a key_init for a later epoch than ours: the peer restarted the pair there — we move to that epoch and
+ *   session, the previous one kept (retired) for late messages.
  */
 Roe<void> ReconcileE2ePublicSession(IPeerSessionStore& psk_store, const PeerSessionKey& target_key,
                                     uint32_t session_epoch, const AutoKeyRead& read,
@@ -81,9 +81,9 @@ Roe<void> ReconcileE2ePublicSession(IPeerSessionStore& psk_store, const PeerSess
                                     int64_t envelope_timestamp_ms);
 
 /**
- * The pair moved from `old_epoch` to `new_epoch` because this device lost its numbering (D014, #378): the
- * session is retired at `old_epoch` (late messages still read), none is current — the next send opens one
- * at `new_epoch` with a key_init the peer follows — and the restart mark is cleared.
+ * The pair moved from `old_epoch` to `new_epoch` because this device lost its numbering: the session is retired at
+ * `old_epoch` (late messages still read), none is current — the next send opens one at `new_epoch` with a key_init the
+ * peer follows — and the restart mark is cleared.
  */
 Roe<void> RestartE2ePublicSession(IPeerSessionStore& psk_store, const PeerSessionKey& target_key, uint32_t old_epoch,
                                   uint32_t new_epoch, int64_t now_ms);

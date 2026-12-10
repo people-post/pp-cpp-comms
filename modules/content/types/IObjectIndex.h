@@ -11,9 +11,9 @@
 namespace pp::content {
 
 /**
- * The content store's index (CR024): one row per (realm, content id) with its metadata, pin and provenance. No
- * bytes (C002); `CasStore` keeps those. The app's storage keeps it on disk (`lib/storage/SqliteObjectIndex`), tests
- * in memory. Every method refuses a content id that is not `kCasContentIdSize` bytes. Safe from any thread.
+ * The content store's index: one row per (realm, content id) with its metadata, pin and provenance. No bytes;
+ * `CasStore` keeps those. The app's storage keeps it on disk, tests in memory. Every method refuses a content id that
+ * is not `kCasContentIdSize` bytes. Safe from any thread.
  */
 class IObjectIndex {
 public:

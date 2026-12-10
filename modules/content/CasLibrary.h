@@ -14,7 +14,7 @@
 
 namespace pp::content {
 
-/** UI/filter key for library listing (C013). */
+/** UI/filter key for library listing. */
 enum class CasLibraryFilter : uint8_t { All = 0, Private = 1, Public = 2, Cache = 3 };
 
 struct CasLibraryRow {
@@ -72,10 +72,10 @@ inline constexpr const char* kCasPublicTipPrefix = "pp-cas:v1:";
 std::string FormatCasPublicTip(const std::string& content_id_hex);
 Roe<ByteVector> ParseCasPublicTip(std::string_view tip);
 
-/** Serve gate (P4): pinned public only — never private, never Cache. */
+/** Serve gate: pinned public only — never private, never Cache. */
 Roe<ByteVector> LoadPinnedPublicCasBytes(const CasStore& content, const ByteVector& content_id);
 
-/** Peer-fetched public object → public Cache (C013). */
+/** Peer-fetched public object → public Cache. */
 Roe<void> CacheFetchedPublicCas(CasStore& content, const ByteVector& content_id, const ByteVector& bytes,
                                 std::string_view mime = {}, std::string_view filename = {});
 

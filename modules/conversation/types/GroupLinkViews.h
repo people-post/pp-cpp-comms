@@ -7,8 +7,8 @@
 
 namespace pp::conversation {
 
-// What the screens show of invite links (G021; capability-repos CR030): a group's live links, and where a join by link
-// of ours stands, with the preview and the refusal it may bring.
+// What the screens show of invite links: a group's live links, and where a join by link of ours stands, with the
+// preview and the refusal it may bring.
 
 /**
  * Why a join by link was refused (the wire's `reason`). Only a request whose secret matched is ever answered: one for
@@ -21,7 +21,7 @@ enum class GroupJoinRefusal : uint8_t {
   Revoked,
   /** It reached its `max_uses`. */
   UsedUp,
-  /** The joiner was removed from the group: only an owner's or admin's invite brings them back (G020 5). */
+  /** The joiner was removed from the group: only an owner's or admin's invite brings them back. */
   Removed,
   GroupFull,
   /** The link's answerer took 20 requests for it this hour. */
@@ -29,9 +29,9 @@ enum class GroupJoinRefusal : uint8_t {
 };
 
 /**
- * The answerer's preview, once the link checks out: the group's name and member count (G021 4; never the members), and
- * what the joiner needs to take the join bundle — the group's id and owner (the statement must verify for it, as an
- * invite's `owner_identity`) and the answering device (the confirm names it, so one of the maker's devices admits).
+ * The answerer's preview, once the link checks out: the group's name and member count (never the members), and what the
+ * joiner needs to take the join bundle — the group's id and owner (the statement must verify for it, as an invite's
+ * `owner_identity`) and the answering device (the confirm names it, so one of the maker's devices admits).
  */
 struct GroupJoinPreview {
   std::string request_id;
@@ -42,7 +42,7 @@ struct GroupJoinPreview {
   std::string device;
 };
 
-/** A live invite link of a group, as group info lists it (G021). */
+/** A live invite link of a group, as group info lists it. */
 struct GroupLinkRow {
   std::string link_id;
   std::string maker;

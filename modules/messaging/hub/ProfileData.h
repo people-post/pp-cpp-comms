@@ -23,17 +23,17 @@ namespace pp::messaging {
 /** Opens the content index the profile's content store is built on (the app's storage, or a test's). */
 using OpenContentIndex = std::function<std::unique_ptr<IObjectIndex>(const std::string& profile_data_dir)>;
 
-/** Where a profile's stores come from (CR024): the app's storage, or a test's in-memory ones. */
+/** Where a profile's stores come from: the app's storage, or a test's in-memory ones. */
 struct ProfileStorage {
   OpenProfileStores open_stores;
   OpenContentIndex open_content_index;
 };
 
 /**
- * A profile's stores and data objects (capability-repos CR029 move 2a): what the profile keeps, before anything runs
- * on it. The app's profile session (feature/product's ProductStack) opens and owns it; the hub borrows it from its
- * Initialize to its Shutdown and frees none of it. The session closes it after the hub's Shutdown, in the order the
- * hub let go of it, and keeps it when a quit's quiesce timed out (the session is leaked with it).
+ * A profile's stores and data objects: what the profile keeps, before anything runs on it. The app's profile session
+ * opens and owns it; the hub borrows it from its Initialize to its Shutdown and frees none of it. The session closes it
+ * after the hub's Shutdown, in the order the hub let go of it, and keeps it when a quit's quiesce timed out (the
+ * session is leaked with it).
  */
 struct ProfileData {
   ProfileData() = default;
@@ -43,9 +43,9 @@ struct ProfileData {
   ProfileData& operator=(const ProfileData&) = delete;
 
   /**
-   * Opens the profile at `profile_data_dir` (made when missing) on `storage`. `backend_id`: the profile's backend
-   * (profile-model PM004), whose folder the identity keeps its registration in; empty: none, the profile's folder.
-   * Nothing is decrypted here: the stores encrypted at rest open when the profile's data key reaches them (unlock).
+   * Opens the profile at `profile_data_dir` (made when missing) on `storage`. `backend_id`: the profile's backend,
+   * whose folder the identity keeps its registration in; empty: none, the profile's folder. Nothing is decrypted here:
+   * the stores encrypted at rest open when the profile's data key reaches them (unlock).
    */
   static Roe<std::unique_ptr<ProfileData>> Open(const ProfileStorage& storage, const std::string& profile_data_dir,
                                                 const std::string& backend_id);
@@ -59,19 +59,19 @@ struct ProfileData {
   std::string data_dir;
   /** The profile folder's name ("default" for a folder with none). */
   std::string profile_id;
-  /** `backends/{backend id}/` in the profile (profile-model PM004), or the profile's folder without a backend. */
+  /** `backends/{backend id}/` in the profile, or the profile's folder without a backend. */
   std::string backend_data_dir;
 
   std::unique_ptr<IThreadStore> threads;
   std::unique_ptr<IPeerSessionStore> peer_sessions;
   std::unique_ptr<IControlLaneSeenStore> control_lane_seen;
-  /** The relay grants we hold and gave (MR005; profile.db). */
+  /** The relay grants we hold and gave (profile.db). */
   std::unique_ptr<IRelayGrantStore> relay_grants;
   std::unique_ptr<IGroupRosterStore> rosters;
-  /** The invite links this device made (G021); may be null (a test's stores). */
+  /** The invite links this device made; may be null (a test's stores). */
   std::unique_ptr<IGroupInviteLinkStore> invite_links;
   std::unique_ptr<IThreadLocalPrefsStore> thread_prefs;
-  /** Unread mentions of this account (G015 marker). */
+  /** Unread mentions of this account (their marker). */
   std::unique_ptr<IThreadMentionsStore> thread_mentions;
   /** Account cards this device has checked and kept (profile.db). */
   std::unique_ptr<IPeerCardStore> peer_card_rows;

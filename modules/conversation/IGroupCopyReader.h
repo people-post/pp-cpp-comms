@@ -1,7 +1,7 @@
 #pragma once
 
-// A group copy as its member reads it (G010, G011, G018 items 5 and 7), and the port to the codec that opens it
-// (messaging's GroupE2ePayloadCodec, which CR029 keeps there).
+// A group copy as its member reads it, and the port to the codec that opens it (messaging's GroupE2ePayloadCodec, which
+// stays there).
 
 #include "common/Error.h"
 #include "delivery/types/RelayEnvelope.h"
@@ -17,11 +17,11 @@
 
 namespace pp::conversation {
 
-/** A group copy as its member reads it: the group it names (inside the ciphertext, G018 item 7) and the message. */
+/** A group copy as its member reads it: the group it names (inside the ciphertext) and the message. */
 struct GroupCopyRead {
   std::string group_id;
   ThreadMessage message;
-  /** The sender's roster as the copy states it (G018 item 5). */
+  /** The sender's roster as the copy states it. */
   GroupCopyState state;
 };
 

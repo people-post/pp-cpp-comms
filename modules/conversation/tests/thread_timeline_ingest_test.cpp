@@ -98,7 +98,7 @@ TEST_F(ThreadTimelineIngestTest, AStoredCopyMovesTheTailAndAnotherMessageAtItsSe
   rewound.message_id = "another";
   const IngestClassifierResult again = Classify(rewound);
   EXPECT_FALSE(again.persist_message);
-  EXPECT_EQ(again.decision, IngestDecision::SilentDiscard) << "the first seen keeps its seq (D046)";
+  EXPECT_EQ(again.decision, IngestDecision::SilentDiscard) << "the first seen keeps its seq";
 }
 
 TEST_F(ThreadTimelineIngestTest, ARefusedMessagesSeqIsConsumed) {
@@ -167,7 +167,7 @@ TEST(ThreadTimelineTest, TheTailMovesThroughStoredSeqsAndStopsAtTheFirstMissing)
   EXPECT_EQ(state.phase, PeerSyncPhase::Ok);
 }
 
-// T5: a refused message's seq, closed as empty, does not stop the tail when the gap before it fills.
+// A refused message's seq, closed as empty, does not stop the tail when the gap before it fills.
 TEST(ThreadTimelineTest, TheTailPassesASeqClosedAsEmpty) {
   PeerSyncState state = DefaultPeerSyncState();
   state.contiguous_peer_seq = 3;

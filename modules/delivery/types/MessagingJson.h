@@ -26,13 +26,12 @@ pp::common::Object RelayEnvelopeToJson(const RelayEnvelope& envelope);
 /** Application envelope JSON without relay routing fields (for blob encoding). */
 pp::common::Object RelayEnvelopeToApplicationJson(const RelayEnvelope& envelope);
 /**
- * Strict ingest, steps 1–2 of the receiver's order (release-compatibility SIGNED_FORMATS § 1.1, § 2.1): the
- * version (missing or below 4: an older app's, refused), then the fields and the extension area (`ext_b64`, kept as
- * received; malformed: refused). A higher `envelope_version` is a newer app's: read loosely, its routing and numbering
- * only, with `envelope_version` as sent, `needs_update` saying why and no payloads (INVENTORY T2) — the receive
- * pipeline closes its seqs and shows "update to view"; nothing in it is decrypted or verified. The typed blobs'
- * algorithm ids, the signature and the area's critical entries are the receiver's (EnvelopeSigner::UnknownAlgorithm
- * and Receive, with the sender's card).
+ * Strict ingest, steps 1–2 of the receiver's order: the version (missing or below 4: an older app's, refused), then the
+ * fields and the extension area (`ext_b64`, kept as received; malformed: refused). A higher `envelope_version` is a
+ * newer app's: read loosely, its routing and numbering only, with `envelope_version` as sent, `needs_update` saying why
+ * and no payloads — the receive pipeline closes its seqs and shows "update to view"; nothing in it is decrypted or
+ * verified. The typed blobs' algorithm ids, the signature and the area's critical entries are the receiver's
+ * (EnvelopeSigner::UnknownAlgorithm and Receive, with the sender's card).
  */
 pp::Roe<RelayEnvelope> ParseRelayEnvelope(const pp::common::Object& json);
 
@@ -59,8 +58,7 @@ pp::common::Object ChatBlobAckToJson(bool ok, const std::string& error = {});
 
 /**
  * The code a peer-direct server (history, blob, account card) answers a request it cannot read with: a newer
- * `auth_version`, an algorithm id or a critical extension it does not know (PeerRequestAuth v2, release-compatibility
- * SIGNED_FORMATS § 2.7) — never a silent close.
+ * `auth_version`, an algorithm id or a critical extension it does not know (PeerRequestAuth v2) — never a silent close.
  */
 inline constexpr char kUpdateNeededCode[] = "update_needed";
 /** `{"ok":false,"code":"update_needed"}`. */

@@ -7,11 +7,10 @@
 namespace pp::live {
 
 /**
- * A live session's roles (projects/capability-repos CR029 move 4): what one participant's seat does with the
- * session's media. A group call is everyone publishing and subscribing, a broadcast one publisher and many
- * subscribers. One vocabulary, each product's workflow on top (media-client-layers L001, L002), no base class. The
- * session itself is feature/live/LiveSession (live-sessions LS001, by composition); this file was lib/live/LiveSession.h
- * until then (LS003, settled question 2).
+ * A live session's roles: what one participant's seat does with the session's media. A group call is everyone
+ * publishing and subscribing, a broadcast one publisher and many subscribers. One vocabulary, each product's workflow
+ * on top (media-client-layers L001, L002), no base class. The session itself is feature/live/LiveSession (live-sessions
+ * LS001, by composition); this file was lib/live/LiveSession.h until then (LS003, settled question 2).
  */
 enum class LiveRole : uint8_t {
   Publisher,              // sends the session's media, receives none of it (a broadcaster)

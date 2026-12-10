@@ -1,23 +1,23 @@
 # P2P A/V calls — phases
 
-<!-- Moved from pp-dude's projects/p2p-av-calls/PHASES.md with the comms modules (capability-repos CR030), 2026-12-06; earlier history is pp-dude's. -->
+<!-- Moved here from the app's repo with the comms modules, 2026-12-06; earlier history is there. -->
 
 Ordering: docs → mesh alignment → signaling/ring → 1:1 voice → 1:1 video → group → polish → promote.
 
-Mesh prerequisites (see [p2p-mesh PHASES](https://github.com/people-post/pp-dude/blob/main/projects/p2p-mesh/PHASES.md)): **np → nr → nu → n3**, then seed **audio/video SFU** (n4 media caps, volunteer). **a1** overlaps mesh (V010); **a2** LAN dogfood OK; NAT’d mobile needs seed SFU.
+Mesh prerequisites: **np → nr → nu → n3**, then seed **audio/video SFU** (n4 media caps, volunteer). **a1** overlaps mesh (V010); **a2** LAN dogfood OK; NAT’d mobile needs seed SFU.
 
 ## v0 — Project docs
 
 - [x] README, DESIGN, CURRENT_STATE, DECISIONS, PHASES
-- [x] Register in `projects/README.md` + `AGENTS.md`
+- [x] Register in the projects index and the agents' guide
 - [x] ADRs V001–V009 (hybrid stack, hostless min-id coordinator, rotate-on-leave, shared media key, invite-only session, `call_wake`, cap, seed SFU, start/camera defaults)
-- [x] Cross-link p2p-mesh (calls as SFU consumer)
+- [x] Cross-link the mesh project (calls as SFU consumer)
 
 ## a0 — Mesh / SFU prerequisites alignment
 
-- [x] Document call dependency on nr/nu/n3 + seed SFU in p2p-mesh + call DESIGN (V010)
-- [x] `pp-node` seed profile sketch: volunteer `audio_relay` / `video_relay` (DESIGN § Mesh alignment)
-- [x] Confirm contact-first hop selection applies to media SFU (N014 → DESIGN)
+- [x] Document call dependency on nr/nu/n3 + seed SFU in the mesh project + call DESIGN (V010)
+- [x] Serving-node seed profile sketch: volunteer `audio_relay` / `video_relay` (DESIGN § Mesh alignment)
+- [x] Confirm contact-first hop selection applies to media SFU (→ DESIGN)
 - [x] Dogfood path defined: LAN direct ICE without SFU for a2 (V010)
 - [x] ADRs V010–V013 (parallel track, profile.db, ChatPayload signaling, WebRTC spike deferral)
 
@@ -37,7 +37,7 @@ Mesh prerequisites (see [p2p-mesh PHASES](https://github.com/people-post/pp-dude
 - [x] WebRTC library **spike ADR** ([V014](DECISIONS.md#v014--media-stack-libdatachannel--libopus--sdl)); code path for Opus on LAN
 - [x] ICE P2P signaling (`call_sdp` / `call_ice`); host candidates for LAN dogfood (no STUN/TURN yet)
 - [x] Shared media key wrap over pairwise E2E ([V015](DECISIONS.md#v015--pairwise-wrap-aad-for-call_media_key)); epoch 1 on accept + rotate
-- [x] Document platform audio deps (Linux Pulse/ALSA; Win WASAPI; Mac CoreAudio; mobile permissions TODO) — [BUILD](https://github.com/people-post/pp-dude/blob/main/docs/ops/BUILD.md) + [PLATFORMS](https://github.com/people-post/pp-dude/blob/main/docs/architecture/PLATFORMS.md#av-media-sdl--calls)
+- [x] Document platform audio deps (Linux Pulse/ALSA; Win WASAPI; Mac CoreAudio; mobile permissions TODO)
 - [x] Two-device voice call green path (document NAT vs LAN in CURRENT_STATE) — **LAN dogfood OK 2026-07-28; NAT not claimed**
 - [x] Light mute + ringtone + compact in-call chrome (a2 polish)
 
@@ -60,14 +60,14 @@ Delivery slice: [V016](DECISIONS.md#v016--a3-delivery-slice-lan-video-mobile-wir
 
 ## a4 — Group calls (≤8), guests, rotate-on-leave
 
-Delivery: [V020](DECISIONS.md#v020--a4-requires-true-sfu-no-full-mesh-media)–[V024](DECISIONS.md#v024--adaptive-call-media-over-generic-relay-channels). Blind `media_relay` (mesh N018–N021). No full-mesh.
+Delivery: [V020](DECISIONS.md#v020--a4-requires-true-sfu-no-full-mesh-media)–[V024](DECISIONS.md#v024--adaptive-call-media-11-p2p-and-sfu-generic-relay-channels). Blind `media_relay` (mesh n4-media). No full-mesh.
 
-- [x] Mesh gate: volunteer **`media_relay`** on org `pp-node` + desktop (default on) — n4-media / N021 framing
+- [x] Mesh gate: volunteer **`media_relay`** on the org serving node + desktop (default on) — n4-media framing
 - [x] Call consumer: N≥3 via forwarder; **1:1 stays P2P**; soft-migrate same `call_id`; re-pick (V021) — thin path
 - [x] **V024 adaptation:** shared policy module for **1:1 P2P and SFU** (audio ≫ lo ≫ hi; producer first); backends differ; a4 ships single video layer
 - [x] App-layer E2E under call media key on SFU path (V032; relay never holds keys)
-- [x] **↑/↓** budgets + **quote/ceiling** when hop used; initiator pays (V022 / N019) — volunteer quote path + **V032 hop token-bucket enforce**
-- [x] Hop pick: **contacts ∪ org seed** only (V023 / N020)
+- [x] **↑/↓** budgets + **quote/ceiling** when hop used; initiator pays (V022) — volunteer quote path + **V032 hop token-bucket enforce**
+- [x] Hop pick: **contacts ∪ org seed** only (V023)
 - [ ] Multi-invite; mid-call guest invite — API yes; chrome polish pending
 - [x] Rotate media key on leave + overlapping epochs (V003) — existing a1 path
 - [ ] In-call roster (mute / camera / speaking if cheap) — mute/camera roster exists; speaking pending; **Immersive people grid** (V031) landed for voice presence
@@ -85,13 +85,13 @@ Delivery: [V020](DECISIONS.md#v020--a4-requires-true-sfu-no-full-mesh-media)–[
 
 ## m1 — Libp2p-only voice (V026)
 
-North star: [NETWORKING.md](https://github.com/people-post/pp-dude/blob/main/docs/architecture/NETWORKING.md), [V026](DECISIONS.md#v026--libp2p-only-call-media-http--libp2p-networking), mesh [N022](https://github.com/people-post/pp-dude/blob/main/projects/p2p-mesh/DECISIONS.md#n022--libp2p-investment-http-settle-preferred-chain-backup). Mobile LAN: [V027](DECISIONS.md#v027--mobile-call-scoped-listen-on-wi-fi) + mesh [N025](https://github.com/people-post/pp-dude/blob/main/projects/p2p-mesh/DECISIONS.md#n025--mobile-call-scoped-listen-on-wi-fi-not-full-node) / [nm](https://github.com/people-post/pp-dude/blob/main/projects/p2p-mesh/PHASES.md#nm--mobile-call-scoped-listen-n025).
+North star: [V026](DECISIONS.md#v026--libp2p-only-call-media-http--libp2p-networking). Mobile LAN: [V027](DECISIONS.md#v027--mobile-call-scoped-listen-on-wi-fi).
 
 - [x] 1:1 Opus over libp2p direct (LAN dialable PeerId+ma) — `CallMediaDirectService` + `CallMediaBridge`
 - [x] 1:1 undialable → hop / circuit (explicit; not ICE Retry) — `TryEnsurePeerReachable` + protocol-scoped circuit hops
 - [x] Loopback compose: circuit + call-media Opus (`CircuitCallMediaComposeTest`); circuit + media_relay fan-out (`CircuitMediaRelayComposeTest`)
-- [x] Mobile callee on Wi‑Fi: ephemeral listen during foreground call (V027 / nm)
-- [ ] N≥3 remains `media_relay`; unify engine on libp2p send/recv (N021)
+- [x] Mobile callee on Wi‑Fi: ephemeral listen during foreground call (V027)
+- [ ] N≥3 remains `media_relay`; unify engine on libp2p send/recv
 - [x] App AEAD under call media key on media frames (direct 1:1 path + SFU V032)
 - [x] Receiver per-stream playout + hop load admission / A↑A↓ enforce (V032)
 - [x] Stop extending legacy WebRTC bridge; libp2p connect-fail UI hints via `PlatformUserHints`
@@ -112,13 +112,13 @@ North star: [NETWORKING.md](https://github.com/people-post/pp-dude/blob/main/doc
 
 ## sm — Transport session machines (V033) — docs before code
 
-Robustness refactor for long-lived host media sessions. Spec: [SESSION_MACHINES.md](SESSION_MACHINES.md). Mesh attach twin: [MEDIA_RELAY_ATTACH.md](https://github.com/people-post/pp-dude/blob/main/projects/p2p-mesh/MEDIA_RELAY_ATTACH.md) (N026). **Do not start structural code until s1 open questions are frozen.**
+Robustness refactor for long-lived host media sessions. Spec: [SESSION_MACHINES.md](SESSION_MACHINES.md). **Do not start structural code until s1 open questions are frozen.**
 
-- [x] s0 — Design docs + [V033](DECISIONS.md#v033--transport-session-machines-not-host-wide-inbound-sm) (+ mesh N026)
+- [x] s0 — Design docs + [V033](DECISIONS.md#v033--transport-session-machines-not-host-wide-inbound-sm) (+ the mesh's media-relay attach spec)
 - [x] s1 — Freeze open questions in SESSION_MACHINES (mutex strand, blocking Connect, instant Failed→Idle, Detach-then-Connect)
 - [x] s2a — `CallMediaDirectService` session phases/events; glare + Detach via phase; loopback tests (`CallMediaDirectServiceTest`)
 - [x] s2c — Flag soup collapsed to phase (+ `connect_settled` waiter / `offerer_glare`); race homes noted in SESSION_MACHINES / CALLS.md
-- [x] s3a — media-relay inbound attach SM (mesh N026)
+- [x] s3a — media-relay inbound attach SM
 - [x] s3b — media-relay client `AcceptAndAttach` SM + Detach abort
 - [x] Circuit compose loopbacks — `CircuitCallMediaComposeTest` + `CircuitMediaRelayComposeTest`
 - [ ] s4 — Optional circuit bridge SM; point CALLS.md critical races at phase homes
@@ -134,7 +134,7 @@ Pay off post-V026/m2 migration so 1:1 Amp call-media is mature: frozen requireme
 - [x] D4 — **Automated:** `AmpCircuitPairComposeTest` + `B-CALL-HOP` / `B-HARD-CALL` as NAT stand-in; CALLS V038; s4 deferred; no required human NAT pair
 
 **Non-goals:** `StartSfu` rename campaign; L3.5 multi-hop; SoftMigrate-for-1:1 reopen; s4 unless Leave hangs.  
-**Dogfood:** never the only gate — [TESTING.md](https://github.com/people-post/pp-dude/blob/main/docs/architecture/TESTING.md); purpose IDs in [TEST_STRATEGY.md](https://github.com/people-post/pp-dude/blob/main/docs/ops/TEST_STRATEGY.md).
+**Dogfood:** never the only gate; the purpose IDs above are.
 
 ## pm — Call planner machines (V039)
 
@@ -151,7 +151,7 @@ Layered Apply FSMs under Lifecycle Status: Direct (`CallMediaBridge`) and Hop (`
 
 ## lv — Video on libp2p (V034)
 
-Voice-on-libp2p is green ([m1](#m1--libp2p-only-voice-v026)). Video reuses a3 capture/tiles and N021 channel 1; it does **not** revive WebRTC.
+Voice-on-libp2p is green ([m1](#m1--libp2p-only-voice-v026)). Video reuses a3 capture/tiles and relay channel 1; it does **not** revive WebRTC.
 
 - [x] V034 ADR freeze — H264 video_lo; v2 call-media frames; SFU E2E; hop audio-priority drop
 - [x] Frame crypto v2 (`channel` byte) + 128 KiB 1:1 cap; decrypt v1 as audio
@@ -170,7 +170,7 @@ Thin `CallStack` to phase assembly; mesh-media siblings live under **`CallMediaP
 - [x] cs1 — `CallMediaPlane` owns Amp transport / dial / relay / hop-reach / bridge / dial book; stack thin-forwards
 - [x] cs2 — Trim redundant stack surface; promote ownership map into [CALLS.md](../../architecture/CALLS.md)
 
-**Non-goals:** Seat inside CSM; Hub N025 listen *execution*; wire/behavior changes.  
+**Non-goals:** Seat inside CSM; Hub call-scoped listen *execution*; wire/behavior changes.  
 **Exit:** `call_ui_backend_stack_test` + `call_dual_stack_compose_test` + call lifecycle gtests green; CALLS.md names Amp + CallMediaPlane.
 
 ## ci — CallStack composition independence (Lifecycle ports)
@@ -199,7 +199,7 @@ Continue composition independence: CSM talks to Direct media only via **`CallDir
 
 Drop standing `CallLifecycle*` / `LiveMediaClaim*` on CSM — [V043](DECISIONS.md#v043--callsessionlifecycleports--callmediaseatports).
 
-- [x] sl0 — ADR + AGENTS/CALLS anti same-class file-split note
+- [x] sl0 — ADR + agents' guide / CALLS anti same-class file-split note
 - [x] sl1 — `CallSessionLifecyclePorts`; `SetLifecyclePorts` + `WireTopologyLifecycle`
 - [x] sl2 — `CallMediaSeatPorts`; `SetMediaSeatPorts` + `WireTopologySeat`
 - [x] sl3 — Stack install/clear; compose test; CALLS composition table
@@ -254,9 +254,9 @@ Drop Topology friend + private poke — [V047](DECISIONS.md#v047--callhopmigrate
 
 ## ha — Hop arming vocabulary (V048 first application)
 
-Apply the repo-wide [composition vocabulary](https://github.com/people-post/pp-dude/blob/main/docs/architecture/COMPOSITION_VOCABULARY.md) guideline ([V048](DECISIONS.md#v048--composition-vocabulary-no-upward-concepts)) to Topology/Workflow first (Lifecycle enums must not appear downward).
+Apply the repo-wide composition vocabulary guideline ([V048](DECISIONS.md#v048--composition-vocabulary-no-upward-concepts)) to Topology/Workflow first (Lifecycle enums must not appear downward).
 
-- [x] ha0 — ADR (project guideline) + COMPOSITION_VOCABULARY.md + CALLS.md note
+- [x] ha0 — ADR (project guideline) + composition-vocabulary write-up + CALLS.md note
 - [x] ha1 — Replace `CallTopologyLifecyclePorts` with hop-native arming / progress ports; Stack adapter maps to Lifecycle Status
 - [x] ha2 — Drop `CallMediaStatus` / Lifecycle status reads from Topology + `CallHopMigrateWorkflow`; prefer single hop `Apply`/progress path
 - [x] ha3 — Bridge Lifecycle pointer → `CallDirectArmingPorts` (same guideline)
@@ -274,7 +274,7 @@ Apply the repo-wide [composition vocabulary](https://github.com/people-post/pp-d
 
 One rule set for 3+ invitees — [V050](DECISIONS.md#v050--group-call-topology-11-first-planned-hop-monotonic). Each step lands with a Tier B case in `call_group_stack_compose_test` (B-GROUP-CALL).
 
-- [x] gt0 — ADR + CALLS.md topology rules + pricing P004 (deferred paid-hop handover)
+- [x] gt0 — ADR + CALLS.md topology rules + pricing (deferred paid-hop handover)
 - [x] gt1 — Invites carry the full roster **and** planners arm on joined count (ship together); regression: first acceptor's path independent of invite order (`EveryInviteeSeesTheWholeInviteList`, `SecondInviteeAcceptingFirstGetsTheDirectPath`, `SimultaneousAcceptsConvergeOnTheHop`)
 - [x] gt2 — Initiator leaves with ≥2 remaining: call stays on the hop; earliest-joined remaining owns re-picks (`InitiatorLeaveKeepsTheRestOnTheHop`; `SelectCallInitiator` order-independent tie-break)
 - [x] gt3 — `planned_hop` picked at StartCall from the invite list (no attach) and carried in `CallInvite`; SoftMigrate at the third join uses it (`ThirdJoinMigratesOntoThePlannedHop`; session columns `planned_hop` / `planned_hop_ma`)
@@ -283,7 +283,7 @@ One rule set for 3+ invitees — [V050](DECISIONS.md#v050--group-call-topology-1
 - [x] gt5 — Later joins: a newcomer the hop cannot serve (unreachable, or refused as full — both surface as its attach failure) reports to the owner (the invite-hint attach failure no longer just leaves); the owner moves the group only to a hop no member reported unreachable (their accept reports) and the newcomer can dial, once per joiner (failing again on that hop → refuse), and guests follow the owner's new hop (`CallSfuAttach` from the owner while attached elsewhere; others' attaches stay publisher announces) (`LaterJoinerThatCannotReachTheHopMovesTheGroupOnce`, `LaterJoinerRefusedWhenNoHopServesEveryone`, `NoSecondHopChangeForTheSameJoiner`)
 - [x] gt6 — Hard lab: second hop + per-probe blocks; B-HARD-GROUP-ADJUST-NAT (gt4) and B-HARD-GROUP-MOVE-NAT (gt5) green
 
-**Non-goals:** re-evaluating on leave; multi-SFU; paid-hop ownership handover (pricing P004).  
+**Non-goals:** re-evaluating on leave; multi-SFU; paid-hop ownership handover (pricing).  
 **Exit:** gt1–gt5 gtests green; B-HARD-GROUP-CALL-NAT green.
 
 ## cm — Call model (V055)
@@ -338,4 +338,4 @@ One PR per phase; compose tests + call lab scenarios each time.
 - [ ] Screen share
 - [ ] Recording (explicit user action)
 - [ ] Ambient group Join policy (if ever)
-- [ ] Paid SFU metering as **capacity regulation** (N020 mid/long) — not revenue-first
+- [ ] Paid SFU metering as **capacity regulation** (V023 mid / long term) — not revenue-first

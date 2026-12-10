@@ -66,8 +66,8 @@ private:
   bool configured_ = false;
 };
 
-// #474: remote video is decoded outside the media lock, so a slow decode holds neither the getters
-// nor the audio path (playout and capture take the same lock).
+// Remote video is decoded outside the media lock, so a slow decode holds neither the getters nor the audio path
+// (playout and capture take the same lock).
 TEST(MediaEngineDecodeLockTest, ASlowDecodeHoldsNeitherGettersNorAudio) {
   std::atomic<bool> decoding{false};
   MediaDeviceArbiter devices(std::make_unique<AudioOnlyBackend>());
@@ -142,7 +142,7 @@ MediaEngine::MediaPacket VideoPacket(uint32_t seq, size_t size) {
   return video;
 }
 
-// #816: inbound media arrives on the mesh's io lane. A decode waits on the hardware codec (up to its budget), so the
+// Inbound media arrives on the mesh's io lane. A decode waits on the hardware codec (up to its budget), so the
 // receiving thread only queues the access unit: the engine's decode thread decodes it.
 TEST(MediaEngineDecodeLockTest, TheReceivingThreadNeverWaitsForADecode) {
   std::atomic<bool> decoding{false};

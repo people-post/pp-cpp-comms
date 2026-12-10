@@ -38,8 +38,8 @@ TEST(LiveAdaptationTest, PathPressureDropsVideo) {
   EXPECT_FALSE(d.publish_video_lo);
 }
 
-// #888: adaptation is re-judged every second, so a pause for path pressure needs the path steady before video comes
-// back; anything else applies at once.
+// Adaptation is re-judged every second, so a pause for path pressure needs the path steady before video comes back;
+// anything else applies at once.
 LiveAdaptationDecision VideoOn() {
   LiveAdaptationInput in;
   in.per_user_up_bps = 600'000;

@@ -36,10 +36,10 @@ namespace pp::account {
 namespace {
 
 /**
- * The registered slot's token as Me shows it: its first characters, then dots. Never the prefix of a key format
- * (the relay's tokens are `ppl1.<kid>.<payload>.<signature>`, RC018 item 2): only what the slot holds.
+ * The registered slot's token as Me shows it: its first characters, then dots. Never the prefix of a key format (the
+ * relay's tokens are `ppl1.<kid>.<payload>.<signature>`): only what the slot holds.
  */
-std::string MaskBriefLlmApiKey(const std::string& key) {
+std::string MaskLlmApiKey(const std::string& key) {
   constexpr size_t kShown = 8;
   if (key.empty()) {
     return "";
@@ -63,8 +63,8 @@ void FillRegistrationFields(ProfileIdentityView& view, const LocalIdentity& iden
   view.register_label = RegistrationActionLabel(status);
   view.show_register = true;
   view.show_rotate = (status == RegistrationStatus::Active || status == RegistrationStatus::ExpiringSoon) &&
-                     !identity.brief_llm_api_key.empty();
-  view.brief_llm_key_masked = MaskBriefLlmApiKey(identity.brief_llm_api_key.Reveal());
+                     !identity.backend_llm_api_key.empty();
+  view.backend_llm_key_masked = MaskLlmApiKey(identity.backend_llm_api_key.Reveal());
 }
 
 } // namespace
@@ -114,17 +114,16 @@ std::string OwnAccount::OwnAccountId() const {
 // --- Our card ---------------------------------------------------------------------------
 
 bool OwnAccount::SetCardRelays() {
-  // Our card lists the relays we register on (multi-relay MR002), preferred first, each with the relay id its address
-  // names (MR008, SIGNED_FORMATS § 3.3: a relay not pinned yet, or not proving its address, is left off); OwnCards
-  // keeps the https ones.
+  // Our card lists the relays we register on, preferred first, each with the relay id its address names (a relay not
+  // pinned yet, or not proving its address, is left off); OwnCards keeps the https ones.
   const auto pins = relays_.Pins();
   OwnCards* const own = Own();
   if (own == nullptr || !pins) {
     return false;
   }
   const bool https_changed = own->SetRelays(pins->PinnedRelays(relays_.OurRelayOrigins()));
-  // Our node relays (NR004, NR011): amp_relays, and the ones whose certificate names us as owner; and how contacts
-  // deliver to us, the person's choice (NR009).
+  // Our node relays: amp_relays, and the ones whose certificate names us as owner; and how contacts deliver to us, the
+  // person's choice.
   const std::string account_id = OwnAccountId();
   const auto node_changed = own->SetRelayEntries({.amp_relays = relays_.NodeRelays().CardEntries(),
                                                   .delivery = relays_.NodeRelays().Delivery(),
@@ -213,7 +212,7 @@ OwnCardAnswers OwnAccount::AskOurRelaysForOwnCard(const std::string& account_id)
       ports_.card_directories ? ports_.card_directories() : std::vector<std::string>{};
   for (const std::string& origin : directories) {
     if (pins && pins->IdentityMismatch(origin)) {
-      continue; // doesn't match its link: not used (MR008)
+      continue; // doesn't match its link: not used
     }
     auto stored = FetchStoredAccountCard(origin, account_id);
     if (!stored) {
@@ -246,8 +245,7 @@ void OwnAccount::OnOwnCardChanged(const AccountCard& card) {
     if (Stopping() || IsMainDevice()) {
       return; // the main device's list and pins are its own
     }
-    // A linked device takes our own card's word on each relay's identity (MR007, MR008: its relay id), then follows
-    // its list.
+    // A linked device takes our own card's word on each relay's identity (its relay id), then follows its list.
     if (const auto relay_pins = relays_.Pins()) {
       relay_pins->TakeOwnCard(relays);
     }
@@ -300,8 +298,8 @@ Roe<void> OwnAccount::RemoveOwnDevice(const std::string& peer_id) {
   if (!card) {
     return card.error();
   }
-  // Siblings hear through our own mailbox (OwnCards::SetOnChanged) — the removed device too, which then stops;
-  // contacts stop sending to it once they hold this card (M021 limit 4: eventual).
+  // Siblings hear through our own mailbox (OwnCards::SetOnChanged) — the removed device too, which then stops; contacts
+  // stop sending to it once they hold this card (eventually, not at once).
   if (AccountLockerWorkflow* const locker = Locker()) {
     locker->ForgetDeviceName(peer_id, util::NowUnixMs());
   }
@@ -472,8 +470,8 @@ void OwnAccount::PublishAccountLockerSoon() {
       if (!seed || !identity) {
         return; // could not be read now: the next attempt tries again
       }
-      // An account from before M023 (no seed), not registered, or (M021 d4) a signed-out device that no longer speaks
-      // for the account: nothing to publish, now or later — the indicator must not wait for it.
+      // An older account (no recovery seed), not registered, or a signed-out device that no longer speaks for the
+      // account: nothing to publish, now or later — the indicator must not wait for it.
       OwnCards* const own = Own();
       const bool signed_out = own != nullptr && own->SignedOut();
       if (LockerSyncImpossible(seed->has_value(), identity->registered, signed_out)) {
@@ -522,7 +520,7 @@ Roe<void> OwnAccount::RestoreFromRecoveryPhrase(const SecretText& phrase, const 
     return Error("No account was found for this recovery phrase");
   }
   AccountLockerState& state = (*fetched)->state;
-  // The account from its seed, as a link brings it, on a fresh list of this device's (M021 §8, M023 §8).
+  // The account from its seed, as a link brings it, on a fresh list of this device's.
   if (auto imported = LinkDeviceCoordinator::ImportAccount(Identity(), *Secrets()->Vault(), Secrets(), *seed,
                                                            kCardIntentFresh, state.nickname, pin);
       !imported) {
@@ -630,7 +628,7 @@ ProfileIdentityView OwnAccount::LoadProfileIdentityView() {
   view.account_id = identity->account_id;
   view.contact_locator = OwnContactLocator().valueOr("");
   view.public_key_b64 = identity->account_signing_public_key_b64;
-  FillRegistrationFields(view, *identity, relays_.Registration()->BaseUrl()); // the preferred relay's (MR006)
+  FillRegistrationFields(view, *identity, relays_.Registration()->BaseUrl()); // the preferred relay's
   view.profile_icon_path = ProfileIconLocalPath(data_dir_);
   view.profile_has_icon = !view.profile_icon_path.empty();
   return view;
@@ -744,9 +742,8 @@ Roe<ContactLocator> OwnAccount::OwnLocator() const {
     return Error("Account not set up");
   }
   ContactLocator locator{.account_id = identity->account_id, .nickname = identity->nickname};
-  // Our preferred relay (the one we register on) and the relay id it proves (MR008, SIGNED_FORMATS § 3.3), so a
-  // contact adding us can write before it has our card (R4); an `http://` lab relay, or one not pinned, is left out,
-  // as our card leaves it.
+  // Our preferred relay (the one we register on) and the relay id it proves, so a contact adding us can write before it
+  // has our card; an `http://` lab relay, or one not pinned, is left out, as our card leaves it.
   const std::string preferred = NormalizeRegistrationBackend(relays_.Registration()->BaseUrl());
   if (const auto pins = relays_.Pins()) {
     locator.relay = RelayAddress{.origin = preferred, .relay_id = pins->PinnedRelayId(preferred).value_or(RelayId{})};
@@ -805,7 +802,7 @@ Roe<void> OwnAccount::CheckCanLinkDevice() {
   if (!MessagingReady() || own == nullptr) {
     return Error("Messaging is not ready");
   }
-  // M021 d4: only the main device adds a device to the list; the new device appends itself to its card.
+  // Only the main device adds a device to the list; the new device appends itself to its card.
   auto devices = OwnDevices();
   if (!devices) {
     return devices.error();
@@ -816,7 +813,7 @@ Roe<void> OwnAccount::CheckCanLinkDevice() {
   if (!devices->devices.empty() && devices->devices.front().peer_id != devices->self_peer_id) {
     return Error("Only your main device can add a device");
   }
-  // The new device fetches the card from our relays (M027): this device must have one, registered with them.
+  // The new device fetches the card from our relays: this device must have one, registered with them.
   if (auto card = own->Card(util::NowUnixMs()); !card) {
     return Error("This device has no account card yet: " + card.error().message);
   }

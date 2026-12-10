@@ -26,9 +26,9 @@
 namespace pp::delivery {
 namespace {
 
-// Sending in list order (multi-relay R2; docs/contracts/SERVICE_ENDPOINTS.md § Sending by the list): a contact's relays
-// in its card's order, a relay that just failed after the healthy ones, our preferred relay when no list is known, and
-// `recipient_not_registered` everywhere answered by the newest card and one more try.
+// Sending in list order: a contact's relays in its card's order, a relay that just failed after the healthy ones, our
+// preferred relay when no list is known, and `recipient_not_registered` everywhere answered by the newest card and one
+// more try.
 
 constexpr const char kMe[] = "account:me";
 constexpr const char kBob[] = "account:bob";
@@ -353,15 +353,15 @@ TEST_F(RelaySendCoordinatorTest, ARelayOfOursOnAContactsListIsSentAsOurs) {
   EXPECT_TRUE(made_.empty()) << "the same relay, written differently: our registered client";
 }
 
-// MR007-SEND, SIGNED_FORMATS § 3.4: a send into a contact's relay gets a client for the relay id its card names.
+// A send into a contact's relay gets a client for the relay id its card names.
 TEST_F(RelaySendCoordinatorTest, AContactsRelayIsSignedForTheCardsRelayId) {
   bobs_relays_ = {kBobsA};
   ASSERT_TRUE(coordinator_.Send(EnvelopeTo(kBob)));
   EXPECT_EQ(made_for_, std::vector<std::string>({PeerIdOf(kBobsA)}));
 }
 
-// MR007-SEND: a card entry our pins disagree with is skipped — the next relay of the list takes the send — and the
-// skipped relay is not marked unhealthy; the contact page hears of it.
+// A card entry our pins disagree with is skipped — the next relay of the list takes the send — and the skipped relay is
+// not marked unhealthy; the contact page hears of it.
 TEST_F(RelaySendCoordinatorTest, ACardEntryConflictingWithAPinIsSkipped) {
   bobs_relays_ = {kBobsA, kBobsB};
   coordinator_.SetCardRelayCheck([](const AccountCardRelay& relay) {
@@ -380,8 +380,8 @@ TEST_F(RelaySendCoordinatorTest, ACardEntryConflictingWithAPinIsSkipped) {
   EXPECT_EQ(static_cast<Err::Auth>(sent.error().code), Err::Auth::WrongAudience);
 }
 
-// MR007-SEND: `wrong_audience` tries the next relay, counts like recipient_not_registered toward the newest-card
-// fetch, and leaves RelayHealth alone.
+// `wrong_audience` tries the next relay, counts like recipient_not_registered toward the newest-card fetch, and leaves
+// RelayHealth alone.
 TEST_F(RelaySendCoordinatorTest, AWrongAudienceTriesTheNextRelayWithoutAHealthMark) {
   bobs_relays_ = {kBobsA, kBobsB};
   Relay(kBobsA)->Answer({WrongAudience()});
@@ -434,8 +434,8 @@ TEST(RelaySendCoordinatorNoRelayTest, NoRelayFailsTheSend) {
   EXPECT_EQ(AppError::CategoryOf(sent.error()), ErrorCategory::Config);
 }
 
-// Through the real client: Bob's relay is not one we registered on, so it asks for our key (MR003), and the send
-// goes to it once more with the key.
+// Through the real client: Bob's relay is not one we registered on, so it asks for our key, and the send goes to it
+// once more with the key.
 TEST(RelaySendCoordinatorHttpTest, AForeignRelayGetsOurKeyWhenItAsksForIt) {
   using test::ScriptedHttpServer;
   ScriptedHttpServer bobs;
@@ -478,8 +478,8 @@ TEST(RelaySendCoordinatorHttpTest, AForeignRelayGetsOurKeyWhenItAsksForIt) {
   EXPECT_FALSE(bodies[0].contains("sender_public_key_b64"));
   EXPECT_EQ(bodies[1].getString("sender_public_key_b64").value_or(""),
             Base64Encode(TypedSigningPublicKey(Base64Decode(held_key).value()).value()))
-      << "typed (SIGNED_FORMATS § 2.8)";
-  EXPECT_EQ(bodies[1].getString("audience").value_or(""), PeerIdOf(bobs_origin)) << "the card's PeerId (MR007)";
+      << "typed";
+  EXPECT_EQ(bodies[1].getString("audience").value_or(""), PeerIdOf(bobs_origin)) << "the card's PeerId";
 }
 
 } // namespace

@@ -15,13 +15,12 @@
 namespace pp::pricing {
 
 /**
- * Per-peer initiation billing state (P001).
- * Persists under profile `initiation_billing.json`. Keyed by the peer's Account ID (or a peer id where no account is
- * known). Schema 2, also its floor: an older, unversioned or newer file is refused (release 1 starts clean,
- * release-compatibility RC017).
+ * Per-peer initiation billing state. Persists under profile `initiation_billing.json`. Keyed by the peer's Account ID
+ * (or a peer id where no account is known). Schema 2, also its floor: an older, unversioned or newer file is refused
+ * (release 1 starts clean).
  *
- * A peer's floor is read from its newest kept account card when one is known (CardFloors, multi-relay MR005), the
- * relay's `payment_required` over a card it came after, and the directory's / `charge_required`'s only without a card
+ * A peer's floor is read from its newest kept account card when one is known (CardFloors), the relay's
+ * `payment_required` over a card it came after, and the directory's / `charge_required`'s only without a card
  * (PeerInitiationFloor): Get gives that one.
  */
 class InitiationBillingStore : public Module, public IInitiationBillingBook {
@@ -33,7 +32,7 @@ public:
 
   /**
    * Reads the file. One it cannot read (newer, below the floor, not JSON) is kept as it is: this run's rows live in
-   * memory and every save is refused (INVENTORY S2), until a Load that reads.
+   * memory and every save is refused, until a Load that reads.
    */
   Roe<void> Load();
   Roe<void> Save() const;

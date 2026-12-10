@@ -28,9 +28,9 @@
 namespace pp::delivery {
 namespace {
 
-// Receiving on every relay of ours (multi-relay R2; SERVICE_ENDPOINTS § Several relays): the preferred relay at the
-// app's pace, the others every kOtherRelaysEverySyncs-th sync and on every forced one, each with its own cursor, acked
-// on the relay a batch came from, and another relay only once we are registered there.
+// Receiving on every relay of ours: the preferred relay at the app's pace, the others every kOtherRelaysEverySyncs-th
+// sync and on every forced one, each with its own cursor, acked on the relay a batch came from, and another relay only
+// once we are registered there.
 
 constexpr const char kMe[] = "account:me";
 constexpr const char kPreferred[] = "https://a.example/api/relay";
@@ -211,7 +211,7 @@ TEST_F(RelayInboxCoordinatorTest, EachRelayPollsOnFromItsOwnCursorAcrossARestart
   EXPECT_EQ(preferred_->polled_with.back(), "a-1");
   EXPECT_EQ(other_->polled_with.back(), "b-1");
   const RelayInboxCursors kept = LoadRelayInboxCursors(dir_.string(), kMe);
-  EXPECT_TRUE(kept.preferred.empty()) << "every relay's cursor is kept by its origin (profile-model P3)";
+  EXPECT_TRUE(kept.preferred.empty()) << "every relay's cursor is kept by its origin";
   EXPECT_EQ(kept.others.at(RelayOriginKey(kPreferred)), "a-1");
   EXPECT_EQ(kept.others.size(), 2u);
 }
@@ -224,9 +224,9 @@ TEST_F(RelayInboxCoordinatorTest, ARelayThatFailsIsReportedAndTheOthersStillDeli
   EXPECT_EQ(taken_, std::vector<std::string>({std::string(kOther) + " m1"}));
 }
 
-// T14: a relay refusing the poll for good (426, 400 relay_upgrade_required / unsupported_sign_version, wrong_audience
-// at the PeerId it presents) is not asked every 2 s: it waits kRefusedFirstMs, doubling to kRefusedMaxMs, forced syncs
-// too; the others go on, and an answer ends the back-off.
+// A relay refusing the poll for good (426, 400 relay_upgrade_required / unsupported_sign_version, wrong_audience at the
+// PeerId it presents) is not asked every 2 s: it waits kRefusedFirstMs, doubling to kRefusedMaxMs, forced syncs too;
+// the others go on, and an answer ends the back-off.
 TEST_F(RelayInboxCoordinatorTest, APermanentRefusalBacksThePollOff) {
   for (const Error& refusal : {AppError::Auth(Err::Auth::ClientUpgradeRequired, "426"),
                                AppError::Auth(Err::Auth::RelayUpgradeRequired, "relay_upgrade_required"),
@@ -284,8 +284,8 @@ TEST_F(RelayInboxCoordinatorTest, TheBackOffStopsAtItsLongest) {
   EXPECT_EQ(preferred_->polled_with.size(), 13u) << "at most every kRefusedMaxMs, never further apart";
 }
 
-// My relays (MR006): a relay made preferred polls on from its own cursor; a relay that leaves the list loses its
-// cursor, in the file too.
+// My relays: a relay made preferred polls on from its own cursor; a relay that leaves the list loses its cursor, in the
+// file too.
 TEST_F(RelayInboxCoordinatorTest, ARelayMadePreferredPollsOnFromItsOwnCursor) {
   preferred_->Queue({"m1"}, "a-1");
   other_->Queue({"m2"}, "b-1");
@@ -315,7 +315,7 @@ TEST_F(RelayInboxCoordinatorTest, ARelayLeavingTheListLosesItsCursor) {
   EXPECT_EQ(other_->polled_with.back(), "") << "added again: from its oldest message";
 }
 
-// T7: a list change that leaves an inbox as it was keeps it: a poll under way there keeps the cursor it brings back.
+// A list change that leaves an inbox as it was keeps it: a poll under way there keeps the cursor it brings back.
 TEST_F(RelayInboxCoordinatorTest, AnUnchangedInboxKeepsItsPollUnderWayAcrossAListChange) {
   preferred_->Queue({"m1"}, "a-1");
   auto third = std::make_shared<FakeInbox>();

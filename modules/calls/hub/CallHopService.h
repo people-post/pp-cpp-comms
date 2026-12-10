@@ -31,7 +31,7 @@ public:
   /**
    * The mesh's relay client and hop discovery (rebound on mesh start / stop; hop paths re-read it, and take the new
    * send port, in OnRelayDepsChanged). The old client's port closes first (L015: detach dependents → rewire → rebind):
-   * a frame on its way to it is waited out, and no frame reaches it after this returns (#890).
+   * a frame on its way to it is waited out, and no frame reaches it after this returns.
    */
   void SetMediaRelayDeps(CallHopMediaRelayDeps deps) {
     device_->SetRelay(deps.AttachPorts()); // live's relay view (LiveDevice): the old port closes, a new one opens

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Each module includes only what it builds on (pp-dude projects/capability-repos DESIGN § Target, CR030).
+"""Each module includes only what it builds on.
 
 A module's files (modules/<name>/, tests included) may include its own headers, the modules below it, pp-cpp-core's
 capabilities below it, and the pinned libraries every module may use (pp-cpp-common, -crypto, -amp, -mesh). What a

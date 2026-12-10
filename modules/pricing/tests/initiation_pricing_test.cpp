@@ -114,8 +114,8 @@ TEST(InitiationBillingStoreTest, PersistsState) {
   std::filesystem::remove_all(dir);
 }
 
-// initiation_billing.json's floor is release 1's schema, 2 (RC017): a version 1 file, an unversioned one and the flat
-// form before `peers` are refused, not read.
+// initiation_billing.json's floor is release 1's schema, 2: a version 1 file, an unversioned one and the flat form
+// before `peers` are refused, not read.
 TEST(InitiationBillingStoreTest, AFileBelowTheFloorIsRefused) {
   const auto dir = std::filesystem::temp_directory_path() /
                    ("pp_initiation_billing_v1_" + std::to_string(::testing::UnitTest::GetInstance()->random_seed()));
@@ -135,8 +135,8 @@ TEST(InitiationBillingStoreTest, AFileBelowTheFloorIsRefused) {
   std::filesystem::remove_all(dir);
 }
 
-// INVENTORY S2: a file the store could not read — a newer app's here — is never written over: this run's rows live
-// in memory, every save is refused, and the file stays as it was.
+// A file the store could not read — a newer app's here — is never written over: this run's rows live in memory, every
+// save is refused, and the file stays as it was.
 TEST(InitiationBillingStoreTest, ANewerFileIsRefusedAndNeverWrittenOver) {
   const auto dir = std::filesystem::temp_directory_path() /
                    ("pp_initiation_billing_newer_" + std::to_string(::testing::UnitTest::GetInstance()->random_seed()));
@@ -160,8 +160,8 @@ TEST(InitiationBillingStoreTest, ANewerFileIsRefusedAndNeverWrittenOver) {
   std::filesystem::remove_all(dir);
 }
 
-// A stranger's price is its card's (multi-relay MR005): the newest kept card says it; the relay's payment_required
-// speaks over a card it came after; the directory's entry and charge_required count only while no card is known.
+// A stranger's price is its card's: the newest kept card says it; the relay's payment_required speaks over a card it
+// came after; the directory's entry and charge_required count only while no card is known.
 class PeerFloorTest : public ::testing::Test {
 protected:
   void SetUp() override {

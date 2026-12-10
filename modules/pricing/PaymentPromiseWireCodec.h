@@ -10,7 +10,7 @@
 
 namespace pp::pricing {
 
-/** System-message control types for exchanging signed payment-promise receipts (P002). */
+/** System-message control types for exchanging signed payment-promise receipts. */
 enum class PaymentPromiseControlType {
   PromiseOffer,
   PromiseAccept,

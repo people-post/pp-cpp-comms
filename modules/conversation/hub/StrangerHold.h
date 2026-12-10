@@ -10,11 +10,11 @@
 namespace pp::conversation {
 
 /**
- * The "held" state of a 1:1 chat (B236): the recipient has not added us, the relay refused a send of ours for its
- * stranger quota, and that message — the probe — is still queued (tried again by the outbox; sent at once if the
- * recipient's grant arrives). While held, the chat sends nothing more and shows one line saying why. It ends when the
- * probe is no longer queued: accepted (the grant came, or the quota refreshed) or failed for good (then the next send
- * may try again). Read from the store alone, so it survives leaving the chat and a restart: a stored "held" line
+ * The "held" state of a 1:1 chat: the recipient has not added us, the relay refused a send of ours for its stranger
+ * quota, and that message — the probe — is still queued (tried again by the outbox; sent at once if the recipient's
+ * grant arrives). While held, the chat sends nothing more and shows one line saying why. It ends when the probe is no
+ * longer queued: accepted (the grant came, or the quota refreshed) or failed for good (then the next send may try
+ * again). Read from the store alone, so it survives leaving the chat and a restart: a stored "held" line
  * (MakeStrangerHeldRow) whose probe is still pending.
  */
 

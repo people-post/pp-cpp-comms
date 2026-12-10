@@ -581,7 +581,7 @@ private:
             .max_uses = ch.max_uses};
   }
 
-  /** A link's maker revokes it, as do the owner and admins (G021). */
+  /** A link's maker revokes it, as do the owner and admins. */
   void JudgeLinkRevokes() {
     for (const CheckedGroupChange* c : link_revokes_) {
       auto link = links_.find(c->change.link_id);
@@ -642,7 +642,7 @@ private:
     return out;
   }
 
-  /** Every link the roster knows, live or ended (and why), each with the joins it brought (G021). */
+  /** Every link the roster knows, live or ended (and why), each with the joins it brought. */
   void LinkRows(GroupRosterView& view) {
     std::map<std::string, uint64_t> uses;
     for (const CheckedGroupChange* a : adds_) {

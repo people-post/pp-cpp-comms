@@ -127,8 +127,8 @@ std::string BobsName(const AccountLockerWorkflow::Fetched& fetched) {
   return {};
 }
 
-// The grants given to the account (multi-relay MR005) go into the locker from the device holding them and are
-// handed to another device at its sync and to a restore, so their first sends to the grantors are not a stranger's.
+// The grants given to the account go into the locker from the device holding them and are handed to another device at
+// its sync and to a restore, so their first sends to the grantors are not a stranger's.
 TEST_F(AccountLockerWorkflowTest, GrantsGoIntoTheLockerAndAnotherDeviceTakesThemAtItsSync) {
   const int64_t now = util::NowUnixMs();
   const AccountStateGrant bobs{.grantor_account_id = "account:bob",
@@ -244,7 +244,7 @@ TEST_F(AccountLockerWorkflowTest, AGroupTheDeviceLeftStaysGone) {
 // The "Syncing…" indicator ends when a sync can never run in this state; "not yet" states are not this.
 TEST(AccountLockerSyncImpossibleTest, NoSeedNotRegisteredOrSignedOutCanNeverSync) {
   EXPECT_FALSE(LockerSyncImpossible(/*has_recovery_seed=*/true, /*registered=*/true, /*signed_out=*/false));
-  EXPECT_TRUE(LockerSyncImpossible(false, true, false)) << "an account from before M023";
+  EXPECT_TRUE(LockerSyncImpossible(false, true, false)) << "an older account (no recovery seed)";
   EXPECT_TRUE(LockerSyncImpossible(true, false, false)) << "this device is not registered";
   EXPECT_TRUE(LockerSyncImpossible(true, true, true)) << "this device was taken off the account";
 }
@@ -652,8 +652,8 @@ TEST_F(AccountLockerWorkflowNamesTest, TheTableSurvivesARestartInAccountLockerJs
   EXPECT_EQ(NameIn(again->workflow->DeviceNames(), "peer:phone"), "Mine");
 }
 
-// INVENTORY S3: account_locker.json says its schema from now on; a file without one is read as it (every file
-// before had none), and a newer app's is not read and never written over.
+// account_locker.json says its schema from now on; a file without one is read as it (every file before had none), and a
+// newer app's is not read and never written over.
 TEST_F(AccountLockerWorkflowNamesTest, TheStateFileSaysItsVersionAndANewerOneIsLeftAlone) {
   workflow_.reset();
   const auto path = dir_ / "account_locker.json";

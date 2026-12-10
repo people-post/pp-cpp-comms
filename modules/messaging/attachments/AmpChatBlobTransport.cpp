@@ -330,7 +330,7 @@ void AmpChatBlobTransport::Stop() {
 }
 
 bool AmpChatBlobTransport::IsPeerReachable(const std::string& peer_identity_value) const {
-  // The guest's reads: what the io lane published while the host publishes link state (#816).
+  // The guest's reads: what the io lane published while the host publishes link state.
   return port_ && !targets_.Pick(port_->Guest(), peer_identity_value).empty();
 }
 
@@ -368,8 +368,8 @@ void OpenAndAsk(const std::shared_ptr<delivery::PeerPort>& port, const delivery:
 
 void AmpChatBlobTransport::FetchChatBlobAsync(const ChatBlobRequest& request,
                                               std::function<void(Roe<std::vector<uint8_t>>)> on_done) {
-  // Every completion below runs on the io lane (a frame, a timeout, an open that failed): the caller's continuation goes
-  // to a worker, never runs there. It may fetch from the relay's CDN or decrypt the whole file (#816).
+  // Every completion below runs on the io lane (a frame, a timeout, an open that failed): the caller's continuation
+  // goes to a worker, never runs there. It may fetch from the relay's CDN or decrypt the whole file.
   auto finish = std::make_shared<std::function<void(Roe<std::vector<uint8_t>>)>>(
       [on_done = std::move(on_done), post_worker = post_worker_](Roe<std::vector<uint8_t>> value) {
         RunWorker(post_worker, [on_done, value = std::make_shared<Roe<std::vector<uint8_t>>>(std::move(value))]() {

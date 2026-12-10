@@ -19,14 +19,13 @@ namespace pp::messaging {
 struct ProfileData;
 
 /**
- * The profile session's runtimes (capability-repos CR029 move 2a, step 2a-2): what runs on each profile the session
- * opens, below messaging — delivery's relays (RelayAccess) and status line (LinkStatus), the account's registrations
- * with providers (ProviderRegistrations), our own account (OwnAccount) and the people we know (KnownPeople), the
- * system-control families messaging routes to (SystemControlRegistry: the hub, pricing and calls bind theirs), and
- * people's key stores. The app's profile session (feature/product's ProductStack) owns one for its whole life; the hub
- * borrows it from its construction to its end, sets the runtimes' ports (they read messaging) and opens and closes
- * them with each profile at the steps of its Initialize and Shutdown where it always did. A hub built alone (a test's)
- * owns one of its own.
+ * The profile session's runtimes: what runs on each profile the session opens, below messaging — delivery's relays
+ * (RelayAccess) and status line (LinkStatus), the account's registrations with providers (ProviderRegistrations), our
+ * own account (OwnAccount) and the people we know (KnownPeople), the system-control families messaging routes to
+ * (SystemControlRegistry: the hub, pricing and calls bind theirs), and people's key stores. The app's profile session
+ * owns one for its whole life; the hub borrows it from its construction to its end, sets the runtimes' ports (they read
+ * messaging) and opens and closes them with each profile at the steps of its Initialize and Shutdown where it always
+ * did. A hub built alone (a test's) owns one of its own.
  *
  * The profile part (OpenProfile / CloseProfile) is the session's to open and close around the hub, as ProfileData is:
  * the peers' key resolver over the profile's kept cards and the directory nicknames of strangers, both on our relays'
@@ -65,17 +64,17 @@ struct SessionRuntimes {
   PeerSigningKeyStore signing_keys;
   PeerKemKeyStore kem_keys;
   /**
-   * Our relays (delivery's, CR029 move 2b): the backend's clients, the relays this account uses and their pins, My
-   * relays and the push bindings. Before what reads it (the account's objects below, the hub's sender and locker).
+   * Our relays (delivery's): the backend's clients, the relays this account uses and their pins, My relays and the push
+   * bindings. Before what reads it (the account's objects below, the hub's sender and locker).
    */
   RelayAccess relays;
-  /** The account's registrations with providers (account's, CR029 2c, PM014): RelayAccess asks it. */
+  /** The account's registrations with providers (account's): RelayAccess asks it. */
   ProviderRegistrations registrations{relays};
-  /** Our own account (account's, CR029 2c): our card, devices and linking, the locker and a restore, our profile. */
+  /** Our own account (account's): our card, devices and linking, the locker and a restore, our profile. */
   OwnAccount own_account{relays, registrations};
-  /** The people we know (account's, CR029 2c; it does not reach OwnAccount): contacts and kept cards, kept fresh. */
+  /** The people we know (account's; it does not reach OwnAccount): contacts and kept cards, kept fresh. */
   KnownPeople known_people{relays};
-  /** The status line's state (delivery's, CR029 move 2b): the OS network and our relay's polls, across profiles. */
+  /** The status line's state (delivery's): the OS network and our relay's polls, across profiles. */
   LinkStatus link_status;
 
   // --- For each profile (OpenProfile to CloseProfile) -----------------------------------

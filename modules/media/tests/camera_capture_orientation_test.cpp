@@ -10,7 +10,7 @@ namespace {
 // (camera/coremedia/SDL_camera_coremedia.m), read by UIInterfaceOrientation enum value:
 // portrait 0°, landscape-right 90°, upside-down 180°, landscape-left 270° (display rotation CW).
 TEST(IosCameraRotateCwTest, FrontCameraMatchesSdlTable) {
-  EXPECT_EQ(IosCameraRotateCw(true, 0), 90); // B51: was 270 (Android front angle) → 180° upside down
+  EXPECT_EQ(IosCameraRotateCw(true, 0), 90); // was 270 (Android front angle) → 180° upside down
   EXPECT_EQ(IosCameraRotateCw(true, 90), 180);
   EXPECT_EQ(IosCameraRotateCw(true, 180), 270);
   EXPECT_EQ(IosCameraRotateCw(true, 270), 0);

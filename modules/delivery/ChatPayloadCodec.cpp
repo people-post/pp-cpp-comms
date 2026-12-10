@@ -72,7 +72,7 @@ constexpr uint8_t kContentTypeTextSpans = 6;
 constexpr uint8_t kContentTypeUnreadable = 0xFF;
 
 constexpr uint8_t kSubVersion = 1;
-// 3: no relay route (multi-relay MR001 — the card's Account ID is the person's relay inbox); 2 carried one.
+// 3: no relay route (the card's Account ID is the person's relay inbox); 2 carried one.
 constexpr uint8_t kContactCardSubVersion = 3;
 
 void WriteLenUtf8(OutputArchive& ar, const std::string& value) {
@@ -128,7 +128,7 @@ Roe<void> ReadExactEnd(InputArchive& ar) {
 /**
  * A message this app cannot read, made by a newer app (an unknown content type, a higher payload or sub-version):
  * kept as Unsupported with its bytes (`raw_b64`), so the row stores them as received and a newer app reads it. The
- * transcript shows "update to view" (INVENTORY T1, T3).
+ * transcript shows "update to view".
  */
 Roe<void> KeepUnreadable(const std::vector<uint8_t>& chat_payload, Object facts, ThreadMessage& message) {
   message.content_type = ChatContentType::Unsupported;
@@ -148,7 +148,7 @@ void WriteSpans(OutputArchive& ar, const std::vector<TextSpan>& spans) {
   }
 }
 
-/** text_spans (G015): structure errors reject the message; a bad range drops only its span. */
+/** text_spans: structure errors reject the message; a bad range drops only its span. */
 Roe<void> ReadSpans(InputArchive& ar, const std::vector<uint8_t>& chat_payload, ThreadMessage& message) {
   uint8_t sub_version = 0;
   uint8_t count = 0;

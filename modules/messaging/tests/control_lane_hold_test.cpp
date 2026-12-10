@@ -1,4 +1,4 @@
-// Lane messages that wait for their sender's card (#555): bounded per sender, in all and in time, oldest first.
+// Lane messages that wait for their sender's card: bounded per sender, in all and in time, oldest first.
 #include "messaging/ControlLaneHold.h"
 
 #include <gtest/gtest.h>

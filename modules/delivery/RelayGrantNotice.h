@@ -15,9 +15,9 @@
 namespace pp::delivery {
 
 /**
- * Relay grants between two accounts' apps (multi-relay MR005), on the control lane, peer to peer — as account cards
- * and their asks travel (M021 d6): the grantor sends its grant (`relay_grant`); the grantee confirms it kept it
- * (`relay_grant_ack`), or asks for one when it holds none it can use (`relay_grant_ask`).
+ * Relay grants between two accounts' apps, on the control lane, peer to peer — as account cards and their asks travel:
+ * the grantor sends its grant (`relay_grant`); the grantee confirms it kept it (`relay_grant_ack`), or asks for one
+ * when it holds none it can use (`relay_grant_ask`).
  */
 namespace relay_grant {
 
@@ -33,8 +33,8 @@ struct Notice {
   /** Grant: the grant itself, read (RelayGrantFromJson); its signature is the receiver's to check. */
   std::optional<RelayGrant> grant;
   /**
-   * Grant: one this app cannot read (a newer version or algorithm, SIGNED_FORMATS § 2.4): no `grant`. It is treated
-   * as none, and its grantor as an app newer than ours.
+   * Grant: one this app cannot read (a newer version or algorithm): no `grant`. It is treated as none, and its grantor
+   * as an app newer than ours.
    */
   bool newer_format = false;
   /** Ack: the `issued_at` of the grant kept. */

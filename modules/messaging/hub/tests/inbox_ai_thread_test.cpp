@@ -28,7 +28,7 @@ ByteVector TestDek() {
 
 struct AiInboxEnv {
   AiInboxEnv() {
-    data_dir = std::filesystem::temp_directory_path() / "pp_browser_inbox_ai_thread";
+    data_dir = std::filesystem::temp_directory_path() / "pp_comms_inbox_ai_thread";
     std::filesystem::remove_all(data_dir);
     store = std::make_unique<InMemoryConversationStore>();
     if (!store->SetDek(TestDek())) {

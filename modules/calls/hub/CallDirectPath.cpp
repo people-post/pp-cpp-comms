@@ -70,7 +70,7 @@ void CallDirectPath::BindInboundPeer(const std::string& call_id, const std::stri
   // (dogfood: Moto PeerId → wrong person stream).
   std::string identity = inbound_peer_id;
   // Whether the hello's PeerId is known to be this account's (a contact's device, a learned mapping):
-  // only then may it stand for the account's answer (PB-018) — a guessed identity just labels the stream.
+  // only then may it stand for the account's answer — a guessed identity just labels the stream.
   bool identity_known = inbound_peer_id.rfind("account:", 0) == 0;
   if (inbound_peer_id.rfind("account:", 0) != 0) {
     if (auto mapped = host_.RelayIdentityForMeshPeerId(call_id, inbound_peer_id);
@@ -1191,8 +1191,8 @@ void CallDirectPath::ApplyReachPolicy(mesh::PeerReachRequest& request, const std
   const LivePathPolicy policy = PathPolicyFor(call_id);
   request.exclude_direct = policy.relay_only;
   request.allow_punch = policy.punch_at_start;
-  // An anchor pair's offerer builds the circuit beside its dial (#577); a re-anchor too — the call is
-  // silent meanwhile. Await has no dial to race.
+  // An anchor pair's offerer builds the circuit beside its dial; a re-anchor too — the call is silent meanwhile. Await
+  // has no dial to race.
   request.race_circuit = policy.race_circuit_at_start && request.mode == mesh::PeerReachMode::Reach;
   if (offerer && advertised_relays_) {
     // H013: the answerer said where it is parked; its relays go first.
@@ -1367,7 +1367,7 @@ void CallDirectPath::StartDirectConnect(const std::string& call_id, const std::s
   params.media_key = media_key;
   params.frame_context = CallMediaPairContext(call_id); // calls' wire: live's bundle seals under it
   params.offerer = offerer;
-  params.relay_only = PathPolicyFor(call_id).relay_only; // the mesh's paths hold it on every path (privacy T1)
+  params.relay_only = PathPolicyFor(call_id).relay_only; // the mesh's paths hold it on every path
   // Prefer mesh PeerId for OpenChannel. Account: may be "dialable" via a stale alias while the
   // Connected PeerLink lives under PeerId (dogfood 7bd62: AssociationNotReady forever).
   if (peer_identity.rfind("account:", 0) == 0) {

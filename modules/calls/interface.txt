@@ -1,8 +1,8 @@
-# What an app may include of calls beyond types/ and testing/ (capability-repos CR030; checked by
-# scripts/check/check_module_interface.py). It moves with the module: its public surface.
+# What an app may include of calls beyond types/ and testing/ (checked by scripts/check/check_module_interface.py). It
+# moves with the module: its public surface.
 
 [app]
-# The call's vocabulary and the stores' ports, which the app's storage fills (CR024).
+# The call's vocabulary and the stores' ports, which the app's storage fills.
 CallTypes.h
 ICallSessionStore.h
 CallStores.h

@@ -47,8 +47,8 @@ ByteVector TestDek(uint8_t seed) {
 }
 
 /**
- * One device: its identity, stores and receive pipeline; a lane family that counts what lands. With
- * `linked_to`, a linked device of that one's account (M021): the account's keys, a device of its own.
+ * One device: its identity, stores and receive pipeline; a lane family that counts what lands. With `linked_to`, a
+ * linked device of that one's account: the account's keys, a device of its own.
  */
 struct Side {
   explicit Side(const std::string& tag, uint8_t seed, const Side* linked_to = nullptr) : tag(tag), seed(seed) {
@@ -75,9 +75,9 @@ struct Side {
   /** (Re)open the profile's message and session stores: a reinstall starts from an empty one. */
   void OpenProfile(const std::string& dir) {
     if (store) {
-      // A reinstall or a chat reset comes later than anything sent before it — on a device, seconds
-      // later. In memory the whole test runs within one millisecond, and a peer reads an opener
-      // signed in the same millisecond as the last message it heard as late (a replay, #463).
+      // A reinstall or a chat reset comes later than anything sent before it — on a device, seconds later. In memory
+      // the whole test runs within one millisecond, and a peer reads an opener signed in the same millisecond as the
+      // last message it heard as late (a replay).
       const int64_t reopened_ms = util::NowUnixMs();
       while (util::NowUnixMs() <= reopened_ms) {
         std::this_thread::sleep_for(std::chrono::microseconds(200));
@@ -179,9 +179,9 @@ struct Side {
   }
 
   /**
-   * A lane signal to `peer_account` as ControlLane::Send builds it (M024): one record with a copy per device on the
-   * peer's card this side keeps, each in its device pair's session (opened when missing) — or, with no card for the
-   * peer, the account copy in the account pair's.
+   * A lane signal to `peer_account` as ControlLane::Send builds it: one record with a copy per device on the peer's
+   * card this side keeps, each in its device pair's session (opened when missing) — or, with no card for the peer, the
+   * account copy in the account pair's.
    */
   RelayEnvelope Lane(const std::string& peer_account, const std::string& signal = "test_signal") {
     auto card = cards.find(peer_account);
@@ -276,8 +276,8 @@ struct Side {
   }
 
   /**
-   * A chat message to `peer`'s account as SendUserMessage builds it once the peer's card is known (M021):
-   * one copy per device on the card, each numbered and sealed in its device pair. Keyed by device.
+   * A chat message to `peer`'s account as SendUserMessage builds it once the peer's card is known: one copy per device
+   * on the card, each numbered and sealed in its device pair. Keyed by device.
    */
   std::map<std::string, RelayEnvelope> DeviceChat(const std::string& peer_account, const std::string& text) {
     ThreadMessage message;
@@ -303,7 +303,7 @@ struct Side {
     return out;
   }
 
-  /** As DeviceChat, but as the relay carries it (M022): one record with every device's copy. */
+  /** As DeviceChat, but as the relay carries it: one record with every device's copy. */
   RelayEnvelope DeviceChatRecord(const std::string& peer_account, const std::string& text) {
     std::vector<RelayCopy> copies;
     RelayEnvelope first;
@@ -382,10 +382,10 @@ struct Side {
         continue;
       }
       if (m->account == account) {
-        continue; // a sibling: never a copy to our own account here (M021 d3)
+        continue; // a sibling: never a copy to our own account here
       }
       if (per_device) {
-        // One copy per device on the member's card, numbered in its device pair (M021).
+        // One copy per device on the member's card, numbered in its device pair.
         if (std::any_of(targets.begin(), targets.end(),
                         [&m](const GroupMemberTarget& t) { return t.member_identity == m->account; })) {
           continue;
@@ -469,7 +469,7 @@ struct Side {
   int landed = 0;
   std::map<uint32_t, uint64_t> chat_seq;                          // next seq per epoch
   std::map<std::pair<std::string, uint32_t>, uint64_t> group_seq; // our seq per (member, pair epoch)
-  /** What our group copies say of our roster (G018 item 5); the app reads it from the store. */
+  /** What our group copies say of our roster; the app reads it from the store. */
   GroupCopyState copy_state;
   /** Carry our account card with a key_init (as the app does): `own_card` when set, else one listing this device. */
   bool carry_keys = false;
@@ -590,8 +590,8 @@ TEST_F(E2ePublicSessionTest, ASideThatStartsOverIsHeardAgain) {
   EXPECT_TRUE(alice_->Receive(bob_->Signal(*alice_)));
 }
 
-// #378: a device that reset its chats keeps its public sessions but not its numbering. Rewinding in the same
-// epoch is dropped by design (D046 first-seen); it starts the pair's next epoch instead (D014).
+// A device that reset its chats keeps its public sessions but not its numbering. Rewinding in the same epoch is dropped
+// by design (first-seen); it starts the pair's next epoch instead.
 TEST_F(E2ePublicSessionTest, AfterAChatResetTheDeviceStartsTheNextEpochAndEveryMessageArrives) {
   for (int i = 0; i < 3; ++i) {
     ASSERT_TRUE(bob_->Keep(alice_->Chat(*bob_, "before " + std::to_string(i))));
@@ -616,7 +616,7 @@ TEST_F(E2ePublicSessionTest, RewindingInTheSameEpochIsStillDropped) {
     ASSERT_TRUE(bob_->Keep(alice_->Chat(*bob_, "before " + std::to_string(i))));
   }
   alice_->ResetChats(); // no restart: a device that rewinds where Bob holds its messages
-  EXPECT_FALSE(bob_->Keep(alice_->Chat(*bob_, "rewound"))) << "first-seen keeps seq 1 (D046)";
+  EXPECT_FALSE(bob_->Keep(alice_->Chat(*bob_, "rewound"))) << "first-seen keeps seq 1";
 }
 
 TEST_F(E2ePublicSessionTest, SessionsWithSeveralPeersBeforeAnyThread) {
@@ -645,9 +645,9 @@ TEST_F(E2ePublicSessionTest, OnceHeardTheSenderStopsAnnouncingItsSession) {
 namespace pp::messaging {
 namespace {
 
-// G010/G011: a group copy is a pairwise message, numbered in the pair — the pair's session epoch and the
-// sender's own seq for the group there. A member only sees its own copy, so that is all it needs; a sender
-// that lost its count restarts the pair (D014), for the group as for the 1:1 chat.
+// A group copy is a pairwise message, numbered in the pair — the pair's session epoch and the sender's own seq for the
+// group there. A member only sees its own copy, so that is all it needs; a sender that lost its count restarts the
+// pair, for the group as for the 1:1 chat.
 TEST(GroupPairwiseKeyTest, AGroupCopyIsAPairMessageNumberedInThePair) {
   EnsureSodiumInit();
   Side alice("alice-g", 0x10);
@@ -768,8 +768,8 @@ TEST_F(ReInvitedMemberTest, AMemberWhoClearedTheGroupIsHeardAfterEveryReInvite) 
   }
 }
 
-// G018 item 7: the relay cannot tell which group a copy is for. The group id rides inside each copy's
-// ciphertext; the receiver reads it after decrypting and checks the roster then.
+// The relay cannot tell which group a copy is for. The group id rides inside each copy's ciphertext; the receiver reads
+// it after decrypting and checks the roster then.
 class GroupCopyPrivacyTest : public ::testing::Test {
 protected:
   void SetUp() override {
@@ -844,8 +844,8 @@ TEST_F(GroupCopyPrivacyTest, WhatTheRelayStoresNamesNoGroupAndTheCopyArrivesInIt
   EXPECT_EQ(outcome.thread_id, (*bob_->store->FindGroupThread(group_))->id);
 }
 
-// G018 item 5: a copy says which roster its sender holds; one newer than ours asks the sender for what we lack — once
-// per group in a burst.
+// A copy says which roster its sender holds; one newer than ours asks the sender for what we lack — once per group in a
+// burst.
 TEST_F(GroupCopyPrivacyTest, ACopyFromASenderAheadOfUsAsksItToCatchUsUp) {
   alice_->copy_state = group_roster_sync::CopyState(*alice_->roster, group_);
   RelayReceiveOutcome outcome = bob_->pipeline->ProcessEnvelope(
@@ -929,8 +929,8 @@ TEST_F(GroupCopyPrivacyTest, ACopyFromSomeoneInNoGroupWithUsIsRefusedUnread) {
 namespace pp::messaging {
 namespace {
 
-// M021: two devices of one account, each with its own device pairs — both may send (their numbering is
-// their own pair's) and both read (each its own copy; a sibling's copy is not theirs to read).
+// Two devices of one account, each with its own device pairs — both may send (their numbering is their own pair's) and
+// both read (each its own copy; a sibling's copy is not theirs to read).
 class LinkedDevicesTest : public ::testing::Test {
 protected:
   void SetUp() override {
@@ -1047,9 +1047,8 @@ TEST_F(LinkedDevicesTest, AnOlderCardDoesNotBringBackADeviceTakenOut) {
   EXPECT_EQ(outcome.receive_failure, std::optional<ReceiveFailure>(ReceiveFailure::SignatureCheckFailed));
 }
 
-// A record with a copy for a sibling only (M021 §9): the device asks for its own copy, and finds which group
-// it was for from the record's stream id (G018 item 7: the route names none), computed for the groups it shares
-// with the sender.
+// A record with a copy for a sibling only: the device asks for its own copy, and finds which group it was for from the
+// record's stream id (the route names none), computed for the groups it shares with the sender.
 TEST_F(LinkedDevicesTest, AMissingGroupCopyIsAskedForInItsGroup) {
   const std::string group = "group:" + util::GenerateUuid();
   const std::vector<const Side*> members{bob_.get(), phone_.get(), laptop_.get()};
@@ -1082,7 +1081,7 @@ TEST_F(LinkedDevicesTest, GroupCopiesGoToEachMemberDevice) {
   EXPECT_TRUE(bob_->Keep(from_laptop.at(bob_->Device())));
 }
 
-// ---- The control lane per device (M024; issue #555 B186) ----
+// ---- The control lane per device ----
 
 /** What the Diag channel writes while a test runs (the lines a user may send). */
 struct DiagCapture : logging::Handler {
@@ -1099,8 +1098,8 @@ struct DiagCapture : logging::Handler {
 };
 
 /**
- * Until the clock passes this millisecond: a peer reads an opener signed no later than the last message it heard
- * under its session as a late one (#463); on a device two openers are seconds apart, in a test the same ms.
+ * Until the clock passes this millisecond: a peer reads an opener signed no later than the last message it heard under
+ * its session as a late one; on a device two openers are seconds apart, in a test the same ms.
  */
 void AfterThisMillisecond() {
   const int64_t now = util::NowUnixMs();
@@ -1109,8 +1108,8 @@ void AfterThisMillisecond() {
   }
 }
 
-// Why M024: on the account pair's one session, each device of an account opens its own, and the peer keeps only
-// the last opener it read. Its next account copy reads on that device alone — the other never rings.
+// Why a lane copy per device: on the account pair's one session, each device of an account opens its own, and the peer
+// keeps only the last opener it read. Its next account copy reads on that device alone — the other never rings.
 TEST_F(LinkedDevicesTest, AnAccountCopyReadsOnlyOnTheDeviceWhoseSessionThePeerKept) {
   ASSERT_TRUE(bob_->Receive(phone_->Signal(*bob_))) << "the phone opens the account pair's session";
   AfterThisMillisecond();
@@ -1118,10 +1117,10 @@ TEST_F(LinkedDevicesTest, AnAccountCopyReadsOnlyOnTheDeviceWhoseSessionThePeerKe
   const RelayEnvelope invite = bob_->Signal(*phone_);
   EXPECT_FALSE(invite.body.e2e.key_init_b64) << "Bob's session is the laptop's, heard: nothing to announce";
   EXPECT_TRUE(laptop_->Receive(invite));
-  EXPECT_FALSE(phone_->Receive(invite)) << "B186: the phone holds another session";
+  EXPECT_FALSE(phone_->Receive(invite)) << "the phone holds another session";
 }
 
-// B186 as a user meets it: each of Alice's devices called Bob, then Bob calls Alice — it rings on both. Each lane
+// The same as a user meets it: each of Alice's devices called Bob, then Bob calls Alice — it rings on both. Each lane
 // copy is in its own device pair's session, so neither device's opener is the other's.
 TEST_F(LinkedDevicesTest, ACallRingsOnEveryDeviceAfterEachCalledOut) {
   const RelayEnvelope from_phone = phone_->Lane(bob_->account);
@@ -1176,8 +1175,8 @@ TEST_F(LinkedDevicesTest, AFirstContactStillGoesAsTheAccountCopy) {
   EXPECT_TRUE(laptop_->Receive(first));
 }
 
-// M024: the account copy only for a peer we hold no card for (a first contact); with a card, a copy per device —
-// however many devices either account has.
+// The account copy only for a peer we hold no card for (a first contact); with a card, a copy per device — however many
+// devices either account has.
 TEST(ControlLaneCopiesTest, TheAccountCopyOnlyForAFirstContact) {
   EXPECT_TRUE(ControlLaneUsesAccountCopy(0)) << "no card for the peer";
   EXPECT_FALSE(ControlLaneUsesAccountCopy(1)) << "one device on its card";
@@ -1210,7 +1209,7 @@ TEST_F(LinkedDevicesTest, AnUnreadableLaneCopyIsADiagLineAndShowsTheSenderOurCar
   ASSERT_TRUE(bob_->Receive(phone_->Signal(*bob_)));
   AfterThisMillisecond();
   ASSERT_TRUE(bob_->Receive(laptop_->Signal(*bob_)));
-  const RelayEnvelope invite = bob_->Signal(*phone_); // the B186 account copy
+  const RelayEnvelope invite = bob_->Signal(*phone_); // an account copy the phone cannot read
   const RelayReceiveOutcome outcome = phone_->pipeline->ProcessEnvelope(invite, phone_->account);
   EXPECT_EQ(phone_->landed, 0);
   EXPECT_EQ(outcome.show_card_to, std::optional<std::string>(bob_->account)) << "an account copy: our devices";
@@ -1237,8 +1236,8 @@ TEST_F(LinkedDevicesTest, AnUnreadableLaneCopyIsADiagLineAndShowsTheSenderOurCar
       << diag->Lines().back();
 }
 
-// The old media-key wrap keeps the account pair's session in use for an app before M024 (its opener rides an
-// account copy): reading that changes the account pair's session only, never a device pair's.
+// The old media-key wrap keeps the account pair's session in use for an app from before lane copies per device (its
+// opener rides an account copy): reading that changes the account pair's session only, never a device pair's.
 TEST_F(LinkedDevicesTest, AnAccountPairOpenerLeavesTheDevicePairsAlone) {
   ASSERT_TRUE(bob_->Receive(phone_->Lane(bob_->account)));
   ASSERT_TRUE(phone_->Receive(bob_->Lane(phone_->account)));
@@ -1256,7 +1255,7 @@ TEST_F(LinkedDevicesTest, AnAccountPairOpenerLeavesTheDevicePairsAlone) {
   EXPECT_TRUE(phone_->Receive(bob_->Lane(phone_->account)));
 }
 
-// ---- A lane message held for its sender's card (#555) ----
+// ---- A lane message held for its sender's card ----
 
 /** The last Diag line naming `event`; empty when none. */
 std::string LastLine(DiagCapture& diag, const std::string& event) {
@@ -1269,8 +1268,8 @@ std::string LastLine(DiagCapture& diag, const std::string& event) {
   return {};
 }
 
-// #555: a device just linked to Alice's account knows nobody's card yet. Bob's call accept to it is held, not
-// dropped, and takes effect once Bob's card is kept — here by Bob's next lane message, which carries it.
+// A device just linked to Alice's account knows nobody's card yet. Bob's call accept to it is held, not dropped, and
+// takes effect once Bob's card is kept — here by Bob's next lane message, which carries it.
 TEST_F(LinkedDevicesTest, ALaneMessageHeldForTheSendersCardLandsOnceTheCardComes) {
   auto diag = std::make_shared<DiagCapture>();
   DiagLog().addHandler(diag);

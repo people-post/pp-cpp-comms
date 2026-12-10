@@ -13,9 +13,9 @@
 namespace pp::calls {
 
 /**
- * Where a device keeps its calls (V011, CR024): the sessions, their participants and the invites still to answer.
- * The app's storage keeps them; tests use an in-memory one. Only the session workflow writes (V055); the
- * other parts read through ICallSessionReader.
+ * Where a device keeps its calls (V011): the sessions, their participants and the invites still to answer. The app's
+ * storage keeps them; tests use an in-memory one. Only the session workflow writes (V055); the other parts read through
+ * ICallSessionReader.
  */
 class ICallSessionStore : public ICallSessionReader {
 public:

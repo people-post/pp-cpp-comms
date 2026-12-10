@@ -14,8 +14,8 @@ TEST(GroupE2ePayloadCodecTest, DetectsGroupEnvelope) {
   EXPECT_FALSE(GroupE2ePayloadCodec::IsGroupEnvelope(envelope));
 }
 
-// G018 items 5 and 7: a group copy's plaintext names its group and the sender's roster state, then carries the
-// ChatPayload; nothing else is read.
+// A group copy's plaintext names its group and the sender's roster state, then carries the ChatPayload; nothing else is
+// read.
 TEST(GroupE2ePayloadCodecTest, ACopysPlaintextNamesItsGroup) {
   const std::vector<uint8_t> payload{0x01, 0x00, 0, 0, 0, 0, 0, 0, 0, 0x02, 'h', 'i'};
   const GroupCopyState state{.statement_epoch = 7, .changes_hash = std::string(64, 'a')};

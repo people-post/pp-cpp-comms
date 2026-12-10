@@ -1,4 +1,4 @@
-# The text keys calls names (capability-repos CR015, CR030): the words are the app's (assets/locales).
+# The text keys calls names: the words are the app's (assets/locales).
 # One key per line; `prefix.*` for keys built at run time. Checked by scripts/check/check_text_keys.py.
 call.error.away_too_long
 call.error.cut_off

@@ -110,8 +110,8 @@ void AmpAccountCardTransport::SetTargets(PeerTargets targets) {
 
 void AmpAccountCardTransport::FetchAsync(const std::string& peer_id, const AccountCardRequest& request,
                                          std::function<void(Roe<AccountCardReply>)> on_done) {
-  // A reply, a timeout or a failed open completes on the io lane: the caller's continuation goes to a worker, never runs
-  // there. It verifies the card and writes the card store and contacts.json (#816).
+  // A reply, a timeout or a failed open completes on the io lane: the caller's continuation goes to a worker, never
+  // runs there. It verifies the card and writes the card store and contacts.json.
   auto finish = [on_done = std::move(on_done), post_worker = impl_->post_worker](Roe<AccountCardReply> value) {
     if (!on_done) {
       return;

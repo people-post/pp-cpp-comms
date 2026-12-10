@@ -15,7 +15,7 @@ struct PskRawImport {
   std::string master_psk_b64;
 };
 
-/** JSON codec for `pp-browser-psk-bundle-v1` (E020/D086). */
+/** JSON codec for `pp-browser-psk-bundle-v1`. */
 class PskBundleCodec {
 public:
   static Roe<PskRawImport> DecodeRawBase64(std::string_view text);

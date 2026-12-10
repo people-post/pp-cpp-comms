@@ -10,10 +10,9 @@
 #include <vector>
 #include "delivery/types/Names.h"
 
-// The records delivery carries (CR020): a message row, keyed by its thread's local id (D056), which delivery
-// numbers, seals, sends and marks; its delivery state and transport; and a direct chat's target, the peer and the
-// channel its session is under. The thread itself is the conversation's (common/thread/ThreadRecordTypes.h, CR029
-// move 3).
+// The records delivery carries: a message row, keyed by its thread's local id, which delivery numbers, seals, sends and
+// marks; its delivery state and transport; and a direct chat's target, the peer and the channel its session is under.
+// The thread itself is the conversation's (common/thread/ThreadRecordTypes.h).
 
 namespace pp::delivery {
 
@@ -21,7 +20,7 @@ inline constexpr const char* kLocalSelfContactId = "local:self";
 
 enum class MessageDelivery { Local, Pending, Relayed, Failed };
 
-/** How a message reached this device (D051). */
+/** How a message reached this device. */
 enum class MessageTransport { Local, Relay, Direct };
 
 struct DirectChatTarget {
@@ -48,7 +47,7 @@ struct ThreadMessage {
   std::optional<std::string> generation;
   std::optional<std::string> seq_owner_contact_id;
   /**
-   * The sending device's PeerId, for a message a peer's device numbered in its device pair with us (M021):
+   * The sending device's PeerId, for a message a peer's device numbered in its device pair with us:
    * the numbering (seq, epoch) is that device's, apart from its siblings'.
    */
   std::optional<std::string> sender_device;

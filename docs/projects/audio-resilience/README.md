@@ -1,11 +1,11 @@
 # Audio resilience
 
-<!-- Moved from pp-dude's projects/audio-resilience/README.md with the comms modules (capability-repos CR030), 2026-12-06; earlier history is pp-dude's. -->
+<!-- Moved here from the app's repo with the comms modules, 2026-12-06; earlier history is there. -->
 
 **Status:** Planned — design written 2026-11-20; no phase started. Starts once the ongoing projects are done.  
 **Owner:** Hongwei + agents  
-**Stable refs:** [CALLS.md](../../architecture/CALLS.md), [THREADING.md](https://github.com/people-post/pp-dude/blob/main/docs/architecture/THREADING.md), [TESTING.md](https://github.com/people-post/pp-dude/blob/main/docs/architecture/TESTING.md), [TEST_STRATEGY.md](https://github.com/people-post/pp-dude/blob/main/docs/ops/TEST_STRATEGY.md)  
-**Related:** [p2p-av-calls](../p2p-av-calls/) (V060 hold, the call's audio), [media-client-layers](../media-client-layers/) (L016: devices with budgets, per-session media), [hard-lab](https://github.com/people-post/pp-dude/tree/main/projects/hard-lab/), [call-path-resilience](../call-path-resilience/) (the same idea for the network path)
+**Stable refs:** [CALLS.md](../../architecture/CALLS.md)  
+**Related:** [p2p-av-calls](../p2p-av-calls/) (V060 hold, the call's audio), [media-client-layers](../media-client-layers/) (L016: devices with budgets, per-session media), [call-path-resilience](../call-path-resilience/) (the same idea for the network path)
 
 ## One-line goal
 
@@ -25,7 +25,7 @@ Nothing in our tests would have caught it. The lab's 127 scenarios cover the net
 | The five invariants as checks, in gtest and in the app lab | Automating real phones (device farms, XCUITest) |
 | A device backend that injects faults at open / read / write / close | Video and the camera (a later round may reuse the matrix) |
 | An emulator of the phone's audio system (iOS session, Android audio focus) behind a seam in `AudioSession` | Changing iOS behaviour itself; CallKit for calls placed in the app (a product change, tracked apart) |
-| The call's device reconciliation ([AR006](DECISIONS.md#ar006--a-call-reconciles-its-devices), proposed): the fix of the set-once findings, with B233 step 2 | |
+| The call's device reconciliation ([AR006](DECISIONS.md#ar006--a-call-reconciles-its-devices), proposed): the fix of the set-once findings, when the app's freeze on the audio device functions lifts | |
 | Lab commands for OS events; seeded random sequences in the lab nightly | Desktop audio devices beyond what the fault backend models |
 | A short device check list for what only a phone can show | |
 

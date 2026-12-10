@@ -16,9 +16,8 @@
 namespace pp::delivery {
 
 /**
- * The directory as our relays answer it (multi-relay R2; DESIGN "A name search asks the relays the user has listed"):
- * the configured directory first (normally the preferred relay's, with its failover providers), then the directory of
- * each other relay of ours.
+ * The directory as our relays answer it (a name search asks the relays the user has listed): the configured directory
+ * first (normally the preferred relay's, with its failover providers), then the directory of each other relay of ours.
  *
  * - **A name search** asks all of them at once — the first on the caller's thread, the others elsewhere (a worker) —
  *   waits for the others until kAnswerTimeoutMs from its start, and merges what came (MergeDirectoryAnswers: the

@@ -1,6 +1,6 @@
 # Audio resilience — design
 
-<!-- Moved from pp-dude's projects/audio-resilience/DESIGN.md with the comms modules (capability-repos CR030), 2026-12-06; earlier history is pp-dude's. -->
+<!-- Moved here from the app's repo with the comms modules, 2026-12-06; earlier history is there. -->
 
 **Phase status:** [CURRENT_STATE.md](CURRENT_STATE.md) only. **Order:** [PHASES.md](PHASES.md). **Rationale:** [DECISIONS.md](DECISIONS.md).
 
@@ -17,7 +17,7 @@ A call's audio passes through three things we do not control: the phone's audio 
 
 - Every invariant is checked in a gtest and in the app lab, for every row of the disruption list that the tier can host.
 - The iOS session logic (`AudioSession_Ios.mm`: resume, retries, activation, the CallKit path) runs in tests on Linux for the first time.
-- A failure found by the random sequences becomes a named scenario and, where it can, a gtest ([TESTING.md § When a higher tier finds a bug](https://github.com/people-post/pp-dude/blob/main/docs/architecture/TESTING.md#when-a-higher-tier-finds-a-bug)).
+- A failure found by the random sequences becomes a named scenario and, where it can, a gtest.
 - What only a real phone can show is a short, written device check list, not a gap nobody names.
 
 ## Non-goals
@@ -31,7 +31,7 @@ A call's audio passes through three things we do not control: the phone's audio 
 
 Inventory 2026-11-20 (origin/main).
 
-**Network and signalling: covered thoroughly.** The app lab (`scripts/test/pp_app_lab.py`, `pp-app-probe` users over the real lab relay) has 127 scenarios: redial storms, crossed calls, restarts while ringing, a peer vanishing, push and background (`background_mid_call`, `answered_in_background`, …), NAT, network drops, relay churn, group calls.
+**Network and signalling: covered thoroughly.** The app's lab (app probe users over the real lab relay) has 127 scenarios: redial storms, crossed calls, restarts while ringing, a peer vanishing, push and background (`background_mid_call`, `answered_in_background`, …), NAT, network drops, relay churn, group calls.
 
 **Audio: covered as isolated rules.** Unit tests in `modules/media/tests/`:
 
@@ -124,7 +124,7 @@ What can outlive a call today (I3's ledger). Each entry gets a "fresh?" read-out
 
 - **Signal in:** a synthetic mic endpoint that plays a known tone (one frequency per user, so a group call can tell who is heard), the audio counterpart of `SyntheticVideo`. The probe takes it with a flag, like `--synthetic-video`; gtests use it as a backend.
 - **Heard out:** per remote stream, the decoded level and whether the tone is present (a Goertzel filter at the sender's frequency, cheap and certain), over a short window. Exposed in `MediaEngineHealth` and the probe's `state` (`heard: {identity: {level, tone, since_ms}}`).
-- **Never content:** the check reads levels and one frequency's energy; nothing of the audio leaves the process (DIAGNOSTICS.md).
+- **Never content:** the check reads levels and one frequency's energy; nothing of the audio leaves the process.
 - Muting, hold and silence frames read as "not heard", which is what I2 compares against.
 
 ### B2 — Cross-call state ledger
@@ -135,7 +135,7 @@ What can outlive a call today (I3's ledger). Each entry gets a "fresh?" read-out
 ### B3 — Fault-injecting device backend
 
 - An `IMediaDeviceBackend` whose endpoints follow a script: per kind (mic, speaker, voice pair) and per operation (open, read, write, close), **fail**, **hang until let go**, **give silence**, **slow by N ms**, from a step on.
-- The first instance exists: `media_engine_redial_test.cpp` (draft [#680](https://github.com/people-post/pp-dude/pull/680)) wedges the mic read during an interruption and shows the redial refused the mic (I4).
+- The first instance exists: `media_engine_redial_test.cpp` (a draft in the app) wedges the mic read during an interruption and shows the redial refused the mic (I4).
 - The matrix in gtest: D6 × M3–M7 × the separate-devices and voice-pair paths, each checked against I3, I4, I5.
 
 ### B4 — Platform audio emulator
@@ -151,7 +151,7 @@ The emulator is a scriptable model of the phone's audio system: who holds the au
 
 ### B5 — Lab commands for OS events
 
-`pp-app-probe` commands that drive the emulator and the lifecycle:
+App probe commands that drive the emulator and the lifecycle:
 
 | Command | Plays |
 |---------|-------|
@@ -179,7 +179,7 @@ Evidence levels: **Doc** (Apple / Android documentation), **Code** (our code rel
 | # | Rule (iOS) | Evidence |
 |---|------------|----------|
 | R1 | A foreground app activating a non-mixable session interrupts an app-owned (O1) PlayAndRecord session: "began" is sent and our audio units stop | Doc |
-| R2 | "Ended" is not guaranteed (Siri sends none; iOS 17+ `route_disconnected` sends none) | Doc + Code (B217, `AudioSession_Ios.mm` reason 4) |
+| R2 | "Ended" is not guaranteed (Siri sends none; iOS 17+ `route_disconnected` sends none) | Doc + Code (an earlier fix; `AudioSession_Ios.mm` reason 4) |
 | R3 | A background app activating a non-mixable session fails (`CannotInterruptOthers`) | Doc |
 | R4 | An app in the background cannot start recording (a mic unit start or SDL mic open fails) | Assumed |
 | R5 | An app with the `audio` background mode is suspended soon after it stops playing and recording; a suspended app runs no timers or threads | Doc (background audio) / Assumed (timing) |
@@ -187,7 +187,7 @@ Evidence levels: **Doc** (Apple / Android documentation), **Code** (our code rel
 | R7 | After a non-call interruption of a CallKit session, CallKit does not send `didActivateAudioSession` again | Assumed — decides whether `TryResume`'s CallKit path can ever resume |
 | R8 | Media services reset drops every session setting; the app must set them again | Doc |
 | R9 | `setActive:NO` while a voice-processing unit runs fails `IsBusy` | Code (`DeactivateAttempt`) |
-| R10 | Opening an SDL device rewrites the session's category and options (`DefaultToSpeaker`, `DuckOthers`, …) and toggles `setActive` | Code (B36; `SDL_coreaudio.m` `UpdateAudioSession`) |
+| R10 | Opening an SDL device rewrites the session's category and options (`DefaultToSpeaker`, `DuckOthers`, …) and toggles `setActive` | Code (`SDL_coreaudio.m` `UpdateAudioSession`) |
 
 Android rules (focus loss transient / for good, no focus back after a loss for good, route change disconnects an open recording stream, SDL's AAudio default device dying) come from `AudioFocusInterruption.h` and `SdlAudioReset.h`, which already state them with their device evidence.
 
@@ -211,7 +211,7 @@ Proposed 2026-12-01. A call keeps what it wants of its devices apart from what i
 | Mic | recording, unless muted | mute, the call's start and end |
 | Output route | the person's choice (earpiece or speaker), or the headset / Bluetooth device when one is connected | the speaker tap, a device connecting or going, the system's own UI (CallKit, Control Center): taken as the person's new choice, not reverted |
 | Camera | on or off | the camera tap, a give-up (L016) |
-| Video sent | the adaptation's decision (#892) | path pressure, the budget, the camera |
+| Video sent | the adaptation's decision | path pressure, the budget, the camera |
 
 **Observed** (by effect, never by the flag we set):
 
@@ -220,7 +220,7 @@ Proposed 2026-12-01. A call keeps what it wants of its devices apart from what i
 | Mic | capture frames arriving, and whether they hold any signal: a stream of exact zeros for 2 s is "silent", not "working" (a real mic in a quiet room is never exactly zero; mute is wanted, not observed) | arriving only (`got > 0`) |
 | Output route | iOS: `currentRoute.outputs` and the session's category / mode / options. Android: `getCommunicationDevice()` and the audio mode, read back through the host | not read back; Android records what it asked for |
 | Camera | frames from the lease | yes (the waiting camera, L016) |
-| Video sent | `video.tx` frames against the decision | from #892 |
+| Video sent | `video.tx` frames against the decision | yes (the adaptation re-judges every tick) |
 
 **When:** on the call's one-second tick (the path's liveness tick), and at once on every OS notice: a route change, an interruption's end, the app active again, audio focus back, a device added or removed (Android: an `AudioDeviceCallback`, not registered today).
 
@@ -242,7 +242,7 @@ Proposed 2026-12-01. A call keeps what it wants of its devices apart from what i
 
 **Never:** re-apply on a timer without a mismatch (re-pushing an unchanged route kills an AAudio capture on some phones); act on our own flags as if they were observations; fight the system's UI (a route the person chose there becomes the choice).
 
-**Which findings it closes:** the Android route bookkeeping (route read back), the silent mic (signal observed), the ringtone's session rewrite and the override after a route change (settings and route observed on every route change), the dropped tap (the wanted route stays wanted; the next step applies it), the return to the app (the app-active notice compares), #888 (video re-judged, #892).
+**Which findings it closes:** the Android route bookkeeping (route read back), the silent mic (signal observed), the ringtone's session rewrite and the override after a route change (settings and route observed on every route change), the dropped tap (the wanted route stays wanted; the next step applies it), the return to the app (the app-active notice compares), the video pause decided at the attach (video re-judged every tick).
 
 **Tested by:** B3 (a mic that gives silence, a route that fails, a stream that stops), B4 (the emulator's rules: another holder rewrites the category, R10; an override lasts until the next route change; Android resets a mode), against I1 (mended within the times fixed in ar1) and I2 (shown when not).
 
@@ -252,18 +252,18 @@ Found while looking into 2026-11-19; recorded here so the tests cover them. None
 
 | Finding | Where | Covered by |
 |---------|-------|-----------|
-| An ended call's audio thread that never returns keeps the mic from every later call (the leases are released only after the joins, and the join has no limit). Prototype fix: `MediaDeviceArbiter::LetGo` at the slow-join warning — draft [#680](https://github.com/people-post/pp-dude/pull/680), not merged; open question: a second mic endpoint beside a wedged one on iOS | `MediaEngine.cpp` `FinishRetired`, `JoinThreadWatched` | B3, I4 |
+| An ended call's audio thread that never returns keeps the mic from every later call (the leases are released only after the joins, and the join has no limit). Prototype fix: `MediaDeviceArbiter::LetGo` at the slow-join warning — a draft in the app, not merged; open question: a second mic endpoint beside a wedged one on iOS | `MediaEngine.cpp` `FinishRetired`, `JoinThreadWatched` | B3, I4 |
 | `TryResume` under CallKit never calls `setActive:YES`; it trusts `g_system_active`, which a non-call interruption may leave stale either way (R7) | `AudioSession_Ios.mm` `TryResume`, `ActivateForVoip` | B4, I1 (O2) |
 | Every voice-processing open calls `ActivateForVoip`, bumping the session generation (a resume in flight then reads Stale) | `VoiceProcessingIo_Apple.cpp` `Open` | B4, B6 |
 | SDL's `session_active` sticks once set: `COREAUDIO_CloseDevice` updates the session while its own device still counts as open | pp-cpp-ui `third_party/sdl3/.../SDL_coreaudio.m` | B4 (R10), I3 |
 | A retired session's `Deactivate` is skipped when a newer session activated since its retire began; `Deactivate` is the only path that clears the interruption flag besides a resume | `MediaEngine.cpp` `ReleaseAudioSessionIfUnchanged` | B2, I3 |
 | Calls placed or answered in the app are never on CallKit, so any app's media interrupts them (R1); CallKit would likely prevent it (R6) | `CallSystemUi_Ios.mm` (no `CXStartCallAction`) | I1 for O1 vs O2; the product change is decided in p2p-av-calls |
-| Without voice processing (Linux, Windows, Android; on Apple when the unit fails to open), a session's start lets the mic go between the voice-pair attempt (`AcquireVoiceDuplex` holds mic and speaker, then releases both) and its plain mic lease; a second session starting in that gap takes the mic and the first is refused ("mic held by call:2"). Found 2026-11-29 as the flake in `EngineDeviceLeaseTest.SecondDuplexSessionIsRefusedTheMicButKeepsTheSpeaker` (the test now waits for the kept mic). Fix options: the arbiter falls back to separate devices under the holds it already has (closes it everywhere; changes the pinned `TryAcquireVoiceDuplex` / `EnsureAudioLeases`, B233), or the backend says up front it has no voice-processing unit and the arbiter refuses before holding (off Apple only) | `MediaDeviceArbiter.cpp` `AcquireVoiceDuplex`, `MediaEngine.cpp` `EnsureAudioLeases` | B3, I1 (ar2's mic-gap case) |
-| **Set once, never re-checked** (2026-12-01 inventory; the class behind "no recording" / "earpiece only" on phones, and #888's video pause). Android records the speaker route as done whenever the host's call returns, but `setVoipSpeakerphoneOn` also returns when no communication device was found or `setCommunicationDevice` failed (logcat only); later activations then skip the push (`PushSpeakerRouteOnActivate`), and nothing reads the OS's communication device back. A device coming or going (no `AudioDeviceCallback`) or another app's `setMode` is not noticed; the route is re-applied only on focus back and a speaker tap. Symptom: the earpiece while the button shows the speaker. Confidence: high for the no-device / failed path (traced); the OS resetting the mode is assumed | `AudioSession_Android.cpp` `RouteSpeakerLocked`, `ActivateForVoip`; `MainActivity.java` `setVoipSpeakerphoneOn`, `setCommunicationRoute` | B4 (Android rules), I1 |
-| The mic counts as working once PCM arrives, whatever it holds: the capture loop reopens only on starvation (`got <= 0`). A stream that feeds digital silence after a route or mode change (the loop's own comment: "Android speakerphone / SoftMigrate can leave AudioRecord feeding zeros until reopen", or an iOS category rewrite, row below) is never re-checked, so packets flow and the far side hears nothing. Confidence: high that nothing detects it; that it is the field cause, medium | `MediaEngine.cpp` `StartCaptureLoop` (pinned, B233) | B1, B3 ("give silence"), I1 |
-| An incoming ring during a live call plays the app's ringtone on the shared speaker (`CallController`: whenever `ring_.active` and the phone's call screen does not ring), and SDL's `UpdateAudioSession`, on that stream's open and again on its close, counts only SDL devices: with a voice-processing call it sets the category to Playback (no input); with an SDL call it sets PlayAndRecord + DefaultToSpeaker + ModeDefault. Nothing re-applies the call's session afterwards (the route-change observer only logs). Symptom: no recording, or the loudspeaker instead of the earpiece. Extends R10 / B36: the engine's re-apply covers its own opens only. Confidence: medium (code traced; whether iOS rings in the app during a call, and what a running unit does under Playback, not verified) | `CallController.cpp` ring; pp-cpp-ui `SDL_coreaudio.m` `UpdateAudioSession`; `AudioSession_Ios.mm` route observer | B4 (R10), I1 |
+| Without voice processing (Linux, Windows, Android; on Apple when the unit fails to open), a session's start lets the mic go between the voice-pair attempt (`AcquireVoiceDuplex` holds mic and speaker, then releases both) and its plain mic lease; a second session starting in that gap takes the mic and the first is refused ("mic held by call:2"). Found 2026-11-29 as the flake in `EngineDeviceLeaseTest.SecondDuplexSessionIsRefusedTheMicButKeepsTheSpeaker` (the test now waits for the kept mic). Fix options: the arbiter falls back to separate devices under the holds it already has (closes it everywhere; changes the pinned `TryAcquireVoiceDuplex` / `EnsureAudioLeases`), or the backend says up front it has no voice-processing unit and the arbiter refuses before holding (off Apple only) | `MediaDeviceArbiter.cpp` `AcquireVoiceDuplex`, `MediaEngine.cpp` `EnsureAudioLeases` | B3, I1 (ar2's mic-gap case) |
+| **Set once, never re-checked** (2026-12-01 inventory; the class behind "no recording" / "earpiece only" on phones, and a video pause held from the hop attach). Android records the speaker route as done whenever the host's call returns, but `setVoipSpeakerphoneOn` also returns when no communication device was found or `setCommunicationDevice` failed (logcat only); later activations then skip the push (`PushSpeakerRouteOnActivate`), and nothing reads the OS's communication device back. A device coming or going (no `AudioDeviceCallback`) or another app's `setMode` is not noticed; the route is re-applied only on focus back and a speaker tap. Symptom: the earpiece while the button shows the speaker. Confidence: high for the no-device / failed path (traced); the OS resetting the mode is assumed | `AudioSession_Android.cpp` `RouteSpeakerLocked`, `ActivateForVoip`; `MainActivity.java` `setVoipSpeakerphoneOn`, `setCommunicationRoute` | B4 (Android rules), I1 |
+| The mic counts as working once PCM arrives, whatever it holds: the capture loop reopens only on starvation (`got <= 0`). A stream that feeds digital silence after a route or mode change (the loop's own comment: "Android speakerphone / SoftMigrate can leave AudioRecord feeding zeros until reopen", or an iOS category rewrite, row below) is never re-checked, so packets flow and the far side hears nothing. Confidence: high that nothing detects it; that it is the field cause, medium | `MediaEngine.cpp` `StartCaptureLoop` (pinned) | B1, B3 ("give silence"), I1 |
+| An incoming ring during a live call plays the app's ringtone on the shared speaker (`CallController`: whenever `ring_.active` and the phone's call screen does not ring), and SDL's `UpdateAudioSession`, on that stream's open and again on its close, counts only SDL devices: with a voice-processing call it sets the category to Playback (no input); with an SDL call it sets PlayAndRecord + DefaultToSpeaker + ModeDefault. Nothing re-applies the call's session afterwards (the route-change observer only logs). Symptom: no recording, or the loudspeaker instead of the earpiece. Extends R10: the engine's re-apply covers its own opens only. Confidence: medium (code traced; whether iOS rings in the app during a call, and what a running unit does under Playback, not verified) | `CallController.cpp` ring; pp-cpp-ui `SDL_coreaudio.m` `UpdateAudioSession`; `AudioSession_Ios.mm` route observer | B4 (R10), I1 |
 | iOS: `overrideOutputAudioPort` lasts only until the next route change, and `ApplyRoute` runs only at activation, resume and a tap (its error was dropped; logged now); the speaker choice (`g_speakerphone`) is never updated from the OS, so a route chosen in the system's UI (CallKit, Control Center) is reverted at the next activation and the button shows a stale state. Confidence: medium (CallKit's routing not verified) | `AudioSession_Ios.mm` `ApplyRoute`, `SetSpeakerphoneOn`, route observer | B4, I1 for O1 / O2 |
-| Wide layout, group voice call (2026-12-03, review of [#930](https://github.com/people-post/pp-dude/pull/930), open): someone's hold, reconnecting or muted mic is not shown. Without video the call's slot is the card (`CallSlotContentFor`), which has no per-person list (`AppendLiveCard`); only the first joined member's hold reaches its line (`CallPresenter` `frame.media.on_hold`). Before #930 a group opened the full-window view with each person's `AppendHoldPill`, reconnecting pill and the bar's chips. Our own hold and a 1:1 peer's still show (`call.status.on_hold_local` / `on_hold_peer_named`); the stuck-hold warning colour is lost (the card ignores `subtitle_warning`). Raised as a change request on #930. Confidence: high (code read; not run) | `ShellCallChromeRml.cpp` `CallSlotContentFor`, `AppendLiveCard`; `CallPresenter.cpp` | I2 (group × wide layout), B5 |
+| Wide layout, group voice call (2026-12-03, review of the app's desktop call screens change, open): someone's hold, reconnecting or muted mic is not shown. Without video the call's slot is the card (`CallSlotContentFor`), which has no per-person list (`AppendLiveCard`); only the first joined member's hold reaches its line (`CallPresenter` `frame.media.on_hold`). Before that change a group opened the full-window view with each person's `AppendHoldPill`, reconnecting pill and the bar's chips. Our own hold and a 1:1 peer's still show (`call.status.on_hold_local` / `on_hold_peer_named`); the stuck-hold warning colour is lost (the card ignores `subtitle_warning`). Raised as a change request on that change. Confidence: high (code read; not run) | `ShellCallChromeRml.cpp` `CallSlotContentFor`, `AppendLiveCard`; `CallPresenter.cpp` | I2 (group × wide layout), B5 |
 | A speaker tap queued for the capture thread is dropped by a media restart (failover, redial: `DropPendingRoute` in `ReleaseAudioLocked` and `StartCaptureLoop`) and never reaches the OS; the screen falls back to the route. It wrote no log (it does now). Confidence: high | `MediaEngine.cpp` `DropPendingRoute`, `RequestAudioRouteChange` | B3, I2 |
 | Coming back to the app re-checks nothing unless the interruption flag is set (iOS `DidBecomeActive`; Android `NotifyHostResumed` only re-asks a focus lost for good), and Android ignores the focus request's result (a refused or delayed grant never marks the call interrupted). Confidence: low to medium (depends on OS behaviour not documented) | `AudioSession_Ios.mm` app-active observer; `AudioSession_Android.cpp` `NotifyHostResumed`; `MainActivity.java` `requestCallAudioFocusLocked` | B4, B5, I1 |
 | Android's session decisions went to logcat only (`SDL_Log`; the app's file log never had them), and the routing result of the Java side still does: a report from a phone could not say what was wanted or routed. Since 2026-12-01 the route asked and the host's answer, the call mode, focus, the speaker choice, the capture hints and, after every activation, what is wanted and routed reach the file log | `AudioSession_Android.cpp`; `MainActivity.java` | (diagnostics) |
@@ -273,4 +273,4 @@ Found while looking into 2026-11-19; recorded here so the tests cover them. None
 - AR006: the silence window (2 s of exact zeros) on voice-processing paths that may gate their output; the repair budget (3 tries / 10 s) against I1's time; how CallKit reports a route the person chose on the system screen.
 - I1's 3 s and I2's 2 s: right for a phone in the background coming back? Fix in ar1 from what the code can promise.
 - Where the hearing check's tone sits so voice processing (echo cancellation, AGC) and Opus do not remove it — on the desktop path there is no voice processing; on a device the check is by ear (ar6).
-- Whether B4's split is one change or several (activation first, then resume, then CallKit), given how delicate `AudioSession_Ios.mm` is (its fixes so far: B174, B217, B230).
+- Whether B4's split is one change or several (activation first, then resume, then CallKit), given how delicate `AudioSession_Ios.mm` is (three fixes so far).

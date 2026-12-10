@@ -1,7 +1,7 @@
 #pragma once
 
-// Messaging's stores in memory, for its tests and the tests of capabilities above it (CR024): the per-thread settings
-// and the unread mentions. Never linked into the app or pp-node. The group rosters and invite links in memory are the
+// Messaging's stores in memory, for its tests and the tests of capabilities above it: the per-thread settings and the
+// unread mentions. Never linked into an app or a serving node. The group rosters and invite links in memory are the
 // conversation's (lib/conversation/testing/InMemoryGroupStores.h).
 
 #include "messaging/types/IThreadLocalPrefsStore.h"

@@ -1,7 +1,7 @@
-// The hub's registration in three steps (DEV/PLAN-register-async.md): Begin and Finish on the UI thread, Run on a worker.
-// A hub that was never initialized is refused at the first and last step, and writes nothing; RegisterIdentity (their
-// composition: onboarding, app_probe) answers the same. The ready path (nickname saved first, addresses and card read)
-// needs a running hub: RegistrationJobTest (domain/registration) covers what the job sends and stores, a device the rest.
+// The hub's registration in three steps: Begin and Finish on the UI thread, Run on a worker. A hub that was never
+// initialized is refused at the first and last step, and writes nothing; RegisterIdentity (their composition:
+// onboarding, an app probe) answers the same. The ready path (nickname saved first, addresses and card read) needs a
+// running hub: RegistrationJobTest (domain/registration) covers what the job sends and stores, a device the rest.
 #include "messaging/hub/ConversationsHub.h"
 
 #include "core/error/AppError.h"

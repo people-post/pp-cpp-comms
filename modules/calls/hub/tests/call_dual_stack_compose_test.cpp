@@ -55,8 +55,8 @@ protected:
   }
 
   void TearDown() override {
-    // Soft-stop stacks first, then join AppRuntime before destroying stores — DrainWorkersThenUI
-    // alone does not wait for every pool thread (PR #216 follow-up).
+    // Soft-stop stacks first, then join AppRuntime before destroying stores — DrainWorkersThenUI alone does not wait
+    // for every pool thread.
     SoftStopStackSide(offer_);
     SoftStopStackSide(answer_);
     AppRuntime::ShutdownUI();
@@ -243,7 +243,7 @@ protected:
   }
 
   /**
-   * DEV/PLAN-call-failed-redial.md 3, as LS009 change 1 has it: a 1:1 call the offerer placed and the answerer
+   * As LS009 change 1 has it: a 1:1 call the offerer placed and the answerer
    * answered whose media failed on both sides (the path never came up). Each side ends it (MediaUnavailable) and tells
    * the other. `hold_leaves`: those leaves are held until ReleaseHeld (the redial races).
    */
@@ -669,8 +669,7 @@ TEST_F(CallDualStackComposeTest, AnswerersHelloActsAsAcceptWhenTheRelayAcceptIsL
   ASSERT_FALSE(held_to_offer_.empty()) << "the accept never reached the offerer";
   EXPECT_EQ(offer_.ui->Phase(), CallPhase::InCall) << "the answerer's hello stood in for the accept";
   EXPECT_TRUE(offer_.stack->Engine()->IsActive());
-  // The answer mode (e.g. voice-only) rides the real accept: until it lands the offerer holds its
-  // auto camera (PR #230 review).
+  // The answer mode (e.g. voice-only) rides the real accept: until it lands the offerer holds its auto camera.
   auto awaiting = offer_.stack->Reads()->AwaitingExplicitAnswerForCall(call_id);
   ASSERT_TRUE(awaiting);
   EXPECT_TRUE(*awaiting) << "an implicit accept is not the answer yet";
@@ -980,7 +979,7 @@ TEST_F(CallDualStackComposeTest, AcceptSecondInviteEndsPriorActiveCall) {
   FinishAnswerLeaveExpectBothIdle(call_b);
 }
 
-// --- DEV/PLAN-call-failed-redial.md 3: "Call again" on a 1:1 call that could not connect ---------------------------
+// --- "Call again" on a 1:1 call that could not connect -------------------------------------------------------------
 // LS009 change 1: a 1:1 call whose media failed has ended on both sides (each side's own failure, or the other's
 // leave); "Call again" is a new call. What stays to pin is the old call's leaves arriving around the new call.
 

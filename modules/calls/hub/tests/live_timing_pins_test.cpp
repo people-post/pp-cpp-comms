@@ -47,8 +47,8 @@ TEST(LiveTimingPinsTest, TheConstantsTheTracesDependOn) {
   EXPECT_EQ(kShutOutMs, 5'000);
   EXPECT_EQ(kRejoinWaitMs, 15'000);
   EXPECT_EQ(kRejoinAsksMax, 2);
-  // B97 (narrowed by V067 4 to a group call off the hop): nothing from anyone for 30 s ends the call. A second
-  // literal 30 s, not the reconnect window's constant.
+  // Nothing from anyone for 30 s ends a group call off the hop (V067 4). A second literal 30 s, not the reconnect
+  // window's constant.
   EXPECT_EQ(kGroupNoMediaEndMs, 30'000);
 
   // V068 1: a rotation's minter holds the old epoch at most 3 s; V068 2: an epoch no longer sealed with opens 3 s more.
@@ -65,7 +65,7 @@ TEST(LiveTimingPinsTest, TheConstantsTheTracesDependOn) {
 
   // K008: the active path heartbeats every 500 ms, a standby every 10 s (hot); the active path silent 1.5 s fails over
   // (≈ 3 missed heartbeats); a call with no path waits 30 s for one. The paths' timings are the mesh's live paths'
-  // since pp-dude capability-repos CR031 step 8 (mesh/live/LivePathLogic.h), the window's length the calls' (each set's).
+  // (mesh/live/LivePathLogic.h), the window's length the calls' (each set's).
   EXPECT_EQ(mesh::kLivePathActiveHeartbeatMs, 500);
   EXPECT_EQ(mesh::kLivePathStandbyHeartbeatMs, 10'000);
   EXPECT_EQ(mesh::kLivePathActiveSilenceFailoverMs, 1'500);

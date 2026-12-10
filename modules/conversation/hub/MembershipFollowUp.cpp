@@ -16,11 +16,11 @@ void FollowUpMembershipAfterIngest(GroupMembershipWorkflow* groups, const Member
                                       outcome.publish_member_joined_epoch, outcome.publish_member_joined_invite_nonce);
   }
   if (outcome.admit_group_id) {
-    // G019: we invited as a member or admin — our device signs the add and sends it.
+    // We invited as a member or admin — our device signs the add and sends it.
     (void)groups->AdmitInvitee(*outcome.admit_group_id, outcome.admit_invite_nonce, outcome.admit_member);
   }
   if (outcome.fold_group_id) {
-    groups->ScheduleFold(*outcome.fold_group_id); // G018 item 4: debounced, a burst of changes folds once
+    groups->ScheduleFold(*outcome.fold_group_id); // debounced, a burst of changes folds once
   }
   if (outcome.catch_up_group_id) {
     (void)groups->StartCatchUp(*outcome.catch_up_group_id, outcome.catch_up_ask);
@@ -35,7 +35,7 @@ void FollowUpMembershipAfterIngest(GroupMembershipWorkflow* groups, const Member
   if (outcome.restart_roster_check_group_id) {
     (void)groups->StartRosterCheck(*outcome.restart_roster_check_group_id);
   }
-  // G016: an invite to a group that was dissolved is void; its card in the DM says so instead of offering Accept.
+  // An invite to a group that was dissolved is void; its card in the DM says so instead of offering Accept.
   for (const auto& [inviter, nonce] : outcome.voided_invite_cards) {
     (void)groups->ResolveInviteCard(inviter, nonce, InviteStatus::Expired, "This group was dissolved");
   }
