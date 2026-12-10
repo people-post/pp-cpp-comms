@@ -3,7 +3,7 @@
 #include "core/people/DevicePeerId.h"
 #include "delivery/PeerRequestAuth.h"
 
-#include "mesh/l4/shared/InboundReply.h"
+#include "delivery/PeerRpc.h"
 
 #include "core/crypto/CryptoConstants.h"
 #include "content/CasLibrary.h"
@@ -25,7 +25,6 @@
 #include <vector>
 #include "common/ValueJson.h"
 #include "messaging/types/Names.h"
-#include "mesh/shared/AmpUntilSettled.h"
 
 namespace pp::messaging {
 namespace {
@@ -43,14 +42,6 @@ void RunWorker(const AmpChatBlobTransport::WorkerPost& post_worker, std::functio
   } else {
     task();
   }
-}
-
-std::chrono::milliseconds RemainingTimeout(const Clock::time_point deadline) {
-  const auto now = Clock::now();
-  if (now >= deadline) {
-    return std::chrono::milliseconds(1);
-  }
-  return std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now);
 }
 
 Roe<std::vector<uint8_t>> ParseFetchResponseBody(const std::vector<uint8_t>& body) {
@@ -126,7 +117,7 @@ Roe<ChatBlobRequest> SignedForSend(ChatBlobRequest request, IdentityStore& ident
 
 } // namespace
 
-struct AmpChatBlobTransport::Impl : std::enable_shared_from_this<Impl> {
+struct AmpChatBlobTransport::Impl {
   Impl(IThreadStore& store_in, IdentityStore& identity_in, IPeerSigningKeyResolver& signing_keys_in)
       : store(store_in), identity(identity_in), signing_keys(signing_keys_in) {}
 
@@ -148,8 +139,6 @@ struct AmpChatBlobTransport::Impl : std::enable_shared_from_this<Impl> {
     std::lock_guard lock(gate_mutex);
     return push_gate;
   }
-  std::shared_ptr<delivery::PeerPort> port;
-  WorkerPost post_worker;
   std::atomic<bool> stopped{true};
 
   ByteVector CopyDek() const {
@@ -160,119 +149,88 @@ struct AmpChatBlobTransport::Impl : std::enable_shared_from_this<Impl> {
     return dek;
   }
 
-  /** A peer's fetch or push channel: kept open for the worker's answer (InboundReply.h). On the io lane. */
-  void HandleInbound(pp::amp::PortChannel channel) {
-    if (stopped.load(std::memory_order_acquire) || channel.peer_id.empty() || !channel.session) {
-      if (channel.session) {
-        channel.session->Reset();
-      }
+  std::unique_ptr<delivery::PeerRpcServer> server;
+
+  /** A request's frames (on the io lane, from its first): a push is its request, then its bytes; 0 for a malformed one. */
+  static size_t FrameCount(const std::vector<uint8_t>& first) {
+    auto root = TryParseObject(std::string(first.begin(), first.end()));
+    if (!root) {
+      return 0;
+    }
+    auto request = ChatBlobRequestFromJson(*root);
+    if (!request) {
+      return 0;
+    }
+    return request->op == ChatBlobOp::Push ? 2 : 1;
+  }
+
+  /** A peer's fetch or push (on the worker): one answer, then the channel closes. */
+  void Serve(std::vector<std::vector<uint8_t>> frames, const std::string& remote_peer_id,
+             const std::shared_ptr<delivery::PeerRpcReply>& reply) {
+    if (stopped.load(std::memory_order_acquire) || frames.empty()) {
       return;
     }
-    auto pending_push = std::make_shared<std::optional<ChatBlobRequest>>();
-    (void)channel.session->SetPolicy(InboundPolicy());
-    // The handler holds its session (nothing else does): a closed session drops its handlers, and the session with them.
-    std::shared_ptr<pp::amp::ChannelSession> own = channel.session;
-    std::weak_ptr<Impl> weak = weak_from_this();
-    channel.session->SetFrameHandler([weak, own, pending_push, remote_peer_id = channel.peer_id,
-                                      post_io = delivery::PostToIoOf(port ? port->Guest() : std::nullopt)](
-                                         Roe<std::vector<uint8_t>> frame) {
-      auto self = weak.lock();
-      const std::shared_ptr<pp::amp::ChannelSession>& session = own;
-      if (!self || !session || !frame || self->stopped.load(std::memory_order_acquire)) {
-        return false;
-      }
-      auto body = std::move(*frame);
+    auto root = TryParseObject(std::string(frames.front().begin(), frames.front().end()));
+    if (!root) {
+      return;
+    }
+    auto request = ChatBlobRequestFromJson(*root);
+    if (!request) {
+      return;
+    }
+    if (frames.size() == 2) {
+      ServePush(*request, std::move(frames[1]), remote_peer_id, reply);
+    } else {
+      ServeFetch(*request, remote_peer_id, reply);
+    }
+  }
 
-      if (!pending_push->has_value()) {
-        const std::string json_utf8(body.begin(), body.end());
-        auto root = TryParseObject(json_utf8);
-        if (!root) {
-          session->Close();
-          return false;
-        }
-        auto request = ChatBlobRequestFromJson(*root);
-        if (!request) {
-          session->Close();
-          return false;
-        }
-        if (request->op == ChatBlobOp::Push) {
-          *pending_push = *request;
-          return true;
-        }
+  void ServeFetch(const ChatBlobRequest& request, const std::string& remote_peer_id,
+                  const std::shared_ptr<delivery::PeerRpcReply>& reply) {
+    auto local_identity = identity.Get();
+    if (!local_identity) {
+      return;
+    }
+    const ByteVector dek_copy = CopyDek();
+    const std::shared_ptr<CasStore> cas = CopyContent();
+    ChatBlobContentSource content;
+    if (!dek_copy.empty() && cas) {
+      content.private_plaintext = [&](const std::vector<uint8_t>& content_hash) {
+        return LoadAttachmentPlaintext(*cas, content_hash, dek_copy);
+      };
+    }
+    if (cas) {
+      content.pinned_public = [&](const ByteVector& content_id) { return LoadPinnedPublicCasBytes(*cas, content_id); };
+    }
+    const ChatBlobRequester requester{remote_peer_id, &signing_keys, util::NowUnixMs()};
+    auto ciphertext =
+        ChatBlobResponder::ServeFetch(store, request, local_identity->account_id, profile_data_dir, content, requester);
+    if (ciphertext) {
+      reply->Send(std::move(*ciphertext));
+    } else {
+      // One answer to the peer whatever the reason (no existence oracle); the reason stays here.
+      logging::getLogger("AmpChatBlobTransport").info << "chat-blob fetch refused: " << ciphertext.error().message;
+      const std::string ack_json = DumpJson(RefusalFor(ciphertext.error()));
+      reply->Send(JsonToBody(ack_json));
+    }
+  }
 
-        // Keep the channel open for the worker (InboundReply.h); `reply` closes it.
-        auto reply = mesh::MakeInboundReply(session, post_io);
-        RunWorker(self->post_worker, [weak, reply, request = *request, remote_peer_id]() mutable {
-          auto impl = weak.lock();
-          if (!impl || impl->stopped.load(std::memory_order_acquire)) {
-            reply->Close();
-            return;
-          }
-          Impl& in = *impl;
-          auto local_identity = in.identity.Get();
-          if (!local_identity) {
-            reply->Close();
-            return;
-          }
-          const ByteVector dek_copy = in.CopyDek();
-          const std::shared_ptr<CasStore> cas = in.CopyContent();
-          ChatBlobContentSource content;
-          if (!dek_copy.empty() && cas) {
-            content.private_plaintext = [&](const std::vector<uint8_t>& content_hash) {
-              return LoadAttachmentPlaintext(*cas, content_hash, dek_copy);
-            };
-          }
-          if (cas) {
-            content.pinned_public = [&](const ByteVector& content_id) {
-              return LoadPinnedPublicCasBytes(*cas, content_id);
-            };
-          }
-          const ChatBlobRequester requester{remote_peer_id, &in.signing_keys, util::NowUnixMs()};
-          auto ciphertext = ChatBlobResponder::ServeFetch(in.store, request, local_identity->account_id,
-                                                          in.profile_data_dir, content, requester);
-          if (ciphertext) {
-            reply->Send(std::move(*ciphertext));
-          } else {
-            // One answer to the peer whatever the reason (no existence oracle); the reason stays here.
-            logging::getLogger("AmpChatBlobTransport").info << "chat-blob fetch refused: "
-                                                            << ciphertext.error().message;
-            const std::string ack_json = DumpJson(RefusalFor(ciphertext.error()));
-            reply->Send(JsonToBody(ack_json));
-          }
-          reply->Close();
-        });
-        return true;
-      }
-
-      const ChatBlobRequest request = **pending_push;
-      pending_push->reset();
-      auto reply = mesh::MakeInboundReply(session, post_io);
-      RunWorker(self->post_worker, [weak, reply, request, remote_peer_id, ciphertext = std::move(body)]() mutable {
-        auto impl = weak.lock();
-        if (!impl || impl->stopped.load(std::memory_order_acquire)) {
-          reply->Close();
-          return;
-        }
-        Impl& in = *impl;
-        auto local_identity = in.identity.Get();
-        if (!local_identity) {
-          const std::string ack_json = DumpJson(ChatBlobAckToJson(false, kChatBlobRefused));
-          reply->Send(JsonToBody(ack_json));
-          reply->Close();
-          return;
-        }
-        const ChatBlobRequester requester{remote_peer_id, &in.signing_keys, util::NowUnixMs()};
-        auto pushed = ChatBlobResponder::ServePush(in.store, request, local_identity->account_id, in.profile_data_dir,
-                                                   ciphertext, requester, in.CopyPushGate());
-        if (!pushed) {
-          logging::getLogger("AmpChatBlobTransport").info << "chat-blob push refused: " << pushed.error().message;
-        }
-        const std::string ack_json = pushed ? DumpJson(ChatBlobAckToJson(true)) : DumpJson(RefusalFor(pushed.error()));
-        reply->Send(JsonToBody(ack_json));
-        reply->Close();
-      });
-      return true;
-    });
+  void ServePush(const ChatBlobRequest& request, std::vector<uint8_t> ciphertext, const std::string& remote_peer_id,
+                 const std::shared_ptr<delivery::PeerRpcReply>& reply) {
+    auto local_identity = identity.Get();
+    if (!local_identity) {
+      const std::string ack_json = DumpJson(ChatBlobAckToJson(false, kChatBlobRefused));
+      reply->Send(JsonToBody(ack_json));
+      return;
+    }
+    const ChatBlobRequester requester{remote_peer_id, &signing_keys, util::NowUnixMs()};
+    auto pushed = ChatBlobResponder::ServePush(store, request, local_identity->account_id, profile_data_dir, ciphertext,
+                                               requester, CopyPushGate());
+    if (!pushed) {
+      logging::getLogger("AmpChatBlobTransport").info << "chat-blob push refused: " << pushed.error().message;
+    }
+    const std::string ack_json = pushed ? DumpJson(ChatBlobAckToJson(true)) : DumpJson(RefusalFor(pushed.error()));
+    reply->Send(JsonToBody(ack_json));
   }
 };
 
@@ -296,8 +254,18 @@ AmpChatBlobTransport::AmpChatBlobTransport(std::shared_ptr<delivery::PeerPort> p
     : impl_(std::make_shared<Impl>(store, identity, signing_keys)),
       port_(std::move(port)),
       post_worker_(std::move(post_worker)) {
-  impl_->port = port_;
-  impl_->post_worker = post_worker_;
+  std::weak_ptr<Impl> weak = impl_;
+  impl_->server = std::make_unique<delivery::PeerRpcServer>(delivery::PeerRpcServer::Options{
+      .inbound_policy = InboundPolicy(),
+      .handler =
+          [weak](std::vector<std::vector<uint8_t>> frames, const std::string& remote_peer_id,
+                 std::shared_ptr<delivery::PeerRpcReply> reply) {
+            if (auto impl = weak.lock()) {
+              impl->Serve(std::move(frames), remote_peer_id, reply);
+            }
+          },
+      .post_worker = post_worker_,
+      .frame_count = &Impl::FrameCount});
 }
 
 AmpChatBlobTransport::~AmpChatBlobTransport() {
@@ -348,14 +316,7 @@ void AmpChatBlobTransport::Start() {
   }
   started_ = true;
   impl_->stopped.store(false, std::memory_order_release);
-  std::weak_ptr<Impl> weak = impl_;
-  (void)port_->Serve([weak](pp::amp::PortChannel channel) {
-    if (auto impl = weak.lock()) {
-      impl->HandleInbound(std::move(channel));
-    } else if (channel.session) {
-      channel.session->Reset();
-    }
-  });
+  (void)impl_->server->Attach(port_);
 }
 
 void AmpChatBlobTransport::Stop() {
@@ -365,7 +326,7 @@ void AmpChatBlobTransport::Stop() {
   }
   started_ = false;
   impl_->stopped.store(true, std::memory_order_release);
-  port_->StopServing();
+  impl_->server->Stop();
 }
 
 bool AmpChatBlobTransport::IsPeerReachable(const std::string& peer_identity_value) const {
@@ -376,73 +337,41 @@ bool AmpChatBlobTransport::IsPeerReachable(const std::string& peer_identity_valu
 namespace {
 
 /**
- * Open the blob protocol to the PeerId `key` names (`targets`), send `frames` on it, and hand its first answer frame to
- * `answer`; `fail` once for anything else (no PeerId, the open, a send, the deadline). On the io lane after the open.
+ * Ask the PeerId `key` names (`targets`) on the blob protocol with `frames`; `done` once, with its first answer frame or
+ * why there is none (no PeerId, the open, a send, the deadline, the service stopped).
  */
 void OpenAndAsk(const std::shared_ptr<delivery::PeerPort>& port, const delivery::PeerTargets& targets,
-                const std::string& key, std::vector<std::vector<uint8_t>> frames, const Clock::time_point deadline,
-                std::shared_ptr<std::atomic<bool>> settled,
-                std::shared_ptr<std::shared_ptr<pp::amp::ChannelSession>> session_holder,
-                std::function<void(std::vector<uint8_t>)> answer, std::function<void(Error)> fail,
-                std::function<bool()> stopped) {
+                const std::string& key, std::vector<std::vector<uint8_t>> frames,
+                std::function<void(Roe<std::vector<uint8_t>>)> done, std::function<bool()> stopped) {
   const std::string peer_id = targets.Pick(port->Guest(), key);
   if (peer_id.empty()) {
-    fail(Error("Peer-direct endpoint not registered"));
+    done(Error("Peer-direct endpoint not registered"));
     return;
   }
-  pp::amp::PortHandlers handlers;
-  handlers.on_frame = [answer, fail](Roe<std::vector<uint8_t>> frame) {
-    if (!frame) {
-      fail(Error("Failed to read chat-blob answer"));
-      return false;
-    }
-    answer(std::move(*frame));
-    return false;
-  };
-  port->Open(peer_id, targets.ReachOf(key, peer_id), RemainingTimeout(deadline), std::move(handlers),
-             [port, frames = std::move(frames), deadline, settled, session_holder, fail,
-              stopped](mesh::MeshPortOpenRoe opened) mutable {
-               if (opened) {
-                 *session_holder = opened.value().channel.session;
-               }
-               if (stopped()) {
-                 fail(Error("amp chat-blob service stopped"));
-                 return;
-               }
-               if (!opened) {
-                 fail(Error(opened.error().message));
-                 return;
-               }
-               for (std::vector<uint8_t>& frame : frames) {
-                 if (!*session_holder || !(*session_holder)->Send(std::move(frame))) {
-                   fail(Error("Failed to send chat-blob request"));
-                   return;
-                 }
-               }
-               mesh::AmpScheduleUntilSettled(
-                   delivery::PostToIoOf(port->Guest()), settled, deadline,
-                   [fail]() { fail(Error("amp chat-blob operation timed out")); },
-                   delivery::PostAfterOf(port->Guest()));
-             });
+  delivery::AskPeer(port,
+                    delivery::PeerRpcRequest{.peer_id = peer_id,
+                                             .reach = targets.ReachOf(key, peer_id),
+                                             .frames = std::move(frames),
+                                             .timeout = kChatBlobOperationTimeout},
+                    [done = std::move(done), stopped = std::move(stopped)](delivery::PeerRpcRoe answer) {
+                      if (stopped()) {
+                        done(Error("amp chat-blob service stopped"));
+                      } else if (!answer) {
+                        done(Error("amp chat-blob: " + answer.error().message));
+                      } else {
+                        done(std::move(answer.value()));
+                      }
+                    });
 }
 
 } // namespace
 
 void AmpChatBlobTransport::FetchChatBlobAsync(const ChatBlobRequest& request,
                                               std::function<void(Roe<std::vector<uint8_t>>)> on_done) {
-  auto settled = std::make_shared<std::atomic<bool>>(false);
-  auto session_holder = std::make_shared<std::shared_ptr<pp::amp::ChannelSession>>();
   // Every completion below runs on the io lane (a frame, a timeout, an open that failed): the caller's continuation goes
   // to a worker, never runs there. It may fetch from the relay's CDN or decrypt the whole file (#816).
   auto finish = std::make_shared<std::function<void(Roe<std::vector<uint8_t>>)>>(
-      [on_done = std::move(on_done), settled, session_holder,
-       post_worker = post_worker_](Roe<std::vector<uint8_t>> value) {
-        if (settled->exchange(true, std::memory_order_acq_rel)) {
-          return;
-        }
-        if (*session_holder) {
-          (*session_holder)->Close();
-        }
+      [on_done = std::move(on_done), post_worker = post_worker_](Roe<std::vector<uint8_t>> value) {
         RunWorker(post_worker, [on_done, value = std::make_shared<Roe<std::vector<uint8_t>>>(std::move(value))]() {
           if (on_done) {
             on_done(std::move(*value));
@@ -467,9 +396,10 @@ void AmpChatBlobTransport::FetchChatBlobAsync(const ChatBlobRequest& request,
   frames.push_back(JsonToBody(DumpJson(ChatBlobRequestToJson(*signed_request))));
   std::weak_ptr<Impl> weak = impl_;
   OpenAndAsk(
-      port_, targets_, request.peer_identity_value, std::move(frames), Clock::now() + kChatBlobOperationTimeout,
-      settled, session_holder, [finish](std::vector<uint8_t> frame) { (*finish)(ParseFetchResponseBody(frame)); },
-      [finish](Error error) { (*finish)(std::move(error)); },
+      port_, targets_, request.peer_identity_value, std::move(frames),
+      [finish](Roe<std::vector<uint8_t>> frame) {
+        (*finish)(frame ? ParseFetchResponseBody(*frame) : Roe<std::vector<uint8_t>>(frame.error()));
+      },
       [weak]() {
         auto impl = weak.lock();
         return !impl || impl->stopped.load(std::memory_order_acquire);
@@ -495,20 +425,11 @@ Roe<std::vector<uint8_t>> AmpChatBlobTransport::FetchChatBlob(const ChatBlobRequ
 
 void AmpChatBlobTransport::PushChatBlobAsync(const ChatBlobRequest& request, const std::vector<uint8_t>& ciphertext,
                                              std::function<void(Roe<void>)> on_done) {
-  auto settled = std::make_shared<std::atomic<bool>>(false);
-  auto session_holder = std::make_shared<std::shared_ptr<pp::amp::ChannelSession>>();
-  auto finish = std::make_shared<std::function<void(Roe<void>)>>(
-      [on_done = std::move(on_done), settled, session_holder](Roe<void> value) {
-        if (settled->exchange(true, std::memory_order_acq_rel)) {
-          return;
-        }
-        if (*session_holder) {
-          (*session_holder)->Close();
-        }
-        if (on_done) {
-          on_done(std::move(value));
-        }
-      });
+  auto finish = std::make_shared<std::function<void(Roe<void>)>>([on_done = std::move(on_done)](Roe<void> value) {
+    if (on_done) {
+      on_done(std::move(value));
+    }
+  });
 
   if (!started_) {
     (*finish)(Error("amp chat-blob service not started"));
@@ -532,9 +453,10 @@ void AmpChatBlobTransport::PushChatBlobAsync(const ChatBlobRequest& request, con
   frames.push_back(ciphertext);
   std::weak_ptr<Impl> weak = impl_;
   OpenAndAsk(
-      port_, targets_, request.peer_identity_value, std::move(frames), Clock::now() + kChatBlobOperationTimeout,
-      settled, session_holder, [finish](std::vector<uint8_t> frame) { (*finish)(ParsePushAckBody(frame)); },
-      [finish](Error error) { (*finish)(std::move(error)); },
+      port_, targets_, request.peer_identity_value, std::move(frames),
+      [finish](Roe<std::vector<uint8_t>> frame) {
+        (*finish)(frame ? ParsePushAckBody(*frame) : Roe<void>(frame.error()));
+      },
       [weak]() {
         auto impl = weak.lock();
         return !impl || impl->stopped.load(std::memory_order_acquire);

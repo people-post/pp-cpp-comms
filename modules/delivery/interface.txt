@@ -15,6 +15,8 @@ DeliveryNotice.h
 # The node's protocol ports a peer protocol serves and opens on (the mesh's MeshPort, or Amp's in a harness): comms'
 # transports and an app capability's own (pp-dude's broadcast) share the one seam.
 PeerPort.h
+# One request, one answer on a port (AskPeer, PeerRpcServer): comms' request transports and an app capability's own.
+PeerRpc.h
 
 [composition]
 # The backend's clients our relays' access holds, which the session's settings project into.

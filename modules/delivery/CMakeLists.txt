@@ -62,6 +62,7 @@ if(NOT PP_HEADLESS)
       TextSpans.cpp
       TypedSigning.cpp
       PeerPort.cpp
+      PeerRpc.cpp
       AmpDirectChatTransport.cpp
       AmpRelayTransport.cpp
       AmpRelayWatch.cpp

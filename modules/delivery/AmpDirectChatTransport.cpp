@@ -1,12 +1,10 @@
 #include "delivery/AmpDirectChatTransport.h"
 
-#include "mesh/l4/shared/InboundReply.h"
+#include "delivery/PeerRpc.h"
 
 #include "delivery/types/MessagingJson.h"
 #include "delivery/types/MessagingLimits.h"
 #include "amp/L3/ChannelPolicy.h"
-#include "amp/L3/ChannelSession.h"
-#include "mesh/shared/AmpUntilSettled.h"
 
 #include <atomic>
 #include <chrono>
@@ -21,8 +19,6 @@ namespace pp::delivery {
 
 namespace {
 
-using Clock = std::chrono::steady_clock;
-
 /** The whole send: the open (its reach included) and the peer's ack. */
 constexpr auto kSendTimeout = std::chrono::milliseconds(4000);
 
@@ -30,81 +26,40 @@ std::vector<uint8_t> JsonToBody(const std::string& json_utf8) {
   return std::vector<uint8_t>(json_utf8.begin(), json_utf8.end());
 }
 
-std::chrono::milliseconds Remaining(const Clock::time_point deadline) {
-  const auto now = Clock::now();
-  return now >= deadline ? std::chrono::milliseconds(1)
-                         : std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now);
-}
-
-void RunWorker(const AmpDirectChatTransport::WorkerPost& post_worker, std::function<void()> task) {
-  if (post_worker) {
-    post_worker(std::move(task));
-  } else {
-    task();
-  }
-}
-
 } // namespace
 
-struct AmpDirectChatTransport::Impl : std::enable_shared_from_this<Impl> {
-  WorkerPost post_worker;
-  std::shared_ptr<PeerPort> port;
+struct AmpDirectChatTransport::Impl {
   std::mutex handler_mutex;
   InboundHandler inbound;
   std::atomic<bool> stopped{true};
+  std::unique_ptr<PeerRpcServer> server;
 
-  /** A peer's channel, bound with the chat policy: kept open for the worker's ack (InboundReply.h). On the io lane. */
-  void HandleInbound(pp::amp::PortChannel channel) {
-    if (stopped.load(std::memory_order_acquire) || channel.peer_id.empty() || !channel.session) {
-      if (channel.session) {
-        channel.session->Reset();
-      }
+  /** A peer's envelope (on the worker): acked first, then handed on, as released peers expect the ack. */
+  void Serve(const std::vector<uint8_t>& body, const std::string& remote_peer_id,
+             const std::shared_ptr<PeerRpcReply>& reply) {
+    if (stopped.load(std::memory_order_acquire)) {
       return;
     }
-    // The port binds read_once (what a send's own channel wants); an inbound request stays open for its reply.
-    (void)channel.session->SetPolicy(InboundPolicy());
-    // The handler holds its session (nothing else does): a closed session drops its handlers, and the session with them.
-    std::shared_ptr<pp::amp::ChannelSession> own = channel.session;
-    std::weak_ptr<Impl> weak = weak_from_this();
-    channel.session->SetFrameHandler(
-        [weak, own, remote_peer_id = channel.peer_id,
-         post_io = PostToIoOf(port ? port->Guest() : std::nullopt)](Roe<std::vector<uint8_t>> frame) {
-          auto self = weak.lock();
-          const std::shared_ptr<pp::amp::ChannelSession>& session = own;
-          if (!self || !session || !frame || self->stopped.load(std::memory_order_acquire)) {
-            return false;
-          }
-          auto body = std::move(*frame);
-          // Keep the channel open for the worker's ack (InboundReply.h); `reply` closes it.
-          auto reply = mesh::MakeInboundReply(session, post_io);
-          RunWorker(self->post_worker, [weak, reply, remote_peer_id, body = std::move(body)]() mutable {
-            auto impl = weak.lock();
-            if (!impl || impl->stopped.load(std::memory_order_acquire)) {
-              return;
-            }
-            const std::string json_utf8(body.begin(), body.end());
-            auto root = TryParseObject(json_utf8);
-            if (!root) {
-              return;
-            }
-            auto envelope = ParseRelayEnvelope(*root);
-            if (!envelope) {
-              return;
-            }
-            InboundHandler handler;
-            {
-              std::lock_guard lock(impl->handler_mutex);
-              handler = impl->inbound;
-            }
-            static const std::string kAck = R"({"ok":true})";
-            reply->Send(JsonToBody(kAck));
-            reply->Close();
-            if (handler) {
-              handler(std::move(*envelope), remote_peer_id);
-            }
-          });
-          return true;
-        });
+    const std::string json_utf8(body.begin(), body.end());
+    auto root = TryParseObject(json_utf8);
+    if (!root) {
+      return;
+    }
+    auto envelope = ParseRelayEnvelope(*root);
+    if (!envelope) {
+      return;
+    }
+    InboundHandler handler;
+    {
+      std::lock_guard lock(handler_mutex);
+      handler = inbound;
+    }
+    static const std::string kAck = R"({"ok":true})";
+    reply->Send(JsonToBody(kAck));
+    reply->Close();
+    if (handler) {
+      handler(std::move(*envelope), remote_peer_id);
+    }
   }
 };
 
@@ -118,8 +73,17 @@ pp::amp::ChannelPolicy AmpDirectChatTransport::InboundPolicy() {
 
 AmpDirectChatTransport::AmpDirectChatTransport(std::shared_ptr<PeerPort> port, WorkerPost post_worker)
     : impl_(std::make_shared<Impl>()), port_(std::move(port)), post_worker_(std::move(post_worker)) {
-  impl_->post_worker = post_worker_;
-  impl_->port = port_;
+  std::weak_ptr<Impl> weak = impl_;
+  impl_->server = std::make_unique<PeerRpcServer>(
+      PeerRpcServer::Options{.inbound_policy = InboundPolicy(),
+                             .handler =
+                                 [weak](std::vector<std::vector<uint8_t>> frames, const std::string& remote_peer_id,
+                                        std::shared_ptr<PeerRpcReply> reply) {
+                                   if (auto impl = weak.lock()) {
+                                     impl->Serve(frames.front(), remote_peer_id, reply);
+                                   }
+                                 },
+                             .post_worker = post_worker_});
 }
 
 AmpDirectChatTransport::~AmpDirectChatTransport() {
@@ -132,14 +96,7 @@ void AmpDirectChatTransport::Start() {
   }
   started_ = true;
   impl_->stopped.store(false, std::memory_order_release);
-  std::weak_ptr<Impl> weak = impl_;
-  if (!port_->Serve([weak](pp::amp::PortChannel channel) {
-        if (auto impl = weak.lock()) {
-          impl->HandleInbound(std::move(channel));
-        } else if (channel.session) {
-          channel.session->Reset();
-        }
-      })) {
+  if (!impl_->server->Attach(port_)) {
     // Sends still go: another server of the protocol on this node answers its peers (a probe's own).
     logging::getLogger("AmpDirectChatTransport").warning << "chat is served by another port on this node";
   }
@@ -152,7 +109,7 @@ void AmpDirectChatTransport::Stop() {
   }
   started_ = false;
   impl_->stopped.store(true, std::memory_order_release);
-  port_->StopServing();
+  impl_->server->Stop();
   std::lock_guard lock(impl_->handler_mutex);
   impl_->inbound = nullptr;
 }
@@ -225,71 +182,54 @@ bool AmpDirectChatTransport::IsPeerReachable(const std::string& peer_identity_va
 
 void AmpDirectChatTransport::SendEnvelopeAsync(const std::string& peer_account_id, const RelayEnvelope& envelope,
                                                std::function<void(DirectSendRoe)> on_done) {
-  auto settled = std::make_shared<std::atomic<bool>>(false);
-  auto session_holder = std::make_shared<std::shared_ptr<pp::amp::ChannelSession>>();
-  // Once, whichever comes first: the ack, a failure or the deadline; the channel closes with it.
-  auto finish = std::make_shared<std::function<void(DirectSendRoe)>>(
-      [on_done = std::move(on_done), settled, session_holder](DirectSendRoe value) {
-        if (settled->exchange(true, std::memory_order_acq_rel)) {
-          return;
-        }
-        if (*session_holder) {
-          (*session_holder)->Close();
-        }
-        if (on_done) {
-          on_done(std::move(value));
-        }
-      });
-
+  const auto finish = [on_done = std::move(on_done)](DirectSendRoe value) {
+    if (on_done) {
+      on_done(std::move(value));
+    }
+  };
   if (!started_) {
-    (*finish)(DirectSendFailure::Of(DirectSendErr::NotStarted, "amp direct chat service not started"));
+    finish(DirectSendFailure::Of(DirectSendErr::NotStarted, "amp direct chat service not started"));
     return;
   }
   const std::string peer_id = ReachableKey(peer_account_id);
   if (peer_id.empty()) {
-    (*finish)(DirectSendFailure::Of(DirectSendErr::NoAddress, "Peer-direct endpoint not registered"));
+    finish(DirectSendFailure::Of(DirectSendErr::NoAddress, "Peer-direct endpoint not registered"));
     return;
   }
-
-  const std::string envelope_json = DumpJson(RelayEnvelopeToJson(envelope));
-  const auto deadline = Clock::now() + kSendTimeout;
+  PeerRpcRequest request{.peer_id = peer_id,
+                         .reach = targets_.ReachOf(peer_account_id, peer_id),
+                         .frames = {JsonToBody(DumpJson(RelayEnvelopeToJson(envelope)))},
+                         .timeout = kSendTimeout};
   std::weak_ptr<Impl> weak = impl_;
-  pp::amp::PortHandlers handlers;
-  handlers.on_frame = [finish](Roe<std::vector<uint8_t>> ack) {
-    if (!ack) {
-      (*finish)(DirectSendFailure::Of(DirectSendErr::NotConfirmed, "Failed to read direct chat ack"));
-      return false;
+  // Any answer is the peer's ack.
+  AskPeer(port_, std::move(request), [weak, finish](PeerRpcRoe answer) {
+    auto impl = weak.lock();
+    if (!impl || impl->stopped.load(std::memory_order_acquire)) {
+      finish(DirectSendFailure::Of(DirectSendErr::NotStarted, "amp direct chat service stopped"));
+      return;
     }
-    (*finish)(DirectSendRoe());
-    return false;
-  };
-  port_->Open(
-      peer_id, targets_.ReachOf(peer_account_id, peer_id), Remaining(deadline), std::move(handlers),
-      [weak, port = port_, envelope_json, finish, settled, session_holder, deadline](mesh::MeshPortOpenRoe opened) {
-        auto impl = weak.lock();
-        if (!impl || impl->stopped.load(std::memory_order_acquire)) {
-          if (opened) {
-            *session_holder = opened.value().channel.session;
-          }
-          (*finish)(DirectSendFailure::Of(DirectSendErr::NotStarted, "amp direct chat service stopped"));
-          return;
-        }
-        if (!opened) {
-          (*finish)(WrapOpenFailure(opened.error()));
-          return;
-        }
-        *session_holder = opened.value().channel.session;
-        if (!*session_holder || !(*session_holder)->Send(JsonToBody(envelope_json))) {
-          (*finish)(DirectSendFailure::Of(DirectSendErr::ChannelFailed, "Failed to send direct chat envelope"));
-          return;
-        }
-        mesh::AmpScheduleUntilSettled(
-            PostToIoOf(port->Guest()), settled, deadline,
-            [finish]() {
-              (*finish)(DirectSendFailure::Of(DirectSendErr::NotConfirmed, "amp direct chat send timed out"));
-            },
-            PostAfterOf(port->Guest()));
-      });
+    if (answer) {
+      finish(DirectSendRoe());
+      return;
+    }
+    const PeerRpcFailure& failure = answer.error();
+    switch (failure.GetCode()) {
+      case PeerRpcErr::NotOpened:
+        finish(failure.open ? WrapOpenFailure(*failure.open)
+                            : DirectSendFailure::Of(DirectSendErr::ChannelFailed, failure.message));
+        return;
+      case PeerRpcErr::NotSent:
+        finish(DirectSendFailure::Of(
+            DirectSendErr::ChannelFailed,
+            ::pp::detail::AppendFrom("Failed to send direct chat envelope", "rpc", failure.message)));
+        return;
+      case PeerRpcErr::NoAnswer:
+      case PeerRpcErr::TimedOut:
+        finish(DirectSendFailure::Of(DirectSendErr::NotConfirmed,
+                                     ::pp::detail::AppendFrom("amp direct chat: no ack", "rpc", failure.message)));
+        return;
+    }
+  });
 }
 
 } // namespace pp::delivery
