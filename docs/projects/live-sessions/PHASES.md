@@ -403,11 +403,13 @@ The steps:
       state. It lands in slices, each leaving the code consistent, the traces re-recorded where reports change:
       - [x] 5a, the pair: the machine replaces the pair planner; the pair's connect runs under the path's epoch, the
         1:1 path's completions carry it; Stopped; `stopping_` goes.
-      - [ ] 5b, the relay: the relay planner goes (its first cut is done: a relay transport and take on the
-        machine); then changes 7 and 8 (a take aborts a connecting pair; the joined count picks the transport; the
-        media session goes); then the relay's fences become the take's version and the epoch.
-      - [ ] 5c, the Status: a projection, Connecting, Live or Reconnecting (change 9); the arming ports and the
-        Status writes go. The app follows (its media frame).
+      - [ ] 5b, the relay: the relay planner goes (done: a relay transport and take on the machine); changes 7 and 8
+        (done: a take supersedes a connecting pair, the media session goes, the call's pick arms its path, a group
+        call's failed pair ends it for that member); then the relay's fences become the take's version and the epoch
+        (the flight claim, the inbound gate, the held move, the attach ticket, `CallMedia`'s path serials).
+      - [x] 5c, the Status: a projection, Connecting, Live or Reconnecting, with the take for the screen's words
+        (change 9); nothing writes it. The arming ports read the call's pick. The app follows (its media frame and
+        presenter: the take).
 - [ ] **6. The participant, on both paths** (DESIGN § The machines, 3; change 6). `LiveParticipant`'s one enum
       (Admitted, Heard, Quiet, Gone, Left) in place of `in_session_` and the clock's bools; the admission number
       replaces K014's bye number. The pair path samples the engine's per-stream receive time each step, so a 1:1 peer
