@@ -3,7 +3,7 @@
 
 #include "delivery/types/MessagingJson.h"
 #include "delivery/testing/TypedBlobFakes.h"
-#include "mesh/host/MeshPorts.h"
+#include "delivery/PeerPort.h"
 #include "mesh/l4/circuit/CircuitRelayTypes.h"
 #include "mesh/l4/circuit/client/AmpCircuitHopRegistry.h"
 #include "mesh/l4/circuit/client/CircuitClientCoordinator.h"
@@ -59,17 +59,17 @@ protected:
     ASSERT_TRUE(static_cast<bool>(created)) << created.error().message;
     harness_ = std::move(*created);
 
-    ASSERT_TRUE(static_cast<bool>(harness_->mgr_a().RegisterEndpoint("relay", harness_->ma_r)));
-    ASSERT_TRUE(static_cast<bool>(harness_->mgr_r().RegisterEndpoint("a", harness_->ma_a)));
-    ASSERT_TRUE(static_cast<bool>(harness_->mgr_r().RegisterEndpoint("b", harness_->ma_b)));
-    ASSERT_TRUE(static_cast<bool>(harness_->mgr_r().RegisterEndpoint(harness_->peer_id_b, harness_->ma_b)));
-    ASSERT_TRUE(static_cast<bool>(harness_->mgr_b().RegisterEndpoint("relay", harness_->ma_r)));
+    ASSERT_TRUE(static_cast<bool>(harness_->runtime_a->RegisterEndpoint("relay", harness_->ma_r)));
+    ASSERT_TRUE(static_cast<bool>(harness_->runtime_r->RegisterEndpoint("a", harness_->ma_a)));
+    ASSERT_TRUE(static_cast<bool>(harness_->runtime_r->RegisterEndpoint("b", harness_->ma_b)));
+    ASSERT_TRUE(static_cast<bool>(harness_->runtime_r->RegisterEndpoint(harness_->peer_id_b, harness_->ma_b)));
+    ASSERT_TRUE(static_cast<bool>(harness_->runtime_b->RegisterEndpoint("relay", harness_->ma_r)));
 
-    harness_->mgr_a().EnableNestedCarrierAccept(true);
-    harness_->mgr_b().EnableNestedCarrierAccept(true);
+    harness_->runtime_a->EnableNestedCarrierAccept(true);
+    harness_->runtime_b->EnableNestedCarrierAccept(true);
 
-    chat_a_ = mesh::NewAmpChatPeerLinks(*harness_->runtime_a);
-    chat_b_ = mesh::NewAmpChatPeerLinks(*harness_->runtime_b);
+    ports_a_ = AmpPeerPorts(*harness_->runtime_a);
+    ports_b_ = AmpPeerPorts(*harness_->runtime_b);
 
     hops_ = std::make_unique<mesh::AmpCircuitHopRegistry>();
     circuit_r_ = std::make_unique<mesh::CircuitRelayServer>(*harness_->runtime_r);
@@ -79,29 +79,9 @@ protected:
     circuit_a_->Start();
 
     a_chat_ = std::make_unique<AmpDirectChatTransport>(
-        *chat_a_, [this] { harness_->PumpAll(); }, AmpDirectChatTransport::WorkerPost{},
-        [this](std::function<void()> task) {
-          if (harness_->runtime_a && task) {
-            harness_->runtime_a->PostToIo(std::move(task));
-          }
-        },
-        [this](std::chrono::milliseconds delay, std::function<void()> task) {
-          if (harness_->runtime_a && task) {
-            harness_->runtime_a->PostAfter(delay, std::move(task));
-          }
-        });
+        ports_a_->Port(kDirectChatProtocolId, AmpDirectChatTransport::OpenPolicy()));
     b_chat_ = std::make_unique<AmpDirectChatTransport>(
-        *chat_b_, [this] { harness_->PumpAll(); }, AmpDirectChatTransport::WorkerPost{},
-        [this](std::function<void()> task) {
-          if (harness_->runtime_b && task) {
-            harness_->runtime_b->PostToIo(std::move(task));
-          }
-        },
-        [this](std::chrono::milliseconds delay, std::function<void()> task) {
-          if (harness_->runtime_b && task) {
-            harness_->runtime_b->PostAfter(delay, std::move(task));
-          }
-        });
+        ports_b_->Port(kDirectChatProtocolId, AmpDirectChatTransport::OpenPolicy()));
     a_chat_->Start();
     b_chat_->Start();
   }
@@ -124,8 +104,8 @@ protected:
     circuit_a_.reset();
     circuit_r_.reset();
     hops_.reset();
-    chat_a_.reset();
-    chat_b_.reset();
+    ports_a_.reset();
+    ports_b_.reset();
     harness_.reset();
   }
 
@@ -149,8 +129,8 @@ protected:
       };
     }
 
-    pp::amp::PeerLinkManager::LinkCb LinkFn() {
-      return [this](pp::amp::PeerLinkManager::LinkRoe r) {
+    pp::amp::LinkCb LinkFn() {
+      return [this](pp::amp::LinkRoe r) {
         if (r) {
           result = Roe<void>();
         } else {
@@ -186,13 +166,13 @@ protected:
     }
 
     Wait<void> nested_wait;
-    harness_->mgr_a().EstablishNestedOverCarrier(harness_->peer_id_b, bridge_wait.result->session, true,
-                                                 nested_wait.LinkFn());
+    harness_->runtime_a->EstablishNestedOverCarrier(harness_->peer_id_b, bridge_wait.result->session, true,
+                                                    nested_wait.LinkFn());
     nested_wait.PumpUntilDone(*harness_);
     if (!nested_wait.result) {
       return nested_wait.result.error();
     }
-    if (!harness_->mgr_a().IsConnected(harness_->peer_id_b)) {
+    if (!harness_->runtime_a->IsConnected(harness_->peer_id_b)) {
       return Error("nested link not connected on A");
     }
     (void)hops_->Install(harness_->peer_id_b, "relay", pp::amp::kAmpCircuitCarrierProtocolId,
@@ -201,8 +181,8 @@ protected:
   }
 
   std::unique_ptr<mesh::test::AmpMeshTripleHarness> harness_;
-  std::unique_ptr<mesh::IChatPeerLinks> chat_a_;
-  std::unique_ptr<mesh::IChatPeerLinks> chat_b_;
+  std::unique_ptr<PeerPorts> ports_a_;
+  std::unique_ptr<PeerPorts> ports_b_;
   std::unique_ptr<mesh::AmpCircuitHopRegistry> hops_;
   std::unique_ptr<mesh::CircuitRelayServer> circuit_r_;
   std::unique_ptr<mesh::CircuitClientCoordinator> circuit_a_;
@@ -211,13 +191,13 @@ protected:
 };
 
 TEST_F(AmpDirectChatCircuitNestedTest, NestedConnectedWithoutEndpointIsReachableAndSends) {
-  ASSERT_FALSE(harness_->mgr_a().GetLinkSnapshot(harness_->peer_id_b).has_endpoint);
+  ASSERT_FALSE(harness_->runtime_a->GetLinkSnapshot(harness_->peer_id_b).has_endpoint);
   ASSERT_FALSE(a_chat_->IsPeerReachable(harness_->peer_id_b));
 
   auto nested = EstablishNestedChatPath();
   ASSERT_TRUE(nested) << nested.error().message;
-  ASSERT_TRUE(harness_->mgr_a().IsConnected(harness_->peer_id_b));
-  ASSERT_FALSE(harness_->mgr_a().GetLinkSnapshot(harness_->peer_id_b).has_endpoint)
+  ASSERT_TRUE(harness_->runtime_a->IsConnected(harness_->peer_id_b));
+  ASSERT_FALSE(harness_->runtime_a->GetLinkSnapshot(harness_->peer_id_b).has_endpoint)
       << "nested path must not require RegisterEndpoint for B";
   ASSERT_TRUE(a_chat_->IsPeerReachable(harness_->peer_id_b));
 

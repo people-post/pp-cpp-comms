@@ -1,7 +1,7 @@
 #pragma once
 
 #include "core/net/RelayTransport.h"
-#include "mesh/host/MeshPorts.h"
+#include "delivery/PeerPort.h"
 
 #include <chrono>
 #include <cstdint>
@@ -12,6 +12,13 @@
 #include "delivery/types/Names.h"
 
 namespace pp::delivery {
+
+/**
+ * A held watch's channel: every frame read, none awaited (the pings and the silence check keep it honest), and its link
+ * kept warm while it is open: a cold link silent for 5 s is evicted (pp-cpp-amp docs/KEEPALIVE.md), and a watch is
+ * silent but for the relay's pings every 30 s.
+ */
+pp::amp::ChannelPolicy RelayWatchPolicy();
 
 /**
  * A held `watch` on one relay over Amp, so a connected device need not poll (pp-specs contracts/relay/AMP.md § watch;
@@ -25,10 +32,10 @@ namespace pp::delivery {
  * - After a close, a failure or `silence_ms` (90 s) without a frame it opens again, signed again: first after
  *   `first_retry_ms` (2 s), doubling to `max_retry_ms` (5 min); any frame heard resets the back-off.
  *
- * The relay is dialled as AmpRelayTransport dials it (the plain links, RelayDialHints). Threads: Start and Stop from
- * any thread; signing and the callbacks run on `post_worker`'s thread (none: inline); the link calls are asynchronous
- * and nothing parks. Callbacks that come after Stop or a later opening are ignored; the watch may be destroyed at any
- * time after Stop.
+ * The relay is reached as AmpRelayTransport reaches it (the mesh's full reach, RelayDialHints), on a port of its own
+ * with RelayWatchPolicy. Threads: Start and Stop from any thread; signing and the callbacks run on `post_worker`'s
+ * thread (none: inline); the opens are asynchronous and nothing parks. Callbacks that come after Stop or a later
+ * opening are ignored; the watch may be destroyed at any time after Stop.
  */
 class AmpRelayWatch {
 public:
@@ -36,8 +43,8 @@ public:
   using IoAfter = std::function<void(std::chrono::milliseconds, std::function<void()>)>;
 
   struct Options {
-    /** The plain links (the mesh's; they outlive the watch). */
-    mesh::IChatPeerLinks* links = nullptr;
+    /** The relay protocol's port with RelayWatchPolicy (the timers are its node's lane). */
+    std::shared_ptr<PeerPort> port;
     std::string relay_peer_id;
     std::vector<std::string> hints;
     /** A fresh signed `poll_inbox` body (RelayMailboxClient::SignedPollInboxBody), on the worker. */
@@ -47,7 +54,7 @@ public:
     /** The relay refused the watch with this answer. On the worker. */
     std::function<void(const RelayAnswer& answer)> on_refused;
     WorkerPost post_worker;
-    /** Timers (AmpRuntime::PostAfter): the back-off and the silence check. Required. */
+    /** Timers: the back-off and the silence check. None: the port's node's (AmpRuntime::PostAfter). */
     IoAfter post_after;
     /** Monotonic ms: when a frame was last heard. None: the steady clock. */
     std::function<int64_t()> now_ms;

@@ -5,6 +5,7 @@
 
 #include "mesh/l4/shared/InboundReply.h"
 #include "mesh/testing/mesh_test_harness.h"
+#include "delivery/PeerPort.h"
 #include "amp/L3/ChannelPolicy.h"
 #include "amp/L3/ChannelSession.h"
 
@@ -33,22 +34,25 @@ protected:
     auto created = mesh::test::AmpMeshHarness::Create();
     ASSERT_TRUE(static_cast<bool>(created));
     mesh_ = std::move(*created);
-    mesh_->chat_b().SetProtocolHandler(
-        kRpcRelayProtocolId, [this](pp::amp::LinkHandle link, const std::string&, const uint32_t channel_id) {
-          pp::amp::ChannelPolicy policy = mesh::InboundReplyPolicy(pp::amp::ControlJsonChannelPolicy());
-          policy.read_timeout = std::chrono::milliseconds{0};
-          auto holder = std::make_shared<std::shared_ptr<pp::amp::ChannelSession>>();
-          *holder = mesh_->chat_b().BindChannelOnLink(link, channel_id, policy,
-                                                      [this, holder](Roe<std::vector<uint8_t>> frame) {
-                                                        if (!frame || !*holder) {
-                                                          return false;
-                                                        }
-                                                        std::lock_guard lock(mu_);
-                                                        watches_.push_back(std::string(frame->begin(), frame->end()));
-                                                        open_ = mesh::MakeInboundReply(*holder, mesh_->MakePostIoB());
-                                                        return true;
-                                                      });
-        });
+    ports_a_ = AmpPeerPorts(*mesh_->runtime_a);
+    ports_b_ = AmpPeerPorts(*mesh_->runtime_b);
+    server_ = ports_b_->Port(kRpcRelayProtocolId, RelayCallPolicy());
+    ASSERT_TRUE(server_->Serve([this](pp::amp::PortChannel channel) {
+      pp::amp::ChannelPolicy policy = mesh::InboundReplyPolicy(pp::amp::ControlJsonChannelPolicy());
+      policy.read_timeout = std::chrono::milliseconds{0};
+      (void)channel.session->SetPolicy(policy);
+      std::shared_ptr<pp::amp::ChannelSession> own = channel.session; // the handler holds it until it closes
+      channel.session->SetFrameHandler([this, own](Roe<std::vector<uint8_t>> frame) {
+        const std::shared_ptr<pp::amp::ChannelSession>& session = own;
+        if (!frame || !session) {
+          return false;
+        }
+        std::lock_guard lock(mu_);
+        watches_.push_back(std::string(frame->begin(), frame->end()));
+        open_ = mesh::MakeInboundReply(session, mesh_->MakePostIoB());
+        return true;
+      });
+    }));
   }
 
   void TearDown() override {
@@ -57,13 +61,16 @@ protected:
       std::lock_guard lock(mu_);
       open_.reset();
     }
-    mesh_->chat_b().RemoveProtocolHandler(kRpcRelayProtocolId);
+    server_->StopServing();
+    server_.reset();
+    ports_a_.reset();
+    ports_b_.reset();
     mesh_.reset();
   }
 
   AmpRelayWatch::Options Options() {
     AmpRelayWatch::Options options;
-    options.links = &mesh_->chat_a();
+    options.port = ports_a_->Port(kRpcRelayProtocolId, RelayWatchPolicy());
     options.relay_peer_id = mesh_->peer_id_b;
     options.hints = {mesh_->ma_b};
     options.signed_body = [this]() -> Roe<Object> {
@@ -103,6 +110,9 @@ protected:
   }
 
   std::unique_ptr<mesh::test::AmpMeshHarness> mesh_;
+  std::unique_ptr<PeerPorts> ports_a_;
+  std::unique_ptr<PeerPorts> ports_b_;
+  std::shared_ptr<PeerPort> server_;
   std::unique_ptr<AmpRelayWatch> watch_;
   std::mutex mu_;
   std::vector<std::string> watches_;

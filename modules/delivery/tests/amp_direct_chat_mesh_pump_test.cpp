@@ -6,7 +6,10 @@
 #include "amp/L1/OsUdpDatagramIo.h"
 #include "amp/link/AdpMultiaddr.h"
 #include "amp/link/AmpStack.h"
+#include "delivery/PeerPort.h"
+#include "mesh/connectivity/MeshConnectivity.h"
 #include "mesh/host/MeshHost.h"
+#include "mesh/testing/host_testing.h"
 #include "mesh/testing/mesh_harness_support.h"
 #include "delivery/testing/TypedBlobFakes.h"
 #include "core/crypto/MlDsa.h"
@@ -29,11 +32,25 @@ namespace {
 
 struct PumpedHost {
   std::unique_ptr<mesh::MeshHost> host;
+  /** Its connectivity, wired: the product's ports (MeshPort) are made on it. */
+  std::unique_ptr<mesh::MeshConnectivity> connectivity;
+  std::unique_ptr<PeerPorts> ports;
   std::string peer_id;
   std::string listen_ma;
+
+  /** The product's order (THREADING.md § Shutdown order). */
+  void Stop() {
+    connectivity->InvalidateAsyncOps();
+    host->Stop();
+    connectivity->ResetAfterMeshStop();
+    connectivity->Clear();
+  }
 };
 
-/** Wall-clock UDP host on 127.0.0.1 driven by its own MeshPump (pp-call-probe threading). */
+/**
+ * Wall-clock UDP host on 127.0.0.1 driven by its own MeshPump (pp-call-probe threading), its connectivity wired as a
+ * product's: the transports open on the mesh's ports (MeshPort), reaching the peer first.
+ */
 Roe<PumpedHost> MakePumpedHost() {
   auto keys = MlDsa::GenerateKeyPair();
   if (!keys) {
@@ -58,7 +75,7 @@ Roe<PumpedHost> MakePumpedHost() {
     return Error(stack.error().message);
   }
   (*stack)->Start();
-  (*stack)->GetEndpoint().SetAcceptEnabled(true);
+  (*stack)->Runtime().SetAcceptInbound(true);
   auto ma = pp::amp::FormatAdpMultiaddr((*stack)->LocalEndpoint(), *peer_id);
   if (!ma) {
     return Error(ma.error().message);
@@ -67,20 +84,26 @@ Roe<PumpedHost> MakePumpedHost() {
   out.host = std::make_unique<mesh::MeshHost>(AppRuntimeMeshExecutors(), MetricsRegistry::Global());
   out.peer_id = *peer_id;
   out.listen_ma = *ma;
-  if (auto attached = out.host->AttachAmpStack(std::move(*stack), *ma, mesh::MeshHost::AttachDrive::MeshPump);
+  if (auto attached = mesh::test::AttachAmpStack(*out.host, std::move(*stack), *ma, mesh::test::AttachDrive::MeshPump);
       !attached) {
     return attached.error();
   }
+  out.connectivity = std::make_unique<mesh::MeshConnectivity>();
+  mesh::MeshConnectivityDeps deps;
+  deps.mesh = [host = out.host.get()]() { return host; };
+  out.connectivity->SetDeps(std::move(deps));
+  out.connectivity->Wire();
+  out.ports = MeshPeerPorts(*out.connectivity);
   return out;
 }
 
-std::unique_ptr<AmpDirectChatTransport> MakeChat(mesh::MeshHost& host) {
-  auto deps = host.ChatDeps();
-  if (!deps) {
+std::unique_ptr<AmpDirectChatTransport> MakeChat(PumpedHost& host) {
+  auto port = host.ports->Port(kDirectChatProtocolId, AmpDirectChatTransport::OpenPolicy());
+  if (!port) {
     return nullptr;
   }
-  return std::make_unique<AmpDirectChatTransport>(deps->links, deps->io.io_pump, deps->io.post_worker, deps->io.post_io,
-                                                  deps->io.post_after);
+  return std::make_unique<AmpDirectChatTransport>(
+      std::move(port), [](std::function<void()> task) { AppRuntime::PostWorkerNormal(std::move(task)); });
 }
 
 RelayEnvelope MakeEnvelope() {
@@ -98,7 +121,8 @@ RelayEnvelope MakeEnvelope() {
 
 // pp-call-probe runs AttachDrive::MeshPump and sends call control with the sync SendEnvelope from
 // its UI thread (not the Drive thread). Hard lab: every invite timed out ("amp direct chat send
-// timed out") after the probe moved off manual Tick (2026-09-25).
+// timed out") after the probe moved off manual Tick (2026-09-25). On the mesh's port (v12): the send reaches the peer
+// itself (its address booked under its PeerId) before it opens.
 TEST(AmpDirectChatMeshPumpTest, SyncSendFromNonDriveThreadIsAcked) {
   ASSERT_GE(sodium_init(), 0);
   // Like the product: under MeshPump, L4 inbound handlers do their work on AppRuntime workers.
@@ -108,8 +132,8 @@ TEST(AmpDirectChatMeshPumpTest, SyncSendFromNonDriveThreadIsAcked) {
   auto b = MakePumpedHost();
   ASSERT_TRUE(static_cast<bool>(b)) << b.error().message;
 
-  auto a_chat = MakeChat(*a->host);
-  auto b_chat = MakeChat(*b->host);
+  auto a_chat = MakeChat(*a);
+  auto b_chat = MakeChat(*b);
   ASSERT_NE(a_chat, nullptr);
   ASSERT_NE(b_chat, nullptr);
   std::atomic<bool> received{false};
@@ -118,15 +142,7 @@ TEST(AmpDirectChatMeshPumpTest, SyncSendFromNonDriveThreadIsAcked) {
   a_chat->Start();
   b_chat->Start();
 
-  ASSERT_TRUE(static_cast<bool>(a->host->Amp()->Links().RegisterEndpoint(b->peer_id, b->listen_ma)));
-  std::atomic<bool> associated{false};
-  a->host->Amp()->Links().EnsureAssociation(b->peer_id,
-                                            [&associated](auto) { associated.store(true, std::memory_order_release); });
-  const auto assoc_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-  while (!a->host->Amp()->Links().IsConnected(b->peer_id) && std::chrono::steady_clock::now() < assoc_deadline) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(5));
-  }
-  ASSERT_TRUE(a->host->Amp()->Links().IsConnected(b->peer_id)) << "associated_cb=" << associated.load();
+  ASSERT_TRUE(static_cast<bool>(a->host->RegisterEndpoint(b->peer_id, b->listen_ma)));
   auto sent = test::SendAndWait(*a_chat, b->peer_id, MakeEnvelope(), {});
   EXPECT_TRUE(static_cast<bool>(sent)) << sent.error().message;
 
@@ -136,10 +152,12 @@ TEST(AmpDirectChatMeshPumpTest, SyncSendFromNonDriveThreadIsAcked) {
   }
   EXPECT_TRUE(received.load(std::memory_order_acquire));
 
+  EXPECT_TRUE(a->host->AmpGuest()->IsConnected(b->peer_id)) << "the port's reach dialed it";
+
   a_chat.reset();
   b_chat.reset();
-  a->host->Stop();
-  b->host->Stop();
+  a->Stop();
+  b->Stop();
   AppRuntime::Shutdown();
 }
 

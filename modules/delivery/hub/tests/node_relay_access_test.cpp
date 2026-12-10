@@ -7,6 +7,8 @@
 #include "core/error/AppError.h"
 #include "mesh/l4/shared/InboundReply.h"
 #include "mesh/testing/mesh_test_harness.h"
+#include "delivery/PeerPort.h"
+#include "delivery/testing/PumpInBackground.h"
 #include "amp/L3/ChannelPolicy.h"
 #include "amp/L3/ChannelSession.h"
 #include "core/net/testing/FakeRelaySigner.h"
@@ -55,26 +57,42 @@ protected:
     access_.Open(dir_.string(), std::move(ports));
   }
   void TearDown() override {
+    pump_.reset();
     access_.Close();
+    if (server_) {
+      server_->StopServing();
+      server_.reset();
+    }
+    ports_a_.reset();
+    ports_b_.reset();
     mesh_.reset();
     fs::remove_all(dir_);
   }
 
-  mesh::MeshIoContext Io() {
-    return mesh::MeshIoContext{.io_pump = [this] { mesh_->PumpBoth(); },
-                               .post_worker = {},
-                               .post_io = mesh_->MakePostIoA(),
-                               .post_after = mesh_->MakePostAfterA()};
+  /** The mesh is up: A's ports (its relay calls and watches) on the harness's runtime. */
+  void Attach() {
+    ports_a_ = AmpPeerPorts(*mesh_->runtime_a);
+    access_.AttachMesh(*ports_a_, {});
   }
+  /** The calls block, as on a worker: the harness is driven meanwhile, as a product's driver thread does. */
+  void PumpInBackground() {
+    pump_ = std::make_unique<test::PumpInBackground>([this] { mesh_->PumpBoth(); });
+  }
+  /** B answers each relay call 200 and records it: what a call carried to the relay. */
+  void ServeRelay(std::mutex& mu, std::vector<Object>& calls);
 
   std::unique_ptr<mesh::test::AmpMeshHarness> mesh_;
+  std::unique_ptr<PeerPorts> ports_a_;
+  std::unique_ptr<PeerPorts> ports_b_;
+  std::shared_ptr<PeerPort> server_;
+  std::unique_ptr<test::PumpInBackground> pump_;
   fs::path dir_ = fs::temp_directory_path() / ("node_relay_access_" + std::to_string(std::random_device{}()));
   NodeRelayAccess access_;
 };
 
 TEST_F(NodeRelayAccessTest, WhileTheMeshIsAttachedEachRelayHasAnInboxAndARegistration) {
   EXPECT_TRUE(access_.Inboxes().empty()) << "no mesh: no client";
-  access_.AttachMesh(&mesh_->chat_a(), Io());
+  Attach();
   const std::string key = NodeRelayKey(IdOf(0x21));
   const auto inboxes = access_.Inboxes();
   ASSERT_EQ(inboxes.size(), 1u);
@@ -92,8 +110,8 @@ TEST_F(NodeRelayAccessTest, WhileTheMeshIsAttachedEachRelayHasAnInboxAndARegistr
   EXPECT_EQ(access_.Inboxes()[0].client, inboxes[0].client) << "a relay still listed keeps its clients";
 }
 
-TEST_F(NodeRelayAccessTest, TheClientsGoWithTheMeshAndOneStillHeldReachesNoLink) {
-  access_.AttachMesh(&mesh_->chat_a(), Io());
+TEST_F(NodeRelayAccessTest, TheClientsGoWithTheMeshAndOneStillHeldReachesNoPort) {
+  Attach();
   // Held past the detach, as a registration in flight would hold it (register_start: unsigned, straight to the relay).
   const std::shared_ptr<IRegistrationClient> held = access_.Registrations().at(0).client;
   access_.DetachMesh();
@@ -109,38 +127,38 @@ TEST_F(NodeRelayAccessTest, AnAmpClientIsOursOrOneThatCanBeProven) {
   const AmpRelay ours{.relay_id = IdOf(0x21)};
   const AmpRelay theirs{.relay_id = IdOf(0x31), .hints = {"/ip4/10.0.0.9/udp/443/adp/2/p2p/QmTheirs"}};
   EXPECT_EQ(access_.AmpClient(theirs, {}), nullptr) << "no mesh: nothing reached";
-  access_.AttachMesh(&mesh_->chat_a(), Io());
+  Attach();
   EXPECT_EQ(access_.AmpClient(ours, {}), access_.Inboxes().at(0).client) << "ours: its own mailbox client";
   EXPECT_EQ(access_.AmpClient(AmpRelay{.relay_id = IdOf(0x32), .hints = {"/ip4/10.0.0.9/udp/443/adp/2"}}, {}), nullptr)
       << "no PeerId in its hints: nothing to dial";
 }
 
-/** B answers each relay call 200 and records it: what a call carried to the relay. */
-void ServeRelay(mesh::test::AmpMeshHarness& mesh, std::mutex& mu, std::vector<Object>& calls) {
-  mesh.chat_b().SetProtocolHandler(
-      kRpcRelayProtocolId, [&mesh, &mu, &calls](pp::amp::LinkHandle link, const std::string&, const uint32_t channel) {
-        auto holder = std::make_shared<std::shared_ptr<pp::amp::ChannelSession>>();
-        *holder = mesh.chat_b().BindChannelOnLink(
-            link, channel, mesh::InboundReplyPolicy(pp::amp::ControlJsonChannelPolicy()),
-            [&mesh, &mu, &calls, holder](Roe<std::vector<uint8_t>> frame) {
-              if (!frame || !*holder) {
-                return false;
-              }
-              if (auto call = TryParseObject(std::string(frame->begin(), frame->end()))) {
-                std::lock_guard lock(mu);
-                calls.push_back(*call);
-              }
-              const std::string ok = R"({"status":200,"body":{"challenge":"c1"}})";
-              mesh::MakeInboundReply(*holder, mesh.MakePostIoB())->Send(std::vector<uint8_t>(ok.begin(), ok.end()));
-              return true;
-            });
-      });
+void NodeRelayAccessTest::ServeRelay(std::mutex& mu, std::vector<Object>& calls) {
+  ports_b_ = AmpPeerPorts(*mesh_->runtime_b);
+  server_ = ports_b_->Port(kRpcRelayProtocolId, RelayCallPolicy());
+  ASSERT_TRUE(server_->Serve([this, &mu, &calls](pp::amp::PortChannel channel) {
+    (void)channel.session->SetPolicy(mesh::InboundReplyPolicy(pp::amp::ControlJsonChannelPolicy()));
+    std::shared_ptr<pp::amp::ChannelSession> own = channel.session; // the handler holds it until it closes
+    channel.session->SetFrameHandler([this, &mu, &calls, own](Roe<std::vector<uint8_t>> frame) {
+      const std::shared_ptr<pp::amp::ChannelSession>& session = own;
+      if (!frame || !session) {
+        return false;
+      }
+      if (auto call = TryParseObject(std::string(frame->begin(), frame->end()))) {
+        std::lock_guard lock(mu);
+        calls.push_back(*call);
+      }
+      const std::string ok = R"({"status":200,"body":{"challenge":"c1"}})";
+      mesh::MakeInboundReply(session, mesh_->MakePostIoB())->Send(std::vector<uint8_t>(ok.begin(), ok.end()));
+      return true;
+    });
+  }));
 }
 
 TEST_F(NodeRelayAccessTest, AFriendsRelayIsRegisteredOnWithItsOwnersInvite) {
   std::mutex mu;
   std::vector<Object> calls;
-  ServeRelay(*mesh_, mu, calls);
+  ServeRelay(mu, calls);
   OurNodeRelaysList list = access_.Store()->List();
   list.relays[0].owner = "account:friend";
   list.received.push_back(ReceivedInvite{.invite = RelayInvite{.relay_id = IdOf(0x21),
@@ -151,7 +169,8 @@ TEST_F(NodeRelayAccessTest, AFriendsRelayIsRegisteredOnWithItsOwnersInvite) {
                                                                .signature = "c2ln"},
                                          .link = NodeRelayLink{.peer_id = mesh_->peer_id_b, .relay_id = IdOf(0x21)}});
   ASSERT_TRUE(access_.Store()->Replace(list));
-  access_.AttachMesh(&mesh_->chat_a(), Io());
+  Attach();
+  PumpInBackground();
   const auto client = access_.Registrations().at(0).client;
   (void)client->FinishRegistration(
       "c1", "pk", "Me", SignedRelayCommand{.sign_version = 4, .audience = mesh_->peer_id_b, .signature = "s"}, "kem");
@@ -166,9 +185,10 @@ TEST_F(NodeRelayAccessTest, AFriendsRelayIsRegisteredOnWithItsOwnersInvite) {
 TEST_F(NodeRelayAccessTest, ARevokeIsTheOwnersSignedCallToItsRelay) {
   std::mutex mu;
   std::vector<Object> calls;
-  ServeRelay(*mesh_, mu, calls);
+  ServeRelay(mu, calls);
   access_.SetSigner(test::FakeRelaySigner());
-  access_.AttachMesh(&mesh_->chat_a(), Io());
+  Attach();
+  PumpInBackground();
   OurNodeRelaysList list = access_.Store()->List();
   list.relays[0].peer_id = mesh_->peer_id_b;
   list.relays[0].invites.push_back(IssuedInvite{.invitee_account_id = "account:bob", .issued_at = 1, .expires_at = 2});
@@ -195,8 +215,48 @@ TEST_F(NodeRelayAccessTest, ARevokeIsTheOwnersSignedCallToItsRelay) {
   EXPECT_TRUE(access_.Store()->List().relays[0].invites.empty());
 }
 
+/** The node's ports, recording what each was made with (Amp's underneath). */
+class RecordingPorts final : public PeerPorts {
+public:
+  explicit RecordingPorts(pp::amp::AmpRuntime& runtime) : inner_(AmpPeerPorts(runtime)) {}
+  std::shared_ptr<PeerPort> Port(const std::string& protocol_id, pp::amp::ChannelPolicy policy) override {
+    made.emplace_back(protocol_id, policy);
+    return inner_->Port(protocol_id, std::move(policy));
+  }
+  std::optional<pp::amp::AmpGuest> Guest() const override { return inner_->Guest(); }
+  void Prefetch(const std::string& peer_id) override { inner_->Prefetch(peer_id); }
+
+  std::vector<std::pair<std::string, pp::amp::ChannelPolicy>> made;
+
+private:
+  std::unique_ptr<PeerPorts> inner_;
+};
+
+// The wire as released relays see it: the relay protocol, a call's channel (one answer, 8 s) and a watch's (held, no
+// read timeout, its link kept warm).
+TEST_F(NodeRelayAccessTest, ItOpensTheRelayProtocolWithTheReleasedPolicies) {
+  RecordingPorts ports(*mesh_->runtime_a);
+  access_.AttachMesh(ports, {});
+  ASSERT_EQ(ports.made.size(), 2u);
+  EXPECT_EQ(ports.made[0].first, "/pp/rpc/relay/1.0.0");
+  EXPECT_EQ(ports.made[1].first, "/pp/rpc/relay/1.0.0");
+  const pp::amp::ChannelPolicy& call = ports.made[0].second;
+  EXPECT_EQ(call.cls, pp::amp::ChannelClass::Control);
+  EXPECT_TRUE(call.read_once);
+  EXPECT_EQ(call.max_message_bytes, pp::amp::AmpChannelLimits::kMaxChatStreamJsonBytes);
+  EXPECT_EQ(call.read_timeout, std::chrono::milliseconds(8000));
+  EXPECT_EQ(call.keepalive, pp::amp::KeepaliveTier::None);
+  const pp::amp::ChannelPolicy& watch = ports.made[1].second;
+  EXPECT_EQ(watch.cls, pp::amp::ChannelClass::Control);
+  EXPECT_FALSE(watch.read_once);
+  EXPECT_EQ(watch.max_message_bytes, pp::amp::AmpChannelLimits::kMaxChatStreamJsonBytes);
+  EXPECT_EQ(watch.read_timeout, std::chrono::milliseconds(0));
+  EXPECT_EQ(watch.keepalive, pp::amp::KeepaliveTier::Warm);
+  access_.DetachMesh();
+}
+
 TEST_F(NodeRelayAccessTest, ARegistrationIsKeptForItsRelayOnly) {
-  access_.AttachMesh(&mesh_->chat_a(), Io());
+  Attach();
   const std::string key = NodeRelayKey(IdOf(0x21));
   access_.Record(key, RelayRegistrationRecord{
                           .state = RelayRegistrationRecord::State::Registered, .registration_id = "r1", .at_ms = 5});

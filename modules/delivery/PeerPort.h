@@ -1,0 +1,121 @@
+#pragma once
+
+#include "amp/L3/ChannelPolicy.h"
+#include "amp/link/AmpGuest.h"
+#include "amp/link/ProtocolPort.h"
+#include "mesh/connectivity/MeshPort.h"
+
+#include <chrono>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+#include "delivery/types/Names.h"
+
+namespace pp::amp {
+class AmpRuntime;
+} // namespace pp::amp
+
+namespace pp::mesh {
+class MeshConnectivity;
+} // namespace pp::mesh
+
+namespace pp::delivery {
+
+/**
+ * How an open may reach its peer (pp-dude capability-repos NETWORK_LAYERS § Decided at step 9, "cleaner while it
+ * breaks"): the mesh's full reach, or only a link that is up now — a peer outside the address-disclosure audience is
+ * never actively reached, so it never learns our address from us (projects/privacy T1, P003).
+ */
+enum class PeerReach {
+  /** Dial, then punch, then a relay circuit (MeshPort's open). */
+  Full,
+  /** A link that is up now, else NoAddress at once (mesh::PeerReachMode::ExistingLinkOnly). */
+  ExistingLinkOnly,
+};
+
+/**
+ * A protocol to a peer, as comms' transports use it: serve it, open it to a peer by PeerId, warm a peer, and the
+ * node's guest view (link-state reads, dial registration, the io lane and its timers). `MeshPort` is that port in a
+ * product (MeshPeerPorts); a host with no mesh — the in-memory harnesses, a tool — uses Amp's port (AmpPeerPorts), as
+ * the mesh's live paths do (mesh::LivePathPort). Opens go by PeerId only: an account or other alias is resolved first
+ * (PeerTargets).
+ *
+ * Threading: Open, Warm, ClearWarm and Guest from any thread; callbacks (an open's answer, inbound channels, the
+ * handlers) on the io lane; Serve and StopServing are setup and teardown.
+ */
+class PeerPort {
+public:
+  virtual ~PeerPort() = default;
+
+  virtual const std::string& ProtocolId() const = 0;
+  /** Each channel a peer opens arrives bound with the port's policy: set its handlers (or SetPolicy) before returning. */
+  virtual bool Serve(pp::amp::ProtocolPort::Inbound on_inbound) = 0;
+  virtual void StopServing() = 0;
+  /**
+   * Open the protocol to `peer_id`, reaching it as `reach` says; the session is bound with `handlers` at once; `done`
+   * once, on the io lane, within `within`: the channel and its link's kind, or one PortOpenErr.
+   */
+  virtual void Open(const std::string& peer_id, PeerReach reach, std::chrono::milliseconds within,
+                    pp::amp::PortHandlers handlers, mesh::MeshPortOpenCb done) = 0;
+  /** Keep the peer's link up while idle (Amp's warm mark), and stop. */
+  virtual void Warm(const std::string& peer_id) = 0;
+  virtual void ClearWarm(const std::string& peer_id) = 0;
+  /** The node this port opens on (none once the mesh is down or the port detached). */
+  virtual std::optional<pp::amp::AmpGuest> Guest() const = 0;
+};
+
+/** Where a node's ports come from, and what a caller does on the node without a protocol. */
+class PeerPorts {
+public:
+  virtual ~PeerPorts() = default;
+
+  /** A port of `protocol_id` (null while there is none: the mesh not wired). Setup: an app thread, never the lane. */
+  virtual std::shared_ptr<PeerPort> Port(const std::string& protocol_id, pp::amp::ChannelPolicy policy) = 0;
+  /** The node's guest view (none while it is down). Any thread. */
+  virtual std::optional<pp::amp::AmpGuest> Guest() const = 0;
+  /**
+   * Dial `peer_id` now, opening nothing (a chat opened, a call's prefetch): its registered addresses only, the warm
+   * prefetch a send's full reach then finds up. Any thread: on the io lane, never waiting for its turn (#816).
+   */
+  virtual void Prefetch(const std::string& peer_id) = 0;
+};
+
+/** The product's: ports of `connectivity`'s wired mesh (MeshConnectivity::Port). It outlives the result. */
+std::unique_ptr<PeerPorts> MeshPeerPorts(mesh::MeshConnectivity& connectivity);
+/**
+ * Amp's ports on `runtime`, with no reach: an open by PeerId takes the peer's Connected link or dials its registered
+ * addresses (ExistingLinkOnly: a link up now, else NoAddress). For hosts with no mesh (the in-memory harnesses, tools).
+ * `runtime` outlives the result and every port it makes.
+ */
+std::unique_ptr<PeerPorts> AmpPeerPorts(pp::amp::AmpRuntime& runtime);
+
+/**
+ * Who a key names on the mesh, and how each may be reached: an account's devices (its kept card, the addresses its
+ * contact listed), the disclosure gate (PeerAccess's). A transport opens by PeerId only. Empty functions: the key is
+ * the PeerId, reached fully.
+ */
+struct PeerTargets {
+  /** The PeerIds `key` names, best first (an account's devices; a PeerId itself). */
+  std::function<std::vector<std::string>(const std::string& key)> peer_ids_of;
+  /** How `peer_id` (one of `key`'s) may be reached. */
+  std::function<PeerReach(const std::string& key, const std::string& peer_id)> reach_of;
+
+  std::vector<std::string> PeerIdsOf(const std::string& key) const;
+  PeerReach ReachOf(const std::string& key, const std::string& peer_id) const;
+  /**
+   * The PeerId an open for `key` uses now: one with a link up first, else one this node may dial (an address is
+   * registered and the reach is Full); "" when none. Reads `guest` as its io lane last published (#816).
+   */
+  std::string Pick(const std::optional<pp::amp::AmpGuest>& guest, const std::string& key) const;
+  /** `peer_id` has a link up (direct or relayed). */
+  static bool Linked(const pp::amp::AmpGuest& guest, const std::string& peer_id);
+};
+
+/** The lane's timer, for a deadline after an open (none: no guest — nothing fires). */
+std::function<void(std::chrono::milliseconds, std::function<void()>)> PostAfterOf(std::optional<pp::amp::AmpGuest> g);
+/** The lane's post, for an InboundReply (none: no guest — runs on the caller). */
+std::function<void(std::function<void()>)> PostToIoOf(std::optional<pp::amp::AmpGuest> guest);
+
+} // namespace pp::delivery
