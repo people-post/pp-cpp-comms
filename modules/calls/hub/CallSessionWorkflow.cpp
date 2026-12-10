@@ -1995,6 +1995,9 @@ Roe<void> CallSessionWorkflow::ParticipantGone(const std::string& call_id, const
     (*session)->state = next;
     (void)sessions_.UpsertSession(**session);
     (void)MaybeRotateMediaKey(call_id, identity);
+    if (CallMedia* call = call_media_.Find(call_id)) {
+      call->OnGroupOwnerMayHaveChanged(); // LS009 change 5: the leaver may have been the group's owner
+    }
   }
   reports_.Emit(workflow_report::Changed{});
   return {};

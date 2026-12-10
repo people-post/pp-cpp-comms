@@ -1009,7 +1009,7 @@ Roe<void> CallHopPath::OnInboundSfuAttach(const std::string& call_id, const Call
 }
 
 Roe<void> CallHopPath::OnInboundGroupRelay(const std::string& call_id, const CallGroupRelayDetail& notice,
-                                          const std::string& sender) {
+                                           const std::string& sender) {
   if (!ForThisCall(call_id, "OnInboundGroupRelay")) {
     return {};
   }
@@ -1019,10 +1019,16 @@ Roe<void> CallHopPath::OnInboundGroupRelay(const std::string& call_id, const Cal
   log().info << "OnInboundGroupRelay call_id=" << call_id << " v" << notice.version << "=" << notice.relay
              << " from=" << sender << " owner=" << owner << " known=v" << group_relay_.version
              << " now=" << (relay_now.empty() ? "(none)" : relay_now) << " step="
-             << (step == GroupRelayStep::Ignore ? "ignore" : step == GroupRelayStep::Record ? "record" : "move");
+             << (step == GroupRelayStep::Ignore   ? "ignore"
+                 : step == GroupRelayStep::Record ? "record"
+                                                  : "move");
   if (step == GroupRelayStep::Ignore) {
+    if (!owner.empty() && sender != owner && notice.owner == sender && notice.version > 0) {
+      early_group_relay_ = EarlyGroupRelay{notice, sender}; // the owner's leave may not have reached us yet
+    }
     return {};
   }
+  early_group_relay_.reset();
   group_relay_ = GroupRelayOf(notice);
   if (step == GroupRelayStep::Record) {
     return {};
@@ -1059,6 +1065,27 @@ bool CallHopPath::LeaveSeatForMove(const std::string& call_id, const std::string
   session_.LeaveSeat(); // the owner's new relay is taken as the attach goes on
   notes_.NoteCallHop(call_id, {});
   return true;
+}
+
+void CallHopPath::OnGroupOwnerMayHaveChanged(const std::string& call_id) {
+  if (!ForThisCall(call_id, "OnGroupOwnerMayHaveChanged")) {
+    return;
+  }
+  const std::string owner = GroupOwnerOf(call_id);
+  if (early_group_relay_ && early_group_relay_->sender == owner) {
+    const EarlyGroupRelay early = *early_group_relay_;
+    early_group_relay_.reset();
+    log().info << "the new owner's notice came before the old owner's leave: applied now owner=" << owner;
+    (void)OnInboundGroupRelay(call_id, early.notice, early.sender);
+  }
+  auto local = host_.local_account_identity();
+  if (!local || owner != *local || group_relay_.owner == *local || !path_.Seated() || path_.AttachedRelay().empty()) {
+    return; // not ours to say, said already, or not on a relay
+  }
+  // The hand-over: the owner left (or V067 took it as gone); this device is the next by the rule. It names the relay
+  // the group is on at one more than the number it knows, and answers the failure reports and re-picks from now.
+  log().info << "group relay hand-over: this device is the owner now call_id=" << call_id;
+  AnnounceGroupRelay(call_id, path_.AttachedRelay(), {});
 }
 
 std::string CallHopPath::GroupOwnerOf(const std::string& call_id) const {
@@ -2343,6 +2370,60 @@ void CallHopPath::OnReattached() {
 void CallHopPath::OnReattachSlow() {
   // Prefer guest-path copy over "no hop available" (reattach lost duplex, hop may still exist).
   reports_.Emit(WordedError(call_id_, "call.error.hop_unreachable_guest"));
+  RepickAfterRelayLost(call_id_); // the owner's: a member keeps re-taking until the owner names another relay
+}
+
+void CallHopPath::RepickAfterRelayLost(const std::string& call_id) {
+  auto local = host_.local_account_identity();
+  const std::string lost = path_.AttachedRelay();
+  if (!local || lost.empty() || !relay_deps_.relay || !relay_deps_.dial || !IsStickyInitiator(call_id, *local) ||
+      !path_.MayMigrate(LiveMigration::RelayMove)) {
+    return;
+  }
+  log().warning << "the group's relay is lost and its re-takes are spent: the owner picks the next lost=" << lost
+                << " call_id=" << call_id;
+  session_.LeaveSeat(); // the steady re-takes stop with the seat
+  notes_.NoteCallHop(call_id, {});
+  BeginSfuAttachWait(call_id); // a pick that finds none leaves when the wait runs out
+  const uint64_t gen = path_.ClaimFlight();
+  auto pick = std::make_shared<HopPick>();
+  pick->call_id = call_id;
+  pick->expected_gen = gen;
+  pick->local_identity = *local;
+  pick->on_done = [this, call_id, gen](Roe<void> mig) {
+    Defer([this, call_id, gen, mig]() { FinishRelayLostRepick(call_id, gen, mig); });
+  };
+  if (auto session = sessions_.LoadSession(call_id); session && session->has_value()) {
+    pick->session = **session;
+  }
+  std::vector<mesh::MeshHopCandidate> ranked = RankHopsForSoftMigrate(*pick, {});
+  ranked.erase(std::remove_if(ranked.begin(), ranked.end(),
+                              [&lost](const mesh::MeshHopCandidate& hop) { return hop.peer_id == lost; }),
+               ranked.end());
+  pick->ranked = std::move(ranked);
+  if (pick->ranked.empty()) {
+    pick->on_done(UserError(Localized("call.error.no_media_relay_hop")));
+    return;
+  }
+  reports_.Emit(hop_report::Activity{call_id_, Localized("call.status.switching_media_path")});
+  reports_.Emit(hop_report::Changed{call_id_});
+  pick->failures.reserve(pick->ranked.size());
+  TryPickHop(std::move(pick), 0);
+}
+
+void CallHopPath::FinishRelayLostRepick(const std::string& call_id, const uint64_t gen, const Roe<void>& mig) {
+  if (!path_.OwnsFlight(gen)) {
+    return;
+  }
+  path_.ReleaseFlight();
+  if (!mig) {
+    log().warning << "re-pick after the relay was lost failed: " << mig.error().message << " call_id=" << call_id;
+    reports_.Emit(hop_report::Changed{call_id_}); // the attach wait runs out to a leave
+    return;
+  }
+  SyncSfuSubscriptions(call_id);
+  reports_.Emit(hop_report::Activity{call_id_, {}});
+  reports_.Emit(hop_report::Changed{call_id_});
 }
 
 void CallHopPath::InstallCurrentKey() {

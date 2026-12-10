@@ -211,6 +211,12 @@ public:
                                 const std::string& sender);
   /** The group's relay as this device knows it (the owner's last numbered word; version 0: none). */
   const CallGroupRelay& GroupRelay() const { return group_relay_; }
+  /**
+   * Someone left (their row is Left): the owner by the rule may have changed. LS009 change 5's hand-over: this device,
+   * now the owner and on the group's relay, says so at one more than the version it knows; a member applies the new
+   * owner's notice that arrived before the old owner's leave did.
+   */
+  void OnGroupOwnerMayHaveChanged(const std::string& call_id);
   /** Guest attach failed with hop preferences (V029) — initiator only. */
   void OnInboundSfuAttachFailed(const CallSfuAttachFailedDetail& detail);
   /** Owner refused guest after empty hop intersection (V029). */
@@ -303,6 +309,12 @@ private:
   void TellGroupRelay(const std::string& call_id, const std::string& to);
   /** The group's owner by the rule now (the earliest joined); empty: no rows. */
   std::string GroupOwnerOf(const std::string& call_id) const;
+  /**
+   * LS009 change 5: the group's relay is lost and the owner's own re-takes are spent: the owner leaves it and picks
+   * the next (not the lost one), which it names at one more; the members follow that number. Not the owner: nothing.
+   */
+  void RepickAfterRelayLost(const std::string& call_id);
+  void FinishRelayLostRepick(const std::string& call_id, uint64_t gen, const Roe<void>& mig);
   bool HopHintMayLeavePreferLocal(const std::string& prefer_hop_peer_id) const;
   bool IsOnOrHintedHop(const std::string& call_id, const std::string& hop_peer_id) const;
   /** `report_id`: the guest's report the move answers (a refusal, if the move fails, names it). */
@@ -346,6 +358,15 @@ private:
   SfuSurface sfu_;
   /** The group's relay (LS009 machine 4): the owner's last numbered word, as sent (owner) or followed (member). */
   CallGroupRelay group_relay_;
+  /**
+   * A notice from a member who is not the owner yet (the old owner's leave has not reached this device): the latest,
+   * applied when its sender becomes the owner (a hand-over that overtook the leave).
+   */
+  struct EarlyGroupRelay {
+    CallGroupRelayDetail notice;
+    std::string sender;
+  };
+  std::optional<EarlyGroupRelay> early_group_relay_;
   /**
    * The call's media keys (V003 epochs, V068's hold): its live session's one ring, for every attach of this path, so a
    * reattach or a move to another hop changes the seat, not the keys (live-sessions LS002 rule 3).
