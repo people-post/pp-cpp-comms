@@ -295,6 +295,27 @@ TEST_F(DownloadOrderTest, ATapJumpsTheLineAndDoesNotCountTowardsTheFloor) {
   EXPECT_EQ(StartOrder(), (std::vector<std::string>{"tap", "o1", "o2", "o3", "s1", "o4"}));
 }
 
+// pp-specs traffic-classes TC010: while a call or a live session is on, a file nobody tapped waits to start (its
+// transfer would take what the call needs); a tapped one goes at once. The budget wake looks again, and once the call
+// is over the rest start.
+TEST_F(DownloadOrderTest, DuringACallOnlyATappedFileStarts) {
+  std::atomic<bool> in_call{true};
+  workflow_.SetBackgroundHold([&in_call] { return in_call.load(); });
+  workflow_.EnqueueFromMessage("t1", File("auto1", "alice"));
+  workflow_.EnqueueFromMessage("t1", File("auto2", kOwn));
+  workflow_.EnqueueFromMessage("t1", File("tapped", "bob"), /*force=*/true);
+  ASSERT_TRUE(AllReady({"tapped"}));
+  ASSERT_TRUE(WakeSet()) << "the held ones are looked at again";
+  EXPECT_NE(StateOf("auto1"), State::Ready);
+  EXPECT_NE(StateOf("auto2"), State::Ready);
+  EXPECT_EQ(StateOf("auto1"), State::Downloading) << "queued, not a Download row";
+  EXPECT_EQ(server_.Requests().size(), 1u) << "only the tapped file was fetched";
+  in_call = false;
+  RunWake();
+  ASSERT_TRUE(AllReady({"auto1", "auto2"}));
+  EXPECT_EQ(StartOrder(), (std::vector<std::string>{"tapped", "auto1", "auto2"}));
+}
+
 // Thirty files from the account's other devices at once, the default limit of 10 a minute: none becomes a Download row;
 // ten start each minute, woken when the window has moved on.
 TEST_F(DownloadOrderTest, ThirtyOwnDeviceFilesAllStartAMinuteAtATimeAndNoneIsThrottled) {
@@ -757,6 +778,31 @@ TEST_F(DownloadOrderTest, CancellingARunningLargeDownloadStoresNothingAndLeavesA
   EXPECT_EQ(StateOf("large"), State::Pending) << "not stored, not failed";
   EXPECT_EQ(Gets("large"), 1u);
   EXPECT_FALSE(workflow_.ForcedForTest(Key("large")));
+}
+
+// TC010: a large file nobody tapped, waiting on the lane behind another when a call begins, goes back to the queue
+// instead of starting; the one already running finishes. Once the call is over the wake starts it.
+TEST_F(DownloadOrderTest, ALargeFileWaitingOnTheLaneWhenACallBeginsWaitsForItsEnd) {
+  UseLane();
+  workflow_.SetDownloadPolicy(AttachmentDownloadPolicy::AlwaysAuto);
+  workflow_.SetAutoAllowedOnNetwork(true);
+  std::atomic<bool> in_call{false};
+  workflow_.SetBackgroundHold([&in_call] { return in_call.load(); });
+  std::promise<void> first_answer = HoldAnswer("first");
+  workflow_.EnqueueFromMessage("t1", File("first", "alice", kLarge));
+  ASSERT_TRUE(WaitFor([&] { return Gets("first") == 1u; }));
+  workflow_.EnqueueFromMessage("t1", File("second", "alice", kLarge));
+  ASSERT_TRUE(AppRuntime::DrainWorkersThenUI(std::chrono::seconds(5))); // posted to the lane behind the first
+  in_call = true;
+  first_answer.set_value();
+  ASSERT_TRUE(AllReady({"first"})) << "the running one finishes";
+  ASSERT_TRUE(WakeSet());
+  EXPECT_EQ(Gets("second"), 0u) << "not started during the call";
+  EXPECT_EQ(StateOf("second"), State::Downloading) << "queued, not a Download row";
+  in_call = false;
+  RunWake();
+  ASSERT_TRUE(AllReady({"second"}));
+  EXPECT_EQ(Gets("second"), 1u);
 }
 
 // A large file cancelled while it waits on the lane behind another, then tapped again; the hub shuts down (its lane

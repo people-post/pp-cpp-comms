@@ -80,6 +80,12 @@ public:
   void SetAutoAllowedOnNetwork(bool allowed);
   /** Where downloads above the direct size run (null: on the drain's own worker, as small ones do). */
   void SetTransferLane(LargeTransferLane* lane) { lane_ = lane; }
+  /**
+   * Whether downloads nobody asked for must wait now (pp-specs traffic-classes TC010: Background takes only what is
+   * left, so while a call's audio or a live session flows, none starts; one already running finishes and a tap goes
+   * first). Asked from any thread, outside the workflow's lock. Empty: never held.
+   */
+  void SetBackgroundHold(std::function<bool()> held);
   /** The receive-side limits (size, automatic-download pace and disk cap); default AttachmentLimits{}. */
   void SetLimits(const AttachmentLimits& limits);
   AttachmentLimits Limits() const;
@@ -442,6 +448,8 @@ private:
   /** 1 tapped, 2 from someone else, 3 from another of the account's devices (DrainQueue starts the lowest first). */
   int TierLocked(const Job& job) const;
   bool IsForced(const std::string& key) const;
+  /** SetBackgroundHold's answer now (false when none is set). Never under `mutex_`'s hold while it asks. */
+  bool BackgroundHeld() const;
   /** One wake of the drain when the automatic limits' window has moved on (queued jobs waiting for it). */
   void ScheduleBudgetWake();
   ByteVector CopyDekUnlocked() const;
@@ -562,6 +570,7 @@ private:
   AutoDownloadBudget push_budget_;
   std::function<uint64_t()> disk_usage_;
   std::function<int64_t()> clock_;
+  std::function<bool()> background_hold_;
   std::function<uint64_t()> scan_override_;
   uint64_t scanned_disk_bytes_ = 0;
   int64_t scanned_at_ms_ = 0;

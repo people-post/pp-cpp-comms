@@ -184,6 +184,14 @@ protected:
   std::unique_ptr<AmpChatHistoryTransport> client_history_;
 };
 
+// pp-specs traffic-classes TC001: history sync is Background, on both ends — it takes only what chat, calls and
+// files leave.
+TEST(AmpChatHistoryTrafficTest, HistorySyncIsBackground) {
+  EXPECT_EQ(pp::amp::EffectiveTrafficClass(AmpChatHistoryTransport::OpenPolicy()), pp::amp::TrafficClass::Background);
+  EXPECT_EQ(pp::amp::EffectiveTrafficClass(AmpChatHistoryTransport::InboundPolicy()),
+            pp::amp::TrafficClass::Background);
+}
+
 TEST_F(AmpChatHistoryTransportTest, FetchHistoryRoundTrip) {
   data_->SeedOutbound(1, "alpha");
   data_->SeedOutbound(2, "beta");

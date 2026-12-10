@@ -94,11 +94,14 @@ struct AmpChatHistoryTransport::Impl {
 };
 
 pp::amp::ChannelPolicy AmpChatHistoryTransport::OpenPolicy() {
-  return pp::amp::ControlJsonChannelPolicy();
+  // History sync takes only what chat, calls and files leave (pp-specs traffic-classes TC001).
+  pp::amp::ChannelPolicy policy = pp::amp::ControlJsonChannelPolicy();
+  policy.traffic = pp::amp::TrafficClass::Background;
+  return policy;
 }
 
 pp::amp::ChannelPolicy AmpChatHistoryTransport::InboundPolicy() {
-  return mesh::InboundReplyPolicy(pp::amp::ControlJsonChannelPolicy());
+  return mesh::InboundReplyPolicy(OpenPolicy());
 }
 
 AmpChatHistoryTransport::AmpChatHistoryTransport(std::shared_ptr<delivery::PeerPort> port, IThreadStore& store,

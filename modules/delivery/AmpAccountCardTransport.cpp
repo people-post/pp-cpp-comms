@@ -51,11 +51,14 @@ struct AmpAccountCardTransport::Impl {
 };
 
 pp::amp::ChannelPolicy AmpAccountCardTransport::OpenPolicy() {
-  return pp::amp::ControlJsonChannelPolicy();
+  // Card exchange shares by weight, after a call's audio and control (pp-specs traffic-classes TC001).
+  pp::amp::ChannelPolicy policy = pp::amp::ControlJsonChannelPolicy();
+  policy.traffic = pp::amp::TrafficClass::Messages;
+  return policy;
 }
 
 pp::amp::ChannelPolicy AmpAccountCardTransport::InboundPolicy() {
-  return mesh::InboundReplyPolicy(pp::amp::ControlJsonChannelPolicy());
+  return mesh::InboundReplyPolicy(OpenPolicy());
 }
 
 AmpAccountCardTransport::AmpAccountCardTransport(std::shared_ptr<PeerPort> port, WorkerPost post_worker)
