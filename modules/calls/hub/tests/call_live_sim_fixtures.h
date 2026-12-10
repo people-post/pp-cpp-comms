@@ -267,6 +267,25 @@ inline ::testing::AssertionResult MatchesGoldenTrace(const std::string& name, co
 // --- The 1:1 path ----------------------------------------------------------------------------------------------------
 
 /** The device as the 1:1 path sees it (as call_direct_path_test's host): one call, its peer "account:peer". */
+/**
+ * The device's call as its screen reads it (the media Status, the call's phase and, on a group path, its recovery), in
+ * the trace whenever it changes: the observable live-sessions LS009's steps keep while the machines behind it change
+ * (S5e step 1).
+ */
+class StatusTrace {
+public:
+  void Note(LiveSim& sim, const std::string& who, std::string now) {
+    if (now == last_) {
+      return;
+    }
+    last_ = std::move(now);
+    sim.Note(who, "status " + last_);
+  }
+
+private:
+  std::string last_;
+};
+
 class PairHost final : public CallDirectPathQueries {
 public:
   const LiveCall* LiveCallOf(const std::string& call_id) const override { return live.Find(call_id); }
@@ -411,7 +430,12 @@ protected:
     host_.live.NoteOutboundStarted(kCall);
     host_.live.SetMediaStatus(kCall, CallMediaStatus::DirectConnecting, "test");
     OnCallsOwner([&] { (void)bridge_->ScheduleStartMediaAsOfferer(kCall, "account:peer"); });
+    NoteStatus();
   }
+  std::string StatusNow() const {
+    return std::string(CallMediaStatusName(host_.live.Status())) + " phase=" + CallPhaseName(host_.live.Phase());
+  }
+  void NoteStatus() { status_.Note(sim_, "A", StatusNow()); }
   bool DirectLive() const { return host_.live.Status() == CallMediaStatus::DirectLive; }
 
   LiveSim sim_{21, util::MonotonicNowMs()}; // the engine's own times are on the process's clock
@@ -435,10 +459,12 @@ protected:
   PairHost host_;
   /** A's call's live session (CallMedia's in the product): the engine handle and the pair path; outlives the path. */
   LiveSession live_session_{kCall, media_port_, CallLivePolicy::Unbound()};
+  StatusTrace status_;
   SimOutbox<DirectPathEvent> events_{sim_, [this](DirectPathEvent& event) {
                                        if (bridge_) {
                                          bridge_->Handle(event);
                                        }
+                                       NoteStatus();
                                      }};
   /** The path's reports, taken as CallSessionManager takes them, each in the trace. */
   SimOutbox<DirectReport> reports_{sim_, [this](DirectReport& report) {
@@ -459,7 +485,13 @@ protected:
                                            }
                                          },
                                          report);
+                                     if (on_report_) {
+                                       on_report_(report);
+                                     }
+                                     NoteStatus();
                                    }};
+  /** What the test does about a report too (it plays calls' session manager, as far as a scenario needs). */
+  std::function<void(const DirectReport&)> on_report_;
   std::unique_ptr<CallDirectPath> bridge_;
 };
 
@@ -646,7 +678,9 @@ protected:
     CallHopPath::HostPorts ports;
     ports.call_media = [this](const std::string& call_id) {
       if (!host_.live.Find(call_id)) {
-        host_.live.AdmitPlaced(call_id, {});
+        // C is in the group's call (SeedJoinedCall): invited and joined, as the device holds it when its path runs.
+        host_.live.AdmitInvited(call_id, {});
+        host_.live.MarkJoined(call_id);
       }
       return host_.call_media.Media(call_id);
     };
@@ -844,23 +878,34 @@ protected:
     return quiet;
   }
   /** C's session's events (what its relay path finds), to C's path as CallMedia routes them. */
+  StatusTrace status_;
+  std::string StatusNow() const {
+    return std::string(CallMediaStatusName(host_.live.Status())) + " phase=" + CallPhaseName(host_.live.Phase()) +
+           " recovery=" + (topo_ ? CallRecoveryName(topo_->Recovery()) : "none");
+  }
+  void NoteStatus() { status_.Note(sim_, "C", StatusNow()); }
   SimOutbox<LiveEvent> live_events_{sim_, [this](LiveEvent& event) {
                                       if (topo_) {
                                         topo_->HandleLiveEvent(event);
                                       }
+                                      NoteStatus();
                                     }};
   SimOutbox<HopPathEvent> events_{sim_, [this](HopPathEvent& event) {
                                     if (topo_) {
                                       topo_->Handle(event);
                                     }
+                                    NoteStatus();
                                   }};
   /** Who C's path took as quiet (V067), as its last `changed` report left it. */
   std::vector<std::string> quiet_noted_;
   SimOutbox<HopReport> reports_{
       sim_, [this](HopReport& report) {
         sim_.Note("C", HopReportText(report));
+        // As CallDevice::OnHopReport takes them, as far as the call's Status reads them.
         if (const auto* progress = std::get_if<hop_report::Progress>(&report)) {
           host_.live.ReportHopProgress(progress->call_id, progress->phase);
+        } else if (const auto* attempted = std::get_if<hop_report::MediaAttempted>(&report)) {
+          host_.live.NoteMediaAttempted(attempted->call_id);
         }
         if (std::holds_alternative<hop_report::Changed>(report) && topo_ && QuietNow() != quiet_noted_) {
           quiet_noted_ = QuietNow();
@@ -870,6 +915,7 @@ protected:
           }
           sim_.Note("C", "quiet" + (quiet.empty() ? std::string(" none") : quiet));
         }
+        NoteStatus();
       }};
   std::unique_ptr<CallHopPath> topo_;
 };

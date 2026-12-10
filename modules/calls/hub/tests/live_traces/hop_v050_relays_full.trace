@@ -7,6 +7,7 @@
 +0 C report changed
 +0 C report media-attempted
 +0 C report progress Migrating
++0 C status None phase=Idle recovery=Migrating
 +25 relay quote q1 C
 +75 relay attach refused (full) C
 +100 C report activity
@@ -19,6 +20,7 @@
 +200 C report changed
 +200 C report media-error
 +200 C send account:B call_leave
++200 C status None phase=Idle recovery=WaitingForHop
 +10000 A opened none
 +10000 B opened none
 +10000 C frames none

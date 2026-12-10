@@ -212,6 +212,10 @@ void SimNet::Count(const std::string& from, const std::string& to, SimPathKind k
 bool SimNet::Send(const std::string& from, const std::string& to, SimPathKind kind, bool reliable,
                   std::function<void()> deliver) {
   ++counts_[DirKey{from, to, kind}].sent;
+  if (from == to) {
+    sim_.Step(0, std::move(deliver)); // a device to itself: no path, no delay
+    return true;
+  }
   const Path* path = Find(from, to, kind);
   if (!path) {
     Count(from, to, kind, SimDrop::NoPath);

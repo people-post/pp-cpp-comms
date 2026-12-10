@@ -1,0 +1,32 @@
++0 A answers (no key yet)
++0 A report inbox-sync-wanted
++0 A report media-attempted
++0 A report media-attempted
++0 A report media-deferred
++0 A status DirectConnecting phase=MediaConnecting
++1000 A report inbox-sync-wanted
++2000 A report inbox-sync-wanted
++2500 A key epoch 2 stored
++3000 A report changed
++3000 A report changed
++3000 A report media-attempted
++3000 A report media-attempted
++3000 A report media-key-ready
++3040 A dialed B
++3040 A hello call:sim-pair to B direct
++3060 B connected
++3060 B hello-in call:sim-pair from A
++3060 B pair live call:sim-pair direct
++3080 A pair live call:sim-pair direct
++3080 A report changed
++3080 A report changed
++3080 A report connected
++3080 A report connected
++3080 A sending
++3080 A status DirectLive phase=InCall
++3080 B sending
++4080 A frames B:25
++4080 A person account:peer stream=3369783730 sender=- heard
++4080 A stopped sending
++4080 B frames A:25
++4080 B stopped sending

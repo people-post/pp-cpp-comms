@@ -2,6 +2,7 @@
 +0 A report changed
 +0 A report media-attempted
 +0 A report media-attempted
++0 A status DirectConnecting phase=OutboundCalling
 +3000 A dial peerB timed out
 +7500 A dial peerB timed out
 +12000 A dial peerB timed out
@@ -17,6 +18,7 @@
 +12120 A report connected
 +12120 A report connected
 +12120 A sending
++12120 A status DirectLive phase=InCall
 +12120 B sending
 +13120 A frames B:25
 +13120 A person account:peer stream=3369783730 sender=- heard
