@@ -120,7 +120,7 @@ void LivePairPath::Abort() {
     reach_.Cancel(std::exchange(reach_id_, 0));
   }
   // The cancelled timers / reach were the completers for InFlight — clear it here.
-  inflight_.store(false, std::memory_order_release);
+  inflight_ = false;
 }
 
 void LivePairPath::Shutdown() {
@@ -157,7 +157,7 @@ void LivePairPath::Start(LivePairConnectRequest request, LivePairConnectHooks ho
   fresh_link_next_ = false;
   attempt_reused_link_ = false;
   attempt_current_ = 0;
-  inflight_.store(true, std::memory_order_release);
+  inflight_ = true;
   // V049 / B31: simultaneous open — both roles dial immediately. Carrier / home NAT only pass
   // flows the inside host started. Amp A026 elects one PeerLink; the transport claims one stream.
   reach_.AbandonDial(request_.params.peer_key);
@@ -338,7 +338,7 @@ void LivePairPath::Finish(LiveTransportRoe result) {
   if (!InFlight()) {
     return; // already finished (a duplicate completion)
   }
-  inflight_.store(false, std::memory_order_release);
+  inflight_ = false;
   CancelTimers();
   if (!result) {
     log().info << "Connect give up call_id=" << request_.params.session_id << " role=" << Role()

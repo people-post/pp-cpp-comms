@@ -87,8 +87,8 @@ struct LivePairConnectHooks {
  * inbound hellos are the device's doorway's (LiveDoorway, V056).
  *
  * Threading: passive, on the owner (`kMediaSessionsOwner`, LS006): its timers are delayed events through its owner's
- * outboxes, which the owner hands back (`Handle`, `OnUpgradeDue`, `OnStandbyDue`, `OnReanchorDue`). `InFlight()` is
- * safe from any thread.
+ * outboxes, which the owner hands back (`Handle`, `OnUpgradeDue`, `OnStandbyDue`, `OnReanchorDue`). Other threads read
+ * what its owner publishes, never the path itself.
  */
 class LivePairPath : public Module {
 public:
@@ -126,7 +126,7 @@ public:
   /** One of its own events, back on the owner. */
   void Handle(ConnectEvent& event);
 
-  bool InFlight() const { return inflight_.load(std::memory_order_acquire); }
+  bool InFlight() const { return inflight_; }
 
   /** Per-attempt ConnectAsync timeout (<= 0 = production default). */
   void SetAttemptTimeoutMsForTest(int timeout_ms);
@@ -259,7 +259,8 @@ private:
   mesh::PeerReachCoordinator& reach_;
   /** The session's path epoch the running sequence was started under (0: none runs). */
   uint64_t epoch_ = 0;
-  std::atomic<bool> inflight_{false};
+  /** A sequence runs: started, not yet finished or aborted (one connect at a time). */
+  bool inflight_ = false;
   std::atomic<bool> shut_down_{false};
   OwnerOutbox<ConnectEvent> connect_outbox_;
 
