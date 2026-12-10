@@ -38,6 +38,8 @@ voice/VoiceGesture.h
 voice/VoiceTouchHold.h
 voice/VoiceFile.h
 voice/AudioFilePlayer.h
+# Android: the app binds its audio-file player class's native callbacks here (RegisterAudioFilePlayerNatives).
+voice/AudioFilePlayer_Android.h
 voice/VoiceSupport.h
 voice/VoiceAudioSession.h
 
