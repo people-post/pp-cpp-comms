@@ -318,7 +318,10 @@ void CallMedia::StopMedia() {
 
 void CallMedia::HandleLiveEvent(const LiveEvent& event) {
   if (hop_) {
-    hop_->HandleLiveEvent(event); // what the relay path found: calls' words and acts are the group path's
+    hop_->HandleLiveEvent(event); // what the session found: calls' words and acts are the group path's
+  } else if (direct_ && std::holds_alternative<live_event::Quiet>(event)) {
+    direct_
+        ->OnPeerQuietChanged(); // a 1:1 call's peer reconnecting (LS009 change 6): the screen reads the session's view
   }
 }
 

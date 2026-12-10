@@ -18,14 +18,17 @@ ParticipantLivenessSample SampleParticipants(const LiveParticipants& people, con
   sample.now_ms = in.now_ms;
   // This device unknown, or the product cannot vouch for its people now: the clocks pause, nobody is taken as left
   // and nobody stays quiet (the participants are still in the sample: their quiet ends).
-  sample.peers_known = in.self.has_value() && in.people_known;
+  sample.peers_known = (in.self.has_value() || in.only.has_value()) && in.people_known;
   for (const LiveParticipant* participant : people.InSession()) {
-    if (!in.self || participant->Id() != *in.self) {
+    if (in.only ? participant->Id() == *in.only : (!in.self || participant->Id() != *in.self)) {
       sample.peers.push_back(
           {participant->Id(), in.frame_ms ? in.frame_ms(participant->StreamId()) : 0, participant->Clock()});
     }
   }
   for (const LiveParticipant* participant : people.Departed()) {
+    if (in.only && participant->Id() != *in.only) {
+      continue;
+    }
     sample.departed.push_back({participant->Id(), 0, participant->Clock()});
   }
   if (!sample.peers_known) {
@@ -43,6 +46,14 @@ bool ReportLivenessStep(const ParticipantLivenessStep& step, const ParticipantLi
   const int64_t gone_s = windows.gone_ms / 1000;
   for (const std::string& who : step.left) {
     events.Emit(live_event::Left{who, LiveLeftWhy::Departed}); // out some other way: their stream goes
+  }
+  if (pair) {
+    // A 1:1 session: who is quiet is all the step says (its peer's tile); the link's own window ends the session.
+    if (step.quiet_changed) {
+      LivenessLog().info << "the peer reconnecting=" << (step.quiet.empty() ? "no" : "yes") << " session=" << session;
+      events.Emit(live_event::Quiet{step.quiet});
+    }
+    return false;
   }
   if (step.away_too_long) {
     // Asleep (or frozen) longer than the others wait: they took us as gone and moved the key on without us.
@@ -78,11 +89,8 @@ bool ReportLivenessStep(const ParticipantLivenessStep& step, const ParticipantLi
     events.Emit(live_event::Quiet{step.quiet});
   }
   for (const std::string& who : step.gone) {
-    log.warning << "nothing from " << who << " for " << gone_s << " s: taking them as gone session=" << session
-                << (pair ? " (1:1: the link's window ends the session, not this)" : "");
-    if (!pair) {
-      events.Emit(live_event::Left{who, LiveLeftWhy::Gone});
-    }
+    log.warning << "nothing from " << who << " for " << gone_s << " s: taking them as gone session=" << session;
+    events.Emit(live_event::Left{who, LiveLeftWhy::Gone});
   }
   return false;
 }

@@ -25,6 +25,8 @@ using LiveFrameTimeFn = std::function<int64_t(uint32_t stream_id)>;
 struct LiveLivenessInput {
   int64_t now_ms = 0;
   std::optional<LiveParticipantId> self;
+  /** Only this participant is sampled (a 1:1 session's peer; then `self` is not needed). */
+  std::optional<LiveParticipantId> only;
   /** The product can vouch for its people now (else the clocks pause and nobody is taken as left). */
   bool people_known = true;
   /** This device's side carries the session now (else every clock pauses). */
@@ -37,8 +39,9 @@ struct LiveLivenessInput {
 ParticipantLivenessSample SampleParticipants(const LiveParticipants& people, const LiveLivenessInput& in);
 
 /**
- * What `step` found, said up through `events` (the session's) and logged. `pair`: a 1:1 session's — a participant gone
- * is not said as a leave there (the link's own window ends a 1:1 session). True when live gave up on the session.
+ * What `step` found, said up through `events` (the session's) and logged. `pair`: a 1:1 session's — only who is quiet
+ * is said (no leave, no cut-off, no giving up: the link's own window ends a 1:1 session). True when live gave up on the
+ * session.
  */
 bool ReportLivenessStep(const ParticipantLivenessStep& step, const ParticipantLivenessSample& sample,
                         const LiveLivenessWindows& windows, const LiveSessionId& session,

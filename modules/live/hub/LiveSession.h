@@ -14,6 +14,7 @@
 #include "live/hub/LiveSendPort.h"
 #include "live/LivePathKind.h"
 #include "live/ParticipantLiveness.h"
+#include "live/hub/LiveLivenessStep.h"
 #include "live/LiveKeyRing.h"
 #include "live/LiveMediaClaim.h"
 
@@ -163,6 +164,13 @@ public:
   const std::shared_ptr<LiveKeyRing>& Keys() const { return keys_; }
   /** The participants' liveness watch (owner only; each clock is its participant's). */
   ParticipantLivenessWatch& Liveness() { return liveness_; }
+  /**
+   * A 1:1 session's step of its peer's clock (V067 on the pair path, LS009 change 6): the session writes it back and
+   * says what changed; a gone peer is not said as a leave (the link's own window ends a 1:1 session).
+   */
+  void StepPairLiveness(const LiveLivenessInput& in);
+  /** The pair stopped carrying: the watch and every clock start over. */
+  void ResetLiveness();
   const ParticipantLivenessWatch& Liveness() const { return liveness_; }
 
   // --- Its paths (owner) -------------------------------------------------------------------------------

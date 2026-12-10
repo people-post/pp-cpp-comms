@@ -129,6 +129,18 @@ void LiveSession::AbortPair() {
   }
 }
 
+void LiveSession::StepPairLiveness(const LiveLivenessInput& in) {
+  const ParticipantLivenessSample sample = SampleParticipants(participants_, in);
+  const ParticipantLivenessStep step = liveness_.Step(sample);
+  participants_.ApplyLivenessStep(step);
+  (void)ReportLivenessStep(step, sample, liveness_.Windows(), session_id_, events_, /*pair=*/true);
+}
+
+void LiveSession::ResetLiveness() {
+  liveness_.Reset();
+  participants_.ResetClocks();
+}
+
 void LiveSession::SetSelf(const LiveParticipantId& self) {
   if (self == self_) {
     return;

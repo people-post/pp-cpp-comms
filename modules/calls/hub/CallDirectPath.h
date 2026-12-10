@@ -129,6 +129,8 @@ public:
    * relayed call starts its direct-upgrade punches over (the new network may be punchable).
    */
   void OnLocalNetworkChanged();
+  /** The 1:1 peer's quiet changed (its tile reads "Reconnecting…", or no longer): what the device shows changed. */
+  void OnPeerQuietChanged();
   /**
    * Calls' answers to live's policy port (live-sessions S4): the call's pair path policy (k6: both mobility classes,
    * K013) is its `PathPolicy`. Unset → the default policy (Stationary pair: punch, upgrade, relay standby). Outlives
@@ -431,6 +433,8 @@ private:
   bool Current(uint64_t epoch) const { return epoch == session_.PathEpoch(); }
   /** The session's path as the pair sees it: its own when the pair is the transport (or stopped), else Idle. */
   LiveSessionPath PairPath() const;
+  /** One step of the 1:1 peer's V067 clock (LS009 change 6), on the health tick. */
+  void StepPeerLiveness();
   template <typename T>
   std::function<void(T)> OnOwner(std::function<void(T)> step) {
     const uint64_t id = steps_.StoreFor<T>(std::move(step));
