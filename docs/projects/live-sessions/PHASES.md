@@ -357,17 +357,18 @@ How the work is judged (LS009 5):
 
 The steps:
 
-- [ ] **1. Pins first** (tests only). Bring S5d's step 0 to `main`: its simulator knob for this device's own relay and
+- [x] **1. Pins first** (tests only). Bring S5d's step 0 to `main`: its simulator knob for this device's own relay and
       its 13 traces, as they pin `main` (`3435a906a`, `3c5d03ee0`). Add a `status` line (the device's
       `CallMediaStatus`, `CallPhase` and `CallRecovery` when one changes) to every trace, and the traces the design
       must answer for: a superseded take reports nothing; a guest's failed take asks the owner (V029); an accept's
       failed move ejects the joiner (V062). S5d's two fixes (one announce per pick; a stop fencing off a take begun
-      before it) land as separate `fix` PRs.
-- [ ] **2. The media key is mandatory in the invite** (change 2). A device does not place a call without its key, and
+      before it) land as separate `fix` PRs. Done: #12 (pins), #13 (the stop's fence), #14 (one announce).
+- [x] **2. The media key is mandatory in the invite** (change 2). A device does not place a call without its key, and
       a keyless invite (only an older app whose key store failed sends one) ends as "couldn't connect". The answerer's
       key wait, `MediaPending`, `call.error.media_key_timeout`, the offerer's per-attempt key resend and the doorway's
       parking go; the doorway refuses a hello whose key is missing. The stale "V015" comments go with them. pp-dude:
-      WIRE_SCHEMAS (the invite's key required).
+      WIRE_SCHEMAS (the invite's key required). Done (`refactor/s5e-invite-key`); `CallPhase::MediaPending` goes from
+      the UI's phases.
 - [ ] **3. A 1:1 call that cannot connect ends** (change 1). The direct path's give-up ends the call with
       `MediaUnavailable` and an end record (the failure's kind and hint) on `LiveCall`. Retry, the failed-open
       session, the resume on a later bundle and `CallConnectGiveUp`'s "fail too" go for 1:1; a group's failed direct
