@@ -823,7 +823,7 @@ state. A value computed when asked is a **projection**, listed apart. For each m
 it stands for, and which other machine stands for the same fact. The target, one machine per fact, is
 [live-sessions DESIGN § One machine per fact (target)](../projects/live-sessions/DESIGN.md#one-machine-per-fact-target)
 ([LS009](../projects/live-sessions/DECISIONS.md#ls009--one-state-machine-per-real-fact-planners-are-pure-functions-completions-carry-the-owners-epoch),
-proposed).
+accepted 2026-12-10).
 
 ### The machines
 
