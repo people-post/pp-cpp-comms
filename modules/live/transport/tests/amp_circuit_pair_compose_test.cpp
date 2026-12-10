@@ -769,6 +769,38 @@ TEST_F(LivePairOnPathsTest, FreshHelloFromARedialingPeerReplacesAReconnectingSes
   EXPECT_FALSE(b_failed_.load());
 }
 
+// The same redial before this end noticed anything: the old path's close is still on the way (here the relay went
+// silent and the redial took the direct link; with Amp v9 the close may also come after a hello on the same link). The
+// fresh hello waits for the old path's end — then it is taken, the path lost first, as when the close came first —
+// rather than being refused as busy at once.
+TEST_F(LivePairOnPathsTest, FreshHelloBeforeTheOldPathsEndWaitsForItAndIsTaken) {
+  LiveRelayedSessionWithDirectLink(/*with_direct=*/false);
+  HearEachOther();
+  ASSERT_EQ(b_call_->Phase(), LivePairSessionPhase::MediaReady);
+  harness_->io_r->SetDropRate(1.0); // the old path's close never reaches B: B learns of its end by silence
+  a_call_->DetachLink(leg_);
+  harness_->PumpAll();
+  ConnectDirectLink();
+  ASSERT_FALSE(b_call_->PathState(b_call_->PrimaryLinkId()).reconnecting) << "B has noticed nothing yet";
+  b_connected_ = false;
+  LivePairConnectParams params;
+  params.peer_key = "b-direct";
+  params.session_id = call_id_;
+  params.media_epoch = 1;
+  params.media_key = key_;
+  params.frame_context = "frames|pair";
+  params.offerer = true;
+  LinkCompletion redial;
+  leg_ = a_call_->StartLink(params, {}, redial.Fn(), 8000);
+  ASSERT_TRUE(leg_);
+  ASSERT_TRUE(PumpVirtualUntil([&] { return redial.finished.load() && b_connected_.load(); }, std::chrono::seconds(6)));
+  ASSERT_TRUE(redial.result) << "the fresh hello was refused: " << redial.result.error().message;
+  EXPECT_EQ(b_call_->Phase(), LivePairSessionPhase::MediaReady);
+  EXPECT_EQ(b_call_->ActiveLinkKind(), LiveLinkKind::Direct);
+  EXPECT_GE(b_lost_.load(), 1) << "told as a lost path first, as when the close comes first";
+  EXPECT_FALSE(b_failed_.load());
+}
+
 // k4-3, K014: no new path within the reconnect window (the calls' length, each set's) → the paths are gone, and the call
 // reports a dropped call — never "connect timed out", never a clean end.
 TEST_F(LivePairOnPathsTest, NoNewPathWithinTheWindowDropsTheCall) {

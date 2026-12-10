@@ -291,7 +291,8 @@ TEST_F(LivePairLegsTest, CallbacksMayReenterTheLegs) {
 
 // k3-0: a second hello for a live call (a migrate hello to a peer without migration, or a stray
 // retry) is refused on its own channel — it used to evict the live inbound control channel first,
-// whose Close reached the peer and failed the call.
+// whose Close reached the peer and failed the call. It is held first, while the live path holds
+// (a redialing peer's old set ends meanwhile), and refused once the hold is over.
 TEST_F(LivePairLegsTest, SecondHelloForALiveSessionLeavesTheSessionAlone) {
   const std::string session_id = "call-amp-second-hello";
   ByteVector media_key(32, 0x5a);
@@ -354,10 +355,16 @@ TEST_F(LivePairLegsTest, SecondHelloForALiveSessionLeavesTheSessionAlone) {
   const std::string hello =
       R"({"v":1,"type":"hello","call_id":")" + session_id + R"(","media_epoch":1,"role":"offerer"})";
   ASSERT_TRUE(session->Send(std::vector<uint8_t>(hello.begin(), hello.end())));
-  harness_->PumpUntil([&] {
-    std::lock_guard lock(mu);
-    return !reply.empty();
-  });
+  for (int i = 0; i < 1000; ++i) { // the hold, while the live call keeps going
+    {
+      std::lock_guard lock(mu);
+      if (!reply.empty()) {
+        break;
+      }
+    }
+    harness_->clock->Advance(10);
+    harness_->PumpBoth();
+  }
   {
     std::lock_guard lock(mu);
     EXPECT_NE(reply.find(R"("ok":false)"), std::string::npos) << reply;

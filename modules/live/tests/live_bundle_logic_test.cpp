@@ -112,6 +112,20 @@ TEST(LiveBundleLogicTest, HelloAckYieldsOutboundOnOffererNack) {
   EXPECT_EQ(DecideLiveHelloAck(ctx), LiveHelloAckDecision::YieldOutbound);
 }
 
+// A refusal for glare means the peer's own hello is on its way: the answerer waits for it too, instead of failing the
+// leg — the refusal can come first (another link's, or with Amp v9 another channel's, order is not kept).
+TEST(LiveBundleLogicTest, AnAnswerersHelloRefusedForGlareYieldsToThePeersHello) {
+  LiveHelloAckContext ctx;
+  ctx.phase = LiveBundlePhase::OutboundHello;
+  ctx.ack_ok = false;
+  ctx.from_outbound_control = true;
+  ctx.offerer = false;
+  ctx.refused_for_glare = true;
+  EXPECT_EQ(DecideLiveHelloAck(ctx), LiveHelloAckDecision::YieldOutbound);
+  ctx.refused_for_glare = false; // busy, or a refusal of another kind: the leg fails, as before
+  EXPECT_EQ(DecideLiveHelloAck(ctx), LiveHelloAckDecision::Fail);
+}
+
 TEST(LiveBundleLogicTest, PhaseMapsMatchSessionVocabulary) {
   EXPECT_EQ(LiveBundlePhaseToSessionPhase(LiveBundlePhase::OutboundHello), LivePairSessionPhase::HelloOutbound);
   EXPECT_EQ(LiveBundlePhaseToSessionPhase(LiveBundlePhase::MediaReady), LivePairSessionPhase::MediaReady);
