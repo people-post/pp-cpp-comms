@@ -1,0 +1,56 @@
++25 relay quote q1 A
++75 relay seat A call:sim-hop
++100 A attached relay call:sim-hop
++125 relay quote q2 B
++175 relay seat B call:sim-hop
++200 B attached relay call:sim-hop
++225 relay quote q3 C
++275 relay seat C call:sim-hop
++300 C attached relay call:sim-hop
++300 C fan-out call_sfu_attach hop=relay
++300 C report activity
++300 C report media-attempted
++300 C report progress Live relay
++300 C send account:A call_video_refresh
++300 C send account:B call_video_refresh
++300 C status Live phase=InCall recovery=None
++300 C status None phase=JoinedLocal recovery=None
++400 A sending
++400 B sending
++400 C sending
++1400 C report activity
++1400 C report progress Recovering/SeatLost relay
++1400 C session lost
++1400 C status Live phase=InCall recovery=Reattaching
++1400 C status Reconnecting phase=InCall recovery=Reattaching
++1400 net C-relay direct down
++2300 C fan-out call_sfu_attach hop=relay
++6400 C status Reconnecting phase=InCall recovery=HopLost
++6800 C report activity
++6800 C status Reconnecting phase=InCall recovery=Reattaching
++11800 C status Reconnecting phase=InCall recovery=HopLost
++12600 C report activity
++12600 C status Reconnecting phase=InCall recovery=Reattaching
++17600 C report media-error
++17600 C status Reconnecting phase=InCall recovery=HopLost
++20600 C report activity
++20600 C status Reconnecting phase=InCall recovery=Reattaching
++25600 C report media-error
++25600 C status Reconnecting phase=InCall recovery=HopLost
++28600 C report activity
++28600 C status Reconnecting phase=InCall recovery=Reattaching
++31400 C probe account:A unreachable
++31400 C probe account:B reached
++31400 C report participant-lost account:A
++33600 C report media-error
++33600 C status Reconnecting phase=InCall recovery=HopLost
++36600 C report activity
++36600 C status Reconnecting phase=InCall recovery=Reattaching
++41400 A opened B@1:1024 C@1:25
++41400 A stopped sending
++41400 B opened A@1:1024 C@1:25
++41400 B stopped sending
++41400 C frames A:24 B:24
++41400 C person account:A stream=3935030057 sender=muted,hold heard
++41400 C person account:B stream=3884697200 sender=- heard
++41400 C stopped sending

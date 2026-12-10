@@ -151,12 +151,23 @@ struct RefuseGuest {
 struct Continue {
   uint64_t id = 0;
 };
+/** The seat has been lost for the gone window (S5e 6d): the owner may have died with it. `armed`: this loss's. */
+struct SeatLostLong {
+  uint64_t armed = 0;
+};
+/** A probe of `identity`'s device answered (S5e 6d), for the loss `armed`. */
+struct PeerProbed {
+  uint64_t armed = 0;
+  std::string identity;
+  bool reached = false;
+};
 
 } // namespace hop_path_event
 
 /** The relay seat's own events (an attach's answer, the transport lost) come first: the seat takes them back. */
-using HopPathEvent = std::variant<LiveRelaySeatEvent, LiveRelayPathEvent, hop_path_event::RefuseGuest,
-                                  hop_path_event::Continue, HopMigrateEvent>;
+using HopPathEvent =
+    std::variant<LiveRelaySeatEvent, LiveRelayPathEvent, hop_path_event::RefuseGuest, hop_path_event::Continue,
+                 hop_path_event::SeatLostLong, hop_path_event::PeerProbed, HopMigrateEvent>;
 
 /** The 1:1 path's (CallDirectPath) own events. */
 /** What the 1:1 connect sequence (`LivePairPath`) reports to itself. */
