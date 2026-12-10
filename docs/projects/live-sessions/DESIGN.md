@@ -485,9 +485,14 @@ reports on, were most of what was left), accepted by Hongwei on 2026-12-10:
    connecting statuses (direct connecting, waiting for the relay, attaching, migrating) are one, Connecting; the words
    the screen picks among them ("Waiting for media path", "Setting up group", "Connecting") come from the path's take
    (waiting for the owner's relay, a move, an attach), so no word changes (Hongwei, 2026-12-10: option (a), keeping
-   the words). The take also carries the group relay's version it is for, so the relay's epoch rule is one version
-   comparison: the flight claim, the held move and the attach ticket are that comparison. The app's media frame reads
-   the three values and the take.
+   the words). The app's media frame reads the three values and the take.
+
+**One take, one next** (Hongwei, 2026-12-10, while the relay's fences were built). Changes 5 and 9 first read "a take
+for a newer version supersedes the one in flight". The code holds a newer move instead, for a reason: cancelling an
+attach mid-dial detached its stream while the transport still dialed (a crash on a worker thread). So the relay
+executor (`LiveRelayPath`) owns the take in flight and at most one next take. Nothing cancels a dial. The version only
+picks which next take survives: a newer one replaces it, the same relay coalesces, an older one is ignored. The flight
+claim, the attach ticket, the inbound gate and the held move are that one mechanism.
 
 #### The machines
 
@@ -581,8 +586,7 @@ Numbers are the rows of [CALLS § The machines](../../architecture/CALLS.md#the-
 |---|---|
 | G1, G3 / G4, G10, G11, G12, G13, G17, G19 | **The path's epoch** |
 | G18 (the key wait) | **Gone** (change 2) |
-| C1 the flight claim, C3 the inbound gate, C4 the held move | **The group relay's version** (change 5) |
-| C2 the attach ticket | **Gone** |
+| C1 the flight claim, C2 the attach ticket, C3 the inbound gate, C4 the held move | **One take, one next**: the relay executor's take in flight and its next, the group relay's version picking the next (change 5) |
 | C5 one reattach, C6 one connect | **The path's state** (Recovering, Connecting) |
 | C7 one resume, A3 `stopping_` | **Gone** (change 1) and **Stopped** |
 | G8 the peer bye's number | **The participant's admission** |
