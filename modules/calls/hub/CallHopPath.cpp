@@ -2077,7 +2077,6 @@ void CallHopPath::AttachLocalToSfuAsync(const std::string& call_id, const CallSf
   LiveSeatAttach at;
   at.target = LiveSeatNotice{attach_in.hop_peer_id, attach_in.hop_multiaddr, attach_in.publisher_stream_id};
   at.gen_at_start = path_.Generation();
-  at.stamp_at_start = arming_ports->IsBound() && arming_ports->media_cancel_gen ? arming_ports->media_cancel_gen() : 0;
   if (!relay_deps_.relay || !relay_deps_.dial) {
     on_done(Error("media_relay not available"));
     return;
@@ -2201,17 +2200,11 @@ Roe<void> CallHopPath::Admits(const LiveSeatAttach& at) {
     log().info << "AttachLocalToSfu aborted (seat token rejected) call_id=" << call_id;
     return Error("media seat token rejected for hop path");
   }
-  // V048: hop arming is authority — never StartDuplex when Direct*; cancel gen must still match
-  // Deciding/Leave bumps.
+  // V048: hop arming is authority — never StartDuplex when Direct*. (A Leave stops the relay path: its stop count
+  // fences the attach off in the commit.)
   if (arming_ports->IsBound() && arming_ports->hop_ops_allowed && !arming_ports->hop_ops_allowed()) {
     log().info << "AttachLocalToSfu aborted (hop not armed) call_id=" << call_id
                << " arming=" << (arming_ports->arming_debug_name ? arming_ports->arming_debug_name() : "?");
-    return Error("attach aborted");
-  }
-  if (arming_ports->IsBound() && arming_ports->media_cancel_gen &&
-      arming_ports->media_cancel_gen() != at.stamp_at_start) {
-    log().info << "AttachLocalToSfu aborted (media_cancel_gen moved) call_id=" << call_id
-               << " want=" << at.stamp_at_start << " have=" << arming_ports->media_cancel_gen();
     return Error("attach aborted");
   }
   // After AcceptAndAttach succeeded, finish StartDuplex whenever this call is still the active

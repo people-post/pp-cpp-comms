@@ -70,7 +70,6 @@ CallHopArmingPorts TestHopArmingPorts(LiveCalls* live) {
   CallHopArmingPorts ports;
   ports.hop_ops_allowed = [live]() { return live->AllowsHopPath(); };
   ports.soft_migrate_may_arm = [live]() { return live->SoftMigrateMayArm(); };
-  ports.media_cancel_gen = [live]() { return live->MediaCancelGen(); };
   ports.arming_debug_name = [live]() { return CallMediaStatusName(live->Status()); };
   return ports;
 }

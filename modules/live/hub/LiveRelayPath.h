@@ -76,9 +76,8 @@ struct LiveSeatAttach {
   LiveSeatNotice target;
   /** The relay is this device's own (it hosts the session's seats). */
   bool own_relay = false;
-  /** The path manager's flight generation, and the product's admission stamp, when the attach began. */
+  /** The flight generation when the attach began (its take's number). */
   uint64_t gen_at_start = 0;
-  uint64_t stamp_at_start = 0;
   /** The path's stops when the attach began (the path stamps it): a stop since fences it off. */
   uint64_t stops_at_start = 0;
   /** The session's key the attach seals with (the product's, loaded by it). */

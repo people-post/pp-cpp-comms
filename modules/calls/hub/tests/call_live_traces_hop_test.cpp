@@ -916,7 +916,7 @@ TEST_F(OwnerTraceTest, AStopDuringThePickStartsNothing) {
   // C (the owner) picks relay at the third join; C leaves while that attach is in flight. The relay answers late: the
   // answer is dropped — the seat left, no engine started after the stop (Linux quit dogfood: a StartDuplex after Leave
   // double-freed the SDL device). Calls' arming is bound as the device binds it (CallDevice::MakeHopArmingPorts): the
-  // call's media status gates the hop, and the Leave's close moves the media cancel generation the commit checks.
+  // call's pick gates the hop, and the Leave stops the relay path (its stop count fences the attach in the commit).
   host_.live.AdmitPlaced(kCall, {"account:A", "account:B"});
   host_.live.NoteOutboundStarted(kCall);
   host_.live.NotePath(kCall, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
@@ -925,7 +925,6 @@ TEST_F(OwnerTraceTest, AStopDuringThePickStartsNothing) {
     CallHopArmingPorts arming;
     arming.hop_ops_allowed = [this]() { return host_.live.AllowsHopPath(); };
     arming.soft_migrate_may_arm = [this]() { return host_.live.SoftMigrateMayArm(); };
-    arming.media_cancel_gen = [this]() { return host_.live.MediaCancelGen(); };
     arming.arming_debug_name = [this]() { return CallMediaStatusName(host_.live.Status()); };
     topo_->SetHopArmingPorts(std::move(arming));
   });

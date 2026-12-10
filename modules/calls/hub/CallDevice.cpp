@@ -490,7 +490,6 @@ CallHopArmingPorts CallDevice::MakeHopArmingPorts() {
   CallHopArmingPorts ports;
   ports.hop_ops_allowed = [this]() { return live_calls_.AllowsHopPath(); };
   ports.soft_migrate_may_arm = [this]() { return live_calls_.SoftMigrateMayArm(); };
-  ports.media_cancel_gen = [this]() { return live_calls_.MediaCancelGen(); };
   ports.arming_debug_name = [this]() { return CallMediaStatusName(live_calls_.Status()); };
   return ports;
 }

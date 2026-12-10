@@ -57,7 +57,6 @@ namespace pp::calls {
 struct CallHopArmingPorts {
   std::function<bool()> hop_ops_allowed;
   std::function<bool()> soft_migrate_may_arm;
-  std::function<uint64_t()> media_cancel_gen;
   std::function<const char*()> arming_debug_name;
 
   bool IsBound() const { return static_cast<bool>(hop_ops_allowed); }
