@@ -22,6 +22,7 @@ if(NOT PP_HEADLESS)
       AudioResetHandoff.cpp
       AudioSessionHolds.cpp
       AudioSessionInterruptions.cpp
+      CameraModeChoice.h
       DecodeStallPolicy.h
       GuardedVideoCodec.cpp
       MediaDeviceArbiter.cpp
