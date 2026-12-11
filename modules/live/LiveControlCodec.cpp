@@ -17,6 +17,9 @@ LiveControlType TypeFromWire(const std::string& type) {
   if (type == "bye") {
     return LiveControlType::Bye;
   }
+  if (type == "repair") {
+    return LiveControlType::Repair;
+  }
   return LiveControlType::Unknown;
 }
 
@@ -35,6 +38,19 @@ std::optional<LiveControl> DecodeLiveControl(const std::string& json) {
   control.sender_offerer = root->getString("role").value_or("") == "offerer";
   control.ok = root->getIf<bool>("ok").value_or(false);
   control.error = root->getString("error").value_or("");
+  if (control.type == LiveControlType::Repair) {
+    control.data_channel = static_cast<uint8_t>(root->getNonNegInt("channel").value_or(0) & 0x0F);
+    if (const Array* seqs = root->getArray("seqs")) {
+      for (const Value& row : seqs->elements) {
+        if (control.seqs.size() >= kLiveRepairMaxSeqs) {
+          break;
+        }
+        if (const auto* seq = std::get_if<int64_t>(&row); seq && *seq > 0 && *seq <= int64_t{UINT32_MAX}) {
+          control.seqs.push_back(static_cast<uint32_t>(*seq));
+        }
+      }
+    }
+  }
   return control;
 }
 
@@ -57,6 +73,19 @@ std::string EncodeLiveHelloAck(const bool ok, const char* error) {
     ack.set("error", error);
   }
   return DumpJson(ack);
+}
+
+std::string EncodeLiveRepair(const uint8_t data_channel, const std::vector<uint32_t>& seqs) {
+  Object repair;
+  repair.set("v", int64_t{1});
+  repair.set("type", "repair");
+  repair.set("channel", int64_t{data_channel & 0x0F});
+  std::vector<Value> out;
+  for (size_t i = 0; i < seqs.size() && i < kLiveRepairMaxSeqs; ++i) {
+    out.emplace_back(int64_t{seqs[i]});
+  }
+  repair.set("seqs", makeArray(std::move(out)));
+  return DumpJson(repair);
 }
 
 const std::string& EncodeLiveBye() {

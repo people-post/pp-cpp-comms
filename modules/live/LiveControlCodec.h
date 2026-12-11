@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 #include "live/types/Names.h"
 
 namespace pp::live {
@@ -19,6 +20,11 @@ enum class LiveControlType {
   HelloAck,
   /** The sender ended the call on purpose (K014): the stream's close that follows is no lost path. */
   Bye,
+  /**
+   * The data track (traffic-classes TC009): send these frames of the receiver's data channel again. A peer before it
+   * reads it as Unknown and ignores it.
+   */
+  Repair,
 };
 
 struct LiveControl {
@@ -31,7 +37,13 @@ struct LiveControl {
   /** HelloAck. */
   bool ok = false;
   std::string error;
+  /** Repair: the data channel (0–15) and its seqs (at most kLiveRepairMaxSeqs, nonzero). */
+  uint8_t data_channel = 0;
+  std::vector<uint32_t> seqs;
 };
+
+/** A repair names at most this many seqs (the media relay's `repair` op takes as many). */
+inline constexpr size_t kLiveRepairMaxSeqs = 64;
 
 /** None when `json` is not a JSON object; a `type` that is no session message decodes as Unknown. */
 std::optional<LiveControl> DecodeLiveControl(const std::string& json);
@@ -40,5 +52,7 @@ std::string EncodeLiveHello(const std::string& session_id, uint32_t media_epoch,
 std::string EncodeLiveHelloAck(bool ok, const char* error = nullptr);
 /** The live paths send it (LivePathSet::Close(say_bye)); here for the pins. */
 const std::string& EncodeLiveBye();
+/** `{"v":1,"type":"repair","channel":…,"seqs":[…]}` (the first kLiveRepairMaxSeqs of `seqs`). */
+std::string EncodeLiveRepair(uint8_t data_channel, const std::vector<uint32_t>& seqs);
 
 } // namespace pp::live

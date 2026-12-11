@@ -3,6 +3,7 @@
 #include "media/types/IMediaSessionEngine.h"
 #include "media/types/MediaPacket.h"
 #include "live/hub/ILivePolicy.h"
+#include "live/hub/LiveDataPlane.h"
 #include "live/hub/LiveEngineHandle.h"
 #include "live/hub/LiveEvents.h"
 #include "live/hub/LiveFrameChannel.h"
@@ -24,6 +25,8 @@
 #include <chrono>
 #include <functional>
 #include <memory>
+#include <optional>
+#include <span>
 #include <string>
 #include <vector>
 #include "live/types/Names.h"
@@ -214,6 +217,25 @@ public:
   /** One step of the path: the state moves as `DecidePathStep` says for `event` and `facts`; the step is returned. */
   LivePathStep StepPath(LivePathEvent event, const LivePathFacts& facts);
 
+  // --- The data track (traffic-classes TC009) --------------------------------------------------------
+  /**
+   * The session's data track: the application's small messages on data channels 0–15, each with a lifetime, asked for
+   * again when lost until it passes, then reported lost; handed over as they come. The paths share it (lent to the
+   * relay's frame channel and to the pair's receive gate).
+   */
+  const std::shared_ptr<LiveDataPlane>& Data() const { return data_; }
+  /** The application uses data channel `channel` (0–15): subscribed on each stream, and asked of the relay. */
+  void EnableDataChannel(uint8_t channel);
+  /**
+   * Send `message` (at most 4 KiB) on data channel `channel`, kept for `lifetime_ms` (1–60000): through the relay seat
+   * when it carries the session, else the pair. Owner.
+   */
+  Roe<void> SendData(uint8_t channel, uint16_t lifetime_ms, std::span<const uint8_t> message);
+  /** When StepData next has something to do (an ask, a loss, a last frame to send again); nullopt: nothing. */
+  std::optional<int64_t> DataDueMs() const;
+  /** The data track's step at `now_ms` (the paths' clock): its asks go out, its losses to the application. Owner. */
+  void StepData(int64_t now_ms);
+
   // --- Its events ----------------------------------------------------------------------------------
   /** Where the session's events go (the product's handler, on the owner); lent to its paths. */
   void SetOutbox(OwnerOutbox<LiveEvent> outbox);
@@ -238,6 +260,9 @@ private:
   ParticipantLivenessWatch liveness_;
   OwnerOutbox<LiveEvent> events_;
   LiveMediaClaim* claim_ = nullptr;
+  const std::shared_ptr<LiveDataPlane> data_ = std::make_shared<LiveDataPlane>();
+  /** The seat carries the session's data now (else the pair). */
+  bool DataOnRelay() const;
   // Its paths, in the order they go: the relay path before its seat, the seat before its channel.
   std::shared_ptr<LiveFrameChannel> frame_channel_;
   std::unique_ptr<LiveRelaySeat> relay_seat_;

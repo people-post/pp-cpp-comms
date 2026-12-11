@@ -1,5 +1,7 @@
 #pragma once
 
+#include "live/hub/LiveDataPlane.h"
+
 #include "amp/L1/Clock.h"
 #include "live/types/ILiveTransport.h"
 #include "live/hub/LiveConnectDiag.h"
@@ -153,18 +155,23 @@ public:
     std::atomic<int64_t> last_frame_ms{0};
     /** The session's media rides its relay seat now (its relay path writes it); null: none. Set before traffic. */
     std::shared_ptr<const std::atomic<bool>> relay_carries_media;
+    /** The session's data track (traffic-classes TC009); null: none. Set before traffic. */
+    std::shared_ptr<LiveDataPlane> data;
   };
   /**
    * Transport I/O: hand one of the pair's frames to the session's engine (thread-safe), as `fixed_stream` when the
    * bundle knows its peer (outbound) or the gate's bound stream; dropped while the gate is shut, the engine runs
    * another session, or the relay seat carries the media. An unbound stream asks the owner to bind it
-   * (`unbound`, at most every 250 ms).
+   * (`unbound`, at most every 250 ms). A data channel's frame goes to the gate's data track instead: never to the
+   * engine, and it marks no one heard (V067 is audio's and video's).
    */
   static void Receive(ReceiveGate& gate, LiveEngineHandle& engine, const OwnerOutbox<LivePairStreamUnbound>& unbound,
                       const pp::adp::Clock& wait_clock, const std::string& session_id, uint32_t fixed_stream,
                       uint8_t channel, const LiveFrameInfo& info, const std::vector<uint8_t>& payload);
 
   void SetPolicy(const ILivePolicy& policy) { policy_ = &policy; }
+  /** The pair's transport (the session's data track sends on it while the pair carries the session). */
+  ILiveTransport& Transport() const { return transport_; }
   /** The pair's path policy for the session (`ILivePolicy::PathPolicy`). */
   LivePathPolicy PathPolicy() const { return policy_->PathPolicy(session_); }
 

@@ -149,6 +149,18 @@ public:
                       uint8_t mark = 0, uint64_t instance = 0, uint32_t capture_ts = 0);
   Roe<void> SendAudio(LiveLinkId id, const std::vector<uint8_t>& opus_payload, uint32_t seq, uint8_t mark = 0);
 
+  // --- The data track (traffic-classes TC009) ----------------------------------------------------
+  /**
+   * One message on data channel `channel` (0–15), sealed under the leg's key and kept for `lifetime_ms`: the peer asks
+   * for it again (a `repair` on the control channel) if it is lost; it goes once more when nothing follows it.
+   */
+  Roe<void> SendData(LiveLinkId id, uint8_t channel, uint16_t lifetime_ms, const std::vector<uint8_t>& message);
+  /** Ask the peer for its frames of data channel `channel` again (a `repair`). */
+  Roe<void> AskData(LiveLinkId id, uint8_t channel, const std::vector<uint32_t>& seqs);
+  /** The leg's last data frames sent once more when nothing followed them (the owner's step, at DataDueMs). */
+  void StepData(LiveLinkId id);
+  std::optional<int64_t> DataDueMs(LiveLinkId id) const;
+
   /** The live paths under the legs, for their test seams (null after Stop). */
   mesh::LivePaths* PathsForTest() const;
   /** k4: the reconnect window of legs started after this (the calls' policy: kLiveReconnectWindowMs). */

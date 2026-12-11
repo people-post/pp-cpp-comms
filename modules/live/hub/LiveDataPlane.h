@@ -1,0 +1,81 @@
+#pragma once
+
+#include "live/LiveDataTrack.h"
+
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <set>
+#include <span>
+#include <vector>
+#include "live/types/Names.h"
+
+namespace pp::live {
+
+/** The path a data frame came on: a repair of its sender's messages goes back on it. */
+enum class LiveDataVia : uint8_t { Relay, Pair };
+
+/** One message of the data track, handed over as it came (never held for another). */
+struct LiveDataMessage {
+  /** Its sender's stream (the participant's, LiveSession::StreamIdOf). */
+  uint32_t stream_id = 0;
+  /** The application's data channel, 0–15. */
+  uint8_t channel = 0;
+  uint32_t seq = 0;
+  std::vector<uint8_t> message;
+};
+
+/**
+ * A session's data track as its paths share it (pp-specs traffic-classes TC009): the data channels the application
+ * uses (they are subscribed and asked of the relay), the receiving end's gaps across both paths, and the application's
+ * handlers. The paths open frames and hand them here (data threads); the owner steps it for its asks and losses.
+ * Thread-safe; a handler runs on the thread that called (a data thread for a message, the owner for a loss), outside
+ * the plane's lock.
+ */
+class LiveDataPlane {
+public:
+  using OnMessage = std::function<void(const LiveDataMessage&)>;
+  using OnLost = std::function<void(const LiveDataLoss&)>;
+
+  explicit LiveDataPlane(LiveDataTiming timing = {}) : timing_(timing), receiver_(timing) {}
+
+  const LiveDataTiming& Timing() const { return timing_; }
+  void SetHandlers(OnMessage on_message, OnLost on_lost);
+
+  /** The application uses data channel `channel` (0–15): its frames are subscribed on each stream and carried. */
+  void Enable(uint8_t channel);
+  std::vector<uint8_t> Channels() const;
+  bool Any() const;
+
+  /**
+   * A path opened a frame of data channel `channel` from `stream_id`: its payload (`plain`) decoded, a new message
+   * handed to the application. False when it was no message (malformed, a duplicate, one given up).
+   */
+  bool OnFrame(LiveDataVia via, uint32_t stream_id, uint8_t channel, uint64_t instance, uint32_t seq,
+               std::span<const uint8_t> plain, int64_t now_ms);
+
+  /** What the owner's step sends: the gaps to ask for, by the path their senders' frames came on. */
+  struct Asks {
+    std::vector<LiveDataAsk> relay;
+    std::vector<LiveDataAsk> pair;
+  };
+  /** The asks due now; the messages given up go to the application. */
+  Asks Tick(int64_t now_ms);
+  std::optional<int64_t> NextDueMs() const;
+  /** `stream_id`'s sender left. */
+  void Forget(uint32_t stream_id);
+  size_t Missing() const { return receiver_.Missing(); }
+
+private:
+  const LiveDataTiming timing_;
+  LiveDataReceiver receiver_;
+  mutable std::mutex mu_;
+  OnMessage on_message_;
+  OnLost on_lost_;
+  std::set<uint8_t> channels_;
+  std::map<uint32_t, LiveDataVia> via_;
+};
+
+} // namespace pp::live

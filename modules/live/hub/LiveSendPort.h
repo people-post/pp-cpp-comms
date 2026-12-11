@@ -21,8 +21,15 @@ namespace pp::live {
 class LiveSendPort {
 public:
   using SendFn = std::function<bool(const mesh::MediaDataFrame&)>;
+  /** The data track (TC009): ask the transport for a sender's data frames again. */
+  using AskFn = std::function<bool(uint32_t stream_id, uint16_t channel_id, const std::vector<uint32_t>& seqs)>;
+  /** What others ask of this sender's data channels, by channel and seqs. */
+  using RepairHandler = std::function<void(uint16_t channel_id, std::vector<uint32_t> seqs)>;
+  /** Install (or, with null, remove) the transport's RepairHandler. */
+  using WatchFn = std::function<void(RepairHandler)>;
 
-  explicit LiveSendPort(SendFn send) : send_(std::move(send)) {}
+  explicit LiveSendPort(SendFn send, AskFn ask = {}, WatchFn watch = {})
+      : send_(std::move(send)), ask_(std::move(ask)), watch_(std::move(watch)) {}
   LiveSendPort(const LiveSendPort&) = delete;
   LiveSendPort& operator=(const LiveSendPort&) = delete;
 
@@ -31,14 +38,20 @@ public:
 
   /** False: closed, or the transport did not take the frame. */
   bool Send(const mesh::MediaDataFrame& frame);
+  /** Ask for a sender's data frames again; false: closed, or the transport asks no repairs. */
+  bool Ask(uint32_t stream_id, uint16_t channel_id, const std::vector<uint32_t>& seqs);
+  /** The transport tells `handler` what the others ask of this sender (none when it serves no repairs). */
+  void WatchRepairs(RepairHandler handler);
   bool IsOpen() const;
-  /** No frame reaches the transport once this returns (one on its way is waited out). Idempotent. */
+  /** No frame reaches the transport once this returns (one on its way is waited out); its repairs are unwatched. */
   void Close();
 
 private:
   mutable std::mutex mu_;
   /** Empty once closed. */
   SendFn send_;
+  AskFn ask_;
+  WatchFn watch_;
 };
 
 } // namespace pp::live

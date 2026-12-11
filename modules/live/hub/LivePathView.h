@@ -1,5 +1,6 @@
 #pragma once
 
+#include "live/hub/LiveDataPlane.h"
 #include "live/hub/LiveSendPort.h"
 #include "live/LiveKeyRing.h"
 
@@ -27,6 +28,8 @@ struct LivePathView {
   std::string frame_context;
   /** Where sealed frames go (null: no transport now; a closed port takes nothing). */
   std::shared_ptr<LiveSendPort> send;
+  /** The session's data track (null: none): data frames go there, never to the engine. */
+  std::shared_ptr<LiveDataPlane> data;
 };
 
 } // namespace pp::live

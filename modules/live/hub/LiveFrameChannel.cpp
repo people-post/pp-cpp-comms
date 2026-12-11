@@ -3,10 +3,23 @@
 #include "mesh/l4/shared/MediaFrame.h"
 #include "mesh/types/MediaChannel.h"
 
+#include <sodium.h>
+
 #include <utility>
 #include "live/types/Names.h"
 
 namespace pp::live {
+
+namespace {
+/** A sender instance for the data track: random and nonzero, drawn where its counters start. */
+uint64_t NewDataInstance() {
+  uint64_t instance = 0;
+  while (instance == 0) {
+    randombytes_buf(&instance, sizeof(instance));
+  }
+  return instance;
+}
+} // namespace
 
 LiveFrameChannel::LiveFrameChannel(std::string session_id, std::string frame_context,
                                    std::shared_ptr<LiveEngineHandle> engine, std::shared_ptr<LiveSendPort> send,
@@ -15,7 +28,8 @@ LiveFrameChannel::LiveFrameChannel(std::string session_id, std::string frame_con
       frame_context_(std::move(frame_context)),
       engine_(std::move(engine)),
       clock_(clock),
-      send_(std::move(send)) {
+      send_(std::move(send)),
+      data_instance_(NewDataInstance()) {
   redirectLogger("LiveFrameChannel");
   std::lock_guard lock(owner_mu_);
   PublishLocked();
@@ -33,6 +47,7 @@ void LiveFrameChannel::PublishLocked() {
   view->local_stream_id = local_stream_id_.load();
   view->frame_context = frame_context_;
   view->send = send_;
+  view->data = data_;
   std::shared_ptr<const LivePathView> published = std::move(view);
   std::lock_guard lock(view_mu_);
   view_.swap(published); // the one replaced goes once the last frame reading it is done
@@ -41,7 +56,97 @@ void LiveFrameChannel::PublishLocked() {
 void LiveFrameChannel::SetSendPort(std::shared_ptr<LiveSendPort> port) {
   std::lock_guard lock(owner_mu_);
   send_ = std::move(port);
+  WatchRepairsLocked();
   PublishLocked();
+}
+
+void LiveFrameChannel::SetDataPlane(std::shared_ptr<LiveDataPlane> data) {
+  std::lock_guard lock(owner_mu_);
+  data_ = std::move(data);
+  WatchRepairsLocked();
+  PublishLocked();
+}
+
+void LiveFrameChannel::WatchRepairsLocked() {
+  if (!send_ || !data_) {
+    return;
+  }
+  send_->WatchRepairs([weak = weak_from_this()](const uint16_t channel_id, std::vector<uint32_t> seqs) {
+    if (auto self = weak.lock()) {
+      self->ResendData(channel_id, seqs);
+    }
+  });
+}
+
+Roe<void> LiveFrameChannel::SendData(const uint8_t channel, const uint16_t lifetime_ms,
+                                     const std::span<const uint8_t> message) {
+  if (message.size() > kLiveDataMaxMessageBytes || lifetime_ms < kLiveDataMinLifetimeMs ||
+      lifetime_ms > kLiveDataMaxLifetimeMs || channel > mesh::kMaxDataChannel) {
+    return Error("live data: a message over 4 KiB, a lifetime out of 1-60000 ms, or no such channel");
+  }
+  const std::shared_ptr<const LivePathView> view = View();
+  if (!view->send || !view->send->IsOpen() || !view->keys || view->local_stream_id == 0) {
+    return Error("live data: no seat to send on");
+  }
+  const int64_t now = clock_.NowMs();
+  const LiveKeyRing::Key key = view->keys->Current(now);
+  if (key.key.empty()) {
+    return Error("live data: no key");
+  }
+  mesh::MediaDataFrame frame;
+  frame.stream_id = view->local_stream_id;
+  frame.channel_id = mesh::DataChannel(channel);
+  frame.channel_type = mesh::MediaChannelTypeFor(frame.channel_id);
+  frame.instance = data_instance_;
+  frame.capture_ts = static_cast<uint32_t>(now);
+  {
+    // One message at a time: its seq, its seal and its place in the sender's kept frames go together.
+    std::lock_guard lock(data_send_mu_);
+    frame.seq = data_sender_.NextSeq(channel);
+    if (!data_guard_.Admit(frame.instance, key.epoch, static_cast<uint8_t>(frame.channel_id), frame.seq)) {
+      return Error("live data: a seq that did not move forward");
+    }
+    if (auto sealed = mesh::SealMediaFrame(key.key, view->frame_context, key.epoch, frame,
+                                           EncodeLiveDataPayload(lifetime_ms, message));
+        !sealed) {
+      return sealed.error();
+    }
+    data_sender_.Keep(channel, frame.seq, lifetime_ms, mesh::EncodeMediaDataFrame(frame), now);
+  }
+  if (!view->send->Send(frame)) {
+    return Error("live data: the relay did not take the frame"); // kept: a repair may still send it
+  }
+  return {};
+}
+
+void LiveFrameChannel::ResendData(const uint16_t channel_id, const std::vector<uint32_t>& seqs) {
+  if (!mesh::IsDataChannel(channel_id)) {
+    return;
+  }
+  const std::shared_ptr<const LivePathView> view = View();
+  if (!view->send) {
+    return;
+  }
+  for (const auto& bytes : data_sender_.Resend(mesh::DataChannelNumberOf(channel_id), seqs, clock_.NowMs())) {
+    if (auto frame = mesh::DecodeMediaDataFrame(bytes)) {
+      (void)view->send->Send(*frame); // as it was sealed: byte for byte
+    }
+  }
+}
+
+void LiveFrameChannel::StepData(const int64_t now_ms, const std::vector<LiveDataAsk>& asks) {
+  const std::shared_ptr<const LivePathView> view = View();
+  if (!view->send) {
+    return;
+  }
+  for (const auto& ask : asks) {
+    (void)view->send->Ask(ask.stream_id, mesh::DataChannel(ask.channel), ask.seqs);
+  }
+  for (const auto& bytes : data_sender_.TailResends(now_ms)) {
+    if (auto frame = mesh::DecodeMediaDataFrame(bytes)) {
+      (void)view->send->Send(*frame);
+    }
+  }
 }
 
 void LiveFrameChannel::MakeLive(std::shared_ptr<LiveKeyRing> keys) {
@@ -101,6 +206,16 @@ std::function<void(mesh::MediaDataFrame)> LiveFrameChannel::MakeFrameSink(std::s
         self->log().warning << "frame did not open stream=" << frame.stream_id << " ch=" << frame.channel_id
                             << " bytes=" << frame.payload.size() << " n=" << n << " err=" << plain.error().message
                             << " session=" << self->session_id_;
+      }
+      return;
+    }
+    if (mesh::IsDataChannel(frame.channel_id)) {
+      // The data track's (TC009): to the session's plane, never the engine, and no one is marked alive by it (V067's
+      // freshness is audio's and video's).
+      const std::shared_ptr<const LivePathView> view = self->View();
+      if (view->data && view->wanted.contains(frame.stream_id)) {
+        (void)view->data->OnFrame(LiveDataVia::Relay, frame.stream_id, mesh::DataChannelNumberOf(frame.channel_id),
+                                  frame.instance, frame.seq, *plain, now);
       }
       return;
     }
@@ -166,6 +281,9 @@ void LiveFrameChannel::DropRemoteStream(const uint32_t id) {
     PublishLocked();
   }
   // After the view without it: a frame admitted under the lock below sees that view, so nothing of `id` comes back.
+  if (const auto data = View()->data) {
+    data->Forget(id);
+  }
   std::lock_guard lock(fresh_mu_);
   freshness_.Forget(id);
   last_fresh_ms_.erase(id);

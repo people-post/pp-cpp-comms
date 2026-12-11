@@ -1,5 +1,7 @@
 #include "live/hub/LivePairPath.h"
 
+#include "mesh/types/MediaChannel.h"
+
 #include "common/runtime/AppRuntime.h"
 #include "live/types/MediaSessionsOwner.h"
 
@@ -370,7 +372,8 @@ void LivePairPath::Receive(ReceiveGate& gate, LiveEngineHandle& engine,
                            const LiveFrameInfo& info, const std::vector<uint8_t>& payload) {
   // The data plane stays on I/O, like the relay seat's frames: only atomics and the engine's thread-safe surface here.
   // Owner state it needs (the bound stream) is published into the gate.
-  if (!gate.open.load(std::memory_order_acquire) || !engine.Runs() ||
+  const bool data = mesh::IsDataChannel(channel);
+  if (!gate.open.load(std::memory_order_acquire) || (!data && !engine.Runs()) ||
       (gate.relay_carries_media && gate.relay_carries_media->load(std::memory_order_acquire))) {
     return;
   }
@@ -386,6 +389,13 @@ void LivePairPath::Receive(ReceiveGate& gate, LiveEngineHandle& engine,
     if (n == 1 || (n % 50) == 0) {
       ReceiveLog().warning << "Inbound pair frame dropped: stream not bound yet session=" << session_id
                            << " drops=" << n;
+    }
+    return;
+  }
+  if (data) {
+    if (gate.data) {
+      (void)gate.data->OnFrame(LiveDataVia::Pair, remote_stream, mesh::DataChannelNumberOf(channel), info.instance,
+                               info.seq, payload, wait_clock.NowMs());
     }
     return;
   }

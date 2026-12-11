@@ -18,13 +18,15 @@ pp_comms_apply_warnings(pp_live_types)
 # (LiveControlCodec), which transport/ runs; the media seat (LiveMediaClaim), mobility and the path policy
 # (LiveMobility, LivePathPolicy, LivePathMobility), adaptation (LiveAdaptation), the direct and hop planners' decisions
 # (LiveSessionPath: the session's path; LivePairPathLogic, LivePlannerSelectLogic, LiveTxOnlyEscalation,
-# SeedParkOutcome), the hop's epoch key ring (LiveKeyRing), the session's roles (LiveRole), and the participants'
-# liveness clocks and a frame's freshness (ParticipantLiveness, V067; the windows stay the product's).
+# SeedParkOutcome), the hop's epoch key ring (LiveKeyRing), the session's roles (LiveRole), the participants'
+# liveness clocks and a frame's freshness (ParticipantLiveness, V067; the windows stay the product's), and the data
+# track's numbering, resends and gaps (LiveDataTrack, traffic-classes TC009).
 pp_comms_add_library(pp_live
   SOURCES
     LiveAdaptation.cpp
     LiveBundleLogic.cpp
     LiveControlCodec.cpp
+    LiveDataTrack.cpp
     LiveErrorCode.cpp
     LiveKeyRing.cpp
     LiveMediaClaim.cpp
@@ -71,7 +73,8 @@ pp_add_test_subdirectory(transport/tests)
 # The session (LiveSession: the engine's start and stop, its one key ring, its participants — LiveParticipant, each
 # with its stream id and V067 clock — and their liveness watch, its events' outbox) and its handle on the media engine
 # (LiveEngineHandle), over media's session port (IMediaSessionEngine), never the GUI-only engine; a relay seat's data
-# plane (LiveFrameChannel) on published views (LivePathView) and closable send ports (LiveSendPort); its seat on a media
+# plane (LiveFrameChannel) on published views (LivePathView) and closable send ports (LiveSendPort); the data track as
+# its paths share it (LiveDataPlane, traffic-classes TC009); its seat on a media
 # relay (LiveRelaySeat); its two paths (LS003 3): the pair path (LivePairPath: the connect sequence, its Diag lines in
 # LiveConnectDiag, the receive side, the recovery) and the relay path (LiveRelayPath: the seat taken and
 # kept, its streams, the liveness step, the recovery); the policy and signals ports (ILivePolicy, ILiveSignals); this
@@ -79,6 +82,7 @@ pp_add_test_subdirectory(transport/tests)
 pp_comms_add_library(pp_live_hub
   SOURCES
     hub/LiveConnectDiag.cpp
+    hub/LiveDataPlane.cpp
     hub/LiveDevice.cpp
     hub/LiveDoorway.cpp
     hub/LiveEngineHandle.cpp

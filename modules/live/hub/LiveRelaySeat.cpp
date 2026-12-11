@@ -57,10 +57,14 @@ void LiveRelaySeat::StartReading() {
   Relay()->StartClientFrameReader();
 }
 
-void LiveRelaySeat::Subscribe(const uint32_t stream_id, const uint16_t video_channel) {
+void LiveRelaySeat::Subscribe(const uint32_t stream_id, const uint16_t video_channel,
+                              const std::vector<uint8_t>& data_channels) {
   mesh::IMediaRelayClient* relay = Relay();
   (void)relay->Subscribe(stream_id, mesh::kMediaChannelAudio);
   (void)relay->Subscribe(stream_id, video_channel);
+  for (const uint8_t channel : data_channels) {
+    (void)relay->Subscribe(stream_id, mesh::DataChannel(channel));
+  }
 }
 
 void LiveRelaySeat::Detach() {

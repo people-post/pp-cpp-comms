@@ -61,6 +61,7 @@ LiveRelayPath& LiveSession::OpenRelayPath(LiveRelayPathSpec spec) {
   CloseRelayPath();
   frame_channel_ = std::make_shared<LiveFrameChannel>(session_id_, std::move(spec.frame_context), engine_handle_,
                                                       std::move(spec.send), *spec.clock);
+  frame_channel_->SetDataPlane(data_);
   relay_seat_ = std::make_unique<LiveRelaySeat>(std::move(spec.seat_ports));
   relay_path_ = std::make_unique<LiveRelayPath>(session_id_, *frame_channel_, *relay_seat_, *engine_handle_, keys_,
                                                 static_cast<ILiveParticipantsOwner&>(*this), liveness_, *spec.signals,
@@ -190,6 +191,57 @@ LivePathStep LiveSession::StepPath(const LivePathEvent event, const LivePathFact
     path_ = step.next;
   }
   return step;
+}
+
+void LiveSession::EnableDataChannel(const uint8_t channel) {
+  data_->Enable(channel);
+}
+
+bool LiveSession::DataOnRelay() const {
+  return frame_channel_ && frame_channel_->HasLiveKeys() && path_.On(LivePathKind::RelaySeat) && path_.Runs();
+}
+
+Roe<void> LiveSession::SendData(const uint8_t channel, const uint16_t lifetime_ms,
+                                const std::span<const uint8_t> message) {
+  PP_ASSERT_ON_OWNER(kMediaSessionsOwner);
+  if (DataOnRelay()) {
+    return frame_channel_->SendData(channel, lifetime_ms, message);
+  }
+  if (pair_path_) {
+    return pair_path_->Transport().SendData(channel, lifetime_ms, std::vector<uint8_t>(message.begin(), message.end()));
+  }
+  return Error("live data: no path carries the session " + session_id_);
+}
+
+std::optional<int64_t> LiveSession::DataDueMs() const {
+  std::optional<int64_t> due = data_->NextDueMs();
+  const auto earlier = [&due](const std::optional<int64_t> at) {
+    if (at && (!due || *at < *due)) {
+      due = at;
+    }
+  };
+  if (frame_channel_) {
+    earlier(frame_channel_->DataDueMs());
+  }
+  if (pair_path_) {
+    earlier(pair_path_->Transport().DataDueMs());
+  }
+  return due;
+}
+
+void LiveSession::StepData(const int64_t now_ms) {
+  PP_ASSERT_ON_OWNER(kMediaSessionsOwner);
+  LiveDataPlane::Asks asks = data_->Tick(now_ms);
+  if (frame_channel_) {
+    frame_channel_->StepData(now_ms, asks.relay);
+  }
+  if (pair_path_) {
+    ILiveTransport& pair = pair_path_->Transport();
+    for (const auto& ask : asks.pair) {
+      (void)pair.AskData(ask.channel, ask.seqs);
+    }
+    pair.StepData();
+  }
 }
 
 } // namespace pp::live

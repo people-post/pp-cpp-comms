@@ -43,6 +43,7 @@ CallDirectPath::CallDirectPath(std::string call_id, CallDirectPathQueries& host,
       reach_(std::move(reach)),
       pair_(session.OpenPairPath(LivePairPathSpec{&direct, &reach_})) {
   redirectLogger("CallDirectPath");
+  receive_->data = session.Data(); // the pair's data frames go to the session's data track (TC009), set before traffic
 }
 
 bool CallDirectPath::ForThisCall(const std::string& call_id, const char* what) const {

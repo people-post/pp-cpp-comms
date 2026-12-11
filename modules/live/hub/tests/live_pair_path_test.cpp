@@ -15,6 +15,8 @@
 #include "amp/L1/Clock.h"
 #include "mesh/reach/PeerReachCoordinator.h"
 
+#include "mesh/types/MediaChannel.h"
+
 #include <gtest/gtest.h>
 
 #include <atomic>
@@ -429,6 +431,28 @@ protected:
   OwnerOutbox<LivePairStreamUnbound> unbound_ = CountingOutbox(asks_);
   pp::adp::VirtualClock clock_{10'000};
 };
+
+// The data track (traffic-classes TC009): a pair's data frame goes to the session's data track, never the engine, and
+// it does not mark the peer heard (V067 is audio's and video's) — even with no engine running.
+TEST_F(LivePairReceiveTest, ADataFrameGoesToTheDataTrackNotTheEngineAndMarksNoOneHeard) {
+  auto plane = std::make_shared<LiveDataPlane>();
+  plane->Enable(1);
+  std::vector<LiveDataMessage> got;
+  plane->SetHandlers([&](const LiveDataMessage& m) { got.push_back(m); }, {});
+  gate_.data = plane;
+  LiveFrameInfo info;
+  info.seq = 1;
+  info.instance = 0xCC;
+  const std::vector<uint8_t> message{'h', 'i'};
+  LivePairPath::Receive(gate_, handle_, unbound_, clock_, "session:pair", 7, mesh::DataChannel(1), info,
+                        EncodeLiveDataPayload(400, message));
+  ASSERT_EQ(got.size(), 1u);
+  EXPECT_EQ(got[0].stream_id, 7u);
+  EXPECT_EQ(got[0].channel, 1);
+  EXPECT_EQ(got[0].message, message);
+  EXPECT_TRUE(engine_.Inbound().empty());
+  EXPECT_EQ(gate_.last_frame_ms.load(), 0) << "data marks no one heard";
+}
 
 TEST_F(LivePairReceiveTest, AFrameReachesTheEngineOnlyWhileTheGateAndTheEngineSaySo) {
   Receive(7, 1);

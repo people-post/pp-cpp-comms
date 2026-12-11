@@ -3,6 +3,7 @@
 #include "mesh/live/LivePathLogic.h"
 
 #include "live/LiveControlCodec.h"
+#include "live/LiveDataTrack.h"
 #include "live/LivePairSessionLogic.h"
 #include "mesh/l4/shared/MediaFrame.h"
 #include "mesh/types/MediaChannel.h"
@@ -136,6 +137,9 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
     uint64_t own_instance = mesh::NewMediaSenderInstance();
     /** One per leg, as the media key is (A029 H2): each (channel, seq) once under an instance and epoch. */
     std::shared_ptr<mesh::MediaFrameSendGuard> send_guard = std::make_shared<mesh::MediaFrameSendGuard>();
+    /** The data track's sending end (TC009): its own instance, numbering and kept frames. */
+    std::shared_ptr<LiveDataSender> data_sender = std::make_shared<LiveDataSender>();
+    uint64_t data_instance = mesh::NewMediaSenderInstance();
 
     /** The set that carries the call now: the live one, else this end's, else the peer's. */
     std::shared_ptr<mesh::LivePathSet> Carrier() const { return live ? live : out ? out : in; }
@@ -885,8 +889,29 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
       case LiveControlType::Bye:
         HandleBye(session_id, tag);
         return;
+      case LiveControlType::Repair:
+        HandleRepair(session_id, tag, *parsed);
+        return;
       default:
         return; // a hello on a set the call holds already, or a type this end does not know
+    }
+  }
+
+  /** The peer asks for our data frames again (TC009): those the leg still keeps go as they were sealed. */
+  void HandleRepair(const std::string& session_id, const SetTag& tag, const LiveControl& repair) {
+    std::shared_ptr<mesh::LivePathSet> set;
+    std::shared_ptr<LiveDataSender> sender;
+    {
+      CallbackLock lock(*this);
+      Call* call = Find(session_id);
+      if (!call || call->phase != LiveBundlePhase::MediaReady || !Holds(call->live, tag.id)) {
+        return;
+      }
+      set = call->live;
+      sender = call->data_sender;
+    }
+    for (auto& frame : sender->Resend(repair.data_channel, repair.seqs, clock.NowMs())) {
+      (void)set->Send(std::move(frame));
     }
   }
 
@@ -1470,6 +1495,89 @@ Roe<void> LivePairLegs::SendMedia(const LiveLinkId id, const uint8_t channel, co
 Roe<void> LivePairLegs::SendAudio(const LiveLinkId id, const std::vector<uint8_t>& opus_payload, const uint32_t seq,
                                   const uint8_t mark) {
   return SendMedia(id, mesh::kMediaChannelAudio, opus_payload, seq, mark);
+}
+
+Roe<void> LivePairLegs::SendData(const LiveLinkId id, const uint8_t channel, const uint16_t lifetime_ms,
+                                 const std::vector<uint8_t>& message) {
+  if (message.size() > kLiveDataMaxMessageBytes || lifetime_ms < kLiveDataMinLifetimeMs ||
+      lifetime_ms > kLiveDataMaxLifetimeMs || channel > mesh::kMaxDataChannel) {
+    return Error("amp call-media: a message over 4 KiB, a lifetime out of 1-60000 ms, or no such data channel");
+  }
+  std::shared_ptr<mesh::LivePathSet> set;
+  LivePairConnectParams params;
+  std::shared_ptr<mesh::MediaFrameSendGuard> guard;
+  std::shared_ptr<LiveDataSender> sender;
+  mesh::MediaDataFrame frame;
+  {
+    std::lock_guard lock(impl_->mu);
+    const Impl::Call* call = impl_->FindByLeg(id);
+    if (!call || call->phase != LiveBundlePhase::MediaReady || !call->live) {
+      return Error("amp call-media: not in media ready");
+    }
+    set = call->live;
+    params = call->params;
+    guard = call->send_guard;
+    sender = call->data_sender;
+    frame.instance = call->data_instance;
+    frame.channel_id = mesh::DataChannel(channel);
+    // Numbered and admitted under the lock: the guard takes each channel's seqs in order.
+    frame.seq = sender->NextSeq(channel);
+    if (!guard->Admit(frame.instance, params.media_epoch, static_cast<uint8_t>(frame.channel_id), frame.seq)) {
+      return Error("amp call-media: a data seq did not move forward");
+    }
+  }
+  const int64_t now = impl_->clock.NowMs();
+  frame.channel_type = mesh::MediaChannelTypeFor(frame.channel_id);
+  frame.capture_ts = static_cast<uint32_t>(now);
+  if (auto sealed = mesh::SealMediaFrame(params.media_key, params.frame_context, params.media_epoch, frame,
+                                         EncodeLiveDataPayload(lifetime_ms, message));
+      !sealed) {
+    return sealed.error();
+  }
+  std::vector<uint8_t> bytes = mesh::EncodeMediaDataFrame(frame);
+  sender->Keep(channel, frame.seq, lifetime_ms, bytes, now);
+  if (auto sent = set->Send(std::move(bytes)); !sent) {
+    return Error(::pp::detail::AppendFrom("amp call-media: send data", mesh::LivePathErrName(sent.error().GetCode()),
+                                          sent.error().message)); // kept: the peer may still ask for it
+  }
+  return Roe<void>();
+}
+
+Roe<void> LivePairLegs::AskData(const LiveLinkId id, const uint8_t channel, const std::vector<uint32_t>& seqs) {
+  std::shared_ptr<mesh::LivePathSet> set;
+  {
+    std::lock_guard lock(impl_->mu);
+    const Impl::Call* call = impl_->FindByLeg(id);
+    if (!call || call->phase != LiveBundlePhase::MediaReady || !call->live) {
+      return Error("amp call-media: not in media ready");
+    }
+    set = call->live;
+  }
+  set->SendControl(Utf8Body(EncodeLiveRepair(channel, seqs)));
+  return Roe<void>();
+}
+
+void LivePairLegs::StepData(const LiveLinkId id) {
+  std::shared_ptr<mesh::LivePathSet> set;
+  std::shared_ptr<LiveDataSender> sender;
+  {
+    std::lock_guard lock(impl_->mu);
+    const Impl::Call* call = impl_->FindByLeg(id);
+    if (!call || call->phase != LiveBundlePhase::MediaReady || !call->live) {
+      return;
+    }
+    set = call->live;
+    sender = call->data_sender;
+  }
+  for (auto& frame : sender->TailResends(impl_->clock.NowMs())) {
+    (void)set->Send(std::move(frame));
+  }
+}
+
+std::optional<int64_t> LivePairLegs::DataDueMs(const LiveLinkId id) const {
+  std::lock_guard lock(impl_->mu);
+  const Impl::Call* call = impl_->FindByLeg(id);
+  return call && call->data_sender ? call->data_sender->NextDueMs() : std::nullopt;
 }
 
 mesh::LivePaths* LivePairLegs::PathsForTest() const {
