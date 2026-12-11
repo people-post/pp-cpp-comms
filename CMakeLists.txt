@@ -29,7 +29,7 @@ if(WIN32)
   # unless the root declares generic ASM. Generic ASM must not claim `.asm` (the extension map is last-wins: it would
   # take BoringSSL's NASM sources), and has no MSVC mapping: a cl-compatible stub, and empty runtime-library options.
   set(CMAKE_ASM_SOURCE_FILE_EXTENSIONS "s;S")
-  project(pp-cpp-comms VERSION 0.14.0 LANGUAGES CXX C ASM_MASM ASM ASM_NASM)
+  project(pp-cpp-comms VERSION 0.15.0 LANGUAGES CXX C ASM_MASM ASM ASM_NASM)
   if(NOT CMAKE_ASM_COMPILE_OBJECT)
     set(CMAKE_ASM_COMPILE_OBJECT "<CMAKE_C_COMPILER> <DEFINES> <INCLUDES> <FLAGS> /c /Fo<OBJECT> <SOURCE>")
   endif()
@@ -38,9 +38,9 @@ if(WIN32)
   endforeach()
   unset(_rt)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "iOS" OR (CMAKE_HOST_APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "Android"))
-  project(pp-cpp-comms VERSION 0.14.0 LANGUAGES CXX C OBJCXX) # media's devices and voice are Objective-C++ on Apple
+  project(pp-cpp-comms VERSION 0.15.0 LANGUAGES CXX C OBJCXX) # media's devices and voice are Objective-C++ on Apple
 else()
-  project(pp-cpp-comms VERSION 0.14.0 LANGUAGES CXX C)
+  project(pp-cpp-comms VERSION 0.15.0 LANGUAGES CXX C)
 endif()
 
 if(MSVC)

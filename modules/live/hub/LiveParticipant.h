@@ -1,5 +1,7 @@
 #pragma once
 
+#include "common/Error.h"
+#include "core/crypto/CryptoTypes.h"
 #include "live/LiveIds.h"
 #include "live/LiveRole.h"
 #include "live/ParticipantLiveness.h"
@@ -37,6 +39,11 @@ public:
   LiveParticipantState State() const { return in_session_ ? clock_.state : LiveParticipantState::Left; }
   /** Their V067 clock (stepped by the session's liveness watch). */
   const LiveParticipantClock& Clock() const { return clock_; }
+  /**
+   * The public key they sign their in-band signals with (live-products LP002; ML-DSA-65); empty: none given. Once set
+   * for the id it is never replaced (a rejoin, a second announce: the same key or refused).
+   */
+  const ByteVector& IdentityKey() const { return identity_key_; }
 
 private:
   friend class LiveParticipants;
@@ -47,6 +54,7 @@ private:
   bool in_session_ = true;
   LiveSenderState sender_;
   LiveParticipantClock clock_;
+  ByteVector identity_key_;
 };
 
 /**
@@ -64,6 +72,8 @@ public:
   /** `who` is out of the session: departed while its clock runs, else gone at once. */
   void Remove(const LiveParticipantId& who);
   void SetSenderState(const LiveParticipantId& who, const LiveSenderState& sender);
+  /** `who`'s identity key (LP002); refused for someone not admitted, or when a different key is set already. */
+  Roe<void> SetIdentityKey(const LiveParticipantId& who, ByteVector public_key);
   /** `who`'s stream went: its clock starts over, and a departed one is gone. */
   void Forget(const LiveParticipantId& who);
   /** Every clock starts over (the session's media stopped); the departed are gone. */

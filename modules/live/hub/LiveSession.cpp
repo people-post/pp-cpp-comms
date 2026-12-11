@@ -196,6 +196,9 @@ LivePathStep LiveSession::StepPath(const LivePathEvent event, const LivePathFact
 }
 
 void LiveSession::EnableDataChannel(const uint8_t channel) {
+  if (channel == kLiveSignalChannel) {
+    return; // live's signals' (live-products LP002): never the product's data
+  }
   data_->Enable(channel);
 }
 
@@ -205,6 +208,18 @@ bool LiveSession::DataOnRelay() const {
 
 Roe<void> LiveSession::SendData(const uint8_t channel, const uint16_t lifetime_ms,
                                 const std::span<const uint8_t> message) {
+  if (channel == kLiveSignalChannel) {
+    return Error("live data: channel 15 is live's signals' (a product's channels are 0-14)");
+  }
+  return SendOnChannel(channel, lifetime_ms, message);
+}
+
+Roe<void> LiveSession::SendSignalMessage(const uint16_t lifetime_ms, const std::span<const uint8_t> message) {
+  return SendOnChannel(kLiveSignalChannel, lifetime_ms, message);
+}
+
+Roe<void> LiveSession::SendOnChannel(const uint8_t channel, const uint16_t lifetime_ms,
+                                     const std::span<const uint8_t> message) {
   PP_ASSERT_ON_OWNER(kMediaSessionsOwner);
   Roe<void> sent = Error("live data: no path carries the session " + session_id_);
   if (DataOnRelay()) {
@@ -261,9 +276,18 @@ void LiveSession::BindDataEvents() {
     data_->SetOnDue({});
     return;
   }
-  // Any thread (the paths' I/O for a message): the outbox takes them to the owner.
+  // Any thread (the paths' I/O for a message): the outbox takes them to the owner. Live's own signals' channel is the
+  // session's work, never the product's data.
   data_->SetHandlers(
-      [events = events_](const LiveDataMessage& message) { events.Emit(LiveEvent{live_event::DataMessage{message}}); },
+      [events = events_](const LiveDataMessage& message) {
+        if (message.channel == kLiveSignalChannel) {
+          auto work = std::make_shared<LiveSessionWork>();
+          work->what = LiveSessionWork::SignalMessage{message.stream_id, message.message};
+          events.Emit(LiveEvent{live_event::Work{std::move(work)}});
+          return;
+        }
+        events.Emit(LiveEvent{live_event::DataMessage{message}});
+      },
       [events = events_](const LiveDataLoss& loss) { events.Emit(LiveEvent{live_event::DataLost{loss}}); });
   data_->SetOnDue([events = events_]() { events.Emit(LiveEvent{live_event::DataWake{}}); });
 }
@@ -286,6 +310,125 @@ void LiveSession::ArmDataWake() {
   if (const auto wait = DataDueInMs()) {
     data_wake_ = events_.After(std::chrono::milliseconds(*wait), LiveEvent{live_event::DataWake{}});
   }
+}
+
+// --- Signals inside the session (live-products LP002) ------------------------------------------------------------------
+
+void LiveSession::Remove(const LiveParticipantId& who) {
+  participants_.Remove(who);
+  if (in_band_) {
+    in_band_->Forget(who); // a rejoin is a new admission: its numbers start over
+  }
+}
+
+void LiveSession::StartInBand(LiveInBandSpec spec, std::function<void(Roe<void>)> seated) {
+  PP_ASSERT_ON_OWNER(kMediaSessionsOwner);
+  if (in_band_) {
+    seated(Error("session " + session_id_ + " signals in band already"));
+    return;
+  }
+  if (!spec.clock || !spec.seat_ports || spec.signing_key.empty() || spec.key.empty() || spec.self.empty()) {
+    seated(Error("an in-band session needs its device, its signing key, its key, its seat's ports and a clock"));
+    return;
+  }
+  in_band_ = std::make_unique<LiveInBand>(*this, std::move(spec));
+  const LiveInBandSpec& s = in_band_->Spec();
+  SetSelf(s.self);
+  keys_->Install(s.key_epoch, s.key, s.clock->NowMs());
+  data_->Enable(kLiveSignalChannel);
+  LiveRelayPathSpec relay;
+  relay.frame_context = s.frame_context.empty() ? "live-session|" + session_id_ : s.frame_context;
+  relay.send = s.send;
+  relay.seat_ports = s.seat_ports;
+  relay.signals = in_band_.get();
+  relay.clock = s.clock;
+  LiveRelayPath& path = OpenRelayPath(std::move(relay));
+  path.SetHost(in_band_.get());
+  LiveRelayPathPorts ports;
+  ports.self = [self = s.self]() { return std::optional<LiveParticipantId>(self); };
+  path.SetPorts(std::move(ports));
+  // The seat's and the path's own timers come back as the session's work, through the product's runner (LS006).
+  path.SetOutbox(events_.For<LiveRelayPathEvent>([](LiveRelayPathEvent event) {
+    auto work = std::make_shared<LiveSessionWork>();
+    work->what = std::move(event);
+    return LiveEvent{live_event::Work{std::move(work)}};
+  }));
+  relay_seat_->SetOutbox(events_.For<LiveRelaySeatEvent>([](LiveRelaySeatEvent event) {
+    auto work = std::make_shared<LiveSessionWork>();
+    work->what = std::move(event);
+    return LiveEvent{live_event::Work{std::move(work)}};
+  }));
+  LivePathFacts facts;
+  facts.by = LivePathKind::RelaySeat;
+  (void)StepPath(LivePathEvent::RelayAttach, facts);
+  LiveSeatAttach at;
+  at.target = s.relay;
+  at.epoch = s.key_epoch;
+  at.key = s.key;
+  TakeSeat(std::move(at), std::move(seated));
+}
+
+void LiveSession::OnSignal(const LiveParticipantId& from, const LiveSignal& signal) {
+  PP_ASSERT_ON_OWNER(kMediaSessionsOwner);
+  if (std::holds_alternative<LiveSeatNotice>(signal)) {
+    if (relay_path_) {
+      relay_path_->OnSignal(signal, relay_path_->Seated()); // the stream it announces is subscribed while seated
+    }
+    return;
+  }
+  if (const auto* keyframe = std::get_if<LiveKeyframeWanted>(&signal)) {
+    if (keyframe->stream_id != 0 && keyframe->stream_id == local_stream_id_) {
+      RequestKeyframe();
+    }
+    return;
+  }
+  events_.Emit(LiveEvent{live_event::Signal{from, signal}}); // a seat's trouble, caps: the product's
+}
+
+void LiveSession::Run(LiveSessionWork& work) {
+  PP_ASSERT_ON_OWNER(kMediaSessionsOwner);
+  std::visit(
+      [this](auto& w) {
+        using W = std::decay_t<decltype(w)>;
+        if constexpr (std::is_same_v<W, LiveRelaySeatEvent>) {
+          if (relay_path_) {
+            relay_path_->OnSeatEvent(w);
+          }
+        } else if constexpr (std::is_same_v<W, LiveRelayPathEvent>) {
+          RunRelayPathEvent(w);
+        } else if constexpr (std::is_same_v<W, LiveSessionWork::SignalMessage>) {
+          if (in_band_) {
+            in_band_->OnMessage(w.stream_id, w.message);
+          }
+        } else {
+          static_assert(!sizeof(W), "run every kind of the session's work");
+        }
+      },
+      work.what);
+}
+
+void LiveSession::RunRelayPathEvent(LiveRelayPathEvent& event) {
+  if (!relay_path_) {
+    return;
+  }
+  std::visit(
+      [this](auto& e) {
+        using E = std::decay_t<decltype(e)>;
+        if constexpr (std::is_same_v<E, live_relay_path_event::AttachWaitDue>) {
+          (void)relay_path_->OnAttachWaitDue(e); // an in-band session names its seat: it never waits to be told one
+        } else if constexpr (std::is_same_v<E, live_relay_path_event::RetryDue>) {
+          relay_path_->OnReattachRetry(relay_path_->OnRetryDue(e));
+        } else if constexpr (std::is_same_v<E, live_relay_path_event::AnnounceDue>) {
+          relay_path_->OnAnnounceDue(e, relay_path_->Seated() && engine_handle_->Runs(), local_stream_id_);
+        } else if constexpr (std::is_same_v<E, live_relay_path_event::LivenessDue>) {
+          (void)relay_path_->OnLivenessDue(e, path_.Is(LiveSessionPath::State::Live));
+        } else if constexpr (std::is_same_v<E, live_relay_path_event::Continue>) {
+          relay_path_->OnContinue(e);
+        } else {
+          static_assert(!sizeof(E), "run every LiveRelayPathEvent");
+        }
+      },
+      event);
 }
 
 } // namespace pp::live

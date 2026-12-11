@@ -261,6 +261,30 @@ hello goes to the product whose namespace names its session; a hello for none is
 What a product may include is `interface.txt`'s lists; `docs/BUILD.md` § Live alone builds `live` without calls or
 media's devices. Its tests: `live_host_test`.
 
+A product with no control lane signals inside the session (live-products LP002): `LiveSession::StartInBand` takes
+`LiveInBandSpec` — this device's id and ML-DSA secret key, the relay seat and session key its link names, the device's
+relay ports — and builds **`LiveInBand`** (`hub/LiveInBand.h`): the session's `ILiveSignals` and its relay path's
+host. A signal goes out on data channel 15 (`kLiveSignalChannel`, live's: `SendData` refuses it; a product's channels
+are 0–14) as one message (`LiveSignalCodec`: kind, number, addressee, body, then the ML-DSA-65 signature over
+`live-signal|`, the session id and the message); its number is above the last of its kind from this device and at
+least the wall clock's seconds, so a device that restarts goes on above what the others took. A message in is taken
+only when the participant whose stream carried it was admitted with the identity key that verifies it
+(`SetIdentityKey`: a second, different key for an admitted id is refused), its number is above the last taken from
+them for its kind (starting over on `Remove`), it is for this device or everyone, and its sender may send it (a seat
+notice only for its own stream; a refusal only from the group's owner, which comes with LP004: none before). The
+session acts on a seat notice and a keyframe asked of it; a seat trouble and caps go up as `live_event::Signal`. Its
+seat's timers and the messages that come are the session's own work, handed to the product as `live_event::Work`
+for it to give back to `Run` on the owner (passive, as the paths are). A punch and "gave up reaching" are pair
+signals, not sent in band.
+
+The data track starts a stream where its subscriber first hears it: a member admitted from the link is subscribed
+from the seat's first sync, but the relay forwards only the streams a seat subscribes and does not say who publishes,
+so a member the link did not name is not heard. Joining in band comes with the relay's publisher announcements
+(pp-cpp-mesh 13.5): the session will subscribe each announced stream and repair its signal channel from sequence 1.
+Its tests: `live_signal_codec_test` (the bytes pinned, every kind's largest within the limit, the signature's scope),
+`live_in_band_test` (three members on the simulator's relay: a signal to everyone and to one, a forgery, a replay,
+another session's signature, a notice for another's stream, a second key), and the lab's C11–C13.
+
 **Paths** (`modules/live/`, included as `"live/…"`, namespace `pp::live`; cpp-source-layout CS006): [`types/`](../types/) — the leg's health, wire names, the pair session's vocabulary and the transport port;
 [`live/`](../) — the pure session logic; [`transport/`](../transport/) — the legs on the mesh; [`hub/`](../hub/) — the
 live-session engine; [`testing/`](../testing/) — the simulator and the hub's fakes. Its targets are in

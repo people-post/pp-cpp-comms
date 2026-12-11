@@ -29,7 +29,22 @@ soft-required before a tag.
   | `{"cmd":"snapshot"}` | `{"event":"snapshot",…}` (the mesh: `links`; a serving node: `relay_sessions`, `relay_participants`) |
   | `{"cmd":"quit"}` | exits 0 |
 
-  Flags: `--port N`, `--seed <multiaddr>` (repeatable), `--inbox <dir>`, `--serve`. It prints
+  With `--live` it is a product without calls instead ([live-products](../../docs/projects/live-products/) LP002;
+  `CommsLabLive.cpp`): a data-only `LiveHost` on the device's media relay client and one session that takes the seat
+  its `live` command names and signals inside the session, signed with the device's key. Its commands:
+
+  | In | Out |
+  |---|---|
+  | `{"cmd":"live","session":S,"relay":M,"members":[{"id":A,"identity_key":H},…]}` | `{"event":"live","ok":…}` once the seat on the relay at `M` is taken (the members the link names, each with the key it signs with) |
+  | `{"cmd":"member","id":A,"identity_key":H}` | `{"event":"member","ok":…}` (one more; a second key for an admitted id is refused) |
+  | `{"cmd":"send","text":T}` | `{"event":"send","ok":…}` (data on the product's channel 2) |
+  | `{"cmd":"signal","kind":"caps"\|"trouble","to":[A,…]}` | `{"event":"signal","ok":true}` (in band, to everyone or to `to`) |
+  | `{"cmd":"forge"}` | `{"event":"forge","ok":…}` (a caps signal on this device's stream, signed with another key) |
+  | `{"cmd":"replay"}` | `{"event":"replay","ok":…}` (one signed caps signal sent twice, numbered ten minutes ahead: replay last) |
+  | `{"cmd":"state"}` | `{"event":"state",…}`: `session`, `seated`, `taken`, `refused` (in-band signals), `signals` (`from`, `kind`), `data` (`from`, `text`) |
+
+  Flags: `--port N`, `--seed <multiaddr>` (repeatable), `--inbox <dir>`, `--serve`, `--live`. Its `ready` line carries
+  `identity_key` (hex) in the live mode. It prints
   `{"event":"ready","peer_id":…,"account":…,"listen":[…]}` first; its log (stderr) names each command and teardown step.
 - **The machinery is pp-cpp-amp's** (`tools/lab` there; this build fetches it): `netlab.py` (namespaces, NAT and core
   routers, netem, conntrack, the scenario), `labnode.py` (drives a node), the container, `nightly_issues.py`. Here:
@@ -53,9 +68,13 @@ older build (`C7@v1`, …).
 | C8 | C7's with two serving nodes; the call's owner and its relay die at once | The two left, nothing heard from the owner for the gone window, probe the owner and each other (S5e 6d; 15 s budget), take the owner as gone, and the new owner moves the group to the other relay: both in the call again, hearing each other (about 50 s after the owner died) |
 | C9 | C7's; two of the three leave | The last one stays in the call, waiting for the others (V053); one who left joins again from the group's call button while it lasts: both in the same call, hearing each other |
 | C10 | C7's; both invitees answer at the same moment | All three in the call on the relay: one whose pair the owner's relay take closed while its own count said two waits for the group's relay and takes the one the owner named (LS009 change 1, amended 2026-12-11) |
+| C11 | Three live-mode devices on one LAN; a serving node outside | Each takes the seat; a's data and its signal reach b and c as a's; b's signal for c reaches c alone; nothing refused |
+| C12 | Three live-mode devices, each behind its own symmetric NAT | b's forged signal (its stream, another key) is refused by a and c, and nothing from b is taken |
+| C13 | C11's | c's signal sent twice: a and b take the first and refuse the second |
 
 Versions (`VERSIONS` in `lab.py`): C1 with either device older, C7 with the joiner older or the two others older, C9
-with the rejoiner or the one who stayed older, C10 with an answerer or the owner older.
+with the rejoiner or the one who stayed older, C10 with an answerer or the owner older. C11–C13 have no older runs: no
+released build has the live mode, and calls do not use the signal channel.
 
 ## What it found (2026-12-10, its first runs)
 

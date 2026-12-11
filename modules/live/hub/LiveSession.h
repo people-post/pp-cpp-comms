@@ -7,6 +7,7 @@
 #include "live/hub/LiveEngineHandle.h"
 #include "live/hub/LiveEvents.h"
 #include "live/hub/LiveFrameChannel.h"
+#include "live/hub/LiveInBand.h"
 #include "live/hub/LivePairPath.h"
 #include "live/hub/LiveParticipant.h"
 #include "live/LiveSessionPath.h"
@@ -28,6 +29,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <variant>
 #include <vector>
 #include "live/types/Names.h"
 
@@ -148,7 +150,14 @@ public:
     participants_.SetSenderState(who, sender);
   }
   /** `who` is out of the session, the product says (a leave, the roster, a removal). */
-  void Remove(const LiveParticipantId& who) { participants_.Remove(who); }
+  void Remove(const LiveParticipantId& who);
+  /**
+   * The public key `who` signs in-band signals with (live-products LP002; ML-DSA-65): from the product's link, or the
+   * participant's own first signal. A second, different key for an admitted id is refused (trust on first use).
+   */
+  Roe<void> SetIdentityKey(const LiveParticipantId& who, ByteVector public_key) {
+    return participants_.SetIdentityKey(who, std::move(public_key));
+  }
   const LiveParticipant* Find(const LiveParticipantId& who) const { return participants_.Find(who); }
   /** This device, as the product names it: its own stream is computed once from it (the view's `local_stream_id`). */
   void SetSelf(const LiveParticipantId& self);
@@ -247,6 +256,24 @@ public:
   /** The product's answer to `live_event::DataWake`: the data track's step now, and its next wake armed. Owner. */
   void OnDataWake();
 
+  // --- Signals inside the session (live-products LP002) -------------------------------------------------
+  /**
+   * Start a session that signals inside itself, for a product with no control lane: live's signals travel on the
+   * reserved data channel (`kLiveSignalChannel`, which the product's own data may not use), signed with this device's
+   * key and checked against each participant's identity key; the session takes the seat `spec` names on its key, and
+   * runs that seat itself (its timers come back as `live_event::Work`, which the product hands to `Run`). `seated`
+   * hears how the take went. Once per session; the session's outbox and data clock are set first.
+   */
+  void StartInBand(LiveInBandSpec spec, std::function<void(Roe<void>)> seated);
+  /** The in-band signals (null: the session's product carries its signals itself). */
+  LiveInBand* InBand() { return in_band_.get(); }
+  /** A signal `from` sent, taken: the session acts on its own (a seat notice, a keyframe asked of it), the rest go up. */
+  void OnSignal(const LiveParticipantId& from, const LiveSignal& signal);
+  /** The product's answer to `live_event::Work`: the session's own work, now. Owner. */
+  void Run(LiveSessionWork& work);
+  /** Live's signal message on the reserved channel (`LiveInBand`'s): refused to the product's `SendData`. */
+  Roe<void> SendSignalMessage(uint16_t lifetime_ms, std::span<const uint8_t> message);
+
   // --- Its events ----------------------------------------------------------------------------------
   /** Where the session's events go (the product's handler, on the owner); lent to its paths. */
   void SetOutbox(OwnerOutbox<LiveEvent> outbox);
@@ -285,6 +312,22 @@ private:
   std::unique_ptr<LiveRelaySeat> relay_seat_;
   std::unique_ptr<LiveRelayPath> relay_path_;
   std::unique_ptr<LivePairPath> pair_path_;
+  /** In-band signals and the seat they start on (after the relay path: its host). */
+  std::unique_ptr<LiveInBand> in_band_;
+  /** Send `message` on data channel `channel`, the reserved one included (SendData's and SendSignalMessage's). */
+  Roe<void> SendOnChannel(uint8_t channel, uint16_t lifetime_ms, std::span<const uint8_t> message);
+  /** The in-band seat's relay path event (its timers), on the owner. */
+  void RunRelayPathEvent(LiveRelayPathEvent& event);
+};
+
+/** A session's own work (`live_event::Work`), handed back by the product's runner to `LiveSession::Run`. */
+struct LiveSessionWork {
+  /** A message on the reserved signal channel, from the publisher of `stream_id`. */
+  struct SignalMessage {
+    uint32_t stream_id = 0;
+    std::vector<uint8_t> message;
+  };
+  std::variant<LiveRelaySeatEvent, LiveRelayPathEvent, SignalMessage> what;
 };
 
 } // namespace pp::live

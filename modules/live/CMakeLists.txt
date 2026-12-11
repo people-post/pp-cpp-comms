@@ -38,6 +38,7 @@ pp_comms_add_library(pp_live
     LivePathPolicy.cpp
     LiveRole.cpp
     LiveSignal.cpp
+    LiveSignalCodec.cpp
     MediaKeyWrap.cpp
     ParticipantLiveness.cpp
   PUBLIC_LIBS
@@ -88,6 +89,7 @@ pp_comms_add_library(pp_live_hub
     hub/LiveEngineHandle.cpp
     hub/LiveFrameChannel.cpp
     hub/LiveHost.cpp
+    hub/LiveInBand.cpp
     hub/LiveLivenessStep.cpp
     hub/LiveNoMediaEngine.cpp
     hub/LivePairPath.cpp

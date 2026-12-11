@@ -74,47 +74,59 @@ id, including one admitted before its media.
 
 ## Signals inside the session (P2)
 
-`LiveInBandSignals` is an `ILiveSignals` that sends live's signals on data channel 15, reserved for it (a product's
-own channels are 0–14):
+`LiveInBand` (`hub/LiveInBand.h`; built 2026-12-11) is an `ILiveSignals` that sends live's signals on data channel 15,
+reserved for it (a product's own channels are 0–14; `SendData` refuses 15). A product starts it with
+`LiveSession::StartInBand(LiveInBandSpec, seated)`: this device's id and ML-DSA secret key, the relay seat and session
+key its link names, and the device's relay ports.
 
-- **Codec.** One message per signal: `[kind u8][number u32][to: u8 length, participant id, empty for everyone]
-  [body: u16 length, the signal's fields][signature]`, little-endian, versioned by kind, pinned as LS's byte pins
-  are. The data track seals each message with the session's key (TC009). The message's lifetime is the signal's: 3 s
-  for a seat notice, 15 s for a key copy.
+- **Codec** (`LiveSignalCodec`). One message per signal: `[kind u8][number u32][to: u8 length, participant id, empty
+  for everyone][body: u16 length, the signal's fields][signature]`, little-endian, versioned by kind, pinned as LS's
+  byte pins are. Kinds in band: seat notice 1, seat trouble 2, refusal 3, keyframe wanted 4, caps 5. The data track
+  seals each message with the session's key (TC009). The message's lifetime is the signal's: 3 s for a seat notice
+  or a keyframe wanted, 15 s for the others (and a key copy, P3).
 - **Addressed signals.** The data track has no addressee, so a signal for one participant goes to everyone and names
-  them. A key copy is sealed for its participant alone (§ Keys).
+  them; the others read it and leave it. A key copy is sealed for its participant alone (§ Keys).
 - **Who sent it.** The session's key seals for every member, so any member (a leaver too, until the rotation lands)
   could forge a signal. Calls' control lane authenticates the sending device; in band, every signal carries its
-  sender's signature by its device key (ML-DSA), checked against the identity key the participant was admitted with
-  (§ Keys). One signature serves every reader, where a pairwise MAC would need a copy per member, and signals are
-  rare. A signal only one participant may send (the owner's `LiveRelayMove`, a seat notice, a refusal) is taken only
-  from that participant.
-- **No replay.** The signed bytes are `live-signal|`, the session id, and the message without its signature, so a
-  signature from another session does not verify. Each signal carries its own number: a key copy its epoch, a relay
-  move its version, every other kind a sequence per sender. A reader takes a number only above the last it took from
-  that sender for that kind (an epoch or version as the session already orders them), so an old signal replayed is
-  dropped.
+  sender's signature by its device key (ML-DSA-65), checked against the identity key the participant was admitted
+  with (`LiveSession::SetIdentityKey`; § Keys). The sender is the participant whose stream carried the message. One
+  signature serves every reader, where a pairwise MAC would need a copy per member, and signals are rare. A signal
+  only one participant may send is taken only from them: a seat notice only for its sender's own stream, a refusal
+  and the owner's `LiveRelayMove` only from the group's owner (P4; until then none is taken).
+- **No replay.** The signed bytes are `live-signal|`, the session id, `|`, and the message without its signature, so
+  a signature from another session does not verify. Each signal carries its own number: a key copy its epoch, a
+  relay move its version, every other kind a number per sender and kind, above the last it sent and at least the
+  wall clock's seconds (a device that restarts goes on above what the others took). A reader takes a number only
+  above the last it took from that sender for that kind, so an old signal replayed is dropped; `Remove` starts the
+  count over for a participant who comes back.
 - **It fits.** TC009's message is at most 4096 bytes (`kLiveDataMaxMessageBytes`; the track's lifetime field is
   outside it). An ML-DSA-65 signature is 3309 bytes. The fixed fields are 1 + 4 + 1 + 51 (an account id, the longest
   addressee) + 2 = 59 bytes. That leaves 728 bytes for a signal's body. The largest bodies in band: a relay move
   (version 4, the relay's PeerId about 52, at most 4 multiaddrs of at most 128 bytes each with their lengths, about
-  580), a seat trouble (about 270 with at most 4 reachable peers), a seat notice (about 190), a key copy (epoch 4 and
-  `MediaKeyWrap`'s 96 bytes). A punch is not sent in band (open question 2). Address lists are capped at those
-  numbers, and a body over 728 bytes is refused when sent (a pinned test holds each kind's largest).
+  580), a seat trouble (about 270 with at most 4 reachable peers and its error cut to 64 bytes), a seat notice (about
+  190), a key copy (epoch 4 and `MediaKeyWrap`'s 96 bytes). A punch and "gave up reaching" are not sent in band (open
+  question 2). Address lists are capped at those numbers, and a body over 728 bytes is refused when sent (a pinned
+  test holds each kind's largest).
 - **Identity is trust on first use.** For a product joined by a link, a joiner's first signal asserts its own
   identity key, so whoever holds the link can claim any id: the link is the capability, and a product that needs
   real identities binds them itself (by its own accounts or contacts). The session refuses a second, different key
   for an id it has already admitted, so nobody takes over an admitted participant by announcing again.
 - **Resends.** None: the data track is bounded-reliable and repairs (TC009). A signal not delivered within its
   lifetime is reported as lost, as any data is.
-- **Inbound.** The session's own data events on channel 15 become `LiveSession::OnSignal(from, signal)`. The product
-  never sees them.
-- **No path, no signals.** A session that signals in band starts on the relay seat its product names: the product
-  gives `TakeSeat` the relay it got with the session (a link, say). Moving to a pair (`MayMigrate(RelayToPair)`,
-  punching through the seat's signals) is open question 2.
-
-A session takes either the product's `ILiveSignals` (calls) or `LiveInBandSignals`. They are not mixed in one
-session.
+- **Inbound.** The session's own data events on channel 15 become `LiveSession::OnSignal(from, signal)`; the product
+  never sees the messages. The session acts on its own (a seat notice, a keyframe asked of it), and the rest go up as
+  `live_event::Signal{from, signal}`. The seat's timers and the messages that come are the session's work, handed to
+  the product as `live_event::Work` for it to give back to `LiveSession::Run` on the owner (the session stays passive).
+- **No path, no signals.** A session that signals in band starts on the relay seat its product names: `StartInBand`
+  takes the seat the link carries, as `LiveInBand` is the relay path's host (the session's key, the seat request in
+  its role and rates, its publisher stream). Moving to a pair (`MayMigrate(RelayToPair)`, punching through the seat's
+  signals) is open question 2.
+- **Who is heard.** The relay forwards only the streams a seat subscribes, and a subscriber starts a stream where it
+  first hears it. P2's members are the ones the link names, with their identity keys, subscribed from the seat's first
+  sync. A newcomer the link did not name is not heard: joining in band comes with the relay's publisher
+  announcements (pp-cpp-mesh 13.5, Hongwei 2026-12-11: the relay announces). The session then subscribes each
+  announced stream and repairs its signal channel from sequence 1, so a newcomer's first signal (its identity key)
+  is read whole.
 
 ## Keys by epoch (P3)
 
@@ -201,9 +213,10 @@ compatibility item. Calls never uses it.
 ## A lab scenario without calls
 
 The comms lab ([CL001–CL004](../comms-lab/DECISIONS.md)) gains a lab node that builds a `LiveHost` and a session
-with `LiveInBandSignals` and no calls. Its scenarios: three nodes join one session by its relay and key, exchange data
-on a channel, one leaves (the key rotates when policy says so), and the relay's owner leaves (the next takes over).
-It is the gate for P2–P4 on real sockets, beside calls' C1–C10.
+with `LiveInBand` and no calls (`pp-comms-lab-node --live`, built with P2). P2's scenarios: three nodes take one
+session's seat by its relay and key and exchange data and signals (C11), one forges a signal (C12), one replays one
+(C13). P3 and P4 add: one leaves (the key rotates when policy says so), and the relay's owner leaves (the next takes
+over). It is the gate for P2–P4 on real sockets, beside calls' C1–C10.
 
 ## Status lines that change on acceptance
 
