@@ -2,8 +2,9 @@
 # (all but the harness), pp_mesh_<folder>, pp_mesh_testing (the in-memory Amp harnesses, for tests).
 #
 # At its pin (cmake/PpPins.cmake; PP_CPP_MESH_GIT_TAG), a local checkout (PP_CPP_MESH_SOURCE_DIR) or a sibling
-# (PP_SIBLINGS_DIR). pp-cpp-core added it until v3.0.0; since then the app that needs it does (pp-dude capability-repos
-# CR031 step 7). Loaded by cmake/PpNodeCapabilitiesBuild.cmake after cmake/PpCppAmp.cmake, and after pp-cpp-common,
+# (PP_SIBLINGS_DIR). pp-cpp-core added it until v3.0.0; since then the build that needs it does. This repo's own; when
+# another build adds this one, that build's own module comes first on its module path and is the one loaded. Loaded by
+# cmake/PpCommsMesh.cmake after cmake/PpCppAmp.cmake, and after pp-cpp-common,
 # pp-cpp-crypto and pp-cpp-mesh-types (core's PpCapabilitiesRoot): the mesh takes all four targets from here, so
 # pp_mesh_types is core's (cmake/PpCppMeshTypes.cmake), never a second one.
 include_guard(GLOBAL)

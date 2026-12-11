@@ -3,9 +3,8 @@
 # the modules on the mesh — delivery, live, messaging, calls. pp-cpp-core added both until v3.0.0; since then the build
 # that needs them does. Core's root has added pp-cpp-common, pp-cpp-crypto and pp-cpp-mesh-types by then.
 #
-# cmake/PpCppAmp.cmake and cmake/PpCppMesh.cmake are a serving node's files, byte for byte, so an app whose module path
-# holds this repo's cmake/ and the node's loads the same either way; scripts/check/check_node_cmake_copies.sh keeps
-# them so.
+# cmake/PpCppAmp.cmake and cmake/PpCppMesh.cmake are this repo's own; when another build adds this one, that build's
+# own modules come first on its module path and are the ones loaded.
 include_guard(GLOBAL)
 
 set(_pp_comms_on_the_mesh FALSE)
