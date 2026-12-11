@@ -54,7 +54,7 @@ contacts) stays in the product's lab.
 **Decision:** a scenario marked for versions runs again with one node from this commit and the other from an older
 tag (`--old-node`), each way round. The nightly builds the newest tag that has the lab node and is not this commit.
 The JSON lines are the lab's contract: a command or a field is added, never renamed or removed, so every tag's node
-answers every newer lab. The first tag with the node (v0.12.0) is where this cover starts; compatibility with peers
+answers every newer lab. The first tag with the node (v0.13.0: v0.12.0 went to the data track, merged just before it) is where this cover starts; compatibility with peers
 released before it stays a consumer's lab's (it runs its released app against the new library).
 
 **Why:** a behaviour change checked between versions by hand once is not checked again; the lab does it every night.
