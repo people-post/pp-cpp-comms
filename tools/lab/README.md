@@ -5,9 +5,9 @@ simulator and its golden traces cannot show. Why and how it was decided: [comms-
 (CL001–CL004). Run nightly on `main` (`.github/workflows/lab-nightly.yml`); informational until 2026-12-25, then
 soft-required before a tag.
 
-- **`pp-comms-lab-node`** (`CommsLabNode.cpp`; `-DPP_COMMS_BUILD_LAB=ON`, which needs `-DPP_BUILD_TESTS=ON` for the
-  in-memory stores): the call stack a product runs — `CallStack` and `CallUiBackend` on a `MeshHost` (the mesh's
-  connectivity, the media relay client, the call-media transport, the media engine) — over in-memory stores and with
+- **`pp-comms-lab-node`** (`CommsLabNode.cpp`; `-DPP_COMMS_BUILD_LAB=ON`, which builds the modules' `testing/` kits
+  for the in-memory stores, with or without the tests): the call stack a product runs — `CallStack` and
+  `CallUiBackend` on a `MeshHost` (the mesh's connectivity, the media relay client, the call-media transport, the media engine) — over in-memory stores and with
   no devices: the engine sends silence every 40 ms, as for a mic that gives nothing (V067), so frames flow and are
   counted. Call control goes through a file per message in the peer's inbox folder (`--inbox`, on the lab's shared
   output: a stand-in for a product's delivery); media and its control channel go over the mesh. With `--serve` it is a

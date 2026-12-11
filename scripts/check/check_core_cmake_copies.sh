@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # The CMake modules a root loads before pp-cpp-core is fetched are copies of pp-cpp-core's (cpp-source-layout CS012):
-# PpFetchPin fetches pp-cpp-core, CompilerCache runs before project(), HostCores runs on its own (cmake -P). Each must be
-# byte for byte pp-cpp-core's file at the pinned tag (cmake/PpPins.cmake); fix a copy in pp-cpp-core first.
+# CompilerCache runs before project(), HostCores runs on its own (cmake -P). Each must be byte for byte pp-cpp-core's
+# file at the pinned tag (cmake/PpPins.cmake); fix a copy in pp-cpp-core first. PpFetchPin is pp-cpp-common's
+# (check_common_cmake_copies.sh).
 #
 #   ./scripts/check/check_core_cmake_copies.sh                     # against the pinned tag (fetched)
 #   PP_CPP_CORE_DIR=../pp-cpp-core ./scripts/check/check_core_cmake_copies.sh   # against a checkout's working tree
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-modules=(PpFetchPin CompilerCache HostCores)
+modules=(CompilerCache HostCores)
 
 tmp=""
 if [ -n "${PP_CPP_CORE_DIR:-}" ]; then

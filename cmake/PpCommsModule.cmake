@@ -6,7 +6,16 @@ include(GoogleTest)
 include(PpCoreCapability) # PP_CORE_ROOT, for the tests' private_tmp.sh
 include(PpCoreTesting) # pp_add_test_subdirectory, pp_capability_add_test
 
-option(PP_WARNINGS_AS_ERRORS "Treat compiler warnings as errors for first-party targets" ON)
+# Warnings as errors on this repo's own targets: the shared PP_WARNINGS_AS_ERRORS when the build set one, else on only
+# as the top-level project, so a consumer's newer compiler does not fail on these modules' warnings (pp-specs
+# cpp-source-layout CS014).
+if(DEFINED PP_WARNINGS_AS_ERRORS)
+  set(_pp_comms_werror_default ${PP_WARNINGS_AS_ERRORS})
+else()
+  set(_pp_comms_werror_default ${PROJECT_IS_TOP_LEVEL})
+endif()
+option(PP_COMMS_WARNINGS_AS_ERRORS "Treat compiler warnings as errors for pp-cpp-comms' targets"
+       ${_pp_comms_werror_default})
 
 # Start of a module's CMakeLists.txt: its name (the CTest label `capability:<name>`) and its include root, modules/.
 macro(pp_comms_module name)
@@ -23,12 +32,12 @@ function(pp_comms_apply_warnings target)
   if(MSVC)
     target_compile_definitions(${target} PRIVATE _CRT_SECURE_NO_WARNINGS)
     target_compile_options(${target} PRIVATE /W4 /wd4100 /wd4458)
-    if(PP_WARNINGS_AS_ERRORS)
+    if(PP_COMMS_WARNINGS_AS_ERRORS)
       target_compile_options(${target} PRIVATE /WX)
     endif()
   elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU|AppleClang")
     target_compile_options(${target} PRIVATE -Wall -Wextra -Wno-missing-field-initializers -Wno-unused-parameter)
-    if(PP_WARNINGS_AS_ERRORS)
+    if(PP_COMMS_WARNINGS_AS_ERRORS)
       target_compile_options(${target} PRIVATE -Werror)
     endif()
   endif()
@@ -42,6 +51,15 @@ function(pp_comms_add_library target)
   target_link_libraries(${target} PUBLIC pp_core_base ${ARG_PUBLIC_LIBS})
   if(ARG_PRIVATE_LIBS)
     target_link_libraries(${target} PRIVATE ${ARG_PRIVATE_LIBS})
+  endif()
+  # What its sources need on Windows, on the target rather than the directory (CS018): no windows.h min/max macros
+  # (its headers use std::min), and UTF-8 sources (without /utf-8, MSVC on a non-English Windows reads them in the
+  # local code page: C4819).
+  if(WIN32)
+    target_compile_definitions(${target} PUBLIC NOMINMAX)
+  endif()
+  if(MSVC)
+    target_compile_options(${target} PRIVATE "$<$<COMPILE_LANGUAGE:C,CXX>:/utf-8>")
   endif()
   pp_comms_apply_warnings(${target})
 endfunction()
@@ -60,11 +78,11 @@ function(pp_comms_add_gtest target)
 endfunction()
 
 # A tests/ folder: its *_test.cpp in one executable over the module's library and what it names. Built with this
-# repo's tests on (PP_COMMS_TESTS: on in its own build, off by default in an app's, which still gets the modules'
-# testing/ kits with PP_BUILD_TESTS).
+# repo's tests on (PP_COMMS_BUILD_TESTS: on as the top-level project, off inside another project's build and in an
+# app's, which still gets the modules' testing/ kits with its PP_BUILD_TESTS).
 function(pp_comms_add_folder_tests lib_target test_target)
   cmake_parse_arguments(ARG "" "" "EXTRA_SOURCES;PRIVATE_DEFINITIONS;LINK_LIBS" ${ARGN})
-  if(NOT PP_BUILD_TESTS OR NOT PP_COMMS_TESTS)
+  if(NOT PP_BUILD_TESTS OR NOT PP_COMMS_BUILD_TESTS)
     return()
   endif()
   file(GLOB _test_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*_test.cpp")
