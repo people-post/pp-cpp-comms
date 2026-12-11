@@ -212,6 +212,8 @@ It is the gate for P2–P4 on real sockets, beside calls' C1–C10.
 
 ## Open questions (Hongwei), with the default taken if none
 
+Settled 2026-12-11: Hongwei accepted the design, each question on its default.
+
 1. **The reserved channel.** Default: data channel 15 for live's signals. Or a separate kind of channel for signals
    (a mesh-types change).
 2. **Pairs for in-band sessions.** Default: not in P2. An in-band session stays on its relay seat; moving to a pair

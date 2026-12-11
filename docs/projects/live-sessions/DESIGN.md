@@ -396,6 +396,10 @@ Both open questions of LS008 took their defaults (Hongwei, 2026-12-04):
 
 #### What calls keeps
 
+Amended 2026-12-11 by [live-products](../live-products/) (LP003, LP004): key minting, distribution and rotation, the
+group relay's owner, its takes and probe, the pick of pair or relay, and the pair-to-seat starter go to live as
+live-products' P3 and P4 land; until then the lists below are as built.
+
 - **`CallHopPath`:** who picks (V054) and the rank (V035, V050's planned hop); when a group forms (N ≥ 3, the owner,
   the invitee's accept); guests and refusals (V029, V062); the inbound notice's acceptance (the host's `MayStart`) and
   the commit gate (`Admits`); the key and the seat request; its rows and words; and its reactions to the path's events.
@@ -743,8 +747,9 @@ participant's `stream_id` from the view, not hashed again.
 
 ### What the product and the UI see
 
-- **Calls:** its own `LiveCall` and rows, invites, ring, guests and who may remove them (V062), key minting and
-  rotation (V003 / V068), who picks the hop (V050 / V054); and, in live, `LiveSession`, `LiveParticipant`, the events,
+- **Calls:** its own `LiveCall` and rows, invites, ring, guests and who may remove them (V062), its key rows and how
+  a copy travels (key minting and rotation are live's by LP003), its relay candidates and their ranking (V050 / V054;
+  the group's relay is live's by LP004); and, in live, `LiveSession`, `LiveParticipant`, the events,
   the lent `LiveDevice`, and the two ports it fills (`ILivePolicy`, `ILiveSignals`). Today calls include 42 of live's
   headers; this would be about 8.
 - **The UI:** the product's snapshot with the `LiveSessionView` in it, `IMediaView` for frames and levels, and its
@@ -935,7 +940,7 @@ include about as many of live's headers: its paths still reach live's paths' ste
 - **Classes in all.** These fall only from 81 to about 75. The gain is in what the product and the UI must know, not in the number of classes behind the session.
 
 **What stays product.**
-- **Calls:** invites, ringing, `LiveCall` and its phase, the roster and guests, summaries, billing, minting and distributing keys, who picks the hop and when (V050, V054), its relay ranking, and its words.
+- **Calls:** invites, ringing, `LiveCall` and its phase, the roster and guests, summaries, billing, its key rows and their carrier (minting, distributing and rotating keys are live's by [LP003](../live-products/DECISIONS.md#lp003--keys-by-epoch-are-lives)), its relay candidates and their ranking (V050, V054; the group's relay is live's by [LP004](../live-products/DECISIONS.md#lp004--the-groups-relay-is-lives)), and its words.
 - **Broadcast:** tickets, program keys (stable, no rotation on leave), tips and announce, the ladder, video levels, the viewer's stop after a relay loss, and its words.
 
 ## Wire

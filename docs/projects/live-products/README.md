@@ -1,6 +1,6 @@
 # Live products
 
-**Status:** Proposed (2026-12-11), for Hongwei's review. Today: [CURRENT_STATE.md](CURRENT_STATE.md)  
+**Status:** Accepted (Hongwei, 2026-12-11); the build is the S5e session's (comms changes by default). Today: [CURRENT_STATE.md](CURRENT_STATE.md)  
 **Owner:** Hongwei + agents  
 **Stable refs:** [live-sessions](../live-sessions/), the `live` capability's [docs](../../../modules/live/docs/README.md),
 [CALLS.md](../../architecture/CALLS.md)

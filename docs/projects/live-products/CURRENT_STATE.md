@@ -1,17 +1,14 @@
 # Live products — current state
 
 **Updated:** 2026-12-11  
-**Phase:** design, proposed for Hongwei's review (LP001–LP005).
+**Phase:** accepted (Hongwei, 2026-12-11), LP001–LP005 and the five open questions on their defaults. Next: P1
+(the surface and `LiveHost`), then P2, P3, P4, P5, one PR each ([PHASES.md](PHASES.md)).
 
 Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
 
 ## Now
 
-1. **The design.** Proposed 2026-12-11; revised the same day after the review of the session that built S5e (the
-   media plane's split and the doorway's routing, signed in-band signals, identity keys on `Admit`, resends only to
-   who lacks the epoch, machine 4 with its takes, probe and pick). It amends LS001's settled question 1 (keys) and LS009's machine 4 (the
-   group's relay); their Status lines change when it is accepted (DESIGN § Status lines).
-
-## Waiting on
-
-- Hongwei: LP001–LP005 and DESIGN's five open questions.
+1. **The design.** Proposed and revised 2026-12-11 (the media plane's split and the doorway's routing, signed in-band
+   signals, identity keys on `Admit`, resends only to who lacks the epoch, machine 4 with its takes, probe and pick),
+   accepted the same day. The Status lines of LS001's settled question 1 and LS009's machine 4 say so.
+2. **The build** is the session that built S5e's (Hongwei: comms changes are its by default). P1 first.

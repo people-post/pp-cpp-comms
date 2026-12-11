@@ -1,6 +1,6 @@
 # Live products — decisions
 
-Prefix **LP**. LP001–LP005 proposed 2026-12-11, from Hongwei's direction of the same day: the parts of calls'
+Prefix **LP**. LP001–LP005 proposed and accepted 2026-12-11 (Hongwei, with DESIGN's five open questions on their defaults), from Hongwei's direction of the same day: the parts of calls'
 orchestration that any live product needs move down into `live`, behind an interface a product outside this
 repository can use, and calls moves onto them. The Status lines of the decisions they amend change in the PR that
 accepts them ([DESIGN § Status lines](DESIGN.md#status-lines-that-change-on-acceptance)).
@@ -10,7 +10,7 @@ accepts them ([DESIGN § Status lines](DESIGN.md#status-lines-that-change-on-acc
 ## LP001 — A product outside this repo composes the engine
 
 **Date:** 2026-12-11  
-**Status:** Proposed. Builds on [LS001](../live-sessions/DECISIONS.md#ls001--one-live-session-engine-in-live-by-composition-policy-stays-per-product),
+**Status:** Accepted (Hongwei, 2026-12-11). Builds on [LS001](../live-sessions/DECISIONS.md#ls001--one-live-session-engine-in-live-by-composition-policy-stays-per-product),
 [LS006](../live-sessions/DECISIONS.md#ls006--lives-parts-are-passive-the-products-runners-run-them) and
 [LS007](../live-sessions/DECISIONS.md#ls007--session-and-participants-the-only-things-a-product-and-its-ui-see).
 
@@ -37,7 +37,7 @@ LS007 exists to avoid that).
 ## LP002 — Signals can travel inside the session
 
 **Date:** 2026-12-11  
-**Status:** Proposed. Builds on LS001's ports and TC009's data track.
+**Status:** Accepted (Hongwei, 2026-12-11). Builds on LS001's ports and TC009's data track.
 
 **Context:** A session's signals (a seat notice, a seat trouble, a refusal, a keyframe wanted, caps, and, with
 LP003 and LP004, a key copy and a relay move) reach participants through the product's `ILiveSignals`. Calls has its
@@ -68,7 +68,7 @@ separate wire family on the relay's control channel (a mesh change for what the 
 ## LP003 — Keys by epoch are live's
 
 **Date:** 2026-12-11  
-**Status:** Proposed. **Amends** LS001's settled question 1 ("the products mint and send keys … live holds the
+**Status:** Accepted (Hongwei, 2026-12-11). **Amends** LS001's settled question 1 ("the products mint and send keys … live holds the
 ring and V068's hold"). Keeps [V002/V003](../p2p-av-calls/DECISIONS.md) (the smallest identity rotates on a
 leave) while released apps expect it, then LS009 change 5's one owner rule, and [V068](../p2p-av-calls/DECISIONS.md#v068--a-rotations-minter-seals-with-the-new-key-once-the-others-hold-it)
 (the minter seals with the new key once the others hold it), as rules of live.
@@ -99,7 +99,7 @@ function without state (the resends and the hold are state, and the session alre
 ## LP004 — The group's relay is live's
 
 **Date:** 2026-12-11  
-**Status:** Proposed. **Amends** [LS009](../live-sessions/DECISIONS.md#ls009--one-state-machine-per-real-fact-planners-are-pure-functions-completions-carry-the-owners-epoch)'s
+**Status:** Accepted (Hongwei, 2026-12-11). **Amends** [LS009](../live-sessions/DECISIONS.md#ls009--one-state-machine-per-real-fact-planners-are-pure-functions-completions-carry-the-owners-epoch)'s
 machine 4 ("the group's relay is calls' per group call"). Keeps the owner rule (the earliest joined) and the numbered
 choice. V054's ranking and V050's planned hop stay calls'.
 
@@ -127,7 +127,7 @@ too (it reads contacts and reputation, which live does not know).
 ## LP005 — Calls moves in steps, wire and behaviour unchanged
 
 **Date:** 2026-12-11  
-**Status:** Proposed. As [LS003](../live-sessions/DECISIONS.md#ls003--neutral-names-in-live-wire-names-unchanged)
+**Status:** Accepted (Hongwei, 2026-12-11). As [LS003](../live-sessions/DECISIONS.md#ls003--neutral-names-in-live-wire-names-unchanged)
 (neutral names, the wire unchanged).
 
 **Decision:** Each of P1–P5 is one PR. Calls keeps every `call_*` message and byte, and maps live's new signals to
