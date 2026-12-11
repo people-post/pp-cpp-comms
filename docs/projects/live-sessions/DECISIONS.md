@@ -47,7 +47,9 @@ policies differ); one live runner thread for both products (LS006).
 
 **Settled with it** (Hongwei, 2026-12-01: [DESIGN § Open questions](DESIGN.md#open-questions-hongwei-with-the-default-taken-if-none) 1 and 5 take their
 defaults): the products mint and send keys (calls rotates on leave and sends `call_media_key`, V003 / V068; broadcast
-keeps one key per show in its tickets); live holds the ring and V068's hold. No liveness is added for broadcast:
+keeps one key per show in its tickets); live holds the ring and V068's hold. **Amended 2026-12-11** by
+[LP003](../live-products/DECISIONS.md#lp003--keys-by-epoch-are-lives): live mints and rotates by policy; the products
+store keys and carry the copies. No liveness is added for broadcast:
 a Tree session keeps today's behaviour (a viewer watches its seat), and publisher liveness for viewers is a later
 product change.
 
@@ -430,7 +432,9 @@ two names for "recovering", members sorting many copies of one announcement).
    the stored rows as its persisted image. How the bytes flow is one path machine per `LiveSession`: Idle,
    Connecting, Live, Recovering (with its reason), Stopped; the transport (pair or relay) is its data. Each person is a
    `LiveParticipant` (Admitted, Heard, Quiet, Gone, Left). The group's relay is calls' per group call: its owner and
-   the latest numbered choice. Other facts keep their small machines: the device's media claim, the doorway, the key
+   the latest numbered choice (**amended 2026-12-11** by
+   [LP004](../live-products/DECISIONS.md#lp004--the-groups-relay-is-lives): live's, per session; the candidates and
+   their ranking stay the product's). Other facts keep their small machines: the device's media claim, the doorway, the key
    ring's hold, mobility, the pair bundle's wire protocol.
 2. **Everything else is a pure function, an answer or data.** The planners' tables become the path's step function;
    calls' Status and gates are projections; calls' relay choices are a pure function of the group relay, its facts and

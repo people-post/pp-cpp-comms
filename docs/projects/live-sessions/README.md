@@ -35,7 +35,8 @@ app needs it.
 |----|-----|
 | The engine in `modules/live/hub`, its ports, events and threading rules | Invites, ringing, lifecycle, roster and guests, summaries, billing (calls) |
 | Moving the mechanism of `CallHopPath`, `CallDirectPath` and their parts into it, behaviour unchanged | Tickets, programs, the ladder, tips, video levels, the viewer UI (broadcast) |
-| Broadcast's attach / frames / re-attach on the engine (after the lab confirms) | Any wire change (a neutral `live_*` family is optional and later, S7) |
+| Broadcast's attach / frames / re-attach on the engine (after the lab confirms) |
+| A product outside this repo on the engine ([live-products](../live-products/), accepted 2026-12-11) | Any wire change (a neutral `live_*` family is optional and later, S7) |
 | A deterministic fake-network simulator and byte pins, first | The relay's serving side (pp-cpp-mesh, a serving node) |
 
 ## Documents
