@@ -100,6 +100,14 @@ public:
   /** V062 3: take the guest `identity` out of the group's call `call_id` (the owner and admins; the stack checks). */
   void RemoveFromCall(const std::string& call_id, const std::string& identity, std::function<void(Roe<void>)> on_done);
   void SetLocalAudioMuted(bool muted, std::function<void(Roe<void>)> on_done = {});
+  /**
+   * The call's messages (its data channel, pp-specs traffic-classes TC009): `message` (at most 4 KiB) to the call's
+   * other participants, kept `lifetime_ms` for repair; `on_done` on UI says whether it went out.
+   */
+  void SendCallData(const std::string& call_id, std::vector<uint8_t> message,
+                    uint16_t lifetime_ms = kCallDataDefaultLifetimeMs, std::function<void(Roe<void>)> on_done = {});
+  /** Who hears the calls' messages (and those given up), on UI. */
+  void SetOnCallData(std::function<void(const CallDataEvent&)> callback);
   /** Reads the display rotation here, on UI (L012), and hands it to the owner. */
   void SetLocalVideoEnabled(bool enabled, std::function<void(Roe<void>)> on_done = {});
   /** CallSessionManager::SetLocalOnHold / SetLocalVideoPaused (the rotation read here, as for the camera). */

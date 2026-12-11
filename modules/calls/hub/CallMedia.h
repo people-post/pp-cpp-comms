@@ -78,6 +78,8 @@ struct CallMediaResources {
   const ILivePolicy* policy = nullptr;
   /** Where each call's live session sends its events (the device's queue, back to the call's media); empty: nowhere. */
   std::function<OwnerOutbox<LiveEvent>(const std::string& call_id)> live_events;
+  /** Where each call's messages go (its data channel, TC009), on the owner; empty: dropped. */
+  std::function<void(const CallDataEvent&)> on_data;
 };
 
 /**
@@ -106,6 +108,12 @@ public:
 
   /** Stop the engine (capture threads, send). The seat stays bound — the call may restart. */
   void StopEngine(const char* why);
+
+  /**
+   * Send `message` (at most 4 KiB) on the call's data channel to its other participants, kept `lifetime_ms` for repair:
+   * through the relay seat when it carries the call, else the 1:1 path.
+   */
+  Roe<void> SendData(const std::vector<uint8_t>& message, uint16_t lifetime_ms = kCallDataDefaultLifetimeMs);
 
   /** Start the call on the 1:1 direct path: take the seat, then have the direct driver connect. */
   Roe<void> BeginDirect(const std::string& peer_identity, bool offerer);
@@ -186,6 +194,8 @@ public:
   void StopMedia();
   /** One of the call's live session's events (through its outbox, this object's): the group path acts on it. */
   void HandleLiveEvent(const LiveEvent& event);
+  /** A call message (or one given up) to the device's listener, its sender named by the stream it came on. */
+  void TellData(uint32_t stream_id, uint32_t seq, std::vector<uint8_t> message, bool lost);
   /** A path's own event: run if `serial` is still that path. */
   void HandleDirectEvent(uint64_t serial, DirectPathEvent& event);
   void HandleHopEvent(uint64_t serial, HopPathEvent& event);

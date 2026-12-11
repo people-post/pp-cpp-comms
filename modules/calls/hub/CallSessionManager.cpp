@@ -148,6 +148,11 @@ void CallSessionManager::ClickLeave(const std::string& call_id_arg) {
   device_.NotifyCallStateChanged();
 }
 
+Roe<void> CallSessionManager::SendCallData(const std::string& call_id, const std::vector<uint8_t>& message,
+                                           const uint16_t lifetime_ms) {
+  return device_.SendCallData(call_id, message, lifetime_ms);
+}
+
 Roe<void> CallSessionManager::SetLocalAudioMuted(bool muted) {
   auto local = control_.LocalAccountIdentity();
   if (!local) {

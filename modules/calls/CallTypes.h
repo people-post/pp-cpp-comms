@@ -13,6 +13,24 @@
 namespace pp::calls {
 
 inline constexpr const char* kCallIdPrefix = "call:";
+/**
+ * The call's data channel (pp-specs traffic-classes TC009): small messages among a call's participants — chat or
+ * reactions in the call, say — each kept for a lifetime and asked for again when lost, handed over as they come.
+ */
+inline constexpr uint8_t kCallDataChannel = 0;
+/** How long a call message is kept for repair when the caller names none. */
+inline constexpr uint16_t kCallDataDefaultLifetimeMs = 3000;
+
+/** A call message that came (or, `lost`, one given up: its lifetime passed while missing). */
+struct CallDataEvent {
+  std::string call_id;
+  /** Its sender's identity (empty when the session does not know the stream any more). */
+  std::string from_identity;
+  uint32_t seq = 0;
+  std::vector<uint8_t> message;
+  bool lost = false;
+};
+
 /** Engineering floor until SFU load proves out (V007). */
 inline constexpr size_t kCallEngineeringMaxJoined = 8;
 /** Soft protocol max (V007). */

@@ -102,6 +102,10 @@ public:
   void SetOnRingChangedMesh(RingChangedFn callback);
   /** Runs after anything that can change what the device shows (phase, Status, the shown call). */
   void SetOnCallStateChanged(std::function<void()> fn) { on_call_state_changed_ = std::move(fn); }
+  /** Who hears the calls' messages (their data channel, TC009), on the owner; null: nobody. */
+  void SetOnCallData(std::function<void(const CallDataEvent&)> fn) { on_call_data_ = std::move(fn); }
+  /** Send a message on `call_id`'s data channel to its other participants (kept `lifetime_ms` for repair). */
+  Roe<void> SendCallData(const std::string& call_id, const std::vector<uint8_t>& message, uint16_t lifetime_ms);
   /** What calls asks of this node's mesh and tells it (the stack's, once at build). */
   void SetMeshGlue(CallMeshGlue glue) { mesh_ = std::move(glue); }
   /** The glue, for a harness that adjusts one of it after the build. */
@@ -316,6 +320,7 @@ private:
   std::string last_error_;
   std::string last_error_key_;
   std::function<void()> on_call_state_changed_;
+  std::function<void(const CallDataEvent&)> on_call_data_;
   OwnerOutbox<SessionEvent> outbox_;
   /** What each call's 1:1 path is built from (device level, V056); empty: none attached. */
   CallDirectPathDeps direct_deps_;

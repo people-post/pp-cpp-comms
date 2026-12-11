@@ -157,9 +157,10 @@ public:
   Roe<void> SendData(LiveLinkId id, uint8_t channel, uint16_t lifetime_ms, const std::vector<uint8_t>& message);
   /** Ask the peer for its frames of data channel `channel` again (a `repair`). */
   Roe<void> AskData(LiveLinkId id, uint8_t channel, const std::vector<uint32_t>& seqs);
-  /** The leg's last data frames sent once more when nothing followed them (the owner's step, at DataDueMs). */
+  /** The leg's last data frames sent once more when nothing followed them (the owner's step, when DataDueInMs says). */
   void StepData(LiveLinkId id);
-  std::optional<int64_t> DataDueMs(LiveLinkId id) const;
+  /** How long until StepData has something to do (the legs' clock); nullopt: nothing waits. */
+  std::optional<int64_t> DataDueInMs(LiveLinkId id) const;
 
   /** The live paths under the legs, for their test seams (null after Stop). */
   mesh::LivePaths* PathsForTest() const;

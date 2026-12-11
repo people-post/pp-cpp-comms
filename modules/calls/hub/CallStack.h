@@ -166,6 +166,8 @@ public:
   void SetInboundCallAudience(mesh::InboundAudience audience);
   /** CallSessionManager::SetOnInviteBlocked, kept here so a rebuilt session manager has it too. */
   void SetOnInviteBlocked(std::function<void(const BlockedCallInvite&)> callback);
+  /** CallDevice::SetOnCallData, kept here so a rebuilt device has it too. */
+  void SetOnCallData(std::function<void(const CallDataEvent&)> callback);
   /**
    * Developer builds only (any thread, before or after BuildSessions): CallReads::SetDevFailActiveRead for the reads
    * built from now on (debug.pp.fail_call_read).
@@ -293,6 +295,7 @@ private:
   std::atomic<mesh::InboundAudience> inbound_call_audience_{mesh::InboundAudience::Everyone};
   /** The GUI's listener for dropped invites (owner thread). */
   std::function<void(const BlockedCallInvite&)> on_invite_blocked_;
+  std::function<void(const CallDataEvent&)> on_call_data_;
   /** Set by the app (UI thread), read when the reads are built (owner). */
   std::mutex dev_fail_call_read_mu_;
   std::function<bool()> dev_fail_call_read_;

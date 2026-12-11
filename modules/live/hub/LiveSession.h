@@ -231,10 +231,21 @@ public:
    * when it carries the session, else the pair. Owner.
    */
   Roe<void> SendData(uint8_t channel, uint16_t lifetime_ms, std::span<const uint8_t> message);
-  /** When StepData next has something to do (an ask, a loss, a last frame to send again); nullopt: nothing. */
-  std::optional<int64_t> DataDueMs() const;
-  /** The data track's step at `now_ms` (the paths' clock): its asks go out, its losses to the application. Owner. */
-  void StepData(int64_t now_ms);
+  /**
+   * How long until StepData has something to do (an ask, a loss, a last frame to send again); nullopt: nothing. Each
+   * part counts on its own clock (the relay's and the pair's may differ), so this is a wait, never a time.
+   */
+  std::optional<int64_t> DataDueInMs() const;
+  /** The data track's step now: its asks go out, its losses to the application, last frames once more. Owner. */
+  void StepData();
+  /**
+   * The clock the data track's wake counts on (the paths' clock; lent, it outlives the session). With it, the session
+   * tells the product what the data track finds (`live_event::DataMessage`, `DataLost`) and arms its own wake through
+   * the outbox (`live_event::DataWake`, answered with OnDataWake). Owner.
+   */
+  void SetDataClock(const pp::adp::Clock* clock);
+  /** The product's answer to `live_event::DataWake`: the data track's step now, and its next wake armed. Owner. */
+  void OnDataWake();
 
   // --- Its events ----------------------------------------------------------------------------------
   /** Where the session's events go (the product's handler, on the owner); lent to its paths. */
@@ -261,6 +272,12 @@ private:
   OwnerOutbox<LiveEvent> events_;
   LiveMediaClaim* claim_ = nullptr;
   const std::shared_ptr<LiveDataPlane> data_ = std::make_shared<LiveDataPlane>();
+  const pp::adp::Clock* data_clock_ = nullptr;
+  OwnerExecutor::TimerId data_wake_ = 0;
+  /** Arm the data track's wake at its next due time (none: disarmed). */
+  void ArmDataWake();
+  /** The plane's handlers: what it finds goes up as the session's events. */
+  void BindDataEvents();
   /** The seat carries the session's data now (else the pair). */
   bool DataOnRelay() const;
   // Its paths, in the order they go: the relay path before its seat, the seat before its channel.

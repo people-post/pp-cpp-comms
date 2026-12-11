@@ -644,7 +644,11 @@ on every request; proposed 2026-12-10) touches this design in three places, none
   `SendData`, `StepData` at `DataDueMs`) shared by both paths through `LiveDataPlane`. The relay path's frame channel
   and the pair's legs seal, number and keep their own sender's frames (`LiveDataSender`) and send one again when asked
   (the relay's `repair` op, the pair control's `repair`); data frames go to the plane, never to the engine, and mark no
-  one heard (V067 stays audio's and video's), and nothing of the data track steps the path machine.
+  one heard (V067 stays audio's and video's), and nothing of the data track steps the path machine. What it finds goes up as
+  the session's events (`live_event::DataMessage`, `DataLost`); it arms its own wake through the outbox
+  (`live_event::DataWake`, answered with `OnDataWake`), each part counting on its own clock (`DataDueInMs`). Calls'
+  first use (2026-12-10): each call's data channel 0 — `CallUiBackend::SendCallData`, `SetOnCallData` (the sender by
+  identity; a message given up says so).
 - **Recovering (`LinkLost`) stays the transport's signal.** The path set's heartbeats decide that a link is lost; a
   congestion controller's estimate budgets the path and never judges it. Per-stream ordering (its TC004) makes the
   signal trustworthy: today a lost file fragment can hold heartbeats back long enough to look like a lost link.

@@ -297,9 +297,9 @@ void LivePathsTransport::StepData() {
   }
 }
 
-std::optional<int64_t> LivePathsTransport::DataDueMs() const {
+std::optional<int64_t> LivePathsTransport::DataDueInMs() const {
   const LiveLinkId id = ActiveLinkId();
-  return id ? legs_.DataDueMs(id) : std::nullopt;
+  return id ? legs_.DataDueInMs(id) : std::nullopt;
 }
 
 } // namespace pp::live

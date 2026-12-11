@@ -71,7 +71,7 @@ public:
   Roe<void> SendData(uint8_t channel, uint16_t lifetime_ms, const std::vector<uint8_t>& message) override;
   Roe<void> AskData(uint8_t channel, const std::vector<uint32_t>& seqs) override;
   void StepData() override;
-  std::optional<int64_t> DataDueMs() const override;
+  std::optional<int64_t> DataDueInMs() const override;
 
   LivePairLegs& Legs() { return legs_; }
 

@@ -152,5 +152,34 @@ TEST_F(CallMediaTest, GroupIsOneWayAndNoGroupPathMeansDirect) {
   EXPECT_FALSE(call.ExpectsHop());
 }
 
+// The call's data channel (traffic-classes TC009): what its session's data track finds reaches the device's listener,
+// its sender named by the stream it came on (an unknown stream: no name); its wake is the session's own.
+TEST_F(CallMediaTest, ACallMessageReachesTheListenerWithItsSendersIdentity) {
+  std::vector<CallDataEvent> heard;
+  no_seat_.on_data = [&heard](const CallDataEvent& data) { heard.push_back(data); };
+  CallMedia media("call:data", no_seat_);
+  CallMediaPeople people;
+  people.self = "account:me";
+  people.others.push_back({"account:peer", {}});
+  media.SetParticipants(people);
+  const uint32_t peer_stream = media.SessionView().StreamIdOf("account:peer");
+  ASSERT_NE(peer_stream, 0u);
+
+  media.HandleLiveEvent(
+      LiveEvent{live_event::DataMessage{LiveDataMessage{peer_stream, kCallDataChannel, 4, {'o', 'k'}}}});
+  media.HandleLiveEvent(LiveEvent{live_event::DataLost{LiveDataLoss{peer_stream, kCallDataChannel, 3}}});
+  media.HandleLiveEvent(LiveEvent{live_event::DataMessage{LiveDataMessage{12345, kCallDataChannel, 1, {'?'}}}});
+  ASSERT_EQ(heard.size(), 3u);
+  EXPECT_EQ(heard[0].call_id, "call:data");
+  EXPECT_EQ(heard[0].from_identity, "account:peer");
+  EXPECT_EQ(heard[0].seq, 4u);
+  EXPECT_EQ(heard[0].message, (std::vector<uint8_t>{'o', 'k'}));
+  EXPECT_FALSE(heard[0].lost);
+  EXPECT_TRUE(heard[1].lost);
+  EXPECT_EQ(heard[1].seq, 3u);
+  EXPECT_EQ(heard[2].from_identity, "") << "a stream the session does not know names no one";
+  EXPECT_FALSE(media.SendData({'x'})) << "no path carries the call yet";
+}
+
 } // namespace
 } // namespace pp::calls

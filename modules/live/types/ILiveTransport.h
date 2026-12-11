@@ -228,9 +228,10 @@ public:
     (void)seqs;
     return Error("no data track on this transport");
   }
-  /** Send the last data frames once more when nothing followed them (at DataDueMs). */
+  /** Send the last data frames once more when nothing followed them (when DataDueInMs says). */
   virtual void StepData() {}
-  virtual std::optional<int64_t> DataDueMs() const { return std::nullopt; }
+  /** How long until StepData has something to do, on the transport's own clock; nullopt: nothing waits. */
+  virtual std::optional<int64_t> DataDueInMs() const { return std::nullopt; }
 };
 
 } // namespace pp::live

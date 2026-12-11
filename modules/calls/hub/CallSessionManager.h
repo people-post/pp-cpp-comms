@@ -52,6 +52,8 @@ public:
   /** Detach SFU + stop capture. Call before LeaveCall worker / app quit. */
   void StopCallMedia(const std::string& call_id);
   Roe<void> SetLocalAudioMuted(bool muted);
+  /** Send `message` on `call_id`'s data channel (CallDevice::SendCallData). */
+  Roe<void> SendCallData(const std::string& call_id, const std::vector<uint8_t>& message, uint16_t lifetime_ms);
   /** `display_rotation_degrees` read on UI by the caller (L012). */
   Roe<void> SetLocalVideoEnabled(bool enabled, int display_rotation_degrees);
   /**
