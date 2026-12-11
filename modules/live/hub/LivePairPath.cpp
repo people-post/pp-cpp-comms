@@ -397,6 +397,7 @@ void LivePairPath::Receive(ReceiveGate& gate, LiveEngineHandle& engine,
   pkt.instance = info.instance;
   pkt.capture_ts = info.capture_ts;
   pkt.payload = payload;
+  gate.last_frame_ms.store(wait_clock.NowMs(), std::memory_order_release); // the peer is heard (V067 on the pair)
   (void)engine.Deliver(pkt);
 }
 

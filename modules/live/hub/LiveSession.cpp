@@ -129,6 +129,18 @@ void LiveSession::AbortPair() {
   }
 }
 
+void LiveSession::StepPairLiveness(const LiveLivenessInput& in) {
+  const ParticipantLivenessSample sample = SampleParticipants(participants_, in);
+  const ParticipantLivenessStep step = liveness_.Step(sample);
+  participants_.ApplyLivenessStep(step);
+  (void)ReportLivenessStep(step, sample, liveness_.Windows(), session_id_, events_, /*pair=*/true);
+}
+
+void LiveSession::ResetLiveness() {
+  liveness_.Reset();
+  participants_.ResetClocks();
+}
+
 void LiveSession::SetSelf(const LiveParticipantId& self) {
   if (self == self_) {
     return;
@@ -153,7 +165,7 @@ LiveSessionView LiveSession::View() const {
   view.local_stream_id = local_stream_id_;
   for (const LiveParticipant* participant : participants_.InSession()) {
     view.participants.push_back({participant->Id(), participant->Role(), participant->StreamId(),
-                                 participant->SenderState(), participant->Clock().quiet});
+                                 participant->SenderState(), participant->Clock().Quiet()});
   }
   return view;
 }

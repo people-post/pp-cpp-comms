@@ -282,6 +282,8 @@ void CallHopPath::OnMediaStopped(const std::string& call_id) {
   // Invalidate in-flight SoftMigrate / AttachLocalToSfu so they cannot StartDuplex after Leave
   // (Linux quit dogfood: double-free from SDL reopen during teardown).
   StepPath(LivePathEvent::Stop, call_id);
+  ++seat_lost_armed_; // no owner to take as gone after a stop
+  outbox_.Cancel(seat_lost_timer_);
   path_.CancelFlights();
   session_.StopRelayPath(); // the seat, the flights, the streams, the liveness watch, the recovery: live's to let go
   path_.ClearNext();
@@ -1451,6 +1453,10 @@ void CallHopPath::Handle(HopPathEvent& event) {
           RefuseGuest(e);
         } else if constexpr (std::is_same_v<E, hop_path_event::Continue>) {
           steps_.Run(e.id);
+        } else if constexpr (std::is_same_v<E, hop_path_event::SeatLostLong>) {
+          OnSeatLostLong(e);
+        } else if constexpr (std::is_same_v<E, hop_path_event::PeerProbed>) {
+          OnPeerProbed(e);
         } else if constexpr (std::is_same_v<E, HopMigrateEvent>) {
           HandleMigrateEvent(e);
         } else {
@@ -2308,10 +2314,86 @@ void CallHopPath::OnReattaching(const int attempt) {
     // The hop path is down: the call is no longer live (it read Connected while nothing flowed).
     // Recovery() (Reattaching, then HopLost) keeps the Reconnecting line up until a reattach succeeds.
     StepPath(LivePathEvent::SeatLost, call_id_, /*report_keep=*/true);
+    // S5e 6d: the seat lost and every clock paused, nobody would take an owner that died with its relay as gone. Lost
+    // for V067's gone window with no newer word from the owner: the owner is taken as gone (an owner alive re-picks
+    // within seconds, its numbered notice long before this).
+    seat_lost_version_ = group_relay_.version;
+    seat_lost_owner_ = GroupOwnerOf(call_id_);
+    outbox_.Cancel(seat_lost_timer_);
+    seat_lost_timer_ = outbox_.After(std::chrono::milliseconds(session_.Liveness().Windows().gone_ms),
+                                     hop_path_event::SeatLostLong{++seat_lost_armed_});
   }
 }
 
+void CallHopPath::OnSeatLostLong(const hop_path_event::SeatLostLong& due) {
+  if (due.armed != seat_lost_armed_) {
+    return; // a later loss's, or cancelled
+  }
+  seat_lost_timer_ = 0;
+  auto local = host_.local_account_identity();
+  const std::string owner = GroupOwnerOf(call_id_);
+  if (!session_.Path().Recovering(LiveSessionPath::Why::SeatLost) || !local || owner.empty() || owner == *local ||
+      owner != seat_lost_owner_ || group_relay_.version != seat_lost_version_ || !host_.reach_peer) {
+    return; // back on a seat, our own relay to re-pick, or the owner spoke (or changed) since
+  }
+  // Probe before judging: is it the owner, or us? The owner is taken as gone only when its device cannot be reached
+  // while another member's can (our own network down, or only our relay link: nobody is judged).
+  std::string other;
+  if (auto joined = JoinedRemoteIdentities(call_id_, *local); !joined.empty()) {
+    for (const std::string& who : joined) {
+      if (who != owner) {
+        other = who;
+        break;
+      }
+    }
+  }
+  if (other.empty()) {
+    log().info << "the seat is lost long and no other member to tell the owner's absence from ours call_id="
+               << call_id_;
+    return;
+  }
+  log().info << "the seat is lost long: probing the owner and another member owner=" << owner << " other=" << other
+             << " call_id=" << call_id_;
+  probe_owner_.reset();
+  probe_other_.reset();
+  probe_other_id_ = other;
+  for (const std::string& who : {owner, other}) {
+    host_.reach_peer(who, [outbox = outbox_, armed = seat_lost_armed_, who](const bool reached) {
+      outbox.Emit(hop_path_event::PeerProbed{armed, who, reached});
+    });
+  }
+}
+
+void CallHopPath::OnPeerProbed(const hop_path_event::PeerProbed& probed) {
+  if (probed.armed != seat_lost_armed_) {
+    return; // the seat came back (or the call stopped) since
+  }
+  if (probed.identity == seat_lost_owner_) {
+    probe_owner_ = probed.reached;
+  } else if (probed.identity == probe_other_id_) {
+    probe_other_ = probed.reached;
+  }
+  if (!probe_owner_ || !probe_other_) {
+    return;
+  }
+  const bool owner_gone = !*probe_owner_ && *probe_other_;
+  log().info << "probed owner=" << seat_lost_owner_ << " reached=" << (*probe_owner_ ? 1 : 0)
+             << " other=" << probe_other_id_ << " reached=" << (*probe_other_ ? 1 : 0) << " call_id=" << call_id_;
+  if (!owner_gone || !session_.Path().Recovering(LiveSessionPath::Why::SeatLost) ||
+      GroupOwnerOf(call_id_) != seat_lost_owner_ || group_relay_.version != seat_lost_version_) {
+    // Not the owner's absence (or settled meanwhile): look again after another window while the seat stays lost.
+    seat_lost_timer_ = outbox_.After(std::chrono::milliseconds(session_.Liveness().Windows().gone_ms),
+                                     hop_path_event::SeatLostLong{seat_lost_armed_});
+    return;
+  }
+  log().warning << "the owner's device is unreachable and another member's is not: taking the owner as gone owner="
+                << seat_lost_owner_ << " call_id=" << call_id_;
+  reports_.Emit(hop_report::ParticipantLost{call_id_, seat_lost_owner_}); // as V067's gone: the hand-over runs
+}
+
 void CallHopPath::OnReattached() {
+  ++seat_lost_armed_; // the seat is back: the owner is heard again on it
+  outbox_.Cancel(seat_lost_timer_);
   reports_.Emit(hop_report::Activity{call_id_, {}});
   StepPath(LivePathEvent::Seated, call_id_, /*report_keep=*/true);
 }
@@ -2398,8 +2480,6 @@ void CallHopPath::HandleMigrateEvent(HopMigrateEvent& event) {
         using E = std::decay_t<decltype(e)>;
         if constexpr (std::is_same_v<E, hop_migrate_event::ReleaseDirectAfterAttach>) {
           ReleaseDirectSettled(e);
-        } else if constexpr (std::is_same_v<E, hop_migrate_event::ReleaseDirectWhenHopHeard>) {
-          ReleaseDirectWhenHopHeard(e);
         } else if constexpr (std::is_same_v<E, hop_migrate_event::Continue>) {
           steps_.Run(e.id);
         } else {
@@ -2429,37 +2509,14 @@ void CallHopPath::ReleaseDirectSettled(const hop_migrate_event::ReleaseDirectAft
   reports_.Emit(hop_report::Activity{call_id_, {}});
 }
 
-void CallHopPath::ReleaseDirectWhenHopHeard(const hop_migrate_event::ReleaseDirectWhenHopHeard& wait) {
-  const bool still_on_hop = path_.Seated() && engine_->Runs();
-  std::vector<int64_t> heard_ms;
-  if (still_on_hop) {
-    const MediaEngineHealth health = engine_->HealthSnapshot();
-    if (health.packet_mode) {
-      for (const MediaStreamHealth& stream : health.streams) {
-        heard_ms.push_back(stream.last_rx_ms);
-      }
-    }
-  }
-  const int64_t now_ms = clock_.NowMs();
-  if (!ReleaseDirectAfterHopAttachNow(still_on_hop, heard_ms, wait.attached_ms, now_ms, wait.deadline_ms)) {
-    if (migrate_outbox_.After(std::chrono::milliseconds(kKeepDirectRecheckMs), wait) != 0) {
-      return; // looked at again shortly
-    }
-  }
-  log().info << "ReleaseDirect after hop attach call_id=" << wait.call_id
-             << " waited_ms=" << (now_ms - wait.attached_ms) << " heard=" << heard_ms.size();
-  ReleaseDirectFor(wait.call_id);
-}
-
 void CallHopPath::ReleaseDirectAfterHopAttach(const LiveSeatAttach& at) {
   // Clear Connecting immediately, and again after a settle delay. Do not gate on migrate gen — stampede leaves
-  // gen_at_start permanently stale (dogfood UI). The 1:1 leg goes once the others are heard on the hop (at most
-  // kKeepDirectUntilHopHeardMs): until then its live link is how the peer gets our CallSfuAttach at once, control going
-  // direct-first.
+  // gen_at_start permanently stale (dogfood UI). The 1:1 leg's media goes at the seat's commit (LS009 change 4: the
+  // engine never sends on both); its link stays for the call's control (direct-first beats the inbox) until the call's
+  // media stops.
   reports_.Emit(hop_report::Activity{call_id_, {}});
-  const int64_t attached_ms = clock_.NowMs();
-  ReleaseDirectWhenHopHeard(hop_migrate_event::ReleaseDirectWhenHopHeard{
-      .call_id = call_id_, .attached_ms = attached_ms, .deadline_ms = attached_ms + kKeepDirectUntilHopHeardMs});
+  log().info << "ReleaseDirect at the seat's commit call_id=" << call_id_;
+  ReleaseDirectFor(call_id_);
   CallSfuAttachDetail fanout; // what the attach was told, as fanned out again for a self hop (BuildSfuAttachFanout)
   fanout.call_id = call_id_;
   fanout.hop_peer_id = at.target.relay_peer_id;

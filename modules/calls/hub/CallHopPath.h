@@ -354,6 +354,16 @@ private:
   InboundAttachGate inbound_gate_;
   /** The group's relay (LS009 machine 4): the owner's last numbered word, as sent (owner) or followed (member). */
   CallGroupRelay group_relay_;
+  /** S5e 6d: the seat lost long (the gone window) with no word from the owner takes the owner as gone. */
+  void OnSeatLostLong(const hop_path_event::SeatLostLong& due);
+  void OnPeerProbed(const hop_path_event::PeerProbed& probed);
+  std::optional<bool> probe_owner_;
+  std::optional<bool> probe_other_;
+  std::string probe_other_id_;
+  uint64_t seat_lost_armed_ = 0;
+  uint64_t seat_lost_timer_ = 0;
+  uint64_t seat_lost_version_ = 0;
+  std::string seat_lost_owner_;
   /**
    * A notice from a member who is not the owner yet (the old owner's leave has not reached this device): the latest,
    * applied when its sender becomes the owner (a hand-over that overtook the leave).
@@ -435,7 +445,6 @@ private:
   void OnReattachSlow() override;
   void InstallCurrentKey() override;
   Error Failure(LiveErrorCode code) override;
-  void ReleaseDirectWhenHopHeard(const hop_migrate_event::ReleaseDirectWhenHopHeard& wait);
   void ReleaseDirectSettled(const hop_migrate_event::ReleaseDirectAfterAttach& release);
   void ReleaseDirectFor(const std::string& call_id);
   /** Call policy for a relay attach: session id / auth = call id; quote sized by roster + video. */

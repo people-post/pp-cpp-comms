@@ -49,7 +49,7 @@ bool ParticipantLivenessWatch::MayBeQuietTogether(const ParticipantLivenessSampl
   int64_t latest = 0;
   size_t heard = 0;
   for (const ParticipantLivenessSample::Peer& peer : sample.peers) {
-    if (peer.last_frame_ms <= 0 || peer.clock.gone) {
+    if (peer.last_frame_ms <= 0 || peer.clock.Gone()) {
       continue;
     }
     earliest = heard == 0 ? peer.last_frame_ms : std::min(earliest, peer.last_frame_ms);
@@ -111,7 +111,7 @@ void ParticipantLivenessWatch::StepLive(const ParticipantLivenessSample& sample,
       step.clocks.emplace_back(peer.identity, clock);
     }
     const int64_t first = clock.first_seen_ms;
-    if (clock.gone) {
+    if (clock.Gone()) {
       // Said once; reconnecting on screen until their leave lands (Forget), so the screen can say they lost connection.
       quiet.push_back(peer.identity);
       continue;
@@ -121,7 +121,7 @@ void ParticipantLivenessWatch::StepLive(const ParticipantLivenessSample& sample,
     const int64_t silent_ms = now - std::max(heard ? peer.last_frame_ms : first, live_since_ms_);
     if (silent_ms >= (heard ? windows_.gone_ms : windows_.never_heard_gone_ms)) {
       step.gone.push_back(peer.identity);
-      clock.gone = true;
+      clock.state = LiveParticipantState::Gone;
       step.clocks.emplace_back(peer.identity, clock);
       quiet.push_back(peer.identity);
     } else if (heard && silent_ms >= windows_.quiet_ms && !may_be_us) {
@@ -219,7 +219,7 @@ void ParticipantLivenessWatch::SetQuiet(std::vector<std::string> quiet, const Pa
   std::vector<std::string> before;
   for (const auto* peers : {&sample.peers, &sample.departed}) {
     for (const ParticipantLivenessSample::Peer& peer : *peers) {
-      if (peer.clock.quiet) {
+      if (peer.clock.Quiet()) {
         before.push_back(peer.identity);
       }
     }
@@ -236,12 +236,35 @@ void ParticipantLivenessWatch::SetQuiet(std::vector<std::string> quiet, const Pa
       }
     }
     const bool now_quiet = std::binary_search(quiet.begin(), quiet.end(), peer.identity);
-    if (clock.quiet != now_quiet) {
-      clock.quiet = now_quiet;
+    // Gone stays (its leave is the clock's next word); else quiet, or heard once a frame came, or still admitted.
+    LiveParticipantState next = clock.state;
+    if (clock.state != LiveParticipantState::Gone) {
+      next = now_quiet                ? LiveParticipantState::Quiet
+             : peer.last_frame_ms > 0 ? LiveParticipantState::Heard
+                                      : LiveParticipantState::Admitted;
+    }
+    if (next != clock.state) {
+      clock.state = next;
       step.clocks.emplace_back(peer.identity, clock);
     }
   }
   step.quiet = std::move(quiet);
+}
+
+const char* LiveParticipantStateName(const LiveParticipantState state) {
+  switch (state) {
+    case LiveParticipantState::Admitted:
+      return "Admitted";
+    case LiveParticipantState::Heard:
+      return "Heard";
+    case LiveParticipantState::Quiet:
+      return "Quiet";
+    case LiveParticipantState::Gone:
+      return "Gone";
+    case LiveParticipantState::Left:
+      return "Left";
+  }
+  return "?";
 }
 
 void ParticipantLivenessWatch::Reset() {

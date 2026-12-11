@@ -119,7 +119,30 @@ CallHopPath::HostPorts CallDevice::MakeTopologyHostPorts() {
   };
   ports.send_direct = [this](const std::string& peer, CallControlType type, const std::string& detail,
                              const std::string& display) { return SendDirect(peer, type, detail, display); };
+  ports.reach_peer = [this](const std::string& identity, std::function<void(bool)> done) {
+    ReachPeer(identity, std::move(done));
+  };
   return ports;
+}
+
+void CallDevice::ReachPeer(const std::string& identity, std::function<void(bool)> done) {
+  if (!direct_deps_.IsUsable()) {
+    done(false); // no mesh to probe through: nothing is concluded from it
+    return;
+  }
+  if (!probe_reach_) {
+    probe_reach_ = std::make_unique<mesh::PeerReachCoordinator>(direct_deps_.Reach());
+  }
+  std::string key = identity;
+  if (auto mapped = MeshPeerIdForAccount(identity); mapped && mapped->has_value() && !(*mapped)->empty()) {
+    key = **mapped;
+  }
+  mesh::PeerReachRequest request;
+  request.keys.push_back(key);
+  request.mode = mesh::PeerReachMode::Reach;
+  (void)probe_reach_->Ensure(std::move(request), [done = std::move(done)](mesh::PeerReachCoordinator::ReachRoe r) {
+    done(static_cast<bool>(r));
+  });
 }
 
 void CallDevice::OnHopReport(const HopReport& report) {
@@ -545,6 +568,7 @@ void CallDevice::AttachDirectPath(CallDirectPathDeps deps) {
     call_media_.ForEachDirectPath([&deps](CallDirectPath& path) { path.AttachReach(deps); });
   }
   live_policy_.SetPathPolicySource(deps.path_policy); // the 1:1 paths built or kept ask it (k6)
+  probe_reach_.reset();                               // it rode the old deps
   direct_deps_ = std::move(deps);
   call_media_.BindDirectPathFactory([this](const std::string& call_id, const uint64_t serial, LiveSession& session,
                                            std::shared_ptr<std::atomic<bool>> carries) {
@@ -663,6 +687,7 @@ void CallDevice::DropDirectPath() {
   call_media_.BindDirectPathFactory({});
   device_.DropDoorway();
   call_media_.DropDirectPaths();
+  probe_reach_.reset();
   direct_deps_ = {};
 }
 

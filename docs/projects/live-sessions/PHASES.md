@@ -414,20 +414,37 @@ The steps:
       - [x] 5c, the Status: a projection, Connecting, Live or Reconnecting, with the take for the screen's words
         (change 9); nothing writes it. The arming ports read the call's pick. The app follows (its media frame and
         presenter: the take).
-- [ ] **6. The participant, on both paths** (DESIGN § The machines, 3; change 6). `LiveParticipant`'s one enum
-      (Admitted, Heard, Quiet, Gone, Left) in place of `in_session_` and the clock's bools; the admission number
-      replaces K014's bye number. The pair path samples the engine's per-stream receive time each step, so a 1:1 peer
-      who stops being heard reads Quiet; cut-off and shut-out stay group-only, and a 1:1 Gone does not end the call.
-      The app: the peer's reconnecting marker on a 1:1 call.
-- [ ] **7. The pair's media closes at the seat's commit** (change 4). The pair link stays for control; the
-      "keep direct until heard" recheck (`kKeepDirectUntilHopHeardMs`, its event and its 500 ms timer) goes.
-- [ ] **8. Docs as built.** CALLS § State machines a call runs (measured again), CALLS' sequences and file map, DESIGN
+- [x] **6. The participant, on both paths** (DESIGN § The machines, 3; change 6). As built (2026-12-10):
+      - 6a: one state, `LiveParticipantState` (Admitted, Heard, Quiet, Gone, Left); the clock's quiet/gone flags are
+        its state, and `LiveParticipant::State()` reads Left when out of the session ("in the session" stays its own
+        fact: the roster writes it, the clock writes the rest).
+      - 6b: K014's bye number is **kept** (found building it): a re-accept with its leave lost keeps the row's join
+        stamp, so only the bye's own number tells its grace from the new join.
+      - 6c: the liveness step is the session's, whichever path carries (`LiveLivenessStep`); the pair's receive gate
+        notes the peer's last frame and the 1:1 path steps it each second, so a 1:1 peer who stops being heard reads
+        Quiet; a 1:1 call says only who is quiet (no leave on Gone, no cut-off, no giving up).
+      - 6d: the owner that died with its relay (step 4's gap): a member whose seat stays lost for the gone window
+        probes the owner's device and another member's (Hongwei: "probe before judging"); only an owner unreachable
+        while the other answers is taken as gone, and the hand-over runs.
+      - The app: the peer's reconnecting marker on a 1:1 call (it reads the session view's quiet).
+- [x] **7. The pair's media closes at the seat's commit** (change 4). The pair link stays for control; the
+      "keep direct until heard" recheck (`kKeepDirectUntilHopHeardMs`, its event and its 500 ms timer) goes. As built
+      (2026-12-10): the release drops the pair's bundle and keeps the reach's hold on the peer (`control_peer_`) until
+      the call's media stops.
+- [x] **8. Docs as built.** CALLS § State machines a call runs (measured again), CALLS' sequences and file map, DESIGN
       § Components (the path card), the app's owner-runner rules (the epoch rule), live's docs README, and the
-      status lines of the decisions LS009 amends, as implemented.
+      status lines of the decisions LS009 amends, as implemented. As built (2026-12-10): CALLS measured again (16
+      rows, 9 machines by DESIGN's count; 33 fences), its stale planner and Status lines fixed; DESIGN's path card,
+      "As built in S5e" and the epoch rule's outcome; live's README; LS008, LS009, V035, V036, V037, V039, V054, V056
+      and V067's status lines. The owner-runner rules are the app's: this repo names no dependent, so the epoch rule
+      stays in DESIGN § The epoch rule for the app to link.
 
 **Tested:** the step functions as tables (`DecidePathStep`, `CallMediaStatusOf`, `DecideGroupRelay`), the traces (S2's
 25, S5d's 13 and step 1's), the byte pins (with the new message's), and the app's presenter tests against each tag.
 **Expected:** machines 18 → 9, fences 36 → about 17, no writer of a media Status, and the path's states 13 → 5.
+**Measured** (2026-12-10, CALLS § State machines a call runs): machines 9 by DESIGN's count (16 rows in CALLS);
+fences 33 (DESIGN § The epoch rule, "As built", says where the estimate differs); no writer of a media Status; the
+path's states 5.
 **Risk:** the widest is a race fix that no trace holds; step 1 adds the ones known, and step 5's PRs each name the
 races they keep. **Size:** L.
 

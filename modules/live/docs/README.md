@@ -45,10 +45,10 @@ mesh names no product protocol: the call passes its own, `LivePathsTransport::Pr
 decisions are the mesh's (`mesh/live/LivePathMessages.h`, `LivePathLogic.h`), the same bytes on the wire.
 
 Step 4c brought the pure session logic from calls, to `lib/live`: the media seat, the exclusive lock on the devices'
-media with its epoch and attach ticket (`LiveMediaClaim`, V036); this device's mobility class and the pair's path policy
+media with its epoch (`LiveMediaClaim`, V036; its attach ticket went in live-sessions S5e, to the relay path's dial); this device's mobility class and the pair's path policy
 (`LiveMobility`, `LivePathPolicy`, `LivePathMobility`, k6); adaptation to the leg's health (`LiveAdaptation`, which
-gives media's engine `MediaTargets`, and the N-way topology); the direct and hop planners' phase tables and decisions
-(`LiveSessionPath`, the session's one path machine; `LivePairPathLogic`, the N→planner choice
+gives media's engine `MediaTargets`, and the N-way topology); the pair path's decisions (`LivePairPathLogic`; the planners' phase tables went in
+live-sessions S5e, to `LiveSessionPath`, below), the N→path choice
 `LivePlannerSelectLogic`, the TX-only escalation `LiveTxOnlyEscalation`, the seeds' park outcome
 `SeedParkOutcome`, V039); the leg's errors and their words (`CallMediaError`, `CallMediaErrorText`, calls' again since
 live-sessions S5: words are the product's); and a hop attach's epoch key ring (`LiveKeyRing`, V068, from calls'
@@ -145,7 +145,7 @@ whether the relay seat carries the media); since S5b it is part of the pair path
 a pair are: the call's session on the mesh's live paths, `transport/` (`LivePathsTransport`, `LivePairLegs`; the paths'
 failover is the mesh's); the glare and the session phases, `lib/live` (`LivePairSessionLogic`); the connect sequence,
 the Diag lines and the receive side, `feature/live` (`LivePairPath`, `LiveConnectDiag`); an inbound hello's
-answer-once holder, `feature/live` (`LiveInboundReply`); the doorway that parks inbound hellos until their key
+answer-once holder, `feature/live` (`LiveInboundReply`); the doorway that routes an inbound hello to its session, or refuses one without its key
 (`LiveDoorway`, LiveDevice's). Its tests: `live_pair_path_test` (the sequence, the Diag lines, the receive side with an
 I/O-against-owner race) and `live_connect_diag_test`.
 
@@ -237,6 +237,20 @@ sender state, quiet — and this device's own stream), is built whole on the own
 carries the shown call's, and the call screen reads people from it. `LivePathMobility` keeps a class per participant.
 Live's fields and parameters say session id (`session_id`), never call id; the wire keeps `call_id`. Its tests:
 `live_session_test` (the participants, the claim, the paths), the rest as above.
+
+S5e ([LS009](../../../docs/projects/live-sessions/DECISIONS.md#ls009--one-state-machine-per-real-fact-planners-are-pure-functions-completions-carry-the-owners-epoch))
+gave each real fact one machine. How a session's bytes flow is **`LiveSessionPath`** (`live/LiveSessionPath.h`, pure):
+Idle, Connecting, Live, Recovering (why: the link lost, never heard, the seat lost) and Stopped, with the transport
+(the pair or a relay seat) and the relay's take (waiting, an attach, a move) as data. The session holds it and its
+epoch; one step, `DecidePathStep`, tested as a table, takes it from one state to the next, and the product's paths
+step it. A pair connect and an abort move the epoch, and every late completion of the pair's work is dropped at one
+entry. The two paths are its executors: the relay path runs one take at a time and keeps at most one next (a newer
+one replaces it, the same relay coalesces; nothing cancels a dial), and one relay attach dials per session; the pair
+path runs the connect sequence and its recovery acts. A relay take supersedes a pair still connecting, and a live
+pair's media closes when the seat commits. Each participant has one state (`LiveParticipantState`: admitted, heard,
+quiet, gone, left), and the liveness step (`hub/LiveLivenessStep`) runs on either path: on a pair, from the last frame
+its receive gate handed the engine, saying only who is quiet. Its tests: `live_session_path_test`,
+`live_session_test`, and the calls' traces.
 
 **Paths** (`modules/live/`, included as `"live/…"`, namespace `pp::live`; cpp-source-layout CS006): [`types/`](../types/) — the leg's health, wire names, the pair session's vocabulary and the transport port;
 [`live/`](../) — the pure session logic; [`transport/`](../transport/) — the legs on the mesh; [`hub/`](../hub/) — the

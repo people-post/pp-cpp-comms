@@ -345,6 +345,9 @@ void CallDirectPath::OnPathChanged(const LiveSessionPath& prev, const LivePathEv
     ArmDirectHealthTimer();
   } else if (now.Is(LiveSessionPath::State::Idle) || now.Is(LiveSessionPath::State::Stopped)) {
     CancelDirectHealthTimer();
+    if (prev.On(LivePathKind::Pair) && prev.Runs()) {
+      session_.ResetLiveness(); // the pair stopped carrying: its peer's clock starts over
+    }
   }
 }
 
@@ -845,6 +848,37 @@ void CallDirectPath::OnDirectHealthTimerFire() {
     return;
   }
   PollMeshConnectHealth();
+  StepPeerLiveness();
+}
+
+void CallDirectPath::StepPeerLiveness() {
+  // LS009 change 6: the 1:1 peer's V067 clock, on the frames the pair hands the engine; paused unless the pair is live.
+  const LiveSessionPath pair = PairPath();
+  if (!pair.Runs()) {
+    return;
+  }
+  std::string peer = media_peer_identity_;
+  if (peer.rfind("account:", 0) != 0) {
+    auto resolved = host_.PeerIdentityForCall(call_id_);
+    if (!resolved || !resolved->has_value()) {
+      return;
+    }
+    peer = **resolved;
+  }
+  LiveLivenessInput in;
+  in.now_ms = wait_clock_.NowMs();
+  in.only = peer;
+  in.our_media_live = pair.Is(LiveSessionPath::State::Live);
+  in.frame_ms = [gate = receive_](const uint32_t stream) {
+    return stream != 0 && stream == gate->remote_stream.load(std::memory_order_acquire)
+               ? gate->last_frame_ms.load(std::memory_order_acquire)
+               : 0;
+  };
+  session_.StepPairLiveness(in);
+}
+
+void CallDirectPath::OnPeerQuietChanged() {
+  reports_.Emit(direct_report::Changed{call_id_});
 }
 
 void CallDirectPath::CommitDirectConnected(const std::string& call_id) {
@@ -1523,6 +1557,9 @@ void CallDirectPath::StopMeshMedia(const std::string& call_id) {
   CancelReanchor();
   const std::string peer = media_peer_identity_;
   reach_.ReleasePeer(peer);
+  if (!control_peer_.empty()) {
+    reach_.ReleasePeer(std::exchange(control_peer_, std::string{})); // the link kept for control goes with the media
+  }
   if (CallOverHere()) {
     direct_.HangUp(call_id_); // K014: the peer hears `bye` — the close that follows is the call's end
   } else {
@@ -1600,8 +1637,9 @@ void CallDirectPath::ReleaseDirectTransportBody() {
   Step(LivePathEvent::Release, call_id_, media_peer_identity_);
   AbortConnectSequence();
   CancelDirectHealthTimer();
-  const std::string peer = media_peer_identity_;
-  reach_.ReleasePeer(peer);
+  // The pair's media goes (the bundle); its link stays for the call's control (LS009 change 4: direct-first beats the
+  // inbox) until the call's media stops.
+  control_peer_ = media_peer_identity_;
   direct_.Detach(call_id_);
   media_peer_identity_.clear();
   reach_kind_ = mesh::PeerLinkKind::Unknown;
@@ -1673,6 +1711,9 @@ void CallDirectPath::PrepareForTeardown(int /*timeout_ms*/) {
   CancelReanchor();
   const std::string peer = media_peer_identity_;
   reach_.ReleasePeer(peer);
+  if (!control_peer_.empty()) {
+    reach_.ReleasePeer(std::exchange(control_peer_, std::string{})); // the link kept for control goes with the media
+  }
   direct_.Detach(call_id_);
   media_peer_identity_.clear();
   ClearMediaFailure();

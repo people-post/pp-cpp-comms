@@ -839,6 +839,32 @@ TEST_F(GuestCannotReachRelay2Test, TheOwnersNoticeDuringAFailingTakeIsParked) {
   Finish("hop_notice_during_failing_take");
 }
 
+// S5e 6d: the owner's device dies with its relay. C's seat is lost and its clocks pause, so V067 alone would never take
+// the owner as gone. After the gone window C probes: the owner's device cannot be reached while another member's can, so
+// C takes the owner as gone (the hand-over runs from there).
+TEST_F(HopTraceTest, AnOwnerThatDiedWithItsRelayIsTakenAsGoneAfterAProbe) {
+  JoinAndTalk();
+  sim_.Advance(1'000);
+  probe_answer_ = [](const std::string& identity) { return identity != "account:A"; }; // A (the owner) is gone
+  net_.SetLinkUp("C", "relay", false);
+  sim_.Advance(40'000);
+  EXPECT_EQ(sim_.Trace().Count("C", "report participant-lost account:A"), 1u) << sim_.Trace().Text();
+  EXPECT_EQ(sim_.Trace().Count("C", "probe account:A unreachable"), 1u);
+  Finish("hop_owner_died_with_its_relay");
+}
+
+// The same loss when it is ours: C's link to the relay is down but the owner's device answers the probe. Nobody is
+// taken as gone; C keeps re-taking its seat.
+TEST_F(HopTraceTest, ASeatLostOnOurSideTakesNobodyAsGone) {
+  JoinAndTalk();
+  sim_.Advance(1'000);
+  probe_answer_ = [](const std::string&) { return true; };
+  net_.SetLinkUp("C", "relay", false);
+  sim_.Advance(40'000);
+  EXPECT_EQ(sim_.Trace().Count("C", "report participant-lost"), 0u) << sim_.Trace().Text();
+  EXPECT_EQ(sim_.Trace().Count("C", "probe account:A reached"), 1u);
+}
+
 TEST_F(HopTraceTest, AGuestReattachGoesSteadyThenANetworkMoveStartsItOver) {
   // A guest's lost seat (CallLivePolicy's guest reattach): three quick attempts (at once, then 0.4 s and 0.8 s after
   // a miss; each runs to its quote's timeout), then the "slow" notice and the steady pace (3 s after a miss; the notice

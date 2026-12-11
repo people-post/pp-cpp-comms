@@ -83,6 +83,7 @@ pp_comms_add_library(pp_live_hub
     hub/LiveDoorway.cpp
     hub/LiveEngineHandle.cpp
     hub/LiveFrameChannel.cpp
+    hub/LiveLivenessStep.cpp
     hub/LivePairPath.cpp
     hub/LivePairPathRecovery.cpp
     hub/LiveParticipant.cpp

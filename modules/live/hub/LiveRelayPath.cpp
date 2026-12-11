@@ -1,5 +1,7 @@
 #include "live/hub/LiveRelayPath.h"
 
+#include "live/hub/LiveLivenessStep.h"
+
 #include "live/types/MediaRelayStream.h"
 
 #include <algorithm>
@@ -193,27 +195,14 @@ void LiveRelayPath::ScheduleLivenessStep() {
 }
 
 ParticipantLivenessSample LiveRelayPath::LivenessSample(const bool our_media_live) const {
-  ParticipantLivenessSample sample;
-  sample.now_ms = clock_.NowMs();
-  // This device unknown, or the product cannot vouch for its people now: the clocks pause, nobody is taken as left
-  // and nobody stays quiet (the participants are still in the sample: their quiet ends).
-  const auto self = ports_.self ? ports_.self() : std::nullopt;
-  sample.peers_known = self.has_value() && (!ports_.people_known || ports_.people_known());
-  for (const LiveParticipant* participant : participants_.InSession()) {
-    if (!self || participant->Id() != *self) {
-      sample.peers.push_back(
-          {participant->Id(), channel_.LastFreshFrameMs(participant->StreamId()), participant->Clock()});
-    }
-  }
-  for (const LiveParticipant* participant : participants_.Departed()) {
-    sample.departed.push_back({participant->Id(), 0, participant->Clock()});
-  }
-  if (!sample.peers_known) {
-    return sample;
-  }
-  sample.our_media_live = our_media_live;
-  sample.last_unopened_ms = channel_.LastUnopenedFrameMs();
-  return sample;
+  LiveLivenessInput in;
+  in.now_ms = clock_.NowMs();
+  in.self = ports_.self ? ports_.self() : std::nullopt;
+  in.people_known = !ports_.people_known || ports_.people_known();
+  in.our_media_live = our_media_live;
+  in.frame_ms = [this](const uint32_t stream) { return channel_.LastFreshFrameMs(stream); };
+  in.last_unopened_ms = channel_.LastUnopenedFrameMs();
+  return SampleParticipants(participants_, in);
 }
 
 bool LiveRelayPath::OnLivenessDue(const live_relay_path_event::LivenessDue& due, const bool our_media_live) {
@@ -225,47 +214,7 @@ bool LiveRelayPath::OnLivenessDue(const live_relay_path_event::LivenessDue& due,
   const ParticipantLivenessStep step = liveness_.Step(sample);
   people_.OnLivenessStepped(step); // the session writes the clocks back and forgets who left
   ScheduleLivenessStep();
-  const int64_t gone_s = liveness_.Windows().gone_ms / 1000;
-  for (const std::string& who : step.left) {
-    events_.Emit(live_event::Left{who, LiveLeftWhy::Departed}); // out some other way: their stream goes
-  }
-  if (step.away_too_long) {
-    // Asleep (or frozen) longer than the others wait: they took us as gone and moved the key on without us.
-    log().warning << "this device sent nothing for " << gone_s
-                  << " s (asleep): the others took it as gone — giving up session=" << session_;
-    events_.Emit(live_event::GaveUp{LiveErrorCode::AwayTooLong});
-    return true;
-  }
-  if (step.cut_off_changed) {
-    if (step.cut_off) {
-      log().warning << "the session went quiet for this device (everyone at once, or frames no key opens) session="
-                    << session_;
-    } else {
-      log().info << "the session is heard again session=" << session_;
-    }
-    events_.Emit(live_event::CutOff{step.cut_off, sample.our_media_live});
-  }
-  if (step.rejoin) {
-    log().warning << "cut off long enough that the others took this device as gone session=" << session_;
-    events_.Emit(live_event::TakenAsGone{});
-  }
-  if (step.disconnected) {
-    log().warning << "shut out of the session and not let back in — giving up session=" << session_;
-    events_.Emit(live_event::GaveUp{LiveErrorCode::ShutOut});
-    return true;
-  }
-  if (step.quiet_changed) {
-    std::string who;
-    for (const std::string& identity : step.quiet) {
-      who += (who.empty() ? "" : ",") + identity;
-    }
-    log().info << "participants reconnecting=[" << who << "] session=" << session_;
-    events_.Emit(live_event::Quiet{step.quiet});
-  }
-  for (const std::string& who : step.gone) {
-    log().warning << "nothing from " << who << " for " << gone_s << " s: taking them as gone session=" << session_;
-    events_.Emit(live_event::Left{who, LiveLeftWhy::Gone});
-  }
+  (void)ReportLivenessStep(step, sample, liveness_.Windows(), session_, events_);
   return true;
 }
 

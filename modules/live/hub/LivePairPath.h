@@ -149,6 +149,8 @@ public:
     std::atomic<uint32_t> remote_stream{0};
     /** `wait_clock` ms before which I/O does not ask for another bind (one in flight / just failed). */
     std::atomic<int64_t> rebind_not_before_ms{0};
+    /** When the peer's last frame came to the engine (on `wait_clock`; 0: none): its liveness clock reads it (V067). */
+    std::atomic<int64_t> last_frame_ms{0};
     /** The session's media rides its relay seat now (its relay path writes it); null: none. Set before traffic. */
     std::shared_ptr<const std::atomic<bool>> relay_carries_media;
   };

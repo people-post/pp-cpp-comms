@@ -48,7 +48,7 @@ struct Call {
   Strings Quiet() const {
     Strings quiet;
     for (const auto& [who, clock] : clocks) {
-      if (clock.quiet) {
+      if (clock.Quiet()) {
         quiet.push_back(who);
       }
     }
@@ -68,6 +68,34 @@ struct Call {
     return step;
   }
 };
+
+// LS009 machine 3: one state per participant — admitted until first heard, heard, quiet after the quiet window, heard
+// again when frames come back, gone after the gone window (and gone until their leave lands).
+TEST(ParticipantLivenessTest, AParticipantsStateFollowsWhatIsHeard) {
+  using State = LiveParticipantState;
+  Call call;
+  call.carol_ms = 1'000;
+  (void)call.At(1'000);
+  EXPECT_EQ(call.clocks["account:bob"].state, State::Admitted) << "not heard yet";
+  EXPECT_EQ(call.clocks["account:carol"].state, State::Heard);
+  call.bob_ms = 2'000;
+  call.carol_ms = 2'000;
+  (void)call.At(2'000);
+  EXPECT_EQ(call.clocks["account:bob"].state, State::Heard);
+  (void)call.Run(3'000, 12'000); // Bob silent past the quiet window, Carol heard all along
+  EXPECT_EQ(call.clocks["account:bob"].state, State::Quiet);
+  EXPECT_TRUE(call.clocks["account:bob"].Quiet());
+  call.bob_ms = 13'000;
+  call.carol_ms = 13'000;
+  (void)call.At(13'000);
+  EXPECT_EQ(call.clocks["account:bob"].state, State::Heard) << "heard again";
+  const ParticipantLivenessStep gone = call.Run(14'000, 60'000);
+  EXPECT_EQ(gone.gone, Strings{"account:bob"});
+  EXPECT_EQ(call.clocks["account:bob"].state, State::Gone);
+  EXPECT_TRUE(call.clocks["account:bob"].Quiet()) << "gone ones read quiet too";
+  call.BobLeft();
+  EXPECT_EQ(call.clocks["account:bob"].state, State::Admitted) << "the clock starts over";
+}
 
 TEST(ParticipantLivenessTest, SilentFramesKeepEveryoneLive) {
   Call call;

@@ -319,6 +319,9 @@ private:
   OwnerOutbox<SessionEvent> outbox_;
   /** What each call's 1:1 path is built from (device level, V056); empty: none attached. */
   CallDirectPathDeps direct_deps_;
+  /** The probes the group path asks for (S5e 6d), on the same reach deps as the 1:1 paths; rebuilt when they change. */
+  std::unique_ptr<mesh::PeerReachCoordinator> probe_reach_;
+  void ReachPeer(const std::string& identity, std::function<void(bool)> done);
 };
 
 } // namespace pp::calls

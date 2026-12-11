@@ -38,6 +38,36 @@ TEST_F(PairOnTheSimulatorTest, APairConnectsDirectAndFramesFlowBothWays) {
   EXPECT_EQ(sim_.Trace().Count("A", "report dropped"), 0u);
 }
 
+// LS009 change 6: a 1:1 call watches its peer too. A peer that stops sending while the link stays up reads Quiet (its
+// tile: "Reconnecting…"), heard again when its frames come back; past the gone window the call goes on (the link's own
+// window ends a 1:1 call, never the clock).
+TEST_F(PairOnTheSimulatorTest, AOneToOnePeerThatGoesQuietIsShownReconnectingAndTheCallGoesOn) {
+  PlaceAndStart();
+  ASSERT_TRUE(sim_.AdvanceUntil([&] { return DirectLive(); }, 5'000)) << sim_.Trace().Text();
+  a_send_.Start();
+  b_send_.Start();
+  sim_.Advance(2'000);
+  const auto state = [&]() {
+    const LiveParticipant* peer = live_session_.Participants().Find("account:peer");
+    return peer ? peer->State() : LiveParticipantState::Left;
+  };
+  EXPECT_EQ(state(), LiveParticipantState::Heard);
+
+  b_send_.Stop();
+  ASSERT_TRUE(sim_.AdvanceUntil([&] { return state() == LiveParticipantState::Quiet; }, 10'000))
+      << LiveParticipantStateName(state());
+  EXPECT_TRUE(DirectLive()) << "the link is up: the call is live, the peer reads reconnecting";
+
+  b_send_.Start();
+  ASSERT_TRUE(sim_.AdvanceUntil([&] { return state() == LiveParticipantState::Heard; }, 5'000))
+      << LiveParticipantStateName(state());
+
+  b_send_.Stop();
+  sim_.Advance(45'000);
+  EXPECT_EQ(state(), LiveParticipantState::Gone);
+  EXPECT_EQ(sim_.Trace().Count("A", "report media-failed"), 0u) << "a 1:1 call does not end on its peer's clock";
+}
+
 TEST_F(PairOnTheSimulatorTest, ALinkThatGoesAndComesBackIsReconnectedOnManualTime) {
   PlaceAndStart();
   ASSERT_TRUE(sim_.AdvanceUntil([&] { return DirectLive(); }, 5'000)) << sim_.Trace().Text();
