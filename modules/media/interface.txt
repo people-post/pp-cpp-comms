@@ -19,6 +19,11 @@ VideoCodecUnavailable.h
 # What the diagnostics read: the device's vitals and the media threads' CPU.
 DeviceVitals.h
 ThreadCpu.h
+# The platform the modules above reach through media (pp-specs cpp-source-layout CS022: only media's device backend
+# includes SDL): the platform's own log, a sound file's samples, and Android's JNI environment and activity.
+PlatformLog.h
+WavFile.h
+AndroidPlatform_Android.h
 
 [composition]
 # The media host the app's start makes (per platform), and the synthetic camera its probes drive.

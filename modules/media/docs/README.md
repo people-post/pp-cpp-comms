@@ -8,6 +8,16 @@ Its common layer (`common/media_engine`, headless) holds what the engine reports
 
 **Its host:** media reaches the OS itself, never the app's code; what only the app's platform side can do (Android: the activity's audio mode, speakerphone route, earpiece check, call audio focus and device vitals) it asks through [`MediaHost`](../MediaHost.h), and the app reports back through `AudioSession::NotifyHostCallAudioFocus` / `NotifyHostResumed` (the app: its Android media host).
 
+**SDL** (pp-specs cpp-source-layout CS022): media's devices run on SDL3 from pp-cpp-sdl, which this repo pins
+(`cmake/PpCommsSdl.cmake`; a build that added pp-cpp-sdl already keeps it). Only media's device backend and its
+platform files include SDL: `SdlMediaDeviceBackend`, `SdlAudioBootstrap`, `SdlAudioReset_*`, `SdlWavFile`,
+`PlatformLog`, `AndroidPlatform_Android` and the per-platform audio session, permission and camera-orientation files.
+`pp_media` links SDL privately, so the modules above cannot include it: they reach the platform through media —
+`PlatformLog` (the platform's own log: the console, logcat), `LoadWavAsMonoS16` (calls' ring sound) and
+`AndroidJniEnv` / `AndroidActivity` (messaging's voice files' Java glue). A camera is named by the backend's id as a
+`uint32_t` (`ResolveCameraCaptureTransform`). SDL's camera and audio are media's concern in pp-cpp-sdl: their patches
+there are reviewed here.
+
 **Below it:** the base.
 
 ## Docs about it

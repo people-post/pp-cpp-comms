@@ -12,6 +12,8 @@
 #include <cstdint>
 #include "media/types/Names.h"
 
+static_assert(sizeof(SDL_CameraID) == sizeof(uint32_t), "a camera's id is the backend's SDL_CameraID");
+
 namespace pp::media {
 
 bool CameraRotationFollowsDevice() {
@@ -145,12 +147,12 @@ int Normalize90(int deg) {
 
 } // namespace
 
-CameraCaptureTransform ResolveCameraCaptureTransform(SDL_CameraID camera_id, int display_rotation_deg) {
+CameraCaptureTransform ResolveCameraCaptureTransform(uint32_t camera_id, int display_rotation_deg) {
   CameraCaptureTransform t;
   t.encode_width = 360;
   t.encode_height = 640;
 
-  const SDL_CameraPosition pos = SDL_GetCameraPosition(camera_id);
+  const SDL_CameraPosition pos = SDL_GetCameraPosition(static_cast<SDL_CameraID>(camera_id));
   const bool front = (pos != SDL_CAMERA_POSITION_BACK_FACING);
   t.front_facing = front;
   const uint8_t want_facing = front ? ACAMERA_LENS_FACING_FRONT : ACAMERA_LENS_FACING_BACK;

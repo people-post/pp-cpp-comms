@@ -19,7 +19,7 @@ int CameraDisplayRotationDegrees() {
   return 0;
 }
 
-CameraCaptureTransform ResolveCameraCaptureTransform(SDL_CameraID /*camera_id*/, int /*display_rotation_deg*/) {
+CameraCaptureTransform ResolveCameraCaptureTransform(uint32_t /*camera_id*/, int /*display_rotation_deg*/) {
   // Desktop only (the phones have their own backends): the camera's own frame size.
   return CameraCaptureTransform{};
 }

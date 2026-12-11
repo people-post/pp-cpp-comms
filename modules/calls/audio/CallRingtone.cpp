@@ -1,8 +1,8 @@
 #include "calls/audio/CallRingtone.h"
 #include "media/AudioSession.h"
+#include "media/PlatformLog.h"
+#include "media/WavFile.h"
 #include "calls/audio/Ringback.h"
-
-#include <SDL3/SDL.h>
 
 #include <algorithm>
 #include <atomic>
@@ -35,46 +35,17 @@ bool LoadRingWav(std::vector<unsigned char>& pcm, int& freq, int& channels) {
     path = RingSoundPath();
   }
   if (path.empty()) {
-    SDL_Log("CallRingtone: no ring sound set (sounds/call_ring.wav)");
+    PlatformLog("CallRingtone: no ring sound set (sounds/call_ring.wav)");
     return false;
   }
-  SDL_AudioSpec spec{};
-  Uint8* buf = nullptr;
-  Uint32 len = 0;
-  if (!SDL_LoadWAV(path.c_str(), &spec, &buf, &len) || !buf || len == 0) {
-    SDL_Log("CallRingtone: SDL_LoadWAV failed path=%s err=%s", path.c_str(), SDL_GetError());
-    if (buf) {
-      SDL_free(buf);
-    }
+  auto wav = LoadWavAsMonoS16(path);
+  if (!wav) {
+    PlatformLog("CallRingtone: ring sound not read path=%s err=%s", path.c_str(), wav.error().message.c_str());
     return false;
   }
-  freq = spec.freq > 0 ? spec.freq : 24000;
-  channels = spec.channels > 0 ? static_cast<int>(spec.channels) : 1;
-
-  if (spec.format == SDL_AUDIO_S16 && spec.channels == 1) {
-    pcm.assign(buf, buf + len);
-    SDL_free(buf);
-    return true;
-  }
-
-  SDL_AudioSpec dst = spec;
-  dst.format = SDL_AUDIO_S16;
-  dst.channels = 1;
-  Uint8* converted = nullptr;
-  int converted_len = 0;
-  const bool ok = SDL_ConvertAudioSamples(&spec, buf, static_cast<int>(len), &dst, &converted, &converted_len);
-  SDL_free(buf);
-  if (!ok || !converted || converted_len <= 0) {
-    SDL_Log("CallRingtone: convert failed err=%s", SDL_GetError());
-    if (converted) {
-      SDL_free(converted);
-    }
-    return false;
-  }
-  pcm.assign(converted, converted + converted_len);
-  SDL_free(converted);
-  freq = dst.freq > 0 ? dst.freq : freq;
-  channels = 1;
+  pcm = std::move(wav->pcm);
+  freq = wav->freq;
+  channels = wav->channels;
   return true;
 }
 
@@ -105,7 +76,7 @@ void CallRingtone::Start() {
   }
   ringing_ = true;
   const Output out = output_.read ? output_.read() : Output{};
-  SDL_Log("CallRingtone: ring sound=%d vibrate=%d", out.sound ? 1 : 0, out.vibrate ? 1 : 0);
+  PlatformLog("CallRingtone: ring sound=%d vibrate=%d", out.sound ? 1 : 0, out.vibrate ? 1 : 0);
   last_sound_ = out.sound;
   Apply(out);
 }
@@ -116,7 +87,7 @@ void CallRingtone::Refresh() {
   }
   const Output out = output_.read ? output_.read() : Output{};
   if (out.sound != last_sound_ || out.vibrate != vibrating_) {
-    SDL_Log("CallRingtone: phone ringer changed sound=%d vibrate=%d", out.sound ? 1 : 0, out.vibrate ? 1 : 0);
+    PlatformLog("CallRingtone: phone ringer changed sound=%d vibrate=%d", out.sound ? 1 : 0, out.vibrate ? 1 : 0);
   }
   last_sound_ = out.sound;
   Apply(out);
@@ -126,7 +97,7 @@ void CallRingtone::Apply(const Output out) {
   if (out.sound && !playing_.load()) {
     StartTone(); // also retries a tone whose speaker did not open
   } else if (!out.sound && playing_.load()) {
-    SDL_Log("CallRingtone: sound stopped (phone ringer)");
+    PlatformLog("CallRingtone: sound stopped (phone ringer)");
     RequestStop(/*wait=*/false);
   }
   if (out.vibrate != vibrating_) {
@@ -299,8 +270,8 @@ bool CallRingtone::StopAndJoin(std::chrono::milliseconds budget) {
     return true;
   }
 
-  SDL_Log("CallRingtone::StopAndJoin: still live after %lldms — detaching (process exit must follow)",
-          static_cast<long long>(budget.count()));
+  PlatformLog("CallRingtone::StopAndJoin: still live after %lldms — detaching (process exit must follow)",
+              static_cast<long long>(budget.count()));
   waiter.detach();
   return false;
 }
@@ -359,7 +330,7 @@ void CallRingtone::RunLoop(std::shared_ptr<std::atomic<bool>> previous_done, std
   AudioSession::CancelPendingDeactivate();
   auto lease = devices_.AcquireAudio(request);
   if (!lease || !(*lease)->HasDevice()) {
-    SDL_Log("CallRingtone: no speaker: %s", lease ? (*lease)->OpenError().c_str() : lease.error().message.c_str());
+    PlatformLog("CallRingtone: no speaker: %s", lease ? (*lease)->OpenError().c_str() : lease.error().message.c_str());
     clear_playing_if_current();
     signal_done();
     return;
@@ -373,7 +344,7 @@ void CallRingtone::RunLoop(std::shared_ptr<std::atomic<bool>> previous_done, std
     if (previous_done) {
       wait_for_previous(/*honor_stop=*/true);
       if (!previous_done->load(std::memory_order_acquire) && !stop->load()) {
-        SDL_Log("CallRingtone: previous ringback generation did not signal done within 2000ms — activating anyway");
+        PlatformLog("CallRingtone: previous ringback generation did not signal done within 2000ms — activating anyway");
       }
     }
     if (!stop->load()) {
@@ -384,7 +355,7 @@ void CallRingtone::RunLoop(std::shared_ptr<std::atomic<bool>> previous_done, std
       activated = true;
     }
   }
-  SDL_Log("CallRingtone: playing loop freq=%d ch=%d bytes=%zu", wav_freq_, wav_channels_, wav_pcm_.size());
+  PlatformLog("CallRingtone: playing loop freq=%d ch=%d bytes=%zu", wav_freq_, wav_channels_, wav_pcm_.size());
 
   const int low_water = wav_freq_ * static_cast<int>(sizeof(int16_t)) / 2;
   while (!stop->load()) {

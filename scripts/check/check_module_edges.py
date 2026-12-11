@@ -2,7 +2,8 @@
 """Each module includes only what it builds on.
 
 A module's files (modules/<name>/, tests included) may include its own headers, the modules below it, pp-cpp-core's
-capabilities below it, and the pinned libraries every module may use (pp-cpp-common, -crypto, -amp, -mesh). What a
+capabilities below it, and the pinned libraries every module may use (pp-cpp-common, -crypto, -amp, -mesh). SDL
+(<SDL3/…>) is media's alone: only its device backend includes it (pp-specs cpp-source-layout CS022). What a
 module builds on is cmake/PpComms.cmake's PP_CAPABILITY_BELOW_<name> table, read here, so the two cannot drift. The
 links are held by the build itself (a module linking a pp_* target above it fails its configure).
 
@@ -19,6 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = (".h", ".hpp", ".cpp", ".cc", ".mm")
 INCLUDE = re.compile(r'^\s*#\s*(?:include|import)\s+"([^"]+)"', re.M)
+SDL = re.compile(r'^\s*#\s*(?:include|import)\s+<(SDL3(?:_image)?/[^>]+)>', re.M)
 # pp-cpp-core's capabilities and their include folders (core/<folder>/…).
 CORE = {
     "base": {"types", "base", "error", "runtime", "diagnostics", "sockets", "tls", "crypto"},
@@ -52,6 +54,9 @@ def main() -> int:
             continue
         allowed = table[own]
         text = (ROOT / rel).read_text(encoding="utf-8", errors="ignore")
+        if own != "media":
+            for header in SDL.findall(text):
+                wrong.append(f"{rel}: {own} includes <{header}> (SDL is media's: reach the platform through media)")
         for header in INCLUDE.findall(text):
             if "/" not in header:
                 continue  # beside the file
