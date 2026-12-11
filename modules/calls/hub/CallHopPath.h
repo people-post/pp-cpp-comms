@@ -171,6 +171,12 @@ public:
    * Returns true if an SFU path was scheduled (caller should not start P2P).
    */
   bool OnLocalAcceptJoined(const std::string& call_id, size_t n_joined, const std::optional<std::string>& sfu_hint);
+  /**
+   * The call's pair failed in a group call (LS009 change 1, amended): wait for the group's relay. A relay the owner
+   * named that this device recorded while its own count still said two (the notice could not be taken then) is taken
+   * now.
+   */
+  void WaitForGroupRelay(const std::string& call_id);
 
   /**
    * After inbound CallAccept raised joined count: soft-migrate or clear SFU wait.
@@ -289,6 +295,8 @@ private:
   // Local accept steps (OnLocalAcceptJoined → invite hint / group without hint / stay direct).
   void AttachFromInviteHint(const std::string& call_id, const std::string& hop_peer_id);
   void FinishInviteHintAttach(const std::string& call_id, const LiveRelayPath::Take& take, const Roe<void>& ok);
+  /** Take the group's relay as recorded (the owner's latest word); false when this call does not take one now. */
+  bool TakeGroupRelay(const std::string& call_id);
   void JoinGroupWithoutHint(const std::string& call_id, size_t n_joined);
   void StayDirectAfterAccept(const std::string& call_id, size_t n_joined);
   // Remote accept steps.

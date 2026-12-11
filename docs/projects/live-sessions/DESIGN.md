@@ -432,10 +432,12 @@ and were corrected; what was found is noted.
    bundle arrives later (V056 3). Instead, the call ends with `LiveCallEndReason::MediaUnavailable` (an existing reason:
    no wire change, the peer ends with `RemoteEnded`), and its end record keeps the failure's kind and hint (the missing
    mic, the unreachable seed), which today live on `CallDirectPath`. The app's **Call again** starts a new call, as its
-   1:1 page already offers; it shows the same kept failed page whether our side or the peer ended the call. A failed
-   pair ends the call for this member in a group call too (changes 7 and 8: with two joined it is a pair call, with
-   three the relay runs from the start; it first read "a group's failed direct leg waits for the relay"). A member
-   waiting for the owner's relay leaves when the attach wait runs out (45 s), as it does today. Lost: the peer's late
+   1:1 page already offers; it shows the same kept failed page whether our side or the peer ended the call. In a group
+   call a failed pair waits for the group's relay instead (amended 2026-12-11, Hongwei; it read "ends the call for
+   this member in a group call too"): two answering at once, the owner's relay take closes the pair it was connecting
+   with one of them, whose own count may still say two (a consumer's mixed-version lab, about 1 run in 17). The member
+   takes the relay the owner named, recorded while its count kept it from moving; nothing within the attach wait
+   (45 s): it leaves. Lost: the peer's late
    connect resuming the call after we gave up; both sides call again instead (the tests already cover the race).
 2. **The media key is mandatory in the invite.** Each epoch has one shared key, minted by the caller and already
    carried in the invite (V004); only a keyless invite, which the schema allows today, makes the answerer wait. The
@@ -483,9 +485,10 @@ reports on, were most of what was left), accepted by Hongwei on 2026-12-10:
 7. **A relay take supersedes a pair still connecting.** Today a group call can connect the pair and take a seat at
    once, and the pair's failure hands over to the relay. Instead, a take aborts a pair connect in progress (the path's
    epoch moves, so its late completions are dropped). The one overlap left is change 4's: a live pair carries while the
-   seat for the third is taken. With it go the "failed direct leg waits for the relay" hand-over of change 1, and
-   `CallDirectPath`'s media session. Lost: a late joiner whose pair would have connected before the seat. A released
-   app's pair hello in that window is refused, as one for an ended call is; checked in a mixed-version call first.
+   seat for the third is taken. With it went `CallDirectPath`'s media session, and for a while the "failed direct leg
+   waits for the relay" hand-over of change 1, which came back for group calls (change 1, amended 2026-12-11). Lost: a late joiner whose pair would have connected before the seat. A released
+   app's pair hello in that window is refused, as one for an ended call is (`LiveInboundPorts::takes_pair`; built at
+   first as accepted and ignored, found by the mixed-version lab, 2026-12-11); checked in a mixed-version call.
 8. **The call picks the transport, not the Status.** The joined count picks it, by the rule every version already
    shares (`ShouldArmRelayPlanner`: three or more joined is the relay): a call with two joined runs the pair, one with
    three or more the relay, and a pair call that gains a third moves once (change 4). The Status no longer arms the

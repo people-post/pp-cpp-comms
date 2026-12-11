@@ -40,6 +40,11 @@ struct LiveInboundHello {
 struct LiveInboundPorts {
   /** Session exists and still wants media; false → reject the hello. */
   std::function<bool(const std::string& session_id)> session_open;
+  /**
+   * The session still takes a pair: false once its relay has it (seated, or a take on its way; LS009 change 7) — the
+   * hello is refused, as one for a session no longer open. Unset: it does.
+   */
+  std::function<bool(const std::string& session_id)> takes_pair;
   /** Epoch key for the hello, if stored (the invite carried it, LS009 change 2); none: the hello is refused. */
   std::function<std::optional<ByteVector>(const std::string& session_id, uint32_t epoch)> load_key;
   /** The product's seal context for the session's pair frames (calls: CallMediaPairContext); empty: none (rejected). */

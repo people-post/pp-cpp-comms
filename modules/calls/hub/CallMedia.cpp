@@ -254,6 +254,12 @@ Roe<void> CallMedia::OnInboundGroupRelay(const CallGroupRelayDetail& notice, con
   return hop ? hop->OnInboundGroupRelay(call_id_, notice, sender) : Roe<void>(Error("no group path for the call"));
 }
 
+void CallMedia::WaitForGroupRelay() {
+  if (CallHopPath* hop = Hop()) {
+    hop->WaitForGroupRelay(call_id_);
+  }
+}
+
 void CallMedia::OnGroupOwnerMayHaveChanged() {
   if (hop_) {
     hop_->OnGroupOwnerMayHaveChanged(call_id_);
