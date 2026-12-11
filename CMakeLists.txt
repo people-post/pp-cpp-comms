@@ -74,3 +74,13 @@ pp_comms_add_modules(${_pp_modules})
 foreach(_pp_m IN LISTS _pp_modules)
   pp_capabilities_check_links("${_pp_root}/modules/${_pp_m}") # a module links nothing above it
 endforeach()
+
+# The lab's node (tools/lab/README.md): comms' call stack with no GUI, run in the lab's network namespaces. Its
+# in-memory stores are the modules' testing kits, built with PP_BUILD_TESTS.
+option(PP_COMMS_BUILD_LAB "Build the lab node (pp-comms-lab-node)" OFF)
+if(PP_COMMS_BUILD_LAB)
+  if(NOT PP_BUILD_TESTS)
+    message(FATAL_ERROR "PP_COMMS_BUILD_LAB needs PP_BUILD_TESTS (the lab node's in-memory stores)")
+  endif()
+  add_subdirectory(tools/lab)
+endif()

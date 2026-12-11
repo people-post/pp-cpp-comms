@@ -221,8 +221,10 @@ jobs:
         shell: bash
         run: |
           ccache --zero-stats || true
+          # Linux also builds the lab's node (tools/lab), so a change that breaks it is found here, not by the nightly.
           cmake -B build -S . -G Ninja -DCMAKE_BUILD_TYPE=Release -DPP_COMPILER_CACHE=ON \
-            -DPP_HEADLESS=${{ matrix.headless && 'ON' || 'OFF' }}
+            -DPP_HEADLESS=${{ matrix.headless && 'ON' || 'OFF' }} \
+            -DPP_COMMS_BUILD_LAB=${{ matrix.name == 'linux' && 'ON' || 'OFF' }}
 
       - name: Build
         shell: bash

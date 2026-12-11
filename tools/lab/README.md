@@ -1,0 +1,72 @@
+# Comms' lab
+
+What calls do on real sockets, NATs and time, and between this build and older ones — which the fake-network
+simulator and its golden traces cannot show. Why and how it was decided: [comms-lab](../../docs/projects/comms-lab/)
+(CL001–CL004). Run nightly on `main` (`.github/workflows/lab-nightly.yml`); informational until 2026-12-25, then
+soft-required before a tag.
+
+- **`pp-comms-lab-node`** (`CommsLabNode.cpp`; `-DPP_COMMS_BUILD_LAB=ON`, which needs `-DPP_BUILD_TESTS=ON` for the
+  in-memory stores): the call stack a product runs — `CallStack` and `CallUiBackend` on a `MeshHost` (the mesh's
+  connectivity, the media relay client, the call-media transport, the media engine) — over in-memory stores and with
+  no devices: the engine sends silence every 40 ms, as for a mic that gives nothing (V067), so frames flow and are
+  counted. Call control goes through a file per message in the peer's inbox folder (`--inbox`, on the lab's shared
+  output: a stand-in for a product's delivery); media and its control channel go over the mesh. With `--serve` it is a
+  serving node instead (circuit and media relay): the devices' seed and their group calls' relay.
+
+  Commands on stdin, answers on stdout, one JSON object per line (the lab's contract: commands and fields are added,
+  never renamed or removed, so an older tag's node answers a newer lab):
+
+  | In | Out |
+  |---|---|
+  | `{"cmd":"contact","account":A,"peer":P,"multiaddr":M}` | `{"event":"contact","ok":…}` (a person this device knows, and the 1:1 chat a call to them starts from) |
+  | `{"cmd":"group","group_id":G,"members":[A,…]}` | `{"event":"group","ok":…}` (a group's chat; this device is a member) |
+  | `{"cmd":"call","to":[A,…],"group_id":G}` | `{"event":"call","ok":…,"call_id":…}` (`group_id` optional: one person's call, or a group's) |
+  | `{"cmd":"accept"}`, `{"cmd":"decline"}` | `{"event":"accept","ok":…,"call_id":…}` (the top ring) |
+  | `{"cmd":"leave"}` | `{"event":"leave","ok":…,"call_id":…}` (the active call) |
+  | `{"cmd":"watch"}` | `{"event":"watch","ok":true}` (count media afresh: frames in and out, the longest gap, per stream) |
+  | `{"cmd":"network"}` | `{"event":"network","ok":true}` (the device's network moved: what a monitor tells the mesh and the calls) |
+  | `{"cmd":"state"}` | `{"event":"state",…}`: `phase`, `active_call_id`, `media_status`, `media_take`, `media_path`, `path_kind`, `recovery`, `ringing`, `participants` (`id`, `stream`, `quiet`), `calls` (each call seen: `state`, `end_reason`), `media` (`tx`, `rx`, `streams`, `watch`: `rx`, `tx`, `max_gap_ms`, `streams`) |
+  | `{"cmd":"snapshot"}` | `{"event":"snapshot",…}` (the mesh: `links`; a serving node: `relay_sessions`, `relay_participants`) |
+  | `{"cmd":"quit"}` | exits 0 |
+
+  Flags: `--port N`, `--seed <multiaddr>` (repeatable), `--inbox <dir>`, `--serve`. It prints
+  `{"event":"ready","peer_id":…,"account":…,"listen":[…]}` first; its log (stderr) names each command and teardown step.
+- **The machinery is pp-cpp-amp's** (`tools/lab` there; this build fetches it): `netlab.py` (namespaces, NAT and core
+  routers, netem, conntrack, the scenario), `labnode.py` (drives a node), the container, `nightly_issues.py`. Here:
+  `lab.py` (`CommsNode`, the shapes, the scenarios, the version runs), `run.sh`, and `Dockerfile` (comms' layer on the
+  container: the libraries the node links that the base lacks).
+
+`tools/lab/run.sh <pp-comms-lab-node> [--old-node <older node>] [--repeat N] [scenario …]` (needs Docker; `BUILD_DIR`
+says which build fetched Amp's machinery, default `build/`; logs, inboxes and `summary.json` in `LAB_OUT`, default
+`./lab-out`). With `--old-node`, each scenario in `VERSIONS` runs again once per line there, the named devices on the
+older build (`C7@v1`, …).
+
+| Scenario | Shape | Expect |
+|---|---|---|
+| C1 | Two devices on one LAN behind a router; a serving node outside | A 1:1 call placed and answered: both in the call, media both ways (no gap past 400 ms), the hang-up ends it on both sides (`LocalLeave`, `RemoteEnded`) |
+| C2 | Each device behind its own symmetric NAT; a serving node outside | The call connects over the relay; media flows both ways |
+| C3 | Each behind its own cone NAT, two core routers between, 20 ms per access link; a serving node in the middle | The call connects (over a circuit), then moves onto a punched link within 20 s, with no gap past 1 s |
+| C4 | C1's; one device loses its network (every UDP datagram) for 8 s | Both show the call Reconnecting; the link comes back, the call goes on, media flows again |
+| C5 | C1's; one device loses its network for good | Past the reconnect window the call ends on both sides |
+| C6 | C1's; both press Call before either invite lands | One call (the lower id), nothing rings, both in |
+| C7 | Three devices on one LAN; a serving node outside; a group call | The first answer makes a 1:1 call; the third's moves the call onto the relay, the pair's media closing at the seat's commit (no gap past 2 s at the two who were on the pair); each hears the two others |
+| C8 | C7's with two serving nodes; the call's owner and its relay die at once | The two left find the seat lost for the gone window, probe the owner and each other (S5e 6d), take the owner as gone, and the new owner moves the group to the other relay: both in the call again, hearing each other |
+
+Versions (`VERSIONS` in `lab.py`): C1 with either device older, C7 with the joiner older or the two others older.
+
+## What it found (2026-12-10, its first runs)
+
+- **A relay that dies goes quiet before its transport is found lost** (C8): the cut-off (V067 8: everyone stopped at
+  once) put the session's path in Recovering(NeverHeard) a second before the seat's loss, which the path then ignored —
+  so S5e 6d's check (the seat lost for the gone window) never held, and the two left reattached to the dead relay for
+  good. The seat's loss now replaces the quiet as the reason (as the pair's link loss does), and C8 recovers.
+- **The owner's probe waits out a whole reach** (C8): the members probe at the gone window (30 s), and the dead owner's
+  reach takes 40–75 s more to give up, so the group is back 80–106 s after the owner died (three runs). A shorter probe
+  timeout is a choice to make.
+- **The 2 → 3 move is clean**: over the move, the two who were on the pair hear the others with no gap past 81 ms.
+- **A link lost on a 1:1 call reads Reconnecting, not a quiet peer**: while our own path recovers, nobody is dimmed
+  (V067's pause); a 1:1 peer reads quiet only while the link stays up and their frames stop.
+
+Next: a device whose address changes mid-call (the `network` command and a new address in its namespace), a group
+member cut off who asks back in (V067 8), calls under loss and narrow links (netem), and a mixed-version group call
+over a relay that a member's own device serves.
