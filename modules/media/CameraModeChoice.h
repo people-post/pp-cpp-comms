@@ -17,6 +17,17 @@ struct CameraMode {
 };
 
 /**
+ * Whole frames per second from a camera's rate fraction, rounded: NTSC-style rates (30000/1001, 29.97) count as 30,
+ * so they reach a wanted 30. 0 when the camera does not say.
+ */
+inline int CameraFps(int numerator, int denominator) {
+  if (numerator <= 0 || denominator <= 0) {
+    return 0;
+  }
+  return static_cast<int>((static_cast<long long>(numerator) + denominator / 2) / denominator);
+}
+
+/**
  * The native mode to open for a wanted size and rate, never asking for a size the camera lacks: a webcam whose
  * Motion-JPEG tops out at 1280x720, asked for 1920x1080, handed back an empty frame (SDL cannot stretch a JPEG).
  * Modes that reach the wanted rate first; of those the smallest that still covers the wanted size, else the

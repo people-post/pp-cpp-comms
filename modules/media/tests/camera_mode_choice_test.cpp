@@ -46,6 +46,17 @@ TEST(CameraModeChoiceTest, UnknownRateCountsAsFastEnough) {
   EXPECT_EQ(ChooseCameraMode(modes, 1280, 720, 30), 0u);
 }
 
+// A webcam's 29.97 (30000/1001) reaches a wanted 30: truncated to 29, a smaller exact-30 mode would win over it.
+TEST(CameraModeChoiceTest, AnNtscRateCountsAsItsRoundedRate) {
+  EXPECT_EQ(CameraFps(30000, 1001), 30);
+  EXPECT_EQ(CameraFps(15000, 1001), 15);
+  EXPECT_EQ(CameraFps(30, 1), 30);
+  EXPECT_EQ(CameraFps(0, 1), 0);
+  EXPECT_EQ(CameraFps(30, 0), 0);
+  const Modes modes{{1920, 1080, CameraFps(30000, 1001), true}, {640, 360, 30, true}};
+  EXPECT_EQ(ChooseCameraMode(modes, 1920, 1080, 30), 0u);
+}
+
 TEST(CameraModeChoiceTest, NothingUsableChoosesNothing) {
   EXPECT_FALSE(ChooseCameraMode({}, 640, 360, 30).has_value());
   EXPECT_FALSE(ChooseCameraMode({{0, 0, 30, true}}, 640, 360, 30).has_value());

@@ -50,12 +50,12 @@ std::optional<SDL_CameraSpec> NativeSpecForCompressedCamera(SDL_CameraID id, con
     any_compressed = any_compressed || compressed;
     modes.push_back({.width = s.width,
                      .height = s.height,
-                     .fps = s.framerate_denominator > 0 ? s.framerate_numerator / s.framerate_denominator : 0,
+                     .fps = CameraFps(s.framerate_numerator, s.framerate_denominator),
                      .compressed = compressed});
   }
   std::optional<SDL_CameraSpec> native;
   if (any_compressed) {
-    const int fps = want.framerate_denominator > 0 ? want.framerate_numerator / want.framerate_denominator : 0;
+    const int fps = CameraFps(want.framerate_numerator, want.framerate_denominator);
     if (const auto index = ChooseCameraMode(modes, want.width, want.height, fps)) {
       native = *specs[*index];
     }
