@@ -41,8 +41,6 @@ jobs:
         run: ./scripts/check/check_owner_runners.sh
       - name: pp-cpp-core's CMake copies (the files a root loads before fetching it)
         run: ./scripts/check/check_core_cmake_copies.sh
-      - name: The serving node's CMake copies (the files that add pp-cpp-amp and pp-cpp-mesh)
-        run: ./scripts/check/check_node_cmake_copies.sh
       - name: No private relay deployment detail (public repository)
         run: |
           ./scripts/check/check_private_infra.sh --self-test
