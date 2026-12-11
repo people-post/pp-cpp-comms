@@ -140,6 +140,9 @@ void CallDevice::ReachPeer(const std::string& identity, std::function<void(bool)
   mesh::PeerReachRequest request;
   request.keys.push_back(key);
   request.mode = mesh::PeerReachMode::Reach;
+  // The circuit beside the dial from the start: a live member answers within the probe's budget even when only the
+  // relay reaches it (kOwnerProbeBudgetMs).
+  request.race_circuit = true;
   (void)probe_reach_->Ensure(std::move(request), [done = std::move(done)](mesh::PeerReachCoordinator::ReachRoe r) {
     done(static_cast<bool>(r));
   });

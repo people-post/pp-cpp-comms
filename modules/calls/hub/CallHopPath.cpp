@@ -284,6 +284,7 @@ void CallHopPath::OnMediaStopped(const std::string& call_id) {
   StepPath(LivePathEvent::Stop, call_id);
   ++seat_lost_armed_; // no owner to take as gone after a stop
   outbox_.Cancel(seat_lost_timer_);
+  outbox_.Cancel(probe_timer_);
   path_.CancelFlights();
   session_.StopRelayPath(); // the seat, the flights, the streams, the liveness watch, the recovery: live's to let go
   path_.ClearNext();
@@ -1457,6 +1458,8 @@ void CallHopPath::Handle(HopPathEvent& event) {
           OnSeatLostLong(e);
         } else if constexpr (std::is_same_v<E, hop_path_event::PeerProbed>) {
           OnPeerProbed(e);
+        } else if constexpr (std::is_same_v<E, hop_path_event::ProbeDue>) {
+          OnProbeDue(e);
         } else if constexpr (std::is_same_v<E, HopMigrateEvent>) {
           HandleMigrateEvent(e);
         } else {
@@ -2314,14 +2317,24 @@ void CallHopPath::OnReattaching(const int attempt) {
     // The hop path is down: the call is no longer live (it read Connected while nothing flowed).
     // Recovery() (Reattaching, then HopLost) keeps the Reconnecting line up until a reattach succeeds.
     StepPath(LivePathEvent::SeatLost, call_id_, /*report_keep=*/true);
-    // S5e 6d: the seat lost and every clock paused, nobody would take an owner that died with its relay as gone. Lost
-    // for V067's gone window with no newer word from the owner: the owner is taken as gone (an owner alive re-picks
-    // within seconds, its numbered notice long before this).
+    // S5e 6d: the seat lost and every clock paused, nobody would take an owner that died with its relay as gone.
+    // Nothing heard from the owner for V067's gone window, and no newer word from it: the owner is probed (an owner
+    // alive re-picks within seconds, its numbered notice long before this). The window counts from the owner's last
+    // frame, not from the loss: a relay that died is found lost only once its transport gives up (25 s in the comms
+    // lab's C8), and the owner has been silent since it died.
     seat_lost_version_ = group_relay_.version;
     seat_lost_owner_ = GroupOwnerOf(call_id_);
+    const int64_t gone_ms = session_.Liveness().Windows().gone_ms;
+    int64_t wait_ms = gone_ms;
+    const uint32_t owner_stream = seat_lost_owner_.empty() ? 0 : session_.StreamIdOf(seat_lost_owner_);
+    if (const auto& channel = session_.FrameChannel(); channel && owner_stream != 0) {
+      if (const int64_t last = channel->LastFreshFrameMs(owner_stream); last > 0) {
+        wait_ms = std::clamp<int64_t>(gone_ms - (clock_.NowMs() - last), 0, gone_ms);
+      }
+    }
     outbox_.Cancel(seat_lost_timer_);
-    seat_lost_timer_ = outbox_.After(std::chrono::milliseconds(session_.Liveness().Windows().gone_ms),
-                                     hop_path_event::SeatLostLong{++seat_lost_armed_});
+    seat_lost_timer_ =
+        outbox_.After(std::chrono::milliseconds(wait_ms), hop_path_event::SeatLostLong{++seat_lost_armed_});
   }
 }
 
@@ -2357,25 +2370,46 @@ void CallHopPath::OnSeatLostLong(const hop_path_event::SeatLostLong& due) {
   probe_owner_.reset();
   probe_other_.reset();
   probe_other_id_ = other;
+  const uint64_t round = ++probe_round_;
   for (const std::string& who : {owner, other}) {
-    host_.reach_peer(who, [outbox = outbox_, armed = seat_lost_armed_, who](const bool reached) {
-      outbox.Emit(hop_path_event::PeerProbed{armed, who, reached});
+    host_.reach_peer(who, [outbox = outbox_, armed = seat_lost_armed_, round, who](const bool reached) {
+      outbox.Emit(hop_path_event::PeerProbed{armed, round, who, reached});
     });
   }
+  outbox_.Cancel(probe_timer_);
+  probe_timer_ =
+      outbox_.After(std::chrono::milliseconds(kOwnerProbeBudgetMs), hop_path_event::ProbeDue{seat_lost_armed_, round});
 }
 
 void CallHopPath::OnPeerProbed(const hop_path_event::PeerProbed& probed) {
-  if (probed.armed != seat_lost_armed_) {
-    return; // the seat came back (or the call stopped) since
+  if (probed.armed != seat_lost_armed_ || probed.round != probe_round_) {
+    return; // the seat came back (or the call stopped) since, or a round already judged
   }
   if (probed.identity == seat_lost_owner_) {
     probe_owner_ = probed.reached;
   } else if (probed.identity == probe_other_id_) {
     probe_other_ = probed.reached;
   }
-  if (!probe_owner_ || !probe_other_) {
+  if (probe_owner_ && probe_other_) {
+    JudgeProbes();
+  }
+}
+
+void CallHopPath::OnProbeDue(const hop_path_event::ProbeDue& due) {
+  if (due.armed != seat_lost_armed_ || due.round != probe_round_) {
     return;
   }
+  probe_timer_ = 0;
+  // Not reached within the budget: unreachable (a live device answers within seconds; a dead one's reach would run on).
+  probe_owner_ = probe_owner_.value_or(false);
+  probe_other_ = probe_other_.value_or(false);
+  JudgeProbes();
+}
+
+void CallHopPath::JudgeProbes() {
+  ++probe_round_; // judged: a late answer of this round changes nothing
+  outbox_.Cancel(probe_timer_);
+  probe_timer_ = 0;
   const bool owner_gone = !*probe_owner_ && *probe_other_;
   log().info << "probed owner=" << seat_lost_owner_ << " reached=" << (*probe_owner_ ? 1 : 0)
              << " other=" << probe_other_id_ << " reached=" << (*probe_other_ ? 1 : 0) << " call_id=" << call_id_;
@@ -2394,6 +2428,7 @@ void CallHopPath::OnPeerProbed(const hop_path_event::PeerProbed& probed) {
 void CallHopPath::OnReattached() {
   ++seat_lost_armed_; // the seat is back: the owner is heard again on it
   outbox_.Cancel(seat_lost_timer_);
+  outbox_.Cancel(probe_timer_);
   reports_.Emit(hop_report::Activity{call_id_, {}});
   StepPath(LivePathEvent::Seated, call_id_, /*report_keep=*/true);
 }

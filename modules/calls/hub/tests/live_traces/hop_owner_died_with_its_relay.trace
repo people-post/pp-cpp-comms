@@ -39,9 +39,9 @@
 +25600 C status Reconnecting phase=InCall recovery=HopLost
 +28600 C report activity
 +28600 C status Reconnecting phase=InCall recovery=Reattaching
-+31400 C probe account:A unreachable
-+31400 C probe account:B reached
-+31400 C report participant-lost account:A
++31370 C probe account:A unreachable
++31370 C probe account:B reached
++31370 C report participant-lost account:A
 +33600 C report media-error
 +33600 C status Reconnecting phase=InCall recovery=HopLost
 +36600 C report activity

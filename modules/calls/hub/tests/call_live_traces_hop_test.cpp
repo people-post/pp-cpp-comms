@@ -9,6 +9,7 @@
 // client (`frames A:25 B:25`) and what each member opened by sender and epoch (`opened C@1:25`), not each frame.
 #include "calls/hub/tests/call_live_sim_fixtures.h"
 #include "live/testing/SessionPaths.h"
+#include "calls/CallHopAttachLogic.h"
 
 #include <gtest/gtest.h>
 
@@ -851,6 +852,22 @@ TEST_F(HopTraceTest, AnOwnerThatDiedWithItsRelayIsTakenAsGoneAfterAProbe) {
   EXPECT_EQ(sim_.Trace().Count("C", "report participant-lost account:A"), 1u) << sim_.Trace().Text();
   EXPECT_EQ(sim_.Trace().Count("C", "probe account:A unreachable"), 1u);
   Finish("hop_owner_died_with_its_relay");
+}
+
+// The owner's device does not answer the probe at all (a dead device's reach runs its whole dial and circuit budgets):
+// the probe's budget (kOwnerProbeBudgetMs) judges it unreachable, and the hand-over runs that much after the gone window.
+TEST_F(HopTraceTest, AnOwnerWhoseProbeNeverAnswersIsTakenAsGoneAtTheProbesBudget) {
+  JoinAndTalk();
+  sim_.Advance(1'000);
+  probe_answer_ = [](const std::string&) { return true; };
+  probe_silent_ = {"account:A"};
+  net_.SetLinkUp("C", "relay", false);
+  ASSERT_TRUE(sim_.AdvanceUntil([&] { return sim_.Trace().Count("C", "probe account:A (no answer)") == 1u; }, 40'000))
+      << sim_.Trace().Text();
+  sim_.Advance(kOwnerProbeBudgetMs - 1'000);
+  EXPECT_EQ(sim_.Trace().Count("C", "report participant-lost"), 0u) << "judged before the budget ran out";
+  sim_.Advance(2'000);
+  EXPECT_EQ(sim_.Trace().Count("C", "report participant-lost account:A"), 1u) << sim_.Trace().Text();
 }
 
 // The same loss when it is ours: C's link to the relay is down but the owner's device answers the probe. Nobody is
