@@ -486,6 +486,34 @@ def last_one_stays(s):
         s.expect(f"{name}: idle after leaving", state.get("phase") == "Idle", state)
 
 
+def two_answer_at_once(s):
+    """C10 — a group call of three; both invitees answer at the same moment. The owner may count two at the first
+    answer and start the pair with that one, then three at the second and take the relay, closing the pair it was
+    connecting (LS009 change 7) while the first still counts two. That one waits for the group's relay and takes the
+    one the owner named (change 1, amended 2026-12-11; a consumer's lab saw it end the call about 1 run in 17). Expect
+    all three in the call on the relay, each hearing the two others."""
+    seeds, ips = lan(s, ["a", "b", "c"])
+    a, b, c = devices(s, ["a", "b", "c"], seeds)
+    introduce([(a, ips["a"]), (b, ips["b"]), (c, ips["c"])])
+    for node in (a, b, c):
+        node.group("g1", [a, b, c])
+    placed = a.call(b, c, group_id="g1")
+    call_id = placed.get("call_id")
+    until([b, c], lambda st: all(x.get("ringing") for x in st.values()), 20)
+    b.send(cmd="accept")
+    c.send(cmd="accept")
+    s.expect("both answer", b.wait("accept", 15).get("ok") and c.wait("accept", 15).get("ok"), "")
+    three = until([a, b, c], lambda st: all(in_call(x) and x.get("media_path") == "hop" and len(publishers(x)) >= 2
+                                            for x in st.values()), 75)
+    for name, state in three.items():
+        s.expect(f"{name}: in the call on the relay", in_call(state) and state.get("media_path") == "hop", state)
+        s.expect(f"{name}: the call did not end", call_row(state, call_id).get("state") == "Joined", state)
+    steady(s, [a, b, c], seconds=4, publishers=2)
+    for node in (a, b, c):
+        node.leave()
+    until([a, b, c], lambda st: all(x.get("phase") == "Idle" for x in st.values()), 20)
+
+
 SCENARIOS = {
     "C1": lan_call,
     "C2": relayed_call,
@@ -496,6 +524,7 @@ SCENARIOS = {
     "C7": two_then_three,
     "C8": owner_dies_with_relay,
     "C9": last_one_stays,
+    "C10": two_answer_at_once,
 }
 
 # Run again between versions (CL004): which devices take the older build, each way round.
@@ -503,6 +532,7 @@ VERSIONS = {
     "C1": [{"a": "old"}, {"b": "old"}],
     "C7": [{"b": "old"}, {"a": "old", "c": "old"}],
     "C9": [{"b": "old"}, {"c": "old"}],
+    "C10": [{"b": "old"}, {"a": "old"}],
 }
 
 
