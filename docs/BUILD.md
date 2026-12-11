@@ -41,6 +41,14 @@ may include is listed in `modules/live/interface.txt`: the session, its particip
 track (`[app]`), and the host it builds once per device (`[composition]`). A product whose sessions carry data only
 lends its `LiveHost` no media engine: its sessions take `LiveNoMediaEngine`, which captures and plays nothing.
 
+A product that adds this repo to its own build (`add_subdirectory`, or FetchContent) sets `PP_CAPABILITIES=live` and
+`PP_HEADLESS=ON` before adding it, and links `pp_live_hub`. Three things its build needs:
+
+- its `project()` enables C as well as C++ (the libraries below include C sources);
+- `PP_BUILD_TESTS=OFF` when it brings its own googletest (both would add it at the same place in the build tree);
+- this repo added before pp-cpp-ui when it uses that too: pp-cpp-core adds its vendored zlib (target `zlib`) whatever
+  is defined already, and pp-cpp-ui adds its own only when no `zlib` target exists.
+
 ## Pins and sibling builds
 
 The libraries it builds on are pinned in [`cmake/PpPins.cmake`](../cmake/PpPins.cmake), one tag each.
