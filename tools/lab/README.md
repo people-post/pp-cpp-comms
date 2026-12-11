@@ -52,9 +52,10 @@ older build (`C7@v1`, …).
 | C7 | Three devices on one LAN; a serving node outside; a group call | The first answer makes a 1:1 call; the third's moves the call onto the relay, the pair's media closing at the seat's commit (no gap past 2 s at the two who were on the pair); each hears the two others |
 | C8 | C7's with two serving nodes; the call's owner and its relay die at once | The two left, nothing heard from the owner for the gone window, probe the owner and each other (S5e 6d; 15 s budget), take the owner as gone, and the new owner moves the group to the other relay: both in the call again, hearing each other (about 50 s after the owner died) |
 | C9 | C7's; two of the three leave | The last one stays in the call, waiting for the others (V053); one who left joins again from the group's call button while it lasts: both in the same call, hearing each other |
+| C10 | C7's; both invitees answer at the same moment | All three in the call on the relay: one whose pair the owner's relay take closed while its own count said two waits for the group's relay and takes the one the owner named (LS009 change 1, amended 2026-12-11) |
 
 Versions (`VERSIONS` in `lab.py`): C1 with either device older, C7 with the joiner older or the two others older, C9
-with the rejoiner or the one who stayed older.
+with the rejoiner or the one who stayed older, C10 with an answerer or the owner older.
 
 ## What it found (2026-12-10, its first runs)
 

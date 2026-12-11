@@ -733,6 +733,29 @@ TEST_F(GuestTwoRelaysTest, TheOwnersNumberedMoveIsFollowedAndOlderWordsAreNot) {
   Finish("hop_group_relay_numbered_move");
 }
 
+TEST_F(HopTraceTest, AMemberWhosePairFailedTakesTheRelayTheOwnerNamed) {
+  // Two answering at once (the comms consumer's lab, group_fourth_answers_late): C counts two joined, the owner (A)
+  // counted three, took a relay and said so by number. C's count keeps that notice from moving it (a pair call by its
+  // count), but it is recorded. Then C's pair fails (the owner's take closed it): C waits for the group's relay
+  // (LS009 change 1, amended) and takes the one the owner named.
+  Leaves("B");
+  ASSERT_EQ(*sessions_.CountJoined(kCall), 2u);
+  for (auto& [name, member] : members_) {
+    (void)name;
+    member.sender->Start();
+  }
+  OnCallsOwner([&] { (void)topo_->OnInboundGroupRelay(kCall, GroupRelayFrom("A", 1, kHop), "account:A"); });
+  sim_.Note("C", "A's call_group_relay v1 = relay (C counts two)");
+  sim_.Advance(1'000);
+  EXPECT_FALSE(c_client_->IsAttached()) << "a pair call by C's count: not taken";
+  EXPECT_EQ(topo_->GroupRelay().version, 1u) << "recorded";
+  OnCallsOwner([&] { topo_->WaitForGroupRelay(kCall); });
+  sim_.Note("C", "C's pair failed: waits for the group's relay");
+  ASSERT_TRUE(sim_.AdvanceUntil([&] { return c_client_->IsAttached() && topo_->IsSfuAttached(); }, 10'000))
+      << sim_.Trace().Text();
+  EXPECT_EQ(c_client_->AttachedRelay(), kHop);
+}
+
 TEST_F(HopTraceTest, WhenTheOwnersLeaveTheNextByTheRuleTakesOver) {
   // LS009 change 5's hand-over: A owns the group (the earliest joined), then B, then C. A leaves: B is the owner, C
   // says nothing. B leaves too: C is the owner now and names the relay the group is on, by number (v1: it knew none).

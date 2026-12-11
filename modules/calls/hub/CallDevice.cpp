@@ -386,11 +386,30 @@ void CallDevice::OnDirectMediaFailed(const std::string& call_id, const LiveCallF
   if (!call || !call->IsOpen()) {
     return;
   }
-  // A failed pair ends the call for this member, in a group call too (LS009 changes 1, 7 and 8: with three joined
-  // the relay runs from the start; a relay take supersedes a pair still connecting).
+  if (IsGroupCall(call_id)) {
+    // A group call's failed pair waits for the group's relay (LS009 change 1, amended 2026-12-11): two answering at
+    // once, the owner's relay take closes the pair it was connecting with one of them (change 7), whose own count may
+    // still say two. The owner's relay takes the call; nothing within the attach wait (45 s): it leaves.
+    if (CallMedia* media = call_media_.Find(call_id)) {
+      log().info << "group call's pair failed: waiting for the group's relay call_id=" << call_id;
+      live_calls_.NoteDirectHandedToHop(call_id);
+      media->WaitForGroupRelay();
+      return;
+    }
+  }
+  // A failed pair ends a 1:1 call for this member (LS009 change 1).
   live_calls_.NoteMediaFailure(call_id, failure);
   // As the next event: the leave stops the media and the path, never inside the path's report.
   outbox_.Emit(session_event::EndOnMediaFailure{call_id});
+}
+
+bool CallDevice::IsGroupCall(const std::string& call_id) const {
+  auto session = sessions_.LoadSession(call_id);
+  if (!session || !session->has_value()) {
+    return false;
+  }
+  auto offered = sessions_.ListParticipants(call_id);
+  return CallSessionLogic::IsGroupCall(**session, offered ? offered->size() : 0);
 }
 
 void CallDevice::EndOnMediaFailure(const std::string& call_id) {
@@ -673,6 +692,12 @@ LiveInboundPorts CallDevice::MakeDoorwayPorts() {
   ports.session_open = [this](const std::string& call_id) {
     auto session = sessions_.LoadSession(call_id);
     return session && session->has_value() && (*session)->state != CallSessionState::Ended;
+  };
+  ports.takes_pair = [this](const std::string& call_id) {
+    // The relay has the call (seated, or a take on its way): a pair hello is refused as one for an ended call (LS009
+    // change 7), not accepted and then ignored.
+    CallMedia* media = call_media_.Find(call_id);
+    return !media || !media->RelayHasIt();
   };
   ports.frame_context = [](const std::string& call_id) { return CallMediaPairContext(call_id); };
   // Privacy: a relay-only pair's answer takes the peer's set relay-only, whatever reach the offerer dialed with.

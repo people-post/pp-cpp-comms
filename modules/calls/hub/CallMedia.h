@@ -186,6 +186,13 @@ public:
   const LiveParticipants& Participants() const { return session_.Participants(); }
   /** The call's live session as the screen reads it (its snapshot carries it, CallUiState::session). */
   LiveSessionView SessionView() const { return session_.View(); }
+  /** The relay has the call's session: seated on it, or a take on its way (a pair hello is refused then). */
+  bool RelayHasIt() const { return session_.Path().RelayInPlay(); }
+  /**
+   * A group call's pair failed (LS009 change 1, amended): the call waits for the group's relay, the one its owner
+   * named if this device recorded one, for the attach wait.
+   */
+  void WaitForGroupRelay();
   /** The engine runs the call on the hop. */
   bool IsOnHop() const;
   /** The seat released the call's media: the hop lets go of the call (Detach, attach state). */

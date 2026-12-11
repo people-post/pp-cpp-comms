@@ -268,6 +268,8 @@ private:
   void OnDirectMediaFailed(const std::string& call_id, const LiveCallFailure& failure);
   /** The queued ending of a 1:1 call whose media failed (MediaUnavailable). */
   void EndOnMediaFailure(const std::string& call_id);
+  /** A group's call (offered by a group, or to more than one other): its failed pair waits for the relay. */
+  bool IsGroupCall(const std::string& call_id) const;
   void RetryAnswererKick(const std::string& call_id);
   /** Flush deferred inbox/TailSync when no ActiveLocalCall remains. */
   void MaybeCatchUpAfterCall();

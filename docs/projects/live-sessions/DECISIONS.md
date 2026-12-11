@@ -404,9 +404,11 @@ to the pair path. Keeps [LS007](#ls007--session-and-participants-the-only-things
 and participants, [V057](../p2p-av-calls/DECISIONS.md#v057--the-calls-media-is-the-paths-only-way-to-the-engine-parts-report-events)'s
 single writer and "parts report events", and V050's monotonic hop. **Amended 2026-12-10** (Hongwei, while step 5
 was built) with three more behaviour changes, DESIGN § Behaviour changes 7–9: a relay take supersedes a pair still
-connecting, so a group's failed direct leg no longer waits for the relay (decision 4's first change); the joined count
+connecting (decision 4's first change); the joined count
 picks the transport, not the Status; the screen's Status is Connecting, Live or Reconnecting, and the take is the
-group relay's version. **Built** in S5e (2026-12-10; the result: [DESIGN § The epoch rule, "As built"](DESIGN.md#the-epoch-rule), [CALLS § State machines a call runs](../../architecture/CALLS.md#state-machines-a-call-runs-as-built)).
+group relay's version. **Amended 2026-12-11** (Hongwei): a group call's failed pair waits for the group's relay
+again (change 1), and a pair hello the relay's take superseded is refused (change 7) — found by a mixed-version lab.
+**Built** in S5e (2026-12-10; the result: [DESIGN § The epoch rule, "As built"](DESIGN.md#the-epoch-rule), [CALLS § State machines a call runs](../../architecture/CALLS.md#state-machines-a-call-runs-as-built)).
 
 **Context:** a call is complicated because too many state machines describe the same few facts, and keep each other
 in step through callbacks and events.

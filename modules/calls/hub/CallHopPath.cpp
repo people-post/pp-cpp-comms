@@ -1004,20 +1004,44 @@ Roe<void> CallHopPath::OnInboundGroupRelay(const std::string& call_id, const Cal
   if (step == GroupRelayStep::Record) {
     return {};
   }
+  TakeGroupRelay(call_id);
+  return {};
+}
+
+bool CallHopPath::TakeGroupRelay(const std::string& call_id) {
   CallSfuAttachDetail attach;
   attach.call_id = call_id;
-  attach.hop_peer_id = notice.relay;
-  attach.hop_multiaddr = notice.relay_multiaddr.empty() ? ranking_.HopMultiaddr(notice.relay) : notice.relay_multiaddr;
+  attach.hop_peer_id = group_relay_.relay;
+  attach.hop_multiaddr =
+      group_relay_.relay_multiaddr.empty() ? ranking_.HopMultiaddr(group_relay_.relay) : group_relay_.relay_multiaddr;
   if (!ExpectsInboundSfuAttach(call_id, attach)) {
-    return {};
+    return false; // a pair call by this device's count: kept (recorded) for when it waits for the relay
   }
-  const bool moved = LeaveSeatForMove(call_id, notice.relay); // a move leaves the old seat first
+  const bool moved = LeaveSeatForMove(call_id, group_relay_.relay); // a move leaves the old seat first
   StepPath(LivePathEvent::RelayAttach, call_id);
   if (!moved && SettleInboundSfuAttachWithoutDial(call_id, attach)) {
-    return {};
+    return true;
   }
   StartInboundSfuAttach(call_id, attach);
-  return {};
+  return true;
+}
+
+void CallHopPath::WaitForGroupRelay(const std::string& call_id) {
+  if (!ForThisCall(call_id, "WaitForGroupRelay")) {
+    return;
+  }
+  size_t n_joined = 0;
+  if (auto joined = sessions_.CountJoined(call_id)) {
+    n_joined = *joined;
+  }
+  JoinGroupWithoutHint(call_id, n_joined); // the attach wait, and the path waiting for the relay
+  const std::string owner = GroupOwnerOf(call_id);
+  if (group_relay_.version > 0 && !group_relay_.relay.empty() && !owner.empty() && group_relay_.owner == owner &&
+      !path_.Seated() && !path_.InFlight()) {
+    log().info << "waiting for the group's relay: taking the owner's v" << group_relay_.version << "="
+               << group_relay_.relay << " call_id=" << call_id;
+    (void)TakeGroupRelay(call_id);
+  }
 }
 
 bool CallHopPath::LeaveHopForOwnerMove(const std::string& call_id, const CallSfuAttachDetail& attach,

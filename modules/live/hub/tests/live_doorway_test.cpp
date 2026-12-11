@@ -57,6 +57,7 @@ protected:
 /** Ports backed by test state (read on the calls owner). */
 struct InboundFixture {
   std::atomic<bool> session_open{true};
+  std::atomic<bool> takes_pair{true};
   std::atomic<bool> key_stored{false};
   std::atomic<int> accepted{0};
   std::mutex mu;
@@ -65,6 +66,7 @@ struct InboundFixture {
   LiveInboundPorts Ports() {
     LiveInboundPorts ports;
     ports.session_open = [this](const std::string&) { return session_open.load(); };
+    ports.takes_pair = [this](const std::string&) { return takes_pair.load(); };
     ports.load_key = [this](const std::string&, uint32_t) -> std::optional<ByteVector> {
       if (key_stored.load()) {
         return ByteVector(32, 0x22);
@@ -103,6 +105,21 @@ TEST_F(LiveDoorwayTest, InboundRejectedWithoutOpenSession) {
   LivePairCallbacks cbs;
   ASSERT_TRUE(transport_->DeliverHello(params, cbs));
   EXPECT_TRUE(params.media_key.empty()) << "empty key → transport NACKs";
+  EXPECT_FALSE(cbs.on_connected);
+  EXPECT_EQ(fx.accepted.load(), 0);
+}
+
+// LS009 change 7: once the session's relay has it, a pair hello is refused as one for a session no longer open (it
+// was accepted and then ignored).
+TEST_F(LiveDoorwayTest, AHelloForASessionTheRelayHasIsRefused) {
+  InboundFixture fx;
+  fx.takes_pair = false;
+  fx.key_stored = true;
+  doorway_->SetPorts(fx.Ports());
+  auto params = InboundParams();
+  LivePairCallbacks cbs;
+  ASSERT_TRUE(transport_->DeliverHello(params, cbs));
+  EXPECT_TRUE(params.media_key.empty()) << "refused: the transport NACKs";
   EXPECT_FALSE(cbs.on_connected);
   EXPECT_EQ(fx.accepted.load(), 0);
 }
