@@ -50,6 +50,11 @@ else()
   project(pp-cpp-comms VERSION 0.16.1 LANGUAGES CXX C)
 endif()
 
+# Release unless the command line says otherwise, for this repo's own builds (a single-config generator, no build type
+# given). Inside another project the build type is the consumer's (CS018).
+if(PROJECT_IS_TOP_LEVEL AND NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
 if(MSVC AND PROJECT_IS_TOP_LEVEL)
   # As an app's root does, for this repo's own CI: the default (/MD) CRT for every library, no windows.h min/max
   # macros, Windows 7+, for everything in the build. Inside another project these are the consumer's to choose
