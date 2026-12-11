@@ -91,7 +91,11 @@ LivePathStep RelayStep(const LiveSessionPath& now, const LivePathEvent event, co
       return step;
     }
     case LivePathEvent::SeatLost:
-      return on_relay && now.Is(State::Live) ? To(now, State::Recovering, Why::SeatLost) : Ignore(now);
+      // From Live, or from the quiet a lost seat shows first (a dead relay goes silent before its transport is found
+      // lost): the transport is the reason, as LinkLost is on the pair.
+      return on_relay && (now.Is(State::Live) || now.Recovering(Why::NeverHeard))
+                 ? To(now, State::Recovering, Why::SeatLost)
+                 : Ignore(now);
     case LivePathEvent::NeverHeard:
       return on_relay && now.Is(State::Live) ? To(now, State::Recovering, Why::NeverHeard) : Ignore(now);
     case LivePathEvent::RelayGaveUp:

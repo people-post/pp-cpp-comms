@@ -357,9 +357,15 @@ private:
   /** S5e 6d: the seat lost long (the gone window) with no word from the owner takes the owner as gone. */
   void OnSeatLostLong(const hop_path_event::SeatLostLong& due);
   void OnPeerProbed(const hop_path_event::PeerProbed& probed);
+  void OnProbeDue(const hop_path_event::ProbeDue& due);
+  /** Both probes answered (or the round's budget ran out): the owner gone, or look again after another window. */
+  void JudgeProbes();
   std::optional<bool> probe_owner_;
   std::optional<bool> probe_other_;
   std::string probe_other_id_;
+  /** The probe round in flight: answers from an earlier one (a reach that outlived its budget) change nothing. */
+  uint64_t probe_round_ = 0;
+  uint64_t probe_timer_ = 0;
   uint64_t seat_lost_armed_ = 0;
   uint64_t seat_lost_timer_ = 0;
   uint64_t seat_lost_version_ = 0;

@@ -1,0 +1,107 @@
+name: lab-nightly
+
+# Comms' lab every night on main (tools/lab/README.md, docs/projects/comms-lab CL001): every scenario three times in
+# the lab's container, and the version scenarios again with the newest older tag's node (CL004). A scenario that fails
+# opens or updates an issue labelled lab-nightly (its failures, and this run); one that passes again closes it. Never on
+# pull requests — run it by hand for a change to the paths, the session or the engine.
+
+on:
+  schedule:
+    - cron: '21 9 * * *' # 09:21 UTC, past the mesh's and Amp's
+  workflow_dispatch:
+    inputs:
+      scenarios:
+        description: 'Scenarios (space-separated; empty: all)'
+        default: ''
+      repeat:
+        description: 'Runs of each scenario'
+        default: '3'
+      old_tag:
+        description: 'The older build for the version scenarios (a tag; empty: the newest older tag with the lab)'
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lab-nightly
+  cancel-in-progress: false
+
+jobs:
+  lab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      issues: write # one issue per failing scenario
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the tags: the version scenarios' older build
+
+      - name: Install Linux deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libx11-dev libxext-dev libxcursor-dev libxinerama-dev libxi-dev libxrandr-dev libxfixes-dev libxrender-dev libxss-dev libgl-dev libdbus-1-dev libssl-dev libpulse-dev libasound2-dev
+
+      - name: Build the lab node
+        run: |
+          cmake -B build -S . -G Ninja -DCMAKE_BUILD_TYPE=Release -DPP_BUILD_TESTS=ON -DPP_COMMS_TESTS=OFF -DPP_COMMS_BUILD_LAB=ON
+          cmake --build build --target pp-comms-lab-node
+
+      - name: Build the older node
+        id: old
+        env:
+          OLD_TAG: ${{ inputs.old_tag || '' }}
+        run: |
+          # The newest tag that has the lab node and is not this commit (CL004); none yet: the version runs wait.
+          tag="$OLD_TAG"
+          if [ -z "$tag" ]; then
+            head="$(git rev-parse HEAD)"
+            for t in $(git tag -l 'v*' --sort=-v:refname); do
+              [ "$(git rev-list -n 1 "$t")" = "$head" ] && continue
+              if git cat-file -e "$t:tools/lab/CommsLabNode.cpp" 2>/dev/null; then
+                tag="$t"
+                break
+              fi
+            done
+          fi
+          if [ -z "$tag" ]; then
+            echo "No older tag has the lab node yet: the version scenarios run against this build only."
+            exit 0
+          fi
+          git worktree add --detach "${RUNNER_TEMP}/old" "$tag"
+          cmake -B "${RUNNER_TEMP}/old-build" -S "${RUNNER_TEMP}/old" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DPP_BUILD_TESTS=ON -DPP_COMMS_TESTS=OFF -DPP_COMMS_BUILD_LAB=ON
+          cmake --build "${RUNNER_TEMP}/old-build" --target pp-comms-lab-node
+          echo "node=${RUNNER_TEMP}/old-build/tools/lab/pp-comms-lab-node" >> "$GITHUB_OUTPUT"
+          echo "Version scenarios against $tag."
+
+      - name: Run the lab
+        env:
+          SCENARIOS: ${{ inputs.scenarios || '' }}
+          REPEAT: ${{ inputs.repeat || '3' }}
+          OLD_NODE: ${{ steps.old.outputs.node }}
+        run: |
+          old=()
+          if [ -n "$OLD_NODE" ]; then
+            old=(--old-node "$OLD_NODE")
+          fi
+          # shellcheck disable=SC2086 # scenarios are words
+          BUILD_DIR=build LAB_OUT="${GITHUB_WORKSPACE}/lab-out" \
+            tools/lab/run.sh build/tools/lab/pp-comms-lab-node "${old[@]}" --repeat "$REPEAT" $SCENARIOS
+
+      - name: Keep the lab's logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab-nightly
+          path: lab-out
+          retention-days: 14
+
+      - name: Issues for failing scenarios
+        if: always() && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 build/_deps/pp_cpp_amp-src/tools/lab/nightly_issues.py lab-out/summary.json

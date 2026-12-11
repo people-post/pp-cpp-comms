@@ -148,11 +148,17 @@ struct Continue {
 struct SeatLostLong {
   uint64_t armed = 0;
 };
-/** A probe of `identity`'s device answered (S5e 6d), for the loss `armed`. */
+/** A probe of `identity`'s device answered (S5e 6d), for the loss `armed` and its probe `round`. */
 struct PeerProbed {
   uint64_t armed = 0;
+  uint64_t round = 0;
   std::string identity;
   bool reached = false;
+};
+/** A probe round's budget ran out (kOwnerProbeBudgetMs): a device not reached by then counts as unreachable. */
+struct ProbeDue {
+  uint64_t armed = 0;
+  uint64_t round = 0;
 };
 
 } // namespace hop_path_event
@@ -160,7 +166,7 @@ struct PeerProbed {
 /** The relay seat's own events (an attach's answer, the transport lost) come first: the seat takes them back. */
 using HopPathEvent =
     std::variant<LiveRelaySeatEvent, LiveRelayPathEvent, hop_path_event::RefuseGuest, hop_path_event::Continue,
-                 hop_path_event::SeatLostLong, hop_path_event::PeerProbed, HopMigrateEvent>;
+                 hop_path_event::SeatLostLong, hop_path_event::PeerProbed, hop_path_event::ProbeDue, HopMigrateEvent>;
 
 /** The 1:1 path's (CallDirectPath) own events. */
 /** What the 1:1 connect sequence (`LivePairPath`) reports to itself. */

@@ -1,0 +1,579 @@
+#!/usr/bin/env python3
+"""Comms' lab (tools/lab/README.md): calls on real sockets, NATs and time, and between versions. Runs inside the labs'
+privileged container on pp-cpp-amp's lab machinery (netlab.py, labnode.py — run.sh mounts them); exits non-zero when a
+scenario fails.
+
+Each scenario builds a network shape, starts devices (pp-comms-lab-node: the call stack with no GUI) and a serving node
+(the same binary with --serve: their seed and their group calls' relay), and asserts on what the calls show (`state`)
+and the frames the engines count. A scenario in VERSIONS runs again with one device from an older build (--old-node),
+each way round (CL004)."""
+
+import argparse
+import json
+import os
+import shutil
+import sys
+import threading
+import time
+import traceback
+
+from labnode import LabNode
+from netlab import PORT, Scenario, sh
+
+# The engine sends an audio frame every 40 ms (silence included, V067): 25 a second.
+FRAMES_PER_SECOND = 25
+# The longest wait between two received frames on a steady call (the network's jitter and the receive path's).
+STEADY_MAX_GAP_MS = 400
+
+
+class CommsNode(LabNode):
+    """pp-comms-lab-node's commands (CommsLabNode.cpp)."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.account = self.ready.get("account", "")
+
+    def contact(self, other, ip):
+        return self.command("contact", 15, cmd="contact", account=other.account, peer=other.peer_id,
+                            multiaddr=Scenario.addr(other, ip))
+
+    def group(self, group_id, members):
+        return self.command("group", 15, cmd="group", group_id=group_id, members=[m.account for m in members])
+
+    def call(self, *people, group_id=None):
+        fields = {"cmd": "call", "to": [p.account for p in people]}
+        if group_id:
+            fields["group_id"] = group_id
+        return self.command("call", 20, **fields)
+
+    def send(self, **fields):
+        """A command without waiting for its answer (wait for it with `wait`)."""
+        self.proc.stdin.write(json.dumps(fields) + "\n")
+        self.proc.stdin.flush()
+
+    def accept(self):
+        return self.command("accept", 15, cmd="accept")
+
+    def decline(self):
+        return self.command("decline", 15, cmd="decline")
+
+    def leave(self):
+        return self.command("leave", 15, cmd="leave")
+
+    def watch(self):
+        return self.command("watch", 15, cmd="watch")
+
+    def network(self):
+        return self.command("network", 15, cmd="network")
+
+    def state(self):
+        return self.command("state", 20, cmd="state")
+
+    def kill(self):
+        """The device dies: no leave, no bye."""
+        self.proc.kill()
+        self.proc.wait()
+        try:
+            self.proc.stdin.close()
+        except (BrokenPipeError, OSError):
+            pass
+
+    def quit(self, timeout=20):
+        if self.proc.poll() is not None:  # killed by the scenario
+            return self.proc.returncode
+        return super().quit(timeout)
+
+
+# --- Waiting on what the calls show ---------------------------------------------------------------------------------
+
+
+def until(nodes, ok, timeout, step=0.25):
+    """Poll each node's state until `ok(states)` holds (states: name → state) or `timeout`; the last states."""
+    end = time.monotonic() + timeout
+    while True:
+        states = {node.name: node.state() for node in nodes}
+        if ok(states) or time.monotonic() > end:
+            return states
+        time.sleep(step)
+
+
+def in_call(state):
+    return state.get("phase") == "InCall" and state.get("media_status") == "Live"
+
+
+def watch(state):
+    return state.get("media", {}).get("watch", {})
+
+
+def call_row(state, call_id):
+    for row in state.get("calls", []):
+        if row.get("call_id") == call_id:
+            return row
+    return {}
+
+
+def publishers(state):
+    """Publisher streams the engine has received from (since its start)."""
+    return [x for x in state.get("media", {}).get("streams", []) if x.get("rx", 0) > 0]
+
+
+def stream_rx(state):
+    """Frames received per publisher stream since the watch."""
+    return {s["stream"]: s["rx"] for s in watch(state).get("streams", [])}
+
+
+def expect_media(s, name, state, seconds, publishers=1, max_gap_ms=STEADY_MAX_GAP_MS):
+    """`name` received from `publishers` streams for the last `seconds` (most frames, no long gap)."""
+    w = watch(state)
+    least = int(seconds * FRAMES_PER_SECOND * 0.8) * publishers
+    s.expect(f"{name}: frames arrive", w.get("rx", 0) >= least, w)
+    heard = [rx for rx in stream_rx(state).values() if rx >= seconds * FRAMES_PER_SECOND * 0.6]
+    s.expect(f"{name}: from {publishers} publisher(s)", len(heard) >= publishers, w)
+    s.expect(f"{name}: no gap past {max_gap_ms} ms", 0 < w.get("max_gap_ms", -1) <= max_gap_ms, w)
+    s.expect(f"{name}: frames go out", w.get("tx", 0) >= int(seconds * FRAMES_PER_SECOND * 0.8), w)
+
+
+# --- Shapes -----------------------------------------------------------------------------------------------------------
+
+
+def devices(s, names, seeds):
+    """Start a device in each namespace of `names`, its seeds `seeds`, all on this scenario's inbox."""
+    inbox = os.path.join(s.out, f"{s.name}-inbox")
+    shutil.rmtree(inbox, ignore_errors=True)
+    os.makedirs(inbox)
+    args = ["--inbox", inbox]
+    for seed in seeds:
+        args += ["--seed", seed]
+    return [s.node(name, name, *args) for name in names]
+
+
+def introduce(pairs):
+    """Each device knows the other: (node, ip it advertises) for each."""
+    for one, one_ip in pairs:
+        for other, other_ip in pairs:
+            if one is not other:
+                r = one.contact(other, other_ip)
+                if not r.get("ok"):
+                    raise RuntimeError(f"{one.name} contact {other.name}: {r}")
+
+
+def lan(s, hosts, relays=1):
+    """`hosts` on one LAN behind a cone router; `relays` serving nodes outside (11.0.0.10, .20, …). The relays' seeds."""
+    n = s.net
+    n.bridge("inet0")
+    n.bridge("lan1")
+    seeds = []
+    for i in range(relays):
+        name = f"relay{i + 1}"
+        ip = f"11.0.0.{10 * (i + 1)}"
+        n.host(name, "inet0", f"{ip}/24")
+        relay = s.node(name, name, "--serve")
+        seeds.append(s.addr(relay, ip))
+    n.router("r1", "inet0", "11.0.0.2/24", "lan1", "10.1.0.1/24", "cone")
+    ips = {}
+    for i, host in enumerate(hosts):
+        ips[host] = f"10.1.0.{i + 2}"
+        n.host(host, "lan1", f"{ips[host]}/24", "10.1.0.1")
+    return seeds, ips
+
+
+def behind_nats(s, hosts, nat, routed=False, relays=1):
+    """Each of `hosts` behind its own NAT router (`nat`: cone or symmetric); relays outside. Flat internet on inet0, or
+    `routed` (two core routers between two edges, 20 ms per access link)."""
+    n = s.net
+    seeds = []
+    if routed:
+        n.routed_internet()
+        for i in range(relays):
+            name = f"relay{i + 1}"
+            ip = f"11.0.0.{10 * (i + 1)}"
+            n.host(name, "mid", f"{ip}/24")
+            n.service_routes(name)
+            seeds.append(s.addr(s.node(name, name, "--serve"), ip))
+    else:
+        n.bridge("inet0")
+        for i in range(relays):
+            name = f"relay{i + 1}"
+            ip = f"11.0.0.{10 * (i + 1)}"
+            n.host(name, "inet0", f"{ip}/24")
+            seeds.append(s.addr(s.node(name, name, "--serve"), ip))
+    ips = {}
+    for i, host in enumerate(hosts):
+        lan_bridge = f"lan{i + 1}"
+        router = f"r{i + 1}"
+        n.bridge(lan_bridge)
+        if routed:
+            edge = ("edgea", "11.0.1") if i % 2 == 0 else ("edgeb", "11.0.2")
+            n.router(router, edge[0], f"{edge[1]}.{i + 2}/24", lan_bridge, f"10.{i + 1}.0.1/24", nat,
+                     wan_gateway=f"{edge[1]}.1")
+            n.netem(router, "wan", "delay 20ms")
+        else:
+            n.router(router, "inet0", f"11.0.0.{100 + i}/24", lan_bridge, f"10.{i + 1}.0.1/24", nat)
+        ips[host] = f"10.{i + 1}.0.2"
+        n.host(host, lan_bridge, f"{ips[host]}/24", f"10.{i + 1}.0.1")
+    return seeds, ips
+
+
+def cut(ns):
+    """`ns` loses its network: every UDP datagram in and out dropped (undo: mend)."""
+    sh(f"ip netns exec {ns} nft add table inet labcut")
+    sh(f"ip netns exec {ns} nft 'add chain inet labcut in {{ type filter hook input priority 0; }}'")
+    sh(f"ip netns exec {ns} nft 'add chain inet labcut out {{ type filter hook output priority 0; }}'")
+    sh(f"ip netns exec {ns} nft add rule inet labcut in meta l4proto udp drop")
+    sh(f"ip netns exec {ns} nft add rule inet labcut out meta l4proto udp drop")
+
+
+def mend(ns):
+    sh(f"ip netns exec {ns} nft delete table inet labcut")
+
+
+def place_and_answer(s, caller, callee, timeout=45):
+    """`caller` calls `callee`, who answers once it rings; both in the call with media live. The call id."""
+    placed = caller.call(callee)
+    s.expect("the call is placed", placed.get("ok"), placed)
+    rang = until([callee], lambda st: st[callee.name].get("ringing"), 20)
+    s.expect(f"{callee.name} rings", rang[callee.name].get("ringing") == placed.get("call_id"), rang[callee.name])
+    callee.accept()
+    states = until([caller, callee], lambda st: all(in_call(x) for x in st.values()), timeout)
+    for name, state in states.items():
+        s.expect(f"{name}: in the call, media live", in_call(state), state)
+    return placed.get("call_id"), states
+
+
+def steady(s, nodes, seconds=5, publishers=1):
+    """Media flows steadily at each of `nodes` for `seconds`."""
+    for node in nodes:
+        node.watch()
+    time.sleep(seconds)
+    for node in nodes:
+        expect_media(s, node.name, node.state(), seconds, publishers)
+
+
+def hang_up(s, leaver, other, call_id):
+    leaver.leave()
+    states = until([leaver, other], lambda st: all(x.get("phase") == "Idle" for x in st.values()), 20)
+    for name, state in states.items():
+        s.expect(f"{name}: idle after the hang-up", state.get("phase") == "Idle", state)
+    s.expect(f"{leaver.name} left", call_row(states[leaver.name], call_id).get("end_reason") == "LocalLeave",
+             states[leaver.name])
+    s.expect(f"{other.name}: ended by them", call_row(states[other.name], call_id).get("end_reason") == "RemoteEnded",
+             states[other.name])
+
+
+# --- Scenarios --------------------------------------------------------------------------------------------------------
+
+
+def lan_call(s):
+    """C1 — two devices on one LAN behind a router; a serving node outside. A 1:1 call placed and answered: both in
+    the call, media both ways with no gap, the hang-up ends it on both sides."""
+    seeds, ips = lan(s, ["a", "b"])
+    a, b = devices(s, ["a", "b"], seeds)
+    introduce([(a, ips["a"]), (b, ips["b"])])
+    call_id, states = place_and_answer(s, a, b)
+    s.results["path_kind"] = {n: st.get("path_kind") for n, st in states.items()}
+    steady(s, [a, b])
+    hang_up(s, a, b, call_id)
+
+
+def relayed_call(s):
+    """C2 — each device behind its own symmetric NAT (no punch can work); a serving node outside. The call connects
+    over the relay and media flows both ways."""
+    seeds, ips = behind_nats(s, ["a", "b"], "symmetric")
+    a, b = devices(s, ["a", "b"], seeds)
+    introduce([(a, ips["a"]), (b, ips["b"])])
+    call_id, states = place_and_answer(s, a, b, timeout=60)
+    s.results["path_kind"] = {n: st.get("path_kind") for n, st in states.items()}
+    steady(s, [a, b])
+    hang_up(s, b, a, call_id)
+
+
+def punched_call(s):
+    """C3 — each device behind its own cone NAT, two core routers between, 20 ms per access link; a serving node in
+    the middle. The call connects (relayed or punched) and media flows; within 20 s it is on a direct link (the
+    upgrade punches through the cone NATs), with no gap past 1 s while it moves."""
+    seeds, ips = behind_nats(s, ["a", "b"], "cone", routed=True)
+    a, b = devices(s, ["a", "b"], seeds)
+    introduce([(a, ips["a"]), (b, ips["b"])])
+    call_id, states = place_and_answer(s, a, b, timeout=60)
+    s.results["first_path_kind"] = {n: st.get("path_kind") for n, st in states.items()}
+    for node in (a, b):
+        node.watch()
+    direct = ("direct", "punched")
+    moved = until([a, b], lambda st: all(x.get("path_kind") in direct for x in st.values()), 20, step=0.5)
+    s.results["path_kind"] = {n: st.get("path_kind") for n, st in moved.items()}
+    s.expect("the call moves onto a direct link", all(x.get("path_kind") in direct for x in moved.values()),
+             s.results["path_kind"])
+    time.sleep(3)
+    for node in (a, b):
+        st = node.state()
+        s.expect(f"{node.name}: in the call", in_call(st), st)
+        s.expect(f"{node.name}: no gap past 1000 ms over the move", 0 < watch(st).get("max_gap_ms", -1) <= 1000,
+                 watch(st))
+    hang_up(s, a, b, call_id)
+
+
+def link_lost_and_mended(s):
+    """C4 — a 1:1 call on a LAN; one device loses its network for 8 s. Both show the call reconnecting (the path
+    Recovering: the link lost; the peer is not dimmed meanwhile, our side's recovery says so), then the link comes back:
+    the call goes on, media flows again, nothing ended."""
+    seeds, ips = lan(s, ["a", "b"])
+    a, b = devices(s, ["a", "b"], seeds)
+    introduce([(a, ips["a"]), (b, ips["b"])])
+    call_id, _ = place_and_answer(s, a, b)
+    steady(s, [a, b], seconds=3)
+    cut("a")
+    lost = until([a, b], lambda st: all(x.get("media_status") == "Reconnecting" for x in st.values()), 12)
+    for name, state in lost.items():
+        s.expect(f"{name}: reconnecting while the link is gone", state.get("media_status") == "Reconnecting", state)
+    time.sleep(max(0, 8 - 4))
+    mend("a")
+    back = until([a, b], lambda st: all(in_call(x) for x in st.values()), 30)
+    for name, state in back.items():
+        s.expect(f"{name}: back in the call", in_call(state), state)
+        s.expect(f"{name}: the call did not end", call_row(state, call_id).get("state") == "Joined", state)
+    steady(s, [a, b], seconds=4)
+    hang_up(s, b, a, call_id)
+
+
+def link_lost_for_good(s):
+    """C5 — a 1:1 call on a LAN; one device loses its network for good. Past the reconnect window (30 s) the call
+    ends on the side still online, as dropped, and on the cut-off side too."""
+    seeds, ips = lan(s, ["a", "b"])
+    a, b = devices(s, ["a", "b"], seeds)
+    introduce([(a, ips["a"]), (b, ips["b"])])
+    call_id, _ = place_and_answer(s, a, b)
+    cut("a")
+    ended = until([a, b], lambda st: all(call_row(x, call_id).get("state") == "Ended" for x in st.values()), 60,
+                  step=1.0)
+    for name, state in ended.items():
+        s.expect(f"{name}: the call ended", call_row(state, call_id).get("state") == "Ended", state)
+    s.results["end_reasons"] = {n: call_row(st, call_id).get("end_reason") for n, st in ended.items()}
+    mend("a")
+
+
+def calling_each_other(s):
+    """C6 — both press Call before either invite lands. Each keeps the lower call id: one call, no ring, both in."""
+    seeds, ips = lan(s, ["a", "b"])
+    a, b = devices(s, ["a", "b"], seeds)
+    introduce([(a, ips["a"]), (b, ips["b"])])
+    a.send(cmd="call", to=[b.account])
+    b.send(cmd="call", to=[a.account])
+    placed = [a.wait("call", 20), b.wait("call", 20)]
+    s.expect("both calls are placed", all(p.get("ok") for p in placed), placed)
+    winner = min(p.get("call_id", "") for p in placed)
+    states = until([a, b], lambda st: all(in_call(x) for x in st.values()), 45)
+    for name, state in states.items():
+        s.expect(f"{name}: in the call", in_call(state), state)
+        s.expect(f"{name}: the one call is the lower id", state.get("active_call_id") == winner, state)
+        s.expect(f"{name}: nothing rings", not state.get("ringing"), state)
+    steady(s, [a, b], seconds=3)
+    hang_up(s, a, b, winner)
+
+
+def two_then_three(s):
+    """C7 — a group call of three on a LAN, a serving node outside. The first answer makes a 1:1 call (the pair); the
+    third's answer moves the call onto the relay (V050), the pair's media closing at the seat's commit (S5e step 7).
+    Expect each in the call on the relay, hearing the two others, and the two who were on the pair heard through the
+    move with no gap past 2 s."""
+    seeds, ips = lan(s, ["a", "b", "c"])
+    a, b, c = devices(s, ["a", "b", "c"], seeds)
+    introduce([(a, ips["a"]), (b, ips["b"]), (c, ips["c"])])
+    for node in (a, b, c):
+        node.group("g1", [a, b, c])
+    placed = a.call(b, c, group_id="g1")
+    s.expect("the group call is placed", placed.get("ok"), placed)
+    call_id = placed.get("call_id")
+    until([b, c], lambda st: all(x.get("ringing") for x in st.values()), 20)
+    b.accept()
+    pair = until([a, b], lambda st: all(in_call(x) for x in st.values()), 45)
+    for name, state in pair.items():
+        s.expect(f"{name}: in the call (two joined)", in_call(state), state)
+    s.results["pair_path"] = {n: st.get("media_path") for n, st in pair.items()}
+    for node in (a, b):
+        node.watch()
+    c.accept()
+    three = until([a, b, c], lambda st: all(in_call(x) and x.get("media_path") == "hop" and len(publishers(x)) >= 2
+                                            for x in st.values()), 60)
+    for name, state in three.items():
+        s.expect(f"{name}: in the call on the relay", in_call(state) and state.get("media_path") == "hop", state)
+    time.sleep(3)
+    for node in (a, b):
+        st = node.state()
+        s.expect(f"{node.name}: no gap past 2000 ms over the move", 0 < watch(st).get("max_gap_ms", -1) <= 2000,
+                 watch(st))
+    steady(s, [a, b, c], seconds=5, publishers=2)
+    for node in (a, b, c):
+        node.leave()
+    ended = until([a, b, c], lambda st: all(x.get("phase") == "Idle" for x in st.values()), 20)
+    for name, state in ended.items():
+        s.expect(f"{name}: idle after leaving", state.get("phase") == "Idle", state)
+    s.results["call_id"] = call_id
+
+
+def owner_dies_with_relay(s):
+    """C8 — a group call of three on a relay; the call's owner (the earliest joined: the caller) and that relay die at
+    once. The two left lose their seat; past the gone window each probes the owner and the other (S5e 6d), finds the
+    owner gone and the other there, and the hand-over moves the group to the other relay. Expect the two in the call
+    again, hearing each other."""
+    seeds, ips = lan(s, ["a", "b", "c"], relays=2)
+    a, b, c = devices(s, ["a", "b", "c"], seeds)
+    introduce([(a, ips["a"]), (b, ips["b"]), (c, ips["c"])])
+    for node in (a, b, c):
+        node.group("g1", [a, b, c])
+    placed = a.call(b, c, group_id="g1")
+    until([b, c], lambda st: all(x.get("ringing") for x in st.values()), 20)
+    b.accept()
+    until([a, b], lambda st: all(in_call(x) for x in st.values()), 45)
+    c.accept()
+    three = until([a, b, c], lambda st: all(in_call(x) and x.get("media_path") == "hop" and len(publishers(x)) >= 2
+                                            for x in st.values()), 60)
+    s.expect("three on the relay", all(in_call(x) and x.get("media_path") == "hop" for x in three.values()), three)
+    if not all(in_call(x) for x in three.values()):
+        return
+    relays = [n for n in s.nodes if n.name.startswith("relay")]
+    # The owner and the group's relay die together. Which relay the group took is the owner's pick: kill the one whose
+    # media relay seats the three.
+    on = [r for r in relays if r.command("snapshot", 10, cmd="snapshot").get("relay_participants", 0) >= 3]
+    s.results["group_relay"] = [r.name for r in on]
+    died = time.monotonic()
+    a.kill()
+    for relay in on[:1] or relays[:1]:
+        relay.kill()
+    for node in (b, c):
+        node.watch()
+    again = until([b, c], lambda st: all(in_call(x) and len([v for v in stream_rx(x).values() if v > 25]) >= 1
+                                         for x in st.values()), 120, step=1.0)
+    s.results["recovered_after_s"] = round(time.monotonic() - died, 1)
+    for name, state in again.items():
+        s.expect(f"{name}: in the call again, hearing the other", in_call(state) and
+                 len([v for v in stream_rx(state).values() if v > 25]) >= 1, state)
+    s.results["call_id"] = placed.get("call_id")
+
+
+def last_one_stays(s):
+    """C9 — a group call of three on the relay; two leave. The last one stays in the call, waiting for the others
+    (V053: "Waiting for others…", 2 min); one of those who left joins again while it lasts, from the group's call
+    button (a join request answered with the mid-call invite). Expect the two in the call again, hearing each other."""
+    seeds, ips = lan(s, ["a", "b", "c"])
+    a, b, c = devices(s, ["a", "b", "c"], seeds)
+    introduce([(a, ips["a"]), (b, ips["b"]), (c, ips["c"])])
+    for node in (a, b, c):
+        node.group("g1", [a, b, c])
+    placed = a.call(b, c, group_id="g1")
+    call_id = placed.get("call_id")
+    until([b, c], lambda st: all(x.get("ringing") for x in st.values()), 20)
+    b.accept()
+    until([a, b], lambda st: all(in_call(x) for x in st.values()), 45)
+    c.accept()
+    three = until([a, b, c], lambda st: all(in_call(x) and len(publishers(x)) >= 2 for x in st.values()), 60)
+    s.expect("three in the call", all(in_call(x) for x in three.values()), three)
+    a.leave()
+    b.leave()
+    alone = until([c], lambda st: st["c"].get("alone_until_ms", 0) > 0, 30)["c"]
+    s.expect("c: still in the call, waiting for the others", alone.get("phase") == "InCall" and
+             alone.get("alone_until_ms", 0) > 0 and call_row(alone, call_id).get("state") == "Joined", alone)
+    rejoined = b.call(a, c, group_id="g1")  # the group's call button: the call is joinable, so it joins it
+    s.expect("b joins the call again", rejoined.get("ok"), rejoined)
+    back = until([b, c], lambda st: all(in_call(x) and x.get("active_call_id") == call_id for x in st.values()), 45)
+    for name, state in back.items():
+        s.expect(f"{name}: in the same call", in_call(state) and state.get("active_call_id") == call_id, state)
+    s.expect("c: no longer alone", back["c"].get("alone_until_ms", 0) == 0, back["c"])
+    steady(s, [b, c], seconds=4)
+    for node in (b, c):
+        node.leave()
+    ended = until([b, c], lambda st: all(x.get("phase") == "Idle" for x in st.values()), 20)
+    for name, state in ended.items():
+        s.expect(f"{name}: idle after leaving", state.get("phase") == "Idle", state)
+
+
+SCENARIOS = {
+    "C1": lan_call,
+    "C2": relayed_call,
+    "C3": punched_call,
+    "C4": link_lost_and_mended,
+    "C5": link_lost_for_good,
+    "C6": calling_each_other,
+    "C7": two_then_three,
+    "C8": owner_dies_with_relay,
+    "C9": last_one_stays,
+}
+
+# Run again between versions (CL004): which devices take the older build, each way round.
+VERSIONS = {
+    "C1": [{"a": "old"}, {"b": "old"}],
+    "C7": [{"b": "old"}, {"a": "old", "c": "old"}],
+    "C9": [{"b": "old"}, {"c": "old"}],
+}
+
+
+class CommsScenario(Scenario):
+    """A scenario whose devices may run an older build (`versions`: node name → "old")."""
+
+    def __init__(self, name, binary, out, node_class, old_binary=None, versions=None):
+        super().__init__(name, binary, out, node_class)
+        self.old_binary = old_binary
+        self.versions = versions or {}
+
+    def node(self, name, ns, *args):
+        if self.versions.get(name) == "old":
+            binary, self.binary = self.binary, self.old_binary
+            try:
+                return super().node(name, ns, *args)
+            finally:
+                self.binary = binary
+        return super().node(name, ns, *args)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--node", required=True)
+    parser.add_argument("--old-node", help="an older build's node: run the VERSIONS scenarios with it too")
+    parser.add_argument("--out", required=True)
+    parser.add_argument("--repeat", type=int, default=1, help="run each scenario this many times; every run must pass")
+    parser.add_argument("scenarios", nargs="*")
+    args = parser.parse_args()
+    names = args.scenarios or list(SCENARIOS)
+    runs = []
+    for name in names:
+        base = name.split("@")[0]
+        if base not in SCENARIOS:
+            print(f"unknown scenario {name}", flush=True)
+            return 2
+        for i in range(args.repeat):
+            runs.append((name if args.repeat == 1 else f"{name}#{i + 1}", base, None))
+        if args.old_node:
+            for v, versions in enumerate(VERSIONS.get(base, [])):
+                for i in range(args.repeat):
+                    tag = f"{base}@v{v + 1}" + ("" if args.repeat == 1 else f"#{i + 1}")
+                    runs.append((tag, base, versions))
+    summary = {}
+    for run_name, base, versions in runs:
+        s = CommsScenario(run_name.replace("#", "-").replace("@", "-"), args.node, args.out, CommsNode,
+                          old_binary=args.old_node, versions=versions)
+        began = time.monotonic()
+        try:
+            SCENARIOS[base](s)
+        except Exception:  # a scenario that breaks is a failure, with its trace
+            s.failures.append(traceback.format_exc().strip().splitlines()[-1])
+        finally:
+            s.close()
+        summary[run_name] = {
+            "ok": not s.failures,
+            "seconds": round(time.monotonic() - began, 1),
+            "versions": versions or {},
+            "failures": s.failures,
+            "results": s.results,
+        }
+        print(f"{run_name}: {'ok' if not s.failures else 'FAILED'} ({summary[run_name]['seconds']} s)", flush=True)
+        for failure in s.failures:
+            print(f"  {failure}", flush=True)
+    with open(os.path.join(args.out, "summary.json"), "w") as f:
+        json.dump(summary, f, indent=2, default=str)
+    # The container runs as root: what it wrote goes to whoever owns the output folder.
+    owner = os.stat(args.out)
+    sh(f"chown -R {owner.st_uid}:{owner.st_gid} {args.out}")
+    return 0 if all(r["ok"] for r in summary.values()) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

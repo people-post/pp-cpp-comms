@@ -30,6 +30,13 @@ CallSfuAttachDetail BuildSfuAttachFanout(const CallSfuAttachDetail& after_local_
 /** Default attach-wait budget (must outlast multi-hop quote/attach IO). */
 inline constexpr int64_t kSfuAttachWaitDefaultMs = 45000;
 
+/**
+ * S5e 6d: how long a member whose seat is lost waits for its probes of the owner and another member. A device not
+ * reached by then counts as unreachable: a live one answers within seconds (the reach races the relay circuit), and a
+ * dead owner's reach would run its whole dial and circuit budgets (40-75 s in the comms lab's C8) before giving up.
+ */
+inline constexpr int64_t kOwnerProbeBudgetMs = 15000;
+
 enum class SfuAttachWaitPollResult {
   Idle = 0,
   Waiting = 1,

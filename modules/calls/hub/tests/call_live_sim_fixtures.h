@@ -47,6 +47,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -706,6 +707,10 @@ protected:
         done(true);
         return;
       }
+      if (probe_silent_.contains(identity)) {
+        sim_.Note("C", "probe " + identity + " (no answer)"); // a dead device's reach runs on past the probe's budget
+        return;
+      }
       const bool reached = probe_answer_(identity);
       sim_.Note("C", "probe " + identity + (reached ? " reached" : " unreachable"));
       done(reached);
@@ -868,6 +873,8 @@ protected:
       on_send_direct_;
   /** Whether a probe of `identity`'s device reaches it (S5e 6d); unset: every probe reaches, unnoted. */
   std::function<bool(const std::string& identity)> probe_answer_;
+  /** Devices whose probe never answers (their reach outlives the probe's budget). */
+  std::set<std::string> probe_silent_;
   std::unique_ptr<SimSender> c_send_;
 
   std::filesystem::path data_dir_;
