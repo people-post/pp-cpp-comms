@@ -40,7 +40,8 @@ free of relay deployment detail and still gives the product's shape (signalling 
 
 **Decision:** the scenarios are the calls behaviour a consumer's lab found worth checking that is comms' own: a call
 placed and answered, through NATs, its path moving, its link lost and mended or dropped, both calling at once, a call
-that becomes a group, a group's owner gone with its relay. A scenario asserts on what the call says (`state`: phase,
+that becomes a group, a group's owner gone with its relay, the last one in a group call staying and another joining
+again. A scenario asserts on what the call says (`state`: phase,
 the media Status and the take, the path, each participant's quiet, the calls' states and end reasons) and on the
 engine's frames (sent, received per publisher, the longest gap). What needs a product (push, a GUI, its devices, its
 contacts) stays in the product's lab.

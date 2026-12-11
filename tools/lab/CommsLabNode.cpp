@@ -861,6 +861,7 @@ private:
     o.set("path_kind", state->media_path_kind);
     o.set("recovery", CallRecoveryName(state->recovery));
     o.set("last_error_key", state->last_error_key);
+    o.set("alone_until_ms", state->alone_until_ms); // V053: the last one in a group call waits for the others
     if (auto pending = ui_->TopPendingInvite(); pending && pending->has_value()) {
       o.set("ringing", (*pending)->call_id);
       seen_calls_.insert((*pending)->call_id);

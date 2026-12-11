@@ -50,9 +50,11 @@ older build (`C7@v1`, …).
 | C5 | C1's; one device loses its network for good | Past the reconnect window the call ends on both sides |
 | C6 | C1's; both press Call before either invite lands | One call (the lower id), nothing rings, both in |
 | C7 | Three devices on one LAN; a serving node outside; a group call | The first answer makes a 1:1 call; the third's moves the call onto the relay, the pair's media closing at the seat's commit (no gap past 2 s at the two who were on the pair); each hears the two others |
-| C8 | C7's with two serving nodes; the call's owner and its relay die at once | The two left find the seat lost for the gone window, probe the owner and each other (S5e 6d), take the owner as gone, and the new owner moves the group to the other relay: both in the call again, hearing each other |
+| C8 | C7's with two serving nodes; the call's owner and its relay die at once | The two left, nothing heard from the owner for the gone window, probe the owner and each other (S5e 6d; 15 s budget), take the owner as gone, and the new owner moves the group to the other relay: both in the call again, hearing each other (about 50 s after the owner died) |
+| C9 | C7's; two of the three leave | The last one stays in the call, waiting for the others (V053); one who left joins again from the group's call button while it lasts: both in the same call, hearing each other |
 
-Versions (`VERSIONS` in `lab.py`): C1 with either device older, C7 with the joiner older or the two others older.
+Versions (`VERSIONS` in `lab.py`): C1 with either device older, C7 with the joiner older or the two others older, C9
+with the rejoiner or the one who stayed older.
 
 ## What it found (2026-12-10, its first runs)
 
@@ -60,9 +62,11 @@ Versions (`VERSIONS` in `lab.py`): C1 with either device older, C7 with the join
   once) put the session's path in Recovering(NeverHeard) a second before the seat's loss, which the path then ignored —
   so S5e 6d's check (the seat lost for the gone window) never held, and the two left reattached to the dead relay for
   good. The seat's loss now replaces the quiet as the reason (as the pair's link loss does), and C8 recovers.
-- **The owner's probe waits out a whole reach** (C8): the members probe at the gone window (30 s), and the dead owner's
-  reach takes 40–75 s more to give up, so the group is back 80–106 s after the owner died (three runs). A shorter probe
-  timeout is a choice to make.
+- **The owner's probe waited out a whole reach, after a window that started late** (C8): the dead relay's transport
+  was found lost about 25 s after it died, the gone window (30 s) counted from then, and the dead owner's reach took
+  40–75 s more to give up: the group was back 80–106 s after the owner died. Now the window counts from the owner's
+  last frame, the probe has a 15 s budget (`kOwnerProbeBudgetMs`; a device not reached by then counts as unreachable,
+  and the probe's reach races the relay circuit), and the group is back in 48–51 s (Hongwei, 2026-12-10: shorter).
 - **The 2 → 3 move is clean**: over the move, the two who were on the pair hear the others with no gap past 81 ms.
 - **A link lost on a 1:1 call reads Reconnecting, not a quiet peer**: while our own path recovers, nobody is dimmed
   (V067's pause); a 1:1 peer reads quiet only while the link stays up and their frames stop.

@@ -450,6 +450,42 @@ def owner_dies_with_relay(s):
     s.results["call_id"] = placed.get("call_id")
 
 
+def last_one_stays(s):
+    """C9 — a group call of three on the relay; two leave. The last one stays in the call, waiting for the others
+    (V053: "Waiting for others…", 2 min); one of those who left joins again while it lasts, from the group's call
+    button (a join request answered with the mid-call invite). Expect the two in the call again, hearing each other."""
+    seeds, ips = lan(s, ["a", "b", "c"])
+    a, b, c = devices(s, ["a", "b", "c"], seeds)
+    introduce([(a, ips["a"]), (b, ips["b"]), (c, ips["c"])])
+    for node in (a, b, c):
+        node.group("g1", [a, b, c])
+    placed = a.call(b, c, group_id="g1")
+    call_id = placed.get("call_id")
+    until([b, c], lambda st: all(x.get("ringing") for x in st.values()), 20)
+    b.accept()
+    until([a, b], lambda st: all(in_call(x) for x in st.values()), 45)
+    c.accept()
+    three = until([a, b, c], lambda st: all(in_call(x) and len(publishers(x)) >= 2 for x in st.values()), 60)
+    s.expect("three in the call", all(in_call(x) for x in three.values()), three)
+    a.leave()
+    b.leave()
+    alone = until([c], lambda st: st["c"].get("alone_until_ms", 0) > 0, 30)["c"]
+    s.expect("c: still in the call, waiting for the others", alone.get("phase") == "InCall" and
+             alone.get("alone_until_ms", 0) > 0 and call_row(alone, call_id).get("state") == "Joined", alone)
+    rejoined = b.call(a, c, group_id="g1")  # the group's call button: the call is joinable, so it joins it
+    s.expect("b joins the call again", rejoined.get("ok"), rejoined)
+    back = until([b, c], lambda st: all(in_call(x) and x.get("active_call_id") == call_id for x in st.values()), 45)
+    for name, state in back.items():
+        s.expect(f"{name}: in the same call", in_call(state) and state.get("active_call_id") == call_id, state)
+    s.expect("c: no longer alone", back["c"].get("alone_until_ms", 0) == 0, back["c"])
+    steady(s, [b, c], seconds=4)
+    for node in (b, c):
+        node.leave()
+    ended = until([b, c], lambda st: all(x.get("phase") == "Idle" for x in st.values()), 20)
+    for name, state in ended.items():
+        s.expect(f"{name}: idle after leaving", state.get("phase") == "Idle", state)
+
+
 SCENARIOS = {
     "C1": lan_call,
     "C2": relayed_call,
@@ -459,12 +495,14 @@ SCENARIOS = {
     "C6": calling_each_other,
     "C7": two_then_three,
     "C8": owner_dies_with_relay,
+    "C9": last_one_stays,
 }
 
 # Run again between versions (CL004): which devices take the older build, each way round.
 VERSIONS = {
     "C1": [{"a": "old"}, {"b": "old"}],
     "C7": [{"b": "old"}, {"a": "old", "c": "old"}],
+    "C9": [{"b": "old"}, {"c": "old"}],
 }
 
 
