@@ -535,6 +535,10 @@ private:
   void OnLiveEvent(const live_event::DataMessage&) {}
   void OnLiveEvent(const live_event::DataLost&) {}
   void OnLiveEvent(const live_event::DataWake&) {}
+  // In-band signals and the session's own work are for sessions without a control lane (live-products LP002): calls
+  // has its own lane and never asks for them.
+  void OnLiveEvent(const live_event::Signal&) {}
+  void OnLiveEvent(const live_event::Work&) {}
   /** The call's live session's liveness watch (built on calls' windows, CallLivenessWindows). */
   ParticipantLivenessWatch& liveness_;
   /** The call's session opens its relay path on what this path lends it (S5c): calls' seal context, relay and signals. */

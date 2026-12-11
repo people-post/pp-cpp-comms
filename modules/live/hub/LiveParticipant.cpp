@@ -19,6 +19,22 @@ const LiveParticipant& LiveParticipants::Admit(const LiveParticipantId& who, con
   return it->second;
 }
 
+Roe<void> LiveParticipants::SetIdentityKey(const LiveParticipantId& who, ByteVector public_key) {
+  auto it = table_.find(who);
+  if (it == table_.end()) {
+    return Error("no participant " + who + " to give an identity key");
+  }
+  if (public_key.empty()) {
+    return Error("an empty identity key for " + who);
+  }
+  ByteVector& held = it->second.identity_key_;
+  if (!held.empty() && held != public_key) {
+    return Error("a second identity key for " + who + " refused"); // nobody takes over an admitted id by announcing
+  }
+  held = std::move(public_key);
+  return {};
+}
+
 void LiveParticipants::Remove(const LiveParticipantId& who) {
   auto it = table_.find(who);
   if (it == table_.end()) {

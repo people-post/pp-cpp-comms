@@ -22,6 +22,10 @@ hub/ILiveSignals.h
 LiveSignal.h
 LiveIds.h
 LiveDataTrack.h
+# Signals inside the session (live-products LP002): what a product without a control lane starts its session with,
+# and the in-band messages' codec (a product's own tests and tools read them).
+hub/LiveInBand.h
+LiveSignalCodec.h
 
 [composition]
 # What a product builds once per device (live-products LP001): the engine lent or none (a data-only product's sessions
