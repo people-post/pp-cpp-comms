@@ -18,13 +18,15 @@ pp_comms_apply_warnings(pp_live_types)
 # (LiveControlCodec), which transport/ runs; the media seat (LiveMediaClaim), mobility and the path policy
 # (LiveMobility, LivePathPolicy, LivePathMobility), adaptation (LiveAdaptation), the direct and hop planners' decisions
 # (LiveSessionPath: the session's path; LivePairPathLogic, LivePlannerSelectLogic, LiveTxOnlyEscalation,
-# SeedParkOutcome), the hop's epoch key ring (LiveKeyRing), the session's roles (LiveRole), and the participants'
-# liveness clocks and a frame's freshness (ParticipantLiveness, V067; the windows stay the product's).
+# SeedParkOutcome), the hop's epoch key ring (LiveKeyRing), the session's roles (LiveRole), the participants'
+# liveness clocks and a frame's freshness (ParticipantLiveness, V067; the windows stay the product's), and the data
+# track's numbering, resends and gaps (LiveDataTrack, traffic-classes TC009).
 pp_comms_add_library(pp_live
   SOURCES
     LiveAdaptation.cpp
     LiveBundleLogic.cpp
     LiveControlCodec.cpp
+    LiveDataTrack.cpp
     LiveErrorCode.cpp
     LiveKeyRing.cpp
     LiveMediaClaim.cpp
