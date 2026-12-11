@@ -11,4 +11,4 @@ Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
 1. **The design.** Proposed and revised 2026-12-11 (the media plane's split and the doorway's routing, signed in-band
    signals, identity keys on `Admit`, resends only to who lacks the epoch, machine 4 with its takes, probe and pick),
    accepted the same day. The Status lines of LS001's settled question 1 and LS009's machine 4 say so.
-2. **The build** is the session that built S5e's (Hongwei: comms changes are its by default). P1 first.
+2. **The build**: P1 first.
