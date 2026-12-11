@@ -9,9 +9,9 @@ include(PpFetchPin)
 #      repo              tag                  used by
 pp_pin(pp-cpp-common     TAG v1.8.0)          # the runtime, JSON, logging
 pp_pin(pp-cpp-crypto     TAG v2.0.0)          # sodium, ML-KEM / ML-DSA (namespace pp::crypto)
-pp_pin(pp-cpp-mesh-types TAG v2.0.0)          # the mesh's vocabulary (pp-cpp-core's cmake/PpCppMeshTypes.cmake)
+pp_pin(pp-cpp-mesh-types TAG v2.1.0)          # the mesh's vocabulary (pp-cpp-core's cmake/PpCppMeshTypes.cmake)
 pp_pin(pp-cpp-amp        TAG v9.2.0)          # the Amp links (cmake/PpCppAmp.cmake): delivery's direct transport
-pp_pin(pp-cpp-mesh       TAG v13.1.0)         # the mesh host, its services and a call's live paths (cmake/PpCppMesh.cmake)
+pp_pin(pp-cpp-mesh       TAG v13.2.0)         # the mesh host, its services and a call's live paths (cmake/PpCppMesh.cmake)
 pp_pin(pp-cpp-core       TAG v5.0.0)          # base, people, payment, net (cmake/PpCore.cmake)
 pp_pin(pp-cpp-ui         TAG v0.7.0)          # SDL3 for media's devices (not built headless)
 pp_pin(pp-specs          TAG v1.3.0)          # tests: the shared contracts' frozen vectors
