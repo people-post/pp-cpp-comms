@@ -9,8 +9,9 @@ before taking one.
 
 - [ ] `LiveHost`: the media engine and its adapter, the lent `LiveDevice`, and of `CallMediaPlane` its neutral part
       (`LivePathsTransport`, the listen addresses); the rest of the plane stays calls'. `CallStack` builds on it.
-- [ ] The doorway routes a hello by session id to the product that registered the session; calls registers its
-      sessions and answers `session_open`, `takes_pair` and `load_key` for them as today.
+- [ ] The doorway routes a hello by session id to the product that registered the session (a second registration
+      of an id refused; ids namespaced per product, calls' `call:…`); calls registers its sessions and answers
+      `session_open`, `takes_pair` and `load_key` for them as today.
 - [ ] `modules/live/interface.txt` gains the session, its participants, views, events, ports, signals, ids and the data
       track's types (`[app]`), and `LiveHost` (`[composition]`).
 - [ ] A test outside calls (`modules/live/hub/tests`) makes a session on a `LiveHost` with the simulator's network and
@@ -21,10 +22,12 @@ before taking one.
 
 ## P2 — Signals inside the session (LP002)
 
-- [ ] `LiveInBandSignals` on data channel 15: the codec, the sender's signature checked against its admitted identity
-      key, owner-only signals taken only from the owner, addressed signals, inbound to `OnSignal`. Pins for its bytes.
+- [ ] `LiveInBandSignals` on data channel 15: the codec, the sender's signature over the session id and the signal's
+      number checked against its admitted identity key, numbers that only go up, owner-only signals taken only from
+      the owner, a second key for an admitted id refused, addressed signals, inbound to `OnSignal`. Pins for its
+      bytes, and each kind's largest body within 728 bytes.
 - [ ] A lab node without calls (`tools/lab`): a `LiveHost`, a session on a relay seat named on its command line,
-      in-band signals, data on a channel. A scenario with three nodes, and one where a member forges a signal.
+      in-band signals, data on a channel. A scenario with three nodes, one where a member forges a signal, and one replaying an old one.
 
 **Pinned:** the new byte pins; calls' traces untouched (calls does not use it). **Risk:** low for calls. **Size:** M.
 

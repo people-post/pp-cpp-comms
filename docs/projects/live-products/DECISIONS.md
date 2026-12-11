@@ -51,8 +51,11 @@ first one, so it starts on a relay seat the product names (`TakeSeat`). A pair, 
 reached from there by `MayMigrate(RelayToPair)` (open question 2).
 
 Every in-band signal carries its sender's signature by its device key (ML-DSA), checked against the identity key the
-participant was admitted with; a signal only one participant may send (the group's owner's move, a seat notice, a
-refusal) is taken only from them. Nothing is resent: the data track repairs.
+participant was admitted with, over the session id and the signal's own number (no replay across sessions or in
+time); a signal only one participant may send (the group's owner's move, a seat notice, a refusal) is taken only from
+them. Nothing is resent: the data track repairs. A signal with its ML-DSA-65 signature fits one data-track message
+(DESIGN § Signals inside the session: 728 bytes left for its body). For a product joined by a link, identity is trust
+on first use: the link is the capability, and a key once admitted for an id is never replaced.
 
 **Rationale:** The session already delivers bounded-reliable, sealed and repaired messages to its participants
 (TC009). Using it for the session's own signals needs no new transport. The session's key seals for every member,

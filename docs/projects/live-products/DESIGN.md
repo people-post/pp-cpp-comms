@@ -57,7 +57,9 @@ runner (LS006).
 `/pp/realtime/1.0.0` with calls' channel policies, which released apps open. `LiveDoorway`'s ports are calls' today
 (`session_open` reads calls' rows, `takes_pair` calls' path, `load_key` calls' key store). With `LiveHost` a product
 registers each session it makes (`LiveHost::Register(session id, ILiveDoorwayAnswers&)`), and the doorway routes a
-hello by its session id to the product that owns it; an unknown session is refused as now. One protocol stays, the
+hello by its session id to the product that owns it; an unknown session is refused as now. `Register` refuses an id
+already registered, and session ids are namespaced per product (calls' are `call:…`), so a hello naming one
+product's session never reaches another's. One protocol stays, the
 wire is unchanged, and calls is the first registrant (open question 5).
 
 A product then makes one `LiveSession(spec, host.Engine(), policy, signals, host.Device(), outbox)` per session,
@@ -69,17 +71,34 @@ else is exposed: legs, seats, the frame channel, the key ring and the path machi
 `LiveInBandSignals` is an `ILiveSignals` that sends live's signals on data channel 15, reserved for it (a product's
 own channels are 0–14):
 
-- **Codec.** One message per signal: `[kind u8][to: participant id, empty for everyone][body]`, the body as the
-  signal's fields (LS's byte pins style, little-endian, versioned by kind). The data track seals each message with
-  the session's key (TC009). The message's lifetime is the signal's: 3 s for a seat notice, 15 s for a key copy.
+- **Codec.** One message per signal: `[kind u8][number u32][to: u8 length, participant id, empty for everyone]
+  [body: u16 length, the signal's fields][signature]`, little-endian, versioned by kind, pinned as LS's byte pins
+  are. The data track seals each message with the session's key (TC009). The message's lifetime is the signal's: 3 s
+  for a seat notice, 15 s for a key copy.
 - **Addressed signals.** The data track has no addressee, so a signal for one participant goes to everyone and names
   them. A key copy is sealed for its participant alone (§ Keys).
 - **Who sent it.** The session's key seals for every member, so any member (a leaver too, until the rotation lands)
   could forge a signal. Calls' control lane authenticates the sending device; in band, every signal carries its
   sender's signature by its device key (ML-DSA), checked against the identity key the participant was admitted with
-  (§ Keys). One signature serves every reader, where a pairwise MAC would need a copy per member; it fits beside any
-  signal in one 4 KiB message, and signals are rare. A signal only one participant may send (the owner's
-  `LiveRelayMove`, a seat notice, a refusal) is taken only from that participant.
+  (§ Keys). One signature serves every reader, where a pairwise MAC would need a copy per member, and signals are
+  rare. A signal only one participant may send (the owner's `LiveRelayMove`, a seat notice, a refusal) is taken only
+  from that participant.
+- **No replay.** The signed bytes are `live-signal|`, the session id, and the message without its signature, so a
+  signature from another session does not verify. Each signal carries its own number: a key copy its epoch, a relay
+  move its version, every other kind a sequence per sender. A reader takes a number only above the last it took from
+  that sender for that kind (an epoch or version as the session already orders them), so an old signal replayed is
+  dropped.
+- **It fits.** TC009's message is at most 4096 bytes (`kLiveDataMaxMessageBytes`; the track's lifetime field is
+  outside it). An ML-DSA-65 signature is 3309 bytes. The fixed fields are 1 + 4 + 1 + 51 (an account id, the longest
+  addressee) + 2 = 59 bytes. That leaves 728 bytes for a signal's body. The largest bodies in band: a relay move
+  (version 4, the relay's PeerId about 52, at most 4 multiaddrs of at most 128 bytes each with their lengths, about
+  580), a seat trouble (about 270 with at most 4 reachable peers), a seat notice (about 190), a key copy (epoch 4 and
+  `MediaKeyWrap`'s 96 bytes). A punch is not sent in band (open question 2). Address lists are capped at those
+  numbers, and a body over 728 bytes is refused when sent (a pinned test holds each kind's largest).
+- **Identity is trust on first use.** For a product joined by a link, a joiner's first signal asserts its own
+  identity key, so whoever holds the link can claim any id: the link is the capability, and a product that needs
+  real identities binds them itself (by its own accounts or contacts). The session refuses a second, different key
+  for an id it has already admitted, so nobody takes over an admitted participant by announcing again.
 - **Resends.** None: the data track is bounded-reliable and repairs (TC009). A signal not delivered within its
   lifetime is reported as lost, as any data is.
 - **Inbound.** The session's own data events on channel 15 become `LiveSession::OnSignal(from, signal)`. The product
