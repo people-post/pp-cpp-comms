@@ -69,6 +69,26 @@ class CommsNode(LabNode):
     def state(self):
         return self.command("state", 20, cmd="state")
 
+    # --- The live mode (--live: a product without calls, live-products LP002) ---
+
+    def live(self, session, relay, members, timeout=30):
+        """The session on `relay` (a seed's address), the other `members` admitted with their keys; once seated."""
+        return self.command("live", timeout, cmd="live", session=session, relay=relay,
+                            members=[{"id": m.account, "identity_key": m.ready.get("identity_key", "")}
+                                     for m in members])
+
+    def send_text(self, text):
+        return self.command("send", 15, cmd="send", text=text)
+
+    def signal(self, kind, *to):
+        return self.command("signal", 15, cmd="signal", kind=kind, to=[m.account for m in to])
+
+    def forge(self):
+        return self.command("forge", 15, cmd="forge")
+
+    def replay(self):
+        return self.command("replay", 15, cmd="replay")
+
     def kill(self):
         """The device dies: no leave, no bye."""
         self.proc.kill()
@@ -145,6 +165,27 @@ def devices(s, names, seeds):
     for seed in seeds:
         args += ["--seed", seed]
     return [s.node(name, name, *args) for name in names]
+
+
+def live_devices(s, names, seeds):
+    """Start the live product (--live) in each namespace of `names`, its seeds `seeds`."""
+    args = ["--live"]
+    for seed in seeds:
+        args += ["--seed", seed]
+    return [s.node(name, name, *args) for name in names]
+
+
+def live_session(s, nodes, relay, session="game:table-1"):
+    """Each of `nodes` starts the session on `relay`, the others admitted with their keys (as a link names them)."""
+    for node in nodes:
+        r = node.live(session, relay, [m for m in nodes if m is not node])
+        s.expect(f"{node.name}: seated", r.get("ok"), r)
+
+
+def got(state, field, sender, what):
+    """How many of `state`'s signals (kind) or data (text) came from `sender` and read `what`."""
+    key = "kind" if field == "signals" else "text"
+    return len([x for x in state.get(field, []) if x.get("from") == sender.account and x.get(key) == what])
 
 
 def introduce(pairs):
@@ -514,6 +555,65 @@ def two_answer_at_once(s):
     until([a, b, c], lambda st: all(x.get("phase") == "Idle" for x in st.values()), 20)
 
 
+def live_product(s):
+    """C11 — a product without calls (live-products LP002): three devices on a LAN take the seat their link names on
+    a serving node outside and signal inside the session. Expect each seated; a's data and its signal reach the two
+    others, named as a's; b's signal for c is taken by c alone."""
+    seeds, _ = lan(s, ["a", "b", "c"])
+    a, b, c = live_devices(s, ["a", "b", "c"], seeds)
+    live_session(s, [a, b, c], seeds[0])
+    time.sleep(1)
+    r = a.send_text("hello from a")
+    s.expect("a sends data", r.get("ok"), r)
+    r = a.signal("trouble")
+    s.expect("a signals everyone", r.get("ok"), r)
+    r = b.signal("caps", c)
+    s.expect("b signals c", r.get("ok"), r)
+    def arrived(st):
+        return all(got(st[n], "data", a, "hello from a") and got(st[n], "signals", a, "seat_trouble")
+                   for n in ("b", "c")) and got(st["c"], "signals", b, "caps")
+
+    states = until([a, b, c], arrived, 15)
+    for name in ("b", "c"):
+        s.expect(f"{name}: a's data, as a's", got(states[name], "data", a, "hello from a") == 1, states[name])
+        s.expect(f"{name}: a's signal, as a's", got(states[name], "signals", a, "seat_trouble") == 1, states[name])
+    s.expect("c: b's signal for c", got(states["c"], "signals", b, "caps") == 1, states["c"])
+    s.expect("a: not b's signal for c", got(states["a"], "signals", b, "caps") == 0, states["a"])
+    s.expect("nothing refused", all(x.get("refused") == 0 for x in states.values()), states)
+    s.results["taken"] = {n: st.get("taken") for n, st in states.items()}
+
+
+def live_forgery(s):
+    """C12 — the session's members behind their own symmetric NATs (the relay is the only way): b sends a signal on
+    its own stream signed with a key not its own, as one holding the session's key could. Expect a and c to refuse it
+    and take nothing from b."""
+    seeds, _ = behind_nats(s, ["a", "b", "c"], "symmetric")
+    a, b, c = live_devices(s, ["a", "b", "c"], seeds)
+    live_session(s, [a, b, c], seeds[0])
+    time.sleep(1)
+    r = b.forge()
+    s.expect("b forges", r.get("ok"), r)
+    states = until([a, c], lambda st: all(x.get("refused", 0) >= 1 for x in st.values()), 15)
+    for name, state in states.items():
+        s.expect(f"{name}: the forgery refused", state.get("refused") == 1, state)
+        s.expect(f"{name}: nothing from b", got(state, "signals", b, "caps") == 0, state)
+
+
+def live_replay(s):
+    """C13 — on a LAN: c sends one signed signal twice, byte for byte. Expect a and b to take the first and refuse
+    the second."""
+    seeds, _ = lan(s, ["a", "b", "c"])
+    a, b, c = live_devices(s, ["a", "b", "c"], seeds)
+    live_session(s, [a, b, c], seeds[0])
+    time.sleep(1)
+    r = c.replay()
+    s.expect("c replays", r.get("ok"), r)
+    states = until([a, b], lambda st: all(x.get("refused", 0) >= 1 for x in st.values()), 15)
+    for name, state in states.items():
+        s.expect(f"{name}: the first taken", got(state, "signals", c, "caps") == 1, state)
+        s.expect(f"{name}: the replay refused", state.get("refused") == 1, state)
+
+
 SCENARIOS = {
     "C1": lan_call,
     "C2": relayed_call,
@@ -525,6 +625,9 @@ SCENARIOS = {
     "C8": owner_dies_with_relay,
     "C9": last_one_stays,
     "C10": two_answer_at_once,
+    "C11": live_product,
+    "C12": live_forgery,
+    "C13": live_replay,
 }
 
 # Run again between versions (CL004): which devices take the older build, each way round.

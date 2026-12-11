@@ -4,9 +4,10 @@
 // that gives nothing (V067), so frames flow and are counted. Call control goes through a file inbox on the lab's shared
 // folder (a stand-in for a product's delivery: CL002); media and its control channel go over the mesh. Started with
 // --serve it is a serving node instead (circuit and media relay), which callers take as a seed and as their group
-// calls' relay.
+// calls' relay. Started with --live it is a product without calls instead (CommsLabLive.h): a data-only live host and
+// one session that signals inside the session (live-products LP002).
 //
-//   pp-comms-lab-node [--port N] [--serve] [--seed <multiaddr>]... [--inbox <dir>]
+//   pp-comms-lab-node [--port N] [--serve | --live] [--seed <multiaddr>]... [--inbox <dir>]
 //
 // One JSON object per line in and out (the lab's contract, CL004: commands and fields are added, never renamed):
 // In:  {"cmd":"contact","account":A,"peer":P,"multiaddr":M}   (a person this device knows: their device and address)
@@ -17,9 +18,13 @@
 //      {"cmd":"watch"}                                         (start counting media afresh: frames, the longest gap)
 //      {"cmd":"network"}                                       (the device's network moved, as a monitor says)
 //      {"cmd":"state"}  {"cmd":"snapshot"}  {"cmd":"quit"}
-// Out: {"event":"ready","ok":true,"peer_id":...,"account":...,"listen":[...]}, then one answer per command, named by
-// its "event", with "ok".
+// --live: {"cmd":"live","session":S,"relay":M,"members":[{"id":A,"identity_key":H},...]}  (answered once seated)
+//      {"cmd":"member","id":A,"identity_key":H}  {"cmd":"send","text":T}  {"cmd":"signal","kind":K,"to":[A,...]}
+//      {"cmd":"forge"}  {"cmd":"replay"}  {"cmd":"state"}
+// Out: {"event":"ready","ok":true,"peer_id":...,"account":...,"listen":[...]} (--live: and "identity_key"), then one
+// answer per command, named by its "event", with "ok".
 
+#include "CommsLabLive.h"
 #include "calls/hub/CallStack.h"
 #include "calls/hub/CallUiBackend.h"
 #include "calls/hub/CallDevice.h"
@@ -134,6 +139,14 @@ std::string PeerIdOf(const std::string& multiaddr) {
   return at == std::string::npos ? std::string{} : multiaddr.substr(at + 5);
 }
 
+std::string Hex(const ByteVector& bytes) {
+  std::ostringstream out;
+  for (const uint8_t b : bytes) {
+    out << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(b);
+  }
+  return out.str();
+}
+
 ByteVector LabDek() {
   ByteVector dek(kDataEncryptionKeySize);
   for (size_t i = 0; i < dek.size(); ++i) {
@@ -145,6 +158,7 @@ ByteVector LabDek() {
 struct Options {
   uint16_t port = 0;
   bool serve = false;
+  bool live = false;
   std::vector<std::string> seeds;
   std::filesystem::path inbox;
 };
@@ -156,16 +170,22 @@ bool ParseArgs(int argc, char** argv, Options& out) {
       out.port = static_cast<uint16_t>(std::atoi(argv[++i]));
     } else if (arg == "--serve") {
       out.serve = true;
+    } else if (arg == "--live") {
+      out.live = true;
     } else if (arg == "--seed" && i + 1 < argc) {
       out.seeds.emplace_back(argv[++i]);
     } else if (arg == "--inbox" && i + 1 < argc) {
       out.inbox = argv[++i];
     } else {
-      std::cerr << "usage: pp-comms-lab-node [--port N] [--serve] [--seed <multiaddr>]... [--inbox <dir>]\n";
+      std::cerr << "usage: pp-comms-lab-node [--port N] [--serve | --live] [--seed <multiaddr>]... [--inbox <dir>]\n";
       return false;
     }
   }
-  if (!out.serve && out.inbox.empty()) {
+  if (out.serve && out.live) {
+    std::cerr << "a serving node or a live product, not both\n";
+    return false;
+  }
+  if (!out.serve && !out.live && out.inbox.empty()) {
     std::cerr << "a calling node needs --inbox (call control's stand-in delivery)\n";
     return false;
   }
@@ -305,13 +325,16 @@ public:
     if (!StartMesh()) {
       return false;
     }
-    if (!options_.serve && !StartCalls()) {
+    if (options_.live ? !StartLive() : !options_.serve && !StartCalls()) {
       return false;
     }
     Object ready = Event("ready");
     ready.set("ok", true);
     ready.set("peer_id", host_->LocalPeerId());
     ready.set("account", options_.serve ? std::string{} : account_);
+    if (options_.live) {
+      ready.set("identity_key", Hex(*identity_->GetDeviceMlDsaPublicKey()));
+    }
     ready.set("listen", Strings(host_->AdvertisedListenMultiaddrs()));
     Emit(ready);
     return true;
@@ -347,10 +370,18 @@ public:
     if (stack_) {
       stack_->AbortCallMediaForShutdown();
     }
+    Step("live");
+    live_.reset(); // its session leaves the seat before the relay client goes
     Step("quiesce");
     (void)AppRuntime::QuiesceForTeardown(2000ms);
     Step("stop-mesh");
-    if (stack_ && host_) {
+    if (options_.live && host_) {
+      connectivity_->InvalidateAsyncOps();
+      host_->AbortInflightCircuitRequests();
+      media_relay_->ResetRelayClient();
+      host_->Stop();
+      connectivity_->ResetAfterMeshStop();
+    } else if (stack_ && host_) {
       mesh::MeshHost* host = host_.get();
       connectivity_->InvalidateAsyncOps();
       stack_->PrepareForMeshStop([host]() { host->AbortInflightCircuitRequests(); });
@@ -417,17 +448,11 @@ private:
     return true;
   }
 
-  bool StartCalls() {
-    std::filesystem::create_directories(InboxOf(account_));
-    store_ = std::make_unique<InMemoryConversationStore>();
-    (void)store_->ListThreads();
-    contacts_ = std::make_unique<ContactsStore>(data_dir_.string());
-
+  /** The mesh's connectivity and media relay client, wired, the seeds dialable (the calls' and the live mode's). */
+  void StartRelayClient() {
     mesh_config_.bootstrap_peers = options_.seeds;
     // The lab's devices disclose their addresses to anyone (traversal is what it checks), as a product configured so.
     mesh_config_.direct_connections = mesh::DirectAudience::Everyone;
-    auto mesh_config = std::make_shared<const MeshConfig>(mesh_config_);
-
     connectivity_ = std::make_unique<mesh::MeshConnectivity>();
     media_relay_ = std::make_unique<mesh::MeshMediaRelay>(*connectivity_);
     connectivity_->SetDeps(mesh::MeshConnectivityDeps{[this]() { return host_.get(); }, [](const std::string&) {},
@@ -435,6 +460,39 @@ private:
                                                         (void)host_->RegisterEndpoint(key, multiaddr);
                                                       }});
     connectivity_->SetHopPolicy(SeedPolicy());
+  }
+
+  void RegisterSeeds() {
+    if (auto* dial = connectivity_->Dial()) {
+      for (const auto& seed : options_.seeds) {
+        (void)dial->RegisterEndpoint(PeerIdOf(seed), seed);
+      }
+    }
+  }
+
+  /** The live mode: the relay client wired, and the product on it, signing with the device's key. */
+  bool StartLive() {
+    auto secret = identity_->GetDeviceMlDsaPrivateKey();
+    if (!secret) {
+      Fail("ready", "device key");
+      return false;
+    }
+    StartRelayClient();
+    connectivity_->Wire();
+    media_relay_->Wire();
+    RegisterSeeds();
+    live_ = std::make_unique<LabLive>(*media_relay_, account_, std::move(*secret), Emit);
+    return true;
+  }
+
+  bool StartCalls() {
+    std::filesystem::create_directories(InboxOf(account_));
+    store_ = std::make_unique<InMemoryConversationStore>();
+    (void)store_->ListThreads();
+    contacts_ = std::make_unique<ContactsStore>(data_dir_.string());
+
+    StartRelayClient();
+    auto mesh_config = std::make_shared<const MeshConfig>(mesh_config_);
 
     stack_ = std::make_unique<CallStack>();
     if (auto stores = stack_->InitializeStores(InMemoryCallStores()); !stores) {
@@ -505,11 +563,7 @@ private:
     connectivity_->Wire();
     media_relay_->Wire();
     stack_->OnMeshServicesStarted();
-    if (auto* dial = connectivity_->Dial()) {
-      for (const auto& seed : options_.seeds) {
-        (void)dial->RegisterEndpoint(PeerIdOf(seed), seed);
-      }
-    }
+    RegisterSeeds();
     return true;
   }
 
@@ -587,7 +641,7 @@ private:
   }
 
   void PollInbox() {
-    if (options_.serve) {
+    if (options_.serve || options_.live) {
       return;
     }
     const int64_t now = NowMs();
@@ -656,6 +710,12 @@ private:
     }
     if (name == "snapshot") {
       Snapshot();
+    } else if (live_) {
+      if (LabLive::Takes(name)) {
+        live_->Handle(name, cmd);
+      } else {
+        Fail(name, "the live mode takes no calls");
+      }
     } else if (options_.serve) {
       Fail(name, "a serving node takes no calls");
     } else if (name == "contact") {
@@ -972,6 +1032,8 @@ private:
   std::unique_ptr<mesh::MeshMediaRelay> media_relay_;
   std::unique_ptr<CallStack> stack_;
   std::unique_ptr<CallUiBackend> ui_;
+  /** The live mode's product (--live; instead of the call stack). */
+  std::unique_ptr<LabLive> live_;
   /** Groups this device is in: their members (itself included). Read on the calls owner, written before a call. */
   std::map<std::string, std::set<std::string>> groups_;
   std::set<std::string> seen_calls_;
