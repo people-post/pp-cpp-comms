@@ -75,8 +75,9 @@ What it needs and what it reads:
   takes this repository's whole set, the one its CI tested (CS017); otherwise its pins
   ([`cmake/PpPins.cmake`](../cmake/PpPins.cmake)) are fetched.
 - **Shared libraries:** a googletest (`GTest::gtest`), zlib (`ZLIB::ZLIB`) or Opus (`Opus::opus`) the build already has
-  is used as it is, so define them where this repository can see them (at the root, or `IMPORTED GLOBAL`). SDL3 must be
-  pp-cpp-sdl's (its patches); any other SDL3 stops the configure.
+  is used as it is, so define them where this repository can see them (at the root, or `IMPORTED GLOBAL`). Opus and
+  SDL3 come in only for a GUI build (media's engine and devices, voice messages); a headless one, such as live alone,
+  adds neither. SDL3 must be pp-cpp-sdl's (its patches); any other SDL3 stops the configure.
 - **Windows:** its targets carry `NOMINMAX` and build with `/utf-8`. It does not choose the MSVC runtime library or
   `_WIN32_WINNT`: the consumer's settings apply (pp's own builds use `/MD` and `0x0601`).
 - **Options:** `PP_CAPABILITIES`, `PP_HEADLESS`, `PP_COMMS_BUILD_TESTS` and `PP_COMMS_BUILD_LAB` (off inside another
