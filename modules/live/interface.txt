@@ -10,8 +10,24 @@ MediaKeyWrap.h
 transport/LiveRelayAttach.h
 # How a session adapts to its path, which the call screen shows.
 LiveAdaptation.h
+# A product's sessions (live-products LP001; LS007's surface): the session and its spec, its participants and the
+# view the UI reads, its events, the two ports a product fills, live's neutral signals, the ids, and the data track's
+# types and limits.
+hub/LiveSession.h
+hub/LiveParticipant.h
+hub/LiveSessionView.h
+hub/LiveEvents.h
+hub/ILivePolicy.h
+hub/ILiveSignals.h
+LiveSignal.h
+LiveIds.h
+LiveDataTrack.h
 
 [composition]
+# What a product builds once per device (live-products LP001): the engine lent or none (a data-only product's sessions
+# take the no-media engine), the device's live side, the pair transport and the doorway's routing by namespace.
+hub/LiveHost.h
+hub/LiveNoMediaEngine.h
 # This device's side of live (its doorway and the sessions' device), which the app's product stack owns.
 hub/LiveDevice.h
 # Mobility (the network's changes), which the app's start wires; the 1:1 legs on the mesh's live paths, their transport

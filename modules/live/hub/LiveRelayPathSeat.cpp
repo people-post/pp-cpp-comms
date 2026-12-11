@@ -154,6 +154,9 @@ void LiveRelayPath::OnSeatEvent(LiveRelaySeatEvent& event) {
 Roe<void> LiveRelayPath::CommitSeat(const LiveSeatAttach& at, const int64_t up_bps) {
   channel_.MakeLive(keys_); // a rotation from now on reaches the ring this attach's frames use
   host_->OnSeatAnswered(at, up_bps);
+  if (channel_.LocalStreamId() == 0) {
+    channel_.SetLocalStreamId(host_->LocalStream()); // as a reattach does: what this device publishes on
+  }
   if (auto admitted = host_->Admits(at); !admitted) {
     seat_.Detach();
     return admitted;

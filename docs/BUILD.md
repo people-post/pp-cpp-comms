@@ -26,6 +26,21 @@ hardware H.264 (`libva-dev`; without it the codec falls back to a stub). Windows
 BoringSSL). iOS and Android build the libraries (`-DCMAKE_SYSTEM_NAME=iOS`, or the NDK's toolchain file) with
 `-DPP_BUILD_TESTS=OFF`: see `.github/workflows/build.yml`.
 
+## Live alone
+
+A product that uses only the live-session engine (live-products LP001) builds `live` and what is below it, without
+media's devices or calls:
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPP_CAPABILITIES=live -DPP_HEADLESS=ON
+cmake --build build --target pp_live_hub
+```
+
+It links `pp_live_hub` and includes through `modules/` (`"live/hub/LiveSession.h"`, `"live/hub/LiveHost.h"`). What it
+may include is listed in `modules/live/interface.txt`: the session, its participants, events, ports, signals and data
+track (`[app]`), and the host it builds once per device (`[composition]`). A product whose sessions carry data only
+lends its `LiveHost` no media engine: its sessions take `LiveNoMediaEngine`, which captures and plays nothing.
+
 ## Pins and sibling builds
 
 The libraries it builds on are pinned in [`cmake/PpPins.cmake`](../cmake/PpPins.cmake), one tag each.
