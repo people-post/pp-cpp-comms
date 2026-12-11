@@ -70,17 +70,18 @@ void NoteCapsForIdentity(CallDevice& sessions, const IContactBook& contacts, con
 CallDevice::CallDevice(const IThreadCatalog& threads, IThreadTranscript& transcript, IContactBook& contacts,
                        const ILocalAccount& account, ICallSessionStore& sessions, const CallReads& reads,
                        ICallMediaKeyStore& media_keys, CallDeliveryPorts delivery,
-                       ILiveSessionConversation* conversation, IMediaSessionEngine& media, LiveDevice& device)
+                       ILiveSessionConversation* conversation, LiveHost& host)
     : contacts_(contacts),
       sessions_(sessions),
       reads_(reads),
       media_keys_(media_keys),
       delivery_(std::move(delivery)),
       conversation_(conversation),
-      media_(media),
-      device_(device),
-      seat_(device.Seat()),
-      hop_service_(sessions, contacts, &device),
+      host_(host),
+      media_(host.SessionEngine()),
+      device_(host.Device()),
+      seat_(device_.Seat()),
+      hop_service_(sessions, contacts, &device_),
       control_(transcript, account, sessions, delivery_),
       key_exchange_(
           sessions, media_keys,
@@ -102,11 +103,16 @@ CallDevice::CallDevice(const IThreadCatalog& threads, IThreadTranscript& transcr
   live_calls_.SetOnChanged([this]() { NotifyCallStateChanged(); });
   BindWorkflowHostPorts();
   BindReachSignalPorts();
+  // The doorway answers for calls' sessions (live-products LP001: it routes a hello by its session's namespace).
+  if (auto registered = host_.Register(kCallIdPrefix, MakeDoorwayPorts()); !registered) {
+    log().warning << "the doorway does not answer for calls: " << registered.error().message;
+  }
 }
 
 CallDevice::~CallDevice() {
-  // The doorway is the device's (LiveDevice) but rides this device's ports: it goes first, as it did as a member here.
+  // The doorway is the device's (LiveDevice) but answers with this device's ports: it goes first, then them.
   device_.DropDoorway();
+  host_.Unregister(kCallIdPrefix);
 }
 
 CallHopPath::HostPorts CallDevice::MakeTopologyHostPorts() {
@@ -679,12 +685,10 @@ void CallDevice::PrepareDirectPathForStop(const int wait_ms) {
 }
 
 void CallDevice::BuildDoorway(ILiveTransport& transport) {
-  LiveDoorway& doorway = device_.BuildDoorway(transport);
   const uint64_t generation = ++doorway_generation_;
-  doorway.SetOutbox(outbox_.For<DoorwayEvent>([generation](DoorwayEvent event) {
+  (void)host_.BuildDoorway(transport, outbox_.For<DoorwayEvent>([generation](DoorwayEvent event) {
     return SessionEvent{session_event::ForDoorway{generation, std::move(event)}};
   }));
-  doorway.SetPorts(MakeDoorwayPorts());
 }
 
 LiveInboundPorts CallDevice::MakeDoorwayPorts() {

@@ -252,6 +252,15 @@ quiet, gone, left), and the liveness step (`hub/LiveLivenessStep`) runs on eithe
 its receive gate handed the engine, saying only who is quiet. Its tests: `live_session_path_test`,
 `live_session_test`, and the calls' traces.
 
+A product outside this repository composes the engine through its host
+([live-products](../../../docs/projects/live-products/) LP001): **`LiveHost`** (`hub/LiveHost.h`), one per device,
+holds the engine its sessions take (the product's media engine lent, or none: `LiveNoMediaEngine` for sessions that
+carry data only), this device's `LiveDevice` (lent, or its own), the pair transport on the mesh's live paths, and the
+doorway's routing: each product registers the namespace its session ids carry (`Register("call:", …)`), and a pair
+hello goes to the product whose namespace names its session; a hello for none is refused. Calls' stack builds on it.
+What a product may include is `interface.txt`'s lists; `docs/BUILD.md` § Live alone builds `live` without calls or
+media's devices. Its tests: `live_host_test`.
+
 **Paths** (`modules/live/`, included as `"live/…"`, namespace `pp::live`; cpp-source-layout CS006): [`types/`](../types/) — the leg's health, wire names, the pair session's vocabulary and the transport port;
 [`live/`](../) — the pure session logic; [`transport/`](../transport/) — the legs on the mesh; [`hub/`](../hub/) — the
 live-session engine; [`testing/`](../testing/) — the simulator and the hub's fakes. Its targets are in

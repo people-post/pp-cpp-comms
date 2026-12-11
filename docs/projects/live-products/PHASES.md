@@ -7,18 +7,27 @@ before taking one.
 
 ## P1 — The surface and the host (LP001)
 
-- [ ] `LiveHost`: the media engine and its adapter, the lent `LiveDevice`, and of `CallMediaPlane` its neutral part
-      (`LivePathsTransport`, the listen addresses); the rest of the plane stays calls'. `CallStack` builds on it.
-- [ ] The doorway routes a hello by session id to the product that registered the session (a second registration
-      of an id refused; ids namespaced per product, calls' `call:…`); calls registers its sessions and answers
-      `session_open`, `takes_pair` and `load_key` for them as today.
-- [ ] `modules/live/interface.txt` gains the session, its participants, views, events, ports, signals, ids and the data
-      track's types (`[app]`), and `LiveHost` (`[composition]`).
-- [ ] A test outside calls (`modules/live/hub/tests`) makes a session on a `LiveHost` with the simulator's network and
-      exchanges data on a channel.
+- [x] `LiveHost`: the engine its sessions take, the device's live side (lent, or its own), the pair transport on the
+      mesh's live paths, and the doorway's routing; of `CallMediaPlane` only the transport moved (the 1:1 path's and the
+      relay's inputs stay calls'). `CallStack` builds on it. As built (2026-12-11): the engine is **lent**, not owned —
+      live builds headless (LS005), so the media engine stays the product's to build; a product that lends none gets
+      `LiveNoMediaEngine` (data only: no capture, no playout, no devices). The device is lent per `UseDevice` and let
+      go by `ReleaseDevice`, as the stack's sessions are built and reset.
+- [x] The doorway routes a hello by session id to the product that registered it. As built: a product registers the
+      **namespace** its ids carry (calls: `call:`), not each session — calls' answers stay exactly as they were (a call
+      admitted before its media still answers), and released apps' ids carry `call:` too. A namespace that is, starts
+      or is started by a registered one is refused; a hello in no registered namespace is refused as a session not
+      open.
+- [x] `modules/live/interface.txt` gains the session, its participants, view, events, ports, signals, ids and the data
+      track's types (`[app]`), and `LiveHost` and `LiveNoMediaEngine` (`[composition]`); `docs/BUILD.md` § Live alone.
+- [x] A test outside calls (`live_host_test`): the doorway's routing and refusals; two members of a data-only product,
+      each on a host with no media engine, exchange a message through their seats on the simulator's relay. Found
+      while writing it: a first commit of a seat now sets the publisher stream from the host when the product has not
+      (as a reattach did); taking a seat still asks the product's `ILiveRelayPathHost`, which is not public — P2's
+      in-band sessions take the seat their product names without it.
 
-**Pinned:** every golden trace; the doorway's refusals. **Risk:** medium (the plane's split, the doorway's routing).
-**Size:** M.
+**Pinned:** every golden trace (unchanged); the doorway's refusals. **Risk:** medium (the plane's split, the doorway's
+routing). **Size:** M.
 
 ## P2 — Signals inside the session (LP002)
 

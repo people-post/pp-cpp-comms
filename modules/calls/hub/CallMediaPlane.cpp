@@ -1,6 +1,5 @@
 #include "calls/hub/CallMediaPlane.h"
 
-#include "live/transport/MonotonicClock.h"
 #include "core/types/MeshConfig.h"
 #include "mesh/reach/PeerReachSelect.h"
 
@@ -15,9 +14,7 @@ CallMediaPlane::CallMediaPlane() {
   redirectLogger("CallMediaPlane");
 }
 
-CallMediaPlane::~CallMediaPlane() {
-  Clear();
-}
+CallMediaPlane::~CallMediaPlane() = default; // the transport is the host's
 
 std::shared_ptr<const MeshConfig> CallMediaPlane::mesh_config() const {
   auto cfg = deps_.mesh_config ? deps_.mesh_config() : nullptr;
@@ -30,36 +27,26 @@ void CallMediaPlane::SetDeps(CallMediaPlaneDeps deps) {
 
 void CallMediaPlane::OnMeshStarted() {
   mesh::MeshHost* m = mesh();
-  if (!m || !m->IsRunning()) {
+  if (!m || !host_) {
     return;
   }
-  call_media_.reset();
-  // The call's paths are the mesh's: its live paths on the connectivity's port, timed on a monotonic clock (the Amp
-  // clock follows the wall clock); the legs post and time on Amp's lane.
-  std::optional<pp::amp::AmpGuest> lane = m->AmpGuest();
-  mesh::LivePaths::Options options;
-  options.timer_clock = &MonotonicClock::Process();
-  options.protocol = LivePathsTransport::Protocol(); // the call's own: the mesh names no product protocol (v12)
-  std::shared_ptr<mesh::LivePaths> paths =
-      connectivity_ && lane ? mesh::LivePaths::Create(*connectivity_, options) : nullptr;
-  if (!paths) {
-    log().warning << "call-media transport unavailable (the mesh's live paths need Amp and a wired connectivity)";
+  if (!connectivity_) {
+    log().warning << "call-media transport unavailable (no connectivity wired)";
     return;
   }
-  call_media_ = std::make_unique<LivePathsTransport>(std::move(paths), *lane, MonotonicClock::Process());
-  call_media_->Start();
-  log().info << "call-media transport=live-paths";
+  if (host_->StartTransport(*m, *connectivity_)) {
+    log().info << "call-media transport=live-paths";
+  }
 }
 
 ILiveTransport* CallMediaPlane::Transport() {
-  if (test_media_transport_) {
-    return test_media_transport_;
-  }
-  return call_media_.get();
+  return host_ ? host_->Transport() : nullptr;
 }
 
 void CallMediaPlane::BindTestMediaPath(ILiveTransport* transport) {
-  test_media_transport_ = transport;
+  if (host_) {
+    host_->BindTestTransport(transport);
+  }
 }
 
 CallHopPath::MediaRelayDeps CallMediaPlane::BuildMediaRelayDeps() const {
@@ -167,14 +154,15 @@ CallDirectPathDeps CallMediaPlane::DirectPathDeps() {
 }
 
 void CallMediaPlane::StopTransport() {
-  if (ILiveTransport* transport = Transport()) {
-    transport->ClearInboundHandler();
-    transport->Stop();
+  if (host_) {
+    host_->StopTransport();
   }
 }
 
 void CallMediaPlane::FinishMeshStop() {
-  call_media_.reset();
+  if (host_) {
+    host_->ReleaseTransport();
+  }
 }
 
 void CallMediaPlane::DetachRelayClient() {
@@ -184,14 +172,16 @@ void CallMediaPlane::DetachRelayClient() {
 }
 
 void CallMediaPlane::DetachTransport() {
-  if (ILiveTransport* transport = Transport()) {
-    transport->DetachAll();
+  if (host_) {
+    host_->DetachTransport();
   }
 }
 
 void CallMediaPlane::Clear() {
-  call_media_.reset();
-  test_media_transport_ = nullptr;
+  if (host_) {
+    host_->ReleaseTransport();
+    host_->BindTestTransport(nullptr);
+  }
 }
 
 void CallMediaPlane::RegisterCallPeerListenMultiaddrs(const std::string& identity,

@@ -87,7 +87,9 @@ pp_comms_add_library(pp_live_hub
     hub/LiveDoorway.cpp
     hub/LiveEngineHandle.cpp
     hub/LiveFrameChannel.cpp
+    hub/LiveHost.cpp
     hub/LiveLivenessStep.cpp
+    hub/LiveNoMediaEngine.cpp
     hub/LivePairPath.cpp
     hub/LivePairPathRecovery.cpp
     hub/LiveParticipant.cpp
@@ -101,7 +103,8 @@ pp_comms_add_library(pp_live_hub
     pp_live_types
     pp_live
     pp_live_transport
-    pp_media_types)
+    pp_media_types
+    pp_mesh_connectivity)
 
 if(PP_BUILD_TESTS)
   # pp_live_testing (live-sessions S2, LS004): the deterministic fake-network simulator live's, calls' and broadcast's
