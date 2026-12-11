@@ -41,6 +41,8 @@ jobs:
         run: ./scripts/check/check_owner_runners.sh
       - name: pp-cpp-core's CMake copies (the files a root loads before fetching it)
         run: ./scripts/check/check_core_cmake_copies.sh
+      - name: PpFetchPin is pp-cpp-common's (at the pin)
+        run: ./scripts/check/check_common_cmake_copies.sh
       - name: No private relay deployment detail (public repository)
         run: |
           ./scripts/check/check_private_infra.sh --self-test
@@ -286,7 +288,7 @@ jobs:
             -DCMAKE_OSX_ARCHITECTURES=arm64 \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
             -DCMAKE_BUILD_TYPE=Release \
-            -DPP_BUILD_TESTS=OFF \
+            -DPP_COMMS_BUILD_TESTS=OFF \
             -DPP_COMPILER_CACHE=ON
       - name: Build
         run: cmake --build build-ios -j "$(cmake -P cmake/HostCores.cmake)"
@@ -334,7 +336,7 @@ jobs:
             -DANDROID_PLATFORM=android-24 \
             -DANDROID_STL=c++_static \
             -DCMAKE_BUILD_TYPE=Release \
-            -DPP_BUILD_TESTS=OFF \
+            -DPP_COMMS_BUILD_TESTS=OFF \
             -DPP_COMPILER_CACHE=ON
       - name: Build
         run: cmake --build build-android -j "$(cmake -P cmake/HostCores.cmake)"
@@ -345,11 +347,34 @@ jobs:
           path: ${{ env.CCACHE_DIR }}
           key: ${{ steps.ccache-restore.outputs.cache-primary-key }}
 
+  # A product that uses only live adds this repository the documented way (docs/BUILD.md; pp-specs cpp-source-layout
+  # CS019), with its own googletest and zlib: built and run, then configured again with this repository's tests on.
+  consumer:
+    needs: changes
+    if: needs.changes.outputs.desktop != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Linux deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build
+      - name: Configure, build and run the consumer
+        run: |
+          cmake -S cmake/consumers/live -B build-consumer -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-consumer -j "$(cmake -P cmake/HostCores.cmake)" --target pp_comms_live_consumer
+          ./build-consumer/pp_comms_live_consumer
+      - name: Configure it with this repository's tests on
+        run: |
+          cmake -S cmake/consumers/live -B build-consumer-tests -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DPP_COMMS_BUILD_TESTS=ON
+
   # The one check branch protection names: every job passed or was skipped as planned. A build planned yet skipped
   # (a skip passed down where none was meant) fails it.
   required:
     if: always()
-    needs: [lint, changes, build, ios, android]
+    needs: [lint, changes, build, ios, android, consumer]
     runs-on: ubuntu-24.04
     steps:
       - name: Every job passed or was skipped as planned
@@ -361,12 +386,13 @@ jobs:
           BUILD: ${{ needs.build.result }}
           IOS: ${{ needs.ios.result }}
           ANDROID: ${{ needs.android.result }}
+          CONSUMER: ${{ needs.consumer.result }}
         run: |
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           echo "$RESULTS" | jq -e 'to_entries | all(.value.result == "success" or .value.result == "skipped")' >/dev/null
           [ "$CHANGES" = success ] || { echo "::error::changes did not pass"; exit 1; }
-          if [ "$DESKTOP" != '[]' ] && [ "$BUILD" = skipped ]; then
-            echo "::error::a build was planned ($DESKTOP) but the build job was skipped"; exit 1
+          if [ "$DESKTOP" != '[]' ] && { [ "$BUILD" = skipped ] || [ "$CONSUMER" = skipped ]; }; then
+            echo "::error::a build was planned ($DESKTOP) but the build or consumer job was skipped"; exit 1
           fi
           if [ "$PHONES" = true ] && { [ "$IOS" = skipped ] || [ "$ANDROID" = skipped ]; }; then
             echo "::error::the phones were planned but a phone job was skipped"; exit 1

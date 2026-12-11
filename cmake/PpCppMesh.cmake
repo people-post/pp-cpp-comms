@@ -19,12 +19,13 @@ foreach(_target pp_common pp_crypto pp_mesh_types pp_amp_link)
   endif()
 endforeach()
 
-# Mesh tests run in pp-cpp-mesh CI. UPnP stays off (turning it on is a product decision).
-set(PP_MESH_BUILD_TESTS OFF CACHE BOOL "Build pp-cpp-mesh tests" FORCE)
-set(PP_MESH_WITH_UPNP OFF CACHE BOOL "Map ports with UPnP (vendored miniupnpc)")
-# Its -Werror follows ours: a plain variable overrides the library's option() (CMP0077), so turning
-# PP_WARNINGS_AS_ERRORS off reaches it in an existing build folder too.
-set(PP_MESH_WARNINGS_AS_ERRORS ${PP_WARNINGS_AS_ERRORS})
+# Its tests and lab are off inside this build by its own default (CS014), and UPnP by its own default (turning it on is
+# a product decision); this file sets none of its options (CS018). As the top-level project (this repo's CI, or an app
+# that includes cmake/PpComms.cmake), the build's PP_COMMS_WARNINGS_AS_ERRORS reaches it too: a plain variable, which
+# its option() honours (CMP0077), in this directory only.
+if(PROJECT_IS_TOP_LEVEL)
+  set(PP_MESH_WARNINGS_AS_ERRORS ${PP_COMMS_WARNINGS_AS_ERRORS})
+endif()
 
 pp_pin_make_available(pp-cpp-mesh)
 

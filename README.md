@@ -37,7 +37,9 @@ The modules on the mesh (delivery, live, messaging, calls) link pp-cpp-mesh and 
 adds (v3.0.0): the app adds them first, as `cmake/PpCppAmp.cmake` and `cmake/PpCppMesh.cmake` do (a serving node's
 files, kept identical here; this repo's own root loads them through `cmake/PpCommsMesh.cmake`).
 
-The modules' own tests stay off in an app's build (`PP_COMMS_TESTS`); their `testing/` kits build with the app's tests.
+The modules' own tests are on only when this repo is the top-level project (`PP_COMMS_BUILD_TESTS`); in an app's
+build their `testing/` kits build with the app's tests. Another project may also add this repo's root
+([docs/BUILD.md](docs/BUILD.md#inside-another-project)).
 
 ## Building and testing it
 

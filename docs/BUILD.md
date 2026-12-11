@@ -2,7 +2,7 @@
 
 <!-- Moved here from the app's repo with the comms modules, 2026-12-06; earlier history is there. -->
 
-The root builds the nine modules, pp-cpp-core's capabilities below them, and their tests:
+As the top-level project, the root builds the nine modules, pp-cpp-core's capabilities below them, and their tests:
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -14,9 +14,10 @@ ctest --test-dir build -j
 |--------|---------|---|
 | `PP_CAPABILITIES` | `messaging;calls` (all nine) | the modules to build, each with what is below it (`-DPP_CAPABILITIES=live`) |
 | `PP_HEADLESS` | `OFF` | `ON` leaves out media's devices (SDL3, from pp-cpp-sdl) and what needs them: calls, voice messages |
-| `PP_BUILD_TESTS` | `ON` | the tests and the `testing/` kits (`OFF` on iOS and Android) |
-| `PP_COMMS_TESTS` | `ON` here, `OFF` in an app | the modules' own test executables |
-| `PP_COMPILER_CACHE` | `OFF` | ccache / sccache when found |
+| `PP_COMMS_BUILD_TESTS` | `ON` as the top-level project, `OFF` inside another | the tests and the `testing/` kits (`OFF` on iOS and Android); `PP_BUILD_TESTS` and `PP_COMMS_TESTS`, the old names, still turn them off at the top level in this release |
+| `PP_COMMS_BUILD_LAB` | `OFF` | the lab's node, `pp-comms-lab-node` (with the `testing/` kits it needs; `tools/lab/README.md`) |
+| `PP_COMMS_WARNINGS_AS_ERRORS` | the build's `PP_WARNINGS_AS_ERRORS` when set, else on only as the top-level project | `-Werror` / `/WX` on this repo's targets |
+| `PP_COMPILER_CACHE` | `OFF` | ccache / sccache when found (top level only) |
 
 `ctest -L '^capability:<name>$'` runs one module's tests; `cmake --build build --target pp_capability_<name>_tests`
 builds them.
@@ -24,7 +25,7 @@ builds them.
 Linux needs PulseAudio and ALSA development packages for real audio (`libpulse-dev libasound2-dev`), and libva for
 hardware H.264 (`libva-dev`; without it the codec falls back to a stub). Windows builds need nasm (pp-cpp-crypto's
 BoringSSL). iOS and Android build the libraries (`-DCMAKE_SYSTEM_NAME=iOS`, or the NDK's toolchain file) with
-`-DPP_BUILD_TESTS=OFF`: see `.github/workflows/build.yml`.
+`-DPP_COMMS_BUILD_TESTS=OFF`: see `.github/workflows/build.yml`.
 
 ## Live alone
 
@@ -41,24 +42,67 @@ may include is listed in `modules/live/interface.txt`: the session, its particip
 track (`[app]`), and the host it builds once per device (`[composition]`). A product whose sessions carry data only
 lends its `LiveHost` no media engine: its sessions take `LiveNoMediaEngine`, which captures and plays nothing.
 
-A product that adds this repo to its own build (`add_subdirectory`, or FetchContent) sets `PP_CAPABILITIES=live` and
-`PP_HEADLESS=ON` before adding it, and links `pp_live_hub`. Three things its build needs:
+A product that adds this repo to its own build sets `PP_CAPABILITIES=live` and `PP_HEADLESS=ON` before adding it (next
+section), and links `pp_live_hub`; [`cmake/consumers/live`](../cmake/consumers/live/CMakeLists.txt) is such a product.
 
-- its `project()` enables C as well as C++ (the libraries below include C sources);
-- `PP_BUILD_TESTS=OFF` when it brings its own googletest (both would add it at the same place in the build tree);
-- this repo added before pp-cpp-ui when it uses that too: pp-cpp-core adds its vendored zlib (target `zlib`) whatever
-  is defined already, and pp-cpp-ui adds its own only when no `zlib` target exists.
+## Inside another project
+
+Add the repository's root, at a release tag (pp-specs
+[cpp-source-layout § 8](https://github.com/people-post/pp-specs/blob/main/programs/cpp-source-layout/README.md)):
+
+```cmake
+set(PP_CAPABILITIES live)   # the modules it needs, each with what is below it (default: all nine)
+set(PP_HEADLESS ON)         # no media devices (SDL3), no calls
+include(FetchContent)
+FetchContent_Declare(pp_cpp_comms
+  GIT_REPOSITORY https://github.com/people-post/pp-cpp-comms.git
+  GIT_TAG v0.17.0)
+FetchContent_MakeAvailable(pp_cpp_comms)   # or add_subdirectory(<checkout>), or pp_pin + pp_pin_make_available
+target_link_libraries(your_target PRIVATE pp_live_hub)
+```
+
+An app that already builds pp-cpp-core's capabilities may instead include `cmake/PpComms.cmake` and call
+`pp_comms_add_modules(<names>)`, which builds the same targets.
+
+What it needs and what it reads:
+
+- **CMake** 3.24 or newer.
+- **Languages:** C and C++ (`project()` must enable both); on Windows also the assembler languages pp-cpp-crypto's
+  BoringSSL needs (`ASM_NASM`; see pp-cpp-crypto's docs/BUILD.md); on Apple, Objective-C++ (`OBJCXX`) for media's
+  devices and voice messages unless headless. **C++20**.
+- **The libraries below it:** pp-cpp-common, pp-cpp-crypto, pp-cpp-mesh-types, pp-cpp-amp, pp-cpp-mesh, pp-cpp-core,
+  and pp-cpp-sdl unless headless. A build that pinned one first (`pp_pin`) keeps its tag; `pp_pins_from(pp-cpp-comms)`
+  takes this repository's whole set, the one its CI tested (CS017); otherwise its pins
+  ([`cmake/PpPins.cmake`](../cmake/PpPins.cmake)) are fetched.
+- **Shared libraries:** a googletest (`GTest::gtest`), zlib (`ZLIB::ZLIB`) or Opus (`Opus::opus`) the build already has
+  is used as it is, so define them where this repository can see them (at the root, or `IMPORTED GLOBAL`). SDL3 must be
+  pp-cpp-sdl's (its patches); any other SDL3 stops the configure.
+- **Windows:** its targets carry `NOMINMAX` and build with `/utf-8`. It does not choose the MSVC runtime library or
+  `_WIN32_WINNT`: the consumer's settings apply (pp's own builds use `/MD` and `0x0601`).
+- **Options:** `PP_CAPABILITIES`, `PP_HEADLESS`, `PP_COMMS_BUILD_TESTS` and `PP_COMMS_BUILD_LAB` (off inside another
+  project), `PP_COMMS_WARNINGS_AS_ERRORS`, and the pins' variables (`PP_CPP_<NAME>_GIT_TAG`,
+  `PP_CPP_<NAME>_SOURCE_DIR`, `PP_SIBLINGS_DIR`).
+- This repository's own CMake sets no cache value of anyone else's, forces none, and adds no directory-wide
+  definitions. **Not yet pp-cpp-core's:** its root module, which this one builds the capabilities with, still forces a
+  Release build type when none is set, curl's and some build-wide cache values (`BUILD_SHARED_LIBS`, `BUILD_TESTING`),
+  its dependencies' test switches off, and directory-wide definitions (`PP_HEADLESS=1`, the platform's), until
+  pp-cpp-core's own § 8 release; this repository takes that at its next pin.
+
+CI's `consumer` job builds and runs [`cmake/consumers/live`](../cmake/consumers/live/CMakeLists.txt), a product that
+uses only live and defines its own googletest and zlib first, and configures it again with this repository's tests on.
 
 ## Pins and sibling builds
 
 The libraries it builds on are pinned in [`cmake/PpPins.cmake`](../cmake/PpPins.cmake), one tag each.
 `-D<PREFIX>_GIT_TAG=…` overrides one tag, `-D<PREFIX>_SOURCE_DIR=…` builds one library from a checkout, and
-`-DPP_SIBLINGS_DIR=..` builds every one from checkouts beside this one. `cmake/CompilerCache.cmake`,
-`HostCores.cmake` and `PpFetchPin.cmake` are copies of pp-cpp-core's at its pin (the root loads them before fetching
-it); `scripts/check/check_core_cmake_copies.sh` keeps them so. pp-cpp-core adds neither pp-cpp-amp nor pp-cpp-mesh since
-v3.0.0: `cmake/PpCommsMesh.cmake` adds them for the modules on the mesh (delivery, live, messaging, calls), through
-`cmake/PpCppAmp.cmake` and `cmake/PpCppMesh.cmake`. They are this repo's own; when another build adds this one, that
-build's own modules come first on its module path and are the ones loaded.
+`-DPP_SIBLINGS_DIR=..` builds every one from checkouts beside this one. In one configure the first pin of a library
+wins, so an app's own pins keep their tags. [`cmake/PpFetchPin.cmake`](../cmake/PpFetchPin.cmake) is a byte-for-byte
+copy of pp-cpp-common's, the canonical one, at the pinned tag (`scripts/check/check_common_cmake_copies.sh`);
+`cmake/CompilerCache.cmake` and `HostCores.cmake` are copies of pp-cpp-core's at its pin (the root loads them before
+fetching it; `scripts/check/check_core_cmake_copies.sh`). A change to a copy goes to its owner first. pp-cpp-core adds
+neither pp-cpp-amp nor pp-cpp-mesh since v3.0.0: `cmake/PpCommsMesh.cmake` adds them for the modules on the mesh
+(delivery, live, messaging, calls), through `cmake/PpCppAmp.cmake` and `cmake/PpCppMesh.cmake`. They are this repo's
+own; when another build adds this one, that build's own modules come first on its module path and are the ones loaded.
 
 Media's devices take SDL3 from **pp-cpp-sdl** (pp-specs cpp-source-layout CS022), pinned here and added by
 `cmake/PpCommsSdl.cmake` for a GUI build. A build that added pp-cpp-sdl already (an app, or pp-cpp-ui before this repo)
@@ -92,3 +136,4 @@ CI's lint job runs, and each can run locally:
 | `scripts/check/check_format.sh` | clang-format 23.1.5 (`pip install clang-format==23.1.5`; `--fix` formats) |
 | `scripts/check/check_private_infra.sh` | no private relay deployment detail (a public repository) |
 | `scripts/check/check_core_cmake_copies.sh` | the CMake modules a root loads before fetching pp-cpp-core are core's at its pin |
+| `scripts/check/check_common_cmake_copies.sh` | `cmake/PpFetchPin.cmake` is pp-cpp-common's at its pin |

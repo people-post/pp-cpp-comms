@@ -3,10 +3,8 @@
 # pp-cpp-core added it until v3.0.0; since then the build that needs it does. This repo's own; when another build adds
 # this one, that build's own module comes first on its module path and is the one loaded.
 # Loaded by cmake/PpCommsMesh.cmake, after pp-cpp-common and pp-cpp-crypto (core's PpCapabilitiesRoot):
-# Amp takes those targets from here. Its tests run in pp-cpp-amp's CI.
+# Amp takes those targets from here. Its tests and lab run in pp-cpp-amp's CI, off here by its own default (CS014).
 include_guard(GLOBAL)
-
-set(PP_AMP_BUILD_TESTS OFF CACHE BOOL "Build pp-cpp-amp tests" FORCE)
 
 if(NOT TARGET pp_amp_l1)
   pp_pin_make_available(pp-cpp-amp)
