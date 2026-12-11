@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 #include "live/types/Names.h"
@@ -212,6 +213,24 @@ public:
    */
   virtual Roe<void> SendMedia(uint8_t channel, const std::vector<uint8_t>& payload, uint32_t seq, uint8_t mark = 0,
                               uint64_t instance = 0, uint32_t capture_ts = 0) = 0;
+
+  // --- The data track (traffic-classes TC009); a transport without one refuses ------------------
+  /** One message on data channel `channel` (0–15), kept for `lifetime_ms` to send again when the peer asks. */
+  virtual Roe<void> SendData(uint8_t channel, uint16_t lifetime_ms, const std::vector<uint8_t>& message) {
+    (void)channel;
+    (void)lifetime_ms;
+    (void)message;
+    return Error("no data track on this transport");
+  }
+  /** Ask the peer for its frames of data channel `channel` again. */
+  virtual Roe<void> AskData(uint8_t channel, const std::vector<uint32_t>& seqs) {
+    (void)channel;
+    (void)seqs;
+    return Error("no data track on this transport");
+  }
+  /** Send the last data frames once more when nothing followed them (at DataDueMs). */
+  virtual void StepData() {}
+  virtual std::optional<int64_t> DataDueMs() const { return std::nullopt; }
 };
 
 } // namespace pp::live

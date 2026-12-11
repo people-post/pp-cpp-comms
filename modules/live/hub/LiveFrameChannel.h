@@ -6,6 +6,7 @@
 #include "live/hub/LivePathView.h"
 #include "live/hub/LiveSendPort.h"
 #include "live/ParticipantLiveness.h"
+#include "live/LiveDataTrack.h"
 #include "live/LiveKeyRing.h"
 #include "mesh/l4/shared/MediaFrame.h"
 
@@ -16,6 +17,8 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -97,11 +100,31 @@ public:
   /** The seat is left: no local publisher, no remote streams. */
   void ResetStreams();
 
+  // --- The data track (traffic-classes TC009) ----------------------------------------------------
+  /**
+   * The session's data track (owner): opened data frames go there (never to the engine, and they mark no one alive);
+   * what the relay asks of this device's data channels is sent again.
+   */
+  void SetDataPlane(std::shared_ptr<LiveDataPlane> data);
+  /**
+   * Send a message on data channel `channel` (0–15) as this device's stream, sealed with the live ring's newest key and
+   * kept for `lifetime_ms` to send again when asked. Any thread. Fails with no key, no port, or a message too long.
+   */
+  Roe<void> SendData(uint8_t channel, uint16_t lifetime_ms, std::span<const uint8_t> message);
+  /** The relay asked for this device's frames of data channel `channel_id` again (relay I/O). */
+  void ResendData(uint16_t channel_id, const std::vector<uint32_t>& seqs);
+  /** The owner's step: the data track's asks on the relay, and its last frames sent once more. */
+  void StepData(int64_t now_ms, const std::vector<LiveDataAsk>& asks);
+  /** When StepData next has a last frame to send again; nullopt: none. */
+  std::optional<int64_t> DataDueMs() const { return data_sender_.NextDueMs(); }
+
 private:
   /** Requires `owner_mu_`: builds the view from the owner's state and publishes it. */
   void PublishLocked();
   /** Data threads: whether a frame of its stream goes on (the current view wants it); notes a fresh one. */
   bool AdmitFrame(const mesh::MediaDataFrame& frame);
+  /** Requires `owner_mu_`: the port's repairs go to this channel's data sender. */
+  void WatchRepairsLocked();
 
   const std::string session_id_;
   const std::string frame_context_;
@@ -115,6 +138,14 @@ private:
   std::shared_ptr<LiveSendPort> send_;
   std::unordered_set<uint32_t> video_refresh_sent_;
   std::atomic<uint32_t> local_stream_id_{0};
+  std::shared_ptr<LiveDataPlane> data_;
+
+  // The data track's sending end (TC009): its own instance, numbering and kept frames, and its guard (never a (channel,
+  // seq) sealed twice).
+  LiveDataSender data_sender_;
+  const uint64_t data_instance_;
+  mesh::MediaFrameSendGuard data_guard_;
+  std::mutex data_send_mu_;
 
   // The published view (swapped whole; loaded once per frame).
   mutable std::mutex view_mu_;

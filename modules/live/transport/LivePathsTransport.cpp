@@ -274,4 +274,32 @@ Roe<void> LivePathsTransport::SendMedia(const uint8_t channel, const std::vector
   return legs_.SendMedia(id, channel, payload, seq, mark, instance, capture_ts);
 }
 
+Roe<void> LivePathsTransport::SendData(const uint8_t channel, const uint16_t lifetime_ms,
+                                       const std::vector<uint8_t>& message) {
+  const LiveLinkId id = ActiveLinkId();
+  if (!id) {
+    return Error("amp call-media: no active leg");
+  }
+  return legs_.SendData(id, channel, lifetime_ms, message);
+}
+
+Roe<void> LivePathsTransport::AskData(const uint8_t channel, const std::vector<uint32_t>& seqs) {
+  const LiveLinkId id = ActiveLinkId();
+  if (!id) {
+    return Error("amp call-media: no active leg");
+  }
+  return legs_.AskData(id, channel, seqs);
+}
+
+void LivePathsTransport::StepData() {
+  if (const LiveLinkId id = ActiveLinkId()) {
+    legs_.StepData(id);
+  }
+}
+
+std::optional<int64_t> LivePathsTransport::DataDueMs() const {
+  const LiveLinkId id = ActiveLinkId();
+  return id ? legs_.DataDueMs(id) : std::nullopt;
+}
+
 } // namespace pp::live

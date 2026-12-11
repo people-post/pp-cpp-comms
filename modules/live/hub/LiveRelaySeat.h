@@ -74,7 +74,8 @@ public:
   /** The relay client starts reading its session's frames (into the attach's frame sink). */
   void StartReading();
   /** Take `stream_id`'s audio and its `video_channel` from the relay. */
-  void Subscribe(uint32_t stream_id, uint16_t video_channel);
+  /** Take `stream_id`'s audio, its video at `video_channel`, and its data channels `data_channels` (TC009). */
+  void Subscribe(uint32_t stream_id, uint16_t video_channel, const std::vector<uint8_t>& data_channels = {});
   /** Leave the relay session. */
   void Detach();
 

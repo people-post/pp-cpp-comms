@@ -640,6 +640,11 @@ on every request; proposed 2026-12-10) touches this design in three places, none
 - **The executors carry tracks, not audio and video.** The pair and relay executors move a session's tracks without
   special-casing their kinds, so the traffic classes' interactive data track (its TC009) is one more track kind: no
   new path state, its gap requests and the relay's repair cache are the track's own.
+  As built (2026-12-10, pp-specs contracts/media): `LiveSession`'s data track (`Data()`, `EnableDataChannel`,
+  `SendData`, `StepData` at `DataDueMs`) shared by both paths through `LiveDataPlane`. The relay path's frame channel
+  and the pair's legs seal, number and keep their own sender's frames (`LiveDataSender`) and send one again when asked
+  (the relay's `repair` op, the pair control's `repair`); data frames go to the plane, never to the engine, and mark no
+  one heard (V067 stays audio's and video's), and nothing of the data track steps the path machine.
 - **Recovering (`LinkLost`) stays the transport's signal.** The path set's heartbeats decide that a link is lost; a
   congestion controller's estimate budgets the path and never judges it. Per-stream ordering (its TC004) makes the
   signal trustworthy: today a lost file fragment can hold heartbeats back long enough to look like a lost link.

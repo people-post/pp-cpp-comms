@@ -68,6 +68,10 @@ public:
   Roe<void> SendAudio(const std::vector<uint8_t>& opus_payload, uint32_t seq, uint8_t mark = 0) override;
   Roe<void> SendMedia(uint8_t channel, const std::vector<uint8_t>& payload, uint32_t seq, uint8_t mark = 0,
                       uint64_t instance = 0, uint32_t capture_ts = 0) override;
+  Roe<void> SendData(uint8_t channel, uint16_t lifetime_ms, const std::vector<uint8_t>& message) override;
+  Roe<void> AskData(uint8_t channel, const std::vector<uint32_t>& seqs) override;
+  void StepData() override;
+  std::optional<int64_t> DataDueMs() const override;
 
   LivePairLegs& Legs() { return legs_; }
 

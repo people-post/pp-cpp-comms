@@ -122,7 +122,10 @@ void LiveRelayPath::TakeSeatThroughRelay(LiveSeatAttach at, std::function<void(R
 
 void LiveRelayPath::AttachThroughSeat(LiveSeatAttach at, mesh::MediaRelayAttachHooks hooks,
                                       std::function<void(Roe<void>)> done, const bool reattach) {
-  const mesh::MediaRelayAttachRequest request = host_->SeatRequest(at.target);
+  mesh::MediaRelayAttachRequest request = host_->SeatRequest(at.target);
+  if (const auto data = channel_.View()->data; data && data->Any()) {
+    request.quote.data = true; // the session's data channels are carried (TC009); a relay before it says no
+  }
   // The commit (the engine, adaptation, the seat's state) is owner state: the relay's answer — success or failure —
   // comes back as the seat's event, never run on its I/O thread.
   seat_.Attach(request, std::move(hooks),

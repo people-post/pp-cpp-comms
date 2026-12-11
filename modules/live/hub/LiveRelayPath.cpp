@@ -84,7 +84,8 @@ void LiveRelayPath::Subscribe(const uint32_t stream_id) {
   if (local_stream != 0 && stream_id == local_stream) {
     return;
   }
-  seat_.Subscribe(stream_id, ports_.video_channel);
+  const auto data = channel_.View()->data;
+  seat_.Subscribe(stream_id, ports_.video_channel, data ? data->Channels() : std::vector<uint8_t>{});
   AskKeyframeOnFirstSubscribe(stream_id);
 }
 
