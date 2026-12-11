@@ -20,9 +20,11 @@ The engine and the media plane a session needs are built inside `CallStack`.
 
 **Decision:** Live's `[app]` interface gains the session (`LiveSession`, `LiveParticipant`, their views and ids), the
 `live_event` set, the two ports and `LiveSignal`, and the data track's types (TC009). Its `[composition]` interface
-gains `LiveHost`: the neutral part of `CallStack`'s composition (the media engine and its adapter, the media plane,
-the lent `LiveDevice`, the `kMediaSessionsOwner` runner) for a product to build once per device. Calls builds its
-stack on `LiveHost`. Nothing else becomes public: legs, seats, the frame channel, the key ring and the path machine
+gains `LiveHost`: the neutral part of `CallStack`'s composition (the media engine and its adapter, the lent
+`LiveDevice`, and of `CallMediaPlane` only `LivePathsTransport` and the listen addresses: the rest of it is calls'
+ranking inputs and stores) for a product to build once per device. The doorway routes an inbound hello by session id
+to the product that registered the session, so products share one protocol and its wire. Calls builds its stack on
+`LiveHost` and registers its sessions. Nothing else becomes public: legs, seats, the frame channel, the key ring and the path machine
 stay hidden (LS007).
 
 **Rationale:** LS001 made one engine so that a second product would not copy a third; it only helps a product that
@@ -48,8 +50,13 @@ that participant (a key copy, LP003) is sealed for them alone. A session that si
 first one, so it starts on a relay seat the product names (`TakeSeat`). A pair, which needs signals to punch, is
 reached from there by `MayMigrate(RelayToPair)` (open question 2).
 
+Every in-band signal carries its sender's signature by its device key (ML-DSA), checked against the identity key the
+participant was admitted with; a signal only one participant may send (the group's owner's move, a seat notice, a
+refusal) is taken only from them. Nothing is resent: the data track repairs.
+
 **Rationale:** The session already delivers bounded-reliable, sealed and repaired messages to its participants
-(TC009). Using it for the session's own signals needs no new transport. A product without a control lane then needs
+(TC009). Using it for the session's own signals needs no new transport. The session's key seals for every member,
+so it cannot say who sent a signal; the device's signature can, once for every reader. A product without a control lane then needs
 nothing but a relay and a key to start.
 
 **Alternatives:** Each such product writes its own signal transport (every one would copy the same codec); a
@@ -59,8 +66,8 @@ separate wire family on the relay's control channel (a mesh change for what the 
 
 **Date:** 2026-12-11  
 **Status:** Proposed. **Amends** LS001's settled question 1 ("the products mint and send keys … live holds the
-ring and V068's hold"). Keeps [V002/V003](../p2p-av-calls/DECISIONS.md) (the smallest identity rotates on a leave)
-and [V068](../p2p-av-calls/DECISIONS.md#v068--a-rotations-minter-seals-with-the-new-key-once-the-others-hold-it)
+ring and V068's hold"). Keeps [V002/V003](../p2p-av-calls/DECISIONS.md) (the smallest identity rotates on a
+leave) while released apps expect it, then LS009 change 5's one owner rule, and [V068](../p2p-av-calls/DECISIONS.md#v068--a-rotations-minter-seals-with-the-new-key-once-the-others-hold-it)
 (the minter seals with the new key once the others hold it), as rules of live.
 
 **Context:** LS001 left minting with the products and rejected rotation in live because "it pulls calls' key store
@@ -69,10 +76,12 @@ in". The mechanism (who mints on a leave, the epoch numbers, sending a copy to e
 to the product.
 
 **Decision:** Live gets `LiveKeyEpochs`, part of the session. It mints the first key when the product says this
-device starts the session, or takes the one the product hands it (a link's key). On a participant's `Remove` it
-picks the minter by V002/V003 and, on that device, mints the next epoch. It sends each remaining participant a
-`LiveKeyCopy` signal through `ILiveSignals`, resends as calls does today, and applies V068's hold before sealing with
-the new key. Whether a leave rotates is policy (`ILivePolicy::RotateOnLeave`): calls says yes; a Tree session, and
+device starts the session, or takes the one the product hands it (a link's key). A participant is admitted with its
+identity key. On a participant's `Remove` the minter mints the next epoch, sends each remaining participant a
+`LiveKeyCopy` signal through `ILiveSignals`, and applies V068's hold before sealing with the new key. The minter
+comes from the one owner rule `LiveGroupRelay` uses (LS009 change 5: the earliest joined), keeping V002/V003's
+smallest identity while released apps that expect it are in range. The session resends a copy only to participants
+not yet seen sealing under the new epoch; the schedule is the carrier's (calls: 2, 6 and 15 s; in band: none). Whether a leave rotates is policy (`ILivePolicy::RotateOnLeave`): calls says yes; a Tree session, and
 any product that wants one key for the session, says no. Storage is a port (`ILiveKeyStore`), so calls keeps its
 `ICallMediaKeyStore` rows behind it. The copy's privacy belongs to the signal carrier: calls' control lane is
 end-to-end per device; `LiveInBandSignals` wraps it for the participant with `MediaKeyWrap` under the pair's key
@@ -96,14 +105,18 @@ and never step back from. With the move from a pair to a seat (`SoftMigrateLogic
 and the hand-over when the owner leaves, it is the same for any session of three or more on one relay. Only which
 relays are candidates and in what order is a product's choice, and `ILivePolicy::RelayCandidates` already asks for it.
 
-**Decision:** Live gets `LiveGroupRelay`, part of the session: the owner rule, the numbered moves, the hand-over,
-the owner's retries through the candidates, and the start of the move from a pair (when the product says a third
-participant is in). A move travels as a `LiveRelayMove` signal. Calls maps it to `call_group_relay`, unchanged.
-Calls keeps the ranking (V054, V035), the planned hop (V050), guests and refusals, and when a group forms.
+**Decision:** Live gets `LiveGroupRelay`, part of the session, with everything machine 4 depends on today: the
+`group` fact and the join order (given by the product, exactly as its records say), the owner rule, the numbered
+moves (taken only from the owner, every one recorded), the hand-over, the owner gone with its relay and its probe
+(S5e 6d, through a new reach port, `ILiveReach`), the owner's take and its tickets, and the start of the move from a
+pair. Pair or relay becomes a projection of the path, and a group's failed pair waiting for the relay one rule of its
+step table. A move travels as a `LiveRelayMove` signal; calls maps it to `call_group_relay`, unchanged. Calls keeps
+the ranking (V054, V035), the planned hop (V050), guests and refusals, and admission, as `ILivePolicy` answers.
 
 **Rationale:** LS009 made machine 4 a pure fact with one writer. Moving it does not change it, and the second product
 gets the same guarantees (no step back, one owner) without copying `CallGroupRelay` and the parts of `CallHopPath`
-that hold it.
+that hold it. Moving it without the takes, the probe and the pick would split one fact across live and calls again,
+and every move would cross the boundary twice.
 
 **Alternatives:** Keep it calls' (a second group product copies the owner rule and the version); move the ranking
 too (it reads contacts and reputation, which live does not know).
