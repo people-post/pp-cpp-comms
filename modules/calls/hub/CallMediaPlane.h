@@ -13,7 +13,7 @@
 #include "calls/hub/CallDirectPathQueries.h"
 #include "calls/hub/CallHopPath.h"
 #include "calls/hub/CallHopRelayDeps.h"
-#include "live/transport/LivePathsTransport.h"
+#include "live/hub/LiveHost.h"
 #include "live/types/ILiveTransport.h"
 #include "mesh/host/MeshHost.h"
 #include "mesh/types/MeshHopTypes.h"
@@ -59,13 +59,18 @@ public:
   ~CallMediaPlane() override;
 
   void SetDeps(CallMediaPlaneDeps deps);
+  /**
+   * The live host the pair transport is the host's on (live-products LP001: the plane keeps calls' inputs, the
+   * transport is live's); null: none.
+   */
+  void SetHost(LiveHost* host) { host_ = host; }
   /** Borrowed neutral mesh objects (outlive the plane; null = none). */
   void SetMesh(mesh::MeshConnectivity* connectivity, mesh::MeshMediaRelay* media_relay) {
     connectivity_ = connectivity;
     media_relay_ = media_relay;
   }
 
-  /** Mesh up: create / start the call-media transport on the mesh's live paths. */
+  /** Mesh up: the host's pair transport on the mesh's live paths, created and started. */
   void OnMeshStarted();
   /** Test / harness: use this transport instead of the live paths' (not owned). */
   void BindTestMediaPath(ILiveTransport* transport);
@@ -92,10 +97,9 @@ private:
   ILiveTransport* Transport();
 
   CallMediaPlaneDeps deps_;
+  LiveHost* host_ = nullptr;
   mesh::MeshConnectivity* connectivity_ = nullptr;
   mesh::MeshMediaRelay* media_relay_ = nullptr;
-  std::unique_ptr<LivePathsTransport> call_media_;
-  ILiveTransport* test_media_transport_ = nullptr;
 };
 
 } // namespace pp::calls

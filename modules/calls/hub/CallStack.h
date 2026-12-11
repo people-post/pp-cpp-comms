@@ -6,6 +6,7 @@
 #include "media/MediaEngine.h"
 #include "media/MediaEngineAdapter.h"
 #include "live/hub/LiveDevice.h"
+#include "live/hub/LiveHost.h"
 #include "calls/ICallSessionStore.h"
 #include "calls/CallStores.h"
 #include "common/Error.h"
@@ -305,9 +306,11 @@ private:
   std::unique_ptr<MediaEngine> call_media_engine_;
   /** The engine behind the session port the calls' media drive (live-sessions S3); before the engine goes. */
   std::unique_ptr<MediaEngineAdapter> call_media_session_engine_;
-  /** The device's live side the stack's device uses (lent in its deps, or `own_live_device_`); null before it built. */
-  LiveDevice* live_device_ = nullptr;
-  std::unique_ptr<LiveDevice> own_live_device_;
+  /**
+   * Live's host (live-products LP001): the engine's session port lent, the device's live side (lent in the deps, or
+   * its own), the pair transport and the doorway's routing (calls answers for `call:`). With the engine.
+   */
+  std::unique_ptr<LiveHost> live_host_;
   /** Before call_sessions_, which reads through it. */
   std::unique_ptr<CallReads> reads_;
   /** The parts (before the session manager, which drives them). */

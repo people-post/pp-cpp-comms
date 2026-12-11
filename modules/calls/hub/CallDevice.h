@@ -26,6 +26,7 @@
 #include "calls/hub/CallSessionEvents.h"
 #include "common/runtime/OwnerOutbox.h"
 #include "live/hub/LiveDevice.h"
+#include "live/hub/LiveHost.h"
 #include "live/LiveMediaClaim.h"
 #include "calls/hub/CallDirectPathDeps.h"
 #include "calls/hub/CallDirectPath.h"
@@ -68,7 +69,7 @@ public:
   CallDevice(const IThreadCatalog& threads, IThreadTranscript& transcript, IContactBook& contacts,
              const ILocalAccount& account, ICallSessionStore& sessions, const CallReads& reads,
              ICallMediaKeyStore& media_keys, CallDeliveryPorts delivery, ILiveSessionConversation* conversation,
-             IMediaSessionEngine& media, LiveDevice& device);
+             LiveHost& host);
   ~CallDevice() override;
 
   // --- The parts (CallSessionManager drives them) ----------------------------------------------
@@ -283,6 +284,8 @@ private:
   CallDeliveryPorts delivery_;
   /** The conversation a call belongs to (the stack's; null: no thread resolved, groups not checked). */
   ILiveSessionConversation* conversation_;
+  /** Live's host (live-products LP001): the engine, the device's live side, the doorway's routing; the stack's. */
+  LiveHost& host_;
   IMediaSessionEngine& media_;
   /** This device's live side (live-sessions S3: the seat, the pair doorway, the relay view), lent by the stack. */
   LiveDevice& device_;

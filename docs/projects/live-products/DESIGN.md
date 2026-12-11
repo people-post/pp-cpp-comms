@@ -66,6 +66,12 @@ A product then makes one `LiveSession(spec, host.Engine(), policy, signals, host
 admits participants, and either connects a pair or takes a seat. Calls builds `CallStack` on a `LiveHost`. Nothing
 else is exposed: legs, seats, the frame channel, the key ring and the path machine stay behind the session.
 
+**As built in P1** (2026-12-11): `LiveHost` takes the engine lent (`Deps::engine`; none: `LiveNoMediaEngine`), not a
+`MediaEngine` it owns — live builds headless (LS005), so the product that has media builds its engine and lends its
+session port. The device is lent per `UseDevice` / `ReleaseDevice`, following the stack's sessions. The doorway routes
+by a product's **namespace** (`Register("call:", ports)`), not per session, so calls answers as before for every call
+id, including one admitted before its media.
+
 ## Signals inside the session (P2)
 
 `LiveInBandSignals` is an `ILiveSignals` that sends live's signals on data channel 15, reserved for it (a product's

@@ -430,7 +430,7 @@ About 30 pure units in `lib/calls` and `lib/live` (the path's step, codecs, logi
 | `CallHopService`, `CallHopRelayDeps`, `CallHopRanking`, `CallHopPlanning` | 77, 105, 269, 327 | The device's relay deps, hop ranking and V050 planning | each joiner's accept report, per call |
 | `CallLivePolicy`, `CallLiveSignals` | 166, 82 | Calls' answers to `ILivePolicy`; live's signals on the `call_*` wire | none (fans out to the joined roster) |
 | `CallReachSignals` | 345 | Punches, R1 and caps updates to the active call's pair participant (the one other participant of its session) | none (it asks who the pair is with) |
-| `CallMediaPlane`, `CallMeshGlue`, `LocalNetworkReaction` | 312, 50, 47 | Owns the Amp call-media transport; the mesh glue | none |
+| `CallMediaPlane`, `CallMeshGlue`, `LocalNetworkReaction` | 312, 50, 47 | Calls' inputs to its paths (the 1:1 path's deps, the relay deps); the pair transport is live's `LiveHost`'s since live-products P1; the mesh glue | none |
 
 **Live: session, legs, managers**
 
@@ -543,7 +543,7 @@ UI must not choose P2P vs SFU. It posts clicks to `CallSessionManager::Apply` an
 |-------|------|---------------------------|-------------------|
 | **CallStack** | `unique_ptr`s + deps | all siblings (composition root) | wires everyone |
 | **LiveMediaClaim** | exclusive media epoch (owned by `CallDevice`) | none | teardown hooks from the device |
-| **CallMediaPlane** | call_media transport | none to the device; borrows `MeshConnectivity` + `MeshMediaRelay` | `DirectPathDeps` + deps callbacks |
+| **CallMediaPlane** | nothing (the pair transport is `LiveHost`'s, live-products P1) | none to the device; borrows `MeshConnectivity` + `MeshMediaRelay` and the stack's `LiveHost` | `DirectPathDeps` + deps callbacks |
 | **CallDevice** | the parts + their wiring | stores (ctor); owns Workflow + LiveCalls + LiveCallMedia (each call's `CallMedia`, which owns its 1:1 path and group path) + the hop service (the seat and the inbound doorway are the lent `LiveDevice`'s) + control / keys / billing / reach signals; builds each call's paths and the parts' ports | `SetMeshGlue` (once, from the stack), `SetOutbox`, `AttachDirectPath`, `SetMediaRelayDeps` |
 | **CallSessionManager** | UI intents + inbound call control | the device (ctor) — the parts it drives | none |
 
@@ -926,8 +926,9 @@ resume: change 1), A3 (`stopping_`: E and the path's Stopped).
 
 | Path | Role |
 |------|------|
-| `modules/calls/hub/CallStack.*` | Phase assembler — stores / engine / `CallDevice` + `CallSessionManager` + owns `CallMediaPlane`; publishes `CallUiState` |
-| `modules/calls/hub/CallMediaPlane.*` | Call media plane — call_media Amp transport, the 1:1 path's deps, topology relay deps (borrows `MeshConnectivity` + `MeshMediaRelay`) |
+| `modules/calls/hub/CallStack.*` | Phase assembler — stores / engine / live's `LiveHost` (the engine lent, the device's live side, the pair transport, the doorway's routing) / `CallDevice` + `CallSessionManager` + owns `CallMediaPlane`; publishes `CallUiState` |
+| `modules/calls/hub/CallMediaPlane.*` | Call media plane — the 1:1 path's deps and the topology relay deps (borrows `MeshConnectivity` + `MeshMediaRelay`); starts and stops the host's pair transport |
+| `modules/live/hub/LiveHost.*`, `LiveNoMediaEngine.*` | What a product builds once per device (live-products LP001): the engine lent or none, the device's live side, the pair transport, the doorway's routing by namespace (calls: `call:`) |
 | pp-cpp-mesh `connectivity/MeshConnectivity.*` | Shared connectivity owner — dial registry + listen book, circuit reach built from `PunchIntroducerWalk` + `CircuitRendezvousCoordinator` (reachability), hop policy, local view (hub-owned, L015) |
 | pp-cpp-mesh `media_plane/MeshMediaRelay.*` | Shared media_relay client, built on `MeshConnectivity` (owned by the app's mesh owner, L015) |
 | `modules/calls/LiveCall.*` | The calls on this device: call state, per-call media progress, the V037 projection (phase / Status / gates) |
