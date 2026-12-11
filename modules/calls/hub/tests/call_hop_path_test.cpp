@@ -1466,7 +1466,8 @@ TEST_F(CallHopPathTest, ATakeSupersedesAPairStillConnecting) {
   attach.hop_multiaddr = "/ip4/1.2.3.4/tcp/443/p2p/12D3KooWCmqCKgBL47m25WzUgiAPayf3GqKiRosmPvAqp2MQUFYR";
   dial_->endpoints[attach.hop_peer_id] = attach.hop_multiaddr;
   dial_->force_dialable[attach.hop_peer_id] = true;
-  ASSERT_TRUE(topo_->OnInboundSfuAttach(call_id, attach));
+  // On the calls owner, as the product runs it: the take aborts the pair's connect, which only the owner may do.
+  OnCallsOwner([&] { ASSERT_TRUE(topo_->OnInboundSfuAttach(call_id, attach)); });
 
   OnCallsOwner([&] {
     EXPECT_TRUE(session.Path().On(LivePathKind::RelaySeat)) << "the take superseded the pair";
