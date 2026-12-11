@@ -15,6 +15,8 @@
 #include <SDL3/SDL.h>
 #include "media/types/Names.h"
 
+static_assert(sizeof(SDL_CameraID) == sizeof(uint32_t), "a camera's id is the backend's SDL_CameraID");
+
 namespace pp::media {
 
 namespace {
@@ -132,7 +134,7 @@ int CameraDisplayRotationDegrees() {
   return last_valid_deg;
 }
 
-CameraCaptureTransform ResolveCameraCaptureTransform(SDL_CameraID camera_id, int display_rotation_deg) {
+CameraCaptureTransform ResolveCameraCaptureTransform(uint32_t camera_id, int display_rotation_deg) {
   TrackInterfaceRotation();
   CameraCaptureTransform t;
   t.encode_width = 360;
@@ -141,7 +143,7 @@ CameraCaptureTransform ResolveCameraCaptureTransform(SDL_CameraID camera_id, int
   // AVFoundation does not expose Android-style SENSOR_ORIENTATION and SDL CoreMedia leaves the connection's
   // videoOrientation unset, so we rotate buffers ourselves. Unlike Android (front sensor 270°), both iPhone cameras
   // need 90° CW in portrait — using 270° for the front camera turned every iPhone selfie stream upside down.
-  const SDL_CameraPosition pos = SDL_GetCameraPosition(camera_id);
+  const SDL_CameraPosition pos = SDL_GetCameraPosition(static_cast<SDL_CameraID>(camera_id));
   const bool front = (pos != SDL_CAMERA_POSITION_BACK_FACING);
   t.front_facing = front;
   t.rotate_cw = IosCameraRotateCw(front, display_rotation_deg);

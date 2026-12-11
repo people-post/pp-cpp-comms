@@ -2,8 +2,9 @@
 // TPE1 / APIC in an MP3, the iTunes atoms of an M4A), called over JNI from the worker that asks.
 #include "messaging/voice/AudioFileTags.h"
 
+#include "media/AndroidPlatform_Android.h"
+
 #include <jni.h>
-#include <SDL3/SDL.h>
 
 #include <cstdlib>
 #include "messaging/types/Names.h"
@@ -41,7 +42,7 @@ std::string Extract(JNIEnv* env, jobject retriever, jmethodID extract, const jin
 } // namespace
 
 std::optional<AudioFileTags> ReadAudioFileTags(const std::string& path) {
-  auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv()); // attaches this worker thread when it is not yet
+  auto* env = media::AndroidJniEnv(); // attaches this worker thread when it is not yet
   if (env == nullptr || env->PushLocalFrame(16) != 0) {
     return std::nullopt;
   }

@@ -19,10 +19,10 @@
 #include "media/MicPermission.h"
 #include "media/MediaDeviceArbiter.h"
 #include "media/NoiseSuppressor.h"
+#include "media/PlatformLog.h"
 #include "media/VideoYuv.h"
 #include "common/Utilities.h"
 
-#include <SDL3/SDL.h>
 #include <opus.h>
 
 #include <optional>
@@ -1114,8 +1114,8 @@ struct MediaEngine::Impl {
             if (out) {
               const int queued = out->Queued();
               (void)out->WithVoiceProcessing([&](IVoiceProcessing& vp) {
-                SDL_Log("MediaEngine: vpio_diag tick_gap_max_ms=%lld queued_bytes=%d %s",
-                        static_cast<long long>(tick_gap_max_ms), queued, vp.TakeDiag().c_str());
+                PlatformLog("MediaEngine: vpio_diag tick_gap_max_ms=%lld queued_bytes=%d %s",
+                            static_cast<long long>(tick_gap_max_ms), queued, vp.TakeDiag().c_str());
               });
             }
             tick_gap_max_ms = 0;
@@ -1172,15 +1172,6 @@ struct MediaEngine::Impl {
     });
   }
 
-  Roe<void> EnsureCameraSubsystem() {
-    if (!SDL_WasInit(SDL_INIT_CAMERA)) {
-      if (!SDL_InitSubSystem(SDL_INIT_CAMERA)) {
-        return Error(std::string("SDL_InitSubSystem(CAMERA) failed: ") + SDL_GetError());
-      }
-    }
-    return {};
-  }
-
   Roe<void> EnsureOpusCodecs() {
     if (encoder) {
       return {};
@@ -1233,7 +1224,7 @@ struct MediaEngine::Impl {
     request.still_wanted = [this]() { return capture_running.load(std::memory_order_acquire); };
     auto lease = DeviceArbiter().AcquireAudio(request);
     if (!lease) {
-      SDL_Log("MediaEngine: %s refused: %s", MediaDeviceKindName(kind), lease.error().message.c_str());
+      PlatformLog("MediaEngine: %s refused: %s", MediaDeviceKindName(kind), lease.error().message.c_str());
       return nullptr;
     }
     return std::move(*lease);
@@ -1312,8 +1303,8 @@ struct MediaEngine::Impl {
     }
     if (speaker && !speaker->HasDevice()) {
       // Headless CI / no default device: still run silence TX (same as no-capture path).
-      SDL_Log("MediaEngine: no playback device — RX muted; capture/silence TX still active: %s",
-              speaker->OpenError().c_str());
+      PlatformLog("MediaEngine: no playback device — RX muted; capture/silence TX still active: %s",
+                  speaker->OpenError().c_str());
     }
     std::lock_guard lock(mutex);
     mic_lease = std::move(mic);
@@ -1366,7 +1357,7 @@ struct MediaEngine::Impl {
     } else {
       audio_reopen_requested.store(false, std::memory_order_release); // this reopen covers one asked for
       if (auto audio = EnsureAudioLeases(/*reopen=*/true); !audio) {
-        SDL_Log("MediaEngine: audio reopen after the route change failed: %s", audio.error().message.c_str());
+        PlatformLog("MediaEngine: audio reopen after the route change failed: %s", audio.error().message.c_str());
       }
     }
     std::lock_guard lock(route_mu);
@@ -1404,7 +1395,7 @@ struct MediaEngine::Impl {
       return result;
     }
     if (auto audio = EnsureAudioLeases(/*reopen=*/false); !audio) {
-      SDL_Log("MediaEngine: audio devices after the rebuild: %s", audio.error().message.c_str());
+      PlatformLog("MediaEngine: audio devices after the rebuild: %s", audio.error().message.c_str());
     }
     return result;
   }
@@ -1483,7 +1474,7 @@ struct MediaEngine::Impl {
       // can finish its signaling without freezing UI or the mesh.
       capture_stage.Set(MediaThreadStage::OpenDevices);
       if (auto audio = EnsureAudioLeases(/*reopen=*/false); !audio) {
-        SDL_Log("MediaEngine: audio devices: %s", audio.error().message.c_str());
+        PlatformLog("MediaEngine: audio devices: %s", audio.error().message.c_str());
       } else if (!capture_available) {
         EngineLog().info << "started without capture device — sending silence; playback still active";
       }
@@ -1550,7 +1541,7 @@ struct MediaEngine::Impl {
               CloseAudioDevicesLocked();
             }
             if (auto audio = EnsureAudioLeases(/*reopen=*/false); !audio) {
-              SDL_Log("MediaEngine: audio devices: %s", audio.error().message.c_str());
+              PlatformLog("MediaEngine: audio devices: %s", audio.error().message.c_str());
             }
             last_capture_pcm_ms = util::MonotonicNowMs();
             capture_opened_ms = last_capture_pcm_ms;
@@ -1603,7 +1594,7 @@ struct MediaEngine::Impl {
           const ReopeningScope reopening(audio_reopening);
           const bool retry_voice = audio_reopen_retry_voice.exchange(false, std::memory_order_acq_rel);
           if (auto audio = EnsureAudioLeases(/*reopen=*/true, retry_voice); !audio) {
-            SDL_Log("MediaEngine: audio reopen failed: %s", audio.error().message.c_str());
+            PlatformLog("MediaEngine: audio reopen failed: %s", audio.error().message.c_str());
           } else if (!capture_available) {
             EngineLog().info << "audio reopen — no capture device; sending silence";
           }
@@ -1622,7 +1613,7 @@ struct MediaEngine::Impl {
             capture_available && mic_lease &&
             mic_lease->WithVoiceProcessing([&](IVoiceProcessing& vp) { device_changed = vp.TakeDeviceChanged(); });
         if (device_changed) {
-          SDL_Log("MediaEngine: default audio device changed — reopening voice processing");
+          PlatformLog("MediaEngine: default audio device changed — reopening voice processing");
           audio_reopen_requested.store(true, std::memory_order_release);
           continue;
         }
@@ -1758,7 +1749,7 @@ struct MediaEngine::Impl {
                 const int64_t now_ms = util::MonotonicNowMs();
                 if (now_ms - last_denoise_log_ms >= 5000) {
                   last_denoise_log_ms = now_ms;
-                  SDL_Log("MediaEngine: noise_floor_dbfs=%.1f", denoise.last_noise_floor_dbfs());
+                  PlatformLog("MediaEngine: noise_floor_dbfs=%.1f", denoise.last_noise_floor_dbfs());
                 }
               }
 #endif
@@ -1968,7 +1959,7 @@ struct MediaEngine::Impl {
       NoteCameraFailure(CameraFailure::Kind::Failed, lease.error().message);
       camera_prefer_front.store(true, std::memory_order_relaxed); // a failed facing is not asked for again
       camera_enabled.store(false, std::memory_order_release);
-      SDL_Log("MediaEngine: camera: %s", lease.error().message.c_str());
+      PlatformLog("MediaEngine: camera: %s", lease.error().message.c_str());
       return nullptr;
     }
     if (!camera_enabled.load(std::memory_order_relaxed)) {
@@ -1988,8 +1979,8 @@ struct MediaEngine::Impl {
       return;
     }
     if (auto cfg = video_codec->ConfigureEncoder(geometry.encode_width, geometry.encode_height, kVideoFps); !cfg) {
-      SDL_Log("MediaEngine: video encode unavailable: %s — local preview may still work; voice continues",
-              cfg.error().message.c_str());
+      PlatformLog("MediaEngine: video encode unavailable: %s — local preview may still work; voice continues",
+                  cfg.error().message.c_str());
     }
   }
 
@@ -2406,7 +2397,7 @@ struct MediaEngine::Impl {
         }
         static std::atomic<bool> logged_cfg{false};
         if (!logged_cfg.exchange(true)) {
-          SDL_Log("MediaEngine: ConfigureDecoder failed: %s", configured.error().message.c_str());
+          PlatformLog("MediaEngine: ConfigureDecoder failed: %s", configured.error().message.c_str());
         }
         return;
       }

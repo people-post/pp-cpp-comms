@@ -24,12 +24,12 @@ if(CMAKE_HOST_APPLE AND NOT CMAKE_SYSTEM_NAME MATCHES "iOS|Android")
   endif()
 endif()
 if(WIN32)
-  # As an app's root does: pp-cpp-crypto's BoringSSL assembles with NASM, and pp-cpp-ui's vendored libpng does
-  # project(... LANGUAGES C ASM) from a subdirectory, which leaves CMAKE_ASM_COMPILE_OBJECT unset at generate time
-  # unless the root declares generic ASM. Generic ASM must not claim `.asm` (the extension map is last-wins: it would
+  # As an app's root does: pp-cpp-crypto's BoringSSL assembles with NASM, and a library that does
+  # project(... LANGUAGES C ASM) from a subdirectory (pp-cpp-ui's vendored libpng, in an app that adds it) leaves
+  # CMAKE_ASM_COMPILE_OBJECT unset at generate time unless the root declares generic ASM. Generic ASM must not claim `.asm` (the extension map is last-wins: it would
   # take BoringSSL's NASM sources), and has no MSVC mapping: a cl-compatible stub, and empty runtime-library options.
   set(CMAKE_ASM_SOURCE_FILE_EXTENSIONS "s;S")
-  project(pp-cpp-comms VERSION 0.15.0 LANGUAGES CXX C ASM_MASM ASM ASM_NASM)
+  project(pp-cpp-comms VERSION 0.16.0 LANGUAGES CXX C ASM_MASM ASM ASM_NASM)
   if(NOT CMAKE_ASM_COMPILE_OBJECT)
     set(CMAKE_ASM_COMPILE_OBJECT "<CMAKE_C_COMPILER> <DEFINES> <INCLUDES> <FLAGS> /c /Fo<OBJECT> <SOURCE>")
   endif()
@@ -38,9 +38,9 @@ if(WIN32)
   endforeach()
   unset(_rt)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "iOS" OR (CMAKE_HOST_APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "Android"))
-  project(pp-cpp-comms VERSION 0.15.0 LANGUAGES CXX C OBJCXX) # media's devices and voice are Objective-C++ on Apple
+  project(pp-cpp-comms VERSION 0.16.0 LANGUAGES CXX C OBJCXX) # media's devices and voice are Objective-C++ on Apple
 else()
-  project(pp-cpp-comms VERSION 0.15.0 LANGUAGES CXX C)
+  project(pp-cpp-comms VERSION 0.16.0 LANGUAGES CXX C)
 endif()
 
 if(MSVC)

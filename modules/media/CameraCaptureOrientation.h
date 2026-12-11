@@ -1,11 +1,11 @@
 #pragma once
 
-#include <SDL3/SDL.h>
+#include <cstdint>
 #include "media/types/Names.h"
 
 namespace pp::media {
 
-/** How to turn an SDL camera buffer into upright encode/preview frames. */
+/** How to turn a camera buffer into upright encode/preview frames. */
 struct CameraCaptureTransform {
   /** Clockwise degrees (0/90/180/270) to rotate sensor buffers to upright. */
   int rotate_cw = 0;
@@ -34,12 +34,13 @@ bool CameraRotationFollowsDevice();
 void StopCameraOrientationTracking();
 
 /**
- * Resolve capture transform for an SDL camera id. Any thread (the media device thread opens cameras).
+ * Resolve capture transform for a camera, by the device backend's id for it (SDL's `SDL_CameraID`). Any thread (the
+ * media device thread opens cameras).
  * Android: ACAMERA_SENSOR_ORIENTATION + display rotation (CameraX compensation).
  * iOS: conventional sensor angles + interface/display orientation.
  * Desktop: identity + landscape encode.
  */
-CameraCaptureTransform ResolveCameraCaptureTransform(SDL_CameraID camera_id, int display_rotation_deg);
+CameraCaptureTransform ResolveCameraCaptureTransform(uint32_t camera_id, int display_rotation_deg);
 
 /**
  * Per-frame clockwise rotation for a camera opened with `opened`, given the current display

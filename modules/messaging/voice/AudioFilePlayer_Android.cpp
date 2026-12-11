@@ -4,8 +4,9 @@
 #include "messaging/voice/AudioFilePlayer.h"
 #include "messaging/voice/AudioFilePlayer_Android.h"
 
+#include "media/AndroidPlatform_Android.h"
+
 #include <jni.h>
-#include <SDL3/SDL.h>
 
 #include <atomic>
 #include <mutex>
@@ -23,8 +24,8 @@ AudioFilePlayerCallbacks g_callbacks;
 
 /** Calls a static method of the running activity's class (MainActivity) with a long argument (or none). */
 bool CallActivity(const char* name, const char* signature, const jvalue* args, bool* result) {
-  JNIEnv* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
-  jobject activity = static_cast<jobject>(SDL_GetAndroidActivity());
+  JNIEnv* env = media::AndroidJniEnv();
+  jobject activity = media::AndroidActivity();
   if (env == nullptr || activity == nullptr) {
     return false;
   }
@@ -61,7 +62,7 @@ public:
       g_token = token;
       g_callbacks = std::move(callbacks);
     }
-    JNIEnv* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
+    JNIEnv* env = media::AndroidJniEnv();
     if (env == nullptr) {
       Forget();
       return false;

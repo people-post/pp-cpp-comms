@@ -35,7 +35,7 @@ function(pp_comms_add_modules)
   if("media" IN_LIST _pp_want)
     include(PpCommsDependencies) # Opus
     if(NOT PP_HEADLESS)
-      include(PpCommsUi) # SDL3 for media's devices
+      include(PpCommsSdl) # SDL3 for media's devices
     endif()
   endif()
   get_property(_pp_added GLOBAL PROPERTY PP_COMMS_ADDED)

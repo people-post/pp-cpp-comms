@@ -30,8 +30,10 @@ if(NOT PP_HEADLESS)
       MediaHost.cpp
       MicEndpoints.cpp
       NoiseSuppressor.cpp
+      PlatformLog.cpp
       ResumeRetryChain.cpp
       SdlMediaDeviceBackend.cpp
+      SdlWavFile.cpp
       SyntheticVideo.cpp
       ThreadCpu.cpp
       VideoArrivalStats.cpp
@@ -42,8 +44,11 @@ if(NOT PP_HEADLESS)
       pp_media_types
       pp_core_base
       pp_core_error
-      ${PP_UI_SDL3_TARGET}
-      Opus::opus)
+      Opus::opus
+    PRIVATE_LIBS
+      # Only media's device backend and platform files include SDL (pp-specs cpp-source-layout CS022): the modules
+      # above reach the platform through media (PlatformLog, WavFile, AndroidPlatform).
+      SDL3::SDL3)
 
   # Domain OS backends — source-select; do not compile MediaCodec TUs on Linux, etc.
   if(WIN32)
@@ -101,6 +106,7 @@ if(NOT PP_HEADLESS)
       ThreadCpu_Default.cpp
       MediaThreadName_Default.cpp
       AutoreleasePool_Default.cpp
+      AndroidPlatform_Android.cpp
       AudioSession_Android.cpp
       CameraCaptureOrientation_Android.cpp
       SdlAudioBootstrap_Default.cpp

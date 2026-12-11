@@ -13,7 +13,7 @@ ctest --test-dir build -j
 | Option | Default | |
 |--------|---------|---|
 | `PP_CAPABILITIES` | `messaging;calls` (all nine) | the modules to build, each with what is below it (`-DPP_CAPABILITIES=live`) |
-| `PP_HEADLESS` | `OFF` | `ON` leaves out media's devices (SDL3) and what needs them: calls, voice messages |
+| `PP_HEADLESS` | `OFF` | `ON` leaves out media's devices (SDL3, from pp-cpp-sdl) and what needs them: calls, voice messages |
 | `PP_BUILD_TESTS` | `ON` | the tests and the `testing/` kits (`OFF` on iOS and Android) |
 | `PP_COMMS_TESTS` | `ON` here, `OFF` in an app | the modules' own test executables |
 | `PP_COMPILER_CACHE` | `OFF` | ccache / sccache when found |
@@ -59,6 +59,12 @@ it); `scripts/check/check_core_cmake_copies.sh` keeps them so. pp-cpp-core adds 
 v3.0.0: `cmake/PpCommsMesh.cmake` adds them for the modules on the mesh (delivery, live, messaging, calls), through
 `cmake/PpCppAmp.cmake` and `cmake/PpCppMesh.cmake`. They are this repo's own; when another build adds this one, that
 build's own modules come first on its module path and are the ones loaded.
+
+Media's devices take SDL3 from **pp-cpp-sdl** (pp-specs cpp-source-layout CS022), pinned here and added by
+`cmake/PpCommsSdl.cmake` for a GUI build. A build that added pp-cpp-sdl already (an app, or pp-cpp-ui before this repo)
+keeps it, with the SDL options it set; any other SDL3 stops the configure, since it lacks pp's patches. This repo sets
+no SDL option: media needs camera and audio, which are on by pp-cpp-sdl's defaults, so a build that turns either off
+before adding it leaves media without that device.
 
 ## CI
 
