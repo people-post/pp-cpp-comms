@@ -187,6 +187,12 @@ TEST(LiveSessionPathTest, TheRelaysEventsAgainstEveryState) {
       // Lost, or unheard (the cut-off): it recovers on the relay.
       {OnRelay(State::Live), Event::SeatLost, Decision::Transition, OnRelay(State::Recovering, Why::SeatLost)},
       {OnRelay(State::Live), Event::NeverHeard, Decision::Transition, OnRelay(State::Recovering, Why::NeverHeard)},
+      // The seat lost after the session went quiet (its first sign: a relay that died goes silent before its transport
+      // is found lost) is the seat's: the reason is the transport, as on the pair (the comms lab's C8).
+      {OnRelay(State::Recovering, Why::NeverHeard), Event::SeatLost, Decision::Transition,
+       OnRelay(State::Recovering, Why::SeatLost)},
+      {OnRelay(State::Recovering, Why::SeatLost), Event::NeverHeard, Decision::Ignore,
+       OnRelay(State::Recovering, Why::SeatLost)},
       {live, Event::SeatLost, Decision::Ignore, live},
       // Given up: the relay's connect idles; a take beside the pair ends, the pair carries on.
       {OnRelay(State::Connecting, Why::None, Take::Waiting), Event::RelayGaveUp, Decision::Transition,
