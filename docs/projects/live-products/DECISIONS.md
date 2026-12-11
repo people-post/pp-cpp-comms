@@ -1,0 +1,121 @@
+# Live products — decisions
+
+Prefix **LP**. LP001–LP005 proposed 2026-12-11, from Hongwei's direction of the same day: the parts of calls'
+orchestration that any live product needs move down into `live`, behind an interface a product outside this
+repository can use, and calls moves onto them. The Status lines of the decisions they amend change in the PR that
+accepts them ([DESIGN § Status lines](DESIGN.md#status-lines-that-change-on-acceptance)).
+
+---
+
+## LP001 — A product outside this repo composes the engine
+
+**Date:** 2026-12-11  
+**Status:** Proposed. Builds on [LS001](../live-sessions/DECISIONS.md#ls001--one-live-session-engine-in-live-by-composition-policy-stays-per-product),
+[LS006](../live-sessions/DECISIONS.md#ls006--lives-parts-are-passive-the-products-runners-run-them) and
+[LS007](../live-sessions/DECISIONS.md#ls007--session-and-participants-the-only-things-a-product-and-its-ui-see).
+
+**Context:** LS007 says a product sees `LiveSession` and `LiveParticipant`, fills `ILivePolicy` and `ILiveSignals`
+and reads the events. None of these is on `modules/live/interface.txt`, so only calls, inside this repo, can do it.
+The engine and the media plane a session needs are built inside `CallStack`.
+
+**Decision:** Live's `[app]` interface gains the session (`LiveSession`, `LiveParticipant`, their views and ids), the
+`live_event` set, the two ports and `LiveSignal`, and the data track's types (TC009). Its `[composition]` interface
+gains `LiveHost`: the neutral part of `CallStack`'s composition (the media engine and its adapter, the media plane,
+the lent `LiveDevice`, the `kMediaSessionsOwner` runner) for a product to build once per device. Calls builds its
+stack on `LiveHost`. Nothing else becomes public: legs, seats, the frame channel, the key ring and the path machine
+stay hidden (LS007).
+
+**Rationale:** LS001 made one engine so that a second product would not copy a third; it only helps a product that
+can reach it. What LS007 already chose as the surface is small and neutral, so opening it costs little.
+
+**Alternatives:** A product module inside this repo for each product (keeps the engine shut, but this repo would
+then hold every product, and name them); widening the interface to everything calls includes today (42 headers;
+LS007 exists to avoid that).
+
+## LP002 — Signals can travel inside the session
+
+**Date:** 2026-12-11  
+**Status:** Proposed. Builds on LS001's ports and TC009's data track.
+
+**Context:** A session's signals (a seat notice, a seat trouble, a refusal, a keyframe wanted, caps, and, with
+LP003 and LP004, a key copy and a relay move) reach participants through the product's `ILiveSignals`. Calls has its
+control lane for that. A product whose members join by a link has none.
+
+**Decision:** Live offers `LiveInBandSignals`, an `ILiveSignals` that carries live's signals inside the session on
+data channel 15, which is reserved for it. A product chooses it, or fills the port itself as calls does. A signal for
+one participant goes to everyone (the data track has no addressee) and names its participant. Anything private to
+that participant (a key copy, LP003) is sealed for them alone. A session that signals in band has no path before its
+first one, so it starts on a relay seat the product names (`TakeSeat`). A pair, which needs signals to punch, is
+reached from there by `MayMigrate(RelayToPair)` (open question 2).
+
+**Rationale:** The session already delivers bounded-reliable, sealed and repaired messages to its participants
+(TC009). Using it for the session's own signals needs no new transport. A product without a control lane then needs
+nothing but a relay and a key to start.
+
+**Alternatives:** Each such product writes its own signal transport (every one would copy the same codec); a
+separate wire family on the relay's control channel (a mesh change for what the data track already does).
+
+## LP003 — Keys by epoch are live's
+
+**Date:** 2026-12-11  
+**Status:** Proposed. **Amends** LS001's settled question 1 ("the products mint and send keys … live holds the
+ring and V068's hold"). Keeps [V002/V003](../p2p-av-calls/DECISIONS.md) (the smallest identity rotates on a leave)
+and [V068](../p2p-av-calls/DECISIONS.md#v068--a-rotations-minter-seals-with-the-new-key-once-the-others-hold-it)
+(the minter seals with the new key once the others hold it), as rules of live.
+
+**Context:** LS001 left minting with the products and rejected rotation in live because "it pulls calls' key store
+in". The mechanism (who mints on a leave, the epoch numbers, sending a copy to each member, the resends at 2, 6 and
+15 s, the hold) is the same for any product with members. Only where keys are stored and how a copy travels belong
+to the product.
+
+**Decision:** Live gets `LiveKeyEpochs`, part of the session. It mints the first key when the product says this
+device starts the session, or takes the one the product hands it (a link's key). On a participant's `Remove` it
+picks the minter by V002/V003 and, on that device, mints the next epoch. It sends each remaining participant a
+`LiveKeyCopy` signal through `ILiveSignals`, resends as calls does today, and applies V068's hold before sealing with
+the new key. Whether a leave rotates is policy (`ILivePolicy::RotateOnLeave`): calls says yes; a Tree session, and
+any product that wants one key for the session, says no. Storage is a port (`ILiveKeyStore`), so calls keeps its
+`ICallMediaKeyStore` rows behind it. The copy's privacy belongs to the signal carrier: calls' control lane is
+end-to-end per device; `LiveInBandSignals` wraps it for the participant with `MediaKeyWrap` under the pair's key
+from their identities.
+
+**Rationale:** The rule that keeps a leaver out is a property of the session, not of a call. One implementation keeps
+it right in every product. The key store, the reason LS001 gave, stays out of live behind a port.
+
+**Alternatives:** Keep LS001 (each product copies `CallMediaKeyExchange`'s 219 lines and its epoch rule); a library
+function without state (the resends and the hold are state, and the session already owns the ring).
+
+## LP004 — The group's relay is live's
+
+**Date:** 2026-12-11  
+**Status:** Proposed. **Amends** [LS009](../live-sessions/DECISIONS.md#ls009--one-state-machine-per-real-fact-planners-are-pure-functions-completions-carry-the-owners-epoch)'s
+machine 4 ("the group's relay is calls' per group call"). Keeps the owner rule (the earliest joined) and the numbered
+choice. V054's ranking and V050's planned hop stay calls'.
+
+**Context:** Machine 4 has no states: the owner by a rule, and the latest `{version, relay}`, which members follow
+and never step back from. With the move from a pair to a seat (`SoftMigrateLogic`: the earliest joined starts it)
+and the hand-over when the owner leaves, it is the same for any session of three or more on one relay. Only which
+relays are candidates and in what order is a product's choice, and `ILivePolicy::RelayCandidates` already asks for it.
+
+**Decision:** Live gets `LiveGroupRelay`, part of the session: the owner rule, the numbered moves, the hand-over,
+the owner's retries through the candidates, and the start of the move from a pair (when the product says a third
+participant is in). A move travels as a `LiveRelayMove` signal. Calls maps it to `call_group_relay`, unchanged.
+Calls keeps the ranking (V054, V035), the planned hop (V050), guests and refusals, and when a group forms.
+
+**Rationale:** LS009 made machine 4 a pure fact with one writer. Moving it does not change it, and the second product
+gets the same guarantees (no step back, one owner) without copying `CallGroupRelay` and the parts of `CallHopPath`
+that hold it.
+
+**Alternatives:** Keep it calls' (a second group product copies the owner rule and the version); move the ranking
+too (it reads contacts and reputation, which live does not know).
+
+## LP005 — Calls moves in steps, wire and behaviour unchanged
+
+**Date:** 2026-12-11  
+**Status:** Proposed. As [LS003](../live-sessions/DECISIONS.md#ls003--neutral-names-in-live-wire-names-unchanged)
+(neutral names, the wire unchanged).
+
+**Decision:** Each of P1–P5 is one PR. Calls keeps every `call_*` message and byte, and maps live's new signals to
+the messages it sends today. Each step's gate: the golden traces (`modules/calls/hub/tests/live_traces`) unchanged
+or each difference explained, the comms lab's C1–C10 green, and a mixed-version call with the released apps. A step
+that cannot keep a trace says why in its PR. This repository names none of its dependents: the outside product of
+P2's lab scenario is a minimal one written for the lab.
