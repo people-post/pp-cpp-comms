@@ -533,6 +533,11 @@ void CallDevice::BindSeat() {
     return outbox_.For<LiveEvent>(
         [call_id](LiveEvent event) { return SessionEvent{session_event::ForSession{call_id, std::move(event)}}; });
   });
+  call_media_.BindDataEvents([this](const CallDataEvent& data) {
+    if (on_call_data_) {
+      on_call_data_(data);
+    }
+  });
   seat_.SetTeardownHooks(
       [this](const std::string& call_id) {
         if (CallMedia* call = call_media_.Find(call_id)) {
@@ -832,6 +837,15 @@ std::optional<CallMediaError> CallDevice::TakeLastMediaError() {
   auto out = std::move(last_media_error_);
   last_media_error_.reset();
   return out;
+}
+
+Roe<void> CallDevice::SendCallData(const std::string& call_id, const std::vector<uint8_t>& message,
+                                   const uint16_t lifetime_ms) {
+  CallMedia* media = call_media_.Find(call_id);
+  if (!media) {
+    return Error("no live call media for " + call_id);
+  }
+  return media->SendData(message, lifetime_ms);
 }
 
 void CallDevice::SetOnRingChanged(RingChangedFn callback) {

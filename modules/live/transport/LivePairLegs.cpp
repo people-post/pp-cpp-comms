@@ -1574,10 +1574,18 @@ void LivePairLegs::StepData(const LiveLinkId id) {
   }
 }
 
-std::optional<int64_t> LivePairLegs::DataDueMs(const LiveLinkId id) const {
-  std::lock_guard lock(impl_->mu);
-  const Impl::Call* call = impl_->FindByLeg(id);
-  return call && call->data_sender ? call->data_sender->NextDueMs() : std::nullopt;
+std::optional<int64_t> LivePairLegs::DataDueInMs(const LiveLinkId id) const {
+  std::shared_ptr<LiveDataSender> sender;
+  {
+    std::lock_guard lock(impl_->mu);
+    const Impl::Call* call = impl_->FindByLeg(id);
+    if (!call) {
+      return std::nullopt;
+    }
+    sender = call->data_sender;
+  }
+  const auto due = sender ? sender->NextDueMs() : std::nullopt;
+  return due ? std::optional<int64_t>(std::max<int64_t>(0, *due - impl_->clock.NowMs())) : std::nullopt;
 }
 
 mesh::LivePaths* LivePairLegs::PathsForTest() const {

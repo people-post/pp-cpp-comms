@@ -71,7 +71,9 @@ LiveRelayPath& LiveSession::OpenRelayPath(LiveRelayPathSpec spec) {
 }
 
 void LiveSession::SetOutbox(OwnerOutbox<LiveEvent> outbox) {
+  events_.Cancel(data_wake_);
   events_ = std::move(outbox);
+  BindDataEvents();
   if (relay_path_) {
     relay_path_->SetEvents(events_); // what the relay path finds goes up through the session's outbox
   }
@@ -204,36 +206,39 @@ bool LiveSession::DataOnRelay() const {
 Roe<void> LiveSession::SendData(const uint8_t channel, const uint16_t lifetime_ms,
                                 const std::span<const uint8_t> message) {
   PP_ASSERT_ON_OWNER(kMediaSessionsOwner);
+  Roe<void> sent = Error("live data: no path carries the session " + session_id_);
   if (DataOnRelay()) {
-    return frame_channel_->SendData(channel, lifetime_ms, message);
+    sent = frame_channel_->SendData(channel, lifetime_ms, message);
+  } else if (pair_path_) {
+    sent = pair_path_->Transport().SendData(channel, lifetime_ms, std::vector<uint8_t>(message.begin(), message.end()));
   }
-  if (pair_path_) {
-    return pair_path_->Transport().SendData(channel, lifetime_ms, std::vector<uint8_t>(message.begin(), message.end()));
+  if (sent) {
+    ArmDataWake(); // its last frame goes once more if nothing follows
   }
-  return Error("live data: no path carries the session " + session_id_);
+  return sent;
 }
 
-std::optional<int64_t> LiveSession::DataDueMs() const {
-  std::optional<int64_t> due = data_->NextDueMs();
-  const auto earlier = [&due](const std::optional<int64_t> at) {
-    if (at && (!due || *at < *due)) {
-      due = at;
+std::optional<int64_t> LiveSession::DataDueInMs() const {
+  std::optional<int64_t> due = data_->NextDueInMs();
+  const auto sooner = [&due](const std::optional<int64_t> in) {
+    if (in && (!due || *in < *due)) {
+      due = in;
     }
   };
   if (frame_channel_) {
-    earlier(frame_channel_->DataDueMs());
+    sooner(frame_channel_->DataDueInMs());
   }
   if (pair_path_) {
-    earlier(pair_path_->Transport().DataDueMs());
+    sooner(pair_path_->Transport().DataDueInMs());
   }
   return due;
 }
 
-void LiveSession::StepData(const int64_t now_ms) {
+void LiveSession::StepData() {
   PP_ASSERT_ON_OWNER(kMediaSessionsOwner);
-  LiveDataPlane::Asks asks = data_->Tick(now_ms);
+  LiveDataPlane::Asks asks = data_->Tick();
   if (frame_channel_) {
-    frame_channel_->StepData(now_ms, asks.relay);
+    frame_channel_->StepData(asks.relay);
   }
   if (pair_path_) {
     ILiveTransport& pair = pair_path_->Transport();
@@ -241,6 +246,45 @@ void LiveSession::StepData(const int64_t now_ms) {
       (void)pair.AskData(ask.channel, ask.seqs);
     }
     pair.StepData();
+  }
+}
+
+void LiveSession::SetDataClock(const pp::adp::Clock* clock) {
+  data_clock_ = clock;
+  data_->SetClock(clock);
+  BindDataEvents();
+}
+
+void LiveSession::BindDataEvents() {
+  if (!data_clock_) {
+    data_->SetHandlers({}, {});
+    data_->SetOnDue({});
+    return;
+  }
+  // Any thread (the paths' I/O for a message): the outbox takes them to the owner.
+  data_->SetHandlers(
+      [events = events_](const LiveDataMessage& message) { events.Emit(LiveEvent{live_event::DataMessage{message}}); },
+      [events = events_](const LiveDataLoss& loss) { events.Emit(LiveEvent{live_event::DataLost{loss}}); });
+  data_->SetOnDue([events = events_]() { events.Emit(LiveEvent{live_event::DataWake{}}); });
+}
+
+void LiveSession::OnDataWake() {
+  PP_ASSERT_ON_OWNER(kMediaSessionsOwner);
+  data_wake_ = 0; // fired (or an early wake: the one armed is replaced below)
+  if (!data_clock_) {
+    return;
+  }
+  StepData();
+  ArmDataWake();
+}
+
+void LiveSession::ArmDataWake() {
+  if (!data_clock_) {
+    return;
+  }
+  events_.Cancel(data_wake_);
+  if (const auto wait = DataDueInMs()) {
+    data_wake_ = events_.After(std::chrono::milliseconds(*wait), LiveEvent{live_event::DataWake{}});
   }
 }
 

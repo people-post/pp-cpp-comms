@@ -135,7 +135,7 @@ TEST_F(LiveDataTrackRelayTest, AGapIsAskedOfTheRelayAndGivenUpAtItsLifetime) {
   ASSERT_EQ(got_.size(), 2u) << "3 handed over at once, not held for 2";
   clock_.Advance(30);
   auto asks = plane_->Tick(clock_.NowMs());
-  channel_->StepData(clock_.NowMs(), asks.relay);
+  channel_->StepData(asks.relay);
   ASSERT_EQ(asked_.size(), 1u);
   EXPECT_EQ(asked_[0].stream, 11u);
   EXPECT_EQ(asked_[0].channel, mesh::DataChannel(2));
@@ -151,13 +151,13 @@ TEST_F(LiveDataTrackRelayTest, TheLastMessageGoesOnceMoreWhenNothingFollows) {
   const std::vector<uint8_t> message{'z'};
   ASSERT_TRUE(channel_->SendData(2, 2000, message));
   ASSERT_EQ(sent_.size(), 1u);
-  ASSERT_TRUE(channel_->DataDueMs().has_value());
+  ASSERT_TRUE(channel_->DataDueInMs().has_value());
   clock_.Advance(100);
-  channel_->StepData(clock_.NowMs(), {});
+  channel_->StepData({});
   ASSERT_EQ(sent_.size(), 2u);
   EXPECT_EQ(sent_[1], sent_[0]);
   clock_.Advance(500);
-  channel_->StepData(clock_.NowMs(), {});
+  channel_->StepData({});
   EXPECT_EQ(sent_.size(), 2u) << "once";
 }
 

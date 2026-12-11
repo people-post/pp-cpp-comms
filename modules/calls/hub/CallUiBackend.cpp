@@ -187,6 +187,28 @@ void CallUiBackend::SetLocalAudioMuted(bool muted, std::function<void(Roe<void>)
   });
 }
 
+void CallUiBackend::SendCallData(const std::string& call_id, std::vector<uint8_t> message, const uint16_t lifetime_ms,
+                                 std::function<void(Roe<void>)> on_done) {
+  auto reply = ReplyOnUi<Roe<void>>(std::move(on_done));
+  stack_.PostToSessions([call_id, message = std::move(message), lifetime_ms, reply](CallSessionManager* calls) {
+    reply(calls ? calls->SendCallData(call_id, message, lifetime_ms) : Roe<void>(UnavailableError()));
+  });
+}
+
+void CallUiBackend::SetOnCallData(std::function<void(const CallDataEvent&)> callback) {
+  // Told on the calls owner; the GUI hears it on UI. Kept on the stack, so a rebuilt device has it too.
+  stack_.SetOnCallData([callback = std::move(callback)](const CallDataEvent& data) {
+    if (!callback) {
+      return;
+    }
+    if (AppRuntime::CurrentlyOnUI()) {
+      callback(data);
+    } else {
+      AppRuntime::PostUI([callback, data]() { callback(data); });
+    }
+  });
+}
+
 void CallUiBackend::SetLocalVideoEnabled(bool enabled, std::function<void(Roe<void>)> on_done) {
   // L012: the display rotation comes from UIKit on iOS — read it here, on UI, not on the owner.
   const int rotation = enabled ? CameraDisplayRotationDegrees() : 0;

@@ -148,7 +148,7 @@ TEST_F(LivePairDataTest, ALostLastMessageGoesOnceMoreWhenNothingFollows) {
   }
   harness_->io_a->SetDropRate(0.0);
   EXPECT_EQ(AtB(), 0u);
-  ASSERT_TRUE(a_->DataDueMs().has_value());
+  ASSERT_TRUE(a_->DataDueInMs().has_value());
   harness_->clock->Advance(200);
   a_->StepData();
   harness_->PumpUntil([&] { return AtB() >= 1; });

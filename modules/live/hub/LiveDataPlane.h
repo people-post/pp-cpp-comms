@@ -1,6 +1,9 @@
 #pragma once
 
+#include "amp/L1/Clock.h"
 #include "live/LiveDataTrack.h"
+
+#include <atomic>
 
 #include <cstdint>
 #include <functional>
@@ -41,8 +44,16 @@ public:
 
   explicit LiveDataPlane(LiveDataTiming timing = {}) : timing_(timing), receiver_(timing) {}
 
+  /**
+   * The clock every time of the receiving end is on (lent; it outlives the plane). Without one, the times callers pass
+   * are used (tests); with one, a path's own clock never mixes in.
+   */
+  void SetClock(const pp::adp::Clock* clock) { clock_.store(clock); }
+
   const LiveDataTiming& Timing() const { return timing_; }
   void SetHandlers(OnMessage on_message, OnLost on_lost);
+  /** Told (any thread, once until the next Tick) when a frame left a gap: the owner should step soon. */
+  void SetOnDue(std::function<void()> on_due);
 
   /** The application uses data channel `channel` (0–15): its frames are subscribed on each stream and carried. */
   void Enable(uint8_t channel);
@@ -61,19 +72,29 @@ public:
     std::vector<LiveDataAsk> relay;
     std::vector<LiveDataAsk> pair;
   };
-  /** The asks due now; the messages given up go to the application. */
-  Asks Tick(int64_t now_ms);
+  /** The asks due now; the messages given up go to the application. `now_ms` is used only with no clock set. */
+  Asks Tick(int64_t now_ms = 0);
   std::optional<int64_t> NextDueMs() const;
+  /** How long until Tick has something to do (its clock's; with none, from `now_ms`). */
+  std::optional<int64_t> NextDueInMs(int64_t now_ms = 0) const;
   /** `stream_id`'s sender left. */
   void Forget(uint32_t stream_id);
   size_t Missing() const { return receiver_.Missing(); }
 
 private:
+  int64_t Now(const int64_t fallback) const {
+    const pp::adp::Clock* clock = clock_.load();
+    return clock ? clock->NowMs() : fallback;
+  }
+
   const LiveDataTiming timing_;
+  std::atomic<const pp::adp::Clock*> clock_{nullptr};
   LiveDataReceiver receiver_;
   mutable std::mutex mu_;
   OnMessage on_message_;
   OnLost on_lost_;
+  std::function<void()> on_due_;
+  bool due_told_ = false;
   std::set<uint8_t> channels_;
   std::map<uint32_t, LiveDataVia> via_;
 };

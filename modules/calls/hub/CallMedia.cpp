@@ -1,5 +1,7 @@
 #include "calls/hub/CallMedia.h"
 
+#include "live/transport/MonotonicNowClock.h"
+
 #include "calls/hub/CallDirectPath.h"
 #include "calls/hub/CallHopPath.h"
 #include "calls/hub/CallLivePolicy.h"
@@ -53,6 +55,13 @@ CallMedia::CallMedia(std::string call_id, CallMediaResources& resources)
   if (resources.live_events) {
     session_.SetOutbox(resources.live_events(call_id_)); // the session's events come back here (HandleLiveEvent)
   }
+  // The call's data channel (TC009): carried on either path, its wake on the paths' clock.
+  session_.EnableDataChannel(kCallDataChannel);
+  session_.SetDataClock(&MonotonicNowClock::Process());
+}
+
+Roe<void> CallMedia::SendData(const std::vector<uint8_t>& message, const uint16_t lifetime_ms) {
+  return session_.SendData(kCallDataChannel, lifetime_ms, message);
 }
 
 CallMedia::~CallMedia() = default;
@@ -317,12 +326,40 @@ void CallMedia::StopMedia() {
 }
 
 void CallMedia::HandleLiveEvent(const LiveEvent& event) {
+  // The data track's are the call's own, whichever path carries it.
+  if (std::holds_alternative<live_event::DataWake>(event)) {
+    session_.OnDataWake();
+    return;
+  }
+  if (const auto* got = std::get_if<live_event::DataMessage>(&event)) {
+    TellData(got->message.stream_id, got->message.seq, got->message.message, /*lost=*/false);
+    return;
+  }
+  if (const auto* lost = std::get_if<live_event::DataLost>(&event)) {
+    TellData(lost->loss.stream_id, lost->loss.seq, {}, /*lost=*/true);
+    return;
+  }
   if (hop_) {
     hop_->HandleLiveEvent(event); // what the session found: calls' words and acts are the group path's
   } else if (direct_ && std::holds_alternative<live_event::Quiet>(event)) {
     direct_
         ->OnPeerQuietChanged(); // a 1:1 call's peer reconnecting (LS009 change 6): the screen reads the session's view
   }
+}
+
+void CallMedia::TellData(const uint32_t stream_id, const uint32_t seq, std::vector<uint8_t> message, const bool lost) {
+  if (!resources_.on_data) {
+    return;
+  }
+  CallDataEvent data;
+  data.call_id = call_id_;
+  if (const LiveParticipant* from = session_.Participants().FindByStream(stream_id)) {
+    data.from_identity = from->Id();
+  }
+  data.seq = seq;
+  data.message = std::move(message);
+  data.lost = lost;
+  resources_.on_data(data);
 }
 
 void CallMedia::HandleDirectEvent(const uint64_t serial, DirectPathEvent& event) {

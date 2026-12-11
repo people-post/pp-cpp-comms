@@ -113,10 +113,10 @@ public:
   Roe<void> SendData(uint8_t channel, uint16_t lifetime_ms, std::span<const uint8_t> message);
   /** The relay asked for this device's frames of data channel `channel_id` again (relay I/O). */
   void ResendData(uint16_t channel_id, const std::vector<uint32_t>& seqs);
-  /** The owner's step: the data track's asks on the relay, and its last frames sent once more. */
-  void StepData(int64_t now_ms, const std::vector<LiveDataAsk>& asks);
-  /** When StepData next has a last frame to send again; nullopt: none. */
-  std::optional<int64_t> DataDueMs() const { return data_sender_.NextDueMs(); }
+  /** The owner's step: the data track's asks on the relay, and its last frames sent once more (its clock's now). */
+  void StepData(const std::vector<LiveDataAsk>& asks);
+  /** How long until StepData has a last frame to send again, on the channel's clock; nullopt: none. */
+  std::optional<int64_t> DataDueInMs() const;
 
 private:
   /** Requires `owner_mu_`: builds the view from the owner's state and publishes it. */

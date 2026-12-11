@@ -1,6 +1,7 @@
 #pragma once
 
 #include "live/LiveErrorCode.h"
+#include "live/hub/LiveDataPlane.h"
 #include "live/LiveIds.h"
 
 #include <variant>
@@ -44,9 +45,19 @@ struct TakenAsGone {};
 struct GaveUp {
   LiveErrorCode code = LiveErrorCode::AwayTooLong;
 };
+/** The data track (traffic-classes TC009): a message came, from the participant whose stream it names. */
+struct DataMessage {
+  LiveDataMessage message;
+};
+/** A data message was given up: its lifetime passed while it was missing. */
+struct DataLost {
+  LiveDataLoss loss;
+};
+/** The data track has something to do (an ask, a loss, a last frame to send again): the product calls OnDataWake. */
+struct DataWake {};
 } // namespace live_event
 
-using LiveEvent =
-    std::variant<live_event::Left, live_event::Quiet, live_event::CutOff, live_event::TakenAsGone, live_event::GaveUp>;
+using LiveEvent = std::variant<live_event::Left, live_event::Quiet, live_event::CutOff, live_event::TakenAsGone,
+                               live_event::GaveUp, live_event::DataMessage, live_event::DataLost, live_event::DataWake>;
 
 } // namespace pp::live

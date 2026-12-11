@@ -172,6 +172,15 @@ void CallStack::SetDevFailCallRead(std::function<bool()> fail) {
   dev_fail_call_read_ = std::move(fail);
 }
 
+void CallStack::SetOnCallData(std::function<void(const CallDataEvent&)> callback) {
+  executor_.RunAndWait([this, &callback]() {
+    on_call_data_ = std::move(callback);
+    if (call_device_) {
+      call_device_->SetOnCallData(on_call_data_);
+    }
+  });
+}
+
 void CallStack::SetOnInviteBlocked(std::function<void(const BlockedCallInvite&)> callback) {
   executor_.RunAndWait([this, &callback]() {
     on_invite_blocked_ = std::move(callback);
@@ -451,6 +460,9 @@ void CallStack::BuildSessionsOnOwner(const CallStackDeps& deps) {
       inbound_call_audience_.load(std::memory_order_relaxed)); // a rebuilt session manager keeps the choice
   if (on_invite_blocked_) {
     call_sessions_->SetOnInviteBlocked(on_invite_blocked_); // and the GUI's listener
+  }
+  if (on_call_data_) {
+    call_device_->SetOnCallData(on_call_data_); // the calls' messages, to the GUI's listener
   }
   BindSessionMeshReach();
   BindCallState();

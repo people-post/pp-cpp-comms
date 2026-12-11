@@ -134,7 +134,13 @@ void LiveFrameChannel::ResendData(const uint16_t channel_id, const std::vector<u
   }
 }
 
-void LiveFrameChannel::StepData(const int64_t now_ms, const std::vector<LiveDataAsk>& asks) {
+std::optional<int64_t> LiveFrameChannel::DataDueInMs() const {
+  const auto due = data_sender_.NextDueMs();
+  return due ? std::optional<int64_t>(std::max<int64_t>(0, *due - clock_.NowMs())) : std::nullopt;
+}
+
+void LiveFrameChannel::StepData(const std::vector<LiveDataAsk>& asks) {
+  const int64_t now_ms = clock_.NowMs();
   const std::shared_ptr<const LivePathView> view = View();
   if (!view->send) {
     return;

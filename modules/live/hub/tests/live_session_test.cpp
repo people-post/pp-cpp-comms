@@ -7,7 +7,11 @@
 #include "live/testing/FakeLiveSignals.h"
 #include "live/testing/FakeSessionEngine.h"
 
+#include "amp/L1/Clock.h"
+
 #include <gtest/gtest.h>
+
+#include <chrono>
 
 #include <memory>
 #include <optional>
@@ -249,6 +253,49 @@ TEST(LiveSessionTest, TheSessionHoldsTheRelayPathItsProductOpens) {
   EXPECT_EQ(session.RelayPath(), nullptr);
   EXPECT_EQ(session.RelaySeat(), nullptr);
   EXPECT_TRUE(channel.expired()) << "nothing else held the channel";
+}
+
+// The data track (traffic-classes TC009): what it finds goes up as the session's events — a message, and, once its
+// lifetime passed, one given up — and the session arms its own wake through the outbox (the product answers
+// DataWake with OnDataWake).
+TEST(LiveSessionTest, TheDataTrackSpeaksThroughTheOutboxAndArmsItsOwnWake) {
+  FakeSessionEngine engine;
+  const FakeLivePolicy policy = Policy();
+  LiveSession session("session:data", engine, policy);
+  std::vector<LiveEvent> events;
+  std::vector<std::chrono::milliseconds> armed;
+  OwnerOutbox<LiveEvent>::Sink sink;
+  sink.emit = [&events](LiveEvent event) { events.push_back(std::move(event)); };
+  sink.after = [&armed](const std::chrono::milliseconds delay, LiveEvent event) {
+    armed.push_back(delay);
+    (void)event;
+    return OwnerExecutor::TimerId{armed.size()};
+  };
+  sink.cancel = [](OwnerExecutor::TimerId) {};
+  session.SetOutbox(OwnerOutbox<LiveEvent>(std::move(sink)));
+  pp::adp::VirtualClock clock(5'000);
+  session.SetDataClock(&clock);
+  session.EnableDataChannel(0);
+
+  const std::vector<uint8_t> hi{'h', 'i'};
+  ASSERT_TRUE(session.Data()->OnFrame(LiveDataVia::Pair, 9, 0, 0xA1, 1, EncodeLiveDataPayload(400, hi), 0));
+  ASSERT_TRUE(session.Data()->OnFrame(LiveDataVia::Pair, 9, 0, 0xA1, 3, EncodeLiveDataPayload(400, hi), 0)); // 2 lost
+  ASSERT_EQ(events.size(), 3u) << "two messages, and a wake for the gap";
+  ASSERT_TRUE(std::holds_alternative<live_event::DataMessage>(events[0]));
+  EXPECT_EQ(std::get<live_event::DataMessage>(events[0]).message.stream_id, 9u);
+  EXPECT_EQ(std::get<live_event::DataMessage>(events[0]).message.message, hi);
+  EXPECT_TRUE(std::holds_alternative<live_event::DataMessage>(events[1]));
+  EXPECT_TRUE(std::holds_alternative<live_event::DataWake>(events[2]));
+
+  session.OnDataWake(); // the product's answer: a step now (no path to ask on), its next wake armed
+  ASSERT_FALSE(armed.empty());
+  EXPECT_EQ(armed.back(), std::chrono::milliseconds(20)) << "the gap's first ask, after the reorder wait";
+  clock.Advance(401);
+  events.clear();
+  session.OnDataWake();
+  ASSERT_EQ(events.size(), 1u);
+  ASSERT_TRUE(std::holds_alternative<live_event::DataLost>(events[0]));
+  EXPECT_EQ(std::get<live_event::DataLost>(events[0]).loss.seq, 2u);
 }
 
 } // namespace

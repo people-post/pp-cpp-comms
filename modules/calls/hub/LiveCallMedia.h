@@ -30,6 +30,8 @@ public:
   void BindLiveEvents(std::function<OwnerOutbox<LiveEvent>(const std::string& call_id)> make) {
     resources_.live_events = std::move(make);
   }
+  /** Where every call's messages go (its data channel), on the owner. */
+  void BindDataEvents(std::function<void(const CallDataEvent&)> on_data) { resources_.on_data = std::move(on_data); }
   /** How a call's 1:1 path is built (empty: none wired — no new paths; built ones stay until dropped). */
   void BindDirectPathFactory(CallDirectPathFactory make) { resources_.make_direct = std::move(make); }
   /** Drop every built 1:1 path (the transport they ride goes). */
