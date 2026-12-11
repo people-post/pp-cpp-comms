@@ -65,6 +65,13 @@ nothing but a relay and a key to start.
 **Alternatives:** Each such product writes its own signal transport (every one would copy the same codec); a
 separate wire family on the relay's control channel (a mesh change for what the data track already does).
 
+**Amended 2026-12-11 (Hongwei), as built in P2:** the class is `LiveInBand`, which a product starts with
+`LiveSession::StartInBand`. A newcomer the link does not name is heard only once the relay says who publishes: the
+relay forwards only the streams a seat subscribes and never announced its publishers, so the relay now announces
+them (pp-cpp-mesh 13.5). Until the session subscribes announced streams and repairs its signal channel from sequence
+1, a product's members are the ones its link names, each with the identity key it signs with (DESIGN § Signals
+inside the session, *Who is heard*).
+
 ## LP003 — Keys by epoch are live's
 
 **Date:** 2026-12-11  
@@ -87,7 +94,7 @@ smallest identity while released apps that expect it are in range. The session r
 not yet seen sealing under the new epoch; the schedule is the carrier's (calls: 2, 6 and 15 s; in band: none). Whether a leave rotates is policy (`ILivePolicy::RotateOnLeave`): calls says yes; a Tree session, and
 any product that wants one key for the session, says no. Storage is a port (`ILiveKeyStore`), so calls keeps its
 `ICallMediaKeyStore` rows behind it. The copy's privacy belongs to the signal carrier: calls' control lane is
-end-to-end per device; `LiveInBandSignals` wraps it for the participant with `MediaKeyWrap` under the pair's key
+end-to-end per device; `LiveInBand` wraps it for the participant with `MediaKeyWrap` under the pair's key
 from their identities.
 
 **Rationale:** The rule that keeps a leaver out is a property of the session, not of a call. One implementation keeps

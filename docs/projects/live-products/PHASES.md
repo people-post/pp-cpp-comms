@@ -2,7 +2,7 @@
 
 Ordering only; status lives in [CURRENT_STATE.md](CURRENT_STATE.md). One PR each. The gate for every step (LP005):
 the golden traces (`modules/calls/hub/tests/live_traces`) unchanged or each difference explained, the comms lab's
-C1–C10 green, and a mixed-version call with the released apps. Each PR checks the open PRs for version bumps
+C1–C10 green (from P2, C11–C13 too), and a mixed-version call with the released apps. Each PR checks the open PRs for version bumps
 before taking one.
 
 ## P1 — The surface and the host (LP001)
@@ -31,12 +31,19 @@ routing). **Size:** M.
 
 ## P2 — Signals inside the session (LP002)
 
-- [ ] `LiveInBandSignals` on data channel 15: the codec, the sender's signature over the session id and the signal's
+- [x] `LiveInBand` on data channel 15: the codec, the sender's signature over the session id and the signal's
       number checked against its admitted identity key, numbers that only go up, owner-only signals taken only from
       the owner, a second key for an admitted id refused, addressed signals, inbound to `OnSignal`. Pins for its
-      bytes, and each kind's largest body within 728 bytes.
-- [ ] A lab node without calls (`tools/lab`): a `LiveHost`, a session on a relay seat named on its command line,
-      in-band signals, data on a channel. A scenario with three nodes, one where a member forges a signal, and one replaying an old one.
+      bytes, and each kind's largest body within 728 bytes. As built (2026-12-11): a product starts it with
+      `LiveSession::StartInBand` (the seat and key its link names, its device key), and `LiveInBand` is also the relay
+      path's host for that seat; a signal's number is at least the wall clock's seconds, so a restarted device goes
+      on above the last; the session's own work comes back to the product as `live_event::Work` for `Run`, and a
+      trouble or caps as `live_event::Signal`; a refusal waits for P4's owner (none taken before). Members are the
+      ones the link names: joining in band waits for the relay's publisher announcements (LP002 amended), after which
+      the session subscribes announced streams and repairs its signal channel from sequence 1.
+- [x] A lab node without calls (`tools/lab`, `--live`): a `LiveHost`, a session on the relay seat its `live` command
+      names, in-band signals, data on a channel. C11 (three nodes: data and signals, to all and to one), C12 (a forged
+      signal, behind symmetric NATs), C13 (a replay).
 
 **Pinned:** the new byte pins; calls' traces untouched (calls does not use it). **Risk:** low for calls. **Size:** M.
 
