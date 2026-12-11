@@ -1,6 +1,7 @@
 #include "media/AudioSession.h"
 #include "media/CameraCandidates.h"
 #include "media/CameraCaptureOrientation.h"
+#include "media/CameraModeChoice.h"
 #include "media/MediaDeviceArbiter.h"
 #include "media/SdlAudioBootstrap.h"
 #include "media/SdlAudioReset.h"
@@ -15,7 +16,9 @@
 #include <chrono>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <thread>
+#include <vector>
 #include "media/types/Names.h"
 
 namespace pp::media {
@@ -27,6 +30,39 @@ constexpr ShareWord kCameraFormats[] = {
     "SDL_PIXELFORMAT_YVYU",     "SDL_PIXELFORMAT_MJPG",     "SDL_PIXELFORMAT_IYUV",     "SDL_PIXELFORMAT_YV12",
     "SDL_PIXELFORMAT_P010",     "SDL_PIXELFORMAT_XRGB8888", "SDL_PIXELFORMAT_ARGB8888", "SDL_PIXELFORMAT_RGBA8888",
     "SDL_PIXELFORMAT_BGRA8888", "SDL_PIXELFORMAT_UNKNOWN"};
+
+/**
+ * When the camera offers Motion-JPEG, the native mode to open instead of `want`. SDL can neither scale nor convert a
+ * JPEG frame, so a size the camera lacks (1080p asked of a 720p webcam) would hand back an empty frame.
+ * Cameras without Motion-JPEG (phones, Macs) keep `want`: SDL scales their raw frames.
+ */
+std::optional<SDL_CameraSpec> NativeSpecForCompressedCamera(SDL_CameraID id, const SDL_CameraSpec& want) {
+  int count = 0;
+  SDL_CameraSpec** specs = SDL_GetCameraSupportedFormats(id, &count);
+  if (!specs) {
+    return std::nullopt;
+  }
+  std::vector<CameraMode> modes;
+  bool any_compressed = false;
+  for (int i = 0; i < count; ++i) {
+    const SDL_CameraSpec& s = *specs[i];
+    const bool compressed = s.format == SDL_PIXELFORMAT_MJPG;
+    any_compressed = any_compressed || compressed;
+    modes.push_back({.width = s.width,
+                     .height = s.height,
+                     .fps = CameraFps(s.framerate_numerator, s.framerate_denominator),
+                     .compressed = compressed});
+  }
+  std::optional<SDL_CameraSpec> native;
+  if (any_compressed) {
+    const int fps = CameraFps(want.framerate_numerator, want.framerate_denominator);
+    if (const auto index = ChooseCameraMode(modes, want.width, want.height, fps)) {
+      native = *specs[*index];
+    }
+  }
+  SDL_free(specs);
+  return native;
+}
 
 class SdlAudioEndpoint final : public IAudioEndpoint {
 public:
@@ -361,6 +397,9 @@ public:
           format.capture_height > 0 ? format.capture_height : std::min(geometry.encode_width, geometry.encode_height);
       want.framerate_numerator = format.fps;
       want.framerate_denominator = 1;
+      if (const auto native = NativeSpecForCompressedCamera(id, want)) {
+        want = *native;
+      }
       const auto open_t0 = std::chrono::steady_clock::now();
       SDL_Camera* camera = SDL_OpenCamera(id, &want);
       if (!camera) {
