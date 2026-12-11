@@ -431,13 +431,20 @@ The steps:
       "keep direct until heard" recheck (`kKeepDirectUntilHopHeardMs`, its event and its 500 ms timer) goes. As built
       (2026-12-10): the release drops the pair's bundle and keeps the reach's hold on the peer (`control_peer_`) until
       the call's media stops.
-- [ ] **8. Docs as built.** CALLS § State machines a call runs (measured again), CALLS' sequences and file map, DESIGN
+- [x] **8. Docs as built.** CALLS § State machines a call runs (measured again), CALLS' sequences and file map, DESIGN
       § Components (the path card), the app's owner-runner rules (the epoch rule), live's docs README, and the
-      status lines of the decisions LS009 amends, as implemented.
+      status lines of the decisions LS009 amends, as implemented. As built (2026-12-10): CALLS measured again (16
+      rows, 9 machines by DESIGN's count; 33 fences), its stale planner and Status lines fixed; DESIGN's path card,
+      "As built in S5e" and the epoch rule's outcome; live's README; LS008, LS009, V035, V036, V037, V039, V054, V056
+      and V067's status lines. The owner-runner rules are the app's: this repo names no dependent, so the epoch rule
+      stays in DESIGN § The epoch rule for the app to link.
 
 **Tested:** the step functions as tables (`DecidePathStep`, `CallMediaStatusOf`, `DecideGroupRelay`), the traces (S2's
 25, S5d's 13 and step 1's), the byte pins (with the new message's), and the app's presenter tests against each tag.
 **Expected:** machines 18 → 9, fences 36 → about 17, no writer of a media Status, and the path's states 13 → 5.
+**Measured** (2026-12-10, CALLS § State machines a call runs): machines 9 by DESIGN's count (16 rows in CALLS);
+fences 33 (DESIGN § The epoch rule, "As built", says where the estimate differs); no writer of a media Status; the
+path's states 5.
 **Risk:** the widest is a race fix that no trace holds; step 1 adds the ones known, and step 5's PRs each name the
 races they keep. **Size:** L.
 

@@ -2,15 +2,15 @@
 
 <!-- Moved here from the app's repo with the comms modules, 2026-12-06; earlier history is there. -->
 
-**Updated:** 2026-12-04  
-**Phase:** S5c merged. **LS008 accepted (Hongwei, 2026-12-04); S5d next** (the paths run their own sequence:
-[LS008](DECISIONS.md#ls008--a-path-runs-its-own-sequence-products-command-and-answer),
-[PHASES § S5d](PHASES.md#s5d--the-paths-run-their-own-sequence-ls008)). Then S6 (broadcast on the engine),
-which waits on the lab (Leo's pp-lab runner) and would take S5d's relay path. S5b, S5a, S4, S3, S0, S1 and S2's pins are
-merged. LS007 accepted by Hongwei 2026-12-03.
+**Updated:** 2026-12-10  
+**Phase:** S5e (one machine per fact: [LS009](DECISIONS.md#ls009--one-state-machine-per-real-fact-planners-are-pure-functions-completions-carry-the-owners-epoch),
+[PHASES § S5e](PHASES.md#s5e--one-machine-per-fact-ls009)), accepted by Hongwei 2026-12-10. Steps 1–5 merged
+(v0.9.0, v0.10.0); steps 6–8 (the participant on both paths, the pair's media closing at the seat's commit, docs as
+built) on `refactor/s5e-participant`. S5d was built and shelved (it added lines). Then S6 (broadcast on the engine),
+which waits on the lab (Leo's pp-lab runner). Owed: a mixed-version check of change 7 against released apps.
 
 Ordering and checkboxes: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md) (LS001–LS006, accepted
-2026-12-01; LS007 accepted 2026-12-03; LS008 accepted 2026-12-04).
+2026-12-01; LS007 accepted 2026-12-03; LS008 accepted 2026-12-04; LS009 accepted 2026-12-10).
 
 ## Now
 

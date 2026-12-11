@@ -717,7 +717,8 @@ Moved to the app, with its other decisions about what the user sees (2026-12-09)
 ## V036 — MediaSeat / exclusive media epoch
 
 **Date:** 2026-09-14
-**Status:** Accepted (**Phase 3 landed**)
+**Status:** Accepted (**Phase 3 landed**)  
+**Amended 2026-12-10** by live-sessions [LS009](../live-sessions/DECISIONS.md#ls009--one-state-machine-per-real-fact-planners-are-pure-functions-completions-carry-the-owners-epoch) (S5e step 4): the attach ticket goes; one relay attach dials per session (the relay path's dial), and the seat keeps the bound session and its epoch.
 **Decision:** One process-wide **MediaSeat** owns the exclusive bind between `call_id` and call media (engine + path). Signaling (lifecycle / session / roster) stays separate.
 
 | API | Meaning |
@@ -756,7 +757,8 @@ Moved to the app, with its other decisions about what the user sees (2026-12-09)
 ## V037 — CallLifecycle State + Status (one planner armed)
 
 **Date:** 2026-09-14
-**Status:** Accepted (phased)
+**Status:** Accepted (phased)  
+**Superseded as to arming 2026-12-10** by live-sessions [LS009](../live-sessions/DECISIONS.md#ls009--one-state-machine-per-real-fact-planners-are-pure-functions-completions-carry-the-owners-epoch) changes 8 and 9 (S5e step 5): the call's pick arms one path, and `CallMediaStatus` (None, Connecting, Live, Reconnecting) is projected from the pick and the session's path; it arms nothing. `CallPhase` stays the State.
 **Decision:** Evolve **`CallLifecycle`** into a hierarchical FSM: **`CallPhase` = State** (ring/accept/chrome shell) and **`CallMediaStatus` = Status** (which media planner may run). At most one planner is **armed** per `(phase, status)`. Seat bind/epoch ([V036](DECISIONS.md#v036--mediaseat--exclusive-media-epoch)) remains the exclusive media resource lock; Status is the **planner arming** authority (supersedes informal dual-FSM chrome wording where Status and seat Live diverge).
 
 ### Status (under Calling-like phases / InCall)
@@ -831,6 +833,7 @@ Moved to the app, with its other decisions about what the user sees (2026-12-09)
 
 **Date:** 2026-09-14  
 **Status:** Accepted (phased)  
+**Superseded 2026-12-10** by live-sessions [LS009](../live-sessions/DECISIONS.md#ls009--one-state-machine-per-real-fact-planners-are-pure-functions-completions-carry-the-owners-epoch) (S5e step 5): the planners' phases are the session's one path machine (`LiveSessionPath`); calls' paths step it and keep no phase. The current machines: [CALLS § State machines a call runs](../../architecture/CALLS.md#state-machines-a-call-runs-as-built).
 **Decision:** Layer **Apply-based planner machines** under `CallLifecycle` Status arming. Product chrome stays Lifecycle; N=2 media path is the **Direct planner** (today `CallMediaBridge`); N≥3 SoftMigrate/attach is the **Hop planner** (today `CallTopologyController`). Transport duplex/attach SMs remain under V033. No class rename campaign.
 
 ### Layering
@@ -1264,7 +1267,7 @@ Topology needs (example of the litmus): arming, cancel epoch, hop-native progres
 ## V056 — Device level and call level: the media paths are per-call objects
 
 **Date:** 2026-11-02
-**Status:** Accepted (Hongwei, 2026-11-02). Amends [V055](#v055--call-model-first-one-owner-per-fact-calls-down--events-up-one-media-call-per-device) decision 3; the model is [CALLS.md § Device level and call level](../../architecture/CALLS.md#device-level-and-call-level). **Amended 2026-12-01** by [live-sessions LS002](../live-sessions/DECISIONS.md#ls002--the-single-writer-moves-with-the-state) (with V057 decision 6's split limit, superseded there): the device and call levels move to live's `LiveDevice` and `LiveSession`. **Amended 2026-12-10** by [LS009](../live-sessions/DECISIONS.md#ls009--one-state-machine-per-real-fact-planners-are-pure-functions-completions-carry-the-owners-epoch): point 3 no longer holds for a 1:1 call, which ends when it cannot connect (a group's failed direct leg still waits for the relay).
+**Status:** Accepted (Hongwei, 2026-11-02). Amends [V055](#v055--call-model-first-one-owner-per-fact-calls-down--events-up-one-media-call-per-device) decision 3; the model is [CALLS.md § Device level and call level](../../architecture/CALLS.md#device-level-and-call-level). **Amended 2026-12-01** by [live-sessions LS002](../live-sessions/DECISIONS.md#ls002--the-single-writer-moves-with-the-state) (with V057 decision 6's split limit, superseded there): the device and call levels move to live's `LiveDevice` and `LiveSession`. **Amended 2026-12-10** by [LS009](../live-sessions/DECISIONS.md#ls009--one-state-machine-per-real-fact-planners-are-pure-functions-completions-carry-the-owners-epoch): point 3 no longer holds: a 1:1 call ends when it cannot connect (S5e step 3), and a relay take supersedes a pair still connecting (change 7, S5e step 5), so no failed pair leg waits for the relay.
 **Context:** V055 decision 3 had the per-call media session "created when its media starts and destroyed when it stops", with path strategies behind it. Read that way, the 1:1 bridge and the hop topology had to split into a long-lived service plus per-call state: a failed call stays open (its path must outlive its media), and an inbound 1:1 hello can arrive before the call's media starts. Both paths mixed device-level parts with about 20 (bridge) and six clusters (hop) of per-call fields, each with its own call id and "is this still my call" checks.
 **Decision:**
 1. **Two levels.** *Device level* — one of each, long-lived, never a "current call": the media engine and the seat (one call has media), the mesh services (connectivity / reach, relay client), the hop service (relay deps, hop ranking, hop planning — it runs before a call has media), a doorway for inbound call media (hands a hello to the call it names, holding it while that call is not there yet), and `LiveCalls`. A device-level part may hold a call id only as an index. *Call level* — one per open call, alive from admission to close: `LiveCall` (its facts) and the call's media session, which holds at most one path.
@@ -1448,7 +1451,7 @@ Moved to the app, with its other decisions about what the user sees (2026-12-09)
 ## V067 — Every participant sends every 40 ms; each device watches each participant
 
 **Date:** 2026-11-16
-**Status:** Accepted (Hongwei, 2026-11-16) → built (2026-11-16); amended 2026-11-17 (8: a device cut off itself asks back in — its first Open item; the second is [V068](#v068--a-rotations-minter-seals-with-the-new-key-once-the-others-hold-it)). Narrows the call-wide no-media watch (`StepNoMediaWatch`) to a group call off the hop; composes with V053's wait alone and V003's rotation. The current rule: [CALLS.md § Participant liveness](../../architecture/CALLS.md#participant-liveness-v067). **Extended 2026-12-10** by [LS009](../live-sessions/DECISIONS.md#ls009--one-state-machine-per-real-fact-planners-are-pure-functions-completions-carry-the-owners-epoch): participant liveness on the pair path too; cut-off and shut-out stay group-only.
+**Status:** Accepted (Hongwei, 2026-11-16) → built (2026-11-16); amended 2026-11-17 (8: a device cut off itself asks back in — its first Open item; the second is [V068](#v068--a-rotations-minter-seals-with-the-new-key-once-the-others-hold-it)). Narrows the call-wide no-media watch (`StepNoMediaWatch`) to a group call off the hop; composes with V053's wait alone and V003's rotation. The current rule: [CALLS.md § Participant liveness](../../architecture/CALLS.md#participant-liveness-v067). **Extended 2026-12-10** by [LS009](../live-sessions/DECISIONS.md#ls009--one-state-machine-per-real-fact-planners-are-pure-functions-completions-carry-the-owners-epoch): participant liveness on the pair path too; cut-off and shut-out stay group-only. Built in S5e step 6 (2026-12-10): on a pair only who is quiet is taken, and a member whose seat stays lost for the gone window probes the owner and another member before taking the owner as gone (6d).
 
 **Context:** in a 3-party video call one phone's app was killed by iOS. A killed process sends no `call_leave`; the other two kept him in the call, his last video frame on screen, and nothing would ever have removed him. A participant left only by `call_leave`, a media `bye` or a decline. Heartbeats are per media path, and in the SFU topology the path ends at the hop, which stays up when a publisher dies; the only timeout was call-wide (nothing from anyone for 30 s ends the call). The follow-up on the issue adds that even after a clean leave the departed publisher's stream stays subscribed and in the engine until the call ends (playout concealing it, ~50 underruns/s). Small groups have no direct mesh (N ≥ 3 is always the hop, V038); a group call with two on its 1:1 path has that path's own liveness.
 
