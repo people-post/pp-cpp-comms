@@ -27,9 +27,8 @@ const std::string kContext = "call-media-sfu|call:data";
 class LiveDataTrackRelayTest : public ::testing::Test {
 protected:
   void SetUp() override {
-    channel_ = std::make_shared<LiveFrameChannel>("call:data", kContext,
-                                                  std::make_shared<LiveEngineHandle>("call:data", engine_), nullptr,
-                                                  clock_);
+    channel_ = std::make_shared<LiveFrameChannel>(
+        "call:data", kContext, std::make_shared<LiveEngineHandle>("call:data", engine_), nullptr, clock_);
     keys_->Install(1, key_, clock_.NowMs());
     channel_->MakeLive(keys_);
     channel_->SetLocalStreamId(5);
