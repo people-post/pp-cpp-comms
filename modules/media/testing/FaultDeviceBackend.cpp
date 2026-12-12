@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <numbers>
 #include <atomic>
 #include <condition_variable>
 #include <map>
@@ -39,6 +41,20 @@ MicSignal RoomNoise() {
       x ^= x >> 33;
       const int v = static_cast<int>(x % 401) - 200; // ±200 of 32767: a quiet room
       pcm[i] = static_cast<int16_t>(v == 0 ? 1 : v);
+    }
+  };
+}
+
+MicSignal Tone(const int hz, const double amplitude) {
+  const MicSignal room = RoomNoise();
+  return [room, hz, amplitude](int16_t* pcm, const int samples, const int rate, const uint64_t first) {
+    room(pcm, samples, rate, first);
+    const double step = 2.0 * std::numbers::pi * static_cast<double>(hz) / static_cast<double>(rate);
+    for (int i = 0; i < samples; ++i) {
+      const double phase =
+          std::fmod(step * static_cast<double>(first + static_cast<uint64_t>(i)), 2.0 * std::numbers::pi);
+      const double v = (amplitude * 32767.0 * std::sin(phase)) + static_cast<double>(pcm[i]);
+      pcm[i] = static_cast<int16_t>(std::clamp(v, -32768.0, 32767.0));
     }
   };
 }

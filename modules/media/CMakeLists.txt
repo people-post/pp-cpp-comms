@@ -25,6 +25,7 @@ if(NOT PP_HEADLESS)
       CameraModeChoice.h
       DecodeStallPolicy.h
       GuardedVideoCodec.cpp
+      HearingMeter.cpp
       MediaDeviceArbiter.cpp
       MediaEngine.cpp
       MediaEngineAdapter.cpp
@@ -161,6 +162,7 @@ if(NOT PP_HEADLESS)
     # fault (fail, hang until let go, silence, slow) at open, read, write or close. Headless.
     pp_comms_add_library(pp_media_testing
       SOURCES
+        testing/AudioCallRig.cpp
         testing/FaultDeviceBackend.cpp
       PUBLIC_LIBS
         pp_media)

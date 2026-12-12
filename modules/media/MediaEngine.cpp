@@ -17,6 +17,7 @@
 #include "core/base/Metrics.h"
 #include "media/types/IVideoCodec.h"
 #include "media/MicPermission.h"
+#include "media/HearingMeter.h"
 #include "media/MediaDeviceArbiter.h"
 #include "media/NoiseSuppressor.h"
 #include "media/PlatformLog.h"
@@ -316,6 +317,8 @@ struct MediaEngine::Shared {
   std::atomic<bool> skip_device_open_for_test{false};
   /** Tests: -1 the platform decides whether a route change closes the mic first; 0 / 1 forced. */
   std::atomic<int> capture_closes_before_route_for_test{-1};
+  /** SetHearingCheck: each remote stream's played audio goes through a HearingMeter (tests and lab nodes only). */
+  std::atomic<bool> hearing_check{false};
   /** Under `mu`; a session takes a copy when it starts. Test-only: sees each outgoing audio frame before encode. */
   std::function<void(const int16_t*, size_t)> encode_input_for_test;
   /** Under `mu`; a session takes a copy when it starts. */
@@ -354,6 +357,7 @@ struct MediaEngine::Impl {
       : shared(std::move(settings)),
         last_uplink_bps(shared->last_uplink_bps),
         skip_device_open_for_test(shared->skip_device_open_for_test),
+        hearing_check(shared->hearing_check),
         adaptation_target_video_bps(shared->adaptation_target_video_bps),
         video_level(shared->video_level),
         video_level_profile(shared->video_level_profile),
@@ -391,6 +395,7 @@ struct MediaEngine::Impl {
 
   bool packet_mode = false;
   std::atomic<bool>& skip_device_open_for_test;
+  std::atomic<bool>& hearing_check;
   std::function<void(const int16_t*, size_t)> encode_input_for_test;
   /** Shared so SoftMigrate can replace the callback while capture/video still invoke the old one. */
   std::shared_ptr<PacketSendFn> packet_send;
@@ -499,6 +504,8 @@ struct MediaEngine::Impl {
     uint64_t rx_frames = 0;
     int64_t last_rx_ms = 0;
     float peak_level = 0.f;
+    /** What is played of it, when the hearing check is on (SetHearingCheck). */
+    HearingMeter hearing;
     ~RemoteAudioTrack() {
       if (decoder) {
         opus_decoder_destroy(decoder);
@@ -992,6 +999,9 @@ struct MediaEngine::Impl {
     std::vector<int16_t> pcm(track.decoded.begin(), track.decoded.begin() + static_cast<std::ptrdiff_t>(n));
     track.decoded.erase(track.decoded.begin(), track.decoded.begin() + static_cast<std::ptrdiff_t>(n));
     SmoothLevel(track.peak_level, FramePeakLevel(pcm.data(), static_cast<int>(n)));
+    if (hearing_check.load(std::memory_order_relaxed)) {
+      track.hearing.Feed(pcm.data(), n, util::MonotonicNowMs());
+    }
     MixPcmSat(mix, pcm);
     any = true;
   }
@@ -2764,6 +2774,10 @@ void MediaEngine::SetEncodeInputObserverForTest(std::function<void(const int16_t
   RefreshIdleSession();
 }
 
+void MediaEngine::SetHearingCheck(const bool on) {
+  shared_->hearing_check.store(on, std::memory_order_relaxed);
+}
+
 void MediaEngine::SetSkipDeviceOpenForTest(bool skip) {
   shared_->skip_device_open_for_test.store(skip, std::memory_order_relaxed);
   {
@@ -3026,6 +3040,12 @@ MediaEngineHealth MediaEngine::HealthSnapshot() const {
       s.rx_frames = track->rx_frames;
       s.last_rx_ms = track->last_rx_ms;
       s.peak_level = track->peak_level;
+      if (impl->hearing_check.load(std::memory_order_relaxed)) {
+        const HearingMeter::Reading heard = track->hearing.Read();
+        s.heard_tone_hz = heard.tone_hz;
+        s.heard_level = heard.level;
+        s.heard_since_ms = heard.since_ms;
+      }
       h.streams.push_back(s);
       h.jitter_target_ms =
           std::max(h.jitter_target_ms, static_cast<int64_t>(track->jitter.TargetFrames()) * track->jitter.PacketMs());

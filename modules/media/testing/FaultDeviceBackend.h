@@ -45,6 +45,8 @@ using MicSignal = std::function<void(int16_t* pcm, int samples, int rate, uint64
 
 /** A quiet room: low noise, never exact zeros (a deterministic pattern, so runs repeat). */
 MicSignal RoomNoise();
+/** A participant's test tone (one of kHearingToneHz, HearingMeter.h) at `amplitude` of full scale, over a quiet room. */
+MicSignal Tone(int hz, double amplitude = 0.2);
 
 /** The script the backend's endpoints follow, shared with the test. Thread-safe: endpoints run on media threads. */
 class FaultScript {
