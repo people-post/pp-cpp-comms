@@ -242,9 +242,6 @@ class IosCallKitOtherAppTest : public ::testing::TestWithParam<bool> {};
 // O2 × R6 (interrupted) × R7: another app's media interrupts a CallKit session; CallKit activates it again, or never
 // does (AR007: CallKit is never relied on — the engine takes the session back itself).
 TEST_P(IosCallKitOtherAppTest, AnotherAppOverACallKitSession) {
-  if (!GetParam()) {
-    GTEST_SKIP() << "G2: under CallKit the engine waits for a didActivate that may never come (AR007)";
-  }
   FaultScript script;
   IosRules rules;
   rules.callkit_interrupted_by_other_app = true;

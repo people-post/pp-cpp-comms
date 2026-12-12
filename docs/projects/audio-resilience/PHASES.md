@@ -82,6 +82,7 @@ Behaviour-neutral. Each step lands with the existing tests and golden traces unc
   its devices go (G8; #9's `LetGo` re-evaluated: per lease, not per owner)
 - [x] The mic's signal observed (exact zeros for 2 s, a lease without a device) on a device with a mic of its own,
   repaired by the starvation path (G1, G5, G6; G7 where the mode reset silences the mic)
+- [x] Under CallKit the session is taken back without CallKit once the take is over (G2, AR007)
 - [ ] The fixes beside it, each red then green: the mic gap after a failed voice-pair attempt, the retired session's skipped `Deactivate`, the dropped
   speaker tap, the voice-processing open's generation bump
 - [ ] The product-side list handed over (DESIGN § Findings, handed to their owners), with the engine's state each needs

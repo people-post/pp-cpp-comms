@@ -62,10 +62,7 @@ struct KnownRed {
   const char* finding;
 };
 
-const std::vector<KnownRed> kKnownReds = {
-    // G2: under CallKit, another app's take that CallKit never activates again leaves the call silent.
-    {"^(Assistant|OtherApp[A-Za-z]*MicWorks)_(Connecting|InCall|DuringReopen)_CallKit$", "I1", "G2"},
-};
+const std::vector<KnownRed> kKnownReds = {};
 
 std::optional<std::string> KnownFinding(const std::string& name, const char* invariant) {
   for (const KnownRed& red : kKnownReds) {

@@ -10,8 +10,8 @@ bed comes first, then the matrix, then reconciliation and the fixes. **ar1 done*
 the hearing check (B1), the session ports and the emulated iPhone and Android phone (B4), the cross-call ledger (B2),
 the audio devices out of the engine in `AudioIo` (AR011). **ar2 done** (the matrix): 663 cases on the emulated
 phones and the fault backend, each green or a recorded red (below); 77 of them run in CI, the rest by hand
-(`ctest -L matrix-full`); three new findings (G8–G10). **ar3 in progress** (reconciliation and the fixes): G1, G5, G6,
-G8 and G9 fixed, G7 in part. No device baseline is
+(`ctest -L matrix-full`); three new findings (G8–G10). **ar3 in progress** (reconciliation and the fixes): G1, G2,
+G5, G6, G8 and G9 fixed, G7 in part. No device baseline is
 run (Hongwei, 2026-12-12): the rules keep their evidence levels, and their variants are what the code is tested against.
 
 ## Landed
@@ -33,6 +33,7 @@ run (Hongwei, 2026-12-12): the rules keep their evidence levels, and their varia
 | ar2 sets | CI runs 77 chosen cases (`kCi`, about 30 s); the other 586 carry the ctest label `matrix-full` (`ctest -L matrix-full`), left out of CI (`-LE matrix-full`) |
 | ar3 stuck device calls (G8, G9) | A device call that never returns holds nothing else: the health read never waits on a lease (`AudioLeaseHandle`), and a stopping session stuck for 1 s lets its devices go; the G9 reds and the G8 skip are gone |
 | ar3 a mic that gives nothing (G1, G5, G6; G7 in part) | On a device with a mic of its own (`AudioSession::HasOwnMic`), exact zeros for 2 s and a lease without a device take the starvation path (reopen, rebuild, `capture_lost`); the G1, G5 and G6 reds and the phone tests' skips are gone |
+| ar3 CallKit not relied on (G2) | An interruption ends CallKit's activation; the retry chain takes the session back itself once the take is over (the app in front, no other audio); reopens later in the call do not wait for CallKit |
 | ar1 audio I/O (AR011) | `media/AudioIo` owns the devices, `MediaEngine` the data flow; behaviour-neutral move; `audio_io_test` (16 cases: devices, voice pair and its fallback, no mic, starvation, reopen, route change, an iPhone call's take) |
 
 ## Related work
@@ -49,12 +50,11 @@ run (Hongwei, 2026-12-12): the rules keep their evidence levels, and their varia
 ## The matrix's reds (ar2)
 
 Each red is a finding's (DESIGN § Findings), listed in its test's `kKnownReds`: it runs and is printed, not asserted,
-until ar3 fixes it (fixed so far, and gone from the table: G1, G5, G6, G8, G9). The whole product, Linux, Release, 2026-12-12 (the CI set keeps at least one red case per
+until ar3 fixes it (fixed so far, and gone from the table: G1, G2, G5, G6, G8, G9). The whole product, Linux, Release, 2026-12-12 (the CI set keeps at least one red case per
 finding).
 
 | Finding | Red | Where |
 |---------|-----|-------|
-| G2 | I1 | iOS under CallKit: another app's take (`Assistant`, `OtherApp*MicWorks`) at M2–M4 |
 | G4 | I1 | Android: `OtherAppGainNever` at M3, M4 |
 | G10 | I2, I1 | Android: `PhoneCallFocus{Delayed,Refused}` at M3, M4 (I2); `PhoneCallFocus*` at M2, M7 (I1, or by timing I2) |
 
