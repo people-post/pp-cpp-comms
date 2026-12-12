@@ -10,8 +10,10 @@ ar0 (design) ── ar1 (test bed) ── ar2 (matrix in gtest) ── ar3 (reco
 no device baseline before the build (decided 2026-12-12): the rules' variants are what the code is tested against (AR008)
 ```
 
-ar1 adds no behaviour: it is what makes each later change show red, then green. ar3 is where the audio path changes;
-the freeze on it from before the move lifts with this phase, each change listed in its PR and checked by the matrix.
+ar1 adds no behaviour: it is what makes each later change show red, then green. ar3 is where the audio path changes,
+each change listed in its PR and checked by the matrix. The audio-path freeze from before the move is lifted (Hongwei,
+2026-12-12): device and session changes are ordinary work, guarded by ar1's bed and ar2's matrix; the hash guard that
+stood for the freeze outside this repository is retired. What neither runs is ar5's (below).
 
 ## ar0 — Design (this folder)
 
@@ -55,13 +57,16 @@ Behaviour-neutral. Each step lands with the existing tests and golden traces unc
 
 ## ar2 — The matrix in gtest
 
-- [ ] Fix I1 / I2 times from what the code can promise; write them in DESIGN
-- [ ] D1–D8 × M1–M7 × O1 / O2 / O3, under every variant of the rules each case touches, against I1–I5, in-process (two
-  engines, one emulated phone each)
-- [ ] D6 × M3–M7 × {separate devices, voice pair} with the fault backend, against I3, I4, I5
-- [ ] Bring in draft #9's `media_engine_redial_test` (I4: an ended call's stuck thread)
-- [ ] Each finding of DESIGN § Findings (in this repository) has its case
-- [ ] Each red case recorded in CURRENT_STATE; the matrix runs in CI with the red cases marked expected
+- [x] Fix I1 / I2 times from what the code can promise; write them in DESIGN (3 s and 2 s kept: measured at most
+  1.75 s and 10 ms on Linux)
+- [x] D1–D5, D8 × M2–M7 × O1 / O2 / O3, under the variants of the rules each case touches, against I1–I5, in-process
+  (one engine on an emulated phone and an Opus far end: the session is process-wide); M1 ringing is the calls
+  module's (`CallRingtone`); D7 is the lab's
+- [x] D6 × M3–M7 × {separate devices, voice pair} with the fault backend, against I3, I4, I5 (I1, I2 logged)
+- [x] Bring in draft #9's `media_engine_redial_test` (I4: an ended call's stuck thread): `DeviceFaultRedialTest`, G8
+- [x] Each finding of DESIGN § Findings (in this repository) has its case (CURRENT_STATE lists them, red or green)
+- [ ] Each red case recorded in CURRENT_STATE; the matrix runs in CI with the red cases marked expected (a chosen
+  set of 77; the full product is labelled `matrix-full` and run by hand)
 
 **Exit:** the matrix runs in CI; every case is green or a recorded, expected red.
 
@@ -96,6 +101,9 @@ Behaviour-neutral. Each step lands with the existing tests and golden traces unc
 
 - [ ] The device check list on our Android phone and, when at hand, an iPhone, on a build with ar3's comms version
 - [ ] Each rule marked Seen or changed; a changed rule changes the emulator first, then the tests
+- [ ] What the bed and the matrix do not run, checked on the phones: the OS ports behind `AudioSessionPlatform`
+  (`AudioSession_Ios.mm`, `AndroidPlatform_Android.cpp`), the SDL device backend and `VoiceProcessingIo_Apple`. Until
+  then a change to them is listed in its PR and checked on a phone by hand
 
 **Exit:** every rule's evidence recorded; no case depends on an assumption without its variants.
 

@@ -170,6 +170,7 @@ if(NOT PP_HEADLESS)
       SOURCES
         testing/AudioCallRig.cpp
         testing/AudioIoRig.cpp
+        testing/CallMatrix.cpp
         testing/CrossCallLedger.cpp
         testing/EmulatedAndroidPhone.cpp
         testing/EmulatedIosPhone.cpp

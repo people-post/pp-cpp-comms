@@ -6,14 +6,12 @@
 
 Design reshaped for this repository (AR007–AR010, AR006 accepted as the core): the session a product owns, without
 CallKit, is the baseline; certainty comes from our own tests and phones, never from logs of people's phones; the test
-bed comes first, then the matrix, then reconciliation and the fixes. **ar1 in progress** (the test bed): the fault
-backend (B3), the hearing check (B1), iOS's and Android's session logic behind their ports (B4) and the emulated iPhone
-and Android phone are in; their first cases found seven gaps (DESIGN § Findings, G1–G7, skipped until ar3). The audio
-devices are out of the engine, in `AudioIo` (AR011, accepted 2026-12-12), and `audio_io_test` and `android_phone_test`
-drive them alone. The cross-call ledger (B2) reads what can outlive a call; I3 holds after a call on each emulated
-phone. The invariants have gtest predicates (`testing/Expectations.h`). ar1's items are all in; next: the matrix (ar2).
-No device baseline is run (Hongwei, 2026-12-12): the rules keep their evidence levels, and their variants are what the
-code is tested against.
+bed comes first, then the matrix, then reconciliation and the fixes. **ar1 done** (v0.23.0): the fault backend (B3),
+the hearing check (B1), the session ports and the emulated iPhone and Android phone (B4), the cross-call ledger (B2),
+the audio devices out of the engine in `AudioIo` (AR011). **ar2 in progress** (the matrix): 663 cases on the emulated
+phones and the fault backend, each green or a recorded red (below); 77 of them run in CI, the rest by hand
+(`ctest -L matrix-full`); three new findings (G8–G10). No device baseline is
+run (Hongwei, 2026-12-12): the rules keep their evidence levels, and their variants are what the code is tested against.
 
 ## Landed
 
@@ -27,14 +25,50 @@ code is tested against.
 | ar1 emulated Android phone (B4) | `EmulatedAndroidPhone` (A1–A9 with a switch per variant; A5 is the host's), `AudioIoRig`, `android_phone_test` (20 cases; G4–G7 skipped) |
 | ar1 cross-call ledger (B2) | `CrossCallLedger` (`pp_media_testing`): every entry of DESIGN § Cross-call state that is read, `WaitForFreshLedger`; `cross_call_ledger_test` (8 cases) |
 | ar1 gtest helpers | `Hears` / `BothHear` (I1), `CleanSlate` (I3), `NoHostageDevices` (I4) in `testing/Expectations.h`; `expectations_test` (3 cases) |
+| ar2 matrix runner | `media/testing/CallMatrix` (`RunMatrixCase`): a disruption × a moment × an owner, I1–I5 measured, one `MATRIX` line per case; a control case (`Nothing`) at every moment (DESIGN § The matrix) |
+| ar2 iOS matrix | `ios_matrix_test`: D1–D5, D8 × M2–M7 × O1 / O2 under R2, R4, R6, R7, R10, R11 variants (270 cases; 33 in CI) |
+| ar2 Android matrix | `android_matrix_test`: D1, D3, D5, D8 × M2–M7 under A1–A4, A6–A9 variants, O3 (162 cases; 23 in CI) |
+| ar2 fault matrix | `device_fault_matrix_test`: D6 × M3–M7 × {separate, voice pair}, I3–I5 asserted, I1–I2 logged (230 cases; 20 in CI); `DeviceFaultRedialTest` (draft #9's case, G8) |
+| ar2 sets | CI runs 77 chosen cases (`kCi`, about 30 s); the other 586 carry the ctest label `matrix-full` (`ctest -L matrix-full`), left out of CI (`-LE matrix-full`) |
 | ar1 audio I/O (AR011) | `media/AudioIo` owns the devices, `MediaEngine` the data flow; behaviour-neutral move; `audio_io_test` (16 cases: devices, voice pair and its fallback, no mic, starvation, reopen, route change, an iPhone call's take) |
 
 ## Related work
 
 | Item | State |
 |------|-------|
-| Draft #9: an ended call's stuck audio thread no longer keeps the mic (`MediaDeviceArbiter::LetGo` at the slow-join warning), with `media_engine_redial_test` and two arbiter tests | Draft; its test joins the matrix in ar2, its fix is re-evaluated in ar3 |
+| Draft #9: an ended call's stuck audio thread no longer keeps the mic (`MediaDeviceArbiter::LetGo` at the slow-join warning), with `media_engine_redial_test` and two arbiter tests | Draft; its test is in the matrix (`DeviceFaultRedialTest`, G8, skipped while red); its fix is re-evaluated in ar3 |
+| The audio-path freeze from before the move | Lifted (Hongwei, 2026-12-12); the hash guard outside this repository is retired. ar1's bed and ar2's matrix guard the audio path; the OS ports, the SDL backend and `VoiceProcessingIo_Apple` are ar5's (PHASES) |
 | Device check list baseline (ar0) | Not run, by decision (Hongwei, 2026-12-12): the rules stay at their evidence levels and the code is tested against their variants |
 | The mic gap after a failed voice-pair attempt (DESIGN § Findings) | Recorded 2026-11-29; the test that showed it waits for the kept mic; the fix is ar3's |
-| Set-once audio state (DESIGN § Findings, 2026-12-01) | Recorded; the cases are ar2's, the fix (reconciliation) ar3's |
+| Set-once audio state (DESIGN § Findings, 2026-12-01) | Recorded; its cases run in the matrix (below), the fix (reconciliation) is ar3's |
 | Findings outside this repository (DESIGN § Findings, handed to their owners) | To hand over with the reshape's review |
+
+## The matrix's reds (ar2)
+
+Each red is a finding's (DESIGN § Findings), listed in its test's `kKnownReds`: it runs and is printed, not asserted,
+until ar3 fixes it. The whole product, Linux, Release, 2026-12-12 (the CI set keeps at least one red case per
+finding); reds that depend on timing (G1) can show at more moments elsewhere.
+
+| Finding | Red | Where |
+|---------|-----|-------|
+| G1 | I1 | iOS: a mic that fails or goes silent in the background (`Background*`, `OtherApp*Mic{Fails,Silent}`), at M2, M4, M7 |
+| G2 | I1 | iOS under CallKit: another app's take (`Assistant`, `OtherApp*MicWorks`) at M2–M4 |
+| G4 | I1 | Android: `OtherAppGainNever` at M3, M4 |
+| G5 | I1 | Android: a mic that gives zeros (`*MicGivesZeros` after a route or mode change, `BackgroundNoServiceMicZeros`) at M2–M4, M7 |
+| G6 | I1 | Android: `BackgroundNoServiceMicFails` at M2, M4, M7 |
+| G8 | I4 (the redial's mic) | `DeviceFaultRedialTest` (skipped while red) |
+| G9 | I5 | Faults: a read or write that hangs (`*ReadHangs`, `*WriteHangs`) at M3, M4, M7, both paths |
+| G10 | I2, I1 | Android: `PhoneCallFocus{Delayed,Refused}` at M3, M4 (I2); `PhoneCallFocus*` at M2, M7 (I1, or by timing I2) |
+
+Logged by the fault matrix, not asserted there (a device that fails for good is not the engine's to bring back): I1
+after an open that failed or gave silence at M4 and M7 (G6 and G5 on the fault backend), and I2 for every read or
+write fault at M3 and M4 (nothing in the engine's health says a mic or speaker has stopped working: the
+digital-silence finding).
+
+Findings with no red in the matrix: G3 and G7 (`ios_phone_test` and `android_phone_test` show them; in the matrix a
+rewrite or a mode reset keeps the running call's audio for the window measured), an "ended" that never comes under
+O1 (R2, R11: every variant recovered), the voice-processing open's generation bump (B6's sequences, ar4), the retired session's skipped
+`Deactivate` (I3 held everywhere), the mic gap after a failed voice-pair attempt (needs two sessions starting at once),
+the R12 speaker override and the dropped speaker tap (a route is not heard: ar3's route read-back), the ringtone during
+a call (the calls module's, M1).
+

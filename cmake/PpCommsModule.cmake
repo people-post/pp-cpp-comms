@@ -64,24 +64,42 @@ function(pp_comms_add_library target)
   pp_comms_apply_warnings(${target})
 endfunction()
 
-# A test executable registered with CTest, labelled `capability:<name>` and part of pp_capability_<name>_tests.
+# A test executable registered with CTest, labelled `capability:<name>` and part of pp_capability_<name>_tests. The
+# tests matching LABELLED_FILTER (a gtest filter, e.g. "A/*:B/*") also carry LABEL, so a run can leave them out
+# (`ctest -LE <label>`) or run only them (`ctest -L <label>`).
 function(pp_comms_add_gtest target)
+  cmake_parse_arguments(ARG "" "LABELLED_FILTER;LABEL" "" ${ARGN})
   set(_pp_labels "")
   if(PP_CAPABILITY)
-    set(_pp_labels PROPERTIES LABELS "capability:${PP_CAPABILITY}")
+    list(APPEND _pp_labels "capability:${PP_CAPABILITY}")
     pp_capability_add_test(${target})
   endif()
   if(NOT WIN32 AND NOT CMAKE_CROSSCOMPILING)
     set_property(TARGET ${target} PROPERTY CROSSCOMPILING_EMULATOR "${PP_CORE_ROOT}/scripts/test/private_tmp.sh")
   endif()
-  gtest_discover_tests(${target} DISCOVERY_MODE PRE_TEST ${_pp_labels})
+  if(NOT ARG_LABELLED_FILTER)
+    if(_pp_labels)
+      gtest_discover_tests(${target} DISCOVERY_MODE PRE_TEST PROPERTIES LABELS "${_pp_labels}")
+    else()
+      gtest_discover_tests(${target} DISCOVERY_MODE PRE_TEST)
+    endif()
+    return()
+  endif()
+  if(_pp_labels)
+    gtest_discover_tests(${target} DISCOVERY_MODE PRE_TEST TEST_FILTER "-${ARG_LABELLED_FILTER}" PROPERTIES LABELS
+                         "${_pp_labels}")
+  else()
+    gtest_discover_tests(${target} DISCOVERY_MODE PRE_TEST TEST_FILTER "-${ARG_LABELLED_FILTER}")
+  endif()
+  gtest_discover_tests(${target} DISCOVERY_MODE PRE_TEST TEST_FILTER "${ARG_LABELLED_FILTER}" PROPERTIES LABELS
+                       "${_pp_labels}\;${ARG_LABEL}")
 endfunction()
 
 # A tests/ folder: its *_test.cpp in one executable over the module's library and what it names. Built with this
 # repo's tests on (PP_COMMS_BUILD_TESTS: on as the top-level project, off inside another project's build and in an
 # app's, which still gets the modules' testing/ kits with its PP_BUILD_TESTS).
 function(pp_comms_add_folder_tests lib_target test_target)
-  cmake_parse_arguments(ARG "" "" "EXTRA_SOURCES;PRIVATE_DEFINITIONS;LINK_LIBS" ${ARGN})
+  cmake_parse_arguments(ARG "" "LABELLED_FILTER;LABEL" "EXTRA_SOURCES;PRIVATE_DEFINITIONS;LINK_LIBS" ${ARGN})
   if(NOT PP_BUILD_TESTS OR NOT PP_COMMS_BUILD_TESTS)
     return()
   endif()
@@ -97,5 +115,5 @@ function(pp_comms_add_folder_tests lib_target test_target)
     target_compile_definitions(${test_target} PRIVATE ${ARG_PRIVATE_DEFINITIONS})
   endif()
   pp_comms_apply_warnings(${test_target})
-  pp_comms_add_gtest(${test_target})
+  pp_comms_add_gtest(${test_target} LABELLED_FILTER "${ARG_LABELLED_FILTER}" LABEL "${ARG_LABEL}")
 endfunction()

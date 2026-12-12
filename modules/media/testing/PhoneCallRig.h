@@ -31,6 +31,7 @@ public:
   FarEnd(const FarEnd&) = delete;
   FarEnd& operator=(const FarEnd&) = delete;
 
+  /** Sends, and hears afresh (the reading of an earlier call is gone). */
   void Start();
   void Stop();
   /** A packet from the phone (any thread). */
