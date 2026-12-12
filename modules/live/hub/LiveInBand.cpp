@@ -225,6 +225,7 @@ void LiveInBand::OnIdentityKey(const uint32_t stream_id, const std::span<const u
   }
   if (refused_ids_.contains(key->id)) {
     Refuse("an identity key from " + key->id + ", refused in this session");
+    StopHearing(stream_id); // it will not be asked about: nobody waits for it
     return;
   }
   if (const LiveParticipant* admitted = session_.Find(key->id); admitted && admitted->InSession()) {
@@ -300,6 +301,15 @@ void LiveInBand::OnJoinerMessage(const uint32_t stream_id, const std::span<const
   ++taken_;
   log().info << "join asked by " << joiner.id << " session=" << session_.Id();
   session_.Outbox().Emit(LiveEvent{live_event::JoinAsked{joiner.id, ask->note}});
+}
+
+size_t LiveInBand::Unasked() const {
+  size_t unasked = 0;
+  for (const uint32_t stream : heard_) {
+    const auto held = joiners_.find(stream);
+    unasked += held == joiners_.end() || !held->second.asked ? 1 : 0;
+  }
+  return unasked;
 }
 
 Roe<void> LiveInBand::AdmitJoiner(const LiveParticipantId& who) {

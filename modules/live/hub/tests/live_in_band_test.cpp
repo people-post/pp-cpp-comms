@@ -387,6 +387,34 @@ TEST_F(LiveInBandTest, AnAskBeforeItsKeyIsReadOnceTheKeyComes) {
   EXPECT_FALSE(a.session.AdmitJoiner("J"));
 }
 
+TEST_F(LiveInBandTest, UnaskedCountsWhoIsKnockingUntilItAsksIsDecidedOrLeaves) {
+  Member& a = M("A");
+  const auto j_keys = pp::crypto::MlDsa::GenerateKeyPair();
+  ASSERT_TRUE(j_keys);
+  const uint32_t j_stream = a.session.StreamIdOf("J");
+  const uint32_t x_stream = a.session.StreamIdOf("X");
+  EXPECT_EQ(a.session.UnaskedJoiners(), 0u) << "members the link named are no one knocking";
+  a.session.InBand()->OnPublisher(j_stream, true);
+  a.session.InBand()->OnPublisher(x_stream, true);
+  EXPECT_EQ(a.session.UnaskedJoiners(), 2u);
+  a.session.InBand()->OnMessage(j_stream, *EncodeLiveIdentityKey(LiveIdentityKey{"J", j_keys->public_key}));
+  EXPECT_EQ(a.session.UnaskedJoiners(), 2u) << "a key alone is no ask";
+  LiveInBandSignal ask{4'000'000'000u, "", LiveJoinAsk{}};
+  a.session.InBand()->OnMessage(j_stream,
+                                *SignLiveSignal(kSession, j_keys->secret_key, *EncodeLiveSignalUnsigned(ask)));
+  EXPECT_EQ(a.session.UnaskedJoiners(), 1u) << "J asked; X still knocks";
+  a.session.InBand()->OnPublisher(x_stream, false);
+  EXPECT_EQ(a.session.UnaskedJoiners(), 0u) << "X left";
+  sim_.Advance(200);
+  ASSERT_TRUE(a.session.RefuseJoiner("J", "no"));
+  EXPECT_EQ(a.session.UnaskedJoiners(), 0u);
+  // J's stream comes back and sends its key again: refused here, so nobody waits for it.
+  a.session.InBand()->OnPublisher(j_stream, true);
+  EXPECT_EQ(a.session.UnaskedJoiners(), 1u);
+  a.session.InBand()->OnMessage(j_stream, *EncodeLiveIdentityKey(LiveIdentityKey{"J", j_keys->public_key}));
+  EXPECT_EQ(a.session.UnaskedJoiners(), 0u);
+}
+
 TEST_F(LiveInBandTest, MembersTheLinkNamedDoNotAskEachOther) {
   sim_.Advance(3'000);
   for (const char* name : {"A", "B", "C"}) {
@@ -470,7 +498,7 @@ std::string RunSimultaneousJoin(const uint64_t seed, const SimLinkSpec link) {
   const bool done = sim.AdvanceUntil(
       [&]() {
         step();
-        return decided_j && decided_o && !m["O"]->refused_by.empty();
+        return decided_j && decided_o && !m["O"]->refused_by.empty() && m["H"]->session.UnaskedJoiners() == 0;
       },
       20'000);
   std::string wrong;

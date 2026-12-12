@@ -50,6 +50,8 @@ routing). **Size:** M.
       `live_event::JoinAsked`, `AdmitJoiner`, `RefuseJoiner` (signed, addressed, the id refused for the session),
       `live_event::JoinRefused`. Codec pins for kinds 6–8; the simulator's relay announces publishers and passes
       repairs as the mesh's does. C14 (a newcomer admitted by one, refused by another).
+- [x] Who is still knocking (2026-12-12): `LiveSession::UnaskedJoiners()`; no introduction before the seat is live; a
+      simultaneous-join test (a host and two newcomers starting at once).
 
 **Pinned:** the new byte pins; calls' traces untouched (calls does not use it). **Risk:** low for calls. **Size:** M.
 
