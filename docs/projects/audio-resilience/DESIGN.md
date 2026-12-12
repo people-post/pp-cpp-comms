@@ -119,7 +119,10 @@ is over, with or without an "ended".
 
 ### Invariants
 
-Checked after every step of a case or sequence. Times are proposals, fixed in ar2 from what the code can promise.
+Checked after every step of a case or sequence. The times are fixed (ar2) from the matrix's measurements on Linux
+(Release, 2026-12-12): where a case recovers, both sides hear again within 1.75 s of the disruption's end (median
+0.34 s, the hearing check's own delay included); where the engine says so at all, it says so within 10 ms. The budgets
+keep the margin for slower machines (the CI runners, phones).
 
 | Id | Invariant | Measured by |
 |----|-----------|-------------|
@@ -127,7 +130,7 @@ Checked after every step of a case or sequence. Times are proposals, fixed in ar
 | **I2 Honesty** | While a side cannot send or play audio, the engine's state says so, and why, within **2 s**, and the call tells the other side (on hold); there is no silent dead call. How a product shows it is the product's | `MediaEngineHealth` (interrupted, mic missing, the reconciliation's state) and the call's `on_hold` / `media_status` vs the hearing check |
 | **I3 Clean slate** | After a hang-up, the next call behaves as the first call after start: the same devices, voice processing, no interruption or hold carried over | The cross-call state ledger (B2) compared with a fresh process |
 | **I4 No hostage devices** | A call that has ended holds no device past a bounded time (today 2 s, `kJoinStageWarnAfter`) | `MediaDeviceArbiter::Holders` |
-| **I5 Control never blocks** | Hang-up, redial, answer and the engine's calls from the UI thread return within their budgets whatever the hardware does (L016) | Call round-trip times in tests and lab nodes; the owner threads' watchdogs |
+| **I5 Control never blocks** | Hang-up, redial, answer and the engine's calls from the UI thread return within their budgets (**500 ms** in the matrix) whatever the hardware does (L016) | Call round-trip times in tests and lab nodes (the matrix: start, hang-up and the health read); the owner threads' watchdogs |
 
 The 2026-11-19 incident broke I1, I2, I3 and I4 at once.
 
@@ -192,7 +195,7 @@ What can outlive a call today (I3's ledger, `media/testing/CrossCallLedger`: eac
   number of calls let through. The script counts calls, held calls and open devices (I4's read-out); the mic's signal
   can be set (B1's tone). With or without a voice-processing unit.
 - Draft #9's `media_engine_redial_test.cpp` (the mic read wedged during an interruption; the redial refused the mic,
-  I4) moves onto it in ar2.
+  I4) is on it: `DeviceFaultRedialTest` in `device_fault_matrix_test.cpp` (G8).
 - The matrix in gtest: D6 × M3–M7 × the separate-devices and voice-pair paths, each checked against I3, I4, I5.
 
 ### B4 — Platform audio emulator
@@ -405,6 +408,42 @@ and, if the build uses CallKit, O2 (R6, R7).
 
 The plan does not wait for these runs; until a rule is Seen, its variants are what the code is tested against.
 
+## The matrix (ar2)
+
+`media/testing/CallMatrix` (`RunMatrixCase`) runs one case: a disruption at a moment, under an owner of the session,
+and reports each invariant held, red, or not measured. The tests list the cases: `ios_matrix_test` (D1–D5, D8 on the
+emulated iPhone, O1 and O2), `android_matrix_test` (D1, D3, D5, D8 on the emulated Android phone, O3) and
+`device_fault_matrix_test` (D6 on the fault backend, separate devices and the voice pair).
+
+- **One phone and a far end.** `AudioSession` is process-wide, so one process holds one phone: the phone is an engine
+  on the fault backend, moved by its emulated OS; the far end is plain Opus that sends its tone and hears what reaches
+  it (`PhoneCallRig`). Two engines would share one session and hide what one does to the other.
+- **The moments.** M2 connecting (the disruption right after the start), M3 in the call (once both hear), M4 during a
+  reopen (`RequestAudioDeviceReopen`, then the disruption), M5 during the hang-up (the disruption while the ended
+  call cleans up; the next call is checked), M6 between calls, M7 at the redial (the disruption before the next
+  start, ending after it). M1 ringing is the calls module's (`CallRingtone`, D8): its cases are that module's.
+- **Read-outs.** I1: both directions of the hearing check (B1) — the phone's from what its speaker played, the far
+  end's from what it decoded — within the budget from the disruption's end, then held for 1.5 s (past the check's
+  hold). I2: within its budget of the disruption's start, the OS holds the session (`AudioSession::IsInterrupted`) or
+  the engine's health says the mic is lost, unavailable or missing; ar3's reconciliation state joins this. I3: the
+  ledger (B2) after the hang-up equals a fresh process's. I4: no holder and nothing stuck in the arbiter within its
+  budget. I5: the start, the hang-up and the engine's health read (as a product's screen reads it) each return within
+  the control budget.
+- **Between calls.** The hearing check holds its last reading (`HearingMeter::kHoldMs`); after a hang-up the runner
+  waits until neither side hears, and each call's start resets both meters (a meter fed again keeps its last reading
+  until its first window ends), so the next call is measured from its own audio, not from the one before. A control case
+  (`Nothing`, no disruption) runs at every moment on each platform: a red there is the runner's.
+- **Known reds.** A red of a recorded finding is listed in its test's `kKnownReds` (a name pattern, the invariant,
+  the finding): it runs, is printed, and is not asserted; every other red fails the test. Each line goes when ar3
+  fixes its finding. Each case prints one `MATRIX <name> …` line with its measurements.
+- **Two sets.** The full product is 663 cases, about 40 CPU-minutes (each case is about 3.5 s of fixed waits: the
+  call heard, the honesty and quiet windows, the check's hold, the 1.5 s of hearing kept). CI runs a chosen set of 77
+  (`kCi` in each test, about 30 s on 12 cores): the control at every moment, each disruption once in the call, each
+  finding's red moments, the CallKit paths, a take across the hang-up and between calls, each device fault once per
+  path where it bites. The rest carries the ctest label `matrix-full` and runs by hand (`ctest -L matrix-full`); ar4's
+  seeded sequences (B6) take over the breadth. A first run of the whole product found every red at M2–M4 and M7, and
+  none of I3 or I4 beyond G8.
+
 ## Findings
 
 Found while looking into 2026-11-19 and in the 2026-12-01 inventory; recorded so the tests cover them.
@@ -416,6 +455,7 @@ Each is covered by a case of the matrix and fixed in ar3 (by reconciliation or b
 | Finding | Where | Covered by |
 |---------|-------|-----------|
 | An ended call's audio thread that never returns keeps the mic from every later call (the leases are released only after the joins, and the join has no limit). Prototype fix: `MediaDeviceArbiter::LetGo` at the slow-join warning — draft #9; open question: a second mic endpoint beside a wedged one on iOS | `MediaEngine.cpp` `FinishRetired`, `JoinThreadWatched` | B3, I4 |
+| A device read or write that never returns blocks the engine's health read, and with it the engine's lock: the lease holds its lock across the OS call, and `ReadHealth` asks the lease whether it has a device | `MediaDeviceArbiter.cpp` `AudioDeviceLease::Read` / `Write` / `HasDevice`; `AudioIo::ReadHealth` | B3, I5 (G9) |
 | `TryResume` under CallKit never calls `setActive:YES`; it trusts `g_system_active`, which a non-call interruption may leave stale either way (R7) | `AudioSession_Ios.mm` `TryResume`, `ActivateForVoip` | B4 (R7 variants), I1 (O2) |
 | Under O1, an interruption whose "ended" never comes (R2) or comes only as an app-active notice (R11) leaves the call silent: nothing tries again unless the flag's end handler runs | `AudioSession_Ios.mm` interruption and app-active observers | B4 (R2, R11 variants), I1 (O1) |
 | Every voice-processing open calls `ActivateForVoip`, bumping the session generation (a resume in flight then reads Stale) | `VoiceProcessingIo_Apple.cpp` `Open` | B4, B6 |
@@ -453,6 +493,22 @@ same way):
 - **G6** — a mic whose reopen failed (an open refused in the background, A9 "fails") is not tried again: its lease is
   held without a device, so the waiting path never runs, and nothing asks for a reopen at the return.
 - **G7** — a mode another app resets (A6) is not noticed: the call's mode comes back only with the next reopen.
+
+Reproduced on the fault backend (`media/tests/device_fault_matrix_test.cpp`):
+
+- **G8** — an ended call whose mic read never returns keeps the mic: the redial gets its speaker and no mic (draft
+  #9's case, `DeviceFaultRedialTest`). The stuck-thread finding above.
+- **G9** — a device read or write that never returns holds its lease's lock, and the engine's health read waits for
+  it (`AudioIo::ReadHealth` asks the lease `HasDevice`) while holding the engine's lock: every engine call behind that
+  lock waits too, inbound packets included, until the device returns. I5 (the health read past its budget) and I2
+  (nothing says the call cannot be heard) at M3 and M4, on both paths.
+
+Reproduced in the matrix (`media/tests/android_matrix_test.cpp`), beside G1–G9 at more moments:
+
+- **G10** — a call without the focus (refused or delayed at its start, or asked during a phone call) is not told when
+  a phone call takes the audio: nothing marks it interrupted (I2 at M3, M4). When the phone call began at the call's
+  start or before its redial, the call's mic is not reopened after it: a gain that follows no loss reopens nothing
+  (I1 at M2, M7). The coming-back finding's refused or delayed grant.
 
 Not reproduced: the R12 speaker finding on iOS — the call's speaker choice is also in its category
 (`DefaultToSpeaker`), so the route comes back to the speaker after a headset comes and goes.

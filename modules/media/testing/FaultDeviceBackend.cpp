@@ -488,6 +488,12 @@ HearingMeter::Reading FaultScript::Played() const {
   return reading;
 }
 
+void FaultScript::ResetPlayed() {
+  std::lock_guard lock(state_->heard_mu);
+  state_->heard = HearingMeter();
+  state_->heard_fed_ms = 0;
+}
+
 bool FaultScript::UnitsStopped(const UnitDirection direction) const {
   std::lock_guard lock(state_->mu);
   return state_->unit_stopped[static_cast<size_t>(direction)];

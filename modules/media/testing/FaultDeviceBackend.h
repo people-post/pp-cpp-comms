@@ -108,6 +108,9 @@ public:
   uint64_t NonZeroSamplesPlayed() const;
   /** The hearing check on what the speakers played (48 kHz): what the phone's user hears. */
   HearingMeter::Reading Played() const;
+  /** The hearing check on what is played starts again: nothing heard until a new window shows a tone (a call's start:
+   *  the meter's last reading is the call before's until its first window ends). */
+  void ResetPlayed();
 
   struct State;
 
