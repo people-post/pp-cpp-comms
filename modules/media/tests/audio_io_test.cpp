@@ -89,12 +89,14 @@ TEST(AudioIoTest, WithoutAMicTheCallGetsPacedSilenceAndTheSpeakerStillPlays) {
   EXPECT_FALSE(rig.Io().CaptureAvailable());
   EXPECT_FALSE(rig.Io().ReadHealth().capture_device_open);
 
-  // Not sent (the call has no send path yet): a frame's time, not a packet's.
+  // Not sent (the call has no send path yet): a frame's time, not a packet's. Compared with the sent rate on the same
+  // machine: sleeps round up to the timer's tick (15.6 ms on Windows: 20 ms sleeps make ~32 a second, not 50).
   rig.Client().SetSends(false);
   std::this_thread::sleep_for(100ms);
   const uint64_t unsent_from = rig.Client().Packets(CapturedAudio::Kind::NoDevice);
   std::this_thread::sleep_for(1s);
-  EXPECT_GE(rig.Client().Packets(CapturedAudio::Kind::NoDevice) - unsent_from, 40u);
+  const uint64_t unsent = rig.Client().Packets(CapturedAudio::Kind::NoDevice) - unsent_from;
+  EXPECT_GT(unsent, sent + sent / 4) << "a frame's pace: " << unsent << " a second, sent ones " << sent;
 }
 
 TEST(AudioIoTest, AStarvedMicIsReopenedAndComesBack) {
