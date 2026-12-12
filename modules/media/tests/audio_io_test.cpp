@@ -112,7 +112,8 @@ TEST(AudioIoTest, AStarvedMicIsReopenedAndComesBack) {
   EXPECT_TRUE(WaitUntil([&] { return script.Calls(FaultDevice::Mic, FaultOp::Open) > opens; }, 4s))
       << "the starved mic was reopened";
   script.Remove(starve);
-  EXPECT_TRUE(WaitUntil([&] { return rig.MicHeard(); }, 4s));
+  // The reopen is over before the devices are checked (the mic's meter still shows the hearing from before it).
+  EXPECT_TRUE(WaitUntil([&] { return !rig.Io().Reopening() && !rig.Io().ReadHealth().opening && rig.MicHeard(); }, 4s));
   EXPECT_TRUE(HoldsFor([&] { return rig.BothWork(); }));
   EXPECT_FALSE(rig.Io().ReadHealth().capture_lost);
 }
