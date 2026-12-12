@@ -440,7 +440,9 @@ void IosAudioSession::ActivateForVoip() {
   bool session_starts = false; // the first activation since the session was last released: a call's audio starts
   {
     std::unique_lock<std::mutex> lock(session_mu_);
-    gen = session_gen_.fetch_add(1) + 1;
+    // A new generation when the call's session starts; a reopen within the call (every voice-processing open activates
+    // again) keeps it, so an interruption or a resume still queued for this call is not taken for another session's.
+    gen = session_active_.load() ? session_gen_.load() : session_gen_.fetch_add(1) + 1;
     began_before_marked_.store(false);
     managed = system_managed_;
     if (system_managed_) {

@@ -380,9 +380,9 @@ Roe<void> AudioIo::EnsureLeases(const bool reopen, const bool retry_voice) {
   if (!reopen && spec_.capture && !mic) {
     WaitForMicHandover();
   }
-  TryAcquireVoiceDuplex(mic, speaker);
+  const bool just_opened = TryAcquireVoiceDuplex(mic, speaker);
   const auto ensure = [&](bool wanted, MediaDeviceKind kind, std::unique_ptr<AudioDeviceLease>& lease) {
-    if (!wanted || !capture_running_.load(std::memory_order_acquire)) {
+    if (!wanted || !capture_running_.load(std::memory_order_acquire) || just_opened) {
       return;
     }
     if (lease) {
@@ -533,29 +533,36 @@ bool AudioIo::WaitedDevicesGrantable() {
  * (Apple VPIO on macOS / iOS; other platforms say "unsupported"); otherwise — or once disabled for this call —
  * separate leases follow.
  */
-void AudioIo::TryAcquireVoiceDuplex(std::unique_ptr<AudioDeviceLease>& mic,
+bool AudioIo::TryAcquireVoiceDuplex(std::unique_ptr<AudioDeviceLease>& mic,
                                     std::unique_ptr<AudioDeviceLease>& speaker) {
   if (!spec_.capture || !spec_.playback || mic || speaker || SkipOpen() ||
       !capture_running_.load(std::memory_order_acquire)) {
-    return;
+    return false;
   }
   if (vpio_disabled_for_session_.load(std::memory_order_acquire)) {
     IoLog().info << "audio_io=sdl reason=vpio disabled for call (capture starved)";
-    return;
+    return false;
   }
   AudioLeaseRequest request;
   request.holder = holder_;
   request.format = AudioDeviceFormat{kSampleRate, kChannels};
   request.still_wanted = [this]() { return capture_running_.load(std::memory_order_acquire); };
+  // Without the unit, separate devices under the same holds: another session never takes the mic in between.
+  request.separate_if_no_voice_unit = true;
   auto pair = Devices().AcquireVoiceDuplex(request);
   if (!pair) {
     IoLog().info << "audio_io=sdl reason=" << pair.error().message;
-    return;
+    return false;
   }
-  IoLog().info << "audio_io=vpio (voice processing: echo cancellation on)";
-  voice_duplex_opened_ = true;
+  if (pair->separate_because.empty()) {
+    IoLog().info << "audio_io=vpio (voice processing: echo cancellation on)";
+    voice_duplex_opened_ = true;
+  } else {
+    IoLog().info << "audio_io=sdl reason=" << pair->separate_because;
+  }
   mic = std::move(pair->mic);
   speaker = std::move(pair->speaker);
+  return true;
 }
 
 void AudioIo::RunIo() {

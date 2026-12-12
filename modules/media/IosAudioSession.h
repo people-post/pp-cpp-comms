@@ -228,7 +228,8 @@ private:
   std::atomic<bool> voice_active_{false};
   /** The voice session is for playing a voice message (set by ActivateForVoicePlayback, cleared by ReleaseVoice). */
   std::atomic<bool> voice_playback_{false};
-  /** Bumped by every ActivateForVoip; a delayed Deactivate retry gives up once it changed. */
+  /** Bumped when a call's session starts (ActivateForVoip while not in use), by a voice activation and by
+   *  CancelPendingDeactivate; a delayed Deactivate retry, a queued interruption and a resume give up once it changed. */
   std::atomic<uint64_t> session_gen_{0};
   /**
    * An interruption began while the session was not (yet) marked in use: set by the observer, cleared by

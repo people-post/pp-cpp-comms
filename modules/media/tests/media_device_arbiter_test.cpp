@@ -438,6 +438,27 @@ TEST_F(MediaDeviceArbiterTest, UnsupportedVoiceDuplexHoldsNothing) {
   EXPECT_TRUE(arbiter_->Holders(MediaDeviceKind::Speaker).empty());
 }
 
+// The mic gap after a failed voice-pair attempt: asked to, the arbiter opens separate devices under the holds the
+// attempt took, so no other holder gets the mic between the attempt and the plain leases.
+TEST_F(MediaDeviceArbiterTest, WithoutAVoiceUnitSeparateDevicesOpenUnderTheSameHolds) {
+  AudioLeaseRequest request = Request(MediaDeviceKind::Mic, "call:1");
+  request.separate_if_no_voice_unit = true;
+  auto pair = arbiter_->AcquireVoiceDuplex(request);
+  ASSERT_TRUE(pair) << pair.error().message;
+  EXPECT_EQ(pair->separate_because, "unsupported");
+  EXPECT_FALSE(pair->mic->IsVoiceDuplex());
+  EXPECT_TRUE(pair->mic->HasDevice());
+  EXPECT_TRUE(pair->speaker->HasDevice());
+  EXPECT_TRUE(pair->mic->Reopen()) << "a plain half reopens on its own";
+  EXPECT_EQ(arbiter_->Holders(MediaDeviceKind::Mic), std::vector<std::string>{"call:1"});
+  EXPECT_EQ(arbiter_->Holders(MediaDeviceKind::Speaker), std::vector<std::string>{"call:1"});
+  EXPECT_FALSE(arbiter_->AcquireAudio(Request(MediaDeviceKind::Mic, "call:2"))) << "the mic stays exclusive";
+  pair->mic.reset();
+  pair->speaker.reset();
+  EXPECT_TRUE(arbiter_->Holders(MediaDeviceKind::Mic).empty());
+  EXPECT_TRUE(arbiter_->Holders(MediaDeviceKind::Speaker).empty());
+}
+
 TEST_F(MediaDeviceArbiterTest, VoiceDuplexIsRefusedWhileTheMicIsHeld) {
   backend_->duplex = true;
   auto mic = arbiter_->AcquireAudio(Request(MediaDeviceKind::Mic, "call:1"));

@@ -184,7 +184,8 @@ private:
   AudioResetResult ResetAndReacquire();
   void WaitForMicHandover();
   bool WaitedDevicesGrantable();
-  void TryAcquireVoiceDuplex(std::unique_ptr<AudioDeviceLease>& mic, std::unique_ptr<AudioDeviceLease>& speaker);
+  /** The voice pair, or separate devices under its holds when there is no unit; true when it took both leases. */
+  bool TryAcquireVoiceDuplex(std::unique_ptr<AudioDeviceLease>& mic, std::unique_ptr<AudioDeviceLease>& speaker);
   int PlayoutSlotsLocked(AudioDeviceLease& out);
 
   const Options options_;

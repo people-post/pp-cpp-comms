@@ -749,21 +749,28 @@ Roe<std::unique_ptr<AudioDeviceLease>> MediaDeviceArbiter::AcquireAudio(const Au
                       << held.error().message;
     return held.error();
   }
+  return OpenHeldAudio(request, request.kind, *held);
+}
+
+/** The `kind` hold `id` (already taken for `request.holder`) as a plain lease, its device opened on the lane. */
+Roe<std::unique_ptr<AudioDeviceLease>> MediaDeviceArbiter::OpenHeldAudio(const AudioLeaseRequest& request,
+                                                                         const MediaDeviceKind kind,
+                                                                         const uint64_t id) {
   auto state = std::make_shared<AudioDeviceLease::State>();
   state->core = core_;
-  state->kind = request.kind;
+  state->kind = kind;
   state->holder = request.holder;
   state->format = request.format;
   state->still_wanted = request.still_wanted;
-  state->id = *held;
+  state->id = id;
   auto core = core_;
   auto lease = std::unique_ptr<AudioDeviceLease>(new AudioDeviceLease(state));
-  const std::string what = OpenWhat(request.kind, request.holder);
-  const auto budget = core_->OpenBudget(request.kind);
-  if (!core_->audio.RunAndWait(what, budget, request.kind, MediaDeviceOp::Open,
+  const std::string what = OpenWhat(kind, request.holder);
+  const auto budget = core_->OpenBudget(kind);
+  if (!core_->audio.RunAndWait(what, budget, kind, MediaDeviceOp::Open,
                                [state, core]() { state->OpenOnDevice(*core->backend); })) {
     ArbiterLog().warning << what << " gave up after " << budget.count() << "ms";
-    return NotResponding(request.kind, what, budget); // `lease` releases: a late open closes on the lane
+    return NotResponding(kind, what, budget); // `lease` releases: a late open closes on the lane
   }
   return lease;
 }
@@ -826,16 +833,44 @@ Roe<MediaDeviceArbiter::VoiceDuplexLeases> MediaDeviceArbiter::AcquireVoiceDuple
                                               // A half-open pair closes here, on the lane.
                                             });
   VoiceDuplexLeases leases;
-  leases.mic = std::unique_ptr<AudioDeviceLease>(new AudioDeviceLease(std::move(mic)));
-  leases.speaker = std::unique_ptr<AudioDeviceLease>(new AudioDeviceLease(std::move(speaker)));
   if (!done) {
+    leases.mic = std::unique_ptr<AudioDeviceLease>(new AudioDeviceLease(std::move(mic)));
+    leases.speaker = std::unique_ptr<AudioDeviceLease>(new AudioDeviceLease(std::move(speaker)));
     ArbiterLog().warning << what << " gave up after " << core_->budgets.open_audio.count() << "ms";
     return NotResponding(MediaDeviceKind::Mic, what, core_->budgets.open_audio); // the leases release
   }
-  std::lock_guard lock(outcome->mu);
-  if (!outcome->opened) {
-    return Error(outcome->error.empty() ? std::string("voice duplex unavailable") : outcome->error);
+  std::string unavailable;
+  {
+    std::lock_guard lock(outcome->mu);
+    if (!outcome->opened) {
+      unavailable = outcome->error.empty() ? std::string("voice duplex unavailable") : outcome->error;
+    }
   }
+  if (unavailable.empty()) {
+    leases.mic = std::unique_ptr<AudioDeviceLease>(new AudioDeviceLease(std::move(mic)));
+    leases.speaker = std::unique_ptr<AudioDeviceLease>(new AudioDeviceLease(std::move(speaker)));
+    return leases;
+  }
+  if (!request.separate_if_no_voice_unit) {
+    core_->Unhold(*mic_held);
+    core_->Unhold(*speaker_held);
+    return Error(unavailable);
+  }
+  // Separate devices under the holds already taken: between the two attempts the mic is never free for another holder.
+  ArbiterLog().info << "voice duplex for " << request.holder << " unavailable (" << unavailable
+                    << "): separate mic and speaker under its holds";
+  auto mic_lease = OpenHeldAudio(request, MediaDeviceKind::Mic, *mic_held);
+  if (!mic_lease) {
+    core_->Unhold(*speaker_held);
+    return mic_lease.error();
+  }
+  auto speaker_lease = OpenHeldAudio(request, MediaDeviceKind::Speaker, *speaker_held);
+  if (!speaker_lease) {
+    return speaker_lease.error(); // the mic's lease releases
+  }
+  leases.mic = std::move(*mic_lease);
+  leases.speaker = std::move(*speaker_lease);
+  leases.separate_because = std::move(unavailable);
   return leases;
 }
 

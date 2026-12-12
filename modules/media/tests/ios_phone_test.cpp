@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <future>
 #include <string>
 #include <thread>
 #include <tuple>
@@ -405,6 +406,26 @@ TEST(IosPhoneTest, ARedialBeforeTheEndedCallsCleanupIsNotLeftOnHold) {
   EXPECT_FALSE(AudioSession::IsInterrupted()) << "the redial left on hold";
   EXPECT_TRUE(phone.Read().active) << "the ended call's cleanup took the redial's session";
   ASSERT_TRUE(rig.Stop());
+}
+
+// The voice-processing open's generation bump: each voice-processing open activates the session again; an interruption
+// whose "began" step is still queued must not be dropped as another session's by such a reopen within the call.
+TEST(IosPhoneTest, AReopenDoesNotDropAnInterruptionStillQueued) {
+  AudioSession::ClearInterruption();
+  FaultScript script;
+  EmulatedIosPhone phone(script);
+  IosAudioSession& session = phone.Session();
+  session.ActivateForVoip(); // the call
+  std::promise<void> release;
+  std::shared_future<void> released = release.get_future().share();
+  phone.PostResume([released] { released.wait(); }); // the resume queue is busy for a moment
+  session.OnInterruptionBegan(std::nullopt);         // its "began" step waits behind it
+  session.ActivateForVoip();                         // a voice-processing open, as the unit is built
+  release.set_value();
+  EXPECT_TRUE(phone.Settle());
+  EXPECT_TRUE(AudioSession::IsInterrupted()) << "the interruption was dropped as another session's";
+  session.Deactivate();
+  EXPECT_TRUE(phone.Settle());
 }
 
 } // namespace

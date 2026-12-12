@@ -47,7 +47,7 @@ run (Hongwei, 2026-12-12): the rules keep their evidence levels, and their varia
 | Draft #9: an ended call's stuck audio thread no longer keeps the mic (`MediaDeviceArbiter::LetGo` at the slow-join warning), with `media_engine_redial_test` and two arbiter tests | Draft; its test is in the matrix (`DeviceFaultRedialTest`, G8); ar3 fixes G8 per lease instead (`AudioLeaseHandle::LetGo`), so the draft can close |
 | The audio-path freeze from before the move | Lifted (Hongwei, 2026-12-12); the hash guard outside this repository is retired. ar1's bed and ar2's matrix guard the audio path; the OS ports, the SDL backend and `VoiceProcessingIo_Apple` are ar5's (PHASES) |
 | Device check list baseline (ar0) | Not run, by decision (Hongwei, 2026-12-12): the rules stay at their evidence levels and the code is tested against their variants |
-| The mic gap after a failed voice-pair attempt (DESIGN § Findings) | Recorded 2026-11-29; the test that showed it waits for the kept mic; the fix is ar3's |
+| The mic gap after a failed voice-pair attempt (DESIGN § Findings) | Fixed in ar3: without the unit the arbiter opens separate devices under the attempt's holds |
 | Set-once audio state (DESIGN § Findings, 2026-12-01) | The mode and the focus reconciled on Android (ar3); the route read-back is still to come |
 | Findings outside this repository (DESIGN § Findings, handed to their owners) | To hand over with the reshape's review |
 
@@ -64,8 +64,8 @@ digital-silence finding).
 
 Findings with no red in the matrix: G3 and G7 (`ios_phone_test` and `android_phone_test` show them; in the matrix a
 rewrite or a mode reset keeps the running call's audio for the window measured; both fixed in ar3), an "ended" that never comes under
-O1 (R2, R11: every variant recovered), the voice-processing open's generation bump (B6's sequences, ar4), the retired session's skipped
-`Deactivate` (I3 held everywhere; the flag it leaves is mended by the reconciliation, ar3), the mic gap after a failed voice-pair attempt (needs two sessions starting at once),
+O1 (R2, R11: every variant recovered), the voice-processing open's generation bump (fixed in ar3: a queued interruption was dropped), the retired session's skipped
+`Deactivate` (I3 held everywhere; the flag it leaves is mended by the reconciliation, ar3), the mic gap after a failed voice-pair attempt (needs two sessions starting at once; fixed in ar3),
 the R12 speaker override (a route is not heard: ar3's route read-back), the dropped speaker tap (fixed in ar3,
 `DeviceFaultRouteTest`), the ringtone during
 a call (the calls module's, M1).

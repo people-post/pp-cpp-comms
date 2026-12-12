@@ -340,6 +340,9 @@ struct AudioLeaseRequest {
   AudioDeviceFormat format;
   /** Polled during platform open retries; false abandons the open (lease granted without device). */
   std::function<bool()> still_wanted;
+  /** AcquireVoiceDuplex only: when the unit is not there or fails to open, open a plain mic and speaker under the
+   *  holds it already has (the mic is never free between the two attempts), instead of refusing. */
+  bool separate_if_no_voice_unit = false;
 };
 
 /**
@@ -385,11 +388,14 @@ public:
   struct VoiceDuplexLeases {
     std::unique_ptr<AudioDeviceLease> mic;
     std::unique_ptr<AudioDeviceLease> speaker;
+    /** Not empty: the unit was not there or failed to open (why), and these are plain leases (separate_if_no_voice_unit). */
+    std::string separate_because;
   };
   /**
    * Blocking like AcquireAudio: mic + speaker from one voice-processing unit (`request.kind` is
    * ignored). Refused by policy (mic held), or when the backend has no such unit / it failed to
-   * open (the error says why) — then take separate AcquireAudio leases.
+   * open (the error says why) — then take separate AcquireAudio leases, or ask for them here
+   * (`separate_if_no_voice_unit`: opened under the same holds, so no one else takes the mic between).
    */
   Roe<VoiceDuplexLeases> AcquireVoiceDuplex(const AudioLeaseRequest& request);
   /** Blocking like AcquireAudio. Refused by policy ("camera held by …") or when no camera opens. */
@@ -429,6 +435,9 @@ public:
   struct Core;
 
 private:
+  Roe<std::unique_ptr<AudioDeviceLease>> OpenHeldAudio(const AudioLeaseRequest& request, MediaDeviceKind kind,
+                                                       uint64_t id);
+
   std::shared_ptr<Core> core_;
 };
 

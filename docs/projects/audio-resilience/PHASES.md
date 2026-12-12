@@ -90,8 +90,8 @@ Behaviour-neutral. Each step lands with the existing tests and golden traces unc
   rewrite undone (G3)
 - [x] The dropped speaker tap: a route change a media restart would drop runs in the same call's next session
 - [x] The retired session's skipped `Deactivate`: right as it is; the flag it leaves is mended by the reconciliation
-- [ ] The fixes beside it, each red then green: the mic gap after a failed voice-pair attempt, the voice-processing
-  open's generation bump
+- [x] The mic gap after a failed voice-pair attempt: separate devices under the attempt's holds
+- [x] The voice-processing open's generation bump: the generation moves when a call's session starts only
 - [ ] The product-side list handed over (DESIGN § Findings, handed to their owners), with the engine's state each needs
 
 **Exit:** the matrix is green; a device report says what was wanted, observed and repaired.
