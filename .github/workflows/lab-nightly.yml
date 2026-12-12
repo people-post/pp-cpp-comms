@@ -92,12 +92,21 @@ jobs:
           BUILD_DIR=build LAB_OUT="${GITHUB_WORKSPACE}/lab-out" \
             tools/lab/run.sh build/tools/lab/pp-comms-lab-node "${old[@]}" --repeat "$REPEAT" $SCENARIOS
 
+      # One archive: the call-control inboxes left behind keep their file names, which an older tag's node writes with
+      # the account id's ':' — a character an artifact refuses file by file.
+      - name: Pack the lab's logs
+        if: always()
+        run: |
+          if [ -d lab-out ]; then
+            tar -czf lab-out.tar.gz lab-out
+          fi
+
       - name: Keep the lab's logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: lab-nightly
-          path: lab-out
+          path: lab-out.tar.gz
           retention-days: 14
 
       - name: Issues for failing scenarios
