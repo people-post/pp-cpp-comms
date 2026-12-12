@@ -1,67 +1,13 @@
-#include "media/AudioSession.h"
+#include "media/AudioSessionPlatform.h"
+
 #include "media/types/Names.h"
 
 namespace pp::media {
-namespace AudioSession {
 
-void ActivateForVoip() {}
-void Deactivate() {}
-
-void CancelPendingDeactivate() {}
-void SetSystemManaged(bool /*managed*/) {}
-void NotifySystemActivation(bool /*active*/) {}
-void NotifyHostCallAudioFocus(int /*focus_change*/) {}
-void NotifyHostResumed() {}
-
-void ActivateForVoicePlayback() {}
-void ActivateForVoiceRecording() {}
-void ReleaseVoice() {}
-
-bool SupportsSpeakerToggle() {
-  return false;
+// A machine with no phone audio session to manage (desktop): every entry point keeps AudioSessionPlatform's default.
+AudioSessionPlatform& NativeAudioSessionPlatform() {
+  static AudioSessionPlatform desktop;
+  return desktop;
 }
 
-bool IsSpeakerphoneOn() {
-  return false;
-}
-
-std::string RouteStateForLog() {
-  return {};
-}
-
-void SetSpeakerphoneOn(bool /*on*/) {}
-
-void ForgetSpeakerChoice() {}
-
-bool SpeakerToggleNeedsDeviceReopen() {
-  return false;
-}
-
-void NotifyVoiceProcessingStarted(double /*sample_rate*/, int /*channels*/, int /*bypass*/, int /*agc*/) {}
-bool MicNotOpenHintApplies() {
-  return false;
-}
-
-void NoteToneStreamClosed(const char* /*holder*/, int64_t /*since_stop_ms*/) {}
-
-int OpusEncoderComplexity() {
-  return 8;
-}
-
-int CaptureOpenAttemptCount() {
-  return 1;
-}
-
-int CaptureOpenRetryDelayMs(int /*attempt_index*/) {
-  return 0;
-}
-
-int CaptureReopenSettleDelayMs() {
-  return 0;
-}
-
-void ApplyCaptureAudioHints() {}
-void ClearCaptureAudioHints() {}
-
-} // namespace AudioSession
 } // namespace pp::media

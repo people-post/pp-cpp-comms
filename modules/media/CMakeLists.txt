@@ -22,10 +22,12 @@ if(NOT PP_HEADLESS)
       AudioResetHandoff.cpp
       AudioSessionHolds.cpp
       AudioSessionInterruptions.cpp
+      AudioSessionPlatform.cpp
       CameraModeChoice.h
       DecodeStallPolicy.h
       GuardedVideoCodec.cpp
       HearingMeter.cpp
+      IosAudioSession.cpp
       MediaDeviceArbiter.cpp
       MediaEngine.cpp
       MediaEngineAdapter.cpp
