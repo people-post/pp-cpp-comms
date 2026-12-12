@@ -18,9 +18,9 @@
 //      {"cmd":"watch"}                                         (start counting media afresh: frames, the longest gap)
 //      {"cmd":"network"}                                       (the device's network moved, as a monitor says)
 //      {"cmd":"state"}  {"cmd":"snapshot"}  {"cmd":"quit"}
-// --live: {"cmd":"live","session":S,"relay":M,"members":[{"id":A,"identity_key":H},...]}  (answered once seated)
+// --live: {"cmd":"live","session":S,"relay":M,"members":[{"id":A,"identity_key":H},...],"note":N}  (answered once seated)
 //      {"cmd":"member","id":A,"identity_key":H}  {"cmd":"send","text":T}  {"cmd":"signal","kind":K,"to":[A,...]}
-//      {"cmd":"forge"}  {"cmd":"replay"}  {"cmd":"state"}
+//      {"cmd":"admit","id":A}  {"cmd":"refuse","id":A,"reason":R}  {"cmd":"forge"}  {"cmd":"replay"}  {"cmd":"state"}
 // Out: {"event":"ready","ok":true,"peer_id":...,"account":...,"listen":[...]} (--live: and "identity_key"), then one
 // answer per command, named by its "event", with "ok".
 
@@ -473,7 +473,8 @@ private:
   /** The live mode: the relay client wired, and the product on it, signing with the device's key. */
   bool StartLive() {
     auto secret = identity_->GetDeviceMlDsaPrivateKey();
-    if (!secret) {
+    auto public_key = identity_->GetDeviceMlDsaPublicKey();
+    if (!secret || !public_key) {
       Fail("ready", "device key");
       return false;
     }
@@ -481,7 +482,7 @@ private:
     connectivity_->Wire();
     media_relay_->Wire();
     RegisterSeeds();
-    live_ = std::make_unique<LabLive>(*media_relay_, account_, std::move(*secret), Emit);
+    live_ = std::make_unique<LabLive>(*media_relay_, account_, std::move(*secret), std::move(*public_key), Emit);
     return true;
   }
 

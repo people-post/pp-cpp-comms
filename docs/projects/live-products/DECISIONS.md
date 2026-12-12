@@ -72,6 +72,11 @@ them (pp-cpp-mesh 13.5). Until the session subscribes announced streams and repa
 1, a product's members are the ones its link names, each with the identity key it signs with (DESIGN § Signals
 inside the session, *Who is heard*).
 
+**Amended 2026-12-12, as built (joining in band):** a newcomer sends its identity key and a signed join ask; each
+member's product admits or refuses it (`live_event::JoinAsked`, `LiveSession::AdmitJoiner` / `RefuseJoiner`), and a
+refusal is signed and sent to it. Asking goes both ways, so a newcomer hears the members it was not told of ask too
+(DESIGN § Joining in band).
+
 ## LP003 — Keys by epoch are live's
 
 **Date:** 2026-12-11  

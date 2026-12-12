@@ -2,7 +2,7 @@
 
 Ordering only; status lives in [CURRENT_STATE.md](CURRENT_STATE.md). One PR each. The gate for every step (LP005):
 the golden traces (`modules/calls/hub/tests/live_traces`) unchanged or each difference explained, the comms lab's
-C1–C10 green (from P2, C11–C13 too), and a mixed-version call with the released apps. Each PR checks the open PRs for version bumps
+C1–C10 green (from P2, C11–C13 too; from joining in band, C14), and a mixed-version call with the released apps. Each PR checks the open PRs for version bumps
 before taking one.
 
 ## P1 — The surface and the host (LP001)
@@ -44,6 +44,12 @@ routing). **Size:** M.
 - [x] A lab node without calls (`tools/lab`, `--live`): a `LiveHost`, a session on the relay seat its `live` command
       names, in-band signals, data on a channel. C11 (three nodes: data and signals, to all and to one), C12 (a forged
       signal, behind symmetric NATs), C13 (a replay).
+- [x] Joining in band (LP002 amended 2026-12-12; DESIGN § Joining in band), built 2026-12-12: the seat asks for the
+      session's publishers; an announced stream no admitted participant publishes is heard on channel 15 alone, from
+      sequence 1 (repaired); identity key then a signed join ask, both ways, once per batch of publisher events;
+      `live_event::JoinAsked`, `AdmitJoiner`, `RefuseJoiner` (signed, addressed, the id refused for the session),
+      `live_event::JoinRefused`. Codec pins for kinds 6–8; the simulator's relay announces publishers and passes
+      repairs as the mesh's does. C14 (a newcomer admitted by one, refused by another).
 
 **Pinned:** the new byte pins; calls' traces untouched (calls does not use it). **Risk:** low for calls. **Size:** M.
 

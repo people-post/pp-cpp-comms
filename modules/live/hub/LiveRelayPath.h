@@ -133,6 +133,8 @@ public:
   virtual void InstallCurrentKey() = 0;
   /** The product's error for a failure live names by code (its words). */
   virtual Error Failure(LiveErrorCode code) = 0;
+  /** The relay says `stream_id` joined or left the session (a seat whose quote asked for publishers); default: none. */
+  virtual void OnPublisher(uint32_t /*stream_id*/, bool /*joined*/) {}
 };
 
 /** What a relay path asks of the product that holds its session (who else is in it: the session's participants). */

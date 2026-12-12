@@ -28,8 +28,14 @@ struct Attached {
 struct TransportLost {
   uint64_t watch = 0;
 };
+/** The relay says a stream joined or left the session (its publishers, asked for by the seat's quote). */
+struct Publisher {
+  uint32_t stream_id = 0;
+  bool joined = false;
+};
 } // namespace live_seat_event
-using LiveRelaySeatEvent = std::variant<live_seat_event::Attached, live_seat_event::TransportLost>;
+using LiveRelaySeatEvent =
+    std::variant<live_seat_event::Attached, live_seat_event::TransportLost, live_seat_event::Publisher>;
 
 /**
  * A session's seat on a media relay (live-sessions S3, DESIGN § Components): the mechanism of taking it and keeping it
@@ -66,17 +72,25 @@ public:
                                                int64_t up_bps, int64_t down_bps, const std::string& relay_peer_id,
                                                const std::string& relay_multiaddr);
 
-  /** Attach through the relay client; `done` hears the answer when the owner hands it back (`OnAttached`). */
+  /**
+   * Attach through the relay client; `done` hears the answer when the owner hands it back (`OnAttached`). A request
+   * whose quote asks for the session's publishers has the relay's word on them reported (live_seat_event::Publisher)
+   * until the seat detaches.
+   */
   void Attach(const mesh::MediaRelayAttachRequest& request, mesh::MediaRelayAttachHooks hooks, AttachDone done);
   /** The relay's answer to an attach of this seat: its `done` runs (once); an unknown id is ignored. */
   void OnAttached(const live_seat_event::Attached& answer);
 
   /** The relay client starts reading its session's frames (into the attach's frame sink). */
   void StartReading();
-  /** Take `stream_id`'s audio and its `video_channel` from the relay. */
   /** Take `stream_id`'s audio, its video at `video_channel`, and its data channels `data_channels` (TC009). */
   void Subscribe(uint32_t stream_id, uint16_t video_channel, const std::vector<uint8_t>& data_channels = {});
-  /** Leave the relay session. */
+  /** Take only `stream_id`'s data channel `channel` (a joiner not admitted: live's signals alone), or stop taking it. */
+  void SubscribeData(uint32_t stream_id, uint8_t channel);
+  void UnsubscribeData(uint32_t stream_id, uint8_t channel);
+  /** Stop taking what Subscribe took. */
+  void Unsubscribe(uint32_t stream_id, uint16_t video_channel, const std::vector<uint8_t>& data_channels = {});
+  /** Leave the relay session (and its publishers' reports). */
   void Detach();
 
   // --- The loss watch ---------------------------------------------------------------------------

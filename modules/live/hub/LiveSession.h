@@ -265,6 +265,13 @@ public:
    * hears how the take went. Once per session; the session's outbox and data clock are set first.
    */
   void StartInBand(LiveInBandSpec spec, std::function<void(Roe<void>)> seated);
+  /**
+   * Joining in band (DESIGN § Joining in band): admit `who` after its `live_event::JoinAsked` (in the session with the
+   * key it asked with, its streams taken), or refuse it (told, signed; never heard again in the session). An error: no
+   * in-band signals, or no such joiner.
+   */
+  Roe<void> AdmitJoiner(const LiveParticipantId& who);
+  Roe<void> RefuseJoiner(const LiveParticipantId& who, const std::string& reason);
   /** The in-band signals (null: the session's product carries its signals itself). */
   LiveInBand* InBand() { return in_band_.get(); }
   /** A signal `from` sent, taken: the session acts on its own (a seat notice, a keyframe asked of it), the rest go up. */
@@ -327,7 +334,9 @@ struct LiveSessionWork {
     uint32_t stream_id = 0;
     std::vector<uint8_t> message;
   };
-  std::variant<LiveRelaySeatEvent, LiveRelayPathEvent, SignalMessage> what;
+  /** The in-band introduction a publisher's joining asked for (one for the events queued before it). */
+  struct Ask {};
+  std::variant<LiveRelaySeatEvent, LiveRelayPathEvent, SignalMessage, Ask> what;
 };
 
 } // namespace pp::live

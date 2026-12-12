@@ -1,6 +1,9 @@
 // Signals inside the session (live-products LP002): members of a product with no control lane start their sessions
 // on the seat their link names, sign every signal with their device key, and take a signal only from the member whose
-// admitted key verifies it, with a number above the last; a forgery, a replay and a second key are refused.
+// admitted key verifies it, with a number above the last; a forgery, a replay and a second key are refused. A newcomer
+// the link did not name joins by asking (DESIGN § Joining in band): its identity key and a signed JoinAsk, heard from
+// its first message once the relay announces its stream; each product admits or refuses it, and the members it was not
+// told of ask it in turn.
 
 #include "live/hub/LiveHost.h"
 #include "live/hub/LiveSession.h"
@@ -17,6 +20,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <map>
 #include <memory>
 #include <optional>
@@ -50,6 +54,10 @@ struct Member {
         session.OnDataWake();
       } else if (auto* signal = std::get_if<live_event::Signal>(&event)) {
         signals.push_back(*signal);
+      } else if (auto* asked_event = std::get_if<live_event::JoinAsked>(&event)) {
+        asked.emplace_back(asked_event->who, std::string(asked_event->note.begin(), asked_event->note.end()));
+      } else if (auto* refused = std::get_if<live_event::JoinRefused>(&event)) {
+        refused_by.emplace_back(refused->by, refused->reason);
       } else if (auto* data = std::get_if<live_event::DataMessage>(&event)) {
         data_got.push_back(std::string(data->message.message.begin(), data->message.message.end()));
       }
@@ -62,6 +70,7 @@ struct Member {
     LiveInBandSpec spec;
     spec.self = id;
     spec.signing_key = keys.secret_key;
+    spec.public_key = keys.public_key;
     spec.relay = LiveSeatNotice{kRelay, kRelayAddr, 0};
     spec.key = ByteVector(32, 0x44); // the link's session key
     spec.seat_ports = [device = &host.Device()]() { return device->Relay()->ports; };
@@ -80,6 +89,17 @@ struct Member {
   LiveSession session;
   std::vector<live_event::Signal> signals;
   std::vector<std::string> data_got;
+  /** Who asked to be admitted here, with its note; who refused this device, with the reason. */
+  std::vector<std::pair<std::string, std::string>> asked;
+  std::vector<std::pair<std::string, std::string>> refused_by;
+
+  bool Asked(const std::string& who) const {
+    return std::any_of(asked.begin(), asked.end(), [&who](const auto& a) { return a.first == who; });
+  }
+  size_t AskedCount(const std::string& who) const {
+    return static_cast<size_t>(
+        std::count_if(asked.begin(), asked.end(), [&who](const auto& a) { return a.first == who; }));
+  }
 };
 
 class LiveInBandTest : public ::testing::Test {
@@ -120,6 +140,35 @@ protected:
 
   Member& M(const std::string& name) { return *members_.at(name); }
 
+  /** A newcomer the link did not name (nobody admitted, no key known): seated on the link's relay, asking with `note`. */
+  Member& Join(const std::string& name, const std::string& note) {
+    net_.AddEndpoint(name, "peer" + name, "10.0.1." + std::to_string(++joiners_));
+    net_.Connect(name, "relay", SimLinkSpec{25, 0, 0});
+    auto member = std::make_unique<Member>(sim_, net_, relays_, name);
+    Member& m = *member;
+    members_[name] = std::move(member);
+    LiveInBandSpec spec = m.Spec(sim_);
+    spec.join_note.assign(note.begin(), note.end());
+    std::optional<Roe<void>> seated;
+    m.session.StartInBand(std::move(spec), [&seated](Roe<void> r) { seated = std::move(r); });
+    EXPECT_TRUE(sim_.AdvanceUntil([&] { return seated.has_value(); }, 20'000)) << sim_.Trace().Text();
+    EXPECT_TRUE(seated && *seated) << name;
+    return m;
+  }
+
+  /** `a` and `b` heard each other ask (each not admitted by the other), and both admit. */
+  void AdmitEachOther(Member& a, Member& b) {
+    ASSERT_TRUE(sim_.AdvanceUntil([&] { return a.Asked(b.id) && b.Asked(a.id); }, 10'000))
+        << a.id << " and " << b.id << "\n"
+        << sim_.Trace().Text();
+    ASSERT_TRUE(a.session.AdmitJoiner(b.id));
+    ASSERT_TRUE(b.session.AdmitJoiner(a.id));
+  }
+
+  static std::span<const uint8_t> Bytes(const std::string& text) {
+    return {reinterpret_cast<const uint8_t*>(text.data()), text.size()};
+  }
+
   /** A signed in-band message from `from`, as it would travel. */
   std::vector<uint8_t> Message(Member& from, const LiveInBandSignal& signal, const LiveSessionId& session = kSession) {
     auto message = SignLiveSignal(session, from.keys.secret_key, *EncodeLiveSignalUnsigned(signal));
@@ -130,8 +179,9 @@ protected:
   LiveSim sim_{37};
   SimNet net_{sim_};
   SimRelays relays_;
-  SimRelay relay_{net_, SimRelaySpec{"relay", 4}};
+  SimRelay relay_{net_, SimRelaySpec{"relay", 6}};
   std::map<std::string, std::unique_ptr<Member>> members_;
+  int joiners_ = 0;
 };
 
 TEST_F(LiveInBandTest, ASignalSignedByItsSenderReachesEveryMemberWithItsName) {
@@ -195,6 +245,171 @@ TEST_F(LiveInBandTest, TheSignalChannelIsNotTheProducts) {
       2, 1'000, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(hello.data()), hello.size())));
   ASSERT_TRUE(sim_.AdvanceUntil([&] { return !M("B").data_got.empty(); }, 5'000)) << sim_.Trace().Text();
   EXPECT_EQ(M("B").data_got.front(), hello) << "the product's own channels work beside the signals";
+}
+
+// --- Joining in band -------------------------------------------------------------------------------------------------
+
+TEST_F(LiveInBandTest, ANewcomerAsksEveryMemberAndOnceAdmittedIsInTheSession) {
+  Member& j = Join("J", "seat 4, please");
+  // Each member hears it ask once, with its note; it hears each member ask in turn (it was told of none).
+  for (const char* name : {"A", "B", "C"}) {
+    ASSERT_TRUE(sim_.AdvanceUntil([&] { return M(name).Asked("J"); }, 10'000)) << name << "\n" << sim_.Trace().Text();
+    EXPECT_EQ(M(name).asked.front().second, "seat 4, please");
+    ASSERT_TRUE(sim_.AdvanceUntil([&] { return j.Asked(name); }, 10'000)) << name << "\n" << sim_.Trace().Text();
+  }
+  EXPECT_GT(relay_.RepairsPassed(), 0u) << "its key went before the members subscribed its stream: repaired from seq 1";
+  // Not in yet: its data is not taken.
+  ASSERT_TRUE(j.session.SendData(2, 1'000, Bytes("too early")));
+  sim_.Advance(1'000);
+  for (const char* name : {"A", "B", "C"}) {
+    EXPECT_TRUE(M(name).data_got.empty()) << name << " took a joiner's data before admitting it";
+    EXPECT_EQ(M(name).session.InBand()->Joiners(), 1u) << name;
+    EXPECT_EQ(M(name).AskedCount("J"), 1u) << name << ": the product hears an ask once";
+  }
+  for (const char* name : {"A", "B", "C"}) {
+    ASSERT_TRUE(M(name).session.AdmitJoiner("J")) << name;
+    ASSERT_TRUE(j.session.AdmitJoiner(name)) << name;
+    EXPECT_EQ(M(name).session.InBand()->Joiners(), 0u) << name;
+  }
+  EXPECT_FALSE(M("A").session.AdmitJoiner("J")) << "admitted already: no ask held";
+  sim_.Advance(500);
+  // In: its data and signals reach the members, and theirs reach it.
+  ASSERT_TRUE(j.session.SendData(2, 1'000, Bytes("hello from J")));
+  ASSERT_TRUE(M("A").session.SendData(2, 1'000, Bytes("welcome")));
+  ASSERT_TRUE(sim_.AdvanceUntil(
+      [&] {
+        return std::count(M("B").data_got.begin(), M("B").data_got.end(), "hello from J") == 1 &&
+               std::count(j.data_got.begin(), j.data_got.end(), "welcome") == 1;
+      },
+      5'000))
+      << sim_.Trace().Text();
+  j.session.InBand()->Send(kSession, {"C"}, LiveCaps{true, MobilityClass::Stationary});
+  ASSERT_TRUE(sim_.AdvanceUntil([&] { return !M("C").signals.empty(); }, 5'000)) << sim_.Trace().Text();
+  EXPECT_EQ(M("C").signals.back().from, "J");
+}
+
+TEST_F(LiveInBandTest, ARefusedNewcomerIsToldSignedAndNotHeardAgain) {
+  Member& j = Join("J", "let me in");
+  ASSERT_TRUE(sim_.AdvanceUntil([&] { return M("A").Asked("J") && j.Asked("A"); }, 10'000)) << sim_.Trace().Text();
+  ASSERT_TRUE(M("A").session.RefuseJoiner("J", "the table is full"));
+  ASSERT_TRUE(sim_.AdvanceUntil([&] { return !j.refused_by.empty(); }, 5'000)) << sim_.Trace().Text();
+  EXPECT_EQ(j.refused_by.front(), std::make_pair(std::string("A"), std::string("the table is full")));
+  EXPECT_FALSE(M("A").session.RefuseJoiner("J", "again")) << "no longer held";
+  EXPECT_FALSE(M("A").session.AdmitJoiner("J"));
+  // It asks again (another publisher joins): A does not hear it, the others still do once.
+  const uint64_t refused = M("A").session.InBand()->Refused();
+  Join("K", "");
+  ASSERT_TRUE(sim_.AdvanceUntil([&] { return M("A").Asked("K") && M("B").Asked("K"); }, 10'000)) << sim_.Trace().Text();
+  sim_.Advance(1'000);
+  EXPECT_EQ(M("A").AskedCount("J"), 1u);
+  EXPECT_EQ(M("B").AskedCount("J"), 1u);
+  EXPECT_EQ(M("A").session.InBand()->Joiners(), 1u) << "K alone";
+  EXPECT_GT(M("A").session.InBand()->Refused(), refused) << "J's key again, from an id refused here";
+}
+
+TEST_F(LiveInBandTest, OneWhoJoinsLaterHearsAnEarlierNewcomerAsk) {
+  Member& j = Join("J", "first");
+  ASSERT_TRUE(sim_.AdvanceUntil([&] { return M("A").Asked("J"); }, 10'000)) << sim_.Trace().Text();
+  Member& k = Join("K", "second");
+  // K was not there when J asked: J asks again as K's stream joins, and the members ask K too.
+  for (const char* name : {"J", "A", "B", "C"}) {
+    ASSERT_TRUE(sim_.AdvanceUntil([&] { return k.Asked(name); }, 10'000)) << name << "\n" << sim_.Trace().Text();
+  }
+  ASSERT_TRUE(sim_.AdvanceUntil([&] { return j.Asked("K"); }, 10'000)) << sim_.Trace().Text();
+  EXPECT_EQ(std::find_if(k.asked.begin(), k.asked.end(), [](const auto& a) { return a.first == "J"; })->second,
+            "first");
+  AdmitEachOther(j, k);
+  ASSERT_TRUE(k.session.SendData(2, 1'000, Bytes("from K")));
+  ASSERT_TRUE(sim_.AdvanceUntil([&] { return std::count(j.data_got.begin(), j.data_got.end(), "from K") == 1; }, 5'000))
+      << sim_.Trace().Text();
+}
+
+TEST_F(LiveInBandTest, AnIdentityKeyIsHeldOnlyOnItsOwnStreamAndOnlyOnce) {
+  Member& a = M("A");
+  const auto j_keys = pp::crypto::MlDsa::GenerateKeyPair();
+  const auto other = pp::crypto::MlDsa::GenerateKeyPair();
+  ASSERT_TRUE(j_keys && other);
+  const uint32_t j_stream = a.session.StreamIdOf("J");
+  const uint32_t x_stream = a.session.StreamIdOf("X");
+  // Neither stream announced: nothing is held.
+  const uint64_t refused = a.session.InBand()->Refused();
+  a.session.InBand()->OnMessage(j_stream, *EncodeLiveIdentityKey(LiveIdentityKey{"J", j_keys->public_key}));
+  EXPECT_EQ(a.session.InBand()->Joiners(), 0u) << "a stream the relay did not announce";
+  a.session.InBand()->OnPublisher(j_stream, true);
+  a.session.InBand()->OnPublisher(x_stream, true);
+  // J's key on X's stream; then on J's own; then another key for J.
+  a.session.InBand()->OnMessage(x_stream, *EncodeLiveIdentityKey(LiveIdentityKey{"J", j_keys->public_key}));
+  EXPECT_EQ(a.session.InBand()->Joiners(), 0u) << "a stream not computed from the id";
+  a.session.InBand()->OnMessage(j_stream, *EncodeLiveIdentityKey(LiveIdentityKey{"J", j_keys->public_key}));
+  EXPECT_EQ(a.session.InBand()->Joiners(), 1u);
+  a.session.InBand()->OnMessage(j_stream, *EncodeLiveIdentityKey(LiveIdentityKey{"J", other->public_key}));
+  a.session.InBand()->OnMessage(j_stream, *EncodeLiveIdentityKey(LiveIdentityKey{"J", j_keys->public_key}));
+  EXPECT_EQ(a.session.InBand()->Joiners(), 1u);
+  // An admitted member's key, another than the one it was admitted with.
+  a.session.InBand()->OnMessage(a.session.StreamIdOf("B"),
+                                *EncodeLiveIdentityKey(LiveIdentityKey{"B", other->public_key}));
+  EXPECT_EQ(a.session.InBand()->Refused(), refused + 4)
+      << "unannounced, wrong stream, a second key for a held joiner, a second key for a member";
+  // Its ask signed with another key: not bound.
+  LiveInBandSignal ask{4'000'000'000u, "", LiveJoinAsk{ByteVector{'h', 'i'}}};
+  a.session.InBand()->OnMessage(j_stream, *SignLiveSignal(kSession, other->secret_key, *EncodeLiveSignalUnsigned(ask)));
+  sim_.Advance(200);
+  EXPECT_FALSE(a.Asked("J"));
+  // Its own: asked, once; anything else from it before admission is not read.
+  a.session.InBand()->OnMessage(j_stream,
+                                *SignLiveSignal(kSession, j_keys->secret_key, *EncodeLiveSignalUnsigned(ask)));
+  a.session.InBand()->OnMessage(
+      j_stream, *SignLiveSignal(kSession, j_keys->secret_key,
+                                *EncodeLiveSignalUnsigned(LiveInBandSignal{4'000'000'001u, "", LiveCaps{}})));
+  sim_.Advance(200);
+  EXPECT_EQ(a.AskedCount("J"), 1u);
+  EXPECT_TRUE(a.signals.empty()) << "a caps from one not admitted";
+}
+
+TEST_F(LiveInBandTest, AnAskBeforeItsKeyIsReadOnceTheKeyComes) {
+  Member& a = M("A");
+  const auto j_keys = pp::crypto::MlDsa::GenerateKeyPair();
+  ASSERT_TRUE(j_keys);
+  const uint32_t j_stream = a.session.StreamIdOf("J");
+  a.session.InBand()->OnPublisher(j_stream, true);
+  LiveInBandSignal ask{4'000'000'000u, "", LiveJoinAsk{ByteVector{'o', 'k'}}};
+  a.session.InBand()->OnMessage(j_stream,
+                                *SignLiveSignal(kSession, j_keys->secret_key, *EncodeLiveSignalUnsigned(ask)));
+  sim_.Advance(200);
+  EXPECT_FALSE(a.Asked("J")) << "no key to check it with yet";
+  a.session.InBand()->OnMessage(j_stream, *EncodeLiveIdentityKey(LiveIdentityKey{"J", j_keys->public_key}));
+  sim_.Advance(200);
+  ASSERT_EQ(a.AskedCount("J"), 1u);
+  EXPECT_EQ(a.asked.front().second, "ok");
+  // Its stream leaving forgets it.
+  a.session.InBand()->OnPublisher(j_stream, false);
+  EXPECT_EQ(a.session.InBand()->Joiners(), 0u);
+  EXPECT_FALSE(a.session.AdmitJoiner("J"));
+}
+
+TEST_F(LiveInBandTest, MembersTheLinkNamedDoNotAskEachOther) {
+  sim_.Advance(3'000);
+  for (const char* name : {"A", "B", "C"}) {
+    EXPECT_TRUE(M(name).asked.empty()) << name << ": an admitted member's ask is nothing new";
+    EXPECT_EQ(M(name).session.InBand()->Joiners(), 0u) << name;
+  }
+}
+
+TEST_F(LiveInBandTest, AnInBandSessionNeedsItsIdentityKeyAndABoundedNote) {
+  Member& a = M("A");
+  LiveSession other("game:table-3", a.host.SessionEngine(), a.policy);
+  LiveInBandSpec spec = a.Spec(sim_);
+  spec.public_key.clear();
+  std::optional<Roe<void>> seated;
+  other.StartInBand(spec, [&seated](Roe<void> r) { seated = std::move(r); });
+  ASSERT_TRUE(seated.has_value());
+  EXPECT_FALSE(*seated);
+  spec = a.Spec(sim_);
+  spec.join_note.assign(kLiveJoinNoteMax + 1, 'n');
+  seated.reset();
+  other.StartInBand(spec, [&seated](Roe<void> r) { seated = std::move(r); });
+  ASSERT_TRUE(seated.has_value());
+  EXPECT_FALSE(*seated);
 }
 
 } // namespace

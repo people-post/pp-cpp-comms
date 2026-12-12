@@ -77,6 +77,8 @@ public:
   std::optional<int64_t> NextDueMs() const;
   /** How long until Tick has something to do (its clock's; with none, from `now_ms`). */
   std::optional<int64_t> NextDueInMs(int64_t now_ms = 0) const;
+  /** `stream_id`'s `channel` is read from its first message on (LiveDataReceiver::FromFirst). */
+  void FromFirst(uint32_t stream_id, uint8_t channel) { receiver_.FromFirst(stream_id, channel); }
   /** `stream_id`'s sender left. */
   void Forget(uint32_t stream_id);
   size_t Missing() const { return receiver_.Missing(); }

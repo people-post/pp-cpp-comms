@@ -28,6 +28,12 @@ void LiveRelaySeat::Attach(const mesh::MediaRelayAttachRequest& request, mesh::M
                            AttachDone done) {
   const uint64_t id = ++next_attach_;
   attaches_.emplace(id, std::move(done));
+  if (mesh::IMediaRelayClient* relay = Relay(); relay && request.quote.publishers) {
+    // Before the attach: the relay sends the whole set right after its reply. Edge: on the mesh's I/O, it only reports.
+    relay->SetPublisherHandler([outbox = outbox_](const uint32_t stream_id, const bool joined) {
+      outbox.Emit(LiveRelaySeatEvent{live_seat_event::Publisher{stream_id, joined}});
+    });
+  }
   // Edge: the relay answers on its I/O thread — it only reports.
   mesh::AttachToMediaRelayAsync(ports_(), request, std::move(hooks),
                                 [outbox = outbox_, id](mesh::MediaRelayRoe<mesh::MediaRelayAttached> attached) {
@@ -68,7 +74,34 @@ void LiveRelaySeat::Subscribe(const uint32_t stream_id, const uint16_t video_cha
 }
 
 void LiveRelaySeat::Detach() {
-  Relay()->Detach();
+  mesh::IMediaRelayClient* relay = Relay();
+  relay->SetPublisherHandler({});
+  relay->Detach();
+}
+
+void LiveRelaySeat::Unsubscribe(const uint32_t stream_id, const uint16_t video_channel,
+                                const std::vector<uint8_t>& data_channels) {
+  mesh::IMediaRelayClient* relay = Relay();
+  if (!relay) {
+    return;
+  }
+  (void)relay->Unsubscribe(stream_id, mesh::kMediaChannelAudio);
+  (void)relay->Unsubscribe(stream_id, video_channel);
+  for (const uint8_t channel : data_channels) {
+    (void)relay->Unsubscribe(stream_id, mesh::DataChannel(channel));
+  }
+}
+
+void LiveRelaySeat::SubscribeData(const uint32_t stream_id, const uint8_t channel) {
+  if (mesh::IMediaRelayClient* relay = Relay()) {
+    (void)relay->Subscribe(stream_id, mesh::DataChannel(channel));
+  }
+}
+
+void LiveRelaySeat::UnsubscribeData(const uint32_t stream_id, const uint8_t channel) {
+  if (mesh::IMediaRelayClient* relay = Relay()) {
+    (void)relay->Unsubscribe(stream_id, mesh::DataChannel(channel));
+  }
 }
 
 void LiveRelaySeat::WatchLoss() {

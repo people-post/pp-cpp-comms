@@ -81,9 +81,11 @@ key its link names, and the device's relay ports.
 
 - **Codec** (`LiveSignalCodec`). One message per signal: `[kind u8][number u32][to: u8 length, participant id, empty
   for everyone][body: u16 length, the signal's fields][signature]`, little-endian, versioned by kind, pinned as LS's
-  byte pins are. Kinds in band: seat notice 1, seat trouble 2, refusal 3, keyframe wanted 4, caps 5. The data track
-  seals each message with the session's key (TC009). The message's lifetime is the signal's: 3 s for a seat notice
-  or a keyframe wanted, 15 s for the others (and a key copy, P3).
+  byte pins are. Kinds in band: seat notice 1, seat trouble 2, refusal 3, keyframe wanted 4, caps 5, and joining's
+  join ask 6 (`[u16 length][note]`, at most 256 bytes) and join refused 7 (its reason cut to 64 bytes); the identity
+  key 8 is the one unsigned message, `[8][u8 length, id][u16 length, the 1952-byte ML-DSA-65 public key]`
+  (§ Joining in band). The data track seals each message with the session's key (TC009). The message's lifetime is
+  the signal's: 3 s for a seat notice or a keyframe wanted, 15 s for the others (and a key copy, P3).
 - **Addressed signals.** The data track has no addressee, so a signal for one participant goes to everyone and names
   them; the others read it and leave it. A key copy is sealed for its participant alone (§ Keys).
 - **Who sent it.** The session's key seals for every member, so any member (a leaver too, until the rotation lands)
@@ -122,11 +124,36 @@ key its link names, and the device's relay ports.
   its role and rates, its publisher stream). Moving to a pair (`MayMigrate(RelayToPair)`, punching through the seat's
   signals) is open question 2.
 - **Who is heard.** The relay forwards only the streams a seat subscribes, and a subscriber starts a stream where it
-  first hears it. P2's members are the ones the link names, with their identity keys, subscribed from the seat's first
-  sync. A newcomer the link did not name is not heard: joining in band comes with the relay's publisher
-  announcements (pp-cpp-mesh 13.5, Hongwei 2026-12-11: the relay announces). The session then subscribes each
-  announced stream and repairs its signal channel from sequence 1, so a newcomer's first signal (its identity key)
-  is read whole.
+  first hears it. The members the link names, with their identity keys, are subscribed from the seat's first sync;
+  one it did not name is heard once the relay announces its stream (§ Joining in band).
+
+### Joining in band
+
+Built 2026-12-12 on the relay's publisher announcements (pp-cpp-mesh 13.5, Hongwei 2026-12-11: the relay announces).
+
+- **Heard from its first.** The seat asks the relay for the session's publishers (`MediaRelayQuoteRequest::publishers`);
+  the relay tells it the whole set after the attach and each publisher that joins or leaves. A stream no admitted
+  participant publishes is subscribed for channel 15 alone (the frame channel takes nothing else from it), from
+  sequence 1 (`LiveDataReceiver::FromFirst`): its first messages went before anyone subscribed it, and the publisher's
+  data track repairs them. A sender heard late has only its last 256 asked for; what came before is history, not a
+  loss.
+- **Asking.** Once seated, and when a publisher joins, a device sends its identity key (unsigned: id and public key)
+  and then a join ask signed with it, carrying its product's note (`LiveInBandSpec::join_note`). The publisher events
+  queued together (a reattach announces the whole set) cost one introduction. Asking goes both ways: a newcomer asks
+  the members, and each member asks the newcomer, who was told of none of them. A member already admitted with its
+  key sends nothing new to those who know it: its ask is read and left.
+- **Holding a key.** An identity key is held only on the stream computed from the id it names (`StreamIdOf`), for an
+  id neither admitted nor refused here, from a stream the relay announced; a second, different key for a held or
+  admitted id is refused, as is a 65th held joiner. Its join ask, verified with that key, binds it and goes up once as
+  `live_event::JoinAsked{who, note}`. A signed message that came before its key (repairs come out of order) waits,
+  at most four a stream, and is read once the key comes. Nothing else from one not admitted is read: it has no seat in
+  the session and none of its data is taken.
+- **The product decides.** `LiveSession::AdmitJoiner(who)` admits it with the key it asked with and subscribes its
+  streams whole; `RefuseJoiner(who, reason)` stops hearing it, sends it a signed refusal addressed to it, and refuses
+  its id for the rest of the session. The one refused reads that refusal with the key its refuser introduced itself
+  with (`live_event::JoinRefused{by, reason}`). Who may join, and whether a newcomer admits the members it hears ask,
+  stay the product's: the link is the capability (*Identity is trust on first use*).
+- **Leaving.** A publisher the relay says left is forgotten here if it was held, not yet decided.
 
 ## Keys by epoch (P3)
 
@@ -215,7 +242,8 @@ compatibility item. Calls never uses it.
 The comms lab ([CL001–CL004](../comms-lab/DECISIONS.md)) gains a lab node that builds a `LiveHost` and a session
 with `LiveInBand` and no calls (`pp-comms-lab-node --live`, built with P2). P2's scenarios: three nodes take one
 session's seat by its relay and key and exchange data and signals (C11), one forges a signal (C12), one replays one
-(C13). P3 and P4 add: one leaves (the key rotates when policy says so), and the relay's owner leaves (the next takes
+(C13); joining in band adds a newcomer the link did not name, admitted by one and refused by another (C14). P3 and
+P4 add: one leaves (the key rotates when policy says so), and the relay's owner leaves (the next takes
 over). It is the gate for P2–P4 on real sockets, beside calls' C1–C10.
 
 ## Status lines that change on acceptance

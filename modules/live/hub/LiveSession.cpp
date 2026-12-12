@@ -331,6 +331,11 @@ void LiveSession::StartInBand(LiveInBandSpec spec, std::function<void(Roe<void>)
     seated(Error("an in-band session needs its device, its signing key, its key, its seat's ports and a clock"));
     return;
   }
+  if (spec.public_key.size() != kLiveIdentityKeyBytes || spec.join_note.size() > kLiveJoinNoteMax) {
+    seated(Error("an in-band session needs its ML-DSA-65 public key, and a join note of at most " +
+                 std::to_string(kLiveJoinNoteMax) + " bytes"));
+    return;
+  }
   in_band_ = std::make_unique<LiveInBand>(*this, std::move(spec));
   const LiveInBandSpec& s = in_band_->Spec();
   SetSelf(s.self);
@@ -368,6 +373,22 @@ void LiveSession::StartInBand(LiveInBandSpec spec, std::function<void(Roe<void>)
   TakeSeat(std::move(at), std::move(seated));
 }
 
+Roe<void> LiveSession::AdmitJoiner(const LiveParticipantId& who) {
+  PP_ASSERT_ON_OWNER(kMediaSessionsOwner);
+  if (!in_band_) {
+    return Error("session " + session_id_ + " does not signal in band: no joiner to admit");
+  }
+  return in_band_->AdmitJoiner(who);
+}
+
+Roe<void> LiveSession::RefuseJoiner(const LiveParticipantId& who, const std::string& reason) {
+  PP_ASSERT_ON_OWNER(kMediaSessionsOwner);
+  if (!in_band_) {
+    return Error("session " + session_id_ + " does not signal in band: no joiner to refuse");
+  }
+  return in_band_->RefuseJoiner(who, reason);
+}
+
 void LiveSession::OnSignal(const LiveParticipantId& from, const LiveSignal& signal) {
   PP_ASSERT_ON_OWNER(kMediaSessionsOwner);
   if (std::holds_alternative<LiveSeatNotice>(signal)) {
@@ -399,6 +420,10 @@ void LiveSession::Run(LiveSessionWork& work) {
         } else if constexpr (std::is_same_v<W, LiveSessionWork::SignalMessage>) {
           if (in_band_) {
             in_band_->OnMessage(w.stream_id, w.message);
+          }
+        } else if constexpr (std::is_same_v<W, LiveSessionWork::Ask>) {
+          if (in_band_) {
+            in_band_->RunAsk();
           }
         } else {
           static_assert(!sizeof(W), "run every kind of the session's work");
