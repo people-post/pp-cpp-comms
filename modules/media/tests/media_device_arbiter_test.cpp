@@ -438,6 +438,27 @@ TEST_F(MediaDeviceArbiterTest, UnsupportedVoiceDuplexHoldsNothing) {
   EXPECT_TRUE(arbiter_->Holders(MediaDeviceKind::Speaker).empty());
 }
 
+// The mic gap after a failed voice-pair attempt: asked to, the arbiter opens separate devices under the holds the
+// attempt took, so no other holder gets the mic between the attempt and the plain leases.
+TEST_F(MediaDeviceArbiterTest, WithoutAVoiceUnitSeparateDevicesOpenUnderTheSameHolds) {
+  AudioLeaseRequest request = Request(MediaDeviceKind::Mic, "call:1");
+  request.separate_if_no_voice_unit = true;
+  auto pair = arbiter_->AcquireVoiceDuplex(request);
+  ASSERT_TRUE(pair) << pair.error().message;
+  EXPECT_EQ(pair->separate_because, "unsupported");
+  EXPECT_FALSE(pair->mic->IsVoiceDuplex());
+  EXPECT_TRUE(pair->mic->HasDevice());
+  EXPECT_TRUE(pair->speaker->HasDevice());
+  EXPECT_TRUE(pair->mic->Reopen()) << "a plain half reopens on its own";
+  EXPECT_EQ(arbiter_->Holders(MediaDeviceKind::Mic), std::vector<std::string>{"call:1"});
+  EXPECT_EQ(arbiter_->Holders(MediaDeviceKind::Speaker), std::vector<std::string>{"call:1"});
+  EXPECT_FALSE(arbiter_->AcquireAudio(Request(MediaDeviceKind::Mic, "call:2"))) << "the mic stays exclusive";
+  pair->mic.reset();
+  pair->speaker.reset();
+  EXPECT_TRUE(arbiter_->Holders(MediaDeviceKind::Mic).empty());
+  EXPECT_TRUE(arbiter_->Holders(MediaDeviceKind::Speaker).empty());
+}
+
 TEST_F(MediaDeviceArbiterTest, VoiceDuplexIsRefusedWhileTheMicIsHeld) {
   backend_->duplex = true;
   auto mic = arbiter_->AcquireAudio(Request(MediaDeviceKind::Mic, "call:1"));
@@ -446,6 +467,54 @@ TEST_F(MediaDeviceArbiterTest, VoiceDuplexIsRefusedWhileTheMicIsHeld) {
   ASSERT_FALSE(pair);
   EXPECT_EQ(pair.error().message, "mic held by call:1");
   EXPECT_TRUE(arbiter_->Holders(MediaDeviceKind::Speaker).empty()) << "no speaker hold left behind";
+}
+
+// --- let go: a stopping session whose thread is stuck in a device (G8) -----------------------------
+
+// The mic goes to the next holder at once; nothing reopens the let-go lease; its endpoint closes only when the lease
+// goes (a reader may still be inside it), and that late release takes nothing from the new holder.
+TEST_F(MediaDeviceArbiterTest, ALetGoLeaseFreesItsMicForTheNextHolder) {
+  auto stuck = arbiter_->AcquireAudio(Request(MediaDeviceKind::Mic, "ended-call"));
+  ASSERT_TRUE(stuck);
+  const AudioLeaseHandle handle = (*stuck)->Handle();
+  EXPECT_TRUE(handle.HasDevice());
+
+  handle.LetGo();
+  handle.LetGo(); // once
+  EXPECT_TRUE(arbiter_->Holders(MediaDeviceKind::Mic).empty());
+  EXPECT_TRUE((*stuck)->HasDevice()) << "letting go touches no endpoint";
+  ASSERT_TRUE((*stuck)->Reopen());
+
+  auto redial = arbiter_->AcquireAudio(Request(MediaDeviceKind::Mic, "redial"));
+  ASSERT_TRUE(redial) << redial.error().message;
+
+  stuck->reset(); // the stuck thread returns at last
+  EXPECT_FALSE(handle.HasDevice()) << "the handle outlives its lease";
+  EXPECT_EQ(arbiter_->Holders(MediaDeviceKind::Mic), std::vector<std::string>{"redial"});
+  Settle();
+  EXPECT_EQ(log_.Events(), (std::vector<std::string>{"open mic", "open mic", "close mic"}))
+      << "no reopen after the let-go";
+}
+
+TEST_F(MediaDeviceArbiterTest, LettingGoOfAVoicePairFreesBothHalves) {
+  backend_->duplex = true;
+  auto pair = arbiter_->AcquireVoiceDuplex(Request(MediaDeviceKind::Mic, "call:1"));
+  ASSERT_TRUE(pair) << pair.error().message;
+  pair->mic->Handle().LetGo();
+  pair->speaker->Handle().LetGo();
+  EXPECT_TRUE(arbiter_->Holders(MediaDeviceKind::Mic).empty());
+  EXPECT_TRUE(arbiter_->Holders(MediaDeviceKind::Speaker).empty());
+  auto next = arbiter_->AcquireVoiceDuplex(Request(MediaDeviceKind::Mic, "call:2"));
+  EXPECT_TRUE(next) << next.error().message;
+}
+
+TEST_F(MediaDeviceArbiterTest, AnEmptyHandleHasNoDeviceAndLetsNothingGo) {
+  auto held = arbiter_->AcquireAudio(Request(MediaDeviceKind::Mic, "call:1"));
+  ASSERT_TRUE(held);
+  const AudioLeaseHandle empty;
+  EXPECT_FALSE(empty.HasDevice());
+  empty.LetGo();
+  EXPECT_EQ(arbiter_->Holders(MediaDeviceKind::Mic), std::vector<std::string>{"call:1"});
 }
 
 // --- budgets: a stuck device family is refused at once and recovers by itself (L016) ------------
@@ -586,7 +655,8 @@ TEST_F(EngineDeviceLeaseTest, DuplexCallUsesTheVoiceProcessingUnit) {
   ASSERT_TRUE(engine.StartDuplex("call:1", NoopSend()));
   ASSERT_TRUE(WaitUntil([&] { return engine.HasLocalCapture(); }));
   EXPECT_EQ(engine.HealthSnapshot().audio_io, "vpio");
-  EXPECT_EQ(engine.HealthSnapshot().io_underruns, 7u);
+  // The playout thread's reading (the health read never asks the unit itself: I5).
+  EXPECT_TRUE(WaitUntil([&] { return engine.HealthSnapshot().io_underruns == 7u; }));
   const auto events = log_.Events();
   EXPECT_EQ(std::count(events.begin(), events.end(), "open duplex"), 1);
   EXPECT_EQ(std::count(events.begin(), events.end(), "open mic"), 0);

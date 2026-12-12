@@ -94,12 +94,13 @@ void EmulatedAndroidPhone::PostFocusLocked(const int focus_change, const std::ch
 
 bool EmulatedAndroidPhone::RequestFocusLocked() {
   Model& m = *model_;
+  const AndroidFocusAnswer answer = m.s.focus_requests == 0 ? rules_.focus : rules_.refocus.value_or(rules_.focus);
   ++m.s.focus_requests;
   const uint64_t gen = ++m.focus_gen;
   if (m.s.taker == AndroidTaker::PhoneCall) {
     return false; // AUDIOFOCUS_REQUEST_FAILED during a phone call
   }
-  switch (rules_.focus) {
+  switch (answer) {
     case AndroidFocusAnswer::Granted:
       m.s.focus = true;
       m.s.taker.reset(); // another app's focus is taken back: it gets the loss
@@ -172,12 +173,49 @@ std::optional<bool> EmulatedAndroidPhone::RetakeFocus() {
   return RequestFocusLocked();
 }
 
+/** What AudioManager says now: its mode, and whether another app's audio plays (the taker, while it holds). */
+std::optional<HostAudioState> EmulatedAndroidPhone::ReadAudioState() {
+  std::lock_guard lock(mu_);
+  const Snapshot& s = model_->s;
+  HostAudioState state;
+  switch (s.mode) {
+    case Mode::Normal:
+      state.mode = HostAudioState::Mode::Normal;
+      break;
+    case Mode::InCommunication:
+      state.mode = HostAudioState::Mode::InCommunication;
+      break;
+    case Mode::InCall:
+      state.mode = HostAudioState::Mode::InCall;
+      break;
+  }
+  state.other_audio_playing = s.taker == AndroidTaker::OtherApp || s.taker == AndroidTaker::OtherAppForGood;
+  switch (OutputLocked()) {
+    case Output::Earpiece:
+      state.output = HostAudioState::Output::Earpiece;
+      break;
+    case Output::Speaker:
+      state.output = HostAudioState::Output::Speaker;
+      break;
+    case Output::Wired:
+      state.output = HostAudioState::Output::Wired;
+      break;
+    case Output::Bluetooth:
+      state.output = HostAudioState::Output::Bluetooth;
+      break;
+  }
+  return state;
+}
+
 MediaHost EmulatedAndroidPhone::Host() {
   MediaHost host;
   host.set_call_audio_mode = [this](const bool active) { return SetCallAudioMode(active); };
   host.set_speakerphone = [this](const bool on) { return SetSpeakerphone(on); };
   host.has_earpiece_route = [this]() -> std::optional<bool> { return rules_.earpiece; };
   host.retake_call_audio_focus = [this] { return RetakeFocus(); };
+  if (rules_.host_reads_audio_state) {
+    host.read_audio_state = [this] { return ReadAudioState(); };
+  }
   return host;
 }
 
@@ -290,6 +328,13 @@ void EmulatedAndroidPhone::ConnectBluetooth(const bool connected) {
   std::lock_guard lock(mu_);
   const Output before = OutputLocked();
   model_->s.bluetooth = connected;
+  RouteChangedLocked(before);
+}
+
+void EmulatedAndroidPhone::OtherClearsRoute() {
+  std::lock_guard lock(mu_);
+  const Output before = OutputLocked();
+  model_->s.speaker_asked = false; // the communication device cleared: the call is heard where the phone puts it
   RouteChangedLocked(before);
 }
 

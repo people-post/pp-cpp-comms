@@ -96,6 +96,22 @@ bool MicNotOpenHintApplies() {
   return Platform().MicNotOpenHintApplies();
 }
 
+bool HasOwnMic() {
+  return Platform().HasOwnMic();
+}
+
+MicPermission RecordPermission() {
+  return Platform().RecordPermission();
+}
+
+std::function<void()> Reconcile(const int64_t now_ms) {
+  return Platform().Reconcile(now_ms);
+}
+
+void EndReconcile(const int64_t now_ms) {
+  Platform().EndReconcile(now_ms);
+}
+
 void NoteToneStreamClosed(const char* holder, const int64_t since_stop_ms) {
   Platform().NoteToneStreamClosed(holder, since_stop_ms);
 }

@@ -158,6 +158,12 @@ struct MediaEngine::Shared {
   std::atomic<int> capture_closes_before_route_for_test{-1};
   /** SetHearingCheck: each remote stream's played audio goes through a HearingMeter (tests and lab nodes only). */
   std::atomic<bool> hearing_check{false};
+  /**
+   * A route change (a speaker tap) that a retired session had not run yet: the next session of the same call runs it
+   * (a media restart must not lose it); a session of another call drops it.
+   */
+  std::mutex carried_route_mu;
+  AudioIo::PendingRoute carried_route;
   /** Under `mu`; a session takes a copy when it starts. Test-only: sees each outgoing audio frame before encode. */
   std::function<void(const int16_t*, size_t)> encode_input_for_test;
   /** Under `mu`; a session takes a copy when it starts. */
@@ -1862,6 +1868,10 @@ bool MediaEngine::Retire(std::shared_ptr<Impl> session) {
   if (!session || !session->BeginRetire()) {
     return false;
   }
+  if (AudioIo::PendingRoute pending = session->audio_io->TakePendingRoute(); pending.apply) {
+    std::lock_guard lock(shared_->carried_route_mu);
+    shared_->carried_route = std::move(pending);
+  }
   session->DrainSend();
   {
     std::lock_guard lock(retirements_->mu);
@@ -2000,7 +2010,28 @@ Roe<void> MediaEngine::Start(const std::string& session_id, const SessionSpec sp
       impl->StartKeeperLoop(); // V067: never a call without a frame every packet length
     }
   }
+  RunCarriedRoute(*impl, session_id);
   return {};
+}
+
+/** The route change a retired session of this call had not run: queued here (or applied, when nothing captures). */
+void MediaEngine::RunCarriedRoute(Impl& impl, const std::string& session_id) {
+  AudioIo::PendingRoute carried;
+  {
+    std::lock_guard lock(shared_->carried_route_mu);
+    carried = std::exchange(shared_->carried_route, AudioIo::PendingRoute{});
+  }
+  if (!carried.apply) {
+    return;
+  }
+  if (carried.holder != session_id) {
+    EngineLog().info << "audio route change dropped: asked in another call";
+    return;
+  }
+  EngineLog().info << "audio route change carried over the media restart";
+  if (!impl.audio_io->RequestRouteChange(carried.apply)) {
+    carried.apply(); // nothing captures: no recording stream for the OS to take
+  }
 }
 
 void MediaEngine::SwapSend(Impl& impl, std::shared_ptr<PacketSendFn> abandoned_send) {
@@ -2196,9 +2227,15 @@ MediaEngineHealth MediaEngine::HealthSnapshot() const {
   }
   // Watch only. The OS facts are read here, outside the lock, and nothing below touches a device or a thread.
   mic_inputs.os_has_session = AudioSession::IsInterrupted();
+  h.os_has_session = mic_inputs.os_has_session;
+  if (const std::optional<AudioSession::ReconcileReport> report = AudioSession::ReadReconcileReport()) {
+    h.reconcile_device = report->device;
+    h.reconcile_observed = report->observed;
+    h.reconcile_ms = std::max<int64_t>(1, util::MonotonicNowMs() - report->since_ms);
+  }
   mic_inputs.route_change_pending = devices_health.route_change_pending;
   if (MicWantedButNotOpen(mic_inputs)) {
-    mic_inputs.permission_granted = MicPermissionState() == MicPermission::Granted;
+    mic_inputs.permission_granted = AudioSession::RecordPermission() == MicPermission::Granted;
   }
   const bool missing = MicWantedButNotOpen(mic_inputs);
   const MicMissingClock::Reading mic =

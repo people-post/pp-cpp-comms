@@ -8,6 +8,23 @@
 
 namespace pp::media {
 
+/** What the phone's audio has now, read back from the OS (never what was asked for). */
+struct HostAudioState {
+  /** AudioManager's mode. */
+  enum class Mode { Normal, Ringtone, InCall, InCommunication, Other };
+  Mode mode = Mode::Normal;
+  /** Another app's audio plays (Android: AudioManager.isMusicActive(), or a playback configuration not the app's). */
+  bool other_audio_playing = false;
+  /**
+   * Where a call is heard now: the communication device (API 31+). Before 31, inferred, in this order: speakerphone on
+   * → Speaker; Bluetooth SCO on → Bluetooth; a wired or USB headset among the outputs → Wired; in communication mode
+   * with a built-in earpiece → Earpiece. Unknown when the host cannot tell. The engine mends only earpiece against
+   * speaker (a headset is never fought), so an inferred headset is safe.
+   */
+  enum class Output { Unknown, Earpiece, Speaker, Wired, Bluetooth, Other };
+  Output output = Output::Unknown;
+};
+
 /**
  * What media asks of the app that hosts it (the host contract). Media reaches the OS itself (SDL's devices, the
  * platform codecs, iOS's AVAudioSession, Android SDK calls through SDL's activity) but never the app's own code. Where
@@ -31,6 +48,12 @@ struct MediaHost {
   std::function<std::optional<bool>()> retake_call_audio_focus;
   /** The device's power and heat: low_power, thermal, battery_pct and charging (cpu_s is media's). Nothing: unknown. */
   std::function<std::optional<DeviceVitals>()> read_device_vitals;
+  /**
+   * The phone's audio as the OS has it now (the call's reconciliation reads it once a second, AR006): the mode (a
+   * phone call is MODE_IN_CALL) and whether other audio plays. Nothing: cannot tell — the call then mends only on the
+   * OS's notices, as before.
+   */
+  std::function<std::optional<HostAudioState>()> read_audio_state;
 };
 
 /** Replaces the host's ports (the app, once at startup; tests). */

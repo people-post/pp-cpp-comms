@@ -30,6 +30,7 @@ public:
   }
 
   bool AnyMicEndpointOpen() override { return pp::media::AnyMicEndpointOpen(); }
+  MicPermission RecordPermission() override { return MicPermissionState(); }
 };
 
 } // namespace

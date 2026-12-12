@@ -60,19 +60,7 @@ struct KnownRed {
   const char* finding;
 };
 
-const std::vector<KnownRed> kKnownReds = {
-    // G4: a transient loss with no gain after it keeps the call on hold for good.
-    {"^OtherAppGainNever_", "I1", "G4"},
-    // G5: a mic that gives exact zeros is never reopened (after a route or mode change, in the background).
-    {"^([A-Za-z]+MicGivesZeros|BackgroundNoServiceMicZeros)_", "I1", "G5"},
-    // G6: a mic whose reopen failed in the background is not tried again.
-    {"^BackgroundNoServiceMicFails_", "I1", "G6"},
-    // G10: a call without the focus (refused, delayed, asked during a phone call) is not told of a phone call's take,
-    // and its mic is not reopened after one that began at its start or before it.
-    {"^PhoneCallFocus(Delayed|Refused)_", "I2", "G10"},
-    {"^PhoneCallFocus[A-Za-z]+_(Connecting|AtRedial)$", "I1", "G10"},
-    {"^PhoneCallFocus[A-Za-z]+_(Connecting|AtRedial)$", "I2", "G10"}, // by timing, the take shows here instead
-};
+const std::vector<KnownRed> kKnownReds = {};
 
 std::optional<std::string> KnownFinding(const std::string& name, const char* invariant) {
   for (const KnownRed& red : kKnownReds) {

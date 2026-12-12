@@ -19,7 +19,7 @@ namespace {
 
 // audio-resilience B4 on Android: AndroidAudioSession, the logic the Android backend runs, on an emulated phone (the
 // host and AudioManager, A1–A9), under AudioIo alone (AudioIoRig); a call with a far end checks the whole path once.
-// Gaps this found (DESIGN § Findings, G4–G7) are skipped by name until ar3 fixes them.
+// Gaps this found (DESIGN § Findings, G4–G7) were skipped by name until ar3 fixed them; G10's cases are below.
 
 using namespace std::chrono_literals;
 using media_testing::AndroidBackgroundMic;
@@ -127,7 +127,6 @@ INSTANTIATE_TEST_SUITE_P(Takers, AndroidTakeTest, ::testing::Values(AndroidTaker
 
 // A1 "never comes": a transient loss with no gain after it.
 TEST(AndroidPhoneTest, ATransientLossWithNoGainComesBackWhenTheUserIsBack) {
-  GTEST_SKIP() << "G4: a transient loss with no gain keeps the call on hold (only a loss for good is asked again)";
   FaultScript script;
   AndroidRules rules;
   rules.gain = AndroidGain::Never;
@@ -216,9 +215,6 @@ const char* DeathWord(const std::optional<StreamDeath> death) {
 class AndroidRouteTest : public ::testing::TestWithParam<std::optional<StreamDeath>> {};
 
 TEST_P(AndroidRouteTest, AHeadsetComingAndGoingKeepsTheMic) {
-  if (GetParam() == StreamDeath::Zeros) {
-    GTEST_SKIP() << "G5: a mic giving exact zeros is never reopened";
-  }
   FaultScript script;
   AndroidRules rules;
   rules.route_change_kills = GetParam();
@@ -257,7 +253,6 @@ TEST(AndroidPhoneTest, SpeakerTapsKeepTheMic) {
 
 // A6 (with A8): another app sets the mode to normal mid-call; the open stream gives zeros.
 TEST(AndroidPhoneTest, AModeResetByAnotherAppIsRecoveredFrom) {
-  GTEST_SKIP() << "G5 / G7: the zeros after the mode change are not noticed, nor the mode reset itself";
   FaultScript script;
   EmulatedAndroidPhone phone(script);
   AudioIoRig rig(script);
@@ -269,15 +264,131 @@ TEST(AndroidPhoneTest, AModeResetByAnotherAppIsRecoveredFrom) {
   EXPECT_EQ(phone.Read().mode, Mode::InCommunication) << "the call's mode put back";
 }
 
+// A6 with the mic surviving it: only the reconciliation's read-back sees the mode reset, and sets it again (G7).
+TEST(AndroidPhoneTest, AModeResetThatLeavesTheMicWorkingIsSetAgain) {
+  FaultScript script;
+  AndroidRules rules;
+  rules.mode_change_kills = std::nullopt;
+  EmulatedAndroidPhone phone(script, rules);
+  AudioIoRig rig(script);
+  rig.Start();
+  ASSERT_TRUE(WaitUntil([&] { return rig.BothWork(); })) << Why(rig, script);
+
+  phone.OtherSetsModeNormal();
+  EXPECT_TRUE(WaitUntil([&] { return phone.Read().mode == Mode::InCommunication; }, 3s)) << "the call's mode set again";
+  EXPECT_TRUE(HoldsFor([&] { return rig.BothWork(); }));
+}
+
+// The route read-back: a speaker the call chose and the OS dropped (another app cleared the communication device) is
+// pushed again by the reconciliation, around the devices (the mic closed first: the push kills an open stream).
+TEST(AndroidPhoneTest, ASpeakerTheOsDroppedIsPushedAgain) {
+  FaultScript script;
+  EmulatedAndroidPhone phone(script);
+  AudioIoRig rig(script);
+  rig.Start();
+  ASSERT_TRUE(WaitUntil([&] { return rig.BothWork(); })) << Why(rig, script);
+  TapSpeaker(rig, true);
+  ASSERT_TRUE(WaitUntil([&] { return phone.Read().output == Output::Speaker; }));
+
+  phone.OtherClearsRoute();
+  ASSERT_EQ(phone.Read().output, Output::Earpiece);
+  EXPECT_TRUE(WaitUntil([&] { return phone.Read().output == Output::Speaker; }, 3s)) << "the call's speaker again";
+  EXPECT_TRUE(Recovers(rig)) << "I1: " << Why(rig, script);
+}
+
+// A headset is the person's or the OS's choice: the reconciliation never pushes the speaker over it.
+TEST(AndroidPhoneTest, AHeadsetIsNotFought) {
+  FaultScript script;
+  EmulatedAndroidPhone phone(script);
+  AudioIoRig rig(script);
+  rig.Start();
+  ASSERT_TRUE(WaitUntil([&] { return rig.BothWork(); })) << Why(rig, script);
+  TapSpeaker(rig, true);
+  ASSERT_TRUE(WaitUntil([&] { return phone.Read().output == Output::Speaker; }));
+
+  phone.ConnectBluetooth(true);
+  phone.OtherClearsRoute(); // the headset takes the call
+  ASSERT_EQ(phone.Read().output, Output::Bluetooth);
+  EXPECT_TRUE(phone.Settle());
+  const int pushes = phone.Read().route_pushes;
+  std::this_thread::sleep_for(2500ms); // past two reconcile ticks
+  EXPECT_EQ(phone.Read().route_pushes, pushes) << "a route push over the headset";
+  EXPECT_EQ(phone.Read().output, Output::Bluetooth);
+}
+
+// G10: a call that never got the focus (refused) is told of a phone call by the read-back of the mode alone, and
+// comes back after it.
+TEST(AndroidPhoneTest, APhoneCallIsToldToACallWithoutTheFocus) {
+  FaultScript script;
+  AndroidRules rules;
+  rules.focus = AndroidFocusAnswer::Refused;
+  EmulatedAndroidPhone phone(script, rules);
+  AudioIoRig rig(script);
+  rig.Start();
+  ASSERT_TRUE(WaitUntil([&] { return rig.BothWork(); })) << Why(rig, script);
+  ASSERT_FALSE(phone.Read().focus);
+
+  ASSERT_TRUE(phone.TakeBegins(AndroidTaker::PhoneCall));
+  EXPECT_TRUE(WaitUntil([] { return AudioSession::IsInterrupted(); }, 2s)) << "I2: on hold while the phone call is on";
+  phone.TakeEnds();
+  EXPECT_TRUE(Recovers(rig)) << "I1: " << Why(rig, script);
+  EXPECT_FALSE(AudioSession::IsInterrupted());
+  EXPECT_EQ(phone.Read().mode, Mode::InCommunication) << "the call's mode put back";
+}
+
+// A host that cannot read the phone's audio back: the call mends on the OS's notices alone, as before (a transient
+// loss with no gain waits for the user to come back).
+TEST(AndroidPhoneTest, WithoutTheReadBackTheUserComingBackStillMends) {
+  FaultScript script;
+  AndroidRules rules;
+  rules.gain = AndroidGain::Never;
+  rules.host_reads_audio_state = false;
+  EmulatedAndroidPhone phone(script, rules);
+  AudioIoRig rig(script);
+  rig.Start();
+  ASSERT_TRUE(WaitUntil([&] { return rig.BothWork(); })) << Why(rig, script);
+
+  ASSERT_TRUE(phone.TakeBegins(AndroidTaker::OtherApp));
+  EXPECT_TRUE(phone.Settle());
+  phone.TakeEnds();
+  std::this_thread::sleep_for(2s);
+  EXPECT_TRUE(AudioSession::IsInterrupted()) << "nothing tells the call the take is over";
+  phone.SetAppState(AppState::Background);
+  phone.SetAppState(AppState::Foreground);
+  EXPECT_TRUE(Recovers(rig)) << "I1: " << Why(rig, script);
+}
+
+// I2: a focus the phone does not give back, with nothing else playing, is told in the session's report once its
+// repairs are spent (the call stays on hold, still asking); the report goes with the call's audio.
+TEST(AndroidPhoneTest, AFocusNotGivenBackIsTold) {
+  FaultScript script;
+  AndroidRules rules;
+  rules.gain = AndroidGain::Never;
+  rules.refocus = AndroidFocusAnswer::Refused;
+  EmulatedAndroidPhone phone(script, rules);
+  AudioIoRig rig(script);
+  rig.Start();
+  ASSERT_TRUE(WaitUntil([&] { return rig.BothWork(); })) << Why(rig, script);
+
+  ASSERT_TRUE(phone.TakeBegins(AndroidTaker::OtherApp));
+  EXPECT_TRUE(phone.Settle());
+  phone.TakeEnds();
+  const auto told = [] {
+    const std::optional<AudioSession::ReconcileReport> report = AudioSession::ReadReconcileReport();
+    return report && report->device == "focus";
+  };
+  EXPECT_FALSE(told()) << "not before the repairs are spent";
+  EXPECT_TRUE(WaitUntil(told, 6s)) << "three repairs (1 s, then 2 s apart) and still lost";
+  EXPECT_TRUE(AudioSession::IsInterrupted()) << "the call stays on hold";
+  rig.Stop();
+  EXPECT_FALSE(AudioSession::ReadReconcileReport().has_value()) << "the call's audio ended";
+}
+
 // A9: the call goes to the background and back, with and without the microphone foreground service.
 class AndroidBackgroundTest : public ::testing::TestWithParam<std::tuple<bool, AndroidBackgroundMic>> {};
 
 TEST_P(AndroidBackgroundTest, TheMicInTheBackgroundAndAtTheReturn) {
   const auto [service, mic] = GetParam();
-  if (!service) {
-    GTEST_SKIP() << (mic == AndroidBackgroundMic::Zeros ? "G5: a mic giving exact zeros is never reopened"
-                                                        : "G6: a mic whose reopen failed is not tried again");
-  }
   FaultScript script;
   AndroidRules rules;
   rules.mic_foreground_service = service;
@@ -325,6 +436,35 @@ TEST(AndroidPhoneTest, ACallSurvivesAPhoneCall) {
   ASSERT_TRUE(rig.Stop());
   EXPECT_TRUE(phone.Settle());
   EXPECT_EQ(phone.Read().mode, Mode::Normal) << "the hang-up gave the mode back";
+}
+
+// The retired session's skipped Deactivate: a redial that activates before the ended call's cleanup ran makes that
+// cleanup skip its Deactivate (the session is the redial's now), and Deactivate is what clears the interruption flag.
+// A take that ends with no gain after it leaves the flag set; the redial's reconciliation brings it back.
+TEST(AndroidPhoneTest, ARedialBeforeTheEndedCallsCleanupIsNotLeftOnHold) {
+  FaultScript script;
+  AndroidRules rules;
+  rules.gain = AndroidGain::Never;
+  EmulatedAndroidPhone phone(script, rules);
+  PhoneCallRig rig(script);
+  ASSERT_EQ(rig.Start("first"), "");
+  ASSERT_TRUE(rig.WaitBothHear(3s));
+  ASSERT_TRUE(phone.TakeBegins(AndroidTaker::OtherApp));
+  ASSERT_TRUE(WaitUntil([] { return AudioSession::IsInterrupted(); }, 2s));
+
+  rig.Phone().Stop();                 // hang up: the cleanup runs on its own thread
+  ASSERT_EQ(rig.Start("redial"), ""); // activates at once, before that cleanup's Deactivate
+  phone.TakeEnds();
+  EXPECT_TRUE(WaitUntil([] { return !AudioSession::IsInterrupted(); }, kRecover)) << "the redial left on hold";
+  // I1: hearing that holds begins within the budget (the meters still show the first call's hearing for a moment).
+  const auto until = std::chrono::steady_clock::now() + kRecover;
+  bool heard = false;
+  while (!heard && std::chrono::steady_clock::now() < until) {
+    heard = rig.WaitBothHear(kRecover) && rig.KeepBothHearing();
+  }
+  EXPECT_TRUE(heard) << "I1: phone hears " << rig.PhoneHearsFar() << " far hears " << rig.FarHearsPhone();
+  EXPECT_EQ(phone.Read().mode, Mode::InCommunication) << "the ended call's cleanup took the redial's mode";
+  ASSERT_TRUE(rig.Stop());
 }
 
 } // namespace

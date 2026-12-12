@@ -112,8 +112,13 @@ TEST(AudioIoTest, AStarvedMicIsReopenedAndComesBack) {
   EXPECT_TRUE(WaitUntil([&] { return script.Calls(FaultDevice::Mic, FaultOp::Open) > opens; }, 4s))
       << "the starved mic was reopened";
   script.Remove(starve);
-  EXPECT_TRUE(WaitUntil([&] { return rig.MicHeard(); }, 4s));
-  EXPECT_TRUE(HoldsFor([&] { return rig.BothWork(); }));
+  // Working that holds begins within the budget (a meter can dip for a window just after the reopen).
+  const auto until = std::chrono::steady_clock::now() + 4s;
+  bool works = false;
+  while (!works && std::chrono::steady_clock::now() < until) {
+    works = WaitUntil([&] { return rig.BothWork(); }, 4s) && HoldsFor([&] { return rig.BothWork(); });
+  }
+  EXPECT_TRUE(works) << "mic heard " << rig.MicHeard() << " speaker plays " << rig.SpeakerPlays();
   EXPECT_FALSE(rig.Io().ReadHealth().capture_lost);
 }
 

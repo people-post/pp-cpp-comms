@@ -146,6 +146,21 @@ AVAudioSessionCategoryOptions OptionsOf(const uint32_t options) {
   return out;
 }
 
+/** OptionsOf's inverse: the bits the logic sets, read back; any other option is left out. */
+uint32_t OptionsFrom(const AVAudioSessionCategoryOptions options) {
+  uint32_t out = 0;
+  if ((options & AVAudioSessionCategoryOptionAllowBluetoothHFP) != 0) {
+    out |= Port::kAllowBluetoothHfp;
+  }
+  if ((options & AVAudioSessionCategoryOptionAllowBluetoothA2DP) != 0) {
+    out |= Port::kAllowBluetoothA2dp;
+  }
+  if ((options & AVAudioSessionCategoryOptionDefaultToSpeaker) != 0) {
+    out |= Port::kDefaultToSpeaker;
+  }
+  return out;
+}
+
 Port::Result ResultOf(const BOOL ok, NSError* error) {
   Port::Result result;
   result.ok = ok;
@@ -282,7 +297,25 @@ public:
     return ResultOf(ok, error);
   }
 
+  Settings ReadSettings() override {
+    AVAudioSession* session = [AVAudioSession sharedInstance];
+    Settings settings;
+    if ([session.category isEqualToString:AVAudioSessionCategoryPlayAndRecord]) {
+      settings.category = Category::PlayAndRecord;
+    } else if ([session.category isEqualToString:AVAudioSessionCategoryPlayback]) {
+      settings.category = Category::Playback;
+    }
+    if ([session.mode isEqualToString:AVAudioSessionModeVoiceChat]) {
+      settings.mode = Mode::VoiceChat;
+    } else if ([session.mode isEqualToString:AVAudioSessionModeDefault]) {
+      settings.mode = Mode::Default;
+    }
+    settings.options = OptionsFrom(session.categoryOptions);
+    return settings;
+  }
+
   bool OtherAudioPlaying() override { return [AVAudioSession sharedInstance].otherAudioPlaying; }
+  MicPermission RecordPermission() override { return MicPermissionState(); }
 
   bool SecondaryAudioShouldBeSilencedHint() override {
     return [AVAudioSession sharedInstance].secondaryAudioShouldBeSilencedHint;

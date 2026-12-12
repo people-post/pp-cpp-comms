@@ -38,6 +38,7 @@ if(NOT PP_HEADLESS)
       MicEndpoints.cpp
       NoiseSuppressor.cpp
       PlatformLog.cpp
+      ReconcileMismatch.cpp
       ResumeRetryChain.cpp
       SdlMediaDeviceBackend.cpp
       SdlWavFile.cpp

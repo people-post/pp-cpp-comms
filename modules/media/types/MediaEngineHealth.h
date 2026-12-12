@@ -174,6 +174,16 @@ struct MediaEngineHealth {
    * holds the session, and during a route change. Read-only: nothing is retried or reopened because of it.
    */
   int64_t mic_missing_ms = 0;
+  /** The OS holds the audio session (a phone call, another app, Siri): nothing is heard either way until it gives the
+   *  session back (I2). */
+  bool os_has_session = false;
+  /**
+   * A device the reconciliation could not mend (3 repairs or 10 s, AR006; it goes on trying): its fixed word
+   * ("session", "focus"), what the OS has (fixed words), and for how long (ms). Empty and 0 when none (I2).
+   */
+  std::string reconcile_device;
+  std::string reconcile_observed;
+  int64_t reconcile_ms = 0;
   /** A capture device was open at some sample of this session (the call summary's `mic`). */
   bool mic_ever_open = false;
   double path_pressure = 0.0;

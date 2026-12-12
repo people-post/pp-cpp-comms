@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -60,10 +61,7 @@ struct KnownRed {
   const char* finding;
 };
 
-const std::vector<KnownRed> kKnownReds = {
-    // G9: a device read or write that never returns blocks the engine's health read.
-    {"(Read|Write)Hangs_", "I5", "G9"},
-};
+const std::vector<KnownRed> kKnownReds = {};
 
 std::optional<std::string> KnownFinding(const std::string& name, const char* invariant) {
   for (const KnownRed& red : kKnownReds) {
@@ -274,8 +272,10 @@ TEST(DeviceFaultRedialTest, ARedialGetsTheMicWhileTheEndedCallsMicReadHangs) {
   ASSERT_TRUE(redial) << (redial ? "" : redial.error().message);
   EXPECT_TRUE(WaitFor([&] { return Holds(devices, MediaDeviceKind::Speaker, "redial"); }))
       << "the redial has no speaker";
-  // Past the engine's mic handover wait (1.5 s) and a few of its device retries (every 100 ms).
-  const bool redial_has_mic = WaitFor([&] { return Holds(devices, MediaDeviceKind::Mic, "redial"); }, 5s);
+  // The ended call lets its devices go once its stop is stuck (1 s); the redial takes the mic past its handover wait
+  // (1.5 s), at one of its device retries (every 100 ms).
+  EXPECT_TRUE(WaitFor([&] { return Holds(devices, MediaDeviceKind::Mic, "redial"); }, 5s))
+      << "G8: an ended call's audio thread that never returns keeps the mic from the next call";
 
   // The ended call's read returns at last: its late cleanup closes its own endpoints and takes nothing back.
   script.Remove(hang);
@@ -284,10 +284,43 @@ TEST(DeviceFaultRedialTest, ARedialGetsTheMicWhileTheEndedCallsMicReadHangs) {
   engine.Stop();
   EXPECT_TRUE(engine.WaitForRetiredSessions(5s)) << "a session never finished cleaning up";
   AudioSession::ClearInterruption();
-  // Until ar3 fixes G8, its red is a skip naming it; the fix makes this an expectation.
-  if (!redial_has_mic) {
-    GTEST_SKIP() << "G8: an ended call's audio thread that never returns keeps the mic from the next call";
-  }
+}
+
+// The dropped-tap finding: a speaker tap still queued when the call's media restarts (its io thread is inside a mic read
+// that has not returned) runs in the restarted media; one queued in an ended call does not run in the next call.
+TEST(DeviceFaultRouteTest, ASpeakerTapQueuedAtAMediaRestartRunsInTheRestartedMedia) {
+  AudioSession::ClearInterruption();
+  FaultScript script;
+  MediaDeviceArbiter devices(std::make_unique<media_testing::FaultDeviceBackend>(script));
+  MediaEngine engine(devices);
+  std::atomic<int> taps{0};
+
+  auto call = engine.StartDuplex("call", [](const MediaEngine::MediaPacket&) {});
+  ASSERT_TRUE(call) << (call ? "" : call.error().message);
+  ASSERT_TRUE(WaitFor([&] { return Holds(devices, MediaDeviceKind::Mic, "call"); })) << "the call never took the mic";
+  const uint64_t hang = script.Inject(Fault{FaultDevice::Mic, FaultOp::Read, FaultAction::Hang});
+  ASSERT_TRUE(WaitFor([&] { return script.Held(FaultDevice::Mic, FaultOp::Read) > 0; }))
+      << "the capture thread never read the mic";
+
+  engine.RequestAudioRouteChange([&taps] { ++taps; });
+  EXPECT_EQ(engine.AudioRouteChangeState(), IMediaView::AudioRouteChange::Queued);
+  engine.Stop(); // the call's media restarts
+  auto restarted = engine.StartDuplex("call", [](const MediaEngine::MediaPacket&) {});
+  ASSERT_TRUE(restarted) << (restarted ? "" : restarted.error().message);
+  EXPECT_TRUE(WaitFor([&] { return taps.load() == 1; }, 5s)) << "the tap never reached the OS";
+
+  // A tap queued in a call that ends is not the next call's (the restarted media's io thread is inside a read too).
+  ASSERT_TRUE(WaitFor([&] { return script.Held(FaultDevice::Mic, FaultOp::Read) >= 2; }, 5s))
+      << "the restarted media never read the mic";
+  engine.RequestAudioRouteChange([&taps] { ++taps; });
+  engine.Stop();
+  auto next = engine.StartDuplex("next-call", [](const MediaEngine::MediaPacket&) {});
+  ASSERT_TRUE(next) << (next ? "" : next.error().message);
+  script.Remove(hang);
+  std::this_thread::sleep_for(1s); // the next call's io thread steps every few ms
+  EXPECT_EQ(taps.load(), 1) << "an ended call's tap ran in the next call";
+  engine.Stop();
+  EXPECT_TRUE(engine.WaitForRetiredSessions(5s)) << "a session never finished cleaning up";
 }
 
 } // namespace

@@ -6,6 +6,7 @@
 
 #include "media/AudioSessionPlatform.h"
 #include "core/base/ShareableLine.h"
+#include "media/ReconcileMismatch.h"
 #include "media/ResumeRetryChain.h"
 
 #include <atomic>
@@ -68,6 +69,13 @@ public:
     long code = 0;
     bool busy = false;
   };
+  /** The session's settings as the OS has them now: anyone in the process may have set them (D8). A category or a mode
+   *  the logic never sets reads as nullopt; only the option bits above are read. */
+  struct Settings {
+    std::optional<Category> category;
+    std::optional<Mode> mode;
+    uint32_t options = 0;
+  };
 
   virtual ~IosAudioSessionPort() = default;
 
@@ -85,7 +93,11 @@ public:
   virtual Result SetActive(bool active) = 0;
   /** overrideOutputAudioPort: Speaker, or None. */
   virtual Result OverrideOutputToSpeaker(bool speaker) = 0;
+  /** What the session's category, mode and options are now (the reconciliation's read-back). */
+  virtual Settings ReadSettings() = 0;
   virtual bool OtherAudioPlaying() = 0;
+  /** The app's permission to record (AVAudioSession's recordPermission). */
+  virtual MicPermission RecordPermission() = 0;
   virtual bool SecondaryAudioShouldBeSilencedHint() = 0;
 
   /** The current route's first output. */
@@ -155,6 +167,11 @@ public:
   bool SpeakerToggleNeedsDeviceReopen() override { return false; }
   void NotifyVoiceProcessingStarted(double sample_rate, int channels, int bypass, int agc) override;
   bool MicNotOpenHintApplies() override { return true; }
+  bool HasOwnMic() override { return true; }
+  MicPermission RecordPermission() override { return port_.RecordPermission(); }
+  /** Posts the check of the session's settings to the resume queue (ReconcileSettings). */
+  std::function<void()> Reconcile(int64_t now_ms) override;
+  void EndReconcile(int64_t now_ms) override;
   void NoteToneStreamClosed(const char* holder, int64_t since_stop_ms) override;
   int OpusEncoderComplexity() override { return 5; }
   // The host keeps no call audio focus here: the session's interruptions come from AVAudioSession.
@@ -201,6 +218,7 @@ private:
   void BeginRetryChain(std::chrono::steady_clock::time_point began_at);
   void RunResume(ResumeBy by, bool reapply);
   void ActivateVoice(IosAudioSessionPort::Category category, uint32_t options, bool playback);
+  void ReconcileSettings(int64_t now_ms);
 
   IosAudioSessionPort& port_;
   const Options options_;
@@ -213,7 +231,8 @@ private:
   std::atomic<bool> voice_active_{false};
   /** The voice session is for playing a voice message (set by ActivateForVoicePlayback, cleared by ReleaseVoice). */
   std::atomic<bool> voice_playback_{false};
-  /** Bumped by every ActivateForVoip; a delayed Deactivate retry gives up once it changed. */
+  /** Bumped when a call's session starts (ActivateForVoip while not in use), by a voice activation and by
+   *  CancelPendingDeactivate; a delayed Deactivate retry, a queued interruption and a resume give up once it changed. */
   std::atomic<uint64_t> session_gen_{0};
   /**
    * An interruption began while the session was not (yet) marked in use: set by the observer, cleared by
@@ -234,6 +253,8 @@ private:
   std::atomic<int> protected_data_{-1};
   /** The retry chain. Only ever touched on the resume queue (no lock). */
   ResumeRetryChain chain_;
+  /** The call's session settings rewritten by someone else (G3). Only ever touched on the resume queue. */
+  ReconcileMismatch rewritten_{"session", "category play_and_record mode voice_chat"};
 };
 
 } // namespace pp::media

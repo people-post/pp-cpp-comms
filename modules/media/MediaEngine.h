@@ -255,6 +255,8 @@ private:
   std::shared_ptr<Impl> ReplaceSession();
   /** Retire `session` and clean it up on its own thread; false when it had nothing running. */
   bool Retire(std::shared_ptr<Impl> session);
+  /** The route change a retired session of `session_id` had not run (a media restart) runs in `impl`. */
+  void RunCarriedRoute(Impl& impl, const std::string& session_id);
   /** Replace an idle session so it takes settings changed before Start. */
   void RefreshIdleSession();
   void SwapSend(Impl& impl, std::shared_ptr<PacketSendFn> abandoned_send);

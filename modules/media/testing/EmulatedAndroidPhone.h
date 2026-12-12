@@ -65,6 +65,8 @@ struct AndroidRules {
   /** A3. */
   AndroidFocusAnswer focus = AndroidFocusAnswer::Granted;
   std::chrono::milliseconds focus_delay{500};
+  /** A3 for every request after the phone's first (the focus asked again); nullopt: as `focus`. */
+  std::optional<AndroidFocusAnswer> refocus;
   /** A4: a route change (a headset, the communication device or speakerphone changed) does this to an open recording
    *  stream; nullopt: it survives. */
   std::optional<StreamDeath> route_change_kills = StreamDeath::Error;
@@ -75,6 +77,8 @@ struct AndroidRules {
   /** A9: the app started its microphone foreground service while in front (false: refused, or never started). */
   bool mic_foreground_service = true;
   AndroidBackgroundMic background_mic = AndroidBackgroundMic::Zeros;
+  /** The host reads the phone's audio back (MediaHost::read_audio_state); false: a host that cannot tell. */
+  bool host_reads_audio_state = true;
 };
 
 class EmulatedAndroidPhone final : public AndroidAudioSessionPort {
@@ -129,11 +133,15 @@ public:
   void ConnectBluetooth(bool connected);
   /** A6: another app (or the OS) sets the mode to normal. */
   void OtherSetsModeNormal();
+  /** A5 / A6: another app (or the OS) clears the communication device; the speaker the call asked for is gone. */
+  void OtherClearsRoute();
 
   // AndroidAudioSessionPort.
   MediaHost Host() override;
   void SetCaptureHints(bool communications) override;
   bool AnyMicEndpointOpen() override;
+  /** Given: the phone in these tests has the permission. */
+  MicPermission RecordPermission() override { return MicPermission::Granted; }
 
 private:
   struct Model;
@@ -141,6 +149,7 @@ private:
   bool SetCallAudioMode(bool active);
   bool SetSpeakerphone(bool on);
   std::optional<bool> RetakeFocus();
+  std::optional<HostAudioState> ReadAudioState();
   /** Under mu_: a focus request; posts the delayed grant. True when granted now. */
   bool RequestFocusLocked();
   /** Under mu_: a focus change to the host's looper. */

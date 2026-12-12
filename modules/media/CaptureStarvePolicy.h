@@ -27,6 +27,15 @@ struct CaptureStarvePolicy {
   static constexpr int64_t kReopenMinGapMs = 2000;
   /** This many starvation reopens in a row: give up on voice processing for the session. */
   static constexpr int kVoiceMaxReopens = 3;
+  /** A device with a mic of its own (AudioSession::HasOwnMic): exact zeros this long mean a silent mic, not a quiet
+   *  room (a real mic is never exactly zero; mute is the engine's, the mic keeps recording). Voice processing: not
+   *  before its warm-up. */
+  static constexpr int64_t kSilentAfterMs = 2000;
+
+  /** Exact zeros for `zeros_ms`, `since_open_ms` after the device was (re)opened: a silent mic. */
+  static bool Silent(bool voice_processing, int64_t zeros_ms, int64_t since_open_ms) {
+    return zeros_ms >= kSilentAfterMs && (!voice_processing || since_open_ms >= kVoiceWarmupMs);
+  }
 
   /** How long without PCM before a reopen, given how long ago the device was (re)opened. */
   static int64_t ReopenAfterMs(bool voice_processing, int64_t since_open_ms) {

@@ -401,24 +401,25 @@ struct LeaseSlot {
 
   mutable std::mutex io_mu;
   std::unique_ptr<Endpoint> endpoint;
+  /** endpoint is set, readable without io_mu (a read or write holds io_mu across the OS call). Written under io_mu. */
+  std::atomic<bool> has_endpoint{false};
   std::string open_error;
-  /** Released (or abandoned by a waiter that ran out of time): a late open closes what it opened. */
-  bool released = false;
+  /** Released or let go (or abandoned by a waiter that ran out of time): a late open closes what it opened, and
+   *  nothing reopens. */
+  std::atomic<bool> released{false};
 
-  bool Released() const {
-    std::lock_guard lock(io_mu);
-    return released;
-  }
+  bool Released() const { return released.load(std::memory_order_acquire); }
 
   /** Lane only. An endpoint opened after the lease was released closes here, on the lane. */
   void Install(std::unique_ptr<Endpoint> opened, const std::string& error) {
     std::unique_ptr<Endpoint> late;
     {
       std::lock_guard lock(io_mu);
-      if (released) {
+      if (Released()) {
         late = std::move(opened);
       } else {
         endpoint = std::move(opened);
+        has_endpoint.store(static_cast<bool>(endpoint), std::memory_order_release);
         open_error = endpoint ? std::string() : error;
       }
     }
@@ -426,7 +427,18 @@ struct LeaseSlot {
 
   std::unique_ptr<Endpoint> TakeEndpoint() {
     std::lock_guard lock(io_mu);
+    has_endpoint.store(false, std::memory_order_release);
     return std::move(endpoint);
+  }
+
+  /** Unhold, without touching the endpoint (nor its lock: a read or write may be stuck in it). Once. */
+  void LetGo() {
+    if (released.exchange(true, std::memory_order_acq_rel)) {
+      return;
+    }
+    if (auto live = core.lock()) {
+      live->Unhold(id);
+    }
   }
 
   /**
@@ -434,17 +446,17 @@ struct LeaseSlot {
    * while the close is still queued. FIFO keeps that close ahead of the next open.
    */
   void Release() {
+    LetGo(); // before the endpoint is taken: an open finishing meanwhile sees it and closes what it opened
     std::shared_ptr<Endpoint> closing;
     {
       std::lock_guard lock(io_mu);
-      released = true;
+      has_endpoint.store(false, std::memory_order_release);
       closing = std::move(endpoint);
     }
     auto live = core.lock();
     if (!live) {
       return; // closes here, inline
     }
-    live->Unhold(id);
     if (closing) {
       live->LaneFor(kind).Post(MediaDeviceLane::Task{
           [closing = std::move(closing), holder = holder, kind = kind,
@@ -506,8 +518,23 @@ const std::string& AudioDeviceLease::Holder() const {
 }
 
 bool AudioDeviceLease::HasDevice() const {
-  std::lock_guard lock(state_->io_mu);
-  return static_cast<bool>(state_->endpoint);
+  return state_->has_endpoint.load(std::memory_order_acquire);
+}
+
+AudioLeaseHandle AudioDeviceLease::Handle() const {
+  return AudioLeaseHandle(state_);
+}
+
+AudioLeaseHandle::AudioLeaseHandle(std::shared_ptr<AudioDeviceLease::State> state) : state_(std::move(state)) {}
+
+bool AudioLeaseHandle::HasDevice() const {
+  return state_ && state_->has_endpoint.load(std::memory_order_acquire);
+}
+
+void AudioLeaseHandle::LetGo() const {
+  if (state_) {
+    state_->LetGo();
+  }
 }
 
 std::string AudioDeviceLease::OpenError() const {
@@ -722,21 +749,28 @@ Roe<std::unique_ptr<AudioDeviceLease>> MediaDeviceArbiter::AcquireAudio(const Au
                       << held.error().message;
     return held.error();
   }
+  return OpenHeldAudio(request, request.kind, *held);
+}
+
+/** The `kind` hold `id` (already taken for `request.holder`) as a plain lease, its device opened on the lane. */
+Roe<std::unique_ptr<AudioDeviceLease>> MediaDeviceArbiter::OpenHeldAudio(const AudioLeaseRequest& request,
+                                                                         const MediaDeviceKind kind,
+                                                                         const uint64_t id) {
   auto state = std::make_shared<AudioDeviceLease::State>();
   state->core = core_;
-  state->kind = request.kind;
+  state->kind = kind;
   state->holder = request.holder;
   state->format = request.format;
   state->still_wanted = request.still_wanted;
-  state->id = *held;
+  state->id = id;
   auto core = core_;
   auto lease = std::unique_ptr<AudioDeviceLease>(new AudioDeviceLease(state));
-  const std::string what = OpenWhat(request.kind, request.holder);
-  const auto budget = core_->OpenBudget(request.kind);
-  if (!core_->audio.RunAndWait(what, budget, request.kind, MediaDeviceOp::Open,
+  const std::string what = OpenWhat(kind, request.holder);
+  const auto budget = core_->OpenBudget(kind);
+  if (!core_->audio.RunAndWait(what, budget, kind, MediaDeviceOp::Open,
                                [state, core]() { state->OpenOnDevice(*core->backend); })) {
     ArbiterLog().warning << what << " gave up after " << budget.count() << "ms";
-    return NotResponding(request.kind, what, budget); // `lease` releases: a late open closes on the lane
+    return NotResponding(kind, what, budget); // `lease` releases: a late open closes on the lane
   }
   return lease;
 }
@@ -799,16 +833,44 @@ Roe<MediaDeviceArbiter::VoiceDuplexLeases> MediaDeviceArbiter::AcquireVoiceDuple
                                               // A half-open pair closes here, on the lane.
                                             });
   VoiceDuplexLeases leases;
-  leases.mic = std::unique_ptr<AudioDeviceLease>(new AudioDeviceLease(std::move(mic)));
-  leases.speaker = std::unique_ptr<AudioDeviceLease>(new AudioDeviceLease(std::move(speaker)));
   if (!done) {
+    leases.mic = std::unique_ptr<AudioDeviceLease>(new AudioDeviceLease(std::move(mic)));
+    leases.speaker = std::unique_ptr<AudioDeviceLease>(new AudioDeviceLease(std::move(speaker)));
     ArbiterLog().warning << what << " gave up after " << core_->budgets.open_audio.count() << "ms";
     return NotResponding(MediaDeviceKind::Mic, what, core_->budgets.open_audio); // the leases release
   }
-  std::lock_guard lock(outcome->mu);
-  if (!outcome->opened) {
-    return Error(outcome->error.empty() ? std::string("voice duplex unavailable") : outcome->error);
+  std::string unavailable;
+  {
+    std::lock_guard lock(outcome->mu);
+    if (!outcome->opened) {
+      unavailable = outcome->error.empty() ? std::string("voice duplex unavailable") : outcome->error;
+    }
   }
+  if (unavailable.empty()) {
+    leases.mic = std::unique_ptr<AudioDeviceLease>(new AudioDeviceLease(std::move(mic)));
+    leases.speaker = std::unique_ptr<AudioDeviceLease>(new AudioDeviceLease(std::move(speaker)));
+    return leases;
+  }
+  if (!request.separate_if_no_voice_unit) {
+    core_->Unhold(*mic_held);
+    core_->Unhold(*speaker_held);
+    return Error(unavailable);
+  }
+  // Separate devices under the holds already taken: between the two attempts the mic is never free for another holder.
+  ArbiterLog().info << "voice duplex for " << request.holder << " unavailable (" << unavailable
+                    << "): separate mic and speaker under its holds";
+  auto mic_lease = OpenHeldAudio(request, MediaDeviceKind::Mic, *mic_held);
+  if (!mic_lease) {
+    core_->Unhold(*speaker_held);
+    return mic_lease.error();
+  }
+  auto speaker_lease = OpenHeldAudio(request, MediaDeviceKind::Speaker, *speaker_held);
+  if (!speaker_lease) {
+    return speaker_lease.error(); // the mic's lease releases
+  }
+  leases.mic = std::move(*mic_lease);
+  leases.speaker = std::move(*speaker_lease);
+  leases.separate_because = std::move(unavailable);
   return leases;
 }
 

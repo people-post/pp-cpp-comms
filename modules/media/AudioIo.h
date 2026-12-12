@@ -146,6 +146,13 @@ public:
   /** Runs `apply` (an OS route change) on the io thread around the devices: taken (moved from) when true. False when
    *  nothing runs: `apply` is left to the caller, which applies it itself. Only the latest one waits. */
   bool RequestRouteChange(std::function<void()>& apply);
+  /** A route change still waiting, and the holder it was asked for, taken out: it will not run here. Empty when none
+   *  waits. Any thread (a session being retired hands it to the next one of the same call). */
+  struct PendingRoute {
+    std::string holder;
+    std::function<void()> apply;
+  };
+  PendingRoute TakePendingRoute();
   IMediaView::AudioRouteChange RouteChangeState() const;
   bool Reopening() const { return reopening_.load(std::memory_order_acquire); }
   bool CaptureAvailable() const;
@@ -167,7 +174,8 @@ private:
   static void ActivateSession();
   static void ReleaseSession();
   void CloseDevicesLocked();
-  static uint64_t VoiceUnderruns(AudioDeviceLease* lease);
+  void PublishLeasesLocked();
+  void LetDevicesGo();
   void DropPendingRoute();
   std::unique_ptr<AudioDeviceLease> AcquireLease(MediaDeviceKind kind, const std::string& holder);
   Roe<void> EnsureLeases(bool reopen, bool retry_voice = false);
@@ -176,7 +184,8 @@ private:
   AudioResetResult ResetAndReacquire();
   void WaitForMicHandover();
   bool WaitedDevicesGrantable();
-  void TryAcquireVoiceDuplex(std::unique_ptr<AudioDeviceLease>& mic, std::unique_ptr<AudioDeviceLease>& speaker);
+  /** The voice pair, or separate devices under its holds when there is no unit; true when it took both leases. */
+  bool TryAcquireVoiceDuplex(std::unique_ptr<AudioDeviceLease>& mic, std::unique_ptr<AudioDeviceLease>& speaker);
   int PlayoutSlotsLocked(AudioDeviceLease& out);
 
   const Options options_;
@@ -184,14 +193,26 @@ private:
   Spec spec_;
   std::string holder_;
 
-  /** Guards the leases and what is read with them (health, the playout's writes). */
+  /** Guards the leases and the playout's use of them; a device call may run under it. The health read never takes it. */
   mutable std::mutex mu_;
   /** Held while the session runs; opened / reopened by the io thread (their only writer while it runs). */
   std::unique_ptr<AudioDeviceLease> mic_lease_;
   std::unique_ptr<AudioDeviceLease> speaker_lease_;
-  bool capture_available_ = false;
-  /** Voice-processing playout underruns of pairs already released this session; under mu_. */
-  uint64_t vpio_underruns_closed_ = 0;
+  /** Written under mu_; read without it. */
+  std::atomic<bool> capture_available_{false};
+  /** What the health read needs of the leases (I5: it never waits on a device call). Published under mu_ whenever the
+   *  leases change (PublishLeasesLocked); read under health_mu_ alone, which nothing holds across a device call. */
+  struct LeaseView {
+    AudioLeaseHandle mic;
+    AudioLeaseHandle speaker;
+    bool voice = false;
+  };
+  mutable std::mutex health_mu_;
+  LeaseView lease_view_;
+  /** Voice-processing playout underruns: of pairs already released this session, and of the pair held now (the
+   *  playout thread's latest reading). */
+  std::atomic<uint64_t> vpio_underruns_closed_{0};
+  std::atomic<uint64_t> vpio_underruns_live_{0};
   /** This session had a voice-processing pair (io thread only): only then is it worth trying again. */
   bool voice_duplex_opened_ = false;
   /** Set for the rest of this session once voice-processing capture has starved 3 times in a row (I3): the next opens

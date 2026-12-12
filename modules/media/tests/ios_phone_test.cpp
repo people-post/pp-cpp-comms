@@ -1,12 +1,14 @@
 #include "media/AudioSession.h"
 #include "media/testing/EmulatedIosPhone.h"
 #include "media/testing/Expectations.h"
+#include "media/testing/AudioIoRig.h"
 #include "media/testing/FaultDeviceBackend.h"
 #include "media/testing/PhoneCallRig.h"
 
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <future>
 #include <string>
 #include <thread>
 #include <tuple>
@@ -29,8 +31,8 @@ using media_testing::IosTaker;
 using media_testing::PhoneCallRig;
 using AppState = EmulatedIosPhone::AppState;
 
-// Gaps this matrix found (docs/projects/audio-resilience DESIGN § Findings, G1–G3): skipped until ar3 fixes them,
-// so every other case stays a gate. A fix removes its skip.
+// The gaps these cases found (docs/projects/audio-resilience DESIGN § Findings, G1–G3) are fixed (ar3): every case is
+// a gate.
 
 /** I1's budget, from the moment the disruption is over. */
 constexpr auto kRecover = 3s;
@@ -106,8 +108,10 @@ TEST(IosPhoneTest, TheAssistantSendsNoEndedAndTheCallComesBack) {
 
   ASSERT_TRUE(phone.TakeBegins(IosTaker::Assistant));
   EXPECT_TRUE(rig.WaitBothHear(2s, /*heard=*/false));
+  EXPECT_TRUE(rig.Phone().HealthSnapshot().os_has_session) << "I2: the engine's health says the OS has the session";
   phone.TakeEnds();
   EXPECT_TRUE(rig.WaitBothHear(kRecover)) << "I1";
+  EXPECT_FALSE(rig.Phone().HealthSnapshot().os_has_session);
   EXPECT_TRUE(rig.KeepBothHearing()) << "I1: phone hears " << rig.PhoneHearsFar() << " far hears "
                                      << rig.FarHearsPhone();
 }
@@ -163,16 +167,12 @@ class IosBackgroundTakeTest : public ::testing::TestWithParam<std::tuple<IosRetu
 // comes back to the front.
 TEST_P(IosBackgroundTakeTest, AnotherAppInTheBackgroundAndTheReturn) {
   const auto [on_return, mic, voice_pair] = GetParam();
-  if (mic != IosBackgroundMic::Works) {
-    GTEST_SKIP()
-        << "G1: a mic that failed or went silent in the background is not (or not always) reopened at the return";
-  }
   FaultScript script;
   IosRules rules;
-  rules.on_return = std::get<0>(GetParam());
-  rules.background_mic = std::get<1>(GetParam());
+  rules.on_return = on_return;
+  rules.background_mic = mic;
   EmulatedIosPhone phone(script, rules);
-  PhoneCallRig rig(script, media_testing::FaultBackendOptions{std::get<2>(GetParam())});
+  PhoneCallRig rig(script, media_testing::FaultBackendOptions{voice_pair});
   ASSERT_EQ(rig.Start(), "");
   ASSERT_TRUE(rig.WaitBothHear(kStart));
 
@@ -200,6 +200,31 @@ INSTANTIATE_TEST_SUITE_P(Returns, IosBackgroundTakeTest,
                            return std::string(Word(std::get<0>(info.param))) + "_" + Word(std::get<1>(info.param)) +
                                   (std::get<2>(info.param) ? "_VoicePair" : "_Separate");
                          });
+
+// G6 asks the phone's permission, not the machine's: a call started in the background, its mic refused there, gets
+// its mic at the return only once the phone has the permission to record.
+TEST(IosPhoneTest, AMicRefusedInTheBackgroundWaitsForThePhonesPermission) {
+  FaultScript script;
+  IosRules rules;
+  rules.background_mic = IosBackgroundMic::Fails;
+  EmulatedIosPhone phone(script, rules);
+  phone.SetAppState(AppState::Inactive);
+  phone.SetAppState(AppState::Background);
+  phone.SetRecordPermission(MicPermission::NotDetermined);
+  PhoneCallRig rig(script);
+  ASSERT_EQ(rig.Start(), "");
+  ASSERT_TRUE(media_testing::WaitUntil(
+      [&script] { return script.Calls(media_testing::FaultDevice::Mic, media_testing::FaultOp::Open) > 0; }, 2s));
+  ASSERT_EQ(script.Open(media_testing::FaultDevice::Mic), 0) << "the mic opened in the background";
+  phone.SetAppState(AppState::Inactive);
+  phone.SetAppState(AppState::Active);
+  EXPECT_FALSE(rig.WaitBothHear(4s)) << "reopened without the phone's permission";
+
+  phone.SetRecordPermission(MicPermission::Granted);
+  EXPECT_TRUE(rig.WaitBothHear(kRecover));
+  EXPECT_TRUE(rig.KeepBothHearing()) << "I1: phone hears " << rig.PhoneHearsFar() << " far hears "
+                                     << rig.FarHearsPhone();
+}
 
 // R3 at M2: the call starts in the background (answered from a notification) while another app holds the audio; the
 // setActive fails, the call starts on hold, and the return to the front brings it.
@@ -246,9 +271,6 @@ class IosCallKitOtherAppTest : public ::testing::TestWithParam<bool> {};
 // O2 × R6 (interrupted) × R7: another app's media interrupts a CallKit session; CallKit activates it again, or never
 // does (AR007: CallKit is never relied on — the engine takes the session back itself).
 TEST_P(IosCallKitOtherAppTest, AnotherAppOverACallKitSession) {
-  if (!GetParam()) {
-    GTEST_SKIP() << "G2: under CallKit the engine waits for a didActivate that may never come (AR007)";
-  }
   FaultScript script;
   IosRules rules;
   rules.callkit_interrupted_by_other_app = true;
@@ -290,9 +312,6 @@ class IosRewriteTest : public ::testing::TestWithParam<IosRewrite> {};
 
 // D8 (R10) at M3: someone else in the process rewrites the session mid-call.
 TEST_P(IosRewriteTest, ASessionRewrittenMidCallIsTakenBack) {
-  GTEST_SKIP()
-      << "G3: a session rewritten by someone else is not undone (to Playback: only when the starved mic's reopen "
-         "wins the race)";
   FaultScript script;
   EmulatedIosPhone phone(script);
   PhoneCallRig rig(script);
@@ -300,13 +319,24 @@ TEST_P(IosRewriteTest, ASessionRewrittenMidCallIsTakenBack) {
   ASSERT_TRUE(rig.WaitBothHear(kStart));
 
   phone.RewriteSession(GetParam());
-  EXPECT_TRUE(rig.WaitBothHear(kRecover + 1s)); // the hold may hide the loss for a moment
-  EXPECT_TRUE(rig.KeepBothHearing()) << "I1: phone hears " << rig.PhoneHearsFar() << " far hears "
-                                     << rig.FarHearsPhone();
-  const EmulatedIosPhone::Snapshot os = phone.Read();
-  EXPECT_TRUE(os.active);
-  EXPECT_EQ(os.category, EmulatedIosPhone::Category::PlayAndRecord);
-  EXPECT_EQ(os.output, IosPortType::Receiver) << "the call's earpiece choice holds";
+  // The session is the call's again (a rewrite is seen at its notice, a deactivation by the starved mic), then the
+  // call is heard: the meters still hear the moment before the rewrite, so hearing alone would pass too early.
+  const auto the_calls = [&phone] {
+    const EmulatedIosPhone::Snapshot os = phone.Read();
+    return os.active && os.category == EmulatedIosPhone::Category::PlayAndRecord &&
+           (os.options & EmulatedIosPhone::kDefaultToSpeaker) == 0 && os.output == IosPortType::Receiver;
+  };
+  // A rewrite is undone at its notice, before a starved mic's reopen (500 ms) would set the session again anyway.
+  const bool rewrite = GetParam() != IosRewrite::Deactivated;
+  EXPECT_TRUE(media_testing::WaitUntil(the_calls, rewrite ? std::chrono::milliseconds(400) : kRecover))
+      << "the call's session, with its earpiece choice";
+  // I1: hearing that holds begins within the budget (the meters lag a stopped mic: a short gap may show only now).
+  const auto until = std::chrono::steady_clock::now() + kRecover;
+  bool heard = false;
+  while (!heard && std::chrono::steady_clock::now() < until) {
+    heard = rig.WaitBothHear(kRecover) && rig.KeepBothHearing();
+  }
+  EXPECT_TRUE(heard) << "I1: phone hears " << rig.PhoneHearsFar() << " far hears " << rig.FarHearsPhone();
 }
 
 INSTANTIATE_TEST_SUITE_P(Rewrites, IosRewriteTest,
@@ -378,6 +408,54 @@ TEST(IosPhoneTest, AHangUpWhileTakenLeavesACleanSlate) {
   EXPECT_TRUE(next.WaitBothHear(kStart)) << "I3: the next call is not heard";
   EXPECT_TRUE(next.KeepBothHearing()) << "I3: phone hears " << next.PhoneHearsFar() << " far hears "
                                       << next.FarHearsPhone();
+}
+
+// The retired session's skipped Deactivate on iOS: the redial activates before the ended call's cleanup, which then
+// skips its Deactivate (the one that clears the interruption flag). Siri sends no "ended": the retry chain, running
+// while a call has the session, brings the redial back.
+TEST(IosPhoneTest, ARedialBeforeTheEndedCallsCleanupIsNotLeftOnHold) {
+  FaultScript script;
+  EmulatedIosPhone phone(script);
+  PhoneCallRig rig(script);
+  ASSERT_EQ(rig.Start("first"), "");
+  ASSERT_TRUE(rig.WaitBothHear(kStart));
+  ASSERT_TRUE(phone.TakeBegins(IosTaker::Assistant));
+  ASSERT_TRUE(media_testing::WaitUntil([] { return AudioSession::IsInterrupted(); }, 2s));
+
+  rig.Phone().Stop();                 // hang up: the cleanup runs on its own thread
+  ASSERT_EQ(rig.Start("redial"), ""); // activates at once, before that cleanup's Deactivate
+  phone.TakeEnds();
+  EXPECT_TRUE(media_testing::WaitUntil([] { return !AudioSession::IsInterrupted(); }, kRecover))
+      << "the redial left on hold";
+  // I1: hearing that holds begins within the budget (the meters still show the first call's hearing for a moment).
+  const auto until = std::chrono::steady_clock::now() + kRecover;
+  bool heard = false;
+  while (!heard && std::chrono::steady_clock::now() < until) {
+    heard = rig.WaitBothHear(kRecover) && rig.KeepBothHearing();
+  }
+  EXPECT_TRUE(heard) << "I1: phone hears " << rig.PhoneHearsFar() << " far hears " << rig.FarHearsPhone();
+  EXPECT_TRUE(phone.Read().active) << "the ended call's cleanup took the redial's session";
+  ASSERT_TRUE(rig.Stop());
+}
+
+// The voice-processing open's generation bump: each voice-processing open activates the session again; an interruption
+// whose "began" step is still queued must not be dropped as another session's by such a reopen within the call.
+TEST(IosPhoneTest, AReopenDoesNotDropAnInterruptionStillQueued) {
+  AudioSession::ClearInterruption();
+  FaultScript script;
+  EmulatedIosPhone phone(script);
+  IosAudioSession& session = phone.Session();
+  session.ActivateForVoip(); // the call
+  std::promise<void> release;
+  std::shared_future<void> released = release.get_future().share();
+  phone.PostResume([released] { released.wait(); }); // the resume queue is busy for a moment
+  session.OnInterruptionBegan(std::nullopt);         // its "began" step waits behind it
+  session.ActivateForVoip();                         // a voice-processing open, as the unit is built
+  release.set_value();
+  EXPECT_TRUE(phone.Settle());
+  EXPECT_TRUE(AudioSession::IsInterrupted()) << "the interruption was dropped as another session's";
+  session.Deactivate();
+  EXPECT_TRUE(phone.Settle());
 }
 
 } // namespace

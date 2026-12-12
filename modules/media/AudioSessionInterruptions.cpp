@@ -23,6 +23,16 @@ InterruptionHandlers& Registry() {
 }
 
 std::atomic<bool> g_interrupted{false};
+
+struct ReportBoard {
+  std::mutex mu;
+  std::optional<ReconcileReport> report;
+};
+
+ReportBoard& Board() {
+  static ReportBoard board;
+  return board;
+}
 std::atomic<int64_t> g_route_changed_ms{0};
 
 } // namespace
@@ -78,6 +88,18 @@ bool IsInterrupted() {
 
 void ClearInterruption() {
   g_interrupted.store(false);
+}
+
+void PublishReconcileReport(std::optional<ReconcileReport> report) {
+  ReportBoard& board = Board();
+  std::lock_guard<std::mutex> lock(board.mu);
+  board.report = std::move(report);
+}
+
+std::optional<ReconcileReport> ReadReconcileReport() {
+  ReportBoard& board = Board();
+  std::lock_guard<std::mutex> lock(board.mu);
+  return board.report;
 }
 
 } // namespace AudioSession

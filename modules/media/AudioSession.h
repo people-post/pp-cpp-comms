@@ -3,7 +3,9 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
+#include "media/MicPermission.h"
 #include "media/types/Names.h"
 
 namespace pp::media {
@@ -107,6 +109,44 @@ void NotifyVoiceProcessingStarted(double sample_rate, int channels, int bypass, 
  * there the page keeps what it said before. Pure platform fact; the call's health still records it.
  */
 bool MicNotOpenHintApplies();
+
+/**
+ * The device has a mic of its own (iOS, Android): a wanted mic that opens to no device, or that gives exact zeros, is
+ * broken — the capture thread reopens it — not absent or quiet. False on desktop, where no mic at all, or a virtual one
+ * that gives zeros, is normal. Pure platform fact.
+ */
+bool HasOwnMic();
+
+/**
+ * The OS permission to record, as the session's platform has it (MicPermission.h): the phone's on iOS and Android,
+ * and the emulated phone's in tests. Never opens the microphone.
+ */
+MicPermission RecordPermission();
+
+/**
+ * One step of the live session's reconciliation (AR006, DESIGN § Device reconciliation): read back what the OS has
+ * (never our own flags), compare it with what the call wants, and mend what differs, with backoff. The capture
+ * thread runs it once a second while a call's mic is wanted. No-op where the platform reads nothing back.
+ */
+/** Returns a route repair (the OS has another route than the call's choice) for the caller to run as a route change,
+ *  around the devices: on Android a route change kills an open recording stream. Empty: none. */
+std::function<void()> Reconcile(int64_t now_ms);
+/** The call's audio ended: a mismatch still open is counted as given up, and the next call starts clean. */
+void EndReconcile(int64_t now_ms);
+
+/** A mismatch the reconciliation could not mend (ReconcileMismatch::Reported), for the engine's health (I2). */
+struct ReconcileReport {
+  /** A fixed word: "session", "focus". */
+  std::string device;
+  /** What the OS has, in fixed words (no names). */
+  std::string observed;
+  /** When it began (util::MonotonicNowMs). */
+  int64_t since_ms = 0;
+};
+/** The platform's reconciliation publishes its report after each step (none: nothing to tell). Any thread. */
+void PublishReconcileReport(std::optional<ReconcileReport> report);
+/** The report last published; a copy under a lock held for nothing else (the health read never waits). Any thread. */
+std::optional<ReconcileReport> ReadReconcileReport();
 
 /**
  * The microphone diagnostics gate: set once at startup by the app (true wherever the staging origin is compiled in,

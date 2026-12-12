@@ -6,7 +6,9 @@
 // an emulated phone (audio-resilience B4, AR004).
 
 #include <cstdint>
+#include <functional>
 #include <string>
+#include "media/MicPermission.h"
 #include "media/types/Names.h"
 
 namespace pp::media {
@@ -40,6 +42,12 @@ public:
 
   virtual void NotifyVoiceProcessingStarted(double /*sample_rate*/, int /*channels*/, int /*bypass*/, int /*agc*/) {}
   virtual bool MicNotOpenHintApplies() { return false; }
+  virtual bool HasOwnMic() { return false; }
+  /** The recording permission as the phone has it (AudioSession::RecordPermission); the desktop's is the OS's. */
+  virtual MicPermission RecordPermission() { return MicPermissionState(); }
+  /** One reconcile step (AudioSession::Reconcile); returns a route repair to run around the devices, or nothing. */
+  virtual std::function<void()> Reconcile(int64_t /*now_ms*/) { return {}; }
+  virtual void EndReconcile(int64_t /*now_ms*/) {}
   virtual void NoteToneStreamClosed(const char* /*holder*/, int64_t /*since_stop_ms*/) {}
 
   virtual int OpusEncoderComplexity() { return 8; }
