@@ -43,6 +43,8 @@ struct CallMediaPlaneDeps {
   /** This profile's verdicts on mesh nodes (the media hop ranking demotes what it distrusts). */
   std::function<std::shared_ptr<MeshNodeReputation>()> node_reputation;
   std::function<std::vector<mesh::MeshDirectoryNode>()> list_dht_nodes;
+  /** The mesh's effective seeds; null = the current MeshHost's (EffectiveSeeds). */
+  std::function<std::vector<mesh::MeshSeed>()> effective_seeds;
   std::function<bool()> seed_dial_ok;
   /** Stack computes advertise set (role + ephemeral desire + MeshHost). */
   std::function<std::vector<std::string>()> local_listen_multiaddrs;

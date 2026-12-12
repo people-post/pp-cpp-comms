@@ -3,6 +3,7 @@
 #include "core/people/MeshNodeReputation.h"
 #include "mesh/reach/MeshReachPorts.h"
 #include "live/types/ILiveTransport.h"
+#include "mesh/host/MeshBootstrap.h"
 #include "mesh/l4/media_relay/client/IMediaRelayClient.h"
 #include "mesh/media_plane/MediaRelayAttach.h"
 #include "mesh/l4/media_relay/MediaRelayTypes.h"
@@ -36,7 +37,11 @@ struct CallHopMediaRelayDeps {
   uint64_t objects_snap = 0;
   /** The mesh's `work` executor: where an attach continues off the IO strand (null = inline; tests). */
   std::shared_ptr<pp::Executor> work;
-  std::vector<std::string> bootstrap_peers;
+  /**
+   * The mesh's effective seeds (MeshHost::EffectiveSeeds), read at each ranking: the configured ones are the org
+   * seeds, the trusted_relay ones what trusted_relays_only keeps. Null = none.
+   */
+  std::function<std::vector<mesh::MeshSeed>()> effective_seeds;
   bool prefer_contacts = true;
   /** Privacy: only org seeds and Friendly contacts' nodes carry call media. */
   bool trusted_relays_only = false;

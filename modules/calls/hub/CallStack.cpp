@@ -302,6 +302,7 @@ void CallStack::SyncMediaPlaneDeps() {
   plane_deps.list_directory_nodes = deps_.list_directory_nodes;
   plane_deps.node_reputation = deps_.node_reputation;
   plane_deps.list_dht_nodes = deps_.list_dht_nodes;
+  plane_deps.effective_seeds = deps_.effective_seeds;
   plane_deps.seed_dial_ok = deps_.seed_dial_ok;
   plane_deps.local_listen_multiaddrs = [this]() { return LocalCallListenMultiaddrs(); };
   plane_deps.peer_has_media_relay = [this](const std::string& peer_id) {

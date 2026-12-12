@@ -94,6 +94,8 @@ struct CallStackDeps {
   std::function<std::shared_ptr<MeshNodeReputation>()> node_reputation;
   /** DHT peer_routing cache (n2-caps); directory-shaped nodes. */
   std::function<std::vector<mesh::MeshDirectoryNode>()> list_dht_nodes;
+  /** The mesh's effective seeds (calls' relay ranking); null = the current MeshHost's (EffectiveSeeds). */
+  std::function<std::vector<mesh::MeshSeed>()> effective_seeds;
   /** Reachability seed probe — when false, hop policy skips org seed candidates. */
   std::function<bool()> seed_dial_ok;
 

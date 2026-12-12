@@ -1,4 +1,5 @@
 #include "calls/testing/InMemoryCallStores.h"
+#include "calls/testing/ConfiguredSeeds.h"
 #include "calls/hub/CallHopPath.h"
 #include "live/transport/MonotonicNowClock.h"
 #include "amp/L1/Clock.h"
@@ -422,7 +423,8 @@ protected:
     CallHopPath::MediaRelayDeps deps;
     deps.relay = relay_.get();
     deps.dial = dial_.get();
-    deps.bootstrap_peers = {"/ip4/1.2.3.4/tcp/443/p2p/12D3KooWCmqCKgBL47m25WzUgiAPayf3GqKiRosmPvAqp2MQUFYR"};
+    deps.effective_seeds =
+        ConfiguredSeeds({"/ip4/1.2.3.4/tcp/443/p2p/12D3KooWCmqCKgBL47m25WzUgiAPayf3GqKiRosmPvAqp2MQUFYR"});
     deps.prefer_contacts = false;
     SetRelayDeps(std::move(deps));
     dial_->force_dialable["12D3KooWCmqCKgBL47m25WzUgiAPayf3GqKiRosmPvAqp2MQUFYR"] = true;
@@ -838,7 +840,8 @@ TEST_F(CallHopPathTest, EphemeralStartedDoesNotPreferLocalWithoutFlag) {
   deps.dial = dial_.get();
   deps.prefer_contacts = false;
   deps.prefer_local_as_hop = false;
-  deps.bootstrap_peers = {"/ip4/1.2.3.4/tcp/443/p2p/12D3KooWCmqCKgBL47m25WzUgiAPayf3GqKiRosmPvAqp2MQUFYR"};
+  deps.effective_seeds =
+      ConfiguredSeeds({"/ip4/1.2.3.4/tcp/443/p2p/12D3KooWCmqCKgBL47m25WzUgiAPayf3GqKiRosmPvAqp2MQUFYR"});
   deps.local_advertise_multiaddrs = {"/ip4/10.0.0.9/tcp/1/p2p/" + relay_->local_peer_id};
   SetRelayDeps(std::move(deps));
   dial_->force_dialable["12D3KooWCmqCKgBL47m25WzUgiAPayf3GqKiRosmPvAqp2MQUFYR"] = true;
@@ -897,7 +900,7 @@ TEST_F(CallHopPathTest, HopHintPreferLocalFallsBackToSharedPublicHop) {
   deps.dial = dial_.get();
   deps.prefer_local_as_hop = true;
   deps.local_advertise_multiaddrs = {"/ip4/10.0.0.1/tcp/18517/p2p/" + relay_->local_peer_id};
-  deps.bootstrap_peers = {"/ip4/1.2.3.4/tcp/443/p2p/" + seed};
+  deps.effective_seeds = ConfiguredSeeds({"/ip4/1.2.3.4/tcp/443/p2p/" + seed});
   // Link scope so first hop is PreferLocal; guest then hints public seed.
   WireLinkScopeRemotes(deps, "account:A", {"account:A", "account:B", "account:C"});
   SetRelayDeps(std::move(deps));
@@ -942,7 +945,8 @@ TEST_F(CallHopPathTest, HopHintRefusesWhenGuestPrefsMissOwnerDialable) {
   deps.dial = dial_.get();
   deps.prefer_local_as_hop = true;
   deps.local_advertise_multiaddrs = {"/ip4/10.0.0.1/tcp/18517/p2p/" + relay_->local_peer_id};
-  deps.bootstrap_peers = {"/ip4/1.2.3.4/tcp/443/p2p/12D3KooWCmqCKgBL47m25WzUgiAPayf3GqKiRosmPvAqp2MQUFYR"};
+  deps.effective_seeds =
+      ConfiguredSeeds({"/ip4/1.2.3.4/tcp/443/p2p/12D3KooWCmqCKgBL47m25WzUgiAPayf3GqKiRosmPvAqp2MQUFYR"});
   WireLinkScopeRemotes(deps, "account:A", {"account:A", "account:B", "account:C"});
   SetRelayDeps(std::move(deps));
   dial_->force_dialable["12D3KooWCmqCKgBL47m25WzUgiAPayf3GqKiRosmPvAqp2MQUFYR"] = true;
@@ -1035,7 +1039,8 @@ TEST_F(CallHopPathTest, TheOwnerPicksWhenADurableRelayIsListed) {
   deps.dial = dial_.get();
   deps.prefer_contacts = false;
   deps.prefer_local_as_hop = false;
-  deps.bootstrap_peers = {"/ip4/1.2.3.4/tcp/443/p2p/12D3KooWCmqCKgBL47m25WzUgiAPayf3GqKiRosmPvAqp2MQUFYR"};
+  deps.effective_seeds =
+      ConfiguredSeeds({"/ip4/1.2.3.4/tcp/443/p2p/12D3KooWCmqCKgBL47m25WzUgiAPayf3GqKiRosmPvAqp2MQUFYR"});
   deps.list_media_relay_peers = []() { return std::vector<std::string>{"12D3KooWDurableNode"}; };
   SetRelayDeps(std::move(deps));
   dial_->force_dialable["12D3KooWCmqCKgBL47m25WzUgiAPayf3GqKiRosmPvAqp2MQUFYR"] = true;
@@ -1110,7 +1115,7 @@ TEST_F(CallHopPathTest, SoftMigrateRepickLeavesPreferLocalForSharedPublicHop) {
   deps.dial = dial_.get();
   deps.prefer_local_as_hop = true;
   deps.local_advertise_multiaddrs = {"/ip4/10.0.0.1/tcp/18517/p2p/" + relay_->local_peer_id};
-  deps.bootstrap_peers = {"/ip4/1.2.3.4/tcp/443/p2p/" + seed};
+  deps.effective_seeds = ConfiguredSeeds({"/ip4/1.2.3.4/tcp/443/p2p/" + seed});
   WireLinkScopeRemotes(deps, "account:A", {"account:A", "account:B", "account:C"});
   SetRelayDeps(std::move(deps));
   dial_->force_dialable[seed] = true;
@@ -1148,7 +1153,7 @@ TEST_F(CallHopPathTest, WideScopePicksOrgSeedNotPreferLocal) {
   deps.dial = dial_.get();
   deps.prefer_local_as_hop = true;
   deps.local_advertise_multiaddrs = {"/ip4/10.0.0.1/tcp/18517/p2p/" + relay_->local_peer_id};
-  deps.bootstrap_peers = {"/ip4/54.1.2.3/tcp/443/p2p/" + seed};
+  deps.effective_seeds = ConfiguredSeeds({"/ip4/54.1.2.3/tcp/443/p2p/" + seed});
   // Cross-net remotes → Wide; PreferLocal must not win.
   auto remotes = std::make_shared<std::unordered_map<std::string, std::vector<std::string>>>();
   (*remotes)["account:B"] = {"/ip4/54.9.9.9/tcp/443/p2p/b"};
@@ -1181,7 +1186,7 @@ TEST_F(CallHopPathTest, WideMissingRemotesPicksSeed) {
   deps.dial = dial_.get();
   deps.prefer_local_as_hop = true;
   deps.local_advertise_multiaddrs = {"/ip4/10.0.0.1/tcp/18517/p2p/" + relay_->local_peer_id};
-  deps.bootstrap_peers = {"/ip4/1.2.3.4/tcp/443/p2p/" + seed};
+  deps.effective_seeds = ConfiguredSeeds({"/ip4/1.2.3.4/tcp/443/p2p/" + seed});
   // No resolve_remote_listen → joined remotes get empty MAs → Wide.
   SetRelayDeps(std::move(deps));
   dial_->force_dialable[seed] = true;
@@ -1205,7 +1210,7 @@ TEST_F(CallHopPathTest, LinkWithoutLanConfirmedPicksSeed) {
   deps.dial = dial_.get();
   deps.prefer_local_as_hop = true;
   deps.local_advertise_multiaddrs = {"/ip4/192.168.1.10/tcp/18517/p2p/" + relay_->local_peer_id};
-  deps.bootstrap_peers = {"/ip4/54.1.2.3/tcp/443/p2p/" + seed};
+  deps.effective_seeds = ConfiguredSeeds({"/ip4/54.1.2.3/tcp/443/p2p/" + seed});
   auto remotes = std::make_shared<std::unordered_map<std::string, std::vector<std::string>>>();
   (*remotes)["account:B"] = {"/ip4/192.168.1.20/tcp/1/p2p/b"};
   (*remotes)["account:C"] = {"/ip4/192.168.1.30/tcp/1/p2p/c"};
@@ -1301,7 +1306,7 @@ TEST_F(CallHopPathTest, HopHintAfterAttachedSeedRefanoutsOnly) {
   deps.dial = dial_.get();
   deps.prefer_local_as_hop = true;
   deps.local_advertise_multiaddrs = {"/ip4/10.0.0.1/tcp/18517/p2p/" + relay_->local_peer_id};
-  deps.bootstrap_peers = {"/ip4/54.1.2.3/tcp/443/p2p/" + seed};
+  deps.effective_seeds = ConfiguredSeeds({"/ip4/54.1.2.3/tcp/443/p2p/" + seed});
   auto remotes = std::make_shared<std::unordered_map<std::string, std::vector<std::string>>>();
   (*remotes)["account:B"] = {"/ip4/54.9.9.9/tcp/443/p2p/b"};
   (*remotes)["account:C"] = {"/ip4/44.1.1.1/tcp/443/p2p/c"};
@@ -2237,7 +2242,7 @@ TEST_F(CallHopPathTest, TheOwnerSendsAGuestBackToItsWorkingHopBeforeRefusingIt) 
   deps.dial = dial_.get();
   deps.prefer_local_as_hop = true;
   deps.local_advertise_multiaddrs = {"/ip4/10.0.0.1/tcp/18517/p2p/" + relay_->local_peer_id};
-  deps.bootstrap_peers = {"/ip4/54.1.2.3/tcp/443/p2p/" + seed};
+  deps.effective_seeds = ConfiguredSeeds({"/ip4/54.1.2.3/tcp/443/p2p/" + seed});
   auto remotes = std::make_shared<std::unordered_map<std::string, std::vector<std::string>>>();
   (*remotes)["account:B"] = {"/ip4/54.9.9.9/tcp/443/p2p/b"};
   (*remotes)["account:C"] = {"/ip4/44.1.1.1/tcp/443/p2p/c"};

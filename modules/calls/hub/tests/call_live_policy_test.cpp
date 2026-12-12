@@ -4,6 +4,7 @@
 // V067's liveness windows, and how long a joiner waits for the hop's attach. A change of any is a decision first, then
 // here.
 #include "calls/hub/CallLivePolicy.h"
+#include "calls/testing/ConfiguredSeeds.h"
 #include "live/hub/LivePairPath.h"
 
 #include "calls/hub/CallHopRanking.h"
@@ -78,7 +79,8 @@ TEST(CallLivePolicyTest, TheRelayCandidatesAreTheDevicesHopRanking) {
     ContactsStore contacts(dir.string());
     CallHopRanking ranking(contacts);
     CallHopMediaRelayDeps deps;
-    deps.bootstrap_peers = {"/ip4/1.2.3.4/tcp/443/p2p/12D3KooWCmqCKgBL47m25WzUgiAPayf3GqKiRosmPvAqp2MQUFYR"};
+    deps.effective_seeds =
+        ConfiguredSeeds({"/ip4/1.2.3.4/tcp/443/p2p/12D3KooWCmqCKgBL47m25WzUgiAPayf3GqKiRosmPvAqp2MQUFYR"});
     deps.prefer_contacts = false;
     ranking.SetMediaRelayDeps(&deps);
 
@@ -94,6 +96,41 @@ TEST(CallLivePolicyTest, TheRelayCandidatesAreTheDevicesHopRanking) {
       EXPECT_EQ(got[i].multiaddr, want[i].multiaddr) << i;
     }
     policy.SetRanking(nullptr);
+  }
+  std::filesystem::remove_all(dir);
+}
+
+TEST(CallLivePolicyTest, TheRankingTakesTheMeshsConfiguredSeedsAsOrgSeeds) {
+  // MB001: the mesh's effective seeds; a directory node's entry comes in as a directory node, not as an org seed.
+  const std::string configured = "12D3KooWCmqCKgBL47m25WzUgiAPayf3GqKiRosmPvAqp2MQUFYR";
+  const std::string directory = "12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXTN";
+  const std::filesystem::path dir =
+      std::filesystem::temp_directory_path() / ("pp_call_live_policy_" + util::GenerateUuid());
+  std::filesystem::create_directories(dir);
+  {
+    ContactsStore contacts(dir.string());
+    CallHopRanking ranking(contacts);
+    CallHopMediaRelayDeps deps;
+    deps.effective_seeds = [&] {
+      return std::vector<mesh::MeshSeed>{
+          {directory, "/ip4/5.6.7.8/tcp/443/p2p/" + directory, mesh::MeshSeedOrigin::DirectoryNode, false},
+          {configured, "/ip4/1.2.3.4/tcp/443/p2p/" + configured, mesh::MeshSeedOrigin::Configured, true},
+      };
+    };
+    deps.prefer_contacts = false;
+    ranking.SetMediaRelayDeps(&deps);
+    const auto peers = [&ranking] {
+      std::vector<std::string> ids;
+      for (const mesh::MeshHopCandidate& hop : ranking.Ranked()) {
+        ids.push_back(hop.peer_id);
+      }
+      return ids;
+    };
+    EXPECT_EQ(peers(), std::vector<std::string>{configured});
+    deps.trusted_relays_only = true;
+    EXPECT_EQ(peers(), std::vector<std::string>{configured}) << "the configured seed is a trusted relay";
+    deps.effective_seeds = nullptr;
+    EXPECT_TRUE(peers().empty()) << "no mesh: no seeds";
   }
   std::filesystem::remove_all(dir);
 }

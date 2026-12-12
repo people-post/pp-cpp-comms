@@ -1,5 +1,7 @@
 #pragma once
 
+#include "mesh/host/MeshBootstrap.h"
+
 #include "calls/testing/InMemoryCallStores.h"
 #include "delivery/types/SystemControl.h"
 
@@ -312,6 +314,8 @@ inline void BuildStackSide(StackSide& side, const std::string& tag, uint8_t dek_
   deps.mesh = []() -> mesh::MeshHost* { return nullptr; };
   deps.list_directory_nodes = []() { return std::vector<mesh::MeshDirectoryNode>{}; };
   deps.list_dht_nodes = []() { return std::vector<mesh::MeshDirectoryNode>{}; };
+  // No MeshHost here: its effective seeds are the side's configured ones, read as the test sets them.
+  deps.effective_seeds = [&side]() { return mesh::EffectiveMeshSeeds(side.mesh_config.bootstrap_peers, {}); };
   deps.seed_dial_ok = [ok = options.seed_dial_ok]() { return ok; };
   deps.prefetch_peer_reachability = [](const std::string&) {};
   deps.sync_mobile_ephemeral_listen = []() {};
