@@ -272,6 +272,8 @@ public:
    */
   Roe<void> AdmitJoiner(const LiveParticipantId& who);
   Roe<void> RefuseJoiner(const LiveParticipantId& who, const std::string& reason);
+  /** Joining in band: streams heard whose join ask has not come yet (`LiveInBand::Unasked`; 0 with no in-band signals). */
+  size_t UnaskedJoiners() const;
   /** The in-band signals (null: the session's product carries its signals itself). */
   LiveInBand* InBand() { return in_band_.get(); }
   /** A signal `from` sent, taken: the session acts on its own (a seat notice, a keyframe asked of it), the rest go up. */

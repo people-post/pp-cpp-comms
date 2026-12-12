@@ -153,6 +153,12 @@ Built 2026-12-12 on the relay's publisher announcements (pp-cpp-mesh 13.5, Hongw
   its id for the rest of the session. The one refused reads that refusal with the key its refuser introduced itself
   with (`live_event::JoinRefused{by, reason}`). Who may join, and whether a newcomer admits the members it hears ask,
   stay the product's: the link is the capability (*Identity is trust on first use*).
+- **Who is still knocking.** `LiveSession::UnaskedJoiners()` counts the streams heard whose join ask has not come
+  yet, so a product that decides once everyone has asked (a host starting a match) waits for 0 rather than guessing
+  a settle window: an ask comes by repair, a few round trips after the stream is announced. A stream whose id was
+  refused here stops counting once its key comes; one that never asks counts until the relay says it left, so the
+  product keeps its own deadline. Found with a product outside this repo starting its match the moment it admitted
+  its first joiner (2026-12-12).
 - **Leaving.** A publisher the relay says left is forgotten here if it was held, not yet decided.
 
 ## Keys by epoch (P3)

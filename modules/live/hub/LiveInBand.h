@@ -105,6 +105,12 @@ public:
   Roe<void> RefuseJoiner(const LiveParticipantId& who, const std::string& reason);
   /** Joiners whose identity keys are held, not yet admitted or refused (tests, logs). */
   size_t Joiners() const { return joiners_.size(); }
+  /**
+   * Streams heard and not admitted whose join ask has not come yet: someone is knocking. A product that decides once
+   * everyone has asked waits for 0 (with its own deadline: a stream that never asks, a forger's say, counts until
+   * the relay says it left).
+   */
+  size_t Unasked() const;
   /** A joiner held at most (more: the next is refused until one is decided). */
   static constexpr size_t kMaxJoiners = 64;
   /** Signals taken and refused since the start (tests, logs). */

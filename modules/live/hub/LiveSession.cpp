@@ -381,6 +381,10 @@ Roe<void> LiveSession::AdmitJoiner(const LiveParticipantId& who) {
   return in_band_->AdmitJoiner(who);
 }
 
+size_t LiveSession::UnaskedJoiners() const {
+  return in_band_ ? in_band_->Unasked() : 0;
+}
+
 Roe<void> LiveSession::RefuseJoiner(const LiveParticipantId& who, const std::string& reason) {
   PP_ASSERT_ON_OWNER(kMediaSessionsOwner);
   if (!in_band_) {
