@@ -156,5 +156,14 @@ if(NOT PP_HEADLESS)
   endif()
 
 
+  if(PP_BUILD_TESTS)
+    # pp_media_testing (audio-resilience B3): audio devices for tests that work like real ones until a test injects a
+    # fault (fail, hang until let go, silence, slow) at open, read, write or close. Headless.
+    pp_comms_add_library(pp_media_testing
+      SOURCES
+        testing/FaultDeviceBackend.cpp
+      PUBLIC_LIBS
+        pp_media)
+  endif()
   pp_add_test_subdirectory(tests)
 endif()

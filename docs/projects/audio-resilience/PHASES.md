@@ -18,7 +18,7 @@ the freeze on it from before the move lifts with this phase, each change listed 
 - [x] README / DESIGN / DECISIONS (AR001–AR006) / PHASES / CURRENT_STATE (2026-11-20, 2026-12-01)
 - [x] Reshape for this repository (2026-12-12): O1 without CallKit the baseline (AR007), our own evidence and every
   variant (AR008), the order (AR009), the scope (AR010); AR006 accepted
-- [ ] Review of the reshape
+- [x] Review of the reshape (#46, merged 2026-12-12)
 - [ ] Device check list baseline on our Android phone (DESIGN § Device check list), results against A1–A9; an iPhone's
   when one is at hand
 
@@ -28,7 +28,7 @@ the freeze on it from before the move lifts with this phase, each change listed 
 
 Behaviour-neutral. Each step lands with the existing tests and golden traces unchanged.
 
-- [ ] Fault backend (B3): per kind (mic, speaker, voice pair) × operation (open, read, write, close) × behaviour (fail,
+- [x] Fault backend (B3): per kind (mic, speaker, voice pair) × operation (open, read, write, close) × behaviour (fail,
   hang until let go, silence, slow) × from step
 - [ ] Tone backend and heard read-out (B1): a frequency per participant; per remote stream level, tone present, since,
   in `MediaEngineHealth`; no audio content leaves the process

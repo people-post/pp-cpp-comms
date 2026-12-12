@@ -6,14 +6,15 @@
 
 Design reshaped for this repository (AR007–AR010, AR006 accepted as the core): the session a product owns, without
 CallKit, is the baseline; certainty comes from our own tests and phones, never from logs of people's phones; the test
-bed comes first, then the matrix, then reconciliation and the fixes. **No build phase started.** Next: review of the
-reshape and the Android device baseline (ar0's last boxes), then ar1.
+bed comes first, then the matrix, then reconciliation and the fixes. **ar1 in progress** (the test bed): the fault
+backend is in; next the tone and the heard read-out (B1). The Android device baseline waits for a person at the phones.
 
 ## Landed
 
 | Item | State |
 |------|-------|
 | ar0 docs | README / DESIGN / DECISIONS / PHASES / CURRENT_STATE; reshaped 2026-12-12 |
+| ar1 fault backend (B3) | `media/testing/FaultDeviceBackend` (`pp_media_testing`) with its own tests; nothing in the engine changed |
 
 ## Related work
 

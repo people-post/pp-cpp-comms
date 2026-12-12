@@ -181,10 +181,14 @@ What can outlive a call today (I3's ledger). Each entry gets a "fresh?" read-out
 
 ### B3 — Fault-injecting device backend
 
-- An `IMediaDeviceBackend` whose endpoints follow a script: per kind (mic, speaker, voice pair) and per operation (open,
-  read, write, close), **fail**, **hang until let go**, **give silence**, **slow by N ms**, from a step on.
-- The first instance exists in draft #9: `media_engine_redial_test.cpp` wedges the mic read during an interruption and
-  shows the redial refused the mic (I4).
+- `media/testing/FaultDeviceBackend` (`pp_media_testing`): an `IMediaDeviceBackend` whose devices work like real ones
+  — a mic that gives a quiet room's signal at its rate (never exact zeros), a speaker that drains at its rate and
+  counts what it played — until the test's `FaultScript` injects a fault: per device (mic, speaker, voice pair) and
+  operation (open, read, write, close), **fail**, **hang until removed**, **give silence**, **slow by N ms**, after a
+  number of calls let through. The script counts calls, held calls and open devices (I4's read-out); the mic's signal
+  can be set (B1's tone). With or without a voice-processing unit.
+- Draft #9's `media_engine_redial_test.cpp` (the mic read wedged during an interruption; the redial refused the mic,
+  I4) moves onto it in ar2.
 - The matrix in gtest: D6 × M3–M7 × the separate-devices and voice-pair paths, each checked against I3, I4, I5.
 
 ### B4 — Platform audio emulator
