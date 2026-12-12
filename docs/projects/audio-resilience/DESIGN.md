@@ -277,6 +277,40 @@ the invariants under each, and the emulator runs each.
 | A8 | `AudioRecord` can feed exact zeros after a speaker or mode change until reopened | Assumed (comment in `StartCaptureLoop`) | it does; it does not |
 | A9 | Capture in the background needs a microphone foreground service started while in the foreground (API 28: background apps get no mic input; 30+: while-in-use permission; 34+: the service's `microphone` type declared); without it the mic gives zeros or fails | Doc | zeros; an error; the service refused to start |
 
+## The audio I/O (AR011)
+
+`media/AudioIo`: a session's audio devices, apart from its data flow. The engine creates one per media session and
+talks to it only through this interface.
+
+**Owns:** the mic and speaker leases (the voice-processing pair or separate devices, the fallback between them, the
+pair disabled for the call after repeated starvation); the OS session's activation and its release at the end (with the
+process-wide generation that keeps a retired session from undoing a newer one); opening, reopening and rebuilding the
+devices (starvation, a reopen asked for, the devices free again, the audio rebuild); route changes (the mic closed
+first where the platform needs it); the reaction to the OS taking and returning the audio; the mic handover from the
+session before; in ar3, reconciliation (AR006). Its threads: **io** (opens, reopens, reads the mic) and **playout**
+(the device clock, writes the speaker).
+
+**Gives the call** (on the io thread) captured frames of 20 ms: the mic's PCM with its first sample's time, or paced
+silence and why (no device, starved, the OS has the session). The call mutes, encodes and sends; with the OS holding
+the session it sends silence whatever the frame holds.
+
+**Takes from the call** (on the playout thread): the next 20 ms frame to play, mixed by the call; it applies the
+voice unit's gain and writes it. The device's queue decides how many frames a tick takes.
+
+**Reports:** capture available, waiting for devices, reopening, capture lost, the mic missing since, the voice
+unit's underruns and diagnostics, the route change state — the parts of `MediaEngineHealth` and `IMediaView` that are
+about devices.
+
+**Asked by the engine:** start (the session's spec and holder), stop, join (with the slow-join watch), release;
+reopen (the interruption's end, SoftMigrate, a speaker tap's reopen); a route change to run around the devices.
+
+**Lock order:** `AudioIo` never calls the engine while holding its own lock, and the engine never calls `AudioIo`
+under its media lock; a frame crosses with no lock held on the other side.
+
+**Tests:** `audio_io_test` drives it alone against the fault backend (B3) and the emulated phones (B4): the matrix's
+home. The engine's data flow is tested with PCM in and out. The call rigs (`AudioCallRig`, `PhoneCallRig`) are the
+integration check: a few cases per platform, not the matrix.
+
 ## Device reconciliation (AR006)
 
 Accepted 2026-12-12 as the core. A call keeps what it wants of its devices apart from what it observes, and closes the
@@ -388,6 +422,21 @@ Each is covered by a case of the matrix and fixed in ar3 (by reconciliation or b
 | Coming back re-checks nothing unless the interruption flag is set (iOS `DidBecomeActive`; Android `NotifyHostResumed` only re-asks a focus lost for good), and a refused or delayed focus grant (A3) never marks the call interrupted | `AudioSession_Ios.mm` app-active observer; `AudioSession_Android.cpp` `NotifyHostResumed` | B4, B5, I1 |
 | A session rewritten by someone else in the process (D8: SDL, R10) is not re-applied: the route-change observer only logs | `AudioSession_Ios.mm` route observer | B4 (R10), I1 |
 | A ringtone started during a live call opens a second SDL device, whose open and close rewrite the call's iOS session (R10): to Playback (no input) beside a voice-processing call, or PlayAndRecord + DefaultToSpeaker beside an SDL one. Whether to ring during a live call is the product's (below) | `modules/calls/audio/CallRingtone` | B4 (R10, D8), I1 |
+
+Reproduced on the emulated iPhone (`media/tests/ios_phone_test.cpp`; each case skipped, naming its gap, until ar3
+fixes it):
+
+- **G1** — a mic that failed or went silent in the background (R4) is not reopened at the return to the front: the
+  far end hears nothing. Always when "ended" arrives in the background; on the voice-pair path, whatever R11 does,
+  always for a silent mic and by timing for a failed one. The coming-back and digital-silence findings above.
+- **G2** — another app's take of a CallKit session that CallKit never activates again (R6 interrupted, R7 never):
+  the call stays silent. The `TryResume` under CallKit finding.
+- **G3** — a session rewritten by someone else is not undone: to PlayAndRecord + DefaultToSpeaker the call stays on
+  the speaker; deactivated, it stays without its mic; to Playback it comes back only when the starved mic's reopen
+  (which activates again) wins the race. The rewritten-session finding.
+
+Not reproduced: the R12 speaker finding on iOS — the call's speaker choice is also in its category
+(`DefaultToSpeaker`), so the route comes back to the speaker after a headset comes and goes.
 
 ### Handed to their owners
 

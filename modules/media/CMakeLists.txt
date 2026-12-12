@@ -161,14 +161,19 @@ if(NOT PP_HEADLESS)
 
 
   if(PP_BUILD_TESTS)
-    # pp_media_testing (audio-resilience B3): audio devices for tests that work like real ones until a test injects a
-    # fault (fail, hang until let go, silence, slow) at open, read, write or close. Headless.
+    # pp_media_testing (audio-resilience B3, B4): audio devices for tests that work like real ones until a test injects
+    # a fault (fail, hang until let go, silence, slow) at open, read, write or close; emulated phones that move them;
+    # call rigs. Headless.
     pp_comms_add_library(pp_media_testing
       SOURCES
         testing/AudioCallRig.cpp
+        testing/EmulatedIosPhone.cpp
         testing/FaultDeviceBackend.cpp
+        testing/PhoneCallRig.cpp
       PUBLIC_LIBS
-        pp_media)
+        pp_media
+      PRIVATE_LIBS
+        Opus::opus)
   endif()
   pp_add_test_subdirectory(tests)
 endif()

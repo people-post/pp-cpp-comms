@@ -4,6 +4,7 @@
 // fails, hangs until let go, gives silence, or is slow. The engine, the arbiter and their tests run on it unchanged;
 // the matrix (D6 × the moments) is built from it. Headless; nothing here touches an OS device.
 
+#include "media/HearingMeter.h"
 #include "media/MediaDeviceArbiter.h"
 
 #include <chrono>
@@ -28,7 +29,8 @@ enum class FaultOp { Open, Read, Write, Close };
  * - Fail: an open is refused (null, with an error); a read returns -1; a write returns false. Not for Close.
  * - Hang: the call blocks until the fault is removed (Remove, Heal). A device that never answers.
  * - Silence: a read gives exact zeros, at the device's pace (the device works, the signal is gone); a write is taken
- *   and nothing plays. On Open: the endpoint opened gives silence for its whole life. Not for Close.
+ *   and nothing plays. On Open: the endpoint opened gives silence for its whole life (the voice pair's mic half: a
+ *   phone that lets the unit start and records nothing). Not for Close.
  * - Slow: the call takes `delay`, then proceeds as without the fault.
  */
 enum class FaultAction { Fail, Hang, Silence, Slow };
@@ -89,6 +91,8 @@ public:
   /** Samples the speakers (separate and the pair's half) took to play, and how many of them were not zero. */
   uint64_t SamplesPlayed() const;
   uint64_t NonZeroSamplesPlayed() const;
+  /** The hearing check on what the speakers played (48 kHz): what the phone's user hears. */
+  HearingMeter::Reading Played() const;
 
   struct State;
 

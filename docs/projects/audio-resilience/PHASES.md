@@ -29,17 +29,22 @@ Behaviour-neutral. Each step lands with the existing tests and golden traces unc
 
 - [x] Fault backend (B3): per kind (mic, speaker, voice pair) × operation (open, read, write, close) × behaviour (fail,
   hang until let go, silence, slow) × from step
-- [ ] Tone backend and heard read-out (B1): a frequency per participant; per remote stream level, tone present, since,
+- [x] Tone backend and heard read-out (B1): a frequency per participant; per remote stream level, tone present, since,
   in `MediaEngineHealth`; no audio content leaves the process
 - [ ] Cross-call ledger read-out (B2): `AudioSession`, arbiter, engine retirements
 - [ ] gtest helpers: `ExpectHears(a, b, within)`, `ExpectCleanSlate()`, `ExpectNoHostageDevices(within)`
-- [ ] OS port (B4): session calls in; interruption / route / reset / app state notifications out; current route and
+- [x] OS port (B4): session calls in; interruption / route / reset / app state notifications out; current route and
   settings. iOS steps, each behaviour-neutral: activation and deactivation, then resume and the retry chain's driver,
   then the CallKit-owned path; the AVFoundation port built for iOS in CI
+- [x] Android's session logic behind its port (`AndroidAudioSession`); its emulator follows
 - [ ] Android through the same shape: focus requests and results, losses and gains, communication device asked and in
   effect (from API 31; the speakerphone path before it), the mode, devices added and removed, the microphone
   foreground service (A9)
-- [ ] Emulator with R1–R12 and A1–A9, each citing its evidence and with a switch per variant (AR002)
+- [ ] `AudioIo` (AR011): the session's audio devices out of `MediaEngine`, behaviour-neutral (every existing test and
+  golden trace unchanged); `audio_io_test` drives it alone on the fault backend and the emulated phones
+- [ ] Emulator with R1–R12 and A1–A9, each citing its evidence and with a switch per variant (AR002). iOS done
+  (`EmulatedIosPhone`, with `PhoneCallRig`: one phone and an Opus far end; heard on the phone = what its speaker
+  played) apart from R5 (suspension: the lab's); Android next
 
 **Exit:** the iOS and Android session logic runs in Linux CI against the emulator; nothing changed on device.
 

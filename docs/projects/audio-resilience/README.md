@@ -3,7 +3,7 @@
 <!-- Moved here with the comms modules, 2026-12-06; earlier history is in the repository it came from. Reshaped
 2026-12-12. -->
 
-**Status:** Design reshaped 2026-12-12 (AR007–AR010); no build phase started.  
+**Status:** Design reshaped 2026-12-12 (AR007–AR011); ar1 (the test bed) in progress.  
 **Owner:** Hongwei + agents  
 **Stable refs:** [CALLS.md](../../architecture/CALLS.md)  
 **Related:** [p2p-av-calls](../p2p-av-calls/) (V060 hold, the call's audio), [media-client-layers](../media-client-layers/) (L016: devices with budgets, per-session media), [call-path-resilience](../call-path-resilience/) (the same idea for the network path)

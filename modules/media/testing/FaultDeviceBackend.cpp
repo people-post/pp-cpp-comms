@@ -1,4 +1,5 @@
 #include "media/testing/FaultDeviceBackend.h"
+#include "common/Utilities.h"
 
 #include <algorithm>
 #include <array>
@@ -79,6 +80,20 @@ struct FaultScript::State {
   std::array<bool, 2> unit_stopped{};
   std::atomic<uint64_t> played{0};
   std::atomic<uint64_t> nonzero_played{0};
+  /** The hearing check on what the speakers played (48 kHz only; the first channel). */
+  mutable std::mutex heard_mu;
+  HearingMeter heard;
+  int64_t heard_fed_ms = 0;
+
+  void FeedPlayed(const int16_t* pcm, const int frames, const int channels) {
+    std::vector<int16_t> mono(static_cast<size_t>(frames));
+    for (int f = 0; f < frames; ++f) {
+      mono[static_cast<size_t>(f)] = pcm[static_cast<ptrdiff_t>(f) * channels];
+    }
+    std::lock_guard lock(heard_mu);
+    heard_fed_ms = util::MonotonicNowMs();
+    heard.Feed(mono.data(), mono.size(), heard_fed_ms);
+  }
 
   /** Counts the call, then lets its fault act: holds it (Hang), slows it (Slow), or says how it ends. */
   Outcome Apply(const FaultDevice device, const FaultOp op) {
@@ -223,6 +238,8 @@ public:
         device_(device),
         silent_(silent),
         epoch_(state_->UnitEpoch(UnitDirection::Playback)),
+        rate_(format.freq),
+        channels_(std::max(1, format.channels)),
         bytes_per_second_(static_cast<int64_t>(std::max(1, format.freq)) * std::max(1, format.channels) *
                           static_cast<int64_t>(sizeof(int16_t))) {}
 
@@ -243,6 +260,9 @@ public:
       const auto nonzero = std::count_if(pcm, pcm + samples, [](const int16_t s) { return s != 0; });
       state_->played.fetch_add(static_cast<uint64_t>(samples), std::memory_order_relaxed);
       state_->nonzero_played.fetch_add(static_cast<uint64_t>(nonzero), std::memory_order_relaxed);
+      if (rate_ == 48000) {
+        state_->FeedPlayed(pcm, samples / channels_, channels_);
+      }
     }
     std::lock_guard lock(mu_);
     DrainLocked();
@@ -277,6 +297,8 @@ private:
   FaultDevice device_;
   bool silent_;
   uint64_t epoch_;
+  int rate_;
+  int channels_;
   int64_t bytes_per_second_;
   mutable std::mutex mu_;
   mutable int64_t queued_ = 0;
@@ -432,6 +454,15 @@ void FaultScript::StartUnits(const UnitDirection direction) {
   state_->unit_stopped[static_cast<size_t>(direction)] = false;
 }
 
+HearingMeter::Reading FaultScript::Played() const {
+  std::lock_guard lock(state_->heard_mu);
+  HearingMeter::Reading reading = state_->heard.Read();
+  if (util::MonotonicNowMs() - state_->heard_fed_ms > HearingMeter::kHoldMs) {
+    reading.tone_hz = 0; // nothing played for a while: nothing heard
+  }
+  return reading;
+}
+
 bool FaultScript::UnitsStopped(const UnitDirection direction) const {
   std::lock_guard lock(state_->mu);
   return state_->unit_stopped[static_cast<size_t>(direction)];
@@ -504,7 +535,7 @@ VoiceDuplexEndpoints FaultDeviceBackend::OpenVoiceDuplex(const AudioDeviceFormat
   auto unit = std::make_shared<VoicePairUnit>(state_, format);
   VoiceDuplexEndpoints pair;
   pair.mic = std::make_unique<VoicePairMic>(unit, state_, format, silent);
-  pair.speaker = std::make_unique<VoicePairSpeaker>(unit, state_, format, silent);
+  pair.speaker = std::make_unique<VoicePairSpeaker>(unit, state_, format, /*silent=*/false); // the mic half only
   return pair;
 }
 
