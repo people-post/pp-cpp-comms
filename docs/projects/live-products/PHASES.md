@@ -2,7 +2,7 @@
 
 Ordering only; status lives in [CURRENT_STATE.md](CURRENT_STATE.md). One PR each. The gate for every step (LP005):
 the golden traces (`modules/calls/hub/tests/live_traces`) unchanged or each difference explained, the comms lab's
-C1–C10 green (from P2, C11–C13 too; from joining in band, C14), and a mixed-version call with the released apps. Each PR checks the open PRs for version bumps
+C1–C10 green (from P2, C11–C13 too; from joining in band, C14; from a host's own relay, C15), and a mixed-version call with the released apps. Each PR checks the open PRs for version bumps
 before taking one.
 
 ## P1 — The surface and the host (LP001)
@@ -55,6 +55,9 @@ routing). **Size:** M.
 - [x] Heard while idle (2026-12-12; DESIGN § Heard while idle): a liveness window of 0 is off; fresh data frames say
       their sender is there (relay and pair); a session that sent nothing for `LiveKeepaliveMs` sends an empty message
       on channel 15. Tests: the windows (`live_liveness_windows_test`), an idle member heard on the simulator's relay.
+- [x] A host's own relay (2026-12-12; DESIGN § Joining in band): a link naming a member's own relay seats that member
+      there locally, told who publishes (`LiveRelaySeat::AttachLocal`); the simulator's own relay tells a local seat
+      who publishes as the mesh's does. A simulator test and C15 (a host serving its own relay, no relay outside).
 
 **Pinned:** the new byte pins; calls' traces untouched (calls does not use it). **Risk:** low for calls. **Size:** M.
 

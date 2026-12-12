@@ -160,6 +160,13 @@ Built 2026-12-12 on the relay's publisher announcements (pp-cpp-mesh 13.5, Hongw
   product keeps its own deadline. Found with a product outside this repo starting its match the moment it admitted
   its first joiner (2026-12-12).
 - **Leaving.** A publisher the relay says left is forgotten here if it was held, not yet decided.
+- **A host's own relay.** A link may name the relay of one of its members' devices (a host whose mesh serves, so a
+  match on a LAN needs no relay of its own). That device seats on its own relay locally (`AttachAsLocalHop`: no
+  quote, no dial); the others seat on it as on any relay. The local seat is told who publishes, as a quote that asked
+  is, so the host hears its newcomers ask; repairs go both ways through the relay as for any seat. A relay hosts one
+  local seat at a time, so a device hosts one such session; who may seat on it (admission, pricing) is the serving
+  mesh's own. Its relay not started: the seat fails as `LocalRelayUnavailable`. Built 2026-12-12, asked for by a
+  product outside this repo.
 
 ### Heard while idle
 

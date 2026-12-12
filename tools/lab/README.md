@@ -72,9 +72,10 @@ older build (`C7@v1`, …).
 | C12 | Three live-mode devices, each behind its own symmetric NAT | b's forged signal (its stream, another key) is refused by a and c, and nothing from b is taken |
 | C13 | C11's | c's signal sent twice: a and b take the first and refuse the second |
 | C14 | C11's; the link names a and b, not c | c, seated later, asks with a note: a and b hear it once, and c hears them ask; a and c admit each other and c's data reaches a; b refuses c, which is told by b, and b takes nothing from c |
+| C15 | Three live-mode devices on one LAN, no serving node; a's mesh serves (`--live --serve`) and the link names a's own relay | a seats on its own relay; b and c, whom the link does not name, seat on it through a and ask; a hears both ask and they each other; all admitted, a's and b's data reach the two others |
 
 Versions (`VERSIONS` in `lab.py`): C1 with either device older, C7 with the joiner older or the two others older, C9
-with the rejoiner or the one who stayed older, C10 with an answerer or the owner older. C11–C14 have no older runs: no
+with the rejoiner or the one who stayed older, C10 with an answerer or the owner older. C11–C15 have no older runs: no
 released build has the live mode, and calls do not use the signal channel.
 
 ## What it found (2026-12-10, its first runs)

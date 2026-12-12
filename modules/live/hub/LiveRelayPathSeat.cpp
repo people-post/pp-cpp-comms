@@ -102,7 +102,8 @@ void LiveRelayPath::TakeOwnRelaySeat(LiveSeatAttach at, std::function<void(Roe<v
     return;
   }
   log().info << "seat on our own relay session=" << session_;
-  auto attached = relay->AttachAsLocalHop(session_, FrameSink(at));
+  // Who publishes, when the product's seat asks for it (a session joined in band hears its newcomers there too).
+  auto attached = seat_.AttachLocal(session_, FrameSink(at), host_->SeatRequest(at.target).quote.publishers);
   if (!attached || !attached->ok) {
     done(Error(attached ? attached->error : attached.error().message));
     return;

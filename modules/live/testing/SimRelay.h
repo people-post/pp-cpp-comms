@@ -95,7 +95,8 @@ private:
 
   // Reached by its clients (on arrival at the relay, through the SimNet).
   /** The device that runs this relay seats itself in `session_id` (no quote: its own relay, AttachAsLocalHop). */
-  mesh::MediaRelayRoe<mesh::MediaRelayAttachResult> SeatLocal(SimRelayClient& client, const std::string& session_id);
+  mesh::MediaRelayRoe<mesh::MediaRelayAttachResult> SeatLocal(SimRelayClient& client, const std::string& session_id,
+                                                              bool publishers);
   mesh::MediaRelayRoe<mesh::MediaRelayQuote> OnQuote(const std::string& from, const mesh::MediaRelayQuoteRequest& req);
   mesh::MediaRelayRoe<mesh::MediaRelayAttachResult> OnAttach(SimRelayClient& client, const std::string& quote_id,
                                                              const std::string& session_id);

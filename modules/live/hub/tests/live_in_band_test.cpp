@@ -482,6 +482,86 @@ TEST_F(LiveInBandTest, WithNoWindowsNobodyJudgesSoNoKeepaliveGoes) {
   EXPECT_FALSE(M("A").session.KeepaliveDueInMs().has_value());
 }
 
+// --- A host's own relay ------------------------------------------------------------------------------------------------
+
+/**
+ * A host that runs a relay names it as the link's seat (a match on a LAN with no relay of its own): it seats on it
+ * locally, two newcomers seat on it through their links to the host, and everyone asks, is admitted and is heard.
+ */
+TEST(LiveInBandOwnRelayTest, AHostSeatsOnItsOwnRelayAndNewcomersJoinThere) {
+  LiveSim sim(11);
+  SimNet net(sim);
+  SimRelays relays;
+  int host = 1;
+  for (const char* name : {"H", "J", "K"}) {
+    net.AddEndpoint(name, std::string("peer") + name, "10.0.3." + std::to_string(host++));
+  }
+  for (const char* name : {"J", "K"}) {
+    net.Connect(name, "H", SimLinkSpec{5, 0, 0});
+  }
+  SimRelay relay(net, SimRelaySpec{"H", 6});
+  relays.Add(relay);
+  std::map<std::string, std::unique_ptr<Member>> m;
+  for (const char* name : {"H", "J", "K"}) {
+    m[name] = std::make_unique<Member>(sim, net, relays, name);
+  }
+  m["H"]->client.SetOwnRelay(&relay);
+  for (const char* name : {"J", "K"}) {
+    m[name]->session.Admit("H");
+    ASSERT_TRUE(m[name]->session.SetIdentityKey("H", m["H"]->keys.public_key));
+  }
+  std::map<std::string, std::optional<Roe<void>>> seated;
+  for (auto& [name, member] : m) {
+    LiveInBandSpec spec = member->Spec(sim);
+    spec.relay = LiveSeatNotice{"peerH", "/ip4/10.0.3.1/udp/443/p2p/peerH", 0};
+    if (name != "H") {
+      spec.join_note.assign(name.begin(), name.end());
+    }
+    member->session.StartInBand(std::move(spec), [&seated, n = name](Roe<void> r) { seated[n] = std::move(r); });
+  }
+  std::map<std::string, size_t> decided; // per member: the asks it admitted
+  const auto admit_all = [&]() {
+    for (auto& [name, member] : m) {
+      for (size_t i = decided[name]; i < member->asked.size(); ++i) {
+        (void)member->session.AdmitJoiner(member->asked[i].first);
+      }
+      decided[name] = member->asked.size();
+    }
+  };
+  ASSERT_TRUE(sim.AdvanceUntil(
+      [&]() {
+        admit_all();
+        return m["H"]->Asked("J") && m["H"]->Asked("K") && m["J"]->Asked("K") && m["K"]->Asked("J");
+      },
+      20'000))
+      << sim.Trace().Text();
+  for (const char* name : {"H", "J", "K"}) {
+    ASSERT_TRUE(seated[name] && *seated[name]) << name;
+  }
+  EXPECT_TRUE(m["H"]->client.IsLocalHopAttached()) << "the host's seat is on its own relay";
+  EXPECT_EQ(m["J"]->client.AttachedRelay(), "peerH");
+  sim.Advance(500);
+  const auto bytes = [](const std::string& text) {
+    return std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(text.data()), text.size());
+  };
+  ASSERT_TRUE(m["H"]->session.SendData(2, 1'000, bytes("from the host")));
+  ASSERT_TRUE(m["J"]->session.SendData(2, 1'000, bytes("from J")));
+  const auto got = [&](const char* who, const std::string& what) {
+    const auto& data = m[who]->data_got;
+    return std::find(data.begin(), data.end(), what) != data.end();
+  };
+  EXPECT_TRUE(sim.AdvanceUntil(
+      [&]() {
+        return got("J", "from the host") && got("K", "from the host") && got("H", "from J") && got("K", "from J");
+      },
+      5'000))
+      << sim.Trace().Text();
+  for (auto& [name, member] : m) {
+    member.reset();
+  }
+  relays.Remove(relay);
+}
+
 // --- Joining at the same moment ----------------------------------------------------------------------------------------
 
 /**
