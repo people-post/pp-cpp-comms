@@ -56,7 +56,7 @@ bool ParticipantLivenessWatch::MayBeQuietTogether(const ParticipantLivenessSampl
     latest = std::max(latest, peer.last_frame_ms);
     ++heard;
   }
-  return heard >= 2 && latest - earliest <= windows_.quiet_together_ms;
+  return windows_.quiet_together_ms > 0 && heard >= 2 && latest - earliest <= windows_.quiet_together_ms;
 }
 
 ParticipantLivenessStep ParticipantLivenessWatch::Step(const ParticipantLivenessSample& sample) {
@@ -67,11 +67,12 @@ ParticipantLivenessStep ParticipantLivenessWatch::Step(const ParticipantLiveness
   if (sample.peers_known) {
     TakeLeft(sample.departed, step);
   }
-  if (live_since_ms_ > 0 && gap >= windows_.gone_ms) {
+  if (live_since_ms_ > 0 && windows_.gone_ms > 0 && gap >= windows_.gone_ms) {
     // We sent nothing for as long as the others wait: they have taken us as gone (and the key moved on).
     Pause(now, sample.our_media_live, sample, step);
     step.away_too_long = true;
-  } else if (!sample.our_media_live || !sample.peers_known || gap > windows_.slept_gap_ms || gap < 0) {
+  } else if (!sample.our_media_live || !sample.peers_known ||
+             (windows_.slept_gap_ms > 0 && gap > windows_.slept_gap_ms) || gap < 0) {
     Pause(now, sample.our_media_live && sample.peers_known, sample, step);
   } else {
     StepLive(sample, step);
@@ -119,12 +120,13 @@ void ParticipantLivenessWatch::StepLive(const ParticipantLivenessSample& sample,
     const bool heard = peer.last_frame_ms > 0;
     // Never across a pause of ours: the clock counts from our side going live at the earliest.
     const int64_t silent_ms = now - std::max(heard ? peer.last_frame_ms : first, live_since_ms_);
-    if (silent_ms >= (heard ? windows_.gone_ms : windows_.never_heard_gone_ms)) {
+    const int64_t gone_after = heard ? windows_.gone_ms : windows_.never_heard_gone_ms;
+    if (gone_after > 0 && silent_ms >= gone_after) {
       step.gone.push_back(peer.identity);
       clock.state = LiveParticipantState::Gone;
       step.clocks.emplace_back(peer.identity, clock);
       quiet.push_back(peer.identity);
-    } else if (heard && silent_ms >= windows_.quiet_ms && !may_be_us) {
+    } else if (heard && windows_.quiet_ms > 0 && silent_ms >= windows_.quiet_ms && !may_be_us) {
       quiet.push_back(peer.identity);
     }
   }
@@ -138,8 +140,8 @@ bool ParticipantLivenessWatch::StepCutOff(const ParticipantLivenessSample& sampl
     latest = std::max(latest, peer.last_frame_ms);
   }
   const int64_t opened_since = std::max(latest, live_since_ms_);
-  if (now - opened_since < windows_.quiet_ms) {
-    ClearCutOff(); // frames open: we are in the call
+  if (windows_.quiet_ms <= 0 || now - opened_since < windows_.quiet_ms) {
+    ClearCutOff(); // frames open (we are in the call), or no quiet window to judge it by
     return SetCutOff(false, step);
   }
   // Frames that come and do not open: the others are there, sealing with a key we lack.
@@ -156,8 +158,8 @@ bool ParticipantLivenessWatch::StepCutOff(const ParticipantLivenessSample& sampl
     return SetCutOff(StepRejoinWait(now, shut_out, step), step);
   }
   // The others take us as gone at their own window (as we would them), and then the key moves on without us.
-  if ((shut_out && now - shut_out_since_ms_ >= windows_.shut_out_ms) ||
-      (together && now - opened_since >= windows_.gone_ms)) {
+  if ((shut_out && windows_.shut_out_ms > 0 && now - shut_out_since_ms_ >= windows_.shut_out_ms) ||
+      (together && windows_.gone_ms > 0 && now - opened_since >= windows_.gone_ms)) {
     AskRejoin(now, step);
   }
   return SetCutOff(true, step);

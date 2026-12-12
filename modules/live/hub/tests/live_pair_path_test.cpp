@@ -434,7 +434,7 @@ protected:
 
 // The data track (traffic-classes TC009): a pair's data frame goes to the session's data track, never the engine, and
 // it does not mark the peer heard (V067 is audio's and video's) — even with no engine running.
-TEST_F(LivePairReceiveTest, ADataFrameGoesToTheDataTrackNotTheEngineAndMarksNoOneHeard) {
+TEST_F(LivePairReceiveTest, ADataFrameGoesToTheDataTrackNotTheEngineAndSaysThePeerIsThere) {
   auto plane = std::make_shared<LiveDataPlane>();
   plane->Enable(1);
   std::vector<LiveDataMessage> got;
@@ -451,7 +451,7 @@ TEST_F(LivePairReceiveTest, ADataFrameGoesToTheDataTrackNotTheEngineAndMarksNoOn
   EXPECT_EQ(got[0].channel, 1);
   EXPECT_EQ(got[0].message, message);
   EXPECT_TRUE(engine_.Inbound().empty());
-  EXPECT_EQ(gate_.last_frame_ms.load(), 0) << "data marks no one heard";
+  EXPECT_EQ(gate_.last_frame_ms.load(), clock_.NowMs()) << "the peer is heard by its data too (V067)";
 }
 
 TEST_F(LivePairReceiveTest, AFrameReachesTheEngineOnlyWhileTheGateAndTheEngineSaySo) {

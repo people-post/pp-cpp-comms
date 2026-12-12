@@ -114,16 +114,19 @@ TEST_F(LiveDataTrackRelayTest, AMessageIsSealedNumberedAndSentAgainByteForByteWh
   EXPECT_EQ(sent_.size(), 4u) << "past its lifetime: not kept";
 }
 
-TEST_F(LiveDataTrackRelayTest, DataFramesGoToTheTrackNotTheEngineAndMarkNoOneAlive) {
+TEST_F(LiveDataTrackRelayTest, DataFramesGoToTheTrackNotTheEngineAndSayTheirSenderIsThere) {
   sink_(From11(1, "hello"));
   ASSERT_EQ(got_.size(), 1u);
   EXPECT_EQ(got_[0].stream_id, 11u);
   EXPECT_EQ(got_[0].channel, 2);
   EXPECT_EQ(std::string(got_[0].message.begin(), got_[0].message.end()), "hello");
   EXPECT_TRUE(engine_.Inbound().empty()) << "never the engine's";
-  EXPECT_EQ(channel_->LastFreshFrameMs(11), 0) << "a participant sending only data is not heard (V067)";
+  const int64_t heard_at = clock_.NowMs();
+  EXPECT_EQ(channel_->LastFreshFrameMs(11), heard_at) << "a participant sending only data is heard (V067)";
+  clock_.Advance(500);
   sink_(From11(1, "hello"));
   EXPECT_EQ(got_.size(), 1u) << "a duplicate is not handed over again";
+  EXPECT_EQ(channel_->LastFreshFrameMs(11), heard_at) << "nor heard again: the relay could repeat it";
   channel_->DropRemoteStream(11);
   sink_(From11(2, "after"));
   EXPECT_EQ(got_.size(), 1u) << "a stream let go: nothing of it";

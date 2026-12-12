@@ -38,7 +38,7 @@ constexpr const char* kRelayAddr = "/ip4/1.2.3.4/udp/443/p2p/peerRelay";
 
 /** One member's device: a data-only host, the product's session on it, signing with its device key. */
 struct Member {
-  Member(LiveSim& sim, SimNet& net, SimRelays& relays, const std::string& name)
+  Member(LiveSim& sim, SimNet& net, SimRelays& relays, const std::string& name, const LiveLivenessWindows& windows = {})
       : id(name),
         keys(*pp::crypto::MlDsa::GenerateKeyPair()),
         tasks(sim.Owner()),
@@ -46,6 +46,7 @@ struct Member {
         dial(net, name),
         session(kSession, (host.UseDevice(nullptr), host.SessionEngine()), policy) {
     host.Device().SetRelay(mesh::MediaRelayAttachPorts{.relay = &client, .dial = &dial});
+    policy.liveness = windows;
     // The product's runner: what the session finds comes back on the owner; its own work goes back to it.
     session.SetOutbox(MakeOwnerOutbox<LiveEvent>(tasks, [this](LiveEvent& event) {
       if (auto* work = std::get_if<live_event::Work>(&event)) {
@@ -113,7 +114,7 @@ protected:
     }
     relays_.Add(relay_);
     for (const char* name : {"A", "B", "C"}) {
-      members_[name] = std::make_unique<Member>(sim_, net_, relays_, name);
+      members_[name] = std::make_unique<Member>(sim_, net_, relays_, name, windows_);
     }
     // The link names every member and the key each signs with (members known up front; joining by announcement
     // comes with the relay's publisher announcements).
@@ -144,7 +145,7 @@ protected:
   Member& Join(const std::string& name, const std::string& note) {
     net_.AddEndpoint(name, "peer" + name, "10.0.1." + std::to_string(++joiners_));
     net_.Connect(name, "relay", SimLinkSpec{25, 0, 0});
-    auto member = std::make_unique<Member>(sim_, net_, relays_, name);
+    auto member = std::make_unique<Member>(sim_, net_, relays_, name, windows_);
     Member& m = *member;
     members_[name] = std::move(member);
     LiveInBandSpec spec = m.Spec(sim_);
@@ -182,6 +183,8 @@ protected:
   SimRelay relay_{net_, SimRelaySpec{"relay", 6}};
   std::map<std::string, std::unique_ptr<Member>> members_;
   int joiners_ = 0;
+  /** The members' liveness windows (the product's policy): none by default. */
+  LiveLivenessWindows windows_;
 };
 
 TEST_F(LiveInBandTest, ASignalSignedByItsSenderReachesEveryMemberWithItsName) {
@@ -438,6 +441,45 @@ TEST_F(LiveInBandTest, AnInBandSessionNeedsItsIdentityKeyAndABoundedNote) {
   other.StartInBand(spec, [&seated](Roe<void> r) { seated = std::move(r); });
   ASSERT_TRUE(seated.has_value());
   EXPECT_FALSE(*seated);
+}
+
+// --- Heard while idle ---------------------------------------------------------------------------------------------------
+
+/** Members whose others go quiet after 3 s of nothing heard: each sends a keepalive after a second of sending nothing. */
+class LiveInBandKeepaliveTest : public LiveInBandTest {
+protected:
+  LiveInBandKeepaliveTest() { windows_.quiet_ms = 3'000; }
+};
+
+TEST_F(LiveInBandKeepaliveTest, AnIdleMemberIsStillHeardAndItsKeepaliveSaysNothingElse) {
+  Member& b = M("B");
+  const uint32_t a_stream = PublisherStreamIdForIdentity("A");
+  sim_.Advance(2'000); // the setup's seat notices are all in
+  const uint64_t taken = b.session.InBand()->Taken();
+  const uint64_t refused = b.session.InBand()->Refused();
+  for (int second = 0; second < 6; ++second) {
+    sim_.Advance(1'000);
+    EXPECT_GE(b.session.FrameChannel()->LastFreshFrameMs(a_stream), sim_.Clock().NowMs() - 1'500)
+        << "A sent nothing for " << second + 1 << " s: its keepalive was heard\n"
+        << sim_.Trace().Text();
+  }
+  EXPECT_TRUE(b.signals.empty());
+  EXPECT_TRUE(b.data_got.empty()) << "a keepalive is no message for the product";
+  EXPECT_EQ(b.session.InBand()->Taken(), taken);
+  EXPECT_EQ(b.session.InBand()->Refused(), refused) << "nor a signal refused";
+}
+
+TEST_F(LiveInBandKeepaliveTest, AnythingSentPutsTheKeepaliveOff) {
+  Member& a = M("A");
+  ASSERT_TRUE(a.session.KeepaliveDueInMs().has_value());
+  ASSERT_TRUE(a.session.SendData(2, 1'000, Bytes("a move")));
+  EXPECT_EQ(a.session.KeepaliveDueInMs(), std::optional<int64_t>{1'000});
+  sim_.Advance(400);
+  EXPECT_EQ(a.session.KeepaliveDueInMs(), std::optional<int64_t>{600});
+}
+
+TEST_F(LiveInBandTest, WithNoWindowsNobodyJudgesSoNoKeepaliveGoes) {
+  EXPECT_FALSE(M("A").session.KeepaliveDueInMs().has_value());
 }
 
 // --- Joining at the same moment ----------------------------------------------------------------------------------------

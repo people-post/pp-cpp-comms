@@ -52,6 +52,9 @@ routing). **Size:** M.
       repairs as the mesh's does. C14 (a newcomer admitted by one, refused by another).
 - [x] Who is still knocking (2026-12-12): `LiveSession::UnaskedJoiners()`; no introduction before the seat is live; a
       simultaneous-join test (a host and two newcomers starting at once).
+- [x] Heard while idle (2026-12-12; DESIGN § Heard while idle): a liveness window of 0 is off; fresh data frames say
+      their sender is there (relay and pair); a session that sent nothing for `LiveKeepaliveMs` sends an empty message
+      on channel 15. Tests: the windows (`live_liveness_windows_test`), an idle member heard on the simulator's relay.
 
 **Pinned:** the new byte pins; calls' traces untouched (calls does not use it). **Risk:** low for calls. **Size:** M.
 

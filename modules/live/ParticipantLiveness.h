@@ -14,9 +14,13 @@ namespace pp::live {
 // V067: every participant of a group session sends a sealed audio frame every 40 ms (silence too) from joining its media
 // until it leaves. Each receiver watches every participant on its own by that signal (docs/architecture/CALLS.md
 // § Participant liveness). The mechanism is live's (live-sessions S3); the windows are the product's
-// (LiveLivenessWindows: calls' CallLivenessWindows).
+// (LiveLivenessWindows: calls' CallLivenessWindows). Data frames count as heard too, and a session that sent nothing at
+// all for a third of the quiet window (a data-only session, idle) sends a keepalive (LiveKeepaliveMs).
 
-/** The windows a session's per-participant clocks run on (DESIGN § Ports: ILivePolicy::Liveness). */
+/**
+ * The windows a session's per-participant clocks run on (DESIGN § Ports: ILivePolicy::Liveness). A window of 0 turns its
+ * check off (nobody is quiet, gone, cut off or asleep by it); calls set every one.
+ */
 struct LiveLivenessWindows {
   /** Nothing heard from a participant for this long: quiet (their tile reads "Reconnecting…"). */
   int64_t quiet_ms = 0;
@@ -37,6 +41,15 @@ struct LiveLivenessWindows {
   /** How often the clocks step (the watch's tick). */
   int64_t step_ms = 1'000;
 };
+
+/**
+ * How long a session may send nothing at all before it sends a keepalive, so that the others' clocks (on these same
+ * windows) keep hearing it: a third of the quiet window, else of the gone window; 0 (none) when both are off. Calls'
+ * audio (a frame every 40 ms, silence too) never leaves it idle that long.
+ */
+inline int64_t LiveKeepaliveMs(const LiveLivenessWindows& windows) {
+  return (windows.quiet_ms > 0 ? windows.quiet_ms : windows.gone_ms > 0 ? windows.gone_ms : 0) / 3;
+}
 
 /**
  * Which frames say a participant is alive: one that opened under the session's key (the caller only notes those) and is

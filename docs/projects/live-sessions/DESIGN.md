@@ -650,8 +650,9 @@ on every request; proposed 2026-12-10) touches this design in three places, none
   As built (2026-12-10, pp-specs contracts/media): `LiveSession`'s data track (`Data()`, `EnableDataChannel`,
   `SendData`, `StepData` at `DataDueMs`) shared by both paths through `LiveDataPlane`. The relay path's frame channel
   and the pair's legs seal, number and keep their own sender's frames (`LiveDataSender`) and send one again when asked
-  (the relay's `repair` op, the pair control's `repair`); data frames go to the plane, never to the engine, and mark no
-  one heard (V067 stays audio's and video's), and nothing of the data track steps the path machine. What it finds goes up as
+  (the relay's `repair` op, the pair control's `repair`); data frames go to the plane, never to the engine, and nothing of
+  the data track steps the path machine. A fresh data frame marks its sender heard (since 2026-12-12, live-products
+  DESIGN § Heard while idle: as built here it marked no one, and V067 was audio's and video's alone). What it finds goes up as
   the session's events (`live_event::DataMessage`, `DataLost`); it arms its own wake through the outbox
   (`live_event::DataWake`, answered with `OnDataWake`), each part counting on its own clock (`DataDueInMs`). Calls'
   first use (2026-12-10): each call's data channel 0 — `CallUiBackend::SendCallData`, `SetOnCallData` (the sender by

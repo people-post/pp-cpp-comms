@@ -393,6 +393,7 @@ void LivePairPath::Receive(ReceiveGate& gate, LiveEngineHandle& engine,
     return;
   }
   if (data) {
+    gate.last_frame_ms.store(wait_clock.NowMs(), std::memory_order_release); // its data says it is there too (V067)
     if (gate.data) {
       (void)gate.data->OnFrame(LiveDataVia::Pair, remote_stream, mesh::DataChannelNumberOf(channel), info.instance,
                                info.seq, payload, wait_clock.NowMs());
