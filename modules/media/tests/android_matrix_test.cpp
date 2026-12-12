@@ -71,6 +71,7 @@ const std::vector<KnownRed> kKnownReds = {
     // and its mic is not reopened after one that began at its start or before it.
     {"^PhoneCallFocus(Delayed|Refused)_", "I2", "G10"},
     {"^PhoneCallFocus[A-Za-z]+_(Connecting|AtRedial)$", "I1", "G10"},
+    {"^PhoneCallFocus[A-Za-z]+_(Connecting|AtRedial)$", "I2", "G10"}, // by timing, the take shows here instead
 };
 
 std::optional<std::string> KnownFinding(const std::string& name, const char* invariant) {

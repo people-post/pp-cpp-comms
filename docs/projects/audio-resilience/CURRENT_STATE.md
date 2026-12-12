@@ -58,7 +58,7 @@ finding); reds that depend on timing (G1) can show at more moments elsewhere.
 | G6 | I1 | Android: `BackgroundNoServiceMicFails` at M2, M4, M7 |
 | G8 | I4 (the redial's mic) | `DeviceFaultRedialTest` (skipped while red) |
 | G9 | I5 | Faults: a read or write that hangs (`*ReadHangs`, `*WriteHangs`) at M3, M4, M7, both paths |
-| G10 | I2, I1 | Android: `PhoneCallFocus{Delayed,Refused}` at M3, M4 (I2); `PhoneCallFocus*` at M2, M7 (I1) |
+| G10 | I2, I1 | Android: `PhoneCallFocus{Delayed,Refused}` at M3, M4 (I2); `PhoneCallFocus*` at M2, M7 (I1, or by timing I2) |
 
 Logged by the fault matrix, not asserted there (a device that fails for good is not the engine's to bring back): I1
 after an open that failed or gave silence at M4 and M7 (G6 and G5 on the fault backend), and I2 for every read or
