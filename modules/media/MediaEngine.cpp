@@ -2235,7 +2235,7 @@ MediaEngineHealth MediaEngine::HealthSnapshot() const {
   }
   mic_inputs.route_change_pending = devices_health.route_change_pending;
   if (MicWantedButNotOpen(mic_inputs)) {
-    mic_inputs.permission_granted = MicPermissionState() == MicPermission::Granted;
+    mic_inputs.permission_granted = AudioSession::RecordPermission() == MicPermission::Granted;
   }
   const bool missing = MicWantedButNotOpen(mic_inputs);
   const MicMissingClock::Reading mic =

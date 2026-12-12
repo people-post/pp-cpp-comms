@@ -100,6 +100,10 @@ bool HasOwnMic() {
   return Platform().HasOwnMic();
 }
 
+MicPermission RecordPermission() {
+  return Platform().RecordPermission();
+}
+
 std::function<void()> Reconcile(const int64_t now_ms) {
   return Platform().Reconcile(now_ms);
 }

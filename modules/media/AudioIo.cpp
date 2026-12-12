@@ -769,7 +769,7 @@ void AudioIo::RunIo() {
       if (own_mic && mic_lease_ && !mic_lease_->HasDevice() && !os_has_session &&
           !reopen_requested_.load(std::memory_order_acquire) &&
           now - last_capture_starve_reopen_ms > CaptureStarvePolicy::kReopenMinGapMs &&
-          MicPermissionState() == MicPermission::Granted) {
+          AudioSession::RecordPermission() == MicPermission::Granted) {
         ask_mic_repair("missing", now - last_signal_ms, /*voice=*/false, now);
       }
       std::fill(pcm.begin(), pcm.end(), int16_t{0});

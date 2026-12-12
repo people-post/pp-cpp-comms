@@ -96,6 +96,8 @@ public:
   /** What the session's category, mode and options are now (the reconciliation's read-back). */
   virtual Settings ReadSettings() = 0;
   virtual bool OtherAudioPlaying() = 0;
+  /** The app's permission to record (AVAudioSession's recordPermission). */
+  virtual MicPermission RecordPermission() = 0;
   virtual bool SecondaryAudioShouldBeSilencedHint() = 0;
 
   /** The current route's first output. */
@@ -166,6 +168,7 @@ public:
   void NotifyVoiceProcessingStarted(double sample_rate, int channels, int bypass, int agc) override;
   bool MicNotOpenHintApplies() override { return true; }
   bool HasOwnMic() override { return true; }
+  MicPermission RecordPermission() override { return port_.RecordPermission(); }
   /** Posts the check of the session's settings to the resume queue (ReconcileSettings). */
   std::function<void()> Reconcile(int64_t now_ms) override;
   void EndReconcile(int64_t now_ms) override;

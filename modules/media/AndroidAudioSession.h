@@ -27,6 +27,8 @@ public:
   virtual void SetCaptureHints(bool communications) = 0;
   /** A microphone endpoint is open in the process (MicEndpoints). */
   virtual bool AnyMicEndpointOpen() = 0;
+  /** The app's permission to record (RECORD_AUDIO). */
+  virtual MicPermission RecordPermission() = 0;
 };
 
 class AndroidAudioSession final : public AudioSessionPlatform {
@@ -53,6 +55,7 @@ public:
   bool SpeakerToggleNeedsDeviceReopen() override { return true; }
   bool MicNotOpenHintApplies() override { return true; }
   bool HasOwnMic() override { return true; }
+  MicPermission RecordPermission() override { return port_.RecordPermission(); }
   int OpusEncoderComplexity() override { return 5; }
   int CaptureOpenAttemptCount() override { return 4; }
   int CaptureOpenRetryDelayMs(int attempt_index) override;

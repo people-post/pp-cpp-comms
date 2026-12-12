@@ -201,6 +201,31 @@ INSTANTIATE_TEST_SUITE_P(Returns, IosBackgroundTakeTest,
                                   (std::get<2>(info.param) ? "_VoicePair" : "_Separate");
                          });
 
+// G6 asks the phone's permission, not the machine's: a call started in the background, its mic refused there, gets
+// its mic at the return only once the phone has the permission to record.
+TEST(IosPhoneTest, AMicRefusedInTheBackgroundWaitsForThePhonesPermission) {
+  FaultScript script;
+  IosRules rules;
+  rules.background_mic = IosBackgroundMic::Fails;
+  EmulatedIosPhone phone(script, rules);
+  phone.SetAppState(AppState::Inactive);
+  phone.SetAppState(AppState::Background);
+  phone.SetRecordPermission(MicPermission::NotDetermined);
+  PhoneCallRig rig(script);
+  ASSERT_EQ(rig.Start(), "");
+  ASSERT_TRUE(media_testing::WaitUntil(
+      [&script] { return script.Calls(media_testing::FaultDevice::Mic, media_testing::FaultOp::Open) > 0; }, 2s));
+  ASSERT_EQ(script.Open(media_testing::FaultDevice::Mic), 0) << "the mic opened in the background";
+  phone.SetAppState(AppState::Inactive);
+  phone.SetAppState(AppState::Active);
+  EXPECT_FALSE(rig.WaitBothHear(4s)) << "reopened without the phone's permission";
+
+  phone.SetRecordPermission(MicPermission::Granted);
+  EXPECT_TRUE(rig.WaitBothHear(kRecover));
+  EXPECT_TRUE(rig.KeepBothHearing()) << "I1: phone hears " << rig.PhoneHearsFar() << " far hears "
+                                     << rig.FarHearsPhone();
+}
+
 // R3 at M2: the call starts in the background (answered from a notification) while another app holds the audio; the
 // setActive fails, the call starts on hold, and the return to the front brings it.
 TEST(IosPhoneTest, ACallStartedInTheBackgroundUnderAnotherAppComesAtTheReturn) {
@@ -400,10 +425,15 @@ TEST(IosPhoneTest, ARedialBeforeTheEndedCallsCleanupIsNotLeftOnHold) {
   rig.Phone().Stop();                 // hang up: the cleanup runs on its own thread
   ASSERT_EQ(rig.Start("redial"), ""); // activates at once, before that cleanup's Deactivate
   phone.TakeEnds();
-  EXPECT_TRUE(rig.WaitBothHear(kRecover)) << "I1";
-  EXPECT_TRUE(rig.KeepBothHearing()) << "I1: phone hears " << rig.PhoneHearsFar() << " far hears "
-                                     << rig.FarHearsPhone();
-  EXPECT_FALSE(AudioSession::IsInterrupted()) << "the redial left on hold";
+  EXPECT_TRUE(media_testing::WaitUntil([] { return !AudioSession::IsInterrupted(); }, kRecover))
+      << "the redial left on hold";
+  // I1: hearing that holds begins within the budget (the meters still show the first call's hearing for a moment).
+  const auto until = std::chrono::steady_clock::now() + kRecover;
+  bool heard = false;
+  while (!heard && std::chrono::steady_clock::now() < until) {
+    heard = rig.WaitBothHear(kRecover) && rig.KeepBothHearing();
+  }
+  EXPECT_TRUE(heard) << "I1: phone hears " << rig.PhoneHearsFar() << " far hears " << rig.FarHearsPhone();
   EXPECT_TRUE(phone.Read().active) << "the ended call's cleanup took the redial's session";
   ASSERT_TRUE(rig.Stop());
 }

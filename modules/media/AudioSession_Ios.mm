@@ -315,6 +315,7 @@ public:
   }
 
   bool OtherAudioPlaying() override { return [AVAudioSession sharedInstance].otherAudioPlaying; }
+  MicPermission RecordPermission() override { return MicPermissionState(); }
 
   bool SecondaryAudioShouldBeSilencedHint() override {
     return [AVAudioSession sharedInstance].secondaryAudioShouldBeSilencedHint;

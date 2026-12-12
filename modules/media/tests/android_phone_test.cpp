@@ -455,11 +455,14 @@ TEST(AndroidPhoneTest, ARedialBeforeTheEndedCallsCleanupIsNotLeftOnHold) {
   rig.Phone().Stop();                 // hang up: the cleanup runs on its own thread
   ASSERT_EQ(rig.Start("redial"), ""); // activates at once, before that cleanup's Deactivate
   phone.TakeEnds();
-  EXPECT_TRUE(rig.WaitBothHear(kRecover))
-      << "I1: phone hears " << rig.PhoneHearsFar() << " far hears " << rig.FarHearsPhone();
-  EXPECT_TRUE(rig.KeepBothHearing()) << "I1: phone hears " << rig.PhoneHearsFar() << " far hears "
-                                     << rig.FarHearsPhone();
-  EXPECT_FALSE(AudioSession::IsInterrupted()) << "the redial left on hold";
+  EXPECT_TRUE(WaitUntil([] { return !AudioSession::IsInterrupted(); }, kRecover)) << "the redial left on hold";
+  // I1: hearing that holds begins within the budget (the meters still show the first call's hearing for a moment).
+  const auto until = std::chrono::steady_clock::now() + kRecover;
+  bool heard = false;
+  while (!heard && std::chrono::steady_clock::now() < until) {
+    heard = rig.WaitBothHear(kRecover) && rig.KeepBothHearing();
+  }
+  EXPECT_TRUE(heard) << "I1: phone hears " << rig.PhoneHearsFar() << " far hears " << rig.FarHearsPhone();
   EXPECT_EQ(phone.Read().mode, Mode::InCommunication) << "the ended call's cleanup took the redial's mode";
   ASSERT_TRUE(rig.Stop());
 }

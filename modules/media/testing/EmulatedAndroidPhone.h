@@ -140,6 +140,8 @@ public:
   MediaHost Host() override;
   void SetCaptureHints(bool communications) override;
   bool AnyMicEndpointOpen() override;
+  /** Given: the phone in these tests has the permission. */
+  MicPermission RecordPermission() override { return MicPermission::Granted; }
 
 private:
   struct Model;

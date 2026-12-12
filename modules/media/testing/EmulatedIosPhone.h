@@ -13,6 +13,7 @@
 #include "media/testing/FaultDeviceBackend.h"
 #include "media/testing/TimedLane.h"
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <memory>
@@ -145,6 +146,8 @@ public:
   /** O2: CallKit activates (didActivateAudioSession) or deactivates the session. */
   void CallKitActivates();
   void CallKitDeactivates();
+  /** The app's permission to record (Granted until set). */
+  void SetRecordPermission(MicPermission permission) { record_permission_.store(permission); }
 
   // IosAudioSessionPort.
   void InstallObservers() override;
@@ -157,6 +160,7 @@ public:
   Result OverrideOutputToSpeaker(bool speaker) override;
   Settings ReadSettings() override;
   bool OtherAudioPlaying() override;
+  MicPermission RecordPermission() override { return record_permission_.load(); }
   bool SecondaryAudioShouldBeSilencedHint() override;
   IosPortType OutputPort() override;
   std::string OutputsForLog() override;
@@ -187,6 +191,7 @@ private:
 
   FaultScript& script_;
   const IosRules rules_;
+  std::atomic<MicPermission> record_permission_{MicPermission::Granted};
   mutable std::mutex mu_;
   std::unique_ptr<Model> model_;
   std::unique_ptr<TimedLane> main_;

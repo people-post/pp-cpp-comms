@@ -5,6 +5,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include "media/MicPermission.h"
 #include "media/types/Names.h"
 
 namespace pp::media {
@@ -115,6 +116,12 @@ bool MicNotOpenHintApplies();
  * that gives zeros, is normal. Pure platform fact.
  */
 bool HasOwnMic();
+
+/**
+ * The OS permission to record, as the session's platform has it (MicPermission.h): the phone's on iOS and Android,
+ * and the emulated phone's in tests. Never opens the microphone.
+ */
+MicPermission RecordPermission();
 
 /**
  * One step of the live session's reconciliation (AR006, DESIGN § Device reconciliation): read back what the OS has
