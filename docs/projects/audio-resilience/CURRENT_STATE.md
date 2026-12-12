@@ -10,9 +10,9 @@ bed comes first, then the matrix, then reconciliation and the fixes. **ar1 done*
 the hearing check (B1), the session ports and the emulated iPhone and Android phone (B4), the cross-call ledger (B2),
 the audio devices out of the engine in `AudioIo` (AR011). **ar2 done** (the matrix): 663 cases on the emulated
 phones and the fault backend, each green or a recorded red (below); 77 of them run in CI, the rest by hand
-(`ctest -L matrix-full`); three new findings (G8–G10). **ar3 in progress** (reconciliation and the fixes): G1–G10
-fixed, the engine's honest state (I2) in its health, the route read back on Android, the smaller findings fixed; the
-product-side hand-over and the full gate are next. No device baseline is
+(`ctest -L matrix-full`); three new findings (G8–G10). **ar3 done** (v0.24.0, reconciliation and the fixes): G1–G10
+fixed, the engine's honest state (I2) in its health, the route read back on Android, the smaller findings fixed, the
+product-side list handed over. ar4 (the lab's OS events and random sequences) is next. No device baseline is
 run (Hongwei, 2026-12-12): the rules keep their evidence levels, and their variants are what the code is tested against.
 
 ## Landed
@@ -51,7 +51,7 @@ run (Hongwei, 2026-12-12): the rules keep their evidence levels, and their varia
 | Device check list baseline (ar0) | Not run, by decision (Hongwei, 2026-12-12): the rules stay at their evidence levels and the code is tested against their variants |
 | The mic gap after a failed voice-pair attempt (DESIGN § Findings) | Fixed in ar3: without the unit the arbiter opens separate devices under the attempt's holds |
 | Set-once audio state (DESIGN § Findings, 2026-12-01) | The mode, the focus and the route reconciled on Android (ar3) |
-| Findings outside this repository (DESIGN § Findings, handed to their owners) | To hand over with the reshape's review |
+| Findings outside this repository (DESIGN § Findings, handed to their owners) | Handed over 2026-12-12 with ar3: the product's list (the Android read-back port, the honest state on screens, the earlier items) and SDL's |
 
 ## The matrix's reds (ar2)
 

@@ -15,8 +15,12 @@ struct HostAudioState {
   Mode mode = Mode::Normal;
   /** Another app's audio plays (Android: AudioManager.isMusicActive(), or a playback configuration not the app's). */
   bool other_audio_playing = false;
-  /** Where a call is heard now: the communication device (API 31+), or speakerphone on / off before it; Unknown when
-   *  the host cannot tell. */
+  /**
+   * Where a call is heard now: the communication device (API 31+). Before 31, inferred, in this order: speakerphone on
+   * → Speaker; Bluetooth SCO on → Bluetooth; a wired or USB headset among the outputs → Wired; in communication mode
+   * with a built-in earpiece → Earpiece. Unknown when the host cannot tell. The engine mends only earpiece against
+   * speaker (a headset is never fought), so an inferred headset is safe.
+   */
   enum class Output { Unknown, Earpiece, Speaker, Wired, Bluetooth, Other };
   Output output = Output::Unknown;
 };
