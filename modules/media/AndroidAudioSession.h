@@ -61,7 +61,7 @@ public:
   void ClearCaptureAudioHints() override { port_.SetCaptureHints(false); }
   void NotifyHostCallAudioFocus(int focus_change) override;
   void NotifyHostResumed() override { RetakeFocusIfLost("app in front"); }
-  void Reconcile(int64_t now_ms) override;
+  std::function<void()> Reconcile(int64_t now_ms) override;
   void EndReconcile(int64_t now_ms) override;
 
   State StateForTest() const;
@@ -105,6 +105,7 @@ private:
    */
   ReconcileMismatch focus_lost_{"focus", "held"};
   ReconcileMismatch mode_lost_{"session", "mode in_communication"};
+  ReconcileMismatch route_lost_{"route", "the call's choice"};
   bool held_for_phone_call_ = false;
   /** Cached: distinct earpiece vs loudspeaker (false on most tablets). -1 unknown, 0 no, 1 yes. */
   std::atomic<int> has_earpiece_{-1};

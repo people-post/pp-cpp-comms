@@ -652,7 +652,12 @@ void AudioIo::RunIo() {
     if (spec_.capture && !SkipOpen()) {
       if (const int64_t now = util::MonotonicNowMs(); now - last_reconcile_ms >= kReconcileEveryMs) {
         last_reconcile_ms = now;
-        AudioSession::Reconcile(now);
+        std::function<void()> route_repair = AudioSession::Reconcile(now);
+        // Around the devices like a speaker tap (the mic closed first); not over a route change already waiting.
+        if (route_repair && RouteChangeState() == IMediaView::AudioRouteChange::None) {
+          IoLog().info << "audio route repair queued (the OS has another route than the call's choice)";
+          (void)RequestRouteChange(route_repair);
+        }
       }
     }
     // While the OS has the session (a phone call, or a route change that interrupted it) every open fails and drops

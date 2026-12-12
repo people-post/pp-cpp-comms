@@ -100,8 +100,8 @@ bool HasOwnMic() {
   return Platform().HasOwnMic();
 }
 
-void Reconcile(const int64_t now_ms) {
-  Platform().Reconcile(now_ms);
+std::function<void()> Reconcile(const int64_t now_ms) {
+  return Platform().Reconcile(now_ms);
 }
 
 void EndReconcile(const int64_t now_ms) {

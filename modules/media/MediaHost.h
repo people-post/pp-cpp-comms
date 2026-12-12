@@ -15,6 +15,10 @@ struct HostAudioState {
   Mode mode = Mode::Normal;
   /** Another app's audio plays (Android: AudioManager.isMusicActive(), or a playback configuration not the app's). */
   bool other_audio_playing = false;
+  /** Where a call is heard now: the communication device (API 31+), or speakerphone on / off before it; Unknown when
+   *  the host cannot tell. */
+  enum class Output { Unknown, Earpiece, Speaker, Wired, Bluetooth, Other };
+  Output output = Output::Unknown;
 };
 
 /**

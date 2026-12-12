@@ -279,6 +279,43 @@ TEST(AndroidPhoneTest, AModeResetThatLeavesTheMicWorkingIsSetAgain) {
   EXPECT_TRUE(HoldsFor([&] { return rig.BothWork(); }));
 }
 
+// The route read-back: a speaker the call chose and the OS dropped (another app cleared the communication device) is
+// pushed again by the reconciliation, around the devices (the mic closed first: the push kills an open stream).
+TEST(AndroidPhoneTest, ASpeakerTheOsDroppedIsPushedAgain) {
+  FaultScript script;
+  EmulatedAndroidPhone phone(script);
+  AudioIoRig rig(script);
+  rig.Start();
+  ASSERT_TRUE(WaitUntil([&] { return rig.BothWork(); })) << Why(rig, script);
+  TapSpeaker(rig, true);
+  ASSERT_TRUE(WaitUntil([&] { return phone.Read().output == Output::Speaker; }));
+
+  phone.OtherClearsRoute();
+  ASSERT_EQ(phone.Read().output, Output::Earpiece);
+  EXPECT_TRUE(WaitUntil([&] { return phone.Read().output == Output::Speaker; }, 3s)) << "the call's speaker again";
+  EXPECT_TRUE(Recovers(rig)) << "I1: " << Why(rig, script);
+}
+
+// A headset is the person's or the OS's choice: the reconciliation never pushes the speaker over it.
+TEST(AndroidPhoneTest, AHeadsetIsNotFought) {
+  FaultScript script;
+  EmulatedAndroidPhone phone(script);
+  AudioIoRig rig(script);
+  rig.Start();
+  ASSERT_TRUE(WaitUntil([&] { return rig.BothWork(); })) << Why(rig, script);
+  TapSpeaker(rig, true);
+  ASSERT_TRUE(WaitUntil([&] { return phone.Read().output == Output::Speaker; }));
+
+  phone.ConnectBluetooth(true);
+  phone.OtherClearsRoute(); // the headset takes the call
+  ASSERT_EQ(phone.Read().output, Output::Bluetooth);
+  EXPECT_TRUE(phone.Settle());
+  const int pushes = phone.Read().route_pushes;
+  std::this_thread::sleep_for(2500ms); // past two reconcile ticks
+  EXPECT_EQ(phone.Read().route_pushes, pushes) << "a route push over the headset";
+  EXPECT_EQ(phone.Read().output, Output::Bluetooth);
+}
+
 // G10: a call that never got the focus (refused) is told of a phone call by the read-back of the mode alone, and
 // comes back after it.
 TEST(AndroidPhoneTest, APhoneCallIsToldToACallWithoutTheFocus) {

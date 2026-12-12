@@ -743,8 +743,9 @@ void IosAudioSession::ReleaseVoice() {
   DeactivateAttempt(session_gen_.load(), kDeactivateRetries);
 }
 
-void IosAudioSession::Reconcile(const int64_t now_ms) {
+std::function<void()> IosAudioSession::Reconcile(const int64_t now_ms) {
   port_.PostResume([this, now_ms] { ReconcileSettings(now_ms); });
+  return {};
 }
 
 void IosAudioSession::EndReconcile(const int64_t now_ms) {

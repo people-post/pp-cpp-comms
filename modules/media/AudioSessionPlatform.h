@@ -6,6 +6,7 @@
 // an emulated phone (audio-resilience B4, AR004).
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include "media/types/Names.h"
 
@@ -41,7 +42,8 @@ public:
   virtual void NotifyVoiceProcessingStarted(double /*sample_rate*/, int /*channels*/, int /*bypass*/, int /*agc*/) {}
   virtual bool MicNotOpenHintApplies() { return false; }
   virtual bool HasOwnMic() { return false; }
-  virtual void Reconcile(int64_t /*now_ms*/) {}
+  /** One reconcile step (AudioSession::Reconcile); returns a route repair to run around the devices, or nothing. */
+  virtual std::function<void()> Reconcile(int64_t /*now_ms*/) { return {}; }
   virtual void EndReconcile(int64_t /*now_ms*/) {}
   virtual void NoteToneStreamClosed(const char* /*holder*/, int64_t /*since_stop_ms*/) {}
 

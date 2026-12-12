@@ -121,7 +121,9 @@ bool HasOwnMic();
  * (never our own flags), compare it with what the call wants, and mend what differs, with backoff. The capture
  * thread runs it once a second while a call's mic is wanted. No-op where the platform reads nothing back.
  */
-void Reconcile(int64_t now_ms);
+/** Returns a route repair (the OS has another route than the call's choice) for the caller to run as a route change,
+ *  around the devices: on Android a route change kills an open recording stream. Empty: none. */
+std::function<void()> Reconcile(int64_t now_ms);
 /** The call's audio ended: a mismatch still open is counted as given up, and the next call starts clean. */
 void EndReconcile(int64_t now_ms);
 

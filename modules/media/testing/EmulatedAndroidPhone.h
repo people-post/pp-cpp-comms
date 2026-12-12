@@ -133,6 +133,8 @@ public:
   void ConnectBluetooth(bool connected);
   /** A6: another app (or the OS) sets the mode to normal. */
   void OtherSetsModeNormal();
+  /** A5 / A6: another app (or the OS) clears the communication device; the speaker the call asked for is gone. */
+  void OtherClearsRoute();
 
   // AndroidAudioSessionPort.
   MediaHost Host() override;

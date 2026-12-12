@@ -190,6 +190,20 @@ std::optional<HostAudioState> EmulatedAndroidPhone::ReadAudioState() {
       break;
   }
   state.other_audio_playing = s.taker == AndroidTaker::OtherApp || s.taker == AndroidTaker::OtherAppForGood;
+  switch (OutputLocked()) {
+    case Output::Earpiece:
+      state.output = HostAudioState::Output::Earpiece;
+      break;
+    case Output::Speaker:
+      state.output = HostAudioState::Output::Speaker;
+      break;
+    case Output::Wired:
+      state.output = HostAudioState::Output::Wired;
+      break;
+    case Output::Bluetooth:
+      state.output = HostAudioState::Output::Bluetooth;
+      break;
+  }
   return state;
 }
 
@@ -314,6 +328,13 @@ void EmulatedAndroidPhone::ConnectBluetooth(const bool connected) {
   std::lock_guard lock(mu_);
   const Output before = OutputLocked();
   model_->s.bluetooth = connected;
+  RouteChangedLocked(before);
+}
+
+void EmulatedAndroidPhone::OtherClearsRoute() {
+  std::lock_guard lock(mu_);
+  const Output before = OutputLocked();
+  model_->s.speaker_asked = false; // the communication device cleared: the call is heard where the phone puts it
   RouteChangedLocked(before);
 }
 

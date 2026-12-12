@@ -231,12 +231,13 @@ const char* ModeWord(const HostAudioState::Mode mode) {
  * One step of the reconciliation (AR006), on the capture thread: what the host reads back of the phone's audio against
  * what the call wants. Never takes the audio from a phone call that is on; never re-applies what already matches (A7).
  */
-void AndroidAudioSession::Reconcile(const int64_t now_ms) {
+std::function<void()> AndroidAudioSession::Reconcile(const int64_t now_ms) {
   const MediaHost host = port_.Host();
   const std::optional<HostAudioState> os = host.read_audio_state ? host.read_audio_state() : std::nullopt;
   if (!os) {
-    return; // the host cannot tell: the notices alone mend, as before
+    return {}; // the host cannot tell: the notices alone mend, as before
   }
+  std::function<void()> route_repair;
   bool begin = false;
   bool end = false;
   {
@@ -247,7 +248,7 @@ void AndroidAudioSession::Reconcile(const int64_t now_ms) {
     }
     const bool phone_call = os->mode == HostAudioState::Mode::InCall;
     if (!live) {
-      return;
+      return {};
     }
     if (phone_call) {
       // The phone's own call has the audio. Told by a focus loss when the call held the focus; otherwise only this
@@ -284,7 +285,26 @@ void AndroidAudioSession::Reconcile(const int64_t now_ms) {
     } else if (os->mode == HostAudioState::Mode::InCommunication) {
       mode_lost_.Gone(now_ms);
     }
-    AudioSession::PublishReconcileReport(ReconcileMismatch::OldestReported(now_ms, {&focus_lost_, &mode_lost_}));
+    // The route, read back (A5: the host's push may have done nothing; another app or the OS may reset it). Only the
+    // earpiece against the speaker is the call's to mend: a headset is the person's or the OS's choice (never fought).
+    using Output = HostAudioState::Output;
+    if (!AudioSession::IsInterrupted() && (os->output == Output::Earpiece || os->output == Output::Speaker)) {
+      const bool want_speaker = speakerphone_.load();
+      const bool on_speaker = os->output == Output::Speaker;
+      const bool wrong = want_speaker ? !on_speaker : (on_speaker && QueryHasEarpieceRoute());
+      if (!wrong) {
+        route_lost_.Gone(now_ms);
+      } else if (route_lost_.Seen(now_ms, on_speaker ? "output speaker" : "output earpiece", "push the call's route")) {
+        route_repair = [this] {
+          std::lock_guard route_lock(route_mu_);
+          RouteSpeakerLocked(speakerphone_.load());
+        };
+      }
+    } else if (os->output == Output::Wired || os->output == Output::Bluetooth) {
+      route_lost_.Gone(now_ms);
+    }
+    AudioSession::PublishReconcileReport(
+        ReconcileMismatch::OldestReported(now_ms, {&focus_lost_, &mode_lost_, &route_lost_}));
   }
   if (begin) {
     AudioSession::NotifyInterruptionBegan();
@@ -292,12 +312,14 @@ void AndroidAudioSession::Reconcile(const int64_t now_ms) {
   if (end) {
     AudioSession::NotifyInterruptionEnded();
   }
+  return route_repair;
 }
 
 void AndroidAudioSession::EndReconcile(const int64_t now_ms) {
   std::lock_guard lock(focus_mu_);
   focus_lost_.End(now_ms);
   mode_lost_.End(now_ms);
+  route_lost_.End(now_ms);
   AudioSession::PublishReconcileReport(std::nullopt);
 }
 

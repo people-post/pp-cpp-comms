@@ -72,11 +72,12 @@ Behaviour-neutral. Each step lands with the existing tests and golden traces unc
 
 ## ar3 — Reconciliation and the fixes (AR006)
 
-- [ ] Wanted vs observed per call: the session (active and ours, its settings), the mic's signal (exact-zero frames),
-  the route read back (iOS; Android through the host, with an `AudioDeviceCallback`)
-- [ ] The reconcile step on the call's tick and on every OS notice; paused while the OS holds the audio; under O1 the
-  session reclaimed when the take is over, with or without "ended"
-- [ ] Repairs with backoff; a route counts done only when the OS reports it
+- [x] Wanted vs observed per call: the session (active and ours, its settings), the mic's signal (exact-zero frames),
+  the route read back (Android through the host: `HostAudioState::output`; iOS: the speaker choice is in the
+  category's options, read back with them; adopting a route chosen in the system's UI waits for ar5's phones)
+- [x] The reconcile step on the call's tick and on the OS notices that need it (iOS category change); paused while the
+  OS holds the audio; under O1 the session reclaimed when the take is over, with or without "ended" (G2)
+- [x] Repairs with backoff; a route counts done only when the OS reports it (the next tick reads it back)
 - [x] The honest state in `MediaEngineHealth` (`os_has_session`, the reconciliation's report) and the call's hold
   (I2, through `AudioSession::IsInterrupted`); `device.reconcile` metric
 - [x] A device call that never returns: the health read never waits on it (G9); an ended call's stuck thread lets
