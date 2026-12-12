@@ -35,9 +35,15 @@ logging::Logger& SessionLog() {
   return log;
 }
 
-/** AVAudioSessionInterruptionReasonKey; raw values: 1 and 4 are deprecated / newer than the deployment target. */
-ShareWord InterruptionReasonWord(const unsigned long reason) {
-  switch (reason) {
+/**
+ * AVAudioSessionInterruptionReasonKey; raw values: 1 and 4 are deprecated / newer than the deployment target. The
+ * missing reason too, by a plain return: the MSVC build crashed on a conditional mixing this call with a literal.
+ */
+ShareWord InterruptionReasonWord(const std::optional<unsigned long> reason) {
+  if (!reason) {
+    return "none";
+  }
+  switch (*reason) {
     case 0:
       return "default";
     case 1:
@@ -244,7 +250,7 @@ void IosAudioSession::OnInterruptionBegan(const std::optional<unsigned long> rea
       return;
     }
   }
-  const ShareWord reason_word = reason ? InterruptionReasonWord(*reason) : ShareWord("none");
+  const ShareWord reason_word = InterruptionReasonWord(reason);
   SessionLog().info << "AudioSession interruption began reason=" << reason_word.view();
   PostInterruptionBegan(began_at, session_gen_.load());
   if (reason && *reason == 4) { // route_disconnected
