@@ -97,8 +97,8 @@ Three axes. A test case is one point of their product, or a sequence of points.
 | D4 | Media services reset (iOS `AVAudioSessionMediaServicesWereReset`) | iOS |
 | D5 | Lifecycle: inactive (Control Center, a banner, Face ID), background, suspended, killed and relaunched | iOS, Android |
 | D6 | Device faults: an open fails, an open hangs, a read / write blocks, a close hangs, a device gives silence | all |
-| D7 | The mic permission revoked mid-call | iOS, Android |
-| D8 | Someone else in the process rewrites the session: SDL opening or closing a stream (R10), a product's ringtone | iOS, Android (mode) |
+| D7 | The mic permission revoked mid-call (Android kills the process: D7 there is a process death mid-call) | iOS, Android |
+| D8 | Someone else in the process rewrites the session: SDL opening or closing a stream (R10), a ringtone over a live call (`CallRingtone`) | iOS, Android (mode) |
 
 ### Moments
 
@@ -223,7 +223,7 @@ Lab node commands that drive the emulator and the lifecycle:
 | `route bt_on\|bt_off\|wired_on\|wired_off\|speaker` | D3 |
 | `media_reset` | D4 |
 | `inactive` / `background` / `foreground` / `suspend` / `resume` | D5; `suspend` is `SIGSTOP` of the node, `resume` `SIGCONT` (a suspended process runs nothing, its sockets age) |
-| `revoke_mic` | D7 |
+| `revoke_mic` | D7 (on Android: the node killed mid-call) |
 | `rewrite_session playback\|speaker` | D8 |
 | `audio_state` | B2's ledger |
 
@@ -267,10 +267,11 @@ the invariants under each, and the emulator runs each.
 | A2 | A loss for good is not followed by a gain | Doc | — |
 | A3 | The focus request may be refused or delayed | Doc | granted; delayed; refused |
 | A4 | A route change disconnects an open recording stream, and SDL's AAudio default device may die with it | Assumed (earlier device reports; `SdlAudioReset.h`) | the stream survives; it errors; it gives zeros |
-| A5 | `setCommunicationDevice` may find no device or fail, and the device in effect can differ from the one asked | Doc | — |
+| A5 | The route API depends on the API level (minimum 24): from API 31 `setCommunicationDevice` / `getCommunicationDevice`, which may find no device or fail, and the device in effect can differ from the one asked; before 31 `setSpeakerphoneOn` / `isSpeakerphoneOn` (and SCO for Bluetooth) | Doc | — (both paths are tested) |
 | A6 | Another app's `setMode`, or the OS, can reset our audio mode | Assumed | the mode stays; it is reset |
-| A7 | Re-pushing an unchanged route kills an AAudio capture on some phones | Assumed (an earlier device report) | it does; it does not |
+| A7 | Re-pushing an unchanged route kills an AAudio capture on some phones | Assumed (an earlier device report, on the Moto we test with) | it does; it does not |
 | A8 | `AudioRecord` can feed exact zeros after a speaker or mode change until reopened | Assumed (comment in `StartCaptureLoop`) | it does; it does not |
+| A9 | Capture in the background needs a microphone foreground service started while in the foreground (API 28: background apps get no mic input; 30+: while-in-use permission; 34+: the service's `microphone` type declared); without it the mic gives zeros or fails | Doc | zeros; an error; the service refused to start |
 
 ## Device reconciliation (AR006)
 
@@ -294,7 +295,7 @@ they join the table when video joins the matrix.
 |--------|-------------|-------|
 | Session | iOS: whether the session is active and the other audio is not playing (`secondaryAudioShouldBeSilencedHint`, `isOtherAudioPlaying`), its category / mode / options. Android: the audio mode and whether we hold focus | our own flags only |
 | Mic | capture frames arriving, and whether they hold any signal: a stream of exact zeros for 2 s is "silent", not "working" (a real mic is never exactly zero; mute is wanted, not observed) | arriving only (`got > 0`) |
-| Output route | iOS: `currentRoute.outputs`. Android: `getCommunicationDevice()`, read back through the host | not read back; Android records what it asked for |
+| Output route | iOS: `currentRoute.outputs`. Android: `getCommunicationDevice()` from API 31, `isSpeakerphoneOn()` before, read back through the host | not read back; Android records what it asked for |
 
 **When:** on the call's one-second tick, and at once on every OS notice: a route change, an interruption's end, the
 product active again, audio focus back, a device added or removed (Android: an `AudioDeviceCallback`, not registered
@@ -313,7 +314,7 @@ it):
 |----------|--------|
 | Session not active or not ours, and the take is over | reactivate (the resume path), then reopen the devices if they gave nothing |
 | Session settings rewritten (iOS category / mode / options; Android mode) | re-apply the call's settings (`ActivateForVoip`'s configure), not a deactivate / activate cycle |
-| Route is not the wanted one | re-apply the route (iOS `overrideOutputAudioPort`; Android `setCommunicationDevice`); done only when the OS reports it |
+| Route is not the wanted one | re-apply the route (iOS `overrideOutputAudioPort`; Android `setCommunicationDevice`, or `setSpeakerphoneOn` before API 31); done only when the OS reports it |
 | Mic silent or starved | re-apply the session, then reopen the capture (the existing reopen path) if it is still silent at the next step |
 
 **Honest** (I2): a mismatch still there after 3 repairs (or 10 s) is reported in `MediaEngineHealth` (which device, what
@@ -333,25 +334,26 @@ rewrites), against I1 (mended within its time) and I2 (reported when not).
 ## Device check list
 
 Run by hand on our own phones ([AR008](DECISIONS.md#ar008--certainty-from-our-own-tests-never-from-logs-of-peoples-phones)),
-in a call between the phone and another device, both on a build whose comms version is written down. Each step records:
+in a call between the phone and another device, both on a build whose comms version is written down. A person at the
+phones listens and acts; the logs can be captured over USB at the same time. Each step records:
 heard each way (by ear: yes / no, and seconds to recover), what the engine reported (the phone's own file log), and
 whether the rule it checks held. A result marks the rule **Seen** with its date, or changes it.
 
-**Android** (first: the Moto we have):
+**Android** (first: the Moto, Android 9 / API 28, with a jack; also a tablet on Android 8.1 — both on the pre-31 route path):
 
 | # | Step | Checks |
 |---|------|--------|
 | 1 | A call; speak both ways | baseline |
 | 2 | Mid-call, play a video in another app for 10 s, then stop it | A1 (gain comes?), I1 |
-| 3 | Mid-call, receive a phone call; decline it. Again; answer it, talk, hang up | A1, I1, I2 |
+| 3 | Mid-call, receive a phone call; decline it. Again; answer it, talk, hang up (needs a SIM) | A1, I1, I2 |
 | 4 | Toggle the speaker five times quickly | A7, the route read back |
-| 5 | Connect a Bluetooth headset mid-call, then turn it off | A4, A5, I1 |
+| 5 | Connect a Bluetooth headset mid-call, then turn it off (needs a headset) | A4, A5, I1 |
 | 6 | Plug and unplug a wired headset, if the phone has a jack or an adapter | A4, A8 |
-| 7 | Put the product in the background for 30 s, then back; lock the screen for 30 s, then unlock | D5, A1 (gain in the background?) |
+| 7 | Put the product in the background for 30 s, then back; lock the screen for 30 s, then unlock | D5, A1 (gain in the background?), A9 |
 | 8 | Start the assistant mid-call; dismiss it | A1, A3 |
 | 9 | Let an alarm or timer ring mid-call; stop it | A1 |
 | 10 | Hang up while another app's video plays; call again at once | I3, I4 |
-| 11 | Revoke the mic permission mid-call in settings; grant it again | D7, I2 |
+| 11 | Revoke the mic permission mid-call in settings (the process dies); grant it again, start the product, call again | D7: the other side sees the call end, not a silent call; the next call is clean (I3) |
 
 **iOS** (when an iPhone is at hand): the same steps, plus Siri mid-call (R2: no "ended"), Control Center's route picker
 (R12, the person's choice), coming back from the background after another app's video (R11), and each step under O1
@@ -380,7 +382,8 @@ Each is covered by a case of the matrix and fixed in ar3 (by reconciliation or b
 | iOS: the route override lasts only until the next route change (R12), and `ApplyRoute` runs only at activation, resume and a tap; the speaker choice is never updated from the OS, so a route chosen in the system's UI is reverted at the next activation | `AudioSession_Ios.mm` `ApplyRoute`, `SetSpeakerphoneOn`, route observer | B4, I1 |
 | A speaker tap queued for the capture thread is dropped by a media restart (`DropPendingRoute` in `ReleaseAudioLocked` and `StartCaptureLoop`) and never reaches the OS | `MediaEngine.cpp` `DropPendingRoute`, `RequestAudioRouteChange` | B3, I2 |
 | Coming back re-checks nothing unless the interruption flag is set (iOS `DidBecomeActive`; Android `NotifyHostResumed` only re-asks a focus lost for good), and a refused or delayed focus grant (A3) never marks the call interrupted | `AudioSession_Ios.mm` app-active observer; `AudioSession_Android.cpp` `NotifyHostResumed` | B4, B5, I1 |
-| A session rewritten by someone else in the process (D8: SDL, R10; a product's ringtone) is not re-applied: the route-change observer only logs | `AudioSession_Ios.mm` route observer | B4 (R10), I1 |
+| A session rewritten by someone else in the process (D8: SDL, R10) is not re-applied: the route-change observer only logs | `AudioSession_Ios.mm` route observer | B4 (R10), I1 |
+| A ringtone started during a live call opens a second SDL device, whose open and close rewrite the call's iOS session (R10): to Playback (no input) beside a voice-processing call, or PlayAndRecord + DefaultToSpeaker beside an SDL one. Whether to ring during a live call is the product's (below) | `modules/calls/audio/CallRingtone` | B4 (R10, D8), I1 |
 
 ### Handed to their owners
 
@@ -390,8 +393,8 @@ Outside this repository ([AR010](DECISIONS.md#ar010--the-scope-follows-the-repos
 | Finding | Owner |
 |---------|-------|
 | SDL's iOS `session_active` sticks once set: `COREAUDIO_CloseDevice` updates the session while its own device still counts as open; `UpdateAudioSession` counts only SDL devices, so a stream opened beside a voice-processing call sets the category to Playback | pp-cpp-sdl |
-| A product's ringtone for an incoming ring during a live call plays on the shared output and, through SDL, rewrites the call's session | the product |
-| A product's Android glue records a route as set when no communication device was found, ignores the focus request's result, and keeps its routing decisions out of its file log | the product |
+| A product rings for an incoming call during a live call (the ringtone itself, and its session rewrite, are this repository's: above) | the product |
+| A product's Android glue records a route as set when no communication device was found, ignores the focus request's result, and keeps its routing decisions out of its file log; its microphone foreground service (A9) | the product |
 | A product's screens must render the engine's honest state (I2), including each person's hold in a group | the product |
 | Whether a product adopts CallKit is its choice; the engine needs neither answer | the product |
 

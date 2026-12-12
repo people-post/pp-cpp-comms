@@ -19,7 +19,7 @@ the freeze on it from before the move lifts with this phase, each change listed 
 - [x] Reshape for this repository (2026-12-12): O1 without CallKit the baseline (AR007), our own evidence and every
   variant (AR008), the order (AR009), the scope (AR010); AR006 accepted
 - [ ] Review of the reshape
-- [ ] Device check list baseline on our Android phone (DESIGN § Device check list), results against A1–A8; an iPhone's
+- [ ] Device check list baseline on our Android phone (DESIGN § Device check list), results against A1–A9; an iPhone's
   when one is at hand
 
 **Exit:** the reshape merged; the baseline's results recorded, or noted as not run.
@@ -38,8 +38,9 @@ Behaviour-neutral. Each step lands with the existing tests and golden traces unc
   settings. iOS steps, each behaviour-neutral: activation and deactivation, then resume and the retry chain's driver,
   then the CallKit-owned path; the AVFoundation port built for iOS in CI
 - [ ] Android through the same shape: focus requests and results, losses and gains, communication device asked and in
-  effect, the mode, devices added and removed
-- [ ] Emulator with R1–R12 and A1–A8, each citing its evidence and with a switch per variant (AR002)
+  effect (from API 31; the speakerphone path before it), the mode, devices added and removed, the microphone
+  foreground service (A9)
+- [ ] Emulator with R1–R12 and A1–A9, each citing its evidence and with a switch per variant (AR002)
 
 **Exit:** the iOS and Android session logic runs in Linux CI against the emulator; nothing changed on device.
 
