@@ -210,6 +210,10 @@ AndroidAudioSession::State AndroidAudioSession::StateForTest() const {
   State state;
   state.session_active = session_active_.load();
   state.speakerphone = speakerphone_.load();
+  {
+    std::lock_guard lock(focus_mu_);
+    state.focus_lost_for_good = focus_.LostForGood();
+  }
   std::lock_guard lock(route_mu_);
   state.routed = routed_;
   return state;

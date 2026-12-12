@@ -77,6 +77,7 @@ public:
   void Stop();
 
   AudioIo& Io() { return io_; }
+  const MediaDeviceArbiter& Devices() const { return devices_; }
   ToneClient& Client() { return client_; }
   const ToneClient& Client() const { return client_; }
   /** The client gets the mic's tone. */

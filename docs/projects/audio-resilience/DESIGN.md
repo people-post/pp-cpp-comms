@@ -133,22 +133,25 @@ The 2026-11-19 incident broke I1, I2, I3 and I4 at once.
 
 ### Cross-call state
 
-What can outlive a call today (I3's ledger). Each entry gets a "fresh?" read-out for tests.
+What can outlive a call today (I3's ledger, `media/testing/CrossCallLedger`: each entry read as the ledger's field).
 
-| State | Where |
-|-------|-------|
-| The interruption flag | `AudioSessionInterruptions.cpp` `g_interrupted` |
-| Session in use, its generation, voice in use, voice playback | `AudioSession_Ios.mm` `g_session_active`, `g_session_gen`, `g_voice_active`, `g_voice_playback` |
-| CallKit owns the session / CallKit activated it | `AudioSession_Ios.mm` `g_system_managed`, `g_system_active` |
-| The retry chain | `AudioSession_Ios.mm` `RetryChain()` |
-| The speaker choice | `AudioSession_Ios.mm` `g_speakerphone`; `AudioSession_Android.cpp`'s route state |
-| Tone holds | `AudioSessionHolds.cpp` |
-| The last route change | `AudioSessionInterruptions.cpp` `g_route_changed_ms` |
-| Who holds which device; lanes stuck | `MediaDeviceArbiter` holders, lanes |
-| The engine's audio session generation | `MediaEngine.cpp` `g_audio_session_gen` |
-| A stuck rebuild (Android) | `SdlAudioReset` `SdlAudioResetSupported` turning false |
-| Retired sessions still cleaning up | `MediaEngine` `retirements_` |
-| SDL's own idea of the iOS session (outside; observed only) | pp-cpp-sdl `SDL_coreaudio.m` `session_active` (§ [Findings](#findings)) |
+| State | Where | Ledger |
+|-------|-------|--------|
+| The interruption flag | `AudioSessionInterruptions.cpp` `g_interrupted` | `interrupted` |
+| Session in use, voice in use, voice playback | `IosAudioSession` `session_active_`, `voice_active_`, `voice_playback_`; `AndroidAudioSession` `session_active_` | `ios.*`, `android.session_active` |
+| CallKit owns the session / CallKit activated it | `IosAudioSession` `system_managed_`, `system_active_` | `ios.system_managed`, `ios.system_active` |
+| The retry chain | `IosAudioSession` `chain_` (read on its resume queue) | `ios.retry_chain` |
+| The focus lost for good (Android) | `AndroidAudioSession` `focus_` | `android.focus_lost_for_good` |
+| The speaker choice | `IosAudioSession` / `AndroidAudioSession` `speakerphone_` | `ios.speakerphone`, `android.speakerphone` |
+| Tone holds | `AudioSessionHolds.cpp` | `tone_holds` |
+| Open mic endpoints | `MicEndpoints.cpp` | `mic_endpoint_open` |
+| Who holds which device; device threads stuck | `MediaDeviceArbiter` holders, lanes | `*_holders`, `stuck` |
+| Retired sessions still cleaning up | `MediaEngine` `retirements_` | `retirements_running` |
+| The session generations | `AudioIo.cpp` `g_audio_session_gen`; `IosAudioSession` `session_gen_` | not read: counters |
+| The last route change | `AudioSessionInterruptions.cpp` `g_route_changed_ms` | not read: a time its readers judge by age |
+| The route Android last pushed | `AndroidAudioSession` `routed_` | not read: only while the session stays active, which `android.session_active` shows |
+| A stuck rebuild (Android) | `SdlAudioReset` `SdlAudioResetSupported` turning false | not read: the SDL backend's, outside the gtests |
+| SDL's own idea of the iOS session (outside; observed only) | pp-cpp-sdl `SDL_coreaudio.m` `session_active` (§ [Findings](#findings)) | not read |
 
 ## Building blocks
 
@@ -174,10 +177,11 @@ What can outlive a call today (I3's ledger). Each entry gets a "fresh?" read-out
 
 ### B2 — Cross-call state ledger
 
-- A test-only read-out of every entry in § [Cross-call state](#cross-call-state) (for example
-  `AudioSession::StateForTest()`, plus `MediaDeviceArbiter::Health`, the engine's retirements), and a lab node command
-  `audio_state`.
-- I3 check: after any hang-up, once retirements are done (bounded), the ledger equals a fresh process's.
+- `media/testing/CrossCallLedger`: a test-only read-out of every entry in § [Cross-call state](#cross-call-state)
+  (the sessions' `StateForTest()`, `MediaDeviceArbiter::Health`, the engine's retirements), from the sources a test
+  has (an arbiter, an engine, an emulated phone). The lab node command `audio_state` is B5's (ar4).
+- I3 check: after any hang-up, once retirements are done (bounded), the ledger equals a fresh process's
+  (`WaitForFreshLedger`; a difference prints as the entries that differ).
 
 ### B3 — Fault-injecting device backend
 

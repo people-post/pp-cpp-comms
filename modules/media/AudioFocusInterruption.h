@@ -41,6 +41,8 @@ public:
   Step OnRetake(bool granted, bool interrupted);
   /** The live session ended: nothing is lost any more. */
   void Reset() { lost_for_good_ = false; }
+  /** The focus is lost for good (read-out: the cross-call state). */
+  bool LostForGood() const { return lost_for_good_; }
 
 private:
   bool lost_for_good_ = false;

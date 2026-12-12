@@ -35,6 +35,7 @@ public:
     bool session_active = false;
     bool speakerphone = false;
     RoutedSpeaker routed = RoutedSpeaker::Unknown;
+    bool focus_lost_for_good = false;
   };
 
   explicit AndroidAudioSession(AndroidAudioSessionPort& port) : port_(port) {}
@@ -90,7 +91,7 @@ private:
    * The call's audio focus as an interruption. Its lock also keeps a focus coming back (the main thread) from putting
    * the call's route back after Deactivate let it go.
    */
-  std::mutex focus_mu_;
+  mutable std::mutex focus_mu_;
   AudioFocusInterruption focus_; // under focus_mu_
   /** Cached: distinct earpiece vs loudspeaker (false on most tablets). -1 unknown, 0 no, 1 yes. */
   std::atomic<int> has_earpiece_{-1};

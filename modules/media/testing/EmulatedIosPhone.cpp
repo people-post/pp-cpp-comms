@@ -2,6 +2,8 @@
 #include "media/AudioSession.h"
 #include "media/AudioSessionPlatform.h"
 
+#include <future>
+#include <memory>
 #include <utility>
 
 namespace pp::media::media_testing {
@@ -491,6 +493,14 @@ std::string EmulatedIosPhone::RouteDetailsForLog() {
   return "category=" + category + " mode=" + mode + " options=" + std::to_string(s.options) +
          " output=" + PortName(s.output) + " input=" + (model_->wired ? "HeadsetMic" : "MicrophoneBuiltIn") +
          " other_audio=" + (s.holder == IosTaker::OtherApp ? "1" : "0") + " active=" + (s.active ? "1" : "0");
+}
+
+bool EmulatedIosPhone::RetryChainRunning() {
+  auto answer = std::make_shared<std::promise<bool>>();
+  std::future<bool> running = answer->get_future();
+  resume_->Post(std::chrono::milliseconds(0),
+                [this, answer] { answer->set_value(session_->RetryChainRunningOnResumeQueue()); });
+  return running.wait_for(std::chrono::seconds(2)) != std::future_status::ready || running.get();
 }
 
 void EmulatedIosPhone::ConsoleLog(const std::string& text) {

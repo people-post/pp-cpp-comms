@@ -31,8 +31,11 @@ Behaviour-neutral. Each step lands with the existing tests and golden traces unc
   hang until let go, silence, slow) × from step
 - [x] Tone backend and heard read-out (B1): a frequency per participant; per remote stream level, tone present, since,
   in `MediaEngineHealth`; no audio content leaves the process
-- [ ] Cross-call ledger read-out (B2): `AudioSession`, arbiter, engine retirements
-- [ ] gtest helpers: `ExpectHears(a, b, within)`, `ExpectCleanSlate()`, `ExpectNoHostageDevices(within)`
+- [x] Cross-call ledger read-out (B2): `AudioSession`, arbiter, engine retirements — `CrossCallLedger`; the lab
+  node's `audio_state` is B5's (ar4)
+- [x] gtest helpers: `Hears(rig, a, b, within)` / `BothHear(rig, within)`, `CleanSlate(sources)`,
+  `NoHostageDevices(devices, within)` — predicates for `EXPECT_TRUE` that fail with what they read
+  (`testing/Expectations.h`)
 - [x] OS port (B4): session calls in; interruption / route / reset / app state notifications out; current route and
   settings. iOS steps, each behaviour-neutral: activation and deactivation, then resume and the retry chain's driver,
   then the CallKit-owned path; the AVFoundation port built for iOS in CI

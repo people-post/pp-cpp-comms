@@ -172,6 +172,8 @@ public:
   void OnInitialAppState(AppState state, bool protected_data_available);
 
   State StateForTest() const;
+  /** The retry chain runs. On the resume queue only (the chain's own thread), like every other read of it. */
+  bool RetryChainRunningOnResumeQueue() const { return chain_.Running(); }
 
   /** A port type as a word (metrics and the developer log). */
   static ShareWord PortWord(IosPortType port);

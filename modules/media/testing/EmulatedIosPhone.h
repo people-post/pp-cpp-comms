@@ -116,6 +116,8 @@ public:
   EmulatedIosPhone& operator=(const EmulatedIosPhone&) = delete;
 
   IosAudioSession& Session() { return *session_; }
+  /** The session's retry chain runs, read on its resume queue (true when that queue does not answer within 2 s). */
+  bool RetryChainRunning();
   Snapshot Read() const;
   /** The console lines the session wrote (IosAudioSessionPort::ConsoleLog). */
   std::vector<std::string> ConsoleLines() const;

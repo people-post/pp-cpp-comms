@@ -1,5 +1,6 @@
 #include "media/AudioSession.h"
 #include "media/testing/EmulatedIosPhone.h"
+#include "media/testing/Expectations.h"
 #include "media/testing/FaultDeviceBackend.h"
 #include "media/testing/PhoneCallRig.h"
 
@@ -370,10 +371,7 @@ TEST(IosPhoneTest, AHangUpWhileTakenLeavesACleanSlate) {
   }
   phone.TakeEnds();
   EXPECT_TRUE(phone.Settle());
-  EXPECT_FALSE(AudioSession::IsInterrupted()) << "I3: the interruption outlived the call";
-  const IosAudioSession::State state = phone.Session().StateForTest();
-  EXPECT_FALSE(state.session_active);
-  EXPECT_FALSE(state.voice_active);
+  EXPECT_TRUE(media_testing::CleanSlate({.ios = &phone}));
 
   PhoneCallRig next(script);
   ASSERT_EQ(next.Start("call:next"), "");
