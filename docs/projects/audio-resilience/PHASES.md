@@ -55,12 +55,14 @@ Behaviour-neutral. Each step lands with the existing tests and golden traces unc
 
 ## ar2 — The matrix in gtest
 
-- [ ] Fix I1 / I2 times from what the code can promise; write them in DESIGN
-- [ ] D1–D8 × M1–M7 × O1 / O2 / O3, under every variant of the rules each case touches, against I1–I5, in-process (two
-  engines, one emulated phone each)
-- [ ] D6 × M3–M7 × {separate devices, voice pair} with the fault backend, against I3, I4, I5
-- [ ] Bring in draft #9's `media_engine_redial_test` (I4: an ended call's stuck thread)
-- [ ] Each finding of DESIGN § Findings (in this repository) has its case
+- [x] Fix I1 / I2 times from what the code can promise; write them in DESIGN (3 s and 2 s kept: measured at most
+  1.75 s and 10 ms on Linux)
+- [x] D1–D5, D8 × M2–M7 × O1 / O2 / O3, under the variants of the rules each case touches, against I1–I5, in-process
+  (one engine on an emulated phone and an Opus far end: the session is process-wide); M1 ringing is the calls
+  module's (`CallRingtone`); D7 is the lab's
+- [x] D6 × M3–M7 × {separate devices, voice pair} with the fault backend, against I3, I4, I5 (I1, I2 logged)
+- [x] Bring in draft #9's `media_engine_redial_test` (I4: an ended call's stuck thread): `DeviceFaultRedialTest`, G8
+- [x] Each finding of DESIGN § Findings (in this repository) has its case (CURRENT_STATE lists them, red or green)
 - [ ] Each red case recorded in CURRENT_STATE; the matrix runs in CI with the red cases marked expected
 
 **Exit:** the matrix runs in CI; every case is green or a recorded, expected red.
