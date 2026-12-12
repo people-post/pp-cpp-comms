@@ -598,11 +598,18 @@ private:
 
   // --- Call control's stand-in delivery: a file per message in the peer's inbox folder ------------------------------
 
-  std::filesystem::path InboxOf(const std::string& account) const {
-    std::string name = account;
+  /**
+   * An account id as a file name's part: letters, digits and '-' kept, anything else '_'. The inboxes are kept with the
+   * lab's logs, and an uploaded artifact refuses a ':' (the account ids' "account:" prefix) and the like.
+   */
+  static std::string FileSafe(std::string name) {
     std::replace_if(
         name.begin(), name.end(), [](char c) { return !std::isalnum(static_cast<unsigned char>(c)) && c != '-'; }, '_');
-    return options_.inbox / ("inbox-" + name);
+    return name;
+  }
+
+  std::filesystem::path InboxOf(const std::string& account) const {
+    return options_.inbox / ("inbox-" + FileSafe(account));
   }
 
   Roe<void> WriteControl(const std::string& peer, const ThreadMessage& control) {
@@ -624,7 +631,7 @@ private:
     std::filesystem::create_directories(inbox, ec);
     std::ostringstream name;
     name << std::setw(16) << std::setfill('0') << util::NowUnixMs() << "-" << std::setw(8) << ++sent_ << "-"
-         << account_.substr(0, std::min<size_t>(account_.size(), 12));
+         << FileSafe(account_.substr(0, std::min<size_t>(account_.size(), 12)));
     const std::filesystem::path tmp = inbox / (name.str() + ".tmp");
     {
       std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
