@@ -435,6 +435,13 @@ emulated iPhone, O1 and O2), `android_matrix_test` (D1, D3, D5, D8 on the emulat
 - **Known reds.** A red of a recorded finding is listed in its test's `kKnownReds` (a name pattern, the invariant,
   the finding): it runs, is printed, and is not asserted; every other red fails the test. Each line goes when ar3
   fixes its finding. Each case prints one `MATRIX <name> …` line with its measurements.
+- **Two sets.** The full product is 663 cases, about 40 CPU-minutes (each case is about 3.5 s of fixed waits: the
+  call heard, the honesty and quiet windows, the check's hold, the 1.5 s of hearing kept). CI runs a chosen set of 77
+  (`kCi` in each test, about 30 s on 12 cores): the control at every moment, each disruption once in the call, each
+  finding's red moments, the CallKit paths, a take across the hang-up and between calls, each device fault once per
+  path where it bites. The rest carries the ctest label `matrix-full` and runs by hand (`ctest -L matrix-full`); ar4's
+  seeded sequences (B6) take over the breadth. A first run of the whole product found every red at M2–M4 and M7, and
+  none of I3 or I4 beyond G8.
 
 ## Findings
 
