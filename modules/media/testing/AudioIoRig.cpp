@@ -1,0 +1,119 @@
+#include "media/testing/AudioIoRig.h"
+
+#include "common/Utilities.h"
+
+#include <cmath>
+#include <memory>
+#include <numbers>
+#include <thread>
+
+namespace pp::media::media_testing {
+
+bool WaitUntil(const std::function<bool()>& done, const std::chrono::milliseconds budget) {
+  const auto deadline = std::chrono::steady_clock::now() + budget;
+  while (!done() && std::chrono::steady_clock::now() < deadline) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  return done();
+}
+
+bool HoldsFor(const std::function<bool()>& ok, const std::chrono::milliseconds span) {
+  const auto deadline = std::chrono::steady_clock::now() + span;
+  while (std::chrono::steady_clock::now() < deadline) {
+    if (!ok()) {
+      return false;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+  return ok();
+}
+
+bool ToneClient::OnCaptured(const CapturedAudio& audio) {
+  const int64_t now = util::MonotonicNowMs();
+  std::lock_guard lock(mu_);
+  ++packets_[static_cast<size_t>(audio.kind)];
+  if (audio.os_has_session) {
+    ++os_packets_;
+  }
+  last_voice_ = audio.voice;
+  if (audio.os_has_session) {
+    // As the call: while the OS holds the session it sends silence, whatever the mic gives.
+    silence_.assign(static_cast<size_t>(audio_io::kPacketSamples), 0);
+    meter_.Feed(silence_.data(), silence_.size(), now);
+  } else {
+    meter_.Feed(audio.pcm, static_cast<size_t>(audio_io::kPacketSamples), now);
+  }
+  fed_ms_ = now;
+  return send_.load();
+}
+
+int ToneClient::MixPlayout(const int slots, const bool has_output, const bool voice_out, int16_t* frames) {
+  (void)has_output;
+  (void)voice_out;
+  constexpr double kStep = 2.0 * std::numbers::pi * kAudioIoPlayHz / audio_io::kSampleRate;
+  for (int i = 0; i < slots * audio_io::kFrameSamples; ++i) {
+    frames[i] = static_cast<int16_t>(0.2 * 32767.0 * std::sin(kStep * static_cast<double>(phase_++)));
+  }
+  mixes_.fetch_add(1);
+  return slots;
+}
+
+int ToneClient::MicHz() const {
+  std::lock_guard lock(mu_);
+  return util::MonotonicNowMs() - fed_ms_ > HearingMeter::kHoldMs ? 0 : meter_.Read().tone_hz;
+}
+
+uint64_t ToneClient::Packets(const CapturedAudio::Kind kind) const {
+  std::lock_guard lock(mu_);
+  return packets_[static_cast<size_t>(kind)];
+}
+
+uint64_t ToneClient::OsPackets() const {
+  std::lock_guard lock(mu_);
+  return os_packets_;
+}
+
+bool ToneClient::LastVoice() const {
+  std::lock_guard lock(mu_);
+  return last_voice_;
+}
+
+AudioIoRig::AudioIoRig(FaultScript& script, const FaultBackendOptions options, const int closes_before_route)
+    : script_(script),
+      devices_(std::make_unique<FaultDeviceBackend>(script, options)),
+      closes_before_route_(closes_before_route),
+      io_(AudioIo::Options{&devices_, nullptr, &closes_before_route_}, client_) {
+  script_.SetMicSignal(Tone(kAudioIoMicHz));
+  // As the engine: an OS interruption's end reopens (and tries the voice pair again).
+  handler_ = AudioSession::AddInterruptionEndedHandler([this] {
+    if (io_.Running()) {
+      io_.RequestReopen(/*retry_voice=*/true);
+    }
+  });
+}
+
+AudioIoRig::~AudioIoRig() {
+  AudioSession::RemoveInterruptionEndedHandler(handler_);
+  Stop();
+}
+
+void AudioIoRig::Start(const AudioIo::Spec spec) {
+  io_.Start(spec, "call:io");
+  started_ = true;
+}
+
+void AudioIoRig::Stop() {
+  if (!started_) {
+    return;
+  }
+  started_ = false;
+  const uint64_t seen = AudioIo::SessionGeneration();
+  io_.SignalStop();
+  io_.JoinIo("test stop");
+  io_.JoinPlayout("test stop");
+  io_.Release();
+  io_.DrainBeforeRouteReset();
+  AudioIo::ReleaseSessionIfUnchanged(seen);
+}
+
+} // namespace pp::media::media_testing

@@ -169,6 +169,8 @@ if(NOT PP_HEADLESS)
     pp_comms_add_library(pp_media_testing
       SOURCES
         testing/AudioCallRig.cpp
+        testing/AudioIoRig.cpp
+        testing/EmulatedAndroidPhone.cpp
         testing/EmulatedIosPhone.cpp
         testing/FaultDeviceBackend.cpp
         testing/PhoneCallRig.cpp

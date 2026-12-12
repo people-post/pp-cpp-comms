@@ -1,0 +1,331 @@
+#include "media/AudioSession.h"
+#include "media/HearingMeter.h"
+#include "media/testing/AudioIoRig.h"
+#include "media/testing/EmulatedAndroidPhone.h"
+#include "media/testing/FaultDeviceBackend.h"
+#include "media/testing/PhoneCallRig.h"
+
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <functional>
+#include <optional>
+#include <string>
+#include <thread>
+#include <tuple>
+
+namespace pp::media {
+namespace {
+
+// audio-resilience B4 on Android: AndroidAudioSession, the logic the Android backend runs, on an emulated phone (the
+// host and AudioManager, A1–A9), under AudioIo alone (AudioIoRig); a call with a far end checks the whole path once.
+// Gaps this found (DESIGN § Findings, G4–G7) are skipped by name until ar3 fixes them.
+
+using namespace std::chrono_literals;
+using media_testing::AndroidBackgroundMic;
+using media_testing::AndroidFocusAnswer;
+using media_testing::AndroidGain;
+using media_testing::AndroidRules;
+using media_testing::AndroidTaker;
+using media_testing::AudioIoRig;
+using media_testing::EmulatedAndroidPhone;
+using media_testing::FaultScript;
+using media_testing::HoldsFor;
+using media_testing::PhoneCallRig;
+using media_testing::StreamDeath;
+using media_testing::WaitUntil;
+using Mode = EmulatedAndroidPhone::Mode;
+using Output = EmulatedAndroidPhone::Output;
+using AppState = EmulatedAndroidPhone::AppState;
+
+/** I1's budget, from the moment the disruption is over. */
+constexpr auto kRecover = 3s;
+
+/**
+ * After a disruption: the hearing check holds what it heard for HearingMeter::kHoldMs, so wait that out, then until
+ * both directions work (within the rest of I1's budget), and keep working for longer than the hold.
+ */
+bool Recovers(AudioIoRig& rig) {
+  std::this_thread::sleep_for(std::chrono::milliseconds(HearingMeter::kHoldMs + 100));
+  return WaitUntil([&] { return rig.BothWork(); }, kRecover) && HoldsFor([&] { return rig.BothWork(); });
+}
+
+/** The rig's session, as the engine's: a speaker tap runs on the io thread around the mic (else at once). */
+void TapSpeaker(AudioIoRig& rig, const bool on) {
+  std::function<void()> apply = [on] { AudioSession::SetSpeakerphoneOn(on); };
+  if (!rig.Io().RequestRouteChange(apply)) {
+    apply();
+  }
+}
+
+std::string Why(const AudioIoRig& rig, const FaultScript& script) {
+  return "mic " + std::to_string(rig.Client().MicHz()) + " played " + std::to_string(script.Played().tone_hz) +
+         " interrupted " + std::to_string(AudioSession::IsInterrupted());
+}
+
+TEST(AndroidPhoneTest, ACallTakesTheModeTheFocusAndTheEarpieceAndGivesThemBack) {
+  FaultScript script;
+  EmulatedAndroidPhone phone(script);
+  {
+    AudioIoRig rig(script);
+    rig.Start();
+    ASSERT_TRUE(WaitUntil([&] { return rig.BothWork(); })) << Why(rig, script);
+    EXPECT_TRUE(HoldsFor([&] { return rig.BothWork(); }));
+    const EmulatedAndroidPhone::Snapshot os = phone.Read();
+    EXPECT_EQ(os.mode, Mode::InCommunication);
+    EXPECT_TRUE(os.focus);
+    EXPECT_EQ(os.output, Output::Earpiece);
+    EXPECT_TRUE(os.communications_hints) << "the communications role and preset 7 for the mic";
+    rig.Stop();
+  }
+  const EmulatedAndroidPhone::Snapshot os = phone.Read();
+  EXPECT_EQ(os.mode, Mode::Normal);
+  EXPECT_FALSE(os.focus);
+  EXPECT_FALSE(os.speaker_asked);
+}
+
+TEST(AndroidPhoneTest, ATabletStartsOnTheSpeaker) {
+  FaultScript script;
+  AndroidRules rules;
+  rules.earpiece = false;
+  EmulatedAndroidPhone phone(script, rules);
+  AudioIoRig rig(script);
+  rig.Start();
+  ASSERT_TRUE(WaitUntil([&] { return rig.BothWork(); })) << Why(rig, script);
+  EXPECT_EQ(phone.Read().output, Output::Speaker);
+  EXPECT_FALSE(phone.Read().communications_hints) << "media role on a speaker-only phone";
+}
+
+// A1 and a phone call: the focus taken for a while; the gain brings the call back.
+class AndroidTakeTest : public ::testing::TestWithParam<AndroidTaker> {};
+
+TEST_P(AndroidTakeTest, AFocusTakenForAWhileComesBack) {
+  FaultScript script;
+  EmulatedAndroidPhone phone(script);
+  AudioIoRig rig(script);
+  rig.Start();
+  ASSERT_TRUE(WaitUntil([&] { return rig.BothWork(); })) << Why(rig, script);
+
+  ASSERT_TRUE(phone.TakeBegins(GetParam()));
+  EXPECT_TRUE(phone.Settle());
+  EXPECT_TRUE(AudioSession::IsInterrupted()) << "I2: the engine knows the OS has the audio";
+  EXPECT_TRUE(WaitUntil([&] { return !rig.MicHeard(); })) << "the call sends silence while the OS has the audio";
+
+  phone.TakeEnds();
+  EXPECT_TRUE(Recovers(rig)) << "I1: " << Why(rig, script);
+  EXPECT_FALSE(AudioSession::IsInterrupted());
+  const EmulatedAndroidPhone::Snapshot os = phone.Read();
+  EXPECT_EQ(os.mode, Mode::InCommunication) << "the call's mode put back";
+  EXPECT_TRUE(os.focus);
+}
+
+INSTANTIATE_TEST_SUITE_P(Takers, AndroidTakeTest, ::testing::Values(AndroidTaker::OtherApp, AndroidTaker::PhoneCall),
+                         [](const auto& info) {
+                           return info.param == AndroidTaker::OtherApp ? std::string("OtherApp")
+                                                                       : std::string("PhoneCall");
+                         });
+
+// A1 "never comes": a transient loss with no gain after it.
+TEST(AndroidPhoneTest, ATransientLossWithNoGainComesBackWhenTheUserIsBack) {
+  GTEST_SKIP() << "G4: a transient loss with no gain keeps the call on hold (only a loss for good is asked again)";
+  FaultScript script;
+  AndroidRules rules;
+  rules.gain = AndroidGain::Never;
+  EmulatedAndroidPhone phone(script, rules);
+  AudioIoRig rig(script);
+  rig.Start();
+  ASSERT_TRUE(WaitUntil([&] { return rig.BothWork(); })) << Why(rig, script);
+
+  ASSERT_TRUE(phone.TakeBegins(AndroidTaker::OtherApp));
+  EXPECT_TRUE(phone.Settle());
+  EXPECT_TRUE(WaitUntil([&] { return !rig.MicHeard(); }));
+  phone.TakeEnds();
+  phone.SetAppState(AppState::Background);
+  phone.SetAppState(AppState::Foreground);
+  EXPECT_TRUE(Recovers(rig)) << "I1: " << Why(rig, script);
+}
+
+// A2: a loss for good; the user coming back to the app asks for the focus again.
+TEST(AndroidPhoneTest, AFocusLostForGoodIsAskedForAgainWhenTheUserIsBack) {
+  FaultScript script;
+  EmulatedAndroidPhone phone(script);
+  AudioIoRig rig(script);
+  rig.Start();
+  ASSERT_TRUE(WaitUntil([&] { return rig.BothWork(); })) << Why(rig, script);
+
+  phone.SetAppState(AppState::Background);
+  ASSERT_TRUE(phone.TakeBegins(AndroidTaker::OtherAppForGood));
+  EXPECT_TRUE(phone.Settle());
+  EXPECT_TRUE(AudioSession::IsInterrupted());
+  EXPECT_TRUE(WaitUntil([&] { return !rig.MicHeard(); }));
+  const int requests = phone.Read().focus_requests;
+
+  phone.SetAppState(AppState::Foreground);
+  EXPECT_TRUE(Recovers(rig)) << "I1: " << Why(rig, script);
+  EXPECT_GT(phone.Read().focus_requests, requests);
+  EXPECT_TRUE(phone.Read().focus);
+}
+
+// A3: the focus request granted later, or refused: the call's audio does not wait for it.
+class AndroidFocusAnswerTest : public ::testing::TestWithParam<AndroidFocusAnswer> {};
+
+TEST_P(AndroidFocusAnswerTest, TheCallsAudioDoesNotWaitForTheFocus) {
+  FaultScript script;
+  AndroidRules rules;
+  rules.focus = GetParam();
+  EmulatedAndroidPhone phone(script, rules);
+  AudioIoRig rig(script);
+  rig.Start();
+  ASSERT_TRUE(WaitUntil([&] { return rig.BothWork(); })) << Why(rig, script);
+  EXPECT_TRUE(HoldsFor([&] { return rig.BothWork(); }));
+  EXPECT_FALSE(AudioSession::IsInterrupted());
+  EXPECT_EQ(phone.Read().focus, GetParam() != AndroidFocusAnswer::Refused);
+}
+
+INSTANTIATE_TEST_SUITE_P(Answers, AndroidFocusAnswerTest,
+                         ::testing::Values(AndroidFocusAnswer::Granted, AndroidFocusAnswer::Delayed,
+                                           AndroidFocusAnswer::Refused),
+                         [](const auto& info) {
+                           switch (info.param) {
+                             case AndroidFocusAnswer::Granted:
+                               return "Granted";
+                             case AndroidFocusAnswer::Delayed:
+                               return "Delayed";
+                             case AndroidFocusAnswer::Refused:
+                               return "Refused";
+                           }
+                           return "";
+                         });
+
+const char* DeathWord(const std::optional<StreamDeath> death) {
+  if (!death) {
+    return "Survives";
+  }
+  switch (*death) {
+    case StreamDeath::Nothing:
+      return "GivesNothing";
+    case StreamDeath::Error:
+      return "Errors";
+    case StreamDeath::Zeros:
+      return "GivesZeros";
+  }
+  return "";
+}
+
+// A4: a headset comes and goes mid-call; the recording stream open then survives, errors, gives nothing or zeros.
+class AndroidRouteTest : public ::testing::TestWithParam<std::optional<StreamDeath>> {};
+
+TEST_P(AndroidRouteTest, AHeadsetComingAndGoingKeepsTheMic) {
+  if (GetParam() == StreamDeath::Zeros) {
+    GTEST_SKIP() << "G5: a mic giving exact zeros is never reopened";
+  }
+  FaultScript script;
+  AndroidRules rules;
+  rules.route_change_kills = GetParam();
+  EmulatedAndroidPhone phone(script, rules);
+  AudioIoRig rig(script);
+  rig.Start();
+  ASSERT_TRUE(WaitUntil([&] { return rig.BothWork(); })) << Why(rig, script);
+
+  phone.PlugWired(true);
+  EXPECT_EQ(phone.Read().output, Output::Wired);
+  EXPECT_TRUE(Recovers(rig)) << "I1 (plugged): " << Why(rig, script);
+  phone.PlugWired(false);
+  EXPECT_TRUE(Recovers(rig)) << "I1 (unplugged): " << Why(rig, script);
+}
+
+INSTANTIATE_TEST_SUITE_P(Deaths, AndroidRouteTest,
+                         ::testing::Values(std::nullopt, StreamDeath::Nothing, StreamDeath::Error, StreamDeath::Zeros),
+                         [](const auto& info) { return std::string(DeathWord(info.param)); });
+
+// A7 / A8: the speaker tapped on and off (and the same route pushed again): the mic closes before each route change
+// and is reopened after, whatever the change does to an open stream.
+TEST(AndroidPhoneTest, SpeakerTapsKeepTheMic) {
+  FaultScript script;
+  EmulatedAndroidPhone phone(script);
+  AudioIoRig rig(script);
+  rig.Start();
+  ASSERT_TRUE(WaitUntil([&] { return rig.BothWork(); })) << Why(rig, script);
+
+  for (const bool on : {true, true, false}) {
+    TapSpeaker(rig, on);
+    EXPECT_TRUE(WaitUntil([&] { return rig.Io().RouteChangeState() == IMediaView::AudioRouteChange::None; }));
+    EXPECT_TRUE(Recovers(rig)) << "speaker " << on << ": " << Why(rig, script);
+    EXPECT_EQ(phone.Read().output, on ? Output::Speaker : Output::Earpiece);
+  }
+}
+
+// A6 (with A8): another app sets the mode to normal mid-call; the open stream gives zeros.
+TEST(AndroidPhoneTest, AModeResetByAnotherAppIsRecoveredFrom) {
+  GTEST_SKIP() << "G5 / G7: the zeros after the mode change are not noticed, nor the mode reset itself";
+  FaultScript script;
+  EmulatedAndroidPhone phone(script);
+  AudioIoRig rig(script);
+  rig.Start();
+  ASSERT_TRUE(WaitUntil([&] { return rig.BothWork(); })) << Why(rig, script);
+
+  phone.OtherSetsModeNormal();
+  EXPECT_TRUE(Recovers(rig)) << "I1: " << Why(rig, script);
+  EXPECT_EQ(phone.Read().mode, Mode::InCommunication) << "the call's mode put back";
+}
+
+// A9: the call goes to the background and back, with and without the microphone foreground service.
+class AndroidBackgroundTest : public ::testing::TestWithParam<std::tuple<bool, AndroidBackgroundMic>> {};
+
+TEST_P(AndroidBackgroundTest, TheMicInTheBackgroundAndAtTheReturn) {
+  const auto [service, mic] = GetParam();
+  if (!service) {
+    GTEST_SKIP() << (mic == AndroidBackgroundMic::Zeros ? "G5: a mic giving exact zeros is never reopened"
+                                                        : "G6: a mic whose reopen failed is not tried again");
+  }
+  FaultScript script;
+  AndroidRules rules;
+  rules.mic_foreground_service = service;
+  rules.background_mic = mic;
+  EmulatedAndroidPhone phone(script, rules);
+  AudioIoRig rig(script);
+  rig.Start();
+  ASSERT_TRUE(WaitUntil([&] { return rig.BothWork(); })) << Why(rig, script);
+
+  phone.SetAppState(AppState::Background);
+  if (service) {
+    EXPECT_TRUE(HoldsFor([&] { return rig.BothWork(); })) << "the service keeps the mic: " << Why(rig, script);
+  } else {
+    EXPECT_TRUE(WaitUntil([&] { return !rig.MicHeard(); })) << "no service: the mic gives nothing usable";
+    EXPECT_TRUE(rig.SpeakerPlays()) << "playback goes on in the background";
+  }
+  phone.SetAppState(AppState::Foreground);
+  EXPECT_TRUE(Recovers(rig)) << "I1: " << Why(rig, script);
+}
+
+INSTANTIATE_TEST_SUITE_P(Services, AndroidBackgroundTest,
+                         ::testing::Combine(::testing::Bool(), ::testing::Values(AndroidBackgroundMic::Zeros,
+                                                                                 AndroidBackgroundMic::Fails)),
+                         [](const auto& info) {
+                           return std::string(std::get<0>(info.param) ? "Service" : "NoService") +
+                                  (std::get<1>(info.param) == AndroidBackgroundMic::Zeros ? "_Zeros" : "_Fails");
+                         });
+
+// The integration check: a whole call (engine, Opus, a far end) through a phone call taking the audio and giving it
+// back.
+TEST(AndroidPhoneTest, ACallSurvivesAPhoneCall) {
+  FaultScript script;
+  EmulatedAndroidPhone phone(script);
+  PhoneCallRig rig(script);
+  ASSERT_EQ(rig.Start(), "");
+  ASSERT_TRUE(rig.WaitBothHear(3s));
+
+  ASSERT_TRUE(phone.TakeBegins(AndroidTaker::PhoneCall));
+  EXPECT_TRUE(rig.WaitBothHear(2s, /*heard=*/false)) << "a taken session still carried audio";
+  phone.TakeEnds();
+  EXPECT_TRUE(rig.WaitBothHear(kRecover))
+      << "I1: phone hears " << rig.PhoneHearsFar() << " far hears " << rig.FarHearsPhone();
+  EXPECT_TRUE(rig.KeepBothHearing()) << "I1: phone hears " << rig.PhoneHearsFar() << " far hears "
+                                     << rig.FarHearsPhone();
+  ASSERT_TRUE(rig.Stop());
+  EXPECT_TRUE(phone.Settle());
+  EXPECT_EQ(phone.Read().mode, Mode::Normal) << "the hang-up gave the mode back";
+}
+
+} // namespace
+} // namespace pp::media

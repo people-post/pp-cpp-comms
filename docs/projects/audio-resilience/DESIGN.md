@@ -429,13 +429,26 @@ Reproduced on the emulated iPhone (`media/tests/ios_phone_test.cpp`; each case s
 fixes it):
 
 - **G1** — a mic that failed or went silent in the background (R4) is not reopened at the return to the front: the
-  far end hears nothing. Always when "ended" arrives in the background; on the voice-pair path, whatever R11 does,
-  always for a silent mic and by timing for a failed one. The coming-back and digital-silence findings above.
+  far end hears nothing. Always when "ended" arrives in the background; otherwise by timing, on both paths (the
+  separate path recovered on Linux and failed on the macOS runners). The coming-back and digital-silence findings
+  above.
 - **G2** — another app's take of a CallKit session that CallKit never activates again (R6 interrupted, R7 never):
   the call stays silent. The `TryResume` under CallKit finding.
 - **G3** — a session rewritten by someone else is not undone: to PlayAndRecord + DefaultToSpeaker the call stays on
   the speaker; deactivated, it stays without its mic; to Playback it comes back only when the starved mic's reopen
   (which activates again) wins the race. The rewritten-session finding.
+
+Reproduced on the emulated Android phone, under `AudioIo` alone (`media/tests/android_phone_test.cpp`; skipped the
+same way):
+
+- **G4** — a transient focus loss with no gain after it (A1 "never comes") keeps the call on hold for good: only a
+  loss for good asks for the focus again when the user is back (the app in front, a speaker tap).
+- **G5** — a mic that gives exact zeros is never reopened: the starvation rules see data. After a route change (A4
+  "zeros"), a mode change (A8, so also A6), or in the background without the microphone service (A9), the far end
+  hears silence for the rest of the call.
+- **G6** — a mic whose reopen failed (an open refused in the background, A9 "fails") is not tried again: its lease is
+  held without a device, so the waiting path never runs, and nothing asks for a reopen at the return.
+- **G7** — a mode another app resets (A6) is not noticed: the call's mode comes back only with the next reopen.
 
 Not reproduced: the R12 speaker finding on iOS — the call's speaker choice is also in its category
 (`DefaultToSpeaker`), so the route comes back to the speaker after a headset comes and goes.

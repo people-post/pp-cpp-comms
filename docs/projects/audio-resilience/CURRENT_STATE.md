@@ -8,9 +8,9 @@ Design reshaped for this repository (AR007–AR010, AR006 accepted as the core):
 CallKit, is the baseline; certainty comes from our own tests and phones, never from logs of people's phones; the test
 bed comes first, then the matrix, then reconciliation and the fixes. **ar1 in progress** (the test bed): the fault
 backend (B3), the hearing check (B1), iOS's and Android's session logic behind their ports (B4) and the emulated
-iPhone are in; the iPhone's first cases found three gaps (DESIGN § Findings, G1–G3, skipped until ar3). The audio
-devices are out of the engine, in `AudioIo` (AR011, accepted 2026-12-12), and `audio_io_test` drives them alone.
-Next: the emulated Android phone and the ledger (B2). No device baseline is run (Hongwei,
+iPhone and Android phone are in; their first cases found seven gaps (DESIGN § Findings, G1–G7, skipped until ar3).
+The audio devices are out of the engine, in `AudioIo` (AR011, accepted 2026-12-12), and `audio_io_test` and
+`android_phone_test` drive them alone. Next: the ledger (B2). No device baseline is run (Hongwei,
 2026-12-12): the rules keep their evidence levels, and their variants are what the code is tested against.
 
 ## Landed
@@ -22,6 +22,7 @@ Next: the emulated Android phone and the ledger (B2). No device baseline is run 
 | ar1 hearing check (B1) | `HearingMeter`, `MediaEngine::SetHearingCheck`, `AudioCallRig`; off unless asked |
 | ar1 session ports (B4) | `IosAudioSession` / `AndroidAudioSession` over their OS ports, behind `AudioSessionPlatform`; behaviour-neutral moves |
 | ar1 emulated iPhone (B4) | `EmulatedIosPhone`, `PhoneCallRig`, `ios_phone_test` (41 cases; G1–G3 skipped) |
+| ar1 emulated Android phone (B4) | `EmulatedAndroidPhone` (A1–A9 with a switch per variant; A5 is the host's), `AudioIoRig`, `android_phone_test` (20 cases; G4–G7 skipped) |
 | ar1 audio I/O (AR011) | `media/AudioIo` owns the devices, `MediaEngine` the data flow; behaviour-neutral move; `audio_io_test` (16 cases: devices, voice pair and its fallback, no mic, starvation, reopen, route change, an iPhone call's take) |
 
 ## Related work

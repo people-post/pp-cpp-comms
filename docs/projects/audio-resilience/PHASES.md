@@ -37,15 +37,16 @@ Behaviour-neutral. Each step lands with the existing tests and golden traces unc
   settings. iOS steps, each behaviour-neutral: activation and deactivation, then resume and the retry chain's driver,
   then the CallKit-owned path; the AVFoundation port built for iOS in CI
 - [x] Android's session logic behind its port (`AndroidAudioSession`); its emulator follows
-- [ ] Android through the same shape: focus requests and results, losses and gains, communication device asked and in
+- [x] Android through the same shape: focus requests and results, losses and gains, communication device asked and in
   effect (from API 31; the speakerphone path before it), the mode, devices added and removed, the microphone
-  foreground service (A9)
+  foreground service (A9) — `EmulatedAndroidPhone` (the host and AudioManager behind `MediaHost`'s ports)
 - [x] `AudioIo` (AR011): the session's audio devices out of `MediaEngine`, behaviour-neutral (every existing test and
   golden trace unchanged); `audio_io_test` drives it alone on the fault backend and the emulated phones (the device
   cases of `ios_phone_test` follow it there as the matrix grows; the call rigs keep a few)
-- [ ] Emulator with R1–R12 and A1–A9, each citing its evidence and with a switch per variant (AR002). iOS done
+- [x] Emulator with R1–R12 and A1–A9, each citing its evidence and with a switch per variant (AR002): iOS
   (`EmulatedIosPhone`, with `PhoneCallRig`: one phone and an Opus far end; heard on the phone = what its speaker
-  played) apart from R5 (suspension: the lab's); Android next
+  played) apart from R5 (suspension: the lab's); Android (`EmulatedAndroidPhone`, `android_phone_test` on `AudioIo`
+  alone) apart from A5 (the host's own code)
 
 **Exit:** the iOS and Android session logic runs in Linux CI against the emulator; nothing changed on device.
 

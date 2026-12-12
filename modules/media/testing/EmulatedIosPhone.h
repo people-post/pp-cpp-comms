@@ -11,6 +11,7 @@
 
 #include "media/IosAudioSession.h"
 #include "media/testing/FaultDeviceBackend.h"
+#include "media/testing/TimedLane.h"
 
 #include <chrono>
 #include <cstdint>
@@ -169,7 +170,6 @@ public:
   void Quiesce() override;
 
 private:
-  class Lane;
   struct Model;
 
   /** On the main lane: a notification to the session. */
@@ -186,10 +186,10 @@ private:
   const IosRules rules_;
   mutable std::mutex mu_;
   std::unique_ptr<Model> model_;
-  std::unique_ptr<Lane> main_;
-  std::unique_ptr<Lane> resume_;
-  std::unique_ptr<Lane> concurrent_;
-  std::unique_ptr<Lane> background_;
+  std::unique_ptr<TimedLane> main_;
+  std::unique_ptr<TimedLane> resume_;
+  std::unique_ptr<TimedLane> concurrent_;
+  std::unique_ptr<TimedLane> background_;
   /** Last: destroyed first (its destructor quiesces the lanes above). */
   std::unique_ptr<IosAudioSession> session_;
 };

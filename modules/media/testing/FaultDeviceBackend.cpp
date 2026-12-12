@@ -8,6 +8,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <map>
+#include <optional>
 #include <mutex>
 #include <thread>
 #include <utility>
@@ -78,6 +79,8 @@ struct FaultScript::State {
    * Epochs start at 1; epoch 0 marks an endpoint opened while its units were stopped (dead for its life). */
   std::array<uint64_t, 2> unit_epoch{1, 1};
   std::array<bool, 2> unit_stopped{};
+  /** Per UnitDirection: how the endpoints of each epoch that ended died (StopUnits: Nothing; KillOpen: its `how`). */
+  std::array<std::map<uint64_t, StreamDeath>, 2> deaths;
   std::atomic<uint64_t> played{0};
   std::atomic<uint64_t> nonzero_played{0};
   /** The hearing check on what the speakers played (48 kHz only; the first channel). */
@@ -151,11 +154,24 @@ struct FaultScript::State {
     return unit_stopped[d] ? 0 : unit_epoch[d];
   }
 
-  /** An endpoint of `direction` opened in `epoch` gives or plays nothing. */
-  bool UnitDead(const UnitDirection direction, const uint64_t epoch) const {
+  /** How an endpoint of `direction` opened in `epoch` is dead, if it is. */
+  std::optional<StreamDeath> UnitDeath(const UnitDirection direction, const uint64_t epoch) const {
     std::lock_guard lock(mu);
     const auto d = static_cast<size_t>(direction);
-    return unit_stopped[d] || epoch < unit_epoch[d];
+    if (epoch == 0 || unit_stopped[d]) {
+      return StreamDeath::Nothing;
+    }
+    if (epoch < unit_epoch[d]) {
+      const auto it = deaths[d].find(epoch);
+      return it == deaths[d].end() ? StreamDeath::Nothing : it->second;
+    }
+    return std::nullopt;
+  }
+
+  /** Under mu: the endpoints open now in `d` die as `how`. */
+  void EndEpochLocked(const size_t d, const StreamDeath how) {
+    deaths[d].emplace(unit_epoch[d], how);
+    ++unit_epoch[d];
   }
 
   std::shared_ptr<const MicSignal> Signal() const {
@@ -193,7 +209,11 @@ public:
     if (outcome == Outcome::Fail) {
       return -1;
     }
-    if (state_->UnitDead(UnitDirection::Capture, epoch_)) {
+    const std::optional<StreamDeath> death = state_->UnitDeath(UnitDirection::Capture, epoch_);
+    if (death == StreamDeath::Error) {
+      return -1;
+    }
+    if (death == StreamDeath::Nothing) {
       return 0; // a stopped unit captures nothing
     }
     const int frame_bytes = channels_ * static_cast<int>(sizeof(int16_t));
@@ -203,7 +223,7 @@ public:
       return 0;
     }
     auto* pcm = static_cast<int16_t*>(dst);
-    if (outcome == Outcome::Silence || silent_) {
+    if (outcome == Outcome::Silence || silent_ || death == StreamDeath::Zeros) {
       std::fill(pcm, pcm + static_cast<ptrdiff_t>(frames) * channels_, int16_t{0});
     } else {
       mono_.resize(static_cast<size_t>(frames));
@@ -251,8 +271,8 @@ public:
     if (bytes <= 0) {
       return true;
     }
-    if (state_->UnitDead(UnitDirection::Playback, epoch_)) {
-      return true; // a stopped unit takes the write and plays nothing
+    if (const std::optional<StreamDeath> death = state_->UnitDeath(UnitDirection::Playback, epoch_)) {
+      return *death != StreamDeath::Error; // a stopped unit takes the write and plays nothing
     }
     if (outcome == Outcome::Normal && !silent_) {
       const auto* pcm = static_cast<const int16_t*>(src);
@@ -445,8 +465,13 @@ void FaultScript::Heal() {
 void FaultScript::StopUnits(const UnitDirection direction) {
   std::lock_guard lock(state_->mu);
   const auto d = static_cast<size_t>(direction);
-  ++state_->unit_epoch[d];
+  state_->EndEpochLocked(d, StreamDeath::Nothing);
   state_->unit_stopped[d] = true;
+}
+
+void FaultScript::KillOpen(const UnitDirection direction, const StreamDeath how) {
+  std::lock_guard lock(state_->mu);
+  state_->EndEpochLocked(static_cast<size_t>(direction), how);
 }
 
 void FaultScript::StartUnits(const UnitDirection direction) {

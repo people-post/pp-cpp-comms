@@ -2,9 +2,6 @@
 #include "media/AudioSession.h"
 #include "media/AudioSessionPlatform.h"
 
-#include <condition_variable>
-#include <map>
-#include <thread>
 #include <utility>
 
 namespace pp::media::media_testing {
@@ -15,84 +12,6 @@ namespace {
 /** Settle waits for steps due within this (a deactivation's busy retries), not for the retry chain's later ticks. */
 constexpr std::chrono::milliseconds kSettleHorizon{500};
 } // namespace
-
-/**
- * One of the phone's queues: a thread running what is posted to it in due-time order (posting order among equals),
- * one at a time. Stop drops what is pending, waits for what runs and drops every later post.
- */
-class EmulatedIosPhone::Lane {
-public:
-  Lane() : thread_([this] { Run(); }) {}
-  ~Lane() { Stop(); }
-  Lane(const Lane&) = delete;
-  Lane& operator=(const Lane&) = delete;
-
-  void Post(const std::chrono::milliseconds delay, std::function<void()> fn) {
-    {
-      std::lock_guard lock(mu_);
-      if (stopping_) {
-        return;
-      }
-      queue_.emplace(std::make_pair(Clock::now() + delay, next_++), std::move(fn));
-    }
-    cv_.notify_all();
-  }
-
-  void Stop() {
-    {
-      std::lock_guard lock(mu_);
-      if (stopping_) {
-        return;
-      }
-      stopping_ = true;
-      queue_.clear();
-    }
-    cv_.notify_all();
-    if (thread_.joinable()) {
-      thread_.join();
-    }
-  }
-
-  /** Nothing due within `horizon` is pending, and nothing runs. */
-  bool Idle(const std::chrono::milliseconds horizon) const {
-    std::lock_guard lock(mu_);
-    return !running_ && (queue_.empty() || queue_.begin()->first.first > Clock::now() + horizon);
-  }
-
-private:
-  void Run() {
-    std::unique_lock lock(mu_);
-    for (;;) {
-      if (stopping_) {
-        return;
-      }
-      if (queue_.empty()) {
-        cv_.wait(lock);
-        continue;
-      }
-      const auto due = queue_.begin()->first.first;
-      if (due > Clock::now()) {
-        cv_.wait_until(lock, due);
-        continue;
-      }
-      std::function<void()> fn = std::move(queue_.begin()->second);
-      queue_.erase(queue_.begin());
-      running_ = true;
-      lock.unlock();
-      fn();
-      lock.lock();
-      running_ = false;
-    }
-  }
-
-  mutable std::mutex mu_;
-  std::condition_variable cv_;
-  std::map<std::pair<Clock::time_point, uint64_t>, std::function<void()>> queue_;
-  uint64_t next_ = 0;
-  bool stopping_ = false;
-  bool running_ = false;
-  std::thread thread_;
-};
 
 struct EmulatedIosPhone::Model {
   Snapshot s;
@@ -139,10 +58,10 @@ EmulatedIosPhone::EmulatedIosPhone(FaultScript& script, const IosRules rules, co
     : script_(script),
       rules_(rules),
       model_(std::make_unique<Model>()),
-      main_(std::make_unique<Lane>()),
-      resume_(std::make_unique<Lane>()),
-      concurrent_(std::make_unique<Lane>()),
-      background_(std::make_unique<Lane>()),
+      main_(std::make_unique<TimedLane>()),
+      resume_(std::make_unique<TimedLane>()),
+      concurrent_(std::make_unique<TimedLane>()),
+      background_(std::make_unique<TimedLane>()),
       session_(std::make_unique<IosAudioSession>(*this, options)) {
   model_->s.output = OutputLocked();
   SetAudioSessionPlatformForTest(session_.get());

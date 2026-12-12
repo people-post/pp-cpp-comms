@@ -18,6 +18,16 @@ namespace pp::media::media_testing {
 /** Which way an OS audio unit carries sound. */
 enum class UnitDirection { Capture, Playback };
 
+/** How an open stream dies when the OS takes it away (KillOpen); it stays so until reopened. */
+enum class StreamDeath {
+  /** A mic gives nothing; a speaker takes writes and plays nothing. */
+  Nothing,
+  /** A read returns -1; a write returns false (a disconnected stream). */
+  Error,
+  /** A mic gives exact zeros at its pace (a silenced recording); a speaker plays nothing. */
+  Zeros,
+};
+
 /** The device path a fault applies to. VoicePair is the voice-processing unit's two halves (OpenVoiceDuplex). */
 enum class FaultDevice { Mic, Speaker, VoicePair };
 
@@ -78,6 +88,11 @@ public:
   void StopUnits(UnitDirection direction);
   void StartUnits(UnitDirection direction);
   bool UnitsStopped(UnitDirection direction) const;
+  /**
+   * The endpoints of `direction` open now die as `how` (a route change, a mode change, a re-pushed route); a reopen
+   * brings sound back, and later opens work. A stream already dead keeps its first death.
+   */
+  void KillOpen(UnitDirection direction, StreamDeath how);
 
   /** What every mic (separate or the pair's half) hears from its next read. Default RoomNoise(). */
   void SetMicSignal(MicSignal signal);

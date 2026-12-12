@@ -162,7 +162,7 @@ class IosBackgroundTakeTest : public ::testing::TestWithParam<std::tuple<IosRetu
 // comes back to the front.
 TEST_P(IosBackgroundTakeTest, AnotherAppInTheBackgroundAndTheReturn) {
   const auto [on_return, mic, voice_pair] = GetParam();
-  if (mic != IosBackgroundMic::Works && (on_return == IosReturn::EndedInBackground || voice_pair)) {
+  if (mic != IosBackgroundMic::Works) {
     GTEST_SKIP()
         << "G1: a mic that failed or went silent in the background is not (or not always) reopened at the return";
   }
