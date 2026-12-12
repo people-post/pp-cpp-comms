@@ -121,7 +121,8 @@ public:
   Roe<void> LoadKey(LiveSeatAttach& at) override;
   mesh::MediaRelayAttachRequest SeatRequest(const LiveSeatNotice& target) override;
   std::string RelayAddr(const std::string& relay) override;
-  bool MayHostSeats() override { return false; }
+  /** A link that names this device's relay seats it there (the only way to take that seat). */
+  bool MayHostSeats() override { return true; }
   int64_t OwnRelayUpBps() override { return 0; }
   uint32_t LocalStream() override;
   void OnSeatAnswered(const LiveSeatAttach& /*at*/, int64_t /*up_bps*/) override {}

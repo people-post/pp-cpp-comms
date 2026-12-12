@@ -78,6 +78,13 @@ public:
    * until the seat detaches.
    */
   void Attach(const mesh::MediaRelayAttachRequest& request, mesh::MediaRelayAttachHooks hooks, AttachDone done);
+  /**
+   * Seat on this device's own relay at once (no quote: `AttachAsLocalHop`); with `publishers`, who publishes is
+   * reported as for an attach whose quote asked (live_seat_event::Publisher). No relay client: refused.
+   */
+  mesh::MediaRelayRoe<mesh::MediaRelayAttachResult> AttachLocal(const std::string& session_id,
+                                                                std::function<void(mesh::MediaDataFrame)> on_frame,
+                                                                bool publishers);
   /** The relay's answer to an attach of this seat: its `done` runs (once); an unknown id is ignored. */
   void OnAttached(const live_seat_event::Attached& answer);
 
@@ -109,6 +116,9 @@ public:
   bool HasDial() const { return ports_().dial != nullptr; }
 
 private:
+  /** Report who publishes (live_seat_event::Publisher) until the seat detaches. */
+  void ListenForPublishers(mesh::IMediaRelayClient& relay);
+
   const PortsFn ports_;
   OwnerOutbox<LiveRelaySeatEvent> outbox_;
   std::unordered_map<uint64_t, AttachDone> attaches_;

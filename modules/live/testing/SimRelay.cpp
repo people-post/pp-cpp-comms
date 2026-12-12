@@ -104,12 +104,14 @@ mesh::MediaRelayRoe<mesh::MediaRelayAttachResult> SimRelay::OnAttach(SimRelayCli
 }
 
 mesh::MediaRelayRoe<mesh::MediaRelayAttachResult> SimRelay::SeatLocal(SimRelayClient& client,
-                                                                      const std::string& session_id) {
+                                                                      const std::string& session_id,
+                                                                      const bool publishers) {
   if (gone_) {
     return MediaRelayFailure::Of(MediaRelayErr::Generic, "sim: our relay is gone");
   }
   const std::string peer = client.net_.PeerIdOf(client.Name());
   seats_[peer] = Seat{&client, session_id, {}};
+  seats_[peer].publishers = publishers; // as the mesh's: told who publishes when the client listens for it
   seat_order_.erase(std::remove(seat_order_.begin(), seat_order_.end(), peer), seat_order_.end());
   seat_order_.push_back(peer);
   Note("seat " + client.Name() + " " + session_id + " (its own)");
@@ -530,13 +532,22 @@ mesh::MediaRelayRoe<mesh::MediaRelayAttachResult> SimRelayClient::AttachAsLocalH
   if (!own_relay_) {
     return MediaRelayFailure::Of(MediaRelayErr::Generic, "sim: this device runs no relay");
   }
-  auto seated = own_relay_->SeatLocal(*this, session_id);
+  auto seated = own_relay_->SeatLocal(*this, session_id, static_cast<bool>(on_publisher_));
   if (!seated) {
     return seated;
   }
   Commit(*own_relay_, own_relay_->PeerId(), session_id, std::move(on_frame));
   local_hop_ = true;
   reader_started_ = true; // its own relay hands it its frames: no reader to start
+  // The session's publishers, after the attach returns (the mesh posts them on its io lane).
+  net_.Sim().Step(0, [this, alive = std::weak_ptr<bool>(alive_), session = session_, relay = own_relay_]() {
+    if (!alive.lock()) {
+      return;
+    }
+    for (const uint32_t stream_id : relay->PublishersFor(net_.PeerIdOf(name_))) {
+      OnPublisherArrived(session, stream_id, true);
+    }
+  });
   return seated;
 }
 

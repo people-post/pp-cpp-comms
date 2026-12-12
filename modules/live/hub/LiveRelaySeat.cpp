@@ -29,10 +29,7 @@ void LiveRelaySeat::Attach(const mesh::MediaRelayAttachRequest& request, mesh::M
   const uint64_t id = ++next_attach_;
   attaches_.emplace(id, std::move(done));
   if (mesh::IMediaRelayClient* relay = Relay(); relay && request.quote.publishers) {
-    // Before the attach: the relay sends the whole set right after its reply. Edge: on the mesh's I/O, it only reports.
-    relay->SetPublisherHandler([outbox = outbox_](const uint32_t stream_id, const bool joined) {
-      outbox.Emit(LiveRelaySeatEvent{live_seat_event::Publisher{stream_id, joined}});
-    });
+    ListenForPublishers(*relay); // before the attach: the relay sends the whole set right after its reply
   }
   // Edge: the relay answers on its I/O thread — it only reports.
   mesh::AttachToMediaRelayAsync(ports_(), request, std::move(hooks),
@@ -47,6 +44,25 @@ void LiveRelaySeat::Attach(const mesh::MediaRelayAttachRequest& request, mesh::M
                                   }
                                   outbox.Emit(LiveRelaySeatEvent{std::move(answer)});
                                 });
+}
+
+mesh::MediaRelayRoe<mesh::MediaRelayAttachResult> LiveRelaySeat::AttachLocal(
+    const std::string& session_id, std::function<void(mesh::MediaDataFrame)> on_frame, const bool publishers) {
+  mesh::IMediaRelayClient* relay = Relay();
+  if (!relay) {
+    return mesh::MediaRelayFailure::Of(mesh::MediaRelayErr::NotStarted, "no relay client");
+  }
+  if (publishers) {
+    ListenForPublishers(*relay); // before the attach: the relay tells a local participant the whole set once seated
+  }
+  return relay->AttachAsLocalHop(session_id, std::move(on_frame));
+}
+
+void LiveRelaySeat::ListenForPublishers(mesh::IMediaRelayClient& relay) {
+  // Edge: on the mesh's I/O, it only reports.
+  relay.SetPublisherHandler([outbox = outbox_](const uint32_t stream_id, const bool joined) {
+    outbox.Emit(LiveRelaySeatEvent{live_seat_event::Publisher{stream_id, joined}});
+  });
 }
 
 void LiveRelaySeat::OnAttached(const live_seat_event::Attached& answer) {

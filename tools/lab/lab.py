@@ -666,6 +666,48 @@ def live_join(s):
     s.expect("no one held", all(x.get("joiners") == 0 for x in (states["a"], states["b"])), states)
 
 
+def live_own_relay(s):
+    """C15 — a host whose mesh serves (circuit and media relay) names its own relay as the link's seat, as a match on
+    a LAN with no relay of its own: it seats on it locally, and b and c, whom the link does not name, seat on it
+    through it and ask. Expect a to hear b and c ask and b and c each other; all admitted, a's data reaches b and c,
+    and b's reaches a and c."""
+    seeds, ips = lan(s, ["a", "b", "c"], relays=0)
+    a = s.node("a", "a", "--live", "--serve")
+    seat = s.addr(a, ips["a"])
+    b, c = live_devices(s, ["b", "c"], [seat])
+    r = a.live("game:table-1", seat, [])
+    s.expect("a: seated on its own relay", r.get("ok"), r)
+    for node in (b, c):
+        r = node.live("game:table-1", seat, [a], note=node.name)
+        s.expect(f"{node.name}: seated on a's relay", r.get("ok"), r)
+    states = until([a, b, c], lambda st: asked(st["a"], b) and asked(st["a"], c)
+                   and asked(st["b"], c) and asked(st["c"], b), 20)
+    s.expect("a: b and c asked", asked(states["a"], b) == ["b"] and asked(states["a"], c) == ["c"], states["a"])
+    s.expect("b and c: each other asked", asked(states["b"], c) == ["c"] and asked(states["c"], b) == ["b"], states)
+    for one, others in ((a, (b, c)), (b, (a, c)), (c, (a, b))):
+        for other in others:
+            if asked(states[one.name], other):
+                r = one.admit(other)
+                s.expect(f"{one.name} admits {other.name}", r.get("ok"), r)
+    time.sleep(1)
+    r = a.send_text("hello from a")
+    s.expect("a sends data", r.get("ok"), r)
+    r = b.send_text("hello from b")
+    s.expect("b sends data", r.get("ok"), r)
+
+    def arrived(st):
+        return (got(st["b"], "data", a, "hello from a") and got(st["c"], "data", a, "hello from a")
+                and got(st["a"], "data", b, "hello from b") and got(st["c"], "data", b, "hello from b"))
+
+    states = until([a, b, c], arrived, 15)
+    for name in ("b", "c"):
+        s.expect(f"{name}: a's data, as a's", got(states[name], "data", a, "hello from a") == 1, states[name])
+    for name in ("a", "c"):
+        s.expect(f"{name}: b's data, as b's", got(states[name], "data", b, "hello from b") == 1, states[name])
+    # Not "nothing refused": what a newcomer sends before it is admitted, its ask aside, is refused (as in C14).
+    s.expect("no one held", all(x.get("joiners") == 0 for x in states.values()), states)
+
+
 SCENARIOS = {
     "C1": lan_call,
     "C2": relayed_call,
@@ -681,6 +723,7 @@ SCENARIOS = {
     "C12": live_forgery,
     "C13": live_replay,
     "C14": live_join,
+    "C15": live_own_relay,
 }
 
 # Run again between versions (CL004): which devices take the older build, each way round.

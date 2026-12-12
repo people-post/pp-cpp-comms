@@ -20,3 +20,5 @@ Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
 4. **Heard while idle** built 2026-12-12 (DESIGN § Heard while idle): windows of 0 are off, data frames count as
    heard, and one keepalive rule for every session (an empty channel-15 message after a third of the quiet window
    with nothing sent).
+5. **A host's own relay** built 2026-12-12 (DESIGN § Joining in band): a link may name a member's own relay; that
+   member seats there locally and hears its newcomers. C15 in the lab.

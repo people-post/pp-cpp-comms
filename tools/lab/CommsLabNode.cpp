@@ -5,9 +5,10 @@
 // folder (a stand-in for a product's delivery: CL002); media and its control channel go over the mesh. Started with
 // --serve it is a serving node instead (circuit and media relay), which callers take as a seed and as their group
 // calls' relay. Started with --live it is a product without calls instead (CommsLabLive.h): a data-only live host and
-// one session that signals inside the session (live-products LP002).
+// one session that signals inside the session (live-products LP002); with --serve too, its mesh serves (a host whose
+// link names its own relay as the seat).
 //
-//   pp-comms-lab-node [--port N] [--serve | --live] [--seed <multiaddr>]... [--inbox <dir>]
+//   pp-comms-lab-node [--port N] [--serve] [--live] [--seed <multiaddr>]... [--inbox <dir>]
 //
 // One JSON object per line in and out (the lab's contract, CL004: commands and fields are added, never renamed):
 // In:  {"cmd":"contact","account":A,"peer":P,"multiaddr":M}   (a person this device knows: their device and address)
@@ -177,13 +178,9 @@ bool ParseArgs(int argc, char** argv, Options& out) {
     } else if (arg == "--inbox" && i + 1 < argc) {
       out.inbox = argv[++i];
     } else {
-      std::cerr << "usage: pp-comms-lab-node [--port N] [--serve | --live] [--seed <multiaddr>]... [--inbox <dir>]\n";
+      std::cerr << "usage: pp-comms-lab-node [--port N] [--serve] [--live] [--seed <multiaddr>]... [--inbox <dir>]\n";
       return false;
     }
-  }
-  if (out.serve && out.live) {
-    std::cerr << "a serving node or a live product, not both\n";
-    return false;
   }
   if (!out.serve && !out.live && out.inbox.empty()) {
     std::cerr << "a calling node needs --inbox (call control's stand-in delivery)\n";
@@ -331,7 +328,7 @@ public:
     Object ready = Event("ready");
     ready.set("ok", true);
     ready.set("peer_id", host_->LocalPeerId());
-    ready.set("account", options_.serve ? std::string{} : account_);
+    ready.set("account", options_.serve && !options_.live ? std::string{} : account_);
     if (options_.live) {
       ready.set("identity_key", Hex(*identity_->GetDeviceMlDsaPublicKey()));
     }
