@@ -1,39 +1,50 @@
 # Audio resilience
 
-<!-- Moved here from the app's repo with the comms modules, 2026-12-06; earlier history is there. -->
+<!-- Moved here with the comms modules, 2026-12-06; earlier history is in the repository it came from. Reshaped
+2026-12-12. -->
 
-**Status:** Planned — design written 2026-11-20; no phase started. Starts once the ongoing projects are done.  
+**Status:** Design reshaped 2026-12-12 (AR007–AR010); no build phase started.  
 **Owner:** Hongwei + agents  
 **Stable refs:** [CALLS.md](../../architecture/CALLS.md)  
 **Related:** [p2p-av-calls](../p2p-av-calls/) (V060 hold, the call's audio), [media-client-layers](../media-client-layers/) (L016: devices with budgets, per-session media), [call-path-resilience](../call-path-resilience/) (the same idea for the network path)
 
 ## One-line goal
 
-Test the **class** of failures where the OS or the audio hardware takes, breaks or holds a call's audio, not one incident: a matrix of disruptions × moments × who owns the session, checked against five invariants (recovery, honesty, clean slate, no hostage devices, control never blocks), in unit tests and in the app lab.
+Make the engine's audio correct for the **class** of failures where the OS or the audio hardware takes, breaks,
+rewrites or holds a call's audio — for a session the product owns, without CallKit — checked against five invariants
+(recovery, honesty, clean slate, no hostage devices, control never blocks) in tests that run every variant of what the
+OS might do.
 
-## Why now
+## Why
 
-iPhone, 2026-11-19, a 1:1 call placed in the app (not on CallKit): the caller switched to another app and played a video. The far voice faded and went; it never came back after the video closed. The other side could not hear the caller any more, and after a redial still could not, while the caller heard them. Force-quitting the app fixed it.
+iPhone, 2026-11-19, a 1:1 call whose session the product owned (not on CallKit): the caller switched to another app and
+played a video. The far voice faded and went; it never came back after the video closed. The other side could not hear
+the caller any more, and after a redial still could not, while the caller heard them. Force-quitting fixed it.
 
-Nothing in our tests would have caught it. The lab's 127 scenarios cover the network and signalling thoroughly, but no test checks that the other side can **hear**, nothing in a test plays the part of the phone's audio system, and nothing checks what one call leaves behind for the next. Details: [DESIGN.md § Coverage today](DESIGN.md#coverage-today).
+Nothing in our tests would have caught it: no test checks that the other side can **hear**, nothing plays the part of
+the phone's audio system, and nothing checks what one call leaves behind for the next
+([DESIGN § Coverage today](DESIGN.md#coverage-today)). And nothing outside the engine can be counted on to fix it:
+CallKit is a product's option, the OS may never say the audio is ours again, and the log of that phone was never
+collected. So the engine finds out for itself and repairs (reconciliation, AR006), and our tests — not people's phones
+— are where we learn it works.
 
-## Scope (v1)
+## Scope
 
 | In | Out |
 |----|-----|
-| A hearing check: a known signal in, a per-person heard level out (gtest and app lab) | Audio quality (MOS, echo, loudness) |
-| The five invariants as checks, in gtest and in the app lab | Automating real phones (device farms, XCUITest) |
+| A hearing check: a known tone in, a per-person heard level out (gtest and lab nodes) | Audio quality (MOS, echo, loudness) |
+| The five invariants as checks, under O1 first | Automating real phones |
 | A device backend that injects faults at open / read / write / close | Video and the camera (a later round may reuse the matrix) |
-| An emulator of the phone's audio system (iOS session, Android audio focus) behind a seam in `AudioSession` | Changing iOS behaviour itself; CallKit for calls placed in the app (a product change, tracked apart) |
-| The call's device reconciliation ([AR006](DECISIONS.md#ar006--a-call-reconciles-its-devices), proposed): the fix of the set-once findings, when the app's freeze on the audio device functions lifts | |
-| Lab commands for OS events; seeded random sequences in the lab nightly | Desktop audio devices beyond what the fault backend models |
-| A short device check list for what only a phone can show | |
+| An emulator of the phone's audio system (iOS session, Android focus and routes) behind a port in `AudioSession`, every uncertain rule with its variants | A product's ringtone, platform glue, screens and CallKit choice (handed over: DESIGN § Findings) |
+| The call's device reconciliation (AR006) and the fixes it covers | SDL's audio backend (pp-cpp-sdl) |
+| Lab commands for OS events; seeded random sequences | Logs from people's phones as evidence (AR008) |
+| A device check list run by us on our own phones | |
 
 ## Documents
 
 | File | Tier | Purpose |
 |------|------|---------|
-| [DESIGN.md](DESIGN.md) | Spec | Coverage today, the model, the invariants, the building blocks, the emulator's rules and their evidence |
+| [DESIGN.md](DESIGN.md) | Spec | Coverage, the model, the invariants, the building blocks, the emulator's rules, reconciliation, the device check list, findings |
 | [DECISIONS.md](DECISIONS.md) | ADRs | AR001– |
-| [PHASES.md](PHASES.md) | Order | ar0–ar6 checklists |
+| [PHASES.md](PHASES.md) | Order | ar0–ar5 checklists |
 | [CURRENT_STATE.md](CURRENT_STATE.md) | Status | Only place for phase status |

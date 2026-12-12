@@ -11,7 +11,7 @@ The app's projects, and the ones still shared with it, stay there.
 | [p2p-av-calls](p2p-av-calls/) | Voice-first call media on the mesh |
 | [call-path-resilience](call-path-resilience/) | Calls survive link and network changes; the mobility-aware path policy |
 | [media-client-layers](media-client-layers/) | Neutral reach, relay-attach, pipeline and device layers; broadcast as a sibling of calls |
-| [audio-resilience](audio-resilience/) | The class of OS and hardware audio failures, against five invariants |
+| [audio-resilience](audio-resilience/) | The class of OS and hardware audio failures, against five invariants, for a session the product owns without CallKit |
 | [comms-lab](comms-lab/) | Calls on real sockets, NATs and time, and between versions: the lab in `tools/lab` |
 
 The calls' architecture: [docs/architecture/CALLS.md](../architecture/CALLS.md).
