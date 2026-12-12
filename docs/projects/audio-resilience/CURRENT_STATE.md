@@ -65,7 +65,7 @@ digital-silence finding).
 Findings with no red in the matrix: G3 and G7 (`ios_phone_test` and `android_phone_test` show them; in the matrix a
 rewrite or a mode reset keeps the running call's audio for the window measured; both fixed in ar3), an "ended" that never comes under
 O1 (R2, R11: every variant recovered), the voice-processing open's generation bump (B6's sequences, ar4), the retired session's skipped
-`Deactivate` (I3 held everywhere), the mic gap after a failed voice-pair attempt (needs two sessions starting at once),
+`Deactivate` (I3 held everywhere; the flag it leaves is mended by the reconciliation, ar3), the mic gap after a failed voice-pair attempt (needs two sessions starting at once),
 the R12 speaker override (a route is not heard: ar3's route read-back), the dropped speaker tap (fixed in ar3,
 `DeviceFaultRouteTest`), the ringtone during
 a call (the calls module's, M1).

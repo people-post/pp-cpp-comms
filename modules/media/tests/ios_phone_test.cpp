@@ -384,5 +384,28 @@ TEST(IosPhoneTest, AHangUpWhileTakenLeavesACleanSlate) {
                                       << next.FarHearsPhone();
 }
 
+// The retired session's skipped Deactivate on iOS: the redial activates before the ended call's cleanup, which then
+// skips its Deactivate (the one that clears the interruption flag). Siri sends no "ended": the retry chain, running
+// while a call has the session, brings the redial back.
+TEST(IosPhoneTest, ARedialBeforeTheEndedCallsCleanupIsNotLeftOnHold) {
+  FaultScript script;
+  EmulatedIosPhone phone(script);
+  PhoneCallRig rig(script);
+  ASSERT_EQ(rig.Start("first"), "");
+  ASSERT_TRUE(rig.WaitBothHear(kStart));
+  ASSERT_TRUE(phone.TakeBegins(IosTaker::Assistant));
+  ASSERT_TRUE(media_testing::WaitUntil([] { return AudioSession::IsInterrupted(); }, 2s));
+
+  rig.Phone().Stop();                 // hang up: the cleanup runs on its own thread
+  ASSERT_EQ(rig.Start("redial"), ""); // activates at once, before that cleanup's Deactivate
+  phone.TakeEnds();
+  EXPECT_TRUE(rig.WaitBothHear(kRecover)) << "I1";
+  EXPECT_TRUE(rig.KeepBothHearing()) << "I1: phone hears " << rig.PhoneHearsFar() << " far hears "
+                                     << rig.FarHearsPhone();
+  EXPECT_FALSE(AudioSession::IsInterrupted()) << "the redial left on hold";
+  EXPECT_TRUE(phone.Read().active) << "the ended call's cleanup took the redial's session";
+  ASSERT_TRUE(rig.Stop());
+}
+
 } // namespace
 } // namespace pp::media

@@ -401,5 +401,31 @@ TEST(AndroidPhoneTest, ACallSurvivesAPhoneCall) {
   EXPECT_EQ(phone.Read().mode, Mode::Normal) << "the hang-up gave the mode back";
 }
 
+// The retired session's skipped Deactivate: a redial that activates before the ended call's cleanup ran makes that
+// cleanup skip its Deactivate (the session is the redial's now), and Deactivate is what clears the interruption flag.
+// A take that ends with no gain after it leaves the flag set; the redial's reconciliation brings it back.
+TEST(AndroidPhoneTest, ARedialBeforeTheEndedCallsCleanupIsNotLeftOnHold) {
+  FaultScript script;
+  AndroidRules rules;
+  rules.gain = AndroidGain::Never;
+  EmulatedAndroidPhone phone(script, rules);
+  PhoneCallRig rig(script);
+  ASSERT_EQ(rig.Start("first"), "");
+  ASSERT_TRUE(rig.WaitBothHear(3s));
+  ASSERT_TRUE(phone.TakeBegins(AndroidTaker::OtherApp));
+  ASSERT_TRUE(WaitUntil([] { return AudioSession::IsInterrupted(); }, 2s));
+
+  rig.Phone().Stop();                 // hang up: the cleanup runs on its own thread
+  ASSERT_EQ(rig.Start("redial"), ""); // activates at once, before that cleanup's Deactivate
+  phone.TakeEnds();
+  EXPECT_TRUE(rig.WaitBothHear(kRecover))
+      << "I1: phone hears " << rig.PhoneHearsFar() << " far hears " << rig.FarHearsPhone();
+  EXPECT_TRUE(rig.KeepBothHearing()) << "I1: phone hears " << rig.PhoneHearsFar() << " far hears "
+                                     << rig.FarHearsPhone();
+  EXPECT_FALSE(AudioSession::IsInterrupted()) << "the redial left on hold";
+  EXPECT_EQ(phone.Read().mode, Mode::InCommunication) << "the ended call's cleanup took the redial's mode";
+  ASSERT_TRUE(rig.Stop());
+}
+
 } // namespace
 } // namespace pp::media
