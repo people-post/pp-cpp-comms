@@ -1,6 +1,7 @@
 # Audio resilience — decisions
 
-<!-- Moved here from the app's repo with the comms modules, 2026-12-06; earlier history is there. -->
+<!-- Moved here with the comms modules, 2026-12-06; earlier history is in the repository it came from. Reshaped
+2026-12-12 for this repository (AR007–AR010). -->
 
 Prefix **AR**. Status lives in [CURRENT_STATE.md](CURRENT_STATE.md); spec in [DESIGN.md](DESIGN.md).
 
@@ -9,20 +10,20 @@ Prefix **AR**. Status lives in [CURRENT_STATE.md](CURRENT_STATE.md); spec in [DE
 ## AR001 — Test the class, not the incident
 
 **Date:** 2026-11-20  
-**Status:** Accepted as direction (Hongwei, 2026-11-20); the details open until ar1  
-**Context:** 2026-11-19, iPhone: after another app's video took a call's audio, the call never recovered, and every later call sent silence until the app was force-quit. Getting that device's log and fixing what it shows is cheap, but it fixes one path from one symptom; the reasons nothing caught it — no hearing check, no OS in any test, nothing checking what a call leaves behind — would remain.  
+**Status:** Accepted as direction (Hongwei, 2026-11-20); **amended 2026-12-12** (Hongwei): the session a product owns, without CallKit, is the matrix's baseline (AR007)  
+**Context:** 2026-11-19, iPhone: after another app's video took a call's audio, the call never recovered, and every later call sent silence until the app was force-quit. A fix for that one path would leave the reasons nothing caught it — no hearing check, no OS in any test, nothing checking what a call leaves behind.  
 **Decision:** Cover failures where the OS or the audio hardware takes, breaks or holds a call's audio as a class: a matrix of disruptions × moments × who owns the session ([DESIGN § The model](DESIGN.md#the-model)), checked against five invariants (I1 recovery, I2 honesty, I3 clean slate, I4 no hostage devices, I5 control never blocks) at the cheapest tier that can host each case. Incidents feed the matrix (§ Findings) instead of getting one test each.  
 **Rationale:** The incident broke four invariants at once; tests for one symptom would have missed the others. Invariants checked over random sequences find what nobody wrote a scenario for, as the network chaos suites do for paths.  
-**Alternatives rejected:** Reproduce the incident from the device log and add its regression only (fast, narrow; leaves the class open). Rely on device dogfood (finds these, but late and without a way to replay).
+**Alternatives rejected:** Reproduce the incident and add its regression only (narrow; leaves the class open). Rely on dogfood (finds these, but late and without a way to replay).
 
 ---
 
-## AR002 — The lab reproduces a model of the OS, every rule with its evidence
+## AR002 — The emulator is a model of the OS, every rule with its evidence
 
 **Date:** 2026-11-20  
-**Status:** Proposed  
-**Decision:** The platform audio emulator (B4) is a model. Each of its rules is written down with its evidence — Doc, Code (a device log showed it), or Assumed ([DESIGN § The emulator's rules](DESIGN.md#the-emulators-rules-and-their-evidence)). An Assumed rule is on the device check list (ar6) until a device confirms or corrects it. A device observation that disagrees with a rule changes the rule first, then the tests.  
-**Rationale:** The bugs worth finding sit where our model of iOS differs from iOS. A lab that silently encodes our assumptions would pass exactly where the product fails; written evidence makes the model's weak spots visible and checkable.  
+**Status:** Accepted 2026-12-12 (Hongwei), **amended**: evidence comes from our own phones, and where it is missing the code handles every variant (AR008)  
+**Decision:** The platform audio emulator (B4) is a model. Each of its rules is written down with its evidence — **Doc** (the platform's documentation), **Seen** (one of our own phones showed it, in a run of the device check list), or **Assumed** ([DESIGN § The emulator's rules](DESIGN.md#the-emulators-rules-and-their-evidence)). An observation on our phone that disagrees with a rule changes the rule first, then the tests. A rule that is not Doc or Seen has its **variants** written down (what else the OS might do), and the emulator runs the matrix under each.  
+**Rationale:** The bugs worth finding sit where our model of the OS differs from the OS. A lab that silently encodes our assumptions would pass exactly where the product fails; written evidence makes the model's weak spots visible, and running every variant makes the code correct whichever one the OS does.  
 **Alternatives rejected:** An emulator without stated rules (unreviewable fidelity); device-only testing for OS behaviour (no replay, no CI).
 
 ---
@@ -30,9 +31,9 @@ Prefix **AR**. Status lives in [CURRENT_STATE.md](CURRENT_STATE.md); spec in [DE
 ## AR003 — Hearing is measured, not inferred from packets
 
 **Date:** 2026-11-20  
-**Status:** Proposed  
-**Decision:** Tests that claim audio works check that a known tone sent by one side is present in what the other side decodes (B1), per sender. Packet and frame counters (`rx_audio_frames`, `tx_audio_frames`) stay as diagnostics, never as proof of hearing.  
-**Rationale:** The engine sends a frame every packet length whatever happens (silence while interrupted, muted or without a mic — by design, V067), so counters stay healthy on a call nobody can hear. That is the state of the 2026-11-19 redial.  
+**Status:** Accepted 2026-12-12 (Hongwei)  
+**Decision:** Tests that claim audio works check that a known tone sent by one side is present in what the other side decodes (B1), per sender. Packet and frame counters (`rx_audio_frames`, `tx_audio_frames`) stay as diagnostics, never as proof of hearing. The tone comes from a device backend, so it works in gtest and in this repository's lab nodes alike.  
+**Rationale:** The engine sends a frame every packet length whatever happens (silence while interrupted, muted or without a mic — by design, V067), so counters stay healthy on a call nobody can hear. That was the state of the 2026-11-19 redial.  
 **Alternatives rejected:** A non-zero decoded level (noise and comfort sounds pass); counting non-silent Opus packets (says the sender sent speech, not that the receiver played it).
 
 ---
@@ -40,9 +41,9 @@ Prefix **AR**. Status lives in [CURRENT_STATE.md](CURRENT_STATE.md); spec in [DE
 ## AR004 — Split AudioSession into a portable core and an OS port
 
 **Date:** 2026-11-20  
-**Status:** Proposed  
-**Decision:** The session logic in `AudioSession_Ios.mm` (activation, resume and retry, the CallKit-owned path, voice clips, deactivation) moves into portable C++ over an OS port (session calls in, notifications out). The port has two implementations: AVFoundation on iOS and the emulator everywhere. Android's session and focus follow the same shape second. The split lands in small steps, each behaviour-neutral on device, after B1–B3 are in place to watch it.  
-**Rationale:** The iOS logic is the part that decides recovery and has no test at all; it only builds for iOS. `ResumeRetryChain` showed the pattern works here. Doing it after the hearing check and the fault backend means the refactor itself is checked by the new tests.  
+**Status:** Accepted 2026-12-12 (Hongwei); **moved earlier** by AR009 (it is the test bed, not the last refactor)  
+**Decision:** The session logic in `AudioSession_Ios.mm` (activation, resume and retry, the CallKit-owned path, voice clips, deactivation) moves into portable C++ over an OS port (session calls in, notifications out). The port has two implementations: AVFoundation on iOS and the emulator everywhere. Android's session and focus (`AudioSession_Android.cpp`, `AudioFocusInterruption`) follow the same shape. The split lands in small steps, each behaviour-neutral, the fault backend and the hearing check in place first to watch it.  
+**Rationale:** The iOS logic decides recovery and has no test at all; it only builds for iOS. `ResumeRetryChain` showed the pattern works here. Without phones in CI, the emulator is the only place the session logic can be exercised on every change (AR008).  
 **Alternatives rejected:** Test on the iOS simulator (its audio session does not reproduce interruptions faithfully, and CI has no iOS test job); emulate one level lower by faking AVFoundation symbols (brittle, Objective-C only).
 
 ---
@@ -50,19 +51,56 @@ Prefix **AR**. Status lives in [CURRENT_STATE.md](CURRENT_STATE.md); spec in [DE
 ## AR005 — What needs no refactor comes first
 
 **Date:** 2026-11-20  
-**Status:** Proposed  
-**Decision:** Order the work so value lands before the delicate part: the hearing check (B1), the cross-call ledger (B2) and the fault backend (B3) first — they need no change to `AudioSession_Ios.mm` — then the emulator (B4), then lab OS events and random sequences (B5, B6). [PHASES.md](PHASES.md) follows this.  
-**Rationale:** B1–B3 already cover I3, I4, I5 and the device-fault half of the matrix, and they are the safety net for AR004's split.
+**Status:** **Superseded by AR009** (2026-12-12)  
+**Decision (as it was):** the hearing check, the cross-call ledger and the fault backend first, then the emulator, then lab OS events and random sequences.  
+**Why superseded:** it put the emulator and the reconciliation late, behind work whose purpose was to watch them. With no phone in CI and no logs to rely on (AR008), the emulator is what gives certainty, and reconciliation is what makes the call recover without CallKit (AR007).
 
 ---
 
 ## AR006 — A call reconciles its devices
 
 **Date:** 2026-12-01  
-**Status:** Proposed (Hongwei asked for it, 2026-12-01)  
-**Context:** Phones report a mic that does not record and a speaker choice that is not in effect, with hardware that works; a video report showed the same (a pause decided at the hop attach held for the whole call). The 2026-12-01 inventory ([DESIGN § Findings](DESIGN.md#findings-to-feed-in)) found the common shape: a call decides its device state once, at an event (start, attach, activation, a tap), and nothing compares it with what the OS has afterwards, so anything that changes it later (another holder's session rewrite, a route change, an OS reset, a dropped tap) stays wrong until the call ends.  
-**Decision:** A call keeps what it **wants** of its devices (mic recording, the output route, camera on, video sent) apart from what it **observes** — measured by effect (capture frames and whether they hold any signal, the OS's current route and session settings, camera frames, frames sent), never by our own flags — and reconciles them: on its one-second tick and on every OS notice (route change, interruption end, app active, focus back, device added or removed), a mismatch is logged, repaired once, and retried with backoff; repeated failure is shown to the person. Nothing is re-applied blindly, and nothing is done while the OS owns the audio (an interruption) ([DESIGN § Device reconciliation](DESIGN.md#device-reconciliation-ar006)).  
-**Rationale:** The findings are many paths to one gap; fixing each path leaves the next one open, as with the invariants (AR001). Observing effects catches the cases nobody listed (an OS that resets a mode, a backend that rewrites a category), and acting only on a mismatch keeps the repairs from causing glitches of their own (re-pushing an unchanged route kills an AAudio capture on some phones). It is what I1 (recovery) and I2 (honesty) ask for. Its first piece for video is in: the adaptation re-judged every tick.  
-**Alternatives rejected:** Fix each finding where it is (the class stays open; each fix needs its own trigger). Re-apply everything on a timer (glitches audio, and fights the OS and the user's choices in the system's UI). Leave recovery to the user (the call looks fine while the far side hears nothing; I2).  
-**Scope:** a change to how the call opens and configures devices, so it lands when the app's freeze on the audio device functions lifts, as ar7 after the fault backend (ar2) and the emulator (ar3) that test it. This widens the project from testing the class to also fixing it (README § Scope).
+**Status:** **Accepted 2026-12-12** (Hongwei) as the project's core mechanism (was its last phase)  
+**Context:** Phones report a mic that does not record and a speaker choice that is not in effect, with hardware that works. The 2026-12-01 inventory ([DESIGN § Findings](DESIGN.md#findings)) found the common shape: a call decides its device state once, at an event (start, activation, a tap), and nothing compares it with what the OS has afterwards, so anything that changes it later (another holder's session rewrite, a route change, an OS reset, a dropped tap, an interruption that ends without saying so) stays wrong until the call ends.  
+**Decision:** A call keeps what it **wants** of its devices (the session its own, mic recording, the output route, camera on, video sent) apart from what it **observes** — measured by effect (whether the session is active and ours, capture frames and whether they hold any signal, the OS's current route and session settings, camera frames, frames sent), never by our own flags — and reconciles them: on its one-second tick and on every OS notice (route change, interruption end, app active, focus back, device added or removed), a mismatch is logged, repaired once, and retried with backoff; repeated failure is reported in the engine's state so the product can say so. Nothing is re-applied blindly ([DESIGN § Device reconciliation](DESIGN.md#device-reconciliation-ar006)).  
+**Rationale:** The findings are many paths to one gap; fixing each path leaves the next one open, as with the invariants (AR001). Observing effects catches the cases nobody listed (an OS that resets a mode, a backend that rewrites a category, an "interruption ended" that never comes), and acting only on a mismatch keeps the repairs from causing glitches of their own (re-pushing an unchanged route kills an AAudio capture on some phones). It is what I1 (recovery) and I2 (honesty) ask for, and the only way a call recovers when nothing outside it does (AR007).  
+**Alternatives rejected:** Fix each finding where it is (the class stays open; each fix needs its own trigger). Re-apply everything on a timer (glitches audio, and fights the OS and the person's choices in the system's UI). Leave recovery to the person (the call looks fine while the far side hears nothing; I2).
 
+---
+
+## AR007 — The session a product owns is the baseline; CallKit is never relied on
+
+**Date:** 2026-12-12  
+**Status:** Accepted (Hongwei, 2026-12-12)  
+**Context:** On iOS a call's audio session is owned either by the product (O1) or by CallKit (O2). Earlier this project noted that CallKit would likely have kept another app's video from taking the 2026-11-19 call (rule R6) and left adopting it to the product. A product may or may not use CallKit, for any call, and R6 itself is an assumption.  
+**Decision:** The engine's audio is correct for a session the product owns, with no CallKit: every case of the matrix holds its invariants under O1. CallKit (O2) is a supported owner and a column of the matrix, but no invariant depends on it: nothing here assumes CallKit prevents an interruption, resumes a session or reports a route. Android's audio focus (O3) is the same: what the OS grants is observed, never assumed.  
+**Rationale:** This repository's promise is robustness under conditions it does not control. A guarantee that holds only when a product adopts a platform feature is the product's, not ours. Under O1 the OS will take the audio (another app's media, Siri, an alarm) and may never say it gave it back (R2); the engine must find that out and act (AR006).  
+**Alternatives rejected:** Recommend CallKit as the fix for interruptions (moves the guarantee out of this repository, and rests on an assumed rule). Treat O1 as a degraded mode (it is the common case for calls placed in a product).
+
+---
+
+## AR008 — Certainty from our own tests, never from logs of people's phones
+
+**Date:** 2026-12-12  
+**Status:** Accepted (Hongwei, 2026-12-12)  
+**Decision:** What this project knows about the OS comes from the platform's documentation, from our own phones (the device check list, run by us), and from tests. It never waits for a log from a person's phone: a field report is a hint that adds a case to the matrix, not evidence a fix waits for. Where the OS's behaviour is not documented and not yet seen on our phones, the code is written to be correct under every variant (AR002), and the emulator runs each. A device check list run on our phones confirms the model; the plan does not stop when no phone is at hand.  
+**Rationale:** Waiting for logs ties robustness to the people who hit the bug, and the 2026-11-19 log was never collected. Code that is correct under every plausible OS behaviour needs no log to be right.  
+**Alternatives rejected:** Collect field logs before deciding a fix (slow, depends on the person, and settles only the one path the log shows).
+
+---
+
+## AR009 — The order: what gives certainty first, then the core, then breadth
+
+**Date:** 2026-12-12  
+**Status:** Accepted (Hongwei, 2026-12-12); supersedes AR005  
+**Decision:** [PHASES.md](PHASES.md) follows this order: (1) the design (this reshape), and, alongside, a baseline run of the device check list on our own phones; (2) the test bed — the fault backend (B3), the hearing check (B1), the cross-call ledger (B2), and the OS port with its emulator (B4, AR004), all behaviour-neutral; (3) the matrix in gtest, every red case recorded; (4) reconciliation (AR006) and the fixes it covers, until the matrix is green; (5) the lab's OS events and seeded random sequences; (6) the device check list again.  
+**Rationale:** The test bed comes before any behaviour change so each fix is shown red, then green. Reconciliation is the mechanism most findings need, so it comes before point fixes; point fixes that remain (an ended call's stuck thread, the mic gap) land as its repairs or beside it, each with its case.
+
+---
+
+## AR010 — The scope follows the repositories
+
+**Date:** 2026-12-12  
+**Status:** Accepted (Hongwei, 2026-12-12)  
+**Decision:** This project covers what this repository owns: the media engine, the device arbiter, the iOS and Android session logic, voice processing, and the invariants as the engine's contract. I2 (honesty) is the engine's promise of a truthful audio state — whether this side can send and play, and why not — in `MediaEngineHealth`; how a product shows it is the product's. A product's own parts (its ringtone, its platform glue for routes and focus, its call screens, whether it uses CallKit) and SDL's audio backend (pp-cpp-sdl) are outside: findings there are handed to their owners ([DESIGN § Findings](DESIGN.md#findings)), and the engine is made to survive them (a session rewritten by someone else is a mismatch AR006 repairs).  
+**Rationale:** The project moved here with the modules; its earlier scope included a product's screens and lab. A lower repository names no product and cannot test one; it can promise its own behaviour under anything they do.

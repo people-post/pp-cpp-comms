@@ -1,25 +1,26 @@
 # Audio resilience — current state
 
-<!-- Moved here from the app's repo with the comms modules, 2026-12-06; earlier history is there. -->
+<!-- Moved here with the comms modules, 2026-12-06; earlier history is in the repository it came from. -->
 
-**As of:** 2026-12-03
+**As of:** 2026-12-12
 
-Design written ([DESIGN.md](DESIGN.md), AR001–AR005); the direction (AR001) agreed with Hongwei 2026-11-20. **No phase started**: work begins once the ongoing projects are done. Next: review of the matrix, the invariants' times and the emulator's rules (ar0's last box), then ar1.
+Design reshaped for this repository (AR007–AR010, AR006 accepted as the core): the session a product owns, without
+CallKit, is the baseline; certainty comes from our own tests and phones, never from logs of people's phones; the test
+bed comes first, then the matrix, then reconciliation and the fixes. **No build phase started.** Next: review of the
+reshape and the Android device baseline (ar0's last boxes), then ar1.
 
 ## Landed
 
 | Item | State |
 |------|-------|
-| ar0 docs | README / DESIGN / DECISIONS / PHASES / CURRENT_STATE |
+| ar0 docs | README / DESIGN / DECISIONS / PHASES / CURRENT_STATE; reshaped 2026-12-12 |
 
-## Related work outside this folder
+## Related work
 
 | Item | State |
 |------|-------|
-| Fix 1 prototype: an ended call's stuck audio thread no longer keeps the mic (`MediaDeviceArbiter::LetGo` at the slow-join warning) with `media_engine_redial_test` and two arbiter tests | A draft in the app, marked to re-evaluate in ar2 before it leaves draft (its limits: DESIGN § Findings) |
-| CallKit for calls placed or answered in the app | Not started; a product decision for [p2p-av-calls](../p2p-av-calls/) |
-| The 2026-11-19 device's log | Not collected |
-| The mic gap after a failed voice-pair attempt (DESIGN § Findings) | Recorded 2026-11-29; the test that showed it waits for the kept mic now; the engine fix waits for ar2 (the app's audio-path freeze pins those functions) |
-| Set-once audio state (DESIGN § Findings, 2026-12-01): six findings and their decision logs | Recorded; the logs are in; fixes wait for ar2 (the audio-path freeze) |
-| Wide-layout group voice calls show nobody's hold (DESIGN § Findings, 2026-12-03) | Raised as a change request on the app's desktop call screens change (open); ar1 checks I2 per layout |
-| AR006, a call reconciles its devices (DESIGN § Device reconciliation; PHASES ar7) | Proposed 2026-12-01; waits for review, then ar2 + ar3 and the audio-path freeze's lifting |
+| Draft #9: an ended call's stuck audio thread no longer keeps the mic (`MediaDeviceArbiter::LetGo` at the slow-join warning), with `media_engine_redial_test` and two arbiter tests | Draft; its test joins the matrix in ar2, its fix is re-evaluated in ar3 |
+| Device check list baseline (Android) | Not run |
+| The mic gap after a failed voice-pair attempt (DESIGN § Findings) | Recorded 2026-11-29; the test that showed it waits for the kept mic; the fix is ar3's |
+| Set-once audio state (DESIGN § Findings, 2026-12-01) | Recorded; the cases are ar2's, the fix (reconciliation) ar3's |
+| Findings outside this repository (DESIGN § Findings, handed to their owners) | To hand over with the reshape's review |

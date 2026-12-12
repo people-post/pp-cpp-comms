@@ -1,99 +1,95 @@
 # Audio resilience — phases
 
-<!-- Moved here from the app's repo with the comms modules, 2026-12-06; earlier history is there. -->
+<!-- Moved here with the comms modules, 2026-12-06; earlier history is in the repository it came from. Reshaped
+2026-12-12 (AR009): the test bed first, reconciliation as the core, the lab and random sequences after. -->
 
 Ordering and checkboxes only. **Status:** [CURRENT_STATE.md](CURRENT_STATE.md). **Spec:** [DESIGN.md](DESIGN.md).
 
 ```
-ar0 (docs) ── ar1 (hearing + invariants) ──┬── ar2 (fault matrix, gtest) ──┐
-                                            └── ar3 (AudioSession split + emulator) ── ar4 (lab OS events) ── ar5 (random sequences)
-ar2 + ar3 ── ar7 (the call reconciles its devices, AR006; when the app's audio-path freeze lifts)
-ar6 (device check list) runs alongside from ar1; promotion to docs/ at the end of each phase
+ar0 (design) ── ar1 (test bed) ── ar2 (matrix in gtest) ── ar3 (reconciliation + fixes) ── ar4 (lab + random sequences) ── ar5 (device check again)
+the device check list's baseline runs alongside ar0–ar1 on our phones; the plan does not wait for it (AR008)
 ```
 
-ar2 and ar3 can run in parallel once ar1 is in. ar3 is the delicate phase (AR004): small, behaviour-neutral steps.
+ar1 adds no behaviour: it is what makes each later change show red, then green. ar3 is where the audio path changes;
+the freeze on it from before the move lifts with this phase, each change listed in its PR and checked by the matrix.
 
 ## ar0 — Design (this folder)
 
-- [x] README / DESIGN / DECISIONS (AR001–AR005) / PHASES / CURRENT_STATE
-- [x] Coverage inventory and the four gaps (DESIGN § Coverage today)
-- [x] Findings from 2026-11-19 recorded (DESIGN § Findings)
-- [ ] Review: the matrix, the invariants' times, the emulator's rules
+- [x] README / DESIGN / DECISIONS (AR001–AR006) / PHASES / CURRENT_STATE (2026-11-20, 2026-12-01)
+- [x] Reshape for this repository (2026-12-12): O1 without CallKit the baseline (AR007), our own evidence and every
+  variant (AR008), the order (AR009), the scope (AR010); AR006 accepted
+- [ ] Review of the reshape
+- [ ] Device check list baseline on our Android phone (DESIGN § Device check list), results against A1–A8; an iPhone's
+  when one is at hand
 
-**Exit:** the direction and the first phase agreed.
+**Exit:** the reshape merged; the baseline's results recorded, or noted as not run.
 
-## ar1 — Hearing check and the invariants (B1, B2)
+## ar1 — The test bed (B3, B1, B2, B4)
 
-- [ ] Synthetic tone mic endpoint (a frequency per user) as a backend for gtests; an app probe's `--synthetic-audio`
-- [ ] Heard read-out per remote stream (level, tone present, since) in `MediaEngineHealth` and the probe's `state`; no audio content leaves the process
-- [ ] Fix I1 / I2 times from what the code can promise; write them in DESIGN
-- [ ] Cross-call ledger read-out (`AudioSession`, arbiter, engine retirements) for tests; probe `audio_state`
+Behaviour-neutral. Each step lands with the existing tests and golden traces unchanged.
+
+- [ ] Fault backend (B3): per kind (mic, speaker, voice pair) × operation (open, read, write, close) × behaviour (fail,
+  hang until let go, silence, slow) × from step
+- [ ] Tone backend and heard read-out (B1): a frequency per participant; per remote stream level, tone present, since,
+  in `MediaEngineHealth`; no audio content leaves the process
+- [ ] Cross-call ledger read-out (B2): `AudioSession`, arbiter, engine retirements
 - [ ] gtest helpers: `ExpectHears(a, b, within)`, `ExpectCleanSlate()`, `ExpectNoHostageDevices(within)`
-- [ ] App lab: the hearing check in the existing call scenarios (`first_contact`, `background_mid_call`, `redial_storm`, `group_leave_keeps_audio`, …) — a scenario that passed on counters and fails on hearing is a finding
-- [ ] App lab: I3 after every scenario's hang-ups
-- [ ] I2 read from what each layout shows, not from the call surface alone: the phone's call page, the wide layout's card line and picture, and in a group each person (DESIGN § Findings, the wide group voice card)
+- [ ] OS port (B4): session calls in; interruption / route / reset / app state notifications out; current route and
+  settings. iOS steps, each behaviour-neutral: activation and deactivation, then resume and the retry chain's driver,
+  then the CallKit-owned path; the AVFoundation port built for iOS in CI
+- [ ] Android through the same shape: focus requests and results, losses and gains, communication device asked and in
+  effect, the mode, devices added and removed
+- [ ] Emulator with R1–R12 and A1–A8, each citing its evidence and with a switch per variant (AR002)
 
-**Exit:** every call scenario in the lab checks hearing both ways and a clean slate.
+**Exit:** the iOS and Android session logic runs in Linux CI against the emulator; nothing changed on device.
 
-## ar2 — Device-fault matrix in gtest (B3)
+## ar2 — The matrix in gtest
 
-- [ ] Scriptable fault backend: per kind (mic, speaker, voice pair) × operation (open, read, write, close) × behaviour (fail, hang until let go, silence, slow) × from step
-- [ ] Matrix D6 × M3–M7 × {separate devices, voice pair}, each against I3, I4, I5
-- [ ] The mic gap (DESIGN § Findings): a second mic session starts between a failed voice-pair attempt and the plain mic lease; the session that started first keeps the mic. Decide its fix as the audio-path freeze lifts
-- [ ] The set-once cases (DESIGN § Findings, 2026-12-01): the Android route bookkeeping, a mic feeding silence, a ringtone over a call rewriting the iOS session, the override after a route change, a dropped speaker tap, the return to the app. Each a case against I1 / I2; decide their fix as the audio-path freeze lifts
-- [ ] Bring in `media_engine_redial_test` (I4: an ended call's stuck thread) and decide fix 1 (`LetGo`, a draft in the app) with the matrix's results in hand
-- [ ] Each red case: a finding row in DESIGN, then its fix in the owning project
+- [ ] Fix I1 / I2 times from what the code can promise; write them in DESIGN
+- [ ] D1–D8 × M1–M7 × O1 / O2 / O3, under every variant of the rules each case touches, against I1–I5, in-process (two
+  engines, one emulated phone each)
+- [ ] D6 × M3–M7 × {separate devices, voice pair} with the fault backend, against I3, I4, I5
+- [ ] Bring in draft #9's `media_engine_redial_test` (I4: an ended call's stuck thread)
+- [ ] Each finding of DESIGN § Findings (in this repository) has its case
+- [ ] Each red case recorded in CURRENT_STATE; the matrix runs in CI with the red cases marked expected
 
-**Exit:** the matrix runs in CI; every case is green or a recorded finding.
+**Exit:** the matrix runs in CI; every case is green or a recorded, expected red.
 
-## ar3 — AudioSession split and the platform emulator (B4)
+## ar3 — Reconciliation and the fixes (AR006)
 
-- [ ] OS port interface (session calls in; interruption / route / reset / app state notifications out; current route)
-- [ ] Move activation and deactivation into the portable core (behaviour-neutral on device; checked on a phone)
-- [ ] Move resume and the retry chain's driver
-- [ ] Move the CallKit-owned path (SetSystemManaged / NotifySystemActivation, `TryResume` under CallKit)
-- [ ] Emulator with rules R1–R10, each citing its evidence (AR002)
-- [ ] gtests: D1–D5 × M1–M7 × O1/O2 against I1–I5, in-process (two engines, one emulated phone each)
-- [ ] Android: focus and session through the same shape (second)
+- [ ] Wanted vs observed per call: the session (active and ours, its settings), the mic's signal (exact-zero frames),
+  the route read back (iOS; Android through the host, with an `AudioDeviceCallback`)
+- [ ] The reconcile step on the call's tick and on every OS notice; paused while the OS holds the audio; under O1 the
+  session reclaimed when the take is over, with or without "ended"
+- [ ] Repairs with backoff; a route counts done only when the OS reports it
+- [ ] The honest state in `MediaEngineHealth` and the call's hold (I2); `device.reconcile` metric
+- [ ] The fixes beside it, each red then green: an ended call's stuck thread (#9's `LetGo`, re-evaluated against the
+  matrix), the mic gap after a failed voice-pair attempt, the retired session's skipped `Deactivate`, the dropped
+  speaker tap, the voice-processing open's generation bump
+- [ ] The product-side list handed over (DESIGN § Findings, handed to their owners), with the engine's state each needs
 
-**Exit:** the iOS session logic runs in Linux CI against the emulator; the device behaves as before the split.
+**Exit:** the matrix is green; a device report says what was wanted, observed and repaired.
 
-## ar4 — Lab OS events (B5)
+## ar4 — Lab OS events and random sequences (B5, B6)
 
-- [ ] Probe commands: `other_app_audio`, `os_call`, `siri`, `route`, `media_reset`, `suspend` / `resume` (SIGSTOP / SIGCONT), `revoke_mic`, `audio_state`
-- [ ] Scenarios: one per disruption × the moments that matter (start with D1 × M3, D1 + D5 × M3 → M7 — the 2026-11-19 sequence — and D2 without "ended")
-- [ ] Tags (`audio`) in the app lab's scenario selection; its path → tag table covers media, `AudioSession*`, `CallSystemUi*`
+- [ ] Lab node: the tone backend and the heard read-out; `audio_state`; the hearing check in the existing call cases
+  (a case that passed on counters and fails on hearing is a finding)
+- [ ] Lab commands: `other_app_audio`, `os_call`, `assistant`, `route`, `media_reset`, `suspend` / `resume` (SIGSTOP /
+  SIGCONT), `revoke_mic`, `rewrite_session`
+- [ ] Cases: the 2026-11-19 sequence (D1 + D5 × M3 → M7, no "ended"), D8 × M3, a redial after each
+- [ ] Generator over the axes and the variants; `--seed`; replay; minimiser; a failing seed becomes a named case
+- [ ] Bounded in gtest; nightly in the lab
 
-**Exit:** the 2026-11-19 sequence runs as a lab scenario with its invariants checked.
+**Exit:** the 2026-11-19 sequence runs as a lab case with its invariants checked; a nightly run of N sequences.
 
-## ar5 — Seeded random sequences (B6)
+## ar5 — Device check again
 
-- [ ] Generator over the axes with weights; `--seed`; replay
-- [ ] Invariant checks after every step with their time budgets
-- [ ] Minimiser (drop steps while it still fails); a failing seed becomes a named scenario
-- [ ] Nightly in the lab beside chaos / soak; a bounded in-process run in gtest
+- [ ] The device check list on our Android phone and, when at hand, an iPhone, on a build with ar3's comms version
+- [ ] Each rule marked Seen or changed; a changed rule changes the emulator first, then the tests
 
-**Exit:** a nightly run of N sequences, failures triaged into scenarios.
-
-## ar7 — The call reconciles its devices (AR006)
-
-Needs ar2's fault backend and ar3's emulator to test it; lands when the audio-path freeze lifts (it changes how devices are opened and configured).
-
-- [ ] Wanted vs observed per call (DESIGN § Device reconciliation): the mic's signal (exact-zero frames), the OS's route and session settings read back (iOS; Android through the host, with an `AudioDeviceCallback`)
-- [ ] The reconcile step on the call's tick and on every OS notice; paused during an interruption or a route change in flight
-- [ ] Repairs with backoff; Android counts a route done only when the OS reports it
-- [ ] The call screen's lines when a device stays wrong (I2); `device.reconcile` metric
-- [ ] Cases: every set-once finding (DESIGN § Findings) red before, green after, against I1 / I2
-
-**Exit:** each set-once finding is a green case; a device report says what was wanted, observed and repaired.
-
-## ar6 — Device check list (alongside)
-
-- [ ] A written list of what only a phone shows: rules R4–R7, a second mic endpoint beside a wedged one (fix 1), the tone through voice processing, CallKit vs app-owned calls under another app's video
-- [ ] Run it on an iPhone and an Android phone before ar3's split lands and after; record results against each rule (AR002)
+**Exit:** every rule's evidence recorded; no case depends on an assumption without its variants.
 
 ## Promotion
 
-- [ ] The app's testing docs: the audio invariants and where each is checked; the hearing check as the proof of "audio works"
-- [ ] CALLS.md: the invariants the call's audio promises (I1–I5), once they hold
+- [ ] CALLS.md: the invariants the call's audio promises (I1–I5), and the honest state a product renders
 - [ ] Mark AR decisions superseded by the docs they land in
