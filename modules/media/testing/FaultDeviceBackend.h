@@ -14,6 +14,9 @@
 
 namespace pp::media::media_testing {
 
+/** Which way an OS audio unit carries sound. */
+enum class UnitDirection { Capture, Playback };
+
 /** The device path a fault applies to. VoicePair is the voice-processing unit's two halves (OpenVoiceDuplex). */
 enum class FaultDevice { Mic, Speaker, VoicePair };
 
@@ -25,7 +28,7 @@ enum class FaultOp { Open, Read, Write, Close };
  * - Fail: an open is refused (null, with an error); a read returns -1; a write returns false. Not for Close.
  * - Hang: the call blocks until the fault is removed (Remove, Heal). A device that never answers.
  * - Silence: a read gives exact zeros, at the device's pace (the device works, the signal is gone); a write is taken
- *   and nothing plays. Read and Write only.
+ *   and nothing plays. On Open: the endpoint opened gives silence for its whole life. Not for Close.
  * - Slow: the call takes `delay`, then proceeds as without the fault.
  */
 enum class FaultAction { Fail, Hang, Silence, Slow };
@@ -56,13 +59,23 @@ public:
   FaultScript(const FaultScript&) = delete;
   FaultScript& operator=(const FaultScript&) = delete;
 
-  /** Puts `fault` in place from now; returns its id. A fault that makes no sense (Fail on Close, Silence on Open or
-   *  Close) is refused: returns 0. */
+  /** Puts `fault` in place from now; returns its id. A fault that makes no sense (Fail or Silence on Close) is
+   *  refused: returns 0. */
   uint64_t Inject(const Fault& fault);
   /** Takes the fault away; calls it holds return. */
   void Remove(uint64_t id);
   /** Takes every fault away; every held call returns. */
   void Heal();
+
+  /**
+   * The OS stopped its audio units for `direction` (an interruption, the session taken away, the category without
+   * input): every endpoint of that direction open now is dead for good — a mic gives nothing, a speaker plays nothing
+   * — and only a reopen brings sound back; endpoints opened while stopped are dead too. StartUnits lets new opens work
+   * again (the old ones stay dead). Emulated phones drive this.
+   */
+  void StopUnits(UnitDirection direction);
+  void StartUnits(UnitDirection direction);
+  bool UnitsStopped(UnitDirection direction) const;
 
   /** What every mic (separate or the pair's half) hears from its next read. Default RoomNoise(). */
   void SetMicSignal(MicSignal signal);

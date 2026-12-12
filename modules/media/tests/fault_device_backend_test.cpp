@@ -203,8 +203,44 @@ TEST(FaultDeviceBackendTest, TheSpeakerCountsWhatItPlaysAndDrainsAtItsRate) {
 TEST(FaultDeviceBackendTest, FaultsThatMakeNoSenseAreRefused) {
   FaultScript script;
   EXPECT_EQ(script.Inject({FaultDevice::Mic, FaultOp::Close, FaultAction::Fail}), 0u);
-  EXPECT_EQ(script.Inject({FaultDevice::Mic, FaultOp::Open, FaultAction::Silence}), 0u);
   EXPECT_EQ(script.Inject({FaultDevice::Speaker, FaultOp::Close, FaultAction::Silence}), 0u);
+}
+
+TEST(FaultDeviceBackendTest, SilenceOnOpenGivesASilentEndpointForItsLife) {
+  FaultScript script;
+  FaultDeviceBackend backend(script);
+  const uint64_t id = script.Inject({FaultDevice::Mic, FaultOp::Open, FaultAction::Silence});
+  ASSERT_NE(id, 0u);
+  auto silent = OpenMic(backend);
+  script.Remove(id);
+  auto fine = OpenMic(backend);
+  EXPECT_TRUE(AllZero(ReadSome(*silent, kTenMsBytes)));
+  EXPECT_FALSE(AllZero(ReadSome(*fine, kTenMsBytes)));
+}
+
+// An emulated phone stops its units (an interruption): what was open stays dead; a reopen after the start works.
+TEST(FaultDeviceBackendTest, StoppedUnitsStayDeadUntilReopened) {
+  FaultScript script;
+  FaultDeviceBackend backend(script);
+  auto before = OpenMic(backend);
+  auto speaker = OpenSpeaker(backend);
+  ASSERT_FALSE(ReadSome(*before, kTenMsBytes).empty());
+
+  script.StopUnits(UnitDirection::Capture);
+  script.StopUnits(UnitDirection::Playback);
+  EXPECT_TRUE(ReadSome(*before, kTenMsBytes).empty()) << "a stopped unit captured";
+  auto during = OpenMic(backend);
+  EXPECT_TRUE(ReadSome(*during, kTenMsBytes).empty());
+  std::vector<int16_t> pcm(480, 1000);
+  const uint64_t played = script.SamplesPlayed();
+  EXPECT_TRUE(speaker->Write(pcm.data(), kTenMsBytes));
+  EXPECT_EQ(script.SamplesPlayed(), played) << "a stopped unit played";
+
+  script.StartUnits(UnitDirection::Capture);
+  EXPECT_TRUE(ReadSome(*before, kTenMsBytes).empty()) << "a unit open across the stop came back by itself";
+  EXPECT_TRUE(ReadSome(*during, kTenMsBytes).empty());
+  auto after = OpenMic(backend);
+  EXPECT_FALSE(ReadSome(*after, kTenMsBytes).empty());
 }
 
 TEST(FaultDeviceBackendTest, TheVoicePairIsUnsupportedUnlessAsked) {

@@ -73,6 +73,10 @@ struct FaultScript::State {
   std::array<std::array<int, kOps>, kDevices> held{};
   std::array<int, kDevices> open{};
   std::shared_ptr<const MicSignal> signal = std::make_shared<const MicSignal>(RoomNoise());
+  /** Per UnitDirection: bumped by StopUnits (endpoints opened before it are dead), and stopped right now.
+   * Epochs start at 1; epoch 0 marks an endpoint opened while its units were stopped (dead for its life). */
+  std::array<uint64_t, 2> unit_epoch{1, 1};
+  std::array<bool, 2> unit_stopped{};
   std::atomic<uint64_t> played{0};
   std::atomic<uint64_t> nonzero_played{0};
 
@@ -125,6 +129,20 @@ struct FaultScript::State {
     --open[Index(device)];
   }
 
+  /** The epoch an endpoint of `direction` opened now belongs to: 0 while the units are stopped. */
+  uint64_t UnitEpoch(const UnitDirection direction) const {
+    std::lock_guard lock(mu);
+    const auto d = static_cast<size_t>(direction);
+    return unit_stopped[d] ? 0 : unit_epoch[d];
+  }
+
+  /** An endpoint of `direction` opened in `epoch` gives or plays nothing. */
+  bool UnitDead(const UnitDirection direction, const uint64_t epoch) const {
+    std::lock_guard lock(mu);
+    const auto d = static_cast<size_t>(direction);
+    return unit_stopped[d] || epoch < unit_epoch[d];
+  }
+
   std::shared_ptr<const MicSignal> Signal() const {
     std::lock_guard lock(mu);
     return signal;
@@ -146,17 +164,22 @@ uint64_t FramesOwed(const Clock::time_point since, const int rate, const uint64_
 /** A mic, separate or the pair's half: gives signal at its rate from its open on. */
 class Mic {
 public:
-  Mic(std::shared_ptr<State> state, const FaultDevice device, const AudioDeviceFormat& format)
+  Mic(std::shared_ptr<State> state, const FaultDevice device, const AudioDeviceFormat& format, const bool silent)
       : state_(std::move(state)),
         device_(device),
         rate_(std::max(1, format.freq)),
         channels_(std::max(1, format.channels)),
+        silent_(silent),
+        epoch_(state_->UnitEpoch(UnitDirection::Capture)),
         opened_(Clock::now()) {}
 
   int Read(void* dst, const int bytes) {
     const Outcome outcome = state_->Apply(device_, FaultOp::Read);
     if (outcome == Outcome::Fail) {
       return -1;
+    }
+    if (state_->UnitDead(UnitDirection::Capture, epoch_)) {
+      return 0; // a stopped unit captures nothing
     }
     const int frame_bytes = channels_ * static_cast<int>(sizeof(int16_t));
     const uint64_t room = bytes > 0 ? static_cast<uint64_t>(bytes / frame_bytes) : 0;
@@ -165,7 +188,7 @@ public:
       return 0;
     }
     auto* pcm = static_cast<int16_t*>(dst);
-    if (outcome == Outcome::Silence) {
+    if (outcome == Outcome::Silence || silent_) {
       std::fill(pcm, pcm + static_cast<ptrdiff_t>(frames) * channels_, int16_t{0});
     } else {
       mono_.resize(static_cast<size_t>(frames));
@@ -185,6 +208,8 @@ private:
   FaultDevice device_;
   int rate_;
   int channels_;
+  bool silent_;
+  uint64_t epoch_;
   Clock::time_point opened_;
   uint64_t given_ = 0;
   std::vector<int16_t> mono_;
@@ -193,9 +218,11 @@ private:
 /** A speaker, separate or the pair's half: takes PCM and drains it at its rate. */
 class Speaker {
 public:
-  Speaker(std::shared_ptr<State> state, const FaultDevice device, const AudioDeviceFormat& format)
+  Speaker(std::shared_ptr<State> state, const FaultDevice device, const AudioDeviceFormat& format, const bool silent)
       : state_(std::move(state)),
         device_(device),
+        silent_(silent),
+        epoch_(state_->UnitEpoch(UnitDirection::Playback)),
         bytes_per_second_(static_cast<int64_t>(std::max(1, format.freq)) * std::max(1, format.channels) *
                           static_cast<int64_t>(sizeof(int16_t))) {}
 
@@ -207,7 +234,10 @@ public:
     if (bytes <= 0) {
       return true;
     }
-    if (outcome == Outcome::Normal) {
+    if (state_->UnitDead(UnitDirection::Playback, epoch_)) {
+      return true; // a stopped unit takes the write and plays nothing
+    }
+    if (outcome == Outcome::Normal && !silent_) {
       const auto* pcm = static_cast<const int16_t*>(src);
       const int samples = bytes / static_cast<int>(sizeof(int16_t));
       const auto nonzero = std::count_if(pcm, pcm + samples, [](const int16_t s) { return s != 0; });
@@ -245,6 +275,8 @@ private:
 
   std::shared_ptr<State> state_;
   FaultDevice device_;
+  bool silent_;
+  uint64_t epoch_;
   int64_t bytes_per_second_;
   mutable std::mutex mu_;
   mutable int64_t queued_ = 0;
@@ -271,8 +303,8 @@ private:
 
 class MicEndpoint final : public IAudioEndpoint {
 public:
-  MicEndpoint(const std::shared_ptr<State>& state, const AudioDeviceFormat& format)
-      : lifetime_(state, FaultDevice::Mic), mic_(state, FaultDevice::Mic, format) {}
+  MicEndpoint(const std::shared_ptr<State>& state, const AudioDeviceFormat& format, const bool silent)
+      : lifetime_(state, FaultDevice::Mic), mic_(state, FaultDevice::Mic, format, silent) {}
   int Read(void* dst, const int bytes) override { return mic_.Read(dst, bytes); }
   bool Write(const void*, int) override { return false; }
   int Queued() const override { return 0; }
@@ -285,8 +317,8 @@ private:
 
 class SpeakerEndpoint final : public IAudioEndpoint {
 public:
-  SpeakerEndpoint(const std::shared_ptr<State>& state, const AudioDeviceFormat& format)
-      : lifetime_(state, FaultDevice::Speaker), speaker_(state, FaultDevice::Speaker, format) {}
+  SpeakerEndpoint(const std::shared_ptr<State>& state, const AudioDeviceFormat& format, const bool silent)
+      : lifetime_(state, FaultDevice::Speaker), speaker_(state, FaultDevice::Speaker, format, silent) {}
   int Read(void*, int) override { return 0; }
   bool Write(const void* src, const int bytes) override { return speaker_.Write(src, bytes); }
   int Queued() const override { return speaker_.Queued(); }
@@ -317,8 +349,8 @@ private:
 class VoicePairMic final : public IAudioEndpoint {
 public:
   VoicePairMic(std::shared_ptr<VoicePairUnit> unit, const std::shared_ptr<State>& state,
-               const AudioDeviceFormat& format)
-      : unit_(std::move(unit)), mic_(state, FaultDevice::VoicePair, format) {}
+               const AudioDeviceFormat& format, const bool silent)
+      : unit_(std::move(unit)), mic_(state, FaultDevice::VoicePair, format, silent) {}
   int Read(void* dst, const int bytes) override { return mic_.Read(dst, bytes); }
   bool Write(const void*, int) override { return false; }
   int Queued() const override { return 0; }
@@ -333,8 +365,8 @@ private:
 class VoicePairSpeaker final : public IAudioEndpoint {
 public:
   VoicePairSpeaker(std::shared_ptr<VoicePairUnit> unit, const std::shared_ptr<State>& state,
-                   const AudioDeviceFormat& format)
-      : unit_(std::move(unit)), speaker_(state, FaultDevice::VoicePair, format) {}
+                   const AudioDeviceFormat& format, const bool silent)
+      : unit_(std::move(unit)), speaker_(state, FaultDevice::VoicePair, format, silent) {}
   int Read(void*, int) override { return 0; }
   bool Write(const void* src, const int bytes) override { return speaker_.Write(src, bytes); }
   int Queued() const override { return speaker_.Queued(); }
@@ -362,8 +394,7 @@ FaultScript::~FaultScript() {
 
 uint64_t FaultScript::Inject(const Fault& fault) {
   const bool nonsense =
-      (fault.action == FaultAction::Fail && fault.op == FaultOp::Close) ||
-      (fault.action == FaultAction::Silence && (fault.op == FaultOp::Open || fault.op == FaultOp::Close));
+      fault.op == FaultOp::Close && (fault.action == FaultAction::Fail || fault.action == FaultAction::Silence);
   if (nonsense) {
     return 0;
   }
@@ -387,6 +418,23 @@ void FaultScript::Heal() {
     state_->faults.clear();
   }
   state_->cv.notify_all();
+}
+
+void FaultScript::StopUnits(const UnitDirection direction) {
+  std::lock_guard lock(state_->mu);
+  const auto d = static_cast<size_t>(direction);
+  ++state_->unit_epoch[d];
+  state_->unit_stopped[d] = true;
+}
+
+void FaultScript::StartUnits(const UnitDirection direction) {
+  std::lock_guard lock(state_->mu);
+  state_->unit_stopped[static_cast<size_t>(direction)] = false;
+}
+
+bool FaultScript::UnitsStopped(const UnitDirection direction) const {
+  std::lock_guard lock(state_->mu);
+  return state_->unit_stopped[static_cast<size_t>(direction)];
 }
 
 void FaultScript::SetMicSignal(MicSignal signal) {
@@ -430,14 +478,16 @@ std::unique_ptr<IAudioEndpoint> FaultDeviceBackend::OpenAudio(const MediaDeviceK
     return nullptr;
   }
   const FaultDevice device = kind == MediaDeviceKind::Mic ? FaultDevice::Mic : FaultDevice::Speaker;
-  if (state_->Apply(device, FaultOp::Open) == Outcome::Fail) {
+  const Outcome outcome = state_->Apply(device, FaultOp::Open);
+  if (outcome == Outcome::Fail) {
     SetError(error, "fault: open refused");
     return nullptr;
   }
+  const bool silent = outcome == Outcome::Silence;
   if (device == FaultDevice::Mic) {
-    return std::make_unique<MicEndpoint>(state_, format);
+    return std::make_unique<MicEndpoint>(state_, format, silent);
   }
-  return std::make_unique<SpeakerEndpoint>(state_, format);
+  return std::make_unique<SpeakerEndpoint>(state_, format, silent);
 }
 
 VoiceDuplexEndpoints FaultDeviceBackend::OpenVoiceDuplex(const AudioDeviceFormat& format, std::string* error) {
@@ -445,14 +495,16 @@ VoiceDuplexEndpoints FaultDeviceBackend::OpenVoiceDuplex(const AudioDeviceFormat
     SetError(error, "unsupported");
     return {};
   }
-  if (state_->Apply(FaultDevice::VoicePair, FaultOp::Open) == Outcome::Fail) {
+  const Outcome outcome = state_->Apply(FaultDevice::VoicePair, FaultOp::Open);
+  if (outcome == Outcome::Fail) {
     SetError(error, "fault: voice pair refused");
     return {};
   }
+  const bool silent = outcome == Outcome::Silence;
   auto unit = std::make_shared<VoicePairUnit>(state_, format);
   VoiceDuplexEndpoints pair;
-  pair.mic = std::make_unique<VoicePairMic>(unit, state_, format);
-  pair.speaker = std::make_unique<VoicePairSpeaker>(unit, state_, format);
+  pair.mic = std::make_unique<VoicePairMic>(unit, state_, format, silent);
+  pair.speaker = std::make_unique<VoicePairSpeaker>(unit, state_, format, silent);
   return pair;
 }
 
