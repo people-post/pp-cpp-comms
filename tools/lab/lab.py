@@ -608,7 +608,10 @@ def live_replay(s):
     time.sleep(1)
     r = c.replay()
     s.expect("c replays", r.get("ok"), r)
-    states = until([a, b], lambda st: all(x.get("refused", 0) >= 1 for x in st.values()), 15)
+    # Both: the counts move on the session's I/O as the copies come, the signal reaches the product on its own thread
+    # after (a state read between the two saw the replay refused and the first not yet taken).
+    states = until([a, b], lambda st: all(x.get("refused", 0) >= 1 and got(x, "signals", c, "caps") >= 1
+                                          for x in st.values()), 15)
     for name, state in states.items():
         s.expect(f"{name}: the first taken", got(state, "signals", c, "caps") == 1, state)
         s.expect(f"{name}: the replay refused", state.get("refused") == 1, state)
