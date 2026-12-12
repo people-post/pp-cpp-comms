@@ -199,6 +199,12 @@ public:
    */
   void SetSkipDeviceOpenForTest(bool skip);
   /**
+   * The hearing check (audio-resilience B1): each remote stream's played audio is read for a test tone
+   * (kHearingToneHz) and its level, reported per stream in HealthSnapshot (heard_*). For tests and lab nodes; a product leaves
+   * it off (it costs a little CPU per played frame). Any time; takes effect from the next played frame.
+   */
+  void SetHearingCheck(bool on);
+  /**
    * Tests: whether a route change closes the mic first and a call's end waits for its closes (else the platform
    * decides: AudioSession::SpeakerToggleNeedsDeviceReopen, Android only).
    */

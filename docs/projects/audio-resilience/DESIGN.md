@@ -133,22 +133,25 @@ The 2026-11-19 incident broke I1, I2, I3 and I4 at once.
 
 ### Cross-call state
 
-What can outlive a call today (I3's ledger). Each entry gets a "fresh?" read-out for tests.
+What can outlive a call today (I3's ledger, `media/testing/CrossCallLedger`: each entry read as the ledger's field).
 
-| State | Where |
-|-------|-------|
-| The interruption flag | `AudioSessionInterruptions.cpp` `g_interrupted` |
-| Session in use, its generation, voice in use, voice playback | `AudioSession_Ios.mm` `g_session_active`, `g_session_gen`, `g_voice_active`, `g_voice_playback` |
-| CallKit owns the session / CallKit activated it | `AudioSession_Ios.mm` `g_system_managed`, `g_system_active` |
-| The retry chain | `AudioSession_Ios.mm` `RetryChain()` |
-| The speaker choice | `AudioSession_Ios.mm` `g_speakerphone`; `AudioSession_Android.cpp`'s route state |
-| Tone holds | `AudioSessionHolds.cpp` |
-| The last route change | `AudioSessionInterruptions.cpp` `g_route_changed_ms` |
-| Who holds which device; lanes stuck | `MediaDeviceArbiter` holders, lanes |
-| The engine's audio session generation | `MediaEngine.cpp` `g_audio_session_gen` |
-| A stuck rebuild (Android) | `SdlAudioReset` `SdlAudioResetSupported` turning false |
-| Retired sessions still cleaning up | `MediaEngine` `retirements_` |
-| SDL's own idea of the iOS session (outside; observed only) | pp-cpp-sdl `SDL_coreaudio.m` `session_active` (§ [Findings](#findings)) |
+| State | Where | Ledger |
+|-------|-------|--------|
+| The interruption flag | `AudioSessionInterruptions.cpp` `g_interrupted` | `interrupted` |
+| Session in use, voice in use, voice playback | `IosAudioSession` `session_active_`, `voice_active_`, `voice_playback_`; `AndroidAudioSession` `session_active_` | `ios.*`, `android.session_active` |
+| CallKit owns the session / CallKit activated it | `IosAudioSession` `system_managed_`, `system_active_` | `ios.system_managed`, `ios.system_active` |
+| The retry chain | `IosAudioSession` `chain_` (read on its resume queue) | `ios.retry_chain` |
+| The focus lost for good (Android) | `AndroidAudioSession` `focus_` | `android.focus_lost_for_good` |
+| The speaker choice | `IosAudioSession` / `AndroidAudioSession` `speakerphone_` | `ios.speakerphone`, `android.speakerphone` |
+| Tone holds | `AudioSessionHolds.cpp` | `tone_holds` |
+| Open mic endpoints | `MicEndpoints.cpp` | `mic_endpoint_open` |
+| Who holds which device; device threads stuck | `MediaDeviceArbiter` holders, lanes | `*_holders`, `stuck` |
+| Retired sessions still cleaning up | `MediaEngine` `retirements_` | `retirements_running` |
+| The session generations | `AudioIo.cpp` `g_audio_session_gen`; `IosAudioSession` `session_gen_` | not read: counters |
+| The last route change | `AudioSessionInterruptions.cpp` `g_route_changed_ms` | not read: a time its readers judge by age |
+| The route Android last pushed | `AndroidAudioSession` `routed_` | not read: only while the session stays active, which `android.session_active` shows |
+| A stuck rebuild (Android) | `SdlAudioReset` `SdlAudioResetSupported` turning false | not read: the SDL backend's, outside the gtests |
+| SDL's own idea of the iOS session (outside; observed only) | pp-cpp-sdl `SDL_coreaudio.m` `session_active` (§ [Findings](#findings)) | not read |
 
 ## Building blocks
 
@@ -174,17 +177,22 @@ What can outlive a call today (I3's ledger). Each entry gets a "fresh?" read-out
 
 ### B2 — Cross-call state ledger
 
-- A test-only read-out of every entry in § [Cross-call state](#cross-call-state) (for example
-  `AudioSession::StateForTest()`, plus `MediaDeviceArbiter::Health`, the engine's retirements), and a lab node command
-  `audio_state`.
-- I3 check: after any hang-up, once retirements are done (bounded), the ledger equals a fresh process's.
+- `media/testing/CrossCallLedger`: a test-only read-out of every entry in § [Cross-call state](#cross-call-state)
+  (the sessions' `StateForTest()`, `MediaDeviceArbiter::Health`, the engine's retirements), from the sources a test
+  has (an arbiter, an engine, an emulated phone). The lab node command `audio_state` is B5's (ar4).
+- I3 check: after any hang-up, once retirements are done (bounded), the ledger equals a fresh process's
+  (`WaitForFreshLedger`; a difference prints as the entries that differ).
 
 ### B3 — Fault-injecting device backend
 
-- An `IMediaDeviceBackend` whose endpoints follow a script: per kind (mic, speaker, voice pair) and per operation (open,
-  read, write, close), **fail**, **hang until let go**, **give silence**, **slow by N ms**, from a step on.
-- The first instance exists in draft #9: `media_engine_redial_test.cpp` wedges the mic read during an interruption and
-  shows the redial refused the mic (I4).
+- `media/testing/FaultDeviceBackend` (`pp_media_testing`): an `IMediaDeviceBackend` whose devices work like real ones
+  — a mic that gives a quiet room's signal at its rate (never exact zeros), a speaker that drains at its rate and
+  counts what it played — until the test's `FaultScript` injects a fault: per device (mic, speaker, voice pair) and
+  operation (open, read, write, close), **fail**, **hang until removed**, **give silence**, **slow by N ms**, after a
+  number of calls let through. The script counts calls, held calls and open devices (I4's read-out); the mic's signal
+  can be set (B1's tone). With or without a voice-processing unit.
+- Draft #9's `media_engine_redial_test.cpp` (the mic read wedged during an interruption; the redial refused the mic,
+  I4) moves onto it in ar2.
 - The matrix in gtest: D6 × M3–M7 × the separate-devices and voice-pair paths, each checked against I3, I4, I5.
 
 ### B4 — Platform audio emulator
@@ -272,6 +280,42 @@ the invariants under each, and the emulator runs each.
 | A7 | Re-pushing an unchanged route kills an AAudio capture on some phones | Assumed (an earlier device report, on the Moto we test with) | it does; it does not |
 | A8 | `AudioRecord` can feed exact zeros after a speaker or mode change until reopened | Assumed (comment in `StartCaptureLoop`) | it does; it does not |
 | A9 | Capture in the background needs a microphone foreground service started while in the foreground (API 28: background apps get no mic input; 30+: while-in-use permission; 34+: the service's `microphone` type declared); without it the mic gives zeros or fails | Doc | zeros; an error; the service refused to start |
+
+## The audio I/O (AR011)
+
+`media/AudioIo`: a session's audio devices, apart from its data flow. The engine creates one per media session and
+talks to it only through this interface.
+
+**Owns:** the mic and speaker leases (the voice-processing pair or separate devices, the fallback between them, the
+pair disabled for the call after repeated starvation); the OS session's activation and its release at the end (with the
+process-wide generation that keeps a retired session from undoing a newer one); opening, reopening and rebuilding the
+devices (starvation, a reopen asked for, the devices free again, the audio rebuild); route changes (the mic closed
+first where the platform needs it); the reaction to the OS taking and returning the audio; the mic handover from the
+session before; in ar3, reconciliation (AR006). Its threads: **io** (opens, reopens, reads the mic) and **playout**
+(the device clock, writes the speaker).
+
+**Gives the call** (on the io thread) captured packets of 40 ms: the mic's PCM with how much is still queued (its first
+sample's time), or paced silence and why (no device, starved); with each, whether the OS holds the session and whether
+the voice unit captured it. The call mutes, suppresses noise (not after the voice unit), encodes and sends; with the OS
+holding the session it sends silence whatever the packet holds.
+
+**Takes from the call** (on the playout thread): the next 20 ms frames to play, mixed by the call, which applies the
+voice unit's gain when `AudioIo` says the voice unit plays them; `AudioIo` writes them. The device's queue decides how
+many frames a tick takes (at most three).
+
+**Reports:** capture available, opening or reopening, capture lost, whether the mic is open, the voice unit's
+underruns, the route change state — the parts of `MediaEngineHealth` and `IMediaView` that are about devices. Whether
+the mic is wanted, and how long it has been missing, stay with the call.
+
+**Asked by the engine:** start (the session's spec and holder), stop, join (with the slow-join watch), release;
+reopen (the interruption's end, SoftMigrate, a speaker tap's reopen); a route change to run around the devices.
+
+**Lock order:** the engine's media lock comes before `AudioIo`'s: the engine may call `AudioIo` under its media lock,
+and `AudioIo` never calls the engine while holding its own lock. A frame crosses with no `AudioIo` lock held.
+
+**Tests:** `audio_io_test` drives it alone against the fault backend (B3) and the emulated phones (B4): the matrix's
+home. The engine's data flow is tested with PCM in and out. The call rigs (`AudioCallRig`, `PhoneCallRig`) are the
+integration check: a few cases per platform, not the matrix.
 
 ## Device reconciliation (AR006)
 
@@ -384,6 +428,34 @@ Each is covered by a case of the matrix and fixed in ar3 (by reconciliation or b
 | Coming back re-checks nothing unless the interruption flag is set (iOS `DidBecomeActive`; Android `NotifyHostResumed` only re-asks a focus lost for good), and a refused or delayed focus grant (A3) never marks the call interrupted | `AudioSession_Ios.mm` app-active observer; `AudioSession_Android.cpp` `NotifyHostResumed` | B4, B5, I1 |
 | A session rewritten by someone else in the process (D8: SDL, R10) is not re-applied: the route-change observer only logs | `AudioSession_Ios.mm` route observer | B4 (R10), I1 |
 | A ringtone started during a live call opens a second SDL device, whose open and close rewrite the call's iOS session (R10): to Playback (no input) beside a voice-processing call, or PlayAndRecord + DefaultToSpeaker beside an SDL one. Whether to ring during a live call is the product's (below) | `modules/calls/audio/CallRingtone` | B4 (R10, D8), I1 |
+
+Reproduced on the emulated iPhone (`media/tests/ios_phone_test.cpp`; each case skipped, naming its gap, until ar3
+fixes it):
+
+- **G1** — a mic that failed or went silent in the background (R4) is not reopened at the return to the front: the
+  far end hears nothing. Always when "ended" arrives in the background; otherwise by timing, on both paths (the
+  separate path recovered on Linux and failed on the macOS runners). The coming-back and digital-silence findings
+  above.
+- **G2** — another app's take of a CallKit session that CallKit never activates again (R6 interrupted, R7 never):
+  the call stays silent. The `TryResume` under CallKit finding.
+- **G3** — a session rewritten by someone else is not undone: to PlayAndRecord + DefaultToSpeaker the call stays on
+  the speaker; deactivated, it stays without its mic; to Playback it comes back only when the starved mic's reopen
+  (which activates again) wins the race. The rewritten-session finding.
+
+Reproduced on the emulated Android phone, under `AudioIo` alone (`media/tests/android_phone_test.cpp`; skipped the
+same way):
+
+- **G4** — a transient focus loss with no gain after it (A1 "never comes") keeps the call on hold for good: only a
+  loss for good asks for the focus again when the user is back (the app in front, a speaker tap).
+- **G5** — a mic that gives exact zeros is never reopened: the starvation rules see data. After a route change (A4
+  "zeros"), a mode change (A8, so also A6), or in the background without the microphone service (A9), the far end
+  hears silence for the rest of the call.
+- **G6** — a mic whose reopen failed (an open refused in the background, A9 "fails") is not tried again: its lease is
+  held without a device, so the waiting path never runs, and nothing asks for a reopen at the return.
+- **G7** — a mode another app resets (A6) is not noticed: the call's mode comes back only with the next reopen.
+
+Not reproduced: the R12 speaker finding on iOS — the call's speaker choice is also in its category
+(`DefaultToSpeaker`), so the route comes back to the speaker after a headset comes and goes.
 
 ### Handed to their owners
 

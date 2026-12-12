@@ -8,4 +8,4 @@ pp_comms_add_folder_tests(
   pp_media
   pp_media_test
   EXTRA_SOURCES ${_pp_media_extra_tests}
-  LINK_LIBS "$<$<PLATFORM_ID:Darwin>:-framework Foundation>")
+  LINK_LIBS pp_media_testing "$<$<PLATFORM_ID:Darwin>:-framework Foundation>")

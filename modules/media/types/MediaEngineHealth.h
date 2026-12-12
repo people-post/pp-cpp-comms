@@ -47,6 +47,11 @@ struct MediaStreamHealth {
   uint64_t rx_frames = 0;
   int64_t last_rx_ms = 0;
   float peak_level = 0.f;
+  /** The hearing check (MediaEngine::SetHearingCheck; else 0): the test tone heard in what is played of this stream
+   *  (0: none), the played level (RMS, 0..1), and since when the tone has been what it is (util::MonotonicNowMs). */
+  int heard_tone_hz = 0;
+  float heard_level = 0.f;
+  int64_t heard_since_ms = 0;
 };
 
 /** A camera frame fetch that has run longer than this is a thread stuck in the capture stack (SDL), not a quiet camera. */

@@ -7,7 +7,7 @@ Ordering and checkboxes only. **Status:** [CURRENT_STATE.md](CURRENT_STATE.md). 
 
 ```
 ar0 (design) ── ar1 (test bed) ── ar2 (matrix in gtest) ── ar3 (reconciliation + fixes) ── ar4 (lab + random sequences) ── ar5 (device check again)
-the device check list's baseline runs alongside ar0–ar1 on our phones; the plan does not wait for it (AR008)
+no device baseline before the build (decided 2026-12-12): the rules' variants are what the code is tested against (AR008)
 ```
 
 ar1 adds no behaviour: it is what makes each later change show red, then green. ar3 is where the audio path changes;
@@ -18,29 +18,38 @@ the freeze on it from before the move lifts with this phase, each change listed 
 - [x] README / DESIGN / DECISIONS (AR001–AR006) / PHASES / CURRENT_STATE (2026-11-20, 2026-12-01)
 - [x] Reshape for this repository (2026-12-12): O1 without CallKit the baseline (AR007), our own evidence and every
   variant (AR008), the order (AR009), the scope (AR010); AR006 accepted
-- [ ] Review of the reshape
-- [ ] Device check list baseline on our Android phone (DESIGN § Device check list), results against A1–A9; an iPhone's
-  when one is at hand
+- [x] Review of the reshape (#46, merged 2026-12-12)
+- [x] Device check list baseline: dropped, not run (Hongwei, 2026-12-12); the rules keep their evidence levels
 
-**Exit:** the reshape merged; the baseline's results recorded, or noted as not run.
+**Exit:** the reshape merged. The baseline is not run (Hongwei, 2026-12-12).
 
 ## ar1 — The test bed (B3, B1, B2, B4)
 
 Behaviour-neutral. Each step lands with the existing tests and golden traces unchanged.
 
-- [ ] Fault backend (B3): per kind (mic, speaker, voice pair) × operation (open, read, write, close) × behaviour (fail,
+- [x] Fault backend (B3): per kind (mic, speaker, voice pair) × operation (open, read, write, close) × behaviour (fail,
   hang until let go, silence, slow) × from step
-- [ ] Tone backend and heard read-out (B1): a frequency per participant; per remote stream level, tone present, since,
+- [x] Tone backend and heard read-out (B1): a frequency per participant; per remote stream level, tone present, since,
   in `MediaEngineHealth`; no audio content leaves the process
-- [ ] Cross-call ledger read-out (B2): `AudioSession`, arbiter, engine retirements
-- [ ] gtest helpers: `ExpectHears(a, b, within)`, `ExpectCleanSlate()`, `ExpectNoHostageDevices(within)`
-- [ ] OS port (B4): session calls in; interruption / route / reset / app state notifications out; current route and
+- [x] Cross-call ledger read-out (B2): `AudioSession`, arbiter, engine retirements — `CrossCallLedger`; the lab
+  node's `audio_state` is B5's (ar4)
+- [x] gtest helpers: `Hears(rig, a, b, within)` / `BothHear(rig, within)`, `CleanSlate(sources)`,
+  `NoHostageDevices(devices, within)` — predicates for `EXPECT_TRUE` that fail with what they read
+  (`testing/Expectations.h`)
+- [x] OS port (B4): session calls in; interruption / route / reset / app state notifications out; current route and
   settings. iOS steps, each behaviour-neutral: activation and deactivation, then resume and the retry chain's driver,
   then the CallKit-owned path; the AVFoundation port built for iOS in CI
-- [ ] Android through the same shape: focus requests and results, losses and gains, communication device asked and in
+- [x] Android's session logic behind its port (`AndroidAudioSession`); its emulator follows
+- [x] Android through the same shape: focus requests and results, losses and gains, communication device asked and in
   effect (from API 31; the speakerphone path before it), the mode, devices added and removed, the microphone
-  foreground service (A9)
-- [ ] Emulator with R1–R12 and A1–A9, each citing its evidence and with a switch per variant (AR002)
+  foreground service (A9) — `EmulatedAndroidPhone` (the host and AudioManager behind `MediaHost`'s ports)
+- [x] `AudioIo` (AR011): the session's audio devices out of `MediaEngine`, behaviour-neutral (every existing test and
+  golden trace unchanged); `audio_io_test` drives it alone on the fault backend and the emulated phones (the device
+  cases of `ios_phone_test` follow it there as the matrix grows; the call rigs keep a few)
+- [x] Emulator with R1–R12 and A1–A9, each citing its evidence and with a switch per variant (AR002): iOS
+  (`EmulatedIosPhone`, with `PhoneCallRig`: one phone and an Opus far end; heard on the phone = what its speaker
+  played) apart from R5 (suspension: the lab's); Android (`EmulatedAndroidPhone`, `android_phone_test` on `AudioIo`
+  alone) apart from A5 (the host's own code)
 
 **Exit:** the iOS and Android session logic runs in Linux CI against the emulator; nothing changed on device.
 

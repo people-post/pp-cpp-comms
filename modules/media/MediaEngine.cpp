@@ -1,4 +1,6 @@
 #include "media/MediaEngine.h"
+#include "media/AudioIo.h"
+#include "media/MediaThreadStage.h"
 #include "media/AutoreleasePool.h"
 #include "media/MediaThreadName.h"
 #include "common/ThreadExecutor.h"
@@ -17,6 +19,7 @@
 #include "core/base/Metrics.h"
 #include "media/types/IVideoCodec.h"
 #include "media/MicPermission.h"
+#include "media/HearingMeter.h"
 #include "media/MediaDeviceArbiter.h"
 #include "media/NoiseSuppressor.h"
 #include "media/PlatformLog.h"
@@ -49,12 +52,11 @@
 namespace pp::media {
 namespace {
 
-constexpr int kSampleRate = 48000;
-constexpr int kChannels = 1;
-constexpr int kFrameMs = 20;
-constexpr int kFrameSamples = kSampleRate * kFrameMs / 1000;
-/** Bytes of one 20 ms mono s16 frame on the speaker. */
-constexpr int kFrameBytes = kFrameSamples * static_cast<int>(sizeof(int16_t));
+using audio_io::kChannels;
+using audio_io::kFrameBytes;
+using audio_io::kFrameMs;
+using audio_io::kFrameSamples;
+using audio_io::kSampleRate;
 
 /**
  * A random, nonzero media sender instance (the media frame nonce's, A029 H2): unique, not secret. pp-cpp-mesh's
@@ -69,13 +71,8 @@ uint64_t NewSenderInstance() {
   return v;
 }
 
-/**
- * One sent Opus packet holds 40 ms (two 20 ms device frames): half the packets of 20 ms, and with them half the
- * per-packet headers — 41 kbit/s less on the wire per stream to the hop, for 20 ms more delay (A029). Playout
- * still runs in 20 ms slots and takes any packet length a peer sends (its Opus TOC says).
- */
-constexpr int kPacketMs = 40;
-constexpr int kPacketSamples = kSampleRate * kPacketMs / 1000;
+using audio_io::kPacketMs;
+using audio_io::kPacketSamples;
 /**
  * V067: a call's liveness is an audio frame every packet length from start to stop, silence included. When the capture
  * thread has sent nothing for this long (held by device work: an open behind the OS mic prompt, a reopen, an audio
@@ -85,14 +82,9 @@ constexpr int kPacketSamples = kSampleRate * kPacketMs / 1000;
 constexpr int64_t kSilenceKeeperAfterMs = 1000;
 /** The longest Opus packet (120 ms): room for one decoded packet. */
 constexpr int kMaxPacketSamples = kSampleRate * 120 / 1000;
-/** Keep ~60 ms queued in the device (spec §1); above ~120 ms skip a slot to shed latency. */
-constexpr int kPlayoutTargetQueuedBytes = 3 * kFrameBytes;
 /** +6 dB on the voice-processing (VPIO) path: the OS attenuates call output there by design and
  *  the Mac speaker was noticeably quieter than other apps. Soft-kneed, so peaks don't clip. */
 constexpr float kVoicePlayoutGain = 2.0f;
-constexpr int kPlayoutHighWaterBytes = 6 * kFrameBytes;
-/** Never produce more than this many slots per 20 ms wake-up (startup / after a stall). */
-constexpr int kPlayoutMaxSlotsPerTick = 3;
 // Calls' video sends at 15 fps (with VideoLevelProfile's 250 kbit/s at level 1): with audio and overhead it
 // fits a phone's thin uplink, about 600 kbit/s, with room to spare (lab video_*_narrow, 2026-11-03).
 constexpr int kVideoFps = 15;
@@ -107,19 +99,6 @@ constexpr int kCameraFps = kVideoFps;
 constexpr auto kEncodeInterval = std::chrono::milliseconds(1000 / kVideoFps - 8);
 /** How often a session waiting for a busy or stuck device asks the arbiter again (L016). */
 constexpr auto kDeviceRetryPoll = std::chrono::milliseconds(100);
-/** A new session's first mic open waits this long for the previous session to let the mic go. */
-constexpr auto kMicHandoverWait = std::chrono::milliseconds(1500);
-/** An audio rebuild waits at most this long for SDL's main thread to run it (it is then not run). */
-constexpr auto kAudioResetBudget = std::chrono::milliseconds(1500);
-/**
- * After a rebuild that did not run (main thread late, a device held), the next try waits this long — not every
- * starve window (2 s) while the main thread is held up.
- */
-constexpr int64_t kAudioResetRetryAfterMissMs = 10000;
-/** Rebuilds that did not run (main thread late, a device held) per call: then the mic counts as lost. */
-constexpr int kMaxAudioResetMisses = 2;
-/** A call's end waits at most this long for its audio closes before the OS route goes back (Android). */
-constexpr auto kEndDrainBudget = std::chrono::milliseconds(1000);
 /** CameraFailure details (the log's words; the screen words the failure from its kind). */
 constexpr const char* kCameraBusyMessage = "Camera is busy — video turns on when it's free";
 constexpr const char* kCameraStuckMessage = "Camera isn't responding — restart the app to use it";
@@ -146,147 +125,8 @@ int64_t MsSince(std::chrono::steady_clock::time_point since) {
   return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - since).count();
 }
 
-/** `device.audio_reset` result word. */
-ShareWord AudioResetWord(AudioResetResult result) {
-  switch (result) {
-    case AudioResetResult::Ok:
-      return "ok";
-    case AudioResetResult::Busy:
-      return "busy";
-    case AudioResetResult::Timeout:
-      return "timeout";
-    case AudioResetResult::Stuck:
-      return "stuck";
-    case AudioResetResult::Failed:
-      return "failed";
-    case AudioResetResult::Unsupported:
-      return "unsupported";
-  }
-  return "failed";
-}
-
 int64_t SteadyNowMs() {
-  return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
-      .count();
-}
-
-/** A join still waiting after this logs which stage the thread is in, then keeps waiting. */
-constexpr auto kJoinStageWarnAfter = std::chrono::milliseconds(2000);
-
-/** Where a media thread is (Stop hung joining one; which session was it in?). */
-enum class MediaThreadStage : uint8_t {
-  Idle,
-  OpenDevices, // capture: audio leases open / reopen
-  WaitCamera,  // video: no camera wanted / open yet
-  OpenCamera,
-  ConfigureEncoder,
-  ResetEncoder,
-  CloseCamera,
-  SetBitrate,
-  WaitFrame,
-  Convert, // video: orient / crop / preview
-  ReadMic,
-  Encode,
-  LockMedia, // waiting for the media mutex
-  Mix,       // playout: decode + mix + speaker write, under the media mutex
-  Send,
-  Sleep,
-  Exiting,
-};
-
-const char* MediaThreadStageName(MediaThreadStage stage) {
-  switch (stage) {
-    case MediaThreadStage::Idle:
-      return "idle";
-    case MediaThreadStage::OpenDevices:
-      return "open_devices";
-    case MediaThreadStage::WaitCamera:
-      return "wait_camera";
-    case MediaThreadStage::OpenCamera:
-      return "open_camera";
-    case MediaThreadStage::ConfigureEncoder:
-      return "configure_encoder";
-    case MediaThreadStage::ResetEncoder:
-      return "reset_encoder";
-    case MediaThreadStage::CloseCamera:
-      return "close_camera";
-    case MediaThreadStage::SetBitrate:
-      return "set_bitrate";
-    case MediaThreadStage::WaitFrame:
-      return "wait_frame";
-    case MediaThreadStage::Convert:
-      return "convert";
-    case MediaThreadStage::ReadMic:
-      return "read_mic";
-    case MediaThreadStage::Encode:
-      return "encode";
-    case MediaThreadStage::LockMedia:
-      return "lock_media";
-    case MediaThreadStage::Mix:
-      return "mix";
-    case MediaThreadStage::Send:
-      return "send";
-    case MediaThreadStage::Sleep:
-      return "sleep";
-    case MediaThreadStage::Exiting:
-      return "exiting";
-  }
-  return "unknown";
-}
-
-/** One media thread's current stage and since when (steady ms); relaxed stores from that thread. */
-struct MediaThreadStageTracker {
-  std::atomic<uint8_t> stage{static_cast<uint8_t>(MediaThreadStage::Idle)};
-  std::atomic<int64_t> since_ms{0};
-
-  void Set(MediaThreadStage next) {
-    if (stage.load(std::memory_order_relaxed) == static_cast<uint8_t>(next)) {
-      return;
-    }
-    stage.store(static_cast<uint8_t>(next), std::memory_order_relaxed);
-    since_ms.store(SteadyNowMs(), std::memory_order_relaxed);
-  }
-  const char* Name() const {
-    return MediaThreadStageName(static_cast<MediaThreadStage>(stage.load(std::memory_order_relaxed)));
-  }
-  int64_t MsInStage() const { return SteadyNowMs() - since_ms.load(std::memory_order_relaxed); }
-  bool In(MediaThreadStage s) const { return stage.load(std::memory_order_relaxed) == static_cast<uint8_t>(s); }
-};
-
-/**
- * Joins `thread`. If it is still running after kJoinStageWarnAfter, logs the stage it is in
- * ("<context> join_<name> slow stage=… since_ms=…") and keeps waiting — never detaches: the media
- * threads use Impl, which the caller may free next.
- */
-void JoinThreadWatched(std::thread& thread, const char* context, const char* name,
-                       const MediaThreadStageTracker& stage) {
-  if (!thread.joinable()) {
-    return;
-  }
-  struct Done {
-    std::mutex mu;
-    std::condition_variable cv;
-    bool done = false;
-  };
-  auto done = std::make_shared<Done>();
-  std::thread waiter([joining = std::move(thread), done]() mutable {
-    joining.join();
-    {
-      std::lock_guard lock(done->mu);
-      done->done = true;
-    }
-    done->cv.notify_all();
-  });
-  bool finished = false;
-  {
-    std::unique_lock lock(done->mu);
-    finished = done->cv.wait_for(lock, kJoinStageWarnAfter, [&] { return done->done; });
-  }
-  if (!finished) {
-    EngineLog().warning << context << " join_" << name << " slow stage=" << stage.Name()
-                        << " since_ms=" << stage.MsInStage();
-  }
-  waiter.join();
+  return MediaSteadyNowMs();
 }
 
 } // namespace
@@ -316,6 +156,8 @@ struct MediaEngine::Shared {
   std::atomic<bool> skip_device_open_for_test{false};
   /** Tests: -1 the platform decides whether a route change closes the mic first; 0 / 1 forced. */
   std::atomic<int> capture_closes_before_route_for_test{-1};
+  /** SetHearingCheck: each remote stream's played audio goes through a HearingMeter (tests and lab nodes only). */
+  std::atomic<bool> hearing_check{false};
   /** Under `mu`; a session takes a copy when it starts. Test-only: sees each outgoing audio frame before encode. */
   std::function<void(const int16_t*, size_t)> encode_input_for_test;
   /** Under `mu`; a session takes a copy when it starts. */
@@ -336,24 +178,12 @@ struct MediaEngine::Retirements {
   size_t running = 0;
 };
 
-namespace {
-
-/**
- * The OS audio session is process-wide. A retiring session deactivates it after its threads are
- * gone; a session that started meanwhile activated it again, and that stale deactivation must not
- * undo it. So activation bumps the generation and a retiring session deactivates only if it is still
- * the one it saw when it retired.
- */
-std::mutex g_audio_session_mu;
-uint64_t g_audio_session_gen = 0;
-
-} // namespace
-
-struct MediaEngine::Impl {
+struct MediaEngine::Impl final : AudioIoClient {
   explicit Impl(std::shared_ptr<Shared> settings)
       : shared(std::move(settings)),
         last_uplink_bps(shared->last_uplink_bps),
         skip_device_open_for_test(shared->skip_device_open_for_test),
+        hearing_check(shared->hearing_check),
         adaptation_target_video_bps(shared->adaptation_target_video_bps),
         video_level(shared->video_level),
         video_level_profile(shared->video_level_profile),
@@ -366,7 +196,13 @@ struct MediaEngine::Impl {
     make_video_codec = [make = shared->make_video_codec, budgets = limits.codecs](VideoCodecRole role) {
       return MakeGuardedVideoCodec(make, role, budgets);
     };
+    audio_io = std::make_unique<AudioIo>(
+        AudioIo::Options{devices, &shared->skip_device_open_for_test, &shared->capture_closes_before_route_for_test},
+        *this);
   }
+  ~Impl() override = default;
+  Impl(const Impl&) = delete;
+  Impl& operator=(const Impl&) = delete;
 
   std::shared_ptr<Shared> shared;
   /** Stopped (or replaced by a newer session): it only cleans up now, and reports nothing. */
@@ -391,6 +227,7 @@ struct MediaEngine::Impl {
 
   bool packet_mode = false;
   std::atomic<bool>& skip_device_open_for_test;
+  std::atomic<bool>& hearing_check;
   std::function<void(const int16_t*, size_t)> encode_input_for_test;
   /** Shared so SoftMigrate can replace the callback while capture/video still invoke the old one. */
   std::shared_ptr<PacketSendFn> packet_send;
@@ -468,7 +305,6 @@ struct MediaEngine::Impl {
   /** Samples played from concealment or FEC (MediaEngineHealth::concealed_ms). */
   std::atomic<uint64_t> concealed_samples_total{0};
 
-  bool capture_available = false;
 #ifdef PP_CALL_DENOISE
   NoiseSuppressor denoise;
   int64_t last_denoise_log_ms = 0;
@@ -477,17 +313,6 @@ struct MediaEngine::Impl {
   OpusEncoder* encoder = nullptr;
   /** Where this session's devices come from (the engine's, when it started). */
   MediaDeviceArbiter* devices = nullptr;
-  /**
-   * Held while the session runs. Acquired / reopened by the capture thread (the only writer while it
-   * runs, under `mutex`); the playout thread writes the speaker under `mutex`.
-   */
-  std::unique_ptr<AudioDeviceLease> mic_lease;
-  std::unique_ptr<AudioDeviceLease> speaker_lease;
-  /** Set for the rest of this session once voice-processing capture has starved 3 times in a row (I3):
-   *  the next opens skip the voice duplex until the next StartCaptureLoop(). */
-  std::atomic<bool> vpio_disabled_for_session{false};
-  /** Voice-processing playout underruns of pairs already released this session; under `mutex`. */
-  uint64_t vpio_underruns_closed = 0;
 
   struct RemoteAudioTrack {
     OpusDecoder* decoder = nullptr;
@@ -499,6 +324,8 @@ struct MediaEngine::Impl {
     uint64_t rx_frames = 0;
     int64_t last_rx_ms = 0;
     float peak_level = 0.f;
+    /** What is played of it, when the hearing check is on (SetHearingCheck). */
+    HearingMeter hearing;
     ~RemoteAudioTrack() {
       if (decoder) {
         opus_decoder_destroy(decoder);
@@ -577,20 +404,14 @@ struct MediaEngine::Impl {
   std::mutex camera_failure_mu;
   std::optional<CameraFailure> camera_failure;
 
-  std::thread capture_thread;
   std::thread video_thread;
-  std::thread playout_thread;
   /** Sends silence while the capture thread cannot (kSilenceKeeperAfterMs); capturing sessions only. */
   std::thread keeper_thread;
   std::atomic<bool> keeper_running{false};
   /** Halves of the running session; written under `mutex` in Start, read by the device thread. */
   SessionSpec spec = SessionSpec::Duplex();
-  std::atomic<bool> capture_running{false};
   std::atomic<bool> video_running{false};
-  std::atomic<bool> playout_running{false};
   /** Where each media thread is, for a join that does not return. */
-  MediaThreadStageTracker capture_stage;
-  MediaThreadStageTracker playout_stage;
   MediaThreadStageTracker video_stage;
   MediaThreadStageTracker keeper_stage;
   /**
@@ -598,44 +419,8 @@ struct MediaEngine::Impl {
    * tell "stuck in NextFrame" from "no frame, slept 5 ms, asked again": it keeps the first time for a repeated stage.
    */
   std::atomic<int64_t> video_fetch_since_ms{0};
-  /** Capture worker closes+reopens SDL devices (speaker route / SoftMigrate). */
-  std::atomic<bool> audio_reopen_requested{false};
-  /**
-   * The latest route change asked for (RequestAudioRouteChange), not yet run; under `route_mu`. Only the capture
-   * thread runs it; the stop path (ReleaseAudioLocked) and the next StartCaptureLoop drop it.
-   */
-  std::mutex route_mu;
-  std::function<void()> pending_route;
-  std::atomic<int> route_state{static_cast<int>(IMediaView::AudioRouteChange::None)};
-  /** Capture is gone even after a reopen and an audio rebuild (MediaEngineHealth::capture_lost). */
-  std::atomic<bool> capture_lost{false};
   /** How long a wanted microphone has had no open device; read-only, fed by HealthSnapshot (MicMissingClock). */
   MicMissingClock mic_missing_clock;
-  /** The capture thread is reopening / rebuilding the audio devices (IMediaView::AudioDevicesReopening). */
-  std::atomic<bool> audio_reopening{false};
-  /** Capture thread: audio_reopening for a scope. */
-  struct ReopeningScope {
-    explicit ReopeningScope(std::atomic<bool>& flag) : flag_(flag) { flag_.store(true, std::memory_order_release); }
-    ~ReopeningScope() { flag_.store(false, std::memory_order_release); }
-    ReopeningScope(const ReopeningScope&) = delete;
-    ReopeningScope& operator=(const ReopeningScope&) = delete;
-
-  private:
-    std::atomic<bool>& flag_;
-  };
-  /**
-   * Set with audio_reopen_requested when the OS gave the session back (interruption end): that reopen tries the
-   * voice-processing pair again even when separate leases are held — a reopen that ran during the interruption fell
-   * back to them, and nothing else ever went back.
-   */
-  std::atomic<bool> audio_reopen_retry_voice{false};
-  /** This session had a voice-processing pair (capture thread only): only then is it worth trying again. */
-  bool voice_duplex_opened = false;
-  /**
-   * A device the spec wants was refused (held by another holder, or the audio devices are not
-   * responding): the capture thread takes the leases again when the arbiter can grant them (L016).
-   */
-  std::atomic<bool> audio_waiting{false};
   std::atomic<float> local_input_level{0.f};
   std::atomic<float> remote_output_level{0.f};
   std::atomic<int64_t> remote_level_ms{0};
@@ -844,32 +629,10 @@ struct MediaEngine::Impl {
 
   void ClearAudioTracksLocked() { audio_tracks.clear(); }
 
-  /** Release device leases only — keep Opus, tracks, and VoIP session active. Closes run on the
-   *  arbiter's device thread; this never blocks on the OS. */
-  void CloseAudioDevicesLocked() {
-    vpio_underruns_closed += VoiceUnderruns(speaker_lease.get());
-    mic_lease.reset();
-    speaker_lease.reset();
-    capture_available = false;
-  }
-
-  /** Playout underruns of the voice-processing unit behind `lease` (0 when none). */
-  static uint64_t VoiceUnderruns(AudioDeviceLease* lease) {
-    uint64_t underruns = 0;
-    if (lease) {
-      (void)lease->WithVoiceProcessing([&](IVoiceProcessing& vp) { underruns = vp.PlayoutUnderruns(); });
-    }
-    return underruns;
-  }
-
   /** The audio half: device leases, the Opus encoder, remote tracks, counters. Not the OS session. */
   void ReleaseAudioLocked() {
-    capture_running = false;
-    playout_running = false;
-    audio_reopen_requested.store(false, std::memory_order_relaxed);
-    DropPendingRoute(); // a route change not yet run never runs after the session (nor after Deactivate)
+    audio_io->Release(); // the devices; a route change not yet run never runs after the session
     RequestCameraOffLocked();
-    CloseAudioDevicesLocked();
     if (encoder) {
       opus_encoder_destroy(encoder);
       encoder = nullptr;
@@ -887,91 +650,13 @@ struct MediaEngine::Impl {
     plc_frames_total.store(0, std::memory_order_relaxed);
     fec_frames_total.store(0, std::memory_order_relaxed);
     concealed_samples_total.store(0, std::memory_order_relaxed);
-    vpio_underruns_closed = 0;
     last_rx_audio_ms.store(0, std::memory_order_relaxed);
     last_tx_audio_ms.store(0, std::memory_order_relaxed);
-  }
-
-  /**
-   * Retire thread: on Android the OS route goes back (Deactivate) only after this session's mic is closed — else the
-   * OS disconnects the still-open recording stream and SDL never gives the mic back (the next call is silent). At
-   * most kEndDrainBudget: then the route goes back anyway and the next call's rebuild recovers the mic.
-   */
-  void DrainAudioBeforeRouteReset() {
-    if (!devices || !CaptureClosesBeforeRouteChange()) {
-      return;
-    }
-    const auto from = std::chrono::steady_clock::now();
-    if (!DeviceArbiter().DrainAudio(kEndDrainBudget)) {
-      const int64_t ms = MsSince(from);
-      EngineLog().warning << "media stop: audio closes still running after " << ms
-                          << "ms — the route goes back anyway; the next call may need an audio rebuild";
-      MetricsLine("device.audio_drain").Add("result", "timeout").Add("ms", ms).Emit();
-    }
-  }
-
-  /** A route change waiting for the capture thread is dropped (stop path, a new capture loop). */
-  void DropPendingRoute() {
-    std::lock_guard lock(route_mu);
-    if (pending_route) {
-      // A speaker tap the capture thread had not run yet: it never reaches the OS (the screen falls back to the route).
-      EngineLog().info << "audio route change dropped before it ran";
-    }
-    pending_route = nullptr;
-    route_state.store(static_cast<int>(IMediaView::AudioRouteChange::None), std::memory_order_release);
-  }
-
-  /**
-   * The mic closes before an OS route change and a call's end waits for its audio closes before the route goes back:
-   * Android only (the OS disconnects an open recording stream on a route change, and SDL then never gives it back).
-   */
-  bool CaptureClosesBeforeRouteChange() const {
-    const int forced = shared->capture_closes_before_route_for_test.load(std::memory_order_relaxed);
-    return forced >= 0 ? forced != 0 : AudioSession::SpeakerToggleNeedsDeviceReopen();
-  }
-
-  /** OS audio session ownership (g_audio_session_gen): never under `mutex`. */
-  static void ActivateAudioSession() {
-    std::lock_guard lock(g_audio_session_mu);
-    ++g_audio_session_gen;
-    AudioSession::ActivateForVoip();
-    // What the call wants and what the route is after it (the route push itself is ActivateForVoip's decision).
-    if (const std::string route = AudioSession::RouteStateForLog(); !route.empty()) {
-      EngineLog().info << "audio session active gen=" << g_audio_session_gen << " " << route;
-    }
-  }
-  static uint64_t SessionGeneration() {
-    std::lock_guard lock(g_audio_session_mu);
-    return g_audio_session_gen;
-  }
-  /** A retired session: deactivate the OS session unless a session activated it since `seen_gen`. */
-  static void ReleaseAudioSessionIfUnchanged(const uint64_t seen_gen) {
-    std::lock_guard lock(g_audio_session_mu);
-    if (g_audio_session_gen == seen_gen) {
-      ReleaseAudioSession();
-    }
-  }
-
-  /** Touches the OS audio session only, not Impl. */
-  static void ReleaseAudioSession() {
-    AudioSession::Deactivate();
-    AudioSession::ClearCaptureAudioHints();
-  }
-
-  /** `context` names the caller in the slow-join warning ("media stop", "media restart"). */
-  void JoinCaptureThread(const char* context) {
-    capture_running = false;
-    JoinThreadWatched(capture_thread, context, "capture", capture_stage);
   }
 
   void JoinKeeperThread(const char* context) {
     keeper_running = false;
     JoinThreadWatched(keeper_thread, context, "keeper", keeper_stage);
-  }
-
-  void JoinPlayoutThread(const char* context) {
-    playout_running = false;
-    JoinThreadWatched(playout_thread, context, "playout", playout_stage);
   }
 
   /**
@@ -992,6 +677,9 @@ struct MediaEngine::Impl {
     std::vector<int16_t> pcm(track.decoded.begin(), track.decoded.begin() + static_cast<std::ptrdiff_t>(n));
     track.decoded.erase(track.decoded.begin(), track.decoded.begin() + static_cast<std::ptrdiff_t>(n));
     SmoothLevel(track.peak_level, FramePeakLevel(pcm.data(), static_cast<int>(n)));
+    if (hearing_check.load(std::memory_order_relaxed)) {
+      track.hearing.Feed(pcm.data(), n, util::MonotonicNowMs());
+    }
     MixPcmSat(mix, pcm);
     any = true;
   }
@@ -1068,109 +756,58 @@ struct MediaEngine::Impl {
   }
 
   /**
-   * Playout slots this tick, clocked from the speaker's queue: keep ~60 ms queued — a voice-processing unit pulls
-   * device-sized chunks, so one chunk plus a frame there — and shed a slot above the high-water mark. Under `mutex`.
+   * The playout thread's mix (AudioIoClient): up to `slots` 20 ms frames into `frames`, each from every track's
+   * samples or its next packet (PopAndDecodeTrackLocked); the voice unit's output gets its gain. Nothing to play
+   * without tracks.
    */
-  int PlayoutSlotsLocked(AudioDeviceLease& out) {
-    size_t render_chunk = 0;
-    const bool voice = out.WithVoiceProcessing([&](IVoiceProcessing& vp) { render_chunk = vp.RenderChunkBytes(); });
-    const int queued = out.Queued();
-    const int target = voice ? std::max(kPlayoutTargetQueuedBytes, static_cast<int>(render_chunk) + kFrameBytes)
-                             : kPlayoutTargetQueuedBytes;
-    const int high_water = target + (kPlayoutHighWaterBytes - kPlayoutTargetQueuedBytes);
-    if (queued < 0) {
-      return 1; // errored device: keep one frame per tick so buffers keep draining
-    }
-    if (queued > high_water) {
-      return 0; // device is ahead: let it drain this tick
-    }
-    const int deficit = target - queued;
-    return deficit <= 0 ? 0 : std::min(kPlayoutMaxSlotsPerTick, (deficit + kFrameBytes - 1) / kFrameBytes);
-  }
-
-  void StartPlayoutLoop() {
-    playout_running = true;
-    playout_stage.Set(MediaThreadStage::Idle);
-    playout_thread = std::thread([this]() {
-      SetMediaThreadName("pp.playout");
-      std::vector<int16_t> mix(static_cast<size_t>(kFrameSamples), 0);
-      // Diagnostics: longest gap between playout wake-ups, logged with voice-processing stats.
-      auto last_tick = std::chrono::steady_clock::now();
-      auto last_diag = last_tick;
-      int64_t tick_gap_max_ms = 0;
-      while (playout_running.load(std::memory_order_relaxed)) {
-        const auto t0 = std::chrono::steady_clock::now();
-        tick_gap_max_ms = std::max<int64_t>(
-            tick_gap_max_ms, std::chrono::duration_cast<std::chrono::milliseconds>(t0 - last_tick).count());
-        last_tick = t0;
-        double pressure = 0.0;
-        {
-          playout_stage.Set(MediaThreadStage::LockMedia);
-          std::lock_guard lock(mutex);
-          playout_stage.Set(MediaThreadStage::Mix);
-          AudioDeviceLease* out = speaker_lease && speaker_lease->HasDevice() ? speaker_lease.get() : nullptr;
-          if (t0 - last_diag >= std::chrono::seconds(2)) {
-            last_diag = t0;
-            if (out) {
-              const int queued = out->Queued();
-              (void)out->WithVoiceProcessing([&](IVoiceProcessing& vp) {
-                PlatformLog("MediaEngine: vpio_diag tick_gap_max_ms=%lld queued_bytes=%d %s",
-                            static_cast<long long>(tick_gap_max_ms), queued, vp.TakeDiag().c_str());
-              });
-            }
-            tick_gap_max_ms = 0;
+  int MixPlayout(int slots, const bool has_output, const bool voice_out, int16_t* frames) override {
+    MediaThreadStageTracker& stage = audio_io->PlayoutStage();
+    double pressure = 0.0;
+    {
+      stage.Set(MediaThreadStage::LockMedia);
+      std::lock_guard lock(mutex);
+      stage.Set(MediaThreadStage::Mix);
+      if (audio_tracks.empty()) {
+        slots = 0; // nothing to pop or put; don't inflate playout_ticks (Pressure window)
+      }
+      for (int s = 0; s < slots; ++s) {
+        std::fill(playout_mix.begin(), playout_mix.end(), int16_t{0});
+        bool any = false;
+        const uint64_t ticks = playout_ticks.fetch_add(1, std::memory_order_relaxed) + 1;
+        for (auto& [id, track] : audio_tracks) {
+          (void)id;
+          if (!track) {
+            continue;
           }
-          int slots = out ? PlayoutSlotsLocked(*out) : 1;
-          const bool voice_out = out && out->WithVoiceProcessing([](IVoiceProcessing&) {});
-          if (audio_tracks.empty()) {
-            slots = 0; // nothing to pop or put; don't inflate playout_ticks (Pressure window)
-          }
-          for (int s = 0; s < slots; ++s) {
-            std::fill(mix.begin(), mix.end(), int16_t{0});
-            bool any = false;
-            const uint64_t ticks = playout_ticks.fetch_add(1, std::memory_order_relaxed) + 1;
-            for (auto& [id, track] : audio_tracks) {
-              (void)id;
-              if (!track) {
-                continue;
-              }
-              PopAndDecodeTrackLocked(*track, mix, any);
-              pressure = std::max(pressure, track->jitter.Pressure(std::max<uint64_t>(ticks, 1)));
-            }
-            if (out && any) {
-              if (voice_out) {
-                ApplySoftGain(mix, kVoicePlayoutGain);
-              }
-              SmoothLevel(remote_output_level, FramePeakLevel(mix.data(), kFrameSamples));
-              remote_level_ms.store(util::MonotonicNowMs(), std::memory_order_relaxed);
-              (void)out->Write(mix.data(), kFrameBytes);
-            } else if (out) {
-              // Silent frame keeps the device clock fed while all streams are priming.
-              (void)out->Write(mix.data(), kFrameBytes);
-            }
-          }
-          if (slots == 0) {
-            // Still report pressure from buffer fill when we skipped (no pops this tick).
-            for (auto& [id, track] : audio_tracks) {
-              (void)id;
-              if (track) {
-                pressure = std::max(pressure, track->jitter.Pressure(std::max<uint64_t>(playout_ticks.load(), 1)));
-              }
-            }
-          }
+          PopAndDecodeTrackLocked(*track, playout_mix, any);
+          pressure = std::max(pressure, track->jitter.Pressure(std::max<uint64_t>(ticks, 1)));
         }
-        const double drop_p = std::min(1.0, static_cast<double>(outbound_drops.load(std::memory_order_relaxed)) / 50.0);
-        path_pressure.store(std::clamp(std::max(pressure, drop_p * 0.5), 0.0, 1.0), std::memory_order_relaxed);
-        const auto elapsed = std::chrono::steady_clock::now() - t0;
-        const auto period = std::chrono::milliseconds(kFrameMs);
-        playout_stage.Set(MediaThreadStage::Sleep);
-        if (elapsed < period) {
-          std::this_thread::sleep_for(period - elapsed);
+        if (has_output && any) {
+          if (voice_out) {
+            ApplySoftGain(playout_mix, kVoicePlayoutGain);
+          }
+          SmoothLevel(remote_output_level, FramePeakLevel(playout_mix.data(), kFrameSamples));
+          remote_level_ms.store(util::MonotonicNowMs(), std::memory_order_relaxed);
+        }
+        // A silent frame too: it keeps the device clock fed while all streams are priming.
+        std::copy(playout_mix.begin(), playout_mix.end(), frames + static_cast<std::ptrdiff_t>(s) * kFrameSamples);
+      }
+      if (slots == 0) {
+        // Still report pressure from buffer fill when we skipped (no pops this tick).
+        for (auto& [id, track] : audio_tracks) {
+          (void)id;
+          if (track) {
+            pressure = std::max(pressure, track->jitter.Pressure(std::max<uint64_t>(playout_ticks.load(), 1)));
+          }
         }
       }
-      playout_stage.Set(MediaThreadStage::Exiting);
-    });
+    }
+    const double drop_p = std::min(1.0, static_cast<double>(outbound_drops.load(std::memory_order_relaxed)) / 50.0);
+    path_pressure.store(std::clamp(std::max(pressure, drop_p * 0.5), 0.0, 1.0), std::memory_order_relaxed);
+    return slots;
   }
+  /** The playout thread's mix of one 20 ms frame. */
+  std::vector<int16_t> playout_mix = std::vector<int16_t>(static_cast<size_t>(kFrameSamples), 0);
 
   Roe<void> EnsureOpusCodecs() {
     if (encoder) {
@@ -1215,607 +852,122 @@ struct MediaEngine::Impl {
 
   MediaDeviceArbiter& DeviceArbiter() { return *devices; }
 
-  /** Capture thread only. Null when refused by policy (logged) — the session runs without it. */
-  std::unique_ptr<AudioDeviceLease> AcquireLease(MediaDeviceKind kind, const std::string& holder) {
-    AudioLeaseRequest request;
-    request.kind = kind;
-    request.holder = holder;
-    request.format = AudioDeviceFormat{kSampleRate, kChannels};
-    request.still_wanted = [this]() { return capture_running.load(std::memory_order_acquire); };
-    auto lease = DeviceArbiter().AcquireAudio(request);
-    if (!lease) {
-      PlatformLog("MediaEngine: %s refused: %s", MediaDeviceKindName(kind), lease.error().message.c_str());
-      return nullptr;
+  // AudioIoClient: the io thread's capture, encoded and sent here.
+
+  /** The level of the remote audio falls once nothing has played for 40 ms. */
+  void DecayRemoteLevel() {
+    if (util::MonotonicNowMs() - remote_level_ms.load(std::memory_order_relaxed) > 40) {
+      SmoothLevel(remote_output_level, 0.f);
     }
-    return std::move(*lease);
   }
 
-  /**
-   * Capture thread only: take the leases the session spec asks for (first open), or reopen held
-   * ones and retry missing ones (`reopen` — speaker route change, starved capture, SoftMigrate).
-   * Device open / close itself runs on the arbiter's device thread and may block on the OS mic
-   * permission prompt — never on UI, relay IO or the mesh host thread.
-   */
-  Roe<void> EnsureAudioLeases(bool reopen, bool retry_voice = false) {
-    SessionSpec want_spec;
-    std::string holder;
-    std::unique_ptr<AudioDeviceLease> mic;
-    std::unique_ptr<AudioDeviceLease> speaker;
+  bool OnCaptured(const CapturedAudio& audio) override {
+    MediaThreadStageTracker& stage = audio_io->IoStage();
+    std::shared_ptr<PacketSendFn> send_fn;
+    OpusEncoder* enc = nullptr;
+    bool can_send = false;
     {
+      stage.Set(MediaThreadStage::LockMedia);
       std::lock_guard lock(mutex);
-      want_spec = spec;
-      holder = session_id;
-      // A voice-processing pair is one unit: re-acquired whole on reopen (never Reopen'd per half).
-      if (reopen && ((mic_lease && mic_lease->IsVoiceDuplex()) || (speaker_lease && speaker_lease->IsVoiceDuplex()))) {
-        CloseAudioDevicesLocked();
-      } else if (reopen && retry_voice && voice_duplex_opened && (mic_lease || speaker_lease) &&
-                 !vpio_disabled_for_session.load(std::memory_order_acquire)) {
-        // Fell back to separate devices while voice processing was meant to run: let them go so the pair is tried.
-        EngineLog().info << "audio reopen: trying voice processing again";
-        CloseAudioDevicesLocked();
+      enc = encoder;
+      can_send = spec.capture && packet_mode && static_cast<bool>(packet_send) && enc;
+      if (can_send) {
+        send_fn = packet_send;
       }
-      mic = std::move(mic_lease);
-      speaker = std::move(speaker_lease);
-      capture_available = false;
     }
-    const bool voip = want_spec.capture && !skip_device_open_for_test.load(std::memory_order_relaxed);
-    if (voip) {
-      // VoIP audio session only when the mic is ours (a playback-only viewer is not a call).
-      // Re-asserted on reopen too: Android route changes can drop MODE_IN_COMMUNICATION.
-      // A caller ringback that activated the session may still release it: let it finish first.
-      AudioSession::WaitUntilToneHoldsReleased();
-      if (!capture_running.load(std::memory_order_acquire)) {
-        return Error("media session stopped");
-      }
-      if (reopen) {
-        // Activating may touch the OS route (communication mode): the mic goes first (Android).
-        CloseMicBeforeRoute(mic.get());
-      }
-      AudioSession::ApplyCaptureAudioHints();
-      ActivateAudioSession();
-    }
-    if (!reopen && want_spec.capture && !mic) {
-      WaitForMicHandover();
-    }
-    TryAcquireVoiceDuplex(want_spec, holder, mic, speaker);
-    const auto ensure = [&](bool wanted, MediaDeviceKind kind, std::unique_ptr<AudioDeviceLease>& lease) {
-      if (!wanted || !capture_running.load(std::memory_order_acquire)) {
-        return;
-      }
-      if (lease) {
-        if (!lease->IsVoiceDuplex()) {
-          (void)lease->Reopen();
+    capture_pcm.assign(audio.pcm, audio.pcm + kPacketSamples);
+    // The packet's first sample by the steady clock, when it came from the microphone (else: a silence frame).
+    std::optional<int64_t> first_sample_ms;
+    if (audio.kind == CapturedAudio::Kind::Mic) {
+      first_sample_ms = FirstSampleMs(audio.queued_samples);
+      // While the OS has the session (another phone call), the mic may still hear that call: send silence whatever
+      // the mute flag says — the UI's mute follows later and may be late (V060).
+      if (muted.load(std::memory_order_relaxed) || audio.os_has_session) {
+        std::fill(capture_pcm.begin(), capture_pcm.end(), int16_t{0});
+        SmoothLevel(local_input_level, 0.f);
+        if (audio.os_has_session) {
+          if (!interruption_silence_logged) {
+            EngineLog().info << "outgoing audio is silence: the OS has the audio session";
+            interruption_silence_logged = true;
+          }
+        } else {
+          interruption_silence_logged = false;
         }
       } else {
-        lease = AcquireLease(kind, holder);
-      }
-    };
-    ensure(want_spec.capture, MediaDeviceKind::Mic, mic);
-    ensure(want_spec.playback, MediaDeviceKind::Speaker, speaker);
-    if (!capture_running.load(std::memory_order_acquire)) {
-      return Error("media session stopped"); // leases release on scope exit
-    }
-    const bool voice = mic && mic->IsVoiceDuplex();
-    if (voip && !voice) {
-      // SDL's coreaudio backend rewrites the AVAudioSession category/options with ModeDefault and DefaultToSpeaker when
-      // it opens devices. Re-apply our VoiceChat mode + earpiece route.
-      ActivateAudioSession();
-    }
-    if (speaker && !speaker->HasDevice()) {
-      // Headless CI / no default device: still run silence TX (same as no-capture path).
-      PlatformLog("MediaEngine: no playback device — RX muted; capture/silence TX still active: %s",
-                  speaker->OpenError().c_str());
-    }
-    std::lock_guard lock(mutex);
-    mic_lease = std::move(mic);
-    speaker_lease = std::move(speaker);
-    capture_available = mic_lease && mic_lease->HasDevice();
-    audio_waiting.store((want_spec.capture && !mic_lease) || (want_spec.playback && !speaker_lease),
-                        std::memory_order_release);
+        interruption_silence_logged = false;
 #ifdef PP_CALL_DENOISE
-    denoise.Reset();
+        if (!audio.voice) { // voice processing suppresses noise itself
+          denoise.Process(capture_pcm.data(), capture_pcm.size());
+          const int64_t now_ms = util::MonotonicNowMs();
+          if (now_ms - last_denoise_log_ms >= 5000) {
+            last_denoise_log_ms = now_ms;
+            PlatformLog("MediaEngine: noise_floor_dbfs=%.1f", denoise.last_noise_floor_dbfs());
+          }
+        }
 #endif
-    return {};
-  }
-
-  /** Android: close the separate mic (kept leased; the next Reopen opens it) and wait, before an OS route change. */
-  void CloseMicBeforeRoute(AudioDeviceLease* mic) {
-    if (!mic || mic->IsVoiceDuplex() || !CaptureClosesBeforeRouteChange()) {
-      return;
-    }
-    if (auto closed = mic->CloseEndpoint(); !closed) {
-      EngineLog().warning << "mic close before the route change failed: " << closed.error().message;
-    }
-  }
-
-  /**
-   * Capture thread: the queued route change, around the devices — mic closed, `apply` (the OS route), then the
-   * leases reopened. True when one ran.
-   */
-  bool RunPendingRouteChange() {
-    std::function<void()> apply;
-    {
-      std::lock_guard lock(route_mu);
-      if (!pending_route) {
-        return false;
+        SmoothLevel(local_input_level, FramePeakLevel(capture_pcm.data(), kPacketSamples));
       }
-      apply = std::move(pending_route);
-      pending_route = nullptr;
-      route_state.store(static_cast<int>(IMediaView::AudioRouteChange::Running), std::memory_order_release);
+    } else if (!muted.load(std::memory_order_relaxed) || audio.kind == CapturedAudio::Kind::NoDevice) {
+      SmoothLevel(local_input_level, 0.f);
     }
-    EngineLog().info << "audio route change: mic closed first";
-    {
-      std::lock_guard lock(mutex);
-      capture_available = false;
+    DecayRemoteLevel();
+    if (!can_send || !enc) {
+      return false;
     }
-    CloseMicBeforeRoute(mic_lease.get());
-    // Runs even while the OS has the session: on Android the tap is what asks for the call's audio focus again.
-    apply();
-    if (AudioSession::IsInterrupted()) {
-      // Every open fails while the OS has the session: the interruption's end reopens.
-      audio_reopen_requested.store(true, std::memory_order_release);
-    } else {
-      audio_reopen_requested.store(false, std::memory_order_release); // this reopen covers one asked for
-      if (auto audio = EnsureAudioLeases(/*reopen=*/true); !audio) {
-        PlatformLog("MediaEngine: audio reopen after the route change failed: %s", audio.error().message.c_str());
+    if (const int64_t want_bps = adaptation_target_audio_bps.load(std::memory_order_relaxed);
+        want_bps > 0 && (enc != bitrate_enc || want_bps != applied_audio_bps)) {
+      // Opus encoders are not thread-safe: bitrate changes (ApplyTargets, any thread) are applied here, on the thread
+      // that encodes, right before the next frame.
+      opus_encoder_ctl(enc, OPUS_SET_BITRATE(static_cast<int>(want_bps)));
+      bitrate_enc = enc;
+      applied_audio_bps = want_bps;
+    }
+    stage.Set(MediaThreadStage::Encode);
+    if (encode_input_for_test) {
+      encode_input_for_test(capture_pcm.data(), static_cast<size_t>(kPacketSamples));
+    }
+    const int encoded = opus_encode(enc, capture_pcm.data(), kPacketSamples, capture_opus.data(),
+                                    static_cast<int>(capture_opus.size()));
+    if (encoded <= 0) {
+      return false;
+    }
+    if (send_fn) {
+      MediaPacket pkt;
+      pkt.payload.assign(capture_opus.data(), capture_opus.data() + encoded);
+      const int64_t first_ms = first_sample_ms.value_or(FirstSampleMs(kPacketSamples));
+      try {
+        stage.Set(MediaThreadStage::Send);
+        std::lock_guard send_lock(packet_send_call_mu);
+        if (!retired.load(std::memory_order_acquire)) { // a retired session never sends (Retire drains)
+          SendAudioLocked(*send_fn, pkt, first_ms);
+          capture_sent_ms.store(SessionMs(std::chrono::steady_clock::now()), std::memory_order_release);
+        }
+      } catch (...) {
       }
     }
-    std::lock_guard lock(route_mu);
-    route_state.store(
-        static_cast<int>(pending_route ? IMediaView::AudioRouteChange::Queued : IMediaView::AudioRouteChange::None),
-        std::memory_order_release);
     return true;
   }
 
-  /**
-   * Capture thread: release this session's audio devices, rebuild the backend's audio stack (Android: a fresh SDL
-   * default recording device), take the devices again. The engine lock covers only the release.
-   */
-  AudioResetResult ResetAudioAndReacquire() {
-    {
-      std::lock_guard lock(mutex);
-      CloseAudioDevicesLocked();
+  void OnCaptureQuiet() override {
+    if (!muted.load(std::memory_order_relaxed)) {
+      SmoothLevel(local_input_level, 0.f);
     }
-    const auto from = std::chrono::steady_clock::now();
-    std::string why;
-    const AudioResetResult result = DeviceArbiter().ResetAudio(kAudioResetBudget, &why);
-    const int64_t ms = MsSince(from);
-    EngineLog().warning << "audio reset: no capture after a reopen — rebuilt the audio devices result="
-                        << AudioResetResultName(result) << " ms=" << ms << (why.empty() ? "" : " why=") << why;
-    MetricsLine("device.audio_reset")
-        .Add("result", AudioResetWord(result))
-        .Add("ms", ms)
-        .Add("still_running", result == AudioResetResult::Stuck)
-        .Emit();
-    if (result == AudioResetResult::Stuck) {
-      // The rebuild may still be tearing the audio stack down: no open now (it would queue behind it). The waiting
-      // path takes the devices again once the arbiter answers (CanAcquire), without blocking this thread.
-      std::lock_guard lock(mutex);
-      audio_waiting.store(true, std::memory_order_release);
-      return result;
-    }
-    if (auto audio = EnsureAudioLeases(/*reopen=*/false); !audio) {
-      PlatformLog("MediaEngine: audio devices after the rebuild: %s", audio.error().message.c_str());
-    }
-    return result;
+    DecayRemoteLevel();
   }
 
-  /**
-   * The session before this one (a call that just ended, or the one this replaced) may still be
-   * letting the mic go on its own thread: give it a moment, so this session gets the mic — and the
-   * voice-processing pair — at its first open rather than at a retry.
-   */
-  void WaitForMicHandover() {
-    const auto deadline = std::chrono::steady_clock::now() + kMicHandoverWait;
-    while (!DeviceArbiter().CanAcquire(MediaDeviceKind::Mic) && capture_running.load(std::memory_order_acquire) &&
-           std::chrono::steady_clock::now() < deadline) {
-      std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    }
-  }
-
-  /** The devices a waiting session was refused can be granted now. */
-  bool WaitedAudioGrantable() {
-    SessionSpec want_spec;
-    bool need_mic = false;
-    bool need_speaker = false;
-    {
-      std::lock_guard lock(mutex);
-      want_spec = spec;
-      need_mic = want_spec.capture && !mic_lease;
-      need_speaker = want_spec.playback && !speaker_lease;
-    }
-    return (!need_mic || DeviceArbiter().CanAcquire(MediaDeviceKind::Mic)) &&
-           (!need_speaker || DeviceArbiter().CanAcquire(MediaDeviceKind::Speaker));
-  }
-
-  /**
-   * Duplex calls take mic + speaker from one OS voice-processing unit (echo cancellation) when the
-   * backend has one (Apple VPIO on macOS / iOS; other platforms say "unsupported"); otherwise — or
-   * once disabled for this call — separate leases follow.
-   */
-  void TryAcquireVoiceDuplex(const SessionSpec& want_spec, const std::string& holder,
-                             std::unique_ptr<AudioDeviceLease>& mic, std::unique_ptr<AudioDeviceLease>& speaker) {
-    if (!want_spec.capture || !want_spec.playback || mic || speaker ||
-        skip_device_open_for_test.load(std::memory_order_relaxed) || !capture_running.load(std::memory_order_acquire)) {
-      return;
-    }
-    if (vpio_disabled_for_session.load(std::memory_order_acquire)) {
-      EngineLog().info << "audio_io=sdl reason=vpio disabled for call (capture starved)";
-      return;
-    }
-    AudioLeaseRequest request;
-    request.holder = holder;
-    request.format = AudioDeviceFormat{kSampleRate, kChannels};
-    request.still_wanted = [this]() { return capture_running.load(std::memory_order_acquire); };
-    auto pair = DeviceArbiter().AcquireVoiceDuplex(request);
-    if (!pair) {
-      EngineLog().info << "audio_io=sdl reason=" << pair.error().message;
-      return;
-    }
-    EngineLog().info << "audio_io=vpio (voice processing: echo cancellation on)";
-    voice_duplex_opened = true;
-    mic = std::move(pair->mic);
-    speaker = std::move(pair->speaker);
-  }
-
-  void StartCaptureLoop() {
-    // Precondition: capture_thread not joinable (JoinCaptureThread outside media mutex).
-    DropPendingRoute();
-    capture_lost.store(false, std::memory_order_relaxed);
-    capture_running = true;
-    audio_reopen_requested.store(false, std::memory_order_relaxed);
-    audio_reopen_retry_voice.store(false, std::memory_order_relaxed);
-    voice_duplex_opened = false;
-    vpio_disabled_for_session.store(false, std::memory_order_relaxed);
-    capture_stage.Set(MediaThreadStage::Idle);
-    capture_thread = std::thread([this]() {
-      SetMediaThreadName("pp.capture");
-      // Device open (and OS mic prompts) stay on this worker so the session's user (a call's accept)
-      // can finish its signaling without freezing UI or the mesh.
-      capture_stage.Set(MediaThreadStage::OpenDevices);
-      if (auto audio = EnsureAudioLeases(/*reopen=*/false); !audio) {
-        PlatformLog("MediaEngine: audio devices: %s", audio.error().message.c_str());
-      } else if (!capture_available) {
-        EngineLog().info << "started without capture device — sending silence; playback still active";
-      }
-      if (!capture_running.load()) {
-        capture_stage.Set(MediaThreadStage::Exiting);
-        return;
-      }
-
-      std::vector<int16_t> pcm(static_cast<size_t>(kPacketSamples));
-      std::vector<int16_t> pending;
-      pending.reserve(static_cast<size_t>(kPacketSamples) * 2);
-      std::vector<unsigned char> opus_buf(4000);
-      int64_t last_capture_pcm_ms = util::MonotonicNowMs();
-      // Opus encoders are not thread-safe: bitrate changes (ApplyTargets, any thread) are
-      // applied here, on the thread that encodes, right before the next frame.
-      OpusEncoder* bitrate_enc = nullptr;
-      int64_t applied_audio_bps = 0;
-      int64_t last_capture_starve_reopen_ms = 0;
-      // When the audio devices were last (re)opened: voice processing gets a warm-up.
-      int64_t capture_opened_ms = last_capture_pcm_ms;
-      // I3: consecutive starvation-triggered reopens while on voice processing; 3 in a row falls
-      // back to SDL for the rest of this call. Capture-thread-local.
-      int vpio_starve_reopens = 0;
-      int64_t last_audio_retry_ms = 0;
-      bool reopen_deferred_logged = false;      // once per interruption
-      bool interruption_silence_logged = false; // once per interruption: a stuck flag shows in the log
-      // A reopen that brings nothing back escalates to an audio rebuild (Android: SDL's default recording device
-      // died). PCM arrived since the devices were last (re)opened:
-      bool pcm_since_open = false;
-      // Starvation reopens since PCM last arrived (the rebuild's own open counts as one).
-      int reopens_without_pcm = 0;
-      // A rebuild ran and no PCM came since: no second one until PCM comes back.
-      bool reset_ran = false;
-      bool reset_wanted = false;
-      // When a rebuild last did not run (main thread late, a device held): the next try waits.
-      int64_t last_reset_miss_ms = 0;
-      // Rebuilds that did not run this call; at kMaxAudioResetMisses (or one stuck) no more are tried.
-      int reset_misses = 0;
-      bool reset_disabled = false;
-      // When the last rebuild ran, until PCM comes back (the recovery metric).
-      int64_t reset_ok_ms = 0;
-      while (capture_running.load()) {
-        // While the OS has the session (a phone call, or a route change that interrupted it) every open fails and drops
-        // what is held: nothing opens until the interruption's end, whose handler asks for the reopen. Read once a
-        // frame: the starve and silence rules below see the same answer.
-        const bool os_has_session = AudioSession::IsInterrupted();
-        if (!os_has_session) {
-          reopen_deferred_logged = false;
-        } else if (!reopen_deferred_logged && audio_reopen_requested.load(std::memory_order_acquire)) {
-          reopen_deferred_logged = true;
-          EngineLog().info << "audio reopen deferred: the OS has the audio session";
-        }
-        if (!os_has_session && audio_waiting.load(std::memory_order_acquire)) {
-          const int64_t now = util::MonotonicNowMs();
-          if (now - last_audio_retry_ms >= kDeviceRetryPoll.count() && WaitedAudioGrantable()) {
-            last_audio_retry_ms = now;
-            // All of it again (not just the missing half), so a duplex call can get its voice pair.
-            pending.clear();
-            EngineLog().info << "audio devices free again — taking them";
-            capture_stage.Set(MediaThreadStage::OpenDevices);
-            const ReopeningScope reopening(audio_reopening);
-            {
-              std::lock_guard lock(mutex);
-              CloseAudioDevicesLocked();
-            }
-            if (auto audio = EnsureAudioLeases(/*reopen=*/false); !audio) {
-              PlatformLog("MediaEngine: audio devices: %s", audio.error().message.c_str());
-            }
-            last_capture_pcm_ms = util::MonotonicNowMs();
-            capture_opened_ms = last_capture_pcm_ms;
-            pcm_since_open = false;
-          } else if (now - last_audio_retry_ms >= kDeviceRetryPoll.count()) {
-            last_audio_retry_ms = now;
-          }
-        }
-        if (route_state.load(std::memory_order_acquire) == static_cast<int>(IMediaView::AudioRouteChange::Queued)) {
-          pending.clear();
-          capture_stage.Set(MediaThreadStage::OpenDevices);
-          if (RunPendingRouteChange()) {
-            last_capture_pcm_ms = util::MonotonicNowMs();
-            capture_opened_ms = last_capture_pcm_ms;
-            pcm_since_open = false;
-          }
-        }
-        if (!os_has_session && reset_wanted) {
-          reset_wanted = false;
-          pending.clear();
-          capture_stage.Set(MediaThreadStage::OpenDevices);
-          // Only a rebuild that ran counts against the one per stretch without PCM; ones that did not run are capped.
-          const ReopeningScope reopening(audio_reopening);
-          const AudioResetResult result = ResetAudioAndReacquire();
-          if (result == AudioResetResult::Ok) {
-            reset_ran = true;
-            reset_ok_ms = util::MonotonicNowMs();
-          } else if (result == AudioResetResult::Stuck || result == AudioResetResult::Unsupported ||
-                     ++reset_misses >= kMaxAudioResetMisses) {
-            // Never again in this call (a stuck rebuild: never again in this process, SdlAudioResetSupported).
-            reset_disabled = true;
-            capture_lost.store(true, std::memory_order_release);
-            EngineLog().warning << "capture lost: no audio rebuild left to try (" << AudioResetResultName(result)
-                                << ")";
-          } else {
-            last_reset_miss_ms = util::MonotonicNowMs();
-          }
-          audio_reopen_requested.store(false, std::memory_order_release);
-          last_capture_pcm_ms = util::MonotonicNowMs();
-          capture_opened_ms = last_capture_pcm_ms;
-          pcm_since_open = false;
-          reopens_without_pcm = 1;
-        }
-        if (!os_has_session && audio_reopen_requested.exchange(false, std::memory_order_acq_rel)) {
-          // Android speakerphone / SoftMigrate can leave AudioRecord feeding zeros until reopen.
-          // Android settle (Moto safety ramp) is the backend's ReopenSettle, on the device thread.
-          pending.clear();
-          EngineLog().info << "reopening audio devices (speaker route / SoftMigrate)";
-          capture_stage.Set(MediaThreadStage::OpenDevices);
-          const ReopeningScope reopening(audio_reopening);
-          const bool retry_voice = audio_reopen_retry_voice.exchange(false, std::memory_order_acq_rel);
-          if (auto audio = EnsureAudioLeases(/*reopen=*/true, retry_voice); !audio) {
-            PlatformLog("MediaEngine: audio reopen failed: %s", audio.error().message.c_str());
-          } else if (!capture_available) {
-            EngineLog().info << "audio reopen — no capture device; sending silence";
-          }
-          // A reopen meant to bring voice processing back that did not get the pair (it failed, or the pair would
-          // not open just then) keeps that intent for the next reopen; asking for one is left to the starvation path.
-          if (retry_voice && !(mic_lease && mic_lease->IsVoiceDuplex())) {
-            audio_reopen_retry_voice.store(true, std::memory_order_release);
-          }
-          last_capture_pcm_ms = util::MonotonicNowMs();
-          capture_opened_ms = last_capture_pcm_ms;
-          pcm_since_open = false;
-        }
-        // The capture thread is mic_lease's only writer while it runs: read it without `mutex`.
-        bool device_changed = false;
-        const bool vpio_on =
-            capture_available && mic_lease &&
-            mic_lease->WithVoiceProcessing([&](IVoiceProcessing& vp) { device_changed = vp.TakeDeviceChanged(); });
-        if (device_changed) {
-          PlatformLog("MediaEngine: default audio device changed — reopening voice processing");
-          audio_reopen_requested.store(true, std::memory_order_release);
-          continue;
-        }
-        std::shared_ptr<PacketSendFn> send_fn;
-        OpusEncoder* enc = nullptr;
-        bool can_send = false;
-        bool capturing = true;
-        {
-          capture_stage.Set(MediaThreadStage::LockMedia);
-          std::lock_guard lock(mutex);
-          capturing = spec.capture;
-          enc = encoder;
-          can_send = capturing && packet_mode && static_cast<bool>(packet_send) && enc;
-          if (can_send) {
-            send_fn = packet_send;
-          }
-        }
-        if (!capturing) {
-          // Playback-only: this thread only owns the devices (open / reopen) — nothing to encode.
-          if (util::MonotonicNowMs() - remote_level_ms.load(std::memory_order_relaxed) > 40) {
-            SmoothLevel(remote_output_level, 0.f);
-          }
-          std::this_thread::sleep_for(std::chrono::milliseconds(kFrameMs));
-          continue;
-        }
-        bool paced_silence_frame = false;
-        // The packet's first sample by the steady clock, when it came from the microphone (else: a silence frame).
-        std::optional<int64_t> first_sample_ms;
-        if (capture_available) {
-          int16_t chunk[kFrameSamples];
-          capture_stage.Set(MediaThreadStage::ReadMic);
-          const int got = mic_lease->Read(chunk, static_cast<int>(sizeof(chunk)));
-          if (got > 0) {
-            const size_t samples = static_cast<size_t>(got) / sizeof(int16_t);
-            pending.insert(pending.end(), chunk, chunk + samples);
-            last_capture_pcm_ms = util::MonotonicNowMs();
-            if (!pcm_since_open) {
-              pcm_since_open = true;
-              if (reset_ok_ms > 0) {
-                const int64_t ms = last_capture_pcm_ms - reset_ok_ms;
-                EngineLog().warning << "audio reset: capture back ms=" << ms;
-                MetricsLine("device.audio_reset").Add("result", "recovered").Add("ms", ms).Emit();
-                reset_ok_ms = 0;
-              }
-              reopens_without_pcm = 0;
-              reset_ran = false;
-              capture_lost.store(false, std::memory_order_release);
-            }
-            // Not on the first PCM after a reopen: a unit that starts and stalls again is still starving "in a row" —
-            // otherwise the SDL fallback below never triggered.
-            if (vpio_on && CaptureStarvePolicy::HealthyAfterOpen(last_capture_pcm_ms - capture_opened_ms)) {
-              vpio_starve_reopens = 0;
-            }
-          }
-          if (pending.size() < static_cast<size_t>(kPacketSamples)) {
-            const int64_t now = util::MonotonicNowMs();
-            // Wedged capture (got<=0 after AAudio disconnect) used to spin without TX —
-            // peers saw "Your mic isn't sending". After ~500ms, encode silence and reopen (voice
-            // processing: only once it had time to warm up — CaptureStarvePolicy).
-            if (got <= 0 && (now - last_capture_pcm_ms) >= CaptureStarvePolicy::kSilenceAfterMs) {
-              if (!muted.load(std::memory_order_relaxed)) {
-                SmoothLevel(local_input_level, 0.f);
-              }
-              const int64_t reopen_after_ms = CaptureStarvePolicy::ReopenAfterMs(vpio_on, now - capture_opened_ms);
-              // Interrupted (a phone call holds the mic): the starve is the OS's, not the device's — no reopen, and
-              // none counted toward giving up voice processing; the interruption's end reopens.
-              if (os_has_session) {
-                last_capture_starve_reopen_ms = now;
-              } else if (now - last_capture_pcm_ms >= reopen_after_ms &&
-                         now - last_capture_starve_reopen_ms > CaptureStarvePolicy::kReopenMinGapMs) {
-                last_capture_starve_reopen_ms = now;
-                // The last (re)open gave nothing at all.
-                const bool reopen_gave_nothing = !pcm_since_open && reopens_without_pcm > 0;
-                if (reopen_gave_nothing && reset_ran && !capture_lost.load(std::memory_order_acquire)) {
-                  capture_lost.store(true, std::memory_order_release);
-                  EngineLog().warning << "capture lost: nothing even after the audio rebuild";
-                  MetricsLine("device.audio_reset").Add("result", "no_capture").Emit();
-                }
-                if (reopen_gave_nothing && !reset_ran && !reset_disabled && DeviceArbiter().CanResetAudio() &&
-                    (last_reset_miss_ms == 0 || now - last_reset_miss_ms >= kAudioResetRetryAfterMissMs)) {
-                  EngineLog().info << "capture starved " << (now - last_capture_pcm_ms)
-                                   << "ms after a reopen — rebuilding the audio devices";
-                  reset_wanted = true;
-                } else {
-                  EngineLog().info << "capture starved " << (now - last_capture_pcm_ms) << "ms — requesting reopen";
-                  audio_reopen_requested.store(true, std::memory_order_release);
-                  ++reopens_without_pcm;
-                  // I3: persistent voice-processing capture starvation (not just a starved SDL
-                  // device) falls back to SDL for the rest of this call after 3 reopens in a row.
-                  if (vpio_on && ++vpio_starve_reopens >= CaptureStarvePolicy::kVoiceMaxReopens) {
-                    vpio_disabled_for_session.store(true, std::memory_order_release);
-                    EngineLog().info << "vpio capture starved 3x — using SDL for this call";
-                  }
-                }
-              }
-              std::fill(pcm.begin(), pcm.end(), int16_t{0});
-              paced_silence_frame = true;
-              // Fall through to encode/send silence so tx_alive stays true.
-            } else {
-              if (got <= 0) {
-                if (!muted.load(std::memory_order_relaxed)) {
-                  SmoothLevel(local_input_level, 0.f);
-                }
-                if (now - remote_level_ms.load(std::memory_order_relaxed) > 40) {
-                  SmoothLevel(remote_output_level, 0.f);
-                }
-                std::this_thread::sleep_for(std::chrono::milliseconds(2));
-              }
-              continue;
-            }
-          } else {
-            first_sample_ms = FirstSampleMs(pending.size());
-            std::copy_n(pending.begin(), kPacketSamples, pcm.begin());
-            pending.erase(pending.begin(), pending.begin() + kPacketSamples);
-            // While the OS has the session (another phone call), the mic may still hear that call: send silence
-            // whatever the mute flag says — the UI's mute follows later and may be late (V060).
-            if (muted.load(std::memory_order_relaxed) || os_has_session) {
-              std::fill(pcm.begin(), pcm.end(), int16_t{0});
-              SmoothLevel(local_input_level, 0.f);
-              if (os_has_session) {
-                if (!interruption_silence_logged) {
-                  EngineLog().info << "outgoing audio is silence: the OS has the audio session";
-                  interruption_silence_logged = true;
-                }
-              } else {
-                interruption_silence_logged = false;
-              }
-            } else {
-              interruption_silence_logged = false;
+  void OnCaptureOpened() override {
 #ifdef PP_CALL_DENOISE
-              if (!vpio_on) { // voice processing suppresses noise itself
-                denoise.Process(pcm.data(), pcm.size());
-                const int64_t now_ms = util::MonotonicNowMs();
-                if (now_ms - last_denoise_log_ms >= 5000) {
-                  last_denoise_log_ms = now_ms;
-                  PlatformLog("MediaEngine: noise_floor_dbfs=%.1f", denoise.last_noise_floor_dbfs());
-                }
-              }
+    denoise.Reset();
 #endif
-              SmoothLevel(local_input_level, FramePeakLevel(pcm.data(), kPacketSamples));
-            }
-          }
-        } else {
-          std::fill(pcm.begin(), pcm.end(), int16_t{0});
-          SmoothLevel(local_input_level, 0.f);
-          paced_silence_frame = true;
-          if (!can_send) {
-            const int64_t now = util::MonotonicNowMs();
-            if (now - remote_level_ms.load(std::memory_order_relaxed) > 40) {
-              SmoothLevel(remote_output_level, 0.f);
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(kFrameMs));
-            continue;
-          }
-        }
-        {
-          const int64_t now = util::MonotonicNowMs();
-          if (now - remote_level_ms.load(std::memory_order_relaxed) > 40) {
-            SmoothLevel(remote_output_level, 0.f);
-          }
-        }
-        if (!can_send || !enc) {
-          continue;
-        }
-        if (const int64_t want_bps = adaptation_target_audio_bps.load(std::memory_order_relaxed);
-            want_bps > 0 && (enc != bitrate_enc || want_bps != applied_audio_bps)) {
-          opus_encoder_ctl(enc, OPUS_SET_BITRATE(static_cast<int>(want_bps)));
-          bitrate_enc = enc;
-          applied_audio_bps = want_bps;
-        }
-        capture_stage.Set(MediaThreadStage::Encode);
-        if (encode_input_for_test) {
-          encode_input_for_test(pcm.data(), static_cast<size_t>(kPacketSamples));
-        }
-        const int encoded =
-            opus_encode(enc, pcm.data(), kPacketSamples, opus_buf.data(), static_cast<int>(opus_buf.size()));
-        if (encoded <= 0) {
-          continue;
-        }
-        if (send_fn) {
-          MediaPacket pkt;
-          pkt.payload.assign(opus_buf.data(), opus_buf.data() + encoded);
-          const int64_t first_ms = first_sample_ms.value_or(FirstSampleMs(kPacketSamples));
-          try {
-            capture_stage.Set(MediaThreadStage::Send);
-            std::lock_guard send_lock(packet_send_call_mu);
-            if (!retired.load(std::memory_order_acquire)) { // a retired session never sends (Retire drains)
-              SendAudioLocked(*send_fn, pkt, first_ms);
-              capture_sent_ms.store(SessionMs(std::chrono::steady_clock::now()), std::memory_order_release);
-            }
-          } catch (...) {
-          }
-        }
-        // Pace silence / starved-capture TX to one Opus packet per its length.
-        if (paced_silence_frame) {
-          capture_stage.Set(MediaThreadStage::Sleep);
-          std::this_thread::sleep_for(std::chrono::milliseconds(kPacketMs));
-        }
-      }
-      capture_stage.Set(MediaThreadStage::Exiting);
-    });
   }
+
+  // The io thread's encode state (that thread only).
+  std::vector<int16_t> capture_pcm;
+  std::vector<unsigned char> capture_opus = std::vector<unsigned char>(4000);
+  OpusEncoder* bitrate_enc = nullptr;
+  int64_t applied_audio_bps = 0;
+  /** Once per interruption: a stuck flag shows in the log. */
+  bool interruption_silence_logged = false;
 
   /**
    * Under packet_send_call_mu: number, stamp and send one audio packet (the capture thread's or the keeper's: one
@@ -1874,7 +1026,7 @@ struct MediaEngine::Impl {
         covering = cover;
         EngineLog().info << (cover ? "outgoing audio kept alive with silence: the capture thread is at "
                                    : "the capture thread sends again; the silence keeper stops (it was at ")
-                         << capture_stage.Name() << (cover ? "" : ")");
+                         << audio_io->IoStage().Name() << (cover ? "" : ")");
       }
       if (cover) {
         keeper_stage.Set(MediaThreadStage::Send);
@@ -2568,11 +1720,11 @@ struct MediaEngine::Impl {
   }
 
   bool BeginRetire() {
-    audio_session_seen = SessionGeneration();
+    audio_session_seen = AudioIo::SessionGeneration();
     retired.store(true, std::memory_order_release);
     std::lock_guard lock(mutex);
-    const bool running = active || packet_mode || capture_thread.joinable() || playout_thread.joinable() ||
-                         video_thread.joinable() || keeper_thread.joinable();
+    const bool running =
+        active || packet_mode || audio_io->ThreadsJoinable() || video_thread.joinable() || keeper_thread.joinable();
     if (running) {
       EngineLog().info << "media stop begin session=" << session_id;
       EmitVideoSendLocked();
@@ -2585,8 +1737,7 @@ struct MediaEngine::Impl {
     retired_send = std::move(packet_send);
     packet_send = nullptr;
     packet_mode = false;
-    capture_running = false;
-    playout_running = false;
+    audio_io->SignalStop();
     video_running = false;
     keeper_running = false;
     ApplyStateLocked("closed");
@@ -2630,16 +1781,16 @@ struct MediaEngine::Impl {
         EngineLog().info << "media stop step=" << step << " ms=" << ms;
       }
     };
-    timed_step("join_capture", [&] { JoinCaptureThread("media stop"); });
+    timed_step("join_capture", [&] { audio_io->JoinIo("media stop"); });
     timed_step("join_keeper", [&] { JoinKeeperThread("media stop"); });
-    timed_step("join_playout", [&] { JoinPlayoutThread("media stop"); });
+    timed_step("join_playout", [&] { audio_io->JoinPlayout("media stop"); });
     timed_step("release_audio", [&] {
       {
         std::lock_guard lock(mutex);
         ReleaseAudioLocked();
       }
-      DrainAudioBeforeRouteReset();
-      ReleaseAudioSessionIfUnchanged(audio_session_seen);
+      audio_io->DrainBeforeRouteReset();
+      AudioIo::ReleaseSessionIfUnchanged(audio_session_seen);
     });
     timed_step("join_video", [&] { JoinVideoThread("media stop"); });
     // Destroying a hardware codec can take ~1 s on a phone (or block for good when the vendor codec is wedged): taken
@@ -2661,6 +1812,8 @@ struct MediaEngine::Impl {
 
   /** The send callback a retired session dropped, released once no thread is inside it. */
   std::shared_ptr<PacketSendFn> retired_send;
+  /** The session's audio devices (AR011). Last: destroyed first, joining what still runs while the rest is alive. */
+  std::unique_ptr<AudioIo> audio_io;
 };
 
 MediaEngine::MediaEngine() : MediaEngine(MediaDeviceArbiter::Default()) {}
@@ -2675,9 +1828,8 @@ MediaEngine::MediaEngine(MediaDeviceArbiter& devices)
   // That reopen also tries voice processing again: a reopen racing the interruption may have fallen back to SDL.
   interruption_handler_ = AudioSession::AddInterruptionEndedHandler([this]() {
     const std::shared_ptr<Impl> impl = Session();
-    if (impl->capture_running.load(std::memory_order_relaxed)) {
-      impl->audio_reopen_retry_voice.store(true, std::memory_order_release);
-      impl->audio_reopen_requested.store(true, std::memory_order_release);
+    if (impl->audio_io->Running()) {
+      impl->audio_io->RequestReopen(/*retry_voice=*/true);
     }
   });
 }
@@ -2764,6 +1916,10 @@ void MediaEngine::SetEncodeInputObserverForTest(std::function<void(const int16_t
   RefreshIdleSession();
 }
 
+void MediaEngine::SetHearingCheck(const bool on) {
+  shared_->hearing_check.store(on, std::memory_order_relaxed);
+}
+
 void MediaEngine::SetSkipDeviceOpenForTest(bool skip) {
   shared_->skip_device_open_for_test.store(skip, std::memory_order_relaxed);
   {
@@ -2838,12 +1994,10 @@ Roe<void> MediaEngine::Start(const std::string& session_id, const SessionSpec sp
     impl->active = true;
     impl->started_at_ms.store(util::MonotonicNowMs(), std::memory_order_relaxed);
     impl->ApplyStateLocked("connected");
-    impl->StartCaptureLoop(); // device owner for both halves; encodes only when capturing
+    // The devices for both halves (and the playout's clock); this session encodes only when capturing.
+    impl->audio_io->Start(AudioIo::Spec{spec.capture, spec.playback}, session_id);
     if (spec.capture) {
       impl->StartKeeperLoop(); // V067: never a call without a frame every packet length
-    }
-    if (spec.playback) {
-      impl->StartPlayoutLoop();
     }
   }
   return {};
@@ -2998,21 +2152,20 @@ MediaEngineHealth MediaEngine::HealthSnapshot() const {
   h.local_level = impl->local_input_level.load(std::memory_order_relaxed);
   h.remote_level = impl->remote_output_level.load(std::memory_order_relaxed);
   MicWantedInputs mic_inputs;
+  AudioIo::Health devices_health;
   {
     Impl::TimedGetterLock lock(*impl, "HealthSnapshot");
-    AudioDeviceLease* speaker = impl->speaker_lease.get();
-    const bool voice = speaker && speaker->IsVoiceDuplex();
-    const bool any_device = (impl->mic_lease && impl->mic_lease->HasDevice()) || (speaker && speaker->HasDevice());
-    h.audio_io = voice ? "vpio" : (any_device ? "sdl" : "none");
-    h.io_underruns = impl->vpio_underruns_closed + Impl::VoiceUnderruns(speaker);
+    devices_health = impl->audio_io->ReadHealth();
+    h.audio_io = devices_health.audio_io;
+    h.io_underruns = devices_health.io_underruns;
     h.stream_count = impl->audio_tracks.size();
     h.packet_mode = impl->packet_mode;
-    h.capture_available = impl->capture_available;
-    h.capture_lost = impl->capture_lost.load(std::memory_order_acquire);
+    h.capture_available = devices_health.capture_available;
+    h.capture_lost = devices_health.capture_lost;
     mic_inputs.engine_running = h.engine_running;
     mic_inputs.capture_wanted = impl->spec.capture;
     mic_inputs.muted = h.muted;
-    mic_inputs.capture_device_open = impl->mic_lease && impl->mic_lease->HasDevice();
+    mic_inputs.capture_device_open = devices_health.capture_device_open;
     for (const auto& [id, stats] : impl->video_arrivals) {
       h.video_arrivals.push_back(VideoStreamArrival{.stream_id = id, .arrival = stats.Summary()});
     }
@@ -3026,6 +2179,12 @@ MediaEngineHealth MediaEngine::HealthSnapshot() const {
       s.rx_frames = track->rx_frames;
       s.last_rx_ms = track->last_rx_ms;
       s.peak_level = track->peak_level;
+      if (impl->hearing_check.load(std::memory_order_relaxed)) {
+        const HearingMeter::Reading heard = track->hearing.Read();
+        s.heard_tone_hz = heard.tone_hz;
+        s.heard_level = heard.level;
+        s.heard_since_ms = heard.since_ms;
+      }
       h.streams.push_back(s);
       h.jitter_target_ms =
           std::max(h.jitter_target_ms, static_cast<int64_t>(track->jitter.TargetFrames()) * track->jitter.PacketMs());
@@ -3037,8 +2196,7 @@ MediaEngineHealth MediaEngine::HealthSnapshot() const {
   }
   // Watch only. The OS facts are read here, outside the lock, and nothing below touches a device or a thread.
   mic_inputs.os_has_session = AudioSession::IsInterrupted();
-  mic_inputs.route_change_pending =
-      impl->route_state.load(std::memory_order_acquire) != static_cast<int>(IMediaView::AudioRouteChange::None);
+  mic_inputs.route_change_pending = devices_health.route_change_pending;
   if (MicWantedButNotOpen(mic_inputs)) {
     mic_inputs.permission_granted = MicPermissionState() == MicPermission::Granted;
   }
@@ -3047,9 +2205,7 @@ MediaEngineHealth MediaEngine::HealthSnapshot() const {
       impl->mic_missing_clock.Step(missing, mic_inputs.capture_device_open, SteadyNowMs());
   // The engine itself opening or re-opening audio (read only: the capture thread's stage and its reopen flags) is
   // not a missing microphone for up to kMicOpenGraceMs; the spell's log lines below keep the raw time.
-  const bool engine_opening = impl->capture_stage.In(MediaThreadStage::OpenDevices) ||
-                              impl->audio_reopening.load(std::memory_order_acquire) ||
-                              impl->audio_reopen_requested.load(std::memory_order_acquire);
+  const bool engine_opening = devices_health.opening;
   h.mic_missing_ms = MicMissingReportedMs(mic.missing_ms, engine_opening);
   h.mic_ever_open = mic.ever_open;
   if (mic.began) {
@@ -3086,28 +2242,19 @@ void MediaEngine::RequestAudioRouteChange(std::function<void()> apply) {
     return;
   }
   const std::shared_ptr<Impl> impl = Session();
-  {
-    std::lock_guard lock(impl->route_mu);
-    if (impl->capture_running.load(std::memory_order_acquire)) {
-      const bool replaced = static_cast<bool>(impl->pending_route);
-      impl->pending_route = std::move(apply); // only the latest intent
-      EngineLog().info << "audio route change queued for the capture thread" << (replaced ? " (replaces one)" : "");
-      int idle = static_cast<int>(AudioRouteChange::None);
-      (void)impl->route_state.compare_exchange_strong(idle, static_cast<int>(AudioRouteChange::Queued),
-                                                      std::memory_order_acq_rel);
-      return;
-    }
+  if (impl->audio_io->RequestRouteChange(apply)) {
+    return;
   }
   EngineLog().info << "audio route change applied at once (nothing captures)";
   apply(); // nothing captures: no recording stream for the OS to take
 }
 
 bool MediaEngine::AudioDevicesReopening() const {
-  return Session()->audio_reopening.load(std::memory_order_acquire);
+  return Session()->audio_io->Reopening();
 }
 
 IMediaView::AudioRouteChange MediaEngine::AudioRouteChangeState() const {
-  return static_cast<AudioRouteChange>(Session()->route_state.load(std::memory_order_acquire));
+  return Session()->audio_io->RouteChangeState();
 }
 
 void MediaEngine::SetCaptureClosesBeforeRouteChangeForTest(const bool closes) {
@@ -3116,10 +2263,9 @@ void MediaEngine::SetCaptureClosesBeforeRouteChangeForTest(const bool closes) {
 
 void MediaEngine::RequestAudioDeviceReopen() {
   const std::shared_ptr<Impl> impl = Session();
-  if (!impl->capture_running.load(std::memory_order_relaxed)) {
-    return;
+  if (impl->audio_io->Running()) {
+    impl->audio_io->RequestReopen();
   }
-  impl->audio_reopen_requested.store(true, std::memory_order_release);
 }
 
 Roe<void> MediaEngine::SetCameraEnabled(bool enabled) {
@@ -3353,8 +2499,7 @@ int64_t MediaEngine::StartedAtMs() const {
 
 bool MediaEngine::HasLocalCapture() const {
   const std::shared_ptr<Impl> impl = Session();
-  Impl::TimedGetterLock lock(*impl, "HasLocalCapture");
-  return impl->capture_available;
+  return impl->audio_io->CaptureAvailable();
 }
 
 float MediaEngine::LocalInputLevel() const {

@@ -22,13 +22,19 @@ if(NOT PP_HEADLESS)
       AudioResetHandoff.cpp
       AudioSessionHolds.cpp
       AudioSessionInterruptions.cpp
+      AndroidAudioSession.cpp
+      AudioIo.cpp
+      AudioSessionPlatform.cpp
       CameraModeChoice.h
       DecodeStallPolicy.h
       GuardedVideoCodec.cpp
+      HearingMeter.cpp
+      IosAudioSession.cpp
       MediaDeviceArbiter.cpp
       MediaEngine.cpp
       MediaEngineAdapter.cpp
       MediaHost.cpp
+      MediaThreadStage.cpp
       MicEndpoints.cpp
       NoiseSuppressor.cpp
       PlatformLog.cpp
@@ -156,5 +162,23 @@ if(NOT PP_HEADLESS)
   endif()
 
 
+  if(PP_BUILD_TESTS)
+    # pp_media_testing (audio-resilience B3, B4, B2): audio devices for tests that work like real ones until a test
+    # injects a fault (fail, hang until let go, silence, slow) at open, read, write or close; emulated phones that move
+    # them; call rigs; the cross-call state ledger. Headless.
+    pp_comms_add_library(pp_media_testing
+      SOURCES
+        testing/AudioCallRig.cpp
+        testing/AudioIoRig.cpp
+        testing/CrossCallLedger.cpp
+        testing/EmulatedAndroidPhone.cpp
+        testing/EmulatedIosPhone.cpp
+        testing/FaultDeviceBackend.cpp
+        testing/PhoneCallRig.cpp
+      PUBLIC_LIBS
+        pp_media
+      PRIVATE_LIBS
+        Opus::opus)
+  endif()
   pp_add_test_subdirectory(tests)
 endif()
