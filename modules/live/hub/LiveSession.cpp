@@ -19,6 +19,13 @@ LiveSession::LiveSession(std::string session_id, IMediaSessionEngine& engine, co
 
 Roe<void> LiveSession::StartEngine(MediaPacketSendFn send) {
   PP_ASSERT_ON_OWNER(kMediaSessionsOwner);
+  if (send) {
+    // A media frame sent is heard like any other (the engine's thread): no keepalive is due while frames go.
+    send = [send = std::move(send), sent = media_sent_](const MediaPacket& pkt) {
+      send(pkt);
+      sent->store(true, std::memory_order_relaxed);
+    };
+  }
   return engine_.StartDuplex(session_id_, std::move(send));
 }
 
@@ -191,6 +198,12 @@ LivePathStep LiveSession::StepPath(const LivePathEvent event, const LivePathFact
   const LivePathStep step = DecidePathStep(path_, event, facts);
   if (step.decision == LivePathDecision::Transition) {
     path_ = step.next;
+    if (KeepaliveMs() > 0 && data_clock_) {
+      if (data_sent_ms_ < 0) {
+        data_sent_ms_ = data_clock_->NowMs(); // its silence counts from its first path
+      }
+      ArmDataWake();
+    }
   }
   return step;
 }
@@ -228,9 +241,27 @@ Roe<void> LiveSession::SendOnChannel(const uint8_t channel, const uint16_t lifet
     sent = pair_path_->Transport().SendData(channel, lifetime_ms, std::vector<uint8_t>(message.begin(), message.end()));
   }
   if (sent) {
+    if (data_clock_) {
+      data_sent_ms_ = data_clock_->NowMs();
+    }
     ArmDataWake(); // its last frame goes once more if nothing follows
   }
   return sent;
+}
+
+int64_t LiveSession::KeepaliveMs() const {
+  return LiveKeepaliveMs(policy_.Liveness(session_id_));
+}
+
+std::optional<int64_t> LiveSession::KeepaliveDueInMs() const {
+  const int64_t keepalive = KeepaliveMs();
+  if (keepalive <= 0 || !data_clock_ || !path_.Runs()) {
+    return std::nullopt;
+  }
+  if (data_sent_ms_ < 0) {
+    return keepalive;
+  }
+  return std::max<int64_t>(0, data_sent_ms_ + keepalive - data_clock_->NowMs());
 }
 
 std::optional<int64_t> LiveSession::DataDueInMs() const {
@@ -246,6 +277,7 @@ std::optional<int64_t> LiveSession::DataDueInMs() const {
   if (pair_path_) {
     sooner(pair_path_->Transport().DataDueInMs());
   }
+  sooner(KeepaliveDueInMs());
   return due;
 }
 
@@ -261,6 +293,17 @@ void LiveSession::StepData() {
       (void)pair.AskData(ask.channel, ask.seqs);
     }
     pair.StepData();
+  }
+  if (data_clock_ && media_sent_->exchange(false, std::memory_order_relaxed)) {
+    data_sent_ms_ = data_clock_->NowMs(); // media went since (when exactly does not matter: it only delays the next)
+  }
+  if (const auto keepalive = KeepaliveDueInMs(); keepalive && *keepalive == 0) {
+    // Sent nothing for a while: an empty message on live's channel, which the others' clocks count and their signals
+    // ignore.
+    const auto lifetime = static_cast<uint16_t>(std::clamp<int64_t>(KeepaliveMs(), kLiveDataMinLifetimeMs, 60'000));
+    if (!SendOnChannel(kLiveSignalChannel, lifetime, {})) {
+      data_sent_ms_ = data_clock_->NowMs(); // no path carries it now: try again a keepalive later
+    }
   }
 }
 

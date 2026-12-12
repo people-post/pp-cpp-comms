@@ -218,9 +218,10 @@ std::function<void(mesh::MediaDataFrame)> LiveFrameChannel::MakeFrameSink(std::s
       return;
     }
     if (mesh::IsDataChannel(frame.channel_id)) {
-      // The data track's (TC009): to the session's plane, never the engine, and no one is marked alive by it (V067's
-      // freshness is audio's and video's).
+      // The data track's (TC009): to the session's plane, never the engine. A participant's fresh data frame says it is
+      // alive as its audio would (V067; a data-only session has no audio); one heard for its signals alone is no one's.
       const std::shared_ptr<const LivePathView> view = self->View();
+      (void)self->AdmitFrame(frame);
       const bool heard =
           view->wanted.contains(frame.stream_id) || (view->signals_only.contains(frame.stream_id) &&
                                                      mesh::DataChannelNumberOf(frame.channel_id) == kLiveSignalChannel);

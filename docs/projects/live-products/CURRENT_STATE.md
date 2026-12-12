@@ -16,4 +16,7 @@ Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
    signals on data channel 15, the seat a link names, the lab's live mode and C11–C13); P3 next.
 3. **Joining in band** built 2026-12-12 (DESIGN § Joining in band, LP002 amended): a newcomer's identity key and signed
    join ask, heard from sequence 1 once the relay announces its stream; the product admits or refuses
-   (`JoinAsked`, `AdmitJoiner`, `RefuseJoiner`), and asking goes both ways. C14 in the lab.
+   (`JoinAsked`, `AdmitJoiner`, `RefuseJoiner`), and asking goes both ways. C14 in the lab. `UnaskedJoiners` after.
+4. **Heard while idle** built 2026-12-12 (DESIGN § Heard while idle): windows of 0 are off, data frames count as
+   heard, and one keepalive rule for every session (an empty channel-15 message after a third of the quiet window
+   with nothing sent).

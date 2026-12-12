@@ -23,6 +23,7 @@
 #include "common/Error.h"
 #include "common/runtime/OwnerOutbox.h"
 
+#include <atomic>
 #include <chrono>
 #include <functional>
 #include <memory>
@@ -245,6 +246,9 @@ public:
    * part counts on its own clock (the relay's and the pair's may differ), so this is a wait, never a time.
    */
   std::optional<int64_t> DataDueInMs() const;
+  /** How long it may send nothing (LiveKeepaliveMs; 0: never), and when its keepalive is due (none: no path runs). */
+  int64_t KeepaliveMs() const;
+  std::optional<int64_t> KeepaliveDueInMs() const;
   /** The data track's step now: its asks go out, its losses to the application, last frames once more. Owner. */
   void StepData();
   /**
@@ -310,6 +314,10 @@ private:
   const std::shared_ptr<LiveDataPlane> data_ = std::make_shared<LiveDataPlane>();
   const pp::adp::Clock* data_clock_ = nullptr;
   OwnerExecutor::TimerId data_wake_ = 0;
+  /** When this session last sent anything (-1: no path yet); its keepalive counts from it. Media frames go on the
+   * engine's thread: they raise media_sent_, which the next data step folds in. */
+  int64_t data_sent_ms_ = -1;
+  std::shared_ptr<std::atomic<bool>> media_sent_ = std::make_shared<std::atomic<bool>>(false);
   /** Arm the data track's wake at its next due time (none: disarmed). */
   void ArmDataWake();
   /** The plane's handlers: what it finds goes up as the session's events. */

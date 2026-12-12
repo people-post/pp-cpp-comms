@@ -95,6 +95,9 @@ void LiveInBand::Refuse(const std::string& why) {
 }
 
 void LiveInBand::OnMessage(const uint32_t stream_id, const std::span<const uint8_t> message) {
+  if (message.empty()) {
+    return; // a keepalive (LiveKeepaliveMs): its frame said its sender is there
+  }
   if (IsLiveIdentityKeyMessage(message)) {
     OnIdentityKey(stream_id, message);
     return;

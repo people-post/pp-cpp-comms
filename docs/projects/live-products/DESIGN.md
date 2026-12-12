@@ -161,6 +161,24 @@ Built 2026-12-12 on the relay's publisher announcements (pp-cpp-mesh 13.5, Hongw
   its first joiner (2026-12-12).
 - **Leaving.** A publisher the relay says left is forgotten here if it was held, not yet decided.
 
+### Heard while idle
+
+Built 2026-12-12, after a product outside this repo found its members taken as gone the moment it started: its
+policy left every liveness window at 0, and 0 read as "at once".
+
+- **A window of 0 is off.** `LiveLivenessWindows` (`ILivePolicy::Liveness`) are the product's; each window of 0 turns
+  its check off: nobody is quiet, gone, cut off or asleep by it. Calls set every one (V067), so nothing changes there.
+- **Any fresh frame says its sender is there.** A data frame that opens and is newer than the last from its sender
+  (`PublisherFrameFreshness`, as for media) moves that participant's clock, on the relay seat and on a pair alike.
+  Its message still goes only to the data plane.
+- **One keepalive rule for every session.** A session that has sent nothing at all — no media frame, no data — for
+  `LiveKeepaliveMs(windows)` (a third of the quiet window, else of the gone window; none when both are off) sends an
+  empty message on live's signal channel (15). Its frame is heard like any other; the empty message is no signal and
+  is read by nobody. There is no separate setting: the interval follows the windows the others judge the session by.
+  Calls' audio (a frame every 40 ms, silence too) never leaves a call idle that long, so a call sends none; an idle
+  data-only session sends one small frame per interval. The transport's own keepalives (the mesh's and Amp's) are
+  another layer, keeping a link open, and stay as they are.
+
 ## Keys by epoch (P3)
 
 `LiveKeyEpochs`, part of the session, replaces `CallMediaKeyExchange`'s mechanism and the epoch coordinator:
