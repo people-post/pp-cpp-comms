@@ -412,5 +412,97 @@ TEST_F(LiveInBandTest, AnInBandSessionNeedsItsIdentityKeyAndABoundedNote) {
   EXPECT_FALSE(*seated);
 }
 
+// --- Joining at the same moment ----------------------------------------------------------------------------------------
+
+/**
+ * A host and two newcomers whose links name only the host, all starting at once (a product's match: the host admits
+ * one and refuses the other; a newcomer admits whoever asks it). Returns what went wrong, empty when nothing did.
+ */
+std::string RunSimultaneousJoin(const uint64_t seed, const SimLinkSpec link) {
+  LiveSim sim(seed);
+  SimNet net(sim);
+  SimRelays relays;
+  SimRelay relay(net, SimRelaySpec{"relay", 6});
+  net.AddEndpoint("relay", kRelay, "1.2.3.4");
+  int host = 1;
+  for (const char* name : {"H", "J", "O"}) {
+    net.AddEndpoint(name, std::string("peer") + name, "10.0.2." + std::to_string(host++));
+    net.Connect(name, "relay", link);
+  }
+  relays.Add(relay);
+  std::map<std::string, std::unique_ptr<Member>> m;
+  for (const char* name : {"H", "J", "O"}) {
+    m[name] = std::make_unique<Member>(sim, net, relays, name);
+  }
+  for (const char* name : {"J", "O"}) {
+    m[name]->session.Admit("H");
+    if (!m[name]->session.SetIdentityKey("H", m["H"]->keys.public_key)) {
+      return "H's key";
+    }
+  }
+  std::map<std::string, std::optional<Roe<void>>> seated;
+  for (auto& [name, member] : m) {
+    LiveInBandSpec spec = member->Spec(sim);
+    if (name != "H") {
+      spec.join_note.assign(name.begin(), name.end());
+    }
+    member->session.StartInBand(std::move(spec), [&seated, n = name](Roe<void> r) { seated[n] = std::move(r); });
+  }
+  bool decided_j = false;
+  bool decided_o = false;
+  std::map<std::string, size_t> admitted_from; // per newcomer: the asks it acted on
+  const auto step = [&]() {
+    Member& h = *m["H"];
+    if (!decided_j && h.Asked("J")) {
+      decided_j = static_cast<bool>(h.session.AdmitJoiner("J"));
+    }
+    if (!decided_o && h.Asked("O")) {
+      decided_o = static_cast<bool>(h.session.RefuseJoiner("O", "full"));
+    }
+    for (const char* name : {"J", "O"}) {
+      Member& n = *m[name];
+      for (size_t i = admitted_from[name]; i < n.asked.size(); ++i) {
+        (void)n.session.AdmitJoiner(n.asked[i].first);
+      }
+      admitted_from[name] = n.asked.size();
+    }
+  };
+  const bool done = sim.AdvanceUntil(
+      [&]() {
+        step();
+        return decided_j && decided_o && !m["O"]->refused_by.empty();
+      },
+      20'000);
+  std::string wrong;
+  if (!done) {
+    wrong += std::string(" H heard J ask: ") + (m["H"]->Asked("J") ? "yes" : "no") +
+             "; H heard O ask: " + (m["H"]->Asked("O") ? "yes" : "no") +
+             "; O told refused: " + (m["O"]->refused_by.empty() ? "no" : "yes") + ";";
+  }
+  for (auto& [name, member] : m) {
+    member.reset();
+  }
+  relays.Remove(relay);
+  return wrong;
+}
+
+TEST(LiveJoinRaceTest, TwoNewcomersAtTheSameMomentAreBothHeardAndDecided) {
+  std::vector<std::string> failures;
+  int runs = 0;
+  for (const SimLinkSpec link : {SimLinkSpec{1, 0, 0}, SimLinkSpec{5, 0, 3}, SimLinkSpec{25, 0, 10}}) {
+    for (uint64_t seed = 1; seed <= 40; ++seed) {
+      ++runs;
+      if (std::string wrong = RunSimultaneousJoin(seed, link); !wrong.empty()) {
+        failures.push_back("seed " + std::to_string(seed) + " delay " + std::to_string(link.delay_ms) + ":" + wrong);
+      }
+    }
+  }
+  std::string all;
+  for (const auto& f : failures) {
+    all += "\n  " + f;
+  }
+  EXPECT_TRUE(failures.empty()) << failures.size() << " of " << runs << " runs:" << all;
+}
+
 } // namespace
 } // namespace pp::live::live_testing

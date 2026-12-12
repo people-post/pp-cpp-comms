@@ -70,6 +70,9 @@ void LiveInBand::RunAsk() {
     return;
   }
   ask_due_ = false;
+  if (LiveRelayPath* path = session_.RelayPath(); !path || !path->Seated()) {
+    return; // the seat going live asks (a publisher announced in the attach's reply comes before it)
+  }
   auto key = EncodeLiveIdentityKey(LiveIdentityKey{spec_.self, spec_.public_key});
   if (!key) {
     log().warning << "identity key not sent: " << key.error().message << " session=" << session_.Id();
