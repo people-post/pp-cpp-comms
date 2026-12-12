@@ -50,6 +50,11 @@ void FarEnd::Start() {
   if (running_.exchange(true)) {
     return;
   }
+  {
+    std::lock_guard lock(rx_mu_);
+    meter_ = HearingMeter();
+    last_fed_ms_ = 0;
+  }
   sender_ = std::thread([this] { SendLoop(); });
 }
 
@@ -131,6 +136,7 @@ PhoneCallRig::~PhoneCallRig() {
 }
 
 std::string PhoneCallRig::Start(const std::string& session_id) {
+  script_.ResetPlayed(); // each call is heard from its own audio, not from the hearing check's last reading
   auto started = engine_->StartDuplex(session_id, [this](const MediaPacket& packet) { far_->Receive(packet); });
   if (!started) {
     return started.error().message;

@@ -121,7 +121,7 @@ is over, with or without an "ended".
 
 Checked after every step of a case or sequence. The times are fixed (ar2) from the matrix's measurements on Linux
 (Release, 2026-12-12): where a case recovers, both sides hear again within 1.75 s of the disruption's end (median
-0.42 s, the hearing check's own delay included); where the engine says so at all, it says so within 10 ms. The budgets
+0.34 s, the hearing check's own delay included); where the engine says so at all, it says so within 10 ms. The budgets
 keep the margin for slower machines (the CI runners, phones).
 
 | Id | Invariant | Measured by |
@@ -430,7 +430,8 @@ emulated iPhone, O1 and O2), `android_matrix_test` (D1, D3, D5, D8 on the emulat
   budget. I5: the start, the hang-up and the engine's health read (as a product's screen reads it) each return within
   the control budget.
 - **Between calls.** The hearing check holds its last reading (`HearingMeter::kHoldMs`); after a hang-up the runner
-  waits until neither side hears, so the next call is measured from silence, not from the one before. A control case
+  waits until neither side hears, and each call's start resets both meters (a meter fed again keeps its last reading
+  until its first window ends), so the next call is measured from its own audio, not from the one before. A control case
   (`Nothing`, no disruption) runs at every moment on each platform: a red there is the runner's.
 - **Known reds.** A red of a recorded finding is listed in its test's `kKnownReds` (a name pattern, the invariant,
   the finding): it runs, is printed, and is not asserted; every other red fails the test. Each line goes when ar3
