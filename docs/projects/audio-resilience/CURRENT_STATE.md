@@ -8,7 +8,7 @@ Design reshaped for this repository (AR007–AR010, AR006 accepted as the core):
 CallKit, is the baseline; certainty comes from our own tests and phones, never from logs of people's phones; the test
 bed comes first, then the matrix, then reconciliation and the fixes. **ar1 done** (v0.23.0): the fault backend (B3),
 the hearing check (B1), the session ports and the emulated iPhone and Android phone (B4), the cross-call ledger (B2),
-the audio devices out of the engine in `AudioIo` (AR011). **ar2 in progress** (the matrix): 663 cases on the emulated
+the audio devices out of the engine in `AudioIo` (AR011). **ar2 done** (the matrix): 663 cases on the emulated
 phones and the fault backend, each green or a recorded red (below); 77 of them run in CI, the rest by hand
 (`ctest -L matrix-full`); three new findings (G8–G10). No device baseline is
 run (Hongwei, 2026-12-12): the rules keep their evidence levels, and their variants are what the code is tested against.

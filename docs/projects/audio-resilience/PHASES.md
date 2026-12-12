@@ -65,7 +65,7 @@ Behaviour-neutral. Each step lands with the existing tests and golden traces unc
 - [x] D6 × M3–M7 × {separate devices, voice pair} with the fault backend, against I3, I4, I5 (I1, I2 logged)
 - [x] Bring in draft #9's `media_engine_redial_test` (I4: an ended call's stuck thread): `DeviceFaultRedialTest`, G8
 - [x] Each finding of DESIGN § Findings (in this repository) has its case (CURRENT_STATE lists them, red or green)
-- [ ] Each red case recorded in CURRENT_STATE; the matrix runs in CI with the red cases marked expected (a chosen
+- [x] Each red case recorded in CURRENT_STATE; the matrix runs in CI with the red cases marked expected (a chosen
   set of 77; the full product is labelled `matrix-full` and run by hand)
 
 **Exit:** the matrix runs in CI; every case is green or a recorded, expected red.
