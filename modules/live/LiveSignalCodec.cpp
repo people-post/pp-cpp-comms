@@ -2,10 +2,14 @@
 
 #include "crypto/MlDsa.h"
 
+#include <cstddef>
+#include <string>
 #include <type_traits>
 #include <utility>
 
 namespace pp::live {
+
+static_assert(kLiveIdentityKeyBytes == pp::crypto::kMlDsa65PublicKeyBytes);
 
 namespace {
 
@@ -72,6 +76,17 @@ public:
     pos_ += n;
     return true;
   }
+  /** A u16 length and the bytes. */
+  bool Bytes16(ByteVector& b) {
+    uint16_t n = 0;
+    if (!U16(n) || pos_ + n > bytes_.size()) {
+      return false;
+    }
+    b.assign(bytes_.begin() + static_cast<std::ptrdiff_t>(pos_),
+             bytes_.begin() + static_cast<std::ptrdiff_t>(pos_ + n));
+    pos_ += n;
+    return true;
+  }
   size_t Pos() const { return pos_; }
   size_t Left() const { return bytes_.size() - pos_; }
 
@@ -80,7 +95,7 @@ private:
   size_t pos_ = 0;
 };
 
-Roe<std::vector<uint8_t>> EncodeBody(const LiveSignal& signal) {
+Roe<std::vector<uint8_t>> EncodeSignalBody(const LiveSignal& signal) {
   std::vector<uint8_t> body;
   bool ok = true;
   std::visit(
@@ -118,16 +133,35 @@ Roe<std::vector<uint8_t>> EncodeBody(const LiveSignal& signal) {
   if (!ok) {
     return Error(std::string("live signal: ") + LiveSignalName(signal) + " does not travel in band as given");
   }
-  if (body.size() > kLiveSignalBodyMax) {
-    return Error(std::string("live signal: ") + LiveSignalName(signal) + " is over the in-band body limit");
+  return body;
+}
+
+Roe<std::vector<uint8_t>> EncodeBody(const LiveInBandBody& in) {
+  Roe<std::vector<uint8_t>> body = std::vector<uint8_t>{};
+  if (const auto* signal = std::get_if<LiveSignal>(&in)) {
+    body = EncodeSignalBody(*signal);
+  } else if (const auto* ask = std::get_if<LiveJoinAsk>(&in)) {
+    if (ask->note.size() > kLiveJoinNoteMax) {
+      return Error("live signal: a join ask's note over " + std::to_string(kLiveJoinNoteMax) + " bytes");
+    }
+    PutU16(*body, static_cast<uint16_t>(ask->note.size()));
+    body->insert(body->end(), ask->note.begin(), ask->note.end());
+  } else if (const auto* refused = std::get_if<LiveJoinRefused>(&in)) {
+    (void)PutStr8(*body, refused->reason.substr(0, kLiveSignalErrorMax));
+  }
+  if (!body) {
+    return body.error();
+  }
+  if (body->size() > kLiveSignalBodyMax) {
+    return Error(std::string("live signal: ") + LiveInBandBodyName(in) + " is over the in-band body limit");
   }
   return body;
 }
 
-Roe<LiveSignal> DecodeBody(const LiveSignalKind kind, const std::span<const uint8_t> body) {
+Roe<LiveInBandBody> DecodeBody(const LiveSignalKind kind, const std::span<const uint8_t> body) {
   Reader r(body);
   bool ok = false;
-  LiveSignal signal;
+  LiveInBandBody signal;
   switch (kind) {
     case LiveSignalKind::SeatNotice: {
       LiveSeatNotice s;
@@ -173,6 +207,20 @@ Roe<LiveSignal> DecodeBody(const LiveSignalKind kind, const std::span<const uint
       signal = s;
       break;
     }
+    case LiveSignalKind::JoinAsk: {
+      LiveJoinAsk s;
+      ok = r.Bytes16(s.note) && s.note.size() <= kLiveJoinNoteMax;
+      signal = s;
+      break;
+    }
+    case LiveSignalKind::JoinRefused: {
+      LiveJoinRefused s;
+      ok = r.Str8(s.reason) && s.reason.size() <= kLiveSignalErrorMax;
+      signal = s;
+      break;
+    }
+    case LiveSignalKind::IdentityKey:
+      break; // unsigned, its own layout (DecodeLiveIdentityKey)
   }
   if (!ok || r.Left() != 0) {
     return Error("live signal: a malformed body");
@@ -181,6 +229,9 @@ Roe<LiveSignal> DecodeBody(const LiveSignalKind kind, const std::span<const uint
 }
 
 const char kSignedPrefix[] = "live-signal|";
+// Signals and join messages in band are SeatNotice..JoinRefused; an identity key has its own layout.
+constexpr auto kFirstSignedKind = static_cast<uint8_t>(LiveSignalKind::SeatNotice);
+constexpr auto kLastSignedKind = static_cast<uint8_t>(LiveSignalKind::JoinRefused);
 
 } // namespace
 
@@ -205,6 +256,20 @@ std::optional<LiveSignalKind> InBandKindOf(const LiveSignal& signal) {
       signal);
 }
 
+std::optional<LiveSignalKind> InBandKindOf(const LiveInBandBody& body) {
+  if (const auto* signal = std::get_if<LiveSignal>(&body)) {
+    return InBandKindOf(*signal);
+  }
+  return std::holds_alternative<LiveJoinAsk>(body) ? LiveSignalKind::JoinAsk : LiveSignalKind::JoinRefused;
+}
+
+const char* LiveInBandBodyName(const LiveInBandBody& body) {
+  if (const auto* signal = std::get_if<LiveSignal>(&body)) {
+    return LiveSignalName(*signal);
+  }
+  return std::holds_alternative<LiveJoinAsk>(body) ? "join_ask" : "join_refused";
+}
+
 uint16_t LiveSignalLifetimeMs(const LiveSignalKind kind) {
   switch (kind) {
     case LiveSignalKind::SeatNotice:
@@ -213,17 +278,20 @@ uint16_t LiveSignalLifetimeMs(const LiveSignalKind kind) {
     case LiveSignalKind::SeatTrouble:
     case LiveSignalKind::SeatRefused:
     case LiveSignalKind::Caps:
+    case LiveSignalKind::JoinAsk:
+    case LiveSignalKind::JoinRefused:
+    case LiveSignalKind::IdentityKey:
       return 15'000;
   }
   return 3'000;
 }
 
 Roe<std::vector<uint8_t>> EncodeLiveSignalUnsigned(const LiveInBandSignal& signal) {
-  const std::optional<LiveSignalKind> kind = InBandKindOf(signal.signal);
+  const std::optional<LiveSignalKind> kind = InBandKindOf(signal.body);
   if (!kind) {
-    return Error(std::string("live signal: ") + LiveSignalName(signal.signal) + " does not travel in band");
+    return Error(std::string("live signal: ") + LiveInBandBodyName(signal.body) + " does not travel in band");
   }
-  auto body = EncodeBody(signal.signal);
+  auto body = EncodeBody(signal.body);
   if (!body) {
     return body.error();
   }
@@ -255,16 +323,15 @@ Roe<LiveSignalRead> DecodeLiveSignal(const std::span<const uint8_t> message) {
   uint8_t kind = 0;
   LiveSignalRead read;
   uint16_t body_size = 0;
-  if (!r.U8(kind) || kind < static_cast<uint8_t>(LiveSignalKind::SeatNotice) ||
-      kind > static_cast<uint8_t>(LiveSignalKind::Caps) || !r.U32(read.signal.number) || !r.Str8(read.signal.to) ||
-      !r.U16(body_size) || body_size != r.Left()) {
+  if (!r.U8(kind) || kind < kFirstSignedKind || kind > kLastSignedKind || !r.U32(read.signal.number) ||
+      !r.Str8(read.signal.to) || !r.U16(body_size) || body_size != r.Left()) {
     return Error("live signal: a malformed header");
   }
   auto signal = DecodeBody(static_cast<LiveSignalKind>(kind), message.subspan(r.Pos(), body_size));
   if (!signal) {
     return signal.error();
   }
-  read.signal.signal = std::move(*signal);
+  read.signal.body = std::move(*signal);
   read.unsigned_message = message.first(unsigned_size);
   read.signature = message.subspan(unsigned_size);
   return read;
@@ -289,6 +356,35 @@ bool VerifyLiveSignal(const LiveSessionId& session, const ByteVector& public_key
   auto ok = pp::crypto::MlDsa::Verify(public_key, ByteVector(signed_bytes.begin(), signed_bytes.end()),
                                       ByteVector(read.signature.begin(), read.signature.end()));
   return ok && *ok;
+}
+
+bool IsLiveIdentityKeyMessage(const std::span<const uint8_t> message) {
+  return !message.empty() && message.front() == static_cast<uint8_t>(LiveSignalKind::IdentityKey);
+}
+
+Roe<std::vector<uint8_t>> EncodeLiveIdentityKey(const LiveIdentityKey& key) {
+  if (key.public_key.size() != kLiveIdentityKeyBytes) {
+    return Error("live identity key: not an ML-DSA-65 public key");
+  }
+  std::vector<uint8_t> out;
+  PutU8(out, static_cast<uint8_t>(LiveSignalKind::IdentityKey));
+  if (key.id.empty() || !PutStr8(out, key.id)) {
+    return Error("live identity key: an id empty or over 255 bytes");
+  }
+  PutU16(out, static_cast<uint16_t>(key.public_key.size()));
+  out.insert(out.end(), key.public_key.begin(), key.public_key.end());
+  return out;
+}
+
+Roe<LiveIdentityKey> DecodeLiveIdentityKey(const std::span<const uint8_t> message) {
+  Reader r(message);
+  uint8_t kind = 0;
+  LiveIdentityKey key;
+  if (!r.U8(kind) || kind != static_cast<uint8_t>(LiveSignalKind::IdentityKey) || !r.Str8(key.id) || key.id.empty() ||
+      !r.Bytes16(key.public_key) || key.public_key.size() != kLiveIdentityKeyBytes || r.Left() != 0) {
+    return Error("live identity key: malformed");
+  }
+  return key;
 }
 
 } // namespace pp::live

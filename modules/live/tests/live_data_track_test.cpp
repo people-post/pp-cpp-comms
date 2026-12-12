@@ -131,5 +131,35 @@ TEST(LiveDataTrackTest, ASenderThatLeftIsForgotten) {
   EXPECT_TRUE(rx.Tick(5000).lost.empty());
 }
 
+TEST(LiveDataTrackTest, FromTheFirstEverythingBeforeTheFirstFrameIsAskedFor) {
+  LiveDataTiming timing;
+  timing.reorder_wait_ms = 20;
+  LiveDataReceiver rx(timing);
+  rx.FromFirst(4, 15);
+  ASSERT_TRUE(rx.OnFrame(4, 15, 1, 3, 1000, 0)) << "handed over as it comes";
+  EXPECT_EQ(rx.Missing(), 2u);
+  const auto step = rx.Tick(30);
+  ASSERT_EQ(step.ask.size(), 1u);
+  EXPECT_EQ(step.ask[0].seqs, (std::vector<uint32_t>{1, 2})) << "the sender's count starts at 1";
+  ASSERT_TRUE(rx.OnFrame(4, 15, 1, 1, 1000, 40));
+  ASSERT_TRUE(rx.OnFrame(4, 15, 1, 2, 1000, 40));
+  EXPECT_EQ(rx.Missing(), 0u);
+  // Without it, a first frame starts the count.
+  ASSERT_TRUE(rx.OnFrame(5, 15, 1, 3, 1000, 0));
+  EXPECT_EQ(rx.Missing(), 0u);
+}
+
+TEST(LiveDataTrackTest, FromTheFirstASenderHeardLateHasOnlyItsLastFramesAskedFor) {
+  LiveDataReceiver rx;
+  rx.FromFirst(4, 15);
+  ASSERT_TRUE(rx.OnFrame(4, 15, 1, 1'000'000, 1000, 0));
+  EXPECT_EQ(rx.Missing(), LiveDataReceiver::kMaxGapsPerChannel);
+  EXPECT_TRUE(rx.Tick(100).lost.empty()) << "what came before the bound is its history, not a loss";
+  // Asked for once a frame came: one that comes after is no longer from the first.
+  rx.FromFirst(4, 15);
+  ASSERT_TRUE(rx.OnFrame(4, 15, 1, 1'000'001, 1000, 0));
+  EXPECT_EQ(rx.Missing(), LiveDataReceiver::kMaxGapsPerChannel);
+}
+
 } // namespace
 } // namespace pp::live

@@ -1,11 +1,13 @@
 #pragma once
 
+#include "core/crypto/CryptoTypes.h"
 #include "live/LiveErrorCode.h"
 #include "live/hub/LiveDataPlane.h"
 #include "live/LiveIds.h"
 #include "live/LiveSignal.h"
 
 #include <memory>
+#include <string>
 
 #include <variant>
 #include <vector>
@@ -69,6 +71,21 @@ struct Signal {
   LiveParticipantId from;
   LiveSignal signal;
 };
+/**
+ * Joining in band: `who`, not admitted on this device, asks to be, with its product's `note`; its identity key is bound
+ * (its ask verified with it). A newcomer the link did not name asks the members; each member it was not told of asks
+ * the newcomer in turn. It is not in the session (no seat, no data from it) until the product calls
+ * `LiveSession::AdmitJoiner` or `RefuseJoiner`, after its own check.
+ */
+struct JoinAsked {
+  LiveParticipantId who;
+  ByteVector note;
+};
+/** Joining in band: `by`'s product refused this device (`reason`, for logs): it may not ask again in the session. */
+struct JoinRefused {
+  LiveParticipantId by;
+  std::string reason;
+};
 /** The session's own work is due (its in-band seat's timers, a signal that came): the product calls `Run(work)`. */
 struct Work {
   std::shared_ptr<LiveSessionWork> work;
@@ -77,6 +94,6 @@ struct Work {
 
 using LiveEvent = std::variant<live_event::Left, live_event::Quiet, live_event::CutOff, live_event::TakenAsGone,
                                live_event::GaveUp, live_event::DataMessage, live_event::DataLost, live_event::DataWake,
-                               live_event::Signal, live_event::Work>;
+                               live_event::Signal, live_event::JoinAsked, live_event::JoinRefused, live_event::Work>;
 
 } // namespace pp::live

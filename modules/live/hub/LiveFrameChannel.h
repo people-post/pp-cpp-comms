@@ -85,6 +85,9 @@ public:
   uint32_t LocalStreamId() const { return local_stream_id_.load(); }
   void SetLocalStreamId(uint32_t id);
   void AddRemoteStream(uint32_t id);
+  /** Hear `id`'s in-band signals alone (a joiner not admitted), or stop; a stream taken whole is not affected. */
+  void HearSignalsOf(uint32_t id);
+  void StopHearingSignalsOf(uint32_t id);
   /** V067: `id`'s publisher left: its frames are dropped from now, its liveness and keyframe ask forgotten. */
   void DropRemoteStream(uint32_t id);
   /** When a fresh frame of `id` last opened (V067), on the channel's clock; 0: none since it was added. */
@@ -135,6 +138,7 @@ private:
   mutable std::mutex owner_mu_;
   std::shared_ptr<LiveKeyRing> keys_;
   std::unordered_set<uint32_t> wanted_;
+  std::unordered_set<uint32_t> signals_only_;
   std::shared_ptr<LiveSendPort> send_;
   std::unordered_set<uint32_t> video_refresh_sent_;
   std::atomic<uint32_t> local_stream_id_{0};

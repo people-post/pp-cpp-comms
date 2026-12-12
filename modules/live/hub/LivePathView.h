@@ -22,6 +22,8 @@ struct LivePathView {
   std::shared_ptr<LiveKeyRing> keys;
   /** The others' streams the session takes; a frame of any other is dropped. */
   std::unordered_set<uint32_t> wanted;
+  /** Streams heard for live's signals alone (a joiner not admitted): their channel-15 data frames, nothing else. */
+  std::unordered_set<uint32_t> signals_only;
   /** This device's publisher stream (0: none). */
   uint32_t local_stream_id = 0;
   /** The product's AEAD context for the frames (e.g. calls' "call-media-sfu|<call id>"): live never spells it. */

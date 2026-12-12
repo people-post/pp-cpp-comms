@@ -126,7 +126,15 @@ bool LiveDataReceiver::OnFrame(const uint32_t stream_id, const uint8_t channel, 
                                const uint32_t seq, const uint16_t lifetime_ms, const int64_t now_ms) {
   std::lock_guard lock(mu_);
   Track& t = tracks_[KeyOf(stream_id, channel)];
-  if (t.highest == 0 || t.instance != instance) {
+  if (t.highest == 0 && t.from_first) {
+    // Asked from the first (FromFirst): what came before this frame is missing, as any gap is; a sender heard late
+    // (seqs far above 1) has its last kMaxGapsPerChannel asked for, and what came before them is its history, not a loss.
+    t.from_first = false;
+    t.instance = instance;
+    if (seq > kMaxGapsPerChannel + 1) {
+      t.highest = seq - static_cast<uint32_t>(kMaxGapsPerChannel) - 1;
+    }
+  } else if (t.highest == 0 || t.instance != instance) {
     // The sender's first frame here, or a restarted sender: its count starts at this one.
     t = Track{};
     t.instance = instance;
@@ -205,6 +213,14 @@ std::optional<int64_t> LiveDataReceiver::NextDueMs() const {
     }
   }
   return due;
+}
+
+void LiveDataReceiver::FromFirst(const uint32_t stream_id, const uint8_t channel) {
+  std::lock_guard lock(mu_);
+  Track& t = tracks_[KeyOf(stream_id, channel)];
+  if (t.highest == 0) {
+    t.from_first = true;
+  }
 }
 
 void LiveDataReceiver::Forget(const uint32_t stream_id) {

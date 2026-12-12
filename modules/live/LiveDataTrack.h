@@ -125,6 +125,11 @@ public:
   /** What is due now: gaps to ask for (at most 64 seqs per ask), messages given up. */
   Step Tick(int64_t now_ms);
   std::optional<int64_t> NextDueMs() const;
+  /**
+   * `stream_id`'s `channel` counts from its first seq, not from where it is first heard: what came before its first
+   * frame here is asked for (a joiner's first messages, sent before this device subscribed). Heard already: no change.
+   */
+  void FromFirst(uint32_t stream_id, uint8_t channel);
   /** `stream_id`'s sender left: its counts go. */
   void Forget(uint32_t stream_id);
   /** Missing seqs now, across senders (tests, health). */
@@ -142,6 +147,8 @@ private:
   struct Track {
     uint64_t instance = 0;
     uint32_t highest = 0;
+    /** Not heard yet, and asked from its first seq (FromFirst). */
+    bool from_first = false;
     /** Seqs below `highest` still missing: one of them coming is new; any other seq below is a repeat or given up. */
     std::map<uint32_t, Gap> gaps;
   };

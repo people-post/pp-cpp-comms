@@ -146,6 +146,10 @@ void LiveRelayPath::OnSeatEvent(LiveRelaySeatEvent& event) {
     if (seat_.IsCurrent(*lost)) {
       OnSeatLost();
     }
+  } else if (auto* publisher = std::get_if<live_seat_event::Publisher>(&event)) {
+    if (host_) {
+      host_->OnPublisher(publisher->stream_id, publisher->joined);
+    }
   }
 }
 

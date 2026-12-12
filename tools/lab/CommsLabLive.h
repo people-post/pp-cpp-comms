@@ -28,8 +28,9 @@ class LabLive {
 public:
   using EmitFn = std::function<void(const pp::common::Object&)>;
 
-  /** `self`: this device's id in the session (its account); `signing_key`: its device's ML-DSA secret key. */
-  LabLive(mesh::MeshMediaRelay& relay, std::string self, std::vector<uint8_t> signing_key, EmitFn emit);
+  /** `self`: this device's id in the session (its account); `signing_key` and `public_key`: its device's ML-DSA keys. */
+  LabLive(mesh::MeshMediaRelay& relay, std::string self, std::vector<uint8_t> signing_key,
+          std::vector<uint8_t> public_key, EmitFn emit);
   ~LabLive();
   LabLive(const LabLive&) = delete;
   LabLive& operator=(const LabLive&) = delete;
@@ -46,6 +47,8 @@ private:
   void Member(const pp::common::Object& cmd);
   void Send(const pp::common::Object& cmd);
   void Signal(const pp::common::Object& cmd);
+  void Admit(const pp::common::Object& cmd);
+  void RefuseJoiner(const pp::common::Object& cmd);
   void Forge();
   void Replay();
   void State();
@@ -57,6 +60,7 @@ private:
   mesh::MeshMediaRelay& relay_;
   std::string self_;
   std::vector<uint8_t> signing_key_;
+  std::vector<uint8_t> public_key_;
   EmitFn emit_;
   RuntimeOwnerExecutor executor_{live::kMediaSessionsOwner};
   OwnerTasks tasks_{executor_};
@@ -72,6 +76,9 @@ private:
   };
   std::vector<Got> signals_;
   std::vector<Got> data_;
+  /** Who asked to be admitted (`what`: the note), and who refused this device (`what`: the reason). */
+  std::vector<Got> asked_;
+  std::vector<Got> refused_by_;
 };
 
 } // namespace pp::calls

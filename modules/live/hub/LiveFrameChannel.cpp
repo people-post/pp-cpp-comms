@@ -1,5 +1,6 @@
 #include "live/hub/LiveFrameChannel.h"
 
+#include "live/LiveSignalCodec.h"
 #include "mesh/l4/shared/MediaFrame.h"
 #include "mesh/types/MediaChannel.h"
 
@@ -44,6 +45,7 @@ void LiveFrameChannel::PublishLocked() {
   auto view = std::make_shared<LivePathView>();
   view->keys = keys_;
   view->wanted = wanted_;
+  view->signals_only = signals_only_;
   view->local_stream_id = local_stream_id_.load();
   view->frame_context = frame_context_;
   view->send = send_;
@@ -219,7 +221,10 @@ std::function<void(mesh::MediaDataFrame)> LiveFrameChannel::MakeFrameSink(std::s
       // The data track's (TC009): to the session's plane, never the engine, and no one is marked alive by it (V067's
       // freshness is audio's and video's).
       const std::shared_ptr<const LivePathView> view = self->View();
-      if (view->data && view->wanted.contains(frame.stream_id)) {
+      const bool heard =
+          view->wanted.contains(frame.stream_id) || (view->signals_only.contains(frame.stream_id) &&
+                                                     mesh::DataChannelNumberOf(frame.channel_id) == kLiveSignalChannel);
+      if (view->data && heard) {
         (void)view->data->OnFrame(LiveDataVia::Relay, frame.stream_id, mesh::DataChannelNumberOf(frame.channel_id),
                                   frame.instance, frame.seq, *plain, now);
       }
@@ -276,6 +281,18 @@ void LiveFrameChannel::SetLocalStreamId(const uint32_t id) {
 void LiveFrameChannel::AddRemoteStream(const uint32_t id) {
   std::lock_guard lock(owner_mu_);
   wanted_.insert(id);
+  PublishLocked();
+}
+
+void LiveFrameChannel::HearSignalsOf(const uint32_t id) {
+  std::lock_guard lock(owner_mu_);
+  signals_only_.insert(id);
+  PublishLocked();
+}
+
+void LiveFrameChannel::StopHearingSignalsOf(const uint32_t id) {
+  std::lock_guard lock(owner_mu_);
+  signals_only_.erase(id);
   PublishLocked();
 }
 

@@ -6,7 +6,7 @@ tag (CL001).
 
 ## Now
 
-- C1–C13 pass in the lab's container; the version runs (C1, C7, C9, C10) run against the newest older tag's node.
+- C1–C14 pass in the lab's container (C14, joining in band, 2026-12-12: 10 runs ok); the version runs (C1, C7, C9, C10) run against the newest older tag's node.
 - The nightly's first hosted run (2026-12-12, main at v0.17.1, against v0.17.0's node): all 63 runs ok (21 scenarios
   ×3), each scenario's three within 0.4 s and as long as on a workstation (C8 the longest, 51 s). Its log upload failed
   on the call-control inboxes' file names (an account id's ':'): the logs now go up as one archive, and the node

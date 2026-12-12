@@ -31,7 +31,10 @@ struct SimRelaySpec {
 
 /**
  * A `media_relay` in the simulation (S2): quotes, accepts or refuses, seats clients in a session, and forwards each
- * frame by its stream id to every other seat of the session that subscribed to it. It can refuse quotes, be full, drop
+ * frame by its stream id to every other seat of the session that subscribed to it. A seat whose quote asked for the
+ * session's publishers is told them as the mesh's relay tells them (MediaRelayPublishers.h): the set right after its
+ * attach reply, then a stream joining at its first frame from a seat and leaving with the last seat that published it.
+ * It can refuse quotes, be full, drop
  * one client's session (the client hears TransportLost) or go away altogether (every session lost, later requests
  * unanswered). It never opens a frame: what it forwards is what the publisher sealed.
  *
@@ -62,6 +65,8 @@ public:
   void Back();
 
   // --- What it holds --------------------------------------------------------------------------------
+  /** Data repairs passed on to a stream's publisher since the start. */
+  size_t RepairsPassed() const { return repairs_passed_; }
   /** Seated client PeerIds in `session_id`, in seat order. */
   std::vector<std::string> SeatsOf(const std::string& session_id) const;
   /** `client_peer_id`'s seat takes `stream_id`'s `channel_id` (it subscribed to it). */
@@ -76,7 +81,17 @@ private:
     SimRelayClient* client = nullptr;
     std::string session_id;
     std::set<std::pair<uint32_t, uint16_t>> subscriptions;
+    /** Its quote asked for the session's publishers. */
+    bool publishers = false;
+    /** The streams it published (announced to the others). */
+    std::set<uint32_t> published;
   };
+  /** The streams the seats of `session_id` other than `except` published. */
+  std::set<uint32_t> PublishedIn(const std::string& session_id, const std::string& except) const;
+  /** What `peer`'s seat is told right after its attach reply: the session's publishers (none: it did not ask). */
+  std::vector<uint32_t> PublishersFor(const std::string& peer) const;
+  /** Tell the seats of `session_id` that asked (all but `except`) that `stream_id` joined or left. */
+  void Announce(const std::string& session_id, const std::string& except, uint32_t stream_id, bool joined);
 
   // Reached by its clients (on arrival at the relay, through the SimNet).
   /** The device that runs this relay seats itself in `session_id` (no quote: its own relay, AttachAsLocalHop). */
@@ -86,6 +101,8 @@ private:
                                                              const std::string& session_id);
   void OnSubscribe(const std::string& from, uint32_t stream_id, uint16_t channel_id, bool subscribe);
   void OnFrame(const std::string& from, const mesh::MediaDataFrame& frame);
+  /** `from` asks for `stream_id`'s `channel_id` seqs again: passed to the seat of its session that published it. */
+  void OnRepair(const std::string& from, uint32_t stream_id, uint16_t channel_id, const std::vector<uint32_t>& seqs);
   void OnDetach(const std::string& from);
   /** The client is going: it is no seat any more, and never called again. */
   void Forget(SimRelayClient& client);
@@ -100,6 +117,9 @@ private:
   std::string refuse_why_;
   int quotes_ = 0;
   std::set<std::string> quotes_open_;
+  /** Open quotes that asked for the session's publishers. */
+  std::set<std::string> quotes_with_publishers_;
+  size_t repairs_passed_ = 0;
   /** Seats by client PeerId. */
   std::map<std::string, Seat> seats_;
   std::vector<std::string> seat_order_;
@@ -164,6 +184,14 @@ public:
   mesh::MediaRelayRoe<mesh::MediaRelayAttachResult> AttachAsLocalHop(
       const std::string& session_id, std::function<void(mesh::MediaDataFrame)> on_frame) override;
   mesh::MediaRelayRoe<void> Subscribe(uint32_t stream_id, uint16_t channel_id) override;
+  void SetPublisherHandler(std::function<void(uint32_t stream_id, bool joined)> on_publisher) override {
+    on_publisher_ = std::move(on_publisher);
+  }
+  /** A data repair goes to the relay, which asks the stream's publisher in the session (its repair handler). */
+  mesh::MediaRelayRoe<void> RequestRepair(uint32_t stream_id, uint16_t channel_id, std::vector<uint32_t> seqs) override;
+  void SetRepairHandler(std::function<void(uint16_t channel_id, std::vector<uint32_t> seqs)> on_repair) override {
+    on_repair_ = std::move(on_repair);
+  }
   mesh::MediaRelayRoe<void> Unsubscribe(uint32_t stream_id, uint16_t channel_id) override;
   mesh::MediaRelayRoe<void> SendFrame(const mesh::MediaDataFrame& frame) override;
   void Detach() override;
@@ -193,6 +221,10 @@ private:
   void Commit(SimRelay& relay, const std::string& hop_peer_key, const std::string& session_id,
               std::function<void(mesh::MediaDataFrame)> on_frame);
   void OnFrameArrived(uint64_t session, const mesh::MediaDataFrame& frame);
+  /** The relay says `stream_id` joined or left the session `session` (an older session's word is dropped). */
+  void OnPublisherArrived(uint64_t session, uint32_t stream_id, bool joined);
+  /** The relay asks this publisher for `channel_id`'s `seqs` again. */
+  void OnRepairArrived(uint64_t session, uint16_t channel_id, const std::vector<uint32_t>& seqs);
   void Note(const std::string& what);
   /** The path to `relay` (one-way delay), or false when there is none or it is down. */
   bool PathTo(const SimRelay& relay) const;
@@ -212,6 +244,10 @@ private:
   /** Bumped by each attach and each loss: a frame or a reply for an older session is dropped. */
   uint64_t session_ = 0;
   std::function<void(mesh::MediaDataFrame)> on_frame_;
+  std::function<void(uint32_t, bool)> on_publisher_;
+  std::function<void(uint16_t, std::vector<uint32_t>)> on_repair_;
+  /** The publishers the relay told of in this session (a repeat says nothing). */
+  std::set<uint32_t> publishers_held_;
   std::function<void(const mesh::MediaDataFrame&)> tap_;
   std::map<uint64_t, std::function<void(mesh::MediaRelayClientLoss)>> observers_;
   uint64_t next_observer_ = 0;

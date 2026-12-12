@@ -71,11 +71,18 @@ class CommsNode(LabNode):
 
     # --- The live mode (--live: a product without calls, live-products LP002) ---
 
-    def live(self, session, relay, members, timeout=30):
-        """The session on `relay` (a seed's address), the other `members` admitted with their keys; once seated."""
-        return self.command("live", timeout, cmd="live", session=session, relay=relay,
+    def live(self, session, relay, members, timeout=30, note=""):
+        """The session on `relay` (a seed's address), the other `members` admitted with their keys (none: this device
+        asks to join, with `note`); once seated."""
+        return self.command("live", timeout, cmd="live", session=session, relay=relay, note=note,
                             members=[{"id": m.account, "identity_key": m.ready.get("identity_key", "")}
                                      for m in members])
+
+    def admit(self, who):
+        return self.command("admit", 15, cmd="admit", id=who.account)
+
+    def refuse(self, who, reason):
+        return self.command("refuse", 15, cmd="refuse", id=who.account, reason=reason)
 
     def send_text(self, text):
         return self.command("send", 15, cmd="send", text=text)
@@ -186,6 +193,11 @@ def got(state, field, sender, what):
     """How many of `state`'s signals (kind) or data (text) came from `sender` and read `what`."""
     key = "kind" if field == "signals" else "text"
     return len([x for x in state.get(field, []) if x.get("from") == sender.account and x.get(key) == what])
+
+
+def asked(state, sender):
+    """The notes `sender` asked to be admitted with, in `state`."""
+    return [x.get("note") for x in state.get("asked", []) if x.get("from") == sender.account]
 
 
 def introduce(pairs):
@@ -617,6 +629,43 @@ def live_replay(s):
         s.expect(f"{name}: the replay refused", state.get("refused") == 1, state)
 
 
+def live_join(s):
+    """C14 — joining in band (live-products LP002): a and b on a LAN in the session their link names; c, whom it does
+    not name, takes the seat later and asks with a note. Expect a and b to hear c ask once, with its note, and c to
+    hear a and b ask; a admits c (and c, a): c's data reaches a; b refuses c: c is told, by b, and b takes nothing
+    from c."""
+    seeds, _ = lan(s, ["a", "b", "c"])
+    a, b, c = live_devices(s, ["a", "b", "c"], seeds)
+    live_session(s, [a, b], seeds[0])
+    time.sleep(1)
+    r = c.live("game:table-1", seeds[0], [], note="seat 3")
+    s.expect("c: seated", r.get("ok"), r)
+    states = until([a, b, c], lambda st: asked(st["a"], c) and asked(st["b"], c)
+                   and asked(st["c"], a) and asked(st["c"], b), 20)
+    for name in ("a", "b"):
+        s.expect(f"{name}: c asked once, with its note", asked(states[name], c) == ["seat 3"], states[name])
+    s.expect("c: a and b asked", asked(states["c"], a) == [""] and asked(states["c"], b) == [""], states["c"])
+    s.expect("a and b: not each other", not asked(states["a"], b) and not asked(states["b"], a), states)
+    for one, other in ((a, c), (c, a)):
+        r = one.admit(other)
+        s.expect(f"{one.name} admits {other.name}", r.get("ok"), r)
+    r = b.refuse(c, "the table is full")
+    s.expect("b refuses c", r.get("ok"), r)
+    time.sleep(1)
+    r = c.send_text("hello from c")
+    s.expect("c sends data", r.get("ok"), r)
+
+    def arrived(st):
+        return got(st["a"], "data", c, "hello from c") and st["c"].get("refused_by")
+
+    states = until([a, b, c], arrived, 15)
+    s.expect("a: c's data, as c's", got(states["a"], "data", c, "hello from c") == 1, states["a"])
+    s.expect("b: nothing from c", got(states["b"], "data", c, "hello from c") == 0, states["b"])
+    s.expect("c: refused by b", [(x.get("from"), x.get("reason")) for x in states["c"].get("refused_by", [])]
+             == [(b.account, "the table is full")], states["c"])
+    s.expect("no one held", all(x.get("joiners") == 0 for x in (states["a"], states["b"])), states)
+
+
 SCENARIOS = {
     "C1": lan_call,
     "C2": relayed_call,
@@ -631,6 +680,7 @@ SCENARIOS = {
     "C11": live_product,
     "C12": live_forgery,
     "C13": live_replay,
+    "C14": live_join,
 }
 
 # Run again between versions (CL004): which devices take the older build, each way round.

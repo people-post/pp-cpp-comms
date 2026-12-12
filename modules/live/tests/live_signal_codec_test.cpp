@@ -8,6 +8,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <iomanip>
 #include <sstream>
 #include <string>
@@ -29,7 +30,7 @@ LiveInBandSignal Notice() {
   LiveInBandSignal s;
   s.number = 7;
   s.to = "B";
-  s.signal = LiveSeatNotice{"QmRelay", "/ip4/1.2.3.4/udp/443/p2p/QmRelay", 0x01020304};
+  s.body = LiveSignal{LiveSeatNotice{"QmRelay", "/ip4/1.2.3.4/udp/443/p2p/QmRelay", 0x01020304}};
   return s;
 }
 
@@ -63,7 +64,7 @@ TEST(LiveSignalCodecTest, EveryKindInBandReadsBackAsSent) {
     ASSERT_TRUE(message);
     auto read = DecodeLiveSignal(*message);
     ASSERT_TRUE(read) << LiveSignalName(signal) << ": " << read.error().message;
-    EXPECT_EQ(read->signal.signal, signal) << LiveSignalName(signal);
+    EXPECT_EQ(read->signal.body, LiveInBandBody{signal}) << LiveSignalName(signal);
     EXPECT_EQ(read->signal.number, 3u);
     EXPECT_TRUE(read->signal.to.empty());
     EXPECT_TRUE(VerifyLiveSignal("game:t1", keys->public_key, *read)) << LiveSignalName(signal);
@@ -135,6 +136,79 @@ TEST(LiveSignalCodecTest, AMalformedMessageIsNotRead) {
   extra.push_back(0);
   extra.insert(extra.end(), message->end() - kLiveSignalSignatureBytes, message->end());
   EXPECT_FALSE(DecodeLiveSignal(extra)) << "a body longer than it says";
+}
+
+// --- Joining in band -------------------------------------------------------------------------------------------------
+
+TEST(LiveSignalCodecTest, AJoinAsksAndARefusalsBytesArePinned) {
+  auto ask = EncodeLiveSignalUnsigned(LiveInBandSignal{7, "", LiveJoinAsk{ByteVector{'h', 'i'}}});
+  ASSERT_TRUE(ask) << ask.error().message;
+  // [kind 6][number 7][to ""][body 4: note length 2, "hi"].
+  EXPECT_EQ(Hex(*ask),
+            "06070000000004000200"
+            "6869");
+  auto refused = EncodeLiveSignalUnsigned(LiveInBandSignal{7, "J", LiveJoinRefused{"full"}});
+  ASSERT_TRUE(refused) << refused.error().message;
+  // [kind 7][number 7][to "J"][body 5: reason "full"].
+  EXPECT_EQ(Hex(*refused),
+            "070700000001"
+            "4a"
+            "0500"
+            "0466756c6c");
+}
+
+TEST(LiveSignalCodecTest, AnIdentityKeysBytesArePinnedAndReadBack) {
+  const auto keys = pp::crypto::MlDsa::GenerateKeyPair();
+  ASSERT_TRUE(keys);
+  auto bytes = EncodeLiveIdentityKey(LiveIdentityKey{"J", keys->public_key});
+  ASSERT_TRUE(bytes) << bytes.error().message;
+  // [kind 8][id "J"][key length 1952][the key]: unsigned, its own layout.
+  EXPECT_EQ(Hex(std::span<const uint8_t>(*bytes).first(5)), "08014aa007");
+  EXPECT_TRUE(std::equal(keys->public_key.begin(), keys->public_key.end(), bytes->begin() + 5));
+  EXPECT_EQ(bytes->size(), 1u + 2u + 2u + kLiveIdentityKeyBytes);
+  EXPECT_TRUE(IsLiveIdentityKeyMessage(*bytes));
+  EXPECT_LE(bytes->size(), kLiveDataMaxMessageBytes);
+  auto read = DecodeLiveIdentityKey(*bytes);
+  ASSERT_TRUE(read) << read.error().message;
+  EXPECT_EQ(*read, (LiveIdentityKey{"J", keys->public_key}));
+  EXPECT_FALSE(DecodeLiveSignal(*bytes)) << "not a signed message";
+}
+
+TEST(LiveSignalCodecTest, JoiningMessagesReadBackAndFit) {
+  const auto keys = pp::crypto::MlDsa::GenerateKeyPair();
+  ASSERT_TRUE(keys);
+  const std::string id(51, 'i');
+  for (const LiveInBandBody& body :
+       {LiveInBandBody{LiveJoinAsk{ByteVector(kLiveJoinNoteMax, 0xAB)}}, LiveInBandBody{LiveJoinAsk{}},
+        LiveInBandBody{LiveJoinRefused{std::string(kLiveSignalErrorMax, 'r')}}}) {
+    auto unsigned_message = EncodeLiveSignalUnsigned(LiveInBandSignal{0xFFFFFFFF, id, body});
+    ASSERT_TRUE(unsigned_message) << LiveInBandBodyName(body) << ": " << unsigned_message.error().message;
+    auto message = SignLiveSignal("game:t1", keys->secret_key, std::move(*unsigned_message));
+    ASSERT_TRUE(message);
+    EXPECT_LE(message->size(), kLiveDataMaxMessageBytes) << LiveInBandBodyName(body);
+    EXPECT_FALSE(IsLiveIdentityKeyMessage(*message));
+    auto read = DecodeLiveSignal(*message);
+    ASSERT_TRUE(read) << LiveInBandBodyName(body) << ": " << read.error().message;
+    EXPECT_EQ(read->signal.body, body) << LiveInBandBodyName(body);
+    EXPECT_TRUE(VerifyLiveSignal("game:t1", keys->public_key, *read));
+  }
+}
+
+TEST(LiveSignalCodecTest, AJoinMessageOutOfBoundsIsRefused) {
+  EXPECT_FALSE(EncodeLiveSignalUnsigned(LiveInBandSignal{1, "", LiveJoinAsk{ByteVector(kLiveJoinNoteMax + 1, 0)}}))
+      << "a note over the cap";
+  auto cut = EncodeLiveSignalUnsigned(LiveInBandSignal{1, "J", LiveJoinRefused{std::string(500, 'r')}});
+  ASSERT_TRUE(cut) << "a long reason is cut, not refused";
+  const auto keys = pp::crypto::MlDsa::GenerateKeyPair();
+  ASSERT_TRUE(keys);
+  ByteVector short_key(keys->public_key.begin(), keys->public_key.end() - 1);
+  EXPECT_FALSE(EncodeLiveIdentityKey(LiveIdentityKey{"J", short_key})) << "a key not ML-DSA-65's";
+  EXPECT_FALSE(EncodeLiveIdentityKey(LiveIdentityKey{"", keys->public_key})) << "no id";
+  auto bytes = *EncodeLiveIdentityKey(LiveIdentityKey{"J", keys->public_key});
+  bytes.push_back(0);
+  EXPECT_FALSE(DecodeLiveIdentityKey(bytes)) << "trailing bytes";
+  bytes.resize(bytes.size() - 2);
+  EXPECT_FALSE(DecodeLiveIdentityKey(bytes)) << "a key cut short";
 }
 
 } // namespace

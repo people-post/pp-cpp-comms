@@ -1,5 +1,7 @@
 #include "live/testing/SimRelay.h"
 
+#include "mesh/l4/media_relay/MediaRelayPublishers.h"
+
 #include <algorithm>
 #include <utility>
 #include "live/types/Names.h"
@@ -64,7 +66,11 @@ mesh::MediaRelayRoe<mesh::MediaRelayQuote> SimRelay::OnQuote(const std::string& 
   quote.rate = spec_.rate;
   quote.pricing_mode = spec_.rate > 0 ? "paid" : "volunteer";
   quote.video_levels = request.video_levels;
+  quote.publishers = request.publishers;
   quotes_open_.insert(quote.quote_id);
+  if (request.publishers) {
+    quotes_with_publishers_.insert(quote.quote_id);
+  }
   Note("quote " + quote.quote_id + " " + from);
   return quote;
 }
@@ -87,6 +93,7 @@ mesh::MediaRelayRoe<mesh::MediaRelayAttachResult> SimRelay::OnAttach(SimRelayCli
   }
   quotes_open_.erase(quote_id);
   seats_[peer] = Seat{&client, session_id, {}};
+  seats_[peer].publishers = quotes_with_publishers_.erase(quote_id) > 0;
   seat_order_.erase(std::remove(seat_order_.begin(), seat_order_.end(), peer), seat_order_.end());
   seat_order_.push_back(peer);
   Note("seat " + client.Name() + " " + session_id);
@@ -137,6 +144,16 @@ void SimRelay::OnFrame(const std::string& from, const mesh::MediaDataFrame& fram
     return;
   }
   const std::string session_id = sender->second.session_id;
+  // A stream joins at its first frame here, unless another seat published it already.
+  if (std::set<uint32_t>& published = sender->second.published;
+      frame.stream_id != 0 && !published.contains(frame.stream_id) &&
+      published.size() < mesh::kMediaRelayMaxAnnouncedStreamsPerParticipant) {
+    const bool fresh = !PublishedIn(session_id, from).contains(frame.stream_id);
+    published.insert(frame.stream_id);
+    if (fresh) {
+      Announce(session_id, from, frame.stream_id, true);
+    }
+  }
   bool wanted = false;
   for (const std::string& peer : seat_order_) {
     if (peer == from) {
@@ -164,9 +181,83 @@ void SimRelay::OnFrame(const std::string& from, const mesh::MediaDataFrame& fram
   }
 }
 
+void SimRelay::OnRepair(const std::string& from, const uint32_t stream_id, const uint16_t channel_id,
+                        const std::vector<uint32_t>& seqs) {
+  const auto asker = seats_.find(from);
+  if (gone_ || asker == seats_.end()) {
+    return;
+  }
+  for (const auto& [peer, seat] : seats_) {
+    if (peer == from || seat.session_id != asker->second.session_id || !seat.client ||
+        !seat.published.contains(stream_id)) {
+      continue;
+    }
+    SimRelayClient* client = seat.client;
+    std::weak_ptr<bool> alive = client->alive_;
+    const uint64_t session = client->session_;
+    ++repairs_passed_;
+    net_.Send(spec_.endpoint, client->Name(), SimPathKind::Direct, /*reliable=*/true,
+              [alive, client, session, channel_id, seqs]() {
+                if (alive.lock()) {
+                  client->OnRepairArrived(session, channel_id, seqs);
+                }
+              });
+    return;
+  }
+}
+
 void SimRelay::OnDetach(const std::string& from) {
-  seats_.erase(from);
+  const auto it = seats_.find(from);
+  if (it == seats_.end()) {
+    return;
+  }
+  const std::string session_id = it->second.session_id;
+  const std::set<uint32_t> published = std::move(it->second.published);
+  seats_.erase(it);
   seat_order_.erase(std::remove(seat_order_.begin(), seat_order_.end(), from), seat_order_.end());
+  const std::set<uint32_t> still = PublishedIn(session_id, from);
+  for (const uint32_t stream_id : published) {
+    if (!still.contains(stream_id)) {
+      Announce(session_id, from, stream_id, false); // its last publisher left
+    }
+  }
+}
+
+std::set<uint32_t> SimRelay::PublishedIn(const std::string& session_id, const std::string& except) const {
+  std::set<uint32_t> streams;
+  for (const auto& [peer, seat] : seats_) {
+    if (peer != except && seat.session_id == session_id) {
+      streams.insert(seat.published.begin(), seat.published.end());
+    }
+  }
+  return streams;
+}
+
+std::vector<uint32_t> SimRelay::PublishersFor(const std::string& peer) const {
+  const auto it = seats_.find(peer);
+  if (it == seats_.end() || !it->second.publishers) {
+    return {};
+  }
+  const std::set<uint32_t> streams = PublishedIn(it->second.session_id, peer);
+  return {streams.begin(), streams.end()};
+}
+
+void SimRelay::Announce(const std::string& session_id, const std::string& except, const uint32_t stream_id,
+                        const bool joined) {
+  for (const auto& [peer, seat] : seats_) {
+    if (peer == except || seat.session_id != session_id || !seat.publishers || !seat.client) {
+      continue;
+    }
+    SimRelayClient* client = seat.client;
+    std::weak_ptr<bool> alive = client->alive_;
+    const uint64_t session = client->session_;
+    net_.Send(spec_.endpoint, client->Name(), SimPathKind::Direct, /*reliable=*/true,
+              [alive, client, session, stream_id, joined]() {
+                if (alive.lock()) {
+                  client->OnPublisherArrived(session, stream_id, joined);
+                }
+              });
+  }
 }
 
 void SimRelay::Forget(SimRelayClient& client) {
@@ -355,6 +446,12 @@ void SimRelayClient::AcceptAndAttachAsync(
                             Commit(*relay, hop_peer_key, session_id, std::move(on_frame));
                           }
                           once->Fire(answer);
+                          if (answer) {
+                            // Right after the reply: the session's publishers, for a seat that asked.
+                            for (const uint32_t stream_id : relay->PublishersFor(net_.PeerIdOf(name_))) {
+                              OnPublisherArrived(session_, stream_id, true);
+                            }
+                          }
                         });
             });
 }
@@ -373,9 +470,44 @@ void SimRelayClient::Commit(SimRelay& relay, const std::string& hop_peer_key, co
   attached_relay_ = hop_peer_key;
   session_id_ = session_id;
   ++session_;
+  publishers_held_.clear(); // a new session: the relay tells its set anew
   on_frame_ = std::move(on_frame);
   WatchPathTo(relay);
   Note("attached " + relay.Endpoint() + " " + session_id);
+}
+
+void SimRelayClient::OnPublisherArrived(const uint64_t session, const uint32_t stream_id, const bool joined) {
+  if (session != session_ || !attached_) {
+    return;
+  }
+  const bool changed = joined ? publishers_held_.insert(stream_id).second : publishers_held_.erase(stream_id) > 0;
+  if (changed && on_publisher_) {
+    on_publisher_(stream_id, joined);
+  }
+}
+
+mesh::MediaRelayRoe<void> SimRelayClient::RequestRepair(const uint32_t stream_id, const uint16_t channel_id,
+                                                        std::vector<uint32_t> seqs) {
+  SimRelay* relay = attached_ ? relays_.Find(attached_relay_) : nullptr;
+  if (!relay) {
+    return MediaRelayFailure::Of(MediaRelayErr::NotAttached, "sim: not attached");
+  }
+  std::weak_ptr<bool> alive = alive_;
+  const std::string peer = net_.PeerIdOf(name_);
+  net_.Send(name_, relay->Endpoint(), SimPathKind::Direct, /*reliable=*/true,
+            [alive, relay, peer, stream_id, channel_id, seqs = std::move(seqs)]() {
+              if (alive.lock()) {
+                relay->OnRepair(peer, stream_id, channel_id, seqs);
+              }
+            });
+  return {};
+}
+
+void SimRelayClient::OnRepairArrived(const uint64_t session, const uint16_t channel_id,
+                                     const std::vector<uint32_t>& seqs) {
+  if (session == session_ && attached_ && on_repair_) {
+    on_repair_(channel_id, seqs);
+  }
 }
 
 void SimRelayClient::StartClientFrameReader() {
