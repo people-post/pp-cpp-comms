@@ -7,7 +7,7 @@ Ordering and checkboxes only. **Status:** [CURRENT_STATE.md](CURRENT_STATE.md). 
 
 ```
 ar0 (design) ── ar1 (test bed) ── ar2 (matrix in gtest) ── ar3 (reconciliation + fixes) ── ar4 (lab + random sequences) ── ar5 (device check again)
-the device check list's baseline runs alongside ar0–ar1 on our phones; the plan does not wait for it (AR008)
+no device baseline before the build (decided 2026-12-12): the rules' variants are what the code is tested against (AR008)
 ```
 
 ar1 adds no behaviour: it is what makes each later change show red, then green. ar3 is where the audio path changes;
@@ -19,10 +19,9 @@ the freeze on it from before the move lifts with this phase, each change listed 
 - [x] Reshape for this repository (2026-12-12): O1 without CallKit the baseline (AR007), our own evidence and every
   variant (AR008), the order (AR009), the scope (AR010); AR006 accepted
 - [x] Review of the reshape (#46, merged 2026-12-12)
-- [ ] Device check list baseline on our Android phone (DESIGN § Device check list), results against A1–A9; an iPhone's
-  when one is at hand
+- [x] Device check list baseline: dropped, not run (Hongwei, 2026-12-12); the rules keep their evidence levels
 
-**Exit:** the reshape merged; the baseline's results recorded, or noted as not run.
+**Exit:** the reshape merged. The baseline is not run (Hongwei, 2026-12-12).
 
 ## ar1 — The test bed (B3, B1, B2, B4)
 
