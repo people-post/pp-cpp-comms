@@ -32,11 +32,11 @@ function(pp_comms_add_modules)
     endif()
     list(APPEND _pp_want ${_pp_m} ${PP_CAPABILITY_BELOW_${_pp_m}})
   endforeach()
-  if("media" IN_LIST _pp_want)
+  # Opus and SDL3 are for media's engine and devices (pp_media), and voice messages: a GUI build's. A headless one
+  # (live alone) builds on media's types only, and adds neither.
+  if("media" IN_LIST _pp_want AND NOT PP_HEADLESS)
     include(PpCommsDependencies) # Opus
-    if(NOT PP_HEADLESS)
-      include(PpCommsSdl) # SDL3 for media's devices
-    endif()
+    include(PpCommsSdl) # SDL3 for media's devices
   endif()
   get_property(_pp_added GLOBAL PROPERTY PP_COMMS_ADDED)
   foreach(_pp_m IN LISTS PP_COMMS_MODULES)
