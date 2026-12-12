@@ -51,6 +51,7 @@ public:
   void ForgetSpeakerChoice() override;
   bool SpeakerToggleNeedsDeviceReopen() override { return true; }
   bool MicNotOpenHintApplies() override { return true; }
+  bool HasOwnMic() override { return true; }
   int OpusEncoderComplexity() override { return 5; }
   int CaptureOpenAttemptCount() override { return 4; }
   int CaptureOpenRetryDelayMs(int attempt_index) override;

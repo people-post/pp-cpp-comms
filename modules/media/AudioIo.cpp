@@ -1,4 +1,5 @@
 #include "media/AudioIo.h"
+#include "media/MicPermission.h"
 #include "media/AudioSession.h"
 #include "media/CaptureStarvePolicy.h"
 #include "media/MediaThreadName.h"
@@ -582,6 +583,45 @@ void AudioIo::RunIo() {
   bool reset_disabled = false;
   // When the last rebuild ran, until PCM comes back (the recovery metric).
   int64_t reset_ok_ms = 0;
+  // A mic of its own (phones): exact zeros, or no device at all, are a broken mic (HasOwnMic). When a frame last held
+  // any signal (on other devices: when PCM last arrived).
+  const bool own_mic = AudioSession::HasOwnMic();
+  int64_t last_signal_ms = last_capture_pcm_ms;
+  // The devices were just (re)opened: the starvation, silence and warm-up clocks start over.
+  const auto opened = [&]() {
+    last_capture_pcm_ms = util::MonotonicNowMs();
+    last_signal_ms = last_capture_pcm_ms;
+    capture_opened_ms = last_capture_pcm_ms;
+    pcm_since_open = false;
+  };
+  // The mic gives nothing usable — `what`: "starved" (no PCM), "silent" (exact zeros) or "missing" (no device) — for
+  // `quiet_ms`: reopen it, at most every kReopenMinGapMs. A reopen that brought nothing back escalates to an audio
+  // rebuild; a rebuild that brought nothing back is told (capture_lost, I2).
+  const auto ask_mic_repair = [&](const char* what, const int64_t quiet_ms, const bool voice, const int64_t now) {
+    last_capture_starve_reopen_ms = now;
+    // The last (re)open gave nothing at all.
+    const bool reopen_gave_nothing = !pcm_since_open && reopens_without_pcm > 0;
+    if (reopen_gave_nothing && reset_ran && !capture_lost_.load(std::memory_order_acquire)) {
+      capture_lost_.store(true, std::memory_order_release);
+      IoLog().warning << "capture lost: nothing even after the audio rebuild";
+      MetricsLine("device.audio_reset").Add("result", "no_capture").Emit();
+    }
+    if (reopen_gave_nothing && !reset_ran && !reset_disabled && Devices().CanResetAudio() &&
+        (last_reset_miss_ms == 0 || now - last_reset_miss_ms >= kAudioResetRetryAfterMissMs)) {
+      IoLog().info << "capture " << what << " " << quiet_ms << "ms after a reopen — rebuilding the audio devices";
+      reset_wanted = true;
+      return;
+    }
+    IoLog().info << "capture " << what << " " << quiet_ms << "ms — requesting reopen";
+    reopen_requested_.store(true, std::memory_order_release);
+    ++reopens_without_pcm;
+    // I3: persistent voice-processing capture starvation (not just a starved SDL device) falls back to SDL for the
+    // rest of this call after 3 reopens in a row.
+    if (voice && ++vpio_starve_reopens >= CaptureStarvePolicy::kVoiceMaxReopens) {
+      vpio_disabled_for_session_.store(true, std::memory_order_release);
+      IoLog().info << "vpio capture starved 3x — using SDL for this call";
+    }
+  };
   while (capture_running_.load()) {
     // While the OS has the session (a phone call, or a route change that interrupted it) every open fails and drops
     // what is held: nothing opens until the interruption's end, whose handler asks for the reopen. Read once a frame:
@@ -609,9 +649,7 @@ void AudioIo::RunIo() {
         if (auto audio = EnsureLeases(/*reopen=*/false); !audio) {
           PlatformLog("MediaEngine: audio devices: %s", audio.error().message.c_str());
         }
-        last_capture_pcm_ms = util::MonotonicNowMs();
-        capture_opened_ms = last_capture_pcm_ms;
-        pcm_since_open = false;
+        opened();
       } else if (now - last_audio_retry_ms >= kDeviceRetryPoll.count()) {
         last_audio_retry_ms = now;
       }
@@ -620,9 +658,7 @@ void AudioIo::RunIo() {
       pending.clear();
       io_stage_.Set(MediaThreadStage::OpenDevices);
       if (RunPendingRouteChange()) {
-        last_capture_pcm_ms = util::MonotonicNowMs();
-        capture_opened_ms = last_capture_pcm_ms;
-        pcm_since_open = false;
+        opened();
       }
     }
     if (!os_has_session && reset_wanted) {
@@ -645,9 +681,7 @@ void AudioIo::RunIo() {
         last_reset_miss_ms = util::MonotonicNowMs();
       }
       reopen_requested_.store(false, std::memory_order_release);
-      last_capture_pcm_ms = util::MonotonicNowMs();
-      capture_opened_ms = last_capture_pcm_ms;
-      pcm_since_open = false;
+      opened();
       reopens_without_pcm = 1;
     }
     if (!os_has_session && reopen_requested_.exchange(false, std::memory_order_acq_rel)) {
@@ -668,9 +702,7 @@ void AudioIo::RunIo() {
       if (retry_voice && !(mic_lease_ && mic_lease_->IsVoiceDuplex())) {
         reopen_retry_voice_.store(true, std::memory_order_release);
       }
-      last_capture_pcm_ms = util::MonotonicNowMs();
-      capture_opened_ms = last_capture_pcm_ms;
-      pcm_since_open = false;
+      opened();
     }
     // The io thread is mic_lease_'s only writer while it runs: read it without mu_.
     bool device_changed = false;
@@ -693,6 +725,16 @@ void AudioIo::RunIo() {
     audio.voice = vpio_on;
     audio.pcm = pcm.data();
     if (!capture_available_) {
+      // A mic of its own that opened to no device (a reopen refused in the background, A9; G6), with the permission
+      // given: tried again like a starved one. Not while the OS has the session, nor for a mic another holder has
+      // (the waiting path takes that one).
+      const int64_t now = util::MonotonicNowMs();
+      if (own_mic && mic_lease_ && !mic_lease_->HasDevice() && !os_has_session &&
+          !reopen_requested_.load(std::memory_order_acquire) &&
+          now - last_capture_starve_reopen_ms > CaptureStarvePolicy::kReopenMinGapMs &&
+          MicPermissionState() == MicPermission::Granted) {
+        ask_mic_repair("missing", now - last_signal_ms, /*voice=*/false, now);
+      }
       std::fill(pcm.begin(), pcm.end(), int16_t{0});
       audio.kind = CapturedAudio::Kind::NoDevice;
       const bool sent = client_.OnCaptured(audio);
@@ -708,22 +750,33 @@ void AudioIo::RunIo() {
       const size_t samples = static_cast<size_t>(got) / sizeof(int16_t);
       pending.insert(pending.end(), chunk, chunk + samples);
       last_capture_pcm_ms = util::MonotonicNowMs();
-      if (!pcm_since_open) {
-        pcm_since_open = true;
-        if (reset_ok_ms > 0) {
-          const int64_t ms = last_capture_pcm_ms - reset_ok_ms;
-          IoLog().warning << "audio reset: capture back ms=" << ms;
-          MetricsLine("device.audio_reset").Add("result", "recovered").Add("ms", ms).Emit();
-          reset_ok_ms = 0;
+      // A mic of its own giving exact zeros is not working (G5: after a route or mode change, A4 / A8; in the
+      // background without the mic service, A9): its PCM is sent, but it counts as nothing arriving.
+      const bool signal = !own_mic || std::any_of(chunk, chunk + samples, [](const int16_t v) { return v != 0; });
+      if (signal) {
+        last_signal_ms = last_capture_pcm_ms;
+        if (!pcm_since_open) {
+          pcm_since_open = true;
+          if (reset_ok_ms > 0) {
+            const int64_t ms = last_capture_pcm_ms - reset_ok_ms;
+            IoLog().warning << "audio reset: capture back ms=" << ms;
+            MetricsLine("device.audio_reset").Add("result", "recovered").Add("ms", ms).Emit();
+            reset_ok_ms = 0;
+          }
+          reopens_without_pcm = 0;
+          reset_ran = false;
+          capture_lost_.store(false, std::memory_order_release);
         }
-        reopens_without_pcm = 0;
-        reset_ran = false;
-        capture_lost_.store(false, std::memory_order_release);
-      }
-      // Not on the first PCM after a reopen: a unit that starts and stalls again is still starving "in a row" —
-      // otherwise the SDL fallback below never triggered.
-      if (vpio_on && CaptureStarvePolicy::HealthyAfterOpen(last_capture_pcm_ms - capture_opened_ms)) {
-        vpio_starve_reopens = 0;
+        // Not on the first PCM after a reopen: a unit that starts and stalls again is still starving "in a row" —
+        // otherwise the SDL fallback below never triggered.
+        if (vpio_on && CaptureStarvePolicy::HealthyAfterOpen(last_capture_pcm_ms - capture_opened_ms)) {
+          vpio_starve_reopens = 0;
+        }
+      } else if (!os_has_session &&
+                 CaptureStarvePolicy::Silent(vpio_on, last_capture_pcm_ms - last_signal_ms,
+                                             last_capture_pcm_ms - capture_opened_ms) &&
+                 last_capture_pcm_ms - last_capture_starve_reopen_ms > CaptureStarvePolicy::kReopenMinGapMs) {
+        ask_mic_repair("silent", last_capture_pcm_ms - last_signal_ms, vpio_on, last_capture_pcm_ms);
       }
     }
     if (pending.size() >= static_cast<size_t>(kPacketSamples)) {
@@ -746,30 +799,7 @@ void AudioIo::RunIo() {
         last_capture_starve_reopen_ms = now;
       } else if (now - last_capture_pcm_ms >= reopen_after_ms &&
                  now - last_capture_starve_reopen_ms > CaptureStarvePolicy::kReopenMinGapMs) {
-        last_capture_starve_reopen_ms = now;
-        // The last (re)open gave nothing at all.
-        const bool reopen_gave_nothing = !pcm_since_open && reopens_without_pcm > 0;
-        if (reopen_gave_nothing && reset_ran && !capture_lost_.load(std::memory_order_acquire)) {
-          capture_lost_.store(true, std::memory_order_release);
-          IoLog().warning << "capture lost: nothing even after the audio rebuild";
-          MetricsLine("device.audio_reset").Add("result", "no_capture").Emit();
-        }
-        if (reopen_gave_nothing && !reset_ran && !reset_disabled && Devices().CanResetAudio() &&
-            (last_reset_miss_ms == 0 || now - last_reset_miss_ms >= kAudioResetRetryAfterMissMs)) {
-          IoLog().info << "capture starved " << (now - last_capture_pcm_ms)
-                       << "ms after a reopen — rebuilding the audio devices";
-          reset_wanted = true;
-        } else {
-          IoLog().info << "capture starved " << (now - last_capture_pcm_ms) << "ms — requesting reopen";
-          reopen_requested_.store(true, std::memory_order_release);
-          ++reopens_without_pcm;
-          // I3: persistent voice-processing capture starvation (not just a starved SDL device) falls back to SDL for
-          // the rest of this call after 3 reopens in a row.
-          if (vpio_on && ++vpio_starve_reopens >= CaptureStarvePolicy::kVoiceMaxReopens) {
-            vpio_disabled_for_session_.store(true, std::memory_order_release);
-            IoLog().info << "vpio capture starved 3x — using SDL for this call";
-          }
-        }
+        ask_mic_repair("starved", now - last_capture_pcm_ms, vpio_on, now);
       }
       std::fill(pcm.begin(), pcm.end(), int16_t{0});
       audio.kind = CapturedAudio::Kind::Starved;

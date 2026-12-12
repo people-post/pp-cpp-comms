@@ -96,6 +96,10 @@ bool MicNotOpenHintApplies() {
   return Platform().MicNotOpenHintApplies();
 }
 
+bool HasOwnMic() {
+  return Platform().HasOwnMic();
+}
+
 void NoteToneStreamClosed(const char* holder, const int64_t since_stop_ms) {
   Platform().NoteToneStreamClosed(holder, since_stop_ms);
 }

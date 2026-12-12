@@ -163,16 +163,12 @@ class IosBackgroundTakeTest : public ::testing::TestWithParam<std::tuple<IosRetu
 // comes back to the front.
 TEST_P(IosBackgroundTakeTest, AnotherAppInTheBackgroundAndTheReturn) {
   const auto [on_return, mic, voice_pair] = GetParam();
-  if (mic != IosBackgroundMic::Works) {
-    GTEST_SKIP()
-        << "G1: a mic that failed or went silent in the background is not (or not always) reopened at the return";
-  }
   FaultScript script;
   IosRules rules;
-  rules.on_return = std::get<0>(GetParam());
-  rules.background_mic = std::get<1>(GetParam());
+  rules.on_return = on_return;
+  rules.background_mic = mic;
   EmulatedIosPhone phone(script, rules);
-  PhoneCallRig rig(script, media_testing::FaultBackendOptions{std::get<2>(GetParam())});
+  PhoneCallRig rig(script, media_testing::FaultBackendOptions{voice_pair});
   ASSERT_EQ(rig.Start(), "");
   ASSERT_TRUE(rig.WaitBothHear(kStart));
 

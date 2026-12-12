@@ -216,9 +216,6 @@ const char* DeathWord(const std::optional<StreamDeath> death) {
 class AndroidRouteTest : public ::testing::TestWithParam<std::optional<StreamDeath>> {};
 
 TEST_P(AndroidRouteTest, AHeadsetComingAndGoingKeepsTheMic) {
-  if (GetParam() == StreamDeath::Zeros) {
-    GTEST_SKIP() << "G5: a mic giving exact zeros is never reopened";
-  }
   FaultScript script;
   AndroidRules rules;
   rules.route_change_kills = GetParam();
@@ -257,7 +254,6 @@ TEST(AndroidPhoneTest, SpeakerTapsKeepTheMic) {
 
 // A6 (with A8): another app sets the mode to normal mid-call; the open stream gives zeros.
 TEST(AndroidPhoneTest, AModeResetByAnotherAppIsRecoveredFrom) {
-  GTEST_SKIP() << "G5 / G7: the zeros after the mode change are not noticed, nor the mode reset itself";
   FaultScript script;
   EmulatedAndroidPhone phone(script);
   AudioIoRig rig(script);
@@ -274,10 +270,6 @@ class AndroidBackgroundTest : public ::testing::TestWithParam<std::tuple<bool, A
 
 TEST_P(AndroidBackgroundTest, TheMicInTheBackgroundAndAtTheReturn) {
   const auto [service, mic] = GetParam();
-  if (!service) {
-    GTEST_SKIP() << (mic == AndroidBackgroundMic::Zeros ? "G5: a mic giving exact zeros is never reopened"
-                                                        : "G6: a mic whose reopen failed is not tried again");
-  }
   FaultScript script;
   AndroidRules rules;
   rules.mic_foreground_service = service;

@@ -155,6 +155,7 @@ public:
   bool SpeakerToggleNeedsDeviceReopen() override { return false; }
   void NotifyVoiceProcessingStarted(double sample_rate, int channels, int bypass, int agc) override;
   bool MicNotOpenHintApplies() override { return true; }
+  bool HasOwnMic() override { return true; }
   void NoteToneStreamClosed(const char* holder, int64_t since_stop_ms) override;
   int OpusEncoderComplexity() override { return 5; }
   // The host keeps no call audio focus here: the session's interruptions come from AVAudioSession.

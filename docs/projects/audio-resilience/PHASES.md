@@ -80,6 +80,8 @@ Behaviour-neutral. Each step lands with the existing tests and golden traces unc
 - [ ] The honest state in `MediaEngineHealth` and the call's hold (I2); `device.reconcile` metric
 - [x] A device call that never returns: the health read never waits on it (G9); an ended call's stuck thread lets
   its devices go (G8; #9's `LetGo` re-evaluated: per lease, not per owner)
+- [x] The mic's signal observed (exact zeros for 2 s, a lease without a device) on a device with a mic of its own,
+  repaired by the starvation path (G1, G5, G6; G7 where the mode reset silences the mic)
 - [ ] The fixes beside it, each red then green: the mic gap after a failed voice-pair attempt, the retired session's skipped `Deactivate`, the dropped
   speaker tap, the voice-processing open's generation bump
 - [ ] The product-side list handed over (DESIGN § Findings, handed to their owners), with the engine's state each needs

@@ -341,7 +341,7 @@ they join the table when video joins the matrix.
 | Device | Observed as | Today |
 |--------|-------------|-------|
 | Session | iOS: whether the session is active and the other audio is not playing (`secondaryAudioShouldBeSilencedHint`, `isOtherAudioPlaying`), its category / mode / options. Android: the audio mode and whether we hold focus | our own flags only |
-| Mic | capture frames arriving, and whether they hold any signal: a stream of exact zeros for 2 s is "silent", not "working" (a real mic is never exactly zero; mute is wanted, not observed) | arriving only (`got > 0`) |
+| Mic | capture frames arriving, and whether they hold any signal: a stream of exact zeros for 2 s is "silent", not "working" (a real mic is never exactly zero; mute is wanted, not observed) | ar3: on a device with a mic of its own (`AudioSession::HasOwnMic`: iOS, Android), exact zeros for 2 s and a lease without a device are repaired like starvation; elsewhere arriving only (`got > 0`) |
 | Output route | iOS: `currentRoute.outputs`. Android: `getCommunicationDevice()` from API 31, `isSpeakerphoneOn()` before, read back through the host | not read back; Android records what it asked for |
 
 **When:** on the call's one-second tick, and at once on every OS notice: a route change, an interruption's end, the
@@ -462,7 +462,7 @@ Each is covered by a case of the matrix and fixed in ar3 (by reconciliation or b
 | A retired session's `Deactivate` is skipped when a newer session activated since its retire began; `Deactivate` is the only path that clears the interruption flag besides a resume | `MediaEngine.cpp` `ReleaseAudioSessionIfUnchanged` | B2, I3 |
 | Without voice processing, a session's start lets the mic go between the voice-pair attempt (`AcquireVoiceDuplex` holds mic and speaker, then releases both) and its plain mic lease; a second session starting in that gap takes the mic and the first is refused. Fix options: the arbiter falls back to separate devices under the holds it already has, or the backend says up front it has no voice-processing unit | `MediaDeviceArbiter.cpp` `AcquireVoiceDuplex`, `MediaEngine.cpp` `EnsureAudioLeases` | B3, I1 |
 | **Set once, never re-checked** (Android): the speaker route is recorded as done whenever the host's call returns, though the host may have found no device or failed (A5); later activations skip the push, and nothing reads the communication device back. A device coming or going, or a mode reset (A6), is not noticed | `AudioSession_Android.cpp` `RouteSpeakerLocked`, `ActivateForVoip` | B4 (A5, A6), I1 |
-| The mic counts as working once PCM arrives, whatever it holds: the capture loop reopens only on starvation (`got <= 0`); a stream of digital silence after a route or mode change (A8, D8) is never re-checked | `MediaEngine.cpp` `StartCaptureLoop` | B1, B3 ("give silence"), I1 |
+| The mic counts as working once PCM arrives, whatever it holds: the capture loop reopens only on starvation (`got <= 0`); a stream of digital silence after a route or mode change (A8, D8) is never re-checked. **Fixed (ar3)** where the device has a mic of its own (`HasOwnMic`; on desktop no mic, or a virtual one giving zeros, is normal): exact zeros for 2 s (voice processing: past its warm-up) count as nothing arriving, and a lease left without a device (the permission given) is tried again; both take the starvation path — a reopen at most every 2 s, a rebuild when a reopen brought nothing, `capture_lost` when the rebuild brought nothing | `AudioIo.cpp` `RunIo` | B1, B3 ("give silence"), I1 (G1, G5, G6) |
 | iOS: the route override lasts only until the next route change (R12), and `ApplyRoute` runs only at activation, resume and a tap; the speaker choice is never updated from the OS, so a route chosen in the system's UI is reverted at the next activation | `AudioSession_Ios.mm` `ApplyRoute`, `SetSpeakerphoneOn`, route observer | B4, I1 |
 | A speaker tap queued for the capture thread is dropped by a media restart (`DropPendingRoute` in `ReleaseAudioLocked` and `StartCaptureLoop`) and never reaches the OS | `MediaEngine.cpp` `DropPendingRoute`, `RequestAudioRouteChange` | B3, I2 |
 | Coming back re-checks nothing unless the interruption flag is set (iOS `DidBecomeActive`; Android `NotifyHostResumed` only re-asks a focus lost for good), and a refused or delayed focus grant (A3) never marks the call interrupted | `AudioSession_Ios.mm` app-active observer; `AudioSession_Android.cpp` `NotifyHostResumed` | B4, B5, I1 |
@@ -475,7 +475,8 @@ fixes it):
 - **G1** — a mic that failed or went silent in the background (R4) is not reopened at the return to the front: the
   far end hears nothing. Always when "ended" arrives in the background; otherwise by timing, on both paths (the
   separate path recovered on Linux and failed on the macOS runners). The coming-back and digital-silence findings
-  above.
+  above. Fixed in ar3: the silent or failed mic is reopened like a starved one, so the reopen that works is the
+  first after the return.
 - **G2** — another app's take of a CallKit session that CallKit never activates again (R6 interrupted, R7 never):
   the call stays silent. The `TryResume` under CallKit finding.
 - **G3** — a session rewritten by someone else is not undone: to PlayAndRecord + DefaultToSpeaker the call stays on
@@ -489,10 +490,13 @@ same way):
   loss for good asks for the focus again when the user is back (the app in front, a speaker tap).
 - **G5** — a mic that gives exact zeros is never reopened: the starvation rules see data. After a route change (A4
   "zeros"), a mode change (A8, so also A6), or in the background without the microphone service (A9), the far end
-  hears silence for the rest of the call.
+  hears silence for the rest of the call. Fixed in ar3 (the digital-silence finding).
 - **G6** — a mic whose reopen failed (an open refused in the background, A9 "fails") is not tried again: its lease is
-  held without a device, so the waiting path never runs, and nothing asks for a reopen at the return.
-- **G7** — a mode another app resets (A6) is not noticed: the call's mode comes back only with the next reopen.
+  held without a device, so the waiting path never runs, and nothing asks for a reopen at the return. Fixed in ar3: a
+  lease without a device is tried again like a starved mic.
+- **G7** — a mode another app resets (A6) is not noticed: the call's mode comes back only with the next reopen. In
+  part since ar3: where the reset silences the open mic (A8, the common phone), the silent mic's reopen sets the
+  mode again; a reset that leaves the mic working waits for the reconciler's mode read-back.
 
 Reproduced on the fault backend (`media/tests/device_fault_matrix_test.cpp`):
 

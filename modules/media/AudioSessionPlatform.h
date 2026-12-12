@@ -40,6 +40,7 @@ public:
 
   virtual void NotifyVoiceProcessingStarted(double /*sample_rate*/, int /*channels*/, int /*bypass*/, int /*agc*/) {}
   virtual bool MicNotOpenHintApplies() { return false; }
+  virtual bool HasOwnMic() { return false; }
   virtual void NoteToneStreamClosed(const char* /*holder*/, int64_t /*since_stop_ms*/) {}
 
   virtual int OpusEncoderComplexity() { return 8; }

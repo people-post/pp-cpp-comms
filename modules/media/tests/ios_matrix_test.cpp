@@ -63,8 +63,6 @@ struct KnownRed {
 };
 
 const std::vector<KnownRed> kKnownReds = {
-    // G1: a mic that failed or went silent in the background is not reopened at the return (by timing: any moment).
-    {"^(Background|OtherApp[A-Za-z]*)Mic(Fails|Silent)_", "I1", "G1"},
     // G2: under CallKit, another app's take that CallKit never activates again leaves the call silent.
     {"^(Assistant|OtherApp[A-Za-z]*MicWorks)_(Connecting|InCall|DuringReopen)_CallKit$", "I1", "G2"},
 };
