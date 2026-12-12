@@ -284,6 +284,7 @@ void AndroidAudioSession::Reconcile(const int64_t now_ms) {
     } else if (os->mode == HostAudioState::Mode::InCommunication) {
       mode_lost_.Gone(now_ms);
     }
+    AudioSession::PublishReconcileReport(ReconcileMismatch::OldestReported(now_ms, {&focus_lost_, &mode_lost_}));
   }
   if (begin) {
     AudioSession::NotifyInterruptionBegan();
@@ -297,6 +298,7 @@ void AndroidAudioSession::EndReconcile(const int64_t now_ms) {
   std::lock_guard lock(focus_mu_);
   focus_lost_.End(now_ms);
   mode_lost_.End(now_ms);
+  AudioSession::PublishReconcileReport(std::nullopt);
 }
 
 AndroidAudioSession::State AndroidAudioSession::StateForTest() const {

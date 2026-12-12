@@ -155,6 +155,7 @@ public:
   Result SetPreferredIoBufferDuration(double seconds) override;
   Result SetActive(bool active) override;
   Result OverrideOutputToSpeaker(bool speaker) override;
+  Settings ReadSettings() override;
   bool OtherAudioPlaying() override;
   bool SecondaryAudioShouldBeSilencedHint() override;
   IosPortType OutputPort() override;

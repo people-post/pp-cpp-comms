@@ -445,6 +445,18 @@ IosAudioSessionPort::Result EmulatedIosPhone::OverrideOutputToSpeaker(const bool
   return {};
 }
 
+IosAudioSessionPort::Settings EmulatedIosPhone::ReadSettings() {
+  std::lock_guard lock(mu_);
+  const Snapshot& s = model_->s;
+  Settings settings;
+  if (s.category_set) {
+    settings.category = s.category; // unset: iOS's own default (SoloAmbient), none the logic sets
+  }
+  settings.mode = s.mode;
+  settings.options = s.options;
+  return settings;
+}
+
 bool EmulatedIosPhone::OtherAudioPlaying() {
   std::lock_guard lock(mu_);
   return model_->s.holder == IosTaker::OtherApp;

@@ -2196,6 +2196,12 @@ MediaEngineHealth MediaEngine::HealthSnapshot() const {
   }
   // Watch only. The OS facts are read here, outside the lock, and nothing below touches a device or a thread.
   mic_inputs.os_has_session = AudioSession::IsInterrupted();
+  h.os_has_session = mic_inputs.os_has_session;
+  if (const std::optional<AudioSession::ReconcileReport> report = AudioSession::ReadReconcileReport()) {
+    h.reconcile_device = report->device;
+    h.reconcile_observed = report->observed;
+    h.reconcile_ms = std::max<int64_t>(1, util::MonotonicNowMs() - report->since_ms);
+  }
   mic_inputs.route_change_pending = devices_health.route_change_pending;
   if (MicWantedButNotOpen(mic_inputs)) {
     mic_inputs.permission_granted = MicPermissionState() == MicPermission::Granted;

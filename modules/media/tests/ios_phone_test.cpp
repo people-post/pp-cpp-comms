@@ -1,6 +1,7 @@
 #include "media/AudioSession.h"
 #include "media/testing/EmulatedIosPhone.h"
 #include "media/testing/Expectations.h"
+#include "media/testing/AudioIoRig.h"
 #include "media/testing/FaultDeviceBackend.h"
 #include "media/testing/PhoneCallRig.h"
 
@@ -29,8 +30,8 @@ using media_testing::IosTaker;
 using media_testing::PhoneCallRig;
 using AppState = EmulatedIosPhone::AppState;
 
-// Gaps this matrix found (docs/projects/audio-resilience DESIGN § Findings, G1–G3): skipped until ar3 fixes them,
-// so every other case stays a gate. A fix removes its skip.
+// The gaps these cases found (docs/projects/audio-resilience DESIGN § Findings, G1–G3) are fixed (ar3): every case is
+// a gate.
 
 /** I1's budget, from the moment the disruption is over. */
 constexpr auto kRecover = 3s;
@@ -106,8 +107,10 @@ TEST(IosPhoneTest, TheAssistantSendsNoEndedAndTheCallComesBack) {
 
   ASSERT_TRUE(phone.TakeBegins(IosTaker::Assistant));
   EXPECT_TRUE(rig.WaitBothHear(2s, /*heard=*/false));
+  EXPECT_TRUE(rig.Phone().HealthSnapshot().os_has_session) << "I2: the engine's health says the OS has the session";
   phone.TakeEnds();
   EXPECT_TRUE(rig.WaitBothHear(kRecover)) << "I1";
+  EXPECT_FALSE(rig.Phone().HealthSnapshot().os_has_session);
   EXPECT_TRUE(rig.KeepBothHearing()) << "I1: phone hears " << rig.PhoneHearsFar() << " far hears "
                                      << rig.FarHearsPhone();
 }
@@ -283,9 +286,6 @@ class IosRewriteTest : public ::testing::TestWithParam<IosRewrite> {};
 
 // D8 (R10) at M3: someone else in the process rewrites the session mid-call.
 TEST_P(IosRewriteTest, ASessionRewrittenMidCallIsTakenBack) {
-  GTEST_SKIP()
-      << "G3: a session rewritten by someone else is not undone (to Playback: only when the starved mic's reopen "
-         "wins the race)";
   FaultScript script;
   EmulatedIosPhone phone(script);
   PhoneCallRig rig(script);
@@ -293,13 +293,24 @@ TEST_P(IosRewriteTest, ASessionRewrittenMidCallIsTakenBack) {
   ASSERT_TRUE(rig.WaitBothHear(kStart));
 
   phone.RewriteSession(GetParam());
-  EXPECT_TRUE(rig.WaitBothHear(kRecover + 1s)); // the hold may hide the loss for a moment
-  EXPECT_TRUE(rig.KeepBothHearing()) << "I1: phone hears " << rig.PhoneHearsFar() << " far hears "
-                                     << rig.FarHearsPhone();
-  const EmulatedIosPhone::Snapshot os = phone.Read();
-  EXPECT_TRUE(os.active);
-  EXPECT_EQ(os.category, EmulatedIosPhone::Category::PlayAndRecord);
-  EXPECT_EQ(os.output, IosPortType::Receiver) << "the call's earpiece choice holds";
+  // The session is the call's again (a rewrite is seen at its notice, a deactivation by the starved mic), then the
+  // call is heard: the meters still hear the moment before the rewrite, so hearing alone would pass too early.
+  const auto the_calls = [&phone] {
+    const EmulatedIosPhone::Snapshot os = phone.Read();
+    return os.active && os.category == EmulatedIosPhone::Category::PlayAndRecord &&
+           (os.options & EmulatedIosPhone::kDefaultToSpeaker) == 0 && os.output == IosPortType::Receiver;
+  };
+  // A rewrite is undone at its notice, before a starved mic's reopen (500 ms) would set the session again anyway.
+  const bool rewrite = GetParam() != IosRewrite::Deactivated;
+  EXPECT_TRUE(media_testing::WaitUntil(the_calls, rewrite ? std::chrono::milliseconds(400) : kRecover))
+      << "the call's session, with its earpiece choice";
+  // I1: hearing that holds begins within the budget (the meters lag a stopped mic: a short gap may show only now).
+  const auto until = std::chrono::steady_clock::now() + kRecover;
+  bool heard = false;
+  while (!heard && std::chrono::steady_clock::now() < until) {
+    heard = rig.WaitBothHear(kRecover) && rig.KeepBothHearing();
+  }
+  EXPECT_TRUE(heard) << "I1: phone hears " << rig.PhoneHearsFar() << " far hears " << rig.FarHearsPhone();
 }
 
 INSTANTIATE_TEST_SUITE_P(Rewrites, IosRewriteTest,

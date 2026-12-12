@@ -4,8 +4,11 @@
 // metric. Pure apart from its log and metric lines: the caller observes, repairs and passes the time.
 
 #include "core/base/ShareableLine.h"
+#include "media/AudioSession.h"
 
 #include <cstdint>
+#include <initializer_list>
+#include <optional>
 #include <string>
 #include "media/types/Names.h"
 
@@ -39,6 +42,10 @@ public:
   bool Active() const { return since_ms_ >= 0; }
   /** Seen for kReportAfterMs, or repaired kReportAfterRepairs times and still there: to be told (I2). */
   bool Reported(int64_t now_ms) const;
+  /** The oldest of `mismatches` that is to be told at `now_ms`, as the session's report; none when none is. */
+  static std::optional<AudioSession::ReconcileReport> OldestReported(
+      int64_t now_ms, std::initializer_list<const ReconcileMismatch*> mismatches);
+
   /** When it began (-1: not seen). */
   int64_t SinceMs() const { return since_ms_; }
   int Attempts() const { return attempts_; }

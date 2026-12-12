@@ -66,6 +66,20 @@ bool ReconcileMismatch::Reported(const int64_t now_ms) const {
   return since_ms_ >= 0 && (attempts_ >= kReportAfterRepairs || now_ms - since_ms_ >= kReportAfterMs);
 }
 
+std::optional<AudioSession::ReconcileReport> ReconcileMismatch::OldestReported(
+    const int64_t now_ms, const std::initializer_list<const ReconcileMismatch*> mismatches) {
+  const ReconcileMismatch* oldest = nullptr;
+  for (const ReconcileMismatch* mismatch : mismatches) {
+    if (mismatch->Reported(now_ms) && (oldest == nullptr || mismatch->since_ms_ < oldest->since_ms_)) {
+      oldest = mismatch;
+    }
+  }
+  if (oldest == nullptr) {
+    return std::nullopt;
+  }
+  return AudioSession::ReconcileReport{std::string(oldest->device_.view()), oldest->observed_, oldest->since_ms_};
+}
+
 void ReconcileMismatch::Finish(const int64_t now_ms, const ShareWord outcome) {
   MetricsLine("device.reconcile")
       .Add("device", device_)

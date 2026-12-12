@@ -77,7 +77,8 @@ Behaviour-neutral. Each step lands with the existing tests and golden traces unc
 - [ ] The reconcile step on the call's tick and on every OS notice; paused while the OS holds the audio; under O1 the
   session reclaimed when the take is over, with or without "ended"
 - [ ] Repairs with backoff; a route counts done only when the OS reports it
-- [ ] The honest state in `MediaEngineHealth` and the call's hold (I2); `device.reconcile` metric
+- [x] The honest state in `MediaEngineHealth` (`os_has_session`, the reconciliation's report) and the call's hold
+  (I2, through `AudioSession::IsInterrupted`); `device.reconcile` metric
 - [x] A device call that never returns: the health read never waits on it (G9); an ended call's stuck thread lets
   its devices go (G8; #9's `LetGo` re-evaluated: per lease, not per owner)
 - [x] The mic's signal observed (exact zeros for 2 s, a lease without a device) on a device with a mic of its own,
@@ -85,6 +86,8 @@ Behaviour-neutral. Each step lands with the existing tests and golden traces unc
 - [x] Under CallKit the session is taken back without CallKit once the take is over (G2, AR007)
 - [x] Android: the focus and the mode read back through the host on the call's tick and repaired with backoff; a
   phone call holds a call without the focus (G4, G7, G10); `device.reconcile` metric
+- [x] iOS: the session's category, mode and route options read back at a category change and on the call's tick, a
+  rewrite undone (G3)
 - [ ] The fixes beside it, each red then green: the mic gap after a failed voice-pair attempt, the retired session's skipped `Deactivate`, the dropped
   speaker tap, the voice-processing open's generation bump
 - [ ] The product-side list handed over (DESIGN § Findings, handed to their owners), with the engine's state each needs

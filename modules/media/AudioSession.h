@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include "media/types/Names.h"
 
@@ -123,6 +124,20 @@ bool HasOwnMic();
 void Reconcile(int64_t now_ms);
 /** The call's audio ended: a mismatch still open is counted as given up, and the next call starts clean. */
 void EndReconcile(int64_t now_ms);
+
+/** A mismatch the reconciliation could not mend (ReconcileMismatch::Reported), for the engine's health (I2). */
+struct ReconcileReport {
+  /** A fixed word: "session", "focus". */
+  std::string device;
+  /** What the OS has, in fixed words (no names). */
+  std::string observed;
+  /** When it began (util::MonotonicNowMs). */
+  int64_t since_ms = 0;
+};
+/** The platform's reconciliation publishes its report after each step (none: nothing to tell). Any thread. */
+void PublishReconcileReport(std::optional<ReconcileReport> report);
+/** The report last published; a copy under a lock held for nothing else (the health read never waits). Any thread. */
+std::optional<ReconcileReport> ReadReconcileReport();
 
 /**
  * The microphone diagnostics gate: set once at startup by the app (true wherever the staging origin is compiled in,

@@ -321,6 +321,32 @@ TEST(AndroidPhoneTest, WithoutTheReadBackTheUserComingBackStillMends) {
   EXPECT_TRUE(Recovers(rig)) << "I1: " << Why(rig, script);
 }
 
+// I2: a focus the phone does not give back, with nothing else playing, is told in the session's report once its
+// repairs are spent (the call stays on hold, still asking); the report goes with the call's audio.
+TEST(AndroidPhoneTest, AFocusNotGivenBackIsTold) {
+  FaultScript script;
+  AndroidRules rules;
+  rules.gain = AndroidGain::Never;
+  rules.refocus = AndroidFocusAnswer::Refused;
+  EmulatedAndroidPhone phone(script, rules);
+  AudioIoRig rig(script);
+  rig.Start();
+  ASSERT_TRUE(WaitUntil([&] { return rig.BothWork(); })) << Why(rig, script);
+
+  ASSERT_TRUE(phone.TakeBegins(AndroidTaker::OtherApp));
+  EXPECT_TRUE(phone.Settle());
+  phone.TakeEnds();
+  const auto told = [] {
+    const std::optional<AudioSession::ReconcileReport> report = AudioSession::ReadReconcileReport();
+    return report && report->device == "focus";
+  };
+  EXPECT_FALSE(told()) << "not before the repairs are spent";
+  EXPECT_TRUE(WaitUntil(told, 6s)) << "three repairs (1 s, then 2 s apart) and still lost";
+  EXPECT_TRUE(AudioSession::IsInterrupted()) << "the call stays on hold";
+  rig.Stop();
+  EXPECT_FALSE(AudioSession::ReadReconcileReport().has_value()) << "the call's audio ended";
+}
+
 // A9: the call goes to the background and back, with and without the microphone foreground service.
 class AndroidBackgroundTest : public ::testing::TestWithParam<std::tuple<bool, AndroidBackgroundMic>> {};
 

@@ -65,6 +65,8 @@ struct AndroidRules {
   /** A3. */
   AndroidFocusAnswer focus = AndroidFocusAnswer::Granted;
   std::chrono::milliseconds focus_delay{500};
+  /** A3 for every request after the phone's first (the focus asked again); nullopt: as `focus`. */
+  std::optional<AndroidFocusAnswer> refocus;
   /** A4: a route change (a headset, the communication device or speakerphone changed) does this to an open recording
    *  stream; nullopt: it survives. */
   std::optional<StreamDeath> route_change_kills = StreamDeath::Error;

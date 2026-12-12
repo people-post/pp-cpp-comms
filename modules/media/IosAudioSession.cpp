@@ -1,6 +1,7 @@
 #include "media/IosAudioSession.h"
 
 #include "common/Logger.h"
+#include "common/Utilities.h"
 #include "core/base/Metrics.h"
 #include "media/AudioSession.h"
 
@@ -95,6 +96,28 @@ uint32_t VoipOptions(const bool speaker_on) {
     options |= Port::kDefaultToSpeaker;
   }
   return options;
+}
+
+/** The option bits that change where a call is heard: the speaker by default, a Bluetooth headset. */
+constexpr uint32_t kRouteOptions = Port::kDefaultToSpeaker | Port::kAllowBluetoothHfp;
+
+/** The settings as one log word set: `category=… mode=… speaker=… bluetooth=…`. */
+std::string SettingsText(const Port::Settings& settings) {
+  std::string text = "category=";
+  if (!settings.category) {
+    text += "other";
+  } else {
+    text += *settings.category == Port::Category::PlayAndRecord ? "play_and_record" : "playback";
+  }
+  text += " mode=";
+  if (!settings.mode) {
+    text += "other";
+  } else {
+    text += *settings.mode == Port::Mode::VoiceChat ? "voice_chat" : "default";
+  }
+  text += std::string(" speaker=") + ((settings.options & Port::kDefaultToSpeaker) != 0 ? "1" : "0");
+  text += std::string(" bluetooth=") + ((settings.options & Port::kAllowBluetoothHfp) != 0 ? "1" : "0");
+  return text;
 }
 
 const char* ResultWord(const TryResult result) {
@@ -291,6 +314,10 @@ void IosAudioSession::OnRouteChange(const IosRouteChangeReason reason) {
       .Emit();
   if (call && reason == IosRouteChangeReason::OldDeviceUnavailable && AudioSession::IsInterrupted()) {
     ResumeSoonIfSessionFree();
+  }
+  if (call && reason == IosRouteChangeReason::CategoryChange) {
+    // Maybe someone else in the process rewrote the call's session (D8): look now, not at the next tick.
+    port_.PostResume([this] { ReconcileSettings(util::MonotonicNowMs()); });
   }
 }
 
@@ -712,6 +739,49 @@ void IosAudioSession::ReleaseVoice() {
   }
   // Same busy retry as a call's Deactivate; it does nothing when a newer activation (a call) has the session.
   DeactivateAttempt(session_gen_.load(), kDeactivateRetries);
+}
+
+void IosAudioSession::Reconcile(const int64_t now_ms) {
+  port_.PostResume([this, now_ms] { ReconcileSettings(now_ms); });
+}
+
+void IosAudioSession::EndReconcile(const int64_t now_ms) {
+  port_.PostResume([this, now_ms] {
+    rewritten_.End(now_ms);
+    AudioSession::PublishReconcileReport(std::nullopt);
+  });
+}
+
+/**
+ * The reconciliation's session step (AR006, G3), on the resume queue: the call's category, mode and route options as
+ * the OS has them against what the call set. Someone else in the process (an SDL stream, R10) may have rewritten
+ * them: set them again, with the call's route. A category without input stopped the mic: the interruption handlers
+ * reopen it. While the OS holds the session the resume sets them again; nothing is read then.
+ */
+void IosAudioSession::ReconcileSettings(const int64_t now_ms) {
+  if (!session_active_.load() || AudioSession::IsInterrupted()) {
+    return;
+  }
+  const Port::Settings os = port_.ReadSettings();
+  const bool speaker = speakerphone_.load();
+  const bool category_ok = os.category == Port::Category::PlayAndRecord;
+  if (category_ok && os.mode == ModeForRoute(speaker) &&
+      (os.options & kRouteOptions) == (VoipOptions(speaker) & kRouteOptions)) {
+    rewritten_.Gone(now_ms);
+    AudioSession::PublishReconcileReport(std::nullopt);
+    return;
+  }
+  const bool repair = rewritten_.Seen(now_ms, SettingsText(os), "set the call's session again");
+  AudioSession::PublishReconcileReport(ReconcileMismatch::OldestReported(now_ms, {&rewritten_}));
+  if (!repair) {
+    return;
+  }
+  ConfigureVoipSession();
+  ApplyRoute(speaker);
+  LogRoute("reconcile");
+  if (!category_ok) {
+    AudioSession::NotifyInterruptionEnded();
+  }
 }
 
 std::string IosAudioSession::RouteStateForLog() {

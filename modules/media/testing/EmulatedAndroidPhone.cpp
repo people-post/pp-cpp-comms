@@ -94,12 +94,13 @@ void EmulatedAndroidPhone::PostFocusLocked(const int focus_change, const std::ch
 
 bool EmulatedAndroidPhone::RequestFocusLocked() {
   Model& m = *model_;
+  const AndroidFocusAnswer answer = m.s.focus_requests == 0 ? rules_.focus : rules_.refocus.value_or(rules_.focus);
   ++m.s.focus_requests;
   const uint64_t gen = ++m.focus_gen;
   if (m.s.taker == AndroidTaker::PhoneCall) {
     return false; // AUDIOFOCUS_REQUEST_FAILED during a phone call
   }
-  switch (rules_.focus) {
+  switch (answer) {
     case AndroidFocusAnswer::Granted:
       m.s.focus = true;
       m.s.taker.reset(); // another app's focus is taken back: it gets the loss
