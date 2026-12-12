@@ -454,8 +454,8 @@ Each is covered by a case of the matrix and fixed in ar3 (by reconciliation or b
 
 | Finding | Where | Covered by |
 |---------|-------|-----------|
-| An ended call's audio thread that never returns keeps the mic from every later call (the leases are released only after the joins, and the join has no limit). Prototype fix: `MediaDeviceArbiter::LetGo` at the slow-join warning — draft #9; open question: a second mic endpoint beside a wedged one on iOS | `MediaEngine.cpp` `FinishRetired`, `JoinThreadWatched` | B3, I4 |
-| A device read or write that never returns blocks the engine's health read, and with it the engine's lock: the lease holds its lock across the OS call, and `ReadHealth` asks the lease whether it has a device | `MediaDeviceArbiter.cpp` `AudioDeviceLease::Read` / `Write` / `HasDevice`; `AudioIo::ReadHealth` | B3, I5 (G9) |
+| An ended call's audio thread that never returns keeps the mic from every later call (the leases are released only after the joins, and the join has no limit). **Fixed (ar3):** a stopping session's join still waiting after 1 s lets its devices go (`AudioLeaseHandle::LetGo`): unheld at once, never reopened, closed once the thread is out and the leases go. Draft #9 let go per owner in the arbiter; per lease needs no owner table. Open for the phones (ar5): a second mic endpoint beside a wedged one on iOS | `MediaEngine.cpp` `FinishRetired`, `JoinThreadWatched`; `AudioIo::LetDevicesGo` | B3, I4 (G8) |
+| A device read or write that never returns blocks the engine's health read, and with it the engine's lock: the lease holds its lock across the OS call, and `ReadHealth` asks the lease whether it has a device. **Fixed (ar3):** the health read takes neither the lease's lock nor `AudioIo`'s: it reads the leases' device flags through the handles `AudioIo` publishes when its leases change, and atomics (the voice unit's underruns as the playout thread last read them) | `MediaDeviceArbiter.cpp` `AudioDeviceLease::Read` / `Write` / `HasDevice`; `AudioIo::ReadHealth` | B3, I5 (G9) |
 | `TryResume` under CallKit never calls `setActive:YES`; it trusts `g_system_active`, which a non-call interruption may leave stale either way (R7) | `AudioSession_Ios.mm` `TryResume`, `ActivateForVoip` | B4 (R7 variants), I1 (O2) |
 | Under O1, an interruption whose "ended" never comes (R2) or comes only as an app-active notice (R11) leaves the call silent: nothing tries again unless the flag's end handler runs | `AudioSession_Ios.mm` interruption and app-active observers | B4 (R2, R11 variants), I1 (O1) |
 | Every voice-processing open calls `ActivateForVoip`, bumping the session generation (a resume in flight then reads Stale) | `VoiceProcessingIo_Apple.cpp` `Open` | B4, B6 |
@@ -497,11 +497,11 @@ same way):
 Reproduced on the fault backend (`media/tests/device_fault_matrix_test.cpp`):
 
 - **G8** — an ended call whose mic read never returns keeps the mic: the redial gets its speaker and no mic (draft
-  #9's case, `DeviceFaultRedialTest`). The stuck-thread finding above.
+  #9's case, `DeviceFaultRedialTest`). The stuck-thread finding above. Fixed in ar3.
 - **G9** — a device read or write that never returns holds its lease's lock, and the engine's health read waits for
   it (`AudioIo::ReadHealth` asks the lease `HasDevice`) while holding the engine's lock: every engine call behind that
   lock waits too, inbound packets included, until the device returns. I5 (the health read past its budget) and I2
-  (nothing says the call cannot be heard) at M3 and M4, on both paths.
+  (nothing says the call cannot be heard) at M3 and M4, on both paths. Fixed in ar3.
 
 Reproduced in the matrix (`media/tests/android_matrix_test.cpp`), beside G1–G9 at more moments:
 

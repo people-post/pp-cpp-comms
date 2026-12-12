@@ -10,7 +10,8 @@ bed comes first, then the matrix, then reconciliation and the fixes. **ar1 done*
 the hearing check (B1), the session ports and the emulated iPhone and Android phone (B4), the cross-call ledger (B2),
 the audio devices out of the engine in `AudioIo` (AR011). **ar2 done** (the matrix): 663 cases on the emulated
 phones and the fault backend, each green or a recorded red (below); 77 of them run in CI, the rest by hand
-(`ctest -L matrix-full`); three new findings (G8–G10). No device baseline is
+(`ctest -L matrix-full`); three new findings (G8–G10). **ar3 in progress** (reconciliation and the fixes): G8 and G9
+fixed. No device baseline is
 run (Hongwei, 2026-12-12): the rules keep their evidence levels, and their variants are what the code is tested against.
 
 ## Landed
@@ -30,13 +31,14 @@ run (Hongwei, 2026-12-12): the rules keep their evidence levels, and their varia
 | ar2 Android matrix | `android_matrix_test`: D1, D3, D5, D8 × M2–M7 under A1–A4, A6–A9 variants, O3 (162 cases; 23 in CI) |
 | ar2 fault matrix | `device_fault_matrix_test`: D6 × M3–M7 × {separate, voice pair}, I3–I5 asserted, I1–I2 logged (230 cases; 20 in CI); `DeviceFaultRedialTest` (draft #9's case, G8) |
 | ar2 sets | CI runs 77 chosen cases (`kCi`, about 30 s); the other 586 carry the ctest label `matrix-full` (`ctest -L matrix-full`), left out of CI (`-LE matrix-full`) |
+| ar3 stuck device calls (G8, G9) | A device call that never returns holds nothing else: the health read never waits on a lease (`AudioLeaseHandle`), and a stopping session stuck for 1 s lets its devices go; the G9 reds and the G8 skip are gone |
 | ar1 audio I/O (AR011) | `media/AudioIo` owns the devices, `MediaEngine` the data flow; behaviour-neutral move; `audio_io_test` (16 cases: devices, voice pair and its fallback, no mic, starvation, reopen, route change, an iPhone call's take) |
 
 ## Related work
 
 | Item | State |
 |------|-------|
-| Draft #9: an ended call's stuck audio thread no longer keeps the mic (`MediaDeviceArbiter::LetGo` at the slow-join warning), with `media_engine_redial_test` and two arbiter tests | Draft; its test is in the matrix (`DeviceFaultRedialTest`, G8, skipped while red); its fix is re-evaluated in ar3 |
+| Draft #9: an ended call's stuck audio thread no longer keeps the mic (`MediaDeviceArbiter::LetGo` at the slow-join warning), with `media_engine_redial_test` and two arbiter tests | Draft; its test is in the matrix (`DeviceFaultRedialTest`, G8); ar3 fixes G8 per lease instead (`AudioLeaseHandle::LetGo`), so the draft can close |
 | The audio-path freeze from before the move | Lifted (Hongwei, 2026-12-12); the hash guard outside this repository is retired. ar1's bed and ar2's matrix guard the audio path; the OS ports, the SDL backend and `VoiceProcessingIo_Apple` are ar5's (PHASES) |
 | Device check list baseline (ar0) | Not run, by decision (Hongwei, 2026-12-12): the rules stay at their evidence levels and the code is tested against their variants |
 | The mic gap after a failed voice-pair attempt (DESIGN § Findings) | Recorded 2026-11-29; the test that showed it waits for the kept mic; the fix is ar3's |
@@ -46,7 +48,7 @@ run (Hongwei, 2026-12-12): the rules keep their evidence levels, and their varia
 ## The matrix's reds (ar2)
 
 Each red is a finding's (DESIGN § Findings), listed in its test's `kKnownReds`: it runs and is printed, not asserted,
-until ar3 fixes it. The whole product, Linux, Release, 2026-12-12 (the CI set keeps at least one red case per
+until ar3 fixes it (fixed so far, and gone from the table: G8, G9). The whole product, Linux, Release, 2026-12-12 (the CI set keeps at least one red case per
 finding); reds that depend on timing (G1) can show at more moments elsewhere.
 
 | Finding | Red | Where |
@@ -56,8 +58,6 @@ finding); reds that depend on timing (G1) can show at more moments elsewhere.
 | G4 | I1 | Android: `OtherAppGainNever` at M3, M4 |
 | G5 | I1 | Android: a mic that gives zeros (`*MicGivesZeros` after a route or mode change, `BackgroundNoServiceMicZeros`) at M2–M4, M7 |
 | G6 | I1 | Android: `BackgroundNoServiceMicFails` at M2, M4, M7 |
-| G8 | I4 (the redial's mic) | `DeviceFaultRedialTest` (skipped while red) |
-| G9 | I5 | Faults: a read or write that hangs (`*ReadHangs`, `*WriteHangs`) at M3, M4, M7, both paths |
 | G10 | I2, I1 | Android: `PhoneCallFocus{Delayed,Refused}` at M3, M4 (I2); `PhoneCallFocus*` at M2, M7 (I1, or by timing I2) |
 
 Logged by the fault matrix, not asserted there (a device that fails for good is not the engine's to bring back): I1

@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <thread>
 
 namespace pp::media {
@@ -54,11 +55,11 @@ struct MediaThreadStageTracker {
 };
 
 /**
- * Joins `thread`. If it is still running after 2 s, logs the stage it is in ("<context> join_<name> slow stage=…
- * since_ms=…", the MediaEngine log) and keeps waiting — never detaches: the media threads use their owner's state,
- * which the caller may free next.
+ * Joins `thread`. If it is still running after 1 s, runs `stuck` (once; e.g. lets the devices it is stuck in go); after
+ * 2 s, logs the stage it is in ("<context> join_<name> slow stage=… since_ms=…", the MediaEngine log). Keeps waiting —
+ * never detaches: the media threads use their owner's state, which the caller may free next.
  */
-void JoinThreadWatched(std::thread& thread, const char* context, const char* name,
-                       const MediaThreadStageTracker& stage);
+void JoinThreadWatched(std::thread& thread, const char* context, const char* name, const MediaThreadStageTracker& stage,
+                       const std::function<void()>& stuck = nullptr);
 
 } // namespace pp::media

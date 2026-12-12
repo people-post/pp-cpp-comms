@@ -165,12 +165,27 @@ void AudioIo::SignalStop() {
 
 void AudioIo::JoinIo(const char* context) {
   capture_running_ = false;
-  JoinThreadWatched(io_thread_, context, "capture", io_stage_);
+  JoinThreadWatched(io_thread_, context, "capture", io_stage_, [this]() { LetDevicesGo(); });
 }
 
 void AudioIo::JoinPlayout(const char* context) {
   playout_running_ = false;
-  JoinThreadWatched(playout_thread_, context, "playout", playout_stage_);
+  JoinThreadWatched(playout_thread_, context, "playout", playout_stage_, [this]() { LetDevicesGo(); });
+}
+
+/**
+ * A stopping session's thread is stuck in a device call (a read that never returns): the next call gets the devices
+ * now (I4). They close once the thread is out and the leases go, as on any stop.
+ */
+void AudioIo::LetDevicesGo() {
+  LeaseView view;
+  {
+    std::lock_guard lock(health_mu_);
+    view = lease_view_;
+  }
+  IoLog().warning << "audio stop stuck in a device call — the devices are let go for the next holder";
+  view.mic.LetGo();
+  view.speaker.LetGo();
 }
 
 bool AudioIo::ThreadsJoinable() const {
@@ -179,19 +194,22 @@ bool AudioIo::ThreadsJoinable() const {
 
 /** Release device leases only (the OS session stays). Closes run on the arbiter's device thread. */
 void AudioIo::CloseDevicesLocked() {
-  vpio_underruns_closed_ += VoiceUnderruns(speaker_lease_.get());
+  vpio_underruns_closed_.fetch_add(vpio_underruns_live_.exchange(0, std::memory_order_acq_rel),
+                                   std::memory_order_acq_rel);
   mic_lease_.reset();
   speaker_lease_.reset();
   capture_available_ = false;
+  PublishLeasesLocked();
 }
 
-/** Playout underruns of the voice-processing unit behind `lease` (0 when none). */
-uint64_t AudioIo::VoiceUnderruns(AudioDeviceLease* lease) {
-  uint64_t underruns = 0;
-  if (lease) {
-    (void)lease->WithVoiceProcessing([&](IVoiceProcessing& vp) { underruns = vp.PlayoutUnderruns(); });
-  }
-  return underruns;
+/** Under mu_, after the leases change: what the health read sees of them. */
+void AudioIo::PublishLeasesLocked() {
+  LeaseView view;
+  view.mic = mic_lease_ ? mic_lease_->Handle() : AudioLeaseHandle();
+  view.speaker = speaker_lease_ ? speaker_lease_->Handle() : AudioLeaseHandle();
+  view.voice = speaker_lease_ && speaker_lease_->IsVoiceDuplex();
+  std::lock_guard lock(health_mu_);
+  lease_view_ = std::move(view);
 }
 
 void AudioIo::Release() {
@@ -201,6 +219,7 @@ void AudioIo::Release() {
   std::lock_guard lock(mu_);
   CloseDevicesLocked();
   vpio_underruns_closed_ = 0;
+  vpio_underruns_live_ = 0;
 }
 
 /**
@@ -258,22 +277,23 @@ IMediaView::AudioRouteChange AudioIo::RouteChangeState() const {
 }
 
 bool AudioIo::CaptureAvailable() const {
-  std::lock_guard lock(mu_);
-  return capture_available_;
+  return capture_available_.load(std::memory_order_acquire);
 }
 
+/** Never waits on a device call (I5): no mu_, no lease — the published view and atomics only. */
 AudioIo::Health AudioIo::ReadHealth() const {
   Health h;
+  LeaseView view;
   {
-    std::lock_guard lock(mu_);
-    AudioDeviceLease* speaker = speaker_lease_.get();
-    const bool voice = speaker && speaker->IsVoiceDuplex();
-    const bool any_device = (mic_lease_ && mic_lease_->HasDevice()) || (speaker && speaker->HasDevice());
-    h.audio_io = voice ? "vpio" : (any_device ? "sdl" : "none");
-    h.io_underruns = vpio_underruns_closed_ + VoiceUnderruns(speaker);
-    h.capture_available = capture_available_;
-    h.capture_device_open = mic_lease_ && mic_lease_->HasDevice();
+    std::lock_guard lock(health_mu_);
+    view = lease_view_;
   }
+  const bool mic_open = view.mic.HasDevice();
+  h.audio_io = view.voice ? "vpio" : ((mic_open || view.speaker.HasDevice()) ? "sdl" : "none");
+  h.io_underruns =
+      vpio_underruns_closed_.load(std::memory_order_acquire) + vpio_underruns_live_.load(std::memory_order_acquire);
+  h.capture_available = capture_available_.load(std::memory_order_acquire);
+  h.capture_device_open = mic_open;
   h.capture_lost = capture_lost_.load(std::memory_order_acquire);
   // Opening or re-opening audio (read only: the io thread's stage and its reopen flags).
   h.opening = io_stage_.In(MediaThreadStage::OpenDevices) || reopening_.load(std::memory_order_acquire) ||
@@ -321,6 +341,7 @@ Roe<void> AudioIo::EnsureLeases(const bool reopen, const bool retry_voice) {
     mic = std::move(mic_lease_);
     speaker = std::move(speaker_lease_);
     capture_available_ = false;
+    PublishLeasesLocked();
   }
   const bool voip = spec_.capture && !SkipOpen();
   if (voip) {
@@ -375,6 +396,7 @@ Roe<void> AudioIo::EnsureLeases(const bool reopen, const bool retry_voice) {
     mic_lease_ = std::move(mic);
     speaker_lease_ = std::move(speaker);
     capture_available_ = mic_lease_ && mic_lease_->HasDevice();
+    PublishLeasesLocked();
     waiting_.store((spec_.capture && !mic_lease_) || (spec_.playback && !speaker_lease_), std::memory_order_release);
   }
   client_.OnCaptureOpened();
@@ -818,7 +840,9 @@ void AudioIo::RunPlayout() {
       }
       has_output = out != nullptr;
       slots = out ? PlayoutSlotsLocked(*out) : 1;
-      voice_out = out && out->WithVoiceProcessing([](IVoiceProcessing&) {});
+      voice_out = out && out->WithVoiceProcessing([&](IVoiceProcessing& vp) {
+        vpio_underruns_live_.store(vp.PlayoutUnderruns(), std::memory_order_release);
+      });
     }
     const int mixed = client_.MixPlayout(slots, has_output, voice_out, frames.data());
     if (mixed > 0) {

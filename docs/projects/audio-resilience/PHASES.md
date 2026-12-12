@@ -78,8 +78,9 @@ Behaviour-neutral. Each step lands with the existing tests and golden traces unc
   session reclaimed when the take is over, with or without "ended"
 - [ ] Repairs with backoff; a route counts done only when the OS reports it
 - [ ] The honest state in `MediaEngineHealth` and the call's hold (I2); `device.reconcile` metric
-- [ ] The fixes beside it, each red then green: an ended call's stuck thread (#9's `LetGo`, re-evaluated against the
-  matrix), the mic gap after a failed voice-pair attempt, the retired session's skipped `Deactivate`, the dropped
+- [x] A device call that never returns: the health read never waits on it (G9); an ended call's stuck thread lets
+  its devices go (G8; #9's `LetGo` re-evaluated: per lease, not per owner)
+- [ ] The fixes beside it, each red then green: the mic gap after a failed voice-pair attempt, the retired session's skipped `Deactivate`, the dropped
   speaker tap, the voice-processing open's generation bump
 - [ ] The product-side list handed over (DESIGN § Findings, handed to their owners), with the engine's state each needs
 

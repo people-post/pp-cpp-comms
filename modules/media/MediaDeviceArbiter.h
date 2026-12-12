@@ -234,6 +234,8 @@ class MediaDeviceArbiter;
  * thread without blocking the caller. I/O goes through the lease so the endpoint can never be
  * closed underneath a reader / writer; while a Reopen is in flight I/O sees no device.
  */
+class AudioLeaseHandle;
+
 class AudioDeviceLease {
 public:
   ~AudioDeviceLease();
@@ -242,8 +244,10 @@ public:
 
   MediaDeviceKind Kind() const;
   const std::string& Holder() const;
-  /** Endpoint open (false: none present / open failed / reopen in flight). */
+  /** Endpoint open (false: none present / open failed / reopen in flight). Never waits on a read or write. */
   bool HasDevice() const;
+  /** The handle a health read or a stuck teardown holds instead of the lease (AudioLeaseHandle). */
+  AudioLeaseHandle Handle() const;
   /** Why the last open produced no device (empty when it did). */
   std::string OpenError() const;
 
@@ -276,6 +280,28 @@ private:
   friend class MediaDeviceArbiter;
   explicit AudioDeviceLease(std::shared_ptr<State> state);
   std::shared_ptr<State> state_;
+};
+
+/**
+ * A lease's device flag and its early let-go, held apart from the lease (it shares the lease's state): neither waits
+ * on the lease's users nor on a read or write in flight. Copyable; an empty handle has no device.
+ */
+class AudioLeaseHandle {
+public:
+  AudioLeaseHandle() = default;
+  /** As AudioDeviceLease::HasDevice. */
+  bool HasDevice() const;
+  /**
+   * Unhold the device now, so the next holder can take it while this lease's thread is still stuck in a device call (a
+   * read that never returns). Nothing reopens it from here; the endpoint still closes when the lease is destroyed, on
+   * the device thread. Idempotent.
+   */
+  void LetGo() const;
+
+private:
+  friend class AudioDeviceLease;
+  explicit AudioLeaseHandle(std::shared_ptr<AudioDeviceLease::State> state);
+  std::shared_ptr<AudioDeviceLease::State> state_;
 };
 
 /** A granted camera. Release (destruction) closes it on the device thread without blocking. */

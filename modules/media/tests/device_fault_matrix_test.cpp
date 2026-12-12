@@ -60,10 +60,7 @@ struct KnownRed {
   const char* finding;
 };
 
-const std::vector<KnownRed> kKnownReds = {
-    // G9: a device read or write that never returns blocks the engine's health read.
-    {"(Read|Write)Hangs_", "I5", "G9"},
-};
+const std::vector<KnownRed> kKnownReds = {};
 
 std::optional<std::string> KnownFinding(const std::string& name, const char* invariant) {
   for (const KnownRed& red : kKnownReds) {
@@ -274,8 +271,10 @@ TEST(DeviceFaultRedialTest, ARedialGetsTheMicWhileTheEndedCallsMicReadHangs) {
   ASSERT_TRUE(redial) << (redial ? "" : redial.error().message);
   EXPECT_TRUE(WaitFor([&] { return Holds(devices, MediaDeviceKind::Speaker, "redial"); }))
       << "the redial has no speaker";
-  // Past the engine's mic handover wait (1.5 s) and a few of its device retries (every 100 ms).
-  const bool redial_has_mic = WaitFor([&] { return Holds(devices, MediaDeviceKind::Mic, "redial"); }, 5s);
+  // The ended call lets its devices go once its stop is stuck (1 s); the redial takes the mic past its handover wait
+  // (1.5 s), at one of its device retries (every 100 ms).
+  EXPECT_TRUE(WaitFor([&] { return Holds(devices, MediaDeviceKind::Mic, "redial"); }, 5s))
+      << "G8: an ended call's audio thread that never returns keeps the mic from the next call";
 
   // The ended call's read returns at last: its late cleanup closes its own endpoints and takes nothing back.
   script.Remove(hang);
@@ -284,10 +283,6 @@ TEST(DeviceFaultRedialTest, ARedialGetsTheMicWhileTheEndedCallsMicReadHangs) {
   engine.Stop();
   EXPECT_TRUE(engine.WaitForRetiredSessions(5s)) << "a session never finished cleaning up";
   AudioSession::ClearInterruption();
-  // Until ar3 fixes G8, its red is a skip naming it; the fix makes this an expectation.
-  if (!redial_has_mic) {
-    GTEST_SKIP() << "G8: an ended call's audio thread that never returns keeps the mic from the next call";
-  }
 }
 
 } // namespace

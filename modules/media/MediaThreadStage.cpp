@@ -11,6 +11,8 @@ namespace pp::media {
 
 namespace {
 
+/** A join still waiting after this runs its `stuck` step (inside I4's 2 s: no device hostage). */
+constexpr auto kJoinStuckAfter = std::chrono::milliseconds(1000);
 /** A join still waiting after this logs which stage the thread is in, then keeps waiting. */
 constexpr auto kJoinStageWarnAfter = std::chrono::milliseconds(2000);
 
@@ -66,8 +68,8 @@ int64_t MediaSteadyNowMs() {
       .count();
 }
 
-void JoinThreadWatched(std::thread& thread, const char* context, const char* name,
-                       const MediaThreadStageTracker& stage) {
+void JoinThreadWatched(std::thread& thread, const char* context, const char* name, const MediaThreadStageTracker& stage,
+                       const std::function<void()>& stuck) {
   if (!thread.joinable()) {
     return;
   }
@@ -85,10 +87,14 @@ void JoinThreadWatched(std::thread& thread, const char* context, const char* nam
     }
     done->cv.notify_all();
   });
-  bool finished = false;
-  {
+  const auto waited = [&](const std::chrono::milliseconds budget) {
     std::unique_lock lock(done->mu);
-    finished = done->cv.wait_for(lock, kJoinStageWarnAfter, [&] { return done->done; });
+    return done->cv.wait_for(lock, budget, [&] { return done->done; });
+  };
+  bool finished = waited(stuck ? kJoinStuckAfter : kJoinStageWarnAfter);
+  if (!finished && stuck) {
+    stuck();
+    finished = waited(kJoinStageWarnAfter - kJoinStuckAfter);
   }
   if (!finished) {
     EngineLog().warning << context << " join_" << name << " slow stage=" << stage.Name()

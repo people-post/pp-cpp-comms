@@ -401,24 +401,25 @@ struct LeaseSlot {
 
   mutable std::mutex io_mu;
   std::unique_ptr<Endpoint> endpoint;
+  /** endpoint is set, readable without io_mu (a read or write holds io_mu across the OS call). Written under io_mu. */
+  std::atomic<bool> has_endpoint{false};
   std::string open_error;
-  /** Released (or abandoned by a waiter that ran out of time): a late open closes what it opened. */
-  bool released = false;
+  /** Released or let go (or abandoned by a waiter that ran out of time): a late open closes what it opened, and
+   *  nothing reopens. */
+  std::atomic<bool> released{false};
 
-  bool Released() const {
-    std::lock_guard lock(io_mu);
-    return released;
-  }
+  bool Released() const { return released.load(std::memory_order_acquire); }
 
   /** Lane only. An endpoint opened after the lease was released closes here, on the lane. */
   void Install(std::unique_ptr<Endpoint> opened, const std::string& error) {
     std::unique_ptr<Endpoint> late;
     {
       std::lock_guard lock(io_mu);
-      if (released) {
+      if (Released()) {
         late = std::move(opened);
       } else {
         endpoint = std::move(opened);
+        has_endpoint.store(static_cast<bool>(endpoint), std::memory_order_release);
         open_error = endpoint ? std::string() : error;
       }
     }
@@ -426,7 +427,18 @@ struct LeaseSlot {
 
   std::unique_ptr<Endpoint> TakeEndpoint() {
     std::lock_guard lock(io_mu);
+    has_endpoint.store(false, std::memory_order_release);
     return std::move(endpoint);
+  }
+
+  /** Unhold, without touching the endpoint (nor its lock: a read or write may be stuck in it). Once. */
+  void LetGo() {
+    if (released.exchange(true, std::memory_order_acq_rel)) {
+      return;
+    }
+    if (auto live = core.lock()) {
+      live->Unhold(id);
+    }
   }
 
   /**
@@ -434,17 +446,17 @@ struct LeaseSlot {
    * while the close is still queued. FIFO keeps that close ahead of the next open.
    */
   void Release() {
+    LetGo(); // before the endpoint is taken: an open finishing meanwhile sees it and closes what it opened
     std::shared_ptr<Endpoint> closing;
     {
       std::lock_guard lock(io_mu);
-      released = true;
+      has_endpoint.store(false, std::memory_order_release);
       closing = std::move(endpoint);
     }
     auto live = core.lock();
     if (!live) {
       return; // closes here, inline
     }
-    live->Unhold(id);
     if (closing) {
       live->LaneFor(kind).Post(MediaDeviceLane::Task{
           [closing = std::move(closing), holder = holder, kind = kind,
@@ -506,8 +518,23 @@ const std::string& AudioDeviceLease::Holder() const {
 }
 
 bool AudioDeviceLease::HasDevice() const {
-  std::lock_guard lock(state_->io_mu);
-  return static_cast<bool>(state_->endpoint);
+  return state_->has_endpoint.load(std::memory_order_acquire);
+}
+
+AudioLeaseHandle AudioDeviceLease::Handle() const {
+  return AudioLeaseHandle(state_);
+}
+
+AudioLeaseHandle::AudioLeaseHandle(std::shared_ptr<AudioDeviceLease::State> state) : state_(std::move(state)) {}
+
+bool AudioLeaseHandle::HasDevice() const {
+  return state_ && state_->has_endpoint.load(std::memory_order_acquire);
+}
+
+void AudioLeaseHandle::LetGo() const {
+  if (state_) {
+    state_->LetGo();
+  }
 }
 
 std::string AudioDeviceLease::OpenError() const {
