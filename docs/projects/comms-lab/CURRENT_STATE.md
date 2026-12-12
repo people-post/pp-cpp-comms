@@ -11,6 +11,9 @@ tag (CL001).
   ×3), each scenario's three within 0.4 s and as long as on a workstation (C8 the longest, 51 s). Its log upload failed
   on the call-control inboxes' file names (an account id's ':'): the logs now go up as one archive, and the node
   writes names without it.
+- The run that checked that fix (1 of each) failed C13 once: the lab read a's state after the replay was refused but
+  before the first copy's signal reached the product (the counts move on the session's I/O, the signals on the
+  product's thread). C13 now waits for both; 10 runs ok.
 - The first runs found one bug, fixed in the same change (a relay seat lost after the session went quiet recovers as
   a seat loss), and a slow recovery, made shorter (the 6d window from the owner's last frame, a 15 s probe budget).
   Both: tools/lab/README.md § What it found.
