@@ -75,6 +75,8 @@ struct AndroidRules {
   /** A9: the app started its microphone foreground service while in front (false: refused, or never started). */
   bool mic_foreground_service = true;
   AndroidBackgroundMic background_mic = AndroidBackgroundMic::Zeros;
+  /** The host reads the phone's audio back (MediaHost::read_audio_state); false: a host that cannot tell. */
+  bool host_reads_audio_state = true;
 };
 
 class EmulatedAndroidPhone final : public AndroidAudioSessionPort {
@@ -141,6 +143,7 @@ private:
   bool SetCallAudioMode(bool active);
   bool SetSpeakerphone(bool on);
   std::optional<bool> RetakeFocus();
+  std::optional<HostAudioState> ReadAudioState();
   /** Under mu_: a focus request; posts the delayed grant. True when granted now. */
   bool RequestFocusLocked();
   /** Under mu_: a focus change to the host's looper. */

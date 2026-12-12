@@ -461,11 +461,11 @@ Each is covered by a case of the matrix and fixed in ar3 (by reconciliation or b
 | Every voice-processing open calls `ActivateForVoip`, bumping the session generation (a resume in flight then reads Stale) | `VoiceProcessingIo_Apple.cpp` `Open` | B4, B6 |
 | A retired session's `Deactivate` is skipped when a newer session activated since its retire began; `Deactivate` is the only path that clears the interruption flag besides a resume | `MediaEngine.cpp` `ReleaseAudioSessionIfUnchanged` | B2, I3 |
 | Without voice processing, a session's start lets the mic go between the voice-pair attempt (`AcquireVoiceDuplex` holds mic and speaker, then releases both) and its plain mic lease; a second session starting in that gap takes the mic and the first is refused. Fix options: the arbiter falls back to separate devices under the holds it already has, or the backend says up front it has no voice-processing unit | `MediaDeviceArbiter.cpp` `AcquireVoiceDuplex`, `MediaEngine.cpp` `EnsureAudioLeases` | B3, I1 |
-| **Set once, never re-checked** (Android): the speaker route is recorded as done whenever the host's call returns, though the host may have found no device or failed (A5); later activations skip the push, and nothing reads the communication device back. A device coming or going, or a mode reset (A6), is not noticed | `AudioSession_Android.cpp` `RouteSpeakerLocked`, `ActivateForVoip` | B4 (A5, A6), I1 |
+| **Set once, never re-checked** (Android): the speaker route is recorded as done whenever the host's call returns, though the host may have found no device or failed (A5); later activations skip the push, and nothing reads the communication device back. A device coming or going, or a mode reset (A6), is not noticed. **The mode fixed (ar3):** the call's reconcile tick (every second, `AudioSession::Reconcile`) reads the audio mode back through the host (`MediaHost::read_audio_state`) and sets the call's mode again when it was reset (`reconcile session` line, backoff 1 s doubling to 30 s). The route read-back is still to come | `AudioSession_Android.cpp` `RouteSpeakerLocked`, `ActivateForVoip`, `Reconcile` | B4 (A5, A6), I1 (G7) |
 | The mic counts as working once PCM arrives, whatever it holds: the capture loop reopens only on starvation (`got <= 0`); a stream of digital silence after a route or mode change (A8, D8) is never re-checked. **Fixed (ar3)** where the device has a mic of its own (`HasOwnMic`; on desktop no mic, or a virtual one giving zeros, is normal): exact zeros for 2 s (voice processing: past its warm-up) count as nothing arriving, and a lease left without a device (the permission given) is tried again; both take the starvation path — a reopen at most every 2 s, a rebuild when a reopen brought nothing, `capture_lost` when the rebuild brought nothing | `AudioIo.cpp` `RunIo` | B1, B3 ("give silence"), I1 (G1, G5, G6) |
 | iOS: the route override lasts only until the next route change (R12), and `ApplyRoute` runs only at activation, resume and a tap; the speaker choice is never updated from the OS, so a route chosen in the system's UI is reverted at the next activation | `AudioSession_Ios.mm` `ApplyRoute`, `SetSpeakerphoneOn`, route observer | B4, I1 |
 | A speaker tap queued for the capture thread is dropped by a media restart (`DropPendingRoute` in `ReleaseAudioLocked` and `StartCaptureLoop`) and never reaches the OS | `MediaEngine.cpp` `DropPendingRoute`, `RequestAudioRouteChange` | B3, I2 |
-| Coming back re-checks nothing unless the interruption flag is set (iOS `DidBecomeActive`; Android `NotifyHostResumed` only re-asks a focus lost for good), and a refused or delayed focus grant (A3) never marks the call interrupted | `AudioSession_Ios.mm` app-active observer; `AudioSession_Android.cpp` `NotifyHostResumed` | B4, B5, I1 |
+| Coming back re-checks nothing unless the interruption flag is set (iOS `DidBecomeActive`; Android `NotifyHostResumed` only re-asks a focus lost for good), and a refused or delayed focus grant (A3) never marks the call interrupted. **Fixed on Android (ar3):** a focus lost for a moment is asked for again at the return like one lost for good; the reconcile tick asks for a lost focus again once no other app plays (`reconcile focus` line), and reads the phone's mode: a phone call (mode in call) holds the call even without the focus, and its end restores the call's route and mode | `AudioSession_Ios.mm` app-active observer; `AudioSession_Android.cpp` `NotifyHostResumed`, `Reconcile` | B4, B5, I1 (G4, G10) |
 | A session rewritten by someone else in the process (D8: SDL, R10) is not re-applied: the route-change observer only logs | `AudioSession_Ios.mm` route observer | B4 (R10), I1 |
 | A ringtone started during a live call opens a second SDL device, whose open and close rewrite the call's iOS session (R10): to Playback (no input) beside a voice-processing call, or PlayAndRecord + DefaultToSpeaker beside an SDL one. Whether to ring during a live call is the product's (below) | `modules/calls/audio/CallRingtone` | B4 (R10, D8), I1 |
 
@@ -487,7 +487,8 @@ Reproduced on the emulated Android phone, under `AudioIo` alone (`media/tests/an
 same way):
 
 - **G4** — a transient focus loss with no gain after it (A1 "never comes") keeps the call on hold for good: only a
-  loss for good asks for the focus again when the user is back (the app in front, a speaker tap).
+  loss for good asks for the focus again when the user is back (the app in front, a speaker tap). Fixed in ar3: a
+  transient loss is asked for again too, at the return and at the reconcile tick once no other app plays.
 - **G5** — a mic that gives exact zeros is never reopened: the starvation rules see data. After a route change (A4
   "zeros"), a mode change (A8, so also A6), or in the background without the microphone service (A9), the far end
   hears silence for the rest of the call. Fixed in ar3 (the digital-silence finding).
@@ -496,7 +497,7 @@ same way):
   lease without a device is tried again like a starved mic.
 - **G7** — a mode another app resets (A6) is not noticed: the call's mode comes back only with the next reopen. In
   part since ar3: where the reset silences the open mic (A8, the common phone), the silent mic's reopen sets the
-  mode again; a reset that leaves the mic working waits for the reconciler's mode read-back.
+  mode again; a reset that leaves the mic working is set again by the reconcile tick's mode read-back (ar3).
 
 Reproduced on the fault backend (`media/tests/device_fault_matrix_test.cpp`):
 
@@ -512,7 +513,9 @@ Reproduced in the matrix (`media/tests/android_matrix_test.cpp`), beside G1–G9
 - **G10** — a call without the focus (refused or delayed at its start, or asked during a phone call) is not told when
   a phone call takes the audio: nothing marks it interrupted (I2 at M3, M4). When the phone call began at the call's
   start or before its redial, the call's mic is not reopened after it: a gain that follows no loss reopens nothing
-  (I1 at M2, M7). The coming-back finding's refused or delayed grant.
+  (I1 at M2, M7). The coming-back finding's refused or delayed grant. Fixed in ar3: the reconcile tick reads the
+  phone's mode through the host; a phone call holds the call (focus or not), and its end reopens the mic and restores
+  the call's route and mode.
 
 Not reproduced: the R12 speaker finding on iOS — the call's speaker choice is also in its category
 (`DefaultToSpeaker`), so the route comes back to the speaker after a headset comes and goes.
@@ -528,6 +531,7 @@ Outside this repository ([AR010](DECISIONS.md#ar010--the-scope-follows-the-repos
 | A product rings for an incoming call during a live call (the ringtone itself, and its session rewrite, are this repository's: above) | the product |
 | A product's Android glue records a route as set when no communication device was found, ignores the focus request's result, and keeps its routing decisions out of its file log; its microphone foreground service (A9) | the product |
 | A product's screens must render the engine's honest state (I2), including each person's hold in a group | the product |
+| A product's Android host should answer `MediaHost::read_audio_state` (the audio mode, and whether another app plays): without it the reconcile tick reads nothing, and a mode reset or a phone call without the focus waits for the user's return | the product |
 | Whether a product adopts CallKit is its choice; the engine needs neither answer | the product |
 
 ## Open questions

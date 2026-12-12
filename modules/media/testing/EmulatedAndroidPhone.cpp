@@ -172,12 +172,35 @@ std::optional<bool> EmulatedAndroidPhone::RetakeFocus() {
   return RequestFocusLocked();
 }
 
+/** What AudioManager says now: its mode, and whether another app's audio plays (the taker, while it holds). */
+std::optional<HostAudioState> EmulatedAndroidPhone::ReadAudioState() {
+  std::lock_guard lock(mu_);
+  const Snapshot& s = model_->s;
+  HostAudioState state;
+  switch (s.mode) {
+    case Mode::Normal:
+      state.mode = HostAudioState::Mode::Normal;
+      break;
+    case Mode::InCommunication:
+      state.mode = HostAudioState::Mode::InCommunication;
+      break;
+    case Mode::InCall:
+      state.mode = HostAudioState::Mode::InCall;
+      break;
+  }
+  state.other_audio_playing = s.taker == AndroidTaker::OtherApp || s.taker == AndroidTaker::OtherAppForGood;
+  return state;
+}
+
 MediaHost EmulatedAndroidPhone::Host() {
   MediaHost host;
   host.set_call_audio_mode = [this](const bool active) { return SetCallAudioMode(active); };
   host.set_speakerphone = [this](const bool on) { return SetSpeakerphone(on); };
   host.has_earpiece_route = [this]() -> std::optional<bool> { return rules_.earpiece; };
   host.retake_call_audio_focus = [this] { return RetakeFocus(); };
+  if (rules_.host_reads_audio_state) {
+    host.read_audio_state = [this] { return ReadAudioState(); };
+  }
   return host;
 }
 

@@ -35,6 +35,7 @@ AudioFocusInterruption::Step AudioFocusInterruption::OnChange(const Change chang
   switch (change) {
     case Change::Gain:
       lost_for_good_ = false;
+      lost_transient_ = false;
       return interrupted ? Step::RestoreAndEnd : Step::None;
     case Change::Loss:
     case Change::LossTransient:
@@ -43,6 +44,8 @@ AudioFocusInterruption::Step AudioFocusInterruption::OnChange(const Change chang
       }
       if (change == Change::Loss) {
         lost_for_good_ = true; // Android sends no Gain after this one
+      } else {
+        lost_transient_ = true;
       }
       return interrupted ? Step::None : Step::Begin;
     case Change::LossTransientCanDuck:
@@ -53,7 +56,7 @@ AudioFocusInterruption::Step AudioFocusInterruption::OnChange(const Change chang
 }
 
 bool AudioFocusInterruption::WantsRetake(const bool session_active) const {
-  return lost_for_good_ && session_active;
+  return session_active && (lost_for_good_ || lost_transient_);
 }
 
 AudioFocusInterruption::Step AudioFocusInterruption::OnRetake(const bool granted, const bool interrupted) {
@@ -61,6 +64,7 @@ AudioFocusInterruption::Step AudioFocusInterruption::OnRetake(const bool granted
     return Step::None;
   }
   lost_for_good_ = false;
+  lost_transient_ = false;
   return interrupted ? Step::RestoreAndEnd : Step::None;
 }
 

@@ -35,6 +35,8 @@ constexpr auto kAudioResetBudget = std::chrono::milliseconds(1500);
 constexpr int64_t kAudioResetRetryAfterMissMs = 10000;
 /** Rebuilds that did not run (main thread late, a device held) per call: then the mic counts as lost. */
 constexpr int kMaxAudioResetMisses = 2;
+/** The session's reconciliation step runs this often (DESIGN § Device reconciliation: the call's one-second tick). */
+constexpr int64_t kReconcileEveryMs = 1000;
 /** A call's end waits at most this long for its audio closes before the OS route goes back (Android). */
 constexpr auto kEndDrainBudget = std::chrono::milliseconds(1000);
 
@@ -215,6 +217,9 @@ void AudioIo::PublishLeasesLocked() {
 
 void AudioIo::Release() {
   SignalStop();
+  if (spec_.capture && !SkipOpen()) {
+    AudioSession::EndReconcile(util::MonotonicNowMs());
+  }
   reopen_requested_.store(false, std::memory_order_relaxed);
   DropPendingRoute(); // a route change not yet run never runs after the session (nor after Deactivate)
   std::lock_guard lock(mu_);
@@ -622,7 +627,15 @@ void AudioIo::RunIo() {
       IoLog().info << "vpio capture starved 3x — using SDL for this call";
     }
   };
+  // The session's reconciliation (AR006): once a second while the call's mic is wanted.
+  int64_t last_reconcile_ms = 0;
   while (capture_running_.load()) {
+    if (spec_.capture && !SkipOpen()) {
+      if (const int64_t now = util::MonotonicNowMs(); now - last_reconcile_ms >= kReconcileEveryMs) {
+        last_reconcile_ms = now;
+        AudioSession::Reconcile(now);
+      }
+    }
     // While the OS has the session (a phone call, or a route change that interrupted it) every open fails and drops
     // what is held: nothing opens until the interruption's end, whose handler asks for the reopen. Read once a frame:
     // the starve and silence rules below see the same answer.

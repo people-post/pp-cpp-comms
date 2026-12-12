@@ -6,6 +6,7 @@
 
 #include "media/AudioFocusInterruption.h"
 #include "media/AudioSessionPlatform.h"
+#include "media/ReconcileMismatch.h"
 #include "media/MediaHost.h"
 #include "media/SpeakerRouteRules.h"
 
@@ -60,6 +61,8 @@ public:
   void ClearCaptureAudioHints() override { port_.SetCaptureHints(false); }
   void NotifyHostCallAudioFocus(int focus_change) override;
   void NotifyHostResumed() override { RetakeFocusIfLost("app in front"); }
+  void Reconcile(int64_t now_ms) override;
+  void EndReconcile(int64_t now_ms) override;
 
   State StateForTest() const;
 
@@ -94,6 +97,15 @@ private:
    */
   mutable std::mutex focus_mu_;
   AudioFocusInterruption focus_; // under focus_mu_
+  /**
+   * The reconciliation (AR006), under focus_mu_: the focus lost and the take observed over (asked again, with
+   * backoff); the call's mode not the OS's mode (set again); a phone call observed that nothing told the call of (no
+   * focus to lose: it was refused or not granted yet) — the call is put on hold, and taken off it when the phone call
+   * is over.
+   */
+  ReconcileMismatch focus_lost_{"focus", "held"};
+  ReconcileMismatch mode_lost_{"session", "mode in_communication"};
+  bool held_for_phone_call_ = false;
   /** Cached: distinct earpiece vs loudspeaker (false on most tablets). -1 unknown, 0 no, 1 yes. */
   std::atomic<int> has_earpiece_{-1};
 };

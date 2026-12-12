@@ -24,8 +24,10 @@ TEST(AudioFocusInterruptionTest, AndroidsFocusChangesReadAsTheirMeaning) {
 TEST(AudioFocusInterruptionTest, ATransientLossHoldsTheCallUntilTheFocusIsBack) {
   AudioFocusInterruption focus;
   EXPECT_EQ(focus.OnChange(Change::LossTransient, /*session_active=*/true, /*interrupted=*/false), Step::Begin);
-  EXPECT_FALSE(focus.WantsRetake(true)) << "Android gives a transient loss back by itself";
+  EXPECT_TRUE(focus.WantsRetake(true)) << "asked again when the user is back or the take is over: the gain may never "
+                                          "come (A1, G4)";
   EXPECT_EQ(focus.OnChange(Change::Gain, true, /*interrupted=*/true), Step::RestoreAndEnd);
+  EXPECT_FALSE(focus.WantsRetake(true));
 }
 
 // A duck is not a loss; a loss with no live session holds nothing; a gain without an interruption ends nothing.

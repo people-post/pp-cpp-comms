@@ -116,6 +116,15 @@ bool MicNotOpenHintApplies();
 bool HasOwnMic();
 
 /**
+ * One step of the live session's reconciliation (AR006, DESIGN § Device reconciliation): read back what the OS has
+ * (never our own flags), compare it with what the call wants, and mend what differs, with backoff. The capture
+ * thread runs it once a second while a call's mic is wanted. No-op where the platform reads nothing back.
+ */
+void Reconcile(int64_t now_ms);
+/** The call's audio ended: a mismatch still open is counted as given up, and the next call starts clean. */
+void EndReconcile(int64_t now_ms);
+
+/**
  * The microphone diagnostics gate: set once at startup by the app (true wherever the staging origin is compiled in,
  * today every iOS build). The platform's diagnostic lines below are written only while it is on. Any thread.
  */
