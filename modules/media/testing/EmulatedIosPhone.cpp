@@ -150,7 +150,10 @@ EmulatedIosPhone::EmulatedIosPhone(FaultScript& script, const IosRules rules, co
 
 EmulatedIosPhone::~EmulatedIosPhone() {
   SetAudioSessionPlatformForTest(nullptr);
-  session_.reset(); // quiesces the lanes
+  // The lanes stop first: reset() nulls session_ before the session's destructor quiesces them, and a notification
+  // still due on a lane would run on the null session in between.
+  Quiesce();
+  session_.reset();
   // What the session left in AudioSession's own state (B2's ledger checks it before this, when it cares).
   AudioSession::ClearInterruption();
   AudioSession::ClearRouteChange();
