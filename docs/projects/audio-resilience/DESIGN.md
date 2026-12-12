@@ -290,22 +290,24 @@ first where the platform needs it); the reaction to the OS taking and returning 
 session before; in ar3, reconciliation (AR006). Its threads: **io** (opens, reopens, reads the mic) and **playout**
 (the device clock, writes the speaker).
 
-**Gives the call** (on the io thread) captured frames of 20 ms: the mic's PCM with its first sample's time, or paced
-silence and why (no device, starved, the OS has the session). The call mutes, encodes and sends; with the OS holding
-the session it sends silence whatever the frame holds.
+**Gives the call** (on the io thread) captured packets of 40 ms: the mic's PCM with how much is still queued (its first
+sample's time), or paced silence and why (no device, starved); with each, whether the OS holds the session and whether
+the voice unit captured it. The call mutes, suppresses noise (not after the voice unit), encodes and sends; with the OS
+holding the session it sends silence whatever the packet holds.
 
-**Takes from the call** (on the playout thread): the next 20 ms frame to play, mixed by the call; it applies the
-voice unit's gain and writes it. The device's queue decides how many frames a tick takes.
+**Takes from the call** (on the playout thread): the next 20 ms frames to play, mixed by the call, which applies the
+voice unit's gain when `AudioIo` says the voice unit plays them; `AudioIo` writes them. The device's queue decides how
+many frames a tick takes (at most three).
 
-**Reports:** capture available, waiting for devices, reopening, capture lost, the mic missing since, the voice
-unit's underruns and diagnostics, the route change state — the parts of `MediaEngineHealth` and `IMediaView` that are
-about devices.
+**Reports:** capture available, opening or reopening, capture lost, whether the mic is open, the voice unit's
+underruns, the route change state — the parts of `MediaEngineHealth` and `IMediaView` that are about devices. Whether
+the mic is wanted, and how long it has been missing, stay with the call.
 
 **Asked by the engine:** start (the session's spec and holder), stop, join (with the slow-join watch), release;
 reopen (the interruption's end, SoftMigrate, a speaker tap's reopen); a route change to run around the devices.
 
-**Lock order:** `AudioIo` never calls the engine while holding its own lock, and the engine never calls `AudioIo`
-under its media lock; a frame crosses with no lock held on the other side.
+**Lock order:** the engine's media lock comes before `AudioIo`'s: the engine may call `AudioIo` under its media lock,
+and `AudioIo` never calls the engine while holding its own lock. A frame crosses with no `AudioIo` lock held.
 
 **Tests:** `audio_io_test` drives it alone against the fault backend (B3) and the emulated phones (B4): the matrix's
 home. The engine's data flow is tested with PCM in and out. The call rigs (`AudioCallRig`, `PhoneCallRig`) are the

@@ -163,7 +163,8 @@ class IosBackgroundTakeTest : public ::testing::TestWithParam<std::tuple<IosRetu
 TEST_P(IosBackgroundTakeTest, AnotherAppInTheBackgroundAndTheReturn) {
   const auto [on_return, mic, voice_pair] = GetParam();
   if (mic != IosBackgroundMic::Works && (on_return == IosReturn::EndedInBackground || voice_pair)) {
-    GTEST_SKIP() << "G1: a mic that failed or went silent in the background is not (or not always) reopened at the return";
+    GTEST_SKIP()
+        << "G1: a mic that failed or went silent in the background is not (or not always) reopened at the return";
   }
   FaultScript script;
   IosRules rules;
@@ -188,16 +189,16 @@ TEST_P(IosBackgroundTakeTest, AnotherAppInTheBackgroundAndTheReturn) {
                                      << rig.FarHearsPhone();
 }
 
-INSTANTIATE_TEST_SUITE_P(
-    Returns, IosBackgroundTakeTest,
-    ::testing::Combine(::testing::Values(IosReturn::EndedOnReturn, IosReturn::Nothing, IosReturn::SilentlyOurs,
-                                         IosReturn::EndedInBackground),
-                       ::testing::Values(IosBackgroundMic::Fails, IosBackgroundMic::Silent, IosBackgroundMic::Works),
-                       ::testing::Bool()),
-    [](const auto& info) {
-      return std::string(Word(std::get<0>(info.param))) + "_" + Word(std::get<1>(info.param)) +
-             (std::get<2>(info.param) ? "_VoicePair" : "_Separate");
-    });
+INSTANTIATE_TEST_SUITE_P(Returns, IosBackgroundTakeTest,
+                         ::testing::Combine(::testing::Values(IosReturn::EndedOnReturn, IosReturn::Nothing,
+                                                              IosReturn::SilentlyOurs, IosReturn::EndedInBackground),
+                                            ::testing::Values(IosBackgroundMic::Fails, IosBackgroundMic::Silent,
+                                                              IosBackgroundMic::Works),
+                                            ::testing::Bool()),
+                         [](const auto& info) {
+                           return std::string(Word(std::get<0>(info.param))) + "_" + Word(std::get<1>(info.param)) +
+                                  (std::get<2>(info.param) ? "_VoicePair" : "_Separate");
+                         });
 
 // R3 at M2: the call starts in the background (answered from a notification) while another app holds the audio; the
 // setActive fails, the call starts on hold, and the return to the front brings it.
@@ -270,9 +271,8 @@ TEST_P(IosCallKitOtherAppTest, AnotherAppOverACallKitSession) {
   AudioSession::SetSystemManaged(false);
 }
 
-INSTANTIATE_TEST_SUITE_P(CallKit, IosCallKitOtherAppTest, ::testing::Bool(), [](const auto& info) {
-  return info.param ? "Reactivates" : "NeverReactivates";
-});
+INSTANTIATE_TEST_SUITE_P(CallKit, IosCallKitOtherAppTest, ::testing::Bool(),
+                         [](const auto& info) { return info.param ? "Reactivates" : "NeverReactivates"; });
 
 // R6 (the documented default): another app cannot interrupt a CallKit session.
 TEST(IosPhoneTest, AnotherAppDoesNotInterruptACallKitSession) {
@@ -289,8 +289,9 @@ class IosRewriteTest : public ::testing::TestWithParam<IosRewrite> {};
 
 // D8 (R10) at M3: someone else in the process rewrites the session mid-call.
 TEST_P(IosRewriteTest, ASessionRewrittenMidCallIsTakenBack) {
-  GTEST_SKIP() << "G3: a session rewritten by someone else is not undone (to Playback: only when the starved mic's reopen "
-                  "wins the race)";
+  GTEST_SKIP()
+      << "G3: a session rewritten by someone else is not undone (to Playback: only when the starved mic's reopen "
+         "wins the race)";
   FaultScript script;
   EmulatedIosPhone phone(script);
   PhoneCallRig rig(script);

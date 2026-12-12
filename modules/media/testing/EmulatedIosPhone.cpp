@@ -244,7 +244,8 @@ void EmulatedIosPhone::BackgroundMicLocked(const bool background) {
   if (rules_.background_mic == IosBackgroundMic::Works || !model_->background_faults.empty()) {
     return;
   }
-  const FaultAction action = rules_.background_mic == IosBackgroundMic::Fails ? FaultAction::Fail : FaultAction::Silence;
+  const FaultAction action =
+      rules_.background_mic == IosBackgroundMic::Fails ? FaultAction::Fail : FaultAction::Silence;
   for (const FaultDevice device : {FaultDevice::Mic, FaultDevice::VoicePair}) {
     if (const uint64_t id = script_.Inject({device, FaultOp::Open, action}); id != 0) {
       model_->background_faults.push_back(id);
@@ -363,8 +364,7 @@ void EmulatedIosPhone::ConnectBluetooth(const bool connected) {
     return;
   }
   model_->bluetooth = connected;
-  RouteChangedLocked(connected ? IosRouteChangeReason::NewDeviceAvailable
-                               : IosRouteChangeReason::OldDeviceUnavailable);
+  RouteChangedLocked(connected ? IosRouteChangeReason::NewDeviceAvailable : IosRouteChangeReason::OldDeviceUnavailable);
 }
 
 void EmulatedIosPhone::ResetMediaServices() {

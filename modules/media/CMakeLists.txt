@@ -23,6 +23,7 @@ if(NOT PP_HEADLESS)
       AudioSessionHolds.cpp
       AudioSessionInterruptions.cpp
       AndroidAudioSession.cpp
+      AudioIo.cpp
       AudioSessionPlatform.cpp
       CameraModeChoice.h
       DecodeStallPolicy.h
@@ -33,6 +34,7 @@ if(NOT PP_HEADLESS)
       MediaEngine.cpp
       MediaEngineAdapter.cpp
       MediaHost.cpp
+      MediaThreadStage.cpp
       MicEndpoints.cpp
       NoiseSuppressor.cpp
       PlatformLog.cpp
