@@ -45,9 +45,22 @@ std::vector<mesh::MeshHopCandidate> CallHopRanking::Ranked() const {
       deps_->list_directory_nodes ? deps_->list_directory_nodes() : std::vector<mesh::MeshDirectoryNode>{};
   const std::vector<mesh::MeshDirectoryNode> dht_nodes =
       deps_->list_dht_nodes ? deps_->list_dht_nodes() : std::vector<mesh::MeshDirectoryNode>{};
+  // The directory's nodes come in above as themselves: only the configured seeds rank as org seeds.
+  std::vector<std::string> org_seeds;
+  std::vector<std::string> trusted_seeds;
+  if (deps_->effective_seeds) {
+    for (const mesh::MeshSeed& seed : deps_->effective_seeds()) {
+      if (seed.origin == mesh::MeshSeedOrigin::Configured) {
+        org_seeds.push_back(seed.multiaddr);
+      }
+      if (seed.trusted_relay) {
+        trusted_seeds.push_back(seed.multiaddr);
+      }
+    }
+  }
   const bool include_seeds = !deps_->seed_dial_ok || deps_->seed_dial_ok();
-  auto merged = BuildCircuitHopList(contacts, directory_nodes, dht_nodes, deps_->bootstrap_peers,
-                                    deps_->prefer_contacts, include_seeds);
+  auto merged =
+      BuildCircuitHopList(contacts, directory_nodes, dht_nodes, org_seeds, deps_->prefer_contacts, include_seeds);
   if (deps_->reach_held_down) {
     for (mesh::MeshHopCandidate& hop : merged) {
       hop.recently_failed = deps_->reach_held_down(hop.peer_id); // ranking drops it
@@ -83,15 +96,15 @@ std::vector<mesh::MeshHopCandidate> CallHopRanking::Ranked() const {
     });
   }
   if (deps_->trusted_relays_only) { // privacy: a relay sees both ends' addresses
-    ranked = KeepTrustedRelays(std::move(ranked), TrustedRelayPeerIds(contacts, deps_->bootstrap_peers));
+    ranked = KeepTrustedRelays(std::move(ranked), TrustedRelayPeerIds(contacts, trusted_seeds));
   }
   // Only group calls take a media hop: durable relays first, whatever prefer_contacts says.
   ranked = DurableRelaysFirst(std::move(ranked));
   // What this profile distrusts, a second relay of one operator, and old nodes are tried after the rest.
   const std::shared_ptr<MeshNodeReputation> reputation = deps_->node_reputation ? deps_->node_reputation() : nullptr;
   const RelaySetContext context =
-      MakeRelaySetContext(contacts, directory_nodes, deps_->bootstrap_peers, deps_->preferred_min_node_version,
-                          reputation.get(), MeshNodeReputation::NowMs());
+      MakeRelaySetContext(contacts, directory_nodes, org_seeds, deps_->preferred_min_node_version, reputation.get(),
+                          MeshNodeReputation::NowMs());
   return ApplyRelaySetRules(std::move(ranked), context);
 }
 

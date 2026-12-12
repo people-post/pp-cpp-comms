@@ -125,7 +125,11 @@ public:
   void RegisterContactEndpoints(const Contact& contact);
   /** The directory's nodes, each by its PeerId with its addresses ranked for this device; one with neither is skipped. */
   void RegisterNodeEndpoints(const std::vector<mesh::MeshDirectoryNode>& nodes);
-  /** Bootstrap seeds' multiaddrs, each under the PeerId it names (one naming none is skipped). */
+  /**
+   * Bootstrap seeds' multiaddrs, each under the PeerId it names (one naming none is skipped).
+   * Deprecated: the mesh registers its configured seeds itself (pp-cpp-mesh v13.9.0+, MeshHost::EffectiveSeeds);
+   * this goes in a later release.
+   */
   void RegisterBootstrapPeers(const std::vector<std::string>& multiaddrs);
 
   // --- Warm links ----------------------------------------------------------------------------

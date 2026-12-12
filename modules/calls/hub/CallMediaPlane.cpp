@@ -66,7 +66,13 @@ CallHopPath::MediaRelayDeps CallMediaPlane::BuildMediaRelayDeps() const {
   const auto snapshot = mesh_config();
   // The hub's snapshot: normalized by the app and effective on this device (a phone is a client).
   const MeshConfig& mesh_cfg = *snapshot;
-  deps.bootstrap_peers = mesh_cfg.bootstrap_peers;
+  deps.effective_seeds = deps_.effective_seeds;
+  if (!deps.effective_seeds) {
+    deps.effective_seeds = [host_of = deps_.mesh]() {
+      mesh::MeshHost* host = host_of ? host_of() : nullptr;
+      return host ? host->EffectiveSeeds() : std::vector<mesh::MeshSeed>{};
+    };
+  }
   deps.prefer_contacts = mesh_cfg.prefer_contacts_for_routing;
   deps.trusted_relays_only = mesh_cfg.trusted_relays_only;
   deps.list_directory_nodes = deps_.list_directory_nodes;
