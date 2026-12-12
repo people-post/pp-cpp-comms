@@ -11,8 +11,8 @@ include(PpFetchPin)
 pp_pin(pp-cpp-common      TAG v1.11.0)        # the runtime, JSON, logging
 pp_pin(pp-cpp-crypto      TAG v2.1.0)         # sodium, ML-KEM / ML-DSA (namespace pp::crypto)
 pp_pin(pp-cpp-mesh-types  TAG v2.5.0)         # the mesh's vocabulary (pp-cpp-core's cmake/PpCppMeshTypes.cmake)
-pp_pin(pp-cpp-amp         TAG v9.7.0)         # the Amp links (cmake/PpCppAmp.cmake): delivery's direct transport
-pp_pin(pp-cpp-mesh        TAG v13.9.1)        # the mesh host, its services, a call's live paths (cmake/PpCppMesh.cmake)
+pp_pin(pp-cpp-amp         TAG v9.9.0)         # the Amp links (cmake/PpCppAmp.cmake): delivery's direct transport
+pp_pin(pp-cpp-mesh        TAG v13.12.1)       # the mesh host, its services, a call's live paths (cmake/PpCppMesh.cmake)
 pp_pin(pp-cpp-core        TAG v6.6.1)         # base, people, payment, net (cmake/PpCore.cmake)
 pp_pin(pp-cpp-sdl         TAG v1.0.0)         # SDL3 for media's devices (not built headless; cmake/PpCommsSdl.cmake)
 pp_pin(pp-cpp-third-party TAG v1.1.0)         # tests: googletest
