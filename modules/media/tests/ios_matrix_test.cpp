@@ -12,6 +12,7 @@
 #include <optional>
 #include <regex>
 #include <ostream>
+#include <set>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -326,7 +327,57 @@ TEST_P(IosMatrixTest, Holds) {
   Expect(c.name, "I5", outcome.i5, outcome);
 }
 
-INSTANTIATE_TEST_SUITE_P(Ios, IosMatrixTest, ::testing::ValuesIn(IosCases()),
+// The CI set (MatrixSet): the control at every moment; each disruption once in the call, the other-app take by its
+// representatives; each finding's red moments (G1, G2); the CallKit paths; a take across the hang-up and between calls.
+const std::set<std::string> kCi = {
+    "Nothing_Connecting",
+    "Nothing_InCall",
+    "Nothing_DuringReopen",
+    "Nothing_DuringHangUp",
+    "Nothing_BetweenCalls",
+    "Nothing_AtRedial",
+    "Nothing_InCall_CallKit",
+    "PhoneCallEnded_InCall",
+    "PhoneCallLate_InCall",
+    "PhoneCallNever_InCall",
+    "PhoneCallEnded_InCall_CallKit",
+    "PhoneCallEnded_DuringHangUp",
+    "PhoneCallNever_BetweenCalls",
+    "AlarmNever_InCall",
+    "Assistant_InCall",
+    "Assistant_InCall_CallKit",
+    "RouteDisconnected_InCall",
+    "OtherAppEndedOnReturnMicWorks_InCall",
+    "OtherAppEndedInBackgroundMicFails_InCall",
+    "OtherAppNothingMicWorks_InCall_CallKit",
+    "OtherAppNothingMicWorks_InCall_CallKitReactivates",
+    "Wired_InCall",
+    "Bluetooth_InCall",
+    "Speaker_InCall",
+    "MediaReset_InCall",
+    "Inactive_InCall",
+    "BackgroundMicWorks_InCall",
+    "BackgroundMicFails_Connecting",
+    "BackgroundMicFails_DuringReopen",
+    "BackgroundMicSilent_AtRedial",
+    "RewriteToPlayback_Connecting",
+    "RewriteDeactivated_InCall",
+    "RewriteToSpeaker_InCall",
+};
+
+TEST(IosMatrixTestSets, EveryCiCaseIsACase) {
+  const std::vector<std::string> missing = media_testing::MissingNames(IosCases(), kCi);
+  std::string names;
+  for (const std::string& name : missing) {
+    names += name + " ";
+  }
+  EXPECT_TRUE(missing.empty()) << "not cases: " << names;
+}
+
+INSTANTIATE_TEST_SUITE_P(Ios, IosMatrixTest, ::testing::ValuesIn(media_testing::MatrixSet(IosCases(), kCi, true)),
+                         [](const ::testing::TestParamInfo<IosCase>& info) { return info.param.name; });
+// The rest of the product: ctest label matrix-full (`ctest -L matrix-full`), not run by CI.
+INSTANTIATE_TEST_SUITE_P(IosFull, IosMatrixTest, ::testing::ValuesIn(media_testing::MatrixSet(IosCases(), kCi, false)),
                          [](const ::testing::TestParamInfo<IosCase>& info) { return info.param.name; });
 
 } // namespace

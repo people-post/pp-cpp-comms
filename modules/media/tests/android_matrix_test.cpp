@@ -12,6 +12,7 @@
 #include <optional>
 #include <regex>
 #include <ostream>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -274,7 +275,49 @@ TEST_P(AndroidMatrixTest, Holds) {
   Expect(c.name, "I5", outcome.i5, outcome);
 }
 
-INSTANTIATE_TEST_SUITE_P(Android, AndroidMatrixTest, ::testing::ValuesIn(AndroidCases()),
+// The CI set (MatrixSet): the control at every moment; each disruption once in the call, each stream death by its
+// representatives; each finding's red moments (G4, G5, G6, G10); a phone call between calls.
+const std::set<std::string> kCi = {
+    "Nothing_Connecting",
+    "Nothing_InCall",
+    "Nothing_DuringReopen",
+    "Nothing_DuringHangUp",
+    "Nothing_BetweenCalls",
+    "Nothing_AtRedial",
+    "PhoneCallFocusGranted_InCall",
+    "PhoneCallFocusGranted_AtRedial",
+    "PhoneCallFocusGranted_BetweenCalls",
+    "PhoneCallFocusRefused_InCall",
+    "PhoneCallFocusDelayed_Connecting",
+    "OtherAppGainComes_InCall",
+    "OtherAppGainNever_InCall",
+    "OtherAppForGood_InCall",
+    "WiredMicErrors_InCall",
+    "WiredMicGivesZeros_InCall",
+    "BluetoothMicGivesNothing_InCall",
+    "SpeakerRepushErrors_InCall",
+    "ModeResetMicSurvives_InCall",
+    "ModeResetMicGivesZeros_InCall",
+    "BackgroundServiceMicZeros_InCall",
+    "BackgroundNoServiceMicZeros_InCall",
+    "BackgroundNoServiceMicFails_Connecting",
+};
+
+TEST(AndroidMatrixTestSets, EveryCiCaseIsACase) {
+  const std::vector<std::string> missing = media_testing::MissingNames(AndroidCases(), kCi);
+  std::string names;
+  for (const std::string& name : missing) {
+    names += name + " ";
+  }
+  EXPECT_TRUE(missing.empty()) << "not cases: " << names;
+}
+
+INSTANTIATE_TEST_SUITE_P(Android, AndroidMatrixTest,
+                         ::testing::ValuesIn(media_testing::MatrixSet(AndroidCases(), kCi, true)),
+                         [](const ::testing::TestParamInfo<AndroidCase>& info) { return info.param.name; });
+// The rest of the product: ctest label matrix-full (`ctest -L matrix-full`), not run by CI.
+INSTANTIATE_TEST_SUITE_P(AndroidFull, AndroidMatrixTest,
+                         ::testing::ValuesIn(media_testing::MatrixSet(AndroidCases(), kCi, false)),
                          [](const ::testing::TestParamInfo<AndroidCase>& info) { return info.param.name; });
 
 } // namespace

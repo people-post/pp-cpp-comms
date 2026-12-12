@@ -13,7 +13,9 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <set>
 #include <string>
+#include <vector>
 
 namespace pp::media {
 class MediaEngine;
@@ -96,5 +98,30 @@ CaseOutcome RunMatrixCase(FaultScript& script, const LedgerSources& phone, const
 
 /** "i1=1 i2=- …" with the measured times, for a case's log line. */
 std::string DescribeOutcome(const CaseOutcome& outcome);
+
+/**
+ * A matrix's two sets. CI runs the cases named in `ci` (a control at every moment, each finding's red moments, each
+ * other variant once); the rest of the product, `!in_ci`, carries ctest's `matrix-full` label (DESIGN § The matrix).
+ * Every name in `ci` must be a case: `MissingNames` lists those that are not.
+ */
+template <class Case>
+std::vector<Case> MatrixSet(const std::vector<Case>& all, const std::set<std::string>& ci, const bool in_ci) {
+  std::vector<Case> out;
+  for (const Case& c : all) {
+    if (ci.contains(c.name) == in_ci) {
+      out.push_back(c);
+    }
+  }
+  return out;
+}
+
+template <class Case>
+std::vector<std::string> MissingNames(const std::vector<Case>& all, const std::set<std::string>& ci) {
+  std::set<std::string> missing = ci;
+  for (const Case& c : all) {
+    missing.erase(c.name);
+  }
+  return {missing.begin(), missing.end()};
+}
 
 } // namespace pp::media::media_testing

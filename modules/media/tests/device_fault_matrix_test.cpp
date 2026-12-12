@@ -15,6 +15,7 @@
 #include <memory>
 #include <regex>
 #include <ostream>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -190,7 +191,47 @@ TEST_P(DeviceFaultMatrixTest, Holds) {
   Expect(c.name, "I5", outcome.i5, outcome);
 }
 
-INSTANTIATE_TEST_SUITE_P(Faults, DeviceFaultMatrixTest, ::testing::ValuesIn(FaultCases()),
+// The CI set (MatrixSet): each operation's failure, hang and silence once on each path, where it bites (an open at a
+// reopen or the redial, a read or write in the call, a close at the hang-up); a slow read; a read that hangs across the
+// hang-up (I4); the voice pair's fallback (G9's hangs included).
+const std::set<std::string> kCi = {
+    "MicOpenFails_Separate_DuringReopen",
+    "MicOpenHangs_Separate_DuringReopen",
+    "MicOpenHangs_Separate_AtRedial",
+    "MicReadFails_Separate_InCall",
+    "MicReadHangs_Separate_InCall",
+    "MicReadSilent_Separate_InCall",
+    "MicReadSlow_Separate_InCall",
+    "MicReadHangs_Separate_DuringHangUp",
+    "MicCloseHangs_Separate_DuringHangUp",
+    "SpeakerOpenFails_Separate_AtRedial",
+    "SpeakerWriteFails_Separate_InCall",
+    "SpeakerWriteHangs_Separate_InCall",
+    "SpeakerCloseHangs_Separate_DuringHangUp",
+    "VoicePairOpenFails_VoicePair_DuringReopen",
+    "VoicePairOpenHangs_VoicePair_AtRedial",
+    "VoicePairReadHangs_VoicePair_InCall",
+    "VoicePairReadSilent_VoicePair_InCall",
+    "VoicePairWriteFails_VoicePair_InCall",
+    "VoicePairCloseHangs_VoicePair_DuringHangUp",
+    "MicOpenFails_VoicePair_DuringReopen",
+};
+
+TEST(DeviceFaultMatrixTestSets, EveryCiCaseIsACase) {
+  const std::vector<std::string> missing = media_testing::MissingNames(FaultCases(), kCi);
+  std::string names;
+  for (const std::string& name : missing) {
+    names += name + " ";
+  }
+  EXPECT_TRUE(missing.empty()) << "not cases: " << names;
+}
+
+INSTANTIATE_TEST_SUITE_P(Faults, DeviceFaultMatrixTest,
+                         ::testing::ValuesIn(media_testing::MatrixSet(FaultCases(), kCi, true)),
+                         [](const ::testing::TestParamInfo<FaultCase>& info) { return info.param.name; });
+// The rest of the product: ctest label matrix-full (`ctest -L matrix-full`), not run by CI.
+INSTANTIATE_TEST_SUITE_P(FaultsFull, DeviceFaultMatrixTest,
+                         ::testing::ValuesIn(media_testing::MatrixSet(FaultCases(), kCi, false)),
                          [](const ::testing::TestParamInfo<FaultCase>& info) { return info.param.name; });
 
 bool WaitFor(const std::function<bool()>& done, const std::chrono::milliseconds budget = 3s) {
