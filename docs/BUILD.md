@@ -14,7 +14,7 @@ ctest --test-dir build -j
 |--------|---------|---|
 | `PP_CAPABILITIES` | `messaging;calls` (all nine) | the modules to build, each with what is below it (`-DPP_CAPABILITIES=live`) |
 | `PP_HEADLESS` | `OFF` | `ON` leaves out media's devices (SDL3, from pp-cpp-sdl) and what needs them: calls, voice messages |
-| `PP_COMMS_BUILD_TESTS` | `ON` as the top-level project, `OFF` inside another | the tests and the `testing/` kits (`OFF` on iOS and Android); `PP_BUILD_TESTS` and `PP_COMMS_TESTS`, the old names, still turn them off at the top level in this release |
+| `PP_COMMS_BUILD_TESTS` | `ON` as the top-level project, `OFF` inside another | the tests and the `testing/` kits (`OFF` on iOS and Android); `PP_BUILD_TESTS` and `PP_COMMS_TESTS`, the old names, are no longer read |
 | `PP_COMMS_BUILD_LAB` | `OFF` | the lab's node, `pp-comms-lab-node` (with the `testing/` kits it needs; `tools/lab/README.md`) |
 | `PP_COMMS_WARNINGS_AS_ERRORS` | the build's `PP_WARNINGS_AS_ERRORS` when set, else on only as the top-level project | `-Werror` / `/WX` on this repo's targets |
 | `PP_COMPILER_CACHE` | `OFF` | ccache / sccache when found (top level only) |
@@ -83,11 +83,8 @@ What it needs and what it reads:
 - **Options:** `PP_CAPABILITIES`, `PP_HEADLESS`, `PP_COMMS_BUILD_TESTS` and `PP_COMMS_BUILD_LAB` (off inside another
   project), `PP_COMMS_WARNINGS_AS_ERRORS`, and the pins' variables (`PP_CPP_<NAME>_GIT_TAG`,
   `PP_CPP_<NAME>_SOURCE_DIR`, `PP_SIBLINGS_DIR`).
-- This repository's own CMake sets no cache value of anyone else's, forces none, and adds no directory-wide
-  definitions. **Not yet pp-cpp-core's:** its root module, which this one builds the capabilities with, still forces a
-  Release build type when none is set, curl's and some build-wide cache values (`BUILD_SHARED_LIBS`, `BUILD_TESTING`),
-  its dependencies' test switches off, and directory-wide definitions (`PP_HEADLESS=1`, the platform's), until
-  pp-cpp-core's own § 8 release; this repository takes that at its next pin.
+- Its CMake, and pp-cpp-core's root module it builds the capabilities with, set no cache value of anyone else's,
+  force none, and add no directory-wide definitions.
 
 CI's `consumer` job builds and runs [`cmake/consumers/live`](../cmake/consumers/live/CMakeLists.txt), a product that
 uses only live and defines its own googletest and zlib first, and configures it again with this repository's tests on.

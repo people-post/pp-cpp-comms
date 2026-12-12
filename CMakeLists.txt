@@ -64,18 +64,8 @@ if(MSVC AND PROJECT_IS_TOP_LEVEL)
   add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:/utf-8>")
 endif()
 
-# Tests are this repo's own CI's: on as the top-level project, off inside another project's build (CS014). The old
-# switches (-DPP_BUILD_TESTS=OFF, -DPP_COMMS_TESTS=OFF) still turn them off at the top level, for this release (CS018).
-set(_pp_tests_default ${PROJECT_IS_TOP_LEVEL})
-if(PROJECT_IS_TOP_LEVEL)
-  foreach(_pp_old PP_BUILD_TESTS PP_COMMS_TESTS)
-    if(DEFINED ${_pp_old} AND NOT ${_pp_old})
-      message(DEPRECATION "${_pp_old} is now PP_COMMS_BUILD_TESTS (pp-specs cpp-source-layout CS018)")
-      set(_pp_tests_default OFF)
-    endif()
-  endforeach()
-endif()
-option(PP_COMMS_BUILD_TESTS "Build pp-cpp-comms' tests" ${_pp_tests_default})
+# Tests are this repo's own CI's: on as the top-level project, off inside another project's build (CS014).
+option(PP_COMMS_BUILD_TESTS "Build pp-cpp-comms' tests" ${PROJECT_IS_TOP_LEVEL})
 # The lab's node (tools/lab/README.md): comms' call stack with no GUI, run in the lab's network namespaces, over the
 # modules' in-memory testing kits. It needs more than the default build (a GUI build, the kits), so it stays off until
 # the lab's own job turns it on (CS014).
@@ -83,12 +73,13 @@ option(PP_COMMS_BUILD_LAB "Build the lab node (pp-comms-lab-node)" OFF)
 
 set(PP_HEADLESS OFF CACHE BOOL "Leave out media's devices and what needs them (calls, voice messages)")
 # pp-cpp-core's root module, included below, reads these as plain variables: the build's tests and the testing/ kits
-# (the lab's stores) follow this repo's switches, not a consumer's PP_BUILD_TESTS, and the version its product target
-# names is the consumer's when it set one. Plain variables stay in this directory (CS018).
+# (the lab's stores) follow this repo's switches, not a consumer's PP_CORE_BUILD_TESTS, and the version its product
+# target names is the consumer's when it set one. Plain variables stay in this directory (CS018). Core sets
+# PP_BUILD_TESTS, which the modules' folders read, from PP_CORE_BUILD_TESTS.
 if(PP_COMMS_BUILD_TESTS OR PP_COMMS_BUILD_LAB)
-  set(PP_BUILD_TESTS ON)
+  set(PP_CORE_BUILD_TESTS ON)
 else()
-  set(PP_BUILD_TESTS OFF)
+  set(PP_CORE_BUILD_TESTS OFF)
 endif()
 if(NOT DEFINED PP_VERSION)
   set(PP_VERSION "${PROJECT_VERSION}")
@@ -98,11 +89,6 @@ set(PP_APP_ROOT "${_pp_root}")
 
 # By path: a consumer's own PpPins on the module path is not this one.
 include("${_pp_root}/cmake/PpPins.cmake")
-# googletest is pp-cpp-third-party's (CS020), added before pp-cpp-core's root module, which then keeps it; a build that
-# already has one keeps its own (CS015).
-if(PP_BUILD_TESTS AND NOT TARGET GTest::gtest)
-  pp_pin_make_available(pp-cpp-third-party)
-endif()
 include("${_pp_root}/cmake/PpCore.cmake") # pp-cpp-core at its pin: its cmake/ joins the module path
 include("${_pp_root}/cmake/PpComms.cmake")
 set(PP_CAPABILITY_ORDER_EXTRA ${PP_COMMS_MODULES})
