@@ -88,8 +88,9 @@ Behaviour-neutral. Each step lands with the existing tests and golden traces unc
   phone call holds a call without the focus (G4, G7, G10); `device.reconcile` metric
 - [x] iOS: the session's category, mode and route options read back at a category change and on the call's tick, a
   rewrite undone (G3)
-- [ ] The fixes beside it, each red then green: the mic gap after a failed voice-pair attempt, the retired session's skipped `Deactivate`, the dropped
-  speaker tap, the voice-processing open's generation bump
+- [x] The dropped speaker tap: a route change a media restart would drop runs in the same call's next session
+- [ ] The fixes beside it, each red then green: the mic gap after a failed voice-pair attempt, the retired session's
+  skipped `Deactivate`, the voice-processing open's generation bump
 - [ ] The product-side list handed over (DESIGN § Findings, handed to their owners), with the engine's state each needs
 
 **Exit:** the matrix is green; a device report says what was wanted, observed and repaired.

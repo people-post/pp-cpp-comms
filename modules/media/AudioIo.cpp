@@ -278,6 +278,18 @@ bool AudioIo::RequestRouteChange(std::function<void()>& apply) {
   return true;
 }
 
+AudioIo::PendingRoute AudioIo::TakePendingRoute() {
+  std::lock_guard lock(route_mu_);
+  PendingRoute taken;
+  if (pending_route_) {
+    taken.holder = holder_;
+    taken.apply = std::move(pending_route_);
+    pending_route_ = nullptr;
+    route_state_.store(static_cast<int>(IMediaView::AudioRouteChange::None), std::memory_order_release);
+  }
+  return taken;
+}
+
 IMediaView::AudioRouteChange AudioIo::RouteChangeState() const {
   return static_cast<IMediaView::AudioRouteChange>(route_state_.load(std::memory_order_acquire));
 }

@@ -34,6 +34,7 @@ run (Hongwei, 2026-12-12): the rules keep their evidence levels, and their varia
 | ar3 stuck device calls (G8, G9) | A device call that never returns holds nothing else: the health read never waits on a lease (`AudioLeaseHandle`), and a stopping session stuck for 1 s lets its devices go; the G9 reds and the G8 skip are gone |
 | ar3 a mic that gives nothing (G1, G5, G6; G7 in part) | On a device with a mic of its own (`AudioSession::HasOwnMic`), exact zeros for 2 s and a lease without a device take the starvation path (reopen, rebuild, `capture_lost`); the G1, G5 and G6 reds and the phone tests' skips are gone |
 | ar3 Android reconciliation (G4, G7, G10) | `AudioSession::Reconcile` on the call's tick (every second while capturing) reads the phone's audio state through the host (`MediaHost::read_audio_state`): a lost focus asked for again once no other app plays, a reset mode set again, a phone call holds the call even without the focus; `ReconcileMismatch` (backoff 1 s → 30 s, `reconcile` log line, `device.reconcile` metric); the G4 and G10 reds are gone |
+| ar3 the dropped speaker tap | A route change a retired session had not run runs in the same call's next session (`MediaEngine::RunCarriedRoute`); another call's is dropped |
 | ar3 honest state (I2) | `MediaEngineHealth::os_has_session` and the reconciliation's report (`reconcile_device`, `reconcile_observed`, `reconcile_ms`: a mismatch still there after 3 repairs or 10 s); the hold follows `AudioSession::IsInterrupted` |
 | ar3 iOS session rewrite (G3) | The port reads the session's settings back (`IosAudioSessionPort::ReadSettings`); a rewrite by someone else in the process is undone at its notice or the reconcile tick; `ios_phone_test` has no skip left |
 | ar3 CallKit not relied on (G2) | An interruption ends CallKit's activation; the retry chain takes the session back itself once the take is over (the app in front, no other audio); reopens later in the call do not wait for CallKit |
@@ -65,6 +66,7 @@ Findings with no red in the matrix: G3 and G7 (`ios_phone_test` and `android_pho
 rewrite or a mode reset keeps the running call's audio for the window measured; both fixed in ar3), an "ended" that never comes under
 O1 (R2, R11: every variant recovered), the voice-processing open's generation bump (B6's sequences, ar4), the retired session's skipped
 `Deactivate` (I3 held everywhere), the mic gap after a failed voice-pair attempt (needs two sessions starting at once),
-the R12 speaker override and the dropped speaker tap (a route is not heard: ar3's route read-back), the ringtone during
+the R12 speaker override (a route is not heard: ar3's route read-back), the dropped speaker tap (fixed in ar3,
+`DeviceFaultRouteTest`), the ringtone during
 a call (the calls module's, M1).
 

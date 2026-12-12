@@ -146,6 +146,13 @@ public:
   /** Runs `apply` (an OS route change) on the io thread around the devices: taken (moved from) when true. False when
    *  nothing runs: `apply` is left to the caller, which applies it itself. Only the latest one waits. */
   bool RequestRouteChange(std::function<void()>& apply);
+  /** A route change still waiting, and the holder it was asked for, taken out: it will not run here. Empty when none
+   *  waits. Any thread (a session being retired hands it to the next one of the same call). */
+  struct PendingRoute {
+    std::string holder;
+    std::function<void()> apply;
+  };
+  PendingRoute TakePendingRoute();
   IMediaView::AudioRouteChange RouteChangeState() const;
   bool Reopening() const { return reopening_.load(std::memory_order_acquire); }
   bool CaptureAvailable() const;
