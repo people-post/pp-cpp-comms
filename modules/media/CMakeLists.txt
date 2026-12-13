@@ -91,7 +91,7 @@ if(NOT PP_HEADLESS)
         CameraCandidates_Default.cpp
         CameraPermission_Ios.mm
         CameraCaptureOrientation_Ios.mm
-        SdlAudioBootstrap_Default.cpp
+        SdlAudioBootstrap_Ios.cpp
         SdlAudioReset_Default.cpp
         VoiceProcessingIo_Apple.cpp)
       target_link_libraries(pp_media PRIVATE "-framework AVFoundation" "-framework UIKit" "-framework AudioToolbox" "-framework CoreMotion")

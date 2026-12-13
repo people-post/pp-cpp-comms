@@ -3,6 +3,6 @@
 
 namespace pp::media {
 
-void PreferLinuxAlsaAudioDriverIfUnset() {}
+void ApplySdlAudioHints() {}
 
 } // namespace pp::media
