@@ -87,6 +87,10 @@ endif()
 set(PP_CAPABILITIES_DEFAULT "messaging;calls") # all nine
 set(PP_APP_ROOT "${_pp_root}")
 
+if(PROJECT_IS_TOP_LEVEL)
+  include("${_pp_root}/cmake/Sanitizers.cmake") # -DPP_SANITIZE=…: before the pins, so the libraries are instrumented
+endif()
+
 # By path: a consumer's own PpPins on the module path is not this one.
 include("${_pp_root}/cmake/PpPins.cmake")
 include("${_pp_root}/cmake/PpCore.cmake") # pp-cpp-core at its pin: its cmake/ joins the module path

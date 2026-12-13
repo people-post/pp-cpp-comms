@@ -1,0 +1,7 @@
+# What -DPP_SANITIZE does not check (Clang only; cmake/Sanitizers.cmake). Code outside this repo, each entry with its
+# owner, its reason and the pin that drops it. This repo's own code has no entry: a report in it is fixed, not listed.
+
+# pp-cpp-core's curl callbacks take their user-data pointer typed, where curl calls them with void*: UB that
+# -fsanitize=function reports at curl's call sites. Fixed in pp-cpp-core v7.0.1; goes when this repo pins it.
+[function]
+src:*/third_party/curl/lib/*
