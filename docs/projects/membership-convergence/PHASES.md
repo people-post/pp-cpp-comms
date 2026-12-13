@@ -30,8 +30,10 @@ mixed-version run against the newest older tag.
       gate).
 - [x] `DropRefusedGuests` goes: an entry this device cannot verify is kept, never dropped; its log line stays.
 - [x] Screen fields: `membership` (Member | Guest{bringer} | Unverified, `CallMembershipOf`) and `can_remove`, typed.
-- [ ] Streams reconciled against the session's set each step (participants plus in-band joiners not yet decided;
-      also with liveness windows 0); an unwatched removal drops the stream; the slow-admit join case.
+- [x] What is heard follows the session's set (MC005, narrowed: at each change, no per-step reconcile): an unwatched
+      removal drops the stream; a heard stream whose row is Left goes.
+- [x] A Left is its own word or the coordinator's whatever this device holds (MC003 1); the bed's stranger is never
+      the coordinator (its identities are new each run, so one run in three injected the coordinator's word).
 
 **Wire:** none (what is sent is unchanged; what is taken narrows). Fixes symptom 3 (tile gone, audio stays) and the
 silent split of symptoms 1–2 (she stays in every device's call, labelled until verified).

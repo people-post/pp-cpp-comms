@@ -440,11 +440,17 @@ void CallHopPath::OnLiveEvent(const live_event::Heard& heard) {
     return; // heard again at the next change of who is in
   }
   for (const CallParticipant& row : *rows) {
-    if (row.state != CallParticipantState::Joined && row.state != CallParticipantState::Left &&
-        session_.StreamIdOf(row.identity) == heard.stream_id) {
-      reports_.Emit(hop_report::PublisherHeard{call_id_, row.identity});
-      return;
+    if (row.state == CallParticipantState::Joined || session_.StreamIdOf(row.identity) != heard.stream_id) {
+      continue;
     }
+    if (row.state == CallParticipantState::Left) {
+      // MC005: a Left stands, so what is heard follows what is shown: their stream goes.
+      log().info << "stream of a participant who left dropped who=" << row.identity << " call_id=" << call_id_;
+      OnParticipantGone(call_id_, row.identity);
+    } else {
+      reports_.Emit(hop_report::PublisherHeard{call_id_, row.identity}); // MC003 5: their frames are their join
+    }
+    return;
   }
 }
 

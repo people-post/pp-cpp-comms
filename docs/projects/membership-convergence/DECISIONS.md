@@ -114,7 +114,7 @@ theirs; a decline about anyone is taken from anyone.
    | A row's move | Taken from |
    |--------------|-----------|
    | to Joined | the person's own accept or join; their own frames under the call's current key (5); a roster entry with a join stamp newer than the one held (V053, as today) |
-   | Joined → Left | the person's own leave; a signed removal (V062 3); the key's coordinator's roster sent with a rotation (V067 7) |
+   | to Left | the person's own leave; a signed removal (V062 3); the key's coordinator's roster sent with a rotation (V067 7) — whatever this device holds of them: a Left taken while they still ring here would refuse their own accept that follows (found by the test bed) |
    | to Declined | the person's own decline (the sender is the account it names), never over Joined; a roster's word only of a row that is not Joined (how the others learn an invitee's answer) |
    | to Missed | this device's own ring; a roster's word only of a row that is not Joined |
    | sender state (mute, camera, hold) | the person's own messages, and rosters, for that person's row only when newer |
@@ -185,29 +185,31 @@ rejoin path (V067 8), which a working X takes at once; measured in the test bed.
 ## MC005 — The call's audio and its screen follow the same set
 
 **Date:** 2026-12-12
-**Status:** Accepted (Hongwei, 2026-12-12). Amends V067 7 (a departed publisher's stream goes, however they left).
+**Status:** Accepted (Hongwei, 2026-12-12); 1 narrowed 2026-12-13 (proposed: no per-step reconcile, see 1). Amends V067
+7 (a departed publisher's stream goes, however they left).
 
 **Context:** F9. Tiles are the Joined rows; playback is the stream set; only `ParticipantGone` and watched departures
 remove a stream.
 
 **Decision:**
 
-1. **Calls gives live the set; live's step reconciles against it.** Calls pushes the wanted set (its Joined others)
-   down as the session's participants; live never learns "Joined". Live's session step (1 s) reconciles the wanted
-   streams against the session's set: the session's participants, plus the in-band joiners heard and not yet decided (an announced stream whose join ask has not come, counted as
-   unasked; a joiner held for the product's admit or refuse). A stream of nobody in that set is dropped (`stream
-   dropped participant=… why=not in the session`); a refused joiner's stream goes; a missing one of the set is
-   subscribed. An announced stream heard with no participant on it is told to calls (MC003 5): Joined, so the set
-   grows; or a Left that stands. It runs on every step, also when every liveness window is 0 (a data-only session): it is about the set,
-   not about liveness.
+1. **What is heard follows the session's set, at each change of it.** Calls gives live the set (its Joined others, as
+   the session's participants, through one call, `SetParticipants`); live never learns "Joined". A participant taken
+   out of the set loses their stream: at once when liveness has not watched them yet (no leave will be reported),
+   else with the leave the next step reports. An announced stream heard with no participant on it is told to calls
+   (MC003 5): a row neither joined nor left becomes Joined, so the set grows; a Left stands, and its stream goes.
+   *Narrowed 2026-12-13 (proposed):* the 2026-12-12 text had live's step reconcile every wanted stream against the set
+   each second, with a carve-out for in-band joiners still being decided and a run with liveness windows 0. Every
+   change of the set already passes through the two cases above, so the step would find nothing; and since nothing
+   is dropped on a step, joiners still being decided need no carve-out.
 2. Removing a participant from live's table drops their stream whether or not liveness watched them yet.
 
 **Rationale:** One set decides both what is shown and what is heard, so they cannot disagree, whatever path changed a
 row. Joiners still being decided stay in it, so joining by link keeps its repair from the first frame (the in-band
 join race).
-**Pinned by:** a test-bed case for calls (a row demoted without a departure loses its stream), and a live simulator
-case like the join-race tests: an admit that takes 3 s still admits the joiner and receives its data from the first
-frame, with every liveness window 0.
+**Pinned by:** live's session test (a participant removed before liveness watched them loses their stream), the
+group path's test (a heard stream whose row is Left goes), and the test bed's F9 case. The join-race tests stay as they
+are: nothing on a step drops a joiner's stream.
 
 ---
 

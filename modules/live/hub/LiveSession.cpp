@@ -358,7 +358,10 @@ void LiveSession::ArmDataWake() {
 // --- Signals inside the session (live-products LP002) ------------------------------------------------------------------
 
 void LiveSession::Remove(const LiveParticipantId& who) {
-  participants_.Remove(who);
+  // MC005 2: one not watched yet has no leave to report, so its stream goes here (a watched one's goes with its leave).
+  if (participants_.Remove(who) && relay_path_) {
+    (void)relay_path_->DropParticipant(who);
+  }
   if (in_band_) {
     in_band_->Forget(who); // a rejoin is a new admission: its numbers start over
   }
