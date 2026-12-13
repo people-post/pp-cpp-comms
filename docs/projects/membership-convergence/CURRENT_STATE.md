@@ -11,9 +11,16 @@ Ordering and checkboxes: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.m
    ([DESIGN § The field case](DESIGN.md#the-field-case)): the code paths are read and listed (F1–F10); which fired that
    day waits for logs ([DESIGN § Logs that tell](DESIGN.md#logs-that-tell)).
 
+2. **Review changes (2026-12-12):** MC005 reconciles against the session's set, joiners not yet decided included,
+   also with liveness off; live gets the wanted set from calls. The proof goes to members only, is opaque to calls and
+   bounded; a verified breach of V062 2 is refused by the coordinator, not labelled; labels-not-drops moved into M2.
+   Typed screen fields. The older coordinator's roster is in the mixed-version run. MC004 is scoped to group calls on
+   the hop, with jittered repairs and a seat takeover. Grants are pushed to the mesh at once; stranger copies have
+   global bounds.
+
 ## Related
 
 | Item | State |
 |------|-------|
 | Logs from the field case (the owner's device and one member who did not hear her) | Asked for |
-| The released builds | Have every finding; the fixes reach them only through a release that takes these phases |
+| The released builds | Have every finding; the fixes reach them only through a release that takes these phases. Proposed for the release line (Hongwei decides): M2 only (no wire, small, fixes the visible split), optionally MC001 2 and 6; M3–M5 by pin move |

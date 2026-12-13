@@ -111,5 +111,3 @@ side (it still filters by its own copy); a mixed-version call is a lab scenario 
 - MC004 with V053's wait alone: a device that hears nobody, but whose coordinator still hears everyone, is that one
   device's path; its "alone" is judged by V067 8 (everyone at once, frames that never open), unchanged. Confirm in the
   test bed before MC004 lands.
-- The size of the proof in an invite (MC002) for a group of 50 with many unfolded changes: bounded by the group's own
-  limits; measured in phase 4, with a fallback to "ask the caller" if it outgrows one control message.

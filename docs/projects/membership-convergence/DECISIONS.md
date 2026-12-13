@@ -30,11 +30,15 @@ it is refused unread, and a call carries nothing.
    starts a catch-up from its sender, as a newer copy state does (same request, same limiter).
 3. **A member's copy from a sender not on our list is read, then judged.** Today it is refused unread. Instead, a group
    copy from a sender this device shares no group with is read when it can be (a pair session, or the key_init the
-   copy carries), at most one per sender a minute. If it names a group this device is in, its copy state is noted and
+   copy carries), at most one per sender a minute and 30 a minute across all senders. If it names a group this device is in, its copy state is noted and
    a catch-up starts from that sender; the copy itself waits (held, not shown) until the catch-up shows the sender a
-   member, and is dropped with a log line if it does not. Unread or unnamed: refused as today, now with a log line
-   (`group copy refused (sender in no group with us) from=`).
-4. **Relay grants follow the repaired list.** A catch-up that adds a member refreshes this device's grants at once.
+   member, and is dropped with a log line if it does not. At most 20 copies are held per group, the oldest dropped
+   with a log line. Unread, over a bound, or unnamed: refused as today, now with a log line (`group copy refused
+   (sender in no group with us) from=`).
+4. **Relay grants follow the repaired list.** A catch-up that adds a member pushes this device's admission set to the
+   mesh at once (the relays' admission is a copy the host pushes; the serving side applies it to the next request). On
+   the requesting side, a refusal as a stranger does not mark the relay failed for hop choice, or the mark clears when
+   grants refresh, so the next attempt after a repair goes through within one retry (pinned in the test bed).
 5. **One source for the owner's draft.** `OwnerDraft` takes members from the same view it folds (statement + changes
    held), not from the roster rows; if the rows disagree with that view, the view wins and the rows are rebuilt, with
    a log line.
@@ -46,8 +50,8 @@ missed: the owner confirms what it signed, a change exposes a gap the way a copy
 the one most likely to talk to the device that lacks her.
 **Alternatives:** Owner-only answers (blocks on the owner's device); a periodic full sync of every group (traffic for
 nothing in the common case); trust unsigned lists from members (forgeable).
-**Cost:** Reading a stranger's copy (3) costs one decrypt per sender a minute, bounded; the "has it" set is per group,
-per fold.
+**Cost:** Reading a stranger's copy (3) costs at most 30 decrypts a minute and 20 held copies per group; the "has it"
+set is per group, per fold.
 
 ---
 
@@ -62,27 +66,45 @@ drops a member for the whole call, on that device only.
 
 **Decision:**
 
-1. **The invite carries the caller's group version and its proof.** A group call's invite (and a mid-call invite)
-   carries the caller's copy state, and the signed statement and unfolded changes it holds. Each entry keeps its
-   `guest` / `brought_by` as today.
-2. **The receiver checks first.** Same copy state: nothing more (the common case). Otherwise it applies the proof
-   through the same path as a catch-up reply (the signatures prove it; the caller's word adds nothing), so the call
-   repairs this device's group list. If this device holds the newer list, it sends its copy state back to the caller,
-   which catches up from it.
-3. **Only what depends on membership waits for that check:** the guest labels, who may remove whom, who may bring
+1. **The invite carries the caller's group version and its proof, to members only.** A group call's invite (and a
+   mid-call invite) carries the caller's copy state and a membership proof: the signed statement and unfolded changes
+   it holds, produced by conversation (`ExportMembershipProof(group)`) and opaque to calls. Only entries that are
+   members on the caller's list get the proof; a guest's invite carries none (a guest holds no group copy to repair,
+   and the proof is the member list with its keys) and the guest labels everyone as the caller's list says. Each entry
+   keeps its `guest` / `brought_by` as today.
+2. **The proof is bounded.** At most 32 KiB, within the control lane's own cap (checked in M4); above it the invite
+   carries the copy state only and a receiver that differs catches up from the caller (MC001's request).
+3. **The receiver checks first.** Same copy state: nothing more (the common case). Otherwise calls hands the proof to
+   conversation (`ApplyMembershipProof`), which applies it through the same path as a catch-up reply (the signatures
+   prove it; the caller's word adds nothing), so the call repairs this device's group list. If this device holds the
+   newer list, it sends its copy state back to the caller, which catches up from it. Calls only asks conversation
+   "is X a member; if not, who brought them, and may they bring guests": it never reads statements or changes
+   (`check_module_edges` holds it).
+4. **Only what depends on membership waits for that check:** the guest labels, who may remove whom, who may bring
    whom. The ring, the connect, the key and the media do not.
-4. **A membership mismatch never drops anyone.** An entry this device still cannot verify (no proof, or a proof that
-   does not cover them) stays in the call, labelled "Guest" with its bringer, or "Unverified" with none, on every
-   device the same way. Only a signed removal takes someone out (V062 3). `DropRefusedGuests` goes; its log line
-   stays, as a label.
-5. **The same for every later call roster:** entries are labelled, never dropped, on membership.
+5. **Two cases, never a silent drop:**
+   - **Cannot verify yet** (a stale copy, no proof, a proof that does not cover them): the entry stays in the call,
+     labelled "Unverified" (or "Guest" with its bringer, as the caller's list says) on every device the same way.
+     `DropRefusedGuests` goes; its log line stays, as a label.
+   - **Verified and against the rule** (this device's verified list shows a non-member whose bringer may not bring
+     guests, V062 2): a policy refusal. The key's coordinator enforces it the way it ends anyone's part: it rotates the
+     key without them and its roster moves them to Left (MC003), so they are cut off and their ask to rejoin is refused
+     (only members ask, V053). Every device that can verify it logs it (`call guest refused (bringer may not bring
+     guests) who=… brought_by=…`) and the screen says so; a coordinator that cannot verify yet labels them Unverified
+     until its list can. No new wire.
+6. **The same for every later call roster:** entries are labelled, never dropped, on membership.
+7. **The screen's fields** (typed, on the call's participant row and the screen's member): `membership` = Member |
+   Guest{bringer} | Unverified | Refused{bringer}; `can_remove` as today (V062 3: the owner and admins, so an
+   Unverified tile offers Remove). The words and the tiles are the product's.
 
 **Rationale:** The caller is a member whose messages already reach every invitee, so the invite is the one path open
 to every device at the moment it matters; the group's own signed data makes it self-proving. A visible label keeps
 V062's accountability ("who brought whom") without a silent split that nobody can see or repair.
 **Alternatives:** Calls never touch the group list, only ask for a catch-up and wait (slower on the first call after a
 missed add, and the call is split meanwhile); block the call until every receiver has synced (a sync failure fails the
-call); trust the caller's marks without proof (a member could make a stranger look like a member).
+call); trust the caller's marks without proof (a member could make a stranger look like a member); label and never
+refuse (a member who may not bring guests could then bring anyone: a stale-copy fix turned into a policy bypass);
+proof for every invitee (a guest would receive the member list).
 
 ---
 
@@ -110,6 +132,10 @@ theirs; a decline about anyone is taken from anyone.
 2. **Forward only.** Each join carries its stamp (`joined_at`); a Left names the join it ends, and applies only to that
    join or an older one. A stale message never undoes a newer state.
 3. **Rosters keep flowing** (a newcomer still learns the list from them); they just cannot demote.
+4. **The coordinator's roster is recognised by what it carries,** not by a new field: its sender is the key's
+   coordinator as this device computes it (the lowest identity among the Joined), and its `media_epoch` is newer than
+   the one this device holds. Released devices send that roster with the rotation already, so an older coordinator's
+   Left is taken; the mixed-version run names that case from M2 on.
 
 **Rationale:** One writer per fact removes the class of bug, not one path of it. The coordinator's rotation is the
 only "gone" that also cuts the person off, so it is the only one that can be everyone's without leaving them half in.
@@ -128,13 +154,21 @@ one device can lose a person the others still hear.
 
 **Decision:**
 
+0. **Scope: a group call on the hop.** A 1:1 call, and a group call on its 1:1 path, have no coordinator role here and
+   keep V067 as is (the call-wide watch).
 1. **The tile says what this device knows.** Nothing from X for 3 s: "Reconnecting…" (as today). Nothing for the gone
    window (30 s) on a device that is not the key's coordinator: X stays in the call there, the tile reads "Can't hear
    {name}", and the device repairs its side of the path (subscribes X's stream again on the hop; asks for a new seat
-   if its own attach is suspect), backing off.
+   if its own attach is suspect), backing off with full jitter on the first repair and every step (a hop hiccup loses
+   X on every device at once; unjittered repairs would come as one burst). A new seat is a takeover of this device's
+   own seat (as a call's take supersedes), never a second one: two seats count twice against the session's quoted
+   seats and bandwidth. The re-subscribe is a distinct operation, so serving nodes can count repairs.
 2. **The key's coordinator decides "gone" for everyone,** as now: it rotates without X, X is cut off and asks back in
    (V067 8). Its roster then moves X to Left everywhere (MC003).
 3. **What this device hears and plays stays its own;** nothing it judges alone is sent to others as state.
+4. **The screen's field** (typed, on live's participant view, replacing `quiet`): `hearing` = Heard | Reconnecting
+   (the quiet window) | CantHear (past the gone window, kept). Live reports the level; calls decides that a
+   non-coordinator keeps the person. The words are the product's.
 
 **Rationale:** Being heard by some and not others is a path problem; removing the person for everyone fixes nothing
 and hides it. The coordinator's view is the one tied to the key, so it is the one that can act.
@@ -154,12 +188,13 @@ remove a stream.
 
 **Decision:**
 
-1. **Live's session step (1 s) reconciles the wanted streams against the session's set:** the session's participants,
-   plus the in-band joiners heard and not yet decided (an announced stream whose join ask has not come, counted as
+1. **Calls gives live the set; live's step reconciles against it.** Calls pushes the wanted set (its Joined others)
+   down as the session's participants; live never learns "Joined". Live's session step (1 s) reconciles the wanted
+   streams against the session's set: the session's participants, plus the in-band joiners heard and not yet decided (an announced stream whose join ask has not come, counted as
    unasked; a joiner held for the product's admit or refuse). A stream of nobody in that set is dropped (`stream
    dropped participant=… why=not in the session`); a refused joiner's stream goes; a missing one of the set is
    subscribed. It runs on every step, also when every liveness window is 0 (a data-only session): it is about the set,
-   not about liveness. For a call the set is the Joined others (calls' policy, through the session's participants).
+   not about liveness.
 2. Removing a participant from live's table drops their stream whether or not liveness watched them yet.
 
 **Rationale:** One set decides both what is shown and what is heard, so they cannot disagree, whatever path changed a
