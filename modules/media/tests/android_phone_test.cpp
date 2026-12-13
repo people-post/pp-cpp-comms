@@ -96,6 +96,24 @@ TEST(AndroidPhoneTest, ATabletStartsOnTheSpeaker) {
   EXPECT_FALSE(phone.Read().communications_hints) << "media role on a speaker-only phone";
 }
 
+// A speaker-only device's host keeps the normal mode for the call (with the media role): the reconciliation reads it
+// back and finds nothing to mend, nor anything to tell.
+TEST(AndroidPhoneTest, ATabletsNormalModeIsTheCallsOwn) {
+  FaultScript script;
+  AndroidRules rules;
+  rules.earpiece = false;
+  EmulatedAndroidPhone phone(script, rules);
+  AudioIoRig rig(script);
+  rig.Start();
+  ASSERT_TRUE(WaitUntil([&] { return rig.BothWork(); })) << Why(rig, script);
+  ASSERT_EQ(phone.Read().mode, Mode::Normal);
+  EXPECT_TRUE(phone.Settle());
+  const int mode_sets = phone.Read().mode_sets;
+  std::this_thread::sleep_for(2500ms); // past two reconcile ticks
+  EXPECT_EQ(phone.Read().mode_sets, mode_sets) << "the call's own mode was set again";
+  EXPECT_FALSE(AudioSession::ReadReconcileReport().has_value());
+}
+
 // A1 and a phone call: the focus taken for a while; the gain brings the call back.
 class AndroidTakeTest : public ::testing::TestWithParam<AndroidTaker> {};
 

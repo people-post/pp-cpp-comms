@@ -276,13 +276,18 @@ std::function<void()> AndroidAudioSession::Reconcile(const int64_t now_ms) {
     } else {
       focus_lost_.Gone(now_ms);
     }
-    // The call's mode, once nothing holds the audio: another app may have reset it to normal (A6, G7). Any other mode
-    // is the phone's own (ringing, a call) and is left alone.
-    if (!AudioSession::IsInterrupted() && os->mode == HostAudioState::Mode::Normal) {
+    // The call's mode, once nothing holds the audio: another app may have reset it to normal (A6, G7). The call's mode
+    // is in-communication with an earpiece; a speaker-only device's host keeps normal for the whole call (paired with
+    // the media role, ApplyCaptureAudioHints), so normal there is no mismatch. Any other mode is the phone's own
+    // (ringing, a call) and is left alone.
+    const bool earpiece = QueryHasEarpieceRoute();
+    const HostAudioState::Mode call_mode =
+        earpiece ? HostAudioState::Mode::InCommunication : HostAudioState::Mode::Normal;
+    if (earpiece && !AudioSession::IsInterrupted() && os->mode == HostAudioState::Mode::Normal) {
       if (mode_lost_.Seen(now_ms, std::string("mode ") + ModeWord(os->mode), "set the call's mode")) {
         ApplyVoipModeLocked(true);
       }
-    } else if (os->mode == HostAudioState::Mode::InCommunication) {
+    } else if (os->mode == call_mode) {
       mode_lost_.Gone(now_ms);
     }
     // The route, read back (A5: the host's push may have done nothing; another app or the OS may reset it). Only the
