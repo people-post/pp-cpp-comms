@@ -242,6 +242,9 @@ protected:
   std::filesystem::path dir_;
   std::atomic<int64_t> now_ms_{100'000};
   std::atomic<uint64_t> disk_bytes_{0};
+  // A call or live session on, as the background hold a test sets reads it: a member, since a drain the workers run
+  // after the test's body has returned (TearDown joins them) still asks the hold.
+  std::atomic<bool> in_call_{false};
   std::unique_ptr<LargeTransferLane> lane_;
   std::unique_ptr<AttachmentSuppressionStore> suppression_;
   AttachmentFetchWorkflow workflow_;
@@ -299,8 +302,8 @@ TEST_F(DownloadOrderTest, ATapJumpsTheLineAndDoesNotCountTowardsTheFloor) {
 // transfer would take what the call needs); a tapped one goes at once. The budget wake looks again, and once the call
 // is over the rest start.
 TEST_F(DownloadOrderTest, DuringACallOnlyATappedFileStarts) {
-  std::atomic<bool> in_call{true};
-  workflow_.SetBackgroundHold([&in_call] { return in_call.load(); });
+  in_call_ = true;
+  workflow_.SetBackgroundHold([this] { return in_call_.load(); });
   workflow_.EnqueueFromMessage("t1", File("auto1", "alice"));
   workflow_.EnqueueFromMessage("t1", File("auto2", kOwn));
   workflow_.EnqueueFromMessage("t1", File("tapped", "bob"), /*force=*/true);
@@ -310,7 +313,7 @@ TEST_F(DownloadOrderTest, DuringACallOnlyATappedFileStarts) {
   EXPECT_NE(StateOf("auto2"), State::Ready);
   EXPECT_EQ(StateOf("auto1"), State::Downloading) << "queued, not a Download row";
   EXPECT_EQ(server_.Requests().size(), 1u) << "only the tapped file was fetched";
-  in_call = false;
+  in_call_ = false;
   RunWake();
   ASSERT_TRUE(AllReady({"auto1", "auto2"}));
   EXPECT_EQ(StartOrder(), (std::vector<std::string>{"tapped", "auto1", "auto2"}));
@@ -786,20 +789,19 @@ TEST_F(DownloadOrderTest, ALargeFileWaitingOnTheLaneWhenACallBeginsWaitsForItsEn
   UseLane();
   workflow_.SetDownloadPolicy(AttachmentDownloadPolicy::AlwaysAuto);
   workflow_.SetAutoAllowedOnNetwork(true);
-  std::atomic<bool> in_call{false};
-  workflow_.SetBackgroundHold([&in_call] { return in_call.load(); });
+  workflow_.SetBackgroundHold([this] { return in_call_.load(); });
   std::promise<void> first_answer = HoldAnswer("first");
   workflow_.EnqueueFromMessage("t1", File("first", "alice", kLarge));
   ASSERT_TRUE(WaitFor([&] { return Gets("first") == 1u; }));
   workflow_.EnqueueFromMessage("t1", File("second", "alice", kLarge));
   ASSERT_TRUE(AppRuntime::DrainWorkersThenUI(std::chrono::seconds(5))); // posted to the lane behind the first
-  in_call = true;
+  in_call_ = true;
   first_answer.set_value();
   ASSERT_TRUE(AllReady({"first"})) << "the running one finishes";
   ASSERT_TRUE(WakeSet());
   EXPECT_EQ(Gets("second"), 0u) << "not started during the call";
   EXPECT_EQ(StateOf("second"), State::Downloading) << "queued, not a Download row";
-  in_call = false;
+  in_call_ = false;
   RunWake();
   ASSERT_TRUE(AllReady({"second"}));
   EXPECT_EQ(Gets("second"), 1u);
