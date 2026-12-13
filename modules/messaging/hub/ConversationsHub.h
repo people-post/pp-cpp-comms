@@ -324,14 +324,16 @@ public:
    */
   Roe<void> ImportLinkReply(const std::string& scanned_or_pasted, const SecretText& pin);
   /**
-   * The groups' workflow, from Initialize until Shutdown, on the thread that brings the hub up and down. Any other
-   * thread (a worker task) uses WithGroups: a Shutdown may reset the workflow under it.
+   * The groups' workflow, from Initialize until Shutdown, for the hub's own bring-up and teardown. Every other caller,
+   * the UI included, uses WithGroups: a Shutdown, or a bring-up given up on the thread that runs it (a worker), may
+   * reset the workflow under it.
    */
   GroupMembershipWorkflow& Groups();
   /**
-   * `step` with the groups' workflow, on the caller's thread (any), while the groups are open: from Initialize until a
-   * Shutdown (or a bring-up given up) begins. Whether it ran: not when they are not open. A Shutdown waits for a step
-   * under way before the workflow goes, so a step never meets it reset or half torn down.
+   * `step` with the groups' workflow, on the caller's thread (any), while the groups are open: from the messaging
+   * stack's build (Initialize's, or a bring-up's after one given up dropped it) until a Shutdown or a bring-up given up
+   * begins. Whether it ran: not when they are not open. Either teardown waits for a step under way before the workflow
+   * goes, so a step never meets it reset or half torn down.
    */
   bool WithGroups(const std::function<void(GroupMembershipWorkflow&)>& step);
   /** Invite links (making, answering joins, joining); null until messaging is up. */
@@ -1094,7 +1096,7 @@ private:
   std::function<void()> on_mesh_ready_;
   std::function<void()> on_participant_wake_;
   bool initialized_ = false;
-  /** WithGroups may run: set once Initialize built the groups, cleared (CloseGroups) before they go. */
+  /** WithGroups may run: set when the messaging stack built the groups, cleared (CloseGroups) before they go. */
   std::atomic<bool> groups_open_{false};
   /** The steps WithGroups runs: CloseGroups waits for one under way. */
   pp::Lifetime groups_lifetime_;
