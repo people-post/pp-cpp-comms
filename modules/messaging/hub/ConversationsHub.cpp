@@ -362,6 +362,7 @@ void ConversationsHub::DiscardMessagingBringUp() {
   }
   own_account_.CloseLocker();
   group_links_.reset();
+  CloseGroups();
   group_membership_.reset();
   group_messaging_.reset();
   // Unregister DEK consumers before StopMesh DetachAmpTransports destroys peer_blob.
@@ -665,6 +666,7 @@ Roe<void> ConversationsHub::Initialize(const HubSettings& settings, ProfileData&
     lifecycle_foreground_id_ = AppLifecycle::AddForegroundListener([this]() { OnAppForeground(); });
   }
   initialized_ = true;
+  groups_open_.store(group_membership_ != nullptr);
   return {};
 }
 
@@ -2754,6 +2756,7 @@ void ConversationsHub::Shutdown() {
   }
 
   shutdown_requested_.store(true, std::memory_order_release);
+  CloseGroups(); // a worker's step with the groups ends before anything it reaches goes
   // My relays first: a change in progress ends (its ports stop here) before anything it touches goes; then the
   // other relays' registrations (a queued run, a revoke), before the identity they sign with.
   relays_.CloseWorkflows();
@@ -2926,6 +2929,25 @@ MeshDeliveryOrchestrator& ConversationsHub::MeshMessaging() {
 
 GroupMembershipWorkflow& ConversationsHub::Groups() {
   return *group_membership_;
+}
+
+bool ConversationsHub::WithGroups(const std::function<void(GroupMembershipWorkflow&)>& step) {
+  bool ran = false;
+  // Counted while it runs (CloseGroups waits for it); the open flag is read inside, so a step that saw it open is
+  // waited for and one that comes after sees it closed.
+  groups_lifetime_.Bind([this, &step, &ran]() {
+    if (!groups_open_.load() || !group_membership_) {
+      return;
+    }
+    step(*group_membership_);
+    ran = true;
+  })();
+  return ran;
+}
+
+void ConversationsHub::CloseGroups() {
+  groups_open_.store(false);
+  groups_lifetime_.InvalidateAndWait();
 }
 
 MessageRouter& ConversationsHub::Router() {

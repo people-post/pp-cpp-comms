@@ -17,6 +17,7 @@
 #include <gtest/gtest.h>
 #include <filesystem>
 #include <atomic>
+#include <chrono>
 #include <memory>
 #include <string>
 #include <thread>
@@ -168,6 +169,32 @@ TEST_F(HubProfileLifetimeTest, ARosterChangeAfterShutdownNoLongerReachesTheHub) 
   ASSERT_TRUE(profile_->rosters->UpsertMetadata(metadata));
   EXPECT_EQ(session.roster_changes, 1);
   hub_->SetLifecycleListener(nullptr);
+}
+
+// A worker's step with the groups (a call's catch-up, a guest's invite) against a sign-out: it runs only while the groups
+// are open, and Shutdown waits for one under way before the workflow and the stores it reads go.
+TEST_F(HubProfileLifetimeTest, AStepWithTheGroupsRunsOnlyWhileTheyAreOpenAndShutdownWaitsForIt) {
+  EXPECT_FALSE(hub_->WithGroups([](GroupMembershipWorkflow&) {})) << "not open before Initialize";
+  ASSERT_TRUE(Open());
+  std::atomic<bool> inside{false};
+  std::atomic<bool> finished{false};
+  std::thread worker([&]() {
+    EXPECT_TRUE(hub_->WithGroups([&](GroupMembershipWorkflow& groups) {
+      inside = true;
+      std::this_thread::sleep_for(std::chrono::milliseconds(200)); // Shutdown begins meanwhile
+      EXPECT_FALSE(groups.IsDissolved("g1"));                      // the workflow and its rosters are still there
+      finished = true;
+    }));
+  });
+  while (!inside) {
+    std::this_thread::yield();
+  }
+
+  hub_->Shutdown();
+
+  EXPECT_TRUE(finished) << "Shutdown waited for the step under way";
+  worker.join();
+  EXPECT_FALSE(hub_->WithGroups([](GroupMembershipWorkflow&) { ADD_FAILURE() << "ran after Shutdown"; }));
 }
 
 TEST_F(HubProfileLifetimeTest, AFailedInitializeKeepsTheProfileBorrowedAsTheHubKeptItsStores) {
