@@ -599,7 +599,7 @@ IosAudioSession::ResumeAttempt IosAudioSession::TryResume(const ResumeBy by, con
   if (!attempt.active_ok) {
     attempt.result = TryResult::Failed;
   } else if (!session_active_.load()) {
-    if (!voice_active_.load()) {
+    if (!voice_active_.load() && !ring_active_.load()) {
       DeactivateAttempt(attempt.gen, kDeactivateRetries);
     }
     attempt.result = TryResult::Gone;
@@ -698,8 +698,12 @@ void IosAudioSession::RunResume(const ResumeBy by, const bool reapply) {
   }
 }
 
-/** Voice message audio. Not while a call (or ringback) holds the session; cancels a call's pending delayed Deactivate. */
-void IosAudioSession::ActivateVoice(const Port::Category category, const uint32_t options, const bool playback) {
+/**
+ * A short holder's audio (a voice message, the incoming ring). Not while a call (or ringback) holds the session: the
+ * call's session plays it. Cancels a call's pending delayed Deactivate (a new generation).
+ */
+void IosAudioSession::ActivateShort(const Port::Category category, const uint32_t options, std::atomic<bool>& holder,
+                                    const char* what) {
   std::lock_guard<std::mutex> lock(session_mu_);
   if (session_active_.load()) {
     return;
@@ -707,40 +711,55 @@ void IosAudioSession::ActivateVoice(const Port::Category category, const uint32_
   session_gen_.fetch_add(1);
   const Port::Result category_result = port_.SetCategoryWithMode(category, Port::Mode::Default, options);
   if (!category_result.ok) {
-    port_.ConsoleLog("AudioSession voice: setCategory failed: code=" + std::to_string(category_result.code));
+    port_.ConsoleLog(std::string("AudioSession ") + what +
+                     ": setCategory failed: code=" + std::to_string(category_result.code));
   }
   const Port::Result active = port_.SetActive(true);
   if (!active.ok) {
-    port_.ConsoleLog("AudioSession voice: setActive failed: code=" + std::to_string(active.code));
+    port_.ConsoleLog(std::string("AudioSession ") + what + ": setActive failed: code=" + std::to_string(active.code));
   }
-  voice_active_.store(true);
-  if (playback) {
-    voice_playback_.store(true);
-    // What iOS ended up with, and where it sends the sound: silence on a car stereo or headphones is read from this.
-    SessionLog().info << "AudioSession voice playback activated: category=" << port_.CategoryForLog()
-                      << " mode=" << port_.ModeForLog() << " options=" << port_.CategoryOptionsForLog()
-                      << " set_category=" << OutcomeText(category_result) << " set_active=" << OutcomeText(active)
-                      << " outputs=" << port_.OutputsForLog();
-  }
+  holder.store(true);
+  // What iOS ended up with, and where it sends the sound: silence on a car stereo or headphones is read from this.
+  SessionLog().info << "AudioSession " << what << " activated: category=" << port_.CategoryForLog()
+                    << " mode=" << port_.ModeForLog() << " options=" << port_.CategoryOptionsForLog()
+                    << " set_category=" << OutcomeText(category_result) << " set_active=" << OutcomeText(active)
+                    << " outputs=" << port_.OutputsForLog();
 }
 
-// `playback` ignores the ring/silent switch and uses the loudspeaker when nothing else is plugged in.
-void IosAudioSession::ActivateForVoicePlayback() {
-  ActivateVoice(Port::Category::Playback, 0, /*playback=*/true);
-}
-
-void IosAudioSession::ActivateForVoiceRecording() {
-  ActivateVoice(Port::Category::PlayAndRecord, Port::kDefaultToSpeaker | Port::kAllowBluetoothA2dp,
-                /*playback=*/false);
-}
-
-void IosAudioSession::ReleaseVoice() {
-  voice_playback_.store(false);
-  if (!voice_active_.exchange(false)) {
+void IosAudioSession::ReleaseShort(std::atomic<bool>& holder) {
+  if (!holder.exchange(false) || voice_active_.load() || ring_active_.load()) {
     return;
   }
   // Same busy retry as a call's Deactivate; it does nothing when a newer activation (a call) has the session.
   DeactivateAttempt(session_gen_.load(), kDeactivateRetries);
+}
+
+// `playback` ignores the ring/silent switch and uses the loudspeaker when nothing else is plugged in.
+void IosAudioSession::ActivateForVoicePlayback() {
+  ActivateShort(Port::Category::Playback, 0, voice_active_, "voice playback");
+  if (voice_active_.load()) {
+    voice_playback_.store(true);
+  }
+}
+
+void IosAudioSession::ActivateForVoiceRecording() {
+  ActivateShort(Port::Category::PlayAndRecord, Port::kDefaultToSpeaker | Port::kAllowBluetoothA2dp, voice_active_,
+                "voice recording");
+}
+
+void IosAudioSession::ReleaseVoice() {
+  voice_playback_.store(false);
+  ReleaseShort(voice_active_);
+}
+
+// The ring as a phone's: out loud whatever the silent switch says (the app follows the ringer itself), over other
+// apps' audio, which is ducked while it rings.
+void IosAudioSession::ActivateForRing() {
+  ActivateShort(Port::Category::Playback, Port::kMixWithOthers | Port::kDuckOthers, ring_active_, "ring");
+}
+
+void IosAudioSession::ReleaseRing() {
+  ReleaseShort(ring_active_);
 }
 
 std::function<void()> IosAudioSession::Reconcile(const int64_t now_ms) {
@@ -839,6 +858,7 @@ IosAudioSession::State IosAudioSession::StateForTest() const {
   state.session_gen = session_gen_.load();
   state.voice_active = voice_active_.load();
   state.voice_playback = voice_playback_.load();
+  state.ring_active = ring_active_.load();
   state.system_managed = system_managed_.load();
   state.system_active = system_active_.load();
   state.speakerphone = speakerphone_.load();

@@ -62,6 +62,8 @@ public:
     kAllowBluetoothHfp = 1u << 0,
     kAllowBluetoothA2dp = 1u << 1,
     kDefaultToSpeaker = 1u << 2,
+    kMixWithOthers = 1u << 3,
+    kDuckOthers = 1u << 4,
   };
   /** An AVAudioSession call's outcome: its NSError's code (0 without one), and whether it was IsBusy. */
   struct Result {
@@ -140,6 +142,7 @@ public:
     uint64_t session_gen = 0;
     bool voice_active = false;
     bool voice_playback = false;
+    bool ring_active = false;
     bool system_managed = false;
     bool system_active = false;
     bool speakerphone = false;
@@ -159,6 +162,8 @@ public:
   void ActivateForVoicePlayback() override;
   void ActivateForVoiceRecording() override;
   void ReleaseVoice() override;
+  void ActivateForRing() override;
+  void ReleaseRing() override;
   bool SupportsSpeakerToggle() override { return true; }
   bool IsSpeakerphoneOn() override { return speakerphone_.load(); }
   std::string RouteStateForLog() override;
@@ -217,7 +222,11 @@ private:
   void ScheduleTick();
   void BeginRetryChain(std::chrono::steady_clock::time_point began_at);
   void RunResume(ResumeBy by, bool reapply);
-  void ActivateVoice(IosAudioSessionPort::Category category, uint32_t options, bool playback);
+  /** A short holder's activation (a voice message, the incoming ring); `holder` is set when it took the session. */
+  void ActivateShort(IosAudioSessionPort::Category category, uint32_t options, std::atomic<bool>& holder,
+                     const char* what);
+  /** A short holder lets go: the session is released once no other short holder has it and no call took it. */
+  void ReleaseShort(std::atomic<bool>& holder);
   void ReconcileSettings(int64_t now_ms);
 
   IosAudioSessionPort& port_;
@@ -229,6 +238,8 @@ private:
   std::atomic<bool> session_active_{false};
   /** Voice messages hold the session (recording or playback); cleared by ReleaseVoice. */
   std::atomic<bool> voice_active_{false};
+  /** The incoming ring holds the session (ActivateForRing); cleared by ReleaseRing. */
+  std::atomic<bool> ring_active_{false};
   /** The voice session is for playing a voice message (set by ActivateForVoicePlayback, cleared by ReleaseVoice). */
   std::atomic<bool> voice_playback_{false};
   /** Bumped when a call's session starts (ActivateForVoip while not in use), by a voice activation and by

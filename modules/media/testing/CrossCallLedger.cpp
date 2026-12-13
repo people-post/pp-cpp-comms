@@ -57,6 +57,7 @@ CrossCallLedger ReadCrossCallLedger(const LedgerSources& sources) {
     ledger.ios.session_active = state.session_active;
     ledger.ios.voice_active = state.voice_active;
     ledger.ios.voice_playback = state.voice_playback;
+    ledger.ios.ring_active = state.ring_active;
     ledger.ios.system_managed = state.system_managed;
     ledger.ios.system_active = state.system_active;
     ledger.ios.speakerphone = state.speakerphone;
@@ -104,6 +105,7 @@ std::string LedgerDifferences(const CrossCallLedger& ledger) {
   d.Flag("ios.session_active", ledger.ios.session_active, fresh.ios.session_active);
   d.Flag("ios.voice_active", ledger.ios.voice_active, fresh.ios.voice_active);
   d.Flag("ios.voice_playback", ledger.ios.voice_playback, fresh.ios.voice_playback);
+  d.Flag("ios.ring_active", ledger.ios.ring_active, fresh.ios.ring_active);
   d.Flag("ios.system_managed", ledger.ios.system_managed, fresh.ios.system_managed);
   d.Flag("ios.system_active", ledger.ios.system_active, fresh.ios.system_active);
   d.Flag("ios.speakerphone", ledger.ios.speakerphone, fresh.ios.speakerphone);

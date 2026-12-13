@@ -33,6 +33,7 @@ struct CrossCallLedger {
     bool session_active = false;
     bool voice_active = false;
     bool voice_playback = false;
+    bool ring_active = false;
     bool system_managed = false;
     bool system_active = false;
     bool speakerphone = false;
