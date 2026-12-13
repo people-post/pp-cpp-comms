@@ -40,8 +40,12 @@ it is refused unread, and a call carries nothing.
    log line (`group copy refused (sender in no group with us) from=`). Her copy may not arrive at all (the
    store-and-forward relay lets a stranger send only a few messages); then the next copy from a listed member, a
    change (2) or a call's invite (MC002) starts the same catch-up.
-4. **Relay grants follow the repaired list.** A catch-up that adds a member refreshes this device's store-and-forward
-   relay grants at once (`RelayGrantPeers`); the relay applies them to the next request. That is the only relay the
+4. **Relay grants follow the repaired list.** A grant is issued by the recipient and carried by the sender in each
+   send, which the store-and-forward relay checks on that send (nothing cached, nothing remembered). A catch-up that
+   adds a member makes this device issue that member its grant at once (`RelayGrantPeers`) and deliver it to them;
+   the first send carrying it is a contact's. Sends the member had refused in the gap (a stranger's allowance spent,
+   or a payment the recipient asks of strangers) are not held by the relay: the sender keeps them, logs each refusal
+   with its reason, and resends them once it holds the grant. That is the only relay the
    group list feeds: the mesh relays (circuit, media) and the direct path (address disclosure) admit by saved
    contacts, so a co-member who is not a contact stays a stranger there whatever the roster says (a call's hop admits
    its joiners by call). A stranger refusal is not a hop failure: mesh's reach record never sees it, and comms' own

@@ -38,7 +38,8 @@ silent split of symptoms 1–2 (she stays in every device's call, labelled until
 - [ ] The owner's statement confirmed per member and resent; a change with a newer base starts a catch-up.
 - [ ] A copy from a sender not on our list is read, held and judged by a catch-up from a listed, granted member (the
       owner first), never from the stranger; refusals logged.
-- [ ] Store-and-forward grants refreshed on a repaired list; a stranger refusal kept out of comms' hop-pick failures:
+- [ ] On a repaired list the new member's store-and-forward grant is issued and delivered at once; sends refused in the
+      gap are kept, logged and resent with it; a stranger refusal kept out of comms' hop-pick failures:
       refused, grant refreshed, the next attempt goes through within one retry.
 - [ ] `OwnerDraft` from one source; the global and per-group bounds on held stranger copies.
 
