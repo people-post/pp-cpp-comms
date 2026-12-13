@@ -35,7 +35,7 @@ const std::vector<KnownRed> kKnownReds = {
     {"ADeclineAboutAJoinedMemberFromAnotherDevice", "M2 (MC003: a decline only from its own account)"},
     {"ARosterFromAnotherDeviceDemotesAJoinedMember", "M2 (MC003: rosters cannot demote)"},
     {"ADemotionBeforeHerFirstFrameKeepsHerAudio", "M2 (MC003, and MC005: audio follows the Joined set)"},
-    {"SeededControlDrops", "M2–M3 (MC003 stamps, MC001 repairs)", true},
+    {"SeededControlDrops", "M2 (MC003 5: her own frames are her join)", true},
 };
 
 const KnownRed* KnownRedOf(const std::string& scenario) {
