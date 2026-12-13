@@ -78,6 +78,10 @@ same state.
 **One authority per fact; proof travels with what needs it; nothing is dropped silently; every mismatch is noticed
 cheaply and heals.**
 
+**No field logs.** The product collects none, so a field case cannot be read after the fact: a mismatch has to heal by
+itself, and what it cannot heal has to show on the screen (an "Unverified" or "Can't hear" tile is something a user
+can report). The log lines below are for the lab, the test bed and a developer's own devices.
+
 | Fact | Authority | Travels as |
 |------|-----------|-----------|
 | Who is in the group | The owner's signed statement, and the signed changes valid under it | The statement and changes themselves (any member hands them on; the signatures prove them) |

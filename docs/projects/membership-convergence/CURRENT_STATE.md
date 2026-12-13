@@ -24,5 +24,5 @@ Ordering and checkboxes: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.m
 
 | Item | State |
 |------|-------|
-| Logs from the field case (the owner's device and one member who did not hear her) | Asked for |
-| The released builds | Have every finding; the fixes reach them only through a release that takes these phases. Proposed for the release line (Hongwei decides): M2 only (no wire, small, fixes the visible split; with the labels in M2 it is logic plus four tile labels and their copy in the release's screens), optionally MC001 2 and 6; M3–M5 by pin move |
+| Logs from the field case | None: the product collects no logs (Hongwei, 2026-12-12). Which path fired stays inferred; the test bed reproduces it |
+| The released builds | Backport agreed (Hongwei, 2026-12-12): the release line takes M2 (logic plus the four tile labels and their copy) and MC001 2 and 6; M3–M5 reach users by pin move |
