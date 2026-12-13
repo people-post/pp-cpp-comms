@@ -181,6 +181,15 @@ TEST_F(CallSessionQueriesTest, ARosterTakesAJoinedRowOutOnlyOnItsOwnWordOrTheCoo
   EXPECT_EQ(applied->demotions_refused, (std::vector<std::string>{"account:bob"}));
   EXPECT_EQ(StateOf("account:dan"), CallParticipantState::Declined) << "an answer of someone not joined travels";
 
+  // A stranger's Left about someone still ringing here: refused too (taken, it would refuse their accept that follows).
+  Participant("account:erin", CallParticipantState::Ringing);
+  roster.participants = {entry("account:ann", CallParticipantState::Joined, 5),
+                         entry("account:erin", CallParticipantState::Left, 40)};
+  applied = ApplyCallRosterToStore(*calls_, roster, "account:me", "account:carol");
+  ASSERT_TRUE(applied);
+  EXPECT_EQ(StateOf("account:erin"), CallParticipantState::Ringing) << "a Left is its own word or the coordinator's";
+  EXPECT_EQ(applied->demotions_refused, (std::vector<std::string>{"account:erin"}));
+
   // Bob's own word.
   roster.participants = {entry("account:bob", CallParticipantState::Left, 20)};
   ASSERT_TRUE(ApplyCallRosterToStore(*calls_, roster, "account:me", "account:bob"));

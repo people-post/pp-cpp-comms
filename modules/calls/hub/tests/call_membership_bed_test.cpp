@@ -4,9 +4,11 @@
 #include "calls/hub/tests/call_group_bed.h"
 
 #include "calls/CallControlCodec.h"
+#include "calls/CallSessionLogic.h"
 
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 #include "calls/types/Names.h"
@@ -74,6 +76,27 @@ void ExpectHolds(const std::string& scenario, const std::vector<std::string>& br
 class CallMembershipBedTest : public ::testing::Test {
 protected:
   /** A roster from `from` to `to` that lists everyone Joined but `left`, as Left, at `from`'s key epoch. */
+  /**
+   * A device other than `to` and `left` that is not the key's coordinator of a roster listing everyone but `left`
+   * joined (the lowest identity among them): its word about `left` is a stranger's (MC003 4). The bed's identities
+   * are new each run, so the coordinator is not a fixed device.
+   */
+  static size_t AStranger(const GroupCallBed& bed, size_t to, size_t left) {
+    std::vector<std::string> joined;
+    for (size_t i = 0; i < bed.Size(); ++i) {
+      if (i != left) {
+        joined.push_back(bed.Id(i));
+      }
+    }
+    const std::optional<std::string> coordinator = CallSessionLogic::SelectEpochCoordinator(joined);
+    for (size_t i = 0; i < bed.Size(); ++i) {
+      if (i != to && i != left && bed.Id(i) != coordinator) {
+        return i;
+      }
+    }
+    return to; // fewer than four devices: no stranger
+  }
+
   static void InjectRosterWithLeft(GroupCallBed& bed, const std::string& call_id, size_t from, size_t to, size_t left) {
     CallRosterDetail roster;
     roster.call_id = call_id;
@@ -228,7 +251,7 @@ TEST_F(CallMembershipBedTest, ARosterFromAnotherDeviceDemotesAJoinedMember) {
   GroupCallBed& bed = Make(4);
   const std::string call_id = CallEveryone(bed);
   ASSERT_FALSE(call_id.empty());
-  InjectRosterWithLeft(bed, call_id, /*from=*/1, /*to=*/0, /*left=*/3);
+  InjectRosterWithLeft(bed, call_id, /*from=*/AStranger(bed, 0, 3), /*to=*/0, /*left=*/3);
   ExpectHolds("ARosterFromAnotherDeviceDemotesAJoinedMember", bed.Check(call_id));
 }
 
@@ -246,7 +269,7 @@ TEST_F(CallMembershipBedTest, ADemotionBeforeHerFirstFrameKeepsHerAudio) {
   bed.RunUntil([&]() { return bed.Side(2).ui->Phase() == CallPhase::InCall; }, 20000);
   bed.RunFor(1500);
   ASSERT_TRUE(bed.Accept(3, call_id));
-  InjectRosterWithLeft(bed, call_id, /*from=*/1, /*to=*/0, /*left=*/3); // at once: device 0 has not heard her yet
+  InjectRosterWithLeft(bed, call_id, /*from=*/AStranger(bed, 0, 3), /*to=*/0, /*left=*/3); // at once: device 0 has not heard her yet
   bed.RunUntil([&]() { return bed.Side(3).ui->Phase() == CallPhase::InCall; }, 20000);
   bed.RunFor(2000);
   ExpectHolds("ADemotionBeforeHerFirstFrameKeepsHerAudio", bed.Check(call_id));
