@@ -298,9 +298,11 @@ TEST(IosPhoneTest, ACallStartedInTheBackgroundUnderAnotherAppComesAtTheReturn) {
   ASSERT_TRUE(phone.TakeBegins(IosTaker::OtherApp));
   PhoneCallRig rig(script);
   ASSERT_EQ(rig.Start(), "");
+  // The call's start is asynchronous: its failed activation comes after the rig starts.
+  EXPECT_TRUE(media_testing::WaitUntil([] { return AudioSession::IsInterrupted(); }, 2s))
+      << "I2: the call starts on hold";
   EXPECT_TRUE(phone.Settle());
   EXPECT_FALSE(phone.Read().active);
-  EXPECT_TRUE(AudioSession::IsInterrupted()) << "I2: the call starts on hold";
   EXPECT_FALSE(rig.WaitBothHear(1s));
 
   phone.SetAppState(AppState::Active);
