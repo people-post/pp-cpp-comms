@@ -76,7 +76,7 @@ same state.
 
 ## The principle
 
-**One authority per fact; proof travels with what needs it; nothing is dropped silently; every mismatch is noticed
+**One authority per fact; its own repair path carries it; nothing is dropped silently; every mismatch is noticed
 cheaply and heals.**
 
 **No field logs.** The product collects none, so a field case cannot be read after the fact: a mismatch has to heal by
@@ -87,7 +87,7 @@ can report). The log lines below are for the lab, the test bed and a developer's
 |------|-----------|-----------|
 | Who is in the group | The owner's signed statement, and the signed changes valid under it | The statement and changes themselves (any member hands them on; the signatures prove them) |
 | Who is in the call | Each person for themselves (join, leave, decline); the owner and admins for a guest's removal (V062 3); the key's coordinator for "gone" (it rotates the key) | Their own messages, and the coordinator's roster with the rotated key |
-| Whether a guest is a guest | The group's list (above) | The proof in the invite (MC002) |
+| Whether a guest is a guest | The group's list (above) | The group's catch-up, started by the caller's copy state in the invite (MC002) |
 | What this device hears | This device | Nothing: it is local (MC004) |
 
 ## The test bed
