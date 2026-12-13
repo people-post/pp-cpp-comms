@@ -2160,6 +2160,8 @@ Roe<void> CallSessionWorkflow::HandleInboundRoster(const std::string& detail_jso
   if (auto session = sessions_.LoadSession(roster->call_id); session && session->has_value()) {
     LogUncheckedEntries(**session, roster->participants, local ? *local : std::string());
   }
+  const std::vector<std::string> joined_before =
+      call_queries::JoinedRemoteIdentities(sessions_, roster->call_id, local ? *local : std::string());
   auto applied = ApplyCallRosterToStore(sessions_, *roster, local ? *local : std::string(), sender_identity);
   if (!applied) {
     TellMediaWhoIsIn(roster->call_id); // rows it wrote before the error count too
@@ -2173,6 +2175,17 @@ Roe<void> CallSessionWorkflow::HandleInboundRoster(const std::string& detail_jso
     AnswerARosterThatLacksSomeone(*roster, sender_identity, *local);
   }
   TellMediaWhoIsIn(roster->call_id);
+  const std::vector<std::string> joined_after =
+      call_queries::JoinedRemoteIdentities(sessions_, roster->call_id, local ? *local : std::string());
+  if (std::any_of(joined_before.begin(), joined_before.end(), [&](const std::string& who) {
+        return std::find(joined_after.begin(), joined_after.end(), who) == joined_after.end();
+      })) {
+    // Someone was taken out (MC004: the key's coordinator's word that they are gone): as ParticipantGone, the leaver
+    // may have been the group's owner (LS009 change 5), and the next by the rule may be this device.
+    if (CallMedia* call = call_media_.Find(roster->call_id)) {
+      call->OnGroupOwnerMayHaveChanged();
+    }
+  }
   // Someone who joined a call we are in says so itself: it gets our grant. Only the sender — a roster's other names
   // are its word about third parties, which grants nobody.
   if (local && !sender_identity.empty() && sender_identity != *local) {
