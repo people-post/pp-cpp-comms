@@ -130,7 +130,8 @@ bool EmulatedAndroidPhone::SetCallAudioMode(const bool active) {
   ++m.s.mode_sets;
   const Mode before = m.s.mode;
   if (m.s.mode != Mode::InCall) { // the phone call's mode is the phone's while it lasts
-    m.s.mode = active ? Mode::InCommunication : Mode::Normal;
+    // As a host does: a speaker-only device keeps normal for the call (in-communication with the media role is quiet).
+    m.s.mode = active && rules_.earpiece ? Mode::InCommunication : Mode::Normal;
   }
   if (active) {
     m.focus_wanted = true;
