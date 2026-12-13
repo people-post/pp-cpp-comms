@@ -114,8 +114,8 @@ theirs; a decline about anyone is taken from anyone.
    |--------------|-----------|
    | to Joined | the person's own accept or join; their own frames under the call's current key (5); a roster entry with a join stamp newer than the one held (V053, as today) |
    | Joined → Left | the person's own leave; a signed removal (V062 3); the key's coordinator's roster sent with a rotation (V067 7) |
-   | to Declined | the person's own decline (the sender is the account it names), and never over Joined |
-   | to Missed | this device only (its own ring) |
+   | to Declined | the person's own decline (the sender is the account it names), never over Joined; a roster's word only of a row that is not Joined (how the others learn an invitee's answer) |
+   | to Missed | this device's own ring; a roster's word only of a row that is not Joined |
    | sender state (mute, camera, hold) | the person's own messages, and rosters, for that person's row only when newer |
 
    Anything else in a received roster about someone else's presence is ignored (logged once per call and sender).

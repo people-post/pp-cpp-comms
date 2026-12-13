@@ -32,8 +32,6 @@ struct KnownRed {
 
 const std::vector<KnownRed> kKnownReds = {
     {"AStaleCopyDropsAMemberOnThoseDevices", "M2 (MC002 5: labelled, never dropped)"},
-    {"ARosterFromAnotherDeviceDemotesAJoinedMember", "M2 (MC003: rosters cannot demote)"},
-    {"ADemotionBeforeHerFirstFrameKeepsHerAudio", "M2 (MC003, and MC005: audio follows the Joined set)"},
     {"SeededControlDrops", "M2 (MC003 5: her own frames are her join)", true},
 };
 
@@ -227,18 +225,19 @@ TEST_F(CallMembershipBedTest, AJoinedMembersOwnDeclineKeepsHerIn) {
   ExpectHolds("AJoinedMembersOwnDeclineKeepsHerIn", bed.Check(call_id));
 }
 
-// F7: a roster from another device that lists a joined member as Left demotes her row on the receiver, with no stamp
-// check and no rotation behind it.
+// F7: a roster from another device that lists a joined member as Left demoted her row on the receiver, with no stamp
+// check and no rotation behind it. MC003: only her own word or the key's coordinator's roster takes her out.
 TEST_F(CallMembershipBedTest, ARosterFromAnotherDeviceDemotesAJoinedMember) {
   GroupCallBed& bed = Make(4);
   const std::string call_id = CallEveryone(bed);
   ASSERT_FALSE(call_id.empty());
   InjectRosterWithLeft(bed, call_id, /*from=*/1, /*to=*/0, /*left=*/3);
-  ExpectHolds("ARosterFromAnotherDeviceDemotesAJoinedMember", bed.Check(call_id), "(2) device 0 has Joined {0,1,2}");
+  ExpectHolds("ARosterFromAnotherDeviceDemotesAJoinedMember", bed.Check(call_id));
 }
 
-// F9, symptom 3 as the field saw it: a row moves off Joined before the receiver's liveness has heard her, so live
-// drops her row without a departure and her stream stays: her tile goes, her audio plays on.
+// F9, symptom 3 as the field saw it: a stranger's roster moved her row off Joined before the receiver's liveness had
+// heard her, so live dropped her row without a departure and her stream stayed: her tile went, her audio played on.
+// MC003 closes that word; MC005 (live's own tests) drops a stream whatever path took its row.
 TEST_F(CallMembershipBedTest, ADemotionBeforeHerFirstFrameKeepsHerAudio) {
   GroupCallBed& bed = Make(4);
   const std::string call_id = bed.StartGroupCall(0, {1, 2, 3});
@@ -253,7 +252,7 @@ TEST_F(CallMembershipBedTest, ADemotionBeforeHerFirstFrameKeepsHerAudio) {
   InjectRosterWithLeft(bed, call_id, /*from=*/1, /*to=*/0, /*left=*/3); // at once: device 0 has not heard her yet
   bed.RunUntil([&]() { return bed.Side(3).ui->Phase() == CallPhase::InCall; }, 20000);
   bed.RunFor(2000);
-  ExpectHolds("ADemotionBeforeHerFirstFrameKeepsHerAudio", bed.Check(call_id), "(4) device 0 plays {1,2,3}");
+  ExpectHolds("ADemotionBeforeHerFirstFrameKeepsHerAudio", bed.Check(call_id));
 }
 
 // Seeded drops (MC006): a share of the call's accepts, rosters and keys lost between devices, replayed by seed. Every

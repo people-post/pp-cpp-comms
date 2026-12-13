@@ -2069,9 +2069,14 @@ Roe<void> CallSessionWorkflow::HandleInboundRoster(const std::string& detail_jso
   if (auto session = sessions_.LoadSession(roster->call_id); session && session->has_value()) {
     DropRefusedGuests(**session, roster->participants, local ? *local : std::string());
   }
-  if (auto applied = ApplyCallRosterToStore(sessions_, *roster, local ? *local : std::string()); !applied) {
+  auto applied = ApplyCallRosterToStore(sessions_, *roster, local ? *local : std::string(), sender_identity);
+  if (!applied) {
     TellMediaWhoIsIn(roster->call_id); // rows it wrote before the error count too
     return applied.error();
+  }
+  for (const std::string& who : applied->demotions_refused) {
+    log().info << "CallRoster: not taken out of the call on the sender's word call_id=" << roster->call_id
+               << " from=" << sender_identity << " who=" << who;
   }
   TellMediaWhoIsIn(roster->call_id);
   // Someone who joined a call we are in says so itself: it gets our grant. Only the sender — a roster's other names
