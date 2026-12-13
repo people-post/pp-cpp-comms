@@ -1,6 +1,7 @@
 # Projects
 
-The design projects of the comms modules' realtime plane, moved here from the app's repo with them.
+The design projects of the comms modules (the realtime plane's, and the group chat's engine), moved here from the app's
+repo with them.
 Each keeps its `README.md`, `DECISIONS.md` and `CURRENT_STATE.md`; their history before the move is in the app's repo.
 The app's projects, and the ones still shared with it, stay there.
 
@@ -12,6 +13,7 @@ The app's projects, and the ones still shared with it, stay there.
 | [call-path-resilience](call-path-resilience/) | Calls survive link and network changes; the mobility-aware path policy |
 | [media-client-layers](media-client-layers/) | Neutral reach, relay-attach, pipeline and device layers; broadcast as a sibling of calls |
 | [audio-resilience](audio-resilience/) | The class of OS and hardware audio failures, against five invariants, for a session the product owns without CallKit |
+| [group-chat](group-chat/) | Group chat's engine: the owner-signed roster and the changes on it, roles and presets, invites and links, the member check |
 | [comms-lab](comms-lab/) | Calls on real sockets, NATs and time, and between versions: the lab in `tools/lab` |
 | [membership-convergence](membership-convergence/) | Group and call members agree on who is in; a mismatch heals, nobody is dropped silently (proposed) |
 
