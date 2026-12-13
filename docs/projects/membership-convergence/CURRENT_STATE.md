@@ -1,7 +1,8 @@
 # Membership convergence — current state
 
 **Updated:** 2026-12-13
-**Phase:** M4, "can't hear" is local (M1–M2 released in v0.27.0, M3 in v0.28.0). MC001–MC006 accepted (Hongwei,
+**Phase:** M5, the lab scenario and the docs: the last phase (M1–M2 released in v0.27.0, M3 in v0.28.0, M4 in
+v0.31.0). MC001–MC006 accepted (Hongwei,
 2026-12-12).
 
 Ordering and checkboxes: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
@@ -45,6 +46,13 @@ Ordering and checkboxes: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.m
    (a device that cannot hear a member keeps her and the call agrees; the coordinator's word reaches everyone). Live's
    view and the call screen's member say `hearing` (Heard, Reconnecting, CantHear). Two gaps found and closed: a
    gone clock never came back when frames did, and a roster that took the owner out never handed the hop over.
+   Released in v0.31.0.
+
+7. **M5 — the lab and the docs.** Comms' lab C16 and C17: four devices, one of which missed an add (its copy of the
+   list older, without the added one), then a group call from a member or from the one it missed; every device hears
+   the three others on the relay, and the device behind keeps the one it missed, labelled Unverified (the lab has no
+   catch-up, so it stays behind for the whole call). C16 runs with either of the two on the newest older tag. CALLS.md
+   says the rules as built (membership in a group's call; "can't hear" in participant liveness).
 
 ## Related
 
