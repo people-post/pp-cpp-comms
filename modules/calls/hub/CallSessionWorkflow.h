@@ -165,8 +165,9 @@ public:
    */
   void NotePeerEndedCall(const std::string& call_id, const std::string& peer);
   /**
-   * V067: nothing came from `identity` for the gone window (the group path's participant watch): taken as gone, as
-   * their call_leave would (ParticipantGone: the key rotates without them, the roster says so, alone waits). A
+   * V067: nothing came from `identity` for the gone window (the group path's participant watch). MC004: on the key's
+   * coordinator of those who would remain, taken as gone, as their call_leave would (ParticipantGone: the key rotates
+   * without them, the roster says so, alone waits); on any other device kept in the call ("can't hear", logged). A
    * participant already out, or a call already over, changes nothing.
    */
   void NoteParticipantLost(const std::string& call_id, const std::string& identity);
@@ -228,6 +229,8 @@ public:
   /** Every end of a call on this device funnels here; `reason` is what ended it (LiveCall). */
   Roe<void> EndCallLocal(CallSession& session, const std::optional<int64_t>& duration_ms, LiveCallEndReason reason);
   Roe<void> MaybeRotateMediaKey(const std::string& call_id, const std::string& leaver_identity);
+  /** Who stays joined if `leaver_identity` goes (this device included), as the key's rotation counts them. */
+  Roe<std::vector<std::string>> JoinedWithout(const std::string& call_id, const std::string& leaver_identity) const;
   /** The key rotation among `remaining` (joined, this device included): only their coordinator rotates and sends it. */
   Roe<void> RotateMediaKeyAmong(const std::string& call_id, const std::vector<std::string>& remaining);
   /** A group call `identity` left (or declined) while its people could not be read: decided on a later sweep. */

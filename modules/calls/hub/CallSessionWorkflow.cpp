@@ -935,6 +935,15 @@ Roe<void> CallSessionWorkflow::MaybeRotateMediaKey(const std::string& call_id, c
   if (!local) {
     return local.error();
   }
+  auto remaining = JoinedWithout(call_id, leaver_identity);
+  if (!remaining) {
+    return remaining.error();
+  }
+  return RotateMediaKeyAmong(call_id, *remaining);
+}
+
+Roe<std::vector<std::string>> CallSessionWorkflow::JoinedWithout(const std::string& call_id,
+                                                                 const std::string& leaver_identity) const {
   auto participants = sessions_.ListParticipants(call_id);
   if (!participants) {
     return participants.error();
@@ -945,7 +954,7 @@ Roe<void> CallSessionWorkflow::MaybeRotateMediaKey(const std::string& call_id, c
       remaining.push_back(row.identity);
     }
   }
-  return RotateMediaKeyAmong(call_id, remaining);
+  return remaining;
 }
 
 Roe<void> CallSessionWorkflow::RotateMediaKeyAmong(const std::string& call_id,
@@ -1972,6 +1981,17 @@ void CallSessionWorkflow::NoteParticipantLost(const std::string& call_id, const 
       !peer->has_value() || (*peer)->state != CallParticipantState::Joined || !local || identity == *local) {
     return; // they left meanwhile (or the call is over)
   }
+  // MC004: whether they are gone is the key's coordinator's word — the coordinator of those who would remain, who
+  // rotates without them (and whose roster then moves them to Left everywhere). Any other device keeps them in the
+  // call: its own path lost them ("can't hear"), and what it judges alone is not sent as state.
+  if (auto remaining = JoinedWithout(call_id, identity); remaining) {
+    const auto coordinator = CallSessionLogic::SelectEpochCoordinator(*remaining);
+    if (coordinator && *coordinator != *local) {
+      log().warning << "can't hear a participant; kept in the call, the key's coordinator decides call_id=" << call_id
+                    << " who=" << identity << " coordinator=" << *coordinator;
+      return;
+    }
+  } // unreadable: taken as gone, as before (ParticipantGone decides later)
   log().warning << "participant lost connection call_id=" << call_id << " who=" << identity;
   (void)ParticipantGone(call_id, identity, *local);
 }
