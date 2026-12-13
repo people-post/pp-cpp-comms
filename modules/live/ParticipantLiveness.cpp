@@ -113,9 +113,15 @@ void ParticipantLivenessWatch::StepLive(const ParticipantLivenessSample& sample,
     }
     const int64_t first = clock.first_seen_ms;
     if (clock.Gone()) {
-      // Said once; reconnecting on screen until their leave lands (Forget), so the screen can say they lost connection.
-      quiet.push_back(peer.identity);
-      continue;
+      if (peer.last_frame_ms <= clock.gone_at_ms) {
+        // Said once; quiet on screen until a frame of theirs comes or their leave lands (Forget).
+        quiet.push_back(peer.identity);
+        continue;
+      }
+      // A device that kept them (MC004: not the key's coordinator) hears them again: their clock runs from that frame.
+      clock.state = LiveParticipantState::Heard;
+      clock.gone_at_ms = 0;
+      step.clocks.emplace_back(peer.identity, clock);
     }
     const bool heard = peer.last_frame_ms > 0;
     // Never across a pause of ours: the clock counts from our side going live at the earliest.
@@ -124,6 +130,7 @@ void ParticipantLivenessWatch::StepLive(const ParticipantLivenessSample& sample,
     if (gone_after > 0 && silent_ms >= gone_after) {
       step.gone.push_back(peer.identity);
       clock.state = LiveParticipantState::Gone;
+      clock.gone_at_ms = now;
       step.clocks.emplace_back(peer.identity, clock);
       quiet.push_back(peer.identity);
     } else if (heard && windows_.quiet_ms > 0 && silent_ms >= windows_.quiet_ms && !may_be_us) {

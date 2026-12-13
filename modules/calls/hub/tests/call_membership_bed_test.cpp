@@ -321,6 +321,69 @@ TEST_F(CallMembershipBedTest, ADemotionBeforeHerFirstFrameKeepsHerAudio) {
   ExpectHolds("ADemotionBeforeHerFirstFrameKeepsHerAudio", bed.Check(call_id));
 }
 
+// F10: one device's path lost a member (nothing from her for the gone window there) while the others hear her. That
+// device took her as gone and told everyone. MC004: a device that is not the key's coordinator keeps her ("can't
+// hear"); nothing changes elsewhere and the whole call still agrees.
+TEST_F(CallMembershipBedTest, ADeviceThatCannotHearAMemberKeepsHer) {
+  GroupCallBed& bed = Make(4);
+  const std::string call_id = CallEveryone(bed);
+  ASSERT_FALSE(call_id.empty());
+  const size_t lost = 3;
+  const size_t device = AStranger(bed, lost, lost); // not the coordinator of those who would remain
+  ASSERT_NE(device, lost);
+  bed.Side(device).stack->Device()->Workflow().NoteParticipantLost(call_id, bed.Id(lost));
+  bed.RunFor(2000);
+  auto row = bed.Side(device).stack->Sessions()->FindParticipant(call_id, bed.Id(lost));
+  ASSERT_TRUE(row && row->has_value());
+  EXPECT_EQ((*row)->state, CallParticipantState::Joined) << "device " << device << " keeps her";
+  ExpectHolds("ADeviceThatCannotHearAMemberKeepsHer", bed.Check(call_id));
+}
+
+// MC004 2: the key's coordinator (of those who would remain) is the one whose "gone" counts: it rotates without her,
+// and its roster moves her to Left on every other device.
+TEST_F(CallMembershipBedTest, TheKeysCoordinatorTakesAGoneMemberOutEverywhere) {
+  GroupCallBed& bed = Make(4);
+  const std::string call_id = CallEveryone(bed);
+  ASSERT_FALSE(call_id.empty());
+  const size_t lost = 3;
+  std::vector<std::string> remaining;
+  for (size_t i = 0; i < bed.Size(); ++i) {
+    if (i != lost) {
+      remaining.push_back(bed.Id(i));
+    }
+  }
+  const std::optional<std::string> coordinator_id = CallSessionLogic::SelectEpochCoordinator(remaining);
+  ASSERT_TRUE(coordinator_id);
+  size_t coordinator = 0;
+  while (bed.Id(coordinator) != *coordinator_id) {
+    ++coordinator;
+  }
+  bed.Side(coordinator).stack->Device()->Workflow().NoteParticipantLost(call_id, bed.Id(lost));
+  const auto left_on = [&](size_t i) {
+    auto row = bed.Side(i).stack->Sessions()->FindParticipant(call_id, bed.Id(lost));
+    return row && row->has_value() && (*row)->state == CallParticipantState::Left;
+  };
+  bed.RunUntil(
+      [&]() {
+        for (size_t i = 0; i < bed.Size(); ++i) {
+          if (i != lost && !left_on(i)) {
+            return false;
+          }
+        }
+        return true;
+      },
+      8000);
+  for (size_t i = 0; i < bed.Size(); ++i) {
+    if (i == lost) {
+      continue;
+    }
+    EXPECT_TRUE(left_on(i)) << "device " << i << " still has her in the call";
+    auto session = bed.Side(i).stack->Sessions()->LoadSession(call_id);
+    ASSERT_TRUE(session && session->has_value());
+    EXPECT_EQ((*session)->media_epoch, 2u) << "device " << i << ": the key moved on without her";
+  }
+}
+
 // Seeded drops (MC006): a share of the call's accepts, rosters and keys lost between devices, replayed by seed. Every
 // invariant must hold once the call settles: what one device missed, the others' later messages repair.
 class CallMembershipSeededTest : public CallMembershipBedTest, public ::testing::WithParamInterface<uint32_t> {};

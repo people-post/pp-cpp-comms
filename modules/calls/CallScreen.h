@@ -2,6 +2,7 @@
 
 #include "calls/types/CallLifecycleTypes.h"
 #include "calls/types/CallMembership.h"
+#include "live/LiveHearing.h"
 #include "live/LiveMediaClaim.h"
 #include "live/LiveSessionPath.h"
 
@@ -65,10 +66,16 @@ struct CallScreen {
     bool on_hold = false;
     bool video_paused = false;
     /**
-     * V067: nothing has arrived from them for a few seconds (their app or network may be gone): the tile reads
-     * "Reconnecting…", dimmed, and their last picture is not shown as live.
+     * Deprecated: `hearing != LiveHearing::Heard`. V067: nothing has arrived from them for a few seconds (their app or
+     * network may be gone): the tile reads "Reconnecting…", dimmed, and their last picture is not shown as live.
      */
     bool reconnecting = false;
+    /**
+     * What this device hears of them (MC004 4; the session view's `hearing`): Reconnecting (nothing for a few
+     * seconds: dimmed, their last picture not shown as live) or CantHear (nothing for the gone window and still in
+     * the call: this device's path lost them while the key's coordinator keeps them; the words are the product's).
+     */
+    LiveHearing hearing = LiveHearing::Heard;
     /**
      * MC002 7: Member, Guest (the tile reads "Guest", with `brought_by`) or Unverified (this device's copy of the
      * group's list does not have them yet) — CallMembershipOf. A label: nobody is dropped on it.
@@ -201,8 +208,9 @@ bool EndedWithoutConnecting(const CallScreen& before, const CallScreen& after, b
 bool EndedAlone(const CallScreen& before, const CallScreen& after, int64_t now_ms);
 
 /**
- * V067: who lost connection between two frames of the same call: shown as reconnecting in `before`, gone from the
- * call's people in `after` (taken as gone — or their leave came while they were quiet). Not us, not a call that ended.
+ * V067: who lost connection between two frames of the same call: shown as reconnecting or can't hear in `before`, gone
+ * from the call's people in `after` (taken as gone — or their leave came while they were quiet). Not us, not a call
+ * that ended.
  */
 std::vector<std::string> LostConnection(const CallScreen& before, const CallScreen& after);
 

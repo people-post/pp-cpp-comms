@@ -2570,6 +2570,31 @@ TEST_F(CallSessionInboundComposeTest, AParticipantLostIsTakenAsGoneAndTheLastOne
   EXPECT_EQ(device_->Live().Phase(), CallPhase::InCall) << "waiting for others, not ended";
 }
 
+// MC004: a device that is not the key's coordinator (of those who would remain) keeps someone it lost: its own path
+// lost them, so it changes nothing — no Left, no rotation; the coordinator's roster says it if they are gone. When the
+// coordinator is the one lost, the next in line (here this device) decides.
+TEST_F(CallSessionInboundComposeTest, OnlyTheKeysCoordinatorTakesALostParticipantAsGone) {
+  const std::string call_id = "call:group-cant-hear";
+  // "account:!first" sorts before this device's id: it, not this device, coordinates the key among those who stay.
+  ASSERT_NO_FATAL_FAILURE(SeedConnectedCall(call_id, /*group=*/true, {"account:!first", "account:~lost"}));
+  ASSERT_LT(std::string("account:!first"), local_identity_);
+  ASSERT_LT(local_identity_, std::string("account:~lost"));
+
+  OnCallsOwner([&] { device_->Workflow().NoteParticipantLost(call_id, "account:~lost"); });
+  auto lost = sessions_->FindParticipant(call_id, "account:~lost");
+  ASSERT_TRUE(lost && lost->has_value());
+  EXPECT_EQ((*lost)->state, CallParticipantState::Joined) << "kept: can't hear them here";
+  EXPECT_EQ(MediaEpoch(call_id), 1u) << "no rotation of ours";
+  EXPECT_EQ(LivePeers(call_id).size(), 2u) << "still in the live call";
+
+  OnCallsOwner([&] { device_->Workflow().NoteParticipantLost(call_id, "account:!first"); });
+  auto first = sessions_->FindParticipant(call_id, "account:!first");
+  ASSERT_TRUE(first && first->has_value());
+  EXPECT_EQ((*first)->state, CallParticipantState::Left) << "the coordinator lost: the next in line decides";
+  EXPECT_EQ(MediaEpoch(call_id), 2u) << "and rotates without them";
+  EXPECT_EQ(LivePeers(call_id), std::vector<std::string>{"account:~lost"});
+}
+
 TEST_F(CallSessionInboundComposeTest, ThisDeviceIsNeverTakenAsLostByItself) {
   const std::string call_id = "call:group-lost-self";
   ASSERT_NO_FATAL_FAILURE(SeedConnectedCall(call_id, /*group=*/true, {"account:peer", "account:peer2"}));

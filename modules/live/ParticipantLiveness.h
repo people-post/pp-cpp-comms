@@ -7,6 +7,7 @@
 #include <tuple>
 #include <utility>
 #include <vector>
+#include "live/LiveHearing.h"
 #include "live/types/Names.h"
 
 namespace pp::live {
@@ -81,9 +82,10 @@ private:
 
 /**
  * How a participant is (live-sessions LS009 machine 3): admitted and not heard yet, heard, quiet (nothing heard for the
- * quiet window: their tile reads "Reconnecting…"), gone (said once, taken as a leave would be; quiet too), or left (out
- * of the session, its clock still running until its leave is reported). The clock holds the first four; `Left` is the
- * participant's, who is out of the session.
+ * quiet window: their tile reads "Reconnecting…"), gone (nothing for the gone window: said once; the product decides
+ * what it means, and a fresh frame of theirs makes them heard again), or left (out of the session, its clock still
+ * running until its leave is reported). The clock holds the first four; `Left` is the participant's, who is out of the
+ * session.
  */
 enum class LiveParticipantState : uint8_t { Admitted, Heard, Quiet, Gone, Left };
 
@@ -98,12 +100,18 @@ struct LiveParticipantClock {
   bool watched = false;
   /** When they were first seen joined (or seen again after a pause); meaningful while `watched`. */
   int64_t first_seen_ms = 0;
-  /** Admitted, Heard, Quiet or Gone (gone until their leave lands and the clock starts over); never Left. */
+  /** Admitted, Heard, Quiet or Gone (gone until a frame of theirs comes, or their leave lands); never Left. */
   LiveParticipantState state = LiveParticipantState::Admitted;
+  /** When they were taken as gone (while `state` is Gone): a frame after it is heard again. */
+  int64_t gone_at_ms = 0;
 
   /** Their tile reads "Reconnecting…" (quiet, or gone). */
   bool Quiet() const { return state == LiveParticipantState::Quiet || state == LiveParticipantState::Gone; }
   bool Gone() const { return state == LiveParticipantState::Gone; }
+  /** For their tile: can't hear once gone (kept in the call), reconnecting while quiet, else heard (MC004 4). */
+  LiveHearing Hearing() const {
+    return Gone() ? LiveHearing::CantHear : Quiet() ? LiveHearing::Reconnecting : LiveHearing::Heard;
+  }
   void Reset() { *this = {}; }
 };
 
@@ -136,7 +144,10 @@ struct ParticipantLivenessStep {
   /** Who reads "Reconnecting…" now, sorted. */
   std::vector<std::string> quiet;
   bool quiet_changed = false;
-  /** Who is gone now (take each as a leave; said once). They stay in `quiet` until forgotten. */
+  /**
+   * Who is gone now (said once; the product decides: calls' key coordinator takes it as a leave, another device keeps
+   * them as "can't hear"). They stay in `quiet` until a frame of theirs comes or their leave lands.
+   */
   std::vector<std::string> gone;
   /** Watched before and no longer joined (left by any way: a leave, the roster, a removal): their stream goes. */
   std::vector<std::string> left;

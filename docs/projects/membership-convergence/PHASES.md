@@ -60,9 +60,13 @@ symptoms 1–2: a device behind catches up at the next group copy, change or cal
 
 ## M4 — "Can't hear" is local (MC004)
 
-- [ ] Group calls on the hop: a non-coordinator keeps a gone participant as "Can't hear"; the coordinator alone moves
+- [x] Group calls on the hop: a non-coordinator keeps a gone participant as "Can't hear"; the coordinator alone moves
       them to Left (with its rotation). 1:1 paths unchanged. The F10 scenario in the bed.
-- [ ] The screen field `hearing` (Heard | Reconnecting | CantHear) on live's participant view, replacing `quiet`.
+- [x] The screen field `hearing` (Heard | Reconnecting | CantHear) on live's participant view, replacing `quiet`
+      (and on the call screen's member, replacing `reconnecting`; both kept, deprecated by their doc comments).
+- [x] Found on the way: a participant taken as gone and kept is heard again when their frames come (live's clock kept
+      Gone until a leave); a roster that takes someone out re-checks the group's owner (the hand-over ran only from a
+      device's own "gone").
 
 **Wire:** none. **Size:** S.
 

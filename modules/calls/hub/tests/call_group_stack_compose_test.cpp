@@ -17,6 +17,7 @@
 #include "calls/SoftMigrateLogic.h"
 #include "core/crypto/CryptoUtil.h"
 
+#include <atomic>
 #include <algorithm>
 #include <cstdint>
 #include <deque>
@@ -585,6 +586,39 @@ TEST_F(CallGroupStackComposeTest, InitiatorLeaveKeepsTheRestOnTheHop) {
   }
   EXPECT_GE(RxFrom(kB, kC), b_before + kMinRxFrames) << "B stopped hearing C:" << Describe(call_id);
   EXPECT_GE(RxFrom(kC, kB), c_before + kMinRxFrames) << "C stopped hearing B:" << Describe(call_id);
+}
+
+// MC004 with LS009 change 5: the group's owner (A, joined first) is lost to both others, but only the key's
+// coordinator among them takes A as gone; the other learns it from the coordinator's roster. Either way the next owner
+// by the rule (B, joined next) takes over and names the relay — also when the coordinator is C and B learned it only
+// from that roster.
+TEST_F(CallGroupStackComposeTest, AnOwnerTakenAsGoneByTheKeysCoordinatorIsHandedOver) {
+  const std::string call_id = RunGroupCallToHopLive();
+  ASSERT_FALSE(call_id.empty());
+  std::atomic<bool> b_named_the_relay{false};
+  hold_ = [&](const size_t /*to*/, const Envelope& env) {
+    if (env.sender == sides_[kB].local_identity && env.msg.payload_json.find("call_group_relay") != std::string::npos) {
+      b_named_the_relay = true;
+    }
+    return false;
+  };
+  const std::string owner = sides_[kA].local_identity;
+  for (size_t i : {kB, kC}) {
+    sides_[i].stack->Device()->Workflow().NoteParticipantLost(call_id, owner);
+  }
+  const auto a_left_on = [&](size_t i) {
+    auto row = sides_[i].stack->Sessions()->FindParticipant(call_id, owner);
+    return row && row->has_value() && (*row)->state == CallParticipantState::Left;
+  };
+  DrainUntil([&]() {
+    PumpWire();
+    return a_left_on(kB) && a_left_on(kC) && b_named_the_relay.load();
+  });
+  hold_ = nullptr;
+  EXPECT_TRUE(a_left_on(kB) && a_left_on(kC)) << "the coordinator's roster takes A out everywhere";
+  EXPECT_EQ(OwnerSeenBy(kB, call_id), sides_[kB].local_identity);
+  EXPECT_EQ(OwnerSeenBy(kC, call_id), sides_[kB].local_identity);
+  EXPECT_TRUE(b_named_the_relay) << "B, the next owner, did not take over" << Describe(call_id);
 }
 
 // V067: whoever leaves, the others' engines let go of their stream — no track left concealing it (about 50 underruns a

@@ -124,7 +124,7 @@ std::vector<std::string> LostConnection(const CallScreen& before, const CallScre
     return lost;
   }
   for (const CallScreen::Member& was : before.members) {
-    if (!was.reconnecting || was.is_local) {
+    if ((!was.reconnecting && was.hearing == LiveHearing::Heard) || was.is_local) {
       continue;
     }
     const bool still_in = std::any_of(after.members.begin(), after.members.end(),
