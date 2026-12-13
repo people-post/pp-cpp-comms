@@ -1,7 +1,7 @@
 # Membership convergence — current state
 
 **Updated:** 2026-12-13
-**Phase:** M1, the test bed (in review). MC001–MC006 accepted (Hongwei, 2026-12-12).
+**Phase:** M2, the call's own state (on the same branch as M1). MC001–MC006 accepted (Hongwei, 2026-12-12).
 
 Ordering and checkboxes: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
 
@@ -21,6 +21,13 @@ Ordering and checkboxes: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.m
    expected symptoms. Its seeded drops found a case the design missed: a device that misses X's accept and every
    roster naming X plays X with no tile (7 of 20 seeds). MC005 as written would have made that "can't hear X";
    amended instead (Hongwei, 2026-12-13): X's own frames under the current key are X's join (MC003 5).
+
+4. **M2 — the call's own state.** Built, one commit per rule: a decline is its own account's word and never over
+   Joined; a roster takes a joined row out only on its own word or the key's coordinator's; a person's frames are
+   their join (MC003 5); a roster that lacks someone gets this device's roster back (MC003 6, found by the bed: two
+   members who never announced to each other); nobody is dropped on membership, labelled Member, Guest or Unverified
+   instead (MC002 5–7). The bed's known reds are all green. Left: streams reconciled against the session's set
+   (MC005), then the gate.
 
 ## Related
 

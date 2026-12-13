@@ -23,11 +23,13 @@ mixed-version run against the newest older tag.
 
 ## M2 — The call's own state, and no silent drop (MC003, MC005, MC002 5–7)
 
-- [ ] A person's own frames under the current key are their join (MC003 5); the seeded known reds go green.
-- [ ] One writer per fact; forward only; decline only from its own account, never over Joined; the coordinator's
-      roster recognised by its sender and `media_epoch` (an older coordinator's too, in the mixed-version run).
-- [ ] `DropRefusedGuests` goes: an entry this device cannot verify is labelled, never dropped; its log line stays.
-- [ ] Screen fields: `membership` (Member | Guest{bringer} | Unverified) and `can_remove`, typed.
+- [x] A person's own frames under the current key are their join (MC003 5); the seeded known reds go green.
+- [x] A roster that lacks someone this device has joined gets this device's roster back, once per gap (MC003 6).
+- [x] One writer per fact; forward only; decline only from its own account, never over Joined; the coordinator's
+      roster recognised by its sender and `media_epoch` (an older coordinator's too: the mixed-version run, at the
+      gate).
+- [x] `DropRefusedGuests` goes: an entry this device cannot verify is kept, never dropped; its log line stays.
+- [x] Screen fields: `membership` (Member | Guest{bringer} | Unverified, `CallMembershipOf`) and `can_remove`, typed.
 - [ ] Streams reconciled against the session's set each step (participants plus in-band joiners not yet decided;
       also with liveness windows 0); an unwatched removal drops the stream; the slow-admit join case.
 
@@ -42,6 +44,8 @@ silent split of symptoms 1–2 (she stays in every device's call, labelled until
 - [ ] Every refusal of a group copy, change or statement has its log line (a stranger's copy included).
 - [ ] A group call's invite carries the caller's copy state to member entries; a receiver behind catches up from the
       caller, one ahead sends its copy state back; "Unverified" becomes Member or Guest once the list catches up.
+- [ ] An invite from a caller this device's copy does not list rings anyway when the invite's copy state is newer
+      (today it is ignored: "sender not in the group"), and starts the catch-up.
 - [ ] The bed's group lists (invariant 1) and its refusal lines (invariant 5) checked.
 - [ ] Mixed-version lab: an older device in the call keeps its own behaviour; nobody new is dropped.
 

@@ -1648,11 +1648,10 @@ Roe<CallSession> CallSessionWorkflow::StoreRingingInvite(const CallInviteDetail&
 
 void CallSessionWorkflow::SeedInviteRoster(const CallInviteDetail& invite, const std::string& inviter,
                                            const CallSession& session, const std::string& local_identity) {
-  // Seed the full roster from the invite when present; the inviter and self in any case. V062: a guest only from a
-  // bringer allowed to bring one.
-  std::vector<CallRosterEntry> entries = invite.participants;
-  DropRefusedGuests(session, entries, local_identity);
-  for (const CallRosterEntry& entry : entries) {
+  // Seed the full roster from the invite when present; the inviter and self in any case. MC002 5: an entry this
+  // device's copy of the group's list does not check is kept (labelled on screen), never dropped.
+  LogUncheckedEntries(session, invite.participants, local_identity);
+  for (const CallRosterEntry& entry : invite.participants) {
     if (entry.identity.empty()) {
       continue;
     }
@@ -2125,7 +2124,7 @@ Roe<void> CallSessionWorkflow::HandleInboundRoster(const std::string& detail_jso
   auto local =
       host_.wire.local_account_identity ? host_.wire.local_account_identity() : Roe<std::string>(std::string());
   if (auto session = sessions_.LoadSession(roster->call_id); session && session->has_value()) {
-    DropRefusedGuests(**session, roster->participants, local ? *local : std::string());
+    LogUncheckedEntries(**session, roster->participants, local ? *local : std::string());
   }
   auto applied = ApplyCallRosterToStore(sessions_, *roster, local ? *local : std::string(), sender_identity);
   if (!applied) {
@@ -2484,24 +2483,22 @@ CallAddVerdict CallSessionWorkflow::DecideAdd(const CallSession& session, const 
   return DecideCallAdd(true, StandingIn(session, local_identity), came_as_guest, StandingIn(session, invitee));
 }
 
-void CallSessionWorkflow::DropRefusedGuests(const CallSession& session, std::vector<CallRosterEntry>& entries,
-                                            const std::string& local_identity) const {
+void CallSessionWorkflow::LogUncheckedEntries(const CallSession& session, const std::vector<CallRosterEntry>& entries,
+                                              const std::string& local_identity) const {
   if (!ChecksGuests(session)) {
     return;
   }
-  std::erase_if(entries, [&](const CallRosterEntry& entry) {
+  for (const CallRosterEntry& entry : entries) {
     if (entry.identity.empty() || entry.identity == local_identity) {
-      return false;
+      continue;
     }
     const std::optional<CallGroupStanding> bringer =
         entry.brought_by.empty() ? std::nullopt : StandingIn(session, entry.brought_by);
-    if (TakesCallRosterEntry(StandingIn(session, entry.identity), entry.brought_by, bringer)) {
-      return false;
+    if (!TakesCallRosterEntry(StandingIn(session, entry.identity), entry.brought_by, bringer)) {
+      log().info << "Roster entry kept unchecked (not a member here, nor brought by one allowed to) call_id="
+                 << session.call_id << " who=" << entry.identity << " brought_by=" << entry.brought_by;
     }
-    log().info << "Roster entry dropped (guest not brought by a member allowed to) call_id=" << session.call_id
-               << " who=" << entry.identity << " brought_by=" << entry.brought_by;
-    return true;
-  });
+  }
 }
 
 Roe<void> CallSessionWorkflow::RemoveFromCall(const std::string& call_id, const std::string& identity) {

@@ -2347,8 +2347,9 @@ TEST_F(CallGuestComposeTest, EveryInviteCarriesTheCallsKeyAndNoneGoesWithout) {
   EXPECT_TRUE(last_sent_payload_.empty()) << "no invite without the key";
 }
 
-// V062 2: a roster naming a guest is taken only from a bringer the group's preset lets bring one.
-TEST_F(CallGuestComposeTest, ARosterGuestFromABringerNotAllowedIsDropped) {
+// MC002 5 (amends V062 2): a roster naming a guest from a bringer the group's preset does not let bring one is kept,
+// labelled with who brought them; nobody is dropped on membership.
+TEST_F(CallGuestComposeTest, ARosterGuestFromABringerNotAllowedIsKeptWithItsBringer) {
   const std::string call_id = "call:guest-roster";
   SeedGroupCallWithGuest(call_id);
   standings_["account:bob"] = MemberStanding(false); // a Managed group: Bob may not bring guests
@@ -2369,9 +2370,9 @@ TEST_F(CallGuestComposeTest, ARosterGuestFromABringerNotAllowedIsDropped) {
   ASSERT_TRUE(msg);
   ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
 
-  auto dropped = sessions_->FindParticipant(call_id, "account:frank");
-  ASSERT_TRUE(dropped);
-  EXPECT_FALSE(dropped->has_value()) << "brought by a member who may not";
+  auto frank_row = sessions_->FindParticipant(call_id, "account:frank");
+  ASSERT_TRUE(frank_row && frank_row->has_value()) << "brought by a member who may not: kept";
+  EXPECT_EQ((*frank_row)->brought_by, "account:bob");
   auto kept = sessions_->FindParticipant(call_id, "account:gina");
   ASSERT_TRUE(kept && kept->has_value());
   EXPECT_EQ((*kept)->brought_by, "account:peer");

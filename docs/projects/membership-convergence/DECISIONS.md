@@ -80,9 +80,10 @@ drops a member for the whole call, on that device only.
    group's preset does not let it bring (as today), and the owner and admins remove a guest (V062 3). No device
    refuses on its own copy, and nothing is cut off automatically.
 6. **The same for every later call roster:** entries are labelled, never dropped, on membership.
-7. **The screen's fields** (typed, on the call's participant row and the screen's member): `membership` = Member |
-   Guest{bringer} | Unverified; `can_remove` as today (V062 3: the owner and admins, so an Unverified tile offers
-   Remove). The words and the tiles are the product's.
+7. **The screen's fields** (typed, on the screen's member): `membership` = Member | Guest{bringer} | Unverified,
+   from the participant row's `brought_by` and this device's copy (`CallMembershipOf`: nothing new is stored, so a
+   copy that catches up relabels at once); `can_remove` as today (V062 3: the owner and admins, so an Unverified tile
+   offers Remove). The words and the tiles are the product's.
 
 **Rationale:** The caller is a member whose messages already reach every invitee, so the invite is the one path open
 to every device at the moment it matters, and the catch-up it starts is the group's own, signed repair: calls carries

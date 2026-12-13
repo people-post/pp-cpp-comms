@@ -30,9 +30,7 @@ struct KnownRed {
   bool may_hold = false;
 };
 
-const std::vector<KnownRed> kKnownReds = {
-    {"AStaleCopyDropsAMemberOnThoseDevices", "M2 (MC002 5: labelled, never dropped)"},
-};
+const std::vector<KnownRed> kKnownReds = {};
 
 const KnownRed* KnownRedOf(const std::string& scenario) {
   for (const KnownRed& red : kKnownReds) {
@@ -183,16 +181,16 @@ TEST(CallMembershipSwitchboardTest, ASeedReplaysTheSameDrops) {
 }
 
 // F6, the field case: an admin added M (device 5), then L (device 6); four members' devices (1–4) missed M's add and
-// hold a list without her. Device 0 calls everyone. Each of those four drops her from the call on arrival, so it never
-// plays her; she plays them, and device 0 and L play her (DESIGN § The field case, symptoms 1, 2 and 4).
-TEST_F(CallMembershipBedTest, AStaleCopyDropsAMemberOnThoseDevices) {
+// hold a list without her. Device 0 calls everyone. Each of those four dropped her from the call on arrival, so it
+// never played her (DESIGN § The field case, symptoms 1, 2 and 4). MC002 5: they keep her, labelled Unverified.
+TEST_F(CallMembershipBedTest, AStaleCopyKeepsAMemberOnThoseDevices) {
   GroupCallBed& bed = Make(7);
   for (size_t i = 1; i <= 4; ++i) {
     bed.group_of[i] = std::set<size_t>{0, 1, 2, 3, 4, 6};
   }
   const std::string call_id = CallEveryone(bed);
   ASSERT_FALSE(call_id.empty());
-  ExpectHolds("AStaleCopyDropsAMemberOnThoseDevices", bed.Check(call_id), "(2) device 1 has Joined {0,1,2,3,4,6}");
+  ExpectHolds("AStaleCopyKeepsAMemberOnThoseDevices", bed.Check(call_id), "(2) device 1 has Joined {0,1,2,3,4,6}");
 }
 
 // F8: a decline that names a joined member, sent by someone else, demoted her row on the receiver (and with it her

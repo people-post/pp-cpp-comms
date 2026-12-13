@@ -346,9 +346,12 @@ private:
   /** V062 2: whether this device may add `invitee` to `session`, and as a guest or not. */
   CallAddVerdict DecideAdd(const CallSession& session, const std::string& local_identity,
                            const std::string& invitee) const;
-  /** V062 2: drop the entries of a received roster for `session` that this device does not take (refused guests). */
-  void DropRefusedGuests(const CallSession& session, std::vector<CallRosterEntry>& entries,
-                         const std::string& local_identity) const;
+  /**
+   * V062 2: log the entries of a received roster for `session` that do not check out against this device's copy of the
+   * group's list. They are kept (MC002 5): the screen labels them (CallMembershipOf).
+   */
+  void LogUncheckedEntries(const CallSession& session, const std::vector<CallRosterEntry>& entries,
+                           const std::string& local_identity) const;
   /** A roster this device holds that lacks `identity`; a roster it does not hold (nullopt) is not "out". */
   bool KnownOutOfGroup(const std::string& group_id, const std::string& identity) const;
   /** `identity` is no longer in the call (left, or out of its group). */
