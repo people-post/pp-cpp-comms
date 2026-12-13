@@ -15,7 +15,7 @@ The app's projects, and the ones still shared with it, stay there.
 | [audio-resilience](audio-resilience/) | The class of OS and hardware audio failures, against five invariants, for a session the product owns without CallKit |
 | [group-chat](group-chat/) | Group chat's engine: the owner-signed roster and the changes on it, roles and presets, invites and links, the member check |
 | [comms-lab](comms-lab/) | Calls on real sockets, NATs and time, and between versions: the lab in `tools/lab` |
-| [membership-convergence](membership-convergence/) | Group and call members agree on who is in; a mismatch heals, nobody is dropped silently (proposed) |
+| [membership-convergence](membership-convergence/) | Group and call members agree on who is in; a mismatch heals, nobody is dropped silently |
 
 The calls' architecture: [docs/architecture/CALLS.md](../architecture/CALLS.md).
 

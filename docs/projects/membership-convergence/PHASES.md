@@ -6,8 +6,8 @@ mixed-version run against the newest older tag.
 
 ## M0 — This design accepted
 
-- [ ] Hongwei reviews DESIGN and DECISIONS; MC001–MC006 accepted or amended; V062 and V067's Status lines change in
-      the same PR.
+- [x] Hongwei reviews DESIGN and DECISIONS; MC001–MC006 accepted (2026-12-12); V062 and V067's Status lines say so
+      (with the group chat's move here, the next docs PR).
 
 ## M1 — The test bed, and the field case red (MC006)
 
