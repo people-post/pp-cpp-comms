@@ -152,9 +152,10 @@ public:
   }
   /**
    * `who` is out of the session, the product says (a leave, the roster, a removal). Their stream goes: at once when
-   * liveness did not watch them yet, else with the leave the next step reports (`live_event::Left`).
+   * liveness did not watch them yet, else with the leave the next step reports (`live_event::Left`). `who` by value: a
+   * caller may name them by their own entry's id, which the removal frees.
    */
-  void Remove(const LiveParticipantId& who);
+  void Remove(LiveParticipantId who);
   /**
    * The public key `who` signs in-band signals with (live-products LP002; ML-DSA-65): from the product's link, or the
    * participant's own first signal. A second, different key for an admitted id is refused (trust on first use).
