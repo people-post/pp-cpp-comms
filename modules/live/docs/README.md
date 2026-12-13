@@ -233,7 +233,7 @@ through it (`TakeSeat`, `ConnectPair`) and closes each before it lets go of what
 holds the device's media claim (`StartEngineFor`, `HoldMediaClaim`), and the Pair → Relay hand-off asks the session
 whether the pair may go (`MayHandOffPair`). The session's outbox is the product's (calls: `CallMedia`'s). Its view,
 `LiveSessionView` (`feature/live/LiveSessionView.h`: each participant's `LiveParticipantView` — id, role, stream id,
-sender state, quiet — and this device's own stream), is built whole on the owner; calls' snapshot (`CallUiState`)
+sender state, `hearing` — and this device's own stream), is built whole on the owner; calls' snapshot (`CallUiState`)
 carries the shown call's, and the call screen reads people from it. `LivePathMobility` keeps a class per participant.
 Live's fields and parameters say session id (`session_id`), never call id; the wire keeps `call_id`. Its tests:
 `live_session_test` (the participants, the claim, the paths), the rest as above.
@@ -249,8 +249,13 @@ one replaces it, the same relay coalesces; nothing cancels a dial), and one rela
 path runs the connect sequence and its recovery acts. A relay take supersedes a pair still connecting, and a live
 pair's media closes when the seat commits. Each participant has one state (`LiveParticipantState`: admitted, heard,
 quiet, gone, left), and the liveness step (`hub/LiveLivenessStep`) runs on either path: on a pair, from the last frame
-its receive gate handed the engine, saying only who is quiet. Its tests: `live_session_path_test`,
-`live_session_test`, and the calls' traces.
+its receive gate handed the engine, saying only who is quiet. What this device hears of each is the view's `hearing`
+(`live/LiveHearing.h`: Heard, Reconnecting past the quiet window, CantHear once gone and still in the session; it
+replaced the view's `quiet`, kept and deprecated by its doc comment). A gone clock is heard again at the participant's
+next fresh frame, and a later silence is a gone of its own. Live reports the level; who stays in the session is the
+product's (calls: only the key's coordinator takes a gone participant out, [membership-convergence
+MC004](../../../docs/projects/membership-convergence/DECISIONS.md#mc004--i-cant-hear-x-is-this-devices-only-the-keys-coordinator-removes-x)).
+Its tests: `live_session_path_test`, `live_session_test`, and the calls' traces.
 
 A product outside this repository composes the engine through its host
 ([live-products](../../../docs/projects/live-products/) LP001): **`LiveHost`** (`hub/LiveHost.h`), one per device,

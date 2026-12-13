@@ -19,13 +19,13 @@ soft-required before a tag.
   | In | Out |
   |---|---|
   | `{"cmd":"contact","account":A,"peer":P,"multiaddr":M}` | `{"event":"contact","ok":…}` (a person this device knows, and the 1:1 chat a call to them starts from) |
-  | `{"cmd":"group","group_id":G,"members":[A,…]}` | `{"event":"group","ok":…}` (a group's chat; this device is a member) |
+  | `{"cmd":"group","group_id":G,"members":[A,…],"epoch":E}` | `{"event":"group","ok":…}` (a group's chat; this device is a member. `epoch`, optional: this device's copy of the list, newer the higher — a peer's copy with a higher one is newer, as the conversation's statement and changes say; nothing catches up in the lab) |
   | `{"cmd":"call","to":[A,…],"group_id":G}` | `{"event":"call","ok":…,"call_id":…}` (`group_id` optional: one person's call, or a group's) |
   | `{"cmd":"accept"}`, `{"cmd":"decline"}` | `{"event":"accept","ok":…,"call_id":…}` (the top ring) |
   | `{"cmd":"leave"}` | `{"event":"leave","ok":…,"call_id":…}` (the active call) |
   | `{"cmd":"watch"}` | `{"event":"watch","ok":true}` (count media afresh: frames in and out, the longest gap, per stream) |
   | `{"cmd":"network"}` | `{"event":"network","ok":true}` (the device's network moved: what a monitor tells the mesh and the calls) |
-  | `{"cmd":"state"}` | `{"event":"state",…}`: `phase`, `active_call_id`, `media_status`, `media_take`, `media_path`, `path_kind`, `recovery`, `ringing`, `participants` (`id`, `stream`, `quiet`), `calls` (each call seen: `state`, `end_reason`), `media` (`tx`, `rx`, `streams`, `watch`: `rx`, `tx`, `max_gap_ms`, `streams`) |
+  | `{"cmd":"state"}` | `{"event":"state",…}`: `phase`, `active_call_id`, `media_status`, `media_take`, `media_path`, `path_kind`, `recovery`, `ringing`, `participants` (`id`, `stream`, `quiet`, `hearing`: `heard`, `reconnecting` or `cant_hear`), `roster` (the active call's rows but this device's: `id`, `state`, `membership`: `member`, `guest` or `unverified` by this device's copy of the group's list), `calls` (each call seen: `state`, `end_reason`), `media` (`tx`, `rx`, `streams`, `watch`: `rx`, `tx`, `max_gap_ms`, `streams`) |
   | `{"cmd":"snapshot"}` | `{"event":"snapshot",…}` (the mesh: `links`; a serving node: `relay_sessions`, `relay_participants`) |
   | `{"cmd":"quit"}` | exits 0 |
 
@@ -73,10 +73,14 @@ older build (`C7@v1`, …).
 | C13 | C11's | c's signal sent twice: a and b take the first and refuse the second |
 | C14 | C11's; the link names a and b, not c | c, seated later, asks with a note: a and b hear it once, and c hears them ask; a and c admit each other and c's data reaches a; b refuses c, which is told by b, and b takes nothing from c |
 | C15 | Three live-mode devices on one LAN, no serving node; a's mesh serves (`--live --serve`) and the link names a's own relay | a seats on its own relay; b and c, whom the link does not name, seat on it through a and ask; a hears both ask and they each other; all admitted, a's and b's data reach the two others |
+| C16 | Four devices on one LAN; a serving node outside; d was added to the group and c missed the add (c's list, at an older epoch, lacks d); a calls the group | Each in the call on the relay, hearing the three others: nobody dropped on membership (membership-convergence MC002 5); c's row for d Joined, labelled `unverified` (MC002 7) |
+| C17 | C16's; d, whom c's list lacks, calls the group | c rings anyway, since the invite's copy of the list is newer than its own (MC002 3); then as C16 |
 
 Versions (`VERSIONS` in `lab.py`): C1 with either device older, C7 with the joiner older or the two others older, C9
-with the rejoiner or the one who stayed older, C10 with an answerer or the owner older. C11–C15 have no older runs: no
-released build has the live mode, and calls do not use the signal channel.
+with the rejoiner or the one who stayed older, C10 with an answerer or the owner older, C16 with the device that missed
+the add or the one it missed older. C11–C15 have no older runs: no released build has the live mode, and calls do not
+use the signal channel. C17 has none either: an older lab node holds no copy of a group's list (`epoch`), so its invites
+carry none and the device behind would not ring.
 
 ## What it found (2026-12-10, its first runs)
 

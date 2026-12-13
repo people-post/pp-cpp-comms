@@ -12,7 +12,8 @@
 //
 // One JSON object per line in and out (the lab's contract, CL004: commands and fields are added, never renamed):
 // In:  {"cmd":"contact","account":A,"peer":P,"multiaddr":M}   (a person this device knows: their device and address)
-//      {"cmd":"group","group_id":G,"members":[A,...]}         (a group's chat, with its members, this one included)
+//      {"cmd":"group","group_id":G,"members":[A,...],"epoch":E?} (a group's chat, with its members, this one included;
+//                                                              E: this device's copy of the list, newer the higher)
 //      {"cmd":"call","to":[A,...],"group_id":G?}               (place a call: one person, or a group's members)
 //      {"cmd":"accept"}  {"cmd":"decline"}                     (the top ring)
 //      {"cmd":"leave"}                                         (the active call)
@@ -26,6 +27,7 @@
 // answer per command, named by its "event", with "ok".
 
 #include "CommsLabLive.h"
+#include "calls/CallGuests.h"
 #include "calls/hub/CallStack.h"
 #include "calls/hub/CallUiBackend.h"
 #include "calls/hub/CallDevice.h"
@@ -41,6 +43,7 @@
 #include "common/runtime/AppRuntime.h"
 #include "conversation/testing/FakeLiveSessionConversation.h"
 #include "conversation/testing/InMemoryConversationStore.h"
+#include "conversation/types/GroupCopyState.h"
 #include "conversation/types/ThreadRecordTypes.h"
 #include "core/crypto/CryptoConstants.h"
 #include "core/people/ContactTypes.h"
@@ -52,6 +55,7 @@
 #include "core/types/NetworkChange.h"
 #include "core/types/ProtocolIds.h"
 #include "delivery/types/SystemControl.h"
+#include "live/LiveHearing.h"
 #include "live/LiveSessionPath.h"
 #include "live/types/MediaSessionsOwner.h"
 #include "media/MediaEngine.h"
@@ -508,6 +512,25 @@ private:
       const auto it = groups_.find(group_id);
       return it == groups_.end() ? std::nullopt : std::optional<std::set<std::string>>(it->second);
     };
+    // The group's copy (MC002 3): a list with an epoch has a copy state, and a peer's is newer when its epoch is higher
+    // (the lab's stand-in for the conversation's statement and changes). Nothing catches up here: a copy behind stays
+    // behind, so what a device does while behind lasts the whole call.
+    conversation->copy_state = [this](const std::string& group_id) -> std::optional<GroupCopyState> {
+      const auto it = group_epochs_.find(group_id);
+      return it == group_epochs_.end() ? std::nullopt : std::optional<GroupCopyState>(CopyAt(it->second));
+    };
+    conversation->compare = [this](const std::string& group_id, const GroupCopyState& theirs,
+                                   const std::string& /*peer*/) {
+      const auto it = group_epochs_.find(group_id);
+      if (it == group_epochs_.end()) {
+        return GroupCopyOrder::Unknown;
+      }
+      const GroupCopyState mine = CopyAt(it->second);
+      if (theirs == mine) {
+        return GroupCopyOrder::Same;
+      }
+      return theirs.statement_epoch > mine.statement_epoch ? GroupCopyOrder::Behind : GroupCopyOrder::Ahead;
+    };
     conversation->standing = [this](const std::string& group_id,
                                     const std::string& who) -> std::optional<SessionGroupStanding> {
       const auto it = groups_.find(group_id);
@@ -799,6 +822,13 @@ private:
     std::set<std::string> roster(members.begin(), members.end());
     roster.insert(account_);
     groups_[group_id] = roster;
+    if (const auto epoch = cmd.getIf<int64_t>("epoch"); epoch && *epoch > 0) {
+      group_epochs_[group_id] = static_cast<uint64_t>(*epoch);
+    } else if (const auto epoch_d = cmd.getIf<double>("epoch"); epoch_d && *epoch_d > 0) {
+      group_epochs_[group_id] = static_cast<uint64_t>(*epoch_d);
+    } else {
+      group_epochs_.erase(group_id);
+    }
     Thread thread;
     thread.id = "group:" + group_id;
     thread.kind = ThreadKind::Group;
@@ -938,10 +968,12 @@ private:
       Object p;
       p.set("id", person.id);
       p.set("stream", static_cast<int64_t>(person.stream_id));
-      p.set("quiet", person.quiet);
+      p.set("quiet", person.hearing != LiveHearing::Heard);
+      p.set("hearing", std::string(LiveHearingName(person.hearing)));
       people.push_back(pp::common::ObjectValue(std::move(p)));
     }
     o.set("participants", pp::common::ArrayValue(std::move(people)));
+    o.set("roster", pp::common::ArrayValue(Roster(state->active_call_id)));
     if (!state->active_call_id.empty()) {
       seen_calls_.insert(state->active_call_id); // a call this device joined without placing or answering it (a merge)
     }
@@ -964,6 +996,75 @@ private:
       o.set("media", media);
     }
     Emit(o);
+  }
+
+  /**
+   * The active call's rows but this device's own: each one's state and, in a group's call, what the screen labels them
+   * by this device's copy of the group's list (MC002 7: member, guest, unverified).
+   */
+  std::vector<Value> Roster(const std::string& call_id) {
+    std::vector<Value> out;
+    if (call_id.empty()) {
+      return out;
+    }
+    std::optional<std::string> group_id;
+    if (auto active = ui_->ActiveLocalCall(); active && active->has_value() && (*active)->call_id == call_id) {
+      group_id = (*active)->origin_group_id;
+    }
+    const bool group_call = group_id && !group_id->empty();
+    auto rows = ui_->ListParticipants(call_id);
+    if (!rows) {
+      return out;
+    }
+    for (const CallParticipant& row : *rows) {
+      if (row.identity == account_) {
+        continue;
+      }
+      const CallMembership membership = CallMembershipOf(
+          group_call, row.brought_by,
+          group_call ? ui_->GroupStanding(*group_id, row.identity) : std::optional<CallGroupStanding>{});
+      Object o;
+      o.set("id", row.identity);
+      o.set("state", ParticipantStateName(row.state));
+      o.set("membership", MembershipName(membership));
+      out.push_back(pp::common::ObjectValue(std::move(o)));
+    }
+    return out;
+  }
+
+  static const char* ParticipantStateName(CallParticipantState state) {
+    switch (state) {
+      case CallParticipantState::Invited:
+        return "Invited";
+      case CallParticipantState::Ringing:
+        return "Ringing";
+      case CallParticipantState::Joined:
+        return "Joined";
+      case CallParticipantState::Left:
+        return "Left";
+      case CallParticipantState::Declined:
+        return "Declined";
+      case CallParticipantState::Missed:
+        return "Missed";
+    }
+    return "Unknown";
+  }
+
+  static const char* MembershipName(CallMembership membership) {
+    switch (membership) {
+      case CallMembership::Member:
+        return "member";
+      case CallMembership::Guest:
+        return "guest";
+      case CallMembership::Unverified:
+        return "unverified";
+    }
+    return "unknown";
+  }
+
+  /** A copy of a group's list at `epoch` (the hash a fixed hex digit: two devices at one epoch hold the same). */
+  static GroupCopyState CopyAt(uint64_t epoch) {
+    return GroupCopyState{.statement_epoch = epoch, .changes_hash = std::string(64, "0123456789abcdef"[epoch % 16])};
   }
 
   /** Each call this node placed or saw ring: its state and, once ended, why. */
@@ -1043,6 +1144,8 @@ private:
   std::unique_ptr<LabLive> live_;
   /** Groups this device is in: their members (itself included). Read on the calls owner, written before a call. */
   std::map<std::string, std::set<std::string>> groups_;
+  /** The epoch of this device's copy of each group's list that has one (`group`'s `epoch`); read and written as groups_. */
+  std::map<std::string, uint64_t> group_epochs_;
   std::set<std::string> seen_calls_;
   MediaWatch watch_;
   uint64_t sent_ = 0;

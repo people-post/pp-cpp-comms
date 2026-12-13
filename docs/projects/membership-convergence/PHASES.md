@@ -52,7 +52,8 @@ silent split of symptoms 1–2 (she stays in every device's call, labelled until
       (today it is ignored: "sender not in the group"), and starts the catch-up.
 - [x] The bed's group lists (invariant 1) checked with each device's own group stack; refusal lines (invariant 5)
       checked by unit tests at each refusal site, since the bed does not run the receive path.
-- [ ] Mixed-version lab: an older device in the call keeps its own behaviour; nobody new is dropped.
+- [x] Mixed-version lab: an older device in the call keeps its own behaviour; nobody new is dropped (each phase's
+      gate ran the lab against the newest older tag; M5's C16 runs with the device behind, or the one it missed, on it).
 
 **Wire:** one optional invite field (released builds ignore it); catch-up request and reply as today. Fixes the root of
 symptoms 1–2: a device behind catches up at the next group copy, change or call.
@@ -72,5 +73,9 @@ symptoms 1–2: a device behind catches up at the next group copy, change or cal
 
 ## M5 — The lab scenario and docs as built
 
-- [ ] A lab scenario: one node misses an add, then a group call; every node hears every other.
-- [ ] CALLS.md and the module docs say the rules as built.
+- [x] A lab scenario: one node misses an add, then a group call; every node hears every other. As built: C16 (a
+      member calls) and C17 (the one it missed calls: the device behind rings on the newer copy), four devices on the
+      relay, the device behind labelling the one it missed Unverified; the lab node's `group` takes a copy `epoch`, and
+      its `state` says each row's `membership` and each participant's `hearing`.
+- [x] CALLS.md and the module docs say the rules as built (CALLS.md § Group calls, "Membership in a group's call", and
+      § Participant liveness; live's README and the live-sessions design: `hearing`).
