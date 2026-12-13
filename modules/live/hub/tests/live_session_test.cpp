@@ -157,6 +157,19 @@ TEST(LiveSessionTest, TheParticipantsClocksRunOnTheProductsWindows) {
   EXPECT_EQ(people.Find("a")->State(), LiveParticipantState::Quiet);
 }
 
+// MC004 4: the view says what this device hears of each participant; someone admitted and not heard yet reads heard.
+TEST(LiveSessionTest, TheViewSaysWhatThisDeviceHearsOfEachParticipant) {
+  FakeSessionEngine engine;
+  const FakeLivePolicy policy = Policy();
+  LiveSession session("session:1", engine, policy);
+  (void)session.Admit("account:bob");
+  const LiveSessionView view = session.View();
+  ASSERT_EQ(view.participants.size(), 1u);
+  EXPECT_EQ(view.participants[0].hearing, LiveHearing::Heard);
+  EXPECT_FALSE(view.participants[0].quiet);
+  EXPECT_STREQ(LiveHearingName(LiveHearing::CantHear), "cant_hear");
+}
+
 // LS007: the product says who is in the session; each participant's stream id is computed once from its id.
 TEST(LiveSessionTest, TheProductAdmitsAndRemovesItsParticipants) {
   FakeSessionEngine engine;

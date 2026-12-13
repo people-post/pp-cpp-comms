@@ -7,6 +7,7 @@
 #include <tuple>
 #include <utility>
 #include <vector>
+#include "live/LiveHearing.h"
 #include "live/types/Names.h"
 
 namespace pp::live {
@@ -107,6 +108,10 @@ struct LiveParticipantClock {
   /** Their tile reads "Reconnecting…" (quiet, or gone). */
   bool Quiet() const { return state == LiveParticipantState::Quiet || state == LiveParticipantState::Gone; }
   bool Gone() const { return state == LiveParticipantState::Gone; }
+  /** For their tile: can't hear once gone (kept in the call), reconnecting while quiet, else heard (MC004 4). */
+  LiveHearing Hearing() const {
+    return Gone() ? LiveHearing::CantHear : Quiet() ? LiveHearing::Reconnecting : LiveHearing::Heard;
+  }
   void Reset() { *this = {}; }
 };
 

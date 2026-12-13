@@ -77,6 +77,7 @@ TEST(ParticipantLivenessTest, AParticipantsStateFollowsWhatIsHeard) {
   call.carol_ms = 1'000;
   (void)call.At(1'000);
   EXPECT_EQ(call.clocks["account:bob"].state, State::Admitted) << "not heard yet";
+  EXPECT_EQ(call.clocks["account:bob"].Hearing(), LiveHearing::Heard) << "not heard yet is not reconnecting";
   EXPECT_EQ(call.clocks["account:carol"].state, State::Heard);
   call.bob_ms = 2'000;
   call.carol_ms = 2'000;
@@ -85,6 +86,7 @@ TEST(ParticipantLivenessTest, AParticipantsStateFollowsWhatIsHeard) {
   (void)call.Run(3'000, 12'000); // Bob silent past the quiet window, Carol heard all along
   EXPECT_EQ(call.clocks["account:bob"].state, State::Quiet);
   EXPECT_TRUE(call.clocks["account:bob"].Quiet());
+  EXPECT_EQ(call.clocks["account:bob"].Hearing(), LiveHearing::Reconnecting);
   call.bob_ms = 13'000;
   call.carol_ms = 13'000;
   (void)call.At(13'000);
@@ -93,6 +95,7 @@ TEST(ParticipantLivenessTest, AParticipantsStateFollowsWhatIsHeard) {
   EXPECT_EQ(gone.gone, Strings{"account:bob"});
   EXPECT_EQ(call.clocks["account:bob"].state, State::Gone);
   EXPECT_TRUE(call.clocks["account:bob"].Quiet()) << "gone ones read quiet too";
+  EXPECT_EQ(call.clocks["account:bob"].Hearing(), LiveHearing::CantHear) << "MC004 4: kept, can't hear";
   call.BobLeft();
   EXPECT_EQ(call.clocks["account:bob"].state, State::Admitted) << "the clock starts over";
 }

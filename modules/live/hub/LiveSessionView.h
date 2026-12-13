@@ -1,6 +1,7 @@
 #pragma once
 
 #include "live/types/MediaRelayStream.h"
+#include "live/LiveHearing.h"
 #include "live/LiveIds.h"
 #include "live/LiveRole.h"
 
@@ -32,8 +33,13 @@ struct LiveParticipantView {
   /** The stream they publish on (computed once; the UI never hashes it). */
   uint32_t stream_id = 0;
   LiveSenderState sender;
-  /** V067: nothing has come from them for the quiet window (their tile reads "Reconnecting…"). */
+  /** Deprecated: `hearing != LiveHearing::Heard` (V067: nothing has come from them for the quiet window). */
   bool quiet = false;
+  /**
+   * What this device hears of them (MC004 4): heard, reconnecting (nothing for the quiet window), or can't hear
+   * (nothing for the gone window; calls keeps them in a group call unless this device is the key's coordinator).
+   */
+  LiveHearing hearing = LiveHearing::Heard;
 
   bool operator==(const LiveParticipantView&) const = default;
 };

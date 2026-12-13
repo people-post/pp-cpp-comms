@@ -175,7 +175,8 @@ LiveSessionView LiveSession::View() const {
   view.local_stream_id = local_stream_id_;
   for (const LiveParticipant* participant : participants_.InSession()) {
     view.participants.push_back({participant->Id(), participant->Role(), participant->StreamId(),
-                                 participant->SenderState(), participant->Clock().Quiet()});
+                                 participant->SenderState(), participant->Clock().Quiet(),
+                                 participant->Clock().Hearing()});
   }
   return view;
 }
