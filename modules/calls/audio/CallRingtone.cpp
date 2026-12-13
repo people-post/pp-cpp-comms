@@ -279,9 +279,9 @@ bool CallRingtone::StopAndJoin(std::chrono::milliseconds budget) {
 void CallRingtone::RunLoop(std::shared_ptr<std::atomic<bool>> previous_done, std::shared_ptr<std::atomic<bool>> stop,
                            std::shared_ptr<std::atomic<bool>> release_on_stop,
                            std::shared_ptr<std::atomic<bool>> done) {
-  // Cross-generation ordering rules for OutgoingRingback (a fast cancel-then-redial can launch
-  // this worker before the PREVIOUS one has finished tearing down; the audio session must never
-  // see two generations' activate / release calls interleave):
+  // Cross-generation ordering rules for both tones (a fast cancel-then-redial, or a ring switched
+  // off and on, can launch this worker before the PREVIOUS one has finished tearing down; the
+  // audio session must never see two generations' activate / release calls interleave):
   //  1. Before activating, wait (bounded, 2000 ms) for `previous_done` — set by the prior worker
   //     as its very last step, after its own Deactivate() — so we never activate before an old
   //     worker's late release kills our session.
@@ -311,10 +311,8 @@ void CallRingtone::RunLoop(std::shared_ptr<std::atomic<bool>> previous_done, std
       std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
   };
-  const auto signal_done = [this, &done, &wait_for_previous]() {
-    if (tone_ == Tone::OutgoingRingback) {
-      wait_for_previous(/*honor_stop=*/false);
-    }
+  const auto signal_done = [&done, &wait_for_previous]() {
+    wait_for_previous(/*honor_stop=*/false);
     if (done) {
       done->store(true, std::memory_order_release);
     }
@@ -336,24 +334,28 @@ void CallRingtone::RunLoop(std::shared_ptr<std::atomic<bool>> previous_done, std
     return;
   }
   AudioDeviceLease& speaker = **lease;
-  // Only this worker activates / releases the session for OutgoingRingback (never the UI thread),
-  // so a fast cancel can never activate after the controller already decided to release it. Skip
-  // the activate if a stop landed while the speaker was still opening — nobody would release it.
+  // Only this worker activates / releases the session (never the UI thread), so a fast cancel can
+  // never activate after the controller already decided to release it. Skip the activate if a stop
+  // landed while the speaker was still opening — nobody would release it.
   bool activated = false;
-  if (tone_ == Tone::OutgoingRingback) {
-    if (previous_done) {
-      wait_for_previous(/*honor_stop=*/true);
-      if (!previous_done->load(std::memory_order_acquire) && !stop->load()) {
-        PlatformLog("CallRingtone: previous ringback generation did not signal done within 2000ms — activating anyway");
-      }
+  if (previous_done) {
+    wait_for_previous(/*honor_stop=*/true);
+    if (!previous_done->load(std::memory_order_acquire) && !stop->load()) {
+      PlatformLog("CallRingtone: previous tone generation did not signal done within 2000ms — activating anyway");
     }
-    if (!stop->load()) {
-      // After the open: SDL rewrites the AVAudioSession when it opens a device (routes phones
-      // to the earpiece).
+  }
+  if (!stop->load()) {
+    // After the open: an SDL that manages the iOS session itself rewrites it when it opens a device
+    // (one without PP_SDL_AUDIO_SESSION_MANAGED_BY_APP, SdlAudioBootstrap.h).
+    if (tone_ == Tone::OutgoingRingback) {
+      // Like an in-call session: the earpiece, or the speaker choice.
       AudioSession::BeginToneHold();
       AudioSession::ActivateForVoip();
-      activated = true;
+    } else {
+      // Out loud; while a call has the session, its session plays the ring.
+      AudioSession::ActivateForRing();
     }
+    activated = true;
   }
   PlatformLog("CallRingtone: playing loop freq=%d ch=%d bytes=%zu", wav_freq_, wav_channels_, wav_pcm_.size());
 
@@ -368,7 +370,10 @@ void CallRingtone::RunLoop(std::shared_ptr<std::atomic<bool>> previous_done, std
   speaker.Clear();
   // Releasing the lease queues the close on the arbiter's device thread — never blocks here.
   lease->reset();
-  if (activated) {
+  if (activated && tone_ == Tone::IncomingRing) {
+    // Never releases a session a call took meanwhile (an accept), nor one a voice clip still has.
+    AudioSession::ReleaseRing();
+  } else if (activated) {
     if (release_on_stop && release_on_stop->load(std::memory_order_relaxed)) {
       AudioSession::Deactivate();
     }
