@@ -2,7 +2,7 @@
 
 #include "conversation/types/GroupSendErrors.h"
 #include "conversation/GroupChange.h"
-#include "conversation/GroupCopyState.h"
+#include "conversation/types/GroupCopyState.h"
 #include "conversation/GroupMembershipApply.h"
 #include "conversation/GroupRosterRules.h"
 #include "conversation/GroupRosterStatement.h"
@@ -227,6 +227,18 @@ GroupCopyState CopyState(IGroupRosterStore& roster, const std::string& group_id)
  * not a reason to ask (it asks when our copy reaches it).
  */
 bool NeedsCatchUp(const GroupCopyState& ours, const GroupCopyState& theirs);
+
+/** MC002: CopyState when this device holds a roster for `group_id`; none when it holds none. */
+std::optional<GroupCopyState> HeldCopyState(IGroupRosterStore& roster, const std::string& group_id);
+
+/** How a peer's copy (`theirs`) stands against ours: Behind when we need a catch-up (NeedsCatchUp), Ahead the other way. */
+GroupCopyOrder CompareCopies(const GroupCopyState& ours, const GroupCopyState& theirs);
+
+/**
+ * MC002 3: a fresh request (no `after`: not a reply's next page) carries its asker's copy state, as a group copy does;
+ * an asker that holds what we lack is asked back (a call's invitee ahead of its caller asks for exactly that).
+ */
+bool AskerHoldsWhatWeLack(const group_roster_sync_codec::RosterRequest& request, const GroupCopyState& ours);
 
 /**
  * Ask at most once per group per kCatchUpGapMs (on util::MonotonicNowMs), however many copies a burst brings.

@@ -2183,8 +2183,15 @@ Roe<void> GroupMembershipWorkflow::AnswerRosterRequest(const group_roster_sync_c
   log().info << "Roster answer group=" << request.group_id << " to=" << asker
              << " statement=" << (reply.statement ? reply.statement->roster_epoch : 0) << " removed=" << reply.removed
              << " changes=" << reply.changes.size() << (reply.more ? "+" : "");
-  return SendRosterControl(asker, GroupMembershipControlType::GroupRosterReply,
-                           group_roster_sync_codec::EncodeReply(reply), "Group members", *local);
+  auto sent = SendRosterControl(asker, GroupMembershipControlType::GroupRosterReply,
+                                group_roster_sync_codec::EncodeReply(reply), "Group members", *local);
+  // MC002 3: an asker that holds what we lack is asked back.
+  if (group_roster_sync::AskerHoldsWhatWeLack(request, group_roster_sync::CopyState(roster_, request.group_id))) {
+    log().info << "Roster request from " << asker << " holds a newer roster (statement " << request.statement_epoch
+               << ") group=" << request.group_id;
+    (void)StartCatchUp(request.group_id, asker);
+  }
+  return sent;
 }
 
 void GroupMembershipWorkflow::ScheduleFold(const std::string& group_id) {
@@ -2252,6 +2259,11 @@ Roe<void> GroupMembershipWorkflow::StartCatchUp(const std::string& group_id, con
     return local.error();
   }
   if (ask.empty() || ask == *local) {
+    return {};
+  }
+  // A fresh ask, whatever started it (a group copy, a change, an invite, a request): at most one per group per gap. A
+  // reply's next page (`after`) is part of the same ask.
+  if (after.empty() && !catch_up_limiter_.Allow(group_id, util::MonotonicNowMs())) {
     return {};
   }
   auto request = group_roster_sync::BeginCatchUp(roster_, group_id, util::NowUnixMs(), after);

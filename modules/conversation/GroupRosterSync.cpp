@@ -876,6 +876,26 @@ bool NeedsCatchUp(const GroupCopyState& ours, const GroupCopyState& theirs) {
   return !theirs.changes_hash.empty() && theirs.changes_hash != ours.changes_hash;
 }
 
+std::optional<GroupCopyState> HeldCopyState(IGroupRosterStore& roster, const std::string& group_id) {
+  auto metadata = roster.LoadMetadata(group_id);
+  if (!metadata || !*metadata) {
+    return std::nullopt;
+  }
+  return CopyState(roster, group_id);
+}
+
+GroupCopyOrder CompareCopies(const GroupCopyState& ours, const GroupCopyState& theirs) {
+  if (NeedsCatchUp(ours, theirs)) {
+    return GroupCopyOrder::Behind;
+  }
+  return NeedsCatchUp(theirs, ours) ? GroupCopyOrder::Ahead : GroupCopyOrder::Same;
+}
+
+bool AskerHoldsWhatWeLack(const group_roster_sync_codec::RosterRequest& request, const GroupCopyState& ours) {
+  return request.after.empty() && NeedsCatchUp(ours, GroupCopyState{.statement_epoch = request.statement_epoch,
+                                                                    .changes_hash = request.changes_hash});
+}
+
 bool CatchUpLimiter::Allow(const std::string& group_id, const int64_t now_ms) {
   std::lock_guard lock(mutex_);
   auto [slot, fresh] = last_.emplace(group_id, now_ms);

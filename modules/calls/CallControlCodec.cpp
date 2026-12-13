@@ -157,6 +157,14 @@ Roe<std::string> CallControlCodec::EncodeInvite(const CallInviteDetail& detail) 
     json.set("guest", true);
     json.set("brought_by", detail.brought_by);
   }
+  if (detail.group_copy) {
+    Object copy;
+    copy.setJsonUInt("statement_epoch", detail.group_copy->statement_epoch);
+    if (!detail.group_copy->changes_hash.empty()) {
+      copy.set("changes_hash", detail.group_copy->changes_hash);
+    }
+    json.set("group_copy", ObjectValue(std::move(copy)));
+  }
   if (detail.sfu_hint) {
     json.set("sfu_hint", *detail.sfu_hint);
   }
@@ -210,6 +218,10 @@ Roe<CallInviteDetail> CallControlCodec::DecodeInvite(const std::string& detail_j
   detail.origin_group_id = json->getString("origin_group_id");
   detail.brought_by = ReadBroughtBy(*json);
   detail.guest = !detail.brought_by.empty();
+  if (auto copy = json->getObject("group_copy")) {
+    detail.group_copy = GroupCopyState{.statement_epoch = copy->getNonNegInt("statement_epoch").value_or(0),
+                                       .changes_hash = copy->getString("changes_hash").value_or("")};
+  }
   detail.sfu_hint = json->getString("sfu_hint");
   if (auto planned = json->getString("planned_hop"); planned && !planned->empty()) {
     detail.planned_hop = CallPlannedHop{*planned, json->getString("planned_hop_ma").value_or("")};

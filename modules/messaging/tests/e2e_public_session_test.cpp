@@ -844,8 +844,8 @@ TEST_F(GroupCopyPrivacyTest, WhatTheRelayStoresNamesNoGroupAndTheCopyArrivesInIt
   EXPECT_EQ(outcome.thread_id, (*bob_->store->FindGroupThread(group_))->id);
 }
 
-// A copy says which roster its sender holds; one newer than ours asks the sender for what we lack — once per group in a
-// burst.
+// A copy says which roster its sender holds; one newer than ours asks the sender for what we lack (each such copy says
+// so; the request itself goes once per group per catch-up gap, GroupMembershipWorkflow::StartCatchUp).
 TEST_F(GroupCopyPrivacyTest, ACopyFromASenderAheadOfUsAsksItToCatchUsUp) {
   alice_->copy_state = group_roster_sync::CopyState(*alice_->roster, group_);
   RelayReceiveOutcome outcome = bob_->pipeline->ProcessEnvelope(
@@ -864,7 +864,7 @@ TEST_F(GroupCopyPrivacyTest, ACopyFromASenderAheadOfUsAsksItToCatchUsUp) {
   outcome = bob_->pipeline->ProcessEnvelope(alice_->GroupChat(group_, everyone_, "and again").at(bob_->account),
                                             bob_->account);
   ASSERT_TRUE(outcome.persisted);
-  EXPECT_FALSE(outcome.catch_up_group_id) << "a burst asks once";
+  EXPECT_EQ(outcome.catch_up_group_id, std::optional<std::string>(group_)) << "still behind: limited where it is sent";
 }
 
 TEST_F(GroupCopyPrivacyTest, ACopyIsFiledInTheGroupItsCiphertextNames) {

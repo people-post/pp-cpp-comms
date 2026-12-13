@@ -43,27 +43,35 @@ Roe<std::optional<std::string>> ResolveSessionThread(IThreadCatalog& threads, co
                                                      const std::string& peer,
                                                      const std::optional<std::string>& group_id);
 
+/** MC002 3: send `peer` a catch-up request for `group_id` (the membership workflow's StartCatchUp). */
+using GroupCatchUpFn = std::function<void(const std::string& group_id, const std::string& peer)>;
+
 /**
  * The conversation a live session belongs to, over this device's thread catalog, people's contacts and the roster
  * store (`rosters`: where it is now, none once the profile closed — read at each question, so the sessions may outlive
- * the membership workflow). Any thread, as the stores are.
+ * the membership workflow), and `catch_up` for a group copy that differs from a caller's (unset: compared, not asked).
+ * Any thread, as the stores are.
  */
 class LiveSessionConversation final : public ILiveSessionConversation {
 public:
   /** `threads` and `contacts` outlive this. */
   LiveSessionConversation(IThreadCatalog& threads, const IContactBook& contacts,
-                          std::function<IGroupRosterStore*()> rosters);
+                          std::function<IGroupRosterStore*()> rosters, GroupCatchUpFn catch_up = {});
 
   Roe<std::optional<std::string>> ThreadFor(const std::string& peer,
                                             const std::optional<std::string>& group_id) override;
   std::optional<std::set<std::string>> GroupMembers(const std::string& group_id) const override;
   std::optional<SessionGroupStanding> StandingIn(const std::string& group_id,
                                                  const std::string& account) const override;
+  std::optional<GroupCopyState> CopyStateOf(const std::string& group_id) const override;
+  GroupCopyOrder NoteCopyState(const std::string& group_id, const GroupCopyState& theirs,
+                               const std::string& peer) override;
 
 private:
   IThreadCatalog& threads_;
   const IContactBook& contacts_;
   std::function<IGroupRosterStore*()> rosters_;
+  GroupCatchUpFn catch_up_;
 };
 
 } // namespace pp::conversation

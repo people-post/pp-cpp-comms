@@ -83,6 +83,14 @@ public:
      * roster for it (a guest's). Unset: guests are not checked (tools).
      */
     CallGroupStandingFn group_standing;
+    /** MC002 1: this device's copy of a group, which a group call's invite to a member carries. Unset or none: none. */
+    std::function<std::optional<GroupCopyState>(const std::string& group_id)> group_copy_state;
+    /**
+     * MC002 3: a caller's copy of a group against this device's; behind or ahead, the conversation asks the caller for
+     * a catch-up. Unset: Unknown.
+     */
+    std::function<GroupCopyOrder(const std::string& group_id, const GroupCopyState& theirs, const std::string& peer)>
+        note_group_copy;
     /** The people of a call we answered or are in get our relay grant (CallDeliveryPorts). Unset: none. */
     std::function<void(std::vector<std::string> accounts)> grant_call_peers;
 

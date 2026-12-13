@@ -9,7 +9,7 @@
 #include "conversation/types/IThreadStore.h"
 #include "conversation/types/ThreadTypes.h"
 #include "conversation/GroupChange.h"
-#include "conversation/GroupCopyState.h"
+#include "conversation/types/GroupCopyState.h"
 #include "conversation/GroupMembershipCodec.h"
 #include "conversation/GroupRosterStatement.h"
 #include "conversation/GroupRosterSync.h"
@@ -73,7 +73,7 @@ struct MembershipOutcome {
   std::optional<std::string> fold_group_id;
   /**
    * A group copy's sender holds a newer roster than ours (a newer statement, or other changes) — ask it
-   * (`catch_up_ask`) for what we lack. At most once per group per CatchUpLimiter::kCatchUpGapMs.
+   * (`catch_up_ask`) for what we lack (StartCatchUp sends it at most once per group per catch-up gap).
    */
   std::optional<std::string> catch_up_group_id;
   std::string catch_up_ask;
@@ -123,7 +123,7 @@ public:
    * its actions.
    */
   Roe<void> Apply(ThreadMessage& message, const std::string& actor_identity, MembershipOutcome* outcome) const;
-  /** A copy whose sender holds a newer roster than ours asks for a catch-up (rate-limited). */
+  /** A copy whose sender holds a newer roster than ours asks for a catch-up. */
   void NoteCopyState(const std::string& group_id, const GroupCopyState& theirs, const std::string& sender,
                      MembershipOutcome& outcome);
 
@@ -160,7 +160,7 @@ private:
   void NoteChangeBase(const GroupChange& change, const std::string& sender, MembershipOutcome* outcome) const;
   /** MC001 6: every refusal of a membership event (a change, a statement, a setting) has a line with its reason. */
   void LogRefused(const char* what, const char* why, const std::string& group_id, const std::string& from) const;
-  /** Ask `sender` for what this device lacks of `group_id`, at most once per CatchUpLimiter::kCatchUpGapMs. */
+  /** Ask `sender` for what this device lacks of `group_id` (the outcome's catch-up, with a line). */
   void CatchUpFrom(const std::string& group_id, const std::string& sender, const char* what, uint64_t their_epoch,
                    uint64_t our_epoch, MembershipOutcome& outcome) const;
   /** We were removed from the group — read-only here, no send target. */
@@ -220,8 +220,6 @@ private:
   const LocalKeys& local_keys_;
   GroupInviteGate* invite_gate_ = nullptr;
   std::function<void(const GroupMembershipCodec::MemberJoinedEntry&)> on_roster_member_;
-  /** Locked inside: a const ingest step may ask (MC001 2). */
-  mutable group_roster_sync::CatchUpLimiter catch_up_limiter_;
 };
 
 } // namespace pp::conversation

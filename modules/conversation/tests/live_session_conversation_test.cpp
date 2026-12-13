@@ -133,6 +133,31 @@ TEST_F(LiveSessionGroupsTest, ThePortReadsTheRostersWhereTheyAreNow) {
   EXPECT_FALSE(*group) << "no thread for the group here";
 }
 
+// MC002 1/3: the copy an invite carries is the one held here; a caller's that differs (behind or ahead) asks the
+// caller for a catch-up, one that is the same, or a group not held here, asks nothing.
+TEST_F(LiveSessionGroupsTest, ACallersCopyThatDiffersAsksForACatchUp) {
+  NoContacts contacts;
+  std::vector<std::pair<std::string, std::string>> asked;
+  LiveSessionConversation conversation(
+      threads_, contacts, [this]() { return &rosters_; },
+      [&asked](const std::string& group_id, const std::string& peer) { asked.emplace_back(group_id, peer); });
+  EXPECT_FALSE(conversation.CopyStateOf("group:other")) << "no roster here";
+  const std::optional<GroupCopyState> ours = conversation.CopyStateOf("group:1");
+  ASSERT_TRUE(ours);
+
+  EXPECT_EQ(conversation.NoteCopyState("group:1", *ours, "account:bob"), GroupCopyOrder::Same);
+  EXPECT_EQ(conversation.NoteCopyState("group:other", *ours, "account:bob"), GroupCopyOrder::Unknown);
+  EXPECT_TRUE(asked.empty());
+
+  GroupCopyState newer = *ours;
+  newer.statement_epoch += 1;
+  EXPECT_EQ(conversation.NoteCopyState("group:1", newer, "account:bob"), GroupCopyOrder::Behind);
+  const GroupCopyState none; // a caller that holds no statement and no changes
+  EXPECT_EQ(conversation.NoteCopyState("group:1", none, "account:alice"), GroupCopyOrder::Ahead);
+  EXPECT_EQ(asked, (std::vector<std::pair<std::string, std::string>>{{"group:1", "account:bob"},
+                                                                     {"group:1", "account:alice"}}));
+}
+
 /** People's contact book, in memory: what the resolution reads (a contact's id and name). */
 class FakeContactBook : public IContactBook {
 public:

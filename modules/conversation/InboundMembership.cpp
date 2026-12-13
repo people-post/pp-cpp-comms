@@ -294,9 +294,6 @@ void InboundMembership::NoteChangeBase(const GroupChange& change, const std::str
 void InboundMembership::CatchUpFrom(const std::string& group_id, const std::string& sender, const char* what,
                                     const uint64_t their_epoch, const uint64_t our_epoch,
                                     MembershipOutcome& outcome) const {
-  if (!catch_up_limiter_.Allow(group_id, util::MonotonicNowMs())) {
-    return;
-  }
   log().info << what << " from " << sender << " holds a newer roster (statement " << their_epoch << ", ours "
              << our_epoch << ") group_id=" << group_id;
   outcome.catch_up_group_id = group_id;

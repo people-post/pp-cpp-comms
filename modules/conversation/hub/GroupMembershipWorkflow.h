@@ -217,7 +217,8 @@ public:
   void FoldHeldChanges();
   /**
    * A member's copy says its roster is newer than ours: ask it (the control lane, the member check's request) for the
-   * statement and the changes we lack, from `after` on when a reply had more.
+   * statement and the changes we lack, from `after` on when a reply had more. A fresh ask (no `after`) goes at most
+   * once per group per CatchUpLimiter::kCatchUpGapMs, whatever started it.
    */
   Roe<void> StartCatchUp(const std::string& group_id, const std::string& ask, const std::string& after = {});
   /** The changes that count now (a member check reply's, a card that arrived): their lines in the group's chat. */
@@ -373,6 +374,7 @@ private:
   mutable std::mutex unreachable_mutex_;
   std::set<std::pair<std::string, std::string>> unreachable_;
 
+  group_roster_sync::CatchUpLimiter catch_up_limiter_;
   std::mutex fold_mutex_;
   /** Groups with a fold scheduled (ScheduleFold). */
   std::set<std::string> folds_pending_;

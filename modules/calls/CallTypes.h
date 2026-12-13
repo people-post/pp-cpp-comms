@@ -1,5 +1,6 @@
 #pragma once
 
+#include "conversation/types/GroupCopyState.h"
 #include "live/LiveMobility.h"
 #include "pricing/types/PricingTypes.h"
 #include "mesh/types/AddressDisclosure.h"
@@ -247,6 +248,11 @@ struct CallInviteDetail {
    */
   bool guest = false;
   std::string brought_by;
+  /**
+   * MC002 1: the caller's copy of the group (a group call's invite to a member; a guest's gets none), which the
+   * receiver compares with its own. Additive: released builds ignore it.
+   */
+  std::optional<GroupCopyState> group_copy;
   std::optional<std::string> sfu_hint;
   /** V050: planned hop (when one is planned). Distinct from `sfu_hint` = the hop in use. */
   std::optional<CallPlannedHop> planned_hop;

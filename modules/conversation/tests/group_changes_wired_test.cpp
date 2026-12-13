@@ -400,6 +400,28 @@ TEST_F(GroupChangesWiredTest, ABurstOfCopiesAsksOnce) {
   EXPECT_TRUE(limiter.Allow(kGroupId, 1'000 + grs::CatchUpLimiter::kCatchUpGapMs));
 }
 
+// MC002 3: copies compare both ways; a fresh request from an asker that holds what we lack is asked back (a reply's next
+// page is not).
+TEST_F(GroupChangesWiredTest, CopiesCompareAndAnAskerAheadIsAskedBack) {
+  Seed(*roster_, Statement());
+  const GroupCopyState held = grs::CopyState(*roster_, kGroupId);
+  const GroupCopyState newer{.statement_epoch = held.statement_epoch + 1, .changes_hash = held.changes_hash};
+  EXPECT_EQ(grs::CompareCopies(held, held), GroupCopyOrder::Same);
+  EXPECT_EQ(grs::CompareCopies(held, newer), GroupCopyOrder::Behind);
+  EXPECT_EQ(grs::CompareCopies(newer, held), GroupCopyOrder::Ahead);
+  EXPECT_EQ(grs::HeldCopyState(*roster_, kGroupId), std::optional(held));
+  EXPECT_FALSE(grs::HeldCopyState(*roster_, "group:other")) << "no roster held";
+
+  group_roster_sync_codec::RosterRequest request{.group_id = kGroupId,
+                                                 .request_id = "r1",
+                                                 .statement_epoch = newer.statement_epoch,
+                                                 .changes_hash = newer.changes_hash};
+  EXPECT_TRUE(grs::AskerHoldsWhatWeLack(request, held));
+  EXPECT_FALSE(grs::AskerHoldsWhatWeLack(request, newer)) << "it holds what we hold";
+  request.after = "change-id";
+  EXPECT_FALSE(grs::AskerHoldsWhatWeLack(request, held)) << "a reply's next page is the same ask";
+}
+
 TEST_F(GroupChangesWiredTest, TheMemberCheckReplyCarriesTheChangesTheAskerLacks) {
   Seed(*roster_, Statement()); // the replier: Carol's device
   InMemoryConversationStore asker_threads;

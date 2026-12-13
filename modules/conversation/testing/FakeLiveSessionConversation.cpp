@@ -23,4 +23,22 @@ std::optional<SessionGroupStanding> FakeLiveSessionConversation::StandingIn(cons
   return standing ? standing(group_id, account) : std::nullopt;
 }
 
+std::optional<GroupCopyState> FakeLiveSessionConversation::CopyStateOf(const std::string& group_id) const {
+  return copy_state ? copy_state(group_id) : std::nullopt;
+}
+
+GroupCopyOrder FakeLiveSessionConversation::NoteCopyState(const std::string& group_id, const GroupCopyState& theirs,
+                                                          const std::string& peer) {
+  {
+    std::lock_guard lock(mutex_);
+    noted_.push_back({group_id, theirs, peer});
+  }
+  return compare ? compare(group_id, theirs) : GroupCopyOrder::Unknown;
+}
+
+std::vector<FakeLiveSessionConversation::NotedCopy> FakeLiveSessionConversation::Noted() const {
+  std::lock_guard lock(mutex_);
+  return noted_;
+}
+
 } // namespace pp::conversation

@@ -175,6 +175,26 @@ TEST(CallGuestsTest, InviteAndRosterCarryWhoBroughtAGuest) {
       << "brought_by without guest: true";
 }
 
+// MC002 1: a member's invite carries the caller's copy of the group (`group_copy`), optional both ways: an invite
+// without it carries none, and one from a released build (no field) reads as none.
+TEST(CallGuestsTest, AnInviteCarriesTheCallersCopyOfTheGroup) {
+  CallInviteDetail invite;
+  invite.call_id = "call:1";
+  invite.origin_group_id = "group:1";
+  invite.group_copy = GroupCopyState{.statement_epoch = 7, .changes_hash = std::string(64, 'a')};
+  const CallInviteDetail back = CallControlCodec::DecodeInvite(CallControlCodec::EncodeInvite(invite).value()).value();
+  EXPECT_EQ(back.group_copy, invite.group_copy);
+
+  invite.group_copy = GroupCopyState{.statement_epoch = 0, .changes_hash = {}}; // a caller that holds no statement
+  EXPECT_EQ(CallControlCodec::DecodeInvite(CallControlCodec::EncodeInvite(invite).value()).value().group_copy,
+            invite.group_copy);
+
+  invite.group_copy.reset();
+  const std::string json = CallControlCodec::EncodeInvite(invite).value();
+  EXPECT_EQ(json.find("group_copy"), std::string::npos);
+  EXPECT_FALSE(CallControlCodec::DecodeInvite(json).value().group_copy);
+}
+
 // V062 3: `call_remove {call_id, identity}`, both required; it rides the control lane from someone in the call.
 TEST(CallGuestsTest, CallRemoveRoundTrip) {
   const std::string json = CallControlCodec::EncodeRemove({"call:1", "account:erin"}).value();
