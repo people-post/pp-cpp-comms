@@ -357,7 +357,7 @@ void LiveSession::ArmDataWake() {
 
 // --- Signals inside the session (live-products LP002) ------------------------------------------------------------------
 
-void LiveSession::Remove(const LiveParticipantId& who) {
+void LiveSession::Remove(LiveParticipantId who) { // by value: see the header
   // MC005 2: one not watched yet has no leave to report, so its stream goes here (a watched one's goes with its leave).
   if (participants_.Remove(who) && relay_path_) {
     (void)relay_path_->DropParticipant(who);
