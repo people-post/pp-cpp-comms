@@ -31,8 +31,8 @@ struct KnownRed {
 };
 
 const std::vector<KnownRed> kKnownReds = {
+    {"SeededControlDrops", "M2 (MC003 6: a roster that lacks someone gets ours back)", true},
     {"AStaleCopyDropsAMemberOnThoseDevices", "M2 (MC002 5: labelled, never dropped)"},
-    {"SeededControlDrops", "M2 (MC003 5: her own frames are her join)", true},
 };
 
 const KnownRed* KnownRedOf(const std::string& scenario) {

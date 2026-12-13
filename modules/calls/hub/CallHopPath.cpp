@@ -434,6 +434,20 @@ void CallHopPath::OnLiveEvent(const live_event::Left& left) {
   }
 }
 
+void CallHopPath::OnLiveEvent(const live_event::Heard& heard) {
+  auto rows = sessions_.ListParticipants(call_id_);
+  if (!rows) {
+    return; // heard again at the next change of who is in
+  }
+  for (const CallParticipant& row : *rows) {
+    if (row.state != CallParticipantState::Joined && row.state != CallParticipantState::Left &&
+        session_.StreamIdOf(row.identity) == heard.stream_id) {
+      reports_.Emit(hop_report::PublisherHeard{call_id_, row.identity});
+      return;
+    }
+  }
+}
+
 void CallHopPath::OnLiveEvent(const live_event::Quiet& /*quiet*/) {
   reports_.Emit(hop_report::Changed{call_id_}); // their tiles read "Reconnecting…" (the session view)
 }

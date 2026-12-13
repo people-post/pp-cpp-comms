@@ -216,7 +216,22 @@ bool LiveRelayPath::OnLivenessDue(const live_relay_path_event::LivenessDue& due,
   people_.OnLivenessStepped(step); // the session writes the clocks back and forgets who left
   ScheduleLivenessStep();
   (void)ReportLivenessStep(step, sample, liveness_.Windows(), session_, events_);
+  ReportUnclaimedStreamsHeard();
   return true;
+}
+
+void LiveRelayPath::ReportUnclaimedStreamsHeard() {
+  const std::vector<uint32_t> announced = channel_.RemoteStreams();
+  const auto unclaimed = [this](const uint32_t stream) { return participants_.FindByStream(stream) == nullptr; };
+  std::erase_if(heard_unclaimed_, [&](const uint32_t stream) {
+    return !unclaimed(stream) || std::find(announced.begin(), announced.end(), stream) == announced.end();
+  });
+  for (const uint32_t stream : announced) {
+    if (unclaimed(stream) && channel_.LastFreshFrameMs(stream) > 0 && heard_unclaimed_.insert(stream).second) {
+      log().info << "heard a stream no participant publishes on stream=" << stream << " session=" << session_;
+      events_.Emit(live_event::Heard{stream});
+    }
+  }
 }
 
 } // namespace pp::live

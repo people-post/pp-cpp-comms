@@ -23,6 +23,7 @@
 #include <functional>
 #include <optional>
 #include <set>
+#include <map>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -161,6 +162,12 @@ public:
    * participant already out, or a call already over, changes nothing.
    */
   void NoteParticipantLost(const std::string& call_id, const std::string& identity);
+  /**
+   * MC003 5: `identity`'s own frames open under the call's key: they hold the key, so they accepted. A row of theirs
+   * that is neither Joined nor Left (an accept and every roster naming them missed) becomes Joined; a Left stands until
+   * they join again by their accept or a roster.
+   */
+  void NotePublisherHeard(const std::string& call_id, const std::string& identity);
   /** Test seam: the wait for call_leave after a peer's bye (production kPeerByeLeaveGrace). */
   void SetPeerByeLeaveGraceForTest(std::chrono::milliseconds grace) { peer_bye_leave_grace_ = grace; }
   /**

@@ -24,6 +24,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <variant>
 #include <vector>
@@ -489,6 +490,10 @@ private:
   std::string adaptation_logged_;
 
   bool liveness_watching_ = false;
+  /** Announced streams heard with no participant on them, told once (`live_event::Heard`) while they stay so. */
+  std::set<uint32_t> heard_unclaimed_;
+  /** Tell the product of the announced streams heard that no participant publishes on (MC003 5). */
+  void ReportUnclaimedStreamsHeard();
   /** Bumped at each stop: a step armed before it is stale. */
   uint64_t liveness_armed_ = 0;
   pp::OwnerExecutor::TimerId liveness_timer_ = 0;

@@ -1926,6 +1926,27 @@ void CallSessionWorkflow::NoteParticipantLost(const std::string& call_id, const 
   (void)ParticipantGone(call_id, identity, *local);
 }
 
+void CallSessionWorkflow::NotePublisherHeard(const std::string& call_id, const std::string& identity) {
+  auto session = sessions_.LoadSession(call_id);
+  auto row = sessions_.FindParticipant(call_id, identity);
+  if (!session || !session->has_value() || (*session)->state == CallSessionState::Ended || !row || !row->has_value() ||
+      (*row)->state == CallParticipantState::Joined || (*row)->state == CallParticipantState::Left) {
+    return;
+  }
+  log().info << "taken as joined: their frames open under the call's key call_id=" << call_id << " who=" << identity
+             << " was=" << CallParticipantStateToString((*row)->state);
+  CallParticipant joined = **row;
+  joined.state = CallParticipantState::Joined;
+  (void)WriteParticipant(joined);
+  // As their accept would: our roster goes out, so the others who missed it learn it too.
+  if (auto local =
+          host_.wire.local_account_identity ? host_.wire.local_account_identity() : Roe<std::string>(Error(""));
+      local) {
+    outbox_.Emit(workflow_event::RosterAfterRemoteAccept{call_id, identity, *local, followup_epoch_});
+  }
+  reports_.Emit(workflow_report::Changed{});
+}
+
 Roe<void> CallSessionWorkflow::ParticipantGone(const std::string& call_id, const std::string& identity,
                                                const std::string& local_identity) {
   SettlePeerBye(call_id, identity);

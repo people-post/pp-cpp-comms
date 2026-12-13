@@ -527,6 +527,8 @@ private:
   /** The path's step came due: step it and re-judge the adaptation; what it found comes back as LiveEvents. */
   void OnLivenessDue(const live_relay_path_event::LivenessDue& due);
   void OnLiveEvent(const live_event::Left& left);
+  /** MC003 5: an announced stream heard with no participant on it: whose it is among the call's rows not joined. */
+  void OnLiveEvent(const live_event::Heard& heard);
   void OnLiveEvent(const live_event::Quiet& quiet);
   void OnLiveEvent(const live_event::CutOff& cut_off);
   void OnLiveEvent(const live_event::TakenAsGone& taken);
