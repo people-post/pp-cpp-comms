@@ -787,7 +787,7 @@ Roe<void> GroupMembershipWorkflow::RemoveAsOwner(const std::string& group_id, co
     return detail.error();
   }
   // Signed under the same lock as the removal: a change arriving in between cannot be lost from the fold.
-  const std::string sent = WithSignedRoster(group_id, *detail);
+  const std::string sent = WithSignedRoster(group_id, *detail, {member_identity});
   update.unlock(); // not across the sends below
   // A removed member must not keep showing as "invited, waiting".
   (void)roster_.ExpireOutboundInvitesTo(group_id, member_identity);
@@ -1406,7 +1406,7 @@ Roe<void> GroupMembershipWorkflow::SendRenameDirectMessage(const std::string& me
 Roe<void> GroupMembershipWorkflow::ChangeGroupSetting(
     const std::string& group_id, const GroupMembershipControlType type, const std::string& display,
     const std::function<Roe<bool>(GroupMetadata& metadata)>& apply,
-    const std::function<Roe<std::string>(uint64_t roster_epoch)>& detail) {
+    const std::function<Roe<std::string>(uint64_t roster_epoch)>& detail, const std::vector<std::string>& edited) {
   auto local = LocalAccountIdentity();
   if (!local) {
     return local.error();
@@ -1445,7 +1445,7 @@ Roe<void> GroupMembershipWorkflow::ChangeGroupSetting(
   if (auto event = AppendMembershipSystemEvent((*thread)->id, type, display, *encoded, *local); !event) {
     return event.error();
   }
-  return FanOutMembershipEvent(group_id, type, WithSignedRoster(group_id, *encoded), display, *local);
+  return FanOutMembershipEvent(group_id, type, WithSignedRoster(group_id, *encoded, edited), display, *local);
 }
 
 Roe<void> GroupMembershipWorkflow::SetMemberRole(const std::string& group_id, const std::string& member_identity,
@@ -1479,7 +1479,8 @@ Roe<void> GroupMembershipWorkflow::SetMemberRole(const std::string& group_id, co
       },
       [&](const uint64_t epoch) {
         return GroupMembershipCodec::EncodeMemberRoleChanged({group_id, member_identity, role, epoch});
-      });
+      },
+      {member_identity});
 }
 
 Roe<void> GroupMembershipWorkflow::SetGroupPreset(const std::string& group_id, const GroupPreset preset) {
@@ -1824,7 +1825,7 @@ Roe<void> GroupMembershipWorkflow::PublishMemberJoined(const std::string& group_
                                       "Member joined the group", *plain, *local);
   }
   // The owner's statement of the roster with the newcomer in it, signed once, rides both.
-  auto statement = SignRoster(group_id);
+  auto statement = SignRoster(group_id, {member_identity});
   if (!statement) {
     log().warning << "Roster not signed group=" << group_id << ": " << statement.error().message;
     return statement.error();
@@ -1996,8 +1997,9 @@ Roe<GroupChange> GroupMembershipWorkflow::CommitOwnChange(GroupChange draft) {
   return change;
 }
 
-std::string GroupMembershipWorkflow::WithSignedRoster(const std::string& group_id, const std::string& detail_json) {
-  auto statement = SignRoster(group_id);
+std::string GroupMembershipWorkflow::WithSignedRoster(const std::string& group_id, const std::string& detail_json,
+                                                      const std::vector<std::string>& edited) {
+  auto statement = SignRoster(group_id, edited);
   if (!statement) {
     log().warning << "Roster not signed group=" << group_id << ": " << statement.error().message;
     return detail_json;
@@ -2047,6 +2049,7 @@ Roe<GroupRosterStatement> GroupMembershipWorkflow::SignDissolved(const GroupMeta
 }
 
 Roe<GroupRosterStatement> GroupMembershipWorkflow::SignRoster(const std::string& group_id,
+                                                              const std::vector<std::string>& edited,
                                                               const std::optional<GroupOwnerTransfer>& handed) {
   auto key = SigningKey();
   if (!key) {
@@ -2070,9 +2073,20 @@ Roe<GroupRosterStatement> GroupMembershipWorkflow::SignRoster(const std::string&
   }
   // Every statement the owner signs folds the changes it holds (a leave, an admin's removal, ...).
   RosterParts parts = RosterPartsOf(*metadata, *members, handed);
+  std::vector<std::string> changed = edited;
+  if (handed) {
+    changed.push_back(handed->from_identity); // the transfer moved the owner's role
+    changed.push_back(handed->to_identity);
+  }
   const int64_t now_ms = util::NowUnixMs();
-  GroupRosterStatement draft = group_roster_sync::OwnerDraft(
-      roster_, *metadata, std::move(parts.rows), std::move(parts.chain), *account, *key, ChangeCards(), now_ms);
+  std::vector<std::string> rows_off;
+  GroupRosterStatement draft =
+      group_roster_sync::OwnerDraft(roster_, *metadata, parts.rows, changed, std::move(parts.chain), *account, *key,
+                                    ChangeCards(), now_ms, &rows_off);
+  if (!rows_off.empty()) {
+    log().warning << "owner's rows differ from its view for " << rows_off.size()
+                  << " member(s); the view is signed and the rows rebuilt group=" << group_id;
+  }
   auto statement = group_roster_statement::SignStatement(identity_, *key, std::move(draft));
   if (!statement) {
     return statement.error();
@@ -2099,7 +2113,7 @@ Roe<void> GroupMembershipWorkflow::SignAndSendRoster(const std::string& group_id
   if (!local) {
     return local.error();
   }
-  auto statement = SignRoster(group_id, handed);
+  auto statement = SignRoster(group_id, {}, handed);
   if (!statement) {
     return statement.error();
   }

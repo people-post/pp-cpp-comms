@@ -194,15 +194,21 @@ GroupRosterView FoldBase(IGroupRosterStore& roster, const GroupMetadata& metadat
                          int64_t now_ms, GroupRosterStatement& base);
 
 /**
- * The owner's next statement over `rows` (the roster as the owner's device holds it, its own edits in), unsigned:
- * the epoch at least `metadata`'s and the held statement's (one past it when what it says changed), `metadata`'s
- * preset and title, the owner chain as given, and the fold (FoldInto): the removed the changes leave (not
- * re-added), the live links of makers still in, the changes folded, the change floor raised.
+ * The owner's next statement, unsigned. Its members come from the view it folds (FoldBase: the held statement and the
+ * changes held), one source (MC001 5); only the identities in `edited`, the ones the owner's own act changes, are read
+ * from `rows` (the roster as the owner's device holds it, that act in): listed as there, or left out when not there.
+ * Before the first statement the rows are the base itself. Then the epoch at least `metadata`'s and the held
+ * statement's (one past it when what it says changed), `metadata`'s preset and title, the owner chain as given, and the
+ * fold (FoldInto): the removed the changes leave (not re-added), the live links of makers still in, the changes folded,
+ * the change floor raised. `rows_off` gets the other identities whose row disagrees with the view (listed or not, or
+ * their role): the view wins, and the caller's ApplyView rebuilds those rows.
  */
 GroupRosterStatement OwnerDraft(IGroupRosterStore& roster, const GroupMetadata& metadata,
-                                std::vector<GroupRosterStatementMember> rows, std::vector<GroupOwnerTransfer> chain,
+                                const std::vector<GroupRosterStatementMember>& rows,
+                                const std::vector<std::string>& edited, std::vector<GroupOwnerTransfer> chain,
                                 const std::string& owner_identity, const std::string& owner_key_b64,
-                                const GroupCardLookup& cards, int64_t now_ms);
+                                const GroupCardLookup& cards, int64_t now_ms,
+                                std::vector<std::string>* rows_off = nullptr);
 
 /** The group holds a change its owner would fold now (FoldsIn). */
 bool HoldsFoldable(IGroupRosterStore& roster, const std::string& group_id, const GroupCardLookup& cards,
