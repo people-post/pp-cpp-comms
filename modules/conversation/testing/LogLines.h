@@ -27,7 +27,10 @@ public:
     return *capture;
   }
 
-  void emit(logging::Level /*level*/, const std::string& /*logger*/, const std::string& message) override {
+  void emit(logging::Level level, const std::string& /*logger*/, const std::string& message) override {
+    if (level < getLevel()) {
+      return; // a handler filters by its own level (the logger hands it every line)
+    }
     std::lock_guard lock(mutex_);
     lines_.push_back(message);
   }

@@ -1,0 +1,11 @@
+# Leaks LeakSanitizer does not report (LSAN_OPTIONS=suppressions=…; docs/BUILD.md § Sanitizer builds). As
+# sanitizer-ignorelist.txt: code outside this repo, each entry with its owner, its reason and the pin that drops it.
+
+# A host's VA-API video driver (the system's, e.g. radeonsi_drv_video.so), loaded where a GPU is present when a
+# camera test opens a device: it keeps what it set up for the life of the process. Not seen on a CI runner without one;
+# not ours to fix, so this one stays.
+leak:_drv_video.so
+
+# libasound (the system's ALSA library) keeps its global configuration cache for the life of the process. Seen only
+# where a real ALSA or PipeWire device opens, not on a CI runner without sound. Not ours to fix, so this one stays.
+leak:libasound
