@@ -30,15 +30,22 @@ it is refused unread, and a call carries nothing.
    starts a catch-up from its sender, as a newer copy state does (same request, same limiter).
 3. **A member's copy from a sender not on our list is read, then judged.** Today it is refused unread. Instead, a group
    copy from a sender this device shares no group with is read when it can be (a pair session, or the key_init the
-   copy carries), at most one per sender a minute and 30 a minute across all senders. If it names a group this device is in, its copy state is noted and
-   a catch-up starts from that sender; the copy itself waits (held, not shown) until the catch-up shows the sender a
-   member, and is dropped with a log line if it does not. At most 20 copies are held per group, the oldest dropped
-   with a log line. Unread, over a bound, or unnamed: refused as today, now with a log line (`group copy refused
-   (sender in no group with us) from=`).
+   copy carries), at most one per sender a minute and 30 a minute across all senders. If it names a group this device
+   is in and its copy state is ahead, a catch-up starts **from a member this device lists and grants** (the owner
+   first, then any listed member), never from the stranger: to this device's relay the stranger's reply would wait
+   behind the same allowance as her copy, and the grant that would let it through comes only from the catch-up. The
+   statement and changes are signed, so any member's answer proves itself. The copy itself waits (held, not shown)
+   until the catch-up shows the sender a member, and is dropped with a log line if it does not. At most 20 copies are
+   held per group, the oldest dropped with a log line. Unread, over a bound, or unnamed: refused as today, now with a
+   log line (`group copy refused (sender in no group with us) from=`). Her copy may not arrive at all (the
+   store-and-forward relay lets a stranger send only a few messages); then the next copy from a listed member, a
+   change (2) or a call's invite (MC002) starts the same catch-up.
 4. **Relay grants follow the repaired list.** A catch-up that adds a member pushes this device's admission set to the
    mesh at once (the relays' admission is a copy the host pushes; the serving side applies it to the next request). On
    the requesting side, a refusal as a stranger does not mark the relay failed for hop choice, or the mark clears when
-   grants refresh, so the next attempt after a repair goes through within one retry (pinned in the test bed).
+   grants refresh, so the next attempt after a repair goes through within one retry (pinned in the test bed). Grants
+   are the store-and-forward relay's; the direct path (address disclosure) and circuit admission follow saved
+   contacts, not rosters, so a co-member who is not a contact is reached through relays whatever the roster says.
 5. **One source for the owner's draft.** `OwnerDraft` takes members from the same view it folds (statement + changes
    held), not from the roster rows; if the rows disagree with that view, the view wins and the rows are rebuilt, with
    a log line.
@@ -158,11 +165,15 @@ one device can lose a person the others still hear.
    keep V067 as is (the call-wide watch).
 1. **The tile says what this device knows.** Nothing from X for 3 s: "Reconnecting…" (as today). Nothing for the gone
    window (30 s) on a device that is not the key's coordinator: X stays in the call there, the tile reads "Can't hear
-   {name}", and the device repairs its side of the path (subscribes X's stream again on the hop; asks for a new seat
-   if its own attach is suspect), backing off with full jitter on the first repair and every step (a hop hiccup loses
-   X on every device at once; unjittered repairs would come as one burst). A new seat is a takeover of this device's
-   own seat (as a call's take supersedes), never a second one: two seats count twice against the session's quoted
-   seats and bandwidth. The re-subscribe is a distinct operation, so serving nodes can count repairs.
+   {name}", and the device asks the hop where the fault is. The hop states which streams it forwards (its publishers
+   list: a stream joins at its first forwarded frame and leaves with its publisher). **X's stream joined at the hop**
+   while nothing comes: the fault is on this device's side, so it re-attaches (a takeover of its own seat, as a call's
+   take supersedes, never a second seat: two count twice against the session's quoted seats and bandwidth), also
+   when its own health reads suspect (not attached, no data lane, lane drops). **Never joined, or left:** X is not
+   reaching the hop; nothing on this side can repair it, the tile stays "Can't hear", and the coordinator's own view
+   decides (2). Re-attaches back off with full jitter on the first and every step (a hop hiccup loses X on every device
+   at once; unjittered, they would come as one burst). Re-subscribing alone repairs nothing (the hop's subscriptions
+   change only by subscribe and unsubscribe while attached) and is not used.
 2. **The key's coordinator decides "gone" for everyone,** as now: it rotates without X, X is cut off and asks back in
    (V067 8). Its roster then moves X to Left everywhere (MC003).
 3. **What this device hears and plays stays its own;** nothing it judges alone is sent to others as state.

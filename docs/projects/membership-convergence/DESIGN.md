@@ -31,8 +31,10 @@ the owner folds the changes into its next statement.
   copy whose copy state differs (`NoteCopyState`) and a restore.
 - **F3 — The one who could repair it is refused.** M's own group copies to a device whose roster lacks her are
   rejected before they are read (`ThreadReceivePipeline`: no group shared with the sender → `HardReject`), with no
-  log line, so her copy state never reaches it. The device's relay grants come from the same roster
-  (`RelayGrantPeers`): to it, M is a stranger.
+  log line, so her copy state never reaches it. The device's store-and-forward relay grants come from the same roster
+  (`RelayGrantPeers`): to it, M is a stranger, whose few allowed messages may already be spent. The direct path and
+  circuit admission follow saved contacts, not rosters: a co-member who is not a contact (point 5) is reached only
+  through relays.
 - **F4 — A call sends no group copies.** A group that calls right after its adds holds the gap through the call.
 - **F5 — The owner can sign a list that folds an add but omits its member.** `OwnerDraft` takes the members from the
   owner's roster rows and the folded changes from the statement and the changes held; the rows are stale when

@@ -16,7 +16,9 @@ Ordering and checkboxes: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.m
    bounded; a verified breach of V062 2 is refused by the coordinator, not labelled; labels-not-drops moved into M2.
    Typed screen fields. The older coordinator's roster is in the mixed-version run. MC004 is scoped to group calls on
    the hop, with jittered repairs and a seat takeover. Grants are pushed to the mesh at once; stranger copies have
-   global bounds.
+   global bounds. The stranger-copy catch-up asks a listed, granted member, never the stranger (her reply would wait
+   behind the relay's stranger allowance). "Can't hear" reads the hop's publishers list: re-attach when the fault is
+   ours, nothing when it is X's; re-subscribing alone is not a repair.
 
 ## Related
 
