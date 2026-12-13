@@ -1,19 +1,19 @@
 # Membership convergence — decisions
 
-Prefix **MC**. MC001–MC006 proposed 2026-12-12, from Hongwei's direction of the same day: the group chat resolves its
+Prefix **MC**. MC001–MC006 accepted 2026-12-12 (Hongwei), from Hongwei's direction of the same day: the group chat resolves its
 own differences with the owner's copy as the golden one; a call checks its starting state before it relies on it;
 what follows when someone says a peer dropped is to be settled. Context: [DESIGN](DESIGN.md) (the field case, F1–F10).
 
-On acceptance these Status lines change in the same PR: [V062](../p2p-av-calls/DECISIONS.md) (amended by MC002: a
-guest check never drops), [V067](../p2p-av-calls/DECISIONS.md) (amended by MC003 and MC004: only the key's
-coordinator makes "gone" everyone's).
+Their Status lines say so: [V062](../p2p-av-calls/DECISIONS.md) (amended by MC002: a guest check never drops),
+[V067](../p2p-av-calls/DECISIONS.md) (amended by MC003 and MC004: only the key's coordinator makes "gone" everyone's).
+The group's list itself: [G012](../group-chat/DECISIONS.md#g012--owner-signed-roster-statement-any-online-member-can-relay-it), [G018](../group-chat/DECISIONS.md#g018--members-and-admins-sign-roster-changes-on-top-of-the-owners-statement).
 
 ---
 
 ## MC001 — The group's list converges on the owner's
 
 **Date:** 2026-12-12
-**Status:** Proposed
+**Status:** Accepted (Hongwei, 2026-12-12)
 
 **Context:** F1–F5. The owner's signed statement is already the authority and any member can hand it on; group copies
 already carry the sender's copy state, and a device behind its sender asks it. What fails is reaching that point: the
@@ -69,7 +69,7 @@ set is per group, per fold.
 ## MC002 — A group call starts from verified membership; a guest check never drops anyone
 
 **Date:** 2026-12-12
-**Status:** Proposed. Amends V062 2 ("each participant's device checks the bringer against the group's roster and
+**Status:** Accepted (Hongwei, 2026-12-12). Amends V062 2 ("each participant's device checks the bringer against the group's roster and
 refuses an invite that breaks the rule").
 
 **Context:** F6. The caller sends the full list; each receiver filters it through its own group copy, and a stale copy
@@ -79,7 +79,8 @@ drops a member for the whole call, on that device only.
 
 1. **The invite carries the caller's group version and its proof, to members only.** A group call's invite (and a
    mid-call invite) carries the caller's copy state and a membership proof: the signed statement and unfolded changes
-   it holds, produced by conversation (`ExportMembershipProof(group)`) and opaque to calls. Only entries that are
+   it holds, produced by conversation (`ExportMembershipProof(group)`) and opaque to calls ([G012](../group-chat/DECISIONS.md#g012--owner-signed-roster-statement-any-online-member-can-relay-it),
+   [G018](../group-chat/DECISIONS.md#g018--members-and-admins-sign-roster-changes-on-top-of-the-owners-statement)). Only entries that are
    members on the caller's list get the proof; a guest's invite carries none (a guest holds no group copy to repair,
    and the proof is the member list with its keys) and the guest labels everyone as the caller's list says. Each entry
    keeps its `guest` / `brought_by` as today.
@@ -122,7 +123,7 @@ proof for every invitee (a guest would receive the member list).
 ## MC003 — A call participant's state has one writer per fact and only moves forward
 
 **Date:** 2026-12-12
-**Status:** Proposed. Amends V067 7 (a roster that no longer lists someone as joined) and V053 (rejoin stamps).
+**Status:** Accepted (Hongwei, 2026-12-12). Amends V067 7 (a roster that no longer lists someone as joined) and V053 (rejoin stamps).
 
 **Context:** F7, F8, F10. Every device sends its whole call roster after any change, and its view of others overwrites
 theirs; a decline about anyone is taken from anyone.
@@ -158,7 +159,7 @@ hostless, V062 alternatives).
 ## MC004 — "I can't hear X" is this device's; the call repairs the path instead of removing X
 
 **Date:** 2026-12-12
-**Status:** Proposed. Amends V067 3–4 (each device decides alone that someone is gone).
+**Status:** Accepted (Hongwei, 2026-12-12). Amends V067 3–4 (each device decides alone that someone is gone).
 
 **Context:** F10, and the relay's part: members reach the hop and each other through different relays and links, so
 one device can lose a person the others still hear.
@@ -196,7 +197,7 @@ rejoin path (V067 8), which a working X takes at once; measured in the test bed.
 ## MC005 — The call's audio and its screen follow the same set
 
 **Date:** 2026-12-12
-**Status:** Proposed. Amends V067 7 (a departed publisher's stream goes, however they left).
+**Status:** Accepted (Hongwei, 2026-12-12). Amends V067 7 (a departed publisher's stream goes, however they left).
 
 **Context:** F9. Tiles are the Joined rows; playback is the stream set; only `ParticipantGone` and watched departures
 remove a stream.
@@ -224,7 +225,7 @@ frame, with every liveness window 0.
 ## MC006 — Tested by a group-call test bed with a message switchboard
 
 **Date:** 2026-12-12
-**Status:** Proposed
+**Status:** Accepted (Hongwei, 2026-12-12)
 
 **Decision:**
 

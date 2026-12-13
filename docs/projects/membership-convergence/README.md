@@ -9,9 +9,10 @@ the owner included, saw her in the call ([DESIGN § The field case](DESIGN.md#th
 | File | What |
 |------|------|
 | [DESIGN.md](DESIGN.md) | The field case, how the code produced it, the principle, the test bed |
-| [DECISIONS.md](DECISIONS.md) | MC001–MC006 (proposed) |
+| [DECISIONS.md](DECISIONS.md) | MC001–MC006 (accepted 2026-12-12) |
 | [PHASES.md](PHASES.md) | Test bed first, then one phase per decision group |
 | [CURRENT_STATE.md](CURRENT_STATE.md) | Where it stands |
 
-Modules: `conversation` (the group's member list: the owner's signed statement and the signed changes on top),
+Modules: `conversation` (the group's member list: the owner's signed statement and the signed changes on top,
+[G012](../group-chat/DECISIONS.md#g012--owner-signed-roster-statement-any-online-member-can-relay-it), [G018](../group-chat/DECISIONS.md#g018--members-and-admins-sign-roster-changes-on-top-of-the-owners-statement)),
 `calls` (the call's participants, its key, its guests), `live` (per-participant liveness, the hop's streams).

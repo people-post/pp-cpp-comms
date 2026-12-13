@@ -19,8 +19,9 @@ apart from comments). Which of the paths fired that day is inference: no field l
 ### The group's member list (F1–F5)
 
 The list is the owner's signed statement plus the signed changes on top of it (an admin's `add`, a member's `leave`,
-…); every device rebuilds its roster from the statement and the changes it holds (`InboundMembership::ApplyView`), and
-the owner folds the changes into its next statement.
+…); every device rebuilds its roster from the statement and the changes it holds (`group_roster_sync::ApplyView`), and
+the owner folds the changes into its next statement ([G012](../group-chat/DECISIONS.md#g012--owner-signed-roster-statement-any-online-member-can-relay-it), [G018](../group-chat/DECISIONS.md#g018--members-and-admins-sign-roster-changes-on-top-of-the-owners-statement); wire:
+[WIRE § Owner-signed roster](../../../modules/conversation/docs/WIRE.md#owner-signed-roster)).
 
 - **F1 — An add is sent once.** The admin's device signs the `add`, applies it, and sends it to each member it lists
   as a best-effort direct message (`GroupMembershipWorkflow::FanOutChange`); the newcomer alone gets the full bundle.
@@ -30,8 +31,8 @@ the owner folds the changes into its next statement.
   this device holds (L's add, made on a list with M) applies, and starts no catch-up. The only triggers are a group
   copy whose copy state differs (`NoteCopyState`) and a restore.
 - **F3 — The one who could repair it is refused.** M's own group copies to a device whose roster lacks her are
-  rejected before they are read (`ThreadReceivePipeline`: no group shared with the sender → `HardReject`), with no
-  log line, so her copy state never reaches it. The device's store-and-forward relay grants come from the same roster
+  rejected before they are read (`ThreadReceivePipeline`: no group shared with the sender → `HardReject`;
+  [group chat § Inbound ingest](../group-chat/DESIGN.md#inbound-ingest)), with no log line, so her copy state never reaches it. The device's store-and-forward relay grants come from the same roster
   (`RelayGrantPeers`): to it, M is a stranger, whose few allowed messages may already be spent. The direct path and
   circuit admission follow saved contacts, not rosters: a co-member who is not a contact (point 5) is reached only
   through relays.
@@ -114,6 +115,6 @@ side (it still filters by its own copy); a mixed-version call is a lab scenario 
 
 ## Open questions
 
-- MC004 with V053's wait alone: a device that hears nobody, but whose coordinator still hears everyone, is that one
+- MC004 with V053's wait alone (accepted with MC004; the test bed confirms it): a device that hears nobody, but whose coordinator still hears everyone, is that one
   device's path; its "alone" is judged by V067 8 (everyone at once, frames that never open), unchanged. Confirm in the
   test bed before MC004 lands.

@@ -1,13 +1,13 @@
 # Membership convergence — current state
 
 **Updated:** 2026-12-12
-**Phase:** M0. MC001–MC006 proposed, waiting for Hongwei's review.
+**Phase:** M1, the test bed. MC001–MC006 accepted (Hongwei, 2026-12-12).
 
 Ordering and checkboxes: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
 
 ## Now
 
-1. **M0 — the design.** Proposed from Hongwei's direction of 2026-12-12 and a field report
+1. **M0 — the design (accepted 2026-12-12).** From Hongwei's direction of 2026-12-12 and a field report
    ([DESIGN § The field case](DESIGN.md#the-field-case)): the code paths are read and listed (F1–F10); which fired that
    day is inferred (no field logs exist); the test bed reproduces it.
 
