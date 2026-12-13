@@ -72,14 +72,15 @@ option(PP_COMMS_BUILD_TESTS "Build pp-cpp-comms' tests" ${PROJECT_IS_TOP_LEVEL})
 option(PP_COMMS_BUILD_LAB "Build the lab node (pp-comms-lab-node)" OFF)
 
 set(PP_HEADLESS OFF CACHE BOOL "Leave out media's devices and what needs them (calls, voice messages)")
-# pp-cpp-core's root module, included below, reads these as plain variables: the build's tests and the testing/ kits
-# (the lab's stores) follow this repo's switches, not a consumer's PP_CORE_BUILD_TESTS, and the version its product
-# target names is the consumer's when it set one. Plain variables stay in this directory (CS018). Core sets
-# PP_BUILD_TESTS, which the modules' folders read, from PP_CORE_BUILD_TESTS.
+# pp-cpp-core's root module, included below, reads these as plain variables: its testing setup (the lab's stores) follows
+# this repo's switches, not a consumer's, core's own tests never come in (core's CI runs them), and the version its
+# product target names is the consumer's when it set one. Plain variables stay in this directory (CS018). Core sets
+# PP_BUILD_TESTS, which the modules' folders read, from PP_CORE_TESTING.
+set(PP_CORE_BUILD_TESTS OFF)
 if(PP_COMMS_BUILD_TESTS OR PP_COMMS_BUILD_LAB)
-  set(PP_CORE_BUILD_TESTS ON)
+  set(PP_CORE_TESTING ON) # googletest, the pp-specs vectors, the testing/ kits
 else()
-  set(PP_CORE_BUILD_TESTS OFF)
+  set(PP_CORE_TESTING OFF)
 endif()
 if(NOT DEFINED PP_VERSION)
   set(PP_VERSION "${PROJECT_VERSION}")

@@ -2,7 +2,8 @@
 
 <!-- Moved here from the app's repo with the comms modules, 2026-12-06; earlier history is there. -->
 
-As the top-level project, the root builds the nine modules, pp-cpp-core's capabilities below them, and their tests:
+As the top-level project, the root builds the nine modules, pp-cpp-core's capabilities below them, and the modules'
+tests (core's own tests run in core's CI):
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
