@@ -281,7 +281,8 @@ TEST(LiveSessionTest, AnUnwatchedParticipantsStreamGoesWithTheirRemoval) {
   (void)session.Admit("account:carol");
   session.FrameChannel()->AddRemoteStream(PublisherStreamIdForIdentity("account:carol"));
   session.Remove("account:bob"); // told again: nothing more, and nobody else's stream goes
-  EXPECT_EQ(session.FrameChannel()->RemoteStreams(), std::vector<uint32_t>{PublisherStreamIdForIdentity("account:carol")});
+  EXPECT_EQ(session.FrameChannel()->RemoteStreams(),
+            std::vector<uint32_t>{PublisherStreamIdForIdentity("account:carol")});
   session.CloseRelayPath();
 }
 

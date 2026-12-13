@@ -434,17 +434,16 @@ Roe<CallRosterApplied> ApplyCallRosterToStore(const ICallSessionStore& sessions,
     if (entry.state == CallParticipantState::Left || entry.state == CallParticipantState::Declined ||
         entry.state == CallParticipantState::Missed) {
       auto existing = sessions.FindParticipant(roster.call_id, entry.identity);
-      const bool joined_here =
-          existing && existing->has_value() && (*existing)->state == CallParticipantState::Joined;
+      const bool joined_here = existing && existing->has_value() && (*existing)->state == CallParticipantState::Joined;
       const bool own_word = entry.identity == sender_identity && entry.state != CallParticipantState::Missed;
       const bool coordinator_left = coordinators && entry.state == CallParticipantState::Left;
-      const bool older_join = joined_here && entry.joined_at && (*existing)->joined_at &&
-                              *entry.joined_at < *(*existing)->joined_at;
+      const bool older_join =
+          joined_here && entry.joined_at && (*existing)->joined_at && *entry.joined_at < *(*existing)->joined_at;
       // MC003 1: a Left is its own word or the coordinator's, whatever this device holds of them (taken while they
       // still ring here, it would refuse their own accept that follows); Declined and Missed, the ring's outcomes the
       // others relay, only of a row that is not Joined.
-      const bool may = entry.state == CallParticipantState::Left ? own_word || coordinator_left
-                                                                 : !joined_here || own_word;
+      const bool may =
+          entry.state == CallParticipantState::Left ? own_word || coordinator_left : !joined_here || own_word;
       if (!may || older_join) {
         applied.demotions_refused.push_back(entry.identity);
         continue;

@@ -269,7 +269,8 @@ TEST_F(CallMembershipBedTest, ADemotionBeforeHerFirstFrameKeepsHerAudio) {
   bed.RunUntil([&]() { return bed.Side(2).ui->Phase() == CallPhase::InCall; }, 20000);
   bed.RunFor(1500);
   ASSERT_TRUE(bed.Accept(3, call_id));
-  InjectRosterWithLeft(bed, call_id, /*from=*/AStranger(bed, 0, 3), /*to=*/0, /*left=*/3); // at once: device 0 has not heard her yet
+  InjectRosterWithLeft(bed, call_id, /*from=*/AStranger(bed, 0, 3), /*to=*/0,
+                       /*left=*/3); // at once: device 0 has not heard her yet
   bed.RunUntil([&]() { return bed.Side(3).ui->Phase() == CallPhase::InCall; }, 20000);
   bed.RunFor(2000);
   ExpectHolds("ADemotionBeforeHerFirstFrameKeepsHerAudio", bed.Check(call_id));
