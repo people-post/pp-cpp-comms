@@ -240,6 +240,14 @@ CallSessionWorkflow::WirePorts CallDevice::MakeWorkflowWirePorts() {
     ports.group_standing = [conversation = conversation_](const std::string& group_id, const std::string& account) {
       return CallStandingOf(conversation->StandingIn(group_id, account));
     };
+    // MC002 1/3: the group's copy an invite carries, and the caller's compared (the conversation catches up).
+    ports.group_copy_state = [conversation = conversation_](const std::string& group_id) {
+      return conversation->CopyStateOf(group_id);
+    };
+    ports.note_group_copy = [conversation = conversation_](const std::string& group_id, const GroupCopyState& theirs,
+                                                           const std::string& peer) {
+      return conversation->NoteCopyState(group_id, theirs, peer);
+    };
   }
   ports.grant_call_peers = delivery_.grant_call_peers;
   return ports;

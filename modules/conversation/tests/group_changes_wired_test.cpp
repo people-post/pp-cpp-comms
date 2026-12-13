@@ -293,7 +293,7 @@ TEST_F(GroupChangesWiredTest, TheOwnerFoldsWhatItHoldsAndMembersDropWhatWasFolde
     rows.push_back({m.member_identity, m.role, m.joined_at, m.added_by});
   }
   GroupRosterStatement draft =
-      grs::OwnerDraft(*roster_, Metadata(), rows, {}, alice.Id(), alice.Key(), Cards(), kNowMs);
+      grs::OwnerDraft(*roster_, Metadata(), rows, {}, {}, alice.Id(), alice.Key(), Cards(), kNowMs);
   EXPECT_EQ(draft.roster_epoch, 6u) << "it says something new: the next epoch";
   const GroupRosterStatement next = test::SignedStatement(alice, draft);
   ASSERT_TRUE(group_roster_statement::Verify(next, alice.Id()));
@@ -322,12 +322,42 @@ TEST_F(GroupChangesWiredTest, AnOwnerSigningNothingNewKeepsItsEpoch) {
   Seed(*roster_, held);
   std::vector<GroupRosterStatementMember> rows = held.members;
   const GroupRosterStatement same =
-      grs::OwnerDraft(*roster_, Metadata(), rows, {}, alice.Id(), alice.Key(), Cards(), kNowMs);
+      grs::OwnerDraft(*roster_, Metadata(), rows, {}, {}, alice.Id(), alice.Key(), Cards(), kNowMs);
   EXPECT_EQ(same.roster_epoch, held.roster_epoch);
   rows.push_back(Row(erin.Id()));
   const GroupRosterStatement grown =
-      grs::OwnerDraft(*roster_, Metadata(), rows, {}, alice.Id(), alice.Key(), Cards(), kNowMs);
+      grs::OwnerDraft(*roster_, Metadata(), rows, {erin.Id()}, {}, alice.Id(), alice.Key(), Cards(), kNowMs);
   EXPECT_EQ(grown.roster_epoch, held.roster_epoch + 1) << "never two statements at one epoch";
+}
+
+// MC001 5 (F5): the owner's draft lists what the view it folds lists. Rows behind the view (here they lack the member
+// a held add brings) do not drop that member while the add is folded; only the identities the owner's own act changed
+// are read from the rows, and the rows that disagree are named.
+TEST_F(GroupChangesWiredTest, TheOwnersDraftListsWhatItFolds) {
+  const GroupRosterStatement held = Statement();
+  Seed(*roster_, held);
+  const GroupChange brings_erin = dave.Add(erin.Id());
+  Receive(brings_erin);
+  std::vector<GroupRosterStatementMember> stale = held.members; // no Erin: an ApplyView that never ran
+  std::vector<std::string> rows_off;
+  GroupRosterStatement draft =
+      grs::OwnerDraft(*roster_, Metadata(), stale, {}, {}, alice.Id(), alice.Key(), Cards(), kNowMs, &rows_off);
+  EXPECT_TRUE(draft.Lists(erin.Id())) << "the add it folds brings her in";
+  EXPECT_TRUE(test::SignedStatement(alice, draft).Folded(grc::Id(brings_erin)));
+  EXPECT_EQ(rows_off, std::vector<std::string>{erin.Id()});
+
+  // A row that the view does not have, and the owner's own act did not touch, is not signed.
+  Person& frank = Named("frank");
+  stale.push_back(Row(frank.Id()));
+  draft = grs::OwnerDraft(*roster_, Metadata(), stale, {}, {}, alice.Id(), alice.Key(), Cards(), kNowMs, &rows_off);
+  EXPECT_FALSE(draft.Lists(frank.Id()));
+  EXPECT_EQ(rows_off, (std::vector<std::string>{frank.Id(), erin.Id()}));
+
+  // The owner's removal of Carol, in its rows: the act names her.
+  std::erase_if(stale, [this](const GroupRosterStatementMember& m) { return m.identity == carol.Id(); });
+  draft = grs::OwnerDraft(*roster_, Metadata(), stale, {carol.Id()}, {}, alice.Id(), alice.Key(), Cards(), kNowMs);
+  EXPECT_FALSE(draft.Lists(carol.Id()));
+  EXPECT_TRUE(draft.Lists(bob.Id()));
 }
 
 // ---- The change floor ----
@@ -368,6 +398,28 @@ TEST_F(GroupChangesWiredTest, ABurstOfCopiesAsksOnce) {
   EXPECT_FALSE(limiter.Allow(kGroupId, 1'000 + grs::CatchUpLimiter::kCatchUpGapMs - 1));
   EXPECT_TRUE(limiter.Allow("group:other", 1'500)) << "per group";
   EXPECT_TRUE(limiter.Allow(kGroupId, 1'000 + grs::CatchUpLimiter::kCatchUpGapMs));
+}
+
+// MC002 3: copies compare both ways; a fresh request from an asker that holds what we lack is asked back (a reply's next
+// page is not).
+TEST_F(GroupChangesWiredTest, CopiesCompareAndAnAskerAheadIsAskedBack) {
+  Seed(*roster_, Statement());
+  const GroupCopyState held = grs::CopyState(*roster_, kGroupId);
+  const GroupCopyState newer{.statement_epoch = held.statement_epoch + 1, .changes_hash = held.changes_hash};
+  EXPECT_EQ(grs::CompareCopies(held, held), GroupCopyOrder::Same);
+  EXPECT_EQ(grs::CompareCopies(held, newer), GroupCopyOrder::Behind);
+  EXPECT_EQ(grs::CompareCopies(newer, held), GroupCopyOrder::Ahead);
+  EXPECT_EQ(grs::HeldCopyState(*roster_, kGroupId), std::optional(held));
+  EXPECT_FALSE(grs::HeldCopyState(*roster_, "group:other")) << "no roster held";
+
+  group_roster_sync_codec::RosterRequest request{.group_id = kGroupId,
+                                                 .request_id = "r1",
+                                                 .statement_epoch = newer.statement_epoch,
+                                                 .changes_hash = newer.changes_hash};
+  EXPECT_TRUE(grs::AskerHoldsWhatWeLack(request, held));
+  EXPECT_FALSE(grs::AskerHoldsWhatWeLack(request, newer)) << "it holds what we hold";
+  request.after = "change-id";
+  EXPECT_FALSE(grs::AskerHoldsWhatWeLack(request, held)) << "a reply's next page is the same ask";
 }
 
 TEST_F(GroupChangesWiredTest, TheMemberCheckReplyCarriesTheChangesTheAskerLacks) {

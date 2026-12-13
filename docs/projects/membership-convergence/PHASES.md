@@ -41,14 +41,17 @@ silent split of symptoms 1–2 (she stays in every device's call, labelled until
 
 ## M3 — The group's list converges, and a call checks the caller's version (MC001 2, 5, 6; MC002 1, 3)
 
-- [ ] A change with a newer base starts a catch-up from its sender.
-- [ ] `OwnerDraft` from one source.
-- [ ] Every refusal of a group copy, change or statement has its log line (a stranger's copy included).
-- [ ] A group call's invite carries the caller's copy state to member entries; a receiver behind catches up from the
-      caller, one ahead sends its copy state back; "Unverified" becomes Member or Guest once the list catches up.
-- [ ] An invite from a caller this device's copy does not list rings anyway when the invite's copy state is newer
+- [x] A change with a newer base starts a catch-up from its sender.
+- [x] `OwnerDraft` from one source: the view (statement plus held changes); the rows give only the owner's own edit,
+      and rows that differ are logged and rebuilt.
+- [x] Every refusal of a group copy, change or statement has its log line (a stranger's copy included).
+- [x] A group call's invite carries the caller's copy state to member entries; a receiver behind catches up from the
+      caller, one ahead is asked back by its invitee (the roster request carries the asker's copy state);
+      "Unverified" becomes Member or Guest once the list catches up.
+- [x] An invite from a caller this device's copy does not list rings anyway when the invite's copy state is newer
       (today it is ignored: "sender not in the group"), and starts the catch-up.
-- [ ] The bed's group lists (invariant 1) and its refusal lines (invariant 5) checked.
+- [x] The bed's group lists (invariant 1) checked with each device's own group stack; refusal lines (invariant 5)
+      checked by unit tests at each refusal site, since the bed does not run the receive path.
 - [ ] Mixed-version lab: an older device in the call keeps its own behaviour; nobody new is dropped.
 
 **Wire:** one optional invite field (released builds ignore it); catch-up request and reply as today. Fixes the root of

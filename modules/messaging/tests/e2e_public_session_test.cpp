@@ -8,6 +8,7 @@
 #include "delivery/types/SystemControl.h"
 #include "delivery/ControlLaneEnvelope.h"
 #include "conversation/testing/InMemoryConversationStore.h"
+#include "conversation/testing/LogLines.h"
 #include "delivery/testing/InMemoryDeliveryStores.h"
 #include "delivery/E2ePublicSessionLogic.h"
 #include "delivery/E2eRelayPayloadCodec.h"
@@ -799,12 +800,17 @@ protected:
     return side.store->GetMessages((*thread)->id).value();
   }
 
-  /** Bob receives `envelope`: refused, nothing kept, and not a failure (a roster drop, as before it read the group). */
-  void ExpectRefusedOnTheRoster(const RelayEnvelope& envelope, const std::string& why) {
+  /**
+   * Bob receives `envelope`: refused, nothing kept, and not a failure (a roster drop, as before it read the group),
+   * with its `line` (MC001 6: no silent drop).
+   */
+  void ExpectRefusedOnTheRoster(const RelayEnvelope& envelope, const std::string& why, const std::string& line) {
+    conversation::LogLines& lines = conversation::LogLines::Start();
     const RelayReceiveOutcome outcome = bob_->pipeline->ProcessEnvelope(envelope, bob_->account);
     EXPECT_EQ(outcome.decision, IngestDecision::HardReject) << why;
     EXPECT_FALSE(outcome.persisted) << why;
     EXPECT_FALSE(outcome.receive_failure) << why;
+    EXPECT_TRUE(lines.Has(line)) << why << ": no line with '" << line << "'";
   }
 
   const std::string group_ = "group:" + util::GenerateUuid();
@@ -844,8 +850,8 @@ TEST_F(GroupCopyPrivacyTest, WhatTheRelayStoresNamesNoGroupAndTheCopyArrivesInIt
   EXPECT_EQ(outcome.thread_id, (*bob_->store->FindGroupThread(group_))->id);
 }
 
-// A copy says which roster its sender holds; one newer than ours asks the sender for what we lack — once per group in a
-// burst.
+// A copy says which roster its sender holds; one newer than ours asks the sender for what we lack (each such copy says
+// so; the request itself goes once per group per catch-up gap, GroupMembershipWorkflow::StartCatchUp).
 TEST_F(GroupCopyPrivacyTest, ACopyFromASenderAheadOfUsAsksItToCatchUsUp) {
   alice_->copy_state = group_roster_sync::CopyState(*alice_->roster, group_);
   RelayReceiveOutcome outcome = bob_->pipeline->ProcessEnvelope(
@@ -864,7 +870,7 @@ TEST_F(GroupCopyPrivacyTest, ACopyFromASenderAheadOfUsAsksItToCatchUsUp) {
   outcome = bob_->pipeline->ProcessEnvelope(alice_->GroupChat(group_, everyone_, "and again").at(bob_->account),
                                             bob_->account);
   ASSERT_TRUE(outcome.persisted);
-  EXPECT_FALSE(outcome.catch_up_group_id) << "a burst asks once";
+  EXPECT_EQ(outcome.catch_up_group_id, std::optional<std::string>(group_)) << "still behind: limited where it is sent";
 }
 
 TEST_F(GroupCopyPrivacyTest, ACopyIsFiledInTheGroupItsCiphertextNames) {
@@ -884,12 +890,13 @@ TEST_F(GroupCopyPrivacyTest, ACopyIsFiledInTheGroupItsCiphertextNames) {
 
 // The member check, now just after decrypting: the same outcomes as when it came first.
 TEST_F(GroupCopyPrivacyTest, ACopyForAGroupWeAndTheSenderAreNotBothInIsRefusedOnceRead) {
+  const std::string kNotShared = "group copy refused (the group it names is not one we share";
   // A group bob knows, with alice not on his roster for it.
   const std::string without_alice = "group:" + util::GenerateUuid();
   bob_->JoinGroup(without_alice, {bob_.get(), carol_.get()});
   alice_->JoinGroup(without_alice, everyone_);
   ExpectRefusedOnTheRoster(alice_->GroupChat(without_alice, everyone_, "not on bob's roster").at(bob_->account),
-                           "a sender off our roster for the group it names");
+                           "a sender off our roster for the group it names", kNotShared);
   EXPECT_TRUE(GroupRows(*bob_, without_alice).empty());
 
   // A group bob is no longer in (removed), its chat still there.
@@ -899,14 +906,14 @@ TEST_F(GroupCopyPrivacyTest, ACopyForAGroupWeAndTheSenderAreNotBothInIsRefusedOn
   }
   ASSERT_TRUE(bob_->roster->RemoveMember(left, bob_->account));
   ExpectRefusedOnTheRoster(alice_->GroupChat(left, everyone_, "after bob left").at(bob_->account),
-                           "a group we are not in");
+                           "a group we are not in", kNotShared);
   EXPECT_TRUE(GroupRows(*bob_, left).empty());
 
   // A group bob never heard of.
   const std::string unknown = "group:" + util::GenerateUuid();
   alice_->JoinGroup(unknown, {alice_.get(), bob_.get()});
   ExpectRefusedOnTheRoster(alice_->GroupChat(unknown, {alice_.get(), bob_.get()}, "who?").at(bob_->account),
-                           "an unknown group");
+                           "an unknown group", kNotShared);
   EXPECT_FALSE(bob_->store->FindGroupThread(unknown)->has_value()) << "no chat made for it";
 
   // The group they share still works.
@@ -919,7 +926,7 @@ TEST_F(GroupCopyPrivacyTest, ACopyFromSomeoneInNoGroupWithUsIsRefusedUnread) {
   ASSERT_TRUE(bob_->roster->RemoveMember(group_, alice_->account));
   alice_->JoinGroup(theirs, {alice_.get(), bob_.get()});
   const RelayEnvelope envelope = alice_->GroupChat(theirs, {alice_.get(), bob_.get()}, "hi").at(bob_->account);
-  ExpectRefusedOnTheRoster(envelope, "no group in common");
+  ExpectRefusedOnTheRoster(envelope, "no group in common", "group copy refused (sender in no group with us) from=");
   EXPECT_EQ(bob_->PairEpoch(*alice_), 0u) << "not read: the pair session its key_init opens is not kept";
 }
 

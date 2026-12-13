@@ -651,20 +651,26 @@ void ThreadReceivePipeline::ProcessGroup(const RelayEnvelope& envelope, const st
     return;
   }
   // The same envelope bounds as the direct path: known version, bounded size.
+  // MC001 6: each refusal below says why (those with a receive failure are logged where it is surfaced).
+  const auto refuse = [&](const std::string_view why) {
+    log().info << "group copy refused (" << why << ") from=" << envelope.sender_contact_id
+               << " message_id=" << envelope.message_id;
+    outcome.decision = IngestDecision::HardReject;
+  };
   if (envelope.envelope_version != kRelayEnvelopeVersion ||
       DumpJson(RelayEnvelopeToJson(envelope)).size() > kMaxRelayEnvelopeBytes) {
-    outcome.decision = IngestDecision::HardReject;
+    refuse("unknown envelope version, or too large");
     return;
   }
   // The copy names its group only inside its ciphertext. Unread, it is refused from a blocked sender, or one in no
   // group with us; once read, the group it names must be one of those (below).
   if (SenderBlocked(envelope.sender_contact_id)) {
-    outcome.decision = IngestDecision::HardReject;
+    refuse("sender blocked");
     return;
   }
   const std::vector<std::string> shared = membership_.GroupsSharedWith(envelope.sender_contact_id, local_account_id);
   if (shared.empty()) {
-    outcome.decision = IngestDecision::HardReject;
+    refuse("sender in no group with us");
     return;
   }
   // Another device's copy in the shared mailbox; our own account's siblings do not write yet.
@@ -728,7 +734,7 @@ void ThreadReceivePipeline::ProcessGroup(const RelayEnvelope& envelope, const st
   // Right after reading it: both ends must be on this device's roster for the group it names — us (after leave /
   // dismiss / removal peers may still fan out), and the sender (a member, not blocked: checked above).
   if (std::find(shared.begin(), shared.end(), group_id) == shared.end()) {
-    outcome.decision = IngestDecision::HardReject;
+    refuse("the group it names is not one we share, group_id=" + group_id);
     return;
   }
   ThreadMessage message;
@@ -768,7 +774,7 @@ void ThreadReceivePipeline::ProcessGroup(const RelayEnvelope& envelope, const st
   }
   if (!*thread) {
     // Expected: dismissed/deleted locally while older group envelopes remain on relay/peers.
-    outcome.decision = IngestDecision::HardReject;
+    refuse("no chat for its group here (dismissed or deleted), group_id=" + group_id);
     return;
   }
   const std::string resolved_thread_id = (**thread).id;

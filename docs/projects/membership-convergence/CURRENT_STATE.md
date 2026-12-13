@@ -1,7 +1,7 @@
 # Membership convergence — current state
 
 **Updated:** 2026-12-13
-**Phase:** M2, the call's own state (on the same branch as M1). MC001–MC006 accepted (Hongwei, 2026-12-12).
+**Phase:** M3, the group's list converges (M1–M2 released in v0.27.0). MC001–MC006 accepted (Hongwei, 2026-12-12).
 
 Ordering and checkboxes: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
 
@@ -30,7 +30,14 @@ Ordering and checkboxes: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.m
    MC005 narrowed with it (Hongwei, 2026-12-13): no per-step reconcile, since every change of the set already drops
    or keeps the stream. The bed's stress runs found its roster cases flaky (one in three): its injecting device
    was sometimes the key's coordinator, whose word is taken by design; fixed in the bed, and a stranger's Left about
-   someone still ringing is now refused as MC003 1's table says. Left: the gate.
+   someone still ringing is now refused as MC003 1's table says. Released in v0.27.0.
+
+5. **M3 — the group's list converges.** Built, one commit per rule: a change over a newer statement asks its sender
+   (MC001 2); the owner's draft lists what its view folds (MC001 5); every refusal says why (MC001 6); a group call's
+   invite carries the caller's copy state, and either order asks the caller, which asks back when the asker holds
+   more (MC002 1, 3); an invite from a caller this device's copy lacks rings when the caller's copy is newer. The bed
+   runs each device's group stack: a device that missed an add rings and catches up, and so does a caller. The app
+   passes the catch-up port to the call's conversation. Left: the gate (with the mixed-version run).
 
 ## Related
 

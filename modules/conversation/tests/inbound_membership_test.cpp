@@ -8,6 +8,7 @@
 #include "conversation/GroupRosterSyncCodec.h"
 #include "conversation/testing/InMemoryGroupStores.h"
 #include "conversation/testing/InMemoryConversationStore.h"
+#include "conversation/testing/LogLines.h"
 #include "conversation/tests/GroupChangeTestKit.h"
 
 #include "delivery/types/RelayStreamKey.h"
@@ -130,7 +131,9 @@ TEST_F(InboundMembershipTest, TheOwnersRenameAppliesWithALine) {
 TEST_F(InboundMembershipTest, AnEventForAGroupWeLeftIsIgnored) {
   const std::string thread_id = AddGroup("left", {kOwner, kBob});
   ThreadMessage message = Rename("left", "Renamed", kOwner);
+  LogLines& lines = LogLines::Start();
   EXPECT_TRUE(membership_->Apply(message, kOwner, nullptr));
+  EXPECT_TRUE(lines.Has("group_renamed refused (not our group any more) group_id=left")) << "MC001 6: it says why";
   EXPECT_EQ(Title("left"), "Group left");
   EXPECT_EQ(Lines(thread_id), 0u);
 }
@@ -217,6 +220,16 @@ protected:
             group_roster_sync_codec::EncodeStatement(test::SignedStatement(alice, draft)), alice.Id())
             .value();
     return membership_->Apply(message, alice.Id(), &outcome);
+  }
+
+  /** `signer`'s change as their device sends it in the direct chat. */
+  Roe<void> ReceiveChange(GroupChange change, const test::Person& signer, MembershipOutcome& outcome) {
+    change.signer_card = signer.Card();
+    ThreadMessage message =
+        GroupMembershipCodec::BuildSystemMessage("direct", GroupMembershipControlType::GroupChange, "Group change",
+                                                 group_roster_sync_codec::EncodeChange(change), signer.Id())
+            .value();
+    return membership_->Apply(message, signer.Id(), &outcome);
   }
 
   /** The group chat's member_removed lines, as stored. */
@@ -308,6 +321,26 @@ TEST_F(GroupSettingTest, TheOwnersSiblingDevicesSettingFoldsTheChangesHeld) {
   ASSERT_TRUE(ReceiveManaged(outcome));
   EXPECT_EQ(outcome.fold_group_id, std::optional<std::string>(test::kGroupId));
   EXPECT_EQ(outcome.about_us, MembershipOutcome::AboutUs::None);
+}
+
+// MC001 2: a change signed over a newer statement than the one held shows this device is behind: it asks the change's
+// sender for a catch-up, as a newer copy state does. One over the statement held asks nothing.
+TEST_F(GroupSettingTest, AChangeOverANewerStatementAsksForACatchUp) {
+  Join(bob.Id());
+  MembershipOutcome statement;
+  ASSERT_TRUE(ReceiveStatement(5, {bob.Id(), carol.Id()}, statement));
+  MembershipOutcome current;
+  ASSERT_TRUE(ReceiveChange(carol.Rename("Hike", 1), carol, current)); // over epoch 5, the one held
+  EXPECT_FALSE(current.catch_up_group_id);
+
+  GroupChange ahead = carol.Draft(GroupChangeKind::Rename);
+  ahead.base_epoch = 6;
+  ahead.title = "Hike";
+  ahead.title_version = 2;
+  MembershipOutcome newer;
+  ASSERT_TRUE(ReceiveChange(carol.Signed(ahead), carol, newer));
+  EXPECT_EQ(newer.catch_up_group_id, std::optional<std::string>(test::kGroupId));
+  EXPECT_EQ(newer.catch_up_ask, carol.Id());
 }
 
 } // namespace

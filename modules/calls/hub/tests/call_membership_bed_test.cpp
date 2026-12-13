@@ -137,13 +137,24 @@ protected:
     return *bed_;
   }
 
+  /** The bed with the group's own stack (each device's copy a roster store). */
+  GroupCallBed& MakeWithGroups(size_t n) {
+    bed_ = std::make_unique<GroupCallBed>(n, GroupCallBed::WithGroups{});
+    return *bed_;
+  }
+
   /** Device 0 calls everyone else; each answers in turn; the call runs until every answerer is in it. */
   std::string CallEveryone(GroupCallBed& bed) {
     std::vector<size_t> invitees;
     for (size_t i = 1; i < bed.Size(); ++i) {
       invitees.push_back(i);
     }
-    const std::string call_id = bed.StartGroupCall(0, invitees);
+    return Call(bed, 0, invitees);
+  }
+
+  /** `caller` calls `invitees`; each answers in turn; the call runs until all of them are in it. */
+  std::string Call(GroupCallBed& bed, size_t caller, const std::vector<size_t>& invitees) {
+    const std::string call_id = bed.StartGroupCall(caller, invitees);
     if (call_id.empty()) {
       return {};
     }
@@ -153,12 +164,11 @@ protected:
     }
     bed.RunUntil(
         [&]() {
-          for (size_t i = 0; i < bed.Size(); ++i) {
-            if (bed.Side(i).ui->Phase() != CallPhase::InCall) {
-              return false;
-            }
+          if (bed.Side(caller).ui->Phase() != CallPhase::InCall) {
+            return false;
           }
-          return true;
+          return std::all_of(invitees.begin(), invitees.end(),
+                             [&](size_t i) { return bed.Side(i).ui->Phase() == CallPhase::InCall; });
         },
         20000);
     bed.RunFor(2000); // the hop settles; every publisher's frames flow
@@ -214,6 +224,41 @@ TEST_F(CallMembershipBedTest, AStaleCopyKeepsAMemberOnThoseDevices) {
   const std::string call_id = CallEveryone(bed);
   ASSERT_FALSE(call_id.empty());
   ExpectHolds("AStaleCopyKeepsAMemberOnThoseDevices", bed.Check(call_id), "(2) device 1 has Joined {0,1,2,3,4,6}");
+}
+
+// F1/F2 with the group's own stack (MC002 1, 3): the owner adds device 3 and device 2 misses the statement. Device 3
+// calls the group: its invite carries its copy, newer than device 2's, so device 2 rings although its copy does not
+// list device 3, catches up from device 3, and the whole call agrees — the group's lists included.
+TEST_F(CallMembershipBedTest, ADeviceThatMissedAnAddRingsAndCatchesUp) {
+  GroupCallBed& bed = MakeWithGroups(4);
+  bed.FoundGroup({0, 1, 2});
+  bed.board.Add({.to = 2,
+                 .fate = Switchboard::Fate::Drop,
+                 .times = 1,
+                 .group_kind = GroupMembershipControlType::GroupRosterStatement});
+  ASSERT_EQ(bed.OwnerSigns({0, 1, 2, 3}), 2u);
+  ASSERT_EQ(bed.CopyOf(2)->statement_epoch, 1u) << "device 2 missed the add";
+  ASSERT_EQ(bed.CopyOf(3)->statement_epoch, 2u);
+  const std::string call_id = Call(bed, 3, {0, 1, 2});
+  ASSERT_FALSE(call_id.empty());
+  ExpectHolds("ADeviceThatMissedAnAddRingsAndCatchesUp", bed.Check(call_id));
+  EXPECT_EQ(bed.CopyOf(2)->statement_epoch, 2u) << "caught up from the caller";
+}
+
+// The other way (MC002 3): device 2 missed the add and calls devices 0 and 1. Their copies are ahead, so each asks it
+// for a catch-up; its request back carries what they hold, and device 2 catches up from them.
+TEST_F(CallMembershipBedTest, ACallerThatMissedAnAddCatchesUpFromItsInvitees) {
+  GroupCallBed& bed = MakeWithGroups(4);
+  bed.FoundGroup({0, 1, 2});
+  bed.board.Add({.to = 2,
+                 .fate = Switchboard::Fate::Drop,
+                 .times = 1,
+                 .group_kind = GroupMembershipControlType::GroupRosterStatement});
+  ASSERT_EQ(bed.OwnerSigns({0, 1, 2, 3}), 2u);
+  const std::string call_id = Call(bed, 2, {0, 1});
+  ASSERT_FALSE(call_id.empty());
+  ExpectHolds("ACallerThatMissedAnAddCatchesUpFromItsInvitees", bed.Check(call_id));
+  EXPECT_EQ(bed.CopyOf(2)->statement_epoch, 2u) << "caught up from its invitees";
 }
 
 // F8: a decline that names a joined member, sent by someone else, demoted her row on the receiver (and with it her

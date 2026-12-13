@@ -396,6 +396,8 @@ Roe<void> CallSessionWorkflow::InviteParticipant(const std::string& call_id, con
   if (add == CallAddVerdict::Guest) {
     invite->guest = true;
     invite->brought_by = *local;
+  } else if (invite->origin_group_id && !invite->origin_group_id->empty() && host_.wire.group_copy_state) {
+    invite->group_copy = host_.wire.group_copy_state(*invite->origin_group_id); // MC002 1: to members only
   }
   auto detail = CallControlCodec::EncodeInvite(*invite);
   if (!detail) {
@@ -1556,12 +1558,24 @@ bool CallSessionWorkflow::ShouldIgnoreInvite(const CallInviteDetail& invite, con
     log().info << "CallInvite ignored; already joined call_id=" << invite.call_id;
     return true;
   }
+  // MC002 3: the caller's copy of the group first — behind or ahead, the conversation asks the caller for a catch-up.
   // A group call from someone the roster this device holds does not list (removed, or the group was dissolved and
-  // nobody is in it) does not ring. A roster not held yet says nothing and is no reason to stay silent.
-  if (invite.origin_group_id && !invite.origin_group_id->empty() &&
-      KnownOutOfGroup(*invite.origin_group_id, sender_identity)) {
-    log().info << "CallInvite ignored; sender not in the group call_id=" << invite.call_id;
-    return true;
+  // nobody is in it) does not ring — unless the caller's copy is newer: this device is behind, and rings while it
+  // catches up. A roster not held yet says nothing and is no reason to stay silent.
+  if (invite.origin_group_id && !invite.origin_group_id->empty()) {
+    const GroupCopyOrder order =
+        invite.group_copy && host_.wire.note_group_copy
+            ? host_.wire.note_group_copy(*invite.origin_group_id, *invite.group_copy, sender_identity)
+            : GroupCopyOrder::Unknown;
+    if (KnownOutOfGroup(*invite.origin_group_id, sender_identity)) {
+      if (order != GroupCopyOrder::Behind) {
+        log().info << "CallInvite ignored; sender not in the group call_id=" << invite.call_id;
+        return true;
+      }
+      log().info << "CallInvite from a sender our copy of the group does not list rings: their copy is newer "
+                    "(catching up) call_id="
+                 << invite.call_id;
+    }
   }
   // A replayed invite for a call this device already ended must not re-arm the ring (it hijacked the accept button
   // mid-call and joined a dead call id).

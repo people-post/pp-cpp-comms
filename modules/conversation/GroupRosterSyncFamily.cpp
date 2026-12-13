@@ -58,8 +58,9 @@ Roe<void> ApplyReply(IGroupRosterStore& roster, const std::string& local_account
   }
   GroupDissolvedApplied dissolved;
   group_roster_sync::GroupViewApplied view;
+  const char* ignored_because = "";
   auto applied = group_roster_sync::ApplyReply(roster, *reply, local_account, replier, hooks.cards, util::NowUnixMs(),
-                                               &dissolved, &view);
+                                               &dissolved, &view, &ignored_because);
   if (!applied) {
     return applied.error();
   }
@@ -79,7 +80,8 @@ Roe<void> ApplyReply(IGroupRosterStore& roster, const std::string& local_account
       << "Roster reply group_id=" << reply->group_id << " from=" << replier
       << " statement=" << (reply->statement ? reply->statement->roster_epoch : 0) << " removed=" << reply->removed
       << " changes=" << reply->changes.size() << (reply->more ? "+" : "") << " -> "
-      << kOutcome[static_cast<int>(*applied)];
+      << kOutcome[static_cast<int>(*applied)]
+      << (*applied == group_roster_sync::ReplyOutcome::Ignored ? std::string(" (") + ignored_because + ")" : "");
   return {};
 }
 
@@ -87,6 +89,8 @@ Roe<void> ApplyReply(IGroupRosterStore& roster, const std::string& local_account
 Roe<void> ApplySiblingDissolved(IGroupRosterStore& roster, const std::string& local_account, const std::string& detail,
                                 const std::string& sender, const DissolvedFn& on_dissolved) {
   if (sender != local_account) {
+    logging::getLogger(kGroupRosterSyncLogger).info << "sibling dissolve refused (not from our own account) from="
+                                                    << sender;
     return {}; // only our own devices speak for our account
   }
   auto statement = group_roster_sync_codec::DecodeStatement(detail);

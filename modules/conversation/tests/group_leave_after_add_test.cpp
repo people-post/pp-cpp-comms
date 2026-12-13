@@ -109,7 +109,7 @@ protected:
     }
     const GroupMetadata metadata = owner.roster->LoadMetadata(kGroupId).value().value();
     GroupRosterStatement draft =
-        grs::OwnerDraft(*owner.roster, metadata, rows, {}, alice.Id(), alice.Key(), Cards(), kNowMs);
+        grs::OwnerDraft(*owner.roster, metadata, rows, {}, {}, alice.Id(), alice.Key(), Cards(), kNowMs);
     auto signed_ = group_roster_statement::SignStatement(alice, alice.Key(), std::move(draft));
     EXPECT_TRUE(signed_) << signed_.error().message;
     const GroupRosterStatement next = signed_ ? *signed_ : GroupRosterStatement{};

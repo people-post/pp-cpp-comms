@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common/Error.h"
+#include "conversation/types/GroupCopyState.h"
 
 #include <optional>
 #include <set>
@@ -52,6 +53,18 @@ public:
    */
   virtual std::optional<SessionGroupStanding> StandingIn(const std::string& group_id,
                                                          const std::string& account) const = 0;
+  /**
+   * MC002 1: the copy of `group_id` this device holds (its statement's epoch, its changes' hash), which a group call's
+   * invite to a member carries; none when this device holds no roster for the group.
+   */
+  virtual std::optional<GroupCopyState> CopyStateOf(const std::string& group_id) const = 0;
+  /**
+   * MC002 3: `peer`'s copy of `group_id` (a group call's invite carried it) against this device's. Behind or ahead,
+   * this device asks `peer` for a catch-up — its request carries its own copy state, so a peer that is behind catches
+   * up from it in turn (at most once per group per catch-up gap, the request every group copy and change uses).
+   */
+  virtual GroupCopyOrder NoteCopyState(const std::string& group_id, const GroupCopyState& theirs,
+                                       const std::string& peer) = 0;
 };
 
 } // namespace pp::conversation
