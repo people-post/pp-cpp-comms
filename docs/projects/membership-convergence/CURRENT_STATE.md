@@ -1,7 +1,8 @@
 # Membership convergence — current state
 
 **Updated:** 2026-12-13
-**Phase:** M3, the group's list converges (M1–M2 released in v0.27.0). MC001–MC006 accepted (Hongwei, 2026-12-12).
+**Phase:** M4, "can't hear" is local (M1–M2 released in v0.27.0, M3 in v0.28.0). MC001–MC006 accepted (Hongwei,
+2026-12-12).
 
 Ordering and checkboxes: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
 
@@ -38,6 +39,12 @@ Ordering and checkboxes: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.m
    more (MC002 1, 3); an invite from a caller this device's copy lacks rings when the caller's copy is newer. The bed
    runs each device's group stack: a device that missed an add rings and catches up, and so does a caller. The app
    passes the catch-up port to the call's conversation. Left: the gate (with the mixed-version run).
+
+6. **M4 — "can't hear" is local.** Built, one commit per rule: only the coordinator of those who would remain takes a
+   lost participant as gone (and rotates); any other device keeps them, logs it, and sends nothing; the bed's F10 pair
+   (a device that cannot hear a member keeps her and the call agrees; the coordinator's word reaches everyone). Live's
+   view and the call screen's member say `hearing` (Heard, Reconnecting, CantHear). Two gaps found and closed: a
+   gone clock never came back when frames did, and a roster that took the owner out never handed the hop over.
 
 ## Related
 

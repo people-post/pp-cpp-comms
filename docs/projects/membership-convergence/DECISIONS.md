@@ -178,6 +178,12 @@ one device can lose a person the others still hear.
    (the quiet window) | CantHear (past the gone window, kept). Live reports the level; calls decides that a
    non-coordinator keeps the person. The words are the product's.
 
+5. **As built (M4):** "the key's coordinator" is the coordinator of those who would remain (the lowest identity among
+   the joined without X: the one who rotates without X), so a lost coordinator is decided by the next in line. A gone
+   clock in live is heard again at X's next frame (it was kept until a leave), and a later silence is a gone of its
+   own. The hop's owner hand-over (LS009 change 5) also runs when the coordinator's roster takes the owner out, not
+   only on a device's own "gone". The call screen's member carries `hearing` too.
+
 **Rationale:** Being heard by some and not others is a path problem; removing the person for everyone fixes nothing
 and hides it. The coordinator's view is the one tied to the key, so it is the one that can act.
 **Alternatives:** Majority vote on "gone" (traffic and a quorum for a rare case); keep V067 4 (the field case's F10);
