@@ -4,7 +4,7 @@
 #include "delivery/hub/NodeRelayAccess.h"
 
 #include "core/error/AppError.h"
-#include "mesh/l4/shared/InboundReply.h"
+#include "amp/link/InboundReply.h"
 #include "mesh/testing/mesh_test_harness.h"
 #include "delivery/PeerPort.h"
 #include "delivery/testing/PumpInBackground.h"
@@ -136,7 +136,7 @@ void NodeRelayAccessTest::ServeRelay(std::mutex& mu, std::vector<Object>& calls)
   ports_b_ = AmpPeerPorts(*mesh_->runtime_b);
   server_ = ports_b_->Port(kRpcRelayProtocolId, RelayCallPolicy());
   ASSERT_TRUE(server_->Serve([this, &mu, &calls](pp::amp::PortChannel channel) {
-    (void)channel.session->SetPolicy(mesh::InboundReplyPolicy(pp::amp::ControlJsonChannelPolicy()));
+    (void)channel.session->SetPolicy(amp::InboundReplyPolicy(pp::amp::ControlJsonChannelPolicy()));
     std::shared_ptr<pp::amp::ChannelSession> own = channel.session; // the handler holds it until it closes
     channel.session->SetFrameHandler([this, &mu, &calls, own](Roe<std::vector<uint8_t>> frame) {
       const std::shared_ptr<pp::amp::ChannelSession>& session = own;
@@ -148,7 +148,7 @@ void NodeRelayAccessTest::ServeRelay(std::mutex& mu, std::vector<Object>& calls)
         calls.push_back(*call);
       }
       const std::string ok = R"({"status":200,"body":{"challenge":"c1"}})";
-      mesh::MakeInboundReply(session, mesh_->MakePostIoB())->Send(std::vector<uint8_t>(ok.begin(), ok.end()));
+      amp::MakeInboundReply(session, mesh_->MakePostIoB())->Send(std::vector<uint8_t>(ok.begin(), ok.end()));
       return true;
     });
   }));

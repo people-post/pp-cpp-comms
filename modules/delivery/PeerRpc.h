@@ -4,7 +4,7 @@
 
 #include "amp/L3/ChannelPolicy.h"
 #include "amp/link/ProtocolPort.h"
-#include "mesh/l4/shared/InboundReply.h"
+#include "amp/link/InboundReply.h"
 
 #include "common/CodedFailure.h"
 
@@ -74,11 +74,11 @@ void AskPeer(const std::shared_ptr<PeerPort>& port, PeerRpcRequest request, std:
 PeerRpcRoe AskPeerAndWait(const std::shared_ptr<PeerPort>& port, PeerRpcRequest request);
 
 /** The reply side of a served request: Send (any number), then the channel closes once the last copy goes. */
-using PeerRpcReply = mesh::InboundReply;
+using PeerRpcReply = amp::InboundReply;
 
 /**
  * Serves one request/answer protocol on a port. Each peer's channel is bound with `inbound_policy` (kept open for the
- * worker's reply: mesh::InboundReplyPolicy), its request's frames read on the io lane, then handed to `handler` on the
+ * worker's reply: amp::InboundReplyPolicy), its request's frames read on the io lane, then handed to `handler` on the
  * worker (none: inline on the lane) with the link's authenticated PeerId and the reply. The reply reaches the lane
  * through the port: nothing once the port is detached (the mesh stopping), so a late reply never reaches a runtime that
  * is gone. Serving stops at Stop, at Attach of another port, and with the port's wiring (a rewire detaches a mesh port:
