@@ -1460,7 +1460,9 @@ TEST_F(CallGroupStackComposeTest, ACallFromSomeoneOurCopyLacksRingsWhenTheirCopy
   sides_[kA].conversation->copy_state = [](const std::string&) {
     return std::optional(GroupCopyState{.statement_epoch = 9, .changes_hash = {}});
   };
-  sides_[kB].conversation->compare = [](const std::string&, const GroupCopyState&) { return GroupCopyOrder::Behind; };
+  sides_[kB].conversation->compare = [](const std::string&, const GroupCopyState&, const std::string&) {
+    return GroupCopyOrder::Behind;
+  };
   const std::string call_id = StartGroupCall();
   ASSERT_FALSE(call_id.empty());
   DrainUntil([&]() {
@@ -1476,7 +1478,9 @@ TEST_F(CallGroupStackComposeTest, ACallFromSomeoneOurCopyLacksStaysSilentWhenThe
   sides_[kA].conversation->copy_state = [](const std::string&) {
     return std::optional(GroupCopyState{.statement_epoch = 3, .changes_hash = {}});
   };
-  sides_[kB].conversation->compare = [](const std::string&, const GroupCopyState&) { return GroupCopyOrder::Ahead; };
+  sides_[kB].conversation->compare = [](const std::string&, const GroupCopyState&, const std::string&) {
+    return GroupCopyOrder::Ahead;
+  };
   const std::string call_id = StartGroupCall();
   ASSERT_FALSE(call_id.empty());
   PumpWire();

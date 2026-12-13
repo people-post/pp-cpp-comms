@@ -33,7 +33,7 @@ GroupCopyOrder FakeLiveSessionConversation::NoteCopyState(const std::string& gro
     std::lock_guard lock(mutex_);
     noted_.push_back({group_id, theirs, peer});
   }
-  return compare ? compare(group_id, theirs) : GroupCopyOrder::Unknown;
+  return compare ? compare(group_id, theirs, peer) : GroupCopyOrder::Unknown;
 }
 
 std::vector<FakeLiveSessionConversation::NotedCopy> FakeLiveSessionConversation::Noted() const {

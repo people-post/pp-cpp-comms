@@ -30,7 +30,8 @@ public:
   /** This device's copy of a group; unset or none: no roster held. */
   std::function<std::optional<GroupCopyState>(const std::string& group_id)> copy_state;
   /** A peer's copy against ours; unset: Unknown. Each call is kept (Noted). */
-  std::function<GroupCopyOrder(const std::string& group_id, const GroupCopyState& theirs)> compare;
+  std::function<GroupCopyOrder(const std::string& group_id, const GroupCopyState& theirs, const std::string& peer)>
+      compare;
   struct NotedCopy {
     std::string group_id;
     GroupCopyState theirs;

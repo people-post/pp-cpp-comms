@@ -4,12 +4,22 @@
 // each device with its own copy of the group's member list, and a switchboard on call control that drops or holds a
 // message by kind, sender and receiver. After a scenario settles, Check() reads every device and names each broken
 // invariant (docs/projects/membership-convergence/DESIGN.md § The test bed).
+//
+// With the group's own stack (`WithGroups`), each device's copy is a real roster store read through the real
+// LiveSessionConversation; the owner (device 0) signs statements with its account key, and the statements and the
+// catch-up's requests and replies go through the same switchboard, handled by the conversation's group_roster_sync as
+// the membership workflow does (BeginCatchUp, Answer, ApplyReply, one limiter per device).
 
 #include "calls/testing/InMemoryCallStores.h"
 #include "calls/testing/call_stack_compose_support.h"
 #include "live/types/MediaSessionsOwner.h"
 #include "calls/CallControlCodec.h"
 #include "calls/ICallSessionStore.h"
+#include "conversation/GroupRosterStatement.h"
+#include "conversation/GroupRosterSync.h"
+#include "conversation/GroupRosterSyncCodec.h"
+#include "conversation/LiveSessionConversation.h"
+#include "conversation/testing/InMemoryGroupStores.h"
 
 #include "mesh/l4/media_relay/client/IMediaRelayClient.h"
 
@@ -238,13 +248,17 @@ private:
   std::set<std::string> unreachable_;
 };
 
-/** A call-control message on its way: who sent it to whom, and its kind (none: not call control). */
+/**
+ * A message on its way: who sent it to whom, and its kind — call control (`kind`), or the group's own (`group_kind`:
+ * a statement, a catch-up's request or reply, the detail in `msg.payload_json`).
+ */
 struct Envelope {
   size_t from = 0;
   size_t to = 0;
   ThreadMessage msg;
   std::string sender;
   std::optional<CallControlType> kind;
+  std::optional<GroupMembershipControlType> group_kind;
 };
 
 /**
@@ -264,6 +278,8 @@ public:
     int times = -1;
     /** In (0, 1): drop this share of matches, drawn from the seed (fate must be Drop). */
     double share = 1.0;
+    /** A group message's kind (a rule with `kind` set matches call control only). */
+    std::optional<GroupMembershipControlType> group_kind;
   };
 
   void Add(Rule rule) { rules_.push_back({rule, 0}); }
@@ -277,8 +293,9 @@ public:
 
   Fate Judge(const Envelope& env) {
     for (auto& [rule, used] : rules_) {
-      if ((rule.kind && rule.kind != env.kind) || (rule.from && *rule.from != env.from) ||
-          (rule.to && *rule.to != env.to) || (rule.times >= 0 && used >= rule.times)) {
+      if ((rule.kind && rule.kind != env.kind) || (rule.group_kind && rule.group_kind != env.group_kind) ||
+          (rule.from && *rule.from != env.from) || (rule.to && *rule.to != env.to) ||
+          (rule.times >= 0 && used >= rule.times)) {
         continue;
       }
       if (rule.share < 1.0 && Draw() >= rule.share) {
@@ -303,9 +320,11 @@ private:
   double Draw() { return std::uniform_real_distribution<double>(0.0, 1.0)(rng_); }
 
   void Note(const Envelope& env, Fate fate) {
-    log_.push_back(std::string(fate == Fate::Drop ? "drop " : "hold ") +
-                   (env.kind ? CallControlTypeToWire(*env.kind) : std::string("?")) + " " + std::to_string(env.from) +
-                   "→" + std::to_string(env.to));
+    const std::string kind = env.kind         ? CallControlTypeToWire(*env.kind)
+                             : env.group_kind ? GroupMembershipControlTypeToWire(*env.group_kind)
+                                              : std::string("?");
+    log_.push_back(std::string(fate == Fate::Drop ? "drop " : "hold ") + kind + " " + std::to_string(env.from) + "→" +
+                   std::to_string(env.to));
   }
 
   std::vector<std::pair<Rule, int>> rules_;
@@ -334,7 +353,15 @@ public:
   static constexpr char kHopPeerId[] = "12D3KooWMembershipBedMediaRelayHop";
   static constexpr char kHopMultiaddr[] = "/ip4/1.2.3.4/udp/443/adp/2/p2p/12D3KooWMembershipBedMediaRelayHop";
 
-  explicit GroupCallBed(size_t n) : group_of(n), sides_(n), relays_(n), inboxes_(n) {
+  struct WithGroups {};
+
+  explicit GroupCallBed(size_t n) : GroupCallBed(n, false) {}
+  /** The bed with the group's own stack: each device's copy a roster store (FoundGroup, OwnerSigns). */
+  GroupCallBed(size_t n, WithGroups /*groups*/) : GroupCallBed(n, true) {}
+
+private:
+  GroupCallBed(size_t n, bool with_groups)
+      : group_of(n), sides_(n), relays_(n), inboxes_(n), rosters_(n), limiters_(n) {
     for (size_t i = 0; i < n; ++i) {
       relays_[i] = std::make_unique<FakeHopClient>(hop_, MeshPeerIdOf(i));
       sides_[i].mesh_config.bootstrap_peers = {kHopMultiaddr};
@@ -352,6 +379,9 @@ public:
         return held;
       };
       test::BuildStackSide(sides_[i], "bed_" + std::to_string(i), static_cast<uint8_t>(0x30 + i), options);
+      if (with_groups) {
+        ReadRosterStore(i);
+      }
     }
     for (size_t i = 0; i < n; ++i) {
       for (size_t j = 0; j < n; ++j) {
@@ -368,6 +398,7 @@ public:
     }
   }
 
+public:
   /** Before AppRuntime shuts down: the stacks stop. */
   void SoftStop() {
     for (test::StackSide& side : sides_) {
@@ -380,6 +411,69 @@ public:
     for (test::StackSide& side : sides_) {
       test::DestroyStackSide(side);
     }
+    conversations_.clear();
+    rosters_.clear();
+  }
+
+  // ---- The group's own stack (WithGroups) ----
+
+  /** The owner (device 0) founds the group with `members` (indexes, the owner among them) at epoch 1; each holds it. */
+  void FoundGroup(const std::vector<size_t>& members) {
+    const GroupRosterStatement statement = Sign(1, members);
+    for (size_t i : members) {
+      Hold(i, statement);
+    }
+  }
+
+  /**
+   * The owner signs the next statement listing `members` and sends it to each of them but itself (through the
+   * switchboard: a statement can be dropped). Returns its epoch.
+   */
+  uint64_t OwnerSigns(const std::vector<size_t>& members) {
+    const uint64_t epoch = group_roster_sync::CopyState(*rosters_[0], kGroupId).statement_epoch + 1;
+    const GroupRosterStatement statement = Sign(epoch, members);
+    Hold(0, statement);
+    for (size_t i : members) {
+      if (i != 0) {
+        SendGroup(0, i, GroupMembershipControlType::GroupRosterStatement,
+                  group_roster_sync_codec::EncodeStatement(statement));
+      }
+    }
+    Pump();
+    return epoch;
+  }
+
+  /** Device `i`'s copy of the group (none: it holds no roster for it). */
+  std::optional<GroupCopyState> CopyOf(size_t i) const {
+    return group_roster_sync::HeldCopyState(*rosters_[i], kGroupId);
+  }
+
+  /** (1) Every device that holds the group holds the same copy and the same members. One line per break. */
+  std::vector<std::string> CheckGroups() const {
+    std::vector<std::string> broken;
+    std::optional<size_t> first;
+    for (size_t i = 0; i < sides_.size(); ++i) {
+      const std::optional<GroupCopyState> copy = CopyOf(i);
+      if (!copy) {
+        continue;
+      }
+      if (!first) {
+        first = i;
+        continue;
+      }
+      const GroupCopyState theirs = *CopyOf(*first);
+      if (!(*copy == theirs)) {
+        broken.push_back("(1) device " + std::to_string(i) + " holds statement " +
+                         std::to_string(copy->statement_epoch) + ", device " + std::to_string(*first) + " " +
+                         std::to_string(theirs.statement_epoch) +
+                         (copy->statement_epoch == theirs.statement_epoch ? " (other changes)" : ""));
+      }
+      if (GroupMembersNow(*rosters_[i], kGroupId) != GroupMembersNow(*rosters_[*first], kGroupId)) {
+        broken.push_back("(1) device " + std::to_string(i) + " lists other members than device " +
+                         std::to_string(*first));
+      }
+    }
+    return broken;
   }
 
   size_t Size() const { return sides_.size(); }
@@ -455,7 +549,7 @@ public:
             case Switchboard::Fate::Deliver:
               break;
           }
-          (void)sides_[to].Deliver(env.msg, env.sender); // a refusal is the stack's answer, not the wire's
+          DeliverEnvelope(env); // a refusal is the stack's answer, not the wire's
           moved = true;
         }
       }
@@ -471,7 +565,7 @@ public:
     std::vector<Envelope> held;
     held.swap(held_);
     for (Envelope& env : held) {
-      (void)sides_[env.to].Deliver(env.msg, env.sender);
+      DeliverEnvelope(env);
     }
     Pump();
   }
@@ -549,8 +643,8 @@ public:
 
   /**
    * The invariants among the devices in the call (`in_call`): (2) one Joined set, and it is the devices in the call;
-   * (3) one media epoch; (4) each plays exactly its Joined others. (1), the group's lists, and (5), no unexplained drop,
-   * join with the group's own stack. Returns one line per break; empty when all hold.
+   * (3) one media epoch; (4) each plays exactly its Joined others; with the group's own stack, (1) every device that
+   * holds the group holds the same copy (CheckGroups). Returns one line per break; empty when all hold.
    */
   std::vector<std::string> Check(const std::string& call_id, int window_ms = 1500) {
     const std::vector<DeviceView> views = Read(call_id, window_ms);
@@ -578,6 +672,11 @@ public:
                          Names(others));
       }
     }
+    if (!rosters_.empty() && rosters_[0]) {
+      for (std::string& line : CheckGroups()) {
+        broken.push_back(std::move(line));
+      }
+    }
     return broken;
   }
 
@@ -592,6 +691,125 @@ public:
 private:
   static std::string MeshPeerIdOf(size_t i) {
     return std::string("12D3KooWMembershipBedSide") + static_cast<char>('A' + i);
+  }
+
+  void DeliverEnvelope(const Envelope& env) {
+    if (env.group_kind) {
+      DeliverGroup(env);
+      return;
+    }
+    (void)sides_[env.to].Deliver(env.msg, env.sender);
+  }
+
+  /** Device `i`'s call stack reads the group through the real conversation over its own roster store. */
+  void ReadRosterStore(size_t i) {
+    test::StackSide& side = sides_[i];
+    rosters_[i] = std::make_unique<InMemoryGroupRosterStore>(*side.store);
+    InMemoryGroupRosterStore* rosters = rosters_[i].get();
+    auto real = std::make_shared<LiveSessionConversation>(
+        *side.store, *side.contacts, [rosters]() { return rosters; },
+        [this, i](const std::string& /*group_id*/, const std::string& peer) { AskCatchUp(i, peer); });
+    conversations_.push_back(real);
+    FakeLiveSessionConversation& fake = *side.conversation; // the stack holds it: its answers become the real ones
+    fake.group_members = [real](const std::string& group_id) { return real->GroupMembers(group_id); };
+    fake.standing = [real](const std::string& group_id, const std::string& account) {
+      return real->StandingIn(group_id, account);
+    };
+    fake.copy_state = [real](const std::string& group_id) { return real->CopyStateOf(group_id); };
+    fake.compare = [real](const std::string& group_id, const GroupCopyState& theirs, const std::string& peer) {
+      return real->NoteCopyState(group_id, theirs, peer);
+    };
+  }
+
+  /** The owner's statement at `epoch` listing `members`, signed with its account key. */
+  GroupRosterStatement Sign(uint64_t epoch, const std::vector<size_t>& members) {
+    GroupRosterStatement draft;
+    draft.group_id = kGroupId;
+    draft.roster_epoch = epoch;
+    draft.owner_identity = Id(0);
+    for (size_t i : members) {
+      draft.members.push_back({.identity = Id(i), .role = i == 0 ? MemberRole::Owner : MemberRole::Member});
+    }
+    const std::string key = sides_[0].identity->Get().value().account_signing_public_key_b64;
+    auto signed_ = group_roster_statement::SignStatement(*sides_[0].identity, key, std::move(draft));
+    EXPECT_TRUE(signed_) << (signed_ ? "" : signed_.error().message);
+    return signed_ ? *signed_ : GroupRosterStatement{};
+  }
+
+  /** Device `i` takes `statement` (a device that held no roster for the group joins it, as an add's newcomer). */
+  void Hold(size_t i, const GroupRosterStatement& statement) {
+    if (!CopyOf(i)) {
+      GroupMetadata metadata;
+      metadata.group_id = kGroupId;
+      metadata.owner_identity = Id(0);
+      metadata.sync_state = GroupSyncState::Active;
+      ASSERT_TRUE(rosters_[i]->UpsertMetadata(metadata));
+    }
+    auto kept = group_roster_sync::KeepAndCatchUp(*rosters_[i], statement, {}, util::NowUnixMs());
+    ASSERT_TRUE(kept) << kept.error().message;
+  }
+
+  /** Device `i` asks `peer` for the group's roster (GroupMembershipWorkflow::StartCatchUp: one fresh ask per gap). */
+  void AskCatchUp(size_t i, const std::string& peer) {
+    const std::optional<size_t> to = IndexOf(peer);
+    if (!to || !limiters_[i].Allow(kGroupId, util::MonotonicNowMs())) {
+      return;
+    }
+    auto request = group_roster_sync::BeginCatchUp(*rosters_[i], kGroupId, util::NowUnixMs());
+    if (request && *request) {
+      SendGroup(i, *to, GroupMembershipControlType::GroupRosterRequest,
+                group_roster_sync_codec::EncodeRequest(**request));
+    }
+  }
+
+  /** A group message reaches `env.to`: a statement is kept, a request answered (and an asker ahead asked back), a reply applied. */
+  void DeliverGroup(const Envelope& env) {
+    InMemoryGroupRosterStore& roster = *rosters_[env.to];
+    const std::string& detail = env.msg.payload_json;
+    switch (*env.group_kind) {
+      case GroupMembershipControlType::GroupRosterStatement:
+        if (auto statement = group_roster_sync_codec::DecodeStatement(detail)) {
+          Hold(env.to, *statement);
+        }
+        return;
+      case GroupMembershipControlType::GroupRosterRequest: {
+        auto request = group_roster_sync_codec::DecodeRequest(detail);
+        if (!request) {
+          return;
+        }
+        if (auto answer = group_roster_sync::Answer(roster, *request, Id(env.from)); answer && *answer) {
+          SendGroup(env.to, env.from, GroupMembershipControlType::GroupRosterReply,
+                    group_roster_sync_codec::EncodeReply(**answer));
+        }
+        if (group_roster_sync::AskerHoldsWhatWeLack(*request, group_roster_sync::CopyState(roster, kGroupId))) {
+          AskCatchUp(env.to, Id(env.from));
+        }
+        return;
+      }
+      case GroupMembershipControlType::GroupRosterReply:
+        if (auto reply = group_roster_sync_codec::DecodeReply(detail)) {
+          (void)group_roster_sync::ApplyReply(roster, *reply, Id(env.to), Id(env.from), {}, util::NowUnixMs());
+        }
+        return;
+      default:
+        ADD_FAILURE() << "no group message of that kind in the bed";
+    }
+  }
+
+  void SendGroup(size_t from, size_t to, GroupMembershipControlType kind, std::string detail) {
+    Envelope env{.from = from, .to = to, .sender = Id(from), .group_kind = kind};
+    env.msg.payload_json = std::move(detail);
+    std::lock_guard lock(wire_mu_);
+    inboxes_[to].push_back(std::move(env));
+  }
+
+  std::optional<size_t> IndexOf(const std::string& identity) const {
+    for (size_t i = 0; i < sides_.size(); ++i) {
+      if (Id(i) == identity) {
+        return i;
+      }
+    }
+    return std::nullopt;
   }
 
   void Route(size_t from, const std::string& peer, const ThreadMessage& msg) {
@@ -649,6 +867,10 @@ private:
   std::mutex wire_mu_;
   std::vector<std::deque<Envelope>> inboxes_;
   std::vector<Envelope> held_;
+  // The group's own stack (WithGroups): each device's roster store, the conversation over it, its catch-up limiter.
+  std::vector<std::unique_ptr<InMemoryGroupRosterStore>> rosters_;
+  std::vector<std::shared_ptr<LiveSessionConversation>> conversations_;
+  std::vector<group_roster_sync::CatchUpLimiter> limiters_;
 };
 
 } // namespace pp::calls::bed
