@@ -36,7 +36,7 @@ if(WIN32)
   # CMAKE_ASM_COMPILE_OBJECT unset at generate time unless the root declares generic ASM. Generic ASM must not claim `.asm` (the extension map is last-wins: it would
   # take BoringSSL's NASM sources), and has no MSVC mapping: a cl-compatible stub, and empty runtime-library options.
   set(CMAKE_ASM_SOURCE_FILE_EXTENSIONS "s;S")
-  project(pp-cpp-comms VERSION 0.29.1 LANGUAGES CXX C ASM_MASM ASM ASM_NASM)
+  project(pp-cpp-comms VERSION 0.30.0 LANGUAGES CXX C ASM_MASM ASM ASM_NASM)
   if(NOT CMAKE_ASM_COMPILE_OBJECT)
     set(CMAKE_ASM_COMPILE_OBJECT "<CMAKE_C_COMPILER> <DEFINES> <INCLUDES> <FLAGS> /c /Fo<OBJECT> <SOURCE>")
   endif()
@@ -45,9 +45,9 @@ if(WIN32)
   endforeach()
   unset(_rt)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "iOS" OR (CMAKE_HOST_APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "Android"))
-  project(pp-cpp-comms VERSION 0.29.1 LANGUAGES CXX C OBJCXX) # media's devices and voice are Objective-C++ on Apple
+  project(pp-cpp-comms VERSION 0.30.0 LANGUAGES CXX C OBJCXX) # media's devices and voice are Objective-C++ on Apple
 else()
-  project(pp-cpp-comms VERSION 0.29.1 LANGUAGES CXX C)
+  project(pp-cpp-comms VERSION 0.30.0 LANGUAGES CXX C)
 endif()
 
 # Release unless the command line says otherwise, for this repo's own builds (a single-config generator, no build type
@@ -72,14 +72,15 @@ option(PP_COMMS_BUILD_TESTS "Build pp-cpp-comms' tests" ${PROJECT_IS_TOP_LEVEL})
 option(PP_COMMS_BUILD_LAB "Build the lab node (pp-comms-lab-node)" OFF)
 
 set(PP_HEADLESS OFF CACHE BOOL "Leave out media's devices and what needs them (calls, voice messages)")
-# pp-cpp-core's root module, included below, reads these as plain variables: the build's tests and the testing/ kits
-# (the lab's stores) follow this repo's switches, not a consumer's PP_CORE_BUILD_TESTS, and the version its product
-# target names is the consumer's when it set one. Plain variables stay in this directory (CS018). Core sets
-# PP_BUILD_TESTS, which the modules' folders read, from PP_CORE_BUILD_TESTS.
+# pp-cpp-core's root module, included below, reads these as plain variables: its testing setup (the lab's stores) follows
+# this repo's switches, not a consumer's, core's own tests never come in (core's CI runs them), and the version its
+# product target names is the consumer's when it set one. Plain variables stay in this directory (CS018). Core sets
+# PP_BUILD_TESTS, which the modules' folders read, from PP_CORE_TESTING.
+set(PP_CORE_BUILD_TESTS OFF)
 if(PP_COMMS_BUILD_TESTS OR PP_COMMS_BUILD_LAB)
-  set(PP_CORE_BUILD_TESTS ON)
+  set(PP_CORE_TESTING ON) # googletest, the pp-specs vectors, the testing/ kits
 else()
-  set(PP_CORE_BUILD_TESTS OFF)
+  set(PP_CORE_TESTING OFF)
 endif()
 if(NOT DEFINED PP_VERSION)
   set(PP_VERSION "${PROJECT_VERSION}")
