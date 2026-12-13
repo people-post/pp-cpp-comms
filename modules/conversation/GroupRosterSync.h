@@ -307,12 +307,12 @@ enum class ReplyOutcome {
  * the roster recomputed (ApplyView); the check ends active when the roster lists us, removed when not. With no
  * statement, only the owner's `removed` counts. Later replies to the same request still apply (the owner's own reply
  * wins when it arrives). A statement that is the owner's dissolve ends the group (`Dissolved`; what it voided in
- * `dissolved`). A reply with `more` is the caller's to ask again.
+ * `dissolved`). A reply with `more` is the caller's to ask again. An ignored reply says why in `ignored_because` (MC001 6).
  */
 Roe<ReplyOutcome> ApplyReply(IGroupRosterStore& roster, const group_roster_sync_codec::RosterReply& reply,
                              const std::string& local_identity, const std::string& replier,
                              const GroupCardLookup& cards, int64_t now_ms, GroupDissolvedApplied* dissolved = nullptr,
-                             GroupViewApplied* applied = nullptr);
+                             GroupViewApplied* applied = nullptr, const char** ignored_because = nullptr);
 
 /** An unanswered check is asked again when a group message shows a member is online. */
 inline constexpr int64_t kCheckRetryMs = 15000;

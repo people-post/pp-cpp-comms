@@ -1100,7 +1100,13 @@ Roe<bool> TakeReply(IGroupRosterStore& roster, const group_roster_sync_codec::Ro
 Roe<ReplyOutcome> ApplyReply(IGroupRosterStore& roster, const group_roster_sync_codec::RosterReply& reply,
                              const std::string& local_identity, const std::string& replier,
                              const GroupCardLookup& cards, const int64_t now_ms, GroupDissolvedApplied* dissolved,
-                             GroupViewApplied* applied) {
+                             GroupViewApplied* applied, const char** ignored_because) {
+  const auto ignored = [ignored_because](const char* why) {
+    if (ignored_because) {
+      *ignored_because = why;
+    }
+    return ReplyOutcome::Ignored;
+  };
   auto lock = IGroupRosterStore::LockForUpdate();
   auto metadata = MetadataOf(roster, reply.group_id);
   if (!metadata) {
@@ -1108,7 +1114,7 @@ Roe<ReplyOutcome> ApplyReply(IGroupRosterStore& roster, const group_roster_sync_
   }
   if (metadata->sync_state == GroupSyncState::Dissolved || metadata->sync_request_id.empty() ||
       reply.request_id != metadata->sync_request_id) {
-    return ReplyOutcome::Ignored;
+    return ignored(metadata->sync_state == GroupSyncState::Dissolved ? "the group is over" : "not our latest request");
   }
   const auto settle = [&](GroupSyncState state) -> Roe<ReplyOutcome> {
     auto now = MetadataOf(roster, reply.group_id);
@@ -1126,7 +1132,7 @@ Roe<ReplyOutcome> ApplyReply(IGroupRosterStore& roster, const group_roster_sync_
     if (reply.removed && replier == metadata->owner_identity) {
       return settle(GroupSyncState::Removed);
     }
-    return ReplyOutcome::Ignored;
+    return ignored("no statement, and no removal from the owner");
   }
   const GroupRosterStatement& statement = *reply.statement;
   if (statement.dissolved) {
@@ -1134,7 +1140,7 @@ Roe<ReplyOutcome> ApplyReply(IGroupRosterStore& roster, const group_roster_sync_
     // dissolve; one that does not hold tells us nothing.
     auto ended = ApplyDissolvedStatement(roster, statement, local_identity);
     if (!ended || !ended->applied) {
-      return ReplyOutcome::Ignored;
+      return ignored("a dissolve that does not hold");
     }
     if (dissolved) {
       *dissolved = std::move(*ended);
@@ -1142,7 +1148,7 @@ Roe<ReplyOutcome> ApplyReply(IGroupRosterStore& roster, const group_roster_sync_
     return ReplyOutcome::Dissolved;
   }
   if (auto valid = group_roster_statement::Verify(statement, metadata->owner_identity); !valid) {
-    return ReplyOutcome::Ignored;
+    return ignored("its statement does not verify for the owner we know");
   }
   auto listed = TakeReply(roster, reply, local_identity, cards, now_ms, applied);
   if (!listed) {

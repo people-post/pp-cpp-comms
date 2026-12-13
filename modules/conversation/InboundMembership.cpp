@@ -141,7 +141,8 @@ Roe<void> InboundMembership::ApplyGroupChange(ThreadMessage& message, const std:
     return member.error();
   }
   if (local_account.empty() || !*member) {
-    return {}; // not our group (any more)
+    LogRefused("group change", "not our group any more", change->group_id, actor_identity);
+    return {};
   }
   // From the signer's device, or a member handing it on: the change speaks for its signer only (checked below).
   if (actor_identity != change->signer) {
@@ -277,6 +278,11 @@ void InboundMembership::NoteCopyState(const std::string& group_id, const GroupCo
   }
 }
 
+void InboundMembership::LogRefused(const char* what, const char* why, const std::string& group_id,
+                                   const std::string& from) const {
+  log().info << what << " refused (" << why << ") group_id=" << group_id << " from=" << from;
+}
+
 void InboundMembership::NoteChangeBase(const GroupChange& change, const std::string& sender,
                                        MembershipOutcome* outcome) const {
   const GroupCopyState ours = group_roster_sync::CopyState(group_roster_, change.group_id);
@@ -339,7 +345,8 @@ Roe<void> InboundMembership::ApplyGroupSettingChanged(const ThreadMessage& messa
   }
   auto member = group_roster_.IsMember(group_id, local_account);
   if (!member || !*member) {
-    return {}; // not our group (any more)
+    LogRefused("group setting", "not our group any more", group_id, actor_identity);
+    return {};
   }
   auto detail = group_roster_sync_codec::DetailOf(message);
   auto statement = detail ? group_roster_sync_codec::StatementIn(*detail) : std::nullopt;
@@ -356,7 +363,8 @@ Roe<void> InboundMembership::ApplyGroupSettingChanged(const ThreadMessage& messa
     return kept.error();
   }
   if (!*kept) {
-    return {}; // an older roster than ours: nothing changes, no line
+    LogRefused("group setting", "an older roster than ours", group_id, actor_identity); // nothing changes, no line
+    return {};
   }
   FinishView(group_id, applied, local_account, outcome); // a roster without us: we were removed
   auto thread = store_.FindGroupThread(group_id);
@@ -383,15 +391,23 @@ Roe<void> InboundMembership::ApplyRosterStatement(const ThreadMessage& message, 
     return statement.error();
   }
   auto member = group_roster_.IsMember(statement->group_id, local_account);
-  if (!member || !*member || statement->owner_identity != actor_identity) {
-    return {}; // not our group, or not sent by the owner it names
+  if (!member || !*member) {
+    LogRefused("roster statement", "not our group", statement->group_id, actor_identity);
+    return {};
+  }
+  if (statement->owner_identity != actor_identity) {
+    LogRefused("roster statement", "not sent by the owner it names", statement->group_id, actor_identity);
+    return {};
   }
   group_roster_sync::GroupViewApplied applied;
-  if (auto kept = group_roster_sync::KeepAndCatchUp(group_roster_, *statement, sender_.AccountCards(),
-                                                    util::NowUnixMs(), &applied);
-      !kept) {
+  auto kept =
+      group_roster_sync::KeepAndCatchUp(group_roster_, *statement, sender_.AccountCards(), util::NowUnixMs(), &applied);
+  if (!kept) {
     log().warning << "Roster statement not kept group_id=" << statement->group_id << ": " << kept.error().message;
     return {};
+  }
+  if (!*kept) {
+    LogRefused("roster statement", "an older roster than ours", statement->group_id, actor_identity);
   }
   FinishView(statement->group_id, applied, local_account, outcome);
   return {};
@@ -580,13 +596,16 @@ Roe<void> InboundMembership::Apply(ThreadMessage& message, const std::string& ac
     }
   } bump_on_exit{kind.has_value()};
 
-  auto ignore_if_not_member = [this, &local_account](const std::string& group_id) -> Roe<bool> {
+  auto ignore_if_not_member = [this, &local_account, &kind, &actor_identity](const std::string& group_id) -> Roe<bool> {
     if (local_account.empty() || group_id.empty()) {
       return false;
     }
     auto is_member = group_roster_.IsMember(group_id, local_account);
     if (!is_member) {
       return is_member.error();
+    }
+    if (!*is_member) {
+      LogRefused(GroupMembershipControlTypeToWire(*kind).c_str(), "not our group any more", group_id, actor_identity);
     }
     return !*is_member; // true => ignore
   };

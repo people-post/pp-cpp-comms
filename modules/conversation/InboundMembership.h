@@ -158,6 +158,8 @@ private:
    * as a newer copy state does (same request, same limiter).
    */
   void NoteChangeBase(const GroupChange& change, const std::string& sender, MembershipOutcome* outcome) const;
+  /** MC001 6: every refusal of a membership event (a change, a statement, a setting) has a line with its reason. */
+  void LogRefused(const char* what, const char* why, const std::string& group_id, const std::string& from) const;
   /** Ask `sender` for what this device lacks of `group_id`, at most once per CatchUpLimiter::kCatchUpGapMs. */
   void CatchUpFrom(const std::string& group_id, const std::string& sender, const char* what, uint64_t their_epoch,
                    uint64_t our_epoch, MembershipOutcome& outcome) const;
