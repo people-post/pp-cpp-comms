@@ -353,6 +353,69 @@ jobs:
 
   # A product that uses only live adds this repository the documented way (docs/BUILD.md; pp-specs cpp-source-layout
   # CS019), with its own googletest and zlib: built and run, then configured again with this repository's tests on.
+  # The whole ctest on an ASan+UBSan+LSan build (cmake/Sanitizers.cmake), wherever a desktop build is planned. Its own
+  # ccache (sanitized objects differ from Release ones).
+  sanitizers:
+    needs: changes
+    if: needs.changes.outputs.desktop != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      CCACHE_COMPRESSLEVEL: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Linux deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ccache clang ninja-build libx11-dev libxext-dev libxcursor-dev libxinerama-dev libxi-dev libxrandr-dev libxfixes-dev libxrender-dev libxss-dev libgl-dev libdbus-1-dev libssl-dev libpulse-dev libasound2-dev
+
+      - name: ccache directory and key
+        run: |
+          mkdir -p .cache/ccache
+          echo "CCACHE_DIR=${{ github.workspace }}/.cache/ccache" >> "$GITHUB_ENV"
+          echo "PP_RUNNER_IMAGE=${ImageOS:-self-hosted}-${ImageVersion:-none}" >> "$GITHUB_ENV"
+
+      - name: Restore ccache
+        id: ccache-restore
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: Linux-sanitizers-ccache-v1-${{ env.PP_RUNNER_IMAGE }}-${{ hashFiles('CMakeLists.txt', 'cmake/**/*.cmake', '.github/workflows/build.yml') }}-${{ github.sha }}
+          restore-keys: |
+            Linux-sanitizers-ccache-v1-${{ env.PP_RUNNER_IMAGE }}-${{ hashFiles('CMakeLists.txt', 'cmake/**/*.cmake', '.github/workflows/build.yml') }}-
+            Linux-sanitizers-ccache-v1-${{ env.PP_RUNNER_IMAGE }}-
+
+      - name: Configure
+        run: |
+          ccache --zero-stats || true
+          cmake -B build -S . -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DPP_SANITIZE=address,undefined -DPP_COMPILER_CACHE=ON
+
+      - name: Build
+        run: cmake --build build -j "$(cmake -P cmake/HostCores.cmake)"
+
+      - name: Test
+        env:
+          # Leaks too (LeakSanitizer, on by default on Linux); what is not reported is listed in the file.
+          ASAN_OPTIONS: detect_leaks=1
+          LSAN_OPTIONS: suppressions=${{ github.workspace }}/cmake/lsan-suppressions.txt
+          UBSAN_OPTIONS: print_stacktrace=1
+        # As the build job's: the full matrix and the bed's larger seeded set are run by hand.
+        run: ctest --test-dir build -j --output-on-failure --timeout 900 -LE "matrix-full|membership-full"
+
+      - name: ccache stats
+        if: always()
+        run: ccache --show-stats || true
+
+      - name: Save ccache
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ${{ steps.ccache-restore.outputs.cache-primary-key }}
+
   consumer:
     needs: changes
     if: needs.changes.outputs.desktop != '[]'
@@ -378,7 +441,7 @@ jobs:
   # (a skip passed down where none was meant) fails it.
   required:
     if: always()
-    needs: [lint, changes, build, ios, android, consumer]
+    needs: [lint, changes, build, sanitizers, ios, android, consumer]
     runs-on: ubuntu-24.04
     steps:
       - name: Every job passed or was skipped as planned
@@ -391,12 +454,13 @@ jobs:
           IOS: ${{ needs.ios.result }}
           ANDROID: ${{ needs.android.result }}
           CONSUMER: ${{ needs.consumer.result }}
+          SANITIZERS: ${{ needs.sanitizers.result }}
         run: |
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           echo "$RESULTS" | jq -e 'to_entries | all(.value.result == "success" or .value.result == "skipped")' >/dev/null
           [ "$CHANGES" = success ] || { echo "::error::changes did not pass"; exit 1; }
-          if [ "$DESKTOP" != '[]' ] && { [ "$BUILD" = skipped ] || [ "$CONSUMER" = skipped ]; }; then
-            echo "::error::a build was planned ($DESKTOP) but the build or consumer job was skipped"; exit 1
+          if [ "$DESKTOP" != '[]' ] && { [ "$BUILD" = skipped ] || [ "$CONSUMER" = skipped ] || [ "$SANITIZERS" = skipped ]; }; then
+            echo "::error::a build was planned ($DESKTOP) but the build, consumer or sanitizers job was skipped"; exit 1
           fi
           if [ "$PHONES" = true ] && { [ "$IOS" = skipped ] || [ "$ANDROID" = skipped ]; }; then
             echo "::error::the phones were planned but a phone job was skipped"; exit 1

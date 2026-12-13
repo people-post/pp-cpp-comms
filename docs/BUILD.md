@@ -118,8 +118,26 @@ before adding it leaves media without that device.
 | A draft PR, or a PR that touches nothing a platform builds differently (outside `modules/`, `cmake/`, `CMakeLists.txt`, `third_party/`, `.gitattributes`, the workflow) | Linux and Linux headless |
 | Any other PR, a push to main, a tag, a manual run | every platform: Linux (and headless), macOS, Windows, iOS, Android |
 
-`required` passes when every job passed or was skipped as planned, and fails when a planned build was skipped. Pushes
-to main save the compiler caches every later run restores.
+Wherever a desktop build is planned, the `sanitizers` job runs the same ctest on Linux under ASan, UBSan and LSan
+([Sanitizer builds](#sanitizer-builds)). `required` passes when every job passed or was skipped as planned, and fails
+when a planned build was skipped. Pushes to main save the compiler caches every later run restores.
+
+## Sanitizer builds
+
+`-DPP_SANITIZE=address,undefined` (any `-fsanitize=` list; GCC or Clang) instruments this repo's own build and every
+library it fetches (`cmake/Sanitizers.cmake`); inside another project the sanitizers are that project's. UB stops the
+test that hit it. As CI's `sanitizers` job:
+
+```sh
+cmake -S . -B build-san -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=clang \
+  -DCMAKE_CXX_COMPILER=clang++ -DPP_SANITIZE=address,undefined
+cmake --build build-san
+ASAN_OPTIONS=detect_leaks=1 LSAN_OPTIONS=suppressions=$PWD/cmake/lsan-suppressions.txt \
+  ctest --test-dir build-san -j --timeout 900 -LE "matrix-full|membership-full"
+```
+
+`cmake/sanitizer-ignorelist.txt` (Clang) and `cmake/lsan-suppressions.txt` list code outside this repo whose reports
+are its owner's, each with the pin that drops it. A report in this repo's own code is fixed, not listed.
 
 ## Checks
 
