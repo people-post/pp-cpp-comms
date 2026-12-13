@@ -413,7 +413,7 @@ The statement as built, with these fields added inside what the owner signs. **B
 
 JSON omits `added_by`, `title`/`title_version`, `removed`, `links`, `folded` and `change_floor_epoch` when empty or 0.
 
-**Sign bytes (statement v4**, the app's release-compatibility SIGNED_FORMATS § 2.5; JSON `statement_version: 4`, `ext_b64`, a typed `owner_public_key` and `owner_signature`) — the account key (ML-DSA-65) signs; after the header every string a u32 BE length then its bytes, every integer u64 BE, every list sorted (members and removed by identity, links by `link_id`, folded by id):
+**Sign bytes (statement v4**, frozen in pp-specs' `group_roster_vectors.json`; JSON `statement_version: 4`, `ext_b64`, a typed `owner_public_key` and `owner_signature`) — the account key (ML-DSA-65) signs; after the header every string a u32 BE length then its bytes, every integer u64 BE, every list sorted (members and removed by identity, links by `link_id`, folded by id):
 
 ```
 "pp-browser:group-roster-statement" 00 u8(4)   ("pp-browser:group-dissolved" 00 u8(4) for a dissolve, G016)
@@ -425,7 +425,7 @@ removed count, then per entry: identity, removal, by
 link count, then per link: link_id, secret_hash, maker, expires_at, max_uses (0: none), uses
 folded count, then per entry: id, base_epoch
 change_floor_epoch
-ext area   (u64 BE length of the entries, then the entries: SIGNED_EXTENSIONS)
+ext area   (u64 BE length of the entries, then the entries)
 ```
 
 Verify also refuses a removed account that is also a member, a repeated removed account, link id or folded id, a folded entry below the floor, and a floor above the epoch. Nothing older verifies (the signed-format cutover is a clean break). An owner transfer is v2: `"pp-browser:group-owner-transfer" 00 u8(2)`, group_id, from, to, roster_epoch, ext area (JSON `transfer_version: 2`). Vectors: pp-specs `vectors/group_roster_vectors.json`.
