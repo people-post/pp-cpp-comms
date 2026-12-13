@@ -323,7 +323,17 @@ public:
    * wiped once the account is here.
    */
   Roe<void> ImportLinkReply(const std::string& scanned_or_pasted, const SecretText& pin);
+  /**
+   * The groups' workflow, from Initialize until Shutdown, on the thread that brings the hub up and down. Any other
+   * thread (a worker task) uses WithGroups: a Shutdown may reset the workflow under it.
+   */
   GroupMembershipWorkflow& Groups();
+  /**
+   * `step` with the groups' workflow, on the caller's thread (any), while the groups are open: from Initialize until a
+   * Shutdown (or a bring-up given up) begins. Whether it ran: not when they are not open. A Shutdown waits for a step
+   * under way before the workflow goes, so a step never meets it reset or half torn down.
+   */
+  bool WithGroups(const std::function<void(GroupMembershipWorkflow&)>& step);
   /** Invite links (making, answering joins, joining); null until messaging is up. */
   GroupInviteLinkWorkflow* GroupLinksOrNull() { return group_links_.get(); }
   /**
@@ -834,6 +844,8 @@ private:
   void SetSigningIdentity(IdentityStore* identity);
   /** Undo BuildMessagingStack and the session's mesh start without a full hub Shutdown (shutdown race). */
   void DiscardMessagingBringUp();
+  /** WithGroups runs nothing more, and a step under way has finished (another thread's). */
+  void CloseGroups();
   /** The listener now (null: none); any thread. */
   HubLifecycleListener* Listener() const { return listener_.load(std::memory_order_acquire); }
   /** The running mesh (the owner's), or null. Any thread. */
@@ -1082,6 +1094,10 @@ private:
   std::function<void()> on_mesh_ready_;
   std::function<void()> on_participant_wake_;
   bool initialized_ = false;
+  /** WithGroups may run: set once Initialize built the groups, cleared (CloseGroups) before they go. */
+  std::atomic<bool> groups_open_{false};
+  /** The steps WithGroups runs: CloseGroups waits for one under way. */
+  pp::Lifetime groups_lifetime_;
   /** The kept account cards are read once, after unlock (they live in the chat store). */
   bool kept_cards_loaded_ = false;
   bool messaging_ready_ = false;
