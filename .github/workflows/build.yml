@@ -4,13 +4,15 @@ name: build
 # headless (live and the records plane, without media's devices); iOS and Android build the libraries. `changes` decides
 # what a change needs built, as pp-cpp-core's does: docs alone build nothing (lint still runs); a draft PR, or a PR that
 # changes nothing a platform builds differently, builds on Linux alone; anything else, a push to main, a tag and a
-# manual run build everything. `required` is the one check branch protection names.
+# manual run build everything. A draft marked ready runs again, so its last run is the full one. `required` is the one
+# check branch protection names.
 
 on:
   push:
     branches: [main]
     tags: ["v*"]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 concurrency:
