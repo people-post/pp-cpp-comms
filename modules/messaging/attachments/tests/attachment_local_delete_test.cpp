@@ -929,7 +929,17 @@ TEST_F(AttachmentLocalDeleteTest, TheListReadsEveryMessageOfALongChatAndSkipsWha
 //   regression would take ~100x);
 // - an outer budget with room for a shared CI runner: about 200 ms is usual in an optimized build (Debug ~1.3x), so
 //   2x that, rather than a bound at the usual time that a busy runner crosses now and then (Windows, 212 ms).
-#ifdef NDEBUG
+//   A sanitized build (ASan: 2-3x) gets 4x the optimized budget; the scale check is the same.
+#if defined(__SANITIZE_ADDRESS__)
+#define PP_LIST_TEST_SANITIZED 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define PP_LIST_TEST_SANITIZED 1
+#endif
+#endif
+#if defined(PP_LIST_TEST_SANITIZED)
+constexpr int64_t kListBoundMs = 1600;
+#elif defined(NDEBUG)
 constexpr int64_t kListBoundMs = 400;
 #else
 constexpr int64_t kListBoundMs = 800;
