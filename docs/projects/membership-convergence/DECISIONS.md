@@ -133,6 +133,11 @@ theirs; a decline about anyone is taken from anyone.
    again by their accept or a roster; the coordinator's rotation without X ends it, since X's frames stop opening. X is
    the only writer of this fact, as of an accept. No new wire, no timer. Found by the test bed: 7 of 20 seeded runs
    left a device playing X with no tile for X.
+6. **A roster that lacks someone gets ours back** (2026-12-13). A roster whose sender does not list as Joined someone
+   this device has Joined gets this device's roster back, to that sender alone, once per such gap. Two devices that
+   each missed the other's accept and every roster naming the other never announce to each other, so neither hears
+   the other's frames (5 cannot start); the one who has both answers them. It costs nothing while everyone agrees.
+   Found by the test bed (a seeded run where two members could not hear each other at all).
 
 **Rationale:** One writer per fact removes the class of bug, not one path of it. The coordinator's rotation is the
 only "gone" that also cuts the person off, so it is the only one that can be everyone's without leaving them half in.

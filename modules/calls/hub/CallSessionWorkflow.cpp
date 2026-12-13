@@ -104,6 +104,43 @@ void CallSessionWorkflow::TellMediaWhoIsIn(const std::string& call_id) {
 void CallSessionWorkflow::DropFollowUps() {
   ++followup_epoch_;
   pending_peer_byes_.clear();
+  roster_gaps_answered_.clear();
+}
+
+void CallSessionWorkflow::AnswerARosterThatLacksSomeone(const CallRosterDetail& roster, const std::string& sender,
+                                                        const std::string& local) {
+  if (sender.empty() || sender == local) {
+    return;
+  }
+  std::string gap;
+  for (const std::string& who : call_queries::JoinedRemoteIdentities(sessions_, roster.call_id, local)) {
+    const bool listed = std::any_of(
+        roster.participants.begin(), roster.participants.end(),
+        [&](const CallRosterEntry& e) { return e.identity == who && e.state == CallParticipantState::Joined; });
+    if (!listed && who != sender) {
+      gap += who + ",";
+    }
+  }
+  if (gap.empty()) {
+    return;
+  }
+  if (roster_gaps_answered_.size() > 256) {
+    roster_gaps_answered_.clear(); // calls long over: an answer again costs one message
+  }
+  std::string& answered = roster_gaps_answered_[{roster.call_id, sender}];
+  if (answered == gap) {
+    return; // that gap had its answer: it stays theirs to take or not
+  }
+  answered = gap;
+  auto ours = host_.wire.build_roster_detail(roster.call_id);
+  if (!ours) {
+    return;
+  }
+  if (auto json = CallControlCodec::EncodeRoster(*ours); json) {
+    log().info << "CallRoster: its sender lacks who we have joined, ours goes back call_id=" << roster.call_id
+               << " to=" << sender << " lacks=" << gap;
+    (void)host_.wire.send_direct(sender, CallControlType::CallRoster, *json, "Call roster", true);
+  }
 }
 
 void CallSessionWorkflow::SetHostPorts(HostPorts ports) {
@@ -2098,6 +2135,9 @@ Roe<void> CallSessionWorkflow::HandleInboundRoster(const std::string& detail_jso
   for (const std::string& who : applied->demotions_refused) {
     log().info << "CallRoster: not taken out of the call on the sender's word call_id=" << roster->call_id
                << " from=" << sender_identity << " who=" << who;
+  }
+  if (local) {
+    AnswerARosterThatLacksSomeone(*roster, sender_identity, *local);
   }
   TellMediaWhoIsIn(roster->call_id);
   // Someone who joined a call we are in says so itself: it gets our grant. Only the sender — a roster's other names

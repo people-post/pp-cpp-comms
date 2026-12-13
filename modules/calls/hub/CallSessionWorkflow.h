@@ -488,6 +488,13 @@ private:
    * peer's leave or rejoin settles one: the grace then never ends the peer's next join.
    */
   std::unordered_map<std::string, uint64_t> pending_peer_byes_;
+  /**
+   * MC003: a roster whose sender lacks someone this device has joined gets ours back, to that sender alone — once per
+   * gap (call, sender → the joined it lacked), so two devices that disagree for good do not answer each other forever.
+   */
+  std::map<std::pair<std::string, std::string>, std::string> roster_gaps_answered_;
+  void AnswerARosterThatLacksSomeone(const CallRosterDetail& roster, const std::string& sender,
+                                     const std::string& local);
   uint64_t last_peer_bye_ = 0;
   void EndForPeerBye(const workflow_event::PeerByeGraceOver& over);
   /** The peer's join that a pending bye was about is over (it left, or joined again). */
