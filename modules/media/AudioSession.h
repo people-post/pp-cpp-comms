@@ -208,6 +208,15 @@ void ActivateForVoicePlayback();
 void ActivateForVoiceRecording();
 void ReleaseVoice();
 
+/**
+ * The incoming ring (a short holder, like a voice clip): out loud, over other apps' audio, which it ducks (iOS). While
+ * a call or a ringback has the session, nothing changes: the call's session plays the ring. ReleaseRing lets go; the
+ * session is released once no voice clip has it either, and never once a call took it. Call after the speaker opened.
+ * Everywhere without a session to manage these do nothing.
+ */
+void ActivateForRing();
+void ReleaseRing();
+
 /** Opus encoder complexity (0–10): 5 on phones (CPU / battery), 8 on desktop. */
 int OpusEncoderComplexity();
 

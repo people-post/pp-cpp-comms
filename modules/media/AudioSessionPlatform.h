@@ -32,6 +32,8 @@ public:
   virtual void ActivateForVoicePlayback() {}
   virtual void ActivateForVoiceRecording() {}
   virtual void ReleaseVoice() {}
+  virtual void ActivateForRing() {}
+  virtual void ReleaseRing() {}
 
   virtual bool SupportsSpeakerToggle() { return false; }
   virtual bool IsSpeakerphoneOn() { return false; }

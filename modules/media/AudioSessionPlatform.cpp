@@ -64,6 +64,14 @@ void ReleaseVoice() {
   Platform().ReleaseVoice();
 }
 
+void ActivateForRing() {
+  Platform().ActivateForRing();
+}
+
+void ReleaseRing() {
+  Platform().ReleaseRing();
+}
+
 bool SupportsSpeakerToggle() {
   return Platform().SupportsSpeakerToggle();
 }

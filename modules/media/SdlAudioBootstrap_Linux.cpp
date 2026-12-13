@@ -5,7 +5,7 @@
 
 namespace pp::media {
 
-void PreferLinuxAlsaAudioDriverIfUnset() {
+void ApplySdlAudioHints() {
   const char* driver = SDL_GetHint(SDL_HINT_AUDIO_DRIVER);
   if (!driver || !driver[0]) {
     SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "alsa");

@@ -57,6 +57,60 @@ TEST(IosPhoneTest, ACallIsHeardBothWaysAndHoldsTheSession) {
   EXPECT_FALSE(phone.Read().active) << "the hang-up gave the session back";
 }
 
+// The incoming ring with no call: out loud over other apps' audio (ducked), and the session let go after it.
+TEST(IosPhoneTest, TheRingIsOutLoudAndLetsTheSessionGo) {
+  FaultScript script;
+  EmulatedIosPhone phone(script);
+  AudioSession::ActivateForRing();
+  const EmulatedIosPhone::Snapshot os = phone.Read();
+  EXPECT_TRUE(os.active);
+  EXPECT_EQ(os.category, EmulatedIosPhone::Category::Playback);
+  EXPECT_EQ(os.mode, EmulatedIosPhone::Mode::Default);
+  EXPECT_EQ(os.options, EmulatedIosPhone::kMixWithOthers | EmulatedIosPhone::kDuckOthers);
+  AudioSession::ReleaseRing();
+  EXPECT_TRUE(phone.Settle());
+  EXPECT_FALSE(phone.Read().active);
+  EXPECT_TRUE(media_testing::CleanSlate({.ios = &phone}));
+}
+
+// A second call rings during a call: the call's session plays it, unchanged, and the ring's end leaves it.
+TEST(IosPhoneTest, ARingDuringACallLeavesTheCallsSession) {
+  FaultScript script;
+  EmulatedIosPhone phone(script);
+  PhoneCallRig rig(script);
+  ASSERT_EQ(rig.Start(), "");
+  ASSERT_TRUE(rig.WaitBothHear(kStart));
+  const int set_active_calls = phone.Read().set_active_calls;
+  AudioSession::ActivateForRing();
+  AudioSession::ReleaseRing();
+  EXPECT_TRUE(phone.Settle());
+  const EmulatedIosPhone::Snapshot os = phone.Read();
+  EXPECT_TRUE(os.active);
+  EXPECT_EQ(os.category, EmulatedIosPhone::Category::PlayAndRecord);
+  EXPECT_EQ(os.mode, EmulatedIosPhone::Mode::VoiceChat);
+  EXPECT_EQ(os.set_active_calls, set_active_calls) << "the ring touched the call's session";
+  EXPECT_TRUE(rig.KeepBothHearing()) << "phone hears " << rig.PhoneHearsFar() << " far hears " << rig.FarHearsPhone();
+}
+
+// The call is accepted while it rings: the call takes the session, and the ring's end does not take it away.
+TEST(IosPhoneTest, AnAcceptWhileRingingKeepsTheCallsSession) {
+  FaultScript script;
+  EmulatedIosPhone phone(script);
+  AudioSession::ActivateForRing();
+  PhoneCallRig rig(script);
+  ASSERT_EQ(rig.Start(), "");
+  AudioSession::ReleaseRing(); // the ring stops after the accept
+  EXPECT_TRUE(phone.Settle());
+  ASSERT_TRUE(rig.WaitBothHear(kStart));
+  EXPECT_TRUE(rig.KeepBothHearing()) << "phone hears " << rig.PhoneHearsFar() << " far hears " << rig.FarHearsPhone();
+  const EmulatedIosPhone::Snapshot os = phone.Read();
+  EXPECT_TRUE(os.active) << "the ring's end took the call's session";
+  EXPECT_EQ(os.category, EmulatedIosPhone::Category::PlayAndRecord);
+  ASSERT_TRUE(rig.Stop());
+  EXPECT_TRUE(phone.Settle());
+  EXPECT_TRUE(media_testing::CleanSlate({.ios = &phone}));
+}
+
 class IosTakeTest : public ::testing::TestWithParam<IosEnd> {};
 
 // D1 × R2 at M3: a phone call takes the audio while the app is in front, and gives it back with an "ended", a late

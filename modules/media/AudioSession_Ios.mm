@@ -143,6 +143,12 @@ AVAudioSessionCategoryOptions OptionsOf(const uint32_t options) {
   if (options & Port::kDefaultToSpeaker) {
     out |= AVAudioSessionCategoryOptionDefaultToSpeaker;
   }
+  if (options & Port::kMixWithOthers) {
+    out |= AVAudioSessionCategoryOptionMixWithOthers;
+  }
+  if (options & Port::kDuckOthers) {
+    out |= AVAudioSessionCategoryOptionDuckOthers;
+  }
   return out;
 }
 
@@ -157,6 +163,12 @@ uint32_t OptionsFrom(const AVAudioSessionCategoryOptions options) {
   }
   if ((options & AVAudioSessionCategoryOptionDefaultToSpeaker) != 0) {
     out |= Port::kDefaultToSpeaker;
+  }
+  if ((options & AVAudioSessionCategoryOptionMixWithOthers) != 0) {
+    out |= Port::kMixWithOthers;
+  }
+  if ((options & AVAudioSessionCategoryOptionDuckOthers) != 0) {
+    out |= Port::kDuckOthers;
   }
   return out;
 }

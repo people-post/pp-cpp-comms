@@ -51,6 +51,7 @@ run (Hongwei, 2026-12-12): the rules keep their evidence levels, and their varia
 | Device check list baseline (ar0) | Not run, by decision (Hongwei, 2026-12-12): the rules stay at their evidence levels and the code is tested against their variants |
 | The mic gap after a failed voice-pair attempt (DESIGN § Findings) | Fixed in ar3: without the unit the arbiter opens separate devices under the attempt's holds |
 | Set-once audio state (DESIGN § Findings, 2026-12-01) | The mode, the focus and the route reconciled on Android (ar3) |
+| SDL's session rewrites on iOS (R10; DESIGN § Findings) | Taken out after ar3: pp-cpp-sdl v1.1.0's hint is set, so SDL leaves the session to `AudioSession`; the incoming ring takes it through `AudioSession::ActivateForRing`, the ringback as before. A phone check of a ring during a call, with the hint, is ar5's |
 | Findings outside this repository (DESIGN § Findings, handed to their owners) | Handed over 2026-12-12 with ar3: the product's list (the Android read-back port, the honest state on screens, the earlier items) and SDL's |
 
 ## The matrix's reds (ar2)
