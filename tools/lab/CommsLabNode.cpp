@@ -437,7 +437,7 @@ private:
       config.role = mesh::MeshRole::ServingNode;
     }
     host_ = std::make_unique<mesh::MeshHost>(AppRuntimeMeshExecutors(), MetricsRegistry::Global());
-    host_->SetAppProtocols(ProductMeshProtocols());
+    protocols_ = host_->AdvertiseProtocols(ProductMeshProtocols());
     if (auto started = host_->Start(config); !started) {
       Fail("ready", "mesh start: " + started.error().message);
       return false;
@@ -1032,6 +1032,8 @@ private:
   std::unique_ptr<ContactsStore> contacts_;
   MeshConfig mesh_config_;
   std::unique_ptr<mesh::MeshHost> host_;
+  /** The product's protocols, advertised on the mesh's links while this lasts (MB003). */
+  mesh::MeshRegistration protocols_;
   // Outlive the stack (connectivity first: the relay client is built on it).
   std::unique_ptr<mesh::MeshConnectivity> connectivity_;
   std::unique_ptr<mesh::MeshMediaRelay> media_relay_;

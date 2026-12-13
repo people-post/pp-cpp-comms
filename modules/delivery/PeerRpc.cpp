@@ -206,7 +206,7 @@ struct PeerRpcServer::State : std::enable_shared_from_this<State> {
         return true;
       }
       // `reply` closes the channel once its last owner (the worker's task) lets go.
-      auto task = [weak, reply = mesh::MakeInboundReply(own, post_io), remote_peer_id,
+      auto task = [weak, reply = amp::MakeInboundReply(own, post_io), remote_peer_id,
                    request = std::exchange(*frames, {})]() mutable {
         auto state = weak.lock();
         if (!state || state->stopped.load(std::memory_order_acquire) || !state->options.handler) {

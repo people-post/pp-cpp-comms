@@ -71,7 +71,7 @@ pp::amp::ChannelPolicy AmpDirectChatTransport::OpenPolicy() {
 }
 
 pp::amp::ChannelPolicy AmpDirectChatTransport::InboundPolicy() {
-  return mesh::InboundReplyPolicy(OpenPolicy());
+  return amp::InboundReplyPolicy(OpenPolicy());
 }
 
 AmpDirectChatTransport::AmpDirectChatTransport(std::shared_ptr<PeerPort> port, WorkerPost post_worker)

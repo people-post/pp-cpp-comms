@@ -12,7 +12,7 @@
 #include "core/error/AppError.h"
 #include "core/net/testing/FakeRelaySigner.h"
 #include "core/people/CardKeys.h"
-#include "mesh/l4/shared/InboundReply.h"
+#include "amp/link/InboundReply.h"
 #include "mesh/testing/mesh_test_harness.h"
 #include "delivery/PeerPort.h"
 #include "delivery/testing/PumpInBackground.h"
@@ -82,7 +82,7 @@ protected:
     port_a_ = ports_a_->Port(kRpcRelayProtocolId, RelayCallPolicy());
     server_ = ports_b_->Port(kRpcRelayProtocolId, RelayCallPolicy());
     ASSERT_TRUE(server_->Serve([this](pp::amp::PortChannel channel) {
-      (void)channel.session->SetPolicy(mesh::InboundReplyPolicy(pp::amp::ControlJsonChannelPolicy()));
+      (void)channel.session->SetPolicy(amp::InboundReplyPolicy(pp::amp::ControlJsonChannelPolicy()));
       std::shared_ptr<pp::amp::ChannelSession> own = channel.session; // the handler holds it until it closes
       channel.session->SetFrameHandler([this, own](Roe<std::vector<uint8_t>> frame) {
         const std::shared_ptr<pp::amp::ChannelSession>& session = own;
@@ -97,7 +97,7 @@ protected:
           answer = answer_;
         }
         if (!answer.empty()) {
-          mesh::MakeInboundReply(session, mesh_->MakePostIoB())
+          amp::MakeInboundReply(session, mesh_->MakePostIoB())
               ->Send(std::vector<uint8_t>(answer.begin(), answer.end()));
         }
         return true;

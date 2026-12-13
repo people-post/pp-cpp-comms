@@ -192,7 +192,6 @@ TEST_F(PeerAccessTest, UndialableAdpHostsNeverReachTheDialBook) {
 
 TEST_F(PeerAccessTest, NothingIsBookedWhileDetached) {
   reach_.RegisterEndpoint(bob_, public_);
-  reach_.RegisterBootstrapPeers({public_});
   ASSERT_TRUE(reach_.Attach(node_.get()));
   reach_.Detach();
   reach_.RegisterEndpoint(bob_, public_);
@@ -215,12 +214,6 @@ TEST_F(PeerAccessTest, AnAliasesAddressesAreBookedUnderThePeerIdTheyName) {
   reach_.RegisterEndpoints("account:bob", {unnamed});
   EXPECT_FALSE(Booked("account:bob")) << "an address naming none goes to the account's one device, never the alias";
   EXPECT_EQ(reach_.PeerIdsOf(bob_), (std::vector<std::string>{bob_})) << "a PeerId names itself";
-}
-
-TEST_F(PeerAccessTest, SeedsAreBookedUnderThePeerIdTheyName) {
-  ASSERT_TRUE(reach_.Attach(node_.get()));
-  reach_.RegisterBootstrapPeers({public_, "/ip4/203.0.113.7/udp/443", ""});
-  EXPECT_EQ(Preferred(bob_), public_);
 }
 
 TEST_F(PeerAccessTest, DirectoryNodesAreBookedRankedForThisDevice) {

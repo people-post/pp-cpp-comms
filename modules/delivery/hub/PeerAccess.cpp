@@ -286,16 +286,6 @@ void PeerAccess::RegisterNodeEndpoints(const std::vector<mesh::MeshDirectoryNode
   }
 }
 
-void PeerAccess::RegisterBootstrapPeers(const std::vector<std::string>& multiaddrs) {
-  for (const std::string& ma : multiaddrs) {
-    const std::string peer_id = PeerIdFromMultiaddr(ma);
-    if (peer_id.empty() || ma.empty()) {
-      continue;
-    }
-    RegisterEndpoint(peer_id, ma);
-  }
-}
-
 void PeerAccess::WarmByKey(const std::string& peer_key) {
   if (!node_ || peer_key.empty()) {
     return;

@@ -71,7 +71,7 @@ struct Pair {
 };
 
 PeerRpcServer::Options Serving(PeerRpcServer::Handler handler) {
-  return PeerRpcServer::Options{.inbound_policy = mesh::InboundReplyPolicy(pp::amp::ControlJsonChannelPolicy()),
+  return PeerRpcServer::Options{.inbound_policy = amp::InboundReplyPolicy(pp::amp::ControlJsonChannelPolicy()),
                                 .handler = std::move(handler)};
 }
 
