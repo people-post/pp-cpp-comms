@@ -3,4 +3,8 @@
 # live-sessions S2) with their golden traces in live_traces/ (PP_UPDATE_LIVE_TRACES=1 rewrites them).
 pp_comms_add_folder_tests(pp_calls_hub pp_calls_hub_test
   PRIVATE_DEFINITIONS PP_LIVE_TRACES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/live_traces"
+  # The membership bed's larger seeded set (membership-convergence MC006): run by `ctest -L membership-full`, left out
+  # of CI.
+  LABELLED_FILTER "SeedsFull/*"
+  LABEL membership-full
   LINK_LIBS pp_core_diagnostics pp_crypto pp_core_base pp_mesh_testing pp_delivery_testing pp_conversation_testing pp_calls_testing pp_live_testing)

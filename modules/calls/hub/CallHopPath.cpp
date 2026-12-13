@@ -434,6 +434,26 @@ void CallHopPath::OnLiveEvent(const live_event::Left& left) {
   }
 }
 
+void CallHopPath::OnLiveEvent(const live_event::Heard& heard) {
+  auto rows = sessions_.ListParticipants(call_id_);
+  if (!rows) {
+    return; // heard again at the next change of who is in
+  }
+  for (const CallParticipant& row : *rows) {
+    if (row.state == CallParticipantState::Joined || session_.StreamIdOf(row.identity) != heard.stream_id) {
+      continue;
+    }
+    if (row.state == CallParticipantState::Left) {
+      // MC005: a Left stands, so what is heard follows what is shown: their stream goes.
+      log().info << "stream of a participant who left dropped who=" << row.identity << " call_id=" << call_id_;
+      OnParticipantGone(call_id_, row.identity);
+    } else {
+      reports_.Emit(hop_report::PublisherHeard{call_id_, row.identity}); // MC003 5: their frames are their join
+    }
+    return;
+  }
+}
+
 void CallHopPath::OnLiveEvent(const live_event::Quiet& /*quiet*/) {
   reports_.Emit(hop_report::Changed{call_id_}); // their tiles read "Reconnecting…" (the session view)
 }

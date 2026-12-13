@@ -23,6 +23,7 @@
 #include <functional>
 #include <optional>
 #include <set>
+#include <map>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -161,6 +162,12 @@ public:
    * participant already out, or a call already over, changes nothing.
    */
   void NoteParticipantLost(const std::string& call_id, const std::string& identity);
+  /**
+   * MC003 5: `identity`'s own frames open under the call's key: they hold the key, so they accepted. A row of theirs
+   * that is neither Joined nor Left (an accept and every roster naming them missed) becomes Joined; a Left stands until
+   * they join again by their accept or a roster.
+   */
+  void NotePublisherHeard(const std::string& call_id, const std::string& identity);
   /** Test seam: the wait for call_leave after a peer's bye (production kPeerByeLeaveGrace). */
   void SetPeerByeLeaveGraceForTest(std::chrono::milliseconds grace) { peer_bye_leave_grace_ = grace; }
   /**
@@ -339,9 +346,12 @@ private:
   /** V062 2: whether this device may add `invitee` to `session`, and as a guest or not. */
   CallAddVerdict DecideAdd(const CallSession& session, const std::string& local_identity,
                            const std::string& invitee) const;
-  /** V062 2: drop the entries of a received roster for `session` that this device does not take (refused guests). */
-  void DropRefusedGuests(const CallSession& session, std::vector<CallRosterEntry>& entries,
-                         const std::string& local_identity) const;
+  /**
+   * V062 2: log the entries of a received roster for `session` that do not check out against this device's copy of the
+   * group's list. They are kept (MC002 5): the screen labels them (CallMembershipOf).
+   */
+  void LogUncheckedEntries(const CallSession& session, const std::vector<CallRosterEntry>& entries,
+                           const std::string& local_identity) const;
   /** A roster this device holds that lacks `identity`; a roster it does not hold (nullopt) is not "out". */
   bool KnownOutOfGroup(const std::string& group_id, const std::string& identity) const;
   /** `identity` is no longer in the call (left, or out of its group). */
@@ -481,6 +491,13 @@ private:
    * peer's leave or rejoin settles one: the grace then never ends the peer's next join.
    */
   std::unordered_map<std::string, uint64_t> pending_peer_byes_;
+  /**
+   * MC003: a roster whose sender lacks someone this device has joined gets ours back, to that sender alone — once per
+   * gap (call, sender → the joined it lacked), so two devices that disagree for good do not answer each other forever.
+   */
+  std::map<std::pair<std::string, std::string>, std::string> roster_gaps_answered_;
+  void AnswerARosterThatLacksSomeone(const CallRosterDetail& roster, const std::string& sender,
+                                     const std::string& local);
   uint64_t last_peer_bye_ = 0;
   void EndForPeerBye(const workflow_event::PeerByeGraceOver& over);
   /** The peer's join that a pending bye was about is over (it left, or joined again). */

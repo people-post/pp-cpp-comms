@@ -2434,6 +2434,68 @@ TEST_F(CallHopPathTest, AGoneParticipantsStreamIsLetGo) {
   EXPECT_TRUE(topo_->IsSfuAttached()) << "never our own publisher";
 }
 
+// MC005: a stream heard with nobody in the session on it whose row is Left (the Left stands, MC003 5) goes, so what is
+// heard follows what is shown; one whose row is neither joined nor left is taken as joined instead.
+TEST_F(CallHopPathTest, AHeardStreamOfSomeoneWhoLeftGoes) {
+  const std::string call_id = "call:heard-left";
+  SeedJoinedCall(call_id, {"account:A", "account:B", "account:C"}, 1000);
+  host_->local_identity = "account:B";
+  relay_->started = true;
+  CallHopPath::MediaRelayDeps deps;
+  deps.relay = relay_.get();
+  deps.dial = dial_.get();
+  deps.prefer_local_as_hop = true;
+  deps.local_advertise_multiaddrs = {"/ip4/10.0.0.1/tcp/1/p2p/" + relay_->local_peer_id};
+  SetRelayDeps(std::move(deps));
+  CallSfuAttachDetail self;
+  self.call_id = call_id;
+  self.hop_peer_id = relay_->local_peer_id;
+  self.hop_multiaddr = "/ip4/10.0.0.1/tcp/1/p2p/" + relay_->local_peer_id;
+  self.publisher_stream_id = PublisherStreamIdForIdentity("account:B");
+  ASSERT_TRUE(AttachToHop(call_id, self)) << "self hop attach";
+  ASSERT_TRUE(relay_->frames_to_us);
+  auto key = keys_->LoadEpochKey(call_id, 1);
+  ASSERT_TRUE(key && key->has_value());
+  const uint32_t a = PublisherStreamIdForIdentity("account:A");
+  const uint32_t c = PublisherStreamIdForIdentity("account:C");
+  uint32_t seq = 0;
+  const auto frame_from = [&](const uint32_t stream) {
+    mesh::MediaDataFrame frame;
+    frame.stream_id = stream;
+    frame.channel_id = mesh::kMediaChannelAudio;
+    frame.seq = ++seq;
+    frame.instance = 0x77;
+    frame.capture_ts = seq * 40;
+    EXPECT_TRUE(mesh::SealMediaFrame(**key, CallMediaSfuContext(call_id), 1, frame, std::vector<uint8_t>{0xF8}));
+    relay_->frames_to_us(frame);
+  };
+  const auto engine_streams = [&] {
+    std::vector<uint32_t> ids;
+    for (const MediaStreamHealth& stream : media_->HealthSnapshot().streams) {
+      ids.push_back(stream.stream_id);
+    }
+    std::sort(ids.begin(), ids.end());
+    return ids;
+  };
+  frame_from(a);
+  frame_from(c);
+  std::vector<uint32_t> both = {a, c};
+  std::sort(both.begin(), both.end());
+  ASSERT_EQ(engine_streams(), both);
+
+  CallParticipant left;
+  left.call_id = call_id;
+  left.identity = "account:A";
+  left.state = CallParticipantState::Left;
+  left.joined_at = 1000;
+  left.left_at = 2000;
+  ASSERT_TRUE(sessions_->UpsertParticipant(left));
+  topo_->HandleLiveEvent(LiveEvent{live_event::Heard{a}});
+  EXPECT_EQ(engine_streams(), std::vector<uint32_t>{c}) << "A left: their stream goes";
+  frame_from(a);
+  EXPECT_EQ(engine_streams(), std::vector<uint32_t>{c}) << "and nothing of it comes back";
+}
+
 // A roster from the key's coordinator (or any way the workflow does not report as a leave) can take someone out of
 // the call: the participant watch sees them no longer joined and their stream goes all the same.
 TEST_F(CallHopPathTest, SomeoneOutOfTheRosterLosesTheirStreamAtTheNextStep) {

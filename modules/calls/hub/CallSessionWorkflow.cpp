@@ -104,6 +104,43 @@ void CallSessionWorkflow::TellMediaWhoIsIn(const std::string& call_id) {
 void CallSessionWorkflow::DropFollowUps() {
   ++followup_epoch_;
   pending_peer_byes_.clear();
+  roster_gaps_answered_.clear();
+}
+
+void CallSessionWorkflow::AnswerARosterThatLacksSomeone(const CallRosterDetail& roster, const std::string& sender,
+                                                        const std::string& local) {
+  if (sender.empty() || sender == local) {
+    return;
+  }
+  std::string gap;
+  for (const std::string& who : call_queries::JoinedRemoteIdentities(sessions_, roster.call_id, local)) {
+    const bool listed = std::any_of(
+        roster.participants.begin(), roster.participants.end(),
+        [&](const CallRosterEntry& e) { return e.identity == who && e.state == CallParticipantState::Joined; });
+    if (!listed && who != sender) {
+      gap += who + ",";
+    }
+  }
+  if (gap.empty()) {
+    return;
+  }
+  if (roster_gaps_answered_.size() > 256) {
+    roster_gaps_answered_.clear(); // calls long over: an answer again costs one message
+  }
+  std::string& answered = roster_gaps_answered_[{roster.call_id, sender}];
+  if (answered == gap) {
+    return; // that gap had its answer: it stays theirs to take or not
+  }
+  answered = gap;
+  auto ours = host_.wire.build_roster_detail(roster.call_id);
+  if (!ours) {
+    return;
+  }
+  if (auto json = CallControlCodec::EncodeRoster(*ours); json) {
+    log().info << "CallRoster: its sender lacks who we have joined, ours goes back call_id=" << roster.call_id
+               << " to=" << sender << " lacks=" << gap;
+    (void)host_.wire.send_direct(sender, CallControlType::CallRoster, *json, "Call roster", true);
+  }
 }
 
 void CallSessionWorkflow::SetHostPorts(HostPorts ports) {
@@ -1611,11 +1648,10 @@ Roe<CallSession> CallSessionWorkflow::StoreRingingInvite(const CallInviteDetail&
 
 void CallSessionWorkflow::SeedInviteRoster(const CallInviteDetail& invite, const std::string& inviter,
                                            const CallSession& session, const std::string& local_identity) {
-  // Seed the full roster from the invite when present; the inviter and self in any case. V062: a guest only from a
-  // bringer allowed to bring one.
-  std::vector<CallRosterEntry> entries = invite.participants;
-  DropRefusedGuests(session, entries, local_identity);
-  for (const CallRosterEntry& entry : entries) {
+  // Seed the full roster from the invite when present; the inviter and self in any case. MC002 5: an entry this
+  // device's copy of the group's list does not check is kept (labelled on screen), never dropped.
+  LogUncheckedEntries(session, invite.participants, local_identity);
+  for (const CallRosterEntry& entry : invite.participants) {
     if (entry.identity.empty()) {
       continue;
     }
@@ -1835,6 +1871,18 @@ Roe<void> CallSessionWorkflow::HandleInboundDecline(const std::string& detail_js
     return decline.error();
   }
   const std::string identity = decline->identity.empty() ? sender_identity : decline->identity;
+  // MC003: a decline is its own account's word, and never over a join (another device of a joined account may still
+  // decline its own ring).
+  if (!sender_identity.empty() && identity != sender_identity) {
+    log().info << "CallDecline ignored: it names someone else call_id=" << decline->call_id
+               << " from=" << sender_identity << " names=" << identity;
+    return {};
+  }
+  if (auto row = sessions_.FindParticipant(decline->call_id, identity);
+      row && row->has_value() && (*row)->state == CallParticipantState::Joined) {
+    log().info << "CallDecline ignored: they are in the call call_id=" << decline->call_id << " who=" << identity;
+    return {};
+  }
   CallParticipant participant;
   participant.call_id = decline->call_id;
   participant.identity = identity;
@@ -1912,6 +1960,27 @@ void CallSessionWorkflow::NoteParticipantLost(const std::string& call_id, const 
   }
   log().warning << "participant lost connection call_id=" << call_id << " who=" << identity;
   (void)ParticipantGone(call_id, identity, *local);
+}
+
+void CallSessionWorkflow::NotePublisherHeard(const std::string& call_id, const std::string& identity) {
+  auto session = sessions_.LoadSession(call_id);
+  auto row = sessions_.FindParticipant(call_id, identity);
+  if (!session || !session->has_value() || (*session)->state == CallSessionState::Ended || !row || !row->has_value() ||
+      (*row)->state == CallParticipantState::Joined || (*row)->state == CallParticipantState::Left) {
+    return;
+  }
+  log().info << "taken as joined: their frames open under the call's key call_id=" << call_id << " who=" << identity
+             << " was=" << CallParticipantStateToString((*row)->state);
+  CallParticipant joined = **row;
+  joined.state = CallParticipantState::Joined;
+  (void)WriteParticipant(joined);
+  // As their accept would: our roster goes out, so the others who missed it learn it too.
+  if (auto local =
+          host_.wire.local_account_identity ? host_.wire.local_account_identity() : Roe<std::string>(Error(""));
+      local) {
+    outbox_.Emit(workflow_event::RosterAfterRemoteAccept{call_id, identity, *local, followup_epoch_});
+  }
+  reports_.Emit(workflow_report::Changed{});
 }
 
 Roe<void> CallSessionWorkflow::ParticipantGone(const std::string& call_id, const std::string& identity,
@@ -2055,11 +2124,19 @@ Roe<void> CallSessionWorkflow::HandleInboundRoster(const std::string& detail_jso
   auto local =
       host_.wire.local_account_identity ? host_.wire.local_account_identity() : Roe<std::string>(std::string());
   if (auto session = sessions_.LoadSession(roster->call_id); session && session->has_value()) {
-    DropRefusedGuests(**session, roster->participants, local ? *local : std::string());
+    LogUncheckedEntries(**session, roster->participants, local ? *local : std::string());
   }
-  if (auto applied = ApplyCallRosterToStore(sessions_, *roster, local ? *local : std::string()); !applied) {
+  auto applied = ApplyCallRosterToStore(sessions_, *roster, local ? *local : std::string(), sender_identity);
+  if (!applied) {
     TellMediaWhoIsIn(roster->call_id); // rows it wrote before the error count too
     return applied.error();
+  }
+  for (const std::string& who : applied->demotions_refused) {
+    log().info << "CallRoster: not taken out of the call on the sender's word call_id=" << roster->call_id
+               << " from=" << sender_identity << " who=" << who;
+  }
+  if (local) {
+    AnswerARosterThatLacksSomeone(*roster, sender_identity, *local);
   }
   TellMediaWhoIsIn(roster->call_id);
   // Someone who joined a call we are in says so itself: it gets our grant. Only the sender — a roster's other names
@@ -2406,24 +2483,22 @@ CallAddVerdict CallSessionWorkflow::DecideAdd(const CallSession& session, const 
   return DecideCallAdd(true, StandingIn(session, local_identity), came_as_guest, StandingIn(session, invitee));
 }
 
-void CallSessionWorkflow::DropRefusedGuests(const CallSession& session, std::vector<CallRosterEntry>& entries,
-                                            const std::string& local_identity) const {
+void CallSessionWorkflow::LogUncheckedEntries(const CallSession& session, const std::vector<CallRosterEntry>& entries,
+                                              const std::string& local_identity) const {
   if (!ChecksGuests(session)) {
     return;
   }
-  std::erase_if(entries, [&](const CallRosterEntry& entry) {
+  for (const CallRosterEntry& entry : entries) {
     if (entry.identity.empty() || entry.identity == local_identity) {
-      return false;
+      continue;
     }
     const std::optional<CallGroupStanding> bringer =
         entry.brought_by.empty() ? std::nullopt : StandingIn(session, entry.brought_by);
-    if (TakesCallRosterEntry(StandingIn(session, entry.identity), entry.brought_by, bringer)) {
-      return false;
+    if (!TakesCallRosterEntry(StandingIn(session, entry.identity), entry.brought_by, bringer)) {
+      log().info << "Roster entry kept unchecked (not a member here, nor brought by one allowed to) call_id="
+                 << session.call_id << " who=" << entry.identity << " brought_by=" << entry.brought_by;
     }
-    log().info << "Roster entry dropped (guest not brought by a member allowed to) call_id=" << session.call_id
-               << " who=" << entry.identity << " brought_by=" << entry.brought_by;
-    return true;
-  });
+  }
 }
 
 Roe<void> CallSessionWorkflow::RemoveFromCall(const std::string& call_id, const std::string& identity) {

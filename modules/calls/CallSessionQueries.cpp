@@ -1,4 +1,5 @@
 #include "calls/CallSessionQueries.h"
+#include "calls/CallSessionLogic.h"
 
 #include "calls/SoftMigrateLogic.h"
 
@@ -368,12 +369,23 @@ std::vector<RecentCall> RecentCalls(const ICallSessionReader& sessions, const st
 
 } // namespace call_queries
 
-Roe<void> ApplyCallRosterToStore(const ICallSessionStore& sessions, const CallRosterDetail& roster,
-                                 const std::string& local_identity) {
-  if (auto session = sessions.LoadSession(roster.call_id);
-      session && session->has_value() && roster.media_epoch > (*session)->media_epoch) {
-    (*session)->media_epoch = roster.media_epoch; // epochs only move forward
-    (void)sessions.UpsertSession(**session);
+Roe<CallRosterApplied> ApplyCallRosterToStore(const ICallSessionStore& sessions, const CallRosterDetail& roster,
+                                              const std::string& local_identity, const std::string& sender_identity) {
+  CallRosterApplied applied;
+  bool coordinators = false; // MC003 4: the key's coordinator's roster, recognised by what it carries
+  if (auto session = sessions.LoadSession(roster.call_id); session && session->has_value()) {
+    std::vector<std::string> joined;
+    for (const CallRosterEntry& entry : roster.participants) {
+      if (entry.state == CallParticipantState::Joined) {
+        joined.push_back(entry.identity);
+      }
+    }
+    coordinators = !sender_identity.empty() && roster.media_epoch >= (*session)->media_epoch &&
+                   CallSessionLogic::SelectEpochCoordinator(joined) == sender_identity;
+    if (roster.media_epoch > (*session)->media_epoch) {
+      (*session)->media_epoch = roster.media_epoch; // epochs only move forward
+      (void)sessions.UpsertSession(**session);
+    }
   }
   for (const CallRosterEntry& entry : roster.participants) {
     if (entry.identity.empty()) {
@@ -419,6 +431,24 @@ Roe<void> ApplyCallRosterToStore(const ICallSessionStore& sessions, const CallRo
         }
       }
     }
+    if (entry.state == CallParticipantState::Left || entry.state == CallParticipantState::Declined ||
+        entry.state == CallParticipantState::Missed) {
+      auto existing = sessions.FindParticipant(roster.call_id, entry.identity);
+      const bool joined_here = existing && existing->has_value() && (*existing)->state == CallParticipantState::Joined;
+      const bool own_word = entry.identity == sender_identity && entry.state != CallParticipantState::Missed;
+      const bool coordinator_left = coordinators && entry.state == CallParticipantState::Left;
+      const bool older_join =
+          joined_here && entry.joined_at && (*existing)->joined_at && *entry.joined_at < *(*existing)->joined_at;
+      // MC003 1: a Left is its own word or the coordinator's, whatever this device holds of them (taken while they
+      // still ring here, it would refuse their own accept that follows); Declined and Missed, the ring's outcomes the
+      // others relay, only of a row that is not Joined.
+      const bool may =
+          entry.state == CallParticipantState::Left ? own_word || coordinator_left : !joined_here || own_word;
+      if (!may || older_join) {
+        applied.demotions_refused.push_back(entry.identity);
+        continue;
+      }
+    }
     CallParticipant participant;
     participant.call_id = roster.call_id;
     participant.identity = entry.identity;
@@ -431,7 +461,7 @@ Roe<void> ApplyCallRosterToStore(const ICallSessionStore& sessions, const CallRo
     participant.joined_at = entry.joined_at;
     (void)sessions.UpsertParticipant(participant);
   }
-  return {};
+  return applied;
 }
 
 } // namespace pp::calls

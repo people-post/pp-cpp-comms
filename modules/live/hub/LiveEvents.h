@@ -37,6 +37,14 @@ struct Left {
   LiveParticipantId who;
   LiveLeftWhy why = LiveLeftWhy::Departed;
 };
+/**
+ * Frames that open under the session's key come on an announced stream no participant publishes on (once per stream
+ * while it stays so): whoever sends them holds the key. The product may know whose stream it is — calls: someone whose
+ * own join it missed (membership-convergence MC003 5).
+ */
+struct Heard {
+  uint32_t stream_id = 0;
+};
 /** Who is quiet now (V067: their tiles read "Reconnecting…"), sorted; sent when it changed. */
 struct Quiet {
   std::vector<LiveParticipantId> who;
@@ -92,8 +100,9 @@ struct Work {
 };
 } // namespace live_event
 
-using LiveEvent = std::variant<live_event::Left, live_event::Quiet, live_event::CutOff, live_event::TakenAsGone,
-                               live_event::GaveUp, live_event::DataMessage, live_event::DataLost, live_event::DataWake,
-                               live_event::Signal, live_event::JoinAsked, live_event::JoinRefused, live_event::Work>;
+using LiveEvent =
+    std::variant<live_event::Left, live_event::Quiet, live_event::CutOff, live_event::TakenAsGone, live_event::GaveUp,
+                 live_event::DataMessage, live_event::DataLost, live_event::DataWake, live_event::Signal,
+                 live_event::JoinAsked, live_event::JoinRefused, live_event::Work, live_event::Heard>;
 
 } // namespace pp::live

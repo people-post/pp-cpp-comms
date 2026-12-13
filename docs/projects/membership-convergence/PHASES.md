@@ -11,22 +11,29 @@ mixed-version run against the newest older tag.
 
 ## M1 — The test bed, and the field case red (MC006)
 
-- [ ] N devices with group and call stacks in one process; the switchboard (drop, delay, reorder by kind, sender,
-      receiver); the five invariants.
-- [ ] The field case as a scenario: its four symptoms reproduced, listed as known reds (run and printed, not asserted,
-      as the audio matrix did) until the phase that fixes each.
-- [ ] Seeded random drops, a small fixed set by default, a larger set by label.
+- [x] N devices with call stacks in one process, each with its own copy of the group's list; the switchboard (drop,
+      hold, release by kind, sender, receiver); invariants 2–4. Invariant 1 (the group's list) comes with the
+      conversation stack in M3, invariant 5 (refusal lines) with the log lines in M2.
+- [x] The field case's paths as known reds (F6–F9; F9 is symptom 3, tile gone and audio kept), each with its expected
+      symptom, until the phase that fixes it. F10 gets its case in M4.
+- [x] Seeded drops: seeds 1–3 by default, 4–23 under `membership-full`. 7 of 20 end with a device playing X with no
+      tile for X (a missed accept or roster): MC003 5.
 
 **Wire:** none. **Size:** M.
 
 ## M2 — The call's own state, and no silent drop (MC003, MC005, MC002 5–7)
 
-- [ ] One writer per fact; forward only; decline only from its own account, never over Joined; the coordinator's
-      roster recognised by its sender and `media_epoch` (an older coordinator's too, in the mixed-version run).
-- [ ] `DropRefusedGuests` goes: an entry this device cannot verify is labelled, never dropped; its log line stays.
-- [ ] Screen fields: `membership` (Member | Guest{bringer} | Unverified) and `can_remove`, typed.
-- [ ] Streams reconciled against the session's set each step (participants plus in-band joiners not yet decided;
-      also with liveness windows 0); an unwatched removal drops the stream; the slow-admit join case.
+- [x] A person's own frames under the current key are their join (MC003 5); the seeded known reds go green.
+- [x] A roster that lacks someone this device has joined gets this device's roster back, once per gap (MC003 6).
+- [x] One writer per fact; forward only; decline only from its own account, never over Joined; the coordinator's
+      roster recognised by its sender and `media_epoch` (an older coordinator's too: the mixed-version run, at the
+      gate).
+- [x] `DropRefusedGuests` goes: an entry this device cannot verify is kept, never dropped; its log line stays.
+- [x] Screen fields: `membership` (Member | Guest{bringer} | Unverified, `CallMembershipOf`) and `can_remove`, typed.
+- [x] What is heard follows the session's set (MC005, narrowed 2026-12-13: at each change, no per-step reconcile): an unwatched
+      removal drops the stream; a heard stream whose row is Left goes.
+- [x] A Left is its own word or the coordinator's whatever this device holds (MC003 1); the bed's stranger is never
+      the coordinator (its identities are new each run, so one run in three injected the coordinator's word).
 
 **Wire:** none (what is sent is unchanged; what is taken narrows). Fixes symptom 3 (tile gone, audio stays) and the
 silent split of symptoms 1–2 (she stays in every device's call, labelled until verified).
@@ -39,6 +46,8 @@ silent split of symptoms 1–2 (she stays in every device's call, labelled until
 - [ ] Every refusal of a group copy, change or statement has its log line (a stranger's copy included).
 - [ ] A group call's invite carries the caller's copy state to member entries; a receiver behind catches up from the
       caller, one ahead sends its copy state back; "Unverified" becomes Member or Guest once the list catches up.
+- [ ] An invite from a caller this device's copy does not list rings anyway when the invite's copy state is newer
+      (today it is ignored: "sender not in the group"), and starts the catch-up.
 - [ ] The bed's group lists (invariant 1) and its refusal lines (invariant 5) checked.
 - [ ] Mixed-version lab: an older device in the call keeps its own behaviour; nobody new is dropped.
 

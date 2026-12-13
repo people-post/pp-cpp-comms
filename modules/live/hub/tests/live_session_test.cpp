@@ -11,6 +11,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 
 #include <memory>
@@ -253,6 +254,36 @@ TEST(LiveSessionTest, TheSessionHoldsTheRelayPathItsProductOpens) {
   EXPECT_EQ(session.RelayPath(), nullptr);
   EXPECT_EQ(session.RelaySeat(), nullptr);
   EXPECT_TRUE(channel.expired()) << "nothing else held the channel";
+}
+
+// MC005 2: someone the product takes out before liveness watched them loses their stream at once (no step will report
+// their leave); the session's set decides what is heard.
+TEST(LiveSessionTest, AnUnwatchedParticipantsStreamGoesWithTheirRemoval) {
+  FakeSessionEngine engine;
+  const FakeLivePolicy policy = Policy();
+  LiveSession session("session:1", engine, policy);
+  live_testing::FakeLiveSignals signals;
+  pp::adp::VirtualClock clock;
+  LiveRelayPathSpec spec;
+  spec.frame_context = "frames|session:1";
+  spec.seat_ports = []() { return mesh::MediaRelayAttachPorts{}; };
+  spec.signals = &signals;
+  spec.clock = &clock;
+  (void)session.OpenRelayPath(std::move(spec));
+  const uint32_t bob = PublisherStreamIdForIdentity("account:bob");
+  (void)session.Admit("account:bob");
+  session.FrameChannel()->AddRemoteStream(bob); // subscribed, as the seat does
+
+  session.Remove("account:bob");
+  const std::vector<uint32_t> streams = session.FrameChannel()->RemoteStreams();
+  EXPECT_EQ(std::count(streams.begin(), streams.end(), bob), 0) << "not heard after their removal";
+
+  (void)session.Admit("account:carol");
+  session.FrameChannel()->AddRemoteStream(PublisherStreamIdForIdentity("account:carol"));
+  session.Remove("account:bob"); // told again: nothing more, and nobody else's stream goes
+  EXPECT_EQ(session.FrameChannel()->RemoteStreams(),
+            std::vector<uint32_t>{PublisherStreamIdForIdentity("account:carol")});
+  session.CloseRelayPath();
 }
 
 // The data track (traffic-classes TC009): what it finds goes up as the session's events — a message, and, once its

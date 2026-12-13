@@ -2,6 +2,7 @@
 
 #include "conversation/types/ILiveSessionConversation.h"
 #include "calls/CallTypes.h"
+#include "calls/types/CallMembership.h"
 
 #include <functional>
 #include <optional>
@@ -73,9 +74,11 @@ CallAddVerdict DecideCallAdd(bool group_call, const std::optional<CallGroupStand
                              const std::optional<CallGroupStanding>& invitee);
 
 /**
- * V062 2: a roster (or invite roster) entry received for a group's call is taken. `entry`: the entry's standing (none:
- * this device holds no roster and cannot check — a guest's device, or a member's without it yet, takes it as given). A member's entry is always taken; a non-member's
- * only as a guest brought by a member allowed to bring guests (`brought_by`, `bringer`). Not for one's own entry.
+ * V062 2: a roster (or invite roster) entry received for a group's call checks out against this device's copy of the
+ * group's list. `entry`: the entry's standing (none: this device holds no roster and cannot check — a guest's device,
+ * or a member's without it yet, takes it as given). A member's entry always does; a non-member's only as a guest
+ * brought by a member allowed to bring guests (`brought_by`, `bringer`). Not for one's own entry. One that does not is
+ * logged and kept, labelled (MC002 5: never a drop on membership).
  */
 bool TakesCallRosterEntry(const std::optional<CallGroupStanding>& entry, const std::string& brought_by,
                           const std::optional<CallGroupStanding>& bringer);
@@ -118,9 +121,15 @@ bool MayRemoveFromCall(bool group_call, const std::optional<CallGroupStanding>& 
                        const std::optional<CallGroupStanding>& target);
 
 /**
- * V062 1: a participant shows as a guest ("Guest" on the tile): a group's call, their row names who brought them, and
- * this device's roster does not list them as a member (one who joined the group since is no guest any more).
+ * MC002 7: a participant's label in a group's call. `standing`: theirs by this device's copy of the group's list (none:
+ * no list here, nothing to check by). In the list: Member (one who joined the group since is no guest any more). Not
+ * in it: Guest when their row names who brought them (`brought_by`, as the caller's list says, even from a bringer
+ * the preset does not let: everyone sees who brought them), else Unverified. A call with no group: Member.
  */
+CallMembership CallMembershipOf(bool group_call, const std::string& brought_by,
+                                const std::optional<CallGroupStanding>& standing);
+
+/** Deprecated: CallMembershipOf(...) == CallMembership::Guest. */
 bool ShowsAsGuest(bool group_call, const std::string& brought_by, const std::optional<CallGroupStanding>& standing);
 
 /**

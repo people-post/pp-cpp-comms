@@ -35,16 +35,18 @@ Roe<void> LiveParticipants::SetIdentityKey(const LiveParticipantId& who, ByteVec
   return {};
 }
 
-void LiveParticipants::Remove(const LiveParticipantId& who) {
+bool LiveParticipants::Remove(const LiveParticipantId& who) {
   auto it = table_.find(who);
   if (it == table_.end()) {
-    return;
+    return false;
   }
   if (it->second.clock_.watched) {
     it->second.in_session_ = false; // its leave is the liveness step's to report
-  } else {
-    table_.erase(it);
+    return false;
   }
+  const bool was_in = it->second.in_session_;
+  table_.erase(it);
+  return was_in;
 }
 
 void LiveParticipants::Forget(const LiveParticipantId& who) {

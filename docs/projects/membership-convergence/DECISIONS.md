@@ -80,9 +80,10 @@ drops a member for the whole call, on that device only.
    group's preset does not let it bring (as today), and the owner and admins remove a guest (V062 3). No device
    refuses on its own copy, and nothing is cut off automatically.
 6. **The same for every later call roster:** entries are labelled, never dropped, on membership.
-7. **The screen's fields** (typed, on the call's participant row and the screen's member): `membership` = Member |
-   Guest{bringer} | Unverified; `can_remove` as today (V062 3: the owner and admins, so an Unverified tile offers
-   Remove). The words and the tiles are the product's.
+7. **The screen's fields** (typed, on the screen's member): `membership` = Member | Guest{bringer} | Unverified,
+   from the participant row's `brought_by` and this device's copy (`CallMembershipOf`: nothing new is stored, so a
+   copy that catches up relabels at once); `can_remove` as today (V062 3: the owner and admins, so an Unverified tile
+   offers Remove). The words and the tiles are the product's.
 
 **Rationale:** The caller is a member whose messages already reach every invitee, so the invite is the one path open
 to every device at the moment it matters, and the catch-up it starts is the group's own, signed repair: calls carries
@@ -100,7 +101,8 @@ verified (a member could make a stranger look like a member).
 ## MC003 — A call participant's state has one writer per fact and only moves forward
 
 **Date:** 2026-12-12
-**Status:** Accepted (Hongwei, 2026-12-12). Amends V067 7 (a roster that no longer lists someone as joined) and V053 (rejoin stamps).
+**Status:** Accepted (Hongwei, 2026-12-12); amended 2026-12-13 (Hongwei): a person's own frames are their join (5).
+Amends V067 7 (a roster that no longer lists someone as joined) and V053 (rejoin stamps).
 
 **Context:** F7, F8, F10. Every device sends its whole call roster after any change, and its view of others overwrites
 theirs; a decline about anyone is taken from anyone.
@@ -111,10 +113,10 @@ theirs; a decline about anyone is taken from anyone.
 
    | A row's move | Taken from |
    |--------------|-----------|
-   | to Joined | the person's own accept or join; a roster entry with a join stamp newer than the one held (V053, as today) |
-   | Joined → Left | the person's own leave; a signed removal (V062 3); the key's coordinator's roster sent with a rotation (V067 7) |
-   | to Declined | the person's own decline (the sender is the account it names), and never over Joined |
-   | to Missed | this device only (its own ring) |
+   | to Joined | the person's own accept or join; their own frames under the call's current key (5); a roster entry with a join stamp newer than the one held (V053, as today) |
+   | to Left | the person's own leave; a signed removal (V062 3); the key's coordinator's roster sent with a rotation (V067 7) — whatever this device holds of them: a Left taken while they still ring here would refuse their own accept that follows (found by the test bed) |
+   | to Declined | the person's own decline (the sender is the account it names), never over Joined; a roster's word only of a row that is not Joined (how the others learn an invitee's answer) |
+   | to Missed | this device's own ring; a roster's word only of a row that is not Joined |
    | sender state (mute, camera, hold) | the person's own messages, and rosters, for that person's row only when newer |
 
    Anything else in a received roster about someone else's presence is ignored (logged once per call and sender).
@@ -125,6 +127,18 @@ theirs; a decline about anyone is taken from anyone.
    coordinator as this device computes it (the lowest identity among the Joined), and its `media_epoch` is newer than
    the one this device holds. Released devices send that roster with the rotation already, so an older coordinator's
    Left is taken; the mixed-version run names that case from M2 on.
+5. **A person's own frames are their join** (2026-12-13). Frames that open under the call's key come from someone who
+   holds the key, so they accepted. Live tells calls of an announced stream heard with no participant on it
+   (`live_event::Heard`, once while it stays so); calls finds whose stream it is among its rows, and a row that is
+   neither Joined nor Left becomes Joined, and its roster goes out as after an accept. A Left stands until they join
+   again by their accept or a roster; the coordinator's rotation without X ends it, since X's frames stop opening. X is
+   the only writer of this fact, as of an accept. No new wire, no timer. Found by the test bed: 7 of 20 seeded runs
+   left a device playing X with no tile for X.
+6. **A roster that lacks someone gets ours back** (2026-12-13). A roster whose sender does not list as Joined someone
+   this device has Joined gets this device's roster back, to that sender alone, once per such gap. Two devices that
+   each missed the other's accept and every roster naming the other never announce to each other, so neither hears
+   the other's frames (5 cannot start); the one who has both answers them. It costs nothing while everyone agrees.
+   Found by the test bed (a seeded run where two members could not hear each other at all).
 
 **Rationale:** One writer per fact removes the class of bug, not one path of it. The coordinator's rotation is the
 only "gone" that also cuts the person off, so it is the only one that can be everyone's without leaving them half in.
@@ -171,28 +185,31 @@ rejoin path (V067 8), which a working X takes at once; measured in the test bed.
 ## MC005 — The call's audio and its screen follow the same set
 
 **Date:** 2026-12-12
-**Status:** Accepted (Hongwei, 2026-12-12). Amends V067 7 (a departed publisher's stream goes, however they left).
+**Status:** Accepted (Hongwei, 2026-12-12); 1 narrowed 2026-12-13 (Hongwei: no per-step reconcile, see 1). Amends V067
+7 (a departed publisher's stream goes, however they left).
 
 **Context:** F9. Tiles are the Joined rows; playback is the stream set; only `ParticipantGone` and watched departures
 remove a stream.
 
 **Decision:**
 
-1. **Calls gives live the set; live's step reconciles against it.** Calls pushes the wanted set (its Joined others)
-   down as the session's participants; live never learns "Joined". Live's session step (1 s) reconciles the wanted
-   streams against the session's set: the session's participants, plus the in-band joiners heard and not yet decided (an announced stream whose join ask has not come, counted as
-   unasked; a joiner held for the product's admit or refuse). A stream of nobody in that set is dropped (`stream
-   dropped participant=… why=not in the session`); a refused joiner's stream goes; a missing one of the set is
-   subscribed. It runs on every step, also when every liveness window is 0 (a data-only session): it is about the set,
-   not about liveness.
+1. **What is heard follows the session's set, at each change of it.** Calls gives live the set (its Joined others, as
+   the session's participants, through one call, `SetParticipants`); live never learns "Joined". A participant taken
+   out of the set loses their stream: at once when liveness has not watched them yet (no leave will be reported),
+   else with the leave the next step reports. An announced stream heard with no participant on it is told to calls
+   (MC003 5): a row neither joined nor left becomes Joined, so the set grows; a Left stands, and its stream goes.
+   *Narrowed 2026-12-13 (Hongwei):* the 2026-12-12 text had live's step reconcile every wanted stream against the set
+   each second, with a carve-out for in-band joiners still being decided and a run with liveness windows 0. Every
+   change of the set already passes through the two cases above, so the step would find nothing; and since nothing
+   is dropped on a step, joiners still being decided need no carve-out.
 2. Removing a participant from live's table drops their stream whether or not liveness watched them yet.
 
 **Rationale:** One set decides both what is shown and what is heard, so they cannot disagree, whatever path changed a
 row. Joiners still being decided stay in it, so joining by link keeps its repair from the first frame (the in-band
 join race).
-**Pinned by:** a test-bed case for calls (a row demoted without a departure loses its stream), and a live simulator
-case like the join-race tests: an admit that takes 3 s still admits the joiner and receives its data from the first
-frame, with every liveness window 0.
+**Pinned by:** live's session test (a participant removed before liveness watched them loses their stream), the
+group path's test (a heard stream whose row is Left goes), and the test bed's F9 case. The join-race tests stay as they
+are: nothing on a step drops a joiner's stream.
 
 ---
 

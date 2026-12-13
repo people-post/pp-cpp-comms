@@ -128,6 +128,18 @@ TEST(CallGuestsTest, GuestLabel) {
   EXPECT_FALSE(ShowsAsGuest(true, "", Stranger()));
 }
 
+// MC002 7: Member, Guest or Unverified by this device's copy of the group's list; a label, never a drop.
+TEST(CallGuestsTest, MembershipLabel) {
+  EXPECT_EQ(CallMembershipOf(true, "", OpenMember()), CallMembership::Member);
+  EXPECT_EQ(CallMembershipOf(true, "account:bob", ManagedMember()), CallMembership::Member) << "joined the group since";
+  EXPECT_EQ(CallMembershipOf(true, "account:bob", Stranger()), CallMembership::Guest);
+  EXPECT_EQ(CallMembershipOf(true, "account:bob", kNoRoster), CallMembership::Guest) << "a guest's device: by the row";
+  EXPECT_EQ(CallMembershipOf(true, "", Stranger()), CallMembership::Unverified) << "a copy that may be behind";
+  EXPECT_EQ(CallMembershipOf(true, "", kNoRoster), CallMembership::Member) << "no list here to check by";
+  EXPECT_EQ(CallMembershipOf(false, "", Stranger()), CallMembership::Member) << "a call with no group";
+  EXPECT_TRUE(MayRemoveFromCall(true, Admin(), Stranger())) << "an Unverified tile offers Remove to the admins";
+}
+
 // V062 4: "Add {name} to the group" for whoever may invite to the group, on a guest.
 TEST(CallGuestsTest, GroupInviteOfferedToThoseWhoMayInvite) {
   EXPECT_TRUE(OffersGroupInvite(true, Owner(), Stranger()));

@@ -1,0 +1,305 @@
+// The membership-convergence test bed's scenarios (MC006): a whole call agrees; the field case's paths (DESIGN F6–F9),
+// each a known red until the phase that fixes it; seeded drops of call control over the same invariants.
+
+#include "calls/hub/tests/call_group_bed.h"
+
+#include "calls/CallControlCodec.h"
+#include "calls/CallSessionLogic.h"
+
+#include <iostream>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+#include "calls/types/Names.h"
+
+namespace pp::calls {
+namespace {
+
+using bed::Envelope;
+using bed::GroupCallBed;
+using bed::Switchboard;
+
+/**
+ * A scenario the code does not hold yet: run and printed, not asserted, until the phase named fixes it and removes
+ * its line. Its red must be the expected one (`shows`, a piece of a broken invariant's line), so the bed keeps
+ * reproducing what the field saw; a known red that holds fails, so the fix takes it off this list.
+ */
+struct KnownRed {
+  std::string scenario;
+  std::string fixed_by;
+  /** A seeded scenario: its drops may miss what matters on a run, so holding is printed, not failed. */
+  bool may_hold = false;
+};
+
+const std::vector<KnownRed> kKnownReds = {};
+
+const KnownRed* KnownRedOf(const std::string& scenario) {
+  for (const KnownRed& red : kKnownReds) {
+    if (red.scenario == scenario) {
+      return &red;
+    }
+  }
+  return nullptr;
+}
+
+std::string Lines(const std::vector<std::string>& lines) {
+  std::string out;
+  for (const std::string& line : lines) {
+    out += "\n  " + line;
+  }
+  return out;
+}
+
+/** Judge a scenario's invariants against the known reds. */
+void ExpectHolds(const std::string& scenario, const std::vector<std::string>& broken, const std::string& shows = {}) {
+  const KnownRed* red = KnownRedOf(scenario);
+  if (!red) {
+    EXPECT_TRUE(broken.empty()) << scenario << ":" << Lines(broken);
+    return;
+  }
+  if (broken.empty()) {
+    if (red->may_hold) {
+      std::cout << "[ known red ] " << scenario << " held this run (fixed by " << red->fixed_by << ")\n";
+      return;
+    }
+    ADD_FAILURE() << scenario << " holds now: take it off kKnownReds (" << red->fixed_by << ")";
+    return;
+  }
+  const bool as_expected = shows.empty() || std::any_of(broken.begin(), broken.end(), [&](const std::string& line) {
+                             return line.find(shows) != std::string::npos;
+                           });
+  EXPECT_TRUE(as_expected) << scenario << " is red, but not with '" << shows << "':" << Lines(broken);
+  std::cout << "[ known red ] " << scenario << " (fixed by " << red->fixed_by << "):" << Lines(broken) << "\n";
+}
+
+class CallMembershipBedTest : public ::testing::Test {
+protected:
+  /** A roster from `from` to `to` that lists everyone Joined but `left`, as Left, at `from`'s key epoch. */
+  /**
+   * A device other than `to` and `left` that is not the key's coordinator of a roster listing everyone but `left`
+   * joined (the lowest identity among them): its word about `left` is a stranger's (MC003 4). The bed's identities
+   * are new each run, so the coordinator is not a fixed device.
+   */
+  static size_t AStranger(const GroupCallBed& bed, size_t to, size_t left) {
+    std::vector<std::string> joined;
+    for (size_t i = 0; i < bed.Size(); ++i) {
+      if (i != left) {
+        joined.push_back(bed.Id(i));
+      }
+    }
+    const std::optional<std::string> coordinator = CallSessionLogic::SelectEpochCoordinator(joined);
+    for (size_t i = 0; i < bed.Size(); ++i) {
+      if (i != to && i != left && bed.Id(i) != coordinator) {
+        return i;
+      }
+    }
+    return to; // fewer than four devices: no stranger
+  }
+
+  static void InjectRosterWithLeft(GroupCallBed& bed, const std::string& call_id, size_t from, size_t to, size_t left) {
+    CallRosterDetail roster;
+    roster.call_id = call_id;
+    auto session = bed.Side(from).stack->Sessions()->LoadSession(call_id);
+    ASSERT_TRUE(session && session->has_value());
+    roster.media_epoch = (*session)->media_epoch;
+    for (size_t i = 0; i < bed.Size(); ++i) {
+      CallRosterEntry entry;
+      entry.identity = bed.Id(i);
+      entry.state = i == left ? CallParticipantState::Left : CallParticipantState::Joined;
+      roster.participants.push_back(entry);
+    }
+    auto detail = CallControlCodec::EncodeRoster(roster);
+    ASSERT_TRUE(detail);
+    bed.Inject(from, to, CallControlType::CallRoster, *detail);
+  }
+
+  void SetUp() override {
+    EnsureSodiumInit();
+    AppRuntime::Initialize(MediaSessionsManualRuntimeConfig());
+    AppRuntime::InitializeUI();
+  }
+
+  void TearDown() override {
+    if (bed_) {
+      bed_->SoftStop();
+    }
+    AppRuntime::ShutdownUI();
+    AppRuntime::Shutdown();
+    if (bed_) {
+      bed_->Destroy();
+      bed_.reset();
+    }
+  }
+
+  GroupCallBed& Make(size_t n) {
+    bed_ = std::make_unique<GroupCallBed>(n);
+    return *bed_;
+  }
+
+  /** Device 0 calls everyone else; each answers in turn; the call runs until every answerer is in it. */
+  std::string CallEveryone(GroupCallBed& bed) {
+    std::vector<size_t> invitees;
+    for (size_t i = 1; i < bed.Size(); ++i) {
+      invitees.push_back(i);
+    }
+    const std::string call_id = bed.StartGroupCall(0, invitees);
+    if (call_id.empty()) {
+      return {};
+    }
+    for (size_t i : invitees) {
+      EXPECT_TRUE(bed.Accept(i, call_id)) << "device " << i << " holds no ring";
+      bed.RunFor(300);
+    }
+    bed.RunUntil(
+        [&]() {
+          for (size_t i = 0; i < bed.Size(); ++i) {
+            if (bed.Side(i).ui->Phase() != CallPhase::InCall) {
+              return false;
+            }
+          }
+          return true;
+        },
+        20000);
+    bed.RunFor(2000); // the hop settles; every publisher's frames flow
+    return call_id;
+  }
+
+  std::unique_ptr<GroupCallBed> bed_;
+};
+
+// The bed itself: four devices that hold the same list, nothing dropped — every invariant holds.
+TEST_F(CallMembershipBedTest, AWholeCallAgrees) {
+  GroupCallBed& bed = Make(4);
+  const std::string call_id = CallEveryone(bed);
+  ASSERT_FALSE(call_id.empty());
+  ExpectHolds("AWholeCallAgrees", bed.Check(call_id));
+}
+
+// The switchboard: a rule matches on kind, sender and receiver, `times` of them; a seed replays the same drops.
+TEST(CallMembershipSwitchboardTest, RulesMatchKindSenderAndReceiver) {
+  Switchboard board;
+  board.Add({.kind = CallControlType::CallRoster, .from = 2, .to = 0, .fate = Switchboard::Fate::Drop, .times = 1});
+  board.Add({.kind = CallControlType::CallMediaKey, .fate = Switchboard::Fate::Hold});
+  Envelope roster{.from = 2, .to = 0, .kind = CallControlType::CallRoster};
+  EXPECT_EQ(board.Judge(roster), Switchboard::Fate::Drop);
+  EXPECT_EQ(board.Judge(roster), Switchboard::Fate::Deliver) << "once";
+  EXPECT_EQ(board.Judge({.from = 1, .to = 0, .kind = CallControlType::CallRoster}), Switchboard::Fate::Deliver);
+  EXPECT_EQ(board.Judge({.from = 1, .to = 3, .kind = CallControlType::CallMediaKey}), Switchboard::Fate::Hold);
+  EXPECT_EQ(board.Log(), (std::vector<std::string>{"drop call_roster 2→0", "hold call_media_key 1→3"}));
+}
+
+TEST(CallMembershipSwitchboardTest, ASeedReplaysTheSameDrops) {
+  auto run = [](uint32_t seed) {
+    Switchboard board;
+    board.SeedDrops(seed, 0.3);
+    std::vector<Switchboard::Fate> fates;
+    for (size_t i = 0; i < 50; ++i) {
+      fates.push_back(board.Judge({.from = i % 3, .to = (i + 1) % 3, .kind = CallControlType::CallRoster}));
+    }
+    return fates;
+  };
+  EXPECT_EQ(run(7), run(7));
+  EXPECT_NE(run(7), run(8));
+}
+
+// F6, the field case: an admin added M (device 5), then L (device 6); four members' devices (1–4) missed M's add and
+// hold a list without her. Device 0 calls everyone. Each of those four dropped her from the call on arrival, so it
+// never played her (DESIGN § The field case, symptoms 1, 2 and 4). MC002 5: they keep her, labelled Unverified.
+TEST_F(CallMembershipBedTest, AStaleCopyKeepsAMemberOnThoseDevices) {
+  GroupCallBed& bed = Make(7);
+  for (size_t i = 1; i <= 4; ++i) {
+    bed.group_of[i] = std::set<size_t>{0, 1, 2, 3, 4, 6};
+  }
+  const std::string call_id = CallEveryone(bed);
+  ASSERT_FALSE(call_id.empty());
+  ExpectHolds("AStaleCopyKeepsAMemberOnThoseDevices", bed.Check(call_id), "(2) device 1 has Joined {0,1,2,3,4,6}");
+}
+
+// F8: a decline that names a joined member, sent by someone else, demoted her row on the receiver (and with it her
+// stream there). MC003: a decline is its own account's word.
+TEST_F(CallMembershipBedTest, ADeclineAboutAJoinedMemberFromAnotherDevice) {
+  GroupCallBed& bed = Make(4);
+  const std::string call_id = CallEveryone(bed);
+  ASSERT_FALSE(call_id.empty());
+  CallDeclineDetail decline;
+  decline.call_id = call_id;
+  decline.identity = bed.Id(3);
+  auto detail = CallControlCodec::EncodeDecline(decline);
+  ASSERT_TRUE(detail);
+  bed.Inject(1, 0, CallControlType::CallDecline, *detail);
+  ExpectHolds("ADeclineAboutAJoinedMemberFromAnotherDevice", bed.Check(call_id));
+}
+
+// MC003: a joined account's own decline (another of its devices declining its ring) never takes it out of the call.
+TEST_F(CallMembershipBedTest, AJoinedMembersOwnDeclineKeepsHerIn) {
+  GroupCallBed& bed = Make(4);
+  const std::string call_id = CallEveryone(bed);
+  ASSERT_FALSE(call_id.empty());
+  CallDeclineDetail decline;
+  decline.call_id = call_id;
+  decline.identity = bed.Id(3);
+  auto detail = CallControlCodec::EncodeDecline(decline);
+  ASSERT_TRUE(detail);
+  bed.Inject(3, 0, CallControlType::CallDecline, *detail);
+  ExpectHolds("AJoinedMembersOwnDeclineKeepsHerIn", bed.Check(call_id));
+}
+
+// F7: a roster from another device that lists a joined member as Left demoted her row on the receiver, with no stamp
+// check and no rotation behind it. MC003: only her own word or the key's coordinator's roster takes her out.
+TEST_F(CallMembershipBedTest, ARosterFromAnotherDeviceDemotesAJoinedMember) {
+  GroupCallBed& bed = Make(4);
+  const std::string call_id = CallEveryone(bed);
+  ASSERT_FALSE(call_id.empty());
+  InjectRosterWithLeft(bed, call_id, /*from=*/AStranger(bed, 0, 3), /*to=*/0, /*left=*/3);
+  ExpectHolds("ARosterFromAnotherDeviceDemotesAJoinedMember", bed.Check(call_id));
+}
+
+// F9, symptom 3 as the field saw it: a stranger's roster moved her row off Joined before the receiver's liveness had
+// heard her, so live dropped her row without a departure and her stream stayed: her tile went, her audio played on.
+// MC003 closes that word; MC005 (live's own tests) drops a stream whatever path took its row.
+TEST_F(CallMembershipBedTest, ADemotionBeforeHerFirstFrameKeepsHerAudio) {
+  GroupCallBed& bed = Make(4);
+  const std::string call_id = bed.StartGroupCall(0, {1, 2, 3});
+  ASSERT_FALSE(call_id.empty());
+  for (size_t i : {1, 2}) {
+    ASSERT_TRUE(bed.Accept(i, call_id));
+    bed.RunFor(300);
+  }
+  bed.RunUntil([&]() { return bed.Side(2).ui->Phase() == CallPhase::InCall; }, 20000);
+  bed.RunFor(1500);
+  ASSERT_TRUE(bed.Accept(3, call_id));
+  InjectRosterWithLeft(bed, call_id, /*from=*/AStranger(bed, 0, 3), /*to=*/0,
+                       /*left=*/3); // at once: device 0 has not heard her yet
+  bed.RunUntil([&]() { return bed.Side(3).ui->Phase() == CallPhase::InCall; }, 20000);
+  bed.RunFor(2000);
+  ExpectHolds("ADemotionBeforeHerFirstFrameKeepsHerAudio", bed.Check(call_id));
+}
+
+// Seeded drops (MC006): a share of the call's accepts, rosters and keys lost between devices, replayed by seed. Every
+// invariant must hold once the call settles: what one device missed, the others' later messages repair.
+class CallMembershipSeededTest : public CallMembershipBedTest, public ::testing::WithParamInterface<uint32_t> {};
+
+TEST_P(CallMembershipSeededTest, SeededControlDrops) {
+  GroupCallBed& bed = Make(5);
+  bed.board.SeedDrops(GetParam(), 0.3,
+                      {CallControlType::CallAccept, CallControlType::CallRoster, CallControlType::CallMediaKey});
+  const std::string call_id = CallEveryone(bed);
+  ASSERT_FALSE(call_id.empty());
+  bed.RunFor(5000); // time to repair
+  std::vector<std::string> broken = bed.Check(call_id);
+  if (!broken.empty()) {
+    broken.push_back("seed " + std::to_string(GetParam()) + ", dropped:");
+    for (const std::string& line : bed.board.Log()) {
+      broken.push_back("  " + line);
+    }
+  }
+  ExpectHolds("SeededControlDrops", broken);
+}
+
+INSTANTIATE_TEST_SUITE_P(Seeds, CallMembershipSeededTest, ::testing::Values(1u, 2u, 3u));
+// The larger set: run by `ctest -L membership-full`, left out of CI.
+INSTANTIATE_TEST_SUITE_P(SeedsFull, CallMembershipSeededTest, ::testing::Range(4u, 24u));
+
+} // namespace
+} // namespace pp::calls

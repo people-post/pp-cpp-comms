@@ -356,6 +356,11 @@ struct ParticipantLost {
   std::string call_id;
   std::string identity;
 };
+/** MC003 5: `identity`'s own frames open under the call's key, while this device does not have them joined. */
+struct PublisherHeard {
+  std::string call_id;
+  std::string identity;
+};
 /** V067 8: the call went quiet for this device long enough that the others took it as gone: ask to join again. */
 struct RejoinWanted {
   std::string call_id;
@@ -365,7 +370,7 @@ struct RejoinWanted {
 
 using HopReport = std::variant<hop_report::Progress, hop_report::Changed, hop_report::MediaError, hop_report::Activity,
                                hop_report::MediaAttempted, hop_report::InboxSyncWanted, hop_report::LeaveWanted,
-                               hop_report::ParticipantLost, hop_report::RejoinWanted>;
+                               hop_report::ParticipantLost, hop_report::PublisherHeard, hop_report::RejoinWanted>;
 
 namespace session_event {
 

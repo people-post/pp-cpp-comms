@@ -150,7 +150,10 @@ public:
   void SetSenderState(const LiveParticipantId& who, const LiveSenderState& sender) {
     participants_.SetSenderState(who, sender);
   }
-  /** `who` is out of the session, the product says (a leave, the roster, a removal). */
+  /**
+   * `who` is out of the session, the product says (a leave, the roster, a removal). Their stream goes: at once when
+   * liveness did not watch them yet, else with the leave the next step reports (`live_event::Left`).
+   */
   void Remove(const LiveParticipantId& who);
   /**
    * The public key `who` signs in-band signals with (live-products LP002; ML-DSA-65): from the product's link, or the

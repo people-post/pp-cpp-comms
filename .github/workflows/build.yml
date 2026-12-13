@@ -243,8 +243,9 @@ jobs:
             export HOME="$RUNNER_TEMP/test-home"
             mkdir -p "$HOME"
           fi
-          # The audio matrix's full product (label matrix-full) is run by hand: `ctest -L matrix-full`.
-          ctest --test-dir build -C Release -j --output-on-failure --timeout 600 -LE matrix-full
+          # The audio matrix's full product (label matrix-full) and the membership bed's larger seeded set (label
+          # membership-full) are run by hand: `ctest -L matrix-full`, `ctest -L membership-full`.
+          ctest --test-dir build -C Release -j --output-on-failure --timeout 600 -LE "matrix-full|membership-full"
 
       - name: ccache stats
         if: always()

@@ -76,9 +76,20 @@ bool MayRemoveFromCall(const bool group_call, const std::optional<CallGroupStand
   return group_call && self && self->member && self->may_remove_guest && target && !target->member;
 }
 
+CallMembership CallMembershipOf(const bool group_call, const std::string& brought_by,
+                                const std::optional<CallGroupStanding>& standing) {
+  if (!group_call || (standing && standing->member)) {
+    return CallMembership::Member;
+  }
+  if (!brought_by.empty()) {
+    return CallMembership::Guest;
+  }
+  return standing ? CallMembership::Unverified : CallMembership::Member;
+}
+
 bool ShowsAsGuest(const bool group_call, const std::string& brought_by,
                   const std::optional<CallGroupStanding>& standing) {
-  return group_call && !brought_by.empty() && !(standing && standing->member);
+  return CallMembershipOf(group_call, brought_by, standing) == CallMembership::Guest;
 }
 
 bool OffersGroupInvite(const bool group_call, const std::optional<CallGroupStanding>& self,

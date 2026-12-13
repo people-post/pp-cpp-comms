@@ -1,7 +1,7 @@
 # Membership convergence — current state
 
 **Updated:** 2026-12-13
-**Phase:** M1, the test bed. MC001–MC006 accepted (Hongwei, 2026-12-12).
+**Phase:** M2, the call's own state (on the same branch as M1). MC001–MC006 accepted (Hongwei, 2026-12-12).
 
 Ordering and checkboxes: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
 
@@ -16,6 +16,21 @@ Ordering and checkboxes: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.m
    bringer's device and the owner and admins (no coordinator refusal, no Refused state). MC001 keeps 2, 5 and 6; the
    owner's resend set, held stranger copies and grant resends are dropped. MC004 keeps "Can't hear" and the
    coordinator's "gone", without a path repair of its own. Six phases become five (M4 was the proof).
+
+3. **M1 — the test bed.** The bed holds N call stacks with a switchboard; F6–F9 are known reds with their
+   expected symptoms. Its seeded drops found a case the design missed: a device that misses X's accept and every
+   roster naming X plays X with no tile (7 of 20 seeds). MC005 as written would have made that "can't hear X";
+   amended instead (Hongwei, 2026-12-13): X's own frames under the current key are X's join (MC003 5).
+
+4. **M2 — the call's own state.** Built, one commit per rule: a decline is its own account's word and never over
+   Joined; a roster takes a joined row out only on its own word or the key's coordinator's; a person's frames are
+   their join (MC003 5); a roster that lacks someone gets this device's roster back (MC003 6, found by the bed: two
+   members who never announced to each other); nobody is dropped on membership, labelled Member, Guest or Unverified
+   instead (MC002 5–7); what is heard follows the session's set (MC005). The bed's known reds are all green.
+   MC005 narrowed with it (Hongwei, 2026-12-13): no per-step reconcile, since every change of the set already drops
+   or keeps the stream. The bed's stress runs found its roster cases flaky (one in three): its injecting device
+   was sometimes the key's coordinator, whose word is taken by design; fixed in the bed, and a stranger's Left about
+   someone still ringing is now refused as MC003 1's table says. Left: the gate.
 
 ## Related
 

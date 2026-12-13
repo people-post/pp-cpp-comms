@@ -1,6 +1,7 @@
 #pragma once
 
 #include "calls/types/CallLifecycleTypes.h"
+#include "calls/types/CallMembership.h"
 #include "live/LiveMediaClaim.h"
 #include "live/LiveSessionPath.h"
 
@@ -68,10 +69,19 @@ struct CallScreen {
      * "Reconnecting…", dimmed, and their last picture is not shown as live.
      */
     bool reconnecting = false;
-    /** V062: a guest in the group's call (the tile reads "Guest"), and the member who brought them. */
+    /**
+     * MC002 7: Member, Guest (the tile reads "Guest", with `brought_by`) or Unverified (this device's copy of the
+     * group's list does not have them yet) — CallMembershipOf. A label: nobody is dropped on it.
+     */
+    CallMembership membership = CallMembership::Member;
+    /** Deprecated: `membership == CallMembership::Guest`. */
     bool guest = false;
+    /** V062: the member who brought a guest. */
     std::string brought_by;
-    /** V062: this device may take them out of the call ("Remove from call…": the owner and admins, a guest). */
+    /**
+     * V062: this device may take them out of the call ("Remove from call…": the owner and admins, one not in the
+     * group's list here — a guest or an Unverified one).
+     */
     bool can_remove = false;
     /** V062 4: this device may invite them to the group ("Add {name} to the group"). */
     bool can_add_to_group = false;

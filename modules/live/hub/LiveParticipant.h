@@ -69,8 +69,11 @@ public:
   // --- Writes (the session's) ---------------------------------------------------------------------------------------
   /** `who` is in the session (again: a departed one comes back with its clock as it was). */
   const LiveParticipant& Admit(const LiveParticipantId& who, LiveRole role);
-  /** `who` is out of the session: departed while its clock runs, else gone at once. */
-  void Remove(const LiveParticipantId& who);
+  /**
+   * `who` is out of the session: departed while its clock runs (the liveness step reports its leave), else gone at
+   * once. True: gone at once, so nothing will report it: its stream is the caller's to drop now (MC005 2).
+   */
+  bool Remove(const LiveParticipantId& who);
   void SetSenderState(const LiveParticipantId& who, const LiveSenderState& sender);
   /** `who`'s identity key (LP002); refused for someone not admitted, or when a different key is set already. */
   Roe<void> SetIdentityKey(const LiveParticipantId& who, ByteVector public_key);

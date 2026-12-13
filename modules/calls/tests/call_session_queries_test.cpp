@@ -154,6 +154,64 @@ TEST_F(CallSessionQueriesTest, APeerRosterNeverOverridesOurOwnStateNorResurrects
   EXPECT_EQ(StateOf("account:fay"), CallParticipantState::Joined) << "declined, then joined";
 }
 
+// MC003: a roster takes a joined row out only on the person's own word or as the key's coordinator's roster.
+TEST_F(CallSessionQueriesTest, ARosterTakesAJoinedRowOutOnlyOnItsOwnWordOrTheCoordinators) {
+  Participant("account:me", CallParticipantState::Joined, 10);
+  Participant("account:bob", CallParticipantState::Joined, 20);
+  Participant("account:carol", CallParticipantState::Joined, 30);
+  Participant("account:dan", CallParticipantState::Ringing);
+  auto entry = [](const std::string& identity, CallParticipantState state, std::optional<int64_t> joined = {}) {
+    CallRosterEntry e;
+    e.identity = identity;
+    e.state = state;
+    e.joined_at = joined;
+    return e;
+  };
+  CallRosterDetail roster;
+  roster.call_id = kCall;
+  roster.media_epoch = 1;
+  // Carol's word about Bob: Ann is the lowest identity it lists joined, so it is not the coordinator's.
+  roster.participants = {
+      entry("account:ann", CallParticipantState::Joined, 5), entry("account:me", CallParticipantState::Joined, 10),
+      entry("account:bob", CallParticipantState::Left, 20), entry("account:carol", CallParticipantState::Joined, 30),
+      entry("account:dan", CallParticipantState::Declined)};
+  auto applied = ApplyCallRosterToStore(*calls_, roster, "account:me", "account:carol");
+  ASSERT_TRUE(applied);
+  EXPECT_EQ(StateOf("account:bob"), CallParticipantState::Joined) << "a stranger's word about a joined row";
+  EXPECT_EQ(applied->demotions_refused, (std::vector<std::string>{"account:bob"}));
+  EXPECT_EQ(StateOf("account:dan"), CallParticipantState::Declined) << "an answer of someone not joined travels";
+
+  // A stranger's Left about someone still ringing here: refused too (taken, it would refuse their accept that follows).
+  Participant("account:erin", CallParticipantState::Ringing);
+  roster.participants = {entry("account:ann", CallParticipantState::Joined, 5),
+                         entry("account:erin", CallParticipantState::Left, 40)};
+  applied = ApplyCallRosterToStore(*calls_, roster, "account:me", "account:carol");
+  ASSERT_TRUE(applied);
+  EXPECT_EQ(StateOf("account:erin"), CallParticipantState::Ringing) << "a Left is its own word or the coordinator's";
+  EXPECT_EQ(applied->demotions_refused, (std::vector<std::string>{"account:erin"}));
+
+  // Bob's own word.
+  roster.participants = {entry("account:bob", CallParticipantState::Left, 20)};
+  ASSERT_TRUE(ApplyCallRosterToStore(*calls_, roster, "account:me", "account:bob"));
+  EXPECT_EQ(StateOf("account:bob"), CallParticipantState::Left) << "his own leave";
+
+  // The coordinator (the lowest identity of the Joined it lists) takes Carol out; a Left of an older join does not.
+  Participant("account:carol", CallParticipantState::Joined, 30);
+  roster.participants = {entry("account:carol", CallParticipantState::Left, 25),
+                         entry("account:me", CallParticipantState::Joined, 10),
+                         entry("account:ann", CallParticipantState::Joined, 5)};
+  applied = ApplyCallRosterToStore(*calls_, roster, "account:me", "account:ann");
+  ASSERT_TRUE(applied);
+  EXPECT_EQ(StateOf("account:carol"), CallParticipantState::Joined) << "that Left ends an older join";
+  roster.participants[0].joined_at = 30;
+  roster.media_epoch = 0;
+  ASSERT_TRUE(ApplyCallRosterToStore(*calls_, roster, "account:me", "account:ann"));
+  EXPECT_EQ(StateOf("account:carol"), CallParticipantState::Joined) << "an older epoch: not the coordinator's now";
+  roster.media_epoch = 2;
+  ASSERT_TRUE(ApplyCallRosterToStore(*calls_, roster, "account:me", "account:ann"));
+  EXPECT_EQ(StateOf("account:carol"), CallParticipantState::Left) << "the coordinator's roster";
+}
+
 TEST_F(CallSessionQueriesTest, CallingEachOtherAndAnEarlyHello) {
   // kCall: alice placed it; bob is still ringing.
   Participant("account:alice", CallParticipantState::Joined, 10);
