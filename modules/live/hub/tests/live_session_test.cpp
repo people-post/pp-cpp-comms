@@ -286,6 +286,33 @@ TEST(LiveSessionTest, AnUnwatchedParticipantsStreamGoesWithTheirRemoval) {
   session.CloseRelayPath();
 }
 
+// A caller names the one it removes by their own entry's id (CallMedia::SetParticipants does): the removal frees that
+// entry, and their stream still goes (v0.27.0 read the freed id, ASan: heap-use-after-free).
+TEST(LiveSessionTest, ARemovalNamedByTheParticipantsOwnIdDropsTheirStream) {
+  FakeSessionEngine engine;
+  const FakeLivePolicy policy = Policy();
+  LiveSession session("session:1", engine, policy);
+  live_testing::FakeLiveSignals signals;
+  pp::adp::VirtualClock clock;
+  LiveRelayPathSpec spec;
+  spec.frame_context = "frames|session:1";
+  spec.seat_ports = []() { return mesh::MediaRelayAttachPorts{}; };
+  spec.signals = &signals;
+  spec.clock = &clock;
+  (void)session.OpenRelayPath(std::move(spec));
+  const std::string bob = "account:bob-with-an-id-longer-than-a-short-string";
+  (void)session.Admit(bob);
+  session.FrameChannel()->AddRemoteStream(PublisherStreamIdForIdentity(bob));
+
+  const std::vector<const LiveParticipant*> in = session.Participants().InSession();
+  ASSERT_EQ(in.size(), 1u);
+  session.Remove(in.front()->Id());
+
+  EXPECT_TRUE(session.FrameChannel()->RemoteStreams().empty()) << "not heard after their removal";
+  EXPECT_TRUE(session.Participants().InSession().empty());
+  session.CloseRelayPath();
+}
+
 // The data track (traffic-classes TC009): what it finds goes up as the session's events — a message, and, once its
 // lifetime passed, one given up — and the session arms its own wake through the outbox (the product answers
 // DataWake with OnDataWake).
