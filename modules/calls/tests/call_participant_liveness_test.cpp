@@ -134,6 +134,26 @@ TEST(ParticipantLivenessTest, ThirtySecondsWithNothingIsGone) {
   EXPECT_TRUE(call.Quiet().empty());
 }
 
+// MC004: a device that is not the key's coordinator keeps someone it took as gone ("can't hear"); when their frames
+// reach it again they are heard again, and a later silence is a gone of its own.
+TEST(ParticipantLivenessTest, SomeoneTakenAsGoneIsHeardAgainWhenTheirFramesCome) {
+  Call call;
+  call.bob_ms = 10'000;
+  EXPECT_EQ(call.Run(10'000, 40'000).gone, Strings{"account:bob"});
+  EXPECT_EQ(call.clocks["account:bob"].state, LiveParticipantState::Gone);
+  EXPECT_EQ(call.Run(41'000, 50'000).quiet, Strings{"account:bob"}) << "kept: no frame of theirs since";
+
+  call.bob_ms = 50'500;
+  const ParticipantLivenessStep back = call.Run(51'000, 51'000);
+  EXPECT_EQ(call.clocks["account:bob"].state, LiveParticipantState::Heard) << "heard again";
+  EXPECT_TRUE(back.quiet.empty());
+  EXPECT_TRUE(back.quiet_changed);
+  EXPECT_TRUE(back.gone.empty());
+
+  EXPECT_TRUE(call.Run(52'000, 80'000).gone.empty()) << "counted from the frame that came back";
+  EXPECT_EQ(call.Run(81'000, 81'000).gone, Strings{"account:bob"}) << "gone again, said again";
+}
+
 TEST(ParticipantLivenessTest, FramesResumingBeforeThirtySecondsClearIt) {
   Call call;
   call.bob_ms = 10'000;
