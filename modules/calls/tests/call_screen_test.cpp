@@ -314,6 +314,16 @@ TEST(LostConnectionTest, SomeoneReconnectingWhoIsGoneLostConnection) {
   EXPECT_EQ(LostConnection(before, after), std::vector<std::string>{"account:bob"});
 }
 
+// MC004: someone this device could not hear (kept in the call) whom the key's coordinator then took out lost
+// connection too; the screen says it from `hearing` alone.
+TEST(LostConnectionTest, SomeoneWeCouldNotHearWhoIsGoneLostConnection) {
+  CallScreen::Member bob = Person("account:bob");
+  bob.hearing = LiveHearing::CantHear;
+  const CallScreen before = InCallWith({Person("account:me", false, true), bob});
+  const CallScreen after = InCallWith({Person("account:me", false, true)});
+  EXPECT_EQ(LostConnection(before, after), std::vector<std::string>{"account:bob"});
+}
+
 TEST(LostConnectionTest, SomeoneLeavingWhileLiveJustLeft) {
   const CallScreen before = InCallWith({Person("account:me", false, true), Person("account:bob")});
   const CallScreen after = InCallWith({Person("account:me", false, true)});
