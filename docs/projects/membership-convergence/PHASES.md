@@ -11,16 +11,19 @@ mixed-version run against the newest older tag.
 
 ## M1 — The test bed, and the field case red (MC006)
 
-- [ ] N devices with group and call stacks in one process; the switchboard (drop, delay, reorder by kind, sender,
-      receiver); the five invariants.
-- [ ] The field case as a scenario: its four symptoms reproduced, listed as known reds (run and printed, not asserted,
-      as the audio matrix did) until the phase that fixes each.
-- [ ] Seeded random drops, a small fixed set by default, a larger set by label.
+- [x] N devices with call stacks in one process, each with its own copy of the group's list; the switchboard (drop,
+      hold, release by kind, sender, receiver); invariants 2–4. Invariant 1 (the group's list) comes with the
+      conversation stack in M3, invariant 5 (refusal lines) with the log lines in M2.
+- [x] The field case's paths as known reds (F6–F9; F9 is symptom 3, tile gone and audio kept), each with its expected
+      symptom, until the phase that fixes it. F10 gets its case in M4.
+- [x] Seeded drops: seeds 1–3 by default, 4–23 under `membership-full`. 7 of 20 end with a device playing X with no
+      tile for X (a missed accept or roster): MC003 5.
 
 **Wire:** none. **Size:** M.
 
 ## M2 — The call's own state, and no silent drop (MC003, MC005, MC002 5–7)
 
+- [ ] A person's own frames under the current key are their join (MC003 5); the seeded known reds go green.
 - [ ] One writer per fact; forward only; decline only from its own account, never over Joined; the coordinator's
       roster recognised by its sender and `media_epoch` (an older coordinator's too, in the mixed-version run).
 - [ ] `DropRefusedGuests` goes: an entry this device cannot verify is labelled, never dropped; its log line stays.

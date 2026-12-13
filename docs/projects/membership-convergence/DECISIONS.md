@@ -100,7 +100,8 @@ verified (a member could make a stranger look like a member).
 ## MC003 — A call participant's state has one writer per fact and only moves forward
 
 **Date:** 2026-12-12
-**Status:** Accepted (Hongwei, 2026-12-12). Amends V067 7 (a roster that no longer lists someone as joined) and V053 (rejoin stamps).
+**Status:** Accepted (Hongwei, 2026-12-12); amended 2026-12-13 (Hongwei): a person's own frames are their join (5).
+Amends V067 7 (a roster that no longer lists someone as joined) and V053 (rejoin stamps).
 
 **Context:** F7, F8, F10. Every device sends its whole call roster after any change, and its view of others overwrites
 theirs; a decline about anyone is taken from anyone.
@@ -111,7 +112,7 @@ theirs; a decline about anyone is taken from anyone.
 
    | A row's move | Taken from |
    |--------------|-----------|
-   | to Joined | the person's own accept or join; a roster entry with a join stamp newer than the one held (V053, as today) |
+   | to Joined | the person's own accept or join; their own frames under the call's current key (5); a roster entry with a join stamp newer than the one held (V053, as today) |
    | Joined → Left | the person's own leave; a signed removal (V062 3); the key's coordinator's roster sent with a rotation (V067 7) |
    | to Declined | the person's own decline (the sender is the account it names), and never over Joined |
    | to Missed | this device only (its own ring) |
@@ -125,6 +126,12 @@ theirs; a decline about anyone is taken from anyone.
    coordinator as this device computes it (the lowest identity among the Joined), and its `media_epoch` is newer than
    the one this device holds. Released devices send that roster with the rotation already, so an older coordinator's
    Left is taken; the mixed-version run names that case from M2 on.
+5. **A person's own frames are their join** (2026-12-13). The hop names each publisher by its authenticated device;
+   frames that open under the call's current key come from someone who holds the key, so they accepted. A device that
+   misses X's accept and every roster naming X takes X as Joined at the first frame of X's that opens under the current
+   key, unless a Left of X's stands at this key epoch (their own leave, a removal); the coordinator's rotation without X
+   ends it, since X's frames stop opening. X is the only writer of this fact, as of an accept. No new wire, no timer.
+   Found by the test bed: 7 of 20 seeded runs left a device playing X with no tile for X.
 
 **Rationale:** One writer per fact removes the class of bug, not one path of it. The coordinator's rotation is the
 only "gone" that also cuts the person off, so it is the only one that can be everyone's without leaving them half in.
@@ -183,7 +190,9 @@ remove a stream.
    streams against the session's set: the session's participants, plus the in-band joiners heard and not yet decided (an announced stream whose join ask has not come, counted as
    unasked; a joiner held for the product's admit or refuse). A stream of nobody in that set is dropped (`stream
    dropped participant=… why=not in the session`); a refused joiner's stream goes; a missing one of the set is
-   subscribed. It runs on every step, also when every liveness window is 0 (a data-only session): it is about the set,
+   subscribed. A publisher outside the set whose frames open under the current key is told to calls once per key
+   epoch, and held like an undecided joiner until calls decides (MC003 5): Joined, so the set grows; or a Left that
+   stands, so the stream goes. It runs on every step, also when every liveness window is 0 (a data-only session): it is about the set,
    not about liveness.
 2. Removing a participant from live's table drops their stream whether or not liveness watched them yet.
 

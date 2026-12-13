@@ -1,7 +1,7 @@
 # Membership convergence — current state
 
 **Updated:** 2026-12-13
-**Phase:** M1, the test bed. MC001–MC006 accepted (Hongwei, 2026-12-12).
+**Phase:** M1, the test bed (in review). MC001–MC006 accepted (Hongwei, 2026-12-12).
 
 Ordering and checkboxes: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
 
@@ -16,6 +16,11 @@ Ordering and checkboxes: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.m
    bringer's device and the owner and admins (no coordinator refusal, no Refused state). MC001 keeps 2, 5 and 6; the
    owner's resend set, held stranger copies and grant resends are dropped. MC004 keeps "Can't hear" and the
    coordinator's "gone", without a path repair of its own. Six phases become five (M4 was the proof).
+
+3. **M1 — the test bed.** The bed holds N call stacks with a switchboard; F6–F9 are known reds with their
+   expected symptoms. Its seeded drops found a case the design missed: a device that misses X's accept and every
+   roster naming X plays X with no tile (7 of 20 seeds). MC005 as written would have made that "can't hear X";
+   amended instead (Hongwei, 2026-12-13): X's own frames under the current key are X's join (MC003 5).
 
 ## Related
 
