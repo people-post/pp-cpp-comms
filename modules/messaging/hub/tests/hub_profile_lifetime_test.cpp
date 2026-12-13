@@ -21,6 +21,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 #include "messaging/types/Names.h"
 
@@ -195,6 +196,51 @@ TEST_F(HubProfileLifetimeTest, AStepWithTheGroupsRunsOnlyWhileTheyAreOpenAndShut
   EXPECT_TRUE(finished) << "Shutdown waited for the step under way";
   worker.join();
   EXPECT_FALSE(hub_->WithGroups([](GroupMembershipWorkflow&) { ADD_FAILURE() << "ran after Shutdown"; }));
+}
+
+/** Asks for the app's shutdown while the local stack comes up, once: the bring-up is given up (its stack dropped). */
+class ShutdownMidBringUpListener : public HubLifecycleListener {
+public:
+  explicit ShutdownMidBringUpListener(ConversationsHub& hub) : hub_(hub) {}
+  void OnLocalStackReady() override {
+    if (std::exchange(ask_shutdown, false)) {
+      hub_.RequestShutdown();
+    }
+  }
+  bool ask_shutdown = true;
+
+private:
+  ConversationsHub& hub_;
+};
+
+// A teardown abandoned after it gave up a bring-up: the next bring-up builds the groups again, and they are open again.
+TEST_F(HubProfileLifetimeTest, TheGroupsOpenAgainWhenABringUpAfterAGivenUpOneBuildsThem) {
+  std::filesystem::create_directories(data_dir_);
+  ProfileSecretsEngine secrets;
+  ASSERT_TRUE(secrets.Initialize(data_dir_.string()));
+  hub_->BindSecrets(secrets);
+  ShutdownMidBringUpListener session(*hub_);
+  hub_->SetLifecycleListener(&session);
+  ASSERT_TRUE(Open());
+  ASSERT_TRUE(secrets.Unlock(SecretText("1234")));
+  ASSERT_TRUE(hub_->WithGroups([](GroupMembershipWorkflow&) {})) << "open from Initialize";
+
+  EXPECT_FALSE(hub_->EnsureMessagingReady()) << "the shutdown asked mid-way gives the bring-up up";
+  EXPECT_FALSE(hub_->WithGroups([](GroupMembershipWorkflow&) { ADD_FAILURE() << "ran on a dropped stack"; }));
+
+  hub_->CancelShutdownRequest(); // the teardown was abandoned
+  auto ready = hub_->EnsureMessagingReady();
+  ASSERT_TRUE(ready) << ready.error().message;
+  bool ran = false;
+  EXPECT_TRUE(hub_->WithGroups([&](GroupMembershipWorkflow& groups) {
+    ran = true;
+    EXPECT_FALSE(groups.IsDissolved("g1"));
+  })) << "the groups the bring-up built again are open";
+  EXPECT_TRUE(ran);
+
+  Close();
+  hub_->SetLifecycleListener(nullptr);
+  secrets.Shutdown();
 }
 
 TEST_F(HubProfileLifetimeTest, AFailedInitializeKeepsTheProfileBorrowedAsTheHubKeptItsStores) {

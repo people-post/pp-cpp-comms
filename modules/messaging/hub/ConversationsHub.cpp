@@ -666,7 +666,6 @@ Roe<void> ConversationsHub::Initialize(const HubSettings& settings, ProfileData&
     lifecycle_foreground_id_ = AppLifecycle::AddForegroundListener([this]() { OnAppForeground(); });
   }
   initialized_ = true;
-  groups_open_.store(group_membership_ != nullptr);
   return {};
 }
 
@@ -933,6 +932,7 @@ void ConversationsHub::BuildMessagingObjects() {
   group_invite_gate_->SetInboundPolicy(policy_.group_invite_policy);
   group_membership_->SetInboundPolicy(policy_.group_invite_policy);
   NotifyPolicyPrefs(policy_);
+  groups_open_.store(true); // Initialize's build, and a bring-up's after a discarded one dropped them
 }
 
 Roe<void> ConversationsHub::BuildLocalMessagingStack() {
