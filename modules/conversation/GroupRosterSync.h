@@ -2,7 +2,7 @@
 
 #include "conversation/types/GroupSendErrors.h"
 #include "conversation/GroupChange.h"
-#include "conversation/GroupCopyState.h"
+#include "conversation/types/GroupCopyState.h"
 #include "conversation/GroupMembershipApply.h"
 #include "conversation/GroupRosterRules.h"
 #include "conversation/GroupRosterStatement.h"
@@ -194,15 +194,21 @@ GroupRosterView FoldBase(IGroupRosterStore& roster, const GroupMetadata& metadat
                          int64_t now_ms, GroupRosterStatement& base);
 
 /**
- * The owner's next statement over `rows` (the roster as the owner's device holds it, its own edits in), unsigned:
- * the epoch at least `metadata`'s and the held statement's (one past it when what it says changed), `metadata`'s
- * preset and title, the owner chain as given, and the fold (FoldInto): the removed the changes leave (not
- * re-added), the live links of makers still in, the changes folded, the change floor raised.
+ * The owner's next statement, unsigned. Its members come from the view it folds (FoldBase: the held statement and the
+ * changes held), one source (MC001 5); only the identities in `edited`, the ones the owner's own act changes, are read
+ * from `rows` (the roster as the owner's device holds it, that act in): listed as there, or left out when not there.
+ * Before the first statement the rows are the base itself. Then the epoch at least `metadata`'s and the held
+ * statement's (one past it when what it says changed), `metadata`'s preset and title, the owner chain as given, and the
+ * fold (FoldInto): the removed the changes leave (not re-added), the live links of makers still in, the changes folded,
+ * the change floor raised. `rows_off` gets the other identities whose row disagrees with the view (listed or not, or
+ * their role): the view wins, and the caller's ApplyView rebuilds those rows.
  */
 GroupRosterStatement OwnerDraft(IGroupRosterStore& roster, const GroupMetadata& metadata,
-                                std::vector<GroupRosterStatementMember> rows, std::vector<GroupOwnerTransfer> chain,
+                                const std::vector<GroupRosterStatementMember>& rows,
+                                const std::vector<std::string>& edited, std::vector<GroupOwnerTransfer> chain,
                                 const std::string& owner_identity, const std::string& owner_key_b64,
-                                const GroupCardLookup& cards, int64_t now_ms);
+                                const GroupCardLookup& cards, int64_t now_ms,
+                                std::vector<std::string>* rows_off = nullptr);
 
 /** The group holds a change its owner would fold now (FoldsIn). */
 bool HoldsFoldable(IGroupRosterStore& roster, const std::string& group_id, const GroupCardLookup& cards,
@@ -221,6 +227,18 @@ GroupCopyState CopyState(IGroupRosterStore& roster, const std::string& group_id)
  * not a reason to ask (it asks when our copy reaches it).
  */
 bool NeedsCatchUp(const GroupCopyState& ours, const GroupCopyState& theirs);
+
+/** MC002: CopyState when this device holds a roster for `group_id`; none when it holds none. */
+std::optional<GroupCopyState> HeldCopyState(IGroupRosterStore& roster, const std::string& group_id);
+
+/** How a peer's copy (`theirs`) stands against ours: Behind when we need a catch-up (NeedsCatchUp), Ahead the other way. */
+GroupCopyOrder CompareCopies(const GroupCopyState& ours, const GroupCopyState& theirs);
+
+/**
+ * MC002 3: a fresh request (no `after`: not a reply's next page) carries its asker's copy state, as a group copy does;
+ * an asker that holds what we lack is asked back (a call's invitee ahead of its caller asks for exactly that).
+ */
+bool AskerHoldsWhatWeLack(const group_roster_sync_codec::RosterRequest& request, const GroupCopyState& ours);
 
 /**
  * Ask at most once per group per kCatchUpGapMs (on util::MonotonicNowMs), however many copies a burst brings.
@@ -307,12 +325,12 @@ enum class ReplyOutcome {
  * the roster recomputed (ApplyView); the check ends active when the roster lists us, removed when not. With no
  * statement, only the owner's `removed` counts. Later replies to the same request still apply (the owner's own reply
  * wins when it arrives). A statement that is the owner's dissolve ends the group (`Dissolved`; what it voided in
- * `dissolved`). A reply with `more` is the caller's to ask again.
+ * `dissolved`). A reply with `more` is the caller's to ask again. An ignored reply says why in `ignored_because` (MC001 6).
  */
 Roe<ReplyOutcome> ApplyReply(IGroupRosterStore& roster, const group_roster_sync_codec::RosterReply& reply,
                              const std::string& local_identity, const std::string& replier,
                              const GroupCardLookup& cards, int64_t now_ms, GroupDissolvedApplied* dissolved = nullptr,
-                             GroupViewApplied* applied = nullptr);
+                             GroupViewApplied* applied = nullptr, const char** ignored_because = nullptr);
 
 /** An unanswered check is asked again when a group message shows a member is online. */
 inline constexpr int64_t kCheckRetryMs = 15000;

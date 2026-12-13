@@ -7,7 +7,7 @@
 #include "delivery/types/RelayEnvelope.h"
 #include "conversation/types/ThreadTypes.h"
 #include "core/crypto/CryptoTypes.h"
-#include "conversation/GroupCopyState.h"
+#include "conversation/types/GroupCopyState.h"
 #include "delivery/E2ePublicSessionLogic.h"
 #include "delivery/types/IPeerSessionStore.h"
 #include "delivery/types/PeerSessionKey.h"

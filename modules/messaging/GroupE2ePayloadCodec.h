@@ -1,7 +1,7 @@
 #pragma once
 
 #include "delivery/E2ePublicSessionLogic.h"
-#include "conversation/GroupCopyState.h"
+#include "conversation/types/GroupCopyState.h"
 #include "conversation/types/GroupTypes.h"
 #include "conversation/IGroupCopyReader.h"
 #include "conversation/types/ThreadTypes.h"

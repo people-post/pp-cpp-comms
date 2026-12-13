@@ -151,6 +151,19 @@ TEST_F(GroupRosterSyncTest, RepliesToAnotherCheckOrUnverifiableStatementsAreIgno
       << "signed by someone who is not the owner";
   EXPECT_EQ(Metadata().sync_state, GroupSyncState::Checking);
   EXPECT_EQ(Members().size(), 3u);
+
+  // MC001 6: each says why, for its log line.
+  const char* why = "";
+  ASSERT_TRUE(group_roster_sync::ApplyReply(*roster_, ReplyWith("an-old-request", Statement(4, {bob_, carol_})), carol_,
+                                            bob_, {}, 1, nullptr, nullptr, &why));
+  EXPECT_STREQ(why, "not our latest request");
+  ASSERT_TRUE(group_roster_sync::ApplyReply(*roster_,
+                                            ReplyWith(check.request.request_id, Statement(9, {carol_}, &mallory)),
+                                            carol_, bob_, {}, 1, nullptr, nullptr, &why));
+  EXPECT_STREQ(why, "its statement does not verify for the owner we know");
+  ASSERT_TRUE(group_roster_sync::ApplyReply(*roster_, ReplyWith(check.request.request_id, std::nullopt, true), carol_,
+                                            bob_, {}, 1, nullptr, nullptr, &why));
+  EXPECT_STREQ(why, "no statement, and no removal from the owner");
 }
 
 TEST_F(GroupRosterSyncTest, TheOwnersLaterReplyWins) {

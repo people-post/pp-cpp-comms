@@ -1434,6 +1434,60 @@ TEST_F(CallGroupStackComposeTest, AGroupCallFromANonMemberDoesNotRing) {
   EXPECT_TRUE(c->has_value()) << "C still rings";
 }
 
+// MC002 1/3: a group call's invite carries the caller's copy of the group, and each member's device compares it with its
+// own (the conversation asks for a catch-up when they differ).
+TEST_F(CallGroupStackComposeTest, AGroupCallsInviteCarriesTheCallersCopyOfTheGroup) {
+  group_id_ = "group-1";
+  const GroupCopyState callers{.statement_epoch = 7, .changes_hash = std::string(64, 'a')};
+  sides_[kA].conversation->copy_state = [callers](const std::string&) { return std::optional(callers); };
+  const std::string call_id = StartGroupCall();
+  ASSERT_FALSE(call_id.empty());
+  PumpWire();
+  for (const size_t side : {kB, kC}) {
+    const auto noted = sides_[side].conversation->Noted();
+    ASSERT_EQ(noted.size(), 1u) << "side " << side;
+    EXPECT_EQ(noted[0].group_id, "group-1");
+    EXPECT_EQ(noted[0].theirs, callers);
+    EXPECT_EQ(noted[0].peer, sides_[kA].local_identity);
+  }
+}
+
+// MC002 3: B's copy no longer lists A, but A's copy is newer: B is behind, so it rings (and catches up); with a copy
+// that is not newer, an invite from outside B's copy still does not ring.
+TEST_F(CallGroupStackComposeTest, ACallFromSomeoneOurCopyLacksRingsWhenTheirCopyIsNewer) {
+  group_id_ = "group-1";
+  group_of_[kB] = {sides_[kB].local_identity, sides_[kC].local_identity};
+  sides_[kA].conversation->copy_state = [](const std::string&) {
+    return std::optional(GroupCopyState{.statement_epoch = 9, .changes_hash = {}});
+  };
+  sides_[kB].conversation->compare = [](const std::string&, const GroupCopyState&, const std::string&) {
+    return GroupCopyOrder::Behind;
+  };
+  const std::string call_id = StartGroupCall();
+  ASSERT_FALSE(call_id.empty());
+  DrainUntil([&]() {
+    PumpWire();
+    return sides_[kB].ui->TopPendingInvite().value().has_value();
+  });
+  EXPECT_TRUE(sides_[kB].ui->TopPendingInvite().value().has_value()) << "B is behind: it rings while it catches up";
+}
+
+TEST_F(CallGroupStackComposeTest, ACallFromSomeoneOurCopyLacksStaysSilentWhenTheirCopyIsNotNewer) {
+  group_id_ = "group-1";
+  group_of_[kB] = {sides_[kB].local_identity, sides_[kC].local_identity};
+  sides_[kA].conversation->copy_state = [](const std::string&) {
+    return std::optional(GroupCopyState{.statement_epoch = 3, .changes_hash = {}});
+  };
+  sides_[kB].conversation->compare = [](const std::string&, const GroupCopyState&, const std::string&) {
+    return GroupCopyOrder::Ahead;
+  };
+  const std::string call_id = StartGroupCall();
+  ASSERT_FALSE(call_id.empty());
+  PumpWire();
+  EXPECT_FALSE(sides_[kB].ui->TopPendingInvite().value().has_value()) << "B is ahead: A was removed";
+  EXPECT_EQ(sides_[kB].conversation->Noted().size(), 1u) << "compared all the same (A catches up from B)";
+}
+
 // V053: A and B call the group at the same moment. Both keep the call with the lower id: the
 // other one's starter answers it, and C's ring for the other one stops.
 TEST_F(CallGroupStackComposeTest, TwoCallingTheGroupAtOnceEndUpInOneCall) {

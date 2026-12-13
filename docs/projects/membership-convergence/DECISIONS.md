@@ -37,6 +37,9 @@ it is refused unread, and a call carries nothing.
 6. **No silent drops in membership.** Every refusal of a group copy, change or statement has a log line with its
    reason (a stranger's copy: `group copy refused (sender in no group with us) from=`).
 
+As built (M3): the one catch-up limiter sits at the request (`StartCatchUp`, fresh asks only), so a copy, a change
+and a call share it; the draft's rows give only the owner's own edit (the member it adds, removes or sets).
+
 A device that is behind therefore catches up at the first of: a group copy from a listed member (its copy state), a
 change (2), or a call's invite (MC002 1–3). The mesh relays and the direct path admit by saved contacts, not by the
 list, so nothing else in the mesh depends on it.
@@ -71,7 +74,9 @@ drops a member for the whole call, on that device only.
    (MC001's request, same limiter); its reply goes through the catch-up's path, so the call repairs this device's group
    list. Ahead: this device sends its copy state back to the caller, which catches up from it. Calls only asks
    conversation "is X a member; if not, who brought them": it never reads statements or changes (`check_module_edges`
-   holds it).
+   holds it). As built (M3): both orders ask the caller; the roster request carries the asker's copy state,
+   and an answerer that sees the asker hold what it lacks asks back. An invite from a caller this device's copy does
+   not list rings when the invite's copy state is newer, and starts the catch-up.
 4. **Only what depends on membership waits for that check:** the guest labels and who may remove whom. The ring, the
    connect, the key and the media do not.
 5. **Never a drop on membership.** An entry this device cannot verify yet (a stale copy) stays in the call, labelled
@@ -228,6 +233,8 @@ are: nothing on a step drops a joiner's stream.
    set, a larger set labelled like the audio matrix's full run.
 4. **Unit tests per rule** (MC001–MC005), and a lab scenario in which one node misses an add, plus the mixed-version
    run against the newest older tag.
+5. **As built (M3):** invariant 1 (group lists) is checked in the bed with each device's own group stack; invariant 5
+   (refusal lines) by unit tests at each refusal site, since the bed does not run the receive path.
 
 **Rationale:** Every case here is about who received which message; only a bed that can withhold messages tests it,
 and invariants catch the cases nobody thought of.

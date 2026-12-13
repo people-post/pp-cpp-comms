@@ -1,6 +1,7 @@
 #include "conversation/LiveSessionConversation.h"
 
 #include "conversation/GroupPermissions.h"
+#include "conversation/GroupRosterSync.h"
 #include "conversation/PeerThreadLogic.h"
 
 #include <utility>
@@ -101,8 +102,8 @@ Roe<std::optional<std::string>> ResolveSessionThread(IThreadCatalog& threads, co
 }
 
 LiveSessionConversation::LiveSessionConversation(IThreadCatalog& threads, const IContactBook& contacts,
-                                                 std::function<IGroupRosterStore*()> rosters)
-    : threads_(threads), contacts_(contacts), rosters_(std::move(rosters)) {}
+                                                 std::function<IGroupRosterStore*()> rosters, GroupCatchUpFn catch_up)
+    : threads_(threads), contacts_(contacts), rosters_(std::move(rosters)), catch_up_(std::move(catch_up)) {}
 
 Roe<std::optional<std::string>> LiveSessionConversation::ThreadFor(const std::string& peer,
                                                                    const std::optional<std::string>& group_id) {
@@ -118,6 +119,21 @@ std::optional<SessionGroupStanding> LiveSessionConversation::StandingIn(const st
                                                                         const std::string& account) const {
   const IGroupRosterStore* rosters = rosters_ ? rosters_() : nullptr;
   return rosters ? GroupStandingOf(*rosters, group_id, account) : std::nullopt;
+}
+
+std::optional<GroupCopyState> LiveSessionConversation::CopyStateOf(const std::string& group_id) const {
+  IGroupRosterStore* rosters = rosters_ ? rosters_() : nullptr;
+  return rosters ? group_roster_sync::HeldCopyState(*rosters, group_id) : std::nullopt;
+}
+
+GroupCopyOrder LiveSessionConversation::NoteCopyState(const std::string& group_id, const GroupCopyState& theirs,
+                                                      const std::string& peer) {
+  const std::optional<GroupCopyState> ours = CopyStateOf(group_id);
+  const GroupCopyOrder order = ours ? group_roster_sync::CompareCopies(*ours, theirs) : GroupCopyOrder::Unknown;
+  if ((order == GroupCopyOrder::Behind || order == GroupCopyOrder::Ahead) && catch_up_ && !peer.empty()) {
+    catch_up_(group_id, peer);
+  }
+  return order;
 }
 
 } // namespace pp::conversation

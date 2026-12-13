@@ -19,4 +19,15 @@ struct GroupCopyState {
   bool operator==(const GroupCopyState&) const = default;
 };
 
+/** How a peer's copy of a group stands against this device's (MC002 3). */
+enum class GroupCopyOrder : uint8_t {
+  /** This device holds no roster for the group, or the peer sent no copy state. */
+  Unknown,
+  Same,
+  /** The peer's is newer: this device is behind. */
+  Behind,
+  /** This device's is newer, or holds changes the peer lacks. */
+  Ahead,
+};
+
 } // namespace pp::conversation

@@ -197,9 +197,10 @@ public:
 
   /**
    * Sign the group's roster as its owner and hold it — with `handed`, the transfer that made us owner, added to the
-   * owner chain. Errors when we do not own the group.
+   * owner chain. Its members are the view's (MC001 5) but for `edited`, the identities this act changed in the rows
+   * (a transfer's two owners are edited too). Errors when we do not own the group.
    */
-  Roe<GroupRosterStatement> SignRoster(const std::string& group_id,
+  Roe<GroupRosterStatement> SignRoster(const std::string& group_id, const std::vector<std::string>& edited = {},
                                        const std::optional<GroupOwnerTransfer>& handed = std::nullopt);
   /** Sign the roster and send it to the members (after a member left, or once we took the group over). */
   Roe<void> SignAndSendRoster(const std::string& group_id,
@@ -216,7 +217,8 @@ public:
   void FoldHeldChanges();
   /**
    * A member's copy says its roster is newer than ours: ask it (the control lane, the member check's request) for the
-   * statement and the changes we lack, from `after` on when a reply had more.
+   * statement and the changes we lack, from `after` on when a reply had more. A fresh ask (no `after`) goes at most
+   * once per group per CatchUpLimiter::kCatchUpGapMs, whatever started it.
    */
   Roe<void> StartCatchUp(const std::string& group_id, const std::string& ask, const std::string& after = {});
   /** The changes that count now (a member check reply's, a card that arrived): their lines in the group's chat. */
@@ -329,11 +331,12 @@ private:
   /**
    * The owner's change to the group's settings (a role, the preset): bump the roster epoch, append `display` to the
    * group's chat and fan the event out with the newly signed roster. `apply` makes the change in the store, under the
-   * roster lock, and returns false when there is nothing to change.
+   * roster lock, and returns false when there is nothing to change; `edited` names the members whose row it changes.
    */
   Roe<void> ChangeGroupSetting(const std::string& group_id, GroupMembershipControlType type, const std::string& display,
                                const std::function<Roe<bool>(GroupMetadata& metadata)>& apply,
-                               const std::function<Roe<std::string>(uint64_t roster_epoch)>& detail);
+                               const std::function<Roe<std::string>(uint64_t roster_epoch)>& detail,
+                               const std::vector<std::string>& edited = {});
   struct RosterParts {
     std::vector<GroupRosterStatementMember> rows;
     std::vector<GroupOwnerTransfer> chain;
@@ -349,8 +352,12 @@ private:
   /** The group's chat gets its one "dissolved" line, and the thread list its preview. */
   void AppendDissolvedLine(const std::string& group_id, const std::string& owner_identity,
                            const std::string& sender_identity);
-  /** `detail_json` with the roster we now sign as owner added; unchanged if it cannot be signed. */
-  std::string WithSignedRoster(const std::string& group_id, const std::string& detail_json);
+  /**
+   * `detail_json` with the roster we now sign as owner added (`edited` as SignRoster's); unchanged if it cannot be
+   * signed.
+   */
+  std::string WithSignedRoster(const std::string& group_id, const std::string& detail_json,
+                               const std::vector<std::string>& edited = {});
   Roe<void> FanOutMembershipEvent(const std::string& group_id, GroupMembershipControlType control_type,
                                   const std::string& detail_json, const std::string& display,
                                   const std::string& skip_identity,
@@ -367,6 +374,7 @@ private:
   mutable std::mutex unreachable_mutex_;
   std::set<std::pair<std::string, std::string>> unreachable_;
 
+  group_roster_sync::CatchUpLimiter catch_up_limiter_;
   std::mutex fold_mutex_;
   /** Groups with a fold scheduled (ScheduleFold). */
   std::set<std::string> folds_pending_;

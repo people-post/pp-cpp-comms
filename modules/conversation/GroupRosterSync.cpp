@@ -754,15 +754,46 @@ GroupRosterView FoldBase(IGroupRosterStore& roster, const GroupMetadata& metadat
 }
 
 GroupRosterStatement OwnerDraft(IGroupRosterStore& roster, const GroupMetadata& metadata,
-                                std::vector<GroupRosterStatementMember> rows, std::vector<GroupOwnerTransfer> chain,
+                                const std::vector<GroupRosterStatementMember>& rows,
+                                const std::vector<std::string>& edited, std::vector<GroupOwnerTransfer> chain,
                                 const std::string& owner_identity, const std::string& owner_key_b64,
-                                const GroupCardLookup& cards, const int64_t now_ms) {
+                                const GroupCardLookup& cards, const int64_t now_ms,
+                                std::vector<std::string>* rows_off) {
   GroupRosterStatement base;
   const GroupRosterView view = FoldBase(roster, metadata, rows, cards, now_ms, base);
+  const auto is_edited = [&edited](const std::string& identity) {
+    return std::find(edited.begin(), edited.end(), identity) != edited.end();
+  };
   GroupRosterStatement draft;
   draft.group_id = metadata.group_id;
   draft.roster_epoch = std::max(metadata.roster_epoch, base.roster_epoch);
-  draft.members = std::move(rows);
+  for (const GroupRosterViewMember& m : view.members) {
+    if (!is_edited(m.identity)) {
+      draft.members.push_back(
+          {.identity = m.identity, .role = m.role, .joined_at = m.joined_at, .added_by = m.added_by});
+    }
+  }
+  for (const GroupRosterStatementMember& r : rows) {
+    if (is_edited(r.identity)) {
+      draft.members.push_back(r);
+    }
+  }
+  if (rows_off) {
+    rows_off->clear();
+    for (const GroupRosterStatementMember& r : rows) {
+      const GroupRosterViewMember* in_view = view.Find(r.identity);
+      if (!is_edited(r.identity) && (!in_view || in_view->role != r.role)) {
+        rows_off->push_back(r.identity); // a row the view does not list, or lists with another role
+      }
+    }
+    for (const GroupRosterViewMember& m : view.members) {
+      const bool has_row = std::any_of(rows.begin(), rows.end(),
+                                       [&m](const GroupRosterStatementMember& r) { return r.identity == m.identity; });
+      if (!is_edited(m.identity) && !has_row) {
+        rows_off->push_back(m.identity); // listed by the view, with no row (F5)
+      }
+    }
+  }
   draft.owner_chain = std::move(chain);
   draft.preset = metadata.policy.preset;
   draft.title = metadata.title;
@@ -843,6 +874,26 @@ bool NeedsCatchUp(const GroupCopyState& ours, const GroupCopyState& theirs) {
     return theirs.statement_epoch > ours.statement_epoch;
   }
   return !theirs.changes_hash.empty() && theirs.changes_hash != ours.changes_hash;
+}
+
+std::optional<GroupCopyState> HeldCopyState(IGroupRosterStore& roster, const std::string& group_id) {
+  auto metadata = roster.LoadMetadata(group_id);
+  if (!metadata || !*metadata) {
+    return std::nullopt;
+  }
+  return CopyState(roster, group_id);
+}
+
+GroupCopyOrder CompareCopies(const GroupCopyState& ours, const GroupCopyState& theirs) {
+  if (NeedsCatchUp(ours, theirs)) {
+    return GroupCopyOrder::Behind;
+  }
+  return NeedsCatchUp(theirs, ours) ? GroupCopyOrder::Ahead : GroupCopyOrder::Same;
+}
+
+bool AskerHoldsWhatWeLack(const group_roster_sync_codec::RosterRequest& request, const GroupCopyState& ours) {
+  return request.after.empty() && NeedsCatchUp(ours, GroupCopyState{.statement_epoch = request.statement_epoch,
+                                                                    .changes_hash = request.changes_hash});
 }
 
 bool CatchUpLimiter::Allow(const std::string& group_id, const int64_t now_ms) {
@@ -1100,7 +1151,13 @@ Roe<bool> TakeReply(IGroupRosterStore& roster, const group_roster_sync_codec::Ro
 Roe<ReplyOutcome> ApplyReply(IGroupRosterStore& roster, const group_roster_sync_codec::RosterReply& reply,
                              const std::string& local_identity, const std::string& replier,
                              const GroupCardLookup& cards, const int64_t now_ms, GroupDissolvedApplied* dissolved,
-                             GroupViewApplied* applied) {
+                             GroupViewApplied* applied, const char** ignored_because) {
+  const auto ignored = [ignored_because](const char* why) {
+    if (ignored_because) {
+      *ignored_because = why;
+    }
+    return ReplyOutcome::Ignored;
+  };
   auto lock = IGroupRosterStore::LockForUpdate();
   auto metadata = MetadataOf(roster, reply.group_id);
   if (!metadata) {
@@ -1108,7 +1165,7 @@ Roe<ReplyOutcome> ApplyReply(IGroupRosterStore& roster, const group_roster_sync_
   }
   if (metadata->sync_state == GroupSyncState::Dissolved || metadata->sync_request_id.empty() ||
       reply.request_id != metadata->sync_request_id) {
-    return ReplyOutcome::Ignored;
+    return ignored(metadata->sync_state == GroupSyncState::Dissolved ? "the group is over" : "not our latest request");
   }
   const auto settle = [&](GroupSyncState state) -> Roe<ReplyOutcome> {
     auto now = MetadataOf(roster, reply.group_id);
@@ -1126,7 +1183,7 @@ Roe<ReplyOutcome> ApplyReply(IGroupRosterStore& roster, const group_roster_sync_
     if (reply.removed && replier == metadata->owner_identity) {
       return settle(GroupSyncState::Removed);
     }
-    return ReplyOutcome::Ignored;
+    return ignored("no statement, and no removal from the owner");
   }
   const GroupRosterStatement& statement = *reply.statement;
   if (statement.dissolved) {
@@ -1134,7 +1191,7 @@ Roe<ReplyOutcome> ApplyReply(IGroupRosterStore& roster, const group_roster_sync_
     // dissolve; one that does not hold tells us nothing.
     auto ended = ApplyDissolvedStatement(roster, statement, local_identity);
     if (!ended || !ended->applied) {
-      return ReplyOutcome::Ignored;
+      return ignored("a dissolve that does not hold");
     }
     if (dissolved) {
       *dissolved = std::move(*ended);
@@ -1142,7 +1199,7 @@ Roe<ReplyOutcome> ApplyReply(IGroupRosterStore& roster, const group_roster_sync_
     return ReplyOutcome::Dissolved;
   }
   if (auto valid = group_roster_statement::Verify(statement, metadata->owner_identity); !valid) {
-    return ReplyOutcome::Ignored;
+    return ignored("its statement does not verify for the owner we know");
   }
   auto listed = TakeReply(roster, reply, local_identity, cards, now_ms, applied);
   if (!listed) {
