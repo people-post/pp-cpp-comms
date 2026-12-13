@@ -266,6 +266,8 @@ TEST_P(CallMembershipSeededTest, SeededControlDrops) {
 }
 
 INSTANTIATE_TEST_SUITE_P(Seeds, CallMembershipSeededTest, ::testing::Values(1u, 2u, 3u));
+// The larger set: run by `ctest -L membership-full`, left out of CI.
+INSTANTIATE_TEST_SUITE_P(SeedsFull, CallMembershipSeededTest, ::testing::Range(4u, 24u));
 
 } // namespace
 } // namespace pp::calls
