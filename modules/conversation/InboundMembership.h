@@ -153,6 +153,14 @@ private:
    */
   void FinishView(const std::string& group_id, group_roster_sync::GroupViewApplied& applied,
                   const std::string& local_account, MembershipOutcome* outcome) const;
+  /**
+   * MC001 2: a change signed over a newer statement than the one held (`base_epoch`) asks its sender for a catch-up,
+   * as a newer copy state does (same request, same limiter).
+   */
+  void NoteChangeBase(const GroupChange& change, const std::string& sender, MembershipOutcome* outcome) const;
+  /** Ask `sender` for what this device lacks of `group_id`, at most once per CatchUpLimiter::kCatchUpGapMs. */
+  void CatchUpFrom(const std::string& group_id, const std::string& sender, const char* what, uint64_t their_epoch,
+                   uint64_t our_epoch, MembershipOutcome& outcome) const;
   /** We were removed from the group — read-only here, no send target. */
   void MarkRemovedHere(const std::string& group_id) const;
   /**
@@ -210,7 +218,8 @@ private:
   const LocalKeys& local_keys_;
   GroupInviteGate* invite_gate_ = nullptr;
   std::function<void(const GroupMembershipCodec::MemberJoinedEntry&)> on_roster_member_;
-  group_roster_sync::CatchUpLimiter catch_up_limiter_;
+  /** Locked inside: a const ingest step may ask (MC001 2). */
+  mutable group_roster_sync::CatchUpLimiter catch_up_limiter_;
 };
 
 } // namespace pp::conversation

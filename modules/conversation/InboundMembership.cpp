@@ -149,6 +149,8 @@ Roe<void> InboundMembership::ApplyGroupChange(ThreadMessage& message, const std:
       return Error("group_change: handed on by someone outside the group");
     }
   }
+  // MC001 2: signed over a newer statement than ours, it shows this device is behind (whether or not it counts here).
+  NoteChangeBase(*change, actor_identity, outcome);
   const int64_t now_ms = util::NowUnixMs();
   auto received = group_roster_sync::ReceiveChange(group_roster_, *change, sender_.AccountCards(), now_ms);
   if (!received) {
@@ -270,11 +272,27 @@ void InboundMembership::KeepBundleCards(ThreadMessage& message, const GroupMembe
 void InboundMembership::NoteCopyState(const std::string& group_id, const GroupCopyState& theirs,
                                       const std::string& sender, MembershipOutcome& outcome) {
   const GroupCopyState ours = group_roster_sync::CopyState(group_roster_, group_id);
-  if (!group_roster_sync::NeedsCatchUp(ours, theirs) || !catch_up_limiter_.Allow(group_id, util::MonotonicNowMs())) {
+  if (group_roster_sync::NeedsCatchUp(ours, theirs)) {
+    CatchUpFrom(group_id, sender, "group copy", theirs.statement_epoch, ours.statement_epoch, outcome);
+  }
+}
+
+void InboundMembership::NoteChangeBase(const GroupChange& change, const std::string& sender,
+                                       MembershipOutcome* outcome) const {
+  const GroupCopyState ours = group_roster_sync::CopyState(group_roster_, change.group_id);
+  if (outcome && change.base_epoch > ours.statement_epoch) {
+    CatchUpFrom(change.group_id, sender, "group change", change.base_epoch, ours.statement_epoch, *outcome);
+  }
+}
+
+void InboundMembership::CatchUpFrom(const std::string& group_id, const std::string& sender, const char* what,
+                                    const uint64_t their_epoch, const uint64_t our_epoch,
+                                    MembershipOutcome& outcome) const {
+  if (!catch_up_limiter_.Allow(group_id, util::MonotonicNowMs())) {
     return;
   }
-  log().info << "group copy from " << sender << " holds a newer roster (statement " << theirs.statement_epoch
-             << ", ours " << ours.statement_epoch << ") group_id=" << group_id;
+  log().info << what << " from " << sender << " holds a newer roster (statement " << their_epoch << ", ours "
+             << our_epoch << ") group_id=" << group_id;
   outcome.catch_up_group_id = group_id;
   outcome.catch_up_ask = sender;
 }
