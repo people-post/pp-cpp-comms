@@ -3,7 +3,7 @@
 #include "delivery/AmpRelayTransport.h"
 #include "core/net/RelayAudience.h"
 
-#include "mesh/l4/shared/InboundReply.h"
+#include "amp/link/InboundReply.h"
 #include "mesh/testing/mesh_test_harness.h"
 #include "delivery/PeerPort.h"
 #include "amp/L3/ChannelPolicy.h"
@@ -38,7 +38,7 @@ protected:
     ports_b_ = AmpPeerPorts(*mesh_->runtime_b);
     server_ = ports_b_->Port(kRpcRelayProtocolId, RelayCallPolicy());
     ASSERT_TRUE(server_->Serve([this](pp::amp::PortChannel channel) {
-      pp::amp::ChannelPolicy policy = mesh::InboundReplyPolicy(pp::amp::ControlJsonChannelPolicy());
+      pp::amp::ChannelPolicy policy = amp::InboundReplyPolicy(pp::amp::ControlJsonChannelPolicy());
       policy.read_timeout = std::chrono::milliseconds{0};
       (void)channel.session->SetPolicy(policy);
       std::shared_ptr<pp::amp::ChannelSession> own = channel.session; // the handler holds it until it closes
@@ -49,7 +49,7 @@ protected:
         }
         std::lock_guard lock(mu_);
         watches_.push_back(std::string(frame->begin(), frame->end()));
-        open_ = mesh::MakeInboundReply(session, mesh_->MakePostIoB());
+        open_ = amp::MakeInboundReply(session, mesh_->MakePostIoB());
         return true;
       });
     }));
@@ -116,7 +116,7 @@ protected:
   std::unique_ptr<AmpRelayWatch> watch_;
   std::mutex mu_;
   std::vector<std::string> watches_;
-  std::shared_ptr<mesh::InboundReply> open_;
+  std::shared_ptr<amp::InboundReply> open_;
   std::vector<RelayAnswer> refusals_;
   std::atomic<int> signed_{0};
   std::atomic<int> mails_{0};

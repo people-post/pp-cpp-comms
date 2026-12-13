@@ -101,7 +101,7 @@ pp::amp::ChannelPolicy AmpChatHistoryTransport::OpenPolicy() {
 }
 
 pp::amp::ChannelPolicy AmpChatHistoryTransport::InboundPolicy() {
-  return mesh::InboundReplyPolicy(OpenPolicy());
+  return amp::InboundReplyPolicy(OpenPolicy());
 }
 
 AmpChatHistoryTransport::AmpChatHistoryTransport(std::shared_ptr<delivery::PeerPort> port, IThreadStore& store,

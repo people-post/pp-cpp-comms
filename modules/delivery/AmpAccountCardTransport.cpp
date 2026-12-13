@@ -58,7 +58,7 @@ pp::amp::ChannelPolicy AmpAccountCardTransport::OpenPolicy() {
 }
 
 pp::amp::ChannelPolicy AmpAccountCardTransport::InboundPolicy() {
-  return mesh::InboundReplyPolicy(OpenPolicy());
+  return amp::InboundReplyPolicy(OpenPolicy());
 }
 
 AmpAccountCardTransport::AmpAccountCardTransport(std::shared_ptr<PeerPort> port, WorkerPost post_worker)
