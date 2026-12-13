@@ -114,6 +114,15 @@ TEST(AndroidPhoneTest, ATabletsNormalModeIsTheCallsOwn) {
   EXPECT_FALSE(AudioSession::ReadReconcileReport().has_value());
 }
 
+// The platform facts the call page and the capture thread read: a phone has a mic of its own, and a wanted mic with
+// no device open is the call's fault there.
+TEST(AndroidPhoneTest, APhonesMissingMicIsTheCallsFault) {
+  FaultScript script;
+  EmulatedAndroidPhone phone(script);
+  EXPECT_TRUE(AudioSession::MicNotOpenHintApplies());
+  EXPECT_TRUE(AudioSession::HasOwnMic());
+}
+
 // A1 and a phone call: the focus taken for a while; the gain brings the call back.
 class AndroidTakeTest : public ::testing::TestWithParam<AndroidTaker> {};
 

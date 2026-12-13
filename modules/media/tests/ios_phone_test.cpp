@@ -111,6 +111,15 @@ TEST(IosPhoneTest, AnAcceptWhileRingingKeepsTheCallsSession) {
   EXPECT_TRUE(media_testing::CleanSlate({.ios = &phone}));
 }
 
+// The platform facts the call page and the capture thread read: a phone has a mic of its own, and a wanted mic with
+// no device open is the call's fault there.
+TEST(IosPhoneTest, APhonesMissingMicIsTheCallsFault) {
+  FaultScript script;
+  EmulatedIosPhone phone(script);
+  EXPECT_TRUE(AudioSession::MicNotOpenHintApplies());
+  EXPECT_TRUE(AudioSession::HasOwnMic());
+}
+
 class IosTakeTest : public ::testing::TestWithParam<IosEnd> {};
 
 // D1 × R2 at M3: a phone call takes the audio while the app is in front, and gives it back with an "ended", a late
