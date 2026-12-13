@@ -130,10 +130,11 @@ session. **Signals** and **Policy** are ports the product fills, and **Device** 
   own sequence below) and S5d; it is where calls' paths shrink to policy.
 - The participant (Q9's alternative, as settled): it holds the peer's state only; the pair's link is the session's
   `LivePairPath`. Each participant's V067 clock and quiet are its own; the watch keeps the session-wide checks and
-  returns stepped clocks, which the session — the participants' one writer — applies. The view carries `quiet`, not a
-  liveness enum; level and stats are not in it yet (the engine keeps them by stream; PHASES S5 "Later"). A
-  participant's mobility class stays in `LivePathMobility` (by session and participant): caps come with the invite,
-  before the call's session admits anyone.
+  returns stepped clocks, which the session — the participants' one writer — applies. The view carries `hearing`
+  (Heard, Reconnecting, CantHear: membership-convergence MC004, which replaced its `quiet` boolean, kept deprecated);
+  level and stats are not in it yet (the engine keeps them by stream; PHASES S5 "Later"). A participant's mobility
+  class stays in `LivePathMobility` (by session and participant): caps come with the invite, before the call's session
+  admits anyone.
 - One writer: the session and its parts, on the owner. The product's workflow tells the session who is in during the
   same owner step that writes its rows, so every read the paths make sees the rows' word.
 
