@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <future>
 #include <limits>
 #include <map>
 #include <memory>
@@ -20,6 +21,7 @@
 #include <random>
 #include <set>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -327,6 +329,35 @@ TEST_F(RelayInboxCoordinatorTest, AnUnchangedInboxKeepsItsPollUnderWayAcrossALis
   coordinator_->Sync(false, kMe);
   EXPECT_EQ(preferred_->polled_with.back(), "a-1") << "the cursor the poll under way brought back is kept";
   EXPECT_EQ(LoadRelayInboxCursors(dir_.string(), kMe).others.at(RelayOriginKey(kPreferred)), "a-1");
+}
+
+// The app goes (a restart, a sign-out) while a poll waits on its relay: the coordinator goes without waiting out the
+// request, and the answer, when it comes, reaches nothing (2026-12-13: a restart freed it under a poll's answer).
+TEST_F(RelayInboxCoordinatorTest, ATearDownDuringAPollsRequestDoesNotWaitForItAndItsAnswerReachesNothing) {
+  std::vector<std::function<void()>> polls;
+  RelayInboxCoordinator::Ports ports = Ports();
+  ports.poll = [&polls](std::function<void()> fn) { polls.push_back(std::move(fn)); };
+  coordinator_ = Started(std::move(ports));
+  preferred_->Queue({"m1"}, "a-1");
+  std::promise<void> asking;
+  std::promise<void> answer;
+  std::shared_future<void> answered = answer.get_future().share();
+  preferred_->on_poll = [&asking, answered]() {
+    asking.set_value();
+    answered.wait();
+  };
+  coordinator_->Sync(false, kMe);
+  ASSERT_EQ(polls.size(), 1u);
+  std::thread lane(polls.front());
+  asking.get_future().wait();
+
+  coordinator_.reset(); // the request is still under way
+  answer.set_value();
+  lane.join();
+
+  EXPECT_TRUE(taken_.empty());
+  EXPECT_TRUE(outcomes_.empty());
+  EXPECT_TRUE(preferred_->acked.empty());
 }
 
 TEST_F(RelayInboxCoordinatorTest, ACursorFromBeforeMyRelaysIsThePreferredRelays) {

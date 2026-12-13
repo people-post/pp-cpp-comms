@@ -16,6 +16,10 @@ RelayInboxCoordinator::RelayInboxCoordinator(Ports ports) : ports_(std::move(por
   redirectLogger("RelayInboxCoordinator");
 }
 
+RelayInboxCoordinator::~RelayInboxCoordinator() {
+  lifetime_.InvalidateAndWait(); // before the members those steps read go
+}
+
 std::shared_ptr<RelayInboxCoordinator::Inbox> RelayInboxCoordinator::KeptLocked(const RelayInbox& relay,
                                                                                 const bool preferred) const {
   const auto kept = std::find_if(inboxes_.begin(), inboxes_.end(), [&](const std::shared_ptr<Inbox>& inbox) {
@@ -125,30 +129,52 @@ void RelayInboxCoordinator::Sync(const bool force, const std::string& account_id
     // Always mark a poll asked for: one in flight polls once more after it (a call's key may land meanwhile).
     inbox->again.store(true);
     if (ports_.poll) {
-      ports_.poll([this, inbox, account_id]() { Poll(inbox, account_id); });
+      ports_.poll(PollTask(inbox, account_id));
     }
   }
 }
 
-void RelayInboxCoordinator::Poll(const std::shared_ptr<Inbox>& inbox, const std::string& account_id) {
-  bool expected = false;
-  if (!inbox->pending.compare_exchange_strong(expected, true)) {
-    return; // the one running sees `again`
-  }
-  struct PendingGuard {
-    std::atomic<bool>& pending;
-    ~PendingGuard() { pending = false; }
-  } guard{inbox->pending};
-  while (inbox->again.exchange(false)) {
-    if (!PollOnce(inbox, account_id) && (!inbox->preferred || BackingOff(*inbox, NowMs()))) {
-      return; // another relay that failed, or one refusing us for good, waits for its next turn
+std::function<void()> RelayInboxCoordinator::PollTask(const std::shared_ptr<Inbox>& inbox,
+                                                      const std::string& account_id) {
+  // Bound: run only while this coordinator lasts, and its tear-down waits for one under way. The request between them
+  // is not, so a tear-down never waits out a poll's timeout.
+  auto cursor_of = lifetime_.Bind([this](const Inbox& polled, const std::string& account,
+                                         std::optional<std::string>& cursor) { cursor = PollCursor(polled, account); });
+  auto take =
+      lifetime_.Bind([this](const std::shared_ptr<Inbox>& polled, const std::string& account,
+                            Roe<RelayPollResult>& poll, bool& again) { again = TakePoll(polled, account, poll); });
+  return [inbox, account_id, cursor_of = std::move(cursor_of), take = std::move(take)]() {
+    bool expected = false;
+    if (!inbox->pending.compare_exchange_strong(expected, true)) {
+      return; // the one running sees `again`
     }
-  }
+    struct PendingGuard {
+      std::atomic<bool>& pending;
+      ~PendingGuard() { pending = false; }
+    } guard{inbox->pending};
+    while (inbox->again.exchange(false)) {
+      std::optional<std::string> cursor;
+      cursor_of(*inbox, account_id, cursor);
+      if (!cursor) {
+        return; // the coordinator is gone
+      }
+      auto poll = inbox->relay.client->PollInbox(account_id, *cursor);
+      bool again = false; // stays false when the coordinator went meanwhile
+      take(inbox, account_id, poll, again);
+      if (!again) {
+        return; // another relay that failed, or one refusing us for good, waits for its next turn
+      }
+    }
+  };
 }
 
-bool RelayInboxCoordinator::PollOnce(const std::shared_ptr<Inbox>& inbox, const std::string& account_id) {
-  const std::string mailbox = ports_.mailbox ? ports_.mailbox(inbox->relay.origin, inbox->preferred) : std::string();
-  auto poll = inbox->relay.client->PollInbox(account_id, CursorOf(*inbox, account_id, mailbox));
+std::string RelayInboxCoordinator::PollCursor(const Inbox& inbox, const std::string& account_id) {
+  const std::string mailbox = ports_.mailbox ? ports_.mailbox(inbox.relay.origin, inbox.preferred) : std::string();
+  return CursorOf(inbox, account_id, mailbox);
+}
+
+bool RelayInboxCoordinator::TakePoll(const std::shared_ptr<Inbox>& inbox, const std::string& account_id,
+                                     Roe<RelayPollResult>& poll) {
   NoteRefusal(*inbox, !poll && IsPermanentRelayRefusal(poll.error()));
   if (!poll) {
     log().warning << "PollInbox failed relay=" << RelayOriginKey(inbox->relay.origin) << ": " << poll.error().message;
@@ -156,7 +182,7 @@ bool RelayInboxCoordinator::PollOnce(const std::shared_ptr<Inbox>& inbox, const 
     if (ports_.polled) {
       ports_.polled(inbox->relay.origin, inbox->preferred, &poll.error());
     }
-    return false;
+    return inbox->preferred && !BackingOff(*inbox, NowMs());
   }
   if (ports_.polled) {
     ports_.polled(inbox->relay.origin, inbox->preferred, nullptr);
@@ -180,7 +206,7 @@ bool RelayInboxCoordinator::PollOnce(const std::shared_ptr<Inbox>& inbox, const 
   if (!ports_.ingest) {
     return true;
   }
-  ports_.ingest([this, inbox, account_id, next_cursor, batch = std::move(batch)]() {
+  lifetime_.Post(ports_.ingest, [this, inbox, account_id, next_cursor, batch = std::move(batch)]() {
     if (ports_.take) {
       ports_.take(batch, account_id);
     }
@@ -270,7 +296,7 @@ void RelayInboxCoordinator::SaveCursorsSoon() {
     SaveCursorsLocked();
   };
   if (ports_.ack) {
-    ports_.ack(save);
+    lifetime_.Post(ports_.ack, save);
     return;
   }
   save();

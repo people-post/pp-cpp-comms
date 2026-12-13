@@ -2,6 +2,7 @@
 
 #include "delivery/RelayClients.h"
 #include "core/net/RelayInboxCursor.h"
+#include "common/Lifetime.h"
 #include "common/Module.h"
 #include "delivery/types/RelayEnvelope.h"
 
@@ -40,7 +41,9 @@ struct RelayInbox {
  * file's last write (kRereadFloorSlackMs), until an empty page. A relay that refuses the poll for good
  * (IsPermanentRelayRefusal: `426 client_upgrade_required`, `400 relay_upgrade_required` / `unsupported_sign_version`,
  * `401 wrong_audience`) is not polled again, forced or not, for kRefusedFirstMs, doubling to kRefusedMaxMs while it
- * keeps refusing; an answer ends the back-off. Thread-safe; the polls' HTTP runs on the `poll` lane.
+ * keeps refusing; an answer ends the back-off. Thread-safe; the polls' HTTP runs on the `poll` lane. Its tear-down
+ * waits for the steps around a poll under way, never for the poll's request (it may wait out a timeout): that poll's
+ * answer, and every task it posted that has not run, then do nothing.
  */
 class RelayInboxCoordinator : public Module {
 public:
@@ -90,6 +93,7 @@ public:
   };
 
   explicit RelayInboxCoordinator(Ports ports);
+  ~RelayInboxCoordinator() override;
 
   /**
    * Ours, preferred first; `profile_data_dir` keeps the cursors (empty: in memory only). An inbox whose relay, client
@@ -114,14 +118,20 @@ private:
     int64_t refused_backoff_ms = 0;
   };
 
-  void Poll(const std::shared_ptr<Inbox>& inbox, const std::string& account_id);
+  /**
+   * The polls of `inbox` for `account_id`, on the poll lane: each reads its cursor, asks the relay (`this` not reached
+   * while it waits), then takes the answer, as long as this coordinator lasts.
+   */
+  std::function<void()> PollTask(const std::shared_ptr<Inbox>& inbox, const std::string& account_id);
   int64_t NowMs() const;
   /** `inbox` waits out a permanent refusal's back-off at `now_ms`. */
   bool BackingOff(const Inbox& inbox, int64_t now_ms) const;
   /** A poll of `inbox` was refused for good (true) or answered (false): its back-off grows or ends. */
   void NoteRefusal(Inbox& inbox, bool permanent);
-  /** One poll of `inbox`: false when it failed. */
-  bool PollOnce(const std::shared_ptr<Inbox>& inbox, const std::string& account_id);
+  /** The cursor a poll of `inbox` reads from now. */
+  std::string PollCursor(const Inbox& inbox, const std::string& account_id);
+  /** A poll of `inbox` answered `poll`: whether `inbox` polls again (when asked to) on this turn. */
+  bool TakePoll(const std::shared_ptr<Inbox>& inbox, const std::string& account_id, Roe<RelayPollResult>& poll);
   /** The cursor kept for `inbox`; none when it was kept for another `mailbox` than this one (dropped then). */
   std::string CursorOf(const Inbox& inbox, const std::string& account_id, const std::string& mailbox);
   void KeepCursor(const Inbox& inbox, const std::string& account_id, const std::string& cursor);
@@ -156,6 +166,8 @@ private:
   /** The message ids phase 1 of a re-read took, by relay (RelayOriginKey); lost on a restart (duplicates only). */
   std::map<std::string, std::unordered_set<std::string>> phase1_taken_;
   uint64_t syncs_ = 0;
+  /** What the lanes run for this coordinator (last: gone first, its tear-down waits for them). */
+  pp::Lifetime lifetime_;
 };
 
 } // namespace pp::delivery
