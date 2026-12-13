@@ -1,0 +1,183 @@
+# Membership convergence — decisions
+
+Prefix **MC**. MC001–MC006 proposed 2026-12-12, from Hongwei's direction of the same day: the group chat resolves its
+own differences with the owner's copy as the golden one; a call checks its starting state before it relies on it;
+what follows when someone says a peer dropped is to be settled. Context: [DESIGN](DESIGN.md) (the field case, F1–F10).
+
+On acceptance these Status lines change in the same PR: [V062](../p2p-av-calls/DECISIONS.md) (amended by MC002: a
+guest check never drops), [V067](../p2p-av-calls/DECISIONS.md) (amended by MC003 and MC004: only the key's
+coordinator makes "gone" everyone's).
+
+---
+
+## MC001 — The group's list converges on the owner's
+
+**Date:** 2026-12-12
+**Status:** Proposed
+
+**Context:** F1–F5. The owner's signed statement is already the authority and any member can hand it on; group copies
+already carry the sender's copy state, and a device behind its sender asks it. What fails is reaching that point: the
+add and the fold are each sent once, a device behind does not notice it from a change, the one member who could tell
+it is refused unread, and a call carries nothing.
+
+**Decision:**
+
+1. **The owner's statement is delivered.** After a fold, the owner's device keeps a per-member "has it" set. A
+   member's copy state at the new epoch or later (on any group copy or catch-up) counts as having it. The statement is
+   sent again to those without it on the catch-up's own schedule (when messaging comes up, and after 30 s, 2 min,
+   10 min), until each has it or has left.
+2. **A device that is behind notices it from a change.** A change whose base statement is newer than the one held
+   starts a catch-up from its sender, as a newer copy state does (same request, same limiter).
+3. **A member's copy from a sender not on our list is read, then judged.** Today it is refused unread. Instead, a group
+   copy from a sender this device shares no group with is read when it can be (a pair session, or the key_init the
+   copy carries), at most one per sender a minute. If it names a group this device is in, its copy state is noted and
+   a catch-up starts from that sender; the copy itself waits (held, not shown) until the catch-up shows the sender a
+   member, and is dropped with a log line if it does not. Unread or unnamed: refused as today, now with a log line
+   (`group copy refused (sender in no group with us) from=`).
+4. **Relay grants follow the repaired list.** A catch-up that adds a member refreshes this device's grants at once.
+5. **One source for the owner's draft.** `OwnerDraft` takes members from the same view it folds (statement + changes
+   held), not from the roster rows; if the rows disagree with that view, the view wins and the rows are rebuilt, with
+   a log line.
+6. **No silent drops in membership.** Every refusal of a group copy, change or statement has a log line with its
+   reason.
+
+**Rationale:** The authority is already right; the gaps are delivery and detection. Each fix is local to the path that
+missed: the owner confirms what it signed, a change exposes a gap the way a copy does, and the member who is missing is
+the one most likely to talk to the device that lacks her.
+**Alternatives:** Owner-only answers (blocks on the owner's device); a periodic full sync of every group (traffic for
+nothing in the common case); trust unsigned lists from members (forgeable).
+**Cost:** Reading a stranger's copy (3) costs one decrypt per sender a minute, bounded; the "has it" set is per group,
+per fold.
+
+---
+
+## MC002 — A group call starts from verified membership; a guest check never drops anyone
+
+**Date:** 2026-12-12
+**Status:** Proposed. Amends V062 2 ("each participant's device checks the bringer against the group's roster and
+refuses an invite that breaks the rule").
+
+**Context:** F6. The caller sends the full list; each receiver filters it through its own group copy, and a stale copy
+drops a member for the whole call, on that device only.
+
+**Decision:**
+
+1. **The invite carries the caller's group version and its proof.** A group call's invite (and a mid-call invite)
+   carries the caller's copy state, and the signed statement and unfolded changes it holds. Each entry keeps its
+   `guest` / `brought_by` as today.
+2. **The receiver checks first.** Same copy state: nothing more (the common case). Otherwise it applies the proof
+   through the same path as a catch-up reply (the signatures prove it; the caller's word adds nothing), so the call
+   repairs this device's group list. If this device holds the newer list, it sends its copy state back to the caller,
+   which catches up from it.
+3. **Only what depends on membership waits for that check:** the guest labels, who may remove whom, who may bring
+   whom. The ring, the connect, the key and the media do not.
+4. **A membership mismatch never drops anyone.** An entry this device still cannot verify (no proof, or a proof that
+   does not cover them) stays in the call, labelled "Guest" with its bringer, or "Unverified" with none, on every
+   device the same way. Only a signed removal takes someone out (V062 3). `DropRefusedGuests` goes; its log line
+   stays, as a label.
+5. **The same for every later call roster:** entries are labelled, never dropped, on membership.
+
+**Rationale:** The caller is a member whose messages already reach every invitee, so the invite is the one path open
+to every device at the moment it matters; the group's own signed data makes it self-proving. A visible label keeps
+V062's accountability ("who brought whom") without a silent split that nobody can see or repair.
+**Alternatives:** Calls never touch the group list, only ask for a catch-up and wait (slower on the first call after a
+missed add, and the call is split meanwhile); block the call until every receiver has synced (a sync failure fails the
+call); trust the caller's marks without proof (a member could make a stranger look like a member).
+
+---
+
+## MC003 — A call participant's state has one writer per fact and only moves forward
+
+**Date:** 2026-12-12
+**Status:** Proposed. Amends V067 7 (a roster that no longer lists someone as joined) and V053 (rejoin stamps).
+
+**Context:** F7, F8, F10. Every device sends its whole call roster after any change, and its view of others overwrites
+theirs; a decline about anyone is taken from anyone.
+
+**Decision:**
+
+1. **Who may say what about whom:**
+
+   | A row's move | Taken from |
+   |--------------|-----------|
+   | to Joined | the person's own accept or join; a roster entry with a join stamp newer than the one held (V053, as today) |
+   | Joined → Left | the person's own leave; a signed removal (V062 3); the key's coordinator's roster sent with a rotation (V067 7) |
+   | to Declined | the person's own decline (the sender is the account it names), and never over Joined |
+   | to Missed | this device only (its own ring) |
+   | sender state (mute, camera, hold) | the person's own messages, and rosters, for that person's row only when newer |
+
+   Anything else in a received roster about someone else's presence is ignored (logged once per call and sender).
+2. **Forward only.** Each join carries its stamp (`joined_at`); a Left names the join it ends, and applies only to that
+   join or an older one. A stale message never undoes a newer state.
+3. **Rosters keep flowing** (a newcomer still learns the list from them); they just cannot demote.
+
+**Rationale:** One writer per fact removes the class of bug, not one path of it. The coordinator's rotation is the
+only "gone" that also cuts the person off, so it is the only one that can be everyone's without leaving them half in.
+**Alternatives:** Keep many writers and add stamps only (a newer wrong observation still wins); a call host (calls are
+hostless, V062 alternatives).
+
+---
+
+## MC004 — "I can't hear X" is this device's; the call repairs the path instead of removing X
+
+**Date:** 2026-12-12
+**Status:** Proposed. Amends V067 3–4 (each device decides alone that someone is gone).
+
+**Context:** F10, and the relay's part: members reach the hop and each other through different relays and links, so
+one device can lose a person the others still hear.
+
+**Decision:**
+
+1. **The tile says what this device knows.** Nothing from X for 3 s: "Reconnecting…" (as today). Nothing for the gone
+   window (30 s) on a device that is not the key's coordinator: X stays in the call there, the tile reads "Can't hear
+   {name}", and the device repairs its side of the path (subscribes X's stream again on the hop; asks for a new seat
+   if its own attach is suspect), backing off.
+2. **The key's coordinator decides "gone" for everyone,** as now: it rotates without X, X is cut off and asks back in
+   (V067 8). Its roster then moves X to Left everywhere (MC003).
+3. **What this device hears and plays stays its own;** nothing it judges alone is sent to others as state.
+
+**Rationale:** Being heard by some and not others is a path problem; removing the person for everyone fixes nothing
+and hides it. The coordinator's view is the one tied to the key, so it is the one that can act.
+**Alternatives:** Majority vote on "gone" (traffic and a quorum for a rare case); keep V067 4 (the field case's F10).
+**Open:** the coordinator itself on a bad path (it would cut off someone the rest hear): its rotation gives X the
+rejoin path (V067 8), which a working X takes at once; measured in the test bed.
+
+---
+
+## MC005 — The call's audio and its screen follow the same set
+
+**Date:** 2026-12-12
+**Status:** Proposed. Amends V067 7 (a departed publisher's stream goes, however they left).
+
+**Context:** F9. Tiles are the Joined rows; playback is the stream set; only `ParticipantGone` and watched departures
+remove a stream.
+
+**Decision:**
+
+1. Each liveness step (1 s) reconciles the wanted streams against the Joined others: a stream of no Joined person is
+   dropped (`stream dropped participant=… why=not joined`), and a Joined person's missing stream is subscribed.
+2. Removing a participant from live's table drops their stream whether or not liveness watched them yet.
+
+**Rationale:** One set decides both what is shown and what is heard, so they cannot disagree, whatever path changed a
+row.
+
+---
+
+## MC006 — Tested by a group-call test bed with a message switchboard
+
+**Date:** 2026-12-12
+**Status:** Proposed
+
+**Decision:**
+
+1. **The test bed** ([DESIGN § The test bed](DESIGN.md#the-test-bed)): N devices with their group and call stacks in one
+   process; a switchboard drops, delays or reorders messages by kind, sender and receiver; five invariants checked
+   after settling.
+2. **The field case first,** red before the fixes with its four symptoms; each phase turns its part green.
+3. **Seeded random drops** over the same invariants, the seed in the failure; in the default ctest run a fixed small
+   set, a larger set labelled like the audio matrix's full run.
+4. **Unit tests per rule** (MC001–MC005), and a lab scenario in which one node misses an add, plus the mixed-version
+   run against the newest older tag.
+
+**Rationale:** Every case here is about who received which message; only a bed that can withhold messages tests it,
+and invariants catch the cases nobody thought of.
