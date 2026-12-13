@@ -118,6 +118,9 @@ routing, its control lane and a newer app's envelopes (messaging's `RelayReceive
 
 ## Docs about it
 
+- [WIRE.md](WIRE.md): the group chat's wire inside the ciphertext — the group copy's plaintext, the membership
+  controls, the owner-signed roster and the changes on it, the roster check, `text_spans`
+- Design and decisions: the [group chat project](../../../docs/projects/group-chat/README.md) (G001–G023)
 - Vectors: pp-specs `vectors/group_roster_vectors.json` (at the tag `cmake/PpPins.cmake` pins; [pp-specs](https://github.com/people-post/pp-specs/blob/main/vectors/README.md))
 
 This folder holds the capability's own docs: documentation lives with what it describes.
