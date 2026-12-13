@@ -22,7 +22,8 @@ mixed-version run against the newest older tag.
 ## M2 — The call's own state (MC003, MC005)
 
 - [ ] One writer per fact; forward only; decline only from its own account, never over Joined.
-- [ ] Streams reconciled against the Joined set each step; an unwatched removal drops the stream.
+- [ ] Streams reconciled against the session's set each step (participants plus in-band joiners not yet decided;
+      also with liveness windows 0); an unwatched removal drops the stream; the slow-admit join case.
 
 **Wire:** none (what is sent is unchanged; what is taken narrows). Fixes symptom 3 (tile gone, audio stays).
 **Size:** S–M.

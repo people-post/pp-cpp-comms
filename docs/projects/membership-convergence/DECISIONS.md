@@ -154,12 +154,20 @@ remove a stream.
 
 **Decision:**
 
-1. Each liveness step (1 s) reconciles the wanted streams against the Joined others: a stream of no Joined person is
-   dropped (`stream dropped participant=… why=not joined`), and a Joined person's missing stream is subscribed.
+1. **Live's session step (1 s) reconciles the wanted streams against the session's set:** the session's participants,
+   plus the in-band joiners heard and not yet decided (an announced stream whose join ask has not come, counted as
+   unasked; a joiner held for the product's admit or refuse). A stream of nobody in that set is dropped (`stream
+   dropped participant=… why=not in the session`); a refused joiner's stream goes; a missing one of the set is
+   subscribed. It runs on every step, also when every liveness window is 0 (a data-only session): it is about the set,
+   not about liveness. For a call the set is the Joined others (calls' policy, through the session's participants).
 2. Removing a participant from live's table drops their stream whether or not liveness watched them yet.
 
 **Rationale:** One set decides both what is shown and what is heard, so they cannot disagree, whatever path changed a
-row.
+row. Joiners still being decided stay in it, so joining by link keeps its repair from the first frame (the in-band
+join race).
+**Pinned by:** a test-bed case for calls (a row demoted without a departure loses its stream), and a live simulator
+case like the join-race tests: an admit that takes 3 s still admits the joiner and receives its data from the first
+frame, with every liveness window 0.
 
 ---
 
