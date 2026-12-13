@@ -14,7 +14,7 @@ release-candidate builds:
 ## How the code produced it
 
 Read in the code (the release candidate's group and call code is the same as this repository's in every line below,
-apart from comments). Which of the paths fired that day is inference until logs confirm it (§ Logs that tell).
+apart from comments). Which of the paths fired that day is inference: no field logs exist; the test bed reproduces them.
 
 ### The group's member list (F1–F5)
 
@@ -64,7 +64,7 @@ same state.
   judged someone gone writes Left and, through F7, tells everyone, though only the key's coordinator rotates the key
   (so the person is not cut off, never asks back in, and stays half in).
 
-### Logs that tell
+### Logs that tell (lab, tests, own devices)
 
 | Path | On H | On another member |
 |------|------|-------------------|

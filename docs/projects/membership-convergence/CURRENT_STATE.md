@@ -9,7 +9,7 @@ Ordering and checkboxes: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.m
 
 1. **M0 — the design.** Proposed from Hongwei's direction of 2026-12-12 and a field report
    ([DESIGN § The field case](DESIGN.md#the-field-case)): the code paths are read and listed (F1–F10); which fired that
-   day waits for logs ([DESIGN § Logs that tell](DESIGN.md#logs-that-tell)).
+   day is inferred (no field logs exist); the test bed reproduces it.
 
 2. **Review changes (2026-12-12):** MC005 reconciles against the session's set, joiners not yet decided included,
    also with liveness off; live gets the wanted set from calls. The proof goes to members only, is opaque to calls and
