@@ -8,6 +8,7 @@
 #include "conversation/GroupRosterSyncCodec.h"
 #include "conversation/testing/InMemoryGroupStores.h"
 #include "conversation/testing/InMemoryConversationStore.h"
+#include "conversation/testing/LogLines.h"
 #include "conversation/tests/GroupChangeTestKit.h"
 
 #include "delivery/types/RelayStreamKey.h"
@@ -130,7 +131,9 @@ TEST_F(InboundMembershipTest, TheOwnersRenameAppliesWithALine) {
 TEST_F(InboundMembershipTest, AnEventForAGroupWeLeftIsIgnored) {
   const std::string thread_id = AddGroup("left", {kOwner, kBob});
   ThreadMessage message = Rename("left", "Renamed", kOwner);
+  LogLines& lines = LogLines::Start();
   EXPECT_TRUE(membership_->Apply(message, kOwner, nullptr));
+  EXPECT_TRUE(lines.Has("group_renamed refused (not our group any more) group_id=left")) << "MC001 6: it says why";
   EXPECT_EQ(Title("left"), "Group left");
   EXPECT_EQ(Lines(thread_id), 0u);
 }
