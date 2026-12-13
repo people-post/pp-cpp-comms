@@ -27,8 +27,8 @@ Ordering and checkboxes: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.m
    their join (MC003 5); a roster that lacks someone gets this device's roster back (MC003 6, found by the bed: two
    members who never announced to each other); nobody is dropped on membership, labelled Member, Guest or Unverified
    instead (MC002 5–7); what is heard follows the session's set (MC005). The bed's known reds are all green.
-   Proposed with it (Hongwei to decide): MC005 without its per-step reconcile, since every change of the set already
-   drops or keeps the stream. The bed's stress runs found its roster cases flaky (one in three): its injecting device
+   MC005 narrowed with it (Hongwei, 2026-12-13): no per-step reconcile, since every change of the set already drops
+   or keeps the stream. The bed's stress runs found its roster cases flaky (one in three): its injecting device
    was sometimes the key's coordinator, whose word is taken by design; fixed in the bed, and a stranger's Left about
    someone still ringing is now refused as MC003 1's table says. Left: the gate.
 

@@ -185,7 +185,7 @@ rejoin path (V067 8), which a working X takes at once; measured in the test bed.
 ## MC005 — The call's audio and its screen follow the same set
 
 **Date:** 2026-12-12
-**Status:** Accepted (Hongwei, 2026-12-12); 1 narrowed 2026-12-13 (proposed: no per-step reconcile, see 1). Amends V067
+**Status:** Accepted (Hongwei, 2026-12-12); 1 narrowed 2026-12-13 (Hongwei: no per-step reconcile, see 1). Amends V067
 7 (a departed publisher's stream goes, however they left).
 
 **Context:** F9. Tiles are the Joined rows; playback is the stream set; only `ParticipantGone` and watched departures
@@ -198,7 +198,7 @@ remove a stream.
    out of the set loses their stream: at once when liveness has not watched them yet (no leave will be reported),
    else with the leave the next step reports. An announced stream heard with no participant on it is told to calls
    (MC003 5): a row neither joined nor left becomes Joined, so the set grows; a Left stands, and its stream goes.
-   *Narrowed 2026-12-13 (proposed):* the 2026-12-12 text had live's step reconcile every wanted stream against the set
+   *Narrowed 2026-12-13 (Hongwei):* the 2026-12-12 text had live's step reconcile every wanted stream against the set
    each second, with a carve-out for in-band joiners still being decided and a run with liveness windows 0. Every
    change of the set already passes through the two cases above, so the step would find nothing; and since nothing
    is dropped on a step, joiners still being decided need no carve-out.
