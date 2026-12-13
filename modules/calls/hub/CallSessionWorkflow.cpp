@@ -1835,6 +1835,18 @@ Roe<void> CallSessionWorkflow::HandleInboundDecline(const std::string& detail_js
     return decline.error();
   }
   const std::string identity = decline->identity.empty() ? sender_identity : decline->identity;
+  // MC003: a decline is its own account's word, and never over a join (another device of a joined account may still
+  // decline its own ring).
+  if (!sender_identity.empty() && identity != sender_identity) {
+    log().info << "CallDecline ignored: it names someone else call_id=" << decline->call_id
+               << " from=" << sender_identity << " names=" << identity;
+    return {};
+  }
+  if (auto row = sessions_.FindParticipant(decline->call_id, identity);
+      row && row->has_value() && (*row)->state == CallParticipantState::Joined) {
+    log().info << "CallDecline ignored: they are in the call call_id=" << decline->call_id << " who=" << identity;
+    return {};
+  }
   CallParticipant participant;
   participant.call_id = decline->call_id;
   participant.identity = identity;
