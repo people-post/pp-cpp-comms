@@ -40,12 +40,12 @@ it is refused unread, and a call carries nothing.
    log line (`group copy refused (sender in no group with us) from=`). Her copy may not arrive at all (the
    store-and-forward relay lets a stranger send only a few messages); then the next copy from a listed member, a
    change (2) or a call's invite (MC002) starts the same catch-up.
-4. **Relay grants follow the repaired list.** A catch-up that adds a member pushes this device's admission set to the
-   mesh at once (the relays' admission is a copy the host pushes; the serving side applies it to the next request). On
-   the requesting side, a refusal as a stranger does not mark the relay failed for hop choice, or the mark clears when
-   grants refresh, so the next attempt after a repair goes through within one retry (pinned in the test bed). Grants
-   are the store-and-forward relay's; the direct path (address disclosure) and circuit admission follow saved
-   contacts, not rosters, so a co-member who is not a contact is reached through relays whatever the roster says.
+4. **Relay grants follow the repaired list.** A catch-up that adds a member refreshes this device's store-and-forward
+   relay grants at once (`RelayGrantPeers`); the relay applies them to the next request. That is the only relay the
+   group list feeds: the mesh relays (circuit, media) and the direct path (address disclosure) admit by saved
+   contacts, so a co-member who is not a contact stays a stranger there whatever the roster says (a call's hop admits
+   its joiners by call). A stranger refusal is not a hop failure: mesh's reach record never sees it, and comms' own
+   hop-pick failures keep it out (pinned in the test bed: refused, grant refreshed, through within one retry).
 5. **One source for the owner's draft.** `OwnerDraft` takes members from the same view it folds (statement + changes
    held), not from the roster rows; if the rows disagree with that view, the view wins and the rows are rebuilt, with
    a log line.
