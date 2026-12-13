@@ -22,4 +22,4 @@ Ordering and checkboxes: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.m
 | Item | State |
 |------|-------|
 | Logs from the field case | None: the product collects no logs (Hongwei, 2026-12-12). Which path fired stays inferred; the test bed reproduces it |
-| The released builds | Backport agreed (Hongwei, 2026-12-12): the release line takes M2 (logic plus the four tile labels and their copy) and MC001 2 and 6; M3–M4 reach users by pin move |
+| The released builds | Backport agreed (Hongwei, 2026-12-12): the release line takes M2 (logic plus the tile labels and their copy: Member, Guest, Unverified) and MC001 2 and 6; M3–M4 reach users by pin move |
