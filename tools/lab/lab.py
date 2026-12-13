@@ -37,8 +37,12 @@ class CommsNode(LabNode):
         return self.command("contact", 15, cmd="contact", account=other.account, peer=other.peer_id,
                             multiaddr=Scenario.addr(other, ip))
 
-    def group(self, group_id, members):
-        return self.command("group", 15, cmd="group", group_id=group_id, members=[m.account for m in members])
+    def group(self, group_id, members, epoch=None):
+        """The group's chat; `epoch`: this device's copy of its list (newer the higher; an older node ignores it)."""
+        fields = {"group_id": group_id, "members": [m.account for m in members]}
+        if epoch is not None:
+            fields["epoch"] = epoch
+        return self.command("group", 15, cmd="group", **fields)
 
     def call(self, *people, group_id=None):
         fields = {"cmd": "call", "to": [p.account for p in people]}
@@ -567,6 +571,62 @@ def two_answer_at_once(s):
     until([a, b, c], lambda st: all(x.get("phase") == "Idle" for x in st.values()), 20)
 
 
+def missed_add(s, caller_name):
+    """Four devices on a LAN, a serving node outside; d was added to the group, and c missed the add: c's copy of the
+    list (epoch 1) lacks d, the others' (epoch 2) have it. Nothing catches up in the lab, so c stays behind the whole
+    call. `caller_name` calls the group and the others answer, one by one. Expect each in the call on the relay, hearing
+    the three others (nobody dropped on membership, MC002 5), and c's row for d Joined, labelled Unverified (MC002 7)."""
+    seeds, ips = lan(s, ["a", "b", "c", "d"])
+    a, b, c, d = nodes = devices(s, ["a", "b", "c", "d"], seeds)
+    introduce([(n, ips[n.name]) for n in nodes])
+    for node in (a, b, d):
+        node.group("g1", nodes, epoch=2)
+    c.group("g1", [a, b, c], epoch=1)
+    caller = {n.name: n for n in nodes}[caller_name]
+    others = [n for n in nodes if n is not caller]
+    placed = caller.call(*others, group_id="g1")
+    s.expect("the group call is placed", placed.get("ok"), placed)
+    call_id = placed.get("call_id")
+    rang = until(others, lambda st: all(x.get("ringing") == call_id for x in st.values()), 20)
+    for name, state in rang.items():
+        s.expect(f"{name}: rings", state.get("ringing") == call_id, state)
+    for node in others:
+        node.accept()
+    four = until(nodes, lambda st: all(in_call(x) and x.get("media_path") == "hop" and len(publishers(x)) >= 3
+                                       for x in st.values()), 90)
+    for name, state in four.items():
+        s.expect(f"{name}: in the call on the relay", in_call(state) and state.get("media_path") == "hop", state)
+        s.expect(f"{name}: the call did not end", call_row(state, call_id).get("state") == "Joined", state)
+    steady(s, nodes, seconds=5, publishers=3)
+    for node in nodes:
+        st = node.state()
+        joined = sorted(r.get("id") for r in st.get("roster", []) if r.get("state") == "Joined")
+        if "roster" in st:  # an older node has no roster field
+            s.expect(f"{node.name}: the three others joined", joined == sorted(n.account for n in nodes
+                                                                             if n is not node), st)
+        s.results[f"{node.name}_labels"] = {r.get("id"): r.get("membership") for r in st.get("roster", [])}
+        if node is c and "roster" in st:
+            label = [r.get("membership") for r in st["roster"] if r.get("id") == d.account]
+            s.expect("c: d is labelled unverified, not dropped", label == ["unverified"], st)
+    for node in nodes:
+        node.leave()
+    ended = until(nodes, lambda st: all(x.get("phase") == "Idle" for x in st.values()), 20)
+    for name, state in ended.items():
+        s.expect(f"{name}: idle after leaving", state.get("phase") == "Idle", state)
+    s.results["call_id"] = call_id
+
+
+def missed_add_member_calls(s):
+    """C16 — one device missed an add (missed_add); a member both lists have calls the group."""
+    missed_add(s, "a")
+
+
+def missed_add_added_calls(s):
+    """C17 — one device missed an add (missed_add); the one it missed calls. c's list does not have the caller, but
+    the invite's copy of the list is newer than c's: c rings (MC002 3) and joins."""
+    missed_add(s, "d")
+
+
 def live_product(s):
     """C11 — a product without calls (live-products LP002): three devices on a LAN take the seat their link names on
     a serving node outside and signal inside the session. Expect each seated; a's data and its signal reach the two
@@ -724,6 +784,8 @@ SCENARIOS = {
     "C13": live_replay,
     "C14": live_join,
     "C15": live_own_relay,
+    "C16": missed_add_member_calls,
+    "C17": missed_add_added_calls,
 }
 
 # Run again between versions (CL004): which devices take the older build, each way round.
@@ -732,6 +794,7 @@ VERSIONS = {
     "C7": [{"b": "old"}, {"a": "old", "c": "old"}],
     "C9": [{"b": "old"}, {"c": "old"}],
     "C10": [{"b": "old"}, {"a": "old"}],
+    "C16": [{"c": "old"}, {"d": "old"}],
 }
 
 
