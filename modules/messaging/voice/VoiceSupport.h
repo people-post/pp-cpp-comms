@@ -10,10 +10,13 @@ class MediaDeviceArbiter;
 namespace pp::messaging {
 
 /**
- * Whether this build records and plays voice messages. False on Linux: there is no microphone button and a
- * received voice message is a plain file row. True on iOS, Android, macOS and Windows.
+ * Whether this build records voice messages. False on Linux: there is no microphone button. True on iOS, Android,
+ * macOS and Windows.
  */
 bool VoiceMessagesSupported();
+
+/** Whether this build plays received voice messages: true wherever VoiceMessagesSupported() is, and on Linux. */
+bool VoicePlaybackSupported();
 
 /** Who has the microphone or speaker that a voice message would need (a call, a ringtone), or empty. */
 std::string VoiceDeviceBlockedBy(MediaDeviceArbiter& devices);

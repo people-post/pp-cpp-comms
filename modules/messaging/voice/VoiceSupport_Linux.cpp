@@ -4,7 +4,11 @@
 namespace pp::messaging {
 
 bool VoiceMessagesSupported() {
-  return false; // no microphone button, no player: a voice message is a file row
+  return false; // no microphone button
+}
+
+bool VoicePlaybackSupported() {
+  return true; // VoicePlayer plays through SDL audio; only the recorder is unsupported
 }
 
 } // namespace pp::messaging
