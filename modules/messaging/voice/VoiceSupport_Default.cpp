@@ -7,4 +7,8 @@ bool VoiceMessagesSupported() {
   return true;
 }
 
+bool VoicePlaybackSupported() {
+  return true;
+}
+
 } // namespace pp::messaging
