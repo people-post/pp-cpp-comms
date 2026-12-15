@@ -69,6 +69,15 @@ struct ThreadMessage {
   MessageDelivery delivery = MessageDelivery::Local;
   bool relay_visible = true;
   std::optional<MessageTransport> transport;
+  /**
+   * The relays that carried the message, each once (IMessageRows::AddMessageRelay): for a message of ours, every relay
+   * that accepted a copy of it, a node relay's background copy included once it is accepted; for one we received, every
+   * relay inbox it was read from. Keys as the relay stores keep them: an https relay's RelayOriginKey, a relay reached
+   * over Amp (ours or another account's) its NodeRelayKey (`node-relay:<hex>`). Empty: none known (sent or received
+   * directly, a local row, a row older than the field). The product says what a key is to the person (their own node,
+   * a contact's).
+   */
+  std::vector<std::string> relays;
   std::optional<uint64_t> sender_seq;
   std::optional<uint32_t> session_epoch;
 };
