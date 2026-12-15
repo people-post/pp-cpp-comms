@@ -529,6 +529,10 @@ void RelayReceivePipeline::FileSentCopy(const SentCopy& copy, const RelayEnvelop
   }
   if (auto seen = store_.HasMessageId(thread_id, copy.message.id); !seen || *seen) {
     outcome.decision = IngestDecision::BenignDuplicate;
+    if (seen) {
+      outcome.stored_thread_id = thread_id;
+      outcome.stored_message_id = copy.message.id;
+    }
     return;
   }
   ThreadMessage message = copy.message;
@@ -632,6 +636,10 @@ RelayReceiveOutcome RelayReceivePipeline::ProcessNewerEnvelope(const RelayEnvelo
   auto seen = store_.HasMessageId(target->thread_id, envelope.message_id);
   if (!seen || *seen) {
     outcome.decision = IngestDecision::BenignDuplicate;
+    if (seen) {
+      outcome.stored_thread_id = target->thread_id;
+      outcome.stored_message_id = envelope.message_id;
+    }
     return outcome; // closed and shown when it first came
   }
   const std::string numbering = CopyNumbering(envelope);

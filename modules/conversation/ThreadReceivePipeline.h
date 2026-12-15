@@ -51,6 +51,12 @@ struct ThreadReceiveOutcome : public MembershipOutcome {
   /** The stored (decrypted) message when `persisted` — previews and attachment downloads read this. */
   std::optional<ThreadMessage> persisted_message;
   /**
+   * A message already stored here (a duplicate by its id, as through a second relay): its row, where the relay that
+   * carried it this time is noted (ThreadMessage::relays). Empty otherwise.
+   */
+  std::string stored_thread_id;
+  std::string stored_message_id;
+  /**
    * When an envelope from a known peer could not be read / applied: why (the GUI words it), with an
    * optional thread to attach a local system line. `receive_failure_detail` is for logs.
    */

@@ -351,6 +351,7 @@ void ConversationsHub::DiscardMessagingBringUp() {
   system_controls_.Unbind(relay_invite::kFamily);
   relays_.Clients().SetRelaySendHooks({});
   relays_.Clients().Sender().SetRoutes({});
+  relays_.Clients().Sender().SetOnCopyAccepted(nullptr);
   if (peer_cards_) {
     peer_cards_->SetOnDevicesAdded(nullptr);
   }
@@ -2287,6 +2288,8 @@ void ConversationsHub::WireRelayGrants() {
   RelayRoutes routes = mesh_messaging_->RecipientRelayRoutes();
   routes.grant_held = [&grants](const std::string& recipient) { return grants.GrantFor(recipient).has_value(); };
   relays_.Clients().Sender().SetRoutes(std::move(routes));
+  // The relays that accept a message's copies are noted on its row (a node relay's on the background, maybe later).
+  relays_.Clients().Sender().SetOnCopyAccepted(mesh_messaging_->CopyAcceptedHook());
   system_controls_.Bind(grants.Family());
   // Invites to node relays: given and taken over the control lane, like grants; a contact not blocked may be invited to
   // a relay we own.
@@ -2820,6 +2823,7 @@ void ConversationsHub::Shutdown() {
   // cards it reads relays from).
   relays_.Clients().SetRelaySendHooks({});
   relays_.Clients().Sender().SetRoutes({});
+  relays_.Clients().Sender().SetOnCopyAccepted(nullptr);
   system_controls_.Unbind(relay_grant::kFamily);
   system_controls_.Unbind(relay_invite::kFamily);
   if (peer_cards_) {

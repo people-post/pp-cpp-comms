@@ -3,6 +3,7 @@
 #include "messaging/PeerLinkViews.h"
 #include "delivery/RelayClients.h"
 #include "delivery/PeerPort.h"
+#include "common/Lifetime.h"
 #include "common/Module.h"
 #include "core/people/ContactsStore.h"
 #include "core/people/IdentityStore.h"
@@ -80,6 +81,8 @@ public:
                            std::shared_ptr<IRelayClient> relay, InboxController& inbox,
                            AccountKeyResolver& account_keys, IPeerSessionStore& psk_store,
                            IGroupRosterStore& group_roster, GroupInviteGate* invite_gate = nullptr);
+  /** Waits out a copy's note (CopyAcceptedHook) running on another thread; later ones do nothing. */
+  ~MeshDeliveryOrchestrator();
 
   Roe<ThreadMessage> SendUserMessage(const std::string& thread_id, const std::string& text,
                                      const SendRelayOptions& options = {});
@@ -165,6 +168,12 @@ public:
   };
   /** Delivery's (DeliveryHost::SetRelays) and the history the chat sync asks; the open private chat tail-syncs. */
   void SetRelayClients(RelayClients clients);
+  /**
+   * For the relay sender (RelaySendCoordinator::SetOnCopyAccepted): notes the relay that accepted a copy on the
+   * message's row (ThreadMessage::relays) and tells the UI the messages changed. Safe to call after this orchestrator
+   * is gone (a node relay's background copy): it then does nothing.
+   */
+  std::function<void(const RelayEnvelope& envelope, const std::string& relay_key)> CopyAcceptedHook();
   /** Our account card changed here (issued, or a sibling's newer one taken), outside any lock (My relays follow). */
   void SetOnOwnCardChanged(std::function<void(const AccountCard& card)> changed);
   /** The system-control families features bind (call control, …); passed on to the receive path. Not owned. */
@@ -534,6 +543,9 @@ private:
   /** A poll's batch from our relays (DeliveryHost::Ports::take), through the receive pipeline (the critical worker). */
   void TakeRelayBatch(const RelayInboxCoordinator::Batch& batch, const std::string& local_account_id);
   void IngestRelayEnvelope(const RelayEnvelope& envelope, const std::string& local_account_id, RelayIngestNotes& notes);
+  /** The relay inbox a message was read from, noted on its row (a new one or one stored before); true when noted. */
+  bool NoteReadFromRelay(const RelayEnvelope& envelope, const RelayReceiveOutcome& outcome);
+  void NoteCopyAccepted(const RelayEnvelope& envelope, const std::string& relay_key);
   /**
    * A message of a chat cleared or deleted here, come again (IThreadTranscript::WasMessageRemoved: a mailbox read
    * from its start, a copy sent again): dropped before the receive pipeline — no chat made, no unread, no notice.
@@ -644,6 +656,8 @@ private:
   /** One relay batch through the pipeline at a time (two relays may carry the same message). */
   std::mutex relay_ingest_mu_;
   std::atomic<bool> sync_pending_{false};
+  /** What CopyAcceptedHook bound: a node relay's copy may be accepted on the background after this is gone. */
+  pp::Lifetime copies_lifetime_;
   /**
    * Delivery: the outbox, the control lane, relay grants, recipients' relays and our relay inboxes.
    * Last: its inbox polls and its sends' outcomes reach the members above through its ports, so it goes first (its
