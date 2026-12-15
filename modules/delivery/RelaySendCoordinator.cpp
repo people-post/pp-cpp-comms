@@ -78,6 +78,11 @@ void RelaySendCoordinator::SetBackground(BackgroundPost post) {
   background_ = std::move(post);
 }
 
+void RelaySendCoordinator::SetOnCopyAccepted(CopyAcceptedFn accepted) {
+  std::lock_guard lock(mutex_);
+  on_copy_accepted_ = std::move(accepted);
+}
+
 void RelaySendCoordinator::SetCardRelayCheck(CardRelayCheckFn check) {
   std::lock_guard lock(mutex_);
   card_relay_check_ = std::move(check);
@@ -237,6 +242,11 @@ RelaySendCoordinator::Pass RelaySendCoordinator::SendAlong(const std::vector<Acc
   size_t tried = 0;
   size_t stale = 0;
   bool failed_itself = false;
+  CopyAcceptedFn on_accepted;
+  {
+    std::lock_guard lock(mutex_);
+    on_accepted = on_copy_accepted_;
+  }
   for (const std::string& origin : health_.Order(origins, Now())) {
     const auto relay =
         std::find_if(relays.begin(), relays.end(), [&origin](const AccountCardRelay& r) { return r.origin == origin; });
@@ -252,6 +262,9 @@ RelaySendCoordinator::Pass RelaySendCoordinator::SendAlong(const std::vector<Acc
     }
     Roe<void> sent = Roe<void>{};
     const Try outcome = TryRelay(*relay, copy, sent);
+    if (outcome == Try::Sent && on_accepted) {
+      on_accepted(envelope, RelayOriginKey(relay->origin));
+    }
     if (!every && (outcome == Try::Sent || outcome == Try::Answer)) {
       return Pass{.result = std::move(sent)};
     }
@@ -361,11 +374,13 @@ void RelaySendCoordinator::SendAmpCopies(const std::string& recipient, const Del
                                          const RelayEnvelope& envelope) {
   AmpClientFactory factory;
   BackgroundPost post;
+  CopyAcceptedFn on_accepted;
   std::vector<AmpRelay> relays;
   {
     std::lock_guard lock(mutex_);
     factory = amp_clients_;
     post = background_;
+    on_accepted = on_copy_accepted_;
     if (routes_.amp_relays_of) {
       relays = routes_.amp_relays_of(recipient);
     }
@@ -378,7 +393,7 @@ void RelaySendCoordinator::SendAmpCopies(const std::string& recipient, const Del
   copy.relay_wake_hint.clear();
   // Holds copies of what it needs, never this coordinator: it may run after the coordinator is gone.
   auto task = [factory = std::move(factory), relays = std::move(relays), copy = std::move(copy), mode,
-               health = amp_health_, now = now_ms_]() {
+               health = amp_health_, now = now_ms_, on_accepted = std::move(on_accepted)]() {
     const int64_t now_ms = now ? now() : util::MonotonicNowMs();
     std::vector<std::string> keys;
     for (const AmpRelay& relay : relays) {
@@ -391,6 +406,9 @@ void RelaySendCoordinator::SendAmpCopies(const std::string& recipient, const Del
       auto sent = client ? client->Send(copy) : Roe<void>(Error("not reachable over Amp now"));
       if (sent) {
         health->NoteOk(key);
+        if (on_accepted) {
+          on_accepted(copy, key);
+        }
         if (mode == DeliveryMode::First) {
           return; // the first healthy Amp relay that takes it
         }

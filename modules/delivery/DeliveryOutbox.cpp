@@ -206,6 +206,7 @@ bool DeliveryOutbox::EnqueueLocked(Pending pending) {
 }
 
 void DeliveryOutbox::Send(DeliveryRequest request) {
+  request.envelope.row_thread_id = request.thread_id; // the relays that accept a copy are noted on that row
   const bool critical = request.critical_lane;
   const uint64_t serial = BeginActive(request.thread_id, request.message_id, !request.group_member.empty());
   if (!critical && request.relay_recipient) {
