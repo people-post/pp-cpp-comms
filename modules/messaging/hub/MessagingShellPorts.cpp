@@ -2,8 +2,6 @@
 
 #include "messaging/hub/ConversationsHub.h"
 #include "messaging/hub/MeshDeliveryOrchestrator.h"
-#include "mesh/l4/media_relay/serve/MediaRelayServer.h"
-#include "mesh/l4/circuit/serve/CircuitRelayServer.h"
 #include "mesh/host/MeshHost.h"
 #include "messaging/types/Names.h"
 
