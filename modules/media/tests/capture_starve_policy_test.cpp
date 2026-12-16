@@ -36,5 +36,14 @@ TEST(CaptureStarvePolicyTest, OnlyAUnitThatKeptRunningEndsTheReopenRun) {
   EXPECT_TRUE(P::HealthyAfterOpen(P::kVoiceHealthyMs));
 }
 
+// Exact zeros are a silent mic (G5) only without voice processing: the unit gates its output while the far end talks
+// (AR012), and reopening it then chopped what the listener heard.
+TEST(CaptureStarvePolicyTest, ExactZerosAreASilentMicOnlyWithoutVoiceProcessing) {
+  EXPECT_FALSE(P::Silent(false, P::kSilentAfterMs - 1));
+  EXPECT_TRUE(P::Silent(false, P::kSilentAfterMs));
+  EXPECT_FALSE(P::Silent(true, P::kSilentAfterMs));
+  EXPECT_FALSE(P::Silent(true, 60'000)) << "however long the unit gates";
+}
+
 } // namespace
 } // namespace pp::media

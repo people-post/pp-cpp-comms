@@ -1,4 +1,5 @@
 #include "media/AudioSession.h"
+#include "media/CaptureStarvePolicy.h"
 #include "media/testing/EmulatedIosPhone.h"
 #include "media/testing/Expectations.h"
 #include "media/testing/AudioIoRig.h"
@@ -7,6 +8,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <future>
 #include <string>
@@ -119,6 +121,44 @@ TEST(IosPhoneTest, APhonesMissingMicIsTheCallsFault) {
   EXPECT_TRUE(AudioSession::MicNotOpenHintApplies());
   EXPECT_TRUE(AudioSession::HasOwnMic());
 }
+
+class IosQuietMicTest : public ::testing::TestWithParam<bool> {};
+
+// A listener's mic in exact zeros past the silence window (CaptureStarvePolicy::kSilentAfterMs). Separate devices: a
+// mic gone silent (G5), reopened. Voice processing gates its output (echo suppression while the far end talks): the
+// unit is working, so no reopen, and the far end stays heard throughout (a reopen rebuilds the unit, a chop).
+TEST_P(IosQuietMicTest, ExactZerosReopenOnlyAMicWithoutVoiceProcessing) {
+  const bool voice_pair = GetParam();
+  FaultScript script;
+  EmulatedIosPhone phone(script);
+  PhoneCallRig rig(script, media_testing::FaultBackendOptions{voice_pair});
+  ASSERT_EQ(rig.Start(), "");
+  ASSERT_TRUE(rig.WaitBothHear(kStart));
+  // Past voice processing's warm-up after its open (CaptureStarvePolicy::kVoiceWarmupMs).
+  std::this_thread::sleep_for(std::chrono::milliseconds(CaptureStarvePolicy::kVoiceWarmupMs));
+  const media_testing::FaultDevice mic =
+      voice_pair ? media_testing::FaultDevice::VoicePair : media_testing::FaultDevice::Mic;
+  const uint64_t opens = script.Calls(mic, media_testing::FaultOp::Open);
+  script.SetMicSignal([](int16_t* pcm, const int samples, int, uint64_t) { std::fill(pcm, pcm + samples, 0); });
+  const auto quiet = std::chrono::milliseconds(CaptureStarvePolicy::kSilentAfterMs + 1500);
+  if (voice_pair) {
+    int missed = 0;
+    for (const auto until = std::chrono::steady_clock::now() + quiet; std::chrono::steady_clock::now() < until;) {
+      missed += rig.PhoneHearsFar() ? 0 : 1;
+      std::this_thread::sleep_for(50ms);
+    }
+    EXPECT_EQ(missed, 0) << "the phone stopped hearing the far end";
+    EXPECT_EQ(script.Calls(mic, media_testing::FaultOp::Open), opens) << "voice processing's zeros reopened it";
+  } else {
+    std::this_thread::sleep_for(quiet);
+    EXPECT_GT(script.Calls(mic, media_testing::FaultOp::Open), opens) << "a mic gone silent was not reopened (G5)";
+  }
+  ASSERT_TRUE(rig.Stop());
+}
+
+INSTANTIATE_TEST_SUITE_P(Mics, IosQuietMicTest, ::testing::Bool(), [](const ::testing::TestParamInfo<bool>& info) {
+  return info.param ? "VoicePair" : "Separate";
+});
 
 class IosTakeTest : public ::testing::TestWithParam<IosEnd> {};
 

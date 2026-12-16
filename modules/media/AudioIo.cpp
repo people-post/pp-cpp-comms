@@ -809,9 +809,7 @@ void AudioIo::RunIo() {
         if (vpio_on && CaptureStarvePolicy::HealthyAfterOpen(last_capture_pcm_ms - capture_opened_ms)) {
           vpio_starve_reopens = 0;
         }
-      } else if (!os_has_session &&
-                 CaptureStarvePolicy::Silent(vpio_on, last_capture_pcm_ms - last_signal_ms,
-                                             last_capture_pcm_ms - capture_opened_ms) &&
+      } else if (!os_has_session && CaptureStarvePolicy::Silent(vpio_on, last_capture_pcm_ms - last_signal_ms) &&
                  last_capture_pcm_ms - last_capture_starve_reopen_ms > CaptureStarvePolicy::kReopenMinGapMs) {
         ask_mic_repair("silent", last_capture_pcm_ms - last_signal_ms, vpio_on, last_capture_pcm_ms);
       }
