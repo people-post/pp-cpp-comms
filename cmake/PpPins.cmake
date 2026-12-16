@@ -8,7 +8,7 @@ include_guard(GLOBAL)
 include(PpFetchPin)
 
 #      repo                tag                 used by
-pp_pin(pp-cpp-common      TAG v1.11.0)        # the runtime, JSON, logging
+pp_pin(pp-cpp-common      TAG v1.11.1)        # the runtime, JSON, logging
 pp_pin(pp-cpp-crypto      TAG v2.1.0)         # sodium, ML-KEM / ML-DSA (namespace pp::crypto)
 pp_pin(pp-cpp-mesh-types  TAG v2.5.0)         # the mesh's vocabulary (pp-cpp-core's cmake/PpCppMeshTypes.cmake)
 pp_pin(pp-cpp-amp         TAG v9.9.0)         # the Amp links (cmake/PpCppAmp.cmake): delivery's direct transport
