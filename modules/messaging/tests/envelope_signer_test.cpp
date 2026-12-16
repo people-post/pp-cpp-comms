@@ -54,6 +54,7 @@ pp::ExtArea Area(const uint16_t type) {
 
 } // namespace
 
+// MESSAGE_ENCRYPTION § Frozen test vectors, "Copy hash — envelope v4": the one published copy hash.
 TEST(EnvelopeSignerTest, CopyHashMatchesFrozenVector) {
   const RelayEnvelope envelope = MakeE2eVectorEnvelope();
   auto body_hash = EnvelopeSigner::CopyHash(envelope.body.e2e.copies.front());

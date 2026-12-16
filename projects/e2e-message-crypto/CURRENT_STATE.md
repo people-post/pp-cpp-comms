@@ -77,7 +77,7 @@ library; the app holds the SQLite stores and the screens.
 | Envelope v4 vectors and signer | `modules/delivery/tests/envelope_vectors_test.cpp`, `modules/messaging/tests/envelope_signer_test.cpp` |
 | PSK session coordinator | `modules/conversation/tests/psk_session_coordinator_test.cpp` — **1 test** |
 | Public device-lock coordinator (E027) | `modules/conversation/tests/public_psk_lock_coordinator_test.cpp` — **6 tests** |
-| Relay encrypt/decrypt + pipeline | `modules/messaging/tests/e2e_relay_crypto_test.cpp` — **2 tests** |
+| Relay encrypt/decrypt + pipeline, the contract's AEAD vector | `modules/messaging/tests/e2e_relay_crypto_test.cpp` — **3 tests** |
 | Public sessions (pair convergence) | `modules/messaging/tests/e2e_public_session_test.cpp` |
 | Chat sync (encrypted envelopes) | `modules/messaging/hub/tests/chat_sync_test.cpp` — **16 tests** |
 | Cross-cutting ingest | `modules/messaging/tests/messaging_cross_cutting_test.cpp` — **52 tests** |
@@ -88,7 +88,6 @@ library; the app holds the SQLite stores and the screens.
 1. QR encode/decode for PSK (optional stretch).
 2. Manual two-profile live-relay walkthrough (dev QA).
 3. **c1 rule still applies:** no messaging includes in the crypto primitives (pp-cpp-core `core/crypto/`).
-4. The frozen AAD and v1 sign-bytes vectors (DESIGN, MESSAGE_ENCRYPTION) carry `channel = 1` for `e2e`, the pre-E023 numbering; the code numbers `e2e` `0`. `crypto_vectors_test` checks the round trip, not those bytes, and `tools/` still writes `1`.
 
 ## Phase c3 exit criteria
 

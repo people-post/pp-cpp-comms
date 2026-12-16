@@ -213,26 +213,18 @@ Implementation: [projects/e2e-message-crypto/PHASES.md](../../projects/e2e-messa
 
 ## Frozen test vectors
 
-The envelope v4 signing bytes are frozen in pp-specs `vectors/envelope_vectors.json` (`modules/delivery/tests/envelope_vectors_test.cpp`: a fixed envelope with an empty area and with one unknown non-critical entry, and signed fixtures with the receiver's verdict: accepted, older, update needed before and after verifying, forged, malformed) and by hash in `modules/messaging/tests/envelope_signer_test.cpp`; the `e2e` sign-bytes table below is the v1 layout, kept for its body hash. Identity strings in these vectors (`relay:alice123`, …) are test inputs only — any string works there.
+The envelope v4 signing bytes are frozen in pp-specs `vectors/envelope_vectors.json` (`modules/delivery/tests/envelope_vectors_test.cpp`: a fixed envelope with an empty area and with one unknown non-critical entry, and signed fixtures with the receiver's verdict: accepted, older, update needed before and after verifying, forged, malformed) and by hash in `modules/messaging/tests/envelope_signer_test.cpp`. Identity strings in these vectors (`relay:alice123`, …) are test inputs only — any string works there.
 
-Regenerate: `projects/e2e-message-crypto/tools/gen_sign_vectors.py`, `gen_aead_vectors.py`, `chatpayload_codec.py`.
+The values below are what this code seals, opens and hashes; the tests named with each assert them. Regenerate the AEAD values with `projects/e2e-message-crypto/tools/gen_aead_vectors.py` (it agrees with the code) and ChatPayload bytes with `chatpayload_codec.py`.
 
-Regenerate after E023 channel enum change: `projects/e2e-message-crypto/tools/gen_sign_vectors.py`, `gen_aead_vectors.py`, `chatpayload_codec.py`.
+### Copy hash — envelope v4
 
-### Sign bytes — `e2e` (private direct)
-
-**Note:** E023 sets `e2e` → `channel = 0` in sign/AAD bytes. Regenerate fixtures before c1 tests lock.
+What a copy's hash covers (`EnvelopeSigner::CopyHash`): `BLAKE2b-256(0x02 ‖ LenBytes(payload))`, the payload being the decoded `payload_b64`. Any bytes work as the input; these are the AEAD vector's as first published, before E023. Asserted by `modules/messaging/tests/envelope_signer_test.cpp` (`CopyHashMatchesFrozenVector`).
 
 | Field | Value |
 |-------|-------|
-| `message_id` | `660e8400-e29b-41d4-a716-446655440001` |
-| `sender_contact_id` | `relay:alice123` |
-| `timestamp` | `1719662400456` |
-| `sender_seq` | `42` |
-| `session_epoch` | `1` |
-| **`payload_b64`** | `AQABAgMEBQYHCAkKCwwNDg8QERITFBUWF1vPScnCPAVe+dnJiV9kKBztMM3qj/Hi+RhfLy6wlhU=` |
-| **`body_hash` (hex)** | `f046c5fdbe2e312864d2dc1386e8c63eda7062f3ce2a2c1abed3860a1a566f3c` |
-| **`sign_bytes` (hex)** | `70702d62726f777365723a72656c61792d656e76656c6f70652d7369676e2d763100010100010000019063ddd3c8000000000000002a00000001f046c5fdbe2e312864d2dc1386e8c63eda7062f3ce2a2c1abed3860a1a566f3c000000000000002436363065383430302d653239622d343164342d613731362d343436363535343430303031000000000000000e72656c61793a616c696365313233` |
+| `payload_b64` | `AQABAgMEBQYHCAkKCwwNDg8QERITFBUWF1vPScnCPAVe+dnJiV9kKBztMM3qj/Hi+RhfLy6wlhU=` |
+| **`copy_hash` (hex)** | `f046c5fdbe2e312864d2dc1386e8c63eda7062f3ce2a2c1abed3860a1a566f3c` |
 
 ### HKDF (E015)
 
@@ -251,17 +243,17 @@ Alice (`relay:alice123`) → Bob (`relay:bob456`).
 |-------|-------|
 | `session_key` (hex) | `f7dab69eb0c862df230bc383c1dea363637a6caf2d46d7b57d1b45b5526a7358` |
 | `nonce` (hex) | `000102030405060708090a0b0c0d0e0f1011121314151617` |
-| **`aad` (hex)** | `0101000000000000000c72656c61793a626f62343536000000000000002436363065383430302d653239622d343164342d613731362d343436363535343430303031000000000000000e72656c61793a616c696365313233000000000000002a000000010000019063ddd3c8` |
+| **`aad` (hex)** | `0100000000000000000c72656c61793a626f62343536000000000000002436363065383430302d653239622d343164342d613731362d343436363535343430303031000000000000000e72656c61793a616c696365313233000000000000002a000000010000019063ddd3c8` |
 | `plaintext` (hex) | `0100000000000000000548656c6c6f` |
-| **`ciphertext+tag` (hex)** | `5bcf49c9c23c055ef9d9c9895f64281ced30cdea8ff1e2f9185f2f2eb09615` |
-| **`blob` (hex)** | `01000102030405060708090a0b0c0d0e0f10111213141516175bcf49c9c23c055ef9d9c9895f64281ced30cdea8ff1e2f9185f2f2eb09615` |
-| **`payload_b64`** | `AQABAgMEBQYHCAkKCwwNDg8QERITFBUWF1vPScnCPAVe+dnJiV9kKBztMM3qj/Hi+RhfLy6wlhU=` |
+| **`ciphertext+tag` (hex)** | `5bcf49c9c23c055ef9d9c9895f6428b28a7df9e3b0c3b45341495e71eb7547` |
+| **`blob` (hex)** | `01000102030405060708090a0b0c0d0e0f10111213141516175bcf49c9c23c055ef9d9c9895f6428b28a7df9e3b0c3b45341495e71eb7547` |
+| **`payload_b64`** | `AQABAgMEBQYHCAkKCwwNDg8QERITFBUWF1vPScnCPAVe+dnJiV9kKLKKffnjsMO0U0FJXnHrdUc=` |
 
-Bob decrypts with the same AAD bytes after field semantic checks.
+`channel` is `e2e`, `0` in the AAD (E023). Bob decrypts with the same AAD bytes after field semantic checks. Asserted, sealed and opened, by `modules/messaging/tests/e2e_relay_crypto_test.cpp` (`TheContractVectorIsWhatThisCodeSealsAndOpens`).
 
-### ChatPayload — Vectors B and C (body_hash only)
+### ChatPayload — Vectors B and C
 
-| Vector | Logical | **`bytes` (hex)** | **`body_hash` (hex)** |
-|--------|---------|-------------------|------------------------|
-| B | `text="Café ☕"` | `01000000000000000009436166c3a920e29895` | `e02629e02b6a8328d2d69bdfc1f0fcd12646f1013684939e687d610692517eba` |
-| C | `system` + LenUtf8 tail | `0101000000000000000b50656572206a6f696e656401000000000000000d6d656d6265725f6a6f696e65640000000000000005616c696365` | `b5bd1016b9ae31b1269638fe3fb86f44e1f74dfedc03bf3041812f885757453f` |
+| Vector | Logical | **`bytes` (hex)** |
+|--------|---------|-------------------|
+| B | `text="Café ☕"` | `01000000000000000009436166c3a920e29895` |
+| C | `system` + LenUtf8 tail | `0101000000000000000b50656572206a6f696e656401000000000000000d6d656d6265725f6a6f696e65640000000000000005616c696365` |

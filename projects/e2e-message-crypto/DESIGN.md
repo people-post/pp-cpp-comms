@@ -354,7 +354,7 @@ body_hash = BLAKE2b-256( 0x02 || decoded_e2e_blob_bytes )
 
 Use libsodium **`crypto_generichash`** with 32-byte output. Only **`body_kind = 0x02`** — no plaintext path (D090/E023).
 
-**Shipped:** v4 hashes each copy as `BLAKE2b-256(0x02 || LenBytes(payload))`, the u64 BE length first (`EnvelopeSigner::CopyHash`; MESSAGE_ENCRYPTION § Canonical relay-envelope signing bytes). The contract's v1 table uses that form (`body_hash` `f046…`); the vector below (`b09d…`) and `tools/gen_sign_vectors.py` do not.
+**Shipped:** v4 hashes each copy as `BLAKE2b-256(0x02 || LenBytes(payload))`, the u64 BE length first (`EnvelopeSigner::CopyHash`), since sign v2 (2026-10-20); sign v1 hashed `0x02 || payload` with no length. The vector: MESSAGE_ENCRYPTION § Frozen test vectors.
 
 ### Signature on the wire
 
@@ -516,47 +516,11 @@ E2E crypto **c1** can proceed in parallel (no messaging types changed).
 
 ## Test vectors (required before d0 sign-off; asserted in c1 unit tests)
 
-Frozen vectors in unit tests, [docs/contracts/MESSAGE_ENCRYPTION.md](../../docs/contracts/MESSAGE_ENCRYPTION.md), and this design. Regenerate Ed25519 fixtures with [`tools/gen_sign_vectors.py`](tools/gen_sign_vectors.py); AEAD/codec fixtures with [`tools/gen_aead_vectors.py`](tools/gen_aead_vectors.py); binary payload bytes with [`tools/chatpayload_codec.py`](tools/chatpayload_codec.py).
+Frozen vectors in unit tests and [docs/contracts/MESSAGE_ENCRYPTION.md](../../docs/contracts/MESSAGE_ENCRYPTION.md) § Frozen test vectors, the one place for the copy hash (`f046…`). Regenerate AEAD/codec fixtures with [`tools/gen_aead_vectors.py`](tools/gen_aead_vectors.py) and ChatPayload bytes with [`tools/chatpayload_codec.py`](tools/chatpayload_codec.py).
 
-### Shared test keypair (TEST ONLY)
+**Binary `ChatPayload` v1 — Vector A** (see the app's WIRE_SCHEMAS § ChatPayload): `0100000000000000000548656c6c6f`.
 
-| Field | Value |
-|-------|-------|
-| Ed25519 private key (32 bytes, hex) | `000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f` |
-| Ed25519 public key (32 bytes, hex) | `03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8` |
-| Ed25519 public key (base64) | `A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=` |
-
-Do **not** use this keypair outside tests.
-
-### Ed25519 envelope signing (E014)
-
-**Binary `ChatPayload` v1 — Vector A** (see the app's WIRE_SCHEMAS § ChatPayload):
-
-| Field | Value |
-|-------|-------|
-| **`bytes` (hex)** | `0100000000000000000548656c6c6f` |
-
-#### Vector 1 — `e2e` (private direct)
-
-**Note:** After E023, `e2e` → `channel = 0` in sign bytes (was `1` in pre-D090 fixtures). Regenerate with [`tools/gen_sign_vectors.py`](tools/gen_sign_vectors.py). The bytes below still carry `channel = 1` (the generator was not updated), and v1 sign bytes are no longer built.
-
-| Input | Value |
-|-------|-------|
-| `message_id` | `660e8400-e29b-41d4-a716-446655440001` |
-| `sender_contact_id` | `relay:alice123` |
-| `route.kind` | `direct` → `route_kind = 0` |
-| `route.channel` | `e2e` → `channel = 0` |
-| `timestamp` | `1719662400456` (Unix ms) |
-| `sender_seq` | `42` |
-| `session_epoch` | `1` |
-| `body.e2e.payload_b64` | `AQABAgMEBQYHCAkKCwwNDg8QERITFBUWF1vPScnCPAVe+dnJiV9kKBztMM3qj/Hi+RhfLy6wlhU=` |
-| E2E blob (decoded, hex) | `01000102030405060708090a0b0c0d0e0f10111213141516175bcf49c9c23c055ef9d9c9895f64281ced30cdea8ff1e2f9185f2f2eb09615` |
-| `body_hash` input | `0x02` \|\| decoded blob bytes |
-| **`body_hash` (hex)** | `b09daad4a14b17961c834c3b027c3d03ef49a0b1f3bffaa7c8c22da097a8042e` |
-| **`sign_bytes` (hex, 159 bytes)** | `70702d62726f777365723a72656c61792d656e76656c6f70652d7369676e2d763100010100010000019063ddd3c8000000000000002a00000001b09daad4a14b17961c834c3b027c3d03ef49a0b1f3bffaa7c8c22da097a8042e000000000000002436363065383430302d653239622d343164342d613731362d343436363535343430303031000000000000000e72656c61793a616c696365313233` |
-| **`signature` (base64)** | `QeHtXYUc4uQJ+1qCSYtRpabAI/kk7Mik04kqQVOKk+O7WWO64VPnnNUUeaTmEX3BSOconoKo1ZwFVNO+JoGACA==` |
-
-E2E blob is the AEAD vector below (56 bytes): valid XChaCha20-Poly1305 ciphertext for binary `ChatPayload` Vector A.
+The envelope signing vectors of the v1 design (Ed25519, sign v1) went with it: envelopes are signed with ML-DSA-65 (E025/E026), and the v4 signing bytes are frozen in pp-specs `vectors/envelope_vectors.json`. Sign v1 hashed the payload as `0x02 || payload`, with no length; the builds before sign v2 (2026-10-20) carried it.
 
 ### Symmetric crypto — HKDF (E015)
 
@@ -577,7 +541,7 @@ Regenerate with [`tools/gen_aead_vectors.py`](tools/gen_aead_vectors.py). Uses l
 
 #### Vector — Alice encrypt → Bob decrypt
 
-Envelope fields align with Ed25519 vector 2 above. Alice (`relay:alice123`) sends to Bob (`relay:bob456`).
+Alice (`relay:alice123`) sends to Bob (`relay:bob456`). Asserted, sealed and opened, by `modules/messaging/tests/e2e_relay_crypto_test.cpp` (`TheContractVectorIsWhatThisCodeSealsAndOpens`).
 
 | Input | Value |
 |-------|-------|
@@ -589,17 +553,17 @@ Envelope fields align with Ed25519 vector 2 above. Alice (`relay:alice123`) send
 | `sender_seq` | `42` |
 | `session_epoch` | `1` |
 | `timestamp` | `1719662400456` (Unix ms) |
-| `channel` | `e2e` → `1` (pre-E023 numbering, as the generator writes it; the code's `CryptoChannel` numbers `e2e` `0`, so under the code these AAD bytes are an `e2e_public` AAD. `crypto_vectors_test` checks the round trip, not these bytes.) |
-| **`aad` (hex, 108 bytes)** | `0101000000000000000c72656c61793a626f62343536000000000000002436363065383430302d653239622d343164342d613731362d343436363535343430303031000000000000000e72656c61793a616c696365313233000000000000002a000000010000019063ddd3c8` |
+| `channel` | `e2e` → `0` (E023) |
+| **`aad` (hex, 108 bytes)** | `0100000000000000000c72656c61793a626f62343536000000000000002436363065383430302d653239622d343164342d613731362d343436363535343430303031000000000000000e72656c61793a616c696365313233000000000000002a000000010000019063ddd3c8` |
 | `plaintext` (hex) | `0100000000000000000548656c6c6f` |
-| **`ciphertext+tag` (hex, 31 bytes)** | `5bcf49c9c23c055ef9d9c9895f64281ced30cdea8ff1e2f9185f2f2eb09615` |
+| **`ciphertext+tag` (hex, 31 bytes)** | `5bcf49c9c23c055ef9d9c9895f6428b28a7df9e3b0c3b45341495e71eb7547` |
 
 **Blob round-trip** (`EncryptedPayload` codec):
 
 | Field | Value |
 |-------|-------|
-| **`blob` (hex, 56 bytes)** | `01000102030405060708090a0b0c0d0e0f10111213141516175bcf49c9c23c055ef9d9c9895f64281ced30cdea8ff1e2f9185f2f2eb09615` |
-| **`payload_b64`** | `AQABAgMEBQYHCAkKCwwNDg8QERITFBUWF1vPScnCPAVe+dnJiV9kKBztMM3qj/Hi+RhfLy6wlhU=` |
+| **`blob` (hex, 56 bytes)** | `01000102030405060708090a0b0c0d0e0f10111213141516175bcf49c9c23c055ef9d9c9895f6428b28a7df9e3b0c3b45341495e71eb7547` |
+| **`payload_b64`** | `AQABAgMEBQYHCAkKCwwNDg8QERITFBUWF1vPScnCPAVe+dnJiV9kKLKKffnjsMO0U0FJXnHrdUc=` |
 
 **Cross-peer:** Bob decrypts with the same `aad` bytes after verifying `peer_contact_id == relay:bob456` (local self) and `sender_contact_id == envelope.sender_contact_id`. Both peers derive `session_key` from the shared HKDF `master_psk` fixture.
 

@@ -70,7 +70,7 @@ def main() -> None:
     sender_seq = 42
     session_epoch = 1
     timestamp = 1719662400456
-    channel = 1
+    channel = 0  # e2e (E023); 1 is e2e_public
 
     aad_alice = build_aad(
         channel,
