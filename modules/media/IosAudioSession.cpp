@@ -264,6 +264,18 @@ void IosAudioSession::OnInterruptionEnded() {
 
 void IosAudioSession::OnInterruptionBegan(const std::optional<unsigned long> reason) {
   const auto began_at = Clock::now();
+  {
+    // The OS has deactivated the session: CallKit's earlier didActivate no longer holds, whether or not a
+    // didDeactivate follows (none does after another app's take, R7). Only a new activation gives it back. So also
+    // before the call's audio marked the session in use: its start would otherwise take CallKit's activation as
+    // holding, set nothing active itself, and start on a session another app has (a dead mic for the whole call).
+    std::lock_guard<std::mutex> lock(session_mu_);
+    system_active_ = false;
+    if (system_managed_) {
+      system_revoked_ = true;
+    }
+  }
+  system_cv_.notify_all();
   if (!session_active_.load()) {
     // Maybe ActivateForVoip is between its setActive:YES and marking the session in use: leave a note for it. Look
     // again afterwards, in case it marked the session in use meanwhile.
@@ -271,12 +283,6 @@ void IosAudioSession::OnInterruptionBegan(const std::optional<unsigned long> rea
     if (!session_active_.load()) {
       return;
     }
-  }
-  {
-    // The OS has deactivated the session: CallKit's earlier didActivate no longer holds, whether or not a
-    // didDeactivate follows (none does after another app's take, R7). Only a new activation gives it back.
-    std::lock_guard<std::mutex> lock(session_mu_);
-    system_active_ = false;
   }
   const ShareWord reason_word = InterruptionReasonWord(reason);
   SessionLog().info << "AudioSession interruption began reason=" << reason_word.view();
@@ -447,10 +453,12 @@ void IosAudioSession::ActivateForVoip() {
       const auto wait_from = Clock::now();
       // Activating before CallKit's didActivateAudioSession fights its own activation: at the call's start, wait for
       // it. Later in the call (a reopen) CallKit's activation is not waited for: after an interruption it may never
-      // come (AR007), and the resume took the session back itself.
+      // come (AR007), and the resume took the session back itself. Nor at the start once an interruption ended
+      // CallKit's activation: none follows it (R7); the call activates the session itself, and starts interrupted
+      // if the other holder still has it.
       if (!session_active_.load()) {
         system_cv_.wait_for(lock, options_.system_activation_wait,
-                            [this] { return system_active_ || !system_managed_; });
+                            [this] { return system_active_ || !system_managed_ || system_revoked_; });
       }
       waited_ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - wait_from).count();
       if (system_active_) {
@@ -515,6 +523,7 @@ void IosAudioSession::SetSystemManaged(const bool managed) {
   {
     std::lock_guard<std::mutex> lock(session_mu_);
     system_managed_ = managed;
+    system_revoked_ = false;
     if (!managed) {
       system_active_ = false; // a stale "active" would skip the next setActive:YES
     }
@@ -526,6 +535,9 @@ void IosAudioSession::NotifySystemActivation(const bool active) {
   {
     std::lock_guard<std::mutex> lock(session_mu_);
     system_active_ = active;
+    if (active) {
+      system_revoked_ = false;
+    }
   }
   system_cv_.notify_all();
 }

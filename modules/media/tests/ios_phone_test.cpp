@@ -373,6 +373,34 @@ TEST(IosPhoneTest, UnderCallKitAPhoneCallHoldsAndGivesBack) {
   AudioSession::SetSystemManaged(false);
 }
 
+// O2 × R6 at the call's start: CallKit activated the session for the call, and another app took it before the call's
+// audio marked it in use. CallKit's activation is over (R7: no didActivate follows): the call does not take it as
+// holding. It activates the session itself, starts interrupted while the other app has it, and is heard once the take
+// ends. It used to start on the other app's session, its interruption lost: a dead mic for the whole call.
+TEST(IosPhoneTest, AnotherAppTakingACallKitSessionBeforeTheCallsAudioIsNotLost) {
+  FaultScript script;
+  IosRules rules;
+  rules.callkit_interrupted_by_other_app = true;
+  rules.background_mic = IosBackgroundMic::Works;
+  EmulatedIosPhone phone(script, rules);
+  AudioSession::SetSystemManaged(true);
+  phone.CallKitActivates();
+  phone.SetAppState(AppState::Background);
+  ASSERT_TRUE(phone.TakeBegins(IosTaker::OtherApp));
+  ASSERT_TRUE(phone.Settle());
+
+  PhoneCallRig rig(script);
+  ASSERT_EQ(rig.Start(), "");
+  phone.TakeEnds();
+  phone.SetAppState(AppState::Active);
+  EXPECT_TRUE(rig.WaitBothHear(kRecover + 2s))
+      << "phone hears " << rig.PhoneHearsFar() << " far hears " << rig.FarHearsPhone();
+  EXPECT_TRUE(rig.KeepBothHearing());
+  ASSERT_TRUE(rig.Stop());
+  phone.CallKitDeactivates();
+  AudioSession::SetSystemManaged(false);
+}
+
 class IosCallKitOtherAppTest : public ::testing::TestWithParam<bool> {};
 
 // O2 × R6 (interrupted) × R7: another app's media interrupts a CallKit session; CallKit activates it again, or never
