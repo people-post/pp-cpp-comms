@@ -92,9 +92,14 @@ struct OurNodeRelaysList {
   bool operator==(const OurNodeRelaysList&) const = default;
 };
 
+/** A node relay's link that names no relay id or no PeerId (the Error's message: a code). */
+inline constexpr const char* kRelayLinkUnreadable = "relay_link_unreadable";
+/** `our_node_relays.json` is a newer app's (a newer schema): it is not changed (the Error's message: a code). */
+inline constexpr const char* kNodeRelaysNewerApp = "relay_list_newer_app";
+
 /**
  * `list` with `relay` added last. Refused (the code is the Error's message, RelayListProblemCode): one listed already
- * (`relay_already_listed`), a fifth (`relay_list_full`); no relay id or PeerId (an error).
+ * (`relay_already_listed`), a fifth (`relay_list_full`); no relay id or PeerId (kRelayLinkUnreadable).
  */
 Roe<OurNodeRelaysList> WithNodeRelayAdded(const OurNodeRelaysList& list, OurNodeRelay relay);
 /** `list` without `relay_id` (`relay_not_listed` when it is not there). */
@@ -110,7 +115,10 @@ public:
 
   OurNodeRelaysList Load();
   OurNodeRelaysList List() const;
-  /** Keeps `list` (at most four; the first four kept); a relay listed before keeps a newer registration record. */
+  /**
+   * Keeps `list` (at most four; the first four kept); a relay listed before keeps a newer registration record. Refused
+   * for a newer app's file (kNodeRelaysNewerApp).
+   */
   Roe<void> Replace(const OurNodeRelaysList& list);
   /** Keeps what the relay of `key` (NodeRelayKey) answered our registration with; nothing when it is not ours. */
   void Record(const std::string& key, const RelayRegistrationRecord& record);
