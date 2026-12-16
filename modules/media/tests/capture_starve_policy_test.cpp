@@ -36,13 +36,14 @@ TEST(CaptureStarvePolicyTest, OnlyAUnitThatKeptRunningEndsTheReopenRun) {
   EXPECT_TRUE(P::HealthyAfterOpen(P::kVoiceHealthyMs));
 }
 
-// Exact zeros are a silent mic (G5) only without voice processing: the unit gates its output while the far end talks
-// (AR012), and reopening it then chopped what the listener heard.
-TEST(CaptureStarvePolicyTest, ExactZerosAreASilentMicOnlyWithoutVoiceProcessing) {
-  EXPECT_FALSE(P::Silent(false, P::kSilentAfterMs - 1));
-  EXPECT_TRUE(P::Silent(false, P::kSilentAfterMs));
-  EXPECT_FALSE(P::Silent(true, P::kSilentAfterMs));
-  EXPECT_FALSE(P::Silent(true, 60'000)) << "however long the unit gates";
+// Exact zeros are a silent mic (G5). From voice processing only when the unit gave no signal since it opened (R4): it
+// gates its output while the far end talks (AR012), and reopening it then chopped what the listener heard.
+TEST(CaptureStarvePolicyTest, ExactZerosFromVoiceProcessingCountOnlyBeforeAnySignal) {
+  EXPECT_FALSE(P::Silent(false, P::kSilentAfterMs - 1, true, 60'000));
+  EXPECT_TRUE(P::Silent(false, P::kSilentAfterMs, true, 60'000)) << "a mic without voice processing: G5";
+  EXPECT_FALSE(P::Silent(true, 60'000, true, 60'000)) << "a unit that gave signal gates, however long";
+  EXPECT_TRUE(P::Silent(true, P::kSilentAfterMs, false, P::kVoiceWarmupMs)) << "R4: a unit dead from its open";
+  EXPECT_FALSE(P::Silent(true, P::kSilentAfterMs, false, P::kVoiceWarmupMs - 1)) << "not before its warm-up";
 }
 
 } // namespace

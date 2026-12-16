@@ -124,9 +124,10 @@ TEST(IosPhoneTest, APhonesMissingMicIsTheCallsFault) {
 
 class IosQuietMicTest : public ::testing::TestWithParam<bool> {};
 
-// A listener's mic in exact zeros past the silence window (CaptureStarvePolicy::kSilentAfterMs). Separate devices: a
-// mic gone silent (G5), reopened. Voice processing gates its output (echo suppression while the far end talks): the
-// unit is working, so no reopen, and the far end stays heard throughout (a reopen rebuilds the unit, a chop).
+// A listener's mic in exact zeros past the silence window (CaptureStarvePolicy::kSilentAfterMs), after it gave a
+// signal. Separate devices: a mic gone silent (G5), reopened. Voice processing gates its output (echo suppression while
+// the far end talks): the unit is working, so no reopen, and the far end stays heard throughout (a reopen rebuilds the
+// unit, a chop). A unit with no signal since its open is still reopened (R4: IosBackgroundTakeTest's MicSilent).
 TEST_P(IosQuietMicTest, ExactZerosReopenOnlyAMicWithoutVoiceProcessing) {
   const bool voice_pair = GetParam();
   FaultScript script;

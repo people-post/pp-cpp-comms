@@ -32,13 +32,18 @@ struct CaptureStarvePolicy {
   static constexpr int64_t kSilentAfterMs = 2000;
 
   /**
-   * Exact zeros for `zeros_ms`: a silent mic (G5: Android's AudioRecord after a route or mode change, or in the
-   * background). Never from voice processing (projects/audio-resilience AR012): it gates its output — while the far
-   * end talks a listener's capture can be exact zeros — and a reopen rebuilds the unit, a chop in what is heard. A
-   * unit that stops gives no PCM: that is starvation.
+   * Exact zeros for `zeros_ms`, `since_open_ms` after the device was (re)opened, `signal_since_open` whether any frame
+   * since that open held a signal: a silent mic (G5: Android's AudioRecord after a route or mode change, or in the
+   * background). Voice processing (projects/audio-resilience AR012) gates its output — while the far end talks, a
+   * listener's capture can be exact zeros, and a reopen rebuilds the unit: a chop in what is heard. So its zeros count
+   * only when it has given no signal at all since it opened (R4: a unit opened in the background gives zeros for its
+   * life), past its warm-up.
    */
-  static bool Silent(bool voice_processing, int64_t zeros_ms) {
-    return !voice_processing && zeros_ms >= kSilentAfterMs;
+  static bool Silent(bool voice_processing, int64_t zeros_ms, bool signal_since_open, int64_t since_open_ms) {
+    if (zeros_ms < kSilentAfterMs) {
+      return false;
+    }
+    return !voice_processing || (!signal_since_open && since_open_ms >= kVoiceWarmupMs);
   }
 
   /** How long without PCM before a reopen, given how long ago the device was (re)opened. */
