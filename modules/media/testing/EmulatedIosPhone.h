@@ -65,6 +65,20 @@ enum class IosRewrite {
   ToSpeaker,
   /** setActive:NO: the session is inactive, both units stop, nothing is sent. */
   Deactivated,
+  /** PlayAndRecord without DefaultToSpeaker and the speaker override gone: the output moves to the earpiece. */
+  ToEarpiece,
+};
+
+/**
+ * What the OS reports of settings it keeps its own way, whatever the app set: a real phone may report a mode or
+ * option bits of its choice (AR014). Reading only: the route and the units follow what was set.
+ */
+struct IosReports {
+  /** The mode reads as one the session does not know ("other"). */
+  bool mode_other = false;
+  /** Option bits cleared from, and added to, what was set. */
+  uint32_t options_cleared = 0;
+  uint32_t options_added = 0;
 };
 
 /** The variants the emulator plays; the defaults are the documented behaviour, or the worst of the variants. */
@@ -108,6 +122,7 @@ public:
     IosPortType output = IosPortType::Speaker;
     AppState app = AppState::Active;
     int set_active_calls = 0;
+    int set_category_calls = 0;
   };
 
   /** A phone whose devices are `script`'s (FaultDeviceBackend); its session is AudioSession's until destroyed. */
@@ -143,6 +158,8 @@ public:
   void ResetMediaServices();
   /** D8 (R10). */
   void RewriteSession(IosRewrite rewrite);
+  /** From now on ReadSettings reports `reports` over what was set. */
+  void SetReports(IosReports reports);
   /** O2: CallKit activates (didActivateAudioSession) or deactivates the session. */
   void CallKitActivates();
   void CallKitDeactivates();

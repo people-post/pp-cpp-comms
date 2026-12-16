@@ -19,6 +19,7 @@ struct EmulatedIosPhone::Model {
   Snapshot s;
   bool wired = false;
   bool bluetooth = false;
+  IosReports reports;
   /** A take ended while the app was in the background: R11 decides at the return. */
   bool ended_while_background = false;
   /** R4's faults while the app is in the background. */
@@ -326,7 +327,18 @@ void EmulatedIosPhone::RewriteSession(const IosRewrite rewrite) {
       s.active = false;
       StopUnitsLocked();
       break;
+    case IosRewrite::ToEarpiece:
+      s.category_set = true;
+      s.category = Category::PlayAndRecord;
+      s.options = 0;
+      RouteChangedLocked(IosRouteChangeReason::CategoryChange);
+      break;
   }
+}
+
+void EmulatedIosPhone::SetReports(const IosReports reports) {
+  std::lock_guard lock(mu_);
+  model_->reports = reports;
 }
 
 void EmulatedIosPhone::CallKitActivates() {
@@ -362,6 +374,7 @@ IosAudioSessionPort::Result EmulatedIosPhone::SetCategory(const Category categor
   std::lock_guard lock(mu_);
   Snapshot& s = model_->s;
   const bool changed = !s.category_set || s.category != category || s.options != options;
+  ++s.set_category_calls;
   s.category_set = true;
   s.category = category;
   s.options = options;
@@ -454,6 +467,11 @@ IosAudioSessionPort::Settings EmulatedIosPhone::ReadSettings() {
   }
   settings.mode = s.mode;
   settings.options = s.options;
+  const IosReports& reports = model_->reports;
+  if (reports.mode_other) {
+    settings.mode.reset();
+  }
+  settings.options = (settings.options & ~reports.options_cleared) | reports.options_added;
   return settings;
 }
 

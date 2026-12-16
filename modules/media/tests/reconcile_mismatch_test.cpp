@@ -24,6 +24,45 @@ TEST(ReconcileMismatchTest, RepairsAtOnceThenBacksOff) {
   EXPECT_EQ(m.Attempts(), 4);
 }
 
+TEST(ReconcileMismatchTest, IsLeftAfterRepairsThatChangedNothing) {
+  M m("session", "ours", 3);
+  EXPECT_TRUE(m.Seen(0, "x", "set"));
+  EXPECT_TRUE(m.Seen(1000, "x", "set"));
+  EXPECT_TRUE(m.Seen(3000, "x", "set"));
+  EXPECT_FALSE(m.Seen(7000, "x", "set")) << "three repairs changed nothing: the OS keeps it";
+  EXPECT_TRUE(m.Left());
+  EXPECT_EQ(m.Attempts(), 3);
+  EXPECT_TRUE(m.Reported(7000)) << "still told";
+  for (int64_t now = 8000; now < 300000; now += 1000) {
+    ASSERT_FALSE(m.Seen(now, "x", "set"));
+  }
+  EXPECT_TRUE(m.Seen(300000, "y", "set")) << "a change since is a rewrite: repaired at once";
+  EXPECT_FALSE(m.Left());
+  m.Gone(301000);
+  EXPECT_FALSE(m.Active());
+  EXPECT_TRUE(m.Seen(302000, "x", "set")) << "a new mismatch starts clean";
+}
+
+TEST(ReconcileMismatchTest, RepairsThatChangeSomethingAreNotLeft) {
+  M m("session", "ours", 3);
+  int64_t now = 0;
+  int repairs = 0;
+  for (int i = 0; i < 400; ++i, now += 500) {
+    repairs += m.Seen(now, (repairs % 2) != 0 ? "x" : "y", "set") ? 1 : 0;
+  }
+  EXPECT_GE(repairs, 8) << "each repair saw another state: kept on repairing";
+  EXPECT_FALSE(m.Left());
+}
+
+TEST(ReconcileMismatchTest, WithoutALimitItIsNeverLeft) {
+  M m("focus", "held");
+  for (int64_t now = 0; now < 300000; now += 500) {
+    (void)m.Seen(now, "lost", "ask");
+  }
+  EXPECT_FALSE(m.Left());
+  EXPECT_GE(m.Attempts(), 10);
+}
+
 TEST(ReconcileMismatchTest, TheBackoffStopsAtItsCap) {
   M m("focus", "held");
   int64_t now = 0;

@@ -98,9 +98,6 @@ uint32_t VoipOptions(const bool speaker_on) {
   return options;
 }
 
-/** The option bits that change where a call is heard: the speaker by default, a Bluetooth headset. */
-constexpr uint32_t kRouteOptions = Port::kDefaultToSpeaker | Port::kAllowBluetoothHfp;
-
 /** The settings as one log word set: `category=… mode=… speaker=… bluetooth=…`. */
 std::string SettingsText(const Port::Settings& settings) {
   std::string text = "category=";
@@ -774,11 +771,32 @@ void IosAudioSession::EndReconcile(const int64_t now_ms) {
   });
 }
 
+namespace {
+
 /**
- * The reconciliation's session step (AR006, G3), on the resume queue: the call's category, mode and route options as
- * the OS has them against what the call set. Someone else in the process (an SDL stream, R10) may have rewritten
- * them: set them again, with the call's route. A category without input stopped the mic: the interruption handlers
- * reopen it. While the OS holds the session the resume sets them again; nothing is read then.
+ * What the call needs of the session as the OS has it (AR014): a category with input (the mic), and the output the
+ * call chose. Speaker chosen: not the earpiece. Earpiece chosen: no "default to speaker" (a rewrite that moves the
+ * call to the loudspeaker); the loudspeaker itself is not a mismatch, as a device without an earpiece plays there.
+ * The mode and the Bluetooth bit are not read: the voice-processing unit cancels echo whatever the mode, and the OS
+ * may report its own choice of both, which a repair would fight every 30 s (a glitch each time).
+ */
+bool CallsSession(const Port::Settings& os, const bool speaker, const IosPortType output) {
+  if (os.category != Port::Category::PlayAndRecord) {
+    return false;
+  }
+  if (speaker) {
+    return output != IosPortType::Receiver;
+  }
+  return (os.options & Port::kDefaultToSpeaker) == 0;
+}
+
+} // namespace
+
+/**
+ * The reconciliation's session step (AR006, G3), on the resume queue: what the call needs of the session (above)
+ * against what the OS has. Someone else in the process (an SDL stream, R10) may have rewritten it: set the call's
+ * session again, with its route. A category without input stopped the mic: the interruption handlers reopen it. While
+ * the OS holds the session the resume sets it again; nothing is read then.
  */
 void IosAudioSession::ReconcileSettings(const int64_t now_ms) {
   if (!session_active_.load() || AudioSession::IsInterrupted()) {
@@ -786,14 +804,17 @@ void IosAudioSession::ReconcileSettings(const int64_t now_ms) {
   }
   const Port::Settings os = port_.ReadSettings();
   const bool speaker = speakerphone_.load();
+  const IosPortType output = port_.OutputPort();
   const bool category_ok = os.category == Port::Category::PlayAndRecord;
-  if (category_ok && os.mode == ModeForRoute(speaker) &&
-      (os.options & kRouteOptions) == (VoipOptions(speaker) & kRouteOptions)) {
+  if (CallsSession(os, speaker, output)) {
     rewritten_.Gone(now_ms);
     AudioSession::PublishReconcileReport(std::nullopt);
     return;
   }
-  const bool repair = rewritten_.Seen(now_ms, SettingsText(os), "set the call's session again");
+  const bool repair = rewritten_.Seen(
+      now_ms,
+      SettingsText(os) + " speaker_wanted=" + (speaker ? "1" : "0") + " output=" + std::string(PortWord(output).view()),
+      "set the call's session again");
   AudioSession::PublishReconcileReport(ReconcileMismatch::OldestReported(now_ms, {&rewritten_}));
   if (!repair) {
     return;

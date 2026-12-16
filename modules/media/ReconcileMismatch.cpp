@@ -17,8 +17,8 @@ logging::Logger& ReconcileLog() {
 
 } // namespace
 
-ReconcileMismatch::ReconcileMismatch(const ShareWord device, std::string wanted)
-    : device_(device), wanted_(std::move(wanted)) {}
+ReconcileMismatch::ReconcileMismatch(const ShareWord device, std::string wanted, const int leave_after_unchanged)
+    : device_(device), wanted_(std::move(wanted)), leave_after_unchanged_(leave_after_unchanged) {}
 
 bool ReconcileMismatch::Seen(const int64_t now_ms, const std::string& observed, const char* action) {
   if (since_ms_ < 0) {
@@ -28,9 +28,31 @@ bool ReconcileMismatch::Seen(const int64_t now_ms, const std::string& observed, 
     attempts_ = 0;
   }
   observed_ = observed;
+  if (left_) {
+    if (observed == repaired_observed_) {
+      return false;
+    }
+    // Something else changed it since: a rewrite, repaired at once.
+    left_ = false;
+    unchanged_ = 0;
+    next_repair_ms_ = now_ms;
+    backoff_ms_ = kFirstBackoffMs;
+  }
   if (now_ms < next_repair_ms_) {
     return false;
   }
+  if (attempts_ > 0 && observed == repaired_observed_) {
+    ++unchanged_;
+  } else {
+    unchanged_ = 0;
+  }
+  if (leave_after_unchanged_ > 0 && unchanged_ >= leave_after_unchanged_) {
+    left_ = true;
+    ReconcileLog().info << "reconcile " << device_.view() << " left as the OS keeps it: wanted=" << wanted_
+                        << " observed=" << observed << " after " << attempts_ << " repairs that changed nothing";
+    return false;
+  }
+  repaired_observed_ = observed;
   ++attempts_;
   next_repair_ms_ = now_ms + backoff_ms_;
   backoff_ms_ = std::min(backoff_ms_ * 2, kMaxBackoffMs);
@@ -90,6 +112,9 @@ void ReconcileMismatch::Finish(const int64_t now_ms, const ShareWord outcome) {
   since_ms_ = -1;
   attempts_ = 0;
   observed_.clear();
+  repaired_observed_.clear();
+  unchanged_ = 0;
+  left_ = false;
   ResetBackoff();
 }
 

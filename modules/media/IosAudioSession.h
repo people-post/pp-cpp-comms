@@ -265,8 +265,12 @@ private:
   std::atomic<int> protected_data_{-1};
   /** The retry chain. Only ever touched on the resume queue (no lock). */
   ResumeRetryChain chain_;
-  /** The call's session settings rewritten by someone else (G3). Only ever touched on the resume queue. */
-  ReconcileMismatch rewritten_{"session", "category play_and_record mode voice_chat"};
+  /**
+   * The call's session rewritten by someone else (G3): what the call needs of it, not every setting it made (AR014).
+   * Left alone after three repairs that changed nothing (the OS keeps that state itself). Only ever touched on the
+   * resume queue.
+   */
+  ReconcileMismatch rewritten_{"session", "category play_and_record, output as chosen", 3};
 };
 
 } // namespace pp::media
