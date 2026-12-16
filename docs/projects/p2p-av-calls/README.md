@@ -5,7 +5,7 @@
 **Status:** **a4 thin landed**; **V026 / m1** = Amp voice (Android↔Android LAN OK 2026-08-02); **V034** video_lo; **m2** teardown done; **V038** rewrite debt (D0–D2 landed; D3/D4 dogfood open)  
 **Owner:** Hongwei + agents  
 **Stable refs:** (promote after ship) wire / wake / media-key contracts  
-**Related:** [media-hop-reachability](https://github.com/people-post/pp-cpp-mesh/tree/main/docs/projects/media-hop-reachability), [CALLS.md](../../architecture/CALLS.md)
+**Related:** [media-hop-reachability](https://github.com/people-post/pp-cpp-mesh/tree/main/projects/media-hop-reachability), [CALLS.md](../../architecture/CALLS.md)
 
 ## One-line goal
 
