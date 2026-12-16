@@ -154,3 +154,4 @@ CI's lint job runs, and each can run locally:
 | `scripts/check/check_private_infra.sh` | no private relay deployment detail (a public repository) |
 | `scripts/check/check_core_cmake_copies.sh` | the CMake modules a root loads before fetching pp-cpp-core are core's at its pin |
 | `scripts/check/check_common_cmake_copies.sh` | `cmake/PpFetchPin.cmake` is pp-cpp-common's at its pin |
+| `scripts/check/check_third_party_notices.py` | `THIRD_PARTY_NOTICES.md` is in step with `third_party/UPSTREAM.json`, `third_party/` and what the build fetches (pp-cpp-common's script, copied unchanged) |
