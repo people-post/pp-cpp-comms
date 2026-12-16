@@ -5,7 +5,7 @@
 **Status:** Planned — design agreed 2026-09-24; no phase landed  
 **Owner:** Hongwei + agents  
 **Stable refs:** [CALLS.md](../../architecture/CALLS.md)  
-**Related:** [p2p-av-calls](../p2p-av-calls/) (planners, V038/V049), [media-hop-reachability](https://github.com/people-post/pp-cpp-mesh/tree/main/docs/projects/media-hop-reachability) (punch / circuit, L3.25c), [pp-cpp-amp decisions](https://github.com/people-post/pp-cpp-amp/blob/main/docs/DECISIONS.md) (A003 path migrate, A024 nested carrier)
+**Related:** [p2p-av-calls](../p2p-av-calls/) (planners, V038/V049), [media-hop-reachability](https://github.com/people-post/pp-cpp-mesh/tree/main/projects/media-hop-reachability) (punch / circuit, L3.25c), [pp-cpp-amp decisions](https://github.com/people-post/pp-cpp-amp/blob/main/docs/architecture/DECISIONS.md) (A003 path migrate, A024 nested carrier)
 
 ## One-line goal
 
