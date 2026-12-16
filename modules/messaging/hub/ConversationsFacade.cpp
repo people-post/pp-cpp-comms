@@ -206,6 +206,10 @@ std::vector<NodeRelayStatus> ConversationsFacade::NodeRelays() {
   return hub_.NodeRelays();
 }
 
+std::shared_ptr<IRelayTransport> ConversationsFacade::NodeClaimTransport(const NodeClaimCode& code) {
+  return hub_.NodeClaimTransport(code);
+}
+
 Roe<void> ConversationsFacade::AddNodeRelay(const std::string& text) {
   return hub_.AddNodeRelay(text);
 }

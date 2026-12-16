@@ -3200,6 +3200,10 @@ DeliveryMode ConversationsHub::Delivery() {
   return relays_.NodeRelays().Delivery();
 }
 
+std::shared_ptr<IRelayTransport> ConversationsHub::NodeClaimTransport(const NodeClaimCode& code) {
+  return relays_.NodeRelays().ClaimTransport(code);
+}
+
 std::vector<NodeRelayStatus> ConversationsHub::NodeRelays() {
   NodeRelaysWorkflow* const workflow = relays_.NodeRelays().Workflow();
   return workflow ? workflow->Status() : std::vector<NodeRelayStatus>{};

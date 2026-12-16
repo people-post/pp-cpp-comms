@@ -1,6 +1,7 @@
 #pragma once
 
 #include "delivery/AmpRelayTransport.h"
+#include "core/net/NodeClaimCode.h"
 #include "delivery/AmpRelayWatch.h"
 #include "delivery/RelayInboxCoordinator.h"
 #include "delivery/hub/NodeRelaysWorkflow.h"
@@ -109,6 +110,13 @@ public:
    * or it does not prove itself now. Blocks (Amp): the background the Amp copies run on.
    */
   std::shared_ptr<IRelayClient> AmpClient(const AmpRelay& relay, const RelaySendHooks& hooks);
+  /**
+   * A transport to the new node a claim code names (pp-specs contracts/relay/CLAIM.md; for core's NodeClaimClient): Amp at its PeerId
+   * on the relay protocol's call port, at its address hints (RelayDialHints), with the mesh's full reach. Not proven:
+   * the node has no certificate yet; Amp proves the PeerId it dials. It goes with the mesh (DetachMesh: calls from then
+   * on are refused). None: the mesh is not up, or the code names no PeerId. Any thread.
+   */
+  std::shared_ptr<IRelayTransport> ClaimTransport(const NodeClaimCode& code);
   static constexpr int64_t kAmpProvenForMs = 60 * 60 * 1000;
   static constexpr size_t kMaxOtherAmpClients = 16;
 
@@ -147,6 +155,8 @@ private:
     int64_t proven_ms = 0;
   };
   std::vector<Other> others_; // guarded by mu_: the newest proven last
+  /** Claim transports handed out (ClaimTransport), detached with the mesh. */
+  std::vector<std::weak_ptr<AmpRelayTransport>> claims_; // guarded by mu_
 };
 
 } // namespace pp::delivery

@@ -219,6 +219,17 @@ void NodeRelayAccess::DetachMesh() {
   for (Other& other : others) {
     other.transport->Detach(); // a copy still holding it reaches no port either
   }
+  std::vector<std::weak_ptr<AmpRelayTransport>> claims;
+  {
+    std::lock_guard lock(mu_);
+    claims = std::move(claims_);
+    claims_.clear();
+  }
+  for (const std::weak_ptr<AmpRelayTransport>& held : claims) {
+    if (const auto transport = held.lock()) {
+      transport->Detach(); // a claim still under way reaches no port
+    }
+  }
 }
 
 void NodeRelayAccess::Rebuild() {
@@ -318,6 +329,18 @@ void NodeRelayAccess::Close() {
   if (workflow_) {
     workflow_->Close();
   }
+}
+
+std::shared_ptr<IRelayTransport> NodeRelayAccess::ClaimTransport(const NodeClaimCode& code) {
+  std::lock_guard lock(mu_);
+  if (call_port_ == nullptr || code.peer_id.empty()) {
+    return nullptr;
+  }
+  auto transport =
+      std::make_shared<AmpRelayTransport>(call_port_, code.peer_id, RelayDialHints(code.peer_id, code.addrs));
+  std::erase_if(claims_, [](const std::weak_ptr<AmpRelayTransport>& held) { return held.expired(); });
+  claims_.push_back(transport);
+  return transport;
 }
 
 Roe<RelayCertificate> NodeRelayAccess::CheckIdentity(const NodeRelayLink& link) const {
