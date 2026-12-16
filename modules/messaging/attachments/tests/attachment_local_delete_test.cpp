@@ -782,15 +782,17 @@ TEST_F(AttachmentLocalDeleteTest, StoringAnAiImageDuringADeleteOfTheSameBytesDoe
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
   ASSERT_FALSE(deleted.load()) << "the delete is running";
 
-  const auto started = std::chrono::steady_clock::now();
-  auto stored = workflow_->StoreLocalImage("ai", photo.plain, "image/png");
-  const auto took = std::chrono::steady_clock::now() - started;
-
-  EXPECT_LT(took, std::chrono::milliseconds(500)) << "the calling thread does not wait for the delete";
+  // The delete is held until after the store returns, so a store that waited for it would not return at all: the
+  // bound is for that hang, not for the store's speed (a loaded runner took over 500 ms for the store alone).
+  auto store =
+      std::async(std::launch::async, [&] { return workflow_->StoreLocalImage("ai", photo.plain, "image/png"); });
+  EXPECT_EQ(store.wait_for(std::chrono::seconds(10)), std::future_status::ready)
+      << "the calling thread does not wait for the delete";
   EXPECT_FALSE(deleted.load());
+  release.set_value();
+  auto stored = store.get();
   ASSERT_TRUE(stored);
   EXPECT_EQ(stored->content_hash, photo.fields.content_hash);
-  release.set_value();
   deleter.join();
   PostAiImage("q1", photo.fields); // the question's message, written after the store
 
