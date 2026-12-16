@@ -44,6 +44,7 @@ public:
     std::lock_guard lock(mu_);
     sent.push_back(envelope.message_id);
     recipients.push_back(envelope.recipient_account_id.value_or(""));
+    row_threads.push_back(envelope.row_thread_id);
     if (envelope.recipient_account_id && down_.count(*envelope.recipient_account_id) != 0) {
       return failure_;
     }
@@ -73,6 +74,8 @@ public:
   std::vector<std::string> sent;
   /** Each send's recipient, in order. */
   std::vector<std::string> recipients;
+  /** Each send's envelope's row thread (RelayEnvelope::row_thread_id), in order. */
+  std::vector<std::string> row_threads;
 
 private:
   std::mutex mu_;
@@ -226,6 +229,17 @@ TEST_F(DeliveryOutboxTest, ARelaySendReportsDelivered) {
   ASSERT_EQ(Outcomes().size(), 1u);
   EXPECT_TRUE(Outcomes()[0].ok);
   EXPECT_EQ(Outcomes()[0].transport, MessageTransport::Relay);
+}
+
+// A send's envelope names its row's thread, where the relays that accept a copy are noted; the control lane has none.
+TEST_F(DeliveryOutboxTest, ASendsEnvelopeNamesItsRowsThread) {
+  FakeRelay relay(0);
+  auto outbox = MakeOutbox(relay);
+  outbox->Send(ToRelay("t1", "m1"));
+  Drain();
+  outbox->Send(Control("ctl-1"));
+  Drain();
+  EXPECT_EQ(relay.row_threads, (std::vector<std::string>{"t1", ""}));
 }
 
 // Call control to a peer with a live link goes over it at once as well as by the relay (an inbox can lag tens of

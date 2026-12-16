@@ -1,3 +1,4 @@
+#include "core/net/certificate/RelayOrigins.h"
 #include "core/people/ContactTypes.h"
 #include "core/people/ContactIdentity.h"
 #include "core/people/CardKeys.h"
@@ -699,6 +700,51 @@ void MeshDeliveryOrchestrator::RegisterPeerKeysFromDirectory(const mesh::Directo
   if (auto kept = account_keys_.AddDirectoryHit(hit); !kept) {
     log().warning << "Directory entry's keys not kept: " << kept.error().message;
   }
+}
+
+MeshDeliveryOrchestrator::~MeshDeliveryOrchestrator() {
+  copies_lifetime_.InvalidateAndWait();
+}
+
+std::function<void(const RelayEnvelope& envelope, const std::string& relay_key)>
+MeshDeliveryOrchestrator::CopyAcceptedHook() {
+  return copies_lifetime_.Bind(
+      [this](const RelayEnvelope& envelope, const std::string& relay_key) { NoteCopyAccepted(envelope, relay_key); });
+}
+
+void MeshDeliveryOrchestrator::NoteCopyAccepted(const RelayEnvelope& envelope, const std::string& relay_key) {
+  if (envelope.row_thread_id.empty() || envelope.message_id.empty() || relay_key.empty()) {
+    return; // the control lane: no row
+  }
+  auto added = store_.AddMessageRelay(envelope.row_thread_id, envelope.message_id, relay_key);
+  if (!added) {
+    log().warning << "relay not noted on message_id=" << envelope.message_id << ": " << added.error().message;
+    return;
+  }
+  if (*added && on_messages_changed_) {
+    AppRuntime::PostUI(copies_lifetime_.Bind([this]() { on_messages_changed_(); }));
+  }
+}
+
+bool MeshDeliveryOrchestrator::NoteReadFromRelay(const RelayEnvelope& envelope, const RelayReceiveOutcome& outcome) {
+  if (envelope.read_from_relay.empty()) {
+    return false;
+  }
+  std::string thread_id = outcome.stored_thread_id;
+  std::string message_id = outcome.stored_message_id;
+  if (outcome.persisted && outcome.persisted_message && !outcome.thread_id.empty()) {
+    thread_id = outcome.thread_id;
+    message_id = outcome.persisted_message->id;
+  }
+  if (thread_id.empty() || message_id.empty()) {
+    return false; // no row: the control lane, a refusal
+  }
+  auto added = store_.AddMessageRelay(thread_id, message_id, envelope.read_from_relay);
+  if (!added) {
+    log().warning << "relay not noted on message_id=" << message_id << ": " << added.error().message;
+    return false;
+  }
+  return *added;
 }
 
 void MeshDeliveryOrchestrator::SetRelayClients(RelayClients clients) {
@@ -2357,7 +2403,9 @@ void MeshDeliveryOrchestrator::TakeRelayBatch(const RelayInboxCoordinator::Batch
   {
     // Two relays may carry the same message: one batch at a time, so the second copy finds the first one stored.
     std::lock_guard lock(relay_ingest_mu_);
-    for (const RelayEnvelope& envelope : batch.messages) {
+    const std::string relay_key = RelayOriginKey(batch.origin);
+    for (RelayEnvelope envelope : batch.messages) {
+      envelope.read_from_relay = relay_key;
       IngestRelayEnvelope(envelope, local_account_id, notes);
     }
   }
@@ -2370,6 +2418,9 @@ void MeshDeliveryOrchestrator::IngestRelayEnvelope(const RelayEnvelope& envelope
     return;
   }
   const RelayReceiveOutcome outcome = receive_pipeline_->ProcessEnvelope(envelope, local_account_id);
+  if (NoteReadFromRelay(envelope, outcome)) {
+    notes.changed = true; // a copy through another relay changes nothing else
+  }
   NoteVerifiedSender(envelope, outcome.sender_verified);
   FollowUpMembershipAfterIngest(groups_, outcome);
   if (outcome.from_sibling && on_sibling_notice_) {

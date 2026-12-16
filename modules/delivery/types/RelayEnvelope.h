@@ -136,6 +136,16 @@ struct RelayEnvelope {
    * into the push so a tap can be matched to this message or call after sync. Empty: none.
    */
   std::string relay_wake_hint;
+  /**
+   * Not on the wire: this device's thread the envelope's message row is in, for a send of ours (the outbox sets it
+   * from its request; empty: no row — the control lane). The relay a copy is accepted by is noted on that row.
+   */
+  std::string row_thread_id;
+  /**
+   * Not on the wire: the relay inbox this envelope was read from (set by the inbox poll, as its RelayOriginKey; a node
+   * relay's is its NodeRelayKey), noted on the message's row. Empty: not read from a relay inbox.
+   */
+  std::string read_from_relay;
 };
 
 /** A newer app's envelope: a newer version, or something in it this build cannot read. */

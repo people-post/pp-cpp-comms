@@ -33,6 +33,12 @@ public:
   virtual Roe<bool> UpdateMessageDelivery(const std::string& thread_id, const std::string& message_id,
                                           MessageDelivery delivery, std::optional<MessageTransport> transport,
                                           bool unless_delivered) = 0;
+  /**
+   * Notes `relay_key` among the relays that carried a message (ThreadMessage::relays), once: a key the row has already
+   * is left as it is. Nothing else of the row changes. false when nothing changed (unknown id, or the key held).
+   */
+  virtual Roe<bool> AddMessageRelay(const std::string& thread_id, const std::string& message_id,
+                                    const std::string& relay_key) = 0;
   /** Every annotation row aimed at `target_message_id` (cheap: no row is read). */
   virtual Roe<int64_t> CountAnnotationsForTarget(const std::string& thread_id,
                                                  const std::string& target_message_id) const = 0;

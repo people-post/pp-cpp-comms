@@ -60,6 +60,8 @@ public:
   Roe<ThreadMessage> AppendMessage(const ThreadMessage& message) override;
   Roe<std::optional<ThreadMessage>> GetMessage(const std::string& thread_id,
                                                const std::string& message_id) const override;
+  Roe<bool> AddMessageRelay(const std::string& thread_id, const std::string& message_id,
+                            const std::string& relay_key) override;
   Roe<bool> UpdateMessageDelivery(const std::string& thread_id, const std::string& message_id, MessageDelivery delivery,
                                   std::optional<MessageTransport> transport, bool unless_delivered) override;
   Roe<int64_t> CountAnnotationsForTarget(const std::string& thread_id,

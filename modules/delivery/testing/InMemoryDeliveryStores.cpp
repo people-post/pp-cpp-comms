@@ -137,6 +137,26 @@ Roe<bool> InMemoryMessageRows::UpdateMessageDelivery(const std::string& thread_i
   return false;
 }
 
+Roe<bool> InMemoryMessageRows::AddMessageRelay(const std::string& thread_id, const std::string& message_id,
+                                               const std::string& relay_key) {
+  std::lock_guard lock(mutex_);
+  auto rows = rows_.find(thread_id);
+  if (relay_key.empty() || rows == rows_.end()) {
+    return false;
+  }
+  for (ThreadMessage& row : rows->second) {
+    if (row.id != message_id) {
+      continue;
+    }
+    if (std::find(row.relays.begin(), row.relays.end(), relay_key) != row.relays.end()) {
+      return false;
+    }
+    row.relays.push_back(relay_key);
+    return true;
+  }
+  return false;
+}
+
 Roe<int64_t> InMemoryMessageRows::CountAnnotationsForTarget(const std::string& thread_id,
                                                             const std::string& target_message_id) const {
   auto annotations = GetAnnotationsForTarget(thread_id, target_message_id);

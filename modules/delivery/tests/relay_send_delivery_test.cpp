@@ -174,6 +174,30 @@ TEST_F(RelaySendDeliveryTest, OurOwnAccountGetsACopyAtOurNodeRelay) {
   EXPECT_EQ(Got(), (std::vector<std::string>{kOurs, Amp(0x61)}));
 }
 
+// Which relays carried a message (ThreadMessage::relays): each relay that accepted a copy is told, by its key — an https
+// relay's origin key, a node relay's NodeRelayKey — a node relay's once its background copy is accepted, after the send
+// returned. A relay that refused its copy is not told.
+TEST_F(RelaySendDeliveryTest, EachRelayThatAcceptsACopyIsToldTheNodeRelaysOnceItsBackgroundCopyIsAccepted) {
+  mode_ = DeliveryMode::All;
+  Relay(kBobsA)->fail = true;
+  Relay(Amp(0x51))->fail = true;
+  std::vector<std::function<void()>> posted;
+  coordinator_.SetBackground([&posted](std::function<void()> task) { posted.push_back(std::move(task)); });
+  std::vector<std::pair<std::string, std::string>> accepted; // the row's thread, the relay's key
+  coordinator_.SetOnCopyAccepted([&accepted](const RelayEnvelope& envelope, const std::string& relay_key) {
+    accepted.emplace_back(envelope.row_thread_id, relay_key);
+  });
+  RelayEnvelope envelope = EnvelopeTo(kBob);
+  envelope.row_thread_id = "thread-1";
+  ASSERT_TRUE(coordinator_.Send(envelope));
+  using Accepted = std::vector<std::pair<std::string, std::string>>;
+  EXPECT_EQ(accepted, (Accepted{{"thread-1", RelayOriginKey(kBobsB)}})) << "A refused it; the node copies wait";
+  ASSERT_EQ(posted.size(), 1u);
+  posted[0]();
+  EXPECT_EQ(accepted, (Accepted{{"thread-1", RelayOriginKey(kBobsB)}, {"thread-1", NodeRelayKey(IdOf(0x52))}}))
+      << "the first node relay refused its copy, the second took it";
+}
+
 TEST_F(RelaySendDeliveryTest, TheAmpCopiesRunWhereTheyArePosted) {
   std::vector<std::function<void()>> posted;
   coordinator_.SetBackground([&posted](std::function<void()> task) { posted.push_back(std::move(task)); });

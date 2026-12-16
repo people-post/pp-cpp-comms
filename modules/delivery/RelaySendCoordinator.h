@@ -93,6 +93,13 @@ public:
   using AmpClientFactory = std::function<std::shared_ptr<IRelayClient>(const AmpRelay& relay)>;
   /** Where the Amp copies run (a worker); none: inline, after the send. */
   using BackgroundPost = std::function<void(std::function<void()>)>;
+  /**
+   * A copy of `envelope` a relay accepted, and that relay's key (an https relay's RelayOriginKey; a relay over Amp, its
+   * NodeRelayKey): each copy, the Amp ones included once their background send is accepted. Called on the sending
+   * thread or the background, possibly after the send returned and after this coordinator is gone: it guards what it
+   * reaches.
+   */
+  using CopyAcceptedFn = std::function<void(const RelayEnvelope& envelope, const std::string& relay_key)>;
 
   static constexpr size_t kMaxForeignClients = 16;
   /** How long a relay that refused a card's PeerId is skipped for that recipient. */
@@ -110,6 +117,8 @@ public:
   void SetRoutes(RelayRoutes routes);
   void SetAmpClients(AmpClientFactory factory);
   void SetBackground(BackgroundPost post);
+  /** Told of each accepted copy (CopyAcceptedFn); none: nobody. */
+  void SetOnCopyAccepted(CopyAcceptedFn accepted);
   /** How a card's (or locator's) entry stands against our pins (RelayPins::CheckCardRelay); none: always usable. */
   void SetCardRelayCheck(CardRelayCheckFn check);
   /**
@@ -175,6 +184,7 @@ private:
   RelayRoutes routes_;
   AmpClientFactory amp_clients_;
   BackgroundPost background_;
+  CopyAcceptedFn on_copy_accepted_;
   /** The Amp relays' health (by NodeRelayKey-like `amp:<relay id>`), shared with the copies in flight. */
   std::shared_ptr<RelayHealth> amp_health_ = std::make_shared<RelayHealth>();
   CardRelayCheckFn card_relay_check_;

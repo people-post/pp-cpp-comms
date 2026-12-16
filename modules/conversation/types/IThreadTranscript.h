@@ -78,8 +78,8 @@ public:
     }
     return AppendMessage(message);
   }
-  // IMessageRows (delivery's): AppendMessage, CountAnnotationsForTarget; GetMessage, UpdateMessageDelivery and
-  // GetAnnotationsForTarget with the defaults below.
+  // IMessageRows (delivery's): AppendMessage, CountAnnotationsForTarget; GetMessage, UpdateMessageDelivery,
+  // AddMessageRelay and GetAnnotationsForTarget with the defaults below.
 
   /** IMessageRows. Default (test doubles): GetMessage, then UpdateMessage. */
   Roe<bool> UpdateMessageDelivery(const std::string& thread_id, const std::string& message_id, MessageDelivery delivery,
@@ -97,6 +97,25 @@ public:
     if (transport) {
       row.transport = transport;
     }
+    return UpdateMessage(row);
+  }
+  /** IMessageRows. Default (test doubles): GetMessage, then UpdateMessage when the key is new. */
+  Roe<bool> AddMessageRelay(const std::string& thread_id, const std::string& message_id,
+                            const std::string& relay_key) override {
+    if (relay_key.empty()) {
+      return false;
+    }
+    auto found = GetMessage(thread_id, message_id);
+    if (!found) {
+      return found.error();
+    }
+    if (!found->has_value() ||
+        std::find((*found)->relays.begin(), (*found)->relays.end(), relay_key) != (*found)->relays.end()) {
+      return false;
+    }
+    ThreadMessage row = **found;
+    row.thread_id = thread_id;
+    row.relays.push_back(relay_key);
     return UpdateMessage(row);
   }
   /** IMessageRows. Default: scan the newest page (test doubles). */

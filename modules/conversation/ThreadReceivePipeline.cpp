@@ -273,6 +273,8 @@ void ThreadReceivePipeline::ProcessDirect(const RelayEnvelope& envelope, const s
     }
     if (*has_message_id) {
       outcome.decision = IngestDecision::BenignDuplicate;
+      outcome.stored_thread_id = resolved_thread_id;
+      outcome.stored_message_id = envelope.message_id;
       // The message body may never have been applied (history sync / prior drop). Decrypt it and apply
       // its idempotent out-of-order side effects before returning.
       auto verified_dup = sender_.Verify(envelope, inbound_target);
@@ -788,6 +790,8 @@ void ThreadReceivePipeline::ProcessGroup(const RelayEnvelope& envelope, const st
   }
   if (*has_message_id) {
     outcome.decision = IngestDecision::BenignDuplicate;
+    outcome.stored_thread_id = resolved_thread_id;
+    outcome.stored_message_id = envelope.message_id;
     return;
   }
 
