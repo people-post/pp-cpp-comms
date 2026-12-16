@@ -50,7 +50,7 @@ private:
 CrossCallLedger ReadCrossCallLedger(const LedgerSources& sources) {
   CrossCallLedger ledger;
   ledger.interrupted = AudioSession::IsInterrupted();
-  ledger.tone_holds = AudioSession::ToneHoldsSession();
+  ledger.voip_held = !AudioSession::VoipHolders().empty();
   ledger.mic_endpoint_open = AnyMicEndpointOpen();
   if (sources.ios) {
     const IosAudioSession::State state = sources.ios->Session().StateForTest();
@@ -100,7 +100,7 @@ std::string LedgerDifferences(const CrossCallLedger& ledger) {
   const CrossCallLedger fresh;
   Differences d;
   d.Flag("interrupted", ledger.interrupted, fresh.interrupted);
-  d.Flag("tone_holds", ledger.tone_holds, fresh.tone_holds);
+  d.Flag("voip_held", ledger.voip_held, fresh.voip_held);
   d.Flag("mic_endpoint_open", ledger.mic_endpoint_open, fresh.mic_endpoint_open);
   d.Flag("ios.session_active", ledger.ios.session_active, fresh.ios.session_active);
   d.Flag("ios.voice_active", ledger.ios.voice_active, fresh.ios.voice_active);

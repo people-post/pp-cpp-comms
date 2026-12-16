@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include "media/AudioSession.h"
 #include "media/MicPermission.h"
 #include "media/types/Names.h"
 
@@ -21,6 +22,7 @@ class AudioSessionPlatform {
 public:
   virtual ~AudioSessionPlatform() = default;
 
+  /** The live session: each VoipHold applies it (the first activates); the last hold let go deactivates it. */
   virtual void ActivateForVoip() {}
   virtual void Deactivate() {}
   virtual void CancelPendingDeactivate() {}
@@ -37,6 +39,7 @@ public:
 
   virtual bool SupportsSpeakerToggle() { return false; }
   virtual bool IsSpeakerphoneOn() { return false; }
+  virtual AudioSession::AudioOutput CurrentOutput() { return AudioSession::AudioOutput::Unknown; }
   virtual std::string RouteStateForLog() { return {}; }
   virtual void SetSpeakerphoneOn(bool /*on*/) {}
   virtual void ForgetSpeakerChoice() {}

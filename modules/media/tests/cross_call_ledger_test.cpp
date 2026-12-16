@@ -55,9 +55,10 @@ TEST(CrossCallLedgerTest, TheProcessWideEntriesShow) {
   EXPECT_TRUE(ReadCrossCallLedger(sources).interrupted);
   AudioSession::ClearInterruption();
 
-  AudioSession::BeginToneHold();
-  EXPECT_TRUE(ReadCrossCallLedger(sources).tone_holds);
-  AudioSession::EndToneHold();
+  {
+    const AudioSession::VoipHold hold = AudioSession::VoipHold::Take("ringback");
+    EXPECT_TRUE(ReadCrossCallLedger(sources).voip_held);
+  }
 
   {
     AudioLeaseRequest request;
@@ -79,7 +80,7 @@ TEST(CrossCallLedgerTest, TheIosSessionsEntriesShow) {
   const LedgerSources sources{.ios = &phone};
 
   AudioSession::SetSpeakerphoneOn(true);
-  AudioSession::ActivateForVoip();
+  AudioSession::VoipHold hold = AudioSession::VoipHold::Take("call:ledger");
   CrossCallLedger ledger = ReadCrossCallLedger(sources);
   EXPECT_TRUE(ledger.ios.session_active);
   EXPECT_TRUE(ledger.ios.speakerphone);
@@ -92,7 +93,7 @@ TEST(CrossCallLedgerTest, TheIosSessionsEntriesShow) {
 
   phone.TakeEnds();
   AudioSession::ForgetSpeakerChoice();
-  AudioSession::Deactivate();
+  hold.Release();
   EXPECT_TRUE(CleanSlate(sources));
 }
 
@@ -101,7 +102,7 @@ TEST(CrossCallLedgerTest, TheAndroidSessionsEntriesShow) {
   EmulatedAndroidPhone phone(script);
   const LedgerSources sources{.android = &phone};
 
-  AudioSession::ActivateForVoip();
+  AudioSession::VoipHold hold = AudioSession::VoipHold::Take("call:ledger");
   AudioSession::SetSpeakerphoneOn(true);
   phone.SetAppState(EmulatedAndroidPhone::AppState::Background);
   ASSERT_TRUE(phone.TakeBegins(AndroidTaker::OtherAppForGood));
@@ -113,7 +114,7 @@ TEST(CrossCallLedgerTest, TheAndroidSessionsEntriesShow) {
   EXPECT_TRUE(ledger.interrupted);
 
   AudioSession::ForgetSpeakerChoice();
-  AudioSession::Deactivate();
+  hold.Release();
   EXPECT_TRUE(CleanSlate(sources));
 }
 

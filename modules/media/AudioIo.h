@@ -8,6 +8,7 @@
 //
 // Lock order: AudioIo never calls its client while holding its own lock; the client may call AudioIo under its own.
 
+#include "media/AudioSession.h"
 #include "media/MediaDeviceArbiter.h"
 #include "common/Error.h"
 #include "media/MediaThreadStage.h"
@@ -136,10 +137,9 @@ public:
    *  back, so the OS does not disconnect a recording stream still open. */
   void DrainBeforeRouteReset();
 
-  /** The process-wide OS session generation: bumped by every activation. */
-  static uint64_t SessionGeneration();
-  /** A retired session: the OS session is released unless a session activated it since `seen_gen`. */
-  static void ReleaseSessionIfUnchanged(uint64_t seen_gen);
+  /** After the threads are joined (JoinIo): lets go of the call's hold on the OS session, which ends when nobody else
+   *  holds it (the next call's audio, a ringback: AudioSession::VoipHold). */
+  void ReleaseSession();
 
   /** Reopen the devices at the io thread's next step (an interruption's end: `retry_voice` tries the pair again). */
   void RequestReopen(bool retry_voice = false);
@@ -171,8 +171,7 @@ private:
   MediaDeviceArbiter& Devices() { return *options_.devices; }
   bool SkipOpen() const;
   bool CaptureClosesBeforeRouteChange() const;
-  static void ActivateSession();
-  static void ReleaseSession();
+  void ActivateSession();
   void CloseDevicesLocked();
   void PublishLeasesLocked();
   void LetDevicesGo();
@@ -192,6 +191,8 @@ private:
   AudioIoClient& client_;
   Spec spec_;
   std::string holder_;
+  /** The call's hold on the OS session: the io thread takes it (ActivateSession); ReleaseSession after JoinIo. */
+  AudioSession::VoipHold voip_hold_;
 
   /** Guards the leases and the playout's use of them; a device call may run under it. The health read never takes it. */
   mutable std::mutex mu_;

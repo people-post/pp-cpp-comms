@@ -11,7 +11,7 @@ constexpr double kToneHz = 450.0;
 constexpr double kBurstSeconds = 1.0;
 constexpr double kSilenceSeconds = 4.0;
 constexpr double kFadeSeconds = 0.01;
-constexpr double kPeakAmplitude = 0.25 * 32767.0;
+constexpr double kPeakAmplitude = 0.5 * 32767.0;
 
 } // namespace
 

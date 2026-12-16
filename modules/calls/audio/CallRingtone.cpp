@@ -209,6 +209,11 @@ void CallRingtone::RequestStop(const bool wait) {
   }
 }
 
+bool CallRingtone::RingbackSessionHeld() {
+  const std::vector<std::string> holders = AudioSession::VoipHolders();
+  return std::find(holders.begin(), holders.end(), "ringback") != holders.end();
+}
+
 void CallRingtone::SetReleaseSessionOnStop(const bool release) {
   // Through current_release_ (the CURRENT generation's own flag) — never a member shared across
   // generations — so an older worker can never pick up a decision meant for this one.
@@ -283,8 +288,8 @@ void CallRingtone::RunLoop(std::shared_ptr<std::atomic<bool>> previous_done, std
   // off and on, can launch this worker before the PREVIOUS one has finished tearing down; the
   // audio session must never see two generations' activate / release calls interleave):
   //  1. Before activating, wait (bounded, 2000 ms) for `previous_done` — set by the prior worker
-  //     as its very last step, after its own Deactivate() — so we never activate before an old
-  //     worker's late release kills our session.
+  //     as its very last step, after its own release — so we never activate before an old
+  //     worker's late release kills our session (the ring's; the ringback's hold is its own anyway).
   //  2. `release_on_stop` belongs to this generation alone, so SetReleaseSessionOnStop() only
   //     ever reaches the generation it was called for.
   //  3. `done` is set as the last step on every exit path (early failures included), and only
@@ -323,9 +328,18 @@ void CallRingtone::RunLoop(std::shared_ptr<std::atomic<bool>> previous_done, std
   request.holder = tone_ == Tone::OutgoingRingback ? "ringback" : "ringtone";
   request.format = AudioDeviceFormat{wav_freq_, wav_channels_};
   request.still_wanted = [stop]() { return !stop->load(); };
-  // The speaker opens before (ringback) or without (ringtone) ActivateForVoip: keep a previous
-  // call's delayed Deactivate retry from stopping this tone's I/O.
-  AudioSession::CancelPendingDeactivate();
+  // The ringback holds the live session like an in-call session (the earpiece, or the speaker choice), apart from a
+  // call's: its own release never ends the call's audio, and a call's never ends it (AudioSession::VoipHold). Taken
+  // before the speaker opens, so a previous call's delayed release cannot stop its I/O. The ring opens its speaker
+  // before it takes the session (ActivateForRing): that delayed release is dropped instead.
+  AudioSession::VoipHold hold;
+  if (tone_ == Tone::OutgoingRingback) {
+    if (!stop->load()) {
+      hold = AudioSession::VoipHold::Take("ringback");
+    }
+  } else {
+    AudioSession::CancelPendingDeactivate();
+  }
   auto lease = devices_.AcquireAudio(request);
   if (!lease || !(*lease)->HasDevice()) {
     PlatformLog("CallRingtone: no speaker: %s", lease ? (*lease)->OpenError().c_str() : lease.error().message.c_str());
@@ -348,9 +362,7 @@ void CallRingtone::RunLoop(std::shared_ptr<std::atomic<bool>> previous_done, std
     // After the open: an SDL that manages the iOS session itself rewrites it when it opens a device
     // (one without PP_SDL_AUDIO_SESSION_MANAGED_BY_APP, SdlAudioBootstrap.h).
     if (tone_ == Tone::OutgoingRingback) {
-      // Like an in-call session: the earpiece, or the speaker choice.
-      AudioSession::BeginToneHold();
-      AudioSession::ActivateForVoip();
+      AudioSession::ReapplyVoip();
     } else {
       // Out loud; while a call has the session, its session plays the ring.
       AudioSession::ActivateForRing();
@@ -373,12 +385,15 @@ void CallRingtone::RunLoop(std::shared_ptr<std::atomic<bool>> previous_done, std
   if (activated && tone_ == Tone::IncomingRing) {
     // Never releases a session a call took meanwhile (an accept), nor one a voice clip still has.
     AudioSession::ReleaseRing();
-  } else if (activated) {
-    if (release_on_stop && release_on_stop->load(std::memory_order_relaxed)) {
-      AudioSession::Deactivate();
+  } else if (hold) {
+    if (release_on_stop && !release_on_stop->load(std::memory_order_relaxed)) {
+      // Handed to call media: its hold comes (bounded), so the session is not let go in between.
+      const auto deadline = std::chrono::steady_clock::now() + kHandOverWait;
+      while (AudioSession::VoipHolders().size() < 2 && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      }
     }
-    // Released, or handed to call media: either way a call may activate its own session now.
-    AudioSession::EndToneHold();
+    hold.Release();
   }
   // No playing_ write here: the loop only exits once `stop` is set, and RequestStop already
   // cleared playing_ at that moment (rule 5).

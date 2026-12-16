@@ -166,6 +166,7 @@ public:
   void ReleaseRing() override;
   bool SupportsSpeakerToggle() override { return true; }
   bool IsSpeakerphoneOn() override { return speakerphone_.load(); }
+  AudioSession::AudioOutput CurrentOutput() override;
   std::string RouteStateForLog() override;
   void SetSpeakerphoneOn(bool on) override;
   void ForgetSpeakerChoice() override { SetSpeakerphoneOn(false); }

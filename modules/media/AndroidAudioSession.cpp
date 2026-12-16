@@ -139,11 +139,19 @@ void AndroidAudioSession::ActivateForVoip() {
 void AndroidAudioSession::Deactivate() {
   std::lock_guard lock(focus_mu_);
   session_active_.store(false);
+  last_output_.store(static_cast<int>(AudioSession::AudioOutput::Unknown), std::memory_order_relaxed);
   focus_.Reset();
   held_for_phone_call_ = false;
   AudioSession::ClearInterruption();
   ApplySpeakerphoneLocked(false);
   ApplyVoipModeLocked(false);
+}
+
+AudioSession::AudioOutput AndroidAudioSession::CurrentOutput() {
+  if (!session_active_.load()) {
+    return AudioSession::AudioOutput::Unknown;
+  }
+  return static_cast<AudioSession::AudioOutput>(last_output_.load(std::memory_order_relaxed));
 }
 
 std::string AndroidAudioSession::RouteStateForLog() {
@@ -209,6 +217,25 @@ void AndroidAudioSession::NotifyHostCallAudioFocus(const int focus_change) {
 
 namespace {
 
+AudioSession::AudioOutput OutputFor(const HostAudioState::Output output) {
+  using Output = AudioSession::AudioOutput;
+  switch (output) {
+    case HostAudioState::Output::Unknown:
+      return Output::Unknown;
+    case HostAudioState::Output::Earpiece:
+      return Output::Earpiece;
+    case HostAudioState::Output::Speaker:
+      return Output::Speaker;
+    case HostAudioState::Output::Wired:
+      return Output::Wired;
+    case HostAudioState::Output::Bluetooth:
+      return Output::Bluetooth;
+    case HostAudioState::Output::Other:
+      return Output::Other;
+  }
+  return Output::Unknown;
+}
+
 const char* ModeWord(const HostAudioState::Mode mode) {
   switch (mode) {
     case HostAudioState::Mode::Normal:
@@ -250,6 +277,7 @@ std::function<void()> AndroidAudioSession::Reconcile(const int64_t now_ms) {
     if (!live) {
       return {};
     }
+    last_output_.store(static_cast<int>(OutputFor(os->output)), std::memory_order_relaxed);
     if (phone_call) {
       // The phone's own call has the audio. Told by a focus loss when the call held the focus; otherwise only this
       // read-back says so (G10): hold the call until the phone call is over.

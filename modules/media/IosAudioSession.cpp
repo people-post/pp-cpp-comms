@@ -811,9 +811,35 @@ std::string IosAudioSession::RouteStateForLog() {
          " output=" + std::string(PortWord(port_.OutputPort()).view());
 }
 
+AudioSession::AudioOutput IosAudioSession::CurrentOutput() {
+  using Output = AudioSession::AudioOutput;
+  if (!session_active_.load()) {
+    return Output::Unknown;
+  }
+  switch (port_.OutputPort()) {
+    case IosPortType::None:
+      return Output::Unknown;
+    case IosPortType::Receiver:
+      return Output::Earpiece;
+    case IosPortType::Speaker:
+      return Output::Speaker;
+    case IosPortType::Headphones:
+    case IosPortType::UsbAudio:
+    case IosPortType::LineOut:
+      return Output::Wired;
+    case IosPortType::BluetoothHfp:
+    case IosPortType::BluetoothA2dp:
+    case IosPortType::BluetoothLe:
+      return Output::Bluetooth;
+    default:
+      return Output::Other;
+  }
+}
+
 void IosAudioSession::SetSpeakerphoneOn(const bool on) {
   speakerphone_.store(on);
   if (!session_active_.load()) {
+    SessionLog().info << "AudioSession speaker choice=" << (on ? 1 : 0) << " (kept for the next activation)";
     return;
   }
   const Port::Result category = port_.SetCategory(Port::Category::PlayAndRecord, VoipOptions(on));

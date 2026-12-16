@@ -30,13 +30,13 @@ std::string Message(const ::testing::AssertionResult& result) {
 TEST(ExpectationsTest, CleanSlateNamesWhatOutlivedTheCall) {
   EXPECT_TRUE(CleanSlate({}, 0ms));
   AudioSession::NotifyInterruptionBegan();
-  AudioSession::BeginToneHold();
+  AudioSession::VoipHold hold = AudioSession::VoipHold::Take("ringback");
   const ::testing::AssertionResult result = CleanSlate({}, 50ms);
-  AudioSession::EndToneHold();
+  hold.Release();
   AudioSession::ClearInterruption();
   ASSERT_FALSE(result);
   EXPECT_NE(Message(result).find("interrupted=1"), std::string::npos) << Message(result);
-  EXPECT_NE(Message(result).find("tone_holds=1"), std::string::npos) << Message(result);
+  EXPECT_NE(Message(result).find("voip_held=1"), std::string::npos) << Message(result);
 }
 
 TEST(ExpectationsTest, NoHostageDevicesNamesTheHolder) {

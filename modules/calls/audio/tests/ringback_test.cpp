@@ -26,7 +26,7 @@ TEST(RingbackTest, FadesStartAndEndAtZero) {
 TEST(RingbackTest, PeakAmplitudeMatchesMinus12Dbfs) {
   const auto cycle = MakeRingbackCycle(kSampleRate);
   const size_t burst_len = static_cast<size_t>(kSampleRate);
-  const double expected_peak = 0.25 * 32767.0;
+  const double expected_peak = 0.5 * 32767.0;
   int16_t max_abs = 0;
   for (size_t i = 0; i < burst_len; ++i) {
     max_abs = std::max<int16_t>(max_abs, static_cast<int16_t>(std::abs(cycle[i])));

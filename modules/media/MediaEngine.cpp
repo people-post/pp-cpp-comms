@@ -213,8 +213,6 @@ struct MediaEngine::Impl final : AudioIoClient {
   std::shared_ptr<Shared> shared;
   /** Stopped (or replaced by a newer session): it only cleans up now, and reports nothing. */
   std::atomic<bool> retired{false};
-  /** The audio session generation when it retired (deactivate only if nothing activated since). */
-  uint64_t audio_session_seen = 0;
   std::recursive_mutex mutex;
   std::string session_id;
   std::atomic<bool> active{false};
@@ -1726,7 +1724,6 @@ struct MediaEngine::Impl final : AudioIoClient {
   }
 
   bool BeginRetire() {
-    audio_session_seen = AudioIo::SessionGeneration();
     retired.store(true, std::memory_order_release);
     std::lock_guard lock(mutex);
     const bool running =
@@ -1796,7 +1793,7 @@ struct MediaEngine::Impl final : AudioIoClient {
         ReleaseAudioLocked();
       }
       audio_io->DrainBeforeRouteReset();
-      AudioIo::ReleaseSessionIfUnchanged(audio_session_seen);
+      audio_io->ReleaseSession();
     });
     timed_step("join_video", [&] { JoinVideoThread("media stop"); });
     // Destroying a hardware codec can take ~1 s on a phone (or block for good when the vendor codec is wedged): taken

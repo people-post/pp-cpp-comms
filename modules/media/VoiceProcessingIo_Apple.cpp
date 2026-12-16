@@ -271,7 +271,7 @@ bool VoiceProcessingIo::Open(std::string* reason) {
   // Re-assert the call session here, on the device thread, right before the unit is built: a ringback / ringtone SDL
   // stream closed just ahead of us in the device queue rewrites the AVAudioSession on close, and VPIO then failed
   // AudioOutputUnitStart with 'what'.
-  AudioSession::ActivateForVoip();
+  AudioSession::ReapplyVoip();
 #endif
   AudioComponent comp = AudioComponentFindNext(nullptr, &desc);
   if (!comp) {
