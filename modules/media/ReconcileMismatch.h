@@ -23,8 +23,13 @@ public:
   static constexpr int kReportAfterRepairs = 3;
   static constexpr int64_t kReportAfterMs = 10000;
 
-  /** `device`: a fixed word for the metric ("session", "focus", "mic", "route"); `wanted`: what the call wants. */
-  ReconcileMismatch(ShareWord device, std::string wanted);
+  /**
+   * `device`: a fixed word for the metric ("session", "focus", "mic", "route"); `wanted`: what the call wants.
+   * `leave_after_unchanged` (0: never): after this many repairs in a row that each left the OS with the same
+   * `observed`, the OS is taken to keep that state itself: it is left alone (still told, I2) until it changes
+   * (another rewrite, repaired at once) or goes (AR014).
+   */
+  ReconcileMismatch(ShareWord device, std::string wanted, int leave_after_unchanged = 0);
 
   /**
    * The mismatch is seen at `now_ms`: the OS has `observed`. True when a repair is due now (the first sighting, or
@@ -40,6 +45,8 @@ public:
   void End(int64_t now_ms);
 
   bool Active() const { return since_ms_ >= 0; }
+  /** Left alone: repairs changed nothing `leave_after_unchanged` times in a row. */
+  bool Left() const { return left_; }
   /** Seen for kReportAfterMs, or repaired kReportAfterRepairs times and still there: to be told (I2). */
   bool Reported(int64_t now_ms) const;
   /** The oldest of `mismatches` that is to be told at `now_ms`, as the session's report; none when none is. */
@@ -56,7 +63,12 @@ private:
 
   ShareWord device_;
   std::string wanted_;
+  int leave_after_unchanged_ = 0;
   std::string observed_;
+  /** What the OS had when the last repair ran, and how many repairs in a row found it unchanged since the one before. */
+  std::string repaired_observed_;
+  int unchanged_ = 0;
+  bool left_ = false;
   int64_t since_ms_ = -1;
   int64_t next_repair_ms_ = 0;
   int64_t backoff_ms_ = kFirstBackoffMs;

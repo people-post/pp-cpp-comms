@@ -26,6 +26,7 @@ using media_testing::EmulatedIosPhone;
 using media_testing::FaultScript;
 using media_testing::IosBackgroundMic;
 using media_testing::IosEnd;
+using media_testing::IosReports;
 using media_testing::IosReturn;
 using media_testing::IosRewrite;
 using media_testing::IosRules;
@@ -455,9 +456,86 @@ INSTANTIATE_TEST_SUITE_P(Rewrites, IosRewriteTest,
                                return "ToSpeaker";
                              case IosRewrite::Deactivated:
                                return "Deactivated";
+                             case IosRewrite::ToEarpiece:
+                               return "ToEarpiece";
                            }
                            return "";
                          });
+
+// A rewrite that moves a speaker call to the earpiece is taken back: the output the call chose is what is checked.
+TEST(IosPhoneTest, ASpeakerCallRewrittenToTheEarpieceIsTakenBack) {
+  FaultScript script;
+  EmulatedIosPhone phone(script);
+  PhoneCallRig rig(script);
+  ASSERT_EQ(rig.Start(), "");
+  ASSERT_TRUE(rig.WaitBothHear(kStart));
+  AudioSession::SetSpeakerphoneOn(true);
+  ASSERT_TRUE(phone.Settle());
+  ASSERT_EQ(phone.Read().output, IosPortType::Speaker);
+
+  phone.RewriteSession(IosRewrite::ToEarpiece);
+  EXPECT_TRUE(media_testing::WaitUntil([&phone] { return phone.Read().output == IosPortType::Speaker; },
+                                       std::chrono::milliseconds(400)))
+      << "the speaker the call chose";
+  EXPECT_TRUE(rig.KeepBothHearing());
+  AudioSession::ForgetSpeakerChoice();
+}
+
+// AR014: a mode or a Bluetooth bit the OS reports its own way is not what the call needs of the session, so it is not
+// repaired. It was, every 30 s at the backoff's cap: each repair set the category again under the running call (a
+// glitch, and the bars went weak).
+void ExpectNotFought(const IosReports reports) {
+  FaultScript script;
+  EmulatedIosPhone phone(script);
+  PhoneCallRig rig(script);
+  ASSERT_EQ(rig.Start(), "");
+  ASSERT_TRUE(rig.WaitBothHear(kStart));
+  ASSERT_TRUE(phone.Settle());
+  const int sets = phone.Read().set_category_calls;
+
+  phone.SetReports(reports);
+  std::this_thread::sleep_for(3500ms); // three reconcile ticks at least; a repair would come at the first
+  EXPECT_EQ(phone.Read().set_category_calls, sets) << "the session was set again under the call";
+  EXPECT_TRUE(rig.KeepBothHearing());
+}
+
+TEST(IosPhoneTest, AModeTheOsReportsItsOwnWayIsNotFought) {
+  ExpectNotFought(IosReports{.mode_other = true});
+}
+
+TEST(IosPhoneTest, ABluetoothBitTheOsReportsItsOwnWayIsNotFought) {
+  ExpectNotFought(IosReports{.options_cleared = EmulatedIosPhone::kAllowBluetoothHfp});
+}
+
+// AR014's limit: a mismatch three repairs did not change is the OS's own state, left alone (and still told); a
+// rewrite after that is a change, repaired at once.
+TEST(IosPhoneTest, AStateTheOsKeepsIsLeftAfterThreeRepairsAndARewriteIsStillTakenBack) {
+  FaultScript script;
+  EmulatedIosPhone phone(script);
+  PhoneCallRig rig(script);
+  ASSERT_EQ(rig.Start(), "");
+  ASSERT_TRUE(rig.WaitBothHear(kStart));
+  ASSERT_TRUE(phone.Settle());
+  const int sets = phone.Read().set_category_calls;
+
+  // The earpiece call's session keeps reading "default to speaker", whatever a repair sets.
+  phone.SetReports(IosReports{.options_added = EmulatedIosPhone::kDefaultToSpeaker});
+  // Repairs at its first sighting, 1 s and 3 s later; left at the next (7 s), and nothing after.
+  std::this_thread::sleep_for(10s);
+  EXPECT_EQ(phone.Read().set_category_calls - sets, 3) << "three repairs, then left alone";
+  EXPECT_TRUE(rig.KeepBothHearing());
+
+  phone.RewriteSession(IosRewrite::ToPlayback);
+  EXPECT_TRUE(media_testing::WaitUntil(
+      [&phone] { return phone.Read().category == EmulatedIosPhone::Category::PlayAndRecord; }, kRecover))
+      << "a rewrite after the limit is still taken back";
+  const auto until = std::chrono::steady_clock::now() + kRecover;
+  bool heard = false;
+  while (!heard && std::chrono::steady_clock::now() < until) {
+    heard = rig.WaitBothHear(kRecover) && rig.KeepBothHearing();
+  }
+  EXPECT_TRUE(heard) << "I1: phone hears " << rig.PhoneHearsFar() << " far hears " << rig.FarHearsPhone();
+}
 
 // D3 × R12: the speaker choice survives a headset that comes and goes.
 TEST(IosPhoneTest, TheSpeakerChoiceSurvivesAHeadsetComingAndGoing) {

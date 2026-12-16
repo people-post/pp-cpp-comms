@@ -340,7 +340,7 @@ they join the table when video joins the matrix.
 
 | Device | Observed as | Today |
 |--------|-------------|-------|
-| Session | iOS: whether the session is active and the other audio is not playing (`secondaryAudioShouldBeSilencedHint`, `isOtherAudioPlaying`), its category / mode / options. Android: the audio mode and whether we hold focus | our own flags only |
+| Session | iOS: whether the session is active and the other audio is not playing (`secondaryAudioShouldBeSilencedHint`, `isOtherAudioPlaying`), its category and the output against the speaker choice (AR014: not the mode or the Bluetooth bit). Android: the audio mode and whether we hold focus | our own flags only |
 | Mic | capture frames arriving, and whether they hold any signal: a stream of exact zeros for 2 s is "silent", not "working" (a real mic is never exactly zero; mute is wanted, not observed) | ar3: on a device with a mic of its own (`AudioSession::HasOwnMic`: iOS, Android), exact zeros for 2 s and a lease without a device are repaired like starvation; elsewhere arriving only (`got > 0`). Voice processing's exact zeros are its gating (echo suppression while the far end talks), not a fault, once the unit gave a signal since it opened (AR012, v0.34.2) |
 | Output route | iOS: `currentRoute.outputs`. Android: `getCommunicationDevice()` from API 31, `isSpeakerphoneOn()` before, read back through the host | not read back; Android records what it asked for |
 
@@ -355,7 +355,8 @@ again and no other audio plays. An "ended" that never comes (R2, R11) therefore 
 tries to reclaim the session on the tick, with the backoff below.
 
 **Repairs** (one per mismatch, then backoff 1 s, 2 s, 4 s … up to 30 s; a success or a change of what is wanted resets
-it):
+it). iOS's session mismatch is left alone after three repairs that changed nothing, as the OS's own state, and still
+told; a change after that is repaired at once (AR014):
 
 | Mismatch | Repair |
 |----------|--------|
@@ -469,7 +470,7 @@ Each is covered by a case of the matrix and fixed in ar3 (by reconciliation or b
 | iOS: the route override lasts only until the next route change (R12), and `ApplyRoute` runs only at activation, resume and a tap; the speaker choice is never updated from the OS, so a route chosen in the system's UI is reverted at the next activation | `AudioSession_Ios.mm` `ApplyRoute`, `SetSpeakerphoneOn`, route observer | B4, I1 |
 | A speaker tap queued for the capture thread is dropped by a media restart (`DropPendingRoute` in `ReleaseAudioLocked` and `StartCaptureLoop`) and never reaches the OS. **Fixed (ar3):** a retired session's waiting route change is taken out (`AudioIo::TakePendingRoute`) and runs in the next session of the same call; a session of another call drops it (`DeviceFaultRouteTest`) | `MediaEngine.cpp` `Retire`, `RunCarriedRoute` | B3, I2 |
 | Coming back re-checks nothing unless the interruption flag is set (iOS `DidBecomeActive`; Android `NotifyHostResumed` only re-asks a focus lost for good), and a refused or delayed focus grant (A3) never marks the call interrupted. **Fixed on Android (ar3):** a focus lost for a moment is asked for again at the return like one lost for good; the reconcile tick asks for a lost focus again once no other app plays (`reconcile focus` line), and reads the phone's mode: a phone call (mode in call) holds the call even without the focus, and its end restores the call's route and mode | `AudioSession_Ios.mm` app-active observer; `AudioSession_Android.cpp` `NotifyHostResumed`, `Reconcile` | B4, B5, I1 (G4, G10) |
-| A session rewritten by someone else in the process (D8: SDL, R10) is not re-applied: the route-change observer only logs. **Fixed (ar3):** the port reads the category, mode and route options back (`IosAudioSessionPort::ReadSettings`); at a category-change notice and on the call's reconcile tick, settings that are not the call's are set again with its route (`reconcile session` line, backoff), and a category without input reopens the mic. A session deactivated by someone else is mended by the starved mic's reopen (G1). Open for the phones (ar5): the options iOS reads back under VoiceChat | `IosAudioSession.cpp` `OnRouteChange`, `ReconcileSettings` | B4 (R10), I1 (G3) |
+| A session rewritten by someone else in the process (D8: SDL, R10) is not re-applied: the route-change observer only logs. **Fixed (ar3):** the port reads the category, mode and route options back (`IosAudioSessionPort::ReadSettings`); at a category-change notice and on the call's reconcile tick, settings that are not the call's are set again with its route (`reconcile session` line, backoff), and a category without input reopens the mic. A session deactivated by someone else is mended by the starved mic's reopen (G1). **Narrowed (AR014):** what the call needs is read (a category with input, the output it chose), not the mode or the Bluetooth bit, which the OS may report its own way (G12) | `IosAudioSession.cpp` `OnRouteChange`, `ReconcileSettings` | B4 (R10), I1 (G3) |
 | A ringtone started during a live call opens a second SDL device, whose open and close rewrite the call's iOS session (R10): to Playback (no input) beside a voice-processing call, or PlayAndRecord + DefaultToSpeaker beside an SDL one. Whether to ring during a live call is the product's (below). **Fixed (after ar3):** on iOS SDL leaves the session to `AudioSession` (pp-cpp-sdl's `PP_SDL_AUDIO_SESSION_MANAGED_BY_APP`, set in `SdlAudioBootstrap_Ios.cpp`); the incoming ring takes the session itself (`AudioSession::ActivateForRing`: Playback, mixing with and ducking other apps), and while a call has the session it changes nothing there; its release never ends a session a call took | `modules/calls/audio/CallRingtone`, `IosAudioSession.cpp` `ActivateShort` | B4 (R10, D8), I1 |
 
 Reproduced on the emulated iPhone (`media/tests/ios_phone_test.cpp`; each case skipped, naming its gap, until ar3
@@ -532,6 +533,15 @@ Found on a device (iPhone calls, 2026-12-16), reproduced on the emulated phone a
   ringback's release flag). Fixed (AR013): holds — each user holds the session and lets go of its own; the last
   release ends it. `AnEndedCallsLateReleaseLeavesTheRingbackTheSessionAndTheSpeakerTap`,
   `CallRingtoneSessionTest`.
+- **G12** — a glitch in the call's sound every 30 s, the bars at Fair or Poor each time, on an iPhone 1:1 call.
+  Not yet confirmed from the phone's log; the 30 s matches only the reconciliation's backoff cap. The session step
+  compared the mode and two option bits with what the call set; a phone that reports its own choice of either (the
+  open ar5 question above) is a mismatch no repair changes, so the category was set again under the running call
+  every 30 s (a route change: a gap, the jitter buffer refilled). Fixed (AR014): only what the call needs is
+  compared, and a mismatch three repairs did not change is left alone. `IosOwnReportsTest`,
+  `AStateTheOsKeepsIsLeftAfterThreeRepairsAndARewriteIsStillTakenBack`,
+  `ASpeakerCallRewrittenToTheEarpieceIsTakenBack`. If the glitch stays, its cause is elsewhere: the log's
+  `reconcile session` lines say.
 
 Not reproduced: the R12 speaker finding on iOS — the call's speaker choice is also in its category
 (`DefaultToSpeaker`), so the route comes back to the speaker after a headset comes and goes.
