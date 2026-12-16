@@ -10,6 +10,6 @@ Audio / video calls: the call vocabulary and its store ports, the call sounds (`
 
 - Architecture: [CALLS](../../../docs/architecture/CALLS.md)
 - Transport under a call's channels: [pp-cpp-amp's docs](https://github.com/people-post/pp-cpp-amp/blob/main/README.md#docs)
-- Projects: [p2p-av-calls](../../../docs/projects/p2p-av-calls/), [call-path-resilience](../../../docs/projects/call-path-resilience/), [media-client-layers](../../../docs/projects/media-client-layers/)
+- Projects: [p2p-av-calls](../../../projects/p2p-av-calls/), [call-path-resilience](../../../projects/call-path-resilience/), [media-client-layers](../../../projects/media-client-layers/)
 
 This folder holds the capability's own docs: documentation lives with what it describes.

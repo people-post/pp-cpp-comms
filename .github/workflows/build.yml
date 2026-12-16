@@ -73,6 +73,7 @@ jobs:
             code:
               - '!**/*.md'
               - '!docs/**'
+              - '!projects/**'
               - '!LICENSE'
       - uses: dorny/paths-filter@v4
         id: platform

@@ -115,7 +115,7 @@ before adding it leaves media without that device.
 
 | Change | Builds |
 |--------|--------|
-| Docs only (`*.md`, `docs/`, `LICENSE`) | nothing (lint runs) |
+| Docs only (`*.md`, `docs/`, `projects/`, `LICENSE`) | nothing (lint runs) |
 | A draft PR, or a PR that touches nothing a platform builds differently (outside `modules/`, `cmake/`, `CMakeLists.txt`, `third_party/`, `.gitattributes`, the workflow) | Linux and Linux headless |
 | Any other PR, a push to main, a tag, a manual run | every platform: Linux (and headless), macOS, Windows, iOS, Android |
 

@@ -31,7 +31,7 @@ using media_testing::IosTaker;
 using media_testing::PhoneCallRig;
 using AppState = EmulatedIosPhone::AppState;
 
-// The gaps these cases found (docs/projects/audio-resilience DESIGN § Findings, G1–G3) are fixed (ar3): every case is
+// The gaps these cases found (projects/audio-resilience DESIGN § Findings, G1–G3) are fixed (ar3): every case is
 // a gate.
 
 /** I1's budget, from the moment the disruption is over. */
