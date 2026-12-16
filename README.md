@@ -47,9 +47,9 @@ See [docs/BUILD.md](docs/BUILD.md). Releases: [docs/RELEASE.md](docs/RELEASE.md)
 
 ## Docs
 
-Each module's `docs/README.md`; the calls' architecture, [docs/architecture/CALLS.md](docs/architecture/CALLS.md); and
-the projects, what is changing or has changed (each with its decisions and current state):
-[projects/](projects/README.md). Working in this repository: [AGENTS.md](AGENTS.md).
+Each module's `docs/README.md`; the calls' architecture, [docs/architecture/CALLS.md](docs/architecture/CALLS.md); who
+captures raw self through `pp::Lifetime`, [docs/architecture/OWNERSHIP.md](docs/architecture/OWNERSHIP.md); and the
+projects, what is changing or has changed (each with its decisions and current state): [projects/](projects/README.md). Working in this repository: [AGENTS.md](AGENTS.md).
 
 ## Licence
 

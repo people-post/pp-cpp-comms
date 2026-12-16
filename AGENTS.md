@@ -33,6 +33,8 @@ version in the same pull request as both.
 - Each module's `docs/README.md`: what it owns, its ports, its wire (`modules/conversation/docs/WIRE.md`).
 - [docs/architecture/CALLS.md](docs/architecture/CALLS.md): the call domain as it holds now; read it before any call
   change.
+- [docs/architecture/OWNERSHIP.md](docs/architecture/OWNERSHIP.md): this repository's list under the shared lifetime
+  rules (who captures raw self through `pp::Lifetime`).
 - [docs/BUILD.md](docs/BUILD.md) (options, CI, sanitizers, checks) and [docs/RELEASE.md](docs/RELEASE.md).
 - `projects/`: [the list](projects/README.md); each with its `DECISIONS.md` and `CURRENT_STATE.md`.
 - [tools/lab/README.md](tools/lab/README.md): the lab, real sockets and older builds.
@@ -62,7 +64,8 @@ change media's device handling or group-call membership.
   (`check_module_edges.py`). An app may include a module's `types/`, `testing/` (from tests) and what its
   `interface.txt` names; a change there that breaks an app is a major version.
 - **Only a hub's runner posts, schedules or waits** (`check_owner_runners.sh`). A hook that may run after its owner is
-  gone goes through `pp::Lifetime`.
+  gone goes through `pp::Lifetime`, and its owner enters [the list](docs/architecture/OWNERSHIP.md) in the same pull
+  request.
 - **The wire holds against released apps:** envelopes, the control lane, call signalling, live sessions. A behaviour
   change on the wire gets a mixed-version run in the lab (`tools/lab/run.sh --old-node <older node>`, the scenarios in
   `VERSIONS`).
