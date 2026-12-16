@@ -48,5 +48,5 @@ See [docs/BUILD.md](docs/BUILD.md). Releases: [docs/RELEASE.md](docs/RELEASE.md)
 ## Docs
 
 Each module's `docs/README.md`; the calls' architecture, [docs/architecture/CALLS.md](docs/architecture/CALLS.md); and
-the realtime plane's design projects (live sessions, call media, path resilience, media layers, audio resilience):
-[docs/projects/](docs/projects/README.md).
+the projects, what is changing or has changed (each with its decisions and current state):
+[projects/](projects/README.md). Working in this repository: [AGENTS.md](AGENTS.md).
