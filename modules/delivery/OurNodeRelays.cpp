@@ -141,7 +141,7 @@ const ReceivedInvite* OurNodeRelaysList::InviteTo(const RelayId& relay_id) const
 
 Roe<OurNodeRelaysList> WithNodeRelayAdded(const OurNodeRelaysList& list, OurNodeRelay relay) {
   if (relay.relay_id.empty() || relay.peer_id.empty()) {
-    return Error("a node relay names its relay id and PeerId");
+    return Error(kRelayLinkUnreadable);
   }
   if (list.Find(relay.relay_id) != nullptr) {
     return ListError(RelayListProblem::AlreadyListed);
@@ -363,7 +363,7 @@ void OurNodeRelaysStore::KeepCertificate(const RelayId& relay_id, const std::str
 
 Roe<void> OurNodeRelaysStore::SaveLocked() const {
   if (newer_file_) {
-    return Error("our_node_relays.json is a newer app's: not changed");
+    return Error(kNodeRelaysNewerApp);
   }
   if (profile_data_dir_.empty()) {
     return {};

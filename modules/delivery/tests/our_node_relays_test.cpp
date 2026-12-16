@@ -51,7 +51,9 @@ TEST(OurNodeRelaysTest, FourAtMostOnceEach) {
     list = WithNodeRelayAdded(list, RelayOf(i)).value();
   }
   EXPECT_EQ(WithNodeRelayAdded(list, RelayOf(5)).error().message, RelayListProblemCode(RelayListProblem::Full));
-  EXPECT_FALSE(WithNodeRelayAdded(OurNodeRelaysList{}, OurNodeRelay{.relay_id = IdOf(1)})) << "no PeerId";
+  EXPECT_EQ(WithNodeRelayAdded(OurNodeRelaysList{}, OurNodeRelay{.relay_id = IdOf(1)}).error().message,
+            kRelayLinkUnreadable)
+      << "no PeerId";
   const OurNodeRelaysList one = WithNodeRelayAdded({}, RelayOf(1)).value();
   EXPECT_EQ(WithNodeRelayAdded(one, RelayOf(1)).error().message, RelayListProblemCode(RelayListProblem::AlreadyListed));
   EXPECT_TRUE(WithNodeRelayRemoved(one, IdOf(1)).value().relays.empty());
@@ -113,7 +115,9 @@ TEST(OurNodeRelaysTest, TheFileReadsBackAndANewerAppsFileIsLeftAlone) {
   }
   OurNodeRelaysStore newer(dir.string());
   EXPECT_TRUE(newer.Load().relays.empty());
-  EXPECT_FALSE(newer.Replace(list)) << "a newer app's file is never written";
+  const auto refused = newer.Replace(list);
+  ASSERT_FALSE(refused) << "a newer app's file is never written";
+  EXPECT_EQ(refused.error().message, kNodeRelaysNewerApp);
   fs::remove_all(dir);
 }
 

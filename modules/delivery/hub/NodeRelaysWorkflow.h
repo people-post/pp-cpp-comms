@@ -64,7 +64,8 @@ public:
 
   /**
    * Adds the relay whose link is in `text` (a chat line may wrap it). The error's message is a code: RelayListProblem's
-   * (relay_list_full, relay_already_listed, relay_not_main_device), or one below.
+   * (relay_list_full, relay_already_listed, relay_not_main_device), the store's (kNodeRelaysNewerApp), or one below.
+   * A file the store could not write is an error, not a code.
    */
   Roe<void> Add(const std::string& text);
   /** Adds the relay of an invite we hold (RelayInvites): as Add, by the link the invite came with. */
@@ -80,7 +81,7 @@ public:
   void Close();
 
   /** No `pp-relay-v1:` link in the text, or one that names no relay. */
-  static constexpr const char* kLinkUnreadable = "relay_link_unreadable";
+  static constexpr const char* kLinkUnreadable = kRelayLinkUnreadable;
   /** Its PeerId did not answer over Amp (not reachable now, or not a relay). */
   static constexpr const char* kUnreachable = "relay_unreachable";
   /** It answered, but did not prove the relay its link names, or does not serve Amp at that PeerId. */
@@ -93,7 +94,8 @@ public:
   static constexpr const char* kNoInvite = "relay_invite_none";
   /** The services did not follow the change (it was undone). */
   static constexpr const char* kNotApplied = "relay_list_not_applied";
-  static constexpr const char* kClosed = "Messaging is not ready";
+  /** The profile closed (Close), or messaging is not up yet. */
+  static constexpr const char* kClosed = "relay_list_closed";
 
 private:
   /** Keeps `next`, then the services follow; undone when they do not. */
