@@ -1,7 +1,7 @@
 # Comms' lab
 
 What calls do on real sockets, NATs and time, and between this build and older ones — which the fake-network
-simulator and its golden traces cannot show. Why and how it was decided: [comms-lab](../../docs/projects/comms-lab/)
+simulator and its golden traces cannot show. Why and how it was decided: [comms-lab](../../projects/comms-lab/)
 (CL001–CL004). Run nightly on `main` (`.github/workflows/lab-nightly.yml`); informational until 2026-12-25, then
 soft-required before a tag.
 
@@ -29,7 +29,7 @@ soft-required before a tag.
   | `{"cmd":"snapshot"}` | `{"event":"snapshot",…}` (the mesh: `links`; a serving node: `relay_sessions`, `relay_participants`) |
   | `{"cmd":"quit"}` | exits 0 |
 
-  With `--live` it is a product without calls instead ([live-products](../../docs/projects/live-products/) LP002;
+  With `--live` it is a product without calls instead ([live-products](../../projects/live-products/) LP002;
   `CommsLabLive.cpp`): a data-only `LiveHost` on the device's media relay client and one session that takes the seat
   its `live` command names and signals inside the session, signed with the device's key. Its commands:
 

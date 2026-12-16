@@ -3,7 +3,7 @@
 // The group-call test bed (membership-convergence MC006): N full call stacks on one group call over one in-process hop,
 // each device with its own copy of the group's member list, and a switchboard on call control that drops or holds a
 // message by kind, sender and receiver. After a scenario settles, Check() reads every device and names each broken
-// invariant (docs/projects/membership-convergence/DESIGN.md § The test bed).
+// invariant (projects/membership-convergence/DESIGN.md § The test bed).
 //
 // With the group's own stack (`WithGroups`), each device's copy is a real roster store read through the real
 // LiveSessionConversation; the owner (device 0) signs statements with its account key, and the statements and the

@@ -1,6 +1,6 @@
 name: lab-nightly
 
-# Comms' lab every night on main (tools/lab/README.md, docs/projects/comms-lab CL001): every scenario three times in
+# Comms' lab every night on main (tools/lab/README.md, projects/comms-lab CL001): every scenario three times in
 # the lab's container, and the version scenarios again with the newest older tag's node (CL004). A scenario that fails
 # opens or updates an issue labelled lab-nightly (its failures, and this run); one that passes again closes it. Never on
 # pull requests — run it by hand for a change to the paths, the session or the engine.

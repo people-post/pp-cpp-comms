@@ -4,7 +4,7 @@
 // phone call, another app, the assistant), answers setActive as iOS's rules say, sends the notifications on a thread
 // of its own, and moves the fault backend's units with the session: a take stops them (an endpoint open across it gives
 // nothing until reopened), an activation starts them again. Every rule that is not Doc or Seen has a switch for each
-// of its variants (IosRules; docs/projects/audio-resilience/DESIGN.md § The emulator's rules).
+// of its variants (IosRules; projects/audio-resilience/DESIGN.md § The emulator's rules).
 //
 // AudioSession is process-global: one emulated phone per process at a time. The phone installs its session as
 // AudioSession's platform (SetAudioSessionPlatformForTest) for its life.

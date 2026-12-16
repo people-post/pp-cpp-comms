@@ -5,10 +5,10 @@ devices, codecs and engine, below both products, and without the conversation �
 business, a show's audience broadcast's. "One live-session type with roles" is one shared vocabulary and seat — the
 session id, the publisher and subscriber roles, the keys, the stream ids, the frame contexts — with each product's
 workflow on top, not a class hierarchy
-([media-client-layers L001](../../../docs/projects/media-client-layers/DECISIONS.md#l001--broadcast-is-a-sibling-feature-of-calls-not-part-of-the-call-path),
-[L002](../../../docs/projects/media-client-layers/DECISIONS.md#l002--shared-layers-must-be-feature-neutral): mechanism
+([media-client-layers L001](../../../projects/media-client-layers/DECISIONS.md#l001--broadcast-is-a-sibling-feature-of-calls-not-part-of-the-call-path),
+[L002](../../../projects/media-client-layers/DECISIONS.md#l002--shared-layers-must-be-feature-neutral): mechanism
 only). A group call is everyone publishing, a broadcast one publisher and many viewers. Since 2026-12-01
-([live-sessions LS001](../../../docs/projects/live-sessions/DECISIONS.md#ls001--one-live-session-engine-in-live-by-composition-policy-stays-per-product))
+([live-sessions LS001](../../../projects/live-sessions/DECISIONS.md#ls001--one-live-session-engine-in-live-by-composition-policy-stays-per-product))
 the shared part grows into one stateful engine that calls and broadcast compose — still no base class, policy per
 product.
 
@@ -56,7 +56,7 @@ live-sessions S5: words are the product's); and a hop attach's epoch key ring (`
 the app's call presenter and call page its words.
 
 Move 4 kept the call names and the folders' old names (they matched the wire's and kept every include path);
-[live-sessions LS003](../../../docs/projects/live-sessions/DECISIONS.md#ls003--neutral-names-in-live-wire-names-unchanged)
+[live-sessions LS003](../../../projects/live-sessions/DECISIONS.md#ls003--neutral-names-in-live-wire-names-unchanged)
 (2026-12-01, its vocabulary 2026-12-03) amended that, and its S5b renamed them in one PR: live's types, functions,
 files and folders take neutral names (`Live*`; Pair and Relay for the two paths, Seat for the relay's only;
 `common/live/`, `domain/transport/`), and the wire does not change. Its tests pin the values it puts on the wire
@@ -79,7 +79,7 @@ planning's quote probes ask only a quote.
 
 Move 4 is done: no step changed the wire or stored data. Calls' hop and direct data paths (`CallHopPath`,
 `CallDirectPath`) stay calls' until their split, a follow-up with its own design:
-[live-sessions](../../../docs/projects/live-sessions/README.md) builds one live-session engine here, which calls and
+[live-sessions](../../../projects/live-sessions/README.md) builds one live-session engine here, which calls and
 broadcast compose (accepted 2026-12-01, LS001–LS006; in progress).
 
 Live-sessions S2 added its test library, `pp_live_testing` (test builds only): the deterministic fake-network
@@ -91,8 +91,8 @@ mesh's io lane and the data plane (`LiveSim`), links with delay, loss, reorder, 
 are calls' `call_live_traces_*_test` and broadcast's `broadcast_live_traces_test`.
 
 Live-sessions S3 opened its feature level, `feature/live`: the live-session engine calls and broadcast compose
-([LS001](../../../docs/projects/live-sessions/DECISIONS.md#ls001--one-live-session-engine-in-live-by-composition-policy-stays-per-product)).
-Every part of it is passive ([LS006](../../../docs/projects/live-sessions/DECISIONS.md#ls006--lives-parts-are-passive-the-products-runners-run-them)):
+([LS001](../../../projects/live-sessions/DECISIONS.md#ls001--one-live-session-engine-in-live-by-composition-policy-stays-per-product)).
+Every part of it is passive ([LS006](../../../projects/live-sessions/DECISIONS.md#ls006--lives-parts-are-passive-the-products-runners-run-them)):
 it never posts, schedules or waits; the products' runners (`CallStack`, `BroadcastHub`) host the sessions they create,
 and the owner-runner lint holds it to that (a `feature/live` tree with no runner). It names no product and none of
 the app's features (the feature-include gate). The simulator moved there with it (`feature/live/testing/`, its own
@@ -218,7 +218,7 @@ relay path's seat. Each is passive: its timers come back through its owner's out
 context (`CallMediaSfuContext`) and the pair path policy's table (`DecideCallPathPolicy`, K013) to calls, and the
 `capabilities` CI job builds and tests live alone, headless (LS005).
 
-S5c ([LS007](../../../docs/projects/live-sessions/DECISIONS.md#ls007--session-and-participants-the-only-things-a-product-and-its-ui-see))
+S5c ([LS007](../../../projects/live-sessions/DECISIONS.md#ls007--session-and-participants-the-only-things-a-product-and-its-ui-see))
 made the session what a product and its UI see. **`LiveParticipant`** (`feature/live/LiveParticipant.h`): one per
 remote participant the product admits (`LiveSession::Admit` / `Remove`; calls' workflow on each roster change) — its
 id and role, its stream id computed once from the id (`LiveSession::StreamIdOf` answers the product, which never hashes
@@ -238,7 +238,7 @@ carries the shown call's, and the call screen reads people from it. `LivePathMob
 Live's fields and parameters say session id (`session_id`), never call id; the wire keeps `call_id`. Its tests:
 `live_session_test` (the participants, the claim, the paths), the rest as above.
 
-S5e ([LS009](../../../docs/projects/live-sessions/DECISIONS.md#ls009--one-state-machine-per-real-fact-planners-are-pure-functions-completions-carry-the-owners-epoch))
+S5e ([LS009](../../../projects/live-sessions/DECISIONS.md#ls009--one-state-machine-per-real-fact-planners-are-pure-functions-completions-carry-the-owners-epoch))
 gave each real fact one machine. How a session's bytes flow is **`LiveSessionPath`** (`live/LiveSessionPath.h`, pure):
 Idle, Connecting, Live, Recovering (why: the link lost, never heard, the seat lost) and Stopped, with the transport
 (the pair or a relay seat) and the relay's take (waiting, an attach, a move) as data. The session holds it and its
@@ -254,11 +254,11 @@ its receive gate handed the engine, saying only who is quiet. What this device h
 replaced the view's `quiet`, kept and deprecated by its doc comment). A gone clock is heard again at the participant's
 next fresh frame, and a later silence is a gone of its own. Live reports the level; who stays in the session is the
 product's (calls: only the key's coordinator takes a gone participant out, [membership-convergence
-MC004](../../../docs/projects/membership-convergence/DECISIONS.md#mc004--i-cant-hear-x-is-this-devices-only-the-keys-coordinator-removes-x)).
+MC004](../../../projects/membership-convergence/DECISIONS.md#mc004--i-cant-hear-x-is-this-devices-only-the-keys-coordinator-removes-x)).
 Its tests: `live_session_path_test`, `live_session_test`, and the calls' traces.
 
 A product outside this repository composes the engine through its host
-([live-products](../../../docs/projects/live-products/) LP001): **`LiveHost`** (`hub/LiveHost.h`), one per device,
+([live-products](../../../projects/live-products/) LP001): **`LiveHost`** (`hub/LiveHost.h`), one per device,
 holds the engine its sessions take (the product's media engine lent, or none: `LiveNoMediaEngine` for sessions that
 carry data only), this device's `LiveDevice` (lent, or its own), the pair transport on the mesh's live paths, and the
 doorway's routing: each product registers the namespace its session ids carry (`Register("call:", …)`), and a pair
@@ -302,6 +302,6 @@ Above it: calls and broadcast.
 ## Docs about it
 
 - Architecture: [CALLS](../../../docs/architecture/CALLS.md) (the legs, the hop's relay stream and seat), pp-cpp-mesh's [THREADING](https://github.com/people-post/pp-cpp-mesh/blob/main/docs/THREADING.md) (the I/O lane, the live paths)
-- Projects: [live-sessions](../../../docs/projects/live-sessions/) (the engine, accepted 2026-12-01), [media-client-layers](../../../docs/projects/media-client-layers/), [p2p-av-calls](../../../docs/projects/p2p-av-calls/)
+- Projects: [live-sessions](../../../projects/live-sessions/) (the engine, accepted 2026-12-01), [media-client-layers](../../../projects/media-client-layers/), [p2p-av-calls](../../../projects/p2p-av-calls/)
 
 This folder holds the capability's own docs: documentation lives with what it describes.

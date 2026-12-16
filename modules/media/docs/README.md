@@ -22,6 +22,6 @@ there are reviewed here.
 
 ## Docs about it
 
-- Projects: [media-client-layers](../../../docs/projects/media-client-layers/)
+- Projects: [media-client-layers](../../../projects/media-client-layers/)
 
 This folder holds the capability's own docs: documentation lives with what it describes.
