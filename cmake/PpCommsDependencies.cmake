@@ -11,7 +11,7 @@ if(NOT TARGET Opus::opus AND NOT TARGET opus)
   set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
   set(CMAKE_POLICY_DEFAULT_CMP0126 NEW)
   # The vendored tree has no .git for Opus to describe its version from: say it (upstream v1.5.2, byte for byte), as
-  # an upstream release tarball's package_version would. Move it with third_party/opus.
+  # an upstream release tarball's package_version would. Move it with third_party/opus and its UPSTREAM.json entry.
   if(NOT DEFINED OPUS_PACKAGE_VERSION)
     set(OPUS_PACKAGE_VERSION 1.5.2)
   endif()

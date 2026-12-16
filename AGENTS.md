@@ -22,7 +22,10 @@ All pinned in `cmake/PpPins.cmake`:
 - pp-specs: the shared contracts' frozen vectors, for tests;
 - pp-cpp-third-party: googletest.
 
-opus is vendored under `third_party/`.
+opus is vendored under `third_party/`, upstream's release as it came. Each third-party component that can reach a
+binary, and each fetched only to build or test, has an entry in `third_party/UPSTREAM.json` and a section in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) (pp-specs cpp-source-layout CS023): a component enters or changes
+version in the same pull request as both.
 
 ## Docs
 
@@ -44,6 +47,7 @@ python3 scripts/check/check_module_edges.py && python3 scripts/check/check_text_
 ./scripts/check/check_core_cmake_copies.sh && ./scripts/check/check_common_cmake_copies.sh
 ./scripts/check/check_private_infra.sh --self-test && ./scripts/check/check_private_infra.sh
 ./scripts/check/check_format.sh                    # clang-format 23.1.5; --fix to format
+python3 scripts/check/check_third_party_notices.py # pp-cpp-common's copy, unchanged
 ```
 
 These checks are CI's lint job. A draft pull request, or one that touches nothing a platform builds differently, builds
