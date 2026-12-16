@@ -21,8 +21,8 @@ namespace pp::calls {
  *
  * Tone::IncomingRing loops assets/sounds/call_ring.wav, out loud through AudioSession::ActivateForRing()
  * (a call's session plays it instead while a call has one). Tone::OutgoingRingback synthesizes the
- * caller ringback (450 Hz 1.0 s on / 4.0 s off) and, on phones, routes it to the earpiece via
- * AudioSession::ActivateForVoip() like an in-call session. For both tones the worker thread
+ * caller ringback (450 Hz 1.0 s on / 4.0 s off) and, on phones, holds the live session for it like an
+ * in-call session (AudioSession::VoipHold: the earpiece, or the speaker choice). For both tones the worker thread
  * itself owns activate/release of the audio session (see RunLoop and SetReleaseSessionOnStop) so
  * a caller-side Stop() can never race a late activate that lands after the UI already decided to
  * release the session. Each Start() hands its worker a fresh, per-generation stop flag, release
@@ -89,21 +89,17 @@ public:
   /** Tone::IncomingRing: the phone's ring vibration is on. */
   bool IsVibrating() const { return vibrating_; }
   /**
-   * Tone::OutgoingRingback only: whether the CURRENT (most recently Start()'d) worker should
-   * release the phone audio session (AudioSession::Deactivate()) when it stops, having
-   * activated it. Call before Stop() for that same worker — false when media is taking over the
-   * session (the engine owns it from here), true (the default) to release it. Writes to a flag
-   * private to that worker's generation, so a still-tearing-down older worker can never pick up a
-   * decision meant for the current one.
+   * Tone::OutgoingRingback only, before Stop() of the CURRENT (most recently Start()'d) worker: false when call media
+   * is taking the session over — the ringback then lets go of its hold once the call's hold is there (at most
+   * kHandOverWait), so the session never ends in between; true (the default) to let go at once. The ringback's hold is
+   * its own either way (AudioSession::VoipHold): it never ends a call's session. Writes to a flag private to that
+   * worker's generation, so a still-tearing-down older worker can never pick up a decision meant for the current one.
    */
   void SetReleaseSessionOnStop(bool release);
-  /**
-   * True while a ringback worker holds the phone audio session it activated and may still
-   * Deactivate() it (a tone hold, AudioSession::BeginToneHold). Call media waits for the holds to
-   * end before activating its own session, so a late ringback release can never kill a call that just
-   * started.
-   */
-  static bool RingbackSessionHeld() { return AudioSession::ToneHoldsSession(); }
+  /** How long a ringback handed to call media waits for the call's hold before letting go of its own. */
+  static constexpr std::chrono::milliseconds kHandOverWait{2000};
+  /** True while a ringback holds the live session (AudioSession::VoipHolders). */
+  static bool RingbackSessionHeld();
 
 private:
   /** The tone's worker (the old Start()). */

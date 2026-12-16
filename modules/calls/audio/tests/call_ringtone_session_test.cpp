@@ -1,9 +1,11 @@
 #include "calls/audio/CallRingtone.h"
+#include "media/AudioSession.h"
 #include "media/AudioSessionPlatform.h"
 #include "media/MediaDeviceArbiter.h"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -148,22 +150,65 @@ TEST_F(CallRingtoneSessionTest, ARingSwitchedOffAndOnTakesTheSessionAfterTheOldO
   EXPECT_EQ(session_.Calls(), (std::vector<std::string>{"ring", "release_ring", "ring", "release_ring"}));
 }
 
-TEST_F(CallRingtoneSessionTest, TheRingbackTakesTheCallsSessionAndReleasesItUnlessHandedOver) {
-  {
-    CallRingtone ringback(CallRingtone::Tone::OutgoingRingback, devices_);
-    ringback.Start();
-    ASSERT_TRUE(WaitFor([this] { return session_.Count() == 1; }));
-    ringback.StopAndJoin();
-  }
-  {
-    CallRingtone ringback(CallRingtone::Tone::OutgoingRingback, devices_);
-    ringback.Start();
-    ASSERT_TRUE(WaitFor([this] { return session_.Count() == 3; }));
-    ringback.SetReleaseSessionOnStop(false); // the call's media takes the session over
-    ringback.StopAndJoin();
-  }
-  EXPECT_EQ(session_.Calls(), (std::vector<std::string>{"voip", "deactivate", "voip"}));
-  EXPECT_FALSE(AudioSession::ToneHoldsSession());
+int Deactivations(const std::vector<std::string>& calls) {
+  return static_cast<int>(std::count(calls.begin(), calls.end(), "deactivate"));
+}
+
+// Alone, the ringback holds the call's session while it plays (applied again once its speaker opened) and lets it go
+// when it stops.
+TEST_F(CallRingtoneSessionTest, TheRingbackHoldsTheCallsSessionAndLetsItGo) {
+  CallRingtone ringback(CallRingtone::Tone::OutgoingRingback, devices_);
+  ringback.Start();
+  ASSERT_TRUE(WaitFor([] { return CallRingtone::RingbackSessionHeld(); }));
+  ASSERT_TRUE(WaitFor([this] { return session_.Count() == 2; }));
+  ringback.StopAndJoin();
+  EXPECT_EQ(session_.Calls(), (std::vector<std::string>{"voip", "voip", "deactivate"}));
+  EXPECT_TRUE(AudioSession::VoipHolders().empty());
+}
+
+// A call that ended retires its engine after the next call's ringback began (a quick redial): the engine lets go of its
+// own hold only, and the ringback keeps the session — the release used to end the ringback's (setActive:NO).
+TEST_F(CallRingtoneSessionTest, AnEndedCallsLateReleaseLeavesTheRingbacksSession) {
+  AudioSession::VoipHold ended_call = AudioSession::VoipHold::Take("call:ended");
+  CallRingtone ringback(CallRingtone::Tone::OutgoingRingback, devices_);
+  ringback.Start();
+  ASSERT_TRUE(WaitFor([] { return CallRingtone::RingbackSessionHeld(); }));
+  ended_call.Release();
+  EXPECT_EQ(Deactivations(session_.Calls()), 0);
+  EXPECT_EQ(AudioSession::VoipHolders(), std::vector<std::string>{"ringback"});
+  ringback.StopAndJoin();
+  EXPECT_EQ(Deactivations(session_.Calls()), 1);
+}
+
+// Answered: the call's media takes the session over. The ringback, stopped first, waits for the call's hold, so the
+// session never ends in between; and its own release never ends the call's.
+TEST_F(CallRingtoneSessionTest, ARingbackHandedToTheCallLetsGoOnceTheCallHoldsTheSession) {
+  CallRingtone ringback(CallRingtone::Tone::OutgoingRingback, devices_);
+  ringback.Start();
+  ASSERT_TRUE(WaitFor([] { return CallRingtone::RingbackSessionHeld(); }));
+  ringback.SetReleaseSessionOnStop(false);
+  ringback.Stop();
+  std::this_thread::sleep_for(100ms); // the call's audio starts a moment later
+  AudioSession::VoipHold call = AudioSession::VoipHold::Take("call:answered");
+  ASSERT_TRUE(WaitFor([] { return !CallRingtone::RingbackSessionHeld(); }));
+  ringback.StopAndJoin();
+  EXPECT_EQ(Deactivations(session_.Calls()), 0) << "the session never ended in between";
+  EXPECT_EQ(AudioSession::VoipHolders(), std::vector<std::string>{"call:answered"});
+  call.Release();
+  EXPECT_EQ(Deactivations(session_.Calls()), 1);
+}
+
+// Handed over, but no call's hold comes (its media failed to start): the ringback lets go after its wait.
+TEST_F(CallRingtoneSessionTest, ARingbackHandedOverToNoCallLetsGoAfterItsWait) {
+  CallRingtone ringback(CallRingtone::Tone::OutgoingRingback, devices_);
+  ringback.Start();
+  ASSERT_TRUE(WaitFor([] { return CallRingtone::RingbackSessionHeld(); }));
+  ringback.SetReleaseSessionOnStop(false);
+  const auto stopped = std::chrono::steady_clock::now();
+  ringback.StopAndJoin();
+  EXPECT_GE(std::chrono::steady_clock::now() - stopped, CallRingtone::kHandOverWait);
+  EXPECT_EQ(Deactivations(session_.Calls()), 1);
+  EXPECT_TRUE(AudioSession::VoipHolders().empty());
 }
 
 } // namespace

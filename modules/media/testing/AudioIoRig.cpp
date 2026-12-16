@@ -107,13 +107,12 @@ void AudioIoRig::Stop() {
     return;
   }
   started_ = false;
-  const uint64_t seen = AudioIo::SessionGeneration();
   io_.SignalStop();
   io_.JoinIo("test stop");
   io_.JoinPlayout("test stop");
   io_.Release();
   io_.DrainBeforeRouteReset();
-  AudioIo::ReleaseSessionIfUnchanged(seen);
+  io_.ReleaseSession();
 }
 
 } // namespace pp::media::media_testing

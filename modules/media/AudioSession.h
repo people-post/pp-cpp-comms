@@ -5,32 +5,58 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <vector>
 #include "media/MicPermission.h"
 #include "media/types/Names.h"
 
 namespace pp::media {
 
 /**
- * The platform's one audio session (the phone's): live two-way (VoIP) audio — a call — takes it with
- * ActivateForVoip; short holders (a ringback tone) and voice clips share it under its rules.
+ * The platform's one audio session (the phone's): live two-way (VoIP) audio — a call's, a ringback tone's — holds it
+ * (VoipHold); voice clips and the incoming ring share it under their own rules.
  * Speakerphone toggle is meaningful on phone-like devices (Android / iOS); desktop stubs return
  * SupportsSpeakerToggle() == false. Default route is earpiece; speakerphone is opt-in per live session,
  * chosen any time it is on screen.
  */
 namespace AudioSession {
 
-/** Takes the session for live VoIP audio and applies the speaker choice (IsSpeakerphoneOn). */
-void ActivateForVoip();
 /**
- * Releases the session and puts the OS route back on the earpiece. The speaker choice survives: a media
- * rebuild mid-session (failover, retry) activates again with it. Whoever ends the live session clears the
- * choice (ForgetSpeakerChoice).
+ * A hold on the live (VoIP) session. Each user of it holds it while it plays: a call's audio (AudioIo), a ringback
+ * tone. The first hold activates the session with the speaker choice (IsSpeakerphoneOn); the last one let go releases
+ * it and puts the OS route back on the earpiece. A user letting go never ends another's session: a ringback stopping
+ * late, or an engine retiring after the next call's audio began, releases only its own hold. The speaker choice
+ * survives a release; whoever ends the live session clears it (ForgetSpeakerChoice). Moves; let go when destroyed.
  */
-void Deactivate();
+class VoipHold {
+public:
+  VoipHold() = default;
+  /** Holds the session for `holder` (a word for logs: "call:…", "ringback"), activating it. Blocks briefly (the OS;
+   *  under CallKit, its activation at a call's start, bounded). Never under a media lock. */
+  static VoipHold Take(std::string holder);
+  VoipHold(VoipHold&& other) noexcept;
+  VoipHold& operator=(VoipHold&& other) noexcept;
+  VoipHold(const VoipHold&) = delete;
+  VoipHold& operator=(const VoipHold&) = delete;
+  ~VoipHold();
+  /** Lets go of this hold (once; later calls do nothing). */
+  void Release();
+  explicit operator bool() const { return id_ != 0; }
+
+private:
+  explicit VoipHold(uint64_t id) : id_(id) {}
+  uint64_t id_ = 0;
+};
+/** Who holds the live session now, in the order they took it (logs, tests). Any thread. */
+std::vector<std::string> VoipHolders();
+/**
+ * While the live session is held: applies the call's session settings again (the voice-processing unit about to be
+ * built; devices just opened by a library that rewrote them). Nothing while nobody holds it. Any thread.
+ */
+void ReapplyVoip();
 /**
  * A call answered on the phone's call screen (CallKit): the system activates the session itself and tells
- * us (NotifySystemActivation). While managed, ActivateForVoip configures the session but waits for that
- * activation (bounded) instead of activating, and Deactivate leaves the release to the system. No-ops
+ * us (NotifySystemActivation). While managed, the first VoipHold configures the session but waits for that
+ * activation (bounded) instead of activating, and the last one's release leaves it to the system. No-ops
  * where there is no such call screen.
  */
 void SetSystemManaged(bool managed);
@@ -38,7 +64,7 @@ void NotifySystemActivation(bool active);
 
 /**
  * The OS took the live session away and gave it back (a call screen, Siri, an alarm; or the media services were
- * reset): every handler added here runs once ActivateForVoip has taken the session again, so each audio user can
+ * reset): every handler added here runs once the session is the call's again, so each audio user can
  * reopen its devices. There are several (each MediaEngine: a call's, a broadcast's two; one not capturing ignores
  * it), so each adds its own. A single handler that each new engine replaced ended up on a broadcast engine, and the
  * call's audio never came back. Fires only while a live session is active, and only where the OS interrupts the
@@ -68,22 +94,11 @@ bool IsInterrupted();
 void ClearInterruption();
 
 /**
- * An audio user is about to start I/O without ActivateForVoip (ringtone / ringback open their
- * speaker first): drop a pending delayed Deactivate retry so it cannot stop that I/O. No-op where
- * Deactivate does not retry.
+ * The incoming ring is about to open its speaker before it takes the session (ActivateForRing): a release retry still
+ * pending from a call that ended (the OS said busy) is dropped so it cannot stop the ring's I/O. No-op where releases
+ * do not retry. A VoipHold needs none: its activation drops them.
  */
 void CancelPendingDeactivate();
-
-/**
- * A short holder of the session that is not live media — a ringback tone — holds it while it has it activated.
- * Live media waits for those holds to end before activating its own (WaitUntilToneHoldsReleased), so a tone
- * releasing late cannot deactivate a session that just started.
- */
-void BeginToneHold();
-void EndToneHold();
-bool ToneHoldsSession();
-/** Wait until no tone holds the session, at most `timeout`. */
-void WaitUntilToneHoldsReleased(std::chrono::milliseconds timeout = std::chrono::milliseconds(2000));
 
 /**
  * The OS changed a live call's audio route in a way a call's quality should not judge at once (iOS: a device came or
@@ -182,16 +197,26 @@ bool SupportsSpeakerToggle();
 std::string RouteStateForLog();
 /** The live session's speaker choice. */
 bool IsSpeakerphoneOn();
+/** Where a live session's sound goes, as the OS has it. */
+enum class AudioOutput { Unknown, Earpiece, Speaker, Wired, Bluetooth, Other };
 /**
- * Sets the speaker choice: routed now when the session is active (a tone or live media), else when
- * ActivateForVoip next takes it — so it may be set before live media starts (a call ringing out).
+ * Where the live session is heard now, read back from the OS (never what was asked for), for the call screen beside
+ * the speaker choice (IsSpeakerphoneOn): a Speaker choice with an Earpiece output is a tap that did not take. Unknown
+ * while nobody holds the live session, or where the platform cannot tell (desktop; Android with a host that cannot
+ * read it, or before the call's first read). iOS: the current route; Android: the reconciliation's last read (once a
+ * second, the host's read_audio_state). Any thread; cheap enough for a UI tick.
+ */
+AudioOutput CurrentOutput();
+/**
+ * Sets the speaker choice: routed now while the live session is held (a ringback or live media), else when
+ * the first VoipHold takes it — so it may be set before live media starts (a call ringing out).
  */
 void SetSpeakerphoneOn(bool on);
 /**
  * The call ended: its speaker choice is forgotten (whoever ends the live session calls this). iOS routes back now, as
  * SetSpeakerphoneOn(false). Android does not route here: the call's mic may still be open (its engine closes it on
- * its own thread), and a route change under an open recording stream loses the mic for the process — Deactivate,
- * which runs after the call's mic has closed, routes back, or the next activation does (SpeakerRouteRules.h).
+ * its own thread), and a route change under an open recording stream loses the mic for the process — the release
+ * of the last VoipHold, which runs after the call's mic has closed, routes back, or the next activation does (SpeakerRouteRules.h).
  */
 void ForgetSpeakerChoice();
 /** True when a speaker-route change needs the SDL devices closed and reopened (Android AudioRecord goes silent otherwise). */
@@ -200,7 +225,7 @@ bool SpeakerToggleNeedsDeviceReopen();
 /**
  * Voice clips (recording and playing one; not live media). They go through this file so the phone's one audio
  * session has one coordinator: nothing here runs while live media (or a tone) holds the session, an activation
- * cancels a pending delayed Deactivate like CancelPendingDeactivate, and the release retries when the system says
+ * cancels a pending delayed release, and the release retries when the system says
  * the session is busy and gives up if live media has taken it meanwhile. Everywhere without a session to manage
  * these do nothing. Call after the SDL device has been opened (SDL rewrites the iOS session when it opens one).
  */

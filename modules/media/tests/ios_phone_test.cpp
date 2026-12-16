@@ -480,6 +480,35 @@ TEST(IosPhoneTest, TheSpeakerChoiceSurvivesAHeadsetComingAndGoing) {
   AudioSession::ForgetSpeakerChoice();
 }
 
+// A quick redial: the next call's ringback holds the session before the ended call's engine has retired. The engine
+// lets go of its own hold only (VoipHold): the ringback keeps the session, and a Speaker tap during it takes. The
+// engine's release used to end the session under the ringback (silent), and the tap was then only stored.
+TEST(IosPhoneTest, AnEndedCallsLateReleaseLeavesTheRingbackTheSessionAndTheSpeakerTap) {
+  FaultScript script;
+  EmulatedIosPhone phone(script);
+  PhoneCallRig rig(script);
+  ASSERT_EQ(rig.Start(), "");
+  ASSERT_TRUE(rig.WaitBothHear(kStart));
+  AudioSession::VoipHold ringback = AudioSession::VoipHold::Take("ringback");
+  ASSERT_TRUE(rig.Stop());
+  EXPECT_TRUE(phone.Settle());
+  EXPECT_TRUE(phone.Read().active) << "the ended call's release ended the ringback's session";
+  EXPECT_EQ(phone.Read().output, IosPortType::Receiver);
+  EXPECT_EQ(AudioSession::CurrentOutput(), AudioSession::AudioOutput::Earpiece);
+
+  AudioSession::SetSpeakerphoneOn(true);
+  EXPECT_TRUE(phone.Settle());
+  EXPECT_EQ(phone.Read().output, IosPortType::Speaker) << "a Speaker tap during the ringback did not take";
+  EXPECT_TRUE(AudioSession::IsSpeakerphoneOn());
+  EXPECT_EQ(AudioSession::CurrentOutput(), AudioSession::AudioOutput::Speaker) << "the choice, and the OS's output";
+
+  AudioSession::ForgetSpeakerChoice();
+  ringback.Release();
+  EXPECT_TRUE(phone.Settle());
+  EXPECT_FALSE(phone.Read().active);
+  EXPECT_EQ(AudioSession::CurrentOutput(), AudioSession::AudioOutput::Unknown) << "nobody holds the live session";
+}
+
 // R9 at M5: the hang-up's setActive:NO fails while the voice unit still runs; the retries give the session back.
 TEST(IosPhoneTest, AHangUpWithTheVoiceUnitStillRunningGivesTheSessionBack) {
   FaultScript script;

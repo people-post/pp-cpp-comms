@@ -69,14 +69,6 @@ ShareWord AudioResetWord(const AudioResetResult result) {
   return "failed";
 }
 
-/**
- * The OS audio session is process-wide. A retiring session deactivates it after its threads are gone; a session that
- * started meanwhile activated it again, and that stale deactivation must not undo it. So activation bumps the
- * generation and a retiring session deactivates only if it is still the one it saw when it retired.
- */
-std::mutex g_audio_session_mu;
-uint64_t g_audio_session_gen = 0;
-
 } // namespace
 
 /** reopening_ for a scope (io thread). */
@@ -112,33 +104,22 @@ bool AudioIo::CaptureClosesBeforeRouteChange() const {
   return forced >= 0 ? forced != 0 : AudioSession::SpeakerToggleNeedsDeviceReopen();
 }
 
-/** OS audio session ownership (g_audio_session_gen): never under the client's media lock. */
+/** The io thread: the call's hold on the OS session, taken at the first open and applied again at each reopen. Never
+ *  under the client's media lock. */
 void AudioIo::ActivateSession() {
-  std::lock_guard lock(g_audio_session_mu);
-  ++g_audio_session_gen;
-  AudioSession::ActivateForVoip();
-  // What the call wants and what the route is after it (the route push itself is ActivateForVoip's decision).
+  if (voip_hold_) {
+    AudioSession::ReapplyVoip();
+  } else {
+    voip_hold_ = AudioSession::VoipHold::Take(holder_);
+  }
+  // What the call wants and what the route is after it (the route push itself is the session's decision).
   if (const std::string route = AudioSession::RouteStateForLog(); !route.empty()) {
-    IoLog().info << "audio session active gen=" << g_audio_session_gen << " " << route;
+    IoLog().info << "audio session held by " << holder_ << " " << route;
   }
 }
 
-uint64_t AudioIo::SessionGeneration() {
-  std::lock_guard lock(g_audio_session_mu);
-  return g_audio_session_gen;
-}
-
-void AudioIo::ReleaseSessionIfUnchanged(const uint64_t seen_gen) {
-  std::lock_guard lock(g_audio_session_mu);
-  if (g_audio_session_gen == seen_gen) {
-    ReleaseSession();
-  }
-}
-
-/** Touches the OS audio session only. */
 void AudioIo::ReleaseSession() {
-  AudioSession::Deactivate();
-  AudioSession::ClearCaptureAudioHints();
+  voip_hold_.Release();
 }
 
 void AudioIo::Start(const Spec spec, std::string holder) {
@@ -364,12 +345,8 @@ Roe<void> AudioIo::EnsureLeases(const bool reopen, const bool retry_voice) {
   const bool voip = spec_.capture && !SkipOpen();
   if (voip) {
     // VoIP audio session only when the mic is ours (a playback-only viewer is not a call).
-    // Re-asserted on reopen too: Android route changes can drop MODE_IN_COMMUNICATION.
-    // A caller ringback that activated the session may still release it: let it finish first.
-    AudioSession::WaitUntilToneHoldsReleased();
-    if (!capture_running_.load(std::memory_order_acquire)) {
-      return Error("media session stopped");
-    }
+    // Re-asserted on reopen too: Android route changes can drop MODE_IN_COMMUNICATION. A caller ringback holds the
+    // session too, apart: its release never ends this call's (AudioSession::VoipHold).
     if (reopen) {
       // Activating may touch the OS route (communication mode): the mic goes first (Android).
       CloseMicBeforeRoute(mic.get());

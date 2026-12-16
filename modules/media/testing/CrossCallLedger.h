@@ -25,7 +25,8 @@ class EmulatedIosPhone;
 struct CrossCallLedger {
   // AudioSession, process-wide.
   bool interrupted = false;
-  bool tone_holds = false;
+  /** Someone holds the live session (AudioSession::VoipHolders). */
+  bool voip_held = false;
   bool mic_endpoint_open = false;
 
   // The iOS session (an emulated iPhone's), when there is one.

@@ -2,7 +2,7 @@
 
 <!-- Moved here with the comms modules, 2026-12-06; earlier history is in the repository it came from. -->
 
-**As of:** 2026-12-12
+**As of:** 2026-12-16
 
 Design reshaped for this repository (AR007–AR010, AR006 accepted as the core): the session a product owns, without
 CallKit, is the baseline; certainty comes from our own tests and phones, never from logs of people's phones; the test
@@ -41,6 +41,7 @@ run (Hongwei, 2026-12-12): the rules keep their evidence levels, and their varia
 | ar3 iOS session rewrite (G3) | The port reads the session's settings back (`IosAudioSessionPort::ReadSettings`); a rewrite by someone else in the process is undone at its notice or the reconcile tick; `ios_phone_test` has no skip left |
 | ar3 CallKit not relied on (G2) | An interruption ends CallKit's activation; the retry chain takes the session back itself once the take is over (the app in front, no other audio); reopens later in the call do not wait for CallKit |
 | ar1 audio I/O (AR011) | `media/AudioIo` owns the devices, `MediaEngine` the data flow; behaviour-neutral move; `audio_io_test` (16 cases: devices, voice pair and its fallback, no mic, starvation, reopen, route change, an iPhone call's take) |
+| After ar3: iPhone calls (2026-12-16) | Found on a device, reproduced on the emulated phone: voice processing's exact zeros reopened a working mic every 2 s, chopping the call (AR012, v0.34.2); the live session was one flag every user cleared, so a late release silenced a redial's ringback or left a call on the earpiece whatever Speaker said (G11; AR013, v0.35.0: holds). The ringback plays at -6 dBFS; `AudioSession::CurrentOutput` says where the call is heard, for the screen to show beside the choice |
 
 ## Related work
 

@@ -49,6 +49,7 @@ public:
   // is no call screen owning the session: those entry points keep the defaults.
   bool SupportsSpeakerToggle() override { return QueryHasEarpieceRoute(); }
   bool IsSpeakerphoneOn() override { return speakerphone_.load(); }
+  AudioSession::AudioOutput CurrentOutput() override;
   std::string RouteStateForLog() override;
   void SetSpeakerphoneOn(bool on) override;
   void ForgetSpeakerChoice() override;
@@ -82,6 +83,8 @@ private:
 
   /** The call's speaker choice: default earpiece; kept across Deactivate (a media rebuild), cleared when the call ends. */
   std::atomic<bool> speakerphone_{false};
+  /** Where the call is heard, as the reconciliation last read it (AudioSession::AudioOutput); Unknown between calls. */
+  std::atomic<int> last_output_{0};
   std::atomic<bool> session_active_{false};
   /**
    * The speaker route: every MediaHost::set_speakerphone call and `routed_` under one lock, from the engine's capture

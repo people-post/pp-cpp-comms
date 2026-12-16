@@ -341,6 +341,9 @@ TEST(AndroidPhoneTest, AHeadsetIsNotFought) {
   std::this_thread::sleep_for(2500ms); // past two reconcile ticks
   EXPECT_EQ(phone.Read().route_pushes, pushes) << "a route push over the headset";
   EXPECT_EQ(phone.Read().output, Output::Bluetooth);
+  // The call screen sees both: the Speaker choice, and the headset the OS plays it on (the reconciliation's read).
+  EXPECT_TRUE(AudioSession::IsSpeakerphoneOn());
+  EXPECT_EQ(AudioSession::CurrentOutput(), AudioSession::AudioOutput::Bluetooth);
 }
 
 // G10: a call that never got the focus (refused) is told of a phone call by the read-back of the mode alone, and

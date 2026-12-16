@@ -1,4 +1,5 @@
 #include "calls/audio/CallRingtone.h"
+#include "media/AudioSession.h"
 #include "media/MediaDeviceArbiter.h"
 
 #include <gtest/gtest.h>
@@ -90,8 +91,7 @@ TEST(CallRingtoneGenerationTest, StoppedGenerationDoesNotReviveAfterFastRedial) 
   EXPECT_EQ(counter.live.load(), 0);
 }
 
-// Media taking over (release = false) still ends the ringback's session hold, so the call engine's
-// wait for it returns at once.
+// Media taking over (release = false) with the call's hold already there: the ringback lets go of its own at once.
 TEST(CallRingtoneGenerationTest, HandingTheSessionToMediaEndsTheRingbackHold) {
   SpeakerCounter counter;
   counter.release_first_open = true;
@@ -99,9 +99,11 @@ TEST(CallRingtoneGenerationTest, HandingTheSessionToMediaEndsTheRingbackHold) {
   CallRingtone ringback(CallRingtone::Tone::OutgoingRingback, devices);
   ringback.Start();
   ASSERT_TRUE(WaitFor([] { return CallRingtone::RingbackSessionHeld(); }));
+  AudioSession::VoipHold call = AudioSession::VoipHold::Take("call:media");
   ringback.SetReleaseSessionOnStop(false);
-  EXPECT_TRUE(ringback.StopAndJoin(2000ms));
+  EXPECT_TRUE(ringback.StopAndJoin(1000ms));
   EXPECT_FALSE(CallRingtone::RingbackSessionHeld());
+  call.Release();
 }
 
 } // namespace

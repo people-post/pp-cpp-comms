@@ -3,6 +3,10 @@
 #include "media/AudioSession.h"
 
 #include <atomic>
+#include <mutex>
+#include <string>
+#include <utility>
+#include <vector>
 #include "media/types/Names.h"
 
 namespace pp::media {
@@ -16,6 +20,22 @@ AudioSessionPlatform& Platform() {
   return for_test != nullptr ? *for_test : NativeAudioSessionPlatform();
 }
 
+/**
+ * The live session's holds (AudioSession::VoipHold): the platform activates on each hold and deactivates when the last
+ * goes. Its lock serializes the session's activations and releases (Android's lock order: this, then focus_mu_, then
+ * route_mu_).
+ */
+struct VoipHolds {
+  std::mutex mu;
+  uint64_t next_id = 0;
+  std::vector<std::pair<uint64_t, std::string>> held;
+};
+
+VoipHolds& TheVoipHolds() {
+  static VoipHolds holds;
+  return holds;
+}
+
 } // namespace
 
 void SetAudioSessionPlatformForTest(AudioSessionPlatform* const platform) {
@@ -24,16 +44,66 @@ void SetAudioSessionPlatformForTest(AudioSessionPlatform* const platform) {
 
 namespace AudioSession {
 
-void ActivateForVoip() {
+VoipHold VoipHold::Take(std::string holder) {
+  VoipHolds& holds = TheVoipHolds();
+  std::lock_guard lock(holds.mu);
+  const uint64_t id = ++holds.next_id;
+  holds.held.emplace_back(id, std::move(holder));
+  // Every hold applies the session again: the first activates it; a later one finds it rewritten maybe (an SDL device
+  // opened meanwhile).
   Platform().ActivateForVoip();
+  return VoipHold(id);
 }
 
-void Deactivate() {
-  Platform().Deactivate();
+VoipHold::VoipHold(VoipHold&& other) noexcept : id_(std::exchange(other.id_, 0)) {}
+
+VoipHold& VoipHold::operator=(VoipHold&& other) noexcept {
+  if (this != &other) {
+    Release();
+    id_ = std::exchange(other.id_, 0);
+  }
+  return *this;
+}
+
+VoipHold::~VoipHold() {
+  Release();
+}
+
+void VoipHold::Release() {
+  const uint64_t id = std::exchange(id_, 0);
+  if (id == 0) {
+    return;
+  }
+  VoipHolds& holds = TheVoipHolds();
+  std::lock_guard lock(holds.mu);
+  std::erase_if(holds.held, [id](const auto& held) { return held.first == id; });
+  if (holds.held.empty()) {
+    Platform().Deactivate();
+    Platform().ClearCaptureAudioHints(); // a call's capture set them (AudioIo); the next one sets them again
+  }
+}
+
+std::vector<std::string> VoipHolders() {
+  VoipHolds& holds = TheVoipHolds();
+  std::lock_guard lock(holds.mu);
+  std::vector<std::string> out;
+  out.reserve(holds.held.size());
+  for (const auto& held : holds.held) {
+    out.push_back(held.second);
+  }
+  return out;
 }
 
 void CancelPendingDeactivate() {
   Platform().CancelPendingDeactivate();
+}
+
+void ReapplyVoip() {
+  VoipHolds& holds = TheVoipHolds();
+  std::lock_guard lock(holds.mu);
+  if (!holds.held.empty()) {
+    Platform().ActivateForVoip();
+  }
 }
 
 void SetSystemManaged(const bool managed) {
@@ -78,6 +148,10 @@ bool SupportsSpeakerToggle() {
 
 bool IsSpeakerphoneOn() {
   return Platform().IsSpeakerphoneOn();
+}
+
+AudioOutput CurrentOutput() {
+  return Platform().CurrentOutput();
 }
 
 std::string RouteStateForLog() {
