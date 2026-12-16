@@ -947,6 +947,12 @@ constexpr int64_t kListBoundMs = 400;
 constexpr int64_t kListBoundMs = 800;
 #endif
 constexpr int64_t kListScaleBound = 20;
+/**
+ * The small listing's time, at least this, is what the scale bound multiplies: a 2 ms listing moved by a stall of a
+ * few hundred microseconds failed a run at 21x (macOS CI). A listing that grows quadratically (100x for 10x the items)
+ * is still over the bound for a small time over 1 ms (about 2 ms on CI), and kListBoundMs holds below that.
+ */
+constexpr int64_t kListScaleFloorUs = 5000;
 
 TEST_F(AttachmentLocalDeleteTest, ListingThreeThousandItemsInFiftyChatsIsQuick) {
   const auto add_chats = [&](const int first, const int last) {
@@ -990,7 +996,7 @@ TEST_F(AttachmentLocalDeleteTest, ListingThreeThousandItemsInFiftyChatsIsQuick) 
   std::cout << "[ list ] 300 items / 5 chats in " << small_us / 1000 << " ms, 3000 items / 50 chats in "
             << large_us / 1000 << " ms\n";
   EXPECT_LT(large_us, kListBoundMs * 1000) << "listing 3000 items took " << large_us / 1000 << " ms";
-  EXPECT_LT(large_us, kListScaleBound * std::max<int64_t>(small_us, 1000))
+  EXPECT_LT(large_us, kListScaleBound * std::max<int64_t>(small_us, kListScaleFloorUs))
       << "listing grew more than linearly: " << small_us / 1000 << " ms -> " << large_us / 1000 << " ms";
 }
 
