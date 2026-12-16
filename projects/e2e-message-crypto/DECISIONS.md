@@ -1,6 +1,10 @@
 # Decisions log
 
+<!-- Moved here from the app's repo, 2026-12-15; earlier history is there. -->
+
 Record significant choices here so future sessions (human or agent) do not re-litigate them. Format: **ID**, **date**, **decision**, **rationale**, **alternatives considered**.
+
+Cross-project refs are the app's projects (not in this repo): chat-storage D0xx, multi-device-account M0xx, at-rest A0xx, libp2p-pq-transport P004, p2p-mesh N029, privacy; and its contracts by name (WIRE_SCHEMAS, ACCOUNT_CARD, AT_REST_ENCRYPTION, SERVICE_ENDPOINTS). Normative wire: [MESSAGE_ENCRYPTION](../../docs/contracts/MESSAGE_ENCRYPTION.md).
 
 ---
 
@@ -17,7 +21,7 @@ Record significant choices here so future sessions (human or agent) do not re-li
 ## E002 — libsodium for application symmetric crypto; keep BoringSSL for TLS/libp2p
 
 **Date:** 2026-06-29  
-**Decision:** Vendor **libsodium** for `foundation/crypto/` (AEAD, HKDF, BLAKE2b fingerprints, CSPRNG). **Do not** replace BoringSSL/OpenSSL — curl HTTPS, libp2p TLS/SECIO/RSA/ECDSA, and existing `Ed25519Signer` remain on the OpenSSL stack until separately migrated.  
+**Decision:** Vendor **libsodium** for the crypto module (AEAD, HKDF, BLAKE2b fingerprints, CSPRNG; today pp-cpp-crypto's, used by pp-cpp-core's `core/crypto/` and `delivery`). **Do not** replace BoringSSL/OpenSSL — curl HTTPS, libp2p TLS/SECIO/RSA/ECDSA, and existing `Ed25519Signer` remain on the OpenSSL stack until separately migrated.  
 **Rationale:** libsodium is not a TLS/PKI replacement; complementary roles reduce footguns for symmetric crypto while avoiding libp2p fork rewrites.  
 **Alternatives:** BoringSSL EVP for all crypto; libsodium-only monolith.
 
@@ -26,7 +30,7 @@ Record significant choices here so future sessions (human or agent) do not re-li
 ## E003 — Groundwork module before messaging schema changes
 
 **Date:** 2026-06-29  
-**Decision:** Phase **c1** delivers `src/foundation/crypto/` + unit tests + frozen test vectors **without** changing `ThreadTypes`, `RelayEnvelope`, or `MeshDeliveryOrchestrator`. Messaging wiring waits for **c2** and [chat-storage-and-memory](../chat-storage-and-memory/) channel split (v2b) and envelope extensions (v6).  
+**Decision:** Phase **c1** delivers the crypto module + unit tests + frozen test vectors **without** changing `ThreadTypes`, `RelayEnvelope`, or `MeshDeliveryOrchestrator`. Messaging wiring waits for **c2** and the app's chat-storage channel split (v2b) and envelope extensions (v6).  
 **Rationale:** Crypto API and wire format can be reviewed independently; avoids half-integrated relay changes.  
 **Alternatives:** Big-bang PR touching envelope + P2P + crypto together.
 
@@ -37,7 +41,7 @@ Record significant choices here so future sessions (human or agent) do not re-li
 **Date:** 2026-06-29  
 **Updated:** 2026-07-02 — LenUtf8 string fields (D088).  
 **Decision:** AEAD associated data (`aad_version = 1` only): `channel`, `peer_contact_id`, `message_id`, `sender_contact_id`, `sender_seq` (u64 BE), `session_epoch` (u32 BE), `timestamp` (i64 BE) — layout in DESIGN.md. Identity/id strings are **LenUtf8** (u64 BE + UTF-8). AAD string fields carry **communicating identity values** (D079) — not local `Contact.id`, not `local:self`. Sender sets `peer_contact_id` to recipient's identity value from `ChatTargetKey`. **No `thread_id` in AAD.** No dual AAD version support (D016).  
-**Rationale:** Aligns with [chat-storage D079](../chat-storage-and-memory/DECISIONS.md#d079--local-contact-vs-communicating-identity-identity-keyed-chattargetkey); local thread and address-book ids are device-private.  
+**Rationale:** Aligns with the app's chat-storage D079; local thread and address-book ids are device-private.  
 **Alternatives:** Bind `thread_id` in AAD (superseded); encrypt only `text` with nonce.
 
 ---
@@ -55,7 +59,7 @@ Record significant choices here so future sessions (human or agent) do not re-li
 
 **Date:** 2026-06-29  
 **Updated:** 2026-07-02 — three tiers (D089/E021); both direct E2E channels encrypt.  
-**Decision:** PSK sessions are keyed by **`ChatTargetKey` = `(peer_identity_kind, peer_identity_value, channel)`** with direct `channel` ∈ **`{ e2e, e2e_public }` only** (D090). Both use message-body encryption; HKDF `info` includes the wire `channel` string (E015). `session_epoch` scopes keys and seq per [chat-storage D014](../chat-storage-and-memory/DECISIONS.md).  
+**Decision:** PSK sessions are keyed by **`ChatTargetKey` = `(peer_identity_kind, peer_identity_value, channel)`** with direct `channel` ∈ **`{ e2e, e2e_public }` only** (D090). Both use message-body encryption; HKDF `info` includes the wire `channel` string (E015). `session_epoch` scopes keys and seq per the app's chat-storage D014. In the code the key is `PeerSessionKey` (`delivery/types/PeerSessionKey.h`), with `peer_device` added for `e2e_public` device pairs.  
 **Rationale:** Same identity boundary as thread model D004/D079; separate PSK per tier even for the same peer.  
 **Alternatives:** Per-`local_thread_id` keys only; one PSK for all contacts; plaintext public direct (rejected — E021).
 
@@ -85,7 +89,7 @@ Record significant choices here so future sessions (human or agent) do not re-li
 
 **Date:** 2026-06-29  
 **Updated:** 2026-07-02 — binary layout (D087); supersedes JSON plaintext.  
-**Decision:** Bytes encrypted inside the E2E blob are **binary `ChatPayload` v1** — see [chat-storage D087](../chat-storage-and-memory/DECISIONS.md#d087--binary-chatpayload-v1-e014-body_hash--e010-plaintext) / [WIRE_SCHEMAS](../../docs/contracts/WIRE_SCHEMAS.md#chatpayload-v1--binary-d087d088). Not raw `text` only. Max decrypted size **`kMaxE2ePlaintextBytes` (128 KiB)** per [chat-storage D029](../chat-storage-and-memory/DECISIONS.md); reject before `ChatPayloadCodec::Decode` after decrypt.  
+**Decision:** Bytes encrypted inside the E2E blob are **binary `ChatPayload` v1** — see the app's chat-storage D087 and WIRE_SCHEMAS § ChatPayload. Not raw `text` only. Max decrypted size **`kMaxE2ePlaintextBytes` (128 KiB)** per the app's chat-storage D029; reject before `ChatPayloadCodec::Decode` after decrypt.  
 **Rationale:** Contact cards, annotations, and crypto txs work identically on E2E and public; one codec path; no JSON canonicalization drift between sign and encrypt.  
 **Alternatives:** UTF-8 `text` only; JSON `ChatPayload` (rejected — D087).
 
@@ -95,8 +99,8 @@ Record significant choices here so future sessions (human or agent) do not re-li
 
 **Date:** 2026-06-29  
 **Updated:** 2026-07-02 — superseded `sessions.json`; columns on `chat_targets` (D084).  
-**Updated:** 2026-07-11 — at-rest encryption shipped ([at-rest A005](../_archive/at-rest-crypto/DECISIONS.md#a005--supersedes-e008-deferred-at-rest-for-psk)); PSK + retired ledger blobs encrypted under profile DEK; fingerprints remain plaintext.  
-**Decision:** PSK material lives in **`profile.db` → `chat_targets`** for **`e2e`** and **`e2e_public`** channels (D090). On disk, `master_psk_b64` and retired `master_psk_b64` entries are **AEAD ciphertext** (base64) under the profile DEK from `vault.bin` — see [AT_REST_ENCRYPTION.md](../../docs/contracts/AT_REST_ENCRYPTION.md).  
+**Updated:** 2026-07-11 — at-rest encryption shipped (the app's at-rest A005); PSK + retired ledger blobs encrypted under profile DEK; fingerprints remain plaintext.  
+**Decision:** PSK material lives in **`profile.db` → `chat_targets`** for **`e2e`** and **`e2e_public`** channels (D090). On disk, `master_psk_b64` and retired `master_psk_b64` entries are **AEAD ciphertext** (base64) under the profile DEK from `vault.bin` — see the app's AT_REST_ENCRYPTION.  
 **Rationale:** Crypto session is per chat target, not per thread shell; colocating PSK with seq/epoch avoids cross-file races on epoch bump and survives delete/recreate of `local_thread_id`.  
 **Alternatives:** `sessions.json` sidecar (rejected — dual-store sync); PSK in `thread.db` (rejected — shell is ephemeral); block c1 on keychain integration.
 
@@ -123,7 +127,7 @@ Record significant choices here so future sessions (human or agent) do not re-li
 
 **Date:** 2026-07-02  
 **Updated:** 2026-07-02 — reopened for UX-first group tier with pairwise keys (E022, D089).  
-**Decision:** **Group E2E** is in product (after c1–c3). It uses: **pairwise sender-keys** (encrypt per member using pair-wise secrets), **not** a single shared group PSK and **not** MLS in the first slice. Ingest policy matches **`e2e_public`** (relaxed default — D046). Wire shape: **N ciphertexts per message** ([chat-storage D095](../chat-storage-and-memory/DECISIONS.md#d095--group-pairwise-wire-shape-o008)).  
+**Decision:** **Group E2E** is in product (after c1–c3). It uses: **pairwise sender-keys** (encrypt per member using pair-wise secrets), **not** a single shared group PSK and **not** MLS in the first slice. Ingest policy matches **`e2e_public`** (relaxed default — D046). Wire shape: **N ciphertexts per message** (the app's chat-storage D095).  
 **Rationale:** Single group PSK is weak on membership change; MLS is heavy UX; pairwise model reuses 1:1 crypto machinery and matches user preference for pair keys.  
 **Alternatives:** Shared group PSK (rejected); MLS (deferred); group out of scope entirely (superseded — E022).
 
@@ -150,7 +154,9 @@ Record significant choices here so future sessions (human or agent) do not re-li
 - **Body hash:** `BLAKE2b-256(0x02 ‖ decoded E2E blob bytes)` only — no `0x01` plaintext path.
 - **Not signed:** `thread_id`, `sender_relay_id`, `signature`, unknown top-level keys (D073).
 - **Signature wire encoding:** standard **base64** (RFC 4648, padded) only in v1 — matches `Ed25519Signer`.
-- **Implementation:** shared **`EnvelopeSigner`** in `src/base/messaging/`; c1 test vectors and c2 wiring must use it.
+- **Implementation:** shared **`EnvelopeSigner`** (`modules/delivery/EnvelopeSigner.*`); c1 test vectors and c2 wiring must use it.
+
+**Amended on the wire:** the shipped envelope is **v4** — domain `pp-browser:relay-envelope` with no `-vN` (the version byte follows it), a hash per device copy (`BLAKE2b-256(0x02 ‖ LenBytes(payload))`), signed with the sending device's ML-DSA-65 key (E025/E026). Layout: [MESSAGE_ENCRYPTION § Canonical relay-envelope signing bytes](../../docs/contracts/MESSAGE_ENCRYPTION.md#canonical-relay-envelope-signing-bytes-e014). The v1 layout above is no longer built.
 
 **Rationale:** JSON `dump()` signing is non-canonical and today's code incorrectly includes `thread_id`. Binary layout matches `CanonicalAad` style; BLAKE2b aligns with PSK fingerprints (E002); body hash binds public binary body (D087/D078) and E2E ciphertext bytes separately.  
 **Alternatives:** Sign canonical JSON of outer envelope (rejected — key order/whitespace footguns); SHA-256 body hash (acceptable but splits hash primitive from libsodium story); hash base64 string for E2E (rejected — binds encoding not ciphertext); JSON `ChatPayload` body hash (rejected — D087).
@@ -198,7 +204,8 @@ with `ikm = master_psk` and `salt = "pp-browser-msg-v1"` unchanged. **`channel`*
 ## E017 — Relay-user identity value format
 
 **Date:** 2026-07-02  
-**Cross-project:** [chat-storage D082](../chat-storage-and-memory/DECISIONS.md#d082--relay-user-communicating-identity-string-format).  
+**Cross-project:** the app's chat-storage D082.  
+**Amended on the wire:** `sender_contact_id` is the **Account ID** (`account:…`); there are no `relay:` ids (the app's multi-relay MR001; MESSAGE_ENCRYPTION § Identity in AAD and wire). `relay:alice123` stays a test string in the vectors.  
 **Decision:** When **`peer_identity_kind = relay_user`**, the identity **value** string is **`relay:<opaque_id>`** — relay-assigned, URL-safe, not derived from the signing public key. Same string in envelope **`sender_contact_id`**, AAD, signing bytes, directory hits, and **`identity.json`** after registration. **v1:** **`sender_relay_id`** matches **`sender_contact_id`**.
 
 **Frozen test fixture:** `relay:alice123` (E014 vectors in DESIGN.md).
@@ -213,13 +220,13 @@ with `ikm = master_psk` and `salt = "pp-browser-msg-v1"` unchanged. **`channel`*
 ## E018 — Retired PSK ledger for historical decrypt after `rotate_psk`
 
 **Date:** 2026-07-02  
-**Cross-project:** [chat-storage D083](../chat-storage-and-memory/DECISIONS.md#d083--retired-psk-ledger-on-rotate_psk-e018), [D084](../chat-storage-and-memory/DECISIONS.md#d084--psk-columns-on-chat_targets-in-profiledb-e008).  
+**Cross-project:** the app's chat-storage D083, D084.  
 **Decision:** When **`rotate_psk`** replaces `master_psk` and bumps `session_epoch`, append the **previous** `(epoch, master_psk_b64)` to **`chat_targets.retired_psks_json`** **before** writing the new active PSK (same `profile.db` txn — E008/D084). Decrypt resolves `master_psk` by `envelope.session_epoch`: active PSK when `epoch == session_epoch`, else lookup retired array for a matching `epoch`, then HKDF (E015).
 
 | Bump kind | `retired_psks_json` |
 |-----------|---------------------|
 | **`rotate_psk`** (new `master_psk` + `session_epoch++`) | Append `{ "epoch": <old>, "master_psk_b64": "…", "retired_at": <unix_ms> }` |
-| **Epoch-only** ([chat-storage D014](../chat-storage-and-memory/DECISIONS.md#d014--peer-reset-requires-session_epoch-bump) — same `master_psk`, `session_epoch++`) | **No** entry — re-derive any past epoch from current `master_psk` |
+| **Epoch-only** (the app's chat-storage D014 — same `master_psk`, `session_epoch++`) | **No** entry — re-derive any past epoch from current `master_psk` |
 
 **Pruning (v1):** Drop a retired entry for epoch `E` when **all** hold: (1) no local `messages` rows with `session_epoch = E` for that chat target, (2) user ran **Clear messages** for that epoch surface or explicitly abandons old-epoch sync, (3) no active old-epoch gap/sync work. Pruning is optional hygiene — correctness does not require immediate purge. **Hard cap:** ledger MUST NOT exceed **`kMaxRetiredPskEpochs` (8)** — prune **lowest** epoch entries first (D086/E020).
 
@@ -235,7 +242,7 @@ with `ikm = master_psk` and `salt = "pp-browser-msg-v1"` unchanged. **`channel`*
 ## E019 — Decrypt and HKDF use `envelope.session_epoch`
 
 **Date:** 2026-07-02  
-**Cross-project:** [chat-storage D085](../chat-storage-and-memory/DECISIONS.md#d085--passive-epoch-advance-peer-bumps-first).  
+**Cross-project:** the app's chat-storage D085.  
 **Decision:** On **inbound** E2E decrypt, **`SessionKeyDeriver`** and **`MessageCipher::Decrypt`** MUST use **`envelope.session_epoch`** for:
 
 1. **`IPskSessionStore::ResolveMasterPskForEpoch(envelope.session_epoch)`** — active `master_psk_b64` when `envelope.session_epoch == chat_targets.session_epoch`, else `retired_psks_json` lookup (E018); **never** pass `chat_targets.session_epoch` when it lags the envelope on passive adopt.
@@ -251,7 +258,7 @@ with `ikm = master_psk` and `salt = "pp-browser-msg-v1"` unchanged. **`channel`*
 ## E020 — Rich OOB PSK bundle v1
 
 **Date:** 2026-07-02  
-**Cross-project:** [chat-storage D086](../chat-storage-and-memory/DECISIONS.md#d086--rich-oob-psk-bundle-with-bounded-retired-epochs-o006), [D029 `kMaxRetiredPskEpochs`](../chat-storage-and-memory/DECISIONS.md#d029--chat-resource-bounds-size--volume).  
+**Cross-project:** the app's chat-storage D086, D029 (`kMaxRetiredPskEpochs`).  
 **Decision:** **`rotate_psk`** OOB export/import uses JSON format **`pp-browser-psk-bundle-v1`**:
 
 ```json
@@ -289,7 +296,7 @@ with `ikm = master_psk` and `salt = "pp-browser-msg-v1"` unchanged. **`channel`*
 ## E021 — Three chat tiers; both direct tiers E2E (D089)
 
 **Date:** 2026-07-02  
-**Cross-project:** [chat-storage D089](../chat-storage-and-memory/DECISIONS.md#d089--three-chat-tiers-both-direct-tiers-e2e-e021).  
+**Cross-project:** the app's chat-storage D089.  
 **Decision:** Product P2P chat has **three E2E tiers**:
 
 | Tier | Wire `channel` (direct) | Key establishment | Priority |
@@ -312,8 +319,8 @@ with `ikm = master_psk` and `salt = "pp-browser-msg-v1"` unchanged. **`channel`*
 ## E022 — Group E2E: pairwise sender-keys
 
 **Date:** 2026-07-02  
-**Cross-project:** [chat-storage D076/D089](../chat-storage-and-memory/DECISIONS.md#d076--group-chat-placeholders-in-catalog--sync-scope).  
-**Decision:** Group message bodies are E2E encrypted using **pairwise sender-keys** — the sender encrypts for each member using pair-wise secrets (reuse 1:1 crypto machinery where possible), **not** a single shared group PSK. MLS is deferred. Membership changes rotate affected pair keys. Ingest policy: relaxed default (D046). Wire shape: **N ciphertexts per message** — [chat-storage D095](../chat-storage-and-memory/DECISIONS.md#d095--group-pairwise-wire-shape-o008) (O008 resolved).
+**Cross-project:** the app's chat-storage D076/D089; the engine is [group-chat](../group-chat/).  
+**Decision:** Group message bodies are E2E encrypted using **pairwise sender-keys** — the sender encrypts for each member using pair-wise secrets (reuse 1:1 crypto machinery where possible), **not** a single shared group PSK. MLS is deferred. Membership changes rotate affected pair keys. Ingest policy: relaxed default (D046). Wire shape: **N ciphertexts per message** — the app's chat-storage D095 (O008 resolved).
 
 **Rationale:** User preference for pair keys over group-wide secret; avoids weak membership model of shared PSK; reuses `ChatTargetKey`-style pair scoping.  
 **Alternatives:** Single group PSK (rejected); MLS (deferred); plaintext group relay (rejected — E021).
@@ -323,7 +330,7 @@ with `ikm = master_psk` and `salt = "pp-browser-msg-v1"` unchanged. **`channel`*
 ## E023 — No `public_relay` wire value (D090)
 
 **Date:** 2026-07-02  
-**Cross-project:** [chat-storage D090](../chat-storage-and-memory/DECISIONS.md#d090--no-public_relay--plaintext-direct-wire).  
+**Cross-project:** the app's chat-storage D090.  
 **Decision:** **`public_relay`**, **`body.content_b64`**, and **`body_kind=0x01`** body hashing are **removed** from the protocol. Direct envelopes: **`e2e`** \| **`e2e_public`**, **`body.e2e.payload_b64`**, **`body_kind=0x02`** only. AAD/sign channel enum: **`0`** = `e2e`, **`1`** = `e2e_public`. Regenerate frozen Ed25519/AEAD test vectors after enum change.  
 **Rationale:** Greenfield cutover (D016); no transitional plaintext path.  
 **Alternatives:** Bootstrap shim (rejected).
@@ -336,7 +343,7 @@ with `ikm = master_psk` and `salt = "pp-browser-msg-v1"` unchanged. **`channel`*
 **Updated:** 2026-08-13 — encapsulate-to is the **account** ML-KEM-768 (**M015**); private `e2e` stays device-local.  
 **Updated:** 2026-08-15 — public `rotate_psk` policy: account-scope chats do not auto-rotate; device-lock is [E027](#e027--public-11-device-lock-rekey-auto-rotate_psk-only-when-both-sides-are-device-bound).  
 **Updated:** 2026-10-23 — both anchors resolve from account cards, relay optional ([E028](#e028--account-cards-keys-that-prove-themselves-relay-optional)).  
-**Cross-project:** [chat-storage D080](../chat-storage-and-memory/DECISIONS.md#d080--inbound-routing-private-find-only-public-auto-create), [D081](../chat-storage-and-memory/DECISIONS.md#d081--peer-signing-key-lookup-before-envelope-verify-e016), [D091](../chat-storage-and-memory/DECISIONS.md#d091--blockchain-contact-id-caip-10-e024), [multi-device M015](../multi-device-account/DECISIONS.md#m015--account-kem-for-publicgroup-auto-key-private-e2e-stays-device-local).  
+**Cross-project:** the app's chat-storage D080, D081, D091; multi-device M015.  
 **Decision:** Resolve **O007**. **`e2e_public`** auto-key uses **two independent trust anchors**. Neither anchor may be the relay **learning or choosing `master_psk`**.
 
 ### Anchor 1 — Signing (who sent the envelope)
@@ -345,8 +352,8 @@ with `ikm = master_psk` and `salt = "pp-browser-msg-v1"` unchanged. **`channel`*
 |------|--------|
 | **API** | **`IPeerSigningKeyResolver::Resolve(kind, identity_value)`** → `{ signing_public_key_b64, fingerprint, source, source_ref?, trusted_at? }` |
 | **Cache** | **`PeerSigningKeyStore`** — same key as E016; persist resolver results with **provenance** (`source`: `relay_directory`, `manual_paste`, `on_chain`, …; `source_ref`: tx hash / registry id when applicable) |
-| **v1 backends** | **`RelayDirectoryResolver`** — directory search hit + lazy **`GET /v1/users/{relay_user_id}`** (E016/D081); **`ManualPasteResolver`** — user paste at add-contact |
-| **`[later]` backend** | **`OnChainAttestationResolver`** — verify on-chain attestation (CAIP-10 → Peer ID / communicating identity — D091/D096) binding `(peer_identity_kind, peer_identity_value)` → `signing_public_key_b64` |
+| **v1 backends** | **`RelayDirectoryResolver`** — directory search hit + lazy **`GET /v1/users/{relay_user_id}`** (E016/D081); **`ManualPasteResolver`** — user paste at add-contact. Not built under these names: pp-cpp-core's `AccountKeyResolver` (`core/people/`) takes keys from kept cards, else the directory (E028) |
+| **`[later]` backend** | **`OnChainAttestationResolver`** (not built) — verify on-chain attestation (CAIP-10 → Peer ID / communicating identity — D091/D096) binding `(peer_identity_kind, peer_identity_value)` → `signing_public_key_b64` |
 | **v1 ingest policy** | **Relay directory** — fail closed if key missing or verify fails (D081) |
 | **`[later]` ingest policy** | **Chain-preferred** — when a valid on-chain attestation exists for the communicating identity, it **confirms or overrides** the relay key; relay-only binding accepted when no chain attestation is present |
 | **Rejected** | Relay as sole long-term trust with no upgrade path; TOFU pin on first message without directory; key embedded in `sender_contact_id` (E016) |
@@ -380,7 +387,7 @@ Optional **`psk_verified_at`** on `e2e_public` remains deferred (D089) — no ma
 
 ### Blockchain hookup (lookup + attestation — not wire identity v1)
 
-- **`ContactIdKind::Blockchain`** values use **CAIP-10** ([D091](../chat-storage-and-memory/DECISIONS.md#d091--blockchain-contact-id-caip-10-e024)) — e.g. `eip155:1:0x…`
+- **`ContactIdKind::Blockchain`** values use **CAIP-10** (the app's chat-storage D091) — e.g. `eip155:1:0x…`
 - **Role (D096):** CAIP-10 is a first-class **lookup** handle — resolve to **libp2p Peer ID** (+ signing pubkey). It is not the product network id and not v1 wire identity.
 - On-chain attestation (future) links **CAIP-10 account** ↔ **Peer ID** ↔ **Ed25519 signing key** (optional relay id) — strengthens Anchor 1 only
 - **`ChatTargetKey` / wire `sender_contact_id`** remain **`relay_user`** until a deliberate protocol bump to `peer_id`; blockchain does **not** replace hybrid KEM for PSK
@@ -403,12 +410,13 @@ Optional **`psk_verified_at`** on `e2e_public` remains deferred (D089) — no ma
 **Date:** 2026-08-11  
 **Updated:** 2026-08-13 — public auto-key encapsulate-to is account KEM (**M015**).  
 **Amends:** E016/E024 verify target (account key once Account ID is on wire); E011 private PSK distribution remains OOB — **not** fan-out on link-device.  
-**Canonical:** [multi-device-account](../multi-device-account/) M003, M005, M008, **M015** ([DESIGN](../multi-device-account/DESIGN.md)).  
-**Cross-project:** [chat-storage D099](../chat-storage-and-memory/DECISIONS.md#d099--account-id-amends-d096-multi-device), [at-rest A010](../_archive/at-rest-crypto/DECISIONS.md#a010--shared-dek-per-device-vault-wrap-multi-device).
+**Canonical:** the app's multi-device-account project, M003, M005, M008, **M015**.  
+**Cross-project:** the app's chat-storage D099, at-rest A010.  
+**Amended on the wire:** envelopes are signed by the **sending device's** ML-DSA-65 key (its PeerId's), checked against the sender's account card, not by the account key (the app's multi-device M021; MESSAGE_ENCRYPTION § Canonical relay-envelope signing bytes). Item 1 below is the design as decided.
 
 **Decision:**
 
-1. **Account ML-DSA-65 signs** all relay envelopes (`mldsa-native`). Device ML-DSA-65 is for Peer ID / libp2p Noise identity only ([libp2p-pq-transport P004](../_archive/libp2p-pq-transport/DECISIONS.md#p004--hard-cut--wipe-amend-m003m008e025)).
+1. **Account ML-DSA-65 signs** all relay envelopes (`mldsa-native`). Device ML-DSA-65 is for Peer ID / libp2p Noise identity only (the app's libp2p-pq-transport P004).
 2. Friends verify using the **ML-DSA-65** account public key bound to Account ID (hash-binding M002; directory/cache — resolver seam as E016, key kind shifts with D099/m2).
 3. **Private (`e2e`) PSKs are not auto-synced** to linked devices. New device needs OOB/import or explicit opt-in; default link-device does **not** copy private `chat_targets` PSK material.
 4. **Public (`e2e_public`) / group** conversation PSKs **may** sync with account/DEK when those tiers + link-device ship. Directory auto-key encapsulate-to is the **account KEM** (copied on link — **M015** / E024).
@@ -423,11 +431,11 @@ Optional **`psk_verified_at`** on `e2e_public` remains deferred (D089) — no ma
 
 **Date:** 2026-08-11  
 **Amends:** E013/E024 hybrid KEM — **ML-KEM-768 only** (no X25519 half); library = vendored **mlkem-native** (not BoringSSL experimental Kyber).  
-**Cross-project:** [multi-device-account M008](../multi-device-account/DECISIONS.md#m008--pq-libraries-and-kem-mlkem-native--mldsa-native-ml-kem-768-only), [SERVICE_ENDPOINTS](../../docs/contracts/SERVICE_ENDPOINTS.md) register KEM size **1184**.
+**Cross-project:** the app's multi-device-account M008; the app's SERVICE_ENDPOINTS, register KEM size **1184**.
 
 **Decision:**
 
-1. `HybridKem` implements **FIPS 203 ML-KEM-768** (`mlkem_keypair` / `enc` / `dec`).
+1. `HybridKem` (pp-cpp-core `core/crypto/HybridKem.*`) implements **FIPS 203 ML-KEM-768** (`mlkem_keypair` / `enc` / `dec`).
 2. Sizes: pk **1184**, sk **2400**, ct **1088**, ss **32**.
 3. Pre-release: regenerate stored profile KEM blobs if size ≠ ML-KEM-768.
 4. Brief accepts 1184-byte `kem_public_key_b64` on register/directory.
@@ -442,7 +450,7 @@ Optional **`psk_verified_at`** on `e2e_public` remains deferred (D089) — no ma
 **Date:** 2026-08-15  
 **Status:** Accepted.  
 **Amends:** [E024](#e024--auto-key-trust-anchor-for-e2e_public-o007) (public rotation policy); [E011](#e011--psk-establishment-ux-private-manual-public-automated-e021) (public rotate is in-band, not OOB); [E018](#e018--retired-psk-ledger-for-historical-decrypt-after-rotate_psk) (public lock uses the same retired ledger).  
-**Cross-project:** [M020](../multi-device-account/DECISIONS.md#m020--device-scoped-public-psks-stay-off-the-link-bundle), [D101](../chat-storage-and-memory/DECISIONS.md#d101--public-key_scope-psk_rotate-ingest-and-rotation-policy), [D085](../chat-storage-and-memory/DECISIONS.md#d085--passive-epoch-advance-peer-bumps-first), [D089](../chat-storage-and-memory/DECISIONS.md#d089--three-chat-tiers-both-direct-tiers-e2e-e021).
+**Cross-project:** the app's multi-device M020; the app's chat-storage D101, D085, D089. Code: `conversation/PublicPskLockCoordinator.*`, `delivery/PskRotateCodec.*`.
 
 **Decision:**
 
@@ -466,9 +474,9 @@ Optional **`psk_verified_at`** on `e2e_public` remains deferred (D089) — no ma
 ## E028 — Account cards: keys that prove themselves, relay optional
 
 **Date:** 2026-10-23  
-**Status:** Accepted (design). Contract: [ACCOUNT_CARD.md](../../docs/contracts/ACCOUNT_CARD.md).  
+**Status:** Accepted (design). Contract: the app's ACCOUNT_CARD.  
 **Amends:** [E016](#e016--peer-signing-keys-relay-directory-source-local-cache-oob-fingerprint-at-add), [E024](#e024--auto-key-trust-anchor-for-e2e_public-o007) (key sources).  
-**Cross-project:** [N029](../p2p-mesh/NAME_DIRECTORY_NORTH_STAR.md) (names), [M015](../multi-device-account/DECISIONS.md) (account KEM), [M019](../multi-device-account/DECISIONS.md) (rotation), [privacy](../privacy/DECISIONS.md).
+**Cross-project:** the app's p2p-mesh N029 (names); multi-device M015 (account KEM), M019 (rotation); the app's privacy project.
 
 **Context:** E2E must not depend on the relay, yet every peer key came from the relay directory: the KEM key was trusted as served (fixed 2026-10-23 by the KEM binding), signing and KEM keys were re-fetched after every restart, and a profile without a directory could not run. Discovery was looked at too and kept where it is: the chain is the phone book (N029), clients do not walk the DHT because lookups tell strangers whom they look for (pp-cpp-mesh DHT D2), and only nodes hold DHT records, never for others (D3).
 
@@ -476,7 +484,7 @@ Optional **`psk_verified_at`** on `e2e_public` remains deferred (D089) — no ma
 
 1. **Two jobs.** *Finding someone new* (name → Account ID) stays with the phone book: the relay directory now, the chain later. Without one, people are added from what they hand over: a QR / invite **locator** or a friend's **contact card**. *Encrypting to and reaching someone known* (Account ID → keys, devices) needs no relay.
 2. **Account card.** The account's signing key, its KEM key with the KEM binding, its own nickname, the device PeerIds the issuing device knows, `issued_at` — signed by the account key. Each linked device issues its own; receivers take keys and nickname from the newest and the union of devices. Valid for an Account ID iff the signing key hashes to it and both signatures verify; any carrier is acceptable. The card is the account's only standing statement that a device speaks for it. No addresses.
-3. **Carriers:** the relay directory (key fields, as today); `body.e2e.sender_keys` with every `key_init`, so a first message is verifiable and answerable with no lookup; contact cards (`content_type=contact_card` sub_version 2); the locator (`pp-browser-contact-v1:`, fits a QR code; the card itself, ~14 KB, does not); `/pp/account-card/1.0.0` over Amp from the account's own devices, to authenticated requesters only (answering reveals the device's account); group invites carry members' key cards.
+3. **Carriers:** the relay directory (key fields, as today); `body.e2e.sender_keys` (shipped as `body.e2e.sender_card`, the whole account card: MESSAGE_ENCRYPTION § Relay envelope) with every `key_init`, so a first message is verifiable and answerable with no lookup; contact cards (`content_type=contact_card` sub_version 2); the locator (`pp-browser-contact-v1:`, fits a QR code; the card itself, ~14 KB, does not); `/pp/account-card/1.0.0` over Amp from the account's own devices, to authenticated requesters only (answering reveals the device's account); group invites carry members' key cards.
 4. **Resolution order** for signing and KEM keys: persisted card store → the account's devices over Amp → relay directory if configured → chain `[later]`. The key stores keep refusing anything that does not prove itself. Fail closed when nothing answers.
 5. **Freshness:** newest `issued_at` for keys and nickname, union for devices (no shared counter across linked devices). Revocation and KEM rotation stay with M019.
 6. **Still relay-only:** the offline inbox and group delivery. A profile with no relay messages contacts whose devices it can reach; mesh seeds remain the bootstrap.

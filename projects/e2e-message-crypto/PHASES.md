@@ -1,5 +1,7 @@
 # Phased roadmap
 
+<!-- Moved here from the app's repo, 2026-12-15; the waves ran there, and paths in the checklists are where the work lives now. -->
+
 Check boxes when the work is **merged and verified**. **Design must be solid before c1** — resolve open questions in [DECISIONS.md](DECISIONS.md) and complete d0 exit criteria in [CURRENT_STATE.md](CURRENT_STATE.md).
 
 This file has **two orderings**:
@@ -7,7 +9,7 @@ This file has **two orderings**:
 | Ordering | Use when |
 |----------|----------|
 | **Phase sections below** (d0 → c1 → c2 → …) | Traceability, exit criteria, dependencies |
-| **[Agent batch delivery](#agent-batch-delivery-order)** | Agents finish all in-scope work before a single release — parallel with [chat-storage waves](../chat-storage-and-memory/PHASES.md#agent-batch-delivery-order) |
+| **[Agent batch delivery](#agent-batch-delivery-order)** | Agents finish all in-scope work before a single release — parallel with the app's chat-storage waves |
 
 ---
 
@@ -17,7 +19,7 @@ This file has **two orderings**:
 |-------|------------|------------|----------|
 | d0 | — (done) | — | Design baseline |
 | c1 | 1 | d0 | `base/crypto`, frozen vectors, no messaging types |
-| c2 | 5 | c1; chat [v2b](../chat-storage-and-memory/PHASES.md) + [v6](../chat-storage-and-memory/PHASES.md) | Private `e2e` encrypt/decrypt on relay |
+| c2 | 5 | c1; chat v2b + v6 (the app's chat-storage) | Private `e2e` encrypt/decrypt on relay |
 | c3 | 6 | c2; chat v2b “Secure message” | PSK UX, rotation, verify gate |
 | c3+ | 7 | c3 | `e2e_public` auto-key (E013/E024) |
 | c3++ | — | c3+ | Public 1:1 device-lock rekey (E027) |
@@ -27,7 +29,7 @@ This file has **two orderings**:
 
 ## Agent batch delivery order
 
-For **batch delivery** (agents complete work before one release), coordinate with [chat-storage agent waves](../chat-storage-and-memory/PHASES.md#agent-batch-delivery-order). Phase checklists below are unchanged.
+For **batch delivery** (agents complete work before one release), coordinate with the app's chat-storage agent waves. Phase checklists below are unchanged.
 
 ### Critical path (cannot parallelize)
 
@@ -46,7 +48,7 @@ d0 (complete)
 
 | Wave | Phase | Work | Checkpoint |
 |------|-------|------|------------|
-| **1** | **c1** | Vendor libsodium; `src/foundation/crypto/*`; `SqlitePskSessionStore` skeleton; **all** frozen vector tests | No `#include` of `ThreadTypes` / `MeshDeliveryOrchestrator` in `base/crypto` |
+| **1** | **c1** | Vendor libsodium; the crypto module; the SQLite PSK store skeleton; **all** frozen vector tests | No `#include` of `ThreadTypes` / `MeshDeliveryOrchestrator` in `base/crypto` |
 | **5** | **c2** | `MeshDeliveryOrchestrator` encrypt/decrypt; `EnvelopeSigner`; `PeerSigningKeyStore`; inbound verify before decrypt | Two devices, shared PSK, relay sees ciphertext only |
 | **6** | **c3** | Generate/export/import PSK; fingerprint gate; rotation bundle (D086); compromise hooks to chat D038 | User verify + send/receive + simulated epoch bump |
 | **7** | **c3+** | Public tier auto-key (E013/E024) + chat `e2e_public` functional | Landed |
@@ -55,9 +57,9 @@ d0 (complete)
 
 1. [DESIGN.md](DESIGN.md) — module map, test vectors
 2. [docs/contracts/MESSAGE_ENCRYPTION.md](../../docs/contracts/MESSAGE_ENCRYPTION.md) — normative wire/crypto (agents implement against this)
-3. [docs/contracts/WIRE_SCHEMAS.md](../../docs/contracts/WIRE_SCHEMAS.md) — `RelayEnvelope`, binary ChatPayload (c2+)
-4. [docs/contracts/COMPATIBILITY.md](../../docs/contracts/COMPATIBILITY.md) — forward-compat vs hard reject
-5. [chat-storage DESIGN § Implementer constraints](../chat-storage-and-memory/DESIGN.md#implementer-constraints) — when touching envelope or store columns
+3. The app's WIRE_SCHEMAS — `RelayEnvelope`, binary ChatPayload (c2+)
+4. The app's COMPATIBILITY — forward-compat vs hard reject
+5. The app's chat-storage DESIGN § Implementer constraints — when touching envelope or store columns
 6. Relevant **phase checklist** below + [CURRENT_STATE.md](CURRENT_STATE.md) (update in same PR)
 
 ### Rollout gates to skip in batch mode
@@ -66,7 +68,7 @@ d0 (complete)
 |------|-------------------------|
 | c1 before any chat work | c1 only needs d0 — **parallel** with v2a-core |
 | c2 after full v6 UX | c2 needs v6 **envelope + ingest pipeline**, not every v6 UX banner |
-| Per-phase doc churn | Batch [P2P_MESSAGING.md](../../docs/architecture/P2P_MESSAGING.md) / [AGENTS.md](../../AGENTS.md) updates at end of c1 or c3 |
+| Per-phase doc churn | Batch the app's P2P_MESSAGING and agent guide updates at end of c1 or c3 |
 
 ### Anti-patterns (cause rework)
 
@@ -97,7 +99,7 @@ d0 (complete)
 - [x] [CURRENT_STATE.md](CURRENT_STATE.md) — inventory + d0 checklist
 - [x] [PHASES.md](PHASES.md) — this file
 - [x] Cross-link from [projects/README.md](../README.md)
-- [x] Cross-link from [chat-storage-and-memory/README.md](../chat-storage-and-memory/README.md)
+- [x] Cross-link from the app's chat-storage README
 
 ### Design closure (required before c1)
 
@@ -124,14 +126,13 @@ d0 (complete)
 
 ### Vendor libsodium
 
-**Note:** `third_party/libsodium` and `cmake/dependencies.cmake` already vendored — c1 completes **link to `pp_base`** and module code.
+libsodium is pp-cpp-crypto's today (pinned in `cmake/PpPins.cmake`).
 
-- [x] Add `libsodium` to [scripts/vendor/vendor_import.sh](../../scripts/vendor/vendor_import.sh) (e.g. `jedisct1/libsodium` tag `1.0.20`)
-- [x] [third_party/UPSTREAM.json](../../third_party/UPSTREAM.json) + [third_party/README.md](../../third_party/README.md)
-- [x] [cmake/dependencies.cmake](../../cmake/dependencies.cmake) — `add_subdirectory`, disable tests/benchmarks
-- [x] Link `pp_base` to `sodium` in [src/base/CMakeLists.txt](../../src/base/CMakeLists.txt)
+- [x] Vendor `libsodium` (`jedisct1/libsodium` tag `1.0.20`), its upstream record and README
+- [x] Build it with tests and benchmarks off
+- [x] Link the base library to `sodium`
 
-### Module `src/foundation/crypto/`
+### Crypto module (now pp-cpp-core `core/crypto/` and `modules/delivery/`: [DESIGN § Crypto module map](DESIGN.md#crypto-module-map))
 
 - [x] `CryptoTypes.h`, `CryptoConstants.h`
 - [x] `PskFingerprint` — BLAKE2b-256 + display format
@@ -140,19 +141,19 @@ d0 (complete)
 - [x] `MessageCipher` — XChaCha20-Poly1305 AEAD
 - [x] `EncryptedPayload` — blob codec + base64
 - [x] `ReplayWindow` — seq acceptance helper
-- [x] `IPskSessionStore` (`base/crypto`) + `SqlitePskSessionStore` (`feature/conversations/`) — `chat_targets` PSK columns in `profile.db` (E008/D084, E018)
+- [x] `IPskSessionStore` (now `delivery/types/IPeerSessionStore.h`) + the app's SQLite store — `chat_targets` PSK columns in `profile.db` (E008/D084, E018)
 
 ### Tests
 
-- [x] [src/foundation/crypto/tests/](../../src/foundation/crypto/tests/) — GTest registered from [tests/CMakeLists.txt](../../tests/CMakeLists.txt)
+- [x] GTest vector tests (now `modules/delivery/tests/crypto_vectors_test.cpp`)
 - [x] HKDF determinism matches DESIGN test vector
 - [x] AEAD round-trip, tamper fail, wrong AAD fail
 - [x] Codec round-trip; ReplayWindow accept/reject
-- [ ] PskSessionStore load/save round-trip; retired PSK lookup by epoch (E018)
+- [x] PskSessionStore load/save round-trip; retired PSK lookup by epoch (E018) — `modules/delivery/tests/peer_session_store_test.cpp`, on the in-memory store; the app tests its SQLite one
 
 ### Docs / agent guide
 
-- [x] [AGENTS.md](../../AGENTS.md) — row for `base/crypto` + `docs/contracts/MESSAGE_ENCRYPTION.md`
+- [x] Agent guide row for the crypto module + `docs/contracts/MESSAGE_ENCRYPTION.md`
 
 **Exit criteria:** All c1 tests green; module usable from tests/examples without messaging includes.
 
@@ -162,7 +163,7 @@ d0 (complete)
 
 **Goal:** E2E direct tiers encrypt body on send, decrypt on poll (D090).
 
-**Depends on:** c1; [chat-storage v2b](../chat-storage-and-memory/PHASES.md) (channel split); [chat-storage v6](../chat-storage-and-memory/PHASES.md) (`sender_seq`, `session_epoch` on envelope).
+**Depends on:** c1; the app's chat-storage v2b (channel split) and v6 (`sender_seq`, `session_epoch` on envelope).
 
 ### Envelope and types
 
@@ -171,7 +172,7 @@ d0 (complete)
 - [x] Encrypt: `ChatPayloadCodec::Encode` → AAD → `MessageCipher` → `body.e2e.payload_b64`
 - [x] Decrypt on poll → `ChatPayloadCodec::Decode` → `ThreadMessage`
 - [x] `EnvelopeSigner` — build/verify canonical sign bytes per E014 (coordinate `ChatPayloadCodec` for body hash)
-- [x] `IPeerSigningKeyResolver` + `RelayDirectorySigningKeyResolver` + `PeerSigningKeyStore` with provenance (E016/E024); lazy `GET /v1/users/{relay_user_id}`
+- [x] `IPeerSigningKeyResolver` + `RelayDirectorySigningKeyResolver` (since E028 pp-cpp-core's `AccountKeyResolver`) + `PeerSigningKeyStore` with provenance (E016/E024); lazy `GET /v1/users/{relay_user_id}`
 - [x] Inbound Ed25519 verify before decrypt — resolve key via resolver (E016/E024, D081)
 
 ### Ingest
@@ -181,8 +182,8 @@ d0 (complete)
 
 ### Docs
 
-- [x] Update [P2P_MESSAGING.md](../../docs/architecture/P2P_MESSAGING.md) relay envelope section
-- [x] Update chat-storage [CURRENT_STATE.md](../chat-storage-and-memory/CURRENT_STATE.md)
+- [x] Update the app's P2P_MESSAGING relay envelope section
+- [x] Update the app's chat-storage CURRENT_STATE
 
 **Exit criteria:** Two devices with shared PSK exchange E2E messages via relay; relay cannot read body; public thread still plaintext. *(Automated round-trip + pipeline tests green.)*
 
@@ -212,11 +213,12 @@ d0 (complete)
 
 **Goal:** Account-KEM default stays. Explicit **Use only this device…** on public 1:1. Quiet auto-`rotate_psk` only when both sides are device-bound. Device-scoped PSKs off the link bundle (M020 / D101).
 
-- [ ] `chat_targets` `key_scope` + conversation KEM columns (`profile.db` user_version 3)
-- [ ] `psk_rotate` system control + wrap to account vs conversation KEM
-- [ ] Sibling `locked_out` path; link-device copies only `key_scope=account`
-- [ ] Thread menu + confirm + banners; auto-rekey watermark on `device_pair`
-- [ ] Tests: lock, sibling lock-out, both-lock, concurrent winner, auto-rekey gate
+- [x] `key_scope` + conversation KEM fields on `PeerSessionRecord` (`delivery/types/IPeerSessionStore.h`); the `chat_targets` columns (`profile.db` user_version 3) are the app's
+- [x] `psk_rotate` system control + wrap to account vs conversation KEM (`conversation/PublicPskLockCoordinator.*`, `delivery/PskRotateCodec.*`)
+- [x] Sibling `locked_out` path (`PublicKeyScope::LockedOut`)
+- [ ] Link-device copies only `key_scope=account` (the app's link bundle; its state is tracked there)
+- [x] Auto-rekey watermark on `device_pair` (`kPublicPskAutoRotateMsgCount`, `kPublicPskAutoRotateIntervalMs`); thread menu, confirm and banners are the app's
+- [x] Tests: lock, sibling lock-out, both-lock, concurrent winner, auto-rekey gate (`modules/conversation/tests/public_psk_lock_coordinator_test.cpp`)
 
 **Exit criteria:** Two profiles: lock from A, B sees notice, A's other install is locked out; after both lock, auto-rekey wraps to conversation KEMs.
 
@@ -230,7 +232,7 @@ d0 (complete)
 - [x] Vendor lean trees + CMake; `HybridKem` → ML-KEM-768 only; `MlDsa` wrapper + Account ID helper
 - [x] Brief (www): KEM size **1184** + **ml-dsa-65-only** register/API verify + Account ID binding (hard cut; wipe legacy rows)
 - [x] Client register uses account ML-DSA; `IdentityStore::SignBytes` / envelope verify → ML-DSA-65
-- [ ] Wire `ChatTargetKey` / `sender_contact_id` → Account ID (multi-device m2)
+- [x] Wire `ChatTargetKey` / `sender_contact_id` → Account ID (multi-device m2): `account:…` on the wire (MESSAGE_ENCRYPTION § Identity in AAD and wire)
 - [ ] Migration: wipe/regenerate legacy Kyber-draft KEM blobs (client path started in IdentityStore)
 
 **Exit criteria:** TBD when threat model and library support firm up.
@@ -244,11 +246,11 @@ d0 (complete)
 - **Group E2E** — pairwise sender-keys (E022)
 - **Public tier auto-key** — after c3 (E021/E013/E024)
 - libp2p direct transport crypto rewrite
-- Encrypting `identity.json` at rest — **done** in [at-rest-crypto](../_archive/at-rest-crypto/) (`identity.enc` + PIN vault)
+- Encrypting `identity.json` at rest — **done** in the app's at-rest-crypto project (`identity.enc` + PIN vault)
 
 ## Suggested implementation order (cross-project)
 
-See **[Agent batch delivery](#agent-batch-delivery-order)** and [chat-storage agent waves](../chat-storage-and-memory/PHASES.md#agent-batch-delivery-order) for parallel work. Dependency spine:
+See **[Agent batch delivery](#agent-batch-delivery-order)** and the app's chat-storage agent waves for parallel work. Dependency spine:
 
 ```
 d0 (complete)

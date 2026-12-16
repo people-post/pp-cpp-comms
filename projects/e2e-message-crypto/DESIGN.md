@@ -1,20 +1,20 @@
 # Design — desired end state
 
-**Stable reference:** [docs/contracts/MESSAGE_ENCRYPTION.md](../../docs/contracts/MESSAGE_ENCRYPTION.md) — normative wire/crypto spec for agents and implementers. This file adds planning context, module map, and phase dependencies.
+**Stable reference:** [docs/contracts/MESSAGE_ENCRYPTION.md](../../docs/contracts/MESSAGE_ENCRYPTION.md) — normative wire/crypto spec for agents and implementers. This file adds planning context, module map, and phase dependencies. Where they differ, the contract and the code hold: the envelope that shipped is v4 (§ Relay envelope integration below).
 
 ## Principles
 
 1. **Symmetric E2E for all P2P message bodies** — Relay and network observers see ciphertext on **both direct tiers** (`e2e`, `e2e_public`) and on **group** messages (E021). Confidentiality does not depend on relay trust.
 2. **Tier-appropriate key distribution** — **Private direct (`e2e`):** manual 256-bit PSK OOB with fingerprint verification (E011). **Public direct (`e2e_public`):** hybrid KEM PSK + signing-key resolver (E013/E024). **Group:** pairwise sender-keys (E022). No automated ECDH in c1–c3.
 3. **Authenticated encryption only** — XChaCha20-Poly1305 with canonical AAD; never encrypt-then-MAC separately, never raw XOR.
-4. **Align with chat-storage sync model** — `sender_seq`, `session_epoch`, and tier-specific ingest ([D008–D014](../chat-storage-and-memory/DECISIONS.md), [D089](../chat-storage-and-memory/DECISIONS.md#d089--three-chat-tiers-both-direct-tiers-e2e-e021)) bind to crypto AAD and key rotation.
+4. **Align with chat-storage sync model** — `sender_seq`, `session_epoch`, and tier-specific ingest (the app's chat-storage project, D008–D014 and D089) bind to crypto AAD and key rotation.
 5. **Classical + PQ layered threat model** — Symmetric layer is PQ-adequate; Ed25519 relay signatures are classical with a planned hybrid upgrade path.
-6. **Storage abstraction** — `IPskSessionStore` seam; v1 backing store is `profile.db` `chat_targets` (E008/D084); keychain backend later.
-7. **Implement in `base`**, wire in `feature` — Crypto module has no RmlUi or `MeshDeliveryOrchestrator` dependencies.
+6. **Storage abstraction** — the `IPeerSessionStore` port (`delivery/types/IPeerSessionStore.h`); the app fills it, on `profile.db` `chat_targets` (E008/D084).
+7. **Primitives below, wiring above** — the AEAD blob and KEM are pp-cpp-core's (`core/crypto/`), the session codecs `delivery`'s; neither depends on `MeshDeliveryOrchestrator` or any UI.
 
 ## Three chat tiers (E021 / D089)
 
-Full tier policy matrix: [chat-storage DESIGN § Three chat tiers](../chat-storage-and-memory/DESIGN.md#three-chat-tiers-d089).
+Full tier policy matrix: the app's chat-storage DESIGN § Three chat tiers (D089).
 
 | Tier | Channel / route | Crypto phases |
 |------|-----------------|---------------|
@@ -35,7 +35,7 @@ Legacy **`public_relay`** is **not supported** (D090/E023).
 | Classical break of Ed25519 identity | — | Relay envelope signatures (upgrade in c4) |
 | Future CRQC breaks EC signatures | — | Ed25519 verify on relay; plan ML-DSA hybrid |
 | Future CRQC harvest-now-decrypt-later on **symmetric** E2E | 256-bit PSK + XChaCha20 | — (if PSK established OOB as random 256 bits) |
-| Local disk theft | — | PSK in JSON store until keychain (E008) |
+| Local disk theft | PSK under the profile DEK (E008; the app's AT_REST_ENCRYPTION) | Transcript metadata |
 
 **Out of scope c1–c3:** Group E2E (E022, later than c1–c3); forward secrecy without rotation policy; hiding message existence from relay.
 
@@ -43,15 +43,15 @@ Legacy **`public_relay`** is **not supported** (D090/E023).
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│ Application (feature/messaging) — phase c2+                 │
+│ messaging, conversation — phase c2+                         │
 │   encrypt on send / decrypt on poll / branch on channel       │
 ├─────────────────────────────────────────────────────────────┤
-│ base/crypto (libsodium) — phase c1                          │
+│ delivery codecs; pp-cpp-core core/crypto (libsodium) — c1   │
 │   MessageCipher · SessionKeyDeriver · CanonicalAad          │
-│   EncryptedPayloadCodec · ReplayWindow · IPskSessionStore   │
+│   EncryptedPayload · ReplayWindow · IPeerSessionStore       │
 ├─────────────────────────────────────────────────────────────┤
-│ Classical identity (BoringSSL/OpenSSL) — existing             │
-│   Ed25519Signer — relay envelope + registration               │
+│ Identity signing (E025/E026)                                │
+│   ML-DSA-65 (mldsa-native) — relay envelope + registration  │
 ├─────────────────────────────────────────────────────────────┤
 │ Transport TLS (BoringSSL) — existing, unrelated to E2E body │
 │   curl HTTPS · Amp mesh (ADP)                                 │
@@ -64,7 +64,7 @@ Legacy **`public_relay`** is **not supported** (D090/E023).
 | Key derivation | HKDF-SHA256 | libsodium | PQ-adequate |
 | PSK fingerprint | BLAKE2b-256 | libsodium | PQ-adequate |
 | Master PSK | 32 random bytes | libsodium `randombytes_buf` | Must be full entropy |
-| Relay envelope sig | Ed25519 (today) → **ML-DSA-65** | OpenSSL EVP → **mldsa-native** | Aggressive PQ (E025/E026) |
+| Relay envelope sig | **ML-DSA-65** (was Ed25519) | **mldsa-native** (pp-cpp-crypto) | Aggressive PQ (E025/E026) |
 | Public auto-key | **ML-KEM-768** | **mlkem-native** | PQ-only (no X25519) |
 
 ## Key material
@@ -123,14 +123,14 @@ Then session keys use E015 (`channel:e2e_public|epoch:…`) from `master_psk` as
 
 **Device-lock / D2D rekey (E027):** Account-scope public chats do **not** auto-`rotate_psk`. Either side may send `psk_rotate` (system control) after the thread exists. New PSK is in `key_init_b64` wrapped to account KEM or conversation KEM — never under the old PSK. Quiet auto-`rotate_psk` only when both sides are device-bound. See [E027](DECISIONS.md#e027--public-11-device-lock-rekey-auto-rotate_psk-only-when-both-sides-are-device-bound).
 
-**Module map (target):**
+**Module map:**
 
 | Type | Location |
 |------|----------|
-| `IPeerSigningKeyResolver` | `src/base/messaging/` |
-| `PeerSigningKeyStore` | `src/base/messaging/` or `src/base/people/` |
-| `AutoKeyEstablishment` | `src/foundation/crypto/` |
-| Ingest wiring | `modules/messaging/hub/` receive pipeline step 2 + 7 |
+| `IPeerSigningKeyResolver` | pp-cpp-core `core/people/PeerSigningKeyStore.h` |
+| `PeerSigningKeyStore`, `PeerKemKeyStore`, `AccountKeyResolver` | pp-cpp-core `core/people/` |
+| `AutoKeyEstablishment` | `modules/delivery/AutoKeyEstablishment.*` |
+| Ingest wiring | `modules/messaging/RelayReceivePipeline.*`, `modules/conversation/ThreadReceivePipeline.*` (receive steps 2 and 7) |
 
 ### Session key derivation (E015)
 
@@ -143,23 +143,23 @@ session_key = HKDF-SHA256(
 ```
 
 - **`channel`:** `e2e` (private direct) or `e2e_public` (public direct) — both use derived keys for body encryption (D090).
-- **`session_epoch`:** uint32, bumped on key rotation / compromise recovery ([chat-storage D014](../chat-storage-and-memory/DECISIONS.md)). New epoch → new `session_key`; seq resets to 1 for that epoch.
+- **`session_epoch`:** uint32, bumped on key rotation / compromise recovery (the app's chat-storage D014). New epoch → new `session_key`; seq resets to 1 for that epoch.
 - **Pair scoping:** `master_psk` is unique per **`ChatTargetKey`** (one OOB secret per peer identity + channel). HKDF `info` intentionally omits identity strings so **both peers derive the same `session_key`** from the shared `master_psk` + `(channel, epoch)` — see [E015](DECISIONS.md#e015--hkdf-info-channel--epoch-only-option-a).
 - **On-disk:** `master_psk_b64`, `psk_fingerprint`, `psk_verified_at` (E011), and `retired_psks_json` live on **`profile.db` → `chat_targets`** (E008/D084) — same PK as seq/epoch.
 
 ### Chat target identity (D056, D079)
 
-Canonical **`ChatTargetKey`** — matches [chat-storage DESIGN § ChatTargetKey](../chat-storage-and-memory/DESIGN.md#chattargetkey-direct-p2p--d056-d079) and [D079](../chat-storage-and-memory/DECISIONS.md#d079--local-contact-vs-communicating-identity-identity-keyed-chattargetkey):
+Canonical **`ChatTargetKey`** — matches the app's chat-storage DESIGN § ChatTargetKey and D079. In the code it is **`PeerSessionKey`** (`delivery/types/PeerSessionKey.h`), which adds `peer_device`: an `e2e_public` session is per device pair (MESSAGE_ENCRYPTION § Master PSK).
 
 | Field | Notes |
 |-------|-------|
 | `peer_identity_kind` | `relay_user`, `peer_id`, … — v1 relay uses `relay_user` |
-| `peer_identity_value` | Routable id string, e.g. `relay:abc123` (D082 / [E017](DECISIONS.md#e017--relay-user-identity-value-format)) |
+| `peer_identity_value` | Routable id string: the Account ID, `account:…` ([E017](DECISIONS.md#e017--relay-user-identity-value-format) named `relay:abc123`; no `relay:` ids remain) |
 | `channel` | `e2e` \| `e2e_public` |
 
 | Use | Key |
 |-----|-----|
-| C++ type | `ChatTargetKey{ peer_identity_kind, peer_identity_value, channel }` |
+| C++ type | `PeerSessionKey{ peer_identity_kind, peer_identity_value, channel, peer_device }` |
 | `chat_targets` PK / PSK store key | `(peer_identity_kind, peer_identity_value, channel)` |
 | Wire routing (inbound) | `{ sender_contact_id: identity value, route.channel }` + inferred kind → receiver's `ChatTargetKey` |
 
@@ -168,6 +168,8 @@ Canonical **`ChatTargetKey`** — matches [chat-storage DESIGN § ChatTargetKey]
 **`thread_id` / `local_thread_id` is never in AAD or relay envelope.**
 
 ### Peer signing keys (E016)
+
+**Since E028** keys come from account cards that prove themselves, and the stores are pp-cpp-core's (`PeerSigningKeyStore`, `PeerKemKeyStore`, `AccountKeyResolver` in `core/people/`), kept in memory and filled from the card store. The directory flow below is one carrier. Not built: the resolvers by the names below (`RelayDirectoryResolver`, `ManualPasteResolver`, `OnChainAttestationResolver`), the `signing_keys.json` file, and the stored fingerprint and `trusted_at`.
 
 Envelope signatures (E014) bind envelope fields and body hash; they do **not** carry the sender's public key. **`EnvelopeSigner::Verify(envelope, public_key_b64)`** needs a local lookup:
 
@@ -240,7 +242,7 @@ Fixed byte order (big-endian integers). **`aad_version = 1`** is the only AAD la
 
 ## AEAD: plaintext (inside ciphertext — E010)
 
-Binary **`ChatPayload` v1** ([chat-storage D087](../chat-storage-and-memory/DECISIONS.md#d087--binary-chatpayload-v1-e014-body_hash--e010-plaintext), [WIRE_SCHEMAS](../../docs/contracts/WIRE_SCHEMAS.md#chatpayload-v1--binary-d087)) — AEAD plaintext for all direct tiers.
+Binary **`ChatPayload` v1** (the app's chat-storage D087; the app's WIRE_SCHEMAS § ChatPayload; `delivery/ChatPayloadCodec.*`) — AEAD plaintext for all direct tiers.
 
 **Vector A fixture** (`text="Hello"`, plain default):
 
@@ -250,7 +252,7 @@ Binary **`ChatPayload` v1** ([chat-storage D087](../chat-storage-and-memory/DECI
 
 All `content_type` values (`text`, `annotation`, `contact_card`, `crypto_tx`, `system`) may appear inside E2E ciphertext. `content_rml` for AI rows remains app-local on `ThreadMessage` until a future payload extension.
 
-**Size:** Decrypted plaintext must be ≤ **`kMaxE2ePlaintextBytes` (128 KiB)** ([chat-storage D029](../chat-storage-and-memory/DECISIONS.md)). Check byte length after decrypt, before `ChatPayloadCodec::Decode`.
+**Size:** Decrypted plaintext must be ≤ **`kMaxE2ePlaintextBytes` (128 KiB)** (the app's chat-storage D029; `delivery/types/MessagingLimits.h`). Check byte length after decrypt, before `ChatPayloadCodec::Decode`.
 
 ## Encrypted payload blob
 
@@ -266,7 +268,9 @@ Libsodium API: `crypto_aead_xchacha20poly1305_ietf_encrypt` / `_decrypt` with `n
 
 ## Relay envelope integration (phase c2 — D056)
 
-Outer envelope: JSON + Ed25519 signature. **No `thread_id`.** **`envelope_version: 1`** required (chat-storage D072). Normative shapes: [docs/contracts/WIRE_SCHEMAS.md](../../docs/contracts/WIRE_SCHEMAS.md). See [chat-storage DESIGN § Relay envelope](../chat-storage-and-memory/DESIGN.md#relay--direct-envelope-d056).
+**Shipped:** envelope **v4** — copies per recipient device, signed by the sending device's ML-DSA-65 key ([MESSAGE_ENCRYPTION § Relay envelope](../../docs/contracts/MESSAGE_ENCRYPTION.md#relay-envelope-e2e), `delivery/types/RelayEnvelope.h`). The v1 shape below is the c2 design; v1 is no longer built or read.
+
+Outer envelope: JSON + Ed25519 signature. **No `thread_id`.** **`envelope_version: 1`** required (chat-storage D072). Normative shapes: the app's WIRE_SCHEMAS. See the app's chat-storage DESIGN § Relay envelope.
 
 ```json
 {
@@ -294,6 +298,8 @@ Outer envelope: JSON + Ed25519 signature. **No `thread_id`.** **`envelope_versio
 ## Ed25519: canonical signing bytes
 
 Decision **E014**. **Do not** sign `nlohmann::json::dump()` of the envelope. Build fixed binary bytes, then `Ed25519Signer::Sign(sign_bytes, private_key)`.
+
+**Shipped:** the envelope v4 layout, domain `pp-browser:relay-envelope`, signed with ML-DSA-65 ([MESSAGE_ENCRYPTION § Canonical relay-envelope signing bytes](../../docs/contracts/MESSAGE_ENCRYPTION.md#canonical-relay-envelope-signing-bytes-e014); `delivery/EnvelopeSigner.h`). The v1 layout below is no longer built; it stays for its vectors and body hash.
 
 ### Signed field set
 
@@ -348,28 +354,29 @@ body_hash = BLAKE2b-256( 0x02 || decoded_e2e_blob_bytes )
 
 Use libsodium **`crypto_generichash`** with 32-byte output. Only **`body_kind = 0x02`** — no plaintext path (D090/E023).
 
+**Shipped:** v4 hashes each copy as `BLAKE2b-256(0x02 || LenBytes(payload))`, the u64 BE length first (`EnvelopeSigner::CopyHash`; MESSAGE_ENCRYPTION § Canonical relay-envelope signing bytes). The contract's v1 table uses that form (`body_hash` `f046…`); the vector below (`b09d…`) and `tools/gen_sign_vectors.py` do not.
+
 ### Signature on the wire
 
-- Algorithm: **Ed25519** (OpenSSL EVP / existing `Ed25519Signer`).
+- Algorithm: **Ed25519** in v1. Shipped: ML-DSA-65, a typed signature (MESSAGE_ENCRYPTION).
 - **`signature` field:** standard **base64** (RFC 4648, padded) over the 64-byte raw signature — v1 only; no hex.
 
-### `EnvelopeSigner` (target — `base/messaging`)
+### `EnvelopeSigner` (`modules/delivery/EnvelopeSigner.*`)
 
-Shared by relay send, relay poll verify, and c1/c2 test vectors. Lives in **`src/base/messaging/`** (not `base/crypto` — no AEAD dependency).
+Shared by relay send, relay poll verify, and the test vectors. Lives in `delivery` (no AEAD dependency).
 
 | API | Role |
 |-----|------|
 | `EnvelopeSigner::BuildSignBytes(envelope)` | Full binary signing input |
-| `EnvelopeSigner::BodyHash(channel, body)` | BLAKE2b step |
-| `EnvelopeSigner::Verify(envelope, public_key_b64)` | Rebuild bytes + `Ed25519Signer::Verify` |
-
-`IdentityStore::SignPayload` becomes a thin wrapper: sign `BuildSignBytes` output.
+| `EnvelopeSigner::CopyHash(copy)` | BLAKE2b step, per copy (v1 design: `BodyHash(channel, body)`) |
+| `EnvelopeSigner::Sign(envelope, sign)` | Sign with the sending device's key (`IdentityStore::SignDeviceBytes`, pp-cpp-core) |
+| `EnvelopeSigner::Receive(envelope, device_key_b64)` | The receiver's order: version, shape, algorithm ids, signature (v1 design: `Verify`) |
 
 **Verify key lookup (receive — step 2, E016/E024):**
 
 1. Read `envelope.sender_contact_id` + inferred `peer_identity_kind` (v1: `relay_user`).
 2. `IPeerSigningKeyResolver::Resolve(kind, value)` → cache in **`PeerSigningKeyStore`** on success; **fail closed** if unresolved.
-3. `EnvelopeSigner::Verify(envelope, signing_public_key_b64)` — failure → hard reject (D022); do not decrypt.
+3. `EnvelopeSigner::Receive(envelope, device_key_b64)` — failure → hard reject (D022); do not decrypt.
 
 **Send pipeline (e2e):**
 
@@ -377,7 +384,7 @@ Shared by relay send, relay poll verify, and c1/c2 test vectors. Lives in **`src
 2. Assign `(message_id, sender_seq)` at first local persist (chat-storage D010); stamp envelope with **`chat_targets.session_epoch`** (authoritative outbound epoch).
 3. Build canonical AAD: `peer_contact_id` = recipient identity value from `ChatTargetKey`, `sender_contact_id` = local outbound identity for this thread, plus channel, ids, seq, epoch, timestamp.
 4. `MessageCipher::Encrypt(chatpayload_bytes, session_key, aad)` → blob → base64 → `body.e2e.payload_b64`.
-5. `EnvelopeSigner::BuildSignBytes` → `IdentityStore::SignPayload` (no `thread_id`).
+5. `EnvelopeSigner::Sign` (no `thread_id`).
 6. Relay; on receive, verify signature → resolve `ChatTargetKey` → decrypt with **`envelope.session_epoch`** (E019) → **E2E D013 ingest**.
 
 ## Replay protection
@@ -385,7 +392,7 @@ Shared by relay send, relay poll verify, and c1/c2 test vectors. Lives in **`src
 Two layers:
 
 1. **Cryptographic:** `sender_seq` in AAD — reusing ciphertext from another message fails decrypt or ingest.
-2. **Protocol:** `ReplayWindow` in `base/crypto` is a **helper only** — holds out-of-order slots during gap repair. The feature-layer **D013 classifier** ([chat-storage D013/D020](../chat-storage-and-memory/DECISIONS.md)) is **authoritative** for accept/reject/compromise; `ReplayWindow` does not persist or override policy.
+2. **Protocol:** `ReplayWindow` (pp-cpp-crypto, `crypto/ReplayWindow.h`) is a **helper only** — holds out-of-order slots during gap repair. The **D013 classifier** (the app's chat-storage D013/D020; `conversation/E2eIngestClassifier.*`) is **authoritative** for accept/reject/compromise; `ReplayWindow` does not persist or override policy.
 
 `ReplayWindow` (per `chat_target`, `sender_contact_id`, `session_epoch`):
 
@@ -396,7 +403,7 @@ Two layers:
 
 ### PSK session store (v1 — E008/D084)
 
-PSK material is **not** a separate JSON file. It lives on **`profile.db` → `chat_targets`** in the same row as `session_epoch` and `next_outgoing_seq` — see [chat-storage DESIGN § `profile.db` schema](../chat-storage-and-memory/DESIGN.md#profiledb-schema-v1).
+PSK material is **not** a separate JSON file. It lives on **`profile.db` → `chat_targets`** in the same row as `session_epoch` and `next_outgoing_seq` — the app's store, filling `IPeerSessionStore` (`PeerSessionRecord`); schema in the app's chat-storage DESIGN § `profile.db` schema and DATA_LAYOUT.
 
 | Column | Type | Notes |
 |--------|------|-------|
@@ -445,42 +452,44 @@ If peer rotated more than **8** times before import, epochs outside the retired 
 
 ### Chat-target seq state (chat-storage D047)
 
-`next_outgoing_seq`, authoritative `session_epoch`, and **PSK columns** (`master_psk_b64`, `psk_fingerprint`, `retired_psks_json`) live in **`profile.db` → `chat_targets`** keyed by **`ChatTargetKey`** (D047/D084). **`local_thread_id`** is the current on-disk shell only (D056) — not on wire or in AAD. Epoch bump updates all `chat_targets` fields in one **`profile.db` transaction** ([chat-storage DESIGN § Epoch bump](../chat-storage-and-memory/DESIGN.md)).
+`next_outgoing_seq`, authoritative `session_epoch`, and **PSK columns** (`master_psk_b64`, `psk_fingerprint`, `retired_psks_json`) live in **`profile.db` → `chat_targets`** keyed by **`ChatTargetKey`** (D047/D084). **`local_thread_id`** is the current on-disk shell only (D056) — not on wire or in AAD. Epoch bump updates all `chat_targets` fields in one **`profile.db` transaction** (the app's chat-storage DESIGN § Epoch bump).
 
-## `base/crypto` module (target)
+## Crypto module map
 
-| File | Role |
-|------|------|
-| `CryptoTypes.h` | `ChatTargetKey`, byte aliases |
-| `CryptoConstants.h` | Protocol versions, HKDF labels, replay window size |
-| `PskFingerprint.h/.cpp` | BLAKE2b-256 display formatting |
-| `SessionKeyDeriver.h/.cpp` | HKDF-SHA256 |
-| `CanonicalAad.h/.cpp` | Build/parse AAD bytes |
-| `MessageCipher.h/.cpp` | AEAD encrypt/decrypt |
-| `EncryptedPayload.h/.cpp` | Blob codec + base64 |
-| `ReplayWindow.h/.cpp` | Seq acceptance helper |
-| `IPskSessionStore.h` | Session CRUD + **`GenerateMasterPsk()`** (E011) + `ResolveMasterPskForEpoch(epoch)` (E018) + **`ImportPskBundle` / `ExportPskBundle`** (E020) + **`MarkPskVerified()`** / **`IsPskVerified()`** (E011) — interface in `base/crypto` |
-| `SqlitePskSessionStore.h/.cpp` | v1 impl in `feature/conversations/` — reads/writes `chat_targets` PSK columns (E008/D084) |
+Planned as one `base/crypto` module; it landed split by layer:
 
-**Related (not in `base/crypto`):** **`PeerSigningKeyStore`** in `base/people/` — Ed25519 verify key cache per communicating identity (E016); uses same BLAKE2b fingerprint helper as PSK.
+| File | Where | Role |
+|------|-------|------|
+| `CryptoTypes.h` | pp-cpp-core `core/crypto/` | `CryptoChannel`, byte aliases (the session key is `delivery/types/PeerSessionKey.h`) |
+| `CryptoConstants.h` | pp-cpp-core `core/crypto/` | Protocol versions, HKDF labels, replay window size, `kMaxRetiredPskEpochs`, `kMaxPskBundleBytes` |
+| `PskFingerprint.*` | `modules/delivery/` | BLAKE2b-256 display formatting |
+| `SessionKeyDeriver.*` | `modules/delivery/` | HKDF-SHA256 |
+| `CanonicalAad.*` | `modules/delivery/` | Build/parse AAD bytes |
+| `MessageCipher.*` | pp-cpp-core `core/crypto/` | AEAD encrypt/decrypt |
+| `EncryptedPayload.*` | pp-cpp-core `core/crypto/` | Blob codec + base64 |
+| `ReplayWindow.h` | pp-cpp-crypto `crypto/` | Seq acceptance helper |
+| `IPeerSessionStore.h` (was `IPskSessionStore`) | `modules/delivery/types/` | Session load/save; the PSK steps are free functions in `delivery/PeerSessions.h`: **`GenerateMasterPsk()`** (E011), `ResolveMasterPskForEpoch` (E018), **`ImportPskBundle` / `ExportPskBundle`** (E020), **`MarkPskVerified`** / **`IsPskVerified`** (E011) |
+| SQLite store (was `SqlitePskSessionStore`) | the app | Fills `IPeerSessionStore` on the `chat_targets` PSK columns (E008/D084) |
+
+**Related:** **`PeerSigningKeyStore`** in pp-cpp-core `core/people/` — the verify key cache per communicating identity (E016, E028).
 
 All public APIs return `Roe<T>` from `common/Error.h`.
 
 ## Key rotation and compromise
 
-Aligned with [chat-storage D011/D038/D046](../chat-storage-and-memory/DECISIONS.md) (**v1:** rotate PSK or pause only — no continue-anyway):
+Aligned with the app's chat-storage D011/D038/D046 (**v1:** rotate PSK or pause only — no continue-anyway):
 
 1. Ingest detects **soft** integrity failure (seq conflict, rewind, repair failure, etc.) or **hard** wire/crypto failure.
 2. **Soft:** pause ingest/outbound; UI shows choice sheet (D038) with disclosure. **Recommended:** manual new PSK exchange on **both peers**, then `session_epoch++` — export/import **`pp-browser-psk-bundle-v1`** (E020/D086); innocent peer installs bundle before new-epoch decrypt.
 3. **Hard** (invalid signature, decrypt failure, epoch decrease): no override in v1; pause until delete thread or key rotation.
-4. On **`rotate_psk`** path: `session_epoch++` via epoch bump transaction ([chat-storage DESIGN § Epoch bump](../chat-storage-and-memory/DESIGN.md#epoch-bump-transaction-d014-d068-cross-project), D068) — coordinator **appends retired PSK** to `chat_targets.retired_psks_json` (E018), cancels old-epoch pending outbox, then updates PSK + epoch in **`profile.db`** under writer mutex.
-5. **No `epoch_start` system message** ([chat-storage D014](../chat-storage-and-memory/DECISIONS.md)) — first user message may use `sender_seq=1` in the new epoch.
+4. On **`rotate_psk`** path: `session_epoch++` via epoch bump transaction (the app's chat-storage DESIGN § Epoch bump, D068) — coordinator **appends retired PSK** to `chat_targets.retired_psks_json` (E018), cancels old-epoch pending outbox, then updates PSK + epoch in **`profile.db`** under writer mutex.
+5. **No `epoch_start` system message** (the app's chat-storage D014) — first user message may use `sender_seq=1` in the new epoch.
 6. HKDF uses **`chat_targets.session_epoch`** for **outbound** send; **inbound decrypt** uses **`envelope.session_epoch`** for HKDF and `ResolveMasterPskForEpoch` (E019/D085). After passive adopt, both match. Epoch-only bump (D014, same PSK) needs no retired entry. Local messages already persisted as plaintext (D048) stay readable without decrypt.
-7. **No new ingest on old epoch after rotation** ([chat-storage DESIGN § Integrity recovery](../chat-storage-and-memory/DESIGN.md#integrity-recovery-d038)) — retired keys are for historical relay ciphertext (backfill, in-flight during bump), not live old-epoch traffic.
+7. **No new ingest on old epoch after rotation** (the app's chat-storage DESIGN § Integrity recovery, D038) — retired keys are for historical relay ciphertext (backfill, in-flight during bump), not live old-epoch traffic.
 8. **Passive adopt (D085):** when peer bumps first with **epoch-only** (D014), innocent device updates `chat_targets` on first successful ingest. **`rotate_psk`:** innocent peer installs **rich OOB bundle** (E020/D086) before decrypt; bundle sets `session_epoch` + retired ledger at import.
 9. **Multi-hop rotation (O006/D086):** bundle retired tail (max 8 epochs) covers skipped intermediate keys; relay ciphertext outside the tail is not guaranteed decryptable.
 
-**`[later]`** optional relaxed ingest (`ingest_policy=relaxed`, `continue_anyway`) — see [chat-storage DESIGN § Relaxed ingest](../chat-storage-and-memory/DESIGN.md#relaxed-ingest--continue-anyway--public-direct-and-group-d046); not on private (D046).
+**`[later]`** optional relaxed ingest (`ingest_policy=relaxed`, `continue_anyway`) — see the app's chat-storage DESIGN § Relaxed ingest; not on private (D046).
 
 ## Post-quantum migration (phase c4)
 
@@ -494,7 +503,7 @@ Aligned with [chat-storage D011/D038/D046](../chat-storage-and-memory/DECISIONS.
 
 Do **not** use X25519 or ECDH alone for automated key agreement (E026).
 
-## Relationship to chat-storage-and-memory
+## Relationship to the app's chat-storage project
 
 | chat-storage phase | Dependency for E2E |
 |--------------------|-------------------|
@@ -521,7 +530,7 @@ Do **not** use this keypair outside tests.
 
 ### Ed25519 envelope signing (E014)
 
-**Binary `ChatPayload` v1 — Vector A** (see [WIRE_SCHEMAS § ChatPayload](../../docs/contracts/WIRE_SCHEMAS.md#chatpayload-v1--binary-d087d088)):
+**Binary `ChatPayload` v1 — Vector A** (see the app's WIRE_SCHEMAS § ChatPayload):
 
 | Field | Value |
 |-------|-------|
@@ -529,7 +538,7 @@ Do **not** use this keypair outside tests.
 
 #### Vector 1 — `e2e` (private direct)
 
-**Note:** After E023, `e2e` → `channel = 0` in sign bytes (was `1` in pre-D090 fixtures). Regenerate with [`tools/gen_sign_vectors.py`](tools/gen_sign_vectors.py).
+**Note:** After E023, `e2e` → `channel = 0` in sign bytes (was `1` in pre-D090 fixtures). Regenerate with [`tools/gen_sign_vectors.py`](tools/gen_sign_vectors.py). The bytes below still carry `channel = 1` (the generator was not updated), and v1 sign bytes are no longer built.
 
 | Input | Value |
 |-------|-------|
@@ -580,7 +589,7 @@ Envelope fields align with Ed25519 vector 2 above. Alice (`relay:alice123`) send
 | `sender_seq` | `42` |
 | `session_epoch` | `1` |
 | `timestamp` | `1719662400456` (Unix ms) |
-| `channel` | `e2e` → `1` |
+| `channel` | `e2e` → `1` (pre-E023 numbering, as the generator writes it; the code's `CryptoChannel` numbers `e2e` `0`, so under the code these AAD bytes are an `e2e_public` AAD. `crypto_vectors_test` checks the round trip, not these bytes.) |
 | **`aad` (hex, 108 bytes)** | `0101000000000000000c72656c61793a626f62343536000000000000002436363065383430302d653239622d343164342d613731362d343436363535343430303031000000000000000e72656c61793a616c696365313233000000000000002a000000010000019063ddd3c8` |
 | `plaintext` (hex) | `0100000000000000000548656c6c6f` |
 | **`ciphertext+tag` (hex, 31 bytes)** | `5bcf49c9c23c055ef9d9c9895f64281ced30cdea8ff1e2f9185f2f2eb09615` |

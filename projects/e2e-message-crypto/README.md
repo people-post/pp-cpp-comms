@@ -1,9 +1,19 @@
 # E2E message encryption
 
+<!-- Moved here from the app's repo, 2026-12-15; earlier history is there. -->
+
+The message encryption the comms modules carry: the session codecs in `delivery` (key derivation, AAD, PSK bundles,
+auto-key, envelope signing), the key-state coordinators in `conversation`, the group copy in `messaging`. It builds on
+pp-cpp-core's crypto (`core/crypto/`: the AEAD blob, ML-KEM, ML-DSA) and its account cards (`core/people/`); group
+copies are [group-chat](../group-chat/)'s engine. The normative wire is
+[MESSAGE_ENCRYPTION](../../docs/contracts/MESSAGE_ENCRYPTION.md); the app's contracts it leans on (WIRE_SCHEMAS,
+COMPATIBILITY, DATA_LAYOUT, ACCOUNT_CARD) and the app's chat-storage and multi-device-account projects stay in the
+app's repo.
+
 **Status:** Private `e2e` (c3), public auto-key (c3+), group pairwise (E022), and public device-lock (E027) landed 
 **Owner:** Hongwei + agents 
-**Stable refs:** [MESSAGE_ENCRYPTION.md](../../docs/contracts/MESSAGE_ENCRYPTION.md), [WIRE_SCHEMAS.md](../../docs/contracts/WIRE_SCHEMAS.md), [P2P_MESSAGING.md](../../docs/architecture/P2P_MESSAGING.md), [COMPATIBILITY.md](../../docs/contracts/COMPATIBILITY.md), [DATA_LAYOUT.md](../../docs/contracts/DATA_LAYOUT.md) 
-**Related projects:** [chat-storage-and-memory](../chat-storage-and-memory/) (three tiers D089, `ChatPayload`, `sender_seq`, ingest rules, identity-keyed `ChatTargetKey` D079); [multi-device-account](../multi-device-account/) (account signing E025; account KEM M015; private PSK not auto-synced)
+**Stable refs:** [MESSAGE_ENCRYPTION.md](../../docs/contracts/MESSAGE_ENCRYPTION.md), the `delivery` module's [docs](../../modules/delivery/docs/README.md); the app's WIRE_SCHEMAS, P2P_MESSAGING, COMPATIBILITY and DATA_LAYOUT 
+**Related projects:** [group-chat](../group-chat/) (group copies); the app's chat-storage-and-memory (three tiers D089, `ChatPayload`, `sender_seq`, ingest rules, identity-keyed `ChatTargetKey` D079) and multi-device-account (account signing E025; account KEM M015; private PSK not auto-synced)
 
 ## One-line goal
 
@@ -11,7 +21,7 @@ High-assurance **symmetric E2E** for all P2P tiers: manual PSK (private), automa
 
 ## Release scope
 
-**c1–c3** (private `e2e`) plus **c3+** public auto-key and **group** pairwise E2E (E022) are in tree. Still later: c4 PQ, on-chain attestation. Coordinated via [chat-storage agent waves](../chat-storage-and-memory/PHASES.md#agent-batch-delivery-order).
+**c1–c3** (private `e2e`) plus **c3+** public auto-key and **group** pairwise E2E (E022) are in tree. Still later: c4 PQ, on-chain attestation. Coordinated via the app's chat-storage agent waves.
 
 ## Documents in this folder
 
@@ -27,7 +37,7 @@ High-assurance **symmetric E2E** for all P2P tiers: manual PSK (private), automa
 | Phase | Name | Status |
 |-------|------|--------|
 | d0 | Design baseline (this folder) | **Complete** |
-| c1 | `base/crypto` groundwork (libsodium, no messaging wiring) | **Done** (PSK store tests optional) |
+| c1 | `base/crypto` groundwork (libsodium, no messaging wiring) | **Done** |
 | c2 | Messaging integration (AEAD on wire, verify) | **Done** (2026-07-06) |
 | c3 | Key distribution UX — **private tier** (import, fingerprint, rotation) | **Done** (2026-07-06) |
 | c3+ | **Public tier** auto-key (`e2e_public`) | **Done** |
