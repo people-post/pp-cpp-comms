@@ -1,38 +1,34 @@
 {
-  "shipped": [
-    {
-      "id": "opus",
-      "name": "Opus",
-      "path": "third_party/opus",
-      "version": "v1.5.2",
-      "commit": "ddbe48383984d56acd9e1ab6a090c54ca6b735a6",
-      "origin": "https://github.com/xiph/opus (the Xiph.Org Foundation's Opus codec)",
-      "spdx": "BSD-3-Clause",
-      "use": "media's audio codec: calls and voice messages (a GUI build; cmake/PpCommsDependencies.cmake)",
-      "changes": "None: upstream's v1.5.2 tag, every file as it came. pp builds it with its own CMake options (cmake/PpCommsDependencies.cmake), outside the tree.",
-      "build_version": {
-        "file": "cmake/PpCommsDependencies.cmake",
-        "pattern": "set\\(OPUS_PACKAGE_VERSION ([0-9.]+)\\)"
-      },
-      "notice_files": ["COPYING", "LICENSE_PLEASE_READ.txt"]
-    }
-  ],
-  "build_and_test_only": [
-    {
-      "id": "googletest",
-      "name": "GoogleTest",
-      "version": "v1.14.0",
-      "origin": "https://github.com/google/googletest",
-      "spdx": "BSD-3-Clause",
-      "use": "cmake/consumers/live: the consumer check CI builds, as a project outside pp would bring its own"
-    },
-    {
-      "id": "zlib",
-      "name": "zlib",
-      "version": "v1.3.1",
-      "origin": "https://github.com/madler/zlib",
-      "spdx": "Zlib",
-      "use": "cmake/consumers/live: the consumer check CI builds, as a project outside pp would bring its own"
-    }
-  ]
+  "opus": {
+    "name": "Opus",
+    "version": "1.5.2",
+    "tag": "v1.5.2",
+    "commit": "ddbe48383984d56acd9e1ab6a090c54ca6b735a6",
+    "source": "https://github.com/xiph/opus",
+    "path": "third_party/opus",
+    "spdx": "BSD-3-Clause",
+    "shipped": true,
+    "licence_files": ["third_party/opus/COPYING", "third_party/opus/LICENSE_PLEASE_READ.txt"],
+    "use": "media's audio codec (calls and voice messages), in a GUI build; cmake/PpCommsDependencies.cmake builds it and states its version (OPUS_PACKAGE_VERSION)"
+  },
+  "googletest": {
+    "name": "GoogleTest",
+    "version": "1.14.0",
+    "tag": "v1.14.0",
+    "source": "https://github.com/google/googletest",
+    "spdx": "BSD-3-Clause",
+    "shipped": false,
+    "fetched_in": "cmake/consumers/live/CMakeLists.txt",
+    "use": "the CI consumer check's own googletest, as a project outside pp brings its own"
+  },
+  "zlib": {
+    "name": "zlib",
+    "version": "1.3.1",
+    "tag": "v1.3.1",
+    "source": "https://github.com/madler/zlib",
+    "spdx": "Zlib",
+    "shipped": false,
+    "fetched_in": "cmake/consumers/live/CMakeLists.txt",
+    "use": "the CI consumer check's own zlib, as a project outside pp brings its own"
+  }
 }
