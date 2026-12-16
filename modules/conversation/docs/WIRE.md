@@ -12,7 +12,7 @@ The envelope around it (`RelayEnvelope`, its `route` and `copies[]`) and the rel
 contract: the relay reads them. The signed bytes are frozen in pp-specs' vectors (`vectors/group_roster_vectors.json`,
 at the tag `cmake/PpPins.cmake` pins); released builds verify them, so they never change.
 
-Encodings: **LenUtf8** / **LenBytes** are a u32 BE length then the bytes (`WireLenUtf8`, `WireLenBytes`); integers are
+Encodings: **LenUtf8** / **LenBytes** are a u64 BE length then the bytes (`WireLenUtf8`, `WireLenBytes`: pp-cpp-common's `common/Serialize.hpp`); integers are
 big-endian.
 
 ## Group copy plaintext
