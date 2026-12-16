@@ -521,6 +521,8 @@ public:
   Roe<void> AddNodeRelay(const std::string& text);
   Roe<void> RemoveNodeRelay(const RelayId& relay_id);
   std::vector<NodeRelayStatus> NodeRelays();
+  /** A transport to the new node `code` names (NodeRelayAccess::ClaimTransport); null while the mesh is down. */
+  std::shared_ptr<IRelayTransport> NodeClaimTransport(const NodeClaimCode& code);
   /** How contacts deliver to us: `first` or `all`, on our card. Blocks: a worker. */
   Roe<void> SetDelivery(DeliveryMode mode);
   /**

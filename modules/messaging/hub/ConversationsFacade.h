@@ -21,6 +21,7 @@
 #include "messaging/types/IThreadMentionsStore.h"
 #include "delivery/types/SyncStateTypes.h"
 #include "conversation/types/ThreadTypes.h"
+#include "core/net/NodeClaimCode.h"
 #include "core/net/OrgBackendClients.h"
 #include "core/net/RegistrationClient.h"
 #include "core/net/BlobQuota.h"
@@ -144,6 +145,11 @@ public:
    * (SetOnOurRelaysChanged). The calls block: a worker.
    */
   std::vector<NodeRelayStatus> NodeRelays();
+  /**
+   * A transport to the new node a claim code names, for core's NodeClaimClient (pp-specs contracts/relay/CLAIM.md): Amp on the relay
+   * protocol, gone with the mesh. Null while the mesh is down. NodeRelayAccess::ClaimTransport.
+   */
+  std::shared_ptr<IRelayTransport> NodeClaimTransport(const NodeClaimCode& code);
   /** Adds the node relay a `pp-relay-v1:` link in `text` names (ours, or one we hold its owner's invite to). */
   Roe<void> AddNodeRelay(const std::string& text);
   Roe<void> RemoveNodeRelay(const RelayId& relay_id);

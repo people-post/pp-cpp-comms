@@ -181,6 +181,39 @@ TEST_F(NodeRelayAccessTest, AFriendsRelayIsRegisteredOnWithItsOwnersInvite) {
   EXPECT_EQ(invite->getString("provider").value_or(""), "account:friend");
 }
 
+// A claim code's node (pp-specs contracts/relay/CLAIM.md): not on our list, no certificate yet; the transport dials its PeerId at its hints
+// on the relay protocol, and goes with the mesh.
+TEST_F(NodeRelayAccessTest, AClaimCodesNodeIsCalledOverAmpUntilTheMeshGoes) {
+  const NodeClaimCode code{.peer_id = mesh_->peer_id_b, .secret = "s3cret", .addrs = {mesh_->ma_b}};
+  EXPECT_EQ(access_.ClaimTransport(code), nullptr) << "no mesh: nothing reached";
+  std::mutex mu;
+  std::vector<Object> calls;
+  ServeRelay(mu, calls);
+  Attach();
+  EXPECT_EQ(access_.ClaimTransport(NodeClaimCode{.secret = "s3cret"}), nullptr) << "no PeerId: nothing to dial";
+  const std::shared_ptr<IRelayTransport> transport = access_.ClaimTransport(code);
+  ASSERT_NE(transport, nullptr);
+  const auto amp = std::dynamic_pointer_cast<AmpRelayTransport>(transport);
+  ASSERT_NE(amp, nullptr);
+  EXPECT_EQ(amp->RelayPeerId(), mesh_->peer_id_b);
+  ASSERT_FALSE(amp->Hints().empty());
+  EXPECT_TRUE(amp->Hints()[0].ends_with("/p2p/" + mesh_->peer_id_b)) << amp->Hints()[0];
+  PumpInBackground();
+  Object body;
+  body.set("secret", std::string("s3cret"));
+  ASSERT_TRUE(transport->Call("claim", body));
+  {
+    std::lock_guard lock(mu);
+    ASSERT_EQ(calls.size(), 1u);
+    EXPECT_EQ(calls[0].getString("op").value_or(""), "claim");
+  }
+  access_.DetachMesh();
+  const auto after = transport->Call("claim", body);
+  ASSERT_FALSE(after) << "held past the detach, it reaches no port";
+  EXPECT_EQ(static_cast<Err::Network>(after.error().code), Err::Network::Unreachable) << after.error().message;
+  EXPECT_EQ(access_.ClaimTransport(code), nullptr);
+}
+
 TEST_F(NodeRelayAccessTest, ARevokeIsTheOwnersSignedCallToItsRelay) {
   std::mutex mu;
   std::vector<Object> calls;
