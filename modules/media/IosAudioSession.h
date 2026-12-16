@@ -258,6 +258,9 @@ private:
    *  NotifyVoiceProcessingStarted reads them without session_mu_. */
   std::atomic<bool> system_managed_{false};
   std::atomic<bool> system_active_{false};
+  /** An interruption ended CallKit's activation and no didActivate came since: the call's start does not wait for one
+   *  (R7). Under session_mu_. */
+  bool system_revoked_ = false;
   std::condition_variable system_cv_;
   /** UIApplication's state, from its notifications; read on the resume queue. Unknown until seen. */
   std::atomic<AppState> app_state_{AppState::Unknown};

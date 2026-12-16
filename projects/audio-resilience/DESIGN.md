@@ -542,6 +542,15 @@ Found on a device (iPhone calls, 2026-12-16), reproduced on the emulated phone a
   `AStateTheOsKeepsIsLeftAfterThreeRepairsAndARewriteIsStillTakenBack`,
   `ASpeakerCallRewrittenToTheEarpieceIsTakenBack`. If the glitch stays, its cause is elsewhere: the log's
   `reconcile session` lines say.
+- **G13** — under CallKit, another app taking the session after CallKit's activation but before the call's audio
+  marked it in use: the interruption's note was cleared by the call's activation, which took CallKit's activation as
+  still holding and set nothing active itself. The call started on a session the other app had; the "ended" found
+  nothing interrupted, and the mic gave nothing for the whole call. Seen as an intermittent red in the full matrix
+  (`OtherAppEndedOnReturnMicWorks_Connecting_CallKit`, `Assistant_Connecting_CallKit`, about a third of runs since
+  ar3), never in CI's set. Fixed (AR007 applied at the start): an interruption ends CallKit's activation whenever it
+  comes; the call's start then activates the session itself, without waiting for a didActivate that R7 says does not
+  come, and starts interrupted while the other app has it. `AnotherAppTakingACallKitSessionBeforeTheCallsAudioIsNotLost`
+  (red every run before).
 
 Not reproduced: the R12 speaker finding on iOS — the call's speaker choice is also in its category
 (`DefaultToSpeaker`), so the route comes back to the speaker after a headset comes and goes.
