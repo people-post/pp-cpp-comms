@@ -9,8 +9,10 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <future>
+#include <optional>
 #include <string>
 #include <thread>
 #include <tuple>
@@ -25,6 +27,7 @@ using namespace std::chrono_literals;
 using media_testing::EmulatedIosPhone;
 using media_testing::FaultScript;
 using media_testing::IosBackgroundMic;
+using media_testing::IosCallKitRoute;
 using media_testing::IosEnd;
 using media_testing::IosReports;
 using media_testing::IosReturn;
@@ -508,6 +511,138 @@ TEST(IosPhoneTest, ASpeakerCallRewrittenToTheEarpieceIsTakenBack) {
   EXPECT_TRUE(rig.KeepBothHearing());
   AudioSession::ForgetSpeakerChoice();
 }
+
+class IosCallKitRouteTest : public ::testing::TestWithParam<IosCallKitRoute> {};
+
+/**
+ * R13: CallKit's activation came after the call had activated the session itself (its didActivate later than the
+ * wait), and put the call on the earpiece although Speaker was chosen. The call is on Speaker again by the
+ * reconciliation, and a tap takes at once, also when iOS still counts the earlier speaker override as set.
+ */
+void LateCallKitActivationOnASpeakerCall(const IosCallKitRoute route, const bool tap) {
+  FaultScript script;
+  IosRules rules;
+  rules.callkit_route = route;
+  IosAudioSession::Options options;
+  options.system_activation_wait = std::chrono::milliseconds(200);
+  EmulatedIosPhone phone(script, rules, options);
+  AudioSession::SetSystemManaged(true);
+  PhoneCallRig rig(script);
+  ASSERT_EQ(rig.Start(), "");
+  ASSERT_TRUE(rig.WaitBothHear(kStart));
+  AudioSession::SetSpeakerphoneOn(true);
+  ASSERT_TRUE(phone.Settle());
+  ASSERT_EQ(phone.Read().output, IosPortType::Speaker);
+
+  phone.CallKitActivates();
+  if (tap) {
+    ASSERT_TRUE(phone.Settle());
+    AudioSession::SetSpeakerphoneOn(true); // the button reads "not switched"; the person taps it
+    EXPECT_TRUE(phone.Settle());
+    EXPECT_EQ(phone.Read().output, IosPortType::Speaker) << "the Speaker tap did not take";
+  } else {
+    EXPECT_TRUE(media_testing::WaitUntil([&phone] { return phone.Read().output == IosPortType::Speaker; }, kRecover))
+        << "the speaker the call chose";
+  }
+  EXPECT_EQ(AudioSession::CurrentOutput(), AudioSession::AudioOutput::Speaker);
+  EXPECT_TRUE(rig.KeepBothHearing());
+  ASSERT_TRUE(rig.Stop());
+  AudioSession::ForgetSpeakerChoice();
+  AudioSession::SetSystemManaged(false);
+  phone.CallKitDeactivates();
+}
+
+TEST_P(IosCallKitRouteTest, ALateCallKitActivationIsTakenBackToTheSpeaker) {
+  LateCallKitActivationOnASpeakerCall(GetParam(), /*tap=*/false);
+}
+
+TEST_P(IosCallKitRouteTest, ASpeakerTapAfterALateCallKitActivationTakes) {
+  LateCallKitActivationOnASpeakerCall(GetParam(), /*tap=*/true);
+}
+
+INSTANTIATE_TEST_SUITE_P(CallKit, IosCallKitRouteTest,
+                         ::testing::Values(IosCallKitRoute::ToEarpiece, IosCallKitRoute::ToEarpieceOverrideKept),
+                         [](const auto& info) {
+                           return info.param == IosCallKitRoute::ToEarpiece ? "OverrideGone" : "OverrideKept";
+                         });
+
+/** How a first call began and ended, and how the next one begins, for the Speaker tap in the next. */
+enum class FirstCall { App, CallKitReleasedOnTime, CallKitReleasedLate };
+enum class NextCall { App, AppWithRingback, CallKit };
+
+std::string TwoCallsName(const FirstCall first, const NextCall next) {
+  constexpr std::array<const char*, 3> kFirst = {"App", "CallKitReleasedOnTime", "CallKitReleasedLate"};
+  constexpr std::array<const char*, 3> kNext = {"App", "AppWithRingback", "CallKit"};
+  return std::string(kFirst.at(static_cast<size_t>(first))) + "_Then" + kNext.at(static_cast<size_t>(next));
+}
+
+class IosSpeakerAfterACallTest : public ::testing::TestWithParam<std::tuple<FirstCall, NextCall>> {};
+
+// A call on the speaker, then another call: nothing the first left (its speaker choice, CallKit's activation, its
+// release) keeps the next one's Speaker tap from taking.
+TEST_P(IosSpeakerAfterACallTest, TheNextCallsSpeakerTapTakes) {
+  const auto [first, next] = GetParam();
+  FaultScript script;
+  EmulatedIosPhone phone(script);
+  {
+    const bool callkit = first != FirstCall::App;
+    if (callkit) {
+      AudioSession::SetSystemManaged(true);
+      phone.CallKitActivates();
+    }
+    PhoneCallRig rig(script);
+    ASSERT_EQ(rig.Start("call:first"), "");
+    ASSERT_TRUE(rig.WaitBothHear(kStart));
+    AudioSession::SetSpeakerphoneOn(true);
+    ASSERT_TRUE(phone.Settle());
+    ASSERT_EQ(phone.Read().output, IosPortType::Speaker);
+    ASSERT_TRUE(rig.Stop());
+    AudioSession::ForgetSpeakerChoice(); // no call on screen
+    if (callkit) {
+      AudioSession::SetSystemManaged(false); // the call left the system's screen
+    }
+    if (first == FirstCall::CallKitReleasedOnTime) {
+      phone.CallKitDeactivates();
+    }
+    EXPECT_TRUE(phone.Settle());
+  }
+  std::optional<AudioSession::VoipHold> ringback;
+  if (next == NextCall::CallKit) {
+    AudioSession::SetSystemManaged(true);
+  } else if (next == NextCall::AppWithRingback) {
+    ringback.emplace(AudioSession::VoipHold::Take("ringback"));
+  }
+  if (first == FirstCall::CallKitReleasedLate) {
+    phone.CallKitDeactivates();
+  }
+  if (next == NextCall::CallKit) {
+    phone.CallKitActivates();
+  }
+  PhoneCallRig rig(script);
+  ASSERT_EQ(rig.Start("call:next"), "");
+  ringback.reset();
+  ASSERT_TRUE(rig.WaitBothHear(kStart));
+  EXPECT_TRUE(phone.Settle());
+  EXPECT_EQ(phone.Read().output, IosPortType::Receiver) << "the next call starts on the earpiece";
+
+  AudioSession::SetSpeakerphoneOn(true);
+  EXPECT_TRUE(phone.Settle());
+  EXPECT_EQ(phone.Read().output, IosPortType::Speaker) << "the Speaker tap did not take";
+  EXPECT_EQ(AudioSession::CurrentOutput(), AudioSession::AudioOutput::Speaker);
+  ASSERT_TRUE(rig.Stop());
+  AudioSession::ForgetSpeakerChoice();
+  if (next == NextCall::CallKit) {
+    AudioSession::SetSystemManaged(false);
+    phone.CallKitDeactivates();
+  }
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    TwoCalls, IosSpeakerAfterACallTest,
+    ::testing::Combine(::testing::Values(FirstCall::App, FirstCall::CallKitReleasedOnTime,
+                                         FirstCall::CallKitReleasedLate),
+                       ::testing::Values(NextCall::App, NextCall::AppWithRingback, NextCall::CallKit)),
+    [](const auto& info) { return TwoCallsName(std::get<0>(info.param), std::get<1>(info.param)); });
 
 // AR014: a mode or a Bluetooth bit the OS reports its own way is not what the call needs of the session, so it is not
 // repaired. It was, every 30 s at the backoff's cap: each repair set the category again under the running call (a
