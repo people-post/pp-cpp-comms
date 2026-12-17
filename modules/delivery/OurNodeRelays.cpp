@@ -176,11 +176,11 @@ std::string OurNodeRelaysToJson(const OurNodeRelaysList& list) {
     }
     entry.set("addrs", ArrayValue(std::move(addrs)));
     if (!relay.relays.empty()) {
-      std::vector<Value> relays;
-      for (const std::string& named : relay.relays) {
-        relays.push_back(Value(named));
+      std::vector<Value> named;
+      for (const std::string& peer : relay.relays) {
+        named.push_back(Value(peer));
       }
-      entry.set("relays", ArrayValue(std::move(relays)));
+      entry.set("relays", ArrayValue(std::move(named)));
     }
     if (!relay.owner.empty()) {
       entry.set("owner", relay.owner);
