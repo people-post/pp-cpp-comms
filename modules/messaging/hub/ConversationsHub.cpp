@@ -187,7 +187,7 @@ void ConversationsHub::UnhookRuntimes() {
   // signer capture it). After Shutdown: nothing of theirs runs for the hub any more.
   relays_.SetSigner({});
   relays_.NodeRelays().SetOnMail({});
-  relays_.NodeRelays().SetInvitePorts({});
+  relays_.NodeRelays().SetAccountPorts({});
   link_status_.SetPorts({});
   known_people_.SetPorts({});
   own_account_.SetPorts({});
@@ -2293,8 +2293,15 @@ void ConversationsHub::WireRelayGrants() {
   system_controls_.Bind(grants.Family());
   // Invites to node relays: given and taken over the control lane, like grants; a contact not blocked may be invited to
   // a relay we own.
-  relays_.NodeRelays().SetInvitePorts(
+  relays_.NodeRelays().SetAccountPorts(
       {.sign = [identity = identity_](const ByteVector& bytes) { return identity->SignBytes(bytes); },
+       .own_key = [identity = identity_]() -> Roe<std::string> {
+         auto loaded = identity->Get();
+         if (!loaded) {
+           return loaded.error();
+         }
+         return TypedKeyB64(pp::crypto::BlobKind::kSignaturePublicKey, loaded->account_signing_public_key_b64);
+       },
        .account_key = [keys = account_keys_](const std::string& account) -> std::optional<std::string> {
          auto kept = keys ? keys->Kept(account) : Roe<std::optional<PeerCardRecord>>(Error("no keys"));
          if (!kept || !*kept || (*kept)->keys.signing_public_key_b64.empty()) {
@@ -2306,7 +2313,14 @@ void ConversationsHub::WireRelayGrants() {
          return mesh_messaging_ ? mesh_messaging_->SendControl(account, notice) : Roe<void>(Error("messaging is down"));
        },
        .invitable = [peers = grant_peers_.get()](
-                        const std::string& account) { return peers->Granted(account) && !peers->IsBlocked(account); }});
+                        const std::string& account) { return peers->Granted(account) && !peers->IsBlocked(account); },
+       .register_now =
+           [this](const std::string& key) {
+             if (const auto registrations = registrations_.OtherRelayRegistrations()) {
+               registrations->MakeDue(key); // paid for: its backoff is over
+             }
+             registrations_.RegisterOnOtherRelaysSoon();
+           }});
   if (RelayInvites* invites = relays_.NodeRelays().Invites()) {
     system_controls_.Bind(
         relay_invite::MakeFamily([invites](const relay_invite::Notice& notice, const std::string& sender) {
@@ -3189,6 +3203,28 @@ Roe<void> ConversationsHub::AcceptRelayInvite(const RelayId& relay_id) {
 Roe<void> ConversationsHub::DeclineRelayInvite(const RelayId& relay_id) {
   RelayInvites* const invites = relays_.NodeRelays().Invites();
   return invites ? invites->Decline(relay_id) : Roe<void>(Error(NodeRelaysWorkflow::kClosed));
+}
+
+Roe<std::vector<RelayOffer>> ConversationsHub::NodeRelayOffers(const RelayId& relay_id) {
+  NodeRelayPayments* const payments = relays_.NodeRelays().Payments();
+  return payments ? payments->Offers(relay_id) : Roe<std::vector<RelayOffer>>(Error(NodeRelaysWorkflow::kClosed));
+}
+
+Roe<RelayOfferSetOutcome> ConversationsHub::SetNodeRelayOffer(const RelayId& relay_id, const RelayOffer& terms,
+                                                              const std::optional<RelayPayTo>& pay_to) {
+  NodeRelayPayments* const payments = relays_.NodeRelays().Payments();
+  return payments ? payments->SetOffer(relay_id, terms, pay_to)
+                  : Roe<RelayOfferSetOutcome>(Error(NodeRelaysWorkflow::kClosed));
+}
+
+Roe<NodeRelayPayment> ConversationsHub::NodeRelayPayQuote(const RelayId& relay_id, const uint64_t periods) {
+  NodeRelayPayments* const payments = relays_.NodeRelays().Payments();
+  return payments ? payments->Quote(relay_id, periods) : Roe<NodeRelayPayment>(Error(NodeRelaysWorkflow::kClosed));
+}
+
+Roe<NodeRelayPayment> ConversationsHub::NodeRelayPayStatus(const RelayId& relay_id) {
+  NodeRelayPayments* const payments = relays_.NodeRelays().Payments();
+  return payments ? payments->Status(relay_id) : Roe<NodeRelayPayment>(Error(NodeRelaysWorkflow::kClosed));
 }
 
 Roe<void> ConversationsHub::SetDelivery(const DeliveryMode mode) {

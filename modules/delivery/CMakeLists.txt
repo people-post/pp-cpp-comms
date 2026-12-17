@@ -109,6 +109,7 @@ if(NOT PP_HEADLESS)
       hub/MyRelaysWorkflow.cpp
       hub/NodeRelaysWorkflow.cpp
       hub/NodeRelayAccess.cpp
+      hub/NodeRelayPayments.cpp
       hub/RelayInvites.cpp
       hub/PeerAccess.cpp
       hub/PeerWarmMarks.cpp

@@ -295,7 +295,7 @@ another session's signature, a notice for another's stream, a second key), and t
 live-session engine; [`testing/`](../testing/) — the simulator and the hub's fakes. Its targets are in
 [`CMakeLists.txt`](../CMakeLists.txt) (all built headless too); its tests carry the CTest label `capability:live`.
 
-**Below it:** media, people, net and the base; its code uses the base and media only (and the mesh and Amp), its media
+**Below it:** media, people, payment, net and the base; its code uses the base and media only (and the mesh and Amp), its media
 legs' tests people's and net's libs too, for the mesh's test harness.
 Above it: calls and broadcast.
 

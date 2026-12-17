@@ -86,29 +86,31 @@ void NodeRelayAccess::Open(const std::string& data_dir, Ports ports) {
   workflow_ = std::make_unique<NodeRelaysWorkflow>(*store_, std::move(workflow));
   RelayInvites::Ports invites;
   invites.account_id = ports_.account_id;
-  invites.sign = [this](const ByteVector& bytes) -> Roe<std::string> {
-    ProviderBytesSigner sign;
+  const ProviderBytesSigner sign = [this](const ByteVector& bytes) -> Roe<std::string> {
+    ProviderBytesSigner held;
     {
       std::lock_guard lock(mu_);
-      sign = invite_ports_.sign;
+      held = account_ports_.sign;
     }
-    return sign ? sign(bytes) : Roe<std::string>(Error("relay invite: messaging is not up"));
+    return held ? held(bytes) : Roe<std::string>(Error("messaging is not up: nothing signs for the account"));
   };
-  invites.account_key = [this](const std::string& account) -> std::optional<std::string> {
+  const auto account_key = [this](const std::string& account) -> std::optional<std::string> {
     std::lock_guard lock(mu_);
-    return invite_ports_.account_key ? invite_ports_.account_key(account) : std::nullopt;
+    return account_ports_.account_key ? account_ports_.account_key(account) : std::nullopt;
   };
+  invites.sign = sign;
+  invites.account_key = account_key;
   invites.send = [this](const std::string& account, const ThreadMessage& notice) -> Roe<void> {
     std::function<Roe<void>(const std::string&, const ThreadMessage&)> send;
     {
       std::lock_guard lock(mu_);
-      send = invite_ports_.send;
+      send = account_ports_.send;
     }
     return send ? send(account, notice) : Roe<void>(Error("relay invite: messaging is not up"));
   };
   invites.invitable = [this](const std::string& account) {
     std::lock_guard lock(mu_);
-    return invite_ports_.invitable && invite_ports_.invitable(account);
+    return account_ports_.invitable && account_ports_.invitable(account);
   };
   invites.revoke_at_relay = [this](const OurNodeRelay& relay, const std::string& invitee, const bool delete_mail) {
     return RevokeAtRelay(relay, invitee, delete_mail);
@@ -120,11 +122,35 @@ void NodeRelayAccess::Open(const std::string& data_dir, Ports ports) {
   };
   invites.changed = ports_.changed;
   invites_ = std::make_unique<RelayInvites>(*store_, std::move(invites));
+  NodeRelayPayments::Ports payments;
+  payments.account_id = ports_.account_id;
+  payments.account_key = [this]() -> Roe<std::string> {
+    std::function<Roe<std::string>()> own_key;
+    {
+      std::lock_guard lock(mu_);
+      own_key = account_ports_.own_key;
+    }
+    return own_key ? own_key() : Roe<std::string>(Error("node relay: messaging is not up"));
+  };
+  payments.owner_key = account_key;
+  payments.sign = sign;
+  payments.reach = [this](const RelayId& relay_id) { return PaymentReach(relay_id); };
+  payments.paid = [this](const RelayId& relay_id) {
+    std::function<void(const std::string&)> register_now;
+    {
+      std::lock_guard lock(mu_);
+      register_now = account_ports_.register_now;
+    }
+    if (register_now) {
+      register_now(NodeRelayKey(relay_id));
+    }
+  };
+  payments_ = std::make_unique<NodeRelayPayments>(*store_, std::move(payments));
 }
 
-void NodeRelayAccess::SetInvitePorts(InvitePorts ports) {
+void NodeRelayAccess::SetAccountPorts(AccountPorts ports) {
   std::lock_guard lock(mu_);
-  invite_ports_ = std::move(ports);
+  account_ports_ = std::move(ports);
 }
 
 Roe<void> NodeRelayAccess::RevokeAtRelay(const OurNodeRelay& relay, const std::string& invitee,
@@ -349,6 +375,38 @@ std::shared_ptr<IRelayTransport> NodeRelayAccess::ClaimTransport(const NodeClaim
   std::erase_if(claims_, [](const std::weak_ptr<AmpRelayTransport>& held) { return held.expired(); });
   claims_.push_back(transport);
   return transport;
+}
+
+std::optional<NodeRelayReach> NodeRelayAccess::PaymentReach(const RelayId& relay_id) {
+  const OurNodeRelaysList list = store_ ? store_->List() : OurNodeRelaysList{};
+  std::lock_guard lock(mu_);
+  if (call_port_ == nullptr) {
+    return std::nullopt;
+  }
+  if (const OurNodeRelay* listed = list.Find(relay_id)) {
+    const std::string key = NodeRelayKey(relay_id);
+    for (const Clients& clients : clients_) {
+      if (clients.key == key && clients.transport) {
+        return NodeRelayReach{.transport = clients.transport,
+                              .audience = std::make_shared<NodeRelayAudience>(listed->peer_id)};
+      }
+    }
+    return std::nullopt; // not built yet
+  }
+  const ReceivedInvite* invite = list.InviteTo(relay_id);
+  if (invite == nullptr || invite->link.peer_id.empty()) {
+    return std::nullopt;
+  }
+  // Invited, not added: its price may be read and a quote asked for before the person accepts.
+  const NodeRelayLink& link = invite->link;
+  if (!link.relays.empty()) {
+    call_port_->NameRelays(link.peer_id, link.relays);
+  }
+  auto transport =
+      std::make_shared<AmpRelayTransport>(call_port_, link.peer_id, RelayDialHints(link.peer_id, link.addrs));
+  std::erase_if(claims_, [](const std::weak_ptr<AmpRelayTransport>& held) { return held.expired(); });
+  claims_.push_back(transport);
+  return NodeRelayReach{.transport = transport, .audience = std::make_shared<NodeRelayAudience>(link.peer_id)};
 }
 
 Roe<RelayCertificate> NodeRelayAccess::CheckIdentity(const NodeRelayLink& link) const {

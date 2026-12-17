@@ -523,6 +523,18 @@ public:
   std::vector<NodeRelayStatus> NodeRelays();
   /** A transport to the new node `code` names (NodeRelayAccess::ClaimTransport); null while the mesh is down. */
   std::shared_ptr<IRelayTransport> NodeClaimTransport(const NodeClaimCode& code);
+  /**
+   * Paying a node relay (pp-specs contracts/relay/PAYMENT.md; NodeRelayPayments): the offers it serves, checked under
+   * its owner's key; our offer on a relay we own (`terms`: who, limits, price per period; `pay_to`: where a price is
+   * paid), signed and sent, the relay's refusal as the outcome; a quote for `periods` and the status of our newest one,
+   * each checked against the owner's offer, with the payment request text when something is left to pay. For a relay
+   * of ours, or one we are invited to. Block: a worker; Unreachable while the mesh is down.
+   */
+  Roe<std::vector<RelayOffer>> NodeRelayOffers(const RelayId& relay_id);
+  Roe<RelayOfferSetOutcome> SetNodeRelayOffer(const RelayId& relay_id, const RelayOffer& terms,
+                                              const std::optional<RelayPayTo>& pay_to);
+  Roe<NodeRelayPayment> NodeRelayPayQuote(const RelayId& relay_id, uint64_t periods);
+  Roe<NodeRelayPayment> NodeRelayPayStatus(const RelayId& relay_id);
   /** How contacts deliver to us: `first` or `all`, on our card. Blocks: a worker. */
   Roe<void> SetDelivery(DeliveryMode mode);
   /**

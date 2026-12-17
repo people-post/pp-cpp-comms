@@ -40,7 +40,7 @@ is the app's (its session's), on our relays' registrations until the provider's 
 them. The account card service stays delivery's; contact actions, sharing a contact into a chat and peer labels stay
 messaging's.
 
-**Below it:** delivery, content, net, people and the base; card exchange uses delivery's contact-card payloads
+**Below it:** delivery, content, net, payment, people and the base; card exchange uses delivery's contact-card payloads
 (`common/chat`). Messaging builds on it; calls and broadcast do not use it.
 
 This folder holds the capability's own docs: documentation lives with what it describes.

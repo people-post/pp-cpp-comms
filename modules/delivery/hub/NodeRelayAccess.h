@@ -4,6 +4,7 @@
 #include "core/net/NodeClaimCode.h"
 #include "delivery/AmpRelayWatch.h"
 #include "delivery/RelayInboxCoordinator.h"
+#include "delivery/hub/NodeRelayPayments.h"
 #include "delivery/hub/NodeRelaysWorkflow.h"
 #include "delivery/hub/RelayInvites.h"
 #include "delivery/OurNodeRelays.h"
@@ -76,19 +77,26 @@ public:
   void Close();
 
   /**
-   * What invites need of the account (RelayInvites::Ports): our account key's signature, an account's key, the control
-   * lane, who may be invited. Set once messaging is up (the hub); none: no invite is given or taken.
+   * What invites and payments need of the account (RelayInvites::Ports, NodeRelayPayments::Ports): our account key's
+   * signature and its public key, an account's key, the control lane, who may be invited, and our registration on a
+   * relay made due. Set once messaging is up (the hub); none: no invite is given or taken, nothing is paid.
    */
-  struct InvitePorts {
+  struct AccountPorts {
     ProviderBytesSigner sign;
+    /** Our account's signing key, typed standard base64. */
+    std::function<Roe<std::string>()> own_key;
     std::function<std::optional<std::string>(const std::string& account)> account_key;
     std::function<Roe<void>(const std::string& account, const ThreadMessage& notice)> send;
     std::function<bool(const std::string& account)> invitable;
+    /** Our registration on the relay of `key` (NodeRelayKey) is due now: it was paid for. */
+    std::function<void(const std::string& key)> register_now;
   };
-  void SetInvitePorts(InvitePorts ports);
+  void SetAccountPorts(AccountPorts ports);
 
   NodeRelaysWorkflow* Workflow() { return workflow_.get(); }
   RelayInvites* Invites() { return invites_.get(); }
+  /** Paying a node relay: its offers, our offer on ours, a quote and its status. */
+  NodeRelayPayments* Payments() { return payments_.get(); }
   OurNodeRelaysStore* Store() { return store_.get(); }
   /** The inboxes to poll, keyed by NodeRelayKey; none while the mesh is detached. */
   std::vector<RelayInbox> Inboxes() const;
@@ -130,6 +138,11 @@ private:
   };
   /** Our relay `relay` is told the invite of `invitee` ended: its signed `invite-revoke`, over Amp. */
   Roe<void> RevokeAtRelay(const OurNodeRelay& relay, const std::string& invitee, bool delete_mail);
+  /**
+   * Where a payment call to `relay_id` goes: our listed relay's transport, or for a relay we are invited to and have not
+   * added, one to the PeerId its link names (detached with the mesh, as a claim's). None while the mesh is down.
+   */
+  std::optional<NodeRelayReach> PaymentReach(const RelayId& relay_id);
   /** The identity check an Add runs: over Amp, on the port attached now. */
   Roe<RelayCertificate> CheckIdentity(const NodeRelayLink& link) const;
   void StartWatchLocked(Clients& clients);
@@ -138,7 +151,8 @@ private:
   std::unique_ptr<OurNodeRelaysStore> store_;
   std::unique_ptr<NodeRelaysWorkflow> workflow_;
   std::unique_ptr<RelayInvites> invites_;
-  InvitePorts invite_ports_; // guarded by mu_
+  std::unique_ptr<NodeRelayPayments> payments_;
+  AccountPorts account_ports_; // guarded by mu_
   mutable std::mutex mu_;
   std::shared_ptr<PeerPort> call_port_;                    // guarded by mu_: the relay protocol, RelayCallPolicy
   std::shared_ptr<PeerPort> watch_port_;                   // guarded by mu_: the relay protocol, RelayWatchPolicy
@@ -155,7 +169,7 @@ private:
     int64_t proven_ms = 0;
   };
   std::vector<Other> others_; // guarded by mu_: the newest proven last
-  /** Claim transports handed out (ClaimTransport), detached with the mesh. */
+  /** Transports handed out (ClaimTransport, a pending invite's PaymentReach), detached with the mesh. */
   std::vector<std::weak_ptr<AmpRelayTransport>> claims_; // guarded by mu_
 };
 

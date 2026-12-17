@@ -7,15 +7,15 @@
 include_guard(GLOBAL)
 get_filename_component(PP_COMMS_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 
-# What each module builds on, pp-cpp-core's capabilities included; scripts/check/check_module_edges.py holds the
-# includes to it.
-set(PP_CAPABILITY_BELOW_content base people net)
-set(PP_CAPABILITY_BELOW_delivery base people net content)
+# What each module builds on, pp-cpp-core's capabilities included (core's net builds on its payment, so a module on net
+# has payment too); scripts/check/check_module_edges.py holds the includes to it.
+set(PP_CAPABILITY_BELOW_content base people payment net)
+set(PP_CAPABILITY_BELOW_delivery base people payment net content)
 set(PP_CAPABILITY_BELOW_pricing base people payment net content delivery)
-set(PP_CAPABILITY_BELOW_account base people net content delivery)
+set(PP_CAPABILITY_BELOW_account base people payment net content delivery)
 set(PP_CAPABILITY_BELOW_conversation base people payment net content delivery pricing)
 set(PP_CAPABILITY_BELOW_media base)
-set(PP_CAPABILITY_BELOW_live base people net media)
+set(PP_CAPABILITY_BELOW_live base people payment net media)
 set(PP_CAPABILITY_BELOW_messaging base people payment net content delivery pricing conversation account media)
 set(PP_CAPABILITY_BELOW_calls base people payment net content delivery pricing conversation media live)
 # The order their targets need the ones below them defined first.

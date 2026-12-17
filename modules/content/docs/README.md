@@ -17,6 +17,6 @@ come here with the conversation layer.
 Its targets are in [`CMakeLists.txt`](../CMakeLists.txt) (`pp_content_common`, headers only; `pp_lib_content`; `pp_domain_content`; and `pp_lib_content_testing` with the
 index in memory for tests); its tests carry the CTest label `capability:content`.
 
-**Below it:** people, net and the base. Its SQLite index is the app's (in the app's storage).
+**Below it:** people, payment, net and the base. Its SQLite index is the app's (in the app's storage).
 
 This folder holds the capability's own docs: documentation lives with what it describes.

@@ -1,0 +1,216 @@
+#include "delivery/hub/NodeRelayPayments.h"
+
+#include "core/error/AppError.h"
+#include "core/payment/codec/PayRequest.h"
+
+#include "common/Logger.h"
+#include "common/Utilities.h"
+
+#include <string>
+#include <utility>
+#include "delivery/types/Names.h"
+
+namespace pp::delivery {
+
+NodeRelayPayments::NodeRelayPayments(OurNodeRelaysStore& store, Ports ports)
+    : store_(store), ports_(std::move(ports)) {}
+
+int64_t NodeRelayPayments::Now() const {
+  return ports_.now_ms ? ports_.now_ms() : util::NowUnixMs();
+}
+
+Roe<NodeRelayPayments::Relay> NodeRelayPayments::Find(const RelayId& relay_id) const {
+  const OurNodeRelaysList list = store_.List();
+  Relay relay;
+  const ReceivedInvite* invite = list.InviteTo(relay_id);
+  if (const OurNodeRelay* listed = list.Find(relay_id)) {
+    relay.owner = listed->owner;
+  } else if (invite != nullptr) {
+    relay.owner = invite->invite.provider; // invited, not added yet
+  } else {
+    return Error("node relay: not one of ours, and no invite to it");
+  }
+  if (relay.owner.empty()) {
+    return Error("node relay: its certificate names no owner");
+  }
+  if (invite != nullptr) {
+    relay.invite = RelayInviteToJson(invite->invite); // what admits us there until we are registered
+  }
+  return relay;
+}
+
+Roe<NodeRelayReach> NodeRelayPayments::Reach(const RelayId& relay_id) const {
+  auto reach = ports_.reach ? ports_.reach(relay_id) : std::nullopt;
+  if (!reach || !reach->transport || !reach->audience) {
+    return AppError::Network(Err::Network::Unreachable, "the node relay is not reached now");
+  }
+  return *reach;
+}
+
+Roe<std::vector<RelayOffer>> NodeRelayPayments::ReadOffers(const RelayId& relay_id, const NodeRelayReach& reach,
+                                                           const std::string& owner) const {
+  const std::string ours = ports_.account_id ? ports_.account_id() : std::string();
+  std::optional<std::string> key;
+  if (!ours.empty() && owner == ours) {
+    auto own = ports_.account_key ? ports_.account_key() : Roe<std::string>(Error("node relay: no account key"));
+    if (!own) {
+      return own.error();
+    }
+    key = *own;
+  } else if (ports_.owner_key) {
+    key = ports_.owner_key(owner);
+  }
+  if (!key || key->empty()) {
+    return Error("node relay: its owner's key is not known");
+  }
+  return RelayPaymentClient(reach.transport, reach.audience).Offers(relay_id, owner, *key);
+}
+
+Roe<std::optional<RelayOffer>> NodeRelayPayments::FriendsOffer(const RelayId& relay_id, const NodeRelayReach& reach,
+                                                               const std::string& owner) const {
+  auto offers = ReadOffers(relay_id, reach, owner);
+  if (!offers) {
+    return offers.error();
+  }
+  for (const RelayOffer& offer : *offers) {
+    if (offer.who == RelayOfferWho::Friends) {
+      return std::optional<RelayOffer>(offer);
+    }
+  }
+  return std::optional<RelayOffer>(); // none: the relay is free
+}
+
+Roe<std::vector<RelayOffer>> NodeRelayPayments::Offers(const RelayId& relay_id) {
+  auto relay = Find(relay_id);
+  if (!relay) {
+    return relay.error();
+  }
+  auto reach = Reach(relay_id);
+  if (!reach) {
+    return reach.error();
+  }
+  return ReadOffers(relay_id, *reach, relay->owner);
+}
+
+Roe<RelayOfferSetOutcome> NodeRelayPayments::SetOffer(const RelayId& relay_id, RelayOffer terms,
+                                                      const std::optional<RelayPayTo>& pay_to) {
+  const std::string ours = ports_.account_id ? ports_.account_id() : std::string();
+  const OurNodeRelaysList list = store_.List();
+  const OurNodeRelay* relay = list.Find(relay_id);
+  if (ours.empty() || relay == nullptr || relay->owner != ours) {
+    return Error("node relay: an offer is its owner's, and this relay is not ours");
+  }
+  if (!ports_.sign) {
+    return Error("node relay: no account to sign the offer");
+  }
+  auto reach = Reach(relay_id);
+  if (!reach) {
+    return reach.error();
+  }
+  terms.provider = ours;
+  terms.relay_id = relay_id;
+  terms.issued_at = Now(); // a new record needs a later issued_at than the one the relay holds
+  terms.signature.clear();
+  if (pay_to) {
+    auto ext = WithRelayPayTo(terms.ext, *pay_to);
+    if (!ext) {
+      return ext.error();
+    }
+    terms.ext = std::move(*ext);
+  }
+  auto offer = SignRelayOffer(std::move(terms), ports_.sign);
+  if (!offer) {
+    return offer.error();
+  }
+  return RelayPaymentClient(reach->transport, reach->audience).SetOffer(*offer);
+}
+
+Roe<RelayPayQuoteResult> NodeRelayPayments::Ask(const NodeRelayReach& reach, const uint64_t periods,
+                                                const std::optional<Object>& invite) const {
+  if (!ports_.account_key || !ports_.sign) {
+    return Error("node relay: no account to ask for a quote");
+  }
+  auto key = ports_.account_key();
+  if (!key) {
+    return key.error();
+  }
+  const RelayAuthSigner sign = [sign = ports_.sign](const std::vector<uint8_t>& bytes) { return sign(bytes); };
+  RelayPaymentClient client(reach.transport, reach.audience);
+  return periods == 0 ? client.QuoteStatus(*key, invite, sign, Now())
+                      : client.Quote(*key, periods, invite, sign, Now());
+}
+
+NodeRelayPayment NodeRelayPayments::Checked(const RelayId& relay_id, const RelayPayQuoteResult& answer,
+                                            const std::optional<RelayOffer>& offer) const {
+  NodeRelayPayment payment{.outcome = answer.outcome, .quote = answer.quote, .offer = offer};
+  if (answer.outcome != RelayPayQuoteOutcome::kAnswered) {
+    return payment;
+  }
+  const RelayPayQuote& quote = answer.quote;
+  payment.matches = quote.HasQuote() && offer && RelayPayQuoteMatchesOffer(quote, *offer);
+  if (payment.matches && quote.state == RelayPayState::kPending) {
+    if (auto request = PayRequestForQuote(quote, *offer)) {
+      payment.request_text = PayRequestText(*request);
+    } // else nothing is left to pay: what was received and seen reaches the amount
+  }
+  const bool credited = quote.state == RelayPayState::kCredited;
+  const bool admitted = quote.admitted_until > Now();
+  if ((credited || admitted) && ports_.paid && store_.List().Find(relay_id) != nullptr) {
+    ports_.paid(relay_id); // our registration there need not wait for its backoff
+  }
+  return payment;
+}
+
+Roe<NodeRelayPayment> NodeRelayPayments::Quote(const RelayId& relay_id, const uint64_t periods) {
+  if (periods == 0 || periods > kMaxRelayPayPeriods) {
+    return Error("a quote buys 1 to " + std::to_string(kMaxRelayPayPeriods) + " periods");
+  }
+  auto relay = Find(relay_id);
+  if (!relay) {
+    return relay.error();
+  }
+  auto reach = Reach(relay_id);
+  if (!reach) {
+    return reach.error();
+  }
+  // PAYMENT.md: a quote that differs is checked once more against the offer read again, then not shown.
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    auto offer = FriendsOffer(relay_id, *reach, relay->owner);
+    if (!offer) {
+      return offer.error();
+    }
+    auto answer = Ask(*reach, periods, relay->invite);
+    if (!answer) {
+      return answer.error();
+    }
+    NodeRelayPayment payment = Checked(relay_id, *answer, *offer);
+    if (payment.outcome != RelayPayQuoteOutcome::kAnswered || !payment.quote.HasQuote() || payment.matches) {
+      return payment;
+    }
+    logging::getLogger("NodeRelays").warning << "node relay quote does not match its owner's offer"
+                                             << (attempt == 0 ? ": reading the offer again" : ": not shown");
+  }
+  return Error(kQuoteMismatch);
+}
+
+Roe<NodeRelayPayment> NodeRelayPayments::Status(const RelayId& relay_id) {
+  auto relay = Find(relay_id);
+  if (!relay) {
+    return relay.error();
+  }
+  auto reach = Reach(relay_id);
+  if (!reach) {
+    return reach.error();
+  }
+  auto offer = FriendsOffer(relay_id, *reach, relay->owner);
+  if (!offer) {
+    return offer.error();
+  }
+  auto answer = Ask(*reach, 0, relay->invite);
+  if (!answer) {
+    return answer.error();
+  }
+  return Checked(relay_id, *answer, *offer);
+}
+
+} // namespace pp::delivery

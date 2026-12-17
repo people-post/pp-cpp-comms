@@ -1,0 +1,122 @@
+#pragma once
+
+#include "delivery/OurNodeRelays.h"
+
+#include "core/net/RelayAudience.h"
+#include "core/net/RelayPayment.h"
+#include "core/net/RelayTransport.h"
+#include "core/net/certificate/NodeRelayRecords.h"
+#include "core/net/certificate/RelayOwnership.h"
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+#include "delivery/types/Names.h"
+
+namespace pp::delivery {
+
+/** Where a node relay's calls go: its transport and the audience they are signed for, held through the call. */
+struct NodeRelayReach {
+  std::shared_ptr<IRelayTransport> transport;
+  std::shared_ptr<IRelayAudience> audience;
+};
+
+/**
+ * A quote or the status, checked (pp-specs contracts/relay/PAYMENT.md § The quote call): what the app shows, and the
+ * payment request a wallet takes, made only from a quote that matches the owner's offer.
+ */
+struct NodeRelayPayment {
+  /** kAnswered: `quote` is the relay's answer. Otherwise the relay refused (invite_required, payment_unavailable, busy). */
+  RelayPayQuoteOutcome outcome = RelayPayQuoteOutcome::kAnswered;
+  /** As the relay answered, `seen` and `admitted_until` included ("payment seen, you're in" before the credit). */
+  RelayPayQuote quote;
+  /** The owner's offer to friends it was checked against; none: the relay has none (free). */
+  std::optional<RelayOffer> offer;
+  /**
+   * The quote matches `offer` (RelayPayQuoteMatchesOffer). A quote is always a matching one; the status may be a quote
+   * made under an earlier offer, shown but not offered for payment. False when there is no quote.
+   */
+  bool matches = false;
+  /**
+   * The payment request (PayRequestText) for what is left of a pending quote that matches: empty when there is none,
+   * and when the transfers received and seen already reach the amount (a person who paid is not asked again).
+   */
+  std::string request_text;
+};
+
+/**
+ * Paying a node relay (PAYMENT.md, NODE_RELAY_RECORDS.md § Offer): its owner's offers, the owner's `offer-set`, an
+ * account's quote and its status. What signs and what is checked stays here: the account key signs, the owner's key
+ * checks the offers, the kept invite goes with a quote, and a quote is checked against the offer before a payment
+ * request is made from it. Credited, or admitted on what is seen, our registration there is due at once.
+ *
+ * The calls block (Amp): a worker. Any thread.
+ */
+class NodeRelayPayments {
+public:
+  struct Ports {
+    /** Our Account ID ("": none yet). */
+    std::function<std::string()> account_id;
+    /** Our account's signing key, typed standard base64 (`pay-quote`'s `public_key`; our own offers' key). */
+    std::function<Roe<std::string>()> account_key;
+    /** Another account's signing key, typed standard base64, as kept from its card; none when not known. */
+    std::function<std::optional<std::string>(const std::string& account)> owner_key;
+    /** Signs with our account key: an offer, a quote call. */
+    ProviderBytesSigner sign;
+    /** The relay `relay_id` reached now: ours, or the one a pending invite names. None: not reached (no mesh). */
+    std::function<std::optional<NodeRelayReach>(const RelayId& relay_id)> reach;
+    /** Our relay `relay_id` was paid for (credited, or admitted on what is seen): register on it now. */
+    std::function<void(const RelayId& relay_id)> paid;
+    /** Unix ms; none: the wall clock. */
+    std::function<int64_t()> now_ms;
+  };
+
+  NodeRelayPayments(OurNodeRelaysStore& store, Ports ports);
+
+  /** The offers the relay serves, each checked under its owner's key (one that fails is left out). */
+  Roe<std::vector<RelayOffer>> Offers(const RelayId& relay_id);
+  /**
+   * Our relay's new offer: `terms` (who, limits, price per period) as ours for `relay_id`, issued now, with `pay_to`
+   * where a price is paid, signed (SignRelayOffer) and sent as `offer-set`. The relay's refusal comes back as its
+   * outcome: kPaymentUnavailable when it cannot read the ledger network `pay_to` names. An error for a relay that is
+   * not ours, an offer that cannot be signed (a price with nowhere to pay it), or no answer.
+   */
+  Roe<RelayOfferSetOutcome> SetOffer(const RelayId& relay_id, RelayOffer terms,
+                                     const std::optional<RelayPayTo>& pay_to);
+  /**
+   * A quote for `periods` (1 to kMaxRelayPayPeriods) of the relay's offer to friends. A quote that does not match the
+   * offer is asked for again once, after the offer is read again; one that still does not match is an error.
+   */
+  Roe<NodeRelayPayment> Quote(const RelayId& relay_id, uint64_t periods);
+  /** The account's newest quote there, or none: shown as it is, offered for payment only when it matches the offer. */
+  Roe<NodeRelayPayment> Status(const RelayId& relay_id);
+
+  /** A quote that differs from the owner's offer: not shown, not paid. */
+  static constexpr char kQuoteMismatch[] = "relay_quote_mismatch";
+
+private:
+  struct Relay {
+    std::string owner;
+    std::optional<Object> invite;
+  };
+  Roe<Relay> Find(const RelayId& relay_id) const;
+  Roe<NodeRelayReach> Reach(const RelayId& relay_id) const;
+  Roe<std::vector<RelayOffer>> ReadOffers(const RelayId& relay_id, const NodeRelayReach& reach,
+                                          const std::string& owner) const;
+  Roe<std::optional<RelayOffer>> FriendsOffer(const RelayId& relay_id, const NodeRelayReach& reach,
+                                              const std::string& owner) const;
+  Roe<RelayPayQuoteResult> Ask(const NodeRelayReach& reach, uint64_t periods,
+                               const std::optional<Object>& invite) const;
+  /** The checked answer, its request; `paid` when it says so. */
+  NodeRelayPayment Checked(const RelayId& relay_id, const RelayPayQuoteResult& answer,
+                           const std::optional<RelayOffer>& offer) const;
+  int64_t Now() const;
+
+  OurNodeRelaysStore& store_;
+  Ports ports_;
+};
+
+} // namespace pp::delivery
