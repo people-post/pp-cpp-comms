@@ -17,7 +17,7 @@
 
 #include "core/types/Localized.h"
 
-#include "core/base/Diag.h"
+#include "common/Diag.h"
 #include "delivery/TextSpans.h"
 #include "messaging/MentionAlert.h"
 #include "conversation/GroupRosterSync.h"
@@ -866,7 +866,7 @@ void MeshDeliveryOrchestrator::NotePeerNeedsUpdate(const std::string& account, c
   if (!tell) {
     return;
   }
-  DiagLine("chat.receive_failed")
+  logging::DiagLine("chat.receive_failed")
       .Add("reason", ReceiveFailureWord(ReceiveFailure::NeedsUpdate))
       .Ref("sender", account)
       .Emit();
@@ -904,7 +904,10 @@ void MeshDeliveryOrchestrator::MaybeSurfaceReceiveFailure(const RelayReceiveOutc
   notice.detail = outcome.receive_failure_detail;
   log().warning << "Inbound receive failure sender=" << notice.peer << " reason=" << ReceiveFailureWire(notice.receive)
                 << " family=" << notice.family << " detail=" << notice.detail;
-  DiagLine("chat.receive_failed").Add("reason", ReceiveFailureWord(notice.receive)).Ref("sender", notice.peer).Emit();
+  logging::DiagLine("chat.receive_failed")
+      .Add("reason", ReceiveFailureWord(notice.receive))
+      .Ref("sender", notice.peer)
+      .Emit();
 
   // One toast/system line per sender+reason within the cooldown — old relay backlog must not flood UI.
   const std::string rate_key = notice.peer + "|" + ReceiveFailureWire(notice.receive) + "|" + notice.family;
@@ -1448,7 +1451,7 @@ void MeshDeliveryOrchestrator::NotifyDeliveryIssue(const Thread& thread, const s
   notice.thread_id = thread.id;
   notice.message_id = message_id;
   notice.send = SendFailureForThread(failure, ResolveThreadTrust(thread) == TrustLevel::Friendly);
-  DiagLine("chat.send_failed").Add("failure", SendFailureWord(notice.send)).Ref("thread", thread.id).Emit();
+  logging::DiagLine("chat.send_failed").Add("failure", SendFailureWord(notice.send)).Ref("thread", thread.id).Emit();
   notice.detail = detail;
   AppRuntime::PostUI([this, notice]() {
     if (on_delivery_notice_) {

@@ -1,7 +1,7 @@
 #pragma once
 
-#include "core/base/Metrics.h"
-#include "core/base/ShareableLine.h"
+#include "common/Metrics.h"
+#include "common/ShareableLine.h"
 #include "core/diagnostics/OsPeakRss.h"
 
 #include <chrono>
@@ -16,11 +16,12 @@ namespace pp::content {
  * mark so far (start the app fresh to measure one operation), `ms` how long it took, `ok` 0 / 1. Sizes and
  * timings only: no names, ids or addresses. Only files of 1 MB and up are recorded.
  */
-inline void EmitAttachmentTransferMetric(const ShareWord dir, const uint64_t bytes, const int64_t ms, const bool ok) {
+inline void EmitAttachmentTransferMetric(const logging::ShareWord dir, const uint64_t bytes, const int64_t ms,
+                                         const bool ok) {
   if (bytes < 1000ULL * 1000ULL) {
     return;
   }
-  MetricsLine("attachment.transfer")
+  logging::MetricsLine("attachment.transfer")
       .Add("dir", dir)
       .Add("mb", bytes / (1000ULL * 1000ULL))
       .Add("peak_rss_mb", static_cast<uint64_t>(PeakResidentBytes() / (1000LL * 1000LL)))

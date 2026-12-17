@@ -4,7 +4,7 @@
 #include "media/MediaThreadName.h"
 #include "media/MicEndpoints.h"
 
-#include "core/base/Diag.h"
+#include "common/Diag.h"
 #include "common/Logger.h"
 
 #include <algorithm>
@@ -99,7 +99,7 @@ int64_t SteadyMs() {
       .count();
 }
 
-ShareWord KindWord(MediaDeviceKind kind) {
+logging::ShareWord KindWord(MediaDeviceKind kind) {
   switch (kind) {
     case MediaDeviceKind::Mic:
       return "mic";
@@ -111,7 +111,7 @@ ShareWord KindWord(MediaDeviceKind kind) {
   return "device";
 }
 
-ShareWord OpWord(MediaDeviceOp op) {
+logging::ShareWord OpWord(MediaDeviceOp op) {
   switch (op) {
     case MediaDeviceOp::Open:
       return "open";
@@ -227,7 +227,7 @@ struct MediaDeviceLane {
       }
       if (task.budget.count() > 0 && took_ms > task.budget.count()) {
         ArbiterLog().warning << name << " devices responding again: " << task.what << " took " << took_ms << "ms";
-        DiagLine("media.device_back")
+        logging::DiagLine("media.device_back")
             .Add("kind", KindWord(task.kind))
             .Add("op", OpWord(task.op))
             .Add("ms", took_ms)
@@ -255,7 +255,7 @@ struct MediaDeviceLane {
     }
     if (report) {
       ArbiterLog().warning << name << " devices not responding: " << stuck.what << " for " << stuck.ms << "ms";
-      DiagLine("media.device_stuck")
+      logging::DiagLine("media.device_stuck")
           .Add("kind", KindWord(stuck.kind))
           .Add("op", OpWord(stuck.op))
           .Add("ms", stuck.ms)

@@ -7,7 +7,7 @@
 #include "live/testing/OnOwner.h"
 #include "live/testing/PairPathFakes.h"
 
-#include "core/base/Diag.h"
+#include "common/Diag.h"
 #include "live/types/MediaSessionsOwner.h"
 #include "common/runtime/AppRuntime.h"
 #include "core/diagnostics/DiagnosticsSelfCheck.h"

@@ -1,0 +1,409 @@
+// Paying a node relay (pp-specs contracts/relay/PAYMENT.md): its owner's offers read under the owner's key, our offer
+// signed and sent, and a quote checked against the offer before a payment request is made from it — against a node
+// that answers as the contract says.
+
+#include "delivery/hub/NodeRelayPayments.h"
+
+#include "core/crypto/CryptoUtil.h"
+#include "core/crypto/MlDsa.h"
+#include "core/crypto/TypedBlob.h"
+#include "core/error/AppError.h"
+#include "core/payment/codec/PayReference.h"
+
+#include "common/ValueJson.h"
+
+#include <gtest/gtest.h>
+#include <sodium.h>
+
+#include <filesystem>
+#include <optional>
+#include <random>
+#include <string>
+#include <vector>
+
+#include "delivery/types/Names.h"
+
+namespace pp::delivery {
+namespace {
+
+namespace fs = std::filesystem;
+
+constexpr int64_t kNow = 1'800'000'000'000;
+constexpr uint64_t kPrice = 2'500'000;
+const RelayPayTo kPayTo{.network_id = "pp-testnet", .account = 1042};
+
+/** An account's key from a seed: its Account ID, its typed key and its signer. */
+struct Key {
+  MlDsaKeyPair pair;
+  std::string account_id;
+  std::string typed_b64;
+
+  static Key Of(const uint8_t seed) {
+    Key key;
+    key.pair = MlDsa::GenerateKeyPairFromSeed(ByteVector(pp::crypto::kMlDsa65SeedBytes, seed)).value();
+    key.account_id = AccountIdFromMlDsaPublicKey(key.pair.public_key).value();
+    key.typed_b64 = Base64Encode(TypedSigningPublicKey(key.pair.public_key).value());
+    return key;
+  }
+  ProviderBytesSigner Signer() const {
+    const ByteVector secret = pair.secret_key;
+    return [secret](const ByteVector& bytes) -> Roe<std::string> {
+      auto signature = MlDsa::Sign(secret, bytes);
+      if (!signature) {
+        return signature.error();
+      }
+      return Base64Encode(*signature);
+    };
+  }
+};
+
+RelayId IdOf(const uint8_t fill) {
+  return RelayId::FromRaw(ByteVector(kRelayIdBytes, fill)).value();
+}
+
+std::string Reference() {
+  PayReferenceBytes bytes{};
+  for (size_t i = 0; i < bytes.size(); ++i) {
+    bytes[i] = static_cast<uint8_t>(0xA0 + i);
+  }
+  return PayReferenceText(bytes);
+}
+
+/** A node relay as the contract has it answer: the offers it holds, the quote it gives, each call kept. */
+class FakeNode : public IRelayTransport {
+public:
+  struct Sent {
+    std::string op;
+    Object body;
+  };
+  Roe<RelayAnswer> Call(const std::string_view op, const Object& body) override {
+    sent.push_back({std::string(op), body});
+    if (op == "offers") {
+      return RelayAnswer{.status = 200, .body = pp::common::DumpJson(RelayOffersToJson(offers))};
+    }
+    if (op == "offer-set") {
+      return refusal.empty()
+                 ? RelayAnswer{.status = 200, .body = "{}"}
+                 : RelayAnswer{.status = refusal_status, .body = R"({"error":"x","code":")" + refusal + "\"}"};
+    }
+    if (op == "pay-quote") {
+      if (!refusal.empty()) {
+        return RelayAnswer{.status = refusal_status, .body = R"({"error":"x","code":")" + refusal + "\"}"};
+      }
+      const RelayPayQuote answer = quotes.size() > 1 ? quotes[std::min(quote_calls, quotes.size() - 1)] : quotes.at(0);
+      ++quote_calls;
+      return RelayAnswer{.status = 200, .body = pp::common::DumpJson(RelayPayQuoteToJson(answer))};
+    }
+    return Error("no such op");
+  }
+  size_t Count(const std::string& op) const {
+    return static_cast<size_t>(std::count_if(sent.begin(), sent.end(), [&op](const Sent& s) { return s.op == op; }));
+  }
+
+  std::vector<RelayOffer> offers;
+  std::vector<RelayPayQuote> quotes{RelayPayQuote{.state = RelayPayState::kNone}};
+  size_t quote_calls = 0;
+  std::string refusal;
+  long refusal_status = 400;
+  std::vector<Sent> sent;
+};
+
+class NodeRelayPaymentsTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    ASSERT_GE(sodium_init(), 0);
+    fs::remove_all(dir_);
+    store_.Load();
+  }
+  void TearDown() override { fs::remove_all(dir_); }
+
+  /** Our relay (we own it), or a friend's we added by its owner's invite. */
+  void List(const bool ours) {
+    OurNodeRelaysList list;
+    list.relays.push_back(OurNodeRelay{.relay_id = relay_id_,
+                                       .peer_id = "QmNode",
+                                       .owner = ours ? me_.account_id : owner_.account_id,
+                                       .certificate_b64 = "Y2VydA=="});
+    if (!ours) {
+      list.received.push_back(Invited());
+    }
+    ASSERT_TRUE(store_.Replace(list));
+  }
+  ReceivedInvite Invited() const {
+    return ReceivedInvite{.invite = RelayInvite{.relay_id = relay_id_,
+                                                .provider = owner_.account_id,
+                                                .invitee_account_id = me_.account_id,
+                                                .issued_at = kNow - 1000,
+                                                .expires_at = kNow + 1000000,
+                                                .signature = "c2ln"},
+                          .link = NodeRelayLink{.peer_id = "QmNode", .relay_id = relay_id_}};
+  }
+
+  NodeRelayPayments::Ports Ports() {
+    NodeRelayPayments::Ports ports;
+    ports.account_id = [this] { return me_.account_id; };
+    ports.account_key = [this]() -> Roe<std::string> { return me_.typed_b64; };
+    ports.owner_key = [this](const std::string& account) -> std::optional<std::string> {
+      if (account == owner_.account_id && owner_known_) {
+        return owner_.typed_b64;
+      }
+      return std::nullopt;
+    };
+    ports.sign = me_.Signer();
+    ports.reach = [this](const RelayId& relay_id) -> std::optional<NodeRelayReach> {
+      if (!reached_ || relay_id != relay_id_) {
+        return std::nullopt;
+      }
+      return NodeRelayReach{.transport = node_, .audience = std::make_shared<FixedRelayAudience>("QmNode")};
+    };
+    ports.paid = [this](const RelayId& relay_id) { paid_.push_back(relay_id); };
+    ports.now_ms = [] { return kNow; };
+    return ports;
+  }
+
+  /** The owner's offer to friends: `price` per month, paid to kPayTo. */
+  RelayOffer OwnersOffer(const uint64_t price = kPrice, const Key* signer = nullptr) const {
+    RelayOffer offer{.provider = owner_.account_id,
+                     .relay_id = relay_id_,
+                     .retention_days = 7,
+                     .max_records = 1000,
+                     .max_bytes = 16777216,
+                     .price_minor = price,
+                     .issued_at = kNow - 5000};
+    if (price > 0) {
+      offer.ext = WithRelayPayTo({}, kPayTo).value();
+    }
+    return SignRelayOffer(offer, (signer ? *signer : owner_).Signer()).value();
+  }
+  static RelayPayQuote Pending(const uint64_t periods = 3, const uint64_t received = 0) {
+    return RelayPayQuote{.state = RelayPayState::kPending,
+                         .network = kPayTo.network_id,
+                         .pay_to = kPayTo.account,
+                         .amount = periods * kPrice,
+                         .received = received,
+                         .periods = periods,
+                         .reference = Reference(),
+                         .expires_at = kNow + 60 * 60 * 1000};
+  }
+
+  fs::path dir_ = fs::temp_directory_path() / ("node_relay_pay_" + std::to_string(std::random_device{}()));
+  OurNodeRelaysStore store_{dir_.string()};
+  Key me_ = Key::Of(0x32);
+  Key owner_ = Key::Of(0x31);
+  RelayId relay_id_ = IdOf(0x21);
+  std::shared_ptr<FakeNode> node_ = std::make_shared<FakeNode>();
+  bool reached_ = true;
+  bool owner_known_ = true;
+  std::vector<RelayId> paid_;
+};
+
+TEST_F(NodeRelayPaymentsTest, AFriendsOffersAreReadUnderItsOwnersKey) {
+  List(false);
+  NodeRelayPayments payments(store_, Ports());
+  const Key stranger = Key::Of(0x33);
+  const RelayOffer offer = OwnersOffer(); // a signature differs each time one is made: this one
+  node_->offers = {offer};
+  auto offers = payments.Offers(relay_id_);
+  ASSERT_TRUE(offers) << offers.error().message;
+  ASSERT_EQ(offers->size(), 1u);
+  EXPECT_EQ(offers->at(0), offer);
+
+  node_->offers = {OwnersOffer(kPrice, &stranger)};
+  offers = payments.Offers(relay_id_);
+  ASSERT_TRUE(offers);
+  EXPECT_TRUE(offers->empty()) << "not signed by its owner: no offer";
+
+  owner_known_ = false;
+  EXPECT_FALSE(payments.Offers(relay_id_)) << "its owner's key not known: nothing to check them with";
+  reached_ = false;
+  owner_known_ = true;
+  const auto unreached = payments.Offers(relay_id_);
+  ASSERT_FALSE(unreached);
+  EXPECT_EQ(static_cast<Err::Network>(unreached.error().code), Err::Network::Unreachable);
+  EXPECT_FALSE(payments.Offers(IdOf(0x22))) << "not ours, no invite to it";
+}
+
+TEST_F(NodeRelayPaymentsTest, OurOfferIsSignedForOurRelayAndSentWithWhereItIsPaid) {
+  List(true);
+  NodeRelayPayments payments(store_, Ports());
+  RelayOffer terms{.retention_days = 7, .max_records = 1000, .max_bytes = 16777216, .price_minor = kPrice};
+  terms.provider = "account:someone-else"; // replaced: the offer is ours
+  terms.issued_at = 1;
+  auto taken = payments.SetOffer(relay_id_, terms, kPayTo);
+  ASSERT_TRUE(taken) << taken.error().message;
+  EXPECT_EQ(*taken, RelayOfferSetOutcome::kTaken);
+  ASSERT_EQ(node_->Count("offer-set"), 1u);
+  RelayOffer sent;
+  ASSERT_TRUE(ReadSignedRelayOffer(node_->sent.back().body, me_.typed_b64, &sent).accepted()) << "signed by us";
+  EXPECT_EQ(sent.provider, me_.account_id);
+  EXPECT_EQ(sent.relay_id, relay_id_);
+  EXPECT_EQ(sent.issued_at, kNow) << "issued now: later than the one the relay holds";
+  EXPECT_EQ(sent.price_minor, kPrice);
+  EXPECT_EQ(sent.max_records, 1000u);
+  EXPECT_EQ(RelayOfferPayTo(sent), kPayTo);
+
+  node_->refusal = "payment_unavailable";
+  node_->refusal_status = 503;
+  EXPECT_EQ(payments.SetOffer(relay_id_, terms, kPayTo).value(), RelayOfferSetOutcome::kPaymentUnavailable)
+      << "a network the relay cannot read: how a wrong network id is caught";
+  node_->refusal = "invalid_request";
+  node_->refusal_status = 400;
+  EXPECT_EQ(payments.SetOffer(relay_id_, terms, kPayTo).value(), RelayOfferSetOutcome::kRefused);
+
+  node_->refusal.clear();
+  const size_t sent_before = node_->sent.size();
+  EXPECT_FALSE(payments.SetOffer(relay_id_, terms, std::nullopt)) << "a price with nowhere to pay it";
+  EXPECT_EQ(node_->sent.size(), sent_before) << "nothing sent";
+  RelayOffer free_terms = terms;
+  free_terms.price_minor = 0;
+  EXPECT_TRUE(payments.SetOffer(relay_id_, free_terms, std::nullopt)) << "free: nothing to pay";
+}
+
+TEST_F(NodeRelayPaymentsTest, OnlyItsOwnerSetsAnOffer) {
+  List(false);
+  NodeRelayPayments payments(store_, Ports());
+  EXPECT_FALSE(payments.SetOffer(relay_id_, RelayOffer{}, kPayTo));
+  EXPECT_TRUE(node_->sent.empty());
+}
+
+TEST_F(NodeRelayPaymentsTest, AQuoteThatMatchesTheOfferComesWithItsPaymentRequest) {
+  List(false);
+  NodeRelayPayments payments(store_, Ports());
+  const RelayOffer offer = OwnersOffer();
+  node_->offers = {offer};
+  node_->quotes = {Pending(3)};
+  auto quote = payments.Quote(relay_id_, 3);
+  ASSERT_TRUE(quote) << quote.error().message;
+  EXPECT_EQ(quote->outcome, RelayPayQuoteOutcome::kAnswered);
+  EXPECT_TRUE(quote->matches);
+  EXPECT_EQ(quote->quote, Pending(3));
+  ASSERT_TRUE(quote->offer.has_value());
+  EXPECT_EQ(*quote->offer, offer);
+  const PayRequest request = PayRequestForQuote(Pending(3), offer).value();
+  EXPECT_EQ(quote->request_text, PayRequestText(request));
+  EXPECT_TRUE(quote->request_text.starts_with("pp-pay-v1:")) << quote->request_text;
+
+  const Object& call = node_->sent.back().body;
+  EXPECT_EQ(node_->sent.back().op, "pay-quote");
+  EXPECT_EQ(call.getIf<int64_t>("periods").value_or(0), 3);
+  EXPECT_EQ(call.getString("public_key").value_or(""), me_.typed_b64);
+  EXPECT_NE(call.getObject("invite"), nullptr) << "the invite that admits us goes with it";
+  EXPECT_TRUE(paid_.empty()) << "pending: nothing paid yet";
+
+  EXPECT_FALSE(payments.Quote(relay_id_, 0)) << "0 periods is the status, not a quote";
+  EXPECT_FALSE(payments.Quote(relay_id_, kMaxRelayPayPeriods + 1));
+}
+
+TEST_F(NodeRelayPaymentsTest, AQuoteThatDoesNotMatchIsAskedForOnceMoreThenRefused) {
+  List(false);
+  NodeRelayPayments payments(store_, Ports());
+  node_->offers = {OwnersOffer()};
+  RelayPayQuote dearer = Pending(3);
+  dearer.amount += 1;
+  RelayPayQuote elsewhere = Pending(3);
+  elsewhere.pay_to = 1043;
+  for (const RelayPayQuote& wrong : {dearer, elsewhere}) {
+    node_->sent.clear();
+    node_->quote_calls = 0;
+    node_->quotes = {wrong};
+    const auto quote = payments.Quote(relay_id_, 3);
+    ASSERT_FALSE(quote) << "not shown";
+    EXPECT_EQ(quote.error().message, NodeRelayPayments::kQuoteMismatch);
+    EXPECT_EQ(node_->Count("offers"), 2u) << "the offer read again";
+    EXPECT_EQ(node_->Count("pay-quote"), 2u) << "asked once more";
+  }
+
+  node_->sent.clear();
+  node_->quote_calls = 0;
+  node_->quotes = {dearer, Pending(3)};
+  const auto second = payments.Quote(relay_id_, 3);
+  ASSERT_TRUE(second) << "the second answer matches";
+  EXPECT_FALSE(second->request_text.empty());
+}
+
+TEST_F(NodeRelayPaymentsTest, WhatIsSeenCarriesThroughAndAPaymentSeenIsNotAskedForAgain) {
+  List(false);
+  NodeRelayPayments payments(store_, Ports());
+  node_->offers = {OwnersOffer()};
+  RelayPayQuote seen = Pending(3, kPrice);
+  seen.seen = 2 * kPrice; // received + seen reach the amount
+  seen.admitted_until = kNow + 60 * 60 * 1000;
+  node_->quotes = {seen};
+  const auto quote = payments.Quote(relay_id_, 3);
+  ASSERT_TRUE(quote) << quote.error().message;
+  EXPECT_TRUE(quote->matches);
+  EXPECT_EQ(quote->quote.seen, 2 * kPrice);
+  EXPECT_EQ(quote->quote.admitted_until, kNow + 60 * 60 * 1000) << "payment seen, you're in";
+  EXPECT_TRUE(quote->request_text.empty()) << "nothing left to pay";
+  EXPECT_EQ(paid_, std::vector<RelayId>{relay_id_}) << "admitted: our registration there is due now";
+
+  RelayPayQuote part = Pending(3, kPrice);
+  part.seen = kPrice;
+  node_->quotes = {part};
+  const auto partly = payments.Quote(relay_id_, 3);
+  ASSERT_TRUE(partly);
+  const PayRequest rest = PayRequestForQuote(part, OwnersOffer()).value();
+  EXPECT_EQ(rest.amount, kPrice) << "what is left: amount − received − seen";
+  EXPECT_EQ(partly->request_text, PayRequestText(rest));
+}
+
+TEST_F(NodeRelayPaymentsTest, TheStatusShowsAQuoteUnderAnEarlierOfferButOffersNoPaymentOnIt) {
+  List(false);
+  NodeRelayPayments payments(store_, Ports());
+  node_->offers = {OwnersOffer(kPrice + 1)}; // the owner priced it again since
+  node_->quotes = {Pending(3)};
+  auto status = payments.Status(relay_id_);
+  ASSERT_TRUE(status) << status.error().message;
+  EXPECT_EQ(node_->sent.back().body.getIf<int64_t>("periods").value_or(-1), 0) << "0 periods: the status";
+  EXPECT_EQ(status->quote, Pending(3)) << "shown as it is";
+  EXPECT_FALSE(status->matches);
+  EXPECT_TRUE(status->request_text.empty()) << "not offered for payment";
+
+  RelayPayQuote credited = Pending(3, 3 * kPrice);
+  credited.state = RelayPayState::kCredited;
+  credited.paid_until = kNow + 90LL * 24 * 60 * 60 * 1000;
+  node_->quotes = {credited};
+  status = payments.Status(relay_id_);
+  ASSERT_TRUE(status);
+  EXPECT_EQ(status->quote.state, RelayPayState::kCredited);
+  EXPECT_EQ(paid_, std::vector<RelayId>{relay_id_}) << "credited: our registration there is due now";
+
+  node_->quotes = {RelayPayQuote{.state = RelayPayState::kFree}};
+  node_->offers = {};
+  status = payments.Status(relay_id_);
+  ASSERT_TRUE(status);
+  EXPECT_EQ(status->quote.state, RelayPayState::kFree);
+  EXPECT_FALSE(status->offer.has_value()) << "no offer: free";
+  EXPECT_TRUE(status->request_text.empty());
+
+  node_->refusal = "invite_required";
+  node_->refusal_status = 403;
+  status = payments.Status(relay_id_);
+  ASSERT_TRUE(status);
+  EXPECT_EQ(status->outcome, RelayPayQuoteOutcome::kInviteRequired);
+}
+
+TEST_F(NodeRelayPaymentsTest, ARelayWeAreInvitedToIsPricedBeforeItIsAdded) {
+  OurNodeRelaysList list;
+  list.received.push_back(Invited());
+  ASSERT_TRUE(store_.Replace(list));
+  NodeRelayPayments payments(store_, Ports());
+  node_->offers = {OwnersOffer()};
+  node_->quotes = {RelayPayQuote{.state = RelayPayState::kCredited,
+                                 .paid_until = kNow + 1000,
+                                 .network = kPayTo.network_id,
+                                 .pay_to = kPayTo.account,
+                                 .amount = kPrice,
+                                 .received = kPrice,
+                                 .periods = 1,
+                                 .reference = Reference(),
+                                 .expires_at = kNow + 1000}};
+  auto offers = payments.Offers(relay_id_);
+  ASSERT_TRUE(offers) << offers.error().message;
+  EXPECT_EQ(offers->size(), 1u) << "its owner is the invite's provider";
+  ASSERT_TRUE(payments.Status(relay_id_));
+  EXPECT_TRUE(paid_.empty()) << "not added: no registration of ours there to make due";
+}
+
+} // namespace
+} // namespace pp::delivery

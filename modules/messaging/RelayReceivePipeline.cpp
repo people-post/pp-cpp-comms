@@ -17,7 +17,7 @@
 #include "core/people/types/ShortPersonId.h"
 #include "delivery/types/MessagingLimits.h"
 
-#include "core/base/Diag.h"
+#include "common/Diag.h"
 #include "common/Logger.h"
 #include "common/Utilities.h"
 #include "delivery/types/IControlLaneSeenStore.h"
@@ -273,8 +273,8 @@ RelayReceiveOutcome RelayReceivePipeline::ProcessControlEnvelope(const RelayEnve
 namespace {
 
 /** A lane copy's kind, for the diag lines. */
-constexpr ShareWord kCopyAccount = "account";
-constexpr ShareWord kCopyDevice = "device";
+constexpr logging::ShareWord kCopyAccount = "account";
+constexpr logging::ShareWord kCopyDevice = "device";
 
 } // namespace
 
@@ -315,7 +315,7 @@ bool RelayReceivePipeline::HoldForCard(const RelayEnvelope& envelope,
 namespace {
 
 /** Why a lane message's sender did not check, for the diag line. */
-ShareWord UnverifiedReasonWord(const SenderSignatureCheck::Result result) {
+logging::ShareWord UnverifiedReasonWord(const SenderSignatureCheck::Result result) {
   switch (result) {
     case SenderSignatureCheck::Result::NoCard:
       return "no_card";
@@ -333,7 +333,7 @@ ShareWord UnverifiedReasonWord(const SenderSignatureCheck::Result result) {
 }
 
 /** Which card a check used, for the diag line: the one riding, the one kept, none. */
-ShareWord CheckedCardWord(const SenderSignatureCheck& check) {
+logging::ShareWord CheckedCardWord(const SenderSignatureCheck& check) {
   if (!check.card_at) {
     return "none";
   }
@@ -357,7 +357,7 @@ std::string DevicePrefix(const std::string& device) {
 
 void RelayReceivePipeline::ReportUnverifiedControl(const RelayEnvelope& envelope, const SenderSignatureCheck& check,
                                                    const bool held) const {
-  const ShareWord reason = UnverifiedReasonWord(check.result);
+  const logging::ShareWord reason = UnverifiedReasonWord(check.result);
   const bool account_copy = envelope.recipient_device.empty();
   std::ostringstream text;
   text << "control lane: signature check failed reason=" << reason.view() << " message_id=" << envelope.message_id
@@ -376,7 +376,7 @@ void RelayReceivePipeline::ReportUnverifiedControl(const RelayEnvelope& envelope
     text << " err=" << check.error;
   }
   log().warning << text.str();
-  DiagLine("control.unverified")
+  logging::DiagLine("control.unverified")
       .Add("reason", reason)
       .Add("card", CheckedCardWord(check))
       .Add("card_refused", check.carried_refused)
@@ -421,7 +421,7 @@ void RelayReceivePipeline::ReportUnreadableControl(const RelayEnvelope& envelope
                 << " copy=" << (account_copy ? "account" : "device") << " epoch=" << envelope.session_epoch
                 << " held_epoch=" << held_epoch << " held_session=" << (held_session.empty() ? "-" : held_session)
                 << " offered_session=" << (offered_session.empty() ? "-" : offered_session) << " err=" << error.message;
-  DiagLine line("control.unreadable");
+  logging::DiagLine line("control.unreadable");
   line.Add("copy", account_copy ? kCopyAccount : kCopyDevice)
       .Add("epoch", envelope.session_epoch)
       .Add("held_epoch", held_epoch);

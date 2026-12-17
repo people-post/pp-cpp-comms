@@ -34,7 +34,7 @@ int AddrFamily(const std::string& multiaddr) {
 }
 
 bool LiveDiagBudget::Allow(const std::string_view session_id, const LiveDiagEvent event) {
-  const std::string key = ShortRandomId(session_id);
+  const std::string key = logging::ShortRandomId(session_id);
   std::lock_guard lock(mu_);
   auto it = counts_.find(key);
   if (it == counts_.end()) {
@@ -58,7 +58,7 @@ LiveDiagBudget& LiveDiagBudget::Shared() {
   return budget;
 }
 
-ShareWord LinkKindWord(const mesh::PeerLinkKind kind) {
+logging::ShareWord LinkKindWord(const mesh::PeerLinkKind kind) {
   switch (kind) {
     case mesh::PeerLinkKind::Direct:
       return "direct";
@@ -72,7 +72,7 @@ ShareWord LinkKindWord(const mesh::PeerLinkKind kind) {
   return "unknown";
 }
 
-ShareWord ReachErrWord(const mesh::PeerReachCoordinator::Err code) {
+logging::ShareWord ReachErrWord(const mesh::PeerReachCoordinator::Err code) {
   using E = mesh::PeerReachCoordinator::Err;
   switch (code) {
     case E::Ok:
@@ -107,7 +107,7 @@ ShareWord ReachErrWord(const mesh::PeerReachCoordinator::Err code) {
   return "generic";
 }
 
-ShareWord ReachWhyWord(const std::string& message) {
+logging::ShareWord ReachWhyWord(const std::string& message) {
   const auto has = [&](const char* needle) { return message.find(needle) != std::string::npos; };
   if (has("endpoint not registered")) {
     return "not_registered";
@@ -130,7 +130,7 @@ ShareWord ReachWhyWord(const std::string& message) {
   return "other";
 }
 
-ShareWord PeerStateWord(const mesh::PeerReachState state) {
+logging::ShareWord PeerStateWord(const mesh::PeerReachState state) {
   switch (state) {
     case mesh::PeerReachState::Live:
       return "live";
@@ -142,7 +142,7 @@ ShareWord PeerStateWord(const mesh::PeerReachState state) {
   return "unknown";
 }
 
-ShareWord PeerFailWord(const mesh::PeerReachFailure failure) {
+logging::ShareWord PeerFailWord(const mesh::PeerReachFailure failure) {
   switch (failure) {
     case mesh::PeerReachFailure::NoAnswer:
       return "no_answer";
@@ -160,7 +160,7 @@ ShareWord PeerFailWord(const mesh::PeerReachFailure failure) {
   return "none";
 }
 
-ShareWord MediaErrWord(const LiveTransportErr code) {
+logging::ShareWord MediaErrWord(const LiveTransportErr code) {
   switch (code) {
     case LiveTransportErr::Ok:
       return "ok";
@@ -198,11 +198,11 @@ ShareWord MediaErrWord(const LiveTransportErr code) {
 
 namespace {
 
-ShareWord Role(const bool offerer) {
-  return offerer ? ShareWord("caller") : ShareWord("callee");
+logging::ShareWord Role(const bool offerer) {
+  return offerer ? logging::ShareWord("caller") : logging::ShareWord("callee");
 }
 
-void AddCounts(DiagLine& line, const AddrCounts& counts) {
+void AddCounts(logging::DiagLine& line, const AddrCounts& counts) {
   line.Add("v4_private", counts.v4_private)
       .Add("v4_public", counts.v4_public)
       .Add("v6_global", counts.v6_global)
@@ -211,8 +211,8 @@ void AddCounts(DiagLine& line, const AddrCounts& counts) {
 
 } // namespace
 
-DiagLine LiveNetLine(const std::string_view session_id, const bool offerer, const LiveConnectEnv& env) {
-  DiagLine line("call.net");
+logging::DiagLine LiveNetLine(const std::string_view session_id, const bool offerer, const LiveConnectEnv& env) {
+  logging::DiagLine line("call.net");
   line.RandomId("call", session_id).Add("role", Role(offerer));
   line.Add("known", env.attachment_known)
       .Add("online", env.attachment.online)
@@ -228,9 +228,9 @@ DiagLine LiveNetLine(const std::string_view session_id, const bool offerer, cons
   return line;
 }
 
-DiagLine LiveSignalLine(const ShareWord phase, const std::string_view session_id, const std::vector<std::string>& addrs,
-                        const int64_t age_ms, const bool implicit) {
-  DiagLine line("call.signal");
+logging::DiagLine LiveSignalLine(const logging::ShareWord phase, const std::string_view session_id,
+                                 const std::vector<std::string>& addrs, const int64_t age_ms, const bool implicit) {
+  logging::DiagLine line("call.signal");
   line.RandomId("call", session_id)
       .Add("phase", phase)
       .Add("age_ms", std::max<int64_t>(age_ms, 0))
@@ -239,9 +239,10 @@ DiagLine LiveSignalLine(const ShareWord phase, const std::string_view session_id
   return line;
 }
 
-DiagLine LiveReachOkLine(const std::string_view session_id, const bool offerer, const int attempt,
-                         const mesh::PeerLinkKind kind, const bool reused, const int family, const int64_t ms) {
-  DiagLine line("call.reach");
+logging::DiagLine LiveReachOkLine(const std::string_view session_id, const bool offerer, const int attempt,
+                                  const mesh::PeerLinkKind kind, const bool reused, const int family,
+                                  const int64_t ms) {
+  logging::DiagLine line("call.reach");
   line.RandomId("call", session_id)
       .Add("role", Role(offerer))
       .Add("attempt", attempt)
@@ -253,9 +254,9 @@ DiagLine LiveReachOkLine(const std::string_view session_id, const bool offerer, 
   return line;
 }
 
-DiagLine LiveReachFailLine(const std::string_view session_id, const bool offerer, const int attempt,
-                           const mesh::PeerReachCoordinator::Failure& failure, const int64_t ms) {
-  DiagLine line("call.reach");
+logging::DiagLine LiveReachFailLine(const std::string_view session_id, const bool offerer, const int attempt,
+                                    const mesh::PeerReachCoordinator::Failure& failure, const int64_t ms) {
+  logging::DiagLine line("call.reach");
   line.RandomId("call", session_id)
       .Add("role", Role(offerer))
       .Add("attempt", attempt)
@@ -266,15 +267,16 @@ DiagLine LiveReachFailLine(const std::string_view session_id, const bool offerer
   return line;
 }
 
-DiagLine LiveRelayLine(const ShareWord dir, const std::string_view session_id, const std::string_view relay_peer) {
-  DiagLine line("call.relay");
+logging::DiagLine LiveRelayLine(const logging::ShareWord dir, const std::string_view session_id,
+                                const std::string_view relay_peer) {
+  logging::DiagLine line("call.relay");
   line.RandomId("call", session_id).Add("dir", dir).Ref("relay", relay_peer);
   return line;
 }
 
-DiagLine LivePunchLine(const ShareWord phase, const std::string_view session_id, const int window_ms,
-                       const size_t addrs, const int64_t ms) {
-  DiagLine line("call.punch");
+logging::DiagLine LivePunchLine(const logging::ShareWord phase, const std::string_view session_id, const int window_ms,
+                                const size_t addrs, const int64_t ms) {
+  logging::DiagLine line("call.punch");
   line.RandomId("call", session_id)
       .Add("phase", phase)
       .Add("window_ms", window_ms)
@@ -283,8 +285,9 @@ DiagLine LivePunchLine(const ShareWord phase, const std::string_view session_id,
   return line;
 }
 
-DiagLine LiveResultLine(const std::string_view session_id, const LiveResultFacts& facts, const LiveConnectEnv& env) {
-  DiagLine line("call.result");
+logging::DiagLine LiveResultLine(const std::string_view session_id, const LiveResultFacts& facts,
+                                 const LiveConnectEnv& env) {
+  logging::DiagLine line("call.result");
   line.RandomId("call", session_id)
       .Add("role", Role(facts.offerer))
       .Add("ok", facts.ok)
@@ -294,7 +297,7 @@ DiagLine LiveResultLine(const std::string_view session_id, const LiveResultFacts
       .Add("family", facts.family);
   if (!facts.ok) {
     line.Add("err", MediaErrWord(facts.media_err))
-        .Add("reach_err", facts.reach_failed ? ReachErrWord(facts.reach_err) : ShareWord("none"))
+        .Add("reach_err", facts.reach_failed ? ReachErrWord(facts.reach_err) : logging::ShareWord("none"))
         .Add("why", facts.why)
         .Add("relays", env.relays_surface)
         .Add("relays_up", env.relays_connected)

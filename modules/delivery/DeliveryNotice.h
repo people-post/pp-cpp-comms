@@ -1,7 +1,7 @@
 #pragma once
 
 #include "common/Error.h"
-#include "core/base/ShareableLine.h"
+#include "common/ShareableLine.h"
 #include "delivery/types/IDirectMessageClient.h"
 #include "delivery/types/MessageRecordTypes.h"
 
@@ -61,7 +61,7 @@ enum class SendFailure {
 };
 
 /** `failure` as a word for a shareable line (common/Diag.h). */
-ShareWord SendFailureWord(SendFailure failure);
+logging::ShareWord SendFailureWord(SendFailure failure);
 std::optional<SendFailure> SendFailureFromWire(const std::string& wire);
 
 /** A direct send's failure, by its code. */
@@ -107,7 +107,7 @@ enum class ReceiveFailure {
 /** Stable names (stored in a local receive-failure line's payload). */
 const char* ReceiveFailureWire(ReceiveFailure reason);
 /** The same name as a word for a shareable line (common/Diag.h). */
-ShareWord ReceiveFailureWord(ReceiveFailure reason);
+logging::ShareWord ReceiveFailureWord(ReceiveFailure reason);
 std::optional<ReceiveFailure> ReceiveFailureFromWire(const std::string& wire);
 
 struct DeliveryNotice {

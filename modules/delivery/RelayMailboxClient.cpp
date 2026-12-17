@@ -1,7 +1,7 @@
 #include "delivery/RelayMailboxClient.h"
 #include "core/people/RelayGrantSigner.h"
 
-#include "core/base/Diag.h"
+#include "common/Diag.h"
 #include "common/Utilities.h"
 #include "common/ValueJson.h"
 #include "delivery/types/MessagingJson.h"
@@ -25,8 +25,8 @@ std::string TruncateForLog(const std::string& text, const size_t max_chars) {
   return text.substr(0, max_chars) + "...";
 }
 
-Error RelayHttpStatusError(const ShareWord action, long status_code, const std::string& body) {
-  DiagLine("relay.http_failed").Add("action", action).Add("status", status_code).Emit();
+Error RelayHttpStatusError(const logging::ShareWord action, long status_code, const std::string& body) {
+  logging::DiagLine("relay.http_failed").Add("action", action).Add("status", status_code).Emit();
   std::string detail = std::string("Relay ") + action.c_str() + " failed with status " + std::to_string(status_code);
   std::string api_message;
   if (auto json = TryParseObject(body)) {
@@ -48,7 +48,8 @@ Error RelayHttpStatusError(const ShareWord action, long status_code, const std::
 }
 
 /** A refused call: the audience hears the codes it acts on; else the status says it, as before. */
-Error RelayCallRefusal(IRelayAudience* audience, const ShareWord action, const long status, const std::string& body) {
+Error RelayCallRefusal(IRelayAudience* audience, const logging::ShareWord action, const long status,
+                       const std::string& body) {
   if (auto typed = NoteRelayRefusal(audience, status, body)) {
     return *typed;
   }

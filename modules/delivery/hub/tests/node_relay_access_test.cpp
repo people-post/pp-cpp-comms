@@ -182,6 +182,45 @@ TEST_F(NodeRelayAccessTest, AFriendsRelayIsRegisteredOnWithItsOwnersInvite) {
   EXPECT_EQ(invite->getString("provider").value_or(""), "account:friend");
 }
 
+// A relay we are invited to and have not added: its price is read over Amp at the PeerId its link names, before the
+// person accepts; that transport goes with the mesh too.
+TEST_F(NodeRelayAccessTest, AnInvitedRelaysOffersAreAskedForOverAmpUntilTheMeshGoes) {
+  std::mutex mu;
+  std::vector<Object> calls;
+  ServeRelay(mu, calls);
+  OurNodeRelaysList list = access_.Store()->List();
+  list.received.push_back(ReceivedInvite{
+      .invite = RelayInvite{.relay_id = IdOf(0x22),
+                            .provider = "account:friend",
+                            .invitee_account_id = "account:me",
+                            .issued_at = 1,
+                            .expires_at = 2,
+                            .signature = "c2ln"},
+      .link = NodeRelayLink{.peer_id = mesh_->peer_id_b, .relay_id = IdOf(0x22), .addrs = {mesh_->ma_b}}});
+  ASSERT_TRUE(access_.Store()->Replace(list));
+  access_.SetAccountPorts({.account_key = [](const std::string& account) -> std::optional<std::string> {
+    return account == "account:friend" ? std::optional<std::string>("a2V5") : std::nullopt;
+  }});
+  NodeRelayPayments* payments = access_.Payments();
+  ASSERT_NE(payments, nullptr);
+  const auto down = payments->Offers(IdOf(0x22));
+  ASSERT_FALSE(down);
+  EXPECT_EQ(static_cast<Err::Network>(down.error().code), Err::Network::Unreachable) << "no mesh";
+  Attach();
+  PumpInBackground();
+  const auto read = payments->Offers(IdOf(0x22));
+  EXPECT_FALSE(read) << "B answers no offers list: what matters is where the call went";
+  {
+    std::lock_guard lock(mu);
+    ASSERT_EQ(calls.size(), 1u);
+    EXPECT_EQ(calls[0].getString("op").value_or(""), "offers");
+  }
+  access_.DetachMesh();
+  const auto after = payments->Offers(IdOf(0x22));
+  ASSERT_FALSE(after);
+  EXPECT_EQ(static_cast<Err::Network>(after.error().code), Err::Network::Unreachable) << after.error().message;
+}
+
 // A claim code's node (pp-specs contracts/relay/CLAIM.md): not on our list, no certificate yet; the transport dials its PeerId at its hints
 // on the relay protocol, and goes with the mesh.
 TEST_F(NodeRelayAccessTest, AClaimCodesNodeIsCalledOverAmpUntilTheMeshGoes) {
@@ -227,11 +266,11 @@ TEST_F(NodeRelayAccessTest, ARevokeIsTheOwnersSignedCallToItsRelay) {
   list.relays[0].invites.push_back(IssuedInvite{.invitee_account_id = "account:bob", .issued_at = 1, .expires_at = 2});
   ASSERT_TRUE(access_.Store()->Replace(list));
   bool told = false;
-  access_.SetInvitePorts({.send = [&told](const std::string&, const ThreadMessage&) -> Roe<void> {
-                            told = true;
-                            return {};
-                          },
-                          .invitable = [](const std::string&) { return true; }});
+  access_.SetAccountPorts({.send = [&told](const std::string&, const ThreadMessage&) -> Roe<void> {
+                             told = true;
+                             return {};
+                           },
+                           .invitable = [](const std::string&) { return true; }});
   ASSERT_TRUE(access_.Invites()->Revoke("account:bob", true));
   {
     std::lock_guard lock(mu);

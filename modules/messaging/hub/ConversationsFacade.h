@@ -12,6 +12,7 @@
 #include "messaging/types/OutgoingAttachment.h"
 #include "conversation/types/GroupTypes.h"
 #include "conversation/hub/GroupInviteLinkWorkflow.h"
+#include "delivery/hub/NodeRelayPayments.h"
 #include "delivery/hub/NodeRelaysWorkflow.h"
 #include "delivery/hub/RelayRegistrationSignal.h"
 #include "delivery/OurNodeRelays.h"
@@ -150,6 +151,18 @@ public:
    * protocol, gone with the mesh. Null while the mesh is down. NodeRelayAccess::ClaimTransport.
    */
   std::shared_ptr<IRelayTransport> NodeClaimTransport(const NodeClaimCode& code);
+  /**
+   * Paying a node relay (pp-specs contracts/relay/PAYMENT.md; ConversationsHub's, NodeRelayPayments): the offers it serves, checked under
+   * its owner's key; our offer on a relay we own (`terms`: who, limits, price per period; `pay_to`: where a price is
+   * paid), signed and sent, the relay's refusal as the outcome; a quote for `periods` and the status of our newest one,
+   * each checked against the owner's offer, with the payment request text when something is left to pay. For a relay
+   * of ours, or one we are invited to. Block: a worker; Unreachable while the mesh is down.
+   */
+  Roe<std::vector<RelayOffer>> NodeRelayOffers(const RelayId& relay_id);
+  Roe<RelayOfferSetOutcome> SetNodeRelayOffer(const RelayId& relay_id, const RelayOffer& terms,
+                                              const std::optional<RelayPayTo>& pay_to);
+  Roe<NodeRelayPayment> NodeRelayPayQuote(const RelayId& relay_id, uint64_t periods);
+  Roe<NodeRelayPayment> NodeRelayPayStatus(const RelayId& relay_id);
   /** Adds the node relay a `pp-relay-v1:` link in `text` names (ours, or one we hold its owner's invite to). */
   Roe<void> AddNodeRelay(const std::string& text);
   Roe<void> RemoveNodeRelay(const RelayId& relay_id);

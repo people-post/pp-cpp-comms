@@ -4,7 +4,7 @@
 #include "content/testing/InMemoryObjectIndex.h"
 #include "messaging/attachments/AttachmentFetchWorkflow.h"
 
-#include "core/base/Metrics.h"
+#include "common/Metrics.h"
 #include "common/Utilities.h"
 #include "common/runtime/AppRuntime.h"
 #include "conversation/types/ThreadRecordTypes.h"
@@ -67,7 +67,7 @@ struct LineCapture : logging::Handler {
 LineCapture& FetchMetrics() {
   static const std::shared_ptr<LineCapture> capture = [] {
     auto made = std::make_shared<LineCapture>();
-    MetricsLog().addHandler(made);
+    logging::MetricsLog().addHandler(made);
     return made;
   }();
   return *capture;

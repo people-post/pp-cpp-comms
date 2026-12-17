@@ -8,7 +8,7 @@
 #include "messaging/attachments/AttachmentFetch.h"
 #include "messaging/attachments/AttachmentFetchWorkflow.h"
 
-#include "core/base/Metrics.h"
+#include "common/Metrics.h"
 #include "common/Utilities.h"
 #include "delivery/types/MessagingLimits.h"
 #include "common/runtime/AppRuntime.h"
@@ -74,7 +74,7 @@ struct FetchMetricCapture : logging::Handler {
 FetchMetricCapture& FetchMetrics() {
   static const std::shared_ptr<FetchMetricCapture> capture = [] {
     auto made = std::make_shared<FetchMetricCapture>();
-    MetricsLog().addHandler(made);
+    logging::MetricsLog().addHandler(made);
     return made;
   }();
   return *capture;

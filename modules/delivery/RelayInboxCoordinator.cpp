@@ -1,6 +1,6 @@
 #include "delivery/RelayInboxCoordinator.h"
 
-#include "core/base/Diag.h"
+#include "common/Diag.h"
 #include "delivery/types/MessagingLimits.h"
 #include "core/net/RelayAudience.h"
 #include "core/net/certificate/RelayOrigins.h"
@@ -178,7 +178,7 @@ bool RelayInboxCoordinator::TakePoll(const std::shared_ptr<Inbox>& inbox, const 
   NoteRefusal(*inbox, !poll && IsPermanentRelayRefusal(poll.error()));
   if (!poll) {
     log().warning << "PollInbox failed relay=" << RelayOriginKey(inbox->relay.origin) << ": " << poll.error().message;
-    DiagLine("relay.poll_failed").Add("preferred", inbox->preferred).Fail("error", poll.error()).Emit();
+    logging::DiagLine("relay.poll_failed").Add("preferred", inbox->preferred).Fail("error", poll.error()).Emit();
     if (ports_.polled) {
       ports_.polled(inbox->relay.origin, inbox->preferred, &poll.error());
     }
@@ -189,7 +189,7 @@ bool RelayInboxCoordinator::TakePoll(const std::shared_ptr<Inbox>& inbox, const 
   }
   if (poll->messages.size() > kMaxPollBatchMessages) {
     log().warning << "PollInbox batch too large n=" << poll->messages.size() << " — skip advance";
-    DiagLine("relay.poll_too_large").Add("n", poll->messages.size()).Emit();
+    logging::DiagLine("relay.poll_too_large").Add("n", poll->messages.size()).Emit();
     return true;
   }
   const bool from_start = ApplyReread(*inbox, poll->messages, poll->next_cursor);
@@ -271,7 +271,7 @@ void RelayInboxCoordinator::LoadCursorsLocked(const std::string& account_id) {
                                               : RelayInboxCursorFileWrittenMs(profile_data_dir_));
     log().warning << "relay inbox cursors kept without their mailbox: each inbox is read on, then once from its start"
                   << (floor ? "" : " (the file's time not trusted: everything in it)");
-    DiagLine("relay.inbox_restart").Add("reason", "file").Emit();
+    logging::DiagLine("relay.inbox_restart").Add("reason", "file").Emit();
     for (const auto& [relay, cursor] : cursors_) {
       rereads_[relay] = RelayInboxReread{.backfill = false, .floor_ms = floor};
     }
@@ -345,7 +345,7 @@ std::string RelayInboxCoordinator::CursorOf(const Inbox& inbox, const std::strin
         log().warning << "relay inbox " << relay << ": its cursor was kept for "
                       << (kept_for.empty() ? "a registration not known then" : "another registration")
                       << "; reading the inbox from its start";
-        DiagLine restart("relay.inbox_restart");
+        logging::DiagLine restart("relay.inbox_restart");
         if (kept_for.empty()) {
           restart.Add("reason", "unknown");
         } else {

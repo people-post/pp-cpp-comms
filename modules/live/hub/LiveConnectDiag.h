@@ -1,6 +1,6 @@
 #pragma once
 
-#include "core/base/Diag.h"
+#include "common/Diag.h"
 #include "live/types/ILiveTransport.h"
 #include "live/LiveMobility.h"
 #include "mesh/reach/PeerReachCoordinator.h"
@@ -82,26 +82,27 @@ private:
 };
 
 // Words: fixed lists, so a runtime value reaches the file only as one of them.
-ShareWord LinkKindWord(mesh::PeerLinkKind kind);
-ShareWord ReachErrWord(mesh::PeerReachCoordinator::Err code);
+logging::ShareWord LinkKindWord(mesh::PeerLinkKind kind);
+logging::ShareWord ReachErrWord(mesh::PeerReachCoordinator::Err code);
 /** The circuit step's last refusal, classified from its message chain (the text itself never leaves). */
-ShareWord ReachWhyWord(const std::string& message);
-ShareWord PeerStateWord(mesh::PeerReachState state);
-ShareWord PeerFailWord(mesh::PeerReachFailure failure);
-ShareWord MediaErrWord(LiveTransportErr code);
+logging::ShareWord ReachWhyWord(const std::string& message);
+logging::ShareWord PeerStateWord(mesh::PeerReachState state);
+logging::ShareWord PeerFailWord(mesh::PeerReachFailure failure);
+logging::ShareWord MediaErrWord(LiveTransportErr code);
 /** 4 / 6 / 0 from a multiaddr's leading `/ip4/` or `/ip6/`. */
 int AddrFamily(const std::string& multiaddr);
 
 // Line builders; the caller checks the budget, then Emit()s.
-DiagLine LiveNetLine(std::string_view session_id, bool offerer, const LiveConnectEnv& env);
-DiagLine LiveSignalLine(ShareWord phase, std::string_view session_id, const std::vector<std::string>& addrs,
-                        int64_t age_ms, bool implicit);
-DiagLine LiveReachOkLine(std::string_view session_id, bool offerer, int attempt, mesh::PeerLinkKind kind, bool reused,
-                         int family, int64_t ms);
-DiagLine LiveReachFailLine(std::string_view session_id, bool offerer, int attempt,
-                           const mesh::PeerReachCoordinator::Failure& failure, int64_t ms);
-DiagLine LiveRelayLine(ShareWord dir, std::string_view session_id, std::string_view relay_peer);
-DiagLine LivePunchLine(ShareWord phase, std::string_view session_id, int window_ms, size_t addrs, int64_t ms);
+logging::DiagLine LiveNetLine(std::string_view session_id, bool offerer, const LiveConnectEnv& env);
+logging::DiagLine LiveSignalLine(logging::ShareWord phase, std::string_view session_id,
+                                 const std::vector<std::string>& addrs, int64_t age_ms, bool implicit);
+logging::DiagLine LiveReachOkLine(std::string_view session_id, bool offerer, int attempt, mesh::PeerLinkKind kind,
+                                  bool reused, int family, int64_t ms);
+logging::DiagLine LiveReachFailLine(std::string_view session_id, bool offerer, int attempt,
+                                    const mesh::PeerReachCoordinator::Failure& failure, int64_t ms);
+logging::DiagLine LiveRelayLine(logging::ShareWord dir, std::string_view session_id, std::string_view relay_peer);
+logging::DiagLine LivePunchLine(logging::ShareWord phase, std::string_view session_id, int window_ms, size_t addrs,
+                                int64_t ms);
 
 /** One connect sequence's end. `kind` / `family` are from the last link that settled (unknown/0 if none). */
 struct LiveResultFacts {
@@ -114,8 +115,8 @@ struct LiveResultFacts {
   LiveTransportErr media_err = LiveTransportErr::Ok;
   bool reach_failed = false;
   mesh::PeerReachCoordinator::Err reach_err = mesh::PeerReachCoordinator::Err::Ok;
-  ShareWord why = "none";
+  logging::ShareWord why = "none";
 };
-DiagLine LiveResultLine(std::string_view session_id, const LiveResultFacts& facts, const LiveConnectEnv& env);
+logging::DiagLine LiveResultLine(std::string_view session_id, const LiveResultFacts& facts, const LiveConnectEnv& env);
 
 } // namespace pp::live

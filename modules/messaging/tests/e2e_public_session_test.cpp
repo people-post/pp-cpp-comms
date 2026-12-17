@@ -23,7 +23,7 @@
 #include "core/crypto/CryptoConstants.h"
 #include "core/crypto/CryptoUtil.h"
 #include "core/people/types/DirectoryJson.h"
-#include "core/base/Diag.h"
+#include "common/Diag.h"
 #include "common/Utilities.h"
 
 #include <algorithm>
@@ -1212,7 +1212,7 @@ TEST_F(LinkedDevicesTest, ADeviceWithNoCopyShowsTheSenderItsCard) {
 // one offered (as joinable short ids) — no text. The lane moves on.
 TEST_F(LinkedDevicesTest, AnUnreadableLaneCopyIsADiagLineAndShowsTheSenderOurCard) {
   auto diag = std::make_shared<DiagCapture>();
-  DiagLog().addHandler(diag);
+  logging::DiagLog().addHandler(diag);
   ASSERT_TRUE(bob_->Receive(phone_->Signal(*bob_)));
   AfterThisMillisecond();
   ASSERT_TRUE(bob_->Receive(laptop_->Signal(*bob_)));
@@ -1279,7 +1279,7 @@ std::string LastLine(DiagCapture& diag, const std::string& event) {
 // takes effect once Bob's card is kept — here by Bob's next lane message, which carries it.
 TEST_F(LinkedDevicesTest, ALaneMessageHeldForTheSendersCardLandsOnceTheCardComes) {
   auto diag = std::make_shared<DiagCapture>();
-  DiagLog().addHandler(diag);
+  logging::DiagLog().addHandler(diag);
   Side tablet("alice-tablet", 0x30, phone_.get()); // no cards: just linked
   tablet.pipeline->SetOnSenderCard([&tablet](const AccountCard& card) { tablet.cards[card.keys.account_id] = card; });
   bob_->KnowAccount({phone_.get(), laptop_.get(), &tablet});
@@ -1317,7 +1317,7 @@ TEST_F(LinkedDevicesTest, ALaneMessageHeldForTheSendersCardLandsOnceTheCardComes
 // Bob linked a device Alice's card for him does not list yet: its message waits for the newer card.
 TEST_F(LinkedDevicesTest, ALaneMessageFromADeviceNotOnTheCardWaitsForTheNewerCard) {
   auto diag = std::make_shared<DiagCapture>();
-  DiagLog().addHandler(diag);
+  logging::DiagLog().addHandler(diag);
   Side bobs_tablet("bob-tablet", 0x50, bob_.get());
   bobs_tablet.KnowAccount({phone_.get(), laptop_.get()});
   const RelayEnvelope signal = bobs_tablet.Lane(phone_->account);
@@ -1348,7 +1348,7 @@ TEST_F(LinkedDevicesTest, AReplayThatStillCannotBeCheckedWaitsAgain) {
 // A signature that does not verify with the device's key is not a want of a card: never held, and said plainly.
 TEST_F(LinkedDevicesTest, ASignatureMismatchIsNotHeldAndSaysSo) {
   auto diag = std::make_shared<DiagCapture>();
-  DiagLog().addHandler(diag);
+  logging::DiagLog().addHandler(diag);
   RelayEnvelope forged = bob_->Lane(phone_->account);
   forged.timestamp += 1;
   const RelayReceiveOutcome outcome = phone_->pipeline->ProcessEnvelope(forged, phone_->account);

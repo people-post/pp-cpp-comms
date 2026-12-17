@@ -13,7 +13,7 @@ namespace {
 // A plain aggregate, not std::pair: pair's converting constructor would build the ShareWord at run time.
 struct ReceiveWire {
   ReceiveFailure value;
-  ShareWord wire;
+  logging::ShareWord wire;
 };
 
 constexpr std::array<ReceiveWire, 17> kReceiveWire = {{
@@ -101,7 +101,7 @@ SendFailure SendFailureForThread(const SendFailure failure, const bool trusted_p
   return failure == SendFailure::RelayRateLimited && trusted_peer ? SendFailure::RelayBusy : failure;
 }
 
-ShareWord ReceiveFailureWord(const ReceiveFailure reason) {
+logging::ShareWord ReceiveFailureWord(const ReceiveFailure reason) {
   for (const auto& [value, wire] : kReceiveWire) {
     if (value == reason) {
       return wire;
@@ -114,7 +114,7 @@ const char* ReceiveFailureWire(const ReceiveFailure reason) {
   return ReceiveFailureWord(reason).c_str();
 }
 
-ShareWord SendFailureWord(const SendFailure failure) {
+logging::ShareWord SendFailureWord(const SendFailure failure) {
   switch (failure) {
     case SendFailure::Unknown:
       return "unknown";
