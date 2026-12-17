@@ -71,7 +71,7 @@
 #include "mesh/host/MeshPorts.h"
 #include "mesh/reach/PeerReachSelect.h"
 #include "mesh/reachability/Reachability.h"
-#include "core/base/StartupTiming.h"
+#include "common/StartupTiming.h"
 #include "common/Utilities.h"
 
 #include <algorithm>
@@ -1004,7 +1004,7 @@ Roe<void> ConversationsHub::AttachAmpMessagingStack() {
 }
 
 Roe<void> ConversationsHub::EnsureMessagingReady() {
-  StartupPhase phase("ConversationsHub::EnsureMessagingReady");
+  logging::StartupPhase phase("ConversationsHub::EnsureMessagingReady");
   if (shutdown_requested_.load(std::memory_order_acquire) || AppRuntime::IsShuttingDown()) {
     return Error("shutdown in progress");
   }
@@ -1024,7 +1024,7 @@ Roe<void> ConversationsHub::EnsureMessagingReady() {
   // The chat store opened with the data key (its ladder ran then): the first reads of it are here, after
   // unlock. One that could not be opened (newer than this build, a failed upgrade) stops messaging here.
   {
-    StartupPhase reconcile_phase("ConversationsHub::ReconcileOutbox");
+    logging::StartupPhase reconcile_phase("ConversationsHub::ReconcileOutbox");
     if (auto reconciled = store_->ReconcileOutbox(); !reconciled) {
       return reconciled.error();
     }

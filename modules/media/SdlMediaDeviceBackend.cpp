@@ -7,7 +7,7 @@
 #include "media/SdlAudioReset.h"
 #include "media/VideoYuv.h"
 #include "media/VoiceProcessingIo.h"
-#include "core/base/Metrics.h"
+#include "common/Metrics.h"
 
 #include <SDL3/SDL.h>
 
@@ -25,7 +25,7 @@ namespace pp::media {
 namespace {
 
 /** Camera formats a metric may name (constexpr: see ShareableLine::Pick); any other reads `other`. */
-constexpr ShareWord kCameraFormats[] = {
+constexpr logging::ShareWord kCameraFormats[] = {
     "SDL_PIXELFORMAT_NV12",     "SDL_PIXELFORMAT_NV21",     "SDL_PIXELFORMAT_YUY2",     "SDL_PIXELFORMAT_UYVY",
     "SDL_PIXELFORMAT_YVYU",     "SDL_PIXELFORMAT_MJPG",     "SDL_PIXELFORMAT_IYUV",     "SDL_PIXELFORMAT_YV12",
     "SDL_PIXELFORMAT_P010",     "SDL_PIXELFORMAT_XRGB8888", "SDL_PIXELFORMAT_ARGB8888", "SDL_PIXELFORMAT_RGBA8888",
@@ -417,7 +417,7 @@ public:
         // Pixel count per frame drives the video path's CPU cost: log what the camera delivers.
         SDL_CameraSpec got{};
         const bool have_spec = SDL_GetCameraFormat(camera, &got);
-        MetricsLine("device.open")
+        logging::MetricsLine("device.open")
             .Add("kind", "camera")
             .Add("result", "ok")
             .Add("front", SDL_GetCameraPosition(id) == SDL_CAMERA_POSITION_FRONT_FACING)
@@ -441,7 +441,7 @@ public:
       last_error = SDL_GetError();
       SDL_Log("MediaDeviceArbiter: camera \"%s\" failed: %s — trying the next one", name ? name : "?",
               last_error.c_str());
-      MetricsLine("device.open")
+      logging::MetricsLine("device.open")
           .Add("kind", "camera")
           .Add("result", "failed")
           .Add("front", SDL_GetCameraPosition(id) == SDL_CAMERA_POSITION_FRONT_FACING)
@@ -470,7 +470,7 @@ public:
         SDL_Log("MediaDeviceArbiter: vpio open failed (%s) open_ms=%lld", reason.c_str(),
                 static_cast<long long>(open_ms));
         // The reason (an OS status message) stays in the SDL log above: a shareable line takes no free text.
-        MetricsLine("device.open")
+        logging::MetricsLine("device.open")
             .Add("kind", "vpio")
             .Add("result", "failed")
             .Add("open_ms", static_cast<int64_t>(open_ms))
@@ -482,7 +482,7 @@ public:
     }
     SDL_Log("MediaDeviceArbiter: vpio open (voice processing: echo cancellation on) open_ms=%lld",
             static_cast<long long>(open_ms));
-    MetricsLine("device.open")
+    logging::MetricsLine("device.open")
         .Add("kind", "vpio")
         .Add("result", "ok")
         .Add("open_ms", static_cast<int64_t>(open_ms))

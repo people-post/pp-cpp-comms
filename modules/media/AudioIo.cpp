@@ -4,7 +4,7 @@
 #include "media/CaptureStarvePolicy.h"
 #include "media/MediaThreadName.h"
 #include "media/PlatformLog.h"
-#include "core/base/Metrics.h"
+#include "common/Metrics.h"
 #include "common/Logger.h"
 #include "common/Utilities.h"
 
@@ -51,7 +51,7 @@ int64_t MsSince(const std::chrono::steady_clock::time_point since) {
 }
 
 /** `device.audio_reset` result word. */
-ShareWord AudioResetWord(const AudioResetResult result) {
+logging::ShareWord AudioResetWord(const AudioResetResult result) {
   switch (result) {
     case AudioResetResult::Ok:
       return "ok";
@@ -223,7 +223,7 @@ void AudioIo::DrainBeforeRouteReset() {
     const int64_t ms = MsSince(from);
     IoLog().warning << "media stop: audio closes still running after " << ms
                     << "ms — the route goes back anyway; the next call may need an audio rebuild";
-    MetricsLine("device.audio_drain").Add("result", "timeout").Add("ms", ms).Emit();
+    logging::MetricsLine("device.audio_drain").Add("result", "timeout").Add("ms", ms).Emit();
   }
 }
 
@@ -462,7 +462,7 @@ AudioResetResult AudioIo::ResetAndReacquire() {
   const int64_t ms = MsSince(from);
   IoLog().warning << "audio reset: no capture after a reopen — rebuilt the audio devices result="
                   << AudioResetResultName(result) << " ms=" << ms << (why.empty() ? "" : " why=") << why;
-  MetricsLine("device.audio_reset")
+  logging::MetricsLine("device.audio_reset")
       .Add("result", AudioResetWord(result))
       .Add("ms", ms)
       .Add("still_running", result == AudioResetResult::Stuck)
@@ -605,7 +605,7 @@ void AudioIo::RunIo() {
     if (reopen_gave_nothing && reset_ran && !capture_lost_.load(std::memory_order_acquire)) {
       capture_lost_.store(true, std::memory_order_release);
       IoLog().warning << "capture lost: nothing even after the audio rebuild";
-      MetricsLine("device.audio_reset").Add("result", "no_capture").Emit();
+      logging::MetricsLine("device.audio_reset").Add("result", "no_capture").Emit();
     }
     if (reopen_gave_nothing && !reset_ran && !reset_disabled && Devices().CanResetAudio() &&
         (last_reset_miss_ms == 0 || now - last_reset_miss_ms >= kAudioResetRetryAfterMissMs)) {
@@ -774,7 +774,7 @@ void AudioIo::RunIo() {
           if (reset_ok_ms > 0) {
             const int64_t ms = last_capture_pcm_ms - reset_ok_ms;
             IoLog().warning << "audio reset: capture back ms=" << ms;
-            MetricsLine("device.audio_reset").Add("result", "recovered").Add("ms", ms).Emit();
+            logging::MetricsLine("device.audio_reset").Add("result", "recovered").Add("ms", ms).Emit();
             reset_ok_ms = 0;
           }
           reopens_without_pcm = 0;

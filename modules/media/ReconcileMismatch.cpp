@@ -1,5 +1,5 @@
 #include "media/ReconcileMismatch.h"
-#include "core/base/Metrics.h"
+#include "common/Metrics.h"
 #include "common/Logger.h"
 
 #include <algorithm>
@@ -17,7 +17,8 @@ logging::Logger& ReconcileLog() {
 
 } // namespace
 
-ReconcileMismatch::ReconcileMismatch(const ShareWord device, std::string wanted, const int leave_after_unchanged)
+ReconcileMismatch::ReconcileMismatch(const logging::ShareWord device, std::string wanted,
+                                     const int leave_after_unchanged)
     : device_(device), wanted_(std::move(wanted)), leave_after_unchanged_(leave_after_unchanged) {}
 
 bool ReconcileMismatch::Seen(const int64_t now_ms, const std::string& observed, const char* action) {
@@ -102,8 +103,8 @@ std::optional<AudioSession::ReconcileReport> ReconcileMismatch::OldestReported(
   return AudioSession::ReconcileReport{std::string(oldest->device_.view()), oldest->observed_, oldest->since_ms_};
 }
 
-void ReconcileMismatch::Finish(const int64_t now_ms, const ShareWord outcome) {
-  MetricsLine("device.reconcile")
+void ReconcileMismatch::Finish(const int64_t now_ms, const logging::ShareWord outcome) {
+  logging::MetricsLine("device.reconcile")
       .Add("device", device_)
       .Add("outcome", outcome)
       .Add("ms", now_ms - since_ms_)

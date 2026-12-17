@@ -7,7 +7,7 @@
 namespace pp::media {
 
 std::string_view CanonicalThreadName(const std::string_view name) {
-  for (const ShareWord& word : kKnownThreadNames) {
+  for (const logging::ShareWord& word : kKnownThreadNames) {
     if (word.view() == name) {
       return word.view();
     }

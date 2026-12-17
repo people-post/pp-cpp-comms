@@ -1,7 +1,7 @@
 #include "media/MediaEngine.h"
 #include "media/MediaDeviceArbiter.h"
 #include "common/Logger.h"
-#include "core/base/Metrics.h"
+#include "common/Metrics.h"
 
 #include <gtest/gtest.h>
 
@@ -181,7 +181,7 @@ struct VideoTxCapture : logging::Handler {
 VideoTxCapture& VideoTxLines() {
   static const std::shared_ptr<VideoTxCapture> capture = [] {
     auto made = std::make_shared<VideoTxCapture>();
-    MetricsLog().addHandler(made);
+    logging::MetricsLog().addHandler(made);
     return made;
   }();
   return *capture;

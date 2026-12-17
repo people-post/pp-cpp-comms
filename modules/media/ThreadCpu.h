@@ -1,6 +1,6 @@
 #pragma once
 
-#include "core/base/ShareableLine.h"
+#include "common/ShareableLine.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -27,7 +27,7 @@ std::vector<ThreadCpuSample> ReadThreadCpu();
  * Thread names a shareable line may carry (ShareableLine takes no free text). A thread whose name is not
  * here counts as "other".
  */
-inline constexpr ShareWord kKnownThreadNames[] = {
+inline constexpr logging::ShareWord kKnownThreadNames[] = {
     "main",
     "pp.capture",
     "pp.playout",

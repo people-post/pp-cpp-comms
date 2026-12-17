@@ -16,7 +16,7 @@
 #include "media/DecodeStallPolicy.h"
 #include "media/GuardedVideoCodec.h"
 #include "media/VideoArrivalStats.h"
-#include "core/base/Metrics.h"
+#include "common/Metrics.h"
 #include "media/types/IVideoCodec.h"
 #include "media/MicPermission.h"
 #include "media/HearingMeter.h"
@@ -1388,7 +1388,7 @@ struct MediaEngine::Impl final : AudioIoClient {
         continue;
       }
       if (camera_requested) {
-        MetricsLine("camera.start")
+        logging::MetricsLine("camera.start")
             .Add("lease_ms", camera_lease_ms)
             .Add("first_frame_ms", ms_since(*camera_requested))
             .Emit();
@@ -1698,7 +1698,7 @@ struct MediaEngine::Impl final : AudioIoClient {
     if (sent + held + unsent == 0) {
       return;
     }
-    MetricsLine("video.tx")
+    logging::MetricsLine("video.tx")
         .Add("frames", static_cast<int64_t>(sent))
         .Add("keyframes", static_cast<int64_t>(tx_video_keyframes.load(std::memory_order_relaxed)))
         .Add("held", static_cast<int64_t>(held))
@@ -1710,7 +1710,7 @@ struct MediaEngine::Impl final : AudioIoClient {
   void EmitVideoArrivalsLocked() const {
     for (const auto& [stream_id, stats] : video_arrivals) {
       const VideoArrivalSummary a = stats.Summary();
-      MetricsLine("video.rx")
+      logging::MetricsLine("video.rx")
           .Add("stream", static_cast<int64_t>(stream_id))
           .Add("frames", static_cast<int64_t>(a.frames))
           .Add("lost", static_cast<int64_t>(a.lost))

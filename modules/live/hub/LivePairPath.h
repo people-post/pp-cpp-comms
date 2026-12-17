@@ -292,7 +292,7 @@ private:
   int diag_family_ = 0;
   bool diag_reach_failed_ = false;
   mesh::PeerReachCoordinator::Err diag_reach_err_ = mesh::PeerReachCoordinator::Err::Ok;
-  ShareWord diag_why_ = "none";
+  logging::ShareWord diag_why_ = "none";
   LiveConnectEnv DiagEnv() const;
   int64_t DiagMs() const;
   // The recovery.

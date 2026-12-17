@@ -3,7 +3,7 @@
 // when it began, the repairs tried, the backoff before the next, whether it is to be told (I2), and its log line and
 // metric. Pure apart from its log and metric lines: the caller observes, repairs and passes the time.
 
-#include "core/base/ShareableLine.h"
+#include "common/ShareableLine.h"
 #include "media/AudioSession.h"
 
 #include <cstdint>
@@ -29,7 +29,7 @@ public:
    * `observed`, the OS is taken to keep that state itself: it is left alone (still told, I2) until it changes
    * (another rewrite, repaired at once) or goes (AR014).
    */
-  ReconcileMismatch(ShareWord device, std::string wanted, int leave_after_unchanged = 0);
+  ReconcileMismatch(logging::ShareWord device, std::string wanted, int leave_after_unchanged = 0);
 
   /**
    * The mismatch is seen at `now_ms`: the OS has `observed`. True when a repair is due now (the first sighting, or
@@ -59,9 +59,9 @@ public:
   const std::string& Observed() const { return observed_; }
 
 private:
-  void Finish(int64_t now_ms, ShareWord outcome);
+  void Finish(int64_t now_ms, logging::ShareWord outcome);
 
-  ShareWord device_;
+  logging::ShareWord device_;
   std::string wanted_;
   int leave_after_unchanged_ = 0;
   std::string observed_;

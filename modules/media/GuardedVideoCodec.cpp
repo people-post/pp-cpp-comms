@@ -1,6 +1,6 @@
 #include "media/GuardedVideoCodec.h"
 
-#include "core/base/Diag.h"
+#include "common/Diag.h"
 #include "common/Logger.h"
 
 #include <atomic>
@@ -21,7 +21,7 @@ logging::Logger& CodecLog() {
   return log;
 }
 
-ShareWord RoleWord(VideoCodecRole role) {
+logging::ShareWord RoleWord(VideoCodecRole role) {
   switch (role) {
     case VideoCodecRole::Encoder:
       return "encoder";
@@ -37,7 +37,7 @@ const char* RoleName(VideoCodecRole role) {
 
 enum class CodecOp : uint8_t { Create, ConfigureEncoder, ConfigureDecoder, Encode, Decode, SetBitrate, Reset };
 
-ShareWord OpWord(CodecOp op) {
+logging::ShareWord OpWord(CodecOp op) {
   switch (op) {
     case CodecOp::Create:
       return "create";
@@ -217,7 +217,7 @@ private:
     hung_.store(true, std::memory_order_release);
     CodecLog().warning << RoleName(role_) << " not responding: " << OpWord(op).c_str() << " took over "
                        << budget.count() << "ms backend=" << backend_;
-    DiagLine("media.codec_stuck").Add("role", RoleWord(role_)).Add("op", OpWord(op)).Add("ms", budget).Emit();
+    logging::DiagLine("media.codec_stuck").Add("role", RoleWord(role_)).Add("op", OpWord(op)).Add("ms", budget).Emit();
     return std::nullopt;
   }
 

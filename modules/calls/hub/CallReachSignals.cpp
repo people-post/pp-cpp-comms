@@ -52,7 +52,8 @@ void CallReachSignals::BindExchangePorts() {
           const auto ms =
               std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
           if (LiveDiagBudget::Shared().Allow(call_id, LiveDiagEvent::Punch)) {
-            LivePunchLine(result ? ShareWord("burst_ok") : ShareWord("burst_fail"), call_id, window_ms, count, ms)
+            LivePunchLine(result ? logging::ShareWord("burst_ok") : logging::ShareWord("burst_fail"), call_id,
+                          window_ms, count, ms)
                 .Emit();
           }
           done(std::move(result));
@@ -148,8 +149,9 @@ Roe<void> CallReachSignals::SendPunch(const CallControlType type, const mesh::Pu
   log().info << (type == CallControlType::CallPunchOffer ? "CallPunchOffer" : "CallPunchAnswer")
              << " sent call_id=" << target->first << " peer=" << target->second << " epoch=" << signal.epoch_id;
   if (LiveDiagBudget::Shared().Allow(target->first, LiveDiagEvent::Punch)) {
-    LivePunchLine(type == CallControlType::CallPunchOffer ? ShareWord("offer_out") : ShareWord("answer_out"),
-                  target->first, signal.window_ms, signal.addrs.size(), 0)
+    LivePunchLine(
+        type == CallControlType::CallPunchOffer ? logging::ShareWord("offer_out") : logging::ShareWord("answer_out"),
+        target->first, signal.window_ms, signal.addrs.size(), 0)
         .Emit();
   }
   return {};

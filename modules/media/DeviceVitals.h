@@ -1,6 +1,6 @@
 #pragma once
 
-#include "core/base/ShareableLine.h"
+#include "common/ShareableLine.h"
 #include "media/types/Names.h"
 
 namespace pp::media {
@@ -21,7 +21,7 @@ struct DeviceVitals {
 /** UI thread (iOS reads UIDevice). Cheap enough for once every couple of seconds. */
 DeviceVitals ReadDeviceVitals();
 
-inline ShareWord ThermalStateName(const int thermal) {
+inline logging::ShareWord ThermalStateName(const int thermal) {
   switch (thermal) {
     case 0:
       return "nominal";

@@ -5,7 +5,7 @@
 // backend (AudioSession_Ios.mm) runs it on AVFoundation; tests run the same logic on an emulated phone.
 
 #include "media/AudioSessionPlatform.h"
-#include "core/base/ShareableLine.h"
+#include "common/ShareableLine.h"
 #include "media/ReconcileMismatch.h"
 #include "media/ResumeRetryChain.h"
 
@@ -199,14 +199,14 @@ public:
   bool RetryChainRunningOnResumeQueue() const { return chain_.Running(); }
 
   /** A port type as a word (metrics and the developer log). */
-  static ShareWord PortWord(IosPortType port);
+  static logging::ShareWord PortWord(IosPortType port);
 
 private:
   /** What resumed the session (call.audio_resume by=…). */
   enum class ResumeBy { Retry, Ended, Foreground, Route, Reset };
   struct ResumeAttempt;
 
-  static ShareWord ByWord(ResumeBy by);
+  static logging::ShareWord ByWord(ResumeBy by);
 
   void InstallObserversOnce();
   void PostInterruptionBegan(std::chrono::steady_clock::time_point began_at, uint64_t gen);

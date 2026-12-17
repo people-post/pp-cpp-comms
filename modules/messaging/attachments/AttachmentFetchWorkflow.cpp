@@ -1,7 +1,7 @@
 #include "messaging/attachments/AttachmentFetchWorkflow.h"
 #include "messaging/attachments/AttachmentContent.h"
 #include "content/AttachmentMetrics.h"
-#include "core/base/Metrics.h"
+#include "common/Metrics.h"
 #include "common/Utilities.h"
 
 #include "delivery/types/MessagingLimits.h"
@@ -32,7 +32,7 @@
 namespace pp::messaging {
 namespace {
 
-ShareWord FetchSourceWord(const AttachmentFetchSource source) {
+logging::ShareWord FetchSourceWord(const AttachmentFetchSource source) {
   switch (source) {
     case AttachmentFetchSource::Pushed:
       return "pushed";
@@ -52,8 +52,8 @@ ShareWord FetchSourceWord(const AttachmentFetchSource source) {
  * when it started, `own` 1 when another of the account's devices sent it. No ids, names, hashes or links.
  */
 void EmitAttachmentFetchMetric(const AttachmentFetchSource source, const int64_t ms, const uint64_t bytes,
-                               const ShareWord result, const size_t queued, const bool own) {
-  MetricsLine("attachment.fetch")
+                               const logging::ShareWord result, const size_t queued, const bool own) {
+  logging::MetricsLine("attachment.fetch")
       .Add("source", FetchSourceWord(source))
       .Add("ms", ms)
       .Add("bytes", bytes)
@@ -1182,7 +1182,7 @@ void AttachmentFetchWorkflow::RunJobAsync(Job job, std::function<void()> on_done
               EmitAttachmentTransferMetric("receive", declared_bytes, util::MonotonicNowMs() - started_ms, ok);
             }
           };
-          const auto fetch_metric = [&](const ShareWord result) {
+          const auto fetch_metric = [&](const logging::ShareWord result) {
             if (emit_metrics) {
               EmitAttachmentFetchMetric(source->load(), util::MonotonicNowMs() - started_ms, declared_bytes, result,
                                         job.queued_behind, job.sender == kLocalSelfContactId);
@@ -1210,7 +1210,7 @@ void AttachmentFetchWorkflow::RunJobAsync(Job job, std::function<void()> on_done
           // Every answer of the relay spends one of the file's few downloads (expired, used up and deleted all look
           // the same 404): after one, no automatic retry asks again; the card's Download button does
           // (RetryDownload). A failure that never reached it (offline, no DNS, no connection) spent nothing.
-          const auto end_failed = [&](const bool spent, const ShareWord result) {
+          const auto end_failed = [&](const bool spent, const logging::ShareWord result) {
             if (!EndTransfer(job, spent ? TransferEnd::FailedSpent : TransferEnd::Failed)) {
               end_cancelled(); // cancelled meanwhile: no failure, nothing suppressed
               return;
@@ -1222,8 +1222,9 @@ void AttachmentFetchWorkflow::RunJobAsync(Job job, std::function<void()> on_done
             }
           };
           if (!plaintext) {
-            end_failed(FetchFailureReachedTheServer(plaintext.error()),
-                       IsAttachmentFetchNotReady(plaintext.error()) ? ShareWord("not_ready") : ShareWord("failed"));
+            end_failed(FetchFailureReachedTheServer(plaintext.error()), IsAttachmentFetchNotReady(plaintext.error())
+                                                                            ? logging::ShareWord("not_ready")
+                                                                            : logging::ShareWord("failed"));
             return;
           }
           const ByteVector bytes = std::move(*plaintext); // no second whole-file copy

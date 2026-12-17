@@ -2,7 +2,7 @@
 
 #include "common/Logger.h"
 #include "common/Utilities.h"
-#include "core/base/Metrics.h"
+#include "common/Metrics.h"
 #include "media/AudioSession.h"
 
 #include <cstring>
@@ -40,7 +40,7 @@ logging::Logger& SessionLog() {
  * AVAudioSessionInterruptionReasonKey; raw values: 1 and 4 are deprecated / newer than the deployment target. The
  * missing reason too, by a plain return: the MSVC build crashed on a conditional mixing this call with a literal.
  */
-ShareWord InterruptionReasonWord(const std::optional<unsigned long> reason) {
+logging::ShareWord InterruptionReasonWord(const std::optional<unsigned long> reason) {
   if (!reason) {
     return "none";
   }
@@ -58,7 +58,7 @@ ShareWord InterruptionReasonWord(const std::optional<unsigned long> reason) {
   }
 }
 
-ShareWord RouteChangeReasonWord(const IosRouteChangeReason reason) {
+logging::ShareWord RouteChangeReasonWord(const IosRouteChangeReason reason) {
   switch (reason) {
     case IosRouteChangeReason::NewDeviceAvailable:
       return "NewDeviceAvailable";
@@ -155,7 +155,7 @@ struct IosAudioSession::ResumeAttempt {
   bool without_callkit = false;
 };
 
-ShareWord IosAudioSession::ByWord(const ResumeBy by) {
+logging::ShareWord IosAudioSession::ByWord(const ResumeBy by) {
   switch (by) {
     case ResumeBy::Retry:
       return "retry";
@@ -171,7 +171,7 @@ ShareWord IosAudioSession::ByWord(const ResumeBy by) {
   return "other";
 }
 
-ShareWord IosAudioSession::PortWord(const IosPortType port) {
+logging::ShareWord IosAudioSession::PortWord(const IosPortType port) {
   switch (port) {
     case IosPortType::None:
       return "none";
@@ -284,7 +284,7 @@ void IosAudioSession::OnInterruptionBegan(const std::optional<unsigned long> rea
       return;
     }
   }
-  const ShareWord reason_word = InterruptionReasonWord(reason);
+  const logging::ShareWord reason_word = InterruptionReasonWord(reason);
   SessionLog().info << "AudioSession interruption began reason=" << reason_word.view();
   PostInterruptionBegan(began_at, session_gen_.load());
   if (reason && *reason == 4) { // route_disconnected
@@ -301,8 +301,8 @@ void IosAudioSession::OnRouteChange(const IosRouteChangeReason reason) {
                reason == IosRouteChangeReason::OldDeviceUnavailable || reason == IosRouteChangeReason::Override)) {
     AudioSession::NoteRouteChanged(); // a device came or went: the call's quality holds for a moment
   }
-  const ShareWord reason_word = RouteChangeReasonWord(reason);
-  const ShareWord output = PortWord(port_.OutputPort());
+  const logging::ShareWord reason_word = RouteChangeReasonWord(reason);
+  const logging::ShareWord output = PortWord(port_.OutputPort());
   // The call's choice beside what the OS has now (its category too: another holder may have rewritten it), so a route
   // that is not the choice shows in one line.
   SessionLog().info << "AudioSession route change reason=" << reason_word.view() << " output=" << output.view()
@@ -310,10 +310,10 @@ void IosAudioSession::OnRouteChange(const IosRouteChangeReason reason) {
                     << " use=" << (call ? "call" : "voice_playback") << " outputs=" << port_.OutputsForLog()
                     << " speaker_flag=" << (speakerphone_.load() ? 1 : 0) << " category=" << port_.CategoryForLog()
                     << " options=" << port_.CategoryOptionsForLog();
-  MetricsLine("audio.route")
+  logging::MetricsLine("audio.route")
       .Add("reason", reason_word)
       .Add("output", output)
-      .Add("use", call ? ShareWord("call") : ShareWord("voice_playback"))
+      .Add("use", call ? logging::ShareWord("call") : logging::ShareWord("voice_playback"))
       .Emit();
   if (call && reason == IosRouteChangeReason::OldDeviceUnavailable && AudioSession::IsInterrupted()) {
     ResumeSoonIfSessionFree();
@@ -506,7 +506,7 @@ void IosAudioSession::Deactivate() {
   if (AudioSession::IsInterrupted()) {
     // The call ended while the OS still had its audio: nothing gave it back.
     SessionLog().info << "AudioSession Deactivate: still interrupted";
-    MetricsLine("call.audio_resume").Add("result", "ended_interrupted").Emit();
+    logging::MetricsLine("call.audio_resume").Add("result", "ended_interrupted").Emit();
   }
   AudioSession::ClearInterruption();
   port_.PostResume([this] { chain_.ClearBegan(); });
@@ -630,9 +630,9 @@ IosAudioSession::ResumeAttempt IosAudioSession::TryResume(const ResumeBy by, con
 
 namespace {
 
-void EmitResumed(const ShareWord by, const int tries, const std::chrono::milliseconds waited) {
+void EmitResumed(const logging::ShareWord by, const int tries, const std::chrono::milliseconds waited) {
   SessionLog().info << "AudioSession resumed by=" << by.view() << " tries=" << tries << " waited_ms=" << waited.count();
-  MetricsLine("call.audio_resume")
+  logging::MetricsLine("call.audio_resume")
       .Add("result", "ok")
       .Add("by", by)
       .Add("tries", tries)
