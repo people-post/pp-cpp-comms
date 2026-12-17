@@ -8,6 +8,7 @@
 #include "common/AtomicFileWrite.h"
 #include "common/Logger.h"
 #include "common/ValueJson.h"
+#include "mesh/types/RelayNames.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -174,6 +175,13 @@ std::string OurNodeRelaysToJson(const OurNodeRelaysList& list) {
       addrs.push_back(Value(addr));
     }
     entry.set("addrs", ArrayValue(std::move(addrs)));
+    if (!relay.relays.empty()) {
+      std::vector<Value> named;
+      for (const std::string& peer : relay.relays) {
+        named.push_back(Value(peer));
+      }
+      entry.set("relays", ArrayValue(std::move(named)));
+    }
     if (!relay.owner.empty()) {
       entry.set("owner", relay.owner);
     }
@@ -242,6 +250,15 @@ std::optional<OurNodeRelaysList> OurNodeRelaysFromJson(const std::string& text) 
         }
       }
       relay.addrs = RelayDialHints(relay.peer_id, hints);
+      std::vector<std::string> named;
+      if (const Array* relays_named = entry->getArray("relays")) {
+        for (const Value& value : relays_named->elements) {
+          if (auto text_relay = asString(value)) {
+            named.push_back(*text_relay);
+          }
+        }
+      }
+      relay.relays = mesh::NamedRelays(named, relay.peer_id);
       relay.owner = entry->getString("owner").value_or("");
       relay.certificate_b64 = entry->getString("certificate_b64").value_or("");
       if (const Object* record = entry->getObject("registration")) {

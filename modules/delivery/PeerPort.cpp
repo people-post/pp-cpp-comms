@@ -15,7 +15,9 @@ namespace {
 /** The mesh's port: MeshPort, its reach full or existing-link-only. */
 class MeshPeerPort final : public PeerPort {
 public:
-  explicit MeshPeerPort(std::shared_ptr<mesh::MeshPort> port) : port_(std::move(port)) {}
+  /** `connectivity` outlives the port (the hub's, like MeshPorts'). */
+  MeshPeerPort(std::shared_ptr<mesh::MeshPort> port, mesh::MeshConnectivity& connectivity)
+      : port_(std::move(port)), connectivity_(connectivity) {}
 
   const std::string& ProtocolId() const override { return port_->ProtocolId(); }
   bool Serve(pp::amp::ProtocolPort::Inbound on_inbound) override { return port_->Serve(std::move(on_inbound)); }
@@ -35,9 +37,13 @@ public:
   void Warm(const std::string& peer_id) override { port_->Warm(peer_id); }
   void ClearWarm(const std::string& peer_id) override { port_->ClearWarm(peer_id); }
   std::optional<pp::amp::AmpGuest> Guest() const override { return port_->Guest(); }
+  void NameRelays(const std::string& peer_id, const std::vector<std::string>& relays) override {
+    connectivity_.RegisterPeerRelays(peer_id, relays);
+  }
 
 private:
   std::shared_ptr<mesh::MeshPort> port_;
+  mesh::MeshConnectivity& connectivity_;
 };
 
 class MeshPorts final : public PeerPorts {
@@ -46,7 +52,7 @@ public:
 
   std::shared_ptr<PeerPort> Port(const std::string& protocol_id, pp::amp::ChannelPolicy policy) override {
     std::shared_ptr<mesh::MeshPort> port = connectivity_.Port(protocol_id, std::move(policy));
-    return port ? std::make_shared<MeshPeerPort>(std::move(port)) : nullptr;
+    return port ? std::make_shared<MeshPeerPort>(std::move(port), connectivity_) : nullptr;
   }
 
   std::optional<pp::amp::AmpGuest> Guest() const override {

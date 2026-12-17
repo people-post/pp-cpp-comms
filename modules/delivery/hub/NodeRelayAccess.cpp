@@ -240,6 +240,11 @@ void NodeRelayAccess::Rebuild() {
     std::vector<Clients> next;
     for (const OurNodeRelay& relay : list.relays) {
       const std::string key = NodeRelayKey(relay.relay_id);
+      if (call_port_ != nullptr && !relay.relays.empty()) {
+        // The relays its link names, tried by the mesh when its addresses do not answer. Again at each attach: a
+        // mesh started anew knows none.
+        call_port_->NameRelays(relay.peer_id, relay.relays);
+      }
       // A relay listed before keeps its clients (and its watch): a poll or a registration in flight holds them.
       auto kept = std::find_if(clients_.begin(), clients_.end(), [&key](const Clients& c) { return c.key == key; });
       if (kept != clients_.end()) {
@@ -336,6 +341,9 @@ std::shared_ptr<IRelayTransport> NodeRelayAccess::ClaimTransport(const NodeClaim
   if (call_port_ == nullptr || code.peer_id.empty()) {
     return nullptr;
   }
+  if (!code.relays.empty()) {
+    call_port_->NameRelays(code.peer_id, code.relays); // a node at home, reached through the relays it names
+  }
   auto transport =
       std::make_shared<AmpRelayTransport>(call_port_, code.peer_id, RelayDialHints(code.peer_id, code.addrs));
   std::erase_if(claims_, [](const std::weak_ptr<AmpRelayTransport>& held) { return held.expired(); });
@@ -349,6 +357,9 @@ Roe<RelayCertificate> NodeRelayAccess::CheckIdentity(const NodeRelayLink& link) 
     std::lock_guard lock(mu_);
     if (call_port_ == nullptr) {
       return AppError::Network(Err::Network::Unreachable, "the mesh is not up: no relay can be reached over Amp");
+    }
+    if (!link.relays.empty()) {
+      call_port_->NameRelays(link.peer_id, link.relays);
     }
     transport = std::make_shared<AmpRelayTransport>(call_port_, link.peer_id, link.addrs);
   }

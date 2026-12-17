@@ -20,6 +20,7 @@
 #include <vector>
 #include <random>
 #include <string>
+#include <utility>
 
 #include "delivery/types/Names.h"
 
@@ -247,22 +248,88 @@ TEST_F(NodeRelayAccessTest, ARevokeIsTheOwnersSignedCallToItsRelay) {
   EXPECT_TRUE(access_.Store()->List().relays[0].invites.empty());
 }
 
-/** The node's ports, recording what each was made with (Amp's underneath). */
+/** The relays named on a node's ports, each with its peer, in order. */
+struct NamedLog {
+  std::mutex mu;
+  std::vector<std::pair<std::string, std::vector<std::string>>> named;
+
+  std::vector<std::pair<std::string, std::vector<std::string>>> Taken() {
+    std::lock_guard lock(mu);
+    return std::exchange(named, {});
+  }
+};
+
+/** A port recording the relays named on it (Amp's underneath, which has none to try). */
+class NamingPort final : public PeerPort {
+public:
+  NamingPort(std::shared_ptr<PeerPort> inner, std::shared_ptr<NamedLog> log)
+      : inner_(std::move(inner)), log_(std::move(log)) {}
+  const std::string& ProtocolId() const override { return inner_->ProtocolId(); }
+  bool Serve(pp::amp::ProtocolPort::Inbound on_inbound) override { return inner_->Serve(std::move(on_inbound)); }
+  void StopServing() override { inner_->StopServing(); }
+  void Open(const std::string& peer_id, PeerReach reach, std::chrono::milliseconds within,
+            pp::amp::PortHandlers handlers, mesh::MeshPortOpenCb done) override {
+    inner_->Open(peer_id, reach, within, std::move(handlers), std::move(done));
+  }
+  void Warm(const std::string& peer_id) override { inner_->Warm(peer_id); }
+  void ClearWarm(const std::string& peer_id) override { inner_->ClearWarm(peer_id); }
+  std::optional<pp::amp::AmpGuest> Guest() const override { return inner_->Guest(); }
+  void NameRelays(const std::string& peer_id, const std::vector<std::string>& relays) override {
+    std::lock_guard lock(log_->mu);
+    log_->named.emplace_back(peer_id, relays);
+  }
+
+private:
+  std::shared_ptr<PeerPort> inner_;
+  std::shared_ptr<NamedLog> log_;
+};
+
+/** The node's ports, recording what each was made with and the relays named on them (Amp's underneath). */
 class RecordingPorts final : public PeerPorts {
 public:
   explicit RecordingPorts(pp::amp::AmpRuntime& runtime) : inner_(AmpPeerPorts(runtime)) {}
   std::shared_ptr<PeerPort> Port(const std::string& protocol_id, pp::amp::ChannelPolicy policy) override {
     made.emplace_back(protocol_id, policy);
-    return inner_->Port(protocol_id, std::move(policy));
+    return std::make_shared<NamingPort>(inner_->Port(protocol_id, std::move(policy)), log);
   }
   std::optional<pp::amp::AmpGuest> Guest() const override { return inner_->Guest(); }
   void Prefetch(const std::string& peer_id) override { inner_->Prefetch(peer_id); }
 
   std::vector<std::pair<std::string, pp::amp::ChannelPolicy>> made;
+  std::shared_ptr<NamedLog> log = std::make_shared<NamedLog>();
 
 private:
   std::unique_ptr<PeerPorts> inner_;
 };
+
+// A node at home that nothing outside can dial is reached through the relays its link or claim code names: they are
+// named to the mesh before it is dialled, for a listed node again at each attach (a mesh started anew knows none).
+// None named: nothing is said, so relays the mesh learnt for the peer elsewhere are kept.
+TEST_F(NodeRelayAccessTest, TheRelaysANodeNamesAreNamedToTheMeshBeforeItIsDialled) {
+  const std::string relay_a = "Qm" + std::string(44, 'a');
+  const std::string relay_b = "Qm" + std::string(44, 'b');
+  using Named = std::vector<std::pair<std::string, std::vector<std::string>>>;
+  RecordingPorts ports(*mesh_->runtime_a);
+  access_.AttachMesh(ports, {});
+  EXPECT_TRUE(ports.log->Taken().empty()) << "the listed node names none";
+
+  NodeClaimCode code{.peer_id = mesh_->peer_id_b, .secret = "s3cret", .addrs = {mesh_->ma_b}};
+  ASSERT_NE(access_.ClaimTransport(code), nullptr);
+  EXPECT_TRUE(ports.log->Taken().empty()) << "a code naming none";
+  code.relays = {relay_a};
+  ASSERT_NE(access_.ClaimTransport(code), nullptr);
+  EXPECT_EQ(ports.log->Taken(), (Named{{mesh_->peer_id_b, {relay_a}}}));
+
+  OurNodeRelaysList list = access_.Store()->List();
+  list.relays[0].relays = {relay_a, relay_b};
+  ASSERT_TRUE(access_.Store()->Replace(list));
+  access_.DetachMesh();
+  access_.AttachMesh(ports, {});
+  EXPECT_EQ(ports.log->Taken(), (Named{{mesh_->peer_id_b, {relay_a, relay_b}}})) << "named again at the attach";
+  access_.DetachMesh();
+  EXPECT_EQ(access_.ClaimTransport(code), nullptr) << "no mesh: nothing named, nothing dialled";
+  EXPECT_TRUE(ports.log->Taken().empty());
+}
 
 // The wire as released relays see it: the relay protocol, a call's channel (one answer, 8 s) and a watch's (held, no
 // read timeout, its link kept warm).
