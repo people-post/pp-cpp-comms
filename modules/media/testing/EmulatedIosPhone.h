@@ -81,6 +81,18 @@ struct IosReports {
   uint32_t options_added = 0;
 };
 
+/** R13: what CallKit's activation (didActivateAudioSession) does to the call's route. */
+enum class IosCallKitRoute {
+  /** The route stays as the app set it. */
+  Kept,
+  /** The call goes to the earpiece (CallKit's own default, whatever "default to speaker" says) and the override goes;
+   *  the next override moves it. */
+  ToEarpiece,
+  /** The call goes to the earpiece, and iOS still counts the speaker override as set: the same override again
+   *  changes nothing until another override is set in between. */
+  ToEarpieceOverrideKept,
+};
+
 /** The variants the emulator plays; the defaults are the documented behaviour, or the worst of the variants. */
 struct IosRules {
   /** R2. */
@@ -96,6 +108,8 @@ struct IosRules {
   bool deactivate_busy_while_voice_unit = true;
   /** R11. */
   IosReturn on_return = IosReturn::EndedOnReturn;
+  /** R13. */
+  IosCallKitRoute callkit_route = IosCallKitRoute::Kept;
 };
 
 /** AVAudioSession error codes the model answers with. */

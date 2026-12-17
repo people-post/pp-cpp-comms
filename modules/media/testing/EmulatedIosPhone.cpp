@@ -19,6 +19,8 @@ struct EmulatedIosPhone::Model {
   Snapshot s;
   bool wired = false;
   bool bluetooth = false;
+  /** R13: CallKit's activation put the call on the earpiece; an override that takes moves it. */
+  bool callkit_earpiece = false;
   IosReports reports;
   /** A take ended while the app was in the background: R11 decides at the return. */
   bool ended_while_background = false;
@@ -132,7 +134,7 @@ void EmulatedIosPhone::StartUnitsLocked() {
 
 IosPortType EmulatedIosPhone::OutputLocked() const {
   const Snapshot& s = model_->s;
-  if (s.speaker_override) {
+  if (s.speaker_override && !model_->callkit_earpiece) {
     return IosPortType::Speaker;
   }
   if (!s.category_set || s.category == Category::Playback) {
@@ -146,6 +148,9 @@ IosPortType EmulatedIosPhone::OutputLocked() const {
   }
   if (model_->wired) {
     return IosPortType::Headphones;
+  }
+  if (model_->callkit_earpiece) {
+    return IosPortType::Receiver;
   }
   return (s.options & kDefaultToSpeaker) != 0 ? IosPortType::Speaker : IosPortType::Receiver;
 }
@@ -296,6 +301,7 @@ void EmulatedIosPhone::ResetMediaServices() {
   std::lock_guard lock(mu_);
   Snapshot& s = model_->s;
   s.active = false;
+  model_->callkit_earpiece = false;
   s.category_set = false;
   s.category = Category::PlayAndRecord;
   s.mode = Mode::Default;
@@ -344,9 +350,23 @@ void EmulatedIosPhone::SetReports(const IosReports reports) {
 void EmulatedIosPhone::CallKitActivates() {
   {
     std::lock_guard lock(mu_);
-    model_->s.active = true;
-    model_->s.holder.reset();
+    Snapshot& s = model_->s;
+    s.active = true;
+    s.holder.reset();
     StartUnitsLocked();
+    if (rules_.callkit_route != IosCallKitRoute::Kept) {
+      model_->callkit_earpiece = true;
+      if (rules_.callkit_route == IosCallKitRoute::ToEarpiece) {
+        s.speaker_override = false;
+      }
+      const IosPortType before = s.output;
+      s.output = OutputLocked();
+      if (s.output != before) {
+        // Not RouteChangedLocked: ToEarpieceOverrideKept keeps iOS's record of the override.
+        Notify(std::chrono::milliseconds(0),
+               [](IosAudioSession& session) { session.OnRouteChange(IosRouteChangeReason::RouteConfigurationChange); });
+      }
+    }
   }
   Notify(std::chrono::milliseconds(0), [](IosAudioSession& session) { session.NotifySystemActivation(true); });
 }
@@ -355,6 +375,8 @@ void EmulatedIosPhone::CallKitDeactivates() {
   {
     std::lock_guard lock(mu_);
     model_->s.active = false;
+    model_->callkit_earpiece = false;
+    model_->s.output = OutputLocked();
   }
   Notify(std::chrono::milliseconds(0), [](IosAudioSession& session) { session.NotifySystemActivation(false); });
 }
@@ -420,6 +442,8 @@ IosAudioSessionPort::Result EmulatedIosPhone::SetActive(const bool active) {
       return Result{false, kIosErrorIsBusy, true}; // R9
     }
     s.active = false;
+    model_->callkit_earpiece = false; // the next activation starts from what the app set
+    s.output = OutputLocked();
     return {};
   }
   if (s.holder) {
@@ -447,9 +471,12 @@ IosAudioSessionPort::Result EmulatedIosPhone::OverrideOutputToSpeaker(const bool
   std::lock_guard lock(mu_);
   Snapshot& s = model_->s;
   if (s.speaker_override == speaker) {
-    return {};
+    return {}; // R13's kept override: the same again changes nothing
   }
   s.speaker_override = speaker;
+  if (speaker) {
+    model_->callkit_earpiece = false;
+  }
   const IosPortType before = s.output;
   s.output = OutputLocked();
   if (s.output != before) {

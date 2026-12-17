@@ -374,6 +374,11 @@ void IosAudioSession::LogConfigureFailure(const char* what, const Port::Result& 
 }
 
 void IosAudioSession::ApplyRoute(const bool speaker_on) {
+  if (speaker_on && port_.OutputPort() == IosPortType::Receiver) {
+    // On the earpiece with Speaker chosen: iOS may still count an earlier speaker override as set (CallKit's late
+    // activation moved the call, R13), and the same override again would change nothing. Cleared first, it takes.
+    (void)port_.OverrideOutputToSpeaker(false);
+  }
   const Port::Result result = port_.OverrideOutputToSpeaker(speaker_on);
   if (!result.ok) {
     // Not taken: the output stays what the category gives (an earpiece choice may come out of the loudspeaker).

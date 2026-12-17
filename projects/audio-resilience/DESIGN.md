@@ -271,6 +271,7 @@ the invariants under each, and the emulator runs each.
 | R10 | Opening or closing an SDL device rewrites the session's category and options (`DefaultToSpeaker`, `DuckOthers`, …) and toggles `setActive` | Assumed (read in pp-cpp-sdl's `SDL_coreaudio.m` `UpdateAudioSession`; not yet seen) | rewritten to Playback (no input); to PlayAndRecord + DefaultToSpeaker; deactivated |
 | R11 | Coming back to the foreground after an interruption, the app gets no notice unless it asks (`DidBecomeActive` only) | Assumed | "ended" arrives on return; nothing arrives; the session is silently ours again |
 | R12 | `overrideOutputAudioPort` lasts until the next route change | Doc | — |
+| R13 | CallKit's activation that comes after the call activated the session itself (its `didActivateAudioSession` later than the call's wait) puts the call on the earpiece, whatever "default to speaker" says | Assumed (an iPhone's Speaker tap that did not take, mostly after an earlier call, 2026-12-17; no log) | the route is kept; the call goes to the earpiece and the override goes; it goes to the earpiece and iOS still counts the speaker override as set, so the same override again changes nothing |
 
 | # | Rule (Android) | Evidence | Variants the code must survive |
 |---|----------------|----------|-------------------------------|
@@ -551,6 +552,16 @@ Found on a device (iPhone calls, 2026-12-16), reproduced on the emulated phone a
   comes; the call's start then activates the session itself, without waiting for a didActivate that R7 says does not
   come, and starts interrupted while the other app has it. `AnotherAppTakingACallKitSessionBeforeTheCallsAudioIsNotLost`
   (red every run before).
+
+- **G14** — an iPhone's Speaker tap that did not take, the call staying on the earpiece, mostly after an earlier
+  call (no log). Two calls in a row on the emulated phone (the first in the app or under CallKit, its release on
+  time, late or never; the next in the app, after a ringback or under CallKit) left nothing that stops the tap. Left
+  open on the real phone: what CallKit does to the route (R13). With its activation late, the call went to the
+  earpiece; where iOS drops the override, the reconciliation took the call back to the speaker within a second, but
+  where it still counts the override as set, the same override again changed nothing: neither a tap nor a repair
+  took. Fixed: with Speaker chosen and the call on the earpiece, the override is cleared before it is set again.
+  `IosCallKitRouteTest` (red before under `OverrideKept`), `IosSpeakerAfterACallTest`. Whether R13 is the phone's
+  cause is not known; the log's `SetSpeakerphoneOn`, `route change` and `ActivateForVoip … timed_out` lines say.
 
 Not reproduced: the R12 speaker finding on iOS — the call's speaker choice is also in its category
 (`DefaultToSpeaker`), so the route comes back to the speaker after a headset comes and goes.
