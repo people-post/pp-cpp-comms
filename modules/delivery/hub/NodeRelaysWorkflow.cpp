@@ -4,6 +4,7 @@
 #include "core/net/certificate/RelayOwnership.h"
 
 #include "common/Logger.h"
+#include "mesh/types/RelayNames.h"
 
 #include <algorithm>
 #include <utility>
@@ -69,6 +70,7 @@ Roe<void> NodeRelaysWorkflow::Add(const std::string& text) {
   auto next = WithNodeRelayAdded(store_.List(), OurNodeRelay{.relay_id = certificate->relay_id,
                                                              .peer_id = link->peer_id,
                                                              .addrs = link->addrs,
+                                                             .relays = mesh::NamedRelays(link->relays, link->peer_id),
                                                              .owner = owner,
                                                              .certificate_b64 = certificate->ToBase64()});
   if (!next) {

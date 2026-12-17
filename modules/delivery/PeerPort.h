@@ -63,6 +63,16 @@ public:
   virtual void ClearWarm(const std::string& peer_id) = 0;
   /** The node this port opens on (none once the mesh is down or the port detached). */
   virtual std::optional<pp::amp::AmpGuest> Guest() const = 0;
+  /**
+   * The relays `peer_id` names (a node's link or claim code: PeerIds of the nodes holding its reservations, best
+   * first): an open to the peer tries them, as a circuit by its PeerId, after its addresses and before a DHT lookup
+   * (pp-cpp-mesh's MeshConnectivity::RegisterPeerRelays, which keeps them as mesh-types' NamedRelays does). Empty
+   * forgets them. Ports with no mesh have no relays to try: nothing. Any thread.
+   */
+  virtual void NameRelays(const std::string& peer_id, const std::vector<std::string>& relays) {
+    (void)peer_id;
+    (void)relays;
+  }
 };
 
 /** Where a node's ports come from, and what a caller does on the node without a protocol. */

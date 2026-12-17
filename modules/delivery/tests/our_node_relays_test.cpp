@@ -75,6 +75,23 @@ TEST(OurNodeRelaysTest, TheCardEntriesAndTheOnesWeOwn) {
   EXPECT_EQ(list.FindKey("https://relay.example.org/api/relay"), nullptr);
 }
 
+TEST(OurNodeRelaysTest, TheRelaysItsLinkNamesReadBackAsTheMeshKeepsThem) {
+  const std::string relay_a = "Qm" + std::string(44, 'a');
+  const std::string relay_b = "Qm" + std::string(44, 'b');
+  OurNodeRelaysList list = WithNodeRelayAdded({}, RelayOf(1)).value();
+  list.relays[0].relays = {relay_a, relay_b};
+  EXPECT_EQ(OurNodeRelaysFromJson(OurNodeRelaysToJson(list)), list);
+  EXPECT_EQ(OurNodeRelaysToJson(WithNodeRelayAdded({}, RelayOf(2)).value()).find("\"relays\":[\""), std::string::npos)
+      << "none named: none written";
+
+  // A file written by hand, or by a newer app: what is not a PeerId, the node itself and a repeat are dropped.
+  list.relays[0].relays = {"not-a-peer", relay_a, list.relays[0].peer_id, relay_a, relay_b};
+  const std::string text = OurNodeRelaysToJson(list);
+  const auto read = OurNodeRelaysFromJson(text);
+  ASSERT_TRUE(read);
+  EXPECT_EQ(read->relays.at(0).relays, (std::vector<std::string>{relay_a, relay_b}));
+}
+
 TEST(OurNodeRelaysTest, TheFileReadsBackAndANewerAppsFileIsLeftAlone) {
   OurNodeRelaysList list = WithNodeRelayAdded({}, RelayOf(1)).value();
   list.relays[0].registration = RelayRegistrationRecord{.state = RelayRegistrationRecord::State::Registered,

@@ -36,6 +36,7 @@ MlDsaKeyPair KeysOf(const uint8_t seed) {
 struct HomeRelay {
   uint8_t seed = 0x31;
   std::string owner = kMe;
+  std::vector<std::string> relays; // the relays its link names
 
   OperatorSet Set() const {
     return MakeOperatorSet(1, {TypedSigningPublicKey(KeysOf(seed).public_key).value()}).value();
@@ -64,8 +65,10 @@ struct HomeRelay {
     return *ReceiveRelayCertificate(blob, RelayId{}, kNow, kRelayCertificateVersion2).certificate;
   }
   std::string Link() const {
-    return EncodeRelayLink(
-               NodeRelayLink{.peer_id = PeerId(), .relay_id = Set().Id(), .addrs = {"/ip4/10.0.0.2/udp/443/adp/2"}})
+    return EncodeRelayLink(NodeRelayLink{.peer_id = PeerId(),
+                                         .relay_id = Set().Id(),
+                                         .addrs = {"/ip4/10.0.0.2/udp/443/adp/2"},
+                                         .relays = relays})
         .value();
   }
 };
@@ -111,6 +114,21 @@ protected:
   int changed_ = 0;
 };
 
+// A node at home that nothing outside can dial names the relays holding its reservations: they are kept with it, as
+// the mesh keeps them, for each dial after.
+TEST_F(NodeRelaysWorkflowTest, TheRelaysItsLinkNamesAreKeptWithIt) {
+  const std::string relay_a = "Qm" + std::string(44, 'a');
+  const std::string relay_b = "Qm" + std::string(44, 'b');
+  relay_.relays = {relay_a, relay_.PeerId(), relay_a, relay_b};
+  NodeRelaysWorkflow workflow(store_, Ports());
+  ASSERT_TRUE(workflow.Add(relay_.Link()));
+  ASSERT_EQ(asked_.size(), 1u);
+  EXPECT_FALSE(asked_[0].relays.empty()) << "the identity check dials through them too";
+  const OurNodeRelaysList list = store_.List();
+  ASSERT_EQ(list.relays.size(), 1u);
+  EXPECT_EQ(list.relays[0].relays, (std::vector<std::string>{relay_a, relay_b})) << "not itself, not twice";
+}
+
 TEST_F(NodeRelaysWorkflowTest, OurRelaysLinkAddsItCheckedAndTheServicesFollow) {
   NodeRelaysWorkflow workflow(store_, Ports());
   ASSERT_TRUE(workflow.Add("My relay at home: " + relay_.Link())) << "found inside a line";
@@ -138,6 +156,7 @@ TEST_F(NodeRelaysWorkflowTest, OurRelaysLinkAddsItCheckedAndTheServicesFollow) {
   EXPECT_TRUE(workflow.Status()[0].reachable);
 
   EXPECT_EQ(workflow.Add(relay_.Link()).error().message, RelayListProblemCode(RelayListProblem::AlreadyListed));
+  EXPECT_TRUE(list.relays[0].relays.empty()) << "its link names no relays";
   EXPECT_EQ(asked_.size(), 1u) << "the list's refusal before asking the relay";
 }
 

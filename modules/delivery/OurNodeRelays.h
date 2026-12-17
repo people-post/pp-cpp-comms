@@ -51,6 +51,11 @@ struct OurNodeRelay {
   std::string peer_id;
   /** Where to dial it (RelayDialHints): from its link. */
   std::vector<std::string> addrs;
+  /**
+   * The relays its link names (PeerIds of the nodes holding its reservations, best first; mesh-types NamedRelays): a
+   * node nothing can dial directly is reached through them. Empty for a node added before v0.36.0 or naming none.
+   */
+  std::vector<std::string> relays;
   /** The account its certificate names as owner (`owner` entry); "" when none. */
   std::string owner;
   /** Its certificate as last accepted (standard base64): checked again on each connection, the sequence never lower. */
