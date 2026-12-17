@@ -946,13 +946,17 @@ constexpr int64_t kListBoundMs = 400;
 #else
 constexpr int64_t kListBoundMs = 800;
 #endif
-constexpr int64_t kListScaleBound = 20;
+/**
+ * 10x the items and chats: linear code lists them in 15–20x the time on a real filesystem (each stored file's size is
+ * looked up in a folder ten times fuller; 25x seen on macOS CI), quadratic code in about 100x. The bound sits between.
+ */
+constexpr int64_t kListScaleBound = 40;
 /**
  * The small listing's time, at least this, is what the scale bound multiplies: a 2 ms listing moved by a stall of a
- * few hundred microseconds failed a run at 21x (macOS CI). A listing that grows quadratically (100x for 10x the items)
- * is still over the bound for a small time over 1 ms (about 2 ms on CI), and kListBoundMs holds below that.
+ * few hundred microseconds is not a measurement. A listing that grows quadratically is still over the bound for a
+ * small time over 1 ms (100 ms against 40 x 2.5 ms), and kListBoundMs holds below that.
  */
-constexpr int64_t kListScaleFloorUs = 5000;
+constexpr int64_t kListScaleFloorUs = 2500;
 
 TEST_F(AttachmentLocalDeleteTest, ListingThreeThousandItemsInFiftyChatsIsQuick) {
   const auto add_chats = [&](const int first, const int last) {

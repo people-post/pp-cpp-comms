@@ -1366,11 +1366,16 @@ TEST_F(LinkedDevicesTest, AHeldMessageTooOldOnceItsCardCameIsStillDropped) {
   bob_->KnowAccount({phone_.get(), laptop_.get(), &tablet});
   const int64_t max_age = SystemControlFamily{}.lane_max_age_ms;
   RelayEnvelope late = bob_->Lane(phone_->account);
-  // At the relay just short of the lane's age: fresh when read at once.
+  // At the relay for exactly the lane's age: still fresh when read at once, too old after any wait.
   late.relay_created_at_ms = 1'000'000;
-  late.relay_server_time_ms = 1'000'000 + max_age - 1;
+  late.relay_server_time_ms = 1'000'000 + max_age;
   ASSERT_TRUE(tablet.pipeline->ProcessEnvelope(late, tablet.account).held_for_card);
-  std::this_thread::sleep_for(std::chrono::milliseconds(5)); // the wait for the card
+  // The wait for the card: until the monotonic clock has moved (Windows' ticks are about 15.6 ms apart, so a 5 ms
+  // sleep could read no wait at all).
+  const int64_t held_at = util::MonotonicNowMs();
+  while (util::MonotonicNowMs() <= held_at) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
   tablet.Know(*bob_);
   const auto replayed = tablet.pipeline->ReplayHeldControl(bob_->account, tablet.account);
   ASSERT_EQ(replayed.size(), 1u);
