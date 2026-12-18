@@ -16,6 +16,7 @@ The app's projects, and the ones still shared with it, stay there.
 | [group-chat](group-chat/) | Group chat's engine: the owner-signed roster and the changes on it, roles and presets, invites and links, the member check |
 | [comms-lab](comms-lab/) | Calls on real sockets, NATs and time, and between versions: the lab in `tools/lab` |
 | [membership-convergence](membership-convergence/) | Group and call members agree on who is in; a mismatch heals, nobody is dropped silently |
+| [file-delivery](file-delivery/) | A chat's files through a node relay the sender and readers share, the HTTPS copy only for who needs it, and the file ask (proposed) |
 | [e2e-message-crypto](e2e-message-crypto/) | E2E for every chat tier: PSK sessions, auto-key, device-lock rekey, signed envelopes; wire in [MESSAGE_ENCRYPTION](../docs/contracts/MESSAGE_ENCRYPTION.md) |
 
 The calls' architecture: [docs/architecture/CALLS.md](../docs/architecture/CALLS.md).
