@@ -179,3 +179,18 @@ Prefix **L**. Status lives in [CURRENT_STATE.md](CURRENT_STATE.md); spec in [DES
 **Rejected:** writing `Ended` first only (the issue's suggestion): the owner would still block on the next Stop or Start; a second device thread for the same family when one is stuck (the OS device may still be in use by the stuck call); detaching media threads (they use the session).
 **Consequence:** Stop no longer means "devices are closed": tests wait with `WaitForRetiredSessions`; the engine's destructor waits up to 5 s, then leaves a stuck session to the process exit. The budgets are `MediaDeviceBudgets` (arbiter) and `CallMediaEngine::HardwareLimits` (codecs, the 30 s give-up); tests shorten them. A decode still runs under the engine's lock on the receive path, now bounded by the frame budget. Not covered: `PlatformVideoEncoderSupported`, probed once per process with a throwaway codec.
 
+---
+
+## L017 — The app chooses whose video is decoded; the platform sets the ceiling
+
+**Date:** 2026-12-18
+**Status:** Accepted (Hongwei, 2026-12-18). Normative statement: [CALLS.md](../../docs/architecture/CALLS.md) (whose video this device takes).
+**Context:** The engine decoded the first remote video streams to send, up to a fixed count. A group call wants the video of the people it shows (pinned, speaking, on screen), and a desktop can run more decoders than a phone: a Mac kept 8 VideoToolbox decoders alive together, each decoding 640x360 H264.
+**Decision:**
+1. **Ceiling = capability.** `media::RemoteVideoCeiling()` is the most decoders the platform runs at once: 8 on native macOS, Windows and Linux; 4 on iOS and Android, an iOS app on a Mac included. The app reads it (`CallUiBackend::RemoteVideoCeiling`); a wish above it is cut to it.
+2. **The wish is the app's, per call:** an ordered list of participants (identities, not stream ids) and a count (`LiveVideoWish`, `CallUiBackend::SetVideoWish`). The call's live session takes the first in order whose roster row sends video (camera on, not paused; never self), up to `min(count, ceiling)`, and chooses again when someone's camera, the roster or the wish changes. The view says whose is taken (`LiveParticipantView::video_taken`).
+3. **No wish = as before:** the first streams to send, up to 4; a freed slot goes to the next to send. Nothing changes for an app until it sets a wish.
+4. **A change acts at once.** A stream no longer taken loses its decoder; a newly taken one starts on a key frame: on a relay its publisher is asked (`call_video_refresh`), on a direct path the decoder's first failed delta asks as before.
+5. **On a relay, video not taken is not received:** its video channel is unsubscribed (audio and data stay). On a direct path it is dropped before decode.
+6. **The wire is unchanged:** the relay's per-channel subscribe and unsubscribe, the key frame ask and the roster's video flag all predate the released apps.
+**Consequence:** An app that adopts the wish asks key frames (its own refresh loop) only for the participants taken. The ceiling has been tested with 8 live decoders on a Mac, not with 8 real senders on every desktop platform.
