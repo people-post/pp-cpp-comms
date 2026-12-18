@@ -7,7 +7,7 @@ Prefix **FD**. Status in [CURRENT_STATE.md](CURRENT_STATE.md); the design in [DE
 ## FD001 — Reference version 2, sent only to readers who read it
 
 **Date:** 2026-12-18
-**Status:** Proposed. The new wire version, sent only when every reader's devices understand it: Hongwei, 2026-12-18.
+**Status:** Accepted (Hongwei, 2026-12-18). The new wire version, sent only when every reader's devices understand it.
 **Decision:** The attachment tail gains sub_version 2 ([DESIGN § The reference, version 2](DESIGN.md#the-reference-version-2)):
 the seal scheme (1 = today's), the key and the seal's parameters, the plaintext's fields as today, the store's
 `blob_id` and length, a hint of the node relays the sender put the blob on, the HTTPS link, and an extension area
@@ -24,7 +24,7 @@ sending version 2 to a reader with an older device because a newer app would rea
 ## FD002 — What a device can do is on the card, per device
 
 **Date:** 2026-12-18
-**Status:** Proposed. The entry's bytes are core's to build ([DESIGN § The device_features entry](DESIGN.md#the-device_features-entry)).
+**Status:** Accepted (Hongwei, 2026-12-18). The entry's bytes are core's to build ([DESIGN § The device_features entry](DESIGN.md#the-device_features-entry)).
 **Decision:** A non-critical card entry `device_features` (type 0x0007) holds a u32 of feature bits for each device on
 the card, in the card's device order. An account has a feature only when every device on its newest card has the bit.
 Bit 0: reads reference version 2 and fetches blobs by id. Bit 1: speaks the file ask.
@@ -34,7 +34,7 @@ true by construction, and the next feature costs a bit, not an entry.
 ## FD003 — The main device writes the entry from what each device says
 
 **Date:** 2026-12-18
-**Status:** Proposed.
+**Status:** Accepted (Hongwei, 2026-12-18).
 **Decision:** The card's issuer sets its own bits, takes a linked device's at the link exchange, and a later change from
 that device's `device_features` lane notice (an account copy, signed by the device); it re-issues the card when the
 entry changes. A device sends the notice when its bits differ from what the newest card says for it.
@@ -43,20 +43,20 @@ entry changes. A device sends the notice when its bits differ from what the newe
 ## FD004 — The sender's rule
 
 **Date:** 2026-12-18
-**Status:** Proposed. The alternative below is Hongwei's choice.
+**Status:** Accepted (Hongwei, 2026-12-18), without the alternative.
 **Decision:** Version 2 when everyone reads it (FD001). Its holder is a node relay we and every recipient are registered
 on that serves. **Node alone** when every recipient account also has feature 1, its `delivery` is `first`, and the
 node's `reach` is `direct`, checked within the hour; otherwise **node and HTTPS**. No holder: the HTTPS copy alone. A
 sender with no HTTPS file store sends the node alone. The sender holds the blob 30 days, or the provider's longest if
 shorter. The holder must have room for the blob (`max_blob_bytes`, our quota); a refusal is a node failure.
 **The one case worse than today:** node alone, the node off when a reader fetches and the sender's devices off too. The
-reader waits; the file ask is the recovery. **Alternative:** keep the HTTPS copy whenever the sender has a store (node
-alone only without one) — one condition added to the rule.
+reader waits; the file ask is the recovery.
+**Rejected:** keeping the HTTPS copy whenever the sender has a store (node alone only without one).
 
 ## FD005 — The fetch ladder
 
 **Date:** 2026-12-18
-**Status:** Proposed.
+**Status:** Accepted (Hongwei, 2026-12-18).
 **Decision:** A copy on the device; the sender's device (≤ 4 MiB or no other place); each holder in order, on a direct
 or punched link, first answer within about 2 s, chunks checked against the blob's tree as they arrive and resumed from
 the chunks still wanted; a miss, a refusal or a stall goes on; `url`; places a file offer gave; on the person's request a file ask. Every source's bytes must
@@ -66,7 +66,7 @@ hash to `blob_id` and open with the key.
 ## FD006 — The file ask
 
 **Date:** 2026-12-18
-**Status:** Proposed.
+**Status:** Accepted (Hongwei, 2026-12-18).
 **Decision:** A reader who cannot get a file asks the sender's account on the control lane (`file_ask`), only on the
 person's request and only when the sender's account has feature 1. The answering device re-seals the plaintext from
 its content store with the reference's own key and parameters (the same bytes, the same `blob_id`), holds it on a node
@@ -81,7 +81,7 @@ than "no longer available").
 ## FD007 — Who answers
 
 **Date:** 2026-12-18
-**Status:** Proposed.
+**Status:** Accepted (Hongwei, 2026-12-18).
 **Decision:** The device that sent the message (`to_device`). When it is no longer on the account's newest device list,
 the main device answers from what it holds; no other device does.
 **Rationale:** One answerer, chosen by a rule every device can check alone, so a file is never re-shared twice. A
@@ -90,7 +90,7 @@ replaced phone is common; the main device is the one other device that can be na
 ## FD008 — Limits on the ask
 
 **Date:** 2026-12-18
-**Status:** Proposed.
+**Status:** Accepted (Hongwei, 2026-12-18).
 **Decision:** An asker asks once per message a day unless the offered place failed. An answering device makes at most
 20 re-shares and 500 MB a day (`busy` with `retry_after` past that); answers reusing a re-share are free. No age bound:
 `gone` covers a plaintext no longer kept.
@@ -98,7 +98,7 @@ replaced phone is common; the main device is the one other device that can be na
 ## FD009 — The notices live a week
 
 **Date:** 2026-12-18
-**Status:** Proposed.
+**Status:** Accepted (Hongwei, 2026-12-18).
 **Decision:** `device_features`, `file_ask` and `file_offer` are kept by the relay at the device-list tier (7 days), and
 their families accept them up to that age: a named exception to the lane's one-hour clamp. The asked device may be off
 for days.
@@ -106,14 +106,14 @@ for days.
 ## FD010 — Cleanup drops our holds
 
 **Date:** 2026-12-18
-**Status:** Proposed.
+**Status:** Accepted (Hongwei, 2026-12-18).
 **Decision:** A cancelled send, a delete for everyone and the quota recovery drop our holds by `blob_id` as they delete
 the HTTPS copy; any device of ours reads the id from the row. A blob goes when its last hold ends.
 
 ## FD011 — `holders` is a hint; the sender alone holds
 
 **Date:** 2026-12-18
-**Status:** Proposed. Agreed with the store's contract (pp-specs STORE.md).
+**Status:** Accepted (Hongwei, 2026-12-18). Agreed with the store's contract (pp-specs STORE.md).
 **Decision:** The reference's identity is `blob_id`. `holders` says where the sender put the blob when it sent: a reader
 tries those first and asks no other relay on its own. A place learned later (a file offer, anything the app knows) is
 as good as a listed one, since every source is checked against `blob_id`. An empty `holders` with a `url` is valid. A

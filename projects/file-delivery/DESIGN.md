@@ -1,7 +1,7 @@
 # File delivery — design
 
-Decisions in [DECISIONS.md](DECISIONS.md); the store's side in [pp-specs STORE.md](https://github.com/people-post/pp-specs/blob/main/contracts/relay/STORE.md)
-(proposed): immutable opaque blobs, each named by a tree hash of its bytes, kept by holds that each have a lifetime and
+Decisions in [DECISIONS.md](DECISIONS.md); the store's side in [pp-specs STORE.md](https://github.com/people-post/pp-specs/blob/main/contracts/relay/STORE.md):
+immutable opaque blobs, each named by a tree hash of its bytes, kept by holds that each have a lifetime and
 a read rule. Messaging is the store's first use.
 
 ## Today's path
@@ -67,7 +67,7 @@ What an account's devices can do, per device, on the account card: a **non-criti
 area (a reader that does not know it skips and keeps it; the card's signature still verifies).
 
 ```
-device_features   type 0x0007 (proposed; the one registry of extension types for every signed object: pp-specs CARD_ENTRIES.md)
+device_features   type 0x0007 (the one registry of extension types for every signed object: pp-specs CARD_ENTRIES.md)
 value = u8 n ‖ n × u32 BE features
 ```
 
@@ -98,8 +98,8 @@ For a message with a file, to recipients `R` (the 1:1 peer, or the group's membe
 
 The one case worse than today: node alone, the node off (or unreachable from the reader's network) when a reader
 fetches, and every one of the sender's devices off too. Today the HTTPS copy waits 7 days whoever is offline; here the
-reader waits, and the file ask is the recovery. Keeping the HTTPS copy whenever the sender has a store is one condition
-added to rule 3 ([FD004](DECISIONS.md#fd004--the-senders-rule)).
+reader waits, and the file ask is the recovery. Keeping the HTTPS copy whenever the sender has a store was weighed and
+rejected ([FD004](DECISIONS.md#fd004--the-senders-rule)).
 
 **Uploads.** The chosen copies upload side by side; the small 1:1 direct push races as today. Node and HTTPS: the
 message goes when the HTTPS upload has ended and the node's has ended or had its grace (HTTPS's end + max(5 s, 25 % of
