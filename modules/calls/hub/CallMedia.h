@@ -182,6 +182,8 @@ public:
    * among them removed.
    */
   void SetParticipants(const CallMediaPeople& people);
+  /** Whose video the call takes (LiveSession::SetVideoWish); none: the first to send. */
+  void SetVideoWish(std::optional<LiveVideoWish> wish) { session_.SetVideoWish(std::move(wish)); }
   /** The call's live session's participants (read-only: tests). */
   const LiveParticipants& Participants() const { return session_.Participants(); }
   /** The call's live session as the screen reads it (its snapshot carries it, CallUiState::session). */

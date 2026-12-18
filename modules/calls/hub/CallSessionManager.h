@@ -7,6 +7,7 @@
 #include "common/Error.h"
 #include "common/Module.h"
 #include "conversation/types/ThreadRecordTypes.h"
+#include "live/hub/LiveSessionView.h"
 
 #include <cstdint>
 #include <deque>
@@ -69,6 +70,11 @@ public:
   Roe<void> SetLocalVideoPaused(bool paused, int display_rotation_degrees);
   /** Ask publisher for an IDR (empty identity = local encoder). */
   Roe<void> RequestVideoRefresh(const std::string& call_id, const std::string& publisher_identity);
+  /**
+   * Whose video this device takes in `call_id` (LiveVideoWish: participants by identity, most wanted first, and how
+   * many; at most the engine's ceiling, media/RemoteVideoLimit.h). None: the first to send, as before any wish.
+   */
+  Roe<void> SetVideoWish(const std::string& call_id, std::optional<LiveVideoWish> wish);
   void SweepExpiredInvites();
   void AbandonOrphanedCallsAfterRestart();
   /** A stored Active call this process never had and nothing runs for: leave it (Orphaned). */

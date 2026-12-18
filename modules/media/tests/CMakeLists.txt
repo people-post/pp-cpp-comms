@@ -4,10 +4,17 @@ if(APPLE)
   list(APPEND _pp_media_extra_tests ${CMAKE_CURRENT_SOURCE_DIR}/autorelease_pool_darwin_test.mm)
 endif()
 
+if(ANDROID OR (APPLE AND PP_IS_IOS))
+  set(_pp_expected_remote_video_limit 4)
+else()
+  set(_pp_expected_remote_video_limit 8)
+endif()
+
 pp_comms_add_folder_tests(
   pp_media
   pp_media_test
   EXTRA_SOURCES ${_pp_media_extra_tests}
+  PRIVATE_DEFINITIONS PP_EXPECTED_REMOTE_VIDEO_LIMIT=${_pp_expected_remote_video_limit}
   # The audio matrix's full product (audio-resilience ar2): run by `ctest -L matrix-full`, left out of CI.
   LABELLED_FILTER "IosFull/*:AndroidFull/*:FaultsFull/*"
   LABEL matrix-full

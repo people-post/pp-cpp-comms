@@ -157,6 +157,82 @@ TEST(LiveSessionTest, TheParticipantsClocksRunOnTheProductsWindows) {
   EXPECT_EQ(people.Find("a")->State(), LiveParticipantState::Quiet);
 }
 
+/** A session whose engine runs it, with `who` admitted and each one's camera on. */
+void AdmitWithCameras(LiveSession& session, const std::vector<LiveParticipantId>& who) {
+  for (const LiveParticipantId& id : who) {
+    (void)session.Admit(id);
+    session.SetSenderState(id, LiveSenderState{.camera = true});
+  }
+}
+
+std::vector<uint32_t> Streams(const std::vector<LiveParticipantId>& who) {
+  std::vector<uint32_t> streams;
+  for (const LiveParticipantId& id : who) {
+    streams.push_back(PublisherStreamIdForIdentity(id));
+  }
+  return streams;
+}
+
+// The product's video wish: the first `count` in its order who send video, at most the engine's ceiling; the engine is
+// told their streams, and the view says whose video is taken.
+TEST(LiveSessionTest, TheVideoWishTakesTheFirstInItsOrderWhoSendVideo) {
+  FakeSessionEngine engine;
+  const FakeLivePolicy policy = Policy();
+  LiveSession session("session:1", engine, policy);
+  session.SetSelf("account:me");
+  ASSERT_TRUE(session.StartEngine({}));
+  AdmitWithCameras(session, {"account:a", "account:b", "account:c", "account:d"});
+  session.SetSenderState("account:b", LiveSenderState{.camera = false});
+  EXPECT_FALSE(engine.WantedVideo()) << "no wish: the engine takes the first to send";
+  EXPECT_FALSE(session.VideoTaken());
+
+  session.SetVideoWish(
+      LiveVideoWish{{"account:me", "account:b", "account:zed", "account:a", "account:a", "account:c", "account:d"}, 2});
+  EXPECT_EQ(session.VideoTaken(), (std::vector<LiveParticipantId>{"account:a", "account:c"}))
+      << "not self, not a camera that is off, not someone not in the session, nobody twice";
+  EXPECT_EQ(engine.WantedVideo(), Streams({"account:a", "account:c"}));
+  const LiveSessionView view = session.View();
+  for (const LiveParticipantView& participant : view.participants) {
+    EXPECT_EQ(participant.video_taken, participant.id == "account:a" || participant.id == "account:c")
+        << participant.id;
+  }
+
+  session.SetSenderState("account:b", LiveSenderState{.camera = true});
+  EXPECT_EQ(engine.WantedVideo(), Streams({"account:b", "account:a"})) << "b's camera came on: b comes first";
+  session.SetSenderState("account:a", LiveSenderState{.camera = true, .camera_paused = true});
+  EXPECT_EQ(engine.WantedVideo(), Streams({"account:b", "account:c"})) << "a paused: the next takes the place";
+  session.Remove("account:b");
+  EXPECT_EQ(engine.WantedVideo(), Streams({"account:c", "account:d"})) << "b left: the next takes the place";
+
+  const int sets = engine.WantedVideoSets();
+  session.SetSenderState("account:c", LiveSenderState{.muted = true, .camera = true});
+  EXPECT_EQ(engine.WantedVideoSets(), sets) << "the same streams: the engine is not told again";
+
+  session.SetVideoWish(std::nullopt);
+  EXPECT_FALSE(engine.WantedVideo()) << "no wish: first come again";
+  EXPECT_FALSE(session.VideoTaken());
+  for (const LiveParticipantView& participant : session.View().participants) {
+    EXPECT_TRUE(participant.video_taken) << "no wish: nobody's video is left out";
+  }
+}
+
+TEST(LiveSessionTest, TheVideoWishIsCutToTheEnginesCeilingAndReachesAnEngineStartedLater) {
+  FakeSessionEngine engine;
+  engine.SetRemoteVideoCeiling(2);
+  const FakeLivePolicy policy = Policy();
+  LiveSession session("session:1", engine, policy);
+  AdmitWithCameras(session, {"account:a", "account:b", "account:c"});
+  session.SetVideoWish(LiveVideoWish{{"account:a", "account:b", "account:c"}, 8});
+  EXPECT_EQ(session.VideoTaken(), (std::vector<LiveParticipantId>{"account:a", "account:b"})) << "the ceiling: 2";
+  EXPECT_FALSE(engine.WantedVideo()) << "the engine does not run the session yet";
+
+  ASSERT_TRUE(session.StartEngine({}));
+  EXPECT_EQ(engine.WantedVideo(), Streams({"account:a", "account:b"})) << "told once it runs the session";
+
+  session.SetVideoWish(LiveVideoWish{{"account:c"}, 0});
+  EXPECT_EQ(engine.WantedVideo(), std::vector<uint32_t>{}) << "a count of 0: no video";
+}
+
 // MC004 4: the view says what this device hears of each participant; someone admitted and not heard yet reads heard.
 TEST(LiveSessionTest, TheViewSaysWhatThisDeviceHearsOfEachParticipant) {
   FakeSessionEngine engine;

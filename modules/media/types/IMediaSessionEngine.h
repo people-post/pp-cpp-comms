@@ -5,11 +5,17 @@
 #include "media/types/MediaTargets.h"
 #include "common/Error.h"
 
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
+#include <vector>
 #include "media/types/Names.h"
 
 namespace pp::media {
+
+/** Remote video streams decoded at once when nobody said which: the first to send, up to this many. */
+inline constexpr std::size_t kDefaultRemoteVideoDecoders = 4;
 
 /**
  * The media engine as a live session drives it (live-sessions S3, LS005): which session it runs, the packets in and
@@ -43,6 +49,14 @@ public:
   virtual void OnInboundPacket(const MediaPacket& packet) = 0;
   /** A remote publisher left: its stream's track and decoder go. */
   virtual void ReleaseRemoteStream(uint32_t stream_id) = 0;
+  /**
+   * Which remote streams' video is decoded: `streams`, at most RemoteVideoCeiling() of them (the first); the video of
+   * any other is dropped before decode, and a decoder whose stream left the list goes at once (its audio stays). None:
+   * the first streams to send, up to kDefaultRemoteVideoDecoders. For the running session; a new one starts with none.
+   */
+  virtual void SetWantedRemoteVideo(std::optional<std::vector<uint32_t>> /*streams*/) {}
+  /** How many remote video decoders this device can run at once (a capability, not a choice): what a list is cut to. */
+  virtual std::size_t RemoteVideoCeiling() const { return kDefaultRemoteVideoDecoders; }
   /** The send path dropped a packet (raises the path's pressure). */
   virtual void NoteOutboundDrop() = 0;
   /** The uplink the path last quoted per participant (0: unknown / unbounded). */

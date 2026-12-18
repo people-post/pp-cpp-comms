@@ -25,6 +25,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <unordered_set>
 #include <string>
 #include <variant>
 #include <vector>
@@ -398,6 +399,13 @@ public:
    * starts over (a departed participant is gone from the session's table). False: it is this device.
    */
   bool DropParticipant(const LiveParticipantId& who);
+  /**
+   * Whose video the seat takes (LiveSession::SetVideoWish's choice): a stream subscribed already has its video
+   * unsubscribed when it leaves the list, and subscribed again with a key frame asked of its publisher when it comes
+   * back; a stream subscribed later takes its video only if listed. None: every stream's video (first come, the
+   * engine's limit).
+   */
+  void SetWantedVideo(std::optional<std::vector<uint32_t>> streams);
 
   // --- The keys (the product mints and sends them; the ring and V068's hold are the session's) -----------------------
   /**
@@ -458,9 +466,16 @@ private:
 
   void Subscribe(uint32_t stream_id);
   void AskKeyframeOnFirstSubscribe(uint32_t stream_id);
+  /** Its publisher sends a key frame (V034). */
+  void AskKeyframe(uint32_t stream_id);
+  bool VideoWanted(uint32_t stream_id) const { return !wanted_video_ || wanted_video_->contains(stream_id); }
   void ScheduleLivenessStep();
   ParticipantLivenessSample LivenessSample(bool our_media_live) const;
 
+  /** Whose video the seat takes (none: every stream's); the streams subscribed, and those whose video is. */
+  std::optional<std::unordered_set<uint32_t>> wanted_video_;
+  std::unordered_set<uint32_t> subscribed_;
+  std::unordered_set<uint32_t> video_subscribed_;
   const LiveSessionId session_;
   LiveFrameChannel& channel_;
   LiveRelaySeat& seat_;

@@ -32,6 +32,8 @@ public:
 
   void OnInboundPacket(const MediaPacket& packet) override;
   void ReleaseRemoteStream(uint32_t stream_id) override;
+  void SetWantedRemoteVideo(std::optional<std::vector<uint32_t>> streams) override;
+  std::size_t RemoteVideoCeiling() const override;
   void NoteOutboundDrop() override;
   void NoteUplinkBudget(int64_t per_user_up_bps) override;
   void ApplyTargets(const MediaTargets& targets) override;

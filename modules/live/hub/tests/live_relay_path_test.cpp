@@ -175,6 +175,38 @@ TEST_F(LiveRelayPathTest, StreamsAreSubscribedOnlyWhileSeatedAndEachPublisherIsA
   EXPECT_EQ(KeyframesAsked().size(), 2u) << "a later sync asks nobody again";
 }
 
+// The session's video wish on a relay: video the device does not take is not subscribed (audio and data are); a stream
+// newly taken is subscribed and its publisher asked for a key frame; no wish takes every stream's video again.
+TEST_F(LiveRelayPathTest, OnlyTheTakenVideoIsSubscribedAndANewlyTakenPublisherIsAskedForAKeyframe) {
+  const uint32_t b = PublisherStreamIdForIdentity("B");
+  const uint32_t c = PublisherStreamIdForIdentity("C");
+  path_.SetWantedVideo(std::vector<uint32_t>{b});
+  Seat();
+  channel_.SetLocalStreamId(PublisherStreamIdForIdentity("A"));
+  path_.SyncSubscriptions(/*seated=*/true);
+  sim_.Advance(100);
+  EXPECT_TRUE(Subscribed("B"));
+  EXPECT_FALSE(Subscribed("C")) << "C's video is not taken: not subscribed";
+  EXPECT_TRUE(relay_.Subscribed("peerA", c, mesh::kMediaChannelAudio)) << "C is still heard";
+  EXPECT_EQ(KeyframesAsked(), (std::vector<LiveParticipantId>{"B"}));
+
+  path_.SetWantedVideo(std::vector<uint32_t>{c});
+  sim_.Advance(100);
+  EXPECT_FALSE(Subscribed("B")) << "B's video went at once";
+  EXPECT_TRUE(relay_.Subscribed("peerA", b, mesh::kMediaChannelAudio)) << "B is still heard";
+  EXPECT_TRUE(Subscribed("C"));
+  EXPECT_EQ(KeyframesAsked(), (std::vector<LiveParticipantId>{"B", "C"})) << "C starts on a key frame";
+
+  path_.SetWantedVideo(std::nullopt);
+  sim_.Advance(100);
+  EXPECT_TRUE(Subscribed("B"));
+  EXPECT_TRUE(Subscribed("C"));
+  EXPECT_EQ(KeyframesAsked(), (std::vector<LiveParticipantId>{"B", "C", "B"})) << "B is taken again: a key frame";
+
+  path_.SetWantedVideo(std::nullopt);
+  EXPECT_EQ(KeyframesAsked().size(), 3u) << "the same wish again asks nobody";
+}
+
 TEST_F(LiveRelayPathTest, OurOwnAnnounceIsNotNotedAndALeaversStreamGoes) {
   channel_.SetLocalStreamId(PublisherStreamIdForIdentity("A"));
   path_.OnSignal(LiveSeatNotice{"peerRelay", "", PublisherStreamIdForIdentity("A")}, /*seated=*/true);

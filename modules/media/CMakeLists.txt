@@ -62,6 +62,7 @@ if(NOT PP_HEADLESS)
   if(WIN32)
     target_sources(pp_media PRIVATE
       VideoCodec_Win32.cpp
+      RemoteVideoLimit_Desktop.cpp
       CameraCandidates_Default.cpp
       DeviceVitals_Default.cpp
       ThreadCpu_Default.cpp
@@ -91,6 +92,7 @@ if(NOT PP_HEADLESS)
         CameraCandidates_Default.cpp
         CameraPermission_Ios.mm
         CameraCaptureOrientation_Ios.mm
+        RemoteVideoLimit_Ios.cpp
         SdlAudioBootstrap_Ios.cpp
         SdlAudioReset_Default.cpp
         VoiceProcessingIo_Apple.cpp)
@@ -101,6 +103,7 @@ if(NOT PP_HEADLESS)
         CameraCandidates_Darwin.mm
         CameraCaptureOrientation_Default.cpp
         CameraPermission_Default.cpp
+        RemoteVideoLimit_Desktop.cpp
         SdlAudioBootstrap_Default.cpp
         SdlAudioReset_Default.cpp
           VoiceProcessingIo_Apple.cpp)
@@ -109,6 +112,7 @@ if(NOT PP_HEADLESS)
   elseif(ANDROID)
     target_sources(pp_media PRIVATE
       VideoCodec_Android.cpp
+      RemoteVideoLimit_Android.cpp
       CameraCandidates_Default.cpp
       DeviceVitals_Android.cpp
       ThreadCpu_Default.cpp
@@ -126,6 +130,7 @@ if(NOT PP_HEADLESS)
   else()
     target_sources(pp_media PRIVATE
       VideoCodec_Linux.cpp
+      RemoteVideoLimit_Desktop.cpp
       CameraCandidates_Default.cpp
       DeviceVitals_Default.cpp
       ThreadCpu_Default.cpp

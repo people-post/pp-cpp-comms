@@ -90,8 +90,15 @@ public:
 
   /** The relay client starts reading its session's frames (into the attach's frame sink). */
   void StartReading();
-  /** Take `stream_id`'s audio, its video at `video_channel`, and its data channels `data_channels` (TC009). */
-  void Subscribe(uint32_t stream_id, uint16_t video_channel, const std::vector<uint8_t>& data_channels = {});
+  /**
+   * Take `stream_id`'s audio, its video at `video_channel` (unless `video` is false), and its data channels
+   * `data_channels` (TC009).
+   */
+  void Subscribe(uint32_t stream_id, uint16_t video_channel, const std::vector<uint8_t>& data_channels = {},
+                 bool video = true);
+  /** Take, or stop taking, only `stream_id`'s video at `video_channel` (its audio and data as they are). */
+  void SubscribeVideo(uint32_t stream_id, uint16_t video_channel);
+  void UnsubscribeVideo(uint32_t stream_id, uint16_t video_channel);
   /** Take only `stream_id`'s data channel `channel` (a joiner not admitted: live's signals alone), or stop taking it. */
   void SubscribeData(uint32_t stream_id, uint8_t channel);
   void UnsubscribeData(uint32_t stream_id, uint8_t channel);

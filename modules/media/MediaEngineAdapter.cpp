@@ -37,6 +37,14 @@ void MediaEngineAdapter::ReleaseRemoteStream(const uint32_t stream_id) {
   engine_.ReleaseRemoteStream(stream_id);
 }
 
+void MediaEngineAdapter::SetWantedRemoteVideo(std::optional<std::vector<uint32_t>> streams) {
+  engine_.SetWantedRemoteVideo(std::move(streams));
+}
+
+std::size_t MediaEngineAdapter::RemoteVideoCeiling() const {
+  return engine_.RemoteVideoCeiling();
+}
+
 void MediaEngineAdapter::NoteOutboundDrop() {
   engine_.NoteOutboundDrop();
 }
