@@ -35,9 +35,10 @@ true by construction, and the next feature costs a bit, not an entry.
 
 **Date:** 2026-12-18
 **Status:** Accepted (Hongwei, 2026-12-18).
-**Decision:** The card's issuer sets its own bits, takes a linked device's at the link exchange, and a later change from
-that device's `device_features` lane notice (an account copy, signed by the device); it re-issues the card when the
-entry changes. A device sends the notice when its bits differ from what the newest card says for it.
+**Decision:** The card's issuer sets its own bits, and every other device's from that device's `device_features` lane
+notice (an account copy, signed by the device); it re-issues the card when the entry changes. A device sends the notice
+when its bits differ from what the newest card says for it, so a newly linked device sends it once the card lists it
+(until then its bits read as 0). The link handshake is unchanged: no wire change against released apps.
 **Consequence:** An issuer that does not know the entry writes none, and its account has no features: version 1.
 
 ## FD004 — The sender's rule

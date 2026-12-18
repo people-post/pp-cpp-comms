@@ -76,9 +76,10 @@ value = u8 n ‖ n × u32 BE features
 - **Bits:** `0` reads reference version 2 and fetches blobs from a store by id; `1` speaks the file ask (asks, answers,
   keeps an offered place). Others are reserved: zero when written, ignored when read.
 - **An account has feature k** when its newest card has the entry and every device's bit k is set.
-- **Who writes it.** The device that issues the card (the main device). It sets its own bits directly, takes a linked
-  device's bits from the link exchange, and a device's later change from that device's `device_features` notice
-  ([§ The notices](#the-notices)). It re-issues and announces the card when the entry changes. A main device that does
+- **Who writes it.** The device that issues the card (the main device). It sets its own bits directly, and every other
+  device's from that device's `device_features` notice ([§ The notices](#the-notices)): a device sends one whenever
+  the newest card states its bits wrongly, so a newly linked device sends it once the card lists it (its bits read as
+  0 until then). The link handshake does not change. It re-issues and announces the card when the entry changes. A main device that does
   not know the entry never writes one: the account reads as having no feature, and everything goes as today.
 
 ## The sender's rule
