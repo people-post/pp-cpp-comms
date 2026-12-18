@@ -55,7 +55,7 @@ Then the payload's exact end, as for every tail.
   sender's device are the places).
 - **`blob_length`** is what a reader checks the id and the last chunk against, and knows before it fetches (progress,
   room). A source that gives another length does not have this blob. The sealed bytes are never empty (seal 1 adds a
-  16-byte tag), so the store's refusal of an empty blob never applies.
+  16-byte tag), so the store's refusal of a length of 0 never applies.
 - **Every source is checked the same way:** the bytes, from a holder, the HTTPS link, the sender's device or a pushed
   copy, must hash to `blob_id` and open with `seal_key`. A copy the store did not hold is checked too.
 - **Its normative home**, once accepted: `modules/delivery/docs/WIRE.md` (the ChatPayload codec is `delivery`'s), where
@@ -88,9 +88,9 @@ For a message with a file, to recipients `R` (the 1:1 peer, or the group's membe
 1. **Version 2 or today.** Version 2 when every account in `R`, and our own account (our other devices get sent copies),
    has feature 0. Otherwise version 1 exactly as today: the HTTPS copy, no node.
 2. **The holder.** A node relay we hold a registration on, that every account in `R` lists in its card's `amp_relays`
-   (a reader reads a blob there as a registered account), whose `store-list` usage says it is `serving` on our link, and
-   that has room: `blob_length` ≤ `max_blob_bytes`, and within our quota. None: version 2 with the HTTPS copy alone
-   (`holders` empty).
+   (a reader reads a blob there as a registered account), and whose `store-list` usage says: our `standing` is
+   `active`; it is `serving` on our link; no `ends_at` is set; and it has room (`blob_length` ≤ `max_blob_bytes`, and
+   within our `quota_bytes`). None: version 2 with the HTTPS copy alone (`holders` empty).
 3. **Node alone** when also, for every account in `R`: feature 1 (it can ask, so a lost copy has a way back); `delivery`
    is `first`; and the holder's usage says `reach` = `direct`, checked within the last hour (`unknown` reads as
    `punch_only`). Otherwise **node and HTTPS**.
@@ -106,11 +106,12 @@ message goes when the HTTPS upload has ended and the node's has ended or had its
 HTTPS's time)); a node upload still running then is cancelled and its hold dropped, and the node is left out of
 `holders`. A node failure: HTTPS at once. Node alone: the message goes when the node holds the blob; a failure falls to
 HTTPS. A retryable HTTPS failure keeps the send staged, as today, with a finished node hold remembered in the staged
-record. A blob the node already has (the same bytes: a resend, a re-share) needs no upload: `store-hold` answers `held: true`.
-A refusal (`FILE_TOO_LARGE`, `QUOTA_FILE_BYTES`, `QUOTA_PENDING_COUNT`, `payment_required`, `store_unavailable`,
-`not_offered`) is a node failure; `relayed` is tried once more on a new link first.
+record. A blob the node already has (the same bytes: a resend, a re-share) needs no upload: `store-hold` answers `state`
+`complete`. A refusal (`blob_too_large`, `quota_exceeded`, `pending_limit`, `read_only`, `not_registered`, `not_offered`,
+`store_unavailable`) is a node failure; `relayed` is tried once more on a new link first. A chunk refused `bad_chunk`
+means our own copy or id is wrong: the node is left out and the send goes on by HTTPS.
 
-**The hold's lifetime.** The sender asks for 30 days, or the provider's `max_keep_s` if that is shorter. Readers come
+**The hold's lifetime.** The sender's `until` is 30 days from now, or the provider's `max_hold_s` if that is shorter. Readers come
 back from a trip; past that the file ask brings a file back.
 
 **Who pays.** A hold is per account and counts in full against each holder's quota (STORE.md § Holds). The sender alone
@@ -131,10 +132,12 @@ later](#keeping-a-file-later)), and then pays for its own hold.
 
 1. A copy already on the device.
 2. The sender's device, for a file ≤ 4 MiB or one with no other place (as today).
-3. Each of `holders`, in order, on a direct or punched link only, by a signed `blob-get`: its first answer within about
-   2 s; then chunk by chunk, each checked against the blob's tree as it arrives, resuming with the chunks still wanted.
-   `BLOB_NOT_FOUND`, `not_registered`, `read_limit`, `store_unavailable` (after one more try on a new link for
-   `relayed`), a chunk that fails its check, or a stall (the store's 8 s between messages) goes on. Never raced with
+3. Each of `holders`, in order, on a direct or punched link only, by a signed `get`: its first answer within about
+   2 s, whose `byte_length` must be `blob_length`; then chunk by chunk, each checked against the blob's tree as it
+   arrives, resuming with the chunks still wanted. `blob_not_found`, `blob_withheld`, `not_registered`, `read_limit`,
+   `relay_upgrade_required`, `store_unavailable` (after one more try on a new link for `relayed`), a chunk that fails its
+   check, or a stall (the store's 8 s between messages) goes on, keeping the chunks already checked. `blob_damaged`
+   loses that chunk only: the others are still taken from this holder, and the missing ones from the next source. Never raced with
    `url`: that would spend one of the HTTPS copy's downloads and fetch the bytes twice.
 4. `url`, checked against `blob_id` once it is whole.
 5. Places a file offer gave for this message ([§ The file ask](#the-file-ask)), newest first, until they expire.
