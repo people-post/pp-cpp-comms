@@ -65,7 +65,8 @@ public:
    * Whose video this device takes in `call_id`: `wish.order` (identities, most wanted first: pinned, then the active
    * speaker, …), the first `wish.count` of them that send video, at most media::RemoteVideoCeiling(). The others' video
    * is not decoded (on a relay, not received). None: the first to send, up to kDefaultRemoteVideoDecoders. The snapshot
-   * says whose is taken (CallUiState::session, LiveParticipantView::video_taken).
+   * says whom the wish takes (CallUiState::session, LiveParticipantView::video_taken); the media view says whose video
+   * is decoded now (IMediaView::HasRemoteVideoForStream).
    */
   void SetVideoWish(const std::string& call_id, std::optional<LiveVideoWish> wish);
   /** How many remote videos this platform decodes at most (a wish's count is cut to it; media/RemoteVideoLimit.h). */

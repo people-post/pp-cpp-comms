@@ -42,8 +42,10 @@ struct LiveParticipantView {
    */
   LiveHearing hearing = LiveHearing::Heard;
   /**
-   * Their video is taken (LiveSession::SetVideoWish): received and decoded. True for everyone when the product named no
-   * one (the engine takes the first to send); false for one the wish left out, or not sending.
+   * The wish's choice (LiveSession::SetVideoWish), not the decoder: false when the wish leaves them out (or they send no
+   * video), so their video is neither received nor decoded. With no wish it is true for everyone: none is left out, and
+   * the engine decodes the first to send (kDefaultRemoteVideoDecoders), so a later sender can be true here and still
+   * have no decoder. Whether their video is decoded now is the media view's (IMediaView::HasRemoteVideoForStream).
    */
   bool video_taken = true;
 
