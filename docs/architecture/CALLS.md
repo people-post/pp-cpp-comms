@@ -466,7 +466,7 @@ About 30 pure units in `lib/calls` and `lib/live` (the path's step, codecs, logi
 | Class | Lines | Job | Per peer |
 |-------|------:|-----|----------|
 | `IMediaSessionEngine`, `MediaEngineAdapter` | 70, 137 | The neutral port live drives; the app's adapter | none |
-| `MediaEngine` | 3731 | Capture, encode, decode, playout (threads `pp.capture`, `pp.playout`, `pp.video`, `pp.keeper`, a decode executor, one worker per codec) | by stream id, made on its first packet: Opus decoder and jitter buffer (at most 8), video decoder (at most 4) with its restarts, arrival stats, the last frame and its time, keyframe asks, health (frames, last heard, peak level). No gain per stream |
+| `MediaEngine` | 3731 | Capture, encode, decode, playout (threads `pp.capture`, `pp.playout`, `pp.video`, `pp.keeper`, a decode executor, one worker per codec) | by stream id, made on its first packet: Opus decoder and jitter buffer (at most 8), video decoder (at most 8 on native desktop builds, 4 on iOS/Android) with its restarts, arrival stats, the last frame and its time, keyframe asks, health (frames, last heard, peak level). No gain per stream |
 | `IMediaView` | 144 | The screen's view: frames by stream, levels, health, local knobs | none |
 
 **Transport, mesh and relay**

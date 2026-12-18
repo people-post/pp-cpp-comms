@@ -20,6 +20,10 @@ there are reviewed here.
 
 **Below it:** the base.
 
+## Remote video capacity
+
+Each session admits up to eight remote video decoders on native macOS, Windows and Linux, or four on iOS and Android. An iOS app running on Mac keeps the iOS limit. Existing streams continue at capacity; a stream beyond the limit is not decoded. When a participant leaves, `ReleaseRemoteStream` frees its slot and the next packet from a waiting stream can claim it. Each decoder keeps its own codec timeout guards; the limit does not promise a particular device's hardware decoding capacity or frame rate.
+
 ## Docs about it
 
 - Projects: [media-client-layers](../../../projects/media-client-layers/)
