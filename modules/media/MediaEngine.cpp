@@ -22,6 +22,7 @@
 #include "media/HearingMeter.h"
 #include "media/MediaDeviceArbiter.h"
 #include "media/NoiseSuppressor.h"
+#include "media/RemoteVideoLimit.h"
 #include "media/PlatformLog.h"
 #include "media/VideoYuv.h"
 #include "common/Utilities.h"
@@ -193,7 +194,8 @@ struct MediaEngine::Impl final : AudioIoClient {
         adaptation_target_video_bps(shared->adaptation_target_video_bps),
         video_level(shared->video_level),
         video_level_profile(shared->video_level_profile),
-        adaptation_target_audio_bps(shared->adaptation_target_audio_bps) {
+        adaptation_target_audio_bps(shared->adaptation_target_audio_bps),
+        max_remote_video_decoders(MaxRemoteVideoDecoders()) {
     std::lock_guard lock(shared->mu);
     devices = shared->devices;
     // Every hardware codec runs behind a guard: a call into it waits at most its budget (L016).
@@ -281,6 +283,8 @@ struct MediaEngine::Impl final : AudioIoClient {
     return geometry;
   }
   std::atomic<int64_t>& adaptation_target_audio_bps;
+  /** Concurrent remote video decoders for this platform; fixed when the session is created. */
+  const size_t max_remote_video_decoders;
   std::atomic<double> path_pressure{0.0};
   std::atomic<uint64_t> outbound_drops{0};
   std::atomic<uint64_t> playout_ticks{0};
@@ -378,7 +382,6 @@ struct MediaEngine::Impl final : AudioIoClient {
   std::atomic<int> video_decode_fail_logs{0};
   /** Getter waits for `mutex` over kLockWaitWarnMs logged this session (is decode holding it?). */
   std::atomic<int> lock_wait_warns{0};
-  static constexpr size_t kMaxRemoteVideoDecoders = 4;
   /**
    * Display rotation read on the UI thread: at SetCameraEnabled (for the open) and live via
    * UpdateCameraDisplayRotation (per-frame rotation).
@@ -1451,7 +1454,7 @@ struct MediaEngine::Impl final : AudioIoClient {
     if (auto it = remote_decoders.find(stream_id); it != remote_decoders.end()) {
       return it->second;
     }
-    if (remote_decoders.size() >= kMaxRemoteVideoDecoders) {
+    if (remote_decoders.size() >= max_remote_video_decoders) {
       return nullptr;
     }
     if (const auto restarts = decoder_restarts.find(stream_id);
