@@ -2,7 +2,7 @@
 
 namespace pp::media {
 
-std::size_t MaxRemoteVideoDecoders() {
+std::size_t RemoteVideoCeiling() {
   return 4;
 }
 

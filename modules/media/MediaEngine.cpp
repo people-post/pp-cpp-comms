@@ -23,6 +23,7 @@
 #include "media/MediaDeviceArbiter.h"
 #include "media/NoiseSuppressor.h"
 #include "media/RemoteVideoLimit.h"
+#include "media/types/IMediaSessionEngine.h"
 #include "media/PlatformLog.h"
 #include "media/VideoYuv.h"
 #include "common/Utilities.h"
@@ -195,7 +196,7 @@ struct MediaEngine::Impl final : AudioIoClient {
         video_level(shared->video_level),
         video_level_profile(shared->video_level_profile),
         adaptation_target_audio_bps(shared->adaptation_target_audio_bps),
-        max_remote_video_decoders(MaxRemoteVideoDecoders()) {
+        remote_video_ceiling(::pp::media::RemoteVideoCeiling()) {
     std::lock_guard lock(shared->mu);
     devices = shared->devices;
     // Every hardware codec runs behind a guard: a call into it waits at most its budget (L016).
@@ -283,8 +284,8 @@ struct MediaEngine::Impl final : AudioIoClient {
     return geometry;
   }
   std::atomic<int64_t>& adaptation_target_audio_bps;
-  /** Concurrent remote video decoders for this platform; fixed when the session is created. */
-  const size_t max_remote_video_decoders;
+  /** How many remote video decoders this device runs at once (RemoteVideoCeiling); fixed when the session starts. */
+  const size_t remote_video_ceiling;
   std::atomic<double> path_pressure{0.0};
   std::atomic<uint64_t> outbound_drops{0};
   std::atomic<uint64_t> playout_ticks{0};
@@ -375,6 +376,11 @@ struct MediaEngine::Impl final : AudioIoClient {
   static constexpr size_t kMaxQueuedVideo = 30;
   std::atomic<int> video_behind_logs{0};
   std::unordered_map<uint32_t, std::shared_ptr<RemoteDecoder>> remote_decoders;
+  /**
+   * Under `mutex`. The streams whose video is decoded (SetWantedRemoteVideo; at most remote_video_ceiling): any other's
+   * is dropped before decode. None: the first streams to send, up to kDefaultRemoteVideoDecoders.
+   */
+  std::optional<std::unordered_set<uint32_t>> wanted_remote_video;
   /** Per remote video stream: how its frames reached us, before decoding (the transport's share of smoothness). */
   std::unordered_map<uint32_t, VideoArrivalStats> video_arrivals;
   /** Per remote video stream: when a stalled decoder is rebuilt. Cleared with the decoders. */
@@ -568,28 +574,82 @@ struct MediaEngine::Impl final : AudioIoClient {
     {
       std::lock_guard lock(mutex);
       held = audio_tracks.erase(stream_id) > 0;
-      if (auto it = remote_decoders.find(stream_id); it != remote_decoders.end()) {
-        decoder = std::move(it->second);
-        remote_decoders.erase(it);
-        held = true;
-      }
-      video_arrivals.erase(stream_id);
-      decoder_resets.erase(stream_id);
-      decoder_restarts.erase(stream_id);
+      decoder = TakeRemoteVideoLocked(stream_id);
+      held = held || decoder;
     }
     {
       std::lock_guard lock(rx_log_mu);
       rx_logged_streams.erase(stream_id);
     }
+    return ForgetRemoteVideoFrames(stream_id) || held;
+  }
+
+  /**
+   * Under `mutex`: the stream's video decoder taken out (handed back: a decode may still hold it, and it goes with the
+   * last holder) and its counters cleared. A later packet starts it again, if the stream may be decoded.
+   */
+  std::shared_ptr<RemoteDecoder> TakeRemoteVideoLocked(const uint32_t stream_id) {
+    std::shared_ptr<RemoteDecoder> decoder;
+    if (auto it = remote_decoders.find(stream_id); it != remote_decoders.end()) {
+      decoder = std::move(it->second);
+      remote_decoders.erase(it);
+    }
+    video_arrivals.erase(stream_id);
+    decoder_resets.erase(stream_id);
+    decoder_restarts.erase(stream_id);
+    return decoder;
+  }
+
+  /** Not under `mutex`: the stream's key frame asks and its frames go. False when it had no frame. */
+  bool ForgetRemoteVideoFrames(const uint32_t stream_id) {
     {
       std::lock_guard lock(video_refresh_mu);
       pending_video_refresh_streams.erase(stream_id);
       last_video_refresh_note_ms.erase(stream_id);
     }
     std::lock_guard lock(video_frame_mutex);
-    held = remote_video_by_stream.erase(stream_id) > 0 || held;
+    const bool held = remote_video_by_stream.erase(stream_id) > 0;
     last_video_ms_by_stream.erase(stream_id);
     return held;
+  }
+
+  /**
+   * Which streams' video is decoded from now on (MediaEngine::SetWantedRemoteVideo): the first remote_video_ceiling of
+   * `streams`, or none (first come). Returns the streams whose decoder went (no longer wanted): their audio stays.
+   */
+  std::vector<uint32_t> SetWantedRemoteVideo(const std::optional<std::vector<uint32_t>>& streams) {
+    std::optional<std::unordered_set<uint32_t>> wanted;
+    if (streams) {
+      wanted.emplace();
+      for (const uint32_t stream : *streams) {
+        if (wanted->size() >= remote_video_ceiling) {
+          break;
+        }
+        if (stream != 0) {
+          wanted->insert(stream);
+        }
+      }
+    }
+    std::vector<uint32_t> dropped;
+    std::vector<std::shared_ptr<RemoteDecoder>> decoders; // let go of after the lock
+    {
+      std::lock_guard lock(mutex);
+      if (wanted) {
+        for (const auto& [stream, decoder] : remote_decoders) {
+          if (!wanted->contains(stream)) {
+            dropped.push_back(stream);
+          }
+        }
+        for (const uint32_t stream : dropped) {
+          decoders.push_back(TakeRemoteVideoLocked(stream));
+        }
+      }
+      wanted_remote_video = std::move(wanted);
+    }
+    for (const uint32_t stream : dropped) {
+      (void)ForgetRemoteVideoFrames(stream);
+    }
+    return dropped;
   }
 
   void ClearRemoteVideoFrames() {
@@ -1454,8 +1514,12 @@ struct MediaEngine::Impl final : AudioIoClient {
     if (auto it = remote_decoders.find(stream_id); it != remote_decoders.end()) {
       return it->second;
     }
-    if (remote_decoders.size() >= max_remote_video_decoders) {
-      return nullptr;
+    if (wanted_remote_video) {
+      if (!wanted_remote_video->contains(stream_id)) {
+        return nullptr; // not among the streams wanted: dropped before decode
+      }
+    } else if (remote_decoders.size() >= std::min(kDefaultRemoteVideoDecoders, remote_video_ceiling)) {
+      return nullptr; // first come: a stream past the default waits for a slot to free (ReleaseRemoteStream)
     }
     if (const auto restarts = decoder_restarts.find(stream_id);
         restarts != decoder_restarts.end() && restarts->second > kMaxCodecRestarts) {
@@ -2112,6 +2176,29 @@ void MediaEngine::ReleaseRemoteStream(const uint32_t stream_id) {
   if (impl->ReleaseRemoteStream(stream_id)) {
     log().info << "remote stream released stream=" << stream_id << " session=" << ActiveSessionId();
   }
+}
+
+void MediaEngine::SetWantedRemoteVideo(std::optional<std::vector<uint32_t>> streams) {
+  const std::shared_ptr<Impl> impl = Session();
+  std::string wanted = "first_come";
+  if (streams) {
+    wanted.clear();
+    for (const uint32_t stream : *streams) {
+      wanted += (wanted.empty() ? "" : ",") + std::to_string(stream);
+    }
+    wanted = "[" + wanted + "]";
+  }
+  const std::vector<uint32_t> dropped = impl->SetWantedRemoteVideo(streams);
+  std::string dropped_text;
+  for (const uint32_t stream : dropped) {
+    dropped_text += (dropped_text.empty() ? "" : ",") + std::to_string(stream);
+  }
+  log().info << "remote video wanted=" << wanted << " ceiling=" << impl->remote_video_ceiling << " dropped=["
+             << dropped_text << "] session=" << ActiveSessionId();
+}
+
+std::size_t MediaEngine::RemoteVideoCeiling() const {
+  return ::pp::media::RemoteVideoCeiling();
 }
 
 bool MediaEngine::IsPacketMode() const {

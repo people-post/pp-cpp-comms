@@ -12,6 +12,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -60,8 +61,7 @@ public:
   using MediaPacket = ::pp::media::MediaPacket;
   using PacketSendFn = MediaPacketSendFn;
   /** Remote audio tracks (one Opus decoder + jitter buffer per publisher stream_id) kept at once; packets
-   *  for further stream ids are dropped. Remote video decoder capacity is 8 on native desktops and 4 on iOS/Android
-   *  (including iOS-on-Mac). */
+   *  for further stream ids are dropped. Video decoders have their own limit (SetWantedRemoteVideo). */
   static constexpr size_t kMaxRemoteAudioTracks = 8;
 
   /**
@@ -98,6 +98,15 @@ public:
    * packet of that stream starts it over. Any thread; returns at once (a hardware decoder is destroyed on its own).
    */
   void ReleaseRemoteStream(uint32_t stream_id);
+  /**
+   * Which remote streams' video is decoded (IMediaSessionEngine::SetWantedRemoteVideo): the first RemoteVideoCeiling()
+   * of `streams`; any other stream's video is dropped before decode, and a decoder whose stream left the list goes at
+   * once (its audio stays). None: the first streams to send, up to kDefaultRemoteVideoDecoders; a stream past them
+   * takes a slot a released stream freed, on its next packet. The running session's; a new session starts with none.
+   */
+  void SetWantedRemoteVideo(std::optional<std::vector<uint32_t>> streams);
+  /** This device's remote video decoders at once (media/RemoteVideoLimit.h): what a list is cut to. */
+  std::size_t RemoteVideoCeiling() const;
   bool IsPacketMode() const;
   /** Retire the session; returns at once (its cleanup runs on its own thread). Emits "closed". */
   void Stop();

@@ -143,13 +143,9 @@ public:
 
   // --- The participants (owner) ----------------------------------------------------------------
   /** `who` is in the session, the product says (its roster): admitted, or back. */
-  const LiveParticipant& Admit(const LiveParticipantId& who, LiveRole role = LiveRole::PublisherAndSubscriber) {
-    return participants_.Admit(who, role);
-  }
+  const LiveParticipant& Admit(const LiveParticipantId& who, LiveRole role = LiveRole::PublisherAndSubscriber);
   /** `who`'s sender state, as the product's wire says it (V060). */
-  void SetSenderState(const LiveParticipantId& who, const LiveSenderState& sender) {
-    participants_.SetSenderState(who, sender);
-  }
+  void SetSenderState(const LiveParticipantId& who, const LiveSenderState& sender);
   /**
    * `who` is out of the session, the product says (a leave, the roster, a removal). Their stream goes: at once when
    * liveness did not watch them yet, else with the leave the next step reports (`live_event::Left`). `who` by value: a
@@ -173,6 +169,18 @@ public:
   uint32_t StreamIdOf(const LiveParticipantId& who) const;
   /** The session and its participants now, whole (owner): the product publishes it in its snapshot. */
   LiveSessionView View() const;
+
+  // --- Whose video is taken (owner) --------------------------------------------------------------
+  /**
+   * The product's wish (LiveVideoWish): the participants whose video this device receives and decodes, chosen again
+   * as they come, go and turn their cameras on or off. One taken anew gets a key frame asked for; one left out has its
+   * decoder freed at once and, on a relay, its video unsubscribed (its audio stays). None: no wish, the engine takes
+   * the first to send (kDefaultRemoteVideoDecoders).
+   */
+  void SetVideoWish(std::optional<LiveVideoWish> wish);
+  const std::optional<LiveVideoWish>& VideoWish() const { return video_wish_; }
+  /** The participants whose video is taken now, in the wish's order (none: no wish). */
+  std::optional<std::vector<LiveParticipantId>> VideoTaken() const;
   /** The table, lent to the session's paths. */
   const LiveParticipants& Participants() const override { return participants_; }
 
@@ -312,6 +320,14 @@ private:
   LiveParticipants participants_;
   LiveParticipantId self_;
   uint32_t local_stream_id_ = 0;
+  std::optional<LiveVideoWish> video_wish_;
+  /** The wish's choice now: the participants taken, and their streams (in order); none without a wish. */
+  std::optional<std::vector<LiveParticipantId>> video_taken_;
+  std::optional<std::vector<uint32_t>> video_taken_streams_;
+  /** Choose the taken participants again; a change goes to the engine and the relay path. */
+  void ChooseVideo();
+  /** The choice to the engine (it runs this session) and the relay path, as it stands. */
+  void ApplyVideoChoice();
   ParticipantLivenessWatch liveness_;
   OwnerOutbox<LiveEvent> events_;
   LiveMediaClaim* claim_ = nullptr;

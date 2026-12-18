@@ -274,6 +274,15 @@ Roe<void> CallSessionManager::RequestVideoRefresh(const std::string& call_id, co
   return control_.SendDirect(publisher_identity, CallControlType::CallVideoRefresh, *encoded, "");
 }
 
+Roe<void> CallSessionManager::SetVideoWish(const std::string& call_id, std::optional<LiveVideoWish> wish) {
+  CallMedia* call_media = call_media_.Media(call_id);
+  if (!call_media) {
+    return Error("No media for call " + call_id);
+  }
+  call_media->SetVideoWish(std::move(wish));
+  return {};
+}
+
 void CallSessionManager::StopCallMedia(const std::string& call_id) {
   device_.StopMediaIfCall(call_id);
 }

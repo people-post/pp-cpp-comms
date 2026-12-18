@@ -2,6 +2,7 @@
 
 #include "media/MediaEngine.h"
 #include "media/CameraCaptureOrientation.h"
+#include "media/RemoteVideoLimit.h"
 #include "calls/hub/CallSessionManager.h"
 #include "calls/hub/CallStack.h"
 #include "common/runtime/AppRuntime.h"
@@ -117,6 +118,16 @@ void CallUiBackend::RequestVideoRefresh(const std::string& call_id, const std::s
   OnOwner([call_id, publisher_identity](CallSessionManager& calls) {
     (void)calls.RequestVideoRefresh(call_id, publisher_identity);
   });
+}
+
+void CallUiBackend::SetVideoWish(const std::string& call_id, std::optional<LiveVideoWish> wish) {
+  OnOwner([call_id, wish = std::move(wish)](CallSessionManager& calls) mutable {
+    (void)calls.SetVideoWish(call_id, std::move(wish)); // a call not admitted here: LiveCallMedia logs it
+  });
+}
+
+std::size_t CallUiBackend::RemoteVideoCeiling() {
+  return media::RemoteVideoCeiling();
 }
 
 void CallUiBackend::SetPendingAcceptChargeDecision(const InitiationChargeDecision decision) {

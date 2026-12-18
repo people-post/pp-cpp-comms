@@ -22,7 +22,7 @@ there are reviewed here.
 
 ## Remote video capacity
 
-Each session admits up to eight remote video decoders on native macOS, Windows and Linux, or four on iOS and Android. An iOS app running on Mac keeps the iOS limit. Existing streams continue at capacity; a stream beyond the limit is not decoded. When a participant leaves, `ReleaseRemoteStream` frees its slot and the next packet from a waiting stream can claim it. Each decoder keeps its own codec timeout guards; the limit does not promise a particular device's hardware decoding capacity or frame rate.
+`RemoteVideoCeiling()` is how many remote video decoders the device runs at once: a capability of the platform, not a choice. Native macOS, Windows and Linux: 8 (a Mac kept 8 VideoToolbox decoders alive together, each decoding 640x360 H264); iOS and Android, an iOS app on a Mac included: 4. Which streams are decoded is the caller's: `SetWantedRemoteVideo` names them (the first `RemoteVideoCeiling()` count), any other stream's video is dropped before decode, and one no longer named loses its decoder at once. With none named, the first streams to send are decoded, up to `kDefaultRemoteVideoDecoders` (4); when a participant leaves, `ReleaseRemoteStream` frees its slot and the next packet from a waiting stream claims it. Each decoder keeps its own codec timeout guards; the ceiling does not promise a frame rate ([L017](../../../projects/media-client-layers/DECISIONS.md#l017--the-app-chooses-whose-video-is-decoded-the-platform-sets-the-ceiling)).
 
 ## Docs about it
 

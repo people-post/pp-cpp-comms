@@ -8,8 +8,10 @@
 
 #include <atomic>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 #include "live/types/Names.h"
 
 namespace pp::live {
@@ -46,6 +48,8 @@ public:
   bool Deliver(const MediaPacket& packet);
   /** A publisher left the session (V067): the engine lets go of its stream. */
   void ReleaseRemoteStream(uint32_t stream_id);
+  /** Which streams' video the engine decodes (IMediaSessionEngine::SetWantedRemoteVideo); none: first come. */
+  void SetWantedRemoteVideo(std::optional<std::vector<uint32_t>> streams);
   void NoteOutboundDrop();
   void NoteUplinkBudget(int64_t per_user_up_bps);
   void ApplyTargets(const MediaTargets& targets);

@@ -80,10 +80,12 @@ void LiveRelaySeat::StartReading() {
 }
 
 void LiveRelaySeat::Subscribe(const uint32_t stream_id, const uint16_t video_channel,
-                              const std::vector<uint8_t>& data_channels) {
+                              const std::vector<uint8_t>& data_channels, const bool video) {
   mesh::IMediaRelayClient* relay = Relay();
   (void)relay->Subscribe(stream_id, mesh::kMediaChannelAudio);
-  (void)relay->Subscribe(stream_id, video_channel);
+  if (video) {
+    (void)relay->Subscribe(stream_id, video_channel);
+  }
   for (const uint8_t channel : data_channels) {
     (void)relay->Subscribe(stream_id, mesh::DataChannel(channel));
   }
@@ -105,6 +107,18 @@ void LiveRelaySeat::Unsubscribe(const uint32_t stream_id, const uint16_t video_c
   (void)relay->Unsubscribe(stream_id, video_channel);
   for (const uint8_t channel : data_channels) {
     (void)relay->Unsubscribe(stream_id, mesh::DataChannel(channel));
+  }
+}
+
+void LiveRelaySeat::SubscribeVideo(const uint32_t stream_id, const uint16_t video_channel) {
+  if (mesh::IMediaRelayClient* relay = Relay()) {
+    (void)relay->Subscribe(stream_id, video_channel);
+  }
+}
+
+void LiveRelaySeat::UnsubscribeVideo(const uint32_t stream_id, const uint16_t video_channel) {
+  if (mesh::IMediaRelayClient* relay = Relay()) {
+    (void)relay->Unsubscribe(stream_id, video_channel);
   }
 }
 

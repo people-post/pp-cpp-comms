@@ -5,6 +5,7 @@
 #include "live/LiveIds.h"
 #include "live/LiveRole.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 #include "live/types/Names.h"
@@ -40,8 +41,25 @@ struct LiveParticipantView {
    * (nothing for the gone window; calls keeps them in a group call unless this device is the key's coordinator).
    */
   LiveHearing hearing = LiveHearing::Heard;
+  /**
+   * Their video is taken (LiveSession::SetVideoWish): received and decoded. True for everyone when the product named no
+   * one (the engine takes the first to send); false for one the wish left out, or not sending.
+   */
+  bool video_taken = true;
 
   bool operator==(const LiveParticipantView&) const = default;
+};
+
+/**
+ * Whose video a session takes (LiveSession::SetVideoWish): `order`, most wanted first (pinned, the active speaker, …),
+ * and how many. The first `count` of them that send video (their camera on, not paused) are taken, at most the engine's
+ * ceiling (IMediaSessionEngine::RemoteVideoCeiling).
+ */
+struct LiveVideoWish {
+  std::vector<LiveParticipantId> order;
+  std::size_t count = 0;
+
+  bool operator==(const LiveVideoWish&) const = default;
 };
 
 /**

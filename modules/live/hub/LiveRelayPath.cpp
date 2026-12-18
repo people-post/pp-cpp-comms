@@ -85,16 +85,54 @@ void LiveRelayPath::Subscribe(const uint32_t stream_id) {
     return;
   }
   const auto data = channel_.View()->data;
-  seat_.Subscribe(stream_id, ports_.video_channel, data ? data->Channels() : std::vector<uint8_t>{});
-  AskKeyframeOnFirstSubscribe(stream_id);
+  const bool video = VideoWanted(stream_id);
+  seat_.Subscribe(stream_id, ports_.video_channel, data ? data->Channels() : std::vector<uint8_t>{}, video);
+  subscribed_.insert(stream_id);
+  if (video) {
+    video_subscribed_.insert(stream_id);
+    AskKeyframeOnFirstSubscribe(stream_id);
+  } else {
+    video_subscribed_.erase(stream_id);
+  }
 }
 
 void LiveRelayPath::AskKeyframeOnFirstSubscribe(const uint32_t stream_id) {
-  if (stream_id == 0 || !channel_.FirstVideoRefresh(stream_id) || !engine_.Runs()) {
+  if (stream_id == 0 || !channel_.FirstVideoRefresh(stream_id)) {
+    return;
+  }
+  AskKeyframe(stream_id);
+}
+
+void LiveRelayPath::AskKeyframe(const uint32_t stream_id) {
+  if (stream_id == 0 || !engine_.Runs()) {
     return;
   }
   if (const LiveParticipant* publisher = participants_.FindByStream(stream_id)) {
     signals_.Send(session_, {publisher->Id()}, LiveKeyframeWanted{stream_id}); // V034: its publisher sends a keyframe
+  }
+}
+
+void LiveRelayPath::SetWantedVideo(std::optional<std::vector<uint32_t>> streams) {
+  if (streams) {
+    wanted_video_.emplace(streams->begin(), streams->end());
+  } else {
+    wanted_video_.reset();
+  }
+  if (!seat_.HasRelay()) {
+    return; // nothing subscribed: the next subscriptions follow the list
+  }
+  for (const uint32_t stream : subscribed_) {
+    const bool want = VideoWanted(stream);
+    if (want && !video_subscribed_.contains(stream)) {
+      seat_.SubscribeVideo(stream, ports_.video_channel);
+      video_subscribed_.insert(stream);
+      AskKeyframe(stream); // its decoder starts on a key frame, not the next delta
+      log().info << "video subscribed stream=" << stream << " session=" << session_;
+    } else if (!want && video_subscribed_.contains(stream)) {
+      seat_.UnsubscribeVideo(stream, ports_.video_channel);
+      video_subscribed_.erase(stream);
+      log().info << "video unsubscribed stream=" << stream << " session=" << session_;
+    }
   }
 }
 

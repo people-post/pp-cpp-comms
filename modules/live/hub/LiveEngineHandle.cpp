@@ -34,6 +34,12 @@ void LiveEngineHandle::ReleaseRemoteStream(const uint32_t stream_id) {
   }
 }
 
+void LiveEngineHandle::SetWantedRemoteVideo(std::optional<std::vector<uint32_t>> streams) {
+  if (Runs()) {
+    engine_.SetWantedRemoteVideo(std::move(streams));
+  }
+}
+
 void LiveEngineHandle::NoteOutboundDrop() {
   if (Runs()) {
     engine_.NoteOutboundDrop();

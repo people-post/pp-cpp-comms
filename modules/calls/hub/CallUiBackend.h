@@ -10,7 +10,9 @@
 #include "calls/hub/CallUiState.h"
 #include "media/types/IMediaView.h"
 #include "calls/LiveCall.h"
+#include "live/hub/LiveSessionView.h"
 
+#include <cstddef>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -59,6 +61,15 @@ public:
   void LeaveCall(const std::string& call_id, LiveCallEndReason reason = LiveCallEndReason::LocalLeave);
   void StopCallMedia(const std::string& call_id);
   void RequestVideoRefresh(const std::string& call_id, const std::string& publisher_identity);
+  /**
+   * Whose video this device takes in `call_id`: `wish.order` (identities, most wanted first: pinned, then the active
+   * speaker, …), the first `wish.count` of them that send video, at most media::RemoteVideoCeiling(). The others' video
+   * is not decoded (on a relay, not received). None: the first to send, up to kDefaultRemoteVideoDecoders. The snapshot
+   * says whose is taken (CallUiState::session, LiveParticipantView::video_taken).
+   */
+  void SetVideoWish(const std::string& call_id, std::optional<LiveVideoWish> wish);
+  /** How many remote videos this platform decodes at most (a wish's count is cut to it; media/RemoteVideoLimit.h). */
+  static std::size_t RemoteVideoCeiling();
   /** Set before AcceptClicked — consumed by AcceptInvite. */
   void SetPendingAcceptChargeDecision(InitiationChargeDecision decision);
   /** Set before AcceptClicked — consumed (and reset to false) by AcceptInvite. */

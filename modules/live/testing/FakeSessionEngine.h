@@ -2,9 +2,12 @@
 
 #include "media/types/IMediaSessionEngine.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <mutex>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 #include "live/types/Names.h"
 
@@ -44,6 +47,15 @@ public:
   void ReleaseRemoteStream(uint32_t stream_id) override {
     std::lock_guard lock(mu_);
     released_.push_back(stream_id);
+  }
+  void SetWantedRemoteVideo(std::optional<std::vector<uint32_t>> streams) override {
+    std::lock_guard lock(mu_);
+    wanted_video_ = std::move(streams);
+    ++wanted_video_sets_;
+  }
+  std::size_t RemoteVideoCeiling() const override {
+    std::lock_guard lock(mu_);
+    return ceiling_;
   }
   void NoteOutboundDrop() override {
     std::lock_guard lock(mu_);
@@ -89,6 +101,19 @@ public:
     std::lock_guard lock(mu_);
     return targets_;
   }
+  /** The streams whose video was last asked for (none: first come), and how many times it was set. */
+  std::optional<std::vector<uint32_t>> WantedVideo() const {
+    std::lock_guard lock(mu_);
+    return wanted_video_;
+  }
+  int WantedVideoSets() const {
+    std::lock_guard lock(mu_);
+    return wanted_video_sets_;
+  }
+  void SetRemoteVideoCeiling(const std::size_t ceiling) {
+    std::lock_guard lock(mu_);
+    ceiling_ = ceiling;
+  }
 
 private:
   mutable std::mutex mu_;
@@ -98,6 +123,9 @@ private:
   uint64_t drops_ = 0;
   int64_t budget_ = 0;
   int targets_ = 0;
+  std::optional<std::vector<uint32_t>> wanted_video_;
+  int wanted_video_sets_ = 0;
+  std::size_t ceiling_ = kDefaultRemoteVideoDecoders;
 };
 
 } // namespace pp::live::live_testing

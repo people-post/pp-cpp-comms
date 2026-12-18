@@ -10,6 +10,13 @@
 
 namespace pp::live {
 
+namespace {
+logging::Logger& VideoLog() {
+  static logging::Logger logger = logging::getLogger("LiveSession");
+  return logger;
+}
+} // namespace
+
 LiveSession::LiveSession(std::string session_id, IMediaSessionEngine& engine, const ILivePolicy& policy)
     : session_id_(std::move(session_id)),
       engine_(engine),
@@ -26,7 +33,11 @@ Roe<void> LiveSession::StartEngine(MediaPacketSendFn send) {
       sent->store(true, std::memory_order_relaxed);
     };
   }
-  return engine_.StartDuplex(session_id_, std::move(send));
+  auto started = engine_.StartDuplex(session_id_, std::move(send));
+  if (started && video_taken_streams_) {
+    ApplyVideoChoice(); // an engine session starts with no wish (first come): tell it this session's
+  }
+  return started;
 }
 
 Roe<void> LiveSession::StartEngineFor(const LivePathKind path, MediaPacketSendFn send) {
@@ -74,6 +85,7 @@ LiveRelayPath& LiveSession::OpenRelayPath(LiveRelayPathSpec spec) {
                                                 static_cast<ILiveParticipantsOwner&>(*this), liveness_, *spec.signals,
                                                 policy_, *spec.clock);
   relay_path_->SetEvents(events_);
+  relay_path_->SetWantedVideo(video_taken_streams_);
   return *relay_path_;
 }
 
@@ -157,6 +169,80 @@ void LiveSession::SetSelf(const LiveParticipantId& self) {
   }
   self_ = self;
   local_stream_id_ = self_.empty() ? 0 : PublisherStreamIdForIdentity(self_);
+  ChooseVideo();
+}
+
+const LiveParticipant& LiveSession::Admit(const LiveParticipantId& who, const LiveRole role) {
+  const LiveParticipant& admitted = participants_.Admit(who, role);
+  ChooseVideo();
+  return admitted;
+}
+
+void LiveSession::SetSenderState(const LiveParticipantId& who, const LiveSenderState& sender) {
+  participants_.SetSenderState(who, sender);
+  ChooseVideo();
+}
+
+void LiveSession::SetVideoWish(std::optional<LiveVideoWish> wish) {
+  PP_ASSERT_ON_OWNER(kMediaSessionsOwner);
+  if (wish == video_wish_) {
+    return;
+  }
+  video_wish_ = std::move(wish);
+  ChooseVideo();
+}
+
+std::optional<std::vector<LiveParticipantId>> LiveSession::VideoTaken() const {
+  return video_taken_;
+}
+
+void LiveSession::ChooseVideo() {
+  std::optional<std::vector<LiveParticipantId>> taken;
+  std::optional<std::vector<uint32_t>> streams;
+  if (video_wish_) {
+    taken.emplace();
+    streams.emplace();
+    const std::size_t limit = std::min(video_wish_->count, engine_.RemoteVideoCeiling());
+    for (const LiveParticipantId& who : video_wish_->order) {
+      if (taken->size() >= limit) {
+        break;
+      }
+      const LiveParticipant* participant = participants_.Find(who);
+      if (who == self_ || !participant || !participant->InSession() ||
+          std::find(taken->begin(), taken->end(), who) != taken->end()) {
+        continue;
+      }
+      // Sending video, as their roster row says (V060): a camera off or paused sends none to take.
+      if (const LiveSenderState& sender = participant->SenderState(); !sender.camera || sender.camera_paused) {
+        continue;
+      }
+      taken->push_back(who);
+      streams->push_back(participant->StreamId());
+    }
+  }
+  if (streams == video_taken_streams_) {
+    video_taken_ = std::move(taken);
+    return;
+  }
+  video_taken_ = std::move(taken);
+  video_taken_streams_ = std::move(streams);
+  std::string text = "first_come";
+  if (video_taken_) {
+    text.clear();
+    for (const LiveParticipantId& who : *video_taken_) {
+      text += (text.empty() ? "" : ",") + who;
+    }
+    text = "[" + text + "]";
+  }
+  VideoLog().info << "video taken=" << text << " session=" << session_id_;
+  ApplyVideoChoice();
+}
+
+void LiveSession::ApplyVideoChoice() {
+  engine_handle_->SetWantedRemoteVideo(video_taken_streams_);
+  if (relay_path_) {
+    relay_path_->SetWantedVideo(video_taken_streams_);
+  }
 }
 
 uint32_t LiveSession::StreamIdOf(const LiveParticipantId& who) const {
@@ -174,9 +260,11 @@ LiveSessionView LiveSession::View() const {
   view.id = session_id_;
   view.local_stream_id = local_stream_id_;
   for (const LiveParticipant* participant : participants_.InSession()) {
+    const bool taken = !video_taken_ ||
+                       std::find(video_taken_->begin(), video_taken_->end(), participant->Id()) != video_taken_->end();
     view.participants.push_back({participant->Id(), participant->Role(), participant->StreamId(),
                                  participant->SenderState(), participant->Clock().Quiet(),
-                                 participant->Clock().Hearing()});
+                                 participant->Clock().Hearing(), taken});
   }
   return view;
 }
@@ -363,6 +451,7 @@ void LiveSession::Remove(LiveParticipantId who) { // by value: see the header
   if (participants_.Remove(who) && relay_path_) {
     (void)relay_path_->DropParticipant(who);
   }
+  ChooseVideo(); // the next in the wish takes their place
   if (in_band_) {
     in_band_->Forget(who); // a rejoin is a new admission: its numbers start over
   }

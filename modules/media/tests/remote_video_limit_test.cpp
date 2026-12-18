@@ -1,9 +1,12 @@
 #include "media/MediaEngine.h"
 #include "media/RemoteVideoLimit.h"
+#include "media/types/IMediaSessionEngine.h"
 #include "mesh/types/MediaChannel.h"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -63,19 +66,22 @@ protected:
   static constexpr uint32_t kFirstStream = 41001;
 };
 
-TEST_F(RemoteVideoLimitTest, UsesThePlatformCapAndPromotesAWaitingStreamAfterALeaver) {
-  constexpr std::size_t expected = PP_EXPECTED_REMOTE_VIDEO_LIMIT;
-  ASSERT_EQ(MaxRemoteVideoDecoders(), expected);
+TEST_F(RemoteVideoLimitTest, TheCeilingIsThePlatforms) {
+  EXPECT_EQ(RemoteVideoCeiling(), static_cast<std::size_t>(PP_EXPECTED_REMOTE_VIDEO_LIMIT));
+  EXPECT_EQ(engine_.RemoteVideoCeiling(), RemoteVideoCeiling());
+}
 
-  for (uint32_t i = 0; i < expected; ++i) {
+TEST_F(RemoteVideoLimitTest, WithNoWishTheFirstToSendAreDecodedAndAWaitingStreamTakesAFreedSlot) {
+  const std::size_t first_come = std::min(kDefaultRemoteVideoDecoders, RemoteVideoCeiling());
+  for (uint32_t i = 0; i < first_come; ++i) {
     Deliver(kFirstStream + i);
     ASSERT_TRUE(engine_.HasRemoteVideoForStream(kFirstStream + i)) << "admitted stream " << i;
   }
 
-  const uint32_t waiting = kFirstStream + static_cast<uint32_t>(expected);
+  const uint32_t waiting = kFirstStream + static_cast<uint32_t>(first_come);
   Deliver(waiting);
-  EXPECT_FALSE(engine_.HasRemoteVideoForStream(waiting)) << "the stream past the cap has no decoder";
-  for (uint32_t i = 0; i < expected; ++i) {
+  EXPECT_FALSE(engine_.HasRemoteVideoForStream(waiting)) << "the stream past the default has no decoder";
+  for (uint32_t i = 0; i < first_come; ++i) {
     EXPECT_TRUE(engine_.HasRemoteVideoForStream(kFirstStream + i)) << "overflow did not disturb stream " << i;
   }
 
@@ -83,10 +89,51 @@ TEST_F(RemoteVideoLimitTest, UsesThePlatformCapAndPromotesAWaitingStreamAfterALe
   EXPECT_FALSE(engine_.HasRemoteVideoForStream(kFirstStream)) << "the leaver's frame is cleared";
   Deliver(waiting); // Rejected packets are not queued; the publisher's next packet claims the free slot.
   EXPECT_TRUE(engine_.HasRemoteVideoForStream(waiting));
-  for (uint32_t i = 1; i < expected; ++i) {
+  for (uint32_t i = 1; i < first_come; ++i) {
     Deliver(kFirstStream + i);
     EXPECT_TRUE(engine_.HasRemoteVideoForStream(kFirstStream + i)) << "existing stream " << i << " keeps decoding";
   }
+}
+
+TEST_F(RemoteVideoLimitTest, AWishDecodesOnlyItsStreamsAndFreesTheOthersAtOnce) {
+  const uint32_t a = kFirstStream;
+  const uint32_t b = kFirstStream + 1;
+  const uint32_t c = kFirstStream + 2;
+  Deliver(a);
+  Deliver(b);
+  ASSERT_TRUE(engine_.HasRemoteVideoForStream(a));
+  ASSERT_TRUE(engine_.HasRemoteVideoForStream(b));
+
+  engine_.SetWantedRemoteVideo(std::vector<uint32_t>{b, c});
+  EXPECT_FALSE(engine_.HasRemoteVideoForStream(a)) << "a stream no longer wanted loses its decoder and frame";
+  EXPECT_TRUE(engine_.HasRemoteVideoForStream(b));
+  Deliver(a);
+  EXPECT_FALSE(engine_.HasRemoteVideoForStream(a)) << "dropped before decode";
+  Deliver(c);
+  EXPECT_TRUE(engine_.HasRemoteVideoForStream(c)) << "a newly wanted stream is decoded";
+
+  engine_.SetWantedRemoteVideo(std::nullopt);
+  Deliver(a);
+  EXPECT_TRUE(engine_.HasRemoteVideoForStream(a)) << "no wish: first come again";
+}
+
+TEST_F(RemoteVideoLimitTest, AWishIsCutToTheCeiling) {
+  const std::size_t ceiling = RemoteVideoCeiling();
+  std::vector<uint32_t> wanted;
+  for (uint32_t i = 0; i < ceiling + 2; ++i) {
+    wanted.push_back(kFirstStream + i);
+  }
+  engine_.SetWantedRemoteVideo(wanted);
+  for (uint32_t i = 0; i < ceiling + 2; ++i) {
+    Deliver(kFirstStream + i);
+    EXPECT_EQ(engine_.HasRemoteVideoForStream(kFirstStream + i), i < ceiling) << "stream " << i;
+  }
+}
+
+TEST_F(RemoteVideoLimitTest, AnEmptyWishDecodesNoVideo) {
+  engine_.SetWantedRemoteVideo(std::vector<uint32_t>{});
+  Deliver(kFirstStream);
+  EXPECT_FALSE(engine_.HasRemoteVideoForStream(kFirstStream));
 }
 
 } // namespace

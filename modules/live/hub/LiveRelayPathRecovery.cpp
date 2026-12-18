@@ -26,6 +26,8 @@ bool LiveRelayPath::EndFlight(const uint64_t gen) {
 void LiveRelayPath::LeaveRelay() {
   attached_relay_.clear();
   attaching_relay_.clear();
+  subscribed_.clear(); // the relay is left: what the next seat takes is subscribed again
+  video_subscribed_.clear();
 }
 
 LiveRelayPath::DialStart LiveRelayPath::BeginDial(const std::string& relay) {
