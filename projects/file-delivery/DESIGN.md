@@ -34,7 +34,7 @@ What an account's devices can do, per device, on the account card: a **non-criti
 area (a reader that does not know it skips and keeps it; the card's signature still verifies).
 
 ```
-device_features   type 0x0004 (proposed; the next free type after owned_relays 0x0003)
+device_features   type 0x0007 (proposed; the one registry of extension types for every signed object: pp-specs CARD_ENTRIES.md)
 value = u8 n ‖ n × u32 BE features
 ```
 

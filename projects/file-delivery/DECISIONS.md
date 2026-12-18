@@ -19,7 +19,7 @@ would collide for the same file sent twice and let a relay recognise a file it k
 
 **Date:** 2026-12-18
 **Status:** Proposed. The entry's bytes are core's to build ([DESIGN § The device_features entry](DESIGN.md#the-device_features-entry)).
-**Decision:** A non-critical card entry `device_features` holds a u32 of feature bits for each device on the card, in
+**Decision:** A non-critical card entry `device_features` (type 0x0007) holds a u32 of feature bits for each device on the card, in
 the card's device order. An account has a feature only when every device on its newest card has the bit. Bit 0: reads
 node files by the fetch handle. Bit 1: speaks the file ask.
 **Rationale:** One flag for the account would claim for an old device beside a new one. Bits per device make the claim
