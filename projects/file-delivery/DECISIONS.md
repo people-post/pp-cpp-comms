@@ -10,13 +10,14 @@ Prefix **FD**. Status in [CURRENT_STATE.md](CURRENT_STATE.md); the design in [DE
 **Status:** Proposed. The new wire version, sent only when every reader's devices understand it: Hongwei, 2026-12-18.
 **Decision:** The attachment tail gains sub_version 2 ([DESIGN § The reference, version 2](DESIGN.md#the-reference-version-2)):
 the seal scheme (1 = today's), the key and the seal's parameters, the plaintext's fields as today, the store's
-`blob_id` and length, the node relays that hold the blob, the HTTPS link, and an extension area last. It is sent only
+`blob_id` and length, a hint of the node relays the sender put the blob on, the HTTPS link, and an extension area
+last. It is sent only
 when every device of every recipient account and of our own account has feature 0; otherwise version 1, exactly as
 today.
 **Rationale:** Version 1 cannot grow: its decoder refuses bytes after its last field. A version that names its seal and
 ends with an extension area is the last break this reference needs: chunked sealing is a new seal value, and anything
-else an entry. The places travel in the reference because the sender knows them; a reader then asks no relay that
-does not hold the file.
+else an entry. The places travel in the reference because the sender knows them; a reader then asks no relay on its
+own (FD011).
 **Rejected:** deriving a handle from the key (an extra construction, and a reader would ask every shared relay);
 sending version 2 to a reader with an older device because a newer app would read it later.
 
@@ -47,7 +48,7 @@ entry changes. A device sends the notice when its bits differ from what the newe
 on that serves. **Node alone** when every recipient account also has feature 1, its `delivery` is `first`, and the
 node's `reach` is `direct`, checked within the hour; otherwise **node and HTTPS**. No holder: the HTTPS copy alone. A
 sender with no HTTPS file store sends the node alone. The sender holds the blob 30 days, or the provider's longest if
-shorter.
+shorter. The holder must have room for the blob (`max_blob_bytes`, our quota); a refusal is a node failure.
 **The one case worse than today:** node alone, the node off when a reader fetches and the sender's devices off too. The
 reader waits; the file ask is the recovery. **Alternative:** keep the HTTPS copy whenever the sender has a store (node
 alone only without one) — one condition added to the rule.
@@ -58,7 +59,7 @@ alone only without one) — one condition added to the rule.
 **Status:** Proposed.
 **Decision:** A copy on the device; the sender's device (≤ 4 MiB or no other place); each holder in order, on a direct
 or punched link, first answer within about 2 s, chunks checked against the blob's tree as they arrive and resumed from
-the first missing one; `url`; places a file offer gave; on the person's request a file ask. Every source's bytes must
+the chunks still wanted; a miss, a refusal or a stall goes on; `url`; places a file offer gave; on the person's request a file ask. Every source's bytes must
 hash to `blob_id` and open with the key.
 **Rationale:** Racing a holder with `url` spends one of the HTTPS copy's ten downloads and fetches the file twice.
 
@@ -108,3 +109,15 @@ for days.
 **Status:** Proposed.
 **Decision:** A cancelled send, a delete for everyone and the quota recovery drop our holds by `blob_id` as they delete
 the HTTPS copy; any device of ours reads the id from the row. A blob goes when its last hold ends.
+
+## FD011 — `holders` is a hint; the sender alone holds
+
+**Date:** 2026-12-18
+**Status:** Proposed. Agreed with the store's contract (pp-specs STORE.md).
+**Decision:** The reference's identity is `blob_id`. `holders` says where the sender put the blob when it sent: a reader
+tries those first and asks no other relay on its own. A place learned later (a file offer, anything the app knows) is
+as good as a listed one, since every source is checked against `blob_id`. An empty `holders` with a `url` is valid. A
+hold counts in full against its own account's quota; for a group message the sender alone holds, and a reader holds
+only if it chooses to keep the file.
+**Rationale:** A list of places goes stale; an id does not. Asking every shared relay would tell them all a reader
+looked for a file.

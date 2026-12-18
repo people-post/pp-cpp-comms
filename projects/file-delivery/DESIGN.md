@@ -33,22 +33,29 @@ After `payload_version` (1), `content_type` (5) and `text`:
 | `filename` | LenUtf8 | as sub_version 1 |
 | `byte_length` | `u64` BE | the plaintext's size |
 | `content_hash` | LenBytes | BLAKE2b-256 of the plaintext (32): this device's own store and checks, as today |
-| `blob_id` | LenBytes | the store's id of the sealed bytes, in STORE.md's binary form (its algorithm tag first) |
-| `blob_length` | `u64` BE | the sealed bytes' size |
-| `holders` | `u8` n ‖ n × 32 bytes | the node relays that hold the blob, by relay id, in the order to try; 0 ≤ n ≤ 4 |
+| `blob_id` | LenBytes | the store's id of the sealed bytes, in STORE.md's binary form: its scheme byte, then the hash (scheme `01`: 33 bytes) |
+| `blob_length` | `u64` BE | the sealed bytes' size: the length bound into `blob_id` |
+| `holders` | `u8` n ‖ n × 32 bytes | a hint: the node relays the sender put the blob on when it sent, by relay id, in the order to try; 0 ≤ n ≤ 4 |
 | `url` | LenUtf8 | the HTTPS copy's share link, or empty |
 | `ext` | extension area | the signed-extension area form (`u64` BE length, then entries `u16` type ‖ `u32` length ‖ value, sorted, bit 15 = critical), last |
 
 Then the payload's exact end, as for every tail.
 
-- **A reader that does not know `seal`**, or meets an unknown **critical** `ext` entry, keeps the row as received and
-  shows it as a newer app's message (as a higher sub_version is today); it fetches nothing. An unknown non-critical
+- **A reader that does not know `seal`** or `blob_id`'s scheme byte, or meets an unknown **critical** `ext` entry, keeps
+  the row as received and shows it as a newer app's message (as a higher sub_version is today); it fetches nothing. An unknown non-critical
   entry is kept and ignored. Anything malformed (a length past the end, `n` over 4, bytes after `ext`) is refused as a
   malformed tail, as today.
 - **`ext` types** come from the one registry every signed object's extension types share; none is defined yet.
 - **Sealing in chunks** (large or streamed files) is a later `seal` value with its own `seal_params`: no other change.
-- **Why the places are in the reference:** the sender knows where it put the blob. A reader goes straight there,
-  instead of asking every relay it shares with the sender, which would tell those relays it looked for a file.
+- **The blob's identity is `blob_id`; `holders` is a hint.** It says where the sender put the blob when it sent, so a
+  reader goes there first. A reader asks no other relay on its own: asking every relay it shares with the sender would
+  tell them all it looked for a file. A place learned later (a file offer, or anything the app knows) is as good as a
+  listed one: the bytes are checked against `blob_id` wherever they come from. An empty `holders` with a `url` is a
+  valid reference; so is one with neither, as a version 1 reference with no `url` is today (the pushed copy and the
+  sender's device are the places).
+- **`blob_length`** is what a reader checks the id and the last chunk against, and knows before it fetches (progress,
+  room). A source that gives another length does not have this blob. The sealed bytes are never empty (seal 1 adds a
+  16-byte tag), so the store's refusal of an empty blob never applies.
 - **Every source is checked the same way:** the bytes, from a holder, the HTTPS link, the sender's device or a pushed
   copy, must hash to `blob_id` and open with `seal_key`. A copy the store did not hold is checked too.
 - **Its normative home**, once accepted: `modules/delivery/docs/WIRE.md` (the ChatPayload codec is `delivery`'s), where
@@ -80,8 +87,10 @@ For a message with a file, to recipients `R` (the 1:1 peer, or the group's membe
 
 1. **Version 2 or today.** Version 2 when every account in `R`, and our own account (our other devices get sent copies),
    has feature 0. Otherwise version 1 exactly as today: the HTTPS copy, no node.
-2. **The holder.** A node relay we hold a registration on, that every account in `R` lists in its card's `amp_relays`,
-   and whose usage says it is serving. None: version 2 with the HTTPS copy alone (`holders` empty).
+2. **The holder.** A node relay we hold a registration on, that every account in `R` lists in its card's `amp_relays`
+   (a reader reads a blob there as a registered account), whose `store-list` usage says it is `serving` on our link, and
+   that has room: `blob_length` ≤ `max_blob_bytes`, and within our quota. None: version 2 with the HTTPS copy alone
+   (`holders` empty).
 3. **Node alone** when also, for every account in `R`: feature 1 (it can ask, so a lost copy has a way back); `delivery`
    is `first`; and the holder's usage says `reach` = `direct`, checked within the last hour (`unknown` reads as
    `punch_only`). Otherwise **node and HTTPS**.
@@ -97,10 +106,16 @@ message goes when the HTTPS upload has ended and the node's has ended or had its
 HTTPS's time)); a node upload still running then is cancelled and its hold dropped, and the node is left out of
 `holders`. A node failure: HTTPS at once. Node alone: the message goes when the node holds the blob; a failure falls to
 HTTPS. A retryable HTTPS failure keeps the send staged, as today, with a finished node hold remembered in the staged
-record. A blob the node already has (the same bytes: a resend, a re-share) needs no upload: a hold of ours on it.
+record. A blob the node already has (the same bytes: a resend, a re-share) needs no upload: `store-hold` answers `held: true`.
+A refusal (`FILE_TOO_LARGE`, `QUOTA_FILE_BYTES`, `QUOTA_PENDING_COUNT`, `payment_required`, `store_unavailable`,
+`not_offered`) is a node failure; `relayed` is tried once more on a new link first.
 
-**The hold's lifetime.** The sender asks for 30 days, or the provider's longest if that is shorter. Readers come back
-from a trip; past that the file ask brings a file back.
+**The hold's lifetime.** The sender asks for 30 days, or the provider's `max_keep_s` if that is shorter. Readers come
+back from a trip; past that the file ask brings a file back.
+
+**Who pays.** A hold is per account and counts in full against each holder's quota (STORE.md § Holds). The sender alone
+holds, for a group message too; a reader holds only if it chooses to keep the file ([§ Keeping a file,
+later](#keeping-a-file-later)), and then pays for its own hold.
 
 ## Where a reference travels
 
@@ -116,9 +131,11 @@ from a trip; past that the file ask brings a file back.
 
 1. A copy already on the device.
 2. The sender's device, for a file ≤ 4 MiB or one with no other place (as today).
-3. Each of `holders`, in order, on a direct or punched link only: its first answer within about 2 s; then chunk by chunk,
-   each checked against the blob's tree as it arrives, resuming at the first chunk not yet held. A miss, a refusal or a
-   stall goes on. Never raced with `url`: that would spend one of the HTTPS copy's downloads and fetch the bytes twice.
+3. Each of `holders`, in order, on a direct or punched link only, by a signed `blob-get`: its first answer within about
+   2 s; then chunk by chunk, each checked against the blob's tree as it arrives, resuming with the chunks still wanted.
+   `BLOB_NOT_FOUND`, `not_registered`, `read_limit`, `store_unavailable` (after one more try on a new link for
+   `relayed`), a chunk that fails its check, or a stall (the store's 8 s between messages) goes on. Never raced with
+   `url`: that would spend one of the HTTPS copy's downloads and fetch the bytes twice.
 4. `url`, checked against `blob_id` once it is whole.
 5. Places a file offer gave for this message ([§ The file ask](#the-file-ask)), newest first, until they expire.
 6. On the person's request, a file ask, when the sender's account has feature 1; else "no longer available".
@@ -156,7 +173,7 @@ up to that age (a named exception to the lane's one-hour clamp).
 | `file_ask` | the sender's account | `{ message_id, group_id?, blob_id, to_device, from_device, can: { https, nodes: [relay_id] } }` — `can.nodes`: node relays the asker is registered on and has a direct or punched link to now |
 | `file_offer` | the asker's account | `{ message_id, blob_id, result, relay_id?, url?, expires_at?, retry_after_s? }` — `result`: `node`, `url`, `gone`, `busy`, `cannot_place` |
 
-`blob_id` travels as base64url without padding; `expires_at` is Unix ms. A version 1 message is asked about by its
+`blob_id` travels in STORE.md's text form (`blob:` and base64url without padding); `expires_at` is Unix ms. A version 1 message is asked about by its
 `content_hash` in place of `blob_id`, and offered an HTTPS place only.
 
 ## What a released app sees
@@ -176,7 +193,8 @@ version 2 or the store blocks it; it is not designed here.
 ## Cleanup
 
 A cancelled send, a delete for everyone and the quota recovery drop our holds as they delete the HTTPS copy today: by
-`blob_id`, which every device of ours reads from the row. A blob goes when its last hold ends.
+`blob_id` (`store-release`), which every device of ours reads from the row; an upload not finished is released the same
+way. A blob goes when its last hold ends: a reader that chose to keep it holds it on.
 
 ## Limitations
 
