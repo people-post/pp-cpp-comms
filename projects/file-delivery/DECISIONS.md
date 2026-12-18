@@ -4,24 +4,29 @@ Prefix **FD**. Status in [CURRENT_STATE.md](CURRENT_STATE.md); the design in [DE
 
 ---
 
-## FD001 — The reference never changes
+## FD001 — Reference version 2, sent only to readers who read it
 
 **Date:** 2026-12-18
-**Status:** Proposed.
-**Decision:** The message's attachment tail stays sub_version 1, byte for byte. A node copy is found by the fetch handle
-both ends derive from `content_key` (pp-specs FILES.md § The fetch handle); a place offered later travels in a file
-offer and is kept beside the message, never in its row.
-**Rationale:** The tail's decoder refuses bytes after its last field, and a higher sub_version shows "Update the app to
-view this message" on released apps. Deriving from the key adds nothing to the message; deriving from `content_hash`
-would collide for the same file sent twice and let a relay recognise a file it knows.
+**Status:** Proposed. The new wire version, sent only when every reader's devices understand it: Hongwei, 2026-12-18.
+**Decision:** The attachment tail gains sub_version 2 ([DESIGN § The reference, version 2](DESIGN.md#the-reference-version-2)):
+the seal scheme (1 = today's), the key and the seal's parameters, the plaintext's fields as today, the store's
+`blob_id` and length, the node relays that hold the blob, the HTTPS link, and an extension area last. It is sent only
+when every device of every recipient account and of our own account has feature 0; otherwise version 1, exactly as
+today.
+**Rationale:** Version 1 cannot grow: its decoder refuses bytes after its last field. A version that names its seal and
+ends with an extension area is the last break this reference needs: chunked sealing is a new seal value, and anything
+else an entry. The places travel in the reference because the sender knows them; a reader then asks no relay that
+does not hold the file.
+**Rejected:** deriving a handle from the key (an extra construction, and a reader would ask every shared relay);
+sending version 2 to a reader with an older device because a newer app would read it later.
 
 ## FD002 — What a device can do is on the card, per device
 
 **Date:** 2026-12-18
 **Status:** Proposed. The entry's bytes are core's to build ([DESIGN § The device_features entry](DESIGN.md#the-device_features-entry)).
-**Decision:** A non-critical card entry `device_features` (type 0x0007) holds a u32 of feature bits for each device on the card, in
-the card's device order. An account has a feature only when every device on its newest card has the bit. Bit 0: reads
-node files by the fetch handle. Bit 1: speaks the file ask.
+**Decision:** A non-critical card entry `device_features` (type 0x0007) holds a u32 of feature bits for each device on
+the card, in the card's device order. An account has a feature only when every device on its newest card has the bit.
+Bit 0: reads reference version 2 and fetches blobs by id. Bit 1: speaks the file ask.
 **Rationale:** One flag for the account would claim for an old device beside a new one. Bits per device make the claim
 true by construction, and the next feature costs a bit, not an entry.
 
@@ -32,28 +37,30 @@ true by construction, and the next feature costs a bit, not an entry.
 **Decision:** The card's issuer sets its own bits, takes a linked device's at the link exchange, and a later change from
 that device's `device_features` lane notice (an account copy, signed by the device); it re-issues the card when the
 entry changes. A device sends the notice when its bits differ from what the newest card says for it.
-**Consequence:** An issuer that does not know the entry writes none, and its account has no features: today's path.
+**Consequence:** An issuer that does not know the entry writes none, and its account has no features: version 1.
 
 ## FD004 — The sender's rule
 
 **Date:** 2026-12-18
 **Status:** Proposed. The alternative below is Hongwei's choice.
-**Decision:** A file goes through a node relay the sender and every recipient are registered on, when that node serves
-files. **Alone** when every recipient account has features 0 and 1, its card's `delivery` is `first`, and the node's
-`reach` is `direct` and checked within the hour; otherwise **with the HTTPS copy beside it**. A sender with no HTTPS
-file store sends the node alone. No shared node, or a node that does not serve: today's path.
-**The one case worse than today:** node alone, the node off when a reader fetches and the sender's devices off too.
-The reader waits for either; the file ask is the recovery. **Alternative:** keep the HTTPS copy whenever the sender
-has a store (node alone only without one) — one condition added to the rule.
+**Decision:** Version 2 when everyone reads it (FD001). Its holder is a node relay we and every recipient are registered
+on that serves. **Node alone** when every recipient account also has feature 1, its `delivery` is `first`, and the
+node's `reach` is `direct`, checked within the hour; otherwise **node and HTTPS**. No holder: the HTTPS copy alone. A
+sender with no HTTPS file store sends the node alone. The sender holds the blob 30 days, or the provider's longest if
+shorter.
+**The one case worse than today:** node alone, the node off when a reader fetches and the sender's devices off too. The
+reader waits; the file ask is the recovery. **Alternative:** keep the HTTPS copy whenever the sender has a store (node
+alone only without one) — one condition added to the rule.
 
 ## FD005 — The fetch ladder
 
 **Date:** 2026-12-18
 **Status:** Proposed.
-**Decision:** A copy on the device; the sender's device (≤ 4 MiB or no `url`); each node relay shared with the sender,
-by the fetch handle, on a direct or punched link, first answer within about 2 s, never raced with `url`; `url`; places
-a file offer gave; on the person's request a file ask. Every source's bytes are checked against the reference.
-**Rationale:** Racing the node with `url` spends one of the HTTPS copy's ten downloads and fetches the file twice.
+**Decision:** A copy on the device; the sender's device (≤ 4 MiB or no other place); each holder in order, on a direct
+or punched link, first answer within about 2 s, chunks checked against the blob's tree as they arrive and resumed from
+the first missing one; `url`; places a file offer gave; on the person's request a file ask. Every source's bytes must
+hash to `blob_id` and open with the key.
+**Rationale:** Racing a holder with `url` spends one of the HTTPS copy's ten downloads and fetches the file twice.
 
 ## FD006 — The file ask
 
@@ -61,13 +68,14 @@ a file offer gave; on the person's request a file ask. Every source's bytes are 
 **Status:** Proposed.
 **Decision:** A reader who cannot get a file asks the sender's account on the control lane (`file_ask`), only on the
 person's request and only when the sender's account has feature 1. The answering device re-seals the plaintext from
-its content store with the reference's own key and nonce, puts it on a node in the ask's `can` or else its HTTPS relay,
-and answers `file_offer` sealed to the asker's account. One re-share per message serves every asker.
-**Rationale:** The same key and nonce give the same bytes, so the reference, its hash and the fetch handle stay valid.
-It also recovers what is lost today: an HTTPS copy past its 7 days or its downloads.
-**Rejected:** asks and offers in the chat stream (rows nobody reads); an automatic ask (it spends the sender's uplink
-for files nobody opens); asking a sender without feature 1 (its lane drops the ask, and "asked" with no answer is
-worse than "no longer available").
+its content store with the reference's own key and parameters (the same bytes, the same `blob_id`), holds it on a node
+in the ask's `can` (uploading only if the node lacks it) or else on its HTTPS relay, and answers `file_offer` sealed to
+the asker's account. One re-share per message serves every asker.
+**Rationale:** The reference stays valid, and it recovers what is lost today: an HTTPS copy past its 7 days or its
+downloads.
+**Rejected:** asks and offers in the chat stream (rows nobody reads); an automatic ask (it spends the sender's uplink for
+files nobody opens); asking a sender without feature 1 (its lane drops the ask, and "asked" with no answer is worse
+than "no longer available").
 
 ## FD007 — Who answers
 
@@ -94,10 +102,9 @@ replaced phone is common; the main device is the one other device that can be na
 their families accept them up to that age: a named exception to the lane's one-hour clamp. The asked device may be off
 for days.
 
-## FD010 — Cleanup covers every copy
+## FD010 — Cleanup drops our holds
 
 **Date:** 2026-12-18
 **Status:** Proposed.
-**Decision:** A cancelled send, a delete for everyone and the quota recovery delete node copies as they delete the HTTPS
-one, through `file-list` (rows carry `fetch_id`) and `file-delete`; a sibling device derives the handle from the key it
-holds.
+**Decision:** A cancelled send, a delete for everyone and the quota recovery drop our holds by `blob_id` as they delete
+the HTTPS copy; any device of ours reads the id from the row. A blob goes when its last hold ends.
