@@ -79,12 +79,20 @@ public:
   Roe<RelayAnswer> Call(const std::string_view op, const Object& body) override {
     sent.push_back({std::string(op), body});
     if (op == "offers") {
-      return RelayAnswer{.status = 200, .body = pp::common::DumpJson(RelayOffersToJson(offers))};
+      const RelayOffersAnswer answer{.offers = offers, .payment_networks = networks, .limits = limits, .end = {}};
+      return RelayAnswer{.status = 200, .body = pp::common::DumpJson(RelayOffersAnswerToJson(answer))};
     }
     if (op == "offer-set") {
-      return refusal.empty()
-                 ? RelayAnswer{.status = 200, .body = "{}"}
-                 : RelayAnswer{.status = refusal_status, .body = R"({"error":"x","code":")" + refusal + "\"}"};
+      if (refusal.empty()) {
+        return RelayAnswer{.status = 200, .body = "{}"};
+      }
+      Object body;
+      body.set("error", std::string("x"));
+      body.set("code", refusal);
+      if (refusal_limits) {
+        body.set("limits", RelayLimitsToJson(*refusal_limits)); // an offer that promised more than the relay enforces
+      }
+      return RelayAnswer{.status = refusal_status, .body = pp::common::DumpJson(body)};
     }
     if (op == "pay-quote") {
       if (!refusal.empty()) {
@@ -101,6 +109,11 @@ public:
   }
 
   std::vector<RelayOffer> offers;
+  /** The relay's own word in `offers`' answer (NODE_RELAY_RECORDS.md § What the relay says of itself). */
+  std::vector<std::string> networks;
+  std::optional<RelayLimits> limits;
+  /** `offer-set`'s refusal carries the relay's limits. */
+  std::optional<RelayLimits> refusal_limits;
   std::vector<RelayPayQuote> quotes{RelayPayQuote{.state = RelayPayState::kNone}};
   size_t quote_calls = 0;
   std::string refusal;
@@ -221,6 +234,74 @@ TEST_F(NodeRelayPaymentsTest, AFriendsOffersAreReadUnderItsOwnersKey) {
   ASSERT_FALSE(unreached);
   EXPECT_EQ(static_cast<Err::Network>(unreached.error().code), Err::Network::Unreachable);
   EXPECT_FALSE(payments.Offers(IdOf(0x22))) << "not ours, no invite to it";
+}
+
+// The relay's own word beside its offers comes through whole: the ledger networks it reads and the limits it enforces,
+// the store's with them (NODE_RELAY_RECORDS.md § What the relay says of itself). A relay that says nothing of itself
+// answers with the offers alone.
+TEST_F(NodeRelayPaymentsTest, TheOffersAnswerCarriesTheRelaysOwnWord) {
+  List(false);
+  NodeRelayPayments payments(store_, Ports());
+  const RelayOffer offer = OwnersOffer();
+  node_->offers = {offer};
+  auto bare = payments.OffersAnswer(relay_id_);
+  ASSERT_TRUE(bare) << bare.error().message;
+  EXPECT_EQ(bare->offers, std::vector<RelayOffer>{offer});
+  EXPECT_TRUE(bare->payment_networks.empty());
+  EXPECT_FALSE(bare->limits) << "a relay from before those keys";
+
+  const RelayLimits limits{.grace_s = 86400,
+                           .mailbox = {.retention_days = 14, .max_records = 5000, .max_bytes = 67108864},
+                           .store = RelayStoreLimits{.quota_bytes = 1073741824, .max_blob_bytes = 16777216}};
+  node_->networks = {"pp-devnet"};
+  node_->limits = limits;
+  auto answer = payments.OffersAnswer(relay_id_);
+  ASSERT_TRUE(answer) << answer.error().message;
+  EXPECT_EQ(answer->offers, std::vector<RelayOffer>{offer});
+  EXPECT_EQ(answer->payment_networks, std::vector<std::string>{"pp-devnet"});
+  ASSERT_TRUE(answer->limits);
+  EXPECT_EQ(*answer->limits, limits);
+  EXPECT_EQ(payments.Offers(relay_id_).value(), std::vector<RelayOffer>{offer}) << "the offers alone, as before";
+
+  const Key stranger = Key::Of(0x33);
+  node_->offers = {OwnersOffer(kPrice, &stranger)};
+  answer = payments.OffersAnswer(relay_id_);
+  ASSERT_TRUE(answer);
+  EXPECT_TRUE(answer->offers.empty()) << "not signed by its owner: no offer";
+  EXPECT_EQ(answer->payment_networks, std::vector<std::string>{"pp-devnet"}) << "the relay's word still stands";
+}
+
+// An offer that promises more than the relay enforces is refused with the relay's limits, to build the offer again
+// (NODE_RELAY_RECORDS.md § Giving a relay its offer).
+TEST_F(NodeRelayPaymentsTest, ARefusalForLimitsCarriesTheRelaysLimits) {
+  List(true);
+  NodeRelayPayments payments(store_, Ports());
+  RelayOffer terms{.retention_days = 30, .max_records = 100000, .max_bytes = 1073741824, .price_minor = 0};
+  const RelayLimits limits{.grace_s = 86400,
+                           .mailbox = {.retention_days = 14, .max_records = 5000, .max_bytes = 67108864},
+                           .store = std::nullopt};
+  node_->refusal = "invalid_request";
+  node_->refusal_status = 400;
+  node_->refusal_limits = limits;
+  auto refused = payments.SetOfferResult(relay_id_, terms, std::nullopt);
+  ASSERT_TRUE(refused) << refused.error().message;
+  EXPECT_EQ(refused->outcome, RelayOfferSetOutcome::kRefused);
+  ASSERT_TRUE(refused->limits);
+  EXPECT_EQ(*refused->limits, limits);
+  EXPECT_EQ(payments.SetOffer(relay_id_, terms, std::nullopt).value(), RelayOfferSetOutcome::kRefused)
+      << "the outcome alone, as before";
+
+  node_->refusal_limits.reset();
+  refused = payments.SetOfferResult(relay_id_, terms, std::nullopt);
+  ASSERT_TRUE(refused);
+  EXPECT_EQ(refused->outcome, RelayOfferSetOutcome::kRefused);
+  EXPECT_FALSE(refused->limits) << "refused for another reason: no limits";
+
+  node_->refusal.clear();
+  auto taken = payments.SetOfferResult(relay_id_, terms, std::nullopt);
+  ASSERT_TRUE(taken);
+  EXPECT_EQ(taken->outcome, RelayOfferSetOutcome::kTaken);
+  EXPECT_FALSE(taken->limits);
 }
 
 TEST_F(NodeRelayPaymentsTest, OurOfferIsSignedForOurRelayAndSentWithWhereItIsPaid) {

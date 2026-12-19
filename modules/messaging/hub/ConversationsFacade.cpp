@@ -210,6 +210,15 @@ std::shared_ptr<IRelayTransport> ConversationsFacade::NodeClaimTransport(const N
   return hub_.NodeClaimTransport(code);
 }
 
+Roe<RelayOffersAnswer> ConversationsFacade::NodeRelayOffersAnswer(const RelayId& relay_id) {
+  return hub_.NodeRelayOffersAnswer(relay_id);
+}
+
+Roe<RelayOfferSetResult> ConversationsFacade::SetNodeRelayOfferResult(const RelayId& relay_id, const RelayOffer& terms,
+                                                                      const std::optional<RelayPayTo>& pay_to) {
+  return hub_.SetNodeRelayOfferResult(relay_id, terms, pay_to);
+}
+
 Roe<std::vector<RelayOffer>> ConversationsFacade::NodeRelayOffers(const RelayId& relay_id) {
   return hub_.NodeRelayOffers(relay_id);
 }
