@@ -19,10 +19,10 @@ namespace pp::calls {
  * L011): ringing over an active call (second invite) mixes with call audio; the arbiter's device
  * thread keeps this open / close from racing call-media's.
  *
- * Tone::IncomingRing loops assets/sounds/call_ring.wav, out loud through AudioSession::ActivateForRing()
- * (a call's session plays it instead while a call has one). Tone::OutgoingRingback synthesizes the
+ * Tone::IncomingRing loops assets/sounds/call_ring.wav, out loud through a Ring claim on the audio owner
+ * (media's AudioOwner; a call's session plays it instead while a call has one). Tone::OutgoingRingback synthesizes the
  * caller ringback (450 Hz 1.0 s on / 4.0 s off) and, on phones, holds the live session for it like an
- * in-call session (AudioSession::VoipHold: the earpiece, or the speaker choice). For both tones the worker thread
+ * in-call session (a Ringback claim: the earpiece, or the speaker choice). For both tones the worker thread
  * itself owns activate/release of the audio session (see RunLoop and SetReleaseSessionOnStop) so
  * a caller-side Stop() can never race a late activate that lands after the UI already decided to
  * release the session. Each Start() hands its worker a fresh, per-generation stop flag, release
@@ -92,7 +92,7 @@ public:
    * Tone::OutgoingRingback only, before Stop() of the CURRENT (most recently Start()'d) worker: false when call media
    * is taking the session over — the ringback then lets go of its hold once the call's hold is there (at most
    * kHandOverWait), so the session never ends in between; true (the default) to let go at once. The ringback's hold is
-   * its own either way (AudioSession::VoipHold): it never ends a call's session. Writes to a flag private to that
+   * its own claim either way (AudioOwner): it never ends a call's session. Writes to a flag private to that
    * worker's generation, so a still-tearing-down older worker can never pick up a decision meant for the current one.
    */
   void SetReleaseSessionOnStop(bool release);

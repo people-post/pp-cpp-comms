@@ -1,4 +1,5 @@
 #include "media/testing/EmulatedIosPhone.h"
+#include "media/AudioOwner.h"
 #include "media/AudioSession.h"
 #include "media/AudioSessionPlatform.h"
 
@@ -115,9 +116,12 @@ bool EmulatedIosPhone::Settle(const std::chrono::milliseconds within) {
   const auto deadline = Clock::now() + within;
   int quiet = 0;
   while (Clock::now() < deadline) {
-    // Twice in a row: a step on one lane may post to another.
+    // Twice in a row: a step on one lane may post to another, or to the audio owner (a notice it publishes).
     const auto h = kSettleHorizon;
-    quiet = (main_->Idle(h) && resume_->Idle(h) && concurrent_->Idle(h) && background_->Idle(h)) ? quiet + 1 : 0;
+    quiet = (main_->Idle(h) && resume_->Idle(h) && concurrent_->Idle(h) && background_->Idle(h) &&
+             AudioOwner::Instance().Idle())
+                ? quiet + 1
+                : 0;
     if (quiet >= 2) {
       return true;
     }

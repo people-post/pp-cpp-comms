@@ -26,7 +26,8 @@ namespace {
 // audio-resilience ao2: the audio owner's named cases on the emulated iPhone (DESIGN § The audio owner, § Findings
 // G15–G18): each plays its incident under the rules it was seen with (R14–R17) and checks what the owner is to
 // change. A check of a finding the owner has not fixed yet is a known red (kKnownReds): it runs and is printed, not
-// asserted, until ao4 fixes the finding and removes its line; every other check is a gate.
+// asserted, until the owner fixes the finding and its line goes (ao3 fixed G18's screen reads; ao4 the rest); every
+// other check is a gate.
 
 using namespace std::chrono_literals;
 using media_testing::EmulatedIosPhone;
@@ -65,8 +66,6 @@ const std::vector<KnownRed> kKnownReds = {
      "mic)"},
     {"IosSpeakerTapSeparateTest.*NearSilence", "reconciled_repaired",
      "G17: near-silence above zero is neither exact zeros nor starvation: nothing judges the mic by its level"},
-    {"IosSlowReleaseTest.*ReadsWait", "screen_reads_return",
-     "G18: the screen reads the OS while the release's setActive:NO runs on another thread (R16)"},
 };
 
 std::string CurrentTest() {

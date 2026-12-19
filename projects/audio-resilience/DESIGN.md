@@ -543,6 +543,12 @@ product.
 `MediaDeviceArbiter` stays the executor of the leases, under the owner. `IosAudioSession` and `AndroidAudioSession`
 keep their OS ports; the logic above the ports moves into the owner.
 
+In the code (`media/AudioOwner`, since ao3): `AudioOwner::Post` posts a claim and returns its handle,
+`AudioOwner::Claim` (dropped or `Release`d, the claim is taken back); `AudioOwner::Read` returns the published state
+(`AudioOwner::Published`); `NoteChanged` is how a notice reaches it. The device worker comes with the ordered steps
+(ao4): in ao3 the owner serves each claim through the session's paths of today, and the devices still open on the
+arbiter's thread.
+
 ### Tests
 
 - The target function alone: every claim set × every fact, against the table above.

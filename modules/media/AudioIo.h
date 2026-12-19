@@ -8,6 +8,7 @@
 //
 // Lock order: AudioIo never calls its client while holding its own lock; the client may call AudioIo under its own.
 
+#include "media/AudioOwner.h"
 #include "media/AudioSession.h"
 #include "media/MediaDeviceArbiter.h"
 #include "common/Error.h"
@@ -138,7 +139,7 @@ public:
   void DrainBeforeRouteReset();
 
   /** After the threads are joined (JoinIo): lets go of the call's hold on the OS session, which ends when nobody else
-   *  holds it (the next call's audio, a ringback: AudioSession::VoipHold). */
+   *  holds it (the next call's audio, a ringback: the audio owner's claims). Waits for the owner's step. */
   void ReleaseSession();
 
   /** Reopen the devices at the io thread's next step (an interruption's end: `retry_voice` tries the pair again). */
@@ -191,8 +192,9 @@ private:
   AudioIoClient& client_;
   Spec spec_;
   std::string holder_;
-  /** The call's hold on the OS session: the io thread takes it (ActivateSession); ReleaseSession after JoinIo. */
-  AudioSession::VoipHold voip_hold_;
+  /** The call's claim on the OS session (AudioOwner): the io thread posts it (ActivateSession); ReleaseSession after
+   *  JoinIo. */
+  AudioOwner::Claim voip_claim_;
 
   /** Guards the leases and the playout's use of them; a device call may run under it. The health read never takes it. */
   mutable std::mutex mu_;

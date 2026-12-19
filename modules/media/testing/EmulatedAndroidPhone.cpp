@@ -1,5 +1,6 @@
 #include "media/testing/EmulatedAndroidPhone.h"
 
+#include "media/AudioOwner.h"
 #include "media/AudioSession.h"
 #include "media/AudioSessionPlatform.h"
 
@@ -58,7 +59,8 @@ bool EmulatedAndroidPhone::Settle(const std::chrono::milliseconds within) {
   const auto deadline = Clock::now() + within;
   int quiet = 0;
   while (Clock::now() < deadline) {
-    quiet = looper_->Idle(kSettleHorizon) ? quiet + 1 : 0;
+    // Twice in a row: a step on the looper may post to the audio owner (a notice it publishes), and back.
+    quiet = (looper_->Idle(kSettleHorizon) && AudioOwner::Instance().Idle()) ? quiet + 1 : 0;
     if (quiet >= 2) {
       return true;
     }

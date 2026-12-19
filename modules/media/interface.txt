@@ -2,10 +2,11 @@
 # moves with the module: its public surface.
 
 [app]
-# The devices: who holds the microphone, speaker and camera (leases), the OS audio session, the permissions, the
-# cameras there are and how their frames are turned.
+# The devices: who holds the microphone, speaker and camera (leases), the OS audio session and its owner, the
+# permissions, the cameras there are and how their frames are turned.
 MediaDeviceArbiter.h
 AudioSession.h
+AudioOwner.h
 MicPermission.h
 CameraPermission.h
 CameraCandidates.h

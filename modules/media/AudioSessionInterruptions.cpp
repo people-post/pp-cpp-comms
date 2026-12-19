@@ -1,5 +1,7 @@
 #include "media/AudioSession.h"
 
+#include "media/AudioOwner.h"
+
 #include "media/types/Names.h"
 
 #include <atomic>
@@ -71,6 +73,7 @@ void RemoveInterruptionEndedHandler(const InterruptionHandlerId id) {
 
 void NotifyInterruptionEnded() {
   g_interrupted.store(false);
+  AudioOwner::Instance().NoteChanged();
   InterruptionHandlers& registry = Registry();
   std::lock_guard<std::mutex> lock(registry.mu);
   for (const auto& [id, fn] : registry.handlers) {
@@ -80,6 +83,7 @@ void NotifyInterruptionEnded() {
 
 void NotifyInterruptionBegan() {
   g_interrupted.store(true);
+  AudioOwner::Instance().NoteChanged();
 }
 
 bool IsInterrupted() {
@@ -88,6 +92,7 @@ bool IsInterrupted() {
 
 void ClearInterruption() {
   g_interrupted.store(false);
+  AudioOwner::Instance().NoteChanged();
 }
 
 void PublishReconcileReport(std::optional<ReconcileReport> report) {

@@ -66,9 +66,13 @@ public:
 /** The platform's own (its backend file defines it); lives for the process. */
 AudioSessionPlatform& NativeAudioSessionPlatform();
 
+/** The one AudioSession's functions and the audio owner (AudioOwner) call: the test's while one is set, else the native. */
+AudioSessionPlatform& CurrentAudioSessionPlatform();
+
 /**
  * Tests: AudioSession's platform entry points go to `platform` instead of the native one until it is set back to null.
- * The caller keeps it alive until then. Set it between calls (no live session), not while one runs.
+ * The caller keeps it alive until then. Set it between calls (no live session), not while one runs. Returns once the
+ * audio owner has run every step posted before and published what `platform` has (AudioOwner::PlatformChanged).
  */
 void SetAudioSessionPlatformForTest(AudioSessionPlatform* platform);
 

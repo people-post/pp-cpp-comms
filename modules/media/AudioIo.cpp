@@ -88,6 +88,7 @@ AudioIo::~AudioIo() {
   SignalStop();
   JoinIo("audio io destroyed");
   JoinPlayout("audio io destroyed");
+  ReleaseSession(); // a claim still held is taken back before the destructor returns, as the hold's was
 }
 
 bool AudioIo::SkipOpen() const {
@@ -104,14 +105,16 @@ bool AudioIo::CaptureClosesBeforeRouteChange() const {
   return forced >= 0 ? forced != 0 : AudioSession::SpeakerToggleNeedsDeviceReopen();
 }
 
-/** The io thread: the call's hold on the OS session, taken at the first open and applied again at each reopen. Never
- *  under the client's media lock. */
+/** The io thread: the call's claim on the OS session, posted at the first open and served again at each reopen; the
+ *  devices open once the owner has served it. Never under the client's media lock. */
 void AudioIo::ActivateSession() {
-  if (voip_hold_) {
-    AudioSession::ReapplyVoip();
+  AudioOwner& owner = AudioOwner::Instance();
+  if (voip_claim_) {
+    owner.Reapply(voip_claim_);
   } else {
-    voip_hold_ = AudioSession::VoipHold::Take(holder_);
+    voip_claim_ = owner.Post(AudioOwner::ClaimKind::Call, holder_);
   }
+  voip_claim_.WaitApplied();
   // What the call wants and what the route is after it (the route push itself is the session's decision).
   if (const std::string route = AudioSession::RouteStateForLog(); !route.empty()) {
     IoLog().info << "audio session held by " << holder_ << " " << route;
@@ -119,7 +122,8 @@ void AudioIo::ActivateSession() {
 }
 
 void AudioIo::ReleaseSession() {
-  voip_hold_.Release();
+  voip_claim_.Release();
+  voip_claim_.WaitApplied();
 }
 
 void AudioIo::Start(const Spec spec, std::string holder) {
@@ -346,7 +350,7 @@ Roe<void> AudioIo::EnsureLeases(const bool reopen, const bool retry_voice) {
   if (voip) {
     // VoIP audio session only when the mic is ours (a playback-only viewer is not a call).
     // Re-asserted on reopen too: Android route changes can drop MODE_IN_COMMUNICATION. A caller ringback holds the
-    // session too, apart: its release never ends this call's (AudioSession::VoipHold).
+    // session too, apart: its release never ends this call's (each is its own claim, AudioOwner).
     if (reopen) {
       // Activating may touch the OS route (communication mode): the mic goes first (Android).
       CloseMicBeforeRoute(mic.get());

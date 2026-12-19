@@ -3,6 +3,7 @@
 #include "common/Logger.h"
 #include "common/Utilities.h"
 #include "common/Metrics.h"
+#include "media/AudioOwner.h"
 #include "media/AudioSession.h"
 
 #include <cstring>
@@ -12,6 +13,17 @@
 namespace pp::media {
 
 namespace {
+
+/**
+ * What the audio owner publishes may have changed once this returns (an OS notice handled, a route applied, a release
+ * tried): it publishes again on its thread (AudioOwner::NoteChanged, never waits).
+ */
+struct NoteChangedOnReturn {
+  NoteChangedOnReturn() = default;
+  NoteChangedOnReturn(const NoteChangedOnReturn&) = delete;
+  NoteChangedOnReturn& operator=(const NoteChangedOnReturn&) = delete;
+  ~NoteChangedOnReturn() { AudioOwner::Instance().NoteChanged(); }
+};
 
 #if defined(PP_DEV_RESUME_RETRY_ONLY) && PP_DEV_RESUME_RETRY_ONLY
 /**
@@ -255,6 +267,7 @@ void IosAudioSession::ResumeSoonIfSessionFree() {
 // interruption handler (AudioSessionInterruptions.cpp). The app's state is kept for the chain.
 
 void IosAudioSession::OnInterruptionEnded() {
+  const NoteChangedOnReturn note;
   if (kRetryOnly) {
     SessionLog().info << "AudioSession interruption ended: ignored (retry only)";
   } else {
@@ -263,6 +276,7 @@ void IosAudioSession::OnInterruptionEnded() {
 }
 
 void IosAudioSession::OnInterruptionBegan(const std::optional<unsigned long> reason) {
+  const NoteChangedOnReturn note;
   const auto began_at = Clock::now();
   {
     // The OS has deactivated the session: CallKit's earlier didActivate no longer holds, whether or not a
@@ -293,6 +307,7 @@ void IosAudioSession::OnInterruptionBegan(const std::optional<unsigned long> rea
 }
 
 void IosAudioSession::OnRouteChange(const IosRouteChangeReason reason) {
+  const NoteChangedOnReturn note;
   const bool call = session_active_.load();
   if (!call && !voice_playback_.load()) {
     return; // a call's route, or a voice message being played
@@ -325,6 +340,7 @@ void IosAudioSession::OnRouteChange(const IosRouteChangeReason reason) {
 }
 
 void IosAudioSession::OnAppState(const AppState state) {
+  const NoteChangedOnReturn note;
   app_state_.store(state);
   if (state != AppState::Active) {
     return;
@@ -347,6 +363,7 @@ void IosAudioSession::OnProtectedData(const bool available) {
 }
 
 void IosAudioSession::OnMediaServicesReset() {
+  const NoteChangedOnReturn note;
   PostResume(ResumeBy::Reset, /*reapply=*/true);
 }
 
@@ -374,6 +391,7 @@ void IosAudioSession::LogConfigureFailure(const char* what, const Port::Result& 
 }
 
 void IosAudioSession::ApplyRoute(const bool speaker_on) {
+  const NoteChangedOnReturn note;
   if (speaker_on && port_.OutputPort() == IosPortType::Receiver) {
     // On the earpiece with Speaker chosen: iOS may still count an earlier speaker override as set (CallKit's late
     // activation moved the call, R13), and the same override again would change nothing. Cleared first, it takes.
@@ -417,6 +435,7 @@ void IosAudioSession::ConfigureVoipSession() {
  * call (or ringback) activated the session meanwhile — then that one owns it.
  */
 void IosAudioSession::DeactivateAttempt(const uint64_t gen, const int attempts_left) {
+  const NoteChangedOnReturn note;
   Port::Result result;
   {
     std::lock_guard<std::mutex> lock(session_mu_);
@@ -537,6 +556,7 @@ void IosAudioSession::SetSystemManaged(const bool managed) {
 }
 
 void IosAudioSession::NotifySystemActivation(const bool active) {
+  const NoteChangedOnReturn note;
   {
     std::lock_guard<std::mutex> lock(session_mu_);
     system_active_ = active;

@@ -544,6 +544,7 @@ void LateCallKitActivationOnASpeakerCall(const IosCallKitRoute route, const bool
     EXPECT_TRUE(media_testing::WaitUntil([&phone] { return phone.Read().output == IosPortType::Speaker; }, kRecover))
         << "the speaker the call chose";
   }
+  ASSERT_TRUE(phone.Settle()); // the screen reads what the audio owner published after the route came back
   EXPECT_EQ(AudioSession::CurrentOutput(), AudioSession::AudioOutput::Speaker);
   EXPECT_TRUE(rig.KeepBothHearing());
   ASSERT_TRUE(rig.Stop());

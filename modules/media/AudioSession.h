@@ -21,6 +21,9 @@ namespace pp::media {
 namespace AudioSession {
 
 /**
+ * Deprecated (audio-resilience ao3): post a claim on the audio owner instead (AudioOwner::Post, ClaimKind::Call or
+ * Ringback; AudioOwner.h). A VoipHold is one such claim, taken and let go with a wait for the owner's step.
+ *
  * A hold on the live (VoIP) session. Each user of it holds it while it plays: a call's audio (AudioIo), a ringback
  * tone. The first hold activates the session with the speaker choice (IsSpeakerphoneOn); the last one let go releases
  * it and puts the OS route back on the earpiece. A user letting go never ends another's session: a ringback stopping
@@ -46,9 +49,12 @@ private:
   explicit VoipHold(uint64_t id) : id_(id) {}
   uint64_t id_ = 0;
 };
-/** Who holds the live session now, in the order they took it (logs, tests). Any thread. */
+/** Who holds the live session now, in the order they took it (logs, tests): what the audio owner published. Any
+ *  thread; never waits. */
 std::vector<std::string> VoipHolders();
 /**
+ * Deprecated (ao3): AudioOwner::Reapply on the claim.
+ *
  * While the live session is held: applies the call's session settings again (the voice-processing unit about to be
  * built; devices just opened by a library that rewrote them). Nothing while nobody holds it. Any thread.
  */
@@ -187,6 +193,11 @@ void NotifyHostCallAudioFocus(int focus_change);
  */
 void NotifyHostResumed();
 
+/**
+ * The screen's reads below (SupportsSpeakerToggle, RouteStateForLog, IsSpeakerphoneOn, CurrentOutput) return what the
+ * audio owner last published (AR015, I5): any thread, never the OS, never waiting on a step. Deprecated (ao3): read
+ * AudioOwner::Read() instead.
+ */
 /** True when the OS exposes earpiece vs loudspeaker routing. */
 bool SupportsSpeakerToggle();
 /**
@@ -228,6 +239,7 @@ bool SpeakerToggleNeedsDeviceReopen();
  * cancels a pending delayed release, and the release retries when the system says
  * the session is busy and gives up if live media has taken it meanwhile. Everywhere without a session to manage
  * these do nothing. Call after the SDL device has been opened (SDL rewrites the iOS session when it opens one).
+ * Deprecated (ao3): post a Clip claim on the audio owner instead (AudioOwner::Post); each of these is one, with a wait.
  */
 void ActivateForVoicePlayback();
 void ActivateForVoiceRecording();
@@ -237,7 +249,8 @@ void ReleaseVoice();
  * The incoming ring (a short holder, like a voice clip): out loud, over other apps' audio, which it ducks (iOS). While
  * a call or a ringback has the session, nothing changes: the call's session plays the ring. ReleaseRing lets go; the
  * session is released once no voice clip has it either, and never once a call took it. Call after the speaker opened.
- * Everywhere without a session to manage these do nothing.
+ * Everywhere without a session to manage these do nothing. Deprecated (ao3): post a Ring claim on the audio owner
+ * instead (AudioOwner::Post); each of these is one, with a wait.
  */
 void ActivateForRing();
 void ReleaseRing();

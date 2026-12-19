@@ -109,12 +109,13 @@ are red until ao4.
   of the product's notice and "never told"; the
   incident's case (`AnswerInTheAppWhileThePushsSystemCallEnds`), G16's and G17's cases and G18's slow close, recorded
   red
-- [ ] ao3 — The owner in front of the session, behaviour-neutral: its thread and device worker; `VoipHold`,
+- [x] ao3 — The owner in front of the session, behaviour-neutral: its thread and device worker; `VoipHold`,
   `ActivateShort` and the ring's and clips' calls become claims, one user at a time; the screen's reads take the
   published state; the `AudioSession` functions a product calls stay as thin posts and reads on the owner, deprecated
-  by doc comment (removed in a later major), so a pin move needs no change in a product
+  by doc comment (removed in a later major), so a pin move needs no change in a product (`media/AudioOwner`; the
+  device worker moved to ao4, with the steps that give it work; G18's screen reads green)
 - [ ] ao4 — The behaviour, each change with its case going green: the ordered steps (ring → call one category
-  change), the system call fact and the priority retries, the fallback as a mismatch, the mic's level, the end tone
+  change) and the device worker that runs their opens and closes, the system call fact and the priority retries, the fallback as a mismatch, the mic's level, the end tone
   behind the close, the outputs from the OS
 - [ ] ao5 — Android and desktop through the same owner (focus and mode as facts and steps); the Android matrix green
 - [ ] The product's side handed over: the system call notice (DESIGN § Findings, handed to their owners)

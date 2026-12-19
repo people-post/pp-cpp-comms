@@ -1,9 +1,10 @@
 #include "media/AudioSessionPlatform.h"
 
+#include "media/AudioOwner.h"
 #include "media/AudioSession.h"
 
 #include <atomic>
-#include <mutex>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -16,43 +17,34 @@ namespace {
 std::atomic<AudioSessionPlatform*> g_for_test{nullptr};
 
 AudioSessionPlatform& Platform() {
-  AudioSessionPlatform* const for_test = g_for_test.load(std::memory_order_acquire);
-  return for_test != nullptr ? *for_test : NativeAudioSessionPlatform();
+  return CurrentAudioSessionPlatform();
 }
 
-/**
- * The live session's holds (AudioSession::VoipHold): the platform activates on each hold and deactivates when the last
- * goes. Its lock serializes the session's activations and releases (Android's lock order: this, then focus_mu_, then
- * route_mu_).
- */
-struct VoipHolds {
-  std::mutex mu;
-  uint64_t next_id = 0;
-  std::vector<std::pair<uint64_t, std::string>> held;
-};
-
-VoipHolds& TheVoipHolds() {
-  static VoipHolds holds;
-  return holds;
+AudioOwner& Owner() {
+  return AudioOwner::Instance();
 }
 
 } // namespace
 
+AudioSessionPlatform& CurrentAudioSessionPlatform() {
+  AudioSessionPlatform* const for_test = g_for_test.load(std::memory_order_acquire);
+  return for_test != nullptr ? *for_test : NativeAudioSessionPlatform();
+}
+
 void SetAudioSessionPlatformForTest(AudioSessionPlatform* const platform) {
   g_for_test.store(platform, std::memory_order_release);
+  Owner().PlatformChanged();
 }
 
 namespace AudioSession {
 
+// The live session's holds, the ring and the clips are the audio owner's claims (AudioOwner, AR015): each function
+// posts its step to the owner and waits for it, as it waited for the OS before (ao3).
+
 VoipHold VoipHold::Take(std::string holder) {
-  VoipHolds& holds = TheVoipHolds();
-  std::lock_guard lock(holds.mu);
-  const uint64_t id = ++holds.next_id;
-  holds.held.emplace_back(id, std::move(holder));
-  // Every hold applies the session again: the first activates it; a later one finds it rewritten maybe (an SDL device
-  // opened meanwhile).
-  Platform().ActivateForVoip();
-  return VoipHold(id);
+  const AudioOwner::ClaimKind kind =
+      holder == "ringback" ? AudioOwner::ClaimKind::Ringback : AudioOwner::ClaimKind::Call;
+  return VoipHold(Owner().TakeAndWait(kind, std::move(holder)));
 }
 
 VoipHold::VoipHold(VoipHold&& other) noexcept : id_(std::exchange(other.id_, 0)) {}
@@ -71,27 +63,13 @@ VoipHold::~VoipHold() {
 
 void VoipHold::Release() {
   const uint64_t id = std::exchange(id_, 0);
-  if (id == 0) {
-    return;
-  }
-  VoipHolds& holds = TheVoipHolds();
-  std::lock_guard lock(holds.mu);
-  std::erase_if(holds.held, [id](const auto& held) { return held.first == id; });
-  if (holds.held.empty()) {
-    Platform().Deactivate();
-    Platform().ClearCaptureAudioHints(); // a call's capture set them (AudioIo); the next one sets them again
+  if (id != 0) {
+    Owner().ReleaseAndWait(id);
   }
 }
 
 std::vector<std::string> VoipHolders() {
-  VoipHolds& holds = TheVoipHolds();
-  std::lock_guard lock(holds.mu);
-  std::vector<std::string> out;
-  out.reserve(holds.held.size());
-  for (const auto& held : holds.held) {
-    out.push_back(held.second);
-  }
-  return out;
+  return Owner().VoipHolders();
 }
 
 void CancelPendingDeactivate() {
@@ -99,71 +77,80 @@ void CancelPendingDeactivate() {
 }
 
 void ReapplyVoip() {
-  VoipHolds& holds = TheVoipHolds();
-  std::lock_guard lock(holds.mu);
-  if (!holds.held.empty()) {
-    Platform().ActivateForVoip();
-  }
+  Owner().ReapplyVoipAndWait();
 }
+
+// Called on the caller's thread as before: CallKit's activation is waited for inside the owner's step
+// (ActivateForVoip), and the speaker choice is the call claim's output in ao4. Each tells the owner to publish again.
 
 void SetSystemManaged(const bool managed) {
   Platform().SetSystemManaged(managed);
+  Owner().NoteChanged();
 }
 
 void NotifySystemActivation(const bool active) {
   Platform().NotifySystemActivation(active);
+  Owner().NoteChanged();
 }
 
 void NotifyHostCallAudioFocus(const int focus_change) {
   Platform().NotifyHostCallAudioFocus(focus_change);
+  Owner().NoteChanged();
 }
 
 void NotifyHostResumed() {
   Platform().NotifyHostResumed();
+  Owner().NoteChanged();
 }
 
 void ActivateForVoicePlayback() {
-  Platform().ActivateForVoicePlayback();
+  Owner().ClipAndWait(AudioOwner::ClipUse::Play);
 }
 
 void ActivateForVoiceRecording() {
-  Platform().ActivateForVoiceRecording();
+  Owner().ClipAndWait(AudioOwner::ClipUse::Record);
 }
 
 void ReleaseVoice() {
-  Platform().ReleaseVoice();
+  Owner().ClipAndWait(std::nullopt);
 }
 
 void ActivateForRing() {
-  Platform().ActivateForRing();
+  Owner().RingAndWait(true);
 }
 
 void ReleaseRing() {
-  Platform().ReleaseRing();
+  Owner().RingAndWait(false);
 }
 
+// The screen's reads: what the owner published (I5), never the OS.
+
 bool SupportsSpeakerToggle() {
-  return Platform().SupportsSpeakerToggle();
+  return Owner().Read()->supports_speaker_toggle;
 }
 
 bool IsSpeakerphoneOn() {
-  return Platform().IsSpeakerphoneOn();
+  return Owner().Read()->speaker_on;
 }
 
 AudioOutput CurrentOutput() {
-  return Platform().CurrentOutput();
+  return Owner().Read()->output;
 }
 
 std::string RouteStateForLog() {
-  return Platform().RouteStateForLog();
+  return Owner().Read()->route_for_log;
 }
 
 void SetSpeakerphoneOn(const bool on) {
   Platform().SetSpeakerphoneOn(on);
+  Owner().NoteSpeakerChoice();
+  Owner().NoteChanged();
 }
 
 void ForgetSpeakerChoice() {
   Platform().ForgetSpeakerChoice();
+  Owner().NoteSpeakerChoice();
+  Owner().NoteChanged();
 }
 
 bool SpeakerToggleNeedsDeviceReopen() {
@@ -187,11 +174,20 @@ MicPermission RecordPermission() {
 }
 
 std::function<void()> Reconcile(const int64_t now_ms) {
-  return Platform().Reconcile(now_ms);
+  std::function<void()> repair = Platform().Reconcile(now_ms);
+  Owner().NoteChanged(); // what it read back (Android: the output)
+  if (!repair) {
+    return repair;
+  }
+  return [repair = std::move(repair)] {
+    repair();
+    Owner().NoteChanged();
+  };
 }
 
 void EndReconcile(const int64_t now_ms) {
   Platform().EndReconcile(now_ms);
+  Owner().NoteChanged();
 }
 
 void NoteToneStreamClosed(const char* holder, const int64_t since_stop_ms) {
