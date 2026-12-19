@@ -717,8 +717,12 @@ emulated iPhone, O1 and O2), `android_matrix_test` (D1, D3, D5, D8 on the emulat
   budget. I5: the start, the hang-up and the engine's health read (as a product's screen reads it) each return within
   the control budget.
 - **Between calls.** The hearing check holds its last reading (`HearingMeter::kHoldMs`); after a hang-up the runner
-  waits until neither side hears, and each call's start resets both meters (a meter fed again keeps its last reading
-  until its first window ends), so the next call is measured from its own audio, not from the one before. A control case
+  waits until neither side hears, and each call's start resets both meters, so the next call is measured from its own
+  audio, not from the one before. Within a call, a meter fed again after a gap of the hold or more (a mic that gave
+  nothing, packets that stopped) starts afresh: the tone heard before the gap is not read again, and only a window of
+  the new audio says a side is heard. Before, the first packet after such a gap read the old tone until its window
+  ended, so a recovery could be counted from a stale mark (an Android focus case on a slow runner: "heard" 169 ms after
+  the focus came back, then not heard 5 ms later). A control case
   (`Nothing`, no disruption) runs at every moment on each platform: a red there is the runner's.
 - **Known reds.** A red of a recorded finding is listed in its test's `kKnownReds` (a name pattern, the invariant,
   the finding): it runs, is printed, and is not asserted; every other red fails the test. Each line goes when ar3

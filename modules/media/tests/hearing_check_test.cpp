@@ -74,6 +74,27 @@ TEST(HearingMeterTest, TheToneIsHeldOverAShortGapAndDroppedAfterALongOne) {
   EXPECT_EQ(meter.Read().tone_hz, 0);
 }
 
+// Nothing fed for longer than the hold (a mic that gave nothing, packets that stopped) is a gap: the tone heard before
+// it is not read again when audio resumes; only a fresh window can say it is heard.
+TEST(HearingMeterTest, AToneIsNotHeardAgainAfterAGapUntilAFreshWindowCarriesIt) {
+  HearingMeter meter;
+  const auto tone = Render(media_testing::Tone(680), 300);
+  for (size_t at = 0; at < tone.size(); at += 960) {
+    meter.Feed(tone.data() + at, 960, 1000 + static_cast<int64_t>(at / 48));
+  }
+  ASSERT_EQ(meter.Read().tone_hz, 680);
+  // 700 ms with nothing fed, then the first 20 ms slot: no window has ended, and the old reading is gone.
+  const int64_t resumed = 1300 + HearingMeter::kHoldMs + 100;
+  meter.Feed(tone.data(), 960, resumed);
+  EXPECT_EQ(meter.Read().tone_hz, 0);
+  EXPECT_EQ(meter.Read().since_ms, 1280 + HearingMeter::kHoldMs) << "not heard since the hold ran out";
+  // A full window of the tone after the gap: heard again.
+  for (int slot = 1; slot <= 5; ++slot) {
+    meter.Feed(tone.data() + (960 * slot), 960, resumed + (20 * slot));
+  }
+  EXPECT_EQ(meter.Read().tone_hz, 680);
+}
+
 // Through the engines: Opus, the jitter buffer, the mix and the denoiser on the way.
 TEST(HearingCheckTest, TwoParticipantsHearEachOther) {
   AudioCallRig rig(2);

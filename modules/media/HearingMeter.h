@@ -27,7 +27,11 @@ public:
     int64_t since_ms = 0;
   };
 
-  /** Feeds 48 kHz mono samples, decoded or concealed, as they are played. */
+  /**
+   * Feeds 48 kHz mono samples, decoded or concealed, as they are played. After a gap with nothing fed for kHoldMs or
+   * more, the meter starts afresh: the tone heard before the gap is no longer heard, and only a window of the new audio
+   * can say a tone is.
+   */
   void Feed(const int16_t* pcm, size_t samples, int64_t now_ms);
   Reading Read() const { return reading_; }
 
@@ -42,6 +46,8 @@ private:
   double energy_ = 0.0;
   size_t count_ = 0;
   int64_t last_seen_ms_ = 0;
+  /** When samples were last fed (0: never). */
+  int64_t last_fed_ms_ = 0;
   Reading reading_;
 };
 

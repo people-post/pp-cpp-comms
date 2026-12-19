@@ -20,6 +20,18 @@ double Coefficient(const int hz, const int rate) {
 } // namespace
 
 void HearingMeter::Feed(const int16_t* pcm, const size_t samples, const int64_t now_ms) {
+  if (last_fed_ms_ != 0 && now_ms - last_fed_ms_ >= kHoldMs) {
+    // A gap: the window cut short by it says nothing, and a tone not seen for the hold is no longer heard.
+    s1_.fill(0.0);
+    s2_.fill(0.0);
+    energy_ = 0.0;
+    count_ = 0;
+    if (reading_.tone_hz != 0) {
+      reading_.tone_hz = 0;
+      reading_.since_ms = last_seen_ms_ + kHoldMs;
+    }
+  }
+  last_fed_ms_ = now_ms;
   for (size_t i = 0; i < samples; ++i) {
     const double x = static_cast<double>(pcm[i]) / 32768.0;
     energy_ += x * x;
