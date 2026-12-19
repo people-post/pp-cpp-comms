@@ -12,8 +12,8 @@ the audio devices out of the engine in `AudioIo` (AR011). **ar2 done** (the matr
 phones and the fault backend, each green or a recorded red (below); 77 of them run in CI, the rest by hand
 (`ctest -L matrix-full`); three new findings (G8–G10). **ar3 done** (v0.24.0, reconciliation and the fixes): G1–G10
 fixed, the engine's honest state (I2) in its health, the route read back on Android, the smaller findings fixed, the
-product-side list handed over. **ao proposed** (2026-12-18, AR015): one audio owner, from an iPhone's second call
-(G15–G18); its design is in review and it goes before ar4 (the lab's OS events and random sequences). No device baseline is
+product-side list handed over. **ao0 done** (AR015 accepted, Hongwei, 2026-12-18): one audio owner, from an iPhone's
+second call (G15–G18); its build (ao1–ao5) is next, before ar4 (the lab's OS events and random sequences). No device baseline is
 run (Hongwei, 2026-12-12): the rules keep their evidence levels, and their variants are what the code is tested against.
 
 ## Landed

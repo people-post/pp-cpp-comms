@@ -390,7 +390,7 @@ rewrites), against I1 (mended within its time) and I2 (reported when not).
 
 ## The audio owner (AR015)
 
-Proposed 2026-12-18. One owner per process decides the audio session and its devices; every other part states what it
+Accepted 2026-12-18 (Hongwei). One owner per process decides the audio session and its devices; every other part states what it
 wants and reads what the owner published. It grew from G15–G18 (§ Findings): four actors acting on one OS session
 from their own threads, with the order left to timing.
 

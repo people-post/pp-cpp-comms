@@ -102,7 +102,7 @@ Behaviour-neutral. Each step lands with the existing tests and golden traces unc
 Before ar4, so ar4's random sequences test the owner's model. Each step lands with the matrix green; ao2's new cases
 are red until ao4.
 
-- [ ] ao0 — Design: AR015, DESIGN § The audio owner, R14–R17, D9, G15–G18 (this change); reviewed
+- [x] ao0 — Design: AR015, DESIGN § The audio owner, R14–R17, D9, G15–G18; reviewed; accepted (Hongwei, 2026-12-18)
 - [ ] ao1 — The target function and its types (claims, facts, target), tested alone over every combination; nothing
   calls it yet
 - [ ] ao2 — The emulator: R14–R17 with their variants; D9 in the iOS matrix at M1, M2 and M3 under O1 and O2, each kind

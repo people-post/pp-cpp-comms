@@ -61,7 +61,7 @@ Prefix **AR**. Status lives in [CURRENT_STATE.md](CURRENT_STATE.md); spec in [DE
 
 **Date:** 2026-12-01  
 **Status:** **Accepted 2026-12-12** (Hongwei) as the project's core mechanism (was its last phase)  
-**Amended by AR015** (proposed 2026-12-18): the session's reconciliation runs in the audio owner  
+**Amended by AR015** (2026-12-18): the session's reconciliation runs in the audio owner  
 **Context:** Phones report a mic that does not record and a speaker choice that is not in effect, with hardware that works. The 2026-12-01 inventory ([DESIGN § Findings](DESIGN.md#findings)) found the common shape: a call decides its device state once, at an event (start, activation, a tap), and nothing compares it with what the OS has afterwards, so anything that changes it later (another holder's session rewrite, a route change, an OS reset, a dropped tap, an interruption that ends without saying so) stays wrong until the call ends.  
 **Decision:** A call keeps what it **wants** of its devices (the session its own, mic recording, the output route, camera on, video sent) apart from what it **observes** — measured by effect (whether the session is active and ours, capture frames and whether they hold any signal, the OS's current route and session settings, camera frames, frames sent), never by our own flags — and reconciles them: on its one-second tick and on every OS notice (route change, interruption end, app active, focus back, device added or removed), a mismatch is logged, repaired once, and retried with backoff; repeated failure is reported in the engine's state so the product can say so. Nothing is re-applied blindly ([DESIGN § Device reconciliation](DESIGN.md#device-reconciliation-ar006)).  
 **Rationale:** The findings are many paths to one gap; fixing each path leaves the next one open, as with the invariants (AR001). Observing effects catches the cases nobody listed (an OS that resets a mode, a backend that rewrites a category, an "interruption ended" that never comes), and acting only on a mismatch keeps the repairs from causing glitches of their own (re-pushing an unchanged route kills an AAudio capture on some phones). It is what I1 (recovery) and I2 (honesty) ask for, and the only way a call recovers when nothing outside it does (AR007).  
@@ -127,7 +127,7 @@ Prefix **AR**. Status lives in [CURRENT_STATE.md](CURRENT_STATE.md); spec in [DE
 ## AR013 — The live session is held, and each user lets go of its own hold
 
 **Date:** 2026-12-16  
-**Status:** Accepted, 2026-12-16 (v0.35.0); **amended by AR015** (proposed 2026-12-18): the holds become the audio owner's claims  
+**Status:** Accepted, 2026-12-16 (v0.35.0); **amended by AR015** (2026-12-18): the holds become the audio owner's claims  
 **Context:** G11. The live (VoIP) session was one flag that every user of it set and cleared: a call's engine, each voice-processing open, the caller's ringback. Any one's release ended it for all. Four guards stood in for ownership: the engines' generation counter, the ringback's tone hold with media's 2 s wait, the release-retry generation and the ringback's release flag. Each covered one race, and on iPhones a quick redial's ringback went silent and a live call stayed on the earpiece whatever Speaker said.  
 **Decision:** `AudioSession::VoipHold`. Each user holds the session while it plays: a call's audio (`AudioIo`, its first open; let go after its threads end) and the ringback (from before its speaker opens). The first hold activates the session, and the last release deactivates it and clears the capture hints. A reopen applies the session's settings again (`ReapplyVoip`) without a hold of its own. A ringback handed to call media waits, at most 2 s, for the call's hold before it lets go, so the session does not end in between. The guards go. The incoming ring keeps its short activation (`ActivateForRing`), as voice clips do.  
 **Rationale:** Ownership by count: no user can end another's session, whatever the order of starts and releases, and no wait is needed for one to finish before another starts. A Speaker tap takes whenever someone holds the session, the ringback included.  
@@ -145,7 +145,7 @@ Prefix **AR**. Status lives in [CURRENT_STATE.md](CURRENT_STATE.md); spec in [DE
 ## AR015 — One owner of the audio session, on its own thread, moving the OS toward one target
 
 **Date:** 2026-12-18  
-**Status:** Proposed (Hongwei asked for the design, 2026-12-18); amends AR013 (the holds become the owner's claims)
+**Status:** Accepted (Hongwei, 2026-12-18); amends AR013 (the holds become the owner's claims)
 and AR006 (the session's reconciliation moves into the owner)  
 **Context:** G15–G18 (DESIGN § Findings), from one iPhone's second call after a first that went well. The person
 answered in the app while the incoming ring held the session; the voice session's activation failed with "insufficient
