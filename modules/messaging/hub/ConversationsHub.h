@@ -602,8 +602,9 @@ public:
   /**
    * The person asks the sender for a received file the fetch could not get (projects/file-delivery DESIGN.md § The
    * file ask): a file ask to the sender's account, once a day per file unless the place last offered failed. The offer
-   * comes back on the control lane; the file is fetched again from its place then. An error says why no ask went: the
-   * sender's app cannot answer one (the file is no longer available), asked already today, not a received file.
+   * comes back on the control lane; the file is fetched again from its place then. An error says why no ask went, its
+   * code a FileAskBlocked (types/FileAskBlocked.h): the sender's app cannot answer one (the file is no longer
+   * available), asked already today, not a received file; any other code is a failure the person cannot act on.
    * Blocks briefly (a lane send): a worker.
    */
   Roe<void> AskForFile(const std::string& thread_id, const std::string& message_id);

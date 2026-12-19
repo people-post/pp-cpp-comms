@@ -183,18 +183,19 @@ TEST(FileAskStandingTest, OneRuleSaysWhyNoAskMayGo) {
   EXPECT_EQ(standing.asked_at, 0);
   EXPECT_FALSE(standing.refusal);
 
-  EXPECT_EQ(FileAskStandingOf(book, ReceivedFile(""), answers, kNow).why_not, "Not a received file");
-  EXPECT_EQ(FileAskStandingOf(book, ReceivedFile(kLocalSelfContactId), answers, kNow).why_not, "Not a received file");
+  EXPECT_EQ(FileAskStandingOf(book, ReceivedFile(""), answers, kNow).why_not, FileAskBlocked::NotReceived);
+  EXPECT_EQ(FileAskStandingOf(book, ReceivedFile(kLocalSelfContactId), answers, kNow).why_not,
+            FileAskBlocked::NotReceived);
   ThreadMessage text = ReceivedFile("alice");
   text.payload_json = "{}";
-  EXPECT_EQ(FileAskStandingOf(book, text, answers, kNow).why_not, "Not a received file");
-  EXPECT_EQ(FileAskStandingOf(book, ReceivedFile("bob"), answers, kNow).why_not, "The file is no longer available")
+  EXPECT_EQ(FileAskStandingOf(book, text, answers, kNow).why_not, FileAskBlocked::NotReceived);
+  EXPECT_EQ(FileAskStandingOf(book, ReceivedFile("bob"), answers, kNow).why_not, FileAskBlocked::SenderCannotAnswer)
       << "the sender's app cannot answer an ask";
-  EXPECT_EQ(FileAskStandingOf(book, ReceivedFile("alice"), nullptr, kNow).why_not, "The file is no longer available");
+  EXPECT_EQ(FileAskStandingOf(book, ReceivedFile("alice"), nullptr, kNow).why_not, FileAskBlocked::SenderCannotAnswer);
 
   book.NoteAsked(standing.file, AskedMessage{.thread_id = "t1", .message_id = "m1"}, kNow);
   standing = FileAskStandingOf(book, ReceivedFile("alice"), answers, kNow + kHour);
-  EXPECT_EQ(standing.why_not, "Asked already today");
+  EXPECT_EQ(standing.why_not, FileAskBlocked::AskedToday);
   EXPECT_EQ(standing.asked_at, kNow);
   (void)book.Take(FileOffer{.message_id = "m1", .file = standing.file, .result = FileOfferResult::Gone}, kNow + kHour);
   standing = FileAskStandingOf(book, ReceivedFile("alice"), answers, kNow + FileOfferBook::kAskAgainMs);

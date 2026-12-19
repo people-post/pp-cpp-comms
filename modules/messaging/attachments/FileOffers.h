@@ -2,6 +2,7 @@
 
 #include "content/types/ContentRef.h"
 #include "messaging/FileAsk.h"
+#include "messaging/types/FileAskBlocked.h"
 
 #include <cstdint>
 #include <functional>
@@ -98,8 +99,9 @@ private:
  * ConversationsHub::AskForFile goes by, and the transcript's card reads (TranscriptAttachmentView::ask).
  */
 struct FileAskStanding {
-  /** Why no ask may go now (AskForFile's error): not a received file, the sender's app cannot answer, asked today. */
-  std::optional<std::string> why_not;
+  /** Why no ask may go now (AskForFile's error code and text): not a received file, the sender's app cannot answer, asked
+   * today. */
+  std::optional<FileAskBlocked> why_not;
   AskedFile file;
   /** FileOfferBook::AskedAt. */
   int64_t asked_at = 0;

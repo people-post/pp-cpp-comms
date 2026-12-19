@@ -2612,7 +2612,7 @@ Roe<void> ConversationsHub::AskForFile(const std::string& thread_id, const std::
   const int64_t now_ms = util::NowUnixMs();
   const FileAskStanding standing = FileAskStandingOf(offers, row, FileAskSenders(), now_ms);
   if (standing.why_not) {
-    return Error(*standing.why_not);
+    return Error(static_cast<int32_t>(*standing.why_not), FileAskBlockedText(*standing.why_not));
   }
   const std::string& sender = row.sender_contact_id;
   const AskedFile& file = standing.file;

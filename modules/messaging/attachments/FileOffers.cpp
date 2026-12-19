@@ -146,18 +146,18 @@ FileAskStanding FileAskStandingOf(const FileOfferBook& book, const ThreadMessage
   FileAskStanding standing;
   auto fields = ChatPayloadCodec::DecodeAttachmentJson(row.payload_json);
   if (!fields) {
-    standing.why_not = "Not a received file";
+    standing.why_not = FileAskBlocked::NotReceived;
     return standing;
   }
   standing.file = AskedFileOf(*fields);
   standing.asked_at = book.AskedAt(standing.file);
   standing.refusal = book.LastRefusal(standing.file);
   if (row.sender_contact_id.empty() || row.sender_contact_id == kLocalSelfContactId) {
-    standing.why_not = "Not a received file";
+    standing.why_not = FileAskBlocked::NotReceived;
   } else if (!sender_answers || !sender_answers(row.sender_contact_id)) {
-    standing.why_not = "The file is no longer available"; // the sender's app cannot answer an ask
+    standing.why_not = FileAskBlocked::SenderCannotAnswer;
   } else if (!book.MayAsk(standing.file, now_ms)) {
-    standing.why_not = "Asked already today";
+    standing.why_not = FileAskBlocked::AskedToday;
   }
   return standing;
 }

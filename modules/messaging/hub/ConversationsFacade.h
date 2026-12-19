@@ -492,8 +492,8 @@ public:
   /** A tap on a download's ring: it stops and becomes a Download row. */
   void CancelAttachmentDownload(const std::string& thread_id, const std::string& message_id);
   /**
-   * Asks the sender for a received file the fetch could not get (ConversationsHub::AskForFile): the error says why no
-   * ask went. The card's TranscriptAttachmentView::ask says whether one may go. Blocks briefly (a lane send): a worker.
+   * Asks the sender for a received file the fetch could not get (ConversationsHub::AskForFile): the error's code, a
+   * FileAskBlocked (types/FileAskBlocked.h), says why no ask went. The card's TranscriptAttachmentView::ask says whether one may go. Blocks briefly (a lane send): a worker.
    */
   Roe<void> AskForFile(const std::string& thread_id, const std::string& message_id);
   /**
