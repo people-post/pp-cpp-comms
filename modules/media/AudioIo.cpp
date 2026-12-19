@@ -627,6 +627,7 @@ void AudioIo::RunIo() {
   // (0: the last one was above it), whether any packet since the open was above it, whether the stretch held anything
   // but exact zeros (those are G5's rule's), and the level repairs that changed nothing since the last disturbance.
   int64_t below_floor_since_ms = 0;
+  int64_t disturbance_at_silence_ms = 0; // the owner's last disturbance when the stretch began
   bool level_signal_since_open = false;
   bool stretch_above_zero = false;
   int unchanged_level_repairs = 0;
@@ -867,6 +868,7 @@ void AudioIo::RunIo() {
       } else {
         if (below_floor_since_ms == 0) {
           below_floor_since_ms = now;
+          disturbance_at_silence_ms = AudioOwner::Instance().LastDisturbanceMs();
         }
         stretch_above_zero = stretch_above_zero || peak > 0;
         const int64_t disturbance_ms = AudioOwner::Instance().LastDisturbanceMs();
@@ -883,10 +885,9 @@ void AudioIo::RunIo() {
             own_mic && output != AudioSession::AudioOutput::Wired && output != AudioSession::AudioOutput::Bluetooth;
         input.voice_unit = vpio_on;
         input.signal_since_open = level_signal_since_open;
-        const int64_t since = std::max(disturbance_ms, capture_opened_ms);
-        if (since > 0 && below_floor_since_ms >= since) {
-          input.silence_after_disturbance_ms = below_floor_since_ms - since;
-        }
+        // Against the disturbance known when the silence began: the step that repairs the route comes after it.
+        input.silence_after_disturbance_ms = audio_owner::SilenceAfterDisturbance(
+            below_floor_since_ms, disturbance_at_silence_ms, disturbance_ms, capture_opened_ms);
         input.unchanged_repairs = unchanged_level_repairs;
         const audio_owner::MicHealthVerdict verdict = audio_owner::JudgeMicHealth(input);
         report_silence(verdict.silent ? input.below_floor_ms : 0);

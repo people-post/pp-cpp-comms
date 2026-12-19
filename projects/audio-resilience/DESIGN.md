@@ -498,7 +498,10 @@ tap). Today `no_mic_s` counts only the time without a capture device (`mic_missi
   call's summary beside the time without a device.
 - **Repaired only when the silence is attributable.** The owner repairs (AR006's mic row) only when the input is the
   device's own mic (read from the route), **and** either it gave no signal since it opened, or the silence began
-  within 2 s of a disturbance the owner knows of: a route or category step, an interruption's end, a reopen. A wired
+  within 2 s of a disturbance the owner knows of: a route or category step, an interruption's end, a reopen. "Within"
+  is either side: the silence is set against the disturbance known when it began, and a later one (the step that
+  repairs the route, a moment after the change that silenced the mic) never takes the attribution back; a notice that
+  comes after the silence began counts too, since it can lag the change it reports. A wired
   or Bluetooth headset with its own gate gives near-silence whenever the person is quiet, and a voice-processing unit
   gates while the far end talks (AR012); a reopen there would chop the call at every backoff step.
 - **A repair that changes nothing is not repeated at speed** (AR014's rule): after three that left the mic silent, the

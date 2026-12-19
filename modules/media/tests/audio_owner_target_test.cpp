@@ -489,6 +489,29 @@ TEST(AudioOwnerMicHealthTest, SilentAfterTwoSecondsBelowTheFloor) {
   EXPECT_TRUE(JudgeMicHealth(input).silent);
 }
 
+// The silence is set against the disturbance known when it began: the step that repairs the route a moment later (a
+// reconcile) does not take the attribution back (R15's NearSilence under a slow runner), and a notice that lags the
+// change it reports still counts.
+TEST(AudioOwnerMicHealthTest, ALaterDisturbanceKeepsTheAttribution) {
+  constexpr int64_t kOpened = 1'000;
+  constexpr int64_t kRoute = 10'000;
+  // Silence 5 ms after the route change; the reconcile's step at +20 ms.
+  EXPECT_EQ(SilenceAfterDisturbance(kRoute + 5, kRoute, kRoute + 20, kOpened), std::optional<int64_t>{5});
+  // No disturbance since the open: set against the open.
+  EXPECT_EQ(SilenceAfterDisturbance(kOpened + 300, 0, 0, kOpened), std::optional<int64_t>{300});
+  // The notice comes 50 ms after the silence began: attributable.
+  EXPECT_EQ(SilenceAfterDisturbance(kRoute, kOpened - 500, kRoute + 50, kOpened), std::optional<int64_t>{9'000});
+  EXPECT_EQ(SilenceAfterDisturbance(kRoute, 0, kRoute + 50, 0), std::optional<int64_t>{0});
+  // One past the window after the silence began: not this silence's.
+  EXPECT_EQ(SilenceAfterDisturbance(kRoute, 0, kRoute + MicLevel::kDisturbanceWindowMs + 1, 0), std::nullopt);
+  // Nothing known at all.
+  EXPECT_EQ(SilenceAfterDisturbance(kRoute, 0, 0, 0), std::nullopt);
+  MicHealthInput input = SilentOwnMic();
+  input.signal_since_open = true;
+  input.silence_after_disturbance_ms = SilenceAfterDisturbance(kRoute + 5, kRoute, kRoute + 20, kOpened);
+  EXPECT_TRUE(JudgeMicHealth(input).repair);
+}
+
 TEST(AudioOwnerMicHealthTest, MutedOrInterruptedIsNotSilent) {
   MicHealthInput input = SilentOwnMic();
   input.muted = true;

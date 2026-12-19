@@ -217,4 +217,13 @@ struct MicHealthVerdict {
  */
 MicHealthVerdict JudgeMicHealth(const MicHealthInput& input);
 
+/**
+ * MicHealthInput::silence_after_disturbance_ms from the times (monotonic ms, 0: none): how long after the latest
+ * disturbance known when the silence began (or after the input's open) it began; or 0 when a disturbance is noted
+ * within MicLevel::kDisturbanceWindowMs after the silence began (its notice can lag the change that silenced the mic).
+ * A disturbance noted later (the step that repairs a route) never takes the attribution back.
+ */
+std::optional<int64_t> SilenceAfterDisturbance(int64_t silence_since_ms, int64_t disturbance_at_silence_ms,
+                                               int64_t latest_disturbance_ms, int64_t opened_ms);
+
 } // namespace pp::media::audio_owner

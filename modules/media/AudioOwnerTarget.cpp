@@ -272,4 +272,17 @@ MicHealthVerdict JudgeMicHealth(const MicHealthInput& input) {
   return verdict;
 }
 
+std::optional<int64_t> SilenceAfterDisturbance(const int64_t silence_since_ms, const int64_t disturbance_at_silence_ms,
+                                               const int64_t latest_disturbance_ms, const int64_t opened_ms) {
+  const int64_t since = std::max(disturbance_at_silence_ms, opened_ms);
+  if (since > 0 && silence_since_ms >= since) {
+    return silence_since_ms - since;
+  }
+  if (latest_disturbance_ms > silence_since_ms &&
+      latest_disturbance_ms - silence_since_ms <= MicLevel::kDisturbanceWindowMs) {
+    return 0;
+  }
+  return std::nullopt;
+}
+
 } // namespace pp::media::audio_owner
