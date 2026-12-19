@@ -436,10 +436,12 @@ jobs:
 
   # The run checked against its plan: each planned job passed, each unplanned one was skipped. A job planned yet skipped
   # (a skip passed down where none was meant) or run when not planned fails it. Named by the run's state (see the top of
-  # this file): `required`, the one check branch protection names, never comes from a draft plan.
+  # this file): `required`, the one check branch protection names, never comes from a draft plan. A cancelled run's
+  # `draft` is skipped (a draft's run is cancelled when it is marked ready, and nothing names `draft` after); a cancelled
+  # run's `required` still runs and fails, as a skipped required check would count as passed.
   required:
     name: ${{ github.event.pull_request.draft && !contains(github.event.pull_request.labels.*.name, 'ci-full') && 'draft' || 'required' }}
-    if: always()
+    if: ${{ always() && !(cancelled() && github.event.pull_request.draft && !contains(github.event.pull_request.labels.*.name, 'ci-full')) }}
     needs: [lint, changes, build, sanitizers, ios, android, consumer]
     runs-on: ubuntu-24.04
     steps:
