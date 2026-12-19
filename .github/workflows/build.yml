@@ -1,11 +1,15 @@
 name: build
 
 # The comms modules on every platform they ship on: Linux, macOS and Windows build and run the tests; Linux also builds
-# headless (live and the records plane, without media's devices); iOS and Android build the libraries. `changes` decides
-# what a change needs built, as pp-cpp-core's does: docs alone build nothing (lint still runs); a draft PR, or a PR that
-# changes nothing a platform builds differently, builds on Linux alone; anything else, a push to main, a tag and a
-# manual run build everything. A draft marked ready runs again, so its last run is the full one. `required` is the one
-# check branch protection names.
+# headless (live and the records plane, without media's devices); iOS and Android build the libraries. `changes` plans
+# the run:
+# - none: docs alone (lint still runs);
+# - draft: a draft PR builds the Linux Release job alone, the same job (and cache) as the full run's Linux leg;
+# - full: everything (every platform, the phones, the sanitizers, the consumer) for a PR marked ready, a draft PR
+#   labelled `ci-full` (from its next push), a push to main, a tag and a manual run.
+# The last job checks the plan ran as planned. It is named by the run's state: `draft` for a draft plan (or a draft's
+# docs-only run), `required` for every other, so `required`, the one check branch protection names, only ever comes
+# from a full run (or a ready PR's docs-only run). Marking a draft ready runs again.
 
 on:
   push:
@@ -15,8 +19,9 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
+# One run per PR (a new push cancels the PR's run in flight); elsewhere one per ref.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -57,10 +62,10 @@ jobs:
   changes:
     runs-on: ubuntu-24.04
     outputs:
+      # none, draft or full (see the top of this file).
+      plan: ${{ steps.plan.outputs.plan }}
       # The build job's matrix (JSON), empty when nothing is built.
       desktop: ${{ steps.plan.outputs.desktop }}
-      # iOS and Android build: everything is built.
-      phones: ${{ steps.plan.outputs.phones }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -77,46 +82,34 @@ jobs:
               - '!docs/**'
               - '!projects/**'
               - '!LICENSE'
-      - uses: dorny/paths-filter@v4
-        id: platform
-        if: github.event_name == 'pull_request'
-        with:
-          filters: |
-            platform:
-              - 'modules/**'
-              - 'cmake/**'
-              - 'CMakeLists.txt'
-              - 'third_party/**'
-              - '.gitattributes'
-              - '.github/workflows/build.yml'
       - name: Plan
         id: plan
         env:
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
           DRAFT: ${{ github.event.pull_request.draft }}
+          CI_FULL: ${{ contains(github.event.pull_request.labels.*.name, 'ci-full') }}
           CODE: ${{ steps.code.outputs.code }}
-          PLATFORM: ${{ steps.platform.outputs.platform }}
         run: |
-          linux='{"os":"ubuntu-24.04","name":"linux"},{"os":"ubuntu-24.04","name":"linux-headless","headless":true}'
-          others='{"os":"macos","name":"macos"},{"os":"windows-2022","name":"windows"}'
+          linux='{"os":"ubuntu-24.04","name":"linux"}'
+          others='{"os":"ubuntu-24.04","name":"linux-headless","headless":true},{"os":"macos","name":"macos"},{"os":"windows-2022","name":"windows"}'
           if [ "$EVENT" = workflow_dispatch ] || [[ "$REF" == refs/tags/* ]]; then
-            plan=all
+            plan=full
           elif [ "$CODE" != true ]; then
             plan=none
-          elif [ "$EVENT" = pull_request ] && { [ "$DRAFT" = true ] || [ "$PLATFORM" != true ]; }; then
-            plan=linux
+          elif [ "$EVENT" = pull_request ] && [ "$DRAFT" = true ] && [ "$CI_FULL" != true ]; then
+            plan=draft
           else
-            plan=all
+            plan=full
           fi
           case "$plan" in
-            none) desktop='[]'; phones=false ;;
-            linux) desktop="[$linux]"; phones=false ;;
-            all) desktop="[$linux,$others]"; phones=true ;;
+            none) desktop='[]' ;;
+            draft) desktop="[$linux]" ;;
+            full) desktop="[$linux,$others]" ;;
           esac
+          echo "plan=$plan" >> "$GITHUB_OUTPUT"
           echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
-          echo "phones=$phones" >> "$GITHUB_OUTPUT"
-          echo "Plan: $plan (desktop $desktop, phones $phones)"
+          echo "Plan: $plan (desktop $desktop)"
 
   build:
     needs: changes
@@ -265,7 +258,7 @@ jobs:
 
   ios:
     needs: changes
-    if: needs.changes.outputs.phones == 'true'
+    if: needs.changes.outputs.plan == 'full'
     timeout-minutes: 90
     # The self-hosted Mac, as the macOS build (a fork PR's on hosted macos-15).
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.CI_MAC_BUILD_LABELS || '"macos-15"') || 'macos-15' }}
@@ -309,7 +302,7 @@ jobs:
 
   android:
     needs: changes
-    if: needs.changes.outputs.phones == 'true'
+    if: needs.changes.outputs.plan == 'full'
     timeout-minutes: 90
     runs-on: ubuntu-24.04
     env:
@@ -361,7 +354,7 @@ jobs:
   # ccache (sanitized objects differ from Release ones).
   sanitizers:
     needs: changes
-    if: needs.changes.outputs.desktop != '[]'
+    if: needs.changes.outputs.plan == 'full'
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     env:
@@ -422,7 +415,7 @@ jobs:
 
   consumer:
     needs: changes
-    if: needs.changes.outputs.desktop != '[]'
+    if: needs.changes.outputs.plan == 'full'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -441,31 +434,42 @@ jobs:
           cmake -S cmake/consumers/live -B build-consumer-tests -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DPP_COMMS_BUILD_TESTS=ON
 
-  # The one check branch protection names: every job passed or was skipped as planned. A build planned yet skipped
-  # (a skip passed down where none was meant) fails it.
+  # The run checked against its plan: each planned job passed, each unplanned one was skipped. A job planned yet skipped
+  # (a skip passed down where none was meant) or run when not planned fails it. Named by the run's state (see the top of
+  # this file): `required`, the one check branch protection names, never comes from a draft plan.
   required:
+    name: ${{ github.event.pull_request.draft && !contains(github.event.pull_request.labels.*.name, 'ci-full') && 'draft' || 'required' }}
     if: always()
     needs: [lint, changes, build, sanitizers, ios, android, consumer]
     runs-on: ubuntu-24.04
     steps:
-      - name: Every job passed or was skipped as planned
+      - name: Every job ran as planned
         env:
           RESULTS: ${{ toJSON(needs) }}
-          CHANGES: ${{ needs.changes.result }}
-          DESKTOP: ${{ needs.changes.outputs.desktop }}
-          PHONES: ${{ needs.changes.outputs.phones }}
-          BUILD: ${{ needs.build.result }}
-          IOS: ${{ needs.ios.result }}
-          ANDROID: ${{ needs.android.result }}
-          CONSUMER: ${{ needs.consumer.result }}
-          SANITIZERS: ${{ needs.sanitizers.result }}
+          PLAN: ${{ needs.changes.outputs.plan }}
+          STATE: ${{ github.event.pull_request.draft && !contains(github.event.pull_request.labels.*.name, 'ci-full') && 'draft' || 'required' }}
         run: |
-          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          echo "$RESULTS" | jq -e 'to_entries | all(.value.result == "success" or .value.result == "skipped")' >/dev/null
-          [ "$CHANGES" = success ] || { echo "::error::changes did not pass"; exit 1; }
-          if [ "$DESKTOP" != '[]' ] && { [ "$BUILD" = skipped ] || [ "$CONSUMER" = skipped ] || [ "$SANITIZERS" = skipped ]; }; then
-            echo "::error::a build was planned ($DESKTOP) but the build, consumer or sanitizers job was skipped"; exit 1
+          echo "Plan: ${PLAN:-unknown}; check named $STATE"
+          case "$PLAN" in
+            none) planned='lint changes' ;;
+            draft) planned='lint changes build' ;;
+            full) planned='lint changes build sanitizers ios android consumer' ;;
+            *) echo "::error::changes gave no plan"; exit 1 ;;
+          esac
+          if [ "$PLAN" = draft ] && [ "$STATE" != draft ]; then
+            echo "::error::a draft plan must not report as required"; exit 1
           fi
-          if [ "$PHONES" = true ] && { [ "$IOS" = skipped ] || [ "$ANDROID" = skipped ]; }; then
-            echo "::error::the phones were planned but a phone job was skipped"; exit 1
+          if [ "$PLAN" = full ] && [ "$STATE" != required ]; then
+            echo "::error::a full plan reports as required"; exit 1
           fi
+          echo "$RESULTS" | jq -r --arg planned "$planned" '
+            ($planned | split(" ")) as $p
+            | to_entries[]
+            | (if (.key | IN($p[])) then "success" else "skipped" end) as $want
+            | "\(.key): \(.value.result) (planned: \($want))"'
+          echo "$RESULTS" | jq -e --arg planned "$planned" '
+            ($planned | split(" ")) as $p
+            | to_entries
+            | all(.value.result == (if (.key | IN($p[])) then "success" else "skipped" end))' >/dev/null || {
+            echo "::error::a job did not run as planned"; exit 1
+          }
