@@ -153,12 +153,18 @@ public:
   std::shared_ptr<IRelayTransport> NodeClaimTransport(const NodeClaimCode& code);
   /**
    * Paying a node relay (pp-specs contracts/relay/PAYMENT.md; ConversationsHub's, NodeRelayPayments): the offers it serves, checked under
-   * its owner's key; our offer on a relay we own (`terms`: who, limits, price per period; `pay_to`: where a price is
-   * paid), signed and sent, the relay's refusal as the outcome; a quote for `periods` and the status of our newest one,
+   * its owner's key, with the relay's own word beside them (the networks it reads, its limits, the end notice); our offer
+   * on a relay we own (`terms`: who, limits, price per period; `pay_to`: where a price is paid), signed and sent, the
+   * relay's refusal as the outcome with its limits when the offer promised more; a quote for `periods` and the status of our newest one,
    * each checked against the owner's offer, with the payment request text when something is left to pay. For a relay
    * of ours, or one we are invited to. Block: a worker; Unreachable while the mesh is down.
    */
+  Roe<RelayOffersAnswer> NodeRelayOffersAnswer(const RelayId& relay_id);
+  Roe<RelayOfferSetResult> SetNodeRelayOfferResult(const RelayId& relay_id, const RelayOffer& terms,
+                                                   const std::optional<RelayPayTo>& pay_to);
+  /** NodeRelayOffersAnswer's offers alone. Deprecated: use NodeRelayOffersAnswer (the relay's networks, limits, end). */
   Roe<std::vector<RelayOffer>> NodeRelayOffers(const RelayId& relay_id);
+  /** SetNodeRelayOfferResult's outcome alone. Deprecated: use SetNodeRelayOfferResult (a refusal's relay limits). */
   Roe<RelayOfferSetOutcome> SetNodeRelayOffer(const RelayId& relay_id, const RelayOffer& terms,
                                               const std::optional<RelayPayTo>& pay_to);
   Roe<NodeRelayPayment> NodeRelayPayQuote(const RelayId& relay_id, uint64_t periods);
