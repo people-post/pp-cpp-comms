@@ -202,6 +202,42 @@ public:
   /** True on the owner's thread. */
   bool OnOwnerThread() const;
 
+  /**
+   * A platform's work on the owner's thread (AR015: every OS session call there): what follows its OS notices (an
+   * interruption's end, a media reset, a route change to look at), its timers (iOS's retry chain, a busy release's
+   * retries) and its reconciliation's repair. Serial with the owner's steps, in the order posted. Nothing posted runs
+   * once Close returns (the platform is going), so a step may use the platform it came from.
+   */
+  class Lane {
+  public:
+    Lane();
+    ~Lane();
+    Lane(const Lane&) = delete;
+    Lane& operator=(const Lane&) = delete;
+
+    void Post(std::function<void()> fn) const;
+    void PostAfter(std::chrono::milliseconds delay, std::function<void()> fn) const;
+    /** Runs `fn` on the owner's thread and returns once it ran (at once on that thread). Not on CallKit's delegate
+     *  queue (above). */
+    void RunAndWait(std::function<void()> fn) const;
+    /** Nothing posted runs once this returns; a step running now finishes first. Idempotent. */
+    void Close();
+
+  private:
+    std::function<void()> Guarded(std::function<void()> fn) const;
+    std::shared_ptr<std::atomic<bool>> open_;
+  };
+
+  /**
+   * The exit's guard (AR015, ao6): a platform calls this before each OS call that changes the session (a category, an
+   * activation, a route, the call's mode or focus). Off the owner's thread it is counted and logged, and Debug builds
+   * assert. Tests read the count (OffThreadSessionChanges): every emulated case keeps it at zero.
+   */
+  static void NoteSessionChange(const char* what);
+  static uint64_t OffThreadSessionChanges();
+  /** Tests: the count starts over (the guard's own test). */
+  static void ResetOffThreadSessionChangesForTest();
+
   AudioOwner(const AudioOwner&) = delete;
   AudioOwner& operator=(const AudioOwner&) = delete;
 

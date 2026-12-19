@@ -45,6 +45,7 @@ bool IsLiveShape(const audio_owner::SessionShape& shape) {
 void AndroidAudioSession::RouteSpeakerLocked(const bool on) {
   const MediaHost host = port_.Host();
   const RoutedSpeaker before = routed_;
+  AudioOwner::NoteSessionChange("set_speakerphone");
   const bool took = host.set_speakerphone && host.set_speakerphone(on);
   AudioOwner::Instance().NoteDisturbance();
   if (took) {
@@ -62,6 +63,7 @@ void AndroidAudioSession::ApplySpeakerphoneLocked(const bool on) {
 
 bool AndroidAudioSession::ApplyVoipModeLocked(const bool active) {
   const MediaHost host = port_.Host();
+  AudioOwner::NoteSessionChange("set_call_audio_mode");
   const bool took = host.set_call_audio_mode && host.set_call_audio_mode(active);
   SessionLog().info << "AudioSession call audio mode " << (active ? "on" : "off") << " host_took=" << (took ? 1 : 0);
   AudioOwner::Instance().NoteDisturbance(); // a silence starting now is attributable to it (mic health)
@@ -106,6 +108,7 @@ void AndroidAudioSession::RetakeFocusIfLost(const char* why) {
       return;
     }
     const MediaHost host = port_.Host();
+    AudioOwner::NoteSessionChange("retake_call_audio_focus");
     const bool granted = host.retake_call_audio_focus ? host.retake_call_audio_focus().value_or(false) : false;
     SessionLog().info << "AudioSession call audio focus asked again (" << why
                       << "): " << (granted ? "granted" : "not yet");
@@ -245,8 +248,16 @@ void AndroidAudioSession::ApplyCaptureAudioHints() {
   port_.SetCaptureHints(communications);
 }
 
+void AndroidAudioSession::NotifyHostResumed() {
+  lane_.Post([this] { RetakeFocusIfLost("app in front"); });
+}
+
 void AndroidAudioSession::NotifyHostCallAudioFocus(const int focus_change) {
   AudioOwner::Instance().NoteDisturbance(); // a silence starting now is attributable to it (mic health)
+  lane_.Post([this, focus_change] { TakeFocusChange(focus_change); });
+}
+
+void AndroidAudioSession::TakeFocusChange(const int focus_change) {
   bool ended = false;
   {
     std::lock_guard lock(focus_mu_);
@@ -298,11 +309,22 @@ const char* ModeWord(const HostAudioState::Mode mode) {
 
 } // namespace
 
-/**
- * One step of the reconciliation (AR006), on the capture thread: what the host reads back of the phone's audio against
- * what the call wants. Never takes the audio from a phone call that is on; never re-applies what already matches (A7).
- */
 std::function<void()> AndroidAudioSession::Reconcile(const int64_t now_ms) {
+  std::function<void()> route_repair;
+  lane_.RunAndWait([this, now_ms, &route_repair] { route_repair = ReconcileOnOwner(now_ms); });
+  if (!route_repair) {
+    return {};
+  }
+  // Run by the caller inside its route-change window (the mic closed); the route itself is set on the owner's thread.
+  return [this, repair = std::move(route_repair)] { lane_.RunAndWait(repair); };
+}
+
+/**
+ * One step of the reconciliation (AR006), on the owner's thread (the capture thread's tick waits for it): what the host
+ * reads back of the phone's audio against what the call wants. Never takes the audio from a phone call that is on;
+ * never re-applies what already matches (A7).
+ */
+std::function<void()> AndroidAudioSession::ReconcileOnOwner(const int64_t now_ms) {
   const MediaHost host = port_.Host();
   const std::optional<HostAudioState> os = host.read_audio_state ? host.read_audio_state() : std::nullopt;
   if (!os) {
@@ -340,6 +362,7 @@ std::function<void()> AndroidAudioSession::Reconcile(const int64_t now_ms) {
       // a loss for good too once nothing plays).
       if (!os->other_audio_playing &&
           focus_lost_.Seen(now_ms, std::string("lost mode=") + ModeWord(os->mode), "ask the focus again")) {
+        AudioOwner::NoteSessionChange("retake_call_audio_focus");
         const bool granted = host.retake_call_audio_focus ? host.retake_call_audio_focus().value_or(false) : false;
         SessionLog().info << "AudioSession call audio focus asked again (the take is over): "
                           << (granted ? "granted" : "not yet");

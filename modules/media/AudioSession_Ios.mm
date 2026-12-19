@@ -23,8 +23,9 @@
 #define AVAudioSessionCategoryOptionAllowBluetoothHFP AVAudioSessionCategoryOptionAllowBluetooth
 #endif
 
-// The iOS backend: IosAudioSession's logic on AVFoundation, UIKit's notifications and dispatch queues. Everything that
-// decides lives in IosAudioSession.cpp; this file only makes the calls it asks for and tells it what happened.
+// The iOS backend: IosAudioSession's logic on AVFoundation and UIKit's notifications (its own work runs on the audio
+// owner's thread). Everything that decides lives in IosAudioSession.cpp; this file only makes the calls it asks for and
+// tells it what happened.
 
 namespace pp::media {
 namespace {
@@ -381,46 +382,6 @@ public:
   void ConsoleLog(const std::string& text) override { NSLog(@"%s", text.c_str()); }
 
   int64_t UptimeMs() override { return static_cast<int64_t>([NSProcessInfo processInfo].systemUptime * 1000); }
-
-  /**
-   * Every resume attempt runs on this one serial queue, so attempts never overlap and the retry chain needs no lock.
-   * Nothing ever waits on it (dispatch_async / dispatch_after only).
-   */
-  void PostResume(std::function<void()> fn) override {
-    auto task = std::make_shared<std::function<void()>>(std::move(fn));
-    dispatch_async(ResumeQueue(), ^{
-      (*task)();
-    });
-  }
-
-  void PostResumeAfter(const std::chrono::milliseconds delay, std::function<void()> fn) override {
-    auto task = std::make_shared<std::function<void()>>(std::move(fn));
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(delay.count()) * NSEC_PER_MSEC), ResumeQueue(),
-                   ^{
-                     (*task)();
-                   });
-  }
-
-  void PostAfter(const std::chrono::milliseconds delay, std::function<void()> fn) override {
-    auto task = std::make_shared<std::function<void()>>(std::move(fn));
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(delay.count()) * NSEC_PER_MSEC),
-                   dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-                     (*task)();
-                   });
-  }
-
-  void PostBackground(std::function<void()> fn) override {
-    auto task = std::make_shared<std::function<void()>>(std::move(fn));
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-      (*task)();
-    });
-  }
-
-private:
-  static dispatch_queue_t ResumeQueue() {
-    static dispatch_queue_t queue = dispatch_queue_create("pp.audio.resume", DISPATCH_QUEUE_SERIAL);
-    return queue;
-  }
 };
 
 IosAudioSession& Session() {

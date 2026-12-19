@@ -195,7 +195,7 @@ public:
   EmulatedIosPhone& operator=(const EmulatedIosPhone&) = delete;
 
   IosAudioSession& Session() { return *session_; }
-  /** The session's retry chain runs, read on its resume queue (true when that queue does not answer within 2 s). */
+  /** The session's retry chain runs, read on the owner's thread (the chain's), after what is queued there. */
   bool RetryChainRunning();
   Snapshot Read() const;
   /** The console lines the session wrote (IosAudioSessionPort::ConsoleLog). */
@@ -259,10 +259,6 @@ public:
   std::string RouteDetailsForLog() override;
   void ConsoleLog(const std::string& text) override;
   int64_t UptimeMs() override;
-  void PostResume(std::function<void()> fn) override;
-  void PostResumeAfter(std::chrono::milliseconds delay, std::function<void()> fn) override;
-  void PostAfter(std::chrono::milliseconds delay, std::function<void()> fn) override;
-  void PostBackground(std::function<void()> fn) override;
   void Quiesce() override;
 
 private:
@@ -290,11 +286,9 @@ private:
   std::atomic<MicPermission> record_permission_{MicPermission::Granted};
   mutable std::mutex mu_;
   std::unique_ptr<Model> model_;
+  /** The phone's notifications (the main thread's); the session's own work runs on the audio owner's thread. */
   std::unique_ptr<TimedLane> main_;
-  std::unique_ptr<TimedLane> resume_;
-  std::unique_ptr<TimedLane> concurrent_;
-  std::unique_ptr<TimedLane> background_;
-  /** Last: destroyed first (its destructor quiesces the lanes above). */
+  /** Last: destroyed first (its destructor quiesces the lane above). */
   std::unique_ptr<IosAudioSession> session_;
 };
 

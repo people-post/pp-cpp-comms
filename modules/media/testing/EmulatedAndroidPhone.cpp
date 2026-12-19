@@ -37,6 +37,7 @@ EmulatedAndroidPhone::EmulatedAndroidPhone(FaultScript& script, const AndroidRul
 }
 
 EmulatedAndroidPhone::~EmulatedAndroidPhone() {
+  session_->Close(); // its work on the owner's thread (the lane) runs no more
   SetAudioSessionPlatformForTest(nullptr);
   looper_->Stop(); // nothing more reaches the session
   session_.reset();
@@ -127,6 +128,7 @@ bool EmulatedAndroidPhone::RequestFocusLocked() {
 }
 
 bool EmulatedAndroidPhone::SetCallAudioMode(const bool active) {
+  AudioOwner::NoteSessionChange("emulated Android set_call_audio_mode"); // the port itself checks the thread too (ao6)
   std::lock_guard lock(mu_);
   Model& m = *model_;
   ++m.s.mode_sets;
@@ -152,6 +154,7 @@ bool EmulatedAndroidPhone::SetCallAudioMode(const bool active) {
 }
 
 bool EmulatedAndroidPhone::SetSpeakerphone(const bool on) {
+  AudioOwner::NoteSessionChange("emulated Android set_speakerphone"); // the port itself checks the thread too (ao6)
   std::lock_guard lock(mu_);
   Snapshot& s = model_->s;
   ++s.route_pushes;
@@ -169,6 +172,8 @@ bool EmulatedAndroidPhone::SetSpeakerphone(const bool on) {
 }
 
 std::optional<bool> EmulatedAndroidPhone::RetakeFocus() {
+  AudioOwner::NoteSessionChange(
+      "emulated Android retake_call_audio_focus"); // the port itself checks the thread too (ao6)
   std::lock_guard lock(mu_);
   if (!model_->focus_wanted) {
     return false;

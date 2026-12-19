@@ -7,6 +7,7 @@
 #include "media/MediaThreadName.h"
 
 #include <algorithm>
+#include <cassert>
 #include <condition_variable>
 #include <deque>
 #include <map>
@@ -155,6 +156,65 @@ bool AudioOwner::OnOwnerThread() const {
 
 bool AudioOwner::Idle() const {
   return queue_->Idle(kIdleHorizon) && worker_->Idle(kIdleHorizon);
+}
+
+// The platforms' lane (ao6).
+
+AudioOwner::Lane::Lane() : open_(std::make_shared<std::atomic<bool>>(true)) {}
+
+AudioOwner::Lane::~Lane() {
+  Close();
+}
+
+std::function<void()> AudioOwner::Lane::Guarded(std::function<void()> fn) const {
+  return [open = open_, fn = std::move(fn)] {
+    if (open->load(std::memory_order_acquire)) {
+      fn();
+    }
+  };
+}
+
+void AudioOwner::Lane::Post(std::function<void()> fn) const {
+  (void)Instance().Enqueue(Guarded(std::move(fn)));
+}
+
+void AudioOwner::Lane::PostAfter(const std::chrono::milliseconds delay, std::function<void()> fn) const {
+  Instance().EnqueueAfter(delay, Guarded(std::move(fn)));
+}
+
+void AudioOwner::Lane::RunAndWait(std::function<void()> fn) const {
+  Instance().RunAndWait(Guarded(std::move(fn)));
+}
+
+void AudioOwner::Lane::Close() {
+  if (!open_->load(std::memory_order_acquire)) {
+    return;
+  }
+  // On the owner's thread, after the step running now (or within it, when that step closes the lane).
+  Instance().RunAndWait([open = open_] { open->store(false, std::memory_order_release); });
+}
+
+namespace {
+
+std::atomic<uint64_t> g_off_thread_changes{0};
+
+} // namespace
+
+void AudioOwner::NoteSessionChange(const char* what) {
+  if (Instance().OnOwnerThread()) {
+    return;
+  }
+  const uint64_t n = g_off_thread_changes.fetch_add(1, std::memory_order_relaxed) + 1;
+  OwnerLog().warning << "audio session changed off the owner's thread: " << what << " (" << n << ")";
+  assert(false && "an audio session change off the audio owner's thread (AR015, ao6)");
+}
+
+uint64_t AudioOwner::OffThreadSessionChanges() {
+  return g_off_thread_changes.load(std::memory_order_relaxed);
+}
+
+void AudioOwner::ResetOffThreadSessionChangesForTest() {
+  g_off_thread_changes.store(0, std::memory_order_relaxed);
 }
 
 namespace {

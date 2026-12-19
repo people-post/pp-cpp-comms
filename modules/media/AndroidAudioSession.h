@@ -6,6 +6,7 @@
 // phone.
 
 #include "media/AudioFocusInterruption.h"
+#include "media/AudioOwner.h"
 #include "media/AudioSessionPlatform.h"
 #include "media/ReconcileMismatch.h"
 #include "media/MediaHost.h"
@@ -43,6 +44,9 @@ public:
   };
 
   explicit AndroidAudioSession(AndroidAudioSessionPort& port) : port_(port) {}
+  ~AndroidAudioSession() override { lane_.Close(); }
+  AndroidAudioSession(const AndroidAudioSession&) = delete;
+  AndroidAudioSession& operator=(const AndroidAudioSession&) = delete;
 
   // The audio owner's steps (AudioSessionPlatform; AR015). The live session (a call, its ringback) is the call's mode
   // and focus (the category step), marked active (the activation) and routed (the output). The ring and voice clips
@@ -67,10 +71,17 @@ public:
   int CaptureReopenSettleDelayMs() override { return 150; }
   void ApplyCaptureAudioHints() override;
   void ClearCaptureAudioHints() override { port_.SetCaptureHints(false); }
+  /** The host's focus notice (its main thread): what it means for the call runs on the owner's thread. */
   void NotifyHostCallAudioFocus(int focus_change) override;
-  void NotifyHostResumed() override { RetakeFocusIfLost("app in front"); }
+  /** The app came to the front: the focus is asked for again, on the owner's thread. */
+  void NotifyHostResumed() override;
+  /** The reconciliation's read-back and its repairs, on the owner's thread (the caller waits for it); the route repair it
+   *  returns runs there too, from inside the caller's route-change window (the mic closed). */
   std::function<void()> Reconcile(int64_t now_ms) override;
   void EndReconcile(int64_t now_ms) override;
+
+  /** Nothing of this session's runs on the owner's thread once this returns (the destructor's first step). */
+  void Close() { lane_.Close(); }
 
   State StateForTest() const;
 
@@ -85,8 +96,13 @@ private:
   bool TakeFocusStepLocked(AudioFocusInterruption::Step step);
   void RetakeFocusIfLost(const char* why);
   bool QueryHasEarpieceRoute();
+  std::function<void()> ReconcileOnOwner(int64_t now_ms);
+  /** The host's focus notice, on the owner's thread. */
+  void TakeFocusChange(int focus_change);
 
   AndroidAudioSessionPort& port_;
+  /** The notices' follow-ups and the reconciliation, on the owner's thread (AR015, ao6). Closed first. */
+  AudioOwner::Lane lane_;
 
   /** The live session's output as the owner's output step set it: the speaker or the earpiece. Focus back and the
    *  reconciliation put it back. */
@@ -95,10 +111,10 @@ private:
   std::atomic<int> last_output_{0};
   std::atomic<bool> session_active_{false};
   /**
-   * The speaker route: every MediaHost::set_speakerphone call and `routed_` under one lock, from the audio owner's
-   * thread (its steps), the capture thread (the reconciliation's repair) and the main thread (focus back, under
-   * focus_mu_). Lock order: focus_mu_, then route_mu_; nothing but the host's call runs under it (the host posts focus
-   * changes to its main looper, never calls back into it synchronously).
+   * The speaker route: every MediaHost::set_speakerphone call and `routed_` under one lock. Every change is on the audio
+   * owner's thread since ao6 (its steps, the reconciliation's repair, focus back); the lock keeps the reads of other
+   * threads (RouteStateForLog, StateForTest) whole. Lock order: focus_mu_, then route_mu_; nothing but the host's call
+   * runs under it (the host posts focus changes to its main looper, never calls back into it synchronously).
    */
   mutable std::mutex route_mu_;
   /** What the route was last set to here, under route_mu_; set only when the host's call went through. The output step

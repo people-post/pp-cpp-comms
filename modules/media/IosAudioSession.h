@@ -4,6 +4,7 @@
 // over IosAudioSessionPort, the AVFoundation / UIKit / dispatch calls it makes and the notifications it gets. The iOS
 // backend (AudioSession_Ios.mm) runs it on AVFoundation; tests run the same logic on an emulated phone.
 
+#include "media/AudioOwner.h"
 #include "media/AudioSessionPlatform.h"
 #include "common/ShareableLine.h"
 #include "media/ReconcileMismatch.h"
@@ -116,14 +117,7 @@ public:
   /** Seconds since boot, in ms (NSProcessInfo systemUptime). */
   virtual int64_t UptimeMs() = 0;
 
-  /** The one serial resume queue: `fn` runs after everything posted before it, never two at once. */
-  virtual void PostResume(std::function<void()> fn) = 0;
-  virtual void PostResumeAfter(std::chrono::milliseconds delay, std::function<void()> fn) = 0;
-  /** A concurrent queue, after `delay` (a deactivation's busy retry). */
-  virtual void PostAfter(std::chrono::milliseconds delay, std::function<void()> fn) = 0;
-  /** A background queue (a log line that reads the session). */
-  virtual void PostBackground(std::function<void()> fn) = 0;
-  /** Nothing posted runs any more once this returns (the session is going; tests only). */
+  /** No notice reaches the session any more once this returns (the session is going; tests only). */
   virtual void Quiesce() {}
 };
 
@@ -165,7 +159,7 @@ public:
   bool MicNotOpenHintApplies() override { return true; }
   bool HasOwnMic() override { return true; }
   MicPermission RecordPermission() override { return port_.RecordPermission(); }
-  /** Posts the check of the session's settings to the resume queue (ReconcileSettings). */
+  /** Posts the check of the session's settings to the owner's thread (ReconcileSettings). */
   std::function<void()> Reconcile(int64_t now_ms) override;
   void EndReconcile(int64_t now_ms) override;
   void NoteToneStreamClosed(const char* holder, int64_t since_stop_ms) override;
@@ -194,9 +188,13 @@ public:
   /** The app's state and protected data read once at install: kept only where no notification was seen first. */
   void OnInitialAppState(AppState state, bool protected_data_available);
 
+  /** Nothing of this session's runs on the owner's thread once this returns (the session is going; the destructor's
+   *  first step, which a test may take earlier). */
+  void Close() { lane_.Close(); }
+
   State StateForTest() const;
-  /** The retry chain runs. On the resume queue only (the chain's own thread), like every other read of it. */
-  bool RetryChainRunningOnResumeQueue() const { return chain_.Running(); }
+  /** The retry chain runs. On the owner's thread only (the lane), like every other read of it. */
+  bool RetryChainRunningOnOwnerThread() const { return chain_.Running(); }
 
   /** A port type as a word (metrics and the developer log). */
   static logging::ShareWord PortWord(IosPortType port);
@@ -229,8 +227,13 @@ private:
   void BeginRetryChain(std::chrono::steady_clock::time_point began_at, bool priority);
   void RunResume(ResumeBy by, bool reapply);
   void ReconcileSettings(int64_t now_ms);
+  /** The port, for a call that changes the session: on the owner's thread (AudioOwner::NoteSessionChange). */
+  IosAudioSessionPort& Changing(const char* what);
 
   IosAudioSessionPort& port_;
+  /** What follows the notices, the retry chain, a busy release's retries and the reconciliation, on the owner's thread
+   *  (AR015, ao6): serial with its steps, so no attempt overlaps one, and the chain needs no lock. Closed first. */
+  AudioOwner::Lane lane_;
   const Options options_;
   std::once_flag observers_once_;
 
@@ -266,18 +269,18 @@ private:
    *  (R7). Under session_mu_. */
   bool system_revoked_ = false;
   std::condition_variable system_cv_;
-  /** UIApplication's state, from its notifications; read on the resume queue. Unknown until seen. */
+  /** UIApplication's state, from its notifications; read on the owner's thread. Unknown until seen. */
   std::atomic<AppState> app_state_{AppState::Unknown};
   /** Protected data (a passcode-locked phone has none): 1 available, 0 not (locked), -1 not seen yet. */
   std::atomic<int> protected_data_{-1};
   /** The retry chain, and its pending tick's number (a newer schedule drops an older tick). Only ever touched on the
-   *  resume queue (no lock). */
+   *  owner's thread (no lock). */
   ResumeRetryChain chain_;
   uint64_t tick_gen_ = 0;
   /**
    * The call's session rewritten by someone else (G3): what the call needs of it, not every setting it made (AR014).
    * Left alone after three repairs that changed nothing (the OS keeps that state itself). Only ever touched on the
-   * resume queue.
+   * owner's thread.
    */
   ReconcileMismatch rewritten_{"session", "category play_and_record, output as chosen", 3};
 };

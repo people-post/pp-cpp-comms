@@ -124,10 +124,13 @@ are red until ao4.
   retry timer folded into iOS's retry chain, which stays: DESIGN § What moves; v0.40.0)
 - [x] The product's side handed over: the system call notice, the output choice, `mic_silent_ms`, the end tone claim
   and CallKit's delegate queue (DESIGN § Findings, handed to their owners)
+- [x] ao6 — Every OS session call on the owner's thread: iOS's resume queue (the notices' follow-ups, the retry chain,
+  a busy release's retries, the reconciliation) and Android's focus notices, app-in-front retake and reconciliation run
+  on the owner's lane (`AudioOwner::Lane`); a guard counts any session change off that thread and every media test
+  fails on it (DESIGN § Threads)
 
-**Exit:** the incident's case and D9 green under every variant; no OS session call outside the owner's thread. After
-ao5 the first holds; the second does not yet: iOS's resume queue and Android's focus notices and reconcile tick still
-take the session for the call the owner serves (DESIGN § What moves).
+**Exit:** the incident's case and D9 green under every variant; no OS session call outside the owner's thread. Met
+(ao6): both hold, the second checked by the guard in every test.
 
 The build (ao1–ao5) is one branch and one draft PR, a commit per step.
 

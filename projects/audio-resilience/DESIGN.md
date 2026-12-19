@@ -532,8 +532,12 @@ its own view of this list (AR010).
 ### Threads
 
 - **The owner's thread** (one serial queue per process): the claims, the facts, the target, the steps, every OS session
-  call. Nothing waits on it synchronously: claims post, reads take the published state, a claimant that needs its
-  devices waits on the owner's answer with a deadline.
+  call (since ao6 with no exception: the platforms' own follow-ups and timers run on it through `AudioOwner::Lane`).
+  Nothing waits on it synchronously: claims post, reads take the published state, a claimant that needs its devices
+  waits on the owner's answer with a deadline. The guard: a platform calls `AudioOwner::NoteSessionChange` before each
+  OS call that changes the session; off the owner's thread it is counted, logged and asserted in Debug, and every
+  media test fails when the count is not zero. CallKit's notices (`NotifySystemActivation`, `SetSystemManaged`) and
+  `CancelPendingDeactivate` still come from any thread: they set a fact under the session's lock and never wait.
 - **The device worker**: opens and closes devices one at a time in the order the owner gives, under L016's budgets; a
   hung call is let go after its budget (G8, `AudioLeaseHandle::LetGo`) and reported, and the owner goes on.
 - `AudioIo`'s io and playout threads keep the call's device side (AR011): reading, writing, pacing. The OS's notices
@@ -585,11 +589,14 @@ refusal and tries at 100 ms doubling to 800 ms for 5 s, then at its 1.5 s interv
 activation go (above) and keeps no timer. The chain stays iOS's: it is how the end of an OS take is observed when no
 "ended" comes (Siri, R11), with iOS's own gates — no try while the app is inactive, CallKit's activation given a tick
 before the session is taken without it (AR007), the session's generation against a newer activation — facts the
-owner does not have. **Still outside the owner's thread after ao5:** iOS's resume queue (the chain's tries, the
-interruption's end, the media reset, the reconcile's session repair; a busy release's retries on a timer) and
-Android's focus notices (the focus back puts the call's mode and route back) and its reconcile tick (the mode and
-route mended). Each takes the session for the call the owner already serves; moving them onto the owner's thread is
-what the ao exit still asks (PHASES).
+owner does not have. Since ao6 the chain, and everything else the platforms did on their own queues, runs on the
+owner's thread through a lane (`AudioOwner::Lane`): iOS's resume queue (the chain's tries, the interruption's
+"began" step and its end, the app back in front, the media reset, the reconcile's check and repair, a busy release's
+retries) and Android's focus notices (the focus back puts the call's mode and route back), its app-in-front retake and
+its reconcile tick (the mode and route mended; the capture thread's tick waits for the lane, and its route repair runs
+there from inside the route-change window). The behaviour is the one of before; only the thread moved, so these are
+serial with the owner's steps: a resume waits behind a step running (CallKit's activation wait at a call's start, the
+ring's let-go) where it ran beside it before.
 
 ### Tests
 
