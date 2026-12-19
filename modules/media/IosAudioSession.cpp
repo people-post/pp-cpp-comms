@@ -937,9 +937,12 @@ bool IosAudioSession::LetGoOwnMixableActivation() {
   return false;
 }
 
-std::function<void()> IosAudioSession::Reconcile(const int64_t now_ms) {
-  lane_.Post([this, now_ms] { ReconcileSettings(now_ms); });
-  return {};
+void IosAudioSession::Reconcile(const int64_t now_ms, std::function<void()> /*route_repair_due*/) {
+  // A repair here is a category step on the owner's thread: no route change around the devices.
+  lane_.Post([this, now_ms] {
+    ReconcileSettings(now_ms);
+    AudioOwner::Instance().NoteChanged();
+  });
 }
 
 void IosAudioSession::EndReconcile(const int64_t now_ms) {

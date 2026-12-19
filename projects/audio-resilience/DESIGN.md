@@ -593,8 +593,10 @@ owner does not have. Since ao6 the chain, and everything else the platforms did 
 owner's thread through a lane (`AudioOwner::Lane`): iOS's resume queue (the chain's tries, the interruption's
 "began" step and its end, the app back in front, the media reset, the reconcile's check and repair, a busy release's
 retries) and Android's focus notices (the focus back puts the call's mode and route back), its app-in-front retake and
-its reconcile tick (the mode and route mended; the capture thread's tick waits for the lane, and its route repair runs
-there from inside the route-change window). The behaviour is the one of before; only the thread moved, so these are
+its reconcile tick (the mode and route mended). The capture thread never waits for the owner but inside a route
+change it runs: its tick posts the step and returns (a step still queued takes the next tick's ask), and a route repair
+the step finds comes back as a flag; the capture thread then runs the repair as a route change, around the devices like
+a speaker tap, setting the route on the owner's thread with one short wait. The behaviour is the one of before; only the thread moved, so these are
 serial with the owner's steps: a resume waits behind a step running (CallKit's activation wait at a call's start, the
 ring's let-go) where it ran beside it before.
 

@@ -2,6 +2,7 @@
 
 #include "common/Utilities.h"
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <numbers>
@@ -44,7 +45,22 @@ bool ToneClient::OnCaptured(const CapturedAudio& audio) {
     meter_.Feed(audio.pcm, static_cast<size_t>(audio_io::kPacketSamples), now);
   }
   fed_ms_ = now;
+  if (gap_from_ms_ != 0) {
+    max_gap_ms_ = std::max(max_gap_ms_, now - gap_from_ms_);
+  }
+  gap_from_ms_ = now;
   return send_.load();
+}
+
+int64_t ToneClient::MaxGapMs() const {
+  std::lock_guard lock(mu_);
+  return max_gap_ms_;
+}
+
+void ToneClient::ResetGap() {
+  std::lock_guard lock(mu_);
+  gap_from_ms_ = 0;
+  max_gap_ms_ = 0;
 }
 
 int ToneClient::MixPlayout(const int slots, const bool has_output, const bool voice_out, int16_t* frames) {

@@ -77,7 +77,8 @@ public:
   void NotifyHostResumed() override;
   /** The reconciliation's read-back and its repairs, on the owner's thread (the caller waits for it); the route repair it
    *  returns runs there too, from inside the caller's route-change window (the mic closed). */
-  std::function<void()> Reconcile(int64_t now_ms) override;
+  void Reconcile(int64_t now_ms, std::function<void()> route_repair_due) override;
+  void RepairRoute() override;
   void EndReconcile(int64_t now_ms) override;
 
   /** Nothing of this session's runs on the owner's thread once this returns (the destructor's first step). */
@@ -96,13 +97,15 @@ private:
   bool TakeFocusStepLocked(AudioFocusInterruption::Step step);
   void RetakeFocusIfLost(const char* why);
   bool QueryHasEarpieceRoute();
-  std::function<void()> ReconcileOnOwner(int64_t now_ms);
+  /** True when the route needs RepairRoute. */
+  bool ReconcileOnOwner(int64_t now_ms);
   /** The host's focus notice, on the owner's thread. */
   void TakeFocusChange(int focus_change);
 
   AndroidAudioSessionPort& port_;
   /** The notices' follow-ups and the reconciliation, on the owner's thread (AR015, ao6). Closed first. */
   AudioOwner::Lane lane_;
+  std::atomic<bool> reconcile_queued_{false}; // a reconcile step posted and not run yet: the next tick's ask joins it
 
   /** The live session's output as the owner's output step set it: the speaker or the earpiece. Focus back and the
    *  reconciliation put it back. */

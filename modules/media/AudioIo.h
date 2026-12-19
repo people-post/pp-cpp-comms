@@ -248,6 +248,8 @@ private:
   /** The audio owner's device worker asks for the voice pair again (the fallback's mismatch): set from its thread,
    *  taken by the io thread as a reopen that retries the pair. Shared: an ask may outlive this session. */
   std::shared_ptr<std::atomic<bool>> pair_asked_ = std::make_shared<std::atomic<bool>>(false);
+  // Set on the owner's thread when the reconciliation finds the route to mend; this call's own (new at Start).
+  std::shared_ptr<std::atomic<bool>> route_repair_due_ = std::make_shared<std::atomic<bool>>(false);
   /** The mic's level below the silence floor this long (io thread writes; the health read reads). */
   std::atomic<int64_t> mic_silent_ms_{0};
   /** Capture is gone even after a reopen and an audio rebuild. */

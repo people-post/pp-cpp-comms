@@ -143,6 +143,7 @@ void AudioIo::Start(const Spec spec, std::string holder) {
   reopen_requested_.store(false, std::memory_order_relaxed);
   reopen_retry_voice_.store(false, std::memory_order_relaxed);
   pair_asked_ = std::make_shared<std::atomic<bool>>(false); // an ask for the session before is not this one's
+  route_repair_due_ = std::make_shared<std::atomic<bool>>(false);
   mic_silent_ms_.store(0, std::memory_order_relaxed);
   voice_duplex_opened_ = false;
   vpio_disabled_for_session_.store(false, std::memory_order_relaxed);
@@ -677,18 +678,21 @@ void AudioIo::RunIo() {
       IoLog().info << "vpio capture starved 3x — using SDL for this call";
     }
   };
-  // The session's reconciliation (AR006): once a second while the call's mic is wanted.
+  // The session's reconciliation (AR006): asked once a second while the call's mic is wanted. It runs on the owner's
+  // thread and this thread never waits for it; a route repair it finds comes back as route_repair_due_.
   int64_t last_reconcile_ms = 0;
   while (capture_running_.load()) {
     if (spec_.capture && !SkipOpen()) {
       if (const int64_t now = util::MonotonicNowMs(); now - last_reconcile_ms >= kReconcileEveryMs) {
         last_reconcile_ms = now;
-        std::function<void()> route_repair = AudioSession::Reconcile(now);
-        // Around the devices like a speaker tap (the mic closed first); not over a route change already waiting.
-        if (route_repair && RouteChangeState() == IMediaView::AudioRouteChange::None) {
-          IoLog().info << "audio route repair queued (the OS has another route than the call's choice)";
-          (void)RequestRouteChange(route_repair);
-        }
+        AudioSession::Reconcile(now, [due = route_repair_due_] { due->store(true, std::memory_order_release); });
+      }
+      // Around the devices like a speaker tap (the mic closed first); not over a route change already waiting.
+      if (route_repair_due_->exchange(false, std::memory_order_acq_rel) &&
+          RouteChangeState() == IMediaView::AudioRouteChange::None) {
+        IoLog().info << "audio route repair queued (the OS has another route than the call's choice)";
+        std::function<void()> repair = [] { AudioSession::RepairRoute(); };
+        (void)RequestRouteChange(repair);
       }
     }
     // While the OS has the session (a phone call, or a route change that interrupted it) every open fails and drops

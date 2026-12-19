@@ -394,6 +394,27 @@ TEST(AndroidPhoneTest, WithoutTheReadBackTheUserComingBackStillMends) {
   EXPECT_TRUE(Recovers(rig)) << "I1: " << Why(rig, script);
 }
 
+// The capture thread never waits for the audio owner outside a route change it runs (ao6): owner steps that take 1.5 s,
+// over at least one reconcile tick, leave no gap in the mic's packets.
+TEST(AndroidPhoneTest, ABusyOwnerLeavesNoGapInTheCapture) {
+  FaultScript script;
+  EmulatedAndroidPhone phone(script);
+  AudioIoRig rig(script);
+  rig.Start();
+  ASSERT_TRUE(WaitUntil([&] { return rig.BothWork(); })) << Why(rig, script);
+  EXPECT_TRUE(phone.Settle());
+  rig.Client().ResetGap();
+  {
+    const AudioOwner::Lane busy;
+    for (int i = 0; i < 3; ++i) {
+      busy.Post([] { std::this_thread::sleep_for(500ms); });
+    }
+    std::this_thread::sleep_for(1700ms);
+  }
+  EXPECT_LT(rig.Client().MaxGapMs(), 250) << "the capture waited for the owner";
+  EXPECT_TRUE(rig.BothWork()) << Why(rig, script);
+}
+
 // I2: a focus the phone does not give back, with nothing else playing, is told in the session's report once its
 // repairs are spent (the call stays on hold, still asking); the report goes with the call's audio.
 TEST(AndroidPhoneTest, AFocusNotGivenBackIsTold) {

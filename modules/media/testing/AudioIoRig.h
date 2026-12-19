@@ -48,12 +48,17 @@ public:
   uint64_t Mixes() const { return mixes_.load(); }
   /** Whether a silence packet counts as sent (then AudioIo paces it). */
   void SetSends(bool sends) { send_.store(sends); }
+  /** The longest time between two captured packets since ResetGap (0: fewer than two since). */
+  int64_t MaxGapMs() const;
+  void ResetGap();
 
 private:
   mutable std::mutex mu_;
   HearingMeter meter_;
   std::vector<int16_t> silence_;
   int64_t fed_ms_ = 0;
+  int64_t gap_from_ms_ = 0; // the last packet since ResetGap (0: none yet)
+  int64_t max_gap_ms_ = 0;
   std::array<uint64_t, 3> packets_{};
   uint64_t os_packets_ = 0;
   bool last_voice_ = false;

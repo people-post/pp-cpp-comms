@@ -160,7 +160,7 @@ public:
   bool HasOwnMic() override { return true; }
   MicPermission RecordPermission() override { return port_.RecordPermission(); }
   /** Posts the check of the session's settings to the owner's thread (ReconcileSettings). */
-  std::function<void()> Reconcile(int64_t now_ms) override;
+  void Reconcile(int64_t now_ms, std::function<void()> route_repair_due) override;
   void EndReconcile(int64_t now_ms) override;
   void NoteToneStreamClosed(const char* holder, int64_t since_stop_ms) override;
   int OpusEncoderComplexity() override { return 5; }

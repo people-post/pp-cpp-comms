@@ -173,16 +173,13 @@ MicPermission RecordPermission() {
   return Platform().RecordPermission();
 }
 
-std::function<void()> Reconcile(const int64_t now_ms) {
-  std::function<void()> repair = Platform().Reconcile(now_ms);
-  Owner().NoteChanged(); // what it read back (Android: the output)
-  if (!repair) {
-    return repair;
-  }
-  return [repair = std::move(repair)] {
-    repair();
-    Owner().NoteChanged();
-  };
+void Reconcile(const int64_t now_ms, std::function<void()> route_repair_due) {
+  Platform().Reconcile(now_ms, std::move(route_repair_due)); // the step publishes what it read back
+}
+
+void RepairRoute() {
+  Platform().RepairRoute();
+  Owner().NoteChanged();
 }
 
 void EndReconcile(const int64_t now_ms) {
