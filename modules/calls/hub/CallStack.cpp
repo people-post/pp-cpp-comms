@@ -418,7 +418,12 @@ void CallStack::BindMediaProducts() {
     };
   }
   direct.advertised_relays = [this](const std::string& call_id) {
-    return peer_parked_.call_id == call_id ? peer_parked_.relays : std::vector<std::string>{};
+    for (const PeerParkedRelays& parked : peer_parked_) {
+      if (parked.call_id == call_id) {
+        return parked.relays;
+      }
+    }
+    return std::vector<std::string>{};
   };
   call_device_->AttachDirectPath(std::move(direct));
   call_device_->SetMediaRelayDeps(media_plane_->BuildMediaRelayDeps());
@@ -549,7 +554,11 @@ CallMeshGlue CallStack::MakeMeshGlue() {
   // answerer's advertised (kept for the call our reach is for: one 1:1 call reaches at a time).
   glue.parked_relays = [this]() { return LocalMeshView()->parked_relays; };
   glue.on_peer_parked_relays = [this](const std::string& call_id, const std::vector<std::string>& relays) {
-    peer_parked_ = PeerParkedRelays{call_id, relays};
+    std::erase_if(peer_parked_, [&call_id](const PeerParkedRelays& parked) { return parked.call_id == call_id; });
+    if (peer_parked_.size() >= kPeerParkedCalls) {
+      peer_parked_.erase(peer_parked_.begin());
+    }
+    peer_parked_.push_back(PeerParkedRelays{call_id, relays});
   };
   glue.register_peer_listen_multiaddrs = [this](const std::string& identity,
                                                 const std::vector<std::string>& multiaddrs) {

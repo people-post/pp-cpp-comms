@@ -324,12 +324,16 @@ private:
   /** The device's last reported attachment (owner), for the connect lines of the Diag channel. */
   MobilityAttachment last_attachment_;
   bool attachment_known_ = false;
-  /** H013: the relays the answerer of `call_id` advertised in its CallAccept (calls owner). */
+  /**
+   * H013 / V070: the relays the peer of `call_id` said it is parked on — the answerer's CallAccept, the caller's invite
+   * (calls owner). A few calls, newest last: an invite that rings during a call does not replace the live call's.
+   */
   struct PeerParkedRelays {
     std::string call_id;
     std::vector<std::string> relays;
   };
-  PeerParkedRelays peer_parked_;
+  static constexpr size_t kPeerParkedCalls = 4;
+  std::vector<PeerParkedRelays> peer_parked_;
   CallsWakeSlot mobility_wake_{loop_, calls_event::MobilityWake{}};
   /** Names the current device: its parts' events carry it (a rebuilt one drops the old ones). */
   uint64_t sessions_generation_ = 0;

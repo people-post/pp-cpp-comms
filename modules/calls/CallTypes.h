@@ -277,6 +277,12 @@ struct CallInviteDetail {
   /** Optional capability ads (absent: none). */
   CallPeerCaps caps;
   /**
+   * V070: relays the caller holds a circuit reservation on at the invite (mesh PeerIds, at most
+   * kCallMaxAdvertisedCircuitRelays) — the callee's dial at its accept tries them first (H013's field, on the invite
+   * too). Additive: a released callee ignores it. Relay ids only, never addresses.
+   */
+  std::vector<std::string> circuit_parked;
+  /**
    * Initiation offer: pp_credit minor units the caller prepared before dial. Missing on wire → 0 (free).
    */
   int64_t offer_amount_minor = 0;

@@ -316,8 +316,10 @@ protected:
 
   Roe<ThreadMessage> MakeInviteMessage(const std::string& call_id, std::optional<int64_t> expires_at = std::nullopt,
                                        std::optional<bool> video_allowed = std::nullopt,
-                                       std::optional<std::string> group_id = std::nullopt) {
+                                       std::optional<std::string> group_id = std::nullopt,
+                                       std::vector<std::string> circuit_parked = {}) {
     CallInviteDetail invite;
+    invite.circuit_parked = std::move(circuit_parked);
     invite.call_id = call_id;
     invite.origin_group_id = group_id;
     invite.inviter_identity = "account:peer";
@@ -1849,6 +1851,57 @@ TEST_F(CallSessionInboundComposeTest, StartCallOutboundCreatesSessionAndInvite) 
 std::string DetailOf(const std::string& payload_json) {
   auto payload = TryParseObject(payload_json);
   return payload ? payload->getString("detail").value_or("") : std::string();
+}
+
+// V070 1: the caller parks at the tap and names where on its 1:1 invite; the park is renewed while the call rings and
+// stops at the ring's end (here the caller's own cancel).
+TEST_F(CallSessionInboundComposeTest, TheCallerParksWhileItsCallRings) {
+  Thread thread;
+  thread.id = "thread-dm-ring-park";
+  thread.kind = ThreadKind::Direct;
+  thread.title = "Peer";
+  thread.updated_at = util::NowUnixMs();
+  ASSERT_TRUE(store_->UpsertThread(thread));
+  std::atomic<int> parks{0};
+  OnCallsOwner([&] {
+    device_->MeshGlue().parked_relays = ([]() { return std::vector<std::string>{"QmCallerRelay"}; });
+    device_->MeshGlue().ensure_circuit_ready = ([&parks]() { ++parks; });
+    device_->Workflow().SetRingParkRenewForTest(std::chrono::milliseconds(30));
+    return Roe<void>{};
+  });
+  auto started = OnCallsOwner([&] { return csm_->StartCall(thread.id, false, {"account:peer"}); });
+  ASSERT_TRUE(started) << started.error().message;
+  auto invite = CallControlCodec::DecodeInvite(DetailOf(last_sent_invite_payload_));
+  ASSERT_TRUE(invite);
+  EXPECT_EQ(invite->circuit_parked, std::vector<std::string>{"QmCallerRelay"});
+  EXPECT_GE(parks.load(), 1) << "parked at the tap";
+  DrainUntil([&]() { return parks.load() >= 3; });
+  EXPECT_GE(parks.load(), 3) << "renewed while the call rings";
+
+  (void)OnCallsOwner([&] { return csm_->LeaveCall(started->call_id, LiveCallEndReason::LocalLeave); });
+  DrainUntil([]() { return false; }, 100); // a renewal due now finds the ring over
+  const int after_end = parks.load();
+  DrainUntil([]() { return false; }, 200);
+  EXPECT_EQ(parks.load(), after_end) << "no park after the ring's end";
+}
+
+// V070 2: an invite from a parked caller says where — the callee's dial at its accept tries those relays first.
+TEST_F(CallSessionInboundComposeTest, AnInviteFromAParkedCallerNamesItsRelays) {
+  const std::string call_id = "call:caller-parked";
+  std::string noted_call;
+  std::vector<std::string> noted_relays;
+  OnCallsOwner([&] {
+    device_->MeshGlue().on_peer_parked_relays = ([&](const std::string& cid, const std::vector<std::string>& relays) {
+      noted_call = cid;
+      noted_relays = relays;
+    });
+    return Roe<void>{};
+  });
+  auto msg = MakeInviteMessage(call_id, std::nullopt, std::nullopt, std::nullopt, {"QmCallerRelay"});
+  ASSERT_TRUE(msg);
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
+  EXPECT_EQ(noted_call, call_id);
+  EXPECT_EQ(noted_relays, std::vector<std::string>{"QmCallerRelay"});
 }
 
 // An invite carries the media key itself — its lane copy is sealed for one device of the callee's.

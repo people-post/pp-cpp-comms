@@ -201,6 +201,7 @@ Roe<std::string> CallControlCodec::EncodeInvite(const CallInviteDetail& detail) 
     json.set("currency", detail.currency.empty() ? std::string(kPaymentCurrencyId) : detail.currency);
   }
   json.set("video_allowed", detail.video_allowed);
+  WriteStringArray(json, "circuit_parked", ParkedRelaysForWire(detail.circuit_parked));
   return DumpJson(json);
 }
 
@@ -238,6 +239,7 @@ Roe<CallInviteDetail> CallControlCodec::DecodeInvite(const std::string& detail_j
   detail.floor_minor = json->getIf<int64_t>("floor_minor").value_or(0);
   detail.currency = json->getString("currency").value_or(std::string(kPaymentCurrencyId));
   detail.video_allowed = json->getIf<bool>("video_allowed").value_or(false);
+  detail.circuit_parked = ParkedRelaysForWire(ReadStringArray(*json, "circuit_parked"));
   return detail;
 }
 

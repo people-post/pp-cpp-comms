@@ -37,6 +37,11 @@ namespace pp::calls {
  * relay inbox) may take before the bye stands in for it.
  */
 inline constexpr std::chrono::milliseconds kPeerByeLeaveGrace{5000};
+/**
+ * V070: while a 1:1 call this device placed rings, its circuit park is renewed this often — a reservation is a short
+ * lease, and nothing else renews it before the call's path runs (which renews its own, CallDirectPath).
+ */
+inline constexpr std::chrono::milliseconds kRingParkRenewEvery{10000};
 
 /**
  * Durable session / roster / invite-leave workflow (V044).
@@ -179,6 +184,8 @@ public:
   void NotePublisherHeard(const std::string& call_id, const std::string& identity);
   /** Test seam: the wait for call_leave after a peer's bye (production kPeerByeLeaveGrace). */
   void SetPeerByeLeaveGraceForTest(std::chrono::milliseconds grace) { peer_bye_leave_grace_ = grace; }
+  /** Test seam: the caller's ring park renewal (production kRingParkRenewEvery). */
+  void SetRingParkRenewForTest(std::chrono::milliseconds every) { ring_park_renew_every_ = every; }
   /**
    * Calls owner: start `call_id`'s alone-in-a-group-call wait at `since_ms` (util::MonotonicNowMs), as a peer leaving
    * would.
@@ -497,6 +504,8 @@ private:
   uint64_t followup_epoch_ = 0;
   /** K014: how long a peer's call-media bye waits for its call_leave before standing in for it. */
   std::chrono::milliseconds peer_bye_leave_grace_ = kPeerByeLeaveGrace;
+  /** V070: the caller's ring park renewal. */
+  std::chrono::milliseconds ring_park_renew_every_ = kRingParkRenewEvery;
   /**
    * K014: byes still waiting for their peer's call_leave, by call and peer → the bye's number. The
    * peer's leave or rejoin settles one: the grace then never ends the peer's next join.
@@ -511,6 +520,15 @@ private:
                                      const std::string& local);
   uint64_t last_peer_bye_ = 0;
   void EndForPeerBye(const workflow_event::PeerByeGraceOver& over);
+  /**
+   * V070 1: the caller awaits from the invite — it parks at the tap (beside the invite, never before it) and keeps the
+   * park while its 1:1 call rings; at every end of the ring (an answer, a decline, its cancel, the time limit) the
+   * renewal stops and the reservation lapses with its lease.
+   */
+  void RenewRingPark(const workflow_event::RingParkRenew& renew);
+  /** V070: a call this device placed to one peer outside a group (the caller parks and the callee dials). */
+  static bool IsOneToOneInvite(const CallSession& session, const std::string& local_identity,
+                               const std::string& invitee_identity, const std::vector<std::string>& co_invitees);
   /** The peer's join that a pending bye was about is over (it left, or joined again). */
   void SettlePeerBye(const std::string& call_id, const std::string& peer);
   InitiationChargeDecision pending_accept_charge_ = InitiationChargeDecision::Waive;

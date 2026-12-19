@@ -67,10 +67,16 @@ struct PeerByeGraceOver {
   uint64_t bye = 0;
 };
 
+/** V070: renew the caller's circuit park while its 1:1 call rings (its parked relays go at the ring's end). */
+struct RingParkRenew {
+  std::string call_id;
+  uint64_t epoch = 0;
+};
+
 } // namespace workflow_event
 
 using WorkflowEvent = std::variant<workflow_event::RosterAfterAccept, workflow_event::RosterAfterRemoteAccept,
-                                   workflow_event::PeerByeGraceOver>;
+                                   workflow_event::PeerByeGraceOver, workflow_event::RingParkRenew>;
 
 /** What the session workflow tells the device (V057 2): events on the calls owner's queue. */
 namespace workflow_report {

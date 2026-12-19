@@ -258,7 +258,33 @@ Roe<void> CallSessionWorkflow::PlaceCall(CallSession& session, const std::vector
   }
   live_calls_.AdmitPlaced(session.call_id, peers);
   live_calls_.NoteOutboundStarted(session.call_id); // Deciding: no path planner armed yet
+  // V070 1: the park started above (beside the invites) is kept while a 1:1 call rings.
+  if (peers.size() == 1 && CallSessionLogic::VoiceAnswerNarrowsCall(session)) {
+    (void)outbox_.After(ring_park_renew_every_, workflow_event::RingParkRenew{session.call_id, followup_epoch_});
+  }
   return {};
+}
+
+bool CallSessionWorkflow::IsOneToOneInvite(const CallSession& session, const std::string& local_identity,
+                                           const std::string& invitee_identity,
+                                           const std::vector<std::string>& co_invitees) {
+  // The invite's list names everyone invited at once, the invitee too.
+  const bool others = std::any_of(co_invitees.begin(), co_invitees.end(), [&](const std::string& identity) {
+    return identity != local_identity && identity != invitee_identity;
+  });
+  return !others && CallSessionLogic::VoiceAnswerNarrowsCall(session);
+}
+
+void CallSessionWorkflow::RenewRingPark(const workflow_event::RingParkRenew& renew) {
+  const LiveCall* call = live_calls_.Find(renew.call_id);
+  if (!call || call->State() != LiveCallState::Calling || !call->IsOpen()) {
+    log().info << "ring park ends call_id=" << renew.call_id; // answered, declined, cancelled or timed out
+    return;
+  }
+  if (host_.reach.ensure_circuit_ready) {
+    host_.reach.ensure_circuit_ready();
+  }
+  (void)outbox_.After(ring_park_renew_every_, workflow_event::RingParkRenew{renew.call_id, renew.epoch});
 }
 
 Roe<Thread> CallSessionWorkflow::CheckCanStartCall(const std::string& origin_thread_id,
@@ -488,6 +514,11 @@ Roe<CallInviteDetail> CallSessionWorkflow::BuildInvite(const CallSession& sessio
   if (host_.reach.local_peer_caps) {
     invite.caps = host_.reach.local_peer_caps();
     invite.caps.present = true;
+  }
+  // V070 1: where the caller is parked (the park runs beside the invite: what is parked by now), so the callee's dial
+  // at its accept tries those relays first. Relay ids only.
+  if (host_.reach.parked_relays && IsOneToOneInvite(session, local_identity, invitee_identity, co_invitees)) {
+    invite.circuit_parked = host_.reach.parked_relays();
   }
   if (auto offered = billing_.FillInviteOffer(invitee_identity, invite); !offered) {
     return offered.error();
@@ -867,6 +898,10 @@ void CallSessionWorkflow::Handle(WorkflowEvent& event) {
         } else if constexpr (std::is_same_v<E, workflow_event::PeerByeGraceOver>) {
           if (e.epoch == followup_epoch_) {
             EndForPeerBye(e);
+          }
+        } else if constexpr (std::is_same_v<E, workflow_event::RingParkRenew>) {
+          if (e.epoch == followup_epoch_) {
+            RenewRingPark(e);
           }
         } else {
           static_assert(!sizeof(E), "handle every WorkflowEvent");
@@ -1730,6 +1765,10 @@ void CallSessionWorkflow::NoteInviterReach(const CallInviteDetail& invite, const
   }
   if (host_.reach.note_call_peer_caps && invite.caps.present) {
     host_.reach.note_call_peer_caps(invite.call_id, inviter, invite.caps);
+  }
+  // V070 2: where the caller is parked — the callee's dial at its accept tries those relays first.
+  if (host_.reach.note_call_peer_parked_relays && !invite.circuit_parked.empty()) {
+    host_.reach.note_call_peer_parked_relays(invite.call_id, invite.circuit_parked);
   }
   if (host_.reach.prefetch_reach) {
     host_.reach.prefetch_reach(inviter);

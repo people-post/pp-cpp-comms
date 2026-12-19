@@ -396,6 +396,33 @@ TEST(CallControlCodecTest, AcceptCarriesTheParkedRelays) {
   EXPECT_TRUE(CallControlCodec::DecodeAccept(*plain_json)->circuit_parked.empty());
 }
 
+// V070 1: the caller says where it is parked on the invite too (H013's field) — relay PeerIds only, capped. A released
+// caller's invite has none (the callee's dial then has no relay of the caller's to try first).
+TEST(CallControlCodecTest, InviteCarriesTheCallersParkedRelays) {
+  CallInviteDetail invite;
+  invite.call_id = "call:parked-invite";
+  invite.inviter_identity = "account:caller";
+  invite.invitee_identity = "account:callee";
+  invite.circuit_parked = {"QmRelayA", "QmRelayA", "QmRelayB", std::string(200, 'x'),
+                           "QmRelayC", "QmRelayD", "QmRelayE"};
+  auto encoded = CallControlCodec::EncodeInvite(invite);
+  ASSERT_TRUE(encoded);
+  auto decoded = CallControlCodec::DecodeInvite(*encoded);
+  ASSERT_TRUE(decoded);
+  EXPECT_EQ(decoded->circuit_parked, (std::vector<std::string>{"QmRelayA", "QmRelayB", "QmRelayC", "QmRelayD"}));
+
+  // A released caller's invite: no field, nothing parked.
+  auto released = CallControlCodec::DecodeInvite(
+      R"({"call_id":"call:old","inviter_identity":"account:caller","invitee_identity":"account:callee","media_mode":"voice"})");
+  ASSERT_TRUE(released);
+  EXPECT_TRUE(released->circuit_parked.empty());
+  CallInviteDetail plain;
+  plain.call_id = "call:plain";
+  auto plain_json = CallControlCodec::EncodeInvite(plain);
+  ASSERT_TRUE(plain_json);
+  EXPECT_EQ(plain_json->find("circuit_parked"), std::string::npos) << "absent when not parked";
+}
+
 TEST(CallControlCodecTest, ConnectGiveUpRoundTrip) {
   CallConnectGiveUpDetail detail;
   detail.call_id = "call:gave-up";
