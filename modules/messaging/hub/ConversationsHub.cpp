@@ -3506,6 +3506,18 @@ Roe<void> ConversationsHub::DeclineRelayInvite(const RelayId& relay_id) {
   return invites ? invites->Decline(relay_id) : Roe<void>(Error(NodeRelaysWorkflow::kClosed));
 }
 
+Roe<RelayOffersAnswer> ConversationsHub::NodeRelayOffersAnswer(const RelayId& relay_id) {
+  NodeRelayPayments* const payments = relays_.NodeRelays().Payments();
+  return payments ? payments->OffersAnswer(relay_id) : Roe<RelayOffersAnswer>(Error(NodeRelaysWorkflow::kClosed));
+}
+
+Roe<RelayOfferSetResult> ConversationsHub::SetNodeRelayOfferResult(const RelayId& relay_id, const RelayOffer& terms,
+                                                                   const std::optional<RelayPayTo>& pay_to) {
+  NodeRelayPayments* const payments = relays_.NodeRelays().Payments();
+  return payments ? payments->SetOfferResult(relay_id, terms, pay_to)
+                  : Roe<RelayOfferSetResult>(Error(NodeRelaysWorkflow::kClosed));
+}
+
 Roe<std::vector<RelayOffer>> ConversationsHub::NodeRelayOffers(const RelayId& relay_id) {
   NodeRelayPayments* const payments = relays_.NodeRelays().Payments();
   return payments ? payments->Offers(relay_id) : Roe<std::vector<RelayOffer>>(Error(NodeRelaysWorkflow::kClosed));

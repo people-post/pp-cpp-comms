@@ -76,13 +76,26 @@ public:
 
   NodeRelayPayments(OurNodeRelaysStore& store, Ports ports);
 
-  /** The offers the relay serves, each checked under its owner's key (one that fails is left out). */
+  /**
+   * The relay's `offers` answer as a whole (pp-specs contracts/relay/NODE_RELAY_RECORDS.md § What the relay says of
+   * itself): the offers it serves, each checked under its owner's key (one that fails is left out), and the relay's own
+   * word beside them: the ledger networks it can read, the limits it enforces (the store's with it, when on), and the
+   * provider's end notice when one checks. A relay from before those keys answers with the offers alone.
+   */
+  Roe<RelayOffersAnswer> OffersAnswer(const RelayId& relay_id);
+  /** OffersAnswer's offers alone. Deprecated: use OffersAnswer. */
   Roe<std::vector<RelayOffer>> Offers(const RelayId& relay_id);
   /**
    * Our relay's new offer: `terms` (who, limits, price per period) as ours for `relay_id`, issued now, with `pay_to`
    * where a price is paid, signed (SignRelayOffer) and sent as `offer-set`. The relay's refusal comes back as its
    * outcome: kPaymentUnavailable when it cannot read the ledger network `pay_to` names. An error for a relay that is
    * not ours, an offer that cannot be signed (a price with nowhere to pay it), or no answer.
+   */
+  Roe<RelayOfferSetResult> SetOfferResult(const RelayId& relay_id, RelayOffer terms,
+                                          const std::optional<RelayPayTo>& pay_to);
+  /**
+   * SetOfferResult's outcome alone. Deprecated: use SetOfferResult, whose refusal for limits above the relay's carries
+   * the relay's limits (NODE_RELAY_RECORDS.md § Giving a relay its offer).
    */
   Roe<RelayOfferSetOutcome> SetOffer(const RelayId& relay_id, RelayOffer terms,
                                      const std::optional<RelayPayTo>& pay_to);
@@ -104,8 +117,8 @@ private:
   };
   Roe<Relay> Find(const RelayId& relay_id) const;
   Roe<NodeRelayReach> Reach(const RelayId& relay_id) const;
-  Roe<std::vector<RelayOffer>> ReadOffers(const RelayId& relay_id, const NodeRelayReach& reach,
-                                          const std::string& owner) const;
+  Roe<RelayOffersAnswer> ReadOffers(const RelayId& relay_id, const NodeRelayReach& reach,
+                                    const std::string& owner) const;
   Roe<std::optional<RelayOffer>> FriendsOffer(const RelayId& relay_id, const NodeRelayReach& reach,
                                               const std::string& owner) const;
   Roe<RelayPayQuoteResult> Ask(const NodeRelayReach& reach, uint64_t periods,
