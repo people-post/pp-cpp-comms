@@ -86,6 +86,56 @@ Error NoteDirectFailed(Error server_error) {
 }
 
 /**
+ * The sender's rule, applied to a staged record before its copies are made: version 2 with the blob's id and size
+ * (the tree of the staged ciphertext, its `tree`), or version 1 as today. Holders an earlier try made stay when the
+ * plan keeps that holder. Persisted when it changed the record. Nullopt: version 1.
+ */
+std::optional<FileSendPlan> ApplySendRule(const ChatAttachmentUploadOptions& options, OutgoingAttachmentStore& store,
+                                          const ByteVector& dek, OutgoingAttachmentRecord& record,
+                                          std::optional<BlobTree>& tree) {
+  if (!options.plan) {
+    return std::nullopt;
+  }
+  const ContentRef before = record.fields;
+  const auto changed = [&before](const ContentRef& now) {
+    return now.version != before.version || !(now.blob_id == before.blob_id) || now.blob_length != before.blob_length ||
+           now.holders != before.holders;
+  };
+  std::optional<FileSendPlan> plan = options.plan(record.cipher_bytes);
+  if (plan && plan->version2) {
+    auto built = BlobTreeOfFile(store.CipherPath(record.id));
+    if (!built || built->byte_length() != record.cipher_bytes) {
+      logging::getLogger("AttachmentClient").warning << "attachment blob id not read, version 1: "
+                                                     << (built ? "length" : built.error().message);
+      plan.reset();
+    } else {
+      tree = std::move(*built);
+    }
+  } else {
+    plan.reset();
+  }
+  if (plan) {
+    record.fields.version = kContentRefVersion2;
+    record.fields.blob_id = tree->id();
+    record.fields.blob_length = record.cipher_bytes;
+    std::erase_if(record.fields.holders,
+                  [&plan](const RelayId& held) { return !plan->holder || held != *plan->holder; });
+  } else {
+    ReleaseNodeHolds(options.node.store, record.fields); // an earlier try's version 2: its readers changed
+    record.fields.version = kContentRefVersion1;
+    record.fields.blob_id = BlobId();
+    record.fields.blob_length = 0;
+    record.fields.holders.clear();
+  }
+  if (changed(record.fields)) {
+    if (auto saved = store.Update(record, dek); !saved) {
+      logging::getLogger("AttachmentClient").info << "attachment version not kept: " << saved.error().message;
+    }
+  }
+  return plan;
+}
+
+/**
  * The person's cancel (`options.cancelled`): the upload's progress answers "stop" from then on, and whatever result
  * comes after it becomes "cancelled": the staged copy (if any) is removed and a server copy deleted, so the caller
  * sends no message. True when it was cancelled already (`finish` has been called).
@@ -103,8 +153,9 @@ bool HonourCancel(const std::shared_ptr<IBlobClient>& blob, const std::string& r
   options.progress = [cancelled, progress = std::move(options.progress)](const uint64_t done, const uint64_t total) {
     return !cancelled->load() && (!progress || progress(done, total));
   };
-  finish = [blob, relay_id, store, record_id, cancelled, resuming, finish = std::move(finish)](Roe<ContentRef> result) {
-    if (!cancelled->load() || (result && result->url.empty())) {
+  finish = [blob, relay_id, store, record_id, cancelled, resuming, node_store = options.node.store,
+            finish = std::move(finish)](Roe<ContentRef> result) {
+    if (!cancelled->load() || (result && result->url.empty() && result->holders.empty())) {
       finish(std::move(result)); // not cancelled, or the contact already has it (too late to cancel)
       return;
     }
@@ -113,6 +164,7 @@ bool HonourCancel(const std::shared_ptr<IBlobClient>& blob, const std::string& r
     }
     if (result && !resuming) {
       (void)DeleteRelayFileCopy(*blob, relay_id, result->url); // uploaded before the cancel landed
+      ReleaseNodeHolds(node_store, *result);
     }
     finish(Error("Attachment send cancelled"));
   };
@@ -177,17 +229,37 @@ void DeliverStaged(const std::shared_ptr<IBlobClient>& blob, IdentityStore& iden
   if (HonourCancel(blob, relay_id, options, store, record.id, finish, resuming)) {
     return;
   }
+  std::optional<BlobTree> tree;
+  const std::optional<FileSendPlan> plan = ApplySendRule(options, *store, dek, record, tree);
   auto race = std::make_shared<DeliveryRace>();
-  std::function<void()> to_server = [blob, relay_id, record, store, dek, progress = options.progress, finish,
-                                     race]() mutable {
+  std::function<void()> to_server = [blob, relay_id, record, store, dek, progress = options.progress, finish, race,
+                                     plan, tree, node = options.node, cancelled = options.cancelled]() mutable {
     // start → PUT → complete → stored link: all of it, also if the app goes to the background meanwhile.
     const BackgroundActivity background("attachment upload");
     const auto relay_started = std::chrono::steady_clock::now();
     auto progress_unless_direct_won = [race, progress](const uint64_t done, const uint64_t total) {
       return !race->direct_won.load() && (!progress || progress(done, total));
     };
-    auto uploaded =
-        UploadRelayFile(*blob, relay_id, store->CipherPath(record.id), record.cipher_bytes, progress_unless_direct_won);
+    const auto https = [&]() {
+      return UploadRelayFile(*blob, relay_id, store->CipherPath(record.id), record.cipher_bytes,
+                             progress_unless_direct_won);
+    };
+    Roe<RelayFileUpload> uploaded = Error("not uploaded");
+    std::vector<RelayId> holders;
+    if (plan) {
+      // Version 2: the copies its plan says (the node, HTTPS or both); the node's hold is ours to release if unused.
+      FileCopiesResult copies =
+          UploadFileCopies(*plan, *tree, store->CipherPath(record.id), record.fields.holders, https, node,
+                           [race, cancelled]() { return race->direct_won.load() || (cancelled && cancelled->load()); });
+      holders = std::move(copies.holders);
+      if (copies.error) {
+        uploaded = *copies.error;
+      } else {
+        uploaded = copies.https.value_or(RelayFileUpload{});
+      }
+    } else {
+      uploaded = https();
+    }
     const int64_t relay_ms = MsSince(relay_started);
     logging::getLogger("AttachmentClient").info << "attachment server upload bytes=" << record.cipher_bytes
                                                 << " relay_ms=" << relay_ms << " ok=" << (uploaded ? 1 : 0);
@@ -196,7 +268,12 @@ void DeliverStaged(const std::shared_ptr<IBlobClient>& blob, IdentityStore& iden
     if (race->settled) {
       lock.unlock();
       // The direct push delivered first: no message will point at this copy.
-      if (uploaded) {
+      if (!holders.empty()) {
+        ContentRef unused = record.fields;
+        unused.holders = holders;
+        ReleaseNodeHolds(node.store, unused);
+      }
+      if (uploaded && !uploaded->blob_id.empty()) {
         logging::getLogger("AttachmentClient").info << "attachment late server copy deleted, direct push won blob="
                                                     << uploaded->blob_id;
         if (auto deleted = blob->FileDelete(relay_id, uploaded->blob_id); !deleted) {
@@ -216,21 +293,30 @@ void DeliverStaged(const std::shared_ptr<IBlobClient>& blob, IdentityStore& iden
       race->settled = true;
       const bool direct_failed = race->direct_failed;
       lock.unlock();
+      if (holders != record.fields.holders) {
+        record.fields.holders = holders; // a finished node hold, kept for the retry
+        (void)store->Update(record, dek);
+      }
       finish(direct_failed ? NoteDirectFailed(uploaded.error()) : uploaded.error());
       return;
     }
     race->settled = true;
     const int64_t direct_ms = race->direct_ms;
     lock.unlock();
-    LogDelivered("server", record.fields.byte_length, direct_ms, relay_ms, MsSince(race->started));
+    LogDelivered(holders.empty() ? "server" : (uploaded->url.empty() ? "node" : "server+node"),
+                 record.fields.byte_length, direct_ms, relay_ms, MsSince(race->started));
     record.fields.url = uploaded->url;
+    record.fields.holders = holders;
     record.delivered = true;
     if (auto saved = store->Update(record, dek); !saved) {
       // The link is given once; a copy whose link is not kept cannot be sent later, so it goes and this send fails
       // (a retry uploads again).
       logging::getLogger("AttachmentClient").info << "relay file abandon blob=" << uploaded->blob_id
                                                   << " step=store code=none";
-      (void)blob->FileDelete(relay_id, uploaded->blob_id);
+      if (!uploaded->blob_id.empty()) {
+        (void)blob->FileDelete(relay_id, uploaded->blob_id);
+      }
+      ReleaseNodeHolds(node.store, record.fields);
       finish(saved.error());
       return;
     }

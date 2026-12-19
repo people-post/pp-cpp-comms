@@ -375,9 +375,10 @@ TEST_F(NodeRelayAccessTest, TheRelaysANodeNamesAreNamedToTheMeshBeforeItIsDialle
 TEST_F(NodeRelayAccessTest, ItOpensTheRelayProtocolWithTheReleasedPolicies) {
   RecordingPorts ports(*mesh_->runtime_a);
   access_.AttachMesh(ports, {});
-  ASSERT_EQ(ports.made.size(), 2u);
+  ASSERT_EQ(ports.made.size(), 3u);
   EXPECT_EQ(ports.made[0].first, "/pp/rpc/relay/1.0.0");
   EXPECT_EQ(ports.made[1].first, "/pp/rpc/relay/1.0.0");
+  EXPECT_EQ(ports.made[2].first, "/pp/relay-store/1.0.0");
   const pp::amp::ChannelPolicy& call = ports.made[0].second;
   EXPECT_EQ(call.cls, pp::amp::ChannelClass::Control);
   EXPECT_TRUE(call.read_once);
@@ -390,7 +391,34 @@ TEST_F(NodeRelayAccessTest, ItOpensTheRelayProtocolWithTheReleasedPolicies) {
   EXPECT_EQ(watch.max_message_bytes, pp::amp::AmpChannelLimits::kMaxChatStreamJsonBytes);
   EXPECT_EQ(watch.read_timeout, std::chrono::milliseconds(0));
   EXPECT_EQ(watch.keepalive, pp::amp::KeepaliveTier::Warm);
+  const pp::amp::ChannelPolicy& store = ports.made[2].second;
+  EXPECT_EQ(store.cls, pp::amp::ChannelClass::Bulk);
+  EXPECT_EQ(store.read_timeout, std::chrono::milliseconds(0));
   access_.DetachMesh();
+}
+
+TEST_F(NodeRelayAccessTest, ARelaysStoreIsReachedOnlyWhereOurRegistrationStands) {
+  access_.SetSigner(test::FakeRelaySigner());
+  EXPECT_FALSE(access_.StoreReachOf(IdOf(0x21))) << "no mesh";
+  Attach();
+  EXPECT_FALSE(access_.StoreReachOf(IdOf(0x21))) << "not registered there yet";
+  EXPECT_TRUE(access_.StoreRelays().empty());
+
+  access_.Record(NodeRelayKey(IdOf(0x21)),
+                 RelayRegistrationRecord{.state = RelayRegistrationRecord::State::Registered, .at_ms = 5});
+  const auto reach = access_.StoreReachOf(IdOf(0x21));
+  ASSERT_TRUE(reach.has_value());
+  EXPECT_EQ(reach->relay_id, IdOf(0x21));
+  EXPECT_EQ(reach->account_id, "account:me");
+  ASSERT_NE(reach->audience, nullptr);
+  EXPECT_EQ(reach->audience->PeerId().value(), mesh_->peer_id_b);
+  EXPECT_NE(reach->opener, nullptr);
+  EXPECT_NE(reach->transport, nullptr);
+  EXPECT_EQ(access_.StoreRelays(), std::vector<RelayId>{IdOf(0x21)});
+  EXPECT_FALSE(access_.StoreReachOf(IdOf(0x22))) << "not listed";
+
+  access_.DetachMesh();
+  EXPECT_FALSE(access_.StoreReachOf(IdOf(0x21))) << "the mesh went";
 }
 
 TEST_F(NodeRelayAccessTest, ARegistrationIsKeptForItsRelayOnly) {

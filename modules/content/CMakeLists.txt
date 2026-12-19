@@ -8,7 +8,7 @@ pp_comms_module(content)
 # Its vocabulary (headers only): the file reference messages and posts carry (ContentRef), for delivery's codecs.
 add_library(pp_content_types INTERFACE)
 target_include_directories(pp_content_types INTERFACE ${PP_CAPABILITY_SRC})
-target_link_libraries(pp_content_types INTERFACE pp_core_base)
+target_link_libraries(pp_content_types INTERFACE pp_core_base pp_core_crypto pp_core_blob_id)
 
 # Built with the app only (no headless build uses it yet); its index is the app's, behind IObjectIndex.
 if(NOT PP_HEADLESS)
@@ -26,6 +26,7 @@ if(NOT PP_HEADLESS)
       RelayFile.cpp
       RelayFileTransfer.cpp
       RelayFileUrl.cpp
+      NodeRelayStore.cpp
     PUBLIC_LIBS
       pp_content_types
       pp_core_net
@@ -36,10 +37,11 @@ if(NOT PP_HEADLESS)
       sodium)
 
   if(PP_BUILD_TESTS)
-    # The content index in memory: test binaries only, never linked into the app.
+    # The content index and a node relay store in memory: test binaries and the lab, never linked into the app.
     pp_comms_add_library(pp_content_testing
       SOURCES
         testing/InMemoryObjectIndex.cpp
+        testing/InMemoryStoreRelay.cpp
       PUBLIC_LIBS
         pp_content)
   endif()

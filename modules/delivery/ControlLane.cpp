@@ -39,7 +39,7 @@ int64_t RelayTtlSecondsOf(const ThreadMessage& control) {
   if (type.rfind("call_", 0) == 0) {
     return kLiveSessionSignalRelayTtlS;
   }
-  if (type == "device_list") {
+  if (type == "device_list" || KeptAWeek(type)) {
     return kDeviceListRelayTtlS;
   }
   return kControlLaneRelayTtlMs / 1000;

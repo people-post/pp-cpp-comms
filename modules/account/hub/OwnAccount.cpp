@@ -72,6 +72,27 @@ void FillRegistrationFields(ProfileIdentityView& view, const LocalIdentity& iden
 OwnAccount::OwnAccount(RelayAccess& relays, ProviderRegistrations& registrations)
     : relays_(relays), registrations_(registrations) {
   redirectLogger("OwnAccount");
+  device_features_.SetPorts(
+      {.self =
+           [this]() {
+             OwnCards* const own = Own();
+             auto self = own != nullptr ? own->DevicePeerId() : Roe<std::string>(Error("no card"));
+             return self ? *self : std::string();
+           },
+       .account_id = [this]() { return OwnAccountId(); },
+       .newest_card = [this]() { return NewestOwnCard(); },
+       .tell_card =
+           [this](const std::string& peer_id, const uint32_t features) {
+             OwnCards* const own = Own();
+             return own != nullptr && own->SetDeviceFeatures(peer_id, features);
+           },
+       .reissue = [this]() { AppRuntime::PostWorkerNormal([this]() { ReissueAndAnnounceCard(); }); },
+       .notify_own_devices = [this](const ThreadMessage& notice) -> Roe<void> {
+         if (Stopping() || !MessagingReady() || !ports_.notify_own_devices) {
+           return Error("messaging is not up");
+         }
+         return ports_.notify_own_devices(notice);
+       }});
 }
 
 OwnAccount::~OwnAccount() = default;
@@ -109,6 +130,16 @@ std::string OwnAccount::OwnAccountId() const {
   IdentityStore* const identity = ports_.identity ? ports_.identity() : nullptr;
   auto local = identity != nullptr ? identity->Get() : Roe<LocalIdentity>(Error("no identity"));
   return local ? local->account_id : std::string();
+}
+
+std::optional<AccountCard> OwnAccount::NewestOwnCard() const {
+  AccountKeyResolver* const keys = AccountKeys();
+  const std::string account_id = OwnAccountId();
+  if (keys == nullptr || account_id.empty()) {
+    return std::nullopt;
+  }
+  auto kept = keys->Kept(account_id);
+  return kept && *kept ? (*kept)->newest_card : std::nullopt;
 }
 
 // --- Our card ---------------------------------------------------------------------------
@@ -177,6 +208,23 @@ bool OwnAccount::IsMainDevice() {
   return !devices || devices->devices.empty() || devices->devices.front().peer_id == devices->self_peer_id;
 }
 
+bool OwnAccount::SpeaksFor(const std::string& device) {
+  OwnCards* const own = Own();
+  if (own == nullptr || device.empty()) {
+    return false;
+  }
+  auto devices = own->Devices();
+  if (!devices || devices->devices.empty() || devices->self_peer_id.empty()) {
+    return false;
+  }
+  if (device == devices->self_peer_id) {
+    return true;
+  }
+  const bool listed = std::any_of(devices->devices.begin(), devices->devices.end(),
+                                  [&](const auto& listed_device) { return listed_device.peer_id == device; });
+  return !listed && devices->devices.front().peer_id == devices->self_peer_id;
+}
+
 void OwnAccount::WireDeviceJoined() {
   OwnCards* const own = Own();
   if (own == nullptr) {
@@ -239,18 +287,33 @@ void OwnAccount::RetryOwnCardRecoverySoon() {
   });
 }
 
+void OwnAccount::CheckDeviceFeaturesSoon() {
+  AppRuntime::PostWorkerNormal([this]() {
+    if (Stopping() || !MessagingReady()) {
+      return; // the next change of our card checks it
+    }
+    if (const auto newest = NewestOwnCard()) {
+      device_features_.Check(*newest);
+    }
+  });
+}
+
 void OwnAccount::OnOwnCardChanged(const AccountCard& card) {
   NotifyOwnDevicesChanged();
-  AppRuntime::PostWorkerNormal([this, relays = card.relays]() {
-    if (Stopping() || IsMainDevice()) {
+  AppRuntime::PostWorkerNormal([this, card]() {
+    if (Stopping()) {
+      return;
+    }
+    device_features_.Check(card); // our bits as the card states them
+    if (IsMainDevice()) {
       return; // the main device's list and pins are its own
     }
     // A linked device takes our own card's word on each relay's identity (its relay id), then follows its list.
     if (const auto relay_pins = relays_.Pins()) {
-      relay_pins->TakeOwnCard(relays);
+      relay_pins->TakeOwnCard(card.relays);
     }
     if (const auto workflow = relays_.MyRelays()) {
-      workflow->FollowCard(relays);
+      workflow->FollowCard(card.relays);
     }
   });
 }

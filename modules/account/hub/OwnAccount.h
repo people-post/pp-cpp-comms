@@ -4,6 +4,7 @@
 #include "account/ContactLocator.h"
 #include "core/net/RegistrationClient.h"
 #include "account/hub/AccountLockerWorkflow.h"
+#include "account/hub/OwnDeviceFeatures.h"
 #include "core/net/ProfileIconClient.h"
 #include "core/people/AccountCard.h"
 #include "core/people/AccountLocker.h"
@@ -109,6 +110,8 @@ public:
     std::function<void()> resume_group_checks;
     /** Our photo changed here (fetched or cleared): the pages showing it redraw. Called on the UI thread. */
     std::function<void()> peer_icons_changed;
+    /** A notice to our account's other devices on the control lane (the orchestrator's NotifyOwnDevices). */
+    std::function<Roe<void>(const ThreadMessage& notice)> notify_own_devices;
   };
 
   /** `relays`: our relays; `registrations`: the account's registrations. Both outlive this. */
@@ -139,6 +142,11 @@ public:
   /** This device is the account's main one (or the account has no card yet). */
   bool IsMainDevice();
   /**
+   * This device speaks for `device` of ours: it is that device, or the main one when our device list no longer lists
+   * it (a replaced phone's asks go to the main device). Any thread.
+   */
+  bool SpeaksFor(const std::string& device);
+  /**
    * Messaging built: a device just joined our list (we are the master) is announced to our contacts and the locker is
    * read. The owner's thread.
    */
@@ -154,6 +162,13 @@ public:
   void RetryOwnCardRecoverySoon();
   /** Our card changed (the orchestrator's hook): our devices' listeners hear; a linked device follows its relays. */
   void OnOwnCardChanged(const AccountCard& card);
+  /**
+   * What each of our devices can do, on our card (OwnDeviceFeatures): this device's bits are set before the first card
+   * is asked for, a sibling's notice is applied here, and every change of our card is checked.
+   */
+  OwnDeviceFeatures& DeviceFeatures() { return device_features_; }
+  /** Our newest card, as kept, is checked for this device's bits now (at start; later each change checks it). */
+  void CheckDeviceFeaturesSoon();
 
   // --- Our devices --------------------------------------------------------------------
   /** The account's devices as this device knows them; the first is the master. */
@@ -293,6 +308,8 @@ private:
   }
   /** The profile's Account ID (empty before the identity reads). Any thread. */
   std::string OwnAccountId() const;
+  /** Our newest card as kept among the others (AccountKeyResolver); none before one. */
+  std::optional<AccountCard> NewestOwnCard() const;
   /** This account as a locator: Account ID, nickname, this device and the others, the preferred relay. */
   Roe<ContactLocator> OwnLocator() const;
   /** What a restore brought back beyond the account: applied now, or once messaging is up. */
@@ -315,6 +332,8 @@ private:
   std::string data_dir_;
   /** Our own photo when it was set on another device of the account (after a locker sync); from Open to Close. */
   std::unique_ptr<OwnProfileIconSync> own_icon_sync_;
+  /** Our devices' features on our card. */
+  OwnDeviceFeatures device_features_;
   /** The account locker on the backend's locker client; from OpenLocker to CloseLocker. */
   std::unique_ptr<AccountLockerWorkflow> locker_;
   static constexpr int64_t kLockerPublishDelayMs = 5 * 1000;

@@ -85,8 +85,8 @@ struct RelayReceiveOutcome : public ThreadReceiveOutcome {
 inline constexpr int64_t kControlLaneSignedSkewMs = 60 * 60 * 1000;
 
 /**
- * Whether a control-lane message may still apply: within the signed-time bound and, when it came
- * through the relay, waiting there no longer than `max_age_ms` (relay clock).
+ * Whether a control-lane message may still apply: within the signed-time bound (kControlLaneSignedSkewMs; a week-lane
+ * family's `max_age_ms`) and, when it came through the relay, waiting there no longer than `max_age_ms` (relay clock).
  */
 bool ControlLaneFresh(const RelayEnvelope& envelope, int64_t max_age_ms, int64_t now_ms);
 

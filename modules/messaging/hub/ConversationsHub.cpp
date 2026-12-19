@@ -1,7 +1,11 @@
 #include "messaging/hub/ConversationsHub.h"
 
 #include "delivery/RelayInviteNotice.h"
+#include "delivery/DeviceFeaturesNotice.h"
+#include "core/people/DeviceFeatures.h"
 #include "messaging/attachments/SentRelayFile.h"
+#include "messaging/attachments/FileAskAnswerer.h"
+#include "messaging/attachments/FileOffers.h"
 
 #include "core/tls/RelayClientHeader.h"
 
@@ -50,6 +54,7 @@
 #include "conversation/types/GroupTypes.h"
 #include "delivery/types/SendRelayOptions.h"
 #include "messaging/attachments/AttachmentClient.h"
+#include "content/NodeRelayStore.h"
 #include "content/RelayFileTransfer.h"
 #include "core/net/BlobQuota.h"
 #include "core/net/HttpClient.h"
@@ -75,6 +80,7 @@
 #include "common/Utilities.h"
 
 #include <algorithm>
+#include <fstream>
 #include <future>
 #include <chrono>
 #include <filesystem>
@@ -86,6 +92,12 @@
 namespace pp::messaging {
 
 namespace {
+
+/**
+ * What this device can do (core/people/DeviceFeatures.h), on our card for our contacts' apps to read: a file
+ * reference of version 2 and a blob fetched from a store by its id; the file ask.
+ */
+constexpr uint32_t kThisDeviceFeatures = kDeviceFeatureFileRefV2 | kDeviceFeatureFileAsk;
 
 /** What our relays read of the hub's settings (RelayAccess::Settings). */
 RelayAccess::Settings RelayAccessSettings(const HubSettings& settings) {
@@ -338,6 +350,9 @@ void ConversationsHub::DiscardMessagingBringUp() {
     mesh_messaging_->SetOnOwnCardChanged(nullptr);
     mesh_messaging_->SetAttachmentDownloads(nullptr);
   }
+  if (attachment_downloads_) {
+    attachment_downloads_->SetNodeStores({});
+  }
   if (inbox_) {
     inbox_->SetGroupMembership(nullptr);
     inbox_->SetAttachmentDownloads(nullptr);
@@ -349,6 +364,9 @@ void ConversationsHub::DiscardMessagingBringUp() {
   system_controls_.Unbind(kGroupLinkJoinFamily);
   system_controls_.Unbind(relay_grant::kFamily);
   system_controls_.Unbind(relay_invite::kFamily);
+  system_controls_.Unbind(device_features::kFamily);
+  system_controls_.Unbind(kFileAskFamily);
+  system_controls_.Unbind(kFileOfferFamily);
   relays_.Clients().SetRelaySendHooks({});
   relays_.Clients().Sender().SetRoutes({});
   relays_.Clients().Sender().SetOnCopyAccepted(nullptr);
@@ -480,6 +498,9 @@ OwnAccount::Ports ConversationsHub::OwnAccountPorts() {
   };
   ports.resume_group_checks = [this]() { ResumeGroupRosterChecks(); };
   ports.peer_icons_changed = [this]() { NotifyPeerIconsChanged(); };
+  ports.notify_own_devices = [this](const ThreadMessage& notice) -> Roe<void> {
+    return mesh_messaging_ ? mesh_messaging_->NotifyOwnDevices(notice) : Roe<void>(Error("messaging is down"));
+  };
   return ports;
 }
 
@@ -836,7 +857,8 @@ void ConversationsHub::BuildMessagingObjects() {
       std::make_unique<MeshDeliveryOrchestrator>(*store_, *contacts_, *identity_, relays_.Relay(), *inbox_,
                                                  *account_keys_, *psk_store_, *group_roster_, group_invite_gate_.get());
   BindLinkStatus();
-  own_account_.SetCardRelays(); // before the first card is asked for
+  own_account_.SetCardRelays();                           // before the first card is asked for
+  own_account_.DeviceFeatures().Set(kThisDeviceFeatures); // so is what this device can do
   // Another relay of ours is polled once it holds our registration.
   mesh_messaging_->SetInboxReady([this](const std::string& origin) {
     const auto registrations = OtherRelayRegistrations();
@@ -909,6 +931,8 @@ void ConversationsHub::BuildMessagingObjects() {
   BindGroupRosterSyncFamily();
   BindCopyAskFamily();
   BindCardAskFamily();
+  BindDeviceFeaturesFamily();
+  BindFileAskFamilies();
   WireRelayGrants();
   group_links_ = std::make_unique<GroupInviteLinkWorkflow>(*group_roster_, invite_links_, *group_membership_,
                                                            *group_messaging_, *identity_);
@@ -920,6 +944,7 @@ void ConversationsHub::BuildMessagingObjects() {
   own_account_.WireDeviceJoined(); // a device just joined our list: our contacts hear, the locker is read
   WireMyRelaysHooks();
   own_account_.WireOwnCardRecovery();
+  own_account_.CheckDeviceFeaturesSoon(); // our card states this device's bits, or they are put right
   NotifyMessagingBuilt();
   actions_ =
       std::make_unique<ContactActionDispatcher>(*inbox_, *contacts_, *identity_, *store_, group_membership_.get(),
@@ -1612,19 +1637,32 @@ Roe<ThreadMessage> ConversationsHub::ResendEdit(const std::string& thread_id, co
 }
 
 void ConversationsHub::DeleteUploadedCopy(const ThreadMessage& message) {
-  const std::shared_ptr<IBlobClient> blob = BlobClient();
-  if (message.content_type != ChatContentType::Attachment || !blob) {
+  if (message.content_type != ChatContentType::Attachment) {
     return;
   }
   auto fields = ChatPayloadCodec::DecodeAttachmentJson(message.payload_json);
-  if (!fields || fields->url.empty()) {
-    return; // sent peer-direct: nothing on the relay
-  }
-  auto identity = Identity().Get();
-  if (!identity || identity->account_id.empty()) {
+  if (!fields) {
     return;
   }
-  if (auto removed = DeleteRelayFileCopy(*blob, identity->account_id, fields->url); !removed) {
+  const auto node_store = [this](const RelayId& relay_id) { return OurNodeStore(relay_id); };
+  // Version 2: our holds go with it, by blob id (FD010), and a re-share made for an asker.
+  ReleaseNodeHolds(node_store, *fields);
+  const std::shared_ptr<IBlobClient> blob = BlobClient();
+  auto identity = Identity().Get();
+  const std::string account = identity ? identity->account_id : std::string();
+  if (std::optional<FileOffer> reshare = file_ask_answerer_ ? file_ask_answerer_->Forget(message.id) : std::nullopt) {
+    if (auto relay_id = RelayId::Parse(reshare->relay_id); relay_id && fields->IsVersion2()) {
+      ContentRef held = *fields;
+      held.holders = {*relay_id};
+      ReleaseNodeHolds(node_store, held);
+    } else if (!reshare->url.empty() && blob && !account.empty()) {
+      (void)DeleteRelayFileCopy(*blob, account, reshare->url);
+    }
+  }
+  if (fields->url.empty() || !blob || account.empty()) {
+    return; // sent peer-direct or to a node alone: nothing on the HTTPS relay
+  }
+  if (auto removed = DeleteRelayFileCopy(*blob, account, fields->url); !removed) {
     // The copy expires on its own (7 days); the detail names the blob id, never the link.
     log().warning << "uploaded copy not deleted: " << AppError::Log(removed.error());
   }
@@ -1648,7 +1686,15 @@ Roe<void> ConversationsHub::DeleteRelayFileById(const std::string& blob_id) {
   if (!identity->registered || identity->account_id.empty()) {
     return Error("Register on the network before using relay blob storage");
   }
-  return DeleteRelayFile(*blob, identity->account_id, blob_id);
+  if (auto deleted = DeleteRelayFile(*blob, identity->account_id, blob_id); !deleted) {
+    return deleted;
+  }
+  // The file's node holds go with its HTTPS copy (FD010): the messages that name it are read from their rows.
+  const auto node_store = [this](const RelayId& relay_id) { return OurNodeStore(relay_id); };
+  for (const ContentRef& held : Attachments().OurHeldFilesWithRelayCopy(Store(), blob_id)) {
+    ReleaseNodeHolds(node_store, held);
+  }
+  return {};
 }
 
 AttachmentLimits ConversationsHub::CurrentAttachmentLimits() const {
@@ -1727,6 +1773,82 @@ Roe<Thread> ConversationsHub::AttachmentTargetThread(const std::string& thread_i
   return **thread;
 }
 
+std::shared_ptr<NodeRelayStore> ConversationsHub::OurNodeStore(const RelayId& relay_id) {
+  auto reach = relays_.NodeRelays().StoreReachOf(relay_id);
+  if (!reach) {
+    return nullptr;
+  }
+  return std::make_shared<NodeRelayStore>(NodeRelayStore::Parts{.relay_id = reach->relay_id,
+                                                                .transport = std::move(reach->transport),
+                                                                .audience = std::move(reach->audience),
+                                                                .opener = std::move(reach->opener),
+                                                                .account_id = std::move(reach->account_id),
+                                                                .sign = std::move(reach->sign),
+                                                                .now_ms = []() { return util::NowUnixMs(); }});
+}
+
+void ConversationsHub::SetFileCopies(ChatAttachmentUploadOptions& options, const Thread& thread, const bool large) {
+  // Who reads the file: the 1:1 peer, or the group's other members, as the roster has them now.
+  std::vector<std::string> readers;
+  const std::string own = OwnAccountId();
+  if (thread.kind == ThreadKind::Direct) {
+    if (thread.peer_identity_kind == "account" && !thread.peer_identity_value.empty()) {
+      readers.push_back(thread.peer_identity_value);
+    }
+  } else if (thread.kind == ThreadKind::Group && thread.group_id && group_roster_ != nullptr) {
+    auto members = group_roster_->ListMembers(*thread.group_id);
+    if (!members) {
+      return; // no roster to judge by: version 1
+    }
+    for (const GroupRosterMember& member : *members) {
+      if (member.member_identity != own) {
+        readers.push_back(member.member_identity);
+      }
+    }
+  }
+  options.plan = [this, readers, own](const uint64_t blob_length) {
+    if (!mesh_messaging_ || shutdown_requested_.load(std::memory_order_acquire)) {
+      return FileSendPlan{};
+    }
+    RecipientRelays& cards = mesh_messaging_->Delivery().Recipients();
+    FileSendFacts facts;
+    for (const std::string& account : readers) {
+      FileReader reader{.reads_v2 = cards.HasFeatures(account, kDeviceFeatureFileRefV2),
+                        .asks = cards.HasFeatures(account, kDeviceFeatureFileAsk),
+                        .delivery = cards.DeliveryOf(account)};
+      for (const AmpRelay& relay : cards.AmpOf(account)) {
+        reader.node_relays.push_back(relay.relay_id);
+      }
+      facts.readers.push_back(std::move(reader));
+    }
+    facts.own_reads_v2 = cards.HasFeatures(own, kDeviceFeatureFileRefV2);
+    facts.our_node_relays = relays_.NodeRelays().StoreRelays();
+    facts.usage = [this](const RelayId& relay_id) -> std::optional<StoreUsage> {
+      const std::shared_ptr<NodeRelayStore> store = OurNodeStore(relay_id);
+      auto usage = store ? store->Usage() : Roe<StoreResult<StoreUsage>>(Error("not reachable"));
+      if (!usage || !usage->outcome.ok() || !usage->answer) {
+        return std::nullopt;
+      }
+      return *usage->answer;
+    };
+    facts.blob_length = blob_length;
+    facts.has_https_store = BlobClient() != nullptr;
+    facts.now_ms = util::NowUnixMs();
+    return PlanFileSend(facts);
+  };
+  options.node.store = [this](const RelayId& relay_id) { return OurNodeStore(relay_id); };
+  options.node.stopping = [this]() { return transfer_lane_.Stopping(); };
+  options.node.run_beside = [this, large](std::function<void()> job) {
+    if (large && AppRuntime::IsRunning()) {
+      transfer_lane_.Post(LargeTransferLane::Direction::NodeUpload, std::move(job));
+    } else if (AppRuntime::IsRunning()) {
+      AppRuntime::PostWorkerNormal(std::move(job));
+    } else {
+      job();
+    }
+  };
+}
+
 void ConversationsHub::SendAttachmentAsync(const std::string& thread_id, OutgoingAttachment attachment,
                                            std::function<void(Roe<ThreadMessage>)> on_done,
                                            std::function<bool(uint64_t done, uint64_t total)> progress,
@@ -1777,6 +1899,7 @@ void ConversationsHub::SendAttachmentAsync(const std::string& thread_id, Outgoin
   if (!job->dek.empty() && !profile_id_.empty()) {
     upload_opts.outgoing = store.get(); // staged: a failed send can be resumed without the original file
     upload_opts.dek = job->dek;
+    SetFileCopies(upload_opts, active, job->bytes > kMaxDirectAttachmentBytes);
     upload_opts.on_staged = [job](const OutgoingAttachmentRecord& record) {
       job->record_id = record.id;
       job->plaintext.reset();
@@ -1889,6 +2012,7 @@ void ConversationsHub::ResumeAttachmentNow(const std::string& thread_id, const s
   upload_opts.cancelled = std::move(cancelled);
   upload_opts.outgoing = store.get();
   upload_opts.dek = dek;
+  SetFileCopies(upload_opts, *target, job->bytes > kMaxDirectAttachmentBytes);
   auto run = [this, job, finish, blob = BlobClient(), record = std::move(*record),
               upload_opts = std::move(upload_opts)]() mutable {
     ResumeChatAttachmentAsync(std::move(blob), Identity(), record, std::move(upload_opts),
@@ -2074,6 +2198,8 @@ void ConversationsHub::WireAttachmentDownloads() {
   attachment_downloads_->SetFetchDependencies(&Store(), contacts_, identity_,
                                               mesh_messaging_ ? mesh_messaging_->PeerBlobClient() : nullptr);
   attachment_downloads_->SetSuppressionStore(attachment_suppressions_.get());
+  // A version 2 file's holders: read as our account from our own node relays (projects/file-delivery).
+  attachment_downloads_->SetNodeStores([this](const RelayId& relay_id) { return OurNodeStore(relay_id); });
   attachment_downloads_->SetDownloadPolicy(EffectiveAttachmentDownloadPolicy(
       policy_.attachment_download_policy, policy_.attachment_auto_on_wifi, policy_.attachment_auto_on_cellular));
   FeedAttachmentNetwork();
@@ -2366,6 +2492,178 @@ void ConversationsHub::BindCardAskFamily() {
       }
     });
   }));
+}
+
+void ConversationsHub::BindDeviceFeaturesFamily() {
+  // Another device of ours tells what it can do: the device that issues our card writes it there (OwnAccount).
+  system_controls_.Bind(
+      device_features::MakeFamily([this](const device_features::Notice& notice, const SystemControlContext& context) {
+        return own_account_.DeviceFeatures().OnNotice(notice, context);
+      }));
+}
+
+void ConversationsHub::BindFileAskFamilies() {
+  file_ask_answerer_ = std::make_shared<FileAskAnswerer>(FileAskAnswerPorts{
+      .answers = [this](const std::string& to_device) { return own_account_.SpeaksFor(to_device); },
+      .asked_reference = [this](const FileAsk& ask, const std::string& asker) -> std::optional<ContentRef> {
+        return mesh_messaging_ ? mesh_messaging_->AskedFileReference(ask, asker) : std::nullopt;
+      },
+      .reseal = [this](const ContentRef& fields) { return ResealForFileAsk(fields); },
+      .node_store = [this](const RelayId& relay_id) { return OurNodeStore(relay_id); },
+      .https = [this](const std::filesystem::path& path, const uint64_t bytes) -> Roe<RelayFileUpload> {
+        const std::shared_ptr<IBlobClient> blob = BlobClient();
+        const std::string account = OwnAccountId();
+        if (!blob || account.empty()) {
+          return Error("No HTTPS relay to upload to");
+        }
+        return UploadRelayFile(*blob, account, path.string(), bytes, {});
+      },
+      .send_offer = [this](const std::string& asker, const FileOffer& offer) -> Roe<void> {
+        auto notice = file_ask::BuildOffer(offer);
+        if (!notice) {
+          return notice.error();
+        }
+        if (!mesh_messaging_ || shutdown_requested_.load(std::memory_order_acquire)) {
+          return Error("Messaging stopped");
+        }
+        return mesh_messaging_->Delivery().Lane().Send(asker, *notice);
+      },
+      .now_ms = []() { return util::NowUnixMs(); }});
+  // An ask for a file of ours: answered on the node upload lane (it may upload), one at a time.
+  system_controls_.Bind(file_ask::MakeAskFamily([this, answerer = file_ask_answerer_](FileAsk ask, std::string asker) {
+    if (!AppRuntime::IsRunning()) {
+      return;
+    }
+    transfer_lane_.Post(LargeTransferLane::Direction::NodeUpload,
+                        [answerer, ask = std::move(ask), asker = std::move(asker)]() { answerer->Answer(ask, asker); });
+  }));
+  // An offer for a file we asked about (any device of ours may have asked): its place kept; the asking device
+  // fetches again. The place is checked as any other: the bytes must be the referenced file's.
+  system_controls_.Bind(file_ask::MakeOfferFamily([this](FileOffer offer, std::string /*answerer*/) {
+    if (!attachment_downloads_) {
+      return;
+    }
+    std::optional<AskedMessage> asked = Attachments().FileOffers().Take(offer, util::NowUnixMs());
+    const bool placed = offer.result == FileOfferResult::Node || offer.result == FileOfferResult::Url;
+    if (!asked || !placed || !AppRuntime::IsRunning()) {
+      return;
+    }
+    AppRuntime::PostWorkerNormal([this, asked = std::move(*asked)]() {
+      if (attachment_downloads_ && IsInitialized()) {
+        Attachments().RetryDownload(asked.thread_id, asked.message_id, Store());
+      }
+    });
+  }));
+}
+
+Roe<std::filesystem::path> ConversationsHub::ResealForFileAsk(const ContentRef& fields) {
+  const std::shared_ptr<CasStore> content = Content();
+  const ByteVector dek = Attachments().CopyDek();
+  if (!content || dek.empty()) {
+    return Error("The content store is locked");
+  }
+  auto plaintext = LoadAttachmentPlaintext(*content, fields.content_hash, dek);
+  if (!plaintext) {
+    return plaintext.error();
+  }
+  auto sealed = AttachmentContentCipher::EncryptWithNonce(fields.content_key, *plaintext, fields.blob_nonce);
+  if (!sealed) {
+    return sealed.error();
+  }
+  const std::filesystem::path dir = std::filesystem::path(data_dir_) / "blob_cipher" / "reshare";
+  std::error_code made;
+  std::filesystem::create_directories(dir, made);
+  if (made) {
+    return Error("Cannot write the sealed copy: " + made.message());
+  }
+  const std::filesystem::path path = dir / util::GenerateUuid();
+  std::ofstream out(path, std::ios::binary | std::ios::trunc);
+  out.write(reinterpret_cast<const char*>(sealed->ciphertext.data()),
+            static_cast<std::streamsize>(sealed->ciphertext.size()));
+  out.close();
+  if (!out) {
+    std::error_code ignored;
+    std::filesystem::remove(path, ignored);
+    return Error("Cannot write the sealed copy");
+  }
+  return path;
+}
+
+Roe<void> ConversationsHub::AskForFile(const std::string& thread_id, const std::string& message_id) {
+  if (!IsInitialized() || !mesh_messaging_ || !attachment_downloads_) {
+    return Error("Messaging is not ready");
+  }
+  auto message = Store().GetMessage(thread_id, message_id);
+  if (!message || !*message) {
+    return Error("No such message");
+  }
+  const ThreadMessage& row = **message;
+  if (row.sender_contact_id.empty() || row.sender_contact_id == kLocalSelfContactId) {
+    return Error("Not a received file");
+  }
+  auto fields = ChatPayloadCodec::DecodeAttachmentJson(row.payload_json);
+  if (!fields) {
+    return Error("Not a received file");
+  }
+  const std::string& sender = row.sender_contact_id;
+  if (!mesh_messaging_->Delivery().Recipients().HasFeatures(sender, kDeviceFeatureFileAsk)) {
+    return Error("The file is no longer available"); // the sender's app cannot answer an ask
+  }
+  FileOfferBook& offers = Attachments().FileOffers();
+  const AskedFile file = AskedFileOf(*fields);
+  const int64_t now_ms = util::NowUnixMs();
+  if (!offers.MayAsk(file, now_ms)) {
+    return Error("Asked already today");
+  }
+  auto self = mesh_messaging_->OwnAccountCards().DevicePeerId();
+  if (!self) {
+    return self.error();
+  }
+  // The device that sent it answers; a message without it is answered by the sender's main device.
+  std::optional<std::string> to_device = row.sender_device;
+  if (!to_device) {
+    to_device = mesh_messaging_->MainDeviceOf(sender);
+  }
+  if (!to_device) {
+    return Error("The sender's devices are not known");
+  }
+  auto thread = Store().GetThread(thread_id);
+  FileAsk ask{.message_id = message_id,
+              .group_id = thread && *thread && (*thread)->group_id ? *(*thread)->group_id : std::string(),
+              .file = file,
+              .to_device = *to_device,
+              .from_device = *self,
+              .can_https = true};
+  for (const RelayId& relay_id : relays_.NodeRelays().StoreRelays()) {
+    if (ask.can_nodes.size() < 8) {
+      ask.can_nodes.push_back(relay_id.ToString());
+    }
+  }
+  auto notice = file_ask::BuildAsk(ask);
+  if (!notice) {
+    return notice.error();
+  }
+  // With our card: the asking device may be one the sender does not know yet.
+  if (auto sent = mesh_messaging_->Delivery().Lane().Send(sender, *notice, false, true); !sent) {
+    return sent.error();
+  }
+  offers.NoteAsked(file, AskedMessage{.thread_id = thread_id, .message_id = message_id}, now_ms);
+  return {};
+}
+
+std::optional<FileOffer> ConversationsHub::FileAskRefusal(const std::string& thread_id, const std::string& message_id) {
+  if (!IsInitialized() || !attachment_downloads_) {
+    return std::nullopt;
+  }
+  auto message = Store().GetMessage(thread_id, message_id);
+  if (!message || !*message) {
+    return std::nullopt;
+  }
+  auto fields = ChatPayloadCodec::DecodeAttachmentJson((*message)->payload_json);
+  if (!fields) {
+    return std::nullopt;
+  }
+  return Attachments().FileOffers().LastRefusal(AskedFileOf(*fields));
 }
 
 void ConversationsHub::BindGroupLinkJoinFamily() {
@@ -2840,6 +3138,9 @@ void ConversationsHub::Shutdown() {
   relays_.Clients().Sender().SetOnCopyAccepted(nullptr);
   system_controls_.Unbind(relay_grant::kFamily);
   system_controls_.Unbind(relay_invite::kFamily);
+  system_controls_.Unbind(device_features::kFamily);
+  system_controls_.Unbind(kFileAskFamily);
+  system_controls_.Unbind(kFileOfferFamily);
   if (peer_cards_) {
     peer_cards_->SetOnDevicesAdded(nullptr);
   }

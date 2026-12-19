@@ -28,6 +28,7 @@ if(NOT PP_HEADLESS)
       hub/ContactRefreshWorkflow.cpp
       hub/KnownPeople.cpp
       hub/OwnAccount.cpp
+      hub/OwnDeviceFeatures.cpp
       hub/OwnProfileIconSync.cpp
       hub/PeopleSearch.cpp
       hub/ProviderRegistrations.cpp

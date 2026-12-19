@@ -14,6 +14,7 @@
 #include "content/PrivateContent.h"
 #include "messaging/types/AiImageRef.h"
 #include "delivery/ChatPayloadCodec.h"
+#include "content/RelayFileUrl.h"
 #include "messaging/voice/AudioFileTags.h"
 #include "messaging/attachments/AttachmentFetch.h"
 #include "common/runtime/AppRuntime.h"
@@ -40,6 +41,8 @@ logging::ShareWord FetchSourceWord(const AttachmentFetchSource source) {
       return "peer";
     case AttachmentFetchSource::Server:
       return "server";
+    case AttachmentFetchSource::Node:
+      return "node";
     case AttachmentFetchSource::None:
     default:
       return "none";
@@ -47,7 +50,7 @@ logging::ShareWord FetchSourceWord(const AttachmentFetchSource source) {
 }
 
 /**
- * `attachment.fetch`: one line per finished download. `source` pushed / peer / server, `ms` from its start to stored,
+ * `attachment.fetch`: one line per finished download. `source` pushed / peer / node / server, `ms` from its start to stored,
  * `bytes` the declared size, `result` ok / failed / not_ready / not_stored / cancelled, `queued` the jobs still waiting
  * when it started, `own` 1 when another of the account's devices sent it. No ids, names, hashes or links.
  */
@@ -161,6 +164,25 @@ void AttachmentFetchWorkflow::SetFetchDependencies(IThreadStore* store, Contacts
   contacts_ = contacts;
   identity_ = identity;
   peer_client_ = peer_client;
+}
+
+namespace {
+
+/** The ladder's step 5 from the offers kept for the file. */
+void SetOfferedPlaces(AttachmentFetchContext& context, const std::shared_ptr<FileOfferBook>& offers) {
+  context.offered_places = [offers](const ContentRef& fields) {
+    return offers->Places(AskedFileOf(fields), util::NowUnixMs());
+  };
+  context.offered_place_failed = [offers](const ContentRef& fields, const OfferedPlace& place) {
+    offers->PlaceFailed(AskedFileOf(fields), place);
+  };
+}
+
+} // namespace
+
+void AttachmentFetchWorkflow::SetNodeStores(NodeStoreLookup node_stores) {
+  std::lock_guard lock(mutex_);
+  node_stores_ = std::move(node_stores);
 }
 
 void AttachmentFetchWorkflow::SetSuppressionStore(AttachmentSuppressionStore* suppression) {
@@ -642,6 +664,11 @@ void AttachmentFetchWorkflow::EnqueueJob(Job job, const bool force) {
   fetch_context.store = store_;
   fetch_context.peer_client = peer_client_;
   fetch_context.profile_data_dir = profile_dir_;
+  {
+    std::lock_guard lock(mutex_);
+    fetch_context.node_stores = node_stores_;
+  }
+  SetOfferedPlaces(fetch_context, file_offers_);
   if (!CanFetchAttachment(job.fields, fetch_context)) {
     return;
   }
@@ -1137,6 +1164,11 @@ void AttachmentFetchWorkflow::RunJobAsync(Job job, std::function<void()> on_done
   context.profile_data_dir = profile_dir_;
   context.allow_local_cdn_for_test = allow_local_cdn_for_test_;
   context.run_peer_answer_inline_for_test = run_peer_answer_inline_for_test_;
+  {
+    std::lock_guard lock(mutex_);
+    context.node_stores = node_stores_;
+  }
+  SetOfferedPlaces(context, file_offers_);
   context.source = std::make_shared<std::atomic<AttachmentFetchSource>>(AttachmentFetchSource::None);
   // Percent of the CDN download for the card; a cancel (a tap on the ring, a deleted message) ends the transfer. Only
   // this transfer's own token counts: a newer download of the same file never keeps a cancelled one going.
@@ -2250,6 +2282,28 @@ Roe<void> AttachmentFetchWorkflow::PrepareThreadHistoryClear(const std::string& 
 bool AttachmentFetchWorkflow::SuppressedIn(const std::string& thread_id,
                                            const std::vector<uint8_t>& content_hash) const {
   return suppression_ != nullptr && suppression_->IsSuppressed(thread_id, content_hash);
+}
+
+std::vector<ContentRef> AttachmentFetchWorkflow::OurHeldFilesWithRelayCopy(IThreadStore& store,
+                                                                           const std::string& relay_blob_id) {
+  std::vector<ContentRef> held;
+  auto threads = store.ListThreads();
+  if (!threads || relay_blob_id.empty()) {
+    return held;
+  }
+  for (const Thread& thread : *threads) {
+    (void)ForEachMessageNewestFirst(store, thread.id, [&](const ThreadMessage& message) {
+      if (message.sender_contact_id != kLocalSelfContactId || message.content_type != ChatContentType::Attachment) {
+        return;
+      }
+      auto fields = ChatPayloadCodec::DecodeAttachmentJson(message.payload_json);
+      if (fields && fields->IsVersion2() && !fields->holders.empty() &&
+          RelayFileUrl::BlobIdOf(fields->url) == relay_blob_id) {
+        held.push_back(std::move(*fields));
+      }
+    });
+  }
+  return held;
 }
 
 std::vector<StoredAttachmentItem> AttachmentFetchWorkflow::ListStoredAttachments(IThreadStore& store) {

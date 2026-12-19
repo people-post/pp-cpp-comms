@@ -314,6 +314,9 @@ TEST_F(ControlLaneTest, LaneRecordsCarryTheirRetentionTier) {
     EXPECT_EQ(send_typed("account:stranger", call, false).relay_ttl_s, kLiveSessionSignalRelayTtlS) << call;
   }
   EXPECT_EQ(send_typed("account:stranger", "device_list", false).relay_ttl_s, kDeviceListRelayTtlS);
+  for (const char* week : {kDeviceFeaturesControlType, kFileAskControlType, kFileOfferControlType}) {
+    EXPECT_EQ(send_typed("account:stranger", week, false).relay_ttl_s, kDeviceListRelayTtlS) << week << ": a week";
+  }
   EXPECT_EQ(send_typed("account:stranger", "card_ask", false).relay_ttl_s, kControlLaneRelayTtlMs / 1000);
   EXPECT_EQ(send_typed("account:stranger", "relay_grant", true).relay_ttl_s, 0) << "kept: the relay's full window";
 }

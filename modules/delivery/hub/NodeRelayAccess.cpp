@@ -211,10 +211,12 @@ void NodeRelayAccess::SetOnMail(std::function<void()> on_mail) {
 void NodeRelayAccess::AttachMesh(PeerPorts& ports, std::function<void(std::function<void()>)> post_worker) {
   std::shared_ptr<PeerPort> call = ports.Port(kRpcRelayProtocolId, RelayCallPolicy());
   std::shared_ptr<PeerPort> watch = ports.Port(kRpcRelayProtocolId, RelayWatchPolicy());
+  std::shared_ptr<PeerPort> store = ports.Port(std::string(kRelayStoreProtocol), RelayStoreChannelPolicy());
   {
     std::lock_guard lock(mu_);
     call_port_ = std::move(call);
     watch_port_ = std::move(watch);
+    store_port_ = std::move(store);
     post_worker_ = std::move(post_worker);
   }
   Rebuild();
@@ -226,6 +228,7 @@ void NodeRelayAccess::DetachMesh() {
     std::lock_guard lock(mu_);
     call_port_ = nullptr;
     watch_port_ = nullptr;
+    store_port_ = nullptr;
     post_worker_ = nullptr;
     going = std::move(clients_);
     clients_.clear();
@@ -284,6 +287,11 @@ void NodeRelayAccess::Rebuild() {
       Clients clients{.key = key};
       clients.transport = std::make_shared<AmpRelayTransport>(call_port_, relay.peer_id, relay.addrs);
       const auto audience = std::make_shared<NodeRelayAudience>(relay.peer_id);
+      clients.relay_id = relay.relay_id;
+      clients.audience = audience;
+      if (store_port_ != nullptr) {
+        clients.store_opener = std::make_shared<AmpStoreChannelOpener>(store_port_, relay.peer_id, relay.addrs);
+      }
       clients.mailbox = std::make_shared<RelayMailboxClient>(clients.transport);
       clients.mailbox->SetAuthSigner(signer_);
       clients.mailbox->SetAudience(audience);
@@ -545,6 +553,40 @@ DeliveryMode NodeRelayAccess::Delivery() const {
 
 std::vector<RelayId> NodeRelayAccess::OwnedBy(const std::string& account_id) const {
   return store_ ? store_->List().OwnedBy(account_id) : std::vector<RelayId>{};
+}
+
+std::optional<NodeRelayAccess::StoreReach> NodeRelayAccess::StoreReachOf(const RelayId& relay_id) const {
+  const OurNodeRelaysList list = store_ ? store_->List() : OurNodeRelaysList{};
+  const auto listed = std::find_if(list.relays.begin(), list.relays.end(),
+                                   [&relay_id](const OurNodeRelay& relay) { return relay.relay_id == relay_id; });
+  if (listed == list.relays.end() || listed->registration.state != RelayRegistrationRecord::State::Registered) {
+    return std::nullopt;
+  }
+  const std::string account_id = ports_.account_id ? ports_.account_id() : std::string();
+  std::lock_guard lock(mu_);
+  const std::string key = NodeRelayKey(relay_id);
+  const auto clients =
+      std::find_if(clients_.begin(), clients_.end(), [&key](const Clients& c) { return c.key == key; });
+  if (clients == clients_.end() || !clients->store_opener || account_id.empty() || !signer_) {
+    return std::nullopt;
+  }
+  return StoreReach{.relay_id = relay_id,
+                    .transport = clients->transport,
+                    .audience = clients->audience,
+                    .opener = clients->store_opener,
+                    .account_id = account_id,
+                    .sign = signer_};
+}
+
+std::vector<RelayId> NodeRelayAccess::StoreRelays() const {
+  std::vector<RelayId> out;
+  const OurNodeRelaysList list = store_ ? store_->List() : OurNodeRelaysList{};
+  for (const OurNodeRelay& relay : list.relays) {
+    if (StoreReachOf(relay.relay_id)) {
+      out.push_back(relay.relay_id);
+    }
+  }
+  return out;
 }
 
 } // namespace pp::delivery
