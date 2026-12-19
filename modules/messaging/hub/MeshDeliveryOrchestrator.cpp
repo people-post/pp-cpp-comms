@@ -509,55 +509,82 @@ void MeshDeliveryOrchestrator::NoteMissingCopy(const RelayReceiveOutcome::Missin
   });
 }
 
-void MeshDeliveryOrchestrator::AnswerCopyAsk(const CopyAsk& ask, const std::string& asker_account) {
-  auto self = own_cards_.DevicePeerId();
-  if (!self || *self != ask.to_device) {
-    return; // another device of ours sent it (each holds its own sessions)
-  }
+std::optional<MeshDeliveryOrchestrator::AskedMessage> MeshDeliveryOrchestrator::FindAskedMessage(
+    const std::string& message_id, const std::string& group_id, const std::string& from_device,
+    const std::string& asker_account) {
   Roe<std::optional<Thread>> thread = std::optional<Thread>{};
-  if (!ask.group_id.empty()) {
-    thread = store_.FindGroupThread(ask.group_id);
+  if (!group_id.empty()) {
+    thread = store_.FindGroupThread(group_id);
   } else {
     thread = store_.FindDirectThread(DirectChatTarget{
         .peer_identity_kind = "account", .peer_identity_value = asker_account, .channel = ThreadChannel::E2ePublic});
   }
   if (!thread || !*thread) {
-    return;
+    return std::nullopt;
   }
-  auto found = store_.GetMessage((*thread)->id, ask.message_id);
+  auto found = store_.GetMessage((*thread)->id, message_id);
   if (!found || !*found) {
-    return;
+    return std::nullopt;
   }
+  // Ours (this device's or a sibling's) and chat content.
   const ThreadMessage& message = **found;
-  // Ours, sent from this device (not a sibling's copy), and chat content.
-  if (message.sender_contact_id != kLocalSelfContactId || message.sender_device ||
-      message.content_type == ChatContentType::System || message.content_type == ChatContentType::Deleted) {
-    return;
+  if (message.sender_contact_id != kLocalSelfContactId || message.content_type == ChatContentType::System ||
+      message.content_type == ChatContentType::Deleted) {
+    return std::nullopt;
   }
-  if (!ask.group_id.empty()) {
-    auto member = group_roster_.IsMember(ask.group_id, asker_account);
+  if (!group_id.empty()) {
+    auto member = group_roster_.IsMember(group_id, asker_account);
     if (!member || !*member) {
-      return; // not one of the group's: no copy of its messages
+      return std::nullopt; // not one of the group's: none of its messages
     }
   }
-  // The asking device as the asker's account card lists it (the ask carried the card: just learned).
-  std::optional<AccountCardDevice> device;
+  // The asking device as the asker's account card lists it (an ask that carried the card: just learned).
   for (const AccountCardDevice& listed : PeerDevices(asker_account)) {
-    if (listed.peer_id == ask.from_device) {
-      device = listed;
+    if (listed.peer_id == from_device) {
+      return AskedMessage{.thread = std::move(**thread), .message = std::move(**found), .device = listed};
     }
   }
-  if (!device) {
-    log().info << "copy ask from a device not on " << asker_account << "'s card: " << ask.from_device;
-    return;
+  log().info << "ask from a device not on " << asker_account << "'s card: " << from_device;
+  return std::nullopt;
+}
+
+void MeshDeliveryOrchestrator::AnswerCopyAsk(const CopyAsk& ask, const std::string& asker_account) {
+  auto self = own_cards_.DevicePeerId();
+  if (!self || *self != ask.to_device) {
+    return; // another device of ours sent it (each holds its own sessions)
   }
-  auto sent = ask.group_id.empty() ? ResendDirectCopy(**thread, message, asker_account, *device)
-                                   : ResendGroupCopy(**thread, message, asker_account, *device);
+  std::optional<AskedMessage> asked = FindAskedMessage(ask.message_id, ask.group_id, ask.from_device, asker_account);
+  if (!asked || asked->message.sender_device) {
+    return; // not one this device sent (a sibling's copy is not ours to seal again)
+  }
+  auto sent = ask.group_id.empty() ? ResendDirectCopy(asked->thread, asked->message, asker_account, asked->device)
+                                   : ResendGroupCopy(asked->thread, asked->message, asker_account, asked->device);
   if (!sent) {
     log().warning << "copy not resent message_id=" << ask.message_id << ": " << sent.error().message;
     return;
   }
-  log().info << "copy resent message_id=" << ask.message_id << " to " << device->peer_id;
+  log().info << "copy resent message_id=" << ask.message_id << " to " << asked->device.peer_id;
+}
+
+std::optional<ContentRef> MeshDeliveryOrchestrator::AskedFileReference(const FileAsk& ask,
+                                                                       const std::string& asker_account) {
+  std::optional<AskedMessage> asked = FindAskedMessage(ask.message_id, ask.group_id, ask.from_device, asker_account);
+  if (!asked) {
+    return std::nullopt;
+  }
+  auto fields = ChatPayloadCodec::DecodeAttachmentJson(asked->message.payload_json);
+  if (!fields) {
+    return std::nullopt;
+  }
+  return std::move(*fields);
+}
+
+std::optional<std::string> MeshDeliveryOrchestrator::MainDeviceOf(const std::string& account) {
+  std::vector<AccountCardDevice> devices = PeerDevices(account);
+  if (devices.empty()) {
+    return std::nullopt;
+  }
+  return devices.front().peer_id;
 }
 
 Roe<void> MeshDeliveryOrchestrator::ResendDirectCopy(const Thread& thread, const ThreadMessage& message,

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "content/RelayFileTransfer.h"
+#include "messaging/attachments/FileOffers.h"
 #include "messaging/attachments/HolderFetch.h"
 #include "delivery/RelayClients.h"
 #include "delivery/types/ChatPayloadTypes.h"
@@ -44,6 +45,10 @@ struct AttachmentFetchContext {
   bool run_peer_answer_inline_for_test = false;
   /** Our node relays' stores, for a version 2 reference's holders; none: the holders are skipped. */
   NodeStoreLookup node_stores;
+  /** The places file offers gave for a reference, newest first (the ladder's step 5); none: not asked. */
+  std::function<std::vector<OfferedPlace>(const ContentRef& fields)> offered_places;
+  /** An offered place did not give the reference's bytes. */
+  std::function<void(const ContentRef& fields, const OfferedPlace& place)> offered_place_failed;
   /** Optional: set to where the result came from (the `attachment.fetch` metric); read once the fetch has finished. */
   std::shared_ptr<std::atomic<AttachmentFetchSource>> source;
 };
@@ -66,7 +71,8 @@ bool IsTheReferencedBlob(const ContentRef& fields, const std::vector<uint8_t>& c
 
 /**
  * Fetch ciphertext (projects/file-delivery DESIGN.md § The fetch ladder): a pending pushed copy; the sender's device
- * for a small file or one with no other place; a version 2 reference's holders, in order; the CDN GET.
+ * for a small file or one with no other place; a version 2 reference's holders, in order; the CDN GET; the places file
+ * offers gave.
  */
 Roe<std::vector<uint8_t>> FetchAttachmentCiphertext(const ContentRef& fields, const AttachmentFetchContext& context);
 void FetchAttachmentCiphertextAsync(const ContentRef& fields, const AttachmentFetchContext& context,

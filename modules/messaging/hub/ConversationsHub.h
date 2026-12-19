@@ -56,6 +56,7 @@
 #include "messaging/attachments/StoredAttachments.h"
 #include "messaging/AttachmentLimits.h"
 #include "messaging/AttachmentSuppressionStore.h"
+#include "messaging/FileAsk.h"
 #include "messaging/types/OutgoingAttachment.h"
 #include "messaging/hub/AgentInboundPorts.h"
 #include "messaging/hub/MessageRouter.h"
@@ -90,6 +91,7 @@
 #include <unordered_map>
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <map>
@@ -112,6 +114,7 @@ class IPeerSessionStore;
 namespace pp::messaging {
 
 class AttachmentFetchWorkflow;
+class FileAskAnswerer;
 struct ChatAttachmentUploadOptions;
 
 /**
@@ -590,6 +593,16 @@ public:
   void RequestAttachmentDownload(const std::string& thread_id, const std::string& message_id);
   /** A tap on a download's ring: it stops and becomes a Download row (AttachmentFetchWorkflow::CancelDownload). */
   void CancelAttachmentDownload(const std::string& thread_id, const std::string& message_id);
+  /**
+   * The person asks the sender for a received file the fetch could not get (projects/file-delivery DESIGN.md § The
+   * file ask): a file ask to the sender's account, once a day per file unless the place last offered failed. The offer
+   * comes back on the control lane; the file is fetched again from its place then. An error says why no ask went: the
+   * sender's app cannot answer one (the file is no longer available), asked already today, not a received file.
+   * Blocks briefly (a lane send): a worker.
+   */
+  Roe<void> AskForFile(const std::string& thread_id, const std::string& message_id);
+  /** The sender's last answer to an ask about the message's file that gave no place (gone, busy, cannot_place). */
+  std::optional<FileOffer> FileAskRefusal(const std::string& thread_id, const std::string& message_id);
   /** Me → Storage → Manage storage (AttachmentFetchWorkflow): blocking, call on a worker. */
   std::vector<StoredAttachmentItem> ListStoredAttachments();
   uint64_t ReleasableAttachmentBytes(const std::vector<StoredAttachmentRef>& items);
@@ -840,6 +853,10 @@ private:
   void BindCardAskFamily();
   /** Our other devices' features, told on the control lane, for our card (OwnAccount). */
   void BindDeviceFeaturesFamily();
+  /** Asks for a file of ours (answered on the node upload lane) and offers for a file we asked about. */
+  void BindFileAskFamilies();
+  /** A file of ours sealed again from the content store (its own key and nonce) into a file of its own. */
+  Roe<std::filesystem::path> ResealForFileAsk(const ContentRef& fields);
   /** The relay grants: their store, who is granted, the relay client's hooks, the lane family. */
   void WireRelayGrants();
   /** Issue or renew the grant of every granted peer that needs one; stop the blocked ones'. On a worker. */
@@ -1151,6 +1168,8 @@ private:
    * destructor before anything a job uses goes away.
    */
   LargeTransferLane transfer_lane_;
+  /** The answers to file asks about our files (BindFileAskFamilies). */
+  std::shared_ptr<FileAskAnswerer> file_ask_answerer_;
 };
 
 /** Preferred name for the app messaging assembler (borrows MeshHost; the profile session hears its lifecycle). */

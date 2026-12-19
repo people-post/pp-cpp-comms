@@ -14,6 +14,7 @@
 #include "messaging/CardAskGate.h"
 #include "messaging/PeerUpdateMarks.h"
 #include "messaging/CopyAsk.h"
+#include "messaging/FileAsk.h"
 #include "messaging/types/IThreadMentionsStore.h"
 #include "messaging/SentCopy.h"
 #include "delivery/DeliveryNotice.h"
@@ -252,6 +253,13 @@ public:
    * is on the asker's card, seal it one copy in their device pair and send it (direct or group).
    */
   void AnswerCopyAsk(const CopyAsk& ask, const std::string& asker_account);
+  /**
+   * The file a file ask is about: the reference of a message of ours (any of our devices sent it) that the asker may
+   * read — the 1:1 peer, or a current member of the group — asked from a device on the asker's card. None otherwise.
+   */
+  std::optional<ContentRef> AskedFileReference(const FileAsk& ask, const std::string& asker_account);
+  /** The main device of `account` as its card lists it (the first); none without a card. */
+  std::optional<std::string> MainDeviceOf(const std::string& account);
   /** Another account asks for our newer card (`card_ask`): the device named sends it (`device_list`). */
   void AnswerCardAsk(const std::string& to_device, const std::string& asker_account);
   /**
@@ -602,6 +610,15 @@ private:
   void ReplayHeldControl(const std::string& account);
   static constexpr int64_t kShowCardGapMs = 10 * 60 * 1000;
   std::map<std::string, int64_t> cards_shown_; // account → when last told, monotonic (under card_asks_mutex_)
+  /** A message of ours someone asked about, its thread, and the asking device as the asker's card lists it. */
+  struct AskedMessage {
+    Thread thread;
+    ThreadMessage message;
+    AccountCardDevice device;
+  };
+  /** The checks every ask about a message of ours goes through (copy_ask, file_ask). */
+  std::optional<AskedMessage> FindAskedMessage(const std::string& message_id, const std::string& group_id,
+                                               const std::string& from_device, const std::string& asker_account);
   Roe<void> ResendDirectCopy(const Thread& thread, const ThreadMessage& message, const std::string& asker,
                              const AccountCardDevice& device);
   Roe<void> ResendGroupCopy(const Thread& thread, const ThreadMessage& message, const std::string& asker,

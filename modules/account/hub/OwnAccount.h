@@ -142,6 +142,11 @@ public:
   /** This device is the account's main one (or the account has no card yet). */
   bool IsMainDevice();
   /**
+   * This device speaks for `device` of ours: it is that device, or the main one when our device list no longer lists
+   * it (a replaced phone's asks go to the main device). Any thread.
+   */
+  bool SpeaksFor(const std::string& device);
+  /**
    * Messaging built: a device just joined our list (we are the master) is announced to our contacts and the locker is
    * read. The owner's thread.
    */

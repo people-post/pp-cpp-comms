@@ -1,5 +1,6 @@
 #pragma once
 
+#include "messaging/attachments/FileOffers.h"
 #include "messaging/attachments/HolderFetch.h"
 #include "messaging/types/AttachmentDownloadState.h"
 #include "content/CasStore.h"
@@ -73,6 +74,8 @@ public:
   void SetSuppressionStore(AttachmentSuppressionStore* suppression);
   /** Our node relays' stores, for a version 2 reference's holders (AttachmentFetchContext::node_stores). Any thread. */
   void SetNodeStores(NodeStoreLookup node_stores);
+  /** The places file offers gave, the fetch ladder's step 5 (FileOfferBook). Any thread. */
+  FileOfferBook& FileOffers() { return *file_offers_; }
   void SetDownloadPolicy(AttachmentDownloadPolicy policy);
   /**
    * Whether the current network is one "download everything" (AlwaysAuto) applies on; called once the network
@@ -481,7 +484,9 @@ private:
   IdentityStore* identity_ = nullptr;
   IChatBlobPeerClient* peer_client_ = nullptr;
   AttachmentSuppressionStore* suppression_ = nullptr;
-  NodeStoreLookup node_stores_;                                       // under mutex_
+  NodeStoreLookup node_stores_; // under mutex_
+  /** Shared with the fetches under way (a context may outlive a rewire). */
+  const std::shared_ptr<FileOfferBook> file_offers_ = std::make_shared<FileOfferBook>();
   AttachmentDownloadPolicy policy_ = AttachmentDownloadPolicy::Smart; // under mutex_
   /** Under mutex_. Whether the network allows "download everything"; none: not known yet. */
   std::optional<bool> network_allows_all_auto_;

@@ -62,8 +62,8 @@ void FetchAttachmentCiphertextFromPeerAsync(const ContentRef& fields, const Atta
   context.peer_client->FetchChatBlobAsync(*request, std::move(finish));
 }
 
-/** After the device steps: a version 2 reference's holders in order, then the share link. Blocking. */
-Roe<std::vector<uint8_t>> FetchFromPlaces(const ContentRef& fields, const AttachmentFetchContext& context) {
+/** The reference's own places: a version 2 reference's holders in order, then the share link. Blocking. */
+Roe<std::vector<uint8_t>> FetchFromReference(const ContentRef& fields, const AttachmentFetchContext& context) {
   if (fields.IsVersion2() && !fields.holders.empty() && context.node_stores) {
     auto held = FetchFromHolders(fields, context.node_stores, context.progress);
     if (held) {
@@ -78,6 +78,37 @@ Roe<std::vector<uint8_t>> FetchFromPlaces(const ContentRef& fields, const Attach
   }
   NoteSource(context, AttachmentFetchSource::Server);
   return FetchRelayFileCiphertext(fields, RelayFileOptions(context));
+}
+
+/**
+ * After the device steps: the reference's places, then the places file offers gave for it, newest first (a place
+ * that does not give the bytes is told, so it is not tried again). Blocking.
+ */
+Roe<std::vector<uint8_t>> FetchFromPlaces(const ContentRef& fields, const AttachmentFetchContext& context) {
+  Roe<std::vector<uint8_t>> fetched = FetchFromReference(fields, context);
+  if (fetched || !context.offered_places) {
+    return fetched;
+  }
+  for (const OfferedPlace& place : context.offered_places(fields)) {
+    ContentRef at = fields;
+    at.holders.clear();
+    at.url = place.url;
+    if (!place.relay_id.empty()) {
+      auto relay_id = RelayId::Parse(place.relay_id);
+      if (!relay_id || !fields.IsVersion2() || !context.node_stores) {
+        continue;
+      }
+      at.holders.push_back(*relay_id);
+    }
+    auto offered = FetchFromReference(at, context);
+    if (offered && IsTheReferencedBlob(fields, *offered)) {
+      return offered;
+    }
+    if (context.offered_place_failed) {
+      context.offered_place_failed(fields, place);
+    }
+  }
+  return fetched;
 }
 
 } // namespace
@@ -100,6 +131,9 @@ bool CanFetchAttachment(const ContentRef& fields, const AttachmentFetchContext& 
     return true;
   }
   if (fields.IsVersion2() && !fields.holders.empty() && context.node_stores) {
+    return true;
+  }
+  if (context.offered_places && !context.offered_places(fields).empty()) {
     return true;
   }
   if (!context.profile_data_dir.empty() && !context.thread_id.empty() &&

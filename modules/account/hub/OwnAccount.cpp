@@ -208,6 +208,23 @@ bool OwnAccount::IsMainDevice() {
   return !devices || devices->devices.empty() || devices->devices.front().peer_id == devices->self_peer_id;
 }
 
+bool OwnAccount::SpeaksFor(const std::string& device) {
+  OwnCards* const own = Own();
+  if (own == nullptr || device.empty()) {
+    return false;
+  }
+  auto devices = own->Devices();
+  if (!devices || devices->devices.empty() || devices->self_peer_id.empty()) {
+    return false;
+  }
+  if (device == devices->self_peer_id) {
+    return true;
+  }
+  const bool listed = std::any_of(devices->devices.begin(), devices->devices.end(),
+                                  [&](const auto& listed_device) { return listed_device.peer_id == device; });
+  return !listed && devices->devices.front().peer_id == devices->self_peer_id;
+}
+
 void OwnAccount::WireDeviceJoined() {
   OwnCards* const own = Own();
   if (own == nullptr) {

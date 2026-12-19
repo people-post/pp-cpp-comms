@@ -4,6 +4,8 @@
 #include "delivery/DeviceFeaturesNotice.h"
 #include "core/people/DeviceFeatures.h"
 #include "messaging/attachments/SentRelayFile.h"
+#include "messaging/attachments/FileAskAnswerer.h"
+#include "messaging/attachments/FileOffers.h"
 
 #include "core/tls/RelayClientHeader.h"
 
@@ -78,6 +80,7 @@
 #include "common/Utilities.h"
 
 #include <algorithm>
+#include <fstream>
 #include <future>
 #include <chrono>
 #include <filesystem>
@@ -362,6 +365,8 @@ void ConversationsHub::DiscardMessagingBringUp() {
   system_controls_.Unbind(relay_grant::kFamily);
   system_controls_.Unbind(relay_invite::kFamily);
   system_controls_.Unbind(device_features::kFamily);
+  system_controls_.Unbind(kFileAskFamily);
+  system_controls_.Unbind(kFileOfferFamily);
   relays_.Clients().SetRelaySendHooks({});
   relays_.Clients().Sender().SetRoutes({});
   relays_.Clients().Sender().SetOnCopyAccepted(nullptr);
@@ -927,6 +932,7 @@ void ConversationsHub::BuildMessagingObjects() {
   BindCopyAskFamily();
   BindCardAskFamily();
   BindDeviceFeaturesFamily();
+  BindFileAskFamilies();
   WireRelayGrants();
   group_links_ = std::make_unique<GroupInviteLinkWorkflow>(*group_roster_, invite_links_, *group_membership_,
                                                            *group_messaging_, *identity_);
@@ -2475,6 +2481,170 @@ void ConversationsHub::BindDeviceFeaturesFamily() {
       }));
 }
 
+void ConversationsHub::BindFileAskFamilies() {
+  file_ask_answerer_ = std::make_shared<FileAskAnswerer>(FileAskAnswerPorts{
+      .answers = [this](const std::string& to_device) { return own_account_.SpeaksFor(to_device); },
+      .asked_reference = [this](const FileAsk& ask, const std::string& asker) -> std::optional<ContentRef> {
+        return mesh_messaging_ ? mesh_messaging_->AskedFileReference(ask, asker) : std::nullopt;
+      },
+      .reseal = [this](const ContentRef& fields) { return ResealForFileAsk(fields); },
+      .node_store = [this](const RelayId& relay_id) { return OurNodeStore(relay_id); },
+      .https = [this](const std::filesystem::path& path, const uint64_t bytes) -> Roe<RelayFileUpload> {
+        const std::shared_ptr<IBlobClient> blob = BlobClient();
+        const std::string account = OwnAccountId();
+        if (!blob || account.empty()) {
+          return Error("No HTTPS relay to upload to");
+        }
+        return UploadRelayFile(*blob, account, path.string(), bytes, {});
+      },
+      .send_offer = [this](const std::string& asker, const FileOffer& offer) -> Roe<void> {
+        auto notice = file_ask::BuildOffer(offer);
+        if (!notice) {
+          return notice.error();
+        }
+        if (!mesh_messaging_ || shutdown_requested_.load(std::memory_order_acquire)) {
+          return Error("Messaging stopped");
+        }
+        return mesh_messaging_->Delivery().Lane().Send(asker, *notice);
+      },
+      .now_ms = []() { return util::NowUnixMs(); }});
+  // An ask for a file of ours: answered on the node upload lane (it may upload), one at a time.
+  system_controls_.Bind(file_ask::MakeAskFamily([this, answerer = file_ask_answerer_](FileAsk ask, std::string asker) {
+    if (!AppRuntime::IsRunning()) {
+      return;
+    }
+    transfer_lane_.Post(LargeTransferLane::Direction::NodeUpload,
+                        [answerer, ask = std::move(ask), asker = std::move(asker)]() { answerer->Answer(ask, asker); });
+  }));
+  // An offer for a file we asked about (any device of ours may have asked): its place kept; the asking device
+  // fetches again. The place is checked as any other: the bytes must be the referenced file's.
+  system_controls_.Bind(file_ask::MakeOfferFamily([this](FileOffer offer, std::string /*answerer*/) {
+    if (!attachment_downloads_) {
+      return;
+    }
+    std::optional<AskedMessage> asked = Attachments().FileOffers().Take(offer, util::NowUnixMs());
+    const bool placed = offer.result == FileOfferResult::Node || offer.result == FileOfferResult::Url;
+    if (!asked || !placed || !AppRuntime::IsRunning()) {
+      return;
+    }
+    AppRuntime::PostWorkerNormal([this, asked = std::move(*asked)]() {
+      if (attachment_downloads_ && IsInitialized()) {
+        Attachments().RetryDownload(asked.thread_id, asked.message_id, Store());
+      }
+    });
+  }));
+}
+
+Roe<std::filesystem::path> ConversationsHub::ResealForFileAsk(const ContentRef& fields) {
+  const std::shared_ptr<CasStore> content = Content();
+  const ByteVector dek = Attachments().CopyDek();
+  if (!content || dek.empty()) {
+    return Error("The content store is locked");
+  }
+  auto plaintext = LoadAttachmentPlaintext(*content, fields.content_hash, dek);
+  if (!plaintext) {
+    return plaintext.error();
+  }
+  auto sealed = AttachmentContentCipher::EncryptWithNonce(fields.content_key, *plaintext, fields.blob_nonce);
+  if (!sealed) {
+    return sealed.error();
+  }
+  const std::filesystem::path dir = std::filesystem::path(data_dir_) / "blob_cipher" / "reshare";
+  std::error_code made;
+  std::filesystem::create_directories(dir, made);
+  if (made) {
+    return Error("Cannot write the sealed copy: " + made.message());
+  }
+  const std::filesystem::path path = dir / util::GenerateUuid();
+  std::ofstream out(path, std::ios::binary | std::ios::trunc);
+  out.write(reinterpret_cast<const char*>(sealed->ciphertext.data()),
+            static_cast<std::streamsize>(sealed->ciphertext.size()));
+  out.close();
+  if (!out) {
+    std::error_code ignored;
+    std::filesystem::remove(path, ignored);
+    return Error("Cannot write the sealed copy");
+  }
+  return path;
+}
+
+Roe<void> ConversationsHub::AskForFile(const std::string& thread_id, const std::string& message_id) {
+  if (!IsInitialized() || !mesh_messaging_ || !attachment_downloads_) {
+    return Error("Messaging is not ready");
+  }
+  auto message = Store().GetMessage(thread_id, message_id);
+  if (!message || !*message) {
+    return Error("No such message");
+  }
+  const ThreadMessage& row = **message;
+  if (row.sender_contact_id.empty() || row.sender_contact_id == kLocalSelfContactId) {
+    return Error("Not a received file");
+  }
+  auto fields = ChatPayloadCodec::DecodeAttachmentJson(row.payload_json);
+  if (!fields) {
+    return Error("Not a received file");
+  }
+  const std::string& sender = row.sender_contact_id;
+  if (!mesh_messaging_->Delivery().Recipients().HasFeatures(sender, kDeviceFeatureFileAsk)) {
+    return Error("The file is no longer available"); // the sender's app cannot answer an ask
+  }
+  FileOfferBook& offers = Attachments().FileOffers();
+  const AskedFile file = AskedFileOf(*fields);
+  const int64_t now_ms = util::NowUnixMs();
+  if (!offers.MayAsk(file, now_ms)) {
+    return Error("Asked already today");
+  }
+  auto self = mesh_messaging_->OwnAccountCards().DevicePeerId();
+  if (!self) {
+    return self.error();
+  }
+  // The device that sent it answers; a message without it is answered by the sender's main device.
+  std::optional<std::string> to_device = row.sender_device;
+  if (!to_device) {
+    to_device = mesh_messaging_->MainDeviceOf(sender);
+  }
+  if (!to_device) {
+    return Error("The sender's devices are not known");
+  }
+  auto thread = Store().GetThread(thread_id);
+  FileAsk ask{.message_id = message_id,
+              .group_id = thread && *thread && (*thread)->group_id ? *(*thread)->group_id : std::string(),
+              .file = file,
+              .to_device = *to_device,
+              .from_device = *self,
+              .can_https = true};
+  for (const RelayId& relay_id : relays_.NodeRelays().StoreRelays()) {
+    if (ask.can_nodes.size() < 8) {
+      ask.can_nodes.push_back(relay_id.ToString());
+    }
+  }
+  auto notice = file_ask::BuildAsk(ask);
+  if (!notice) {
+    return notice.error();
+  }
+  // With our card: the asking device may be one the sender does not know yet.
+  if (auto sent = mesh_messaging_->Delivery().Lane().Send(sender, *notice, false, true); !sent) {
+    return sent.error();
+  }
+  offers.NoteAsked(file, AskedMessage{.thread_id = thread_id, .message_id = message_id}, now_ms);
+  return {};
+}
+
+std::optional<FileOffer> ConversationsHub::FileAskRefusal(const std::string& thread_id, const std::string& message_id) {
+  if (!IsInitialized() || !attachment_downloads_) {
+    return std::nullopt;
+  }
+  auto message = Store().GetMessage(thread_id, message_id);
+  if (!message || !*message) {
+    return std::nullopt;
+  }
+  auto fields = ChatPayloadCodec::DecodeAttachmentJson((*message)->payload_json);
+  if (!fields) {
+    return std::nullopt;
+  }
+  return Attachments().FileOffers().LastRefusal(AskedFileOf(*fields));
+}
+
 void ConversationsHub::BindGroupLinkJoinFamily() {
   // A stranger asks to join by one of our links, or answers our ask — judged off the ingest.
   const auto post = [this](auto work) {
@@ -2948,6 +3118,8 @@ void ConversationsHub::Shutdown() {
   system_controls_.Unbind(relay_grant::kFamily);
   system_controls_.Unbind(relay_invite::kFamily);
   system_controls_.Unbind(device_features::kFamily);
+  system_controls_.Unbind(kFileAskFamily);
+  system_controls_.Unbind(kFileOfferFamily);
   if (peer_cards_) {
     peer_cards_->SetOnDevicesAdded(nullptr);
   }

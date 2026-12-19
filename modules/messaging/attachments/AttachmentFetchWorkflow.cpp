@@ -165,6 +165,20 @@ void AttachmentFetchWorkflow::SetFetchDependencies(IThreadStore* store, Contacts
   peer_client_ = peer_client;
 }
 
+namespace {
+
+/** The ladder's step 5 from the offers kept for the file. */
+void SetOfferedPlaces(AttachmentFetchContext& context, const std::shared_ptr<FileOfferBook>& offers) {
+  context.offered_places = [offers](const ContentRef& fields) {
+    return offers->Places(AskedFileOf(fields), util::NowUnixMs());
+  };
+  context.offered_place_failed = [offers](const ContentRef& fields, const OfferedPlace& place) {
+    offers->PlaceFailed(AskedFileOf(fields), place);
+  };
+}
+
+} // namespace
+
 void AttachmentFetchWorkflow::SetNodeStores(NodeStoreLookup node_stores) {
   std::lock_guard lock(mutex_);
   node_stores_ = std::move(node_stores);
@@ -653,6 +667,7 @@ void AttachmentFetchWorkflow::EnqueueJob(Job job, const bool force) {
     std::lock_guard lock(mutex_);
     fetch_context.node_stores = node_stores_;
   }
+  SetOfferedPlaces(fetch_context, file_offers_);
   if (!CanFetchAttachment(job.fields, fetch_context)) {
     return;
   }
@@ -1152,6 +1167,7 @@ void AttachmentFetchWorkflow::RunJobAsync(Job job, std::function<void()> on_done
     std::lock_guard lock(mutex_);
     context.node_stores = node_stores_;
   }
+  SetOfferedPlaces(context, file_offers_);
   context.source = std::make_shared<std::atomic<AttachmentFetchSource>>(AttachmentFetchSource::None);
   // Percent of the CDN download for the card; a cancel (a tap on the ring, a deleted message) ends the transfer. Only
   // this transfer's own token counts: a newer download of the same file never keeps a cancelled one going.
