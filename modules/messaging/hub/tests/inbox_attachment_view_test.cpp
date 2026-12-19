@@ -13,6 +13,9 @@
 #include "core/base/testing/TeardownLikeTheApp.h"
 #include "messaging/attachments/AttachmentContent.h"
 #include "messaging/attachments/AttachmentFetchWorkflow.h"
+#include "messaging/attachments/FileOffers.h"
+#include "core/sockets/testing/ScriptedHttpServer.h"
+#include "delivery/types/MessageRecordTypes.h"
 #include "core/crypto/AttachmentContentHash.h"
 #include "content/testing/InMemoryObjectIndex.h"
 #include "messaging/AttachmentPlatform.h"
@@ -30,6 +33,8 @@
 
 namespace pp::messaging {
 namespace {
+
+using pp::core::test::ScriptedHttpServer;
 
 ByteVector TestDek() {
   ByteVector dek(32);
@@ -560,10 +565,10 @@ std::string Describe(const TranscriptAttachmentView& view, const std::string& di
 class InboxCheapViewTest : public InboxPicturePreviewTest {
 protected:
   /** A file the sender declares that is nowhere on this device: its card is the download card. */
-  ThreadMessage NotThere(const std::string& id, const std::string& mime, const std::string& name,
-                         const uint64_t bytes) {
+  ThreadMessage NotThere(const std::string& id, const std::string& mime, const std::string& name, const uint64_t bytes,
+                         const std::string& url = "") {
     ContentRef fields;
-    fields.url = "https://cdn.example/" + id;
+    fields.url = url.empty() ? "https://cdn.example/" + id : url;
     fields.mime = mime;
     fields.filename = name;
     fields.byte_length = bytes;
@@ -644,6 +649,115 @@ TEST_F(InboxCheapViewTest, ARowThatIsReadyIsDrawnFieldForFieldAsBefore) {
       Shown(text_file),
       "state=0 local=<dir>/threads/t1/blobs_view/44426c3ecc9ec05567f4362bc4693f0f47cd32ff78b09b30bea526564a9b2bd6.txt "
       "poster= title= artist= duration=0 inline_ok=1 w=0 h=0 placeholder=0 on_demand=0 percent=-1 key=");
+}
+
+// --- A card the fetch could not get carries its file ask (projects/file-delivery DESIGN.md § The file ask) -----------
+
+/** Received files whose fetch failed (a link where nothing listens), drawn with the ask's facts. */
+class InboxFileAskViewTest : public InboxCheapViewTest {
+protected:
+  void SetUp() override {
+    InboxCheapViewTest::SetUp();
+    downloads_->SetAllowLocalCdnForTest(true);
+    inbox_->SetFileAskSenders([](const std::string& sender) { return sender == "alice"; });
+    ScriptedHttpServer gone; // a port where nothing listens once it is gone
+    dead_ = "http://127.0.0.1:" + std::to_string(gone.Port());
+  }
+  /** A file `sender` sent whose fetch failed. */
+  ThreadMessage FailedFrom(const std::string& id, const std::string& sender) {
+    ThreadMessage message = NotThere(id, "application/pdf", "doc.pdf", 50'000, dead_ + "/f/" + id);
+    message.sender_contact_id = sender;
+    downloads_->EnqueueFromMessage("t1", message, /*force=*/true);
+    EXPECT_TRUE(Settled([&] { return Draw(message).state == AttachmentDownloadState::Failed; }));
+    return message;
+  }
+  AskedFile FileOf(const ThreadMessage& message) {
+    return AskedFileOf(*ChatPayloadCodec::DecodeAttachmentJson(message.payload_json));
+  }
+  FileOffer Answer(const ThreadMessage& message, const FileOfferResult result, const int64_t retry_after_s = 0) {
+    return FileOffer{
+        .message_id = message.id, .file = FileOf(message), .result = result, .retry_after_s = retry_after_s};
+  }
+
+  std::string dead_;
+};
+
+TEST_F(InboxFileAskViewTest, NeverAskedAReceivedFileCanBeAskedFor) {
+  const ThreadMessage message = FailedFrom("a1", "alice");
+  const TranscriptFileAsk ask = Draw(message).ask;
+  EXPECT_TRUE(ask.can_ask);
+  EXPECT_EQ(ask.asked_at, 0);
+  EXPECT_FALSE(ask.refusal);
+  EXPECT_EQ(ask.retry_after_s, 0);
+}
+
+TEST_F(InboxFileAskViewTest, NoAskIsOfferedForOurOwnFileOrASenderThatCannotAnswer) {
+  EXPECT_FALSE(Draw(FailedFrom("a1", "")).ask.can_ask) << "ours";
+  EXPECT_FALSE(Draw(FailedFrom("a2", kLocalSelfContactId)).ask.can_ask) << "ours, from another device";
+  EXPECT_FALSE(Draw(FailedFrom("a3", "bob")).ask.can_ask) << "bob's app cannot answer an ask";
+  inbox_->SetFileAskSenders(nullptr);
+  EXPECT_FALSE(Draw(FailedFrom("a4", "alice")).ask.can_ask) << "no sender is known to answer";
+}
+
+TEST_F(InboxFileAskViewTest, AskedItShowsWhenAndOffersNoAskForADay) {
+  const ThreadMessage message = FailedFrom("a1", "alice");
+  const int64_t now = util::NowUnixMs();
+  downloads_->FileOffers().NoteAsked(FileOf(message), AskedMessage{.thread_id = "t1", .message_id = "a1"}, now);
+  TranscriptFileAsk ask = Draw(message).ask;
+  EXPECT_FALSE(ask.can_ask);
+  EXPECT_EQ(ask.asked_at, now);
+
+  const int64_t yesterday = now - FileOfferBook::kAskAgainMs;
+  downloads_->FileOffers().NoteAsked(FileOf(message), AskedMessage{.thread_id = "t1", .message_id = "a1"}, yesterday);
+  ask = Draw(message).ask;
+  EXPECT_TRUE(ask.can_ask) << "a day since";
+  EXPECT_EQ(ask.asked_at, yesterday);
+}
+
+TEST_F(InboxFileAskViewTest, EachRefusalIsShownAndBusySaysWhenToAskAgain) {
+  const ThreadMessage message = FailedFrom("a1", "alice");
+  downloads_->FileOffers().NoteAsked(FileOf(message), AskedMessage{.thread_id = "t1", .message_id = "a1"},
+                                     util::NowUnixMs());
+  for (const FileOfferResult result : {FileOfferResult::Gone, FileOfferResult::CannotPlace}) {
+    (void)downloads_->FileOffers().Take(Answer(message, result, 99), util::NowUnixMs());
+    const TranscriptFileAsk ask = Draw(message).ask;
+    ASSERT_TRUE(ask.refusal);
+    EXPECT_EQ(*ask.refusal, result);
+    EXPECT_EQ(ask.retry_after_s, 0) << "only Busy says when";
+    EXPECT_FALSE(ask.can_ask) << "asked today";
+    EXPECT_GT(ask.asked_at, 0);
+  }
+  (void)downloads_->FileOffers().Take(Answer(message, FileOfferResult::Busy, 3600), util::NowUnixMs());
+  const TranscriptFileAsk ask = Draw(message).ask;
+  ASSERT_TRUE(ask.refusal);
+  EXPECT_EQ(*ask.refusal, FileOfferResult::Busy);
+  EXPECT_EQ(ask.retry_after_s, 3600);
+}
+
+TEST_F(InboxFileAskViewTest, APlaceOfferedClearsTheRefusal) {
+  const ThreadMessage message = FailedFrom("a1", "alice");
+  const int64_t now = util::NowUnixMs();
+  downloads_->FileOffers().NoteAsked(FileOf(message), AskedMessage{.thread_id = "t1", .message_id = "a1"}, now);
+  (void)downloads_->FileOffers().Take(Answer(message, FileOfferResult::Busy, 600), now);
+  ASSERT_TRUE(Draw(message).ask.refusal);
+  FileOffer placed = Answer(message, FileOfferResult::Url);
+  placed.url = dead_ + "/offered";
+  (void)downloads_->FileOffers().Take(placed, now);
+  const TranscriptFileAsk ask = Draw(message).ask;
+  EXPECT_FALSE(ask.refusal);
+  EXPECT_EQ(ask.retry_after_s, 0);
+  EXPECT_EQ(ask.asked_at, now) << "still asked";
+}
+
+TEST_F(InboxFileAskViewTest, ACardThatDidNotFailCarriesNoAsk) {
+  downloads_->SetDownloadPolicy(AttachmentDownloadPolicy::OnDemand);
+  ThreadMessage waits = NotThere("w1", "application/pdf", "doc.pdf", 50'000);
+  waits.sender_contact_id = "alice";
+  (void)downloads_->FileOffers().Take(Answer(waits, FileOfferResult::Gone), util::NowUnixMs());
+  const TranscriptAttachmentView view = Draw(waits);
+  EXPECT_EQ(view.state, AttachmentDownloadState::Pending);
+  EXPECT_FALSE(view.ask.can_ask);
+  EXPECT_FALSE(view.ask.refusal);
 }
 
 } // namespace

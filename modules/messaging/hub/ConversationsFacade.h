@@ -492,6 +492,11 @@ public:
   /** A tap on a download's ring: it stops and becomes a Download row. */
   void CancelAttachmentDownload(const std::string& thread_id, const std::string& message_id);
   /**
+   * Asks the sender for a received file the fetch could not get (ConversationsHub::AskForFile): the error's code, a
+   * FileAskBlocked (types/FileAskBlocked.h), says why no ask went. The card's TranscriptAttachmentView::ask says whether one may go. Blocks briefly (a lane send): a worker.
+   */
+  Roe<void> AskForFile(const std::string& thread_id, const std::string& message_id);
+  /**
    * Me → Storage → Manage storage. Each runs on a worker and calls `done` on the UI thread: the attachments this
    * device holds, one per (chat, hash); the bytes deleting `items` would free; the delete itself (see
    * AttachmentFetchWorkflow::DeleteLocalAttachments); the bytes the message databases take.
