@@ -9,6 +9,10 @@
 // link names its own relay as the seat).
 //
 //   pp-comms-lab-node [--port N] [--serve] [--live] [--seed <multiaddr>]... [--inbox <dir>]
+//                     [--tone N [--phone ios|android [--rules <variants>]]]
+//
+// With --tone N a calling node has devices instead (CommsLabAudio.h): its mic sends the hearing check's tone N, and
+// `state` says whose tone it hears; with --phone an emulated phone moves them and the OS's events are commands.
 //
 // One JSON object per line in and out (the lab's contract, CL004: commands and fields are added, never renamed):
 // In:  {"cmd":"contact","account":A,"peer":P,"multiaddr":M}   (a person this device knows: their device and address)
@@ -20,12 +24,19 @@
 //      {"cmd":"watch"}                                         (start counting media afresh: frames, the longest gap)
 //      {"cmd":"network"}                                       (the device's network moved, as a monitor says)
 //      {"cmd":"state"}  {"cmd":"snapshot"}  {"cmd":"quit"}
+// --tone/--phone: {"cmd":"audio_state"}                     (the cross-call ledger, B2; and the phone's model)
+//      {"cmd":"other_app_audio","args":["start"|"stop", "mixable"?, "no_end"?]}  {"cmd":"os_call","args":["start"|"end"]}
+//      {"cmd":"assistant","args":["start"|"end"]}  {"cmd":"route","args":["bt_on"|"bt_off"|"wired_on"|"wired_off"|
+//      "speaker"|"earpiece"]}  {"cmd":"media_reset"}  {"cmd":"inactive"|"background"|"foreground"}
+//      {"cmd":"revoke_mic"}  {"cmd":"rewrite_session","args":["playback"|"speaker"|"deactivated"|"earpiece"]}
+//      (suspend / resume are SIGSTOP / SIGCONT of the process, from outside: README)
 // --live: {"cmd":"live","session":S,"relay":M,"members":[{"id":A,"identity_key":H},...],"note":N}  (answered once seated)
 //      {"cmd":"member","id":A,"identity_key":H}  {"cmd":"send","text":T}  {"cmd":"signal","kind":K,"to":[A,...]}
 //      {"cmd":"admit","id":A}  {"cmd":"refuse","id":A,"reason":R}  {"cmd":"forge"}  {"cmd":"replay"}  {"cmd":"state"}
 // Out: {"event":"ready","ok":true,"peer_id":...,"account":...,"listen":[...]} (--live: and "identity_key"), then one
 // answer per command, named by its "event", with "ok".
 
+#include "CommsLabAudio.h"
 #include "CommsLabLive.h"
 #include "calls/CallGuests.h"
 #include "calls/hub/CallStack.h"
@@ -133,6 +144,20 @@ std::vector<std::string> StringsOf(const Object& cmd, const std::string& key) {
   return out;
 }
 
+/** The hearing check's reading of one stream (MediaStreamHealth::heard_*): the tone (0: none), the level, since when. */
+Object Heard(const MediaEngineHealth& health, const uint32_t stream_id) {
+  Object o;
+  o.set("tone", static_cast<int64_t>(0));
+  for (const MediaStreamHealth& s : health.streams) {
+    if (s.stream_id == stream_id) {
+      o.set("tone", static_cast<int64_t>(s.heard_tone_hz));
+      o.set("level", static_cast<double>(s.heard_level));
+      o.set("since_ms", s.heard_since_ms);
+    }
+  }
+  return o;
+}
+
 int64_t NowMs() {
   return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
       .count();
@@ -166,6 +191,8 @@ struct Options {
   bool live = false;
   std::vector<std::string> seeds;
   std::filesystem::path inbox;
+  /** --tone, --phone, --rules (CommsLabAudio.h). */
+  LabAudioOptions audio;
 };
 
 bool ParseArgs(int argc, char** argv, Options& out) {
@@ -181,10 +208,21 @@ bool ParseArgs(int argc, char** argv, Options& out) {
       out.seeds.emplace_back(argv[++i]);
     } else if (arg == "--inbox" && i + 1 < argc) {
       out.inbox = argv[++i];
+    } else if (arg == "--tone" && i + 1 < argc) {
+      out.audio.tone = std::atoi(argv[++i]);
+    } else if (arg == "--phone" && i + 1 < argc) {
+      out.audio.phone = argv[++i];
+    } else if (arg == "--rules" && i + 1 < argc) {
+      out.audio.rules = argv[++i];
     } else {
-      std::cerr << "usage: pp-comms-lab-node [--port N] [--serve] [--live] [--seed <multiaddr>]... [--inbox <dir>]\n";
+      std::cerr << "usage: pp-comms-lab-node [--port N] [--serve] [--live] [--seed <multiaddr>]... [--inbox <dir>]"
+                   " [--tone N [--phone ios|android [--rules <variants>]]]\n";
       return false;
     }
+  }
+  if (std::string error; !CheckLabAudioOptions(out.audio, &error)) {
+    std::cerr << error << "\n";
+    return false;
   }
   if (!out.serve && !out.live && out.inbox.empty()) {
     std::cerr << "a calling node needs --inbox (call control's stand-in delivery)\n";
@@ -496,6 +534,12 @@ private:
     StartRelayClient();
     auto mesh_config = std::make_shared<const MeshConfig>(mesh_config_);
 
+    // Before the stack: its engine takes the process's default devices when it is made.
+    audio_ = std::make_unique<LabAudio>(options_.audio, [](const Object& line) { Emit(line); });
+    if (std::string error; !audio_->Install(&error)) {
+      Fail("ready", "audio: " + error);
+      return false;
+    }
     stack_ = std::make_unique<CallStack>();
     if (auto stores = stack_->InitializeStores(InMemoryCallStores()); !stores) {
       Fail("ready", "call stores: " + stores.error().message);
@@ -578,7 +622,11 @@ private:
       return false;
     }
     if (MediaEngine* engine = stack_->Engine()) {
-      engine->SetSkipDeviceOpenForTest(true); // no devices: the engine sends silence, as for a mic that gives none
+      if (audio_->On()) {
+        audio_->Attach(*engine); // the fault backend's devices, the tone on the mic, the hearing check on
+      } else {
+        engine->SetSkipDeviceOpenForTest(true); // no devices: the engine sends silence, as for a mic that gives none
+      }
     }
     stack_->DetachMeshMedia();
     connectivity_->Wire();
@@ -762,6 +810,8 @@ private:
       NetworkMoved();
     } else if (name == "state") {
       State();
+    } else if (LabAudio::Takes(name)) {
+      audio_->Handle(name, cmd, stack_->Engine());
     } else {
       Fail("error", "unknown command: " + name);
     }
@@ -963,6 +1013,10 @@ private:
     } else {
       o.set("ringing", std::string{});
     }
+    std::optional<MediaEngineHealth> health;
+    if (MediaEngine* engine = stack_->Engine()) {
+      health = engine->HealthSnapshot();
+    }
     std::vector<Value> people;
     for (const LiveParticipantView& person : state->session.participants) {
       Object p;
@@ -970,6 +1024,9 @@ private:
       p.set("stream", static_cast<int64_t>(person.stream_id));
       p.set("quiet", person.hearing != LiveHearing::Heard);
       p.set("hearing", std::string(LiveHearingName(person.hearing)));
+      if (audio_->On() && health) {
+        p.set("heard", Heard(*health, person.stream_id)); // the hearing check: their tone in what this device plays
+      }
       people.push_back(pp::common::ObjectValue(std::move(p)));
     }
     o.set("participants", pp::common::ArrayValue(std::move(people)));
@@ -978,21 +1035,35 @@ private:
       seen_calls_.insert(state->active_call_id); // a call this device joined without placing or answering it (a merge)
     }
     o.set("calls", pp::common::ArrayValue(CallStates()));
-    if (MediaEngine* engine = stack_->Engine()) {
-      const MediaEngineHealth health = engine->HealthSnapshot();
+    if (health) {
       Object media;
-      media.set("running", health.engine_running);
-      media.set("tx", static_cast<int64_t>(health.tx_audio_frames));
-      media.set("rx", static_cast<int64_t>(health.rx_audio_frames));
+      media.set("running", health->engine_running);
+      media.set("tx", static_cast<int64_t>(health->tx_audio_frames));
+      media.set("rx", static_cast<int64_t>(health->rx_audio_frames));
       std::vector<Value> streams;
-      for (const MediaStreamHealth& s : health.streams) {
+      for (const MediaStreamHealth& s : health->streams) {
         Object stream;
         stream.set("stream", static_cast<int64_t>(s.stream_id));
         stream.set("rx", static_cast<int64_t>(s.rx_frames));
+        if (audio_->On()) {
+          stream.set("heard", Heard(*health, s.stream_id));
+        }
         streams.push_back(pp::common::ObjectValue(std::move(stream)));
       }
       media.set("streams", pp::common::ArrayValue(std::move(streams)));
-      media.set("watch", watch_.Describe(health, NowMs()));
+      media.set("watch", watch_.Describe(*health, NowMs()));
+      if (audio_->On()) {
+        // What the speaker played (the user's ear), and what the engine says of the audio (I2's read-out).
+        media.set("played", audio_->Played());
+        Object says;
+        says.set("os_has_session", health->os_has_session);
+        says.set("capture_available", health->capture_available);
+        says.set("capture_lost", health->capture_lost);
+        says.set("mic_missing_ms", health->mic_missing_ms);
+        says.set("mic_silent_ms", health->mic_silent_ms);
+        says.set("reconcile_device", health->reconcile_device);
+        media.set("says", says);
+      }
       o.set("media", media);
     }
     Emit(o);
@@ -1138,6 +1209,8 @@ private:
   // Outlive the stack (connectivity first: the relay client is built on it).
   std::unique_ptr<mesh::MeshConnectivity> connectivity_;
   std::unique_ptr<mesh::MeshMediaRelay> media_relay_;
+  /** The devices and the emulated phone (--tone, --phone): outlive the stack's engine. */
+  std::unique_ptr<LabAudio> audio_;
   std::unique_ptr<CallStack> stack_;
   std::unique_ptr<CallUiBackend> ui_;
   /** The live mode's product (--live; instead of the call stack). */

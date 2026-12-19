@@ -15,7 +15,8 @@ pp_comms_add_folder_tests(
   pp_media_test
   EXTRA_SOURCES ${_pp_media_extra_tests}
   PRIVATE_DEFINITIONS PP_EXPECTED_REMOTE_VIDEO_LIMIT=${_pp_expected_remote_video_limit}
-  # The audio matrix's full product (audio-resilience ar2): run by `ctest -L matrix-full`, left out of CI.
-  LABELLED_FILTER "IosFull/*:AndroidFull/*:FaultsFull/*"
-  LABEL matrix-full
+  # The audio matrix's full product (audio-resilience ar2): run by `ctest -L matrix-full`, left out of CI. The long
+  # run of seeded sequences (ar4): `ctest -L ar4-random`, left out of CI too.
+  LABELLED_FILTER "IosFull/*:AndroidFull/*:FaultsFull/*" "AudioSequenceRandom.*"
+  LABEL matrix-full ar4-random
   LINK_LIBS pp_media_testing "$<$<PLATFORM_ID:Darwin>:-framework Foundation>")

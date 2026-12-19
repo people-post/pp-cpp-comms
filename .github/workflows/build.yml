@@ -239,9 +239,10 @@ jobs:
             export HOME="$RUNNER_TEMP/test-home"
             mkdir -p "$HOME"
           fi
-          # The audio matrix's full product (label matrix-full) and the membership bed's larger seeded set (label
-          # membership-full) are run by hand: `ctest -L matrix-full`, `ctest -L membership-full`.
-          ctest --test-dir build -C Release -j --output-on-failure --timeout 600 -LE "matrix-full|membership-full"
+          # The audio matrix's full product (label matrix-full), the membership bed's larger seeded set (label
+          # membership-full) and the long run of audio sequences (label ar4-random, the lab's nightly) are run by hand:
+          # `ctest -L matrix-full`, `ctest -L membership-full`, `ctest -L ar4-random`.
+          ctest --test-dir build -C Release -j --output-on-failure --timeout 600 -LE "matrix-full|membership-full|ar4-random"
 
       - name: ccache stats
         if: always()
@@ -398,8 +399,8 @@ jobs:
           ASAN_OPTIONS: detect_leaks=1
           LSAN_OPTIONS: suppressions=${{ github.workspace }}/cmake/lsan-suppressions.txt
           UBSAN_OPTIONS: print_stacktrace=1
-        # As the build job's: the full matrix and the bed's larger seeded set are run by hand.
-        run: ctest --test-dir build -j --output-on-failure --timeout 900 -LE "matrix-full|membership-full"
+        # As the build job's: the full matrix, the bed's larger seeded set and the long sequences are run by hand.
+        run: ctest --test-dir build -j --output-on-failure --timeout 900 -LE "matrix-full|membership-full|ar4-random"
 
       - name: ccache stats
         if: always()

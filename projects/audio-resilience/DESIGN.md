@@ -225,19 +225,20 @@ resume, then the CallKit path, then Android).
 
 ### B5 — Lab commands for OS events
 
-Lab node commands that drive the emulator and the lifecycle:
+Lab node commands that drive the emulator and the lifecycle (built in ar4: `tools/lab/CommsLabAudio.cpp`; a node with
+`--tone N --phone ios|android [--rules …]`; each command's words are `args`, tools/lab/README.md):
 
 | Command | Plays |
 |---------|-------|
-| `other_app_audio start\|stop [mixable] [no_end]` | another app's media in front (D1, D2) |
+| `other_app_audio start\|stop [mixable] [no_end]` | another app's media in front (D1, D2). iOS: taken only with the app not in front (R3); `no_end` at `stop`: no "ended" for this take. Android: `no_end` at `start` is a loss for good (A2). `mixable` takes nothing (no ducking in the emulator) |
 | `os_call start\|end` | a phone call over ours (D1) |
 | `assistant start\|end` | a take with no "ended" (D2) |
-| `route bt_on\|bt_off\|wired_on\|wired_off\|speaker` | D3 |
+| `route bt_on\|bt_off\|wired_on\|wired_off\|speaker\|earpiece` | D3 (`speaker` / `earpiece`: the user's tap, through the engine) |
 | `media_reset` | D4 |
 | `inactive` / `background` / `foreground` / `suspend` / `resume` | D5; `suspend` is `SIGSTOP` of the node, `resume` `SIGCONT` (a suspended process runs nothing, its sockets age) |
-| `revoke_mic` | D7 (on Android: the node killed mid-call) |
-| `rewrite_session playback\|speaker` | D8 |
-| `audio_state` | B2's ledger |
+| `revoke_mic` | D7: on iOS the permission denied from then on (a real iPhone also ends the app: the lab kills the node); on Android the node killed mid-call |
+| `rewrite_session playback\|speaker\|deactivated\|earpiece` | D8 (R10's four) |
+| `audio_state` | B2's ledger, with `fresh` (I3) and the phone's model |
 
 ### B6 — Seeded random sequences
 
@@ -246,6 +247,14 @@ Lab node commands that drive the emulator and the lifecycle:
 - The seed is printed and replayable (`--seed`); a failing seed is minimised (drop steps while it still fails) and
   committed as a named case.
 - Bounded in gtest (a few hundred steps, in-process, B3 + B4); nightly in the lab.
+- Built (ar4: `media/testing/AudioSequence`) on the emulated iPhone and a far end (`PhoneCallRig`): the steps are
+  D1–D5, D8, D9 and the call's own (start, reopen, the speaker, hang-up, redial); the variants are R2, R4, R11, R14
+  (both refusals, the disturbance), R15, R16, R17, R18 and the backend (voice pair or separate devices). Every
+  sequence ends with whatever is up ending, the app in front and a redial. I1 after each step that leaves nothing
+  outside the app holding the call (the budget plus the rules' own delays: a late "ended", a refusal after a system
+  call, a slow release), I2 after each take or stopping rewrite of a heard call, I3 and I4 at each hang-up (I3 when no
+  take or system call is up and the app is in front), I5 at every step. Android's sequences and the lab's three-person
+  draws are not built.
 
 ## The emulator's rules and their evidence
 
@@ -831,6 +840,16 @@ Found on a device (iPhone calls, 2026-12-16), reproduced on the emulated phone a
   **Fixed in ao4:** the end tone is an End tone claim posted at the hang-up; it keeps the session, so no release runs
   while it plays (heard about 160 ms after its start under every R16 × R18 variant), and the release runs once it is
   let go. An end tone still waiting for the call's devices after 1.5 s is dropped and logged.
+- **G19** (ar4, a random sequence: seed 7033) — a session deactivated by someone else in the process (D8: R10's
+  `Deactivated`) within 3 s of a reopen of the voice unit stays dead until the starvation rule fires: voice processing
+  gets 3 s after an open before a gap counts (`CaptureStarvePolicy::kVoiceWarmupMs`), then a 1 s stall. Nothing else
+  sees the session inactive under a call's claim (neither a notice nor the reconcile tick), and nothing says so: no
+  interruption, `os_has_session` false, no mic missing or silent (I2). Minimised: in a call, the app inactive, the
+  route disconnected (iOS 17+: no "ended"; the resume 300 ms later reopens the devices), half a second, then the
+  deactivation: 2.7 s on, neither side heard and the engine's state clean. With the app in front the same steps were
+  heard again inside I2's budget. Case: `Seed7033DeactivatedInTheWarmUp` (`audio_sequence_test`), recorded red (I2).
+  Not fixed in ar4: the owner would compare the OS's active flag with a held call's claim at its tick, repair it as a
+  mismatch and report it while it does (AR006).
 
 Not reproduced: the R12 speaker finding on iOS — the call's speaker choice is also in its category
 (`DefaultToSpeaker`), so the route comes back to the speaker after a headset comes and goes.
