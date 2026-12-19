@@ -164,6 +164,12 @@ A reader who cannot get a file asks the sender's device to put it where the read
 - **Limits.** An asker asks once per message a day, unless the last offered place failed. An answering device makes at
   most 20 re-shares and 500 MB a day; past that it answers `busy` with a `retry_after`. Answers that reuse a re-share
   are free. No age bound: `gone` covers a plaintext no longer kept.
+- **What the card shows.** A received file the fetch could not get carries its ask in the transcript
+  (`TranscriptAttachmentView::ask`): whether "ask" is offered now, when this device asked, and the last answer that gave
+  no place (`gone`, `busy` with its `retry_after`, `cannot_place`) until a place comes. It is read by the rule the ask
+  goes by (`FileAskStandingOf`), and the chat hears its messages-changed signal when the person asks and when a refusal
+  comes for a file this device asked about. Both are this device's, in memory: our other devices do not show "asked"
+  (they fetch when an offer gives a place), and a restart forgets it.
 
 ## The notices
 

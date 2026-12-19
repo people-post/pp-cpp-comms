@@ -4,6 +4,7 @@
 #include "conversation/types/ThreadRecordTypes.h"
 
 #include "common/Error.h"
+#include "messaging/types/FileOfferResult.h"
 
 #include <cstdint>
 #include <functional>
@@ -46,9 +47,6 @@ struct FileAsk {
   bool can_https = false;
   std::vector<std::string> can_nodes;
 };
-
-/** What the answerer did with an ask. */
-enum class FileOfferResult { Node, Url, Gone, Busy, CannotPlace };
 
 /** The answer to a file ask, to the asker's account (all its devices learn the place). */
 struct FileOffer {

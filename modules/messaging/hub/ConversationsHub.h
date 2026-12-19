@@ -607,7 +607,11 @@ public:
    * Blocks briefly (a lane send): a worker.
    */
   Roe<void> AskForFile(const std::string& thread_id, const std::string& message_id);
-  /** The sender's last answer to an ask about the message's file that gave no place (gone, busy, cannot_place). */
+  /**
+   * The sender's last answer to an ask about the message's file that gave no place (gone, busy, cannot_place). The
+   * transcript carries it too (TranscriptAttachmentView::ask), with whether an ask may go and when one went; the chat
+   * hears the messages-changed signal when the person asks and when a refusal comes for a file this device asked about.
+   */
   std::optional<FileOffer> FileAskRefusal(const std::string& thread_id, const std::string& message_id);
   /** Me → Storage → Manage storage (AttachmentFetchWorkflow): blocking, call on a worker. */
   std::vector<StoredAttachmentItem> ListStoredAttachments();
@@ -863,6 +867,8 @@ private:
   void BindFileAskFamilies();
   /** A file of ours sealed again from the content store (its own key and nonce) into a file of its own. */
   Roe<std::filesystem::path> ResealForFileAsk(const ContentRef& fields);
+  /** Whether a sender's app answers file asks (its account lists kDeviceFeatureFileAsk): FileAskStandingOf's input. */
+  std::function<bool(const std::string& sender)> FileAskSenders();
   /** The relay grants: their store, who is granted, the relay client's hooks, the lane family. */
   void WireRelayGrants();
   /** Issue or renew the grant of every granted peer that needs one; stop the blocked ones'. On a worker. */

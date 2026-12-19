@@ -1,11 +1,15 @@
 // The asker's side of the file ask (FileOfferBook, projects/file-delivery fd6): an ask once a day per file unless the
 // place last offered failed; the places offered kept once each, newest first, until they expire; an answer with no
 // place kept for the person until a place comes. The ladder takes an offered place after the reference's own, and
-// tells a place that did not give the file.
+// tells a place that did not give the file. A card reads its ask by the same rule the ask goes by, and is told of
+// an ask and of a refusal for it.
 #include "messaging/attachments/AttachmentFetch.h"
 #include "messaging/attachments/FileOffers.h"
 
 #include "content/testing/InMemoryStoreRelay.h"
+#include "core/crypto/CryptoConstants.h"
+#include "delivery/ChatPayloadCodec.h"
+#include "delivery/types/MessageRecordTypes.h"
 #include "core/net/testing/FakeRelaySigner.h"
 
 #include <gtest/gtest.h>
@@ -149,6 +153,76 @@ TEST(FileOffersTest, TheLadderTakesAnOfferedPlaceAndTellsOneThatFailed) {
   EXPECT_EQ(*got, sealed);
   ASSERT_EQ(failed.size(), 1u);
   EXPECT_EQ(failed[0], offered[0]);
+}
+
+// --- What a card shows of its ask (the transcript's TranscriptAttachmentView::ask, the hub's AskForFile) -------------
+
+ThreadMessage ReceivedFile(const std::string& sender) {
+  ContentRef fields;
+  fields.url = "https://relay.invalid/f/1";
+  fields.mime = "application/pdf";
+  fields.filename = "doc.pdf";
+  fields.byte_length = 3;
+  fields.content_hash.assign(32, 7);
+  fields.content_key.assign(kSessionKeySize, 1);
+  fields.blob_nonce.assign(kAeadNonceSize, 2);
+  ThreadMessage row;
+  row.id = "m1";
+  row.thread_id = "t1";
+  row.sender_contact_id = sender;
+  row.content_type = ChatContentType::Attachment;
+  row.payload_json = ChatPayloadCodec::AttachmentFieldsToJson(fields);
+  return row;
+}
+
+TEST(FileAskStandingTest, OneRuleSaysWhyNoAskMayGo) {
+  FileOfferBook book;
+  const auto answers = [](const std::string& sender) { return sender == "alice"; };
+  FileAskStanding standing = FileAskStandingOf(book, ReceivedFile("alice"), answers, kNow);
+  EXPECT_FALSE(standing.why_not);
+  EXPECT_EQ(standing.asked_at, 0);
+  EXPECT_FALSE(standing.refusal);
+
+  EXPECT_EQ(FileAskStandingOf(book, ReceivedFile(""), answers, kNow).why_not, "Not a received file");
+  EXPECT_EQ(FileAskStandingOf(book, ReceivedFile(kLocalSelfContactId), answers, kNow).why_not, "Not a received file");
+  ThreadMessage text = ReceivedFile("alice");
+  text.payload_json = "{}";
+  EXPECT_EQ(FileAskStandingOf(book, text, answers, kNow).why_not, "Not a received file");
+  EXPECT_EQ(FileAskStandingOf(book, ReceivedFile("bob"), answers, kNow).why_not, "The file is no longer available")
+      << "the sender's app cannot answer an ask";
+  EXPECT_EQ(FileAskStandingOf(book, ReceivedFile("alice"), nullptr, kNow).why_not, "The file is no longer available");
+
+  book.NoteAsked(standing.file, AskedMessage{.thread_id = "t1", .message_id = "m1"}, kNow);
+  standing = FileAskStandingOf(book, ReceivedFile("alice"), answers, kNow + kHour);
+  EXPECT_EQ(standing.why_not, "Asked already today");
+  EXPECT_EQ(standing.asked_at, kNow);
+  (void)book.Take(FileOffer{.message_id = "m1", .file = standing.file, .result = FileOfferResult::Gone}, kNow + kHour);
+  standing = FileAskStandingOf(book, ReceivedFile("alice"), answers, kNow + FileOfferBook::kAskAgainMs);
+  EXPECT_FALSE(standing.why_not) << "a day later";
+  ASSERT_TRUE(standing.refusal);
+  EXPECT_EQ(standing.refusal->result, FileOfferResult::Gone);
+}
+
+TEST(FileOffersTest, AnAskAndARefusalForItAreTold) {
+  FileOfferBook book;
+  std::vector<std::string> told;
+  book.SetOnAskChanged(
+      [&](const AskedMessage& message) { told.push_back(message.thread_id + "/" + message.message_id); });
+  book.NoteAsked(kFile, AskedMessage{.thread_id = "t1", .message_id = "m1"}, kNow);
+  EXPECT_EQ(told, std::vector<std::string>{"t1/m1"}) << "asked: the card shows it";
+  EXPECT_EQ(book.AskedAt(kFile), kNow);
+
+  (void)book.Take(FileOffer{.message_id = "m1", .file = kFile, .result = FileOfferResult::Busy, .retry_after_s = 600},
+                  kNow + 1);
+  EXPECT_EQ(told, (std::vector<std::string>{"t1/m1", "t1/m1"})) << "refused: the card shows why";
+  (void)book.Take(Placed("", "https://relay.invalid/f/1", kNow + kHour), kNow + 2);
+  EXPECT_EQ(told.size(), 2u) << "a place is not told here: the fetch starts again, and that is told";
+
+  const AskedFile other{.blob_id = "blob:not-asked"};
+  (void)book.Take(FileOffer{.message_id = "m9", .file = other, .result = FileOfferResult::Gone}, kNow + 3);
+  EXPECT_EQ(told.size(), 2u) << "no message of this device asked about it";
+  EXPECT_EQ(book.AskedAt(other), 0);
+  ASSERT_TRUE(book.LastRefusal(other)) << "kept, as before, for a card that reads it";
 }
 
 } // namespace

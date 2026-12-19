@@ -3,6 +3,7 @@
 #include "conversation/types/ThreadTypes.h"
 #include "delivery/types/ChatPayloadTypes.h"
 #include "messaging/types/AttachmentDownloadState.h"
+#include "messaging/types/FileOfferResult.h"
 
 #include <cstdint>
 #include <functional>
@@ -15,7 +16,22 @@ namespace pp::messaging {
 // What drawing a transcript reads (the screens' view of the messages): an attachment card's state, a voice bubble's,
 // the mark beside a message of ours, and the facts a transcript needs besides its entries.
 
-/** What a message's attachment card shows: its download state and the files on disk. */
+/**
+ * A received file the fetch could not get: asking its sender for it (ConversationsHub::AskForFile), read by the rule
+ * the ask goes by (FileAskStandingOf). All empty for any other card. In memory on this device: a restart forgets them.
+ */
+struct TranscriptFileAsk {
+  /** "Ask the sender" is offered: a received file, the sender's app answers asks, not asked today (or the place failed). */
+  bool can_ask = false;
+  /** When this device asked about the file (Unix ms); 0: not asked. */
+  int64_t asked_at = 0;
+  /** The sender's last answer that gave no place (Gone, Busy, CannotPlace); none once a place is offered. */
+  std::optional<FileOfferResult> refusal;
+  /** Busy: when the sender says to ask again (seconds); 0 otherwise. */
+  int64_t retry_after_s = 0;
+};
+
+/** What a message's attachment card shows: its download state, the files on disk and, failed, its file ask. */
 struct TranscriptAttachmentView {
   AttachmentDownloadState state = AttachmentDownloadState::Pending;
   /** The viewable file (empty: none on disk, or a large private video kept off disk until opened). */
@@ -49,6 +65,8 @@ struct TranscriptAttachmentView {
   int download_percent = -1;
   /** The file's key in messaging's attachment downloads (AttachmentFetchWorkflow::JobKeyFor), set while it is not downloaded yet: `dl-key`, `dl-card`. */
   std::string download_key;
+  /** State Failed: the file ask's facts. */
+  TranscriptFileAsk ask;
 };
 
 /**
