@@ -17,6 +17,10 @@ namespace {
 using Clock = std::chrono::steady_clock;
 using std::chrono::milliseconds;
 
+/** M1: how long the ring waits for the call's hold, and then lets go (G15: 86 ms after the call's activation). */
+constexpr milliseconds kRingReleaseWait{1000};
+constexpr milliseconds kRingReleaseAfterCall{86};
+
 int64_t MsSince(const Clock::time_point from) {
   return std::chrono::duration_cast<milliseconds>(Clock::now() - from).count();
 }
@@ -75,6 +79,26 @@ public:
 
   CaseOutcome Run(const Moment moment) {
     switch (moment) {
+      case Moment::Ringing: {
+        // The ring holds the session; the answer in the app comes while it rings, and the ring stops after it.
+        AudioSession::ActivateForRing();
+        const auto began = Clock::now();
+        if (!disruption_.begin(rig_.Phone())) {
+          AudioSession::ReleaseRing();
+          out_.applies = false;
+          break;
+        }
+        std::this_thread::sleep_for(kRingBeforeAnswer);
+        const bool started = Start("call:matrix");
+        // G15's order: the call's activation, then the ring's release (86 ms later on the phone).
+        TimeUntil([] { return !AudioSession::VoipHolders().empty(); }, kRingReleaseWait);
+        std::this_thread::sleep_for(kRingReleaseAfterCall);
+        AudioSession::ReleaseRing();
+        if (started && FinishDisruption(began, /*heard_before=*/false)) {
+          HangUpAndCheck();
+        }
+        break;
+      }
       case Moment::Connecting:
         if (Start("call:matrix") && Disrupt(/*heard_before=*/false)) {
           HangUpAndCheck();
@@ -328,6 +352,8 @@ const char* Mark(const std::optional<bool>& held) {
 
 const char* MomentName(const Moment moment) {
   switch (moment) {
+    case Moment::Ringing:
+      return "Ringing";
     case Moment::Connecting:
       return "Connecting";
     case Moment::InCall:

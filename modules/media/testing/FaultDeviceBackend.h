@@ -26,6 +26,9 @@ enum class StreamDeath {
   Error,
   /** A mic gives exact zeros at its pace (a silenced recording); a speaker plays nothing. */
   Zeros,
+  /** A mic gives near-silence above zero at its pace (±1: a peak of −90.3 dBFS, below the mic-health floor); a speaker
+   *  plays nothing. */
+  NearSilence,
 };
 
 /** The device path a fault applies to. VoicePair is the voice-processing unit's two halves (OpenVoiceDuplex). */
@@ -96,6 +99,12 @@ public:
 
   /** What every mic (separate or the pair's half) hears from its next read. Default RoomNoise(). */
   void SetMicSignal(MicSignal signal);
+  /**
+   * An external input's own gate (R17): while on, a read whose peak is below kGateBelow (a quiet room, a person not
+   * talking) gives near-silence (±1) instead; a louder signal (a person talking) passes. Off by default.
+   */
+  void SetInputGate(bool on);
+  static constexpr int16_t kGateBelow = 328; // −40 dBFS
 
   /** Calls of `op` on `device` so far (each counted when it starts). */
   uint64_t Calls(FaultDevice device, FaultOp op) const;

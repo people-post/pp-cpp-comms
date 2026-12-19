@@ -4,6 +4,7 @@
 
 #include <future>
 #include <memory>
+#include <thread>
 #include <utility>
 
 namespace pp::media::media_testing {
@@ -26,6 +27,15 @@ struct EmulatedIosPhone::Model {
   bool ended_while_background = false;
   /** R4's faults while the app is in the background. */
   std::vector<uint64_t> background_faults;
+  /** D9: the system call up now, and when the last one that was not the session's own ended. */
+  std::optional<audio_owner::SystemCallKind> system_call;
+  std::optional<Clock::time_point> system_call_ended_at;
+  /** R14: the system call interrupted the active session (system_call_disturbs_active); its end gives it back. */
+  bool system_call_took = false;
+  /** R14: the session's activation now was made in a mixable category (the ring's). */
+  bool active_mixable = false;
+  /** R14's faults while an activation stands refused. */
+  std::vector<uint64_t> priority_faults;
   std::vector<std::string> console;
   Clock::time_point boot = Clock::now();
 };
@@ -85,6 +95,8 @@ EmulatedIosPhone::~EmulatedIosPhone() {
   for (const uint64_t id : model_->background_faults) {
     script_.Remove(id);
   }
+  UnblockOpensLocked();
+  script_.SetInputGate(false);
   script_.StartUnits(UnitDirection::Capture);
   script_.StartUnits(UnitDirection::Playback);
 }
@@ -160,6 +172,26 @@ void EmulatedIosPhone::RouteChangedLocked(const IosRouteChangeReason reason) {
     model_->s.speaker_override = false; // R12: an override lasts until the next route change
   }
   model_->s.output = OutputLocked();
+  // R15: separate devices capturing (no voice-processing unit) lose the mic's signal at an override or a category
+  // change, until reopened.
+  const bool separate_mic = script_.Open(FaultDevice::Mic) > 0 && script_.Open(FaultDevice::VoicePair) == 0;
+  if (separate_mic && rules_.route_mic != IosRouteMic::Works &&
+      (reason == IosRouteChangeReason::Override || reason == IosRouteChangeReason::CategoryChange)) {
+    switch (rules_.route_mic) {
+      case IosRouteMic::Zeros:
+        script_.KillOpen(UnitDirection::Capture, StreamDeath::Zeros);
+        break;
+      case IosRouteMic::NearSilence:
+        script_.KillOpen(UnitDirection::Capture, StreamDeath::NearSilence);
+        break;
+      case IosRouteMic::NoFrames:
+        script_.KillOpen(UnitDirection::Capture, StreamDeath::Nothing);
+        break;
+      case IosRouteMic::Works:
+        break;
+    }
+  }
+  UpdateInputGateLocked();
   Notify(std::chrono::milliseconds(0), [reason](IosAudioSession& session) { session.OnRouteChange(reason); });
 }
 
@@ -181,6 +213,50 @@ void EmulatedIosPhone::BackgroundMicLocked(const bool background) {
       model_->background_faults.push_back(id);
     }
   }
+}
+
+void EmulatedIosPhone::UpdateInputGateLocked() {
+  const Snapshot& s = model_->s;
+  const bool record = !s.category_set || s.category == Category::PlayAndRecord;
+  const bool external = model_->wired || (model_->bluetooth && (s.options & kAllowBluetoothHfp) != 0);
+  script_.SetInputGate(rules_.external_input_gates && record && external);
+}
+
+bool EmulatedIosPhone::PriorityRefusedLocked() const {
+  const Model& m = *model_;
+  if (m.system_call && *m.system_call != audio_owner::SystemCallKind::CallsOwn) {
+    return true;
+  }
+  if (!m.system_call_ended_at) {
+    return false;
+  }
+  switch (rules_.priority) {
+    case IosPriorityRefusal::WhileUp:
+      return false;
+    case IosPriorityRefusal::AfterEnd:
+      return Clock::now() < *m.system_call_ended_at + rules_.priority_after_end;
+    case IosPriorityRefusal::WhileMixableActive:
+      return m.s.active && m.active_mixable;
+  }
+  return false;
+}
+
+void EmulatedIosPhone::BlockOpensLocked() {
+  if (!model_->priority_faults.empty()) {
+    return;
+  }
+  for (const FaultDevice device : {FaultDevice::VoicePair, FaultDevice::Mic}) {
+    if (const uint64_t id = script_.Inject({device, FaultOp::Open, FaultAction::Fail}); id != 0) {
+      model_->priority_faults.push_back(id);
+    }
+  }
+}
+
+void EmulatedIosPhone::UnblockOpensLocked() {
+  for (const uint64_t id : model_->priority_faults) {
+    script_.Remove(id);
+  }
+  model_->priority_faults.clear();
 }
 
 void EmulatedIosPhone::EndedNowLocked() {
@@ -301,6 +377,7 @@ void EmulatedIosPhone::ResetMediaServices() {
   std::lock_guard lock(mu_);
   Snapshot& s = model_->s;
   s.active = false;
+  model_->active_mixable = false;
   model_->callkit_earpiece = false;
   s.category_set = false;
   s.category = Category::PlayAndRecord;
@@ -342,6 +419,51 @@ void EmulatedIosPhone::RewriteSession(const IosRewrite rewrite) {
   }
 }
 
+void EmulatedIosPhone::SystemCallReported(const audio_owner::SystemCallKind kind) {
+  const bool managed = session_->StateForTest().system_managed;
+  std::lock_guard lock(mu_);
+  Model& m = *model_;
+  m.system_call = kind;
+  Snapshot& s = m.s;
+  // R14's variant: a system call during a live call (a second push) takes the active session as a phone call does.
+  if (kind == audio_owner::SystemCallKind::CallsOwn || !rules_.system_call_disturbs_active || !s.active ||
+      m.active_mixable) {
+    return;
+  }
+  m.system_call_took = true;
+  s.active = false;
+  StopUnitsLocked();
+  Notify(std::chrono::milliseconds(0), [](IosAudioSession& session) { session.OnInterruptionBegan(0); });
+  if (managed) {
+    Notify(std::chrono::milliseconds(0), [](IosAudioSession& session) { session.NotifySystemActivation(false); });
+  }
+}
+
+void EmulatedIosPhone::SystemCallEnded() {
+  const bool managed = session_->StateForTest().system_managed;
+  std::lock_guard lock(mu_);
+  Model& m = *model_;
+  if (!m.system_call) {
+    return;
+  }
+  if (*m.system_call != audio_owner::SystemCallKind::CallsOwn) {
+    m.system_call_ended_at = Clock::now();
+  }
+  m.system_call.reset();
+  if (!m.system_call_took) {
+    return;
+  }
+  m.system_call_took = false;
+  if (managed) {
+    m.s.active = true; // CallKit gives the session back, as after a phone call
+    m.active_mixable = false;
+    UnblockOpensLocked();
+    StartUnitsLocked();
+    Notify(std::chrono::milliseconds(0), [](IosAudioSession& session) { session.NotifySystemActivation(true); });
+  }
+  EndedNowLocked();
+}
+
 void EmulatedIosPhone::SetReports(const IosReports reports) {
   std::lock_guard lock(mu_);
   model_->reports = reports;
@@ -353,6 +475,8 @@ void EmulatedIosPhone::CallKitActivates() {
     Snapshot& s = model_->s;
     s.active = true;
     s.holder.reset();
+    model_->active_mixable = false;
+    UnblockOpensLocked(); // the system gave the session
     StartUnitsLocked();
     if (rules_.callkit_route != IosCallKitRoute::Kept) {
       model_->callkit_earpiece = true;
@@ -434,7 +558,15 @@ IosAudioSessionPort::Result EmulatedIosPhone::SetPreferredIoBufferDuration(doubl
 }
 
 IosAudioSessionPort::Result EmulatedIosPhone::SetActive(const bool active) {
+  // R16: a slow setActive:NO; reads on other threads wait for it (under the model's lock) or go on.
+  const bool slow = !active && rules_.deactivate_delay.count() > 0;
+  if (slow && !rules_.reads_wait_for_set_active) {
+    std::this_thread::sleep_for(rules_.deactivate_delay);
+  }
   std::lock_guard lock(mu_);
+  if (slow && rules_.reads_wait_for_set_active) {
+    std::this_thread::sleep_for(rules_.deactivate_delay);
+  }
   Snapshot& s = model_->s;
   ++s.set_active_calls;
   if (!active) {
@@ -442,6 +574,7 @@ IosAudioSessionPort::Result EmulatedIosPhone::SetActive(const bool active) {
       return Result{false, kIosErrorIsBusy, true}; // R9
     }
     s.active = false;
+    model_->active_mixable = false;
     model_->callkit_earpiece = false; // the next activation starts from what the app set
     s.output = OutputLocked();
     return {};
@@ -462,7 +595,18 @@ IosAudioSessionPort::Result EmulatedIosPhone::SetActive(const bool active) {
         return Result{false, kIosErrorInsufficientPriority, false};
     }
   }
+  // R14: a non-mixable activation, unless the session is already active non-mixably (a live call keeps it).
+  const bool mixable = s.category_set && (s.options & kMixWithOthers) != 0;
+  const bool live = s.active && !model_->active_mixable;
+  if (!mixable && !live && PriorityRefusedLocked()) {
+    BlockOpensLocked();
+    return Result{false, kIosErrorInsufficientPriority, false};
+  }
+  if (!live) {
+    model_->active_mixable = mixable;
+  }
   s.active = true;
+  UnblockOpensLocked();
   StartUnitsLocked();
   return {};
 }

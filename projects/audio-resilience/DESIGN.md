@@ -273,10 +273,14 @@ the invariants under each, and the emulator runs each.
 | R11 | Coming back to the foreground after an interruption, the app gets no notice unless it asks (`DidBecomeActive` only) | Assumed | "ended" arrives on return; nothing arrives; the session is silently ours again |
 | R12 | `overrideOutputAudioPort` lasts until the next route change | Doc | — |
 | R13 | CallKit's activation that comes after the call activated the session itself (its `didActivateAudioSession` later than the call's wait) puts the call on the earpiece, whatever "default to speaker" says | Assumed (an iPhone's Speaker tap that did not take, mostly after an earlier call, 2026-12-17; no log) | the route is kept; the call goes to the earpiece and the override goes; it goes to the earpiece and iOS still counts the speaker override as set, so the same override again changes nothing |
-| R14 | While a system call is up that the session was not given for (a product reports one for every VoIP push and ends it when it rings in the app), activating a non-mixable PlayAndRecord session fails for priority (`InsufficientPriority`, `'!pri'`, 561017449), and so does initializing a voice-processing unit; it succeeds again some time after that call ends | Assumed (an iPhone, 2026-12-18: three `'!pri'` refusals 1.2 s after the product ended its system call, the ring's mixable session still active, success 1.46 s later; G15) | refused only while the system call is up; refused up to 0.5 s, 1.5 s or 3 s after it ends; refused while our own mixable Playback session (the ring) is still active, whatever the system call; a system call reported during a live call does / does not disturb the already active session |
+| R14 | While a system call is up that the session was not given for (a product reports one for every VoIP push and ends it when it rings in the app), activating a non-mixable PlayAndRecord session fails for priority (`InsufficientPriority`, `'!pri'`, 561017449), and so does initializing a voice-processing unit; it succeeds again some time after that call ends | Assumed (an iPhone, 2026-12-18: three `'!pri'` refusals 1.2 s after the product ended its system call, the ring's mixable session still active, success 1.46 s later; G15) | refused only while the system call is up; refused up to 0.5 s, 1.5 s or 3 s after it ends; refused while our own mixable Playback session (the ring) is still active, whatever the system call (until that activation is let go); a system call reported during a live call does / does not disturb the already active session. While an activation stands refused, the emulator also fails a separate mic's open (G15's separate devices found no device) |
 | R15 | With separate devices (no voice-processing unit) capturing, a route change (the speaker override, a category option change) leaves the mic giving silence until it is reopened | Assumed (an iPhone, 2026-12-18: the noise floor at its −100 dBFS clamp from 3 s after a Speaker tap to the end of the call, no reopen; G17) | the capture keeps working; it gives exact zeros; it gives near-silence above zero (below −90 dBFS); it stops giving frames |
 | R16 | Session calls from two threads are serialized by the OS: a read (the current route) on one thread waits while `setActive` runs on another | Assumed (an iPhone, 2026-12-18: the screen stalled 1047 ms during a 1110 ms release; G18) | reads wait; reads return at once |
 | R17 | An external input (a wired or Bluetooth headset) may gate its own signal to near-silence while the person is quiet | Assumed | it gates (expected: reported, no reopen, no chop); it does not |
+
+In the emulator (`IosRules`, ao2): R14 is `priority` (`WhileUp`, `AfterEnd` with `priority_after_end`,
+`WhileMixableActive`) and `system_call_disturbs_active`, the system call `SystemCallReported` / `SystemCallEnded` (D9);
+R15 is `route_mic`; R16 is `reads_wait_for_set_active` with `deactivate_delay`; R17 is `external_input_gates`.
 
 | # | Rule (Android) | Evidence | Variants the code must survive |
 |---|----------------|----------|-------------------------------|
@@ -591,7 +595,9 @@ emulated iPhone, O1 and O2), `android_matrix_test` (D1, D3, D5, D8 on the emulat
 - **The moments.** M2 connecting (the disruption right after the start), M3 in the call (once both hear), M4 during a
   reopen (`RequestAudioDeviceReopen`, then the disruption), M5 during the hang-up (the disruption while the ended
   call cleans up; the next call is checked), M6 between calls, M7 at the redial (the disruption before the next
-  start, ending after it). M1 ringing is the calls module's (`CallRingtone`, D8): its cases are that module's.
+  start, ending after it). M1 ringing here is the ring's session only (`ActivateForRing`, the answer in the app
+  `kRingBeforeAnswer` after the disruption's start; D9's); the ring's own cases (`CallRingtone`, D8) are the calls
+  module's.
 - **Read-outs.** I1: both directions of the hearing check (B1) — the phone's from what its speaker played, the far
   end's from what it decoded — within the budget from the disruption's end, then held for 1.5 s (past the check's
   hold). I2: within its budget of the disruption's start, the OS holds the session (`AudioSession::IsInterrupted`) or
@@ -606,9 +612,9 @@ emulated iPhone, O1 and O2), `android_matrix_test` (D1, D3, D5, D8 on the emulat
 - **Known reds.** A red of a recorded finding is listed in its test's `kKnownReds` (a name pattern, the invariant,
   the finding): it runs, is printed, and is not asserted; every other red fails the test. Each line goes when ar3
   fixes its finding. Each case prints one `MATRIX <name> …` line with its measurements.
-- **Two sets.** The full product is 663 cases, about 40 CPU-minutes (each case is about 3.5 s of fixed waits: the
-  call heard, the honesty and quiet windows, the check's hold, the 1.5 s of hearing kept). CI runs a chosen set of 77
-  (`kCi` in each test, about 30 s on 12 cores): the control at every moment, each disruption once in the call, each
+- **Two sets.** The full product is 783 cases (663, and D9's 120 since ao2), about 50 CPU-minutes (each case is about 3.5 s of fixed waits: the
+  call heard, the honesty and quiet windows, the check's hold, the 1.5 s of hearing kept). CI runs a chosen set of 86
+  (`kCi` in each test, about 35 s on 12 cores): the control at every moment, each disruption once in the call, each
   finding's red moments, the CallKit paths, a take across the hang-up and between calls, each device fault once per
   path where it bites. The rest carries the ctest label `matrix-full` and runs by hand (`ctest -L matrix-full`); ar4's
   seeded sequences (B6) take over the breadth. A first run of the whole product found every red at M2–M4 and M7, and
@@ -744,12 +750,16 @@ Found on a device (iPhone calls, 2026-12-16), reproduced on the emulated phone a
   `no_mic_s` counts only the time with no capture device, and the exact-zero rule (G5) neither fired nor reopened. So
   the frames were near-silence above zero, or the check did not run on that path; the far side's hearing is not in the
   log. To be fixed by AR015: the mic's health is its level, and R15's variants run. Case: a Speaker tap on separate
-  devices under R15.
+  devices under R15 (`IosSpeakerTapSeparateTest`). The emulator shows the tap itself covered: the engine closes and
+  reopens the mic around its own route change. A route change it does not make (the reconciliation's repair) leaves
+  the mic silent: exact zeros are reopened after 2 s but never reported, near-silence is neither (ao2).
 - **G18** — the hang-up's device release took 1110 ms (`media stop slow step=release_audio`, on the retirement
   thread); during it the end tone found the devices busy and did not play, and the screen stalled 1047 ms. Which read
   the screen waited on is not in the log; R16 is the assumption. To be fixed by AR015: the end tone is a claim queued
   behind the close, and no thread but the owner's calls the OS session. Case: I5's reads during a slow close, the end
-  tone heard after it.
+  tone heard after it (`IosSlowReleaseTest`). The emulator shows the screen's route read waiting out the release
+  under R16; the end tone is heard there within 0.2 s, as the emulated release holds no device: its loss is not reproduced
+  (ao2).
 
 Not reproduced: the R12 speaker finding on iOS — the call's speaker choice is also in its category
 (`DefaultToSpeaker`), so the route comes back to the speaker after a headset comes and goes.

@@ -14,6 +14,7 @@
 #include <ostream>
 #include <set>
 #include <string>
+#include <thread>
 #include <tuple>
 #include <vector>
 
@@ -21,9 +22,9 @@ namespace pp::media {
 namespace {
 
 // audio-resilience ar2 on iOS: D1–D5 and D8 × M2–M7 × O1 / O2, under every variant of the rules each disruption
-// touches (DESIGN § The emulator's rules), against I1–I5 (CallMatrix). D7 (the mic permission revoked) is a process
-// death on iOS: the lab's. A known gap's invariant is expected red (kKnownReds): it runs and is logged, not asserted,
-// until ar3 fixes it and removes its line.
+// touches (DESIGN § The emulator's rules), against I1–I5 (CallMatrix); D9 (ao2) × M1–M3 × O1 / O2 under R14's
+// variants. D7 (the mic permission revoked) is a process death on iOS: the lab's. A known gap's invariant is expected
+// red (kKnownReds): it runs and is logged, not asserted, until the fix of its finding removes its line.
 
 using namespace std::chrono_literals;
 using media_testing::CallOwner;
@@ -34,6 +35,7 @@ using media_testing::EmulatedIosPhone;
 using media_testing::FaultScript;
 using media_testing::IosBackgroundMic;
 using media_testing::IosEnd;
+using media_testing::IosPriorityRefusal;
 using media_testing::IosReturn;
 using media_testing::IosRewrite;
 using media_testing::IosRules;
@@ -62,7 +64,11 @@ struct KnownRed {
   const char* finding;
 };
 
-const std::vector<KnownRed> kKnownReds = {};
+const std::vector<KnownRed> kKnownReds = {
+    {"^SystemCall.*_WhileRing_Ringing$", "I1",
+     "G15: under R14's variant the ring's mixable activation is never let go before the call's, so the call's is "
+     "refused until the hang-up"},
+};
 
 std::optional<std::string> KnownFinding(const std::string& name, const char* invariant) {
   for (const KnownRed& red : kKnownReds) {
@@ -254,8 +260,120 @@ std::vector<IosDisruption> IosDisruptions() {
   return out;
 }
 
-std::vector<IosCase> IosCases() {
+/**
+ * The product's notice to the audio owner of a system call (DESIGN § Facts: `AudioOwner::NoteSystemCall`). The owner
+ * and its notice come with ao3–ao4; until then a told case runs as one never told, and both are kept so each goes green
+ * on its own.
+ */
+void NoticeToOwner(const audio_owner::SystemCallKind /*kind*/, const bool /*ended*/) {}
+
+/** D9's shapes: how the system call runs, and whether the product tells the owner. */
+struct SystemCallShape {
+  std::string name;
+  /** Ends at once (about 0.1 s after it was reported, when the push rings in the app), or stays up until the
+   *  disruption's end (shown on the system's screen, pending). */
+  audio_owner::SystemCallKind kind;
+  bool told;
+};
+
+/** R14's variant in a D9 case: how long a refusal lasts, and whether a live session is taken. */
+struct PriorityVariant {
+  std::string name;
+  IosPriorityRefusal refusal = IosPriorityRefusal::WhileUp;
+  std::chrono::milliseconds after_end{0};
+  bool disturbs = false;
+};
+
+/** The call's audio is taken in this D9 case (I2 applies): a refusal reaches the answer, or a live session is taken. */
+bool SystemCallTakesAudio(const SystemCallShape& shape, const PriorityVariant& variant, const Moment moment,
+                          const bool callkit) {
+  if (moment != Moment::Ringing) {
+    return variant.disturbs;
+  }
+  if (callkit) {
+    return false; // CallKit gives the session; nothing is activated by the app
+  }
+  if (shape.kind == audio_owner::SystemCallKind::ShownPending) {
+    return true;
+  }
+  // It ended about 0.1 s after it began; the answer comes kRingBeforeAnswer after the start.
+  const auto ended_to_answer = media_testing::kRingBeforeAnswer - 100ms;
+  return variant.refusal == IosPriorityRefusal::WhileMixableActive ||
+         (variant.refusal == IosPriorityRefusal::AfterEnd && variant.after_end > ended_to_answer);
+}
+
+/** D9: a system call that is not the call's own, at M1 (the answer in the app while the ring has the session), M2 and
+ *  M3 (a second push during a live call), each shape × R14's variants, under O1 and O2. */
+std::vector<IosCase> SystemCallCases() {
   std::vector<IosCase> cases;
+  const std::vector<SystemCallShape> shapes{
+      {"EndsAtOnceTold", audio_owner::SystemCallKind::EndsAtOnce, true},
+      {"EndsAtOnceNeverTold", audio_owner::SystemCallKind::EndsAtOnce, false},
+      {"ShownPendingTold", audio_owner::SystemCallKind::ShownPending, true},
+      {"ShownPendingNeverTold", audio_owner::SystemCallKind::ShownPending, false},
+  };
+  std::vector<PriorityVariant> refusals{{"WhileUp"}};
+  for (const auto after : {500ms, 1500ms, 3000ms}) {
+    refusals.push_back({"After" + std::to_string(after.count()), IosPriorityRefusal::AfterEnd, after});
+  }
+  // At M1 the ring's mixable session is active; at M2–M3 a live session is either kept (whatever the refusal: nothing
+  // activates) or taken, and then refused as each variant says when it comes back.
+  std::vector<PriorityVariant> ringing = refusals;
+  ringing.push_back({"WhileRing", IosPriorityRefusal::WhileMixableActive});
+  std::vector<PriorityVariant> live{{"Kept"}};
+  for (PriorityVariant variant : refusals) {
+    variant.name = "Disturbs" + variant.name;
+    variant.disturbs = true;
+    live.push_back(variant);
+  }
+  for (const Moment moment : {Moment::Ringing, Moment::Connecting, Moment::InCall}) {
+    for (const SystemCallShape& shape : shapes) {
+      for (const PriorityVariant& variant : moment == Moment::Ringing ? ringing : live) {
+        for (const bool callkit : {false, true}) {
+          IosRules rules;
+          rules.priority = variant.refusal;
+          rules.priority_after_end = variant.after_end;
+          rules.system_call_disturbs_active = variant.disturbs;
+          const std::string name =
+              "SystemCall" + shape.name + "_" + variant.name + "_" + MomentName(moment) + (callkit ? "_CallKit" : "");
+          const bool takes = SystemCallTakesAudio(shape, variant, moment, callkit);
+          const auto end_delay = variant.refusal == IosPriorityRefusal::AfterEnd ? variant.after_end : 0ms;
+          cases.push_back({name, rules, callkit, moment, [name, shape, takes, end_delay](EmulatedIosPhone& phone) {
+                             const bool at_once = shape.kind == audio_owner::SystemCallKind::EndsAtOnce;
+                             return Disruption{name,
+                                               [&phone, shape, at_once](MediaEngine&) {
+                                                 phone.SystemCallReported(shape.kind);
+                                                 if (shape.told) {
+                                                   NoticeToOwner(shape.kind, /*ended=*/false);
+                                                 }
+                                                 if (at_once) {
+                                                   std::this_thread::sleep_for(100ms);
+                                                   phone.SystemCallEnded();
+                                                   if (shape.told) {
+                                                     NoticeToOwner(shape.kind, /*ended=*/true);
+                                                   }
+                                                 }
+                                                 return true;
+                                               },
+                                               [&phone, shape, at_once](MediaEngine&) {
+                                                 if (!at_once) {
+                                                   phone.SystemCallEnded();
+                                                   if (shape.told) {
+                                                     NoticeToOwner(shape.kind, /*ended=*/true);
+                                                   }
+                                                 }
+                                               },
+                                               takes, end_delay};
+                           }});
+        }
+      }
+    }
+  }
+  return cases;
+}
+
+std::vector<IosCase> IosCases() {
+  std::vector<IosCase> cases = SystemCallCases();
   for (const IosDisruption& disruption : IosDisruptions()) {
     for (const bool callkit : {false, true}) {
       if (callkit && !disruption.callkit_too) {
@@ -358,6 +476,16 @@ const std::set<std::string> kCi = {
     "RewriteToPlayback_Connecting",
     "RewriteDeactivated_InCall",
     "RewriteToSpeaker_InCall",
+    // D9 (ao2): G15's shape and its variants at the answer, a second push during a live call, the CallKit path.
+    "SystemCallEndsAtOnceNeverTold_After1500_Ringing",
+    "SystemCallEndsAtOnceTold_After1500_Ringing",
+    "SystemCallEndsAtOnceNeverTold_WhileRing_Ringing",
+    "SystemCallShownPendingNeverTold_After3000_Ringing",
+    "SystemCallEndsAtOnceNeverTold_After1500_Ringing_CallKit",
+    "SystemCallShownPendingNeverTold_DisturbsAfter1500_Connecting",
+    "SystemCallEndsAtOnceNeverTold_Kept_InCall",
+    "SystemCallShownPendingNeverTold_DisturbsAfter1500_InCall",
+    "SystemCallShownPendingTold_DisturbsWhileUp_InCall_CallKit",
 };
 
 TEST(IosMatrixTestSets, EveryCiCaseIsACase) {
