@@ -1546,7 +1546,7 @@ reach it would wait out every try instead of hearing why).
 ## V070 — In a 1:1 call the callee's arrival on the call's path is its accept
 
 **Date:** 2026-12-18  
-**Status:** Accepted as direction (Hongwei, 2026-12-18); the details below are in review. Amends H013's roles for a
+**Status:** Accepted (Hongwei, 2026-12-18). Amends H013's roles (pp-cpp-mesh's advertised relays) for a
 caller and callee of this version, and widens B30's implicit accept  
 **Context:** A device test (2026-12-18, two phones, one Wi-Fi): the callee accepted at once, but its `call_accept` reached
 the caller 4.5 s later, by the relay inbox's poll. The caller rang on for those seconds while the callee was in the
