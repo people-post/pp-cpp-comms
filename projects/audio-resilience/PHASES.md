@@ -114,9 +114,11 @@ are red until ao4.
   published state; the `AudioSession` functions a product calls stay as thin posts and reads on the owner, deprecated
   by doc comment (removed in a later major), so a pin move needs no change in a product (`media/AudioOwner`; the
   device worker moved to ao4, with the steps that give it work; G18's screen reads green)
-- [ ] ao4 — The behaviour, each change with its case going green: the ordered steps (ring → call one category
+- [x] ao4 — The behaviour, each change with its case going green: the ordered steps (ring → call one category
   change) and the device worker that runs their opens and closes, the system call fact and the priority retries, the fallback as a mismatch, the mic's level, the end tone
-  behind the close, the outputs from the OS
+  behind the close, the outputs from the OS (iOS walks the steps; R18 added; the ring → call repair; G15–G18 and
+  D9's `WhileRing` reds green; the speaker choice is the Call claim's output choice, `SetSpeakerphoneOn` and
+  `ForgetSpeakerChoice` deprecated by doc comment)
 - [ ] ao5 — Android and desktop through the same owner (focus and mode as facts and steps); the Android matrix green
 - [ ] The product's side handed over: the system call notice (DESIGN § Findings, handed to their owners)
 

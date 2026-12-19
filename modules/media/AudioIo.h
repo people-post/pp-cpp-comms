@@ -84,6 +84,8 @@ public:
    * nothing to play). Called with no AudioIo lock held.
    */
   virtual int MixPlayout(int slots, bool has_output, bool voice_out, int16_t* frames) = 0;
+  /** Any thread: the person muted the mic (a mic gone quiet while muted is not silent, DESIGN § Mic health). */
+  virtual bool MicMuted() const { return false; }
 };
 
 class AudioIo {
@@ -110,6 +112,8 @@ public:
     /** Opening or reopening the devices (or a reopen asked for): not a missing mic yet. */
     bool opening = false;
     bool route_change_pending = false;
+    /** The mic's level has stayed below the silence floor this long, unmuted (DESIGN § Mic health is a level); 0: not. */
+    int64_t mic_silent_ms = 0;
   };
 
   AudioIo(Options options, AudioIoClient& client);
@@ -184,6 +188,8 @@ private:
   AudioResetResult ResetAndReacquire();
   void WaitForMicHandover();
   bool WaitedDevicesGrantable();
+  /** Tells the audio owner which devices the call has (the fallback's mismatch is its to see). */
+  void ReportDevicesToOwner();
   /** The voice pair, or separate devices under its holds when there is no unit; true when it took both leases. */
   bool TryAcquireVoiceDuplex(std::unique_ptr<AudioDeviceLease>& mic, std::unique_ptr<AudioDeviceLease>& speaker);
   int PlayoutSlotsLocked(AudioDeviceLease& out);
@@ -239,6 +245,11 @@ private:
   std::mutex route_mu_;
   std::function<void()> pending_route_;
   std::atomic<int> route_state_{static_cast<int>(IMediaView::AudioRouteChange::None)};
+  /** The audio owner's device worker asks for the voice pair again (the fallback's mismatch): set from its thread,
+   *  taken by the io thread as a reopen that retries the pair. Shared: an ask may outlive this session. */
+  std::shared_ptr<std::atomic<bool>> pair_asked_ = std::make_shared<std::atomic<bool>>(false);
+  /** The mic's level below the silence floor this long (io thread writes; the health read reads). */
+  std::atomic<int64_t> mic_silent_ms_{0};
   /** Capture is gone even after a reopen and an audio rebuild. */
   std::atomic<bool> capture_lost_{false};
   /** The io thread is reopening / rebuilding the devices. */

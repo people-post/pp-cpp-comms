@@ -180,6 +180,18 @@ public:
   void EndReconcile(int64_t now_ms) override;
   void NoteToneStreamClosed(const char* holder, int64_t since_stop_ms) override;
   int OpusEncoderComplexity() override { return 5; }
+
+  // The audio owner's steps (AudioSessionPlatform; AR015).
+  bool TakesSteps() override { return true; }
+  SessionStepResult SetSessionCategory(const audio_owner::SessionShape& shape) override;
+  SessionStepResult ActivateSession(const audio_owner::SessionShape& shape) override;
+  void ApplySessionOutput(AudioSession::AudioOutput output) override;
+  void DeactivateSession() override;
+  std::vector<AudioSession::AudioOutput> Outputs() override;
+  bool SystemManaged() override { return system_managed_.load(); }
+  bool OwnMixableActivationStands() override { return mixable_active_.load(); }
+  bool LetGoOwnMixableActivation() override;
+  void ResumeForPriority() override;
   // The host keeps no call audio focus here: the session's interruptions come from AVAudioSession.
 
   // The notifications (IosAudioSessionPort::InstallObservers), on the thread that posts them.
@@ -203,7 +215,7 @@ public:
 
 private:
   /** What resumed the session (call.audio_resume by=…). */
-  enum class ResumeBy { Retry, Ended, Foreground, Route, Reset };
+  enum class ResumeBy { Retry, Ended, Foreground, Route, Reset, Priority };
   struct ResumeAttempt;
 
   static logging::ShareWord ByWord(ResumeBy by);
@@ -216,6 +228,8 @@ private:
   void LogConfigureFailure(const char* what, const IosAudioSessionPort::Result& result);
   void ApplyRoute(bool speaker_on);
   void ConfigureVoipSession();
+  IosAudioSessionPort::Result ActivateLive();
+  void EndLiveSession();
   void DeactivateAttempt(uint64_t gen, int attempts_left);
   ResumeAttempt TryResume(ResumeBy by, bool reapply);
   void LogAttempt(ResumeBy by, const ResumeAttempt& attempt, int failures = 0);
@@ -241,6 +255,9 @@ private:
   std::atomic<bool> voice_active_{false};
   /** The incoming ring holds the session (ActivateForRing); cleared by ReleaseRing. */
   std::atomic<bool> ring_active_{false};
+  /** Our own activation that mixes with others (the ring's) stands: set when it succeeded, cleared by a live
+   *  activation and by a release. */
+  std::atomic<bool> mixable_active_{false};
   /** The voice session is for playing a voice message (set by ActivateForVoicePlayback, cleared by ReleaseVoice). */
   std::atomic<bool> voice_playback_{false};
   /** Bumped when a call's session starts (ActivateForVoip while not in use), by a voice activation and by

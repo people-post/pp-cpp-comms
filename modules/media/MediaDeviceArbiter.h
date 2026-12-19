@@ -401,6 +401,13 @@ public:
   /** Blocking like AcquireAudio. Refused by policy ("camera held by …") or when no camera opens. */
   Roe<std::unique_ptr<CameraDeviceLease>> AcquireCamera(const CameraLeaseRequest& request);
 
+  /**
+   * Whether the backend has a voice-processing unit, as the last AcquireVoiceDuplex learnt it: true when the unit opened
+   * or failed for a reason of the moment (a refusal, a busy device), false when the backend has none ("unsupported");
+   * none before any try. A pair that failed at a call's start is tried again by this (DESIGN § The fallback is a
+   * mismatch).
+   */
+  std::optional<bool> HasVoiceUnit() const;
   /** The backend lists at least one camera (see IMediaDeviceBackend::HasCamera); nothing is opened. */
   bool HasCamera() const;
 

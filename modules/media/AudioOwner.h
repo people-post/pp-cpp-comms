@@ -3,13 +3,15 @@
 // thread. Who wants audio posts a claim and gets a handle at once; the owner serves the claims on its thread and
 // publishes what it has after each step and each OS notice, for any thread to read without the OS.
 //
-// ao3 (this step) is behaviour-neutral: the owner serves each claim through the session's existing paths
-// (AudioSessionPlatform: ActivateForVoip and Deactivate for the call and the ringback, ActivateForRing / ReleaseRing,
-// the voice clips'), in today's order, and the AudioSession functions that took the session synchronously wait for the
-// owner's step as they waited for the OS before. The target (AudioOwnerTarget), its ordered steps, the system call and
-// the device worker are ao4's.
+// On a platform that takes the owner's steps (AudioSessionPlatform::TakesSteps: iOS since ao4) the owner walks the
+// target (AudioOwnerTarget) from what it observes, one ordered step at a time: the streams the target drops, the
+// category, the activation, the devices (the device worker), the output; the deactivation of an empty target. The
+// system call is a fact (NoteSystemCall, a product's hint), a refusal for priority is repaired and retried at short
+// steps, and the fallback to separate devices is a mismatch. Elsewhere (ao5 moves them) each claim is served through
+// the session's paths of before (ActivateForVoip and Deactivate, the ring's, the clips').
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -27,6 +29,24 @@ class AudioOwner {
 public:
   using ClaimKind = audio_owner::ClaimKind;
   using ClipUse = audio_owner::ClipUse;
+  using SystemCallKind = audio_owner::SystemCallKind;
+  using DeviceSet = audio_owner::DeviceSet;
+  using WaitReason = audio_owner::WaitReason;
+  using Output = AudioSession::AudioOutput;
+
+  /** A refusal for priority is retried at these steps (doubling) for this long, then the normal backoff (DESIGN). */
+  static constexpr std::chrono::milliseconds kPriorityFirstRetry{100};
+  static constexpr std::chrono::milliseconds kPriorityMaxStep{800};
+  static constexpr std::chrono::milliseconds kPriorityRetryFor{5000};
+  /** A system call reported to end at once that never ends holds the owner at most this long from its report. */
+  static constexpr std::chrono::milliseconds kEndsAtOnceBound{3000};
+  /** The fallback's mismatch: the voice pair is asked for again at this backoff, doubling up to the cap. */
+  static constexpr std::chrono::milliseconds kPairRetryFirst{2000};
+  static constexpr std::chrono::milliseconds kPairRetryCap{60000};
+  /** An end tone waits this long for the call's devices to close, then is dropped and logged. */
+  static constexpr std::chrono::milliseconds kEndToneWait{1500};
+  /** Idle() counts a timed step due within this as work (an emulated phone settles past the far ones). */
+  static constexpr std::chrono::milliseconds kIdleHorizon{500};
 
   /** A claim as the owner holds it. */
   struct ClaimRecord {
@@ -54,6 +74,14 @@ public:
     bool supports_speaker_toggle = false;
     /** The route as the session's log line words it (AudioSession::RouteStateForLog's). */
     std::string route_for_log;
+    /** The outputs the device has now (read from the OS after every step and notice; empty: the platform lists none). */
+    std::vector<Output> outputs;
+    /** Why the first claim present is not served (a system call up, the OS holding the audio); None when it is. */
+    WaitReason wait = WaitReason::None;
+    /** A system call the product told of, not ended yet (a hint, DESIGN § Facts). */
+    std::optional<SystemCallKind> system_call;
+    /** The call's mic has stayed below the silence floor this long, unmuted (DESIGN § Mic health is a level); 0: not. */
+    int64_t mic_silent_ms = 0;
 
     /** The holders of the live session (Call and Ringback claims), in order (AudioSession::VoipHolders). */
     std::vector<std::string> VoipHolders() const;
@@ -118,6 +146,35 @@ public:
   void NoteSpeakerChoice();
 
   /**
+   * The Call claim's output choice (and its ringback's): the speaker or the earpiece, as the person chose; none goes back
+   * to the default (the earpiece). Published at once; the owner applies it on its thread when the device has the output
+   * (DESIGN § Outputs from the OS). Any thread; never waits.
+   */
+  void SetOutputChoice(std::optional<Output> choice);
+
+  /**
+   * A product's notice of a system call that is not the call's own (DESIGN § Facts): `kind` up now; Ended when it ended.
+   * A hint: the OS's answers are the truth, and without it the owner gets the same result from the refusals, later.
+   * Any thread; never waits.
+   */
+  void NoteSystemCall(SystemCallKind kind);
+  void NoteSystemCallEnded();
+
+  /**
+   * The Call claimant's devices as they opened (`devices`: the voice pair or separate ones), whether the device has a
+   * voice-processing unit, whether the call gave it up (I3: starved), and how the owner's device worker asks for the
+   * pair again (`retry_pair`; it only asks, the claimant reopens on its own thread). Any thread; never waits.
+   */
+  void ReportDevices(const Claim& claim, DeviceSet devices, bool has_voice_unit, bool voice_disabled,
+                     std::function<void()> retry_pair);
+  /** The call's mic has been silent this long (0: not); published at once. Any thread. */
+  void NoteMicSilence(int64_t silent_ms);
+  /** A disturbance of the call's route or session (a route change, a category step, an interruption's end), now. */
+  void NoteDisturbance();
+  /** When the last disturbance was (util::MonotonicNowMs), 0: none. */
+  int64_t LastDisturbanceMs() const { return last_disturbance_ms_.load(std::memory_order_acquire); }
+
+  /**
    * The live session's holds without a handle of the owner's API (AudioSession::VoipHold, ReapplyVoip, the ring and
    * clip functions): each posts the step and waits for it, as those functions did with the OS. Any thread but the
    * owner's (there they run at once).
@@ -145,9 +202,12 @@ private:
   ~AudioOwner() = default;
 
   struct Queue;
+  using Clock = std::chrono::steady_clock;
 
   /** Posts `fn` to the owner's thread; returns its sequence number. */
   uint64_t Enqueue(std::function<void()> fn);
+  /** Posts `fn` to the owner's thread once `delay` passed. */
+  void EnqueueAfter(std::chrono::milliseconds delay, std::function<void()> fn);
   /** Until step `seq` has run. */
   void WaitFor(uint64_t seq) const;
   /** Runs `fn` on the owner's thread and waits (at once when already there). */
@@ -156,12 +216,32 @@ private:
   /** On the owner's thread: serve, release or re-serve a claim through today's session paths. */
   void ServeLocked(const ClaimRecord& claim);
   void ReleaseLocked(uint64_t id);
+  /** On the owner's thread: a claim taken or let go (the walk, or the paths of before). */
+  void AddLocked(ClaimRecord record);
+  /** On the owner's thread, a platform that takes steps: the walk toward the target, step by step (DESIGN). */
+  void Walk();
+  audio_owner::Facts ReadFacts(Clock::time_point now);
+  audio_owner::Claims ClaimsNow() const;
+  audio_owner::Observed ObservedNow(const audio_owner::Target& target) const;
+  /** Takes `step`; false stops this walk (a timer or a notice walks again). */
+  bool TakeStep(const audio_owner::Step& step, const audio_owner::Target& target);
+  void OnActivated();
+  void OnPriorityRefused();
+  void PriorityRetry(uint64_t gen);
+  void AskForVoicePair();
+  void HoldForWait(const audio_owner::Target& target);
+  void EndOwnerHold(bool cleared);
+  bool SystemCallUp(Clock::time_point now) const;
+  bool HasLiveClaim() const;
   /** On the owner's thread: read what is published from the platform and publish it. */
   void Publish();
   /** Stores `next` with the speaker choice read now (under snapshot_mu_). */
   void StorePublished(Published next);
 
   std::unique_ptr<Queue> queue_;
+  /** The device worker (DESIGN § Threads): the owner's asks of the claimants' devices run here, one at a time, so the
+   *  owner's thread never waits on a device. */
+  std::unique_ptr<Queue> worker_;
   /** The owner's thread's state: touched only there. */
   std::vector<ClaimRecord> claims_;
   /** Claim ids: assigned on the posting thread. */
@@ -174,6 +254,39 @@ private:
   /** The ring's and the clip's claims of the AudioSession functions (owner's thread only). */
   uint64_t ring_claim_ = 0;
   uint64_t clip_claim_ = 0;
+
+  // The walk's state (owner's thread only).
+  /** The session's settings as the owner's steps left them; none: not known (a re-apply asked for, or the start). */
+  std::optional<audio_owner::SessionShape> applied_;
+  Output applied_output_ = Output::Unknown;
+  /** The claims whose stream the owner let play, and the one served now. */
+  std::vector<ClaimKind> streams_open_;
+  std::optional<ClaimKind> served_;
+  /** The owner put the call on hold (a system call's wait, I2): an interruption of its own making. */
+  bool owner_hold_ = false;
+  /** The Call claimant's devices as reported. */
+  struct CallDevices {
+    uint64_t claim = 0;
+    DeviceSet devices = DeviceSet::None;
+    bool has_voice_unit = false;
+    bool voice_disabled = false;
+    std::function<void()> retry_pair;
+    /** The pair was asked for and nothing was reported since. */
+    bool asked = false;
+  } call_devices_;
+  Clock::time_point next_pair_ask_{};
+  std::chrono::milliseconds pair_backoff_{kPairRetryFirst};
+  /** The system call the product told of (owner's thread). */
+  std::optional<SystemCallKind> told_;
+  Clock::time_point told_at_{};
+  /** A refusal for priority is being retried since then; its generation cancels a retry posted before. */
+  std::optional<Clock::time_point> priority_since_;
+  std::chrono::milliseconds priority_step_{kPriorityFirstRetry};
+  uint64_t priority_gen_ = 0;
+  /** The output choice (any thread writes it; the walk reads it). 0 none, 1 earpiece, 2 speaker. */
+  std::atomic<int> output_choice_{0};
+  std::atomic<int64_t> mic_silent_ms_{0};
+  std::atomic<int64_t> last_disturbance_ms_{0};
 };
 
 } // namespace pp::media

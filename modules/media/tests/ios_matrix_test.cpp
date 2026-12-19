@@ -1,3 +1,4 @@
+#include "media/AudioOwner.h"
 #include "media/AudioSession.h"
 #include "media/MediaEngine.h"
 #include "media/testing/CallMatrix.h"
@@ -64,11 +65,7 @@ struct KnownRed {
   const char* finding;
 };
 
-const std::vector<KnownRed> kKnownReds = {
-    {"^SystemCall.*_WhileRing_Ringing$", "I1",
-     "G15: under R14's variant the ring's mixable activation is never let go before the call's, so the call's is "
-     "refused until the hang-up"},
-};
+const std::vector<KnownRed> kKnownReds = {};
 
 std::optional<std::string> KnownFinding(const std::string& name, const char* invariant) {
   for (const KnownRed& red : kKnownReds) {
@@ -260,12 +257,14 @@ std::vector<IosDisruption> IosDisruptions() {
   return out;
 }
 
-/**
- * The product's notice to the audio owner of a system call (DESIGN § Facts: `AudioOwner::NoteSystemCall`). The owner
- * and its notice come with ao3–ao4; until then a told case runs as one never told, and both are kept so each goes green
- * on its own.
- */
-void NoticeToOwner(const audio_owner::SystemCallKind /*kind*/, const bool /*ended*/) {}
+/** The product's notice to the audio owner of a system call (DESIGN § Facts: `AudioOwner::NoteSystemCall`). */
+void NoticeToOwner(const audio_owner::SystemCallKind kind, const bool ended) {
+  if (ended) {
+    AudioOwner::Instance().NoteSystemCallEnded();
+  } else {
+    AudioOwner::Instance().NoteSystemCall(kind);
+  }
+}
 
 /** D9's shapes: how the system call runs, and whether the product tells the owner. */
 struct SystemCallShape {

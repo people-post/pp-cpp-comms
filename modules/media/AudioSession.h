@@ -219,11 +219,16 @@ enum class AudioOutput { Unknown, Earpiece, Speaker, Wired, Bluetooth, Other };
  */
 AudioOutput CurrentOutput();
 /**
+ * Deprecated (audio-resilience ao4): the Call claim's output choice instead (AudioOwner::SetOutputChoice, AudioOwner.h);
+ * this posts it there.
+ *
  * Sets the speaker choice: routed now while the live session is held (a ringback or live media), else when
  * the first VoipHold takes it — so it may be set before live media starts (a call ringing out).
  */
 void SetSpeakerphoneOn(bool on);
 /**
+ * Deprecated (audio-resilience ao4): AudioOwner::SetOutputChoice(std::nullopt) instead; this posts it there.
+ *
  * The call ended: its speaker choice is forgotten (whoever ends the live session calls this). iOS routes back now, as
  * SetSpeakerphoneOn(false). Android does not route here: the call's mic may still be open (its engine closes it on
  * its own thread), and a route change under an open recording stream loses the mic for the process — the release

@@ -80,8 +80,8 @@ void ReapplyVoip() {
   Owner().ReapplyVoipAndWait();
 }
 
-// Called on the caller's thread as before: CallKit's activation is waited for inside the owner's step
-// (ActivateForVoip), and the speaker choice is the call claim's output in ao4. Each tells the owner to publish again.
+// Called on the caller's thread as before: CallKit's activation is waited for inside the owner's step (the live
+// session's activation). Each tells the owner to publish again.
 
 void SetSystemManaged(const bool managed) {
   Platform().SetSystemManaged(managed);
@@ -141,16 +141,14 @@ std::string RouteStateForLog() {
   return Owner().Read()->route_for_log;
 }
 
+// The speaker choice is the Call claim's output choice (AudioOwner::SetOutputChoice, ao4).
+
 void SetSpeakerphoneOn(const bool on) {
-  Platform().SetSpeakerphoneOn(on);
-  Owner().NoteSpeakerChoice();
-  Owner().NoteChanged();
+  Owner().SetOutputChoice(on ? AudioOutput::Speaker : AudioOutput::Earpiece);
 }
 
 void ForgetSpeakerChoice() {
-  Platform().ForgetSpeakerChoice();
-  Owner().NoteSpeakerChoice();
-  Owner().NoteChanged();
+  Owner().SetOutputChoice(std::nullopt);
 }
 
 bool SpeakerToggleNeedsDeviceReopen() {

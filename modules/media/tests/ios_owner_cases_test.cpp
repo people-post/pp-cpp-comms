@@ -1,3 +1,4 @@
+#include "media/AudioOwner.h"
 #include "media/AudioOwnerTarget.h"
 #include "media/AudioSession.h"
 #include "media/HearingMeter.h"
@@ -26,7 +27,7 @@ namespace {
 // audio-resilience ao2: the audio owner's named cases on the emulated iPhone (DESIGN § The audio owner, § Findings
 // G15–G18): each plays its incident under the rules it was seen with (R14–R17) and checks what the owner is to
 // change. A check of a finding the owner has not fixed yet is a known red (kKnownReds): it runs and is printed, not
-// asserted, until the owner fixes the finding and its line goes (ao3 fixed G18's screen reads; ao4 the rest); every
+// asserted, until the owner fixes the finding and its line goes (ao3 fixed G18's screen reads; ao4 G15–G18); every
 // other check is a gate.
 
 using namespace std::chrono_literals;
@@ -49,6 +50,9 @@ constexpr auto kRecover = 3s;
 /** What the owner is to give an answer in the app once nothing refuses it: heard both ways within this. */
 constexpr auto kAnswerHeard = 1s;
 
+/** A health report is read every 20 ms; one this long is seen. */
+constexpr auto kReportSeenWithin = 500ms;
+
 /** A check of a finding not fixed yet: the test (its name, a pattern) and the check's word. */
 struct KnownRed {
   const char* test;
@@ -56,21 +60,7 @@ struct KnownRed {
   const char* finding;
 };
 
-const std::vector<KnownRed> kKnownReds = {
-    {"AnswerInTheAppWhileThePushsSystemCallEnds", "heard_soon",
-     "G15: the call's activation is refused for priority and the call waits on hold for the retry chain's tick"},
-    {"AnswerInTheAppWhileThePushsSystemCallEnds", "voice_pair_back",
-     "G16: the voice pair's failure at the start is final for the call"},
-    {"IosVoicePairReturnTest", "voice_pair_back", "G16: the voice pair's failure at the start is final for the call"},
-    {"IosSpeakerTapSeparateTest.*(Zeros|NearSilence)", "reconciled_silence_reported",
-     "G17: a silent mic on separate devices is not in the engine's health until a reopen fails (no time without a "
-     "mic)"},
-    {"IosSpeakerTapSeparateTest.*NearSilence", "reconciled_repaired",
-     "G17: near-silence above zero is neither exact zeros nor starvation: nothing judges the mic by its level"},
-    {"IosSlowReleaseTest", "end_tone_heard",
-     "G18 (end tone): the end tone at the hang-up finds the release running: its playback activation waits for it "
-     "(R16), and its speaker's open is refused (R18, lost) or waits (late)"},
-};
+const std::vector<KnownRed> kKnownReds = {};
 
 std::string CurrentTest() {
   const ::testing::TestInfo* info = ::testing::UnitTest::GetInstance()->current_test_info();
@@ -235,7 +225,8 @@ MicAfterRoute WatchMic(PhoneCallRig& rig, const EmulatedIosPhone& phone, const F
   const auto budget = std::chrono::milliseconds(audio_owner::MicLevel::kSilentAfterMs) + kRecover;
   while (Clock::now() - silenced < budget) {
     const MediaEngineHealth health = rig.Phone().HealthSnapshot();
-    out.reported = out.reported || health.capture_lost || !health.capture_available || health.mic_missing_ms > 0;
+    out.reported = out.reported || health.capture_lost || !health.capture_available || health.mic_missing_ms > 0 ||
+                   health.mic_silent_ms > 0;
     // The engine's own route change reopens the mic right after applying it (the tap), maybe before this saw it.
     if (script.Calls(FaultDevice::Mic, FaultOp::Open) > before.mic_opens) {
       out.reopened_ms = MsSince(silenced);
@@ -256,9 +247,9 @@ void CheckMic(const char* where, const MicAfterRoute& mic) {
     std::printf("OWNER CASE %s %s: the mic was never silenced\n", CurrentTest().c_str(), where);
     return;
   }
-  // Silence is reported once it lasts the silence window (DESIGN § Mic health is a level); a mic reopened sooner has
-  // nothing to report.
-  if (mic.reopened_ms < 0 || mic.reopened_ms >= audio_owner::MicLevel::kSilentAfterMs) {
+  // Silence is reported once it lasts the silence window (DESIGN § Mic health is a level); a mic reopened sooner, or
+  // just as the window closes (G5's rule for exact zeros reopens then), has nothing to report, or no time to be seen.
+  if (mic.reopened_ms < 0 || mic.reopened_ms >= audio_owner::MicLevel::kSilentAfterMs + kReportSeenWithin.count()) {
     Check((std::string(where) + "_silence_reported").c_str(), mic.reported);
   } else {
     std::printf("OWNER CASE %s %s: reopened %lld ms after the silencing, within the silence window\n",
@@ -341,9 +332,12 @@ TEST_P(IosSlowReleaseTest, ASlowReleaseBlocksNeitherTheScreenNorTheEndTone) {
       std::this_thread::sleep_for(20ms);
     }
   });
-  // The hang-up: the engine stops on a thread of its own, as a product retires it, while the screen goes on.
+  // The hang-up: the product posts the end tone's claim (DESIGN § Closing: it keeps the session), and the engine stops
+  // on a thread of its own, as a product retires it, while the screen goes on.
+  AudioOwner::Claim end_tone =
+      AudioOwner::Instance().Post(AudioOwner::ClaimKind::EndTone, "end_tone", AudioOwner::ClipUse::Play);
   std::thread hang_up([&] { rig.Phone().Stop(); });
-  // The end tone at the hang-up, once the call's devices closed (the release then runs, R16).
+  // The end tone plays once the call's devices closed.
   TimeUntil([&] { return script.Open(FaultDevice::VoicePair) == 0 && script.Open(FaultDevice::Speaker) == 0; }, 1000ms);
 
   // The end tone: its speaker, its activation, a second of its tone.
@@ -370,6 +364,7 @@ TEST_P(IosSlowReleaseTest, ASlowReleaseBlocksNeitherTheScreenNorTheEndTone) {
   });
   const int64_t heard_ms = TimeUntil([&] { return script.Played().tone_hz == tone_hz; }, 2000ms);
   tone.join();
+  end_tone.Release(); // the session's release runs now, after the tone
   hang_up.join();
   ASSERT_TRUE(rig.Stop());
   EXPECT_TRUE(phone.Settle(3s));
@@ -400,8 +395,8 @@ INSTANTIATE_TEST_SUITE_P(R16, IosSlowReleaseTest,
 class IosHeadsetGateTest : public ::testing::TestWithParam<bool> {};
 
 // R17: a wired headset's mic gates itself to near-silence while its user is quiet. Never a repair: no reopen, and the
-// phone keeps hearing the far end (no chop); once the user talks the far end hears them at once. Reporting the silence
-// (DESIGN § Mic health is a level) comes with the owner's mic health (ao4).
+// phone keeps hearing the far end (no chop); once the user talks the far end hears them at once. The gate's silence is
+// reported (DESIGN § Mic health is a level).
 TEST_P(IosHeadsetGateTest, AHeadsetsGateIsNeverRepaired) {
   IosRules rules;
   rules.external_input_gates = GetParam();
@@ -414,12 +409,16 @@ TEST_P(IosHeadsetGateTest, AHeadsetsGateIsNeverRepaired) {
   const uint64_t opens = script.Calls(FaultDevice::Mic, FaultOp::Open);
   script.SetMicSignal(media_testing::RoomNoise()); // the user is quiet
   int missed = 0;
+  bool reported = false;
   const auto quiet = std::chrono::milliseconds(audio_owner::MicLevel::kSilentAfterMs) + 2s;
   for (const auto until = Clock::now() + quiet; Clock::now() < until;) {
     missed += rig.PhoneHearsFar() ? 0 : 1;
+    reported = reported || rig.Phone().HealthSnapshot().mic_silent_ms > 0;
     std::this_thread::sleep_for(50ms);
   }
   Check("no_chop", missed == 0, std::to_string(missed) + " samples without the far end");
+  // Reported always (DESIGN § Mic health is a level): the gate's near-silence is, a quiet room's noise is not.
+  Check("silence_reported_as_it_is", reported == GetParam(), std::string("reported ") + (reported ? "yes" : "no"));
   Check("no_reopen", script.Calls(FaultDevice::Mic, FaultOp::Open) == opens,
         std::to_string(script.Calls(FaultDevice::Mic, FaultOp::Open) - opens) + " reopens");
   script.SetMicSignal(media_testing::Tone(kHearingToneHz[0])); // the user talks
