@@ -65,10 +65,10 @@ function(pp_comms_add_library target)
 endfunction()
 
 # A test executable registered with CTest, labelled `capability:<name>` and part of pp_capability_<name>_tests. The
-# tests matching LABELLED_FILTER (a gtest filter, e.g. "A/*:B/*") also carry LABEL, so a run can leave them out
-# (`ctest -LE <label>`) or run only them (`ctest -L <label>`).
+# tests matching each LABELLED_FILTER (a gtest filter, e.g. "A/*:B/*") also carry the LABEL at the same place in its
+# list, so a run can leave them out (`ctest -LE <label>`) or run only them (`ctest -L <label>`).
 function(pp_comms_add_gtest target)
-  cmake_parse_arguments(ARG "" "LABELLED_FILTER;LABEL" "" ${ARGN})
+  cmake_parse_arguments(ARG "" "" "LABELLED_FILTER;LABEL" ${ARGN})
   set(_pp_labels "")
   if(PP_CAPABILITY)
     list(APPEND _pp_labels "capability:${PP_CAPABILITY}")
@@ -85,21 +85,28 @@ function(pp_comms_add_gtest target)
     endif()
     return()
   endif()
+  string(JOIN ":" _pp_all_labelled ${ARG_LABELLED_FILTER})
   if(_pp_labels)
-    gtest_discover_tests(${target} DISCOVERY_MODE PRE_TEST TEST_FILTER "-${ARG_LABELLED_FILTER}" PROPERTIES LABELS
+    gtest_discover_tests(${target} DISCOVERY_MODE PRE_TEST TEST_FILTER "-${_pp_all_labelled}" PROPERTIES LABELS
                          "${_pp_labels}")
   else()
-    gtest_discover_tests(${target} DISCOVERY_MODE PRE_TEST TEST_FILTER "-${ARG_LABELLED_FILTER}")
+    gtest_discover_tests(${target} DISCOVERY_MODE PRE_TEST TEST_FILTER "-${_pp_all_labelled}")
   endif()
-  gtest_discover_tests(${target} DISCOVERY_MODE PRE_TEST TEST_FILTER "${ARG_LABELLED_FILTER}" PROPERTIES LABELS
-                       "${_pp_labels}\;${ARG_LABEL}")
+  list(LENGTH ARG_LABELLED_FILTER _pp_count)
+  math(EXPR _pp_last "${_pp_count} - 1")
+  foreach(_pp_i RANGE ${_pp_last})
+    list(GET ARG_LABELLED_FILTER ${_pp_i} _pp_filter)
+    list(GET ARG_LABEL ${_pp_i} _pp_label)
+    gtest_discover_tests(${target} DISCOVERY_MODE PRE_TEST TEST_FILTER "${_pp_filter}" PROPERTIES
+                         LABELS "${_pp_labels}\;${_pp_label}")
+  endforeach()
 endfunction()
 
 # A tests/ folder: its *_test.cpp in one executable over the module's library and what it names. Built with this
 # repo's tests on (PP_COMMS_BUILD_TESTS: on as the top-level project, off inside another project's build and in an
 # app's, which still gets the modules' testing/ kits with its PP_BUILD_TESTS).
 function(pp_comms_add_folder_tests lib_target test_target)
-  cmake_parse_arguments(ARG "" "LABELLED_FILTER;LABEL" "EXTRA_SOURCES;PRIVATE_DEFINITIONS;LINK_LIBS" ${ARGN})
+  cmake_parse_arguments(ARG "" "" "LABELLED_FILTER;LABEL;EXTRA_SOURCES;PRIVATE_DEFINITIONS;LINK_LIBS" ${ARGN})
   if(NOT PP_BUILD_TESTS OR NOT PP_COMMS_BUILD_TESTS)
     return()
   endif()
