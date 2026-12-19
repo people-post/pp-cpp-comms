@@ -268,6 +268,9 @@ CallArmedPlanner LiveCalls::ArmedPlanner(const std::string& call_id) const {
   if (!call || (!call->progress_.setting_up && call->progress_.path == CallMediaPath::Undecided)) {
     return CallArmedPlanner::None; // not set up (a ring, no call)
   }
+  if (call->leaving_) {
+    return CallArmedPlanner::None; // being left: no path starts again
+  }
   return PlannerFor(call->progress_.path);
 }
 
@@ -348,8 +351,8 @@ void LiveCalls::StartSettingUp(LiveCall& call, const char* reason) {
 
 void LiveCalls::NoteSessionPath(const std::string& call_id, const LiveSessionPath& path) {
   LiveCall* call = Resolve(call_id);
-  if (!call || call->progress_.session_path == path) {
-    return;
+  if (!call || call->leaving_ || call->progress_.session_path == path) {
+    return; // a leaving call's paths are stopping under it: not news
   }
   LiveCallMediaProgress& progress = call->progress_;
   const CallMediaStatus prev = call->MediaStatus();
@@ -417,8 +420,8 @@ void LiveCalls::NoteDirectHandedToHop(const std::string& call_id) {
 
 void LiveCalls::NoteMediaFailure(const std::string& call_id, const LiveCallFailure& failure) {
   LiveCall* call = Find(call_id);
-  if (!call || !call->IsOpen()) {
-    return;
+  if (!call || !call->IsOpen() || call->leaving_) {
+    return; // a call being left ends as left, not as failed
   }
   call->failure_ = failure;
   LiveCallLog().info << "media failed call_id=" << call_id << " kind=" << static_cast<int>(failure.kind)
@@ -517,6 +520,16 @@ void LiveCalls::RemovePeer(const std::string& call_id, const std::string& identi
     return;
   }
   call->peers_.erase(std::remove(call->peers_.begin(), call->peers_.end(), identity), call->peers_.end());
+}
+
+void LiveCalls::MarkLeaving(const std::string& call_id) {
+  LiveCall* call = Find(call_id);
+  if (!call || !call->IsOpen() || call->leaving_) {
+    return;
+  }
+  call->leaving_ = true;
+  LiveCallLog().info << "leaving call_id=" << call_id << " instance=" << call->instance_
+                     << " status=" << CallMediaStatusName(call->MediaStatus());
 }
 
 void LiveCalls::Close(const std::string& call_id, const LiveCallEndReason reason) {

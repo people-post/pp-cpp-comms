@@ -129,6 +129,12 @@ public:
    */
   bool EndedByPeer() const;
   bool IsOpen() const { return state_ != LiveCallState::Ended; }
+  /**
+   * This end is leaving: the person hung up and the leave follows (the media may stop first). The call owns its
+   * ending from here: its media's stop is the call's end (the peer hears `bye`), no path starts again, and what its
+   * paths report is not news — a path lost under a leaving call shows nothing (never Reconnecting).
+   */
+  bool IsLeaving() const { return leaving_; }
   /** Its media failed for good (its end record once it ended with MediaUnavailable); none: it did not. */
   const std::optional<LiveCallFailure>& Failure() const { return failure_; }
   /** Remote roster identities in the call (account:…); a 1:1 call has one. */
@@ -157,6 +163,7 @@ private:
   LiveCallState state_ = LiveCallState::Calling;
   LiveCallEndReason end_reason_ = LiveCallEndReason::None;
   LiveCallState state_at_close_ = LiveCallState::Ended;
+  bool leaving_ = false;
   std::vector<std::string> peers_;
   LiveCallMediaProgress progress_;
   std::string activity_;
@@ -251,6 +258,8 @@ public:
   void MarkJoined(const std::string& call_id);
   void AddPeer(const std::string& call_id, const std::string& identity);
   void RemovePeer(const std::string& call_id, const std::string& identity);
+  /** This end starts leaving an open call (LiveCall::IsLeaving); its Close follows. */
+  void MarkLeaving(const std::string& call_id);
   /** Every end path. The first reason sticks; closing an unknown or ended call is a no-op. */
   void Close(const std::string& call_id, LiveCallEndReason reason);
 
