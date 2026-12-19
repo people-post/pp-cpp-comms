@@ -284,6 +284,9 @@ Roe<void> CallSessionManager::SetVideoWish(const std::string& call_id, std::opti
 }
 
 void CallSessionManager::StopCallMedia(const std::string& call_id) {
+  // The person hung up and the leave follows: the call is being left first, so the media's stop says `bye` on the
+  // call's path and nothing shows the stop as a lost path (K014) — on either end.
+  live_calls_.MarkLeaving(call_id);
   device_.StopMediaIfCall(call_id);
 }
 

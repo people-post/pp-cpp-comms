@@ -50,7 +50,10 @@ public:
   void SetPendingAcceptChargeDecision(InitiationChargeDecision decision);
   /** Set before AcceptClicked — consumed (and reset to false) by AcceptInvite. */
   void SetPendingAcceptVoiceOnly(bool voice_only);
-  /** Detach SFU + stop capture. Call before LeaveCall worker / app quit. */
+  /**
+   * The person hangs up (or the app quits): the call is being left (LiveCall::IsLeaving), then its media stops — `bye`
+   * on its path, the SFU detached, capture stopped. Call before LeaveCall; the leave closes the call.
+   */
   void StopCallMedia(const std::string& call_id);
   Roe<void> SetLocalAudioMuted(bool muted);
   /** Send `message` on `call_id`'s data channel (CallDevice::SendCallData). */

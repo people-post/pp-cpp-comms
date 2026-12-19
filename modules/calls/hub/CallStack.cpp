@@ -201,11 +201,36 @@ LivePathPolicy CallStack::PathPolicyFor(const std::string& call_id) const {
   const auto disclosure = deps_.address_disclosure->Snapshot();
   const LiveCall* call = call_sessions_ ? call_device_->Live().Find(call_id) : nullptr;
   const std::optional<std::string> peer = call ? call->SolePeer() : std::nullopt;
-  if (peer ? disclosure->AllowsDirect(*peer) : disclosure->audience == mesh::DirectAudience::Everyone) {
+  const bool allows = peer ? disclosure->AllowsDirect(*peer) : disclosure->audience == mesh::DirectAudience::Everyone;
+  NoteDisclosureAnswer(call_id, call, peer, *disclosure, allows);
+  if (allows) {
     return policy;
   }
   // Outside the audience — or, with a narrower audience, a peer not known yet: disclosure is the risk.
   return RelayOnlyPolicy(policy);
+}
+
+void CallStack::NoteDisclosureAnswer(const std::string& call_id, const LiveCall* call,
+                                     const std::optional<std::string>& peer,
+                                     const mesh::AddressDisclosurePolicy& disclosure, const bool allows) const {
+  // What the call's direct-or-relay answer was judged on, once per call and change: the key, the audience, the sets.
+  std::string line = std::string("key=") + (peer ? *peer : std::string("-")) +
+                     " peers=" + std::to_string(call ? call->Peers().size() : 0) +
+                     " audience=" + std::to_string(static_cast<int>(disclosure.audience)) +
+                     " contacts=" + std::to_string(disclosure.contacts.size()) +
+                     " friendly=" + std::to_string(disclosure.friendly.size()) + " direct=" + (allows ? "1" : "0");
+  {
+    std::lock_guard lock(disclosure_log_mu_);
+    std::string& last = disclosure_logged_[call_id];
+    if (last == line) {
+      return;
+    }
+    last = line;
+    if (disclosure_logged_.size() > 64) {
+      disclosure_logged_.clear(); // a few calls' worth; a forgotten call logs once more
+    }
+  }
+  log().info << "path disclosure call_id=" << call_id << " " << line;
 }
 
 void CallStack::DetachMeshMedia() {
