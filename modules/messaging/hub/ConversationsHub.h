@@ -833,6 +833,8 @@ private:
   void BindCopyAskFamily();
   /** Answers another account's ask for our newer card. */
   void BindCardAskFamily();
+  /** Our other devices' features, told on the control lane, for our card (OwnAccount). */
+  void BindDeviceFeaturesFamily();
   /** The relay grants: their store, who is granted, the relay client's hooks, the lane family. */
   void WireRelayGrants();
   /** Issue or renew the grant of every granted peer that needs one; stop the blocked ones'. On a worker. */

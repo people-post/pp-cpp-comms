@@ -61,6 +61,12 @@ public:
   std::vector<AmpRelay> AmpOf(const std::string& account_id);
   /** How it asks to be delivered to: its newest card's `delivery`; `first` without one. */
   DeliveryMode DeliveryOf(const std::string& account_id);
+  /**
+   * Every device of the account has each bit of `features` (core/people/DeviceFeatures.h): its newest card's
+   * `device_features` entry says so (AccountHasFeatures). False without a card, or a card without the entry. Our own
+   * account reads the same way: our card is kept among the others.
+   */
+  bool HasFeatures(const std::string& account_id, uint32_t features);
   /** Fetch `account_id`'s newest card and give its relays (blocking, bounded). */
   std::vector<AccountCardRelay> Refresh(const std::string& account_id);
   /** For the relay sends (RelaySendCoordinator::SetRoutes); valid while this lives. */

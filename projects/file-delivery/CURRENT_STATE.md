@@ -7,5 +7,14 @@ alone only when every reader is on the node and updated, their delivery is `firs
 otherwise the HTTPS copy as well (always keeping it was rejected). Readers who come later with an older app see "update
 the app to view" until they update.
 
-Nothing is built. The build starts after its dependencies, in order: crypto's SHA-256, core's tree code, the card entry,
-the relay store client and its vectors; then this project ([PHASES.md](PHASES.md)) beside the node's side, then the app.
+The dependencies are in (core v7.10.0: the tree code, the card entry, the relay store client; crypto v2.2.0; pp-specs
+v1.8.0). The build is one change and one minor ([PHASES.md](PHASES.md)):
+
+| Phase | State |
+|-------|-------|
+| fd1 | Built: reference version 2 on the wire and in the local row ([WIRE.md](../../modules/delivery/docs/WIRE.md)). |
+| fd2 | Built: `NodeRelayStore` (content) over core's store client and transfer, the store port on the node relay's link (`AmpStoreChannelOpener`), and the reach of a relay we hold a registration on (`NodeRelayAccess::StoreReachOf`). It sits beside the HTTPS code rather than behind one "store port with two implementations": whether a common source is worth it is decided with the fetch ladder (fd5). |
+| fd3 | Built: this device's bits on our card, the `device_features` notice and the main device writing it (`OwnDeviceFeatures`), a recipient's features (`RecipientRelays::HasFeatures`), and the week lane (FD009). A week-lane family applies a message twice to the same effect: the lane's seen-store keeps ids for hours, so a redelivery days later is applied again. |
+| fd4–fd8 | Not started. |
+
+This device claims bits 0 and 1 from fd3 on; the change ships only with fd4–fd6 built.

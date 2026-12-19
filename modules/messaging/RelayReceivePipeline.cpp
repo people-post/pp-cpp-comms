@@ -153,8 +153,10 @@ std::vector<RelayReceivePipeline::HeldControlReplay> RelayReceivePipeline::Repla
 
 bool ControlLaneFresh(const RelayEnvelope& envelope, const int64_t max_age_ms, const int64_t now_ms) {
   // The sender's signed time, against ours: bounds a replay whatever the transport claims (devices'
-  // clocks may drift, so the bound is generous; the seen-store covers it).
-  if (envelope.timestamp <= 0 || std::llabs(now_ms - envelope.timestamp) > kControlLaneSignedSkewMs) {
+  // clocks may drift, so the bound is generous; the seen-store covers it). A week-lane family's message may be days
+  // old: its signed time is bounded by the family's age.
+  const int64_t signed_bound_ms = max_age_ms > kControlLaneRelayTtlMs ? max_age_ms : kControlLaneSignedSkewMs;
+  if (envelope.timestamp <= 0 || std::llabs(now_ms - envelope.timestamp) > signed_bound_ms) {
     return false;
   }
   // Through the relay: how long it waited there, on the relay's own clock (no skew between devices).

@@ -6,9 +6,15 @@
 
 namespace pp::delivery {
 
+bool KeptAWeek(const std::string_view control_type) {
+  return control_type == kDeviceFeaturesControlType || control_type == kFileAskControlType ||
+         control_type == kFileOfferControlType;
+}
+
 void SystemControlRegistry::Bind(SystemControlFamily family) {
-  // The relay keeps lane records kControlLaneRelayTtlMs: a family cannot wait longer for one.
-  family.lane_max_age_ms = std::min(family.lane_max_age_ms, kControlLaneRelayTtlMs);
+  // The relay keeps lane records kControlLaneRelayTtlMs (the week-kept types a week): a family cannot wait longer.
+  family.lane_max_age_ms =
+      std::min(family.lane_max_age_ms, family.week_lane ? kWeekLaneMaxAgeMs : kControlLaneRelayTtlMs);
   std::lock_guard<std::mutex> lock(mutex_);
   auto next = std::make_shared<Families>(*families_);
   auto same =

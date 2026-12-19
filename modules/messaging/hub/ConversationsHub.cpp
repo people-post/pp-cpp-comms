@@ -1,6 +1,8 @@
 #include "messaging/hub/ConversationsHub.h"
 
 #include "delivery/RelayInviteNotice.h"
+#include "delivery/DeviceFeaturesNotice.h"
+#include "core/people/DeviceFeatures.h"
 #include "messaging/attachments/SentRelayFile.h"
 
 #include "core/tls/RelayClientHeader.h"
@@ -86,6 +88,12 @@
 namespace pp::messaging {
 
 namespace {
+
+/**
+ * What this device can do (core/people/DeviceFeatures.h), on our card for our contacts' apps to read: a file
+ * reference of version 2 and a blob fetched from a store by its id; the file ask.
+ */
+constexpr uint32_t kThisDeviceFeatures = kDeviceFeatureFileRefV2 | kDeviceFeatureFileAsk;
 
 /** What our relays read of the hub's settings (RelayAccess::Settings). */
 RelayAccess::Settings RelayAccessSettings(const HubSettings& settings) {
@@ -349,6 +357,7 @@ void ConversationsHub::DiscardMessagingBringUp() {
   system_controls_.Unbind(kGroupLinkJoinFamily);
   system_controls_.Unbind(relay_grant::kFamily);
   system_controls_.Unbind(relay_invite::kFamily);
+  system_controls_.Unbind(device_features::kFamily);
   relays_.Clients().SetRelaySendHooks({});
   relays_.Clients().Sender().SetRoutes({});
   relays_.Clients().Sender().SetOnCopyAccepted(nullptr);
@@ -480,6 +489,9 @@ OwnAccount::Ports ConversationsHub::OwnAccountPorts() {
   };
   ports.resume_group_checks = [this]() { ResumeGroupRosterChecks(); };
   ports.peer_icons_changed = [this]() { NotifyPeerIconsChanged(); };
+  ports.notify_own_devices = [this](const ThreadMessage& notice) -> Roe<void> {
+    return mesh_messaging_ ? mesh_messaging_->NotifyOwnDevices(notice) : Roe<void>(Error("messaging is down"));
+  };
   return ports;
 }
 
@@ -836,7 +848,8 @@ void ConversationsHub::BuildMessagingObjects() {
       std::make_unique<MeshDeliveryOrchestrator>(*store_, *contacts_, *identity_, relays_.Relay(), *inbox_,
                                                  *account_keys_, *psk_store_, *group_roster_, group_invite_gate_.get());
   BindLinkStatus();
-  own_account_.SetCardRelays(); // before the first card is asked for
+  own_account_.SetCardRelays();                           // before the first card is asked for
+  own_account_.DeviceFeatures().Set(kThisDeviceFeatures); // so is what this device can do
   // Another relay of ours is polled once it holds our registration.
   mesh_messaging_->SetInboxReady([this](const std::string& origin) {
     const auto registrations = OtherRelayRegistrations();
@@ -909,6 +922,7 @@ void ConversationsHub::BuildMessagingObjects() {
   BindGroupRosterSyncFamily();
   BindCopyAskFamily();
   BindCardAskFamily();
+  BindDeviceFeaturesFamily();
   WireRelayGrants();
   group_links_ = std::make_unique<GroupInviteLinkWorkflow>(*group_roster_, invite_links_, *group_membership_,
                                                            *group_messaging_, *identity_);
@@ -920,6 +934,7 @@ void ConversationsHub::BuildMessagingObjects() {
   own_account_.WireDeviceJoined(); // a device just joined our list: our contacts hear, the locker is read
   WireMyRelaysHooks();
   own_account_.WireOwnCardRecovery();
+  own_account_.CheckDeviceFeaturesSoon(); // our card states this device's bits, or they are put right
   NotifyMessagingBuilt();
   actions_ =
       std::make_unique<ContactActionDispatcher>(*inbox_, *contacts_, *identity_, *store_, group_membership_.get(),
@@ -2368,6 +2383,14 @@ void ConversationsHub::BindCardAskFamily() {
   }));
 }
 
+void ConversationsHub::BindDeviceFeaturesFamily() {
+  // Another device of ours tells what it can do: the device that issues our card writes it there (OwnAccount).
+  system_controls_.Bind(
+      device_features::MakeFamily([this](const device_features::Notice& notice, const SystemControlContext& context) {
+        return own_account_.DeviceFeatures().OnNotice(notice, context);
+      }));
+}
+
 void ConversationsHub::BindGroupLinkJoinFamily() {
   // A stranger asks to join by one of our links, or answers our ask — judged off the ingest.
   const auto post = [this](auto work) {
@@ -2840,6 +2863,7 @@ void ConversationsHub::Shutdown() {
   relays_.Clients().Sender().SetOnCopyAccepted(nullptr);
   system_controls_.Unbind(relay_grant::kFamily);
   system_controls_.Unbind(relay_invite::kFamily);
+  system_controls_.Unbind(device_features::kFamily);
   if (peer_cards_) {
     peer_cards_->SetOnDevicesAdded(nullptr);
   }

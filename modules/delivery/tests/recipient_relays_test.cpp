@@ -1,6 +1,7 @@
 #include "delivery/RecipientRelays.h"
 
 #include "core/people/AccountKeyResolver.h"
+#include "core/people/DeviceFeatures.h"
 #include "core/people/testing/InMemoryPeerCards.h"
 #include "core/people/tests/TestAccount.h"
 
@@ -102,6 +103,20 @@ TEST_F(RecipientRelaysTest, TheKeptCardsListInItsOrder) {
   const auto relays = relays_->Of(bob_.account_id);
   EXPECT_EQ(relays[0].relay_id, test::RelayIdOf(0x10));
   EXPECT_EQ(relays[1].relay_id, test::RelayIdOf(0x11));
+}
+
+// What the account's devices can do: its newest card's `device_features`, every device holding each bit asked of.
+TEST_F(RecipientRelaysTest, AnAccountHasAFeatureWhenItsNewestCardSaysEveryDeviceHasIt) {
+  EXPECT_FALSE(relays_->HasFeatures(bob_.account_id, kDeviceFeatureFileRefV2)) << "no card";
+  ASSERT_TRUE(keys_->AddAccountCard(BobsCard(1000, {kOurs}), 10'000, "device"));
+  EXPECT_FALSE(relays_->HasFeatures(bob_.account_id, kDeviceFeatureFileRefV2)) << "a card without the entry";
+  AccountCard card{.keys = bob_.Card(), .nickname = "bob", .devices = {bob_.device.Entry()}, .issued_at = 2000};
+  card.ext = WithDeviceFeatures(card.ext, {kDeviceFeatureFileRefV2}).value();
+  card = SignAccountCard(card, [this](const ByteVector& bytes) { return bob_.Sign(bytes); }).value();
+  ASSERT_TRUE(keys_->AddAccountCard(card, 10'000, "device"));
+  EXPECT_TRUE(relays_->HasFeatures(bob_.account_id, kDeviceFeatureFileRefV2));
+  EXPECT_FALSE(relays_->HasFeatures(bob_.account_id, kDeviceFeatureFileRefV2 | kDeviceFeatureFileAsk))
+      << "every bit asked of";
 }
 
 TEST_F(RecipientRelaysTest, AStartingRelayNamesNoRelayId) {

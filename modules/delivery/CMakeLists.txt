@@ -53,6 +53,7 @@ if(NOT PP_HEADLESS)
       RecentPeerWarmth.cpp
       RelayGrantNotice.cpp
       RelayInviteNotice.cpp
+      DeviceFeaturesNotice.cpp
       RelayHealth.cpp
       RelaySendCoordinator.cpp
       RelayMessageSignPayload.cpp
