@@ -658,10 +658,21 @@ private:
     // A dead path shows only once the hearing check's hold is over.
     std::this_thread::sleep_for(milliseconds(HearingMeter::kHoldMs + 100));
     const milliseconds budget = step.kind == SequenceStepKind::Call ? budgets_.start : RecoverBudget();
-    const int64_t took = TimeUntil([&] { return rig_.PhoneHearsFar() && rig_.FarHearsPhone(); }, budget);
-    if (took < 0 || !rig_.KeepBothHearing(milliseconds(1000))) {
-      Red("I1", "not heard both ways within " + std::to_string(budget.count()) + " ms: " + Heard());
-      return false;
+    // Both hear, and keep hearing for a second, from some moment within the budget: a hearing that comes and goes
+    // (the hold of a reading from before, a repair still under way) counts from when it stays.
+    const auto from = Clock::now();
+    bool lost_once = false;
+    for (;;) {
+      const auto left = budget - std::chrono::duration_cast<milliseconds>(Clock::now() - from);
+      if (left.count() < 0 || TimeUntil([&] { return rig_.PhoneHearsFar() && rig_.FarHearsPhone(); }, left) < 0) {
+        Red("I1", "not heard both ways for a second within " + std::to_string(budget.count()) + " ms" +
+                      (lost_once ? " (heard, then lost)" : "") + ": " + Heard());
+        return false;
+      }
+      if (rig_.KeepBothHearing(milliseconds(1000))) {
+        break;
+      }
+      lost_once = true;
     }
     return true;
   }
