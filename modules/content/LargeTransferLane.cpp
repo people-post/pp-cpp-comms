@@ -9,7 +9,7 @@ void LargeTransferLane::Post(const Direction direction, std::function<void()> jo
   if (!job || Stopping()) {
     return;
   }
-  Lane& lane = direction == Direction::Upload ? upload_ : download_;
+  Lane& lane = LaneOf(direction);
   std::lock_guard lock(lane.mutex);
   if (Stopping()) {
     return;
@@ -19,6 +19,18 @@ void LargeTransferLane::Post(const Direction direction, std::function<void()> jo
     lane.thread = std::thread([this, &lane]() { Run(lane); });
   }
   lane.wake.notify_one();
+}
+
+LargeTransferLane::Lane& LargeTransferLane::LaneOf(const Direction direction) {
+  switch (direction) {
+    case Direction::Upload:
+      return upload_;
+    case Direction::NodeUpload:
+      return node_upload_;
+    case Direction::Download:
+      break;
+  }
+  return download_;
 }
 
 void LargeTransferLane::Run(Lane& lane) {
@@ -39,7 +51,7 @@ void LargeTransferLane::Run(Lane& lane) {
 
 void LargeTransferLane::RequestStop() {
   stopping_.store(true, std::memory_order_release);
-  for (Lane* lane : {&upload_, &download_}) {
+  for (Lane* lane : {&upload_, &node_upload_, &download_}) {
     std::lock_guard lock(lane->mutex);
     lane->wake.notify_all();
   }
@@ -47,7 +59,7 @@ void LargeTransferLane::RequestStop() {
 
 void LargeTransferLane::Shutdown() {
   RequestStop();
-  for (Lane* lane : {&upload_, &download_}) {
+  for (Lane* lane : {&upload_, &node_upload_, &download_}) {
     std::thread thread;
     {
       std::lock_guard lock(lane->mutex);

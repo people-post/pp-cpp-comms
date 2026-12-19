@@ -52,6 +52,7 @@
 #include "conversation/types/GroupTypes.h"
 #include "delivery/types/SendRelayOptions.h"
 #include "messaging/attachments/AttachmentClient.h"
+#include "content/NodeRelayStore.h"
 #include "content/RelayFileTransfer.h"
 #include "core/net/BlobQuota.h"
 #include "core/net/HttpClient.h"
@@ -1742,6 +1743,82 @@ Roe<Thread> ConversationsHub::AttachmentTargetThread(const std::string& thread_i
   return **thread;
 }
 
+std::shared_ptr<NodeRelayStore> ConversationsHub::OurNodeStore(const RelayId& relay_id) {
+  auto reach = relays_.NodeRelays().StoreReachOf(relay_id);
+  if (!reach) {
+    return nullptr;
+  }
+  return std::make_shared<NodeRelayStore>(NodeRelayStore::Parts{.relay_id = reach->relay_id,
+                                                                .transport = std::move(reach->transport),
+                                                                .audience = std::move(reach->audience),
+                                                                .opener = std::move(reach->opener),
+                                                                .account_id = std::move(reach->account_id),
+                                                                .sign = std::move(reach->sign),
+                                                                .now_ms = []() { return util::NowUnixMs(); }});
+}
+
+void ConversationsHub::SetFileCopies(ChatAttachmentUploadOptions& options, const Thread& thread, const bool large) {
+  // Who reads the file: the 1:1 peer, or the group's other members, as the roster has them now.
+  std::vector<std::string> readers;
+  const std::string own = OwnAccountId();
+  if (thread.kind == ThreadKind::Direct) {
+    if (thread.peer_identity_kind == "account" && !thread.peer_identity_value.empty()) {
+      readers.push_back(thread.peer_identity_value);
+    }
+  } else if (thread.kind == ThreadKind::Group && thread.group_id && group_roster_ != nullptr) {
+    auto members = group_roster_->ListMembers(*thread.group_id);
+    if (!members) {
+      return; // no roster to judge by: version 1
+    }
+    for (const GroupRosterMember& member : *members) {
+      if (member.member_identity != own) {
+        readers.push_back(member.member_identity);
+      }
+    }
+  }
+  options.plan = [this, readers, own](const uint64_t blob_length) {
+    if (!mesh_messaging_ || shutdown_requested_.load(std::memory_order_acquire)) {
+      return FileSendPlan{};
+    }
+    RecipientRelays& cards = mesh_messaging_->Delivery().Recipients();
+    FileSendFacts facts;
+    for (const std::string& account : readers) {
+      FileReader reader{.reads_v2 = cards.HasFeatures(account, kDeviceFeatureFileRefV2),
+                        .asks = cards.HasFeatures(account, kDeviceFeatureFileAsk),
+                        .delivery = cards.DeliveryOf(account)};
+      for (const AmpRelay& relay : cards.AmpOf(account)) {
+        reader.node_relays.push_back(relay.relay_id);
+      }
+      facts.readers.push_back(std::move(reader));
+    }
+    facts.own_reads_v2 = cards.HasFeatures(own, kDeviceFeatureFileRefV2);
+    facts.our_node_relays = relays_.NodeRelays().StoreRelays();
+    facts.usage = [this](const RelayId& relay_id) -> std::optional<StoreUsage> {
+      const std::shared_ptr<NodeRelayStore> store = OurNodeStore(relay_id);
+      auto usage = store ? store->Usage() : Roe<StoreResult<StoreUsage>>(Error("not reachable"));
+      if (!usage || !usage->outcome.ok() || !usage->answer) {
+        return std::nullopt;
+      }
+      return *usage->answer;
+    };
+    facts.blob_length = blob_length;
+    facts.has_https_store = BlobClient() != nullptr;
+    facts.now_ms = util::NowUnixMs();
+    return PlanFileSend(facts);
+  };
+  options.node.store = [this](const RelayId& relay_id) { return OurNodeStore(relay_id); };
+  options.node.stopping = [this]() { return transfer_lane_.Stopping(); };
+  options.node.run_beside = [this, large](std::function<void()> job) {
+    if (large && AppRuntime::IsRunning()) {
+      transfer_lane_.Post(LargeTransferLane::Direction::NodeUpload, std::move(job));
+    } else if (AppRuntime::IsRunning()) {
+      AppRuntime::PostWorkerNormal(std::move(job));
+    } else {
+      job();
+    }
+  };
+}
+
 void ConversationsHub::SendAttachmentAsync(const std::string& thread_id, OutgoingAttachment attachment,
                                            std::function<void(Roe<ThreadMessage>)> on_done,
                                            std::function<bool(uint64_t done, uint64_t total)> progress,
@@ -1792,6 +1869,7 @@ void ConversationsHub::SendAttachmentAsync(const std::string& thread_id, Outgoin
   if (!job->dek.empty() && !profile_id_.empty()) {
     upload_opts.outgoing = store.get(); // staged: a failed send can be resumed without the original file
     upload_opts.dek = job->dek;
+    SetFileCopies(upload_opts, active, job->bytes > kMaxDirectAttachmentBytes);
     upload_opts.on_staged = [job](const OutgoingAttachmentRecord& record) {
       job->record_id = record.id;
       job->plaintext.reset();
@@ -1904,6 +1982,7 @@ void ConversationsHub::ResumeAttachmentNow(const std::string& thread_id, const s
   upload_opts.cancelled = std::move(cancelled);
   upload_opts.outgoing = store.get();
   upload_opts.dek = dek;
+  SetFileCopies(upload_opts, *target, job->bytes > kMaxDirectAttachmentBytes);
   auto run = [this, job, finish, blob = BlobClient(), record = std::move(*record),
               upload_opts = std::move(upload_opts)]() mutable {
     ResumeChatAttachmentAsync(std::move(blob), Identity(), record, std::move(upload_opts),

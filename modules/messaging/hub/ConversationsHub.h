@@ -101,6 +101,10 @@
 #include <unordered_set>
 #include "messaging/types/Names.h"
 
+namespace pp::content {
+class NodeRelayStore;
+} // namespace pp::content
+
 namespace pp::delivery {
 class IPeerSessionStore;
 } // namespace pp::delivery
@@ -108,6 +112,7 @@ class IPeerSessionStore;
 namespace pp::messaging {
 
 class AttachmentFetchWorkflow;
+struct ChatAttachmentUploadOptions;
 
 /**
  * The senders whose files download by themselves: every listed contact not blocked, by its id and its account id. A
@@ -1068,6 +1073,14 @@ private:
     uint64_t bytes = 0;
   };
   Roe<Thread> AttachmentTargetThread(const std::string& thread_id);
+  /**
+   * A staged file's send to `thread` follows the sender's rule (projects/file-delivery): its readers' cards and our
+   * node relays give the plan; a node copy goes to the holder's store, beside the HTTPS upload (`large`: on the node
+   * upload lane, else on a worker).
+   */
+  void SetFileCopies(ChatAttachmentUploadOptions& options, const Thread& thread, bool large);
+  /** The store of our node relay `relay_id` for our account; null when it cannot be reached now. Any thread. */
+  std::shared_ptr<content::NodeRelayStore> OurNodeStore(const RelayId& relay_id);
   void ResumeAttachmentNow(const std::string& thread_id, const std::string& record_id,
                            std::function<void(Roe<ThreadMessage>)> on_done,
                            std::function<bool(uint64_t done, uint64_t total)> progress,
