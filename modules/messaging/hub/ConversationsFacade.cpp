@@ -1277,6 +1277,10 @@ void ConversationsFacade::CancelAttachmentDownload(const std::string& thread_id,
   hub_.CancelAttachmentDownload(thread_id, message_id);
 }
 
+Roe<void> ConversationsFacade::AskForFile(const std::string& thread_id, const std::string& message_id) {
+  return hub_.AskForFile(thread_id, message_id);
+}
+
 void ConversationsFacade::ListStoredAttachmentsAsync(std::function<void(std::vector<StoredAttachmentItem>)> done) {
   AppRuntime::PostWorkerAndReplyOnUI<std::vector<StoredAttachmentItem>>(
       WorkerLane::Normal,
