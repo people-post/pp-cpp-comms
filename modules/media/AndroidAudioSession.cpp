@@ -173,7 +173,8 @@ void AndroidAudioSession::ApplySessionOutput(const AudioSession::AudioOutput out
       return;
     case SpeakerRouteStep::AfterTheMic:
       SessionLog().info << "AudioSession route to " << (on ? "speaker" : "earpiece")
-                        << " after the mic closed (at the session's end or the next reopen) routed=" << RoutedWord(routed_);
+                        << " after the mic closed (at the session's end or the next reopen) routed="
+                        << RoutedWord(routed_);
       return;
   }
 }

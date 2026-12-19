@@ -532,9 +532,8 @@ TEST_F(AndroidOwnerStepsTest, ACallTakesTheModeAndFocusThenTheRouteAndTheEndGive
   EXPECT_TRUE(os.focus);
   EXPECT_EQ(os.output, Output::Earpiece);
   EXPECT_EQ(os.route_pushes, 1) << "the session's first output step routes";
-  EXPECT_EQ(Owner().Read()->outputs,
-            (std::vector<AudioSession::AudioOutput>{AudioSession::AudioOutput::Earpiece,
-                                                    AudioSession::AudioOutput::Speaker}));
+  EXPECT_EQ(Owner().Read()->outputs, (std::vector<AudioSession::AudioOutput>{AudioSession::AudioOutput::Earpiece,
+                                                                             AudioSession::AudioOutput::Speaker}));
   call.Release();
   call.WaitApplied();
   EXPECT_TRUE(phone.Settle());

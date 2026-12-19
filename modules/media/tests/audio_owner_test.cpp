@@ -60,7 +60,8 @@ private:
 
 /** The step names a platform records: the live session, the ring, a clip played or recorded. */
 const char* ShapeWord(const audio_owner::SessionShape& shape) {
-  if (shape.category == audio_owner::SessionCategory::PlayAndRecord && shape.mode == audio_owner::SessionMode::VoiceChat) {
+  if (shape.category == audio_owner::SessionCategory::PlayAndRecord &&
+      shape.mode == audio_owner::SessionMode::VoiceChat) {
     return "live";
   }
   if (shape.mixes_with_others) {
@@ -285,9 +286,8 @@ TEST_F(AudioOwnerTest, TheAudioSessionFunctionsAreClaims) {
   hold.Release();
   EXPECT_EQ(platform_.Calls(),
             (std::vector<std::string>{"category:ring", "activate:ring", "deactivate", "category:play", "activate:play",
-                                      "deactivate", "category:record", "activate:record", "deactivate",
-                                      "category:live", "activate:live", "category:live", "activate:live",
-                                      "deactivate", "clear_hints"}));
+                                      "deactivate", "category:record", "activate:record", "deactivate", "category:live",
+                                      "activate:live", "category:live", "activate:live", "deactivate", "clear_hints"}));
   EXPECT_TRUE(Owner().Read()->claims.empty());
   AudioSession::ReapplyVoip(); // nobody holds the live session: nothing
   EXPECT_EQ(platform_.Calls().size(), 15U);

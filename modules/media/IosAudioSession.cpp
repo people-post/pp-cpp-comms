@@ -715,8 +715,7 @@ void IosAudioSession::RunTick() {
       break;
   }
   const ResumeAttempt attempt = TryResume(ResumeBy::Retry, /*reapply=*/false);
-  const auto outcome =
-      chain_.OnTryResult(attempt.result, Clock::now(), attempt.error_code == kInsufficientPriority);
+  const auto outcome = chain_.OnTryResult(attempt.result, Clock::now(), attempt.error_code == kInsufficientPriority);
   if (attempt.result == TryResult::Failed && (outcome.log_failure || kRetryOnly)) {
     LogAttempt(ResumeBy::Retry, attempt, outcome.failures);
   }
