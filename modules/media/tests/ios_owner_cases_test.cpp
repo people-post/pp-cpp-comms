@@ -36,6 +36,7 @@ using media_testing::FaultDevice;
 using media_testing::FaultOp;
 using media_testing::FaultScript;
 using media_testing::IosPriorityRefusal;
+using media_testing::IosReleaseBusy;
 using media_testing::IosRouteMic;
 using media_testing::IosRules;
 using media_testing::PhoneCallRig;
@@ -66,6 +67,9 @@ const std::vector<KnownRed> kKnownReds = {
      "mic)"},
     {"IosSpeakerTapSeparateTest.*NearSilence", "reconciled_repaired",
      "G17: near-silence above zero is neither exact zeros nor starvation: nothing judges the mic by its level"},
+    {"IosSlowReleaseTest", "end_tone_heard",
+     "G18 (end tone): the end tone at the hang-up finds the release running: its playback activation waits for it "
+     "(R16), and its speaker's open is refused (R18, lost) or waits (late)"},
 };
 
 std::string CurrentTest() {
@@ -265,15 +269,22 @@ INSTANTIATE_TEST_SUITE_P(R15, IosSpeakerTapSeparateTest,
                                            IosRouteMic::NoFrames),
                          [](const ::testing::TestParamInfo<IosRouteMic>& info) { return RouteMicName(info.param); });
 
-class IosSlowReleaseTest : public ::testing::TestWithParam<bool> {};
+/** G18's variants: R16 (the reads wait for the release, or return) × R18 (an open during the release). */
+struct SlowRelease {
+  bool reads_wait = true;
+  IosReleaseBusy busy = IosReleaseBusy::Neither;
+};
 
-// G18 under R16's variants: the hang-up's setActive:NO takes 1110 ms. Meanwhile the screen reads the session (the
-// route for its log line, the output, the engine's health) as a product's UI does, each within I5's control budget
-// (500 ms); and the end tone started right after the hang-up (a speaker lease and a playback activation, as a product
-// plays it) is heard within a second.
+class IosSlowReleaseTest : public ::testing::TestWithParam<SlowRelease> {};
+
+// G18 under R16's and R18's variants: the hang-up's setActive:NO takes 1110 ms. Meanwhile the screen reads the session
+// (the route for its log line, the output, the engine's health) as a product's UI does, each within I5's control
+// budget (500 ms); and the end tone started right after the hang-up (a speaker lease and a playback activation, as a
+// product plays it) is heard within a second.
 TEST_P(IosSlowReleaseTest, ASlowReleaseBlocksNeitherTheScreenNorTheEndTone) {
   IosRules rules;
-  rules.reads_wait_for_set_active = GetParam();
+  rules.reads_wait_for_set_active = GetParam().reads_wait;
+  rules.release_busy = GetParam().busy;
   rules.deactivate_delay = 1110ms;
   FaultScript script;
   EmulatedIosPhone phone(script, rules);
@@ -298,7 +309,10 @@ TEST_P(IosSlowReleaseTest, ASlowReleaseBlocksNeitherTheScreenNorTheEndTone) {
       std::this_thread::sleep_for(20ms);
     }
   });
-  rig.Phone().Stop();
+  // The hang-up: the engine stops on a thread of its own, as a product retires it, while the screen goes on.
+  std::thread hang_up([&] { rig.Phone().Stop(); });
+  // The end tone at the hang-up, once the call's devices closed (the release then runs, R16).
+  TimeUntil([&] { return script.Open(FaultDevice::VoicePair) == 0 && script.Open(FaultDevice::Speaker) == 0; }, 1000ms);
 
   // The end tone: its speaker, its activation, a second of its tone.
   const int tone_hz = kHearingToneHz[2];
@@ -324,6 +338,7 @@ TEST_P(IosSlowReleaseTest, ASlowReleaseBlocksNeitherTheScreenNorTheEndTone) {
   });
   const int64_t heard_ms = TimeUntil([&] { return script.Played().tone_hz == tone_hz; }, 2000ms);
   tone.join();
+  hang_up.join();
   ASSERT_TRUE(rig.Stop());
   EXPECT_TRUE(phone.Settle(3s));
   reading.store(false);
@@ -335,9 +350,20 @@ TEST_P(IosSlowReleaseTest, ASlowReleaseBlocksNeitherTheScreenNorTheEndTone) {
         "heard " + std::to_string(heard_ms) + " ms after its start (" + std::to_string(MsSince(tone_from)) + ")");
 }
 
-INSTANTIATE_TEST_SUITE_P(R16, IosSlowReleaseTest, ::testing::Bool(), [](const ::testing::TestParamInfo<bool>& info) {
-  return info.param ? "ReadsWait" : "ReadsReturn";
-});
+INSTANTIATE_TEST_SUITE_P(R16, IosSlowReleaseTest,
+                         ::testing::Values(SlowRelease{true, IosReleaseBusy::Neither},
+                                           SlowRelease{false, IosReleaseBusy::Neither},
+                                           SlowRelease{true, IosReleaseBusy::Refuses},
+                                           SlowRelease{true, IosReleaseBusy::Delays}),
+                         [](const ::testing::TestParamInfo<SlowRelease>& info) {
+                           std::string name = info.param.reads_wait ? "ReadsWait" : "ReadsReturn";
+                           if (info.param.busy == IosReleaseBusy::Refuses) {
+                             name += "_OpensRefused";
+                           } else if (info.param.busy == IosReleaseBusy::Delays) {
+                             name += "_OpensDelayed";
+                           }
+                           return name;
+                         });
 
 class IosHeadsetGateTest : public ::testing::TestWithParam<bool> {};
 

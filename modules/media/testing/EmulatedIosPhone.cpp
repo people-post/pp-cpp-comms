@@ -562,6 +562,24 @@ IosAudioSessionPort::Result EmulatedIosPhone::SetPreferredIoBufferDuration(doubl
 }
 
 IosAudioSessionPort::Result EmulatedIosPhone::SetActive(const bool active) {
+  // R18: while the release runs, the devices are being closed with it: a new open fails or waits until it returns.
+  struct ReleaseBusy {
+    FaultScript& script;
+    std::vector<uint64_t> faults;
+    ~ReleaseBusy() {
+      for (const uint64_t id : faults) {
+        script.Remove(id);
+      }
+    }
+  } release_busy{script_, {}};
+  if (!active && rules_.release_busy != IosReleaseBusy::Neither) {
+    const FaultAction action = rules_.release_busy == IosReleaseBusy::Refuses ? FaultAction::Fail : FaultAction::Hang;
+    for (const FaultDevice device : {FaultDevice::Speaker, FaultDevice::Mic, FaultDevice::VoicePair}) {
+      if (const uint64_t id = script_.Inject({device, FaultOp::Open, action}); id != 0) {
+        release_busy.faults.push_back(id);
+      }
+    }
+  }
   // R16: a slow setActive:NO; reads on other threads wait for it (under the model's lock) or go on.
   const bool slow = !active && rules_.deactivate_delay.count() > 0;
   if (slow && !rules_.reads_wait_for_set_active) {

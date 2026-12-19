@@ -277,10 +277,12 @@ the invariants under each, and the emulator runs each.
 | R15 | With separate devices (no voice-processing unit) capturing, a route change (the speaker override, a category option change) leaves the mic giving silence until it is reopened | Assumed (an iPhone, 2026-12-18: the noise floor at its −100 dBFS clamp from 3 s after a Speaker tap to the end of the call, no reopen; G17) | the capture keeps working; it gives exact zeros; it gives near-silence above zero (below −90 dBFS); it stops giving frames |
 | R16 | Session calls from two threads are serialized by the OS: a read (the current route) on one thread waits while `setActive` runs on another | Assumed (an iPhone, 2026-12-18: the screen stalled 1047 ms during a 1110 ms release; G18) | reads wait; reads return at once |
 | R17 | An external input (a wired or Bluetooth headset) may gate its own signal to near-silence while the person is quiet | Assumed | it gates (expected: reported, no reopen, no chop); it does not |
+| R18 | While the session's release runs (`setActive:NO` with the devices closing, R16), a new device open finds the audio devices busy | Assumed (an iPhone, 2026-12-18: the end tone found "audio devices are busy" during the 1110 ms release and did not play; G18) | the open is refused until the release returns; it waits until then; it goes on |
 
 In the emulator (`IosRules`, ao2): R14 is `priority` (`WhileUp`, `AfterEnd` with `priority_after_end`,
 `WhileMixableActive`) and `system_call_disturbs_active`, the system call `SystemCallReported` / `SystemCallEnded` (D9);
-R15 is `route_mic`; R16 is `reads_wait_for_set_active` with `deactivate_delay`; R17 is `external_input_gates`.
+R15 is `route_mic`; R16 is `reads_wait_for_set_active` with `deactivate_delay`; R17 is `external_input_gates`; R18 is
+`release_busy` (`Refuses`, `Delays`, `Neither`).
 
 | # | Rule (Android) | Evidence | Variants the code must survive |
 |---|----------------|----------|-------------------------------|
@@ -764,8 +766,9 @@ Found on a device (iPhone calls, 2026-12-16), reproduced on the emulated phone a
   the screen waited on is not in the log; R16 is the assumption. To be fixed by AR015: the end tone is a claim queued
   behind the close, and no thread but the owner's calls the OS session. Case: I5's reads during a slow close, the end
   tone heard after it (`IosSlowReleaseTest`). The emulator shows the screen's route read waiting out the release
-  under R16; the end tone is heard there within 0.2 s, as the emulated release holds no device: its loss is not reproduced
-  (ao2).
+  under R16 (ao2; green since ao3). With the hang-up on a thread of its own, as a product retires the engine, and the
+  end tone started once the call's devices closed, the tone's playback activation waits for the release, and under
+  R18 its speaker's open is refused (lost) or waits (late): heard 1.3 s after its start, or never (ao4's first step).
 
 Not reproduced: the R12 speaker finding on iOS — the call's speaker choice is also in its category
 (`DefaultToSpeaker`), so the route comes back to the speaker after a headset comes and goes.

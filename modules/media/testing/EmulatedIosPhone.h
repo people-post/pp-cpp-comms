@@ -110,6 +110,17 @@ enum class IosPriorityRefusal {
  *  option change), until it is reopened. */
 enum class IosRouteMic { Works, Zeros, NearSilence, NoFrames };
 
+/** R18: what a new device open does while the session's release (setActive:NO, R16's `deactivate_delay`) runs and the
+ *  devices are being closed with it. */
+enum class IosReleaseBusy {
+  /** Opens go on. */
+  Neither,
+  /** An open fails ("audio devices are busy", G18) until the release returns. */
+  Refuses,
+  /** An open waits until the release returns, then goes on. */
+  Delays,
+};
+
 /** The variants the emulator plays; the defaults are the documented behaviour, or the worst of the variants. R14–R17's
  *  defaults are the behaviour the emulator had before them: a case turns each on. */
 struct IosRules {
@@ -144,6 +155,8 @@ struct IosRules {
   /** R17: an external input (wired or Bluetooth headset) gates a quiet signal to near-silence
    *  (FaultScript::SetInputGate). */
   bool external_input_gates = false;
+  /** R18. */
+  IosReleaseBusy release_busy = IosReleaseBusy::Neither;
 };
 
 /** AVAudioSession error codes the model answers with. */
