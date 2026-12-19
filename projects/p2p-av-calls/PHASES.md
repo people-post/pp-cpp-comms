@@ -339,7 +339,7 @@ the same whatever the other end runs; no version is detected. One branch, a comm
   relays it is parked on in the invite's `circuit_parked` (additive), and renews the park while its 1:1 call rings; the
   renewal stops at every end of the ring (the mesh lease then lapses: it has no release). The callee keeps the invite's
   relays for its dial, per call (an invite that rings during a call does not replace the live call's)
-- [ ] va2 — The callee dials at its accept: beside its wait (H013 as it is) a reach to the caller (the invite's PeerId,
+- [x] va2 — The callee dials at its accept: beside its wait (H013 as it is) a reach to the caller (the invite's PeerId,
   addresses and parked relays first, under the pair's policy); the wait settles on whichever link lands first. A dial
   that cannot reach the caller (a released caller is not parked) leaves the wait for the caller's dial on `accept_in`
 - [ ] va3 — Arrival is the accept: the first frame on an inbound leg that opens under the call's key, from a device that

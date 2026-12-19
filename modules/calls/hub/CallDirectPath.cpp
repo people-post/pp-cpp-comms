@@ -788,7 +788,7 @@ void CallDirectPath::Reanchor(const std::string& call_id) {
   request.keys.push_back(peer_id);
   request.mode = mesh::PeerReachMode::Reach;
   // The same pair policy and H013 relays as the first connect (a relay-only pair stays relay-only).
-  ApplyReachPolicy(request, call_id, /*offerer=*/true);
+  ApplyReachPolicy(request, call_id);
   log().info << "reconnect: reaching the peer again call_id=" << call_id << " peer=" << peer_id
              << " advertised_relays=" << request.advertised_relays.size()
              << " exclude_direct=" << (request.exclude_direct ? 1 : 0)
@@ -840,6 +840,41 @@ void CallDirectPath::CancelEscalateReach() {
   if (escalate_reach_id_ != 0) {
     reach_.Cancel(escalate_reach_id_);
     escalate_reach_id_ = 0;
+  }
+}
+
+void CallDirectPath::DialCallerAtAccept(const std::string& call_id, const std::string& peer_identity) {
+  CancelAnswererDial();
+  const std::string peer_id = ReachPeerIdFor(peer_identity);
+  if (peer_id.empty() || peer_id.rfind("account:", 0) == 0) {
+    log().info << "callee dial: no PeerId for the caller yet — waiting for its dial call_id=" << call_id;
+    return;
+  }
+  mesh::PeerReachRequest request;
+  request.keys.push_back(peer_id);
+  if (peer_id != peer_identity) {
+    request.keys.push_back(peer_identity);
+  }
+  request.mode = mesh::PeerReachMode::Reach;
+  ApplyReachPolicy(request, call_id);
+  log().info << "callee dial: reaching the caller beside the wait call_id=" << call_id << " peer=" << peer_id
+             << " relays=" << request.advertised_relays.size() << " relay_only=" << (request.exclude_direct ? 1 : 0);
+  answerer_dial_reach_id_ = reach_.Ensure(
+      std::move(request),
+      OnOwner<mesh::PeerReachCoordinator::ReachRoe>([this, call_id](mesh::PeerReachCoordinator::ReachRoe reached) {
+        answerer_dial_reach_id_ = 0;
+        if (reached) {
+          log().info << "callee dial reached the caller call_id=" << call_id;
+          return; // the wait settles on this link
+        }
+        log().info << "callee dial did not reach the caller (" << reached.error().message
+                   << ") — waiting for its dial call_id=" << call_id;
+      }));
+}
+
+void CallDirectPath::CancelAnswererDial() {
+  if (answerer_dial_reach_id_ != 0) {
+    reach_.Cancel(std::exchange(answerer_dial_reach_id_, 0));
   }
 }
 
@@ -1222,7 +1257,7 @@ mesh::PeerReachRequest CallDirectPath::BuildReachRequest(const LivePairConnectPa
   }
   // The offerer reaches; the answerer awaits the offerer's link (invite/accept is the agreement).
   request.mode = params.offerer ? mesh::PeerReachMode::Reach : mesh::PeerReachMode::Await;
-  ApplyReachPolicy(request, params.session_id, params.offerer);
+  ApplyReachPolicy(request, params.session_id);
   // TX-only escalation: this connect insists on a relayed link (once).
   request.exclude_direct = std::exchange(force_circuit_ensure_, false) || request.exclude_direct;
   if (!params.offerer) {
@@ -1233,16 +1268,15 @@ mesh::PeerReachRequest CallDirectPath::BuildReachRequest(const LivePairConnectPa
   return request;
 }
 
-void CallDirectPath::ApplyReachPolicy(mesh::PeerReachRequest& request, const std::string& call_id,
-                                      const bool offerer) const {
+void CallDirectPath::ApplyReachPolicy(mesh::PeerReachRequest& request, const std::string& call_id) const {
   const LivePathPolicy policy = PathPolicyFor(call_id);
   request.exclude_direct = policy.relay_only;
   request.allow_punch = policy.punch_at_start;
   // An anchor pair's offerer builds the circuit beside its dial; a re-anchor too — the call is silent meanwhile. Await
   // has no dial to race.
   request.race_circuit = policy.race_circuit_at_start && request.mode == mesh::PeerReachMode::Reach;
-  if (offerer && advertised_relays_) {
-    // H013: the answerer said where it is parked; its relays go first.
+  if (request.mode == mesh::PeerReachMode::Reach && advertised_relays_) {
+    // H013: the answerer said where it is parked; V070: the caller did, on its invite. Their relays go first.
     request.advertised_relays = advertised_relays_(call_id);
   }
 }
@@ -1316,6 +1350,9 @@ Roe<void> CallDirectPath::BeginSession(const std::string& call_id, const std::st
                << " role=" << (offerer ? "offerer" : "answerer");
   }
   StartDirectConnect(call_id, peer_identity, offerer, media_epoch, *key);
+  if (!offerer) {
+    DialCallerAtAccept(call_id, peer_identity); // V070 2: beside the wait — whichever link lands first carries the call
+  }
   mesh_connect_missing_mic_ = false;
   reports_.Emit(direct_report::Changed{call_id_});
   return {};
@@ -1556,6 +1593,7 @@ void CallDirectPath::StopMeshMedia(const std::string& call_id) {
   CancelRelayStandby();
   CancelEscalateReach();
   CancelReanchor();
+  CancelAnswererDial();
   const std::string peer = media_peer_identity_;
   reach_.ReleasePeer(peer);
   if (!control_peer_.empty()) {
@@ -1710,6 +1748,7 @@ void CallDirectPath::PrepareForTeardown(int /*timeout_ms*/) {
   CancelRelayStandby();
   CancelEscalateReach();
   CancelReanchor();
+  CancelAnswererDial();
   const std::string peer = media_peer_identity_;
   reach_.ReleasePeer(peer);
   if (!control_peer_.empty()) {

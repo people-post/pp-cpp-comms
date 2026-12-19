@@ -249,7 +249,7 @@ private:
   /** Link to reach for this session's Connect (call roster → mesh keys, offerer → Reach). */
   mesh::PeerReachRequest BuildReachRequest(const LivePairConnectParams& params);
   /** The pair's path policy and H013 advertised relays on a reach for the call (first connect and re-anchor). */
-  void ApplyReachPolicy(mesh::PeerReachRequest& request, const std::string& call_id, bool offerer) const;
+  void ApplyReachPolicy(mesh::PeerReachRequest& request, const std::string& call_id) const;
   /** Call-side reactions to the connect sequence (media key resend, path label, commit / fail). */
   LivePairConnectHooks MakeConnectHooks(const std::string& call_id);
   /**
@@ -335,6 +335,13 @@ private:
   void EscalateBreakBeforeMake(const std::string& call_id, const std::string& peer);
   void RestartAfterEscalate(const std::string& call_id, const std::string& peer);
   void CancelEscalateReach();
+  /**
+   * V070 2: the callee dials the caller at its accept, beside its wait (H013 as it is): a reach to the PeerId and the
+   * relays the invite gave, under this pair's policy. Its link is what the wait settles on; a dial that cannot reach
+   * the caller (a released one is not parked) leaves the wait for the caller's dial on `accept_in`.
+   */
+  void DialCallerAtAccept(const std::string& call_id, const std::string& peer_identity);
+  void CancelAnswererDial();
   /** k4: the offerer reaches the peer again and migrates the call onto that link (retries). */
   void ScheduleReanchor(LivePairPath::ReanchorWhen when);
   void Reanchor(const std::string& call_id);
@@ -451,6 +458,8 @@ private:
   /** k3-4: circuit being built under a TX-only call (0 = none). */
   mesh::PeerReachId escalate_reach_id_ = 0;
   mesh::PeerReachId reanchor_reach_id_ = 0;
+  /** V070 2: the callee's dial at its accept (0 = none). */
+  mesh::PeerReachId answerer_dial_reach_id_ = 0;
   const ILivePolicy* live_policy_ = nullptr;
   AdvertisedRelaysProvider advertised_relays_;
   int64_t answerer_await_hold_ms_ = kCallAnswererAwaitHoldMs;

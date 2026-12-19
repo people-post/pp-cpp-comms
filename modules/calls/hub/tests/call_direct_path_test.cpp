@@ -218,9 +218,12 @@ public:
   }
 
   void TryEnsurePeerReachableAsync(const std::string& peer_key, mesh::CircuitReachDone on_done,
-                                   bool /*allow_circuit*/ = true) override {
+                                   bool allow_circuit = true) override {
     // Runs on the reach's lane (PeerReachCoordinator) while the test thread reads the fields.
     ++call_media_ensure_calls;
+    if (!allow_circuit) {
+      ++punch_only_calls; // an await's punch toward the peer
+    }
     {
       std::lock_guard lock(mu);
       last_peer = peer_key;
@@ -238,6 +241,7 @@ public:
 
   FakeDialRegistry* dial = nullptr;
   std::atomic<int> call_media_ensure_calls{0};
+  std::atomic<int> punch_only_calls{0};
   std::mutex mu;
   std::string last_peer;
   std::string LastPeer() {
@@ -1620,7 +1624,42 @@ TEST_F(CallDirectPathTest, MobilePairAnswererDoesNotPunch) {
     AppRuntime::RunUIAndOwnerTasks();
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
-  EXPECT_EQ(circuit_->call_media_ensure_calls.load(), 0) << "no punch toward the peer";
+  EXPECT_EQ(circuit_->punch_only_calls.load(), 0) << "no punch toward the peer (V070 2: nor from the callee's dial)";
+  OnCallsOwner([&] { bridge_->PrepareForTeardown(0); });
+}
+
+// V070 2: at its accept the callee dials the caller beside its wait, to the relays the caller's invite named; the
+// wait settles on that link, so the call connects without the caller's dial.
+TEST_F(CallDirectPathTest, TheCalleeDialsTheCallerAtItsAccept) {
+  const std::string call_id = "call:callee-dials";
+  SeedActiveCall(call_id);
+  ASSERT_TRUE(keys_->PutEpochKey(call_id, 1, TestMediaKey()));
+  host_->account_to_peer["account:peer"] = "12D3KooWCaller";
+  dial_->ensure_result = false; // no direct path
+  dial_->connected["12D3KooWCaller"] = false;
+  bridge_->SetDialWaitBudgetMsForTest(300);
+  live_policy_.path_policy = [](const std::string&) { // a mobile pair: the wait does not punch
+    return DecideCallPathPolicy(MobilityClass::Mobile, MobilityClass::Stationary);
+  };
+  bridge_->SetAdvertisedRelaysProvider([&call_id](const std::string& id) {
+    return id == call_id ? std::vector<std::string>{"12D3KooWCallerRelay"} : std::vector<std::string>{};
+  });
+  Answered(call_id);
+  host_->live.NotePath(call_id, CallMediaPath::Direct); // the call's pick arms its path (LS009 change 8)
+  OnCallsOwner([&] { return bridge_->ScheduleStartMediaAsAnswerer(call_id, "account:peer"); });
+  const std::vector<std::string> caller_relays{"12D3KooWCallerRelay"};
+  const auto tried_caller_relays = [&]() {
+    const auto via = circuit_->ViaAdvertised();
+    return std::find(via.begin(), via.end(), caller_relays) != via.end();
+  };
+  for (int i = 0; i < 300 && !(tried_caller_relays() && transport_->connect_async_calls > 0); ++i) {
+    AppRuntime::RunUIAndOwnerTasks();
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  EXPECT_TRUE(tried_caller_relays()) << "the callee's circuit tried the caller's relays first";
+  EXPECT_GE(transport_->connect_async_calls, 1) << "the wait settled on the callee's own link";
+  EXPECT_EQ(circuit_->LastPeer(), "12D3KooWCaller") << "to the caller's PeerId, not its account";
+  EXPECT_EQ(host_->connect_failed_reports, 0);
   OnCallsOwner([&] { bridge_->PrepareForTeardown(0); });
 }
 
