@@ -8,6 +8,7 @@
 
 #include "conversation/hub/GroupMembershipWorkflow.h"
 #include "messaging/attachments/AttachmentFetchWorkflow.h"
+#include "messaging/attachments/FileOffers.h"
 #include "core/types/Localized.h"
 #include "core/base/ImageMetadata.h"
 #include "messaging/AiThreadTitle.h"
@@ -825,6 +826,17 @@ TranscriptAttachmentView InboxController::AttachmentView(const ThreadMessage& me
       view.download_percent = attachment_downloads_->ProgressPercent(message.thread_id, fields->content_hash);
       // Every not-ready card has it: the card is found by it when a tap redraws it (TranscriptRml::DownloadStateRml).
       view.download_key = attachment_downloads_->JobKeyFor(message.thread_id, fields->content_hash);
+      if (*state == AttachmentFetchWorkflow::DownloadState::Failed) {
+        const FileAskStanding standing =
+            FileAskStandingOf(attachment_downloads_->FileOffers(), message, file_ask_senders_, util::NowUnixMs());
+        view.ask.can_ask = !standing.why_not;
+        view.ask.asked_at = standing.asked_at;
+        if (standing.refusal) {
+          view.ask.refusal = standing.refusal->result;
+          view.ask.retry_after_s =
+              standing.refusal->result == FileOfferResult::Busy ? standing.refusal->retry_after_s : 0;
+        }
+      }
       return view;
     }
   }

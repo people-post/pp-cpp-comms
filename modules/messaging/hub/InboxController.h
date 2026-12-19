@@ -151,6 +151,13 @@ public:
   void SetCancelPendingSend(std::function<void(const std::string& message_id)> cancel) {
     cancel_pending_send_ = std::move(cancel);
   }
+  /**
+   * Whether a sender's app answers file asks (its account lists kDeviceFeatureFileAsk): a failed card's
+   * TranscriptAttachmentView::ask reads it. Unset: no sender does, and no card offers an ask.
+   */
+  void SetFileAskSenders(std::function<bool(const std::string& sender)> answers) {
+    file_ask_senders_ = std::move(answers);
+  }
 
 private:
   std::string ResolveSenderLabel(const std::string& sender_contact_id) const;
@@ -192,6 +199,7 @@ private:
   std::mutex thread_row_mu_;
   IThreadMentionsStore* mentions_ = nullptr;
   std::function<void(const std::string&)> cancel_pending_send_;
+  std::function<bool(const std::string&)> file_ask_senders_;
   ThreadChangedCallback on_thread_changed_;
 };
 

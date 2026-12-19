@@ -357,6 +357,7 @@ void ConversationsHub::DiscardMessagingBringUp() {
     inbox_->SetGroupMembership(nullptr);
     inbox_->SetAttachmentDownloads(nullptr);
     inbox_->SetCancelPendingSend(nullptr);
+    inbox_->SetFileAskSenders(nullptr);
   }
   system_controls_.Unbind(kGroupRosterSyncFamily);
   system_controls_.Unbind(kCopyAskFamily);
@@ -928,6 +929,7 @@ void ConversationsHub::BuildMessagingObjects() {
       mesh_messaging_->CancelPendingSend(message_id);
     }
   });
+  inbox_->SetFileAskSenders(FileAskSenders());
   BindGroupRosterSyncFamily();
   BindCopyAskFamily();
   BindCardAskFamily();
@@ -2245,6 +2247,14 @@ void ConversationsHub::WireAttachmentDownloads() {
           AppRuntime::PostUI(storage_callbacks_lifetime_.Bind(std::move(callback)));
         }
       }));
+  // A card's file ask changed on this device (asked, or refused): the chat redraws it, as for a download's change. The
+  // book is in memory on this device: our other devices learn neither (they fetch when an offer gives a place).
+  attachment_downloads_->FileOffers().SetOnAskChanged(storage_callbacks_lifetime_.Bind([this](const AskedMessage&) {
+    attachment_change_pending_.store(true);
+    if (mesh_messaging_) {
+      mesh_messaging_->NotifyMessagesChanged();
+    }
+  }));
   // A grid cell's thumbnail: only that cell is refreshed (no chat re-render, no recount of the storage lists).
   attachment_downloads_->SetOnGridThumbnailReady(
       storage_callbacks_lifetime_.Bind([this](const std::string& thread_id, const std::vector<uint8_t>& content_hash) {
@@ -2598,23 +2608,14 @@ Roe<void> ConversationsHub::AskForFile(const std::string& thread_id, const std::
     return Error("No such message");
   }
   const ThreadMessage& row = **message;
-  if (row.sender_contact_id.empty() || row.sender_contact_id == kLocalSelfContactId) {
-    return Error("Not a received file");
-  }
-  auto fields = ChatPayloadCodec::DecodeAttachmentJson(row.payload_json);
-  if (!fields) {
-    return Error("Not a received file");
+  FileOfferBook& offers = Attachments().FileOffers();
+  const int64_t now_ms = util::NowUnixMs();
+  const FileAskStanding standing = FileAskStandingOf(offers, row, FileAskSenders(), now_ms);
+  if (standing.why_not) {
+    return Error(static_cast<int32_t>(*standing.why_not), FileAskBlockedText(*standing.why_not));
   }
   const std::string& sender = row.sender_contact_id;
-  if (!mesh_messaging_->Delivery().Recipients().HasFeatures(sender, kDeviceFeatureFileAsk)) {
-    return Error("The file is no longer available"); // the sender's app cannot answer an ask
-  }
-  FileOfferBook& offers = Attachments().FileOffers();
-  const AskedFile file = AskedFileOf(*fields);
-  const int64_t now_ms = util::NowUnixMs();
-  if (!offers.MayAsk(file, now_ms)) {
-    return Error("Asked already today");
-  }
+  const AskedFile& file = standing.file;
   auto self = mesh_messaging_->OwnAccountCards().DevicePeerId();
   if (!self) {
     return self.error();
@@ -2659,11 +2660,13 @@ std::optional<FileOffer> ConversationsHub::FileAskRefusal(const std::string& thr
   if (!message || !*message) {
     return std::nullopt;
   }
-  auto fields = ChatPayloadCodec::DecodeAttachmentJson((*message)->payload_json);
-  if (!fields) {
-    return std::nullopt;
-  }
-  return Attachments().FileOffers().LastRefusal(AskedFileOf(*fields));
+  return FileAskStandingOf(Attachments().FileOffers(), **message, FileAskSenders(), util::NowUnixMs()).refusal;
+}
+
+std::function<bool(const std::string&)> ConversationsHub::FileAskSenders() {
+  return [this](const std::string& sender) {
+    return mesh_messaging_ && mesh_messaging_->Delivery().Recipients().HasFeatures(sender, kDeviceFeatureFileAsk);
+  };
 }
 
 void ConversationsHub::BindGroupLinkJoinFamily() {
@@ -3034,6 +3037,7 @@ void ConversationsHub::UnhookMessaging() {
   if (inbox_) {
     inbox_->SetGroupMembership(nullptr);
     inbox_->SetCancelPendingSend(nullptr);
+    inbox_->SetFileAskSenders(nullptr);
   }
 }
 
