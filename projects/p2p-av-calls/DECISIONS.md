@@ -1555,51 +1555,63 @@ starts only once our CallAccept crossed its inbox"), and the caller dials when t
 travel and the path's set-up happen one after the other, and the first depends on a relay we want to depend on less.
 B30 already takes a callee's hello that reaches the caller first as an implicit accept, but only from a PeerId the
 caller knows is the account's, and today's callee does not dial.  
-**Decision:**
+**Decision:** one behaviour per role, the same whatever version the other end runs.
 
-1. **The caller is ready from the invite.** Before it sends the invite, the caller parks on its relays as an answerer
-   does under H013. The invite carries them in `circuit_parked` (the accept's H013 field, now also on the invite;
-   additive), beside the listen addresses and PeerId it carries today (those only when the direct-connections audience
-   allows, as now). Its pair path awaits; it dials nobody before an answer, so nothing is disclosed to someone who has
-   not answered beyond what the invite carries today, plus relay addresses.
-2. **The callee dials at its accept.** The callee's device that accepts dials the caller with the reach the invite
-   gave, as the answerer (`sender_offerer = false`), and sends `call_accept` as today. Its own pair policy decides how
-   it dials.
-3. **Arrival is the accept.** The caller takes the callee's hello on the call's path as it does today (the doorway
-   holds it under the invite's key). The callee has accepted when the first frame on that leg opens under the call's
-   key: only a device of the invitee's account holds the key, since the invite's lane copy is sealed for one of its
-   devices (MC003's principle, "a person's own frames are their join", now on the pair path). The caller then stops
-   ringing and starts its side. B30's condition that the PeerId be known as the account's goes: the key is the
-   proof, and the PeerId is learned from the leg.
-4. **`call_accept` stays,** for the account's other devices, for the call's history, and as the second way. The
-   first of the two to arrive applies the accept, by call id (`ApplyRemoteAccept` is idempotent); the second only
-   adds what it carries (H013's relays, `video_allowed`).
-5. **Decline and timeout do not change.** A decline is a message, as today. An invite that nobody answers ends at its
-   time limit, and then the caller lets its parked relays go.
+1. **The caller does both.** It **awaits from the invite**: at the tap it starts parking on its relays and sends the
+   invite at once, naming the relays it is parking on in `circuit_parked` (the accept's H013 field, now also on the
+   invite; additive) beside the listen addresses and PeerId the invite carries today (those only when the
+   direct-connections audience allows, as now). It dials nobody before an answer. **And it dials on `accept_in`** if
+   no leg is up by then, as today. Its parked relays go at every end of the ring: an answer elsewhere, a decline, its
+   own cancel or hang-up, the time limit.
+2. **The callee does both, at its accept.** The device whose person accepted **dials the reach the invite gave**, as
+   the answerer (`sender_offerer = false`), under its own pair policy, **and parks and sends `call_accept`** with its
+   relays (H013 as it is). Two dials that meet are glare, which the leg's hello decision settles
+   (`DecideLiveInboundHello`).
+3. **The accept arrives on the call's own path, or by message; the first wins**, by call id (`ApplyRemoteAccept` is
+   idempotent). On the path, the callee sends the accept's body (`video_allowed` and whatever the accept carries) on
+   the leg's control channel under the call's key (additive; a released peer ignores it). The callee has accepted
+   when the first frame on that leg opens under the call's key, from a device that is not the caller's own account's
+   (below). The caller then stops ringing and starts its side. Until the accept's body has come, by either way, the
+   caller assumes the safe value of each of its facts: no video sent to the callee. B30's condition that the PeerId be
+   known as the account's goes: the key is the proof, and the PeerId is learned from the leg.
+4. **Who holds the key, and what a frame proves.** A device sends nothing under a call's key before its own person
+   accepted: no warm-up dial, ever (a test asserts it: an invite received and not answered, or declined, opens no
+   leg). Only the invitee's devices are sent the invite's key, the lane copy sealed for each. Whether the caller's own
+   other devices hold it (an account copy) is checked in the build; the rule holds either way: an arrival counts only
+   from a leg whose PeerId is not a device of the caller's own account (`OwnAccount::SpeaksFor`, the account's device
+   list); a sibling's leg never counts as the accept.
+5. **The pair policy comes from the setting and the accounts' relation, both known at the invite.** The caller's
+   policy is decided by whom it called (the account), the callee's by who called it, so the same pair gets the same
+   answer in both roles; the PeerId learned from the leg changes nothing. A call without one sole peer (a group's)
+   keeps its own rule. (The 2026-12-18 pair that got two answers in two roles is not reproduced by the test bed; a log
+   line now reads the key, the audience and the answer.)
+6. **Time to ring does not grow.** The time from the tap to the invite leaving is today's: parking runs beside the
+   invite, never before it. A callee whose dial at the answer finds the caller not parked yet falls to point 1's dial
+   on `accept_in`.
+7. **Decline and timeout do not change.** A decline is a message, as today; an unanswered invite ends at its time
+   limit.
 
-**What exists today, and compatibility:**
+**What this means for released apps.** Because each role does both, no version is detected:
 
 - **Today's caller with an arrival before `accept_in`:** the arrival is parked, not refused. The doorway takes the
   hello while the call's session is open and its key is stored, and the leg waits in `InboundHello` for 15 s
-  (`kLiveConnectTimeoutMs`). From a PeerId known as the account's, it is B30's implicit accept now. From any other
-  PeerId it is logged ("not taken as an accept"), and the caller's own dial after `accept_in` joins the waiting leg
-  (`AdoptOutboundIntoExisting`). So a new callee costs a released caller nothing: no refusal, and no second delay
-  after the ring stops.
-- **A released callee with a new caller:** the callee waits (H013) and does not dial. The new caller still dials
-  when `call_accept` arrives (point 4), so the call sets up as today, no faster and no slower. The callee needs
-  nothing. A released callee's hello, if one comes (its reverse dial), proves its PeerId (Amp authenticates the
-  link), and its frames prove it holds the call's key.
-- **A released caller with a new callee:** the callee dials at its accept and also sends `call_accept` with its H013
-  relays. The released caller takes the hello as above, and its own dial on `accept_in` meets it. Two dials meeting
-  are glare, which the leg's hello decision already settles (`DecideLiveInboundHello`).
-- **The direct-connections rule still decides the link.** A caller whose pair policy is relay-only takes the
-  arriving set relay-only (the doorway's `relay_only`, as for any answer). The invite carries direct addresses only
-  when the audience allows. The callee dials under its own policy.
-- **Several devices:** the invite goes to each of the invitee's devices; the one that accepts dials, and its arrival
-  names that device. Its siblings stop ringing by the account copy of the accept and the roster, as today. A second
-  device that also accepts arrives on a call already answered and is handled as today's second accept.
+  (`kLiveConnectTimeoutMs`); from a PeerId known as the account's it is B30's implicit accept, from any other it is
+  logged and the caller's own dial after `accept_in` joins it (`AdoptOutboundIntoExisting`). No refusal, no second
+  delay after the ring stops.
+- **A released callee:** it parks and sends `call_accept` and does not dial; the caller's dial on `accept_in` sets the
+  call up as today. A hello from it, if one comes (its reverse dial), proves its PeerId (Amp authenticates the link)
+  and its frames prove it holds the key; its accept's body comes by message only, so the safe values hold until then.
+- **A released caller:** the callee's dial and the caller's dial on `accept_in` meet as glare.
+- **The direct-connections rule still decides the link:** a relay-only caller takes the arriving set relay-only (the
+  doorway's `relay_only`), and the invite carries direct addresses only when the audience allows.
+- **Several devices:** the device that accepts is the one that dials and arrives; its siblings stop ringing by the
+  account copy of the accept and the roster, as today; a second accepting device is today's second accept.
 
-**Wire:** one additive field, `circuit_parked` on the invite; nothing else changes. Released apps ignore it.  
+**Cost:** one relay reservation per outgoing 1:1 call for the ring's length, answered or not.  
+**Build:** mixed-version cases in a lab (a released caller, a released callee) carry the claim that released apps
+need nothing; the in-process tests cover the rest.  
+**Wire:** additive only: `circuit_parked` on the invite, and the accept's body on the leg's control channel. Released
+apps ignore both.  
 **Rationale:** The answer then needs no relay inbox: the path's set-up overlaps the answer's travel instead of
 following it, so both the ring's end and the first audio come sooner. A faster poll while calling would patch one
 transport and load a relay we want to depend on less.  
