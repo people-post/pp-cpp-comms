@@ -130,6 +130,11 @@ public:
     return out;
   }
   Roe<void> SendAudio(const std::vector<uint8_t>& /*opus*/, uint32_t /*seq*/, uint8_t /*mark*/) override { return {}; }
+  /** V070: a note goes where `send_note` takes it; none set: this transport has no notes (as a released one). */
+  Roe<void> SendNote(const std::string& session_id, const std::vector<uint8_t>& note) override {
+    ++notes_sent;
+    return send_note ? send_note(session_id, note) : Roe<void>(Error("no notes on this transport"));
+  }
   Roe<void> SendMedia(uint8_t /*channel*/, const std::vector<uint8_t>& /*payload*/, uint32_t /*seq*/, uint8_t /*mark*/,
                       uint64_t /*instance*/, uint32_t /*capture_ts*/) override {
     return {};
@@ -149,6 +154,8 @@ public:
   InboundHelloFake inbound;
   /** Reverse dial: deliver a hello to the peer; its answer connects the peer's side. */
   std::function<void(LivePairConnectParams)> peer_inbound;
+  std::function<Roe<void>(const std::string& session_id, const std::vector<uint8_t>& note)> send_note;
+  int notes_sent = 0;
 };
 
 inline void DrainUntil(const std::function<bool()>& done, int max_ms = 6000) {

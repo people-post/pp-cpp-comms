@@ -132,7 +132,14 @@ Roe<std::optional<bool>> CallReads::VideoAllowedForCall(const std::string& call_
   if (!session->has_value()) {
     return std::optional<bool>{};
   }
-  return std::optional<bool>{(*session)->video_allowed};
+  if (!(*session)->video_allowed) {
+    return std::optional<bool>{false};
+  }
+  // V070 3: until the callee's answer (its body: voice-only or not) has come, the safe value — no video to it.
+  if (auto awaiting = AwaitingExplicitAnswerForCall(call_id); awaiting && *awaiting) {
+    return std::optional<bool>{false};
+  }
+  return std::optional<bool>{true};
 }
 
 Roe<bool> CallReads::AwaitingExplicitAnswerForCall(const std::string& call_id) const {

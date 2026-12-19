@@ -46,12 +46,68 @@ protected:
       // Leg coordinator marks the accepting transport active before invoking the handler.
       offer_.transport->active = true;
       offer_.transport->active_params = params;
-      offer_.transport->inbound.DeliverThen(std::move(params), [](LivePairConnectParams, LivePairCallbacks cbs) {
+      offer_.transport->inbound.DeliverThen(std::move(params), [this](LivePairConnectParams, LivePairCallbacks cbs) {
+        offer_inbound_cbs_ = cbs;
         if (cbs.on_connected) {
           cbs.on_connected();
         }
+        // The answerer's first frame: the leg hands over only frames that opened under the call's key (V070 3). A
+        // released caller (the lab's replay) takes no frame as an accept.
+        if (cbs.on_media && !released_offerer_) {
+          cbs.on_media(0, LiveFrameInfo{}, std::vector<uint8_t>{0});
+        }
       });
     };
+  }
+
+  /** V070 3: the answerer's notes reach the offerer's inbound leg (a callee of this version). */
+  void CarryNotesToOffer() {
+    answer_.transport->send_note = [this](const std::string&, const std::vector<uint8_t>& note) -> Roe<void> {
+      if (!offer_inbound_cbs_.on_note) {
+        return Error("no leg");
+      }
+      offer_inbound_cbs_.on_note(note);
+      return {};
+    };
+  }
+
+  LivePairCallbacks offer_inbound_cbs_;
+  /** V070 lab: the offerer replays a released caller — its leg's frames and notes are no accept to it. */
+  bool released_offerer_ = false;
+
+  /** Start a 1:1 call from the offerer to the answerer and deliver its invite. */
+  std::string PlaceAndRing(const std::string& thread_id) {
+    Thread thread;
+    thread.id = thread_id;
+    thread.kind = ThreadKind::Direct;
+    thread.title = "Answer";
+    thread.updated_at = util::NowUnixMs();
+    EXPECT_TRUE(offer_.store->UpsertThread(thread));
+    auto started = StartCallNow(*offer_.ui, thread.id, false, {answer_.local_identity});
+    EXPECT_TRUE(started) << (started ? "" : started.error().message);
+    PumpWire();
+    auto pending = answer_.ui->TopPendingInvite();
+    EXPECT_TRUE(pending && pending->has_value());
+    return started ? started->call_id : std::string{};
+  }
+
+  /** The answerer accepts with the relay's CallAccept to the offerer held; true once the answerer is in the call. */
+  void AcceptHoldingTheRelaysAccept(const std::string& call_id) {
+    hold_accepts_to_offer_ = true;
+    answer_.ui->Apply(CallLifecycleEvent::InviteSeen, call_id);
+    answer_.ui->Apply(CallLifecycleEvent::AcceptClicked, call_id);
+    DrainUntil([&]() {
+      PumpWire();
+      return answer_.ui->Phase() == CallPhase::InCall && !held_to_offer_.empty();
+    });
+  }
+
+  void ReleaseHeldAccepts() {
+    hold_accepts_to_offer_ = false;
+    for (auto& msg : held_to_offer_) {
+      offer_inbox_.push_back(std::move(msg));
+    }
+    held_to_offer_.clear();
   }
 
   void TearDown() override {
@@ -638,9 +694,55 @@ TEST_F(CallDualStackComposeTest, ReachSignalsTravelOverCallControl) {
   FinishAnswerLeaveExpectBothIdle(call_id);
 }
 
-// B30 (call-path-resilience k4): the relay delivers CallAccept late (CN cellular: 11–58 s) while the
-// answerer's call-media hello — keyed from the invite — reaches the offerer directly. The hello
-// stands in for the accept; the real one arriving later changes nothing.
+// V070 3: a callee of this version also sends its accept on the leg, under the call's key: the offerer has the answer
+// (and its body) before the relay delivers it; the relay's copy then changes nothing.
+TEST_F(CallDualStackComposeTest, TheCalleesAcceptOnItsLegIsTheAnswer) {
+  Thread thread;
+  thread.id = "thread-dual-leg-accept";
+  thread.kind = ThreadKind::Direct;
+  thread.title = "Answer";
+  thread.updated_at = util::NowUnixMs();
+  ASSERT_TRUE(offer_.store->UpsertThread(thread));
+  CarryNotesToOffer();
+
+  auto started = StartCallNow(*offer_.ui, thread.id, false, {answer_.local_identity});
+  ASSERT_TRUE(started) << started.error().message;
+  const std::string call_id = started->call_id;
+  PumpWire();
+  ASSERT_TRUE(answer_.ui->TopPendingInvite() && answer_.ui->TopPendingInvite()->has_value());
+  EXPECT_EQ(answer_.transport->connect_async_calls, 0) << "no leg before the person accepts";
+  EXPECT_EQ(answer_.transport->notes_sent, 0);
+
+  hold_accepts_to_offer_ = true;
+  answer_.ui->Apply(CallLifecycleEvent::InviteSeen, call_id);
+  answer_.ui->Apply(CallLifecycleEvent::AcceptClicked, call_id);
+  DrainUntil([&]() {
+    PumpWire();
+    auto awaiting = offer_.stack->Reads()->AwaitingExplicitAnswerForCall(call_id);
+    return offer_.ui->Phase() == CallPhase::InCall && answer_.ui->Phase() == CallPhase::InCall && awaiting &&
+           !*awaiting;
+  });
+  ASSERT_FALSE(held_to_offer_.empty()) << "the relay's accept is still held";
+  EXPECT_EQ(offer_.ui->Phase(), CallPhase::InCall);
+  EXPECT_GE(answer_.transport->notes_sent, 1);
+  auto awaiting = offer_.stack->Reads()->AwaitingExplicitAnswerForCall(call_id);
+  ASSERT_TRUE(awaiting);
+  EXPECT_FALSE(*awaiting) << "the accept on the leg is the answer";
+
+  hold_accepts_to_offer_ = false;
+  for (auto& msg : held_to_offer_) {
+    offer_inbox_.push_back(std::move(msg));
+  }
+  held_to_offer_.clear();
+  PumpWire();
+  EXPECT_EQ(offer_.ui->Phase(), CallPhase::InCall);
+  EXPECT_TRUE(offer_.stack->Engine()->IsActive());
+  FinishAnswerLeaveExpectBothIdle(call_id);
+}
+
+// B30 (call-path-resilience k4), V070 3: the relay delivers CallAccept late (CN cellular: 11–58 s) while the
+// answerer's leg reaches the offerer directly. Its first frame under the call's key stands in for the accept; the real
+// one arriving later changes nothing. A callee without notes (a released one): the answer's body comes by message only.
 TEST_F(CallDualStackComposeTest, AnswerersHelloActsAsAcceptWhenTheRelayAcceptIsLate) {
   Thread thread;
   thread.id = "thread-dual-late-accept";
@@ -649,7 +751,7 @@ TEST_F(CallDualStackComposeTest, AnswerersHelloActsAsAcceptWhenTheRelayAcceptIsL
   thread.updated_at = util::NowUnixMs();
   ASSERT_TRUE(offer_.store->UpsertThread(thread));
 
-  auto started = StartCallNow(*offer_.ui, thread.id, false, {answer_.local_identity});
+  auto started = StartCallNow(*offer_.ui, thread.id, /*video=*/true, {answer_.local_identity});
   ASSERT_TRUE(started) << started.error().message;
   const std::string call_id = started->call_id;
   auto key = offer_.stack->MediaKeys()->LoadEpochKey(call_id, 1);
@@ -673,6 +775,9 @@ TEST_F(CallDualStackComposeTest, AnswerersHelloActsAsAcceptWhenTheRelayAcceptIsL
   auto awaiting = offer_.stack->Reads()->AwaitingExplicitAnswerForCall(call_id);
   ASSERT_TRUE(awaiting);
   EXPECT_TRUE(*awaiting) << "an implicit accept is not the answer yet";
+  auto video = offer_.stack->Reads()->VideoAllowedForCall(call_id);
+  ASSERT_TRUE(video && video->has_value());
+  EXPECT_FALSE(**video) << "V070 3: the safe value until the answer's body comes — no video to the callee";
 
   // The relay finally delivers the accept: idempotent.
   hold_accepts_to_offer_ = false;
@@ -686,6 +791,9 @@ TEST_F(CallDualStackComposeTest, AnswerersHelloActsAsAcceptWhenTheRelayAcceptIsL
   awaiting = offer_.stack->Reads()->AwaitingExplicitAnswerForCall(call_id);
   ASSERT_TRUE(awaiting);
   EXPECT_FALSE(*awaiting) << "the late CallAccept is the answer";
+  video = offer_.stack->Reads()->VideoAllowedForCall(call_id);
+  ASSERT_TRUE(video && video->has_value());
+  EXPECT_TRUE(**video) << "the answer allowed video";
   FinishAnswerLeaveExpectBothIdle(call_id);
 }
 
@@ -894,6 +1002,100 @@ TEST_F(CallDualStackComposeTest, OfferAnswerKCycleTeardown) {
   EXPECT_EQ(answer_.ui->Phase(), CallPhase::Idle);
   EXPECT_FALSE(offer_.stack->HasActiveLocalCall());
   EXPECT_FALSE(answer_.stack->HasActiveLocalCall());
+}
+
+// --- V070's released-app lab: mixed roles, replayed in the two-stack rig ---------------------------------------------
+// A "released" end here is this code with the released behaviour switched in: a released caller takes no frame or note
+// on the leg as an accept (it waits for the relay's CallAccept), a released callee sends no note and may not dial.
+// The wire fixtures are in call_session_logic_test (the invite) and live_pair_data_test (the note).
+
+// V070 4: an invite received and not answered, or declined, opens no leg and sends nothing under the call's key.
+TEST_F(CallDualStackComposeTest, AnInviteNotAnsweredOrDeclinedOpensNoLeg) {
+  CarryNotesToOffer();
+  const std::string call_id = PlaceAndRing("thread-dual-no-warmup");
+  ASSERT_FALSE(call_id.empty());
+  DrainUntil(
+      [&]() {
+        PumpWire();
+        return false;
+      },
+      300);
+  EXPECT_EQ(answer_.transport->connect_async_calls, 0) << "ringing: no dial";
+  EXPECT_EQ(answer_.transport->notes_sent, 0);
+  EXPECT_FALSE(offer_inbound_cbs_.on_media) << "no leg reached the caller";
+
+  answer_.ui->Apply(CallLifecycleEvent::InviteSeen, call_id);
+  answer_.ui->Apply(CallLifecycleEvent::DeclineClicked, call_id);
+  DrainUntil([&]() {
+    PumpWire();
+    return answer_.ui->Phase() == CallPhase::Idle && offer_.ui->Phase() == CallPhase::Idle;
+  });
+  EXPECT_EQ(offer_.ui->Phase(), CallPhase::Idle);
+  EXPECT_EQ(answer_.transport->connect_async_calls, 0) << "declined: no dial";
+  EXPECT_EQ(answer_.transport->notes_sent, 0);
+  EXPECT_FALSE(offer_inbound_cbs_.on_media);
+}
+
+// V070 lab — a released caller with this callee: the callee dials at its accept and sends its accept on the leg; the
+// caller takes neither as the answer and rings on until the relay's CallAccept, then its own dial joins the callee's
+// leg (glare settles it). The call sets up as today.
+TEST_F(CallDualStackComposeTest, AReleasedCallerTakesThisCalleeByItsCallAccept) {
+  released_offerer_ = true;
+  int notes_dropped = 0;
+  answer_.transport->send_note = [&notes_dropped](const std::string&, const std::vector<uint8_t>&) -> Roe<void> {
+    ++notes_dropped; // the released end reads `note` as Unknown and ignores it
+    return {};
+  };
+  const std::string call_id = PlaceAndRing("thread-dual-released-caller");
+  ASSERT_FALSE(call_id.empty());
+  AcceptHoldingTheRelaysAccept(call_id);
+  ASSERT_EQ(answer_.ui->Phase(), CallPhase::InCall);
+  EXPECT_GE(answer_.transport->connect_async_calls, 1) << "the callee dialed at its accept";
+  EXPECT_GE(notes_dropped, 1) << "and sent its accept on the leg";
+  DrainUntil(
+      [&]() {
+        PumpWire();
+        return false;
+      },
+      300);
+  EXPECT_EQ(offer_.ui->Phase(), CallPhase::OutboundCalling) << "a released caller rings on until the relay's accept";
+
+  ReleaseHeldAccepts();
+  DrainUntil([&]() {
+    PumpWire();
+    return offer_.ui->Phase() == CallPhase::InCall && offer_.stack->Engine() && offer_.stack->Engine()->IsActive();
+  });
+  EXPECT_EQ(offer_.ui->Phase(), CallPhase::InCall);
+  EXPECT_EQ(answer_.ui->Phase(), CallPhase::InCall);
+  EXPECT_TRUE(offer_.stack->Engine()->IsActive());
+  FinishAnswerLeaveExpectBothIdle(call_id);
+}
+
+// V070 lab — a released callee that does not dial, with this caller: no leg comes before its CallAccept; the caller
+// rings on (it parked meanwhile), then dials on `accept_in` as today.
+TEST_F(CallDualStackComposeTest, AReleasedCalleeThatDoesNotDialIsReachedOnItsAccept) {
+  answer_.transport->peer_inbound = nullptr; // no reverse dial reaches the caller; no notes on its transport
+  const std::string call_id = PlaceAndRing("thread-dual-released-callee");
+  ASSERT_FALSE(call_id.empty());
+  AcceptHoldingTheRelaysAccept(call_id);
+  DrainUntil(
+      [&]() {
+        PumpWire();
+        return false;
+      },
+      300);
+  EXPECT_EQ(offer_.ui->Phase(), CallPhase::OutboundCalling) << "nothing arrived: the caller waits for the accept";
+  const int dials_before = offer_.transport->connect_async_calls;
+
+  ReleaseHeldAccepts();
+  DrainUntil([&]() {
+    PumpWire();
+    return offer_.ui->Phase() == CallPhase::InCall && offer_.stack->Engine() && offer_.stack->Engine()->IsActive();
+  });
+  EXPECT_EQ(offer_.ui->Phase(), CallPhase::InCall);
+  EXPECT_GT(offer_.transport->connect_async_calls, dials_before) << "the caller dialed on accept_in";
+  EXPECT_TRUE(offer_.stack->Engine()->IsActive());
+  FinishAnswerLeaveExpectBothIdle(call_id);
 }
 
 TEST_F(CallDualStackComposeTest, OfferInviteAnswerDeclineClearsOfferer) {

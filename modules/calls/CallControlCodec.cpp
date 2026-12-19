@@ -201,6 +201,7 @@ Roe<std::string> CallControlCodec::EncodeInvite(const CallInviteDetail& detail) 
     json.set("currency", detail.currency.empty() ? std::string(kPaymentCurrencyId) : detail.currency);
   }
   json.set("video_allowed", detail.video_allowed);
+  WriteStringArray(json, "circuit_parked", ParkedRelaysForWire(detail.circuit_parked));
   return DumpJson(json);
 }
 
@@ -238,6 +239,7 @@ Roe<CallInviteDetail> CallControlCodec::DecodeInvite(const std::string& detail_j
   detail.floor_minor = json->getIf<int64_t>("floor_minor").value_or(0);
   detail.currency = json->getString("currency").value_or(std::string(kPaymentCurrencyId));
   detail.video_allowed = json->getIf<bool>("video_allowed").value_or(false);
+  detail.circuit_parked = ParkedRelaysForWire(ReadStringArray(*json, "circuit_parked"));
   return detail;
 }
 
@@ -266,6 +268,27 @@ Roe<std::string> CallControlCodec::EncodeAccept(const CallAcceptDetail& detail) 
   WriteStringArray(json, "unreachable_hops", detail.hop_report.unreachable_hops);
   WriteStringArray(json, "circuit_parked", ParkedRelaysForWire(detail.circuit_parked));
   return DumpJson(json);
+}
+
+std::vector<uint8_t> CallControlCodec::EncodeLegAccept(const std::string& accept_detail_json) {
+  Object note;
+  note.set("v", int64_t{1});
+  note.set("type", "call_accept");
+  note.set("detail", accept_detail_json);
+  const std::string json = DumpJson(note);
+  return {json.begin(), json.end()};
+}
+
+std::optional<std::string> CallControlCodec::DecodeLegAccept(const std::vector<uint8_t>& note) {
+  auto json = TryParseObject(std::string(note.begin(), note.end()));
+  if (!json || json->getString("type").value_or("") != "call_accept") {
+    return std::nullopt;
+  }
+  auto detail = json->getString("detail");
+  if (!detail || detail->empty()) {
+    return std::nullopt;
+  }
+  return *detail;
 }
 
 Roe<CallAcceptDetail> CallControlCodec::DecodeAccept(const std::string& detail_json) {

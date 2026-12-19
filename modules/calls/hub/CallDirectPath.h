@@ -249,7 +249,7 @@ private:
   /** Link to reach for this session's Connect (call roster → mesh keys, offerer → Reach). */
   mesh::PeerReachRequest BuildReachRequest(const LivePairConnectParams& params);
   /** The pair's path policy and H013 advertised relays on a reach for the call (first connect and re-anchor). */
-  void ApplyReachPolicy(mesh::PeerReachRequest& request, const std::string& call_id, bool offerer) const;
+  void ApplyReachPolicy(mesh::PeerReachRequest& request, const std::string& call_id) const;
   /** Call-side reactions to the connect sequence (media key resend, path label, commit / fail). */
   LivePairConnectHooks MakeConnectHooks(const std::string& call_id);
   /**
@@ -281,7 +281,19 @@ private:
   /** UI: map an accepted inbound bundle's mesh PeerId to the roster identity / mixer stream. */
   void BindInboundPeer(const std::string& call_id, const std::string& inbound_peer_id);
   /** Callbacks for one bundle (either direction). fixed_stream 0 = inbound identity binding. */
-  LivePairCallbacks MakeBundleCallbacks(const std::string& call_id, uint32_t fixed_stream, const char* label);
+  /** `inbound_peer_id`: the PeerId of an inbound leg (its first opened frame is an arrival, V070 3); empty: ours. */
+  LivePairCallbacks MakeBundleCallbacks(const std::string& call_id, uint32_t fixed_stream, const char* label,
+                                        const std::string& inbound_peer_id = {});
+  /**
+   * V070 3/4: who arrived on a leg from `peer_id`: its mapped account, else — when our account's devices are known —
+   * the call's sole remote; none for a device of our own account (a sibling's leg is never the accept), nor for an
+   * unmapped PeerId while our devices are not known (fail closed: the CallAccept decides).
+   */
+  std::optional<std::string> ArrivalIdentity(const std::string& call_id, const std::string& peer_id);
+  void OnKeyProven(const std::string& call_id, const std::string& peer_id);
+  void OnNoteIn(const std::string& call_id, const std::string& peer_id, const std::vector<uint8_t>& note);
+  /** V070 3: the callee sends its accept on the leg once the leg is up (once per session). */
+  void SendAcceptOnLeg(const std::string& call_id);
   /** UI: a bundle closed / failed — ignore during SoftMigrate / SFU attach, else ConnectFailed. */
   void OnBundleFailed(const std::string& call_id, const std::string& reason, LiveTransportErr code);
   /** k4: the transport lost the call's last path — Reconnecting, unless the call is moving onto the hop. */
@@ -335,6 +347,13 @@ private:
   void EscalateBreakBeforeMake(const std::string& call_id, const std::string& peer);
   void RestartAfterEscalate(const std::string& call_id, const std::string& peer);
   void CancelEscalateReach();
+  /**
+   * V070 2: the callee dials the caller at its accept, beside its wait (H013 as it is): a reach to the PeerId and the
+   * relays the invite gave, under this pair's policy. Its link is what the wait settles on; a dial that cannot reach
+   * the caller (a released one is not parked) leaves the wait for the caller's dial on `accept_in`.
+   */
+  void DialCallerAtAccept(const std::string& call_id, const std::string& peer_identity);
+  void CancelAnswererDial();
   /** k4: the offerer reaches the peer again and migrates the call onto that link (retries). */
   void ScheduleReanchor(LivePairPath::ReanchorWhen when);
   void Reanchor(const std::string& call_id);
@@ -400,6 +419,8 @@ private:
   int64_t stream_gone_since_ms_ = 0;
   /** K014: the peer said `bye` this session. */
   bool peer_ended_ = false;
+  /** V070 3: this session's accept went on the leg. */
+  bool accept_on_leg_sent_ = false;
 
   std::string media_peer_identity_;
   /** The peer whose link the pair keeps for the call's control after its media went to the relay (LS009 change 4). */
@@ -451,6 +472,8 @@ private:
   /** k3-4: circuit being built under a TX-only call (0 = none). */
   mesh::PeerReachId escalate_reach_id_ = 0;
   mesh::PeerReachId reanchor_reach_id_ = 0;
+  /** V070 2: the callee's dial at its accept (0 = none). */
+  mesh::PeerReachId answerer_dial_reach_id_ = 0;
   const ILivePolicy* live_policy_ = nullptr;
   AdvertisedRelaysProvider advertised_relays_;
   int64_t answerer_await_hold_ms_ = kCallAnswererAwaitHoldMs;

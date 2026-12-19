@@ -258,7 +258,33 @@ Roe<void> CallSessionWorkflow::PlaceCall(CallSession& session, const std::vector
   }
   live_calls_.AdmitPlaced(session.call_id, peers);
   live_calls_.NoteOutboundStarted(session.call_id); // Deciding: no path planner armed yet
+  // V070 1: the park started above (beside the invites) is kept while a 1:1 call rings.
+  if (peers.size() == 1 && CallSessionLogic::VoiceAnswerNarrowsCall(session)) {
+    (void)outbox_.After(ring_park_renew_every_, workflow_event::RingParkRenew{session.call_id, followup_epoch_});
+  }
   return {};
+}
+
+bool CallSessionWorkflow::IsOneToOneInvite(const CallSession& session, const std::string& local_identity,
+                                           const std::string& invitee_identity,
+                                           const std::vector<std::string>& co_invitees) {
+  // The invite's list names everyone invited at once, the invitee too.
+  const bool others = std::any_of(co_invitees.begin(), co_invitees.end(), [&](const std::string& identity) {
+    return identity != local_identity && identity != invitee_identity;
+  });
+  return !others && CallSessionLogic::VoiceAnswerNarrowsCall(session);
+}
+
+void CallSessionWorkflow::RenewRingPark(const workflow_event::RingParkRenew& renew) {
+  const LiveCall* call = live_calls_.Find(renew.call_id);
+  if (!call || call->State() != LiveCallState::Calling || !call->IsOpen()) {
+    log().info << "ring park ends call_id=" << renew.call_id; // answered, declined, cancelled or timed out
+    return;
+  }
+  if (host_.reach.ensure_circuit_ready) {
+    host_.reach.ensure_circuit_ready();
+  }
+  (void)outbox_.After(ring_park_renew_every_, workflow_event::RingParkRenew{renew.call_id, renew.epoch});
 }
 
 Roe<Thread> CallSessionWorkflow::CheckCanStartCall(const std::string& origin_thread_id,
@@ -489,6 +515,11 @@ Roe<CallInviteDetail> CallSessionWorkflow::BuildInvite(const CallSession& sessio
     invite.caps = host_.reach.local_peer_caps();
     invite.caps.present = true;
   }
+  // V070 1: where the caller is parked (the park runs beside the invite: what is parked by now), so the callee's dial
+  // at its accept tries those relays first. Relay ids only.
+  if (host_.reach.parked_relays && IsOneToOneInvite(session, local_identity, invitee_identity, co_invitees)) {
+    invite.circuit_parked = host_.reach.parked_relays();
+  }
   if (auto offered = billing_.FillInviteOffer(invitee_identity, invite); !offered) {
     return offered.error();
   }
@@ -707,6 +738,11 @@ Roe<CallAcceptDetail> CallSessionWorkflow::SendCallAccept(const std::string& cal
     return sent.error();
   }
   billing_.NoteAccepted(inviter);
+  std::erase_if(accepts_sent_, [&call_id](const auto& sent) { return sent.first == call_id; });
+  if (accepts_sent_.size() >= 4) {
+    accepts_sent_.erase(accepts_sent_.begin());
+  }
+  accepts_sent_.emplace_back(call_id, *detail);
   return accept;
 }
 
@@ -867,6 +903,10 @@ void CallSessionWorkflow::Handle(WorkflowEvent& event) {
         } else if constexpr (std::is_same_v<E, workflow_event::PeerByeGraceOver>) {
           if (e.epoch == followup_epoch_) {
             EndForPeerBye(e);
+          }
+        } else if constexpr (std::is_same_v<E, workflow_event::RingParkRenew>) {
+          if (e.epoch == followup_epoch_) {
+            RenewRingPark(e);
           }
         } else {
           static_assert(!sizeof(E), "handle every WorkflowEvent");
@@ -1731,6 +1771,10 @@ void CallSessionWorkflow::NoteInviterReach(const CallInviteDetail& invite, const
   if (host_.reach.note_call_peer_caps && invite.caps.present) {
     host_.reach.note_call_peer_caps(invite.call_id, inviter, invite.caps);
   }
+  // V070 2: where the caller is parked — the callee's dial at its accept tries those relays first.
+  if (host_.reach.note_call_peer_parked_relays && !invite.circuit_parked.empty()) {
+    host_.reach.note_call_peer_parked_relays(invite.call_id, invite.circuit_parked);
+  }
   if (host_.reach.prefetch_reach) {
     host_.reach.prefetch_reach(inviter);
   }
@@ -1759,13 +1803,51 @@ Roe<void> CallSessionWorkflow::ApplyImplicitAccept(const std::string& call_id, c
   if (!call_queries::PeerStillToAnswerOurCall(sessions_, call_id, identity, local_identity)) {
     return {};
   }
-  log().info << "Implicit CallAccept (inbound call-media hello before the relay's Accept) call_id=" << call_id
-             << " from=" << identity;
+  log().info << "Implicit CallAccept (the callee arrived under the call's key before its CallAccept) call_id="
+             << call_id << " from=" << identity;
   CallAcceptDetail accept;
   accept.call_id = call_id;
   accept.identity = identity;
   accept.libp2p_peer_id = peer_id;
   return ApplyRemoteAccept(accept, identity, local_identity, /*implicit=*/true);
+}
+
+Roe<void> CallSessionWorkflow::ApplyAcceptOnLeg(const std::string& call_id, const std::string& identity,
+                                                const std::string& peer_id, const std::string& detail_json,
+                                                const std::string& local_identity) {
+  auto accept = CallControlCodec::DecodeAccept(detail_json);
+  if (!accept) {
+    return accept.error();
+  }
+  if (accept->call_id != call_id || (!accept->identity.empty() && accept->identity != identity)) {
+    log().warning << "accept on the leg dropped: names call " << accept->call_id << " / " << accept->identity
+                  << " on the leg of " << call_id << " / " << identity;
+    return {};
+  }
+  // Only while the answer is still on the way: the message's copy (or an earlier leg's) already applied it.
+  bool on_the_way = call_queries::PeerStillToAnswerOurCall(sessions_, call_id, identity, local_identity);
+  if (!on_the_way) {
+    auto invite = sessions_.LoadPendingInvite(call_id, identity);
+    on_the_way = invite && invite->has_value() && (*invite)->status == "accepted_implicit" &&
+                 (*invite)->inviter_identity == local_identity;
+  }
+  if (!on_the_way) {
+    return {};
+  }
+  log().info << "CallAccept on the leg call_id=" << call_id << " from=" << identity;
+  if (accept->libp2p_peer_id.empty()) {
+    accept->libp2p_peer_id = peer_id;
+  }
+  return ApplyRemoteAccept(*accept, identity, local_identity, /*implicit=*/false);
+}
+
+std::optional<std::string> CallSessionWorkflow::AcceptSentForCall(const std::string& call_id) const {
+  for (const auto& [id, detail] : accepts_sent_) {
+    if (id == call_id) {
+      return detail;
+    }
+  }
+  return std::nullopt;
 }
 
 Roe<void> CallSessionWorkflow::ApplyRemoteAccept(const CallAcceptDetail& accept, const std::string& identity,

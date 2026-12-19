@@ -787,6 +787,27 @@ void SimPairTransport::HangUp(const std::string& session_id) {
   }
 }
 
+Roe<void> SimPairTransport::SendNote(const std::string& session_id, const std::vector<uint8_t>& note) {
+  const Bundle* bundle = Find(session_id);
+  if (!bundle || bundle->state != State::Live) {
+    return Error("sim: no live bundle");
+  }
+  SimPairs* pairs = &pairs_;
+  const std::string peer = bundle->peer;
+  const std::string from = name_;
+  Note("note-out " + session_id);
+  net_.Send(name_, peer, bundle->kind, /*reliable=*/true, [pairs, peer, from, session_id, note]() {
+    SimPairTransport* to = pairs->Find(peer);
+    const Bundle* in = to ? to->Find(session_id) : nullptr;
+    if (!in || in->state != State::Live || in->peer != from || !in->callbacks.on_note) {
+      return;
+    }
+    const auto on_note = in->callbacks.on_note;
+    on_note(note);
+  });
+  return {};
+}
+
 void SimPairTransport::DetachAll() {
   std::vector<std::string> calls;
   for (const auto& [session_id, bundle] : bundles_) {

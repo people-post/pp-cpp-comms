@@ -635,6 +635,38 @@ TEST_F(CallUiBackendStackTest, PeerOutsideTheAudienceGetsARelayOnlyCall) {
   EXPECT_FALSE(policy.relay_only) << "a contact may learn our address";
 }
 
+// V070 5: the caller's direct-or-relay answer is judged, before any answer, on whom it called (the account) — the same
+// key the callee judges on (who called it) — so the pair gets one answer in both roles; nothing learned later (the
+// callee's PeerId from its leg) moves it.
+TEST_F(CallUiBackendStackTest, ACallersPolicyBeforeAnyAnswerIsJudgedOnWhomItCalled) {
+  mesh::AddressDisclosurePolicy contacts_only;
+  contacts_only.audience = mesh::DirectAudience::Contacts;
+  contacts_only.contacts.insert("account:peer");
+  disclosure_.Publish(contacts_only);
+  Thread thread;
+  thread.id = "thread-ui-policy";
+  thread.kind = ThreadKind::Direct;
+  thread.title = "Peer";
+  thread.updated_at = util::NowUnixMs();
+  ASSERT_TRUE(store_->UpsertThread(thread));
+  auto started = StartCallNow(*ui_, thread.id, false, {"account:peer"});
+  ASSERT_TRUE(started) << started.error().message;
+  const std::string call_id = started->call_id;
+  EXPECT_FALSE(stack_->PathPolicyFor(call_id).relay_only) << "a contact, called: direct allowed while it rings";
+
+  contacts_only.contacts.clear();
+  disclosure_.Publish(contacts_only);
+  EXPECT_TRUE(stack_->PathPolicyFor(call_id).relay_only) << "not a contact: relay only, as the callee would judge us";
+
+  ui_->LeaveCall(call_id);
+  ui_->Apply(CallLifecycleEvent::LeaveClicked, call_id);
+  DrainUntil([&]() {
+    auto after = ui_->ActiveLocalCall();
+    return after && !after->has_value();
+  });
+  EXPECT_TRUE(AppRuntime::DrainWorkersThenUI(std::chrono::milliseconds(2000)));
+}
+
 // k6: the invite's caps.mobility is recorded for the call — a mobile inviter anchors this end's
 // policy on the relay although this end is unclassified.
 TEST_F(CallUiBackendStackTest, InviteMobilitySetsTheCallsPolicy) {

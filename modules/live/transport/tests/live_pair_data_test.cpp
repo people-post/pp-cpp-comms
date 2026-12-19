@@ -58,6 +58,10 @@ protected:
       params.media_epoch = 1;
       params.offerer = false;
       cbs.on_connected = [this] { b_connected_.store(true, std::memory_order_release); };
+      cbs.on_note = [this](const std::vector<uint8_t>& note) {
+        std::lock_guard lock(mu_);
+        notes_at_b_.emplace_back(note.begin(), note.end());
+      };
       cbs.on_media = [this](const uint8_t channel, const LiveFrameInfo& info, const std::vector<uint8_t>& payload) {
         if (mesh::IsDataChannel(channel)) {
           std::lock_guard lock(mu_);
@@ -99,7 +103,28 @@ protected:
   std::atomic<bool> b_connected_{false};
   std::mutex mu_;
   std::vector<Got> at_b_;
+  std::vector<std::string> notes_at_b_;
 };
+
+// V070 3: a note goes on the pair's control channel sealed under the call's key and comes out opened, once; a note for
+// another call, or over the size, is refused at the sender.
+TEST_F(LivePairDataTest, ANoteArrivesOpenedUnderTheCallsKey) {
+  const std::string text = R"({"v":1,"type":"call_accept","detail":"{}"})";
+  ASSERT_TRUE(a_->SendNote("call-data", std::vector<uint8_t>(text.begin(), text.end())));
+  EXPECT_FALSE(a_->SendNote("another-call", {1}));
+  EXPECT_FALSE(a_->SendNote("call-data", std::vector<uint8_t>(kLiveNoteMaxBytes + 1, 0)));
+  harness_->PumpUntil([&] {
+    std::lock_guard lock(mu_);
+    return !notes_at_b_.empty();
+  });
+  for (int i = 0; i < 10; ++i) {
+    harness_->PumpBoth();
+  }
+  std::lock_guard lock(mu_);
+  ASSERT_EQ(notes_at_b_.size(), 1u);
+  EXPECT_EQ(notes_at_b_[0], text);
+  EXPECT_TRUE(at_b_.empty()) << "a note is no data frame";
+}
 
 TEST_F(LivePairDataTest, MessagesArriveAndALostOneIsSentAgainWhenAsked) {
   const auto send = [&](const std::string& text) {
@@ -159,6 +184,15 @@ TEST_F(LivePairDataTest, ALostLastMessageGoesOnceMoreWhenNothingFollows) {
 
 // A peer before the data track reads a repair as a message it does not know, and ignores it (the wire stays the
 // released one for it).
+// V070 3: a note is `note` with its sealed frame; a peer before it reads it as Unknown and ignores it.
+TEST(LivePairDataCodecTest, ANoteRoundTrips) {
+  EXPECT_EQ(EncodeLiveNote("AAEC"), R"({"v":1,"type":"note","sealed":"AAEC"})");
+  const auto note = DecodeLiveControl(EncodeLiveNote("AAEC"));
+  ASSERT_TRUE(note.has_value());
+  EXPECT_EQ(note->type, LiveControlType::Note);
+  EXPECT_EQ(note->sealed, "AAEC");
+}
+
 TEST(LivePairDataCodecTest, ARepairRoundTripsAndReadsAsUnknownWithoutItsType) {
   const auto repair = DecodeLiveControl(EncodeLiveRepair(3, {5, 6}));
   ASSERT_TRUE(repair.has_value());

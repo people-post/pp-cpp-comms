@@ -102,6 +102,11 @@ struct CallStackDeps {
   /** The app's mesh glue the call stack cannot own (the profile session's: the prefetch, a phone's listen). */
   std::function<void(const std::string& identity)> prefetch_peer_reachability;
   std::function<void()> sync_mobile_ephemeral_listen;
+  /**
+   * V070 4: `peer_id` is one of this account's devices (the account's device list): a leg from it is never a callee's
+   * arrival. None: this device's own PeerId only.
+   */
+  std::function<bool(const std::string& peer_id)> own_account_device;
   /** A call's peer named its device: ask that device for the account's card (AccountCardService). */
   std::function<void(const std::string& account, const std::string& peer_id)> note_peer_device;
 
@@ -324,12 +329,16 @@ private:
   /** The device's last reported attachment (owner), for the connect lines of the Diag channel. */
   MobilityAttachment last_attachment_;
   bool attachment_known_ = false;
-  /** H013: the relays the answerer of `call_id` advertised in its CallAccept (calls owner). */
+  /**
+   * H013 / V070: the relays the peer of `call_id` said it is parked on — the answerer's CallAccept, the caller's invite
+   * (calls owner). A few calls, newest last: an invite that rings during a call does not replace the live call's.
+   */
   struct PeerParkedRelays {
     std::string call_id;
     std::vector<std::string> relays;
   };
-  PeerParkedRelays peer_parked_;
+  static constexpr size_t kPeerParkedCalls = 4;
+  std::vector<PeerParkedRelays> peer_parked_;
   CallsWakeSlot mobility_wake_{loop_, calls_event::MobilityWake{}};
   /** Names the current device: its parts' events carry it (a rebuilt one drops the old ones). */
   uint64_t sessions_generation_ = 0;

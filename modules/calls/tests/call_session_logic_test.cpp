@@ -396,6 +396,64 @@ TEST(CallControlCodecTest, AcceptCarriesTheParkedRelays) {
   EXPECT_TRUE(CallControlCodec::DecodeAccept(*plain_json)->circuit_parked.empty());
 }
 
+// V070 1: the caller says where it is parked on the invite too (H013's field) — relay PeerIds only, capped. A released
+// caller's invite has none (the callee's dial then has no relay of the caller's to try first).
+// V070 3: the accept on the leg wraps the CallAccept detail as the message carries it; any other note is none.
+TEST(CallControlCodecTest, TheAcceptOnTheLegCarriesTheMessagesDetail) {
+  const std::string detail = R"({"call_id":"c1","identity":"account:b","video_allowed":false})";
+  const auto note = CallControlCodec::EncodeLegAccept(detail);
+  EXPECT_EQ(CallControlCodec::DecodeLegAccept(note), detail);
+  const std::string other = R"({"v":1,"type":"something_else","detail":"x"})";
+  EXPECT_FALSE(CallControlCodec::DecodeLegAccept(std::vector<uint8_t>(other.begin(), other.end())));
+  EXPECT_FALSE(CallControlCodec::DecodeLegAccept({'{'}));
+}
+
+// V070 lab (wire): this version's invite is a released one plus `circuit_parked` — every field a released decoder
+// reads (the released app 1.1 and the 1.2 release candidate read by name, ignoring what they do not know) is unchanged.
+TEST(CallControlCodecTest, AParkedCallersInviteIsAReleasedInvitePlusOneField) {
+  CallInviteDetail detail;
+  detail.call_id = "call:wire";
+  detail.media_epoch = 1;
+  detail.media_key_id = "k1";
+  detail.media_key_b64 = "AAAA";
+  detail.libp2p_peer_id = "12D3KooWCaller";
+  detail.listen_multiaddrs = {"/ip4/203.0.113.1/udp/4001/p2p/12D3KooWCaller"};
+  auto released = CallControlCodec::EncodeInvite(detail);
+  ASSERT_TRUE(released);
+  EXPECT_EQ(released->find("circuit_parked"), std::string::npos) << "none parked: the released bytes";
+  detail.circuit_parked = {"12D3KooWRelayA"};
+  auto ours = CallControlCodec::EncodeInvite(detail);
+  ASSERT_TRUE(ours);
+  ASSERT_FALSE(released->empty());
+  const std::string expected = released->substr(0, released->size() - 1) + R"(,"circuit_parked":["12D3KooWRelayA"]})";
+  EXPECT_EQ(*ours, expected) << "only the one field is new, after every released one";
+}
+
+TEST(CallControlCodecTest, InviteCarriesTheCallersParkedRelays) {
+  CallInviteDetail invite;
+  invite.call_id = "call:parked-invite";
+  invite.inviter_identity = "account:caller";
+  invite.invitee_identity = "account:callee";
+  invite.circuit_parked = {"QmRelayA", "QmRelayA", "QmRelayB", std::string(200, 'x'),
+                           "QmRelayC", "QmRelayD", "QmRelayE"};
+  auto encoded = CallControlCodec::EncodeInvite(invite);
+  ASSERT_TRUE(encoded);
+  auto decoded = CallControlCodec::DecodeInvite(*encoded);
+  ASSERT_TRUE(decoded);
+  EXPECT_EQ(decoded->circuit_parked, (std::vector<std::string>{"QmRelayA", "QmRelayB", "QmRelayC", "QmRelayD"}));
+
+  // A released caller's invite: no field, nothing parked.
+  auto released = CallControlCodec::DecodeInvite(
+      R"({"call_id":"call:old","inviter_identity":"account:caller","invitee_identity":"account:callee","media_mode":"voice"})");
+  ASSERT_TRUE(released);
+  EXPECT_TRUE(released->circuit_parked.empty());
+  CallInviteDetail plain;
+  plain.call_id = "call:plain";
+  auto plain_json = CallControlCodec::EncodeInvite(plain);
+  ASSERT_TRUE(plain_json);
+  EXPECT_EQ(plain_json->find("circuit_parked"), std::string::npos) << "absent when not parked";
+}
+
 TEST(CallControlCodecTest, ConnectGiveUpRoundTrip) {
   CallConnectGiveUpDetail detail;
   detail.call_id = "call:gave-up";

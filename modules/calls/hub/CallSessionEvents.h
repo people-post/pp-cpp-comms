@@ -19,6 +19,7 @@
 #include <memory>
 #include <string>
 #include <variant>
+#include <vector>
 #include "calls/types/Names.h"
 
 namespace pp::calls {
@@ -67,10 +68,16 @@ struct PeerByeGraceOver {
   uint64_t bye = 0;
 };
 
+/** V070: renew the caller's circuit park while its 1:1 call rings (its parked relays go at the ring's end). */
+struct RingParkRenew {
+  std::string call_id;
+  uint64_t epoch = 0;
+};
+
 } // namespace workflow_event
 
 using WorkflowEvent = std::variant<workflow_event::RosterAfterAccept, workflow_event::RosterAfterRemoteAccept,
-                                   workflow_event::PeerByeGraceOver>;
+                                   workflow_event::PeerByeGraceOver, workflow_event::RingParkRenew>;
 
 /** What the session workflow tells the device (V057 2): events on the calls owner's queue. */
 namespace workflow_report {
@@ -218,6 +225,17 @@ struct StartOfferer {
   std::string call_id;
   std::string peer;
 };
+/** V070 3: the first frame on an inbound leg opened under the call's key (transport I/O); `peer_id` the leg's. */
+struct KeyProven {
+  std::string call_id;
+  std::string peer_id;
+};
+/** V070 3: a note from the peer on the leg, opened under the call's key (transport I/O). */
+struct NoteIn {
+  std::string call_id;
+  std::string peer_id;
+  std::vector<uint8_t> note;
+};
 /** 1:1 frames arrive with no stream bound yet (transport I/O): try to bind it from what we know. */
 struct RebindInboundStream {
   std::string call_id;
@@ -239,7 +257,7 @@ using DirectPathEvent =
                  direct_event::RecoveryGraceOver, direct_event::BundleConnected, direct_event::BundleFailed,
                  direct_event::PathLost, direct_event::PeerEnded, direct_event::PathChanged,
                  direct_event::EscalateRestart, direct_event::StartOfferer, direct_event::RebindInboundStream,
-                 direct_event::ForConnect, direct_event::StepReady>;
+                 direct_event::ForConnect, direct_event::StepReady, direct_event::KeyProven, direct_event::NoteIn>;
 
 /**
  * What the 1:1 path reports to the calls it serves (V055: events up, in its own terms). The calls'
@@ -299,13 +317,20 @@ struct InboxSyncWanted {
   std::string call_id;
 };
 /**
- * An inbound hello from `identity` (account) / `peer_id` (mesh) was accepted: B30, it may stand in for
- * a CallAccept the relay has not delivered yet.
+ * V070 3 (B30 widened): `identity` arrived on the call's path — the first frame on its leg (`peer_id`, not a device of
+ * our own account) opened under the call's key. It stands in for a CallAccept not delivered yet.
  */
-struct InboundHello {
+struct Arrived {
   std::string call_id;
   std::string identity;
   std::string peer_id;
+};
+/** V070 3: `identity`'s CallAccept came on its leg (a note under the call's key): `detail_json` as the message's. */
+struct AcceptOnLeg {
+  std::string call_id;
+  std::string identity;
+  std::string peer_id;
+  std::string detail_json;
 };
 
 } // namespace direct_report
@@ -313,7 +338,7 @@ struct InboundHello {
 using DirectReport = std::variant<direct_report::Progress, direct_report::Connected, direct_report::HandedToHop,
                                   direct_report::MediaFailed, direct_report::PeerEnded, direct_report::MediaAttempted,
                                   direct_report::Changed, direct_report::MediaError, direct_report::InboxSyncWanted,
-                                  direct_report::InboundHello>;
+                                  direct_report::Arrived, direct_report::AcceptOnLeg>;
 
 /** What a call's group (hop) path tells the device (V057 2): events on the calls owner's queue. */
 namespace hop_report {

@@ -330,6 +330,37 @@ One PR per phase; compose tests + call lab scenarios each time.
 - [x] cl2 — One multi-recipient control send in delivery; an invite to many does not stop at the first failure. Done: `ControlLane::SendToMany` (`ControlSend` / `ControlSendResult`, lib/delivery), one critical worker per recipient, the results in order once the last is queued or refused; calls' `send_control_to_many` port and `CallControlClient::SendToEach` (the joined / ringing fan-outs, `SendToEveryoneOffered`), a message per peer as before; `InviteAll` best-effort; the group roster check and the device-list notice to contacts use it too. Hosts without a control lane (the call probe, tests) bind `ControlSendsOneByOne`
 - [x] cl3 — Group roster events from messaging; calls subscribes and drops `DropWhoLeftTheGroup`'s one-second poll. Done: the roster store's change says who it took off or that the group ended (`GroupRosterChange`, from `RemoveMember` / `EndGroup`); the hub hands it to its participants (`HubParticipant::OnGroupRosterChanged`); calls enqueues `GroupMembersGone` and the workflow drops them from the group's live and ringing calls. The compose tests raise the event instead of waiting out the poll
 
+## va — Accept by arrival (V070)
+
+[V070](DECISIONS.md#v070--in-a-11-call-the-callees-arrival-on-the-calls-path-is-its-accept): each role does both,
+the same whatever the other end runs; no version is detected. One branch, a commit per step, one minor release.
+
+- [x] va1 — The caller awaits from the invite: it parks at the tap (beside the invite, never before it), names the
+  relays it is parked on in the invite's `circuit_parked` (additive), and renews the park while its 1:1 call rings; the
+  renewal stops at every end of the ring (the mesh lease then lapses: it has no release). The callee keeps the invite's
+  relays for its dial, per call (an invite that rings during a call does not replace the live call's)
+- [x] va2 — The callee dials at its accept: beside its wait (H013 as it is) a reach to the caller (the invite's PeerId,
+  addresses and parked relays first, under the pair's policy); the wait settles on whichever link lands first. A dial
+  that cannot reach the caller (a released caller is not parked) leaves the wait for the caller's dial on `accept_in`
+- [x] va3 — Arrival is the accept: the first frame on an inbound leg that opens under the call's key, from a device that
+  is not one of the caller's own account's (this device, a PeerId mapped to our account, or the account's device list
+  through the `own_account_device` port), is the callee's accept (B30 without its PeerId condition: the hello alone no
+  longer counts; an unmapped PeerId is the call's one remote only while the port is wired — unwired it is no arrival
+  and the CallAccept decides, failing closed). The callee sends its CallAccept detail again on the leg
+  as a `note` on the control channel, sealed under the call's key (frame context + `|note`; additive, a released end
+  reads it as Unknown); the caller applies it as the message while the answer is still on the way. Safe values:
+  `VideoAllowedForCall` reads false until the answer's body has come by either way
+- [x] va4 — The pair policy from the setting and the accounts' relation known at the invite: a placed 1:1 call is
+  judged on whom it called before any answer (`SolePeer`, the account, as the callee judges who called it; the
+  disclosure log line reads the key, the audience and the answer). Already so in the code; a test pins it. The
+  mobility half of the pair policy still learns the callee's class from its accept (V070 5 is about the setting)
+- [x] va5 — The released-app lab: mixed roles replayed in the two-stack rig (a released caller with this callee: the
+  callee's leg and accept on the leg are no answer to it, the relay's CallAccept is, and its dial joins; a released
+  callee that does not dial, and one without notes whose first frame is its arrival, with this caller), an invite not
+  answered or declined opens no leg (no warm-up dial), and the wire fixtures: this invite is the released bytes plus
+  `circuit_parked`, a `note` round-trips and an end before it reads it as Unknown (the released app 1.1 and the 1.2
+  release candidate both drop an unknown control type and read the invite by name)
+
 ## Later horizons
 
 - [ ] `video_hi` / simulcast

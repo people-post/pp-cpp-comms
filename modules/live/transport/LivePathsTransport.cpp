@@ -283,6 +283,10 @@ Roe<void> LivePathsTransport::SendData(const uint8_t channel, const uint16_t lif
   return legs_.SendData(id, channel, lifetime_ms, message);
 }
 
+Roe<void> LivePathsTransport::SendNote(const std::string& session_id, const std::vector<uint8_t>& note) {
+  return legs_.SendNote(session_id, note);
+}
+
 Roe<void> LivePathsTransport::AskData(const uint8_t channel, const std::vector<uint32_t>& seqs) {
   const LiveLinkId id = ActiveLinkId();
   if (!id) {
