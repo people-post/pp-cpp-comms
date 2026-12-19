@@ -16,6 +16,7 @@ Secure delivery below messaging and realtime: pairwise and public E2E sessions (
 
 ## Docs about it
 
+- [WIRE.md](WIRE.md): the attachment reference, versions 1 and 2 (projects/file-delivery).
 - Vectors: pp-specs `vectors/`: `envelope_vectors.json`, `peer_request_vectors.json`, `relay_sign_vectors.json` (at the tag `cmake/PpPins.cmake` pins; [pp-specs](https://github.com/people-post/pp-specs/blob/main/vectors/README.md))
 
 This folder holds the capability's own docs: documentation lives with what it describes.

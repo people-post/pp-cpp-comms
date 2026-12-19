@@ -8,7 +8,7 @@ pp_comms_module(content)
 # Its vocabulary (headers only): the file reference messages and posts carry (ContentRef), for delivery's codecs.
 add_library(pp_content_types INTERFACE)
 target_include_directories(pp_content_types INTERFACE ${PP_CAPABILITY_SRC})
-target_link_libraries(pp_content_types INTERFACE pp_core_base)
+target_link_libraries(pp_content_types INTERFACE pp_core_base pp_core_crypto pp_core_blob_id)
 
 # Built with the app only (no headless build uses it yet); its index is the app's, behind IObjectIndex.
 if(NOT PP_HEADLESS)
