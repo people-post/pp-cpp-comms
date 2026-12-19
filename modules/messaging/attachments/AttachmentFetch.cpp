@@ -62,7 +62,29 @@ void FetchAttachmentCiphertextFromPeerAsync(const ContentRef& fields, const Atta
   context.peer_client->FetchChatBlobAsync(*request, std::move(finish));
 }
 
+/** After the device steps: a version 2 reference's holders in order, then the share link. Blocking. */
+Roe<std::vector<uint8_t>> FetchFromPlaces(const ContentRef& fields, const AttachmentFetchContext& context) {
+  if (fields.IsVersion2() && !fields.holders.empty() && context.node_stores) {
+    auto held = FetchFromHolders(fields, context.node_stores, context.progress);
+    if (held) {
+      NoteSource(context, AttachmentFetchSource::Node);
+      return held;
+    }
+    if (fields.url.empty()) {
+      NoteSource(context, AttachmentFetchSource::Node);
+      return held.error();
+    }
+    // Never raced with the link: that would spend one of its downloads and fetch the bytes twice.
+  }
+  NoteSource(context, AttachmentFetchSource::Server);
+  return FetchRelayFileCiphertext(fields, RelayFileOptions(context));
+}
+
 } // namespace
+
+bool IsTheReferencedBlob(const ContentRef& fields, const std::vector<uint8_t>& ciphertext) {
+  return !fields.IsVersion2() || (ciphertext.size() == fields.blob_length && BlobId::Of(ciphertext) == fields.blob_id);
+}
 
 Error AttachmentFetchNotReadyError() {
   return AppError::Network(Err::Network::Unreachable, "Attachment fetch: the app is not running");
@@ -75,6 +97,9 @@ bool IsAttachmentFetchNotReady(const Error& error) {
 
 bool CanFetchAttachment(const ContentRef& fields, const AttachmentFetchContext& context) {
   if (!fields.url.empty()) {
+    return true;
+  }
+  if (fields.IsVersion2() && !fields.holders.empty() && context.node_stores) {
     return true;
   }
   if (!context.profile_data_dir.empty() && !context.thread_id.empty() &&
@@ -107,9 +132,10 @@ void FetchAttachmentCiphertextAsync(const ContentRef& fields, const AttachmentFe
     }
   }
 
-  // A large file with a server copy is fetched from the server: the direct path has a short timeout and the
-  // sender's device is not asked to stream it.
-  const bool large_with_url = fields.byte_length > kMaxDirectAttachmentBytes && !fields.url.empty();
+  // A large file with another place (a server copy, a node holding it) is fetched from there: the direct path has a
+  // short timeout and the sender's device is not asked to stream it.
+  const bool other_place = !fields.url.empty() || (fields.IsVersion2() && !fields.holders.empty());
+  const bool large_with_url = fields.byte_length > kMaxDirectAttachmentBytes && other_place;
   if (!large_with_url && context.peer_client && context.store && context.contacts && context.identity &&
       !context.thread_id.empty()) {
     // The peer transport answers on its own thread: the mesh pump, holding the mesh's io lock. There the answer only
@@ -123,8 +149,7 @@ void FetchAttachmentCiphertextAsync(const ContentRef& fields, const AttachmentFe
               finish(std::move(peer_bytes));
               return;
             }
-            NoteSource(context, AttachmentFetchSource::Server);
-            finish(FetchRelayFileCiphertext(fields, RelayFileOptions(context)));
+            finish(FetchFromPlaces(fields, context));
           };
           if (AppRuntime::IsRunning()) {
             AppRuntime::PostWorkerBackground(std::move(rest)); // one download at a time: one of the pool's threads
@@ -142,8 +167,7 @@ void FetchAttachmentCiphertextAsync(const ContentRef& fields, const AttachmentFe
     return;
   }
 
-  NoteSource(context, AttachmentFetchSource::Server);
-  finish(FetchRelayFileCiphertext(fields, RelayFileOptions(context)));
+  finish(FetchFromPlaces(fields, context));
 }
 
 Roe<std::vector<uint8_t>> FetchAttachmentCiphertext(const ContentRef& fields, const AttachmentFetchContext& context) {
@@ -183,7 +207,10 @@ void FetchAndDecryptAttachmentAsync(const ContentRef& fields, const AttachmentFe
         // open, so a large file is never held three times over. Whatever was bad — most likely a poisoned or corrupt
         // pending push (see ChatBlobResponder::ServePush) — the pending copy is dropped (by hash below, not by its
         // bytes), so the next attempt fetches again instead of repeating the same failing open forever.
-        auto plaintext = OpenContent(fields, std::move(*ciphertext));
+        // A version 2 reference names its blob: bytes that are not it are refused before they are opened.
+        auto plaintext = IsTheReferencedBlob(fields, *ciphertext)
+                             ? OpenContent(fields, std::move(*ciphertext))
+                             : Roe<std::vector<uint8_t>>(Error("Attachment bytes are not the referenced blob"));
         if (!plaintext) {
           if (!context.profile_data_dir.empty() && !context.thread_id.empty() &&
               fields.content_hash.size() == kAttachmentContentHashSize) {

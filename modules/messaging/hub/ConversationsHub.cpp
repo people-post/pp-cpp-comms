@@ -347,6 +347,9 @@ void ConversationsHub::DiscardMessagingBringUp() {
     mesh_messaging_->SetOnOwnCardChanged(nullptr);
     mesh_messaging_->SetAttachmentDownloads(nullptr);
   }
+  if (attachment_downloads_) {
+    attachment_downloads_->SetNodeStores({});
+  }
   if (inbox_) {
     inbox_->SetGroupMembership(nullptr);
     inbox_->SetAttachmentDownloads(nullptr);
@@ -2168,6 +2171,8 @@ void ConversationsHub::WireAttachmentDownloads() {
   attachment_downloads_->SetFetchDependencies(&Store(), contacts_, identity_,
                                               mesh_messaging_ ? mesh_messaging_->PeerBlobClient() : nullptr);
   attachment_downloads_->SetSuppressionStore(attachment_suppressions_.get());
+  // A version 2 file's holders: read as our account from our own node relays (projects/file-delivery).
+  attachment_downloads_->SetNodeStores([this](const RelayId& relay_id) { return OurNodeStore(relay_id); });
   attachment_downloads_->SetDownloadPolicy(EffectiveAttachmentDownloadPolicy(
       policy_.attachment_download_policy, policy_.attachment_auto_on_wifi, policy_.attachment_auto_on_cellular));
   FeedAttachmentNetwork();

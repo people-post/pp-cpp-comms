@@ -1,5 +1,6 @@
 #pragma once
 
+#include "messaging/attachments/HolderFetch.h"
 #include "messaging/types/AttachmentDownloadState.h"
 #include "content/CasStore.h"
 #include "delivery/RelayClients.h"
@@ -70,6 +71,8 @@ public:
   void SetFetchDependencies(IThreadStore* store, ContactsStore* contacts, IdentityStore* identity,
                             IChatBlobPeerClient* peer_client);
   void SetSuppressionStore(AttachmentSuppressionStore* suppression);
+  /** Our node relays' stores, for a version 2 reference's holders (AttachmentFetchContext::node_stores). Any thread. */
+  void SetNodeStores(NodeStoreLookup node_stores);
   void SetDownloadPolicy(AttachmentDownloadPolicy policy);
   /**
    * Whether the current network is one "download everything" (AlwaysAuto) applies on; called once the network
@@ -478,6 +481,7 @@ private:
   IdentityStore* identity_ = nullptr;
   IChatBlobPeerClient* peer_client_ = nullptr;
   AttachmentSuppressionStore* suppression_ = nullptr;
+  NodeStoreLookup node_stores_;                                       // under mutex_
   AttachmentDownloadPolicy policy_ = AttachmentDownloadPolicy::Smart; // under mutex_
   /** Under mutex_. Whether the network allows "download everything"; none: not known yet. */
   std::optional<bool> network_allows_all_auto_;

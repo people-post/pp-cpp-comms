@@ -106,6 +106,7 @@ if(NOT PP_HEADLESS)
       attachments/ChatBlobRequest.cpp
       attachments/FileCopies.cpp
       attachments/FileSendRule.cpp
+      attachments/HolderFetch.cpp
       attachments/OutgoingAttachmentStore.cpp
       attachments/SentRelayFile.cpp
     PUBLIC_LIBS
