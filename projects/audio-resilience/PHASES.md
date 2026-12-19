@@ -103,8 +103,8 @@ Before ar4, so ar4's random sequences test the owner's model. Each step lands wi
 are red until ao4.
 
 - [x] ao0 — Design: AR015, DESIGN § The audio owner, R14–R17, D9, G15–G18; reviewed; accepted (Hongwei, 2026-12-18)
-- [ ] ao1 — The target function and its types (claims, facts, target), tested alone over every combination; nothing
-  calls it yet
+- [x] ao1 — The target function and its types (claims, facts, target), tested alone over every combination; nothing
+  calls it yet (`media/AudioOwnerTarget`: the target, the next step and the mic's health by level)
 - [ ] ao2 — The emulator: R14–R17 with their variants; D9 in the iOS matrix at M1, M2 and M3 under O1 and O2, each kind
   of the product's notice and "never told"; the
   incident's case (`AnswerInTheAppWhileThePushsSystemCallEnds`), G16's and G17's cases and G18's slow close, recorded

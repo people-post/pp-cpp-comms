@@ -13,7 +13,7 @@ phones and the fault backend, each green or a recorded red (below); 77 of them r
 (`ctest -L matrix-full`); three new findings (G8–G10). **ar3 done** (v0.24.0, reconciliation and the fixes): G1–G10
 fixed, the engine's honest state (I2) in its health, the route read back on Android, the smaller findings fixed, the
 product-side list handed over. **ao0 done** (AR015 accepted, Hongwei, 2026-12-18): one audio owner, from an iPhone's
-second call (G15–G18); its build (ao1–ao5) is next, before ar4 (the lab's OS events and random sequences). No device baseline is
+second call (G15–G18); its build (ao1–ao5) is under way, before ar4; **ao1 done** (the owner's pure decisions, nothing calls them yet) (the lab's OS events and random sequences). No device baseline is
 run (Hongwei, 2026-12-12): the rules keep their evidence levels, and their variants are what the code is tested against.
 
 ## Landed
@@ -42,6 +42,7 @@ run (Hongwei, 2026-12-12): the rules keep their evidence levels, and their varia
 | ar3 iOS session rewrite (G3) | The port reads the session's settings back (`IosAudioSessionPort::ReadSettings`); a rewrite by someone else in the process is undone at its notice or the reconcile tick; `ios_phone_test` has no skip left |
 | ar3 CallKit not relied on (G2) | An interruption ends CallKit's activation; the retry chain takes the session back itself once the take is over (the app in front, no other audio); reopens later in the call do not wait for CallKit |
 | ar1 audio I/O (AR011) | `media/AudioIo` owns the devices, `MediaEngine` the data flow; behaviour-neutral move; `audio_io_test` (16 cases: devices, voice pair and its fallback, no mic, starvation, reopen, route change, an iPhone call's take) |
+| ao1 the owner's decisions (AR015) | `media/AudioOwnerTarget`, pure: `DecideAudioTarget` (claims × facts → the session's settings, the devices, the output, the claim that plays, or a wait with its reason; DESIGN's table), `NextStep` (close dropped streams → category → activate → devices → output; deactivate last) and `JudgeMicHealth` (silent reported always, repaired only when attributable; R17); `audio_owner_target_test` (18 cases); nothing calls them yet |
 | After ar3: iPhone calls (2026-12-16) | Found on a device, reproduced on the emulated phone: voice processing's exact zeros reopened a working mic every 2 s, chopping the call (AR012, v0.34.2); the live session was one flag every user cleared, so a late release silenced a redial's ringback or left a call on the earpiece whatever Speaker said (G11; AR013, v0.35.0: holds). The ringback plays at -6 dBFS; `AudioSession::CurrentOutput` says where the call is heard, for the screen to show beside the choice. A glitch every 30 s (G12): the session step checks only what the call needs and leaves what three repairs did not change (AR014, v0.35.1); the phone's log is still to confirm the cause. A call under CallKit whose session another app took before its audio started had a dead mic (G13, v0.35.2). A Speaker tap that did not take (G14, v0.37.1): with Speaker chosen and the call on the earpiece the override is cleared before it is set again, in case iOS still counts it as set after CallKit's late activation (R13, assumed) |
 
 ## Related work
