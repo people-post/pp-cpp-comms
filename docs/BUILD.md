@@ -111,17 +111,20 @@ before adding it leaves media without that device.
 
 ## CI
 
-`.github/workflows/build.yml`'s `changes` job decides what a change needs built, as pp-cpp-core's does:
+`.github/workflows/build.yml`'s `changes` job plans the run:
 
-| Change | Builds |
-|--------|--------|
-| Docs only (`*.md`, `docs/`, `projects/`, `LICENSE`) | nothing (lint runs) |
-| A draft PR, or a PR that touches nothing a platform builds differently (outside `modules/`, `cmake/`, `CMakeLists.txt`, `third_party/`, `.gitattributes`, the workflow) | Linux and Linux headless |
-| Any other PR, a push to main, a tag, a manual run | every platform: Linux (and headless), macOS, Windows, iOS, Android |
+| Change | Plan | Builds | Last check |
+|--------|------|--------|------------|
+| Docs only (`*.md`, `docs/`, `projects/`, `LICENSE`) | none | nothing (lint runs) | `draft` on a draft PR, else `required` |
+| A draft PR | draft | Linux (Release, with the lab's node), the full run's Linux job unchanged | `draft` |
+| A PR marked ready, a draft labelled `ci-full`, a push to main, a tag, a manual run | full | Linux (and headless), macOS, Windows, iOS, Android, the sanitizers, the consumer | `required` |
 
-Wherever a desktop build is planned, the `sanitizers` job runs the same ctest on Linux under ASan, UBSan and LSan
-([Sanitizer builds](#sanitizer-builds)). `required` passes when every job passed or was skipped as planned, and fails
-when a planned build was skipped. Pushes to main save the compiler caches every later run restores.
+A draft's run is the quick check while the work goes on; marking it ready runs again, and that full run is the one
+branch protection reads (`required`, which a draft plan never reports). `ci-full` takes effect from the draft's next
+push (a manual run, `gh workflow run build.yml --ref <branch>`, is the one-off form). The last job checks the run
+against its plan: each planned job passed, each unplanned one was skipped; a planned job skipped fails it. The
+`sanitizers` job runs the same ctest on Linux under ASan, UBSan and LSan ([Sanitizer builds](#sanitizer-builds)).
+Pushes to main save the compiler caches every later run restores.
 
 ## Sanitizer builds
 

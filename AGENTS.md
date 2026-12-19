@@ -52,9 +52,9 @@ python3 scripts/check/check_module_edges.py && python3 scripts/check/check_text_
 python3 scripts/check/check_third_party_notices.py # pp-cpp-common's copy, unchanged
 ```
 
-These checks are CI's lint job. A draft pull request, or one that touches nothing a platform builds differently, builds
-Linux only; any other, a manual run (`build.yml`) and a push to `main` build every platform and the sanitizer job
-([docs/BUILD.md](docs/BUILD.md#ci)). `ctest -L matrix-full` (the audio
+These checks are CI's lint job. A draft pull request builds the Linux job alone and reports `draft`; a PR marked ready
+(or a draft labelled `ci-full`), a manual run (`build.yml`) and a push to `main` build every platform, the phones and
+the sanitizer job, and report `required` ([docs/BUILD.md](docs/BUILD.md#ci)). `ctest -L matrix-full` (the audio
 matrix) and `ctest -L membership-full` (the membership bed) are the larger seeded sets CI leaves out: run them when you
 change media's device handling or group-call membership.
 
