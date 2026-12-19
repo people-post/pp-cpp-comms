@@ -189,7 +189,7 @@ calls the OS's session and opens or closes the session's devices ([DESIGN § The
    reaches; open-but-silent is always reported (I2) and counted in the call's summary. It is repaired only when the
    silence is attributable: the device's own mic, and either no signal since it opened or silence that began just
    after a disturbance the owner knows of; a repair that changes nothing is not repeated at speed (AR014). A headset's
-   own gate and a voice-processing unit's (AR012) are never reopened.
+   own gate, and a voice-processing unit's gating after it gave signal (AR012), are never reopened.
 8. **Closing is the owner's.** A stop cuts the call's flow at once and returns; the devices close on the owner's device worker;
    the next user (the end tone, the next call) queues behind the close instead of finding the devices busy. No thread
    but the owner's calls the OS session: a screen reads the owner's published state.
