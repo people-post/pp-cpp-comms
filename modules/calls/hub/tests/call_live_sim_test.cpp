@@ -184,6 +184,61 @@ TEST_F(PairOnTheSimulatorTest, AQuietRebindOntoARelayedLinkTriesForDirectAgainAn
   EXPECT_EQ(sim_.Trace().Count("A", "report progress Recovering/LinkLost"), 0u);
 }
 
+// K014 on a relayed path: the person hangs up as the app does it — the call's media stops first, then the leave closes
+// the call. The call is being left from the first step, so the stop says bye: the peer hears the call's end, not a lost
+// path, and the leaver never shows Reconnecting (2026-12-18: both ends did, for ~200 ms, over a circuit).
+TEST_F(PairOnTheSimulatorTest, HangingUpOverARelayedPathSaysByeAndNeitherEndShowsReconnecting) {
+  b_.SetInboundHandler(AnswerInline([this](LivePairConnectParams& params, LivePairCallbacks& cbs) {
+    params.media_key = live_sim::CallKey();
+    cbs.on_connected = [this] { sim_.Note("B", "connected"); };
+    cbs.on_path_lost = [this] { sim_.Note("B", "path lost"); };
+    cbs.on_remote_ended = [this] { sim_.Note("B", "remote ended"); };
+  }));
+  net_.Connect("A", "B", SimLinkSpec{30, 0, 0}, SimPathKind::Relayed);
+  PlaceAndStart();
+  ASSERT_TRUE(sim_.AdvanceUntil([&] { return DirectLive(); }, 5'000)) << sim_.Trace().Text();
+  net_.SetAssociated("A", "B", SimPathKind::Relayed, true); // the call moves onto the relayed link and stays there
+  net_.SetLinkUp("A", "B", false);
+  ASSERT_TRUE(sim_.AdvanceUntil([&] { return a_.ActiveLinkKind() == LiveLinkKind::Relayed; }, 1'000));
+  ASSERT_EQ(a_.ActiveLinkKind(), LiveLinkKind::Relayed);
+  ASSERT_TRUE(DirectLive());
+  sim_.Advance(1'000); // hung up before the upgrade punch (3 s)
+
+  OnCallsOwner([&] {
+    host_.live.MarkLeaving(kCall); // CallSessionManager::StopCallMedia
+    bridge_->StopMeshMedia(kCall);
+  });
+  NoteStatus();
+  sim_.Advance(500); // the leave runs after the stop (the app posts both to the owner, in that order)
+  OnCallsOwner([&] { host_.live.Close(kCall, LiveCallEndReason::LocalLeave); });
+  sim_.Advance(2'000);
+
+  const std::string trace = sim_.Trace().TextWithout({"frame-in", "got"});
+  EXPECT_EQ(sim_.Trace().Count("A", std::string("bye ") + kCall), 1u) << trace;
+  EXPECT_EQ(sim_.Trace().Count("B", "remote ended"), 1u) << "the peer heard the call's end\n" << trace;
+  EXPECT_EQ(sim_.Trace().Count("B", "path lost"), 0u) << "never a lost path\n" << trace;
+  EXPECT_EQ(sim_.Trace().Count("A", "status Reconnecting"), 0u) << trace;
+  EXPECT_EQ(sim_.Trace().Count("A", "report media-failed"), 0u) << trace;
+  const LiveCall* call = host_.live.Find(kCall);
+  ASSERT_NE(call, nullptr);
+  EXPECT_EQ(call->EndReason(), LiveCallEndReason::LocalLeave);
+}
+
+// The other stop: a call still open whose media stops (a restart, a failed connect) is a lost path to the peer, no bye.
+TEST_F(PairOnTheSimulatorTest, AStopUnderACallNotBeingLeftIsALostPathToThePeer) {
+  b_.SetInboundHandler(AnswerInline([this](LivePairConnectParams& params, LivePairCallbacks& cbs) {
+    params.media_key = live_sim::CallKey();
+    cbs.on_path_lost = [this] { sim_.Note("B", "path lost"); };
+    cbs.on_remote_ended = [this] { sim_.Note("B", "remote ended"); };
+  }));
+  PlaceAndStart();
+  ASSERT_TRUE(sim_.AdvanceUntil([&] { return DirectLive(); }, 5'000)) << sim_.Trace().Text();
+  OnCallsOwner([&] { bridge_->StopMeshMedia(kCall); });
+  sim_.Advance(1'000);
+  EXPECT_EQ(sim_.Trace().Count("A", std::string("bye ") + kCall), 0u);
+  EXPECT_EQ(sim_.Trace().Count("B", "remote ended"), 0u);
+}
+
 // --- The group path ------------------------------------------------------------------------------------------------
 
 TEST_F(HopOnTheSimulatorTest, AGuestAttachesThroughTheRelayAndEveryoneGetsEveryonesFrames) {

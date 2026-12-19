@@ -1593,7 +1593,7 @@ CallMedia* CallDirectPath::CallMediaFor(const std::string& call_id) {
 
 bool CallDirectPath::CallOverHere() const {
   const LiveCall* call = host_.LiveCallOf(call_id_);
-  return !call || !call->IsOpen();
+  return !call || !call->IsOpen() || call->IsLeaving(); // being left: its stop is the call's end
 }
 
 bool CallDirectPath::MediaConnected(const std::string& call_id) {

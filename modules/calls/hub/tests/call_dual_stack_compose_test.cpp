@@ -775,6 +775,33 @@ TEST_F(CallDualStackComposeTest, HangingUpSaysByeOnTheCallsStream) {
   ExpectLive(answer_, call_id, LiveCallState::Ended, LiveCallEndReason::RemoteEnded, "answer");
 }
 
+// K014 as the app hangs up: it stops the call's media first, then sends the leave. The call is being left from the
+// stop, so the stop says bye, and the leaver's call never reads Reconnecting before its leave closes it.
+TEST_F(CallDualStackComposeTest, StoppingTheMediaBeforeTheLeaveStillSaysByeAndNeverShowsReconnecting) {
+  Thread thread;
+  thread.id = "thread-dual-stop-then-leave";
+  thread.kind = ThreadKind::Direct;
+  thread.title = "Answer";
+  thread.updated_at = util::NowUnixMs();
+  ASSERT_TRUE(offer_.store->UpsertThread(thread));
+  const std::string call_id = RunOfferAnswerToInCall(thread.id);
+  ASSERT_FALSE(call_id.empty());
+  EXPECT_EQ(offer_.transport->hangup_calls, 0);
+
+  offer_.ui->StopCallMedia(call_id);
+  AppRuntime::RunUIAndOwnerTasks();
+  EXPECT_GE(offer_.transport->hangup_calls, 1) << "the stop of a call being left says bye";
+  const LiveCall* leaving = Live(offer_, call_id);
+  ASSERT_NE(leaving, nullptr);
+  EXPECT_TRUE(leaving->IsLeaving());
+  EXPECT_NE(leaving->MediaStatus(), CallMediaStatus::Reconnecting) << CallMediaStatusName(leaving->MediaStatus());
+
+  FinishOfferLeaveExpectBothIdle(call_id);
+  ExpectLive(offer_, call_id, LiveCallState::Ended, LiveCallEndReason::LocalLeave, "offer");
+  ExpectLive(answer_, call_id, LiveCallState::Ended, LiveCallEndReason::RemoteEnded, "answer");
+  EXPECT_FALSE(offer_.ui->TakeRemoteEnd().has_value()) << "the leaver ended it itself";
+}
+
 // K014: the peer's bye with no call_leave behind it (lost on its way) still ends the call as the
 // peer's end after a short grace — never as a failed connection, never Reconnecting.
 TEST_F(CallDualStackComposeTest, APeersByeWithoutItsLeaveEndsTheCallAsTheirs) {
