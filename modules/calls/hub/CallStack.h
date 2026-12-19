@@ -349,6 +349,12 @@ private:
   pp::Lifetime chrome_self_;
   /** BindTestMediaPath's stand-in for the mesh's io lane (fake dial registries); one per stack. */
   std::shared_ptr<pp::SerialExecutor> test_lane_;
+  /** Logs what PathPolicyFor judged the call's disclosure on, when it changes for the call. */
+  void NoteDisclosureAnswer(const std::string& call_id, const LiveCall* call, const std::optional<std::string>& peer,
+                            const mesh::AddressDisclosurePolicy& disclosure, bool allows) const;
+  /** PathPolicyFor's last disclosure answer per call, logged only when it changes (any thread). */
+  mutable std::mutex disclosure_log_mu_;
+  mutable std::unordered_map<std::string, std::string> disclosure_logged_;
 };
 
 } // namespace pp::calls
