@@ -184,6 +184,8 @@ public:
     AppState app = AppState::Active;
     int set_active_calls = 0;
     int set_category_calls = 0;
+    /** R15: how many times a route change silenced a separate mic (its variant applied). */
+    int route_mic_silenced = 0;
   };
 
   /** A phone whose devices are `script`'s (FaultDeviceBackend); its session is AudioSession's until destroyed. */

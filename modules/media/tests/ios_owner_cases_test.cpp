@@ -201,40 +201,72 @@ const char* RouteMicName(const IosRouteMic mic) {
 
 class IosSpeakerTapSeparateTest : public ::testing::TestWithParam<IosRouteMic> {};
 
-/** What a mic did after a route change: silent (the far end stopped hearing the phone), whether the engine's health
- *  said so meanwhile, and when the far end heard the phone again (-1: not within the budget). */
+/** What a mic did after a route change, by state: whether the route change silenced it (R15's variant applied), how
+ *  long until it was opened again, whether the engine's health said so meanwhile, and whether the far end heard the
+ *  phone again after the reopen. */
 struct MicAfterRoute {
-  bool silent = false;
+  bool silenced = false;
+  /** From the silencing to the mic's reopen (-1: not within the budget). */
+  int64_t reopened_ms = -1;
   bool reported = false;
-  int64_t heard_again_ms = -1;
+  bool heard_after_reopen = false;
 };
 
-/** Watches the far end's hearing of the phone for the silence window (2 s) and a reopen after `from`. */
-MicAfterRoute WatchMic(PhoneCallRig& rig, const Clock::time_point from) {
+/** Watches the mic after a route change made at `from`: the silencing (a state of the emulated phone, not the far
+ *  end's hearing, whose hold can bridge a short gap on one runner and not on a slower one), then its reopen and the far
+ *  end's hearing after it, within the silence window (2 s) and a reopen. */
+struct BeforeRoute {
+  int silenced = 0;
+  uint64_t mic_opens = 0;
+};
+
+BeforeRoute ReadBeforeRoute(const EmulatedIosPhone& phone, const FaultScript& script) {
+  return BeforeRoute{phone.Read().route_mic_silenced, script.Calls(FaultDevice::Mic, FaultOp::Open)};
+}
+
+MicAfterRoute WatchMic(PhoneCallRig& rig, const EmulatedIosPhone& phone, const FaultScript& script,
+                       const BeforeRoute& before) {
   MicAfterRoute out;
+  if (TimeUntil([&] { return phone.Read().route_mic_silenced > before.silenced; }, 1000ms) < 0) {
+    return out; // the route change found no separate mic open (the engine closed it first), or the variant works
+  }
+  out.silenced = true;
+  const auto silenced = Clock::now();
   const auto budget = std::chrono::milliseconds(audio_owner::MicLevel::kSilentAfterMs) + kRecover;
-  while (Clock::now() - from < budget) {
-    if (!rig.FarHearsPhone()) {
-      out.silent = true;
-      const MediaEngineHealth health = rig.Phone().HealthSnapshot();
-      out.reported = out.reported || health.capture_lost || !health.capture_available || health.mic_missing_ms > 0;
-    } else if (out.silent && out.heard_again_ms < 0) {
-      out.heard_again_ms = MsSince(from);
+  while (Clock::now() - silenced < budget) {
+    const MediaEngineHealth health = rig.Phone().HealthSnapshot();
+    out.reported = out.reported || health.capture_lost || !health.capture_available || health.mic_missing_ms > 0;
+    // The engine's own route change reopens the mic right after applying it (the tap), maybe before this saw it.
+    if (script.Calls(FaultDevice::Mic, FaultOp::Open) > before.mic_opens) {
+      out.reopened_ms = MsSince(silenced);
       break;
     }
-    std::this_thread::sleep_for(50ms);
+    std::this_thread::sleep_for(20ms);
+  }
+  if (out.reopened_ms >= 0) {
+    // Past the hearing check's hold, so what the far end hears is the reopened mic's.
+    std::this_thread::sleep_for(std::chrono::milliseconds(HearingMeter::kHoldMs + 100));
+    out.heard_after_reopen = rig.WaitFarHearsPhone(kRecover);
   }
   return out;
 }
 
 void CheckMic(const char* where, const MicAfterRoute& mic) {
-  if (!mic.silent) {
-    std::printf("OWNER CASE %s %s: the mic was never silent\n", CurrentTest().c_str(), where);
+  if (!mic.silenced) {
+    std::printf("OWNER CASE %s %s: the mic was never silenced\n", CurrentTest().c_str(), where);
     return;
   }
-  Check((std::string(where) + "_silence_reported").c_str(), mic.reported);
-  Check((std::string(where) + "_repaired").c_str(), mic.heard_again_ms >= 0,
-        "heard again " + std::to_string(mic.heard_again_ms) + " ms after it");
+  // Silence is reported once it lasts the silence window (DESIGN § Mic health is a level); a mic reopened sooner has
+  // nothing to report.
+  if (mic.reopened_ms < 0 || mic.reopened_ms >= audio_owner::MicLevel::kSilentAfterMs) {
+    Check((std::string(where) + "_silence_reported").c_str(), mic.reported);
+  } else {
+    std::printf("OWNER CASE %s %s: reopened %lld ms after the silencing, within the silence window\n",
+                CurrentTest().c_str(), where, static_cast<long long>(mic.reopened_ms));
+  }
+  Check((std::string(where) + "_repaired").c_str(), mic.reopened_ms >= 0 && mic.heard_after_reopen,
+        "reopened " + std::to_string(mic.reopened_ms) + " ms after the silencing, heard after it " +
+            (mic.heard_after_reopen ? "yes" : "no"));
 }
 
 // G17 under R15's variants, on separate devices (no voice-processing unit). The Speaker tap: the engine closes and
@@ -251,15 +283,15 @@ TEST_P(IosSpeakerTapSeparateTest, AMicSilencedByARouteChangeIsReportedAndRepaire
   PhoneCallRig rig(script);
   ASSERT_EQ(rig.Start(), "");
   ASSERT_TRUE(rig.WaitBothHear(kStart));
-  const auto tapped = Clock::now();
+  const BeforeRoute before_tap = ReadBeforeRoute(phone, script);
   TapSpeaker(rig.Phone(), true);
-  CheckMic("tap", WatchMic(rig, tapped));
+  CheckMic("tap", WatchMic(rig, phone, script, before_tap));
   ASSERT_TRUE(rig.WaitBothHear(kRecover));
   EXPECT_EQ(phone.Read().output, IosPortType::Speaker);
 
-  const auto moved = Clock::now();
+  const BeforeRoute before_move = ReadBeforeRoute(phone, script);
   phone.RewriteSession(media_testing::IosRewrite::ToEarpiece);
-  CheckMic("reconciled", WatchMic(rig, moved));
+  CheckMic("reconciled", WatchMic(rig, phone, script, before_move));
   EXPECT_EQ(phone.Read().output, IosPortType::Speaker) << "the reconciliation took the call back to the speaker";
   ASSERT_TRUE(rig.Stop());
 }

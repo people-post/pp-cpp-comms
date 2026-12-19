@@ -181,6 +181,7 @@ void EmulatedIosPhone::RouteChangedLocked(const IosRouteChangeReason reason) {
   const bool separate_mic = script_.Open(FaultDevice::Mic) > 0 && script_.Open(FaultDevice::VoicePair) == 0;
   if (separate_mic && rules_.route_mic != IosRouteMic::Works &&
       (reason == IosRouteChangeReason::Override || reason == IosRouteChangeReason::CategoryChange)) {
+    ++model_->s.route_mic_silenced;
     switch (rules_.route_mic) {
       case IosRouteMic::Zeros:
         script_.KillOpen(UnitDirection::Capture, StreamDeath::Zeros);
