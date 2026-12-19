@@ -349,8 +349,10 @@ the same whatever the other end runs; no version is detected. One branch, a comm
   as a `note` on the control channel, sealed under the call's key (frame context + `|note`; additive, a released end
   reads it as Unknown); the caller applies it as the message while the answer is still on the way. Safe values:
   `VideoAllowedForCall` reads false until the answer's body has come by either way
-- [ ] va4 — The pair policy from the setting and the accounts' relation known at the invite: a placed 1:1 call is
-  judged on whom it called before any answer
+- [x] va4 — The pair policy from the setting and the accounts' relation known at the invite: a placed 1:1 call is
+  judged on whom it called before any answer (`SolePeer`, the account, as the callee judges who called it; the
+  disclosure log line reads the key, the audience and the answer). Already so in the code; a test pins it. The
+  mobility half of the pair policy still learns the callee's class from its accept (V070 5 is about the setting)
 - [ ] va5 — The released-app lab: mixed-version calls (a released caller with this callee, this caller with a
   released callee) in the two-stack rig, and the wire fixtures of the released encoders; no warm-up dial
 
