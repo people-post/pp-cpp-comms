@@ -106,12 +106,15 @@ counters and fails on hearing is a finding.
 | C15 | Three live-mode devices on one LAN, no serving node; a's mesh serves (`--live --serve`) and the link names a's own relay | a seats on its own relay; b and c, whom the link does not name, seat on it through a and ask; a hears both ask and they each other; all admitted, a's and b's data reach the two others |
 | C16 | Four devices on one LAN; a serving node outside; d was added to the group and c missed the add (c's list, at an older epoch, lacks d); a calls the group | Each in the call on the relay, hearing the three others: nobody dropped on membership (membership-convergence MC002 5); c's row for d Joined, labelled `unverified` (MC002 7) |
 | C17 | C16's; d, whom c's list lacks, calls the group | c rings anyway, since the invite's copy of the list is newer than its own (MC002 3); then as C16 |
+| C18 | C1's, the devices emulated iPhones under 2026-11-19's rules (no "ended", nothing on the return, the mic works in the background) | In a call, a goes to the background and another app's video takes its audio: a's engine says so within 2 s (I2); the video stops with no "ended" and a comes back: both hear each other within I1's budget; the redial is heard both ways and both ledgers are fresh after each hang-up (I3) |
+| C19 | C1's, emulated iPhones | D8 × M3: a's live session rewritten to playback, to the speaker, deactivated: each time both hear each other again, and a redial after it is heard with clean slates |
+| C20 | C1's, emulated iPhones | In one call: a headset and Bluetooth come and go, the speaker and back, media services reset, inactive and back, the assistant, a phone call over ours, then a's process suspended 3 s (SIGSTOP / SIGCONT): after each both hear each other within I1's budget; the hang-up leaves clean slates |
 
 Versions (`VERSIONS` in `lab.py`): C1 with either device older, C7 with the joiner older or the two others older, C9
 with the rejoiner or the one who stayed older, C10 with an answerer or the owner older, C16 with the device that missed
 the add or the one it missed older. C11–C15 have no older runs: no released build has the live mode, and calls do not
 use the signal channel. C17 has none either: an older lab node holds no copy of a group's list (`epoch`), so its invites
-carry none and the device behind would not ring.
+carry none and the device behind would not ring. C18–C20 have none: an older node has no devices and no emulated phone.
 
 ## What it found (2026-12-10, its first runs)
 

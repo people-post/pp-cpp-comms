@@ -16,7 +16,7 @@ namespace {
 // audio-resilience ar4 (B6): seeded random sequences on an emulated iPhone, I1–I5 after every step (AudioSequence.h).
 // CI runs the named cases and a fixed few seeds; the ctest label ar4-random runs many more (`ctest -L ar4-random`; its
 // count, first seed and length from PP_AR4_SEQUENCES, PP_AR4_SEED and PP_AR4_STEPS). A failing seed prints its
-// sequence and its minimised form: the minimised line becomes a named case, recorded red (kKnownReds) until its
+// sequence and its minimised form: the minimised line becomes a named case below, recorded red (kKnownReds) until its
 // finding is fixed.
 
 using media_testing::DrawSequence;
@@ -28,6 +28,15 @@ using media_testing::Sequence;
 using media_testing::SequenceOutcome;
 using media_testing::SequenceShape;
 
+struct NamedSequence {
+  std::string name;
+  std::string text;
+};
+
+void PrintTo(const NamedSequence& c, std::ostream* os) {
+  *os << c.name;
+}
+
 /** A named case whose invariant is a known red: it runs and is logged, not asserted, until its finding is fixed. */
 struct KnownRed {
   std::string name;
@@ -35,7 +44,9 @@ struct KnownRed {
   std::string finding;
 };
 
-const std::vector<KnownRed> kKnownReds = {};
+const std::vector<KnownRed> kKnownReds = {
+    {"Seed7033DeactivatedInTheWarmUp", "I2", "G19"},
+};
 
 std::optional<std::string> KnownFinding(const std::string& name, const std::string& invariant) {
   for (const KnownRed& red : kKnownReds) {
@@ -128,6 +139,58 @@ TEST(AudioSequenceRunner, ARedIsMinimisedToTheStepThatBreaksIt) {
   const Sequence minimised = MinimiseSequence(*sequence, "I5", 10, impossible);
   EXPECT_LE(minimised.steps.size(), 1u) << FormatSequence(minimised);
 }
+
+// --- Named cases (DESIGN § B6: a failing seed, minimised, becomes one) ----------------------------------------------
+
+const std::vector<NamedSequence> kNamed = {
+    // 2026-11-19 (README § Why): in a call (M3) the app goes to the background, another app's video takes the audio,
+    // it ends with no "ended" ever, the app comes back; the call must come back, and so must the redial (M7) — under
+    // each R4 variant for the mic in the background.
+    {"Nov19MicFails",
+     "seed=0 rules=end:never,return:nothing "
+     "steps=call;app:background;take:other_app;wait;wait;wait;take_ends;app:active;hangup;call;"
+     "hangup"},
+    {"Nov19MicSilent",
+     "seed=0 rules=end:never,return:nothing,mic:silent "
+     "steps=call;app:background;take:other_app;wait;wait;wait;take_ends;app:active;"
+     "hangup;call;hangup"},
+    {"Nov19MicWorks",
+     "seed=0 rules=end:never,return:nothing,mic:works "
+     "steps=call;app:background;take:other_app;wait;wait;wait;take_ends;app:active;"
+     "hangup;call;hangup"},
+    // The same, the app back while the video still plays: its activation takes the audio back (R1), and the video's
+    // end sends nothing.
+    {"Nov19BackFirst",
+     "seed=0 rules=end:never,return:nothing,mic:works steps=call;app:background;take:other_app;wait;wait;"
+     "app:active;wait;take_ends:no_ended;hangup;call;hangup"},
+    // D8 × M3: someone else in the process rewrites the live call's session; the call comes back, and the redial.
+    {"RewriteToPlaybackInCall", "seed=0 rules= steps=call;rewrite:playback;hangup;call;hangup"},
+    {"RewriteToSpeakerInCall", "seed=0 rules= steps=call;rewrite:speaker;hangup;call;hangup"},
+    {"RewriteDeactivatedInCall", "seed=0 rules= steps=call;rewrite:deactivated;hangup;call;hangup"},
+    {"RewriteToEarpieceInCall", "seed=0 rules= steps=call;rewrite:earpiece;hangup;call;hangup"},
+    // Seed 5020, minimised: the session deactivated while the app is inactive, on the speaker with a headset
+    // connected; at the return nothing repairs it until the starvation reopen (about 1 s), inside I1's budget. Its
+    // red was the runner's (a reading held from before), fixed; kept for the slow path it takes.
+    {"Seed5020DeactivatedWhileInactive",
+     "seed=5020 rules= steps=call;speaker:on;bt:on;app:inactive;rewrite:deactivated;app:active;hangup;call;hangup"},
+    // Seed 7033, minimised (G19): with the app inactive, the route's resume reopens the voice unit; a deactivation by
+    // someone else in the process inside the unit's warm-up leaves the call dead, and nothing says so (I2).
+    {"Seed7033DeactivatedInTheWarmUp",
+     "seed=7033 rules= steps=call;app:inactive;take:route_disconnected;wait;rewrite:deactivated;app:active;hangup;call;"
+     "hangup"},
+};
+
+class AudioSequenceNamed : public ::testing::TestWithParam<NamedSequence> {};
+
+TEST_P(AudioSequenceNamed, Holds) {
+  std::string error;
+  const std::optional<Sequence> sequence = ParseSequence(GetParam().text, &error);
+  ASSERT_TRUE(sequence) << error;
+  Check(GetParam().name, *sequence, /*minimise=*/false);
+}
+
+INSTANTIATE_TEST_SUITE_P(Ar4, AudioSequenceNamed, ::testing::ValuesIn(kNamed),
+                         [](const ::testing::TestParamInfo<NamedSequence>& info) { return info.param.name; });
 
 // --- Drawn ------------------------------------------------------------------------------------------------------------
 

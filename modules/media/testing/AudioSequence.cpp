@@ -566,8 +566,9 @@ private:
         break;
     }
     std::string checked;
-    if (!out_.failure && applied && in_call_ && heard_before && TakesAudio(step) &&
-        phone_.Read().app == AppState::Active) {
+    // I2 wherever the app is: in the background too the engine must say its audio is gone (2026-11-19's take came
+    // while the app was there).
+    if (!out_.failure && applied && in_call_ && heard_before && TakesAudio(step)) {
       checked += CheckHonest(from) ? " I2" : "";
     }
     if (!out_.failure && step.kind != K::HangUp) {

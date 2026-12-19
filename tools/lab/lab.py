@@ -879,6 +879,77 @@ def redial(s, caller, callee, call_id):
         expect_fresh(s, node)
 
 
+def taken_without_ended(s):
+    """C18 — 2026-11-19 (audio-resilience README § Why) on the lab's network: two devices on a LAN, emulated iPhones
+    under that day's rules (a take's "ended" never comes, nothing on the return; the mic works in the background). In a
+    call both hear each other; a goes to the background and another app's video takes its audio (a's engine says so:
+    I2), the video stops with no "ended", a comes back: both hear each other again within I1's budget; then the redial
+    (M7) is heard both ways and leaves a clean slate (I3)."""
+    seeds, ips = lan(s, ["a", "b"])
+    a, b = devices(s, ["a", "b"], seeds, phone="ios", rules="end:never,return:nothing,mic:works")
+    introduce([(a, ips["a"]), (b, ips["b"])])
+    call_id, _ = place_and_answer(s, a, b)
+    steady(s, [a, b], seconds=3)
+    a.os_event("background")
+    taken = a.os_event("other_app_audio", "start")
+    s.expect("a: the other app takes the audio", taken.get("taken"), taken)
+    expect_honest(s, a)
+    time.sleep(2)
+    a.os_event("other_app_audio", "stop", "no_end")
+    a.os_event("foreground")
+    expect_heard(s, [a, b], within=RECOVER_S + 1)  # the hearing check's hold (0.6 s) on top
+    s.results["ledger_in_call"] = a.audio_state()
+    redial(s, a, b, call_id)
+
+
+def session_rewritten(s):
+    """C19 — D8 × M3: someone else in a's process rewrites its live call's session (to playback, to the speaker,
+    deactivated; R10). Each time both hear each other again within I1's budget, and a redial after it is heard both ways
+    with a clean slate."""
+    seeds, ips = lan(s, ["a", "b"])
+    a, b = devices(s, ["a", "b"], seeds, phone="ios")
+    introduce([(a, ips["a"]), (b, ips["b"])])
+    for kind in ("playback", "speaker", "deactivated"):
+        call_id, _ = place_and_answer(s, a, b)
+        steady(s, [a, b], seconds=2)
+        a.os_event("rewrite_session", kind)
+        time.sleep(1)
+        expect_heard(s, [a, b], within=RECOVER_S + 1)
+        redial(s, a, b, call_id)
+
+
+def os_events_in_a_call(s):
+    """C20 — the OS's other events during a live call on an emulated iPhone (B5): a headset and Bluetooth come and go,
+    the speaker, media services reset, inactive and back, the assistant, a phone call over ours, and a suspend of the
+    whole process (SIGSTOP 3 s, SIGCONT). After each, both hear each other within I1's budget; the hang-up leaves a
+    clean slate."""
+    seeds, ips = lan(s, ["a", "b"])
+    a, b = devices(s, ["a", "b"], seeds, phone="ios")
+    introduce([(a, ips["a"]), (b, ips["b"])])
+    call_id, _ = place_and_answer(s, a, b)
+    steady(s, [a, b], seconds=2)
+    events = [
+        [("route", "wired_on")], [("route", "wired_off")], [("route", "bt_on")], [("route", "bt_off")],
+        [("route", "speaker")], [("route", "earpiece")], [("media_reset",)], [("inactive",), ("foreground",)],
+        [("assistant", "start"), ("assistant", "end")], [("os_call", "start"), ("os_call", "end")],
+    ]
+    for steps in events:
+        for step in steps:
+            answer = a.os_event(*step)
+            s.expect(f"a: {' '.join(step)}", answer.get("ok"), answer)
+            time.sleep(1)
+        expect_heard(s, [a, b], within=RECOVER_S + 1)
+    a.suspend()
+    time.sleep(3)
+    a.resume()
+    expect_heard(s, [a, b], within=RECOVER_S + 1)
+    states = {x.name: x.state() for x in (a, b)}
+    s.expect("a and b: still in the call after the suspend", all(in_call(x) for x in states.values()), states)
+    hang_up(s, a, b, call_id)
+    for node in (a, b):
+        expect_fresh(s, node)
+
+
 SCENARIOS = {
     "C1": lan_call,
     "C2": relayed_call,
@@ -897,6 +968,9 @@ SCENARIOS = {
     "C15": live_own_relay,
     "C16": missed_add_member_calls,
     "C17": missed_add_added_calls,
+    "C18": taken_without_ended,
+    "C19": session_rewritten,
+    "C20": os_events_in_a_call,
 }
 
 # Run again between versions (CL004): which devices take the older build, each way round.
