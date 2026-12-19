@@ -408,6 +408,27 @@ TEST(CallControlCodecTest, TheAcceptOnTheLegCarriesTheMessagesDetail) {
   EXPECT_FALSE(CallControlCodec::DecodeLegAccept({'{'}));
 }
 
+// V070 lab (wire): this version's invite is a released one plus `circuit_parked` — every field a released decoder
+// reads (the released app 1.1 and the 1.2 release candidate read by name, ignoring what they do not know) is unchanged.
+TEST(CallControlCodecTest, AParkedCallersInviteIsAReleasedInvitePlusOneField) {
+  CallInviteDetail detail;
+  detail.call_id = "call:wire";
+  detail.media_epoch = 1;
+  detail.media_key_id = "k1";
+  detail.media_key_b64 = "AAAA";
+  detail.libp2p_peer_id = "12D3KooWCaller";
+  detail.listen_multiaddrs = {"/ip4/203.0.113.1/udp/4001/p2p/12D3KooWCaller"};
+  auto released = CallControlCodec::EncodeInvite(detail);
+  ASSERT_TRUE(released);
+  EXPECT_EQ(released->find("circuit_parked"), std::string::npos) << "none parked: the released bytes";
+  detail.circuit_parked = {"12D3KooWRelayA"};
+  auto ours = CallControlCodec::EncodeInvite(detail);
+  ASSERT_TRUE(ours);
+  ASSERT_FALSE(released->empty());
+  const std::string expected = released->substr(0, released->size() - 1) + R"(,"circuit_parked":["12D3KooWRelayA"]})";
+  EXPECT_EQ(*ours, expected) << "only the one field is new, after every released one";
+}
+
 TEST(CallControlCodecTest, InviteCarriesTheCallersParkedRelays) {
   CallInviteDetail invite;
   invite.call_id = "call:parked-invite";

@@ -353,8 +353,12 @@ the same whatever the other end runs; no version is detected. One branch, a comm
   judged on whom it called before any answer (`SolePeer`, the account, as the callee judges who called it; the
   disclosure log line reads the key, the audience and the answer). Already so in the code; a test pins it. The
   mobility half of the pair policy still learns the callee's class from its accept (V070 5 is about the setting)
-- [ ] va5 — The released-app lab: mixed-version calls (a released caller with this callee, this caller with a
-  released callee) in the two-stack rig, and the wire fixtures of the released encoders; no warm-up dial
+- [x] va5 — The released-app lab: mixed roles replayed in the two-stack rig (a released caller with this callee: the
+  callee's leg and accept on the leg are no answer to it, the relay's CallAccept is, and its dial joins; a released
+  callee that does not dial, and one without notes whose first frame is its arrival, with this caller), an invite not
+  answered or declined opens no leg (no warm-up dial), and the wire fixtures: this invite is the released bytes plus
+  `circuit_parked`, a `note` round-trips and an end before it reads it as Unknown (the released app 1.1 and the 1.2
+  release candidate both drop an unknown control type and read the invite by name)
 
 ## Later horizons
 
