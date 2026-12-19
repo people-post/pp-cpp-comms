@@ -134,7 +134,7 @@ cmake -S . -B build-san -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COM
   -DCMAKE_CXX_COMPILER=clang++ -DPP_SANITIZE=address,undefined
 cmake --build build-san
 ASAN_OPTIONS=detect_leaks=1 LSAN_OPTIONS=suppressions=$PWD/cmake/lsan-suppressions.txt \
-  ctest --test-dir build-san -j --timeout 900 -LE "matrix-full|membership-full"
+  ctest --test-dir build-san -j --timeout 900 -LE "matrix-full|membership-full|ar4-random"
 ```
 
 `cmake/sanitizer-ignorelist.txt` (Clang) and `cmake/lsan-suppressions.txt` list code outside this repo whose reports

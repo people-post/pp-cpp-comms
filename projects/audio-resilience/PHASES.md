@@ -136,13 +136,16 @@ The build (ao1–ao5) is one branch and one draft PR, a commit per step.
 
 ## ar4 — Lab OS events and random sequences (B5, B6)
 
-- [ ] Lab node: the tone backend and the heard read-out; `audio_state`; the hearing check in the existing call cases
-  (a case that passed on counters and fails on hearing is a finding)
-- [ ] Lab commands: `other_app_audio`, `os_call`, `assistant`, `route`, `media_reset`, `suspend` / `resume` (SIGSTOP /
+- [x] Lab node: the tone backend and the heard read-out; `audio_state`; the hearing check in the existing call cases
+  (a case that passed on counters and fails on hearing is a finding: none did, C1–C17)
+- [x] Lab commands: `other_app_audio`, `os_call`, `assistant`, `route`, `media_reset`, `suspend` / `resume` (SIGSTOP /
   SIGCONT), `revoke_mic`, `rewrite_session`
-- [ ] Cases: the 2026-11-19 sequence (D1 + D5 × M3 → M7, no "ended"), D8 × M3, a redial after each
-- [ ] Generator over the axes and the variants; `--seed`; replay; minimiser; a failing seed becomes a named case
-- [ ] Bounded in gtest; nightly in the lab
+- [x] Cases: the 2026-11-19 sequence (D1 + D5 × M3 → M7, no "ended"), D8 × M3, a redial after each (gtest and the lab:
+  C18–C20)
+- [x] Generator over the axes and the variants; `--seed` (`PP_AR4_SEED`); replay; minimiser; a failing seed becomes a named case
+  (iOS; `media/testing/AudioSequence`)
+- [x] Bounded in gtest (4 seeds in CI; the label `ar4-random` for long runs)
+- [ ] Nightly in the lab: the lab machine's (CURRENT_STATE § The lab's nightly run)
 
 **Exit:** the 2026-11-19 sequence runs as a lab case with its invariants checked; a nightly run of N sequences.
 

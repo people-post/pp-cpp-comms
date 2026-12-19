@@ -210,8 +210,9 @@ public:
    *  the app in the foreground (R3 for that app), and a CallKit-owned session is not interrupted by another app's
    *  media (R6, unless the variant says it is). */
   bool TakeBegins(IosTaker taker);
-  /** D2: the take is over; the "ended" follows R2 (foreground) or R11 (background). No-op without a take. */
-  void TakeEnds();
+  /** D2: the take is over; the "ended" follows R2 (foreground) or R11 (background). No-op without a take. `ended`
+   *  false: this take sends no "ended" at all, whatever the rules say (the lab's `other_app_audio stop no_end`). */
+  void TakeEnds(bool ended = true);
   /** D5: the app's state; a return to Active may deliver what R11 says. Background opens of the mic follow R4. */
   void SetAppState(AppState state);
   /** D3: wired headphones or a Bluetooth headset come (true) or go. */

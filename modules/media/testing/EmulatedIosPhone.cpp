@@ -302,7 +302,7 @@ bool EmulatedIosPhone::TakeBegins(const IosTaker taker) {
   return true;
 }
 
-void EmulatedIosPhone::TakeEnds() {
+void EmulatedIosPhone::TakeEnds(const bool ended) {
   const bool managed = session_->StateForTest().system_managed;
   std::lock_guard lock(mu_);
   Snapshot& s = model_->s;
@@ -321,6 +321,9 @@ void EmulatedIosPhone::TakeEnds() {
       StartUnitsLocked();
       Notify(std::chrono::milliseconds(0), [](IosAudioSession& session) { session.NotifySystemActivation(true); });
     }
+  }
+  if (!ended) {
+    return;
   }
   if (s.app == AppState::Background && rules_.on_return != IosReturn::EndedInBackground) {
     model_->ended_while_background = true;

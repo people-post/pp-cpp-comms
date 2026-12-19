@@ -13,6 +13,13 @@ soft-required before a tag.
   output: a stand-in for a product's delivery); media and its control channel go over the mesh. With `--serve` it is a
   serving node instead (circuit and media relay): the devices' seed and their group calls' relay.
 
+  With `--tone N` a calling node has devices (`CommsLabAudio.cpp`; audio-resilience B1, B5): media's fault backend,
+  whose mic sends the hearing check's tone N (`kHearingToneHz`: 440, 560, … 1280 Hz) and whose speaker's tone is read
+  back, with the engine's hearing check on — so `state` says whose tone this device hears, and a call that passes on
+  counters but nobody hears shows. With `--phone ios|android` too, an emulated phone (media's `EmulatedIosPhone` /
+  `EmulatedAndroidPhone`: the emulator's rules R1–R18 and A1–A9) moves those devices, and the OS's events are commands;
+  `--rules` picks the iPhone's variants (`end:never,return:nothing,mic:works`: the words of `AudioSequence.h`).
+
   Commands on stdin, answers on stdout, one JSON object per line (the lab's contract: commands and fields are added,
   never renamed or removed, so an older tag's node answers a newer lab):
 
@@ -25,9 +32,28 @@ soft-required before a tag.
   | `{"cmd":"leave"}` | `{"event":"leave","ok":…,"call_id":…}` (the active call) |
   | `{"cmd":"watch"}` | `{"event":"watch","ok":true}` (count media afresh: frames in and out, the longest gap, per stream) |
   | `{"cmd":"network"}` | `{"event":"network","ok":true}` (the device's network moved: what a monitor tells the mesh and the calls) |
-  | `{"cmd":"state"}` | `{"event":"state",…}`: `phase`, `active_call_id`, `media_status`, `media_take`, `media_path`, `path_kind`, `recovery`, `ringing`, `participants` (`id`, `stream`, `quiet`, `hearing`: `heard`, `reconnecting` or `cant_hear`), `roster` (the active call's rows but this device's: `id`, `state`, `membership`: `member`, `guest` or `unverified` by this device's copy of the group's list), `calls` (each call seen: `state`, `end_reason`), `media` (`tx`, `rx`, `streams`, `watch`: `rx`, `tx`, `max_gap_ms`, `streams`) |
+  | `{"cmd":"state"}` | `{"event":"state",…}`: `phase`, `active_call_id`, `media_status`, `media_take`, `media_path`, `path_kind`, `recovery`, `ringing`, `participants` (`id`, `stream`, `quiet`, `hearing`: `heard`, `reconnecting` or `cant_hear`), `roster` (the active call's rows but this device's: `id`, `state`, `membership`: `member`, `guest` or `unverified` by this device's copy of the group's list), `calls` (each call seen: `state`, `end_reason`), `media` (`tx`, `rx`, `streams`, `watch`: `rx`, `tx`, `max_gap_ms`, `streams`). With `--tone`: each participant's and each stream's `heard` (`tone`: the tone in what this device plays of them, 0 for none; `level`, `since_ms`), and `media`'s `played` (the speaker: `tone`, `level`) and `says` (I2's read-out: `os_has_session`, `capture_available`, `capture_lost`, `mic_missing_ms`, `mic_silent_ms`, `reconcile_device`) |
   | `{"cmd":"snapshot"}` | `{"event":"snapshot",…}` (the mesh: `links`; a serving node: `relay_sessions`, `relay_participants`) |
   | `{"cmd":"quit"}` | exits 0 |
+
+  With `--phone` (B5's table), each answered `{"event":<cmd>,"ok":…}`; `args` is a list of words:
+
+  | In | Plays |
+  |---|---|
+  | `{"cmd":"other_app_audio","args":["start"\|"stop","mixable"?,"no_end"?]}` | another app's media in front (D1, D2). iOS takes it only with the app not in front (R3: the user switched to it; `taken`: false otherwise); `stop` with `no_end` sends no "ended" for this take. Android: `no_end` at `start` is a loss for good (A2). `mixable` takes nothing (the emulator has no ducking) |
+  | `{"cmd":"os_call","args":["start"\|"end"]}` | a phone call over ours (D1) |
+  | `{"cmd":"assistant","args":["start"\|"end"]}` | a take with no "ended" (D2; Android: a transient loss) |
+  | `{"cmd":"route","args":["bt_on"\|"bt_off"\|"wired_on"\|"wired_off"\|"speaker"\|"earpiece"]}` | D3 (the speaker: the user's tap, through the engine) |
+  | `{"cmd":"media_reset"}` | D4 (iOS) |
+  | `{"cmd":"inactive"}`, `{"cmd":"background"}`, `{"cmd":"foreground"}` | D5 (`inactive`: iOS) |
+  | `{"cmd":"revoke_mic"}` | D7 on iOS: the permission denied from now on. A real phone ends the app for it, and on Android the node is killed mid-call: the lab kills the node (`CommsNode.kill`) |
+  | `{"cmd":"rewrite_session","args":["playback"\|"speaker"\|"deactivated"\|"earpiece"]}` | D8 (iOS, R10) |
+  | `{"cmd":"audio_state"}` | the cross-call ledger (B2) with `fresh` (I3: it equals a fresh process's) and `differences`; with `--phone`, `phone` (the model: `active`, `holder`, `app`) |
+
+  `suspend` / `resume` (D5: the OS suspends the app) are not commands: a stopped process reads nothing. The lab sends
+  `SIGSTOP` and `SIGCONT` to the node's pid from outside (`CommsNode.suspend` / `resume`: `ip netns exec` execs the
+  node, so the pid `Popen` holds is the node's); while stopped it runs nothing and its sockets age. A node sent either
+  as a command answers with an error saying so.
 
   With `--live` it is a product without calls instead ([live-products](../../projects/live-products/) LP002;
   `CommsLabLive.cpp`): a data-only `LiveHost` on the device's media relay client and one session that takes the seat
@@ -43,7 +69,8 @@ soft-required before a tag.
   | `{"cmd":"replay"}` | `{"event":"replay","ok":…}` (one signed caps signal sent twice, numbered ten minutes ahead: replay last) |
   | `{"cmd":"state"}` | `{"event":"state",…}`: `session`, `seated`, `taken`, `refused` (in-band signals), `signals` (`from`, `kind`), `data` (`from`, `text`) |
 
-  Flags: `--port N`, `--seed <multiaddr>` (repeatable), `--inbox <dir>`, `--serve`, `--live`. Its `ready` line carries
+  Flags: `--port N`, `--seed <multiaddr>` (repeatable), `--inbox <dir>`, `--serve`, `--live`, `--tone N` (0–7),
+  `--phone ios|android` (needs `--tone`), `--rules <variants>` (needs `--phone ios`). Its `ready` line carries
   `identity_key` (hex) in the live mode. It prints
   `{"event":"ready","peer_id":…,"account":…,"listen":[…]}` first; its log (stderr) names each command and teardown step.
 - **The machinery is pp-cpp-amp's** (`tools/lab` there; this build fetches it): `netlab.py` (namespaces, NAT and core
@@ -55,6 +82,10 @@ soft-required before a tag.
 says which build fetched Amp's machinery, default `build/`; logs, inboxes and `summary.json` in `LAB_OUT`, default
 `./lab-out`). With `--old-node`, each scenario in `VERSIONS` runs again once per line there, the named devices on the
 older build (`C7@v1`, …).
+
+Every call case's `steady` also checks hearing: each current device hears every other current device's tone (`lab.py`
+`devices` gives each its own; an older build sends silence and says nothing, so it is left out). A case that passes on
+counters and fails on hearing is a finding.
 
 | Scenario | Shape | Expect |
 |---|---|---|
@@ -75,12 +106,15 @@ older build (`C7@v1`, …).
 | C15 | Three live-mode devices on one LAN, no serving node; a's mesh serves (`--live --serve`) and the link names a's own relay | a seats on its own relay; b and c, whom the link does not name, seat on it through a and ask; a hears both ask and they each other; all admitted, a's and b's data reach the two others |
 | C16 | Four devices on one LAN; a serving node outside; d was added to the group and c missed the add (c's list, at an older epoch, lacks d); a calls the group | Each in the call on the relay, hearing the three others: nobody dropped on membership (membership-convergence MC002 5); c's row for d Joined, labelled `unverified` (MC002 7) |
 | C17 | C16's; d, whom c's list lacks, calls the group | c rings anyway, since the invite's copy of the list is newer than its own (MC002 3); then as C16 |
+| C18 | C1's, the devices emulated iPhones under 2026-11-19's rules (no "ended", nothing on the return, the mic works in the background) | In a call, a goes to the background and another app's video takes its audio: a's engine says so within 2 s (I2); the video stops with no "ended" and a comes back: both hear each other within I1's budget; the redial is heard both ways and both ledgers are fresh after each hang-up (I3) |
+| C19 | C1's, emulated iPhones | D8 × M3: a's live session rewritten to playback, to the speaker, deactivated: each time both hear each other again, and a redial after it is heard with clean slates |
+| C20 | C1's, emulated iPhones | In one call: a headset and Bluetooth come and go, the speaker and back, media services reset, inactive and back, the assistant, a phone call over ours, then a's process suspended 3 s (SIGSTOP / SIGCONT): after each both hear each other within I1's budget; the hang-up leaves clean slates |
 
 Versions (`VERSIONS` in `lab.py`): C1 with either device older, C7 with the joiner older or the two others older, C9
 with the rejoiner or the one who stayed older, C10 with an answerer or the owner older, C16 with the device that missed
 the add or the one it missed older. C11–C15 have no older runs: no released build has the live mode, and calls do not
 use the signal channel. C17 has none either: an older lab node holds no copy of a group's list (`epoch`), so its invites
-carry none and the device behind would not ring.
+carry none and the device behind would not ring. C18–C20 have none: an older node has no devices and no emulated phone.
 
 ## What it found (2026-12-10, its first runs)
 
