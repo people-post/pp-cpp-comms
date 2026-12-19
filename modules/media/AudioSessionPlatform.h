@@ -78,8 +78,9 @@ public:
   virtual bool HasOwnMic() { return false; }
   /** The recording permission as the phone has it (AudioSession::RecordPermission); the desktop's is the OS's. */
   virtual MicPermission RecordPermission() { return MicPermissionState(); }
-  /** One reconcile step (AudioSession::Reconcile); returns a route repair to run around the devices, or nothing. */
-  virtual std::function<void()> Reconcile(int64_t /*now_ms*/) { return {}; }
+  /** One reconcile step, posted (AudioSession::Reconcile); `route_repair_due` when RepairRoute should run. */
+  virtual void Reconcile(int64_t /*now_ms*/, std::function<void()> /*route_repair_due*/) {}
+  virtual void RepairRoute() {}
   virtual void EndReconcile(int64_t /*now_ms*/) {}
   virtual void NoteToneStreamClosed(const char* /*holder*/, int64_t /*since_stop_ms*/) {}
 

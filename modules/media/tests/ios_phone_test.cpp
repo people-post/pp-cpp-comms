@@ -826,18 +826,28 @@ TEST(IosPhoneTest, AReopenDoesNotDropAnInterruptionStillQueued) {
   live.active = true;
   live.category = audio_owner::SessionCategory::PlayAndRecord;
   live.mode = audio_owner::SessionMode::VoiceChat;
-  (void)session.SetSessionCategory(live); // the call
-  (void)session.ActivateSession(live);
+  {
+    const AudioOwner::Lane call;
+    call.RunAndWait([&session, live] {
+      (void)session.SetSessionCategory(live); // the call
+      (void)session.ActivateSession(live);
+    });
+  }
   std::promise<void> release;
   std::shared_future<void> released = release.get_future().share();
-  phone.PostResume([released] { released.wait(); }); // the resume queue is busy for a moment
-  session.OnInterruptionBegan(std::nullopt);         // its "began" step waits behind it
-  (void)session.SetSessionCategory(live);            // a voice-processing open, as the unit is built
-  (void)session.ActivateSession(live);
+  const AudioOwner::Lane lane;                // the owner's thread, where the session's steps and its "began" step run
+  lane.Post([released] { released.wait(); }); // busy for a moment
+  // A voice-processing open, as the unit is built: queued before the "began" step, it runs between the notice (which
+  // read the session's generation) and that step.
+  lane.Post([&session, live] {
+    (void)session.SetSessionCategory(live);
+    (void)session.ActivateSession(live);
+  });
+  session.OnInterruptionBegan(std::nullopt); // its "began" step waits behind both
   release.set_value();
   EXPECT_TRUE(phone.Settle());
   EXPECT_TRUE(AudioSession::IsInterrupted()) << "the interruption was dropped as another session's";
-  session.DeactivateSession();
+  lane.RunAndWait([&session] { session.DeactivateSession(); });
   EXPECT_TRUE(phone.Settle());
 }
 

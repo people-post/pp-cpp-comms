@@ -149,11 +149,17 @@ MicPermission RecordPermission();
 /**
  * One step of the live session's reconciliation (AR006, DESIGN § Device reconciliation): read back what the OS has
  * (never our own flags), compare it with what the call wants, and mend what differs, with backoff. The capture
- * thread runs it once a second while a call's mic is wanted. No-op where the platform reads nothing back.
+ * thread asks for it once a second while a call's mic is wanted. No-op where the platform reads nothing back.
+ *
+ * Posted to the audio owner's thread: it returns at once and never waits for the owner (a busy owner would gap the
+ * capture). A step still queued takes the next ask. When the route differs from the call's choice (the OS has another
+ * route), `route_repair_due` is called on the owner's thread: the caller runs RepairRoute as a route change, around the
+ * devices (on Android a route change kills an open recording stream). It must not block.
  */
-/** Returns a route repair (the OS has another route than the call's choice) for the caller to run as a route change,
- *  around the devices: on Android a route change kills an open recording stream. Empty: none. */
-std::function<void()> Reconcile(int64_t now_ms);
+void Reconcile(int64_t now_ms, std::function<void()> route_repair_due);
+/** Inside the caller's route-change window (the mic closed): sets the call's route, on the owner's thread (one short
+ *  wait, as a speaker tap's). Nothing where no reconciliation asks for it. */
+void RepairRoute();
 /** The call's audio ended: a mismatch still open is counted as given up, and the next call starts clean. */
 void EndReconcile(int64_t now_ms);
 

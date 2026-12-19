@@ -45,6 +45,7 @@ bool IsLiveShape(const audio_owner::SessionShape& shape) {
 void AndroidAudioSession::RouteSpeakerLocked(const bool on) {
   const MediaHost host = port_.Host();
   const RoutedSpeaker before = routed_;
+  AudioOwner::NoteSessionChange("set_speakerphone");
   const bool took = host.set_speakerphone && host.set_speakerphone(on);
   AudioOwner::Instance().NoteDisturbance();
   if (took) {
@@ -62,6 +63,7 @@ void AndroidAudioSession::ApplySpeakerphoneLocked(const bool on) {
 
 bool AndroidAudioSession::ApplyVoipModeLocked(const bool active) {
   const MediaHost host = port_.Host();
+  AudioOwner::NoteSessionChange("set_call_audio_mode");
   const bool took = host.set_call_audio_mode && host.set_call_audio_mode(active);
   SessionLog().info << "AudioSession call audio mode " << (active ? "on" : "off") << " host_took=" << (took ? 1 : 0);
   AudioOwner::Instance().NoteDisturbance(); // a silence starting now is attributable to it (mic health)
@@ -106,6 +108,7 @@ void AndroidAudioSession::RetakeFocusIfLost(const char* why) {
       return;
     }
     const MediaHost host = port_.Host();
+    AudioOwner::NoteSessionChange("retake_call_audio_focus");
     const bool granted = host.retake_call_audio_focus ? host.retake_call_audio_focus().value_or(false) : false;
     SessionLog().info << "AudioSession call audio focus asked again (" << why
                       << "): " << (granted ? "granted" : "not yet");
@@ -245,8 +248,16 @@ void AndroidAudioSession::ApplyCaptureAudioHints() {
   port_.SetCaptureHints(communications);
 }
 
+void AndroidAudioSession::NotifyHostResumed() {
+  lane_.Post([this] { RetakeFocusIfLost("app in front"); });
+}
+
 void AndroidAudioSession::NotifyHostCallAudioFocus(const int focus_change) {
   AudioOwner::Instance().NoteDisturbance(); // a silence starting now is attributable to it (mic health)
+  lane_.Post([this, focus_change] { TakeFocusChange(focus_change); });
+}
+
+void AndroidAudioSession::TakeFocusChange(const int focus_change) {
   bool ended = false;
   {
     std::lock_guard lock(focus_mu_);
@@ -298,17 +309,39 @@ const char* ModeWord(const HostAudioState::Mode mode) {
 
 } // namespace
 
+void AndroidAudioSession::Reconcile(const int64_t now_ms, std::function<void()> route_repair_due) {
+  if (reconcile_queued_.exchange(true, std::memory_order_acq_rel)) {
+    return; // the step still queued (the owner is busy) is this one too
+  }
+  lane_.Post([this, now_ms, due = std::move(route_repair_due)] {
+    reconcile_queued_.store(false, std::memory_order_release);
+    const bool route_repair = ReconcileOnOwner(now_ms);
+    AudioOwner::Instance().NoteChanged(); // what it read back (the output)
+    if (route_repair && due) {
+      due();
+    }
+  });
+}
+
+void AndroidAudioSession::RepairRoute() {
+  lane_.RunAndWait([this] {
+    std::lock_guard route_lock(route_mu_);
+    RouteSpeakerLocked(speakerphone_.load());
+  });
+}
+
 /**
- * One step of the reconciliation (AR006), on the capture thread: what the host reads back of the phone's audio against
- * what the call wants. Never takes the audio from a phone call that is on; never re-applies what already matches (A7).
+ * One step of the reconciliation (AR006), on the owner's thread (posted by the capture thread's tick, which never
+ * waits for it): what the host reads back of the phone's audio against what the call wants. Never takes the audio from
+ * a phone call that is on; never re-applies what already matches (A7).
  */
-std::function<void()> AndroidAudioSession::Reconcile(const int64_t now_ms) {
+bool AndroidAudioSession::ReconcileOnOwner(const int64_t now_ms) {
   const MediaHost host = port_.Host();
   const std::optional<HostAudioState> os = host.read_audio_state ? host.read_audio_state() : std::nullopt;
   if (!os) {
-    return {}; // the host cannot tell: the notices alone mend, as before
+    return false; // the host cannot tell: the notices alone mend, as before
   }
-  std::function<void()> route_repair;
+  bool route_repair = false;
   bool begin = false;
   bool end = false;
   {
@@ -319,7 +352,7 @@ std::function<void()> AndroidAudioSession::Reconcile(const int64_t now_ms) {
     }
     const bool phone_call = os->mode == HostAudioState::Mode::InCall;
     if (!live) {
-      return {};
+      return false;
     }
     last_output_.store(static_cast<int>(OutputFor(os->output)), std::memory_order_relaxed);
     if (phone_call) {
@@ -340,6 +373,7 @@ std::function<void()> AndroidAudioSession::Reconcile(const int64_t now_ms) {
       // a loss for good too once nothing plays).
       if (!os->other_audio_playing &&
           focus_lost_.Seen(now_ms, std::string("lost mode=") + ModeWord(os->mode), "ask the focus again")) {
+        AudioOwner::NoteSessionChange("retake_call_audio_focus");
         const bool granted = host.retake_call_audio_focus ? host.retake_call_audio_focus().value_or(false) : false;
         SessionLog().info << "AudioSession call audio focus asked again (the take is over): "
                           << (granted ? "granted" : "not yet");
@@ -372,10 +406,7 @@ std::function<void()> AndroidAudioSession::Reconcile(const int64_t now_ms) {
       if (!wrong) {
         route_lost_.Gone(now_ms);
       } else if (route_lost_.Seen(now_ms, on_speaker ? "output speaker" : "output earpiece", "push the call's route")) {
-        route_repair = [this] {
-          std::lock_guard route_lock(route_mu_);
-          RouteSpeakerLocked(speakerphone_.load());
-        };
+        route_repair = true;
       }
     } else if (os->output == Output::Wired || os->output == Output::Bluetooth) {
       route_lost_.Gone(now_ms);
@@ -393,11 +424,14 @@ std::function<void()> AndroidAudioSession::Reconcile(const int64_t now_ms) {
 }
 
 void AndroidAudioSession::EndReconcile(const int64_t now_ms) {
-  std::lock_guard lock(focus_mu_);
-  focus_lost_.End(now_ms);
-  mode_lost_.End(now_ms);
-  route_lost_.End(now_ms);
-  AudioSession::PublishReconcileReport(std::nullopt);
+  // Behind any reconcile step still queued, so none runs after the end.
+  lane_.Post([this, now_ms] {
+    std::lock_guard lock(focus_mu_);
+    focus_lost_.End(now_ms);
+    mode_lost_.End(now_ms);
+    route_lost_.End(now_ms);
+    AudioSession::PublishReconcileReport(std::nullopt);
+  });
 }
 
 AndroidAudioSession::State AndroidAudioSession::StateForTest() const {

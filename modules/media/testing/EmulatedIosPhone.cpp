@@ -75,15 +75,13 @@ EmulatedIosPhone::EmulatedIosPhone(FaultScript& script, const IosRules rules, co
       rules_(rules),
       model_(std::make_unique<Model>()),
       main_(std::make_unique<TimedLane>()),
-      resume_(std::make_unique<TimedLane>()),
-      concurrent_(std::make_unique<TimedLane>()),
-      background_(std::make_unique<TimedLane>()),
       session_(std::make_unique<IosAudioSession>(*this, options)) {
   model_->s.output = OutputLocked();
   SetAudioSessionPlatformForTest(session_.get());
 }
 
 EmulatedIosPhone::~EmulatedIosPhone() {
+  session_->Close(); // its work on the owner's thread (the lane) runs no more
   SetAudioSessionPlatformForTest(nullptr);
   // The lanes stop first: reset() nulls session_ before the session's destructor quiesces them, and a notification
   // still due on a lane would run on the null session in between.
@@ -118,10 +116,7 @@ bool EmulatedIosPhone::Settle(const std::chrono::milliseconds within) {
   while (Clock::now() < deadline) {
     // Twice in a row: a step on one lane may post to another, or to the audio owner (a notice it publishes).
     const auto h = kSettleHorizon;
-    quiet = (main_->Idle(h) && resume_->Idle(h) && concurrent_->Idle(h) && background_->Idle(h) &&
-             AudioOwner::Instance().Idle())
-                ? quiet + 1
-                : 0;
+    quiet = (main_->Idle(h) && AudioOwner::Instance().Idle()) ? quiet + 1 : 0;
     if (quiet >= 2) {
       return true;
     }
@@ -522,6 +517,7 @@ void EmulatedIosPhone::InstallObservers() {
 }
 
 IosAudioSessionPort::Result EmulatedIosPhone::SetCategory(const Category category, const uint32_t options) {
+  AudioOwner::NoteSessionChange("emulated iOS SetCategory"); // the port itself checks the thread too (ao6)
   std::lock_guard lock(mu_);
   Snapshot& s = model_->s;
   const bool changed = !s.category_set || s.category != category || s.options != options;
@@ -549,20 +545,25 @@ IosAudioSessionPort::Result EmulatedIosPhone::SetCategoryWithMode(const Category
 }
 
 IosAudioSessionPort::Result EmulatedIosPhone::SetMode(const Mode mode) {
+  AudioOwner::NoteSessionChange("emulated iOS SetMode"); // the port itself checks the thread too (ao6)
   std::lock_guard lock(mu_);
   model_->s.mode = mode;
   return {};
 }
 
 IosAudioSessionPort::Result EmulatedIosPhone::SetPreferredSampleRate(double) {
+  AudioOwner::NoteSessionChange("emulated iOS SetPreferredSampleRate"); // the port itself checks the thread too (ao6)
   return {};
 }
 
 IosAudioSessionPort::Result EmulatedIosPhone::SetPreferredIoBufferDuration(double) {
+  AudioOwner::NoteSessionChange(
+      "emulated iOS SetPreferredIoBufferDuration"); // the port itself checks the thread too (ao6)
   return {};
 }
 
 IosAudioSessionPort::Result EmulatedIosPhone::SetActive(const bool active) {
+  AudioOwner::NoteSessionChange("emulated iOS SetActive"); // the port itself checks the thread too (ao6)
   // R18: while the release runs, the devices are being closed with it: a new open fails or waits until it returns.
   struct ReleaseBusy {
     FaultScript& script;
@@ -635,6 +636,7 @@ IosAudioSessionPort::Result EmulatedIosPhone::SetActive(const bool active) {
 }
 
 IosAudioSessionPort::Result EmulatedIosPhone::OverrideOutputToSpeaker(const bool speaker) {
+  AudioOwner::NoteSessionChange("emulated iOS OverrideOutputToSpeaker"); // the port itself checks the thread too (ao6)
   std::lock_guard lock(mu_);
   Snapshot& s = model_->s;
   if (s.speaker_override == speaker) {
@@ -720,11 +722,11 @@ std::string EmulatedIosPhone::RouteDetailsForLog() {
 }
 
 bool EmulatedIosPhone::RetryChainRunning() {
-  auto answer = std::make_shared<std::promise<bool>>();
-  std::future<bool> running = answer->get_future();
-  resume_->Post(std::chrono::milliseconds(0),
-                [this, answer] { answer->set_value(session_->RetryChainRunningOnResumeQueue()); });
-  return running.wait_for(std::chrono::seconds(2)) != std::future_status::ready || running.get();
+  // The chain lives on the owner's thread (the session's lane): read there, after what is queued before.
+  bool running = false;
+  const AudioOwner::Lane lane;
+  lane.RunAndWait([this, &running] { running = session_->RetryChainRunningOnOwnerThread(); });
+  return running;
 }
 
 void EmulatedIosPhone::ConsoleLog(const std::string& text) {
@@ -736,27 +738,8 @@ int64_t EmulatedIosPhone::UptimeMs() {
   return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - model_->boot).count();
 }
 
-void EmulatedIosPhone::PostResume(std::function<void()> fn) {
-  resume_->Post(std::chrono::milliseconds(0), std::move(fn));
-}
-
-void EmulatedIosPhone::PostResumeAfter(const std::chrono::milliseconds delay, std::function<void()> fn) {
-  resume_->Post(delay, std::move(fn));
-}
-
-void EmulatedIosPhone::PostAfter(const std::chrono::milliseconds delay, std::function<void()> fn) {
-  concurrent_->Post(delay, std::move(fn));
-}
-
-void EmulatedIosPhone::PostBackground(std::function<void()> fn) {
-  background_->Post(std::chrono::milliseconds(0), std::move(fn));
-}
-
 void EmulatedIosPhone::Quiesce() {
   main_->Stop();
-  resume_->Stop();
-  concurrent_->Stop();
-  background_->Stop();
 }
 
 } // namespace pp::media::media_testing
