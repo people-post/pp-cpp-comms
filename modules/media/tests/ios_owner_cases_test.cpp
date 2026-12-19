@@ -239,6 +239,15 @@ TEST(IosOwnerCasesTest, TheSystemCallsSessionLeavesALiveCallAlone) {
   ASSERT_TRUE(rig.WaitBothHear(kStart));
   TapSpeaker(rig.Phone(), true);
   ASSERT_TRUE(rig.WaitBothHear(kRecover));
+  // The tap's steps are posted: the live state is the one with the speaker chosen, once the session has it.
+  ASSERT_GE(TimeUntil(
+                [&] {
+                  const EmulatedIosPhone::Snapshot now = phone.Read();
+                  return now.output == IosPortType::Speaker &&
+                         (now.options & IosAudioSessionPort::kDefaultToSpeaker) != 0;
+                },
+                kRecover),
+            0);
   ASSERT_TRUE(phone.Settle());
   const EmulatedIosPhone::Snapshot live = phone.Read();
   ASSERT_TRUE(live.active);
