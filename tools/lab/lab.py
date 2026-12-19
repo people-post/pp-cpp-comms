@@ -12,6 +12,7 @@ import argparse
 import json
 import os
 import shutil
+import signal
 import sys
 import threading
 import time
@@ -24,6 +25,12 @@ from netlab import PORT, Scenario, sh
 FRAMES_PER_SECOND = 25
 # The longest wait between two received frames on a steady call (the network's jitter and the receive path's).
 STEADY_MAX_GAP_MS = 400
+# The hearing check's tones (media/HearingMeter.h kHearingToneHz): a current device sends the one at its place in
+# `devices`, and says whose it hears (audio-resilience B1).
+TONES_HZ = [440, 560, 680, 800, 920, 1040, 1160, 1280]
+# I1's budget once a disruption is over (audio-resilience DESIGN § Invariants), and I2's.
+RECOVER_S = 3
+HONEST_S = 2
 
 
 class CommsNode(LabNode):
@@ -32,6 +39,26 @@ class CommsNode(LabNode):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.account = self.ready.get("account", "")
+        self.tone = None  # the tone its mic sends (--tone), None for a node without devices (an older build)
+        self.suspended = False
+
+    # The OS's events on the device's emulated phone (--phone; audio-resilience B5, CommsLabAudio.cpp).
+
+    def os_event(self, cmd, *args):
+        return self.command(cmd, 15, cmd=cmd, args=list(args))
+
+    def audio_state(self):
+        return self.command("audio_state", 15, cmd="audio_state")
+
+    def suspend(self):
+        """The OS suspends the app: SIGSTOP of the node's process (`ip netns exec` execs it: the pid is the node's).
+        It runs nothing until resumed; its sockets age."""
+        os.kill(self.proc.pid, signal.SIGSTOP)
+        self.suspended = True
+
+    def resume(self):
+        os.kill(self.proc.pid, signal.SIGCONT)
+        self.suspended = False
 
     def contact(self, other, ip):
         return self.command("contact", 15, cmd="contact", account=other.account, peer=other.peer_id,
@@ -112,6 +139,8 @@ class CommsNode(LabNode):
     def quit(self, timeout=20):
         if self.proc.poll() is not None:  # killed by the scenario
             return self.proc.returncode
+        if self.suspended:
+            self.resume()
         return super().quit(timeout)
 
 
@@ -167,15 +196,29 @@ def expect_media(s, name, state, seconds, publishers=1, max_gap_ms=STEADY_MAX_GA
 # --- Shapes -----------------------------------------------------------------------------------------------------------
 
 
-def devices(s, names, seeds):
-    """Start a device in each namespace of `names`, its seeds `seeds`, all on this scenario's inbox."""
+def devices(s, names, seeds, phone=None, rules=None):
+    """Start a device in each namespace of `names`, its seeds `seeds`, all on this scenario's inbox. A current device
+    sends the tone at its place (--tone) and says whose it hears; `phone` ("ios", "android") gives each current device
+    an emulated phone (--phone), under `rules` (the iPhone's variants, --rules). An older build takes none of these."""
     inbox = os.path.join(s.out, f"{s.name}-inbox")
     shutil.rmtree(inbox, ignore_errors=True)
     os.makedirs(inbox)
     args = ["--inbox", inbox]
     for seed in seeds:
         args += ["--seed", seed]
-    return [s.node(name, name, *args) for name in names]
+    nodes = []
+    for i, name in enumerate(names):
+        audio = []
+        if s.versions.get(name) != "old":
+            audio = ["--tone", str(i % len(TONES_HZ))]
+            if phone:
+                audio += ["--phone", phone]
+            if rules:
+                audio += ["--rules", rules]
+        node = s.node(name, name, *args, *audio)
+        node.tone = TONES_HZ[i % len(TONES_HZ)] if audio else None
+        nodes.append(node)
+    return nodes
 
 
 def live_devices(s, names, seeds):
@@ -297,13 +340,40 @@ def place_and_answer(s, caller, callee, timeout=45):
     return placed.get("call_id"), states
 
 
+def heard_tones(state):
+    """The tones this device's hearing check hears now, one per stream (an older build says none)."""
+    return {x["heard"]["tone"] for x in state.get("media", {}).get("streams", []) if x.get("heard", {}).get("tone")}
+
+
+def hears(node, others):
+    """`node` hears the tone of each of `others` that sends one (True when `node` has no hearing check)."""
+    if node.tone is None:
+        return True
+    want = {o.tone for o in others if o.tone is not None}
+    return want <= heard_tones(node.state())
+
+
+def expect_heard(s, nodes, within=0):
+    """The hearing check (B1): each current device hears the tone of every other current one (within `within` s). The
+    counters alone pass a call nobody hears (V067: silence is sent too), so this is checked beside them."""
+    end = time.monotonic() + within
+    for node in nodes:
+        others = [o for o in nodes if o is not node]
+        while not hears(node, others) and time.monotonic() < end:
+            time.sleep(0.25)
+        state = node.state()
+        s.expect(f"{node.name}: hears the others", hears(node, others),
+                 {"heard": sorted(heard_tones(state)), "media": state.get("media", {})})
+
+
 def steady(s, nodes, seconds=5, publishers=1):
-    """Media flows steadily at each of `nodes` for `seconds`."""
+    """Media flows steadily at each of `nodes` for `seconds`, and each hears the others."""
     for node in nodes:
         node.watch()
     time.sleep(seconds)
     for node in nodes:
         expect_media(s, node.name, node.state(), seconds, publishers)
+    expect_heard(s, nodes)
 
 
 def hang_up(s, leaver, other, call_id):
@@ -766,6 +836,47 @@ def live_own_relay(s):
         s.expect(f"{name}: b's data, as b's", got(states[name], "data", b, "hello from b") == 1, states[name])
     # Not "nothing refused": what a newcomer sends before it is admitted, its ask aside, is refused (as in C14).
     s.expect("no one held", all(x.get("joiners") == 0 for x in states.values()), states)
+
+
+# --- The OS's events (audio-resilience ar4, B5) -------------------------------------------------------------------
+
+
+def says_so(state):
+    """I2's read-out: the engine says this device's audio cannot go (the OS has the session, the mic is missing or
+    gives nothing)."""
+    says = state.get("media", {}).get("says", {})
+    return bool(says.get("os_has_session") or not says.get("capture_available", True) or says.get("capture_lost") or
+                says.get("mic_missing_ms", 0) > 0 or says.get("mic_silent_ms", 0) > 0)
+
+
+def expect_fresh(s, node, within=3):
+    """I3: after a hang-up `node`'s cross-call ledger is a fresh process's (`audio_state`), within `within` s."""
+    end = time.monotonic() + within
+    ledger = node.audio_state()
+    while not ledger.get("fresh") and time.monotonic() < end:
+        time.sleep(0.25)
+        ledger = node.audio_state()
+    s.expect(f"{node.name}: a clean slate after the hang-up (I3)", ledger.get("fresh"), ledger)
+
+
+def expect_honest(s, node):
+    """I2: within its budget `node`'s engine says its audio cannot go."""
+    states = until([node], lambda st: says_so(st[node.name]), HONEST_S)
+    s.expect(f"{node.name}: the engine says the audio is taken (I2)", says_so(states[node.name]),
+             states[node.name].get("media", {}))
+
+
+def redial(s, caller, callee, call_id):
+    """M7: the call ends and `caller` calls again: both hear each other (I1 at the redial), and neither keeps anything
+    from the call before (I3)."""
+    hang_up(s, caller, callee, call_id)
+    for node in (caller, callee):
+        expect_fresh(s, node)
+    call_id, _ = place_and_answer(s, caller, callee)
+    steady(s, [caller, callee], seconds=3)
+    hang_up(s, caller, callee, call_id)
+    for node in (caller, callee):
+        expect_fresh(s, node)
 
 
 SCENARIOS = {
