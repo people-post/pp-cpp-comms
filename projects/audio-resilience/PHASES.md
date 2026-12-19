@@ -6,7 +6,7 @@
 Ordering and checkboxes only. **Status:** [CURRENT_STATE.md](CURRENT_STATE.md). **Spec:** [DESIGN.md](DESIGN.md).
 
 ```
-ar0 (design) ── ar1 (test bed) ── ar2 (matrix in gtest) ── ar3 (reconciliation + fixes) ── ar4 (lab + random sequences) ── ar5 (device check again)
+ar0 (design) ── ar1 (test bed) ── ar2 (matrix in gtest) ── ar3 (reconciliation + fixes) ── ao (the audio owner, AR015) ── ar4 (lab + random sequences) ── ar5 (device check again)
 no device baseline before the build (decided 2026-12-12): the rules' variants are what the code is tested against (AR008)
 ```
 
@@ -96,6 +96,28 @@ Behaviour-neutral. Each step lands with the existing tests and golden traces unc
 - [x] The product-side list handed over (DESIGN § Findings, handed to their owners), with the engine's state each needs
 
 **Exit:** the matrix is green; a device report says what was wanted, observed and repaired.
+
+## ao — The audio owner (AR015)
+
+Before ar4, so ar4's random sequences test the owner's model. Each step lands with the matrix green; ao2's new cases
+are red until ao4.
+
+- [ ] ao0 — Design: AR015, DESIGN § The audio owner, R14–R16, D9, G15–G18 (this change); reviewed
+- [ ] ao1 — The target function and its types (claims, facts, target), tested alone over every combination; nothing
+  calls it yet
+- [ ] ao2 — The emulator: R14, R15, R16 with their variants; D9 in the iOS matrix at M1 and M2 under O1 and O2; the
+  incident's case (`AnswerInTheAppWhileThePushsSystemCallEnds`), G16's and G17's cases and G18's slow close, recorded
+  red
+- [ ] ao3 — The owner in front of the session, behaviour-neutral: its thread and device worker; `VoipHold`,
+  `ActivateShort` and the ring's and clips' calls become claims, one user at a time; the screen's reads take the
+  published state
+- [ ] ao4 — The behaviour, each change with its case going green: the ordered steps (ring → call one category
+  change), the system call fact and the priority retries, the fallback as a mismatch, the mic's level, the end tone
+  behind the close, the outputs from the OS
+- [ ] ao5 — Android and desktop through the same owner (focus and mode as facts and steps); the Android matrix green
+- [ ] The product's side handed over: the system call notice (DESIGN § Findings, handed to their owners)
+
+**Exit:** the incident's case and D9 green under every variant; no OS session call outside the owner's thread.
 
 ## ar4 — Lab OS events and random sequences (B5, B6)
 

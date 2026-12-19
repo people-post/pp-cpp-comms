@@ -61,6 +61,7 @@ Prefix **AR**. Status lives in [CURRENT_STATE.md](CURRENT_STATE.md); spec in [DE
 
 **Date:** 2026-12-01  
 **Status:** **Accepted 2026-12-12** (Hongwei) as the project's core mechanism (was its last phase)  
+**Amended by AR015** (proposed 2026-12-18): the session's reconciliation runs in the audio owner  
 **Context:** Phones report a mic that does not record and a speaker choice that is not in effect, with hardware that works. The 2026-12-01 inventory ([DESIGN § Findings](DESIGN.md#findings)) found the common shape: a call decides its device state once, at an event (start, activation, a tap), and nothing compares it with what the OS has afterwards, so anything that changes it later (another holder's session rewrite, a route change, an OS reset, a dropped tap, an interruption that ends without saying so) stays wrong until the call ends.  
 **Decision:** A call keeps what it **wants** of its devices (the session its own, mic recording, the output route, camera on, video sent) apart from what it **observes** — measured by effect (whether the session is active and ours, capture frames and whether they hold any signal, the OS's current route and session settings, camera frames, frames sent), never by our own flags — and reconciles them: on its one-second tick and on every OS notice (route change, interruption end, app active, focus back, device added or removed), a mismatch is logged, repaired once, and retried with backoff; repeated failure is reported in the engine's state so the product can say so. Nothing is re-applied blindly ([DESIGN § Device reconciliation](DESIGN.md#device-reconciliation-ar006)).  
 **Rationale:** The findings are many paths to one gap; fixing each path leaves the next one open, as with the invariants (AR001). Observing effects catches the cases nobody listed (an OS that resets a mode, a backend that rewrites a category, an "interruption ended" that never comes), and acting only on a mismatch keeps the repairs from causing glitches of their own (re-pushing an unchanged route kills an AAudio capture on some phones). It is what I1 (recovery) and I2 (honesty) ask for, and the only way a call recovers when nothing outside it does (AR007).  
@@ -126,7 +127,7 @@ Prefix **AR**. Status lives in [CURRENT_STATE.md](CURRENT_STATE.md); spec in [DE
 ## AR013 — The live session is held, and each user lets go of its own hold
 
 **Date:** 2026-12-16  
-**Status:** Accepted, 2026-12-16 (v0.35.0)  
+**Status:** Accepted, 2026-12-16 (v0.35.0); **amended by AR015** (proposed 2026-12-18): the holds become the audio owner's claims  
 **Context:** G11. The live (VoIP) session was one flag that every user of it set and cleared: a call's engine, each voice-processing open, the caller's ringback. Any one's release ended it for all. Four guards stood in for ownership: the engines' generation counter, the ringback's tone hold with media's 2 s wait, the release-retry generation and the ringback's release flag. Each covered one race, and on iPhones a quick redial's ringback went silent and a live call stayed on the earpiece whatever Speaker said.  
 **Decision:** `AudioSession::VoipHold`. Each user holds the session while it plays: a call's audio (`AudioIo`, its first open; let go after its threads end) and the ringback (from before its speaker opens). The first hold activates the session, and the last release deactivates it and clears the capture hints. A reopen applies the session's settings again (`ReapplyVoip`) without a hold of its own. A ringback handed to call media waits, at most 2 s, for the call's hold before it lets go, so the session does not end in between. The guards go. The incoming ring keeps its short activation (`ActivateForRing`), as voice clips do.  
 **Rationale:** Ownership by count: no user can end another's session, whatever the order of starts and releases, and no wait is needed for one to finish before another starts. A Speaker tap takes whenever someone holds the session, the ringback included.  
@@ -140,3 +141,69 @@ Prefix **AR**. Status lives in [CURRENT_STATE.md](CURRENT_STATE.md); spec in [DE
 **Decision:** The session step reads what the call needs: a category with input (the mic), and the output the call chose. Speaker chosen: not the earpiece. Earpiece chosen: no "default to speaker" (a rewrite that moves the call to the loudspeaker); the loudspeaker itself is not a mismatch, as a device without an earpiece plays there. The mode and the Bluetooth bit are still set, not checked. A mismatch that three repairs in a row left the same is the OS's own state: left alone, still told (I2); a change after that (another rewrite) is repaired at once.  
 **Rationale:** A repair runs under a live call and costs a gap, so it is spent only on what the person would notice: no mic, or the wrong output. Echo cancellation comes from the voice-processing unit whatever the mode. A rewrite in the process (R10, the case G3 was for) changes the category or the output, so it is still caught. The limit caps a wrong guess about what the OS reports at three repairs in a call's first seconds instead of one every 30 s.  
 **Alternatives rejected:** Waiting for the phone's log before changing anything (the glitch stays meanwhile; the change is safe either way and the log still tells). Accepting every mode or option the OS reports (a rewrite that moves the call to the loudspeaker would stand).
+
+## AR015 — One owner of the audio session, on its own thread, moving the OS toward one target
+
+**Date:** 2026-12-18  
+**Status:** Proposed (Hongwei asked for the design, 2026-12-18); amends AR013 (the holds become the owner's claims)
+and AR006 (the session's reconciliation moves into the owner)  
+**Context:** G15–G18 (DESIGN § Findings), from one iPhone's second call after a first that went well. The person
+answered in the app while the incoming ring held the session; the voice session's activation failed with "insufficient
+priority" three times; the voice-processing unit, then the separate devices, failed to open; the call was on hold for
+1.5 s, then came back on separate devices without echo cancellation for the rest of the call and never tried the unit
+again. After a Speaker tap its mic read as digital silence, while the call's summary counted no time without a mic.
+At the hang-up the devices took 1.1 s to close, the end tone found them busy and did not play, and the screen froze
+for the same second. The session today has four actors that each act on the OS from their own thread: a call's hold
+(AR013), the ring's and the voice clips' short activations (`ActivateShort`), and — outside this repository — the
+system call a product must report for each incoming VoIP push, which it ends when it rings in the app itself. AR013
+made the live holds right among themselves; the ring, the clips and the system call are not in that model, and the
+order in which one actor lets go and the next one takes is left to timing.  
+**Decision:** One **audio owner** per process (`AudioOwner`, portable, on its own serial thread) is the only code that
+calls the OS's session and opens or closes the session's devices ([DESIGN § The audio owner](DESIGN.md#the-audio-owner-ar015)):
+
+1. **Claims in.** Each user states what it wants and gets a handle: the call (its audio, its output choice), the
+   ringback, the incoming ring, the end tone, a voice clip (play or record). A claim is posted and returns at once; a
+   user that needs the devices waits on the owner's answer with a deadline, never on a lock the OS call holds.
+2. **The OS's facts in.** What the OS says or is read to have: interrupted and its end, app state, the outputs the
+   device has now and the one in use, the session's settings read back, media services reset, record permission — and
+   **a system call is up / has ended**, which a product tells the owner (on iOS, the call it reported for a VoIP push).
+3. **One pure function** gives the target from the claims and the facts: whether the session is active, its category,
+   mode and options, the output, which devices (the voice-processing pair or separate ones) and who plays. Its table
+   is in DESIGN and tested alone.
+4. **Reconciliation moves the OS to the target** (AR006, now the owner's): one ordered step at a time — the streams
+   the target drops close first, then the category changes, then the session activates, then the devices open; a
+   failed step is a mismatch, retried with backoff. Ring to call is one category change on a session that stays
+   active, after the ring's stream closed; never a release and a new activation.
+5. **A system call is an input, not a surprise.** While one is up that the session was not given for, the target is
+   "wait": no activation is tried, the call is on hold and says so (I2). When it ends, the owner activates; a refusal
+   for priority is retried at short steps for a bounded time. Nothing waits on CallKit to do anything (AR007): the
+   owner models what the OS forces.
+6. **A fallback is a mismatch, not a state.** On a device with voice processing, separate devices without echo
+   cancellation differ from the target; the owner tries the unit again when the cause that blocked it ends, then with
+   backoff, at a moment the call is not losing frames.
+7. **The mic's health is its level.** A mic counts as working when its frames carry signal above a floor no real mic
+   reaches; open-but-silent is reported (I2) and counted in the call's summary, and repaired as AR006 says (AR012's
+   gating rule for voice processing stays).
+8. **Closing is the owner's.** A stop cuts the call's flow at once and returns; the devices close on the owner's thread;
+   the next user (the end tone, the next call) queues behind the close instead of finding the devices busy. No thread
+   but the owner's calls the OS session: a screen reads the owner's published state.
+9. **Outputs come from the OS.** The owner reads the outputs the device has now; the output choice is one of them. A
+   device with one built-in output has no choice to make, so no wish stays pending; headsets and Bluetooth are entries
+   of the same list.
+
+`AudioIo` (AR011) keeps the call's device side and asks the owner for its devices; `MediaDeviceArbiter` stays the
+executor of leases under the owner; the platform session classes (`IosAudioSession`, `AndroidAudioSession`) become the
+owner's OS ports, with the logic above them moving into the owner. The emulator gains the rules the incident needs
+(R14, R15) and the matrix the system call's cases (D9).  
+**Rationale:** The incident is four actors and one OS session with no one deciding the order: the ring's stream was
+still closing when the call's activation ran, a system call the app had ended held the priority for over a second, the
+fallback never went back, and a close on one thread froze a read on another. AR013 rejected a single owner because
+holders overlap in every order; with claims the overlap is the input, not a hand-off: the owner does not need the
+holders to agree, it computes one target from all of them. A pure target function is testable alone and in every
+combination; ordered steps on one thread remove the races by construction instead of one guard per race (AR013's
+lesson). It also gives one place to say why the audio is not what the call wants (I2).  
+**Alternatives rejected:** A guard per finding — wait for the ring's stream, retry the activation, retry the unit
+(each closes one path; the next actor reopens the class, as G11 showed). Making the ring a `VoipHold` (it is a Playback
+session that mixes; the call needs PlayAndRecord: the conflict is the category, which only one decider can order).
+Relying on CallKit to sequence the session (AR007). Moving only the device close off the UI thread (it already runs
+on a retirement thread; the freeze came from another thread's read waiting on the OS while it closed).

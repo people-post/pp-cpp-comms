@@ -44,7 +44,7 @@ collected. So the engine finds out for itself and repairs (reconciliation, AR006
 
 | File | Tier | Purpose |
 |------|------|---------|
-| [DESIGN.md](DESIGN.md) | Spec | Coverage, the model, the invariants, the building blocks, the emulator's rules, reconciliation, the device check list, findings |
+| [DESIGN.md](DESIGN.md) | Spec | Coverage, the model, the invariants, the building blocks, the emulator's rules, reconciliation, the audio owner, the device check list, findings |
 | [DECISIONS.md](DECISIONS.md) | ADRs | AR001– |
-| [PHASES.md](PHASES.md) | Order | ar0–ar5 checklists |
+| [PHASES.md](PHASES.md) | Order | ar0–ar5 and ao (the audio owner) checklists |
 | [CURRENT_STATE.md](CURRENT_STATE.md) | Status | Only place for phase status |
