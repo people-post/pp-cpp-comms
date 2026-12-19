@@ -86,13 +86,14 @@ public:
       if (refusal.empty()) {
         return RelayAnswer{.status = 200, .body = "{}"};
       }
-      Object body;
-      body.set("error", std::string("x"));
-      body.set("code", refusal);
+      Object refused;
+      refused.set("error", std::string("x"));
+      refused.set("code", refusal);
       if (refusal_limits) {
-        body.set("limits", RelayLimitsToJson(*refusal_limits)); // an offer that promised more than the relay enforces
+        refused.set("limits",
+                    RelayLimitsToJson(*refusal_limits)); // an offer that promised more than the relay enforces
       }
-      return RelayAnswer{.status = refusal_status, .body = pp::common::DumpJson(body)};
+      return RelayAnswer{.status = refusal_status, .body = pp::common::DumpJson(refused)};
     }
     if (op == "pay-quote") {
       if (!refusal.empty()) {
