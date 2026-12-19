@@ -345,7 +345,8 @@ the same whatever the other end runs; no version is detected. One branch, a comm
 - [x] va3 — Arrival is the accept: the first frame on an inbound leg that opens under the call's key, from a device that
   is not one of the caller's own account's (this device, a PeerId mapped to our account, or the account's device list
   through the `own_account_device` port), is the callee's accept (B30 without its PeerId condition: the hello alone no
-  longer counts; an unmapped PeerId is the call's one remote). The callee sends its CallAccept detail again on the leg
+  longer counts; an unmapped PeerId is the call's one remote only while the port is wired — unwired it is no arrival
+  and the CallAccept decides, failing closed). The callee sends its CallAccept detail again on the leg
   as a `note` on the control channel, sealed under the call's key (frame context + `|note`; additive, a released end
   reads it as Unknown); the caller applies it as the message while the answer is still on the way. Safe values:
   `VideoAllowedForCall` reads false until the answer's body has come by either way

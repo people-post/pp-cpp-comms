@@ -94,6 +94,9 @@ public:
   }
   Roe<std::optional<std::string>> RelayIdentityForMeshPeerId(const std::string& /*call_id*/,
                                                              const std::string& /*peer_id*/) const override {
+    if (!maps_peer_ids) {
+      return std::optional<std::string>{};
+    }
     return std::optional<std::string>("account:peer");
   }
   Roe<std::optional<std::string>> MeshPeerIdForAccount(const std::string& account) const override {
@@ -106,6 +109,10 @@ public:
   bool OwnAccountDevice(const std::string& /*call_id*/, const std::string& peer_id) const override {
     return own_devices.count(peer_id) > 0;
   }
+  bool KnowsOwnAccountDevices() const override { return knows_own_devices; }
+  /** False: no PeerId is mapped to an account yet (a first call). */
+  bool maps_peer_ids = true;
+  bool knows_own_devices = true;
   std::unordered_map<std::string, std::string> account_to_peer;
   std::set<std::string> own_devices;
   /** V070 3: who arrived on the call's path (the first frame under its key). */
@@ -738,6 +745,38 @@ TEST_F(CallDirectPathTest, TheFirstKeyedFrameIsTheArrivalNeverFromOurOwnDevice) 
   callee.on_media(0, LiveFrameInfo{}, {2});
   AppRuntime::RunUIAndOwnerTasks();
   EXPECT_EQ(host_->arrivals, std::vector<std::string>{"account:peer"}) << "once, at the first frame";
+  OnCallsOwner([&] { bridge_->PrepareForTeardown(0); });
+}
+
+// V070 4, failing closed: an unmapped PeerId's leg under the key is the call's one remote only when our own account's
+// devices are known (the port wired, and the leg not one of them); unwired, it is no arrival and the CallAccept decides.
+TEST_F(CallDirectPathTest, AnUnmappedLegIsAnArrivalOnlyWhenOurDevicesAreKnown) {
+  const std::string call_id = "call:unmapped-arrival";
+  SeedActiveCall(call_id);
+  ASSERT_TRUE(keys_->PutEpochKey(call_id, 1, TestMediaKey()));
+  host_->maps_peer_ids = false;
+  const auto frame_from = [&](const std::string& peer_id) {
+    LivePairConnectParams params;
+    params.session_id = call_id;
+    params.media_epoch = 1;
+    params.peer_key = peer_id;
+    auto answer = transport_->inbound.Deliver(params);
+    for (int i = 0; i < 50 && !test::InboundHelloFake::Answered(answer); ++i) {
+      AppRuntime::RunUIAndOwnerTasks();
+    }
+    ASSERT_TRUE(test::InboundHelloFake::Answered(answer));
+    ASSERT_TRUE(answer->cbs.on_media);
+    answer->cbs.on_media(0, LiveFrameInfo{}, {1});
+    AppRuntime::RunUIAndOwnerTasks();
+  };
+
+  host_->knows_own_devices = false;
+  frame_from("12D3KooWUnmappedA");
+  EXPECT_TRUE(host_->arrivals.empty()) << "unwired: an unmapped PeerId could be our own device";
+
+  host_->knows_own_devices = true;
+  frame_from("12D3KooWUnmappedB");
+  EXPECT_EQ(host_->arrivals, std::vector<std::string>{"account:peer"}) << "wired and not ours: the call's one remote";
   OnCallsOwner([&] { bridge_->PrepareForTeardown(0); });
 }
 

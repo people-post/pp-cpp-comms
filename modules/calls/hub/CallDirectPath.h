@@ -285,8 +285,9 @@ private:
   LivePairCallbacks MakeBundleCallbacks(const std::string& call_id, uint32_t fixed_stream, const char* label,
                                         const std::string& inbound_peer_id = {});
   /**
-   * V070 3/4: who arrived on a leg from `peer_id`: its mapped account, else the call's sole remote; none for a device of
-   * our own account (a sibling's leg is never the accept).
+   * V070 3/4: who arrived on a leg from `peer_id`: its mapped account, else — when our account's devices are known —
+   * the call's sole remote; none for a device of our own account (a sibling's leg is never the accept), nor for an
+   * unmapped PeerId while our devices are not known (fail closed: the CallAccept decides).
    */
   std::optional<std::string> ArrivalIdentity(const std::string& call_id, const std::string& peer_id);
   void OnKeyProven(const std::string& call_id, const std::string& peer_id);

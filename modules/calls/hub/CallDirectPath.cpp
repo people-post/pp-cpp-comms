@@ -961,7 +961,12 @@ std::optional<std::string> CallDirectPath::ArrivalIdentity(const std::string& ca
       mapped && mapped->has_value() && !mapped->value().empty()) {
     return mapped->value();
   }
-  // Not learned yet (a first call): the key is the proof, and the call's one remote is who holds it (V070 3).
+  // Not learned yet (a first call): the key is the proof, and the call's one remote is who holds it (V070 3) — only
+  // when our own account's devices are known; else it could be one of them, and the CallAccept decides (H013).
+  if (!host_.KnowsOwnAccountDevices()) {
+    log().info << "an unmapped leg is no accept without our device list call_id=" << call_id << " peer=" << peer_id;
+    return std::nullopt;
+  }
   if (auto sole = host_.PeerIdentityForCall(call_id); sole && sole->has_value() && !sole->value().empty()) {
     return sole->value();
   }

@@ -46,6 +46,11 @@ public:
     (void)peer_id;
     return false;
   }
+  /**
+   * V070 4: whether OwnAccountDevice knows the account's device list (a product wired it). Without it a PeerId the calls
+   * have not mapped is never taken for the call's remote: it could be a device of our own account.
+   */
+  virtual bool KnowsOwnAccountDevices() const { return false; }
   /** V070 3: the CallAccept detail this device sent for `call_id` (sent again on the leg); none when it sent none. */
   virtual std::optional<std::string> AcceptSentForCall(const std::string& call_id) const {
     (void)call_id;
