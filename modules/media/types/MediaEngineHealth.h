@@ -174,6 +174,12 @@ struct MediaEngineHealth {
    * holds the session, and during a route change. Read-only: nothing is retried or reopened because of it.
    */
   int64_t mic_missing_ms = 0;
+  /**
+   * The mic is open and its level has stayed below the silence floor (−90 dBFS) this long, unmuted and not interrupted
+   * (ms; DESIGN § Mic health is a level); 0 when not. Reported on any input: a headset's own gate shows here too, and
+   * is never repaired.
+   */
+  int64_t mic_silent_ms = 0;
   /** The OS holds the audio session (a phone call, another app, Siri): nothing is heard either way until it gives the
    *  session back (I2). */
   bool os_has_session = false;

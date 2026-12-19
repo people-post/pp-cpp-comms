@@ -3,15 +3,28 @@
 #include "common/Logger.h"
 #include "common/Utilities.h"
 #include "common/Metrics.h"
+#include "media/AudioOwner.h"
 #include "media/AudioSession.h"
 
 #include <cstring>
 #include <string>
+#include <thread>
 #include "media/types/Names.h"
 
 namespace pp::media {
 
 namespace {
+
+/**
+ * What the audio owner publishes may have changed once this returns (an OS notice handled, a route applied, a release
+ * tried): it publishes again on its thread (AudioOwner::NoteChanged, never waits).
+ */
+struct NoteChangedOnReturn {
+  NoteChangedOnReturn() = default;
+  NoteChangedOnReturn(const NoteChangedOnReturn&) = delete;
+  NoteChangedOnReturn& operator=(const NoteChangedOnReturn&) = delete;
+  ~NoteChangedOnReturn() { AudioOwner::Instance().NoteChanged(); }
+};
 
 #if defined(PP_DEV_RESUME_RETRY_ONLY) && PP_DEV_RESUME_RETRY_ONLY
 /**
@@ -25,6 +38,11 @@ constexpr bool kRetryOnly = false;
 
 constexpr int kDeactivateRetries = 5;
 constexpr std::chrono::milliseconds kDeactivateRetry{150};
+/** AVAudioSessionErrorCodeInsufficientPriority ('!pri'): another session outranks ours now (R14). */
+constexpr long kInsufficientPriority = 561017449;
+/** Letting our own mixable activation go: a busy setActive:NO is retried this many times, this far apart (R9's). */
+constexpr int kLetGoTries = 3;
+constexpr std::chrono::milliseconds kLetGoRetry{150};
 
 using Clock = std::chrono::steady_clock;
 using TryResult = ResumeRetryChain::TryResult;
@@ -223,13 +241,13 @@ void IosAudioSession::InstallObserversOnce() {
  * then this marks the session interrupted again — never the other way round, which would lose it), mark it
  * interrupted and start the retry chain. Dropped when the call ended or a newer activation took the session by then.
  */
-void IosAudioSession::PostInterruptionBegan(const Clock::time_point began_at, const uint64_t gen) {
-  port_.PostResume([this, began_at, gen] {
+void IosAudioSession::PostInterruptionBegan(const Clock::time_point began_at, const uint64_t gen, const bool priority) {
+  port_.PostResume([this, began_at, gen, priority] {
     if (!session_active_.load() || session_gen_.load() != gen) {
       return;
     }
     AudioSession::NotifyInterruptionBegan();
-    BeginRetryChain(began_at);
+    BeginRetryChain(began_at, priority);
   });
 }
 
@@ -255,6 +273,7 @@ void IosAudioSession::ResumeSoonIfSessionFree() {
 // interruption handler (AudioSessionInterruptions.cpp). The app's state is kept for the chain.
 
 void IosAudioSession::OnInterruptionEnded() {
+  const NoteChangedOnReturn note;
   if (kRetryOnly) {
     SessionLog().info << "AudioSession interruption ended: ignored (retry only)";
   } else {
@@ -263,6 +282,7 @@ void IosAudioSession::OnInterruptionEnded() {
 }
 
 void IosAudioSession::OnInterruptionBegan(const std::optional<unsigned long> reason) {
+  const NoteChangedOnReturn note;
   const auto began_at = Clock::now();
   {
     // The OS has deactivated the session: CallKit's earlier didActivate no longer holds, whether or not a
@@ -277,7 +297,7 @@ void IosAudioSession::OnInterruptionBegan(const std::optional<unsigned long> rea
   }
   system_cv_.notify_all();
   if (!session_active_.load()) {
-    // Maybe ActivateForVoip is between its setActive:YES and marking the session in use: leave a note for it. Look
+    // Maybe the live activation is between its setActive:YES and marking the session in use: leave a note for it. Look
     // again afterwards, in case it marked the session in use meanwhile.
     began_before_marked_.store(true);
     if (!session_active_.load()) {
@@ -293,6 +313,8 @@ void IosAudioSession::OnInterruptionBegan(const std::optional<unsigned long> rea
 }
 
 void IosAudioSession::OnRouteChange(const IosRouteChangeReason reason) {
+  const NoteChangedOnReturn note;
+  AudioOwner::Instance().NoteDisturbance(); // a silence starting now is attributable to it (mic health)
   const bool call = session_active_.load();
   if (!call && !voice_playback_.load()) {
     return; // a call's route, or a voice message being played
@@ -325,6 +347,7 @@ void IosAudioSession::OnRouteChange(const IosRouteChangeReason reason) {
 }
 
 void IosAudioSession::OnAppState(const AppState state) {
+  const NoteChangedOnReturn note;
   app_state_.store(state);
   if (state != AppState::Active) {
     return;
@@ -347,6 +370,7 @@ void IosAudioSession::OnProtectedData(const bool available) {
 }
 
 void IosAudioSession::OnMediaServicesReset() {
+  const NoteChangedOnReturn note;
   PostResume(ResumeBy::Reset, /*reapply=*/true);
 }
 
@@ -374,6 +398,7 @@ void IosAudioSession::LogConfigureFailure(const char* what, const Port::Result& 
 }
 
 void IosAudioSession::ApplyRoute(const bool speaker_on) {
+  const NoteChangedOnReturn note;
   if (speaker_on && port_.OutputPort() == IosPortType::Receiver) {
     // On the earpiece with Speaker chosen: iOS may still count an earlier speaker override as set (CallKit's late
     // activation moved the call, R13), and the same override again would change nothing. Cleared first, it takes.
@@ -417,6 +442,7 @@ void IosAudioSession::ConfigureVoipSession() {
  * call (or ringback) activated the session meanwhile — then that one owns it.
  */
 void IosAudioSession::DeactivateAttempt(const uint64_t gen, const int attempts_left) {
+  const NoteChangedOnReturn note;
   Port::Result result;
   {
     std::lock_guard<std::mutex> lock(session_mu_);
@@ -436,9 +462,12 @@ void IosAudioSession::DeactivateAttempt(const uint64_t gen, const int attempts_l
   port_.ConsoleLog("AudioSession Deactivate: setActive:NO failed: code=" + std::to_string(result.code));
 }
 
-void IosAudioSession::ActivateForVoip() {
-  InstallObserversOnce();
-  ConfigureVoipSession();
+/**
+ * The live session's activation (its settings set before): CallKit's activation waited for at the call's start, then
+ * setActive:YES. A failure, or an interruption that came before the session was marked in use, starts the call held
+ * (the retry chain). The result is setActive's.
+ */
+IosAudioSessionPort::Result IosAudioSession::ActivateLive() {
   Port::Result active;
   uint64_t gen = 0;
   bool managed = false;
@@ -476,7 +505,7 @@ void IosAudioSession::ActivateForVoip() {
       active = port_.SetActive(true);
     }
     session_starts = !session_active_.exchange(true);
-    // The call has the session: a voice message that was playing was cut off without ReleaseVoice (a call holds the
+    // The call has the session: a voice message that was playing was cut off without its release (a call holds the
     // devices then), and its flag would label every later route change as voice playback.
     voice_playback_.store(false);
   }
@@ -484,10 +513,17 @@ void IosAudioSession::ActivateForVoip() {
     SessionLog().warning << "AudioSession ActivateForVoip: setActive failed code=" << active.code
                          << " interrupted=" << (AudioSession::IsInterrupted() ? 1 : 0);
   }
+  if (active.ok) {
+    // The live session subsumes a short holder's (the ring's, a clip's): it is not mixable any more.
+    ring_active_.store(false);
+    voice_active_.store(false);
+    mixable_active_.store(false);
+  }
   // The OS holds the session already (Siri, a phone call, another app: no "began" will come, it happened before the
   // session was marked in use), or took it between setActive:YES and the mark: either way the call starts interrupted.
+  // A refusal for priority too: held while the owner repairs it and retries.
   if (!active.ok || began_before_marked_.exchange(false)) {
-    PostInterruptionBegan(Clock::now(), gen);
+    PostInterruptionBegan(Clock::now(), gen, !active.ok && active.code == kInsufficientPriority);
   }
   if (session_starts) {
     // How this call's audio began: on the phone's call screen (CallKit owns the session: answered or placed there) or
@@ -502,8 +538,7 @@ void IosAudioSession::ActivateForVoip() {
                       << (activated_before ? 1 : 0) << " waited_ms=" << waited_ms
                       << " timed_out=" << (timed_out ? 1 : 0);
   }
-  ApplyRoute(speakerphone_.load());
-  LogRoute("ActivateForVoip");
+  return active;
 }
 
 void IosAudioSession::Deactivate() {
@@ -537,6 +572,7 @@ void IosAudioSession::SetSystemManaged(const bool managed) {
 }
 
 void IosAudioSession::NotifySystemActivation(const bool active) {
+  const NoteChangedOnReturn note;
   {
     std::lock_guard<std::mutex> lock(session_mu_);
     system_active_ = active;
@@ -559,19 +595,19 @@ void IosAudioSession::LogAttempt(const ResumeBy by, const ResumeAttempt& attempt
 
 /**
  * One try to take the live session back after the OS interrupted it (the OS also stopped the audio units), then let
- * media reopen (NotifyInterruptionEnded). On the resume queue only. Takes no lock and does not call ActivateForVoip (its
+ * media reopen (NotifyInterruptionEnded). On the resume queue only. Takes no lock and does not call ActivateLive (its
  * flag write and gen bump could re-mark an ended call's session as live). `reapply` (a media-services reset: the
  * session's settings are gone, and it needs the reopen whether or not an interruption was seen) sets the category and
  * mode again and skips the "still interrupted?" checks. Every attempt sets the category, mode, preferred sample rate and
- * IO buffer again before setActive:YES (as ActivateForVoip did before the queue): the OS may have reset them. Not under
- * session_mu_ (SetSpeakerphoneOn does the same without it).
+ * IO buffer again before setActive:YES (as the live activation does): the OS may have reset them. Not under
+ * session_mu_ (the output step does the same without it).
  *
  * Invariant: once Deactivate has returned, no path leaves the session active. Deactivate clears session_active_ before
  * its setActive:NO (DeactivateAttempt), and this checks the flag after its own setActive:YES — before the gen, because a
  * newer activation followed by a hang-up changes the gen too. Still set: Deactivate's setActive:NO comes after this
  * setActive:YES (it cannot have started yet), so it wins. Already clear: this undoes its own activation
  * (DeactivateAttempt, which stands back if anything activated since — that one owns the session now). A voice clip that
- * took the session after the hang-up is left alone: its ReleaseVoice ends it. The undo uses the gen read at the START of
+ * took the session after the hang-up is left alone: its claim's release ends it. The undo uses the gen read at the START of
  * the attempt (Deactivate does not bump it; every newer activation does, under the lock), so an activation between our
  * setActive:YES and the undo makes DeactivateAttempt stand down. Nothing waits on this queue, and no path takes
  * session_mu_ twice, so none of this can deadlock.
@@ -651,8 +687,15 @@ void LogChainStop(const ResumeRetryChain::StopReason reason) {
 
 } // namespace
 
+/** On the resume queue: the chain's next tick, at its delay (short steps after a refusal for priority); a tick scheduled
+ *  before is dropped. */
 void IosAudioSession::ScheduleTick() {
-  port_.PostResumeAfter(ResumeRetryChain::kInterval, [this] { RunTick(); });
+  const uint64_t gen = ++tick_gen_;
+  port_.PostResumeAfter(chain_.NextDelay(Clock::now()), [this, gen] {
+    if (gen == tick_gen_) {
+      RunTick();
+    }
+  });
 }
 
 /** On the resume queue: the chain's tick. One tick is pending at a time, and only while the chain runs. */
@@ -672,7 +715,7 @@ void IosAudioSession::RunTick() {
       break;
   }
   const ResumeAttempt attempt = TryResume(ResumeBy::Retry, /*reapply=*/false);
-  const auto outcome = chain_.OnTryResult(attempt.result, Clock::now());
+  const auto outcome = chain_.OnTryResult(attempt.result, Clock::now(), attempt.error_code == kInsufficientPriority);
   if (attempt.result == TryResult::Failed && (outcome.log_failure || kRetryOnly)) {
     LogAttempt(ResumeBy::Retry, attempt, outcome.failures);
   }
@@ -686,10 +729,15 @@ void IosAudioSession::RunTick() {
   }
 }
 
-/** On the resume queue: an interruption began at `began_at`; starts the retry chain unless one runs. */
-void IosAudioSession::BeginRetryChain(const Clock::time_point began_at) {
-  if (chain_.OnBegan(began_at)) {
-    SessionLog().info << "AudioSession retry chain started";
+/**
+ * On the resume queue: an interruption began at `began_at` (`priority`: a refusal for priority); starts the retry chain
+ * unless one runs, or its short steps (AR015: 100 ms doubling to 800 ms for 5 s, then the chain's interval).
+ */
+void IosAudioSession::BeginRetryChain(const Clock::time_point began_at, const bool priority) {
+  const bool running = chain_.Running();
+  if (chain_.OnBegan(began_at, priority)) {
+    SessionLog().info << "AudioSession retry chain " << (running ? "at short steps" : "started")
+                      << (priority ? " (refused for priority)" : "");
     ScheduleTick();
   }
 }
@@ -708,72 +756,176 @@ void IosAudioSession::RunResume(const ResumeBy by, const bool reapply) {
     if (!AudioSession::IsInterrupted()) {
       AudioSession::NotifyInterruptionBegan();
     }
-    BeginRetryChain(Clock::now());
+    BeginRetryChain(Clock::now(), /*priority=*/false);
   }
 }
 
-/**
- * A short holder's audio (a voice message, the incoming ring). Not while a call (or ringback) holds the session: the
- * call's session plays it. Cancels a call's pending delayed Deactivate (a new generation).
- */
-void IosAudioSession::ActivateShort(const Port::Category category, const uint32_t options, std::atomic<bool>& holder,
-                                    const char* what) {
-  std::lock_guard<std::mutex> lock(session_mu_);
+// The audio owner's steps (AR015, ao4). The owner walks its target with these on its thread, in DESIGN's order: the
+// category, the activation, the output; the deactivation once nobody wants audio. The live session (a call, its
+// ringback) keeps its bookkeeping (the generation, CallKit's activation, the retry chain); a short holder's (the ring,
+// a clip: out loud whatever the silent switch says, the ring over other apps' audio, which it ducks) is the owner's
+// claim, and its session is changed, never released and taken again.
+
+namespace {
+
+bool IsLiveShape(const audio_owner::SessionShape& shape) {
+  return shape.category == audio_owner::SessionCategory::PlayAndRecord &&
+         shape.mode == audio_owner::SessionMode::VoiceChat;
+}
+
+const char* ShortWhat(const audio_owner::SessionShape& shape) {
+  if (shape.mixes_with_others) {
+    return "ring";
+  }
+  return shape.category == audio_owner::SessionCategory::Playback ? "voice playback" : "voice recording";
+}
+
+} // namespace
+
+SessionStepResult IosAudioSession::SetSessionCategory(const audio_owner::SessionShape& shape) {
+  const NoteChangedOnReturn note;
+  InstallObserversOnce();
+  // iOS takes a category's options at the next setActive:YES (a mixable session made non-mixable stays mixable), and
+  // each activation of before set its category first: the walk activates after every category step.
+  SessionStepResult out;
+  out.renew_activation = true;
+  if (IsLiveShape(shape)) {
+    // The speaker as the call's output is in its settings too (DefaultToSpeaker): a live session takes it at once, as
+    // the person's tap did before; one not active yet takes it at its activation.
+    speakerphone_.store(shape.speaker_by_default);
+    ConfigureVoipSession();
+    out.renew_activation = !session_active_.load();
+    return out;
+  }
   if (session_active_.load()) {
-    return;
+    // The call left and a short claim stays (a clip after the call): its session goes on, changed, not released.
+    EndLiveSession();
   }
-  session_gen_.fetch_add(1);
-  const Port::Result category_result = port_.SetCategoryWithMode(category, Port::Mode::Default, options);
-  if (!category_result.ok) {
-    port_.ConsoleLog(std::string("AudioSession ") + what +
-                     ": setCategory failed: code=" + std::to_string(category_result.code));
+  Port::Category category = Port::Category::Playback;
+  uint32_t options = 0;
+  if (shape.mixes_with_others) {
+    options = Port::kMixWithOthers;
+    if (shape.ducks_others) {
+      options |= Port::kDuckOthers;
+    }
+  } else if (shape.category == audio_owner::SessionCategory::PlayAndRecord) {
+    category = Port::Category::PlayAndRecord;
+    options = Port::kDefaultToSpeaker | Port::kAllowBluetoothA2dp;
   }
-  const Port::Result active = port_.SetActive(true);
-  if (!active.ok) {
-    port_.ConsoleLog(std::string("AudioSession ") + what + ": setActive failed: code=" + std::to_string(active.code));
+  const Port::Result result = port_.SetCategoryWithMode(category, Port::Mode::Default, options);
+  if (!result.ok) {
+    port_.ConsoleLog(std::string("AudioSession ") + ShortWhat(shape) +
+                     ": setCategory failed: code=" + std::to_string(result.code));
+    out.ok = false;
+    out.code = result.code;
   }
-  holder.store(true);
-  // What iOS ended up with, and where it sends the sound: silence on a car stereo or headphones is read from this.
-  SessionLog().info << "AudioSession " << what << " activated: category=" << port_.CategoryForLog()
-                    << " mode=" << port_.ModeForLog() << " options=" << port_.CategoryOptionsForLog()
-                    << " set_category=" << OutcomeText(category_result) << " set_active=" << OutcomeText(active)
-                    << " outputs=" << port_.OutputsForLog();
+  return out;
 }
 
-void IosAudioSession::ReleaseShort(std::atomic<bool>& holder) {
-  if (!holder.exchange(false) || voice_active_.load() || ring_active_.load()) {
+SessionStepResult IosAudioSession::ActivateSession(const audio_owner::SessionShape& shape) {
+  const NoteChangedOnReturn note;
+  SessionStepResult out;
+  if (IsLiveShape(shape)) {
+    const Port::Result active = ActivateLive();
+    out.ok = active.ok;
+    out.code = active.code;
+    out.priority = !active.ok && active.code == kInsufficientPriority;
+    return out;
+  }
+  Port::Result active;
+  {
+    std::lock_guard<std::mutex> lock(session_mu_);
+    session_gen_.fetch_add(1);
+    active = port_.SetActive(true);
+    if (shape.mixes_with_others) {
+      ring_active_.store(true);
+    } else {
+      voice_active_.store(true);
+      voice_playback_.store(shape.category == audio_owner::SessionCategory::Playback);
+    }
+    mixable_active_.store(shape.mixes_with_others && active.ok);
+  }
+  if (!active.ok) {
+    port_.ConsoleLog(std::string("AudioSession ") + ShortWhat(shape) +
+                     ": setActive failed: code=" + std::to_string(active.code));
+  }
+  // What iOS ended up with, and where it sends the sound: silence on a car stereo or headphones is read from this.
+  SessionLog().info << "AudioSession " << ShortWhat(shape) << " activated: category=" << port_.CategoryForLog()
+                    << " mode=" << port_.ModeForLog() << " options=" << port_.CategoryOptionsForLog()
+                    << " set_active=" << OutcomeText(active) << " outputs=" << port_.OutputsForLog();
+  out.ok = active.ok;
+  out.code = active.code;
+  out.priority = !active.ok && active.code == kInsufficientPriority;
+  return out;
+}
+
+void IosAudioSession::ApplySessionOutput(const AudioSession::AudioOutput output) {
+  const bool speaker = output == AudioSession::AudioOutput::Speaker;
+  speakerphone_.store(speaker);
+  ApplyRoute(speaker);
+  LogRoute("output");
+}
+
+void IosAudioSession::DeactivateSession() {
+  speakerphone_.store(false); // the live session's output ends with it; the next one's comes with its settings
+  if (session_active_.load()) {
+    Deactivate();
+    mixable_active_.store(false);
     return;
   }
-  // Same busy retry as a call's Deactivate; it does nothing when a newer activation (a call) has the session.
+  voice_playback_.store(false);
+  voice_active_.store(false);
+  ring_active_.store(false);
+  mixable_active_.store(false);
+  // Same busy retry as a call's Deactivate; it does nothing when a newer activation has the session.
   DeactivateAttempt(session_gen_.load(), kDeactivateRetries);
 }
 
-// `playback` ignores the ring/silent switch and uses the loudspeaker when nothing else is plugged in.
-void IosAudioSession::ActivateForVoicePlayback() {
-  ActivateShort(Port::Category::Playback, 0, voice_active_, "voice playback");
-  if (voice_active_.load()) {
-    voice_playback_.store(true);
+/** The live session's bookkeeping ends while the session goes on for a short claim (Deactivate's, without setActive). */
+void IosAudioSession::EndLiveSession() {
+  session_active_.store(false);
+  AudioSession::ClearInterruption();
+  port_.PostResume([this] { chain_.ClearBegan(); });
+  (void)port_.OverrideOutputToSpeaker(false);
+}
+
+std::vector<AudioSession::AudioOutput> IosAudioSession::Outputs() {
+  using Output = AudioSession::AudioOutput;
+  // An iPhone has its receiver and its loudspeaker; a headset or a Bluetooth device is listed while it is the route.
+  std::vector<Output> outputs{Output::Earpiece, Output::Speaker};
+  const Output now = CurrentOutput();
+  if (now != Output::Unknown && now != Output::Earpiece && now != Output::Speaker) {
+    outputs.push_back(now);
   }
+  return outputs;
 }
 
-void IosAudioSession::ActivateForVoiceRecording() {
-  ActivateShort(Port::Category::PlayAndRecord, Port::kDefaultToSpeaker | Port::kAllowBluetoothA2dp, voice_active_,
-                "voice recording");
-}
-
-void IosAudioSession::ReleaseVoice() {
-  voice_playback_.store(false);
-  ReleaseShort(voice_active_);
-}
-
-// The ring as a phone's: out loud whatever the silent switch says (the app follows the ringer itself), over other
-// apps' audio, which is ducked while it rings.
-void IosAudioSession::ActivateForRing() {
-  ActivateShort(Port::Category::Playback, Port::kMixWithOthers | Port::kDuckOthers, ring_active_, "ring");
-}
-
-void IosAudioSession::ReleaseRing() {
-  ReleaseShort(ring_active_);
+bool IosAudioSession::LetGoOwnMixableActivation() {
+  for (int tries = 0; tries < kLetGoTries; ++tries) {
+    Port::Result result;
+    {
+      std::lock_guard<std::mutex> lock(session_mu_);
+      if (!mixable_active_.load()) {
+        return false;
+      }
+      result = port_.SetActive(false);
+      if (result.ok) {
+        mixable_active_.store(false);
+        ring_active_.store(false);
+      }
+    }
+    if (result.ok) {
+      SessionLog().info << "AudioSession let our ring's activation go: refused for priority while it stood";
+      return true;
+    }
+    if (!result.busy) {
+      SessionLog().warning << "AudioSession letting the ring's activation go failed code=" << result.code;
+      return false;
+    }
+    std::this_thread::sleep_for(kLetGoRetry);
+  }
+  SessionLog().warning << "AudioSession letting the ring's activation go: still busy";
+  return false;
 }
 
 std::function<void()> IosAudioSession::Reconcile(const int64_t now_ms) {
@@ -872,24 +1024,6 @@ AudioSession::AudioOutput IosAudioSession::CurrentOutput() {
     default:
       return Output::Other;
   }
-}
-
-void IosAudioSession::SetSpeakerphoneOn(const bool on) {
-  speakerphone_.store(on);
-  if (!session_active_.load()) {
-    SessionLog().info << "AudioSession speaker choice=" << (on ? 1 : 0) << " (kept for the next activation)";
-    return;
-  }
-  const Port::Result category = port_.SetCategory(Port::Category::PlayAndRecord, VoipOptions(on));
-  if (!category.ok) {
-    LogConfigureFailure("speaker category", category);
-  }
-  const Port::Result mode = port_.SetMode(ModeForRoute(on));
-  if (!mode.ok) {
-    LogConfigureFailure("speaker mode", mode);
-  }
-  ApplyRoute(on);
-  LogRoute("SetSpeakerphoneOn");
 }
 
 void IosAudioSession::NotifyVoiceProcessingStarted(const double sample_rate, const int channels, const int bypass,

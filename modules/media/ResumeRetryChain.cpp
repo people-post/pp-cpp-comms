@@ -1,19 +1,48 @@
 #include "media/ResumeRetryChain.h"
+
+#include <algorithm>
 #include "media/types/Names.h"
 
 namespace pp::media {
 
-bool ResumeRetryChain::OnBegan(const TimePoint now) {
+bool ResumeRetryChain::OnBegan(const TimePoint now, const bool priority) {
   began_ = true;
   began_at_ = now;
   tries_ = 0;
   failures_ = 0;
   skips_ = 0;
-  if (running_) {
-    return false;
+  if (!running_) {
+    running_ = true;
+    priority_steps_done_ = false;
+    if (priority) {
+      (void)StartPrioritySteps(now);
+    }
+    return true;
   }
-  running_ = true;
+  return priority && StartPrioritySteps(now);
+}
+
+bool ResumeRetryChain::StartPrioritySteps(const TimePoint now) {
+  if (priority_since_ || priority_steps_done_) {
+    return false; // running, or ran in this chain: the normal interval goes on
+  }
+  priority_since_ = now;
+  priority_step_ = kPriorityFirstStep;
   return true;
+}
+
+std::chrono::milliseconds ResumeRetryChain::NextDelay(const TimePoint now) {
+  if (!priority_since_) {
+    return kInterval;
+  }
+  if (now - *priority_since_ >= kPriorityStepsFor) {
+    priority_since_.reset();
+    priority_steps_done_ = true;
+    return kInterval;
+  }
+  const std::chrono::milliseconds step = priority_step_;
+  priority_step_ = std::min(priority_step_ * 2, kPriorityMaxStep);
+  return step;
 }
 
 ResumeRetryChain::TickDecision ResumeRetryChain::OnTick(const bool session_active, const bool interrupted,
@@ -41,7 +70,8 @@ ResumeRetryChain::TickDecision ResumeRetryChain::OnTick(const bool session_activ
   return decision;
 }
 
-ResumeRetryChain::TryOutcome ResumeRetryChain::OnTryResult(const TryResult result, const TimePoint now) {
+ResumeRetryChain::TryOutcome ResumeRetryChain::OnTryResult(const TryResult result, const TimePoint now,
+                                                           const bool priority) {
   TryOutcome outcome;
   switch (result) {
     case TryResult::Ok:
@@ -52,6 +82,9 @@ ResumeRetryChain::TryOutcome ResumeRetryChain::OnTryResult(const TryResult resul
       began_ = false;
       break;
     case TryResult::Failed:
+      if (priority) {
+        (void)StartPrioritySteps(now);
+      }
       ++failures_;
       outcome.reschedule = true;
       outcome.failures = failures_;

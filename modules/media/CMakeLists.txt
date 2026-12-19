@@ -24,6 +24,8 @@ if(NOT PP_HEADLESS)
       AudioSessionInterruptions.cpp
       AndroidAudioSession.cpp
       AudioIo.cpp
+      AudioOwner.cpp
+      AudioOwnerTarget.cpp
       AudioSessionPlatform.cpp
       CameraModeChoice.h
       DecodeStallPolicy.h

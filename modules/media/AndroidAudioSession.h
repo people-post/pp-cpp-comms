@@ -1,8 +1,9 @@
 #pragma once
-// Android's audio session logic, portable (audio-resilience B4, AR004): the call's audio mode and speaker route through
-// the host, the call's audio focus as an interruption (AudioFocusInterruption), and the capture hints — over
-// AndroidAudioSessionPort. The Android backend (AudioSession_Android.cpp) runs it on the app's host and SDL; tests run
-// the same logic on an emulated phone.
+// Android's audio session logic, portable (audio-resilience B4, AR004): the audio owner's steps (AR015, ao5) as the
+// call's audio mode and focus (the host's, set together) and its communication device (the speaker route), the call's
+// audio focus as an interruption (AudioFocusInterruption), and the capture hints — over AndroidAudioSessionPort. The
+// Android backend (AudioSession_Android.cpp) runs it on the app's host and SDL; tests run the same logic on an emulated
+// phone.
 
 #include "media/AudioFocusInterruption.h"
 #include "media/AudioSessionPlatform.h"
@@ -43,16 +44,19 @@ public:
 
   explicit AndroidAudioSession(AndroidAudioSessionPort& port) : port_(port) {}
 
-  void ActivateForVoip() override;
-  void Deactivate() override;
-  // Voice messages: SDL opens playback with the media role (speaker, media volume) and capture needs no switch; there
-  // is no call screen owning the session: those entry points keep the defaults.
+  // The audio owner's steps (AudioSessionPlatform; AR015). The live session (a call, its ringback) is the call's mode
+  // and focus (the category step), marked active (the activation) and routed (the output). The ring and voice clips
+  // have nothing to set: SDL opens their playback with the media role (speaker, media volume), and no call screen owns
+  // the session.
+  SessionStepResult SetSessionCategory(const audio_owner::SessionShape& shape) override;
+  SessionStepResult ActivateSession(const audio_owner::SessionShape& shape) override;
+  void ApplySessionOutput(AudioSession::AudioOutput output) override;
+  void DeactivateSession() override;
+  std::vector<AudioSession::AudioOutput> Outputs() override;
+
   bool SupportsSpeakerToggle() override { return QueryHasEarpieceRoute(); }
-  bool IsSpeakerphoneOn() override { return speakerphone_.load(); }
   AudioSession::AudioOutput CurrentOutput() override;
   std::string RouteStateForLog() override;
-  void SetSpeakerphoneOn(bool on) override;
-  void ForgetSpeakerChoice() override;
   bool SpeakerToggleNeedsDeviceReopen() override { return true; }
   bool MicNotOpenHintApplies() override { return true; }
   bool HasOwnMic() override { return true; }
@@ -71,9 +75,12 @@ public:
   State StateForTest() const;
 
 private:
+  /** The live session ends: the route back on the earpiece, the call's mode and focus let go. */
+  void EndLiveSession();
   void RouteSpeakerLocked(bool on);
   void ApplySpeakerphoneLocked(bool on);
-  void ApplyVoipModeLocked(bool active);
+  /** The call's mode and focus on or off (the host's); true when the host took the call. */
+  bool ApplyVoipModeLocked(bool active);
   void RestoreCallRouteLocked();
   bool TakeFocusStepLocked(AudioFocusInterruption::Step step);
   void RetakeFocusIfLost(const char* why);
@@ -81,22 +88,24 @@ private:
 
   AndroidAudioSessionPort& port_;
 
-  /** The call's speaker choice: default earpiece; kept across Deactivate (a media rebuild), cleared when the call ends. */
+  /** The live session's output as the owner's output step set it: the speaker or the earpiece. Focus back and the
+   *  reconciliation put it back. */
   std::atomic<bool> speakerphone_{false};
   /** Where the call is heard, as the reconciliation last read it (AudioSession::AudioOutput); Unknown between calls. */
   std::atomic<int> last_output_{0};
   std::atomic<bool> session_active_{false};
   /**
-   * The speaker route: every MediaHost::set_speakerphone call and `routed_` under one lock, from the engine's capture
-   * thread (ActivateForVoip, under MediaEngine's g_audio_session_mu), the ringback thread, the UI thread and the main
-   * thread (focus back, under focus_mu_). Lock order: g_audio_session_mu, then focus_mu_, then route_mu_; nothing but
-   * the host's call runs under it (the host posts focus changes to its main looper, never calls back into it
-   * synchronously).
+   * The speaker route: every MediaHost::set_speakerphone call and `routed_` under one lock, from the audio owner's
+   * thread (its steps), the capture thread (the reconciliation's repair) and the main thread (focus back, under
+   * focus_mu_). Lock order: focus_mu_, then route_mu_; nothing but the host's call runs under it (the host posts focus
+   * changes to its main looper, never calls back into it synchronously).
    */
   mutable std::mutex route_mu_;
-  /** What the route was last set to here, under route_mu_; set only when the host's call went through. The next
-   *  activation routes again when it differs from the choice. */
+  /** What the route was last set to here, under route_mu_; set only when the host's call went through. The output step
+   *  routes again only when it differs from the output (SpeakerRouteRules.h). */
   RoutedSpeaker routed_ = RoutedSpeaker::Unknown;
+  /** The output step routed in this live session (under route_mu_): its first routes whatever `routed_` says. */
+  bool routed_this_session_ = false;
   /**
    * The call's audio focus as an interruption. Its lock also keeps a focus coming back (the main thread) from putting
    * the call's route back after Deactivate let it go.

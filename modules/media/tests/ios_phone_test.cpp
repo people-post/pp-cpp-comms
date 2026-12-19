@@ -544,6 +544,7 @@ void LateCallKitActivationOnASpeakerCall(const IosCallKitRoute route, const bool
     EXPECT_TRUE(media_testing::WaitUntil([&phone] { return phone.Read().output == IosPortType::Speaker; }, kRecover))
         << "the speaker the call chose";
   }
+  ASSERT_TRUE(phone.Settle()); // the screen reads what the audio owner published after the route came back
   EXPECT_EQ(AudioSession::CurrentOutput(), AudioSession::AudioOutput::Speaker);
   EXPECT_TRUE(rig.KeepBothHearing());
   ASSERT_TRUE(rig.Stop());
@@ -821,16 +822,22 @@ TEST(IosPhoneTest, AReopenDoesNotDropAnInterruptionStillQueued) {
   FaultScript script;
   EmulatedIosPhone phone(script);
   IosAudioSession& session = phone.Session();
-  session.ActivateForVoip(); // the call
+  audio_owner::SessionShape live;
+  live.active = true;
+  live.category = audio_owner::SessionCategory::PlayAndRecord;
+  live.mode = audio_owner::SessionMode::VoiceChat;
+  (void)session.SetSessionCategory(live); // the call
+  (void)session.ActivateSession(live);
   std::promise<void> release;
   std::shared_future<void> released = release.get_future().share();
   phone.PostResume([released] { released.wait(); }); // the resume queue is busy for a moment
   session.OnInterruptionBegan(std::nullopt);         // its "began" step waits behind it
-  session.ActivateForVoip();                         // a voice-processing open, as the unit is built
+  (void)session.SetSessionCategory(live);            // a voice-processing open, as the unit is built
+  (void)session.ActivateSession(live);
   release.set_value();
   EXPECT_TRUE(phone.Settle());
   EXPECT_TRUE(AudioSession::IsInterrupted()) << "the interruption was dropped as another session's";
-  session.Deactivate();
+  session.DeactivateSession();
   EXPECT_TRUE(phone.Settle());
 }
 

@@ -82,6 +82,8 @@ const char* DeathName(const std::optional<StreamDeath>& death) {
       return "Errors";
     case StreamDeath::Zeros:
       return "GivesZeros";
+    case StreamDeath::NearSilence:
+      return "GivesNearSilence";
   }
   return "";
 }

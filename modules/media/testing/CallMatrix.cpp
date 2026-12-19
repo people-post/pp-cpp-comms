@@ -17,6 +17,10 @@ namespace {
 using Clock = std::chrono::steady_clock;
 using std::chrono::milliseconds;
 
+/** M1: how long the ring waits for the call's hold, and then lets go (G15: 86 ms after the call's activation). */
+constexpr milliseconds kRingReleaseWait{1000};
+constexpr milliseconds kRingReleaseAfterCall{86};
+
 int64_t MsSince(const Clock::time_point from) {
   return std::chrono::duration_cast<milliseconds>(Clock::now() - from).count();
 }
@@ -37,7 +41,8 @@ int64_t TimeUntil(const std::function<bool()>& done, const milliseconds budget) 
 
 /** I2's read-out today: the OS has the session, or the engine says the mic is missing or gives nothing. */
 bool EngineSaysSo(const MediaEngineHealth& health) {
-  return AudioSession::IsInterrupted() || health.capture_lost || !health.capture_available || health.mic_missing_ms > 0;
+  return AudioSession::IsInterrupted() || health.capture_lost || !health.capture_available ||
+         health.mic_missing_ms > 0 || health.mic_silent_ms > 0;
 }
 
 /** The phone's engine decodes the far end's tone (PhoneCallRig::PhoneDecodesFar, from a health read). */
@@ -75,8 +80,34 @@ public:
 
   CaseOutcome Run(const Moment moment) {
     switch (moment) {
+      case Moment::Ringing: {
+        // The ring holds the session; the answer in the app comes while it rings, and the ring stops after it.
+        AudioSession::ActivateForRing();
+        const auto began = Clock::now();
+        if (!disruption_.begin(rig_.Phone())) {
+          AudioSession::ReleaseRing();
+          out_.applies = false;
+          break;
+        }
+        std::this_thread::sleep_for(kRingBeforeAnswer);
+        const bool started = Start("call:matrix");
+        // G15's order: the call's activation, then the ring's release (86 ms later on the phone).
+        TimeUntil([] { return !AudioSession::VoipHolders().empty(); }, kRingReleaseWait);
+        std::this_thread::sleep_for(kRingReleaseAfterCall);
+        AudioSession::ReleaseRing();
+        if (started && FinishDisruption(began, /*heard_before=*/false)) {
+          HangUpAndCheck();
+        }
+        break;
+      }
       case Moment::Connecting:
-        if (Start("call:matrix") && Disrupt(/*heard_before=*/false)) {
+        // Once the call holds the session, before it is heard: a start whose io thread had not yet claimed it made
+        // the moment a race (Android's focus not yet asked, so a take was refused at random).
+        if (!Start("call:matrix")) {
+          break;
+        }
+        (void)TimeUntil([] { return !AudioSession::VoipHolders().empty(); }, kRingReleaseWait);
+        if (Disrupt(/*heard_before=*/false)) {
           HangUpAndCheck();
         }
         break;
@@ -328,6 +359,8 @@ const char* Mark(const std::optional<bool>& held) {
 
 const char* MomentName(const Moment moment) {
   switch (moment) {
+    case Moment::Ringing:
+      return "Ringing";
     case Moment::Connecting:
       return "Connecting";
     case Moment::InCall:

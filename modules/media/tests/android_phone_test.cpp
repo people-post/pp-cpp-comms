@@ -1,3 +1,4 @@
+#include "media/AudioOwner.h"
 #include "media/AudioSession.h"
 #include "media/HearingMeter.h"
 #include "media/testing/AudioIoRig.h"
@@ -9,10 +10,12 @@
 
 #include <chrono>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <thread>
 #include <tuple>
+#include <vector>
 
 namespace pp::media {
 namespace {
@@ -29,6 +32,7 @@ using media_testing::AndroidRules;
 using media_testing::AndroidTaker;
 using media_testing::AudioIoRig;
 using media_testing::EmulatedAndroidPhone;
+using media_testing::FaultDeviceBackend;
 using media_testing::FaultScript;
 using media_testing::HoldsFor;
 using media_testing::PhoneCallRig;
@@ -234,6 +238,8 @@ const char* DeathWord(const std::optional<StreamDeath> death) {
       return "Errors";
     case StreamDeath::Zeros:
       return "GivesZeros";
+    case StreamDeath::NearSilence:
+      return "GivesNearSilence";
   }
   return "";
 }
@@ -495,6 +501,143 @@ TEST(AndroidPhoneTest, ARedialBeforeTheEndedCallsCleanupIsNotLeftOnHold) {
   EXPECT_TRUE(heard) << "I1: phone hears " << rig.PhoneHearsFar() << " far hears " << rig.FarHearsPhone();
   EXPECT_EQ(phone.Read().mode, Mode::InCommunication) << "the ended call's cleanup took the redial's mode";
   ASSERT_TRUE(rig.Stop());
+}
+
+// ao5: the audio owner walks Android with its steps (AR015). The live session is the call's mode and focus (the
+// category step), then its route (the output step); a ring and a clip set nothing; the empty target gives all back.
+
+class AndroidOwnerStepsTest : public ::testing::Test {
+protected:
+  AndroidOwnerStepsTest() { AudioSession::ClearInterruption(); }
+  ~AndroidOwnerStepsTest() override { AudioSession::ClearInterruption(); }
+
+  static AudioOwner& Owner() { return AudioOwner::Instance(); }
+
+  /** A mic opened as a call's would be (the route rule reads it), on the phone's devices. */
+  std::unique_ptr<IAudioEndpoint> OpenMic() {
+    return backend_.OpenAudio(MediaDeviceKind::Mic, AudioDeviceFormat{48000, 1}, [] { return true; }, nullptr);
+  }
+
+  FaultScript script_;
+  FaultDeviceBackend backend_{script_};
+};
+
+TEST_F(AndroidOwnerStepsTest, ACallTakesTheModeAndFocusThenTheRouteAndTheEndGivesThemBack) {
+  EmulatedAndroidPhone phone(script_);
+  AudioOwner::Claim call = Owner().Post(AudioOwner::ClaimKind::Call, "call:a");
+  call.WaitApplied();
+  EXPECT_TRUE(phone.Settle());
+  EmulatedAndroidPhone::Snapshot os = phone.Read();
+  EXPECT_EQ(os.mode, Mode::InCommunication);
+  EXPECT_TRUE(os.focus);
+  EXPECT_EQ(os.output, Output::Earpiece);
+  EXPECT_EQ(os.route_pushes, 1) << "the session's first output step routes";
+  EXPECT_EQ(Owner().Read()->outputs, (std::vector<AudioSession::AudioOutput>{AudioSession::AudioOutput::Earpiece,
+                                                                             AudioSession::AudioOutput::Speaker}));
+  call.Release();
+  call.WaitApplied();
+  EXPECT_TRUE(phone.Settle());
+  os = phone.Read();
+  EXPECT_EQ(os.mode, Mode::Normal);
+  EXPECT_FALSE(os.focus);
+  EXPECT_FALSE(os.speaker_asked);
+}
+
+// The person's speaker tap is the output step: routed once with the mic closed (the engine's route-change window), and
+// a reapply (a reopen) sets the mode again but never pushes the unchanged route (A7).
+TEST_F(AndroidOwnerStepsTest, TheSpeakerIsRoutedOnceAndNeverPushedAgainUnchanged) {
+  EmulatedAndroidPhone phone(script_);
+  AudioOwner::Claim call = Owner().Post(AudioOwner::ClaimKind::Call, "call:a");
+  call.WaitApplied();
+  Owner().SetOutputChoiceAndWait(AudioSession::AudioOutput::Speaker);
+  EmulatedAndroidPhone::Snapshot os = phone.Read();
+  EXPECT_TRUE(os.speaker_asked);
+  EXPECT_EQ(os.output, Output::Speaker);
+  const int pushes = os.route_pushes;
+  const int mode_sets = os.mode_sets;
+  Owner().Reapply(call);
+  call.WaitApplied();
+  os = phone.Read();
+  EXPECT_EQ(os.route_pushes, pushes) << "the unchanged route was pushed again";
+  EXPECT_GT(os.mode_sets, mode_sets) << "a reapply sets the call's mode again (an OEM route change can drop it)";
+  Owner().SetOutputChoiceAndWait(std::nullopt);
+  call.Release();
+  call.WaitApplied();
+  EXPECT_FALSE(phone.Read().speaker_asked);
+}
+
+// A choice forgotten as the call ends, its mic still open: no route under the open recording stream; the session's end,
+// after the mic closed, routes back.
+TEST_F(AndroidOwnerStepsTest, AForgottenChoiceWaitsForTheMicToClose) {
+  EmulatedAndroidPhone phone(script_);
+  AudioOwner::Claim call = Owner().Post(AudioOwner::ClaimKind::Call, "call:a");
+  call.WaitApplied();
+  Owner().SetOutputChoiceAndWait(AudioSession::AudioOutput::Speaker);
+  ASSERT_TRUE(phone.Read().speaker_asked);
+  std::unique_ptr<IAudioEndpoint> mic = OpenMic();
+  ASSERT_TRUE(mic);
+  const int pushes = phone.Read().route_pushes;
+  Owner().SetOutputChoiceAndWait(std::nullopt);
+  EXPECT_EQ(phone.Read().route_pushes, pushes) << "routed under an open recording stream";
+  EXPECT_TRUE(phone.Read().speaker_asked);
+  mic.reset();
+  call.Release();
+  call.WaitApplied();
+  EXPECT_FALSE(phone.Read().speaker_asked) << "the session's end routes back";
+}
+
+// A tablet has one output: the call plays there, chosen or not (and the next call's first step routes again).
+TEST_F(AndroidOwnerStepsTest, ATabletPlaysOnItsOneOutput) {
+  AndroidRules rules;
+  rules.earpiece = false;
+  EmulatedAndroidPhone phone(script_, rules);
+  for (int call_n = 0; call_n < 2; ++call_n) {
+    AudioOwner::Claim call = Owner().Post(AudioOwner::ClaimKind::Call, "call:tablet");
+    call.WaitApplied();
+    EXPECT_TRUE(phone.Read().speaker_asked) << "call " << call_n;
+    EXPECT_EQ(phone.Read().output, Output::Speaker);
+    call.Release();
+    call.WaitApplied();
+  }
+}
+
+// The ring and a clip set nothing on Android (SDL's media role plays them); ring → call takes the call's mode once.
+TEST_F(AndroidOwnerStepsTest, TheRingAndAClipSetNothingAndRingThenCallTakesTheModeOnce) {
+  EmulatedAndroidPhone phone(script_);
+  AudioSession::ActivateForRing();
+  AudioSession::ActivateForVoicePlayback();
+  EmulatedAndroidPhone::Snapshot os = phone.Read();
+  EXPECT_EQ(os.mode, Mode::Normal);
+  EXPECT_EQ(os.mode_sets, 0);
+  EXPECT_EQ(os.route_pushes, 0);
+  AudioSession::ReleaseVoice();
+  AudioOwner::Claim call = Owner().Post(AudioOwner::ClaimKind::Call, "call:a");
+  call.WaitApplied();
+  AudioSession::ReleaseRing();
+  os = phone.Read();
+  EXPECT_EQ(os.mode, Mode::InCommunication);
+  EXPECT_EQ(os.mode_sets, 1);
+  call.Release();
+  call.WaitApplied();
+  EXPECT_EQ(phone.Read().mode, Mode::Normal);
+}
+
+// A focus loss is a disturbance the mic's health attributes a silence to (DESIGN § Mic health is a level).
+TEST_F(AndroidOwnerStepsTest, AFocusChangeIsADisturbance) {
+  EmulatedAndroidPhone phone(script_);
+  AudioOwner::Claim call = Owner().Post(AudioOwner::ClaimKind::Call, "call:a");
+  call.WaitApplied();
+  EXPECT_TRUE(phone.Settle());
+  const int64_t before = Owner().LastDisturbanceMs();
+  std::this_thread::sleep_for(5ms);
+  ASSERT_TRUE(phone.TakeBegins(AndroidTaker::OtherApp));
+  EXPECT_TRUE(phone.Settle());
+  EXPECT_GT(Owner().LastDisturbanceMs(), before);
+  EXPECT_TRUE(AudioSession::IsInterrupted());
+  phone.TakeEnds();
+  EXPECT_TRUE(WaitUntil([] { return !AudioSession::IsInterrupted(); }));
+  call.Release();
+  call.WaitApplied();
 }
 
 } // namespace

@@ -103,23 +103,31 @@ Before ar4, so ar4's random sequences test the owner's model. Each step lands wi
 are red until ao4.
 
 - [x] ao0 — Design: AR015, DESIGN § The audio owner, R14–R17, D9, G15–G18; reviewed; accepted (Hongwei, 2026-12-18)
-- [ ] ao1 — The target function and its types (claims, facts, target), tested alone over every combination; nothing
-  calls it yet
-- [ ] ao2 — The emulator: R14–R17 with their variants; D9 in the iOS matrix at M1, M2 and M3 under O1 and O2, each kind
+- [x] ao1 — The target function and its types (claims, facts, target), tested alone over every combination; nothing
+  calls it yet (`media/AudioOwnerTarget`: the target, the next step and the mic's health by level)
+- [x] ao2 — The emulator: R14–R17 with their variants; D9 in the iOS matrix at M1, M2 and M3 under O1 and O2, each kind
   of the product's notice and "never told"; the
   incident's case (`AnswerInTheAppWhileThePushsSystemCallEnds`), G16's and G17's cases and G18's slow close, recorded
   red
-- [ ] ao3 — The owner in front of the session, behaviour-neutral: its thread and device worker; `VoipHold`,
+- [x] ao3 — The owner in front of the session, behaviour-neutral: its thread and device worker; `VoipHold`,
   `ActivateShort` and the ring's and clips' calls become claims, one user at a time; the screen's reads take the
   published state; the `AudioSession` functions a product calls stay as thin posts and reads on the owner, deprecated
-  by doc comment (removed in a later major), so a pin move needs no change in a product
-- [ ] ao4 — The behaviour, each change with its case going green: the ordered steps (ring → call one category
-  change), the system call fact and the priority retries, the fallback as a mismatch, the mic's level, the end tone
-  behind the close, the outputs from the OS
-- [ ] ao5 — Android and desktop through the same owner (focus and mode as facts and steps); the Android matrix green
-- [ ] The product's side handed over: the system call notice (DESIGN § Findings, handed to their owners)
+  by doc comment (removed in a later major), so a pin move needs no change in a product (`media/AudioOwner`; the
+  device worker moved to ao4, with the steps that give it work; G18's screen reads green)
+- [x] ao4 — The behaviour, each change with its case going green: the ordered steps (ring → call one category
+  change) and the device worker that runs their opens and closes, the system call fact and the priority retries, the fallback as a mismatch, the mic's level, the end tone
+  behind the close, the outputs from the OS (iOS walks the steps; R18 added; the ring → call repair; G15–G18 and
+  D9's `WhileRing` reds green; the speaker choice is the Call claim's output choice, `SetSpeakerphoneOn` and
+  `ForgetSpeakerChoice` deprecated by doc comment)
+- [x] ao5 — Android and desktop through the same owner (focus and mode as facts and steps); the Android matrix green
+  (every platform walks the owner's steps; the paths of before gone from `AudioSessionPlatform`; the owner's priority
+  retry timer folded into iOS's retry chain, which stays: DESIGN § What moves; v0.40.0)
+- [x] The product's side handed over: the system call notice, the output choice, `mic_silent_ms`, the end tone claim
+  and CallKit's delegate queue (DESIGN § Findings, handed to their owners)
 
-**Exit:** the incident's case and D9 green under every variant; no OS session call outside the owner's thread.
+**Exit:** the incident's case and D9 green under every variant; no OS session call outside the owner's thread. After
+ao5 the first holds; the second does not yet: iOS's resume queue and Android's focus notices and reconcile tick still
+take the session for the call the owner serves (DESIGN § What moves).
 
 The build (ao1–ao5) is one branch and one draft PR, a commit per step.
 

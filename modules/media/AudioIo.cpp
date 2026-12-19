@@ -1,6 +1,7 @@
 #include "media/AudioIo.h"
 #include "media/MicPermission.h"
 #include "media/AudioSession.h"
+#include "media/AudioOwnerTarget.h"
 #include "media/CaptureStarvePolicy.h"
 #include "media/MediaThreadName.h"
 #include "media/PlatformLog.h"
@@ -10,6 +11,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <utility>
 #include "media/types/Names.h"
 
@@ -41,6 +43,11 @@ constexpr int64_t kReconcileEveryMs = 1000;
 constexpr auto kEndDrainBudget = std::chrono::milliseconds(1000);
 
 /** The engine's log channel: the device lines read as they always did. */
+/** The mic-health floor (MicLevel::kSilentPeakDbfs, −90 dBFS) as a 16-bit peak: ±1 is below it, ±2 above. */
+constexpr int kSilentPeak = 1;
+static_assert(audio_owner::MicLevel::kSilentPeakDbfs > -90.31F && audio_owner::MicLevel::kSilentPeakDbfs < -84.29F,
+              "kSilentPeak follows the floor: a peak of 1 is -90.3 dBFS, of 2 is -84.3 dBFS");
+
 logging::Logger& IoLog() {
   static logging::Logger log = logging::getLogger("MediaEngine");
   return log;
@@ -88,6 +95,7 @@ AudioIo::~AudioIo() {
   SignalStop();
   JoinIo("audio io destroyed");
   JoinPlayout("audio io destroyed");
+  ReleaseSession(); // a claim still held is taken back before the destructor returns, as the hold's was
 }
 
 bool AudioIo::SkipOpen() const {
@@ -104,14 +112,16 @@ bool AudioIo::CaptureClosesBeforeRouteChange() const {
   return forced >= 0 ? forced != 0 : AudioSession::SpeakerToggleNeedsDeviceReopen();
 }
 
-/** The io thread: the call's hold on the OS session, taken at the first open and applied again at each reopen. Never
- *  under the client's media lock. */
+/** The io thread: the call's claim on the OS session, posted at the first open and served again at each reopen; the
+ *  devices open once the owner has served it. Never under the client's media lock. */
 void AudioIo::ActivateSession() {
-  if (voip_hold_) {
-    AudioSession::ReapplyVoip();
+  AudioOwner& owner = AudioOwner::Instance();
+  if (voip_claim_) {
+    owner.Reapply(voip_claim_);
   } else {
-    voip_hold_ = AudioSession::VoipHold::Take(holder_);
+    voip_claim_ = owner.Post(AudioOwner::ClaimKind::Call, holder_);
   }
+  voip_claim_.WaitApplied();
   // What the call wants and what the route is after it (the route push itself is the session's decision).
   if (const std::string route = AudioSession::RouteStateForLog(); !route.empty()) {
     IoLog().info << "audio session held by " << holder_ << " " << route;
@@ -119,7 +129,8 @@ void AudioIo::ActivateSession() {
 }
 
 void AudioIo::ReleaseSession() {
-  voip_hold_.Release();
+  voip_claim_.Release();
+  voip_claim_.WaitApplied();
 }
 
 void AudioIo::Start(const Spec spec, std::string holder) {
@@ -131,6 +142,8 @@ void AudioIo::Start(const Spec spec, std::string holder) {
   capture_running_ = true;
   reopen_requested_.store(false, std::memory_order_relaxed);
   reopen_retry_voice_.store(false, std::memory_order_relaxed);
+  pair_asked_ = std::make_shared<std::atomic<bool>>(false); // an ask for the session before is not this one's
+  mic_silent_ms_.store(0, std::memory_order_relaxed);
   voice_duplex_opened_ = false;
   vpio_disabled_for_session_.store(false, std::memory_order_relaxed);
   io_stage_.Set(MediaThreadStage::Idle);
@@ -299,6 +312,7 @@ AudioIo::Health AudioIo::ReadHealth() const {
               reopen_requested_.load(std::memory_order_acquire);
   h.route_change_pending =
       route_state_.load(std::memory_order_acquire) != static_cast<int>(IMediaView::AudioRouteChange::None);
+  h.mic_silent_ms = mic_silent_ms_.load(std::memory_order_acquire);
   return h;
 }
 
@@ -331,8 +345,9 @@ Roe<void> AudioIo::EnsureLeases(const bool reopen, const bool retry_voice) {
     if (reopen &&
         ((mic_lease_ && mic_lease_->IsVoiceDuplex()) || (speaker_lease_ && speaker_lease_->IsVoiceDuplex()))) {
       CloseDevicesLocked();
-    } else if (reopen && retry_voice && voice_duplex_opened_ && (mic_lease_ || speaker_lease_) &&
-               !vpio_disabled_for_session_.load(std::memory_order_acquire)) {
+    } else if (reopen && retry_voice && (voice_duplex_opened_ || Devices().HasVoiceUnit().value_or(false)) &&
+               (mic_lease_ || speaker_lease_) && !vpio_disabled_for_session_.load(std::memory_order_acquire)) {
+      // The device has the unit (it opened before, or it failed at the start for a reason of the moment: G16).
       // Fell back to separate devices while voice processing was meant to run: let them go so the pair is tried.
       IoLog().info << "audio reopen: trying voice processing again";
       CloseDevicesLocked();
@@ -346,7 +361,7 @@ Roe<void> AudioIo::EnsureLeases(const bool reopen, const bool retry_voice) {
   if (voip) {
     // VoIP audio session only when the mic is ours (a playback-only viewer is not a call).
     // Re-asserted on reopen too: Android route changes can drop MODE_IN_COMMUNICATION. A caller ringback holds the
-    // session too, apart: its release never ends this call's (AudioSession::VoipHold).
+    // session too, apart: its release never ends this call's (each is its own claim, AudioOwner).
     if (reopen) {
       // Activating may touch the OS route (communication mode): the mic goes first (Android).
       CloseMicBeforeRoute(mic.get());
@@ -395,7 +410,27 @@ Roe<void> AudioIo::EnsureLeases(const bool reopen, const bool retry_voice) {
     waiting_.store((spec_.capture && !mic_lease_) || (spec_.playback && !speaker_lease_), std::memory_order_release);
   }
   client_.OnCaptureOpened();
+  if (voip) {
+    ReportDevicesToOwner();
+  }
   return {};
+}
+
+void AudioIo::ReportDevicesToOwner() {
+  bool voice = false;
+  bool any = false;
+  {
+    std::lock_guard lock(mu_);
+    voice = mic_lease_ && mic_lease_->IsVoiceDuplex();
+    any = mic_lease_ || speaker_lease_;
+  }
+  if (!any) {
+    return;
+  }
+  AudioOwner::Instance().ReportDevices(
+      voip_claim_, voice ? AudioOwner::DeviceSet::VoicePair : AudioOwner::DeviceSet::Separate,
+      Devices().HasVoiceUnit().value_or(false), vpio_disabled_for_session_.load(std::memory_order_acquire),
+      [asked = pair_asked_] { asked->store(true, std::memory_order_release); });
 }
 
 /** Android: close the separate mic (kept leased; the next Reopen opens it) and wait, before an OS route change. */
@@ -588,12 +623,31 @@ void AudioIo::RunIo() {
   // any signal (on other devices: when PCM last arrived).
   const bool own_mic = AudioSession::HasOwnMic();
   int64_t last_signal_ms = last_capture_pcm_ms;
+  // The mic's level (DESIGN § Mic health is a level): since when every packet's peak stayed below the silence floor
+  // (0: the last one was above it), whether any packet since the open was above it, whether the stretch held anything
+  // but exact zeros (those are G5's rule's), and the level repairs that changed nothing since the last disturbance.
+  int64_t below_floor_since_ms = 0;
+  int64_t disturbance_at_silence_ms = 0; // the owner's last disturbance when the stretch began
+  bool level_signal_since_open = false;
+  bool stretch_above_zero = false;
+  int unchanged_level_repairs = 0;
+  int64_t level_repairs_disturbance_ms = -1;
   // The devices were just (re)opened: the starvation, silence and warm-up clocks start over.
   const auto opened = [&]() {
     last_capture_pcm_ms = util::MonotonicNowMs();
     last_signal_ms = last_capture_pcm_ms;
     capture_opened_ms = last_capture_pcm_ms;
     pcm_since_open = false;
+    below_floor_since_ms = 0;
+    level_signal_since_open = false;
+    stretch_above_zero = false;
+  };
+  const auto report_silence = [&](const int64_t silent_ms) {
+    // Rounded to a tenth of a second: the owner publishes it, and each value is a new publish.
+    const int64_t rounded = silent_ms - (silent_ms % 100);
+    if (mic_silent_ms_.exchange(rounded, std::memory_order_acq_rel) != rounded) {
+      AudioOwner::Instance().NoteMicSilence(rounded);
+    }
   };
   // The mic gives nothing usable — `what`: "starved" (no PCM), "silent" (exact zeros) or "missing" (no device) — for
   // `quiet_ms`: reopen it, at most every kReopenMinGapMs. A reopen that brought nothing back escalates to an audio
@@ -698,6 +752,10 @@ void AudioIo::RunIo() {
       opened();
       reopens_without_pcm = 1;
     }
+    if (pair_asked_->exchange(false, std::memory_order_acq_rel) && !(mic_lease_ && mic_lease_->IsVoiceDuplex())) {
+      IoLog().info << "audio reopen: the audio owner asks for the voice pair again";
+      RequestReopen(/*retry_voice=*/true);
+    }
     if (!os_has_session && reopen_requested_.exchange(false, std::memory_order_acq_rel)) {
       // Android speakerphone / SoftMigrate can leave AudioRecord feeding zeros until reopen.
       // Android settle (Moto safety ramp) is the backend's ReopenSettle, on the device thread.
@@ -791,6 +849,54 @@ void AudioIo::RunIo() {
                                              last_capture_pcm_ms - capture_opened_ms) &&
                  last_capture_pcm_ms - last_capture_starve_reopen_ms > CaptureStarvePolicy::kReopenMinGapMs) {
         ask_mic_repair("silent", last_capture_pcm_ms - last_signal_ms, vpio_on, last_capture_pcm_ms);
+      }
+      // The level: reported whenever it stays below the floor; repaired only when attributable (JudgeMicHealth).
+      int peak = 0;
+      for (size_t i = 0; i < samples; ++i) {
+        peak = std::max(peak, std::abs(static_cast<int>(chunk[i])));
+      }
+      const int64_t now = last_capture_pcm_ms;
+      const bool muted = client_.MicMuted();
+      if (peak > kSilentPeak || muted || os_has_session) {
+        below_floor_since_ms = 0;
+        stretch_above_zero = false;
+        if (peak > kSilentPeak) {
+          level_signal_since_open = true;
+          unchanged_level_repairs = 0;
+        }
+        report_silence(0);
+      } else {
+        if (below_floor_since_ms == 0) {
+          below_floor_since_ms = now;
+          disturbance_at_silence_ms = AudioOwner::Instance().LastDisturbanceMs();
+        }
+        stretch_above_zero = stretch_above_zero || peak > 0;
+        const int64_t disturbance_ms = AudioOwner::Instance().LastDisturbanceMs();
+        if (disturbance_ms != level_repairs_disturbance_ms) {
+          level_repairs_disturbance_ms = disturbance_ms; // a new disturbance: repaired at once again
+          unchanged_level_repairs = 0;
+        }
+        audio_owner::MicHealthInput input;
+        input.below_floor_ms = now - below_floor_since_ms;
+        input.muted = muted;
+        input.interrupted = os_has_session;
+        const AudioSession::AudioOutput output = AudioOwner::Instance().Read()->output;
+        input.own_mic =
+            own_mic && output != AudioSession::AudioOutput::Wired && output != AudioSession::AudioOutput::Bluetooth;
+        input.voice_unit = vpio_on;
+        input.signal_since_open = level_signal_since_open;
+        // Against the disturbance known when the silence began: the step that repairs the route comes after it.
+        input.silence_after_disturbance_ms = audio_owner::SilenceAfterDisturbance(
+            below_floor_since_ms, disturbance_at_silence_ms, disturbance_ms, capture_opened_ms);
+        input.unchanged_repairs = unchanged_level_repairs;
+        const audio_owner::MicHealthVerdict verdict = audio_owner::JudgeMicHealth(input);
+        report_silence(verdict.silent ? input.below_floor_ms : 0);
+        // Exact zeros are G5's rule's (above); the level repairs what is above zero and below the floor.
+        if (verdict.repair && stretch_above_zero &&
+            now - last_capture_starve_reopen_ms > CaptureStarvePolicy::kReopenMinGapMs) {
+          ++unchanged_level_repairs;
+          ask_mic_repair("near-silent", input.below_floor_ms, vpio_on, now);
+        }
       }
     }
     if (pending.size() >= static_cast<size_t>(kPacketSamples)) {

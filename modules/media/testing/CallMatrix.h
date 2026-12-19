@@ -23,8 +23,16 @@ class MediaEngine;
 
 namespace pp::media::media_testing {
 
-/** M2–M7 (DESIGN § Moments). M1, ringing, is the calls module's (its ringtone holds the session). */
-enum class Moment { Connecting, InCall, DuringReopen, DuringHangUp, BetweenCalls, AtRedial };
+/**
+ * M1–M7 (DESIGN § Moments). M1 here is the ring's session only (AudioSession::ActivateForRing, as the calls module's
+ * ringtone takes it): the disruption begins while it rings, and the call is answered in the app kRingBeforeAnswer
+ * later; the ring's own cases (its stream, D8) are the calls module's.
+ */
+enum class Moment { Ringing, Connecting, InCall, DuringReopen, DuringHangUp, BetweenCalls, AtRedial };
+
+/** M1: from the disruption's start to the answer (G15: the answer came 1.2 s after a push's system call ended, which
+ *  had ended about 0.1 s after it began). */
+inline constexpr std::chrono::milliseconds kRingBeforeAnswer{1300};
 
 const char* MomentName(Moment moment);
 

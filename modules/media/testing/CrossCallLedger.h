@@ -4,8 +4,8 @@
 // process reads — CrossCallLedger{}.
 //
 // Left out: counters and times (the sessions' generations only grow; the last route change is a time its readers judge
-// by age), Android's last pushed route (read only while the session stays active: a fresh activation always pushes,
-// PushSpeakerRouteOnActivate) and Android's stuck audio rebuild (its SDL backend's, outside these tests).
+// by age), Android's last pushed route (read only while the session stays active: a session's first output step always
+// routes, SpeakerRouteOnOutputStep) and Android's stuck audio rebuild (its SDL backend's, outside these tests).
 
 #include <chrono>
 #include <ostream>

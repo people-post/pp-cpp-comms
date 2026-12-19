@@ -32,6 +32,13 @@ size_t Index(const FaultOp op) {
 /** What an operation does once its fault, if any, has held or slowed it. */
 enum class Outcome { Normal, Fail, Silence };
 
+/** Near-silence above zero: ±1, a peak of −90.3 dBFS (below the mic-health floor, never exact zeros). */
+void FillNearSilence(int16_t* pcm, const ptrdiff_t samples) {
+  for (ptrdiff_t i = 0; i < samples; ++i) {
+    pcm[i] = (i % 2) == 0 ? int16_t{1} : int16_t{-1};
+  }
+}
+
 } // namespace
 
 MicSignal RoomNoise() {
@@ -75,6 +82,8 @@ struct FaultScript::State {
   std::array<std::array<int, kOps>, kDevices> held{};
   std::array<int, kDevices> open{};
   std::shared_ptr<const MicSignal> signal = std::make_shared<const MicSignal>(RoomNoise());
+  /** SetInputGate. */
+  std::atomic<bool> input_gate{false};
   /** Per UnitDirection: bumped by StopUnits (endpoints opened before it are dead), and stopped right now.
    * Epochs start at 1; epoch 0 marks an endpoint opened while its units were stopped (dead for its life). */
   std::array<uint64_t, 2> unit_epoch{1, 1};
@@ -225,9 +234,19 @@ public:
     auto* pcm = static_cast<int16_t*>(dst);
     if (outcome == Outcome::Silence || silent_ || death == StreamDeath::Zeros) {
       std::fill(pcm, pcm + static_cast<ptrdiff_t>(frames) * channels_, int16_t{0});
+    } else if (death == StreamDeath::NearSilence) {
+      FillNearSilence(pcm, static_cast<ptrdiff_t>(frames) * channels_);
     } else {
       mono_.resize(static_cast<size_t>(frames));
       (*state_->Signal())(mono_.data(), frames, rate_, given_);
+      if (state_->input_gate.load()) {
+        const bool quiet = std::all_of(mono_.begin(), mono_.end(), [](const int16_t v) {
+          return v > -FaultScript::kGateBelow && v < FaultScript::kGateBelow;
+        });
+        if (quiet) {
+          FillNearSilence(mono_.data(), static_cast<ptrdiff_t>(frames));
+        }
+      }
       for (int f = 0; f < frames; ++f) {
         for (int c = 0; c < channels_; ++c) {
           pcm[(f * channels_) + c] = mono_[static_cast<size_t>(f)];
@@ -503,6 +522,10 @@ void FaultScript::SetMicSignal(MicSignal signal) {
   auto next = std::make_shared<const MicSignal>(std::move(signal));
   std::lock_guard lock(state_->mu);
   state_->signal = std::move(next);
+}
+
+void FaultScript::SetInputGate(const bool on) {
+  state_->input_gate.store(on);
 }
 
 uint64_t FaultScript::Calls(const FaultDevice device, const FaultOp op) const {

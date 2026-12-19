@@ -345,6 +345,9 @@ struct MediaDeviceArbiter::Core {
   mutable std::mutex mu;
   std::vector<std::pair<MediaDeviceKind, Holder>> holders;
   uint64_t next_id = 1;
+  /** Whether the backend has a voice-processing unit, from the last voice-duplex open: -1 not known yet, 0 none
+   *  ("unsupported"), 1 one (it opened, or it failed for another reason: a refusal, a busy device). */
+  std::atomic<int> voice_unit{-1};
 
   MediaDeviceLane& LaneFor(MediaDeviceKind kind) { return kind == MediaDeviceKind::Camera ? camera : audio; }
 
@@ -823,6 +826,9 @@ Roe<MediaDeviceArbiter::VoiceDuplexLeases> MediaDeviceArbiter::AcquireVoiceDuple
                                               VoiceDuplexEndpoints pair =
                                                   core->backend->OpenVoiceDuplex(format, &error);
                                               const bool opened = pair.mic && pair.speaker;
+                                              if (opened || !error.empty()) {
+                                                core->voice_unit.store(opened || error != "unsupported" ? 1 : 0);
+                                              }
                                               if (opened) {
                                                 mic->Install(std::move(pair.mic), {});
                                                 speaker->Install(std::move(pair.speaker), {});
@@ -932,6 +938,11 @@ std::vector<std::string> MediaDeviceArbiter::Holders(MediaDeviceKind kind) const
 bool MediaDeviceArbiter::DrainAudio(std::chrono::milliseconds budget) {
   // FIFO: when this no-op runs, every close queued before it has run.
   return core_->audio.RunAndWait("drain audio", budget, MediaDeviceKind::Mic, MediaDeviceOp::Close, []() {});
+}
+
+std::optional<bool> MediaDeviceArbiter::HasVoiceUnit() const {
+  const int known = core_->voice_unit.load();
+  return known < 0 ? std::nullopt : std::optional<bool>(known == 1);
 }
 
 bool MediaDeviceArbiter::HasCamera() const {

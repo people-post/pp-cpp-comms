@@ -176,7 +176,11 @@ calls the OS's session and opens or closes the session's devices ([DESIGN § The
 4. **Reconciliation moves the OS to the target** (AR006, now the owner's): one ordered step at a time — the streams
    the target drops close first, then the category changes, then the session activates, then the devices open; a
    failed step is a mismatch, retried with backoff. Ring to call is one category change on a session that stays
-   active, after the ring's stream closed; never a release and a new activation.
+   active, after the ring's stream closed; never a release and a new activation.  
+   *Amended 2026-12-18:* never a release and a new activation as a step; a refusal for priority
+   while our own ring activation stands is repaired by letting that activation go and activating, at the first
+   refusal, once no system call is up ([DESIGN § The system call](DESIGN.md#reconciliation-ordered-steps-toward-the-target);
+   R14's variant `WhileMixableActive`).
 5. **A system call is an input, not a surprise.** While one is up that the session was not given for, what is not
    active yet waits: no activation is tried, and a call not yet served is on hold and says so (I2). What is active is
    left alone: a second push during a live call puts nothing on hold by the owner's doing. When it ends, the owner

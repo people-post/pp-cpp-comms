@@ -132,7 +132,7 @@ public:
   using AppState = ResumeRetryChain::AppState;
 
   struct Options {
-    /** How long ActivateForVoip waits for CallKit's activation before taking the session itself. */
+    /** How long the live activation waits for CallKit's activation before taking the session itself. */
     std::chrono::milliseconds system_activation_wait{3000};
   };
 
@@ -154,22 +154,12 @@ public:
   IosAudioSession(const IosAudioSession&) = delete;
   IosAudioSession& operator=(const IosAudioSession&) = delete;
 
-  void ActivateForVoip() override;
-  void Deactivate() override;
   void CancelPendingDeactivate() override;
   void SetSystemManaged(bool managed) override;
   void NotifySystemActivation(bool active) override;
-  void ActivateForVoicePlayback() override;
-  void ActivateForVoiceRecording() override;
-  void ReleaseVoice() override;
-  void ActivateForRing() override;
-  void ReleaseRing() override;
   bool SupportsSpeakerToggle() override { return true; }
-  bool IsSpeakerphoneOn() override { return speakerphone_.load(); }
   AudioSession::AudioOutput CurrentOutput() override;
   std::string RouteStateForLog() override;
-  void SetSpeakerphoneOn(bool on) override;
-  void ForgetSpeakerChoice() override { SetSpeakerphoneOn(false); }
   bool SpeakerToggleNeedsDeviceReopen() override { return false; }
   void NotifyVoiceProcessingStarted(double sample_rate, int channels, int bypass, int agc) override;
   bool MicNotOpenHintApplies() override { return true; }
@@ -180,6 +170,16 @@ public:
   void EndReconcile(int64_t now_ms) override;
   void NoteToneStreamClosed(const char* holder, int64_t since_stop_ms) override;
   int OpusEncoderComplexity() override { return 5; }
+
+  // The audio owner's steps (AudioSessionPlatform; AR015).
+  SessionStepResult SetSessionCategory(const audio_owner::SessionShape& shape) override;
+  SessionStepResult ActivateSession(const audio_owner::SessionShape& shape) override;
+  void ApplySessionOutput(AudioSession::AudioOutput output) override;
+  void DeactivateSession() override;
+  std::vector<AudioSession::AudioOutput> Outputs() override;
+  bool SystemManaged() override { return system_managed_.load(); }
+  bool OwnMixableActivationStands() override { return mixable_active_.load(); }
+  bool LetGoOwnMixableActivation() override;
   // The host keeps no call audio focus here: the session's interruptions come from AVAudioSession.
 
   // The notifications (IosAudioSessionPort::InstallObservers), on the thread that posts them.
@@ -209,46 +209,50 @@ private:
   static logging::ShareWord ByWord(ResumeBy by);
 
   void InstallObserversOnce();
-  void PostInterruptionBegan(std::chrono::steady_clock::time_point began_at, uint64_t gen);
+  /** `priority`: the activation was refused for priority (R14): the retries take short steps first. */
+  void PostInterruptionBegan(std::chrono::steady_clock::time_point began_at, uint64_t gen, bool priority = false);
   void PostResume(ResumeBy by, bool reapply);
   void ResumeSoonIfSessionFree();
   void LogRoute(const char* where);
   void LogConfigureFailure(const char* what, const IosAudioSessionPort::Result& result);
   void ApplyRoute(bool speaker_on);
   void ConfigureVoipSession();
+  IosAudioSessionPort::Result ActivateLive();
+  /** The live session ends: the session released (a busy one retried), unless CallKit owns it. */
+  void Deactivate();
+  void EndLiveSession();
   void DeactivateAttempt(uint64_t gen, int attempts_left);
   ResumeAttempt TryResume(ResumeBy by, bool reapply);
   void LogAttempt(ResumeBy by, const ResumeAttempt& attempt, int failures = 0);
   void RunTick();
   void ScheduleTick();
-  void BeginRetryChain(std::chrono::steady_clock::time_point began_at);
+  void BeginRetryChain(std::chrono::steady_clock::time_point began_at, bool priority);
   void RunResume(ResumeBy by, bool reapply);
-  /** A short holder's activation (a voice message, the incoming ring); `holder` is set when it took the session. */
-  void ActivateShort(IosAudioSessionPort::Category category, uint32_t options, std::atomic<bool>& holder,
-                     const char* what);
-  /** A short holder lets go: the session is released once no other short holder has it and no call took it. */
-  void ReleaseShort(std::atomic<bool>& holder);
   void ReconcileSettings(int64_t now_ms);
 
   IosAudioSessionPort& port_;
   const Options options_;
   std::once_flag observers_once_;
 
-  /** The call's speaker choice: default earpiece; kept across Deactivate (a media rebuild), cleared when the call ends. */
+  /** The live session's output as the owner's steps set it (its category's DefaultToSpeaker, its override): the
+   *  speaker or the earpiece. A resume and the reconciliation apply it again. */
   std::atomic<bool> speakerphone_{false};
   std::atomic<bool> session_active_{false};
-  /** Voice messages hold the session (recording or playback); cleared by ReleaseVoice. */
+  /** A voice clip's session is active (recording or playback); cleared by the live session and the deactivation. */
   std::atomic<bool> voice_active_{false};
-  /** The incoming ring holds the session (ActivateForRing); cleared by ReleaseRing. */
+  /** The incoming ring's session is active; cleared by the live session and the deactivation. */
   std::atomic<bool> ring_active_{false};
-  /** The voice session is for playing a voice message (set by ActivateForVoicePlayback, cleared by ReleaseVoice). */
+  /** Our own activation that mixes with others (the ring's) stands: set when it succeeded, cleared by a live
+   *  activation and by a release. */
+  std::atomic<bool> mixable_active_{false};
+  /** The voice session is for playing a voice message (set by its activation, cleared by the live session). */
   std::atomic<bool> voice_playback_{false};
-  /** Bumped when a call's session starts (ActivateForVoip while not in use), by a voice activation and by
+  /** Bumped when a call's session starts (the live activation while not in use), by a voice activation and by
    *  CancelPendingDeactivate; a delayed Deactivate retry, a queued interruption and a resume give up once it changed. */
   std::atomic<uint64_t> session_gen_{0};
   /**
    * An interruption began while the session was not (yet) marked in use: set by the observer, cleared by
-   * ActivateForVoip before its setActive:YES and read right after it marks the session in use (an interruption in that
+   * the live activation before its setActive:YES and read right after it marks the session in use (an interruption in that
    * window is real).
    */
   std::atomic<bool> began_before_marked_{false};
@@ -266,8 +270,10 @@ private:
   std::atomic<AppState> app_state_{AppState::Unknown};
   /** Protected data (a passcode-locked phone has none): 1 available, 0 not (locked), -1 not seen yet. */
   std::atomic<int> protected_data_{-1};
-  /** The retry chain. Only ever touched on the resume queue (no lock). */
+  /** The retry chain, and its pending tick's number (a newer schedule drops an older tick). Only ever touched on the
+   *  resume queue (no lock). */
   ResumeRetryChain chain_;
+  uint64_t tick_gen_ = 0;
   /**
    * The call's session rewritten by someone else (G3): what the call needs of it, not every setting it made (AR014).
    * Left alone after three repairs that changed nothing (the OS keeps that state itself). Only ever touched on the

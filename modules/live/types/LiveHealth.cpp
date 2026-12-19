@@ -226,7 +226,8 @@ std::string FormatMediaHealthLogLine(const LiveHealthView& v, int64_t now_ms, co
       << " hop_pressure=" << v.relay.path_pressure << " opus_bps=" << v.engine.opus_target_bps
       << " tx_drops=" << v.engine.outbound_drops << " hop_drops_rate=" << v.relay.drops_rate
       << " hop_drops_queue=" << v.relay.drops_queue << " hop_drops_ceiling=" << v.relay.drops_ceiling
-      << " rx_age_ms=" << rx_age << " mic_missing_ms=" << v.engine.mic_missing_ms << " mic_lvl=" << v.engine.local_level
+      << " rx_age_ms=" << rx_age << " mic_missing_ms=" << v.engine.mic_missing_ms
+      << " mic_silent_ms=" << v.engine.mic_silent_ms << " mic_lvl=" << v.engine.local_level
       << " peer_lvl=" << v.engine.remote_level;
   if (v.link.available) {
     out << " link_rtt_ms=" << v.link.rtt_ms << " link_resend_pct=" << v.link.resend_pct;

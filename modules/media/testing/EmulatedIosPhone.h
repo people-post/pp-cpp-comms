@@ -9,6 +9,7 @@
 // AudioSession is process-global: one emulated phone per process at a time. The phone installs its session as
 // AudioSession's platform (SetAudioSessionPlatformForTest) for its life.
 
+#include "media/AudioOwnerTarget.h"
 #include "media/IosAudioSession.h"
 #include "media/testing/FaultDeviceBackend.h"
 #include "media/testing/TimedLane.h"
@@ -93,7 +94,35 @@ enum class IosCallKitRoute {
   ToEarpieceOverrideKept,
 };
 
-/** The variants the emulator plays; the defaults are the documented behaviour, or the worst of the variants. */
+/** R14: how long a non-mixable activation stays refused for priority around a system call that is not the session's
+ *  own (a product's call reported for a push). Each refuses while that call is up. */
+enum class IosPriorityRefusal {
+  /** Only while it is up. */
+  WhileUp,
+  /** Also for IosRules::priority_after_end after it ended. */
+  AfterEnd,
+  /** Also after it ended, while the session is still active from our own mixable activation (the ring's), until that
+   *  activation is let go (setActive:NO). */
+  WhileMixableActive,
+};
+
+/** R15: what a separate mic (no voice-processing unit) gives after a route change (the speaker override, a category
+ *  option change), until it is reopened. */
+enum class IosRouteMic { Works, Zeros, NearSilence, NoFrames };
+
+/** R18: what a new device open does while the session's release (setActive:NO, R16's `deactivate_delay`) runs and the
+ *  devices are being closed with it. */
+enum class IosReleaseBusy {
+  /** Opens go on. */
+  Neither,
+  /** An open fails ("audio devices are busy", G18) until the release returns. */
+  Refuses,
+  /** An open waits until the release returns, then goes on. */
+  Delays,
+};
+
+/** The variants the emulator plays; the defaults are the documented behaviour, or the worst of the variants. R14–R17's
+ *  defaults are the behaviour the emulator had before them: a case turns each on. */
 struct IosRules {
   /** R2. */
   IosEnd end = IosEnd::Ended;
@@ -110,6 +139,24 @@ struct IosRules {
   IosReturn on_return = IosReturn::EndedOnReturn;
   /** R13. */
   IosCallKitRoute callkit_route = IosCallKitRoute::Kept;
+  /** R14. A refusal also fails the voice-processing unit's start and a separate mic's open, until an activation
+   *  succeeds (an iPhone, G15: the unit refused for priority, then the separate devices found no device). */
+  IosPriorityRefusal priority = IosPriorityRefusal::WhileUp;
+  std::chrono::milliseconds priority_after_end{1500};
+  /** R14: a system call reported during a live call interrupts the already active session (as a phone call takes it;
+   *  its end sends "ended" as R2 says). False: the active session goes on. */
+  bool system_call_disturbs_active = false;
+  /** R15. */
+  IosRouteMic route_mic = IosRouteMic::Works;
+  /** R16: an OS read (the route, the settings) on another thread waits while setActive runs. */
+  bool reads_wait_for_set_active = true;
+  /** R16: setActive:NO takes this long (an iPhone, G18: a release of 1110 ms). */
+  std::chrono::milliseconds deactivate_delay{0};
+  /** R17: an external input (wired or Bluetooth headset) gates a quiet signal to near-silence
+   *  (FaultScript::SetInputGate). */
+  bool external_input_gates = false;
+  /** R18. */
+  IosReleaseBusy release_busy = IosReleaseBusy::Neither;
 };
 
 /** AVAudioSession error codes the model answers with. */
@@ -137,6 +184,8 @@ public:
     AppState app = AppState::Active;
     int set_active_calls = 0;
     int set_category_calls = 0;
+    /** R15: how many times a route change silenced a separate mic (its variant applied). */
+    int route_mic_silenced = 0;
   };
 
   /** A phone whose devices are `script`'s (FaultDeviceBackend); its session is AudioSession's until destroyed. */
@@ -177,6 +226,15 @@ public:
   /** O2: CallKit activates (didActivateAudioSession) or deactivates the session. */
   void CallKitActivates();
   void CallKitDeactivates();
+  /**
+   * D9: a system call that the session may not be given for is reported (a product reports one for every VoIP push),
+   * of `kind`; R14 applies while it is up, and after it as the rules say. `CallsOwn` is the call's own (O2: CallKit
+   * gives the session through it, CallKitActivates) and refuses nothing. The product's notice to the audio owner is not
+   * this: it does not exist yet (ao4), and the code learns of the call only from refusals.
+   */
+  void SystemCallReported(audio_owner::SystemCallKind kind);
+  /** D9: the system call ended (the product ended it, or the person answered or declined it). No-op without one. */
+  void SystemCallEnded();
   /** The app's permission to record (Granted until set). */
   void SetRecordPermission(MicPermission permission) { record_permission_.store(permission); }
 
@@ -219,6 +277,13 @@ private:
   void BackgroundMicLocked(bool background);
   IosPortType OutputLocked() const;
   void EndedNowLocked();
+  /** R14: a non-mixable activation is refused for priority now. */
+  bool PriorityRefusedLocked() const;
+  /** R14: the voice-processing unit's start and a separate mic's open fail (block) or work again (unblock). */
+  void BlockOpensLocked();
+  void UnblockOpensLocked();
+  /** R17: the input gate follows the input in use. */
+  void UpdateInputGateLocked();
 
   FaultScript& script_;
   const IosRules rules_;

@@ -1,10 +1,12 @@
 #include "media/AndroidAudioSession.h"
 
 #include "common/Logger.h"
+#include "media/AudioOwner.h"
 #include "media/AudioSession.h"
 
 #include <optional>
 #include <string>
+#include <vector>
 #include "media/types/Names.h"
 
 namespace pp::media {
@@ -29,6 +31,11 @@ const char* RoutedWord(const RoutedSpeaker routed) {
   return "unknown";
 }
 
+bool IsLiveShape(const audio_owner::SessionShape& shape) {
+  return shape.category == audio_owner::SessionCategory::PlayAndRecord &&
+         shape.mode == audio_owner::SessionMode::VoiceChat;
+}
+
 } // namespace
 
 /**
@@ -39,6 +46,7 @@ void AndroidAudioSession::RouteSpeakerLocked(const bool on) {
   const MediaHost host = port_.Host();
   const RoutedSpeaker before = routed_;
   const bool took = host.set_speakerphone && host.set_speakerphone(on);
+  AudioOwner::Instance().NoteDisturbance();
   if (took) {
     routed_ = on ? RoutedSpeaker::On : RoutedSpeaker::Off;
   }
@@ -52,10 +60,12 @@ void AndroidAudioSession::ApplySpeakerphoneLocked(const bool on) {
   RouteSpeakerLocked(on);
 }
 
-void AndroidAudioSession::ApplyVoipModeLocked(const bool active) {
+bool AndroidAudioSession::ApplyVoipModeLocked(const bool active) {
   const MediaHost host = port_.Host();
   const bool took = host.set_call_audio_mode && host.set_call_audio_mode(active);
   SessionLog().info << "AudioSession call audio mode " << (active ? "on" : "off") << " host_took=" << (took ? 1 : 0);
+  AudioOwner::Instance().NoteDisturbance(); // a silence starting now is attributable to it (mic health)
+  return took;
 }
 
 /** Under focus_mu_: the call's audio mode, communication device and speaker choice, which the other call changed. */
@@ -120,31 +130,88 @@ bool AndroidAudioSession::QueryHasEarpieceRoute() {
   return *has;
 }
 
-void AndroidAudioSession::ActivateForVoip() {
-  const bool was_active = session_active_.exchange(true);
-  ApplyVoipModeLocked(true);
-  // Tablets with no earpiece: only loudspeaker exists — start on speaker so we don't
-  // sit on FORCE_NONE with the same device and a quieter comms gain curve.
-  if (!was_active && !QueryHasEarpieceRoute()) {
-    speakerphone_.store(true);
+// The audio owner's steps (AR015, ao5), on its thread, in DESIGN's order. The category step of a live session is the
+// call's mode and focus (the host asks for both); a reapply (a reopen: an OEM route change can drop the mode) and the
+// speaker chosen take it again, as each activation did before. The output step is the communication device: the
+// speaker or the earpiece, routed by its rule (SpeakerRouteOnOutputStep). A ring or a clip changes nothing here.
+
+SessionStepResult AndroidAudioSession::SetSessionCategory(const audio_owner::SessionShape& shape) {
+  SessionStepResult out;
+  out.renew_activation = true; // the activation only marks the live session: the walk always takes it after this
+  if (!IsLiveShape(shape)) {
+    if (session_active_.load()) {
+      EndLiveSession(); // the call left and a ring or a clip stays: no call mode or route under it
+    }
+    return out;
   }
-  // Only when entering a call session, or when the route is not the choice (a call that ended forgot its choice
-  // without routing): re-applying it on every reopen races OEM route changes (Moto) and can kill AAudio capture.
+  out.ok = ApplyVoipModeLocked(true);
+  return out;
+}
+
+SessionStepResult AndroidAudioSession::ActivateSession(const audio_owner::SessionShape& shape) {
+  if (IsLiveShape(shape) && !session_active_.exchange(true)) {
+    std::lock_guard lock(route_mu_);
+    routed_this_session_ = false; // the session's first output step routes, wherever the route was left
+  }
+  // The call's audio does not wait for the focus (A3): a grant or a loss arrives as a focus change.
+  return {};
+}
+
+void AndroidAudioSession::ApplySessionOutput(const AudioSession::AudioOutput output) {
+  if (!session_active_.load()) {
+    return; // the communication device is the live session's only
+  }
+  const bool on = output == AudioSession::AudioOutput::Speaker;
+  speakerphone_.store(on);
   std::lock_guard lock(route_mu_);
-  if (PushSpeakerRouteOnActivate(was_active, routed_, speakerphone_.load())) {
-    RouteSpeakerLocked(speakerphone_.load());
+  switch (SpeakerRouteOnOutputStep(routed_this_session_, routed_, on, port_.AnyMicEndpointOpen())) {
+    case SpeakerRouteStep::Route:
+      RouteSpeakerLocked(on);
+      routed_this_session_ = true;
+      return;
+    case SpeakerRouteStep::Unchanged:
+      return;
+    case SpeakerRouteStep::AfterTheMic:
+      SessionLog().info << "AudioSession route to " << (on ? "speaker" : "earpiece")
+                        << " after the mic closed (at the session's end or the next reopen) routed="
+                        << RoutedWord(routed_);
+      return;
   }
 }
 
-void AndroidAudioSession::Deactivate() {
+void AndroidAudioSession::DeactivateSession() {
+  if (!session_active_.load()) {
+    return; // a ring or a clip: nothing was set
+  }
+  EndLiveSession();
+}
+
+void AndroidAudioSession::EndLiveSession() {
   std::lock_guard lock(focus_mu_);
   session_active_.store(false);
+  speakerphone_.store(false); // the next session's output comes with its own output step
   last_output_.store(static_cast<int>(AudioSession::AudioOutput::Unknown), std::memory_order_relaxed);
   focus_.Reset();
   held_for_phone_call_ = false;
   AudioSession::ClearInterruption();
   ApplySpeakerphoneLocked(false);
   ApplyVoipModeLocked(false);
+}
+
+std::vector<AudioSession::AudioOutput> AndroidAudioSession::Outputs() {
+  using Output = AudioSession::AudioOutput;
+  // A phone has its earpiece and its loudspeaker (a tablet the loudspeaker alone); a headset or a Bluetooth device is
+  // listed while the call is heard there (the reconciliation's last read).
+  std::vector<Output> outputs;
+  if (QueryHasEarpieceRoute()) {
+    outputs.push_back(Output::Earpiece);
+  }
+  outputs.push_back(Output::Speaker);
+  const Output now = CurrentOutput();
+  if (now == Output::Wired || now == Output::Bluetooth || now == Output::Other) {
+    outputs.push_back(now);
+  }
+  return outputs;
 }
 
 AudioSession::AudioOutput AndroidAudioSession::CurrentOutput() {
@@ -158,30 +225,6 @@ std::string AndroidAudioSession::RouteStateForLog() {
   std::lock_guard lock(route_mu_);
   return std::string("speaker_wanted=") + (speakerphone_.load() ? "1" : "0") + " routed=" + RoutedWord(routed_) +
          " session_active=" + (session_active_.load() ? "1" : "0");
-}
-
-void AndroidAudioSession::SetSpeakerphoneOn(const bool on) {
-  speakerphone_.store(on);
-  SessionLog().info << "AudioSession speaker choice=" << (on ? 1 : 0)
-                    << (session_active_.load() ? " (routing now)" : " (kept for the next activation)");
-  if (session_active_.load()) {
-    RetakeFocusIfLost("speaker"); // the user is back at the call: a focus lost is asked for again
-    ApplySpeakerphoneLocked(on);
-  }
-}
-
-void AndroidAudioSession::ForgetSpeakerChoice() {
-  speakerphone_.store(false);
-  // Back to the earpiece now only when no mic is open (RouteBackWhenChoiceForgotten). With the call's mic still open
-  // (its engine closes it on the retire thread) Deactivate routes back after that close, or the next activation does.
-  std::lock_guard lock(route_mu_);
-  const bool now = RouteBackWhenChoiceForgotten(session_active_.load(), port_.AnyMicEndpointOpen());
-  SessionLog().info << "AudioSession speaker choice forgotten: "
-                    << (now ? "earpiece now" : "earpiece at the next close or activation")
-                    << " routed=" << RoutedWord(routed_);
-  if (now) {
-    RouteSpeakerLocked(false);
-  }
 }
 
 int AndroidAudioSession::CaptureOpenRetryDelayMs(const int attempt_index) {
@@ -203,6 +246,7 @@ void AndroidAudioSession::ApplyCaptureAudioHints() {
 }
 
 void AndroidAudioSession::NotifyHostCallAudioFocus(const int focus_change) {
+  AudioOwner::Instance().NoteDisturbance(); // a silence starting now is attributable to it (mic health)
   bool ended = false;
   {
     std::lock_guard lock(focus_mu_);

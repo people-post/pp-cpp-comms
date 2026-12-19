@@ -78,25 +78,22 @@ TEST(AudioResetHandoffTest, ARebuildRunningPastTheBudgetIsStuckUntilItReturns) {
   main.join();
 }
 
-// The call's session routes the speaker choice on its first activation; later only when the route is not the choice
-// (the call before forgot its choice without routing), never re-pushing an unchanged route.
-TEST(SpeakerRouteRulesTest, AnActivationRoutesOnlyWhenNeeded) {
-  EXPECT_TRUE(PushSpeakerRouteOnActivate(/*was_active=*/false, RoutedSpeaker::Off, /*wanted=*/false));
-  EXPECT_TRUE(PushSpeakerRouteOnActivate(false, RoutedSpeaker::On, true));
-  EXPECT_FALSE(PushSpeakerRouteOnActivate(true, RoutedSpeaker::On, true)) << "a reopen re-pushed the same route";
-  EXPECT_FALSE(PushSpeakerRouteOnActivate(true, RoutedSpeaker::Off, false));
-  EXPECT_TRUE(PushSpeakerRouteOnActivate(true, RoutedSpeaker::On, false))
+// The call's output step routes on the session's first; later only a change, and only with no mic open (a tap runs
+// with the mic closed; a choice forgotten as the call ends waits for the session's end, after that mic closed).
+TEST(SpeakerRouteRulesTest, TheOutputStepRoutesOnlyWhenNeeded) {
+  using Step = SpeakerRouteStep;
+  EXPECT_EQ(SpeakerRouteOnOutputStep(/*routed_this_session=*/false, RoutedSpeaker::Off, /*wanted=*/false,
+                                     /*mic_open=*/true),
+            Step::Route)
       << "hung up on speaker, next call stayed on it";
-  EXPECT_TRUE(PushSpeakerRouteOnActivate(true, RoutedSpeaker::Unknown, false));
-}
-
-// A call ended: back to the earpiece at once only when the session is still up and no mic is open (a ringback put on
-// the speaker, the call gone before media); with a mic open it waits for Deactivate after that mic closed.
-TEST(SpeakerRouteRulesTest, AForgottenChoiceRoutesBackOnlyWithNoMicOpen) {
-  EXPECT_TRUE(RouteBackWhenChoiceForgotten(/*session_active=*/true, /*mic_open=*/false));
-  EXPECT_FALSE(RouteBackWhenChoiceForgotten(true, true)) << "routed under an open recording stream";
-  EXPECT_FALSE(RouteBackWhenChoiceForgotten(false, false)) << "Deactivate already routed back";
-  EXPECT_FALSE(RouteBackWhenChoiceForgotten(false, true));
+  EXPECT_EQ(SpeakerRouteOnOutputStep(false, RoutedSpeaker::On, true, false), Step::Route);
+  EXPECT_EQ(SpeakerRouteOnOutputStep(true, RoutedSpeaker::On, true, false), Step::Unchanged)
+      << "a reopen re-pushed the same route";
+  EXPECT_EQ(SpeakerRouteOnOutputStep(true, RoutedSpeaker::Off, false, true), Step::Unchanged);
+  EXPECT_EQ(SpeakerRouteOnOutputStep(true, RoutedSpeaker::On, false, false), Step::Route) << "a tap, the mic closed";
+  EXPECT_EQ(SpeakerRouteOnOutputStep(true, RoutedSpeaker::Unknown, false, false), Step::Route);
+  EXPECT_EQ(SpeakerRouteOnOutputStep(true, RoutedSpeaker::On, false, true), Step::AfterTheMic)
+      << "routed under an open recording stream";
 }
 
 } // namespace

@@ -928,6 +928,8 @@ struct MediaEngine::Impl final : AudioIoClient {
     }
   }
 
+  bool MicMuted() const override { return muted.load(std::memory_order_relaxed); }
+
   bool OnCaptured(const CapturedAudio& audio) override {
     MediaThreadStageTracker& stage = audio_io->IoStage();
     std::shared_ptr<PacketSendFn> send_fn;
@@ -2280,6 +2282,7 @@ MediaEngineHealth MediaEngine::HealthSnapshot() const {
     h.packet_mode = impl->packet_mode;
     h.capture_available = devices_health.capture_available;
     h.capture_lost = devices_health.capture_lost;
+    h.mic_silent_ms = devices_health.mic_silent_ms;
     mic_inputs.engine_running = h.engine_running;
     mic_inputs.capture_wanted = impl->spec.capture;
     mic_inputs.muted = h.muted;

@@ -3,6 +3,8 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <cstdint>
+#include <vector>
 #include "media/types/Names.h"
 
 namespace pp::media {
@@ -184,6 +186,53 @@ TEST(ResumeRetryChainTest, ABeganWhileRunningRestartsTheCounters) {
   const auto outcome = chain.OnTryResult(TryResult::Ok, kT0 + 3500ms);
   EXPECT_EQ(outcome.tries, 1);
   EXPECT_EQ(outcome.waited, 1500ms);
+}
+
+// AR015: a refusal for priority (R14) is tried again at short steps, 100 ms doubling to 800 ms, for 5 s from the
+// refusal; then the chain's interval. One timer: the owner keeps none of its own.
+TEST(ResumeRetryChainTest, ARefusalForPriorityTakesShortStepsFor5s) {
+  Chain chain;
+  ASSERT_TRUE(chain.OnBegan(kT0, /*priority=*/true));
+  std::vector<int64_t> steps;
+  Chain::TimePoint now = kT0;
+  for (int i = 0; i < 12; ++i) {
+    const std::chrono::milliseconds step = chain.NextDelay(now);
+    steps.push_back(step.count());
+    now += step;
+  }
+  EXPECT_EQ(steps, (std::vector<int64_t>{100, 200, 400, 800, 800, 800, 800, 800, 800, 1500, 1500, 1500}));
+  EXPECT_FALSE(chain.OnBegan(now, true)) << "the short steps run once in a chain";
+  EXPECT_EQ(chain.NextDelay(now), Chain::kInterval);
+}
+
+// An interruption first (Siri), a refusal for priority later in the same chain: the short steps start at the refusal,
+// whether it is the chain's try or a new activation's.
+TEST(ResumeRetryChainTest, ARefusalForPriorityInARunningChainStartsTheShortSteps) {
+  Chain chain;
+  ASSERT_TRUE(chain.OnBegan(kT0));
+  EXPECT_EQ(chain.NextDelay(kT0), Chain::kInterval);
+  ASSERT_EQ(chain.OnTick(true, true, AppState::Active).action, Action::Try);
+  EXPECT_TRUE(chain.OnTryResult(TryResult::Failed, kT0 + 1500ms, /*priority=*/true).reschedule);
+  EXPECT_EQ(chain.NextDelay(kT0 + 1500ms), Chain::kPriorityFirstStep);
+
+  Chain other;
+  ASSERT_TRUE(other.OnBegan(kT0));
+  EXPECT_TRUE(other.OnBegan(kT0 + 1s, /*priority=*/true)) << "schedule the short step now";
+  EXPECT_EQ(other.NextDelay(kT0 + 1s), Chain::kPriorityFirstStep);
+}
+
+// The chain's end forgets the short steps: the next chain's refusal starts them again.
+TEST(ResumeRetryChainTest, AChainsEndForgetsTheShortSteps) {
+  Chain chain;
+  ASSERT_TRUE(chain.OnBegan(kT0, true));
+  (void)chain.NextDelay(kT0);
+  ASSERT_EQ(chain.OnTick(true, true, AppState::Active).action, Action::Try);
+  (void)chain.OnTryResult(TryResult::Ok, kT0 + 100ms);
+  EXPECT_FALSE(chain.Running());
+  ASSERT_TRUE(chain.OnBegan(kT0 + 10s));
+  EXPECT_EQ(chain.NextDelay(kT0 + 10s), Chain::kInterval);
+  ASSERT_TRUE(chain.OnBegan(kT0 + 11s, true));
+  EXPECT_EQ(chain.NextDelay(kT0 + 11s), Chain::kPriorityFirstStep);
 }
 
 } // namespace
