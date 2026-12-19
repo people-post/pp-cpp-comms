@@ -64,6 +64,11 @@ public:
   explicit FileAskAnswerer(FileAskAnswerPorts ports) : ports_(std::move(ports)) {}
 
   void Answer(const FileAsk& ask, const std::string& asker);
+  /**
+   * The message was deleted for everyone: its re-share, if one was made, is no longer answered with, and returned for
+   * its place to be ended (FD010). Any thread.
+   */
+  std::optional<FileOffer> Forget(const std::string& message_id);
 
 private:
   /** The answer for `ask` about `fields`: a re-share made now, reused, or why there is none. */
@@ -76,7 +81,10 @@ private:
   std::optional<FileOffer> PlaceOnHttps(const FileAsk& ask, const std::filesystem::path& sealed, int64_t now_ms);
 
   FileAskAnswerPorts ports_;
+  /** One answer at a time. */
   std::mutex answer_mu_;
+  /** Guards the re-shares and the day's spend (an answer's upload runs outside it). */
+  std::mutex state_mu_;
   /** Re-shares by message id: the offer that placed the file. */
   std::map<std::string, FileOffer> reshares_;
   /** The day's re-shares: when, and how many bytes. */

@@ -181,6 +181,12 @@ public:
    */
   uint64_t ReleasableBytes(IThreadStore& store, const std::vector<StoredAttachmentRef>& items);
   /**
+   * The quota recovery deleted our relay file `relay_blob_id`: the version 2 references of our messages whose share
+   * link names it and that name node holders (their holds go with it, FD010). Every message of every chat is read, in
+   * pages. Blocking: call on a worker.
+   */
+  std::vector<ContentRef> OurHeldFilesWithRelayCopy(IThreadStore& store, const std::string& relay_blob_id);
+  /**
    * Deletes these items from this device, in one go on the calling worker: (1) their hashes are marked as being
    * deleted (downloads asked for meanwhile wait), their downloads and not-started thumbnails are cancelled, and
    * thumbnails being made are waited for; (2) every chat's messages and the sends in flight are scanned for other

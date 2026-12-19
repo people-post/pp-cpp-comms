@@ -56,15 +56,18 @@ void FileAskAnswerer::Answer(const FileAsk& ask, const std::string& asker) {
 }
 
 FileOffer FileAskAnswerer::Offer(const FileAsk& ask, const ContentRef& fields, const int64_t now_ms) {
-  if (std::optional<FileOffer> reused = Reuse(ask, now_ms)) {
-    return *reused;
-  }
   FileOffer offer{.message_id = ask.message_id, .file = ask.file, .result = FileOfferResult::CannotPlace};
   const uint64_t bytes = fields.IsVersion2() ? fields.blob_length : fields.byte_length;
-  if (const int64_t wait_s = WaitForBudget(bytes, now_ms); wait_s > 0) {
-    offer.result = FileOfferResult::Busy;
-    offer.retry_after_s = wait_s;
-    return offer;
+  {
+    const std::lock_guard lock(state_mu_);
+    if (std::optional<FileOffer> reused = Reuse(ask, now_ms)) {
+      return *reused;
+    }
+    if (const int64_t wait_s = WaitForBudget(bytes, now_ms); wait_s > 0) {
+      offer.result = FileOfferResult::Busy;
+      offer.retry_after_s = wait_s;
+      return offer;
+    }
   }
   auto sealed = ports_.reseal ? ports_.reseal(fields) : Roe<std::filesystem::path>(Error("no content store"));
   if (!sealed) {
@@ -83,9 +86,21 @@ FileOffer FileAskAnswerer::Offer(const FileAsk& ask, const ContentRef& fields, c
   if (!placed) {
     return offer;
   }
+  const std::lock_guard lock(state_mu_);
   spent_.emplace_back(now_ms, bytes);
   reshares_[ask.message_id] = *placed;
   return *placed;
+}
+
+std::optional<FileOffer> FileAskAnswerer::Forget(const std::string& message_id) {
+  const std::lock_guard lock(state_mu_);
+  auto found = reshares_.find(message_id);
+  if (found == reshares_.end()) {
+    return std::nullopt;
+  }
+  FileOffer reshare = std::move(found->second);
+  reshares_.erase(found);
+  return reshare;
 }
 
 std::optional<FileOffer> FileAskAnswerer::Reuse(const FileAsk& ask, const int64_t now_ms) const {

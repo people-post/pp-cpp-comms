@@ -85,20 +85,6 @@ Error NoteDirectFailed(Error server_error) {
   return server_error;
 }
 
-/** Our holds on a version 2 reference's blob at its `holders` end (no message will point at them). */
-void ReleaseNodeHolds(const std::function<std::shared_ptr<content::NodeRelayStore>(const RelayId&)>& node_store,
-                      const ContentRef& fields) {
-  if (!fields.IsVersion2() || !node_store) {
-    return;
-  }
-  for (const RelayId& holder : fields.holders) {
-    const std::shared_ptr<content::NodeRelayStore> at = node_store(holder);
-    if (auto released = at ? at->Release(fields.blob_id) : Roe<StoreOutcome>(Error("not reachable")); !released) {
-      logging::getLogger("AttachmentClient").info << "attachment node hold not released: " << released.error().message;
-    }
-  }
-}
-
 /**
  * The sender's rule, applied to a staged record before its copies are made: version 2 with the blob's id and size
  * (the tree of the staged ciphertext, its `tree`), or version 1 as today. Holders an earlier try made stay when the

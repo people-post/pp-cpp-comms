@@ -170,6 +170,12 @@ TEST_F(FileAskAnswererTest, ANodeTheAskerReachesHoldsItAndTheReShareIsReused) {
   ASSERT_EQ(offers_.size(), 3u);
   EXPECT_EQ(offers_[2].result, FileOfferResult::Url);
   EXPECT_EQ(https_uploads_, 1);
+
+  // Deleted for everyone: the re-share is handed back for its place to end, and not answered with again.
+  std::optional<FileOffer> forgotten = answerer.Forget("m1");
+  ASSERT_TRUE(forgotten);
+  EXPECT_EQ(*forgotten, offers_[2]);
+  EXPECT_FALSE(answerer.Forget("m1"));
 }
 
 TEST_F(FileAskAnswererTest, Version1GoesToHttpsAndNeitherPlaceCannotPlace) {

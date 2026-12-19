@@ -3,6 +3,7 @@
 #include "messaging/attachments/FileSendRule.h"
 
 #include "content/NodeRelayStore.h"
+#include "content/types/ContentRef.h"
 #include "core/crypto/RelayId.h"
 #include "core/crypto/blob/BlobId.h"
 #include "core/net/BlobClient.h"
@@ -53,5 +54,13 @@ FileCopiesResult UploadFileCopies(const FileSendPlan& plan, const BlobTree& tree
                                   const std::filesystem::path& cipher_path, const std::vector<RelayId>& held,
                                   const std::function<Roe<RelayFileUpload>()>& https, const NodeCopyPorts& node,
                                   const std::function<bool()>& cancelled);
+
+/**
+ * Ends our holds on a version 2 reference's blob at each of its `holders`, by `blob_id` (projects/file-delivery FD010:
+ * a cancelled send, a copy no message will point at, a delete for everyone, the quota recovery). A holder not reachable
+ * keeps the hold until it ends. Version 1: nothing. Blocking.
+ */
+void ReleaseNodeHolds(const std::function<std::shared_ptr<content::NodeRelayStore>(const RelayId&)>& node_store,
+                      const ContentRef& fields);
 
 } // namespace pp::messaging

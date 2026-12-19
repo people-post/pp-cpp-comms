@@ -134,4 +134,19 @@ FileCopiesResult UploadFileCopies(const FileSendPlan& plan, const BlobTree& tree
   return result;
 }
 
+void ReleaseNodeHolds(const std::function<std::shared_ptr<content::NodeRelayStore>(const RelayId&)>& node_store,
+                      const ContentRef& fields) {
+  if (!fields.IsVersion2() || !node_store) {
+    return;
+  }
+  for (const RelayId& holder : fields.holders) {
+    const std::shared_ptr<content::NodeRelayStore> at = node_store(holder);
+    if (auto released = at ? at->Release(fields.blob_id) : Roe<StoreOutcome>(Error("not reachable")); !released) {
+      Log().info << "attachment node hold not released: " << released.error().message;
+    } else if (!released->ok()) {
+      Log().info << "attachment node hold not released: code=" << static_cast<int>(released->code);
+    }
+  }
+}
+
 } // namespace pp::messaging

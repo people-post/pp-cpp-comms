@@ -1637,19 +1637,32 @@ Roe<ThreadMessage> ConversationsHub::ResendEdit(const std::string& thread_id, co
 }
 
 void ConversationsHub::DeleteUploadedCopy(const ThreadMessage& message) {
-  const std::shared_ptr<IBlobClient> blob = BlobClient();
-  if (message.content_type != ChatContentType::Attachment || !blob) {
+  if (message.content_type != ChatContentType::Attachment) {
     return;
   }
   auto fields = ChatPayloadCodec::DecodeAttachmentJson(message.payload_json);
-  if (!fields || fields->url.empty()) {
-    return; // sent peer-direct: nothing on the relay
-  }
-  auto identity = Identity().Get();
-  if (!identity || identity->account_id.empty()) {
+  if (!fields) {
     return;
   }
-  if (auto removed = DeleteRelayFileCopy(*blob, identity->account_id, fields->url); !removed) {
+  const auto node_store = [this](const RelayId& relay_id) { return OurNodeStore(relay_id); };
+  // Version 2: our holds go with it, by blob id (FD010), and a re-share made for an asker.
+  ReleaseNodeHolds(node_store, *fields);
+  const std::shared_ptr<IBlobClient> blob = BlobClient();
+  auto identity = Identity().Get();
+  const std::string account = identity ? identity->account_id : std::string();
+  if (std::optional<FileOffer> reshare = file_ask_answerer_ ? file_ask_answerer_->Forget(message.id) : std::nullopt) {
+    if (auto relay_id = RelayId::Parse(reshare->relay_id); relay_id && fields->IsVersion2()) {
+      ContentRef held = *fields;
+      held.holders = {*relay_id};
+      ReleaseNodeHolds(node_store, held);
+    } else if (!reshare->url.empty() && blob && !account.empty()) {
+      (void)DeleteRelayFileCopy(*blob, account, reshare->url);
+    }
+  }
+  if (fields->url.empty() || !blob || account.empty()) {
+    return; // sent peer-direct or to a node alone: nothing on the HTTPS relay
+  }
+  if (auto removed = DeleteRelayFileCopy(*blob, account, fields->url); !removed) {
     // The copy expires on its own (7 days); the detail names the blob id, never the link.
     log().warning << "uploaded copy not deleted: " << AppError::Log(removed.error());
   }
@@ -1673,7 +1686,15 @@ Roe<void> ConversationsHub::DeleteRelayFileById(const std::string& blob_id) {
   if (!identity->registered || identity->account_id.empty()) {
     return Error("Register on the network before using relay blob storage");
   }
-  return DeleteRelayFile(*blob, identity->account_id, blob_id);
+  if (auto deleted = DeleteRelayFile(*blob, identity->account_id, blob_id); !deleted) {
+    return deleted;
+  }
+  // The file's node holds go with its HTTPS copy (FD010): the messages that name it are read from their rows.
+  const auto node_store = [this](const RelayId& relay_id) { return OurNodeStore(relay_id); };
+  for (const ContentRef& held : Attachments().OurHeldFilesWithRelayCopy(Store(), blob_id)) {
+    ReleaseNodeHolds(node_store, held);
+  }
+  return {};
 }
 
 AttachmentLimits ConversationsHub::CurrentAttachmentLimits() const {

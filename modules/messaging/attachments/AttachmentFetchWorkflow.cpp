@@ -14,6 +14,7 @@
 #include "content/PrivateContent.h"
 #include "messaging/types/AiImageRef.h"
 #include "delivery/ChatPayloadCodec.h"
+#include "content/RelayFileUrl.h"
 #include "messaging/voice/AudioFileTags.h"
 #include "messaging/attachments/AttachmentFetch.h"
 #include "common/runtime/AppRuntime.h"
@@ -2281,6 +2282,28 @@ Roe<void> AttachmentFetchWorkflow::PrepareThreadHistoryClear(const std::string& 
 bool AttachmentFetchWorkflow::SuppressedIn(const std::string& thread_id,
                                            const std::vector<uint8_t>& content_hash) const {
   return suppression_ != nullptr && suppression_->IsSuppressed(thread_id, content_hash);
+}
+
+std::vector<ContentRef> AttachmentFetchWorkflow::OurHeldFilesWithRelayCopy(IThreadStore& store,
+                                                                           const std::string& relay_blob_id) {
+  std::vector<ContentRef> held;
+  auto threads = store.ListThreads();
+  if (!threads || relay_blob_id.empty()) {
+    return held;
+  }
+  for (const Thread& thread : *threads) {
+    (void)ForEachMessageNewestFirst(store, thread.id, [&](const ThreadMessage& message) {
+      if (message.sender_contact_id != kLocalSelfContactId || message.content_type != ChatContentType::Attachment) {
+        return;
+      }
+      auto fields = ChatPayloadCodec::DecodeAttachmentJson(message.payload_json);
+      if (fields && fields->IsVersion2() && !fields->holders.empty() &&
+          RelayFileUrl::BlobIdOf(fields->url) == relay_blob_id) {
+        held.push_back(std::move(*fields));
+      }
+    });
+  }
+  return held;
 }
 
 std::vector<StoredAttachmentItem> AttachmentFetchWorkflow::ListStoredAttachments(IThreadStore& store) {
