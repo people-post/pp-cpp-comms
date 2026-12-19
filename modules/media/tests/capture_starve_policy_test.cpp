@@ -46,5 +46,16 @@ TEST(CaptureStarvePolicyTest, ExactZerosFromVoiceProcessingCountOnlyBeforeAnySig
   EXPECT_FALSE(P::Silent(true, P::kSilentAfterMs, false, P::kVoiceWarmupMs - 1)) << "not before its warm-up";
 }
 
+// Whether a voice unit runs is its callbacks' cadence, not its input's content (G19): a unit that called back and then
+// stopped for a few buffer periods does not run, whatever its warm-up; one that never called back is given a start's
+// lag first; until then it is not known.
+TEST(CaptureStarvePolicyTest, AUnitThatStoppedCallingBackDoesNotRunWhateverItsWarmUp) {
+  EXPECT_EQ(P::VoiceUnitStopped(100, 10), false);
+  EXPECT_EQ(P::VoiceUnitStopped(500, P::kVoiceCallbackGapMs), true) << "inside the warm-up (3 s) too";
+  EXPECT_LT(P::kVoiceCallbackGapMs, P::kVoiceWarmupMs);
+  EXPECT_EQ(P::VoiceUnitStopped(P::kVoiceFirstCallbackMs - 1, std::nullopt), std::nullopt) << "not known yet";
+  EXPECT_EQ(P::VoiceUnitStopped(P::kVoiceFirstCallbackMs, std::nullopt), true);
+}
+
 } // namespace
 } // namespace pp::media

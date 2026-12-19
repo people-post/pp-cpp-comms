@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include "media/types/Names.h"
 
 namespace pp::media {
@@ -52,6 +53,29 @@ struct CaptureStarvePolicy {
       return kSilenceAfterMs;
     }
     return since_open_ms < kVoiceWarmupMs ? kVoiceWarmupMs : kVoiceStallMs;
+  }
+
+  /**
+   * Whether a voice-processing unit RUNS is its callbacks' cadence, apart from what its input contains (the warm-up
+   * above is about content: AR012's zeros before any signal). A unit that started without an error and has called
+   * neither its render nor its input callback for this long is not running, whatever the warm-up (G19: the session
+   * deactivated under it). A gating unit still calls back, so this never mistakes AR012's gate for a stop.
+   */
+  static constexpr int64_t kVoiceCallbackGapMs = 250;
+  /** A unit that has not called back once since its start: not running after this long (a start's own lag). */
+  static constexpr int64_t kVoiceFirstCallbackMs = 1000;
+
+  /**
+   * Whether the unit runs: `since_start_ms` after its start, its last callback `since_callback_ms` ago (none: not since
+   * the start). True: it does not run; false: it runs; none: not known yet (no callback since a start that is younger
+   * than kVoiceFirstCallbackMs).
+   */
+  static std::optional<bool> VoiceUnitStopped(const int64_t since_start_ms,
+                                              const std::optional<int64_t> since_callback_ms) {
+    if (!since_callback_ms) {
+      return since_start_ms >= kVoiceFirstCallbackMs ? std::optional<bool>(true) : std::nullopt;
+    }
+    return *since_callback_ms >= kVoiceCallbackGapMs;
   }
 
   /** PCM arriving this long after an open ends a run of starvation reopens. */

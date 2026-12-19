@@ -101,6 +101,7 @@ public:
   uint64_t PlayoutUnderruns() const override { return io.PlayoutUnderruns(); }
   std::string TakeDiag() override { return io.TakeDiag(); }
   bool TakeDeviceChanged() override { return io.TakeDeviceChanged(); }
+  int64_t LastCallbackMs() const override { return io.LastCallbackMs(); }
 
   // Const-callable on the unit: the halves' queries are const on IAudioEndpoint.
   mutable VoiceProcessingIo io;

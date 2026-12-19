@@ -1,4 +1,5 @@
 #include "media/testing/EmulatedIosPhone.h"
+#include "media/SessionInactiveError.h"
 #include "media/AudioOwner.h"
 #include "media/AudioSession.h"
 #include "media/AudioSessionPlatform.h"
@@ -37,6 +38,8 @@ struct EmulatedIosPhone::Model {
   bool active_mixable = false;
   /** R14's faults while an activation stands refused. */
   std::vector<uint64_t> priority_faults;
+  /** R19's faults while the units are stopped with the session (Reports). */
+  std::vector<uint64_t> inactive_faults;
   std::vector<std::string> console;
   Clock::time_point boot = Clock::now();
 };
@@ -94,6 +97,9 @@ EmulatedIosPhone::~EmulatedIosPhone() {
   for (const uint64_t id : model_->background_faults) {
     script_.Remove(id);
   }
+  for (const uint64_t id : model_->inactive_faults) {
+    script_.Remove(id);
+  }
   UnblockOpensLocked();
   script_.SetInputGate(false);
   script_.StartUnits(UnitDirection::Capture);
@@ -132,9 +138,24 @@ void EmulatedIosPhone::Notify(const std::chrono::milliseconds delay, std::functi
 void EmulatedIosPhone::StopUnitsLocked() {
   script_.StopUnits(UnitDirection::Capture);
   script_.StopUnits(UnitDirection::Playback);
+  // R19: a start while the session is not active reports it (Reports) or starts and gives nothing (NothingFlows: the
+  // stopped units above).
+  if (rules_.start_inactive == IosStartInactive::Reports && model_->inactive_faults.empty()) {
+    static const std::string kError = std::string(kSessionInactiveError) + " ('!pla')";
+    for (const FaultDevice device : {FaultDevice::VoicePair, FaultDevice::Mic}) {
+      if (const uint64_t id = script_.Inject({device, FaultOp::Open, FaultAction::Fail, 0, {}, kError.c_str()});
+          id != 0) {
+        model_->inactive_faults.push_back(id);
+      }
+    }
+  }
 }
 
 void EmulatedIosPhone::StartUnitsLocked() {
+  for (const uint64_t id : model_->inactive_faults) {
+    script_.Remove(id);
+  }
+  model_->inactive_faults.clear();
   script_.StartUnits(UnitDirection::Playback);
   // Capture runs only in a category with input.
   const Snapshot& s = model_->s;

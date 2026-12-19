@@ -39,5 +39,8 @@ size_t VoiceProcessingIo::RenderChunkBytes() const {
 std::string VoiceProcessingIo::TakeDiag() {
   return {};
 }
+int64_t VoiceProcessingIo::LastCallbackMs() const {
+  return -1;
+}
 
 } // namespace pp::media

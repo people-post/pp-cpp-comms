@@ -121,6 +121,17 @@ enum class IosReleaseBusy {
   Delays,
 };
 
+/** R19 (Assumed, for ar5's phone): what a device start does while the session is not active (taken away, or
+ *  deactivated by someone else in the process, D8). */
+enum class IosStartInactive {
+  /** The start succeeds and nothing flows: the unit calls back never, the mic gives nothing (the emulator's behaviour
+   *  before R19). */
+  NothingFlows,
+  /** The start reports it: the voice unit's start and a separate mic's open fail with '!pla' (kSessionInactiveError's
+   *  words), until the session is active again. */
+  Reports,
+};
+
 /** The variants the emulator plays; the defaults are the documented behaviour, or the worst of the variants. R14–R17's
  *  defaults are the behaviour the emulator had before them: a case turns each on. */
 struct IosRules {
@@ -157,6 +168,8 @@ struct IosRules {
   bool external_input_gates = false;
   /** R18. */
   IosReleaseBusy release_busy = IosReleaseBusy::Neither;
+  /** R19. */
+  IosStartInactive start_inactive = IosStartInactive::NothingFlows;
 };
 
 /** AVAudioSession error codes the model answers with. */

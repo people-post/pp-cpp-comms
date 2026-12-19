@@ -5,6 +5,7 @@
 #include "media/AudioSessionPlatform.h"
 #include "media/AutoreleasePool.h"
 #include "media/MediaThreadName.h"
+#include "media/SdlSessionHint.h"
 
 #include <algorithm>
 #include <cassert>
@@ -270,6 +271,9 @@ void AudioOwner::ServeLocked(const ClaimRecord& claim) {
 }
 
 void AudioOwner::AddLocked(ClaimRecord record) {
+  if (claims_.empty()) {
+    HoldSdlSessionHint(true); // the session is the owner's while it holds a claim (SdlSessionHint.h)
+  }
   claims_.push_back(record);
   if (record.kind == ClaimKind::EndTone) {
     // The end tone waits for the call's devices to close, at most kEndToneWait (DESIGN § Closing).
@@ -304,6 +308,9 @@ void AudioOwner::ReleaseLocked(const uint64_t id) {
   if (HoldsLiveSession(kind) && !HasLiveClaim()) {
     // A call's capture set them (AudioIo); the next one sets them again.
     CurrentAudioSessionPlatform().ClearCaptureAudioHints();
+  }
+  if (claims_.empty()) {
+    HoldSdlSessionHint(false); // after the walk's deactivation: no claim, no opinion on the session
   }
 }
 
@@ -457,6 +464,16 @@ audio_owner::Observed AudioOwner::ObservedNow(const audio_owner::Target& target)
     observed.devices = DeviceSet::Separate;
   }
   observed.output = applied_output_;
+  // The session taken (DESIGN § The session taken): the served call's devices do not run, by effect. The session reads
+  // inactive until the repair's activation, then the devices closed until the repair's reopen was asked for.
+  if (call_devices_.stopped_since_ms != 0 && served_ == ClaimKind::Call && target.plays == ClaimKind::Call) {
+    if (!call_devices_.reactivated) {
+      observed.session.active = false;
+    }
+    if (!call_devices_.reopen_asked && target.devices) {
+      observed.devices = DeviceSet::None;
+    }
+  }
   return observed;
 }
 
@@ -522,6 +539,10 @@ bool AudioOwner::TakeStep(const audio_owner::Step& step, const audio_owner::Targ
       applied_ = *target.session;
       applied_output_ = Output::Unknown;
       NoteDisturbance();
+      if (call_devices_.stopped_since_ms != 0 && !call_devices_.reactivated) {
+        call_devices_.reactivated = true; // the session taken's repair: its devices reopen next
+        OwnerLog().info << "session taken: activated again " << (result.ok ? "ok" : "refused");
+      }
       if (result.ok) {
         OnActivated();
       } else {
@@ -538,6 +559,15 @@ bool AudioOwner::TakeStep(const audio_owner::Step& step, const audio_owner::Targ
       return true;
     }
     case audio_owner::StepKind::OpenDevices:
+      if (call_devices_.stopped_since_ms != 0 && !call_devices_.reopen_asked) {
+        // The session taken's repair, after its activation: the claimant reopens its devices.
+        call_devices_.reopen_asked = true;
+        OwnerLog().info << "session taken: the call's devices reopen";
+        if (call_devices_.reopen) {
+          worker_->Post([reopen = call_devices_.reopen] { reopen(); });
+        }
+        return true;
+      }
       AskForVoicePair();
       return true;
     case audio_owner::StepKind::CloseDevices:
@@ -663,11 +693,13 @@ void AudioOwner::ResetPairBackoff() {
 }
 
 void AudioOwner::ReportDevices(const Claim& claim, const DeviceSet devices, const bool has_voice_unit,
-                               const bool voice_disabled, std::function<void()> retry_pair) {
+                               const bool voice_disabled, std::function<void()> retry_pair,
+                               std::function<void()> reopen) {
   if (!claim) {
     return;
   }
-  Enqueue([this, id = claim.Id(), devices, has_voice_unit, voice_disabled, retry = std::move(retry_pair)]() mutable {
+  Enqueue([this, id = claim.Id(), devices, has_voice_unit, voice_disabled, retry = std::move(retry_pair),
+           reopen = std::move(reopen)]() mutable {
     if (std::none_of(claims_.begin(), claims_.end(), [id](const ClaimRecord& c) { return c.id == id; })) {
       return; // taken back meanwhile
     }
@@ -679,8 +711,65 @@ void AudioOwner::ReportDevices(const Claim& claim, const DeviceSet devices, cons
     call_devices_.has_voice_unit = has_voice_unit;
     call_devices_.voice_disabled = voice_disabled;
     call_devices_.retry_pair = std::move(retry);
+    call_devices_.reopen = std::move(reopen);
     Walk();
   });
+}
+
+void AudioOwner::NoteDevicesRunning(const Claim& claim, const bool running) {
+  if (!claim) {
+    return;
+  }
+  Enqueue([this, id = claim.Id(), running] {
+    if (call_devices_.claim != id) {
+      return; // not the call whose devices were reported (taken back meanwhile)
+    }
+    const int64_t now = util::MonotonicNowMs();
+    if (running) {
+      if (call_devices_.stopped_since_ms == 0) {
+        return;
+      }
+      OwnerLog().info << "session taken: the call's devices run again after " << now - call_devices_.stopped_since_ms
+                      << " ms";
+      call_devices_.stopped_since_ms = 0;
+      call_devices_.reactivated = false;
+      call_devices_.reopen_asked = false;
+      Publish();
+      return;
+    }
+    if (call_devices_.stopped_since_ms == 0) {
+      call_devices_.stopped_since_ms = now;
+      OwnerLog().warning << "session taken: the call is served and its devices do not run (the session was taken "
+                            "from us): repairing from the activation";
+    } else {
+      OwnerLog().warning << "session taken: the devices still do not run after the repair; repairing again";
+    }
+    NoteDisturbance();
+    Publish();
+    RepairSessionTaken();
+  });
+}
+
+void AudioOwner::RepairSessionTaken() {
+  if (call_devices_.stopped_since_ms == 0) {
+    return; // the devices run again
+  }
+  const Clock::time_point now = Clock::now();
+  if (now < next_taken_repair_) {
+    if (!taken_repair_queued_) {
+      taken_repair_queued_ = true;
+      EnqueueAfter(std::chrono::ceil<std::chrono::milliseconds>(next_taken_repair_ - now), [this] {
+        taken_repair_queued_ = false;
+        RepairSessionTaken();
+      });
+    }
+    return;
+  }
+  next_taken_repair_ = now + kTakenRepairGap;
+  call_devices_.reactivated = false;
+  call_devices_.reopen_asked = false;
+  Walk();
+  Publish();
 }
 
 void AudioOwner::NoteSystemCall(const SystemCallKind kind) {
@@ -692,6 +781,39 @@ void AudioOwner::NoteSystemCall(const SystemCallKind kind) {
                         : kind == SystemCallKind::ShownPending ? "shown_pending"
                                                                : "calls_own");
     Walk();
+    Publish();
+  });
+}
+
+void AudioOwner::PrepareSystemCallSession() {
+  Enqueue([this] {
+    // The Call target's settings, as its claim would have them now: the person's output choice, the device's outputs.
+    audio_owner::Claims call_only;
+    call_only.call = true;
+    call_only.output_choice = ClaimsNow().output_choice;
+    audio_owner::Facts facts = ReadFacts(Clock::now());
+    facts.interrupted = false;
+    facts.system_call.reset();
+    facts.served.reset();
+    const audio_owner::Target target = DecideAudioTarget(call_only, facts);
+    if (!target.session) {
+      return;
+    }
+    audio_owner::SessionShape settings = *target.session;
+    settings.active = false;
+    if (applied_ && applied_->active) {
+      OwnerLog().info << "system call's session: active already ("
+                      << (served_ ? audio_owner::ClaimKindName(*served_) : "nothing served")
+                      << "), left to the claims' steps";
+      return;
+    }
+    if (applied_ && *applied_ == settings) {
+      return; // shaped for the call already
+    }
+    CurrentAudioSessionPlatform().SetSessionCategory(settings);
+    applied_ = settings; // set, not active: the system's activation (or the call's own step) activates it
+    applied_output_ = Output::Unknown;
+    OwnerLog().info << "system call's session: shaped for the call ahead of its activation";
     Publish();
   });
 }
@@ -802,6 +924,7 @@ void AudioOwner::Publish() {
   // The claims first, with no OS read: whoever waits for a claim (VoipHolders) sees it as soon as it is served.
   next.claims = claims_;
   next.system_call = told_;
+  next.session_taken_since_ms = call_devices_.stopped_since_ms;
   StorePublished(next);
   // Then what the OS has, read here, on the owner's thread: the screen never reads the OS itself.
   AudioSessionPlatform& platform = CurrentAudioSessionPlatform();
@@ -838,6 +961,7 @@ void AudioOwner::PlatformChanged() {
     priority_since_.reset();
     owner_hold_ = false;
     call_devices_ = CallDevices{};
+    next_taken_repair_ = Clock::time_point{};
     output_choice_.store(0);
     mic_silent_ms_.store(0);
     Publish();

@@ -67,6 +67,11 @@ public:
   virtual std::string TakeDiag() = 0;
   /** The default device pair changed since the last call: re-acquire the pair. */
   virtual bool TakeDeviceChanged() = 0;
+  /**
+   * When the unit last called back, its render or its input callback (util::MonotonicNowMs); 0: not since it started;
+   * -1: not told (the unit's cadence is not watched). CaptureStarvePolicy::VoiceUnitStopped reads it.
+   */
+  virtual int64_t LastCallbackMs() const { return -1; }
 };
 
 /** One opened OS audio endpoint. Read / Write / Queued / Clear may run on any thread. */

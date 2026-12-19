@@ -184,6 +184,12 @@ struct MediaEngineHealth {
    *  session back (I2). */
   bool os_has_session = false;
   /**
+   * The session was taken from us (I2): the call is served and its devices do not run, with no word from the OS (someone
+   * else in the process deactivated the session; AudioOwner::Published::session_taken_since_ms), this long (ms); 0 when
+   * not. The engine repairs it (activates the session again, reopens the devices) and clears it once they run.
+   */
+  int64_t session_taken_ms = 0;
+  /**
    * A device the reconciliation could not mend (3 repairs or 10 s, AR006; it goes on trying): its fixed word
    * ("session", "focus"), what the OS has (fixed words), and for how long (ms). Empty and 0 when none (I2).
    */

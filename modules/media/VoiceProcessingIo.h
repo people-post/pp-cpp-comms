@@ -36,6 +36,8 @@ public:
   size_t RenderChunkBytes() const;
   /** Diagnostic counters since the last call (callback sizes, ring low/high water); resets them. */
   std::string TakeDiag();
+  /** When the unit last called back (render or input; util::MonotonicNowMs); 0: not since Open(); -1: no unit here. */
+  int64_t LastCallbackMs() const;
 
 private:
   struct Impl;

@@ -76,6 +76,7 @@ public:
   virtual void NotifyVoiceProcessingStarted(double /*sample_rate*/, int /*channels*/, int /*bypass*/, int /*agc*/) {}
   virtual bool MicNotOpenHintApplies() { return false; }
   virtual bool HasOwnMic() { return false; }
+  virtual bool VoiceUnitStopsWithSession() { return false; }
   /** The recording permission as the phone has it (AudioSession::RecordPermission); the desktop's is the OS's. */
   virtual MicPermission RecordPermission() { return MicPermissionState(); }
   /** One reconcile step, posted (AudioSession::Reconcile); `route_repair_due` when RepairRoute should run. */

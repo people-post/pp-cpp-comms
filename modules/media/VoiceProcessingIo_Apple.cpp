@@ -1,6 +1,8 @@
 #include "media/VoiceProcessingIo.h"
 
 #include "media/AudioSpscRing.h"
+#include "media/SessionInactiveError.h"
+#include "common/Utilities.h"
 
 #include <AudioToolbox/AudioToolbox.h>
 #include <TargetConditionals.h>
@@ -128,6 +130,9 @@ struct VoiceProcessingIo::Impl {
   std::atomic<uint32_t> input_frames_max{0};
   std::atomic<size_t> capture_ring_max{0};
   std::atomic<bool> device_changed{false};
+  /** When a callback (render or input) last ran (util::MonotonicNowMs); 0: not since Open(). The unit's cadence
+   *  (CaptureStarvePolicy::VoiceUnitStopped). */
+  std::atomic<int64_t> last_callback_ms{0};
   /** Set once WritePlayout() has delivered real samples since the last Open(); OnRender only
    *  counts an underrun after that (silence before the engine starts writing isn't one). */
   std::atomic<bool> playout_started{false};
@@ -161,6 +166,7 @@ struct VoiceProcessingIo::Impl {
       self->capture.Write(self->input_scratch.data(), list.mBuffers[0].mDataByteSize / sizeof(int16_t));
     }
     self->input_calls.fetch_add(1, std::memory_order_relaxed);
+    self->last_callback_ms.store(util::MonotonicNowMs(), std::memory_order_relaxed);
     if (frames > self->input_frames_max.load(std::memory_order_relaxed)) {
       self->input_frames_max.store(frames, std::memory_order_relaxed);
     }
@@ -177,6 +183,7 @@ struct VoiceProcessingIo::Impl {
     auto* dst = static_cast<int16_t*>(io->mBuffers[0].mData);
     const size_t want = std::min<size_t>(frames, io->mBuffers[0].mDataByteSize / sizeof(int16_t));
     self->render_calls.fetch_add(1, std::memory_order_relaxed);
+    self->last_callback_ms.store(util::MonotonicNowMs(), std::memory_order_relaxed);
     if (frames > self->render_frames_max.load(std::memory_order_relaxed)) {
       self->render_frames_max.store(frames, std::memory_order_relaxed);
     }
@@ -367,6 +374,7 @@ bool VoiceProcessingIo::Open(std::string* reason) {
   impl_->playout_underruns.store(0, std::memory_order_relaxed);
   impl_->playout_started.store(false, std::memory_order_relaxed);
   impl_->render_chunk_max.store(0, std::memory_order_relaxed);
+  impl_->last_callback_ms.store(0, std::memory_order_relaxed);
 
   st = AudioOutputUnitStart(unit);
   if (st != noErr) {
@@ -376,6 +384,12 @@ bool VoiceProcessingIo::Open(std::string* reason) {
     st = AudioOutputUnitStart(unit);
   }
   if (st != noErr) {
+    // A start on an inactive session ('!pla', '!rec'): the session was taken from us, said in the error's words.
+    constexpr OSStatus kCannotStartPlaying = 0x21706c61;   // '!pla'
+    constexpr OSStatus kCannotStartRecording = 0x21726563; // '!rec'
+    if (st == kCannotStartPlaying || st == kCannotStartRecording) {
+      return fail(std::string(kSessionInactiveError) + " (" + Failed("AudioOutputUnitStart", st) + ")");
+    }
     return fail(Failed("AudioOutputUnitStart", st));
   }
 #if !TARGET_OS_OSX
@@ -457,6 +471,10 @@ bool VoiceProcessingIo::TakeDeviceChanged() {
 #else
   return true;
 #endif
+}
+
+int64_t VoiceProcessingIo::LastCallbackMs() const {
+  return impl_->unit ? impl_->last_callback_ms.load(std::memory_order_relaxed) : -1;
 }
 
 size_t VoiceProcessingIo::RenderChunkBytes() const {

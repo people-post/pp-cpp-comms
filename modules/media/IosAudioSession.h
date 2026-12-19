@@ -158,6 +158,7 @@ public:
   void NotifyVoiceProcessingStarted(double sample_rate, int channels, int bypass, int agc) override;
   bool MicNotOpenHintApplies() override { return true; }
   bool HasOwnMic() override { return true; }
+  bool VoiceUnitStopsWithSession() override { return true; }
   MicPermission RecordPermission() override { return port_.RecordPermission(); }
   /** Posts the check of the session's settings to the owner's thread (ReconcileSettings). */
   void Reconcile(int64_t now_ms, std::function<void()> route_repair_due) override;

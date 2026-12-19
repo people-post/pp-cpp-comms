@@ -44,9 +44,7 @@ struct KnownRed {
   std::string finding;
 };
 
-const std::vector<KnownRed> kKnownReds = {
-    {"Seed7033DeactivatedInTheWarmUp", "I2", "G19"},
-};
+const std::vector<KnownRed> kKnownReds = {};
 
 std::optional<std::string> KnownFinding(const std::string& name, const std::string& invariant) {
   for (const KnownRed& red : kKnownReds) {
@@ -174,10 +172,19 @@ const std::vector<NamedSequence> kNamed = {
     {"Seed5020DeactivatedWhileInactive",
      "seed=5020 rules= steps=call;speaker:on;bt:on;app:inactive;rewrite:deactivated;app:active;hangup;call;hangup"},
     // Seed 7033, minimised (G19): with the app inactive, the route's resume reopens the voice unit; a deactivation by
-    // someone else in the process inside the unit's warm-up leaves the call dead, and nothing says so (I2).
+    // someone else in the process inside the unit's warm-up left the call dead, and nothing said so (I2). Fixed: the
+    // unit's callbacks stop, the session taken is told and repaired from the activation.
     {"Seed7033DeactivatedInTheWarmUp",
      "seed=7033 rules= steps=call;app:inactive;take:route_disconnected;wait;rewrite:deactivated;app:active;hangup;call;"
      "hangup"},
+    // The same under R19's other variant: a start on the inactive session reports it ('!pla'), and that report is the
+    // fact as well.
+    {"Seed7033DeactivatedStartReports",
+     "seed=7033 rules=start_inactive:reports steps=call;app:inactive;take:route_disconnected;wait;rewrite:deactivated;"
+     "app:active;hangup;call;hangup"},
+    // D8 × M3 under R19's report, the app in front.
+    {"RewriteDeactivatedInCallStartReports",
+     "seed=0 rules=start_inactive:reports steps=call;rewrite:deactivated;hangup;call;hangup"},
 };
 
 class AudioSequenceNamed : public ::testing::TestWithParam<NamedSequence> {};

@@ -42,7 +42,7 @@ int64_t TimeUntil(const std::function<bool()>& done, const milliseconds budget) 
 /** I2's read-out today: the OS has the session, or the engine says the mic is missing or gives nothing. */
 bool EngineSaysSo(const MediaEngineHealth& health) {
   return AudioSession::IsInterrupted() || health.capture_lost || !health.capture_available ||
-         health.mic_missing_ms > 0 || health.mic_silent_ms > 0;
+         health.mic_missing_ms > 0 || health.mic_silent_ms > 0 || health.session_taken_ms > 0;
 }
 
 /** The phone's engine decodes the far end's tone (PhoneCallRig::PhoneDecodesFar, from a health read). */

@@ -3,6 +3,7 @@
 #include "media/AudioSession.h"
 #include "media/AudioOwnerTarget.h"
 #include "media/CaptureStarvePolicy.h"
+#include "media/SessionInactiveError.h"
 #include "media/MediaThreadName.h"
 #include "media/PlatformLog.h"
 #include "common/Metrics.h"
@@ -327,6 +328,7 @@ std::unique_ptr<AudioDeviceLease> AudioIo::AcquireLease(const MediaDeviceKind ki
   auto lease = Devices().AcquireAudio(request);
   if (!lease) {
     PlatformLog("MediaEngine: %s refused: %s", MediaDeviceKindName(kind), lease.error().message.c_str());
+    start_refused_inactive_ = start_refused_inactive_ || IsSessionInactiveError(lease.error().message);
     return nullptr;
   }
   return std::move(*lease);
@@ -431,7 +433,8 @@ void AudioIo::ReportDevicesToOwner() {
   AudioOwner::Instance().ReportDevices(
       voip_claim_, voice ? AudioOwner::DeviceSet::VoicePair : AudioOwner::DeviceSet::Separate,
       Devices().HasVoiceUnit().value_or(false), vpio_disabled_for_session_.load(std::memory_order_acquire),
-      [asked = pair_asked_] { asked->store(true, std::memory_order_release); });
+      [asked = pair_asked_] { asked->store(true, std::memory_order_release); },
+      [asked = owner_reopen_asked_] { asked->store(true, std::memory_order_release); });
 }
 
 /** Android: close the separate mic (kept leased; the next Reopen opens it) and wait, before an OS route change. */
@@ -565,8 +568,10 @@ bool AudioIo::TryAcquireVoiceDuplex(std::unique_ptr<AudioDeviceLease>& mic,
   auto pair = Devices().AcquireVoiceDuplex(request);
   if (!pair) {
     IoLog().info << "audio_io=sdl reason=" << pair.error().message;
+    start_refused_inactive_ = start_refused_inactive_ || IsSessionInactiveError(pair.error().message);
     return false;
   }
+  start_refused_inactive_ = start_refused_inactive_ || IsSessionInactiveError(pair->separate_because);
   if (pair->separate_because.empty()) {
     IoLog().info << "audio_io=vpio (voice processing: echo cancellation on)";
     voice_duplex_opened_ = true;
@@ -633,8 +638,13 @@ void AudioIo::RunIo() {
   bool stretch_above_zero = false;
   int unchanged_level_repairs = 0;
   int64_t level_repairs_disturbance_ms = -1;
+  // The session taken (DESIGN § The session taken): whether the call's devices run, as last told to the owner (none:
+  // nothing told since the last open, so a unit still stopped after a repair is told again).
+  std::optional<bool> told_stopped;
+  const bool watch_cadence = AudioSession::VoiceUnitStopsWithSession();
   // The devices were just (re)opened: the starvation, silence and warm-up clocks start over.
   const auto opened = [&]() {
+    told_stopped.reset();
     last_capture_pcm_ms = util::MonotonicNowMs();
     last_signal_ms = last_capture_pcm_ms;
     capture_opened_ms = last_capture_pcm_ms;
@@ -756,6 +766,10 @@ void AudioIo::RunIo() {
       opened();
       reopens_without_pcm = 1;
     }
+    if (owner_reopen_asked_->exchange(false, std::memory_order_acq_rel)) {
+      IoLog().info << "audio reopen: the audio owner repairs the session taken";
+      RequestReopen(/*retry_voice=*/false);
+    }
     if (pair_asked_->exchange(false, std::memory_order_acq_rel) && !(mic_lease_ && mic_lease_->IsVoiceDuplex())) {
       IoLog().info << "audio reopen: the audio owner asks for the voice pair again";
       RequestReopen(/*retry_voice=*/true);
@@ -782,13 +796,40 @@ void AudioIo::RunIo() {
     }
     // The io thread is mic_lease_'s only writer while it runs: read it without mu_.
     bool device_changed = false;
+    int64_t last_callback_ms = -1;
     const bool vpio_on = capture_available_ && mic_lease_ && mic_lease_->WithVoiceProcessing([&](IVoiceProcessing& vp) {
       device_changed = vp.TakeDeviceChanged();
+      last_callback_ms = vp.LastCallbackMs();
     });
     if (device_changed) {
       PlatformLog("MediaEngine: default audio device changed — reopening voice processing");
       reopen_requested_.store(true, std::memory_order_release);
       continue;
+    }
+    // The session taken (DESIGN § The session taken): the call's devices do not run while nothing says the OS holds
+    // the audio. A voice unit is judged by its callbacks' cadence, whatever its warm-up; a start refused on an inactive
+    // session says so at once. Told to the audio owner, which repairs it; never judged while the OS has the session.
+    const bool refused_inactive = std::exchange(start_refused_inactive_, false);
+    if (spec_.capture && !os_has_session && !SkipOpen()) {
+      std::optional<bool> stopped;
+      if (refused_inactive) {
+        stopped = true;
+      } else if (vpio_on && watch_cadence && last_callback_ms >= 0) {
+        const int64_t now = util::MonotonicNowMs();
+        stopped = CaptureStarvePolicy::VoiceUnitStopped(
+            now - capture_opened_ms,
+            last_callback_ms > 0 ? std::optional<int64_t>(now - last_callback_ms) : std::nullopt);
+      } else if (capture_available_ && !vpio_on && told_stopped == true) {
+        stopped = false; // separate devices now: the unit's fact no longer stands (their starvation is the rule above)
+      }
+      if (stopped && stopped != told_stopped) {
+        told_stopped = stopped;
+        if (*stopped) {
+          IoLog().warning << "the call's devices do not run (no callback from the voice unit, or a start refused on an "
+                             "inactive session): telling the audio owner";
+        }
+        AudioOwner::Instance().NoteDevicesRunning(voip_claim_, !*stopped);
+      }
     }
     if (!spec_.capture) {
       // Playback-only: this thread only owns the devices (open / reopen) — nothing to encode.

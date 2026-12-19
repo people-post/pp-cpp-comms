@@ -1,4 +1,5 @@
 #include "media/MediaEngine.h"
+#include "media/AudioOwner.h"
 #include "media/AudioIo.h"
 #include "media/MediaThreadStage.h"
 #include "media/AutoreleasePool.h"
@@ -2318,6 +2319,9 @@ MediaEngineHealth MediaEngine::HealthSnapshot() const {
   // Watch only. The OS facts are read here, outside the lock, and nothing below touches a device or a thread.
   mic_inputs.os_has_session = AudioSession::IsInterrupted();
   h.os_has_session = mic_inputs.os_has_session;
+  if (const int64_t taken_since = AudioOwner::Instance().Read()->session_taken_since_ms; taken_since > 0) {
+    h.session_taken_ms = std::max<int64_t>(1, util::MonotonicNowMs() - taken_since);
+  }
   if (const std::optional<AudioSession::ReconcileReport> report = AudioSession::ReadReconcileReport()) {
     h.reconcile_device = report->device;
     h.reconcile_observed = report->observed;

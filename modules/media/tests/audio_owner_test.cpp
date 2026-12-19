@@ -1,6 +1,7 @@
 #include "media/AudioOwner.h"
 #include "media/AudioSession.h"
 #include "media/AudioSessionPlatform.h"
+#include "media/SdlSessionHint.h"
 
 #include <gtest/gtest.h>
 
@@ -577,6 +578,68 @@ TEST_F(AudioOwnerStepsTest, TheFallbackToSeparateDevicesIsAMismatch) {
   EXPECT_EQ(asked.load(), 1);
   call.Release();
   call.WaitApplied();
+}
+
+// The session taken (G19): the served call's devices do not run with no word from the OS. It is published (I2) and
+// repaired from the activation, without a category step; the devices reopen after it (asked off the owner's thread).
+// Their running clears it; a "not running" told again after the repair repairs again, at most once a second.
+TEST_F(AudioOwnerStepsTest, TheSessionTakenIsRepairedFromTheActivation) {
+  AudioOwner::Claim call = Owner().Post(ClaimKind::Call, "call:a");
+  call.WaitApplied();
+  std::atomic<int> reopened{0};
+  std::atomic<bool> on_owner_thread{false};
+  Owner().ReportDevices(
+      call, AudioOwner::DeviceSet::VoicePair, /*has_voice_unit=*/true, /*voice_disabled=*/false, [] {},
+      [&] {
+        on_owner_thread.store(AudioOwner::Instance().OnOwnerThread());
+        ++reopened;
+      });
+  Applied();
+  platform_.Clear();
+  EXPECT_EQ(Owner().Read()->session_taken_since_ms, 0);
+  Owner().NoteDevicesRunning(call, false);
+  ASSERT_TRUE(WaitUntil([&] { return reopened.load() == 1; }, 1s));
+  EXPECT_FALSE(on_owner_thread.load()) << "the device worker asks, not the owner's thread";
+  EXPECT_EQ(Only(platform_.Calls(), {"category:live", "activate:live"}), (std::vector<std::string>{"activate:live"}));
+  ASSERT_TRUE(WaitUntil([] { return AudioOwner::Instance().Read()->session_taken_since_ms > 0; }, 1s));
+  Owner().NoteDevicesRunning(call, true);
+  ASSERT_TRUE(WaitUntil([] { return AudioOwner::Instance().Read()->session_taken_since_ms == 0; }, 1s));
+  const auto second = Clock::now();
+  Owner().NoteDevicesRunning(call, false);
+  ASSERT_TRUE(WaitUntil([&] { return reopened.load() == 2; }, 2s));
+  EXPECT_GE(MsSince(second), AudioOwner::kTakenRepairGap.count() - 50) << "not at speed";
+  const auto third = Clock::now();
+  Owner().NoteDevicesRunning(call, false); // still not running after the repair's reopen: repaired again
+  ASSERT_TRUE(WaitUntil([&] { return reopened.load() == 3; }, 2s));
+  EXPECT_GE(MsSince(third), AudioOwner::kTakenRepairGap.count() - 50) << "not at speed";
+  EXPECT_EQ(Only(platform_.Calls(), {"activate:live"}).size(), 3U);
+  call.Release();
+  call.WaitApplied();
+  EXPECT_EQ(Owner().Read()->session_taken_since_ms, 0) << "gone with the claim";
+}
+
+// AR015's prevention (G19): SDL keeps off the session while the owner holds any claim (the ring and clips too, not
+// only a call), and is let go when it holds none.
+TEST_F(AudioOwnerStepsTest, SdlKeepsOffTheSessionWhileAnyClaimIsHeld) {
+  Applied();
+  EXPECT_FALSE(SdlSessionHintHeld());
+  for (const ClaimKind kind :
+       {ClaimKind::Ring, ClaimKind::Clip, ClaimKind::EndTone, ClaimKind::Ringback, ClaimKind::Call}) {
+    AudioOwner::Claim claim = Owner().Post(kind, "held", AudioOwner::ClipUse::Play);
+    claim.WaitApplied();
+    EXPECT_TRUE(SdlSessionHintHeld()) << audio_owner::ClaimKindName(kind);
+    claim.Release();
+    claim.WaitApplied();
+    EXPECT_FALSE(SdlSessionHintHeld()) << audio_owner::ClaimKindName(kind);
+  }
+  AudioOwner::Claim ring = Owner().Post(ClaimKind::Ring, "ring");
+  AudioOwner::Claim clip = Owner().Post(ClaimKind::Clip, "clip", AudioOwner::ClipUse::Play);
+  ring.Release();
+  ring.WaitApplied();
+  EXPECT_TRUE(SdlSessionHintHeld()) << "the clip still holds it";
+  clip.Release();
+  clip.WaitApplied();
+  EXPECT_FALSE(SdlSessionHintHeld());
 }
 
 // The end tone posted at the hang-up keeps the session: the call's claim dropped releases nothing; the tone's does.

@@ -11,10 +11,9 @@ namespace pp::media {
  * - Linux: a stable driver when none is set (ALSA). pipewire-pulse + libpulse can abort in pa_make_fd_cloexec on open
  *   (dogfood: RefreshPendingRing → CallRingtone → SDL_OpenAudioDeviceStream); ALSA usually reaches the same PipeWire
  *   graph through the ALSA plugin.
- * - iOS: AudioSession manages the AVAudioSession (IosAudioSession), so SDL leaves its category, options, activation
- *   and sample rate alone (pp-cpp-sdl's PP_SDL_AUDIO_SESSION_MANAGED_BY_APP, set by name: an SDL without it ignores
- *   it). Otherwise SDL rewrites the session at every open and deactivates it when its last device closes, under a
- *   call.
+ * - iOS: none here. While the audio owner holds a claim, SDL leaves the AVAudioSession's category, options,
+ *   activation and sample rate alone (HoldSdlSessionHint, SdlSessionHint.h); without it SDL rewrites the session at
+ *   every open and deactivates it when its last device closes.
  * - Elsewhere: none.
  */
 void ApplySdlAudioHints();
