@@ -64,6 +64,7 @@ if(NOT PP_HEADLESS)
       PeerRpc.cpp
       AmpDirectChatTransport.cpp
       AmpRelayTransport.cpp
+      AmpStoreChannel.cpp
       AmpRelayWatch.cpp
       AmpAccountCardTransport.cpp
       AccountCardService.cpp

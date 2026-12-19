@@ -1,6 +1,7 @@
 #pragma once
 
 #include "delivery/AmpRelayTransport.h"
+#include "delivery/AmpStoreChannel.h"
 #include "core/net/NodeClaimCode.h"
 #include "delivery/AmpRelayWatch.h"
 #include "delivery/RelayInboxCoordinator.h"
@@ -125,6 +126,27 @@ public:
    * on are refused). None: the mesh is not up, or the code names no PeerId. Any thread.
    */
   std::shared_ptr<IRelayTransport> ClaimTransport(const NodeClaimCode& code);
+
+  /**
+   * What a node relay's store needs to act for our account (pp-specs contracts/relay/STORE.md; content's
+   * NodeRelayStore is built from it): the relay's call transport and audience, an opener of its bytes channels, our
+   * Account ID and signer.
+   */
+  struct StoreReach {
+    RelayId relay_id;
+    std::shared_ptr<IRelayTransport> transport;
+    std::shared_ptr<IRelayAudience> audience;
+    std::shared_ptr<IStoreChannelOpener> opener;
+    std::string account_id;
+    RelayAuthSigner sign;
+  };
+  /**
+   * The store of our listed relay `relay_id`, where we hold a registration. None: the mesh is detached, the relay is
+   * not listed, or our registration there does not stand. Any thread.
+   */
+  std::optional<StoreReach> StoreReachOf(const RelayId& relay_id) const;
+  /** The listed relays whose store we can reach now (StoreReachOf has one), in the list's order. Any thread. */
+  std::vector<RelayId> StoreRelays() const;
   static constexpr int64_t kAmpProvenForMs = 60 * 60 * 1000;
   static constexpr size_t kMaxOtherAmpClients = 16;
 
@@ -135,6 +157,10 @@ private:
     std::shared_ptr<RelayMailboxClient> mailbox;
     std::shared_ptr<RelayRegistrationClient> registration;
     std::shared_ptr<AmpRelayWatch> watch;
+    RelayId relay_id;
+    std::shared_ptr<IRelayAudience> audience;
+    /** The store's bytes channels (StoreReachOf). */
+    std::shared_ptr<AmpStoreChannelOpener> store_opener;
   };
   /** Our relay `relay` is told the invite of `invitee` ended: its signed `invite-revoke`, over Amp. */
   Roe<void> RevokeAtRelay(const OurNodeRelay& relay, const std::string& invitee, bool delete_mail);
@@ -156,6 +182,7 @@ private:
   mutable std::mutex mu_;
   std::shared_ptr<PeerPort> call_port_;                    // guarded by mu_: the relay protocol, RelayCallPolicy
   std::shared_ptr<PeerPort> watch_port_;                   // guarded by mu_: the relay protocol, RelayWatchPolicy
+  std::shared_ptr<PeerPort> store_port_;                   // guarded by mu_: the store's bytes, RelayStoreChannelPolicy
   std::function<void(std::function<void()>)> post_worker_; // guarded by mu_
   RelayAuthSigner signer_;                                 // guarded by mu_
   std::function<void()> on_mail_;                          // guarded by mu_

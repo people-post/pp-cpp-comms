@@ -26,6 +26,7 @@ if(NOT PP_HEADLESS)
       RelayFile.cpp
       RelayFileTransfer.cpp
       RelayFileUrl.cpp
+      NodeRelayStore.cpp
     PUBLIC_LIBS
       pp_content_types
       pp_core_net
@@ -36,10 +37,11 @@ if(NOT PP_HEADLESS)
       sodium)
 
   if(PP_BUILD_TESTS)
-    # The content index in memory: test binaries only, never linked into the app.
+    # The content index and a node relay store in memory: test binaries and the lab, never linked into the app.
     pp_comms_add_library(pp_content_testing
       SOURCES
         testing/InMemoryObjectIndex.cpp
+        testing/InMemoryStoreRelay.cpp
       PUBLIC_LIBS
         pp_content)
   endif()
