@@ -61,7 +61,8 @@ struct SessionShape {
   bool mixes_with_others = false;
   /** Lowers other apps' audio while it plays. */
   bool ducks_others = false;
-  /** Without a choice, the loudspeaker rather than the earpiece (a clip being recorded). */
+  /** The loudspeaker rather than the earpiece without an override: a clip being recorded; the call's and the
+   *  ringback's session with the speaker as its output. */
   bool speaker_by_default = false;
 
   bool operator==(const SessionShape&) const = default;
@@ -105,7 +106,8 @@ struct Target {
   std::optional<SessionShape> session;
   /** The devices to have open; none: leave them as they are (a wait). */
   std::optional<DeviceSet> devices;
-  /** The output to apply; none: leave the OS's (no choice, or the choice is not among the outputs). */
+  /** The output to apply: the choice among the outputs, or a device's one output; none: leave the OS's (no choice, or
+   *  the choice is not among the outputs). */
   std::optional<Output> output;
   /** The person chose an output the device does not have now: the call says so. */
   bool output_choice_unavailable = false;

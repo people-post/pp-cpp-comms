@@ -141,14 +141,16 @@ std::string RouteStateForLog() {
   return Owner().Read()->route_for_log;
 }
 
-// The speaker choice is the Call claim's output choice (AudioOwner::SetOutputChoice, ao4).
+// The speaker choice is the Call claim's output choice (AudioOwner::SetOutputChoice, ao4), applied before these return
+// as before: a product runs them inside MediaEngine::RequestAudioRouteChange, whose window closes the call's mic around
+// the route change (Android).
 
 void SetSpeakerphoneOn(const bool on) {
-  Owner().SetOutputChoice(on ? AudioOutput::Speaker : AudioOutput::Earpiece);
+  Owner().SetOutputChoiceAndWait(on ? AudioOutput::Speaker : AudioOutput::Earpiece);
 }
 
 void ForgetSpeakerChoice() {
-  Owner().SetOutputChoice(std::nullopt);
+  Owner().SetOutputChoiceAndWait(std::nullopt);
 }
 
 bool SpeakerToggleNeedsDeviceReopen() {

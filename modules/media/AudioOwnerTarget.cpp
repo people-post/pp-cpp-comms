@@ -30,15 +30,27 @@ SessionShape PlaybackSession() {
   return shape;
 }
 
-/** The person's choice, made only when the device has it and has a choice at all. */
+/**
+ * The person's choice, made only when the device has it and has a choice at all; a device with one output (a tablet
+ * with no earpiece) plays there, chosen or not. The call's settings say "the loudspeaker" with it (iOS:
+ * DefaultToSpeaker), so a rewrite of the session keeps the choice.
+ */
 void ApplyOutputChoice(const Claims& claims, const Facts& facts, Target& target) {
-  if (!claims.output_choice || *claims.output_choice == Output::Unknown || !HasOutputChoice(facts.outputs)) {
+  if (!HasOutputChoice(facts.outputs)) {
+    const auto only = std::find_if(facts.outputs.begin(), facts.outputs.end(),
+                                   [](const Output output) { return output != Output::Unknown; });
+    if (only != facts.outputs.end()) {
+      target.output = *only;
+    }
+  } else if (!claims.output_choice || *claims.output_choice == Output::Unknown) {
     return;
-  }
-  if (Contains(facts.outputs, *claims.output_choice)) {
+  } else if (Contains(facts.outputs, *claims.output_choice)) {
     target.output = claims.output_choice;
   } else {
     target.output_choice_unavailable = true;
+  }
+  if (target.session) {
+    target.session->speaker_by_default = target.output == Output::Speaker;
   }
 }
 

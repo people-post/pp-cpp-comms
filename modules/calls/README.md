@@ -86,8 +86,11 @@ composition is its calls participant (with its mesh owner and its profile sessio
 **The platform — through media** ([`media/AudioSession.h`](../media/AudioSession.h),
 [`media/MediaHost.h`](../media/MediaHost.h))
 - **Audio route:** the host's speaker button drives media's session (`SupportsSpeakerToggle`, `IsSpeakerphoneOn`,
-  and the Call claim's output choice, `AudioOwner::SetOutputChoice`; `SetSpeakerphoneOn` and `ForgetSpeakerChoice`,
-  deprecated, post it there); calls' ringback holds the session through it (a Ringback claim on the audio owner).
+  and the Call claim's output choice: `AudioOwner::SetOutputChoice`, or `SetOutputChoiceAndWait` inside
+  `MediaEngine::RequestAudioRouteChange`'s apply, where Android routes with the mic closed; `SetSpeakerphoneOn` and
+  `ForgetSpeakerChoice`, deprecated, are the waiting form); calls' ringback holds the session through it (a Ringback
+  claim on the audio owner). On CallKit's delegate queue the host posts (`AudioOwner::Post`, `SetOutputChoice`,
+  `NoteSystemCall`) and never calls a waiting function: the owner's step there waits for CallKit's activation.
 - **The call system UI** (CallKit on iOS, the call notification / ConnectionService on Android) is the host's
   (the app: its platform layer's call system UI and a presenter's bridge to it): it reports a call there and
   answers from there into `CallUiBackend`, and tells media's session who owns the audio session (`SetSystemManaged`,

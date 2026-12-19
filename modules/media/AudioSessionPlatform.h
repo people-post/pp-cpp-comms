@@ -36,20 +36,20 @@ class AudioSessionPlatform {
 public:
   virtual ~AudioSessionPlatform() = default;
 
-  // The audio owner's ordered steps (AR015, DESIGN § Reconciliation: ordered steps toward the target). A platform that
-  // takes them (TakesSteps) is walked by the owner, one step at a time on its thread: the category, the activation,
-  // the output, the deactivation. One that does not is served through the entry points below as before (ao5 moves
-  // Android and the desktop to the steps).
+  // The audio owner's ordered steps (AR015, DESIGN § Reconciliation: ordered steps toward the target). The owner walks
+  // every platform with them, one step at a time on its thread: the category, the activation, the output, the
+  // deactivation. iOS maps them to AVAudioSession; Android to the call's audio mode and focus (the host's) and its
+  // communication device; the desktop has no session: each step is done at once and changes nothing (its target is the
+  // devices alone).
 
-  virtual bool TakesSteps() { return false; }
   /** Sets the session's category, mode and options (it may stay active). */
   virtual SessionStepResult SetSessionCategory(const audio_owner::SessionShape& /*shape*/) { return {}; }
   /**
    * Activates the session for `shape` (its category set by the step before). A refusal for priority is returned, with
-   * the call held as an interruption (the retry chain's backoff), for the owner's repair and priority retries.
+   * the call held as an interruption (the platform's resume tries it again), for the owner's repair.
    */
   virtual SessionStepResult ActivateSession(const audio_owner::SessionShape& /*shape*/) { return {}; }
-  /** Applies the output the person chose (it is one of Outputs()). */
+  /** Applies the output (one of Outputs(): the person's choice, or the device's one output). */
   virtual void ApplySessionOutput(AudioSession::AudioOutput /*output*/) {}
   /** The last step of an empty target: releases the session (a busy release retried, R9). */
   virtual void DeactivateSession() {}
@@ -61,30 +61,16 @@ public:
   virtual bool OwnMixableActivationStands() { return false; }
   /** Lets our own mixable activation go (setActive:NO, a busy one retried within a bound); true when it went. */
   virtual bool LetGoOwnMixableActivation() { return false; }
-  /** One try to take the call's session back after a refusal for priority (posted where the platform resumes). */
-  virtual void ResumeForPriority() {}
 
-  /** The live session: each VoipHold applies it (the first activates); the last hold let go deactivates it. */
-  virtual void ActivateForVoip() {}
-  virtual void Deactivate() {}
   virtual void CancelPendingDeactivate() {}
   virtual void SetSystemManaged(bool /*managed*/) {}
   virtual void NotifySystemActivation(bool /*active*/) {}
   virtual void NotifyHostCallAudioFocus(int /*focus_change*/) {}
   virtual void NotifyHostResumed() {}
 
-  virtual void ActivateForVoicePlayback() {}
-  virtual void ActivateForVoiceRecording() {}
-  virtual void ReleaseVoice() {}
-  virtual void ActivateForRing() {}
-  virtual void ReleaseRing() {}
-
   virtual bool SupportsSpeakerToggle() { return false; }
-  virtual bool IsSpeakerphoneOn() { return false; }
   virtual AudioSession::AudioOutput CurrentOutput() { return AudioSession::AudioOutput::Unknown; }
   virtual std::string RouteStateForLog() { return {}; }
-  virtual void SetSpeakerphoneOn(bool /*on*/) {}
-  virtual void ForgetSpeakerChoice() {}
   virtual bool SpeakerToggleNeedsDeviceReopen() { return false; }
 
   virtual void NotifyVoiceProcessingStarted(double /*sample_rate*/, int /*channels*/, int /*bypass*/, int /*agc*/) {}

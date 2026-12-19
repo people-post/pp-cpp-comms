@@ -119,10 +119,15 @@ are red until ao4.
   behind the close, the outputs from the OS (iOS walks the steps; R18 added; the ring → call repair; G15–G18 and
   D9's `WhileRing` reds green; the speaker choice is the Call claim's output choice, `SetSpeakerphoneOn` and
   `ForgetSpeakerChoice` deprecated by doc comment)
-- [ ] ao5 — Android and desktop through the same owner (focus and mode as facts and steps); the Android matrix green
-- [ ] The product's side handed over: the system call notice (DESIGN § Findings, handed to their owners)
+- [x] ao5 — Android and desktop through the same owner (focus and mode as facts and steps); the Android matrix green
+  (every platform walks the owner's steps; the paths of before gone from `AudioSessionPlatform`; the owner's priority
+  retry timer folded into iOS's retry chain, which stays: DESIGN § What moves; v0.40.0)
+- [x] The product's side handed over: the system call notice, the output choice, `mic_silent_ms`, the end tone claim
+  and CallKit's delegate queue (DESIGN § Findings, handed to their owners)
 
-**Exit:** the incident's case and D9 green under every variant; no OS session call outside the owner's thread.
+**Exit:** the incident's case and D9 green under every variant; no OS session call outside the owner's thread. After
+ao5 the first holds; the second does not yet: iOS's resume queue and Android's focus notices and reconcile tick still
+take the session for the call the owner serves (DESIGN § What moves).
 
 The build (ao1–ao5) is one branch and one draft PR, a commit per step.
 

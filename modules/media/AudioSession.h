@@ -34,14 +34,15 @@ class VoipHold {
 public:
   VoipHold() = default;
   /** Holds the session for `holder` (a word for logs: "call:…", "ringback"), activating it. Blocks briefly (the OS;
-   *  under CallKit, its activation at a call's start, bounded). Never under a media lock. */
+   *  under CallKit, its activation at a call's start, bounded). Never under a media lock, and never on CallKit's
+   *  delegate queue, which delivers that activation (AudioOwner.h: post a claim there). */
   static VoipHold Take(std::string holder);
   VoipHold(VoipHold&& other) noexcept;
   VoipHold& operator=(VoipHold&& other) noexcept;
   VoipHold(const VoipHold&) = delete;
   VoipHold& operator=(const VoipHold&) = delete;
   ~VoipHold();
-  /** Lets go of this hold (once; later calls do nothing). */
+  /** Lets go of this hold (once; later calls do nothing); waits for the owner's step, as Take does. */
   void Release();
   explicit operator bool() const { return id_ != 0; }
 
@@ -56,7 +57,8 @@ std::vector<std::string> VoipHolders();
  * Deprecated (ao3): AudioOwner::Reapply on the claim.
  *
  * While the live session is held: applies the call's session settings again (the voice-processing unit about to be
- * built; devices just opened by a library that rewrote them). Nothing while nobody holds it. Any thread.
+ * built; devices just opened by a library that rewrote them). Nothing while nobody holds it. Waits for the owner's
+ * step: any thread but CallKit's delegate queue (AudioOwner.h).
  */
 void ReapplyVoip();
 /**
@@ -76,7 +78,7 @@ void NotifySystemActivation(bool active);
  * call's audio never came back. Fires only while a live session is active, and only where the OS interrupts the
  * session (iOS's interruptions, Android's loss of audio focus); elsewhere the handlers are kept and never run.
  * Android: on the focus back, or — after a loss for good, which Android never gives back — when asking for it again
- * is granted (the app back in front, the speaker toggled; AudioFocusInterruption); the call's audio mode,
+ * is granted (the app back in front, the reconcile tick once no other app plays; AudioFocusInterruption); the call's audio mode,
  * communication device and speaker are put back first.
  *
  * Handlers run under the registry's lock: keep them short, and do not add or remove from inside one. Remove waits
@@ -220,19 +222,23 @@ enum class AudioOutput { Unknown, Earpiece, Speaker, Wired, Bluetooth, Other };
 AudioOutput CurrentOutput();
 /**
  * Deprecated (audio-resilience ao4): the Call claim's output choice instead (AudioOwner::SetOutputChoice, AudioOwner.h);
- * this posts it there.
+ * this is AudioOwner::SetOutputChoiceAndWait.
  *
- * Sets the speaker choice: routed now while the live session is held (a ringback or live media), else when
- * the first VoipHold takes it — so it may be set before live media starts (a call ringing out).
+ * Sets the speaker choice: routed before it returns while the live session is held (a ringback or live media), else
+ * when the first VoipHold takes it — so it may be set before live media starts (a call ringing out). Android routes
+ * only while the call's mic is closed: call it inside MediaEngine::RequestAudioRouteChange's `apply`. Waits for the
+ * owner's step: never on CallKit's delegate queue (AudioOwner.h).
  */
 void SetSpeakerphoneOn(bool on);
 /**
- * Deprecated (audio-resilience ao4): AudioOwner::SetOutputChoice(std::nullopt) instead; this posts it there.
+ * Deprecated (audio-resilience ao4): AudioOwner::SetOutputChoice(std::nullopt) instead; this is
+ * AudioOwner::SetOutputChoiceAndWait(std::nullopt).
  *
- * The call ended: its speaker choice is forgotten (whoever ends the live session calls this). iOS routes back now, as
- * SetSpeakerphoneOn(false). Android does not route here: the call's mic may still be open (its engine closes it on
- * its own thread), and a route change under an open recording stream loses the mic for the process — the release
- * of the last VoipHold, which runs after the call's mic has closed, routes back, or the next activation does (SpeakerRouteRules.h).
+ * The call ended: its speaker choice is forgotten (whoever ends the live session calls this): the earpiece. iOS routes
+ * back now. Android does not route while the call's mic is still open (its engine closes it on its own thread): a
+ * route change under an open recording stream loses the mic for the process — the release of the last VoipHold,
+ * which runs after the call's mic has closed, routes back, or the next reopen does (SpeakerRouteRules.h). Waits for
+ * the owner's step: never on CallKit's delegate queue (AudioOwner.h).
  */
 void ForgetSpeakerChoice();
 /** True when a speaker-route change needs the SDL devices closed and reopened (Android AudioRecord goes silent otherwise). */
@@ -244,7 +250,8 @@ bool SpeakerToggleNeedsDeviceReopen();
  * cancels a pending delayed release, and the release retries when the system says
  * the session is busy and gives up if live media has taken it meanwhile. Everywhere without a session to manage
  * these do nothing. Call after the SDL device has been opened (SDL rewrites the iOS session when it opens one).
- * Deprecated (ao3): post a Clip claim on the audio owner instead (AudioOwner::Post); each of these is one, with a wait.
+ * Deprecated (ao3): post a Clip claim on the audio owner instead (AudioOwner::Post); each of these is one, with a wait
+ * for the owner's step — never on CallKit's delegate queue (AudioOwner.h), where the post is the form to use.
  */
 void ActivateForVoicePlayback();
 void ActivateForVoiceRecording();
@@ -255,7 +262,8 @@ void ReleaseVoice();
  * a call or a ringback has the session, nothing changes: the call's session plays the ring. ReleaseRing lets go; the
  * session is released once no voice clip has it either, and never once a call took it. Call after the speaker opened.
  * Everywhere without a session to manage these do nothing. Deprecated (ao3): post a Ring claim on the audio owner
- * instead (AudioOwner::Post); each of these is one, with a wait.
+ * instead (AudioOwner::Post); each of these is one, with a wait for the owner's step — never on CallKit's delegate
+ * queue (AudioOwner.h), where the post is the form to use.
  */
 void ActivateForRing();
 void ReleaseRing();

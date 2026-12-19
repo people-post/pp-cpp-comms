@@ -1,3 +1,4 @@
+#include "media/AudioOwner.h"
 #include "media/AudioSession.h"
 #include "media/MediaDeviceArbiter.h"
 #include "media/MediaEngine.h"
@@ -299,9 +300,10 @@ private:
 };
 
 // A call on voice processing (echo cancellation) whose reopen fell back to separate devices — the pair would not open
-// just then — tries the pair again when the OS gives the session back; before, it stayed on the separate devices (and
-// their echo) for the rest of the call. An ordinary reopen keeps the devices it has.
-TEST(AudioSessionInterruptionTest, TheSessionComingBackTriesVoiceProcessingAgain) {
+// just then — gets the pair back: separate devices on a device with the unit are the audio owner's mismatch (AR015,
+// ao4; the desktop's walk since ao5), asked for again through its device worker at once, with no interruption needed.
+// Before, it stayed on the separate devices (and their echo) until the OS gave the session back.
+TEST(AudioSessionInterruptionTest, AFallbackToSeparateDevicesGetsThePairBack) {
   AudioSession::ClearInterruption();
   std::atomic<int> voice_opens{0};
   std::atomic<int> separate_opens{0};
@@ -313,26 +315,22 @@ TEST(AudioSessionInterruptionTest, TheSessionComingBackTriesVoiceProcessingAgain
   EXPECT_EQ(separate_opens.load(), 0);
 
   engine.RequestAudioDeviceReopen(); // the pair fails this time: separate devices
-  ASSERT_TRUE(WaitFor([&] { return voice_opens.load() == 2 && separate_opens.load() >= 2; }))
+  ASSERT_TRUE(WaitFor([&] { return voice_opens.load() >= 2 && separate_opens.load() >= 2; }))
       << "the reopen did not fall back to separate devices";
-  std::this_thread::sleep_for(50ms);
+  EXPECT_TRUE(WaitFor([&] { return voice_opens.load() == 3; }, 1500ms)) << "the pair was not asked for again";
+  std::this_thread::sleep_for(300ms);
   const int separate = separate_opens.load();
-  engine.RequestAudioDeviceReopen(); // an ordinary reopen (a starved capture): reopens what it has
-  ASSERT_TRUE(WaitFor([&] { return separate_opens.load() >= separate + 2; })) << "the ordinary reopen did not run";
-  EXPECT_EQ(voice_opens.load(), 2) << "an ordinary reopen does not go back to voice processing";
-
-  AudioSession::NotifyInterruptionBegan();
-  AudioSession::NotifyInterruptionEnded();
-  EXPECT_TRUE(WaitFor([&] { return voice_opens.load() == 3; }))
-      << "voice processing was not tried again when the OS gave the session back";
+  std::this_thread::sleep_for(AudioOwner::kPairRetryFirst);
+  EXPECT_EQ(voice_opens.load(), 3) << "the pair is back: nothing more to ask";
+  EXPECT_EQ(separate_opens.load(), separate);
   engine.Stop();
   (void)engine.WaitForRetiredSessions(3s);
   AudioSession::ClearInterruption();
 }
 
-// The pair refused once more when the OS gave the session back: that reopen ends on separate devices, but the wish to
-// go back to voice processing is kept, so the next reopen (here an ordinary one) tries the pair again.
-TEST(AudioSessionInterruptionTest, AFailedVoiceRetryIsTriedAgainAtTheNextReopen) {
+// The pair refused once more when asked again: the call stays on separate devices, and the pair is asked for again
+// after the backoff (2 s), not at speed.
+TEST(AudioSessionInterruptionTest, APairStillRefusedIsAskedAgainAfterTheBackoff) {
   AudioSession::ClearInterruption();
   std::atomic<int> voice_opens{0};
   std::atomic<int> separate_opens{0};
@@ -343,19 +341,12 @@ TEST(AudioSessionInterruptionTest, AFailedVoiceRetryIsTriedAgainAtTheNextReopen)
   ASSERT_TRUE(WaitFor([&] { return voice_opens.load() == 1; })) << "the call did not start on voice processing";
 
   engine.RequestAudioDeviceReopen(); // the pair fails: separate devices
-  ASSERT_TRUE(WaitFor([&] { return voice_opens.load() == 2 && separate_opens.load() >= 2; }))
-      << "the reopen did not fall back to separate devices";
-  std::this_thread::sleep_for(50ms);
-
-  AudioSession::NotifyInterruptionBegan();
-  const int separate = separate_opens.load();
-  AudioSession::NotifyInterruptionEnded(); // the retry: the pair refuses once more
-  ASSERT_TRUE(WaitFor([&] { return voice_opens.load() == 3 && separate_opens.load() >= separate + 2; }))
-      << "the session coming back did not try voice processing";
-  std::this_thread::sleep_for(50ms);
-
-  engine.RequestAudioDeviceReopen(); // an ordinary reopen: still meant to bring voice processing back
-  EXPECT_TRUE(WaitFor([&] { return voice_opens.load() == 4; })) << "the failed retry was forgotten";
+  ASSERT_TRUE(WaitFor([&] { return voice_opens.load() >= 2; })) << "the reopen did not try the pair";
+  ASSERT_TRUE(WaitFor([&] { return voice_opens.load() == 3; }, 1500ms)) << "the pair was not asked for again";
+  const auto refused = std::chrono::steady_clock::now();
+  ASSERT_TRUE(WaitFor([&] { return voice_opens.load() == 4; }, AudioOwner::kPairRetryFirst + 2s))
+      << "the failed retry was forgotten";
+  EXPECT_GE(std::chrono::steady_clock::now() - refused, AudioOwner::kPairRetryFirst - 500ms) << "asked at speed";
   engine.Stop();
   (void)engine.WaitForRetiredSessions(3s);
   AudioSession::ClearInterruption();

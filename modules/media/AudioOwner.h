@@ -3,12 +3,18 @@
 // thread. Who wants audio posts a claim and gets a handle at once; the owner serves the claims on its thread and
 // publishes what it has after each step and each OS notice, for any thread to read without the OS.
 //
-// On a platform that takes the owner's steps (AudioSessionPlatform::TakesSteps: iOS since ao4) the owner walks the
-// target (AudioOwnerTarget) from what it observes, one ordered step at a time: the streams the target drops, the
+// The owner walks the target (AudioOwnerTarget) from what it observes, one ordered step at a time, on every platform
+// (AudioSessionPlatform's steps: iOS since ao4, Android and the desktop since ao5): the streams the target drops, the
 // category, the activation, the devices (the device worker), the output; the deactivation of an empty target. The
-// system call is a fact (NoteSystemCall, a product's hint), a refusal for priority is repaired and retried at short
-// steps, and the fallback to separate devices is a mismatch. Elsewhere (ao5 moves them) each claim is served through
-// the session's paths of before (ActivateForVoip and Deactivate, the ring's, the clips').
+// system call is a fact (NoteSystemCall, a product's hint), a refusal for priority is repaired (our own ring's
+// activation let go) while the platform tries the session again, and the fallback to separate devices is a mismatch.
+//
+// The waiting functions (the *AndWait ones, and the AudioSession functions built on them: VoipHold, ReapplyVoip, the
+// ring's and the clips', SetSpeakerphoneOn, ForgetSpeakerChoice) wait for the owner's thread, which waits for CallKit's
+// didActivate at a call's start (bounded: IosAudioSession::Options::system_activation_wait). Never call them on the
+// queue that delivers CallKit's delegate callbacks: the step waits for a callback that queue cannot deliver while it
+// waits, so both stall for the bound. There, use the posting forms (Post, Claim::Release, SetOutputChoice,
+// NoteSystemCall), which never wait.
 
 #include <atomic>
 #include <chrono>
@@ -34,10 +40,6 @@ public:
   using WaitReason = audio_owner::WaitReason;
   using Output = AudioSession::AudioOutput;
 
-  /** A refusal for priority is retried at these steps (doubling) for this long, then the normal backoff (DESIGN). */
-  static constexpr std::chrono::milliseconds kPriorityFirstRetry{100};
-  static constexpr std::chrono::milliseconds kPriorityMaxStep{800};
-  static constexpr std::chrono::milliseconds kPriorityRetryFor{5000};
   /** A system call reported to end at once that never ends holds the owner at most this long from its report. */
   static constexpr std::chrono::milliseconds kEndsAtOnceBound{3000};
   /** The fallback's mismatch: the voice pair is asked for again at this backoff, doubling up to the cap. */
@@ -151,6 +153,12 @@ public:
    * (DESIGN § Outputs from the OS). Any thread; never waits.
    */
   void SetOutputChoice(std::optional<Output> choice);
+  /**
+   * SetOutputChoice, returning once the owner applied it. Android changes the route only while the call's mic is closed:
+   * call this inside MediaEngine::RequestAudioRouteChange's `apply`, which runs with the mic closed. A waiting function:
+   * not on CallKit's delegate queue (above).
+   */
+  void SetOutputChoiceAndWait(std::optional<Output> choice);
 
   /**
    * A product's notice of a system call that is not the call's own (DESIGN § Facts): `kind` up now; Ended when it ended.
@@ -177,13 +185,13 @@ public:
   /**
    * The live session's holds without a handle of the owner's API (AudioSession::VoipHold, ReapplyVoip, the ring and
    * clip functions): each posts the step and waits for it, as those functions did with the OS. Any thread but the
-   * owner's (there they run at once).
+   * owner's (there they run at once) and CallKit's delegate queue (above: post a claim there instead).
    */
   uint64_t TakeAndWait(ClaimKind kind, std::string holder, std::optional<ClipUse> clip = std::nullopt);
   void ReleaseAndWait(uint64_t id);
   /** Each live-session claim applies again (ReapplyVoip); waits. */
   void ReapplyVoipAndWait();
-  /** AudioSession::ActivateForRing / ReleaseRing and the clips', as claims: each call reaches the session as before. */
+  /** AudioSession::ActivateForRing / ReleaseRing and the clips', as claims; waits like those functions did. */
   void RingAndWait(bool on);
   void ClipAndWait(std::optional<ClipUse> use);
 
@@ -213,12 +221,11 @@ private:
   /** Runs `fn` on the owner's thread and waits (at once when already there). */
   void RunAndWait(std::function<void()> fn);
 
-  /** On the owner's thread: serve, release or re-serve a claim through today's session paths. */
+  /** On the owner's thread: a claim taken, served again or let go; each walks the target. */
+  void AddLocked(ClaimRecord record);
   void ServeLocked(const ClaimRecord& claim);
   void ReleaseLocked(uint64_t id);
-  /** On the owner's thread: a claim taken or let go (the walk, or the paths of before). */
-  void AddLocked(ClaimRecord record);
-  /** On the owner's thread, a platform that takes steps: the walk toward the target, step by step (DESIGN). */
+  /** On the owner's thread: the walk toward the target, step by step (DESIGN). */
   void Walk();
   audio_owner::Facts ReadFacts(Clock::time_point now);
   audio_owner::Claims ClaimsNow() const;
@@ -226,9 +233,12 @@ private:
   /** Takes `step`; false stops this walk (a timer or a notice walks again). */
   bool TakeStep(const audio_owner::Step& step, const audio_owner::Target& target);
   void OnActivated();
-  void OnPriorityRefused();
-  void PriorityRetry(uint64_t gen);
+  /** Our own mixable activation let go while a refusal for priority stands and no system call is up (AR015 point 4). */
+  void LetGoForPriority(Clock::time_point now);
   void AskForVoicePair();
+  void PairBackoffOver(uint64_t gen);
+  void ResetPairBackoff();
+  void ApplyOutputChoice(std::optional<Output> choice);
   void HoldForWait(const audio_owner::Target& target);
   void EndOwnerHold(bool cleared);
   bool SystemCallUp(Clock::time_point now) const;
@@ -276,13 +286,12 @@ private:
   } call_devices_;
   Clock::time_point next_pair_ask_{};
   std::chrono::milliseconds pair_backoff_{kPairRetryFirst};
+  uint64_t pair_ask_gen_ = 0;
   /** The system call the product told of (owner's thread). */
   std::optional<SystemCallKind> told_;
   Clock::time_point told_at_{};
-  /** A refusal for priority is being retried since then; its generation cancels a retry posted before. */
+  /** The call's activation was refused for priority then, and the session is not back yet (the platform retries). */
   std::optional<Clock::time_point> priority_since_;
-  std::chrono::milliseconds priority_step_{kPriorityFirstRetry};
-  uint64_t priority_gen_ = 0;
   /** The output choice (any thread writes it; the walk reads it). 0 none, 1 earpiece, 2 speaker. */
   std::atomic<int> output_choice_{0};
   std::atomic<int64_t> mic_silent_ms_{0};

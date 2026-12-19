@@ -313,7 +313,7 @@ TEST(AudioOwnerTargetTest, OutputChoiceAppliesOnlyWhenAmongTheOutputs) {
   EXPECT_EQ(target.output, Output::Speaker);
 }
 
-TEST(AudioOwnerTargetTest, OneBuiltInOutputIsNoChoice) {
+TEST(AudioOwnerTargetTest, OneBuiltInOutputIsNoChoiceAndIsTheOutput) {
   EXPECT_FALSE(HasOutputChoice({}));
   EXPECT_FALSE(HasOutputChoice(kTablet));
   EXPECT_FALSE(HasOutputChoice({Output::Speaker, Output::Unknown}));
@@ -324,9 +324,29 @@ TEST(AudioOwnerTargetTest, OneBuiltInOutputIsNoChoice) {
   claims.output_choice = Output::Earpiece;
   Facts facts = PhoneFacts();
   facts.outputs = kTablet;
-  const Target target = DecideAudioTarget(claims, facts);
-  EXPECT_EQ(target.output, std::nullopt);
+  Target target = DecideAudioTarget(claims, facts);
+  EXPECT_EQ(target.output, Output::Speaker) << "a tablet plays on its one output";
+  EXPECT_TRUE(target.session->speaker_by_default);
   EXPECT_FALSE(target.output_choice_unavailable) << "a tablet has no choice to miss";
+
+  claims.output_choice.reset();
+  EXPECT_EQ(DecideAudioTarget(claims, facts).output, Output::Speaker) << "chosen or not";
+  facts.outputs.clear(); // a desktop: no outputs to apply
+  target = DecideAudioTarget(claims, facts);
+  EXPECT_EQ(target.output, std::nullopt);
+  EXPECT_FALSE(target.session->speaker_by_default);
+}
+
+TEST(AudioOwnerTargetTest, TheSpeakerChoiceIsInTheCallsSettings) {
+  Claims claims;
+  claims.call = true;
+  claims.output_choice = Output::Speaker;
+  Target target = DecideAudioTarget(claims, PhoneFacts());
+  EXPECT_TRUE(target.session->speaker_by_default);
+  claims.output_choice = Output::Earpiece;
+  target = DecideAudioTarget(claims, PhoneFacts());
+  EXPECT_FALSE(target.session->speaker_by_default);
+  EXPECT_EQ(*target.session, Voice()) << "the earpiece is the call's settings as they were";
 }
 
 TEST(AudioOwnerTargetTest, OutputChoiceRidesTheRingbackNotTheRing) {

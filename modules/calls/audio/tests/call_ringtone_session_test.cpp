@@ -47,13 +47,23 @@ public:
   }
 };
 
-/** The session's entry points the tones call, in order; a release takes a while, as the OS's setActive:NO can. */
+/**
+ * The audio owner's activations and releases of the session for the tones, in order (the live session's "voip", the
+ * ring's); a release takes a while, as the OS's setActive:NO can.
+ */
 class RecordingSession final : public AudioSessionPlatform {
 public:
-  void ActivateForVoip() override { Add("voip"); }
-  void Deactivate() override { Add("deactivate", 100ms); }
-  void ActivateForRing() override { Add("ring"); }
-  void ReleaseRing() override { Add("release_ring", 100ms); }
+  SessionStepResult SetSessionCategory(const audio_owner::SessionShape& /*shape*/) override {
+    SessionStepResult out;
+    out.renew_activation = true; // each category step activates again, as a phone's session does
+    return out;
+  }
+  SessionStepResult ActivateSession(const audio_owner::SessionShape& shape) override {
+    ring_ = shape.mixes_with_others;
+    Add(ring_ ? "ring" : "voip");
+    return {};
+  }
+  void DeactivateSession() override { Add(ring_ ? "release_ring" : "deactivate", 100ms); }
 
   std::vector<std::string> Calls() const {
     std::lock_guard lock(mu_);
@@ -75,6 +85,8 @@ private:
 
   mutable std::mutex mu_;
   std::vector<std::string> calls_;
+  /** The session the owner activated last was the ring's (the owner's thread). */
+  bool ring_ = false;
 };
 
 void PutLe(std::ofstream& out, const uint32_t value, const int bytes) {

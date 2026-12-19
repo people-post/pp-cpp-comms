@@ -478,8 +478,8 @@ call is one category change on the session, which stays active. iOS takes the ne
 `setActive:YES`, and while our own mixable activation from the ring stands, that activation can be refused for
 priority (R14's variant `WhileMixableActive`). On the **first** such refusal, once no system call is known up (or the
 notice says it ended), the owner lets the ring's activation go at once (`setActive:NO`, bounded like R9's busy
-deactivation: three tries 150 ms apart) and runs the priority retries on the new activation; it does not spend the
-5 s of retries first. While a system call is still up, nothing is let go and nothing is tried (the Wait row). During
+deactivation: three tries 150 ms apart), and the new activation is tried again at the short steps; it does not spend
+the 5 s of retries first. While a system call is still up, nothing is let go and nothing is tried (the Wait row). During
 the repair the call is on hold and says why (I2): the refusal holds it as an interruption, which the retry that takes
 the session ends.
 
@@ -520,8 +520,11 @@ reads during a slow close to what it measures.
 
 The owner publishes the outputs the device has now and the one in use. The Call claim's output choice is one of them;
 a choice not on the list is not made, and the call says so. A device with one built-in output (a tablet with no
-earpiece) has nothing to choose, so no wish stays pending; a headset or a Bluetooth device is an entry of the same
-list. How a product shows the choice is its own view of this list (AR010).
+earpiece) has nothing to choose, so no wish stays pending: the call plays on that output, which the output step
+applies (Android routes a tablet's call to its loudspeaker); a headset or a Bluetooth device is an entry of the same
+list. The speaker as the call's output is in the call's settings too (iOS: `DefaultToSpeaker`), so a person's tap is
+a category step on the active session and the output step, with no new activation. How a product shows the choice is
+its own view of this list (AR010).
 
 ### Threads
 
@@ -540,7 +543,7 @@ list. How a product shows the choice is its own view of this list (AR010).
 | `VoipHold::Take` / `Release` (AR013) | the Call and Ringback claims |
 | `ActivateForRing` / `ReleaseRing`; `ActivateForVoicePlayback` / `ActivateForVoiceRecording` / `ReleaseVoice` (`ActivateShort`) | the Ring and Clip claims |
 | `ActivateForVoip` from `AudioIo`'s first open; `ReapplyVoip` at a reopen | the target's category, applied by a step |
-| `ResumeRetryChain`; the session step of `Reconcile` (AR006, AR014) | the owner's reconciliation |
+| `ResumeRetryChain`; the session step of `Reconcile` (AR006, AR014) | the owner's reconciliation; since ao5 the owner keeps no retry timer of its own: iOS's chain tries a refusal for priority at the short steps, then at its interval (below) |
 | `SetSystemManaged` / `NotifySystemActivation` (O2) | the fact "a system call is up", the call's own |
 | — | the fact "a system call is up / has ended", not the call's own |
 | `SetSpeakerphoneOn`, `ForgetSpeakerChoice`; `CurrentOutput` read from the OS | the Call claim's output choice; the published outputs |
@@ -559,11 +562,31 @@ In the code (`media/AudioOwner`, since ao3): `AudioOwner::Post` posts a claim an
 `AudioOwner::Claim` (dropped or `Release`d, the claim is taken back); `AudioOwner::Read` returns the published state
 (`AudioOwner::Published`: the claims, the output and the outputs, the wait and its reason, the system call told of,
 `mic_silent_ms`); `NoteChanged` is how a notice reaches it, `NoteSystemCall` / `NoteSystemCallEnded` the product's
-notice, `SetOutputChoice` the Call claim's output choice, `ReportDevices` the call's devices as they opened. Since ao4
-the owner walks the target on a platform that takes its steps (`AudioSessionPlatform::TakesSteps`: iOS; Android and
-the desktop in ao5): `SetSessionCategory`, `ActivateSession`, `ApplySessionOutput`, `DeactivateSession`, with the
-outputs read from the OS (`Outputs`). The device worker (`pp-audio-devices`) runs the owner's asks of the claimants'
+notice, `SetOutputChoice` the Call claim's output choice (`SetOutputChoiceAndWait` returns once it is applied),
+`ReportDevices` the call's devices as they opened. The owner walks every platform with its steps (iOS since ao4,
+Android and the desktop since ao5): `SetSessionCategory`, `ActivateSession`, `ApplySessionOutput`,
+`DeactivateSession`, with the outputs read from the OS (`Outputs`); the paths of before (`ActivateForVoip` /
+`Deactivate`, the ring's and the clips' activations, the platforms' speaker functions) are gone from
+`AudioSessionPlatform`. iOS maps the steps to `AVAudioSession`. Android's category step is the call's mode and focus
+(the host's `set_call_audio_mode`, which asks for both; a reapply and a tap set the mode again, as each activation did
+before), its activation marks the live session (the call's audio never waits for the focus, A3), its output step is
+the communication device (the speaker route, by `SpeakerRouteOnOutputStep`: the session's first routes; later only a
+change, and only while no mic is open: a tap runs inside the engine's route-change window, which closes the mic; a
+choice forgotten as the call ends waits for the session's end, after its mic closed), and a ring or a clip sets
+nothing (SDL's media role plays them). The desktop's steps change nothing: its target is the devices alone (the
+fallback's mismatch, the mic's level). The device worker (`pp-audio-devices`) runs the owner's asks of the claimants'
 devices; the leases themselves still open on the arbiter's lane, from `AudioIo`'s io thread.
+
+The retry after a refusal for priority is the platform's own: iOS's retry chain (`ResumeRetryChain`) starts at the
+refusal and tries at 100 ms doubling to 800 ms for 5 s, then at its 1.5 s interval; the owner lets our own ring's
+activation go (above) and keeps no timer. The chain stays iOS's: it is how the end of an OS take is observed when no
+"ended" comes (Siri, R11), with iOS's own gates — no try while the app is inactive, CallKit's activation given a tick
+before the session is taken without it (AR007), the session's generation against a newer activation — facts the
+owner does not have. **Still outside the owner's thread after ao5:** iOS's resume queue (the chain's tries, the
+interruption's end, the media reset, the reconcile's session repair; a busy release's retries on a timer) and
+Android's focus notices (the focus back puts the call's mode and route back) and its reconcile tick (the mode and
+route mended). Each takes the session for the call the owner already serves; moving them onto the owner's thread is
+what the ao exit still asks (PHASES).
 
 ### Tests
 
@@ -813,8 +836,11 @@ Outside this repository ([AR010](DECISIONS.md#ar010--the-scope-follows-the-repos
 | A product's screens must render the engine's honest state (I2), including each person's hold in a group: `MediaEngineHealth::os_has_session`, `capture_lost`, `mic_missing_ms`, and a mismatch the reconciliation could not mend (`reconcile_device`, `reconcile_observed`, `reconcile_ms`) | the product |
 | A product's Android host should answer `MediaHost::read_audio_state` (the audio mode, whether another app plays, and where the call is heard: the communication device, API 31+): without it the reconcile tick reads nothing, and a mode reset, a dropped speaker route or a phone call without the focus waits for the user's return | the product |
 | Whether a product adopts CallKit is its choice; the engine needs neither answer | the product |
-| A product that reports a system call for an incoming push (iOS) tells the audio owner when it reports it, when it ends it, and whether the call is to run on it (O2): `AudioOwner::NoteSystemCall`. Without it the owner learns of that call only from refusals for priority (R14), a second or more late (G15) | the product |
-| A product's end tone after a call posts an End tone claim at the hang-up (`AudioOwner::Post(ClaimKind::EndTone, …)`) and lets it go when the tone ends: the claim keeps the session, so the release does not run under the tone (G18, R18). A clip's activation (`ActivateForVoicePlayback`) taken after the call's claim was let go finds the release already running. Its speaker choice goes through `AudioOwner::SetOutputChoice` (`SetSpeakerphoneOn` and `ForgetSpeakerChoice` are deprecated, and post there); the engine's health has `mic_silent_ms` for the screens (I2) | the product |
+| A product that reports a system call for an incoming push (iOS) tells the audio owner when it reports it, when it ends it, and whether the call is to run on it (O2): `AudioOwner::NoteSystemCall(kind)` (`EndsAtOnce`, `ShownPending`, `CallsOwn`) and `AudioOwner::NoteSystemCallEnded()`. Without it the owner learns of that call only from refusals for priority (R14), a second or more late (G15) | the product |
+| A product's end tone after a call posts an End tone claim at the hang-up (`AudioOwner::Post(ClaimKind::EndTone, …)`) and lets it go when the tone ends: the claim keeps the session, so the release does not run under the tone (G18, R18). A clip's activation (`ActivateForVoicePlayback`) taken after the call's claim was let go finds the release already running | the product |
+| A product's speaker button sets the Call claim's output choice: `AudioOwner::SetOutputChoice` (posts; any thread), or `AudioOwner::SetOutputChoiceAndWait` inside `MediaEngine::RequestAudioRouteChange`'s `apply`, which runs with the call's mic closed (Android routes only then); the screen reads the published `speaker_on`, `output` and `outputs` (`AudioOwner::Read`). `SetSpeakerphoneOn` and `ForgetSpeakerChoice` are deprecated and wait as `SetOutputChoiceAndWait`. Android no longer asks for a lost focus again when the speaker is tapped: the app in front (`NotifyHostResumed`) and the reconcile tick ask | the product |
+| A product's screens show the mic's silence (I2): `MediaEngineHealth::mic_silent_ms` (also in `AudioOwner::Published`) beside `mic_missing_ms` | the product |
+| **CallKit's delegate queue:** a product never calls a waiting function there — `AudioSession::VoipHold::Take` / `Release`, `ReapplyVoip`, `ActivateForRing` / `ReleaseRing`, `ActivateForVoicePlayback` / `ActivateForVoiceRecording` / `ReleaseVoice`, `SetSpeakerphoneOn` / `ForgetSpeakerChoice`, `AudioOwner::*AndWait`. At a call's start the owner's step waits for CallKit's `didActivate` (bounded by `system_activation_wait`, 3 s), which that queue delivers: a wait there stalls both for the bound. There it posts instead: `AudioOwner::Post` (a Ring, Clip or End tone claim; `Claim::Release`), `SetOutputChoice`, `NoteSystemCall` / `NoteSystemCallEnded`; `SetSystemManaged` / `NotifySystemActivation` never wait | the product |
 
 ## Open questions
 

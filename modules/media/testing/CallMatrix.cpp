@@ -101,7 +101,13 @@ public:
         break;
       }
       case Moment::Connecting:
-        if (Start("call:matrix") && Disrupt(/*heard_before=*/false)) {
+        // Once the call holds the session, before it is heard: a start whose io thread had not yet claimed it made
+        // the moment a race (Android's focus not yet asked, so a take was refused at random).
+        if (!Start("call:matrix")) {
+          break;
+        }
+        (void)TimeUntil([] { return !AudioSession::VoipHolders().empty(); }, kRingReleaseWait);
+        if (Disrupt(/*heard_before=*/false)) {
           HangUpAndCheck();
         }
         break;

@@ -118,9 +118,7 @@ AudioOwner::AudioOwner() {
   (void)AudioSession::AddInterruptionEndedHandler([this] {
     NoteDisturbance();
     Enqueue([this] {
-      if (CurrentAudioSessionPlatform().TakesSteps()) {
-        Walk();
-      }
+      Walk();
       Publish();
     });
   });
@@ -165,10 +163,6 @@ bool HoldsLiveSession(const AudioOwner::ClaimKind kind) {
   return kind == AudioOwner::ClaimKind::Call || kind == AudioOwner::ClaimKind::Ringback;
 }
 
-bool TakesSteps() {
-  return CurrentAudioSessionPlatform().TakesSteps();
-}
-
 /** The settings no target has: what the owner observes before it knows (a re-apply), so the walk sets them again. */
 audio_owner::SessionShape UnknownShape() {
   audio_owner::SessionShape shape;
@@ -205,40 +199,14 @@ const char* OutputWord(const AudioSession::AudioOutput output) {
 
 } // namespace
 
-// The claims. On a platform that takes steps each claim change walks the target (Walk); elsewhere each is served
-// through the session's paths of before, as the AudioSession functions called them: the live session (Call, Ringback)
-// by ActivateForVoip at each claim and each reapply, and by Deactivate once the last is taken back; the ring by
-// ActivateForRing / ReleaseRing; a clip (and the end tone, a clip played) by the voice clips' activations / ReleaseVoice.
+// The claims: each change walks the target (Walk).
 
 void AudioOwner::ServeLocked(const ClaimRecord& claim) {
-  AudioSessionPlatform& platform = CurrentAudioSessionPlatform();
-  if (platform.TakesSteps()) {
-    if (HoldsLiveSession(claim.kind)) {
-      // A new live claim applies the session again, as each did before (an SDL device may have rewritten it).
-      applied_.reset();
-    }
-    Walk();
-    return;
+  if (HoldsLiveSession(claim.kind)) {
+    // A new live claim applies the session again, as each did before (an SDL device may have rewritten it).
+    applied_.reset();
   }
-  switch (claim.kind) {
-    case ClaimKind::Call:
-    case ClaimKind::Ringback:
-      // Every claim applies the session again: the first activates it; a later one finds it rewritten maybe (an SDL
-      // device opened meanwhile).
-      platform.ActivateForVoip();
-      break;
-    case ClaimKind::Ring:
-      platform.ActivateForRing();
-      break;
-    case ClaimKind::EndTone:
-    case ClaimKind::Clip:
-      if (claim.clip == ClipUse::Record) {
-        platform.ActivateForVoiceRecording();
-      } else {
-        platform.ActivateForVoicePlayback();
-      }
-      break;
-  }
+  Walk();
 }
 
 void AudioOwner::AddLocked(ClaimRecord record) {
@@ -268,35 +236,14 @@ void AudioOwner::ReleaseLocked(const uint64_t id) {
   if (call_devices_.claim == id) {
     call_devices_ = CallDevices{};
   }
-  AudioSessionPlatform& platform = CurrentAudioSessionPlatform();
-  const bool live_left =
-      std::any_of(claims_.begin(), claims_.end(), [](const ClaimRecord& c) { return HoldsLiveSession(c.kind); });
-  if (platform.TakesSteps()) {
-    if (owner_hold_ &&
-        !std::any_of(claims_.begin(), claims_.end(), [](const ClaimRecord& c) { return c.kind == ClaimKind::Call; })) {
-      EndOwnerHold(/*cleared=*/true); // nobody is on hold any more
-    }
-    Walk();
-    if (HoldsLiveSession(kind) && !live_left) {
-      platform.ClearCaptureAudioHints(); // a call's capture set them (AudioIo); the next one sets them again
-    }
-    return;
+  if (owner_hold_ &&
+      !std::any_of(claims_.begin(), claims_.end(), [](const ClaimRecord& c) { return c.kind == ClaimKind::Call; })) {
+    EndOwnerHold(/*cleared=*/true); // nobody is on hold any more
   }
-  switch (kind) {
-    case ClaimKind::Call:
-    case ClaimKind::Ringback:
-      if (!live_left) {
-        platform.Deactivate();
-        platform.ClearCaptureAudioHints(); // a call's capture set them (AudioIo); the next one sets them again
-      }
-      break;
-    case ClaimKind::Ring:
-      platform.ReleaseRing();
-      break;
-    case ClaimKind::EndTone:
-    case ClaimKind::Clip:
-      platform.ReleaseVoice();
-      break;
+  Walk();
+  if (HoldsLiveSession(kind) && !HasLiveClaim()) {
+    // A call's capture set them (AudioIo); the next one sets them again.
+    CurrentAudioSessionPlatform().ClearCaptureAudioHints();
   }
 }
 
@@ -345,19 +292,14 @@ void AudioOwner::ReapplyVoipAndWait() {
     if (!HasLiveClaim()) {
       return;
     }
-    if (TakesSteps()) {
-      applied_.reset();
-      Walk();
-    } else {
-      CurrentAudioSessionPlatform().ActivateForVoip();
-    }
+    applied_.reset();
+    Walk();
     Publish();
   });
 }
 
 // The ring's and the clips' AudioSession functions are not paired the way a handle is (a release with nothing taken, a
-// second activation): the owner keeps one claim of each. Where the platform takes no steps each call reaches the
-// session as it did.
+// second activation): the owner keeps one claim of each.
 
 void AudioOwner::RingAndWait(const bool on) {
   RunAndWait([this, on] {
@@ -367,13 +309,7 @@ void AudioOwner::RingAndWait(const bool on) {
       ring_claim_ = ++next_claim_id_;
       claims_.push_back(ClaimRecord{.id = ring_claim_, .kind = ClaimKind::Ring, .holder = "ring", .clip = {}});
     }
-    if (TakesSteps()) {
-      Walk();
-    } else if (on) {
-      CurrentAudioSessionPlatform().ActivateForRing();
-    } else {
-      CurrentAudioSessionPlatform().ReleaseRing();
-    }
+    Walk();
     Publish();
   });
 }
@@ -386,15 +322,7 @@ void AudioOwner::ClipAndWait(const std::optional<ClipUse> use) {
       clip_claim_ = ++next_claim_id_;
       claims_.push_back(ClaimRecord{.id = clip_claim_, .kind = ClaimKind::Clip, .holder = "clip", .clip = use});
     }
-    if (TakesSteps()) {
-      Walk();
-    } else if (!use) {
-      CurrentAudioSessionPlatform().ReleaseVoice();
-    } else if (*use == ClipUse::Record) {
-      CurrentAudioSessionPlatform().ActivateForVoiceRecording();
-    } else {
-      CurrentAudioSessionPlatform().ActivateForVoicePlayback();
-    }
+    Walk();
     Publish();
   });
 }
@@ -473,6 +401,18 @@ audio_owner::Observed AudioOwner::ObservedNow(const audio_owner::Target& target)
 }
 
 void AudioOwner::Walk() {
+  if (priority_since_) {
+    if (!HasLiveClaim() || !AudioSession::IsInterrupted()) {
+      if (HasLiveClaim()) {
+        OwnerLog().info
+            << "session back after a refusal for priority waited_ms="
+            << std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - *priority_since_).count();
+      }
+      priority_since_.reset(); // the platform's resume took it back, or nobody wants it
+    } else {
+      LetGoForPriority(Clock::now()); // the system call ended since the refusal, or its bound passed
+    }
+  }
   constexpr int kMaxSteps = 16; // a walk is a handful of steps; a loop past this is a bug, logged
   for (int taken = 0; taken < kMaxSteps; ++taken) {
     const Clock::time_point now = Clock::now();
@@ -525,10 +465,14 @@ bool AudioOwner::TakeStep(const audio_owner::Step& step, const audio_owner::Targ
       if (result.ok) {
         OnActivated();
       } else {
-        // The platform's hold (a refusal starts the call held) replaces the owner's.
+        // The platform's hold (a refusal starts the call held, and its resume tries again) replaces the owner's.
         EndOwnerHold(/*cleared=*/false);
         if (result.priority && IsLive(*target.session)) {
-          OnPriorityRefused();
+          if (!priority_since_) {
+            priority_since_ = Clock::now();
+            OwnerLog().info << "call's activation refused for priority: the session is tried again at short steps";
+          }
+          LetGoForPriority(Clock::now());
         }
       }
       return true;
@@ -544,12 +488,11 @@ bool AudioOwner::TakeStep(const audio_owner::Step& step, const audio_owner::Targ
       return true;
     case audio_owner::StepKind::Deactivate:
       platform.DeactivateSession();
-      applied_ = audio_owner::SessionShape{};
+      applied_.reset(); // inactive, its category whatever the OS kept: the next target sets its own
       applied_output_ = Output::Unknown;
       served_.reset();
       streams_open_.clear();
       priority_since_.reset();
-      ++priority_gen_;
       if (owner_hold_) {
         EndOwnerHold(/*cleared=*/true);
       }
@@ -593,11 +536,12 @@ void AudioOwner::OnActivated() {
     OwnerLog().info << "activation taken after a refusal for priority waited_ms="
                     << std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - *priority_since_).count();
   }
+  // Whatever blocked the voice pair (the refusal, the wait) is over: the fallback's mismatch is retried at once. Only
+  // then: a reopen's re-apply activates too, and the pair it asks for must not undo the backoff (an ask at speed).
+  if (priority_since_ || owner_hold_) {
+    ResetPairBackoff();
+  }
   priority_since_.reset();
-  ++priority_gen_;
-  // Whatever blocked the voice pair (the refusal, the wait) is over: the fallback's mismatch is retried at once.
-  next_pair_ask_ = Clock::time_point{};
-  pair_backoff_ = kPairRetryFirst;
   if (owner_hold_) {
     owner_hold_ = false;
     AudioSession::NotifyInterruptionEnded(); // the call's devices reopen (its handlers)
@@ -606,66 +550,56 @@ void AudioOwner::OnActivated() {
 
 /**
  * The call's activation was refused for priority (R14). Our own ring's activation still standing is let go at once,
- * once no system call is known up (AR015's point 4 as amended, DESIGN § The system call): a mixable activation
- * of ours keeps the session from being made non-mixable. Then the activation is retried at short steps.
+ * once no system call is known up (AR015's point 4 as amended, DESIGN § The system call): a mixable activation of ours
+ * keeps the session from being made non-mixable. The platform tries the session again (iOS: the resume's retries, at
+ * short steps first); each walk looks again until the session is back.
  */
-void AudioOwner::OnPriorityRefused() {
+void AudioOwner::LetGoForPriority(const Clock::time_point now) {
   AudioSessionPlatform& platform = CurrentAudioSessionPlatform();
-  const Clock::time_point now = Clock::now();
-  if (!priority_since_) {
-    priority_since_ = now;
-    priority_step_ = kPriorityFirstRetry;
-    OwnerLog().info << "call's activation refused for priority: retrying at short steps";
-  }
   if (platform.OwnMixableActivationStands() && !SystemCallUp(now)) {
     (void)platform.LetGoOwnMixableActivation();
   }
-  EnqueueAfter(priority_step_, [this, gen = priority_gen_] { PriorityRetry(gen); });
-}
-
-void AudioOwner::PriorityRetry(const uint64_t gen) {
-  if (gen != priority_gen_ || !priority_since_) {
-    return; // taken, or the call ended
-  }
-  const Clock::time_point now = Clock::now();
-  if (!HasLiveClaim() || !AudioSession::IsInterrupted()) {
-    priority_since_.reset(); // resumed (the platform's own resume), or nobody wants it
-    return;
-  }
-  if (now - *priority_since_ >= kPriorityRetryFor) {
-    OwnerLog().info << "refusal for priority lasted " << kPriorityRetryFor.count() << " ms: the normal backoff goes on";
-    priority_since_.reset();
-    return;
-  }
-  AudioSessionPlatform& platform = CurrentAudioSessionPlatform();
-  if (platform.OwnMixableActivationStands() && !SystemCallUp(now)) {
-    (void)platform.LetGoOwnMixableActivation(); // the system call ended since the refusal
-  }
-  platform.ResumeForPriority();
-  priority_step_ = std::min(priority_step_ * 2, kPriorityMaxStep);
-  EnqueueAfter(priority_step_, [this, gen] { PriorityRetry(gen); });
 }
 
 /** The fallback's mismatch: the voice pair is asked for again, at once after what blocked it ended, then with backoff. */
 void AudioOwner::AskForVoicePair() {
+  // Asked (or waiting out the backoff) until the timer below: a report meanwhile is no mismatch, so a walk never loops
+  // on a step it cannot take.
+  call_devices_.asked = true;
+  if (!call_devices_.retry_pair) {
+    return;
+  }
   const Clock::time_point now = Clock::now();
-  if (now < next_pair_ask_ || !call_devices_.retry_pair) {
+  const uint64_t gen = ++pair_ask_gen_;
+  if (now < next_pair_ask_) {
+    EnqueueAfter(std::chrono::ceil<std::chrono::milliseconds>(next_pair_ask_ - now),
+                 [this, gen] { PairBackoffOver(gen); });
     return;
   }
   OwnerLog().info << "separate devices where the voice pair is the target: asking for the pair again (backoff "
                   << pair_backoff_.count() << " ms)";
-  call_devices_.asked = true;
   next_pair_ask_ = now + pair_backoff_;
   const std::chrono::milliseconds wait = pair_backoff_;
   pair_backoff_ = std::min(pair_backoff_ * 2, kPairRetryCap);
   worker_->Post([retry = call_devices_.retry_pair] { retry(); });
   // Asked once per backoff step: past it, a report still separate is a mismatch again.
-  EnqueueAfter(wait, [this, claim = call_devices_.claim] {
-    if (call_devices_.claim == claim && call_devices_.asked) {
-      call_devices_.asked = false;
-      Walk();
-    }
-  });
+  EnqueueAfter(wait, [this, gen] { PairBackoffOver(gen); });
+}
+
+void AudioOwner::PairBackoffOver(const uint64_t gen) {
+  if (gen != pair_ask_gen_ || !call_devices_.asked) {
+    return; // a later ask, or a new call, owns the timer
+  }
+  call_devices_.asked = false;
+  Walk();
+}
+
+/** The voice pair may be asked for at once: what blocked it ended, or a new call reports. */
+void AudioOwner::ResetPairBackoff() {
+  ++pair_ask_gen_;
+  call_devices_.asked = false;
+  next_pair_ask_ = Clock::time_point{};
+  pair_backoff_ = kPairRetryFirst;
 }
 
 void AudioOwner::ReportDevices(const Claim& claim, const DeviceSet devices, const bool has_voice_unit,
@@ -677,15 +611,15 @@ void AudioOwner::ReportDevices(const Claim& claim, const DeviceSet devices, cons
     if (std::none_of(claims_.begin(), claims_.end(), [id](const ClaimRecord& c) { return c.id == id; })) {
       return; // taken back meanwhile
     }
+    if (call_devices_.claim != id) {
+      ResetPairBackoff(); // a new call's fallback is asked about at once
+    }
     call_devices_.claim = id;
     call_devices_.devices = devices;
     call_devices_.has_voice_unit = has_voice_unit;
     call_devices_.voice_disabled = voice_disabled;
     call_devices_.retry_pair = std::move(retry);
-    call_devices_.asked = false;
-    if (TakesSteps()) {
-      Walk();
-    }
+    Walk();
   });
 }
 
@@ -697,9 +631,7 @@ void AudioOwner::NoteSystemCall(const SystemCallKind kind) {
                     << (kind == SystemCallKind::EndsAtOnce     ? "ends_at_once"
                         : kind == SystemCallKind::ShownPending ? "shown_pending"
                                                                : "calls_own");
-    if (TakesSteps()) {
-      Walk();
-    }
+    Walk();
     Publish();
   });
 }
@@ -710,43 +642,40 @@ void AudioOwner::NoteSystemCallEnded() {
       OwnerLog().info << "system call ended (told)";
     }
     told_.reset();
-    if (TakesSteps()) {
-      Walk();
-    }
+    Walk();
     Publish();
   });
 }
 
+namespace {
+
+int ChoiceCode(const std::optional<AudioSession::AudioOutput> choice) {
+  return !choice ? 0 : (*choice == AudioSession::AudioOutput::Speaker ? 2 : 1);
+}
+
+} // namespace
+
+/**
+ * On the owner's thread: the person's choice is applied, also when the owner's steps left that output already: the OS
+ * may have moved the route since (CallKit's late activation, R13), and a tap is how the person says so.
+ */
+void AudioOwner::ApplyOutputChoice(const std::optional<Output> choice) {
+  OwnerLog().info << "output choice " << (choice ? OutputWord(*choice) : "none");
+  applied_output_ = Output::Unknown;
+  Walk();
+  Publish();
+}
+
 void AudioOwner::SetOutputChoice(const std::optional<Output> choice) {
-  output_choice_.store(!choice ? 0 : (*choice == Output::Speaker ? 2 : 1));
-  AudioSessionPlatform& platform = CurrentAudioSessionPlatform();
-  if (!platform.TakesSteps()) {
-    // Where the owner takes no steps the choice reaches the session at once, as before (ao5 moves it).
-    if (choice) {
-      platform.SetSpeakerphoneOn(*choice == Output::Speaker);
-    } else {
-      platform.ForgetSpeakerChoice();
-    }
-    NoteSpeakerChoice();
-    NoteChanged();
-    return;
-  }
+  output_choice_.store(ChoiceCode(choice));
   NoteSpeakerChoice();
-  Enqueue([this, choice] {
-    AudioSessionPlatform& session = CurrentAudioSessionPlatform();
-    if (choice) {
-      session.SetSpeakerphoneOn(*choice == Output::Speaker);
-      OwnerLog().info << "output choice " << OutputWord(*choice);
-    } else {
-      session.ForgetSpeakerChoice();
-    }
-    // The platform applied it to an active session (its category, mode and route): observed as applied.
-    if (applied_ && applied_->active && IsLive(*applied_)) {
-      applied_output_ = choice.value_or(Output::Earpiece);
-    }
-    NoteDisturbance();
-    Publish();
-  });
+  Enqueue([this, choice] { ApplyOutputChoice(choice); });
+}
+
+void AudioOwner::SetOutputChoiceAndWait(const std::optional<Output> choice) {
+  output_choice_.store(ChoiceCode(choice));
+  NoteSpeakerChoice();
+  RunAndWait([this, choice] { ApplyOutputChoice(choice); });
 }
 
 void AudioOwner::NoteMicSilence(const int64_t silent_ms) {
@@ -797,7 +726,7 @@ void AudioOwner::NoteSpeakerChoice() {
   std::lock_guard lock(snapshot_mu_);
   auto next = std::make_shared<Published>(*snapshot_);
   next->version = snapshot_->version + 1;
-  next->speaker_on = TakesSteps() ? output_choice_.load() == 2 : CurrentAudioSessionPlatform().IsSpeakerphoneOn();
+  next->speaker_on = output_choice_.load() == 2;
   snapshot_ = std::move(next);
 }
 
@@ -820,7 +749,7 @@ void AudioOwner::Publish() {
   next.route_for_log = platform.RouteStateForLog();
   next.supports_speaker_toggle = platform.SupportsSpeakerToggle();
   next.outputs = platform.Outputs();
-  if (platform.TakesSteps() && !claims_.empty()) {
+  if (!claims_.empty()) {
     next.wait = DecideAudioTarget(ClaimsNow(), ReadFacts(Clock::now())).wait;
   } else {
     next.wait = WaitReason::None;
@@ -832,7 +761,7 @@ void AudioOwner::StorePublished(Published next) {
   std::lock_guard lock(snapshot_mu_);
   next.version = snapshot_ ? snapshot_->version + 1 : 1;
   // Read now (no OS: the owner's or the platform's own state), so a choice noted meanwhile is not undone.
-  next.speaker_on = TakesSteps() ? output_choice_.load() == 2 : CurrentAudioSessionPlatform().IsSpeakerphoneOn();
+  next.speaker_on = output_choice_.load() == 2;
   next.interrupted = AudioSession::IsInterrupted();
   next.mic_silent_ms = mic_silent_ms_.load();
   snapshot_ = std::make_shared<const Published>(std::move(next));
@@ -847,7 +776,6 @@ void AudioOwner::PlatformChanged() {
     served_.reset();
     told_.reset();
     priority_since_.reset();
-    ++priority_gen_;
     owner_hold_ = false;
     call_devices_ = CallDevices{};
     output_choice_.store(0);
