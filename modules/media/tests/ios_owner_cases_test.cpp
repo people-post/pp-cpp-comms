@@ -3,6 +3,7 @@
 #include "media/AudioSession.h"
 #include "media/HearingMeter.h"
 #include "media/MediaDeviceArbiter.h"
+#include "media/SessionInactiveError.h"
 #include "media/testing/EmulatedIosPhone.h"
 #include "media/testing/FaultDeviceBackend.h"
 #include "media/testing/PhoneCallRig.h"
@@ -32,6 +33,7 @@ namespace {
 
 using namespace std::chrono_literals;
 using media_testing::EmulatedIosPhone;
+using media_testing::FaultAction;
 using media_testing::FaultBackendOptions;
 using media_testing::FaultDevice;
 using media_testing::FaultOp;
@@ -143,6 +145,37 @@ TEST(IosOwnerCasesTest, AnswerInTheAppWhileThePushsSystemCallEnds) {
   Check("voice_pair_back", script.Open(FaultDevice::VoicePair) > 0,
         "voice pair open=" + std::to_string(script.Open(FaultDevice::VoicePair)) +
             " mic open=" + std::to_string(script.Open(FaultDevice::Mic)));
+  ASSERT_TRUE(rig.Stop());
+}
+
+// G19's direct fact (R19 Reports, DESIGN § The session taken): a start refused on an inactive session ('!pla') is the
+// session taken, said at once (I2) and repaired by the owner; once the session can start again the call is heard.
+TEST(IosOwnerCasesTest, AStartRefusedOnAnInactiveSessionIsTheSessionTaken) {
+  FaultScript script;
+  EmulatedIosPhone phone(script);
+  PhoneCallRig rig(script, FaultBackendOptions{/*voice_pair=*/true});
+  ASSERT_EQ(rig.Start(), "");
+  ASSERT_TRUE(rig.WaitBothHear(kStart));
+  // The devices' next starts are refused as on an inactive session; a speaker tap reopens them.
+  static const std::string kError = std::string(kSessionInactiveError) + " ('!pla')";
+  const uint64_t pair =
+      script.Inject({FaultDevice::VoicePair, FaultOp::Open, FaultAction::Fail, 0, {}, kError.c_str()});
+  const uint64_t mic = script.Inject({FaultDevice::Mic, FaultOp::Open, FaultAction::Fail, 0, {}, kError.c_str()});
+  const uint64_t opens = script.Calls(FaultDevice::VoicePair, FaultOp::Open);
+  const auto tapped = Clock::now();
+  TapSpeaker(rig.Phone(), true);
+  const int64_t told = TimeUntil([&] { return rig.Phone().HealthSnapshot().session_taken_ms > 0; }, 2000ms);
+  Check("session_taken_told", told >= 0,
+        "pair opens " + std::to_string(script.Calls(FaultDevice::VoicePair, FaultOp::Open) - opens) + ", " +
+            std::to_string(MsSince(tapped)) + " ms after the tap");
+  script.Remove(pair);
+  script.Remove(mic);
+  const auto healed = Clock::now();
+  ASSERT_TRUE(rig.WaitBothHear(kRecover)) << "never heard again";
+  EXPECT_TRUE(rig.KeepBothHearing());
+  Check("session_taken_cleared",
+        TimeUntil([&] { return rig.Phone().HealthSnapshot().session_taken_ms == 0; }, 1000ms) >= 0,
+        std::to_string(MsSince(healed)) + " ms after the starts work again");
   ASSERT_TRUE(rig.Stop());
 }
 

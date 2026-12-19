@@ -141,6 +141,14 @@ bool MicNotOpenHintApplies();
 bool HasOwnMic();
 
 /**
+ * The OS's audio session can be deactivated under a running voice unit with no notice to us (iOS: setActive:NO by
+ * someone else in the process): the call's voice unit is watched by its callbacks' cadence, and a unit that stopped
+ * is the fact "the session was taken from us" (AudioOwner::NoteDevicesRunning). False on desktop (no session) and
+ * Android (no voice unit). Pure platform fact.
+ */
+bool VoiceUnitStopsWithSession();
+
+/**
  * The OS permission to record, as the session's platform has it (MicPermission.h): the phone's on iOS and Android,
  * and the emulated phone's in tests. Never opens the microphone.
  */

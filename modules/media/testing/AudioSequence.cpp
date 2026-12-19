@@ -56,6 +56,8 @@ constexpr std::array<Word<IosRouteMic>, 4> kRouteMics{{{IosRouteMic::Works, "wor
                                                        {IosRouteMic::Zeros, "zeros"},
                                                        {IosRouteMic::NearSilence, "near_silence"},
                                                        {IosRouteMic::NoFrames, "no_frames"}}};
+constexpr std::array<Word<IosStartInactive>, 2> kStartInactive{
+    {{IosStartInactive::NothingFlows, "nothing_flows"}, {IosStartInactive::Reports, "reports"}}};
 constexpr std::array<Word<IosReleaseBusy>, 3> kReleaseBusy{
     {{IosReleaseBusy::Neither, "neither"}, {IosReleaseBusy::Refuses, "refuses"}, {IosReleaseBusy::Delays, "delays"}}};
 
@@ -378,7 +380,7 @@ int64_t TimeUntil(const std::function<bool()>& done, const milliseconds budget) 
 /** I2's read-out (CallMatrix's): the OS has the session, or the engine says the mic is missing or gives nothing. */
 bool EngineSaysSo(const MediaEngineHealth& health) {
   return AudioSession::IsInterrupted() || health.capture_lost || !health.capture_available ||
-         health.mic_missing_ms > 0 || health.mic_silent_ms > 0;
+         health.mic_missing_ms > 0 || health.mic_silent_ms > 0 || health.session_taken_ms > 0;
 }
 
 std::string Hostages(const MediaDeviceArbiter& devices) {
@@ -772,6 +774,9 @@ std::string FormatIosRules(const IosRules& rules) {
   if (rules.external_input_gates != d.external_input_gates) {
     items.push_back(rules.external_input_gates ? "gates:on" : "gates:off");
   }
+  if (rules.start_inactive != d.start_inactive) {
+    items.push_back(std::string("start_inactive:") + WordOf(kStartInactive, rules.start_inactive));
+  }
   if (rules.deactivate_busy_while_voice_unit != d.deactivate_busy_while_voice_unit) {
     items.push_back(rules.deactivate_busy_while_voice_unit ? "busy:on" : "busy:off");
   }
@@ -840,6 +845,8 @@ std::optional<IosRules> ParseIosRules(const std::string& text, std::string* erro
       ok = word(rules.release_busy, kReleaseBusy);
     } else if (key == "gates") {
       ok = flag(rules.external_input_gates);
+    } else if (key == "start_inactive") {
+      ok = word(rules.start_inactive, kStartInactive);
     } else if (key == "busy") {
       ok = flag(rules.deactivate_busy_while_voice_unit);
     } else if (key == "callkit_taken") {

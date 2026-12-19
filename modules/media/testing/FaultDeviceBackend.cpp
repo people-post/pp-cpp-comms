@@ -107,8 +107,9 @@ struct FaultScript::State {
     heard.Feed(mono.data(), mono.size(), heard_fed_ms);
   }
 
-  /** Counts the call, then lets its fault act: holds it (Hang), slows it (Slow), or says how it ends. */
-  Outcome Apply(const FaultDevice device, const FaultOp op) {
+  /** Counts the call, then lets its fault act: holds it (Hang), slows it (Slow), or says how it ends (a Fail's own
+   *  error in `error`, when it has one). */
+  Outcome Apply(const FaultDevice device, const FaultOp op, const char** error = nullptr) {
     std::unique_lock lock(mu);
     ++calls[Index(device)][Index(op)];
     uint64_t chosen = 0;
@@ -130,6 +131,9 @@ struct FaultScript::State {
     const Fault fault = faults.at(chosen).fault;
     switch (fault.action) {
       case FaultAction::Fail:
+        if (error) {
+          *error = fault.error;
+        }
         return Outcome::Fail;
       case FaultAction::Silence:
         return Outcome::Silence;
@@ -390,21 +394,43 @@ private:
   Speaker speaker_;
 };
 
-/** One voice-processing unit; closes with its last half. */
+/**
+ * One voice-processing unit; closes with its last half. Its callbacks run while either of its directions runs: from
+ * its start on (a healthy unit calls back during its warm-up too), until the OS stops its units (StopUnits) or its
+ * stream dies as a disconnected one. A stream that gives zeros or near-silence still calls back.
+ */
 class VoicePairUnit final : public IVoiceProcessing {
 public:
   VoicePairUnit(const std::shared_ptr<State>& state, const AudioDeviceFormat& format)
       : lifetime_(state, FaultDevice::VoicePair),
+        state_(state),
+        capture_epoch_(state->UnitEpoch(UnitDirection::Capture)),
+        playback_epoch_(state->UnitEpoch(UnitDirection::Playback)),
         render_chunk_bytes_(static_cast<size_t>(std::max(1, format.freq) / 100) *
                             static_cast<size_t>(std::max(1, format.channels)) * sizeof(int16_t)) {}
   size_t RenderChunkBytes() const override { return render_chunk_bytes_; } // 10 ms, as VPIO's usual slice
   uint64_t PlayoutUnderruns() const override { return 0; }
   std::string TakeDiag() override { return {}; }
   bool TakeDeviceChanged() override { return false; }
+  /** Read as the callbacks would have run: now while it runs, else when it was last seen running. */
+  int64_t LastCallbackMs() const override {
+    const auto runs = [&](const UnitDirection direction, const uint64_t epoch) {
+      const std::optional<StreamDeath> death = state_->UnitDeath(direction, epoch);
+      return !death || *death == StreamDeath::Zeros || *death == StreamDeath::NearSilence;
+    };
+    if (runs(UnitDirection::Capture, capture_epoch_) || runs(UnitDirection::Playback, playback_epoch_)) {
+      last_callback_ms_.store(util::MonotonicNowMs(), std::memory_order_relaxed);
+    }
+    return last_callback_ms_.load(std::memory_order_relaxed);
+  }
 
 private:
   Lifetime lifetime_;
+  std::shared_ptr<State> state_;
+  uint64_t capture_epoch_;
+  uint64_t playback_epoch_;
   size_t render_chunk_bytes_;
+  mutable std::atomic<int64_t> last_callback_ms_{0};
 };
 
 class VoicePairMic final : public IAudioEndpoint {
@@ -563,9 +589,10 @@ std::unique_ptr<IAudioEndpoint> FaultDeviceBackend::OpenAudio(const MediaDeviceK
     return nullptr;
   }
   const FaultDevice device = kind == MediaDeviceKind::Mic ? FaultDevice::Mic : FaultDevice::Speaker;
-  const Outcome outcome = state_->Apply(device, FaultOp::Open);
+  const char* reported = nullptr;
+  const Outcome outcome = state_->Apply(device, FaultOp::Open, &reported);
   if (outcome == Outcome::Fail) {
-    SetError(error, "fault: open refused");
+    SetError(error, reported ? reported : "fault: open refused");
     return nullptr;
   }
   const bool silent = outcome == Outcome::Silence;
@@ -580,9 +607,10 @@ VoiceDuplexEndpoints FaultDeviceBackend::OpenVoiceDuplex(const AudioDeviceFormat
     SetError(error, "unsupported");
     return {};
   }
-  const Outcome outcome = state_->Apply(FaultDevice::VoicePair, FaultOp::Open);
+  const char* reported = nullptr;
+  const Outcome outcome = state_->Apply(FaultDevice::VoicePair, FaultOp::Open, &reported);
   if (outcome == Outcome::Fail) {
-    SetError(error, "fault: voice pair refused");
+    SetError(error, reported ? reported : "fault: voice pair refused");
     return {};
   }
   const bool silent = outcome == Outcome::Silence;

@@ -169,6 +169,10 @@ bool HasOwnMic() {
   return Platform().HasOwnMic();
 }
 
+bool VoiceUnitStopsWithSession() {
+  return Platform().VoiceUnitStopsWithSession();
+}
+
 MicPermission RecordPermission() {
   return Platform().RecordPermission();
 }

@@ -47,6 +47,8 @@ public:
   static constexpr std::chrono::milliseconds kPairRetryCap{60000};
   /** An end tone waits this long for the call's devices to close, then is dropped and logged. */
   static constexpr std::chrono::milliseconds kEndToneWait{1500};
+  /** The session taken's repairs are this far apart at least: a start refused again at once does not spin. */
+  static constexpr std::chrono::milliseconds kTakenRepairGap{1000};
   /** Idle() counts a timed step due within this as work (an emulated phone settles past the far ones). */
   static constexpr std::chrono::milliseconds kIdleHorizon{500};
 
@@ -84,6 +86,13 @@ public:
     std::optional<SystemCallKind> system_call;
     /** The call's mic has stayed below the silence floor this long, unmuted (DESIGN § Mic health is a level); 0: not. */
     int64_t mic_silent_ms = 0;
+    /**
+     * The session was taken from us: the Call claim is served and its devices do not run (a voice unit that stopped
+     * calling back, a start refused on an inactive session: someone else in the process deactivated it, DESIGN § The
+     * session taken), since then (util::MonotonicNowMs); 0: not. The owner repairs it (activates, the devices reopen)
+     * and clears it once they run.
+     */
+    int64_t session_taken_since_ms = 0;
 
     /** The holders of the live session (Call and Ringback claims), in order (AudioSession::VoipHolders). */
     std::vector<std::string> VoipHolders() const;
@@ -171,10 +180,19 @@ public:
   /**
    * The Call claimant's devices as they opened (`devices`: the voice pair or separate ones), whether the device has a
    * voice-processing unit, whether the call gave it up (I3: starved), and how the owner's device worker asks for the
-   * pair again (`retry_pair`; it only asks, the claimant reopens on its own thread). Any thread; never waits.
+   * pair again (`retry_pair`) and for a reopen (`reopen`: the session taken's repair); each only asks, the claimant
+   * reopens on its own thread. Any thread; never waits.
    */
   void ReportDevices(const Claim& claim, DeviceSet devices, bool has_voice_unit, bool voice_disabled,
-                     std::function<void()> retry_pair);
+                     std::function<void()> retry_pair, std::function<void()> reopen = {});
+  /**
+   * Whether the Call claimant's devices run (the fact of DESIGN § The session taken): false when its voice unit stopped
+   * calling back, or a start was refused on an inactive session, while nothing says the OS holds the audio; true again
+   * once they run. While the claim is served and they do not run, the session was taken from us: published
+   * (Published::session_taken_since_ms, I2) and repaired by the ordered steps from the activation (the devices reopen
+   * after it). A false told again after a repair's reopen repairs again. Any thread; never waits.
+   */
+  void NoteDevicesRunning(const Claim& claim, bool running);
   /** The call's mic has been silent this long (0: not); published at once. Any thread. */
   void NoteMicSilence(int64_t silent_ms);
   /** A disturbance of the call's route or session (a route change, a category step, an interruption's end), now. */
@@ -272,6 +290,8 @@ private:
   /** Our own mixable activation let go while a refusal for priority stands and no system call is up (AR015 point 4). */
   void LetGoForPriority(Clock::time_point now);
   void AskForVoicePair();
+  /** The session taken's repair (from the activation), at most once per kTakenRepairGap. */
+  void RepairSessionTaken();
   void PairBackoffOver(uint64_t gen);
   void ResetPairBackoff();
   void ApplyOutputChoice(std::optional<Output> choice);
@@ -319,8 +339,16 @@ private:
     std::function<void()> retry_pair;
     /** The pair was asked for and nothing was reported since. */
     bool asked = false;
+    /** The session taken (NoteDevicesRunning): the claimant's reopen, the devices do not run since then (0: they run),
+     *  and how far its repair went (the activation taken, the reopen asked). */
+    std::function<void()> reopen;
+    int64_t stopped_since_ms = 0;
+    bool reactivated = false;
+    bool reopen_asked = false;
   } call_devices_;
   Clock::time_point next_pair_ask_{};
+  Clock::time_point next_taken_repair_{};
+  bool taken_repair_queued_ = false;
   std::chrono::milliseconds pair_backoff_{kPairRetryFirst};
   uint64_t pair_ask_gen_ = 0;
   /** The system call the product told of (owner's thread). */

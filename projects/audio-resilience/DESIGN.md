@@ -287,11 +287,16 @@ the invariants under each, and the emulator runs each.
 | R16 | Session calls from two threads are serialized by the OS: a read (the current route) on one thread waits while `setActive` runs on another | Assumed (an iPhone, 2026-12-18: the screen stalled 1047 ms during a 1110 ms release; G18) | reads wait; reads return at once |
 | R17 | An external input (a wired or Bluetooth headset) may gate its own signal to near-silence while the person is quiet | Assumed | it gates (expected: reported, no reopen, no chop); it does not |
 | R18 | While the session's release runs (`setActive:NO` with the devices closing, R16), a new device open finds the audio devices busy | Assumed (an iPhone, 2026-12-18: the end tone found "audio devices are busy" during the 1110 ms release and did not play; G18) | the open is refused until the release returns; it waits until then; it goes on |
+| R19 | A device start while the session is not active (taken away, or deactivated by someone else in the process, D8): the voice unit's start or a mic's open | Assumed (G19, 2026-12-19; ar5's phone checks which) | the start succeeds and nothing flows (the unit never calls back); the start reports it (`'!pla'`, `CannotStartPlaying`, 561015905; `'!rec'` for recording) |
 
 In the emulator (`IosRules`, ao2): R14 is `priority` (`WhileUp`, `AfterEnd` with `priority_after_end`,
 `WhileMixableActive`) and `system_call_disturbs_active`, the system call `SystemCallReported` / `SystemCallEnded` (D9);
 R15 is `route_mic`; R16 is `reads_wait_for_set_active` with `deactivate_delay`; R17 is `external_input_gates`; R18 is
-`release_busy` (`Refuses`, `Delays`, `Neither`).
+`release_busy` (`Refuses`, `Delays`, `Neither`); R19 is `start_inactive` (`NothingFlows`, the default and the emulator's
+behaviour before it; `Reports`), played by named cases, not drawn by the random sequences (a new draw would change every
+recorded seed's sequence). The emulator's voice unit calls back from its start while either direction runs, its
+warm-up included: a healthy VPIO renders during its warm-up (that, and the start's lag before its first callback, are
+for ar5's phone to confirm).
 
 | # | Rule (Android) | Evidence | Variants the code must survive |
 |---|----------------|----------|-------------------------------|
@@ -515,6 +520,35 @@ tap). Today `no_mic_s` counts only the time without a capture device (`mic_missi
   gates while the far end talks (AR012); a reopen there would chop the call at every backoff step.
 - **A repair that changes nothing is not repeated at speed** (AR014's rule): after three that left the mic silent, the
   silence is the input's own state, still reported, and a new disturbance is repaired at once.
+
+### The session taken
+
+A claim is served and the session's devices do not run, with no word from the OS: someone else in the process
+deactivated the session (D8; G19), or the OS stopped its units without a notice. iOS gives no "active" to read, so
+the fact is observed by effect, in two ways:
+
+- **The voice unit's cadence.** Whether the unit RUNS is its callbacks' cadence, apart from what its input CONTAINS
+  (the warm-up, AR012: zeros before any signal). A unit that started without an error and has called neither its render
+  nor its input callback for 250 ms (a dozen buffer periods; 1 s before its first callback, a start's own lag) does
+  not run, whatever its warm-up. A gating unit still calls back, so AR012's chops cannot come back this way.
+  Watched where a session can be deactivated under a running unit (`AudioSession::VoiceUnitStopsWithSession`: iOS),
+  never while the OS holds the audio.
+- **A start refused on an inactive session** (R19's `Reports`: `'!pla'`, `'!rec'`): the open's error carries
+  `kSessionInactiveError`'s words, and the capture thread takes it as the same fact at once.
+
+The capture thread tells the owner (`AudioOwner::NoteDevicesRunning`). The owner compares the served Call claim with
+that fact (no flag of ours, no "active" read): the session is observed inactive and the devices closed, so the walk
+repairs from the activation (step 3, no category step) and then asks the claimant to reopen its devices, on the
+device worker. Meanwhile the call says so with its own word (I2: `MediaEngineHealth::session_taken_ms`, "the session
+was taken from us"); it clears once the devices run. A "not running" told again after a repair repairs again, at most
+once a second (AR014: a repair that changes nothing is not repeated at speed).
+
+**Prevention, while a claim is held.** AR015 says only the owner calls the OS session. The owner holds SDL's hint
+(`PP_SDL_AUDIO_SESSION_MANAGED_BY_APP`, `HoldSdlSessionHint`) whenever it holds any claim (a call, a ringback, the
+ring, a clip, the end tone), so no SDL stream opened or closed meanwhile rewrites or deactivates the session; with no
+claim held the owner has no opinion, and a product's own sounds through SDL keep SDL's handling. A product keeps the
+same rule (§ Handed to their owners). Prevention is a promise by others, so D8 stays a disruption of the matrix and the
+fact above is what the code relies on.
 
 ### Closing, and who may read the OS
 
@@ -848,8 +882,12 @@ Found on a device (iPhone calls, 2026-12-16), reproduced on the emulated phone a
   route disconnected (iOS 17+: no "ended"; the resume 300 ms later reopens the devices), half a second, then the
   deactivation: 2.7 s on, neither side heard and the engine's state clean. With the app in front the same steps were
   heard again inside I2's budget. Case: `Seed7033DeactivatedInTheWarmUp` (`audio_sequence_test`), recorded red (I2).
-  Not fixed in ar4: the owner would compare the OS's active flag with a held call's claim at its tick, repair it as a
-  mismatch and report it while it does (AR006).
+  **Fixed** (§ The session taken; 2026-12-19): the voice unit's callbacks stop with the session, which the capture
+  thread sees in 250 ms whatever the warm-up; the owner repairs from the activation and the devices reopen (heard
+  again inside I2's budget; `session_taken_ms` says so meanwhile). Under R19's `Reports` the refused start is the same
+  fact (`Seed7033DeactivatedStartReports`, `RewriteDeactivatedInCallStartReports`,
+  `IosOwnerCasesTest.AStartRefusedOnAnInactiveSessionIsTheSessionTaken`). And SDL keeps off the session while any
+  claim is held.
 
 Not reproduced: the R12 speaker finding on iOS — the call's speaker choice is also in its category
 (`DefaultToSpeaker`), so the route comes back to the speaker after a headset comes and goes.
@@ -864,7 +902,8 @@ Outside this repository ([AR010](DECISIONS.md#ar010--the-scope-follows-the-repos
 | SDL's iOS `session_active` sticks once set: `COREAUDIO_CloseDevice` updates the session while its own device still counts as open; `UpdateAudioSession` counts only SDL devices, so a stream opened beside a voice-processing call sets the category to Playback. Fixed in pp-cpp-sdl v1.1.0, with a hint by which an app manages the session itself; this repository sets it on iOS | pp-cpp-sdl |
 | A product rings for an incoming call during a live call (the ringtone itself, and its session rewrite, are this repository's: above) | the product |
 | A product's Android glue records a route as set when no communication device was found, ignores the focus request's result, and keeps its routing decisions out of its file log; its microphone foreground service (A9) | the product |
-| A product's screens must render the engine's honest state (I2), including each person's hold in a group: `MediaEngineHealth::os_has_session`, `capture_lost`, `mic_missing_ms`, and a mismatch the reconciliation could not mend (`reconcile_device`, `reconcile_observed`, `reconcile_ms`) | the product |
+| A product's screens must render the engine's honest state (I2), including each person's hold in a group: `MediaEngineHealth::os_has_session`, `capture_lost`, `mic_missing_ms`, `session_taken_ms` (the session was taken from us), and a mismatch the reconciliation could not mend (`reconcile_device`, `reconcile_observed`, `reconcile_ms`) | the product |
+| While audio of this repository is wanted (the audio owner holds a claim), nothing else in the process calls the OS session (iOS: `setActive`, the category): a wish to stop this repository's audio is a claim's release. A product's own audio beside a call or a ring would be a new claim kind, designed when it is needed (§ The session taken) | the product |
 | A product's Android host should answer `MediaHost::read_audio_state` (the audio mode, whether another app plays, and where the call is heard: the communication device, API 31+): without it the reconcile tick reads nothing, and a mode reset, a dropped speaker route or a phone call without the focus waits for the user's return | the product |
 | Whether a product adopts CallKit is its choice; the engine needs neither answer | the product |
 | A product that reports a system call for an incoming push (iOS) tells the audio owner when it reports it, when it ends it, and whether the call is to run on it (O2): `AudioOwner::NoteSystemCall(kind)` (`EndsAtOnce`, `ShownPending`, `CallsOwn`) and `AudioOwner::NoteSystemCallEnded()`. Without it the owner learns of that call only from refusals for priority (R14), a second or more late (G15) | the product |

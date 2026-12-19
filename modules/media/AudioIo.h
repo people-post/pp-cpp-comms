@@ -247,6 +247,10 @@ private:
   std::atomic<int> route_state_{static_cast<int>(IMediaView::AudioRouteChange::None)};
   /** The audio owner's device worker asks for the voice pair again (the fallback's mismatch): set from its thread,
    *  taken by the io thread as a reopen that retries the pair. Shared: an ask may outlive this session. */
+  /** The audio owner asks for a reopen (the session taken's repair, AudioOwner::NoteDevicesRunning). */
+  std::shared_ptr<std::atomic<bool>> owner_reopen_asked_ = std::make_shared<std::atomic<bool>>(false);
+  /** io thread only: the last open's start was refused on an inactive session (IsSessionInactiveError). */
+  bool start_refused_inactive_ = false;
   std::shared_ptr<std::atomic<bool>> pair_asked_ = std::make_shared<std::atomic<bool>>(false);
   // Set on the owner's thread when the reconciliation finds the route to mend; this call's own (new at Start).
   std::shared_ptr<std::atomic<bool>> route_repair_due_ = std::make_shared<std::atomic<bool>>(false);

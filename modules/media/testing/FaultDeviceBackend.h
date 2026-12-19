@@ -56,6 +56,8 @@ struct Fault {
   uint64_t skip = 0;
   /** Slow's delay. */
   std::chrono::milliseconds delay{0};
+  /** Fail on Open: the error the open reports (none: the backend's own words). */
+  const char* error = nullptr;
 };
 
 /** What the mic hears: fill `samples` mono samples at `rate` Hz, starting at sample `first` since the open. */
