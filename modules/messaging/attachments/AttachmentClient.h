@@ -4,6 +4,8 @@
 #include "delivery/types/ChatPayloadTypes.h"
 #include "conversation/types/ThreadRecordTypes.h"
 #include "delivery/types/MessagingLimits.h"
+#include "messaging/attachments/FileCopies.h"
+#include "messaging/attachments/FileSendRule.h"
 #include "messaging/attachments/OutgoingAttachmentStore.h"
 #include "messaging/AttachmentLimits.h"
 #include "messaging/ChatAttachmentPrepare.h"
@@ -55,6 +57,14 @@ struct ChatAttachmentUploadOptions {
    * running runtime the direct push runs alone and the server follows only its failure.
    */
   std::function<void(std::chrono::milliseconds delay, std::function<void()> task)> run_after;
+  /**
+   * A staged send's sender's rule (projects/file-delivery DESIGN.md § The sender's rule), given the sealed bytes' size:
+   * reference version 2 and its copies. Asked on each try, so a resumed send follows the readers' cards as they are
+   * then. None: version 1, as today.
+   */
+  std::function<FileSendPlan(uint64_t blob_length)> plan;
+  /** How a version 2 send reaches its node relay (UploadFileCopies). */
+  NodeCopyPorts node;
 };
 
 /**

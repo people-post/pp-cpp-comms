@@ -10,6 +10,7 @@
 #include "common/ValueJson.h"
 #include "common/Logger.h"
 
+#include <array>
 #include <functional>
 #include <sstream>
 #include "delivery/types/Names.h"
@@ -36,6 +37,22 @@ Object AttachmentFieldsJsonObject(const ContentRef& fields) {
   out.set("content_hash", BytesToJsonArray(fields.content_hash));
   out.set("content_key", BytesToJsonArray(fields.content_key));
   out.set("blob_nonce", BytesToJsonArray(fields.blob_nonce));
+  if (fields.IsVersion2()) {
+    // The local row's form of reference version 2 (the wire's is binary): the ids as their text forms, the extension
+    // entries as `ext_b64` (common/ExtArea.h).
+    out.set("version", static_cast<int64_t>(kContentRefVersion2));
+    out.set("blob_id", fields.blob_id.ToString());
+    out.setJsonUInt("blob_length", fields.blob_length);
+    std::vector<Value> holders;
+    holders.reserve(fields.holders.size());
+    for (const RelayId& holder : fields.holders) {
+      holders.push_back(Value(holder.ToString()));
+    }
+    out.set("holders", ArrayValue(std::move(holders)));
+    if (!fields.ext.empty()) {
+      out.set("ext_b64", Base64Encode(fields.ext.EncodeEntries()));
+    }
+  }
   return out;
 }
 
@@ -194,6 +211,79 @@ Roe<void> ReadSpans(InputArchive& ar, const std::vector<uint8_t>& chat_payload, 
   return {};
 }
 
+/** The extension types a version 2 reference may carry that this app understands: none yet. */
+constexpr std::array<uint16_t, 0> kUnderstoodReferenceExt{};
+
+/**
+ * Reference version 2, after its sub_version (projects/file-delivery DESIGN § The reference, version 2). The structure
+ * is checked first: a length past the end, more than 4 holders, a malformed extension area or bytes after it reject
+ * the message. Then a seal, a blob id scheme or a critical entry this app does not know keeps it as received.
+ */
+Roe<void> ReadAttachmentVersion2(InputArchive& ar, const std::vector<uint8_t>& chat_payload, ThreadMessage& message) {
+  ContentRef fields;
+  fields.version = kContentRefVersion2;
+  uint8_t seal = 0;
+  ar & seal;
+  fields.content_key = ReadLenBytes(ar);
+  fields.blob_nonce = ReadLenBytes(ar);
+  fields.mime = ReadLenUtf8(ar);
+  fields.filename = ReadLenUtf8(ar);
+  ar & fields.byte_length;
+  fields.content_hash = ReadLenBytes(ar);
+  const std::vector<uint8_t> blob_id = ReadLenBytes(ar);
+  ar & fields.blob_length;
+  uint8_t holder_count = 0;
+  ar & holder_count;
+  if (ar.failed() || holder_count > kContentRefMaxHolders) {
+    return Error("Malformed attachment ChatPayload");
+  }
+  std::vector<std::array<uint8_t, kRelayIdBytes>> holders(holder_count);
+  for (auto& holder : holders) {
+    for (uint8_t& byte : holder) {
+      ar & byte;
+    }
+  }
+  fields.url = ReadLenUtf8(ar);
+  const std::vector<uint8_t> ext_entries = ReadLenBytes(ar);
+  if (ar.failed()) {
+    return Error("Malformed attachment ChatPayload");
+  }
+  if (auto exact = ReadExactEnd(ar); !exact) {
+    return exact;
+  }
+  auto ext = ExtArea::DecodeEntries(ext_entries);
+  if (!ext || blob_id.empty() || blob_id[0] == 0) {
+    return Error("Malformed attachment ChatPayload");
+  }
+  Object newer;
+  newer.set("wire_content_type", static_cast<int64_t>(kContentTypeAttachment));
+  newer.set("wire_sub_version", static_cast<int64_t>(kContentRefVersion2));
+  if (seal != kContentSealWholeFile) {
+    newer.set("wire_seal", static_cast<int64_t>(seal));
+    return KeepUnreadable(chat_payload, std::move(newer), message);
+  }
+  if (blob_id[0] != kBlobIdScheme) {
+    newer.set("wire_blob_scheme", static_cast<int64_t>(blob_id[0]));
+    return KeepUnreadable(chat_payload, std::move(newer), message);
+  }
+  if (auto critical = ext->FirstUnknownCritical(kUnderstoodReferenceExt)) {
+    newer.set("wire_ext_type", static_cast<int64_t>(*critical));
+    return KeepUnreadable(chat_payload, std::move(newer), message);
+  }
+  auto id = BlobId::FromRaw(blob_id);
+  if (!id) {
+    return Error("Malformed attachment ChatPayload");
+  }
+  fields.blob_id = *id;
+  for (const auto& raw : holders) {
+    fields.holders.push_back(*RelayId::FromRaw(raw));
+  }
+  fields.ext = std::move(*ext);
+  message.content_type = ChatContentType::Attachment;
+  message.payload_json = DumpJson(attachment_codec::AttachmentFieldsJsonObject(fields));
+  return {};
+}
+
 std::string PayloadJsonForMessage(const ThreadMessage& message) {
   Object payload;
   if (message.content_type == ChatContentType::Annotation) {
@@ -279,6 +369,33 @@ Roe<std::vector<uint8_t>> ChatPayloadCodec::EncodeCryptoTx(const ChatCryptoTxFie
 }
 
 Roe<std::vector<uint8_t>> ChatPayloadCodec::EncodeAttachment(const ContentRef& fields, const std::string& text) {
+  if (fields.IsVersion2()) {
+    if (fields.blob_id.empty() || fields.holders.size() > kContentRefMaxHolders) {
+      return Error("Invalid attachment reference");
+    }
+    // Reference version 2 (projects/file-delivery DESIGN § The reference, version 2).
+    return EncodePayloadBytes(kContentTypeAttachment, text, [&](OutputArchive& ar) {
+      ar & kContentRefVersion2;
+      ar & kContentSealWholeFile;
+      WriteLenBytes(ar, fields.content_key);
+      WriteLenBytes(ar, fields.blob_nonce);
+      WriteLenUtf8(ar, fields.mime);
+      WriteLenUtf8(ar, fields.filename);
+      ar & fields.byte_length;
+      WriteLenBytes(ar, fields.content_hash);
+      WriteLenBytes(ar, std::vector<uint8_t>(fields.blob_id.raw().begin(), fields.blob_id.raw().end()));
+      ar & fields.blob_length;
+      ar& static_cast<uint8_t>(fields.holders.size());
+      for (const RelayId& holder : fields.holders) {
+        for (const uint8_t byte : holder.raw()) {
+          ar & byte;
+        }
+      }
+      WriteLenUtf8(ar, fields.url);
+      // The extension area's form (u64 BE length, then the entries) is a LenBytes of the entries.
+      WriteLenBytes(ar, fields.ext.EncodeEntries());
+    });
+  }
   return EncodePayloadBytes(kContentTypeAttachment, text, [&](OutputArchive& ar) {
     ar & kSubVersion;
     WriteLenUtf8(ar, fields.url);
@@ -418,9 +535,15 @@ Roe<void> ChatPayloadCodec::ApplyRowToMessage(const std::vector<uint8_t>& chat_p
 
   uint8_t sub_version = 0;
   ar & sub_version;
-  // A contact card is sub_version 3 (2 named a relay route; its 1, never sent, is retired); every other type is 1.
+  // A contact card is sub_version 3 (2 named a relay route; its 1, never sent, is retired); an attachment is 1 or 2
+  // (reference version 2); every other type is 1.
+  if (content_type == kContentTypeAttachment && !ar.failed() && sub_version == kContentRefVersion2) {
+    return ReadAttachmentVersion2(ar, chat_payload, message);
+  }
   const uint8_t expected_sub_version = content_type == kContentTypeContactCard ? kContactCardSubVersion : kSubVersion;
-  if (!ar.failed() && sub_version > expected_sub_version) {
+  const uint8_t newest_sub_version =
+      content_type == kContentTypeAttachment ? kContentRefVersion2 : expected_sub_version;
+  if (!ar.failed() && sub_version > newest_sub_version) {
     Object facts;
     facts.set("wire_content_type", static_cast<int64_t>(content_type));
     facts.set("wire_sub_version", static_cast<int64_t>(sub_version));
@@ -588,6 +711,41 @@ Roe<ContentRef> ChatPayloadCodec::DecodeAttachmentJson(const std::string& payloa
   if (fields.mime.empty() || fields.byte_length == 0 || fields.content_hash.size() != kAttachmentContentHashSize ||
       fields.content_key.size() != kAttachmentContentKeySize || fields.blob_nonce.size() != kAttachmentBlobNonceSize) {
     return Error("Invalid attachment payload");
+  }
+  if (json->getNonNegInt("version").value_or(kContentRefVersion1) != kContentRefVersion2) {
+    return fields;
+  }
+  // Reference version 2: a blob id of the known scheme, its length, at most 4 holders (an empty list is valid).
+  fields.version = kContentRefVersion2;
+  const auto blob_id = BlobId::Parse(json->getString("blob_id").value_or(""));
+  fields.blob_length = json->getNonNegInt("blob_length").value_or(0);
+  if (!blob_id || !blob_id->known() || fields.blob_length == 0) {
+    return Error("Invalid attachment payload");
+  }
+  fields.blob_id = *blob_id;
+  if (const Array* holders = json->getArray("holders")) {
+    if (holders->elements.size() > kContentRefMaxHolders) {
+      return Error("Invalid attachment payload");
+    }
+    for (const Value& holder : holders->elements) {
+      const std::optional<std::string> text = asString(holder);
+      const std::optional<RelayId> id = text ? RelayId::Parse(*text) : std::nullopt;
+      if (!id) {
+        return Error("Invalid attachment payload");
+      }
+      fields.holders.push_back(*id);
+    }
+  }
+  if (auto ext_b64 = json->getString("ext_b64")) {
+    auto entries = Base64Decode(*ext_b64);
+    if (!entries) {
+      return Error("Invalid attachment payload");
+    }
+    auto ext = ExtArea::DecodeEntries(*entries);
+    if (!ext) {
+      return Error("Invalid attachment payload");
+    }
+    fields.ext = std::move(*ext);
   }
   return fields;
 }

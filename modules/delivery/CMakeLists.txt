@@ -53,6 +53,7 @@ if(NOT PP_HEADLESS)
       RecentPeerWarmth.cpp
       RelayGrantNotice.cpp
       RelayInviteNotice.cpp
+      DeviceFeaturesNotice.cpp
       RelayHealth.cpp
       RelaySendCoordinator.cpp
       RelayMessageSignPayload.cpp
@@ -64,6 +65,7 @@ if(NOT PP_HEADLESS)
       PeerRpc.cpp
       AmpDirectChatTransport.cpp
       AmpRelayTransport.cpp
+      AmpStoreChannel.cpp
       AmpRelayWatch.cpp
       AmpAccountCardTransport.cpp
       AccountCardService.cpp

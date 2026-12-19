@@ -9,6 +9,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 #include "delivery/types/Names.h"
 
@@ -19,6 +20,8 @@ struct SystemControlContext {
   std::string sender_identity;
   std::optional<int64_t> relay_created_at_ms;
   std::optional<int64_t> relay_server_time_ms;
+  /** The sending device's PeerId (its key signed the envelope); empty when not known. */
+  std::string sender_device;
 };
 
 /** How a transcript names people in a family's lines. */
@@ -40,6 +43,20 @@ inline constexpr int64_t kControlLaneRelayTtlMs = 61 * 60 * 1000;
  */
 inline constexpr int64_t kLiveSessionSignalRelayTtlS = 120;
 inline constexpr int64_t kDeviceListRelayTtlS = 7 * 24 * 60 * 60;
+
+/**
+ * File delivery's notices: a device's features to the account's other devices, a file asked for and its answer. The
+ * named exception to the lane's hour (pp-cpp-comms projects/file-delivery FD009): the relay keeps them a week, as a
+ * device list, and their families take them up to that age (`SystemControlFamily::week_lane`) — the asked device may
+ * be off for days.
+ */
+inline constexpr const char kDeviceFeaturesControlType[] = "device_features";
+inline constexpr const char kFileAskControlType[] = "file_ask";
+inline constexpr const char kFileOfferControlType[] = "file_offer";
+/** The longest a week-lane family waits for a message: the relay keeps it kDeviceListRelayTtlS. */
+inline constexpr int64_t kWeekLaneMaxAgeMs = kDeviceListRelayTtlS * 1000;
+/** One of the control types kept a week (kDeviceFeaturesControlType, kFileAskControlType, kFileOfferControlType). */
+bool KeptAWeek(std::string_view control_type);
 
 /**
  * A family of system-control messages a feature owns (call control, billing, …): system messages
@@ -67,9 +84,15 @@ struct SystemControlFamily {
   /**
    * Lane: how long a message may have waited in the relay (relay clock) and still apply. The lane
    * also bounds the sender's signed time and drops a repeated id. At most kControlLaneRelayTtlMs: the relay
-   * drops lane records after that (a longer one is clamped on Bind).
+   * drops lane records after that (a longer one is clamped on Bind); a week-lane family's, kWeekLaneMaxAgeMs.
    */
   int64_t lane_max_age_ms = 5 * 60 * 1000;
+  /**
+   * Its lane messages are of the control types kept a week (KeptAWeek): it may wait up to kWeekLaneMaxAgeMs. Such a
+   * family applies a message twice to the same effect: the seen-store keeps ids hours, not a week
+   * (IControlLaneSeenStore::kRetentionMs), so a redelivery days later is applied again.
+   */
+  bool week_lane = false;
   /** A stream message shown, but with no unread count, preview or notice: it is not news. */
   std::function<bool(const ThreadMessage&)> quiet;
   /** A stream message's transcript line, names included; none: the message's own text. */

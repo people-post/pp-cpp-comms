@@ -1,5 +1,7 @@
 #pragma once
 
+#include "messaging/attachments/FileOffers.h"
+#include "messaging/attachments/HolderFetch.h"
 #include "messaging/types/AttachmentDownloadState.h"
 #include "content/CasStore.h"
 #include "delivery/RelayClients.h"
@@ -70,6 +72,10 @@ public:
   void SetFetchDependencies(IThreadStore* store, ContactsStore* contacts, IdentityStore* identity,
                             IChatBlobPeerClient* peer_client);
   void SetSuppressionStore(AttachmentSuppressionStore* suppression);
+  /** Our node relays' stores, for a version 2 reference's holders (AttachmentFetchContext::node_stores). Any thread. */
+  void SetNodeStores(NodeStoreLookup node_stores);
+  /** The places file offers gave, the fetch ladder's step 5 (FileOfferBook). Any thread. */
+  FileOfferBook& FileOffers() { return *file_offers_; }
   void SetDownloadPolicy(AttachmentDownloadPolicy policy);
   /**
    * Whether the current network is one "download everything" (AlwaysAuto) applies on; called once the network
@@ -174,6 +180,12 @@ public:
    * still uses. Blocking: call on a worker.
    */
   uint64_t ReleasableBytes(IThreadStore& store, const std::vector<StoredAttachmentRef>& items);
+  /**
+   * The quota recovery deleted our relay file `relay_blob_id`: the version 2 references of our messages whose share
+   * link names it and that name node holders (their holds go with it, FD010). Every message of every chat is read, in
+   * pages. Blocking: call on a worker.
+   */
+  std::vector<ContentRef> OurHeldFilesWithRelayCopy(IThreadStore& store, const std::string& relay_blob_id);
   /**
    * Deletes these items from this device, in one go on the calling worker: (1) their hashes are marked as being
    * deleted (downloads asked for meanwhile wait), their downloads and not-started thumbnails are cancelled, and
@@ -478,6 +490,9 @@ private:
   IdentityStore* identity_ = nullptr;
   IChatBlobPeerClient* peer_client_ = nullptr;
   AttachmentSuppressionStore* suppression_ = nullptr;
+  NodeStoreLookup node_stores_; // under mutex_
+  /** Shared with the fetches under way (a context may outlive a rewire). */
+  const std::shared_ptr<FileOfferBook> file_offers_ = std::make_shared<FileOfferBook>();
   AttachmentDownloadPolicy policy_ = AttachmentDownloadPolicy::Smart; // under mutex_
   /** Under mutex_. Whether the network allows "download everything"; none: not known yet. */
   std::optional<bool> network_allows_all_auto_;

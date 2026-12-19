@@ -27,6 +27,7 @@ if(NOT PP_HEADLESS)
       SentCopy.cpp
       EditMessage.cpp
       CopyAsk.cpp
+      FileAsk.cpp
       CardAsk.cpp
       CardAskGate.cpp
       PeerUpdateMarks.cpp
@@ -104,6 +105,11 @@ if(NOT PP_HEADLESS)
       attachments/AttachmentFetch.cpp
       attachments/AttachmentFetchWorkflow.cpp
       attachments/ChatBlobRequest.cpp
+      attachments/FileCopies.cpp
+      attachments/FileSendRule.cpp
+      attachments/HolderFetch.cpp
+      attachments/FileOffers.cpp
+      attachments/FileAskAnswerer.cpp
       attachments/OutgoingAttachmentStore.cpp
       attachments/SentRelayFile.cpp
     PUBLIC_LIBS

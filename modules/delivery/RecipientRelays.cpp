@@ -3,6 +3,7 @@
 #include "common/Utilities.h"
 #include "core/net/certificate/RelayOrigins.h"
 #include "core/net/OrgBackendClientsImpl.h"
+#include "core/people/DeviceFeatures.h"
 #include "core/people/PeerCards.h"
 
 #include <chrono>
@@ -118,6 +119,11 @@ DeliveryMode RecipientRelays::DeliveryOf(const std::string& account_id) {
     return DeliveryMode::First;
   }
   return ReadDeliveryMode((*kept)->newest_card->ext);
+}
+
+bool RecipientRelays::HasFeatures(const std::string& account_id, const uint32_t features) {
+  auto kept = keys_.Kept(account_id);
+  return kept && *kept && (*kept)->newest_card && AccountHasFeatures(*(*kept)->newest_card, features);
 }
 
 std::vector<AccountCardRelay> RecipientRelays::Refresh(const std::string& account_id) {

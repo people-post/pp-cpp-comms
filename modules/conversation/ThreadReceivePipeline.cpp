@@ -122,7 +122,8 @@ Roe<void> ThreadReceivePipeline::ApplyInboundControl(ThreadMessage& message, con
   if (!family || !family->apply) {
     return {};
   }
-  SystemControlContext context{envelope.sender_contact_id, envelope.relay_created_at_ms, envelope.relay_server_time_ms};
+  SystemControlContext context{envelope.sender_contact_id, envelope.relay_created_at_ms, envelope.relay_server_time_ms,
+                               envelope.sender_device};
   auto applied = family->apply(message, context);
   if (!applied && outcome_on_failure) {
     MarkReceiveFailure(*outcome_on_failure, envelope.sender_contact_id, ReceiveFailure::ApplyFailed,
