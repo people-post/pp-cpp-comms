@@ -14,6 +14,7 @@
 #include <atomic>
 #include <cmath>
 #include <functional>
+#include <future>
 #include <chrono>
 #include <cstdio>
 #include <optional>
@@ -176,6 +177,79 @@ TEST(IosOwnerCasesTest, AStartRefusedOnAnInactiveSessionIsTheSessionTaken) {
   Check("session_taken_cleared",
         TimeUntil([&] { return rig.Phone().HealthSnapshot().session_taken_ms == 0; }, 1000ms) >= 0,
         std::to_string(MsSince(healed)) + " ms after the starts work again");
+  ASSERT_TRUE(rig.Stop());
+}
+
+using Port = IosAudioSessionPort;
+
+// The system call's session (DESIGN § The session taken: nothing else reshapes the session while comms audio is
+// wanted): CallKit's answer action asks the owner to shape the session ahead of the system's activation, instead of
+// setting a category of its own. The ask never waits (the owner is busy here); the session gets the call's settings and
+// no activation; CallKit's activation then gives the call a session already shaped for it, which its claim keeps.
+TEST(IosOwnerCasesTest, TheSystemCallsSessionIsShapedAheadOfItsActivation) {
+  FaultScript script;
+  EmulatedIosPhone phone(script);
+  AudioSession::SetSystemManaged(true);
+  ASSERT_TRUE(phone.Settle());
+  const EmulatedIosPhone::Snapshot before = phone.Read();
+  std::promise<void> go;
+  const std::shared_future<void> gate = go.get_future().share();
+  AudioOwner::Lane lane;
+  lane.Post([gate] { gate.wait(); });
+  const auto asked = Clock::now();
+  AudioOwner::Instance().PrepareSystemCallSession();
+  EXPECT_LT(MsSince(asked), 50) << "the ask waited for the owner";
+  EXPECT_EQ(phone.Read().set_category_calls, before.set_category_calls) << "shaped before the owner's turn";
+  go.set_value();
+  ASSERT_TRUE(phone.Settle());
+  const EmulatedIosPhone::Snapshot shaped = phone.Read();
+  EXPECT_GT(shaped.set_category_calls, before.set_category_calls);
+  EXPECT_EQ(shaped.category, Port::Category::PlayAndRecord);
+  EXPECT_EQ(shaped.mode, Port::Mode::VoiceChat);
+  EXPECT_EQ(shaped.options, static_cast<uint32_t>(Port::kAllowBluetoothHfp | Port::kAllowBluetoothA2dp));
+  EXPECT_FALSE(shaped.active);
+  EXPECT_EQ(shaped.set_active_calls, before.set_active_calls) << "the owner activated: the system's to do";
+  // Asked again (a second answer action), nothing more is set.
+  AudioOwner::Instance().PrepareSystemCallSession();
+  ASSERT_TRUE(phone.Settle());
+  EXPECT_EQ(phone.Read().set_category_calls, shaped.set_category_calls);
+
+  phone.CallKitActivates();
+  PhoneCallRig rig(script, FaultBackendOptions{/*voice_pair=*/true});
+  ASSERT_EQ(rig.Start(), "");
+  ASSERT_TRUE(rig.WaitBothHear(kStart));
+  // The call's claim applies its settings again, as each live claim does (D8): the same settings, no change.
+  const EmulatedIosPhone::Snapshot in_call = phone.Read();
+  EXPECT_EQ(in_call.category, shaped.category);
+  EXPECT_EQ(in_call.mode, shaped.mode);
+  EXPECT_EQ(in_call.options, shaped.options);
+  EXPECT_TRUE(rig.KeepBothHearing());
+  ASSERT_TRUE(rig.Stop());
+  phone.CallKitDeactivates();
+  AudioSession::SetSystemManaged(false);
+}
+
+// Call waiting: a second system call's answer while a call is live leaves the live session as it is, the speaker
+// chosen included (the live call's own settings, not a copy's).
+TEST(IosOwnerCasesTest, TheSystemCallsSessionLeavesALiveCallAlone) {
+  FaultScript script;
+  EmulatedIosPhone phone(script);
+  PhoneCallRig rig(script, FaultBackendOptions{/*voice_pair=*/true});
+  ASSERT_EQ(rig.Start(), "");
+  ASSERT_TRUE(rig.WaitBothHear(kStart));
+  TapSpeaker(rig.Phone(), true);
+  ASSERT_TRUE(rig.WaitBothHear(kRecover));
+  ASSERT_TRUE(phone.Settle());
+  const EmulatedIosPhone::Snapshot live = phone.Read();
+  ASSERT_TRUE(live.active);
+  AudioOwner::Instance().PrepareSystemCallSession();
+  ASSERT_TRUE(phone.Settle());
+  const EmulatedIosPhone::Snapshot after = phone.Read();
+  EXPECT_EQ(after.set_category_calls, live.set_category_calls);
+  EXPECT_EQ(after.set_active_calls, live.set_active_calls);
+  EXPECT_EQ(after.options, live.options);
+  EXPECT_TRUE(after.active);
+  EXPECT_TRUE(rig.KeepBothHearing());
   ASSERT_TRUE(rig.Stop());
 }
 

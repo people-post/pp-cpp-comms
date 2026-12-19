@@ -14,7 +14,7 @@
 // didActivate at a call's start (bounded: IosAudioSession::Options::system_activation_wait). Never call them on the
 // queue that delivers CallKit's delegate callbacks: the step waits for a callback that queue cannot deliver while it
 // waits, so both stall for the bound. There, use the posting forms (Post, Claim::Release, SetOutputChoice,
-// NoteSystemCall), which never wait.
+// NoteSystemCall, PrepareSystemCallSession), which never wait.
 
 #include <atomic>
 #include <chrono>
@@ -176,6 +176,14 @@ public:
    */
   void NoteSystemCall(SystemCallKind kind);
   void NoteSystemCallEnded();
+  /**
+   * A system call of the app's own is about to activate the session (CallKit's answer or start action, before it is
+   * fulfilled): the owner sets the Call target's session settings now (the category step only, never an activation), so
+   * the system activates a session already shaped for the call (DESIGN § The session taken: nothing else reshapes the
+   * session while comms audio is wanted). Nothing when the session is active (a call live: what is served stays as it
+   * is, and a call's claim reshapes it in order) or already has these settings. Any thread; never waits.
+   */
+  void PrepareSystemCallSession();
 
   /**
    * The Call claimant's devices as they opened (`devices`: the voice pair or separate ones), whether the device has a

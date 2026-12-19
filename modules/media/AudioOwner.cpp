@@ -785,6 +785,39 @@ void AudioOwner::NoteSystemCall(const SystemCallKind kind) {
   });
 }
 
+void AudioOwner::PrepareSystemCallSession() {
+  Enqueue([this] {
+    // The Call target's settings, as its claim would have them now: the person's output choice, the device's outputs.
+    audio_owner::Claims call_only;
+    call_only.call = true;
+    call_only.output_choice = ClaimsNow().output_choice;
+    audio_owner::Facts facts = ReadFacts(Clock::now());
+    facts.interrupted = false;
+    facts.system_call.reset();
+    facts.served.reset();
+    const audio_owner::Target target = DecideAudioTarget(call_only, facts);
+    if (!target.session) {
+      return;
+    }
+    audio_owner::SessionShape settings = *target.session;
+    settings.active = false;
+    if (applied_ && applied_->active) {
+      OwnerLog().info << "system call's session: active already ("
+                      << (served_ ? audio_owner::ClaimKindName(*served_) : "nothing served")
+                      << "), left to the claims' steps";
+      return;
+    }
+    if (applied_ && *applied_ == settings) {
+      return; // shaped for the call already
+    }
+    CurrentAudioSessionPlatform().SetSessionCategory(settings);
+    applied_ = settings; // set, not active: the system's activation (or the call's own step) activates it
+    applied_output_ = Output::Unknown;
+    OwnerLog().info << "system call's session: shaped for the call ahead of its activation";
+    Publish();
+  });
+}
+
 void AudioOwner::NoteSystemCallEnded() {
   Enqueue([this] {
     if (told_) {

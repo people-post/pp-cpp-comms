@@ -547,8 +547,19 @@ once a second (AR014: a repair that changes nothing is not repeated at speed).
 (`PP_SDL_AUDIO_SESSION_MANAGED_BY_APP`, `HoldSdlSessionHint`) whenever it holds any claim (a call, a ringback, the
 ring, a clip, the end tone), so no SDL stream opened or closed meanwhile rewrites or deactivates the session; with no
 claim held the owner has no opinion, and a product's own sounds through SDL keep SDL's handling. A product keeps the
-same rule (§ Handed to their owners). Prevention is a promise by others, so D8 stays a disruption of the matrix and the
-fact above is what the code relies on.
+same rule (§ Handed to their owners): while audio of this repository is wanted, nothing else reshapes the session — no
+activation or deactivation, and no category, mode or option either. Prevention is a promise by others, so D8 stays a
+disruption of the matrix and the fact above is what the code relies on.
+
+**The system call's session.** A system call of the product's own wants the session shaped before the system activates
+it (CallKit's answer or start action, before it is fulfilled). The product asks the owner
+(`AudioOwner::PrepareSystemCallSession`, posted beside `NoteSystemCall`, never waits) instead of setting a category of
+its own, which drifts from the call's settings and, on call waiting, would rewrite the live call's. The owner takes the
+Call target's settings as its claim would have them (the output choice included) and sets them: the category step
+only, never an activation. An active session is left as it is (a call live: its own settings; another claim served:
+the call's claim reshapes it in order), and one with these settings already is not set again. Cases: the session
+shaped ahead of CallKit's activation, without an activation, the ask returning while the owner is busy; a live call
+with the speaker chosen untouched (`ios_owner_cases_test`).
 
 ### Closing, and who may read the OS
 
@@ -903,7 +914,7 @@ Outside this repository ([AR010](DECISIONS.md#ar010--the-scope-follows-the-repos
 | A product rings for an incoming call during a live call (the ringtone itself, and its session rewrite, are this repository's: above) | the product |
 | A product's Android glue records a route as set when no communication device was found, ignores the focus request's result, and keeps its routing decisions out of its file log; its microphone foreground service (A9) | the product |
 | A product's screens must render the engine's honest state (I2), including each person's hold in a group: `MediaEngineHealth::os_has_session`, `capture_lost`, `mic_missing_ms`, `session_taken_ms` (the session was taken from us), and a mismatch the reconciliation could not mend (`reconcile_device`, `reconcile_observed`, `reconcile_ms`) | the product |
-| While audio of this repository is wanted (the audio owner holds a claim), nothing else in the process calls the OS session (iOS: `setActive`, the category): a wish to stop this repository's audio is a claim's release. A product's own audio beside a call or a ring would be a new claim kind, designed when it is needed (§ The session taken) | the product |
+| While audio of this repository is wanted (the audio owner holds a claim), nothing else in the process reshapes the OS session (iOS: `setActive`, the category, the mode, the category options): a wish to stop this repository's audio is a claim's release. A system call's session shaped ahead of its activation (CallKit's answer or start action) is the owner's: `AudioOwner::PrepareSystemCallSession` instead of the product's own category call. A product's own audio beside a call or a ring would be a new claim kind, designed when it is needed (§ The session taken) | the product |
 | A product's Android host should answer `MediaHost::read_audio_state` (the audio mode, whether another app plays, and where the call is heard: the communication device, API 31+): without it the reconcile tick reads nothing, and a mode reset, a dropped speaker route or a phone call without the focus waits for the user's return | the product |
 | Whether a product adopts CallKit is its choice; the engine needs neither answer | the product |
 | A product that reports a system call for an incoming push (iOS) tells the audio owner when it reports it, when it ends it, and whether the call is to run on it (O2): `AudioOwner::NoteSystemCall(kind)` (`EndsAtOnce`, `ShownPending`, `CallsOwn`) and `AudioOwner::NoteSystemCallEnded()`. Without it the owner learns of that call only from refusals for priority (R14), a second or more late (G15) | the product |
