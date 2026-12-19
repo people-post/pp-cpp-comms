@@ -99,6 +99,7 @@ Three axes. A test case is one point of their product, or a sequence of points.
 | D6 | Device faults: an open fails, an open hangs, a read / write blocks, a close hangs, a device gives silence | all |
 | D7 | The mic permission revoked mid-call (Android kills the process: D7 there is a process death mid-call) | iOS, Android |
 | D8 | Someone else in the process rewrites the session: SDL opening or closing a stream (R10), a ringtone over a live call (`CallRingtone`) | iOS, Android (mode) |
+| D9 | A system call that is not the call's own: the product reported one for an incoming push and ends it, at any moment of an answer in the app (before it, during the call's activation, after it, never) or during a live call (a second push); the product tells the owner, or never does | iOS |
 
 ### Moments
 
@@ -272,6 +273,10 @@ the invariants under each, and the emulator runs each.
 | R11 | Coming back to the foreground after an interruption, the app gets no notice unless it asks (`DidBecomeActive` only) | Assumed | "ended" arrives on return; nothing arrives; the session is silently ours again |
 | R12 | `overrideOutputAudioPort` lasts until the next route change | Doc | — |
 | R13 | CallKit's activation that comes after the call activated the session itself (its `didActivateAudioSession` later than the call's wait) puts the call on the earpiece, whatever "default to speaker" says | Assumed (an iPhone's Speaker tap that did not take, mostly after an earlier call, 2026-12-17; no log) | the route is kept; the call goes to the earpiece and the override goes; it goes to the earpiece and iOS still counts the speaker override as set, so the same override again changes nothing |
+| R14 | While a system call is up that the session was not given for (a product reports one for every VoIP push and ends it when it rings in the app), activating a non-mixable PlayAndRecord session fails for priority (`InsufficientPriority`, `'!pri'`, 561017449), and so does initializing a voice-processing unit; it succeeds again some time after that call ends | Assumed (an iPhone, 2026-12-18: three `'!pri'` refusals 1.2 s after the product ended its system call, the ring's mixable session still active, success 1.46 s later; G15) | refused only while the system call is up; refused up to 0.5 s, 1.5 s or 3 s after it ends; refused while our own mixable Playback session (the ring) is still active, whatever the system call; a system call reported during a live call does / does not disturb the already active session |
+| R15 | With separate devices (no voice-processing unit) capturing, a route change (the speaker override, a category option change) leaves the mic giving silence until it is reopened | Assumed (an iPhone, 2026-12-18: the noise floor at its −100 dBFS clamp from 3 s after a Speaker tap to the end of the call, no reopen; G17) | the capture keeps working; it gives exact zeros; it gives near-silence above zero (below −90 dBFS); it stops giving frames |
+| R16 | Session calls from two threads are serialized by the OS: a read (the current route) on one thread waits while `setActive` runs on another | Assumed (an iPhone, 2026-12-18: the screen stalled 1047 ms during a 1110 ms release; G18) | reads wait; reads return at once |
+| R17 | An external input (a wired or Bluetooth headset) may gate its own signal to near-silence while the person is quiet | Assumed | it gates (expected: reported, no reopen, no chop); it does not |
 
 | # | Rule (Android) | Evidence | Variants the code must survive |
 |---|----------------|----------|-------------------------------|
@@ -382,6 +387,166 @@ system's UI (a route the person chose there becomes the choice); take the sessio
 
 **Tested by:** B3 (a mic that gives silence, a route that fails, a stream that stops), B4 (each rule's variants; D8
 rewrites), against I1 (mended within its time) and I2 (reported when not).
+
+## The audio owner (AR015)
+
+Accepted 2026-12-18 (Hongwei). One owner per process decides the audio session and its devices; every other part states what it
+wants and reads what the owner published. It grew from G15–G18 (§ Findings): four actors acting on one OS session
+from their own threads, with the order left to timing.
+
+### Claims (who wants audio)
+
+A claim is posted to the owner and returns at once with a handle; dropping the handle (or the claimant's end) takes
+the claim back. Claims overlap freely: the owner does not hand the session from one to the next, it computes one target
+from all of them (AR013's objection to a single owner was hand-offs, which claims do not need). A claim the target
+does not serve is told so, and told again when it is served: a clip pauses, a ring knows nobody hears it.
+
+| Claim | Wants | Who posts it |
+|-------|-------|--------------|
+| **Call** | the call's audio: mic and playout, voice processing where the device has it, the output the person chose | `AudioIo`, from its start to its threads' end (replaces its `VoipHold`) |
+| **Ringback** | a tone out loud on the call's future session | the ringback, from before its speaker opens (replaces its `VoipHold`) |
+| **Ring** | the incoming ring out loud, over other apps' audio, ducking it | the ring (replaces `ActivateForRing` / `ReleaseRing`) |
+| **End tone** | a short tone after a call, on the session the call leaves | the end tone (today it gives up when the devices are busy) |
+| **Clip** | a voice message played or recorded | the voice clips (replaces `ActivateForVoicePlayback` / `ActivateForVoiceRecording` / `ReleaseVoice`) |
+
+### Facts (what the OS says or is read to have)
+
+| Fact | From |
+|------|------|
+| Interrupted, and its end (said or observed, AR006) | the OS's notices; the reconciliation's reads |
+| App state (active, inactive, background) | the OS's notices |
+| **A system call is up / has ended**, of one of three kinds: **reported to end at once** (an incoming push's call that the product ends as soon as it rings in the app), **shown and pending** (on the system's screen, not answered yet), **the call's own** (O2) | the product (`AudioOwner::NoteSystemCall`); on iOS a product must report a call to the system for every VoIP push. A **hint**: the OS's answers are the truth (AR006), and the owner is correct with a product that never tells it, only slower (it learns from R14's refusals) |
+| The outputs the device has now, and the one in use | read from the OS after every step and route notice (iOS: the current route and whether the device has a built-in receiver; Android: the communication devices, API 31+, or the earpiece and headsets before) |
+| The session's settings read back (AR014) | the OS port |
+| Media services reset (R8) | the OS's notice |
+| Record permission | the OS port |
+| The mic's level (§ Mic health below) | `AudioIo`'s capture, per packet |
+
+### The target
+
+A pure function of the claims and the facts gives the target: whether the session is active, its category, mode and
+options, the output, which devices (the voice-processing pair or separate ones) and which claim plays. It holds no
+state and is tested alone over every combination. iOS's table (Android's maps the same rows to the focus request, the
+mode and the communication device; desktop's to the devices only):
+
+| Claims present (first match) | Facts | Target |
+|------------------------------|-------|--------|
+| any | a system call is up that is not the call's own | **Wait** for what is not active yet: steps 3–4 (activate, open devices) are not taken for it, and a Call claim not yet served is on hold and says why (I2); Ring and Ringback do not start (the system rings). An active session and its open devices are **left alone**: the wait never undoes what runs. If the OS itself takes the audio, that is the interrupted fact (next row) |
+| any | interrupted, the take not over (AR006's pause) | **Wait**, as today |
+| Call | — | active, PlayAndRecord + VoiceChat, not mixable; the voice pair where the device has one; the output chosen, if it is among the outputs; Ring, Ringback and Clip not played |
+| Ringback | — | active, PlayAndRecord + VoiceChat (the call's own settings, so the call's start changes no category); the tone |
+| End tone | — | the session the call left, as it is, until the tone ends (no category change for a second's tone) |
+| Ring | — | active, Playback + MixWithOthers + DuckOthers; the ring. Under a Call no Ring plays (the row above wins): a second incoming call during a call is not a claim's; a tone heard in the call is the call's own playout, and ringing over a live call is the product's (§ Findings, handed to their owners) |
+| Clip | — | active, Playback (play) or PlayAndRecord + DefaultToSpeaker (record) |
+| none | — | inactive, once every stream closed (a busy deactivation retried, R9) |
+
+### Reconciliation: ordered steps toward the target
+
+The owner compares the target with what it observes (AR006: by effect, never by our flags) and takes **one step at a
+time** on its thread, in this order:
+
+1. Close the streams the target drops (the ring's, the ringback's, a clip's); wait for each close, bounded (300 ms;
+   past it the stream is let go, G8's rule).
+2. Change the category and options (a session that stays active; ring → call is this step alone).
+3. Activate, if the session is not active.
+4. Open the devices the target names.
+5. Apply the output.
+
+A failed step is a mismatch: logged once, retried with AR006's backoff, and reported when it lasts (I2). A new claim or
+fact starts the walk again from the step it changes. Deactivation is the last step of an empty target.
+
+**The system call.** While a system call is up that is not the call's own, no activation is tried for what is not
+active yet: a try fails for priority and, on some phones, may disturb the system's own session (R14's variants). What
+is already active stays as it is: a second push during a live call, whose system call the product reports and ends at
+once, puts nothing on hold by the owner's doing; if the OS takes the audio, the interrupted fact says so. When the
+product says the system call ended, the owner activates; a refusal for priority (`InsufficientPriority`, `'!pri'`) is
+retried at short steps (100 ms, doubling to 800 ms) for up to 5 s, then joins the normal backoff. The bounds by kind:
+a call **reported to end at once** that never ends holds the owner at most 3 s from its report; a call **shown and
+pending** has no bound, and costs nothing, as no claim wants audio while the system rings (the person answers there,
+and the call becomes the call's own, or in the app, and the product ends it). The notice is a hint: a product that never
+sends it gets the same result, later, from the refusals (D9's "never told" case). None of this waits for CallKit to
+act (AR007): the owner models what the OS forces.
+
+**The fallback is a mismatch.** On a device with a voice-processing unit, separate devices are not the target. The
+owner tries the unit again as soon as the fact that blocked it ends (the system call, the interruption, the priority
+refusal), then with backoff (2 s doubling to 60 s). Each switch is a reopen and stays within I1's budget.
+
+### Mic health is a level
+
+Per captured packet, `AudioIo` reports its peak. The mic is **silent** when, unmuted and not interrupted, its peak
+stays below −90 dBFS for 2 s (a phone mic's noise sits around −70 to −50 dBFS: −69 and −68 in G17's call before the
+tap). Today `no_mic_s` counts only the time without a capture device (`mic_missing_ms`), and the exact-zero rule
+(G5) looks for exact zeros only.
+
+- **Reported always.** Silent is reported on any input (`mic_silent_ms` in `MediaEngineHealth`, I2) and counted in the
+  call's summary beside the time without a device.
+- **Repaired only when the silence is attributable.** The owner repairs (AR006's mic row) only when the input is the
+  device's own mic (read from the route), **and** either it gave no signal since it opened, or the silence began
+  within 2 s of a disturbance the owner knows of: a route or category step, an interruption's end, a reopen. A wired
+  or Bluetooth headset with its own gate gives near-silence whenever the person is quiet, and a voice-processing unit
+  gates while the far end talks (AR012); a reopen there would chop the call at every backoff step.
+- **A repair that changes nothing is not repeated at speed** (AR014's rule): after three that left the mic silent, the
+  silence is the input's own state, still reported, and a new disturbance is repaired at once.
+
+### Closing, and who may read the OS
+
+A stop drops the call's claim and returns; the call's flow is cut at once. The devices close on the owner's device
+worker (below); the session stays active if any claim remains (the end tone, the next call's ringback), so the end
+tone posted at the hang-up plays once the devices are free (bounded 1.5 s, else dropped and logged) instead of finding
+them busy.
+
+**No thread but the owner's calls the OS session.** A screen's reads (`CurrentOutput`, `RouteStateForLog`,
+`IsSpeakerphoneOn`, `SupportsSpeakerToggle`) read the state the owner publishes after each step and each OS notice,
+never the OS: an OS read on another thread can wait while the owner's session call runs (R16). I5 adds the screen's
+reads during a slow close to what it measures.
+
+### Outputs from the OS
+
+The owner publishes the outputs the device has now and the one in use. The Call claim's output choice is one of them;
+a choice not on the list is not made, and the call says so. A device with one built-in output (a tablet with no
+earpiece) has nothing to choose, so no wish stays pending; a headset or a Bluetooth device is an entry of the same
+list. How a product shows the choice is its own view of this list (AR010).
+
+### Threads
+
+- **The owner's thread** (one serial queue per process): the claims, the facts, the target, the steps, every OS session
+  call. Nothing waits on it synchronously: claims post, reads take the published state, a claimant that needs its
+  devices waits on the owner's answer with a deadline.
+- **The device worker**: opens and closes devices one at a time in the order the owner gives, under L016's budgets; a
+  hung call is let go after its budget (G8, `AudioLeaseHandle::LetGo`) and reported, and the owner goes on.
+- `AudioIo`'s io and playout threads keep the call's device side (AR011): reading, writing, pacing. The OS's notices
+  are posted to the owner's thread.
+
+### What moves
+
+| Today | With the owner |
+|-------|----------------|
+| `VoipHold::Take` / `Release` (AR013) | the Call and Ringback claims |
+| `ActivateForRing` / `ReleaseRing`; `ActivateForVoicePlayback` / `ActivateForVoiceRecording` / `ReleaseVoice` (`ActivateShort`) | the Ring and Clip claims |
+| `ActivateForVoip` from `AudioIo`'s first open; `ReapplyVoip` at a reopen | the target's category, applied by a step |
+| `ResumeRetryChain`; the session step of `Reconcile` (AR006, AR014) | the owner's reconciliation |
+| `SetSystemManaged` / `NotifySystemActivation` (O2) | the fact "a system call is up", the call's own |
+| — | the fact "a system call is up / has ended", not the call's own |
+| `SetSpeakerphoneOn`, `ForgetSpeakerChoice`; `CurrentOutput` read from the OS | the Call claim's output choice; the published outputs |
+| `FinishRetired`'s `release_audio` step | the Call claim dropped; the close on the device worker |
+| `CallEndTone` refusing busy devices | an End tone claim queued behind the close |
+
+What a product calls today stays through ao3–ao5: the `AudioSession` functions a product uses (the speaker choice,
+`CurrentOutput`, `SetSystemManaged` / `NotifySystemActivation`, the ring's activation and release) become thin posts
+and reads on the owner, deprecated by doc comment and removed in a later major, so a pin move needs no change in a
+product.
+
+`MediaDeviceArbiter` stays the executor of the leases, under the owner. `IosAudioSession` and `AndroidAudioSession`
+keep their OS ports; the logic above the ports moves into the owner.
+
+### Tests
+
+- The target function alone: every claim set × every fact, against the table above.
+- The owner on the emulated phones (`audio_owner_test`): each step's order, the system call, the priority retries, the
+  fallback's return, the end tone after a slow close, the reads during a slow close.
+- The matrix: D9 at M1, M2 and M3 (a second push during a live call) under O1 and O2, each of the notice's kinds and
+  "never told", with R14–R17's variants; an external input that gates to silence (no reopen, no chop); the incident as a named case
+  (`AnswerInTheAppWhileThePushsSystemCallEnds`), red before the owner and green after.
 
 ## Device check list
 
@@ -563,6 +728,29 @@ Found on a device (iPhone calls, 2026-12-16), reproduced on the emulated phone a
   `IosCallKitRouteTest` (red before under `OverrideKept`), `IosSpeakerAfterACallTest`. Whether R13 is the phone's
   cause is not known; the log's `SetSpeakerphoneOn`, `route change` and `ActivateForVoip … timed_out` lines say.
 
+- **G15** — an answer in the app while the ring held the session: the call's activation ran 86 ms before the ring's
+  stream had closed, and 1.2 s after the product ended the system call it had reported for the push; iOS refused the
+  activation for priority three times (R14), the voice-processing unit's start the same, and the separate devices then
+  found no device. The call was on hold for 1.5 s until the retry chain took the session. The order between the ring's
+  release, the system call's end and the call's activation is left to timing: each actor acts on the OS from its own
+  thread (an iPhone, 2026-12-18). To be fixed by the audio owner (AR015): the ring's stream closes before the category
+  changes, and the system call is an input. Case: `AnswerInTheAppWhileThePushsSystemCallEnds` (D9, R14).
+- **G16** — after G15 the call came back on separate devices, without echo cancellation, and stayed there for the
+  rest of the call: the voice pair's failure at the start is final for the call (`AudioIo`'s fallback), whatever caused
+  it. To be fixed by AR015: the fallback is a mismatch, tried again when its cause ends. Case: D9 with R14's variants,
+  the voice pair observed at the end.
+- **G17** — on those separate devices, from 3 s after a Speaker tap to the end of the call, the noise suppressor's
+  floor read its −100 dBFS clamp (−69 and −68 before the tap), while the call's summary counted no time without a mic:
+  `no_mic_s` counts only the time with no capture device, and the exact-zero rule (G5) neither fired nor reopened. So
+  the frames were near-silence above zero, or the check did not run on that path; the far side's hearing is not in the
+  log. To be fixed by AR015: the mic's health is its level, and R15's variants run. Case: a Speaker tap on separate
+  devices under R15.
+- **G18** — the hang-up's device release took 1110 ms (`media stop slow step=release_audio`, on the retirement
+  thread); during it the end tone found the devices busy and did not play, and the screen stalled 1047 ms. Which read
+  the screen waited on is not in the log; R16 is the assumption. To be fixed by AR015: the end tone is a claim queued
+  behind the close, and no thread but the owner's calls the OS session. Case: I5's reads during a slow close, the end
+  tone heard after it.
+
 Not reproduced: the R12 speaker finding on iOS — the call's speaker choice is also in its category
 (`DefaultToSpeaker`), so the route comes back to the speaker after a headset comes and goes.
 
@@ -579,9 +767,13 @@ Outside this repository ([AR010](DECISIONS.md#ar010--the-scope-follows-the-repos
 | A product's screens must render the engine's honest state (I2), including each person's hold in a group: `MediaEngineHealth::os_has_session`, `capture_lost`, `mic_missing_ms`, and a mismatch the reconciliation could not mend (`reconcile_device`, `reconcile_observed`, `reconcile_ms`) | the product |
 | A product's Android host should answer `MediaHost::read_audio_state` (the audio mode, whether another app plays, and where the call is heard: the communication device, API 31+): without it the reconcile tick reads nothing, and a mode reset, a dropped speaker route or a phone call without the focus waits for the user's return | the product |
 | Whether a product adopts CallKit is its choice; the engine needs neither answer | the product |
+| A product that reports a system call for an incoming push (iOS) tells the audio owner when it reports it, when it ends it, and whether the call is to run on it (O2): `AudioOwner::NoteSystemCall`. Without it the owner learns of that call only from refusals for priority (R14), a second or more late (G15) | the product |
 
 ## Open questions
 
+- The audio owner (AR015): the bounds — the ring's close (300 ms), the wait on a system call never ended (3 s), the
+  priority retries (5 s), the end tone's wait (1.5 s) — are first guesses for the emulator; the phones (ar5) set them.
+  Whether the voice pair's return mid-call is worth its gap on every device, or only where echo is heard.
 - Reconciliation: the repair budget (3 tries / 10 s) against I1's time; how to tell, under O1, that a take is over when no notice comes
   (R11) without stealing the audio from a phone call (the session's own hints first; a failed activation backs off).
 - I1's 3 s and I2's 2 s: right for a phone coming back from the background? Fixed in ar2 from what the code can promise.
