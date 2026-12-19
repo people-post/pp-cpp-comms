@@ -520,7 +520,8 @@ TEST_F(AudioOwnerStepsTest, WhileASystemCallIsUpNothingIsTriedOrLetGo) {
   ASSERT_TRUE(WaitUntil([] { return !AudioSession::IsInterrupted(); }, 2s));
   EXPECT_EQ(Only(platform_.Calls(), {"activate:live", "let_go", "resume"}),
             (std::vector<std::string>{"activate:live", "let_go", "resume"}));
-  EXPECT_EQ(Owner().Read()->wait, AudioOwner::WaitReason::None);
+  // Published on the owner's thread after the hold is cleared: wait for it, not for a time.
+  EXPECT_TRUE(WaitUntil([] { return AudioOwner::Instance().Read()->wait == AudioOwner::WaitReason::None; }, 1s));
 }
 
 // A system call reported to end at once that never ends holds the owner at most its bound (3 s from its report).
@@ -534,7 +535,8 @@ TEST_F(AudioOwnerStepsTest, ACallReportedToEndAtOnceHoldsAtMostItsBound) {
   const int64_t waited = MsSince(told);
   EXPECT_GE(waited, AudioOwner::kEndsAtOnceBound.count() - 50);
   EXPECT_LE(waited, AudioOwner::kEndsAtOnceBound.count() + 500);
-  EXPECT_FALSE(AudioSession::IsInterrupted()) << "off hold once activated";
+  // The hold is cleared after the activation it waited for: wait for it, not for a time.
+  EXPECT_TRUE(WaitUntil([] { return !AudioSession::IsInterrupted(); }, 1s)) << "off hold once activated";
 }
 
 // What is served is left alone by a system call: a second push during a live call puts nothing on hold.
