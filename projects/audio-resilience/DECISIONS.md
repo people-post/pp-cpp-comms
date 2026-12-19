@@ -163,10 +163,13 @@ calls the OS's session and opens or closes the session's devices ([DESIGN § The
 
 1. **Claims in.** Each user states what it wants and gets a handle: the call (its audio, its output choice), the
    ringback, the incoming ring, the end tone, a voice clip (play or record). A claim is posted and returns at once; a
-   user that needs the devices waits on the owner's answer with a deadline, never on a lock the OS call holds.
+   user that needs the devices waits on the owner's answer with a deadline, never on a lock the OS call holds. A claim
+   the target does not serve is told so, and told when it is served.
 2. **The OS's facts in.** What the OS says or is read to have: interrupted and its end, app state, the outputs the
    device has now and the one in use, the session's settings read back, media services reset, record permission — and
-   **a system call is up / has ended**, which a product tells the owner (on iOS, the call it reported for a VoIP push).
+   **a system call is up / has ended** (reported to end at once, shown and pending, or the call's own), which a
+   product tells the owner (on iOS, the call it reported for a VoIP push). The notice is a hint: the OS's answers are
+   the truth, and the owner is correct without it, only slower.
 3. **One pure function** gives the target from the claims and the facts: whether the session is active, its category,
    mode and options, the output, which devices (the voice-processing pair or separate ones) and who plays. Its table
    is in DESIGN and tested alone.
@@ -174,17 +177,20 @@ calls the OS's session and opens or closes the session's devices ([DESIGN § The
    the target drops close first, then the category changes, then the session activates, then the devices open; a
    failed step is a mismatch, retried with backoff. Ring to call is one category change on a session that stays
    active, after the ring's stream closed; never a release and a new activation.
-5. **A system call is an input, not a surprise.** While one is up that the session was not given for, the target is
-   "wait": no activation is tried, the call is on hold and says so (I2). When it ends, the owner activates; a refusal
-   for priority is retried at short steps for a bounded time. Nothing waits on CallKit to do anything (AR007): the
-   owner models what the OS forces.
+5. **A system call is an input, not a surprise.** While one is up that the session was not given for, what is not
+   active yet waits: no activation is tried, and a call not yet served is on hold and says so (I2). What is active is
+   left alone: a second push during a live call puts nothing on hold by the owner's doing. When it ends, the owner
+   activates; a refusal for priority is retried at short steps for a bounded time. Nothing waits on CallKit to do
+   anything (AR007): the owner models what the OS forces.
 6. **A fallback is a mismatch, not a state.** On a device with voice processing, separate devices without echo
    cancellation differ from the target; the owner tries the unit again when the cause that blocked it ends, then with
    backoff, at a moment the call is not losing frames.
 7. **The mic's health is its level.** A mic counts as working when its frames carry signal above a floor no real mic
-   reaches; open-but-silent is reported (I2) and counted in the call's summary, and repaired as AR006 says (AR012's
-   gating rule for voice processing stays).
-8. **Closing is the owner's.** A stop cuts the call's flow at once and returns; the devices close on the owner's thread;
+   reaches; open-but-silent is always reported (I2) and counted in the call's summary. It is repaired only when the
+   silence is attributable: the device's own mic, and either no signal since it opened or silence that began just
+   after a disturbance the owner knows of; a repair that changes nothing is not repeated at speed (AR014). A headset's
+   own gate and a voice-processing unit's (AR012) are never reopened.
+8. **Closing is the owner's.** A stop cuts the call's flow at once and returns; the devices close on the owner's device worker;
    the next user (the end tone, the next call) queues behind the close instead of finding the devices busy. No thread
    but the owner's calls the OS session: a screen reads the owner's published state.
 9. **Outputs come from the OS.** The owner reads the outputs the device has now; the output choice is one of them. A
@@ -193,8 +199,9 @@ calls the OS's session and opens or closes the session's devices ([DESIGN § The
 
 `AudioIo` (AR011) keeps the call's device side and asks the owner for its devices; `MediaDeviceArbiter` stays the
 executor of leases under the owner; the platform session classes (`IosAudioSession`, `AndroidAudioSession`) become the
-owner's OS ports, with the logic above them moving into the owner. The emulator gains the rules the incident needs
-(R14, R15) and the matrix the system call's cases (D9).  
+owner's OS ports, with the logic above them moving into the owner; the `AudioSession` functions a product calls stay
+as thin posts and reads on the owner, deprecated by doc comment. The emulator gains the rules the incident needs
+(R14–R17) and the matrix the system call's cases (D9).  
 **Rationale:** The incident is four actors and one OS session with no one deciding the order: the ring's stream was
 still closing when the call's activation ran, a system call the app had ended held the priority for over a second, the
 fallback never went back, and a close on one thread froze a read on another. AR013 rejected a single owner because
