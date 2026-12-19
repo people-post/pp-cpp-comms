@@ -270,6 +270,27 @@ Roe<std::string> CallControlCodec::EncodeAccept(const CallAcceptDetail& detail) 
   return DumpJson(json);
 }
 
+std::vector<uint8_t> CallControlCodec::EncodeLegAccept(const std::string& accept_detail_json) {
+  Object note;
+  note.set("v", int64_t{1});
+  note.set("type", "call_accept");
+  note.set("detail", accept_detail_json);
+  const std::string json = DumpJson(note);
+  return {json.begin(), json.end()};
+}
+
+std::optional<std::string> CallControlCodec::DecodeLegAccept(const std::vector<uint8_t>& note) {
+  auto json = TryParseObject(std::string(note.begin(), note.end()));
+  if (!json || json->getString("type").value_or("") != "call_accept") {
+    return std::nullopt;
+  }
+  auto detail = json->getString("detail");
+  if (!detail || detail->empty()) {
+    return std::nullopt;
+  }
+  return *detail;
+}
+
 Roe<CallAcceptDetail> CallControlCodec::DecodeAccept(const std::string& detail_json) {
   auto json = TryParseObject(detail_json);
   auto call_id = json ? json->getString("call_id") : std::nullopt;

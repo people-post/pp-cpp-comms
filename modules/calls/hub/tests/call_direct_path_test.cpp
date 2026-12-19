@@ -35,6 +35,7 @@
 #include <gtest/gtest.h>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <atomic>
 #include <thread>
@@ -102,7 +103,13 @@ public:
     return std::optional<std::string>{};
   }
 
+  bool OwnAccountDevice(const std::string& /*call_id*/, const std::string& peer_id) const override {
+    return own_devices.count(peer_id) > 0;
+  }
   std::unordered_map<std::string, std::string> account_to_peer;
+  std::set<std::string> own_devices;
+  /** V070 3: who arrived on the call's path (the first frame under its key). */
+  std::vector<std::string> arrivals;
   int ring_notifies = 0;
   int inbox_syncs = 0;
   int peer_ended_reports = 0;
@@ -642,6 +649,8 @@ protected:
             host_->last_error_user = r.user;
           } else if constexpr (std::is_same_v<R, direct_report::InboxSyncWanted>) {
             ++host_->inbox_syncs;
+          } else if constexpr (std::is_same_v<R, direct_report::Arrived>) {
+            host_->arrivals.push_back(r.identity);
           }
         },
         report);
@@ -694,6 +703,42 @@ TEST_F(CallDirectPathTest, InboundHelloBindsPeerIdentityOnCallsOwner) {
   EXPECT_TRUE(cbs.on_media);
   EXPECT_TRUE(cbs.on_failed);
   EXPECT_EQ(bridge_->MediaPathKind(), "circuit") << "PeerId mapped to account:peer on the calls owner";
+}
+
+// V070 3/4: a hello is no accept; the first frame opened under the call's key is the peer's arrival, once per leg — and
+// never from a device of our own account.
+TEST_F(CallDirectPathTest, TheFirstKeyedFrameIsTheArrivalNeverFromOurOwnDevice) {
+  const std::string call_id = "call:arrival";
+  SeedActiveCall(call_id);
+  ASSERT_TRUE(keys_->PutEpochKey(call_id, 1, TestMediaKey()));
+  host_->own_devices.insert("12D3KooWOurOtherPhone");
+  const auto deliver = [&](const std::string& peer_id) {
+    LivePairConnectParams params;
+    params.session_id = call_id;
+    params.media_epoch = 1;
+    params.peer_key = peer_id;
+    auto answer = transport_->inbound.Deliver(params);
+    for (int i = 0; i < 50 && !test::InboundHelloFake::Answered(answer); ++i) {
+      AppRuntime::RunUIAndOwnerTasks();
+    }
+    EXPECT_TRUE(test::InboundHelloFake::Answered(answer));
+    return answer->cbs;
+  };
+
+  LivePairCallbacks sibling = deliver("12D3KooWOurOtherPhone");
+  ASSERT_TRUE(sibling.on_media);
+  sibling.on_media(0, LiveFrameInfo{}, {1});
+  AppRuntime::RunUIAndOwnerTasks();
+  EXPECT_TRUE(host_->arrivals.empty()) << "a sibling's leg is never the accept";
+
+  LivePairCallbacks callee = deliver("12D3KooWTheCallee");
+  AppRuntime::RunUIAndOwnerTasks();
+  EXPECT_TRUE(host_->arrivals.empty()) << "the hello alone is no accept";
+  callee.on_media(0, LiveFrameInfo{}, {1});
+  callee.on_media(0, LiveFrameInfo{}, {2});
+  AppRuntime::RunUIAndOwnerTasks();
+  EXPECT_EQ(host_->arrivals, std::vector<std::string>{"account:peer"}) << "once, at the first frame";
+  OnCallsOwner([&] { bridge_->PrepareForTeardown(0); });
 }
 
 // 1:1 media is read on the transport's I/O, so the stream must be bound by the time the hello is

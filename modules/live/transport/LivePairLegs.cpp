@@ -5,6 +5,7 @@
 #include "live/LiveControlCodec.h"
 #include "live/LiveDataTrack.h"
 #include "live/LivePairSessionLogic.h"
+#include "crypto/SodiumUtil.h"
 #include "mesh/l4/shared/MediaFrame.h"
 #include "mesh/types/MediaChannel.h"
 #include "common/CodedFailure.h"
@@ -51,6 +52,11 @@ const char* PhaseName(const LiveBundlePhase phase) {
       return "Closing";
   }
   return "?";
+}
+
+/** A note's associated data: the leg's frame context and a label, so a note never opens as a frame or a frame as one. */
+std::string NoteContext(const std::string& frame_context) {
+  return frame_context + "|note";
 }
 
 std::vector<uint8_t> Utf8Body(const std::string& utf8) {
@@ -892,6 +898,9 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
       case LiveControlType::Repair:
         HandleRepair(session_id, tag, *parsed);
         return;
+      case LiveControlType::Note:
+        HandleNote(session_id, tag, *parsed);
+        return;
       default:
         return; // a hello on a set the call holds already, or a type this end does not know
     }
@@ -913,6 +922,37 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
     for (auto& frame : sender->Resend(repair.data_channel, repair.seqs, clock.NowMs())) {
       (void)set->Send(std::move(frame));
     }
+  }
+
+  /** V070: a note from the peer, sealed under the call's key: opened here, handed to the call; one that does not open is
+   * dropped. */
+  void HandleNote(const std::string& session_id, const SetTag& tag, const LiveControl& note) {
+    LivePairConnectParams params;
+    std::function<void(const std::vector<uint8_t>&)> on_note;
+    {
+      CallbackLock lock(*this);
+      Call* call = Find(session_id);
+      if (!call || call->phase != LiveBundlePhase::MediaReady || !Holds(call->live, tag.id) ||
+          !call->callbacks.on_note) {
+        return;
+      }
+      params = call->params;
+      on_note = call->callbacks.on_note;
+    }
+    auto bytes = crypto::Base64Decode(note.sealed);
+    if (!bytes) {
+      return;
+    }
+    auto frame = mesh::DecodeMediaDataFrame(*bytes);
+    if (!frame) {
+      return;
+    }
+    auto plain = mesh::OpenMediaFrame(params.media_key, NoteContext(params.frame_context), params.media_epoch, *frame);
+    if (!plain || plain->size() > kLiveNoteMaxBytes) {
+      LegLog().info << "CallMediaLeg note that does not open under the call's key dropped call_id=" << session_id;
+      return;
+    }
+    on_note(*plain);
   }
 
   /** K014: the peer ended the call. The leg goes now; its call's end comes on the control lane. */
@@ -1540,6 +1580,37 @@ Roe<void> LivePairLegs::SendData(const LiveLinkId id, const uint8_t channel, con
     return Error(::pp::detail::AppendFrom("amp call-media: send data", mesh::LivePathErrName(sent.error().GetCode()),
                                           sent.error().message)); // kept: the peer may still ask for it
   }
+  return Roe<void>();
+}
+
+Roe<void> LivePairLegs::SendNote(const std::string& session_id, const std::vector<uint8_t>& note) {
+  if (note.size() > kLiveNoteMaxBytes) {
+    return Error("amp call-media: a note over 2 KiB");
+  }
+  std::shared_ptr<mesh::LivePathSet> set;
+  LivePairConnectParams params;
+  {
+    std::lock_guard lock(impl_->mu);
+    const Impl::Call* call = session_id.empty() ? nullptr : impl_->Find(session_id);
+    if (!call || call->phase != LiveBundlePhase::MediaReady || !call->live) {
+      return Error("amp call-media: not in media ready");
+    }
+    set = call->live;
+    params = call->params;
+  }
+  // A fresh random instance per note: its nonce never meets a frame's (and the context differs anyway).
+  mesh::MediaDataFrame frame;
+  frame.instance = mesh::NewMediaSenderInstance();
+  frame.seq = 1;
+  frame.channel_id = mesh::DataChannel(0);
+  frame.channel_type = mesh::MediaChannelTypeFor(frame.channel_id);
+  if (auto sealed =
+          mesh::SealMediaFrame(params.media_key, NoteContext(params.frame_context), params.media_epoch, frame, note);
+      !sealed) {
+    return sealed.error();
+  }
+  const std::vector<uint8_t> bytes = mesh::EncodeMediaDataFrame(frame);
+  set->SendControl(Utf8Body(EncodeLiveNote(crypto::Base64Encode(bytes))));
   return Roe<void>();
 }
 

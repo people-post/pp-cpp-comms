@@ -37,6 +37,20 @@ public:
    * contact PeerId). Empty if unknown — dial may still use account: alias when registered.
    */
   virtual Roe<std::optional<std::string>> MeshPeerIdForAccount(const std::string& account) const = 0;
+  /**
+   * V070 4: `peer_id` is a device of this device's own account (this one, or one the account lists): its leg is never
+   * the callee's arrival. Default: none is.
+   */
+  virtual bool OwnAccountDevice(const std::string& call_id, const std::string& peer_id) const {
+    (void)call_id;
+    (void)peer_id;
+    return false;
+  }
+  /** V070 3: the CallAccept detail this device sent for `call_id` (sent again on the leg); none when it sent none. */
+  virtual std::optional<std::string> AcceptSentForCall(const std::string& call_id) const {
+    (void)call_id;
+    return std::nullopt;
+  }
 };
 
 } // namespace pp::calls

@@ -738,6 +738,11 @@ Roe<CallAcceptDetail> CallSessionWorkflow::SendCallAccept(const std::string& cal
     return sent.error();
   }
   billing_.NoteAccepted(inviter);
+  std::erase_if(accepts_sent_, [&call_id](const auto& sent) { return sent.first == call_id; });
+  if (accepts_sent_.size() >= 4) {
+    accepts_sent_.erase(accepts_sent_.begin());
+  }
+  accepts_sent_.emplace_back(call_id, *detail);
   return accept;
 }
 
@@ -1798,13 +1803,51 @@ Roe<void> CallSessionWorkflow::ApplyImplicitAccept(const std::string& call_id, c
   if (!call_queries::PeerStillToAnswerOurCall(sessions_, call_id, identity, local_identity)) {
     return {};
   }
-  log().info << "Implicit CallAccept (inbound call-media hello before the relay's Accept) call_id=" << call_id
-             << " from=" << identity;
+  log().info << "Implicit CallAccept (the callee arrived under the call's key before its CallAccept) call_id="
+             << call_id << " from=" << identity;
   CallAcceptDetail accept;
   accept.call_id = call_id;
   accept.identity = identity;
   accept.libp2p_peer_id = peer_id;
   return ApplyRemoteAccept(accept, identity, local_identity, /*implicit=*/true);
+}
+
+Roe<void> CallSessionWorkflow::ApplyAcceptOnLeg(const std::string& call_id, const std::string& identity,
+                                                const std::string& peer_id, const std::string& detail_json,
+                                                const std::string& local_identity) {
+  auto accept = CallControlCodec::DecodeAccept(detail_json);
+  if (!accept) {
+    return accept.error();
+  }
+  if (accept->call_id != call_id || (!accept->identity.empty() && accept->identity != identity)) {
+    log().warning << "accept on the leg dropped: names call " << accept->call_id << " / " << accept->identity
+                  << " on the leg of " << call_id << " / " << identity;
+    return {};
+  }
+  // Only while the answer is still on the way: the message's copy (or an earlier leg's) already applied it.
+  bool on_the_way = call_queries::PeerStillToAnswerOurCall(sessions_, call_id, identity, local_identity);
+  if (!on_the_way) {
+    auto invite = sessions_.LoadPendingInvite(call_id, identity);
+    on_the_way = invite && invite->has_value() && (*invite)->status == "accepted_implicit" &&
+                 (*invite)->inviter_identity == local_identity;
+  }
+  if (!on_the_way) {
+    return {};
+  }
+  log().info << "CallAccept on the leg call_id=" << call_id << " from=" << identity;
+  if (accept->libp2p_peer_id.empty()) {
+    accept->libp2p_peer_id = peer_id;
+  }
+  return ApplyRemoteAccept(*accept, identity, local_identity, /*implicit=*/false);
+}
+
+std::optional<std::string> CallSessionWorkflow::AcceptSentForCall(const std::string& call_id) const {
+  for (const auto& [id, detail] : accepts_sent_) {
+    if (id == call_id) {
+      return detail;
+    }
+  }
+  return std::nullopt;
 }
 
 Roe<void> CallSessionWorkflow::ApplyRemoteAccept(const CallAcceptDetail& accept, const std::string& identity,

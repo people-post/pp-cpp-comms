@@ -25,6 +25,12 @@ enum class LiveControlType {
    * reads it as Unknown and ignores it.
    */
   Repair,
+  /**
+   * A note from the call's other end, sealed under the call's key (`sealed`: base64 of a media frame sealed under the
+   * leg's frame context + `|note`): what only the call's people may read and that needs no data track (V070: the
+   * accept's body). A peer before it reads it as Unknown and ignores it.
+   */
+  Note,
 };
 
 struct LiveControl {
@@ -40,6 +46,8 @@ struct LiveControl {
   /** Repair: the data channel (0–15) and its seqs (at most kLiveRepairMaxSeqs, nonzero). */
   uint8_t data_channel = 0;
   std::vector<uint32_t> seqs;
+  /** Note: the sealed frame, base64. */
+  std::string sealed;
 };
 
 /** A repair names at most this many seqs (the media relay's `repair` op takes as many). */
@@ -54,5 +62,9 @@ std::string EncodeLiveHelloAck(bool ok, const char* error = nullptr);
 const std::string& EncodeLiveBye();
 /** `{"v":1,"type":"repair","channel":…,"seqs":[…]}` (the first kLiveRepairMaxSeqs of `seqs`). */
 std::string EncodeLiveRepair(uint8_t data_channel, const std::vector<uint32_t>& seqs);
+/** `{"v":1,"type":"note","sealed":"<base64>"}`. */
+std::string EncodeLiveNote(const std::string& sealed_b64);
+/** A note's plaintext is at most this long (it rides one control message). */
+inline constexpr size_t kLiveNoteMaxBytes = 2048;
 
 } // namespace pp::live

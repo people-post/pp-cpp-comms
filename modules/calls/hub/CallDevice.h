@@ -231,8 +231,11 @@ private:
   Roe<std::optional<std::string>> MeshPeerIdForAccount(const std::string& account) const override;
   Roe<std::optional<std::string>> RelayIdentityForMeshPeerId(const std::string& call_id,
                                                              const std::string& peer_id) const override;
+  bool OwnAccountDevice(const std::string& call_id, const std::string& peer_id) const override;
+  std::optional<std::string> AcceptSentForCall(const std::string& call_id) const override;
   // What the 1:1 path reported (DirectReport)
-  void ApplyInboundHello(const std::string& call_id, const std::string& identity, const std::string& peer_id);
+  void ApplyArrival(const std::string& call_id, const std::string& identity, const std::string& peer_id);
+  void ApplyAcceptOnLeg(const direct_report::AcceptOnLeg& accept);
 
   Roe<void> MaybeRotateMediaKey(const std::string& call_id, const std::string& leaver_identity);
   Roe<void> EndCallLocal(CallSession& session, const std::optional<int64_t>& duration_ms, LiveCallEndReason reason);

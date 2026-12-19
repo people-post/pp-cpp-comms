@@ -37,7 +37,6 @@
 +8100 A pair live call:sim-pair direct
 +8100 A report changed
 +8100 A report connected
-+8100 A report inbound-hello
 +8100 A report progress Live
 +8100 A status Live phase=InCall
 +8120 B pair live call:sim-pair direct
@@ -47,6 +46,7 @@
 +12080 A report connected
 +18080 B sending
 +18100 A reach peerB circuit failed
++18100 A report arrived
 +20080 A frames B:50
 +20080 A person account:peer stream=3369783730 sender=- heard
 +20080 A stopped sending

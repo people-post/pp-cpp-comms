@@ -162,6 +162,8 @@ public:
   void Detach(const std::string& session_id) override;
   void DetachAll() override;
   void HangUp(const std::string& session_id) override;
+  /** V070: on the bundle's path, reliable; the peer's `on_note` (no key in the sim: a note is taken as opened). */
+  Roe<void> SendNote(const std::string& session_id, const std::vector<uint8_t>& note) override;
   void ConnectAsync(const LivePairConnectParams& params, LivePairCallbacks callbacks,
                     std::function<void(LiveTransportRoe)> on_done, int timeout_ms) override;
   /** Not on manual time (it would wait): refused. */

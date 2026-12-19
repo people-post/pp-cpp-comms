@@ -1,6 +1,7 @@
 #include "calls/hub/CallDirectPath.h"
 
 #include "calls/CallMediaFrameContext.h"
+#include "calls/CallControlCodec.h"
 
 #include "live/LivePairPathLogic.h"
 #include "mesh/l4/shared/MediaFrame.h"
@@ -61,7 +62,7 @@ LivePairCallbacks CallDirectPath::AcceptInbound(const LiveInboundHello& hello) {
   // On the owner, before the bundle's callbacks exist: bind the stream now. Media is read on the
   // transport's I/O, so the first frame must already see this call's stream (never the last one's).
   BindInboundPeer(hello.session_id, hello.peer_id);
-  return MakeBundleCallbacks(hello.session_id, /*fixed_stream=*/0, "Inbound call-media");
+  return MakeBundleCallbacks(hello.session_id, /*fixed_stream=*/0, "Inbound call-media", hello.peer_id);
 }
 
 void CallDirectPath::BindInboundPeer(const std::string& call_id, const std::string& inbound_peer_id) {
@@ -93,13 +94,9 @@ void CallDirectPath::BindInboundPeer(const std::string& call_id, const std::stri
       log().info << "Inbound call-media mapped PeerId→account stream identity peer_id=" << inbound_peer_id
                  << " account=" << identity;
     }
-    // B30: the hello may be the first sign the answerer accepted (the relay's Accept can lag) — from a
-    // PeerId we know is theirs. Anyone holding the call id can dial; their relay Accept still decides.
-    if (identity_known) {
-      reports_.Emit(direct_report::InboundHello{call_id, identity, inbound_peer_id});
-    } else {
-      log().info << "Inbound call-media hello from an unmapped PeerId " << inbound_peer_id
-                 << " is not taken as an accept call_id=" << call_id;
+    // V070 3: a hello is no accept (anyone holding the call id can dial); the first frame under the call's key is.
+    if (!identity_known) {
+      log().info << "Inbound call-media hello from an unmapped PeerId " << inbound_peer_id << " call_id=" << call_id;
     }
   } else {
     // Do not hash PeerId into a mixer track — SoftMigrate uses Account stream ids. Defer until
@@ -113,21 +110,29 @@ void CallDirectPath::BindInboundPeer(const std::string& call_id, const std::stri
 }
 
 LivePairCallbacks CallDirectPath::MakeBundleCallbacks(const std::string& call_id, const uint32_t fixed_stream,
-                                                      const char* label) {
+                                                      const char* label, const std::string& inbound_peer_id) {
   LivePairCallbacks cbs;
+  // V070 3: what arrives under the call's key on the leg, reported once (the first frame) or as it comes (a note).
+  cbs.on_note = [outbox = outbox_, call_id, inbound_peer_id](const std::vector<uint8_t>& note) {
+    outbox.Emit(direct_event::NoteIn{call_id, inbound_peer_id, note});
+  };
   // Edges: the transport calls these on its I/O thread — they only report.
   cbs.on_connected = [outbox = outbox_, call_id, label]() {
     outbox.Emit(direct_event::BundleConnected{call_id, label});
   };
   // The pair leg's receive side, on the transport's I/O: an unbound stream comes back as the path's own rebind.
-  cbs.on_media = [gate = receive_, engine = engine_,
-                  unbound = outbox_.For<LivePairStreamUnbound>([](LivePairStreamUnbound e) {
-                    return DirectPathEvent{direct_event::RebindInboundStream{std::move(e.session_id)}};
-                  }),
-                  wait_clock = &wait_clock_, call_id,
-                  fixed_stream](uint8_t channel, const LiveFrameInfo& info, const std::vector<uint8_t>& payload) {
-    LivePairPath::Receive(*gate, *engine, unbound, *wait_clock, call_id, fixed_stream, channel, info, payload);
-  };
+  cbs.on_media =
+      [gate = receive_, engine = engine_, unbound = outbox_.For<LivePairStreamUnbound>([](LivePairStreamUnbound e) {
+        return DirectPathEvent{direct_event::RebindInboundStream{std::move(e.session_id)}};
+      }),
+       wait_clock = &wait_clock_, call_id, fixed_stream,
+       proven = inbound_peer_id.empty() ? nullptr : std::make_shared<std::atomic<bool>>(false), outbox = outbox_,
+       inbound_peer_id](uint8_t channel, const LiveFrameInfo& info, const std::vector<uint8_t>& payload) {
+        if (proven && !proven->exchange(true, std::memory_order_acq_rel)) {
+          outbox.Emit(direct_event::KeyProven{call_id, inbound_peer_id}); // the leg opened a frame under the call's key
+        }
+        LivePairPath::Receive(*gate, *engine, unbound, *wait_clock, call_id, fixed_stream, channel, info, payload);
+      };
   cbs.on_failed = [outbox = outbox_, call_id](const LiveTransportFailure& failure) {
     outbox.Emit(direct_event::BundleFailed{call_id, failure.message, failure.GetCode()});
   };
@@ -481,6 +486,11 @@ void CallDirectPath::Handle(DirectPathEvent& event) {
         } else if constexpr (std::is_same_v<E, direct_event::BundleConnected>) {
           log().info << e.label << " connected call_id=" << e.call_id;
           CommitDirectConnected(e.call_id);
+          SendAcceptOnLeg(e.call_id);
+        } else if constexpr (std::is_same_v<E, direct_event::KeyProven>) {
+          OnKeyProven(e.call_id, e.peer_id);
+        } else if constexpr (std::is_same_v<E, direct_event::NoteIn>) {
+          OnNoteIn(e.call_id, e.peer_id, e.note);
         } else if constexpr (std::is_same_v<E, direct_event::BundleFailed>) {
           OnBundleFailed(e.call_id, e.reason, e.code);
         } else if constexpr (std::is_same_v<E, direct_event::PathLost>) {
@@ -939,6 +949,69 @@ void CallDirectPath::CommitDirectConnected(const std::string& call_id) {
   reports_.Emit(direct_report::Changed{call_id_});
 }
 
+std::optional<std::string> CallDirectPath::ArrivalIdentity(const std::string& call_id, const std::string& peer_id) {
+  if (peer_id.empty() || host_.OwnAccountDevice(call_id, peer_id)) {
+    log().info << "a leg from our own account's device is no accept call_id=" << call_id << " peer=" << peer_id;
+    return std::nullopt;
+  }
+  if (peer_id.rfind("account:", 0) == 0) {
+    return peer_id;
+  }
+  if (auto mapped = host_.RelayIdentityForMeshPeerId(call_id, peer_id);
+      mapped && mapped->has_value() && !mapped->value().empty()) {
+    return mapped->value();
+  }
+  // Not learned yet (a first call): the key is the proof, and the call's one remote is who holds it (V070 3).
+  if (auto sole = host_.PeerIdentityForCall(call_id); sole && sole->has_value() && !sole->value().empty()) {
+    return sole->value();
+  }
+  return std::nullopt;
+}
+
+void CallDirectPath::OnKeyProven(const std::string& call_id, const std::string& peer_id) {
+  if (call_id != call_id_) {
+    return;
+  }
+  if (auto identity = ArrivalIdentity(call_id, peer_id)) {
+    log().info << "arrival: a frame opened under the call's key call_id=" << call_id << " from=" << *identity
+               << " peer=" << peer_id;
+    reports_.Emit(direct_report::Arrived{call_id, *identity, peer_id});
+  }
+}
+
+void CallDirectPath::OnNoteIn(const std::string& call_id, const std::string& peer_id,
+                              const std::vector<uint8_t>& note) {
+  if (call_id != call_id_) {
+    return;
+  }
+  auto detail = CallControlCodec::DecodeLegAccept(note);
+  if (!detail) {
+    return; // a note of another kind (none yet)
+  }
+  // An outbound leg is ours to the peer we dialed: its PeerId is the link's.
+  const std::string from = peer_id.empty() ? direct_.ActiveRemotePeerId() : peer_id;
+  if (auto identity = ArrivalIdentity(call_id, from)) {
+    log().info << "accept on the leg call_id=" << call_id << " from=" << *identity;
+    reports_.Emit(direct_report::AcceptOnLeg{call_id, *identity, from, std::move(*detail)});
+  }
+}
+
+void CallDirectPath::SendAcceptOnLeg(const std::string& call_id) {
+  if (session_offerer_ || accept_on_leg_sent_ || call_id != call_id_) {
+    return; // the callee's, once per session
+  }
+  auto detail = host_.AcceptSentForCall(call_id);
+  if (!detail) {
+    return;
+  }
+  accept_on_leg_sent_ = true;
+  if (auto sent = direct_.SendNote(call_id, CallControlCodec::EncodeLegAccept(*detail)); !sent) {
+    log().info << "accept on the leg not sent (" << sent.error().message << ") call_id=" << call_id;
+    return; // it comes by message too
+  }
+  log().info << "accept sent on the leg call_id=" << call_id;
+}
+
 void CallDirectPath::RebindInboundStream(const std::string& call_id) {
   if (receive_->remote_stream.load(std::memory_order_acquire) != 0 || !engine_->Runs()) {
     return;
@@ -1366,6 +1439,7 @@ void CallDirectPath::ResetDirectSessionState(const std::string& call_id, const s
   direct_connected_at_ms_ = 0;
   stream_gone_since_ms_ = 0;
   peer_ended_ = false;
+  accept_on_leg_sent_ = false;
   // Otherwise keep what an inbound hello of this session bound; stop / teardown clear it between calls.
   if (peer_identity.rfind("account:", 0) == 0) {
     receive_->remote_stream.store(session_.StreamIdOf(peer_identity), std::memory_order_release);
@@ -1611,6 +1685,7 @@ void CallDirectPath::StopMeshMedia(const std::string& call_id) {
   direct_connected_at_ms_ = 0;
   stream_gone_since_ms_ = 0;
   peer_ended_ = false;
+  accept_on_leg_sent_ = false;
   pair_.ResetTxOnly();
   ClearMediaFailure();
 

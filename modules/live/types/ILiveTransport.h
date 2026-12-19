@@ -87,6 +87,11 @@ struct LivePairCallbacks {
    * reconnect: the call's end itself comes on the control lane (call_leave).
    */
   std::function<void()> on_remote_ended;
+  /**
+   * A note from the peer on the leg's control channel, opened under the call's key (V070: the accept's body). On the
+   * transport's I/O; a note that does not open never comes here.
+   */
+  std::function<void(const std::vector<uint8_t>& note)> on_note;
 };
 
 /** Answer to an inbound hello — any thread, at most once. An empty `media_key` NACKs the hello. */
@@ -221,6 +226,16 @@ public:
     (void)lifetime_ms;
     (void)message;
     return Error("no data track on this transport");
+  }
+  /**
+   * A note to the peer of `session_id`'s leg (at most kLiveNoteMaxBytes), sealed under the call's key, on the leg's
+   * control channel: once, no repair (V070: the accept's body, which also comes by message). A transport without notes
+   * refuses; so does a leg not in media ready.
+   */
+  virtual Roe<void> SendNote(const std::string& session_id, const std::vector<uint8_t>& note) {
+    (void)session_id;
+    (void)note;
+    return Error("no notes on this transport");
   }
   /** Ask the peer for its frames of data channel `channel` again. */
   virtual Roe<void> AskData(uint8_t channel, const std::vector<uint32_t>& seqs) {

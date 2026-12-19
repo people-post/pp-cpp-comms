@@ -302,6 +302,14 @@ public:
    */
   Roe<void> ApplyImplicitAccept(const std::string& call_id, const std::string& identity, const std::string& peer_id,
                                 const std::string& local_identity);
+  /**
+   * V070 3: `identity`'s CallAccept came on its leg, under the call's key (`detail_json` as the message's). Applied as
+   * the message would be while the answer is still on the way (unanswered, or implicit only); a no-op after it.
+   */
+  Roe<void> ApplyAcceptOnLeg(const std::string& call_id, const std::string& identity, const std::string& peer_id,
+                             const std::string& detail_json, const std::string& local_identity);
+  /** V070 3: the CallAccept detail this device sent for `call_id` (the last few calls); none when it sent none. */
+  std::optional<std::string> AcceptSentForCall(const std::string& call_id) const;
   Roe<void> HandleInboundDecline(const std::string& detail_json, const std::string& sender_identity);
   Roe<void> HandleInboundLeave(const std::string& detail_json, const std::string& sender_identity,
                                const std::string& local_identity);
@@ -506,6 +514,8 @@ private:
   std::chrono::milliseconds peer_bye_leave_grace_ = kPeerByeLeaveGrace;
   /** V070: the caller's ring park renewal. */
   std::chrono::milliseconds ring_park_renew_every_ = kRingParkRenewEvery;
+  /** V070 3: the CallAccept details this device sent, newest last (a few calls): the leg carries them again. */
+  std::vector<std::pair<std::string, std::string>> accepts_sent_;
   /**
    * K014: byes still waiting for their peer's call_leave, by call and peer → the bye's number. The
    * peer's leave or rejoin settles one: the grace then never ends the peer's next join.

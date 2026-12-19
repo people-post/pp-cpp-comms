@@ -25,6 +25,11 @@ struct CallMeshGlue {
   std::function<CallPeerCaps()> local_peer_caps;
   /** H013: the relays this node is parked on now (a callee advertises them in its CallAccept). */
   std::function<std::vector<std::string>()> parked_relays;
+  /**
+   * V070 4: `peer_id` is a device of this account (its device list): a leg from it is never a callee's arrival. Empty:
+   * only this device's own PeerId and a PeerId the calls map to this account count.
+   */
+  std::function<bool(const std::string& peer_id)> own_account_device;
   /** Privacy: who may learn our listen addresses (and gets a signalling punch answer). Null = anyone. */
   const mesh::AddressDisclosureGate* address_disclosure = nullptr;
 

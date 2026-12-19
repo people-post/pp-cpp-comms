@@ -102,6 +102,11 @@ struct CallStackDeps {
   /** The app's mesh glue the call stack cannot own (the profile session's: the prefetch, a phone's listen). */
   std::function<void(const std::string& identity)> prefetch_peer_reachability;
   std::function<void()> sync_mobile_ephemeral_listen;
+  /**
+   * V070 4: `peer_id` is one of this account's devices (the account's device list): a leg from it is never a callee's
+   * arrival. None: this device's own PeerId only.
+   */
+  std::function<bool(const std::string& peer_id)> own_account_device;
   /** A call's peer named its device: ask that device for the account's card (AccountCardService). */
   std::function<void(const std::string& account, const std::string& peer_id)> note_peer_device;
 

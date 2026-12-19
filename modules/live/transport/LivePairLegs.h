@@ -155,6 +155,8 @@ public:
    * for it again (a `repair` on the control channel) if it is lost; it goes once more when nothing follows it.
    */
   Roe<void> SendData(LiveLinkId id, uint8_t channel, uint16_t lifetime_ms, const std::vector<uint8_t>& message);
+  /** ILiveTransport::SendNote on `session_id`'s leg (V070): sealed under its key, on its control channel. */
+  Roe<void> SendNote(const std::string& session_id, const std::vector<uint8_t>& note);
   /** Ask the peer for its frames of data channel `channel` again (a `repair`). */
   Roe<void> AskData(LiveLinkId id, uint8_t channel, const std::vector<uint32_t>& seqs);
   /** The leg's last data frames sent once more when nothing followed them (the owner's step, when DataDueInMs says). */

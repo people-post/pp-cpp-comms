@@ -544,6 +544,7 @@ CallMeshGlue CallStack::MakeMeshGlue() {
   // Providers read the connectivity owner's published view of this node's mesh (never the
   // MeshHost the hub may be tearing down under a running call flow).
   glue.local_mesh_peer_id = [this]() -> std::string { return LocalMeshView()->local_peer_id; };
+  glue.own_account_device = deps_.own_account_device;
   glue.on_peer_caps = [this](const std::string& call_id, const std::string& identity, const CallPeerCaps& caps) {
     if (mobility_.NoteRemote(call_id, identity, caps.mobility)) {
       NotifyPathPolicyChangedOnOwner(call_id);

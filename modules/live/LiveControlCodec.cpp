@@ -20,6 +20,9 @@ LiveControlType TypeFromWire(const std::string& type) {
   if (type == "repair") {
     return LiveControlType::Repair;
   }
+  if (type == "note") {
+    return LiveControlType::Note;
+  }
   return LiveControlType::Unknown;
 }
 
@@ -50,6 +53,9 @@ std::optional<LiveControl> DecodeLiveControl(const std::string& json) {
         }
       }
     }
+  }
+  if (control.type == LiveControlType::Note) {
+    control.sealed = root->getString("sealed").value_or("");
   }
   return control;
 }
@@ -86,6 +92,14 @@ std::string EncodeLiveRepair(const uint8_t data_channel, const std::vector<uint3
   }
   repair.set("seqs", makeArray(std::move(out)));
   return DumpJson(repair);
+}
+
+std::string EncodeLiveNote(const std::string& sealed_b64) {
+  Object note;
+  note.set("v", int64_t{1});
+  note.set("type", "note");
+  note.set("sealed", sealed_b64);
+  return DumpJson(note);
 }
 
 const std::string& EncodeLiveBye() {

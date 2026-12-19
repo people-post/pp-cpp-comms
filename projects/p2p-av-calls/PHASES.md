@@ -342,10 +342,13 @@ the same whatever the other end runs; no version is detected. One branch, a comm
 - [x] va2 — The callee dials at its accept: beside its wait (H013 as it is) a reach to the caller (the invite's PeerId,
   addresses and parked relays first, under the pair's policy); the wait settles on whichever link lands first. A dial
   that cannot reach the caller (a released caller is not parked) leaves the wait for the caller's dial on `accept_in`
-- [ ] va3 — Arrival is the accept: the first frame on an inbound leg that opens under the call's key, from a device that
-  is not one of the caller's own account's, is the callee's accept (B30 without its PeerId condition); the accept's
-  body rides the leg's data channel under the key (`call_accept_body`, additive); safe values (no video to the callee)
-  until a body comes by either way
+- [x] va3 — Arrival is the accept: the first frame on an inbound leg that opens under the call's key, from a device that
+  is not one of the caller's own account's (this device, a PeerId mapped to our account, or the account's device list
+  through the `own_account_device` port), is the callee's accept (B30 without its PeerId condition: the hello alone no
+  longer counts; an unmapped PeerId is the call's one remote). The callee sends its CallAccept detail again on the leg
+  as a `note` on the control channel, sealed under the call's key (frame context + `|note`; additive, a released end
+  reads it as Unknown); the caller applies it as the message while the answer is still on the way. Safe values:
+  `VideoAllowedForCall` reads false until the answer's body has come by either way
 - [ ] va4 — The pair policy from the setting and the accounts' relation known at the invite: a placed 1:1 call is
   judged on whom it called before any answer
 - [ ] va5 — The released-app lab: mixed-version calls (a released caller with this callee, this caller with a

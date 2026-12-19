@@ -7,6 +7,7 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 #include "calls/types/Names.h"
 
 namespace pp::calls {
@@ -19,6 +20,13 @@ public:
 
   static Roe<std::string> EncodeAccept(const CallAcceptDetail& detail);
   static Roe<CallAcceptDetail> DecodeAccept(const std::string& detail_json);
+
+  /**
+   * V070 3: the accept's body on the call's leg (a sealed note): `{"v":1,"type":"call_accept","detail":"<accept>"}`,
+   * the detail as the CallAccept message carries it. Decode: the detail's JSON, or none for any other note.
+   */
+  static std::vector<uint8_t> EncodeLegAccept(const std::string& accept_detail_json);
+  static std::optional<std::string> DecodeLegAccept(const std::vector<uint8_t>& note);
 
   static Roe<std::string> EncodeDecline(const CallDeclineDetail& detail);
   static Roe<CallDeclineDetail> DecodeDecline(const std::string& detail_json);

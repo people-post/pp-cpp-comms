@@ -398,6 +398,16 @@ TEST(CallControlCodecTest, AcceptCarriesTheParkedRelays) {
 
 // V070 1: the caller says where it is parked on the invite too (H013's field) — relay PeerIds only, capped. A released
 // caller's invite has none (the callee's dial then has no relay of the caller's to try first).
+// V070 3: the accept on the leg wraps the CallAccept detail as the message carries it; any other note is none.
+TEST(CallControlCodecTest, TheAcceptOnTheLegCarriesTheMessagesDetail) {
+  const std::string detail = R"({"call_id":"c1","identity":"account:b","video_allowed":false})";
+  const auto note = CallControlCodec::EncodeLegAccept(detail);
+  EXPECT_EQ(CallControlCodec::DecodeLegAccept(note), detail);
+  const std::string other = R"({"v":1,"type":"something_else","detail":"x"})";
+  EXPECT_FALSE(CallControlCodec::DecodeLegAccept(std::vector<uint8_t>(other.begin(), other.end())));
+  EXPECT_FALSE(CallControlCodec::DecodeLegAccept({'{'}));
+}
+
 TEST(CallControlCodecTest, InviteCarriesTheCallersParkedRelays) {
   CallInviteDetail invite;
   invite.call_id = "call:parked-invite";

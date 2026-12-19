@@ -525,8 +525,10 @@ void CallDevice::OnDirectReport(const DirectReport& report) {
           SetLastMediaError({r.kind, r.message, {}, r.user});
         } else if constexpr (std::is_same_v<R, direct_report::InboxSyncWanted>) {
           RequestInboxSync();
-        } else if constexpr (std::is_same_v<R, direct_report::InboundHello>) {
-          ApplyInboundHello(r.call_id, r.identity, r.peer_id);
+        } else if constexpr (std::is_same_v<R, direct_report::Arrived>) {
+          ApplyArrival(r.call_id, r.identity, r.peer_id);
+        } else if constexpr (std::is_same_v<R, direct_report::AcceptOnLeg>) {
+          ApplyAcceptOnLeg(r);
         } else {
           static_assert(!sizeof(R), "take every DirectReport");
         }
@@ -1047,14 +1049,47 @@ Roe<std::optional<std::string>> CallDevice::RelayIdentityForMeshPeerId(const std
   return peer_accounts_.AccountForPeerId(peer_id, participants);
 }
 
-void CallDevice::ApplyInboundHello(const std::string& call_id, const std::string& identity,
-                                   const std::string& peer_id) {
+bool CallDevice::OwnAccountDevice(const std::string& call_id, const std::string& peer_id) const {
+  if (mesh_.local_mesh_peer_id && peer_id == mesh_.local_mesh_peer_id()) {
+    return true;
+  }
+  if (mesh_.own_account_device && mesh_.own_account_device(peer_id)) {
+    return true;
+  }
+  auto local = control_.LocalAccountIdentity();
+  if (!local) {
+    return false;
+  }
+  if (peer_id == *local) {
+    return true;
+  }
+  auto mapped = RelayIdentityForMeshPeerId(call_id, peer_id);
+  return mapped && mapped->has_value() && mapped->value() == *local;
+}
+
+std::optional<std::string> CallDevice::AcceptSentForCall(const std::string& call_id) const {
+  return workflow_.AcceptSentForCall(call_id);
+}
+
+void CallDevice::ApplyArrival(const std::string& call_id, const std::string& identity, const std::string& peer_id) {
   auto local = control_.LocalAccountIdentity();
   if (!local) {
     return;
   }
   if (auto applied = workflow_.ApplyImplicitAccept(call_id, identity, peer_id, *local); !applied) {
     log().warning << "implicit accept failed call_id=" << call_id << " err=" << applied.error().message;
+  }
+}
+
+void CallDevice::ApplyAcceptOnLeg(const direct_report::AcceptOnLeg& accept) {
+  auto local = control_.LocalAccountIdentity();
+  if (!local) {
+    return;
+  }
+  if (auto applied =
+          workflow_.ApplyAcceptOnLeg(accept.call_id, accept.identity, accept.peer_id, accept.detail_json, *local);
+      !applied) {
+    log().warning << "accept on the leg failed call_id=" << accept.call_id << " err=" << applied.error().message;
   }
 }
 

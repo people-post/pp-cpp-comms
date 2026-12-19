@@ -337,8 +337,10 @@ inline std::string DirectReportText(const DirectReport& report) {
           return "report media-error";
         } else if constexpr (std::is_same_v<R, direct_report::InboxSyncWanted>) {
           return "report inbox-sync-wanted";
+        } else if constexpr (std::is_same_v<R, direct_report::Arrived>) {
+          return "report arrived";
         } else {
-          return "report inbound-hello";
+          return "report accept-on-leg";
         }
       },
       report);

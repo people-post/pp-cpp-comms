@@ -281,7 +281,18 @@ private:
   /** UI: map an accepted inbound bundle's mesh PeerId to the roster identity / mixer stream. */
   void BindInboundPeer(const std::string& call_id, const std::string& inbound_peer_id);
   /** Callbacks for one bundle (either direction). fixed_stream 0 = inbound identity binding. */
-  LivePairCallbacks MakeBundleCallbacks(const std::string& call_id, uint32_t fixed_stream, const char* label);
+  /** `inbound_peer_id`: the PeerId of an inbound leg (its first opened frame is an arrival, V070 3); empty: ours. */
+  LivePairCallbacks MakeBundleCallbacks(const std::string& call_id, uint32_t fixed_stream, const char* label,
+                                        const std::string& inbound_peer_id = {});
+  /**
+   * V070 3/4: who arrived on a leg from `peer_id`: its mapped account, else the call's sole remote; none for a device of
+   * our own account (a sibling's leg is never the accept).
+   */
+  std::optional<std::string> ArrivalIdentity(const std::string& call_id, const std::string& peer_id);
+  void OnKeyProven(const std::string& call_id, const std::string& peer_id);
+  void OnNoteIn(const std::string& call_id, const std::string& peer_id, const std::vector<uint8_t>& note);
+  /** V070 3: the callee sends its accept on the leg once the leg is up (once per session). */
+  void SendAcceptOnLeg(const std::string& call_id);
   /** UI: a bundle closed / failed — ignore during SoftMigrate / SFU attach, else ConnectFailed. */
   void OnBundleFailed(const std::string& call_id, const std::string& reason, LiveTransportErr code);
   /** k4: the transport lost the call's last path — Reconnecting, unless the call is moving onto the hop. */
@@ -407,6 +418,8 @@ private:
   int64_t stream_gone_since_ms_ = 0;
   /** K014: the peer said `bye` this session. */
   bool peer_ended_ = false;
+  /** V070 3: this session's accept went on the leg. */
+  bool accept_on_leg_sent_ = false;
 
   std::string media_peer_identity_;
   /** The peer whose link the pair keeps for the call's control after its media went to the relay (LS009 change 4). */
