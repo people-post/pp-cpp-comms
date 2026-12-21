@@ -15,9 +15,6 @@ namespace pp::calls {
 
 namespace {
 
-/** How long call signaling may wait in the relay: an invite rings for a minute; slack for delivery. */
-constexpr int64_t kCallLaneMaxAgeMs = 5 * 60 * 1000;
-
 std::optional<std::string> DetailJson(const ThreadMessage& message) {
   auto payload = TryParseObject(message.payload_json);
   if (!payload) {
@@ -177,9 +174,8 @@ SystemControlFamily MakeCallControlFamily(CallControlFamilyPorts ports) {
        type <= static_cast<int>(CallControlType::CallGroupRelay); ++type) {
     kinds.push_back(CallControlTypeToWire(static_cast<CallControlType>(type)));
   }
-  DeclareKinds(family, std::move(kinds)); // Signals (their relay tier two minutes), and the summary's line
-  // Taken up to 5 minutes old, as before the kinds were declared: the derived two minutes is its own change.
-  family.lane_max_age_ms = kCallLaneMaxAgeMs;
+  // Signals taken up to two minutes old, their relay tier (an invite rings for a minute), and the summary's line.
+  DeclareKinds(family, std::move(kinds));
   family.quiet = [](const ThreadMessage& message) { return !CallSummaryIsNews(message); };
   family.line = [](const ThreadMessage& message, const SystemControlLabels& labels) {
     return CallSummaryLine(message, labels);

@@ -41,5 +41,20 @@ TEST(ControlLaneFreshTest, AWeekLaneFamilyTakesWhatWaitedDaysAndNoMoreThanAWeek)
   EXPECT_FALSE(ControlLaneFresh(SignedAt(kNow + 8 * kDayMs, 0), kWeekLaneMaxAgeMs, kNow)) << "signed in the future";
 }
 
+// Call signaling's age is derived from its kinds (DeclareKinds, as the call family declares them): two minutes, its relay
+// tier. A call_ lane message that waited 2–5 minutes (taken before, at five) is dropped; one under two is taken.
+TEST(ControlLaneFreshTest, CallSignalingIsTakenUnderTwoMinutesAndDroppedPastThem) {
+  constexpr int64_t kMinuteMs = 60 * 1000;
+  SystemControlFamily calls;
+  DeclareKinds(calls, {"call_invite", "call_accept", "call_ended"});
+  ASSERT_EQ(calls.lane_max_age_ms, 2 * kMinuteMs);
+  for (const int64_t waited : {int64_t{0}, kMinuteMs, 2 * kMinuteMs - 1000}) {
+    EXPECT_TRUE(ControlLaneFresh(SignedAt(kNow - waited, waited), calls.lane_max_age_ms, kNow)) << waited;
+  }
+  for (const int64_t waited : {2 * kMinuteMs + 1000, 3 * kMinuteMs, 5 * kMinuteMs - 1000}) {
+    EXPECT_FALSE(ControlLaneFresh(SignedAt(kNow - waited, waited), calls.lane_max_age_ms, kNow)) << waited;
+  }
+}
+
 } // namespace
 } // namespace pp::messaging
