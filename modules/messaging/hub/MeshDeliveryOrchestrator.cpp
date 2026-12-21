@@ -1043,7 +1043,7 @@ void MeshDeliveryOrchestrator::HandleDirectInbound(RelayEnvelope envelope, const
   if (outcome.persisted && !outcome.thread_id.empty() && !outcome.deleted_by_sender && outcome.suppress_inbox_chrome) {
     // As from the relay (PollInbox): control bookkeeping bumps no unread count and raises no notice.
     if (outcome.sibling_copy) {
-      MaybeEnqueueAttachmentDownload(outcome);
+      NoteSiblingCopy(outcome);
     }
   } else if (outcome.persisted && !outcome.thread_id.empty() && !outcome.deleted_by_sender) {
     std::optional<std::string> preview;
@@ -1053,7 +1053,7 @@ void MeshDeliveryOrchestrator::HandleDirectInbound(RelayEnvelope envelope, const
     if (outcome.suppress_inbox_chrome) {
       // As on the relay path: apply side effects only, no unread count, preview or notice.
       if (outcome.sibling_copy) {
-        MaybeEnqueueAttachmentDownload(outcome);
+        NoteSiblingCopy(outcome);
       }
       // Except an event about this account, which the GROUP thread shows as news.
       if (auto notice = NoteEventAboutUs(outcome); notice && on_background_unread_) {
@@ -2501,7 +2501,7 @@ void MeshDeliveryOrchestrator::IngestRelayEnvelope(const RelayEnvelope& envelope
     // Call MediaKey / SFU / roster — apply side effects only; do not bump sidebar/unread. A sibling's sent attachment
     // still has its bytes fetched, as a received one does.
     if (outcome.sibling_copy) {
-      MaybeEnqueueAttachmentDownload(outcome);
+      NoteSiblingCopy(outcome);
     }
     if (auto notice = NoteEventAboutUs(outcome)) {
       notes.background_notices.push_back(std::move(*notice));
@@ -2597,6 +2597,17 @@ void MeshDeliveryOrchestrator::DetachAmpTransports() {
   card_service_.Attach(nullptr);
   transports_.Detach(); // they open on PeerAccess's node: before it
   peers_.Detach();
+}
+
+void MeshDeliveryOrchestrator::SetOnSiblingCopy(std::function<void(const ThreadMessage&)> callback) {
+  on_sibling_copy_ = std::move(callback);
+}
+
+void MeshDeliveryOrchestrator::NoteSiblingCopy(const RelayReceiveOutcome& outcome) {
+  MaybeEnqueueAttachmentDownload(outcome);
+  if (on_sibling_copy_ && outcome.persisted_message) {
+    on_sibling_copy_(*outcome.persisted_message);
+  }
 }
 
 void MeshDeliveryOrchestrator::MaybeEnqueueAttachmentDownload(const RelayReceiveOutcome& outcome) {

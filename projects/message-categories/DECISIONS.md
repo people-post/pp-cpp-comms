@@ -32,28 +32,31 @@ the sender).
 **Consequence:** a call's lane signaling is taken up to 2 minutes old (it was 5), as its relay tier already was; a
 call message that waited 2–5 minutes is now dropped. Landed as its own commit, with its test.
 
-## MK003 — A state Fact: a subject and one versioned field per author
+## MK003 — A state Fact: a subject and one versioned field per author (withdrawn); the stale rule
 
 **Date:** 2026-12-21
-**Status:** Proposed (in review with the pull request that builds it).
-**Decision:** A state Fact names its subject and carries one field per author: a state and a version the author
-raises. A receiver keeps the highest version per field; two authors are two fields. A state-Fact kind says how a
-device that missed a state learns it. **Stale-safe** is the only way built: the service where the Fact is acted on
-refuses a stale one, and the line then says so.
-**Rationale:** Copies that arrive late, twice or out of order, and a device that missed one, settle without ordering
-guarantees from the carrier.
+**Status:** The state-Fact rule withdrawn, 2026-12-21, with its only use (MK007: the relay holds membership, pp-specs
+NODE_RELAY_RECORDS.md § Membership); `FactField` is deleted. The stale rule stands.
+**Decision (withdrawn):** ~~A state Fact names its subject and carries one field per author: a state and a version the
+author raises. A receiver keeps the highest version per field; two authors are two fields.~~
+**Decision (stands):** A Fact something can become of later says how a device that missed it learns it.
+**Stale-safe** is the only way built: the service where the Fact is acted on refuses a stale one, and the line then
+says so.
+**Rationale:** A device that missed what became of a Fact settles without ordering guarantees from the carrier. The
+versioned fields existed for an invite's later states between the apps; with membership held at the relay there are
+none.
 
 ## MK004 — Fact rules
 
 **Date:** 2026-12-21
-**Status:** Proposed (in review with the pull request that builds it).
+**Status:** Proposed (in review with the pull request that builds it). The lane-arrival and hand-over text withdrawn,
+2026-12-21, with its only use (MK007): ~~on the lane a Fact has arrived once it is handed to the relay, which keeps it
+for its tier; across a restart the sender keeps a mark per field of its own, "handed over at version n"
+(`HandOverMark`), and at a start sends the kept state when the mark is behind~~. The rest stands.
 **Decision:** A Fact with a line rides the stream: held, retried, resent after a restart and mirrored to our other
 devices as any message of ours, for its lifetime. A Fact with no line rides the lane. An app that doesn't know a lane
 kind drops it unseen, so a no-line kind needs nothing more. A kind with a line carries a fallback text. On the lane a
-Fact has arrived once it is handed to the relay, which keeps it for its tier; its sender tries for the kind's lifetime
-while the app runs. Across a restart the sender keeps a mark per field of its own, "handed over at version n"
-(`HandOverMark`), and at a start sends the kept state when the mark is behind; there is no ack and no sweep. A no-line
-Fact to our own devices rides the lane too. A Fact is never held as a stranger's message and never charged. The receiver
+Fact's sender tries for the kind's lifetime while the app runs. A no-line Fact to our own devices rides the lane too. A Fact is never held as a stranger's message and never charged. The receiver
 refuses a sender its rule does not allow, and fails closed: a rule it cannot check (its port not bound) refuses. A Fact
 with no line never wakes. A Fact's line is in its own direct chat; elsewhere it shows as a Local line its receiver
 wrote.
@@ -73,23 +76,27 @@ a send or receive failure, a chat held for a stranger, a group's owner unreachab
 **Status:** Withdrawn in review, 2026-12-21. A released app drops a lane message that no family of its own owns, unseen,
 so a no-line Fact needs no gate (MK004). Nothing of it is built.
 
-## MK007 — The node relay invite is one state Fact
+## MK007 — The node relay invite: one opening; the relay holds membership
 
 **Date:** 2026-12-21
-**Status:** Proposed (in review with the pull request that builds it).
-**Decision:** `node_invite` is one Fact kind. Its subject is the relay and the invitee; the owner's field (issued,
-renewed, ended, revoked) and the invitee's (accepted, declined) are separate. Its sender rule is a contact; its audience
-is both, so a later state also goes to the sender's own other devices: the owner's see the end and the answer, the
-invitee's stop offering Join. The opening is a line in the 1:1 chat on the stream, with Join / Not now on the invitee's
-line and a fallback text; the later states (renewed, ended, revoked, the answer) ride the lane, are sent from this
-release on, and fill the kept invite. It is stale-safe: a Join asks the relay first and is refused, with a line, for an
-invite the relay no longer takes. The control-lane `relay_invite`, `relay_invite_ack` and `relay_invite_end` and the
-sweep's resend are removed. The 1.2 release candidates carry those lane types, which is why the kind takes a new name;
-no compatibility with them is kept, and their names are retired (MK001). The renewal window and the revoke of an invitee
-no longer invitable stay. The invitee's payment lines (the card, payment seen, paid time ending, the node stopping) are
-account-scoped Local lines in its chat with the owner.
-**Rationale:** The invite's delivery receipt is its line's delivery state; an ack and a daily resend duplicated what
-the stream already guarantees.
+**Status:** Proposed (in review with the pull request that builds it). Rewritten 2026-12-21 (v0.47.0) after pp-specs
+moved membership to the relay (NODE_RELAY_RECORDS.md § Membership): the first text — one state Fact with the owner's
+and the invitee's versioned fields, its later states on the lane — is withdrawn with its code.
+**Decision:** `node_invite` is one opening: a line in the 1:1 chat on the stream, stale-safe, with Join / Not now on
+the invitee's line and a fallback text. Its sender rule and audience are a contact. Nothing else travels between the
+apps: the relay holds membership. The owner's line reads waiting → joined → ended: joined when its relay's
+`account_card` knows the invitee (read in the relay check it already runs), ended when the owner revoked it at the
+relay or it ran out unjoined. The invitee's Join asks the relay first and is refused, with a line, for an invite the
+relay no longer takes; "Not now" hides the card on that device only, nothing sent; a relay's `"membership": "revoked"`
+drops the relay at once and ends the line. There is no "declined" on the owner's line and no renewal. The control-lane
+`relay_invite`, `relay_invite_ack` and `relay_invite_end` stay retired (MK001); so are the later states v0.46.0 sent,
+taken and dropped when they still arrive. The revoke of an invitee no longer invitable stays. The invitee's payment
+lines (the card, payment seen, paid time ending, the node stopping) are account-scoped Local lines in its chat with the
+owner. The rows hold data, never words (pp-specs cpp-source-layout CS026, draft): the app reads them with
+`ReadNodeRelayLine` and words them; delivery declares no text keys. The opening's fallback stays a plain English
+constant on the wire, for released apps.
+**Rationale:** The relay is where membership is decided; two apps keeping a copy of it in sync duplicated what the
+relay answers, with its own store, marks and resends.
 
 ## MK008 — The node-relay invites bit (withdrawn)
 

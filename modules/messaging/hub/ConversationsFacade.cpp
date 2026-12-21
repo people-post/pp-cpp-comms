@@ -352,6 +352,9 @@ Roe<Thread> ConversationsFacade::OpenThread(const std::string& thread_id) {
     for (const std::string& contact_id : opened->participant_contact_ids) {
       hub_.RefreshContactProfileIfStale(contact_id);
     }
+    if (opened->peer_identity_kind == "account" && !opened->peer_identity_value.empty()) {
+      hub_.ReadRelayInvitesSoon(std::nullopt, opened->peer_identity_value); // our invite there: joined since?
+    }
   }
   return opened;
 }

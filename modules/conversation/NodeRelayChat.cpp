@@ -62,7 +62,8 @@ Roe<void> NodeRelayChat::Open(const std::string& account, const ThreadMessage& m
   return {};
 }
 
-void NodeRelayChat::Mark(const std::string& account, const relay_invite::Fact& fact) {
+void NodeRelayChat::Mark(const std::string& account, const RelayId& relay_id, const std::string& invitee,
+                         const relay_invite::LineState state) {
   std::vector<std::string> changed;
   for (const ThreadChannel channel : {ThreadChannel::E2e, ThreadChannel::E2ePublic}) {
     DirectChatTarget target;
@@ -79,7 +80,7 @@ void NodeRelayChat::Mark(const std::string& account, const relay_invite::Fact& f
     }
     bool any = false;
     for (ThreadMessage& message : *messages) {
-      if (!relay_invite::Merge(message, fact)) {
+      if (!relay_invite::Mark(message, relay_id, invitee, state)) {
         continue;
       }
       if (auto updated = store_.UpdateMessage(message); !updated) {
@@ -109,8 +110,7 @@ std::optional<std::pair<std::string, std::string>> NodeRelayChat::ChatFor(const 
   return std::make_pair(**thread, *owner);
 }
 
-bool NodeRelayChat::Keep(ThreadMessage line, const std::string& owner) {
-  line.text = relay_pay_line::Line(line, owner).value_or(std::string()); // the stored text names the account
+bool NodeRelayChat::Keep(ThreadMessage line) {
   auto kept = store_.GetMessage(line.thread_id, line.id);
   if (kept && *kept) {
     if (relay_pay_line::ShowsTheSame(**kept, line)) {
@@ -119,7 +119,7 @@ bool NodeRelayChat::Keep(ThreadMessage line, const std::string& owner) {
     ThreadMessage updated = **kept; // a card whose quote moved: in place, where it stands
     updated.payload_json = line.payload_json;
     updated.chat_actions = line.chat_actions;
-    updated.text = line.text;
+    updated.text = line.text; // data only: no words
     if (auto done = store_.UpdateMessage(updated); !done) {
       Log().warning << "relay pay line not updated: " << done.error().message;
       return false;
@@ -142,7 +142,7 @@ void NodeRelayChat::NotePayment(const RelayId& relay_id, const RelayPayQuote& qu
   {
     std::lock_guard lock(mu_);
     for (ThreadMessage& line : relay_pay_line::PayLines(chat->first, relay_id, chat->second, quote, payable, Now())) {
-      wrote = Keep(std::move(line), chat->second) || wrote;
+      wrote = Keep(std::move(line)) || wrote;
     }
   }
   if (wrote) {
@@ -159,7 +159,7 @@ void NodeRelayChat::NoteOffers(const RelayId& relay_id, const RelayOffersAnswer&
   {
     std::lock_guard lock(mu_);
     if (auto line = relay_pay_line::StopsLine(chat->first, relay_id, chat->second, answer.end, Now())) {
-      wrote = Keep(std::move(*line), chat->second);
+      wrote = Keep(std::move(*line));
     }
   }
   if (wrote) {

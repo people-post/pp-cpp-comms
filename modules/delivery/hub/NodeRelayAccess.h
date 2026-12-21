@@ -79,8 +79,8 @@ public:
 
   /**
    * What invites and payments need of the account (RelayInvites::Ports, NodeRelayPayments::Ports): our account key's
-   * signature and its public key, an account's key, the 1:1 chat and the control lane, who may be invited, and our
-   * registration on a relay made due. Set once messaging is up (the hub); none: no invite is given or taken, nothing
+   * signature and its public key, an account's key, the 1:1 chat, who may be invited, and our registration on a relay
+   * made due. Set once messaging is up (the hub); none: no invite is given or taken, nothing
    * is paid.
    */
   struct AccountPorts {
@@ -90,12 +90,10 @@ public:
     std::function<std::optional<std::string>(const std::string& account)> account_key;
     /** An invite's opening into the 1:1 chat with `account` (RelayInvites::Ports::open). */
     std::function<Roe<void>(const std::string& account, const ThreadMessage& message)> open;
-    /** A later state on the control lane (RelayInvites::Ports::send). */
-    std::function<Roe<void>(const std::string& account, const ThreadMessage& message, LaneHanded on_handed)> send;
-    /** A later state to our own other devices (RelayInvites::Ports::notify_own). */
-    std::function<Roe<void>(const ThreadMessage& message, LaneHanded on_handed)> notify_own;
-    /** The invite's rows in the 1:1 chat with `account` (RelayInvites::Ports::mark). */
-    std::function<void(const std::string& account, const relay_invite::Fact& fact)> mark;
+    /** An opening's line in the 1:1 chat with `account` (RelayInvites::Ports::mark). */
+    std::function<void(const std::string& account, const RelayId& relay_id, const std::string& invitee,
+                       relay_invite::LineState state)>
+        mark;
     std::function<bool(const std::string& account)> invitable;
     /** Our registration on the relay of `key` (NodeRelayKey) is due now: it was paid for. */
     std::function<void(const std::string& key)> register_now;
@@ -170,8 +168,17 @@ private:
     /** The store's bytes channels (StoreReachOf). */
     std::shared_ptr<AmpStoreChannelOpener> store_opener;
   };
-  /** Our relay `relay` is told the invite of `invitee` ended: its signed `invite-revoke`, over Amp. */
-  Roe<void> RevokeAtRelay(const OurNodeRelay& relay, const std::string& invitee, bool delete_mail);
+  /** Our relay of `issued`: its clients' transport when listed here, else one to the opening's link (none: no mesh). */
+  std::shared_ptr<AmpRelayTransport> OwnRelayTransport(const IssuedInvite& issued);
+  /** Our relay is told the invite `issued` ended: its signed `invite-revoke`, over Amp. */
+  Roe<void> RevokeAtRelay(const IssuedInvite& issued, bool delete_mail);
+  /** Whether our relay knows the invitee of `issued` (`account_card`: its card, or not registered). */
+  Roe<bool> JoinedAtRelay(const IssuedInvite& issued);
+  /**
+   * Another account's relay `relay_id` says its owner revoked us (a poll's or a quote's `"membership": "revoked"`): it
+   * goes at once (RelayInvites::Revoked), on a worker, off the caller's thread (the poll's, a quote's).
+   */
+  void MembershipRevoked(const RelayId& relay_id);
   /**
    * Where a payment call to `relay_id` goes: our listed relay's transport, or for a relay we are invited to and have not
    * added, one to the PeerId its link names (detached with the mesh, as a claim's). None while the mesh is down.

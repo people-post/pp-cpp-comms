@@ -566,17 +566,24 @@ public:
   Roe<void> SetDelivery(DeliveryMode mode);
   /**
    * Invites to our node relays: `account_id` (a contact not blocked) to our relay `relay_id`, sent with its link into
-   * the 1:1 chat with them (a line in both chats) and renewed until revoked; revoking tells the relay (`delete_mail`:
-   * the invitee's waiting mail goes now), then the invitee. Others' invites to us wait in PendingRelayInvites until
-   * joined (the relay added; refused with relay_invite_ended when the relay no longer takes it) or declined; either
-   * marks the invite's line. Block: a worker.
+   * the 1:1 chat with them (a line in both chats); the relay holds the membership from the invitee's registration on.
+   * Revoking tells the relay (`delete_mail`: the invitee's waiting mail goes now), which tells the invitee. Others'
+   * invites to us wait in PendingRelayInvites until joined (the relay added; refused with relay_invite_ended when the
+   * relay no longer takes it) or put off with "Not now" on this device; either marks the invite's line. Block: a
+   * worker.
    */
   Roe<void> InviteToMyRelay(const std::string& account_id, const RelayId& relay_id);
   Roe<void> RevokeRelayInvites(const std::string& account_id, bool delete_mail);
   std::vector<IssuedInvite> RelayInvitesIssued(const RelayId& relay_id);
+  /**
+   * Our invites not joined yet to `relay_id` and/or of `invitee` (none: any) are read at our relays, off the caller's
+   * thread, each at most once per few minutes (RelayInvites::Read): the person looks (the relay's invites, the chat
+   * with the invitee), so a join shows then. RelayInvitesIssued asks it.
+   */
+  void ReadRelayInvitesSoon(const std::optional<RelayId>& relay_id, const std::optional<std::string>& invitee);
   std::vector<ReceivedInvite> PendingRelayInvites();
   Roe<void> AcceptRelayInvite(const RelayId& relay_id);
-  /** Declines an invite to someone else's relay (its owner told); a new invite from its owner asks again. */
+  /** "Not now" on an invite to someone else's relay: hidden on this device, nobody told; a new invite asks again. */
   Roe<void> DeclineRelayInvite(const RelayId& relay_id);
   DeliveryMode Delivery();
   /** Removes a relay of ours (not the preferred one); blocks: a worker. */

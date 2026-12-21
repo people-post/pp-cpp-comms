@@ -109,33 +109,18 @@ void NodeRelayAccess::Open(const std::string& data_dir, Ports ports) {
     }
     return open ? open(account, message) : Roe<void>(Error("relay invite: messaging is not up"));
   };
-  invites.send = [this](const std::string& account, const ThreadMessage& message, LaneHanded on_handed) -> Roe<void> {
-    std::function<Roe<void>(const std::string&, const ThreadMessage&, LaneHanded)> send;
-    {
-      std::lock_guard lock(mu_);
-      send = account_ports_.send;
-    }
-    return send ? send(account, message, std::move(on_handed)) : Roe<void>(Error("relay invite: messaging is not up"));
-  };
-  invites.notify_own = [this](const ThreadMessage& message, LaneHanded on_handed) -> Roe<void> {
-    std::function<Roe<void>(const ThreadMessage&, LaneHanded)> notify_own;
-    {
-      std::lock_guard lock(mu_);
-      notify_own = account_ports_.notify_own;
-    }
-    return notify_own ? notify_own(message, std::move(on_handed))
-                      : Roe<void>(Error("relay invite: messaging is not up"));
-  };
-  invites.mark = [this](const std::string& account, const relay_invite::Fact& fact) {
-    std::function<void(const std::string&, const relay_invite::Fact&)> mark;
+  invites.mark = [this](const std::string& account, const RelayId& relay_id, const std::string& invitee,
+                        const relay_invite::LineState state) {
+    decltype(account_ports_.mark) mark;
     {
       std::lock_guard lock(mu_);
       mark = account_ports_.mark;
     }
     if (mark) {
-      mark(account, fact);
+      mark(account, relay_id, invitee, state);
     }
   };
+  invites.joined = [this](const IssuedInvite& issued) { return JoinedAtRelay(issued); };
   invites.still_admitted = [this](const RelayId& relay_id) -> Roe<bool> {
     if (!payments_) {
       return Error("node relay: closed");
@@ -144,7 +129,7 @@ void NodeRelayAccess::Open(const std::string& data_dir, Ports ports) {
     if (!status) {
       return status.error();
     }
-    return status->outcome != RelayPayQuoteOutcome::kInviteRequired;
+    return !status->revoked && status->outcome != RelayPayQuoteOutcome::kInviteRequired;
   };
   invites.join = [this](const RelayId& relay_id) -> Roe<void> {
     return workflow_ ? workflow_->AcceptInvite(relay_id) : Roe<void>(Error(NodeRelaysWorkflow::kClosed));
@@ -153,12 +138,12 @@ void NodeRelayAccess::Open(const std::string& data_dir, Ports ports) {
     std::lock_guard lock(mu_);
     return account_ports_.invitable && account_ports_.invitable(account);
   };
-  invites.revoke_at_relay = [this](const OurNodeRelay& relay, const std::string& invitee, const bool delete_mail) {
-    return RevokeAtRelay(relay, invitee, delete_mail);
+  invites.revoke_at_relay = [this](const IssuedInvite& issued, const bool delete_mail) {
+    return RevokeAtRelay(issued, delete_mail);
   };
   invites.drop_relay = [this](const RelayId& relay_id) {
     if (workflow_) {
-      (void)workflow_->Remove(relay_id); // the invite that admitted us ended: the relay goes, the card follows
+      (void)workflow_->Remove(relay_id); // our membership ended: the relay goes, the card follows
     }
   };
   invites.changed = ports_.changed;
@@ -186,6 +171,7 @@ void NodeRelayAccess::Open(const std::string& data_dir, Ports ports) {
       register_now(NodeRelayKey(relay_id));
     }
   };
+  payments.revoked = [this](const RelayId& relay_id) { MembershipRevoked(relay_id); };
   payments_ = std::make_unique<NodeRelayPayments>(*store_, std::move(payments));
 }
 
@@ -194,25 +180,42 @@ void NodeRelayAccess::SetAccountPorts(AccountPorts ports) {
   account_ports_ = std::move(ports);
 }
 
-Roe<void> NodeRelayAccess::RevokeAtRelay(const OurNodeRelay& relay, const std::string& invitee,
-                                         const bool delete_mail) {
-  const std::string key = NodeRelayKey(relay.relay_id);
-  std::shared_ptr<AmpRelayTransport> transport;
+std::shared_ptr<AmpRelayTransport> NodeRelayAccess::OwnRelayTransport(const IssuedInvite& issued) {
+  const std::string key = NodeRelayKey(issued.relay_id);
+  std::lock_guard lock(mu_);
+  for (const Clients& clients : clients_) {
+    if (clients.key == key && clients.transport) {
+      return clients.transport; // listed here
+    }
+  }
+  if (call_port_ == nullptr || issued.link.peer_id.empty()) {
+    return nullptr;
+  }
+  // Not listed on this device (another device of ours invited): reached at the opening's link.
+  const NodeRelayLink& link = issued.link;
+  if (!link.relays.empty()) {
+    call_port_->NameRelays(link.peer_id, link.relays);
+  }
+  auto transport =
+      std::make_shared<AmpRelayTransport>(call_port_, link.peer_id, RelayDialHints(link.peer_id, link.addrs));
+  std::erase_if(claims_, [](const std::weak_ptr<AmpRelayTransport>& held) { return held.expired(); });
+  claims_.push_back(transport);
+  return transport;
+}
+
+Roe<void> NodeRelayAccess::RevokeAtRelay(const IssuedInvite& issued, const bool delete_mail) {
+  const std::shared_ptr<AmpRelayTransport> transport = OwnRelayTransport(issued);
   RelayAuthSigner signer;
   {
     std::lock_guard lock(mu_);
-    for (const Clients& clients : clients_) {
-      if (clients.key == key) {
-        transport = clients.transport;
-      }
-    }
     signer = signer_;
   }
   const std::string account = ports_.account_id ? ports_.account_id() : std::string();
+  const std::string& invitee = issued.invitee_account_id;
   if (!transport || account.empty()) {
     return AppError::Network(Err::Network::Unreachable, "our relay is not reached now");
   }
-  NodeRelayAudience audience(relay.peer_id);
+  NodeRelayAudience audience(issued.link.peer_id);
   const int64_t timestamp = util::NowUnixMs();
   auto signed_call =
       SignRelayCommand(&audience, signer, timestamp, [&](const std::string& peer, const pp::ExtArea& ext) {
@@ -234,6 +237,40 @@ Roe<void> NodeRelayAccess::RevokeAtRelay(const OurNodeRelay& relay, const std::s
     return Error("invite-revoke refused: " + std::to_string(answer->status) + " " + RelayRefusalCode(answer->body));
   }
   return {};
+}
+
+void NodeRelayAccess::MembershipRevoked(const RelayId& relay_id) {
+  std::function<void(std::function<void()>)> post;
+  {
+    std::lock_guard lock(mu_);
+    post = post_worker_;
+  }
+  auto revoked = [this, relay_id]() {
+    if (invites_) {
+      invites_->Revoked(relay_id);
+    }
+  };
+  post ? post(revoked) : revoked();
+}
+
+Roe<bool> NodeRelayAccess::JoinedAtRelay(const IssuedInvite& issued) {
+  const std::shared_ptr<AmpRelayTransport> transport = OwnRelayTransport(issued);
+  if (!transport) {
+    return AppError::Network(Err::Network::Unreachable, "our relay is not reached now");
+  }
+  Object body;
+  body.set("account_id", issued.invitee_account_id); // the call's path parameter, in the body over Amp (AMP.md)
+  auto answer = transport->Call("account_card", body);
+  if (!answer) {
+    return answer.error();
+  }
+  if (answer->status == 404) {
+    return false; // not registered (yet)
+  }
+  if (answer->status < 200 || answer->status >= 300) {
+    return Error("account_card refused: " + std::to_string(answer->status) + " " + RelayRefusalCode(answer->body));
+  }
+  return true;
 }
 
 void NodeRelayAccess::SetSigner(RelayAuthSigner signer) {
@@ -333,11 +370,15 @@ void NodeRelayAccess::Rebuild() {
       if (store_port_ != nullptr) {
         clients.store_opener = std::make_shared<AmpStoreChannelOpener>(store_port_, relay.peer_id, relay.addrs);
       }
+      const std::string ours = ports_.account_id ? ports_.account_id() : std::string();
       clients.mailbox = std::make_shared<RelayMailboxClient>(clients.transport);
       clients.mailbox->SetAuthSigner(signer_);
       clients.mailbox->SetAudience(audience);
+      if (relay.owner != ours) {
+        // Another account's relay says its owner revoked us: it goes at once, off the poll's thread.
+        clients.mailbox->SetOnMembershipRevoked([this, relay_id = relay.relay_id]() { MembershipRevoked(relay_id); });
+      }
       std::shared_ptr<IRelayTransport> registering = clients.transport;
-      const std::string ours = ports_.account_id ? ports_.account_id() : std::string();
       if (relay.owner != ours) {
         // Another account's relay: we are admitted by its owner's invite, the newest we hold.
         registering = std::make_shared<InviteCarryingTransport>(

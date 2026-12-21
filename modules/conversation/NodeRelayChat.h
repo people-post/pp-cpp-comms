@@ -19,8 +19,9 @@ namespace pp::conversation {
 
 /**
  * A node relay in the 1:1 chat between its owner and an invitee (node_invite, docs/contracts/NODE_INVITE.md): the
- * invite's opening goes there as a line, its later states update that line, and the invitee's chat with the owner
- * keeps Local lines of what paying for the relay came to (RelayPayLines.h).
+ * invite's opening goes there as a line, which each device marks with what it learns of the invite (joined, not now,
+ * ended), and the invitee's chat with the owner keeps Local lines of what paying for the relay came to
+ * (RelayPayLines.h). Every row holds data, never words (ReadNodeRelayLine): the app words them.
  *
  * The chat with an account is the one its live sessions use (ResolveSessionThread): the private E2E DM when there is
  * one, else the public one, made when missing. Any thread; the stores are.
@@ -45,8 +46,9 @@ public:
 
   /** Sends an invite's opening into the chat with `account`: news there (a preview, a wake). */
   Roe<void> Open(const std::string& account, const ThreadMessage& message);
-  /** The invite's rows in the chat with `account` take `fact` in (relay_invite::Merge). */
-  void Mark(const std::string& account, const relay_invite::Fact& fact);
+  /** The opening of `relay_id` to `invitee` in the chat with `account` reads `state` (relay_invite::Mark). */
+  void Mark(const std::string& account, const RelayId& relay_id, const std::string& invitee,
+            relay_invite::LineState state);
 
   /**
    * A pay status or quote read for another account's relay `relay_id` (`payable`: a payment request came with it): the
@@ -61,7 +63,7 @@ private:
   /** The chat with the owner of `relay_id` (another account's relay), and the owner. */
   std::optional<std::pair<std::string, std::string>> ChatFor(const RelayId& relay_id) const;
   /** Keeps `line` (its id is its fact's): new, or a card that shows something else. Whether it wrote. */
-  bool Keep(ThreadMessage line, const std::string& owner);
+  bool Keep(ThreadMessage line);
   void Changed(const std::string& thread_id) const;
 
   IThreadStore& store_;

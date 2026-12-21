@@ -2,12 +2,8 @@
 
 #include "delivery/types/MessageKinds.h"
 
-#include "core/types/Localized.h"
-
 #include "common/ValueJson.h"
 
-#include <chrono>
-#include <cstdio>
 #include "delivery/types/Names.h"
 
 namespace pp::delivery {
@@ -15,15 +11,11 @@ namespace relay_pay_line {
 
 namespace {
 
-std::string Shows(const std::string& state, const std::string& received, const std::string& seen, const bool payable) {
-  return state + "|" + received + "|" + seen + (payable ? "|pay" : "");
-}
-
 TranscriptChatAction PayAction(const RelayId& relay_id) {
   Object payload;
   payload.set("type", kPayActionType);
   payload.set("relay_id", relay_id.ToString());
-  return TranscriptChatAction{.label = Localized("node_pay.action.pay"), .message = {}, .payload = DumpJson(payload)};
+  return TranscriptChatAction{.label = {}, .message = {}, .payload = DumpJson(payload)}; // the app labels it
 }
 
 /** A Local line of `control_type` about `subject` (its deterministic id), `detail` kept in its payload. */
@@ -55,53 +47,30 @@ std::string Subject(const RelayId& relay_id, const std::string& more) {
   return relay_id.ToString() + "-" + more;
 }
 
-std::optional<Object> DetailOf(const ThreadMessage& message, std::string* control_type) {
-  if (message.content_type != ChatContentType::System) {
-    return std::nullopt;
-  }
-  auto payload = TryParseObject(message.payload_json);
-  if (!payload) {
-    return std::nullopt;
-  }
-  *control_type = payload->getString("control_type").value_or("");
-  if (*control_type != kCardControlType && *control_type != kSeenControlType && *control_type != kEndingControlType &&
-      *control_type != kStopsControlType) {
-    return std::nullopt;
-  }
-  return TryParseObject(payload->getString("detail").value_or(""));
-}
-
 } // namespace
 
-std::string UtcDay(const int64_t ms) {
-  using namespace std::chrono;
-  const year_month_day day{floor<days>(sys_time<milliseconds>(milliseconds(ms)))};
-  char text[16];
-  std::snprintf(text, sizeof(text), "%04d-%02u-%02u", static_cast<int>(day.year()), static_cast<unsigned>(day.month()),
-                static_cast<unsigned>(day.day()));
-  return text;
-}
-
-std::string CardState(const RelayPayQuote& quote) {
+std::optional<NodePayCardState> CardState(const RelayPayQuote& quote) {
   switch (quote.state) {
     case RelayPayState::kCredited:
-      return "credited";
+      return NodePayCardState::Credited;
     case RelayPayState::kExpired:
-      return "expired";
+      return NodePayCardState::Expired;
     case RelayPayState::kPending:
-      return quote.seen > 0 && quote.received + quote.seen >= quote.amount ? "seen" : "pending";
+      return quote.seen > 0 && quote.received + quote.seen >= quote.amount ? NodePayCardState::Seen
+                                                                           : NodePayCardState::Pending;
     default:
-      return {};
+      return std::nullopt;
   }
 }
 
 std::vector<ThreadMessage> PayLines(const std::string& thread_id, const RelayId& relay_id, const std::string& owner,
                                     const RelayPayQuote& quote, const bool payable, const int64_t now_ms) {
   std::vector<ThreadMessage> lines;
-  if (quote.HasQuote() && !quote.reference.empty() && !CardState(quote).empty()) {
+  const auto state = CardState(quote);
+  if (quote.HasQuote() && !quote.reference.empty() && state) {
     Object detail = Base(relay_id, owner);
     detail.set("reference", quote.reference);
-    detail.set("state", CardState(quote));
+    detail.set("state", std::string(NodePayCardStateName(*state)));
     detail.set("network", quote.network);
     detail.set("amount", std::to_string(quote.amount)); // decimal strings, as the quote's
     detail.set("received", std::to_string(quote.received));
@@ -141,71 +110,19 @@ std::optional<ThreadMessage> StopsLine(const std::string& thread_id, const Relay
 }
 
 bool ShowsTheSame(const ThreadMessage& kept, const ThreadMessage& line) {
-  const auto a = Parse(kept);
-  const auto b = Parse(line);
-  return a && b && a->kind == b->kind && a->shows == b->shows;
+  const auto a = ReadNodeRelayLine(kept);
+  const auto b = ReadNodeRelayLine(line);
+  return a && b && a->kind == b->kind && a->card_state == b->card_state && a->received == b->received &&
+         a->seen == b->seen && a->payable == b->payable;
 }
 
-std::optional<Parsed> Parse(const ThreadMessage& message) {
-  std::string type;
-  const auto detail = DetailOf(message, &type);
-  if (!detail) {
-    return std::nullopt;
+bool IsPayLine(const ThreadMessage& message) {
+  if (message.content_type != ChatContentType::System) {
+    return false;
   }
-  const auto relay_id = RelayId::Parse(detail->getString("relay_id").value_or(""));
-  if (!relay_id || relay_id->empty()) {
-    return std::nullopt;
-  }
-  Parsed parsed;
-  parsed.relay_id = *relay_id;
-  parsed.owner = detail->getString("owner").value_or("");
-  parsed.at_ms = detail->getIf<int64_t>("until").value_or(0);
-  if (type == kCardControlType) {
-    parsed.kind = Kind::Card;
-    parsed.reference = detail->getString("reference").value_or("");
-    parsed.shows = Shows(detail->getString("state").value_or(""), detail->getString("received").value_or(""),
-                         detail->getString("seen").value_or(""), detail->getIf<bool>("payable").value_or(false));
-  } else if (type == kSeenControlType) {
-    parsed.kind = Kind::Seen;
-  } else if (type == kEndingControlType) {
-    parsed.kind = Kind::Ending;
-  } else {
-    parsed.kind = Kind::Stops;
-  }
-  return parsed;
-}
-
-std::optional<std::string> Line(const ThreadMessage& message, const std::string& owner_label) {
-  std::string type;
-  const auto detail = DetailOf(message, &type);
-  if (!detail) {
-    return std::nullopt;
-  }
-  const int64_t at = detail->getIf<int64_t>("until").value_or(0);
-  if (type == kCardControlType) {
-    const TextArgs args = {{"amount", detail->getString("amount").value_or("")},
-                           {"network", detail->getString("network").value_or("")},
-                           {"name", owner_label}};
-    const std::string state = detail->getString("state").value_or("");
-    if (state == "credited") {
-      return Localized("node_pay.card.credited", args);
-    }
-    if (state == "expired") {
-      return Localized("node_pay.card.expired", args);
-    }
-    if (state == "seen") {
-      return Localized("node_pay.card.seen", args);
-    }
-    return Localized("node_pay.card.pending", args);
-  }
-  if (type == kSeenControlType) {
-    return Localized("node_pay.seen", {{"until", UtcDay(at)}, {"until_ms", std::to_string(at)}});
-  }
-  if (type == kEndingControlType) {
-    // The view counts the days left from {until_ms} when it shows the line.
-    return Localized("node_pay.ending", {{"until", UtcDay(at)}, {"until_ms", std::to_string(at)}});
-  }
-  return Localized("node_pay.node_stops", {{"name", owner_label}, {"on", UtcDay(at)}, {"on_ms", std::to_string(at)}});
+  const std::string type = ControlTypeOf(message);
+  return type == kCardControlType || type == kSeenControlType || type == kEndingControlType ||
+         type == kStopsControlType;
 }
 
 } // namespace relay_pay_line
