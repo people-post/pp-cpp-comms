@@ -18,7 +18,7 @@
 namespace pp::conversation {
 
 /**
- * A node relay in the 1:1 chat between its owner and an invitee (relay_invite, docs/contracts/RELAY_INVITE.md): the
+ * A node relay in the 1:1 chat between its owner and an invitee (node_invite, docs/contracts/NODE_INVITE.md): the
  * invite's opening goes there as a line, its later states update that line, and the invitee's chat with the owner
  * keeps Local lines of what paying for the relay came to (RelayPayLines.h).
  *

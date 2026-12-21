@@ -225,7 +225,7 @@ TEST(NodeRelayChatTest, TheOpeningIsNewsAndALaterStateMarksItsLine) {
   ThreadMessage opening;
   opening.content_type = ChatContentType::System;
   opening.text = "Node invitation. Update the app to see it.";
-  opening.payload_json = R"({"control_type":"relay_invite","detail":"{\"relay_id\":\")" + IdOf(0x21).ToString() +
+  opening.payload_json = R"({"control_type":"node_invite","detail":"{\"relay_id\":\")" + IdOf(0x21).ToString() +
                          R"(\",\"invitee\":\"account:ann\",\"answer\":{\"state\":\"accepted\",\"version\":1}}"})";
   ASSERT_TRUE(owner.chat->Open("account:ann", opening));
   ASSERT_EQ(owner.sent.size(), 1u);

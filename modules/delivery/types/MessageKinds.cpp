@@ -244,8 +244,8 @@ constexpr std::array kKinds = {
     Local("send_failure", "delivery", LocalScope::Device),
     Local("stranger_held", "delivery", LocalScope::Device),
     // --- Node relays: an invite (one subject, two authors' fields), and what paying for one came to.
-    MessageKind{.control_type = "relay_invite",
-                .owner = "relay_invite",
+    MessageKind{.control_type = "node_invite",
+                .owner = "node_invite",
                 .category = C::Fact,
                 .audience = MessageAudience::Both,
                 .sender = S::Contact,
@@ -254,10 +254,10 @@ constexpr std::array kKinds = {
                 .fallback_text = "Node invitation. Update the app to see it.",
                 .stale = StaleRule::StaleSafe,
                 .applies_twice_alike = true},
-    Local("relay_pay_card", "relay_invite", LocalScope::Account, L::News),
-    Local("relay_pay_seen", "relay_invite", LocalScope::Account),
-    Local("relay_pay_ending", "relay_invite", LocalScope::Account, L::News),
-    Local("relay_node_stops", "relay_invite", LocalScope::Account, L::News),
+    Local("relay_pay_card", "node_invite", LocalScope::Account, L::News),
+    Local("relay_pay_seen", "node_invite", LocalScope::Account),
+    Local("relay_pay_ending", "node_invite", LocalScope::Account, L::News),
+    Local("relay_node_stops", "node_invite", LocalScope::Account, L::News),
 };
 
 } // namespace

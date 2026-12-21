@@ -62,7 +62,7 @@ TEST(SentCopyTest, ControlsAreNotCopiedReactionsAndDeletesAre) {
   EXPECT_FALSE(sent_copy::Mirrored(control)) << "a Signal";
   control.payload_json = R"({"control_type":"send_failure"})";
   EXPECT_FALSE(sent_copy::Mirrored(control)) << "a local line";
-  control.payload_json = R"({"control_type":"relay_invite"})";
+  control.payload_json = R"({"control_type":"node_invite"})";
   EXPECT_TRUE(sent_copy::Mirrored(control)) << "a Fact on the stream: as any message of its chat";
   ThreadMessage reaction = SentText("");
   reaction.content_type = ChatContentType::Annotation;

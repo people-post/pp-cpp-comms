@@ -6,7 +6,7 @@
   timeline, news and wake predicate; the sender rule in the registry;
 - a queued Fact of ours resent after a restart; a lane record tried for its kind's lifetime;
 - `FactField` (per author, versioned) and the Fact rules;
-- `relay_invite` as one state Fact, its Local pay lines; its later states on the lane, sent (no gate: MK006 and MK008
+- `node_invite` as one state Fact, its Local pay lines; its later states on the lane, sent (no gate: MK006 and MK008
   withdrawn in review).
 
 **Behaviour changes** (release notes):

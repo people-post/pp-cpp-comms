@@ -1,18 +1,18 @@
-# relay_invite
+# node_invite
 
 **Tier:** contract
 
 An invite to a node relay, between the relay's owner and a contact it invites: one state Fact
-([MESSAGE_CATEGORIES](../architecture/MESSAGE_CATEGORIES.md)), built in `delivery/RelayInviteFact.h`. Not released:
-no app out reads it, and nothing of the control-lane kinds it replaces (`relay_invite`, `relay_invite_ack`,
-`relay_invite_end` on the lane) is kept.
+([MESSAGE_CATEGORIES](../architecture/MESSAGE_CATEGORIES.md)), built in `delivery/RelayInviteFact.h`. It replaces
+the control-lane kinds `relay_invite`, `relay_invite_ack` and `relay_invite_end`: the 1.2 release candidates carry
+them, which is why it takes a new name. No compatibility with them is kept; their names are retired (MK001).
 
 ## The message
 
 A System message, `content_type` System, with the payload every system message has:
 
 ```json
-{"control_type": "relay_invite", "detail": "<the Fact, as a JSON string>"}
+{"control_type": "node_invite", "detail": "<the Fact, as a JSON string>"}
 ```
 
 The Fact:
@@ -59,7 +59,7 @@ higher version is a new invite: it asks again (a kept answer is dropped); a `ren
   it), and our line; our answer is kept beside the received invite (no Join offered here) and marks our line. The
   device that sent it hands it over; this one never sends it again.
 - The invitee's row of the opening is marked as its own to answer (`to_us` in the stored payload, never on the wire)
-  and offers two chat actions, `accept_relay_invite` (Join) and `decline_relay_invite` (Not now), each with
+  and offers two chat actions, `accept_node_invite` (Join) and `decline_node_invite` (Not now), each with
   `relay_id`, while the invite is live and unanswered.
 
 ## Stale-safe

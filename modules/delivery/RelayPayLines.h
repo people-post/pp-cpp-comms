@@ -26,7 +26,7 @@ namespace pp::delivery {
  *   stores the end, and the view counts N;
  * - "<owner>'s node stops on …" (`relay_node_stops`, one per date): the owner's end notice, as the relay serves it.
  *
- * The relay_invite family owns them (RelayInviteFact.h): their lines, and their refusal should a peer send one.
+ * The node_invite family owns them (RelayInviteFact.h): their lines, and their refusal should a peer send one.
  */
 namespace relay_pay_line {
 

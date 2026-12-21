@@ -18,7 +18,7 @@ namespace pp::delivery {
 
 /**
  * An invite to a node relay: one state Fact (docs/architecture/MESSAGE_CATEGORIES.md; its wire,
- * docs/contracts/RELAY_INVITE.md). Its subject is the relay and the invitee; it has two authors' fields, each with its
+ * docs/contracts/NODE_INVITE.md). Its subject is the relay and the invitee; it has two authors' fields, each with its
  * own version (FactField):
  *
  * - the owner's: `issued`, `renewed` (each with the signed invite and the relay's link), `ended`, `revoked`;
@@ -34,8 +34,8 @@ namespace pp::delivery {
  */
 namespace relay_invite {
 
-inline constexpr const char kFamily[] = "relay_invite";
-inline constexpr const char kControlType[] = "relay_invite";
+inline constexpr const char kFamily[] = "node_invite";
+inline constexpr const char kControlType[] = "node_invite";
 
 /** The owner's states. */
 inline constexpr const char kIssued[] = "issued";
@@ -47,10 +47,10 @@ inline constexpr const char kAccepted[] = "accepted";
 inline constexpr const char kDeclined[] = "declined";
 
 /** The chat actions on the invitee's line (`TranscriptChatAction::payload`'s `type`, with `relay_id`). */
-inline constexpr const char kJoinActionType[] = "accept_relay_invite";
-inline constexpr const char kNotNowActionType[] = "decline_relay_invite";
+inline constexpr const char kJoinActionType[] = "accept_node_invite";
+inline constexpr const char kNotNowActionType[] = "decline_node_invite";
 
-/** One relay_invite message, read; or a stored row's whole state. */
+/** One node_invite message, read; or a stored row's whole state. */
 struct Fact {
   RelayId relay_id;
   std::string invitee;
@@ -79,7 +79,7 @@ Roe<ThreadMessage> BuildOwner(const RelayInvite& invite, const NodeRelayLink& li
 Roe<ThreadMessage> BuildOwnerEnd(const RelayId& relay_id, const std::string& invitee, const FactField& owner);
 /** The invitee's answer. */
 Roe<ThreadMessage> BuildAnswer(const RelayId& relay_id, const std::string& invitee, const FactField& answer);
-/** The message `message` is; nullopt when it is no relay_invite; an error when it is a broken one. */
+/** The message `message` is; nullopt when it is no node_invite; an error when it is a broken one. */
 Roe<std::optional<Fact>> Parse(const ThreadMessage& message);
 
 /**
@@ -92,8 +92,8 @@ bool Merge(ThreadMessage& row, const Fact& news);
 void TakeIn(ThreadMessage& row);
 
 /**
- * The family: relay_invite and the relay's Local lines (refused from a peer: never sent). `on_fact(fact, sender,
- * message)` gets each relay_invite from the envelope's verified sender; the message as it will be stored when it is
+ * The family: node_invite and the relay's Local lines (refused from a peer: never sent). `on_fact(fact, sender,
+ * message)` gets each node_invite from the envelope's verified sender; the message as it will be stored when it is
  * the opening (its chat actions are set there).
  */
 SystemControlFamily MakeFamily(

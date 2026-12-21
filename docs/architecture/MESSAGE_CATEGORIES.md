@@ -6,7 +6,7 @@ Every system message kind (a System row's `control_type`) is declared once, in `
 what it is. How it travels and for how long is derived from that declaration, not chosen per feature. The decisions are
 [projects/message-categories DECISIONS](../../projects/message-categories/DECISIONS.md) (MK001–MK008; MK006 and MK008
 withdrawn); the first kind built on them end to end is the node relay invite
-([contracts/RELAY_INVITE.md](../contracts/RELAY_INVITE.md)).
+([contracts/NODE_INVITE.md](../contracts/NODE_INVITE.md)).
 
 ## Categories
 
@@ -153,8 +153,8 @@ type its families own that is not declared.
 | `psk_rotate` | public chat keys | Fact | Contact | AnyAccount | 90 d | none | stream |
 | `send_failure` | delivery | LocalLine | OwnDevices | NoOne | — | quiet | none |
 | `stranger_held` | delivery | LocalLine | OwnDevices | NoOne | — | quiet | none |
-| `relay_invite` | relay_invite | Fact | Both | Contact | 90 d | opening | stream |
-| `relay_pay_card` | relay_invite | LocalLine | OwnDevices | NoOne | — | news | none |
-| `relay_pay_seen` | relay_invite | LocalLine | OwnDevices | NoOne | — | quiet | none |
-| `relay_pay_ending` | relay_invite | LocalLine | OwnDevices | NoOne | — | news | none |
-| `relay_node_stops` | relay_invite | LocalLine | OwnDevices | NoOne | — | news | none |
+| `node_invite` | node_invite | Fact | Both | Contact | 90 d | opening | stream |
+| `relay_pay_card` | node_invite | LocalLine | OwnDevices | NoOne | — | news | none |
+| `relay_pay_seen` | node_invite | LocalLine | OwnDevices | NoOne | — | quiet | none |
+| `relay_pay_ending` | node_invite | LocalLine | OwnDevices | NoOne | — | news | none |
+| `relay_node_stops` | node_invite | LocalLine | OwnDevices | NoOne | — | news | none |

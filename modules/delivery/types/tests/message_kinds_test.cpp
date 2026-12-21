@@ -132,7 +132,7 @@ TEST(MessageKindsTest, TheTimelineHoldsLinesOnly) {
   EXPECT_FALSE(InTimeline(Row("device_features"), true)) << "a lane Fact: never stored";
   EXPECT_TRUE(InTimeline(Row("call_summary"), true));
   EXPECT_TRUE(InTimeline(Row("send_failure"), true)) << "a Local line";
-  EXPECT_TRUE(InTimeline(Row("relay_invite"), true)) << "the invitation's line";
+  EXPECT_TRUE(InTimeline(Row("node_invite"), true)) << "the invitation's line";
   EXPECT_TRUE(InTimeline(Row("a_kind_of_a_newer_app"), true)) << "unknown: its own text, as an older app shows it";
   ThreadMessage text;
   text.text = "hello";
@@ -148,7 +148,7 @@ TEST(MessageKindsTest, ANoLineOrQuietKindNeverWakes) {
   EXPECT_FALSE(MayWakeByKind(Row("member_left")));
   EXPECT_FALSE(MayWakeByKind(Row("relay_pay_seen")));
   EXPECT_TRUE(MayWakeByKind(Row("group_invite")));
-  EXPECT_TRUE(MayWakeByKind(Row("relay_invite")));
+  EXPECT_TRUE(MayWakeByKind(Row("node_invite")));
   EXPECT_TRUE(MayWakeByKind(Row("call_summary"))) << "by the message: its sender decides";
   EXPECT_TRUE(QuietByKind(Row("relay_pay_seen")));
   EXPECT_FALSE(QuietByKind(Row("relay_pay_card")));
@@ -158,7 +158,7 @@ TEST(MessageKindsTest, TiersFollowLifetimes) {
   EXPECT_EQ(RelayTtlSecondsOf(*FindMessageKind("call_invite")), 120) << "live signaling: two minutes";
   EXPECT_EQ(RelayTtlSecondsOf(*FindMessageKind("card_ask")), 61 * 60) << "the lane's hour";
   EXPECT_EQ(RelayTtlSecondsOf(*FindMessageKind("file_ask")), 7 * 24 * 60 * 60) << "kept a week";
-  EXPECT_EQ(RelayTtlSecondsOf(*FindMessageKind("relay_invite")), 0) << "an invite's later states: its 90 days";
+  EXPECT_EQ(RelayTtlSecondsOf(*FindMessageKind("node_invite")), 0) << "an invite's later states: its 90 days";
   EXPECT_EQ(RelayTtlSecondsOf(*FindMessageKind("member_joined")), 0) << "the stream";
   EXPECT_TRUE(KeptAWeek("device_features"));
   EXPECT_TRUE(KeptAWeek("file_offer"));
@@ -180,12 +180,12 @@ TEST(MessageKindsTest, AFamilyOfDeclaredKindsWaitsAsTheyDerive) {
 
   SystemControlRegistry registry;
   SystemControlFamily invites;
-  invites.name = "relay_invite";
-  invites.owns = [](const ThreadMessage& message) { return ControlTypeOf(message) == "relay_invite"; };
-  DeclareKinds(invites, {"relay_invite"});
+  invites.name = "node_invite";
+  invites.owns = [](const ThreadMessage& message) { return ControlTypeOf(message) == "node_invite"; };
+  DeclareKinds(invites, {"node_invite"});
   registry.Bind(invites);
-  ASSERT_TRUE(registry.Find(Row("relay_invite")));
-  EXPECT_EQ(registry.Find(Row("relay_invite"))->lane_max_age_ms, kRelayFullWindowMs)
+  ASSERT_TRUE(registry.Find(Row("node_invite")));
+  EXPECT_EQ(registry.Find(Row("node_invite"))->lane_max_age_ms, kRelayFullWindowMs)
       << "a kind kept past a week waits its lifetime: not clamped to the lane's hour";
 }
 
@@ -193,17 +193,17 @@ TEST(MessageKindsTest, TheRegistryAdmitsASenderByItsKindsRule) {
   SystemControlRegistry registry;
   SystemControlFamily family;
   family.name = "test";
-  DeclareKinds(family, {"device_features", "relay_invite", "card_ask"});
+  DeclareKinds(family, {"device_features", "node_invite", "card_ask"});
   SystemControlContext stranger{.sender_identity = "stranger"};
   SystemControlContext self{.sender_identity = "self"};
   SystemControlContext friend_of_ours{.sender_identity = "friend"};
   SystemControlContext co_member{.sender_identity = "co-member"};
-  for (const char* kind : {"device_features", "relay_invite"}) {
+  for (const char* kind : {"device_features", "node_invite"}) {
     EXPECT_FALSE(registry.Admit(family, Row(kind), self)) << kind << ": no rules bound: refused (fails closed)";
   }
   registry.SetSenderRules({.own_account = [] { return std::string("self"); }});
   EXPECT_TRUE(registry.Admit(family, Row("device_features"), self));
-  EXPECT_FALSE(registry.Admit(family, Row("relay_invite"), friend_of_ours)) << "its contact port unbound: refused";
+  EXPECT_FALSE(registry.Admit(family, Row("node_invite"), friend_of_ours)) << "its contact port unbound: refused";
 
   registry.SetSenderRules(
       {.own_account = [] { return std::string("self"); },
@@ -211,11 +211,11 @@ TEST(MessageKindsTest, TheRegistryAdmitsASenderByItsKindsRule) {
        .peer = [](const std::string& account) { return account == "friend" || account == "co-member"; }});
   EXPECT_FALSE(registry.Admit(family, Row("device_features"), stranger)) << "ours only";
   EXPECT_TRUE(registry.Admit(family, Row("device_features"), self));
-  EXPECT_FALSE(registry.Admit(family, Row("relay_invite"), stranger)) << "a contact only";
-  EXPECT_FALSE(registry.Admit(family, Row("relay_invite"), co_member)) << "a group's member is not a contact";
-  EXPECT_TRUE(registry.Admit(family, Row("relay_invite"), friend_of_ours));
-  EXPECT_TRUE(registry.Admit(family, Row("relay_invite"), self)) << "its audience is both: our other devices tell us";
-  EXPECT_EQ(FindMessageKind("relay_invite")->audience, MessageAudience::Both);
+  EXPECT_FALSE(registry.Admit(family, Row("node_invite"), stranger)) << "a contact only";
+  EXPECT_FALSE(registry.Admit(family, Row("node_invite"), co_member)) << "a group's member is not a contact";
+  EXPECT_TRUE(registry.Admit(family, Row("node_invite"), friend_of_ours));
+  EXPECT_TRUE(registry.Admit(family, Row("node_invite"), self)) << "its audience is both: our other devices tell us";
+  EXPECT_EQ(FindMessageKind("node_invite")->audience, MessageAudience::Both);
   EXPECT_TRUE(registry.Admit(family, Row("card_ask"), stranger)) << "any account; the family judges";
   EXPECT_FALSE(registry.Admit(family, Row("not_declared"), friend_of_ours)) << "a family of declared kinds";
   EXPECT_FALSE(registry.Admit(family, Row("send_failure"), self)) << "a Local line is never received";

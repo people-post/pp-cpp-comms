@@ -19,7 +19,7 @@
 namespace pp::delivery {
 
 /**
- * Invites to node relays, both ways, as one state Fact (relay_invite, RelayInviteFact.h):
+ * Invites to node relays, both ways, as one state Fact (node_invite, RelayInviteFact.h):
  *
  * - **Ours to give:** the owner invites a contact to a relay we own: an invite signed with our account key (the
  *   provider's authority), 90 days, sent with the relay's link into the 1:1 chat with them (a line in both chats). The
@@ -87,7 +87,7 @@ public:
    */
   void Resume();
   /**
-   * A relay_invite from `sender` (its verified account). `message` is it as it will be stored: the opening of an invite
+   * A node_invite from `sender` (its verified account). `message` is it as it will be stored: the opening of an invite
    * to us is marked ours to answer there (Join / Not now).
    */
   Roe<void> OnFact(const relay_invite::Fact& fact, const std::string& sender, ThreadMessage& message);

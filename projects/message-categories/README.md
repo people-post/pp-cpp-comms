@@ -12,4 +12,4 @@ kind built on the rules end to end.
 | [CURRENT_STATE.md](CURRENT_STATE.md) | Where it stands |
 
 The architecture: [docs/architecture/MESSAGE_CATEGORIES.md](../../docs/architecture/MESSAGE_CATEGORIES.md); the
-invite's wire: [docs/contracts/RELAY_INVITE.md](../../docs/contracts/RELAY_INVITE.md).
+invite's wire: [docs/contracts/NODE_INVITE.md](../../docs/contracts/NODE_INVITE.md).

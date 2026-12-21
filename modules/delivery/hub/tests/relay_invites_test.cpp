@@ -1,4 +1,4 @@
-// Invites to node relays, one state Fact (relay_invite): the owner's opening is a line in the 1:1 chat; the invitee
+// Invites to node relays, one state Fact (node_invite): the owner's opening is a line in the 1:1 chat; the invitee
 // keeps an invite its owner signed and joins or declines it; the later states (a renewal, a revoke, an answer) go on the
 // lane; a Join of an invite the relay no longer takes is refused with a line.
 

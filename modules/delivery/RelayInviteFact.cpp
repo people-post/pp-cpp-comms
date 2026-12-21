@@ -17,7 +17,7 @@ namespace {
 
 constexpr char kToUsKey[] = "to_us";
 
-/** A relay_invite system message: `detail` is the Fact's JSON; its text the kind's fallback (an older app shows it). */
+/** A node_invite system message: `detail` is the Fact's JSON; its text the kind's fallback (an older app shows it). */
 ThreadMessage Build(const Object& detail) {
   Object payload;
   payload.set("control_type", kControlType);

@@ -28,7 +28,7 @@ inline constexpr size_t kMaxOurNodeRelays = 4; // the card's amp_relays bound (p
 
 /**
  * An invite we issued to our relay (we own it): to whom, for how long, our field of it (its state and version,
- * relay_invite) and its invitee's answer when one came.
+ * node_invite) and its invitee's answer when one came.
  */
 struct IssuedInvite {
   std::string invitee_account_id;
