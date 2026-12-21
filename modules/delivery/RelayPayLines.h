@@ -22,7 +22,8 @@ namespace pp::delivery {
  * - the payment card (`relay_pay_card`, one per quote): its amount and state, with Pay… while something is left to
  *   pay; updated in place as its state moves;
  * - "Payment seen · yours until …" (`relay_pay_seen`, one per date): the paid or admitted time;
- * - "Paid time ends in N days" (`relay_pay_ending`, one per paid time, with Pay…): less than kEndingNoticeMs is left;
+ * - "Paid time ends in N days" (`relay_pay_ending`, one per paid time, with Pay…): less than kEndingNoticeMs is left; it
+ *   stores the end, and the view counts N;
  * - "<owner>'s node stops on …" (`relay_node_stops`, one per date): the owner's end notice, as the relay serves it.
  *
  * The relay_invite family owns them (RelayInviteFact.h): their lines, and their refusal should a peer send one.
@@ -74,8 +75,9 @@ bool ShowsTheSame(const ThreadMessage& kept, const ThreadMessage& line);
 std::optional<Parsed> Parse(const ThreadMessage& message);
 /**
  * Its line, `owner_label` naming the owner: text keys `node_pay.card.<CardState>` ({amount}, {network}, {name}),
- * `node_pay.seen` ({until}, {until_ms}), `node_pay.ending` ({days}, {until}, {until_ms}), `node_pay.node_stops`
- * ({name}, {on}, {on_ms}). A date is the UTC day, YYYY-MM-DD; `_ms` its Unix ms, for an app that words dates itself.
+ * `node_pay.seen` ({until}, {until_ms}), `node_pay.ending` ({until}, {until_ms}: the view counts the days left),
+ * `node_pay.node_stops` ({name}, {on}, {on_ms}). A date is the UTC day, YYYY-MM-DD; `_ms` its Unix ms, for an app that
+ * words dates itself.
  */
 std::optional<std::string> Line(const ThreadMessage& message, const std::string& owner_label);
 

@@ -6,6 +6,7 @@
 
 #include "conversation/testing/InMemoryConversationStore.h"
 #include "core/people/types/DirectoryJson.h"
+#include "core/types/Localized.h"
 #include "delivery/RelayPayLines.h"
 #include "delivery/types/MessageKinds.h"
 #include "delivery/types/ThreadChannel.h"
@@ -175,6 +176,47 @@ TEST(NodeRelayChatTest, TwoDevicesThatReadTheSameAnswersWriteTheSameLines) {
     laptop_ids.push_back(line.id + "|" + line.payload_json);
   }
   EXPECT_EQ(phone_ids, laptop_ids);
+}
+
+// The paid time ending stores its end, not the days left: two devices that read a day apart write the same line, and
+// its text takes the end ({until}, {until_ms}) for the view to count the days.
+TEST(NodeRelayChatTest, TheEndingLineStoresTheEndSoEveryDeviceStoresTheSameLine) {
+  int64_t phone_now = kNow;
+  int64_t laptop_now = kNow + kDayMs + kDayMs / 2;
+  Device phone(&phone_now);
+  Device laptop(&laptop_now);
+  RelayPayQuote credited = Pending();
+  credited.state = RelayPayState::kCredited;
+  credited.received = 300;
+  credited.paid_until = kNow + 5 * kDayMs;
+  phone.chat->NotePayment(IdOf(0x21), credited, false);
+  laptop.chat->NotePayment(IdOf(0x21), credited, false);
+  auto ending_of = [](Device& device) -> std::optional<ThreadMessage> {
+    for (const ThreadMessage& line : device.Lines()) {
+      if (relay_pay_line::Parse(line)->kind == relay_pay_line::Kind::Ending) {
+        return line;
+      }
+    }
+    return std::nullopt;
+  };
+  const auto on_phone = ending_of(phone);
+  const auto on_laptop = ending_of(laptop);
+  ASSERT_TRUE(on_phone && on_laptop);
+  EXPECT_EQ(on_phone->id, on_laptop->id);
+  EXPECT_EQ(on_phone->payload_json, on_laptop->payload_json) << "a day and a half apart: the same line";
+  EXPECT_EQ(on_phone->payload_json.find("days"), std::string::npos) << "no day count stored";
+  core::TextArgs args;
+  core::SetTranslator([&args](std::string_view key, const core::TextArgs& given) {
+    args = given;
+    return std::string(key);
+  });
+  const auto text = relay_pay_line::Line(*on_phone, "Ann");
+  core::SetTranslator(nullptr);
+  ASSERT_TRUE(text);
+  EXPECT_EQ(*text, "node_pay.ending");
+  EXPECT_EQ(args, (core::TextArgs{{"until", relay_pay_line::UtcDay(credited.paid_until)},
+                                  {"until_ms", std::to_string(credited.paid_until)}}))
+      << "the end for the view to count the days from, no day count";
 }
 
 TEST(NodeRelayChatTest, TheOpeningIsNewsAndALaterStateMarksItsLine) {

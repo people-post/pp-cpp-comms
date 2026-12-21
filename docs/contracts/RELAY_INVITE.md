@@ -95,9 +95,10 @@ quote or the relay's offers are read, only for a fact the chat does not hold, ea
 |------|---------|-----|---------|
 | `relay_pay_card` | the quote's reference; updated in place as its state moves | `node_pay.card.pending`, `.seen`, `.credited`, `.expired` ({amount}, {network}, {name}) | `pay_node_relay` while something is left to pay |
 | `relay_pay_seen` | the paid or admitted time | `node_pay.seen` ({until}, {until_ms}) | — |
-| `relay_pay_ending` | the paid time, with less than 7 days left | `node_pay.ending` ({days}, {until}, {until_ms}) | `pay_node_relay` |
+| `relay_pay_ending` | the paid time, with less than 7 days left | `node_pay.ending` ({until}, {until_ms}: the view counts the days left) | `pay_node_relay` |
 | `relay_node_stops` | the owner's end notice's date | `node_pay.node_stops` ({name}, {on}, {on_ms}) | — |
 
 They are account-scoped: every device of the account reads the same answers from the relay (the status is the
-account's newest quote), so every device that reads writes the same lines. A device that never reads them shows none;
-the ending line's day count is the one at the reading device's read.
+account's newest quote), so every device that reads writes the same lines. A device that never reads them shows none.
+The ending line stores the end (`until`), never the days left, so it is the same line on every device; the view counts
+the days from `until_ms` when it shows it.

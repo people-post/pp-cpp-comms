@@ -15,8 +15,6 @@ namespace relay_pay_line {
 
 namespace {
 
-constexpr int64_t kDayMs = 24LL * 60 * 60 * 1000;
-
 std::string Shows(const std::string& state, const std::string& received, const std::string& seen, const bool payable) {
   return state + "|" + received + "|" + seen + (payable ? "|pay" : "");
 }
@@ -123,8 +121,7 @@ std::vector<ThreadMessage> PayLines(const std::string& thread_id, const RelayId&
   }
   if (quote.paid_until > now_ms && quote.paid_until - now_ms < kEndingNoticeMs) {
     Object detail = Base(relay_id, owner);
-    detail.set("until", quote.paid_until);
-    detail.set("days", (quote.paid_until - now_ms + kDayMs - 1) / kDayMs); // a part of a day counts as one
+    detail.set("until", quote.paid_until); // the end, not the days left: every device stores the same line
     ThreadMessage ending =
         Local(thread_id, kEndingControlType, Subject(relay_id, std::to_string(quote.paid_until)), detail, now_ms);
     ending.chat_actions.push_back(PayAction(relay_id));
@@ -205,9 +202,8 @@ std::optional<std::string> Line(const ThreadMessage& message, const std::string&
     return Localized("node_pay.seen", {{"until", UtcDay(at)}, {"until_ms", std::to_string(at)}});
   }
   if (type == kEndingControlType) {
-    return Localized("node_pay.ending", {{"days", std::to_string(detail->getIf<int64_t>("days").value_or(0))},
-                                         {"until", UtcDay(at)},
-                                         {"until_ms", std::to_string(at)}});
+    // The view counts the days left from {until_ms} when it shows the line.
+    return Localized("node_pay.ending", {{"until", UtcDay(at)}, {"until_ms", std::to_string(at)}});
   }
   return Localized("node_pay.node_stops", {{"name", owner_label}, {"on", UtcDay(at)}, {"on_ms", std::to_string(at)}});
 }
