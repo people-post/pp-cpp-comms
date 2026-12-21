@@ -77,27 +77,28 @@ void CallSessionManager::ClickAccept(const std::string& call_id_arg) {
     return;
   }
   if (device_.AcceptingCallId() == call_id) {
-    log().info << "AcceptClicked already in flight call_id=" << call_id;
+    log().info << "AcceptClicked already in flight call_id=" << pp::logging::LogId(call_id);
     device_.NotifyCallStateChanged();
     return;
   }
   // Already answered (a double tap: the accept no longer waits for the park, so the first one may
   // have gone through by the second) — not a second accept.
   if (const LiveCall* call = live_calls_.Find(call_id); call && call->State() == LiveCallState::Joined) {
-    log().info << "AcceptClicked ignored (already joined) call_id=" << call_id;
+    log().info << "AcceptClicked ignored (already joined) call_id=" << pp::logging::LogId(call_id);
     device_.NotifyCallStateChanged();
     return;
   }
   // The ring holds the app's work running in the background (AppLifecycle::SetLiveSessionOn), so the
   // relay-fallback sends of the accept run there too. The workflow marks the call Accepting.
-  log().info << "AcceptClicked call_id=" << call_id;
+  log().info << "AcceptClicked call_id=" << pp::logging::LogId(call_id);
   OnAcceptResult(call_id, AcceptInvite(call_id));
 }
 
 void CallSessionManager::OnAcceptResult(const std::string& call_id, const Roe<void>& accepted) {
   if (!accepted) {
     // The workflow put the call back to ringing (or it ended meanwhile).
-    log().warning << "AcceptInvite failed call_id=" << call_id << " err=" << accepted.error().message;
+    log().warning << "AcceptInvite failed call_id=" << pp::logging::LogId(call_id)
+                  << " err=" << accepted.error().message;
     device_.SetLastError(accepted.error().message);
     device_.NotifyCallStateChanged();
     return;
@@ -105,10 +106,10 @@ void CallSessionManager::OnAcceptResult(const std::string& call_id, const Roe<vo
   const LiveCall* active = live_calls_.Active();
   if (!active || active->Id() != call_id) {
     // B-CONFLICT: another accept (or a leave) moved on while this one was on the wire.
-    log().info << "AcceptInvite result ignored stale call_id=" << call_id;
+    log().info << "AcceptInvite result ignored stale call_id=" << pp::logging::LogId(call_id);
     return;
   }
-  log().info << "AcceptInvite ok call_id=" << call_id;
+  log().info << "AcceptInvite ok call_id=" << pp::logging::LogId(call_id);
   device_.KickAnswererAfterAccept(call_id);
   device_.NotifyCallStateChanged();
 }
@@ -125,7 +126,8 @@ void CallSessionManager::ClickDecline(const std::string& call_id_arg) {
     return;
   }
   if (auto declined = DeclineInvite(call_id); !declined) {
-    log().warning << "DeclineInvite failed call_id=" << call_id << " err=" << declined.error().message;
+    log().warning << "DeclineInvite failed call_id=" << pp::logging::LogId(call_id)
+                  << " err=" << declined.error().message;
     live_calls_.Close(call_id, LiveCallEndReason::Declined); // the ring goes either way
   }
   device_.NotifyCallStateChanged();
@@ -143,7 +145,7 @@ void CallSessionManager::ClickLeave(const std::string& call_id_arg) {
     return;
   }
   if (auto left = device_.LeaveCall(call_id); !left) {
-    log().warning << "LeaveCall failed call_id=" << call_id << " err=" << left.error().message;
+    log().warning << "LeaveCall failed call_id=" << pp::logging::LogId(call_id) << " err=" << left.error().message;
     live_calls_.Close(call_id, LiveCallEndReason::LocalLeave); // the call leaves the screen either way
   }
   device_.NotifyCallStateChanged();
@@ -300,7 +302,7 @@ Roe<CallSession> CallSessionManager::StartCall(const std::string& origin_thread_
         !((*pending)->origin_group_id && !(*pending)->origin_group_id->empty())) {
       const std::string call_id = (*pending)->call_id;
       log().info << "StartCall to " << pp::logging::LogId(invitee_identities.front())
-                 << " while their call rings — answering call_id=" << call_id;
+                 << " while their call rings — answering call_id=" << pp::logging::LogId(call_id);
       workflow_.SetPendingAcceptVoiceOnly(!video_allowed);
       ClickAccept(call_id);
       if (auto session = sessions_.LoadSession(call_id); session && session->has_value()) {
@@ -357,7 +359,8 @@ void CallSessionManager::TellOwnDevicesAnswered(const std::string& call_id, cons
     return;
   }
   if (auto told = device_.Delivery().notify_own_devices(*control); !told) {
-    log().info << "own devices not told the call was answered call_id=" << call_id << ": " << told.error().message;
+    log().info << "own devices not told the call was answered call_id=" << pp::logging::LogId(call_id) << ": "
+               << told.error().message;
   }
 }
 
@@ -651,11 +654,11 @@ Roe<void> CallSessionManager::HandleInboundConnectGiveUp(const std::string& deta
   const std::optional<std::string> peer = call ? call->SolePeer() : std::nullopt;
   CallMedia* call_media = call_media_.Find(detail->call_id);
   if (!peer || *peer != sender_identity || !call_media || !call_media->DirectIfBuilt()) {
-    log().info << "CallConnectGiveUp ignored call_id=" << detail->call_id
+    log().info << "CallConnectGiveUp ignored call_id=" << pp::logging::LogId(detail->call_id)
                << " from=" << pp::logging::LogId(sender_identity);
     return {};
   }
-  log().info << "CallConnectGiveUp inbound call_id=" << detail->call_id
+  log().info << "CallConnectGiveUp inbound call_id=" << pp::logging::LogId(detail->call_id)
              << " from=" << pp::logging::LogId(sender_identity);
   call_media->OnPeerGaveUpReaching();
   return {};

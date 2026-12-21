@@ -354,7 +354,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
                 const LiveTransportFailure& failure) {
     const std::string& fail_message = failure.message;
     const std::string session_id = call.session_id;
-    LegLog().info << "CallMediaLeg teardown call_id=" << session_id
+    LegLog().info << "CallMediaLeg teardown call_id=" << pp::logging::LogId(session_id)
                   << " peer=" << pp::logging::LogId(call.params.peer_key) << " phase=" << PhaseName(call.phase)
                   << " abort=" << (finish_with_abort ? 1 : 0) << " notify=" << (notify_failed ? 1 : 0)
                   << " reason=" << fail_message;
@@ -422,7 +422,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
       ArmDeadline(*call); // Amp's clock ran ahead of the timer clock (a wall-clock step): wait the rest
       return;
     }
-    LegLog().info << "CallMediaLeg timeout call_id=" << session_id
+    LegLog().info << "CallMediaLeg timeout call_id=" << pp::logging::LogId(session_id)
                   << " peer=" << pp::logging::LogId(call->params.peer_key) << " phase=" << PhaseName(call->phase)
                   << " role=" << (call->offerer ? "offerer" : "answerer");
     TearDown(*call, /*finish_with_abort=*/false, /*notify_failed=*/false,
@@ -445,7 +445,8 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
     if (relay_only && !existing.relay_only) {
       existing.relay_only = true; // taken at the answer, if it has not come yet (else the answer's policy holds)
       if (phase != LiveBundlePhase::InboundHello) {
-        LegLog().warning << "CallMediaLeg relay-only dial joined a leg already taken call_id=" << existing.session_id;
+        LegLog().warning << "CallMediaLeg relay-only dial joined a leg already taken call_id="
+                         << pp::logging::LogId(existing.session_id);
       }
     }
     existing.deadline = NowMs() + (timeout_ms > 0 ? timeout_ms : kLiveConnectTimeoutMs);
@@ -504,7 +505,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
     calls.emplace(params.session_id, std::move(owned));
     ArmDeadline(call);
 
-    LegLog().info << "CallMediaLeg outbound begin call_id=" << params.session_id
+    LegLog().info << "CallMediaLeg outbound begin call_id=" << pp::logging::LogId(params.session_id)
                   << " peer=" << pp::logging::LogId(params.peer_key)
                   << " role=" << (params.offerer ? "offerer" : "answerer")
                   << " relay_only=" << (params.relay_only ? 1 : 0);
@@ -531,7 +532,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
       return; // the call let go of this set (glare yield, a new leg): it was closed then
     }
     if (!opened) {
-      LegLog().info << "CallMediaLeg OpenChannel fail call_id=" << session_id
+      LegLog().info << "CallMediaLeg OpenChannel fail call_id=" << pp::logging::LogId(session_id)
                     << " peer=" << pp::logging::LogId(call->params.peer_key) << " err=" << opened.error().message;
       call->out.reset();
       if (call->phase == LiveBundlePhase::OutboundHello && !call->in) {
@@ -550,7 +551,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
     }
     call->out->SendControl(
         Utf8Body(EncodeLiveHello(call->params.session_id, call->params.media_epoch, call->params.offerer)));
-    LegLog().info << "CallMediaLeg hello sent call_id=" << session_id
+    LegLog().info << "CallMediaLeg hello sent call_id=" << pp::logging::LogId(session_id)
                   << " peer=" << pp::logging::LogId(call->params.peer_key)
                   << " path=" << mesh::PeerLinkKindName(state.active_kind)
                   << " role=" << (call->params.offerer ? "offerer" : "answerer");
@@ -626,19 +627,21 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
     }
     const uint64_t gen = ++held_hello_gen;
     call.held_hello = Call::HeldHello{set, peer_id, first, gen};
-    LegLog().info << "CallMediaLeg fresh hello held for the live set's end call_id=" << call.session_id;
-    lane.PostAfter(
-        std::chrono::milliseconds(kHeldHelloMs), [weak = weak_from_this(), session_id = call.session_id, gen]() {
-          if (auto self = weak.lock()) {
-            CallbackLock lock(*self);
-            Call* held_call = self->Find(session_id);
-            if (held_call && held_call->held_hello && held_call->held_hello->gen == gen) {
-              LegLog().info << "CallMediaLeg inbound hello reject call_id=" << session_id << " reason=busy (held)";
-              RefuseHeldHello(*held_call->held_hello);
-              held_call->held_hello.reset();
-            }
-          }
-        });
+    LegLog().info << "CallMediaLeg fresh hello held for the live set's end call_id="
+                  << pp::logging::LogId(call.session_id);
+    lane.PostAfter(std::chrono::milliseconds(kHeldHelloMs),
+                   [weak = weak_from_this(), session_id = call.session_id, gen]() {
+                     if (auto self = weak.lock()) {
+                       CallbackLock lock(*self);
+                       Call* held_call = self->Find(session_id);
+                       if (held_call && held_call->held_hello && held_call->held_hello->gen == gen) {
+                         LegLog().info << "CallMediaLeg inbound hello reject call_id=" << pp::logging::LogId(session_id)
+                                       << " reason=busy (held)";
+                         RefuseHeldHello(*held_call->held_hello);
+                         held_call->held_hello.reset();
+                       }
+                     }
+                   });
   }
 
   /** Under `mu`: the call's live path ended — a hello held for it goes through as the peer's redial (k4). */
@@ -709,7 +712,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
     if (target && target->reconnecting && !from_another_peer) {
       // k4: a peer that lost the path the old way (tear down, redial) sends a fresh hello: take it instead of
       // waiting out the window for a migration it will never send.
-      LegLog().info << "CallMediaLeg fresh hello replaces reconnecting call_id=" << session_id;
+      LegLog().info << "CallMediaLeg fresh hello replaces reconnecting call_id=" << pp::logging::LogId(session_id);
       Erase(session_id);
       target = nullptr;
     }
@@ -745,7 +748,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
       const char* reason = decision == LiveInboundHelloDecision::RejectBusy    ? "busy"
                            : decision == LiveInboundHelloDecision::RejectGlare ? "glare"
                                                                                : "peer";
-      LegLog().info << "CallMediaLeg inbound hello reject call_id=" << session_id
+      LegLog().info << "CallMediaLeg inbound hello reject call_id=" << pp::logging::LogId(session_id)
                     << " peer=" << pp::logging::LogId(peer_id) << " reason=" << reason;
       set->SendControl(Utf8Body(EncodeLiveHelloAck(false, reason)));
       set->Close(false);
@@ -776,7 +779,8 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
     }
     // Taken at the answer (AckInboundHello), not here: the set's options hold what only the answer knows — this end's
     // pair policy (relay only) and the call's epoch — and a set's options are fixed when it is taken.
-    LegLog().info << "CallMediaLeg inbound hello call_id=" << session_id << " peer=" << pp::logging::LogId(peer_id)
+    LegLog().info << "CallMediaLeg inbound hello call_id=" << pp::logging::LogId(session_id)
+                  << " peer=" << pp::logging::LogId(peer_id)
                   << " decision=" << (decision == LiveInboundHelloDecision::AcceptAndYield ? "yield" : "accept")
                   << " local_offerer=" << (target->offerer ? 1 : 0);
 
@@ -847,7 +851,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
     auto tag = std::make_shared<SetTag>();
     tag->id = set->Id();
     set->Accept(SetOptions(*call), Events(session_id, tag));
-    LegLog().info << "CallMediaLeg inbound answered call_id=" << session_id
+    LegLog().info << "CallMediaLeg inbound answered call_id=" << pp::logging::LogId(session_id)
                   << " relay_only=" << (call->relay_only ? 1 : 0);
     set->SendControl(Utf8Body(EncodeLiveHelloAck(true)));
   }
@@ -868,7 +872,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
       other->reset();
     }
     call.live->SetAutoUpgrade(auto_upgrade.load(std::memory_order_relaxed));
-    LegLog().info << "CallMediaLeg media ready call_id=" << call.session_id
+    LegLog().info << "CallMediaLeg media ready call_id=" << pp::logging::LogId(call.session_id)
                   << " peer=" << pp::logging::LogId(call.params.peer_key);
     if (call.callbacks.on_connected) {
       pending_user_cbs.push_back(call.callbacks.on_connected);
@@ -955,7 +959,8 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
     }
     auto plain = mesh::OpenMediaFrame(params.media_key, NoteContext(params.frame_context), params.media_epoch, *frame);
     if (!plain || plain->size() > kLiveNoteMaxBytes) {
-      LegLog().info << "CallMediaLeg note that does not open under the call's key dropped call_id=" << session_id;
+      LegLog().info << "CallMediaLeg note that does not open under the call's key dropped call_id="
+                    << pp::logging::LogId(session_id);
       return;
     }
     on_note(*plain);
@@ -968,7 +973,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
     if (!call || !Holds(call->live, tag.id) || call->phase != LiveBundlePhase::MediaReady || call->local_cancel) {
       return;
     }
-    LegLog().info << "CallMediaLeg peer ended the call (bye) call_id=" << session_id;
+    LegLog().info << "CallMediaLeg peer ended the call (bye) call_id=" << pp::logging::LogId(session_id);
     if (call->callbacks.on_remote_ended) {
       pending_user_cbs.push_back(call->callbacks.on_remote_ended);
     }
@@ -1015,8 +1020,8 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
       return;
     }
     call->reconnecting = false;
-    LegLog().info << "CallMediaLeg path changed call_id=" << session_id << " path=" << mesh::PeerLinkKindName(kind)
-                  << " path_gen=" << gen;
+    LegLog().info << "CallMediaLeg path changed call_id=" << pp::logging::LogId(session_id)
+                  << " path=" << mesh::PeerLinkKindName(kind) << " path_gen=" << gen;
     if (call->callbacks.on_path_changed) {
       pending_user_cbs.push_back([cb = call->callbacks.on_path_changed, kind = KindOf(kind)]() { cb(kind); });
     }
@@ -1045,7 +1050,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
     const std::string what = std::string("live paths gone: ") + mesh::LivePathsGoneName(why);
     if (Holds(call->live, tag.id)) {
       call->live.reset();
-      LegLog().warning << "CallMediaLeg " << what << " call_id=" << session_id;
+      LegLog().warning << "CallMediaLeg " << what << " call_id=" << pp::logging::LogId(session_id);
       // Reported up as a dropped call (TearDown: the leg had connected).
       TearDown(*call, false, true,
                Fail(LiveTransportErr::Closed, why == mesh::LivePathsGone::ReconnectWindow
@@ -1222,7 +1227,8 @@ LiveLinkId LivePairLegs::StartLink(const LivePairConnectParams& params, LivePair
   if (params.peer_key.empty() || params.session_id.empty() || params.media_key.empty()) {
     if (on_finished) {
       const char* which = params.peer_key.empty() ? "peer_key" : params.session_id.empty() ? "call_id" : "media_key";
-      LegLog().info << "CallMediaLeg reject invalid params missing=" << which << " call_id=" << params.session_id
+      LegLog().info << "CallMediaLeg reject invalid params missing=" << which
+                    << " call_id=" << pp::logging::LogId(params.session_id)
                     << " peer=" << pp::logging::LogId(params.peer_key) << " media_key_len=" << params.media_key.size();
       impl_->lane.PostToIo([on_finished = std::move(on_finished)]() mutable {
         on_finished(Fail(LiveTransportErr::BadRequest, "amp call-media: invalid connect params"));
@@ -1288,7 +1294,7 @@ void LivePairLegs::HangUpLink(const LiveLinkId id) {
   if (call->live && call->phase == LiveBundlePhase::MediaReady) {
     call->live->Close(/*say_bye=*/true); // K014: `bye` on the active path, ahead of the close
     call->live.reset();
-    LegLog().info << "CallMediaLeg bye call_id=" << call->session_id;
+    LegLog().info << "CallMediaLeg bye call_id=" << pp::logging::LogId(call->session_id);
   }
   impl_->TearDown(*call, true, false, Aborted());
 }

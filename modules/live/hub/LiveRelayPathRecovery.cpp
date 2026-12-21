@@ -36,7 +36,7 @@ LiveRelayPath::DialStart LiveRelayPath::BeginDial(const std::string& relay) {
     return dialing_relay_ == relay ? DialStart::SameRelay : DialStart::OtherRelay;
   }
   dialing_relay_ = relay;
-  log().info << "dial relay=" << pp::logging::LogId(relay) << " session=" << session_;
+  log().info << "dial relay=" << pp::logging::LogId(relay) << " session=" << pp::logging::LogId(session_);
   return DialStart::Started;
 }
 

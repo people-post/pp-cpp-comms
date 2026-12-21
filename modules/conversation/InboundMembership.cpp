@@ -281,7 +281,7 @@ void InboundMembership::NoteCopyState(const std::string& group_id, const GroupCo
 
 void InboundMembership::LogRefused(const char* what, const char* why, const std::string& group_id,
                                    const std::string& from) const {
-  log().info << what << " refused (" << why << ") group_id=" << group_id << " from=" << from;
+  log().info << what << " refused (" << why << ") group_id=" << group_id << " from=" << pp::logging::LogId(from);
 }
 
 void InboundMembership::NoteChangeBase(const GroupChange& change, const std::string& sender,

@@ -179,7 +179,7 @@ void CallDevice::OnHopReport(const HopReport& report) {
           workflow_.NotePublisherHeard(r.call_id, r.identity);
         } else if constexpr (std::is_same_v<R, hop_report::RejoinWanted>) {
           if (auto asked = workflow_.RejoinCall(r.call_id); !asked) {
-            log().warning << "cut off from call_id=" << r.call_id
+            log().warning << "cut off from call_id=" << pp::logging::LogId(r.call_id)
                           << " and cannot ask back in: " << asked.error().message;
           }
         } else {
@@ -388,11 +388,11 @@ std::string CallDevice::AcceptingCallId() const {
 
 void CallDevice::KickAnswererAfterAccept(const std::string& call_id) {
   if (!live_calls_.AllowsDirectPath(call_id)) {
-    log().info << "AcceptSucceeded skip KickAnswerer StartDuplex call_id=" << call_id
+    log().info << "AcceptSucceeded skip KickAnswerer StartDuplex call_id=" << pp::logging::LogId(call_id)
                << " status=" << CallMediaStatusName(live_calls_.Status(call_id));
     return;
   }
-  log().info << "AcceptSucceeded KickAnswererDirectMedia StartDuplex arm call_id=" << call_id;
+  log().info << "AcceptSucceeded KickAnswererDirectMedia StartDuplex arm call_id=" << pp::logging::LogId(call_id);
   KickAnswererDirectMediaIfArmed(call_id);
   // Once more, as the next event: the first kick can land before the 1:1 start is armed.
   outbox_.Emit(session_event::AnswererKickRetry{call_id});
@@ -408,7 +408,7 @@ void CallDevice::OnDirectMediaFailed(const std::string& call_id, const LiveCallF
     // once, the owner's relay take closes the pair it was connecting with one of them (change 7), whose own count may
     // still say two. The owner's relay takes the call; nothing within the attach wait (45 s): it leaves.
     if (CallMedia* media = call_media_.Find(call_id)) {
-      log().info << "group call's pair failed: waiting for the group's relay call_id=" << call_id;
+      log().info << "group call's pair failed: waiting for the group's relay call_id=" << pp::logging::LogId(call_id);
       live_calls_.NoteDirectHandedToHop(call_id);
       media->WaitForGroupRelay();
       return;
@@ -434,9 +434,10 @@ void CallDevice::EndOnMediaFailure(const std::string& call_id) {
   if (!call || !call->IsOpen()) {
     return; // ended meanwhile (the peer's leave, ours)
   }
-  log().info << "1:1 call ends: its media failed call_id=" << call_id;
+  log().info << "1:1 call ends: its media failed call_id=" << pp::logging::LogId(call_id);
   if (auto left = LeaveCall(call_id, LiveCallEndReason::MediaUnavailable); !left) {
-    log().warning << "ending a failed call failed call_id=" << call_id << " err=" << left.error().message;
+    log().warning << "ending a failed call failed call_id=" << pp::logging::LogId(call_id)
+                  << " err=" << left.error().message;
   }
 }
 
@@ -448,7 +449,7 @@ void CallDevice::RetryAnswererKick(const std::string& call_id) {
   if (media_.IsActive() && media_.ActiveSessionId() == call_id) {
     return;
   }
-  log().info << "AcceptSucceeded retry KickAnswererDirectMedia StartDuplex call_id=" << call_id;
+  log().info << "AcceptSucceeded retry KickAnswererDirectMedia StartDuplex call_id=" << pp::logging::LogId(call_id);
   KickAnswererDirectMediaIfArmed(call_id);
 }
 
@@ -589,8 +590,8 @@ void CallDevice::BindSeat() {
 
 void CallDevice::StopMediaForSeat(const std::string& call_id, const uint64_t epoch_at_post, const bool force) {
   if (!force && seat_.Epoch() != epoch_at_post) {
-    log().info << "MediaSeat stop skip stale call_id=" << call_id << " posted_epoch=" << epoch_at_post
-               << " seat_epoch=" << seat_.Epoch();
+    log().info << "MediaSeat stop skip stale call_id=" << pp::logging::LogId(call_id)
+               << " posted_epoch=" << epoch_at_post << " seat_epoch=" << seat_.Epoch();
     return;
   }
   if (CallMedia* call = call_media_.Find(call_id)) {
@@ -782,20 +783,20 @@ CallHopPathSeatPorts CallDevice::MakeTopologySeatPorts() {
 
 void CallDevice::ScheduleStartDirectMedia(const std::string& call_id, const std::string& peer_identity, bool offerer) {
   if (!live_calls_.AllowsDirectPath(call_id)) {
-    log().info << "ScheduleStartDirectMedia skipped (Status disallows Bridge) call_id=" << call_id
+    log().info << "ScheduleStartDirectMedia skipped (Status disallows Bridge) call_id=" << pp::logging::LogId(call_id)
                << " status=" << CallMediaStatusName(live_calls_.Status(call_id))
                << " armed=" << CallArmedPlannerName(live_calls_.ArmedPlanner(call_id));
     return;
   }
   // The device is signaling-only for duplex start — the call's `CallMedia` takes the seat and has the
   // direct driver connect.
-  log().info << "ScheduleStartDirectMedia libp2p role=" << (offerer ? "offerer" : "answerer") << " call_id=" << call_id
-             << " peer=" << pp::logging::LogId(peer_identity);
+  log().info << "ScheduleStartDirectMedia libp2p role=" << (offerer ? "offerer" : "answerer")
+             << " call_id=" << pp::logging::LogId(call_id) << " peer=" << pp::logging::LogId(peer_identity);
   CallMedia* call_media = call_media_.Media(call_id);
   if (auto begun =
           call_media ? call_media->BeginDirect(peer_identity, offerer) : Roe<void>(Error("no live call for media"));
       !begun) {
-    log().error << "ScheduleStartDirectMedia: " << begun.error().message << " call_id=" << call_id;
+    log().error << "ScheduleStartDirectMedia: " << begun.error().message << " call_id=" << pp::logging::LogId(call_id);
     last_media_error_ = CallMediaError{CallMediaErrorKind::Other, Localized("call.error.media_unavailable"),
                                        "call.error.media_unavailable"};
     NotifyRingChanged();
@@ -821,16 +822,18 @@ void CallDevice::KickAnswererDirectMediaIfArmed(const std::string& call_id) {
   in.peer_nonempty = !peer.empty();
   if (!ShouldKickAnswererDirectMedia(in)) {
     if (!in.allows_direct_path) {
-      log().info << "KickAnswererDirectMediaIfArmed skip (Status disallows Bridge) call_id=" << call_id
-                 << " status=" << CallMediaStatusName(live_calls_.Status(call_id));
+      log().info << "KickAnswererDirectMediaIfArmed skip (Status disallows Bridge) call_id="
+                 << pp::logging::LogId(call_id) << " status=" << CallMediaStatusName(live_calls_.Status(call_id));
     } else if (in.media_already_active_same_call) {
-      log().info << "KickAnswererDirectMediaIfArmed skip (media already active) call_id=" << call_id;
+      log().info << "KickAnswererDirectMediaIfArmed skip (media already active) call_id="
+                 << pp::logging::LogId(call_id);
     } else {
-      log().warning << "KickAnswererDirectMediaIfArmed no peer call_id=" << call_id;
+      log().warning << "KickAnswererDirectMediaIfArmed no peer call_id=" << pp::logging::LogId(call_id);
     }
     return;
   }
-  log().info << "KickAnswererDirectMediaIfArmed call_id=" << call_id << " peer=" << pp::logging::LogId(peer);
+  log().info << "KickAnswererDirectMediaIfArmed call_id=" << pp::logging::LogId(call_id)
+             << " peer=" << pp::logging::LogId(peer);
   ScheduleStartDirectMedia(call_id, peer, false);
 }
 
@@ -1078,7 +1081,8 @@ void CallDevice::ApplyArrival(const std::string& call_id, const std::string& ide
     return;
   }
   if (auto applied = workflow_.ApplyImplicitAccept(call_id, identity, peer_id, *local); !applied) {
-    log().warning << "implicit accept failed call_id=" << call_id << " err=" << applied.error().message;
+    log().warning << "implicit accept failed call_id=" << pp::logging::LogId(call_id)
+                  << " err=" << applied.error().message;
   }
 }
 
@@ -1090,7 +1094,8 @@ void CallDevice::ApplyAcceptOnLeg(const direct_report::AcceptOnLeg& accept) {
   if (auto applied =
           workflow_.ApplyAcceptOnLeg(accept.call_id, accept.identity, accept.peer_id, accept.detail_json, *local);
       !applied) {
-    log().warning << "accept on the leg failed call_id=" << accept.call_id << " err=" << applied.error().message;
+    log().warning << "accept on the leg failed call_id=" << pp::logging::LogId(accept.call_id)
+                  << " err=" << applied.error().message;
   }
 }
 

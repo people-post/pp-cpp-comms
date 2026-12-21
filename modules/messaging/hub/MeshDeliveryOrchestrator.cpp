@@ -427,10 +427,10 @@ void MeshDeliveryOrchestrator::AskForNewerCard(const std::string& account, const
     // Through the relay: a direct link may be refused by the peer's privacy gate (not a contact of theirs). With
     // our card: the device answering may not know ours either.
     if (auto asked = delivery_.Lane().Send(account, *notice, false, true); !asked) {
-      log().info << "newer card not asked of " << account << ": " << asked.error().message;
+      log().info << "newer card not asked of " << pp::logging::LogId(account) << ": " << asked.error().message;
       return;
     }
-    log().info << "newer card asked of " << account << " device=" << pp::logging::LogId(device);
+    log().info << "newer card asked of " << pp::logging::LogId(account) << " device=" << pp::logging::LogId(device);
   });
 }
 
@@ -449,10 +449,11 @@ void MeshDeliveryOrchestrator::ShowCardTo(const std::string& account) {
   }
   AppRuntime::PostWorkerNormal([this, account]() {
     if (auto sent = delivery_.Lane().Send(account, DeviceListNotice(), false, true); !sent) {
-      log().info << "card not shown to " << account << ": " << sent.error().message;
+      log().info << "card not shown to " << pp::logging::LogId(account) << ": " << sent.error().message;
       return;
     }
-    log().info << "card shown to " << account << " (its lane message had no copy this device could read)";
+    log().info << "card shown to " << pp::logging::LogId(account)
+               << " (its lane message had no copy this device could read)";
   });
 }
 
@@ -462,10 +463,10 @@ void MeshDeliveryOrchestrator::AnswerCardAsk(const std::string& to_device, const
     return; // the device named answers (its siblings hold the same list)
   }
   if (auto sent = delivery_.Lane().Send(asker_account, DeviceListNotice(), false, true); !sent) {
-    log().info << "card not sent to " << asker_account << ": " << sent.error().message;
+    log().info << "card not sent to " << pp::logging::LogId(asker_account) << ": " << sent.error().message;
     return;
   }
-  log().info << "card sent to " << asker_account << " (it asked for the newer list)";
+  log().info << "card sent to " << pp::logging::LogId(asker_account) << " (it asked for the newer list)";
 }
 
 void MeshDeliveryOrchestrator::NoteMissingCopy(const RelayReceiveOutcome::MissingCopy& missing) {
@@ -510,7 +511,8 @@ void MeshDeliveryOrchestrator::NoteMissingCopy(const RelayReceiveOutcome::Missin
         log().info << "copy not asked for message_id=" << missing.message_id << ": " << asked.error().message;
         return;
       }
-      log().info << "copy asked for message_id=" << missing.message_id << " from " << missing.sender_device;
+      log().info << "copy asked for message_id=" << missing.message_id << " from "
+                 << pp::logging::LogId(missing.sender_device);
     });
   });
 }
@@ -550,7 +552,8 @@ std::optional<MeshDeliveryOrchestrator::AskedMessage> MeshDeliveryOrchestrator::
       return AskedMessage{.thread = std::move(**thread), .message = std::move(**found), .device = listed};
     }
   }
-  log().info << "ask from a device not on " << asker_account << "'s card: " << from_device;
+  log().info << "ask from a device not on " << pp::logging::LogId(asker_account)
+             << "'s card: " << pp::logging::LogId(from_device);
   return std::nullopt;
 }
 
@@ -895,7 +898,8 @@ void MeshDeliveryOrchestrator::NotePeerNeedsUpdate(const std::string& account, c
     std::lock_guard lock(receive_failure_mutex_);
     tell = peer_update_marks_.Note(account, util::MonotonicNowMs());
   }
-  log().info << "needs a newer app: sender=" << account << " detail=" << detail << (tell ? " (told)" : "");
+  log().info << "needs a newer app: sender=" << pp::logging::LogId(account) << " detail=" << detail
+             << (tell ? " (told)" : "");
   if (!tell) {
     return;
   }

@@ -2,6 +2,7 @@
 
 #include <string>
 #include "live/types/Names.h"
+#include "common/LogText.h"
 
 namespace pp::live {
 namespace {
@@ -50,7 +51,8 @@ bool ReportLivenessStep(const ParticipantLivenessStep& step, const ParticipantLi
   if (pair) {
     // A 1:1 session: who is quiet is all the step says (its peer's tile); the link's own window ends the session.
     if (step.quiet_changed) {
-      LivenessLog().info << "the peer reconnecting=" << (step.quiet.empty() ? "no" : "yes") << " session=" << session;
+      LivenessLog().info << "the peer reconnecting=" << (step.quiet.empty() ? "no" : "yes")
+                         << " session=" << pp::logging::LogId(session);
       events.Emit(live_event::Quiet{step.quiet});
     }
     return false;
@@ -58,38 +60,40 @@ bool ReportLivenessStep(const ParticipantLivenessStep& step, const ParticipantLi
   if (step.away_too_long) {
     // Asleep (or frozen) longer than the others wait: they took us as gone and moved the key on without us.
     log.warning << "this device sent nothing for " << gone_s << " s (asleep): the others took it as gone — giving up "
-                << "session=" << session;
+                << "session=" << pp::logging::LogId(session);
     events.Emit(live_event::GaveUp{LiveErrorCode::AwayTooLong});
     return true;
   }
   if (step.cut_off_changed) {
     if (step.cut_off) {
       log.warning << "the session went quiet for this device (everyone at once, or frames no key opens) session="
-                  << session;
+                  << pp::logging::LogId(session);
     } else {
-      log.info << "the session is heard again session=" << session;
+      log.info << "the session is heard again session=" << pp::logging::LogId(session);
     }
     events.Emit(live_event::CutOff{step.cut_off, sample.our_media_live});
   }
   if (step.rejoin) {
-    log.warning << "cut off long enough that the others took this device as gone session=" << session;
+    log.warning << "cut off long enough that the others took this device as gone session="
+                << pp::logging::LogId(session);
     events.Emit(live_event::TakenAsGone{});
   }
   if (step.disconnected) {
-    log.warning << "shut out of the session and not let back in — giving up session=" << session;
+    log.warning << "shut out of the session and not let back in — giving up session=" << pp::logging::LogId(session);
     events.Emit(live_event::GaveUp{LiveErrorCode::ShutOut});
     return true;
   }
   if (step.quiet_changed) {
     std::string who;
     for (const std::string& identity : step.quiet) {
-      who += (who.empty() ? "" : ",") + identity;
+      who += (who.empty() ? "" : ",") + pp::logging::LogId(identity);
     }
-    log.info << "participants reconnecting=[" << who << "] session=" << session;
+    log.info << "participants reconnecting=[" << who << "] session=" << pp::logging::LogId(session);
     events.Emit(live_event::Quiet{step.quiet});
   }
   for (const std::string& who : step.gone) {
-    log.warning << "nothing from " << who << " for " << gone_s << " s: taking them as gone session=" << session;
+    log.warning << "nothing from " << pp::logging::LogId(who) << " for " << gone_s
+                << " s: taking them as gone session=" << pp::logging::LogId(session);
     events.Emit(live_event::Left{who, LiveLeftWhy::Gone});
   }
   return false;

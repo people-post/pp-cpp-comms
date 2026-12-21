@@ -11,6 +11,7 @@
 #include "core/people/ProfileIconCache.h"
 #include "common/runtime/AppRuntime.h"
 #include "common/Utilities.h"
+#include "common/LogText.h"
 
 #include <algorithm>
 #include <utility>
@@ -93,7 +94,8 @@ void KnownPeople::WireCardReaders() {
       return;
     }
     if (auto kept = keys->AddCarriedCard(card, util::NowUnixMs(), "directory", account_id); !kept) {
-      log().debug << "a directory's card for " << account_id << " not kept: " << kept.error().message;
+      log().debug << "a directory's card for " << pp::logging::LogId(account_id)
+                  << " not kept: " << kept.error().message;
     }
   });
 }

@@ -32,7 +32,7 @@ void CallLiveSignals::Send(const LiveSessionId& call_id, const std::vector<LiveP
     }
     if (auto sent = ports_.send_direct(recipient, wire->type, wire->detail_json, wire->display); !sent) {
       log().debug << LiveSignalName(signal) << " to " << pp::logging::LogId(recipient)
-                  << " not sent: " << sent.error().message << " call_id=" << call_id;
+                  << " not sent: " << sent.error().message << " call_id=" << pp::logging::LogId(call_id);
     }
   }
 }

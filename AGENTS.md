@@ -76,8 +76,9 @@ the larger seeded sets CI leaves out: run them when you change media's device ha
   returns.
 - **A log line is written as if it will be sent** (pp-specs cpp-source-layout CS029, CS031): never a secret or content;
   an account, device or peer id through `pp::logging::LogId`, an address through `LogAddress` (`common/LogText.h`).
-  `check_log_text.py` sees ids by their names; an id under another name (`inviter`, `guest`, a peer's key) still goes
-  through `LogId`.
+  `check_log_text.py` sees ids by their names; an id under another name (`inviter`, `guest`, a peer's key,
+  `account_id`, a `*_device`) still goes through `LogId`. So does a call id, under any name (`call_id`, a live or media
+  `session_id`, an audio holder): whoever holds a call's whole id can attach to its relay session.
 - **Hot files** (the hubs, `MeshDeliveryOrchestrator`, the call stack): one pull request at a time; merge `main` in
   rather than rebase.
 - **Releases** ride the feature pull request ([docs/RELEASE.md](docs/RELEASE.md)); pins move here first, then the tag.

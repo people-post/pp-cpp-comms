@@ -1,6 +1,7 @@
 #include "delivery/RecipientRelays.h"
 
 #include "common/Utilities.h"
+#include "common/LogText.h"
 #include "core/net/certificate/RelayOrigins.h"
 #include "core/net/OrgBackendClientsImpl.h"
 #include "core/people/DeviceFeatures.h"
@@ -109,7 +110,7 @@ std::vector<AmpRelay> RecipientRelays::AmpOf(const std::string& account_id) {
   }
   auto relays = ReadAmpRelays((*kept)->newest_card->ext);
   if (!relays) {
-    log().warning << "amp_relays of " << account_id << " not read: " << relays.error().message;
+    log().warning << "amp_relays of " << pp::logging::LogId(account_id) << " not read: " << relays.error().message;
     return {};
   }
   return std::move(*relays);

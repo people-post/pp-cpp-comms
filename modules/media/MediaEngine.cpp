@@ -28,6 +28,7 @@
 #include "media/PlatformLog.h"
 #include "media/VideoYuv.h"
 #include "common/Utilities.h"
+#include "common/LogText.h"
 
 #include <opus.h>
 
@@ -513,7 +514,7 @@ struct MediaEngine::Impl final : AudioIoClient {
       const std::string session = impl_.session_id;
       lock_.unlock();
       EngineLog().warning << "media lock wait getter=" << getter_ << " waited_ms=" << waited_ms_
-                          << " session=" << session;
+                          << " session=" << pp::logging::LogId(session);
     }
     TimedGetterLock(const TimedGetterLock&) = delete;
     TimedGetterLock& operator=(const TimedGetterLock&) = delete;
@@ -1685,7 +1686,7 @@ struct MediaEngine::Impl final : AudioIoClient {
     const int restarts = ++decoder_restarts[stream_id];
     EngineLog().warning << "remote H264 decoder not responding; dropped stream=" << stream_id
                         << " restarts=" << restarts << (restarts > kMaxCodecRestarts ? " (no more this call)" : "")
-                        << " session=" << session_id;
+                        << " session=" << pp::logging::LogId(session_id);
     NoteVideoRefreshNeeded(stream_id);
   }
 
@@ -1799,7 +1800,7 @@ struct MediaEngine::Impl final : AudioIoClient {
     const bool running =
         active || packet_mode || audio_io->ThreadsJoinable() || video_thread.joinable() || keeper_thread.joinable();
     if (running) {
-      EngineLog().info << "media stop begin session=" << session_id;
+      EngineLog().info << "media stop begin session=" << pp::logging::LogId(session_id);
       EmitVideoSendLocked();
       EmitVideoArrivalsLocked();
     }
@@ -1849,7 +1850,8 @@ struct MediaEngine::Impl final : AudioIoClient {
       run();
       const int64_t ms = MsSince(from);
       if (ms > kSlowStopStepMs) {
-        EngineLog().warning << "media stop slow step=" << step << " ms=" << ms << " session=" << stopping_session;
+        EngineLog().warning << "media stop slow step=" << step << " ms=" << ms
+                            << " session=" << pp::logging::LogId(stopping_session);
       } else {
         EngineLog().info << "media stop step=" << step << " ms=" << ms;
       }
@@ -1880,7 +1882,8 @@ struct MediaEngine::Impl final : AudioIoClient {
         session_id.clear();
       }
     });
-    EngineLog().info << "media stop done session=" << stopping_session << " ms=" << MsSince(stop_from);
+    EngineLog().info << "media stop done session=" << pp::logging::LogId(stopping_session)
+                     << " ms=" << MsSince(stop_from);
   }
 
   /** The send callback a retired session dropped, released once no thread is inside it. */
@@ -2155,7 +2158,8 @@ void MediaEngine::OnInboundPacket(const MediaPacket& packet) {
       }
       if (log_this) {
         log().info << "OnInboundPacket first stream=" << packet.stream_id << " ch=" << packet.channel_id
-                   << " seq=" << packet.seq << " bytes=" << packet.payload.size() << " session=" << impl->session_id;
+                   << " seq=" << packet.seq << " bytes=" << packet.payload.size()
+                   << " session=" << pp::logging::LogId(impl->session_id);
       }
     }
     if (mesh::IsAudioChannel(packet.channel_id)) {
@@ -2177,7 +2181,7 @@ void MediaEngine::OnInboundPacket(const MediaPacket& packet) {
 void MediaEngine::ReleaseRemoteStream(const uint32_t stream_id) {
   const std::shared_ptr<Impl> impl = Session();
   if (impl->ReleaseRemoteStream(stream_id)) {
-    log().info << "remote stream released stream=" << stream_id << " session=" << ActiveSessionId();
+    log().info << "remote stream released stream=" << stream_id << " session=" << pp::logging::LogId(ActiveSessionId());
   }
 }
 
@@ -2197,7 +2201,7 @@ void MediaEngine::SetWantedRemoteVideo(std::optional<std::vector<uint32_t>> stre
     dropped_text += (dropped_text.empty() ? "" : ",") + std::to_string(stream);
   }
   log().info << "remote video wanted=" << wanted << " ceiling=" << impl->remote_video_ceiling << " dropped=["
-             << dropped_text << "] session=" << ActiveSessionId();
+             << dropped_text << "] session=" << pp::logging::LogId(ActiveSessionId());
 }
 
 std::size_t MediaEngine::RemoteVideoCeiling() const {

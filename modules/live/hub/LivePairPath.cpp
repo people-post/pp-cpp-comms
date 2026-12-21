@@ -148,7 +148,7 @@ void LivePairPath::Start(LivePairConnectRequest request, LivePairConnectHooks ho
   PP_ASSERT_ON_OWNER(kMediaSessionsOwner);
   Abort();
   if (AppRuntime::IsShuttingDown() || shut_down_.load(std::memory_order_acquire)) {
-    log().debug << "Start rejected: shutting down call_id=" << request.params.session_id;
+    log().debug << "Start rejected: shutting down call_id=" << pp::logging::LogId(request.params.session_id);
     if (request.callbacks.on_failed) {
       request.callbacks.on_failed(LiveTransportFailure::Of(LiveTransportErr::Aborted, "shutdown in progress"));
     }
@@ -165,7 +165,7 @@ void LivePairPath::Start(LivePairConnectRequest request, LivePairConnectHooks ho
   // flows the inside host started. Amp A026 elects one PeerLink; the transport claims one stream.
   reach_.AbandonDial(request_.params.peer_key);
   // The reach the owner's path policy asked for (calls: CallDirectPath::ApplyReachPolicy).
-  log().info << "Connect start call_id=" << request_.params.session_id
+  log().info << "Connect start call_id=" << pp::logging::LogId(request_.params.session_id)
              << " peer=" << pp::logging::LogId(request_.params.peer_key) << " role=" << Role()
              << " exclude_direct=" << (request_.reach.exclude_direct ? 1 : 0)
              << " allow_punch=" << (request_.reach.allow_punch ? 1 : 0)
@@ -239,9 +239,9 @@ void LivePairPath::OpenBundle(const int attempt) {
   transport_.DetachUnlessActive(request_.params.session_id);
   attempt_current_ = attempt;
   log().info << "ConnectAsync attempt=" << attempt << "/" << kConnectAttempts
-             << " call_id=" << request_.params.session_id << " peer=" << pp::logging::LogId(request_.params.peer_key)
-             << " role=" << Role() << " timeout_ms=" << attempt_timeout_ms_
-             << " media_key_len=" << request_.params.media_key.size();
+             << " call_id=" << pp::logging::LogId(request_.params.session_id)
+             << " peer=" << pp::logging::LogId(request_.params.peer_key) << " role=" << Role()
+             << " timeout_ms=" << attempt_timeout_ms_ << " media_key_len=" << request_.params.media_key.size();
   // Armed before ConnectAsync: a synchronous completion must find (and cancel) it.
   ArmWatchdog(attempt);
   transport_.ConnectAsync(
@@ -265,7 +265,7 @@ void LivePairPath::OnWatchdog(const int attempt) {
   if (watchdog_timer_id_ == 0 || !InFlight() || attempt_current_ != attempt) {
     return;
   }
-  log().warning << "ConnectAsync watchdog call_id=" << request_.params.session_id
+  log().warning << "ConnectAsync watchdog call_id=" << pp::logging::LogId(request_.params.session_id)
                 << " peer=" << pp::logging::LogId(request_.params.peer_key) << " attempt=" << attempt;
   watchdog_timer_id_ = 0;
   // Detach may not deliver on_finished if Mesh IO is wedged — force attempt progress.
@@ -281,7 +281,7 @@ void LivePairPath::OnAttemptFinished(const int attempt, LiveTransportRoe connect
   }
   connect_outbox_.Cancel(watchdog_timer_id_);
   if (connected || MediaReady()) {
-    log().info << "Connect ok call_id=" << request_.params.session_id << " role=" << Role();
+    log().info << "Connect ok call_id=" << pp::logging::LogId(request_.params.session_id) << " role=" << Role();
     Finish({});
     return;
   }
@@ -347,7 +347,7 @@ void LivePairPath::Finish(LiveTransportRoe result) {
   inflight_ = false;
   CancelTimers();
   if (!result) {
-    log().info << "Connect give up call_id=" << request_.params.session_id << " role=" << Role()
+    log().info << "Connect give up call_id=" << pp::logging::LogId(request_.params.session_id) << " role=" << Role()
                << " err=" << result.error().message;
   }
   if (LiveDiagBudget::Shared().Allow(request_.params.session_id, LiveDiagEvent::Result)) {
@@ -391,8 +391,8 @@ void LivePairPath::Receive(ReceiveGate& gate, LiveEngineHandle& engine,
     }
     const uint32_t n = g_inbound_unbound_drops.fetch_add(1, std::memory_order_relaxed) + 1;
     if (n == 1 || (n % 50) == 0) {
-      ReceiveLog().warning << "Inbound pair frame dropped: stream not bound yet session=" << session_id
-                           << " drops=" << n;
+      ReceiveLog().warning << "Inbound pair frame dropped: stream not bound yet session="
+                           << pp::logging::LogId(session_id) << " drops=" << n;
     }
     return;
   }

@@ -397,7 +397,8 @@ void RelayReceivePipeline::NoteMissingControlCopy(const RelayEnvelope& received,
   }
   outcome.sender_verified = true;
   log().info << "control lane: no copy for this device message_id=" << received.message_id
-             << " sender=" << pp::logging::LogId(received.sender_contact_id) << " device=" << received.sender_device
+             << " sender=" << pp::logging::LogId(received.sender_contact_id)
+             << " device=" << pp::logging::LogId(received.sender_device)
              << " copies=" << received.body.e2e.copies.size();
   outcome.show_card_to = received.sender_contact_id;
 }
@@ -416,9 +417,9 @@ void RelayReceivePipeline::ReportUnreadableControl(const RelayEnvelope& envelope
                                           : std::string();
   log().warning << "control lane: couldn't decrypt message_id=" << envelope.message_id
                 << " sender=" << pp::logging::LogId(envelope.sender_contact_id)
-                << " sender_device=" << envelope.sender_device << " copy=" << (account_copy ? "account" : "device")
-                << " epoch=" << envelope.session_epoch << " held_epoch=" << held_epoch
-                << " held_session=" << (held_session.empty() ? "-" : held_session)
+                << " sender_device=" << pp::logging::LogId(envelope.sender_device)
+                << " copy=" << (account_copy ? "account" : "device") << " epoch=" << envelope.session_epoch
+                << " held_epoch=" << held_epoch << " held_session=" << (held_session.empty() ? "-" : held_session)
                 << " offered_session=" << (offered_session.empty() ? "-" : offered_session) << " err=" << error.message;
   logging::DiagLine line("control.unreadable");
   line.Add("copy", account_copy ? kCopyAccount : kCopyDevice)

@@ -29,16 +29,19 @@ bool LiveInBand::SendSigned(const LiveParticipantId& to, const LiveInBandBody& b
   LiveInBandSignal out{NextNumber(kind), to, body};
   auto unsigned_message = EncodeLiveSignalUnsigned(out);
   if (!unsigned_message) {
-    log().warning << "in-band signal refused: " << unsigned_message.error().message << " session=" << session_.Id();
+    log().warning << "in-band signal refused: " << unsigned_message.error().message
+                  << " session=" << pp::logging::LogId(session_.Id());
     return false;
   }
   auto message = SignLiveSignal(session_.Id(), spec_.signing_key, std::move(*unsigned_message));
   if (!message) {
-    log().warning << "in-band signal not signed: " << message.error().message << " session=" << session_.Id();
+    log().warning << "in-band signal not signed: " << message.error().message
+                  << " session=" << pp::logging::LogId(session_.Id());
     return false;
   }
   if (auto sent = session_.SendSignalMessage(LiveSignalLifetimeMs(kind), *message); !sent) {
-    log().info << "in-band signal not sent: " << sent.error().message << " session=" << session_.Id();
+    log().info << "in-band signal not sent: " << sent.error().message
+               << " session=" << pp::logging::LogId(session_.Id());
     return false;
   }
   return true;
@@ -46,7 +49,7 @@ bool LiveInBand::SendSigned(const LiveParticipantId& to, const LiveInBandBody& b
 
 void LiveInBand::Send(const LiveSessionId& session, const std::vector<LiveParticipantId>& to, LiveSignal signal) {
   if (!InBandKindOf(signal)) {
-    log().info << "not sent in band: " << LiveSignalName(signal) << " session=" << session;
+    log().info << "not sent in band: " << LiveSignalName(signal) << " session=" << pp::logging::LogId(session);
     return;
   }
   const std::vector<LiveParticipantId> addressees = to.empty() ? std::vector<LiveParticipantId>{{}} : to;
@@ -76,15 +79,16 @@ void LiveInBand::RunAsk() {
   }
   auto key = EncodeLiveIdentityKey(LiveIdentityKey{spec_.self, spec_.public_key});
   if (!key) {
-    log().warning << "identity key not sent: " << key.error().message << " session=" << session_.Id();
+    log().warning << "identity key not sent: " << key.error().message
+                  << " session=" << pp::logging::LogId(session_.Id());
     return;
   }
   if (auto sent = session_.SendSignalMessage(LiveSignalLifetimeMs(LiveSignalKind::IdentityKey), *key); !sent) {
-    log().info << "identity key not sent: " << sent.error().message << " session=" << session_.Id();
+    log().info << "identity key not sent: " << sent.error().message << " session=" << pp::logging::LogId(session_.Id());
     return;
   }
   if (SendSigned({}, LiveJoinAsk{spec_.join_note})) {
-    log().debug << "identity key and join ask sent session=" << session_.Id();
+    log().debug << "identity key and join ask sent session=" << pp::logging::LogId(session_.Id());
   }
 }
 
@@ -92,7 +96,7 @@ void LiveInBand::RunAsk() {
 
 void LiveInBand::Refuse(const std::string& why) {
   ++refused_;
-  log().info << "in-band signal refused: " << why << " session=" << session_.Id();
+  log().info << "in-band signal refused: " << why << " session=" << pp::logging::LogId(session_.Id());
 }
 
 void LiveInBand::OnMessage(const uint32_t stream_id, const std::span<const uint8_t> message) {
@@ -193,7 +197,7 @@ void LiveInBand::OnPublisher(const uint32_t stream_id, const bool joined) {
     if (const auto& channel = session_.FrameChannel()) {
       channel->HearSignalsOf(stream_id);
     }
-    log().info << "hear a joiner's signals stream=" << stream_id << " session=" << session_.Id();
+    log().info << "hear a joiner's signals stream=" << stream_id << " session=" << pp::logging::LogId(session_.Id());
   }
   if (LiveRelaySeat* seat = session_.RelaySeat()) {
     seat->SubscribeData(stream_id, kLiveSignalChannel); // again after a reattach: the relay announces the set anew
@@ -303,7 +307,7 @@ void LiveInBand::OnJoinerMessage(const uint32_t stream_id, const std::span<const
   }
   joiner.asked = true;
   ++taken_;
-  log().info << "join asked by " << pp::logging::LogId(joiner.id) << " session=" << session_.Id();
+  log().info << "join asked by " << pp::logging::LogId(joiner.id) << " session=" << pp::logging::LogId(session_.Id());
   session_.Outbox().Emit(LiveEvent{live_event::JoinAsked{joiner.id, ask->note}});
 }
 
@@ -335,7 +339,7 @@ Roe<void> LiveInBand::AdmitJoiner(const LiveParticipantId& who) {
     path->SyncSubscriptions(path->Seated()); // its streams, whole
   }
   StopHearing(stream_id, true);
-  log().info << "joiner admitted " << who << " session=" << session_.Id();
+  log().info << "joiner admitted " << pp::logging::LogId(who) << " session=" << pp::logging::LogId(session_.Id());
   return {};
 }
 
@@ -350,7 +354,7 @@ Roe<void> LiveInBand::RefuseJoiner(const LiveParticipantId& who, const std::stri
   StopHearing(stream_id);
   refused_ids_.insert(who);
   (void)SendSigned(who, LiveJoinRefused{reason});
-  log().info << "joiner refused " << who << " session=" << session_.Id();
+  log().info << "joiner refused " << pp::logging::LogId(who) << " session=" << pp::logging::LogId(session_.Id());
   return {};
 }
 
@@ -399,7 +403,7 @@ Roe<void> LiveInBand::StartEngine(MediaPacketSendFn send) {
 }
 
 void LiveInBand::StopEngine(const char* why) {
-  log().info << "engine stops: " << (why ? why : "") << " session=" << session_.Id();
+  log().info << "engine stops: " << (why ? why : "") << " session=" << pp::logging::LogId(session_.Id());
   session_.StopEngine();
 }
 
