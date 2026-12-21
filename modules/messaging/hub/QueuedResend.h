@@ -23,6 +23,16 @@ namespace pp::messaging {
  */
 bool StoredResendAllowed(const Thread& thread, const ThreadMessage& message);
 
+/**
+ * A Fact of ours on the chat stream (MessageKinds: a group's event in the 1:1 chat it travels in, an invitation, a call's
+ * summary) is sent again as itself too, as StoredResendAllowed's messages are: a Fact must arrive or expire at its
+ * lifetime. Its row names our account as sender (`own_account`), or local:self. Not one whose row keeps less than was
+ * sent (kStoredShortKey: a member_joined's cards, kept as cards).
+ */
+bool StoredFactResendAllowed(const Thread& thread, const ThreadMessage& message, const std::string& own_account);
+/** In a stored System payload: the row keeps less than was sent (SendRelayOptions::stored_payload_json). */
+inline constexpr char kStoredShortKey[] = "stored_short";
+
 /** How a tap on the red mark of a picture / file / voice / card message went (ConversationsHub::ResendMessageAsync). */
 enum class StoredResendAnswer {
   /** On its way again as itself (the same message id): the row shows queued. */
@@ -54,14 +64,15 @@ struct QueuedResumePlan {
 };
 
 /**
- * The store's outbox after a start (our rows still pending, oldest first): each one StoredResendAllowed, written before
- * this process started (`started_ms`: a newer one is on its way by its own send), that nothing of is under way now
- * (`under_way`: DeliveryOutbox::SendStartedMs) is sent again — in the order the messages were written — or given up
- * when too old at `now_ms`. Anything else is
- * left as it is: a row already failed (not in the outbox: no migration of the old marks), delivered, gone, a system
- * line, a private chat's.
+ * The store's outbox after a start (our rows still pending, oldest first): each one StoredResendAllowed (or a Fact of
+ * ours, StoredFactResendAllowed with `own_account`), written before this process started (`started_ms`: a newer one is
+ * on its way by its own send), that nothing of is under way now (`under_way`: DeliveryOutbox::SendStartedMs) is sent
+ * again — in the order the messages were written — or given up when too old at `now_ms` (kResumeQueuedMaxAgeMs; a
+ * Fact, its kind's lifetime). Anything else is left as it is: a row already failed (not in the outbox: no migration of
+ * the old marks), delivered, gone, a local line, a private chat's.
  */
 QueuedResumePlan PlanQueuedResume(const IThreadStore& store, int64_t now_ms, int64_t started_ms,
-                                  const std::function<bool(const std::string& message_id)>& under_way);
+                                  const std::function<bool(const std::string& message_id)>& under_way,
+                                  const std::string& own_account = {});
 
 } // namespace pp::messaging

@@ -2245,15 +2245,17 @@ Roe<bool> MeshDeliveryOrchestrator::ResendStoredMessage(const std::string& threa
   }
   ThreadMessage message = **row;
   message.thread_id = thread_id;
-  if (!StoredResendAllowed(**thread, message)) {
+  auto identity = identity_.Get();
+  if (!identity || identity->account_id.empty()) {
+    return Error("Local account identity unavailable");
+  }
+  // A Fact of ours (a group's event in its 1:1 chat, an invitation) goes again as a message the person sent does.
+  const bool fact = StoredFactResendAllowed(**thread, message, identity->account_id);
+  if (!fact && !StoredResendAllowed(**thread, message)) {
     return Error("This message is not sent again");
   }
   if (message.delivery == MessageDelivery::Relayed) {
     return Error("Already delivered");
-  }
-  auto identity = identity_.Get();
-  if (!identity || identity->account_id.empty()) {
-    return Error("Local account identity unavailable");
   }
   std::vector<GroupRosterMember> members;
   if ((*thread)->kind == ThreadKind::Group) {
@@ -2289,7 +2291,7 @@ Roe<bool> MeshDeliveryOrchestrator::ResendStoredMessage(const std::string& threa
     }
     // As a first send: the initiation billing gate (a recipient that charges, and no way to pay: refused here as a new
     // send is, never sent blindly), and a pair restored without our numbering starting its next epoch.
-    if (auto prepared = PrepareDirectDispatch(**thread, /*system_control=*/false); !prepared) {
+    if (auto prepared = PrepareDirectDispatch(**thread, /*system_control=*/fact); !prepared) {
       if (message.delivery == MessageDelivery::Pending) {
         (void)FailOutbound(store_, message, prepared.error()); // the start's resume: red, not left queued
       }
@@ -2346,9 +2348,11 @@ void MeshDeliveryOrchestrator::PrimeQueuedResume() {
     }
     resume_primed_ = true;
   }
+  auto identity = identity_.Get();
   const QueuedResumePlan plan = PlanQueuedResume(
       store_, util::NowUnixMs(), created_ms_,
-      [this](const std::string& message_id) { return delivery_.Outbox().SendStartedMs(message_id).has_value(); });
+      [this](const std::string& message_id) { return delivery_.Outbox().SendStartedMs(message_id).has_value(); },
+      identity ? identity->account_id : std::string());
   size_t given_up = 0;
   for (const QueuedRow& row : plan.give_up) {
     // Too old to turn up by itself now: failed (the red mark; a tap sends it).
