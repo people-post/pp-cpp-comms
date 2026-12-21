@@ -32,17 +32,10 @@ std::string SessionIdOf(const ThreadMessage& control) {
   return call_id ? *call_id : std::string{};
 }
 
-/** How long the relay keeps a lane record: by its `control_type` tier, else the lane's default hour. */
-int64_t RelayTtlSecondsOf(const ThreadMessage& control) {
-  const auto payload = TryParseObject(control.payload_json);
-  const std::string type = payload ? payload->getString("control_type").value_or("") : std::string{};
-  if (type.rfind("call_", 0) == 0) {
-    return kLiveSessionSignalRelayTtlS;
-  }
-  if (type == "device_list" || KeptAWeek(type)) {
-    return kDeviceListRelayTtlS;
-  }
-  return kControlLaneRelayTtlMs / 1000;
+/** How long the relay keeps a lane record: its kind's tier (MessageKinds: RelayTtlSecondsOf), else the lane's hour. */
+int64_t LaneTtlSecondsOf(const ThreadMessage& control) {
+  const MessageKind* kind = KindOf(control);
+  return kind != nullptr ? RelayTtlSecondsOf(*kind) : kControlLaneRelayTtlMs / 1000;
 }
 
 } // namespace
@@ -208,7 +201,7 @@ Roe<void> ControlLane::Send(const std::string& peer_identity, const ThreadMessag
   }
   // Lane messages are useless once no family would take them: the relay drops them then, not after 90 days — but
   // what the peer needs whenever it is back (`keep`: a relay grant) stays the relay's full window.
-  envelope.relay_ttl_s = keep ? 0 : RelayTtlSecondsOf(control);
+  envelope.relay_ttl_s = keep ? 0 : LaneTtlSecondsOf(control);
   const std::string message_id = envelope.message_id;
   // Off the caller's thread, on the critical lane (signaling must not queue behind inbox polls); the relay when a route
   // is known, and over a live link to the peer at once as well (an inbox can lag tens of seconds; the receiver's
@@ -307,7 +300,7 @@ Roe<void> ControlLane::NotifySiblings(const ThreadMessage& notice, const Sibling
   }
   // A sent copy waits for a sibling that is off for days: the relay's full window. The rest expire by their tier.
   if (kind != SiblingNotice::SentCopy) {
-    built->relay_ttl_s = RelayTtlSecondsOf(notice);
+    built->relay_ttl_s = LaneTtlSecondsOf(notice);
   }
   const std::string message_id = built->message_id;
   // The relay only: the account's own mailbox, read by every sibling.

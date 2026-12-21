@@ -2427,6 +2427,15 @@ void ConversationsHub::WireRelayGrants() {
   // The relays that accept a message's copies are noted on its row (a node relay's on the background, maybe later).
   relays_.Clients().Sender().SetOnCopyAccepted(mesh_messaging_->CopyAcceptedHook());
   system_controls_.Bind(grants.Family());
+  // Each kind's sender rule (MessageKinds): our own devices' kinds from our account only; a peer's from an account we
+  // share a chat with (a contact, a group's member), not blocked.
+  system_controls_.SetSenderRules(
+      {.own_account = [identity = identity_]() -> std::string {
+         auto account = identity->GetAccountId();
+         return account ? *account : std::string();
+       },
+       .peer = [peers = grant_peers_.get()](
+                   const std::string& account) { return peers->Granted(account) && !peers->IsBlocked(account); }});
   // Invites to node relays: given and taken over the control lane, like grants; a contact not blocked may be invited to
   // a relay we own.
   relays_.NodeRelays().SetAccountPorts(

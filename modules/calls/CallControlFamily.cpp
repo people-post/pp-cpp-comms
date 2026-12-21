@@ -5,16 +5,15 @@
 
 #include <cstdio>
 #include <map>
+#include <string>
 #include <utility>
+#include <vector>
 #include "common/ValueJson.h"
 #include "calls/types/Names.h"
 
 namespace pp::calls {
 
 namespace {
-
-/** How long call signaling may wait in the relay: an invite rings for a minute; slack for delivery. */
-constexpr int64_t kCallLaneMaxAgeMs = 5 * 60 * 1000;
 
 std::optional<std::string> DetailJson(const ThreadMessage& message) {
   auto payload = TryParseObject(message.payload_json);
@@ -170,7 +169,12 @@ SystemControlFamily MakeCallControlFamily(CallControlFamilyPorts ports) {
     const auto type = CallControlCodec::ControlTypeFromMessage(message);
     return type && CallControlCodec::TravelsOnLane(*type);
   };
-  family.lane_max_age_ms = kCallLaneMaxAgeMs;
+  std::vector<std::string> kinds;
+  for (int type = static_cast<int>(CallControlType::CallInvite);
+       type <= static_cast<int>(CallControlType::CallGroupRelay); ++type) {
+    kinds.push_back(CallControlTypeToWire(static_cast<CallControlType>(type)));
+  }
+  DeclareKinds(family, std::move(kinds)); // Signals fresh two minutes (their relay tier), and the summary's line
   family.quiet = [](const ThreadMessage& message) { return !CallSummaryIsNews(message); };
   family.line = [](const ThreadMessage& message, const SystemControlLabels& labels) {
     return CallSummaryLine(message, labels);

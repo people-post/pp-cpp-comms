@@ -1,4 +1,6 @@
 #include "delivery/OutboundMessage.h"
+
+#include "delivery/types/MessageKinds.h"
 #include "delivery/PeerSessions.h"
 
 #include "delivery/ChatPayloadCodec.h"
@@ -321,6 +323,9 @@ RelayCopy DeviceCopy(const std::string& device, PairCopy pair_copy) {
 }
 
 bool RaisesWakePush(const ThreadMessage& message, const SendRelayOptions& options) {
+  if (!MayWakeByKind(message)) {
+    return false; // a Fact with no line, or a quiet one: never news, never a wake (MessageKinds)
+  }
   if (options.wake) {
     return *options.wake;
   }

@@ -58,7 +58,7 @@ TEST(DeviceFeaturesNoticeTest, ItsFamilyTakesItOffTheLaneUpToAWeek) {
   EXPECT_TRUE(KeptAWeek(kFileAskControlType));
   EXPECT_TRUE(KeptAWeek(kFileOfferControlType));
   EXPECT_FALSE(KeptAWeek("card_ask"));
-  EXPECT_FALSE(KeptAWeek("device_list")) << "its own tier: the card is the notice";
+  EXPECT_TRUE(KeptAWeek("device_list")) << "a device list lives a week too (MessageKinds)";
 
   device_features::Notice heard;
   SystemControlContext from;

@@ -60,8 +60,7 @@ SystemControlFamily MakeFamily(
   family.name = kFamily;
   family.owns = is_notice;
   family.on_lane = is_notice;
-  family.week_lane = true;
-  family.lane_max_age_ms = kWeekLaneMaxAgeMs;
+  DeclareKinds(family, {kDeviceFeaturesControlType}); // a Fact to our own devices, kept a week
   family.apply = [on_notice = std::move(on_notice)](ThreadMessage& message,
                                                     const SystemControlContext& context) -> Roe<void> {
     auto parsed = Parse(message);

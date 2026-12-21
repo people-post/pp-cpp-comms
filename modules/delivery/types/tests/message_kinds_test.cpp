@@ -1,0 +1,231 @@
+// The message kinds' registry: every kind declares a category and what it derives agrees with it; a kind an older app
+// does not read carries a fallback line or waits for a feature (docs/architecture/MESSAGE_CATEGORIES.md).
+#include "delivery/types/MessageKinds.h"
+
+#include "delivery/types/IControlLaneSeenStore.h"
+#include "delivery/types/SystemControl.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cctype>
+#include <set>
+#include <string>
+#include "delivery/types/Names.h"
+
+namespace pp::delivery {
+namespace {
+
+ThreadMessage Row(const std::string& control_type) {
+  ThreadMessage message;
+  message.content_type = ChatContentType::System;
+  message.payload_json = std::string(R"({"control_type":")") + control_type + R"("})";
+  return message;
+}
+
+/** The fallback names "you" (any case, as a word) or a placeholder: it would read wrong on the sender's own device. */
+bool NamesSomeone(std::string_view text) {
+  if (text.find('{') != std::string_view::npos || text.find('<') != std::string_view::npos) {
+    return true;
+  }
+  std::string lower(text);
+  std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return std::tolower(c); });
+  for (size_t at = lower.find("you"); at != std::string::npos; at = lower.find("you", at + 1)) {
+    const bool starts = at == 0 || !std::isalpha(static_cast<unsigned char>(lower[at - 1]));
+    if (starts) {
+      return true; // you, your, yours
+    }
+  }
+  return false;
+}
+
+TEST(MessageKindsTest, EveryKindIsDeclaredOnceWithAnOwnerAndARightfulShape) {
+  std::set<std::string_view> seen;
+  for (const MessageKind& kind : MessageKinds()) {
+    SCOPED_TRACE(std::string(kind.control_type));
+    EXPECT_FALSE(kind.control_type.empty());
+    EXPECT_TRUE(seen.insert(kind.control_type).second) << "declared twice";
+    EXPECT_FALSE(kind.owner.empty()) << "no owner";
+    switch (kind.category) {
+      case MessageCategory::Signal:
+      case MessageCategory::Ask:
+        EXPECT_EQ(kind.line, MessageLine::None) << "a Signal or an Ask is never a line";
+        EXPECT_EQ(CarrierOf(kind), MessageCarrier::Lane);
+        EXPECT_GT(kind.lifetime_ms, 0);
+        EXPECT_TRUE(kind.fallback_text.empty() && kind.feature.empty());
+        EXPECT_EQ(kind.local, LocalScope::None);
+        break;
+      case MessageCategory::LocalLine:
+        EXPECT_EQ(kind.sender, MessageSender::NoOne) << "never received";
+        EXPECT_EQ(kind.lifetime_ms, 0) << "never sent";
+        EXPECT_EQ(CarrierOf(kind), MessageCarrier::None);
+        EXPECT_NE(kind.local, LocalScope::None) << "about this device, or derivable on every device";
+        EXPECT_NE(kind.line, MessageLine::None) << "a Local line is a line";
+        break;
+      case MessageCategory::Fact:
+        EXPECT_GT(kind.lifetime_ms, 0);
+        EXPECT_NE(kind.sender, MessageSender::NoOne);
+        EXPECT_EQ(kind.local, LocalScope::None);
+        break;
+    }
+    if (kind.audience == MessageAudience::OwnDevices && kind.category != MessageCategory::LocalLine) {
+      EXPECT_EQ(kind.sender, MessageSender::OwnAccount) << "to our own devices: only they send it";
+    }
+  }
+}
+
+TEST(MessageKindsTest, WhatAKindDerivesAgreesWithItsLifetime) {
+  for (const MessageKind& kind : MessageKinds()) {
+    SCOPED_TRACE(std::string(kind.control_type));
+    EXPECT_LE(kind.lifetime_ms, kRelayFullWindowMs) << "the relay keeps nothing longer";
+    const bool lane = CarrierOf(kind) == MessageCarrier::Lane || kind.line == MessageLine::Opening;
+    const int64_t ttl_s = RelayTtlSecondsOf(kind);
+    if (lane) {
+      if (ttl_s > 0) {
+        EXPECT_GE(ttl_s * 1000, kind.lifetime_ms) << "the relay keeps it as long as it lives";
+        EXPECT_TRUE(ttl_s == 120 || ttl_s == 61 * 60 || ttl_s == 7 * 24 * 60 * 60) << "a fixed tier";
+      } else {
+        EXPECT_GT(kind.lifetime_ms, 7LL * 24 * 60 * 60 * 1000) << "the full window only past the week tier";
+      }
+      EXPECT_EQ(AcceptedAgeMsOf(kind), kind.lifetime_ms);
+      EXPECT_EQ(RetryWindowMsOf(kind), kind.lifetime_ms);
+      EXPECT_LE(SeenRetentionMsOf(kind), IControlLaneSeenStore::kRetentionMs);
+      if (kind.lifetime_ms > IControlLaneSeenStore::kRetentionMs) {
+        EXPECT_TRUE(kind.applies_twice_alike) << "outlives the seen-store: a late repeat must apply alike";
+      }
+    } else {
+      EXPECT_EQ(ttl_s, 0) << "the stream, or never sent: no lane tier";
+    }
+  }
+}
+
+TEST(MessageKindsTest, AKindAnOlderAppDoesNotReadCarriesAFallbackOrWaitsForAFeature) {
+  for (const MessageKind& kind : MessageKinds()) {
+    SCOPED_TRACE(std::string(kind.control_type));
+    if (kind.category != MessageCategory::Fact || kind.released) {
+      continue;
+    }
+    EXPECT_FALSE(kind.stays_on_stream) << "only a released kind keeps the stream without a line";
+    if (kind.line != MessageLine::None) {
+      // An older app shows an unknown System kind as a line with its `text`: one that reads right on any device.
+      EXPECT_FALSE(kind.fallback_text.empty()) << "a visible Fact needs an English fallback";
+      EXPECT_FALSE(NamesSomeone(kind.fallback_text)) << "a fallback names neither 'you' nor the sender";
+    }
+    if (kind.line == MessageLine::None || kind.line == MessageLine::Opening) {
+      // Without a line (or a subject's later states): only devices that show the kind's feature get it.
+      ASSERT_FALSE(kind.feature.empty()) << "a no-line Fact needs a feature gate";
+      EXPECT_NE(FindDeviceFeatureGate(kind.feature), nullptr) << "an undeclared feature";
+      EXPECT_NE(kind.stale, StaleRule::NotState) << "catch-up or stale-safe: a device may gain the feature later";
+    }
+  }
+}
+
+TEST(MessageKindsTest, AFeatureIsABitPerFeatureNotPerKind) {
+  std::set<uint32_t> bits;
+  for (const DeviceFeatureGate& gate : DeviceFeatureGates()) {
+    SCOPED_TRACE(std::string(gate.feature));
+    if (gate.bit) {
+      EXPECT_TRUE(bits.insert(*gate.bit).second) << "a bit spent twice";
+      EXPECT_GT(*gate.bit, (1u << 1)) << "bits 0 and 1 are the file features (CARD_ENTRIES.md)";
+    }
+    const bool used = std::any_of(MessageKinds().begin(), MessageKinds().end(),
+                                  [&gate](const MessageKind& kind) { return kind.feature == gate.feature; });
+    EXPECT_TRUE(used) << "a feature no kind waits for";
+  }
+}
+
+TEST(MessageKindsTest, TheTimelineHoldsLinesOnly) {
+  EXPECT_TRUE(InTimeline(Row("group_invite"), true)) << "the invitation is the line in the 1:1 chat";
+  EXPECT_FALSE(InTimeline(Row("member_joined"), true)) << "a group's event in the 1:1 chat: no line there";
+  EXPECT_TRUE(InTimeline(Row("member_joined"), false)) << "the group's chat: the line its receiver wrote";
+  EXPECT_FALSE(InTimeline(Row("call_invite"), true)) << "a Signal";
+  EXPECT_FALSE(InTimeline(Row("card_ask"), true)) << "an Ask";
+  EXPECT_FALSE(InTimeline(Row("device_features"), true)) << "a lane Fact: never stored";
+  EXPECT_TRUE(InTimeline(Row("call_summary"), true));
+  EXPECT_TRUE(InTimeline(Row("send_failure"), true)) << "a Local line";
+  EXPECT_TRUE(InTimeline(Row("relay_invite"), true)) << "the invitation's line";
+  EXPECT_TRUE(InTimeline(Row("a_kind_of_a_newer_app"), true)) << "unknown: its own text, as an older app shows it";
+  ThreadMessage text;
+  text.text = "hello";
+  EXPECT_TRUE(InTimeline(text, true));
+
+  EXPECT_TRUE(HiddenInDirectThread(Row("group_roster_statement")));
+  EXPECT_TRUE(HiddenInDirectThread(Row("psk_rotate")));
+  EXPECT_FALSE(HiddenInDirectThread(Row("group_invite")));
+  EXPECT_FALSE(HiddenInDirectThread(Row("send_failure"))) << "a Local line is no Fact";
+}
+
+TEST(MessageKindsTest, ANoLineOrQuietKindNeverWakes) {
+  EXPECT_FALSE(MayWakeByKind(Row("member_left")));
+  EXPECT_FALSE(MayWakeByKind(Row("relay_pay_seen")));
+  EXPECT_TRUE(MayWakeByKind(Row("group_invite")));
+  EXPECT_TRUE(MayWakeByKind(Row("relay_invite")));
+  EXPECT_TRUE(MayWakeByKind(Row("call_summary"))) << "by the message: its sender decides";
+  EXPECT_TRUE(QuietByKind(Row("relay_pay_seen")));
+  EXPECT_FALSE(QuietByKind(Row("relay_pay_card")));
+}
+
+TEST(MessageKindsTest, TiersFollowLifetimes) {
+  EXPECT_EQ(RelayTtlSecondsOf(*FindMessageKind("call_invite")), 120) << "live signaling: two minutes";
+  EXPECT_EQ(RelayTtlSecondsOf(*FindMessageKind("card_ask")), 61 * 60) << "the lane's hour";
+  EXPECT_EQ(RelayTtlSecondsOf(*FindMessageKind("file_ask")), 7 * 24 * 60 * 60) << "kept a week";
+  EXPECT_EQ(RelayTtlSecondsOf(*FindMessageKind("relay_invite")), 0) << "an invite's later states: its 90 days";
+  EXPECT_EQ(RelayTtlSecondsOf(*FindMessageKind("member_joined")), 0) << "the stream";
+  EXPECT_TRUE(KeptAWeek("device_features"));
+  EXPECT_TRUE(KeptAWeek("file_offer"));
+  EXPECT_FALSE(KeptAWeek("card_ask"));
+  EXPECT_FALSE(KeptAWeek("not_declared"));
+}
+
+TEST(MessageKindsTest, AFamilyOfDeclaredKindsWaitsAsTheyDerive) {
+  SystemControlFamily family;
+  family.name = "relay_grant";
+  DeclareKinds(family, {"relay_grant", "relay_grant_ack", "relay_grant_ask"});
+  EXPECT_EQ(family.lane_max_age_ms, 60 * 60 * 1000);
+  EXPECT_FALSE(family.week_lane);
+
+  SystemControlFamily week;
+  DeclareKinds(week, {"file_ask"});
+  EXPECT_EQ(week.lane_max_age_ms, kWeekLaneMaxAgeMs);
+  EXPECT_TRUE(week.week_lane);
+
+  SystemControlRegistry registry;
+  SystemControlFamily invites;
+  invites.name = "relay_invite";
+  invites.owns = [](const ThreadMessage& message) { return ControlTypeOf(message) == "relay_invite"; };
+  DeclareKinds(invites, {"relay_invite"});
+  registry.Bind(invites);
+  ASSERT_TRUE(registry.Find(Row("relay_invite")));
+  EXPECT_EQ(registry.Find(Row("relay_invite"))->lane_max_age_ms, kRelayFullWindowMs)
+      << "a kind kept past a week waits its lifetime: not clamped to the lane's hour";
+}
+
+TEST(MessageKindsTest, TheRegistryAdmitsASenderByItsKindsRule) {
+  SystemControlRegistry registry;
+  SystemControlFamily family;
+  family.name = "test";
+  DeclareKinds(family, {"device_features", "relay_invite", "card_ask"});
+  SystemControlContext stranger{.sender_identity = "stranger"};
+  SystemControlContext self{.sender_identity = "self"};
+  SystemControlContext friend_of_ours{.sender_identity = "friend"};
+  EXPECT_TRUE(registry.Admit(family, Row("device_features"), stranger)) << "no rules set: not checked";
+
+  registry.SetSenderRules({.own_account = [] { return std::string("self"); },
+                           .contact = [](const std::string& account) { return account == "friend"; },
+                           .peer = [](const std::string& account) { return account == "friend"; }});
+  EXPECT_FALSE(registry.Admit(family, Row("device_features"), stranger)) << "ours only";
+  EXPECT_TRUE(registry.Admit(family, Row("device_features"), self));
+  EXPECT_FALSE(registry.Admit(family, Row("relay_invite"), stranger)) << "a peer only";
+  EXPECT_TRUE(registry.Admit(family, Row("relay_invite"), friend_of_ours));
+  EXPECT_TRUE(registry.Admit(family, Row("card_ask"), stranger)) << "any account; the family judges";
+  EXPECT_FALSE(registry.Admit(family, Row("not_declared"), friend_of_ours)) << "a family of declared kinds";
+  EXPECT_FALSE(registry.Admit(family, Row("send_failure"), self)) << "a Local line is never received";
+}
+
+TEST(MessageKindsTest, ALocalLinesIdIsTheSameOnEveryDevice) {
+  EXPECT_EQ(LocalLineId("relay_pay_seen", "relay-1:42"), LocalLineId("relay_pay_seen", "relay-1:42"));
+  EXPECT_NE(LocalLineId("relay_pay_seen", "relay-1:42"), LocalLineId("relay_pay_ending", "relay-1:42"));
+}
+
+} // namespace
+} // namespace pp::delivery

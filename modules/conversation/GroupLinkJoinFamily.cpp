@@ -5,20 +5,13 @@
 #include "conversation/types/Names.h"
 
 namespace pp::conversation {
-namespace {
-
-/** A join is live: an answer that waited longer than this in the relay is stale (the joiner stopped waiting). */
-constexpr int64_t kJoinMaxAgeMs = 10 * 60 * 1000;
-
-} // namespace
-
 SystemControlFamily MakeGroupLinkJoinFamily(std::function<std::optional<std::string>()> local_account,
                                             GroupLinkJoinHandlers handlers) {
   SystemControlFamily family;
   family.name = kGroupLinkJoinFamily;
   family.owns = &group_link_join::IsJoinMessage;
   family.on_lane = &group_link_join::IsJoinMessage;
-  family.lane_max_age_ms = kJoinMaxAgeMs;
+  DeclareKinds(family, {kGroupJoinRequestType, kGroupJoinPreviewType, kGroupJoinRefusedType, kGroupJoinConfirmType});
   family.apply = [local_account = std::move(local_account), handlers = std::move(handlers)](
                      ThreadMessage& message, const SystemControlContext& context) -> Roe<void> {
     auto parsed = group_link_join::Parse(message);

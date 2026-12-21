@@ -11,9 +11,6 @@ namespace relay_grant {
 
 namespace {
 
-/** A notice waiting longer than this in the relay is stale: the grantee asks again, the grantor sends again. */
-constexpr int64_t kNoticeMaxAgeMs = 60 * 60 * 1000;
-
 Roe<ThreadMessage> BuildNotice(const char* control_type, const Object& detail, const char* text) {
   Object payload;
   payload.set("control_type", control_type);
@@ -94,7 +91,7 @@ SystemControlFamily MakeFamily(std::function<Roe<void>(const Notice& notice, con
   family.name = kFamily;
   family.owns = is_notice;
   family.on_lane = is_notice;
-  family.lane_max_age_ms = kNoticeMaxAgeMs;
+  DeclareKinds(family, {kGrantControlType, kAckControlType, kAskControlType});
   family.apply = [on_notice = std::move(on_notice)](ThreadMessage& message,
                                                     const SystemControlContext& context) -> Roe<void> {
     auto parsed = Parse(message);

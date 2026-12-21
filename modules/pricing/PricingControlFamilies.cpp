@@ -101,6 +101,9 @@ Roe<void> ApplyBilling(InitiationBillingStore& store, const std::function<int64_
 SystemControlFamily MakeInitiationBillingFamily(InitiationBillingStore& store, std::function<int64_t()> local_floor) {
   SystemControlFamily family;
   family.name = kInitiationBillingFamily;
+  DeclareKinds(family, {InitiationBillingCodec::ControlTypeToWire(InitiationBillingControlType::ChargeRequired),
+                        InitiationBillingCodec::ControlTypeToWire(InitiationBillingControlType::InitiationOffer),
+                        InitiationBillingCodec::ControlTypeToWire(InitiationBillingControlType::InitiationAccept)});
   family.owns = [](const ThreadMessage& message) {
     return InitiationBillingCodec::ControlTypeFromMessage(message).has_value();
   };
@@ -116,6 +119,9 @@ SystemControlFamily MakePaymentPromiseFamily(PaymentPromiseStore& store,
                                              AccountSigningKeyLookup account_key) {
   SystemControlFamily family;
   family.name = kPaymentPromiseFamily;
+  DeclareKinds(family, {PaymentPromiseWireCodec::ControlTypeToWire(PaymentPromiseControlType::PromiseOffer),
+                        PaymentPromiseWireCodec::ControlTypeToWire(PaymentPromiseControlType::PromiseAccept),
+                        PaymentPromiseWireCodec::ControlTypeToWire(PaymentPromiseControlType::PromiseOutcome)});
   family.owns = [](const ThreadMessage& message) {
     return PaymentPromiseWireCodec::ControlTypeFromMessage(message).has_value();
   };

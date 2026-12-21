@@ -124,6 +124,12 @@ Roe<void> ThreadReceivePipeline::ApplyInboundControl(ThreadMessage& message, con
   }
   SystemControlContext context{envelope.sender_contact_id, envelope.relay_created_at_ms, envelope.relay_server_time_ms,
                                envelope.sender_device};
+  // Its kind's sender rule first (MessageKinds): refused quietly, as a message from someone it is not theirs to send.
+  if (auto admitted = controls_->Admit(*family, message, context); !admitted) {
+    log().info << "refused " << family->name << " message_id=" << envelope.message_id << ": "
+               << admitted.error().message;
+    return admitted;
+  }
   auto applied = family->apply(message, context);
   if (!applied && outcome_on_failure) {
     MarkReceiveFailure(*outcome_on_failure, envelope.sender_contact_id, ReceiveFailure::ApplyFailed,
@@ -151,9 +157,9 @@ void ThreadReceivePipeline::MaybeSuppressInboxChrome(ThreadReceiveOutcome& outco
   if (controls_ && controls_->Quiet(message)) {
     outcome.suppress_inbox_chrome = true;
   }
-  // A membership event arrives in the direct chat with its sender (the group thread has its own line): no unread
-  // count, preview or notice for it there. Only the invitation is news in that chat.
-  if (GroupMembershipCodec::IsHiddenInDirectThread(message)) {
+  // A Fact with no line in the direct chat it travels in (a group's event: the group thread has its own line): no
+  // unread count, preview or notice for it there (InTimeline). Only the invitation is news in that chat.
+  if (HiddenInDirectThread(message)) {
     outcome.suppress_inbox_chrome = true;
   }
 }

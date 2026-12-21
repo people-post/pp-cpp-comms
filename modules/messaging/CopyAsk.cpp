@@ -7,13 +7,6 @@
 namespace pp::messaging {
 namespace copy_ask {
 
-namespace {
-
-/** How long an ask may wait in the relay and still be answered. */
-constexpr int64_t kCopyAskMaxAgeMs = 60 * 60 * 1000;
-
-} // namespace
-
 Roe<ThreadMessage> BuildNotice(const CopyAsk& ask) {
   if (ask.message_id.empty() || ask.to_device.empty() || ask.from_device.empty()) {
     return Error("copy ask: a message, the device that sent it and ours");
@@ -69,7 +62,7 @@ SystemControlFamily MakeFamily(std::function<void(CopyAsk ask, std::string asker
   family.name = kCopyAskFamily;
   family.owns = is_ask;
   family.on_lane = is_ask;
-  family.lane_max_age_ms = kCopyAskMaxAgeMs;
+  DeclareKinds(family, {kCopyAskControlType}); // an Ask, an hour
   family.apply = [answer = std::move(answer)](ThreadMessage& message,
                                               const SystemControlContext& context) -> Roe<void> {
     auto parsed = Parse(message);
