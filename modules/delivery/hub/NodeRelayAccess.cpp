@@ -119,9 +119,7 @@ void NodeRelayAccess::Open(const std::string& data_dir, Ports ports) {
       mark(account, relay_id, invitee, state);
     }
   };
-  invites.joined = [this](const OurNodeRelay& relay, const std::string& invitee) {
-    return JoinedAtRelay(relay, invitee);
-  };
+  invites.joined = [this](const IssuedInvite& issued) { return JoinedAtRelay(issued); };
   invites.still_admitted = [this](const RelayId& relay_id) -> Roe<bool> {
     if (!payments_) {
       return Error("node relay: closed");
@@ -139,8 +137,8 @@ void NodeRelayAccess::Open(const std::string& data_dir, Ports ports) {
     std::lock_guard lock(mu_);
     return account_ports_.invitable && account_ports_.invitable(account);
   };
-  invites.revoke_at_relay = [this](const OurNodeRelay& relay, const std::string& invitee, const bool delete_mail) {
-    return RevokeAtRelay(relay, invitee, delete_mail);
+  invites.revoke_at_relay = [this](const IssuedInvite& issued, const bool delete_mail) {
+    return RevokeAtRelay(issued, delete_mail);
   };
   invites.drop_relay = [this](const RelayId& relay_id) {
     if (workflow_) {
@@ -181,25 +179,42 @@ void NodeRelayAccess::SetAccountPorts(AccountPorts ports) {
   account_ports_ = std::move(ports);
 }
 
-Roe<void> NodeRelayAccess::RevokeAtRelay(const OurNodeRelay& relay, const std::string& invitee,
-                                         const bool delete_mail) {
-  const std::string key = NodeRelayKey(relay.relay_id);
-  std::shared_ptr<AmpRelayTransport> transport;
+std::shared_ptr<AmpRelayTransport> NodeRelayAccess::OwnRelayTransport(const IssuedInvite& issued) {
+  const std::string key = NodeRelayKey(issued.relay_id);
+  std::lock_guard lock(mu_);
+  for (const Clients& clients : clients_) {
+    if (clients.key == key && clients.transport) {
+      return clients.transport; // listed here
+    }
+  }
+  if (call_port_ == nullptr || issued.link.peer_id.empty()) {
+    return nullptr;
+  }
+  // Not listed on this device (another device of ours invited): reached at the opening's link.
+  const NodeRelayLink& link = issued.link;
+  if (!link.relays.empty()) {
+    call_port_->NameRelays(link.peer_id, link.relays);
+  }
+  auto transport =
+      std::make_shared<AmpRelayTransport>(call_port_, link.peer_id, RelayDialHints(link.peer_id, link.addrs));
+  std::erase_if(claims_, [](const std::weak_ptr<AmpRelayTransport>& held) { return held.expired(); });
+  claims_.push_back(transport);
+  return transport;
+}
+
+Roe<void> NodeRelayAccess::RevokeAtRelay(const IssuedInvite& issued, const bool delete_mail) {
+  const std::shared_ptr<AmpRelayTransport> transport = OwnRelayTransport(issued);
   RelayAuthSigner signer;
   {
     std::lock_guard lock(mu_);
-    for (const Clients& clients : clients_) {
-      if (clients.key == key) {
-        transport = clients.transport;
-      }
-    }
     signer = signer_;
   }
   const std::string account = ports_.account_id ? ports_.account_id() : std::string();
+  const std::string& invitee = issued.invitee_account_id;
   if (!transport || account.empty()) {
     return AppError::Network(Err::Network::Unreachable, "our relay is not reached now");
   }
-  NodeRelayAudience audience(relay.peer_id);
+  NodeRelayAudience audience(issued.link.peer_id);
   const int64_t timestamp = util::NowUnixMs();
   auto signed_call =
       SignRelayCommand(&audience, signer, timestamp, [&](const std::string& peer, const pp::ExtArea& ext) {
@@ -237,22 +252,13 @@ void NodeRelayAccess::MembershipRevoked(const RelayId& relay_id) {
   post ? post(revoked) : revoked();
 }
 
-Roe<bool> NodeRelayAccess::JoinedAtRelay(const OurNodeRelay& relay, const std::string& invitee) {
-  const std::string key = NodeRelayKey(relay.relay_id);
-  std::shared_ptr<AmpRelayTransport> transport;
-  {
-    std::lock_guard lock(mu_);
-    for (const Clients& clients : clients_) {
-      if (clients.key == key) {
-        transport = clients.transport;
-      }
-    }
-  }
+Roe<bool> NodeRelayAccess::JoinedAtRelay(const IssuedInvite& issued) {
+  const std::shared_ptr<AmpRelayTransport> transport = OwnRelayTransport(issued);
   if (!transport) {
     return AppError::Network(Err::Network::Unreachable, "our relay is not reached now");
   }
   Object body;
-  body.set("account_id", invitee); // the call's path parameter, in the body over Amp (AMP.md)
+  body.set("account_id", issued.invitee_account_id); // the call's path parameter, in the body over Amp (AMP.md)
   auto answer = transport->Call("account_card", body);
   if (!answer) {
     return answer.error();

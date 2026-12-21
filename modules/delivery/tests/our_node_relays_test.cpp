@@ -99,6 +99,16 @@ TEST(OurNodeRelaysTest, TheFileReadsBackAndANewerAppsFileIsLeftAlone) {
                                                         .registration_id = "r1",
                                                         .at_ms = 5};
   EXPECT_EQ(OurNodeRelaysFromJson(OurNodeRelaysToJson(list)), list);
+  // An invite we issued, kept from its opening: where its relay is goes with it (a device may not list the relay).
+  list.issued.push_back(IssuedInvite{.relay_id = IdOf(3),
+                                     .invitee_account_id = "account:bob",
+                                     .issued_at = 1,
+                                     .expires_at = 2,
+                                     .link = NodeRelayLink{.peer_id = RelayOf(3).peer_id, .relay_id = IdOf(3)},
+                                     .joined = true});
+  EXPECT_EQ(OurNodeRelaysFromJson(OurNodeRelaysToJson(list)), list);
+  EXPECT_TRUE(WithNodeRelayRemoved(WithNodeRelayAdded(list, RelayOf(3)).value(), IdOf(3))->issued.empty())
+      << "our relay removed: its invites go with it";
   list.delivery = DeliveryMode::All;
   EXPECT_EQ(OurNodeRelaysFromJson(OurNodeRelaysToJson(list))->delivery, DeliveryMode::All)
       << "the person's choice kept";

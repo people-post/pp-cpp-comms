@@ -280,6 +280,11 @@ public:
   void NotifyMessagesChanged();
   void SetOnDeliveryNotice(std::function<void(const DeliveryNotice&)> callback);
   /**
+   * A sent copy another device of ours made, filed here (as stored): what it means beyond the row is the caller's
+   * (a node invite's opening: the invite kept as ours). On the receiving thread; set before the receive runs.
+   */
+  void SetOnSiblingCopy(std::function<void(const ThreadMessage&)> callback);
+  /**
    * Something `account` sent needs a newer app here (a message kept as "update to view", a newer account card):
    * its chat says so. In memory, since this run.
    */
@@ -432,6 +437,8 @@ private:
    */
   void NotePeerNeedsUpdate(const std::string& account, const std::string& detail);
   void MaybeEnqueueAttachmentDownload(const RelayReceiveOutcome& outcome);
+  /** A filed sent copy of ours: its attachment fetched, and SetOnSiblingCopy told. */
+  void NoteSiblingCopy(const RelayReceiveOutcome& outcome);
   /**
    * A 1:1 message's request (or one of its copies) ended: its row as ApplyOutcomeToRow marks it (failed only when
    * nothing of it is still being tried), and the reason told when it failed now.
@@ -526,6 +533,7 @@ private:
   std::string support_account_id_;
   std::function<void()> on_messages_changed_;
   std::function<void(const DeliveryNotice&)> on_delivery_notice_;
+  std::function<void(const ThreadMessage&)> on_sibling_copy_;
   std::function<void(std::string, std::string, std::string, bool)> on_background_unread_;
   std::function<void(std::string, std::string)> on_inbound_message_;
   InboundThreadIndex inbound_threads_;

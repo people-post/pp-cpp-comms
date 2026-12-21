@@ -168,10 +168,12 @@ private:
     /** The store's bytes channels (StoreReachOf). */
     std::shared_ptr<AmpStoreChannelOpener> store_opener;
   };
-  /** Our relay `relay` is told the invite of `invitee` ended: its signed `invite-revoke`, over Amp. */
-  Roe<void> RevokeAtRelay(const OurNodeRelay& relay, const std::string& invitee, bool delete_mail);
-  /** Whether our relay `relay` knows `invitee` (`account_card`: its card, or not registered). */
-  Roe<bool> JoinedAtRelay(const OurNodeRelay& relay, const std::string& invitee);
+  /** Our relay of `issued`: its clients' transport when listed here, else one to the opening's link (none: no mesh). */
+  std::shared_ptr<AmpRelayTransport> OwnRelayTransport(const IssuedInvite& issued);
+  /** Our relay is told the invite `issued` ended: its signed `invite-revoke`, over Amp. */
+  Roe<void> RevokeAtRelay(const IssuedInvite& issued, bool delete_mail);
+  /** Whether our relay knows the invitee of `issued` (`account_card`: its card, or not registered). */
+  Roe<bool> JoinedAtRelay(const IssuedInvite& issued);
   /**
    * Another account's relay `relay_id` says its owner revoked us (a poll's or a quote's `"membership": "revoked"`): it
    * goes at once (RelayInvites::Revoked), on a worker, off the caller's thread (the poll's, a quote's).

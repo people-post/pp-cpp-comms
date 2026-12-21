@@ -25,13 +25,17 @@ namespace pp::delivery {
 inline constexpr size_t kMaxOurNodeRelays = 4; // the card's amp_relays bound (pp-specs CARD_ENTRIES.md)
 
 /**
- * An invite we issued to our relay (we own it): to whom, for how long, and whether its invitee joined (our relay says
- * so: `account_card`). Ended invites are not kept.
+ * An invite we issued to our relay (we own it): to whom, for how long, where the relay is, and whether its invitee
+ * joined (our relay says so: `account_card`). Each device of ours derives it from the opening it holds — its own, or
+ * the sent copy another device of ours filed — never synced. Ended invites are not kept.
  */
 struct IssuedInvite {
+  RelayId relay_id;
   std::string invitee_account_id;
   int64_t issued_at = 0;
   int64_t expires_at = 0;
+  /** Where the relay is, as the opening's link: a device that does not list the relay reaches it there. */
+  NodeRelayLink link;
   /** The invitee registered at our relay (read there). The relay holds the membership from then on. */
   bool joined = false;
 
@@ -67,8 +71,6 @@ struct OurNodeRelay {
   /** Its certificate as last accepted (standard base64): checked again on each connection, the sequence never lower. */
   std::string certificate_b64;
   RelayRegistrationRecord registration;
-  /** Ours (we own it): the invites we issued to it, by invitee. */
-  std::vector<IssuedInvite> invites;
 
   bool operator==(const OurNodeRelay&) const = default;
 };
@@ -90,6 +92,8 @@ struct OurNodeRelaysList {
   DeliveryMode delivery = DeliveryMode::First;
   /** Invites to other accounts' relays, one per relay, the newest kept: pending, or the admission of one added. */
   std::vector<ReceivedInvite> received;
+  /** Invites we issued to our relays, one per relay and invitee, the newest kept (listed here or not). */
+  std::vector<IssuedInvite> issued;
 
   const OurNodeRelay* Find(const RelayId& relay_id) const;
   /** By NodeRelayKey; null for any other key. */

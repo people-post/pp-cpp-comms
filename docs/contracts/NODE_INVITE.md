@@ -53,10 +53,17 @@ owner's line: waiting → joined → ended.
 
 - **Joined:** the owner's app reads its relay's `account_card` for each invitee not yet joined (over Amp, body
   `{"account_id": …}`; not registered until the invitee registers), in the relay check it already runs (at start, on a
-  contacts change, and every 6 hours). The invitee's line reads joined once it joined there.
+  contacts change, and every 6 hours), and when the person looks: the relay's invites listed, or the chat with the
+  invitee opened (each invite at most once per 3 minutes, off the caller's thread). The invitee's line reads joined
+  once it joined there.
+- **Every device of the owner** keeps the invite from the opening row it holds: its own, or the sent copy another
+  device of ours sent (`RelayInvites::OnOwnOpening`; relay id, invitee, issued and expiry, the relay's link). Nothing is
+  synced: each reads joined from the relay itself, reaching a relay it does not list at the opening's link.
 - **Ended:** the owner revoked it (the relay's signed `invite-revoke`), or it ran out unjoined. The invitee's line
   reads ended when its relay says `"membership": "revoked"` on a `poll_inbox`, `pay-quote` or status answer: the
-  relay goes at once, as for a provider's `receipt_revoked`.
+  relay goes at once, as for a provider's `receipt_revoked`. A revoke shows ended on the device that made it; another
+  device of the owner learns nothing of it from the relay — `account_card` answers the same for a revoked member
+  whose registration is held — so its line stays joined, or ends when the invite runs out unjoined.
 - **Not now:** the invitee's choice hides the card on that device only. Nothing is sent; the owner's line stays
   waiting until the invite runs out.
 

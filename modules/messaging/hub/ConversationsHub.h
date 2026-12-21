@@ -575,6 +575,12 @@ public:
   Roe<void> InviteToMyRelay(const std::string& account_id, const RelayId& relay_id);
   Roe<void> RevokeRelayInvites(const std::string& account_id, bool delete_mail);
   std::vector<IssuedInvite> RelayInvitesIssued(const RelayId& relay_id);
+  /**
+   * Our invites not joined yet to `relay_id` and/or of `invitee` (none: any) are read at our relays, off the caller's
+   * thread, each at most once per few minutes (RelayInvites::Read): the person looks (the relay's invites, the chat
+   * with the invitee), so a join shows then. RelayInvitesIssued asks it.
+   */
+  void ReadRelayInvitesSoon(const std::optional<RelayId>& relay_id, const std::optional<std::string>& invitee);
   std::vector<ReceivedInvite> PendingRelayInvites();
   Roe<void> AcceptRelayInvite(const RelayId& relay_id);
   /** "Not now" on an invite to someone else's relay: hidden on this device, nobody told; a new invite asks again. */

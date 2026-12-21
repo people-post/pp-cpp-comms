@@ -161,6 +161,7 @@ Roe<OurNodeRelaysList> WithNodeRelayRemoved(const OurNodeRelaysList& list, const
   }
   OurNodeRelaysList next = list;
   std::erase_if(next.relays, [&relay_id](const OurNodeRelay& relay) { return relay.relay_id == relay_id; });
+  std::erase_if(next.issued, [&relay_id](const IssuedInvite& issued) { return issued.relay_id == relay_id; });
   return next;
 }
 
@@ -187,20 +188,6 @@ std::string OurNodeRelaysToJson(const OurNodeRelaysList& list) {
     }
     entry.set("certificate_b64", relay.certificate_b64);
     entry.set("registration", RecordToObject(relay.registration));
-    if (!relay.invites.empty()) {
-      std::vector<Value> invites;
-      for (const IssuedInvite& issued : relay.invites) {
-        Object invite;
-        invite.set("invitee_account_id", issued.invitee_account_id);
-        invite.set("issued_at", issued.issued_at);
-        invite.set("expires_at", issued.expires_at);
-        if (issued.joined) {
-          invite.set("joined", true);
-        }
-        invites.push_back(ObjectValue(std::move(invite)));
-      }
-      entry.set("invites", ArrayValue(std::move(invites)));
-    }
     relays.push_back(ObjectValue(std::move(entry)));
   }
   Object root;
@@ -221,6 +208,22 @@ std::string OurNodeRelaysToJson(const OurNodeRelaysList& list) {
       received.push_back(ObjectValue(std::move(entry)));
     }
     root.set("received_invites", ArrayValue(std::move(received)));
+  }
+  if (!list.issued.empty()) {
+    std::vector<Value> issued;
+    for (const IssuedInvite& invite : list.issued) {
+      Object entry;
+      entry.set("relay_id", invite.relay_id.ToString());
+      entry.set("invitee_account_id", invite.invitee_account_id);
+      entry.set("issued_at", invite.issued_at);
+      entry.set("expires_at", invite.expires_at);
+      entry.set("link", EncodeRelayLink(invite.link).valueOr(""));
+      if (invite.joined) {
+        entry.set("joined", true);
+      }
+      issued.push_back(ObjectValue(std::move(entry)));
+    }
+    root.set("issued_invites", ArrayValue(std::move(issued)));
   }
   return DumpJson(root);
 }
@@ -268,19 +271,6 @@ std::optional<OurNodeRelaysList> OurNodeRelaysFromJson(const std::string& text) 
       if (const Object* record = entry->getObject("registration")) {
         relay.registration = RecordFromObject(*record);
       }
-      if (const Array* invites = entry->getArray("invites")) {
-        for (const Value& value : invites->elements) {
-          const Object* invite = asObject(value);
-          if (invite == nullptr || invite->getString("invitee_account_id").value_or("").empty()) {
-            continue;
-          }
-          IssuedInvite issued{.invitee_account_id = invite->getString("invitee_account_id").value_or(""),
-                              .issued_at = invite->getIf<int64_t>("issued_at").value_or(0),
-                              .expires_at = invite->getIf<int64_t>("expires_at").value_or(0),
-                              .joined = invite->getIf<bool>("joined").value_or(false)};
-          relay.invites.push_back(std::move(issued));
-        }
-      }
       list.relays.push_back(std::move(relay));
     }
   }
@@ -295,6 +285,23 @@ std::optional<OurNodeRelaysList> OurNodeRelaysFromJson(const std::string& text) 
                                                .link = std::move(*link),
                                                .not_now = entry->getIf<bool>("not_now").value_or(false)});
       }
+    }
+  }
+  if (const Array* issued = root->getArray("issued_invites")) {
+    for (const Value& value : issued->elements) {
+      const Object* entry = asObject(value);
+      const auto relay_id = RelayId::Parse(entry ? entry->getString("relay_id").value_or("") : std::string());
+      auto link = FindRelayLink(entry ? entry->getString("link").value_or("") : std::string());
+      const std::string invitee = entry ? entry->getString("invitee_account_id").value_or("") : std::string();
+      if (!relay_id || relay_id->empty() || !link || link->relay_id != *relay_id || invitee.empty()) {
+        continue;
+      }
+      list.issued.push_back(IssuedInvite{.relay_id = *relay_id,
+                                         .invitee_account_id = invitee,
+                                         .issued_at = entry->getIf<int64_t>("issued_at").value_or(0),
+                                         .expires_at = entry->getIf<int64_t>("expires_at").value_or(0),
+                                         .link = std::move(*link),
+                                         .joined = entry->getIf<bool>("joined").value_or(false)});
     }
   }
   return list;
@@ -337,6 +344,7 @@ Roe<void> OurNodeRelaysStore::Replace(const OurNodeRelaysList& list) {
   OurNodeRelaysList next;
   next.delivery = list.delivery;
   next.received = list.received;
+  next.issued = list.issued;
   for (OurNodeRelay relay : list.relays) {
     if (next.relays.size() == kMaxOurNodeRelays) {
       break;

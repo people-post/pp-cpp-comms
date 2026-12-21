@@ -263,7 +263,12 @@ TEST_F(NodeRelayAccessTest, ARevokeIsTheOwnersSignedCallToItsRelay) {
   PumpInBackground();
   OurNodeRelaysList list = access_.Store()->List();
   list.relays[0].peer_id = mesh_->peer_id_b;
-  list.relays[0].invites.push_back(IssuedInvite{.invitee_account_id = "account:bob", .issued_at = 1, .expires_at = 2});
+  list.issued.push_back(
+      IssuedInvite{.relay_id = list.relays[0].relay_id,
+                   .invitee_account_id = "account:bob",
+                   .issued_at = 1,
+                   .expires_at = 2,
+                   .link = NodeRelayLink{.peer_id = mesh_->peer_id_b, .relay_id = list.relays[0].relay_id}});
   ASSERT_TRUE(access_.Store()->Replace(list));
   std::vector<std::pair<std::string, relay_invite::LineState>> marked;
   access_.SetAccountPorts(
@@ -282,7 +287,7 @@ TEST_F(NodeRelayAccessTest, ARevokeIsTheOwnersSignedCallToItsRelay) {
     EXPECT_EQ(body->getIf<int64_t>("delete_mail").value_or(0), 1);
     EXPECT_FALSE(body->getString("signature").value_or("").empty()) << "signed by us";
   }
-  EXPECT_TRUE(access_.Store()->List().relays[0].invites.empty()) << "nothing is sent: the relay tells the invitee";
+  EXPECT_TRUE(access_.Store()->List().issued.empty()) << "nothing is sent: the relay tells the invitee";
   ASSERT_EQ(marked.size(), 1u);
   EXPECT_EQ(marked[0],
             (std::pair<std::string, relay_invite::LineState>{"account:bob", relay_invite::LineState::Ended}));
@@ -297,8 +302,12 @@ TEST_F(NodeRelayAccessTest, AnInviteeOurRelayKnowsHasJoined) {
   Attach();
   PumpInBackground();
   OurNodeRelaysList list = access_.Store()->List();
-  list.relays[0].invites.push_back(
-      IssuedInvite{.invitee_account_id = "account:bob", .issued_at = 1, .expires_at = 4102444800000});
+  list.issued.push_back(
+      IssuedInvite{.relay_id = list.relays[0].relay_id,
+                   .invitee_account_id = "account:bob",
+                   .issued_at = 1,
+                   .expires_at = 4102444800000,
+                   .link = NodeRelayLink{.peer_id = mesh_->peer_id_b, .relay_id = list.relays[0].relay_id}});
   ASSERT_TRUE(access_.Store()->Replace(list));
   std::vector<relay_invite::LineState> marked;
   access_.SetAccountPorts({.mark = [&marked](const std::string&, const RelayId&, const std::string&,
@@ -313,12 +322,42 @@ TEST_F(NodeRelayAccessTest, AnInviteeOurRelayKnowsHasJoined) {
     ASSERT_NE(body, nullptr);
     EXPECT_EQ(body->getString("account_id").value_or(""), "account:bob");
   }
-  ASSERT_EQ(access_.Store()->List().relays[0].invites.size(), 1u);
-  EXPECT_TRUE(access_.Store()->List().relays[0].invites[0].joined);
+  ASSERT_EQ(access_.Store()->List().issued.size(), 1u);
+  EXPECT_TRUE(access_.Store()->List().issued[0].joined);
   EXPECT_EQ(marked, std::vector<relay_invite::LineState>{relay_invite::LineState::Joined});
   access_.Invites()->Check();
   std::lock_guard lock(mu);
   EXPECT_EQ(calls.size(), 1u) << "a member is not read again: the relay holds it";
+}
+
+// Another device of ours sent the invite: this one does not list the relay, and reads it at the opening's link.
+TEST_F(NodeRelayAccessTest, AnInviteAnotherDeviceOfOursSentIsReadAtItsLink) {
+  std::mutex mu;
+  std::vector<Object> calls;
+  ServeRelay(mu, calls, R"({"status":200,"body":{"account_id":"account:bob"}})");
+  OurNodeRelaysList list = access_.Store()->List();
+  list.issued.push_back(
+      IssuedInvite{.relay_id = IdOf(0x22),
+                   .invitee_account_id = "account:bob",
+                   .issued_at = 1,
+                   .expires_at = 4102444800000,
+                   .link = NodeRelayLink{.peer_id = mesh_->peer_id_b, .relay_id = IdOf(0x22), .addrs = {mesh_->ma_b}}});
+  ASSERT_TRUE(access_.Store()->Replace(list));
+  ASSERT_EQ(access_.Store()->List().Find(IdOf(0x22)), nullptr) << "not listed here";
+  std::vector<relay_invite::LineState> marked;
+  access_.SetAccountPorts({.mark = [&marked](const std::string&, const RelayId&, const std::string&,
+                                             const relay_invite::LineState state) { marked.push_back(state); },
+                           .invitable = [](const std::string&) { return true; }});
+  Attach();
+  PumpInBackground();
+  access_.Invites()->Read(IdOf(0x22), std::nullopt);
+  {
+    std::lock_guard lock(mu);
+    ASSERT_EQ(calls.size(), 1u);
+    EXPECT_EQ(calls[0].getString("op").value_or(""), "account_card");
+  }
+  EXPECT_TRUE(access_.Store()->List().issued[0].joined);
+  EXPECT_EQ(marked, std::vector<relay_invite::LineState>{relay_invite::LineState::Joined});
 }
 
 // A friend's relay whose owner revoked us says so on each poll's answer: the relay goes at once, as for a provider's

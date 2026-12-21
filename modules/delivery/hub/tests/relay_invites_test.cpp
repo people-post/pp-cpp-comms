@@ -77,19 +77,19 @@ struct Side {
         relay_invite::Mark(row, relay_id, invitee, state);
       }
     };
-    ports.revoke_at_relay = [this](const OurNodeRelay&, const std::string& invitee, bool delete_mail) -> Roe<void> {
+    ports.revoke_at_relay = [this](const IssuedInvite& issued, bool delete_mail) -> Roe<void> {
       if (relay_down) {
         return Error("relay down");
       }
-      revoked.push_back(invitee + (delete_mail ? " +mail" : ""));
+      revoked.push_back(issued.invitee_account_id + (delete_mail ? " +mail" : ""));
       return {};
     };
-    ports.joined = [this](const OurNodeRelay&, const std::string& invitee) -> Roe<bool> {
+    ports.joined = [this](const IssuedInvite& issued) -> Roe<bool> {
       ++cards_read;
       if (relay_down) {
         return Error("relay down");
       }
-      return registered.count(invitee) > 0;
+      return registered.count(issued.invitee_account_id) > 0;
     };
     ports.still_admitted = [this](const RelayId&) -> Roe<bool> {
       ++asked;
@@ -384,6 +384,64 @@ TEST_F(RelayInvitesTest, AnOlderOpeningAgainIsAppliedToTheSameEffect) {
   ASSERT_TRUE(bob.OnOpening(**opening, ann_.me.id, older));
   ASSERT_EQ(bob.Pending().size(), 1u);
   EXPECT_EQ(bob.Pending()[0].invite.issued_at, kNow + kDayMs) << "the newest kept";
+}
+
+// Every device of the owner reads the same line: one that did not send the invite keeps it from the sent copy it
+// filed, and reads joined from the relay as the sender does. Nothing is synced.
+TEST_F(RelayInvitesTest, AnotherDeviceOfTheOwnerKeepsTheInviteFromItsSentCopyAndReadsJoined) {
+  RelayInvites ann(ann_.store, ann_.Ports(&known_));
+  Side ann_phone(ann_.me, (dir_ / "ann_phone").string());
+  RelayInvites ann_other(ann_phone.store, ann_phone.Ports(&known_));
+  ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
+  ThreadMessage copy = ann_.opened.at(0).second; // the sent copy the phone files
+  ann_phone.rows.push_back(copy);
+  auto opening = relay_invite::Parse(copy);
+  ASSERT_TRUE(opening && *opening);
+  ann_other.OnOwnOpening(**opening);
+  ann_other.OnOwnOpening(**opening);
+  ASSERT_EQ(ann_other.IssuedTo(IdOf(0x21)).size(), 1u) << "kept once, from the row";
+  EXPECT_EQ(ann_other.IssuedTo(IdOf(0x21))[0].link.peer_id, "QmAnnsRelay") << "where to read it, unlisted here";
+  EXPECT_EQ(ann_other.IssuedTo(IdOf(0x21))[0], ann.IssuedTo(IdOf(0x21))[0]) << "the same record as the sender's";
+
+  ann_phone.registered.insert(bob_.me.id);
+  ann_other.Check();
+  EXPECT_TRUE(ann_other.IssuedTo(IdOf(0x21))[0].joined);
+  ASSERT_EQ(ann_phone.marked.size(), 1u);
+  EXPECT_EQ(ann_phone.marked[0].state, LineState::Joined);
+  EXPECT_EQ((*relay_invite::Parse(ann_phone.rows[0]))->state, LineState::Joined) << "its line reads joined";
+
+  // One of another account, or one that ran out, is not ours to keep.
+  RelayInvites bob(bob_.store, bob_.Ports(&known_));
+  bob.OnOwnOpening(**opening);
+  EXPECT_TRUE(bob.IssuedTo(IdOf(0x21)).empty());
+  Side ann_tablet(ann_.me, (dir_ / "ann_tablet").string());
+  ann_tablet.now = kNow + kMaxRelayInviteLifetimeMs;
+  RelayInvites ann_late(ann_tablet.store, ann_tablet.Ports(&known_));
+  ann_late.OnOwnOpening(**opening);
+  EXPECT_TRUE(ann_late.IssuedTo(IdOf(0x21)).empty());
+}
+
+// The app looked (the relay's invites, the chat with the invitee): a waiting invite is read then, at most once per few
+// minutes; the 6-hour check reads every one.
+TEST_F(RelayInvitesTest, AnInviteIsReadWhenTheAppLooksAtMostOncePerFewMinutes) {
+  RelayInvites ann(ann_.store, ann_.Ports(&known_));
+  ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
+  ann.Read(IdOf(0x21), std::nullopt);
+  EXPECT_EQ(ann_.cards_read, 1);
+  ann.Read(std::nullopt, bob_.me.id);
+  EXPECT_EQ(ann_.cards_read, 1) << "read a moment ago";
+  ann.Read(IdOf(0x22), std::nullopt);
+  EXPECT_EQ(ann_.cards_read, 1) << "another relay: none of ours there";
+  ann.Check();
+  EXPECT_EQ(ann_.cards_read, 2) << "the check reads every one";
+  ann_.now += RelayInvites::kReadAgainMs;
+  ann_.registered.insert(bob_.me.id);
+  ann.Read(std::nullopt, bob_.me.id);
+  EXPECT_EQ(ann_.cards_read, 3);
+  EXPECT_TRUE(ann.IssuedTo(IdOf(0x21))[0].joined);
+  ann_.now += RelayInvites::kReadAgainMs;
+  ann.Read(IdOf(0x21), std::nullopt);
+  EXPECT_EQ(ann_.cards_read, 3) << "joined: not read again";
 }
 
 TEST(RelayInviteFactTest, TheOpeningRoundTripsAndItsMarksAreTheDevicesOwn) {

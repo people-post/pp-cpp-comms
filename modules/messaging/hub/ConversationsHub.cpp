@@ -342,6 +342,7 @@ void ConversationsHub::DiscardMessagingBringUp() {
     InvalidateRelayRegistrationSignals();
     mesh_messaging_->SetOnMessagesChanged(nullptr);
     mesh_messaging_->SetOnDeliveryNotice(nullptr);
+    mesh_messaging_->SetOnSiblingCopy(nullptr);
     mesh_messaging_->SetOnBackgroundUnread(nullptr);
     mesh_messaging_->SetGroupMembership(nullptr);
     mesh_messaging_->SetOnSiblingNotice(nullptr);
@@ -2510,6 +2511,12 @@ void ConversationsHub::WireRelayGrants() {
              registrations_.RegisterOnOtherRelaysSoon();
            }});
   if (RelayInvites* invites = relays_.NodeRelays().Invites()) {
+    // An opening another device of ours sent: this device keeps the invite too, from the row (nothing synced).
+    mesh_messaging_->SetOnSiblingCopy([invites](const ThreadMessage& row) {
+      if (auto opening = relay_invite::Parse(row); opening && *opening) {
+        invites->OnOwnOpening(**opening);
+      }
+    });
     system_controls_.Bind(relay_invite::MakeFamily(
         [invites](const relay_invite::Opening& opening, const std::string& sender, ThreadMessage& message) {
           return invites->OnOpening(opening, sender, message);
@@ -3551,7 +3558,23 @@ Roe<void> ConversationsHub::RevokeRelayInvites(const std::string& account_id, co
 
 std::vector<IssuedInvite> ConversationsHub::RelayInvitesIssued(const RelayId& relay_id) {
   RelayInvites* const invites = relays_.NodeRelays().Invites();
-  return invites ? invites->IssuedTo(relay_id) : std::vector<IssuedInvite>{};
+  if (!invites) {
+    return {};
+  }
+  ReadRelayInvitesSoon(relay_id, std::nullopt); // the person looks: who joined since, read at the relay
+  return invites->IssuedTo(relay_id);
+}
+
+void ConversationsHub::ReadRelayInvitesSoon(const std::optional<RelayId>& relay_id,
+                                            const std::optional<std::string>& invitee) {
+  AppRuntime::PostWorkerNormal([this, relay_id, invitee]() {
+    if (!IsMessagingReady() || shutdown_requested_.load(std::memory_order_acquire)) {
+      return;
+    }
+    if (RelayInvites* invites = relays_.NodeRelays().Invites()) {
+      invites->Read(relay_id, invitee); // each invite at most once per RelayInvites::kReadAgainMs
+    }
+  });
 }
 
 std::vector<ReceivedInvite> ConversationsHub::PendingRelayInvites() {

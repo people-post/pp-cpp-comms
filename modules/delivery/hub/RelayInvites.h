@@ -9,6 +9,7 @@
 #include "common/Error.h"
 
 #include <functional>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -24,7 +25,8 @@ namespace pp::delivery {
  * - **Ours to give:** the owner invites a contact to a relay we own: an invite signed with our account key (the
  *   provider's authority), 90 days, sent with the relay's link into the 1:1 chat with them (a line in both chats). Our
  *   line reads waiting, then joined once our relay knows the invitee (`account_card`: registered), or ended when we
- *   revoke it or it ran out unjoined (Check). A revoke tells our relay (its signed `invite-revoke`: no new mail for the
+ *   revoke it or it ran out unjoined (Check, Read). Each device of ours keeps the invite from the opening it holds:
+ *   its own, or the sent copy another device of ours filed (OnOwnOpening); none is synced. A revoke tells our relay (its signed `invite-revoke`: no new mail for the
  *   invitee; `delete_mail` deletes what waits); the relay tells the invitee.
  * - **Others' to us:** an invite from the relay's owner — signed by the sender's account key, naming us — is kept
  *   (the newest per relay). A Join asks the relay first: an invite it no longer takes is refused, and the line says
@@ -48,10 +50,13 @@ public:
     std::function<void(const std::string& account, const RelayId& relay_id, const std::string& invitee,
                        relay_invite::LineState state)>
         mark;
-    /** Tells our relay `relay` the invite of `invitee` ended (its signed `invite-revoke`). */
-    std::function<Roe<void>(const OurNodeRelay& relay, const std::string& invitee, bool delete_mail)> revoke_at_relay;
-    /** Whether our relay `relay` knows `invitee` (`account_card`: registered). An error: not known (not reached). */
-    std::function<Roe<bool>(const OurNodeRelay& relay, const std::string& invitee)> joined;
+    /** Tells our relay the invite `issued` ended (its signed `invite-revoke`), reached as listed or at its link. */
+    std::function<Roe<void>(const IssuedInvite& issued, bool delete_mail)> revoke_at_relay;
+    /**
+     * Whether our relay knows the invitee of `issued` (`account_card`: registered), reached as listed or at its link.
+     * An error: not known (not reached).
+     */
+    std::function<Roe<bool>(const IssuedInvite& issued)> joined;
     /**
      * Whether another account's relay `relay_id` still takes the invite we hold (its pay status, the invite with it:
      * `invite_required` when it does not). An error: not known (not reached); the Join goes on.
@@ -81,6 +86,17 @@ public:
    */
   void Check();
   /**
+   * Our invites not joined yet to `relay_id` and/or of `invitee` (none: any), read at our relays as Check reads them,
+   * each at most once per kReadAgainMs: the app looked (its relay's invites, the chat with the invitee). Blocking: a
+   * worker.
+   */
+  void Read(const std::optional<RelayId>& relay_id, const std::optional<std::string>& invitee);
+  /**
+   * An opening of ours another device of ours sent (its sent copy, filed here): the invite it carries is kept as ours
+   * (IssuedInvite, derived from the row, never synced), so this device reads its line as the sender does.
+   */
+  void OnOwnOpening(const relay_invite::Opening& opening);
+  /**
    * An opening from `sender` (its verified account). `message` is it as it will be stored: the opening of an invite to
    * us is marked ours to answer there (Join / Not now).
    */
@@ -99,9 +115,11 @@ public:
   void Revoked(const RelayId& relay_id);
   /** Invites we hold to relays we have not added, not run out, and not put off here ("Not now"). */
   std::vector<ReceivedInvite> Pending() const;
-  /** Who holds an invite of ours to `relay_id`, joined or waiting. */
+  /** Who holds an invite of ours to `relay_id`, joined or waiting (listed here or not). */
   std::vector<IssuedInvite> IssuedTo(const RelayId& relay_id) const;
 
+  /** An invite the app looked at is read at the relay again no sooner than this. */
+  static constexpr int64_t kReadAgainMs = 3LL * 60 * 1000;
   /** A Join of an invite that ended (ran out, revoked, or no longer taken by the relay): the Error's message. */
   static constexpr char kInviteEnded[] = "relay_invite_ended";
   /** No invite to answer (NodeRelaysWorkflow::kNoInvite). */
@@ -114,6 +132,8 @@ private:
   Roe<RelayInvite> Issue(const RelayId& relay_id, const std::string& invitee) const;
   Roe<RelayInvite> CheckInvite(const relay_invite::Opening& opening, const std::string& sender) const;
   /** Our invite of `invitee` to `relay_id`, issued at `issued_at`, read: joined (kept), or ended (dropped). */
+  /** Reads the waiting invites `which` picks (`throttled`: not one read within kReadAgainMs). */
+  void ReadAt(const std::function<bool(const IssuedInvite&)>& which, bool throttled);
   void Settle(const RelayId& relay_id, const std::string& invitee, int64_t issued_at, relay_invite::LineState state);
   /** The invite to `relay_id` ended without our being told: dropped, and its line reads ended. */
   void Ended(const RelayId& relay_id);
@@ -124,6 +144,8 @@ private:
   OurNodeRelaysStore& store_;
   Ports ports_;
   std::mutex mu_;
+  /** When each invite (relay id hex "|" invitee) was last read at its relay (Unix ms): in memory. */
+  std::map<std::string, int64_t> read_at_;
 };
 
 } // namespace pp::delivery
