@@ -26,7 +26,8 @@ line or one released apps read there), the relay's `ttl_s` (the smallest fixed t
 the full window), the age a receiver takes it at, how long its sender tries, how long its id is remembered, whether it
 is in a chat's timeline, news, quiet, and whether it may wake. The fixed tiers stay (an exact value would fingerprint
 the sender).
-**Consequence:** a call's lane signaling is now taken up to 2 minutes old (it was 5), as its relay tier already was.
+**Consequence:** a call's lane signaling would be taken up to 2 minutes old (it was 5), as its relay tier already is.
+The call family keeps 5 minutes until that change lands on its own, with its test.
 
 ## MK003 — A state Fact: a subject and one versioned field per author
 

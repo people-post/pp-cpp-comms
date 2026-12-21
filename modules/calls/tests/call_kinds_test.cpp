@@ -1,4 +1,4 @@
-// Call control's kinds are declared (delivery's MessageKinds): Signals fresh two minutes, and the summary's line.
+// Call control's kinds are declared (delivery's MessageKinds): Signals on the two-minute tier, and the summary's line.
 #include "calls/CallControlFamily.h"
 #include "calls/CallTypes.h"
 
@@ -28,7 +28,7 @@ TEST(CallKindsTest, EveryCallControlTypeIsDeclaredAndTheFamilyOwnsIt) {
       EXPECT_EQ(RelayTtlSecondsOf(*kind), 120) << "a live session's tier";
     }
   }
-  EXPECT_EQ(family.lane_max_age_ms, 2 * 60 * 1000) << "as long as the relay keeps it";
+  EXPECT_EQ(family.lane_max_age_ms, 5 * 60 * 1000) << "taken up to five minutes old, as before";
 }
 
 } // namespace
