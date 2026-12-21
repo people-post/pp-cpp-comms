@@ -1,5 +1,7 @@
 #pragma once
 
+#include "delivery/types/FactField.h"
+
 #include "core/crypto/RelayId.h"
 #include "core/net/OurRelaysStore.h"
 #include "core/net/RelayLink.h"
@@ -24,23 +26,42 @@ namespace pp::delivery {
  */
 inline constexpr size_t kMaxOurNodeRelays = 4; // the card's amp_relays bound (pp-specs CARD_ENTRIES.md)
 
-/** An invite we issued to our relay (we own it): to whom, for how long, and whether its invitee confirmed it. */
+/**
+ * An invite we issued to our relay (we own it): to whom, for how long, our field of it (its state and version,
+ * node_invite) and its invitee's answer when one came.
+ */
 struct IssuedInvite {
   std::string invitee_account_id;
   int64_t issued_at = 0;
   int64_t expires_at = 0;
-  /** The invitee said it kept this one (`relay_invite_ack`); unconfirmed, it goes again at most daily. */
-  bool confirmed = false;
-  /** When it last went (Unix ms). */
-  int64_t sent_at = 0;
+  /**
+   * Ours: issued or renewed; revoked while that is not handed over yet (then it is no longer listed). Only live ones
+   * are the invitee's (Live).
+   */
+  FactField owner{.state = "issued", .version = 1};
+  /** How far `owner` arrived: the opening rides the stream (handed over once sent), the later states the lane. */
+  HandOverMark owner_handed;
+  /** The invitee's: accepted or declined. */
+  std::optional<FactField> answer;
+
+  /** Issued or renewed. */
+  bool Live() const;
 
   bool operator==(const IssuedInvite&) const = default;
 };
 
-/** An invite another account gave us to its relay: pending until we add the relay, then its admission. */
+/**
+ * An invite another account gave us to its relay: pending until we add the relay, then its admission. The owner's
+ * field as we last heard it, and our answer.
+ */
 struct ReceivedInvite {
   RelayInvite invite;
   NodeRelayLink link;
+  FactField owner{.state = "issued", .version = 1};
+  /** Ours: accepted or declined. */
+  std::optional<FactField> answer;
+  /** How far `answer` arrived at the owner (the lane). */
+  HandOverMark answer_handed;
 
   bool operator==(const ReceivedInvite&) const = default;
 };

@@ -3,8 +3,8 @@
 #include "messaging/AtAiParser.h"
 #include "delivery/ChatPayloadCodec.h"
 #include "delivery/DeliveryNotice.h"
-#include "conversation/GroupMembershipCodec.h"
 #include "messaging/QuoteReply.h"
+#include "delivery/types/MessageKinds.h"
 #include "delivery/types/ReactionTypes.h"
 
 #include "core/types/EmojiKey.h"
@@ -104,14 +104,11 @@ std::vector<TranscriptRow> AssembleTranscript(const std::vector<ThreadMessage>& 
     if (family && family->on_lane && family->on_lane(message)) {
       continue; // lane signaling is never a transcript row (an old store may still hold some)
     }
-    if (const auto membership = GroupMembershipCodec::ControlTypeFromMessage(message);
-        membership &&
-        (IsGroupRosterSyncControl(*membership) ||
-         (*membership == GroupMembershipControlType::GroupDissolved && thread_kind != ThreadKind::Group))) {
-      continue; // roster bookkeeping between members, or the dissolve DM: not something to read
-    }
-    if (direct_thread && GroupMembershipCodec::IsHiddenInDirectThread(message)) {
-      continue; // a group's event that travelled as a direct message: the group thread has its own line
+    // The one timeline rule (MessageKinds): a Signal or an Ask is never a line, a Fact is its line only in the direct
+    // chat it travels in (a group's event there: the group thread has its own line; roster bookkeeping; the dissolve).
+    if (!InTimeline(message, direct_thread) ||
+        (!direct_thread && thread_kind != ThreadKind::Group && HiddenInDirectThread(message))) {
+      continue;
     }
     TranscriptRow entry;
     entry.message = message;

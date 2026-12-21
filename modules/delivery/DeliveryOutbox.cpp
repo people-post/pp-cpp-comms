@@ -58,6 +58,20 @@ void DeliveryOutbox::Report(DeliveryOutcome outcome) {
   if (on_outcome_) {
     on_outcome_(outcome);
   }
+  if (outcome.retrying) {
+    return;
+  }
+  std::function<void(bool)> handed;
+  {
+    std::lock_guard lock(mutex_);
+    if (auto it = on_handed_.find(outcome.message_id); it != on_handed_.end()) {
+      handed = std::move(it->second);
+      on_handed_.erase(it);
+    }
+  }
+  if (handed) {
+    handed(outcome.ok);
+  }
 }
 
 void DeliveryOutbox::Finish(DeliveryOutcome outcome) {
@@ -207,6 +221,10 @@ bool DeliveryOutbox::EnqueueLocked(Pending pending) {
 
 void DeliveryOutbox::Send(DeliveryRequest request) {
   request.envelope.row_thread_id = request.thread_id; // the relays that accept a copy are noted on that row
+  if (request.on_handed) {
+    std::lock_guard lock(mutex_);
+    on_handed_[request.message_id] = std::move(request.on_handed);
+  }
   const bool critical = request.critical_lane;
   const uint64_t serial = BeginActive(request.thread_id, request.message_id, !request.group_member.empty());
   if (!critical && request.relay_recipient) {
@@ -281,7 +299,8 @@ void DeliveryOutbox::Send(DeliveryRequest request) {
                         .copy_device = request.copy_device,
                         .relay_recipient = *request.relay_recipient,
                         .serial = serial,
-                        .last_failure = sent.error()};
+                        .last_failure = sent.error(),
+                        .control_window_ms = request.control_window_ms};
         if (RelayStrangerQuota(sent.error())) {
           pending.not_before_ms = util::MonotonicNowMs() + StrangerQuotaRetryAfter(1).count();
         }
@@ -457,7 +476,8 @@ bool DeliveryOutbox::TryAmpFallback(const DeliveryRequest& request, const uint64
 }
 
 bool DeliveryOutbox::RetryControlLater(Pending item, const Error& failure) {
-  const auto delay = ControlRetryAfter(item.attempt_count, util::NowUnixMs() - item.envelope.timestamp, failure);
+  const auto delay = ControlRetryAfter(item.attempt_count, util::NowUnixMs() - item.envelope.timestamp, failure,
+                                       item.control_window_ms);
   if (!delay) {
     return false;
   }
@@ -521,8 +541,13 @@ void DeliveryOutbox::RetryControlNow(Pending item) {
 void DeliveryOutbox::Cancel(const std::string& message_id) {
   std::vector<uint64_t> timers;
   std::vector<std::string> wake; // chats whose later messages waited behind this one, untried
+  std::function<void(bool)> handed;
   {
     std::lock_guard lock(mutex_);
+    if (auto it = on_handed_.find(message_id); it != on_handed_.end()) {
+      handed = std::move(it->second); // ended here: not handed over
+      on_handed_.erase(it);
+    }
     std::vector<std::string> threads;
     std::erase_if(queue_, [&](const Pending& pending) {
       if (pending.message_id != message_id) {
@@ -556,6 +581,9 @@ void DeliveryOutbox::Cancel(const std::string& message_id) {
     AppRuntime::CancelCoordinatorTimer(timer);
   }
   WakeFollowers(wake);
+  if (handed) {
+    handed(false);
+  }
 }
 
 void DeliveryOutbox::PurgeThread(const std::string& thread_id) {
@@ -645,7 +673,8 @@ void DeliveryOutbox::Retry(const std::string& only_thread) {
   std::vector<Pending> dropped; // rows whose request ends here (not sent again)
   std::erase_if(pending, [this, now_ms, &dropped](const Pending& item) {
     const bool control_lane = item.thread_id.empty();
-    if (OutboxSendStillWanted(control_lane, now_ms - item.envelope.timestamp, Paused(item.thread_id))) {
+    if (OutboxSendStillWanted(control_lane, now_ms - item.envelope.timestamp, Paused(item.thread_id),
+                              item.control_window_ms)) {
       return false;
     }
     if (!control_lane) {

@@ -244,6 +244,10 @@ Roe<void> ConversationsFacade::RemoveNodeRelay(const RelayId& relay_id) {
   return hub_.RemoveNodeRelay(relay_id);
 }
 
+Roe<std::string> ConversationsFacade::NodeRelayLinkText(const RelayId& relay_id) {
+  return hub_.NodeRelayLinkText(relay_id);
+}
+
 DeliveryMode ConversationsFacade::Delivery() {
   return hub_.Delivery();
 }
@@ -274,6 +278,10 @@ Roe<void> ConversationsFacade::AcceptRelayInvite(const RelayId& relay_id) {
 
 Roe<void> ConversationsFacade::DeclineRelayInvite(const RelayId& relay_id) {
   return hub_.DeclineRelayInvite(relay_id);
+}
+
+Roe<RelayEndSetOutcome> ConversationsFacade::SetNodeRelayEnd(const RelayId& relay_id, const int64_t ends_at_ms) {
+  return hub_.SetNodeRelayEnd(relay_id, ends_at_ms);
 }
 
 void ConversationsFacade::SetOnOurRelaysChanged(std::function<void()> callback) {

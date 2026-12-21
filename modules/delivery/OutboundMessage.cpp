@@ -1,4 +1,6 @@
 #include "delivery/OutboundMessage.h"
+
+#include "delivery/types/MessageKinds.h"
 #include "delivery/PeerSessions.h"
 
 #include "delivery/ChatPayloadCodec.h"
@@ -321,6 +323,9 @@ RelayCopy DeviceCopy(const std::string& device, PairCopy pair_copy) {
 }
 
 bool RaisesWakePush(const ThreadMessage& message, const SendRelayOptions& options) {
+  if (!MayWakeByKind(message)) {
+    return false; // a Fact with no line, or a quiet one: never news, never a wake (MessageKinds)
+  }
   if (options.wake) {
     return *options.wake;
   }
@@ -379,8 +384,9 @@ RelayEnvelope BuildGroupMemberEnvelope(const ThreadMessage& message, const SendR
   return envelope;
 }
 
-bool OutboxSendStillWanted(const bool control_lane, const int64_t age_ms, const bool thread_paused) {
-  return control_lane ? age_ms <= kControlRetryWindowMs : !thread_paused;
+bool OutboxSendStillWanted(const bool control_lane, const int64_t age_ms, const bool thread_paused,
+                           const int64_t control_window_ms) {
+  return control_lane ? age_ms <= (control_window_ms > 0 ? control_window_ms : kControlRetryWindowMs) : !thread_paused;
 }
 
 namespace {
@@ -449,13 +455,15 @@ bool OutboxRetryAgain(const int attempts, const Error& failure) {
 }
 
 std::optional<std::chrono::milliseconds> ControlRetryAfter(const int attempts, const int64_t age_ms,
-                                                           const Error& failure) {
+                                                           const Error& failure, const int64_t window_ms) {
   if (RelayRefused(failure)) {
     return std::nullopt;
   }
-  const int doublings = std::clamp(attempts - 1, 0, 4);
-  const auto delay = std::min(std::chrono::milliseconds(1000 << doublings), kControlRetryMaxDelay);
-  if (age_ms + delay.count() > kControlRetryWindowMs) {
+  const int64_t window = window_ms > 0 ? window_ms : kControlRetryWindowMs;
+  const int doublings = std::clamp(attempts - 1, 0, 20);
+  const auto cap = age_ms < kControlRetryWindowMs ? kControlRetryMaxDelay : kControlRetrySlowMaxDelay;
+  const auto delay = std::min(std::chrono::milliseconds(1000LL << doublings), cap);
+  if (age_ms + delay.count() > window) {
     return std::nullopt;
   }
   return delay;

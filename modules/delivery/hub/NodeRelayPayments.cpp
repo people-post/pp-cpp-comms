@@ -142,6 +142,31 @@ Roe<RelayOfferSetResult> NodeRelayPayments::SetOfferResult(const RelayId& relay_
   return RelayPaymentClient(reach->transport, reach->audience).OfferSet(*offer);
 }
 
+Roe<RelayEndSetOutcome> NodeRelayPayments::SetEnd(const RelayId& relay_id, const int64_t ends_at_ms) {
+  const std::string ours = ports_.account_id ? ports_.account_id() : std::string();
+  const OurNodeRelaysList list = store_.List();
+  const OurNodeRelay* relay = list.Find(relay_id);
+  if (ours.empty() || relay == nullptr || relay->owner != ours) {
+    return Error("node relay: an end notice is its owner's, and this relay is not ours");
+  }
+  if (ends_at_ms < 0) {
+    return Error("node relay: an end date before 1970");
+  }
+  if (!ports_.sign) {
+    return Error("node relay: no account to sign the end notice");
+  }
+  auto reach = Reach(relay_id);
+  if (!reach) {
+    return reach.error();
+  }
+  auto notice = SignRelayEndNotice(
+      RelayEndNotice{.provider = ours, .relay_id = relay_id, .issued_at = Now(), .ends_at = ends_at_ms}, ports_.sign);
+  if (!notice) {
+    return notice.error();
+  }
+  return RelayPaymentClient(reach->transport, reach->audience).SetEnd(*notice);
+}
+
 Roe<RelayPayQuoteResult> NodeRelayPayments::Ask(const NodeRelayReach& reach, const uint64_t periods,
                                                 const std::optional<Object>& invite) const {
   if (!ports_.account_key || !ports_.sign) {

@@ -161,14 +161,17 @@ RelayEnvelope BuildGroupMemberEnvelope(const ThreadMessage& message, const SendR
 
 // --- The outbox: sends queued after a failed relay attempt ----------------------------------------
 
-/** Control-lane signaling (call control and the like) is not worth sending once this old. */
+/**
+ * A control-lane record is tried promptly this long; one of an undeclared kind, not past it. A declared kind is tried
+ * for its lifetime (MessageKinds: RetryWindowMsOf) — a call's signaling two minutes, a file ask a week.
+ */
 inline constexpr int64_t kControlRetryWindowMs = 2 * 60 * 1000;
 
 /**
- * Whether a queued send is still worth trying: control-lane signaling only within its window, and
- * nothing on a chat whose messaging is paused (integrity broken).
+ * Whether a queued send is still worth trying: a control-lane record only within its window (`control_window_ms`,
+ * its kind's lifetime; 0: kControlRetryWindowMs), and nothing on a chat whose messaging is paused (integrity broken).
  */
-bool OutboxSendStillWanted(bool control_lane, int64_t age_ms, bool thread_paused);
+bool OutboxSendStillWanted(bool control_lane, int64_t age_ms, bool thread_paused, int64_t control_window_ms = 0);
 
 /**
  * After another failed relay attempt (`attempts` so far, the last ending in `failure`): queue it again, or give up
@@ -189,15 +192,19 @@ std::chrono::milliseconds StrangerQuotaRetryAfter(int attempts);
 /** A send refused for the stranger quota is tried at most this many times (about two hours of backoff). */
 inline constexpr int kMaxStrangerQuotaAttempts = 8;
 
-/** The control lane's prompt retries back off to this and stay there for the rest of the window. */
+/** The control lane's prompt retries back off to this and stay there for the prompt window (kControlRetryWindowMs). */
 inline constexpr std::chrono::milliseconds kControlRetryMaxDelay{16000};
+/** Past the prompt window, a longer-lived record's retries keep doubling up to this. */
+inline constexpr std::chrono::milliseconds kControlRetrySlowMaxDelay{5 * 60 * 1000};
 
 /**
  * When to send a control-lane envelope again after its relay send failed (`attempts` sends so far, the
- * last ending in `failure`; the envelope `age_ms` old): 1 s, then doubling to kControlRetryMaxDelay.
- * Signaling is live, so it does not wait for an inbox wake. None when the relay refused the request
- * itself, or when the retry would land past kControlRetryWindowMs.
+ * last ending in `failure`; the envelope `age_ms` old): 1 s, then doubling to kControlRetryMaxDelay while it is in the
+ * prompt window (signaling is live, so it does not wait for an inbox wake), then on to kControlRetrySlowMaxDelay. None
+ * when the relay refused the request itself, or when the retry would land past `window_ms` (its kind's lifetime; 0:
+ * kControlRetryWindowMs).
  */
-std::optional<std::chrono::milliseconds> ControlRetryAfter(int attempts, int64_t age_ms, const Error& failure);
+std::optional<std::chrono::milliseconds> ControlRetryAfter(int attempts, int64_t age_ms, const Error& failure,
+                                                           int64_t window_ms = 0);
 
 } // namespace pp::delivery

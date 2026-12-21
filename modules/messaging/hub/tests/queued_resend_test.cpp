@@ -289,6 +289,40 @@ TEST(QueuedResendRulesTest, WhatIsSentAgainAsItself) {
   EXPECT_FALSE(StoredResendAllowed(public_chat, local));
 }
 
+/** A Fact of ours on the stream: a group's event in the 1:1 chat it travels in (no line there). */
+ThreadMessage OurFact(const std::string& id, const MessageDelivery delivery, const int64_t at,
+                      const std::string& type = "member_left", const bool stored_short = false) {
+  ThreadMessage message = Ours(id, delivery, at, ChatContentType::System);
+  message.sender_contact_id = "account:us"; // as a membership event's row names its sender: our account
+  message.payload_json = std::string(R"({"control_type":")") + type + R"(","detail":"{}")" +
+                         (stored_short ? R"(,"stored_short":true)" : "") + "}";
+  return message;
+}
+
+TEST(QueuedResendRulesTest, AFactOfOursIsSentAgainAsItselfTooButNotARowThatKeptLess) {
+  Thread public_chat;
+  public_chat.kind = ThreadKind::Direct;
+  public_chat.channel = ThreadChannel::E2ePublic;
+  Thread private_chat = public_chat;
+  private_chat.channel = ThreadChannel::E2e;
+  EXPECT_TRUE(StoredFactResendAllowed(public_chat, OurFact("f", MessageDelivery::Pending, 1), "account:us"));
+  EXPECT_TRUE(
+      StoredFactResendAllowed(public_chat, OurFact("f", MessageDelivery::Pending, 1, "group_invite"), "account:us"));
+  EXPECT_FALSE(StoredFactResendAllowed(public_chat, OurFact("f", MessageDelivery::Pending, 1), "account:them"))
+      << "not ours";
+  EXPECT_FALSE(StoredFactResendAllowed(public_chat, OurFact("f", MessageDelivery::Pending, 1, "member_joined", true),
+                                       "account:us"))
+      << "its row keeps the cards as cards: less than was sent";
+  EXPECT_FALSE(
+      StoredFactResendAllowed(public_chat, OurFact("f", MessageDelivery::Pending, 1, "call_invite"), "account:us"))
+      << "a Signal: fresh or lost";
+  EXPECT_FALSE(
+      StoredFactResendAllowed(public_chat, OurFact("f", MessageDelivery::Pending, 1, "send_failure"), "account:us"))
+      << "a Local line is never sent";
+  EXPECT_FALSE(StoredFactResendAllowed(private_chat, OurFact("f", MessageDelivery::Pending, 1), "account:us"))
+      << "strict numbering";
+}
+
 // After a restart: what was still queued goes again (once), what has waited too long is given up, and nothing else is
 // touched — a row the old app marked failed stays as it is (no migration).
 TEST(QueuedResendRulesTest, AfterARestartTheQueuedRowsGoAgainOnce) {
@@ -317,15 +351,20 @@ TEST(QueuedResendRulesTest, AfterARestartTheQueuedRowsGoAgainOnce) {
   add("t1", Ours("delivered", MessageDelivery::Relayed, now - 60'000));
   add("t1", Ours("system", MessageDelivery::Pending, now - 60'000, ChatContentType::System));
   add("t2", Ours("private", MessageDelivery::Pending, now - 60'000));
+  // A group's event in the 1:1 chat (a Fact with no line there): it must arrive, so it goes again — for its lifetime,
+  // not a day.
+  add("t1", OurFact("hidden-fact", MessageDelivery::Pending, now - 2 * kResumeQueuedMaxAgeMs));
 
   add("t1", Ours("this-process", MessageDelivery::Pending, now + 10)); // sent since the start: by its own send
-  const QueuedResumePlan plan = PlanQueuedResume(store, now + 20, now, [](const std::string&) { return false; });
-  EXPECT_EQ(plan.resend, (std::vector<QueuedRow>{{"t1", "queued"}, {"t1", "queued-text"}}));
+  const QueuedResumePlan plan =
+      PlanQueuedResume(store, now + 20, now, [](const std::string&) { return false; }, "account:us");
+  EXPECT_EQ(plan.resend, (std::vector<QueuedRow>{{"t1", "hidden-fact"}, {"t1", "queued"}, {"t1", "queued-text"}}));
   EXPECT_EQ(plan.give_up, (std::vector<QueuedRow>{{"t1", "old"}}));
 
   // A resume while the first one's sends are on their way plans nothing again: each goes once.
   const QueuedResumePlan second = PlanQueuedResume(
-      store, now + 20, now, [](const std::string& id) { return id == "queued" || id == "queued-text"; });
+      store, now + 20, now,
+      [](const std::string& id) { return id == "queued" || id == "queued-text" || id == "hidden-fact"; }, "account:us");
   EXPECT_TRUE(second.resend.empty());
 }
 
@@ -629,6 +668,24 @@ TEST_F(StoredResendTest, AfterAStartTheQueuedRowsShowQueuedThenGoOnceEvenWithATa
   EXPECT_FALSE(mesh_->SendStartedMs("q1"));
 }
 
+TEST_F(StoredResendTest, AfterAStartAGroupsEventStillQueuedGoesAgainOnceAndArrives) {
+  // A membership event of ours, still queued when the app stopped: hidden in this 1:1 chat, so no red mark would ever
+  // send it again. The start sends it, as itself, once.
+  ThreadMessage fact = OurFact("leave", MessageDelivery::Pending, util::NowUnixMs() - 60'000);
+  fact.sender_contact_id = identity_.Get()->account_id;
+  fact.thread_id = chat_.id;
+  ASSERT_TRUE(store_.AppendMessage(fact));
+  mesh_->PrimeQueuedResume();
+  EXPECT_TRUE(mesh_->SendStartedMs("leave"));
+  mesh_->ResumeQueuedSends();
+  Drain();
+  EXPECT_EQ(relay_->SentWithId("leave"), 1u);
+  EXPECT_EQ(Delivery(chat_.id, "leave"), MessageDelivery::Relayed);
+  for (const RelayEnvelope& envelope : relay_->Sent()) {
+    EXPECT_TRUE(envelope.relay_wake_hint.empty()) << "a Fact with no line wakes nobody";
+  }
+}
+
 TEST_F(StoredResendTest, AResumedSendRefusedForGoodEndsRed) {
   Add(chat_.id, "q1", MessageDelivery::Pending);
   relay_->SetFail(true);
@@ -807,6 +864,27 @@ TEST_F(StoredResendTest, AnotherRefusalReasonDoesNotHoldTheChat) {
   EXPECT_EQ(HeldLines(store_, chat_.id), 0u);
 }
 
+// A Fact of ours is never held as a stranger's message and never charged (MESSAGE_CATEGORIES.md § Fact rules): a
+// recipient that charges takes it without a payment, and a stranger quota's refusal leaves it queued, no line.
+TEST_F(StoredResendTest, AFactIsNeverChargedAndNeverHoldsTheChat) {
+  InitiationBillingStore billing(dir_.string());
+  ASSERT_TRUE(billing.SetRelayFloor(bob_.account_id, 100));
+  ASSERT_TRUE(billing.MarkClosed(bob_.account_id));
+  mesh_->SetInitiationBillingStore(&billing);
+  relay_->SetRefusal(kStrangerQuota);
+  ThreadMessage fact = OurFact("fact", MessageDelivery::Failed, util::NowUnixMs() - 1000);
+  fact.sender_contact_id = identity_.Get()->account_id;
+  fact.thread_id = chat_.id;
+  ASSERT_TRUE(store_.AppendMessage(fact));
+  ASSERT_TRUE(mesh_->ResendStoredMessage(chat_.id, "fact")) << "not refused for want of a payment";
+  Drain();
+  EXPECT_EQ(Delivery(chat_.id, "fact"), MessageDelivery::Pending) << "queued, as any retryable refusal";
+  EXPECT_FALSE(mesh_->ChatSendHeld(chat_.id));
+  EXPECT_EQ(HeldLines(store_, chat_.id), 0u);
+  relay_->SetRefusal(std::nullopt);
+  mesh_->SetInitiationBillingStore(nullptr);
+}
+
 // After a restart the queued messages of a chat go again in the order they were written — whatever order the
 // store lists them in — and, refused for the stranger quota, still in that order once the grant comes.
 TEST_F(StoredResendTest, AfterARestartAChatsQueuedMessagesGoInTheOrderWritten) {
@@ -953,6 +1031,29 @@ TEST_F(MirrorTest, AMessageAcceptedAtOnceIsMirroredOnceAfterTheRelayTookIt) {
   std::lock_guard lock(mirror_mu_);
   EXPECT_EQ(mirrored_.front().second.peer_account, bob_.account_id);
   EXPECT_EQ(mirrored_.front().first.text, "hello");
+}
+
+// A Fact we sent in a 1:1 chat (an invitation's line, a group's event) reaches our other devices as any message of the
+// chat does: once it is through. Signaling never does.
+TEST_F(MirrorTest, AFactOnTheStreamIsMirroredAsAnyMessageOfTheChat) {
+  SendRelayOptions fact;
+  fact.content_type = ChatContentType::System;
+  fact.payload_json = R"({"control_type":"group_invite","detail":"{}"})";
+  fact.sender_contact_id = identity_.Get()->account_id; // as a membership event's row names its sender
+  auto sent = mesh_->SendUserMessage(chat_.id, "Group invitation", fact);
+  ASSERT_TRUE(sent) << sent.error().message;
+  SendRelayOptions hidden = fact;
+  hidden.payload_json = R"({"control_type":"member_left","detail":"{}"})";
+  auto left = mesh_->SendUserMessage(chat_.id, "Left", hidden);
+  ASSERT_TRUE(left) << left.error().message;
+  SendRelayOptions signal = fact;
+  signal.payload_json = R"({"control_type":"call_invite","detail":"{}"})";
+  auto ring = mesh_->SendUserMessage(chat_.id, "", signal);
+  ASSERT_TRUE(ring) << ring.error().message;
+  Drain();
+  EXPECT_EQ(MirroredCount(sent->id), 1u) << "a line";
+  EXPECT_EQ(MirroredCount(left->id), 1u) << "a Fact with no line: the sibling files it hidden, as this device does";
+  EXPECT_EQ(MirroredCount(ring->id), 0u) << "a Signal is no message of the chat";
 }
 
 TEST_F(MirrorTest, RefusedThenAcceptedIsMirroredOnceAfterTheAcceptance) {

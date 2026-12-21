@@ -58,6 +58,12 @@ TEST(SentCopyTest, ControlsAreNotCopiedReactionsAndDeletesAre) {
   ThreadMessage control = SentText("x");
   control.content_type = ChatContentType::System;
   EXPECT_FALSE(sent_copy::Mirrored(control));
+  control.payload_json = R"({"control_type":"call_invite"})";
+  EXPECT_FALSE(sent_copy::Mirrored(control)) << "a Signal";
+  control.payload_json = R"({"control_type":"send_failure"})";
+  EXPECT_FALSE(sent_copy::Mirrored(control)) << "a local line";
+  control.payload_json = R"({"control_type":"node_invite"})";
+  EXPECT_TRUE(sent_copy::Mirrored(control)) << "a Fact on the stream: as any message of its chat";
   ThreadMessage reaction = SentText("");
   reaction.content_type = ChatContentType::Annotation;
   EXPECT_TRUE(sent_copy::Mirrored(reaction)) << "applied on the sibling as a peer's is";

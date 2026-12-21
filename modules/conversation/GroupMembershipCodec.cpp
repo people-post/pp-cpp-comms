@@ -1,6 +1,7 @@
 #include "conversation/GroupMembershipCodec.h"
 
 #include "delivery/types/ChatPayloadTypes.h"
+#include "delivery/types/MessageKinds.h"
 #include "common/Utilities.h"
 #include "common/ValueJson.h"
 #include "conversation/types/Names.h"
@@ -704,12 +705,12 @@ std::optional<GroupMembershipControlType> GroupMembershipCodec::ControlTypeFromM
 }
 
 bool GroupMembershipCodec::IsHiddenInDirectThread(const ThreadMessage& message) {
-  const auto type = ControlTypeFromMessage(message);
-  return type && !IsNewsInDirectThread(*type);
+  return HiddenInDirectThread(message);
 }
 
 bool GroupMembershipCodec::IsNewsInDirectThread(const GroupMembershipControlType type) {
-  return type == GroupMembershipControlType::GroupInvite;
+  const MessageKind* kind = FindMessageKind(GroupMembershipControlTypeToWire(type));
+  return kind != nullptr && kind->category == MessageCategory::Fact && kind->line == MessageLine::News;
 }
 
 SendRelayOptions GroupMembershipCodec::DirectSendOptions(const GroupMembershipControlType type,

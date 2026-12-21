@@ -39,6 +39,7 @@ if(NOT PP_HEADLESS)
       InboundMembership.cpp
       LiveGroups.cpp
       LiveSessionConversation.cpp
+      NodeRelayChat.cpp
       PeerDirectRequestChat.cpp
       PeerThreadLogic.cpp
       PskSessionCoordinator.cpp

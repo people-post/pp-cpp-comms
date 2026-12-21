@@ -117,6 +117,9 @@ SystemControlFamily MakeGroupRosterSyncFamily(
   family.name = kGroupRosterSyncFamily;
   family.owns = [](const ThreadMessage& message) { return LaneTypeOf(message).has_value(); };
   family.on_lane = [](const ThreadMessage& message) { return LaneTypeOf(message).has_value(); };
+  DeclareKinds(family, {GroupMembershipControlTypeToWire(GroupMembershipControlType::GroupRosterRequest),
+                        GroupMembershipControlTypeToWire(GroupMembershipControlType::GroupRosterReply),
+                        GroupMembershipControlTypeToWire(GroupMembershipControlType::GroupDissolvedSibling)});
   family.apply = [&roster, local_account = std::move(local_account), answer = std::move(answer),
                   on_dissolved = std::move(on_dissolved),
                   hooks = std::move(hooks)](ThreadMessage& message, const SystemControlContext& context) -> Roe<void> {

@@ -675,7 +675,12 @@ Roe<void> GroupMembershipWorkflow::SendMembershipDirectMessage(const std::string
   };
   SendRelayOptions opts = GroupMembershipCodec::DirectSendOptions(control_type, payload_with(detail_json), *local);
   if (stored_detail_json) {
-    opts.stored_payload_json = payload_with(*stored_detail_json);
+    // The row keeps less than is sent (the cards, kept as cards): it is never sent again from the row.
+    Object stored;
+    stored.set("control_type", GroupMembershipControlTypeToWire(control_type));
+    stored.set("detail", *stored_detail_json);
+    stored.set("stored_short", true);
+    opts.stored_payload_json = DumpJson(stored);
   }
   auto sent = messaging_.SendUserMessage(thread->id, display, opts);
   if (!sent) {

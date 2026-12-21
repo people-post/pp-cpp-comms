@@ -121,8 +121,7 @@ SystemControlFamily WeekFamily(const char* name, Roe<std::optional<T>> (*parse)(
   family.name = name;
   family.owns = owns;
   family.on_lane = owns;
-  family.week_lane = true;
-  family.lane_max_age_ms = kWeekLaneMaxAgeMs;
+  DeclareKinds(family, {name}); // an Ask kept a week: the asked device may be off for days
   family.apply = [parse, handle = std::move(handle)](ThreadMessage& message,
                                                      const SystemControlContext& context) -> Roe<void> {
     auto parsed = parse(message);

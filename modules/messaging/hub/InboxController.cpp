@@ -16,9 +16,9 @@
 #include "messaging/EditMessage.h"
 #include "delivery/ChatPayloadCodec.h"
 #include "delivery/DirectChatTargetFromContact.h"
-#include "conversation/GroupMembershipCodec.h"
 #include "messaging/voice/AudioFilePlayer.h"
 #include "messaging/voice/VoiceFile.h"
+#include "delivery/types/MessageKinds.h"
 #include "delivery/types/MessagingLimits.h"
 #include "common/Utilities.h"
 
@@ -231,7 +231,7 @@ void InboxController::AfterMessageEdited(const std::string& thread_id, const Thr
   const ThreadMessage* newest = nullptr;
   for (const ThreadMessage& message : *page) {
     if (message.content_type != ChatContentType::Annotation && !IsHiddenNewsMessage(message) &&
-        !(direct_thread && GroupMembershipCodec::IsHiddenInDirectThread(message))) {
+        InTimeline(message, direct_thread)) {
       newest = &message; // a news read's hidden rows are no preview (they never set it)
     }
   }
@@ -296,7 +296,7 @@ void InboxController::AfterMessageDeleted(const std::string& thread_id, const Th
   const ThreadMessage* newest = nullptr;
   for (const ThreadMessage& message : *page) {
     if (message.content_type != ChatContentType::Annotation && !IsHiddenNewsMessage(message) &&
-        !(direct_thread && GroupMembershipCodec::IsHiddenInDirectThread(message))) {
+        InTimeline(message, direct_thread)) {
       newest = &message; // a news read's hidden rows are no preview (they never set it)
     }
   }

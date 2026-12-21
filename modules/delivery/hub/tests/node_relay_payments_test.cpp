@@ -95,6 +95,15 @@ public:
       }
       return RelayAnswer{.status = refusal_status, .body = pp::common::DumpJson(refused)};
     }
+    if (op == "end-set") {
+      if (unanswered) {
+        return Error("no answer");
+      }
+      if (refusal.empty()) {
+        return RelayAnswer{.status = 200, .body = "{}"};
+      }
+      return RelayAnswer{.status = refusal_status, .body = R"({"error":"x","code":")" + refusal + "\"}"};
+    }
     if (op == "pay-quote") {
       if (!refusal.empty()) {
         return RelayAnswer{.status = refusal_status, .body = R"({"error":"x","code":")" + refusal + "\"}"};
@@ -119,6 +128,8 @@ public:
   size_t quote_calls = 0;
   std::string refusal;
   long refusal_status = 400;
+  /** `end-set` gets no answer (the call fails). */
+  bool unanswered = false;
   std::vector<Sent> sent;
 };
 
@@ -339,6 +350,43 @@ TEST_F(NodeRelayPaymentsTest, OurOfferIsSignedForOurRelayAndSentWithWhereItIsPai
   RelayOffer free_terms = terms;
   free_terms.price_minor = 0;
   EXPECT_TRUE(payments.SetOffer(relay_id_, free_terms, std::nullopt)) << "free: nothing to pay";
+}
+
+// Our relay's end notice (SetNodeRelayEnd on the facade passes through here to RelayPaymentClient::SetEnd): signed by
+// us, issued now, sent as `end-set`; the relay's answer is the outcome, and what cannot be sent is an error.
+TEST_F(NodeRelayPaymentsTest, OurRelaysEndNoticeIsSignedAndSentAndItsRefusalOrFailureComesBack) {
+  List(true);
+  NodeRelayPayments payments(store_, Ports());
+  const int64_t ends_at = kNow + 30LL * 24 * 60 * 60 * 1000;
+  auto taken = payments.SetEnd(relay_id_, ends_at);
+  ASSERT_TRUE(taken) << taken.error().message;
+  EXPECT_EQ(*taken, RelayEndSetOutcome::kTaken);
+  ASSERT_EQ(node_->Count("end-set"), 1u);
+  RelayEndNotice sent;
+  ASSERT_TRUE(ReadSignedRelayEndNotice(node_->sent.back().body, me_.typed_b64, &sent).accepted()) << "signed by us";
+  EXPECT_EQ(sent.provider, me_.account_id);
+  EXPECT_EQ(sent.relay_id, relay_id_);
+  EXPECT_EQ(sent.issued_at, kNow);
+  EXPECT_EQ(sent.ends_at, ends_at);
+  EXPECT_EQ(payments.SetEnd(relay_id_, 0).value(), RelayEndSetOutcome::kTaken) << "0 withdraws the notice";
+
+  node_->refusal = "invalid_request"; // not newer than the one it holds, or inside its grace period
+  EXPECT_EQ(payments.SetEnd(relay_id_, ends_at).value(), RelayEndSetOutcome::kRefused);
+  node_->refusal.clear();
+  node_->unanswered = true;
+  EXPECT_FALSE(payments.SetEnd(relay_id_, ends_at)) << "no answer: an error";
+  node_->unanswered = false;
+
+  const size_t sent_before = node_->sent.size();
+  EXPECT_FALSE(payments.SetEnd(relay_id_, -1)) << "a date before 1970";
+  reached_ = false;
+  EXPECT_FALSE(payments.SetEnd(relay_id_, ends_at)) << "not reached";
+  reached_ = true;
+  EXPECT_EQ(node_->sent.size(), sent_before) << "nothing sent";
+
+  List(false); // a friend's relay
+  EXPECT_FALSE(payments.SetEnd(relay_id_, ends_at)) << "an end notice is its owner's";
+  EXPECT_EQ(node_->sent.size(), sent_before);
 }
 
 TEST_F(NodeRelayPaymentsTest, OnlyItsOwnerSetsAnOffer) {

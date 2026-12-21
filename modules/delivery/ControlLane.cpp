@@ -2,6 +2,7 @@
 
 #include "delivery/DeliveryOutbox.h"
 #include "delivery/E2ePublicSessionKeys.h"
+#include "delivery/OutboundMessage.h"
 #include "delivery/ControlLaneEnvelope.h"
 #include "delivery/AutoKeyEstablishment.h"
 #include "core/crypto/CryptoUtil.h"
@@ -32,17 +33,16 @@ std::string SessionIdOf(const ThreadMessage& control) {
   return call_id ? *call_id : std::string{};
 }
 
-/** How long the relay keeps a lane record: by its `control_type` tier, else the lane's default hour. */
-int64_t RelayTtlSecondsOf(const ThreadMessage& control) {
-  const auto payload = TryParseObject(control.payload_json);
-  const std::string type = payload ? payload->getString("control_type").value_or("") : std::string{};
-  if (type.rfind("call_", 0) == 0) {
-    return kLiveSessionSignalRelayTtlS;
-  }
-  if (type == "device_list" || KeptAWeek(type)) {
-    return kDeviceListRelayTtlS;
-  }
-  return kControlLaneRelayTtlMs / 1000;
+/** How long its sender tries to get a lane record through: its kind's lifetime (RetryWindowMsOf), else the prompt. */
+int64_t LaneRetryWindowMsOf(const ThreadMessage& control) {
+  const MessageKind* kind = KindOf(control);
+  return kind != nullptr ? RetryWindowMsOf(*kind) : kControlRetryWindowMs;
+}
+
+/** How long the relay keeps a lane record: its kind's tier (MessageKinds: RelayTtlSecondsOf), else the lane's hour. */
+int64_t LaneTtlSecondsOf(const ThreadMessage& control) {
+  const MessageKind* kind = KindOf(control);
+  return kind != nullptr ? RelayTtlSecondsOf(*kind) : kControlLaneRelayTtlMs / 1000;
 }
 
 } // namespace
@@ -157,7 +157,7 @@ Roe<std::vector<ControlLaneCopy>> ControlLane::CopiesFor(const std::string& peer
 }
 
 Roe<void> ControlLane::Send(const std::string& peer_identity, const ThreadMessage& control, const bool urgent,
-                            const bool with_card, const bool keep) {
+                            const bool with_card, const bool keep, LaneHanded on_handed) {
   auto identity = identity_.Get();
   if (!identity || identity->account_id.empty()) {
     return Error("Local account identity unavailable");
@@ -208,7 +208,7 @@ Roe<void> ControlLane::Send(const std::string& peer_identity, const ThreadMessag
   }
   // Lane messages are useless once no family would take them: the relay drops them then, not after 90 days — but
   // what the peer needs whenever it is back (`keep`: a relay grant) stays the relay's full window.
-  envelope.relay_ttl_s = keep ? 0 : RelayTtlSecondsOf(control);
+  envelope.relay_ttl_s = keep ? 0 : LaneTtlSecondsOf(control);
   const std::string message_id = envelope.message_id;
   // Off the caller's thread, on the critical lane (signaling must not queue behind inbox polls); the relay when a route
   // is known, and over a live link to the peer at once as well (an inbox can lag tens of seconds; the receiver's
@@ -218,7 +218,9 @@ Roe<void> ControlLane::Send(const std::string& peer_identity, const ThreadMessag
                       .message_id = message_id,
                       .amp_peer_key = peer_identity,
                       .relay_recipient = relay_addressable ? std::optional<std::string>(peer_identity) : std::nullopt,
-                      .critical_lane = true});
+                      .critical_lane = true,
+                      .control_window_ms = LaneRetryWindowMsOf(control),
+                      .on_handed = std::move(on_handed)});
   return {};
 }
 
@@ -258,7 +260,7 @@ void ControlLane::SendToMany(std::vector<ControlSend> sends, ControlSendsDone do
   }
 }
 
-Roe<void> ControlLane::NotifySiblings(const ThreadMessage& notice, const SiblingNotice kind) {
+Roe<void> ControlLane::NotifySiblings(const ThreadMessage& notice, const SiblingNotice kind, LaneHanded on_handed) {
   auto identity = identity_.Get();
   if (!identity || identity->account_id.empty() || !identity->registered) {
     return Error("Local account identity unavailable");
@@ -307,14 +309,16 @@ Roe<void> ControlLane::NotifySiblings(const ThreadMessage& notice, const Sibling
   }
   // A sent copy waits for a sibling that is off for days: the relay's full window. The rest expire by their tier.
   if (kind != SiblingNotice::SentCopy) {
-    built->relay_ttl_s = RelayTtlSecondsOf(notice);
+    built->relay_ttl_s = LaneTtlSecondsOf(notice);
   }
   const std::string message_id = built->message_id;
   // The relay only: the account's own mailbox, read by every sibling.
   outbox_.Send(DeliveryRequest{.envelope = std::move(*built),
                                .message_id = message_id,
                                .relay_recipient = identity->account_id,
-                               .critical_lane = true});
+                               .critical_lane = true,
+                               .control_window_ms = LaneRetryWindowMsOf(notice),
+                               .on_handed = std::move(on_handed)});
   return {};
 }
 

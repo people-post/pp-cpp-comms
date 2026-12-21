@@ -129,6 +129,36 @@ TEST_F(NodeRelaysWorkflowTest, TheRelaysItsLinkNamesAreKeptWithIt) {
   EXPECT_EQ(list.relays[0].relays, (std::vector<std::string>{relay_a, relay_b})) << "not itself, not twice";
 }
 
+// The link of our relay, to share: made from the relay as kept, read back by the decoder as the same relay; a relay
+// not listed, or another account's, has none.
+TEST_F(NodeRelaysWorkflowTest, OurRelaysLinkTextRoundTripsThroughTheDecoder) {
+  const std::string relay_a = "Qm" + std::string(44, 'a');
+  relay_.relays = {relay_a};
+  NodeRelaysWorkflow workflow(store_, Ports());
+  ASSERT_TRUE(workflow.Add(relay_.Link()));
+  const RelayId relay_id = relay_.Set().Id();
+  auto text = workflow.LinkText(relay_id);
+  ASSERT_TRUE(text) << text.error().message;
+  auto link = FindRelayLink(*text);
+  ASSERT_TRUE(link) << *text;
+  const OurNodeRelaysList listed = store_.List();
+  ASSERT_EQ(listed.relays.size(), 1u);
+  const OurNodeRelay& kept = listed.relays[0];
+  EXPECT_EQ(link->relay_id, relay_id);
+  EXPECT_EQ(link->peer_id, kept.peer_id);
+  EXPECT_EQ(link->addrs, kept.addrs);
+  EXPECT_EQ(link->relays, kept.relays);
+  EXPECT_EQ(EncodeRelayLink(*link).value(), *text) << "the same text again";
+
+  EXPECT_EQ(workflow.LinkText(RelayId::FromRaw(ByteVector(kRelayIdBytes, 0x77)).value()).error().message,
+            NodeRelaysWorkflow::kNotListed)
+      << "unknown";
+  OurNodeRelaysList list = store_.List();
+  list.relays[0].owner = "account:someone-else";
+  ASSERT_TRUE(store_.Replace(list));
+  EXPECT_EQ(workflow.LinkText(relay_id).error().message, NodeRelaysWorkflow::kNotListed) << "not ours";
+}
+
 TEST_F(NodeRelaysWorkflowTest, OurRelaysLinkAddsItCheckedAndTheServicesFollow) {
   NodeRelaysWorkflow workflow(store_, Ports());
   ASSERT_TRUE(workflow.Add("My relay at home: " + relay_.Link())) << "found inside a line";

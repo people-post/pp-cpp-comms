@@ -7,13 +7,6 @@
 namespace pp::messaging {
 namespace card_ask {
 
-namespace {
-
-/** An ask waiting longer than this in the relay is stale: the asker will have seen another hint by then. */
-constexpr int64_t kCardAskMaxAgeMs = 60 * 60 * 1000;
-
-} // namespace
-
 Roe<ThreadMessage> BuildNotice(const std::string& to_device) {
   if (to_device.empty()) {
     return Error("card ask: no device");
@@ -57,7 +50,7 @@ SystemControlFamily MakeFamily(std::function<void(std::string to_device, std::st
   family.name = kCardAskFamily;
   family.owns = is_ask;
   family.on_lane = is_ask;
-  family.lane_max_age_ms = kCardAskMaxAgeMs;
+  DeclareKinds(family, {kCardAskControlType}); // an Ask, an hour
   family.apply = [answer = std::move(answer)](ThreadMessage& message,
                                               const SystemControlContext& context) -> Roe<void> {
     auto parsed = Parse(message);

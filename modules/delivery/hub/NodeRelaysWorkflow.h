@@ -71,6 +71,11 @@ public:
   /** Adds the relay of an invite we hold (RelayInvites): as Add, by the link the invite came with. */
   Roe<void> AcceptInvite(const RelayId& relay_id);
   Roe<void> Remove(const RelayId& relay_id);
+  /**
+   * The link text of our relay `relay_id` (EncodeRelayLink: its PeerId, relay id, address hints and the relays its link
+   * named), as kept, for the person to share. kNotListed for a relay not listed, or listed but another account's.
+   */
+  Roe<std::string> LinkText(const RelayId& relay_id) const;
   /** How contacts deliver to us: kept, then on our card (the services follow, as for a change of relays). */
   Roe<void> SetDelivery(DeliveryMode mode);
   DeliveryMode Delivery() const;
@@ -92,6 +97,8 @@ public:
   static constexpr const char* kNotOurs = "relay_not_ours";
   /** AcceptInvite: no invite to that relay is held. */
   static constexpr const char* kNoInvite = "relay_invite_none";
+  /** No such relay of ours (LinkText): unknown, or another account's. */
+  static constexpr const char* kNotListed = "relay_not_listed";
   /** The services did not follow the change (it was undone). */
   static constexpr const char* kNotApplied = "relay_list_not_applied";
   /** The profile closed (Close), or messaging is not up yet. */

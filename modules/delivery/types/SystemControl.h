@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common/Error.h"
+#include "delivery/types/MessageKinds.h"
 #include "delivery/types/MessageRecordTypes.h"
 
 #include <cstdint>
@@ -55,7 +56,7 @@ inline constexpr const char kFileAskControlType[] = "file_ask";
 inline constexpr const char kFileOfferControlType[] = "file_offer";
 /** The longest a week-lane family waits for a message: the relay keeps it kDeviceListRelayTtlS. */
 inline constexpr int64_t kWeekLaneMaxAgeMs = kDeviceListRelayTtlS * 1000;
-/** One of the control types kept a week (kDeviceFeaturesControlType, kFileAskControlType, kFileOfferControlType). */
+/** A declared kind (MessageKinds) whose lane records the relay keeps a week: its tier (RelayTtlSecondsOf). */
 bool KeptAWeek(std::string_view control_type);
 
 /**
@@ -72,6 +73,11 @@ bool KeptAWeek(std::string_view control_type);
 struct SystemControlFamily {
   /** For logs and receive-failure notices ("call"). */
   std::string name;
+  /**
+   * The `control_type`s it owns, each declared in MessageKinds (DeclareKinds): what its lane age and week tier derive
+   * from, and what the registry checks a sender against (Admit). Empty only in a test's family.
+   */
+  std::vector<std::string> kinds;
   /** Whether a message is this family's. */
   std::function<bool(const ThreadMessage&)> owns;
   /** An inbound message's side effects. An error refuses the message. */
@@ -93,7 +99,10 @@ struct SystemControlFamily {
    * (IControlLaneSeenStore::kRetentionMs), so a redelivery days later is applied again.
    */
   bool week_lane = false;
-  /** A stream message shown, but with no unread count, preview or notice: it is not news. */
+  /**
+   * A stream message shown, but with no unread count, preview or notice: it is not news. Only a ByMessage kind needs
+   * it (a Quiet kind is quiet by its declaration, QuietByKind).
+   */
   std::function<bool(const ThreadMessage&)> quiet;
   /** A stream message's transcript line, names included; none: the message's own text. */
   std::function<std::optional<std::string>(const ThreadMessage&, const SystemControlLabels&)> line;
@@ -103,6 +112,22 @@ struct SystemControlFamily {
    * queue behind it).
    */
   std::function<bool()> live;
+};
+
+/**
+ * `family` owns `kinds` (each declared in MessageKinds): its lane age is the longest they are taken at
+ * (AcceptedAgeMsOf), and it waits beyond the lane's hour when one of them is kept a week or longer.
+ */
+void DeclareKinds(SystemControlFamily& family, std::vector<std::string> kinds);
+
+/** What the registry asks to check a sender against its kind's rule (MessageSender). */
+struct SenderRulePorts {
+  /** Our Account ID ("": not known yet: OwnAccount refuses). */
+  std::function<std::string()> own_account;
+  /** `account` is a contact of ours, not blocked. */
+  std::function<bool(const std::string& account)> contact;
+  /** `account` shares a chat with us (a contact, or a member of a group of ours), not blocked. */
+  std::function<bool(const std::string& account)> peer;
 };
 
 /**
@@ -126,8 +151,20 @@ public:
   /** The name of a family with a live exchange running; none when all are idle. */
   std::optional<std::string> LiveFamily() const;
 
+  /** The ports Admit checks a sender with; a rule whose port is unset refuses (Admit fails closed). */
+  void SetSenderRules(SenderRulePorts rules);
+  /**
+   * Whether `context`'s sender may send `message` by its kind's MessageSender: OwnAccount, Contact and Peer are checked
+   * here, and refused when the rule's port is not bound (SetSenderRules); GroupMember and CallParticipant by the family
+   * (it reads the group, the call); AnyAccount always. An error names the rule. A kind not declared is refused when its family declares kinds (a family that does not, a test's,
+   * is let through).
+   */
+  Roe<void> Admit(const SystemControlFamily& family, const ThreadMessage& message,
+                  const SystemControlContext& context) const;
+
 private:
   mutable std::mutex mutex_;
+  std::shared_ptr<const SenderRulePorts> rules_;
   std::shared_ptr<const Families> families_ = std::make_shared<const Families>();
 };
 

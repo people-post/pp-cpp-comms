@@ -40,6 +40,7 @@
 #include "messaging/hub/HubLifecycleListener.h"
 #include "messaging/hub/HubPolicyPrefs.h"
 #include "conversation/hub/RelayGrantPeers.h"
+#include "conversation/NodeRelayChat.h"
 #include "messaging/hub/SessionRuntimes.h"
 #include "messaging/ProfileStores.h"
 #include "messaging/types/IThreadMentionsStore.h"
@@ -528,6 +529,8 @@ public:
    */
   Roe<void> AddNodeRelay(const std::string& text);
   Roe<void> RemoveNodeRelay(const RelayId& relay_id);
+  /** Our relay's link text, to share (NodeRelaysWorkflow::LinkText); relay_not_listed for one not ours. */
+  Roe<std::string> NodeRelayLinkText(const RelayId& relay_id);
   std::vector<NodeRelayStatus> NodeRelays();
   /** A transport to the new node `code` names (NodeRelayAccess::ClaimTransport); null while the mesh is down. */
   std::shared_ptr<IRelayTransport> NodeClaimTransport(const NodeClaimCode& code);
@@ -547,21 +550,33 @@ public:
   /** SetNodeRelayOfferResult's outcome alone. Deprecated: use SetNodeRelayOfferResult (a refusal's relay limits). */
   Roe<RelayOfferSetOutcome> SetNodeRelayOffer(const RelayId& relay_id, const RelayOffer& terms,
                                               const std::optional<RelayPayTo>& pay_to);
+  /**
+   * A quote and the status. For another account's relay, a read that finds a new fact writes it as a Local line in the
+   * chat with its owner (NodeRelayChat): the quote's card, the paid time seen, the paid time ending; an offers read,
+   * when the owner's node stops.
+   */
   Roe<NodeRelayPayment> NodeRelayPayQuote(const RelayId& relay_id, uint64_t periods);
   Roe<NodeRelayPayment> NodeRelayPayStatus(const RelayId& relay_id);
+  /**
+   * Our relay `relay_id` stops at `ends_at_ms` (Unix ms; 0 withdraws the notice): its end notice, signed, given to it
+   * (NodeRelayPayments::SetEnd). Block: a worker; Unreachable while the mesh is down.
+   */
+  Roe<RelayEndSetOutcome> SetNodeRelayEnd(const RelayId& relay_id, int64_t ends_at_ms);
   /** How contacts deliver to us: `first` or `all`, on our card. Blocks: a worker. */
   Roe<void> SetDelivery(DeliveryMode mode);
   /**
-   * Invites to our node relays: `account_id` (a contact not blocked) to our relay `relay_id`, sent with its link and
-   * renewed until revoked; revoking tells the relay (`delete_mail`: the invitee's waiting mail goes now), then the
-   * invitee. Others' invites to us wait in PendingRelayInvites until accepted (the relay added). Block: a worker.
+   * Invites to our node relays: `account_id` (a contact not blocked) to our relay `relay_id`, sent with its link into
+   * the 1:1 chat with them (a line in both chats) and renewed until revoked; revoking tells the relay (`delete_mail`:
+   * the invitee's waiting mail goes now), then the invitee. Others' invites to us wait in PendingRelayInvites until
+   * joined (the relay added; refused with relay_invite_ended when the relay no longer takes it) or declined; either
+   * marks the invite's line. Block: a worker.
    */
   Roe<void> InviteToMyRelay(const std::string& account_id, const RelayId& relay_id);
   Roe<void> RevokeRelayInvites(const std::string& account_id, bool delete_mail);
   std::vector<IssuedInvite> RelayInvitesIssued(const RelayId& relay_id);
   std::vector<ReceivedInvite> PendingRelayInvites();
   Roe<void> AcceptRelayInvite(const RelayId& relay_id);
-  /** Forgets an invite to someone else's relay (the person declined it); a renewed one asks again. */
+  /** Declines an invite to someone else's relay (its owner told); a new invite from its owner asks again. */
   Roe<void> DeclineRelayInvite(const RelayId& relay_id);
   DeliveryMode Delivery();
   /** Removes a relay of ours (not the preferred one); blocks: a worker. */
@@ -873,6 +888,8 @@ private:
   /** The relay grants: their store, who is granted, the relay client's hooks, the lane family. */
   void WireRelayGrants();
   /** Issue or renew the grant of every granted peer that needs one; stop the blocked ones'. On a worker. */
+  /** A pay read's new facts, as Local lines in the chat with the relay's owner (NodeRelayChat). */
+  void NotePayment(const RelayId& relay_id, const Roe<NodeRelayPayment>& payment);
   void SweepRelayGrantsSoon();
   /** Join requests, previews, refusals and confirms by invite link, on the control lane. */
   void BindGroupLinkJoinFamily();
@@ -1000,6 +1017,8 @@ private:
   IRelayGrantStore* relay_grants_ = nullptr;
   /** Who we give a grant: contacts not blocked, members of our groups. */
   std::unique_ptr<RelayGrantPeers> grant_peers_;
+  /** A node relay in the 1:1 chat with its owner or invitee: the invite's lines, the invitee's Local pay lines. */
+  std::unique_ptr<NodeRelayChat> node_relay_chat_;
   /** Renews the grants in time (and issues missing ones) while messaging runs. */
   uint64_t relay_grant_timer_id_ = 0;
   static constexpr int64_t kRelayGrantSweepIntervalMs = 6LL * 60 * 60 * 1000;

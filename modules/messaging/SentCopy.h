@@ -35,7 +35,10 @@ struct SentCopy {
  */
 namespace sent_copy {
 
-/** Whether a message we sent is copied to our siblings: chat content and its reactions / deletes; not controls. */
+/**
+ * Whether a message we sent is copied to our siblings: chat content and its reactions / deletes, and a Fact on the
+ * stream (MessageKinds); not signaling, not a local line.
+ */
 bool Mirrored(const ThreadMessage& sent);
 /** The notice for `sent` (a system message with `control_type` sent_copy). */
 Roe<ThreadMessage> BuildNotice(const ThreadMessage& sent, const SentCopyTarget& target);
