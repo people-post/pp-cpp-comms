@@ -45,6 +45,11 @@ struct NodeRelayPayment {
    * and when the transfers received and seen already reach the amount (a person who paid is not asked again).
    */
   std::string request_text;
+  /**
+   * The relay says its owner revoked us (`"membership": "revoked"`, any outcome): Ports::revoked was told, and nothing
+   * else of the answer is acted on (no request, no registration).
+   */
+  bool revoked = false;
 };
 
 /**
@@ -70,6 +75,11 @@ public:
     std::function<std::optional<NodeRelayReach>(const RelayId& relay_id)> reach;
     /** Our relay `relay_id` was paid for (credited, or admitted on what is seen): register on it now. */
     std::function<void(const RelayId& relay_id)> paid;
+    /**
+     * The relay `relay_id` says its owner revoked us (`"membership": "revoked"` on a quote or status answer): stop using
+     * it at once, as for a provider's `receipt_revoked`.
+     */
+    std::function<void(const RelayId& relay_id)> revoked;
     /** Unix ms; none: the wall clock. */
     std::function<int64_t()> now_ms;
   };
@@ -131,7 +141,7 @@ private:
                                               const std::string& owner) const;
   Roe<RelayPayQuoteResult> Ask(const NodeRelayReach& reach, uint64_t periods,
                                const std::optional<Object>& invite) const;
-  /** The checked answer, its request; `paid` when it says so. */
+  /** The checked answer, its request; `paid` or `revoked` when it says so. */
   NodeRelayPayment Checked(const RelayId& relay_id, const RelayPayQuoteResult& answer,
                            const std::optional<RelayOffer>& offer) const;
   int64_t Now() const;

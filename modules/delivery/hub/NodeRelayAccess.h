@@ -173,6 +173,11 @@ private:
   /** Whether our relay `relay` knows `invitee` (`account_card`: its card, or not registered). */
   Roe<bool> JoinedAtRelay(const OurNodeRelay& relay, const std::string& invitee);
   /**
+   * Another account's relay `relay_id` says its owner revoked us (a poll's or a quote's `"membership": "revoked"`): it
+   * goes at once (RelayInvites::Revoked), on a worker, off the caller's thread (the poll's, a quote's).
+   */
+  void MembershipRevoked(const RelayId& relay_id);
+  /**
    * Where a payment call to `relay_id` goes: our listed relay's transport, or for a relay we are invited to and have not
    * added, one to the PeerId its link names (detached with the mesh, as a claim's). None while the mesh is down.
    */

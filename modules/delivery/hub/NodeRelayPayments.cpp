@@ -185,6 +185,13 @@ Roe<RelayPayQuoteResult> NodeRelayPayments::Ask(const NodeRelayReach& reach, con
 NodeRelayPayment NodeRelayPayments::Checked(const RelayId& relay_id, const RelayPayQuoteResult& answer,
                                             const std::optional<RelayOffer>& offer) const {
   NodeRelayPayment payment{.outcome = answer.outcome, .quote = answer.quote, .offer = offer};
+  if (answer.membership == RelayMembership::kRevoked) {
+    payment.revoked = true;
+    if (ports_.revoked) {
+      ports_.revoked(relay_id); // the owner revoked us: the relay goes at once
+    }
+    return payment;
+  }
   if (answer.outcome != RelayPayQuoteOutcome::kAnswered) {
     return payment;
   }
@@ -226,7 +233,8 @@ Roe<NodeRelayPayment> NodeRelayPayments::Quote(const RelayId& relay_id, const ui
       return answer.error();
     }
     NodeRelayPayment payment = Checked(relay_id, *answer, *offer);
-    if (payment.outcome != RelayPayQuoteOutcome::kAnswered || !payment.quote.HasQuote() || payment.matches) {
+    if (payment.revoked || payment.outcome != RelayPayQuoteOutcome::kAnswered || !payment.quote.HasQuote() ||
+        payment.matches) {
       return payment;
     }
     logging::getLogger("NodeRelays").warning << "node relay quote does not match its owner's offer"

@@ -130,7 +130,7 @@ void NodeRelayAccess::Open(const std::string& data_dir, Ports ports) {
     if (!status) {
       return status.error();
     }
-    return status->outcome != RelayPayQuoteOutcome::kInviteRequired;
+    return !status->revoked && status->outcome != RelayPayQuoteOutcome::kInviteRequired;
   };
   invites.join = [this](const RelayId& relay_id) -> Roe<void> {
     return workflow_ ? workflow_->AcceptInvite(relay_id) : Roe<void>(Error(NodeRelaysWorkflow::kClosed));
@@ -172,6 +172,7 @@ void NodeRelayAccess::Open(const std::string& data_dir, Ports ports) {
       register_now(NodeRelayKey(relay_id));
     }
   };
+  payments.revoked = [this](const RelayId& relay_id) { MembershipRevoked(relay_id); };
   payments_ = std::make_unique<NodeRelayPayments>(*store_, std::move(payments));
 }
 
@@ -220,6 +221,20 @@ Roe<void> NodeRelayAccess::RevokeAtRelay(const OurNodeRelay& relay, const std::s
     return Error("invite-revoke refused: " + std::to_string(answer->status) + " " + RelayRefusalCode(answer->body));
   }
   return {};
+}
+
+void NodeRelayAccess::MembershipRevoked(const RelayId& relay_id) {
+  std::function<void(std::function<void()>)> post;
+  {
+    std::lock_guard lock(mu_);
+    post = post_worker_;
+  }
+  auto revoked = [this, relay_id]() {
+    if (invites_) {
+      invites_->Revoked(relay_id);
+    }
+  };
+  post ? post(revoked) : revoked();
 }
 
 Roe<bool> NodeRelayAccess::JoinedAtRelay(const OurNodeRelay& relay, const std::string& invitee) {
@@ -354,19 +369,7 @@ void NodeRelayAccess::Rebuild() {
       clients.mailbox->SetAudience(audience);
       if (relay.owner != ours) {
         // Another account's relay says its owner revoked us: it goes at once, off the poll's thread.
-        clients.mailbox->SetOnMembershipRevoked([this, relay_id = relay.relay_id]() {
-          std::function<void(std::function<void()>)> post;
-          {
-            std::lock_guard lock(mu_);
-            post = post_worker_;
-          }
-          auto revoked = [this, relay_id]() {
-            if (invites_) {
-              invites_->Revoked(relay_id);
-            }
-          };
-          post ? post(revoked) : revoked();
-        });
+        clients.mailbox->SetOnMembershipRevoked([this, relay_id = relay.relay_id]() { MembershipRevoked(relay_id); });
       }
       std::shared_ptr<IRelayTransport> registering = clients.transport;
       if (relay.owner != ours) {

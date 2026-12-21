@@ -3580,7 +3580,7 @@ Roe<RelayOffersAnswer> ConversationsHub::NodeRelayOffersAnswer(const RelayId& re
 }
 
 void ConversationsHub::NotePayment(const RelayId& relay_id, const Roe<NodeRelayPayment>& payment) {
-  if (payment && payment->outcome == RelayPayQuoteOutcome::kAnswered && node_relay_chat_) {
+  if (payment && !payment->revoked && payment->outcome == RelayPayQuoteOutcome::kAnswered && node_relay_chat_) {
     node_relay_chat_->NotePayment(relay_id, payment->quote, !payment->request_text.empty());
   }
 }
