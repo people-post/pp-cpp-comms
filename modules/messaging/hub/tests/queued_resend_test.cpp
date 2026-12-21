@@ -1012,6 +1012,29 @@ TEST_F(MirrorTest, AMessageAcceptedAtOnceIsMirroredOnceAfterTheRelayTookIt) {
   EXPECT_EQ(mirrored_.front().first.text, "hello");
 }
 
+// A Fact we sent in a 1:1 chat (an invitation's line, a group's event) reaches our other devices as any message of the
+// chat does: once it is through. Signaling never does.
+TEST_F(MirrorTest, AFactOnTheStreamIsMirroredAsAnyMessageOfTheChat) {
+  SendRelayOptions fact;
+  fact.content_type = ChatContentType::System;
+  fact.payload_json = R"({"control_type":"group_invite","detail":"{}"})";
+  fact.sender_contact_id = identity_.Get()->account_id; // as a membership event's row names its sender
+  auto sent = mesh_->SendUserMessage(chat_.id, "Group invitation", fact);
+  ASSERT_TRUE(sent) << sent.error().message;
+  SendRelayOptions hidden = fact;
+  hidden.payload_json = R"({"control_type":"member_left","detail":"{}"})";
+  auto left = mesh_->SendUserMessage(chat_.id, "Left", hidden);
+  ASSERT_TRUE(left) << left.error().message;
+  SendRelayOptions signal = fact;
+  signal.payload_json = R"({"control_type":"call_invite","detail":"{}"})";
+  auto ring = mesh_->SendUserMessage(chat_.id, "", signal);
+  ASSERT_TRUE(ring) << ring.error().message;
+  Drain();
+  EXPECT_EQ(MirroredCount(sent->id), 1u) << "a line";
+  EXPECT_EQ(MirroredCount(left->id), 1u) << "a Fact with no line: the sibling files it hidden, as this device does";
+  EXPECT_EQ(MirroredCount(ring->id), 0u) << "a Signal is no message of the chat";
+}
+
 TEST_F(MirrorTest, RefusedThenAcceptedIsMirroredOnceAfterTheAcceptance) {
   relay_->SetRefusal(kStrangerQuota);
   auto sent = mesh_->SendUserMessage(chat_.id, "hello", SendRelayOptions{});

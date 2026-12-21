@@ -21,6 +21,8 @@
 
 #include <filesystem>
 #include <map>
+#include "delivery/types/MessageKinds.h"
+
 #include <gtest/gtest.h>
 #include <memory>
 #include "messaging/types/Names.h"
@@ -399,6 +401,28 @@ TEST(OutboxRetryTest, TheControlLaneBacksOffWithinItsWindow) {
   EXPECT_EQ(ControlRetryAfter(1, kControlRetryWindowMs - 1000, unreachable), milliseconds(1000));
   EXPECT_FALSE(ControlRetryAfter(1, kControlRetryWindowMs - 999, unreachable)) << "it would land too late";
   EXPECT_FALSE(ControlRetryAfter(1, 0, AppError::Network(Err::Network::HttpRejected, "400")));
+}
+
+// A file ask lives a week (its relay tier): its sender tried it for two minutes, then dropped it while the relay
+// was down — the asked device off for days never heard of it. Its kind's lifetime is now its window.
+TEST(OutboxRetryTest, ALongLivedLaneRecordIsTriedForItsLifetimeBackingOffFurther) {
+  using std::chrono::milliseconds;
+  const Error unreachable = AppError::Network(Err::Network::Unreachable, "relay down");
+  const int64_t week = RetryWindowMsOf(*FindMessageKind("file_ask"));
+  EXPECT_EQ(week, 7LL * 24 * 60 * 60 * 1000);
+  EXPECT_TRUE(OutboxSendStillWanted(true, kControlRetryWindowMs + 1, false, week)) << "still worth sending";
+  EXPECT_TRUE(OutboxSendStillWanted(true, week, false, week));
+  EXPECT_FALSE(OutboxSendStillWanted(true, week + 1, false, week)) << "past its lifetime";
+  EXPECT_EQ(ControlRetryAfter(9, 60'000, unreachable, week), kControlRetryMaxDelay) << "prompt while fresh";
+  EXPECT_EQ(ControlRetryAfter(9, kControlRetryWindowMs, unreachable, week), milliseconds(256'000))
+      << "then backing off further";
+  EXPECT_EQ(ControlRetryAfter(40, kControlRetryWindowMs, unreachable, week), kControlRetrySlowMaxDelay);
+  EXPECT_TRUE(ControlRetryAfter(40, week - kControlRetrySlowMaxDelay.count(), unreachable, week));
+  EXPECT_FALSE(ControlRetryAfter(40, week - 1000, unreachable, week)) << "it would land past its lifetime";
+
+  const int64_t call = RetryWindowMsOf(*FindMessageKind("call_invite"));
+  EXPECT_EQ(call, kControlRetryWindowMs) << "a call's signaling: as before, two minutes";
+  EXPECT_FALSE(ControlRetryAfter(1, call - 999, unreachable, call));
 }
 
 TEST_F(OutboundMessageTest, OnlyShownMessagesCarryAWakeHint) {

@@ -281,7 +281,8 @@ void DeliveryOutbox::Send(DeliveryRequest request) {
                         .copy_device = request.copy_device,
                         .relay_recipient = *request.relay_recipient,
                         .serial = serial,
-                        .last_failure = sent.error()};
+                        .last_failure = sent.error(),
+                        .control_window_ms = request.control_window_ms};
         if (RelayStrangerQuota(sent.error())) {
           pending.not_before_ms = util::MonotonicNowMs() + StrangerQuotaRetryAfter(1).count();
         }
@@ -457,7 +458,8 @@ bool DeliveryOutbox::TryAmpFallback(const DeliveryRequest& request, const uint64
 }
 
 bool DeliveryOutbox::RetryControlLater(Pending item, const Error& failure) {
-  const auto delay = ControlRetryAfter(item.attempt_count, util::NowUnixMs() - item.envelope.timestamp, failure);
+  const auto delay = ControlRetryAfter(item.attempt_count, util::NowUnixMs() - item.envelope.timestamp, failure,
+                                       item.control_window_ms);
   if (!delay) {
     return false;
   }
@@ -645,7 +647,8 @@ void DeliveryOutbox::Retry(const std::string& only_thread) {
   std::vector<Pending> dropped; // rows whose request ends here (not sent again)
   std::erase_if(pending, [this, now_ms, &dropped](const Pending& item) {
     const bool control_lane = item.thread_id.empty();
-    if (OutboxSendStillWanted(control_lane, now_ms - item.envelope.timestamp, Paused(item.thread_id))) {
+    if (OutboxSendStillWanted(control_lane, now_ms - item.envelope.timestamp, Paused(item.thread_id),
+                              item.control_window_ms)) {
       return false;
     }
     if (!control_lane) {

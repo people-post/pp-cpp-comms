@@ -2,6 +2,7 @@
 
 #include "delivery/DeliveryOutbox.h"
 #include "delivery/E2ePublicSessionKeys.h"
+#include "delivery/OutboundMessage.h"
 #include "delivery/ControlLaneEnvelope.h"
 #include "delivery/AutoKeyEstablishment.h"
 #include "core/crypto/CryptoUtil.h"
@@ -30,6 +31,12 @@ std::string SessionIdOf(const ThreadMessage& control) {
   const auto detail_json = detail ? TryParseObject(*detail) : std::nullopt;
   const auto call_id = detail_json ? detail_json->getString("call_id") : std::nullopt;
   return call_id ? *call_id : std::string{};
+}
+
+/** How long its sender tries to get a lane record through: its kind's lifetime (RetryWindowMsOf), else the prompt. */
+int64_t LaneRetryWindowMsOf(const ThreadMessage& control) {
+  const MessageKind* kind = KindOf(control);
+  return kind != nullptr ? RetryWindowMsOf(*kind) : kControlRetryWindowMs;
 }
 
 /** How long the relay keeps a lane record: its kind's tier (MessageKinds: RelayTtlSecondsOf), else the lane's hour. */
@@ -211,7 +218,8 @@ Roe<void> ControlLane::Send(const std::string& peer_identity, const ThreadMessag
                       .message_id = message_id,
                       .amp_peer_key = peer_identity,
                       .relay_recipient = relay_addressable ? std::optional<std::string>(peer_identity) : std::nullopt,
-                      .critical_lane = true});
+                      .critical_lane = true,
+                      .control_window_ms = LaneRetryWindowMsOf(control)});
   return {};
 }
 
@@ -307,7 +315,8 @@ Roe<void> ControlLane::NotifySiblings(const ThreadMessage& notice, const Sibling
   outbox_.Send(DeliveryRequest{.envelope = std::move(*built),
                                .message_id = message_id,
                                .relay_recipient = identity->account_id,
-                               .critical_lane = true});
+                               .critical_lane = true,
+                               .control_window_ms = LaneRetryWindowMsOf(notice)});
   return {};
 }
 

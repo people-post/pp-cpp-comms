@@ -355,9 +355,13 @@ void MeshDeliveryOrchestrator::NudgeSiblings() {
 void MeshDeliveryOrchestrator::MirrorDelivered(const std::string& thread_id, const std::string& message_id) {
   auto thread = store_.GetThread(thread_id);
   auto row = store_.GetMessage(thread_id, message_id);
-  if (!thread || !*thread || !row || !*row || (*row)->sender_contact_id != kLocalSelfContactId ||
-      (*row)->sender_device) {
-    return; // ours, sent from this device (a sibling's copy is not mirrored back)
+  // Ours, sent from this device (a sibling's copy is not mirrored back): a Fact's row may name our account.
+  const auto identity = identity_.Get();
+  const bool ours = row && *row &&
+                    ((*row)->sender_contact_id == kLocalSelfContactId ||
+                     (identity && !identity->account_id.empty() && (*row)->sender_contact_id == identity->account_id));
+  if (!thread || !*thread || !ours || (*row)->sender_device) {
+    return;
   }
   ThreadMessage sent = **row;
   sent.thread_id = thread_id;

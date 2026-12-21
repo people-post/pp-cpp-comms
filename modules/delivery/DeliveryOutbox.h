@@ -44,6 +44,11 @@ struct DeliveryRequest {
   std::string amp_fallback_key;
   /** Time-critical signaling (a call's): the critical worker lane, and the relay first when it may carry it. */
   bool critical_lane = false;
+  /**
+   * A control-lane record: how long after its signed time it is still worth sending (its kind's lifetime,
+   * RetryWindowMsOf); 0: kControlRetryWindowMs.
+   */
+  int64_t control_window_ms = 0;
   /** One member's copy of a group message (their account): its outcome is that member's, not the row's. */
   std::string group_member;
   /**
@@ -158,6 +163,8 @@ private:
     uint64_t serial = 0;
     /** Why its last attempt failed: what is reported if it is dropped without another try (a paused thread). */
     Error last_failure;
+    /** A control-lane record's: as DeliveryRequest::control_window_ms. */
+    int64_t control_window_ms = 0;
   };
 
   /** A control-lane retry waiting on its timer: the item it sends (taken by the timer, or by ReleaseHeldFor). */

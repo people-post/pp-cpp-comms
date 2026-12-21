@@ -1,5 +1,7 @@
 #include "messaging/SentCopy.h"
 
+#include "delivery/types/MessageKinds.h"
+
 #include "delivery/ChatPayloadCodec.h"
 
 #include "core/crypto/CryptoUtil.h"
@@ -11,9 +13,16 @@ namespace pp::messaging {
 namespace sent_copy {
 
 bool Mirrored(const ThreadMessage& sent) {
-  // Chat content and its annotations (reactions, deletes — applied on arrival as a peer's are); not controls.
-  return sent.content_type != ChatContentType::System && sent.content_type != ChatContentType::Deleted &&
-         !sent.id.empty();
+  // Chat content and its annotations (reactions, deletes — applied on arrival as a peer's are), and a Fact on the
+  // stream like any message of the chat (MessageKinds: an invitation, a group's event); not signaling or a local line.
+  if (sent.id.empty() || sent.content_type == ChatContentType::Deleted) {
+    return false;
+  }
+  if (sent.content_type != ChatContentType::System) {
+    return true;
+  }
+  const MessageKind* kind = KindOf(sent);
+  return kind != nullptr && kind->category == MessageCategory::Fact && CarrierOf(*kind) == MessageCarrier::Stream;
 }
 
 Roe<ThreadMessage> BuildNotice(const ThreadMessage& sent, const SentCopyTarget& target) {
