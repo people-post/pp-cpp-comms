@@ -1388,6 +1388,105 @@ TEST_F(CallGroupStackComposeTest, TheOneRemovedLeavesTheCall) {
   EXPECT_EQ(sides_[kC].ui->JoinableCallInThread("thread-group-call"), std::nullopt);
 }
 
+// Every invite carries the call's key, so who was invited holds one whether or not they joined. Out of the group, they
+// keep none that works: the key moves on among who is in the call, and they are not sent the new one.
+class CallGroupRemovedInviteeTest : public CallGroupStackComposeTest {
+protected:
+  /** A calls B and C from the group; C does not join (`decline`: C declines; else C's ring runs out); A and B talk. */
+  std::string CallWithoutC(const bool decline) {
+    group_id_ = "group-1";
+    const std::string call_id = StartGroupCall();
+    if (call_id.empty()) {
+      return {};
+    }
+    if (decline) {
+      sides_[kC].ui->Apply(CallLifecycleEvent::InviteSeen, call_id);
+      sides_[kC].ui->Apply(CallLifecycleEvent::DeclineClicked, call_id);
+    }
+    AcceptInvite(kB, call_id);
+    DrainUntil([&]() {
+      PumpWire();
+      return DirectPairLive(kA, kB) && (!decline || StateOfC(kA, call_id) == CallParticipantState::Declined);
+    });
+    if (!decline) {
+      for (size_t i : {kA, kB}) { // the ring ran out: what each side's sweep writes
+        CallParticipant missed;
+        missed.call_id = call_id;
+        missed.identity = sides_[kC].local_identity;
+        missed.state = CallParticipantState::Missed;
+        EXPECT_TRUE(sides_[i].stack->Sessions()->UpsertParticipant(missed));
+      }
+    }
+    return call_id;
+  }
+
+  CallParticipantState StateOfC(size_t i, const std::string& call_id) {
+    auto row = sides_[i].stack->Sessions()->FindParticipant(call_id, sides_[kC].local_identity);
+    return row && row->has_value() ? (*row)->state : CallParticipantState::Invited;
+  }
+
+  bool HasEpoch(size_t i, const std::string& call_id, uint32_t epoch) {
+    auto key = sides_[i].stack->MediaKeys()->LoadEpochKey(call_id, epoch);
+    return key && key->has_value();
+  }
+
+  /** The roster store's change on A and B: `gone` is out of the group. */
+  void GoneFromTheGroup(size_t gone) {
+    std::set<std::string> left;
+    for (size_t i : {kA, kB, kC, kD}) {
+      if (i != gone) {
+        left.insert(sides_[i].local_identity);
+      }
+    }
+    for (size_t i : {kA, kB}) {
+      group_of_[i] = left;
+      sides_[i].stack->OnGroupMembersGone(*group_id_, sides_[gone].local_identity);
+    }
+  }
+
+  void ExpectTheKeyMovedOnWithoutC(const std::string& call_id) {
+    DrainUntil([&]() {
+      PumpWire();
+      return HasEpoch(kA, call_id, 2) && HasEpoch(kB, call_id, 2);
+    });
+    ASSERT_TRUE(HasEpoch(kA, call_id, 2)) << "the key did not move on:" << Describe(call_id);
+    ASSERT_TRUE(HasEpoch(kB, call_id, 2)) << "B has no epoch-2 key:" << Describe(call_id);
+    EXPECT_EQ(**sides_[kA].stack->MediaKeys()->LoadEpochKey(call_id, 2),
+              **sides_[kB].stack->MediaKeys()->LoadEpochKey(call_id, 2));
+    EXPECT_FALSE(HasEpoch(kC, call_id, 2)) << "C got the key of a call it is out of the group of";
+    EXPECT_TRUE(DirectPairLive(kA, kB)) << "A and B go on:" << Describe(call_id);
+  }
+};
+
+TEST_F(CallGroupRemovedInviteeTest, ADeclinerRemovedFromTheGroupKeepsNoWorkingKey) {
+  const std::string call_id = CallWithoutC(/*decline=*/true);
+  ASSERT_FALSE(call_id.empty());
+  ASSERT_TRUE(HasEpoch(kC, call_id, 1)) << "the invite carried C the key";
+  GoneFromTheGroup(kC);
+  ExpectTheKeyMovedOnWithoutC(call_id);
+}
+
+TEST_F(CallGroupRemovedInviteeTest, AMissedInviteeRemovedFromTheGroupKeepsNoWorkingKey) {
+  const std::string call_id = CallWithoutC(/*decline=*/false);
+  ASSERT_FALSE(call_id.empty());
+  ASSERT_EQ(StateOfC(kA, call_id), CallParticipantState::Missed);
+  ASSERT_TRUE(HasEpoch(kC, call_id, 1)) << "the invite carried C the key";
+  GoneFromTheGroup(kC);
+  ExpectTheKeyMovedOnWithoutC(call_id);
+}
+
+// Who declined and is still in the group keeps the key, as designed (they may still join): someone else leaving the
+// group who was never invited moves nothing.
+TEST_F(CallGroupRemovedInviteeTest, ADeclinerStillInTheGroupKeepsTheKey) {
+  const std::string call_id = CallWithoutC(/*decline=*/true);
+  ASSERT_FALSE(call_id.empty());
+  GoneFromTheGroup(kD);
+  PumpWire();
+  EXPECT_FALSE(HasEpoch(kA, call_id, 2)) << "the key moved for someone who never held it:" << Describe(call_id);
+  EXPECT_FALSE(HasEpoch(kB, call_id, 2));
+  EXPECT_EQ(StateOfC(kA, call_id), CallParticipantState::Declined);
+}
+
 // The owner dissolves the group mid-call: every device hears the group ended and leaves the call.
 TEST_F(CallGroupStackComposeTest, ADissolvedGroupEndsItsLiveCall) {
   group_id_ = "group-1";

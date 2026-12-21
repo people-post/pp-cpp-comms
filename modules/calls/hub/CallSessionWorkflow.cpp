@@ -2756,8 +2756,16 @@ void CallSessionWorkflow::OnGroupMembersGone(const std::string& group_id, const 
       continue;
     }
     auto row = sessions_.FindParticipant(call_id, *identity);
-    if (!row || !row->has_value() || (*row)->state == CallParticipantState::Left ||
-        (*row)->state == CallParticipantState::Declined || (*row)->state == CallParticipantState::Missed) {
+    if (!row || !row->has_value()) {
+      continue; // never invited: never held the call's key
+    }
+    if ((*row)->state == CallParticipantState::Left || (*row)->state == CallParticipantState::Declined ||
+        (*row)->state == CallParticipantState::Missed) {
+      // Not in the call, yet holding a key: every invite carries the current one. Out of the group, they keep none
+      // that works: the key moves on among who is in the call (the coordinator mints; nobody else does).
+      log().info << "Out of the group — the call's key moves on without them call_id=" << call_id
+                 << " who=" << *identity;
+      (void)MaybeRotateMediaKey(call_id, *identity);
       continue;
     }
     log().info << "Out of the group — out of its call call_id=" << call_id << " who=" << *identity;
