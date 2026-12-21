@@ -21,7 +21,7 @@ namespace pp::conversation {
  * A node relay in the 1:1 chat between its owner and an invitee (node_invite, docs/contracts/NODE_INVITE.md): the
  * invite's opening goes there as a line, which each device marks with what it learns of the invite (joined, not now,
  * ended), and the invitee's chat with the owner keeps Local lines of what paying for the relay came to
- * (RelayPayLines.h).
+ * (RelayPayLines.h). Every row holds data, never words (ReadNodeRelayLine): the app words them.
  *
  * The chat with an account is the one its live sessions use (ResolveSessionThread): the private E2E DM when there is
  * one, else the public one, made when missing. Any thread; the stores are.
@@ -63,7 +63,7 @@ private:
   /** The chat with the owner of `relay_id` (another account's relay), and the owner. */
   std::optional<std::pair<std::string, std::string>> ChatFor(const RelayId& relay_id) const;
   /** Keeps `line` (its id is its fact's): new, or a card that shows something else. Whether it wrote. */
-  bool Keep(ThreadMessage line, const std::string& owner);
+  bool Keep(ThreadMessage line);
   void Changed(const std::string& thread_id) const;
 
   IThreadStore& store_;

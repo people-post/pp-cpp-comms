@@ -11,8 +11,8 @@
 NODE_RELAY_RECORDS.md § Membership): `node_invite` is the opening only (MK007 rewritten). Deleted: its later states,
 `FactField` and its hand-over marks, the outbox's hand-over report, the resume at start, the copies to our own devices,
 the renewal sweep and the invite's answer. The owner reads joined from its relay's `account_card`; the invitee drops a
-relay that says `"membership": "revoked"` on a `poll_inbox` answer. Waiting: the same reading on pay-quote answers
-(core v7.12.0).
+relay that says `"membership": "revoked"` on a `poll_inbox`, `pay-quote` or status answer (pp-cpp-core v7.12.0). The
+invite and pay rows hold data only (`ReadNodeRelayLine`); delivery's text keys are gone.
 
 **Behaviour changes** (release notes):
 
@@ -21,6 +21,8 @@ relay that says `"membership": "revoked"` on a `poll_inbox` answer. Waiting: the
 - A Fact's sender rule fails closed: a composition that does not bind a rule's port receives none of its kinds.
 - v0.47.0: the owner's node invite line has no "declined" (it reads waiting, joined or ended); invites are no longer
   renewed (one lasts its 90 days); "Not now" hides the invite on that device only.
+- v0.47.0: the node invite and pay rows carry no words: no text, no action labels, no text keys. The app words them
+  from `ReadNodeRelayLine`.
 
 **Debt (next):** the Fact service lost its first kind: `node_invite` keeps no state to sync. A shared mechanism waits
 for two kinds that need it (`relay_grant` and one more); until then none is built.

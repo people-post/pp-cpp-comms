@@ -70,6 +70,10 @@ device writes it only when it finds a fact the chat does not hold, and two devic
 same lines. Account-scoped lines are derivable on every device of the account; device-scoped ones (a send or receive
 failure, a chat held for a stranger, a group's owner unreachable, a group forked) are only the device's own.
 
+A line stores data, not a sentence: the app words it (pp-specs cpp-source-layout CS026, draft). The node relay's
+rows are the first (since v0.47.0): `ReadNodeRelayLine` (`delivery/types/NodeRelayLines.h`) reads them, and they carry
+no text keys.
+
 ## Older apps
 
 A Fact with no line rides the lane. An app that doesn't know a lane kind drops it unseen (no family of its own owns

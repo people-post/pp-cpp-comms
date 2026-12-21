@@ -402,7 +402,7 @@ TEST(RelayInviteFactTest, TheOpeningRoundTripsAndItsMarksAreTheDevicesOwn) {
   EXPECT_EQ((*parsed)->invite, invite);
   EXPECT_EQ((*parsed)->link, link);
   EXPECT_FALSE((*parsed)->to_us);
-  EXPECT_EQ((*parsed)->state, LineState::Open);
+  EXPECT_EQ((*parsed)->state, LineState::Waiting);
   EXPECT_FALSE(relay_invite::BuildOpening(invite, NodeRelayLink{.peer_id = "Qm", .relay_id = IdOf(0x22)}))
       << "another relay's link";
 
@@ -419,7 +419,7 @@ TEST(RelayInviteFactTest, TheOpeningRoundTripsAndItsMarksAreTheDevicesOwn) {
   // A sender's marks are not taken in.
   ThreadMessage sent = row;
   relay_invite::TakeIn(sent);
-  EXPECT_EQ((*relay_invite::Parse(sent))->state, LineState::Open);
+  EXPECT_EQ((*relay_invite::Parse(sent))->state, LineState::Waiting);
   EXPECT_EQ(sent.chat_actions.size(), 2u);
 
   ThreadMessage chat;

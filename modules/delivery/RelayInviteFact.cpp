@@ -4,7 +4,6 @@
 #include "delivery/types/MessageKinds.h"
 
 #include "core/error/AppError.h"
-#include "core/types/Localized.h"
 
 #include "common/Utilities.h"
 #include "common/ValueJson.h"
@@ -15,39 +14,11 @@ namespace relay_invite {
 
 namespace {
 
-/** A stored row's marks, beside its detail; never on the wire. */
-constexpr char kToUsKey[] = "to_us";
-constexpr char kLineKey[] = "line";
-
-const char* StateName(const LineState state) {
-  switch (state) {
-    case LineState::Joined:
-      return "joined";
-    case LineState::NotNow:
-      return "not_now";
-    case LineState::Ended:
-      return "ended";
-    case LineState::Open:
-      break;
-  }
-  return "";
-}
-
-LineState StateFrom(const std::string& name) {
-  if (name == "joined") {
-    return LineState::Joined;
-  }
-  if (name == "not_now") {
-    return LineState::NotNow;
-  }
-  return name == "ended" ? LineState::Ended : LineState::Open;
-}
-
-TranscriptChatAction Action(const char* type, std::string label, const RelayId& relay_id) {
+TranscriptChatAction Action(const char* type, const RelayId& relay_id) {
   Object payload;
   payload.set("type", type);
   payload.set("relay_id", relay_id.ToString());
-  return TranscriptChatAction{.label = std::move(label), .message = {}, .payload = DumpJson(payload)};
+  return TranscriptChatAction{.label = {}, .message = {}, .payload = DumpJson(payload)}; // the app labels it
 }
 
 /** `row` (an opening) with `opening`'s marks: its payload's keys and its chat actions. */
@@ -56,19 +27,19 @@ void Store(ThreadMessage& row, const Opening& opening) {
   if (!payload) {
     return;
   }
-  payload->erase(kToUsKey);
-  payload->erase(kLineKey);
+  payload->erase(node_relay_line::kToUsKey);
+  payload->erase(node_relay_line::kLineKey);
   if (opening.to_us) {
-    payload->set(kToUsKey, true);
+    payload->set(node_relay_line::kToUsKey, true);
   }
-  if (opening.state != LineState::Open) {
-    payload->set(kLineKey, StateName(opening.state));
+  if (opening.state != LineState::Waiting) {
+    payload->set(node_relay_line::kLineKey, std::string(NodeInviteLineStateName(opening.state)));
   }
   row.payload_json = DumpJson(*payload);
   row.chat_actions.clear();
-  if (opening.to_us && opening.invite && opening.state == LineState::Open) {
-    row.chat_actions.push_back(Action(kJoinActionType, Localized("node_invite.action.join"), opening.relay_id));
-    row.chat_actions.push_back(Action(kNotNowActionType, Localized("node_invite.action.not_now"), opening.relay_id));
+  if (opening.to_us && opening.invite && opening.state == LineState::Waiting) {
+    row.chat_actions.push_back(Action(kJoinActionType, opening.relay_id));
+    row.chat_actions.push_back(Action(kNotNowActionType, opening.relay_id));
   }
 }
 
@@ -122,8 +93,8 @@ Roe<std::optional<Opening>> Parse(const ThreadMessage& message) {
     return std::optional<Opening>{}; // a later state (v0.46.0): the relay holds what it said
   }
   Opening opening;
-  opening.to_us = payload->getIf<bool>(kToUsKey).value_or(false);
-  opening.state = StateFrom(payload->getString(kLineKey).value_or(""));
+  opening.to_us = payload->getIf<bool>(node_relay_line::kToUsKey).value_or(false);
+  opening.state = NodeInviteLineStateFrom(payload->getString(node_relay_line::kLineKey).value_or(""));
   const auto relay_id = RelayId::Parse(detail->getString("relay_id").value_or(""));
   opening.invitee = detail->getString("invitee").value_or("");
   if (!relay_id || relay_id->empty() || opening.invitee.empty()) {
@@ -155,7 +126,7 @@ void TakeIn(ThreadMessage& row) {
   }
   Opening opening = std::move(**parsed);
   opening.to_us = true;
-  opening.state = LineState::Open; // marks are this device's: none comes from the sender
+  opening.state = LineState::Waiting; // marks are this device's: none comes from the sender
   Store(row, opening);
 }
 
@@ -176,13 +147,13 @@ SystemControlFamily MakeFamily(
   SystemControlFamily family;
   family.name = kFamily;
   family.owns = [](const ThreadMessage& message) {
-    return ControlTypeOf(message) == kControlType || relay_pay_line::Parse(message).has_value();
+    return ControlTypeOf(message) == kControlType || relay_pay_line::IsPayLine(message);
   };
   DeclareKinds(family, {relay_pay_line::kCardControlType, relay_pay_line::kSeenControlType,
                         relay_pay_line::kEndingControlType, relay_pay_line::kStopsControlType, kControlType});
   family.apply = [on_opening = std::move(on_opening)](ThreadMessage& message,
                                                       const SystemControlContext& context) -> Roe<void> {
-    if (relay_pay_line::Parse(message).has_value()) {
+    if (relay_pay_line::IsPayLine(message)) {
       return Error("relay invite: a Local line is never sent"); // the registry refuses it first (MessageSender::NoOne)
     }
     auto parsed = Parse(message);
@@ -194,49 +165,7 @@ SystemControlFamily MakeFamily(
     }
     return on_opening(**parsed, context.sender_identity, message);
   };
-  family.line = [](const ThreadMessage& message, const SystemControlLabels& labels) { return Line(message, labels); };
   return family;
-}
-
-std::optional<std::string> Line(const ThreadMessage& message, const SystemControlLabels& labels) {
-  const auto label = [&labels](const std::string& account) {
-    const std::string name = labels.peer ? labels.peer(account) : std::string();
-    return name.empty() ? account : name;
-  };
-  if (const auto pay = relay_pay_line::Parse(message)) {
-    return relay_pay_line::Line(message, label(pay->owner));
-  }
-  auto parsed = Parse(message);
-  if (!parsed || !*parsed) {
-    return std::nullopt;
-  }
-  const Opening& opening = **parsed;
-  if (!opening.to_us) {
-    const TextArgs name = {{"name", label(opening.invitee)}};
-    switch (opening.state) {
-      case LineState::Ended:
-        return Localized("node_invite.sent_ended", name);
-      case LineState::Joined:
-        return Localized("node_invite.sent_joined", name);
-      case LineState::NotNow: // never the owner's
-      case LineState::Open:
-        break;
-    }
-    return Localized("node_invite.sent", name);
-  }
-  const std::string owner = opening.invite ? opening.invite->provider : std::string();
-  const TextArgs name = {{"name", owner.empty() ? std::string() : label(owner)}};
-  switch (opening.state) {
-    case LineState::Ended:
-      return Localized("node_invite.ended", name);
-    case LineState::Joined:
-      return Localized("node_invite.joined", name);
-    case LineState::NotNow:
-      return Localized("node_invite.declined", name);
-    case LineState::Open:
-      break;
-  }
-  return Localized("node_invite.received", name);
 }
 
 } // namespace relay_invite

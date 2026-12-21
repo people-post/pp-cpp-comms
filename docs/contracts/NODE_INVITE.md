@@ -55,8 +55,8 @@ owner's line: waiting → joined → ended.
   `{"account_id": …}`; not registered until the invitee registers), in the relay check it already runs (at start, on a
   contacts change, and every 6 hours). The invitee's line reads joined once it joined there.
 - **Ended:** the owner revoked it (the relay's signed `invite-revoke`), or it ran out unjoined. The invitee's line
-  reads ended when its relay says `"membership": "revoked"` on a `poll_inbox` answer: the relay goes at once, as for a
-  provider's `receipt_revoked`.
+  reads ended when its relay says `"membership": "revoked"` on a `poll_inbox`, `pay-quote` or status answer: the
+  relay goes at once, as for a provider's `receipt_revoked`.
 - **Not now:** the invitee's choice hides the card on that device only. Nothing is sent; the owner's line stays
   waiting until the invite runs out.
 
@@ -70,34 +70,39 @@ status, the invite with it): `invite_required` means it no longer takes the invi
 `expires_at`. The Join is then refused at once with `relay_invite_ended`, nothing is added, the invite is dropped and
 the line reads ended. A relay not reached does not stop the Join: adding the relay meets it there.
 
-## Text keys
+## Reading the rows
 
-The words are the app's:
+The rows hold data, never words: the app words them in its own language, dates included. The app reads a row with
+`ReadNodeRelayLine` (`delivery/types/NodeRelayLines.h`), which gives:
 
-| Row | Key ({name}) |
-|-----|--------------|
-| The owner's, waiting | `node_invite.sent` (the invitee) |
-| The owner's, joined or ended | `node_invite.sent_joined`, `node_invite.sent_ended` |
-| The invitee's, waiting | `node_invite.received` (the owner) |
-| The invitee's, joined, put off or ended | `node_invite.joined`, `node_invite.declined`, `node_invite.ended` |
-| The actions | `node_invite.action.join`, `node_invite.action.not_now` |
+- the kind (invite, pay card, payment seen, paid time ending, node stops);
+- the relay id and the owner account;
+- for an invite: the invitee account, whether it came to us, this device's mark (waiting, joined, not now, ended) and
+  when it runs out;
+- for a card: its state (pending, seen, credited, expired), the amount, received and seen (decimal strings) and the
+  network, and whether something is left to pay;
+- the dates, as UTC Unix ms: `until` (payment seen, paid time ending) and `ends_at` (node stops).
 
-The owner's line carries its delivery state as any message row.
+The control types and the chat actions' types are constants there (`node_relay_line`); the actions carry no label. The
+owner's line carries its delivery state as any message row. The opening's `text` is its wire fallback for older apps,
+not a line to show.
 
 ## The invitee's Local lines
 
 In the invitee's 1:1 chat with the owner, never sent (`delivery/RelayPayLines.h`), written where the pay status, a
 quote or the relay's offers are read, only for a fact the chat does not hold, each with a deterministic id
-(`LocalLineId(type, "<relay id hex>-<subject>")`):
+(`LocalLineId(type, "<relay id hex>-<subject>")`). They have no `text`.
 
-| Type | Subject | Key | Actions |
-|------|---------|-----|---------|
-| `relay_pay_card` | the quote's reference; updated in place as its state moves | `node_pay.card.pending`, `.seen`, `.credited`, `.expired` ({amount}, {network}, {name}) | `pay_node_relay` while something is left to pay |
-| `relay_pay_seen` | the paid or admitted time | `node_pay.seen` ({until}, {until_ms}) | — |
-| `relay_pay_ending` | the paid time, with less than 7 days left | `node_pay.ending` ({until}, {until_ms}: the view counts the days left) | `pay_node_relay` |
-| `relay_node_stops` | the owner's end notice's date | `node_pay.node_stops` ({name}, {on}, {on_ms}) | — |
+| Type | Subject | Data | Actions |
+|------|---------|------|---------|
+| `relay_pay_card` | the quote's reference; updated in place as its state moves | state, amount, received, seen, network, payable | `pay_node_relay` while something is left to pay |
+| `relay_pay_seen` | the paid or admitted time | `until` | — |
+| `relay_pay_ending` | the paid time, with less than 7 days left | `until` (the app counts the days left) | `pay_node_relay` |
+| `relay_node_stops` | the owner's end notice's date | `ends_at` | — |
 
 They are account-scoped: every device of the account reads the same answers from the relay (the status is the
 account's newest quote), so every device that reads writes the same lines. A device that never reads them shows none.
-The ending line stores the end (`until`), never the days left, so it is the same line on every device; the view counts
-the days from `until_ms` when it shows it.
+The ending line stores the end, never the days left, so it is the same line on every device.
+
+A relay whose quote or status answer says `"membership": "revoked"` writes no line: it goes at once, as on a
+`poll_inbox` answer.

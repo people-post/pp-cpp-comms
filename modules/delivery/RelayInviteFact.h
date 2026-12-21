@@ -1,6 +1,7 @@
 #pragma once
 
 #include "delivery/types/MessageRecordTypes.h"
+#include "delivery/types/NodeRelayLines.h"
 #include "delivery/types/SystemControl.h"
 
 #include "core/net/RelayLink.h"
@@ -20,30 +21,22 @@ namespace pp::delivery {
  * opening, a line in the 1:1 chat between the relay's owner and the invitee, on the chat stream with a fallback text an
  * older app shows. Nothing else travels between the apps: the relay holds membership (pp-specs NODE_RELAY_RECORDS.md
  * § Membership). Stale-safe (MessageKind::stale): a Join asks the relay, which refuses an invite it no longer takes.
- * What became of the invite is each device's own mark on its line (LineState), never sent.
+ * What became of the invite is each device's own mark on its line (LineState), never sent. The row holds data only
+ * (ReadNodeRelayLine, types/NodeRelayLines.h); the app words it.
  *
  * The family also owns the node relay's Local lines in the invitee's chat with its owner (RelayPayLines.h).
  */
 namespace relay_invite {
 
 inline constexpr const char kFamily[] = "node_invite";
-inline constexpr const char kControlType[] = "node_invite";
+inline constexpr const char* kControlType = node_relay_line::kInviteControlType;
 
 /** The chat actions on the invitee's line (`TranscriptChatAction::payload`'s `type`, with `relay_id`). */
-inline constexpr const char kJoinActionType[] = "accept_node_invite";
-inline constexpr const char kNotNowActionType[] = "decline_node_invite";
+inline constexpr const char* kJoinActionType = node_relay_line::kJoinActionType;
+inline constexpr const char* kNotNowActionType = node_relay_line::kNotNowActionType;
 
-/** What a line shows: this device's mark, kept in its stored row only. */
-enum class LineState {
-  /** The owner's: waiting; the invitee's: Join / Not now. */
-  Open,
-  /** The owner read from its relay that the invitee registered; the invitee joined here. */
-  Joined,
-  /** The invitee chose Not now here (the owner is not told). */
-  NotNow,
-  /** Revoked, ran out unjoined, or the relay no longer takes it. */
-  Ended,
-};
+/** What a line shows: this device's mark, kept in its stored row only (ReadNodeRelayLine reads it). */
+using LineState = NodeInviteLineState;
 
 /** An opening, read; or a stored row's, with this device's marks. */
 struct Opening {
@@ -57,7 +50,7 @@ struct Opening {
   bool newer_format = false;
   /** A stored row: the invite came to us (the invitee's row); otherwise ours (the owner's). */
   bool to_us = false;
-  LineState state = LineState::Open;
+  LineState state = LineState::Waiting;
 };
 
 /** The opening: `invite` with the relay's `link` (the link's relay id must be the invite's). */
@@ -74,19 +67,13 @@ void TakeIn(ThreadMessage& row);
 bool Mark(ThreadMessage& row, const RelayId& relay_id, const std::string& invitee, LineState state);
 
 /**
- * The family: node_invite and the relay's Local lines (refused from a peer: never sent). `on_opening(opening, sender,
+ * The family: node_invite and the relay's Local lines (refused from a peer: never sent). Its rows hold data, never
+ * words (ReadNodeRelayLine): it has no `line`. `on_opening(opening, sender,
  * message)` gets each opening from the envelope's verified sender, with the message as it will be stored (its chat
  * actions are set there). A later state an app of v0.46.0 sends is taken and dropped.
  */
 SystemControlFamily MakeFamily(
     std::function<Roe<void>(const Opening& opening, const std::string& sender, ThreadMessage& message)> on_opening);
-
-/**
- * A row's line, names from `labels`: text keys `node_invite.sent`, `.sent_joined`, `.sent_ended` (the owner's; {name}
- * the invitee) and `node_invite.received`, `.joined`, `.declined`, `.ended` (the invitee's; {name} the owner). The
- * Local lines' are RelayPayLines.h's. None for another message.
- */
-std::optional<std::string> Line(const ThreadMessage& message, const SystemControlLabels& labels);
 
 } // namespace relay_invite
 } // namespace pp::delivery

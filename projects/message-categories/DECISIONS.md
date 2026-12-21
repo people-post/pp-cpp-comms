@@ -92,7 +92,9 @@ drops the relay at once and ends the line. There is no "declined" on the owner's
 `relay_invite`, `relay_invite_ack` and `relay_invite_end` stay retired (MK001); so are the later states v0.46.0 sent,
 taken and dropped when they still arrive. The revoke of an invitee no longer invitable stays. The invitee's payment
 lines (the card, payment seen, paid time ending, the node stopping) are account-scoped Local lines in its chat with the
-owner.
+owner. The rows hold data, never words (pp-specs cpp-source-layout CS026, draft): the app reads them with
+`ReadNodeRelayLine` and words them; delivery declares no text keys. The opening's fallback stays a plain English
+constant on the wire, for released apps.
 **Rationale:** The relay is where membership is decided; two apps keeping a copy of it in sync duplicated what the
 relay answers, with its own store, marks and resends.
 
