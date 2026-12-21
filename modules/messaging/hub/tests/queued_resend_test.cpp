@@ -864,6 +864,27 @@ TEST_F(StoredResendTest, AnotherRefusalReasonDoesNotHoldTheChat) {
   EXPECT_EQ(HeldLines(store_, chat_.id), 0u);
 }
 
+// A Fact of ours is never held as a stranger's message and never charged (MESSAGE_CATEGORIES.md § Fact rules): a
+// recipient that charges takes it without a payment, and a stranger quota's refusal leaves it queued, no line.
+TEST_F(StoredResendTest, AFactIsNeverChargedAndNeverHoldsTheChat) {
+  InitiationBillingStore billing(dir_.string());
+  ASSERT_TRUE(billing.SetRelayFloor(bob_.account_id, 100));
+  ASSERT_TRUE(billing.MarkClosed(bob_.account_id));
+  mesh_->SetInitiationBillingStore(&billing);
+  relay_->SetRefusal(kStrangerQuota);
+  ThreadMessage fact = OurFact("fact", MessageDelivery::Failed, util::NowUnixMs() - 1000);
+  fact.sender_contact_id = identity_.Get()->account_id;
+  fact.thread_id = chat_.id;
+  ASSERT_TRUE(store_.AppendMessage(fact));
+  ASSERT_TRUE(mesh_->ResendStoredMessage(chat_.id, "fact")) << "not refused for want of a payment";
+  Drain();
+  EXPECT_EQ(Delivery(chat_.id, "fact"), MessageDelivery::Pending) << "queued, as any retryable refusal";
+  EXPECT_FALSE(mesh_->ChatSendHeld(chat_.id));
+  EXPECT_EQ(HeldLines(store_, chat_.id), 0u);
+  relay_->SetRefusal(std::nullopt);
+  mesh_->SetInitiationBillingStore(nullptr);
+}
+
 // After a restart the queued messages of a chat go again in the order they were written — whatever order the
 // store lists them in — and, refused for the stranger quota, still in that order once the grant comes.
 TEST_F(StoredResendTest, AfterARestartAChatsQueuedMessagesGoInTheOrderWritten) {

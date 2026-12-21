@@ -12,7 +12,8 @@ add_library(pp_delivery_types STATIC
   types/MessagingJson.cpp
   types/RelayStreamKey.cpp
   types/SystemControl.cpp
-  types/MessageKinds.cpp)
+  types/MessageKinds.cpp
+  types/FactField.cpp)
 target_include_directories(pp_delivery_types PUBLIC ${PP_CAPABILITY_SRC})
 target_link_libraries(pp_delivery_types PUBLIC pp_core_base pp_core_people_types pp_content_types)
 pp_comms_apply_warnings(pp_delivery_types)

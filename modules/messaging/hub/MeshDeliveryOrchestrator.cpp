@@ -1553,7 +1553,9 @@ void MeshDeliveryOrchestrator::NoteStrangerHeld(const std::string& thread_id, co
     case ChatContentType::CryptoTx:
       break;
     default:
-      return; // a reaction, an edit, a deletion: it waits as before, the chat is not held for it
+      // A reaction, an edit, a deletion: it waits as before, the chat is not held for it. A system row (a Fact) never
+      // holds a chat either (MESSAGE_CATEGORIES.md § Fact rules): it waits in the outbox for its lifetime.
+      return;
   }
   bool added = false;
   {
