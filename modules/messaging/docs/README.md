@@ -6,6 +6,8 @@ Chat on top of delivery: its stores (as ports; the SQLite ones are the app's), i
 
 **Below it:** account, the conversation (its threads and their store ports, a group's membership, the thread-bound keys, admission), delivery, pricing, media, content and what is below them.
 
+**Node relays on the facade** (since v0.46.0): `AcceptRelayInvite` joins through `RelayInvites::Join` (refused with `relay_invite_ended` for an invite the relay no longer takes, its line then reading ended); `DeclineRelayInvite` keeps the invite answered and tells the owner; `NodeRelayPayStatus`, `NodeRelayPayQuote` and `NodeRelayOffersAnswer` write the invitee's Local pay lines when they find a new fact; `SetNodeRelayEnd` passes our relay's end notice through (`RelayPaymentClient::SetEnd`); `NodeRelayLinkText` gives our relay's link to share (`relay_not_listed` for one not ours).
+
 ## Docs about it
 
 - Transport under its chat, history and blob channels on the mesh: [pp-cpp-amp's docs](https://github.com/people-post/pp-cpp-amp/blob/main/README.md#docs)

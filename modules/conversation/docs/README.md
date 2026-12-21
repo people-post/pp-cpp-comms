@@ -101,6 +101,8 @@ The chat-storage decisions it carries: a direct thread per communicating identit
 to each device, the wire routing by the peer's session, the chat tiers (the tier itself, `ThreadChannel`, is a wire
 value and delivery's), and the durable outbox kept from the thread store.
 
+**A node relay in the 1:1 chat** (`NodeRelayChat`, since v0.46.0; [contracts/RELAY_INVITE.md](../../../docs/contracts/RELAY_INVITE.md)): an invite's opening sent into the chat with the other account (the one its live sessions use), its later states marking the invite's rows, and the invitee's Local pay lines written from a pay or offers read, by their deterministic ids, only when new.
+
 **Paths** (`modules/conversation/`, included as `"conversation/…"`, namespace `pp::conversation`; cpp-source-layout CS006): [`conversation/`](../) — the thread logic, membership, keys and the receive pipeline's steps; [`types/`](../types/) — the thread model and its store ports; [`hub/`](../hub/) — the membership workflows, relay grants' peers and the stranger hold.
 Its targets are in [`CMakeLists.txt`](../CMakeLists.txt); its tests carry the CTest label `capability:conversation`.
 
