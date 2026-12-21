@@ -50,6 +50,7 @@ python3 scripts/check/check_module_edges.py && python3 scripts/check/check_text_
 ./scripts/check/check_private_infra.sh --self-test && ./scripts/check/check_private_infra.sh
 ./scripts/check/check_format.sh                    # clang-format 23.1.5; --fix to format
 python3 scripts/check/check_third_party_notices.py # pp-cpp-common's copy, unchanged
+python3 scripts/check/check_log_text.py           # pp-cpp-common's copy, unchanged: ids via LogId, addresses via LogAddress
 ```
 
 These checks are CI's lint job. A draft pull request builds the Linux job alone and reports `draft`; a PR marked ready
@@ -73,6 +74,10 @@ the larger seeded sets CI leaves out: run them when you change media's device ha
   rewrite is part of the review) and the lab scenarios (`tools/lab/run.sh`) go with the change.
 - **MSVC Release:** a `consteval` value built with `?:` that mixes a call and a literal crashed the compiler; use plain
   returns.
+- **A log line is written as if it will be sent** (pp-specs cpp-source-layout CS029, CS031): never a secret or content;
+  an account, device or peer id through `pp::logging::LogId`, an address through `LogAddress` (`common/LogText.h`).
+  `check_log_text.py` sees ids by their names; an id under another name (`inviter`, `guest`, a peer's key) still goes
+  through `LogId`.
 - **Hot files** (the hubs, `MeshDeliveryOrchestrator`, the call stack): one pull request at a time; merge `main` in
   rather than rebase.
 - **Releases** ride the feature pull request ([docs/RELEASE.md](docs/RELEASE.md)); pins move here first, then the tag.
