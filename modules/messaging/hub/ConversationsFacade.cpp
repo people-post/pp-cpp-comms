@@ -244,6 +244,10 @@ Roe<void> ConversationsFacade::RemoveNodeRelay(const RelayId& relay_id) {
   return hub_.RemoveNodeRelay(relay_id);
 }
 
+Roe<std::string> ConversationsFacade::NodeRelayLinkText(const RelayId& relay_id) {
+  return hub_.NodeRelayLinkText(relay_id);
+}
+
 DeliveryMode ConversationsFacade::Delivery() {
   return hub_.Delivery();
 }

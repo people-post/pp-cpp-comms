@@ -3531,6 +3531,11 @@ Roe<void> ConversationsHub::RemoveNodeRelay(const RelayId& relay_id) {
   return workflow ? workflow->Remove(relay_id) : Roe<void>(Error(NodeRelaysWorkflow::kClosed));
 }
 
+Roe<std::string> ConversationsHub::NodeRelayLinkText(const RelayId& relay_id) {
+  NodeRelaysWorkflow* const workflow = relays_.NodeRelays().Workflow();
+  return workflow ? workflow->LinkText(relay_id) : Roe<std::string>(Error(NodeRelaysWorkflow::kClosed));
+}
+
 Roe<void> ConversationsHub::InviteToMyRelay(const std::string& account_id, const RelayId& relay_id) {
   RelayInvites* const invites = relays_.NodeRelays().Invites();
   return invites ? invites->Invite(account_id, relay_id) : Roe<void>(Error(NodeRelaysWorkflow::kClosed));

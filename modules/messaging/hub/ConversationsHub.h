@@ -529,6 +529,8 @@ public:
    */
   Roe<void> AddNodeRelay(const std::string& text);
   Roe<void> RemoveNodeRelay(const RelayId& relay_id);
+  /** Our relay's link text, to share (NodeRelaysWorkflow::LinkText); relay_not_listed for one not ours. */
+  Roe<std::string> NodeRelayLinkText(const RelayId& relay_id);
   std::vector<NodeRelayStatus> NodeRelays();
   /** A transport to the new node `code` names (NodeRelayAccess::ClaimTransport); null while the mesh is down. */
   std::shared_ptr<IRelayTransport> NodeClaimTransport(const NodeClaimCode& code);

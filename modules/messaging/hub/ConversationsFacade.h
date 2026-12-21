@@ -172,6 +172,11 @@ public:
   /** Adds the node relay a `pp-relay-v1:` link in `text` names (ours, or one we hold its owner's invite to). */
   Roe<void> AddNodeRelay(const std::string& text);
   Roe<void> RemoveNodeRelay(const RelayId& relay_id);
+  /**
+   * Our node relay's link text (pp-specs LINK.md), from the relay as kept: its PeerId, relay id, address hints and the
+   * relays its link named. An error (relay_not_listed) for a relay id not listed, or one that is not ours.
+   */
+  Roe<std::string> NodeRelayLinkText(const RelayId& relay_id);
   DeliveryMode Delivery();
   Roe<void> SetDelivery(DeliveryMode mode);
   Roe<void> InviteToMyRelay(const std::string& account_id, const RelayId& relay_id);

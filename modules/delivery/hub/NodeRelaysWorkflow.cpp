@@ -92,6 +92,21 @@ Roe<void> NodeRelaysWorkflow::AcceptInvite(const RelayId& relay_id) {
   return Add(*link); // checked over Amp as any relay; its owner's invite admits it
 }
 
+Roe<std::string> NodeRelaysWorkflow::LinkText(const RelayId& relay_id) const {
+  const std::string account = ports_.account_id ? ports_.account_id() : std::string();
+  const OurNodeRelaysList list = store_.List();
+  const OurNodeRelay* relay = list.Find(relay_id);
+  if (relay == nullptr || account.empty() || relay->owner != account) {
+    return Error(kNotListed); // another account's relay is not ours to share
+  }
+  auto text = EncodeRelayLink(NodeRelayLink{
+      .peer_id = relay->peer_id, .relay_id = relay->relay_id, .addrs = relay->addrs, .relays = relay->relays});
+  if (!text) {
+    return text.error();
+  }
+  return *text;
+}
+
 Roe<void> NodeRelaysWorkflow::Remove(const RelayId& relay_id) {
   std::lock_guard change(change_mutex_);
   if (closed_.load()) {
