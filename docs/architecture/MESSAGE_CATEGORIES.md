@@ -55,10 +55,15 @@ message), a store's catalog checks of `send_failure` and `stranger_held`, and a 
 2. A Fact rides the stream when it is a line, and is then held, retried and resent after a restart as any message of
    ours (`StoredFactResendAllowed`), for its lifetime; it is mirrored to our other devices as a sent copy. A Fact with no
    line rides the lane, per device; to our own devices on the week lane it is the Fact's second carrier.
-3. A Fact is never held as a stranger's message and never charged.
-4. The receiver refuses a sender its rule does not allow.
-5. A Fact with no line never wakes.
-6. A Fact's line is in its own direct chat; anywhere else (a group's chat) what shows is a Local line its receiver wrote.
+3. On the lane, a Fact has **arrived** once it is handed to the relay, which keeps it for its tier (or a link carried
+   it): the outbox tells its sender once, at the end (`DeliveryRequest::on_handed`, `ControlLane::Send`'s
+   `LaneHanded`), and tries for the kind's lifetime while the app runs. Across a restart the sender keeps a mark per
+   field of its own, "handed over at version n" (`HandOverMark`, beside the field), and at a start sends the kept
+   state once when the mark is behind. No ack, no sweep.
+4. A Fact is never held as a stranger's message and never charged.
+5. The receiver refuses a sender its rule does not allow.
+6. A Fact with no line never wakes.
+7. A Fact's line is in its own direct chat; anywhere else (a group's chat) what shows is a Local line its receiver wrote.
 
 ## Local lines
 

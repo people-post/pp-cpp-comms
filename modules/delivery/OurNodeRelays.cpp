@@ -134,6 +134,10 @@ std::vector<RelayId> OurNodeRelaysList::OwnedBy(const std::string& account_id) c
   return owned;
 }
 
+bool IssuedInvite::Live() const {
+  return owner.state == "issued" || owner.state == "renewed";
+}
+
 const ReceivedInvite* OurNodeRelaysList::InviteTo(const RelayId& relay_id) const {
   const auto it = std::find_if(received.begin(), received.end(),
                                [&relay_id](const ReceivedInvite& r) { return r.invite.relay_id == relay_id; });
@@ -195,6 +199,7 @@ std::string OurNodeRelaysToJson(const OurNodeRelaysList& list) {
         invite.set("issued_at", issued.issued_at);
         invite.set("expires_at", issued.expires_at);
         invite.set("owner", FactFieldToJson(issued.owner));
+        invite.set("owner_handed", issued.owner_handed.version);
         if (issued.answer) {
           invite.set("answer", FactFieldToJson(*issued.answer));
         }
@@ -219,6 +224,7 @@ std::string OurNodeRelaysToJson(const OurNodeRelaysList& list) {
       entry.set("owner", FactFieldToJson(invite.owner));
       if (invite.answer) {
         entry.set("answer", FactFieldToJson(*invite.answer));
+        entry.set("answer_handed", invite.answer_handed.version);
       }
       received.push_back(ObjectValue(std::move(entry)));
     }
@@ -241,6 +247,11 @@ void ReadFields(const Object& entry, FactField& owner, std::optional<FactField>&
       answer = std::move(*field);
     }
   }
+}
+
+/** A field's hand-over mark as kept; a file from before marks: the field's own version (nothing to send again). */
+HandOverMark ReadMark(const Object& entry, const char* key, const int64_t version) {
+  return HandOverMark{.version = entry.getIf<int64_t>(key).value_or(version)};
 }
 
 } // namespace
@@ -298,6 +309,7 @@ std::optional<OurNodeRelaysList> OurNodeRelaysFromJson(const std::string& text) 
                               .issued_at = invite->getIf<int64_t>("issued_at").value_or(0),
                               .expires_at = invite->getIf<int64_t>("expires_at").value_or(0)};
           ReadFields(*invite, issued.owner, issued.answer);
+          issued.owner_handed = ReadMark(*invite, "owner_handed", issued.owner.version);
           relay.invites.push_back(std::move(issued));
         }
       }
@@ -313,6 +325,8 @@ std::optional<OurNodeRelaysList> OurNodeRelaysFromJson(const std::string& text) 
       if (invite && link && link->relay_id == invite->relay_id && list.InviteTo(invite->relay_id) == nullptr) {
         ReceivedInvite received_invite{.invite = std::move(*invite), .link = std::move(*link)};
         ReadFields(*entry, received_invite.owner, received_invite.answer);
+        received_invite.answer_handed =
+            ReadMark(*entry, "answer_handed", received_invite.answer ? received_invite.answer->version : 0);
         list.received.push_back(std::move(received_invite));
       }
     }

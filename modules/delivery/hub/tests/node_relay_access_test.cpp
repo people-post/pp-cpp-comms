@@ -266,8 +266,9 @@ TEST_F(NodeRelayAccessTest, ARevokeIsTheOwnersSignedCallToItsRelay) {
   list.relays[0].invites.push_back(IssuedInvite{.invitee_account_id = "account:bob", .issued_at = 1, .expires_at = 2});
   ASSERT_TRUE(access_.Store()->Replace(list));
   bool told = false;
-  access_.SetAccountPorts({.send = [&told](const std::string&, const ThreadMessage&) -> Roe<void> {
+  access_.SetAccountPorts({.send = [&told](const std::string&, const ThreadMessage&, LaneHanded handed) -> Roe<void> {
                              told = true;
+                             handed(true); // the relay took it: the revoke is no longer kept
                              return {};
                            },
                            .invitable = [](const std::string&) { return true; }});

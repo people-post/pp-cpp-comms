@@ -71,11 +71,16 @@ struct Side {
       opened.emplace_back(to, message);
       return {};
     };
-    ports.send = [this](const std::string& to, const ThreadMessage& message) -> Roe<void> {
+    ports.send = [this](const std::string& to, const ThreadMessage& message, LaneHanded on_handed) -> Roe<void> {
       if (lane_refuses) {
-        return Error("control lane: no device reads node_relay_invites yet");
+        return Error("control lane: no session with the peer");
       }
       sent.emplace_back(to, message);
+      if (hand_over) {
+        on_handed(true); // the relay took it
+      } else {
+        waiting.push_back(std::move(on_handed)); // still on its way
+      }
       return {};
     };
     ports.mark = [this](const std::string& account, const relay_invite::Fact& fact) {
@@ -121,6 +126,9 @@ struct Side {
   int asked = 0;
   bool relay_down = false;
   bool lane_refuses = false;
+  /** The relay takes each lane record at once; false: they wait in `waiting` (an app stopped drops them). */
+  bool hand_over = true;
+  std::vector<LaneHanded> waiting;
   int64_t now = kNow;
 };
 
@@ -236,9 +244,9 @@ TEST_F(RelayInvitesTest, TheSweepRenewsOnTheLaneAndRevokesWhoIsNoLongerAContact)
   const int64_t expires = ann.IssuedTo(IdOf(0x21))[0].expires_at;
   ann_.now = expires - kRelayInviteRenewBeforeMs + 1;
   bob_.now = ann_.now;
-  ann_.lane_refuses = true; // no device of Bob's reads the later states yet
+  ann_.lane_refuses = true; // the lane refuses it at once
   ann.Sweep();
-  EXPECT_EQ(ann.IssuedTo(IdOf(0x21))[0].expires_at, expires) << "not renewed while it reaches no device";
+  EXPECT_EQ(ann.IssuedTo(IdOf(0x21))[0].expires_at, expires) << "not renewed while the lane refuses it";
   ann_.lane_refuses = false;
   ann.Sweep();
   ASSERT_EQ(ann_.sent.size(), 1u) << "less than 30 days left: renewed, on the lane";
@@ -289,7 +297,7 @@ TEST_F(RelayInvitesTest, AnEndFromTheOwnerDropsTheInviteAndTheRelayAddedFromIt) 
   EXPECT_EQ(bob_.dropped.size(), 1u);
 }
 
-// Stale-safe (MESSAGE_CATEGORIES.md): a device that never got the end (no device of it read the lane yet) joins
+// Stale-safe (MESSAGE_CATEGORIES.md): a device that never got the end (it was away past the relay's window) joins
 // from its card; the relay no longer takes the invite, so the Join is refused at once, and the line says ended.
 TEST_F(RelayInvitesTest, AJoinOnAStaleCardIsRefusedWithALineAndNeverHangs) {
   RelayInvites ann(ann_.store, ann_.Ports(&known_));
@@ -342,6 +350,73 @@ TEST_F(RelayInvitesTest, ADeclinedInviteStaysAnsweredAndANewInviteAsksAgain) {
   EXPECT_EQ(ann.IssuedTo(IdOf(0x21))[0].owner, (FactField{"issued", 2}));
   Deliver(ann_, bob, bob_);
   EXPECT_EQ(bob.Pending().size(), 1u) << "a new invite asks again";
+}
+
+// The lane's "arrives" (MESSAGE_CATEGORIES.md, Fact rules): a later state is handed to the relay; one the app stopped
+// before handing over is sent once at the next start, from the kept state; once handed over, a start sends nothing.
+TEST_F(RelayInvitesTest, ALaterStateNotHandedOverIsSentOnceAtTheNextStart) {
+  auto start = [this] {
+    ann_.store.Load();
+    bob_.store.Load();
+    ann_.sent.clear();
+    bob_.sent.clear();
+    ann_.waiting.clear(); // the app stopped: what was on its way is gone
+    bob_.waiting.clear();
+  };
+  {
+    RelayInvites ann(ann_.store, ann_.Ports(&known_));
+    RelayInvites bob(bob_.store, bob_.Ports(&known_));
+    ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
+    Deliver(ann_, bob, bob_);
+    ann_.hand_over = false;
+    ann_.now = ann.IssuedTo(IdOf(0x21))[0].expires_at - kRelayInviteRenewBeforeMs + 1;
+    ann.Sweep();
+    ASSERT_EQ(ann_.sent.size(), 1u) << "renewed, not handed over yet";
+  }
+  start();
+  ann_.hand_over = true;
+  {
+    RelayInvites ann(ann_.store, ann_.Ports(&known_));
+    RelayInvites bob(bob_.store, bob_.Ports(&known_));
+    ann.Resume();
+    ASSERT_EQ(ann_.sent.size(), 1u) << "the mark behind: sent once";
+    const int64_t expires = ann.IssuedTo(IdOf(0x21))[0].expires_at;
+    bob_.now = ann_.now;
+    Deliver(ann_, bob, bob_);
+    ASSERT_EQ(bob.Pending().size(), 1u);
+    EXPECT_EQ(bob.Pending()[0].owner, (FactField{"renewed", 2}));
+    EXPECT_EQ(bob.Pending()[0].invite.expires_at, expires) << "the kept invite, signed again";
+
+    bob_.hand_over = false;
+    ASSERT_TRUE(bob.Join(IdOf(0x21)));
+    ASSERT_EQ(bob_.sent.size(), 1u) << "the answer, not handed over yet";
+    ann_.hand_over = false;
+    ASSERT_TRUE(ann.Revoke(bob_.me.id, false));
+    ASSERT_EQ(ann_.sent.size(), 1u) << "the revoke, not handed over yet";
+    EXPECT_TRUE(ann.IssuedTo(IdOf(0x21)).empty()) << "revoked: no longer listed";
+  }
+  start();
+  ann_.hand_over = true;
+  bob_.hand_over = true;
+  {
+    RelayInvites ann(ann_.store, ann_.Ports(&known_));
+    RelayInvites bob(bob_.store, bob_.Ports(&known_));
+    ann.Resume();
+    bob.Resume();
+    ASSERT_EQ(ann_.sent.size(), 1u);
+    EXPECT_EQ((*relay_invite::Parse(ann_.sent[0].second))->owner, (FactField{"revoked", 3}));
+    ASSERT_EQ(bob_.sent.size(), 1u);
+    EXPECT_EQ((*relay_invite::Parse(bob_.sent[0].second))->answer, (FactField{"accepted", 1}));
+    EXPECT_TRUE(ann_.store.List().relays[0].invites.empty()) << "the revoke handed over: nothing of it kept";
+  }
+  start();
+  {
+    RelayInvites ann(ann_.store, ann_.Ports(&known_));
+    RelayInvites bob(bob_.store, bob_.Ports(&known_));
+    ann.Resume();
+    bob.Resume();
+    EXPECT_TRUE(ann_.sent.empty() && bob_.sent.empty()) << "every mark current: nothing sent";
+  }
 }
 
 TEST(RelayInviteFactTest, ItsFieldsRoundTripAndMergeKeepsTheNewestOfEach) {

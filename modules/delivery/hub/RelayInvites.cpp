@@ -4,6 +4,7 @@
 #include "common/Utilities.h"
 
 #include <algorithm>
+#include <iterator>
 #include <utility>
 #include "delivery/types/Names.h"
 
@@ -47,17 +48,67 @@ void RelayInvites::Changed() const {
 }
 
 Roe<RelayInvite> RelayInvites::Issue(const RelayId& relay_id, const std::string& invitee) const {
+  const int64_t now = Now();
+  return Sign(relay_id, invitee, now, now + kMaxRelayInviteLifetimeMs);
+}
+
+Roe<RelayInvite> RelayInvites::Sign(const RelayId& relay_id, const std::string& invitee, const int64_t issued_at,
+                                    const int64_t expires_at) const {
   const std::string provider = Ours();
   if (provider.empty() || !ports_.sign) {
     return Error("relay invite: no account to sign it");
   }
-  const int64_t now = Now();
   return SignRelayInvite(RelayInvite{.relay_id = relay_id,
                                      .provider = provider,
                                      .invitee_account_id = invitee,
-                                     .issued_at = now,
-                                     .expires_at = now + kMaxRelayInviteLifetimeMs},
+                                     .issued_at = issued_at,
+                                     .expires_at = expires_at},
                          ports_.sign);
+}
+
+Roe<void> RelayInvites::SendLater(const LaterState& state) {
+  if (!ports_.send) {
+    return Error("relay invite: no lane");
+  }
+  const HandOff handoff = state.handoff;
+  return ports_.send(state.to, state.message, [this, handoff](const bool handed) {
+    if (handed) {
+      Handed(handoff);
+    }
+  });
+}
+
+void RelayInvites::Handed(const HandOff& handoff) {
+  std::lock_guard lock(mu_);
+  OurNodeRelaysList list = store_.List();
+  bool changed = false;
+  if (handoff.owner) {
+    for (OurNodeRelay& relay : list.relays) {
+      if (relay.relay_id != handoff.relay_id) {
+        continue;
+      }
+      for (IssuedInvite& issued : relay.invites) {
+        if (issued.invitee_account_id == handoff.invitee && issued.owner_handed.version < handoff.version) {
+          issued.owner_handed.Handed(handoff.version);
+          changed = true;
+        }
+      }
+      // A revoke handed over: the relay and the invitee both know; nothing of it is kept.
+      changed |= std::erase_if(relay.invites, [](const IssuedInvite& issued) {
+                   return !issued.Live() && !issued.owner_handed.Behind(issued.owner);
+                 }) > 0;
+    }
+  } else {
+    for (ReceivedInvite& received : list.received) {
+      if (received.invite.relay_id == handoff.relay_id && received.answer_handed.version < handoff.version) {
+        received.answer_handed.Handed(handoff.version);
+        changed = true;
+      }
+    }
+  }
+  if (changed) {
+    (void)store_.Replace(list);
+  }
 }
 
 Roe<void> RelayInvites::Invite(const std::string& invitee, const RelayId& relay_id) {
@@ -89,8 +140,12 @@ Roe<void> RelayInvites::Invite(const std::string& invitee, const RelayId& relay_
     return sent.error();
   }
   std::erase_if(relay->invites, [&invitee](const IssuedInvite& i) { return i.invitee_account_id == invitee; });
-  relay->invites.push_back(IssuedInvite{
-      .invitee_account_id = invitee, .issued_at = invite->issued_at, .expires_at = invite->expires_at, .owner = owner});
+  // The opening rides the stream, which holds and resends it: handed over once it is sent.
+  relay->invites.push_back(IssuedInvite{.invitee_account_id = invitee,
+                                        .issued_at = invite->issued_at,
+                                        .expires_at = invite->expires_at,
+                                        .owner = owner,
+                                        .owner_handed = HandOverMark{.version = owner.version}});
   if (auto kept = store_.Replace(list); !kept) {
     return kept.error();
   }
@@ -99,60 +154,82 @@ Roe<void> RelayInvites::Invite(const std::string& invitee, const RelayId& relay_
 }
 
 Roe<void> RelayInvites::Revoke(const std::string& invitee, const bool delete_mail) {
-  std::lock_guard lock(mu_);
-  OurNodeRelaysList list = store_.List();
-  bool any = false;
+  std::vector<LaterState> sends;
+  std::vector<relay_invite::Fact> ends;
   Roe<void> result;
-  for (OurNodeRelay& relay : list.relays) {
-    const auto issued = std::find_if(relay.invites.begin(), relay.invites.end(),
-                                     [&invitee](const IssuedInvite& i) { return i.invitee_account_id == invitee; });
-    if (issued == relay.invites.end()) {
-      continue;
-    }
-    // The relay first: until it knows, the invite admits the invitee (the sweep tries again).
-    auto told = ports_.revoke_at_relay ? ports_.revoke_at_relay(relay, invitee, delete_mail)
-                                       : Roe<void>(Error("relay invite: no relay to tell"));
-    if (!told) {
-      Log().warning << "invite to " << relay.relay_id.ToString() << " not revoked there yet: " << told.error().message;
-      result = told.error();
-      continue;
-    }
-    relay_invite::Fact end{
-        .relay_id = relay.relay_id, .invitee = invitee, .owner = NextFactField(issued->owner, relay_invite::kRevoked)};
-    relay.invites.erase(issued);
-    any = true;
-    if (auto message = relay_invite::BuildOwnerEnd(end.relay_id, invitee, *end.owner); message && ports_.send) {
-      if (auto sent = ports_.send(invitee, *message); !sent) {
-        // Stale-safe: the relay refuses the invite now; the invitee's app learns it there.
-        Log().info << "revoke of " << relay.relay_id.ToString() << " not sent: " << sent.error().message;
+  {
+    std::lock_guard lock(mu_);
+    OurNodeRelaysList list = store_.List();
+    for (OurNodeRelay& relay : list.relays) {
+      const auto issued = std::find_if(relay.invites.begin(), relay.invites.end(), [&invitee](const IssuedInvite& i) {
+        return i.invitee_account_id == invitee && i.Live();
+      });
+      if (issued == relay.invites.end()) {
+        continue;
       }
+      // The relay first: until it knows, the invite admits the invitee (the sweep tries again).
+      auto told = ports_.revoke_at_relay ? ports_.revoke_at_relay(relay, invitee, delete_mail)
+                                         : Roe<void>(Error("relay invite: no relay to tell"));
+      if (!told) {
+        Log().warning << "invite to " << relay.relay_id.ToString()
+                      << " not revoked there yet: " << told.error().message;
+        result = told.error();
+        continue;
+      }
+      // Kept, revoked, until the invitee's copy is handed over (Handed); a start sends it again until then.
+      issued->owner = NextFactField(issued->owner, relay_invite::kRevoked);
+      relay_invite::Fact end{.relay_id = relay.relay_id, .invitee = invitee, .owner = issued->owner};
+      if (auto message = relay_invite::BuildOwnerEnd(end.relay_id, invitee, *end.owner)) {
+        sends.push_back(
+            LaterState{.to = invitee,
+                       .message = std::move(*message),
+                       .handoff = {.relay_id = relay.relay_id, .invitee = invitee, .version = issued->owner.version}});
+      }
+      ends.push_back(std::move(end));
     }
-    if (ports_.mark) {
-      ports_.mark(invitee, end); // our line reads ended
+    if (ends.empty()) {
+      return result;
     }
-  }
-  if (any) {
     if (auto kept = store_.Replace(list); !kept) {
       return kept.error();
     }
-    Changed();
   }
+  for (const LaterState& send : sends) {
+    if (auto sent = SendLater(send); !sent) {
+      // Stale-safe: the relay refuses the invite now; the invitee's app learns it there. A start tries again.
+      Log().info << "revoke of " << send.handoff.relay_id.ToString() << " not sent: " << sent.error().message;
+    }
+  }
+  if (ports_.mark) {
+    for (const relay_invite::Fact& end : ends) {
+      ports_.mark(invitee, end); // our line reads ended
+    }
+  }
+  Changed();
   return result;
 }
 
 void RelayInvites::Sweep() {
+  struct Renewal {
+    LaterState state;
+    RelayInvite invite;
+    FactField owner;
+  };
   std::vector<std::string> ended;
+  std::vector<Renewal> renewals;
   {
     std::lock_guard lock(mu_);
-    OurNodeRelaysList list = store_.List();
+    const OurNodeRelaysList list = store_.List();
     const std::string ours = Ours();
     const int64_t now = Now();
-    bool changed = false;
-    for (OurNodeRelay& relay : list.relays) {
+    for (const OurNodeRelay& relay : list.relays) {
       if (ours.empty() || relay.owner != ours) {
         continue;
       }
-      for (IssuedInvite& issued : relay.invites) {
+      for (const IssuedInvite& issued : relay.invites) {
+        if (!issued.Live()) {
+          continue; // a revoke not handed over yet: a start sends it again
+        }
         if (ports_.invitable && !ports_.invitable(issued.invitee_account_id)) {
           ended.push_back(issued.invitee_account_id); // removed or blocked: revoked below
           continue;
@@ -166,22 +243,38 @@ void RelayInvites::Sweep() {
         }
         const FactField owner = NextFactField(issued.owner, relay_invite::kRenewed);
         auto renewal = relay_invite::BuildOwner(*invite, LinkOf(relay), owner);
-        auto sent = !renewal      ? Roe<void>(renewal.error())
-                    : ports_.send ? ports_.send(issued.invitee_account_id, *renewal)
-                                  : Roe<void>(Error("relay invite: no lane"));
-        if (!sent) {
-          Log().info << "renewal of " << relay.relay_id.ToString() << " not sent: " << sent.error().message;
-          continue; // tried again at the next sweep
+        if (!renewal) {
+          continue;
         }
-        issued.issued_at = invite->issued_at;
-        issued.expires_at = invite->expires_at;
-        issued.owner = owner;
-        changed = true;
+        renewals.push_back(Renewal{.state = {.to = issued.invitee_account_id,
+                                             .message = std::move(*renewal),
+                                             .handoff = {.relay_id = relay.relay_id,
+                                                         .invitee = issued.invitee_account_id,
+                                                         .version = owner.version}},
+                                   .invite = std::move(*invite),
+                                   .owner = owner});
       }
     }
-    if (changed) {
-      (void)store_.Replace(list);
+  }
+  for (const Renewal& renewal : renewals) {
+    if (auto sent = SendLater(renewal.state); !sent) {
+      Log().info << "renewal of " << renewal.state.handoff.relay_id.ToString() << " not sent: " << sent.error().message;
+      continue; // tried again at the next sweep
     }
+    std::lock_guard lock(mu_);
+    OurNodeRelaysList list = store_.List();
+    for (OurNodeRelay& relay : list.relays) {
+      for (IssuedInvite& issued : relay.invites) {
+        // The renewal's field, unless the invite changed meanwhile (a new invite, a revoke: a newer version).
+        if (relay.relay_id == renewal.state.handoff.relay_id && issued.invitee_account_id == renewal.state.to &&
+            issued.owner.version < renewal.owner.version) {
+          issued.issued_at = renewal.invite.issued_at;
+          issued.expires_at = renewal.invite.expires_at;
+          issued.owner = renewal.owner;
+        }
+      }
+    }
+    (void)store_.Replace(list);
   }
   std::sort(ended.begin(), ended.end());
   ended.erase(std::unique(ended.begin(), ended.end()), ended.end());
@@ -398,8 +491,13 @@ Roe<void> RelayInvites::Answer(const RelayId& relay_id, const char* state) {
   if (ports_.mark) {
     ports_.mark(owner, answer); // our line reads joined / declined
   }
-  if (auto message = relay_invite::BuildAnswer(relay_id, answer.invitee, *answer.answer); message && ports_.send) {
-    if (auto sent = ports_.send(owner, *message); !sent) {
+  if (auto message = relay_invite::BuildAnswer(relay_id, answer.invitee, *answer.answer)) {
+    const LaterState state{
+        .to = owner,
+        .message = std::move(*message),
+        .handoff = {
+            .relay_id = relay_id, .invitee = answer.invitee, .owner = false, .version = answer.answer->version}};
+    if (auto sent = SendLater(state); !sent) {
       Log().info << "answer to " << relay_id.ToString() << " not sent: " << sent.error().message;
     }
   }
@@ -423,7 +521,71 @@ std::vector<ReceivedInvite> RelayInvites::Pending() const {
 std::vector<IssuedInvite> RelayInvites::IssuedTo(const RelayId& relay_id) const {
   const OurNodeRelaysList list = store_.List();
   const OurNodeRelay* relay = list.Find(relay_id);
-  return relay ? relay->invites : std::vector<IssuedInvite>{};
+  std::vector<IssuedInvite> live;
+  if (relay != nullptr) {
+    std::copy_if(relay->invites.begin(), relay->invites.end(), std::back_inserter(live),
+                 [](const IssuedInvite& issued) { return issued.Live(); });
+  }
+  return live;
+}
+
+void RelayInvites::Resume() {
+  std::vector<LaterState> sends;
+  {
+    std::lock_guard lock(mu_);
+    const OurNodeRelaysList list = store_.List();
+    const std::string ours = Ours();
+    for (const OurNodeRelay& relay : list.relays) {
+      if (ours.empty() || relay.owner != ours) {
+        continue;
+      }
+      for (const IssuedInvite& issued : relay.invites) {
+        // The opening rides the stream (resent there); a later state of ours, not handed over, is sent once more.
+        if (!issued.owner_handed.Behind(issued.owner) || issued.owner.state == relay_invite::kIssued) {
+          continue;
+        }
+        Roe<ThreadMessage> message = Error("relay invite: not a later state");
+        if (issued.Live()) {
+          auto invite = Sign(relay.relay_id, issued.invitee_account_id, issued.issued_at, issued.expires_at);
+          message = invite ? relay_invite::BuildOwner(*invite, LinkOf(relay), issued.owner)
+                           : Roe<ThreadMessage>(invite.error());
+        } else {
+          message = relay_invite::BuildOwnerEnd(relay.relay_id, issued.invitee_account_id, issued.owner);
+        }
+        if (!message) {
+          Log().warning << "invite to " << relay.relay_id.ToString() << " not sent again: " << message.error().message;
+          continue;
+        }
+        sends.push_back(LaterState{
+            .to = issued.invitee_account_id,
+            .message = std::move(*message),
+            .handoff = {
+                .relay_id = relay.relay_id, .invitee = issued.invitee_account_id, .version = issued.owner.version}});
+      }
+    }
+    for (const ReceivedInvite& received : list.received) {
+      if (!received.answer || !received.answer_handed.Behind(*received.answer)) {
+        continue;
+      }
+      auto message =
+          relay_invite::BuildAnswer(received.invite.relay_id, received.invite.invitee_account_id, *received.answer);
+      if (!message) {
+        continue;
+      }
+      sends.push_back(LaterState{.to = received.invite.provider,
+                                 .message = std::move(*message),
+                                 .handoff = {.relay_id = received.invite.relay_id,
+                                             .invitee = received.invite.invitee_account_id,
+                                             .owner = false,
+                                             .version = received.answer->version}});
+    }
+  }
+  for (const LaterState& send : sends) {
+    if (auto sent = SendLater(send); !sent) {
+      Log().info << "invite state for " << send.handoff.relay_id.ToString()
+                 << " not sent again: " << sent.error().message;
+    }
+  }
 }
 
 } // namespace pp::delivery

@@ -3,6 +3,7 @@
 #include "common/Error.h"
 #include "common/Value.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -35,6 +36,24 @@ bool KeepNewer(std::optional<FactField>& held, const FactField& arrived);
 
 /** The field an author writes for its next change to `state`: one version above what it holds. */
 FactField NextFactField(const std::optional<FactField>& held, std::string state);
+
+/**
+ * How far an author's own lane field has arrived (MESSAGE_CATEGORIES.md § Fact rules): "handed over at version n".
+ * Arrived is handed to the relay, which keeps it for its tier (or carried over a link); the sender tries for the
+ * kind's lifetime while the app runs. The mark is kept beside the field. At a start, a field whose mark is behind its
+ * version is sent once more, its kept state; there is no ack and no sweep.
+ */
+struct HandOverMark {
+  /** The highest version handed over; 0: none. */
+  int64_t version = 0;
+
+  /** `field` has a version not handed over yet. */
+  bool Behind(const FactField& field) const { return version < field.version; }
+  /** `handed` was handed over: the mark moves up to it, never down (an older copy may end later). */
+  void Handed(int64_t handed) { version = std::max(version, handed); }
+
+  bool operator==(const HandOverMark&) const = default;
+};
 
 /** {"state": …, "version": …}. */
 common::Object FactFieldToJson(const FactField& field);

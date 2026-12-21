@@ -228,14 +228,14 @@ RelayInboxCoordinator::Ports DeliveryHost::InboxPorts() {
 }
 
 Roe<void> DeliveryHost::SendControl(const std::string& peer_identity, const ThreadMessage& control, const bool urgent,
-                                    const bool with_card) {
+                                    const bool with_card, LaneHanded on_handed) {
   // A device the account's newest list leaves out does not speak for it, on the lane as in a chat. Every caller here
   // (calls, group invite-link and membership / roster controls) speaks for the account; the card, copy and device-list
   // asks a signed-out device still needs go to the lane directly (Lane()), not through here.
   if (own_cards_.SignedOut()) {
     return SignedOutSendError();
   }
-  return control_lane_.Send(peer_identity, control, urgent, with_card);
+  return control_lane_.Send(peer_identity, control, urgent, with_card, false, std::move(on_handed));
 }
 
 void DeliveryHost::SendControlToMany(std::vector<ControlSend> sends, ControlSendsDone done, const WorkerLane lane) {

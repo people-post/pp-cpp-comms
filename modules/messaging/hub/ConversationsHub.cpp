@@ -1101,6 +1101,11 @@ Roe<void> ConversationsHub::EnsureMessagingReady() {
     own_account_.ApplyRestoredGrantsThenAnnounce(); // the restored phone's first sends carry its grants
   });
   SweepRelayGrantsSoon(); // the cutover's too: contacts and members from before relay grants get grants on first run
+  AppRuntime::PostWorkerNormal([this]() {
+    if (RelayInvites* invites = relays_.NodeRelays().Invites(); invites && !shutdown_requested_.load()) {
+      invites->Resume(); // an invite's later states not handed over before the app stopped
+    }
+  });
   RefreshStaleContactProfiles();
   return {};
 }
@@ -2437,7 +2442,7 @@ void ConversationsHub::WireRelayGrants() {
        .peer = [peers = grant_peers_.get()](
                    const std::string& account) { return peers->Granted(account) && !peers->IsBlocked(account); }});
   // Invites to node relays (relay_invite): the opening a line in the 1:1 chat with the other account, sent, held and
-  // retried as any message; its later states on the control lane to the devices that read them. A contact not blocked
+  // retried as any message; its later states on the control lane. A contact not blocked
   // may be invited to a relay we own. The invitee's chat with the owner also keeps Local lines of what paying for the
   // relay came to.
   node_relay_chat_ = std::make_unique<NodeRelayChat>(
@@ -2489,8 +2494,8 @@ void ConversationsHub::WireRelayGrants() {
        .open = [this](const std::string& account, const ThreadMessage& message) -> Roe<void> {
          return node_relay_chat_ ? node_relay_chat_->Open(account, message) : Roe<void>(Error("messaging is down"));
        },
-       .send = [this](const std::string& account, const ThreadMessage& message) -> Roe<void> {
-         return mesh_messaging_ ? mesh_messaging_->SendControl(account, message)
+       .send = [this](const std::string& account, const ThreadMessage& message, LaneHanded on_handed) -> Roe<void> {
+         return mesh_messaging_ ? mesh_messaging_->SendControl(account, message, false, false, std::move(on_handed))
                                 : Roe<void>(Error("messaging is down"));
        },
        .mark =

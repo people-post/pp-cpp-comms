@@ -326,6 +326,43 @@ TEST_F(DeliveryOutboxTest, AFailedControlSendIsRetriedPromptlyWithoutAWake) {
   EXPECT_EQ(relay.SentCount(), 2u) << "nothing was left for the wake";
 }
 
+// A lane record is handed over once the relay takes it (MESSAGE_CATEGORIES.md, Fact rules): its sender is told once,
+// at the end, not at a failure it retries; a cancelled one is told it was not.
+TEST_F(DeliveryOutboxTest, ALaneRecordsSenderIsToldOnceWhenTheRelayTakesIt) {
+  FakeRelay relay(1);
+  auto outbox = MakeOutbox(relay);
+  std::mutex mu;
+  std::vector<std::pair<std::string, bool>> handed;
+  auto told = [&](const std::string& id) {
+    return [&mu, &handed, id](const bool ok) {
+      std::lock_guard lock(mu);
+      handed.emplace_back(id, ok);
+    };
+  };
+  auto count = [&] {
+    std::lock_guard lock(mu);
+    return handed.size();
+  };
+  DeliveryRequest fact = Control("fact-1");
+  fact.on_handed = told("fact-1");
+  outbox->Send(std::move(fact));
+  ASSERT_TRUE(WaitFor([&] { return Outcomes().size() == 2u; }, std::chrono::seconds(5)));
+  ASSERT_EQ(count(), 1u) << "told once: not at the failure it retried";
+  EXPECT_EQ(handed[0], (std::pair<std::string, bool>{"fact-1", true}));
+
+  FakeRelay down(1);
+  auto other = MakeOutbox(down);
+  DeliveryRequest cancelled = Control("fact-2");
+  cancelled.on_handed = told("fact-2");
+  other->Send(std::move(cancelled));
+  ASSERT_TRUE(WaitFor([&] { return Outcomes().size() == 3u; }, std::chrono::seconds(2))); // refused, retrying
+  other->Cancel("fact-2");
+  ASSERT_EQ(count(), 2u);
+  EXPECT_EQ(handed[1], (std::pair<std::string, bool>{"fact-2", false}));
+  std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+  EXPECT_EQ(count(), 2u) << "never told again";
+}
+
 // A call invite refused for the stranger quota waits on its retry timer; if the recipient's grant arrives meanwhile,
 // it goes at once, before anything sent after it with the grant (its `call_ended`): the lab's redial storm rang the
 // callee for a call already over when the invite's timer fired after the end.

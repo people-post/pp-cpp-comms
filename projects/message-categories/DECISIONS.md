@@ -45,7 +45,10 @@ guarantees from the carrier.
 **Status:** Proposed (in review with the pull request that builds it).
 **Decision:** A Fact with a line rides the stream: held, retried, resent after a restart and mirrored to our other
 devices as any message of ours, for its lifetime. A Fact with no line rides the lane. An app that doesn't know a lane
-kind drops it unseen, so a no-line kind needs nothing more. A kind with a line carries a fallback text. To our own
+kind drops it unseen, so a no-line kind needs nothing more. A kind with a line carries a fallback text. On the lane a
+Fact has arrived once it is handed to the relay, which keeps it for its tier; its sender tries for the kind's lifetime
+while the app runs. Across a restart the sender keeps a mark per field of its own, "handed over at version n"
+(`HandOverMark`), and at a start sends the kept state when the mark is behind; there is no ack and no sweep. To our own
 devices on the week lane, a no-line Fact is its second carrier. A Fact is never held as a stranger's message and never charged. The receiver refuses a sender its rule does
 not allow. A Fact with no line never wakes. A Fact's line is in its own direct chat; elsewhere it shows as a Local
 line its receiver wrote.

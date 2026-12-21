@@ -58,6 +58,20 @@ void DeliveryOutbox::Report(DeliveryOutcome outcome) {
   if (on_outcome_) {
     on_outcome_(outcome);
   }
+  if (outcome.retrying) {
+    return;
+  }
+  std::function<void(bool)> handed;
+  {
+    std::lock_guard lock(mutex_);
+    if (auto it = on_handed_.find(outcome.message_id); it != on_handed_.end()) {
+      handed = std::move(it->second);
+      on_handed_.erase(it);
+    }
+  }
+  if (handed) {
+    handed(outcome.ok);
+  }
 }
 
 void DeliveryOutbox::Finish(DeliveryOutcome outcome) {
@@ -207,6 +221,10 @@ bool DeliveryOutbox::EnqueueLocked(Pending pending) {
 
 void DeliveryOutbox::Send(DeliveryRequest request) {
   request.envelope.row_thread_id = request.thread_id; // the relays that accept a copy are noted on that row
+  if (request.on_handed) {
+    std::lock_guard lock(mutex_);
+    on_handed_[request.message_id] = std::move(request.on_handed);
+  }
   const bool critical = request.critical_lane;
   const uint64_t serial = BeginActive(request.thread_id, request.message_id, !request.group_member.empty());
   if (!critical && request.relay_recipient) {
@@ -523,8 +541,13 @@ void DeliveryOutbox::RetryControlNow(Pending item) {
 void DeliveryOutbox::Cancel(const std::string& message_id) {
   std::vector<uint64_t> timers;
   std::vector<std::string> wake; // chats whose later messages waited behind this one, untried
+  std::function<void(bool)> handed;
   {
     std::lock_guard lock(mutex_);
+    if (auto it = on_handed_.find(message_id); it != on_handed_.end()) {
+      handed = std::move(it->second); // ended here: not handed over
+      on_handed_.erase(it);
+    }
     std::vector<std::string> threads;
     std::erase_if(queue_, [&](const Pending& pending) {
       if (pending.message_id != message_id) {
@@ -558,6 +581,9 @@ void DeliveryOutbox::Cancel(const std::string& message_id) {
     AppRuntime::CancelCoordinatorTimer(timer);
   }
   WakeFollowers(wake);
+  if (handed) {
+    handed(false);
+  }
 }
 
 void DeliveryOutbox::PurgeThread(const std::string& thread_id) {

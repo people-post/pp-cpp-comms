@@ -161,10 +161,11 @@ public:
    * per device on the peer's card, each E2E under that device pair's e2e_public session (the account copy for a peer
    * with no card), not sequenced, never stored. Queued on the critical lane — the relay first (retried while fresh),
    * else Amp. Our card rides it when the peer may not hold it; `with_card` when the caller knows it may hold none of
-   * ours (ControlLane::Send). Refused on a device the account's newest list leaves out.
+   * ours (ControlLane::Send). Refused on a device the account's newest list leaves out. `on_handed` (optional): told
+   * when the queued record ends (LaneHanded).
    */
   Roe<void> SendControl(const std::string& peer_identity, const ThreadMessage& control, bool urgent = false,
-                        bool with_card = false);
+                        bool with_card = false, LaneHanded on_handed = {});
   /** Each of `sends` on the control lane, sealed per pair and in parallel off this thread (ControlLane::SendToMany). */
   void SendControlToMany(std::vector<ControlSend> sends, ControlSendsDone done = {},
                          WorkerLane lane = WorkerLane::Critical);

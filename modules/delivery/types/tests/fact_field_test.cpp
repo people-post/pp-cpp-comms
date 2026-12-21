@@ -66,5 +66,21 @@ TEST(FactFieldTest, ItsJsonRoundTripsAndRefusesAFieldWithoutStateOrVersion) {
   EXPECT_FALSE(FactFieldFromJson(no_state));
 }
 
+// "Handed over at version n": behind while the field is newer; a hand-over of an older copy that ends later never
+// moves the mark down.
+TEST(FactFieldTest, AHandOverMarkIsBehindUntilItsVersionIsHandedOver) {
+  HandOverMark mark;
+  FactField field{"renewed", 2};
+  EXPECT_TRUE(mark.Behind(field)) << "nothing handed over";
+  mark.Handed(1);
+  EXPECT_TRUE(mark.Behind(field));
+  mark.Handed(2);
+  EXPECT_FALSE(mark.Behind(field)) << "current: a start sends nothing";
+  mark.Handed(1);
+  EXPECT_EQ(mark.version, 2) << "never down";
+  field = NextFactField(field, "revoked");
+  EXPECT_TRUE(mark.Behind(field)) << "a new state of ours: behind again";
+}
+
 } // namespace
 } // namespace pp::delivery

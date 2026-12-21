@@ -1,5 +1,6 @@
 #pragma once
 
+#include "delivery/ControlSend.h"
 #include "delivery/OurNodeRelays.h"
 #include "delivery/RelayInviteFact.h"
 
@@ -30,7 +31,8 @@ namespace pp::delivery {
  *   it no longer takes (ended, revoked) is refused, and the line says so. An end from the owner drops the invite, and
  *   the relay when we added it.
  *
- * Every later state (a renewal, an end, an answer) goes only to the devices that read it (the kind's feature gate).
+ * Every later state (a renewal, a revoke, an answer) rides the lane. It has arrived once handed over (HandOverMark,
+ * kept beside the field); at a start, Resume sends each one whose mark is behind once more.
  * Any thread; one change at a time.
  */
 class RelayInvites {
@@ -44,8 +46,8 @@ public:
     std::function<std::optional<std::string>(const std::string& account)> account_key;
     /** Sends the opening (a line) into the 1:1 chat with `account`: held and retried as any message. */
     std::function<Roe<void>(const std::string& account, const ThreadMessage& message)> open;
-    /** Sends a later state to `account` on the control lane, to the devices that read it. */
-    std::function<Roe<void>(const std::string& account, const ThreadMessage& message)> send;
+    /** Sends a later state to `account` on the control lane; `on_handed` when it ends (LaneHanded). */
+    std::function<Roe<void>(const std::string& account, const ThreadMessage& message, LaneHanded on_handed)> send;
     /** The invite's rows in the 1:1 chat with `account` take `fact` in (relay_invite::Merge). */
     std::function<void(const std::string& account, const relay_invite::Fact& fact)> mark;
     /** Tells our relay `relay` the invite of `invitee` ended (its signed `invite-revoke`). */
@@ -76,6 +78,11 @@ public:
   /** Renews, revokes: on messaging ready, on a contacts change, every six hours (the grants' sweep). */
   void Sweep();
   /**
+   * Once at a start (messaging ready): each later state of ours whose mark is behind its field (not handed over before
+   * the app stopped) is sent once more, its kept state.
+   */
+  void Resume();
+  /**
    * A relay_invite from `sender` (its verified account). `message` is it as it will be stored: the opening of an invite
    * to us is marked ours to answer there (Join / Not now).
    */
@@ -101,8 +108,28 @@ public:
 private:
   int64_t Now() const;
   std::string Ours() const;
+  /** Which field of ours a lane send hands over: the owner's (to `invitee`) or our answer. */
+  struct HandOff {
+    RelayId relay_id;
+    std::string invitee;
+    bool owner = true;
+    int64_t version = 0;
+  };
+  /** A later state of ours to send: where to, and what it hands over. */
+  struct LaterState {
+    std::string to;
+    ThreadMessage message;
+    HandOff handoff;
+  };
   /** A fresh invite of ours: signed, `kMaxRelayInviteLifetimeMs` long. */
   Roe<RelayInvite> Issue(const RelayId& relay_id, const std::string& invitee) const;
+  /** Our invite with these times, signed (a renewal sent again carries the same invite). */
+  Roe<RelayInvite> Sign(const RelayId& relay_id, const std::string& invitee, int64_t issued_at,
+                        int64_t expires_at) const;
+  /** Sends `state` on the lane, outside `mu_`; its mark moves when it is handed over (Handed). */
+  Roe<void> SendLater(const LaterState& state);
+  /** `handoff` was handed over: its mark moves up; a revoke handed over is no longer kept. */
+  void Handed(const HandOff& handoff);
   Roe<RelayInvite> CheckInvite(const relay_invite::Fact& fact, const std::string& sender) const;
   Roe<void> OnOwnersField(const relay_invite::Fact& fact, const std::string& sender, ThreadMessage& message);
   Roe<void> OnAnswer(const relay_invite::Fact& fact, const std::string& sender);

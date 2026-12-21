@@ -11,6 +11,12 @@
 namespace pp::delivery {
 
 /** One recipient's message in a control-lane send to many: each is sealed for its own pair. */
+/**
+ * Told once, when a queued lane record ends: true when it was handed over (the relay took it, or a link carried it),
+ * false when it was given up. Not told when the send is refused at once (its Roe says so) or the app stops first.
+ */
+using LaneHanded = std::function<void(bool handed)>;
+
 struct ControlSend {
   std::string peer_identity;
   ThreadMessage control;

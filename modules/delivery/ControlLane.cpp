@@ -157,7 +157,7 @@ Roe<std::vector<ControlLaneCopy>> ControlLane::CopiesFor(const std::string& peer
 }
 
 Roe<void> ControlLane::Send(const std::string& peer_identity, const ThreadMessage& control, const bool urgent,
-                            const bool with_card, const bool keep) {
+                            const bool with_card, const bool keep, LaneHanded on_handed) {
   auto identity = identity_.Get();
   if (!identity || identity->account_id.empty()) {
     return Error("Local account identity unavailable");
@@ -219,7 +219,8 @@ Roe<void> ControlLane::Send(const std::string& peer_identity, const ThreadMessag
                       .amp_peer_key = peer_identity,
                       .relay_recipient = relay_addressable ? std::optional<std::string>(peer_identity) : std::nullopt,
                       .critical_lane = true,
-                      .control_window_ms = LaneRetryWindowMsOf(control)});
+                      .control_window_ms = LaneRetryWindowMsOf(control),
+                      .on_handed = std::move(on_handed)});
   return {};
 }
 

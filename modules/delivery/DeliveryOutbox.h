@@ -49,6 +49,12 @@ struct DeliveryRequest {
    * RetryWindowMsOf); 0: kControlRetryWindowMs.
    */
   int64_t control_window_ms = 0;
+  /**
+   * Told once, when the request ends (an outcome that is not `retrying`): true when it was handed over — the relay took
+   * it (it keeps it for its tier) or a link carried it; false when it was given up. Never told when the outbox goes
+   * first (the app stops): a caller keeps its own mark of what was handed over (MESSAGE_CATEGORIES.md, Fact rules).
+   */
+  std::function<void(bool handed)> on_handed;
   /** One member's copy of a group message (their account): its outcome is that member's, not the row's. */
   std::string group_member;
   /**
@@ -255,6 +261,8 @@ private:
   uint64_t next_serial_ = 0;
   /** By a sequence number of ours: the timer's id is not known until it is scheduled. */
   std::unordered_map<uint64_t, ControlRetry> control_retries_;
+  /** A request's DeliveryRequest::on_handed, by its message id, until it ends. */
+  std::unordered_map<std::string, std::function<void(bool)>> on_handed_;
   uint64_t next_control_retry_ = 0;
   /** What the retry timers run binds to it: nothing reaches a destroyed outbox. */
   pp::Lifetime lifetime_;

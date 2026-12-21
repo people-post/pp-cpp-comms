@@ -34,10 +34,18 @@ struct IssuedInvite {
   std::string invitee_account_id;
   int64_t issued_at = 0;
   int64_t expires_at = 0;
-  /** Ours: issued or renewed (an ended one is no longer listed). */
+  /**
+   * Ours: issued or renewed; revoked while that is not handed over yet (then it is no longer listed). Only live ones
+   * are the invitee's (Live).
+   */
   FactField owner{.state = "issued", .version = 1};
+  /** How far `owner` arrived: the opening rides the stream (handed over once sent), the later states the lane. */
+  HandOverMark owner_handed;
   /** The invitee's: accepted or declined. */
   std::optional<FactField> answer;
+
+  /** Issued or renewed. */
+  bool Live() const;
 
   bool operator==(const IssuedInvite&) const = default;
 };
@@ -52,6 +60,8 @@ struct ReceivedInvite {
   FactField owner{.state = "issued", .version = 1};
   /** Ours: accepted or declined. */
   std::optional<FactField> answer;
+  /** How far `answer` arrived at the owner (the lane). */
+  HandOverMark answer_handed;
 
   bool operator==(const ReceivedInvite&) const = default;
 };
