@@ -1,0 +1,209 @@
+// A node relay in the 1:1 chat: the invite's opening sent there, its later states marking its lines, and the invitee's
+// Local pay lines — derived from what the relay answers, the same on every device of the account, with deterministic
+// ids, written only when a read finds a fact the chat does not hold yet.
+
+#include "conversation/NodeRelayChat.h"
+
+#include "conversation/testing/InMemoryConversationStore.h"
+#include "core/people/types/DirectoryJson.h"
+#include "delivery/RelayPayLines.h"
+#include "delivery/types/MessageKinds.h"
+#include "delivery/types/ThreadChannel.h"
+
+#include <gtest/gtest.h>
+
+#include <map>
+#include <vector>
+#include "conversation/types/Names.h"
+
+namespace pp::conversation {
+namespace {
+
+constexpr int64_t kNow = 1'800'000'000'000;
+constexpr int64_t kDayMs = 24LL * 60 * 60 * 1000;
+
+RelayId IdOf(const uint8_t fill) {
+  return RelayId::FromRaw(ByteVector(kRelayIdBytes, fill)).value();
+}
+
+/** People's contact book, in memory: what the resolution reads (a contact's id and name). */
+class FakeContactBook : public IContactBook {
+public:
+  Roe<std::vector<Contact>> List() const override {
+    std::vector<Contact> all;
+    for (const auto& [identity, contact] : by_identity_) {
+      all.push_back(contact);
+    }
+    return all;
+  }
+  Roe<std::optional<Contact>> FindByIdentity(const std::string& identity_value,
+                                             std::optional<mesh::ContactIdKind> /*kind*/) const override {
+    const auto it = by_identity_.find(identity_value);
+    return it == by_identity_.end() ? std::optional<Contact>() : std::optional<Contact>(it->second);
+  }
+  Roe<Contact> Upsert(const Contact& contact) override { return contact; }
+
+  void Add(const std::string& identity, const std::string& id, const std::string& display_name,
+           const std::string& server_nickname) {
+    Contact contact;
+    contact.id = id;
+    contact.display_name = display_name;
+    contact.server_nickname = server_nickname;
+    by_identity_[identity] = contact;
+  }
+
+private:
+  std::map<std::string, Contact> by_identity_;
+};
+
+/** One device of the invitee's account: its chat store, and what it sent. */
+struct Device {
+  explicit Device(const int64_t* now) {
+    contacts.Add("account:ann", "c-ann", "Ann", "");
+    chat = std::make_unique<NodeRelayChat>(
+        store, contacts,
+        NodeRelayChat::Ports{
+            .send = [this](const std::string& thread_id, const std::string& text,
+                           const SendRelayOptions& options) -> Roe<ThreadMessage> {
+              sent.push_back(options);
+              ThreadMessage row;
+              row.id = "sent-" + std::to_string(sent.size());
+              row.thread_id = thread_id;
+              row.text = text;
+              row.content_type = ChatContentType::System;
+              row.payload_json = options.payload_json.value_or("");
+              row.sender_contact_id = kLocalSelfContactId;
+              EXPECT_TRUE(store.AppendMessage(row));
+              return row;
+            },
+            .owner_of = [](const RelayId&) -> std::optional<std::string> { return std::string("account:ann"); },
+            .changed = [this](const std::string&) { ++changes; },
+            .now_ms = [now] { return *now; }});
+  }
+
+  std::vector<ThreadMessage> Lines() {
+    std::vector<ThreadMessage> lines;
+    auto threads = store.ListThreads();
+    EXPECT_TRUE(threads);
+    for (const Thread& thread : threads ? *threads : std::vector<Thread>{}) {
+      auto rows = store.GetMessages(thread.id);
+      EXPECT_TRUE(rows);
+      for (const ThreadMessage& row : rows ? *rows : std::vector<ThreadMessage>{}) {
+        if (relay_pay_line::Parse(row)) {
+          lines.push_back(row);
+        }
+      }
+    }
+    return lines;
+  }
+
+  InMemoryConversationStore store;
+  FakeContactBook contacts;
+  std::unique_ptr<NodeRelayChat> chat;
+  std::vector<SendRelayOptions> sent;
+  int changes = 0;
+};
+
+RelayPayQuote Pending() {
+  RelayPayQuote quote;
+  quote.state = RelayPayState::kPending;
+  quote.reference = "ref-1";
+  quote.network = "devnet";
+  quote.amount = 300;
+  quote.expires_at = kNow + kDayMs;
+  return quote;
+}
+
+TEST(NodeRelayChatTest, APayReadWritesOnlyNewFactsAndTheCardMovesInPlace) {
+  int64_t now = kNow;
+  Device device(&now);
+  device.chat->NotePayment(IdOf(0x21), Pending(), true);
+  auto lines = device.Lines();
+  ASSERT_EQ(lines.size(), 1u) << "the card";
+  EXPECT_EQ(lines[0].id, LocalLineId(relay_pay_line::kCardControlType, IdOf(0x21).ToString() + "-ref-1"));
+  EXPECT_EQ(lines[0].delivery, MessageDelivery::Local);
+  EXPECT_FALSE(lines[0].relay_visible) << "never sent";
+  ASSERT_EQ(lines[0].chat_actions.size(), 1u) << "Pay…";
+  EXPECT_EQ(device.changes, 1);
+
+  device.chat->NotePayment(IdOf(0x21), Pending(), true);
+  EXPECT_EQ(device.Lines().size(), 1u);
+  EXPECT_EQ(device.changes, 1) << "the same read again: nothing written";
+
+  RelayPayQuote credited = Pending();
+  credited.state = RelayPayState::kCredited;
+  credited.received = 300;
+  credited.paid_until = kNow + 5 * kDayMs;
+  device.chat->NotePayment(IdOf(0x21), credited, false);
+  lines = device.Lines();
+  ASSERT_EQ(lines.size(), 3u) << "the card (in place), seen until, and the paid time ending (5 days left)";
+  EXPECT_EQ(lines[0].id, LocalLineId(relay_pay_line::kCardControlType, IdOf(0x21).ToString() + "-ref-1"));
+  EXPECT_TRUE(lines[0].chat_actions.empty()) << "paid: no Pay… on the card";
+  EXPECT_EQ(relay_pay_line::Parse(lines[1])->kind, relay_pay_line::Kind::Seen);
+  EXPECT_EQ(relay_pay_line::Parse(lines[2])->kind, relay_pay_line::Kind::Ending);
+  EXPECT_EQ(lines[2].chat_actions.size(), 1u) << "Pay… on the ending line";
+
+  RelayOffersAnswer offers;
+  offers.end = RelayEndNotice{.provider = "account:ann", .relay_id = IdOf(0x21), .ends_at = kNow + 30 * kDayMs};
+  device.chat->NoteOffers(IdOf(0x21), offers);
+  device.chat->NoteOffers(IdOf(0x21), offers);
+  ASSERT_EQ(device.Lines().size(), 4u) << "the node stops: once";
+  offers.end->ends_at = 0;
+  device.chat->NoteOffers(IdOf(0x21), offers);
+  EXPECT_EQ(device.Lines().size(), 4u) << "a withdrawn notice writes nothing";
+}
+
+// Local lines are derivable on every device: two devices of the account that read the same answers write the same
+// lines, with the same ids, whatever order they read in.
+TEST(NodeRelayChatTest, TwoDevicesThatReadTheSameAnswersWriteTheSameLines) {
+  int64_t now = kNow;
+  Device phone(&now);
+  Device laptop(&now);
+  RelayPayQuote credited = Pending();
+  credited.state = RelayPayState::kCredited;
+  credited.received = 300;
+  credited.paid_until = kNow + 40 * kDayMs;
+  phone.chat->NotePayment(IdOf(0x21), Pending(), true);
+  phone.chat->NotePayment(IdOf(0x21), credited, false);
+  laptop.chat->NotePayment(IdOf(0x21), credited, false); // it never saw the quote pending
+  std::vector<std::string> phone_ids;
+  std::vector<std::string> laptop_ids;
+  for (const ThreadMessage& line : phone.Lines()) {
+    phone_ids.push_back(line.id + "|" + line.payload_json);
+  }
+  for (const ThreadMessage& line : laptop.Lines()) {
+    laptop_ids.push_back(line.id + "|" + line.payload_json);
+  }
+  EXPECT_EQ(phone_ids, laptop_ids);
+}
+
+TEST(NodeRelayChatTest, TheOpeningIsNewsAndALaterStateMarksItsLine) {
+  int64_t now = kNow;
+  Device owner(&now);
+  ThreadMessage opening;
+  opening.content_type = ChatContentType::System;
+  opening.text = "Node invitation. Update the app to see it.";
+  opening.payload_json = R"({"control_type":"relay_invite","detail":"{\"relay_id\":\")" + IdOf(0x21).ToString() +
+                         R"(\",\"invitee\":\"account:ann\",\"answer\":{\"state\":\"accepted\",\"version\":1}}"})";
+  ASSERT_TRUE(owner.chat->Open("account:ann", opening));
+  ASSERT_EQ(owner.sent.size(), 1u);
+  EXPECT_TRUE(owner.sent[0].wake.value_or(false));
+  EXPECT_TRUE(owner.sent[0].update_preview);
+  EXPECT_EQ(owner.sent[0].content_type, ChatContentType::System);
+
+  owner.chat->Mark(
+      "account:ann",
+      relay_invite::Fact{.relay_id = IdOf(0x21), .invitee = "account:ann", .answer = FactField{"declined", 2}});
+  EXPECT_EQ(owner.changes, 1);
+  auto threads = owner.store.ListThreads();
+  ASSERT_TRUE(threads);
+  ASSERT_EQ(threads->size(), 1u);
+  auto row = owner.store.GetMessage((*threads)[0].id, "sent-1");
+  ASSERT_TRUE(row && *row);
+  auto fact = relay_invite::Parse(**row);
+  ASSERT_TRUE(fact && *fact);
+  EXPECT_EQ((*fact)->answer, (FactField{"declined", 2}));
+}
+
+} // namespace
+} // namespace pp::conversation

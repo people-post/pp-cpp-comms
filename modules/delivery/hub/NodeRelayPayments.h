@@ -100,6 +100,14 @@ public:
   Roe<RelayOfferSetOutcome> SetOffer(const RelayId& relay_id, RelayOffer terms,
                                      const std::optional<RelayPayTo>& pay_to);
   /**
+   * Our relay's end notice (NODE_RELAY_RECORDS.md § The end notice): the relay stops at `ends_at_ms` (Unix ms; 0
+   * withdraws an earlier notice), issued now, signed with our account key (SignRelayEndNotice) and sent as `end-set`.
+   * The relay serves it in `offers`' answer, so its friends' apps say when it stops. The relay's refusal is the outcome
+   * (kRefused: not newer than the one it holds, or ending inside its grace period). An error for a relay that is not
+   * ours, a negative date, or no answer.
+   */
+  Roe<RelayEndSetOutcome> SetEnd(const RelayId& relay_id, int64_t ends_at_ms);
+  /**
    * A quote for `periods` (1 to kMaxRelayPayPeriods) of the relay's offer to friends. A quote that does not match the
    * offer is asked for again once, after the offer is read again; one that still does not match is an error.
    */

@@ -276,6 +276,10 @@ Roe<void> ConversationsFacade::DeclineRelayInvite(const RelayId& relay_id) {
   return hub_.DeclineRelayInvite(relay_id);
 }
 
+Roe<RelayEndSetOutcome> ConversationsFacade::SetNodeRelayEnd(const RelayId& relay_id, const int64_t ends_at_ms) {
+  return hub_.SetNodeRelayEnd(relay_id, ends_at_ms);
+}
+
 void ConversationsFacade::SetOnOurRelaysChanged(std::function<void()> callback) {
   hub_.SetOnOurRelaysChanged(std::move(callback));
 }

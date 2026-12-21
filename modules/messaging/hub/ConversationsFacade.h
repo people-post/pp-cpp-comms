@@ -181,6 +181,8 @@ public:
   std::vector<ReceivedInvite> PendingRelayInvites();
   Roe<void> AcceptRelayInvite(const RelayId& relay_id);
   Roe<void> DeclineRelayInvite(const RelayId& relay_id);
+  /** Our relay's end notice: it stops at `ends_at_ms` (0 withdraws it); RelayPaymentClient::SetEnd's outcome. */
+  Roe<RelayEndSetOutcome> SetNodeRelayEnd(const RelayId& relay_id, int64_t ends_at_ms);
   /** My relays changed (read them again); runs on any thread. */
   void SetOnOurRelaysChanged(std::function<void()> callback);
   void SuspendMeshColdPeers();

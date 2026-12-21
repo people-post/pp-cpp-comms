@@ -1,0 +1,20 @@
+# The text keys delivery names: the words are the app's (assets/locales).
+# One key per line; `prefix.*` for keys built at run time. Checked by scripts/check/check_text_keys.py.
+node_invite.action.join
+node_invite.action.not_now
+node_invite.declined
+node_invite.ended
+node_invite.joined
+node_invite.received
+node_invite.sent
+node_invite.sent_declined
+node_invite.sent_ended
+node_invite.sent_joined
+node_pay.action.pay
+node_pay.card.credited
+node_pay.card.expired
+node_pay.card.pending
+node_pay.card.seen
+node_pay.ending
+node_pay.node_stops
+node_pay.seen

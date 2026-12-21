@@ -100,13 +100,44 @@ void NodeRelayAccess::Open(const std::string& data_dir, Ports ports) {
   };
   invites.sign = sign;
   invites.account_key = account_key;
-  invites.send = [this](const std::string& account, const ThreadMessage& notice) -> Roe<void> {
+  invites.open = [this](const std::string& account, const ThreadMessage& message) -> Roe<void> {
+    std::function<Roe<void>(const std::string&, const ThreadMessage&)> open;
+    {
+      std::lock_guard lock(mu_);
+      open = account_ports_.open;
+    }
+    return open ? open(account, message) : Roe<void>(Error("relay invite: messaging is not up"));
+  };
+  invites.send = [this](const std::string& account, const ThreadMessage& message) -> Roe<void> {
     std::function<Roe<void>(const std::string&, const ThreadMessage&)> send;
     {
       std::lock_guard lock(mu_);
       send = account_ports_.send;
     }
-    return send ? send(account, notice) : Roe<void>(Error("relay invite: messaging is not up"));
+    return send ? send(account, message) : Roe<void>(Error("relay invite: messaging is not up"));
+  };
+  invites.mark = [this](const std::string& account, const relay_invite::Fact& fact) {
+    std::function<void(const std::string&, const relay_invite::Fact&)> mark;
+    {
+      std::lock_guard lock(mu_);
+      mark = account_ports_.mark;
+    }
+    if (mark) {
+      mark(account, fact);
+    }
+  };
+  invites.still_admitted = [this](const RelayId& relay_id) -> Roe<bool> {
+    if (!payments_) {
+      return Error("node relay: closed");
+    }
+    auto status = payments_->Status(relay_id); // the invite goes with it: the relay says whether it still takes it
+    if (!status) {
+      return status.error();
+    }
+    return status->outcome != RelayPayQuoteOutcome::kInviteRequired;
+  };
+  invites.join = [this](const RelayId& relay_id) -> Roe<void> {
+    return workflow_ ? workflow_->AcceptInvite(relay_id) : Roe<void>(Error(NodeRelaysWorkflow::kClosed));
   };
   invites.invitable = [this](const std::string& account) {
     std::lock_guard lock(mu_);

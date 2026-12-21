@@ -1,6 +1,6 @@
 #include "messaging/hub/ConversationsHub.h"
 
-#include "delivery/RelayInviteNotice.h"
+#include "delivery/RelayInviteFact.h"
 #include "delivery/DeviceFeaturesNotice.h"
 #include "core/people/DeviceFeatures.h"
 #include "messaging/attachments/SentRelayFile.h"
@@ -2436,8 +2436,40 @@ void ConversationsHub::WireRelayGrants() {
        },
        .peer = [peers = grant_peers_.get()](
                    const std::string& account) { return peers->Granted(account) && !peers->IsBlocked(account); }});
-  // Invites to node relays: given and taken over the control lane, like grants; a contact not blocked may be invited to
-  // a relay we own.
+  // Invites to node relays (relay_invite): the opening a line in the 1:1 chat with the other account, sent, held and
+  // retried as any message; its later states on the control lane to the devices that read them. A contact not blocked
+  // may be invited to a relay we own. The invitee's chat with the owner also keeps Local lines of what paying for the
+  // relay came to.
+  node_relay_chat_ = std::make_unique<NodeRelayChat>(
+      *store_, *contacts_,
+      NodeRelayChat::Ports{.send = [this](const std::string& thread_id, const std::string& text,
+                                          const SendRelayOptions& options) -> Roe<ThreadMessage> {
+                             return mesh_messaging_ ? mesh_messaging_->SendUserMessage(thread_id, text, options)
+                                                    : Roe<ThreadMessage>(Error("messaging is down"));
+                           },
+                           .owner_of = [this](const RelayId& relay_id) -> std::optional<std::string> {
+                             const OurNodeRelaysStore* const kept = relays_.NodeRelays().Store();
+                             if (kept == nullptr) {
+                               return std::nullopt;
+                             }
+                             const OurNodeRelaysList list = kept->List();
+                             if (const ReceivedInvite* invite = list.InviteTo(relay_id)) {
+                               return invite->invite.provider;
+                             }
+                             auto identity = identity_ ? identity_->Get() : Roe<LocalIdentity>(Error("no identity"));
+                             const OurNodeRelay* relay = list.Find(relay_id);
+                             if (relay != nullptr && identity && relay->owner != identity->account_id) {
+                               return relay->owner;
+                             }
+                             return std::nullopt;
+                           },
+                           .changed =
+                               [this](const std::string& /*thread_id*/) {
+                                 if (inbox_) {
+                                   inbox_->NotifyThreadChanged();
+                                 }
+                               },
+                           .now_ms = {}});
   relays_.NodeRelays().SetAccountPorts(
       {.sign = [identity = identity_](const ByteVector& bytes) { return identity->SignBytes(bytes); },
        .own_key = [identity = identity_]() -> Roe<std::string> {
@@ -2454,9 +2486,19 @@ void ConversationsHub::WireRelayGrants() {
          }
          return (*kept)->keys.signing_public_key_b64;
        },
-       .send = [this](const std::string& account, const ThreadMessage& notice) -> Roe<void> {
-         return mesh_messaging_ ? mesh_messaging_->SendControl(account, notice) : Roe<void>(Error("messaging is down"));
+       .open = [this](const std::string& account, const ThreadMessage& message) -> Roe<void> {
+         return node_relay_chat_ ? node_relay_chat_->Open(account, message) : Roe<void>(Error("messaging is down"));
        },
+       .send = [this](const std::string& account, const ThreadMessage& message) -> Roe<void> {
+         return mesh_messaging_ ? mesh_messaging_->SendControl(account, message)
+                                : Roe<void>(Error("messaging is down"));
+       },
+       .mark =
+           [this](const std::string& account, const relay_invite::Fact& fact) {
+             if (node_relay_chat_) {
+               node_relay_chat_->Mark(account, fact);
+             }
+           },
        .invitable = [peers = grant_peers_.get()](
                         const std::string& account) { return peers->Granted(account) && !peers->IsBlocked(account); },
        .register_now =
@@ -2468,9 +2510,8 @@ void ConversationsHub::WireRelayGrants() {
            }});
   if (RelayInvites* invites = relays_.NodeRelays().Invites()) {
     system_controls_.Bind(
-        relay_invite::MakeFamily([invites](const relay_invite::Notice& notice, const std::string& sender) {
-          return invites->OnNotice(notice, sender);
-        }));
+        relay_invite::MakeFamily([invites](const relay_invite::Fact& fact, const std::string& sender,
+                                           ThreadMessage& message) { return invites->OnFact(fact, sender, message); }));
   }
   // A grantee's card names a new device (a linked or restored one): our grant goes to it too.
   if (peer_cards_) {
@@ -2496,7 +2537,7 @@ void ConversationsHub::SweepRelayGrantsSoon() {
     }
     grants.EnsureGranted(grant_peers_->All());
     if (RelayInvites* invites = relays_.NodeRelays().Invites()) {
-      invites->Sweep(); // invites to our relays: renewed, sent again, revoked for whom is no longer a contact
+      invites->Sweep(); // invites to our relays: renewed, revoked for whom is no longer a contact
     }
     registrations_.SweepReceipts(); // provider receipts: renewed with two days left, dropped when ended
   });
@@ -3172,6 +3213,7 @@ void ConversationsHub::Shutdown() {
   group_membership_.reset();
   group_messaging_.reset();
   grant_peers_.reset();
+  node_relay_chat_.reset();
   // The profile's stores and data objects are the session's (ProfileData): the hub lets go of each where it freed it
   // when it owned them, and the session closes them, in this order, after this Shutdown.
   relay_grants_ = nullptr;
@@ -3510,8 +3552,8 @@ std::vector<ReceivedInvite> ConversationsHub::PendingRelayInvites() {
 }
 
 Roe<void> ConversationsHub::AcceptRelayInvite(const RelayId& relay_id) {
-  NodeRelaysWorkflow* const workflow = relays_.NodeRelays().Workflow();
-  return workflow ? workflow->AcceptInvite(relay_id) : Roe<void>(Error(NodeRelaysWorkflow::kClosed));
+  RelayInvites* const invites = relays_.NodeRelays().Invites();
+  return invites ? invites->Join(relay_id) : Roe<void>(Error(NodeRelaysWorkflow::kClosed));
 }
 
 Roe<void> ConversationsHub::DeclineRelayInvite(const RelayId& relay_id) {
@@ -3521,7 +3563,24 @@ Roe<void> ConversationsHub::DeclineRelayInvite(const RelayId& relay_id) {
 
 Roe<RelayOffersAnswer> ConversationsHub::NodeRelayOffersAnswer(const RelayId& relay_id) {
   NodeRelayPayments* const payments = relays_.NodeRelays().Payments();
-  return payments ? payments->OffersAnswer(relay_id) : Roe<RelayOffersAnswer>(Error(NodeRelaysWorkflow::kClosed));
+  auto answer =
+      payments ? payments->OffersAnswer(relay_id) : Roe<RelayOffersAnswer>(Error(NodeRelaysWorkflow::kClosed));
+  if (answer && node_relay_chat_) {
+    node_relay_chat_->NoteOffers(relay_id, *answer); // the owner's node stops: a line, once
+  }
+  return answer;
+}
+
+void ConversationsHub::NotePayment(const RelayId& relay_id, const Roe<NodeRelayPayment>& payment) {
+  if (payment && payment->outcome == RelayPayQuoteOutcome::kAnswered && node_relay_chat_) {
+    node_relay_chat_->NotePayment(relay_id, payment->quote, !payment->request_text.empty());
+  }
+}
+
+Roe<RelayEndSetOutcome> ConversationsHub::SetNodeRelayEnd(const RelayId& relay_id, const int64_t ends_at_ms) {
+  NodeRelayPayments* const payments = relays_.NodeRelays().Payments();
+  return payments ? payments->SetEnd(relay_id, ends_at_ms)
+                  : Roe<RelayEndSetOutcome>(Error(NodeRelaysWorkflow::kClosed));
 }
 
 Roe<RelayOfferSetResult> ConversationsHub::SetNodeRelayOfferResult(const RelayId& relay_id, const RelayOffer& terms,
@@ -3545,12 +3604,17 @@ Roe<RelayOfferSetOutcome> ConversationsHub::SetNodeRelayOffer(const RelayId& rel
 
 Roe<NodeRelayPayment> ConversationsHub::NodeRelayPayQuote(const RelayId& relay_id, const uint64_t periods) {
   NodeRelayPayments* const payments = relays_.NodeRelays().Payments();
-  return payments ? payments->Quote(relay_id, periods) : Roe<NodeRelayPayment>(Error(NodeRelaysWorkflow::kClosed));
+  auto quote =
+      payments ? payments->Quote(relay_id, periods) : Roe<NodeRelayPayment>(Error(NodeRelaysWorkflow::kClosed));
+  NotePayment(relay_id, quote);
+  return quote;
 }
 
 Roe<NodeRelayPayment> ConversationsHub::NodeRelayPayStatus(const RelayId& relay_id) {
   NodeRelayPayments* const payments = relays_.NodeRelays().Payments();
-  return payments ? payments->Status(relay_id) : Roe<NodeRelayPayment>(Error(NodeRelaysWorkflow::kClosed));
+  auto status = payments ? payments->Status(relay_id) : Roe<NodeRelayPayment>(Error(NodeRelaysWorkflow::kClosed));
+  NotePayment(relay_id, status);
+  return status;
 }
 
 Roe<void> ConversationsHub::SetDelivery(const DeliveryMode mode) {

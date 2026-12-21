@@ -54,7 +54,8 @@ if(NOT PP_HEADLESS)
       PskRotateCodec.cpp
       RecentPeerWarmth.cpp
       RelayGrantNotice.cpp
-      RelayInviteNotice.cpp
+      RelayInviteFact.cpp
+      RelayPayLines.cpp
       DeviceFeaturesNotice.cpp
       RelayHealth.cpp
       RelaySendCoordinator.cpp

@@ -79,15 +79,21 @@ public:
 
   /**
    * What invites and payments need of the account (RelayInvites::Ports, NodeRelayPayments::Ports): our account key's
-   * signature and its public key, an account's key, the control lane, who may be invited, and our registration on a
-   * relay made due. Set once messaging is up (the hub); none: no invite is given or taken, nothing is paid.
+   * signature and its public key, an account's key, the 1:1 chat and the control lane, who may be invited, and our
+   * registration on a relay made due. Set once messaging is up (the hub); none: no invite is given or taken, nothing
+   * is paid.
    */
   struct AccountPorts {
     ProviderBytesSigner sign;
     /** Our account's signing key, typed standard base64. */
     std::function<Roe<std::string>()> own_key;
     std::function<std::optional<std::string>(const std::string& account)> account_key;
-    std::function<Roe<void>(const std::string& account, const ThreadMessage& notice)> send;
+    /** An invite's opening into the 1:1 chat with `account` (RelayInvites::Ports::open). */
+    std::function<Roe<void>(const std::string& account, const ThreadMessage& message)> open;
+    /** A later state on the control lane (RelayInvites::Ports::send). */
+    std::function<Roe<void>(const std::string& account, const ThreadMessage& message)> send;
+    /** The invite's rows in the 1:1 chat with `account` (RelayInvites::Ports::mark). */
+    std::function<void(const std::string& account, const relay_invite::Fact& fact)> mark;
     std::function<bool(const std::string& account)> invitable;
     /** Our registration on the relay of `key` (NodeRelayKey) is due now: it was paid for. */
     std::function<void(const std::string& key)> register_now;
