@@ -12,6 +12,8 @@
 #include <utility>
 
 #include "account/types/Names.h"
+#include "common/LogText.h"
+#include "delivery/OurNodeRelays.h"
 
 namespace pp::account {
 
@@ -30,7 +32,7 @@ void ProviderRegistrations::Open(IdentityStore& identity, const std::string& dat
   receipt_ports.sign = relays_.Clients().Signer(); // the account's key: a renewal is the account's call
   receipt_ports.registrar = [this](const std::string& name) { return relays_.Registrar(name); };
   receipt_ports.revoked = [this](const std::string& provider) {
-    log().warning << "provider " << provider << " revoked this account: its services go";
+    log().warning << "provider " << pp::logging::LogId(provider) << " revoked this account: its services go";
     if (ports_.provider_revoked) {
       ports_.provider_revoked(provider);
     }
@@ -45,7 +47,7 @@ void ProviderRegistrations::Open(IdentityStore& identity, const std::string& dat
   // A relay that issues provider receipts answered one with our registration: kept, renewed at that relay.
   registrations->SetOnReceipt([receipts](const std::string& origin, const Object& receipt) {
     if (auto kept = receipts->Keep(receipt, origin); !kept) {
-      logging::getLogger("ProviderRegistrations").warning << "a receipt from " << origin
+      logging::getLogger("ProviderRegistrations").warning << "a receipt from " << pp::delivery::RelayKeyForLog(origin)
                                                           << " not kept: " << kept.error().message;
     }
   });

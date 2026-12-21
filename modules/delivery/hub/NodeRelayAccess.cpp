@@ -12,6 +12,7 @@
 
 #include <utility>
 #include "delivery/types/Names.h"
+#include "delivery/OurNodeRelays.h"
 
 namespace pp::delivery {
 
@@ -437,7 +438,8 @@ void NodeRelayAccess::StartWatchLocked(Clients& clients) {
     }
   };
   options.on_refused = [key = clients.key](const RelayAnswer& answer) {
-    logging::getLogger("NodeRelays").warning << "watch on " << key << " refused: " << answer.status;
+    logging::getLogger("NodeRelays").warning << "watch on " << pp::delivery::RelayKeyForLog(key)
+                                             << " refused: " << answer.status;
   };
   options.post_worker = post_worker_;
   options.now_ms = [] { return util::MonotonicNowMs(); };
@@ -551,7 +553,7 @@ std::shared_ptr<IRelayClient> NodeRelayAccess::AmpClient(const AmpRelay& relay, 
   }
   auto proven = FetchAmpRelayIdentity(*transport, peer_id, relay.relay_id, util::NowUnixMs());
   if (!proven) {
-    logging::getLogger("NodeRelays").info << "Amp relay " << relay.relay_id.ToString()
+    logging::getLogger("NodeRelays").info << "Amp relay " << pp::logging::LogId(relay.relay_id.ToString())
                                           << " not proven: " << proven.error().message;
     return nullptr;
   }

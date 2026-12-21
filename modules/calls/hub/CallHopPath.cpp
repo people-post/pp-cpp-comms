@@ -988,7 +988,8 @@ Roe<void> CallHopPath::OnInboundSfuAttach(const std::string& call_id, const Call
   if (!path_.Seated() && !group_relay_.relay.empty() && attach.hop_peer_id != group_relay_.relay &&
       !OwnerAttachIsAMove(group_relay_, GroupOwnerOf(call_id))) {
     // The owner numbers its moves (LS009 change 5): the group's relay is its last word, not an attach naming another.
-    log().info << "OnInboundSfuAttach not the group's relay v" << group_relay_.version << "=" << group_relay_.relay
+    log().info << "OnInboundSfuAttach not the group's relay v" << group_relay_.version << "="
+               << pp::logging::LogId(group_relay_.relay)
                << " — not taken hop=" << pp::logging::LogId(attach.hop_peer_id);
     return {};
   }
@@ -1065,7 +1066,7 @@ void CallHopPath::WaitForGroupRelay(const std::string& call_id) {
   if (group_relay_.version > 0 && !group_relay_.relay.empty() && !owner.empty() && group_relay_.owner == owner &&
       !path_.Seated() && !path_.InFlight()) {
     log().info << "waiting for the group's relay: taking the owner's v" << group_relay_.version << "="
-               << group_relay_.relay << " call_id=" << call_id;
+               << pp::logging::LogId(group_relay_.relay) << " call_id=" << call_id;
     (void)TakeGroupRelay(call_id);
   }
 }
@@ -1083,7 +1084,8 @@ bool CallHopPath::LeaveSeatForMove(const std::string& call_id, const std::string
       !path_.MayMigrate(LiveMigration::RelayMove)) {
     return false;
   }
-  log().info << "owner moved the group " << path_.AttachedRelay() << " → " << relay << " call_id=" << call_id;
+  log().info << "owner moved the group " << pp::logging::LogId(path_.AttachedRelay()) << " → "
+             << pp::logging::LogId(relay) << " call_id=" << call_id;
   session_.LeaveSeat(); // the owner's new relay is taken as the attach goes on
   notes_.NoteCallHop(call_id, {});
   return true;
@@ -1124,7 +1126,7 @@ void CallHopPath::AnnounceGroupRelay(const std::string& call_id, const std::stri
   const CallGroupRelayDetail next = NextGroupRelay(
       group_relay_, call_id, relay, relay_multiaddr.empty() ? ranking_.HopMultiaddr(relay) : relay_multiaddr, *local);
   group_relay_ = GroupRelayOf(next);
-  log().info << "group relay v" << next.version << "=" << relay << " call_id=" << call_id;
+  log().info << "group relay v" << next.version << "=" << pp::logging::LogId(relay) << " call_id=" << call_id;
   TellGroupRelay(call_id, {});
 }
 
@@ -2071,7 +2073,8 @@ void CallHopPath::AttachPickedHop(std::shared_ptr<HopPick> pick, size_t index) {
   // already dialing, skip this candidate so SoftMigrate does not stall on coalesce no-op.
   if (!path_.DialingRelay().empty() && path_.DialingRelay() != hop.peer_id) {
     log().info << "SoftMigrate defer hop (a dial in flight) call_id=" << pick->call_id
-               << " hop=" << pp::logging::LogId(hop.peer_id) << " in_flight=" << path_.DialingRelay();
+               << " hop=" << pp::logging::LogId(hop.peer_id)
+               << " in_flight=" << pp::logging::LogId(path_.DialingRelay());
     TryPickHop(std::move(pick), index + 1);
     return;
   }
@@ -2163,7 +2166,8 @@ void CallHopPath::AttachLocalToSfuAsync(const std::string& call_id, const CallSf
   // Same call already owns SFU duplex — never open a parallel AcceptAndAttach (Detach kills RX).
   if (path_.LiveOnSeat()) {
     log().info << "AttachLocalToSfu no-op already duplex call_id=" << call_id
-               << " hop=" << pp::logging::LogId(attach_in.hop_peer_id) << " attached_hop=" << path_.AttachedRelay();
+               << " hop=" << pp::logging::LogId(attach_in.hop_peer_id)
+               << " attached_hop=" << pp::logging::LogId(path_.AttachedRelay());
     NoteRemotePublisherFromAttach(attach_in);
     SyncSfuSubscriptions(call_id);
     path_.SetAttachedRelay(attach_in.hop_peer_id);
@@ -2193,7 +2197,7 @@ Roe<bool> CallHopPath::ClaimHopAttachFlight(const std::string& call_id, const Ca
   switch (path_.BeginDial(attach.hop_peer_id)) {
     case LiveRelayPath::DialStart::OtherRelay:
       log().info << "AttachLocalToSfu coalesce (other hop in flight) call_id=" << call_id
-                 << " in_flight_hop=" << path_.DialingRelay()
+                 << " in_flight_hop=" << pp::logging::LogId(path_.DialingRelay())
                  << " requested=" << pp::logging::LogId(attach.hop_peer_id);
       DeferInboundSfuAttach(call_id, attach);
       BeginSfuAttachWait(call_id);

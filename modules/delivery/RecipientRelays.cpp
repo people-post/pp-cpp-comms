@@ -11,6 +11,7 @@
 #include <memory>
 #include <utility>
 #include "delivery/types/Names.h"
+#include "delivery/OurNodeRelays.h"
 
 namespace pp::delivery {
 
@@ -95,7 +96,8 @@ void RecipientRelays::AskDirectories(const std::string& account_id) {
     }
     // The card the account registered there: kept when it verifies and is newer than ours (newest wins).
     if (auto added = keys_.AddCarriedCard(**stored, util::NowUnixMs(), "directory", account_id); !added) {
-      log().warning << "a stored card from " << RelayOriginKey(origin) << " not kept: " << added.error().message;
+      log().warning << "a stored card from " << pp::delivery::RelayKeyForLog(RelayOriginKey(origin))
+                    << " not kept: " << added.error().message;
     }
   }
 }

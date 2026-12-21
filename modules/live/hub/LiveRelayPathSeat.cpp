@@ -188,8 +188,9 @@ Roe<void> LiveRelayPath::CommitSeat(const LiveSeatAttach& at, const int64_t up_b
   const bool same_relay = !AttachedRelay().empty() && AttachedRelay() == at.target.relay_peer_id;
   if (engine_live && (same_relay || !gen_current)) {
     log().info << "seat attach: engine already live session=" << session_
-               << " relay=" << pp::logging::LogId(at.target.relay_peer_id) << " attached=" << AttachedRelay()
-               << " same_relay=" << (same_relay ? 1 : 0) << " gen_current=" << (gen_current ? 1 : 0);
+               << " relay=" << pp::logging::LogId(at.target.relay_peer_id)
+               << " attached=" << pp::logging::LogId(AttachedRelay()) << " same_relay=" << (same_relay ? 1 : 0)
+               << " gen_current=" << (gen_current ? 1 : 0);
     MarkSeatLive(at, /*fresh_start=*/false);
     log().info << "seat attach done session=" << session_ << " relay=" << pp::logging::LogId(at.target.relay_peer_id);
     return {};
@@ -197,13 +198,15 @@ Roe<void> LiveRelayPath::CommitSeat(const LiveSeatAttach& at, const int64_t up_b
   // Superseded: a newer flight owns another relay — no start (and no detach: that would cut the newer attach).
   if (!gen_current && !AttachingRelay().empty() && AttachingRelay() != at.target.relay_peer_id) {
     log().info << "seat attach superseded session=" << session_
-               << " want=" << pp::logging::LogId(at.target.relay_peer_id) << " in_flight=" << AttachingRelay();
+               << " want=" << pp::logging::LogId(at.target.relay_peer_id)
+               << " in_flight=" << pp::logging::LogId(AttachingRelay());
     return {};
   }
   // A stale attach (across stops and starts) proceeds only while it still owns the flight.
   if (!gen_current && !engine_live && !OwnsAttachFlight(at)) {
     log().info << "seat attach aborted (stale, no flight) session=" << session_ << " want=" << at.gen_at_start
-               << " have=" << Generation() << " flight_gen=" << FlightGeneration() << " attaching=" << AttachingRelay();
+               << " have=" << Generation() << " flight_gen=" << FlightGeneration()
+               << " attaching=" << pp::logging::LogId(AttachingRelay());
     seat_.Detach();
     return Error("attach aborted");
   }

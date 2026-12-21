@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <utility>
 #include "live/types/Names.h"
+#include "common/LogText.h"
 
 namespace pp::live {
 
@@ -35,7 +36,7 @@ LiveRelayPath::DialStart LiveRelayPath::BeginDial(const std::string& relay) {
     return dialing_relay_ == relay ? DialStart::SameRelay : DialStart::OtherRelay;
   }
   dialing_relay_ = relay;
-  log().info << "dial relay=" << relay << " session=" << session_;
+  log().info << "dial relay=" << pp::logging::LogId(relay) << " session=" << session_;
   return DialStart::Started;
 }
 

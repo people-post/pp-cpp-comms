@@ -31,6 +31,7 @@
 #include <utility>
 
 #include "account/types/Names.h"
+#include "delivery/OurNodeRelays.h"
 
 namespace pp::account {
 
@@ -265,7 +266,8 @@ OwnCardAnswers OwnAccount::AskOurRelaysForOwnCard(const std::string& account_id)
     }
     auto stored = FetchStoredAccountCard(origin, account_id);
     if (!stored) {
-      log().info << "our card not asked of " << RelayOriginKey(origin) << ": " << stored.error().message;
+      log().info << "our card not asked of " << pp::delivery::RelayKeyForLog(RelayOriginKey(origin)) << ": "
+                 << stored.error().message;
       ++answers.unreached;
       continue;
     }
@@ -920,7 +922,7 @@ Roe<ByteVector> OwnAccount::SealLinkReply(const std::string& scanned_or_pasted) 
     return reply.error();
   }
   ExpectDeviceJoin(kLinkWindowMs);
-  log().info << "Link: sealed a reply for a new device (code " << LinkConfirmationCode(*offer) << ")";
+  log().info << "Link: sealed a reply for a new device (its confirmation code shown)";
   return reply;
 }
 

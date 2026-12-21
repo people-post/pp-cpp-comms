@@ -6,6 +6,7 @@
 #include "core/types/PlatformLimits.h"
 
 #include "common/AtomicFileWrite.h"
+#include "common/LogText.h"
 #include "common/Logger.h"
 #include "common/ValueJson.h"
 #include "mesh/types/RelayNames.h"
@@ -102,6 +103,13 @@ std::string NodeRelayKey(const RelayId& relay_id) {
 
 bool IsNodeRelayKey(const std::string& key) {
   return key.rfind(kKeyPrefix, 0) == 0;
+}
+
+std::string RelayKeyForLog(const std::string& key) {
+  if (!IsNodeRelayKey(key)) {
+    return key;
+  }
+  return kKeyPrefix + logging::LogId(std::string_view(key).substr(sizeof(kKeyPrefix) - 1));
 }
 
 const OurNodeRelay* OurNodeRelaysList::Find(const RelayId& relay_id) const {

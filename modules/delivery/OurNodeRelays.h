@@ -82,6 +82,12 @@ struct OurNodeRelay {
  */
 std::string NodeRelayKey(const RelayId& relay_id);
 bool IsNodeRelayKey(const std::string& key);
+/**
+ * A relay key or origin as a log line carries it (pp-specs cpp-source-layout CS029): a node relay is a person's node, so
+ * its key keeps `node-relay:` and LogId of the rest; any other key (an https relay's origin, a service's endpoint) is
+ * written whole.
+ */
+std::string RelayKeyForLog(const std::string& key);
 
 struct OurNodeRelaysList {
   std::vector<OurNodeRelay> relays;

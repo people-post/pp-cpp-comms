@@ -294,8 +294,8 @@ void DeliveryOutbox::Send(DeliveryRequest request) {
         } else if ((again = OutboxRetryAgain(1, sent.error())) && !Enqueue(std::move(pending))) {
           return; // Cancelled while it was on the way: it ends here.
         }
-        log().warning << "relay send failed message_id=" << request.message_id << " peer=" << *request.relay_recipient
-                      << " err=" << sent.error().message
+        log().warning << "relay send failed message_id=" << request.message_id
+                      << " peer=" << pp::logging::LogId(*request.relay_recipient) << " err=" << sent.error().message
                       << (!again         ? " (not retried)"
                           : control_lane ? " (retrying shortly)"
                                          : " (queued for retry)");

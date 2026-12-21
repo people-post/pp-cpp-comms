@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <utility>
 #include "delivery/types/Names.h"
+#include "delivery/OurNodeRelays.h"
 
 namespace pp::delivery {
 
@@ -186,7 +187,8 @@ Roe<void> MyRelaysWorkflow::Remove(const std::string& origin) {
     // Best effort: a relay that is down keeps our row until it expires, but it is no longer ours. A relay that does
     // not match its address gets no revoke (nothing is signed for it): our registration there expires.
     if (auto left = ports_.leave(origin); !left) {
-      log().warning << "registration on " << origin << " not revoked: " << left.error().message;
+      log().warning << "registration on " << pp::delivery::RelayKeyForLog(origin)
+                    << " not revoked: " << left.error().message;
     }
   }
   if (auto committed = Commit(*next, false); !committed) {
@@ -200,7 +202,7 @@ Roe<void> MyRelaysWorkflow::Remove(const std::string& origin) {
     // still use keeps its pin, the port's call).
     ports_.drop_pin(origin);
   }
-  log().info << "relay " << origin << " removed";
+  log().info << "relay " << pp::delivery::RelayKeyForLog(origin) << " removed";
   return {};
 }
 

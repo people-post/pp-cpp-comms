@@ -189,8 +189,9 @@ bool RelaySendCoordinator::Unusable(const std::string& recipient, const AccountC
     it->second.at_ms = now_ms;
   }
   if (first) {
-    log().warning << "relay send: " << pp::logging::LogId(recipient) << "'s card names " << RelayOriginKey(relay.origin)
-                  << " as " << EntryName(relay) << ", which our pins disagree with; that relay is skipped for them";
+    log().warning << "relay send: " << pp::logging::LogId(recipient) << "'s card names "
+                  << pp::delivery::RelayKeyForLog(RelayOriginKey(relay.origin)) << " as " << EntryName(relay)
+                  << ", which our pins disagree with; that relay is skipped for them";
   }
   return true;
 }
@@ -220,8 +221,8 @@ RelaySendCoordinator::Try RelaySendCoordinator::TryRelay(const AccountCardRelay&
   }
   if (RelayFailedItself(failure)) {
     health_.NoteFailed(relay.origin, Now());
-    log().warning << "relay send: " << RelayOriginKey(relay.origin) << " failed (" << failure.message
-                  << "); the next relay of the list";
+    log().warning << "relay send: " << pp::delivery::RelayKeyForLog(RelayOriginKey(relay.origin)) << " failed ("
+                  << failure.message << "); the next relay of the list";
     return Try::FailedItself;
   }
   if (IsNetworkCode(failure, Err::Network::RecipientNotRegistered)) {
@@ -416,7 +417,8 @@ void RelaySendCoordinator::SendAmpCopies(const std::string& recipient, const Del
         continue;
       }
       health->NoteFailed(key, now_ms);
-      logging::getLogger("RelaySendCoordinator").info << "Amp copy not left at " << key << ": " << sent.error().message;
+      logging::getLogger("RelaySendCoordinator").info << "Amp copy not left at " << pp::delivery::RelayKeyForLog(key)
+                                                      << ": " << sent.error().message;
     }
   };
   if (post) {
