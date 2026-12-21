@@ -2,85 +2,84 @@
 
 **Tier:** contract
 
-An invite to a node relay, between the relay's owner and a contact it invites: one state Fact
-([MESSAGE_CATEGORIES](../architecture/MESSAGE_CATEGORIES.md)), built in `delivery/RelayInviteFact.h`. It replaces
-the control-lane kinds `relay_invite`, `relay_invite_ack` and `relay_invite_end`: the 1.2 release candidates carry
-them, which is why it takes a new name. No compatibility with them is kept; their names are retired (MK001).
+An invite to a node relay, between the relay's owner and a contact it invites: one opening, a line in the 1:1 chat
+([MESSAGE_CATEGORIES](../architecture/MESSAGE_CATEGORIES.md)), built in `delivery/RelayInviteFact.h`. Nothing else
+travels between the apps: the relay holds membership (pp-specs NODE_RELAY_RECORDS.md § Membership). It replaces the
+control-lane kinds `relay_invite`, `relay_invite_ack` and `relay_invite_end`: the 1.2 release candidates carry them,
+which is why it takes a new name. No compatibility with them is kept; their names are retired (MK001).
 
 ## The message
 
 A System message, `content_type` System, with the payload every system message has:
 
 ```json
-{"control_type": "node_invite", "detail": "<the Fact, as a JSON string>"}
+{"control_type": "node_invite", "detail": "<the opening, as a JSON string>"}
 ```
 
-The Fact:
+The opening:
 
-| Field | Type | When |
-|-------|------|------|
-| `relay_id` | the relay id, hex | always |
-| `invitee` | the invitee's account id | always |
-| `owner` | `{"state": …, "version": n}` | the owner's message |
-| `invite` | the signed invite (`RelayInviteToJson`, pp-specs NODE_RELAY_RECORDS.md) | `owner.state` issued or renewed |
-| `link` | the relay's link text (pp-specs LINK.md); its relay id is the invite's | with `invite` |
-| `answer` | `{"state": …, "version": n}` | the invitee's message |
-
-The subject is (`relay_id`, `invitee`). Each message carries its sender's field only. The owner's states: `issued`,
-`renewed`, `ended`, `revoked`; the invitee's: `accepted`, `declined`. Each author raises its own `version` (from 1)
-with each change; a receiver keeps the highest per field (at one version the greater state word). An `issued` with a
-higher version is a new invite: it asks again (a kept answer is dropped); a `renewed` keeps it.
+| Field | Type |
+|-------|------|
+| `relay_id` | the relay id, hex |
+| `invitee` | the invitee's account id |
+| `owner` | `{"state": "issued", "version": 1}`: fixed; v0.46.0 reads an opening by it |
+| `invite` | the signed invite (`RelayInviteToJson`, pp-specs NODE_RELAY_RECORDS.md) |
+| `link` | the relay's link text (pp-specs LINK.md); its relay id is the invite's |
 
 `text` is the fallback an older app shows: "Node invitation. Update the app to see it."
 
-## Carriers
+It goes on the chat stream of the 1:1 chat between the two accounts (the private chat when there is one, else the
+public one): a line in both chats, news for the invitee (a preview, a wake), held and retried as any message, resent
+after a restart. The owner's other devices file it as a sent copy. A new invite to the same invitee is a new opening
+(a newer `issued_at`).
 
-- **The opening** (`owner.state` = `issued`): the chat stream of the 1:1 chat between the two accounts (the private
-  chat when there is one, else the public one): a line in both chats, news for the invitee (a preview, a wake), held
-  and retried as any message, resent after a restart, mirrored to the owner's other devices.
-- **Every later state** (`renewed`, `ended`, `revoked`, an `answer`): the control lane, kept the relay's full window,
-  taken at any age within it, to the other account's devices and to the sender's own other devices (the kind's audience
-  is both: the owner's other devices see the end and the answer, the invitee's stop offering Join). An app that does not
-  know the kind drops it unseen. It has arrived once the relay took both copies; the sender keeps a mark per field
-  (`IssuedInvite::owner_handed`, `ReceivedInvite::answer_handed`) and at a start sends a state whose mark is behind once
-  more (`RelayInvites::Resume`; a renewal carries the same invite, signed again). A revoke is kept, no longer listed,
-  until it is handed over.
+v0.46.0 also sent later states (a renewal, an end, an answer) on the control lane. They are no longer sent; one that
+still arrives (its detail has no `invite`) is taken and dropped.
 
 ## Receiving
 
-- The sender rule is a contact (not blocked); our own account too, for a state another device of ours sent.
-- An owner's field is taken from the account the invite names as its provider, the invite checked under that
-  account's kept key, naming us. `issued` and `renewed` keep the invite (`ReceivedInvite`: the invite, its link, the
-  owner's field, our answer), which `PendingRelayInvites` lists while it is live, unanswered and its relay not added.
-  `ended` and `revoked` drop it, and the relay when we added it.
-- An answer is taken from the invitee only, kept beside our issued invite (`IssuedInvite::answer`); our line takes it
-  on every device of the owner's.
-- From another device of ours: the owner's field updates the issued invite this device keeps, if any (a revoke drops
-  it), and our line; our answer is kept beside the received invite (no Join offered here) and marks our line. The
-  device that sent it hands it over; this one never sends it again.
-- The invitee's row of the opening is marked as its own to answer (`to_us` in the stored payload, never on the wire)
-  and offers two chat actions, `accept_node_invite` (Join) and `decline_node_invite` (Not now), each with
-  `relay_id`, while the invite is live and unanswered.
+- The sender rule is a contact (not blocked); the audience is the contact only.
+- The opening is taken from the account the invite names as its provider, the invite checked under that account's
+  kept key, naming us. It keeps the invite (`ReceivedInvite`: the invite, its link), the newest per relay, which
+  `PendingRelayInvites` lists while it is live, not put off here and its relay not added.
+- The invitee's row is marked as its own to answer (`to_us` in the stored payload, never on the wire) and offers two
+  chat actions, `accept_node_invite` (Join) and `decline_node_invite` (Not now), each with `relay_id`, while its line
+  is open.
+
+## The lines
+
+Each device marks its own row (`line` in the stored payload: `joined`, `not_now` or `ended`; never on the wire). The
+owner's line: waiting → joined → ended.
+
+- **Joined:** the owner's app reads its relay's `account_card` for each invitee not yet joined (over Amp, body
+  `{"account_id": …}`; not registered until the invitee registers), in the relay check it already runs (at start, on a
+  contacts change, and every 6 hours). The invitee's line reads joined once it joined there.
+- **Ended:** the owner revoked it (the relay's signed `invite-revoke`), or it ran out unjoined. The invitee's line
+  reads ended when its relay says `"membership": "revoked"` on a `poll_inbox` answer: the relay goes at once, as for a
+  provider's `receipt_revoked`.
+- **Not now:** the invitee's choice hides the card on that device only. Nothing is sent; the owner's line stays
+  waiting until the invite runs out.
+
+There is no "declined" on the owner's line and no renewal: an invite lasts its 90 days, and a member stays while its
+registration is held.
 
 ## Stale-safe
 
-A device that missed a later state (it was away past the relay's window, or its app does not read the lane kind)
-still shows the opening's Join. A
-Join first asks the relay (the pay status, the invite with it): `invite_required` means it no longer takes the invite
-(ended or revoked), and so does an invite past its `expires_at`. The Join is then refused at once with
-`relay_invite_ended`, nothing is added, the invite is dropped and the line reads ended. A relay not reached does not
-stop the Join: adding the relay meets it there.
+A device whose card still offers Join after a revoke (the relay told it nothing yet) asks the relay first (the pay
+status, the invite with it): `invite_required` means it no longer takes the invite, and so does an invite past its
+`expires_at`. The Join is then refused at once with `relay_invite_ended`, nothing is added, the invite is dropped and
+the line reads ended. A relay not reached does not stop the Join: adding the relay meets it there.
 
-## Lines
+## Text keys
 
-Text keys (the words are the app's):
+The words are the app's:
 
 | Row | Key ({name}) |
 |-----|--------------|
 | The owner's, waiting | `node_invite.sent` (the invitee) |
-| The owner's, answered or ended | `node_invite.sent_joined`, `node_invite.sent_declined`, `node_invite.sent_ended` |
+| The owner's, joined or ended | `node_invite.sent_joined`, `node_invite.sent_ended` |
 | The invitee's, waiting | `node_invite.received` (the owner) |
-| The invitee's, answered or ended | `node_invite.joined`, `node_invite.declined`, `node_invite.ended` |
+| The invitee's, joined, put off or ended | `node_invite.joined`, `node_invite.declined`, `node_invite.ended` |
 | The actions | `node_invite.action.join`, `node_invite.action.not_now` |
 
 The owner's line carries its delivery state as any message row.

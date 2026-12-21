@@ -227,6 +227,9 @@ Roe<RelayPollResult> RelayMailboxClient::PollInbox(const std::string& requester_
     return Error("Invalid relay inbox JSON");
   }
 
+  if (root->getString("membership").value_or("") == "revoked" && on_membership_revoked_) {
+    on_membership_revoked_(); // the mail still waiting is served below
+  }
   RelayPollResult result;
   if (auto next_cursor = root->getString("next_cursor")) {
     result.next_cursor = *next_cursor;

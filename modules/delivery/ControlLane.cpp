@@ -157,7 +157,7 @@ Roe<std::vector<ControlLaneCopy>> ControlLane::CopiesFor(const std::string& peer
 }
 
 Roe<void> ControlLane::Send(const std::string& peer_identity, const ThreadMessage& control, const bool urgent,
-                            const bool with_card, const bool keep, LaneHanded on_handed) {
+                            const bool with_card, const bool keep) {
   auto identity = identity_.Get();
   if (!identity || identity->account_id.empty()) {
     return Error("Local account identity unavailable");
@@ -219,8 +219,7 @@ Roe<void> ControlLane::Send(const std::string& peer_identity, const ThreadMessag
                       .amp_peer_key = peer_identity,
                       .relay_recipient = relay_addressable ? std::optional<std::string>(peer_identity) : std::nullopt,
                       .critical_lane = true,
-                      .control_window_ms = LaneRetryWindowMsOf(control),
-                      .on_handed = std::move(on_handed)});
+                      .control_window_ms = LaneRetryWindowMsOf(control)});
   return {};
 }
 
@@ -260,7 +259,7 @@ void ControlLane::SendToMany(std::vector<ControlSend> sends, ControlSendsDone do
   }
 }
 
-Roe<void> ControlLane::NotifySiblings(const ThreadMessage& notice, const SiblingNotice kind, LaneHanded on_handed) {
+Roe<void> ControlLane::NotifySiblings(const ThreadMessage& notice, const SiblingNotice kind) {
   auto identity = identity_.Get();
   if (!identity || identity->account_id.empty() || !identity->registered) {
     return Error("Local account identity unavailable");
@@ -317,8 +316,7 @@ Roe<void> ControlLane::NotifySiblings(const ThreadMessage& notice, const Sibling
                                .message_id = message_id,
                                .relay_recipient = identity->account_id,
                                .critical_lane = true,
-                               .control_window_ms = LaneRetryWindowMsOf(notice),
-                               .on_handed = std::move(on_handed)});
+                               .control_window_ms = LaneRetryWindowMsOf(notice)});
   return {};
 }
 

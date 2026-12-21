@@ -1101,11 +1101,6 @@ Roe<void> ConversationsHub::EnsureMessagingReady() {
     own_account_.ApplyRestoredGrantsThenAnnounce(); // the restored phone's first sends carry its grants
   });
   SweepRelayGrantsSoon(); // the cutover's too: contacts and members from before relay grants get grants on first run
-  AppRuntime::PostWorkerNormal([this]() {
-    if (RelayInvites* invites = relays_.NodeRelays().Invites(); invites && !shutdown_requested_.load()) {
-      invites->Resume(); // an invite's later states not handed over before the app stopped
-    }
-  });
   RefreshStaleContactProfiles();
   return {};
 }
@@ -2447,9 +2442,8 @@ void ConversationsHub::WireRelayGrants() {
        .peer = [peers = grant_peers_.get()](
                    const std::string& account) { return peers->Granted(account) && !peers->IsBlocked(account); }});
   // Invites to node relays (node_invite): the opening a line in the 1:1 chat with the other account, sent, held and
-  // retried as any message; its later states on the control lane. A contact not blocked
-  // may be invited to a relay we own. The invitee's chat with the owner also keeps Local lines of what paying for the
-  // relay came to.
+  // retried as any message; nothing more travels (the relay holds membership). A contact not blocked may be invited
+  // to a relay we own. The invitee's chat with the owner also keeps Local lines of what paying for the relay came to.
   node_relay_chat_ = std::make_unique<NodeRelayChat>(
       *store_, *contacts_,
       NodeRelayChat::Ports{.send = [this](const std::string& thread_id, const std::string& text,
@@ -2499,18 +2493,11 @@ void ConversationsHub::WireRelayGrants() {
        .open = [this](const std::string& account, const ThreadMessage& message) -> Roe<void> {
          return node_relay_chat_ ? node_relay_chat_->Open(account, message) : Roe<void>(Error("messaging is down"));
        },
-       .send = [this](const std::string& account, const ThreadMessage& message, LaneHanded on_handed) -> Roe<void> {
-         return mesh_messaging_ ? mesh_messaging_->SendControl(account, message, false, false, std::move(on_handed))
-                                : Roe<void>(Error("messaging is down"));
-       },
-       .notify_own = [this](const ThreadMessage& message, LaneHanded on_handed) -> Roe<void> {
-         return mesh_messaging_ ? mesh_messaging_->NotifyOwnDevices(message, std::move(on_handed), true)
-                                : Roe<void>(Error("messaging is down"));
-       },
        .mark =
-           [this](const std::string& account, const relay_invite::Fact& fact) {
+           [this](const std::string& account, const RelayId& relay_id, const std::string& invitee,
+                  const relay_invite::LineState state) {
              if (node_relay_chat_) {
-               node_relay_chat_->Mark(account, fact);
+               node_relay_chat_->Mark(account, relay_id, invitee, state);
              }
            },
        .invitable = [peers = grant_peers_.get()](
@@ -2523,9 +2510,10 @@ void ConversationsHub::WireRelayGrants() {
              registrations_.RegisterOnOtherRelaysSoon();
            }});
   if (RelayInvites* invites = relays_.NodeRelays().Invites()) {
-    system_controls_.Bind(
-        relay_invite::MakeFamily([invites](const relay_invite::Fact& fact, const std::string& sender,
-                                           ThreadMessage& message) { return invites->OnFact(fact, sender, message); }));
+    system_controls_.Bind(relay_invite::MakeFamily(
+        [invites](const relay_invite::Opening& opening, const std::string& sender, ThreadMessage& message) {
+          return invites->OnOpening(opening, sender, message);
+        }));
   }
   // A grantee's card names a new device (a linked or restored one): our grant goes to it too.
   if (peer_cards_) {
@@ -2551,7 +2539,8 @@ void ConversationsHub::SweepRelayGrantsSoon() {
     }
     grants.EnsureGranted(grant_peers_->All());
     if (RelayInvites* invites = relays_.NodeRelays().Invites()) {
-      invites->Sweep(); // invites to our relays: renewed, revoked for whom is no longer a contact
+      invites
+          ->Check(); // invites to our relays: joined or run out (read there), revoked for whom is no longer a contact
     }
     registrations_.SweepReceipts(); // provider receipts: renewed with two days left, dropped when ended
   });
@@ -3577,7 +3566,7 @@ Roe<void> ConversationsHub::AcceptRelayInvite(const RelayId& relay_id) {
 
 Roe<void> ConversationsHub::DeclineRelayInvite(const RelayId& relay_id) {
   RelayInvites* const invites = relays_.NodeRelays().Invites();
-  return invites ? invites->Decline(relay_id) : Roe<void>(Error(NodeRelaysWorkflow::kClosed));
+  return invites ? invites->NotNow(relay_id) : Roe<void>(Error(NodeRelaysWorkflow::kClosed));
 }
 
 Roe<RelayOffersAnswer> ConversationsHub::NodeRelayOffersAnswer(const RelayId& relay_id) {

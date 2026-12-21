@@ -243,17 +243,16 @@ constexpr std::array kKinds = {
                 .stays_on_stream = true},
     Local("send_failure", "delivery", LocalScope::Device),
     Local("stranger_held", "delivery", LocalScope::Device),
-    // --- Node relays: an invite (one subject, two authors' fields), and what paying for one came to.
+    // --- Node relays: an invite (its opening; the relay holds membership), and what paying for one came to.
     MessageKind{.control_type = "node_invite",
                 .owner = "node_invite",
                 .category = C::Fact,
-                .audience = MessageAudience::Both,
+                .audience = MessageAudience::Contact,
                 .sender = S::Contact,
                 .lifetime_ms = kFull,
-                .line = L::Opening,
+                .line = L::News,
                 .fallback_text = "Node invitation. Update the app to see it.",
-                .stale = StaleRule::StaleSafe,
-                .applies_twice_alike = true},
+                .stale = StaleRule::StaleSafe},
     Local("relay_pay_card", "node_invite", LocalScope::Account, L::News),
     Local("relay_pay_seen", "node_invite", LocalScope::Account),
     Local("relay_pay_ending", "node_invite", LocalScope::Account, L::News),
@@ -262,9 +261,9 @@ constexpr std::array kKinds = {
 
 /** Retired control types (MK001), with what replaced them. */
 constexpr std::array<std::string_view, 3> kRetired = {
-    "relay_invite",     // the control-lane invite to a node relay; the node_invite Fact since v0.46.0
-    "relay_invite_ack", // its answer; node_invite's invitee field
-    "relay_invite_end", // its end; node_invite's owner field
+    "relay_invite",     // the control-lane invite to a node relay; node_invite since v0.46.0
+    "relay_invite_ack", // its answer; none since v0.47.0 (the relay holds membership)
+    "relay_invite_end", // its end; none since v0.47.0 (the relay tells the invitee)
 };
 
 } // namespace
@@ -322,10 +321,7 @@ MessageCarrier CarrierOf(const MessageKind& kind) {
 }
 
 int64_t RelayTtlSecondsOf(const MessageKind& kind) {
-  if (CarrierOf(kind) == MessageCarrier::None) {
-    return 0;
-  }
-  if (CarrierOf(kind) == MessageCarrier::Stream && kind.line != MessageLine::Opening) {
+  if (CarrierOf(kind) != MessageCarrier::Lane) {
     return 0;
   }
   const int64_t lifetime_s = kind.lifetime_ms / 1000;

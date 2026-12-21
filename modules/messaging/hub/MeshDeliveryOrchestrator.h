@@ -397,16 +397,14 @@ public:
   void GrantSessionPeers(std::vector<std::string> accounts) { delivery_.GrantSessionPeers(std::move(accounts)); }
   void OnGrantReceived(const std::string& grantor) { delivery_.OnGrantReceived(grantor); }
   Roe<void> SendControl(const std::string& peer_identity, const ThreadMessage& control, bool urgent = false,
-                        bool with_card = false, LaneHanded on_handed = {}) {
-    return delivery_.SendControl(peer_identity, control, urgent, with_card, std::move(on_handed));
+                        bool with_card = false) {
+    return delivery_.SendControl(peer_identity, control, urgent, with_card);
   }
   void SendControlToMany(std::vector<ControlSend> sends, ControlSendsDone done = {},
                          WorkerLane lane = WorkerLane::Critical) {
     delivery_.SendControlToMany(std::move(sends), std::move(done), lane);
   }
-  Roe<void> NotifyOwnDevices(const ThreadMessage& control, LaneHanded on_handed = {}, bool fact = false) {
-    return delivery_.NotifyOwnDevices(control, std::move(on_handed), fact);
-  }
+  Roe<void> NotifyOwnDevices(const ThreadMessage& control) { return delivery_.NotifyOwnDevices(control); }
 
 private:
   /** The constructor's steps: card hooks (our card's changes). */

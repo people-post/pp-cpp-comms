@@ -1,7 +1,5 @@
 #pragma once
 
-#include "delivery/types/FactField.h"
-
 #include "core/crypto/RelayId.h"
 #include "core/net/OurRelaysStore.h"
 #include "core/net/RelayLink.h"
@@ -27,41 +25,28 @@ namespace pp::delivery {
 inline constexpr size_t kMaxOurNodeRelays = 4; // the card's amp_relays bound (pp-specs CARD_ENTRIES.md)
 
 /**
- * An invite we issued to our relay (we own it): to whom, for how long, our field of it (its state and version,
- * node_invite) and its invitee's answer when one came.
+ * An invite we issued to our relay (we own it): to whom, for how long, and whether its invitee joined (our relay says
+ * so: `account_card`). Ended invites are not kept.
  */
 struct IssuedInvite {
   std::string invitee_account_id;
   int64_t issued_at = 0;
   int64_t expires_at = 0;
-  /**
-   * Ours: issued or renewed; revoked while that is not handed over yet (then it is no longer listed). Only live ones
-   * are the invitee's (Live).
-   */
-  FactField owner{.state = "issued", .version = 1};
-  /** How far `owner` arrived: the opening rides the stream (handed over once sent), the later states the lane. */
-  HandOverMark owner_handed;
-  /** The invitee's: accepted or declined. */
-  std::optional<FactField> answer;
-
-  /** Issued or renewed. */
-  bool Live() const;
+  /** The invitee registered at our relay (read there). The relay holds the membership from then on. */
+  bool joined = false;
 
   bool operator==(const IssuedInvite&) const = default;
 };
 
 /**
- * An invite another account gave us to its relay: pending until we add the relay, then its admission. The owner's
- * field as we last heard it, and our answer.
+ * An invite another account gave us to its relay: pending until we add the relay, then its admission (the relay holds
+ * the membership; NodeRelayPayments shows it the invite).
  */
 struct ReceivedInvite {
   RelayInvite invite;
   NodeRelayLink link;
-  FactField owner{.state = "issued", .version = 1};
-  /** Ours: accepted or declined. */
-  std::optional<FactField> answer;
-  /** How far `answer` arrived at the owner (the lane). */
-  HandOverMark answer_handed;
+  /** "Not now" on this device: hidden here, nobody told. */
+  bool not_now = false;
 
   bool operator==(const ReceivedInvite&) const = default;
 };

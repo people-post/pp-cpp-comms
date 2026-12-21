@@ -1,10 +1,8 @@
-// Invites to node relays, one state Fact (node_invite): the owner's opening is a line in the 1:1 chat; the invitee
-// keeps an invite its owner signed and joins or declines it; the later states (a renewal, a revoke, an answer) go on the
-// lane; a Join of an invite the relay no longer takes is refused with a line.
+// Invites to node relays (node_invite): one opening, a line in the 1:1 chat; the relay holds membership. The owner reads
+// joined from its relay and ends what it revokes or what ran out; the invitee joins (stale-safe), puts it off on this
+// device, or drops the relay when the relay says it was revoked. Nothing else travels between the apps.
 
 #include "delivery/hub/RelayInvites.h"
-
-#include "delivery/types/MessageKinds.h"
 
 #include "core/crypto/CryptoUtil.h"
 #include "core/crypto/MlDsa.h"
@@ -56,7 +54,7 @@ RelayId IdOf(const uint8_t fill) {
   return RelayId::FromRaw(ByteVector(kRelayIdBytes, fill)).value();
 }
 
-/** One side: its account, its node relays' list, its invites, and what it sent (to whom), by carrier. */
+/** One side: its account, its node relays' list, its invites, and what it opened (to whom). */
 struct Side {
   Side(Account account, const std::string& dir) : me(std::move(account)), store(dir) { store.Load(); }
 
@@ -72,37 +70,26 @@ struct Side {
       opened.emplace_back(to, message);
       return {};
     };
-    ports.send = [this](const std::string& to, const ThreadMessage& message, LaneHanded on_handed) -> Roe<void> {
-      if (lane_refuses) {
-        return Error("control lane: no session with the peer");
+    ports.mark = [this](const std::string& account, const RelayId& relay_id, const std::string& invitee,
+                        const relay_invite::LineState state) {
+      marked.push_back(Marked{.account = account, .relay_id = relay_id, .invitee = invitee, .state = state});
+      for (ThreadMessage& row : rows) {
+        relay_invite::Mark(row, relay_id, invitee, state);
       }
-      sent.emplace_back(to, message);
-      if (hand_over) {
-        on_handed(true); // the relay took it
-      } else {
-        waiting.push_back(std::move(on_handed)); // still on its way
-      }
-      return {};
     };
-    ports.notify_own = [this](const ThreadMessage& message, LaneHanded on_handed) -> Roe<void> {
-      own.push_back(message);
-      if (hand_over) {
-        on_handed(true);
-      } else {
-        waiting.push_back(std::move(on_handed));
-      }
-      return {};
-    };
-    ports.mark = [this](const std::string& account, const relay_invite::Fact& fact) {
-      marked.emplace_back(account, fact);
-    };
-    ports.revoke_at_relay = [this](const OurNodeRelay& relay, const std::string& invitee,
-                                   bool delete_mail) -> Roe<void> {
+    ports.revoke_at_relay = [this](const OurNodeRelay&, const std::string& invitee, bool delete_mail) -> Roe<void> {
       if (relay_down) {
         return Error("relay down");
       }
       revoked.push_back(invitee + (delete_mail ? " +mail" : ""));
       return {};
+    };
+    ports.joined = [this](const OurNodeRelay&, const std::string& invitee) -> Roe<bool> {
+      ++cards_read;
+      if (relay_down) {
+        return Error("relay down");
+      }
+      return registered.count(invitee) > 0;
     };
     ports.still_admitted = [this](const RelayId&) -> Roe<bool> {
       ++asked;
@@ -121,26 +108,29 @@ struct Side {
     return ports;
   }
 
+  struct Marked {
+    std::string account;
+    RelayId relay_id;
+    std::string invitee;
+    relay_invite::LineState state;
+  };
+
   Account me;
   OurNodeRelaysStore store;
   std::vector<std::pair<std::string, ThreadMessage>> opened;
-  std::vector<std::pair<std::string, ThreadMessage>> sent;
-  /** What it sent our own other devices. */
-  std::vector<ThreadMessage> own;
-  std::vector<std::pair<std::string, relay_invite::Fact>> marked;
-  /** The rows this side stored of what it took in. */
+  std::vector<Marked> marked;
+  /** The rows this side stored of what it took in (the mark port marks them). */
   std::vector<ThreadMessage> rows;
   std::vector<std::string> revoked;
   std::vector<RelayId> dropped;
   std::vector<RelayId> joined;
   std::set<std::string> blocked;
+  /** Who our relay knows (account_card: registered). */
+  std::set<std::string> registered;
+  int cards_read = 0;
   std::optional<bool> admitted = true;
   int asked = 0;
   bool relay_down = false;
-  bool lane_refuses = false;
-  /** The relay takes each lane record at once; false: they wait in `waiting` (an app stopped drops them). */
-  bool hand_over = true;
-  std::vector<LaneHanded> waiting;
   int64_t now = kNow;
 };
 
@@ -161,32 +151,29 @@ protected:
   }
   void TearDown() override { fs::remove_all(dir_); }
 
-  /**
-   * Delivers what `from` opened and sent since last time to each device in `to` of the account it went to (what it sent
-   * our own other devices: to those of its own account); each keeps the rows.
-   */
+  /** Delivers what `from` opened since last time to each side in `to` of the account it went to; each keeps the rows. */
   void Deliver(Side& from, const std::vector<std::pair<RelayInvites*, Side*>>& to) {
-    auto opened = std::exchange(from.opened, {});
-    auto sent = std::exchange(from.sent, {});
-    for (const ThreadMessage& message : std::exchange(from.own, {})) {
-      sent.emplace_back(from.me.id, message);
-    }
-    for (auto* carried : {&opened, &sent}) {
-      for (auto& [account, carried_message] : *carried) {
-        for (auto& [invites, side] : to) {
-          if (account != side->me.id || side == &from) {
-            continue;
-          }
-          ThreadMessage message = carried_message;
-          auto fact = relay_invite::Parse(message);
-          ASSERT_TRUE(fact && *fact);
-          ASSERT_TRUE(invites->OnFact(**fact, from.me.id, message)) << "taken";
-          side->rows.push_back(message);
+    for (auto& [account, opened] : std::exchange(from.opened, {})) {
+      for (auto& [invites, side] : to) {
+        if (account != side->me.id) {
+          continue;
         }
+        ThreadMessage message = opened;
+        auto opening = relay_invite::Parse(message);
+        ASSERT_TRUE(opening && *opening);
+        ASSERT_TRUE(invites->OnOpening(**opening, from.me.id, message)) << "taken";
+        side->rows.push_back(message);
       }
     }
   }
   void Deliver(Side& from, RelayInvites& to_invites, Side& to) { Deliver(from, {{&to_invites, &to}}); }
+
+  /** Bob added Ann's relay (NodeRelaysWorkflow's part). */
+  void BobAdds() {
+    OurNodeRelaysList list = bob_.store.List();
+    list.relays.push_back(OurNodeRelay{.relay_id = IdOf(0x21), .peer_id = "QmAnnsRelay", .owner = ann_.me.id});
+    ASSERT_TRUE(bob_.store.Replace(list));
+  }
 
   fs::path dir_ = fs::temp_directory_path() / ("relay_invites_" + std::to_string(std::random_device{}()));
   std::map<std::string, Account> known_;
@@ -194,16 +181,17 @@ protected:
   Side bob_{Account::Of(0x42), (dir_ / "bob").string()};
 };
 
-TEST_F(RelayInvitesTest, TheOwnersInviteIsALineTheInviteeJoinsAndTheOwnerHearsOfIt) {
+using relay_invite::LineState;
+
+TEST_F(RelayInvitesTest, TheOpeningIsALineAndTheOwnerReadsJoinedFromItsRelay) {
   RelayInvites ann(ann_.store, ann_.Ports(&known_));
   RelayInvites bob(bob_.store, bob_.Ports(&known_));
   ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
   ASSERT_EQ(ann_.opened.size(), 1u) << "the opening: a line in the chat";
-  EXPECT_TRUE(ann_.sent.empty()) << "nothing on the lane";
   const ThreadMessage& opening = ann_.opened[0].second;
   EXPECT_EQ(opening.text, "Node invitation. Update the app to see it.") << "what an older app shows";
   ASSERT_EQ(ann.IssuedTo(IdOf(0x21)).size(), 1u);
-  EXPECT_EQ(ann.IssuedTo(IdOf(0x21))[0].owner, (FactField{"issued", 1}));
+  EXPECT_FALSE(ann.IssuedTo(IdOf(0x21))[0].joined) << "waiting";
   EXPECT_EQ(ann.IssuedTo(IdOf(0x21))[0].expires_at, kNow + kMaxRelayInviteLifetimeMs);
 
   Deliver(ann_, bob, bob_);
@@ -211,21 +199,31 @@ TEST_F(RelayInvitesTest, TheOwnersInviteIsALineTheInviteeJoinsAndTheOwnerHearsOf
   ASSERT_EQ(pending.size(), 1u);
   EXPECT_EQ(pending[0].invite.provider, ann_.me.id);
   EXPECT_EQ(pending[0].link.peer_id, "QmAnnsRelay") << "where the relay is, with the invite";
-  ASSERT_EQ(bob_.rows.size(), 1u);
   ASSERT_EQ(bob_.rows[0].chat_actions.size(), 2u) << "Join / Not now on the invitee's line";
   EXPECT_NE(bob_.rows[0].chat_actions[0].payload->find(relay_invite::kJoinActionType), std::string::npos);
-  EXPECT_TRUE(bob_.sent.empty()) << "no ack: the line's delivery is the owner's receipt";
+
+  ann.Check();
+  EXPECT_EQ(ann_.cards_read, 1) << "the relay asked";
+  EXPECT_TRUE(ann_.marked.empty()) << "not registered yet: still waiting";
 
   ASSERT_TRUE(bob.Join(IdOf(0x21)));
   EXPECT_EQ(bob_.joined, std::vector<RelayId>{IdOf(0x21)});
-  ASSERT_EQ(bob_.marked.size(), 1u) << "Bob's line reads joined";
-  EXPECT_EQ(bob_.marked[0].second.answer, (FactField{"accepted", 1}));
-  EXPECT_TRUE(relay_invite::Merge(bob_.rows[0], bob_.marked[0].second));
-  EXPECT_TRUE(bob_.rows[0].chat_actions.empty()) << "answered: no actions";
-  ASSERT_EQ(bob_.sent.size(), 1u) << "the answer, on the lane";
-  Deliver(bob_, ann, ann_);
-  EXPECT_EQ(ann.IssuedTo(IdOf(0x21))[0].answer, (FactField{"accepted", 1}));
-  ASSERT_EQ(ann_.marked.size(), 1u) << "Ann's line reads joined";
+  ASSERT_EQ(bob_.marked.size(), 1u);
+  EXPECT_EQ(bob_.marked[0].state, LineState::Joined) << "Bob's line reads joined";
+  EXPECT_TRUE(bob_.rows[0].chat_actions.empty()) << "joined: no actions";
+  EXPECT_TRUE(bob_.opened.empty()) << "nothing sent to the owner";
+
+  ann_.registered.insert(bob_.me.id); // the relay registered Bob
+  ann.Check();
+  EXPECT_TRUE(ann.IssuedTo(IdOf(0x21))[0].joined);
+  ASSERT_EQ(ann_.marked.size(), 1u);
+  EXPECT_EQ(ann_.marked[0].account, bob_.me.id) << "in its chat with the invitee";
+  EXPECT_EQ(ann_.marked[0].state, LineState::Joined) << "Ann's line reads joined";
+  ann.Check();
+  EXPECT_EQ(ann_.cards_read, 2) << "a joined invite is not read again";
+  ann_.now += kMaxRelayInviteLifetimeMs;
+  ann.Check();
+  EXPECT_EQ(ann.IssuedTo(IdOf(0x21)).size(), 1u) << "joined: the relay holds the membership, not the invite";
 }
 
 TEST_F(RelayInvitesTest, OnlyTheOwnerInvitesAndOnlyItsOwnInviteIsKept) {
@@ -238,95 +236,95 @@ TEST_F(RelayInvitesTest, OnlyTheOwnerInvitesAndOnlyItsOwnInviteIsKept) {
 
   ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
   ThreadMessage message = ann_.opened.at(0).second;
-  auto fact = relay_invite::Parse(message);
-  ASSERT_TRUE(fact && *fact);
+  auto opening = relay_invite::Parse(message);
+  ASSERT_TRUE(opening && *opening);
   const Account mallory = Account::Of(0x43);
   known_[mallory.id] = mallory;
-  EXPECT_FALSE(bob.OnFact(**fact, mallory.id, message)) << "an invite another account forwards is not its to give";
+  EXPECT_FALSE(bob.OnOpening(**opening, mallory.id, message))
+      << "an invite another account forwards is not its to give";
+  EXPECT_FALSE(ann.OnOpening(**opening, ann_.me.id, message)) << "our own opening: not ours to take";
   EXPECT_TRUE(bob.Pending().empty());
   known_.erase(ann_.me.id);
-  EXPECT_FALSE(bob.OnFact(**fact, ann_.me.id, message)) << "its owner's key not known: not checked, not kept";
-  // An answer only from the invitee.
-  auto answer = relay_invite::Parse(relay_invite::BuildAnswer(IdOf(0x21), bob_.me.id, {"accepted", 1}).value());
-  EXPECT_FALSE(ann.OnFact(**answer, mallory.id, message));
+  EXPECT_FALSE(bob.OnOpening(**opening, ann_.me.id, message)) << "its owner's key not known: not checked, not kept";
 }
 
-TEST_F(RelayInvitesTest, TheSweepRenewsOnTheLaneAndRevokesWhoIsNoLongerAContact) {
+TEST_F(RelayInvitesTest, AnInviteThatRanOutUnjoinedEndsAndWhoIsNoLongerAContactIsRevoked) {
   RelayInvites ann(ann_.store, ann_.Ports(&known_));
-  RelayInvites bob(bob_.store, bob_.Ports(&known_));
   ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
-  Deliver(ann_, bob, bob_);
+  ann_.now += kMaxRelayInviteLifetimeMs;
+  ann_.relay_down = true;
+  ann.Check();
+  EXPECT_EQ(ann.IssuedTo(IdOf(0x21)).size(), 1u) << "the relay not reached: nothing changes";
+  ann_.relay_down = false;
+  ann.Check();
+  EXPECT_TRUE(ann.IssuedTo(IdOf(0x21)).empty()) << "ran out unjoined";
+  ASSERT_EQ(ann_.marked.size(), 1u);
+  EXPECT_EQ(ann_.marked[0].state, LineState::Ended);
+  EXPECT_TRUE(ann_.revoked.empty()) << "the relay's own invite ran out: nothing to tell it";
+  EXPECT_EQ(ann_.opened.size(), 1u) << "no renewal";
 
-  ann_.now += kDayMs;
-  ann.Sweep();
-  EXPECT_TRUE(ann_.sent.empty() && ann_.opened.empty()) << "no resend: the opening rides the stream, held as a message";
-
-  const int64_t expires = ann.IssuedTo(IdOf(0x21))[0].expires_at;
-  ann_.now = expires - kRelayInviteRenewBeforeMs + 1;
-  bob_.now = ann_.now;
-  ann_.lane_refuses = true; // the lane refuses it at once
-  ann.Sweep();
-  EXPECT_EQ(ann.IssuedTo(IdOf(0x21))[0].expires_at, expires) << "not renewed while the lane refuses it";
-  ann_.lane_refuses = false;
-  ann.Sweep();
-  ASSERT_EQ(ann_.sent.size(), 1u) << "less than 30 days left: renewed, on the lane";
-  EXPECT_TRUE(ann_.opened.empty()) << "no second line";
-  EXPECT_EQ(ann.IssuedTo(IdOf(0x21))[0].owner, (FactField{"renewed", 2}));
-  EXPECT_GT(ann.IssuedTo(IdOf(0x21))[0].expires_at, expires);
-  Deliver(ann_, bob, bob_);
-  ASSERT_EQ(bob.Pending().size(), 1u);
-  EXPECT_EQ(bob.Pending()[0].owner, (FactField{"renewed", 2}));
-  EXPECT_GT(bob.Pending()[0].invite.expires_at, expires);
-
+  ann_.now = kNow;
+  ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
+  ann_.registered.insert(bob_.me.id);
+  ann.Check();
+  ASSERT_TRUE(ann.IssuedTo(IdOf(0x21))[0].joined);
   ann_.blocked.insert(bob_.me.id);
   ann_.relay_down = true;
-  ann.Sweep();
+  ann.Check();
   EXPECT_EQ(ann.IssuedTo(IdOf(0x21)).size(), 1u) << "the relay not told yet: kept, tried again";
   ann_.relay_down = false;
-  ann.Sweep();
-  EXPECT_EQ(ann_.revoked, std::vector<std::string>{bob_.me.id}) << "the relay told first";
+  ann.Check();
+  EXPECT_EQ(ann_.revoked, std::vector<std::string>{bob_.me.id}) << "a joined member is revoked too";
   EXPECT_TRUE(ann.IssuedTo(IdOf(0x21)).empty());
-  ASSERT_EQ(ann_.sent.size(), 1u);
-  auto end = relay_invite::Parse(ann_.sent[0].second);
-  EXPECT_EQ((*end)->owner, (FactField{"revoked", 3}));
-  Deliver(ann_, bob, bob_);
-  EXPECT_TRUE(bob.Pending().empty());
+  EXPECT_EQ(ann_.marked.back().state, LineState::Ended);
 }
 
-TEST_F(RelayInvitesTest, AnEndFromTheOwnerDropsTheInviteAndTheRelayAddedFromIt) {
+TEST_F(RelayInvitesTest, ARevokeTellsTheRelayWhichTellsTheInviteeAndItsRelayGoes) {
   RelayInvites ann(ann_.store, ann_.Ports(&known_));
   RelayInvites bob(bob_.store, bob_.Ports(&known_));
   ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
   Deliver(ann_, bob, bob_);
-  OurNodeRelaysList list = bob_.store.List(); // Bob added it (NodeRelaysWorkflow's part)
-  list.relays.push_back(OurNodeRelay{.relay_id = IdOf(0x21), .peer_id = "QmAnnsRelay", .owner = ann_.me.id});
-  ASSERT_TRUE(bob_.store.Replace(list));
+  ASSERT_TRUE(bob.Join(IdOf(0x21)));
+  BobAdds();
 
+  ann_.relay_down = true;
+  EXPECT_FALSE(ann.Revoke(bob_.me.id, true));
+  EXPECT_EQ(ann.IssuedTo(IdOf(0x21)).size(), 1u) << "until the relay knows, the invite is kept";
+  ann_.relay_down = false;
   ASSERT_TRUE(ann.Revoke(bob_.me.id, true));
   EXPECT_EQ(ann_.revoked, std::vector<std::string>{bob_.me.id + " +mail"});
-  ASSERT_EQ(ann_.marked.size(), 1u) << "Ann's line reads ended";
-  Deliver(ann_, bob, bob_);
+  EXPECT_TRUE(ann.IssuedTo(IdOf(0x21)).empty());
+  ASSERT_EQ(ann_.marked.size(), 1u);
+  EXPECT_EQ(ann_.marked[0].state, LineState::Ended) << "Ann's line reads ended";
+  EXPECT_TRUE(ann_.opened.empty()) << "nothing sent to Bob: the relay says it";
+
+  bob.Revoked(IdOf(0x21)); // the relay's answer: "membership": "revoked"
+  EXPECT_EQ(bob_.dropped, std::vector<RelayId>{IdOf(0x21)}) << "the relay goes at once";
   EXPECT_TRUE(bob_.store.List().received.empty());
-  EXPECT_EQ(bob_.dropped, std::vector<RelayId>{IdOf(0x21)});
-  ASSERT_EQ(bob_.marked.size(), 1u);
-  EXPECT_TRUE(relay_invite::Merge(bob_.rows[0], bob_.marked[0].second));
-  EXPECT_TRUE(bob_.rows[0].chat_actions.empty()) << "ended: nothing to answer";
-  // A copy of the end again: applied to the same effect.
-  auto again = relay_invite::Parse(bob_.rows[1]);
-  ASSERT_TRUE(bob.OnFact(**again, ann_.me.id, bob_.rows[1]));
-  EXPECT_EQ(bob_.dropped.size(), 1u);
+  EXPECT_EQ(bob_.marked.back().state, LineState::Ended);
+  EXPECT_EQ(bob_.marked.back().account, ann_.me.id) << "in its chat with the owner";
+  auto line = relay_invite::Parse(bob_.rows[0]);
+  EXPECT_EQ((*line)->state, LineState::Ended);
+  EXPECT_TRUE(bob_.rows[0].chat_actions.empty());
+
+  // Said again: to the same effect (the list's relay went with drop_relay, NodeRelaysWorkflow's part).
+  bob.Revoked(IdOf(0x21));
+  EXPECT_EQ(bob_.dropped.size(), 2u) << "asked again while still listed";
+  EXPECT_EQ(bob_.marked.size(), 2u) << "no second mark: no invite held";
+
+  // A relay we own never goes by it.
+  ann.Revoked(IdOf(0x21));
+  EXPECT_TRUE(ann_.dropped.empty());
 }
 
-// Stale-safe (MESSAGE_CATEGORIES.md): a device that never got the end (it was away past the relay's window) joins
-// from its card; the relay no longer takes the invite, so the Join is refused at once, and the line says ended.
+// Stale-safe (MESSAGE_CATEGORIES.md): the relay is told of a revoke; a device whose card still offers Join is refused at
+// once by the relay, and its line says ended.
 TEST_F(RelayInvitesTest, AJoinOnAStaleCardIsRefusedWithALineAndNeverHangs) {
   RelayInvites ann(ann_.store, ann_.Ports(&known_));
   RelayInvites bob(bob_.store, bob_.Ports(&known_));
   ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
   Deliver(ann_, bob, bob_);
-  ann_.lane_refuses = true;
-  ASSERT_TRUE(ann.Revoke(bob_.me.id, false)) << "the relay is told; Bob's devices are not";
-  EXPECT_TRUE(ann_.sent.empty());
+  ASSERT_TRUE(ann.Revoke(bob_.me.id, false));
   ASSERT_EQ(bob.Pending().size(), 1u) << "Bob's card still offers Join";
 
   bob_.admitted = false; // the relay: invite_required
@@ -337,12 +335,8 @@ TEST_F(RelayInvitesTest, AJoinOnAStaleCardIsRefusedWithALineAndNeverHangs) {
   EXPECT_TRUE(bob_.joined.empty()) << "nothing added";
   EXPECT_TRUE(bob.Pending().empty());
   ASSERT_EQ(bob_.marked.size(), 1u);
-  ThreadMessage& line = bob_.rows[0];
-  EXPECT_TRUE(relay_invite::Merge(line, bob_.marked[0].second));
-  EXPECT_TRUE(line.chat_actions.empty());
-  auto fact = relay_invite::Parse(line);
-  EXPECT_FALSE((*fact)->Live()) << "the line reads ended";
-  EXPECT_TRUE(bob_.sent.empty()) << "the owner's field is never sent by the invitee";
+  EXPECT_EQ(bob_.marked[0].state, LineState::Ended);
+  EXPECT_TRUE(bob_.rows[0].chat_actions.empty());
 
   // One that ran out is refused without asking the relay.
   ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
@@ -352,129 +346,47 @@ TEST_F(RelayInvitesTest, AJoinOnAStaleCardIsRefusedWithALineAndNeverHangs) {
   EXPECT_EQ(bob_.asked, 1);
 }
 
-TEST_F(RelayInvitesTest, ADeclinedInviteStaysAnsweredAndANewInviteAsksAgain) {
+TEST_F(RelayInvitesTest, NotNowHidesItOnThisDeviceOnlyAndANewInviteAsksAgain) {
   RelayInvites ann(ann_.store, ann_.Ports(&known_));
   RelayInvites bob(bob_.store, bob_.Ports(&known_));
   ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
-  Deliver(ann_, bob, bob_);
-  ASSERT_EQ(bob.Pending().size(), 1u);
-
-  ASSERT_TRUE(bob.Decline(IdOf(0x21)));
-  EXPECT_TRUE(bob.Pending().empty());
-  EXPECT_EQ(bob_.store.List().received.size(), 1u) << "kept, answered";
-  ASSERT_EQ(bob_.sent.size(), 1u) << "the owner is told";
-  Deliver(bob_, ann, ann_);
-  EXPECT_EQ(ann.IssuedTo(IdOf(0x21))[0].answer, (FactField{"declined", 1}));
-
-  ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
-  EXPECT_EQ(ann.IssuedTo(IdOf(0x21))[0].owner, (FactField{"issued", 2}));
-  Deliver(ann_, bob, bob_);
-  EXPECT_EQ(bob.Pending().size(), 1u) << "a new invite asks again";
-}
-
-// The lane's "arrives" (MESSAGE_CATEGORIES.md, Fact rules): a later state is handed to the relay; one the app stopped
-// before handing over is sent once at the next start, from the kept state; once handed over, a start sends nothing.
-TEST_F(RelayInvitesTest, ALaterStateNotHandedOverIsSentOnceAtTheNextStart) {
-  auto start = [this] {
-    ann_.store.Load();
-    bob_.store.Load();
-    ann_.sent.clear();
-    bob_.sent.clear();
-    ann_.waiting.clear(); // the app stopped: what was on its way is gone
-    bob_.waiting.clear();
-  };
-  {
-    RelayInvites ann(ann_.store, ann_.Ports(&known_));
-    RelayInvites bob(bob_.store, bob_.Ports(&known_));
-    ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
-    Deliver(ann_, bob, bob_);
-    ann_.hand_over = false;
-    ann_.now = ann.IssuedTo(IdOf(0x21))[0].expires_at - kRelayInviteRenewBeforeMs + 1;
-    ann.Sweep();
-    ASSERT_EQ(ann_.sent.size(), 1u) << "renewed, not handed over yet";
-  }
-  start();
-  ann_.hand_over = true;
-  {
-    RelayInvites ann(ann_.store, ann_.Ports(&known_));
-    RelayInvites bob(bob_.store, bob_.Ports(&known_));
-    ann.Resume();
-    ASSERT_EQ(ann_.sent.size(), 1u) << "the mark behind: sent once";
-    const int64_t expires = ann.IssuedTo(IdOf(0x21))[0].expires_at;
-    bob_.now = ann_.now;
-    Deliver(ann_, bob, bob_);
-    ASSERT_EQ(bob.Pending().size(), 1u);
-    EXPECT_EQ(bob.Pending()[0].owner, (FactField{"renewed", 2}));
-    EXPECT_EQ(bob.Pending()[0].invite.expires_at, expires) << "the kept invite, signed again";
-
-    bob_.hand_over = false;
-    ASSERT_TRUE(bob.Join(IdOf(0x21)));
-    ASSERT_EQ(bob_.sent.size(), 1u) << "the answer, not handed over yet";
-    ann_.hand_over = false;
-    ASSERT_TRUE(ann.Revoke(bob_.me.id, false));
-    ASSERT_EQ(ann_.sent.size(), 1u) << "the revoke, not handed over yet";
-    EXPECT_TRUE(ann.IssuedTo(IdOf(0x21)).empty()) << "revoked: no longer listed";
-  }
-  start();
-  ann_.hand_over = true;
-  bob_.hand_over = true;
-  {
-    RelayInvites ann(ann_.store, ann_.Ports(&known_));
-    RelayInvites bob(bob_.store, bob_.Ports(&known_));
-    ann.Resume();
-    bob.Resume();
-    ASSERT_EQ(ann_.sent.size(), 1u);
-    EXPECT_EQ((*relay_invite::Parse(ann_.sent[0].second))->owner, (FactField{"revoked", 3}));
-    ASSERT_EQ(bob_.sent.size(), 1u);
-    EXPECT_EQ((*relay_invite::Parse(bob_.sent[0].second))->answer, (FactField{"accepted", 1}));
-    EXPECT_TRUE(ann_.store.List().relays[0].invites.empty()) << "the revoke handed over: nothing of it kept";
-  }
-  start();
-  {
-    RelayInvites ann(ann_.store, ann_.Ports(&known_));
-    RelayInvites bob(bob_.store, bob_.Ports(&known_));
-    ann.Resume();
-    bob.Resume();
-    EXPECT_TRUE(ann_.sent.empty() && bob_.sent.empty()) << "every mark current: nothing sent";
-  }
-}
-
-// The later states' audience is both accounts' devices: an answer reaches the invitee's other device (it stops
-// offering Join) and the owner's; an end reaches the owner's other device (its line reads ended).
-TEST_F(RelayInvitesTest, AnAnswerAndAnEndReachTheOtherDevicesOfBothAccounts) {
-  Side ann_phone(ann_.me, (dir_ / "ann_phone").string());
   Side bob_phone(bob_.me, (dir_ / "bob_phone").string());
-  RelayInvites ann(ann_.store, ann_.Ports(&known_));
-  RelayInvites ann_other(ann_phone.store, ann_phone.Ports(&known_));
-  RelayInvites bob(bob_.store, bob_.Ports(&known_));
   RelayInvites bob_other(bob_phone.store, bob_phone.Ports(&known_));
-  ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
   Deliver(ann_, {{&bob, &bob_}, {&bob_other, &bob_phone}});
-  ASSERT_EQ(bob_other.Pending().size(), 1u) << "every device of Bob's offers Join";
 
-  ASSERT_TRUE(bob.Join(IdOf(0x21)));
-  ASSERT_EQ(bob_.own.size(), 1u) << "the answer to Bob's other devices too";
-  Deliver(bob_, {{&ann, &ann_}, {&ann_other, &ann_phone}, {&bob_other, &bob_phone}});
-  EXPECT_TRUE(bob_other.Pending().empty()) << "answered on another device: no Join offered here";
-  ASSERT_EQ(bob_phone.marked.size(), 1u) << "its line reads joined";
-  EXPECT_EQ(bob_phone.marked[0].second.answer, (FactField{"accepted", 1}));
-  EXPECT_TRUE(relay_invite::Merge(bob_phone.rows[0], bob_phone.marked[0].second));
-  EXPECT_TRUE(bob_phone.rows[0].chat_actions.empty());
-  EXPECT_TRUE(bob_phone.sent.empty() && bob_phone.own.empty()) << "the device that answered hands it over";
-  ASSERT_EQ(ann_phone.marked.size(), 1u) << "the owner's other device sees the answer";
-  EXPECT_EQ(ann_phone.marked[0].second.answer, (FactField{"accepted", 1}));
+  ASSERT_TRUE(bob.NotNow(IdOf(0x21)));
+  EXPECT_TRUE(bob.Pending().empty());
+  EXPECT_EQ(bob_.store.List().received.size(), 1u) << "kept, put off";
+  EXPECT_EQ(bob_.marked.at(0).state, LineState::NotNow);
+  EXPECT_TRUE(bob_.rows[0].chat_actions.empty());
+  EXPECT_TRUE(bob_.opened.empty()) << "nobody told";
+  EXPECT_EQ(bob_other.Pending().size(), 1u) << "another device still offers it";
 
-  ASSERT_TRUE(ann.Revoke(bob_.me.id, false));
-  ASSERT_EQ(ann_.own.size(), 1u) << "the end to Ann's other devices too";
-  Deliver(ann_, {{&bob, &bob_}, {&bob_other, &bob_phone}, {&ann_other, &ann_phone}});
-  ASSERT_EQ(ann_phone.marked.size(), 2u) << "the owner's other device sees the end";
-  EXPECT_EQ(ann_phone.marked[1].second.owner, (FactField{"revoked", 2}));
-  EXPECT_EQ(ann_phone.marked[1].first, bob_.me.id) << "in its chat with the invitee";
-  EXPECT_TRUE(bob_other.Pending().empty());
-  EXPECT_TRUE(bob_phone.store.List().received.empty()) << "the end dropped it on every device";
+  ann_.now += kDayMs;
+  ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
+  Deliver(ann_, bob, bob_);
+  ASSERT_EQ(bob.Pending().size(), 1u) << "a new invite asks again";
+  EXPECT_FALSE(bob.Pending()[0].not_now);
+  EXPECT_EQ(bob_.rows[1].chat_actions.size(), 2u);
 }
 
-TEST(RelayInviteFactTest, ItsFieldsRoundTripAndMergeKeepsTheNewestOfEach) {
+TEST_F(RelayInvitesTest, AnOlderOpeningAgainIsAppliedToTheSameEffect) {
+  RelayInvites ann(ann_.store, ann_.Ports(&known_));
+  RelayInvites bob(bob_.store, bob_.Ports(&known_));
+  ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
+  const ThreadMessage first = ann_.opened[0].second;
+  ann_.now += kDayMs;
+  ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
+  ASSERT_EQ(ann.IssuedTo(IdOf(0x21)).size(), 1u) << "one invite per invitee: the new one";
+  Deliver(ann_, bob, bob_);
+  ThreadMessage older = first;
+  auto opening = relay_invite::Parse(older);
+  ASSERT_TRUE(bob.OnOpening(**opening, ann_.me.id, older));
+  ASSERT_EQ(bob.Pending().size(), 1u);
+  EXPECT_EQ(bob.Pending()[0].invite.issued_at, kNow + kDayMs) << "the newest kept";
+}
+
+TEST(RelayInviteFactTest, TheOpeningRoundTripsAndItsMarksAreTheDevicesOwn) {
   const RelayInvite invite{.relay_id = IdOf(0x21),
                            .provider = "account:ann",
                            .invitee_account_id = "account:bob",
@@ -482,42 +394,49 @@ TEST(RelayInviteFactTest, ItsFieldsRoundTripAndMergeKeepsTheNewestOfEach) {
                            .expires_at = kNow + kDayMs,
                            .signature = Base64Encode(ByteVector(3310, 1))};
   const NodeRelayLink link{.peer_id = "QmAnnsRelay", .relay_id = IdOf(0x21), .addrs = {}};
-  ThreadMessage row = relay_invite::BuildOwner(invite, link, {"issued", 1}).value();
+  ThreadMessage row = relay_invite::BuildOpening(invite, link).value();
+  EXPECT_NE(row.payload_json.find(R"(\"owner\":{\"state\":\"issued\",\"version\":1})"), std::string::npos)
+      << "v0.46.0's bytes: it reads an opening by the owner's field";
   auto parsed = relay_invite::Parse(row);
   ASSERT_TRUE(parsed && *parsed);
   EXPECT_EQ((*parsed)->invite, invite);
   EXPECT_EQ((*parsed)->link, link);
-  EXPECT_TRUE((*parsed)->Opening());
-  EXPECT_FALSE(relay_invite::BuildOwner(invite, NodeRelayLink{.peer_id = "Qm", .relay_id = IdOf(0x22)}, {"issued", 1}))
+  EXPECT_FALSE((*parsed)->to_us);
+  EXPECT_EQ((*parsed)->state, LineState::Open);
+  EXPECT_FALSE(relay_invite::BuildOpening(invite, NodeRelayLink{.peer_id = "Qm", .relay_id = IdOf(0x22)}))
       << "another relay's link";
-  EXPECT_FALSE(relay_invite::BuildOwnerEnd(IdOf(0x21), "account:bob", {"accepted", 1})) << "not the owner's word";
 
   relay_invite::TakeIn(row);
   EXPECT_EQ(row.chat_actions.size(), 2u);
-  const auto answer =
-      relay_invite::Parse(relay_invite::BuildAnswer(IdOf(0x21), "account:bob", {"declined", 1}).value());
-  EXPECT_TRUE(relay_invite::Merge(row, **answer));
-  EXPECT_FALSE(relay_invite::Merge(row, **answer)) << "the same again: nothing changes";
-  const auto end = relay_invite::Parse(relay_invite::BuildOwnerEnd(IdOf(0x21), "account:bob", {"ended", 2}).value());
-  EXPECT_TRUE(relay_invite::Merge(row, **end));
-  const auto stale = relay_invite::Parse(relay_invite::BuildOwner(invite, link, {"renewed", 1}).value());
-  EXPECT_FALSE(relay_invite::Merge(row, **stale)) << "an older owner's state: ignored";
-  auto merged = relay_invite::Parse(row);
-  EXPECT_EQ((*merged)->owner, (FactField{"ended", 2}));
-  EXPECT_EQ((*merged)->answer, (FactField{"declined", 1}));
-  EXPECT_TRUE((*merged)->to_us);
+  EXPECT_TRUE(relay_invite::Mark(row, IdOf(0x21), "account:bob", LineState::NotNow));
+  EXPECT_FALSE(relay_invite::Mark(row, IdOf(0x21), "account:bob", LineState::NotNow)) << "the same: nothing changes";
+  EXPECT_FALSE(relay_invite::Mark(row, IdOf(0x22), "account:bob", LineState::Ended)) << "another relay";
   EXPECT_TRUE(row.chat_actions.empty());
-  const auto other = relay_invite::Parse(relay_invite::BuildOwnerEnd(IdOf(0x22), "account:bob", {"ended", 9}).value());
-  EXPECT_FALSE(relay_invite::Merge(row, **other)) << "another subject";
+  auto marked = relay_invite::Parse(row);
+  EXPECT_TRUE((*marked)->to_us);
+  EXPECT_EQ((*marked)->state, LineState::NotNow);
+
+  // A sender's marks are not taken in.
+  ThreadMessage sent = row;
+  relay_invite::TakeIn(sent);
+  EXPECT_EQ((*relay_invite::Parse(sent))->state, LineState::Open);
+  EXPECT_EQ(sent.chat_actions.size(), 2u);
 
   ThreadMessage chat;
   chat.content_type = ChatContentType::Text;
   EXPECT_FALSE(*relay_invite::Parse(chat)) << "not an invite";
 }
 
-// The opening is the chat's line on the stream; every later state rides the lane; a Local line from a peer is refused.
-TEST(RelayInviteFactTest, TheOpeningRidesTheStreamAndLaterStatesTheLane) {
-  SystemControlFamily family = relay_invite::MakeFamily({});
+// The opening is the chat's line on the stream; a later state an app of v0.46.0 sends is taken and dropped; a Local line
+// from a peer is refused.
+TEST(RelayInviteFactTest, OnlyTheOpeningIsReadAndALaterStateOfAnOlderAppIsDropped) {
+  int openings = 0;
+  SystemControlFamily family = relay_invite::MakeFamily(
+      [&openings](const relay_invite::Opening&, const std::string&, ThreadMessage&) -> Roe<void> {
+        ++openings;
+        return {};
+      });
+  EXPECT_FALSE(family.on_lane) << "nothing on the lane";
   const RelayInvite invite{.relay_id = IdOf(0x21),
                            .provider = "account:ann",
                            .invitee_account_id = "account:bob",
@@ -525,15 +444,19 @@ TEST(RelayInviteFactTest, TheOpeningRidesTheStreamAndLaterStatesTheLane) {
                            .expires_at = kNow + kDayMs,
                            .signature = Base64Encode(ByteVector(3310, 1))};
   const NodeRelayLink link{.peer_id = "QmAnnsRelay", .relay_id = IdOf(0x21), .addrs = {}};
-  ThreadMessage opening = relay_invite::BuildOwner(invite, link, {"issued", 1}).value();
+  ThreadMessage opening = relay_invite::BuildOpening(invite, link).value();
   EXPECT_TRUE(family.owns(opening));
-  EXPECT_FALSE(family.on_lane(opening));
-  EXPECT_TRUE(family.on_lane(relay_invite::BuildOwner(invite, link, {"renewed", 2}).value()));
-  EXPECT_TRUE(family.on_lane(relay_invite::BuildOwnerEnd(IdOf(0x21), "account:bob", {"revoked", 3}).value()));
-  EXPECT_TRUE(family.on_lane(relay_invite::BuildAnswer(IdOf(0x21), "account:bob", {"accepted", 1}).value()));
-  EXPECT_EQ(family.lane_max_age_ms, AcceptedAgeMsOf(*FindMessageKind(relay_invite::kControlType)))
-      << "taken for its lifetime";
-  EXPECT_TRUE(family.week_lane);
+  ASSERT_TRUE(family.apply(opening, SystemControlContext{.sender_identity = "account:ann"}));
+  EXPECT_EQ(openings, 1);
+
+  ThreadMessage later;
+  later.content_type = ChatContentType::System;
+  later.payload_json = R"({"control_type":"node_invite","detail":"{\"relay_id\":\")" + IdOf(0x21).ToString() +
+                       R"(\",\"invitee\":\"account:bob\",\"owner\":{\"state\":\"revoked\",\"version\":2}}"})";
+  EXPECT_TRUE(family.owns(later));
+  EXPECT_FALSE(*relay_invite::Parse(later)) << "no invite: not an opening";
+  EXPECT_TRUE(family.apply(later, SystemControlContext{.sender_identity = "account:ann"})) << "taken, dropped";
+  EXPECT_EQ(openings, 1);
 
   ThreadMessage local;
   local.content_type = ChatContentType::System;

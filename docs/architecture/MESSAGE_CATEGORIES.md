@@ -21,10 +21,10 @@ withdrawn); the first kind built on them end to end is the node relay invite
 
 - **category**, **audience** (a contact, our own devices, or both), **lifetime**, **sender rule** (`MessageSender`:
   own account, contact, peer, group member, call participant, any account, no one), **line** (none, quiet, news, by
-  message, opening), **released** (an app already out reads it: its wire bytes are fixed);
+  message), **released** (an app already out reads it: its wire bytes are fixed);
 - an unreleased stream kind: a **fallback text** an older app shows, which names neither the reader nor the sender;
-- a state Fact: its **stale rule**, how a device that missed a state learns it — stale-safe, the only one built (it
-  learns where it acts: the service refuses);
+- a Fact something can become of later: its **stale rule**, how a device that missed it learns it — stale-safe, the
+  only one built (it learns where it acts: the service refuses);
 - a lane kind that lives longer than the seen store keeps ids (3 h): **applies twice alike**;
 - a Local line: its **scope** (account: derivable on every device; device: only the device that saw it).
 
@@ -50,17 +50,13 @@ message), a store's catalog checks of `send_failure` and `stranger_held`, and a 
 
 ## Fact rules
 
-1. A **state Fact** names its subject and carries one field per author: the author's state and a version the author
-   raises (`FactField`). A receiver keeps, per field, the highest version (`KeepNewer`; at one version the greater state
-   word, so every receiver settles alike). Two authors write two fields; neither overwrites the other's.
+1. *Withdrawn (v0.47.0).* A state Fact with one versioned field per author: what became of a node invite is now the
+   relay's to hold (pp-specs NODE_RELAY_RECORDS.md § Membership), and no other kind needed it.
 2. A Fact rides the stream when it is a line, and is then held, retried and resent after a restart as any message of
    ours (`StoredFactResendAllowed`), for its lifetime; it is mirrored to our other devices as a sent copy. A Fact with no
    line rides the lane, per device; to our own devices too.
-3. On the lane, a Fact has **arrived** once it is handed to the relay, which keeps it for its tier (or a link carried
-   it): the outbox tells its sender once, at the end (`DeliveryRequest::on_handed`, `ControlLane::Send`'s
-   `LaneHanded`), and tries for the kind's lifetime while the app runs. Across a restart the sender keeps a mark per
-   field of its own, "handed over at version n" (`HandOverMark`, beside the field), and at a start sends the kept
-   state once when the mark is behind. No ack, no sweep.
+3. *Withdrawn (v0.47.0).* A lane Fact's hand-over mark, kept across a restart to send a state once more: its only
+   use, a node invite's later states, went with them. A lane Fact is tried for its kind's lifetime while the app runs.
 4. A Fact is never held as a stranger's message and never charged.
 5. The receiver refuses a sender its rule does not allow. It fails closed: a rule whose port is not bound
    (`SenderRulePorts`, set by the composition) refuses every sender.
@@ -157,7 +153,7 @@ apps out there may still send or drop it by its old meaning. Retired: `relay_inv
 | `psk_rotate` | public chat keys | Fact | Contact | AnyAccount | 90 d | none | stream |
 | `send_failure` | delivery | LocalLine | OwnDevices | NoOne | — | quiet | none |
 | `stranger_held` | delivery | LocalLine | OwnDevices | NoOne | — | quiet | none |
-| `node_invite` | node_invite | Fact | Both | Contact | 90 d | opening | stream |
+| `node_invite` | node_invite | Fact | Contact | Contact | 90 d | news | stream |
 | `relay_pay_card` | node_invite | LocalLine | OwnDevices | NoOne | — | news | none |
 | `relay_pay_seen` | node_invite | LocalLine | OwnDevices | NoOne | — | quiet | none |
 | `relay_pay_ending` | node_invite | LocalLine | OwnDevices | NoOne | — | news | none |

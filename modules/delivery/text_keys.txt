@@ -7,7 +7,6 @@ node_invite.ended
 node_invite.joined
 node_invite.received
 node_invite.sent
-node_invite.sent_declined
 node_invite.sent_ended
 node_invite.sent_joined
 node_pay.action.pay
