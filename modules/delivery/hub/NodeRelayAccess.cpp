@@ -8,6 +8,7 @@
 
 #include "common/Logger.h"
 #include "common/Utilities.h"
+#include "common/LogText.h"
 
 #include <utility>
 #include "delivery/types/Names.h"
@@ -25,7 +26,7 @@ public:
   explicit NodeRelayAudience(std::string peer_id) : peer_id_(std::move(peer_id)) {}
   Roe<std::string> PeerId() override { return peer_id_; }
   void Refused(const std::string& code) override {
-    logging::getLogger("NodeRelays").warning << "node relay " << peer_id_ << " refused: " << code;
+    logging::getLogger("NodeRelays").warning << "node relay " << pp::logging::LogId(peer_id_) << " refused: " << code;
   }
 
 private:

@@ -5,6 +5,7 @@
 
 #include "live/types/MediaSessionsOwner.h"
 #include "common/runtime/AppRuntime.h"
+#include "common/LogText.h"
 
 #include <utility>
 #include "live/types/Names.h"
@@ -97,7 +98,8 @@ void LiveRelayPath::TakeOwnRelaySeat(LiveSeatAttach at, std::function<void(Roe<v
   mesh::IMediaRelayClient* relay = seat_.Relay();
   if (!host_->MayHostSeats() || !relay->IsStarted()) {
     log().warning << "seat refused on our own relay (hosts=" << (host_->MayHostSeats() ? 1 : 0)
-                  << " started=" << (relay->IsStarted() ? 1 : 0) << ")";
+                  << " started=" << (relay->IsStarted() ? 1 : 0)
+                  << ")"; // log-text: host_ is the seat host, not an address
     done(host_->Failure(LiveErrorCode::LocalRelayUnavailable));
     return;
   }
@@ -185,17 +187,17 @@ Roe<void> LiveRelayPath::CommitSeat(const LiveSeatAttach& at, const int64_t up_b
   const bool engine_live = engine_.Runs();
   const bool same_relay = !AttachedRelay().empty() && AttachedRelay() == at.target.relay_peer_id;
   if (engine_live && (same_relay || !gen_current)) {
-    log().info << "seat attach: engine already live session=" << session_ << " relay=" << at.target.relay_peer_id
-               << " attached=" << AttachedRelay() << " same_relay=" << (same_relay ? 1 : 0)
-               << " gen_current=" << (gen_current ? 1 : 0);
+    log().info << "seat attach: engine already live session=" << session_
+               << " relay=" << pp::logging::LogId(at.target.relay_peer_id) << " attached=" << AttachedRelay()
+               << " same_relay=" << (same_relay ? 1 : 0) << " gen_current=" << (gen_current ? 1 : 0);
     MarkSeatLive(at, /*fresh_start=*/false);
-    log().info << "seat attach done session=" << session_ << " relay=" << at.target.relay_peer_id;
+    log().info << "seat attach done session=" << session_ << " relay=" << pp::logging::LogId(at.target.relay_peer_id);
     return {};
   }
   // Superseded: a newer flight owns another relay — no start (and no detach: that would cut the newer attach).
   if (!gen_current && !AttachingRelay().empty() && AttachingRelay() != at.target.relay_peer_id) {
-    log().info << "seat attach superseded session=" << session_ << " want=" << at.target.relay_peer_id
-               << " in_flight=" << AttachingRelay();
+    log().info << "seat attach superseded session=" << session_
+               << " want=" << pp::logging::LogId(at.target.relay_peer_id) << " in_flight=" << AttachingRelay();
     return {};
   }
   // A stale attach (across stops and starts) proceeds only while it still owns the flight.
@@ -209,7 +211,7 @@ Roe<void> LiveRelayPath::CommitSeat(const LiveSeatAttach& at, const int64_t up_b
     return started;
   }
   MarkSeatLive(at, /*fresh_start=*/true);
-  log().info << "seat attach done session=" << session_ << " relay=" << at.target.relay_peer_id;
+  log().info << "seat attach done session=" << session_ << " relay=" << pp::logging::LogId(at.target.relay_peer_id);
   return {};
 }
 
@@ -330,8 +332,8 @@ void LiveRelayPath::OnNetworkMoved() {
 void LiveRelayPath::StartReattachAttempt() {
   const int attempt = BeginAttempt();
   const uint64_t gen = Generation();
-  log().warning << "seat transport lost — reattach attempt=" << attempt << " relay=" << remote_seat_->relay_peer_id
-                << " session=" << session_;
+  log().warning << "seat transport lost — reattach attempt=" << attempt
+                << " relay=" << pp::logging::LogId(remote_seat_->relay_peer_id) << " session=" << session_;
   host_->OnReattaching(attempt);
   // The completion runs on the owner (from the attach's event, or a deferred early failure).
   Defer([this, gen, attempt]() {
@@ -383,7 +385,7 @@ void LiveRelayPath::Reattach(std::function<void(Roe<void>)> done) {
   at.frames_ready->store(true, std::memory_order_release);
   channel_.MakeLive(keys_);
   host_->InstallCurrentKey(); // a rotation that arrived while the transport was down
-  log().info << "reattach begin session=" << session_ << " relay=" << at.target.relay_peer_id;
+  log().info << "reattach begin session=" << session_ << " relay=" << pp::logging::LogId(at.target.relay_peer_id);
   if (at.target.relay_addr.empty()) {
     at.target.relay_addr = host_->RelayAddr(at.target.relay_peer_id);
   }
@@ -411,7 +413,7 @@ Roe<void> LiveRelayPath::CommitReattach(const LiveSeatAttach& at, const int64_t 
   SyncSubscriptions(Seated());
   AnnounceSeat(at.target);
   host_->RefreshAdaptation();
-  log().info << "reattach done session=" << session_ << " relay=" << at.target.relay_peer_id;
+  log().info << "reattach done session=" << session_ << " relay=" << pp::logging::LogId(at.target.relay_peer_id);
   return {};
 }
 

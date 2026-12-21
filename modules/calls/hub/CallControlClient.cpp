@@ -4,6 +4,7 @@
 
 #include "common/Utilities.h"
 #include "common/ValueJson.h"
+#include "common/LogText.h"
 #include "core/people/types/DirectoryJson.h"
 #include "delivery/types/SendRelayOptions.h"
 #include "core/crypto/CryptoUtil.h"
@@ -132,7 +133,7 @@ void CallControlClient::SendToEach(const std::vector<std::string>& peers, const 
   for (const std::string& peer : peers) {
     auto control = CallControlCodec::BuildSystemMessage("", type, display, detail_json, *local);
     if (!control) {
-      log().warning << "send to " << peer << ": " << control.error().message;
+      log().warning << "send to " << pp::logging::LogId(peer) << ": " << control.error().message;
       continue;
     }
     sends.push_back(ControlSend{
@@ -146,8 +147,8 @@ void CallControlClient::SendToEach(const std::vector<std::string>& peers, const 
       if (result.queued) {
         ++queued;
       } else {
-        logger.warning << "send to " << result.peer_identity << " failed type=" << CallControlTypeToWire(type)
-                       << " err=" << result.queued.error().message;
+        logger.warning << "send to " << pp::logging::LogId(result.peer_identity)
+                       << " failed type=" << CallControlTypeToWire(type) << " err=" << result.queued.error().message;
       }
     }
     logger.info << "sent to each queued=" << queued << "/" << results.size() << " type=" << CallControlTypeToWire(type);

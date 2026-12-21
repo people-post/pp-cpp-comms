@@ -2,6 +2,7 @@
 
 #include "common/Utilities.h"
 #include "common/runtime/AppRuntime.h"
+#include "common/LogText.h"
 #include "core/error/AppError.h"
 #include "delivery/ControlLane.h"
 #include "core/people/AccountKeyResolver.h"
@@ -283,7 +284,7 @@ void RelayGrantCoordinator::GrantRefused(const std::string& recipient) {
     std::lock_guard lock(mutex_);
     store = store_;
   }
-  log().info << "relay refused the grant from " << recipient << "; asking for a new one";
+  log().info << "relay refused the grant from " << pp::logging::LogId(recipient) << "; asking for a new one";
   if (store) {
     (void)store->DropReceived(recipient);
   }
@@ -302,7 +303,7 @@ void RelayGrantCoordinator::NoteNewerGrant(const std::string& grantor, const std
       return;
     }
   }
-  log().info << "relay grant from " << grantor << " not readable here (a newer app's): " << why;
+  log().info << "relay grant from " << pp::logging::LogId(grantor) << " not readable here (a newer app's): " << why;
 }
 
 void RelayGrantCoordinator::Ask(const std::string& account, const bool refused) {

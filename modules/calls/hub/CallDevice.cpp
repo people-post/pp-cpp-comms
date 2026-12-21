@@ -29,6 +29,7 @@
 #include <variant>
 
 #include "common/ValueJson.h"
+#include "common/LogText.h"
 #include "calls/types/Names.h"
 
 namespace pp::calls {
@@ -226,7 +227,7 @@ CallSessionWorkflow::WirePorts CallDevice::MakeWorkflowWirePorts() {
     }
     auto thread = conversation_->ThreadFor(inviter, group_id);
     if (!thread) {
-      log().warning << "no thread for the call from " << inviter << ": " << thread.error().message;
+      log().warning << "no thread for the call from " << pp::logging::LogId(inviter) << ": " << thread.error().message;
       return std::nullopt;
     }
     return *thread;
@@ -789,7 +790,7 @@ void CallDevice::ScheduleStartDirectMedia(const std::string& call_id, const std:
   // The device is signaling-only for duplex start — the call's `CallMedia` takes the seat and has the
   // direct driver connect.
   log().info << "ScheduleStartDirectMedia libp2p role=" << (offerer ? "offerer" : "answerer") << " call_id=" << call_id
-             << " peer=" << peer_identity;
+             << " peer=" << pp::logging::LogId(peer_identity);
   CallMedia* call_media = call_media_.Media(call_id);
   if (auto begun =
           call_media ? call_media->BeginDirect(peer_identity, offerer) : Roe<void>(Error("no live call for media"));
@@ -829,7 +830,7 @@ void CallDevice::KickAnswererDirectMediaIfArmed(const std::string& call_id) {
     }
     return;
   }
-  log().info << "KickAnswererDirectMediaIfArmed call_id=" << call_id << " peer=" << peer;
+  log().info << "KickAnswererDirectMediaIfArmed call_id=" << call_id << " peer=" << pp::logging::LogId(peer);
   ScheduleStartDirectMedia(call_id, peer, false);
 }
 

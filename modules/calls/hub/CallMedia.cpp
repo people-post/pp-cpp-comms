@@ -7,6 +7,7 @@
 #include "calls/hub/CallLivePolicy.h"
 
 #include "common/Logger.h"
+#include "common/LogText.h"
 
 #include <algorithm>
 #include <utility>
@@ -159,8 +160,8 @@ CallMediaPath CallMedia::DecideOnRemoteAccept(const size_t n_joined, const std::
       (current == CallMediaPath::Hop && !session_.Policy().MayMigrate(call_id_, LiveMigration::RelayToPair))) {
     path = CallMediaPath::Hop; // a group call never goes back to 1:1 (V050)
   }
-  CallMediaLog().info << "remote accept call_id=" << call_id_ << " n=" << n_joined << " joiner=" << joiner_identity
-                      << " mode=" << CallMediaPathName(path);
+  CallMediaLog().info << "remote accept call_id=" << call_id_ << " n=" << n_joined
+                      << " joiner=" << pp::logging::LogId(joiner_identity) << " mode=" << CallMediaPathName(path);
   return path;
 }
 

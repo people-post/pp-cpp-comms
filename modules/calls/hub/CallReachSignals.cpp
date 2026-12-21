@@ -7,6 +7,7 @@
 #include "live/LiveMobility.h"
 
 #include "calls/types/Names.h"
+#include "common/LogText.h"
 
 namespace pp::calls {
 
@@ -96,7 +97,8 @@ void CallReachSignals::BindExchangePorts() {
       log().warning << "CallCircuitR1 send failed call_id=" << target->first << " err=" << sent.error().message;
       return false;
     }
-    log().info << "CallCircuitR1 sent call_id=" << target->first << " peer=" << target->second << " r1=" << circuit_r1;
+    log().info << "CallCircuitR1 sent call_id=" << target->first << " peer=" << pp::logging::LogId(target->second)
+               << " r1=" << circuit_r1;
     if (LiveDiagBudget::Shared().Allow(target->first, LiveDiagEvent::Relay)) {
       LiveRelayLine("out", target->first, circuit_r1).Emit();
     }
@@ -147,7 +149,8 @@ Roe<void> CallReachSignals::SendPunch(const CallControlType type, const mesh::Pu
     return sent.error();
   }
   log().info << (type == CallControlType::CallPunchOffer ? "CallPunchOffer" : "CallPunchAnswer")
-             << " sent call_id=" << target->first << " peer=" << target->second << " epoch=" << signal.epoch_id;
+             << " sent call_id=" << target->first << " peer=" << pp::logging::LogId(target->second)
+             << " epoch=" << signal.epoch_id;
   if (LiveDiagBudget::Shared().Allow(target->first, LiveDiagEvent::Punch)) {
     LivePunchLine(
         type == CallControlType::CallPunchOffer ? logging::ShareWord("offer_out") : logging::ShareWord("answer_out"),

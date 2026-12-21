@@ -22,6 +22,7 @@
 #include "common/Utilities.h"
 #include "delivery/types/IControlLaneSeenStore.h"
 #include "common/ValueJson.h"
+#include "common/LogText.h"
 #include "messaging/types/Names.h"
 
 namespace pp::messaging {
@@ -143,8 +144,8 @@ std::vector<RelayReceivePipeline::HeldControlReplay> RelayReceivePipeline::Repla
   std::vector<HeldControlReplay> replayed;
   replayed.reserve(held.size());
   for (HeldControlEnvelope& entry : held) {
-    log().info << "control lane: checking again message_id=" << entry.envelope.message_id << " sender=" << sender
-               << " held_ms=" << (mono_ms - entry.since.mono_ms);
+    log().info << "control lane: checking again message_id=" << entry.envelope.message_id
+               << " sender=" << pp::logging::LogId(sender) << " held_ms=" << (mono_ms - entry.since.mono_ms);
     RelayReceiveOutcome outcome = ProcessControlEnvelope(entry.envelope, local_account_id, entry.since);
     replayed.push_back(HeldControlReplay{std::move(entry.envelope), std::move(outcome)});
   }
@@ -349,12 +350,6 @@ std::string OptionalMs(const std::optional<int64_t>& value) {
   return value ? std::to_string(*value) : std::string("-");
 }
 
-/** The start of a device id, for the developer log: enough to tell the sender's devices apart. */
-std::string DevicePrefix(const std::string& device) {
-  constexpr size_t kPrefix = 16;
-  return device.size() > kPrefix ? device.substr(0, kPrefix) : device;
-}
-
 } // namespace
 
 void RelayReceivePipeline::ReportUnverifiedControl(const RelayEnvelope& envelope, const SenderSignatureCheck& check,
@@ -363,8 +358,9 @@ void RelayReceivePipeline::ReportUnverifiedControl(const RelayEnvelope& envelope
   const bool account_copy = envelope.recipient_device.empty();
   std::ostringstream text;
   text << "control lane: signature check failed reason=" << reason.view() << " message_id=" << envelope.message_id
-       << " sender=" << envelope.sender_contact_id << " sender_device=" << DevicePrefix(envelope.sender_device)
-       << " card=" << CheckedCardWord(check).view() << " card_issued_at=" << OptionalMs(check.card_at)
+       << " sender=" << pp::logging::LogId(envelope.sender_contact_id)
+       << " sender_device=" << pp::logging::LogId(envelope.sender_device) << " card=" << CheckedCardWord(check).view()
+       << " card_issued_at=" << OptionalMs(check.card_at)
        << " sender_card_at=" << OptionalMs(envelope.body.e2e.sender_card_at)
        << " card_rode=" << (envelope.body.e2e.sender_card ? (check.carried_refused ? "refused" : "taken") : "no")
        << " route=" << envelope.route.kind << " channel=" << ThreadChannelToString(envelope.route.channel)
@@ -401,7 +397,7 @@ void RelayReceivePipeline::NoteMissingControlCopy(const RelayEnvelope& received,
   }
   outcome.sender_verified = true;
   log().info << "control lane: no copy for this device message_id=" << received.message_id
-             << " sender=" << received.sender_contact_id << " device=" << received.sender_device
+             << " sender=" << pp::logging::LogId(received.sender_contact_id) << " device=" << received.sender_device
              << " copies=" << received.body.e2e.copies.size();
   outcome.show_card_to = received.sender_contact_id;
 }
@@ -419,9 +415,10 @@ void RelayReceivePipeline::ReportUnreadableControl(const RelayEnvelope& envelope
                                           ? AutoKeySessionId(*envelope.body.e2e.key_init_b64)
                                           : std::string();
   log().warning << "control lane: couldn't decrypt message_id=" << envelope.message_id
-                << " sender=" << envelope.sender_contact_id << " sender_device=" << envelope.sender_device
-                << " copy=" << (account_copy ? "account" : "device") << " epoch=" << envelope.session_epoch
-                << " held_epoch=" << held_epoch << " held_session=" << (held_session.empty() ? "-" : held_session)
+                << " sender=" << pp::logging::LogId(envelope.sender_contact_id)
+                << " sender_device=" << envelope.sender_device << " copy=" << (account_copy ? "account" : "device")
+                << " epoch=" << envelope.session_epoch << " held_epoch=" << held_epoch
+                << " held_session=" << (held_session.empty() ? "-" : held_session)
                 << " offered_session=" << (offered_session.empty() ? "-" : offered_session) << " err=" << error.message;
   logging::DiagLine line("control.unreadable");
   line.Add("copy", account_copy ? kCopyAccount : kCopyDevice)
@@ -669,8 +666,9 @@ RelayReceiveOutcome RelayReceivePipeline::ProcessNewerEnvelope(const RelayEnvelo
     log().warning << "newer envelope message_id=" << envelope.message_id << " not shown: " << stored.error().message;
     return outcome;
   }
-  log().info << "newer envelope message_id=" << envelope.message_id << " sender=" << envelope.sender_contact_id << " ("
-             << detail << ") seq=" << envelope.sender_seq << ": closed, shown as update to view";
+  log().info << "newer envelope message_id=" << envelope.message_id
+             << " sender=" << pp::logging::LogId(envelope.sender_contact_id) << " (" << detail
+             << ") seq=" << envelope.sender_seq << ": closed, shown as update to view";
   outcome.decision = IngestDecision::AcceptControl;
   outcome.persisted = true;
   outcome.thread_changed = true;

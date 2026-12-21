@@ -12,6 +12,7 @@
 #include "core/types/Localized.h"
 #include "calls/CallHopAttachLogic.h"
 #include "common/runtime/AppRuntime.h"
+#include "common/LogText.h"
 #include "live/types/MediaSessionsOwner.h"
 
 #include <algorithm>
@@ -91,19 +92,20 @@ void CallDirectPath::BindInboundPeer(const std::string& call_id, const std::stri
     media_peer_identity_ = identity;
     receive_->remote_stream.store(session_.StreamIdOf(identity), std::memory_order_release);
     if (!inbound_peer_id.empty() && inbound_peer_id != identity) {
-      log().info << "Inbound call-media mapped PeerId→account stream identity peer_id=" << inbound_peer_id
-                 << " account=" << identity;
+      log().info << "Inbound call-media mapped PeerId→account stream identity peer_id="
+                 << pp::logging::LogId(inbound_peer_id) << " account=" << pp::logging::LogId(identity);
     }
     // V070 3: a hello is no accept (anyone holding the call id can dial); the first frame under the call's key is.
     if (!identity_known) {
-      log().info << "Inbound call-media hello from an unmapped PeerId " << inbound_peer_id << " call_id=" << call_id;
+      log().info << "Inbound call-media hello from an unmapped PeerId " << pp::logging::LogId(inbound_peer_id)
+                 << " call_id=" << call_id;
     }
   } else {
     // Do not hash PeerId into a mixer track — SoftMigrate uses Account stream ids. Defer until
     // BeginSession / CallAccept teaches PeerId→Account (moto contact often lacks peer_id).
     receive_->remote_stream.store(0, std::memory_order_release);
     log().warning << "Inbound call-media stream identity not account: peer_id="
-                  << (inbound_peer_id.empty() ? "(empty)" : inbound_peer_id)
+                  << pp::logging::LogId((inbound_peer_id.empty() ? "(empty)" : inbound_peer_id))
                   << " — deferring on_audio stream_id until Account identity known";
   }
   inbound_deferred_peer_id_ = (inbound_peer_id.rfind("account:", 0) == 0) ? std::string{} : inbound_peer_id;
@@ -626,7 +628,8 @@ void CallDirectPath::OnDirectUpgradeFire() {
   }
   const int attempt = pair_.BeginUpgradeAttempt();
   const std::string peer_id = CallPeerMeshId();
-  log().info << "direct upgrade attempt=" << attempt << " call_id=" << call_id << " peer=" << peer_id;
+  log().info << "direct upgrade attempt=" << attempt << " call_id=" << call_id
+             << " peer=" << pp::logging::LogId(peer_id);
   reach_.UpgradeToDirect(
       peer_id,
       OnOwner<mesh::PeerReachCoordinator::UpgradeRoe>([this, call_id](mesh::PeerReachCoordinator::UpgradeRoe result) {
@@ -691,7 +694,7 @@ void CallDirectPath::OnRelayStandbyFire() {
   request.circuit_standby_priority = priority == LiveStandbyPriority::High     ? mesh::CircuitStandbyPriority::High
                                      : priority == LiveStandbyPriority::Medium ? mesh::CircuitStandbyPriority::Medium
                                                                                : mesh::CircuitStandbyPriority::Low;
-  log().info << "relay standby attempt=" << attempt << " call_id=" << call_id << " peer=" << peer_id
+  log().info << "relay standby attempt=" << attempt << " call_id=" << call_id << " peer=" << pp::logging::LogId(peer_id)
              << " priority=" << LiveStandbyPriorityName(priority);
   const auto retry = [this, call_id]() {
     if (pair_.StandbyArmed() && call_id == call_id_) {
@@ -799,7 +802,7 @@ void CallDirectPath::Reanchor(const std::string& call_id) {
   request.mode = mesh::PeerReachMode::Reach;
   // The same pair policy and H013 relays as the first connect (a relay-only pair stays relay-only).
   ApplyReachPolicy(request, call_id);
-  log().info << "reconnect: reaching the peer again call_id=" << call_id << " peer=" << peer_id
+  log().info << "reconnect: reaching the peer again call_id=" << call_id << " peer=" << pp::logging::LogId(peer_id)
              << " advertised_relays=" << request.advertised_relays.size()
              << " exclude_direct=" << (request.exclude_direct ? 1 : 0)
              << " race_circuit=" << (request.race_circuit ? 1 : 0);
@@ -867,8 +870,9 @@ void CallDirectPath::DialCallerAtAccept(const std::string& call_id, const std::s
   }
   request.mode = mesh::PeerReachMode::Reach;
   ApplyReachPolicy(request, call_id);
-  log().info << "callee dial: reaching the caller beside the wait call_id=" << call_id << " peer=" << peer_id
-             << " relays=" << request.advertised_relays.size() << " relay_only=" << (request.exclude_direct ? 1 : 0);
+  log().info << "callee dial: reaching the caller beside the wait call_id=" << call_id
+             << " peer=" << pp::logging::LogId(peer_id) << " relays=" << request.advertised_relays.size()
+             << " relay_only=" << (request.exclude_direct ? 1 : 0);
   answerer_dial_reach_id_ = reach_.Ensure(
       std::move(request),
       OnOwner<mesh::PeerReachCoordinator::ReachRoe>([this, call_id](mesh::PeerReachCoordinator::ReachRoe reached) {
@@ -951,7 +955,8 @@ void CallDirectPath::CommitDirectConnected(const std::string& call_id) {
 
 std::optional<std::string> CallDirectPath::ArrivalIdentity(const std::string& call_id, const std::string& peer_id) {
   if (peer_id.empty() || host_.OwnAccountDevice(call_id, peer_id)) {
-    log().info << "a leg from our own account's device is no accept call_id=" << call_id << " peer=" << peer_id;
+    log().info << "a leg from our own account's device is no accept call_id=" << call_id
+               << " peer=" << pp::logging::LogId(peer_id);
     return std::nullopt;
   }
   if (peer_id.rfind("account:", 0) == 0) {
@@ -964,7 +969,8 @@ std::optional<std::string> CallDirectPath::ArrivalIdentity(const std::string& ca
   // Not learned yet (a first call): the key is the proof, and the call's one remote is who holds it (V070 3) — only
   // when our own account's devices are known; else it could be one of them, and the CallAccept decides (H013).
   if (!host_.KnowsOwnAccountDevices()) {
-    log().info << "an unmapped leg is no accept without our device list call_id=" << call_id << " peer=" << peer_id;
+    log().info << "an unmapped leg is no accept without our device list call_id=" << call_id
+               << " peer=" << pp::logging::LogId(peer_id);
     return std::nullopt;
   }
   if (auto sole = host_.PeerIdentityForCall(call_id); sole && sole->has_value() && !sole->value().empty()) {
@@ -978,8 +984,8 @@ void CallDirectPath::OnKeyProven(const std::string& call_id, const std::string& 
     return;
   }
   if (auto identity = ArrivalIdentity(call_id, peer_id)) {
-    log().info << "arrival: a frame opened under the call's key call_id=" << call_id << " from=" << *identity
-               << " peer=" << peer_id;
+    log().info << "arrival: a frame opened under the call's key call_id=" << call_id
+               << " from=" << pp::logging::LogId(*identity) << " peer=" << pp::logging::LogId(peer_id);
     reports_.Emit(direct_report::Arrived{call_id, *identity, peer_id});
   }
 }
@@ -996,7 +1002,7 @@ void CallDirectPath::OnNoteIn(const std::string& call_id, const std::string& pee
   // An outbound leg is ours to the peer we dialed: its PeerId is the link's.
   const std::string from = peer_id.empty() ? direct_.ActiveRemotePeerId() : peer_id;
   if (auto identity = ArrivalIdentity(call_id, from)) {
-    log().info << "accept on the leg call_id=" << call_id << " from=" << *identity;
+    log().info << "accept on the leg call_id=" << call_id << " from=" << pp::logging::LogId(*identity);
     reports_.Emit(direct_report::AcceptOnLeg{call_id, *identity, from, std::move(*detail)});
   }
 }
@@ -1032,7 +1038,8 @@ void CallDirectPath::RebindInboundStream(const std::string& call_id) {
   }
   if (account.rfind("account:", 0) != 0) {
     log().debug << "Inbound call-media stream still unknown peer_id=" << (deferred.empty() ? "(empty)" : deferred)
-                << " media_peer=" << (media_peer_identity_.empty() ? "(empty)" : media_peer_identity_)
+                << " media_peer="
+                << pp::logging::LogId((media_peer_identity_.empty() ? "(empty)" : media_peer_identity_))
                 << " call_id=" << call_id;
     return; // I/O asks again after its backoff
   }
@@ -1143,7 +1150,7 @@ void CallDirectPath::MaybeEscalateTxOnlyDirect() {
   }
   pair_.NoteTxOnlyEscalated();
   log().warning << "Call-media TX-only on path=" << (in.media_path_kind.empty() ? "unknown" : in.media_path_kind)
-                << " — escalate via circuit call_id=" << call_id << " peer=" << peer
+                << " — escalate via circuit call_id=" << call_id << " peer=" << pp::logging::LogId(peer)
                 << " tx_frames=" << snap.tx_audio_frames;
   Step(LivePathEvent::NeverHeard, call_id, peer);
 }
@@ -1160,7 +1167,8 @@ void CallDirectPath::EscalateTxOnlyViaCircuit(const std::string& call_id, const 
   request.keys.push_back(peer_id);
   request.mode = session_offerer_ ? mesh::PeerReachMode::Reach : mesh::PeerReachMode::Await;
   request.exclude_direct = true;
-  log().info << "TX-only escalate: building a circuit under the live call call_id=" << call_id << " peer=" << peer_id;
+  log().info << "TX-only escalate: building a circuit under the live call call_id=" << call_id
+             << " peer=" << pp::logging::LogId(peer_id);
   escalate_reach_id_ = reach_.Ensure(
       std::move(request),
       OnOwner<mesh::PeerReachCoordinator::ReachRoe>(
@@ -1317,7 +1325,8 @@ std::string CallDirectPath::ReachPeerIdFor(const std::string& key) {
   // resolve here (call roster knowledge).
   if (key.rfind("account:", 0) == 0) {
     if (auto mapped = host_.MeshPeerIdForAccount(key); mapped && mapped->has_value() && !mapped->value().empty()) {
-      log().info << "CallMedia reach account→PeerId account=" << key << " peer_id=" << mapped->value();
+      log().info << "CallMedia reach account→PeerId account=" << pp::logging::LogId(key)
+                 << " peer_id=" << mapped->value();
       return mapped->value();
     }
   }
@@ -1410,7 +1419,8 @@ Roe<void> CallDirectPath::BeginSession(const std::string& call_id, const std::st
   ResetDirectSessionState(call_id, peer_identity, offerer);
   const bool keep_inbound = StopPriorDirectAttempt(offerer);
   log().info << "CallMedia BeginSession role=" << (offerer ? "offerer" : "answerer") << " call_id=" << call_id
-             << " peer=" << peer_identity << " epoch=" << media_epoch << " keep_inbound=" << (keep_inbound ? 1 : 0);
+             << " peer=" << pp::logging::LogId(peer_identity) << " epoch=" << media_epoch
+             << " keep_inbound=" << (keep_inbound ? 1 : 0);
   ParkOnBootstrapSeed();
   if (auto started = StartDirectEngine(call_id); !started) {
     return started;
@@ -1535,7 +1545,7 @@ void CallDirectPath::StartDirectConnect(const std::string& call_id, const std::s
         mapped && mapped->has_value() && !mapped->value().empty()) {
       params.peer_key = reach_.PreferDialKey(peer_identity, **mapped);
     } else {
-      log().info << "CallMedia dial key account (no PeerId map) account=" << peer_identity;
+      log().info << "CallMedia dial key account (no PeerId map) account=" << pp::logging::LogId(peer_identity);
     }
   }
   // V049 / B31: both roles dial immediately (simultaneous open). CallMediaDirect claims one
@@ -1598,7 +1608,7 @@ void CallDirectPath::RunOffererStart(const std::string& call_id, const std::stri
     log().info << "StartMediaAsOfferer skip: media already active call_id=" << call_id;
     return;
   }
-  log().info << "StartMediaAsOfferer call_id=" << call_id << " peer=" << peer_identity;
+  log().info << "StartMediaAsOfferer call_id=" << call_id << " peer=" << pp::logging::LogId(peer_identity);
   pair_.ResetTxOnly(); // a fresh start (an escalation's restart keeps its "escalated once")
   if (auto started = StartMediaAsOfferer(call_id, peer_identity); !started) {
     log().warning << "StartMediaAsOfferer failed: " << started.error().message;
@@ -1613,7 +1623,7 @@ void CallDirectPath::ScheduleStartMediaAsAnswerer(const std::string& call_id, co
 }
 
 void CallDirectPath::RunAnswererStart(const std::string& call_id, const std::string& peer_identity) {
-  log().info << "ScheduleStartMediaAsAnswerer call_id=" << call_id << " peer=" << peer_identity;
+  log().info << "ScheduleStartMediaAsAnswerer call_id=" << call_id << " peer=" << pp::logging::LogId(peer_identity);
   // The owner armed the call for the 1:1 path before starting it here (calls down).
   if (!DirectArmed()) {
     log().info << "ScheduleStartMediaAsAnswerer skip: the 1:1 path is not armed call_id=" << call_id;
@@ -1786,8 +1796,8 @@ void CallDirectPath::NotePeerIdRelayMapping(const std::string& peer_id, const st
   media_peer_identity_ = relay_identity;
   const uint32_t stream = session_.StreamIdOf(relay_identity);
   receive_->remote_stream.store(stream, std::memory_order_release);
-  log().info << "Inbound call-media mapping from CallAccept/Invite stream_id=" << stream << " peer_id=" << peer_id
-             << " account=" << relay_identity;
+  log().info << "Inbound call-media mapping from CallAccept/Invite stream_id=" << stream
+             << " peer_id=" << pp::logging::LogId(peer_id) << " account=" << pp::logging::LogId(relay_identity);
 }
 
 void CallDirectPath::DetachReach() {

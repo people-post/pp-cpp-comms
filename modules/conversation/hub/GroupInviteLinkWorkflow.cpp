@@ -5,6 +5,7 @@
 
 #include "common/Utilities.h"
 #include "common/runtime/AppRuntime.h"
+#include "common/LogText.h"
 
 #include <algorithm>
 #include <chrono>
@@ -205,13 +206,14 @@ void GroupInviteLinkWorkflow::Send(const std::string& peer, const GroupJoinMessa
   }
   // An account copy carrying our card: the two have never met (a stranger asks, a stranger is answered).
   if (auto sent = messaging_.SendControl(peer, *built, false, /*with_card=*/true); !sent) {
-    log().warning << "join by link: not sent to " << peer << ": " << sent.error().message;
+    log().warning << "join by link: not sent to " << pp::logging::LogId(peer) << ": " << sent.error().message;
   }
 }
 
 void GroupInviteLinkWorkflow::Refuse(const std::string& joiner, const std::string& request_id,
                                      const GroupJoinRefusal reason) {
-  log().info << "join by link refused (" << group_link_join::RefusalToString(reason) << ") for " << joiner;
+  log().info << "join by link refused (" << group_link_join::RefusalToString(reason) << ") for "
+             << pp::logging::LogId(joiner);
   Send(joiner, GroupJoinRefused{.request_id = request_id, .reason = reason});
 }
 
@@ -262,7 +264,7 @@ void GroupInviteLinkWorkflow::OnRequest(const GroupJoinRequest& request, const s
                            .group_title = view->title.empty() ? (*metadata)->title : view->title,
                            .member_count = view->members.size(),
                            .device = *device};
-  log().info << "join by link previewed group=" << group_id << " for " << joiner;
+  log().info << "join by link previewed group=" << group_id << " for " << pp::logging::LogId(joiner);
   Send(joiner, preview);
 }
 
@@ -335,7 +337,7 @@ Roe<std::string> GroupInviteLinkWorkflow::AskToJoin(const std::string& link_text
     Send(link->maker,
          GroupJoinRequest{.request_id = state.request_id, .link_id = link->link_id, .secret = link->secret});
     ScheduleNoAnswer(state.request_id);
-    log().info << "join by link asked of " << link->maker;
+    log().info << "join by link asked of " << pp::logging::LogId(link->maker);
   }
   return state.request_id;
 }

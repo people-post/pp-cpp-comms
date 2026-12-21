@@ -2,6 +2,7 @@
 
 #include "live/hub/LiveSession.h"
 #include "common/Utilities.h"
+#include "common/LogText.h"
 
 #include <algorithm>
 #include <utility>
@@ -302,7 +303,7 @@ void LiveInBand::OnJoinerMessage(const uint32_t stream_id, const std::span<const
   }
   joiner.asked = true;
   ++taken_;
-  log().info << "join asked by " << joiner.id << " session=" << session_.Id();
+  log().info << "join asked by " << pp::logging::LogId(joiner.id) << " session=" << session_.Id();
   session_.Outbox().Emit(LiveEvent{live_event::JoinAsked{joiner.id, ask->note}});
 }
 

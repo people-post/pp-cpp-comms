@@ -25,6 +25,7 @@
 #include <variant>
 
 #include "common/ValueJson.h"
+#include "common/LogText.h"
 #include "calls/types/Names.h"
 
 namespace pp::calls {
@@ -298,7 +299,7 @@ Roe<CallSession> CallSessionManager::StartCall(const std::string& origin_thread_
         pending && pending->has_value() && (*pending)->inviter_identity == invitee_identities.front() &&
         !((*pending)->origin_group_id && !(*pending)->origin_group_id->empty())) {
       const std::string call_id = (*pending)->call_id;
-      log().info << "StartCall to " << invitee_identities.front()
+      log().info << "StartCall to " << pp::logging::LogId(invitee_identities.front())
                  << " while their call rings — answering call_id=" << call_id;
       workflow_.SetPendingAcceptVoiceOnly(!video_allowed);
       ClickAccept(call_id);
@@ -364,7 +365,8 @@ Roe<void> CallSessionManager::HandleAnsweredElsewhere(const std::string& detail_
                                                       const std::string& sender_identity,
                                                       const std::string& local_identity) {
   if (sender_identity != local_identity) {
-    log().info << "call_answered_elsewhere dropped: not from our own account (" << sender_identity << ")";
+    log().info << "call_answered_elsewhere dropped: not from our own account (" << pp::logging::LogId(sender_identity)
+               << ")";
     return {};
   }
   auto answered = CallControlCodec::DecodeAnsweredElsewhere(detail_json);
@@ -494,7 +496,7 @@ bool CallSessionManager::SenderMaySend(const CallControlType type, const std::st
       if (type == CallControlType::CallInvite && !AllowsInboundCall(sender_identity)) {
         // Silent: a decline would tell the caller we exist and are online.
         log().info << "call invite dropped (who can call me: " << mesh::InboundAudienceName(inbound_call_audience_)
-                   << ") from=" << sender_identity;
+                   << ") from=" << pp::logging::LogId(sender_identity);
         return false;
       }
       return true;
@@ -511,11 +513,12 @@ bool CallSessionManager::SenderMaySend(const CallControlType type, const std::st
       }
       break;
     case CallControlSender::Nobody:
-      log().debug << "call control not signaling here type=" << static_cast<int>(type) << " from=" << sender_identity;
+      log().debug << "call control not signaling here type=" << static_cast<int>(type)
+                  << " from=" << pp::logging::LogId(sender_identity);
       return false;
   }
   log().info << "call control dropped (sender not in the call) type=" << static_cast<int>(type)
-             << " from=" << sender_identity;
+             << " from=" << pp::logging::LogId(sender_identity);
   return false;
 }
 
@@ -648,10 +651,12 @@ Roe<void> CallSessionManager::HandleInboundConnectGiveUp(const std::string& deta
   const std::optional<std::string> peer = call ? call->SolePeer() : std::nullopt;
   CallMedia* call_media = call_media_.Find(detail->call_id);
   if (!peer || *peer != sender_identity || !call_media || !call_media->DirectIfBuilt()) {
-    log().info << "CallConnectGiveUp ignored call_id=" << detail->call_id << " from=" << sender_identity;
+    log().info << "CallConnectGiveUp ignored call_id=" << detail->call_id
+               << " from=" << pp::logging::LogId(sender_identity);
     return {};
   }
-  log().info << "CallConnectGiveUp inbound call_id=" << detail->call_id << " from=" << sender_identity;
+  log().info << "CallConnectGiveUp inbound call_id=" << detail->call_id
+             << " from=" << pp::logging::LogId(sender_identity);
   call_media->OnPeerGaveUpReaching();
   return {};
 }

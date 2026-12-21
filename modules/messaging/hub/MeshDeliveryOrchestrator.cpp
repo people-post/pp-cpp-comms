@@ -68,6 +68,7 @@
 #include <optional>
 
 #include "common/ValueJson.h"
+#include "common/LogText.h"
 #include "messaging/types/Names.h"
 
 namespace pp::messaging {
@@ -278,7 +279,7 @@ void MeshDeliveryOrchestrator::NotePaymentRequired(const std::string& recipient,
   // the chat shows it, and the outbound gate holds sends while no payment can be made.
   // The relay's answer is the authority (it reads the card the recipient registered): when our kept card says another
   // price, or we keep none, the card is fetched again — its devices, then the directories (RecipientRelays).
-  log().info << "relay refused a stranger's send: " << recipient << " charges floor=" << floor;
+  log().info << "relay refused a stranger's send: " << pp::logging::LogId(recipient) << " charges floor=" << floor;
   auto stale_card = initiation_billing_->SetRelayFloor(recipient, floor);
   (void)initiation_billing_->MarkClosed(recipient);
   if (stale_card && *stale_card) {
@@ -334,7 +335,8 @@ void MeshDeliveryOrchestrator::NotifyContactsOfDevices(const std::vector<std::st
           if (result.queued) {
             ++told;
           } else {
-            log().info << "device list not sent to " << result.peer_identity << ": " << result.queued.error().message;
+            log().info << "device list not sent to " << pp::logging::LogId(result.peer_identity) << ": "
+                       << result.queued.error().message;
           }
         }
         log().info << "device list sent to " << told << " of " << results.size() << " contact(s)";
@@ -428,7 +430,7 @@ void MeshDeliveryOrchestrator::AskForNewerCard(const std::string& account, const
       log().info << "newer card not asked of " << account << ": " << asked.error().message;
       return;
     }
-    log().info << "newer card asked of " << account << " device=" << device;
+    log().info << "newer card asked of " << account << " device=" << pp::logging::LogId(device);
   });
 }
 
@@ -567,7 +569,7 @@ void MeshDeliveryOrchestrator::AnswerCopyAsk(const CopyAsk& ask, const std::stri
     log().warning << "copy not resent message_id=" << ask.message_id << ": " << sent.error().message;
     return;
   }
-  log().info << "copy resent message_id=" << ask.message_id << " to " << asked->device.peer_id;
+  log().info << "copy resent message_id=" << ask.message_id << " to " << pp::logging::LogId(asked->device.peer_id);
 }
 
 std::optional<ContentRef> MeshDeliveryOrchestrator::AskedFileReference(const FileAsk& ask,
@@ -933,8 +935,9 @@ void MeshDeliveryOrchestrator::MaybeSurfaceReceiveFailure(const RelayReceiveOutc
   notice.peer = outcome.receive_failure_sender.value_or("");
   notice.family = outcome.receive_failure_family;
   notice.detail = outcome.receive_failure_detail;
-  log().warning << "Inbound receive failure sender=" << notice.peer << " reason=" << ReceiveFailureWire(notice.receive)
-                << " family=" << notice.family << " detail=" << notice.detail;
+  log().warning << "Inbound receive failure sender=" << pp::logging::LogId(notice.peer)
+                << " reason=" << ReceiveFailureWire(notice.receive) << " family=" << notice.family
+                << " detail=" << notice.detail;
   logging::DiagLine("chat.receive_failed")
       .Add("reason", ReceiveFailureWord(notice.receive))
       .Ref("sender", notice.peer)
@@ -1629,7 +1632,7 @@ Roe<void> MeshDeliveryOrchestrator::StartNextPairEpochIfRestored(const PeerSessi
     return restarted.error();
   }
   log().info << "restored pair restarts at epoch " << new_epoch << " (was " << old_epoch
-             << ") peer=" << key.peer_identity_value;
+             << ") peer=" << pp::logging::LogId(key.peer_identity_value);
   return {};
 }
 
@@ -1762,19 +1765,21 @@ Roe<void> MeshDeliveryOrchestrator::DispatchDirect(const Thread& thread, const T
     for (const AccountCardDevice& device : devices) {
       const PeerSessionKey pair = GroupE2ePayloadCodec::PairTargetKey(amp_peer_key, device.peer_id);
       if (auto restarted = StartNextPairEpochIfRestored(pair); !restarted) {
-        log().warning << "device pair restart failed peer=" << amp_peer_key << ": " << restarted.error().message;
+        log().warning << "device pair restart failed peer=" << pp::logging::LogId(amp_peer_key) << ": "
+                      << restarted.error().message;
       }
       auto device_kem = RawKemPublicKey(device.kem_public_key_b64, "the device KEM key");
       auto copy = device_kem ? SealPairCopy(wire, identity->account_id, options, psk_store_, pair, *device_kem)
                              : Roe<PairCopy>(device_kem.error());
       if (!copy) {
-        log().warning << "copy for device " << device.peer_id << " not sealed: " << copy.error().message;
+        log().warning << "copy for device " << pp::logging::LogId(device.peer_id)
+                      << " not sealed: " << copy.error().message;
         failure = copy.error();
         continue;
       }
       RelayCopy sealed_copy = DeviceCopy(device.peer_id, std::move(*copy));
       const bool linked = LinkedTo(device.peer_id);
-      log().info << "chat copy message_id=" << appended.id << " device=" << device.peer_id
+      log().info << "chat copy message_id=" << appended.id << " device=" << pp::logging::LogId(device.peer_id)
                  << (linked ? " over its link" : " by relay");
       if (!linked) {
         relay_copies.push_back(std::move(sealed_copy));
@@ -1902,7 +1907,7 @@ Roe<void> MeshDeliveryOrchestrator::SendChargeRequired(const std::string& peer_i
   // Re-lock after send succeeds (send path skips initiation gate for system controls).
   (void)initiation_billing_->SetFloor(peer_identity, floor);
   (void)initiation_billing_->MarkClosed(peer_identity);
-  log().info << "charge_required sent peer=" << peer_identity << " floor=" << floor;
+  log().info << "charge_required sent peer=" << pp::logging::LogId(peer_identity) << " floor=" << floor;
   return {};
 }
 
@@ -1980,7 +1985,7 @@ Roe<void> MeshDeliveryOrchestrator::DispatchGroup(const Thread& thread, const Th
       target.target_key = GroupE2ePayloadCodec::PairTargetKey(member.member_identity, device);
       // A pair this device lost its count in restarts first, as a 1:1 send does.
       if (auto restarted = StartNextPairEpochIfRestored(target.target_key); !restarted) {
-        log().warning << "group send: pair restart failed peer=" << member.member_identity << ": "
+        log().warning << "group send: pair restart failed peer=" << pp::logging::LogId(member.member_identity) << ": "
                       << restarted.error().message;
       }
       auto pair = psk_store_.Load(target.target_key);

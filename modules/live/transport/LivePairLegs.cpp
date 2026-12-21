@@ -10,6 +10,7 @@
 #include "mesh/types/MediaChannel.h"
 #include "common/CodedFailure.h"
 #include "common/Logger.h"
+#include "common/LogText.h"
 
 #include <algorithm>
 #include <atomic>
@@ -353,9 +354,10 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
                 const LiveTransportFailure& failure) {
     const std::string& fail_message = failure.message;
     const std::string session_id = call.session_id;
-    LegLog().info << "CallMediaLeg teardown call_id=" << session_id << " peer=" << call.params.peer_key
-                  << " phase=" << PhaseName(call.phase) << " abort=" << (finish_with_abort ? 1 : 0)
-                  << " notify=" << (notify_failed ? 1 : 0) << " reason=" << fail_message;
+    LegLog().info << "CallMediaLeg teardown call_id=" << session_id
+                  << " peer=" << pp::logging::LogId(call.params.peer_key) << " phase=" << PhaseName(call.phase)
+                  << " abort=" << (finish_with_abort ? 1 : 0) << " notify=" << (notify_failed ? 1 : 0)
+                  << " reason=" << fail_message;
     const bool was_ready = call.phase == LiveBundlePhase::MediaReady;
     call.local_cancel = call.local_cancel || finish_with_abort;
     call.phase = LiveBundlePhase::Closing;
@@ -420,8 +422,9 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
       ArmDeadline(*call); // Amp's clock ran ahead of the timer clock (a wall-clock step): wait the rest
       return;
     }
-    LegLog().info << "CallMediaLeg timeout call_id=" << session_id << " peer=" << call->params.peer_key
-                  << " phase=" << PhaseName(call->phase) << " role=" << (call->offerer ? "offerer" : "answerer");
+    LegLog().info << "CallMediaLeg timeout call_id=" << session_id
+                  << " peer=" << pp::logging::LogId(call->params.peer_key) << " phase=" << PhaseName(call->phase)
+                  << " role=" << (call->offerer ? "offerer" : "answerer");
     TearDown(*call, /*finish_with_abort=*/false, /*notify_failed=*/false,
              Fail(LiveTransportErr::Timeout, "amp call-media connect timed out"));
   }
@@ -501,7 +504,8 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
     calls.emplace(params.session_id, std::move(owned));
     ArmDeadline(call);
 
-    LegLog().info << "CallMediaLeg outbound begin call_id=" << params.session_id << " peer=" << params.peer_key
+    LegLog().info << "CallMediaLeg outbound begin call_id=" << params.session_id
+                  << " peer=" << pp::logging::LogId(params.peer_key)
                   << " role=" << (params.offerer ? "offerer" : "answerer")
                   << " relay_only=" << (params.relay_only ? 1 : 0);
     // Relay only: the open, and every path the set takes after, relayed (the mesh holds it).
@@ -527,8 +531,8 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
       return; // the call let go of this set (glare yield, a new leg): it was closed then
     }
     if (!opened) {
-      LegLog().info << "CallMediaLeg OpenChannel fail call_id=" << session_id << " peer=" << call->params.peer_key
-                    << " err=" << opened.error().message;
+      LegLog().info << "CallMediaLeg OpenChannel fail call_id=" << session_id
+                    << " peer=" << pp::logging::LogId(call->params.peer_key) << " err=" << opened.error().message;
       call->out.reset();
       if (call->phase == LiveBundlePhase::OutboundHello && !call->in) {
         TearDown(*call, false, false, FromPaths(opened.error()));
@@ -546,7 +550,8 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
     }
     call->out->SendControl(
         Utf8Body(EncodeLiveHello(call->params.session_id, call->params.media_epoch, call->params.offerer)));
-    LegLog().info << "CallMediaLeg hello sent call_id=" << session_id << " peer=" << call->params.peer_key
+    LegLog().info << "CallMediaLeg hello sent call_id=" << session_id
+                  << " peer=" << pp::logging::LogId(call->params.peer_key)
                   << " path=" << mesh::PeerLinkKindName(state.active_kind)
                   << " role=" << (call->params.offerer ? "offerer" : "answerer");
   }
@@ -740,8 +745,8 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
       const char* reason = decision == LiveInboundHelloDecision::RejectBusy    ? "busy"
                            : decision == LiveInboundHelloDecision::RejectGlare ? "glare"
                                                                                : "peer";
-      LegLog().info << "CallMediaLeg inbound hello reject call_id=" << session_id << " peer=" << peer_id
-                    << " reason=" << reason;
+      LegLog().info << "CallMediaLeg inbound hello reject call_id=" << session_id
+                    << " peer=" << pp::logging::LogId(peer_id) << " reason=" << reason;
       set->SendControl(Utf8Body(EncodeLiveHelloAck(false, reason)));
       set->Close(false);
       if (created) {
@@ -771,7 +776,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
     }
     // Taken at the answer (AckInboundHello), not here: the set's options hold what only the answer knows — this end's
     // pair policy (relay only) and the call's epoch — and a set's options are fixed when it is taken.
-    LegLog().info << "CallMediaLeg inbound hello call_id=" << session_id << " peer=" << peer_id
+    LegLog().info << "CallMediaLeg inbound hello call_id=" << session_id << " peer=" << pp::logging::LogId(peer_id)
                   << " decision=" << (decision == LiveInboundHelloDecision::AcceptAndYield ? "yield" : "accept")
                   << " local_offerer=" << (target->offerer ? 1 : 0);
 
@@ -863,7 +868,8 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
       other->reset();
     }
     call.live->SetAutoUpgrade(auto_upgrade.load(std::memory_order_relaxed));
-    LegLog().info << "CallMediaLeg media ready call_id=" << call.session_id << " peer=" << call.params.peer_key;
+    LegLog().info << "CallMediaLeg media ready call_id=" << call.session_id
+                  << " peer=" << pp::logging::LogId(call.params.peer_key);
     if (call.callbacks.on_connected) {
       pending_user_cbs.push_back(call.callbacks.on_connected);
     }
@@ -1217,7 +1223,7 @@ LiveLinkId LivePairLegs::StartLink(const LivePairConnectParams& params, LivePair
     if (on_finished) {
       const char* which = params.peer_key.empty() ? "peer_key" : params.session_id.empty() ? "call_id" : "media_key";
       LegLog().info << "CallMediaLeg reject invalid params missing=" << which << " call_id=" << params.session_id
-                    << " peer=" << params.peer_key << " media_key_len=" << params.media_key.size();
+                    << " peer=" << pp::logging::LogId(params.peer_key) << " media_key_len=" << params.media_key.size();
       impl_->lane.PostToIo([on_finished = std::move(on_finished)]() mutable {
         on_finished(Fail(LiveTransportErr::BadRequest, "amp call-media: invalid connect params"));
       });

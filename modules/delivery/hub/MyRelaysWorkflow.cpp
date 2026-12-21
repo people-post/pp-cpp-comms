@@ -1,6 +1,7 @@
 #include "delivery/hub/MyRelaysWorkflow.h"
 
 #include "common/Utilities.h"
+#include "common/LogText.h"
 #include "core/people/RegistrationStatus.h"
 
 #include <algorithm>
@@ -111,7 +112,8 @@ Roe<void> MyRelaysWorkflow::CheckIdentity(const std::string& base_url, RelayId& 
     case AddIdentityCheck::Result::Unavailable:
       return Error(kIdentityUnavailable);
     case AddIdentityCheck::Result::Taken:
-      log().warning << "relay " << base_url << " is the relay of ours at " << check.holder << "; not added";
+      log().warning << "relay " << base_url << " is the relay of ours at " << pp::logging::LogId(check.holder)
+                    << "; not added";
       return Error(std::string(store_.List().Lists(check.holder) ? kIdentityTaken : kIdentityTakenKnown) + "|" +
                    RelayOriginHost(check.holder));
     case AddIdentityCheck::Result::Mismatch:

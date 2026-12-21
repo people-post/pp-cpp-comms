@@ -3,6 +3,7 @@
 #include "mesh/types/MediaChannel.h"
 
 #include "common/runtime/AppRuntime.h"
+#include "common/LogText.h"
 #include "live/types/MediaSessionsOwner.h"
 
 #include <algorithm>
@@ -164,8 +165,9 @@ void LivePairPath::Start(LivePairConnectRequest request, LivePairConnectHooks ho
   // flows the inside host started. Amp A026 elects one PeerLink; the transport claims one stream.
   reach_.AbandonDial(request_.params.peer_key);
   // The reach the owner's path policy asked for (calls: CallDirectPath::ApplyReachPolicy).
-  log().info << "Connect start call_id=" << request_.params.session_id << " peer=" << request_.params.peer_key
-             << " role=" << Role() << " exclude_direct=" << (request_.reach.exclude_direct ? 1 : 0)
+  log().info << "Connect start call_id=" << request_.params.session_id
+             << " peer=" << pp::logging::LogId(request_.params.peer_key) << " role=" << Role()
+             << " exclude_direct=" << (request_.reach.exclude_direct ? 1 : 0)
              << " allow_punch=" << (request_.reach.allow_punch ? 1 : 0)
              << " race_circuit=" << (request_.reach.race_circuit ? 1 : 0);
   diag_started_ = std::chrono::steady_clock::now();
@@ -237,8 +239,9 @@ void LivePairPath::OpenBundle(const int attempt) {
   transport_.DetachUnlessActive(request_.params.session_id);
   attempt_current_ = attempt;
   log().info << "ConnectAsync attempt=" << attempt << "/" << kConnectAttempts
-             << " call_id=" << request_.params.session_id << " peer=" << request_.params.peer_key << " role=" << Role()
-             << " timeout_ms=" << attempt_timeout_ms_ << " media_key_len=" << request_.params.media_key.size();
+             << " call_id=" << request_.params.session_id << " peer=" << pp::logging::LogId(request_.params.peer_key)
+             << " role=" << Role() << " timeout_ms=" << attempt_timeout_ms_
+             << " media_key_len=" << request_.params.media_key.size();
   // Armed before ConnectAsync: a synchronous completion must find (and cancel) it.
   ArmWatchdog(attempt);
   transport_.ConnectAsync(
@@ -263,7 +266,7 @@ void LivePairPath::OnWatchdog(const int attempt) {
     return;
   }
   log().warning << "ConnectAsync watchdog call_id=" << request_.params.session_id
-                << " peer=" << request_.params.peer_key << " attempt=" << attempt;
+                << " peer=" << pp::logging::LogId(request_.params.peer_key) << " attempt=" << attempt;
   watchdog_timer_id_ = 0;
   // Detach may not deliver on_finished if Mesh IO is wedged — force attempt progress.
   transport_.Detach(request_.params.session_id);
@@ -288,7 +291,8 @@ void LivePairPath::OnAttemptFinished(const int attempt, LiveTransportRoe connect
   // fresh DialBook candidates instead of reusing the stale PeerLink.
   if (attempt_reused_link_ || connected.error().GetCode() == LiveTransportErr::StaleLink) {
     fresh_link_next_ = true;
-    log().info << "next attempt needs a fresh link peer=" << request_.params.peer_key << " attempt=" << attempt;
+    log().info << "next attempt needs a fresh link peer=" << pp::logging::LogId(request_.params.peer_key)
+               << " attempt=" << attempt;
   }
   if (attempt >= kConnectAttempts) {
     Finish(connected.error());

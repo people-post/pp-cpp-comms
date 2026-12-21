@@ -1,5 +1,6 @@
 #include "calls/hub/CallLiveSignals.h"
 #include "calls/types/Names.h"
+#include "common/LogText.h"
 
 namespace pp::calls {
 
@@ -30,8 +31,8 @@ void CallLiveSignals::Send(const LiveSessionId& call_id, const std::vector<LiveP
       return;
     }
     if (auto sent = ports_.send_direct(recipient, wire->type, wire->detail_json, wire->display); !sent) {
-      log().debug << LiveSignalName(signal) << " to " << recipient << " not sent: " << sent.error().message
-                  << " call_id=" << call_id;
+      log().debug << LiveSignalName(signal) << " to " << pp::logging::LogId(recipient)
+                  << " not sent: " << sent.error().message << " call_id=" << call_id;
     }
   }
 }

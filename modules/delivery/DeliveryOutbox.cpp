@@ -6,6 +6,7 @@
 #include "delivery/OutboundMessage.h"
 #include "core/net/OrgBackendClients.h"
 #include "common/Utilities.h"
+#include "common/LogText.h"
 #include "core/runtime/BackgroundActivity.h"
 
 #include <algorithm>
@@ -342,8 +343,9 @@ void DeliveryOutbox::Send(DeliveryRequest request) {
           request.amp_peer_key, request.envelope,
           [this, message_id = request.message_id, peer = request.amp_peer_key](DirectSendRoe direct) {
             if (!direct) {
-              log().info << "control direct copy failed message_id=" << message_id << " peer=" << peer
-                         << " err=" << direct.error().message << " (the relay copy stands)";
+              log().info << "control direct copy failed message_id=" << message_id
+                         << " peer=" << pp::logging::LogId(peer) << " err=" << direct.error().message
+                         << " (the relay copy stands)";
             }
           });
       finish_relay(std::nullopt);
@@ -369,8 +371,9 @@ void DeliveryOutbox::Send(DeliveryRequest request) {
                                      .copy_device = request.copy_device});
               return;
             }
-            log().info << "direct send failed message_id=" << request.message_id << " peer=" << request.amp_peer_key
-                       << " err=" << direct.error().message << " (relay next when routed)";
+            log().info << "direct send failed message_id=" << request.message_id
+                       << " peer=" << pp::logging::LogId(request.amp_peer_key) << " err=" << direct.error().message
+                       << " (relay next when routed)";
             finish_relay(direct.error());
           });
         });
@@ -398,7 +401,7 @@ void DeliveryOutbox::SendDirect(IDirectMessageClient* chat, const std::string& p
         if (once->done.exchange(true)) {
           return;
         }
-        log().info << "direct send unanswered peer=" << peer_key << " after "
+        log().info << "direct send unanswered peer=" << pp::logging::LogId(peer_key) << " after "
                    << std::chrono::duration_cast<std::chrono::seconds>(direct_send_timeout_).count() << " s";
         auto finish = std::move(once->on_done);
         finish(DirectSendFailure::Of(DirectSendErr::NotConfirmed, "Direct send unanswered"));
@@ -451,7 +454,7 @@ bool DeliveryOutbox::TryAmpFallback(const DeliveryRequest& request, const uint64
     return false;
   }
   log().info << "relay does not know the recipient message_id=" << request.message_id << "; over a link to "
-             << request.amp_fallback_key;
+             << pp::logging::LogId(request.amp_fallback_key);
   SendDirect(
       chat, request.amp_fallback_key, request.envelope,
       [this, request, serial, relay_failure, background = std::move(background)](DirectSendRoe direct) {
@@ -627,8 +630,8 @@ void DeliveryOutbox::ReleaseHeldFor(const std::string& recipient) {
     RetryControlNow(std::move(retry.item));
   }
   if (held || !released.empty()) {
-    log().info << "grant from " << recipient << " arrived: sending what its stranger quota held back (control "
-               << released.size() << ")";
+    log().info << "grant from " << pp::logging::LogId(recipient)
+               << " arrived: sending what its stranger quota held back (control " << released.size() << ")";
   }
   if (held) {
     Retry();

@@ -1,6 +1,7 @@
 #include "media/ReconcileMismatch.h"
 #include "common/Metrics.h"
 #include "common/Logger.h"
+#include "common/LogText.h"
 
 #include <algorithm>
 #include <utility>
@@ -49,16 +50,17 @@ bool ReconcileMismatch::Seen(const int64_t now_ms, const std::string& observed, 
   }
   if (leave_after_unchanged_ > 0 && unchanged_ >= leave_after_unchanged_) {
     left_ = true;
-    ReconcileLog().info << "reconcile " << device_.view() << " left as the OS keeps it: wanted=" << wanted_
-                        << " observed=" << observed << " after " << attempts_ << " repairs that changed nothing";
+    ReconcileLog().info << "reconcile " << pp::logging::LogId(device_.view())
+                        << " left as the OS keeps it: wanted=" << wanted_ << " observed=" << observed << " after "
+                        << attempts_ << " repairs that changed nothing";
     return false;
   }
   repaired_observed_ = observed;
   ++attempts_;
   next_repair_ms_ = now_ms + backoff_ms_;
   backoff_ms_ = std::min(backoff_ms_ * 2, kMaxBackoffMs);
-  ReconcileLog().info << "reconcile " << device_.view() << " wanted=" << wanted_ << " observed=" << observed
-                      << " action=" << action << " attempt=" << attempts_;
+  ReconcileLog().info << "reconcile " << pp::logging::LogId(device_.view()) << " wanted=" << wanted_
+                      << " observed=" << observed << " action=" << action << " attempt=" << attempts_;
   return true;
 }
 
@@ -66,7 +68,7 @@ void ReconcileMismatch::Gone(const int64_t now_ms) {
   if (since_ms_ < 0) {
     return;
   }
-  ReconcileLog().info << "reconcile " << device_.view() << " mended after " << (now_ms - since_ms_)
+  ReconcileLog().info << "reconcile " << pp::logging::LogId(device_.view()) << " mended after " << (now_ms - since_ms_)
                       << "ms attempts=" << attempts_;
   Finish(now_ms, "mended");
 }
@@ -80,8 +82,8 @@ void ReconcileMismatch::End(const int64_t now_ms) {
   if (since_ms_ < 0) {
     return;
   }
-  ReconcileLog().warning << "reconcile " << device_.view() << " still " << observed_ << " at the call's end after "
-                         << (now_ms - since_ms_) << "ms attempts=" << attempts_;
+  ReconcileLog().warning << "reconcile " << pp::logging::LogId(device_.view()) << " still " << observed_
+                         << " at the call's end after " << (now_ms - since_ms_) << "ms attempts=" << attempts_;
   Finish(now_ms, "gave_up");
 }
 

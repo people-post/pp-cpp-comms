@@ -4,6 +4,7 @@
 
 #include "common/Logger.h"
 #include "common/Utilities.h"
+#include "common/LogText.h"
 #include "core/error/AppError.h"
 #include "core/net/certificate/RelayOrigins.h"
 
@@ -188,8 +189,8 @@ bool RelaySendCoordinator::Unusable(const std::string& recipient, const AccountC
     it->second.at_ms = now_ms;
   }
   if (first) {
-    log().warning << "relay send: " << recipient << "'s card names " << RelayOriginKey(relay.origin) << " as "
-                  << EntryName(relay) << ", which our pins disagree with; that relay is skipped for them";
+    log().warning << "relay send: " << pp::logging::LogId(recipient) << "'s card names " << RelayOriginKey(relay.origin)
+                  << " as " << EntryName(relay) << ", which our pins disagree with; that relay is skipped for them";
   }
   return true;
 }
