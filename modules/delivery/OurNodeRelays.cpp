@@ -109,7 +109,7 @@ std::string RelayKeyForLog(const std::string& key) {
   if (!IsNodeRelayKey(key)) {
     return key;
   }
-  return kKeyPrefix + logging::LogId(std::string_view(key).substr(sizeof(kKeyPrefix) - 1));
+  return logging::LogId(key);
 }
 
 const OurNodeRelay* OurNodeRelaysList::Find(const RelayId& relay_id) const {
