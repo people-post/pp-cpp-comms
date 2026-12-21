@@ -13,9 +13,12 @@ Prefix **MK**. Status in [CURRENT_STATE.md](CURRENT_STATE.md); the architecture 
 (arrives or expires at its lifetime, applied once or again to the same effect) or a Local line (never sent). Each kind
 declares its category, audience, one lifetime and a sender rule, in one registry (`MessageKinds`). A kind that is not
 declared is not sent, and the receiver refuses it from a family that declares its kinds. Released kinds keep their wire
-bytes.
+bytes. A control type's name is never reused: a retired type stays listed in the registry as retired, and the registry
+test fails on a kind declared under a retired name. Retired now: the control-lane `relay_invite`, `relay_invite_ack`
+and `relay_invite_end` (MK007).
 **Rationale:** Each feature had chosen its own tier, age, retry window and timeline rule; two of those choices were
-bugs (a hidden Fact not resent after a restart, a week-lane record tried for two minutes).
+bugs (a hidden Fact not resent after a restart, a week-lane record tried for two minutes). A reused name would be read
+by apps out there by its old meaning.
 
 ## MK002 — How a kind travels is derived
 

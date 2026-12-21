@@ -84,8 +84,12 @@ never changes there. There is no per-device gate.
 
 69 kinds: 20 Signals, 11 Asks, 29 Facts, 9 Local lines. Lifetime "—": never sent. The registry test
 (`message_kinds_test`) fails on a kind with no category, derived values that disagree, a stream kind with no fallback
-text, a new no-line Fact off the lane, or a fallback that names someone; each module's kinds test fails on a control
-type its families own that is not declared.
+text, a new no-line Fact off the lane, a fallback that names someone, or a kind declared under a retired name; each
+module's kinds test fails on a control type its families own that is not declared.
+
+A control type's name is never reused. A type no longer declared stays listed as retired (`RetiredControlTypes`):
+apps out there may still send or drop it by its old meaning. Retired: `relay_invite`, `relay_invite_ack` and
+`relay_invite_end`, the control-lane invite to a node relay that `node_invite` replaced.
 
 | Kind | Owner | Category | Audience | Sender | Lifetime | Line | Carrier |
 |------|-------|----------|----------|--------|----------|------|---------|

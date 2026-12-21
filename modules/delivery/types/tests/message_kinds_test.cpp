@@ -12,6 +12,7 @@
 #include <cctype>
 #include <set>
 #include <string>
+#include <vector>
 #include "delivery/types/Names.h"
 
 namespace pp::delivery {
@@ -73,6 +74,26 @@ TEST(MessageKindsTest, EveryKindIsDeclaredOnceWithAnOwnerAndARightfulShape) {
       EXPECT_EQ(kind.sender, MessageSender::OwnAccount) << "to our own devices: only they send it";
     }
   }
+}
+
+// MK001: a control type's name is never reused. A retired type stays listed; no kind is declared under it.
+TEST(MessageKindsTest, NoKindIsDeclaredUnderARetiredName) {
+  const std::set<std::string_view> retired(RetiredControlTypes().begin(), RetiredControlTypes().end());
+  for (const char* old_lane_type : {"relay_invite", "relay_invite_ack", "relay_invite_end"}) {
+    EXPECT_TRUE(retired.contains(old_lane_type)) << old_lane_type << ": the old lane invite's types stay retired";
+    EXPECT_EQ(FindMessageKind(old_lane_type), nullptr) << old_lane_type;
+  }
+  EXPECT_EQ(DeclaredUnderRetiredName(MessageKinds()), nullptr);
+
+  // The check catches a kind that takes a retired name, wherever it sits.
+  std::vector<MessageKind> kinds(MessageKinds().begin(), MessageKinds().end());
+  MessageKind reused = kinds.front();
+  reused.control_type = "relay_invite_ack";
+  kinds.push_back(reused);
+  const MessageKind* found = DeclaredUnderRetiredName(kinds);
+  ASSERT_NE(found, nullptr) << "a kind declared under a retired name";
+  EXPECT_EQ(found->control_type, "relay_invite_ack");
+  EXPECT_EQ(DeclaredUnderRetiredName(std::span<const MessageKind>(kinds).first(kinds.size() - 1)), nullptr);
 }
 
 TEST(MessageKindsTest, WhatAKindDerivesAgreesWithItsLifetime) {

@@ -143,6 +143,13 @@ const MessageKind* FindMessageKind(std::string_view control_type);
 std::string ControlTypeOf(const ThreadMessage& message);
 /** The declared kind of `message`; none for a message that is not a System one, names no type, or an undeclared one. */
 const MessageKind* KindOf(const ThreadMessage& message);
+/**
+ * Control types once sent and no longer declared. A control type's name is never reused (MK001): apps out there may
+ * still send or drop a retired type by its old meaning, so no kind takes its name again.
+ */
+std::span<const std::string_view> RetiredControlTypes();
+/** The first of `kinds` declared under a retired name; none when no kind is. The registry's own check. */
+const MessageKind* DeclaredUnderRetiredName(std::span<const MessageKind> kinds);
 
 // --- What a declaration derives --------------------------------------------------------------------------------
 

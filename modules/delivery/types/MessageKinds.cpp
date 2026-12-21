@@ -260,10 +260,30 @@ constexpr std::array kKinds = {
     Local("relay_node_stops", "node_invite", LocalScope::Account, L::News),
 };
 
+/** Retired control types (MK001), with what replaced them. */
+constexpr std::array<std::string_view, 3> kRetired = {
+    "relay_invite",     // the control-lane invite to a node relay; the node_invite Fact since v0.46.0
+    "relay_invite_ack", // its answer; node_invite's invitee field
+    "relay_invite_end", // its end; node_invite's owner field
+};
+
 } // namespace
 
 std::span<const MessageKind> MessageKinds() {
   return kKinds;
+}
+
+std::span<const std::string_view> RetiredControlTypes() {
+  return kRetired;
+}
+
+const MessageKind* DeclaredUnderRetiredName(const std::span<const MessageKind> kinds) {
+  for (const MessageKind& kind : kinds) {
+    if (std::find(kRetired.begin(), kRetired.end(), kind.control_type) != kRetired.end()) {
+      return &kind;
+    }
+  }
+  return nullptr;
 }
 
 const MessageKind* FindMessageKind(const std::string_view control_type) {
