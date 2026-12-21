@@ -110,10 +110,14 @@ Roe<void> SystemControlRegistry::Admit(const SystemControlFamily& family, const 
       return {};
     }
   }
+  // Fails closed: a rule whose port is not bound refuses (a composition that forgot it receives none of the kind).
+  const auto unbound = [kind]() {
+    return Error(std::string(kind->control_type) + ": its sender rule is not bound here");
+  };
   switch (kind->sender) {
     case MessageSender::OwnAccount: {
       if (!rules || !rules->own_account) {
-        return {};
+        return unbound();
       }
       const std::string own = rules->own_account();
       if (own.empty() || sender != own) {
@@ -122,12 +126,18 @@ Roe<void> SystemControlRegistry::Admit(const SystemControlFamily& family, const 
       return {};
     }
     case MessageSender::Contact:
-      if (rules && rules->contact && !rules->contact(sender)) {
+      if (!rules || !rules->contact) {
+        return unbound();
+      }
+      if (!rules->contact(sender)) {
         return Error(std::string(kind->control_type) + ": only a contact sends it");
       }
       return {};
     case MessageSender::Peer:
-      if (rules && rules->peer && !rules->peer(sender)) {
+      if (!rules || !rules->peer) {
+        return unbound();
+      }
+      if (!rules->peer(sender)) {
         return Error(std::string(kind->control_type) + ": only an account we share a chat with sends it");
       }
       return {};

@@ -198,7 +198,12 @@ TEST(MessageKindsTest, TheRegistryAdmitsASenderByItsKindsRule) {
   SystemControlContext self{.sender_identity = "self"};
   SystemControlContext friend_of_ours{.sender_identity = "friend"};
   SystemControlContext co_member{.sender_identity = "co-member"};
-  EXPECT_TRUE(registry.Admit(family, Row("device_features"), stranger)) << "no rules set: not checked";
+  for (const char* kind : {"device_features", "relay_invite"}) {
+    EXPECT_FALSE(registry.Admit(family, Row(kind), self)) << kind << ": no rules bound: refused (fails closed)";
+  }
+  registry.SetSenderRules({.own_account = [] { return std::string("self"); }});
+  EXPECT_TRUE(registry.Admit(family, Row("device_features"), self));
+  EXPECT_FALSE(registry.Admit(family, Row("relay_invite"), friend_of_ours)) << "its contact port unbound: refused";
 
   registry.SetSenderRules(
       {.own_account = [] { return std::string("self"); },

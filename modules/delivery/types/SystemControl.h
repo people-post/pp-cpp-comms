@@ -151,12 +151,12 @@ public:
   /** The name of a family with a live exchange running; none when all are idle. */
   std::optional<std::string> LiveFamily() const;
 
-  /** The ports Admit checks a sender with; a rule whose port is unset is not checked (a test's registry). */
+  /** The ports Admit checks a sender with; a rule whose port is unset refuses (Admit fails closed). */
   void SetSenderRules(SenderRulePorts rules);
   /**
    * Whether `context`'s sender may send `message` by its kind's MessageSender: OwnAccount, Contact and Peer are checked
-   * here; GroupMember and CallParticipant by the family (it reads the group, the call); AnyAccount always. An error
-   * names the rule. A kind not declared is refused when its family declares kinds (a family that does not, a test's,
+   * here, and refused when the rule's port is not bound (SetSenderRules); GroupMember and CallParticipant by the family
+   * (it reads the group, the call); AnyAccount always. An error names the rule. A kind not declared is refused when its family declares kinds (a family that does not, a test's,
    * is let through).
    */
   Roe<void> Admit(const SystemControlFamily& family, const ThreadMessage& message,

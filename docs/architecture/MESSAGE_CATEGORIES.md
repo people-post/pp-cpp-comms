@@ -3,9 +3,10 @@
 **Tier:** architecture
 
 Every system message kind (a System row's `control_type`) is declared once, in `delivery/types/MessageKinds.cpp`, by
-what it is. How it travels and for how long is derived from that declaration, not chosen per feature. The decisions
-are [projects/message-categories DECISIONS](../../projects/message-categories/DECISIONS.md) (MK001–MK008; MK006 and MK008 withdrawn); the first
-kind built on them end to end is the node relay invite ([contracts/RELAY_INVITE.md](../contracts/RELAY_INVITE.md)).
+what it is. How it travels and for how long is derived from that declaration, not chosen per feature. The decisions are
+[projects/message-categories DECISIONS](../../projects/message-categories/DECISIONS.md) (MK001–MK008; MK006 and MK008
+withdrawn); the first kind built on them end to end is the node relay invite
+([contracts/RELAY_INVITE.md](../contracts/RELAY_INVITE.md)).
 
 ## Categories
 
@@ -61,7 +62,8 @@ message), a store's catalog checks of `send_failure` and `stranger_held`, and a 
    field of its own, "handed over at version n" (`HandOverMark`, beside the field), and at a start sends the kept
    state once when the mark is behind. No ack, no sweep.
 4. A Fact is never held as a stranger's message and never charged.
-5. The receiver refuses a sender its rule does not allow.
+5. The receiver refuses a sender its rule does not allow. It fails closed: a rule whose port is not bound
+   (`SenderRulePorts`, set by the composition) refuses every sender.
 6. A Fact with no line never wakes.
 7. A Fact's line is in its own direct chat; anywhere else (a group's chat) what shows is a Local line its receiver wrote.
 
@@ -81,9 +83,9 @@ never changes there. There is no per-device gate.
 ## The kinds
 
 69 kinds: 20 Signals, 11 Asks, 29 Facts, 9 Local lines. Lifetime "—": never sent. The registry test
-(`message_kinds_test`) fails on a kind with no category, derived values that disagree, a stream kind with neither a
-fallback text, a new no-line Fact off the lane, or a fallback that names someone; each module's kinds test fails on a control type
-its families own that is not declared.
+(`message_kinds_test`) fails on a kind with no category, derived values that disagree, a stream kind with no fallback
+text, a new no-line Fact off the lane, or a fallback that names someone; each module's kinds test fails on a control
+type its families own that is not declared.
 
 | Kind | Owner | Category | Audience | Sender | Lifetime | Line | Carrier |
 |------|-------|----------|----------|--------|----------|------|---------|

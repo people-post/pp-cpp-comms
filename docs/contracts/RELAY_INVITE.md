@@ -39,11 +39,12 @@ higher version is a new invite: it asks again (a kept answer is dropped); a `ren
   chat when there is one, else the public one): a line in both chats, news for the invitee (a preview, a wake), held
   and retried as any message, resent after a restart, mirrored to the owner's other devices.
 - **Every later state** (`renewed`, `ended`, `revoked`, an `answer`): the control lane, kept the relay's full window,
-  taken at any age within it, to the other account's devices and to the sender's own other devices (the kind's
-  audience is both: the owner's other devices see the end and the answer, the invitee's stop offering Join). An app
-  that does not know the kind drops it unseen. It has arrived once the relay took both copies; the sender keeps a mark per field (`IssuedInvite::owner_handed`, `ReceivedInvite::answer_handed`) and at a start
-  sends a state whose mark is behind once more (`RelayInvites::Resume`; a renewal carries the same invite, signed
-  again). A revoke is kept, no longer listed, until it is handed over.
+  taken at any age within it, to the other account's devices and to the sender's own other devices (the kind's audience
+  is both: the owner's other devices see the end and the answer, the invitee's stop offering Join). An app that does not
+  know the kind drops it unseen. It has arrived once the relay took both copies; the sender keeps a mark per field
+  (`IssuedInvite::owner_handed`, `ReceivedInvite::answer_handed`) and at a start sends a state whose mark is behind once
+  more (`RelayInvites::Resume`; a renewal carries the same invite, signed again). A revoke is kept, no longer listed,
+  until it is handed over.
 
 ## Receiving
 
