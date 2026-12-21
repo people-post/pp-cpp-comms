@@ -100,7 +100,7 @@ TEST(MessageKindsTest, WhatAKindDerivesAgreesWithItsLifetime) {
   for (const MessageKind& kind : MessageKinds()) {
     SCOPED_TRACE(std::string(kind.control_type));
     EXPECT_LE(kind.lifetime_ms, kRelayFullWindowMs) << "the relay keeps nothing longer";
-    const bool lane = CarrierOf(kind) == MessageCarrier::Lane || kind.line == MessageLine::Opening;
+    const bool lane = CarrierOf(kind) == MessageCarrier::Lane;
     const int64_t ttl_s = RelayTtlSecondsOf(kind);
     if (lane) {
       if (ttl_s > 0) {
@@ -136,10 +136,6 @@ TEST(MessageKindsTest, AKindAnOlderAppDoesNotReadCarriesAFallbackOrRidesTheLane)
     if (kind.line == MessageLine::None) {
       // No line: the lane, which an app that does not know the kind drops unseen. Nothing more is needed.
       EXPECT_EQ(CarrierOf(kind), MessageCarrier::Lane) << "a new no-line Fact rides the lane";
-    }
-    if (kind.line == MessageLine::Opening) {
-      // The opening is a line on the stream (with its fallback); the later states ride the lane.
-      EXPECT_EQ(CarrierOf(kind), MessageCarrier::Stream);
     }
   }
 }
@@ -179,7 +175,8 @@ TEST(MessageKindsTest, TiersFollowLifetimes) {
   EXPECT_EQ(RelayTtlSecondsOf(*FindMessageKind("call_invite")), 120) << "live signaling: two minutes";
   EXPECT_EQ(RelayTtlSecondsOf(*FindMessageKind("card_ask")), 61 * 60) << "the lane's hour";
   EXPECT_EQ(RelayTtlSecondsOf(*FindMessageKind("file_ask")), 7 * 24 * 60 * 60) << "kept a week";
-  EXPECT_EQ(RelayTtlSecondsOf(*FindMessageKind("node_invite")), 0) << "an invite's later states: its 90 days";
+  EXPECT_EQ(RelayTtlSecondsOf(*FindMessageKind("sent_copy")), 0) << "a no-line Fact kept 90 days";
+  EXPECT_EQ(RelayTtlSecondsOf(*FindMessageKind("node_invite")), 0) << "an opening: the stream";
   EXPECT_EQ(RelayTtlSecondsOf(*FindMessageKind("member_joined")), 0) << "the stream";
   EXPECT_TRUE(KeptAWeek("device_features"));
   EXPECT_TRUE(KeptAWeek("file_offer"));
@@ -200,13 +197,13 @@ TEST(MessageKindsTest, AFamilyOfDeclaredKindsWaitsAsTheyDerive) {
   EXPECT_TRUE(week.week_lane);
 
   SystemControlRegistry registry;
-  SystemControlFamily invites;
-  invites.name = "node_invite";
-  invites.owns = [](const ThreadMessage& message) { return ControlTypeOf(message) == "node_invite"; };
-  DeclareKinds(invites, {"node_invite"});
-  registry.Bind(invites);
-  ASSERT_TRUE(registry.Find(Row("node_invite")));
-  EXPECT_EQ(registry.Find(Row("node_invite"))->lane_max_age_ms, kRelayFullWindowMs)
+  SystemControlFamily copies;
+  copies.name = "sent_copy";
+  copies.owns = [](const ThreadMessage& message) { return ControlTypeOf(message) == "sent_copy"; };
+  DeclareKinds(copies, {"sent_copy"});
+  registry.Bind(copies);
+  ASSERT_TRUE(registry.Find(Row("sent_copy")));
+  EXPECT_EQ(registry.Find(Row("sent_copy"))->lane_max_age_ms, kRelayFullWindowMs)
       << "a kind kept past a week waits its lifetime: not clamped to the lane's hour";
 }
 
@@ -214,7 +211,7 @@ TEST(MessageKindsTest, TheRegistryAdmitsASenderByItsKindsRule) {
   SystemControlRegistry registry;
   SystemControlFamily family;
   family.name = "test";
-  DeclareKinds(family, {"device_features", "node_invite", "card_ask"});
+  DeclareKinds(family, {"device_features", "node_invite", "file_offer", "card_ask"});
   SystemControlContext stranger{.sender_identity = "stranger"};
   SystemControlContext self{.sender_identity = "self"};
   SystemControlContext friend_of_ours{.sender_identity = "friend"};
@@ -235,8 +232,11 @@ TEST(MessageKindsTest, TheRegistryAdmitsASenderByItsKindsRule) {
   EXPECT_FALSE(registry.Admit(family, Row("node_invite"), stranger)) << "a contact only";
   EXPECT_FALSE(registry.Admit(family, Row("node_invite"), co_member)) << "a group's member is not a contact";
   EXPECT_TRUE(registry.Admit(family, Row("node_invite"), friend_of_ours));
-  EXPECT_TRUE(registry.Admit(family, Row("node_invite"), self)) << "its audience is both: our other devices tell us";
-  EXPECT_EQ(FindMessageKind("node_invite")->audience, MessageAudience::Both);
+  EXPECT_FALSE(registry.Admit(family, Row("node_invite"), self))
+      << "a contact's: our own sent copy is filed, not applied";
+  EXPECT_EQ(FindMessageKind("node_invite")->audience, MessageAudience::Contact);
+  EXPECT_TRUE(registry.Admit(family, Row("file_offer"), self)) << "its audience is both: our other devices tell us";
+  EXPECT_EQ(FindMessageKind("file_offer")->audience, MessageAudience::Both);
   EXPECT_TRUE(registry.Admit(family, Row("card_ask"), stranger)) << "any account; the family judges";
   EXPECT_FALSE(registry.Admit(family, Row("not_declared"), friend_of_ours)) << "a family of declared kinds";
   EXPECT_FALSE(registry.Admit(family, Row("send_failure"), self)) << "a Local line is never received";

@@ -75,18 +75,13 @@ enum class MessageLine : uint8_t {
   News,
   /** A line; whether it is news is the message's (its family's `quiet`: a missed call is, a finished one is not). */
   ByMessage,
-  /**
-   * The first state of a subject is a line (news), on the stream; the subject's later states have none and go on the
-   * lane, where an app that does not know the kind drops them unseen (a state Fact: MessageKind::stale).
-   */
-  Opening,
 };
 
-/** How a device that missed a state of a state Fact learns it. */
+/** How a device that missed what became of a Fact learns it. */
 enum class StaleRule : uint8_t {
-  /** Not a state: an event. */
+  /** Nothing becomes of it: an event. */
   NotState,
-  /** Safe when its last state never arrived: acting on the stale one ends in a clear refusal (and a line saying so). */
+  /** Safe when what became of it never arrived: acting on it ends in a clear refusal (and a line saying so). */
   StaleSafe,
 };
 

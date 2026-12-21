@@ -106,11 +106,17 @@ public:
     }
     if (op == "pay-quote") {
       if (!refusal.empty()) {
-        return RelayAnswer{.status = refusal_status, .body = R"({"error":"x","code":")" + refusal + "\"}"};
+        Object refused;
+        refused.set("error", std::string("x"));
+        refused.set("code", refusal);
+        SetRelayMembership(refused, membership);
+        return RelayAnswer{.status = refusal_status, .body = pp::common::DumpJson(refused)};
       }
       const RelayPayQuote answer = quotes.size() > 1 ? quotes[std::min(quote_calls, quotes.size() - 1)] : quotes.at(0);
       ++quote_calls;
-      return RelayAnswer{.status = 200, .body = pp::common::DumpJson(RelayPayQuoteToJson(answer))};
+      Object json = RelayPayQuoteToJson(answer);
+      SetRelayMembership(json, membership);
+      return RelayAnswer{.status = 200, .body = pp::common::DumpJson(json)};
     }
     return Error("no such op");
   }
@@ -128,6 +134,8 @@ public:
   size_t quote_calls = 0;
   std::string refusal;
   long refusal_status = 400;
+  /** What `pay-quote`'s answers say of our membership. */
+  RelayMembership membership = RelayMembership::kUnstated;
   /** `end-set` gets no answer (the call fails). */
   bool unanswered = false;
   std::vector<Sent> sent;
@@ -182,6 +190,7 @@ protected:
       return NodeRelayReach{.transport = node_, .audience = std::make_shared<FixedRelayAudience>("QmNode")};
     };
     ports.paid = [this](const RelayId& relay_id) { paid_.push_back(relay_id); };
+    ports.revoked = [this](const RelayId& relay_id) { revoked_.push_back(relay_id); };
     ports.now_ms = [] { return kNow; };
     return ports;
   }
@@ -220,6 +229,7 @@ protected:
   bool reached_ = true;
   bool owner_known_ = true;
   std::vector<RelayId> paid_;
+  std::vector<RelayId> revoked_;
 };
 
 TEST_F(NodeRelayPaymentsTest, AFriendsOffersAreReadUnderItsOwnersKey) {
@@ -511,6 +521,45 @@ TEST_F(NodeRelayPaymentsTest, TheStatusShowsAQuoteUnderAnEarlierOfferButOffersNo
   status = payments.Status(relay_id_);
   ASSERT_TRUE(status);
   EXPECT_EQ(status->outcome, RelayPayQuoteOutcome::kInviteRequired);
+}
+
+// pp-specs NODE_RELAY_RECORDS.md § Membership: a quote's or status's answer that says the owner revoked us, whatever its
+// outcome, stops the relay at once; nothing else of it is acted on.
+TEST_F(NodeRelayPaymentsTest, AnAnswerThatSaysWeWereRevokedStopsTheRelayAndNothingElse) {
+  List(false);
+  NodeRelayPayments payments(store_, Ports());
+  node_->offers = {OwnersOffer()};
+  RelayPayQuote credited = Pending(1, kPrice);
+  credited.state = RelayPayState::kCredited;
+  credited.paid_until = kNow + 1000;
+  node_->quotes = {credited};
+  node_->membership = RelayMembership::kRevoked;
+  auto status = payments.Status(relay_id_);
+  ASSERT_TRUE(status) << status.error().message;
+  EXPECT_TRUE(status->revoked);
+  EXPECT_EQ(revoked_, std::vector<RelayId>{relay_id_}) << "the relay goes at once";
+  EXPECT_TRUE(paid_.empty()) << "no registration on a relay that revoked us";
+
+  auto quote = payments.Quote(relay_id_, 1);
+  ASSERT_TRUE(quote) << quote.error().message;
+  EXPECT_TRUE(quote->revoked);
+  EXPECT_TRUE(quote->request_text.empty());
+  EXPECT_EQ(node_->Count("pay-quote"), 2u) << "not asked again for a mismatch";
+
+  node_->refusal = "invite_required";
+  node_->refusal_status = 403;
+  status = payments.Status(relay_id_);
+  ASSERT_TRUE(status);
+  EXPECT_EQ(status->outcome, RelayPayQuoteOutcome::kInviteRequired);
+  EXPECT_TRUE(status->revoked) << "on a refusal too";
+  EXPECT_EQ(revoked_.size(), 3u);
+
+  node_->refusal.clear();
+  node_->membership = RelayMembership::kUnstated;
+  status = payments.Status(relay_id_);
+  ASSERT_TRUE(status);
+  EXPECT_FALSE(status->revoked);
+  EXPECT_EQ(revoked_.size(), 3u);
 }
 
 TEST_F(NodeRelayPaymentsTest, ARelayWeAreInvitedToIsPricedBeforeItIsAdded) {

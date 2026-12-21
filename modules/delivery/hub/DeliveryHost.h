@@ -161,20 +161,18 @@ public:
    * per device on the peer's card, each E2E under that device pair's e2e_public session (the account copy for a peer
    * with no card), not sequenced, never stored. Queued on the critical lane — the relay first (retried while fresh),
    * else Amp. Our card rides it when the peer may not hold it; `with_card` when the caller knows it may hold none of
-   * ours (ControlLane::Send). Refused on a device the account's newest list leaves out. `on_handed` (optional): told
-   * when the queued record ends (LaneHanded).
+   * ours (ControlLane::Send). Refused on a device the account's newest list leaves out.
    */
   Roe<void> SendControl(const std::string& peer_identity, const ThreadMessage& control, bool urgent = false,
-                        bool with_card = false, LaneHanded on_handed = {});
+                        bool with_card = false);
   /** Each of `sends` on the control lane, sealed per pair and in parallel off this thread (ControlLane::SendToMany). */
   void SendControlToMany(std::vector<ControlSend> sends, ControlSendsDone done = {},
                          WorkerLane lane = WorkerLane::Critical);
   /**
    * A control notice to our own account's other devices (one record to our own mailbox, sealed to the account KEM):
-   * applied there by its family (a call taken here). Nothing when our card lists only us (then `on_handed` is told
-   * true at once: there is no one to hand it to). `fact`: a Fact of ours (SiblingNotice::Fact), not signaling.
+   * applied there by its family (a call taken here). Nothing when our card lists only us.
    */
-  Roe<void> NotifyOwnDevices(const ThreadMessage& control, LaneHanded on_handed = {}, bool fact = false);
+  Roe<void> NotifyOwnDevices(const ThreadMessage& control);
 
   // --- Relay grants and recipients' relays ------------------------------------------------
   /** This account's relay grants: issued to who we accept, held from who accepted us. */

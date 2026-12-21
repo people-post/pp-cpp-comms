@@ -280,6 +280,11 @@ public:
   void NotifyMessagesChanged();
   void SetOnDeliveryNotice(std::function<void(const DeliveryNotice&)> callback);
   /**
+   * A sent copy another device of ours made, filed here (as stored): what it means beyond the row is the caller's
+   * (a node invite's opening: the invite kept as ours). On the receiving thread; set before the receive runs.
+   */
+  void SetOnSiblingCopy(std::function<void(const ThreadMessage&)> callback);
+  /**
    * Something `account` sent needs a newer app here (a message kept as "update to view", a newer account card):
    * its chat says so. In memory, since this run.
    */
@@ -397,16 +402,14 @@ public:
   void GrantSessionPeers(std::vector<std::string> accounts) { delivery_.GrantSessionPeers(std::move(accounts)); }
   void OnGrantReceived(const std::string& grantor) { delivery_.OnGrantReceived(grantor); }
   Roe<void> SendControl(const std::string& peer_identity, const ThreadMessage& control, bool urgent = false,
-                        bool with_card = false, LaneHanded on_handed = {}) {
-    return delivery_.SendControl(peer_identity, control, urgent, with_card, std::move(on_handed));
+                        bool with_card = false) {
+    return delivery_.SendControl(peer_identity, control, urgent, with_card);
   }
   void SendControlToMany(std::vector<ControlSend> sends, ControlSendsDone done = {},
                          WorkerLane lane = WorkerLane::Critical) {
     delivery_.SendControlToMany(std::move(sends), std::move(done), lane);
   }
-  Roe<void> NotifyOwnDevices(const ThreadMessage& control, LaneHanded on_handed = {}, bool fact = false) {
-    return delivery_.NotifyOwnDevices(control, std::move(on_handed), fact);
-  }
+  Roe<void> NotifyOwnDevices(const ThreadMessage& control) { return delivery_.NotifyOwnDevices(control); }
 
 private:
   /** The constructor's steps: card hooks (our card's changes). */
@@ -434,6 +437,8 @@ private:
    */
   void NotePeerNeedsUpdate(const std::string& account, const std::string& detail);
   void MaybeEnqueueAttachmentDownload(const RelayReceiveOutcome& outcome);
+  /** A filed sent copy of ours: its attachment fetched, and SetOnSiblingCopy told. */
+  void NoteSiblingCopy(const RelayReceiveOutcome& outcome);
   /**
    * A 1:1 message's request (or one of its copies) ended: its row as ApplyOutcomeToRow marks it (failed only when
    * nothing of it is still being tried), and the reason told when it failed now.
@@ -528,6 +533,7 @@ private:
   std::string support_account_id_;
   std::function<void()> on_messages_changed_;
   std::function<void(const DeliveryNotice&)> on_delivery_notice_;
+  std::function<void(const ThreadMessage&)> on_sibling_copy_;
   std::function<void(std::string, std::string, std::string, bool)> on_background_unread_;
   std::function<void(std::string, std::string)> on_inbound_message_;
   InboundThreadIndex inbound_threads_;

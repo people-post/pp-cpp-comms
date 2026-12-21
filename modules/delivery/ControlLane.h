@@ -34,8 +34,6 @@ enum class SiblingNotice {
   SentCopy,
   /** A family's lane signaling (a call taken here): fresh only, kept by its tier (kLiveSessionSignalRelayTtlS for a live session's). */
   Signal,
-  /** A Fact of ours whose audience holds our own devices (MessageAudience::Both): kept by its kind's tier. */
-  Fact,
 };
 
 /**
@@ -61,11 +59,10 @@ public:
    * addresses may not hold it (ControlLaneCarriesCard: one this device has not sent the card yet, a device just linked
    * to the peer's account too): `with_card` (or `urgent`) when the caller knows it may not. The relay keeps it by tier
    * (a call's kLiveSessionSignalRelayTtlS, a device list's kDeviceListRelayTtlS, else kControlLaneRelayTtlMs), or its
-   * full window with `keep` (state the peer needs whenever it is back). `on_handed` (optional): told when the queued
-   * record ends (LaneHanded).
+   * full window with `keep` (state the peer needs whenever it is back).
    */
   Roe<void> Send(const std::string& peer_identity, const ThreadMessage& control, bool urgent = false,
-                 bool with_card = false, bool keep = false, LaneHanded on_handed = {});
+                 bool with_card = false, bool keep = false);
 
   /**
    * Each of `sends` to its peer, as Send — resolved (the pair's session, maybe opened) and sealed on `lane`'s workers, in parallel, never on the caller's thread. `done` (optional) gets one
@@ -79,7 +76,7 @@ public:
    * after the card changed; the relay keeps a signal by its tier, a device list kDeviceListRelayTtlS, a sent copy its
    * full window.
    */
-  Roe<void> NotifySiblings(const ThreadMessage& notice, SiblingNotice kind, LaneHanded on_handed = {});
+  Roe<void> NotifySiblings(const ThreadMessage& notice, SiblingNotice kind);
 
 private:
   uint64_t NextOrderKey();

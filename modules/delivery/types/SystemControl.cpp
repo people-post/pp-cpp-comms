@@ -11,7 +11,7 @@ void DeclareKinds(SystemControlFamily& family, std::vector<std::string> kinds) {
   bool long_kept = false;
   for (const std::string& type : kinds) {
     const MessageKind* kind = FindMessageKind(type);
-    if (kind == nullptr || (CarrierOf(*kind) != MessageCarrier::Lane && kind->line != MessageLine::Opening)) {
+    if (kind == nullptr || CarrierOf(*kind) != MessageCarrier::Lane) {
       continue; // undeclared (the registry test names it), or a stream kind: no lane age
     }
     longest = std::max(longest, AcceptedAgeMsOf(*kind));
