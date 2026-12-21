@@ -26,8 +26,8 @@ namespace pp::delivery {
  *
  * The first state (`issued`) is a line in the 1:1 chat: it rides the chat stream with a fallback text an older app
  * shows, and the invitee's line offers Join / Not now. Every later state has no line: it rides the control lane, kept
- * the relay's full window, to the devices whose card shows the node-relay invites feature (kNodeRelayInvitesFeature),
- * and fills the kept invite (ReceivedInvite, IssuedInvite). Stale-safe (MessageKind::stale): a device that missed a
+ * the relay's full window (an app that does not know the kind drops it unseen), and fills the kept invite
+ * (ReceivedInvite, IssuedInvite). Stale-safe (MessageKind::stale): a device that missed a
  * later state learns it from the relay, which refuses an ended or revoked invite.
  *
  * The family also owns the node relay's Local lines in the invitee's chat with its owner (RelayPayLines.h).

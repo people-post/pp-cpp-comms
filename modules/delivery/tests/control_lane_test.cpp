@@ -1,5 +1,4 @@
 #include "delivery/ControlLane.h"
-#include "delivery/types/MessageKinds.h"
 
 #include "delivery/DeliveryOutbox.h"
 #include "delivery/E2ePublicSessionKeys.h"
@@ -320,31 +319,6 @@ TEST_F(ControlLaneTest, LaneRecordsCarryTheirRetentionTier) {
   }
   EXPECT_EQ(send_typed("account:stranger", "card_ask", false).relay_ttl_s, kControlLaneRelayTtlMs / 1000);
   EXPECT_EQ(send_typed("account:stranger", "relay_grant", true).relay_ttl_s, 0) << "kept: the relay's full window";
-}
-
-// A kind gated on a device feature (relay_invite's later states) goes only to the devices whose card shows the
-// feature's bit, read at send time; none is assigned yet (pp-specs), so no device gets one and nothing is sent — not the
-// account copy either, whatever card we hold.
-TEST_F(ControlLaneTest, AGatedKindGoesToNoDeviceUntilItsFeatureHasABit) {
-  const DeviceFeatureGate* gate = FindDeviceFeatureGate(kNodeRelayInvitesFeature);
-  ASSERT_NE(gate, nullptr);
-  ASSERT_FALSE(gate->bit) << "when pp-specs assigns it, this test sends to the devices that show it";
-  const test::TestAccount bob = test::TestAccount::Make();
-  AccountCard card{.keys = bob.Card(), .nickname = "bob", .devices = {bob.device.Entry()}, .issued_at = 1};
-  card = SignAccountCard(card, [&bob](const ByteVector& bytes) { return bob.Sign(bytes); }).value();
-  ASSERT_TRUE(account_keys_->AddAccountCard(card, util::NowUnixMs(), "test"));
-  for (const std::string& peer : {bob.account_id, std::string("account:stranger")}) {
-    ControlSend renewal = To(peer);
-    renewal.control.payload_json = R"({"control_type":"relay_invite","detail":"{}"})";
-    EXPECT_FALSE(lane_->Send(renewal.peer_identity, renewal.control)) << peer;
-  }
-  ControlSend plain = To(bob.account_id); // an ungated kind still goes
-  ASSERT_TRUE(lane_->Send(plain.peer_identity, plain.control));
-  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-  while (relay_.Sent().empty() && std::chrono::steady_clock::now() < deadline) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(5));
-  }
-  EXPECT_EQ(relay_.Sent().size(), 1u) << "only the ungated one";
 }
 
 // No card for the peer (a first contact): the account copy, carrying the account pair's opener while unconfirmed —

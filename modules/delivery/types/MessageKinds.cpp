@@ -251,7 +251,6 @@ constexpr std::array kKinds = {
                 .lifetime_ms = kFull,
                 .line = L::Opening,
                 .fallback_text = "Node invitation. Update the app to see it.",
-                .feature = kNodeRelayInvitesFeature,
                 .stale = StaleRule::StaleSafe,
                 .applies_twice_alike = true},
     Local("relay_pay_card", "relay_invite", LocalScope::Account, L::News),
@@ -260,20 +259,10 @@ constexpr std::array kKinds = {
     Local("relay_node_stops", "relay_invite", LocalScope::Account, L::News),
 };
 
-// TODO(pp-specs): node_relay_invites has no device_features bit yet (CARD_ENTRIES.md § device_features names bits 0
-// and 1). Until one is assigned, no device shows it and nothing gated on it is sent.
-constexpr std::array kGates = {
-    DeviceFeatureGate{.feature = kNodeRelayInvitesFeature, .bit = std::nullopt},
-};
-
 } // namespace
 
 std::span<const MessageKind> MessageKinds() {
   return kKinds;
-}
-
-std::span<const DeviceFeatureGate> DeviceFeatureGates() {
-  return kGates;
 }
 
 const MessageKind* FindMessageKind(const std::string_view control_type) {
@@ -281,12 +270,6 @@ const MessageKind* FindMessageKind(const std::string_view control_type) {
     return kind.control_type == control_type;
   });
   return found == kKinds.end() ? nullptr : &*found;
-}
-
-const DeviceFeatureGate* FindDeviceFeatureGate(const std::string_view feature) {
-  const auto found = std::find_if(kGates.begin(), kGates.end(),
-                                  [feature](const DeviceFeatureGate& gate) { return gate.feature == feature; });
-  return found == kGates.end() ? nullptr : &*found;
 }
 
 std::string ControlTypeOf(const ThreadMessage& message) {
@@ -312,8 +295,8 @@ MessageCarrier CarrierOf(const MessageKind& kind) {
     case MessageCategory::Fact:
       break;
   }
-  // A line is history: the stream. A no-line Fact goes on the lane, where each device's copy is its own (so a feature
-  // gate holds) — but for the released ones apps already read on the stream (a group's events, a key rotation).
+  // A line is history: the stream. A no-line Fact goes on the lane, where an app that does not know its kind drops it
+  // unseen — but for the released ones apps already read on the stream (a group's events, a key rotation).
   return kind.line != MessageLine::None || kind.stays_on_stream ? MessageCarrier::Stream : MessageCarrier::Lane;
 }
 

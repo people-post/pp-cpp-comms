@@ -4,7 +4,7 @@
 
 Every system message kind (a System row's `control_type`) is declared once, in `delivery/types/MessageKinds.cpp`, by
 what it is. How it travels and for how long is derived from that declaration, not chosen per feature. The decisions
-are [projects/message-categories DECISIONS](../../projects/message-categories/DECISIONS.md) (MK001–MK008); the first
+are [projects/message-categories DECISIONS](../../projects/message-categories/DECISIONS.md) (MK001–MK008; MK006 and MK008 withdrawn); the first
 kind built on them end to end is the node relay invite ([contracts/RELAY_INVITE.md](../contracts/RELAY_INVITE.md)).
 
 ## Categories
@@ -21,10 +21,9 @@ kind built on them end to end is the node relay invite ([contracts/RELAY_INVITE.
 - **category**, **audience** (a contact, our own devices, or both), **lifetime**, **sender rule** (`MessageSender`:
   own account, contact, peer, group member, call participant, any account, no one), **line** (none, quiet, news, by
   message, opening), **released** (an app already out reads it: its wire bytes are fixed);
-- an unreleased stream kind: a **fallback text** an older app shows, which names neither the reader nor the sender,
-  and the **feature** its later states wait for;
-- a state Fact: its **stale rule** — catch-up (its current state is sent when a device first shows the feature) or
-  stale-safe (what a device missed, it learns where it acts: the service refuses);
+- an unreleased stream kind: a **fallback text** an older app shows, which names neither the reader nor the sender;
+- a state Fact: its **stale rule**, how a device that missed a state learns it — stale-safe, the only one built (it
+  learns where it acts: the service refuses);
 - a lane kind that lives longer than the seen store keeps ids (3 h): **applies twice alike**;
 - a Local line: its **scope** (account: derivable on every device; device: only the device that saw it).
 
@@ -68,19 +67,17 @@ device writes it only when it finds a fact the chat does not hold, and two devic
 same lines. Account-scoped lines are derivable on every device of the account; device-scoped ones (a send or receive
 failure, a chat held for a stranger, a group's owner unreachable, a group forked) are only the device's own.
 
-## Feature gates
+## Older apps
 
-A gate is a device feature, one bit per feature (not per kind) in the card's `device_features` entry, read per device
-at send time: the control lane gives a gated kind's record only to the devices whose card shows the bit (never the
-account copy), and refuses a send no device would read. A feature whose bit pp-specs has not assigned yet is pending: no
-device shows it, and nothing gated on it is sent. An older device gets no no-line Fact; the line it shows (the fallback
-text) never changes.
+A Fact with no line rides the lane. An app that doesn't know a lane kind drops it unseen (no family of its own owns
+it), so a no-line kind needs nothing more. A kind with a line carries a fallback text, the line an older app shows; it
+never changes there. There is no per-device gate.
 
 ## The kinds
 
 69 kinds: 20 Signals, 11 Asks, 29 Facts, 9 Local lines. Lifetime "—": never sent. The registry test
 (`message_kinds_test`) fails on a kind with no category, derived values that disagree, a stream kind with neither a
-fallback text nor a feature gate, or a fallback that names someone; each module's kinds test fails on a control type
+fallback text, a new no-line Fact off the lane, or a fallback that names someone; each module's kinds test fails on a control type
 its families own that is not declared.
 
 | Kind | Owner | Category | Audience | Sender | Lifetime | Line | Carrier |

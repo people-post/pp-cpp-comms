@@ -7,7 +7,6 @@
 #include "delivery/AutoKeyEstablishment.h"
 #include "core/crypto/CryptoUtil.h"
 #include "core/people/ContactIdentity.h"
-#include "core/people/DeviceFeatures.h"
 #include "core/people/IdentityStore.h"
 #include "common/Utilities.h"
 #include "delivery/types/SystemControl.h"
@@ -44,23 +43,6 @@ int64_t LaneRetryWindowMsOf(const ThreadMessage& control) {
 int64_t LaneTtlSecondsOf(const ThreadMessage& control) {
   const MessageKind* kind = KindOf(control);
   return kind != nullptr ? RelayTtlSecondsOf(*kind) : kControlLaneRelayTtlMs / 1000;
-}
-
-/**
- * The device-features bit a kind's lane records are gated on (MessageKinds: its `feature`): only a device whose card
- * holds the bit gets a copy. None for a kind with no feature; an error for a feature with no bit assigned yet (no
- * device holds it: nothing is sent).
- */
-Roe<std::optional<uint32_t>> LaneGateOf(const ThreadMessage& control) {
-  const MessageKind* kind = KindOf(control);
-  if (kind == nullptr || kind->feature.empty()) {
-    return std::optional<uint32_t>{};
-  }
-  const DeviceFeatureGate* gate = FindDeviceFeatureGate(kind->feature);
-  if (gate == nullptr || !gate->bit) {
-    return Error("control lane: no device reads " + std::string(kind->feature) + " yet");
-  }
-  return std::optional<uint32_t>(*gate->bit);
 }
 
 } // namespace
@@ -132,30 +114,12 @@ Roe<ControlLaneCopy> ControlLane::AccountCopyFor(const std::string& peer_identit
                          .key_init_b64 = std::move(session->key_init_b64)};
 }
 
-Roe<std::vector<ControlLaneCopy>> ControlLane::CopiesFor(const std::string& peer_identity,
-                                                         const std::optional<uint32_t> feature) {
+Roe<std::vector<ControlLaneCopy>> ControlLane::CopiesFor(const std::string& peer_identity) {
   std::vector<AccountCardDevice> devices;
   if (auto kept = peer_cards_.Kept(peer_identity); kept && kept->has_value() && (*kept)->newest_card) {
     devices = (*kept)->newest_card->devices;
-    if (feature) {
-      // Gated: each device by its own features on the card, read now (an older app's device gets no copy).
-      const auto features = core::DeviceFeaturesOf(*(*kept)->newest_card);
-      std::vector<AccountCardDevice> reading;
-      for (size_t i = 0; i < devices.size(); ++i) {
-        if (features && i < features->size() && ((*features)[i] & *feature) != 0) {
-          reading.push_back(devices[i]);
-        }
-      }
-      if (reading.empty()) {
-        return Error("control lane: no device of the peer's reads it");
-      }
-      devices = std::move(reading);
-    }
   }
-  if (feature && devices.empty()) {
-    return Error("control lane: no card of the peer's says what its devices read");
-  }
-  if (!feature && ControlLaneUsesAccountCopy(devices.size())) {
+  if (ControlLaneUsesAccountCopy(devices.size())) {
     auto copy = AccountCopyFor(peer_identity);
     if (!copy) {
       return copy.error();
@@ -198,11 +162,7 @@ Roe<void> ControlLane::Send(const std::string& peer_identity, const ThreadMessag
   if (!identity || identity->account_id.empty()) {
     return Error("Local account identity unavailable");
   }
-  auto gate = LaneGateOf(control);
-  if (!gate) {
-    return gate.error();
-  }
-  auto copies = CopiesFor(peer_identity, *gate);
+  auto copies = CopiesFor(peer_identity);
   if (!copies) {
     return copies.error();
   }

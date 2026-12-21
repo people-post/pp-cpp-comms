@@ -39,8 +39,7 @@ higher version is a new invite: it asks again (a kept answer is dropped); a `ren
   chat when there is one, else the public one): a line in both chats, news for the invitee (a preview, a wake), held
   and retried as any message, resent after a restart, mirrored to the owner's other devices.
 - **Every later state** (`renewed`, `ended`, `revoked`, an `answer`): the control lane, kept the relay's full window,
-  taken at any age within it, only to the devices whose card's `device_features` shows the node-relay invites bit.
-  That bit is not assigned yet (pp-specs CARD_ENTRIES.md names bits 0 and 1): until it is, no later state is sent.
+  taken at any age within it. An app that does not know the kind drops it unseen.
 
 ## Receiving
 
@@ -55,7 +54,8 @@ higher version is a new invite: it asks again (a kept answer is dropped); a `ren
 
 ## Stale-safe
 
-A device that missed a later state (no device of the account reads the lane yet) still shows the opening's Join. A
+A device that missed a later state (it was away past the relay's window, or its app does not read the lane kind)
+still shows the opening's Join. A
 Join first asks the relay (the pay status, the invite with it): `invite_required` means it no longer takes the invite
 (ended or revoked), and so does an invite past its `expires_at`. The Join is then refused at once with
 `relay_invite_ended`, nothing is added, the invite is dropped and the line reads ended. A relay not reached does not

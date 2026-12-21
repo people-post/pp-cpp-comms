@@ -33,9 +33,9 @@ the sender).
 **Date:** 2026-12-21
 **Status:** Proposed (in review with the pull request that builds it).
 **Decision:** A state Fact names its subject and carries one field per author: a state and a version the author
-raises. A receiver keeps the highest version per field; two authors are two fields. Each state-Fact kind declares one
-stale rule: **catch-up** (its current state is sent when a device first shows the feature) or **stale-safe** (the
-service where the Fact is acted on refuses a stale one, and the line then says so).
+raises. A receiver keeps the highest version per field; two authors are two fields. A state-Fact kind says how a
+device that missed a state learns it. **Stale-safe** is the only way built: the service where the Fact is acted on
+refuses a stale one, and the line then says so.
 **Rationale:** Copies that arrive late, twice or out of order, and a device that missed one, settle without ordering
 guarantees from the carrier.
 
@@ -44,8 +44,9 @@ guarantees from the carrier.
 **Date:** 2026-12-21
 **Status:** Proposed (in review with the pull request that builds it).
 **Decision:** A Fact with a line rides the stream: held, retried, resent after a restart and mirrored to our other
-devices as any message of ours, for its lifetime. To our own devices on the week lane, a no-line Fact is its second
-carrier. A Fact is never held as a stranger's message and never charged. The receiver refuses a sender its rule does
+devices as any message of ours, for its lifetime. A Fact with no line rides the lane. An app that doesn't know a lane
+kind drops it unseen, so a no-line kind needs nothing more. A kind with a line carries a fallback text. To our own
+devices on the week lane, a no-line Fact is its second carrier. A Fact is never held as a stranger's message and never charged. The receiver refuses a sender its rule does
 not allow. A Fact with no line never wakes. A Fact's line is in its own direct chat; elsewhere it shows as a Local
 line its receiver wrote.
 
@@ -58,27 +59,20 @@ line its receiver wrote.
 account (two devices that read the same answers write the same lines). Device-scoped lines are named as the exception:
 a send or receive failure, a chat held for a stranger, a group's owner unreachable, a group forked.
 
-## MK006 — Feature gates: per feature, per device, at send time
+## MK006 — Feature gates (withdrawn)
 
 **Date:** 2026-12-21
-**Status:** Proposed (in review with the pull request that builds it).
-**Decision:** A kind an older app does not read declares the feature its later states wait for. A feature is one bit
-in the card's `device_features` (one bit per feature, not per kind), read for each device at send time. Gated states
-ride the lane, which addresses devices one by one; the stream cannot (every device of a chat shares one numbering), so
-a no-line Fact is never on the stream. An older device gets no gated Fact; the line it shows is the kind's fallback
-text, which names neither the reader nor the sender, and never changes. A feature with no bit assigned is pending:
-nothing gated on it is sent.
-**Rejected:** a bit per kind; reading the account's features as a whole (one old device would hold back the rest, or
-an old device would be claimed for); new `device_features` bits from this repository (pp-specs owns the field).
+**Status:** Withdrawn in review, 2026-12-21. A released app drops a lane message that no family of its own owns, unseen,
+so a no-line Fact needs no gate (MK004). Nothing of it is built.
 
-## MK007 — The node relay invite is one state Fact (ND004)
+## MK007 — The node relay invite is one state Fact
 
 **Date:** 2026-12-21
 **Status:** Proposed (in review with the pull request that builds it).
 **Decision:** `relay_invite` is one Fact kind. Its subject is the relay and the invitee; the owner's field (issued,
 renewed, ended, revoked) and the invitee's (accepted, declined) are separate. The opening is a line in the 1:1 chat on
-the stream, with Join / Not now on the invitee's line and a fallback text; later states ride the lane to devices with
-the feature and fill the kept invite. It is stale-safe: a Join asks the relay first and is refused, with a line, for an
+the stream, with Join / Not now on the invitee's line and a fallback text; the later states (renewed, ended, revoked,
+the answer) ride the lane, are sent from this release on, and fill the kept invite. It is stale-safe: a Join asks the relay first and is refused, with a line, for an
 invite the relay no longer takes. The control-lane `relay_invite`, `relay_invite_ack` and `relay_invite_end` and the
 sweep's resend are removed without compatibility (no app released them); the renewal window and the revoke of an
 invitee no longer invitable stay. The invitee's payment lines (the card, payment seen, paid time ending, the node
@@ -86,12 +80,7 @@ stopping) are account-scoped Local lines in its chat with the owner.
 **Rationale:** The invite's delivery receipt is its line's delivery state; an ack and a daily resend duplicated what
 the stream already guarantees.
 
-## MK008 — The node-relay invites bit, pending at pp-specs
+## MK008 — The node-relay invites bit (withdrawn)
 
 **Date:** 2026-12-21
-**Status:** Proposed to pp-specs.
-**Decision:** The feature `node_relay_invites` needs one `device_features` bit: "reads `relay_invite`'s later states —
-renewed, ended, revoked, and the invitee's answer — on the control lane." The next free bit is 2. Until pp-specs
-assigns it, the gate is a named constant with no bit (`kNodeRelayInvitesFeature`): no renewal, end or answer is sent,
-and the relay's refusal (MK007's stale-safe Join) is what a device learns an end from. An invite then lasts its 90 days
-on the invitee's side.
+**Status:** Withdrawn in review, 2026-12-21, with MK006: no gate, so no `device_features` bit is asked of pp-specs.

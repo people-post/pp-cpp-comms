@@ -1,5 +1,6 @@
 // The message kinds' registry: every kind declares a category and what it derives agrees with it; a kind an older app
-// does not read carries a fallback line or waits for a feature (docs/architecture/MESSAGE_CATEGORIES.md).
+// does not read carries a fallback line, or has none and rides the lane, which such an app drops unseen
+// (docs/architecture/MESSAGE_CATEGORIES.md).
 #include "delivery/types/MessageKinds.h"
 
 #include "delivery/types/IControlLaneSeenStore.h"
@@ -52,7 +53,7 @@ TEST(MessageKindsTest, EveryKindIsDeclaredOnceWithAnOwnerAndARightfulShape) {
         EXPECT_EQ(kind.line, MessageLine::None) << "a Signal or an Ask is never a line";
         EXPECT_EQ(CarrierOf(kind), MessageCarrier::Lane);
         EXPECT_GT(kind.lifetime_ms, 0);
-        EXPECT_TRUE(kind.fallback_text.empty() && kind.feature.empty());
+        EXPECT_TRUE(kind.fallback_text.empty());
         EXPECT_EQ(kind.local, LocalScope::None);
         break;
       case MessageCategory::LocalLine:
@@ -99,7 +100,7 @@ TEST(MessageKindsTest, WhatAKindDerivesAgreesWithItsLifetime) {
   }
 }
 
-TEST(MessageKindsTest, AKindAnOlderAppDoesNotReadCarriesAFallbackOrWaitsForAFeature) {
+TEST(MessageKindsTest, AKindAnOlderAppDoesNotReadCarriesAFallbackOrRidesTheLane) {
   for (const MessageKind& kind : MessageKinds()) {
     SCOPED_TRACE(std::string(kind.control_type));
     if (kind.category != MessageCategory::Fact || kind.released) {
@@ -111,26 +112,14 @@ TEST(MessageKindsTest, AKindAnOlderAppDoesNotReadCarriesAFallbackOrWaitsForAFeat
       EXPECT_FALSE(kind.fallback_text.empty()) << "a visible Fact needs an English fallback";
       EXPECT_FALSE(NamesSomeone(kind.fallback_text)) << "a fallback names neither 'you' nor the sender";
     }
-    if (kind.line == MessageLine::None || kind.line == MessageLine::Opening) {
-      // Without a line (or a subject's later states): only devices that show the kind's feature get it.
-      ASSERT_FALSE(kind.feature.empty()) << "a no-line Fact needs a feature gate";
-      EXPECT_NE(FindDeviceFeatureGate(kind.feature), nullptr) << "an undeclared feature";
-      EXPECT_NE(kind.stale, StaleRule::NotState) << "catch-up or stale-safe: a device may gain the feature later";
+    if (kind.line == MessageLine::None) {
+      // No line: the lane, which an app that does not know the kind drops unseen. Nothing more is needed.
+      EXPECT_EQ(CarrierOf(kind), MessageCarrier::Lane) << "a new no-line Fact rides the lane";
     }
-  }
-}
-
-TEST(MessageKindsTest, AFeatureIsABitPerFeatureNotPerKind) {
-  std::set<uint32_t> bits;
-  for (const DeviceFeatureGate& gate : DeviceFeatureGates()) {
-    SCOPED_TRACE(std::string(gate.feature));
-    if (gate.bit) {
-      EXPECT_TRUE(bits.insert(*gate.bit).second) << "a bit spent twice";
-      EXPECT_GT(*gate.bit, (1u << 1)) << "bits 0 and 1 are the file features (CARD_ENTRIES.md)";
+    if (kind.line == MessageLine::Opening) {
+      // The opening is a line on the stream (with its fallback); the later states ride the lane.
+      EXPECT_EQ(CarrierOf(kind), MessageCarrier::Stream);
     }
-    const bool used = std::any_of(MessageKinds().begin(), MessageKinds().end(),
-                                  [&gate](const MessageKind& kind) { return kind.feature == gate.feature; });
-    EXPECT_TRUE(used) << "a feature no kind waits for";
   }
 }
 

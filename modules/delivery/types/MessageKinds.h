@@ -3,7 +3,6 @@
 #include "delivery/types/MessageRecordTypes.h"
 
 #include <cstdint>
-#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -60,7 +59,7 @@ enum class MessageSender : uint8_t {
 enum class MessageCarrier : uint8_t {
   /** The chat stream: ordered, stored as a row, sent again as the row is (a line's history). */
   Stream,
-  /** The control lane: never stored, applied while fresh and once; per device, so a feature gate can hold. */
+  /** The control lane: never stored, applied while fresh and once, a copy per device. */
   Lane,
   /** Not sent. */
   None,
@@ -78,17 +77,15 @@ enum class MessageLine : uint8_t {
   ByMessage,
   /**
    * The first state of a subject is a line (news), on the stream; the subject's later states have none and go on the
-   * lane, to the devices that read the kind's feature (a state Fact: MessageKind::stale).
+   * lane, where an app that does not know the kind drops them unseen (a state Fact: MessageKind::stale).
    */
   Opening,
 };
 
-/** What a state Fact relies on for a device that gains its feature after a state was sent (and so never got it). */
+/** How a device that missed a state of a state Fact learns it. */
 enum class StaleRule : uint8_t {
-  /** Not a state: an event, or a kind every device reads. */
+  /** Not a state: an event. */
   NotState,
-  /** Its current state is sent when a device first shows the feature. */
-  CatchUp,
   /** Safe when its last state never arrived: acting on the stale one ends in a clear refusal (and a line saying so). */
   StaleSafe,
 };
@@ -115,15 +112,13 @@ struct MessageKind {
   /** How long it is worth delivering (Unix ms span); 0 for a Local line. Everything time-bound derives from it. */
   int64_t lifetime_ms = 0;
   MessageLine line = MessageLine::None;
-  /** An app already released reads it: its wire bytes are fixed, and it needs no fallback or feature gate. */
+  /** An app already released reads it: its wire bytes are fixed, and it needs no fallback. */
   bool released = false;
   /**
    * A visible Fact an older app does not read: the English `text` it carries, which such an app shows as the line. It
    * names neither "you" nor the sender: the sender's own older devices get it too.
    */
   std::string_view fallback_text;
-  /** A no-line Fact (or later state) an older app does not read: the feature (DeviceFeatureGate) a device must show. */
-  std::string_view feature;
   StaleRule stale = StaleRule::NotState;
   /**
    * Applied twice, it has the same effect (a newer version is kept, a duplicate id dropped): needed when it lives longer
@@ -138,28 +133,12 @@ struct MessageKind {
   bool stays_on_stream = false;
 };
 
-/**
- * A device feature a kind's sends wait for (pp-specs contracts/relay/CARD_ENTRIES.md § device_features): a bit per
- * feature, not per kind. A feature with no bit assigned yet is pending: no device shows it, so nothing gated on it is
- * sent.
- */
-struct DeviceFeatureGate {
-  std::string_view feature;
-  /** Its `device_features` bit; none: pending (pp-specs has not assigned it). */
-  std::optional<uint32_t> bit;
-};
-
 /** The relay's own window for a record that names no `ttl_s`: a chat stream's, or a lane record's kept full. */
 inline constexpr int64_t kRelayFullWindowMs = 90LL * 24 * 60 * 60 * 1000;
-/** The node-relay invites feature: understands relay_invite's later states (renewed, ended, revoked, answered). */
-inline constexpr const char kNodeRelayInvitesFeature[] = "node_relay_invites";
 
 /** Every declared kind. */
 std::span<const MessageKind> MessageKinds();
-/** Every feature a kind may be gated on. */
-std::span<const DeviceFeatureGate> DeviceFeatureGates();
 const MessageKind* FindMessageKind(std::string_view control_type);
-const DeviceFeatureGate* FindDeviceFeatureGate(std::string_view feature);
 /** `message`'s `control_type` (a System message's payload); empty when it names none. */
 std::string ControlTypeOf(const ThreadMessage& message);
 /** The declared kind of `message`; none for a message that is not a System one, names no type, or an undeclared one. */

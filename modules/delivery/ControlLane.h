@@ -59,9 +59,7 @@ public:
    * addresses may not hold it (ControlLaneCarriesCard: one this device has not sent the card yet, a device just linked
    * to the peer's account too): `with_card` (or `urgent`) when the caller knows it may not. The relay keeps it by tier
    * (a call's kLiveSessionSignalRelayTtlS, a device list's kDeviceListRelayTtlS, else kControlLaneRelayTtlMs), or its
-   * full window with `keep` (state the peer needs whenever it is back). A kind gated on a device feature
-   * (MessageKinds: `feature`) goes only to the devices whose card holds its bit; refused when none does, or the feature
-   * has no bit yet.
+   * full window with `keep` (state the peer needs whenever it is back).
    */
   Roe<void> Send(const std::string& peer_identity, const ThreadMessage& control, bool urgent = false,
                  bool with_card = false, bool keep = false);
@@ -85,11 +83,9 @@ private:
   /**
    * The copies a send to `peer_identity` goes as: one per device on its newest card we hold, each under that device
    * pair's session — or the account copy, under the account pair's. A device whose session cannot be had is left out
-   * (logged). With `feature` (a gated kind's bit, MessageKinds), only the devices whose card features hold it, and
-   * never the account copy.
+   * (logged).
    */
-  Roe<std::vector<ControlLaneCopy>> CopiesFor(const std::string& peer_identity,
-                                              std::optional<uint32_t> feature = std::nullopt);
+  Roe<std::vector<ControlLaneCopy>> CopiesFor(const std::string& peer_identity);
   /** The account copy to `peer_identity` (a first contact: we hold no card for it). */
   Roe<ControlLaneCopy> AccountCopyFor(const std::string& peer_identity);
   /** The ids of the devices on `peer_identity`'s newest card we hold (none: no card). */
