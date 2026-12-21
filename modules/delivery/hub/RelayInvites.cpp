@@ -586,12 +586,12 @@ Roe<void> RelayInvites::Answer(const RelayId& relay_id, const char* state) {
     ports_.mark(owner, answer); // our line reads joined / declined
   }
   if (auto message = relay_invite::BuildAnswer(relay_id, answer.invitee, *answer.answer)) {
-    const LaterState state{
+    const LaterState later{
         .to = owner,
         .message = std::move(*message),
         .handoff = {
             .relay_id = relay_id, .invitee = answer.invitee, .owner = false, .version = answer.answer->version}};
-    if (auto sent = SendLater(state); !sent) {
+    if (auto sent = SendLater(later); !sent) {
       Log().info << "answer to " << relay_id.ToString() << " not sent: " << sent.error().message;
     }
   }
