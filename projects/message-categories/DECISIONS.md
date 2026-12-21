@@ -52,11 +52,11 @@ devices as any message of ours, for its lifetime. A Fact with no line rides the 
 kind drops it unseen, so a no-line kind needs nothing more. A kind with a line carries a fallback text. On the lane a
 Fact has arrived once it is handed to the relay, which keeps it for its tier; its sender tries for the kind's lifetime
 while the app runs. Across a restart the sender keeps a mark per field of its own, "handed over at version n"
-(`HandOverMark`), and at a start sends the kept state when the mark is behind; there is no ack and no sweep. To our own
-devices on the week lane, a no-line Fact is its second carrier. A Fact is never held as a stranger's message and
-never charged. The receiver refuses a sender its rule does not allow, and fails closed: a rule it cannot check (its
-port not bound) refuses. A Fact with no line never wakes. A Fact's line is in its own direct chat; elsewhere it shows
-as a Local line its receiver wrote.
+(`HandOverMark`), and at a start sends the kept state when the mark is behind; there is no ack and no sweep. A no-line
+Fact to our own devices rides the lane too. A Fact is never held as a stranger's message and never charged. The receiver
+refuses a sender its rule does not allow, and fails closed: a rule it cannot check (its port not bound) refuses. A Fact
+with no line never wakes. A Fact's line is in its own direct chat; elsewhere it shows as a Local line its receiver
+wrote.
 
 ## MK005 — Local lines are derived, with deterministic ids
 
@@ -77,14 +77,15 @@ so a no-line Fact needs no gate (MK004). Nothing of it is built.
 
 **Date:** 2026-12-21
 **Status:** Proposed (in review with the pull request that builds it).
-**Decision:** `relay_invite` is one Fact kind. Its subject is the relay and the invitee; the owner's field (issued,
+**Decision:** `node_invite` is one Fact kind. Its subject is the relay and the invitee; the owner's field (issued,
 renewed, ended, revoked) and the invitee's (accepted, declined) are separate. Its sender rule is a contact; its audience
 is both, so a later state also goes to the sender's own other devices: the owner's see the end and the answer, the
 invitee's stop offering Join. The opening is a line in the 1:1 chat on the stream, with Join / Not now on the invitee's
 line and a fallback text; the later states (renewed, ended, revoked, the answer) ride the lane, are sent from this
 release on, and fill the kept invite. It is stale-safe: a Join asks the relay first and is refused, with a line, for an
 invite the relay no longer takes. The control-lane `relay_invite`, `relay_invite_ack` and `relay_invite_end` and the
-sweep's resend are removed without compatibility (no app released them); the renewal window and the revoke of an invitee
+sweep's resend are removed. The 1.2 release candidates carry those lane types, which is why the kind takes a new name;
+no compatibility with them is kept, and their names are retired (MK001). The renewal window and the revoke of an invitee
 no longer invitable stay. The invitee's payment lines (the card, payment seen, paid time ending, the node stopping) are
 account-scoped Local lines in its chat with the owner.
 **Rationale:** The invite's delivery receipt is its line's delivery state; an ack and a daily resend duplicated what

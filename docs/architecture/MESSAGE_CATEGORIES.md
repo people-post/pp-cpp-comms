@@ -55,7 +55,7 @@ message), a store's catalog checks of `send_failure` and `stranger_held`, and a 
    word, so every receiver settles alike). Two authors write two fields; neither overwrites the other's.
 2. A Fact rides the stream when it is a line, and is then held, retried and resent after a restart as any message of
    ours (`StoredFactResendAllowed`), for its lifetime; it is mirrored to our other devices as a sent copy. A Fact with no
-   line rides the lane, per device; to our own devices on the week lane it is the Fact's second carrier.
+   line rides the lane, per device; to our own devices too.
 3. On the lane, a Fact has **arrived** once it is handed to the relay, which keeps it for its tier (or a link carried
    it): the outbox tells its sender once, at the end (`DeliveryRequest::on_handed`, `ControlLane::Send`'s
    `LaneHanded`), and tries for the kind's lifetime while the app runs. Across a restart the sender keeps a mark per
