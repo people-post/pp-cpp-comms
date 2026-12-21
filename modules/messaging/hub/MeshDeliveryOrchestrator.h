@@ -404,7 +404,9 @@ public:
                          WorkerLane lane = WorkerLane::Critical) {
     delivery_.SendControlToMany(std::move(sends), std::move(done), lane);
   }
-  Roe<void> NotifyOwnDevices(const ThreadMessage& control) { return delivery_.NotifyOwnDevices(control); }
+  Roe<void> NotifyOwnDevices(const ThreadMessage& control, LaneHanded on_handed = {}, bool fact = false) {
+    return delivery_.NotifyOwnDevices(control, std::move(on_handed), fact);
+  }
 
 private:
   /** The constructor's steps: card hooks (our card's changes). */

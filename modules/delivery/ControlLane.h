@@ -34,6 +34,8 @@ enum class SiblingNotice {
   SentCopy,
   /** A family's lane signaling (a call taken here): fresh only, kept by its tier (kLiveSessionSignalRelayTtlS for a live session's). */
   Signal,
+  /** A Fact of ours whose audience holds our own devices (MessageAudience::Both): kept by its kind's tier. */
+  Fact,
 };
 
 /**
@@ -77,7 +79,7 @@ public:
    * after the card changed; the relay keeps a signal by its tier, a device list kDeviceListRelayTtlS, a sent copy its
    * full window.
    */
-  Roe<void> NotifySiblings(const ThreadMessage& notice, SiblingNotice kind);
+  Roe<void> NotifySiblings(const ThreadMessage& notice, SiblingNotice kind, LaneHanded on_handed = {});
 
 private:
   uint64_t NextOrderKey();

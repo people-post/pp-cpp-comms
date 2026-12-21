@@ -253,11 +253,15 @@ void DeliveryHost::SendControlToMany(std::vector<ControlSend> sends, ControlSend
   control_lane_.SendToMany(std::move(sends), std::move(done), lane);
 }
 
-Roe<void> DeliveryHost::NotifyOwnDevices(const ThreadMessage& control) {
+Roe<void> DeliveryHost::NotifyOwnDevices(const ThreadMessage& control, LaneHanded on_handed, const bool fact) {
   if (auto card = own_cards_.Card(util::NowUnixMs()); !card || card->devices.size() < 2) {
+    if (on_handed) {
+      on_handed(true); // no other device of ours
+    }
     return {};
   }
-  return control_lane_.NotifySiblings(control, SiblingNotice::Signal);
+  return control_lane_.NotifySiblings(control, fact ? SiblingNotice::Fact : SiblingNotice::Signal,
+                                      std::move(on_handed));
 }
 
 void DeliveryHost::SetRelayGrantStore(IRelayGrantStore* store) {

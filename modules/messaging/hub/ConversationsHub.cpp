@@ -2432,13 +2432,18 @@ void ConversationsHub::WireRelayGrants() {
   // The relays that accept a message's copies are noted on its row (a node relay's on the background, maybe later).
   relays_.Clients().Sender().SetOnCopyAccepted(mesh_messaging_->CopyAcceptedHook());
   system_controls_.Bind(grants.Family());
-  // Each kind's sender rule (MessageKinds): our own devices' kinds from our account only; a peer's from an account we
-  // share a chat with (a contact, a group's member), not blocked.
+  // Each kind's sender rule (MessageKinds): our own devices' kinds from our account only; a contact's from a contact
+  // not blocked; a peer's from an account we share a chat with (a contact, a group's member), not blocked.
   system_controls_.SetSenderRules(
       {.own_account = [identity = identity_]() -> std::string {
          auto account = identity->GetAccountId();
          return account ? *account : std::string();
        },
+       .contact =
+           [contacts = contacts_](const std::string& account) {
+             auto contact = contacts->FindByIdentity(account, mesh::ContactIdKind::Account);
+             return contact && *contact && (*contact)->trust != TrustLevel::Blocked;
+           },
        .peer = [peers = grant_peers_.get()](
                    const std::string& account) { return peers->Granted(account) && !peers->IsBlocked(account); }});
   // Invites to node relays (relay_invite): the opening a line in the 1:1 chat with the other account, sent, held and
@@ -2496,6 +2501,10 @@ void ConversationsHub::WireRelayGrants() {
        },
        .send = [this](const std::string& account, const ThreadMessage& message, LaneHanded on_handed) -> Roe<void> {
          return mesh_messaging_ ? mesh_messaging_->SendControl(account, message, false, false, std::move(on_handed))
+                                : Roe<void>(Error("messaging is down"));
+       },
+       .notify_own = [this](const ThreadMessage& message, LaneHanded on_handed) -> Roe<void> {
+         return mesh_messaging_ ? mesh_messaging_->NotifyOwnDevices(message, std::move(on_handed), true)
                                 : Roe<void>(Error("messaging is down"));
        },
        .mark =

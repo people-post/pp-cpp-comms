@@ -39,7 +39,7 @@ kind built on them end to end is the node relay invite ([contracts/RELAY_INVITE.
 | Whether it is in a chat's timeline | category, carrier, line, the chat | `InTimeline`, `HiddenInDirectThread` |
 | Whether it is news, or quiet | line | `QuietByKind`, `IsNewsInDirectThread` |
 | Whether it may wake | line (none or quiet: never) | `MayWakeByKind`; `RaisesWakePush` |
-| Who may send it | sender rule | `SystemControlRegistry::Admit` (own account, contact, peer); the family for the rest |
+| Who may send it | sender rule; our own account too when the audience is both | `SystemControlRegistry::Admit` (own account, contact, peer); the family for the rest |
 | A Local line's id | its type and its subject | `LocalLineId` |
 
 The predicate replaced the per-feature lists: the transcript's and the inbox preview's membership and roster checks,
@@ -151,7 +151,7 @@ its families own that is not declared.
 | `psk_rotate` | public chat keys | Fact | Contact | AnyAccount | 90 d | none | stream |
 | `send_failure` | delivery | LocalLine | OwnDevices | NoOne | — | quiet | none |
 | `stranger_held` | delivery | LocalLine | OwnDevices | NoOne | — | quiet | none |
-| `relay_invite` | relay_invite | Fact | Contact | Peer | 90 d | opening | stream |
+| `relay_invite` | relay_invite | Fact | Both | Contact | 90 d | opening | stream |
 | `relay_pay_card` | relay_invite | LocalLine | OwnDevices | NoOne | — | news | none |
 | `relay_pay_seen` | relay_invite | LocalLine | OwnDevices | NoOne | — | quiet | none |
 | `relay_pay_ending` | relay_invite | LocalLine | OwnDevices | NoOne | — | news | none |

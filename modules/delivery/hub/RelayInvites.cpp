@@ -70,12 +70,36 @@ Roe<void> RelayInvites::SendLater(const LaterState& state) {
   if (!ports_.send) {
     return Error("relay invite: no lane");
   }
+  // Two copies (the other account's devices, our own): handed over once both are; given up at either's failure.
+  struct Both {
+    std::mutex mu;
+    int left = 2;
+    bool failed = false;
+  };
+  auto both = std::make_shared<Both>();
   const HandOff handoff = state.handoff;
-  return ports_.send(state.to, state.message, [this, handoff](const bool handed) {
-    if (handed) {
+  auto handed = [this, both, handoff](const bool ok) {
+    bool done = false;
+    {
+      std::lock_guard lock(both->mu);
+      both->failed |= !ok;
+      done = --both->left == 0 && !both->failed;
+    }
+    if (done) {
       Handed(handoff);
     }
-  });
+  };
+  if (auto sent = ports_.send(state.to, state.message, handed); !sent) {
+    return sent;
+  }
+  auto own = ports_.notify_own ? ports_.notify_own(state.message, handed)
+                               : Roe<void>(Error("relay invite: no lane to our devices"));
+  if (!own) {
+    Log().info << "invite state for " << handoff.relay_id.ToString()
+               << " not sent to our other devices: " << own.error().message;
+    handed(false); // a start sends it again, to both
+  }
+  return {};
 }
 
 void RelayInvites::Handed(const HandOff& handoff) {
@@ -291,8 +315,14 @@ Roe<void> RelayInvites::OnFact(const relay_invite::Fact& fact, const std::string
   if (fact.owner && fact.invitee == ours) {
     return OnOwnersField(fact, sender, message);
   }
-  if (fact.answer && fact.invitee == sender) {
+  if (fact.owner && sender == ours) {
+    return OnOwnOwnersField(fact); // another device of ours, the owner, told the invitee
+  }
+  if (fact.answer && fact.invitee == sender && sender != ours) {
     return OnAnswer(fact, sender);
+  }
+  if (fact.answer && fact.invitee == ours && sender == ours) {
+    return OnOwnAnswer(fact); // another device of ours answered
   }
   return Error("relay invite: not the sender's to send us");
 }
@@ -394,15 +424,79 @@ Roe<void> RelayInvites::OnAnswer(const relay_invite::Fact& fact, const std::stri
         }
       }
     }
-    if (!changed) {
+    if (changed) {
+      if (auto replaced = store_.Replace(list); !replaced) {
+        return replaced.error();
+      }
+    }
+  }
+  // Our line, on this device too when another of ours sent the invite (the line merges only a newer answer).
+  if (ports_.mark) {
+    ports_.mark(sender, relay_invite::Fact{.relay_id = fact.relay_id, .invitee = sender, .answer = fact.answer});
+  }
+  Changed();
+  return {};
+}
+
+Roe<void> RelayInvites::OnOwnOwnersField(const relay_invite::Fact& fact) {
+  {
+    std::lock_guard lock(mu_);
+    OurNodeRelaysList list = store_.List();
+    const std::string ours = Ours();
+    bool changed = false;
+    for (OurNodeRelay& relay : list.relays) {
+      if (relay.relay_id != fact.relay_id || relay.owner != ours) {
+        continue;
+      }
+      for (IssuedInvite& issued : relay.invites) {
+        if (issued.invitee_account_id != fact.invitee || !IsNewer(issued.owner, *fact.owner)) {
+          continue;
+        }
+        issued.owner = *fact.owner;
+        issued.owner_handed.Handed(fact.owner->version); // the device that sent it hands it over, not this one
+        if (fact.invite) {
+          issued.issued_at = fact.invite->issued_at;
+          issued.expires_at = fact.invite->expires_at;
+        }
+        changed = true;
+      }
+      std::erase_if(relay.invites, [](const IssuedInvite& issued) { return !issued.Live(); });
+    }
+    if (changed) {
+      if (auto replaced = store_.Replace(list); !replaced) {
+        return replaced.error();
+      }
+    }
+  }
+  if (ports_.mark) {
+    ports_.mark(fact.invitee,
+                relay_invite::Fact{.relay_id = fact.relay_id, .invitee = fact.invitee, .owner = fact.owner});
+  }
+  Changed();
+  return {};
+}
+
+Roe<void> RelayInvites::OnOwnAnswer(const relay_invite::Fact& fact) {
+  std::string owner;
+  {
+    std::lock_guard lock(mu_);
+    OurNodeRelaysList list = store_.List();
+    const auto held = std::find_if(list.received.begin(), list.received.end(),
+                                   [&fact](const ReceivedInvite& r) { return r.invite.relay_id == fact.relay_id; });
+    if (held == list.received.end()) {
+      return {}; // no invite here to answer: nothing to show
+    }
+    owner = held->invite.provider;
+    if (!KeepNewer(held->answer, *fact.answer)) {
       return {};
     }
+    held->answer_handed.Handed(fact.answer->version); // the device that answered hands it over
     if (auto replaced = store_.Replace(list); !replaced) {
       return replaced.error();
     }
   }
   if (ports_.mark) {
-    ports_.mark(sender, relay_invite::Fact{.relay_id = fact.relay_id, .invitee = sender, .answer = fact.answer});
+    ports_.mark(owner, relay_invite::Fact{.relay_id = fact.relay_id, .invitee = fact.invitee, .answer = fact.answer});
   }
   Changed();
   return {};
@@ -509,8 +603,7 @@ std::vector<ReceivedInvite> RelayInvites::Pending() const {
   const OurNodeRelaysList list = store_.List();
   std::vector<ReceivedInvite> pending;
   for (const ReceivedInvite& received : list.received) {
-    const bool declined = received.answer && received.answer->state == relay_invite::kDeclined;
-    if (list.Find(received.invite.relay_id) == nullptr && !declined &&
+    if (list.Find(received.invite.relay_id) == nullptr && !received.answer &&
         relay_invite::Fact{.owner = received.owner}.Live()) {
       pending.push_back(received);
     }

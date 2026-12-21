@@ -39,18 +39,24 @@ higher version is a new invite: it asks again (a kept answer is dropped); a `ren
   chat when there is one, else the public one): a line in both chats, news for the invitee (a preview, a wake), held
   and retried as any message, resent after a restart, mirrored to the owner's other devices.
 - **Every later state** (`renewed`, `ended`, `revoked`, an `answer`): the control lane, kept the relay's full window,
-  taken at any age within it. An app that does not know the kind drops it unseen. It has arrived once the relay took
-  it; the sender keeps a mark per field (`IssuedInvite::owner_handed`, `ReceivedInvite::answer_handed`) and at a start
+  taken at any age within it, to the other account's devices and to the sender's own other devices (the kind's
+  audience is both: the owner's other devices see the end and the answer, the invitee's stop offering Join). An app
+  that does not know the kind drops it unseen. It has arrived once the relay took both copies; the sender keeps a mark per field (`IssuedInvite::owner_handed`, `ReceivedInvite::answer_handed`) and at a start
   sends a state whose mark is behind once more (`RelayInvites::Resume`; a renewal carries the same invite, signed
   again). A revoke is kept, no longer listed, until it is handed over.
 
 ## Receiving
 
+- The sender rule is a contact (not blocked); our own account too, for a state another device of ours sent.
 - An owner's field is taken from the account the invite names as its provider, the invite checked under that
   account's kept key, naming us. `issued` and `renewed` keep the invite (`ReceivedInvite`: the invite, its link, the
-  owner's field, our answer), which `PendingRelayInvites` lists while it is live, not declined and its relay not added.
+  owner's field, our answer), which `PendingRelayInvites` lists while it is live, unanswered and its relay not added.
   `ended` and `revoked` drop it, and the relay when we added it.
-- An answer is taken from the invitee only, kept beside our issued invite (`IssuedInvite::answer`).
+- An answer is taken from the invitee only, kept beside our issued invite (`IssuedInvite::answer`); our line takes it
+  on every device of the owner's.
+- From another device of ours: the owner's field updates the issued invite this device keeps, if any (a revoke drops
+  it), and our line; our answer is kept beside the received invite (no Join offered here) and marks our line. The
+  device that sent it hands it over; this one never sends it again.
 - The invitee's row of the opening is marked as its own to answer (`to_us` in the stored payload, never on the wire)
   and offers two chat actions, `accept_relay_invite` (Join) and `decline_relay_invite` (Not now), each with
   `relay_id`, while the invite is live and unanswered.

@@ -19,6 +19,7 @@
 #include <set>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "delivery/types/Names.h"
@@ -83,6 +84,15 @@ struct Side {
       }
       return {};
     };
+    ports.notify_own = [this](const ThreadMessage& message, LaneHanded on_handed) -> Roe<void> {
+      own.push_back(message);
+      if (hand_over) {
+        on_handed(true);
+      } else {
+        waiting.push_back(std::move(on_handed));
+      }
+      return {};
+    };
     ports.mark = [this](const std::string& account, const relay_invite::Fact& fact) {
       marked.emplace_back(account, fact);
     };
@@ -115,6 +125,8 @@ struct Side {
   OurNodeRelaysStore store;
   std::vector<std::pair<std::string, ThreadMessage>> opened;
   std::vector<std::pair<std::string, ThreadMessage>> sent;
+  /** What it sent our own other devices. */
+  std::vector<ThreadMessage> own;
   std::vector<std::pair<std::string, relay_invite::Fact>> marked;
   /** The rows this side stored of what it took in. */
   std::vector<ThreadMessage> rows;
@@ -149,24 +161,32 @@ protected:
   }
   void TearDown() override { fs::remove_all(dir_); }
 
-  /** Delivers what `from` opened and sent to `to` since last time; `to` keeps the rows. */
-  void Deliver(Side& from, RelayInvites& to_invites, Side& to) {
-    auto opened = std::move(from.opened);
-    auto sent = std::move(from.sent);
-    from.opened.clear();
-    from.sent.clear();
+  /**
+   * Delivers what `from` opened and sent since last time to each device in `to` of the account it went to (what it sent
+   * our own other devices: to those of its own account); each keeps the rows.
+   */
+  void Deliver(Side& from, const std::vector<std::pair<RelayInvites*, Side*>>& to) {
+    auto opened = std::exchange(from.opened, {});
+    auto sent = std::exchange(from.sent, {});
+    for (const ThreadMessage& message : std::exchange(from.own, {})) {
+      sent.emplace_back(from.me.id, message);
+    }
     for (auto* carried : {&opened, &sent}) {
-      for (auto& [account, message] : *carried) {
-        if (account != to.me.id) {
-          continue;
+      for (auto& [account, carried_message] : *carried) {
+        for (auto& [invites, side] : to) {
+          if (account != side->me.id || side == &from) {
+            continue;
+          }
+          ThreadMessage message = carried_message;
+          auto fact = relay_invite::Parse(message);
+          ASSERT_TRUE(fact && *fact);
+          ASSERT_TRUE(invites->OnFact(**fact, from.me.id, message)) << "taken";
+          side->rows.push_back(message);
         }
-        auto fact = relay_invite::Parse(message);
-        ASSERT_TRUE(fact && *fact);
-        ASSERT_TRUE(to_invites.OnFact(**fact, from.me.id, message)) << "taken";
-        to.rows.push_back(message);
       }
     }
   }
+  void Deliver(Side& from, RelayInvites& to_invites, Side& to) { Deliver(from, {{&to_invites, &to}}); }
 
   fs::path dir_ = fs::temp_directory_path() / ("relay_invites_" + std::to_string(std::random_device{}()));
   std::map<std::string, Account> known_;
@@ -417,6 +437,41 @@ TEST_F(RelayInvitesTest, ALaterStateNotHandedOverIsSentOnceAtTheNextStart) {
     bob.Resume();
     EXPECT_TRUE(ann_.sent.empty() && bob_.sent.empty()) << "every mark current: nothing sent";
   }
+}
+
+// The later states' audience is both accounts' devices: an answer reaches the invitee's other device (it stops
+// offering Join) and the owner's; an end reaches the owner's other device (its line reads ended).
+TEST_F(RelayInvitesTest, AnAnswerAndAnEndReachTheOtherDevicesOfBothAccounts) {
+  Side ann_phone(ann_.me, (dir_ / "ann_phone").string());
+  Side bob_phone(bob_.me, (dir_ / "bob_phone").string());
+  RelayInvites ann(ann_.store, ann_.Ports(&known_));
+  RelayInvites ann_other(ann_phone.store, ann_phone.Ports(&known_));
+  RelayInvites bob(bob_.store, bob_.Ports(&known_));
+  RelayInvites bob_other(bob_phone.store, bob_phone.Ports(&known_));
+  ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
+  Deliver(ann_, {{&bob, &bob_}, {&bob_other, &bob_phone}});
+  ASSERT_EQ(bob_other.Pending().size(), 1u) << "every device of Bob's offers Join";
+
+  ASSERT_TRUE(bob.Join(IdOf(0x21)));
+  ASSERT_EQ(bob_.own.size(), 1u) << "the answer to Bob's other devices too";
+  Deliver(bob_, {{&ann, &ann_}, {&ann_other, &ann_phone}, {&bob_other, &bob_phone}});
+  EXPECT_TRUE(bob_other.Pending().empty()) << "answered on another device: no Join offered here";
+  ASSERT_EQ(bob_phone.marked.size(), 1u) << "its line reads joined";
+  EXPECT_EQ(bob_phone.marked[0].second.answer, (FactField{"accepted", 1}));
+  EXPECT_TRUE(relay_invite::Merge(bob_phone.rows[0], bob_phone.marked[0].second));
+  EXPECT_TRUE(bob_phone.rows[0].chat_actions.empty());
+  EXPECT_TRUE(bob_phone.sent.empty() && bob_phone.own.empty()) << "the device that answered hands it over";
+  ASSERT_EQ(ann_phone.marked.size(), 1u) << "the owner's other device sees the answer";
+  EXPECT_EQ(ann_phone.marked[0].second.answer, (FactField{"accepted", 1}));
+
+  ASSERT_TRUE(ann.Revoke(bob_.me.id, false));
+  ASSERT_EQ(ann_.own.size(), 1u) << "the end to Ann's other devices too";
+  Deliver(ann_, {{&bob, &bob_}, {&bob_other, &bob_phone}, {&ann_other, &ann_phone}});
+  ASSERT_EQ(ann_phone.marked.size(), 2u) << "the owner's other device sees the end";
+  EXPECT_EQ(ann_phone.marked[1].second.owner, (FactField{"revoked", 2}));
+  EXPECT_EQ(ann_phone.marked[1].first, bob_.me.id) << "in its chat with the invitee";
+  EXPECT_TRUE(bob_other.Pending().empty());
+  EXPECT_TRUE(bob_phone.store.List().received.empty()) << "the end dropped it on every device";
 }
 
 TEST(RelayInviteFactTest, ItsFieldsRoundTripAndMergeKeepsTheNewestOfEach) {

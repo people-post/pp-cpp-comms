@@ -260,7 +260,7 @@ void ControlLane::SendToMany(std::vector<ControlSend> sends, ControlSendsDone do
   }
 }
 
-Roe<void> ControlLane::NotifySiblings(const ThreadMessage& notice, const SiblingNotice kind) {
+Roe<void> ControlLane::NotifySiblings(const ThreadMessage& notice, const SiblingNotice kind, LaneHanded on_handed) {
   auto identity = identity_.Get();
   if (!identity || identity->account_id.empty() || !identity->registered) {
     return Error("Local account identity unavailable");
@@ -317,7 +317,8 @@ Roe<void> ControlLane::NotifySiblings(const ThreadMessage& notice, const Sibling
                                .message_id = message_id,
                                .relay_recipient = identity->account_id,
                                .critical_lane = true,
-                               .control_window_ms = LaneRetryWindowMsOf(notice)});
+                               .control_window_ms = LaneRetryWindowMsOf(notice),
+                               .on_handed = std::move(on_handed)});
   return {};
 }
 

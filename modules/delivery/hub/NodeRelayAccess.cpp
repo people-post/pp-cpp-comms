@@ -116,6 +116,15 @@ void NodeRelayAccess::Open(const std::string& data_dir, Ports ports) {
     }
     return send ? send(account, message, std::move(on_handed)) : Roe<void>(Error("relay invite: messaging is not up"));
   };
+  invites.notify_own = [this](const ThreadMessage& message, LaneHanded on_handed) -> Roe<void> {
+    std::function<Roe<void>(const ThreadMessage&, LaneHanded)> notify_own;
+    {
+      std::lock_guard lock(mu_);
+      notify_own = account_ports_.notify_own;
+    }
+    return notify_own ? notify_own(message, std::move(on_handed))
+                      : Roe<void>(Error("relay invite: messaging is not up"));
+  };
   invites.mark = [this](const std::string& account, const relay_invite::Fact& fact) {
     std::function<void(const std::string&, const relay_invite::Fact&)> mark;
     {

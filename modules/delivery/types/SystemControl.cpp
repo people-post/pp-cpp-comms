@@ -104,6 +104,12 @@ Roe<void> SystemControlRegistry::Admit(const SystemControlFamily& family, const 
     rules = rules_;
   }
   const std::string& sender = context.sender_identity;
+  if (kind->audience == MessageAudience::Both && rules && rules->own_account) {
+    // Its audience holds our own devices too: another of ours tells us what it sent.
+    if (const std::string own = rules->own_account(); !own.empty() && sender == own) {
+      return {};
+    }
+  }
   switch (kind->sender) {
     case MessageSender::OwnAccount: {
       if (!rules || !rules->own_account) {

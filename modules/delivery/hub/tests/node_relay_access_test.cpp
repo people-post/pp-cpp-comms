@@ -271,6 +271,10 @@ TEST_F(NodeRelayAccessTest, ARevokeIsTheOwnersSignedCallToItsRelay) {
                              handed(true); // the relay took it: the revoke is no longer kept
                              return {};
                            },
+                           .notify_own = [](const ThreadMessage&, LaneHanded handed) -> Roe<void> {
+                             handed(true); // our other devices' copy too
+                             return {};
+                           },
                            .invitable = [](const std::string&) { return true; }});
   ASSERT_TRUE(access_.Invites()->Revoke("account:bob", true));
   {

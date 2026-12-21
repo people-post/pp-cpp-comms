@@ -31,8 +31,10 @@ namespace pp::delivery {
  *   it no longer takes (ended, revoked) is refused, and the line says so. An end from the owner drops the invite, and
  *   the relay when we added it.
  *
- * Every later state (a renewal, a revoke, an answer) rides the lane. It has arrived once handed over (HandOverMark,
- * kept beside the field); at a start, Resume sends each one whose mark is behind once more.
+ * Every later state (a renewal, a revoke, an answer) rides the lane to the other account and to our own other devices
+ * (the kind's audience: both), so the owner's other devices see the end and the answer, and the invitee's stop offering
+ * Join. It has arrived once both are handed over (HandOverMark, kept beside the field); at a start, Resume sends each
+ * one whose mark is behind once more.
  * Any thread; one change at a time.
  */
 class RelayInvites {
@@ -48,6 +50,8 @@ public:
     std::function<Roe<void>(const std::string& account, const ThreadMessage& message)> open;
     /** Sends a later state to `account` on the control lane; `on_handed` when it ends (LaneHanded). */
     std::function<Roe<void>(const std::string& account, const ThreadMessage& message, LaneHanded on_handed)> send;
+    /** Sends a later state to our own other devices on the control lane; `on_handed` as `send`'s. */
+    std::function<Roe<void>(const ThreadMessage& message, LaneHanded on_handed)> notify_own;
     /** The invite's rows in the 1:1 chat with `account` take `fact` in (relay_invite::Merge). */
     std::function<void(const std::string& account, const relay_invite::Fact& fact)> mark;
     /** Tells our relay `relay` the invite of `invitee` ended (its signed `invite-revoke`). */
@@ -95,7 +99,7 @@ public:
   Roe<void> Join(const RelayId& relay_id);
   /** Declines our invite to `relay_id` (kept, answered; the owner told). One to a relay we added stays: remove it. */
   Roe<void> Decline(const RelayId& relay_id);
-  /** Invites we hold to relays we have not added, live and not declined. */
+  /** Invites we hold to relays we have not added, live and not answered (here or on another device of ours). */
   std::vector<ReceivedInvite> Pending() const;
   /** Who holds an invite of ours to `relay_id`. */
   std::vector<IssuedInvite> IssuedTo(const RelayId& relay_id) const;
@@ -133,6 +137,10 @@ private:
   Roe<RelayInvite> CheckInvite(const relay_invite::Fact& fact, const std::string& sender) const;
   Roe<void> OnOwnersField(const relay_invite::Fact& fact, const std::string& sender, ThreadMessage& message);
   Roe<void> OnAnswer(const relay_invite::Fact& fact, const std::string& sender);
+  /** The owner's field of an invite of ours, from another device of ours: kept (it hands it over), our line marked. */
+  Roe<void> OnOwnOwnersField(const relay_invite::Fact& fact);
+  /** Our answer, from another device of ours: kept (it hands it over), our line marked. */
+  Roe<void> OnOwnAnswer(const relay_invite::Fact& fact);
   /** Our answer to the invite to `relay_id`: kept, its line marked, the owner told. */
   Roe<void> Answer(const RelayId& relay_id, const char* state);
   /** The invite to `relay_id` ended without our being told: dropped, and its line reads ended. */

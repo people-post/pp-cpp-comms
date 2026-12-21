@@ -92,6 +92,8 @@ public:
     std::function<Roe<void>(const std::string& account, const ThreadMessage& message)> open;
     /** A later state on the control lane (RelayInvites::Ports::send). */
     std::function<Roe<void>(const std::string& account, const ThreadMessage& message, LaneHanded on_handed)> send;
+    /** A later state to our own other devices (RelayInvites::Ports::notify_own). */
+    std::function<Roe<void>(const ThreadMessage& message, LaneHanded on_handed)> notify_own;
     /** The invite's rows in the 1:1 chat with `account` (RelayInvites::Ports::mark). */
     std::function<void(const std::string& account, const relay_invite::Fact& fact)> mark;
     std::function<bool(const std::string& account)> invitable;

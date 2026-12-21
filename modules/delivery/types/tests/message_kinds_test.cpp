@@ -197,15 +197,20 @@ TEST(MessageKindsTest, TheRegistryAdmitsASenderByItsKindsRule) {
   SystemControlContext stranger{.sender_identity = "stranger"};
   SystemControlContext self{.sender_identity = "self"};
   SystemControlContext friend_of_ours{.sender_identity = "friend"};
+  SystemControlContext co_member{.sender_identity = "co-member"};
   EXPECT_TRUE(registry.Admit(family, Row("device_features"), stranger)) << "no rules set: not checked";
 
-  registry.SetSenderRules({.own_account = [] { return std::string("self"); },
-                           .contact = [](const std::string& account) { return account == "friend"; },
-                           .peer = [](const std::string& account) { return account == "friend"; }});
+  registry.SetSenderRules(
+      {.own_account = [] { return std::string("self"); },
+       .contact = [](const std::string& account) { return account == "friend"; },
+       .peer = [](const std::string& account) { return account == "friend" || account == "co-member"; }});
   EXPECT_FALSE(registry.Admit(family, Row("device_features"), stranger)) << "ours only";
   EXPECT_TRUE(registry.Admit(family, Row("device_features"), self));
-  EXPECT_FALSE(registry.Admit(family, Row("relay_invite"), stranger)) << "a peer only";
+  EXPECT_FALSE(registry.Admit(family, Row("relay_invite"), stranger)) << "a contact only";
+  EXPECT_FALSE(registry.Admit(family, Row("relay_invite"), co_member)) << "a group's member is not a contact";
   EXPECT_TRUE(registry.Admit(family, Row("relay_invite"), friend_of_ours));
+  EXPECT_TRUE(registry.Admit(family, Row("relay_invite"), self)) << "its audience is both: our other devices tell us";
+  EXPECT_EQ(FindMessageKind("relay_invite")->audience, MessageAudience::Both);
   EXPECT_TRUE(registry.Admit(family, Row("card_ask"), stranger)) << "any account; the family judges";
   EXPECT_FALSE(registry.Admit(family, Row("not_declared"), friend_of_ours)) << "a family of declared kinds";
   EXPECT_FALSE(registry.Admit(family, Row("send_failure"), self)) << "a Local line is never received";

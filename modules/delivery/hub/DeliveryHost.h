@@ -171,9 +171,10 @@ public:
                          WorkerLane lane = WorkerLane::Critical);
   /**
    * A control notice to our own account's other devices (one record to our own mailbox, sealed to the account KEM):
-   * applied there by its family (a call taken here). Nothing when our card lists only us.
+   * applied there by its family (a call taken here). Nothing when our card lists only us (then `on_handed` is told
+   * true at once: there is no one to hand it to). `fact`: a Fact of ours (SiblingNotice::Fact), not signaling.
    */
-  Roe<void> NotifyOwnDevices(const ThreadMessage& control);
+  Roe<void> NotifyOwnDevices(const ThreadMessage& control, LaneHanded on_handed = {}, bool fact = false);
 
   // --- Relay grants and recipients' relays ------------------------------------------------
   /** This account's relay grants: issued to who we accept, held from who accepted us. */

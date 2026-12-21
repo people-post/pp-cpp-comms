@@ -73,7 +73,9 @@ so a no-line Fact needs no gate (MK004). Nothing of it is built.
 **Date:** 2026-12-21
 **Status:** Proposed (in review with the pull request that builds it).
 **Decision:** `relay_invite` is one Fact kind. Its subject is the relay and the invitee; the owner's field (issued,
-renewed, ended, revoked) and the invitee's (accepted, declined) are separate. The opening is a line in the 1:1 chat on
+renewed, ended, revoked) and the invitee's (accepted, declined) are separate. Its sender rule is a contact; its
+audience is both, so a later state also goes to the sender's own other devices: the owner's see the end and the answer,
+the invitee's stop offering Join. The opening is a line in the 1:1 chat on
 the stream, with Join / Not now on the invitee's line and a fallback text; the later states (renewed, ended, revoked,
 the answer) ride the lane, are sent from this release on, and fill the kept invite. It is stale-safe: a Join asks the relay first and is refused, with a line, for an
 invite the relay no longer takes. The control-lane `relay_invite`, `relay_invite_ack` and `relay_invite_end` and the
