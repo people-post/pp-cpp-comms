@@ -8,6 +8,7 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 work="${1:-$(mktemp -d)}"
+mkdir -p "$work"
 modules=$(sed -n 's/^set(PP_COMMS_MODULES \(.*\))$/\1/p' "$root/cmake/PpComms.cmake")
 if [[ -z "$modules" ]]; then
   echo "FAIL: no PP_COMMS_MODULES in cmake/PpComms.cmake" >&2
