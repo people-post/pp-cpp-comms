@@ -10,6 +10,7 @@
 #include "common/Utilities.h"
 #include "common/LogText.h"
 
+#include <iterator>
 #include <utility>
 #include "delivery/types/Names.h"
 #include "delivery/OurNodeRelays.h"
@@ -121,7 +122,7 @@ void NodeRelayAccess::Open(const std::string& data_dir, Ports ports) {
       mark(account, relay_id, invitee, state);
     }
   };
-  invites.joined = [this](const IssuedInvite& issued) { return JoinedAtRelay(issued); };
+  invites.members = [this](const RelayId& relay_id, const NodeRelayLink& link) { return ReadMembers(relay_id, link); };
   invites.still_admitted = [this](const RelayId& relay_id) -> Roe<bool> {
     if (!payments_) {
       return Error("node relay: closed");
@@ -181,19 +182,19 @@ void NodeRelayAccess::SetAccountPorts(AccountPorts ports) {
   account_ports_ = std::move(ports);
 }
 
-std::shared_ptr<AmpRelayTransport> NodeRelayAccess::OwnRelayTransport(const IssuedInvite& issued) {
-  const std::string key = NodeRelayKey(issued.relay_id);
+std::shared_ptr<AmpRelayTransport> NodeRelayAccess::OwnRelayTransport(const RelayId& relay_id,
+                                                                      const NodeRelayLink& link) {
+  const std::string key = NodeRelayKey(relay_id);
   std::lock_guard lock(mu_);
   for (const Clients& clients : clients_) {
     if (clients.key == key && clients.transport) {
       return clients.transport; // listed here
     }
   }
-  if (call_port_ == nullptr || issued.link.peer_id.empty()) {
+  if (call_port_ == nullptr || link.peer_id.empty()) {
     return nullptr;
   }
   // Not listed on this device (another device of ours invited): reached at the opening's link.
-  const NodeRelayLink& link = issued.link;
   if (!link.relays.empty()) {
     call_port_->NameRelays(link.peer_id, link.relays);
   }
@@ -205,7 +206,7 @@ std::shared_ptr<AmpRelayTransport> NodeRelayAccess::OwnRelayTransport(const Issu
 }
 
 Roe<void> NodeRelayAccess::RevokeAtRelay(const IssuedInvite& issued, const bool delete_mail) {
-  const std::shared_ptr<AmpRelayTransport> transport = OwnRelayTransport(issued);
+  const std::shared_ptr<AmpRelayTransport> transport = OwnRelayTransport(issued.relay_id, issued.link);
   RelayAuthSigner signer;
   {
     std::lock_guard lock(mu_);
@@ -254,24 +255,83 @@ void NodeRelayAccess::MembershipRevoked(const RelayId& relay_id) {
   post ? post(revoked) : revoked();
 }
 
-Roe<bool> NodeRelayAccess::JoinedAtRelay(const IssuedInvite& issued) {
-  const std::shared_ptr<AmpRelayTransport> transport = OwnRelayTransport(issued);
-  if (!transport) {
+Roe<NodeRelayLink> NodeRelayAccess::OwnedLink(const RelayId& relay_id) const {
+  const OurNodeRelaysList list = store_ ? store_->List() : OurNodeRelaysList{};
+  const OurNodeRelay* relay = list.Find(relay_id);
+  if (relay == nullptr) {
+    return Error(NodeRelaysWorkflow::kNotListed);
+  }
+  const std::string ours = ports_.account_id ? ports_.account_id() : std::string();
+  if (ours.empty() || relay->owner != ours) {
+    return Error(NodeRelaysWorkflow::kNotOurs);
+  }
+  return NodeRelayLink{.peer_id = relay->peer_id, .relay_id = relay_id, .addrs = relay->addrs, .relays = relay->relays};
+}
+
+std::optional<RelayOwnerClient> NodeRelayAccess::OwnerClient(const RelayId& relay_id, const NodeRelayLink& link) {
+  std::shared_ptr<AmpRelayTransport> transport = OwnRelayTransport(relay_id, link);
+  RelayAuthSigner signer;
+  {
+    std::lock_guard lock(mu_);
+    signer = signer_;
+  }
+  std::string account = ports_.account_id ? ports_.account_id() : std::string();
+  if (!transport || account.empty()) {
+    return std::nullopt;
+  }
+  return RelayOwnerClient(std::move(transport), std::make_shared<NodeRelayAudience>(link.peer_id), std::move(account),
+                          std::move(signer));
+}
+
+Roe<RelayOwnerStatus> NodeRelayAccess::OwnerStatus(const RelayId& relay_id) {
+  auto link = OwnedLink(relay_id);
+  if (!link) {
+    return link.error();
+  }
+  std::optional<RelayOwnerClient> client = OwnerClient(relay_id, *link);
+  if (!client) {
     return AppError::Network(Err::Network::Unreachable, "our relay is not reached now");
   }
-  Object body;
-  body.set("account_id", issued.invitee_account_id); // the call's path parameter, in the body over Amp (AMP.md)
-  auto answer = transport->Call("account_card", body);
-  if (!answer) {
-    return answer.error();
+  return client->Status(util::NowUnixMs());
+}
+
+Roe<NodeRelayMembers> NodeRelayAccess::OwnerMembers(const RelayId& relay_id) {
+  auto link = OwnedLink(relay_id);
+  if (!link) {
+    return link.error();
   }
-  if (answer->status == 404) {
-    return false; // not registered (yet)
+  auto members = ReadMembers(relay_id, *link);
+  if (members && invites_) {
+    invites_->Apply(relay_id, *members); // who joined, and who was revoked, on our lines too
   }
-  if (answer->status < 200 || answer->status >= 300) {
-    return Error("account_card refused: " + std::to_string(answer->status) + " " + RelayRefusalCode(answer->body));
+  return members;
+}
+
+Roe<NodeRelayMembers> NodeRelayAccess::ReadMembers(const RelayId& relay_id, const NodeRelayLink& link) {
+  std::optional<RelayOwnerClient> client = OwnerClient(relay_id, link);
+  if (!client) {
+    return AppError::Network(Err::Network::Unreachable, "our relay is not reached now");
   }
-  return true;
+  NodeRelayMembers all;
+  std::string after;
+  for (size_t page = 0; page < kMaxMemberPages; ++page) {
+    auto read = client->Members(after, util::NowUnixMs());
+    if (!read) {
+      return read.error();
+    }
+    if (page == 0) {
+      all.checked_at = read->checked_at;
+    }
+    std::move(read->members.begin(), read->members.end(), std::back_inserter(all.members));
+    if (read->next_after.empty()) {
+      return all;
+    }
+    if (read->next_after <= after) {
+      return Error("owner-members: a page that does not move on");
+    }
+    after = std::move(read->next_after);
+  }
+  return Error("owner-members: more pages than are read");
 }
 
 void NodeRelayAccess::SetSigner(RelayAuthSigner signer) {

@@ -557,6 +557,9 @@ public:
    */
   Roe<NodeRelayPayment> NodeRelayPayQuote(const RelayId& relay_id, uint64_t periods);
   Roe<NodeRelayPayment> NodeRelayPayStatus(const RelayId& relay_id);
+  /** Our node relay as its owner reads it: NodeRelayAccess::OwnerStatus / OwnerMembers. Block: a worker. */
+  Roe<RelayOwnerStatus> NodeRelayOwnerStatus(const RelayId& relay_id);
+  Roe<NodeRelayMembers> NodeRelayOwnerMembers(const RelayId& relay_id);
   /**
    * Our relay `relay_id` stops at `ends_at_ms` (Unix ms; 0 withdraws the notice): its end notice, signed, given to it
    * (NodeRelayPayments::SetEnd). Block: a worker; Unreachable while the mesh is down.
@@ -576,9 +579,9 @@ public:
   Roe<void> RevokeRelayInvites(const std::string& account_id, bool delete_mail);
   std::vector<IssuedInvite> RelayInvitesIssued(const RelayId& relay_id);
   /**
-   * Our invites not joined yet to `relay_id` and/or of `invitee` (none: any) are read at our relays, off the caller's
-   * thread, each at most once per few minutes (RelayInvites::Read): the person looks (the relay's invites, the chat
-   * with the invitee), so a join shows then. RelayInvitesIssued asks it.
+   * The relays of our invites to `relay_id` and/or of `invitee` (none: any) are read (`owner-members`), off the
+   * caller's thread, each relay at most once per few minutes (RelayInvites::Read): the person looks (the relay's
+   * invites, the chat with the invitee), so a join or a revoke shows then. RelayInvitesIssued asks it.
    */
   void ReadRelayInvitesSoon(const std::optional<RelayId>& relay_id, const std::optional<std::string>& invitee);
   std::vector<ReceivedInvite> PendingRelayInvites();

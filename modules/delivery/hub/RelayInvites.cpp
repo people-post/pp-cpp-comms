@@ -169,64 +169,94 @@ void RelayInvites::Read(const std::optional<RelayId>& relay_id, const std::optio
 }
 
 void RelayInvites::ReadAt(const std::function<bool(const IssuedInvite&)>& which, const bool throttled) {
-  std::vector<IssuedInvite> waiting;
+  std::vector<std::pair<RelayId, NodeRelayLink>> relays; // each once, with the link of an invite there
   const int64_t now = Now();
   {
     std::lock_guard lock(mu_);
     for (const IssuedInvite& issued : store_.List().issued) {
-      if (issued.joined || !which(issued)) {
+      const bool listed = std::any_of(relays.begin(), relays.end(),
+                                      [&issued](const auto& relay) { return relay.first == issued.relay_id; });
+      if (listed || !which(issued)) {
         continue;
       }
-      const std::string key = issued.relay_id.ToString() + "|" + issued.invitee_account_id;
-      int64_t& last = read_at_[key];
+      int64_t& last = read_at_[issued.relay_id.ToString()];
       if (throttled && last != 0 && now - last < kReadAgainMs) {
         continue; // read a moment ago
       }
       last = now;
-      waiting.push_back(issued);
+      relays.emplace_back(issued.relay_id, issued.link);
     }
   }
-  for (const IssuedInvite& issued : waiting) {
-    auto joined = ports_.joined ? ports_.joined(issued) : Roe<bool>(Error("relay invite: no relay to ask"));
-    if (!joined) {
-      Log().info << "invite to " << pp::logging::LogId(issued.relay_id.ToString())
-                 << " not read: " << joined.error().message;
+  for (const auto& [relay_id, link] : relays) {
+    auto members =
+        ports_.members ? ports_.members(relay_id, link) : Roe<NodeRelayMembers>(Error("relay invite: no relay to ask"));
+    if (!members) {
+      Log().info << "relay " << pp::logging::LogId(relay_id.ToString()) << " not read: " << members.error().message;
       continue; // not known: nothing changes
     }
-    if (*joined) {
-      Settle(issued.relay_id, issued.invitee_account_id, issued.issued_at, relay_invite::LineState::Joined);
-    } else if (issued.expires_at <= Now()) {
-      Settle(issued.relay_id, issued.invitee_account_id, issued.issued_at, relay_invite::LineState::Ended);
-    }
+    Apply(relay_id, *members);
   }
 }
 
-void RelayInvites::Settle(const RelayId& relay_id, const std::string& invitee, const int64_t issued_at,
-                          const relay_invite::LineState state) {
+namespace {
+
+/** What our relay's row `member` (none: not listed) says of our invite `issued`: joined, ended, or nothing new. */
+std::optional<relay_invite::LineState> LineOf(const IssuedInvite& issued, const RelayOwnerMember* member,
+                                              const int64_t now) {
+  using relay_invite::LineState;
+  const bool ran_out = !issued.joined && issued.expires_at <= now;
+  if (member == nullptr) {
+    return ran_out ? std::optional(LineState::Ended) : std::nullopt;
+  }
+  switch (member->standing) {
+    case RelayMemberStanding::kOwner:
+    case RelayMemberStanding::kMember:
+      return issued.joined ? std::nullopt : std::optional(LineState::Joined);
+    case RelayMemberStanding::kRevoked:
+      // The registration this invite made was revoked. One issued since is a new invite: it waits for its own.
+      if (member->registered_at ? issued.issued_at <= *member->registered_at : issued.joined) {
+        return LineState::Ended;
+      }
+      return ran_out ? std::optional(LineState::Ended) : std::nullopt;
+    case RelayMemberStanding::kNotKnown:
+      return std::nullopt;
+  }
+  return std::nullopt;
+}
+
+} // namespace
+
+void RelayInvites::Apply(const RelayId& relay_id, const NodeRelayMembers& members) {
+  std::vector<std::pair<std::string, relay_invite::LineState>> marks;
   {
     std::lock_guard lock(mu_);
+    const int64_t now = Now();
+    read_at_[relay_id.ToString()] = now;
     OurNodeRelaysList list = store_.List();
-    // The invite read, unless a new one replaced it meanwhile.
-    const auto same = [&](const IssuedInvite& i) {
-      return i.relay_id == relay_id && i.invitee_account_id == invitee && i.issued_at == issued_at;
-    };
-    bool changed = false;
-    if (state == relay_invite::LineState::Ended) {
-      changed = std::erase_if(list.issued, same) > 0;
-    } else {
-      for (IssuedInvite& issued : list.issued) {
-        if (same(issued) && !issued.joined) {
-          issued.joined = true;
-          changed = true;
-        }
+    std::vector<IssuedInvite> kept;
+    for (IssuedInvite& issued : list.issued) {
+      const auto line =
+          issued.relay_id == relay_id ? LineOf(issued, members.Find(issued.invitee_account_id), now) : std::nullopt;
+      if (line) {
+        marks.emplace_back(issued.invitee_account_id, *line);
       }
+      if (line == relay_invite::LineState::Ended) {
+        continue; // the relay holds the membership: an ended invite is not kept
+      }
+      issued.joined = issued.joined || line == relay_invite::LineState::Joined;
+      kept.push_back(std::move(issued));
     }
-    if (!changed) {
+    if (marks.empty()) {
       return;
     }
-    (void)store_.Replace(list);
+    list.issued = std::move(kept);
+    if (!store_.Replace(list)) {
+      return;
+    }
   }
-  Mark(invitee, relay_id, invitee, state);
+  for (const auto& [invitee, state] : marks) {
+    Mark(invitee, relay_id, invitee, state);
+  }
   Changed();
 }
 
