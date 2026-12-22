@@ -39,9 +39,5 @@ TEST(PeerLinkViewTest, NoDirectLinkGoesViaTheRelayWhereOneCarriesElseFails) {
   EXPECT_EQ(PeerLinkViewOf(LinkIn(PeerLinkPhase::Unavailable), false).path_kind, ThreadPeerPathKind::Failed);
 }
 
-TEST(PeerLinkViewTest, TheViewCarriesNoReason) {
-  EXPECT_TRUE(PeerLinkViewOf(LinkIn(PeerLinkPhase::Waiting), false).detail.empty());
-}
-
 } // namespace
 } // namespace pp::messaging

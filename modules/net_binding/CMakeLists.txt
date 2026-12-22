@@ -27,8 +27,6 @@ if(NOT PP_HEADLESS)
       pp_messaging_attachments
       pp_mesh
       pp_amp_link)
-  # The old include paths of what moved here (compat/: forwarding headers, deprecated), for its linkers only.
-  target_include_directories(pp_net_binding PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/compat)
   # The lane map names every lane, and a lane added without a class fails the build whatever the warning options.
   if(MSVC)
     set_source_files_properties(AmpLane.cpp PROPERTIES COMPILE_OPTIONS "/we4062")

@@ -156,17 +156,4 @@ MessagingShellPorts MakeMessagingShellPorts(ConversationsHub& hub, HubMeshOwner&
   return MakeMessagingShellPorts(std::move(deps));
 }
 
-MessagingShellPorts MakeMessagingShellPorts(ConversationsHub& hub) {
-  MessagingShellPortsDeps deps;
-  deps.mesh = [&hub]() -> mesh::MeshHost* { return hub.Mesh(); };
-  deps.messaging_ready = [&hub]() { return hub.IsMessagingReady(); };
-  deps.relay_poll_health = [&hub]() { return MapRelayPollHealth(hub.MeshMessaging().RelayPoll()); };
-  deps.help_network_enabled = [&hub]() { return hub.IsHelpNetworkEnabled(); };
-  deps.last_mesh_error = [&hub]() { return hub.LastMeshError(); };
-  deps.retest_reachability = [&hub]() { hub.RunReachabilityProbe(false); };
-  deps.relay_load_stats = [&hub]() { return CollectRelayRuntimeStats(hub.Mesh()); };
-  deps.traffic_totals = [&hub]() { return CollectMeshTrafficTotals(hub.Mesh(), hub.MeshLinkCount()); };
-  return MakeMessagingShellPorts(std::move(deps));
-}
-
 } // namespace pp::net_binding

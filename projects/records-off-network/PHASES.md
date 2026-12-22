@@ -165,7 +165,8 @@ Accepted for R4 (review of R2, 2026-12-22), not built yet:
       deleting those headers at the same point as the three forwarding headers. Nothing inside comms uses an alias
       from the release that adds them (the source rules check it). The rename is one scripted commit with no hand
       edits mixed in.
-      Built: `scripts/dev/rename_binding_namespaces.py`, run once; its commit has no hand edits. Before it, one hand
+      Built: `scripts/dev/rename_binding_namespaces.py`, run once (deleted with the aliases; it is in the history);
+      its commit has no hand edits. Before it, one hand
       commit moved two forward declarations of other modules' classes out of the renamed blocks. Each module has its
       `types/Names.h`, and the qualified names that moved take their new namespace. The aliases sit in one header per
       public header, `<module>/deprecated/<Header>.h` (six), each included at the end of its own header, and not one
@@ -174,7 +175,7 @@ Accepted for R4 (review of R2, 2026-12-22), not built yet:
       lines. `check_module_edges.py` fails on an old name written anywhere in `modules/` and on an include of a
       `deprecated/` header by any file but its own header. An old name read unqualified needs its header, and the
       modules of the old namespaces sit below the ones that declare the names, so they cannot include it.
-- [ ] **One removal step, in one release, after the app has moved** (its pin of v0.54.0 and its calls' move, in the
+- [x] **One removal step, in one release, after the app has moved** (its pin of v0.54.0 and its calls' move, in the
       same pins batch). Together:
       - the old names: both `deprecated/` folders (`peer_rpc/deprecated/`, `net_binding/deprecated/`) and the include
         line at the end of each of the six public headers;
@@ -186,5 +187,13 @@ Accepted for R4 (review of R2, 2026-12-22), not built yet:
         `ConversationsHub::Mesh()`, `ThreadPeerLinkView::detail`).
       The app's include check already flags the old paths, since delivery and messaging no longer list them. Nothing
       of these is kept past that release, and none goes earlier on its own.
+      Built, after the app's pins batch merged (it uses none of these): all of the above in one change. With the hub's
+      forwards gone, `HubNetworkOwner` keeps only what messaging reads (the records' network, whether it runs, the
+      published addresses); the network's own state (`Host`, `AddressDisclosure`, `Reachability`, `LastError`, the
+      probe, UPnP, `LinkCount`, `SetOnReachabilityUpdated`) moves down to `HubMeshOwner`, which the app's mesh owner
+      already derives. The hub's stop no longer clears the reachability callback: it is the app's, set on its owner.
+      The records' modules include no mesh proper any more: `[records]` closed empty and is gone from
+      `network_includes.txt` (two lists now, never another), and `check_module_edges.py` drops its alias check with
+      the aliases.
 
 **Size:** about 150 lines added now; about 300 removed later.

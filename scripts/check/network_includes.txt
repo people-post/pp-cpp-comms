@@ -1,8 +1,8 @@
 # Includes of Amp and the mesh outside the binding modules (net_binding, peer_rpc, live), each a file under modules/ and
 # the include it is listed for. scripts/check/check_module_edges.py reads it. Every list only shrinks: an entry whose
-# file no longer includes it fails ("take it off the list"), and so does such an include that is on no list. There is
-# never a fourth list: a new file that needs amp/ or the mesh goes into a binding module, or the design changes first
-# (projects/records-off-network R3).
+# file no longer includes it fails ("take it off the list"), and so does such an include that is on no list. The
+# records' modules have none: their list closed empty (projects/records-off-network). There is never another list: a
+# new file that needs amp/ or the mesh goes into a binding module, or the design changes first.
 
 [calls]
 # amp/ and mesh proper in calls: calls off the network is a later project.
@@ -81,15 +81,4 @@ media/tests/remote_video_limit_test.cpp mesh/types/MediaChannel.h
 messaging/hub/ContactActionDispatcher.h mesh/types/IDirectoryClient.h
 messaging/hub/ConversationsHub.h mesh/types/AddressDisclosure.h
 messaging/hub/ConversationsHub.h mesh/types/MeshConfigTypes.h
-messaging/hub/HubNetworkOwner.h mesh/types/AddressDisclosure.h
 messaging/hub/HubPolicyPrefs.h mesh/types/AddressDisclosure.h
-
-[records]
-# amp/ and mesh proper in the records' modules, each with the R4 item that removes it.
-messaging/hub/ConversationsFacade.h mesh/reachability/Reachability.h  # R4 facade network status
-messaging/hub/ConversationsHub.cpp mesh/reachability/Reachability.h  # R4 facade network status
-messaging/hub/ConversationsHub.h mesh/host/MeshHost.h  # R4 the hub off the host
-messaging/hub/ConversationsHub.h mesh/reachability/Reachability.h  # R4 facade network status
-messaging/hub/HubNetworkOwner.h mesh/host/MeshHost.h  # R4 the hub off the host
-messaging/hub/HubNetworkOwner.h mesh/reachability/Reachability.h  # R4 facade network status
-messaging/hub/MeshDeliveryOrchestrator.cpp mesh/reachability/Reachability.h  # R4 facade network status

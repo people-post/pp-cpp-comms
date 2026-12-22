@@ -79,5 +79,3 @@ private:
 };
 
 } // namespace pp::net_binding
-
-#include "net_binding/deprecated/AmpDirectChatTransport.h" // the old names, one release

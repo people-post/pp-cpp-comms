@@ -199,8 +199,6 @@ TEST(TransportSourceRulesTest, TheRetryIsTheReachsRetryEvent) {
   EXPECT_TRUE(Contains(opened, "Reach().NoteDirectChat(peer, DirectChatEvent::Opened)"));
   const std::string facade = ReadModuleSource("messaging/hub/ConversationsFacade.cpp");
   EXPECT_TRUE(Contains(FunctionBody(facade, "ConversationsFacade::NoteRetryAsked"), "MeshMessaging().NoteRetryAsked("));
-  EXPECT_TRUE(Contains(FunctionBody(facade, "ConversationsFacade::RetryPeerDial"), "NoteRetryAsked(thread_id)"))
-      << "the deprecated name asks the same";
 }
 
 // A prefetch queued before a rewire (which replaces the dial registry) or a stop checks the connectivity's objects are
@@ -236,38 +234,26 @@ TEST(TransportSourceRulesTest, TheStatusBarPortsTakeNoLaneTurn) {
   for (const char* forbidden : {"WithIoLock", "RunAndWait", "RunOnLane", ".Links()"}) {
     EXPECT_FALSE(Contains(source, forbidden)) << "the status bar's ports use " << forbidden;
   }
-  EXPECT_TRUE(Contains(source, "hub.MeshLinkCount()")) << "the link count the lane published";
+  EXPECT_TRUE(Contains(source, "owner.LinkCount()")) << "the link count the lane published";
   EXPECT_TRUE(Contains(source, "->OperatorSnapshot()")) << "the relays, parked relays and reachability";
   for (const char* pointer : {"->Reachability()", "->Amp()", "->AmpCircuitServer()", "->AmpMediaRelayServer()",
                               "->AmpCircuitClient()", "->AmpDht()"}) {
     EXPECT_FALSE(Contains(source, pointer)) << "read through the snapshot, not " << pointer;
   }
-  // The builder that takes the mesh owner reads the network's state from it, none through the hub (RO004).
-  const size_t from = source.find("MakeMessagingShellPorts(ConversationsHub& hub, HubMeshOwner& owner) {");
-  ASSERT_NE(from, std::string::npos) << "the owner's builder not found";
-  const std::string owners = source.substr(from, source.find("\n}\n", from) - from);
-  for (const char* hub_read :
-       {"hub.Mesh()", "hub.LastMeshError()", "hub.RunReachabilityProbe(", "hub.MeshLinkCount()"}) {
-    EXPECT_FALSE(Contains(owners, hub_read)) << hub_read;
-  }
+  // The network's state is read from the mesh owner (RO004): the hub has none to give.
   for (const char* owner_read :
        {"owner.Host()", "owner.LastError()", "owner.RunReachabilityProbe(", "owner.LinkCount()"}) {
-    EXPECT_TRUE(Contains(owners, owner_read)) << owner_read;
+    EXPECT_TRUE(Contains(source, owner_read)) << owner_read;
   }
 }
 
 // The hub reads of the network only whether it runs and what it publishes (records-off-network R4, the hub off the
-// host): the host is read for the deprecated Mesh() alone, and no address is chosen in the hub.
+// host; its port, HubNetworkOwner, has nothing else): no address is chosen in the hub.
 TEST(TransportSourceRulesTest, TheHubReadsNoHost) {
   const std::string hub = ReadModuleSource("messaging/hub/ConversationsHub.cpp");
   ASSERT_FALSE(hub.empty()) << "ConversationsHub.cpp not read";
-  size_t uses = 0;
-  for (size_t at = hub.find("MeshHostOrNull("); at != std::string::npos; at = hub.find("MeshHostOrNull(", at + 1)) {
-    ++uses;
-  }
-  EXPECT_EQ(uses, 1u) << "only its definition, for Mesh()";
   for (const char* read : {"->Host()", "AdvertisedListenMultiaddrs(", "AmpListenMultiaddr(", "PublishesAddresses("}) {
-    EXPECT_EQ(Contains(hub, read), std::string(read) == "->Host()") << read;
+    EXPECT_FALSE(Contains(hub, read)) << read;
   }
   EXPECT_TRUE(Contains(hub, "mesh_owner_->PublishedAddresses()"));
   EXPECT_TRUE(Contains(hub, "mesh_owner_->Running()"));

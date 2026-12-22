@@ -1,5 +1,5 @@
 # What an app may include of net_binding (checked by the app's own include check). It moves with the module: its public
-# surface. compat/ holds the old paths of what moved here, deprecated, until the app's includes have moved.
+# surface.
 
 [app]
 # (PeerPort.h and PeerRpc.h are peer_rpc's since v0.53.0: modules/peer_rpc/interface.txt.)

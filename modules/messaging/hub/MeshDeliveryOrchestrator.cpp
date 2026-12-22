@@ -29,7 +29,6 @@
 #include "pricing/InitiationPricing.h"
 #include "pricing/types/PricingTypes.h"
 #include "core/people/MeshHopPolicy.h"
-#include "mesh/reachability/Reachability.h"
 #include "delivery/ChatPayloadCodec.h"
 #include "delivery/types/ChatPayloadTypes.h"
 #include "conversation/types/E2eIntegrityUtil.h"

@@ -132,7 +132,7 @@ struct MessagingShellPortsDeps {
 
 /**
  * Mesh traffic totals from a (possibly null) mesh host; `links` is the link count the io lane published
- * (ConversationsHub::MeshLinkCount). Takes no io lock: the status bar may call it inside SDL's event watch.
+ * (the mesh owner's LinkCount). Takes no io lock: the status bar may call it inside SDL's event watch.
  */
 MeshTrafficTotals CollectMeshTrafficTotals(mesh::MeshHost* mesh, size_t links);
 
@@ -148,14 +148,4 @@ MessagingShellPorts MakeMessagingShellPorts(MessagingShellPortsDeps deps);
  */
 MessagingShellPorts MakeMessagingShellPorts(ConversationsHub& hub, HubMeshOwner& owner);
 
-/**
- * The same, with the network's state read through the hub.
- *
- * Deprecated: pass the mesh owner too (the overload above); the hub's network reads leave it (records-off-network R4).
- * Goes in a later release.
- */
-MessagingShellPorts MakeMessagingShellPorts(ConversationsHub& hub);
-
 } // namespace pp::net_binding
-
-#include "net_binding/deprecated/MessagingShellPorts.h" // the old names, one release

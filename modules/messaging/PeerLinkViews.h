@@ -24,11 +24,6 @@ enum class ThreadPeerPathKind {
 /** Aggregated peer-link UX for a direct chat thread. */
 struct ThreadPeerLinkView {
   ThreadPeerPathKind path_kind = ThreadPeerPathKind::None;
-  /**
-   * Deprecated: always empty. The network's own failure text stays in the network's log; a chat's view carries no
-   * reason (records-off-network R4). Goes in a later release.
-   */
-  std::string detail;
   /** A retry may help (not trying now after a failed reach): the facade's NoteRetryAsked asks to try now. */
   bool show_retry = false;
   /** Messages can go via a relay (the peer has an Account ID, its inbox, and a relay is configured). */
