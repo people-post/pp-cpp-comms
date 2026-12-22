@@ -284,8 +284,9 @@ TEST(PeerRpcTest, AskAndWaitSettlesAtItsDeadlineWhateverTheLaneDoes) {
 }
 
 // The link view's retry: a dial that failed waits out its backoff, and a prefetch keeps to that wait; TryNow clears it
-// and dials at once. The backoff runs on the real clock (1 s, ±20 %); each dial is posted and runs at the next pump,
-// well inside it.
+// and dials at once. The dial times out on the harness's clock (dial_timeout, 8 s), so the first wait is counted in
+// passes of that clock, never in wall time (a sleep's length differs by system). The backoff runs on the real clock
+// (1 s, ±20 %); each later dial is posted and runs at the next pump, well inside it.
 TEST(PeerPortsTest, TryNowDialsPastTheWaitAFailedDialLeft) {
   ASSERT_GE(sodium_init(), 0);
   auto created = mesh::test::AmpMeshHarness::Create();
@@ -296,12 +297,11 @@ TEST(PeerPortsTest, TryNowDialsPastTheWaitAFailedDialLeft) {
 
   h.runtime_b->SetAcceptInbound(false);
   ports->Prefetch(h.peer_id_b);
-  const auto deadline = std::chrono::steady_clock::now() + milliseconds(8000);
-  while (h.runtime_a->GetLinkSnapshot(h.peer_id_b).phase != amp::PeerLinkPhase::Backoff &&
-         std::chrono::steady_clock::now() < deadline) {
-    h.clock->Advance(10);
+  // Up to 30 s of the harness's clock, in 100 ms passes: past the dial's 8 s on every system.
+  for (int pass = 0; pass < 300 && h.runtime_a->GetLinkSnapshot(h.peer_id_b).phase != amp::PeerLinkPhase::Backoff;
+       ++pass) {
+    h.clock->Advance(100);
     h.PumpBoth();
-    std::this_thread::sleep_for(milliseconds(1));
   }
   ASSERT_EQ(h.runtime_a->GetLinkSnapshot(h.peer_id_b).phase, amp::PeerLinkPhase::Backoff) << "the first dial failed";
   ASSERT_FALSE(h.runtime_a->IsConnected(h.peer_id_b));
