@@ -1,5 +1,6 @@
 #include "delivery/AmpRelayWatch.h"
 
+#include "delivery/AmpLane.h"
 #include "delivery/AmpRelayTransport.h"
 
 #include "amp/L3/ChannelPolicy.h"
@@ -33,6 +34,7 @@ pp::amp::ChannelPolicy RelayWatchPolicy() {
   policy.read_once = false;
   policy.read_timeout = std::chrono::milliseconds{0};
   policy.keepalive = pp::amp::KeepaliveTier::Warm;
+  policy.traffic = AmpTrafficClassOf(kRelayTransportLane);
   return policy;
 }
 

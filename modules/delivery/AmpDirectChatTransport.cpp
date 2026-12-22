@@ -1,5 +1,6 @@
 #include "delivery/AmpDirectChatTransport.h"
 
+#include "delivery/AmpLane.h"
 #include "delivery/PeerRpc.h"
 
 #include "delivery/types/MessagingJson.h"
@@ -66,7 +67,7 @@ struct AmpDirectChatTransport::Impl {
 pp::amp::ChannelPolicy AmpDirectChatTransport::OpenPolicy() {
   // Chat shares by weight, after a call's audio and control (pp-specs traffic-classes TC001).
   pp::amp::ChannelPolicy policy = pp::amp::ControlJsonChannelPolicy();
-  policy.traffic = pp::amp::TrafficClass::Messages;
+  policy.traffic = AmpTrafficClassOf(kLane);
   return policy;
 }
 

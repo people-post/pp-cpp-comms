@@ -66,6 +66,7 @@ if(NOT PP_HEADLESS)
       TypedSigning.cpp
       PeerPort.cpp
       PeerRpc.cpp
+      AmpLane.cpp
       AmpDirectChatTransport.cpp
       AmpRelayTransport.cpp
       AmpStoreChannel.cpp
@@ -91,6 +92,12 @@ if(NOT PP_HEADLESS)
       pp_mesh
       pp_amp_link
       sodium)
+  # The lane map names every lane, and a lane added without a class fails the build whatever the warning options.
+  if(MSVC)
+    set_source_files_properties(AmpLane.cpp PROPERTIES COMPILE_OPTIONS "/we4062")
+  else()
+    set_source_files_properties(AmpLane.cpp PROPERTIES COMPILE_OPTIONS "-Werror=switch")
+  endif()
 
   if(PP_BUILD_TESTS)
     # Mock relay and peer-history clients and delivery's stores in memory: test binaries only, never linked into the app.

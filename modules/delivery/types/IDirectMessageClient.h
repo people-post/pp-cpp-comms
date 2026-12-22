@@ -3,6 +3,7 @@
 #include "delivery/types/RelayEnvelope.h"
 #include "common/CodedFailure.h"
 #include "common/Error.h"
+#include "delivery/types/Lane.h"
 #include "delivery/types/Names.h"
 
 #include "core/types/ProtocolIds.h"
@@ -49,6 +50,9 @@ using DirectSendRoe = CodedRoe<void, DirectSendErr>;
 /** Direct push of RelayEnvelope over the peer mesh (Amp ChannelSession). */
 class IDirectMessageClient {
 public:
+  /** A chat's envelopes and receipts take the messages lane. */
+  static constexpr Lane kLane = Lane::Messages;
+
   using InboundHandler = std::function<void(RelayEnvelope envelope)>;
 
   virtual ~IDirectMessageClient() = default;

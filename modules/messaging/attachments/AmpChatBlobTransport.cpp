@@ -3,6 +3,7 @@
 #include "core/people/DevicePeerId.h"
 #include "delivery/PeerRequestAuth.h"
 
+#include "delivery/AmpLane.h"
 #include "delivery/PeerRpc.h"
 
 #include "core/crypto/CryptoConstants.h"
@@ -236,6 +237,7 @@ struct AmpChatBlobTransport::Impl {
 
 pp::amp::ChannelPolicy AmpChatBlobTransport::OpenPolicy() {
   auto policy = pp::amp::BulkChannelPolicy(/*read_once=*/true);
+  policy.traffic = delivery::AmpTrafficClassOf(kLane);
   policy.read_timeout = kChatBlobOperationTimeout; // the whole operation's time to read its answer
   return policy;
 }
@@ -244,6 +246,7 @@ pp::amp::ChannelPolicy AmpChatBlobTransport::InboundPolicy() {
   // The client's whole operation deadline: a fetch reply (up to the blob cap) drains
   // outbound-only after Close, with nothing inbound to restart the read clock.
   auto policy = pp::amp::BulkChannelPolicy(/*read_once=*/false);
+  policy.traffic = delivery::AmpTrafficClassOf(kLane);
   policy.read_timeout = kChatBlobOperationTimeout;
   return policy;
 }

@@ -1,6 +1,7 @@
 #include "delivery/AmpStoreChannel.h"
 
 #include "core/error/AppError.h"
+#include "delivery/AmpLane.h"
 #include "amp/L3/ChannelPolicy.h"
 #include "core/net/RelayLink.h"
 
@@ -122,7 +123,9 @@ private:
 } // namespace
 
 pp::amp::ChannelPolicy RelayStoreChannelPolicy() {
-  return pp::amp::BulkChannelPolicy();
+  pp::amp::ChannelPolicy policy = pp::amp::BulkChannelPolicy();
+  policy.traffic = AmpTrafficClassOf(kStoreChannelLane);
+  return policy;
 }
 
 AmpStoreChannelOpener::AmpStoreChannelOpener(std::shared_ptr<PeerPort> port, std::string relay_peer_id,

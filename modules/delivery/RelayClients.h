@@ -7,6 +7,7 @@
 #include "delivery/types/IDirectMessageClient.h"
 #include "delivery/types/ChatBlobTypes.h"
 #include "delivery/types/ChatHistoryTypes.h"
+#include "delivery/types/Lane.h"
 #include "core/crypto/IDekConsumer.h"
 
 #include <cstdint>
@@ -49,6 +50,9 @@ public:
 /** Peer-direct history — `/pp/rpc/history/1.0.0` (rpc kind; own OPEN). */
 class IChatHistoryPeerClient {
 public:
+  /** History waits for what chat, calls and files leave. */
+  static constexpr Lane kLane = Lane::Catchup;
+
   virtual ~IChatHistoryPeerClient() = default;
   virtual bool IsPeerReachable(const std::string& peer_identity_value) const = 0;
   virtual Roe<ChatHistoryResponse> FetchChatHistory(const ChatHistoryRequest& request) = 0;
@@ -64,6 +68,9 @@ public:
 
 class IChatBlobPeerClient {
 public:
+  /** A chat's file: someone is waiting for it. */
+  static constexpr Lane kLane = Lane::WantedFile;
+
   virtual ~IChatBlobPeerClient() = default;
   virtual bool IsPeerReachable(const std::string& peer_identity_value) const = 0;
   virtual Roe<std::vector<uint8_t>> FetchChatBlob(const ChatBlobRequest& request) = 0;

@@ -1,5 +1,6 @@
 #include "delivery/AmpAccountCardTransport.h"
 
+#include "delivery/AmpLane.h"
 #include "delivery/PeerRpc.h"
 
 #include "amp/L3/ChannelPolicy.h"
@@ -53,7 +54,7 @@ struct AmpAccountCardTransport::Impl {
 pp::amp::ChannelPolicy AmpAccountCardTransport::OpenPolicy() {
   // Card exchange shares by weight, after a call's audio and control (pp-specs traffic-classes TC001).
   pp::amp::ChannelPolicy policy = pp::amp::ControlJsonChannelPolicy();
-  policy.traffic = pp::amp::TrafficClass::Messages;
+  policy.traffic = AmpTrafficClassOf(Lane::Messages);
   return policy;
 }
 

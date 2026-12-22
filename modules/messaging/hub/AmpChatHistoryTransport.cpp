@@ -1,6 +1,7 @@
 #include "messaging/hub/AmpChatHistoryTransport.h"
 
 #include "core/people/DevicePeerId.h"
+#include "delivery/AmpLane.h"
 #include "delivery/PeerRpc.h"
 
 #include "messaging/ChatHistoryResponder.h"
@@ -96,7 +97,7 @@ struct AmpChatHistoryTransport::Impl {
 pp::amp::ChannelPolicy AmpChatHistoryTransport::OpenPolicy() {
   // History sync takes only what chat, calls and files leave (pp-specs traffic-classes TC001).
   pp::amp::ChannelPolicy policy = pp::amp::ControlJsonChannelPolicy();
-  policy.traffic = pp::amp::TrafficClass::Background;
+  policy.traffic = delivery::AmpTrafficClassOf(kLane);
   return policy;
 }
 

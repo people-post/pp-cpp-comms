@@ -2,6 +2,7 @@
 
 #include "core/error/AppError.h"
 #include "amp/L3/ChannelPolicy.h"
+#include "delivery/AmpLane.h"
 #include "delivery/PeerRpc.h"
 
 #include <memory>
@@ -39,7 +40,9 @@ Roe<RelayAnswer> ReadRelayAmpAnswer(const std::string& frame) {
 }
 
 pp::amp::ChannelPolicy RelayCallPolicy() {
-  return pp::amp::ControlJsonChannelPolicy(std::chrono::milliseconds(8000));
+  pp::amp::ChannelPolicy policy = pp::amp::ControlJsonChannelPolicy(std::chrono::milliseconds(8000));
+  policy.traffic = AmpTrafficClassOf(kRelayTransportLane);
+  return policy;
 }
 
 AmpRelayTransport::AmpRelayTransport(std::shared_ptr<PeerPort> port, std::string relay_peer_id,
