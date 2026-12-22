@@ -9,7 +9,7 @@
 #include "delivery/E2eRelayPayloadCodec.h"
 #include "conversation/testing/InMemoryConversationStore.h"
 #include "mesh/testing/mesh_test_harness.h"
-#include "net_binding/PeerPort.h"
+#include "peer_rpc/PeerPort.h"
 #include "delivery/testing/PumpInBackground.h"
 #include "core/people/IdentityStore.h"
 

@@ -3,7 +3,7 @@
 #include "core/error/AppError.h"
 #include "amp/L3/ChannelPolicy.h"
 #include "net_binding/AmpLane.h"
-#include "net_binding/PeerRpc.h"
+#include "peer_rpc/PeerRpc.h"
 
 #include <memory>
 #include <utility>

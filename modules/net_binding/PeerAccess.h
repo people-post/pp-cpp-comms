@@ -3,7 +3,7 @@
 #include "net_binding/AmpAccountCardTransport.h"
 #include "net_binding/AmpDirectChatTransport.h"
 #include "delivery/IPeerReach.h"
-#include "net_binding/PeerPort.h"
+#include "peer_rpc/PeerPort.h"
 #include "net_binding/PeerWarmMarks.h"
 #include "common/Lifetime.h"
 #include "common/Module.h"

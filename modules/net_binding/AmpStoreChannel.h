@@ -1,6 +1,6 @@
 #pragma once
 
-#include "net_binding/PeerPort.h"
+#include "peer_rpc/PeerPort.h"
 
 #include "core/net/RelayStoreTransfer.h"
 
