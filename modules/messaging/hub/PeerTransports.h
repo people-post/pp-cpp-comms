@@ -43,7 +43,8 @@ class AmpChatHistoryTransport;
  *    transport is an empty shell. It has dropped its port and the node's references, its callbacks into the owner's
  *    side and its copy of the profile key; every later call answers at once that it is detached, touching nothing. A
  *    job that still holds one gets that answer and goes on without it; the shell is not registered for the profile
- *    key (its owner unregisters the blob service before the detach); it is handed no key. A call that copied its port
+ *    key (its owner unregisters the blob service before the detach); it keeps no key: one handed to it is wiped and
+ *    reported. A call that copied its port
  *    before the stop may still open on it after, and hold it past the node's ports and the mesh's stop: what makes that
  *    safe is pp-cpp-mesh's MeshPort (a rewire or a stop detaches it: every open answers LinkGone, Guest is none, Warm
  *    does nothing, and it touches nothing of the mesh, so it may outlive it; amp_direct_chat_mesh_pump_test). A guest

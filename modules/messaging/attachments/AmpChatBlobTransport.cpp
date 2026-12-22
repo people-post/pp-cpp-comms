@@ -308,8 +308,13 @@ Roe<void> AmpChatBlobTransport::SetDek(ByteVector dek) {
   }
   std::lock_guard lock(impl_->dek_mutex);
   if (impl_->detached.load(std::memory_order_acquire)) {
+    // A shell keeps no key: this one is wiped and reported, never refused. A refusal would lock the whole profile
+    // again (the key's engine locks on any consumer's refusal), so a missed unregister would stop the right PIN
+    // from opening it; the report names the missed unregister instead.
     sodium_memzero(dek.data(), dek.size());
-    return DetachedError(); // a shell takes no key
+    logging::getLogger("AmpChatBlobTransport").error
+        << "chat-blob: a stopped transport was handed the profile key (still registered for it): wiped";
+    return {};
   }
   if (!impl_->dek.empty()) {
     sodium_memzero(impl_->dek.data(), impl_->dek.size());

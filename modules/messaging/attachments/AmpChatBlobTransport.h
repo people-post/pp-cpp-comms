@@ -63,7 +63,7 @@ public:
    */
   void Stop();
 
-  /** Refused once stopped (a shell takes no key). */
+  /** Once stopped it keeps no key: one handed to it is wiped and reported (an error log line), and it answers success. */
   Roe<void> SetDek(ByteVector dek) override;
   void ClearDek() override;
   /** Tests: a profile key is held now. */

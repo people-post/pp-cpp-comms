@@ -15,20 +15,54 @@
 #include "core/people/ContactsStore.h"
 #include "core/people/IdentityStore.h"
 #include "core/people/PeerSigningKeyStore.h"
+#include "common/Logger.h"
 #include "common/Utilities.h"
 
 #include <gtest/gtest.h>
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <functional>
 #include <future>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 #include "messaging/types/Names.h"
 
 namespace pp::messaging {
 namespace {
+
+/** The blob transport's log lines (handlers cannot be taken off a logger: one for the process, emptied per test). */
+class KeyReportCapture : public logging::Handler {
+public:
+  static KeyReportCapture& Start() {
+    static const std::shared_ptr<KeyReportCapture> capture = [] {
+      auto made = std::make_shared<KeyReportCapture>();
+      logging::getLogger("AmpChatBlobTransport").addHandler(made);
+      return made;
+    }();
+    capture->Clear();
+    return *capture;
+  }
+  void emit(logging::Level, const std::string&, const std::string& message) override {
+    std::lock_guard<std::mutex> lock(mutex_);
+    lines_.push_back(message);
+  }
+  void Clear() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    lines_.clear();
+  }
+  bool Has(const std::string& needle) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return std::any_of(lines_.begin(), lines_.end(),
+                       [&](const std::string& line) { return line.find(needle) != std::string::npos; });
+  }
+
+private:
+  mutable std::mutex mutex_;
+  std::vector<std::string> lines_;
+};
 
 ByteVector TestDek() {
   ByteVector dek(kDataEncryptionKeySize);
@@ -198,8 +232,9 @@ TEST_F(PeerTransportsDetachTest, AHistoryClientHeldAcrossADetachIsAnsweredDetach
   EXPECT_FALSE(history->IsPeerReachable("account:peer"));
 }
 
-// A stopped blob transport is an empty shell: it holds no profile key, takes none, and every call answers "detached".
-TEST_F(PeerTransportsDetachTest, AStoppedBlobTransportHoldsNoKeyAndRefusesEveryCall) {
+// A stopped blob transport is an empty shell: it holds no profile key, keeps none handed to it (wiped and reported, not
+// refused), and every call answers "detached".
+TEST_F(PeerTransportsDetachTest, AStoppedBlobTransportKeepsNoKeyAndRefusesEveryCall) {
   AmpChatBlobTransport blob(node_.Port(kChatBlobProtocolId, AmpChatBlobTransport::OpenPolicy()), store_, *identity_,
                             keys_resolver_, [](std::function<void()> task) { task(); });
   blob.Start();
@@ -208,10 +243,10 @@ TEST_F(PeerTransportsDetachTest, AStoppedBlobTransportHoldsNoKeyAndRefusesEveryC
 
   blob.Stop();
   EXPECT_FALSE(blob.HoldsDekForTest()) << "the stop let go of the profile key";
-  auto set = blob.SetDek(TestDek());
-  ASSERT_FALSE(set) << "a stopped transport takes no key";
-  EXPECT_TRUE(SaysDetached(set.error())) << set.error().message;
-  EXPECT_FALSE(blob.HoldsDekForTest());
+  auto& capture = KeyReportCapture::Start();
+  EXPECT_TRUE(blob.SetDek(TestDek())) << "a key handed to a shell is not refused (a refusal locks the profile)";
+  EXPECT_FALSE(blob.HoldsDekForTest()) << "it is wiped, not kept";
+  EXPECT_TRUE(capture.Has("a stopped transport was handed the profile key")) << "and the missed unregister is reported";
 
   auto pushed = Await<void>(
       [&](auto done) { blob.PushChatBlobAsync(PeerRequest(ChatBlobOp::Push), std::vector<uint8_t>(16, 1), done); });
@@ -229,9 +264,10 @@ TEST_F(PeerTransportsDetachTest, TheBlobServiceHeldAcrossADetachHoldsNoKey) {
   ASSERT_TRUE(service);
   ASSERT_TRUE(service->SetDek(TestDek()));
   transports_->Detach();
-  auto set = service->SetDek(TestDek());
-  ASSERT_FALSE(set);
-  EXPECT_TRUE(SaysDetached(set.error())) << set.error().message;
+  EXPECT_TRUE(service->SetDek(TestDek()));
+  auto blob = std::dynamic_pointer_cast<AmpChatBlobTransport>(service);
+  ASSERT_TRUE(blob);
+  EXPECT_FALSE(blob->HoldsDekForTest());
 }
 
 } // namespace
