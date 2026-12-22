@@ -124,5 +124,3 @@ private:
 };
 
 } // namespace pp::peer_rpc
-
-#include "peer_rpc/deprecated/PeerRpc.h" // the old names, one release

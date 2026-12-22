@@ -70,9 +70,7 @@
 #include "core/net/RelayPins.h"
 #include "core/net/SwitchableDirectoryClient.h"
 #include "core/net/IPushDeviceClient.h"
-#include "mesh/reachability/Reachability.h"
 #include "mesh/types/MeshConfigTypes.h"
-#include "mesh/host/MeshHost.h"
 #include "messaging/hub/HubNetworkOwner.h"
 #include "messaging/hub/HubSettings.h"
 #include "delivery/BackendClientSet.h"
@@ -458,10 +456,6 @@ public:
   const std::string& ProfileDataDir() const { return data_dir_; }
   /** `backends/{backend id}/` in the profile: what this device keeps of its backend's services. */
   const std::string& BackendDataDir() const { return backend_data_dir_; }
-  /** Last mesh start failure (empty if ok; the mesh owner keeps it). For Network settings UX. */
-  /** Deprecated: the app's mesh owner's LastError (records-off-network R4, RO004). Goes in a later release. */
-  std::string LastMeshError() const;
-
   /** Desktop Node "Help the network" posture (node_enabled → MeshRole::Node). */
   bool IsHelpNetworkEnabled() const;
 
@@ -784,10 +778,6 @@ public:
   Roe<ThreadMessage> BuildPaymentPromiseControlMessage(const std::string& thread_id, PaymentPromiseControlType type,
                                                        const PaymentPromise& promise, const std::string& body_text);
 
-  // Deprecated, these three: the app's mesh owner's own (records-off-network R4, RO004). They go in a later release.
-  mesh::ReachabilitySnapshot Reachability() const;
-  void RunReachabilityProbe(bool try_upnp);
-  void TryUpnpPortMapping();
   void WireAttachmentDownloads();
   /** Tells the downloads whether "download everything" applies on the current network (policy_ and the network). */
   void FeedAttachmentNetwork();
@@ -795,23 +785,6 @@ public:
   void Apply(const PolicyPrefs& prefs);
   void Apply(const NotificationPrefs& prefs);
 
-  /**
-   * The running mesh (null before it is up).
-   *
-   * Deprecated: read the app's own mesh owner (net_binding's HubMeshOwner, which the app gave the hub); messaging reads
-   * only whether the network runs and what it publishes. Goes in a later release with HubNetworkOwner::Host()
-   * (records-off-network R4).
-   */
-  mesh::MeshHost* Mesh() { return MeshHostOrNull(); }
-  const mesh::MeshHost* Mesh() const { return MeshHostOrNull(); }
-  /**
-   * The mesh's link count as the io lane last published it (once a second, desktop: the status bar's traffic popover).
-   * Never takes the io lock: the status bar is drawn inside SDL's event watch during a live resize, where waiting for
-   * it can deadlock against the pump posting to the UI. 0 before the mesh is up.
-   *
-   * Deprecated: the app's mesh owner's LinkCount (records-off-network R4, RO004). Goes in a later release.
-   */
-  size_t MeshLinkCount() const;
   /**
    * Who builds the mesh for the profile's role and frees it (the app's mesh owner); set before Initialize, outlives the
    * hub's Shutdown. None: no mesh, relay messaging only.
@@ -838,12 +811,6 @@ public:
    */
   std::vector<GroupInviteGate::InviteInSession> GroupInvitesInSession(const std::string& session_id) const;
 
-  /**
-   * Deprecated: set the callback on the app's mesh owner itself (HubMeshOwner::SetOnReachabilityUpdated), which fires
-   * it; the hub only forwards it (records-off-network R4, RO004). Goes in a later release. The status line's state
-   * below (SetOnLinkStateChanged) is records' own and stays.
-   */
-  void SetOnReachabilityUpdated(std::function<void()> callback);
   /**
    * The status line's state: the OS network and the relay's last poll, combined — delivery's LinkStatus, which the hub
    * owns, tells the network and the relay's polls, and forwards to.
@@ -945,7 +912,6 @@ private:
   /** The listener now (null: none); any thread. */
   HubLifecycleListener* Listener() const { return listener_.load(std::memory_order_acquire); }
   /** The running mesh (the owner's), or null. Any thread. */
-  mesh::MeshHost* MeshHostOrNull() const; // Mesh() only, while it is deprecated
   /** The network the owner runs is up (HubNetworkOwner::Running). */
   bool NetworkRuns() const;
   /** A contact removed or blocked since the last look: its queued automatic downloads go. UI thread. */

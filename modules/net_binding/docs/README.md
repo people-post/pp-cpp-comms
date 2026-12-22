@@ -26,10 +26,7 @@ nothing a record means.
 **How it is used:** the app links `pp_net_binding`; its mesh owner derives `HubMeshOwner`, and the hub builds the
 records' network through it when messaging is built. Nothing in comms depends on it.
 
-**Paths** (`modules/net_binding/`, included as `"net_binding/…"`): the files keep the namespaces they had
-(`pp::delivery`, `pp::messaging`). `compat/` holds forwarding headers at the old include paths the app uses
-(`delivery/AmpDirectChatTransport.h`, `messaging/hub/MessagingShellPorts.h`, `messaging/hub/HubMeshOwner.h`), on `pp_net_binding`'s include path,
-deprecated, until the app's includes have moved.
+**Paths** (`modules/net_binding/`, included as `"net_binding/…"`), namespace `pp::net_binding`.
 
 **Below it:** messaging, account, conversation, pricing, peer_rpc, delivery, content, media and the base; beside calls.
 

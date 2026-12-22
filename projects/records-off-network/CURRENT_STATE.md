@@ -1,8 +1,8 @@
 # Records off the network — current state
 
 **Updated:** 2026-12-22
-**Phase:** R1, R2 and R2b released (v0.52.0); the peer RPC's own module released (v0.53.0); R3, the check, and R4, the
-app's surface, built on this branch (this PR); left: telling the app, the release.
+**Phase:** R1, R2 and R2b released (v0.52.0); the peer RPC's own module released (v0.53.0); R3 and R4 released
+(v0.54.0); the removal built on this branch (this PR). With it, the project is done.
 
 Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
 
@@ -63,12 +63,12 @@ Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
      contact registration, `statusbar_io_lock_wiring_test`'s ports) are this repository's now and drop there.
 5. **The peer RPC's module** (v0.53.0, #120): `PeerPort` and `PeerRpc` in `peer_rpc`, below messaging; a consumer that
    builds only what it uses found that `net_binding` raised their floor to messaging. No forwarding headers.
-6. **R3 — the check** (this PR): Amp and the mesh only in the binding modules (`net_binding`, `peer_rpc`, `live`);
+6. **R3 — the check** (v0.54.0): Amp and the mesh only in the binding modules (`net_binding`, `peer_rpc`, `live`);
    everything else on `scripts/check/network_includes.txt`, three lists that only shrink, never a fourth. Each
    module's floor is what its files need: a module configured alone links only what is below it
    (`scripts/check/check_module_floors.sh`, a lint step). Five unused mesh includes gone first.
    `NotifyThreadChanged` posts to the UI thread like an edit's and a delete's notification.
-7. **R4 — the app's surface** (this PR). No wire change.
+7. **R4 — the app's surface** (v0.54.0). No wire change.
    - The link view, option (a): `PeerLinkPhase::Waiting` (a reach failed; asking again tries now) and
      `PeerLink::carried`. `ThreadPeerLinkView` is built from the records' `PeerLink` alone (`PeerLinkViewOf`).
      `RecordsNetwork::LinkSnapshot` is gone, and so is the mesh include of the link views.
@@ -94,6 +94,15 @@ Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
        `messaging::…` and `delivery::…`.
      - Include paths do not change in R4. The three forwarding headers in `net_binding/compat/` go in the release
        after the app's pin of R2's release has merged.
+8. **The removal** (this PR), after the app's batch with v0.54.0 merged, using none of it. No wire change.
+   - Gone: both `deprecated/` folders and their six include lines; `net_binding/compat/` and its include path; the
+     facade's and the hub's network status, `WarmPeerForThread`, `RetryPeerDial`, the hub-only
+     `MakeMessagingShellPorts`, `ConversationsHub::Mesh()` and `MeshLinkCount()`, the hub's
+     `SetOnReachabilityUpdated`, `ThreadPeerLinkView::detail`.
+   - `HubNetworkOwner` is what messaging reads: `BuildRecordsNetwork`, `Running`, `PublishedAddresses` (and
+     `TransferWait`). The network's state is declared on `HubMeshOwner`. The app's mesh owner already implements all
+     of it, so the app's code does not change.
+   - The records' modules include no Amp and no mesh proper: `[records]` closed empty and left the list file.
 
 ## What R1 changed in the design
 

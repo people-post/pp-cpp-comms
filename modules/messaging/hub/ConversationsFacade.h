@@ -45,7 +45,6 @@
 #include "messaging/hub/MeshDeliveryOrchestrator.h"
 #include "messaging/hub/PeerDisplaySources.h"
 #include "conversation/PskSessionCoordinator.h"
-#include "mesh/reachability/Reachability.h"
 
 #include <cstdint>
 #include <functional>
@@ -359,11 +358,7 @@ public:
    * thread's peer is reached now, past the wait a failed reach left (DirectChatEvent::RetryAsked).
    */
   void NoteRetryAsked(const std::string& thread_id);
-  /** Deprecated: NoteChatOpened (records-off-network R4, RO004). Goes in a later release. */
-  void WarmPeerForThread(const std::string& thread_id);
   ThreadPeerLinkView GetThreadPeerLink(const std::string& thread_id);
-  /** Deprecated: NoteRetryAsked, which asks the same (records-off-network R4, RO004). Goes in a later release. */
-  void RetryPeerDial(const std::string& thread_id);
   void ScrollBackfill(const std::string& thread_id, std::function<void(Roe<ChatSyncResult>)> on_done);
   void SyncWithPeer(const std::string& thread_id, std::function<void(Roe<ChatSyncResult>)> on_done);
   void RetryGapSync(const std::string& thread_id, std::function<void(Roe<ChatSyncResult>)> on_done);
@@ -621,13 +616,6 @@ public:
   /** View file of a stored AI image, materialized from the CAS when missing; nullopt while locked or gone. */
   std::optional<std::string> AiImageViewPath(const std::string& thread_id, const std::vector<uint8_t>& content_hash,
                                              const std::string& mime);
-  // Deprecated, these four: the network's state is the app's, not records' (records-off-network R4, RO004). Read the
-  // app's mesh owner (net_binding's HubMeshOwner: Reachability, RunReachabilityProbe, TryUpnpPortMapping, LastError).
-  // They go in a later release, and this header's mesh include with them.
-  mesh::ReachabilitySnapshot Reachability();
-  void RunReachabilityProbe(bool try_upnp);
-  void TryUpnpPortMapping();
-  std::string LastMeshError();
   /** Desktop Node "Help the network" posture (for mesh UX projections). */
   bool IsHelpNetworkEnabled();
 

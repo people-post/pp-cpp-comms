@@ -746,16 +746,8 @@ void ConversationsFacade::NoteRetryAsked(const std::string& thread_id) {
   hub_.MeshMessaging().NoteRetryAsked(thread_id);
 }
 
-void ConversationsFacade::WarmPeerForThread(const std::string& thread_id) {
-  NoteChatOpened(thread_id);
-}
-
 ThreadPeerLinkView ConversationsFacade::GetThreadPeerLink(const std::string& thread_id) {
   return hub_.MeshMessaging().GetThreadPeerLink(thread_id);
-}
-
-void ConversationsFacade::RetryPeerDial(const std::string& thread_id) {
-  NoteRetryAsked(thread_id);
 }
 
 void ConversationsFacade::ScrollBackfill(const std::string& thread_id,
@@ -1602,22 +1594,6 @@ bool ConversationsFacade::AttachmentOpenNeedsConfirmForMessage(const std::string
     return !AttachmentSafeToAutoOpen(path, fields->mime);
   }
   return true;
-}
-
-mesh::ReachabilitySnapshot ConversationsFacade::Reachability() {
-  return hub_.Reachability();
-}
-
-void ConversationsFacade::RunReachabilityProbe(const bool try_upnp) {
-  hub_.RunReachabilityProbe(try_upnp);
-}
-
-void ConversationsFacade::TryUpnpPortMapping() {
-  hub_.TryUpnpPortMapping();
-}
-
-std::string ConversationsFacade::LastMeshError() {
-  return hub_.LastMeshError();
 }
 
 bool ConversationsFacade::IsHelpNetworkEnabled() {

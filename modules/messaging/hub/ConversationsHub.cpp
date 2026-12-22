@@ -70,7 +70,6 @@
 #include "common/SettledWait.h"
 #include "core/people/ContactAddressDisclosure.h"
 #include "core/people/MeshHopPolicy.h"
-#include "mesh/reachability/Reachability.h"
 #include "common/StartupTiming.h"
 #include "common/Utilities.h"
 
@@ -150,10 +149,6 @@ void ConversationsHub::NotifyPolicyPrefs(const PolicyPrefs& prefs) {
   if (HubLifecycleListener* listener = Listener()) {
     listener->OnPolicyPrefs(prefs);
   }
-}
-
-mesh::MeshHost* ConversationsHub::MeshHostOrNull() const {
-  return mesh_owner_ ? mesh_owner_->Host() : nullptr;
 }
 
 bool ConversationsHub::NetworkRuns() const {
@@ -323,10 +318,6 @@ void ConversationsHub::OnLocalNetworkChanged(const NetworkChange& change) {
     attachment_network_.store(network);
     AppRuntime::PostUI([this]() { FeedAttachmentNetwork(); }); // where the policy is applied
   }
-}
-
-size_t ConversationsHub::MeshLinkCount() const {
-  return mesh_owner_ ? mesh_owner_->LinkCount() : 0;
 }
 
 void ConversationsHub::RequestShutdown() {
@@ -1242,22 +1233,8 @@ void ConversationsHub::StopCoordinatorTimers() {
   BackgroundSyncScheduler::Instance().SetSyncHandler(nullptr);
 }
 
-mesh::ReachabilitySnapshot ConversationsHub::Reachability() const {
-  return mesh_owner_ ? mesh_owner_->Reachability() : mesh::ReachabilitySnapshot{};
-}
-
-std::string ConversationsHub::LastMeshError() const {
-  return mesh_owner_ ? mesh_owner_->LastError() : std::string();
-}
-
 bool ConversationsHub::IsHelpNetworkEnabled() const {
   return MeshRoleOf(EffectiveMeshConfig(config_.mesh, host_.mobile)) == MeshRole::Node;
-}
-
-void ConversationsHub::SetOnReachabilityUpdated(std::function<void()> callback) {
-  if (mesh_owner_) {
-    mesh_owner_->SetOnReachabilityUpdated(std::move(callback));
-  }
 }
 
 void ConversationsHub::OnRelayPollChanged(const MeshDeliveryOrchestrator::RelayPollState health) {
@@ -1342,18 +1319,6 @@ bool ConversationsHub::RefreshContact(const std::string& contact_id,
 
 void ConversationsHub::RefreshStaleContactProfiles() {
   known_people_.RefreshStaleContactProfiles();
-}
-
-void ConversationsHub::RunReachabilityProbe(bool try_upnp) {
-  if (mesh_owner_) {
-    mesh_owner_->RunReachabilityProbe(try_upnp);
-  }
-}
-
-void ConversationsHub::TryUpnpPortMapping() {
-  if (mesh_owner_) {
-    mesh_owner_->TryUpnpPortMapping();
-  }
 }
 
 ProfileIdentityView ConversationsHub::LoadProfileIdentityView() {
@@ -3174,9 +3139,6 @@ void ConversationsHub::Shutdown() {
   lifecycle_foreground_id_ = 0;
 
   on_messaging_ready_ = nullptr;
-  if (mesh_owner_) {
-    mesh_owner_->SetOnReachabilityUpdated(nullptr);
-  }
   agent_inbound_ = {};
 
   if (router_) {

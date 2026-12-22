@@ -133,5 +133,3 @@ std::function<void(std::chrono::milliseconds, std::function<void()>)> PostAfterO
 std::function<void(std::function<void()>)> PostToIoOf(std::optional<pp::amp::AmpGuest> guest);
 
 } // namespace pp::peer_rpc
-
-#include "peer_rpc/deprecated/PeerPort.h" // the old names, one release
