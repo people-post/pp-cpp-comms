@@ -71,6 +71,10 @@ void CallStack::OnGroupMembersGone(const std::string& group_id, std::optional<st
   loop_.Enqueue(calls_event::GroupMembersGone{group_id, std::move(identity)});
 }
 
+void CallStack::OnAccountDevicesRemoved(const std::string& identity) {
+  loop_.Enqueue(calls_event::AccountDevicesRemoved{identity});
+}
+
 void CallStack::ReloadMobilityOverride() {
   loop_.Enqueue(calls_event::MobilityOverrideChanged{});
 }
@@ -115,6 +119,10 @@ void CallStack::Dispatch(CallStackEvent& event) {
         } else if constexpr (std::is_same_v<E, calls_event::GroupMembersGone>) {
           if (call_sessions_) {
             call_device_->Workflow().OnGroupMembersGone(e.group_id, e.identity);
+          }
+        } else if constexpr (std::is_same_v<E, calls_event::AccountDevicesRemoved>) {
+          if (call_sessions_) {
+            call_device_->Workflow().OnAccountDevicesRemoved(e.identity);
           }
         } else if constexpr (std::is_same_v<E, calls_event::SessionsCommand>) {
           e.run(call_sessions_.get());

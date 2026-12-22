@@ -339,6 +339,12 @@ public:
    * them as well.
    */
   void OnGroupMembersGone(const std::string& group_id, const std::optional<std::string>& identity);
+  /**
+   * A device of `identity` was unlinked (its newest card no longer lists it). Every invite and every rotation sent that
+   * device the call's key, so each live or ringing call where `identity` has a row moves its key on among who is
+   * joined; the new key goes only to the devices the newer card lists. `identity` stays in the call.
+   */
+  void OnAccountDevicesRemoved(const std::string& identity);
 
 private:
   /** A participant row written (the workflow is the rows' one writer, V055), and the call's media told who is in. */

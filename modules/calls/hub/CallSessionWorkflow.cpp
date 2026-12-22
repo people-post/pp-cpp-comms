@@ -2661,6 +2661,14 @@ void CallSessionWorkflow::LogUncheckedEntries(const CallSession& session, const 
   }
 }
 
+namespace {
+/** A row that is not in the call yet holds a key: every invite carried the current one (declined, missed, left). */
+bool HoldsKeyOutOfCall(const CallParticipantState state) {
+  return state == CallParticipantState::Left || state == CallParticipantState::Declined ||
+         state == CallParticipantState::Missed;
+}
+} // namespace
+
 Roe<void> CallSessionWorkflow::RemoveFromCall(const std::string& call_id, const std::string& identity) {
   auto local = host_.wire.local_account_identity();
   if (!local) {
@@ -2679,10 +2687,11 @@ Roe<void> CallSessionWorkflow::RemoveFromCall(const std::string& call_id, const 
                                           : "Only the group's owner and admins can remove a guest");
   }
   auto row = sessions_.FindParticipant(call_id, identity);
-  if (!row || !row->has_value() || (*row)->state == CallParticipantState::Left ||
-      (*row)->state == CallParticipantState::Declined || (*row)->state == CallParticipantState::Missed) {
+  if (!row || !row->has_value()) {
     return Error("They are not in this call");
   }
+  // A guest who declined, missed it or left still holds the key their invite carried: removing them moves it on.
+  const bool out_of_call = HoldsKeyOutOfCall((*row)->state);
   auto detail = CallControlCodec::EncodeRemove({call_id, identity});
   if (!detail) {
     return detail.error();
@@ -2703,6 +2712,9 @@ Roe<void> CallSessionWorkflow::RemoveFromCall(const std::string& call_id, const 
   }
   log().info << "Guest removed from the call call_id=" << pp::logging::LogId(call_id)
              << " who=" << pp::logging::LogId(identity);
+  if (out_of_call) {
+    return MaybeRotateMediaKey(call_id, identity); // the coordinator mints; the others heard the remove
+  }
   return ParticipantGone(call_id, identity, *local);
 }
 
@@ -2743,12 +2755,14 @@ Roe<void> CallSessionWorkflow::HandleInboundRemove(const std::string& detail_jso
     case CallRemoveVerdict::Remove:
       break;
   }
-  if (!row || !row->has_value() || (*row)->state == CallParticipantState::Left ||
-      (*row)->state == CallParticipantState::Declined || (*row)->state == CallParticipantState::Missed) {
+  if (!row || !row->has_value()) {
     return {};
   }
   log().info << "Guest removed from the call call_id=" << pp::logging::LogId(remove->call_id)
              << " who=" << pp::logging::LogId(remove->identity) << " by=" << pp::logging::LogId(sender_identity);
+  if (HoldsKeyOutOfCall((*row)->state)) {
+    return MaybeRotateMediaKey(remove->call_id, remove->identity); // not in the call, yet holding its key
+  }
   return ParticipantGone(remove->call_id, remove->identity, local_identity);
 }
 
@@ -2792,8 +2806,7 @@ void CallSessionWorkflow::OnGroupMembersGone(const std::string& group_id, const 
     if (!row || !row->has_value()) {
       continue; // never invited: never held the call's key
     }
-    if ((*row)->state == CallParticipantState::Left || (*row)->state == CallParticipantState::Declined ||
-        (*row)->state == CallParticipantState::Missed) {
+    if (HoldsKeyOutOfCall((*row)->state)) {
       // Not in the call, yet holding a key: every invite carries the current one. Out of the group, they keep none
       // that works: the key moves on among who is in the call (the coordinator mints; nobody else does).
       log().info << "Out of the group — the call's key moves on without them call_id=" << pp::logging::LogId(call_id)
@@ -2804,6 +2817,26 @@ void CallSessionWorkflow::OnGroupMembersGone(const std::string& group_id, const 
     log().info << "Out of the group — out of its call call_id=" << pp::logging::LogId(call_id)
                << " who=" << pp::logging::LogId(*identity);
     (void)ParticipantGone(call_id, *identity, *local);
+  }
+}
+
+void CallSessionWorkflow::OnAccountDevicesRemoved(const std::string& identity) {
+  std::vector<std::string> calls;
+  if (const LiveCall* active = live_calls_.Active()) {
+    calls.push_back(active->Id());
+  }
+  for (const LiveCall* ring : live_calls_.Ringing()) {
+    calls.push_back(ring->Id());
+  }
+  for (const std::string& call_id : calls) {
+    auto row = sessions_.FindParticipant(call_id, identity);
+    if (!row || !row->has_value()) {
+      continue; // never invited: no device of theirs held the call's key
+    }
+    // The unlinked device held the key; the account stays in the call, so nobody is left out of the count.
+    log().info << "A device was unlinked — the call's key moves on call_id=" << pp::logging::LogId(call_id)
+               << " who=" << pp::logging::LogId(identity);
+    (void)MaybeRotateMediaKey(call_id, std::string{});
   }
 }
 

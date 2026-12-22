@@ -1487,6 +1487,64 @@ TEST_F(CallGroupRemovedInviteeTest, ADeclinerStillInTheGroupKeepsTheKey) {
   EXPECT_EQ(StateOfC(kA, call_id), CallParticipantState::Declined);
 }
 
+// A device taken off an account held the key of every call that account was in or asked into. Its account's newer card
+// no longer lists it: the key moves on among who is joined, and goes only to the devices the newer card lists.
+class CallDeviceUnlinkedTest : public CallGroupRemovedInviteeTest {
+protected:
+  /** What each side's hub does once it keeps the newer card of `account`'s side. */
+  void DeviceUnlinkedFrom(size_t account) {
+    for (size_t i : {kA, kB}) {
+      sides_[i].stack->OnAccountDevicesRemoved(sides_[account].local_identity);
+    }
+  }
+
+  void ExpectTheKeyMovedOn(const std::string& call_id) {
+    DrainUntil([&]() {
+      PumpWire();
+      return HasEpoch(kA, call_id, 2) && HasEpoch(kB, call_id, 2);
+    });
+    ASSERT_TRUE(HasEpoch(kA, call_id, 2)) << "the key did not move on:" << Describe(call_id);
+    ASSERT_TRUE(HasEpoch(kB, call_id, 2)) << "B has no epoch-2 key:" << Describe(call_id);
+    EXPECT_EQ(**sides_[kA].stack->MediaKeys()->LoadEpochKey(call_id, 2),
+              **sides_[kB].stack->MediaKeys()->LoadEpochKey(call_id, 2));
+    EXPECT_TRUE(DirectPairLive(kA, kB)) << "A and B go on:" << Describe(call_id);
+  }
+};
+
+TEST_F(CallDeviceUnlinkedTest, AJoinedMembersUnlinkedDeviceMovesTheKeyOn) {
+  const std::string call_id = CallWithoutC(/*decline=*/true);
+  ASSERT_FALSE(call_id.empty());
+  DeviceUnlinkedFrom(kB);
+  ExpectTheKeyMovedOn(call_id);
+}
+
+TEST_F(CallDeviceUnlinkedTest, OurOwnOtherUnlinkedDeviceMovesTheKeyOn) {
+  const std::string call_id = CallWithoutC(/*decline=*/true);
+  ASSERT_FALSE(call_id.empty());
+  DeviceUnlinkedFrom(kA);
+  ExpectTheKeyMovedOn(call_id);
+}
+
+TEST_F(CallDeviceUnlinkedTest, ADeclinersUnlinkedDeviceMovesTheKeyOn) {
+  const std::string call_id = CallWithoutC(/*decline=*/true);
+  ASSERT_FALSE(call_id.empty());
+  DeviceUnlinkedFrom(kC);
+  ExpectTheKeyMovedOn(call_id);
+  EXPECT_FALSE(HasEpoch(kC, call_id, 2)) << "who declined gets the key when they join, as before";
+}
+
+TEST_F(CallDeviceUnlinkedTest, AnUnlinkOfSomeoneNeverAskedMovesNothing) {
+  const std::string call_id = CallWithoutC(/*decline=*/true);
+  ASSERT_FALSE(call_id.empty());
+  DeviceUnlinkedFrom(kD);
+  // Each side's calls loop runs its events in order: once B's unlink moved the key on, D's was handled before it.
+  DeviceUnlinkedFrom(kB);
+  ExpectTheKeyMovedOn(call_id);
+  PumpWire();
+  EXPECT_FALSE(HasEpoch(kA, call_id, 3)) << "the key moved for someone who never held it:" << Describe(call_id);
+  EXPECT_FALSE(HasEpoch(kB, call_id, 3));
+}
+
 // The owner dissolves the group mid-call: every device hears the group ended and leaves the call.
 TEST_F(CallGroupStackComposeTest, ADissolvedGroupEndsItsLiveCall) {
   group_id_ = "group-1";
