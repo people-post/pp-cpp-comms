@@ -1,5 +1,5 @@
 # pp-cpp-comms (people-post): the comms modules — content, delivery, pricing, conversation, account, messaging, media,
-# live, calls, net_binding — on pp-cpp-core, the mesh and Amp. Another project adds this root (add_subdirectory,
+# live, calls, peer_rpc, net_binding — on pp-cpp-core, the mesh and Amp. Another project adds this root (add_subdirectory,
 # FetchContent, pp_pin_make_available; docs/BUILD.md) and gets the modules it asks for (PP_CAPABILITIES); an app may
 # instead include cmake/PpComms.cmake, which builds the same targets. As the top-level project the root also builds the
 # tests, for this repo's CI (the mesh and Amp added by cmake/PpCommsMesh.cmake, since pp-cpp-core v3.0.0 adds neither):
@@ -85,7 +85,7 @@ endif()
 if(NOT DEFINED PP_VERSION)
   set(PP_VERSION "${PROJECT_VERSION}")
 endif()
-set(PP_CAPABILITIES_DEFAULT "net_binding;calls") # all ten
+set(PP_CAPABILITIES_DEFAULT "net_binding;calls") # all eleven
 set(PP_APP_ROOT "${_pp_root}")
 
 if(PROJECT_IS_TOP_LEVEL)

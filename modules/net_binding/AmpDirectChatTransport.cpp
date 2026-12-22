@@ -1,7 +1,7 @@
 #include "net_binding/AmpDirectChatTransport.h"
 
 #include "net_binding/AmpLane.h"
-#include "net_binding/PeerRpc.h"
+#include "peer_rpc/PeerRpc.h"
 
 #include "delivery/types/MessagingJson.h"
 #include "delivery/types/MessagingLimits.h"

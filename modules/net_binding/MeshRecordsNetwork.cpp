@@ -2,7 +2,7 @@
 
 #include "net_binding/AmpRelayLinks.h"
 #include "net_binding/MeshAudience.h"
-#include "net_binding/PeerPort.h"
+#include "peer_rpc/PeerPort.h"
 #include "net_binding/PeerAccess.h"
 #include "net_binding/PeerTransports.h"
 

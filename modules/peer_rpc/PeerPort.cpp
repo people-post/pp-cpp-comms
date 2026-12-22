@@ -1,4 +1,4 @@
-#include "net_binding/PeerPort.h"
+#include "peer_rpc/PeerPort.h"
 
 #include "amp/link/AmpRuntime.h"
 #include "common/Lifetime.h"

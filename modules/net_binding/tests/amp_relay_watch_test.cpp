@@ -5,7 +5,7 @@
 
 #include "amp/link/InboundReply.h"
 #include "mesh/testing/mesh_test_harness.h"
-#include "net_binding/PeerPort.h"
+#include "peer_rpc/PeerPort.h"
 #include "amp/L3/ChannelPolicy.h"
 #include "amp/L3/ChannelSession.h"
 

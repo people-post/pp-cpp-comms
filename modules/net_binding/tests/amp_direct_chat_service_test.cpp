@@ -4,7 +4,7 @@
 #include "delivery/types/MessagingJson.h"
 #include "delivery/testing/TypedBlobFakes.h"
 #include "mesh/testing/mesh_test_harness.h"
-#include "net_binding/PeerPort.h"
+#include "peer_rpc/PeerPort.h"
 
 #include <gtest/gtest.h>
 #include <sodium.h>

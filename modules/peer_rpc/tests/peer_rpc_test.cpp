@@ -1,6 +1,6 @@
-#include "net_binding/PeerRpc.h"
+#include "peer_rpc/PeerRpc.h"
 
-#include "net_binding/PeerPort.h"
+#include "peer_rpc/PeerPort.h"
 #include "mesh/testing/mesh_test_harness.h"
 
 #include <gtest/gtest.h>

@@ -7,6 +7,7 @@ The comms modules people-post's apps build their messaging and calls on, on top 
 |--------|-------|-----------|
 | `content` | the file reference messages and posts carry, the content store, the attachment cipher, relay-file transfer | core |
 | `delivery` | sessions, envelopes and their codecs, the control lane, the outbox, the relay's message client | content |
+| `peer_rpc` | a protocol on a node's port (`PeerPort`) and one request and one answer on it (`PeerRpc`), on Amp and the mesh | delivery |
 | `pricing` | what contacting someone costs, and the control families payment promises ride | delivery |
 | `conversation` | the thread model and its store ports, groups' membership and its workflows | pricing |
 | `account` | the account locker, contact refresh, card exchange, people search | delivery |
@@ -36,7 +37,7 @@ pp_comms_add_modules(net_binding calls) # each with the modules below it
 
 The records reach Amp and the mesh only through `net_binding`, which the app links (`pp_net_binding`): its mesh owner
 derives `HubMeshOwner` and builds the records' network the hub takes. The modules on the mesh (delivery, live,
-messaging, net_binding, calls) link pp-cpp-mesh and pp-cpp-amp, which pp-cpp-core no longer
+peer_rpc, messaging, net_binding, calls) link pp-cpp-mesh and pp-cpp-amp, which pp-cpp-core no longer
 adds (v3.0.0): the app adds them first, as `cmake/PpCppAmp.cmake` and `cmake/PpCppMesh.cmake` do (a serving node's
 files, kept identical here; this repo's own root loads them through `cmake/PpCommsMesh.cmake`).
 

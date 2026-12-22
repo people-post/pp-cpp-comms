@@ -4,7 +4,7 @@
 #include "delivery/PeerRequestAuth.h"
 
 #include "net_binding/AmpLane.h"
-#include "net_binding/PeerRpc.h"
+#include "peer_rpc/PeerRpc.h"
 
 #include "core/crypto/CryptoConstants.h"
 #include "content/CasLibrary.h"

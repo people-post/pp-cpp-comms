@@ -17,10 +17,10 @@ nothing a record means.
   `AmpStoreChannelOpener`).
 - The app's mesh owner as the hub reads it (`HubMeshOwner`, over messaging's `HubNetworkOwner`): it builds the bundle
   (`BuildRecordsNetwork`) and answers the transfer budget (`TransferWait`).
-- The machinery under the transports: a protocol on a node's port (`PeerPort`, `PeerPorts`; the mesh's `MeshPort` in a
-  product, Amp's in the harnesses), one request and one answer on it (`PeerRpc`), the lane map to Amp's classes
-  (`AmpLane`: a switch over every lane, no default, built with `-Werror=switch` / `/we4062`) and the audience map
-  (`MeshAudience`). An app capability's own protocol rides `PeerPort` and `PeerRpc` too (`interface.txt`).
+- The machinery under the transports: the lane map to Amp's classes (`AmpLane`: a switch over every lane, no default,
+  built with `-Werror=switch` / `/we4062`) and the audience map (`MeshAudience`). The transports ride
+  [peer_rpc](../../peer_rpc/docs/README.md) (`PeerPort`, `PeerRpc`), the module below messaging that an app
+  capability's own protocol rides too.
 - The shell's ports for the mesh's status (`MessagingShellPorts`).
 
 **How it is used:** the app links `pp_net_binding`; its mesh owner derives `HubMeshOwner`, and the hub builds the
@@ -28,11 +28,11 @@ records' network through it when messaging is built. Nothing in comms depends on
 
 **Paths** (`modules/net_binding/`, included as `"net_binding/…"`): the files keep the namespaces they had
 (`pp::delivery`, `pp::messaging`). `compat/` holds forwarding headers at the old include paths the app uses
-(`delivery/PeerPort.h`, `delivery/PeerRpc.h`, `delivery/AmpDirectChatTransport.h`,
+(`delivery/PeerPort.h`, `delivery/PeerRpc.h` — forwarding to `peer_rpc/` —, `delivery/AmpDirectChatTransport.h`,
 `messaging/hub/MessagingShellPorts.h`, `messaging/hub/HubMeshOwner.h`), on `pp_net_binding`'s include path,
 deprecated, until the app's includes have moved.
 
-**Below it:** messaging, account, conversation, pricing, delivery, content, media and the base; beside calls.
+**Below it:** messaging, account, conversation, pricing, peer_rpc, delivery, content, media and the base; beside calls.
 
 **Tests:** the transports over real Amp stacks (the mesh's test harness) and the maps, in the default run
 (`pp_net_binding_test`).
