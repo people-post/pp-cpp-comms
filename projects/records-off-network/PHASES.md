@@ -152,8 +152,12 @@ Accepted for R4 (review of R2, 2026-12-22), not built yet:
       addresses when it registers: there was no wait to turn into an event. `Host()` stays on the port one release,
       deprecated by doc comment, because the deprecated `ConversationsHub::Mesh()` returns it; both leave together. A
       source rule pins that the hub reads the host for `Mesh()` alone.
-- [ ] The app told what to read instead and which include paths changed (`PeerPort.h`, `PeerRpc.h` from
+- [x] The app told what to read instead and which include paths changed (`PeerPort.h`, `PeerRpc.h` from
       `peer_rpc` since v0.53.0, listed in its `interface.txt`); the release and its pin order lined up.
+      Done: the list is CURRENT_STATE's (R4, "for the app at its pin"); the app's main builds whole against this
+      branch. The app pins v0.54.0 in its next batch of pin moves and moves its calls there; nothing in R4 needs it
+      sooner. Its review asked two things: the retry (now a dial past the backoff, above) and where a failed dial's
+      reason goes (the mesh's link log).
 - [x] **The namespaces follow their modules at R4's cut** (decided 2026-12-22, CS002: `pp::<module>` is the module's
       namespace): `peer_rpc`'s files leave `pp::delivery` for `pp::peer_rpc`, `net_binding`'s leave `pp::delivery`
       and `pp::messaging` for `pp::net_binding`; no exception is written. The old names live on as aliases for exactly
