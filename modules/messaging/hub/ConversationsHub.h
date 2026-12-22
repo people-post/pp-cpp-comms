@@ -70,7 +70,6 @@
 #include "core/net/RelayPins.h"
 #include "core/net/SwitchableDirectoryClient.h"
 #include "core/net/IPushDeviceClient.h"
-#include "mesh/l4/circuit/CircuitRelayTypes.h"
 #include "mesh/reachability/Reachability.h"
 #include "mesh/types/MeshConfigTypes.h"
 #include "mesh/host/MeshHost.h"
