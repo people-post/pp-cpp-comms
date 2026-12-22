@@ -27,8 +27,9 @@ one branch, a commit per step; draft until done. No wire change in any phase; ea
 - [x] Forwarding headers at the old include paths for what the app includes (`PeerPort.h`, `PeerRpc.h`,
       `HubMeshOwner.h`, and `AmpDirectChatTransport.h`, `MessagingShellPorts.h`), deprecated by their doc comments;
       in `net_binding/compat/`.
-- [x] `net_binding`'s `interface.txt`: `PeerPort.h` and `PeerRpc.h` under `[app]`; `HubMeshOwner.h` and the
-      `RecordsNetwork` bundle's builder under `[composition]` (the app's include check refuses a header not listed).
+- [x] `net_binding`'s `interface.txt`: `PeerPort.h`, `PeerRpc.h` and `MessagingShellPorts.h` under `[app]`;
+      `HubMeshOwner.h`, the `RecordsNetwork` bundle's builder and `AmpDirectChatTransport.h` (the app's probes) under
+      `[composition]` (the app's include check refuses a header not listed).
 
 **Size:** about 3,300 lines of code and 3,000 of tests moved; about 250 new or changed (the bundle, the hubs' wiring).
 As built: 4,400 lines of code and 3,400 of tests moved (53 renames at 91–100 % similarity: only include paths
@@ -64,5 +65,10 @@ Accepted for R4 (review of R2, 2026-12-22), not built yet:
 - [ ] The app told what to read instead and which include paths changed (`PeerPort.h`, `PeerRpc.h` from
       `net_binding`, listed in its `interface.txt`); the release and its pin order lined up.
 - [ ] After the app has moved: the deprecated members and the forwarding headers removed (a later release).
+      **Removal point of the five forwarding headers** (`net_binding/compat/`: `delivery/PeerPort.h`,
+      `delivery/PeerRpc.h`, `delivery/AmpDirectChatTransport.h`, `messaging/hub/MessagingShellPorts.h`,
+      `messaging/hub/HubMeshOwner.h`): the app moves all five includes at its pin of R2's release (its include check
+      flags the old paths once delivery and messaging stop listing them), so any release after that pin has merged
+      drops them, at the latest R4's removal release. They are not kept past it.
 
 **Size:** about 150 lines added now; about 300 removed later.

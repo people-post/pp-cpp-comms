@@ -135,9 +135,11 @@ running mesh and hands them over as one bundle; nothing else in it decides anyth
 relay identity, chat history, chat blobs), `PeerPort`, `PeerRpc`, `PeerAccess`, `MessagingShellPorts`, and
 `HubMeshOwner` (the app's view of its mesh owner). Their real-Amp tests move with them.
 
-**What the app may include from it:** `interface.txt` lists `PeerPort.h` and `PeerRpc.h` under `[app]`, and
-`HubMeshOwner.h` and the `RecordsNetwork` builder under `[composition]`; the app's include check refuses anything not
-listed. Forwarding headers at the old delivery and messaging paths stay until the app has moved (R4).
+**What the app may include from it:** `interface.txt` lists `PeerPort.h`, `PeerRpc.h` and `MessagingShellPorts.h`
+under `[app]`, and `HubMeshOwner.h`, the `RecordsNetwork` builder and `AmpDirectChatTransport.h` (the app's probes)
+under `[composition]`; the app's include check refuses anything not listed. Forwarding headers at the five old
+delivery and messaging paths stay until the app's pin of R2's release has moved its includes; any release after that
+drops them, at the latest R4's removal release (PHASES R4).
 
 **The hubs stay composition.** `ConversationsHub::AttachToMesh` today builds the transports from the mesh. It takes
 a `RecordsNetwork` bundle instead (the ports above, built by `net_binding` from the mesh owner), and `DetachFromMesh`
