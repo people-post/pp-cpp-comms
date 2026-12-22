@@ -152,13 +152,22 @@ Accepted for R4 (review of R2, 2026-12-22), not built yet:
       source rule pins that the hub reads the host for `Mesh()` alone.
 - [ ] The app told what to read instead and which include paths changed (`PeerPort.h`, `PeerRpc.h` from
       `peer_rpc` since v0.53.0, listed in its `interface.txt`); the release and its pin order lined up.
-- [ ] **The namespaces follow their modules at R4's cut** (decided 2026-12-22, CS002: `pp::<module>` is the module's
+- [x] **The namespaces follow their modules at R4's cut** (decided 2026-12-22, CS002: `pp::<module>` is the module's
       namespace): `peer_rpc`'s files leave `pp::delivery` for `pp::peer_rpc`, `net_binding`'s leave `pp::delivery`
       and `pp::messaging` for `pp::net_binding`; no exception is written. The old names live on as aliases for exactly
       one release, all of them in one header per old namespace (not spread through the files), so their removal is
       deleting those headers at the same point as the three forwarding headers. Nothing inside comms uses an alias
       from the release that adds them (the source rules check it). The rename is one scripted commit with no hand
       edits mixed in.
+      Built: `scripts/dev/rename_binding_namespaces.py`, run once; its commit has no hand edits. Before it, one hand
+      commit moved two forward declarations of other modules' classes out of the renamed blocks. Each module has its
+      `types/Names.h`, and the qualified names that moved take their new namespace. The aliases sit in one header per
+      public header, `<module>/deprecated/<Header>.h` (six), each included at the end of its own header, and not one
+      per old namespace: two public headers sharing one alias header would include each other, and the first to
+      finish would see the other's names undeclared. Removal is still deleting one folder per module and six include
+      lines. `check_module_edges.py` fails on an old name written anywhere in `modules/` and on an include of a
+      `deprecated/` header by any file but its own header. An old name read unqualified needs its header, and the
+      modules of the old namespaces sit below the ones that declare the names, so they cannot include it.
 - [ ] After the app has moved: the deprecated members and the forwarding headers removed (a later release).
       **Removal point of the three forwarding headers left** (`net_binding/compat/`: `delivery/AmpDirectChatTransport.h`,
       `messaging/hub/MessagingShellPorts.h`, `messaging/hub/HubMeshOwner.h`; the peer RPC's two went with v0.53.0):

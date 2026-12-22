@@ -11,6 +11,11 @@ changes first (projects/records-off-network R3). SDL
 module builds on is cmake/PpComms.cmake's PP_CAPABILITY_BELOW_<name> table, read here, so the two cannot drift. The
 links are held by the build itself (a module linking a pp_* target above it fails its configure).
 
+A module's `deprecated/` headers keep old names for one release (aliases into the module's namespace, records-off-network
+R4). Only their own public header includes them, and nothing inside comms writes an old name (`delivery::PeerPorts`):
+they are for code outside, and go in a later release. An old name read unqualified would need its header, and the
+modules whose namespace the old names are in sit below the module that declares them, so they cannot include it.
+
 Usage: scripts/check/check_module_edges.py
 """
 
@@ -38,6 +43,9 @@ LIBRARIES = {"common", "crypto"}
 NETWORK = {"amp", "mesh"}
 BINDING = {"net_binding", "peer_rpc", "live"}
 LISTS = {"calls", "mesh-types", "records"}
+# An alias of a deprecated/ header: `using Name = ::pp::<module>::Name;` or `using ::pp::<module>::Name;`.
+ALIAS = re.compile(r"^using\s+(?:([A-Za-z_]\w*)\s*=\s*)?::pp::\w+::([A-Za-z_]\w*)\s*;", re.M)
+OLD_NAMESPACE = re.compile(r"^namespace pp::(\w+) \{", re.M)
 
 
 def network_lists() -> dict[tuple[str, str], str]:
@@ -70,6 +78,23 @@ def network_list_for(own: str, header: str) -> str:
     return "calls" if own == "calls" else "records"
 
 
+def deprecated_names(files: list[str]) -> tuple[dict[str, str], list[tuple[str, str]]]:
+    """Each deprecated/ header → the public header that may include it; and every (old namespace, name) it keeps."""
+    owners: dict[str, str] = {}
+    names: list[tuple[str, str]] = []
+    for rel in files:
+        parts = rel.split("/")
+        if len(parts) != 4 or parts[2] != "deprecated" or not rel.endswith(".h"):
+            continue
+        owners[f"{parts[1]}/deprecated/{parts[3]}"] = f"modules/{parts[1]}/{parts[3]}"
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        olds = OLD_NAMESPACE.findall(text)
+        if len(olds) != 1:
+            sys.exit(f"{rel}: a deprecated/ header keeps the names of one old namespace")
+        names += [(olds[0], alias or name) for alias, name in ALIAS.findall(text)]
+    return owners, names
+
+
 def below() -> dict[str, set[str]]:
     text = (ROOT / "cmake" / "PpComms.cmake").read_text(encoding="utf-8")
     table = {m.group(1): set(m.group(2).split()) for m in re.finditer(r"set\(PP_CAPABILITY_BELOW_(\w+)\s+([^)]*)\)", text)}
@@ -85,9 +110,28 @@ def main() -> int:
     seen: set[tuple[str, str]] = set()
     files = subprocess.run(["git", "ls-files", "modules"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.split()
     wrong: list[str] = []
+    owners, old_names = deprecated_names(files)
+    old_use = (
+        re.compile(
+            r"(?<![\w:])(?:::)?(?:pp::)?(?:"
+            + "|".join(f"{old}::{name}" for old, name in old_names)
+            + r")\b"
+        )
+        if old_names
+        else None
+    )
     for rel in files:
         if not rel.endswith(SOURCE):
             continue
+        if "/deprecated/" not in rel:
+            text = (ROOT / rel).read_text(encoding="utf-8", errors="ignore")
+            for header in INCLUDE.findall(text):
+                if header in owners and owners[header] != rel:
+                    wrong.append(f"{rel}: includes {header} (only {owners[header]} does; it keeps old names)")
+            if old_use:
+                for m in old_use.finditer(text):
+                    line = text.count("\n", 0, m.start()) + 1
+                    wrong.append(f"{rel}:{line}: {m.group(0)} is an old name (deprecated/): write the module's own")
         own = rel.split("/")[1]
         if own not in modules:
             wrong.append(f"{rel}: modules/{own} is no module of cmake/PpComms.cmake")
