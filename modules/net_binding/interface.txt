@@ -1,0 +1,19 @@
+# What an app may include of net_binding (checked by the app's own include check). It moves with the module: its public
+# surface. compat/ holds the old paths of what moved here, deprecated, until the app's includes have moved.
+
+[app]
+# The node's protocol ports a peer protocol serves and opens on (the mesh's MeshPort, or Amp's in a harness): comms'
+# transports and an app capability's own (a broadcast, say) share the one seam.
+PeerPort.h
+# One request, one answer on a port (AskPeer, PeerRpcServer): comms' request transports and an app capability's own.
+PeerRpc.h
+# What the app's shell reads of the mesh (the status bar: traffic totals and rates, reachability), as ports it fills.
+MessagingShellPorts.h
+
+[composition]
+# The app's mesh owner, which builds the records' network for the hub (HubMeshOwner::BuildRecordsNetwork), and the
+# builder itself.
+HubMeshOwner.h
+MeshRecordsNetwork.h
+# Direct chat's transport, which the app's probes drive.
+AmpDirectChatTransport.h

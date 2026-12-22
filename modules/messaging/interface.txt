@@ -25,8 +25,7 @@ ProfileStores.h
 EditMessage.h
 # The facade the app's screens and presenters call.
 hub/ConversationsFacade.h
-# The ports the app fills (its shell, contacts, screens, client compatibility).
-hub/MessagingShellPorts.h
+# The ports the app fills (its contacts, screens, client compatibility; its shell's are net_binding's).
 hub/MessagingContactsPorts.h
 hub/MessagingUiPorts.h
 hub/MessagingCompatPorts.h
@@ -51,7 +50,7 @@ hub/ConversationsHub.h
 hub/HubSettings.h
 hub/HubPolicyPrefs.h
 hub/HubLifecycleListener.h
-hub/HubMeshOwner.h
+hub/HubNetworkOwner.h
 hub/ProfileData.h
 hub/SessionRuntimes.h
 hub/AgentInboundPorts.h
