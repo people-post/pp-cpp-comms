@@ -223,8 +223,10 @@ protected:
           ++sent_ended_;
         } else if (type == "call_media_key") {
           media_keys_sent_to_.push_back(peer);
+          last_sent_key_payload_ = msg.payload_json;
         } else if (type == "call_remove") {
           removes_sent_to_.push_back(peer);
+          last_sent_remove_payload_ = msg.payload_json;
         }
       }
       return {};
@@ -526,6 +528,8 @@ protected:
   std::vector<std::string> removes_sent_to_;    // who each call_remove went to, in order
   std::vector<std::string> rosters_sent_to_;    // who each call_roster went to, in order
   std::string last_sent_roster_payload_;
+  std::string last_sent_key_payload_;
+  std::string last_sent_remove_payload_;
   /** Who the calls asked to get our relay grant, in order. */
   std::vector<std::string> granted_;
   /** CallEnded put on the wire. */
@@ -2811,6 +2815,204 @@ TEST_F(CallKeyGateTest, AMemberWhoDeclinedStillJoins) {
   ASSERT_TRUE(ReceiveAccept(call_id, cara));
   EXPECT_EQ(StateOf(call_id, cara), CallParticipantState::Joined);
   EXPECT_EQ(KeysTo(cara), 1u);
+}
+
+/**
+ * MC007: a guest's removal travels with the call's key — the removed set (a counter per identity, odd removed) in every
+ * key, invite and roster, merged by the larger count, applied to a labelled guest only.
+ */
+class CallRemovedSetComposeTest : public CallKeyGateTest {
+protected:
+  static std::string Detail(const std::string& payload_json) {
+    auto payload = TryParseObject(payload_json);
+    return payload ? payload->getString("detail").value_or("") : std::string();
+  }
+  /** `who`'s count in a removed set (0: not in it). */
+  static uint32_t CountIn(const CallRemovals& removals, const std::string& who) {
+    for (const CallRemovalCount& count : removals) {
+      if (count.identity == who) {
+        return count.n;
+      }
+    }
+    return 0;
+  }
+  /** A roster from `from` at the call's epoch carrying `removals` and no rows (a set's carrier, nothing else). */
+  Roe<void> ReceiveSet(const std::string& call_id, const CallRemovals& removals, const std::string& from) {
+    CallRosterDetail roster;
+    roster.call_id = call_id;
+    roster.media_epoch = MediaEpoch(call_id);
+    roster.removals = removals;
+    return Receive(CallControlType::CallRoster, CallControlCodec::EncodeRoster(roster).value(), from);
+  }
+  int64_t StoredCount(const std::string& call_id, const std::string& who) {
+    auto row = sessions_->FindParticipant(call_id, who);
+    return row && row->has_value() ? (*row)->removal_n : -1;
+  }
+};
+
+// The remover numbers its removal, and the set goes with every key it sends after (the resends too), every roster and
+// every invite.
+TEST_F(CallRemovedSetComposeTest, TheRemovalGoesWithEveryKeyRosterAndInvite) {
+  const std::string call_id = "call:set-carried";
+  SeedRemovedGuest(call_id);
+  const std::string erin = "account:~erin";
+  EXPECT_EQ(CallControlCodec::DecodeRemove(Detail(last_sent_remove_payload_)).value().n, std::optional<uint32_t>(1));
+  EXPECT_EQ(StoredCount(call_id, erin), 1) << "the row keeps the count";
+
+  ResendsAt(util::MonotonicNowMs() + 2'000);
+  ASSERT_EQ(KeysTo("account:~bob"), 1u);
+  EXPECT_EQ(CountIn(CallControlCodec::DecodeMediaKey(Detail(last_sent_key_payload_)).value().removals, erin), 1u);
+  EXPECT_EQ(CountIn(CallControlCodec::DecodeRoster(Detail(last_sent_roster_payload_)).value().removals, erin), 1u);
+  EXPECT_EQ(CallControlCodec::DecodeRemove(Detail(last_sent_remove_payload_)).value().n, std::optional<uint32_t>(1))
+      << "a resend counts once";
+
+  CallParticipant cara;
+  cara.call_id = call_id;
+  cara.identity = "account:~cara";
+  cara.state = CallParticipantState::Left;
+  ASSERT_TRUE(sessions_->UpsertParticipant(cara));
+  standings_["account:~cara"] = MemberStanding(true);
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->InviteParticipant(call_id, "account:~cara"); }));
+  EXPECT_EQ(CountIn(CallControlCodec::DecodeInvite(Detail(last_sent_invite_payload_)).value().removals, erin), 1u);
+}
+
+// A device that missed every call_remove (it holds the guest as ringing) learns the removal from the key, from any
+// member (the remover need not be in the call any more): the guest is Removed here, and a roster's newer join stamp
+// takes them back nowhere.
+TEST_F(CallRemovedSetComposeTest, AKeyFromAnyMemberCarriesTheRemoval) {
+  const std::string call_id = "call:set-from-key";
+  SeedWithGuestIn(call_id, CallParticipantState::Joined);
+  const std::string erin = "account:~erin";
+  CallMediaKeyDetail key;
+  key.call_id = call_id;
+  key.media_epoch = 2;
+  key.media_key_id = "mk:2";
+  key.media_key_b64 = Base64Encode(TestMediaKey());
+  key.removals = {{erin, 1}};
+  ASSERT_TRUE(Receive(CallControlType::CallMediaKey, CallControlCodec::EncodeMediaKey(key).value(), "account:~bob"))
+      << "~bob, a plain member, is no remover: he carries the set";
+  EXPECT_EQ(StateOf(call_id, erin), CallParticipantState::Removed);
+  EXPECT_EQ(StoredCount(call_id, erin), 1);
+
+  CallRosterDetail roster;
+  roster.call_id = call_id;
+  roster.media_epoch = MediaEpoch(call_id);
+  CallRosterEntry in;
+  in.identity = erin;
+  in.state = CallParticipantState::Joined;
+  in.brought_by = "account:~bob";
+  in.joined_at = util::NowUnixMs() + 60'000;
+  roster.participants = {in};
+  ASSERT_TRUE(Receive(CallControlType::CallRoster, CallControlCodec::EncodeRoster(roster).value(), "account:~owner"));
+  EXPECT_EQ(StateOf(call_id, erin), CallParticipantState::Removed) << "absence in that roster lifts nothing";
+  EXPECT_FALSE(device_->Workflow().MayHoldCallKey(call_id, erin, KeyHandout::ToTheirRow));
+}
+
+// A late joiner learns the set with its invite: a guest named in it is Removed on its device from the start.
+TEST_F(CallRemovedSetComposeTest, ALateJoinerLearnsTheSetFromItsInvite) {
+  const std::string call_id = "call:set-late-joiner";
+  standings_["account:peer"] = OwnerStanding();
+  standings_["account:~bob"] = MemberStanding(true);
+  standings_[local_identity_] = MemberStanding(true);
+  CallInviteDetail invite;
+  invite.call_id = call_id;
+  invite.origin_group_id = "group:g";
+  invite.inviter_identity = "account:peer";
+  invite.invitee_identity = local_identity_;
+  invite.media_epoch = 2;
+  invite.media_key_id = "mk:2";
+  invite.expires_at = util::NowUnixMs() + kDefaultCallInviteTtlMs;
+  CallRosterEntry bob;
+  bob.identity = "account:~bob";
+  CallRosterEntry erin;
+  erin.identity = "account:~erin";
+  erin.state = CallParticipantState::Left;
+  erin.brought_by = "account:~bob";
+  invite.participants = {bob, erin};
+  invite.removals = {{"account:~erin", 1}};
+  ASSERT_TRUE(Receive(CallControlType::CallInvite, CallControlCodec::EncodeInvite(invite).value(), "account:peer"));
+  EXPECT_EQ(StateOf(call_id, "account:~erin"), CallParticipantState::Removed);
+  EXPECT_EQ(StateOf(call_id, "account:~bob"), CallParticipantState::Joined);
+}
+
+// An invite afresh lifts the removal (the next even count), and the lift travels like the removal; a stale copy of the
+// removal after it changes nothing, and neither does an older app's call_remove without a number for one already out.
+TEST_F(CallRemovedSetComposeTest, ALiftBeatsAStaleRemovalAndResendsCountOnce) {
+  const std::string call_id = "call:set-lift";
+  SeedWithGuestIn(call_id, CallParticipantState::Joined);
+  const std::string erin = "account:~erin";
+  ASSERT_TRUE(ReceiveSet(call_id, {{erin, 1}}, "account:~owner"));
+  ASSERT_EQ(StateOf(call_id, erin), CallParticipantState::Removed);
+  ASSERT_TRUE(ReceiveRemove(call_id, erin, "account:~owner")); // an older app's: no number
+  EXPECT_EQ(StoredCount(call_id, erin), 1) << "already out: counted once";
+
+  ASSERT_TRUE(ReceiveSet(call_id, {{erin, 2}}, "account:~bob")); // the lift, from the member who invited her afresh
+  EXPECT_EQ(StateOf(call_id, erin), CallParticipantState::Left) << "lifted: she may join again";
+  EXPECT_TRUE(device_->Workflow().MayHoldCallKey(call_id, erin, KeyHandout::ToTheirRow));
+  ASSERT_TRUE(ReceiveSet(call_id, {{erin, 1}}, "account:~owner")); // a stale copy of the removal
+  EXPECT_EQ(StateOf(call_id, erin), CallParticipantState::Left);
+  EXPECT_EQ(StoredCount(call_id, erin), 2);
+
+  CallRemoveDetail old_copy{call_id, erin, 1u}; // a late resend of the first removal, numbered
+  ASSERT_TRUE(Receive(CallControlType::CallRemove, CallControlCodec::EncodeRemove(old_copy).value(), "account:~owner"));
+  EXPECT_EQ(StateOf(call_id, erin), CallParticipantState::Left) << "older than the lift";
+}
+
+// Our own invite afresh of a removed guest lifts the removal and carries the lift; an invite of someone not removed
+// changes no count.
+TEST_F(CallRemovedSetComposeTest, OurInviteAfreshCarriesTheLift) {
+  const std::string call_id = "call:set-our-lift";
+  SeedRemovedGuest(call_id);
+  const std::string erin = "account:~erin";
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->InviteParticipant(call_id, erin); }));
+  EXPECT_EQ(CountIn(CallControlCodec::DecodeInvite(Detail(last_sent_invite_payload_)).value().removals, erin), 2u);
+  EXPECT_EQ(StoredCount(call_id, erin), 2);
+  (void)OnCallsOwner([&] { return csm_->InviteParticipant(call_id, erin); }); // ringing already: whatever it says
+  EXPECT_EQ(StoredCount(call_id, erin), 2) << "not removed: no lift";
+}
+
+// The set comes only from the group: a sender this device's copy does not list as a member is ignored.
+TEST_F(CallRemovedSetComposeTest, ANonMembersSetIsIgnored) {
+  const std::string call_id = "call:set-stranger";
+  SeedWithGuestIn(call_id, CallParticipantState::Joined);
+  CallParticipant dan;
+  dan.call_id = call_id;
+  dan.identity = "account:~dan";
+  dan.state = CallParticipantState::Joined;
+  dan.brought_by = "account:~bob";
+  ASSERT_TRUE(sessions_->UpsertParticipant(dan));
+  ASSERT_TRUE(ReceiveSet(call_id, {{"account:~erin", 1}}, "account:~dan")); // another guest
+  EXPECT_EQ(StateOf(call_id, "account:~erin"), CallParticipantState::Joined);
+  EXPECT_EQ(StoredCount(call_id, "account:~erin"), 0);
+}
+
+// A set never reaches a member: one named is held, not applied, and applies only once they show as a guest.
+TEST_F(CallRemovedSetComposeTest, AMembersNameIsHeldNotApplied) {
+  const std::string call_id = "call:set-member";
+  SeedWithGuestIn(call_id, CallParticipantState::Joined);
+  ASSERT_TRUE(ReceiveSet(call_id, {{"account:~bob", 1}}, "account:~owner"));
+  EXPECT_EQ(StateOf(call_id, "account:~bob"), CallParticipantState::Joined) << "members are never removed";
+  EXPECT_EQ(StoredCount(call_id, "account:~bob"), 1) << "held";
+}
+
+// A restart: the set comes back from the rows' counts, a Removed row with none as 1, and goes with the next key.
+TEST_F(CallRemovedSetComposeTest, TheSetIsRebuiltFromTheRows) {
+  const std::string call_id = "call:set-rebuilt";
+  SeedWithGuestIn(call_id, CallParticipantState::Joined);
+  for (const auto& [who, state, n] : {std::tuple{std::string("account:~erin"), CallParticipantState::Removed, 0},
+                                      std::tuple{std::string("account:~zed"), CallParticipantState::Left, 4}}) {
+    CallParticipant row;
+    row.call_id = call_id;
+    row.identity = who;
+    row.state = state;
+    row.brought_by = "account:~bob";
+    row.removal_n = n;
+    ASSERT_TRUE(sessions_->UpsertParticipant(row));
+  }
+  ASSERT_TRUE(OnCallsOwner([&] { return device_->KeyExchange().SendCurrent(call_id, "account:~bob"); }));
+  const CallRemovals sent = CallControlCodec::DecodeMediaKey(Detail(last_sent_key_payload_)).value().removals;
+  EXPECT_EQ(CountIn(sent, "account:~erin"), 1u) << "a store without the count: a first removal";
+  EXPECT_EQ(CountIn(sent, "account:~zed"), 4u);
 }
 
 TEST_F(CallGuestNeverJoinedTest, APlainMemberStillRemovesNoGuestWhoDeclined) {

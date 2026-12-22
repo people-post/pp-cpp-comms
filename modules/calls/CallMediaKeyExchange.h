@@ -4,6 +4,7 @@
 #include "common/Module.h"
 #include "calls/types/ICallMediaKeyStore.h"
 #include "calls/ICallSessionReader.h"
+#include "calls/CallTypes.h"
 #include "core/crypto/CryptoTypes.h"
 
 #include <cstdint>
@@ -36,10 +37,10 @@ enum class KeyHandout : uint8_t {
  */
 class CallMediaKeyExchange : public Module {
 public:
-  /** What it needs from the control lane: a CallMediaKey send. */
+  /** What it needs from the control lane: a CallMediaKey send, with the call's removed set (MC007). */
   struct Transport {
     std::function<Roe<void>(const std::string& call_id, const std::string& peer_identity, uint32_t media_epoch,
-                            const std::string& media_key_id, const ByteVector& key)>
+                            const std::string& media_key_id, const ByteVector& key, const CallRemovals& removals)>
         send_media_key;
   };
   /** One epoch key of a call. */
@@ -74,6 +75,11 @@ public:
    * session workflow sets it (MayHoldCallKey).
    */
   void SetKeyGate(KeyGate gate);
+
+  /** MC007: the call's removed set, which every CallMediaKey carries. */
+  using RemovalsSource = std::function<CallRemovals(const std::string& call_id)>;
+  /** Where Send takes the set from (the session workflow); none set: none carried. */
+  void SetRemovalsSource(RemovalsSource source);
 
   /** A new key for `call_id` at `epoch`, stored. The caller records epoch / key id on the session. */
   Roe<EpochKey> Mint(const std::string& call_id, uint32_t epoch);
@@ -111,6 +117,7 @@ private:
   ICallMediaKeyStore& keys_;
   Transport transport_;
   KeyGate gate_;
+  RemovalsSource removals_;
 };
 
 } // namespace pp::calls

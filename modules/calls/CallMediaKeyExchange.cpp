@@ -19,6 +19,10 @@ void CallMediaKeyExchange::SetKeyGate(KeyGate gate) {
   gate_ = std::move(gate);
 }
 
+void CallMediaKeyExchange::SetRemovalsSource(RemovalsSource source) {
+  removals_ = std::move(source);
+}
+
 bool CallMediaKeyExchange::Gate(const std::string& call_id, const std::string& identity, const KeyHandout why,
                                 const char* what) const {
   if (gate_ && gate_(call_id, identity, why)) {
@@ -86,13 +90,15 @@ Roe<void> CallMediaKeyExchange::Send(const std::string& call_id, const std::stri
   if (!Gate(call_id, peer_identity, KeyHandout::ToTheirRow, "CallMediaKey")) {
     return Error("They may not hold this call's key");
   }
-  if (auto sent = transport_.send_media_key(call_id, peer_identity, key.epoch, key.key_id, key.key); !sent) {
+  const CallRemovals removals = removals_ ? removals_(call_id) : CallRemovals{};
+  if (auto sent = transport_.send_media_key(call_id, peer_identity, key.epoch, key.key_id, key.key, removals); !sent) {
     log().warning << "CallMediaKey send failed call_id=" << pp::logging::LogId(call_id)
                   << " peer=" << pp::logging::LogId(peer_identity) << " err=" << sent.error().message;
     return sent.error();
   }
   log().info << "CallMediaKey sent call_id=" << pp::logging::LogId(call_id)
-             << " peer=" << pp::logging::LogId(peer_identity) << " epoch=" << key.epoch;
+             << " peer=" << pp::logging::LogId(peer_identity) << " epoch=" << key.epoch
+             << " removals=" << removals.size();
   return {};
 }
 

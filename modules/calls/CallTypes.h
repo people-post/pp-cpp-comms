@@ -188,6 +188,12 @@ struct CallParticipant {
   std::string brought_by;
   std::optional<int64_t> joined_at;
   std::optional<int64_t> left_at;
+  /**
+   * MC007: the identity's count in the call's removed set (odd removed, even readmitted; 0 never), from its first
+   * removal on. A store keeps the larger of the stored and the written: a write without it leaves it. The set is rebuilt
+   * from the rows; a `Removed` row stored with 0 (a store without the field) counts as 1.
+   */
+  int64_t removal_n = 0;
 };
 
 struct PendingCallInvite {

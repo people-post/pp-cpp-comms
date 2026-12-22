@@ -2,6 +2,7 @@
 
 #include "calls/CallControlCodec.h"
 #include "calls/CallGuests.h"
+#include "calls/CallRemovedSet.h"
 #include "calls/CallSummaryLogic.h"
 #include "calls/CallTypes.h"
 #include "common/Error.h"
@@ -354,6 +355,12 @@ public:
    * row says who brought them, or our invite brings them as one).
    */
   bool MayHoldCallKey(const std::string& call_id, const std::string& identity, KeyHandout why) const;
+  /**
+   * MC007: a removed set carried with a key, an invite or a roster from `sender_identity` — each entry through the one
+   * sender check (TakesRemovalFrom), merged by its larger count, then applied (ApplyRemovedSet).
+   */
+  void TakeRemovals(const std::string& call_id, const CallRemovals& removals, const std::string& sender_identity,
+                    const std::string& local_identity);
 
 private:
   /**
@@ -405,6 +412,21 @@ private:
                             CallParticipantState gone_as = CallParticipantState::Left);
   /** A guest taken out of `call_id` (call_remove): Removed here, the key moving on without them. */
   Roe<void> GuestRemoved(const CallParticipant& row, const std::string& local_identity);
+  /**
+   * MC007: `call_id`'s removed set; when not held (a restart, a rejoin), rebuilt from the rows' `removal_n` (a Removed
+   * row with none counts as 1).
+   */
+  CallRemovedSet& RemovedSet(const std::string& call_id) const;
+  /** MC007: one count into the set (logged when the set is full); whether it moved. */
+  bool MergeRemoval(const std::string& call_id, const CallRemovalCount& count);
+  /**
+   * MC007 7, 8, 10: the set onto the rows. A removed identity whose row is labelled a guest becomes Removed (a removal,
+   * as a call_remove's: the key moves on without them; this device's own account, there as a guest, leaves); anyone
+   * else's stays held. A readmitted one's Removed row is lifted (Left: they may join again). Every row keeps its count.
+   */
+  void ApplyRemovedSet(const std::string& call_id, const std::string& local_identity);
+  /** The roster this device sends for `call_id` (the host's), with the call's removed set. */
+  Roe<CallRosterDetail> BuildRoster(const std::string& call_id) const;
   /** V053: a group call's invite that arrived too late to ring: recorded as missed, still joinable. */
   void RecordMissedGroupCall(const CallInviteDetail& invite, const std::string& sender_identity,
                              const std::string& local_identity, int64_t created_at);
@@ -623,6 +645,8 @@ private:
     size_t sent = 0;
   };
   std::vector<RemoveResend> remove_resends_;
+  /** MC007: each call's removed set (dropped when this device's part of the call ends; the rows keep the counts). */
+  mutable std::map<std::string, CallRemovedSet> removed_sets_; // a cache of the rows' counts, rebuilt on demand
   void ResendRemoves(const std::string& local_identity, int64_t mono_ms);
   /** Everyone but this device in `call_id`, ringing or invited: whom a call_remove goes to. */
   std::vector<std::string> InOrRinging(const std::string& call_id, const std::string& local_identity) const;

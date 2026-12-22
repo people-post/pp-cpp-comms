@@ -6,6 +6,7 @@
 #include "calls/CallControlCodec.h"
 #include "calls/CallSessionLogic.h"
 
+#include <functional>
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -382,6 +383,62 @@ TEST_F(CallMembershipBedTest, TheKeysCoordinatorTakesAGoneMemberOutEverywhere) {
     ASSERT_TRUE(session && session->has_value());
     EXPECT_EQ((*session)->media_epoch, 2u) << "device " << i << ": the key moved on without her";
   }
+}
+
+/** Runs a UI intent with a result (`on_done` on UI) to its report, the bed's wire and owners moving meanwhile. */
+Roe<void> Intent(GroupCallBed& bed, const std::function<void(std::function<void(Roe<void>)>)>& intent) {
+  std::optional<Roe<void>> result;
+  intent([&result](Roe<void> done) { result = std::move(done); });
+  for (int i = 0; i < 1000 && !result; ++i) {
+    AppRuntime::RunUIAndOwnerTasks();
+    bed.Pump(1);
+  }
+  return result ? *result : Roe<void>(Error("the intent did not report"));
+}
+
+CallParticipantState StateOn(GroupCallBed& bed, size_t on, const std::string& call_id, size_t who) {
+  auto row = bed.Side(on).stack->Sessions()->FindParticipant(call_id, bed.Id(who));
+  return row && row->has_value() ? (*row)->state : CallParticipantState::Invited;
+}
+
+// MC007: device 2 misses every call_remove of a guest (device 4, brought by device 1); the owner (device 0) took her
+// out. The removal rides with the rotated key and every roster, so device 2 holds her Removed too, and a member's
+// roster that lists her joined with a newer stamp (as a device on the old key would send it) takes her back nowhere,
+// nor does device 2 hand her the key. Before MC007 device 2 held her Left by the coordinator's word, the roster's stamp
+// took her back to Joined there, and its key gate let her have the next key.
+TEST_F(CallMembershipBedTest, ADeviceThatMissedEveryRemovalLearnsItWithTheKey) {
+  GroupCallBed& bed = MakeWithGroups(5);
+  bed.FoundGroup({0, 1, 2, 3}); // device 4 is in no group: a guest
+  const std::string call_id = Call(bed, 0, {1, 2, 3});
+  ASSERT_FALSE(call_id.empty());
+  const size_t guest = 4;
+  ASSERT_TRUE(Intent(bed, [&](auto done) { bed.Side(1).ui->InviteParticipant(call_id, bed.Id(guest), done); }));
+  ASSERT_TRUE(bed.Accept(guest, call_id));
+  bed.RunUntil([&]() { return StateOn(bed, 2, call_id, guest) == CallParticipantState::Joined; }, 20000);
+  ASSERT_EQ(StateOn(bed, 2, call_id, guest), CallParticipantState::Joined);
+
+  bed.board.Add({.kind = CallControlType::CallRemove, .to = 2, .fate = Switchboard::Fate::Drop});
+  ASSERT_TRUE(Intent(bed, [&](auto done) { bed.Side(0).ui->RemoveFromCall(call_id, bed.Id(guest), done); }));
+  // Her own device leaves on the removal, and her leave may rotate the key before the coordinator has the removal: the
+  // key's resends (2, 6, 15 s) and the rosters with them carry it then.
+  bed.RunUntil([&]() { return StateOn(bed, 2, call_id, guest) == CallParticipantState::Removed; }, 20000);
+  ASSERT_EQ(StateOn(bed, 2, call_id, guest), CallParticipantState::Removed) << "learnt with the key or a roster";
+
+  CallRosterDetail roster;
+  roster.call_id = call_id;
+  auto session = bed.Side(2).stack->Sessions()->LoadSession(call_id);
+  ASSERT_TRUE(session && session->has_value());
+  roster.media_epoch = (*session)->media_epoch;
+  CallRosterEntry back;
+  back.identity = bed.Id(guest);
+  back.state = CallParticipantState::Joined;
+  back.brought_by = bed.Id(1);
+  back.joined_at = util::NowUnixMs() + 60'000; // newer than any stay of hers
+  roster.participants = {back};
+  bed.Inject(3, 2, CallControlType::CallRoster, CallControlCodec::EncodeRoster(roster).value());
+  EXPECT_EQ(StateOn(bed, 2, call_id, guest), CallParticipantState::Removed) << "a join stamp takes her back nowhere";
+  EXPECT_FALSE(bed.Side(2).stack->Device()->Workflow().MayHoldCallKey(call_id, bed.Id(guest), KeyHandout::ToTheirRow))
+      << "device 2 hands her no key";
 }
 
 // Seeded drops (MC006): a share of the call's accepts, rosters and keys lost between devices, replayed by seed. Every

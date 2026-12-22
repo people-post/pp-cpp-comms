@@ -90,9 +90,11 @@ Roe<void> InMemoryCallSessionStore::UpsertParticipant(const CallParticipant& par
     joined_at = std::min(*kept.joined_at, *participant.joined_at);
   }
   const std::string brought_by = participant.brought_by.empty() ? kept.brought_by : participant.brought_by;
+  const int64_t removal_n = std::max(kept.removal_n, participant.removal_n);
   kept = participant;
   kept.joined_at = joined_at;
   kept.brought_by = brought_by; // V062: kept once known
+  kept.removal_n = removal_n;   // MC007: the larger
   return {};
 }
 

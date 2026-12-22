@@ -438,8 +438,11 @@ Roe<void> CallSessionManager::HandleInboundLeave(const std::string& detail_json,
   return workflow_.HandleInboundLeave(detail_json, sender_identity, local_identity);
 }
 
-Roe<void> CallSessionManager::HandleInboundMediaKey(const std::string& detail_json,
-                                                    const std::string& sender_identity) {
+Roe<void> CallSessionManager::HandleInboundMediaKey(const std::string& detail_json, const std::string& sender_identity,
+                                                    const std::string& local_identity) {
+  if (auto key = CallControlCodec::DecodeMediaKey(detail_json); key) {
+    workflow_.TakeRemovals(key->call_id, key->removals, sender_identity, local_identity);
+  }
   auto taken = key_exchange_.HandleInbound(detail_json, sender_identity);
   if (!taken) {
     return taken.error();
@@ -611,7 +614,7 @@ Roe<void> CallSessionManager::ApplyInboundControl(ThreadMessage& message, const 
     case CallControlType::CallRoster:
       return HandleInboundRoster(detail_json, sender_identity);
     case CallControlType::CallMediaKey:
-      return HandleInboundMediaKey(detail_json, sender_identity);
+      return HandleInboundMediaKey(detail_json, sender_identity, *local);
     case CallControlType::CallSfuAttach:
       return HandleInboundSfuAttach(detail_json, sender_identity);
     case CallControlType::CallSfuAttachFailed:
