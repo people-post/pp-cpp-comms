@@ -87,7 +87,6 @@ messaging/hub/HubPolicyPrefs.h mesh/types/AddressDisclosure.h
 [records]
 # amp/ and mesh proper in the records' modules, each with the R4 item that removes it.
 messaging/hub/ConversationsFacade.h mesh/reachability/Reachability.h  # R4 facade network status
-messaging/hub/ConversationsHub.cpp mesh/reachability/AmpObservedAddrs.h  # R4 the hub off the host
 messaging/hub/ConversationsHub.cpp mesh/reachability/Reachability.h  # R4 facade network status
 messaging/hub/ConversationsHub.h mesh/host/MeshHost.h  # R4 the hub off the host
 messaging/hub/ConversationsHub.h mesh/reachability/Reachability.h  # R4 facade network status

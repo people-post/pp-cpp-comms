@@ -794,8 +794,11 @@ public:
   void Apply(const NotificationPrefs& prefs);
 
   /**
-   * Shared Amp mesh composition root. Mesh UX (status chrome, reachability, relay load) should
-   * read through here. Null before the stack is up; callers must degrade gracefully.
+   * The running mesh (null before it is up).
+   *
+   * Deprecated: read the app's own mesh owner (net_binding's HubMeshOwner, which the app gave the hub); messaging reads
+   * only whether the network runs and what it publishes. Goes in a later release with HubNetworkOwner::Host()
+   * (records-off-network R4).
    */
   mesh::MeshHost* Mesh() { return MeshHostOrNull(); }
   const mesh::MeshHost* Mesh() const { return MeshHostOrNull(); }
@@ -933,7 +936,9 @@ private:
   /** The listener now (null: none); any thread. */
   HubLifecycleListener* Listener() const { return listener_.load(std::memory_order_acquire); }
   /** The running mesh (the owner's), or null. Any thread. */
-  mesh::MeshHost* MeshHostOrNull() const;
+  mesh::MeshHost* MeshHostOrNull() const; // Mesh() only, while it is deprecated
+  /** The network the owner runs is up (HubNetworkOwner::Running). */
+  bool NetworkRuns() const;
   /** A contact removed or blocked since the last look: its queued automatic downloads go. UI thread. */
   void DropDownloadsOfGoneContacts();
   void NotifyMessagingBuilt();

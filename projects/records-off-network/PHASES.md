@@ -128,7 +128,7 @@ Accepted for R4 (review of R2, 2026-12-22), not built yet:
       `HubMeshOwner::SetOnReachabilityUpdated` (in `net_binding`), which the app's mesh owner fires itself; the hub
       only forwarded it. `SetOnLinkStateChanged` stays: the status line's state (`LinkStatus::State`) is already
       delivery's word, and a peer's link is `PeerLinkPhase` (RO005).
-- [ ] **The hub off the host** (found measuring R3): the hub reaches `mesh::MeshHost` through
+- [x] **The hub off the host** (found measuring R3): the hub reaches `mesh::MeshHost` through
       `HubNetworkOwner::Host()` for two things only, whether the mesh runs (attach, the relay registration's wait)
       and the listen addresses it publishes with a relay registration (`AdvertisedListenMultiaddrs`, the ADP listen,
       `PublishesAddresses(audience)`). Both become the owner port's, in records' words (`Running()`,
@@ -137,6 +137,12 @@ Accepted for R4 (review of R2, 2026-12-22), not built yet:
       wait would poll `Running()`, the owner tells the hub once instead (the wait ends on an event, no timer in the
       records). `ConversationsHub::Mesh()` is deprecated by doc comment (the app reads its mesh owner; the shell ports in
       `net_binding` read the owner too).
+      Built: `HubNetworkOwner::Running()` and `PublishedAddresses()`, both answered by net_binding's `HubMeshOwner` (so
+      the app's owner, which derives from it, needs no change); the hub's four "does the mesh run" reads and the
+      registration's addresses go through them, and `AmpObservedAddrs.h` leaves the hub. The registration reads the
+      addresses when it registers: there was no wait to turn into an event. `Host()` stays on the port one release,
+      deprecated by doc comment, because the deprecated `ConversationsHub::Mesh()` returns it; both leave together. A
+      source rule pins that the hub reads the host for `Mesh()` alone.
 - [ ] The app told what to read instead and which include paths changed (`PeerPort.h`, `PeerRpc.h` from
       `peer_rpc` since v0.53.0, listed in its `interface.txt`); the release and its pin order lined up.
 - [ ] **The namespaces follow their modules at R4's cut** (decided 2026-12-22, CS002: `pp::<module>` is the module's

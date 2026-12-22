@@ -224,4 +224,21 @@ TEST(TransportSourceRulesTest, TheStatusBarPortsTakeNoLaneTurn) {
   }
 }
 
+// The hub reads of the network only whether it runs and what it publishes (records-off-network R4, the hub off the
+// host): the host is read for the deprecated Mesh() alone, and no address is chosen in the hub.
+TEST(TransportSourceRulesTest, TheHubReadsNoHost) {
+  const std::string hub = ReadModuleSource("messaging/hub/ConversationsHub.cpp");
+  ASSERT_FALSE(hub.empty()) << "ConversationsHub.cpp not read";
+  size_t uses = 0;
+  for (size_t at = hub.find("MeshHostOrNull("); at != std::string::npos; at = hub.find("MeshHostOrNull(", at + 1)) {
+    ++uses;
+  }
+  EXPECT_EQ(uses, 1u) << "only its definition, for Mesh()";
+  for (const char* read : {"->Host()", "AdvertisedListenMultiaddrs(", "AmpListenMultiaddr(", "PublishesAddresses("}) {
+    EXPECT_EQ(Contains(hub, read), std::string(read) == "->Host()") << read;
+  }
+  EXPECT_TRUE(Contains(hub, "mesh_owner_->PublishedAddresses()"));
+  EXPECT_TRUE(Contains(hub, "mesh_owner_->Running()"));
+}
+
 } // namespace

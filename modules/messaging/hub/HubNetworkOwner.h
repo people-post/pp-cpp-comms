@@ -11,6 +11,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 #include "messaging/types/Names.h"
 
 namespace pp::messaging {
@@ -34,7 +35,19 @@ public:
    * built, and owned by messaging from then on.
    */
   virtual std::unique_ptr<RecordsNetwork> BuildRecordsNetwork(RecordsNetwork::Stores stores) = 0;
-  /** The running mesh, from a start that succeeded to its release (null otherwise). */
+  /** The network runs: from a start that succeeded to its release. */
+  virtual bool Running() = 0;
+  /**
+   * The addresses a registration publishes for us now: none while the network does not run, or while who may learn our
+   * address is narrower than everyone (the owner decides from its audience). Texts the hub passes on and never reads.
+   */
+  virtual std::vector<std::string> PublishedAddresses() = 0;
+  /**
+   * The running mesh, from a start that succeeded to its release (null otherwise).
+   *
+   * Deprecated: messaging reads Running() and PublishedAddresses(); the app reads its mesh owner's own. It leaves this
+   * port with ConversationsHub::Mesh() in a later release (records-off-network R4).
+   */
   virtual mesh::MeshHost* Host() = 0;
   /** Who may learn our address (the session decides, the owner publishes); outlives the mesh and messaging. */
   virtual const mesh::AddressDisclosureGate& AddressDisclosure() const = 0;
