@@ -8,9 +8,9 @@
 
 #include <memory>
 #include <vector>
-#include "messaging/types/Names.h"
+#include "net_binding/types/Names.h"
 
-namespace pp::messaging {
+namespace pp::net_binding {
 
 /**
  * The records' network on the mesh (RecordsNetwork): delivery's PeerAccess (direct chat, the account cards, the dial
@@ -30,4 +30,6 @@ std::unique_ptr<RecordsNetwork> MeshRecordsNetwork(mesh::MeshConnectivity& conne
  */
 void RegisterDirectoryNodes(RecordsNetwork& network, const std::vector<mesh::MeshDirectoryNode>& nodes);
 
-} // namespace pp::messaging
+} // namespace pp::net_binding
+
+#include "net_binding/deprecated/MeshRecordsNetwork.h" // the old names, one release

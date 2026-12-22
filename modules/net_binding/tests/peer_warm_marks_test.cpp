@@ -6,9 +6,9 @@
 
 #include <string>
 #include <vector>
-#include "delivery/types/Names.h"
+#include "net_binding/types/Names.h"
 
-namespace pp::delivery {
+namespace pp::net_binding {
 namespace {
 
 struct Marks {
@@ -72,4 +72,4 @@ TEST(PeerWarmMarksTest, AResetForgetsEveryPeerWithTheMeshThatMarkedThem) {
 }
 
 } // namespace
-} // namespace pp::delivery
+} // namespace pp::net_binding

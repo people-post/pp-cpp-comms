@@ -1,6 +1,7 @@
 #include "net_binding/AmpLane.h"
+#include "net_binding/types/Names.h"
 
-namespace pp::delivery {
+namespace pp::net_binding {
 
 pp::amp::TrafficClass AmpTrafficClassOf(Lane lane) {
   switch (lane) {
@@ -16,4 +17,4 @@ pp::amp::TrafficClass AmpTrafficClassOf(Lane lane) {
   return pp::amp::TrafficClass::Control; // unreachable for a valid lane; the switch above names every one
 }
 
-} // namespace pp::delivery
+} // namespace pp::net_binding

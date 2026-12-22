@@ -12,9 +12,9 @@
 #include "common/Logger.h"
 #include "common/ValueJson.h"
 #include "common/LogText.h"
-#include "delivery/types/Names.h"
+#include "net_binding/types/Names.h"
 
-namespace pp::delivery {
+namespace pp::net_binding {
 
 namespace {
 
@@ -316,4 +316,4 @@ bool AmpRelayWatch::Watching() const {
   return state_->watching;
 }
 
-} // namespace pp::delivery
+} // namespace pp::net_binding

@@ -10,12 +10,13 @@
 #include "amp/L3/TrafficClass.h"
 
 #include <gtest/gtest.h>
+#include "net_binding/types/Names.h"
 
 // pp-specs traffic-classes TC001–TC002: the products name their channels' classes. Records name a lane per port
 // (delivery's lanes_test); the binding maps each lane to Amp's class. These pin today's classes, so the lanes change
 // nothing on the wire.
 
-namespace pp::delivery {
+namespace pp::net_binding {
 namespace {
 
 using pp::amp::EffectiveTrafficClass;
@@ -48,4 +49,4 @@ TEST(TrafficClassesTest, RelayServiceIsControlAndTheStoreIsAForegroundTransfer) 
 }
 
 } // namespace
-} // namespace pp::delivery
+} // namespace pp::net_binding

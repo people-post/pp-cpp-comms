@@ -11,7 +11,7 @@
 #include <optional>
 #include <string>
 #include <vector>
-#include "delivery/types/Names.h"
+#include "peer_rpc/types/Names.h"
 
 namespace pp::amp {
 class AmpRuntime;
@@ -21,7 +21,7 @@ namespace pp::mesh {
 class MeshConnectivity;
 } // namespace pp::mesh
 
-namespace pp::delivery {
+namespace pp::peer_rpc {
 
 /**
  * How an open may reach its peer: the mesh's full reach, or only a link that is up now — a peer outside the
@@ -127,4 +127,6 @@ std::function<void(std::chrono::milliseconds, std::function<void()>)> PostAfterO
 /** The lane's post, for an InboundReply (none: no guest — runs on the caller). */
 std::function<void(std::function<void()>)> PostToIoOf(std::optional<pp::amp::AmpGuest> guest);
 
-} // namespace pp::delivery
+} // namespace pp::peer_rpc
+
+#include "peer_rpc/deprecated/PeerPort.h" // the old names, one release

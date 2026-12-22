@@ -10,9 +10,9 @@
 #include <memory>
 #include <string>
 #include <vector>
-#include "delivery/types/Names.h"
+#include "net_binding/types/Names.h"
 
-namespace pp::delivery {
+namespace pp::net_binding {
 
 /**
  * A held watch's channel: every frame read, none awaited (the pings and the silence check keep it honest), and its link
@@ -65,4 +65,4 @@ private:
   std::shared_ptr<State> state_;
 };
 
-} // namespace pp::delivery
+} // namespace pp::net_binding

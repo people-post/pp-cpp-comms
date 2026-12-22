@@ -15,9 +15,9 @@
 #include <vector>
 #include "common/Logger.h"
 #include "common/ValueJson.h"
-#include "delivery/types/Names.h"
+#include "net_binding/types/Names.h"
 
-namespace pp::delivery {
+namespace pp::net_binding {
 
 namespace {
 
@@ -276,4 +276,4 @@ void AmpDirectChatTransport::SendEnvelopeAsync(const std::string& peer_account_i
   });
 }
 
-} // namespace pp::delivery
+} // namespace pp::net_binding

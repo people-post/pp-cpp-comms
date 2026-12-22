@@ -7,11 +7,12 @@
 #include <cstdlib>
 #include <functional>
 #include <string>
+#include "net_binding/types/Names.h"
 
 // Automatic downloads wait while the catch-up lane's budget is paused (a call or a live session on; pp-specs
 // traffic-classes TC010): the mesh owner answers TransferWait from Amp's Background budget, as the hub read it before.
 
-namespace pp::messaging {
+namespace pp::net_binding {
 namespace {
 
 /** A mesh owner whose only answer is a budget; nothing else of it is read here. */
@@ -48,4 +49,4 @@ TEST(TransferWaitTest, DownloadsWaitWhileTheCatchUpLanesBudgetIsPaused) {
 }
 
 } // namespace
-} // namespace pp::messaging
+} // namespace pp::net_binding

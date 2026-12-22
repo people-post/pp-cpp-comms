@@ -17,9 +17,9 @@
 #include <optional>
 #include <string>
 #include <vector>
-#include "delivery/types/Names.h"
+#include "peer_rpc/types/Names.h"
 
-namespace pp::delivery {
+namespace pp::peer_rpc {
 
 /**
  * One request, one answer, to a peer on a PeerPort: what comms' request transports (chat, account cards, chat history,
@@ -123,4 +123,6 @@ private:
   std::shared_ptr<PeerPort> port_; // mu_
 };
 
-} // namespace pp::delivery
+} // namespace pp::peer_rpc
+
+#include "peer_rpc/deprecated/PeerRpc.h" // the old names, one release

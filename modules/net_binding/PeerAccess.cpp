@@ -14,9 +14,9 @@
 
 #include <algorithm>
 #include <utility>
-#include "delivery/types/Names.h"
+#include "net_binding/types/Names.h"
 
-namespace pp::delivery {
+namespace pp::net_binding {
 
 namespace {
 
@@ -402,4 +402,4 @@ void PeerAccess::TickWarmth() {
   warm_marks_.Tick(SteadyNowMs());
 }
 
-} // namespace pp::delivery
+} // namespace pp::net_binding

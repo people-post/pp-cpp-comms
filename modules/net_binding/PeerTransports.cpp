@@ -3,9 +3,9 @@
 #include "net_binding/AmpChatBlobTransport.h"
 #include "net_binding/AmpChatHistoryTransport.h"
 #include "common/runtime/AppRuntime.h"
-#include "messaging/types/Names.h"
+#include "net_binding/types/Names.h"
 
-namespace pp::messaging {
+namespace pp::net_binding {
 
 PeerTransports::PeerTransports(IThreadStore& store, IdentityStore& identity,
                                IPeerSigningKeyResolver& signing_key_resolver, IPeerSessionStore& psk_store)
@@ -49,7 +49,7 @@ std::shared_ptr<IChatBlobPeerService> PeerTransports::BlobService() const {
   return Blob();
 }
 
-void PeerTransports::Attach(delivery::PeerPorts& node, delivery::PeerTargets targets, WorkerPost worker_post) {
+void PeerTransports::Attach(peer_rpc::PeerPorts& node, peer_rpc::PeerTargets targets, WorkerPost worker_post) {
   if (node_ == &node && History() && BlobClient()) {
     return; // already attached to this node
   }
@@ -57,8 +57,8 @@ void PeerTransports::Attach(delivery::PeerPorts& node, delivery::PeerTargets tar
   if (!worker_post) {
     worker_post = [](std::function<void()> task) { AppRuntime::PostWorkerNormal(std::move(task)); };
   }
-  std::shared_ptr<delivery::PeerPort> blob_port = node.Port(kChatBlobProtocolId, AmpChatBlobTransport::OpenPolicy());
-  std::shared_ptr<delivery::PeerPort> history_port =
+  std::shared_ptr<peer_rpc::PeerPort> blob_port = node.Port(kChatBlobProtocolId, AmpChatBlobTransport::OpenPolicy());
+  std::shared_ptr<peer_rpc::PeerPort> history_port =
       node.Port(kChatHistoryProtocolId, AmpChatHistoryTransport::OpenPolicy());
   if (!blob_port || !history_port) {
     log().warning << "Attach: no ports on the node (the mesh is not wired)";
@@ -107,4 +107,4 @@ void PeerTransports::Detach() {
   node_ = nullptr;
 }
 
-} // namespace pp::messaging
+} // namespace pp::net_binding

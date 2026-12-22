@@ -2,9 +2,9 @@
 
 #include <utility>
 #include <vector>
-#include "delivery/types/Names.h"
+#include "net_binding/types/Names.h"
 
-namespace pp::delivery {
+namespace pp::net_binding {
 
 void PeerWarmMarks::Bind(PeerFn mark, PeerFn clear) {
   std::lock_guard lock(mu_);
@@ -60,4 +60,4 @@ bool PeerWarmMarks::IsWarm(const std::string& peer_key) const {
   return warmth_.IsWarm(peer_key);
 }
 
-} // namespace pp::delivery
+} // namespace pp::net_binding

@@ -13,9 +13,9 @@
 #include <condition_variable>
 #include <mutex>
 #include <string>
-#include "delivery/types/Names.h"
+#include "net_binding/types/Names.h"
 
-namespace pp::delivery {
+namespace pp::net_binding {
 namespace {
 
 RelayEnvelope MakeTestEnvelope(const std::string& message_id, const std::string& text) {
@@ -186,4 +186,4 @@ TEST(AmpDirectChatTransportCodesTest, OpenFailuresMapToDirectSendCodes) {
 }
 
 } // namespace
-} // namespace pp::delivery
+} // namespace pp::net_binding

@@ -10,9 +10,9 @@
 #include <functional>
 #include <string>
 #include <vector>
-#include "messaging/types/Names.h"
+#include "net_binding/types/Names.h"
 
-namespace pp::messaging {
+namespace pp::net_binding {
 
 /**
  * The app's mesh owner, as messaging reads it (HubNetworkOwner) with what only the binding uses: reaching peers on the
@@ -38,7 +38,7 @@ public:
   }
   /** TransferWait: the catch-up lane's budget says paused. */
   bool AutomaticDownloadsWait() const override {
-    return TransferBudget(delivery::AmpTrafficClassOf(delivery::Lane::Catchup)).paused;
+    return TransferBudget(net_binding::AmpTrafficClassOf(delivery::Lane::Catchup)).paused;
   }
   /** The records' network on this mesh: its connectivity, people-facing traffic as its disclosure gate says. */
   std::unique_ptr<RecordsNetwork> BuildRecordsNetwork(RecordsNetwork::Stores stores) override {
@@ -54,4 +54,6 @@ public:
   std::vector<std::string> PublishedAddresses() override;
 };
 
-} // namespace pp::messaging
+} // namespace pp::net_binding
+
+#include "net_binding/deprecated/HubMeshOwner.h" // the old names, one release

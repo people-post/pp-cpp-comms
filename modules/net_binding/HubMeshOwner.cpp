@@ -3,8 +3,9 @@
 #include "mesh/host/MeshHost.h"
 #include "mesh/reachability/AmpObservedAddrs.h"
 #include "mesh/types/AddressDisclosure.h"
+#include "net_binding/types/Names.h"
 
-namespace pp::messaging {
+namespace pp::net_binding {
 
 std::vector<std::string> HubMeshOwner::PublishedAddresses() {
   std::vector<std::string> addresses;
@@ -19,4 +20,4 @@ std::vector<std::string> HubMeshOwner::PublishedAddresses() {
   return addresses;
 }
 
-} // namespace pp::messaging
+} // namespace pp::net_binding

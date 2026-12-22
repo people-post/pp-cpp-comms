@@ -20,9 +20,9 @@
 #include <utility>
 #include <vector>
 #include "common/ValueJson.h"
-#include "messaging/types/Names.h"
+#include "net_binding/types/Names.h"
 
-namespace pp::messaging {
+namespace pp::net_binding {
 
 namespace {
 
@@ -59,11 +59,11 @@ struct AmpChatHistoryTransport::Impl {
   IPeerSessionStore& psk_store;
   IPeerSigningKeyResolver& signing_keys;
   std::atomic<bool> stopped{true};
-  std::unique_ptr<delivery::PeerRpcServer> server;
+  std::unique_ptr<peer_rpc::PeerRpcServer> server;
 
   /** A peer's request (on the worker): a page of the thread, an update_needed refusal, or no answer. */
   void Serve(const std::vector<uint8_t>& body, const std::string& remote_peer_id,
-             const std::shared_ptr<delivery::PeerRpcReply>& reply) {
+             const std::shared_ptr<peer_rpc::PeerRpcReply>& reply) {
     if (stopped.load(std::memory_order_acquire)) {
       return;
     }
@@ -105,7 +105,7 @@ struct AmpChatHistoryTransport::Impl {
 pp::amp::ChannelPolicy AmpChatHistoryTransport::OpenPolicy() {
   // History sync takes only what chat, calls and files leave (pp-specs traffic-classes TC001).
   pp::amp::ChannelPolicy policy = pp::amp::ControlJsonChannelPolicy();
-  policy.traffic = delivery::AmpTrafficClassOf(kLane);
+  policy.traffic = net_binding::AmpTrafficClassOf(kLane);
   return policy;
 }
 
@@ -113,18 +113,18 @@ pp::amp::ChannelPolicy AmpChatHistoryTransport::InboundPolicy() {
   return amp::InboundReplyPolicy(OpenPolicy());
 }
 
-AmpChatHistoryTransport::AmpChatHistoryTransport(std::shared_ptr<delivery::PeerPort> port, IThreadStore& store,
+AmpChatHistoryTransport::AmpChatHistoryTransport(std::shared_ptr<peer_rpc::PeerPort> port, IThreadStore& store,
                                                  IdentityStore& identity, IPeerSessionStore& psk_store,
                                                  IPeerSigningKeyResolver& signing_keys, WorkerPost post_worker)
     : impl_(std::make_shared<Impl>(store, identity, psk_store, signing_keys)),
       post_worker_(std::move(post_worker)),
       port_(std::move(port)) {
   std::weak_ptr<Impl> weak = impl_;
-  impl_->server = std::make_unique<delivery::PeerRpcServer>(delivery::PeerRpcServer::Options{
+  impl_->server = std::make_unique<peer_rpc::PeerRpcServer>(peer_rpc::PeerRpcServer::Options{
       .inbound_policy = InboundPolicy(),
       .handler =
           [weak](std::vector<std::vector<uint8_t>> frames, const std::string& remote_peer_id,
-                 std::shared_ptr<delivery::PeerRpcReply> reply) {
+                 std::shared_ptr<peer_rpc::PeerRpcReply> reply) {
             if (auto impl = weak.lock()) {
               impl->Serve(frames.front(), remote_peer_id, reply);
             }
@@ -136,7 +136,7 @@ AmpChatHistoryTransport::~AmpChatHistoryTransport() {
   Stop();
 }
 
-void AmpChatHistoryTransport::SetTargets(delivery::PeerTargets targets) {
+void AmpChatHistoryTransport::SetTargets(peer_rpc::PeerTargets targets) {
   std::lock_guard lock(wire_mutex_);
   if (phase_ != Phase::Stopped) {
     targets_ = std::move(targets);
@@ -149,7 +149,7 @@ AmpChatHistoryTransport::Wire AmpChatHistoryTransport::CopyWire() const {
 }
 
 void AmpChatHistoryTransport::Start() {
-  std::shared_ptr<delivery::PeerPort> port;
+  std::shared_ptr<peer_rpc::PeerPort> port;
   {
     std::lock_guard lock(wire_mutex_);
     if (phase_ != Phase::Built || !port_) {
@@ -269,12 +269,12 @@ void AmpChatHistoryTransport::FetchChatHistoryAsync(const ChatHistoryRequest& re
   }
   constexpr auto kFetchTimeout = std::chrono::milliseconds(8000);
   std::weak_ptr<Impl> weak = impl_;
-  delivery::AskPeer(wire.port,
-                    delivery::PeerRpcRequest{.peer_id = target,
+  peer_rpc::AskPeer(wire.port,
+                    peer_rpc::PeerRpcRequest{.peer_id = target,
                                              .reach = wire.targets.ReachOf(peer_key, target),
                                              .frames = {JsonToBody(request_json)},
                                              .timeout = kFetchTimeout},
-                    [weak, finish](delivery::PeerRpcRoe answer) {
+                    [weak, finish](peer_rpc::PeerRpcRoe answer) {
                       auto impl = weak.lock();
                       if (!impl || impl->stopped.load(std::memory_order_acquire)) {
                         (*finish)(DetachedError());
@@ -308,4 +308,4 @@ Roe<ChatHistoryResponse> AmpChatHistoryTransport::FetchChatHistory(const ChatHis
   return result_future.get();
 }
 
-} // namespace pp::messaging
+} // namespace pp::net_binding

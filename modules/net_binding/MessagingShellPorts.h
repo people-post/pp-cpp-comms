@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
-#include "messaging/types/Names.h"
+#include "net_binding/types/Names.h"
 #include "mesh/host/MeshHost.h"
 
 namespace pp {
@@ -17,7 +17,7 @@ class ConversationsHub; // messaging's (written nested: it stays in messaging's 
 } // namespace messaging
 } // namespace pp
 
-namespace pp::messaging {
+namespace pp::net_binding {
 
 /** Cumulative mesh traffic at one moment (node-monitoring M3: the popover's rates are deltas). */
 struct MeshTrafficTotals {
@@ -156,4 +156,6 @@ MessagingShellPorts MakeMessagingShellPorts(ConversationsHub& hub, HubMeshOwner&
  */
 MessagingShellPorts MakeMessagingShellPorts(ConversationsHub& hub);
 
-} // namespace pp::messaging
+} // namespace pp::net_binding
+
+#include "net_binding/deprecated/MessagingShellPorts.h" // the old names, one release

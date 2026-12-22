@@ -26,9 +26,9 @@
 #include <thread>
 #include <utility>
 #include <vector>
-#include "delivery/types/Names.h"
+#include "net_binding/types/Names.h"
 
-namespace pp::delivery {
+namespace pp::net_binding {
 namespace {
 
 using Addrs = std::vector<std::string>;
@@ -457,4 +457,4 @@ TEST_F(PeerAccessTest, AnAccountIsReachedOverALinkToADeviceItsOwnerNames) {
 }
 
 } // namespace
-} // namespace pp::delivery
+} // namespace pp::net_binding

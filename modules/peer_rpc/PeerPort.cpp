@@ -6,9 +6,9 @@
 #include "mesh/reach/MeshReachPorts.h"
 
 #include <utility>
-#include "delivery/types/Names.h"
+#include "peer_rpc/types/Names.h"
 
-namespace pp::delivery {
+namespace pp::peer_rpc {
 
 namespace {
 
@@ -229,4 +229,4 @@ std::function<void(std::function<void()>)> PostToIoOf(std::optional<pp::amp::Amp
   return [guest = *guest](std::function<void()> task) { guest.PostToIo(std::move(task)); };
 }
 
-} // namespace pp::delivery
+} // namespace pp::peer_rpc

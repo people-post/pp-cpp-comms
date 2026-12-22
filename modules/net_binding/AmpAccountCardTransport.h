@@ -10,9 +10,9 @@
 #include <memory>
 #include <mutex>
 #include <string>
-#include "delivery/types/Names.h"
+#include "net_binding/types/Names.h"
 
-namespace pp::delivery {
+namespace pp::net_binding {
 
 /**
  * `/pp/account-card/1.0.0`: one get_card request, one reply, per channel, on a port of the mesh (PeerPort). Serves this
@@ -67,4 +67,4 @@ private:
   PeerTargets targets_;            // wire_mutex_
 };
 
-} // namespace pp::delivery
+} // namespace pp::net_binding

@@ -1,6 +1,7 @@
 #include "net_binding/MeshAudience.h"
+#include "net_binding/types/Names.h"
 
-namespace pp::delivery {
+namespace pp::net_binding {
 
 Audience AudienceOf(mesh::DirectAudience audience) {
   switch (audience) {
@@ -24,4 +25,4 @@ mesh::DirectAudience MeshDirectAudienceOf(Audience audience) {
   return mesh::DirectAudience::Contacts;
 }
 
-} // namespace pp::delivery
+} // namespace pp::net_binding

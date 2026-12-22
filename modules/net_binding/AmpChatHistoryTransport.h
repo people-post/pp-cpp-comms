@@ -14,13 +14,13 @@
 #include <memory>
 #include <mutex>
 #include <string>
-#include "messaging/types/Names.h"
+#include "net_binding/types/Names.h"
 
-namespace pp::messaging {
+namespace pp::net_binding {
 
 /**
  * Peer-direct history on `/pp/rpc/history/1.0.0` — the path when Amp is attached: one request and its page per
- * channel, on a port of the mesh (delivery::PeerPort), opened to the PeerId the request's peer names (PeerTargets) and
+ * channel, on a port of the mesh (peer_rpc::PeerPort), opened to the PeerId the request's peer names (PeerTargets) and
  * reached as they say.
  *
  * Shared (PeerTransports hands it out as a std::shared_ptr; a sync that started with it may hold it past a detach).
@@ -34,7 +34,7 @@ public:
   using WorkerPost = std::function<void(std::function<void()>)>;
 
   /** On `port` (the history protocol's, ControlJsonChannelPolicy). Null: every fetch fails. */
-  AmpChatHistoryTransport(std::shared_ptr<delivery::PeerPort> port, IThreadStore& store, IdentityStore& identity,
+  AmpChatHistoryTransport(std::shared_ptr<peer_rpc::PeerPort> port, IThreadStore& store, IdentityStore& identity,
                           IPeerSessionStore& psk_store, IPeerSigningKeyResolver& signing_keys,
                           WorkerPost post_worker = {});
   /** Tests whose mesh does not run on the identity's device key: the PeerId requests are signed for. */
@@ -45,7 +45,7 @@ public:
   AmpChatHistoryTransport& operator=(const AmpChatHistoryTransport&) = delete;
 
   /** Who a request's peer names and how each may be reached (set before Start; none: the key is the PeerId). */
-  void SetTargets(delivery::PeerTargets targets);
+  void SetTargets(peer_rpc::PeerTargets targets);
   void Start();
   /** The empty shell (above): serving stops, the port and the targets go. Final (a later Start does nothing). */
   void Stop();
@@ -65,8 +65,8 @@ private:
   /** What a call opens with: copied under wire_mutex_ when it begins, so a Stop meanwhile cannot pull it away. */
   struct Wire {
     Phase phase = Phase::Built;
-    std::shared_ptr<delivery::PeerPort> port; // none once stopped
-    delivery::PeerTargets targets;
+    std::shared_ptr<peer_rpc::PeerPort> port; // none once stopped
+    peer_rpc::PeerTargets targets;
   };
   Wire CopyWire() const;
 
@@ -75,8 +75,8 @@ private:
   std::string local_peer_id_override_;
   mutable std::mutex wire_mutex_;
   Phase phase_ = Phase::Built;               // wire_mutex_
-  std::shared_ptr<delivery::PeerPort> port_; // wire_mutex_
-  delivery::PeerTargets targets_;            // wire_mutex_
+  std::shared_ptr<peer_rpc::PeerPort> port_; // wire_mutex_
+  peer_rpc::PeerTargets targets_;            // wire_mutex_
 };
 
-} // namespace pp::messaging
+} // namespace pp::net_binding

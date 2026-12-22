@@ -19,9 +19,9 @@
 #include <vector>
 
 #include "common/ValueJson.h"
-#include "delivery/types/Names.h"
+#include "net_binding/types/Names.h"
 
-namespace pp::delivery {
+namespace pp::net_binding {
 namespace {
 
 // A held `watch` (pp-specs contracts/relay/AMP.md § watch): B serves a relay that keeps each watch's channel and says
@@ -205,4 +205,4 @@ TEST(AmpRelayWatchNoLinksTest, WithoutLinksOrTimersItDoesNotStart) {
 }
 
 } // namespace
-} // namespace pp::delivery
+} // namespace pp::net_binding

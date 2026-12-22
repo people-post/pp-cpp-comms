@@ -25,9 +25,9 @@
 #include <memory>
 #include <string>
 #include <utility>
-#include "messaging/types/Names.h"
+#include "net_binding/types/Names.h"
 
-namespace pp::messaging {
+namespace pp::net_binding {
 namespace {
 
 ProfileStorage InMemoryStorage() {
@@ -215,4 +215,4 @@ TEST(HubMeshOwnerTest, TheOwnerPublishesItsAddressOnlyToEveryoneAndOnlyWhileItRu
 }
 
 } // namespace
-} // namespace pp::messaging
+} // namespace pp::net_binding

@@ -21,13 +21,13 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
-#include "delivery/types/Names.h"
+#include "net_binding/types/Names.h"
 
 namespace pp::core {
 struct Contact;
 } // namespace pp::core
 
-namespace pp::delivery {
+namespace pp::net_binding {
 
 /**
  * Each of the directory's nodes with a PeerId and addresses, its addresses ranked for this device (best first), handed to
@@ -193,4 +193,4 @@ private:
   pp::Lifetime hooks_;
 };
 
-} // namespace pp::delivery
+} // namespace pp::net_binding

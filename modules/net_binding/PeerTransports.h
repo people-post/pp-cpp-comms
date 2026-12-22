@@ -16,9 +16,9 @@
 #include <mutex>
 #include <string>
 #include <vector>
-#include "messaging/types/Names.h"
+#include "net_binding/types/Names.h"
 
-namespace pp::messaging {
+namespace pp::net_binding {
 
 class AmpChatHistoryTransport;
 
@@ -66,7 +66,7 @@ public:
    * Build the transports on ports of `node` (PeerAccess::Node), opening by `targets` (PeerAccess::Targets; idempotent
    * while attached to the same node). Detach before the node goes. Setup thread: the ports are made here.
    */
-  void Attach(delivery::PeerPorts& node, delivery::PeerTargets targets, WorkerPost worker_post = {});
+  void Attach(peer_rpc::PeerPorts& node, peer_rpc::PeerTargets targets, WorkerPost worker_post = {});
   /** Stop the transports (rule 2) and let go of them; whoever still holds one frees it (rule 3). */
   void Detach();
   bool Attached() const { return node_ != nullptr; }
@@ -86,10 +86,10 @@ private:
   std::string profile_data_dir_;
   std::shared_ptr<CasStore> content_;
   /** The node the transports' ports are on (PeerAccess's; it outlives them). */
-  delivery::PeerPorts* node_ = nullptr;
+  peer_rpc::PeerPorts* node_ = nullptr;
   mutable std::mutex mutex_;
   std::shared_ptr<AmpChatHistoryTransport> history_; // mutex_
   std::shared_ptr<AmpChatBlobTransport> blob_;       // mutex_
 };
 
-} // namespace pp::messaging
+} // namespace pp::net_binding

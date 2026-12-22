@@ -15,9 +15,9 @@
 #include <string>
 #include <thread>
 #include <vector>
-#include "delivery/types/Names.h"
+#include "peer_rpc/types/Names.h"
 
-namespace pp::delivery {
+namespace pp::peer_rpc {
 namespace {
 
 using std::chrono::milliseconds;
@@ -284,4 +284,4 @@ TEST(PeerRpcTest, AskAndWaitSettlesAtItsDeadlineWhateverTheLaneDoes) {
 }
 
 } // namespace
-} // namespace pp::delivery
+} // namespace pp::peer_rpc

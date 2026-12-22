@@ -4,13 +4,13 @@
 #include "messaging/hub/MeshDeliveryOrchestrator.h"
 #include "net_binding/HubMeshOwner.h"
 #include "mesh/host/MeshHost.h"
-#include "messaging/types/Names.h"
+#include "net_binding/types/Names.h"
 
 #include <cstdio>
 #include <memory>
 #include <optional>
 
-namespace pp::messaging {
+namespace pp::net_binding {
 namespace {
 
 RelayPollHealth MapRelayPollHealth(MeshDeliveryOrchestrator::RelayPollState health) {
@@ -169,4 +169,4 @@ MessagingShellPorts MakeMessagingShellPorts(ConversationsHub& hub) {
   return MakeMessagingShellPorts(std::move(deps));
 }
 
-} // namespace pp::messaging
+} // namespace pp::net_binding

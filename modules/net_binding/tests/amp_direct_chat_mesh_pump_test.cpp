@@ -16,7 +16,7 @@
 #include "crypto/PeerId.h"
 
 #include "common/runtime/AppRuntime.h"
-#include "delivery/types/Names.h"
+#include "net_binding/types/Names.h"
 #include "common/runtime/AppRuntime.h"
 
 #include <gtest/gtest.h>
@@ -29,7 +29,7 @@
 #include <string>
 #include <thread>
 
-namespace pp::delivery {
+namespace pp::net_binding {
 namespace {
 
 struct PumpedHost {
@@ -196,4 +196,4 @@ TEST(AmpDirectChatMeshPumpTest, APortHeldPastTheMeshStopAnswersWithoutTheMesh) {
 }
 
 } // namespace
-} // namespace pp::delivery
+} // namespace pp::net_binding
