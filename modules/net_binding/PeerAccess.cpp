@@ -375,18 +375,27 @@ void PeerAccess::NoteDirectChat(const std::string& peer_key, DirectChatEvent eve
     case DirectChatEvent::Exchanged:
       NotePeerActivity(peer_key);
       return;
+    case DirectChatEvent::RetryAsked:
+      WarmByKey(peer_key, true);
+      return;
   }
 }
 
-void PeerAccess::WarmByKey(const std::string& peer_key) {
+void PeerAccess::WarmByKey(const std::string& peer_key, bool try_now) {
   if (!node_ || peer_key.empty()) {
     return;
   }
   const int64_t now_ms = SteadyNowMs();
   for (const std::string& peer_id : PeerIdsOf(peer_key)) {
     warm_marks_.Warm(peer_id, now_ms);
-    if (ReachOf(peer_key, peer_id) == PeerReach::Full) {
-      node_->Prefetch(peer_id); // on the lane: opening a chat runs on the UI thread, which must not wait for it
+    if (ReachOf(peer_key, peer_id) != PeerReach::Full) {
+      continue;
+    }
+    // On the lane: opening a chat (or its retry) runs on the UI thread, which must not wait for it.
+    if (try_now) {
+      node_->TryNow(peer_id);
+    } else {
+      node_->Prefetch(peer_id);
     }
   }
 }

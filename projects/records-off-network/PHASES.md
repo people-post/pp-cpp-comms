@@ -115,8 +115,10 @@ Accepted for R4 (review of R2, 2026-12-22), not built yet:
 
 - [x] **The link view (a), built.** `PeerLinkPhase::Waiting` and `PeerLink::carried`; the binding maps a backoff to
       Waiting and a carrier-backed link to carried. `RecordsNetwork::LinkSnapshot` is gone: the chat's view is
-      `PeerLinkViewOf(Reach().LinkOf(peer), relay)` (messaging's `PeerLinkViews.h`, one test per phase), and the retry
-      is the reach's `NoteDirectChat(Opened)` as before. `ThreadPeerLinkView` loses its four network-worded fields
+      `PeerLinkViewOf(Reach().LinkOf(peer), relay)` (messaging's `PeerLinkViews.h`, one test per phase). The retry
+      is its own event, `DirectChatEvent::RetryAsked`: the binding dials past the backoff (`PeerPorts::TryNow` clears
+      it first; a test on two Amp nodes fails without the clear). Before, the retry was the same call as an opened
+      chat, which keeps to the backoff, so a tap while `Waiting` dialed nothing. `ThreadPeerLinkView` loses its four network-worded fields
       (`phase`, `backoff_seconds`, `has_direct_endpoint`, `carrier_backed`: the app reads none of them), and `detail`
       stays one release, deprecated and always empty (the network logs its own failures). `mesh/host/MeshPorts.h`
       leaves the records: five entries off the `[records]` list.
@@ -131,7 +133,7 @@ Accepted for R4 (review of R2, 2026-12-22), not built yet:
       Built: deprecated by doc comment on the facade (`Reachability`, `RunReachabilityProbe`, `TryUpnpPortMapping`,
       `LastMeshError`, `WarmPeerForThread`, `RetryPeerDial`) and the hub (the same four, `MeshLinkCount`,
       `SetOnReachabilityUpdated`), each naming what to read instead. Records' words beside them: the facade's
-      `NoteChatOpened` (an opened chat, and the link view's retry). The status bar's ports get a builder that reads the
+      `NoteChatOpened` (an opened chat) and `NoteRetryAsked` (the link view's retry). The status bar's ports get a builder that reads the
       mesh owner (`MakeMessagingShellPorts(hub, owner)`); the hub-only one is deprecated. The relay load already came
       from the mesh in the binding. Also from the review of v0.53.1: the thread-changed callback is read under a lock
       on every path, and its doc says an unwire does not stop a call already posted.

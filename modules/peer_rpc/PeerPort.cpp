@@ -60,25 +60,32 @@ public:
     return host ? host->AmpGuest() : std::nullopt;
   }
 
-  void Prefetch(const std::string& peer_id) override {
+  void Prefetch(const std::string& peer_id) override { PostDial(peer_id, false); }
+  void TryNow(const std::string& peer_id) override { PostDial(peer_id, true); }
+
+private:
+  /** A dial of `peer_id` on the lane, never waiting for its turn; `past_backoff` clears a failed dial's wait first. */
+  void PostDial(const std::string& peer_id, bool past_backoff) {
     std::shared_ptr<pp::SerialExecutor> lane = connectivity_.Lane();
     if (!lane || peer_id.empty()) {
       return;
     }
     // The dial registry is read on the lane, where a rewire replaces it; a task posted before one touches nothing.
     lane->Post([connectivity = &connectivity_, token = connectivity_.ObjectsToken(),
-                snapshot = connectivity_.ObjectsSnapshot(), peer_id]() {
+                snapshot = connectivity_.ObjectsSnapshot(), peer_id, past_backoff]() {
       if (!pp::Lifetime::Alive(token, snapshot)) {
         return;
       }
       mesh::IDialRegistry* dial = connectivity->Dial();
       if (dial && dial->IsDialable(peer_id) && !dial->IsConnected(peer_id)) {
+        if (past_backoff) {
+          dial->ClearDialBackoff(peer_id);
+        }
         dial->EnsureAssociation(peer_id, {});
       }
     });
   }
 
-private:
   mesh::MeshConnectivity& connectivity_;
 };
 
@@ -154,18 +161,25 @@ public:
 
   std::optional<pp::amp::AmpGuest> Guest() const override { return runtime_.Guest(); }
 
-  void Prefetch(const std::string& peer_id) override {
+  void Prefetch(const std::string& peer_id) override { PostDial(peer_id, false); }
+  void TryNow(const std::string& peer_id) override { PostDial(peer_id, true); }
+
+private:
+  /** A dial of `peer_id` on Amp's io thread; `past_backoff` clears a failed dial's wait first. */
+  void PostDial(const std::string& peer_id, bool past_backoff) {
     if (peer_id.empty()) {
       return;
     }
-    runtime_.PostToIo([runtime = &runtime_, peer_id]() {
+    runtime_.PostToIo([runtime = &runtime_, peer_id, past_backoff]() {
       if (!runtime->IsConnected(peer_id) && runtime->GetLinkSnapshot(peer_id).has_endpoint) {
+        if (past_backoff) {
+          runtime->ClearDialBackoff(peer_id);
+        }
         runtime->EnsureAssociation(peer_id, [](pp::amp::LinkRoe) {});
       }
     });
   }
 
-private:
   pp::amp::AmpRuntime& runtime_;
 };
 

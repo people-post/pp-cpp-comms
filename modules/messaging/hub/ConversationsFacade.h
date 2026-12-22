@@ -352,13 +352,17 @@ public:
   /** When the send of our message `message_id` still under way started; none when nothing of it is under way. */
   std::optional<int64_t> SendStartedMs(const std::string& message_id);
   void TailSyncActiveE2eThread();
-  /** A direct chat is opened, or about to be used (its peer is worth reaching ahead), or its user asks to try now
-   *  (the link view's retry). */
+  /** A direct chat is opened, or about to be used: its peer is worth reaching ahead (DirectChatEvent::Opened). */
   void NoteChatOpened(const std::string& thread_id);
+  /**
+   * The person asked to try now: the link view's retry, offered with `show_retry` while the link is `Waiting`. The
+   * thread's peer is reached now, past the wait a failed reach left (DirectChatEvent::RetryAsked).
+   */
+  void NoteRetryAsked(const std::string& thread_id);
   /** Deprecated: NoteChatOpened (records-off-network R4, RO004). Goes in a later release. */
   void WarmPeerForThread(const std::string& thread_id);
   ThreadPeerLinkView GetThreadPeerLink(const std::string& thread_id);
-  /** Deprecated: NoteChatOpened, which asks the same (records-off-network R4, RO004). Goes in a later release. */
+  /** Deprecated: NoteRetryAsked, which asks the same (records-off-network R4, RO004). Goes in a later release. */
   void RetryPeerDial(const std::string& thread_id);
   void ScrollBackfill(const std::string& thread_id, std::function<void(Roe<ChatSyncResult>)> on_done);
   void SyncWithPeer(const std::string& thread_id, std::function<void(Roe<ChatSyncResult>)> on_done);

@@ -40,6 +40,7 @@ struct Record {
   std::vector<std::string> warmed;
   std::vector<std::string> cleared;
   std::vector<std::string> prefetched;
+  std::vector<std::string> tried_now;
 };
 
 /** A port that records; its node's reads and registrations are a real runtime's (the harness's A). */
@@ -71,6 +72,7 @@ public:
   }
   std::optional<pp::amp::AmpGuest> Guest() const override { return runtime_.Guest(); }
   void Prefetch(const std::string& peer_id) override { record.prefetched.push_back(peer_id); }
+  void TryNow(const std::string& peer_id) override { record.tried_now.push_back(peer_id); }
 
   Record record;
 
@@ -422,6 +424,24 @@ TEST_F(PeerAccessTest, AnExchangeAloneWarmsAndDialsNobody) {
   reach_.NoteDirectChat("account:bob", DirectChatEvent::Opened);
   EXPECT_EQ(node_->record.warmed, (std::vector<std::string>{bob_}));
   EXPECT_EQ(node_->record.prefetched, (std::vector<std::string>{bob_}));
+}
+
+// The link view's retry asks the port to try now, past a failed dial's wait; an opened chat only prefetches. Both warm,
+// and both dial only a peer this node may reach.
+TEST_F(PeerAccessTest, ARetryTriesNowWhereAnOpenedChatPrefetches) {
+  ASSERT_TRUE(reach_.Attach(node_.get()));
+  reach_.RegisterEndpoints("account:bob", {public_});
+  reach_.NoteDirectChat("account:bob", DirectChatEvent::Opened);
+  EXPECT_EQ(node_->record.prefetched, (std::vector<std::string>{bob_}));
+  EXPECT_TRUE(node_->record.tried_now.empty()) << "opening a chat keeps to the dial's wait";
+  reach_.NoteDirectChat("account:bob", DirectChatEvent::RetryAsked);
+  EXPECT_EQ(node_->record.tried_now, (std::vector<std::string>{bob_}));
+  EXPECT_EQ(node_->record.prefetched.size(), 1u) << "a retry is the try-now dial alone";
+  EXPECT_EQ(node_->record.warmed, (std::vector<std::string>{bob_, bob_})) << "both warm the link";
+
+  reach_.Detach();
+  reach_.NoteDirectChat("account:bob", DirectChatEvent::RetryAsked);
+  EXPECT_EQ(node_->record.tried_now.size(), 1u) << "detached: nothing to dial";
 }
 
 // The chat's view of a link, in records' words: the device it is to and its phase.

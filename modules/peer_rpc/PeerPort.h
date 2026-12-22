@@ -89,6 +89,11 @@ public:
    * prefetch a send's full reach then finds up. Any thread: on the io lane, never waiting for its turn.
    */
   virtual void Prefetch(const std::string& peer_id) = 0;
+  /**
+   * Prefetch past the wait a failed dial left (the person asked to try now): the dial's backoff is cleared first.
+   * Any thread, as Prefetch. A port with no backoff of its own prefetches.
+   */
+  virtual void TryNow(const std::string& peer_id) { Prefetch(peer_id); }
 };
 
 /** The product's: ports of `connectivity`'s wired mesh (MeshConnectivity::Port). It outlives the result. */

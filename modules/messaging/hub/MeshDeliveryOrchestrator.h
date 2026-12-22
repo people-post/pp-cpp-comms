@@ -353,8 +353,8 @@ public:
   void NotifyContactsOfDevices(const std::vector<std::string>& accounts);
   /** Snapshotted link UX for the open thread (header + soft banner). */
   ThreadPeerLinkView GetThreadPeerLink(const std::string& thread_id) const;
-  /** Clear dial backoff and dial again for the thread's peer. */
-  void RetryPeerDial(const std::string& thread_id);
+  /** The link view's retry: reach the thread's peer now, past a failed reach's wait (DirectChatEvent::RetryAsked). */
+  void NoteRetryAsked(const std::string& thread_id);
 
   /**
    * The network the records reach peers over: its transports, who a key names, the dial book, the warm marks. Owned

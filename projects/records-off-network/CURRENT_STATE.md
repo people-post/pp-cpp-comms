@@ -85,7 +85,10 @@ Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
      - Read the mesh owner, not the facade or the hub: `Reachability`, `RunReachabilityProbe`,
        `TryUpnpPortMapping`, `LastError`, `LinkCount`, `SetOnReachabilityUpdated`, and `Host()` for `Mesh()`.
      - Build the status bar's ports with `MakeMessagingShellPorts(hub, owner)`.
-     - Call `NoteChatOpened` for `WarmPeerForThread` and `RetryPeerDial`.
+     - Call `NoteChatOpened` for `WarmPeerForThread`, and `NoteRetryAsked` for `RetryPeerDial`. The retry now
+       dials past the backoff (before, it waited it out like an opened chat).
+     - `detail` is empty: each failed dial is a warning in the mesh's link log, the same log the app writes
+       (`link DialFailed key=… peer=<PeerId> … reason=<reason>`).
      - Write `peer_rpc::PeerPorts` (and the rest of `PeerPort.h` and `PeerRpc.h`) for `delivery::…`, and
        `net_binding::HubMeshOwner`, `MessagingShellPorts`, `MeshRecordsNetwork` and `AmpDirectChatTransport` for
        `messaging::…` and `delivery::…`.

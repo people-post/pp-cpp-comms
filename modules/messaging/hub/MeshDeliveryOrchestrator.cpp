@@ -1166,7 +1166,7 @@ ThreadPeerLinkView MeshDeliveryOrchestrator::GetThreadPeerLink(const std::string
   return PeerLinkViewOf(Reach().LinkOf(peer), view.relay_available);
 }
 
-void MeshDeliveryOrchestrator::RetryPeerDial(const std::string& thread_id) {
+void MeshDeliveryOrchestrator::NoteRetryAsked(const std::string& thread_id) {
   if (!network_->Attached()) {
     return;
   }
@@ -1178,7 +1178,7 @@ void MeshDeliveryOrchestrator::RetryPeerDial(const std::string& thread_id) {
   if (peer.empty()) {
     return;
   }
-  Reach().NoteDirectChat(peer, DirectChatEvent::Opened);
+  Reach().NoteDirectChat(peer, DirectChatEvent::RetryAsked);
 }
 
 bool MeshDeliveryOrchestrator::IsE2ePrivateThread(const std::string& thread_id) const {

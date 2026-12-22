@@ -159,15 +159,15 @@ public:
   /**
    * What a direct chat's event means for the links to the PeerIds `peer_key` names. Opened: each is warm-marked (the
    * warm cadence for kRecentPeerWarmMs after the last call or message with it, PeerWarmMarks) and one this node may
-   * dial is dialed now (PeerPorts::Prefetch). Exchanged: a warm mark lasts longer; nothing new is warmed. Never waits
-   * for the io lane.
+   * dial is dialed now (PeerPorts::Prefetch). RetryAsked: the same, past a failed dial's wait (PeerPorts::TryNow).
+   * Exchanged: a warm mark lasts longer; nothing new is warmed. Never waits for the io lane.
    */
   void NoteDirectChat(const std::string& peer_key, DirectChatEvent event) override;
   /** Clear the warm marks whose spell ran out (the hub's 1 s tick). */
   void TickWarmth();
 
 private:
-  void WarmByKey(const std::string& peer_key);
+  void WarmByKey(const std::string& peer_key, bool try_now = false);
   void NotePeerActivity(const std::string& peer_key);
   /** The PeerId `key`'s link is shown by (LinkSnapshot), and its snapshot; none while detached. */
   std::pair<std::string, mesh::MeshPeerLinkSnapshot> ShownLink(const std::string& key) const;

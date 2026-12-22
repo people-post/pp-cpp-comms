@@ -11,7 +11,7 @@ enum class PeerLinkPhase : uint8_t {
   Unavailable,
   /** Not linked, but it may be reached: an address we may dial. */
   Idle,
-  /** Not trying now, after a reach that failed; it can be asked to try now (IPeerReach: the peer's chat opened). No
+  /** Not trying now, after a reach that failed; it can be asked to try now (IPeerReach: DirectChatEvent::RetryAsked). No
    *  timer, count or reason comes with it: those are the network's. */
   Waiting,
   /** Being reached now: a dial or a handshake under way. */
@@ -34,6 +34,11 @@ enum class DirectChatEvent : uint8_t {
   Opened,
   /** A message went or came over a direct link: a link kept warm stays so; on its own it reaches nobody. */
   Exchanged,
+  /**
+   * The person asked to try now (the link view's retry, offered while the link is `Waiting`): reach the peer now,
+   * past the wait a failed reach left. It warms the peer as Opened does.
+   */
+  RetryAsked,
 };
 
 } // namespace pp::delivery

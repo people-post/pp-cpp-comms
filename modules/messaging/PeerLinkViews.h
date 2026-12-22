@@ -29,7 +29,7 @@ struct ThreadPeerLinkView {
    * reason (records-off-network R4). Goes in a later release.
    */
   std::string detail;
-  /** A retry may help (not trying now after a failed reach): RetryPeerDial asks to try now. */
+  /** A retry may help (not trying now after a failed reach): the facade's NoteRetryAsked asks to try now. */
   bool show_retry = false;
   /** Messages can go via a relay (the peer has an Account ID, its inbox, and a relay is configured). */
   bool relay_available = false;

@@ -14,7 +14,7 @@ ThreadPeerLinkView PeerLinkViewOf(const PeerLink& link, const bool relay_availab
       break;
     case PeerLinkPhase::Waiting:
       view.path_kind = ThreadPeerPathKind::Degraded;
-      view.show_retry = true; // RetryPeerDial asks the reach to try now
+      view.show_retry = true; // the facade's NoteRetryAsked asks the reach to try now
       break;
     case PeerLinkPhase::Idle:
       view.path_kind = ThreadPeerPathKind::Ready;

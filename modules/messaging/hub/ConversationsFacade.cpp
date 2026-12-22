@@ -742,6 +742,10 @@ void ConversationsFacade::NoteChatOpened(const std::string& thread_id) {
   hub_.MeshMessaging().NoteChatOpened(thread_id);
 }
 
+void ConversationsFacade::NoteRetryAsked(const std::string& thread_id) {
+  hub_.MeshMessaging().NoteRetryAsked(thread_id);
+}
+
 void ConversationsFacade::WarmPeerForThread(const std::string& thread_id) {
   NoteChatOpened(thread_id);
 }
@@ -751,7 +755,7 @@ ThreadPeerLinkView ConversationsFacade::GetThreadPeerLink(const std::string& thr
 }
 
 void ConversationsFacade::RetryPeerDial(const std::string& thread_id) {
-  hub_.MeshMessaging().RetryPeerDial(thread_id);
+  NoteRetryAsked(thread_id);
 }
 
 void ConversationsFacade::ScrollBackfill(const std::string& thread_id,
