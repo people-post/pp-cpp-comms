@@ -67,14 +67,9 @@
 #include "core/runtime/AppLifecycle.h"
 #include "core/runtime/BackgroundSyncScheduler.h"
 #include "common/runtime/AppRuntime.h"
-#include "mesh/l4/circuit/CircuitRelayTypes.h"
-#include "mesh/l4/media_relay/MediaRelayTypes.h"
-#include "mesh/reachability/AmpObservedAddrs.h"
 #include "common/SettledWait.h"
 #include "core/people/ContactAddressDisclosure.h"
 #include "core/people/MeshHopPolicy.h"
-#include "mesh/host/MeshPorts.h"
-#include "mesh/reach/PeerReachSelect.h"
 #include "mesh/reachability/Reachability.h"
 #include "common/StartupTiming.h"
 #include "common/Utilities.h"
@@ -161,11 +156,15 @@ mesh::MeshHost* ConversationsHub::MeshHostOrNull() const {
   return mesh_owner_ ? mesh_owner_->Host() : nullptr;
 }
 
+bool ConversationsHub::NetworkRuns() const {
+  return mesh_owner_ && mesh_owner_->Running();
+}
+
 bool ConversationsHub::AttachToMesh() {
   if (shutdown_requested_.load(std::memory_order_acquire) || !messaging_ready_) {
     return false;
   }
-  if (MeshHostOrNull()) {
+  if (NetworkRuns()) {
     if (auto attached = AttachAmpMessagingStack(); !attached) {
       log().warning << "AttachAmpMessagingStack failed: " << attached.error().message;
       mesh_ready_ = false;
@@ -457,19 +456,9 @@ ProviderRegistrations::Ports ConversationsHub::ProviderRegistrationsPorts() {
   ports.initialized = [this]() { return IsInitialized(); };
   ports.messaging_ready = [this]() { return IsMessagingReady(); };
   ports.identity = [this]() { return identity_; };
+  // What the owner publishes for us (none to a narrower audience than everyone: the owner decides; privacy Y2).
   ports.listen_addrs = [this]() {
-    std::vector<std::string> listen_addrs;
-    // privacy Y2: the directory is readable by anyone — a narrower audience registers the PeerId only
-    // (peers reach us by it through relays; allowed peers learn addresses over ch0 / call signalling).
-    // The audience is the one the session published (the setting, or everyone for a Node).
-    mesh::MeshHost* mesh = MeshHostOrNull();
-    if (mesh && mesh::PublishesAddresses(mesh_owner_->AddressDisclosure().Snapshot()->audience)) {
-      listen_addrs = mesh->AdvertisedListenMultiaddrs();
-      if (listen_addrs.empty() && mesh::IsUsableAdpListen(mesh->AmpListenMultiaddr())) {
-        listen_addrs.push_back(mesh->AmpListenMultiaddr());
-      }
-    }
-    return listen_addrs;
+    return mesh_owner_ ? mesh_owner_->PublishedAddresses() : std::vector<std::string>{};
   };
   ports.card = [this]() { return own_account_.RegistrationCard(); }; // our card is the account's own to issue
   ports.binding_stored = [this]() { own_account_.PublishAccountLockerSoon(); };
@@ -926,11 +915,7 @@ void ConversationsHub::BuildMessagingObjects() {
   // A device with no link up is reached through the seed it is parked on (on the hub's thread).
   mesh_messaging_->AccountCards().SetReach([this](const std::string& peer_id, std::function<void(bool)> done) {
     AppRuntime::PostUI([this, peer_id, done = std::move(done)]() {
-      if (!MeshHostOrNull() || !mesh_ready_) {
-        done(false);
-        return;
-      }
-      if (!mesh_owner_) {
+      if (!NetworkRuns() || !mesh_ready_) {
         done(false);
         return;
       }
@@ -1012,8 +997,7 @@ Roe<void> ConversationsHub::AttachAmpMessagingStack() {
   if (shutdown_requested_.load(std::memory_order_acquire)) {
     return Error("shutdown in progress");
   }
-  mesh::MeshHost* mesh = MeshHostOrNull();
-  if (!mesh) {
+  if (!NetworkRuns()) {
     return {};
   }
   if (!mesh_messaging_) {
@@ -3041,7 +3025,7 @@ void ConversationsHub::Apply(const NetworkConfig& next) {
       actions_->SetRegistrationClient(Registration());
     }
   }
-  if (mesh_changed && messaging_ready_ && MeshHostOrNull()) {
+  if (mesh_changed && messaging_ready_ && NetworkRuns()) {
     // What the role hosts or serves changed while the mesh runs: take the whole slice; the session rewires around it.
     config_.mesh = next.mesh;
     if (listener) {

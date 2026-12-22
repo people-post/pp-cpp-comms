@@ -11,9 +11,9 @@
 #include <string>
 #include <utility>
 #include <vector>
-#include "delivery/types/Names.h"
+#include "net_binding/types/Names.h"
 
-namespace pp::delivery {
+namespace pp::net_binding {
 namespace {
 
 /** A card is about 14 KB: one round trip on a live link (the reach comes first, within the same time). */
@@ -185,4 +185,4 @@ void AmpAccountCardTransport::FetchAsync(const std::string& peer_id, const Accou
   });
 }
 
-} // namespace pp::delivery
+} // namespace pp::net_binding

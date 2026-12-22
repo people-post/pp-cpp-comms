@@ -26,9 +26,9 @@
 #include <utility>
 #include <vector>
 #include "common/ValueJson.h"
-#include "messaging/types/Names.h"
+#include "net_binding/types/Names.h"
 
-namespace pp::messaging {
+namespace pp::net_binding {
 namespace {
 
 using Clock = std::chrono::steady_clock;
@@ -160,7 +160,7 @@ struct AmpChatBlobTransport::Impl {
     return dek;
   }
 
-  std::unique_ptr<delivery::PeerRpcServer> server;
+  std::unique_ptr<peer_rpc::PeerRpcServer> server;
 
   /** A request's frames (on the io lane, from its first): a push is its request, then its bytes; 0 for a malformed one. */
   static size_t FrameCount(const std::vector<uint8_t>& first) {
@@ -177,7 +177,7 @@ struct AmpChatBlobTransport::Impl {
 
   /** A peer's fetch or push (on the worker): one answer, then the channel closes. */
   void Serve(std::vector<std::vector<uint8_t>> frames, const std::string& remote_peer_id,
-             const std::shared_ptr<delivery::PeerRpcReply>& reply) {
+             const std::shared_ptr<peer_rpc::PeerRpcReply>& reply) {
     if (stopped.load(std::memory_order_acquire) || frames.empty()) {
       return;
     }
@@ -197,7 +197,7 @@ struct AmpChatBlobTransport::Impl {
   }
 
   void ServeFetch(const ChatBlobRequest& request, const std::string& remote_peer_id,
-                  const std::shared_ptr<delivery::PeerRpcReply>& reply) {
+                  const std::shared_ptr<peer_rpc::PeerRpcReply>& reply) {
     auto local_identity = identity.Get();
     if (!local_identity) {
       return;
@@ -227,7 +227,7 @@ struct AmpChatBlobTransport::Impl {
   }
 
   void ServePush(const ChatBlobRequest& request, std::vector<uint8_t> ciphertext, const std::string& remote_peer_id,
-                 const std::shared_ptr<delivery::PeerRpcReply>& reply) {
+                 const std::shared_ptr<peer_rpc::PeerRpcReply>& reply) {
     auto local_identity = identity.Get();
     if (!local_identity) {
       const std::string ack_json = DumpJson(ChatBlobAckToJson(false, kChatBlobRefused));
@@ -247,7 +247,7 @@ struct AmpChatBlobTransport::Impl {
 
 pp::amp::ChannelPolicy AmpChatBlobTransport::OpenPolicy() {
   auto policy = pp::amp::BulkChannelPolicy(/*read_once=*/true);
-  policy.traffic = delivery::AmpTrafficClassOf(kLane);
+  policy.traffic = net_binding::AmpTrafficClassOf(kLane);
   policy.read_timeout = kChatBlobOperationTimeout; // the whole operation's time to read its answer
   return policy;
 }
@@ -256,23 +256,23 @@ pp::amp::ChannelPolicy AmpChatBlobTransport::InboundPolicy() {
   // The client's whole operation deadline: a fetch reply (up to the blob cap) drains
   // outbound-only after Close, with nothing inbound to restart the read clock.
   auto policy = pp::amp::BulkChannelPolicy(/*read_once=*/false);
-  policy.traffic = delivery::AmpTrafficClassOf(kLane);
+  policy.traffic = net_binding::AmpTrafficClassOf(kLane);
   policy.read_timeout = kChatBlobOperationTimeout;
   return policy;
 }
 
-AmpChatBlobTransport::AmpChatBlobTransport(std::shared_ptr<delivery::PeerPort> port, IThreadStore& store,
+AmpChatBlobTransport::AmpChatBlobTransport(std::shared_ptr<peer_rpc::PeerPort> port, IThreadStore& store,
                                            IdentityStore& identity, IPeerSigningKeyResolver& signing_keys,
                                            WorkerPost post_worker)
     : impl_(std::make_shared<Impl>(store, identity, signing_keys)),
       post_worker_(std::move(post_worker)),
       port_(std::move(port)) {
   std::weak_ptr<Impl> weak = impl_;
-  impl_->server = std::make_unique<delivery::PeerRpcServer>(delivery::PeerRpcServer::Options{
+  impl_->server = std::make_unique<peer_rpc::PeerRpcServer>(peer_rpc::PeerRpcServer::Options{
       .inbound_policy = InboundPolicy(),
       .handler =
           [weak](std::vector<std::vector<uint8_t>> frames, const std::string& remote_peer_id,
-                 std::shared_ptr<delivery::PeerRpcReply> reply) {
+                 std::shared_ptr<peer_rpc::PeerRpcReply> reply) {
             if (auto impl = weak.lock()) {
               impl->Serve(std::move(frames), remote_peer_id, reply);
             }
@@ -339,7 +339,7 @@ bool AmpChatBlobTransport::HoldsDekForTest() const {
   return !impl_->dek.empty();
 }
 
-void AmpChatBlobTransport::SetTargets(delivery::PeerTargets targets) {
+void AmpChatBlobTransport::SetTargets(peer_rpc::PeerTargets targets) {
   std::lock_guard lock(wire_mutex_);
   if (phase_ != Phase::Stopped) {
     targets_ = std::move(targets);
@@ -352,7 +352,7 @@ AmpChatBlobTransport::Wire AmpChatBlobTransport::CopyWire() const {
 }
 
 void AmpChatBlobTransport::Start() {
-  std::shared_ptr<delivery::PeerPort> port;
+  std::shared_ptr<peer_rpc::PeerPort> port;
   {
     std::lock_guard lock(wire_mutex_);
     if (phase_ != Phase::Built || !port_) {
@@ -408,7 +408,7 @@ namespace {
  * Ask the PeerId `key` names (`targets`) on the blob protocol with `frames`; `done` once, with its first answer frame or
  * why there is none (no PeerId, the open, a send, the deadline, the service stopped).
  */
-void OpenAndAsk(const std::shared_ptr<delivery::PeerPort>& port, const delivery::PeerTargets& targets,
+void OpenAndAsk(const std::shared_ptr<peer_rpc::PeerPort>& port, const peer_rpc::PeerTargets& targets,
                 const std::string& key, std::vector<std::vector<uint8_t>> frames,
                 std::function<void(Roe<std::vector<uint8_t>>)> done, std::function<bool()> stopped) {
   const std::string peer_id = targets.Pick(port->Guest(), key);
@@ -416,12 +416,12 @@ void OpenAndAsk(const std::shared_ptr<delivery::PeerPort>& port, const delivery:
     done(Error("Peer-direct endpoint not registered"));
     return;
   }
-  delivery::AskPeer(port,
-                    delivery::PeerRpcRequest{.peer_id = peer_id,
+  peer_rpc::AskPeer(port,
+                    peer_rpc::PeerRpcRequest{.peer_id = peer_id,
                                              .reach = targets.ReachOf(key, peer_id),
                                              .frames = std::move(frames),
                                              .timeout = kChatBlobOperationTimeout},
-                    [done = std::move(done), stopped = std::move(stopped)](delivery::PeerRpcRoe answer) {
+                    [done = std::move(done), stopped = std::move(stopped)](peer_rpc::PeerRpcRoe answer) {
                       if (stopped()) {
                         done(DetachedError());
                       } else if (!answer) {
@@ -561,4 +561,4 @@ Roe<void> AmpChatBlobTransport::PushChatBlob(const ChatBlobRequest& request, con
   return result_future.get();
 }
 
-} // namespace pp::messaging
+} // namespace pp::net_binding

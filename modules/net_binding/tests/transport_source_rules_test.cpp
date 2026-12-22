@@ -146,7 +146,7 @@ TEST(TransportSourceRulesTest, TheChatHeaderReadsWhatTheLanePublished) {
   ASSERT_FALSE(orchestrator.empty());
   const std::string header = FunctionBody(orchestrator, "MeshDeliveryOrchestrator::GetThreadPeerLink");
   ASSERT_FALSE(header.empty()) << "GetThreadPeerLink not found";
-  EXPECT_TRUE(Contains(header, "network_->LinkSnapshot(peer)")) << "the peer's link, as the network reads it";
+  EXPECT_TRUE(Contains(header, "Reach().LinkOf(peer)")) << "the peer's link, as the network reads it";
   ExpectReadsOnlyTheGuest("GetThreadPeerLink", header);
   EXPECT_FALSE(Contains(header, "GetLinkSnapshot(")) << "no read of its own";
 
@@ -165,7 +165,7 @@ TEST(TransportSourceRulesTest, TheChatHeaderReadsWhatTheLanePublished) {
 }
 
 // Opening a chat (the UI thread) warms its peer's link: a task on the lane (the node's prefetch) dials, the caller never
-// reads or dials itself.
+// reads or dials itself. A retry (TryNow) is the same task, past the backoff.
 TEST(TransportSourceRulesTest, OpeningAChatWarmsTheLinkOnTheLane) {
   const std::string warm = FunctionBody(ReadModuleSource("net_binding/PeerAccess.cpp"), "PeerAccess::WarmByKey");
   ASSERT_FALSE(warm.empty()) << "WarmByKey not found";
@@ -173,22 +173,42 @@ TEST(TransportSourceRulesTest, OpeningAChatWarmsTheLinkOnTheLane) {
   for (const char* forbidden : {"GetLinkSnapshot(", "EnsureAssociation(", "WithIoLock", "RunOnLane"}) {
     EXPECT_FALSE(Contains(warm, forbidden)) << "WarmByKey uses " << forbidden;
   }
-  const std::string prefetch =
-      MemberBody(ReadModuleSource("peer_rpc/PeerPort.cpp"), "void Prefetch(const std::string& peer_id) override {");
-  ASSERT_FALSE(prefetch.empty()) << "the mesh ports' Prefetch not found";
+  const std::string prefetch = MemberBody(ReadModuleSource("peer_rpc/PeerPort.cpp"),
+                                          "void PostDial(const std::string& peer_id, bool past_backoff) {");
+  ASSERT_FALSE(prefetch.empty()) << "the mesh ports' dial (Prefetch, TryNow) not found";
   const size_t post = prefetch.find("lane->Post(");
   ASSERT_NE(post, std::string::npos) << "posted to the lane";
   const size_t dial = prefetch.find("EnsureAssociation(");
   ASSERT_NE(dial, std::string::npos);
   EXPECT_GT(dial, post) << "the dial runs in the posted task";
+  // The retry's dial (TryNow) clears the failed dial's wait in the same task, just before it dials.
+  const size_t clear = prefetch.find("if (past_backoff) {\n          dial->ClearDialBackoff(peer_id);");
+  ASSERT_NE(clear, std::string::npos) << "a retry clears the backoff";
+  EXPECT_GT(clear, post);
+  EXPECT_LT(clear, dial);
+}
+
+// The link view's retry is its own event, so the reach dials past the backoff; an opened chat keeps to it.
+TEST(TransportSourceRulesTest, TheRetryIsTheReachsRetryEvent) {
+  const std::string orchestrator = ReadModuleSource("messaging/hub/MeshDeliveryOrchestrator.cpp");
+  const std::string retry = FunctionBody(orchestrator, "MeshDeliveryOrchestrator::NoteRetryAsked");
+  ASSERT_FALSE(retry.empty()) << "NoteRetryAsked not found";
+  EXPECT_TRUE(Contains(retry, "Reach().NoteDirectChat(peer, DirectChatEvent::RetryAsked)"));
+  const std::string opened = FunctionBody(orchestrator, "MeshDeliveryOrchestrator::NoteChatOpened");
+  ASSERT_FALSE(opened.empty()) << "NoteChatOpened not found";
+  EXPECT_TRUE(Contains(opened, "Reach().NoteDirectChat(peer, DirectChatEvent::Opened)"));
+  const std::string facade = ReadModuleSource("messaging/hub/ConversationsFacade.cpp");
+  EXPECT_TRUE(Contains(FunctionBody(facade, "ConversationsFacade::NoteRetryAsked"), "MeshMessaging().NoteRetryAsked("));
+  EXPECT_TRUE(Contains(FunctionBody(facade, "ConversationsFacade::RetryPeerDial"), "NoteRetryAsked(thread_id)"))
+      << "the deprecated name asks the same";
 }
 
 // A prefetch queued before a rewire (which replaces the dial registry) or a stop checks the connectivity's objects are
 // still the ones it was posted for before it touches them.
 TEST(TransportSourceRulesTest, ALaneTaskAfterADetachTouchesNothing) {
-  const std::string prefetch =
-      MemberBody(ReadModuleSource("peer_rpc/PeerPort.cpp"), "void Prefetch(const std::string& peer_id) override {");
-  ASSERT_FALSE(prefetch.empty()) << "the mesh ports' Prefetch not found";
+  const std::string prefetch = MemberBody(ReadModuleSource("peer_rpc/PeerPort.cpp"),
+                                          "void PostDial(const std::string& peer_id, bool past_backoff) {");
+  ASSERT_FALSE(prefetch.empty()) << "the mesh ports' dial (Prefetch, TryNow) not found";
   const size_t alive = prefetch.find("pp::Lifetime::Alive(token, snapshot)");
   ASSERT_NE(alive, std::string::npos) << "a queued task checks the wiring it was posted for";
   const size_t dial = prefetch.find("connectivity->Dial()");
@@ -222,6 +242,35 @@ TEST(TransportSourceRulesTest, TheStatusBarPortsTakeNoLaneTurn) {
                               "->AmpCircuitClient()", "->AmpDht()"}) {
     EXPECT_FALSE(Contains(source, pointer)) << "read through the snapshot, not " << pointer;
   }
+  // The builder that takes the mesh owner reads the network's state from it, none through the hub (RO004).
+  const size_t from = source.find("MakeMessagingShellPorts(ConversationsHub& hub, HubMeshOwner& owner) {");
+  ASSERT_NE(from, std::string::npos) << "the owner's builder not found";
+  const std::string owners = source.substr(from, source.find("\n}\n", from) - from);
+  for (const char* hub_read :
+       {"hub.Mesh()", "hub.LastMeshError()", "hub.RunReachabilityProbe(", "hub.MeshLinkCount()"}) {
+    EXPECT_FALSE(Contains(owners, hub_read)) << hub_read;
+  }
+  for (const char* owner_read :
+       {"owner.Host()", "owner.LastError()", "owner.RunReachabilityProbe(", "owner.LinkCount()"}) {
+    EXPECT_TRUE(Contains(owners, owner_read)) << owner_read;
+  }
+}
+
+// The hub reads of the network only whether it runs and what it publishes (records-off-network R4, the hub off the
+// host): the host is read for the deprecated Mesh() alone, and no address is chosen in the hub.
+TEST(TransportSourceRulesTest, TheHubReadsNoHost) {
+  const std::string hub = ReadModuleSource("messaging/hub/ConversationsHub.cpp");
+  ASSERT_FALSE(hub.empty()) << "ConversationsHub.cpp not read";
+  size_t uses = 0;
+  for (size_t at = hub.find("MeshHostOrNull("); at != std::string::npos; at = hub.find("MeshHostOrNull(", at + 1)) {
+    ++uses;
+  }
+  EXPECT_EQ(uses, 1u) << "only its definition, for Mesh()";
+  for (const char* read : {"->Host()", "AdvertisedListenMultiaddrs(", "AmpListenMultiaddr(", "PublishesAddresses("}) {
+    EXPECT_EQ(Contains(hub, read), std::string(read) == "->Host()") << read;
+  }
+  EXPECT_TRUE(Contains(hub, "mesh_owner_->PublishedAddresses()"));
+  EXPECT_TRUE(Contains(hub, "mesh_owner_->Running()"));
 }
 
 } // namespace

@@ -30,16 +30,18 @@ permissions:
 jobs:
   lint:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - name: Install ripgrep and clang-format 23.1.5
+      - name: Install ripgrep, clang-format 23.1.5, and what a module's configure needs
         run: |
           sudo apt-get update
-          sudo apt-get install -y ripgrep
+          sudo apt-get install -y ripgrep ninja-build libx11-dev libxext-dev libxcursor-dev libxinerama-dev libxi-dev libxrandr-dev libxfixes-dev libxrender-dev libxss-dev libgl-dev libdbus-1-dev libssl-dev libpulse-dev libasound2-dev
           pipx install clang-format==23.1.5
-      - name: Module edges (each module includes only what it builds on)
+      - name: Module edges (each module includes only what it builds on; Amp and the mesh on shrinking lists)
         run: python3 scripts/check/check_module_edges.py
+      - name: Module floors (each module configures alone, linking only what is below it)
+        run: ./scripts/check/check_module_floors.sh "$RUNNER_TEMP/floors"
       - name: Text keys (each module declares the catalog keys it names)
         run: python3 scripts/check/check_text_keys.py
       - name: Platform ifdef locations

@@ -1,7 +1,8 @@
 # Records off the network — current state
 
 **Updated:** 2026-12-22
-**Phase:** R1, R2 and R2b built (this PR); R3, the check, and R4 in the next PR.
+**Phase:** R1, R2 and R2b released (v0.52.0); the peer RPC's own module released (v0.53.0); R3, the check, and R4, the
+app's surface, built on this branch (this PR); left: telling the app, the release.
 
 Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
 
@@ -60,6 +61,39 @@ Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
      no record registers a node, so it is not the records' port: the first piece of R4's app network surface). Its
      source checks of the moved files (`peer_link_io_lock_wiring_test`'s three, `send_path_io_lock_wiring_test`'s
      contact registration, `statusbar_io_lock_wiring_test`'s ports) are this repository's now and drop there.
+5. **The peer RPC's module** (v0.53.0, #120): `PeerPort` and `PeerRpc` in `peer_rpc`, below messaging; a consumer that
+   builds only what it uses found that `net_binding` raised their floor to messaging. No forwarding headers.
+6. **R3 — the check** (this PR): Amp and the mesh only in the binding modules (`net_binding`, `peer_rpc`, `live`);
+   everything else on `scripts/check/network_includes.txt`, three lists that only shrink, never a fourth. Each
+   module's floor is what its files need: a module configured alone links only what is below it
+   (`scripts/check/check_module_floors.sh`, a lint step). Five unused mesh includes gone first.
+   `NotifyThreadChanged` posts to the UI thread like an edit's and a delete's notification.
+7. **R4 — the app's surface** (this PR). No wire change.
+   - The link view, option (a): `PeerLinkPhase::Waiting` (a reach failed; asking again tries now) and
+     `PeerLink::carried`. `ThreadPeerLinkView` is built from the records' `PeerLink` alone (`PeerLinkViewOf`).
+     `RecordsNetwork::LinkSnapshot` is gone, and so is the mesh include of the link views.
+   - The hub off the host: `HubNetworkOwner::Running()` and `PublishedAddresses()`, both answered by
+     `HubMeshOwner`. `Host()` and `ConversationsHub::Mesh()` are deprecated and leave together.
+   - The network's state leaves the facade, deprecated by doc comment and each naming what to read instead. The
+     thread-changed callback is read under a lock on every path (the two items from #122's review).
+   - The namespaces: `pp::peer_rpc` and `pp::net_binding` (CS002). The old names stay one release in
+     `<module>/deprecated/`, and `check_module_edges.py` keeps them out of comms.
+   - For the app at its pin (nothing it builds today breaks: its main at v0.53.1 builds whole against this branch):
+     - `ThreadPeerLinkView` loses `phase`, `backoff_seconds`, `has_direct_endpoint` and `carrier_backed` (it read
+       none of them); `detail` is always empty.
+     - A mapper of `PeerLinkPhase` gets `Waiting`.
+     - Read the mesh owner, not the facade or the hub: `Reachability`, `RunReachabilityProbe`,
+       `TryUpnpPortMapping`, `LastError`, `LinkCount`, `SetOnReachabilityUpdated`, and `Host()` for `Mesh()`.
+     - Build the status bar's ports with `MakeMessagingShellPorts(hub, owner)`.
+     - Call `NoteChatOpened` for `WarmPeerForThread`, and `NoteRetryAsked` for `RetryPeerDial`. The retry now
+       dials past the backoff (before, it waited it out like an opened chat).
+     - `detail` is empty: each failed dial is a warning in the mesh's link log, the same log the app writes
+       (`link DialFailed key=… peer=<PeerId> … reason=<reason>`).
+     - Write `peer_rpc::PeerPorts` (and the rest of `PeerPort.h` and `PeerRpc.h`) for `delivery::…`, and
+       `net_binding::HubMeshOwner`, `MessagingShellPorts`, `MeshRecordsNetwork` and `AmpDirectChatTransport` for
+       `messaging::…` and `delivery::…`.
+     - Include paths do not change in R4. The three forwarding headers in `net_binding/compat/` go in the release
+       after the app's pin of R2's release has merged.
 
 ## What R1 changed in the design
 
@@ -81,3 +115,6 @@ orchestrator; `HubMeshOwner` over messaging's `HubNetworkOwner`; `IRelayLinks`; 
 Both open points of R1 were accepted in R2's review (PHASES R4): records' `Audience` stays two values and the binding
 maps the network's setting to it; the link view takes option (a) (`Waiting`, a retry asked on the same port,
 `PeerLink::carried`).
+
+Both items from the review of v0.53.1 (#122) are built in R4's facade work: the `SetOnThreadChanged` doc says that
+unwiring does not stop a call already posted, and the callback is read under a lock on every path.

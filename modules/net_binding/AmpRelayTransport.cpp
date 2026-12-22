@@ -8,9 +8,9 @@
 #include <memory>
 #include <utility>
 #include "common/ValueJson.h"
-#include "delivery/types/Names.h"
+#include "net_binding/types/Names.h"
 
-namespace pp::delivery {
+namespace pp::net_binding {
 
 namespace {
 
@@ -94,4 +94,4 @@ Roe<RelayAnswer> AmpRelayTransport::Call(const std::string_view op, const Object
   return ReadRelayAmpAnswer(std::string(answer.value().begin(), answer.value().end()));
 }
 
-} // namespace pp::delivery
+} // namespace pp::net_binding

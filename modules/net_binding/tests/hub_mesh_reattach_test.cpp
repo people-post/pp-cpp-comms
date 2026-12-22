@@ -25,9 +25,9 @@
 #include <memory>
 #include <string>
 #include <utility>
-#include "messaging/types/Names.h"
+#include "net_binding/types/Names.h"
 
-namespace pp::messaging {
+namespace pp::net_binding {
 namespace {
 
 ProfileStorage InMemoryStorage() {
@@ -89,6 +89,13 @@ public:
     connectivity_.ResetAfterMeshStop();
     connectivity_.Clear();
     host_.reset();
+  }
+
+  /** Who may learn our address, as the app's session publishes it. */
+  void PublishAudience(mesh::DirectAudience audience) {
+    mesh::AddressDisclosurePolicy policy;
+    policy.audience = audience;
+    disclosure_.Publish(std::move(policy));
   }
 
   mesh::MeshHost* Host() override { return host_.get(); }
@@ -182,5 +189,30 @@ TEST_F(HubMeshReattachTest, ALockAfterTheMeshStoppedReachesNoTransportTheStopToo
   Close();
 }
 
+// What a registration publishes for us is the owner's to decide (records-off-network R4, the hub off the host): the
+// mesh's listen address while everyone may learn it, nothing to a narrower audience, nothing once the mesh is gone.
+TEST(HubMeshOwnerTest, TheOwnerPublishesItsAddressOnlyToEveryoneAndOnlyWhileItRuns) {
+  LoopbackMeshOwner owner;
+  EXPECT_FALSE(owner.Running());
+  EXPECT_TRUE(owner.PublishedAddresses().empty()) << "no mesh";
+  auto started = owner.Start();
+  ASSERT_TRUE(started) << started.error().message;
+  EXPECT_TRUE(owner.Running());
+  for (const mesh::DirectAudience narrower :
+       {mesh::DirectAudience::Contacts, mesh::DirectAudience::Friendly, mesh::DirectAudience::Nobody}) {
+    owner.PublishAudience(narrower);
+    EXPECT_TRUE(owner.PublishedAddresses().empty()) << static_cast<int>(narrower);
+  }
+  owner.PublishAudience(mesh::DirectAudience::Everyone);
+  const std::vector<std::string> published = owner.PublishedAddresses();
+  const std::vector<std::string> advertised = owner.Host()->AdvertisedListenMultiaddrs();
+  EXPECT_EQ(published, advertised.empty() ? std::vector<std::string>{owner.Host()->AmpListenMultiaddr()} : advertised)
+      << "what the mesh advertises, else its listen address";
+  EXPECT_FALSE(published.empty());
+  owner.Stop();
+  EXPECT_FALSE(owner.Running());
+  EXPECT_TRUE(owner.PublishedAddresses().empty());
+}
+
 } // namespace
-} // namespace pp::messaging
+} // namespace pp::net_binding

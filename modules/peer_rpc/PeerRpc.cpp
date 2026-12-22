@@ -6,8 +6,9 @@
 #include <atomic>
 #include <future>
 #include <utility>
+#include "peer_rpc/types/Names.h"
 
-namespace pp::delivery {
+namespace pp::peer_rpc {
 
 namespace {
 
@@ -272,4 +273,4 @@ void PeerRpcServer::Stop() {
   }
 }
 
-} // namespace pp::delivery
+} // namespace pp::peer_rpc

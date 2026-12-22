@@ -1,10 +1,11 @@
 #include "net_binding/MeshAudience.h"
 
 #include <gtest/gtest.h>
+#include "net_binding/types/Names.h"
 
 // Records' audience and the mesh's: everyone is everyone; every narrower one is our contacts' at most.
 
-namespace pp::delivery {
+namespace pp::net_binding {
 namespace {
 
 TEST(MeshAudienceTest, EveryoneIsEveryoneAndTheRestAreNoWiderThanContacts) {
@@ -20,4 +21,4 @@ TEST(MeshAudienceTest, EveryoneIsEveryoneAndTheRestAreNoWiderThanContacts) {
 }
 
 } // namespace
-} // namespace pp::delivery
+} // namespace pp::net_binding

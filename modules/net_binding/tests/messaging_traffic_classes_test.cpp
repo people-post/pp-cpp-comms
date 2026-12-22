@@ -5,11 +5,12 @@
 #include "amp/L3/TrafficClass.h"
 
 #include <gtest/gtest.h>
+#include "net_binding/types/Names.h"
 
 // pp-specs traffic-classes TC001–TC002: history is Catchup (Amp's Background, it waits while a call is on) and a chat's
 // file is a WantedFile (the bulk channel's ForegroundTransfer), on both sides. Pins today's classes.
 
-namespace pp::messaging {
+namespace pp::net_binding {
 namespace {
 
 using pp::amp::EffectiveTrafficClass;
@@ -28,4 +29,4 @@ TEST(MessagingTrafficClassesTest, ChatFilesAreForegroundTransfers) {
 }
 
 } // namespace
-} // namespace pp::messaging
+} // namespace pp::net_binding

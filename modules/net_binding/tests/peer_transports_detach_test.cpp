@@ -28,9 +28,9 @@
 #include <mutex>
 #include <string>
 #include <vector>
-#include "messaging/types/Names.h"
+#include "net_binding/types/Names.h"
 
-namespace pp::messaging {
+namespace pp::net_binding {
 namespace {
 
 /** The blob transport's log lines (handlers cannot be taken off a logger: one for the process, emptied per test). */
@@ -271,4 +271,4 @@ TEST_F(PeerTransportsDetachTest, TheBlobServiceHeldAcrossADetachHoldsNoKey) {
 }
 
 } // namespace
-} // namespace pp::messaging
+} // namespace pp::net_binding

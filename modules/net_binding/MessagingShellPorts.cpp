@@ -2,14 +2,15 @@
 
 #include "messaging/hub/ConversationsHub.h"
 #include "messaging/hub/MeshDeliveryOrchestrator.h"
+#include "net_binding/HubMeshOwner.h"
 #include "mesh/host/MeshHost.h"
-#include "messaging/types/Names.h"
+#include "net_binding/types/Names.h"
 
 #include <cstdio>
 #include <memory>
 #include <optional>
 
-namespace pp::messaging {
+namespace pp::net_binding {
 namespace {
 
 RelayPollHealth MapRelayPollHealth(MeshDeliveryOrchestrator::RelayPollState health) {
@@ -142,6 +143,19 @@ MessagingShellPorts MakeMessagingShellPorts(MessagingShellPortsDeps deps) {
   return ports;
 }
 
+MessagingShellPorts MakeMessagingShellPorts(ConversationsHub& hub, HubMeshOwner& owner) {
+  MessagingShellPortsDeps deps;
+  deps.mesh = [&owner]() -> mesh::MeshHost* { return owner.Host(); };
+  deps.messaging_ready = [&hub]() { return hub.IsMessagingReady(); };
+  deps.relay_poll_health = [&hub]() { return MapRelayPollHealth(hub.MeshMessaging().RelayPoll()); };
+  deps.help_network_enabled = [&hub]() { return hub.IsHelpNetworkEnabled(); };
+  deps.last_mesh_error = [&owner]() { return owner.LastError(); };
+  deps.retest_reachability = [&owner]() { owner.RunReachabilityProbe(false); };
+  deps.relay_load_stats = [&owner]() { return CollectRelayRuntimeStats(owner.Host()); };
+  deps.traffic_totals = [&owner]() { return CollectMeshTrafficTotals(owner.Host(), owner.LinkCount()); };
+  return MakeMessagingShellPorts(std::move(deps));
+}
+
 MessagingShellPorts MakeMessagingShellPorts(ConversationsHub& hub) {
   MessagingShellPortsDeps deps;
   deps.mesh = [&hub]() -> mesh::MeshHost* { return hub.Mesh(); };
@@ -155,4 +169,4 @@ MessagingShellPorts MakeMessagingShellPorts(ConversationsHub& hub) {
   return MakeMessagingShellPorts(std::move(deps));
 }
 
-} // namespace pp::messaging
+} // namespace pp::net_binding

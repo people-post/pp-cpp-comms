@@ -11,9 +11,9 @@
 #include <functional>
 #include <mutex>
 #include <utility>
-#include "messaging/types/Names.h"
+#include "net_binding/types/Names.h"
 
-namespace pp::messaging {
+namespace pp::net_binding {
 
 namespace {
 
@@ -45,7 +45,7 @@ public:
       std::lock_guard lock(worker_mu_);
       worker_post_ = worker_post;
     }
-    std::unique_ptr<delivery::PeerPorts> node = delivery::MeshPeerPorts(connectivity_);
+    std::unique_ptr<peer_rpc::PeerPorts> node = peer_rpc::MeshPeerPorts(connectivity_);
     if (node && peers_.Node() != node.get()) {
       transports_.Detach(); // they open on the node PeerAccess is about to let go of
     }
@@ -69,13 +69,13 @@ public:
   std::shared_ptr<IChatBlobPeerClient> BlobClient() const override { return transports_.BlobClient(); }
   std::shared_ptr<IChatBlobPeerService> BlobService() const override { return transports_.BlobService(); }
   std::shared_ptr<delivery::IRelayLinks> RelayLinks() override {
-    return node_ ? delivery::AmpRelayLinks(*node_) : nullptr;
+    return node_ ? net_binding::AmpRelayLinks(*node_) : nullptr;
   }
 
   IPeerReach& Reach() override { return peers_; }
   const IPeerReach& Reach() const override { return peers_; }
   delivery::Audience CardAudience() const override {
-    return gate_ ? delivery::AudienceOf(gate_->Snapshot()->audience) : delivery::Audience::Contacts;
+    return gate_ ? net_binding::AudienceOf(gate_->Snapshot()->audience) : delivery::Audience::Contacts;
   }
   void RegisterEndpoint(const std::string& peer_key, const std::string& multiaddr) override {
     peers_.RegisterEndpoint(peer_key, multiaddr);
@@ -84,7 +84,6 @@ public:
     peers_.RegisterEndpoints(peer_key, multiaddrs);
   }
   void SecondPassed() override { peers_.TickWarmth(); } // the warm marks whose spell ran out come off
-  mesh::MeshPeerLinkSnapshot LinkSnapshot(const std::string& key) const override { return peers_.LinkSnapshot(key); }
   void ReachDevice(const std::string& peer_id, std::function<void(bool reached)> done) override {
     WorkerPost post;
     {
@@ -106,7 +105,7 @@ private:
   mesh::MeshConnectivity& connectivity_;
   const mesh::AddressDisclosureGate* gate_;
   /** The node the transports' ports are on, from an attach that succeeded to Detach. */
-  std::unique_ptr<delivery::PeerPorts> node_;
+  std::unique_ptr<peer_rpc::PeerPorts> node_;
   /** Delivery's peer reach; before transports_, which rides its node and targets, so it outlives them. */
   PeerAccess peers_;
   /** Messaging's transports (chat history, chat blobs) on peers_'s node. */
@@ -125,9 +124,9 @@ std::unique_ptr<RecordsNetwork> MeshRecordsNetwork(mesh::MeshConnectivity& conne
 }
 
 void RegisterDirectoryNodes(RecordsNetwork& network, const std::vector<mesh::MeshDirectoryNode>& nodes) {
-  delivery::ForEachRankedNode(nodes, [&network](const std::string& peer_id, const std::vector<std::string>& ranked) {
+  net_binding::ForEachRankedNode(nodes, [&network](const std::string& peer_id, const std::vector<std::string>& ranked) {
     network.RegisterEndpoints(peer_id, ranked);
   });
 }
 
-} // namespace pp::messaging
+} // namespace pp::net_binding

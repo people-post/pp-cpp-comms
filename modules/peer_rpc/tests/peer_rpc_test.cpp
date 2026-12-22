@@ -15,9 +15,9 @@
 #include <string>
 #include <thread>
 #include <vector>
-#include "delivery/types/Names.h"
+#include "peer_rpc/types/Names.h"
 
-namespace pp::delivery {
+namespace pp::peer_rpc {
 namespace {
 
 using std::chrono::milliseconds;
@@ -283,5 +283,38 @@ TEST(PeerRpcTest, AskAndWaitSettlesAtItsDeadlineWhateverTheLaneDoes) {
   pair->PumpUntil([] { return false; }, milliseconds(100)); // the close it posted runs
 }
 
+// The link view's retry: a dial that failed waits out its backoff, and a prefetch keeps to that wait; TryNow clears it
+// and dials at once. The dial times out on the harness's clock (dial_timeout, 8 s), so the first wait is counted in
+// passes of that clock, never in wall time (a sleep's length differs by system). The backoff runs on the real clock
+// (1 s, ±20 %); each later dial is posted and runs at the next pump, well inside it.
+TEST(PeerPortsTest, TryNowDialsPastTheWaitAFailedDialLeft) {
+  ASSERT_GE(sodium_init(), 0);
+  auto created = mesh::test::AmpMeshHarness::Create();
+  ASSERT_TRUE(static_cast<bool>(created));
+  mesh::test::AmpMeshHarness& h = **created;
+  ASSERT_TRUE(static_cast<bool>(h.runtime_a->RegisterEndpoint(h.peer_id_b, h.ma_b)));
+  std::unique_ptr<PeerPorts> ports = AmpPeerPorts(*h.runtime_a);
+
+  h.runtime_b->SetAcceptInbound(false);
+  ports->Prefetch(h.peer_id_b);
+  // Up to 30 s of the harness's clock, in 100 ms passes: past the dial's 8 s on every system.
+  for (int pass = 0; pass < 300 && h.runtime_a->GetLinkSnapshot(h.peer_id_b).phase != amp::PeerLinkPhase::Backoff;
+       ++pass) {
+    h.clock->Advance(100);
+    h.PumpBoth();
+  }
+  ASSERT_EQ(h.runtime_a->GetLinkSnapshot(h.peer_id_b).phase, amp::PeerLinkPhase::Backoff) << "the first dial failed";
+  ASSERT_FALSE(h.runtime_a->IsConnected(h.peer_id_b));
+
+  h.runtime_b->SetAcceptInbound(true);
+  ports->Prefetch(h.peer_id_b);
+  h.PumpUntil([&] { return h.runtime_a->IsConnected(h.peer_id_b); }, 50);
+  EXPECT_FALSE(h.runtime_a->IsConnected(h.peer_id_b)) << "a prefetch keeps to the backoff";
+
+  ports->TryNow(h.peer_id_b);
+  h.PumpUntil([&] { return h.runtime_a->IsConnected(h.peer_id_b); }, 500);
+  EXPECT_TRUE(h.runtime_a->IsConnected(h.peer_id_b)) << "TryNow dials past it";
+}
+
 } // namespace
-} // namespace pp::delivery
+} // namespace pp::peer_rpc

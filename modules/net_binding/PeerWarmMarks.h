@@ -6,9 +6,9 @@
 #include <functional>
 #include <mutex>
 #include <string>
-#include "delivery/types/Names.h"
+#include "net_binding/types/Names.h"
 
-namespace pp::delivery {
+namespace pp::net_binding {
 
 /**
  * The chat / call warm mark on a peer's link, for kRecentPeerWarmMs after the last call or message with it: a
@@ -39,4 +39,4 @@ private:
   PeerFn clear_;
 };
 
-} // namespace pp::delivery
+} // namespace pp::net_binding

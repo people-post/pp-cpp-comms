@@ -4,9 +4,9 @@
 #include "peer_rpc/PeerPort.h"
 
 #include <memory>
-#include "delivery/types/Names.h"
+#include "net_binding/types/Names.h"
 
-namespace pp::delivery {
+namespace pp::net_binding {
 
 /**
  * Node relays over Amp (IRelayLinks) on ports of one node: the relay protocol's (`/pp/rpc/relay/1.0.0`) for the calls
@@ -16,4 +16,4 @@ namespace pp::delivery {
  */
 std::shared_ptr<IRelayLinks> AmpRelayLinks(PeerPorts& ports);
 
-} // namespace pp::delivery
+} // namespace pp::net_binding

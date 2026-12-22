@@ -99,9 +99,7 @@ Roe<Thread> InboxController::OpenThread(const std::string& thread_id) {
   if (mentions_) {
     (void)mentions_->MarkThreadRead(thread_id); // read: "You were mentioned" goes with the unread count
   }
-  if (on_thread_changed_) {
-    on_thread_changed_();
-  }
+  ThreadChangedHere();
   return **thread;
 }
 
@@ -110,9 +108,7 @@ void InboxController::ClearActiveThread() {
     return;
   }
   active_thread_id_.clear();
-  if (on_thread_changed_) {
-    on_thread_changed_();
-  }
+  ThreadChangedHere();
 }
 
 Roe<Thread> InboxController::CreateAiThread() {
@@ -177,12 +173,9 @@ Roe<void> InboxController::CloseThread(const std::string& thread_id) {
         }
       }
     }
-    if (on_thread_changed_) {
-      on_thread_changed_();
-    }
-  } else if (on_thread_changed_) {
-    on_thread_changed_();
-  }
+    ThreadChangedHere();
+  } else
+    ThreadChangedHere();
   return {};
 }
 
@@ -347,9 +340,7 @@ Roe<void> InboxController::ClearThreadHistory(const std::string& thread_id, cons
     }
   }
 
-  if (on_thread_changed_) {
-    on_thread_changed_();
-  }
+  ThreadChangedHere();
   return {};
 }
 
@@ -369,9 +360,7 @@ Roe<void> InboxController::ForgetThreadMemory(const std::string& thread_id) {
     return cleared.error();
   }
 
-  if (on_thread_changed_) {
-    on_thread_changed_();
-  }
+  ThreadChangedHere();
   return {};
 }
 
@@ -577,20 +566,33 @@ void InboxController::SetAttachmentDownloads(AttachmentFetchWorkflow* downloads)
 }
 
 void InboxController::SetOnThreadChanged(ThreadChangedCallback callback) {
+  std::lock_guard lock(on_thread_changed_mu_);
   on_thread_changed_ = std::move(callback);
 }
 
+InboxController::ThreadChangedCallback InboxController::ThreadChangedCallbackNow() const {
+  std::lock_guard lock(on_thread_changed_mu_);
+  return on_thread_changed_;
+}
+
+void InboxController::ThreadChangedHere() const {
+  if (const ThreadChangedCallback callback = ThreadChangedCallbackNow()) {
+    callback();
+  }
+}
+
 void InboxController::NotifyThreadChanged() {
-  if (!on_thread_changed_) {
+  ThreadChangedCallback callback = ThreadChangedCallbackNow();
+  if (!callback) {
     return;
   }
   if (!AppRuntime::IsRunning()) {
-    on_thread_changed_();
+    callback();
     return;
   }
   // On the UI thread, whatever thread changed the row: the callback refreshes the app's lists. The task holds its own
   // copy of the callback, so it touches nothing of the controller's if it runs after the controller is gone.
-  AppRuntime::PostUI([callback = on_thread_changed_]() { callback(); });
+  AppRuntime::PostUI([callback = std::move(callback)]() { callback(); });
 }
 
 PeerDisplayLabel InboxController::ResolveThreadLabel(const Thread& thread) const {

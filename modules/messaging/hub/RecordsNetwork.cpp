@@ -57,10 +57,6 @@ public:
     (void)multiaddrs;
   }
   void SecondPassed() override {}
-  mesh::MeshPeerLinkSnapshot LinkSnapshot(const std::string& key) const override {
-    (void)key;
-    return {};
-  }
   void ReachDevice(const std::string& peer_id, std::function<void(bool reached)> done) override {
     (void)peer_id;
     if (done) {

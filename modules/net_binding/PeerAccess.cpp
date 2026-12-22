@@ -14,9 +14,9 @@
 
 #include <algorithm>
 #include <utility>
-#include "delivery/types/Names.h"
+#include "net_binding/types/Names.h"
 
-namespace pp::delivery {
+namespace pp::net_binding {
 
 namespace {
 
@@ -189,14 +189,17 @@ PeerLink PeerAccess::LinkOf(const std::string& key) const {
   switch (snap.phase) {
     case mesh::MeshPeerLinkPhase::Connected:
       link.phase = PeerLinkPhase::Linked;
+      link.carried = snap.carrier_backed;
       break;
     case mesh::MeshPeerLinkPhase::Dialing:
     case mesh::MeshPeerLinkPhase::Handshaking:
-      link.phase = PeerLinkPhase::Reaching;
+      link.phase = PeerLinkPhase::Reaching; // a punch burst too
       break;
     case mesh::MeshPeerLinkPhase::Idle:
-    case mesh::MeshPeerLinkPhase::Backoff:
       link.phase = PeerLinkPhase::Idle;
+      break;
+    case mesh::MeshPeerLinkPhase::Backoff:
+      link.phase = PeerLinkPhase::Waiting; // the backoff's time stays here
       break;
     case mesh::MeshPeerLinkPhase::Unavailable:
     default:
@@ -372,18 +375,27 @@ void PeerAccess::NoteDirectChat(const std::string& peer_key, DirectChatEvent eve
     case DirectChatEvent::Exchanged:
       NotePeerActivity(peer_key);
       return;
+    case DirectChatEvent::RetryAsked:
+      WarmByKey(peer_key, true);
+      return;
   }
 }
 
-void PeerAccess::WarmByKey(const std::string& peer_key) {
+void PeerAccess::WarmByKey(const std::string& peer_key, bool try_now) {
   if (!node_ || peer_key.empty()) {
     return;
   }
   const int64_t now_ms = SteadyNowMs();
   for (const std::string& peer_id : PeerIdsOf(peer_key)) {
     warm_marks_.Warm(peer_id, now_ms);
-    if (ReachOf(peer_key, peer_id) == PeerReach::Full) {
-      node_->Prefetch(peer_id); // on the lane: opening a chat runs on the UI thread, which must not wait for it
+    if (ReachOf(peer_key, peer_id) != PeerReach::Full) {
+      continue;
+    }
+    // On the lane: opening a chat (or its retry) runs on the UI thread, which must not wait for it.
+    if (try_now) {
+      node_->TryNow(peer_id);
+    } else {
+      node_->Prefetch(peer_id);
     }
   }
 }
@@ -399,4 +411,4 @@ void PeerAccess::TickWarmth() {
   warm_marks_.Tick(SteadyNowMs());
 }
 
-} // namespace pp::delivery
+} // namespace pp::net_binding

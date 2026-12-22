@@ -3,8 +3,9 @@
 #include "delivery/types/Audience.h"
 
 #include "mesh/types/AddressDisclosure.h"
+#include "net_binding/types/Names.h"
 
-namespace pp::delivery {
+namespace pp::net_binding {
 
 /**
  * Records' audience from the mesh's: Everyone is everyone; every narrower one (Contacts, Friendly, Nobody) is no wider
@@ -14,4 +15,4 @@ Audience AudienceOf(mesh::DirectAudience audience);
 /** The mesh's audience for records' one. */
 mesh::DirectAudience MeshDirectAudienceOf(Audience audience);
 
-} // namespace pp::delivery
+} // namespace pp::net_binding

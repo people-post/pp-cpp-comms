@@ -5,9 +5,9 @@
 #include "net_binding/AmpStoreChannel.h"
 
 #include <utility>
-#include "delivery/types/Names.h"
+#include "net_binding/types/Names.h"
 
-namespace pp::delivery {
+namespace pp::net_binding {
 
 namespace {
 
@@ -51,4 +51,4 @@ std::shared_ptr<IRelayLinks> AmpRelayLinks(PeerPorts& ports) {
   return std::make_shared<PortRelayLinks>(std::move(call), std::move(watch), std::move(store));
 }
 
-} // namespace pp::delivery
+} // namespace pp::net_binding

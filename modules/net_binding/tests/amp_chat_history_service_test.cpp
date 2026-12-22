@@ -26,9 +26,9 @@
 #include <optional>
 #include <string>
 #include <vector>
-#include "messaging/types/Names.h"
+#include "net_binding/types/Names.h"
 
-namespace pp::messaging {
+namespace pp::net_binding {
 namespace {
 
 ByteVector TestDek() {
@@ -128,8 +128,8 @@ protected:
     ASSERT_TRUE(static_cast<bool>(created));
     mesh_ = std::move(*created);
 
-    ports_a_ = delivery::AmpPeerPorts(*mesh_->runtime_a);
-    ports_b_ = delivery::AmpPeerPorts(*mesh_->runtime_b);
+    ports_a_ = peer_rpc::AmpPeerPorts(*mesh_->runtime_a);
+    ports_b_ = peer_rpc::AmpPeerPorts(*mesh_->runtime_b);
     responder_history_ = std::make_unique<AmpChatHistoryTransport>(
         ports_b_->Port(kChatHistoryProtocolId, AmpChatHistoryTransport::OpenPolicy()), *data_->store, *data_->identity,
         *data_->psk_store, keys_resolver_);
@@ -165,7 +165,7 @@ protected:
         ports_a_->Port(kChatHistoryProtocolId, AmpChatHistoryTransport::OpenPolicy()), *data_->store, *data_->identity,
         *data_->psk_store, keys_resolver_, std::move(worker));
     client->SetLocalPeerIdForTest(mesh_->peer_id_a);
-    delivery::PeerTargets targets;
+    peer_rpc::PeerTargets targets;
     targets.peer_ids_of = [this](const std::string& key) {
       return key == data_->identity->Get()->account_id ? std::vector<std::string>{mesh_->peer_id_b}
                                                        : std::vector<std::string>{key};
@@ -178,8 +178,8 @@ protected:
   PeerSigningKeyResolver keys_resolver_{keys_};
   std::unique_ptr<HistoryHarness> data_;
   std::unique_ptr<mesh::test::AmpMeshHarness> mesh_;
-  std::unique_ptr<delivery::PeerPorts> ports_a_;
-  std::unique_ptr<delivery::PeerPorts> ports_b_;
+  std::unique_ptr<peer_rpc::PeerPorts> ports_a_;
+  std::unique_ptr<peer_rpc::PeerPorts> ports_b_;
   std::unique_ptr<AmpChatHistoryTransport> responder_history_;
   std::unique_ptr<AmpChatHistoryTransport> client_history_;
 };
@@ -273,10 +273,10 @@ TEST_F(AmpChatHistoryTransportTest, TheResponseIsParsedAndHandedOverOnTheWorkerN
 }
 
 /** A node's ports, recording what each was made with (Amp's underneath). */
-class RecordingPorts final : public delivery::PeerPorts {
+class RecordingPorts final : public peer_rpc::PeerPorts {
 public:
-  explicit RecordingPorts(pp::amp::AmpRuntime& runtime) : inner_(delivery::AmpPeerPorts(runtime)) {}
-  std::shared_ptr<delivery::PeerPort> Port(const std::string& protocol_id, pp::amp::ChannelPolicy policy) override {
+  explicit RecordingPorts(pp::amp::AmpRuntime& runtime) : inner_(peer_rpc::AmpPeerPorts(runtime)) {}
+  std::shared_ptr<peer_rpc::PeerPort> Port(const std::string& protocol_id, pp::amp::ChannelPolicy policy) override {
     made.emplace_back(protocol_id, policy);
     return inner_->Port(protocol_id, std::move(policy));
   }
@@ -286,7 +286,7 @@ public:
   std::vector<std::pair<std::string, pp::amp::ChannelPolicy>> made;
 
 private:
-  std::unique_ptr<delivery::PeerPorts> inner_;
+  std::unique_ptr<peer_rpc::PeerPorts> inner_;
 };
 
 void ExpectPolicy(const pp::amp::ChannelPolicy& got, const pp::amp::ChannelClass cls, const bool read_once,
@@ -342,4 +342,4 @@ TEST_F(AmpChatHistoryTransportTest, HistoryAndBlobsOpenAndServeTheirProtocolsWit
 }
 
 } // namespace
-} // namespace pp::messaging
+} // namespace pp::net_binding

@@ -13,9 +13,9 @@
 #include <mutex>
 #include <string>
 #include <vector>
-#include "delivery/types/Names.h"
+#include "net_binding/types/Names.h"
 
-namespace pp::delivery {
+namespace pp::net_binding {
 
 /** One relay message at most (AMP.md § Limits: Amp's control-class channel limit). */
 inline constexpr size_t kMaxRelayAmpMessageBytes = 256 * 1024;
@@ -72,4 +72,4 @@ private:
   std::once_flag hints_registered_;
 };
 
-} // namespace pp::delivery
+} // namespace pp::net_binding

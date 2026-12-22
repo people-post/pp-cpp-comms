@@ -30,9 +30,9 @@
 #include <vector>
 
 #include "common/ValueJson.h"
-#include "delivery/types/Names.h"
+#include "net_binding/types/Names.h"
 
-namespace pp::delivery {
+namespace pp::net_binding {
 namespace {
 
 // The relay protocol over Amp (pp-specs contracts/relay/AMP.md): one channel per call, `{op, body}` out and `{status,
@@ -293,4 +293,4 @@ TEST_F(AmpRelayTransportTest, TheIdentityIsAskedOverTheSameTransport) {
 }
 
 } // namespace
-} // namespace pp::delivery
+} // namespace pp::net_binding

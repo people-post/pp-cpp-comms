@@ -29,7 +29,6 @@
 #include "pricing/InitiationPricing.h"
 #include "pricing/types/PricingTypes.h"
 #include "core/people/MeshHopPolicy.h"
-#include "mesh/reachability/AmpObservedAddrs.h"
 #include "mesh/reachability/Reachability.h"
 #include "delivery/ChatPayloadCodec.h"
 #include "delivery/types/ChatPayloadTypes.h"
@@ -52,7 +51,6 @@
 #include "delivery/types/RelayStreamKey.h"
 #include "delivery/RelayWirePayload.h"
 #include "delivery/types/SyncStateTypes.h"
-#include "mesh/host/MeshPorts.h"
 #include "core/people/ContactIdentity.h"
 #include "core/runtime/AppLifecycle.h"
 #include "common/runtime/AppRuntime.h"
@@ -1163,39 +1161,12 @@ ThreadPeerLinkView MeshDeliveryOrchestrator::GetThreadPeerLink(const std::string
     view.path_kind = view.relay_available && !peer.empty() ? ThreadPeerPathKind::ViaRelay : ThreadPeerPathKind::Failed;
     return view;
   }
-  // The UI's read (the chat header every 400 ms, each new message, the call screen) never waits for the io lock, which
-  // the pump holds for a whole turn: the node's guest reads the link state as the lane last published it while the host
-  // publishes it. The peer is an account: the link shown is its device's (RecordsNetwork::LinkSnapshot).
-  const mesh::MeshPeerLinkSnapshot snap = network_->LinkSnapshot(peer);
-  view.phase = snap.phase;
-  view.has_direct_endpoint = snap.has_endpoint;
-  view.carrier_backed = snap.carrier_backed;
-  view.backoff_seconds = static_cast<int>((snap.backoff_remaining.count() + 999) / 1000);
-  view.detail = snap.detail;
-  switch (snap.phase) {
-    case mesh::MeshPeerLinkPhase::Connected:
-      view.path_kind = snap.carrier_backed ? ThreadPeerPathKind::ViaHop : ThreadPeerPathKind::Direct;
-      break;
-    case mesh::MeshPeerLinkPhase::Dialing:
-    case mesh::MeshPeerLinkPhase::Handshaking:
-      view.path_kind = ThreadPeerPathKind::Connecting; // includes a punch burst: never a settled badge
-      break;
-    case mesh::MeshPeerLinkPhase::Backoff:
-      view.path_kind = ThreadPeerPathKind::Degraded;
-      view.show_retry = true;
-      break;
-    case mesh::MeshPeerLinkPhase::Idle:
-      view.path_kind = ThreadPeerPathKind::Ready;
-      break;
-    case mesh::MeshPeerLinkPhase::Unavailable:
-    default:
-      view.path_kind = view.relay_available ? ThreadPeerPathKind::ViaRelay : ThreadPeerPathKind::Failed;
-      break;
-  }
-  return view;
+  // The UI's read (the chat header every 400 ms, each new message, the call screen) never waits for the network: the
+  // reach reads the link as the network last published it. The peer is an account: the link shown is its device's.
+  return PeerLinkViewOf(Reach().LinkOf(peer), view.relay_available);
 }
 
-void MeshDeliveryOrchestrator::RetryPeerDial(const std::string& thread_id) {
+void MeshDeliveryOrchestrator::NoteRetryAsked(const std::string& thread_id) {
   if (!network_->Attached()) {
     return;
   }
@@ -1207,7 +1178,7 @@ void MeshDeliveryOrchestrator::RetryPeerDial(const std::string& thread_id) {
   if (peer.empty()) {
     return;
   }
-  Reach().NoteDirectChat(peer, DirectChatEvent::Opened);
+  Reach().NoteDirectChat(peer, DirectChatEvent::RetryAsked);
 }
 
 bool MeshDeliveryOrchestrator::IsE2ePrivateThread(const std::string& thread_id) const {

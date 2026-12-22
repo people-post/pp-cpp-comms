@@ -11,9 +11,9 @@
 #include <mutex>
 #include <utility>
 #include <vector>
-#include "delivery/types/Names.h"
+#include "net_binding/types/Names.h"
 
-namespace pp::delivery {
+namespace pp::net_binding {
 
 namespace {
 
@@ -219,4 +219,4 @@ Roe<StoreChannelOpened> AmpStoreChannelOpener::Open() {
   return StoreChannelOpened{.channel = std::make_unique<AmpStoreChannel>(port_, std::move(state))};
 }
 
-} // namespace pp::delivery
+} // namespace pp::net_binding

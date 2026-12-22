@@ -66,6 +66,10 @@ event's home is `HubMeshOwner::SetOnReachabilityUpdated`, which the mesh owner f
 deprecated by their doc comments, until the app has moved (phase R4). The status line's state
 (`SetOnLinkStateChanged`, delivery's `LinkStatus::State`) is the records' own and stays.
 
+As built (R4): the retry is not an opened chat. It is its own event, `NoteDirectChat(…, RetryAsked)` (the facade's
+`NoteRetryAsked`): an opened chat keeps to a failed dial's backoff, and a retry, which option (a) offers while
+`Waiting`, must not.
+
 **Rationale:** none of them is a record's job; the hub only forwarded them, which tied the facade to the mesh's types.
 **Alternatives:** a records port for network status (records would carry what they never use).
 

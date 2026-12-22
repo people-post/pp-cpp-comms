@@ -3,8 +3,9 @@
 #include "delivery/types/Lane.h"
 
 #include "amp/L3/TrafficClass.h"
+#include "net_binding/types/Names.h"
 
-namespace pp::delivery {
+namespace pp::net_binding {
 
 /**
  * Amp's class for a records lane. A switch over every lane and no default: a lane without a class fails the build.
@@ -12,4 +13,4 @@ namespace pp::delivery {
  */
 pp::amp::TrafficClass AmpTrafficClassOf(Lane lane);
 
-} // namespace pp::delivery
+} // namespace pp::net_binding

@@ -20,6 +20,7 @@ if(NOT PP_HEADLESS)
       PeerTransports.cpp
       MessagingShellPorts.cpp
       MeshRecordsNetwork.cpp
+      HubMeshOwner.cpp
     PUBLIC_LIBS
       pp_peer_rpc
       pp_messaging_hub

@@ -9,9 +9,9 @@
 #include <mutex>
 #include <string>
 #include <vector>
-#include "delivery/types/Names.h"
+#include "net_binding/types/Names.h"
 
-namespace pp::delivery {
+namespace pp::net_binding {
 
 /**
  * The channel policy of the store's bytes protocol (`/pp/relay-store/1.0.0`, pp-specs contracts/relay/STORE.md § The
@@ -44,4 +44,4 @@ private:
   std::chrono::milliseconds open_within_;
 };
 
-} // namespace pp::delivery
+} // namespace pp::net_binding
