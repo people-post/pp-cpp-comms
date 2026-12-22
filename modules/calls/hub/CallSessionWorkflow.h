@@ -334,7 +334,9 @@ public:
                                 const std::string& local_identity);
   /**
    * V053 / V058 3: `identity` is no longer in the group (`nullopt`: the group ended — nobody is), so no longer in
-   * its call: taken as gone (the key rotates without them); this device, if it is the one, leaves.
+   * its call: taken as gone (the key rotates without them); this device, if it is the one, leaves. One invited who
+   * never joined (declined, missed) or already left holds a key too (every invite carries it): the key rotates without
+   * them as well.
    */
   void OnGroupMembersGone(const std::string& group_id, const std::optional<std::string>& identity);
 
