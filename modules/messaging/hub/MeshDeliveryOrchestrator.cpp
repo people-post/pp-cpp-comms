@@ -742,6 +742,9 @@ void MeshDeliveryOrchestrator::RegisterPeerKeysFromDirectory(const mesh::Directo
 }
 
 MeshDeliveryOrchestrator::~MeshDeliveryOrchestrator() {
+  // The network first, whoever frees this: its detach waits for an inbound envelope in progress, which reaches members
+  // declared after network_ (destroyed before it). Idempotent after the hub's own DetachAmpTransports.
+  DetachAmpTransports();
   copies_lifetime_.InvalidateAndWait();
 }
 

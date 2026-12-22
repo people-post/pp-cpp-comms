@@ -257,6 +257,7 @@ public:
   Roe<void> NameAiThreadFromFirstMessage(const std::string& thread_id, const std::string& first_message);
   Roe<Thread> FindOrCreateDirectThread(const std::string& contact_id, ThreadChannel channel);
   void NotifyThreadChanged();
+  /** A receive path's callback too: it may post, never wait (SetOnMessagesChanged). */
   void SetOnThreadChanged(std::function<void()> callback);
   PeerDisplayLabel ResolveThreadLabel(const Thread& thread);
   /** The name a message's sender (a contact id, or a group member's account id) shows; `trust` says how sure it is. */
@@ -331,6 +332,12 @@ public:
                                   const std::string& emoji);
   Roe<ThreadMessage> ClearReaction(const std::string& thread_id, const std::string& target_message_id,
                                    const std::string& emoji);
+  /*
+   * The receive path's callbacks (SetOnMessagesChanged, SetOnDeliveryNotice, SetOnBackgroundUnread, SetOnInboundMessage,
+   * SetOnThreadChanged, SetOnActionMessage, and the sibling copies') may run on a worker while the session stops the
+   * mesh, and DetachFromMesh waits for them: one may post to the UI, never wait for the UI or the session's thread, nor
+   * take a lock the caller of the session's StopMesh holds.
+   */
   void SetOnMessagesChanged(std::function<void()> callback);
   void SetOnDeliveryNotice(std::function<void(const DeliveryNotice&)> callback);
   /** title, body, thread id, and whether the message mentions us (it alerts even in a muted group). */

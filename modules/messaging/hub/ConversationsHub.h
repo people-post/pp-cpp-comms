@@ -378,7 +378,12 @@ public:
    * ready (IsMeshReady) and tells the app (SetOnMeshReady).
    */
   bool AttachToMesh();
-  /** The mesh is stopping (the session's StopMesh): messaging's Amp transports let go of it, before it stops. */
+  /**
+   * The mesh is stopping (the session's StopMesh): messaging's Amp transports let go of it, before it stops. It waits
+   * for an inbound envelope being handled on a worker (the receive path and every callback it makes, the app's
+   * included: SetOnMessagesChanged and the others the facade lists), so the caller holds no lock such a callback takes,
+   * and no such callback waits for the caller's thread. The hub itself holds no lock here.
+   */
   void DetachFromMesh();
   MessageRouter& Router();
   ContactActionDispatcher& Actions();
