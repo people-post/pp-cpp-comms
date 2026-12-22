@@ -18,6 +18,7 @@ The app's projects, and the ones still shared with it, stay there.
 | [membership-convergence](membership-convergence/) | Group and call members agree on who is in; a mismatch heals, nobody is dropped silently |
 | [file-delivery](file-delivery/) | A chat's files through a node relay's store: reference version 2, the HTTPS copy only for who needs it, and the file ask |
 | [message-categories](message-categories/) | Every system message kind declared as a Signal, Ask, Fact or Local line; tiers, ages, retries and lines derived; the node relay invite on it |
+| [records-off-network](records-off-network/) | The records modules build on the ground only; their network needs are ports, bound to Amp and the mesh in one module (proposed) |
 | [e2e-message-crypto](e2e-message-crypto/) | E2E for every chat tier: PSK sessions, auto-key, device-lock rekey, signed envelopes; wire in [MESSAGE_ENCRYPTION](../docs/contracts/MESSAGE_ENCRYPTION.md) |
 
 The calls' architecture: [docs/architecture/CALLS.md](../docs/architecture/CALLS.md).

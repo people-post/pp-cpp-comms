@@ -1,0 +1,152 @@
+# Records off the network — design
+
+## The rule
+
+A unit depends on another only when its job is stated in the other's words. Where it only needs something done (bytes
+moved, a peer reached), it names its own port, in its own words, and the product binds it.
+
+For comms that gives two halves. **Records** (content, conversation, delivery, messaging, account) say what a message,
+a conversation, a contact and a relay are; they depend on the ground only: pp-cpp-core's runtime, crypto and identity.
+**Realtime** (live, calls, media) carries frames among peers; live sits on the mesh. Records never know Amp or the
+mesh: how bytes reach a peer is a port, bound in one place, `net_binding`.
+
+**Requirement (step 1):** no records module includes `amp/` or mesh proper (`mesh/` outside `mesh/types/`); the
+network work they need goes through ports named in records' words; one module binds them; a check holds it; the wire
+does not change.
+
+## Inventory (measured at v0.50.0)
+
+Every non-test records file that includes `amp/` or `mesh/`, by what it is. Classes: **(i)** binding: moves to
+`net_binding`; **(ii)** records logic that keeps its job and takes a port; **(iii)** the app's surface; **(iv)** the
+mesh's vocabulary that records receive from pp-cpp-core's own types (contacts, the directory, relay names): it stays
+until the identity step moves those words, on a named list (see [§ Vocabulary through the ground](#vocabulary-through-the-ground)).
+
+| File | Includes (uses) | Class |
+|------|-----------------|-------|
+| delivery/AmpDirectChatTransport.* | ChannelPolicy (`TrafficClass::Messages`) | i |
+| delivery/AmpAccountCardTransport.* | ChannelPolicy (`TrafficClass::Messages`) | i |
+| delivery/AmpRelayTransport.* | ChannelPolicy (Control) | i |
+| delivery/AmpRelayWatch.* | ChannelPolicy, ChannelSession (Control) | i |
+| delivery/AmpStoreChannel.* | ChannelPolicy (Bulk) | i |
+| delivery/AmpRelayIdentity.* | (through AmpRelayTransport) | i |
+| delivery/PeerPort.* | ChannelPolicy, AmpGuest, ProtocolPort, MeshPort, MeshConnectivity, MeshReachPorts, AmpRuntime | i, and iii (on the app's interface) |
+| delivery/PeerRpc.* | ChannelPolicy, ChannelSession, ProtocolPort, InboundReply, AmpGuest | i, and iii |
+| delivery/hub/PeerAccess.* | MeshPorts, AddressDisclosure, MeshConfigTypes, Reachability, AmpObservedAddrs; the dial book, multiaddr ranking, warm marks, `MeshPeerLinkSnapshot` | i |
+| messaging/attachments/AmpChatBlobTransport.cpp | ChannelSession, LinkIdentity, ProductChannelPolicies (Bulk) | i |
+| messaging/hub/AmpChatHistoryTransport.cpp | ChannelPolicy (`TrafficClass::Background`), LinkIdentity | i |
+| messaging/hub/MessagingShellPorts.* | MeshHost, RelayRuntimeStats, Reachability (the relay's load and the status bar) | i |
+| messaging/hub/HubMeshOwner.h | MeshHost, MeshConnectivity, Reachability, AddressDisclosure, TrafficClass (the app implements it) | i, and iii |
+| messaging/hub/ConversationsHub.* | MeshHost, MeshConnectivity, Reachability, CircuitRelayTypes, MediaRelayTypes, PeerReachSelect, AmpObservedAddrs; `AttachToMesh` builds the transports | ii (composition), and iii |
+| messaging/hub/MeshDeliveryOrchestrator.* | MeshPorts, Reachability, AmpObservedAddrs; link phases, `AddressDisclosureGate` | ii |
+| messaging/hub/HubPolicyPrefs.h | AddressDisclosure (`InboundAudience`) | ii |
+| messaging/PeerLinkViews.h | MeshPorts (`MeshPeerLinkPhase` in a view the app reads) | iii |
+| messaging/hub/ConversationsFacade.h | Reachability (`ReachabilitySnapshot`), `DirectoryHit` | iii, iv |
+| messaging/hub/ContactActionDispatcher.h | `mesh/types` IDirectoryClient | iv |
+| delivery/OurRelaysDirectory.h | `mesh/types` IDirectoryClient (merges our relays' directories) | iv |
+| delivery/OurNodeRelays.cpp, delivery/hub/NodeRelaysWorkflow.cpp | `mesh/types` RelayNames (`NamedRelays`) | iv |
+| account/hub/{ContactProfileRefresh, KnownPeople, OwnProfileIconSync, PeopleSearch}.h | `mesh/types` IDirectoryClient, DirectoryTypes | iv |
+
+Counts: 31 files (account 4, delivery 14, messaging 13): binding 16, records logic with a port 5, the app's surface 2
+more (the facade and the link view; three binding files are on it too), vocabulary through the ground 8. content,
+conversation and pricing include neither today.
+
+**Tests.** 12 test files (2980 lines) include Amp or the mesh: every `delivery/tests/amp_*_test.cpp` (account card,
+direct chat with its circuit-nested and mesh-pump cases, relay transport, relay watch, store channel), `peer_rpc_test`,
+`traffic_classes_test`, `hub/tests/peer_access_test`, `hub/tests/node_relay_access_test`, and messaging's
+`hub/tests/amp_chat_history_service_test`. All but `traffic_classes_test` run over a real Amp (the mesh's test
+harness); they move to `net_binding`'s tests and stay in the default run. `traffic_classes_test` splits: a lane per
+port (records), a class per lane (`net_binding`). Records' own tests already run on in-memory fakes of the ports below
+and lose nothing.
+
+## The ports
+
+Each is the need records have, in records' words, as small as it can be. Most exist already; step 1 adds two, gives
+two more their own words, and adds the lane.
+
+| Port | What records need | Calls and types | Bound by (`net_binding`) | Tests' fake |
+|------|-------------------|-----------------|--------------------------|-------------|
+| `IDirectMessageClient` (delivery/types, exists) | Hand a sealed envelope to a peer's device directly, and get envelopes sent to us | as today | `AmpDirectChatTransport` | the existing in-memory client |
+| `IRelayTransport` (delivery, exists) | Ask a relay node one question and take its answer | as today | `AmpRelayTransport` | the existing fake |
+| `core::IStoreChannelOpener` (pp-cpp-core, exists) | Open a byte stream to a relay's store | as today | `AmpStoreChannelOpener` | the existing fake |
+| `IChatHistoryPeerClient` (messaging, exists) | Ask a peer for a thread's history, and answer such asks | as today | `AmpChatHistoryTransport` | the existing fake |
+| `IChatBlobPeerService` (messaging, exists) | Push and pull a chat's file to and from a peer | as today | `AmpChatBlobTransport` | the existing fake |
+| `IAccountCardExchange` (delivery, new) | Fetch a peer's account card; answer with ours | `FetchAsync(peer, request, done)`, `SetAnswer(answer)`; `AccountCardRequest` / `AccountCardReply` as today | `AmpAccountCardTransport` | new, in delivery/testing |
+| `IRelayWatch` (delivery, new) | Hear that a relay holds mail for us, while we watch it | `Start()`, `Stop()`, `Watching()`; options as today without the port (relay, hints, signed body, on mail, on refused, clock) | `AmpRelayWatch` | new, in delivery/testing |
+| `PeerReach` (delivery, replaces what records read of `PeerAccess`) | Who a key names (an account's device ids), whether one is linked now, keep a peer warm while a chat is recent, tell where a peer may listen | `DevicesOf(key)`, `LinkOf(key) -> PeerLink {phase, device}`, `Warm(key)`, `NoteActivity(key)`, `KnowAddresses(key, addresses)`; the addresses are opaque strings | `PeerAccess` (moved whole: the dial book, ranking, warm marks, the disclosure gate) | new, in delivery/testing |
+| `Lane` (delivery/types, new) | Which lane a port's traffic takes | see [§ Lanes](#lanes) | a total map to Amp's classes | n/a |
+| `Audience` (delivery/types, new) | Who may learn our address, and whose invites we take | `Everyone`, `Contacts` (the setting records keep) | mapped to the mesh's `DirectAudience` / `InboundAudience` | n/a |
+| `PeerLinkPhase` (messaging, new) | What the chat shows of a peer's link | `Unavailable`, `Idle`, `Reaching`, `Linked` | mapped from the mesh's link phases | n/a |
+| `TransferWait` (messaging, replaces `HubMeshOwner::TransferBudget`) | Whether automatic downloads wait now (a call or a live session is on) | `bool AutomaticDownloadsWait()` | Amp's `TransferBudget(Background).paused` | a bool |
+
+**Not records' need, so not a port:** the mesh's reachability, its probe and UPnP, its link count, its last start error,
+the relays' load. They are the network's own state for the app's status and settings; the app reads them from the
+mesh's owner it already holds (the hub forwarded them). See phase R4.
+
+**`PeerPort` and `PeerRpc`** are the binding's machinery (a protocol on a port, one request and one answer), in Amp's
+words; records never call them once the transports move. They move to `net_binding` whole. They are also on the app's
+interface (an app capability's own protocol rides them): that include path changes in R4.
+
+### Lanes
+
+pp-specs traffic-classes TC001: the products name their channels' classes. Records do so through their own lane;
+`net_binding` maps each lane to Amp's class. Records use four of Amp's eight classes, so the lane is not a copy:
+
+| Lane (records' word) | What it carries | Amp's class today |
+|----------------------|-----------------|-------------------|
+| `Messages` | A chat's envelope, receipts, the account-card exchange | `Messages` |
+| `RelayService` | A relay node's own service: its questions, quotes, the mail watch | `Control` (the control channel's default) |
+| `WantedFile` | A file someone is waiting for: a chat's file, a relay store's stream | `ForegroundTransfer` (the bulk channel's default) |
+| `Catchup` | History asked from a peer; what waits while a call is on | `Background` |
+
+Each port states its lane next to its declaration; `net_binding` maps it with a switch over every lane and no default,
+so a lane without a class fails the build (`-Werror=switch`, which the Linux job already sets). Audio, Interactive,
+LiveVideo and Forwarded are realtime's or the relay's, never records'.
+
+## `modules/net_binding/`
+
+**What it is:** the one module that includes Amp and the mesh for the records. It builds the records' ports from the
+running mesh and hands them over as one bundle; nothing else in it decides anything a record means.
+
+**What moves there** (class i above): the Amp transports (direct chat, account card, relay, relay watch, store channel,
+relay identity, chat history, chat blobs), `PeerPort`, `PeerRpc`, `PeerAccess`, `MessagingShellPorts`, and
+`HubMeshOwner` (the app's view of its mesh owner). Their real-Amp tests move with them.
+
+**The hubs stay composition.** `ConversationsHub::AttachToMesh` today builds the transports from the mesh. It takes
+a `RecordsNetwork` bundle instead (the ports above, built by `net_binding` from the mesh owner), and `DetachFromMesh`
+gives it back. `NodeRelayAccess` and `MeshDeliveryOrchestrator` take their transports from the bundle. A hub file that
+must still name the mesh is binding, and moves.
+
+**Where it sits:** above messaging and account (it implements their ports), beside calls; nothing in comms depends on
+it. The app links it and builds the bundle: `cmake/PpComms.cmake` gets `PP_CAPABILITY_BELOW_net_binding` with the
+records modules.
+
+**The check.** `scripts/check/check_module_edges.py` today lets every module include the pinned libraries (common,
+crypto, amp, mesh). After step 1: `amp/` and `mesh/` (outside `mesh/types/`) only in `net_binding` and `live`; `calls`
+on a named allow-list of files that only shrinks (step 2 empties it); `mesh/types/` outside those only on a second
+named allow-list (records' vocabulary through the ground, and media's `MediaChannel`), which also only shrinks.
+
+## Vocabulary through the ground
+
+pp-cpp-core's own types speak the mesh's vocabulary (`mesh/types`, the pp-cpp-mesh-types repo): a contact's
+`DirectoryEndpoint` and `ContactIdKind`, the directory clients' `IDirectoryClient` and `DirectoryHit`, `NamedRelays`.
+Records receive those from core: `ContactIdKind` appears in 26 records files, `DirectoryHit` in 20, mostly with no
+include of their own. A records-own copy of the directory's types now would convert at every core call and stand
+beside core's: the same names twice for one user. So step 1 moves Amp and mesh proper out; the vocabulary stays where
+it arrives through core, its direct includes on a named list, and leaves with the identity step that moves those
+words out of core and records together. What records hold of a relay's address is already opaque strings and
+identity's ids.
+
+## Wire
+
+Unchanged: every protocol id, frame, policy and timeout stays as it is; only where its code lives moves. The lane map
+reproduces today's classes exactly (a test pins each).
+
+## Out of scope
+
+- **Step 2:** calls reach the network only through live: hop planning and peer caps move into live's words. Designed
+  with the mesh's owner first, since its shape depends on step 3.
+- **Step 3:** the mesh's live, reach and media plane joining comms' live as one unit; across repos, planned with the
+  mesh's owner.
+- **media**'s two includes of `mesh/types/MediaChannel.h` (the engine and the video level profile): the mesh's vocabulary
+  in a unit the graph says knows no network; on the vocabulary list, for step 2.
+- **The identity step:** the directory's and contacts' words leaving `mesh/types`, in core and records together.
