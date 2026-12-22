@@ -345,10 +345,20 @@ public:
    * joined; the new key goes only to the devices the newer card lists. `identity` stays in the call.
    */
   void OnAccountDevicesRemoved(const std::string& identity);
+  /**
+   * The key gate (CallMediaKeyExchange::SetKeyGate): whether `identity` may be handed `call_id`'s key. Allowed only
+   * while the call goes on, to a row that may still join (any state but Removed; an invite afresh needs none and takes
+   * a removed guest back) and, in a group's call whose roster this device holds, to a member now or a guest (their
+   * row says who brought them, or our invite brings them as one).
+   */
+  bool MayHoldCallKey(const std::string& call_id, const std::string& identity, KeyHandout why) const;
 
 private:
-  /** A participant row written (the workflow is the rows' one writer, V055), and the call's media told who is in. */
-  Roe<void> WriteParticipant(const CallParticipant& row);
+  /**
+   * A participant row written (the workflow is the rows' one writer, V055), and the call's media told who is in. A
+   * removed guest's row stays Removed: only an invite afresh (`fresh_invite`) writes over it.
+   */
+  Roe<void> WriteParticipant(const CallParticipant& row, bool fresh_invite = false);
   /** Who is joined in `call_id`, by the rows, with each other's sender state (none: unreadable, or this device
    * unknown). */
   std::optional<CallMediaPeople> PeopleJoined(const std::string& call_id) const;
@@ -388,8 +398,11 @@ private:
                            const std::string& local_identity) const;
   /** A roster this device holds that lacks `identity`; a roster it does not hold (nullopt) is not "out". */
   bool KnownOutOfGroup(const std::string& group_id, const std::string& identity) const;
-  /** `identity` is no longer in the call (left, or out of its group). */
-  Roe<void> ParticipantGone(const std::string& call_id, const std::string& identity, const std::string& local_identity);
+  /** `identity` is no longer in the call (left, or out of its group; `gone_as` Removed: a guest taken out). */
+  Roe<void> ParticipantGone(const std::string& call_id, const std::string& identity, const std::string& local_identity,
+                            CallParticipantState gone_as = CallParticipantState::Left);
+  /** A guest taken out of `call_id` (call_remove): Removed here, the key moving on without them. */
+  Roe<void> GuestRemoved(const CallParticipant& row, const std::string& local_identity);
   /** V053: a group call's invite that arrived too late to ring: recorded as missed, still joinable. */
   void RecordMissedGroupCall(const CallInviteDetail& invite, const std::string& sender_identity,
                              const std::string& local_identity, int64_t created_at);
@@ -429,10 +442,13 @@ private:
   bool MayLearnOurAddress(const std::string& peer) const {
     return !host_.reach.may_learn_our_address || host_.reach.may_learn_our_address(peer);
   }
-  /** The CallInvite for `invitee_identity`: roster + co-invitees, wrapped media key, listen addrs, caps, offer. */
+  /**
+   * The CallInvite for `invitee_identity`: roster + co-invitees, wrapped media key (`why`: through the key gate),
+   * listen addrs, caps, offer.
+   */
   Roe<CallInviteDetail> BuildInvite(const CallSession& session, const std::string& local_identity,
                                     const std::string& invitee_identity, const std::vector<std::string>& co_invitees,
-                                    int64_t expires_at);
+                                    int64_t expires_at, KeyHandout why);
   /** The invite is on the wire: the invitee Ringing, its pending row, the offer booked, the LiveCall's peer. */
   Roe<void> RecordInviteSent(const CallSession& session, const CallInviteDetail& invite);
   // --- HandleInboundInvite steps ---

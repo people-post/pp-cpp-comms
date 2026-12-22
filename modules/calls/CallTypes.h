@@ -60,6 +60,11 @@ enum class CallParticipantState : uint8_t {
   Left = 3,
   Declined = 4,
   Missed = 5,
+  /**
+   * A guest the owner or an admin took out of this call: refused the call's key (`MayHoldCallKey`) until someone allowed
+   * to bring them invites them afresh. Kept on this device: rosters carry it as "left" and never set or lift it.
+   */
+  Removed = 6,
 };
 
 enum class CallControlType {

@@ -78,9 +78,10 @@ Roe<void> InMemoryCallSessionStore::UpsertParticipant(const CallParticipant& par
   CallParticipant& kept = row->second;
   // The joined_at of a stay is its earliest; coming back after leaving starts a new stay.
   std::optional<int64_t> joined_at;
-  const bool rejoin = kept.state == CallParticipantState::Left && (participant.state == CallParticipantState::Joined ||
-                                                                   participant.state == CallParticipantState::Invited ||
-                                                                   participant.state == CallParticipantState::Ringing);
+  const bool rejoin =
+      (kept.state == CallParticipantState::Left || kept.state == CallParticipantState::Removed) &&
+      (participant.state == CallParticipantState::Joined || participant.state == CallParticipantState::Invited ||
+       participant.state == CallParticipantState::Ringing);
   if (rejoin || !kept.joined_at) {
     joined_at = participant.joined_at;
   } else if (!participant.joined_at) {

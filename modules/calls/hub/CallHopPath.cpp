@@ -445,7 +445,7 @@ void CallHopPath::OnLiveEvent(const live_event::Heard& heard) {
     if (row.state == CallParticipantState::Joined || session_.StreamIdOf(row.identity) != heard.stream_id) {
       continue;
     }
-    if (row.state == CallParticipantState::Left) {
+    if (row.state == CallParticipantState::Left || row.state == CallParticipantState::Removed) {
       // MC005: a Left stands, so what is heard follows what is shown: their stream goes.
       log().info << "stream of a participant who left dropped who=" << pp::logging::LogId(row.identity)
                  << " call_id=" << pp::logging::LogId(call_id_);

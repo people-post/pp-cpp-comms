@@ -216,6 +216,7 @@ protected:
         } else if (type == "call_invite") {
           invite_urgent_.push_back(urgent);
           last_sent_invite_payload_ = msg.payload_json;
+          invites_sent_to_.push_back(peer);
         } else if (type == "call_ended") {
           ++sent_ended_;
         } else if (type == "call_media_key") {
@@ -517,6 +518,7 @@ protected:
   std::string last_sent_accept_payload_;
   int sent_rosters_ = 0;
   std::vector<std::string> media_keys_sent_to_; // who each call_media_key went to, in order
+  std::vector<std::string> invites_sent_to_;    // who each call_invite went to, in order
   /** Who the calls asked to get our relay grant, in order. */
   std::vector<std::string> granted_;
   /** CallEnded put on the wire. */
@@ -2294,7 +2296,7 @@ TEST_F(CallGuestComposeTest, TheOwnerRemovesAGuestAPlainMemberCannot) {
   EXPECT_EQ(StateOf(call_id, "account:erin"), CallParticipantState::Joined) << "a plain member removes nobody";
 
   ASSERT_TRUE(ReceiveRemove(call_id, "account:erin", "account:peer"));
-  EXPECT_EQ(StateOf(call_id, "account:erin"), CallParticipantState::Left);
+  EXPECT_EQ(StateOf(call_id, "account:erin"), CallParticipantState::Removed);
 }
 
 // V062 3: members are not removed from a call this way, not even by the owner.
@@ -2469,12 +2471,12 @@ TEST_F(CallGuestComposeTest, RemovingFromHereNeedsOwnerOrAdminAndAGuest) {
   standings_[local_identity_] = OwnerStanding();
   EXPECT_FALSE(OnCallsOwner([&] { return csm_->RemoveFromCall(call_id, "account:bob"); })) << "a member";
   ASSERT_TRUE(OnCallsOwner([&] { return csm_->RemoveFromCall(call_id, "account:erin"); }));
-  EXPECT_EQ(StateOf(call_id, "account:erin"), CallParticipantState::Left);
+  EXPECT_EQ(StateOf(call_id, "account:erin"), CallParticipantState::Removed);
 }
 
 /**
  * A guest who never joined still holds the call's key: every invite carries it. Removing them moves the key on among
- * who is joined, and the new key does not go to them; their row keeps its answer (they never were in the call).
+ * who is joined, and the new key does not go to them; their row says Removed (MayHoldCallKey refuses them the key).
  */
 class CallGuestNeverJoinedTest : public CallGuestComposeTest {
 protected:
@@ -2508,14 +2510,14 @@ protected:
     media_keys_sent_to_.clear();
   }
 
-  void ExpectTheKeyMovedOnWithoutErin(const std::string& call_id, const CallParticipantState state) {
+  void ExpectTheKeyMovedOnWithoutErin(const std::string& call_id) {
     EXPECT_EQ(MediaEpoch(call_id), 2u) << "the key did not move on";
     for (const char* joined : {"account:~bob", "account:~owner"}) {
       EXPECT_EQ(std::count(media_keys_sent_to_.begin(), media_keys_sent_to_.end(), joined), 1) << joined;
     }
     EXPECT_EQ(std::count(media_keys_sent_to_.begin(), media_keys_sent_to_.end(), "account:~erin"), 0)
         << "the removed guest was sent the new key";
-    EXPECT_EQ(StateOf(call_id, "account:~erin"), state) << "their answer stands";
+    EXPECT_EQ(StateOf(call_id, "account:~erin"), CallParticipantState::Removed);
   }
 };
 
@@ -2524,7 +2526,7 @@ TEST_F(CallGuestNeverJoinedTest, TheOwnerRemovesAGuestWhoDeclined) {
   SeedWithGuestIn(call_id, CallParticipantState::Declined);
   standings_[local_identity_] = OwnerStanding();
   ASSERT_TRUE(OnCallsOwner([&] { return csm_->RemoveFromCall(call_id, "account:~erin"); }));
-  ExpectTheKeyMovedOnWithoutErin(call_id, CallParticipantState::Declined);
+  ExpectTheKeyMovedOnWithoutErin(call_id);
 }
 
 TEST_F(CallGuestNeverJoinedTest, TheOwnerRemovesAGuestWhoMissedTheCall) {
@@ -2532,14 +2534,181 @@ TEST_F(CallGuestNeverJoinedTest, TheOwnerRemovesAGuestWhoMissedTheCall) {
   SeedWithGuestIn(call_id, CallParticipantState::Missed);
   standings_[local_identity_] = OwnerStanding();
   ASSERT_TRUE(OnCallsOwner([&] { return csm_->RemoveFromCall(call_id, "account:~erin"); }));
-  ExpectTheKeyMovedOnWithoutErin(call_id, CallParticipantState::Missed);
+  ExpectTheKeyMovedOnWithoutErin(call_id);
 }
 
 TEST_F(CallGuestNeverJoinedTest, AGuestWhoDeclinedRemovedByTheOwnersDevice) {
   const std::string call_id = "call:inbound-remove-decliner";
   SeedWithGuestIn(call_id, CallParticipantState::Declined);
   ASSERT_TRUE(ReceiveRemove(call_id, "account:~erin", "account:~owner"));
-  ExpectTheKeyMovedOnWithoutErin(call_id, CallParticipantState::Declined);
+  ExpectTheKeyMovedOnWithoutErin(call_id);
+}
+
+/**
+ * The key gate (MayHoldCallKey): every way the call's key leaves this device passes it. Who was taken out (a removed
+ * guest), or is out of the group now, is handed no key whatever they send; who is in the group, or a guest still in it,
+ * is. Only an invite afresh takes a removed guest back.
+ */
+class CallKeyGateTest : public CallGuestNeverJoinedTest {
+protected:
+  void SetUp() override {
+    CallGuestNeverJoinedTest::SetUp();
+    // The group's members as this device holds them: whoever stands in it as a member.
+    conversation_.group_members = [this](const std::string&) -> std::optional<std::set<std::string>> {
+      std::set<std::string> members;
+      for (const auto& [account, standing] : standings_) {
+        if (standing.member) {
+          members.insert(account);
+        }
+      }
+      return members;
+    };
+  }
+
+  /** ~erin (~bob's guest) declined, then the owner (this device) took her out. */
+  void SeedRemovedGuest(const std::string& call_id) {
+    SeedWithGuestIn(call_id, CallParticipantState::Declined);
+    standings_[local_identity_] = OwnerStanding();
+    ASSERT_TRUE(OnCallsOwner([&] { return csm_->RemoveFromCall(call_id, "account:~erin"); }));
+    ASSERT_EQ(StateOf(call_id, "account:~erin"), CallParticipantState::Removed);
+    media_keys_sent_to_.clear();
+    invites_sent_to_.clear();
+  }
+
+  /** ~cara, a member, declined the call. */
+  void SeedMemberWhoDeclined(const std::string& call_id) {
+    SeedWithGuestIn(call_id, CallParticipantState::Declined);
+    CallParticipant cara;
+    cara.call_id = call_id;
+    cara.identity = "account:~cara";
+    cara.state = CallParticipantState::Declined;
+    ASSERT_TRUE(sessions_->UpsertParticipant(cara));
+    standings_["account:~cara"] = MemberStanding(true);
+    media_keys_sent_to_.clear();
+    invites_sent_to_.clear();
+  }
+
+  Roe<void> Receive(const CallControlType type, const std::string& detail, const std::string& from) {
+    auto msg = CallControlCodec::BuildSystemMessage("thread:inbox", type, "", detail, from);
+    if (!msg) {
+      return msg.error();
+    }
+    return OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, from); });
+  }
+  Roe<void> ReceiveAccept(const std::string& call_id, const std::string& from) {
+    CallAcceptDetail accept;
+    accept.call_id = call_id;
+    accept.identity = from;
+    return Receive(CallControlType::CallAccept, CallControlCodec::EncodeAccept(accept).value(), from);
+  }
+  Roe<void> ReceiveJoinRequest(const std::string& call_id, const std::string& from) {
+    return Receive(CallControlType::CallJoinRequest,
+                   CallControlCodec::EncodeJoinRequest({call_id, from, /*any=*/true}).value(), from);
+  }
+
+  size_t KeysTo(const std::string& who) const {
+    return static_cast<size_t>(std::count(media_keys_sent_to_.begin(), media_keys_sent_to_.end(), who));
+  }
+  size_t InvitesTo(const std::string& who) const {
+    return static_cast<size_t>(std::count(invites_sent_to_.begin(), invites_sent_to_.end(), who));
+  }
+};
+
+// Every sender of the call's key, each asked for a removed guest: the CallMediaKey sends (the answer to an accept, a
+// rotation's fan-out, its resends: CallMediaKeyExchange::Send / SendCurrent) and the invite's key (ForInvite: our
+// invite answering a join request).
+TEST_F(CallKeyGateTest, EverySenderOfTheKeyRefusesARemovedGuest) {
+  const std::string call_id = "call:gate-every-sender";
+  SeedRemovedGuest(call_id);
+  const std::string erin = "account:~erin";
+  CallMediaKeyExchange& keys = device_->KeyExchange();
+
+  EXPECT_FALSE(OnCallsOwner([&] { return keys.SendCurrent(call_id, erin); })) << "the answer to an accept";
+  auto current = OnCallsOwner([&] { return keys.Current(call_id); });
+  ASSERT_TRUE(current);
+  EXPECT_FALSE(OnCallsOwner([&] { return keys.Send(call_id, erin, *current); })) << "a rotation's fan-out, a resend";
+  EXPECT_FALSE(OnCallsOwner([&] { return keys.ForInvite(call_id, erin, KeyHandout::InJoinAnswer); }))
+      << "the invite answering a join request";
+  ASSERT_TRUE(OnCallsOwner([&] { return keys.ForInvite(call_id, "account:~bob", KeyHandout::InJoinAnswer); }))
+      << "a member still is";
+
+  ASSERT_TRUE(OnCallsOwner([&] { return device_->Workflow().MaybeRotateMediaKey(call_id, std::string{}); }));
+  EXPECT_EQ(MediaEpoch(call_id), 3u) << "removal moved it to 2, this again to 3";
+  EXPECT_EQ(KeysTo("account:~bob"), 1u);
+  EXPECT_EQ(KeysTo("account:~owner"), 1u);
+  EXPECT_EQ(KeysTo(erin), 0u) << "the rotation's fan-out";
+}
+
+// What the removed guest sends brings no key and no way back: their accept, their ask to join, their decline; nor
+// does a roster that lists them as in the call.
+TEST_F(CallKeyGateTest, ARemovedGuestsAcceptAndAskBringNoKey) {
+  const std::string call_id = "call:gate-removed-guest";
+  SeedRemovedGuest(call_id);
+  const std::string erin = "account:~erin";
+
+  ASSERT_TRUE(ReceiveAccept(call_id, erin));
+  EXPECT_EQ(StateOf(call_id, erin), CallParticipantState::Removed) << "not let in";
+  ASSERT_TRUE(ReceiveJoinRequest(call_id, erin));
+  CallDeclineDetail decline;
+  decline.call_id = call_id;
+  decline.identity = erin;
+  ASSERT_TRUE(Receive(CallControlType::CallDecline, CallControlCodec::EncodeDecline(decline).value(), erin));
+  CallRosterDetail roster;
+  roster.call_id = call_id;
+  roster.media_epoch = MediaEpoch(call_id);
+  CallRosterEntry in;
+  in.identity = erin;
+  in.state = CallParticipantState::Joined;
+  in.brought_by = "account:~bob";
+  in.joined_at = util::NowUnixMs() + 1'000; // newer than any stay of theirs
+  roster.participants = {in};
+  ASSERT_TRUE(Receive(CallControlType::CallRoster, CallControlCodec::EncodeRoster(roster).value(), "account:~owner"));
+
+  EXPECT_EQ(StateOf(call_id, erin), CallParticipantState::Removed);
+  EXPECT_EQ(KeysTo(erin), 0u);
+  EXPECT_EQ(InvitesTo(erin), 0u);
+}
+
+// An invite afresh from someone allowed to bring guests takes a removed guest back (removal is not for good).
+TEST_F(CallKeyGateTest, AFreshInviteTakesARemovedGuestBack) {
+  const std::string call_id = "call:gate-invite-again";
+  SeedRemovedGuest(call_id);
+  const std::string erin = "account:~erin";
+
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->InviteParticipant(call_id, erin); }));
+  EXPECT_EQ(InvitesTo(erin), 1u);
+  EXPECT_EQ(StateOf(call_id, erin), CallParticipantState::Ringing);
+  ASSERT_TRUE(ReceiveAccept(call_id, erin));
+  EXPECT_EQ(StateOf(call_id, erin), CallParticipantState::Joined);
+  EXPECT_EQ(KeysTo(erin), 1u) << "the answer to their accept";
+}
+
+// Someone taken off the group is handed no key: neither their accept nor their ask to join lets them in.
+TEST_F(CallKeyGateTest, AMemberOutOfTheGroupGetsNoKey) {
+  const std::string call_id = "call:gate-out-of-group";
+  SeedMemberWhoDeclined(call_id);
+  const std::string cara = "account:~cara";
+  standings_[cara] = SessionGroupStanding{}; // taken off the group
+
+  ASSERT_TRUE(ReceiveJoinRequest(call_id, cara));
+  EXPECT_EQ(InvitesTo(cara), 0u);
+  ASSERT_TRUE(ReceiveAccept(call_id, cara));
+  EXPECT_NE(StateOf(call_id, cara), CallParticipantState::Joined);
+  EXPECT_EQ(KeysTo(cara), 0u);
+  EXPECT_FALSE(OnCallsOwner([&] { return device_->KeyExchange().SendCurrent(call_id, cara); }));
+}
+
+// Who declined and is still in the group may join later, as designed.
+TEST_F(CallKeyGateTest, AMemberWhoDeclinedStillJoins) {
+  const std::string call_id = "call:gate-decliner-joins";
+  SeedMemberWhoDeclined(call_id);
+  const std::string cara = "account:~cara";
+
+  ASSERT_TRUE(ReceiveJoinRequest(call_id, cara));
+  EXPECT_EQ(InvitesTo(cara), 1u) << "the answer to their ask, with the key";
+  ASSERT_TRUE(ReceiveAccept(call_id, cara));
+  EXPECT_EQ(StateOf(call_id, cara), CallParticipantState::Joined);
+  EXPECT_EQ(KeysTo(cara), 1u);
 }
 
 TEST_F(CallGuestNeverJoinedTest, APlainMemberStillRemovesNoGuestWhoDeclined) {
