@@ -16,6 +16,7 @@
 #include <sodium.h>
 
 #include <filesystem>
+#include <functional>
 #include <mutex>
 #include <vector>
 #include <random>
@@ -81,6 +82,8 @@ protected:
   /** B answers each relay call 200 and records it: what a call carried to the relay. */
   void ServeRelay(std::mutex& mu, std::vector<Object>& calls,
                   std::string answer = R"({"status":200,"body":{"challenge":"c1"}})");
+  /** B answers each relay call as `answer` says for it, and records it. */
+  void ServeRelay(std::mutex& mu, std::vector<Object>& calls, std::function<std::string(const Object& call)> answer);
 
   std::unique_ptr<mesh::test::AmpMeshHarness> mesh_;
   std::unique_ptr<PeerPorts> ports_a_;
@@ -135,6 +138,11 @@ TEST_F(NodeRelayAccessTest, AnAmpClientIsOursOrOneThatCanBeProven) {
 }
 
 void NodeRelayAccessTest::ServeRelay(std::mutex& mu, std::vector<Object>& calls, std::string answer) {
+  ServeRelay(mu, calls, [answer = std::move(answer)](const Object&) { return answer; });
+}
+
+void NodeRelayAccessTest::ServeRelay(std::mutex& mu, std::vector<Object>& calls,
+                                     std::function<std::string(const Object& call)> answer) {
   ports_b_ = AmpPeerPorts(*mesh_->runtime_b);
   server_ = ports_b_->Port(kRpcRelayProtocolId, RelayCallPolicy());
   ASSERT_TRUE(server_->Serve([this, &mu, &calls, answer](pp::amp::PortChannel channel) {
@@ -145,11 +153,13 @@ void NodeRelayAccessTest::ServeRelay(std::mutex& mu, std::vector<Object>& calls,
       if (!frame || !session) {
         return false;
       }
-      if (auto call = TryParseObject(std::string(frame->begin(), frame->end()))) {
+      Object call = TryParseObject(std::string(frame->begin(), frame->end())).value_or(Object{});
+      {
         std::lock_guard lock(mu);
-        calls.push_back(*call);
+        calls.push_back(call);
       }
-      amp::MakeInboundReply(session, mesh_->MakePostIoB())->Send(std::vector<uint8_t>(answer.begin(), answer.end()));
+      const std::string reply = answer(call);
+      amp::MakeInboundReply(session, mesh_->MakePostIoB())->Send(std::vector<uint8_t>(reply.begin(), reply.end()));
       return true;
     });
   }));
@@ -293,12 +303,17 @@ TEST_F(NodeRelayAccessTest, ARevokeIsTheOwnersSignedCallToItsRelay) {
             (std::pair<std::string, relay_invite::LineState>{"account:bob", relay_invite::LineState::Ended}));
 }
 
-// Who joined, the owner's app reads from its relay: `account_card` for the invitee (pp-specs NODE_RELAY_RECORDS.md
-// § Membership); a card there is a registration, and our line says joined.
-TEST_F(NodeRelayAccessTest, AnInviteeOurRelayKnowsHasJoined) {
+constexpr char kBobMember[] = R"({"status":200,"body":{"schema_version":1,"checked_at":5,"members":[)"
+                              R"({"account_id":"account:bob","standing":"member","registered_at":2},)"
+                              R"({"account_id":"account:me","standing":"owner","registered_at":1}]}})";
+
+// Who joined, the owner's app reads from its relay: `owner-members` (pp-specs OWNER_STATUS.md), one signed call for
+// the relay; a member there is a registration, and our line says joined.
+TEST_F(NodeRelayAccessTest, AnInviteeOurRelayListsHasJoined) {
   std::mutex mu;
   std::vector<Object> calls;
-  ServeRelay(mu, calls, R"({"status":200,"body":{"account_id":"account:bob"}})");
+  ServeRelay(mu, calls, kBobMember);
+  access_.SetSigner(test::FakeRelaySigner());
   Attach();
   PumpInBackground();
   OurNodeRelaysList list = access_.Store()->List();
@@ -317,24 +332,24 @@ TEST_F(NodeRelayAccessTest, AnInviteeOurRelayKnowsHasJoined) {
   {
     std::lock_guard lock(mu);
     ASSERT_EQ(calls.size(), 1u);
-    EXPECT_EQ(calls[0].getString("op").value_or(""), "account_card");
+    EXPECT_EQ(calls[0].getString("op").value_or(""), "owner-members");
     const Object* body = calls[0].getObject("body");
     ASSERT_NE(body, nullptr);
-    EXPECT_EQ(body->getString("account_id").value_or(""), "account:bob");
+    EXPECT_EQ(body->getString("account_id").value_or(""), "account:me") << "the owner asks";
+    EXPECT_EQ(body->getString("after").value_or("?"), "");
+    EXPECT_FALSE(body->getString("signature").value_or("").empty()) << "signed by us";
   }
   ASSERT_EQ(access_.Store()->List().issued.size(), 1u);
   EXPECT_TRUE(access_.Store()->List().issued[0].joined);
   EXPECT_EQ(marked, std::vector<relay_invite::LineState>{relay_invite::LineState::Joined});
-  access_.Invites()->Check();
-  std::lock_guard lock(mu);
-  EXPECT_EQ(calls.size(), 1u) << "a member is not read again: the relay holds it";
 }
 
 // Another device of ours sent the invite: this one does not list the relay, and reads it at the opening's link.
 TEST_F(NodeRelayAccessTest, AnInviteAnotherDeviceOfOursSentIsReadAtItsLink) {
   std::mutex mu;
   std::vector<Object> calls;
-  ServeRelay(mu, calls, R"({"status":200,"body":{"account_id":"account:bob"}})");
+  ServeRelay(mu, calls, kBobMember);
+  access_.SetSigner(test::FakeRelaySigner());
   OurNodeRelaysList list = access_.Store()->List();
   list.issued.push_back(
       IssuedInvite{.relay_id = IdOf(0x22),
@@ -354,10 +369,111 @@ TEST_F(NodeRelayAccessTest, AnInviteAnotherDeviceOfOursSentIsReadAtItsLink) {
   {
     std::lock_guard lock(mu);
     ASSERT_EQ(calls.size(), 1u);
-    EXPECT_EQ(calls[0].getString("op").value_or(""), "account_card");
+    EXPECT_EQ(calls[0].getString("op").value_or(""), "owner-members");
   }
   EXPECT_TRUE(access_.Store()->List().issued[0].joined);
   EXPECT_EQ(marked, std::vector<relay_invite::LineState>{relay_invite::LineState::Joined});
+}
+
+// The owner reads its relay (pp-specs OWNER_STATUS.md): the node's snapshot, and every member page by page, as data.
+// The member list is applied to our invites there: a member joined, a revoked one ended.
+TEST_F(NodeRelayAccessTest, TheOwnerReadsItsRelaysStatusAndEveryMember) {
+  std::mutex mu;
+  std::vector<Object> calls;
+  ServeRelay(mu, calls, [](const Object& call) -> std::string {
+    const std::string op = call.getString("op").value_or("");
+    const Object* body = call.getObject("body");
+    const std::string after = body != nullptr ? body->getString("after").value_or("") : "";
+    if (op == "owner-status") {
+      return R"({"status":200,"body":{"schema_version":1,"checked_at":7,"version":"11.4.0","started_at":3,)"
+             R"("reach":{"answer":"direct","path":"mapped","basis":"probed"},"in_use":{"accounts":3}}})";
+    }
+    if (op == "owner-members" && after.empty()) {
+      return R"({"status":200,"body":{"schema_version":1,"checked_at":5,"members":[)"
+             R"({"account_id":"account:bob","standing":"member","registered_at":2}],"next_after":"account:bob"}})";
+    }
+    if (op == "owner-members" && after == "account:bob") {
+      return R"({"status":200,"body":{"schema_version":1,"checked_at":6,"members":[)"
+             R"({"account_id":"account:carol","standing":"revoked","revoked_why":"removed","registered_at":2},)"
+             R"({"account_id":"account:me","standing":"owner","registered_at":1}]}})";
+    }
+    return R"({"status":400,"body":{"error":"x","code":"invalid_request"}})";
+  });
+  access_.SetSigner(test::FakeRelaySigner());
+  OurNodeRelaysList list = access_.Store()->List();
+  const NodeRelayLink link{.peer_id = mesh_->peer_id_b, .relay_id = IdOf(0x21)};
+  list.issued.push_back(IssuedInvite{
+      .relay_id = IdOf(0x21), .invitee_account_id = "account:bob", .issued_at = 1, .expires_at = 9, .link = link});
+  list.issued.push_back(IssuedInvite{.relay_id = IdOf(0x21),
+                                     .invitee_account_id = "account:carol",
+                                     .issued_at = 1,
+                                     .expires_at = 9,
+                                     .link = link,
+                                     .joined = true});
+  ASSERT_TRUE(access_.Store()->Replace(list));
+  std::vector<std::pair<std::string, relay_invite::LineState>> marked;
+  access_.SetAccountPorts(
+      {.mark = [&marked](const std::string& account, const RelayId&, const std::string&,
+                         const relay_invite::LineState state) { marked.emplace_back(account, state); },
+       .invitable = [](const std::string&) { return true; }});
+  Attach();
+  PumpInBackground();
+
+  auto status = access_.OwnerStatus(IdOf(0x21));
+  ASSERT_TRUE(status) << status.error().message;
+  EXPECT_EQ(status->checked_at, 7);
+  EXPECT_EQ(status->version, "11.4.0");
+  EXPECT_EQ(status->started_at, 3);
+  ASSERT_TRUE(status->reach);
+  EXPECT_EQ(status->reach->path, RelayReachPath::kMapped);
+  EXPECT_EQ(status->in_use->accounts, 3u);
+  EXPECT_FALSE(status->store) << "absent: left out";
+
+  auto members = access_.OwnerMembers(IdOf(0x21));
+  ASSERT_TRUE(members) << members.error().message;
+  EXPECT_EQ(members->checked_at, 5) << "the first page's";
+  ASSERT_EQ(members->members.size(), 3u) << "every page";
+  ASSERT_NE(members->Find("account:carol"), nullptr);
+  EXPECT_EQ(members->Find("account:carol")->standing, RelayMemberStanding::kRevoked);
+  EXPECT_EQ(members->Find("account:carol")->revoked_why, RelayRevokedWhy::kRemoved);
+  {
+    std::lock_guard lock(mu);
+    ASSERT_EQ(calls.size(), 3u);
+    EXPECT_EQ(calls[0].getString("op").value_or(""), "owner-status");
+    EXPECT_EQ(calls[2].getObject("body")->getString("after").value_or(""), "account:bob") << "the next page";
+  }
+  ASSERT_EQ(access_.Store()->List().issued.size(), 1u) << "the revoked member's invite ended";
+  EXPECT_TRUE(access_.Store()->List().issued[0].joined) << "Bob joined";
+  using Line = std::pair<std::string, relay_invite::LineState>;
+  EXPECT_EQ(marked, (std::vector<Line>{{"account:bob", relay_invite::LineState::Joined},
+                                       {"account:carol", relay_invite::LineState::Ended}}));
+}
+
+// Only a relay of ours on our list is read; one whose certificate names another owner refuses us (`owner_only`, typed).
+TEST_F(NodeRelayAccessTest, OnlyOurListedRelayIsReadAndItsOwnerOnlyRefusalIsTyped) {
+  std::mutex mu;
+  std::vector<Object> calls;
+  ServeRelay(mu, calls, R"({"status":403,"body":{"error":"x","code":"owner_only"}})");
+  access_.SetSigner(test::FakeRelaySigner());
+  OurNodeRelaysList list = access_.Store()->List();
+  list.relays.push_back(OurNodeRelay{.relay_id = IdOf(0x23), .peer_id = mesh_->peer_id_b, .owner = "account:friend"});
+  ASSERT_TRUE(access_.Store()->Replace(list));
+
+  EXPECT_EQ(access_.OwnerStatus(IdOf(0x22)).error().message, NodeRelaysWorkflow::kNotListed);
+  EXPECT_EQ(access_.OwnerMembers(IdOf(0x23)).error().message, NodeRelaysWorkflow::kNotOurs) << "a friend's";
+  EXPECT_EQ(static_cast<Err::Network>(access_.OwnerMembers(IdOf(0x21)).error().code), Err::Network::Unreachable)
+      << "no mesh";
+
+  Attach();
+  PumpInBackground();
+  auto status = access_.OwnerStatus(IdOf(0x21));
+  ASSERT_FALSE(status);
+  EXPECT_TRUE(IsOwnerOnly(status.error())) << status.error().message;
+  auto members = access_.OwnerMembers(IdOf(0x21));
+  ASSERT_FALSE(members);
+  EXPECT_TRUE(IsOwnerOnly(members.error()));
+  std::lock_guard lock(mu);
+  EXPECT_EQ(calls.size(), 2u);
 }
 
 // A friend's relay whose owner revoked us says so on each poll's answer: the relay goes at once, as for a provider's

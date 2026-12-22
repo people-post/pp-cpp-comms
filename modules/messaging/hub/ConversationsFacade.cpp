@@ -236,6 +236,14 @@ Roe<NodeRelayPayment> ConversationsFacade::NodeRelayPayStatus(const RelayId& rel
   return hub_.NodeRelayPayStatus(relay_id);
 }
 
+Roe<RelayOwnerStatus> ConversationsFacade::NodeRelayOwnerStatus(const RelayId& relay_id) {
+  return hub_.NodeRelayOwnerStatus(relay_id);
+}
+
+Roe<NodeRelayMembers> ConversationsFacade::NodeRelayOwnerMembers(const RelayId& relay_id) {
+  return hub_.NodeRelayOwnerMembers(relay_id);
+}
+
 Roe<void> ConversationsFacade::AddNodeRelay(const std::string& text) {
   return hub_.AddNodeRelay(text);
 }
