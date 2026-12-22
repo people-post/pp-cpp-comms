@@ -153,6 +153,20 @@ void ThreadReceivePipeline::ApplyOutOfOrderControls(ThreadMessage& message, cons
   }
 }
 
+bool ThreadReceivePipeline::DropUnknownKind(const ThreadMessage& message, const TimelineCopy& copy,
+                                            const IngestClassifierResult& classified, ThreadReceiveOutcome& outcome) {
+  if (!UnknownKindWithoutFallback(message)) {
+    return false;
+  }
+  // MK009: a kind this app does not know, with no fallback text, is no line. Nothing of it is kept but its seq, closed
+  // as empty as a refused message's is: sync does not wait on it, and a resend is a late fill, dropped again.
+  log().info << "drop message_id=" << copy.message_id << ": unknown kind "
+             << pp::logging::LogOutsideText(ControlTypeOf(message), 64) << " without a fallback";
+  timeline_.ConsumeRefusedSeq(copy, classified);
+  outcome.decision = IngestDecision::SilentDiscard;
+  return true;
+}
+
 void ThreadReceivePipeline::MaybeSuppressInboxChrome(ThreadReceiveOutcome& outcome,
                                                      const ThreadMessage& message) const {
   if (controls_ && controls_->Quiet(message)) {
@@ -583,6 +597,9 @@ void ThreadReceivePipeline::ProcessDirect(const RelayEnvelope& envelope, const s
     timeline_.ConsumeRefusedSeq(copy, classified);
     return;
   }
+  if (DropUnknownKind(message, copy, classified, outcome)) {
+    return;
+  }
 
   ThreadMessage persisted = message;
   persisted.id = envelope.message_id;
@@ -824,6 +841,9 @@ void ThreadReceivePipeline::ProcessGroup(const RelayEnvelope& envelope, const st
     return;
   }
   if (!classified.persist_message) {
+    return;
+  }
+  if (DropUnknownKind(message, copy, classified, outcome)) {
     return;
   }
 

@@ -1,11 +1,12 @@
 // Readers that tolerate what they do not know: a newer app's message is kept as "update to view" with its seq consumed,
-// a refusal after a good verify consumes its seq, and a newer account card marks its sender instead of being asked for
-// again and again.
+// a refusal after a good verify consumes its seq, a system kind this app does not know shows by its fallback or not at
+// all (MK009), and a newer account card marks its sender instead of being asked for again and again.
 #include "core/crypto/CryptoConstants.h"
 #include "core/crypto/CryptoUtil.h"
 #include "core/crypto/EncryptedPayload.h"
 #include "core/error/AppError.h"
 #include "delivery/ChatPayloadCodec.h"
+#include "delivery/OutboundMessage.h"
 #include "delivery/E2eRelayPayloadCodec.h"
 #include "delivery/PskRotateCodec.h"
 #include "delivery/types/ReactionTypes.h"
@@ -16,6 +17,7 @@
 #include "messaging/testing/TestAccount.h"
 #include "delivery/types/MessagingJson.h"
 #include "delivery/types/MessagingLimits.h"
+#include "delivery/types/RelayStreamKey.h"
 #include "common/Serialize.hpp"
 #include "common/ValueJson.h"
 
@@ -178,6 +180,116 @@ TEST_F(TolerantReceiveTest, AnUnknownContentTypeIsKeptAsUpdateToViewAndItsSeqCon
   const RelayReceiveOutcome next = pipeline_->ProcessEnvelope(TextEnvelope(2, "hello"), local_.account_id);
   EXPECT_EQ(next.decision, IngestDecision::AcceptContiguous);
   EXPECT_FALSE(next.receive_failure);
+}
+
+/** A System message of a kind this app does not declare, from the peer, with `fallback` as its text. */
+ThreadMessage UnknownKind(const std::string& fallback) {
+  ThreadMessage message;
+  message.id = "peer-unknown";
+  message.content_type = ChatContentType::System;
+  message.text = fallback;
+  message.payload_json = R"({"control_type":"a_kind_of_a_newer_app","n":1})";
+  message.timestamp = 1000;
+  return message;
+}
+
+// MK009: an unknown kind without a fallback is no line — nothing stored, nothing to count, preview or notify; its seq
+// is closed as empty, so the next message is contiguous and a resend in this private chat is dropped again, not a
+// compromise.
+TEST_F(TolerantReceiveTest, AnUnknownKindWithoutAFallbackIsDroppedUnseenAndItsSeqConsumed) {
+  ASSERT_EQ(pipeline_->ProcessEnvelope(TextEnvelope(1, "hello"), local_.account_id).decision,
+            IngestDecision::AcceptBootstrap);
+  const RelayEnvelope hidden = Envelope(2, *ChatPayloadCodec::EncodeToRow(UnknownKind("")));
+  const RelayReceiveOutcome outcome = pipeline_->ProcessEnvelope(hidden, local_.account_id);
+  EXPECT_EQ(outcome.decision, IngestDecision::SilentDiscard);
+  EXPECT_FALSE(outcome.persisted);
+  EXPECT_FALSE(outcome.persisted_message) << "nothing to notify with";
+  EXPECT_FALSE(outcome.receive_failure) << "no failure line either";
+  ASSERT_EQ(Rows().size(), 1u) << "only the text";
+  EXPECT_EQ(Sync().contiguous_peer_seq, 2u) << "consumed";
+  EXPECT_TRUE(Closed(Sync(), 2));
+
+  const RelayReceiveOutcome again = pipeline_->ProcessEnvelope(hidden, local_.account_id);
+  EXPECT_FALSE(again.persisted);
+  EXPECT_NE(again.decision, IngestDecision::SoftCompromised);
+  EXPECT_NE(Sync().phase, PeerSyncPhase::Compromised);
+  EXPECT_EQ(Rows().size(), 1u);
+  EXPECT_EQ(pipeline_->ProcessEnvelope(TextEnvelope(3, "next"), local_.account_id).decision,
+            IngestDecision::AcceptContiguous);
+}
+
+// With a fallback it is the line it is today: stored, shown by its text, news.
+TEST_F(TolerantReceiveTest, AnUnknownKindWithAFallbackShowsByIt) {
+  const std::string fallback = "Something new. Update the app to see it.";
+  const RelayReceiveOutcome outcome =
+      pipeline_->ProcessEnvelope(Envelope(1, *ChatPayloadCodec::EncodeToRow(UnknownKind(fallback))), local_.account_id);
+  EXPECT_TRUE(outcome.persisted);
+  EXPECT_FALSE(outcome.suppress_inbox_chrome) << "news: counted, previewed, notified";
+  const auto rows = Rows();
+  ASSERT_EQ(rows.size(), 1u);
+  EXPECT_EQ(rows[0].text, fallback);
+  EXPECT_TRUE(InTimeline(rows[0], true));
+}
+
+// In a group the same: no row without a fallback (its seq consumed), the fallback's row with one.
+TEST_F(TolerantReceiveTest, InAGroupAnUnknownKindShowsByItsFallbackOrNotAtAll) {
+  constexpr const char* kGroupId = "group:unknown-kind";
+  GroupMetadata metadata;
+  metadata.group_id = kGroupId;
+  metadata.owner_identity = kPeer;
+  metadata.title = "group";
+  metadata.roster_epoch = 1;
+  ASSERT_TRUE(roster_store_.UpsertMetadata(metadata));
+  for (const std::string& member_id : {std::string(kPeer), local_.account_id}) {
+    GroupRosterMember member;
+    member.member_identity = member_id;
+    member.contact_id = member_id;
+    member.role = member_id == kPeer ? MemberRole::Owner : MemberRole::Member;
+    member.joined_at = 1;
+    ASSERT_TRUE(roster_store_.UpsertMember(kGroupId, member));
+  }
+  auto group = store_.FindOrCreateGroupThread(kGroupId, "group", {kPeer, local_.account_id});
+  ASSERT_TRUE(group);
+
+  InMemoryConversationStore peer_store;
+  ASSERT_TRUE(peer_store.SetDek(TestDek()));
+  InMemoryPeerSessions peer_psk{peer_store};
+  ASSERT_TRUE(peer_psk.SetDek(TestDek()));
+  uint64_t seq = 0;
+  const auto send = [&](ThreadMessage message) {
+    message.id = "peer-group-" + std::to_string(++seq);
+    GroupMemberTarget target{local_.account_id, GroupE2ePayloadCodec::PairTargetKey(local_.account_id)};
+    target.sender_seq = seq;
+    auto encrypted = GroupE2ePayloadCodec::EncryptForMembers(
+        message.text, kGroupId, kPeer, message.id, message.timestamp, {target}, peer_psk,
+        [this](const PeerSessionKey&) -> Roe<ByteVector> { return local_.kem_public; },
+        ChatPayloadCodec::EncodeToRow(message).value());
+    EXPECT_TRUE(encrypted && encrypted->copies.front());
+    const RelayCopy copy{.session_epoch = 1,
+                         .sender_seq = seq,
+                         .key_init_b64 = encrypted->copies.front()->key_init_b64,
+                         .payload_b64 = encrypted->copies.front()->payload_b64};
+    RelayEnvelope envelope =
+        BuildGroupMemberEnvelope(message, SendRelayOptions{}, EnvelopeSender{kPeer, peer_.device.peer_id}, kGroupId,
+                                 local_.account_id, {copy}, NextRelayOrderKey());
+    test::SignEnvelopeAs(peer_, envelope);
+    return pipeline_->ProcessEnvelope(envelope, local_.account_id);
+  };
+
+  const RelayReceiveOutcome hidden = send(UnknownKind(""));
+  EXPECT_EQ(hidden.decision, IngestDecision::SilentDiscard);
+  EXPECT_FALSE(hidden.persisted);
+  EXPECT_TRUE(store_.GetMessages(group->id).value().empty());
+
+  const std::string fallback = "Something new. Update the app to see it.";
+  const RelayReceiveOutcome shown = send(UnknownKind(fallback));
+  EXPECT_TRUE(shown.persisted) << shown.receive_failure_detail;
+  EXPECT_EQ(shown.decision, IngestDecision::AcceptContiguous) << "the hidden one's seq was consumed";
+  EXPECT_FALSE(shown.suppress_inbox_chrome);
+  const std::vector<ThreadMessage> rows = store_.GetMessages(group->id).value();
+  ASSERT_EQ(rows.size(), 1u);
+  EXPECT_EQ(rows[0].text, fallback);
+  EXPECT_TRUE(InTimeline(rows[0], false));
 }
 
 // A higher payload_version after a good decrypt is "update needed", not "couldn't decrypt", and is kept.

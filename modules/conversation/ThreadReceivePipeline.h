@@ -147,6 +147,12 @@ private:
   /** Apply what applies out of order; failures are logged, the message is not stored. */
   void ApplyOutOfOrderControls(ThreadMessage& message, const RelayEnvelope& envelope, IngestDecision decision,
                                ThreadReceiveOutcome& outcome) const;
+  /**
+   * MK009: `message` is of a kind this app does not know and carries no fallback text — dropped unseen, its seq closed
+   * as empty (`outcome` a SilentDiscard). False, and nothing done, for any other message.
+   */
+  bool DropUnknownKind(const ThreadMessage& message, const TimelineCopy& copy, const IngestClassifierResult& classified,
+                       ThreadReceiveOutcome& outcome);
   /** A quiet control message bumps no unread count, preview or notice. */
   void MaybeSuppressInboxChrome(ThreadReceiveOutcome& outcome, const ThreadMessage& message) const;
   Roe<void> ValidateInboundPskRotate(const RelayEnvelope& envelope, const ThreadMessage& message) const;

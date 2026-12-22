@@ -22,7 +22,8 @@ withdrawn); the first kind built on them end to end is the node relay invite
 - **category**, **audience** (a contact, our own devices, or both), **lifetime**, **sender rule** (`MessageSender`:
   own account, contact, peer, group member, call participant, any account, no one), **line** (none, quiet, news, by
   message), **released** (an app already out reads it: its wire bytes are fixed);
-- an unreleased stream kind: a **fallback text** an older app shows, which names neither the reader nor the sender;
+- a stream kind with a line: a **fallback text** an older app shows, which names neither the reader nor the sender —
+  every one, released or not, but the eight released before MK009 (a closed list);
 - a Fact something can become of later: its **stale rule**, how a device that missed it learns it — stale-safe, the
   only one built (it learns where it acts: the service refuses);
 - a lane kind that lives longer than the seen store keeps ids (3 h): **applies twice alike**;
@@ -80,11 +81,17 @@ A Fact with no line rides the lane. An app that doesn't know a lane kind drops i
 it), so a no-line kind needs nothing more. A kind with a line carries a fallback text, the line an older app shows; it
 never changes there. There is no per-device gate.
 
+A system kind an app does not know shows by its fallback text. With none (empty or white space) it is no line: not
+counted, previewed, notified or woken for, and on receipt it is dropped unseen, its seq closed as empty as a refused
+message's (MK009; `UnknownKindWithoutFallback`). So a stream kind with a line keeps its fallback for as long as it is
+declared, released or not; only the eight released before MK009 have none, and every app that hides an unknown kind
+declares them.
+
 ## The kinds
 
 69 kinds: 20 Signals, 11 Asks, 29 Facts, 9 Local lines. Lifetime "—": never sent. The registry test
-(`message_kinds_test`) fails on a kind with no category, derived values that disagree, a stream kind with no fallback
-text, a new no-line Fact off the lane, a fallback that names someone, or a kind declared under a retired name; each
+(`message_kinds_test`) fails on a kind with no category, derived values that disagree, a stream kind with a line and no
+fallback text outside the closed list of eight, a new no-line Fact off the lane, a fallback that names someone, or a kind declared under a retired name; each
 module's kinds test fails on a control type its families own that is not declared.
 
 A control type's name is never reused. A type no longer declared stays listed as retired (`RetiredControlTypes`):

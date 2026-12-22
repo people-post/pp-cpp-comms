@@ -1,6 +1,6 @@
 // The message kinds' registry: every kind declares a category and what it derives agrees with it; a kind an older app
-// does not read carries a fallback line, or has none and rides the lane, which such an app drops unseen
-// (docs/architecture/MESSAGE_CATEGORIES.md).
+// does not read carries a fallback line, or has none and rides the lane, which such an app drops unseen; an unknown
+// kind without a fallback is no line (MK009) (docs/architecture/MESSAGE_CATEGORIES.md).
 #include "delivery/types/MessageKinds.h"
 
 #include "delivery/types/IControlLaneSeenStore.h"
@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <set>
 #include <string>
@@ -140,6 +141,74 @@ TEST(MessageKindsTest, AKindAnOlderAppDoesNotReadCarriesAFallbackOrRidesTheLane)
   }
 }
 
+/**
+ * The stream kinds with a line that carry no fallback text: all released before MK009, so every app that hides an
+ * unknown kind without a fallback declares them, and none of them is ever hidden. CLOSED: it never grows. A stream kind
+ * with a line declared from MK009 on carries a fallback for as long as it is declared, released or not — an app older
+ * than it would hide it otherwise. A failing test below means the new kind needs its fallback, not a place here.
+ */
+constexpr std::array<std::string_view, 8> kLinesWithoutFallbackBeforeMk009 = {
+    "group_invite",    "call_summary",  "initiation_offer", "initiation_accept",
+    "charge_required", "promise_offer", "promise_accept",   "promise_outcome",
+};
+
+TEST(MessageKindsTest, EveryStreamKindWithALineCarriesAFallback) {
+  for (const MessageKind& kind : MessageKinds()) {
+    SCOPED_TRACE(std::string(kind.control_type));
+    if (CarrierOf(kind) != MessageCarrier::Stream || kind.line == MessageLine::None) {
+      continue;
+    }
+    const bool before_mk009 =
+        std::find(kLinesWithoutFallbackBeforeMk009.begin(), kLinesWithoutFallbackBeforeMk009.end(),
+                  kind.control_type) != kLinesWithoutFallbackBeforeMk009.end();
+    if (before_mk009) {
+      EXPECT_TRUE(kind.released) << "the closed list holds released kinds only";
+      continue;
+    }
+    // An app that does not know it hides it unless it carries a text to show (MK009).
+    EXPECT_FALSE(kind.fallback_text.empty()) << "a stream kind with a line carries an English fallback";
+  }
+  for (const std::string_view type : kLinesWithoutFallbackBeforeMk009) {
+    SCOPED_TRACE(std::string(type));
+    EXPECT_NE(FindMessageKind(type), nullptr) << "a name in the closed list is a declared kind";
+  }
+}
+
+TEST(MessageKindsTest, AnUnknownKindShowsByItsFallbackOrNotAtAll) {
+  // MK009: no fallback text, no line — not read, counted, previewed or woken for, in a 1:1 chat or a group's.
+  const ThreadMessage bare = Row("a_kind_of_a_newer_app");
+  EXPECT_TRUE(UnknownKindWithoutFallback(bare));
+  EXPECT_FALSE(InTimeline(bare, true));
+  EXPECT_FALSE(InTimeline(bare, false));
+  EXPECT_TRUE(HiddenInDirectThread(bare));
+  EXPECT_TRUE(QuietByKind(bare));
+  EXPECT_FALSE(MayWakeByKind(bare));
+  ThreadMessage blank = bare;
+  blank.text = " \n";
+  EXPECT_TRUE(UnknownKindWithoutFallback(blank)) << "white space is no fallback";
+
+  // With a fallback: the line it is today, shown by its text.
+  ThreadMessage with_fallback = bare;
+  with_fallback.text = "Something new. Update the app to see it.";
+  EXPECT_FALSE(UnknownKindWithoutFallback(with_fallback));
+  EXPECT_TRUE(InTimeline(with_fallback, true));
+  EXPECT_TRUE(InTimeline(with_fallback, false));
+  EXPECT_FALSE(HiddenInDirectThread(with_fallback));
+  EXPECT_FALSE(QuietByKind(with_fallback));
+  EXPECT_TRUE(MayWakeByKind(with_fallback));
+
+  // Untouched: a declared kind, an ordinary message, a System message naming no type.
+  EXPECT_FALSE(UnknownKindWithoutFallback(Row("group_invite")));
+  EXPECT_FALSE(UnknownKindWithoutFallback(Row("member_joined")));
+  ThreadMessage text;
+  EXPECT_FALSE(UnknownKindWithoutFallback(text)) << "an ordinary message, even an empty one";
+  ThreadMessage untyped;
+  untyped.content_type = ChatContentType::System;
+  untyped.payload_json = R"({"note":"x"})";
+  EXPECT_FALSE(UnknownKindWithoutFallback(untyped));
+  EXPECT_TRUE(InTimeline(untyped, true));
+}
+
 TEST(MessageKindsTest, TheTimelineHoldsLinesOnly) {
   EXPECT_TRUE(InTimeline(Row("group_invite"), true)) << "the invitation is the line in the 1:1 chat";
   EXPECT_FALSE(InTimeline(Row("member_joined"), true)) << "a group's event in the 1:1 chat: no line there";
@@ -150,7 +219,9 @@ TEST(MessageKindsTest, TheTimelineHoldsLinesOnly) {
   EXPECT_TRUE(InTimeline(Row("call_summary"), true));
   EXPECT_TRUE(InTimeline(Row("send_failure"), true)) << "a Local line";
   EXPECT_TRUE(InTimeline(Row("node_invite"), true)) << "the invitation's line";
-  EXPECT_TRUE(InTimeline(Row("a_kind_of_a_newer_app"), true)) << "unknown: its own text, as an older app shows it";
+  ThreadMessage unknown = Row("a_kind_of_a_newer_app");
+  unknown.text = "Something new. Update the app to see it.";
+  EXPECT_TRUE(InTimeline(unknown, true)) << "unknown: its fallback text, as an older app shows it";
   ThreadMessage text;
   text.text = "hello";
   EXPECT_TRUE(InTimeline(text, true));
