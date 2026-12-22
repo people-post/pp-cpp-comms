@@ -161,7 +161,7 @@ protected:
     content_ = MakeInMemoryIndexedCasStore(dir_.string(), "test");
     workflow_.SetContent(content_);
     workflow_.SetAllowLocalCdnForTest(true);
-    workflow_.SetFetchDependencies(&store_, contacts_.get(), identity_.get(), &peer_);
+    workflow_.SetFetchDependencies(&store_, contacts_.get(), identity_.get(), peer_owner_);
     workflow_.SetSuppressionStore(suppression_.get());
     ASSERT_TRUE(workflow_.SetDek(ByteVector(kDataEncryptionKeySize, 0x41)));
     workflow_.SetDiskUsageProvider([] { return uint64_t{0}; });
@@ -275,7 +275,8 @@ protected:
   InMemoryConversationStore store_;
   std::unique_ptr<AttachmentSuppressionStore> suppression_;
   std::shared_ptr<CasStore> content_;
-  HeldPeer peer_;
+  std::shared_ptr<HeldPeer> peer_owner_ = std::make_shared<HeldPeer>(); // the workflow keeps it weakly
+  HeldPeer& peer_ = *peer_owner_;
   std::atomic<int> changed_{0};
   std::atomic<int> ui_posts_{0};
   AttachmentFetchWorkflow workflow_;
@@ -466,7 +467,7 @@ TEST_F(FetchThreadsTest, WithoutARuntimeAFetchEndsNotReadyUnlessTheTestSwitchRun
   context.store = &store_;
   context.contacts = contacts_.get();
   context.identity = identity_.get();
-  context.peer_client = &peer_;
+  context.peer_client = peer_owner_;
   context.profile_data_dir = dir_.string();
   context.allow_local_cdn_for_test = true;
   AppRuntime::Shutdown();

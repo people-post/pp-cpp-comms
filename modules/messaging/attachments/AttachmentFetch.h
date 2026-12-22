@@ -32,7 +32,8 @@ struct AttachmentFetchContext {
   IThreadCatalog* store = nullptr;
   ContactsStore* contacts = nullptr;
   IdentityStore* identity = nullptr;
-  IChatBlobPeerClient* peer_client = nullptr;
+  /** The peer client the job started with, held to its end (a detach meanwhile leaves it answering "detached"). */
+  std::shared_ptr<IChatBlobPeerClient> peer_client;
   std::string profile_data_dir;
   /** (bytes received, bytes expected) of a CDN download; false cancels it. */
   std::function<bool(uint64_t done, uint64_t total)> progress;

@@ -46,5 +46,11 @@ transport is gone. They capture no raw self into queued work, so they are not on
 - `messaging::AmpChatHistoryTransport` (`hub/`), `messaging::AmpChatBlobTransport` (`attachments/`) (`weak_ptr<Impl>`)
 - `delivery::AmpRelayWatch` (`weak_from_this` on its state)
 
+Messaging's two transports are also shared outward: `messaging::PeerTransports` (`hub/`) hands them out as
+`std::shared_ptr`, and its header holds the rules. A holder that keeps one past a call (the downloads, chat sync, an
+upload's options) keeps a `std::weak_ptr`; a call or a started job locks it and holds it to its end. `Detach` stops them
+and lets go: a stopped transport is an empty shell (no port, no callback into the hub's side, no profile key) whose every
+call answers "detached" at once, and the last holder frees it on any thread. `Detach` waits for no one.
+
 Where the rules show up in checks: `check_owner_runners.sh` keeps posting, scheduling and waiting to a hub's runner
 (AGENTS.md).

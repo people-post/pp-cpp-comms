@@ -16,6 +16,7 @@
 #include <chrono>
 #include <future>
 #include <string>
+#include <utility>
 #include <vector>
 #include "common/ValueJson.h"
 #include "messaging/types/Names.h"
@@ -25,6 +26,13 @@ namespace pp::messaging {
 namespace {
 
 using Clock = std::chrono::steady_clock;
+
+/** What every call of a stopped transport answers. */
+constexpr const char* kDetached = "amp chat-history: detached";
+
+Error DetachedError() {
+  return Error(kDetached);
+}
 
 std::vector<uint8_t> JsonToBody(const std::string& json_utf8) {
   return std::vector<uint8_t>(json_utf8.begin(), json_utf8.end());
@@ -108,8 +116,8 @@ AmpChatHistoryTransport::AmpChatHistoryTransport(std::shared_ptr<delivery::PeerP
                                                  IdentityStore& identity, IPeerSessionStore& psk_store,
                                                  IPeerSigningKeyResolver& signing_keys, WorkerPost post_worker)
     : impl_(std::make_shared<Impl>(store, identity, psk_store, signing_keys)),
-      port_(std::move(port)),
-      post_worker_(std::move(post_worker)) {
+      post_worker_(std::move(post_worker)),
+      port_(std::move(port)) {
   std::weak_ptr<Impl> weak = impl_;
   impl_->server = std::make_unique<delivery::PeerRpcServer>(delivery::PeerRpcServer::Options{
       .inbound_policy = InboundPolicy(),
@@ -128,35 +136,68 @@ AmpChatHistoryTransport::~AmpChatHistoryTransport() {
 }
 
 void AmpChatHistoryTransport::SetTargets(delivery::PeerTargets targets) {
-  targets_ = std::move(targets);
+  std::lock_guard lock(wire_mutex_);
+  if (phase_ != Phase::Stopped) {
+    targets_ = std::move(targets);
+  }
+}
+
+AmpChatHistoryTransport::Wire AmpChatHistoryTransport::CopyWire() const {
+  std::lock_guard lock(wire_mutex_);
+  return Wire{.phase = phase_, .port = port_, .targets = targets_};
 }
 
 void AmpChatHistoryTransport::Start() {
-  if (started_ || !port_) {
-    return;
+  std::shared_ptr<delivery::PeerPort> port;
+  {
+    std::lock_guard lock(wire_mutex_);
+    if (phase_ != Phase::Built || !port_) {
+      return;
+    }
+    phase_ = Phase::Started;
+    port = port_;
   }
-  started_ = true;
   impl_->stopped.store(false, std::memory_order_release);
-  (void)impl_->server->Attach(port_);
+  (void)impl_->server->Attach(std::move(port));
 }
 
 void AmpChatHistoryTransport::Stop() {
-  // Idempotent: the destructor Stops again, after the mesh went (the port is detached then: nothing to undo).
-  if (!started_) {
-    return;
+  // Idempotent: the destructor Stops again, on whichever thread lets go last; there is nothing left to undo then.
+  Wire wire;
+  bool was_started = false;
+  {
+    std::lock_guard lock(wire_mutex_);
+    if (phase_ == Phase::Stopped) {
+      return;
+    }
+    was_started = phase_ == Phase::Started;
+    phase_ = Phase::Stopped;
+    wire.port = std::exchange(port_, nullptr);
+    wire.targets = std::exchange(targets_, {});
   }
-  started_ = false;
   impl_->stopped.store(true, std::memory_order_release);
-  impl_->server->Stop();
+  if (was_started) {
+    impl_->server->Stop(); // the server lets go of its port too
+  }
+  // The port and the targets' hooks go with `wire`, outside the lock.
 }
 
 bool AmpChatHistoryTransport::IsPeerReachable(const std::string& peer_identity_value) const {
   // The guest's reads: what the io lane published while the host publishes link state.
-  return port_ && !targets_.Pick(port_->Guest(), peer_identity_value).empty();
+  const Wire wire = CopyWire();
+  return wire.port && !wire.targets.Pick(wire.port->Guest(), peer_identity_value).empty();
 }
 
 void AmpChatHistoryTransport::FetchChatHistoryAsync(const ChatHistoryRequest& request,
                                                     std::function<void(Roe<ChatHistoryResponse>)> on_done) {
+  const Wire wire = CopyWire();
+  if (wire.phase == Phase::Stopped) {
+    // A shell answers at once, on the caller's thread (never the io lane), touching nothing.
+    if (on_done) {
+      on_done(DetachedError());
+    }
+    return;
+  }
   auto settled = std::make_shared<std::atomic<bool>>(false);
   auto finish_once = std::make_shared<std::function<void(Roe<ChatHistoryResponse>)>>();
   *finish_once = [on_done = std::move(on_done), settled](Roe<ChatHistoryResponse> value) {
@@ -168,11 +209,11 @@ void AmpChatHistoryTransport::FetchChatHistoryAsync(const ChatHistoryRequest& re
     }
   };
 
-  if (!started_) {
+  if (wire.phase != Phase::Started || !wire.port) {
     (*finish_once)(Error("amp chat-history service not started"));
     return;
   }
-  if (!IsPeerReachable(request.peer_identity_value)) {
+  if (wire.targets.Pick(wire.port->Guest(), request.peer_identity_value).empty()) {
     (*finish_once)(Error("Peer-direct endpoint not registered"));
     return;
   }
@@ -220,22 +261,22 @@ void AmpChatHistoryTransport::FetchChatHistoryAsync(const ChatHistoryRequest& re
     return;
   }
   const std::string request_json = DumpJson(ChatHistoryRequestToJson(signed_request));
-  const std::string target = targets_.Pick(port_->Guest(), peer_key);
+  const std::string target = wire.targets.Pick(wire.port->Guest(), peer_key);
   if (target.empty()) {
     (*finish)(Error("Peer-direct endpoint not registered"));
     return;
   }
   constexpr auto kFetchTimeout = std::chrono::milliseconds(8000);
   std::weak_ptr<Impl> weak = impl_;
-  delivery::AskPeer(port_,
+  delivery::AskPeer(wire.port,
                     delivery::PeerRpcRequest{.peer_id = target,
-                                             .reach = targets_.ReachOf(peer_key, target),
+                                             .reach = wire.targets.ReachOf(peer_key, target),
                                              .frames = {JsonToBody(request_json)},
                                              .timeout = kFetchTimeout},
                     [weak, finish](delivery::PeerRpcRoe answer) {
                       auto impl = weak.lock();
                       if (!impl || impl->stopped.load(std::memory_order_acquire)) {
-                        (*finish)(Error("amp chat-history service stopped"));
+                        (*finish)(DetachedError());
                         return;
                       }
                       if (!answer) {

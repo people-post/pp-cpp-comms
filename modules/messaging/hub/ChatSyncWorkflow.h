@@ -33,7 +33,7 @@ class ChatSyncWorkflow {
 public:
   ChatSyncWorkflow(IThreadStore& store, IdentityStore& identity, std::shared_ptr<IRelayClient> relay,
                    RelayReceivePipeline& receive_pipeline, InboxController& inbox,
-                   IChatHistoryPeerClient* peer_client = nullptr);
+                   std::weak_ptr<IChatHistoryPeerClient> peer_client = {});
 
   Roe<ChatSyncResult> FetchChatTargetMessages(const std::string& thread_id, ChatHistoryRequest request);
   void FetchChatTargetMessagesAsync(const std::string& thread_id, ChatHistoryRequest request,
@@ -60,8 +60,11 @@ public:
    * finishes on the relay it started with. Any thread.
    */
   void SetHistoryRelay(std::shared_ptr<IRelayClient> relay);
-  /** Clear Amp history client before MeshHost/Amp teardown (non-owning). */
-  void SetPeerHistoryClient(IChatHistoryPeerClient* peer_client);
+  /**
+   * The peer-direct history client (none: relay only), kept weakly: a sync locks it when it begins and holds it to its
+   * end, so its owner can let it go at any time. Any thread.
+   */
+  void SetPeerHistoryClient(std::weak_ptr<IChatHistoryPeerClient> peer_client);
 
 private:
   Roe<ChatSyncResult> RepairKnownGap(const std::string& thread_id);
@@ -77,12 +80,14 @@ private:
   bool PassesEmptyGapGuard(const std::string& thread_id, uint32_t session_epoch, const std::string& seq_owner,
                            uint64_t gap_max) const;
   std::shared_ptr<IRelayClient> HistoryRelay() const;
+  std::shared_ptr<IChatHistoryPeerClient> PeerHistoryClient() const;
 
   IThreadStore& store_;
   IdentityStore& identity_;
   mutable std::mutex relay_mu_;
   std::shared_ptr<IRelayClient> relay_;
-  IChatHistoryPeerClient* peer_client_ = nullptr;
+  mutable std::mutex peer_mu_;
+  std::weak_ptr<IChatHistoryPeerClient> peer_client_; // peer_mu_
   RelayReceivePipeline& receive_pipeline_;
   InboxController& inbox_;
   AttachmentFetchWorkflow* attachment_downloads_ = nullptr;
