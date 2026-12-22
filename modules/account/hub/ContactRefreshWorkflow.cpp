@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 #include "account/types/Names.h"
+#include "delivery/OurNodeRelays.h"
 
 namespace pp::account {
 
@@ -304,7 +305,8 @@ bool ContactRefreshWorkflow::AskRelay(Run& run, const std::string& origin,
   Outcome outcome = Outcome::Answered;
   if (!answer) {
     outcome = Outcome::Unreachable;
-    Log().info << "refresh: " << RelayOriginKey(origin) << " not reached: " << answer.error().message;
+    Log().info << "refresh: " << pp::delivery::RelayKeyForLog(RelayOriginKey(origin))
+               << " not reached: " << answer.error().message;
   } else if (!*answer) {
     outcome = Outcome::NotFound;
   } else if (!TakeRelayAnswer(run, std::move(**answer))) {

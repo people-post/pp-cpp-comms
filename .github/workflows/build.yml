@@ -56,6 +56,10 @@ jobs:
           ./scripts/check/check_private_infra.sh
       - name: Third-party notices (THIRD_PARTY_NOTICES.md in step with third_party/UPSTREAM.json and the fetches)
         run: python3 scripts/check/check_third_party_notices.py
+      - name: Log text (a log line writes a person's id and an address only through their helpers)
+        run: |
+          python3 scripts/check/check_log_text.py --self-test
+          python3 scripts/check/check_log_text.py
       - name: C++ formatting (clang-format 23.1.5)
         run: ./scripts/check/check_format.sh
 

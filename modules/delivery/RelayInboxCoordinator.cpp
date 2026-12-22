@@ -9,6 +9,7 @@
 #include <chrono>
 #include <utility>
 #include "delivery/types/Names.h"
+#include "delivery/OurNodeRelays.h"
 
 namespace pp::delivery {
 
@@ -177,7 +178,8 @@ bool RelayInboxCoordinator::TakePoll(const std::shared_ptr<Inbox>& inbox, const 
                                      Roe<RelayPollResult>& poll) {
   NoteRefusal(*inbox, !poll && IsPermanentRelayRefusal(poll.error()));
   if (!poll) {
-    log().warning << "PollInbox failed relay=" << RelayOriginKey(inbox->relay.origin) << ": " << poll.error().message;
+    log().warning << "PollInbox failed relay=" << pp::delivery::RelayKeyForLog(RelayOriginKey(inbox->relay.origin))
+                  << ": " << poll.error().message;
     logging::DiagLine("relay.poll_failed").Add("preferred", inbox->preferred).Fail("error", poll.error()).Emit();
     if (ports_.polled) {
       ports_.polled(inbox->relay.origin, inbox->preferred, &poll.error());
@@ -199,8 +201,8 @@ bool RelayInboxCoordinator::TakePoll(const std::shared_ptr<Inbox>& inbox, const 
     KeepCursor(*inbox, account_id, next_cursor);
   }
   if (!poll->messages.empty()) {
-    log().info << "PollInbox ok relay=" << RelayOriginKey(inbox->relay.origin) << " n=" << poll->messages.size()
-               << " cursor_advanced=" << (next_cursor.empty() ? 0 : 1);
+    log().info << "PollInbox ok relay=" << pp::delivery::RelayKeyForLog(RelayOriginKey(inbox->relay.origin))
+               << " n=" << poll->messages.size() << " cursor_advanced=" << (next_cursor.empty() ? 0 : 1);
   }
   Batch batch{.origin = inbox->relay.origin, .preferred = inbox->preferred, .messages = std::move(poll->messages)};
   if (!ports_.ingest) {
@@ -218,7 +220,8 @@ bool RelayInboxCoordinator::TakePoll(const std::shared_ptr<Inbox>& inbox, const 
       auto ack = inbox->relay.client->AckInbox(account_id, next_cursor);
       if (!ack) {
         logging::getLogger("RelayInboxCoordinator").warning
-            << "Relay inbox ack failed relay=" << RelayOriginKey(inbox->relay.origin) << ": " << ack.error().message;
+            << "Relay inbox ack failed relay=" << pp::delivery::RelayKeyForLog(RelayOriginKey(inbox->relay.origin))
+            << ": " << ack.error().message;
       }
     });
   });
@@ -342,7 +345,7 @@ std::string RelayInboxCoordinator::CursorOf(const Inbox& inbox, const std::strin
         phase1_taken_.erase(relay);
       }
       if (cursors_.erase(relay) > 0) {
-        log().warning << "relay inbox " << relay << ": its cursor was kept for "
+        log().warning << "relay inbox " << pp::delivery::RelayKeyForLog(relay) << ": its cursor was kept for "
                       << (kept_for.empty() ? "a registration not known then" : "another registration")
                       << "; reading the inbox from its start";
         logging::DiagLine restart("relay.inbox_restart");
@@ -387,14 +390,16 @@ bool RelayInboxCoordinator::ApplyReread(const Inbox& inbox, std::vector<RelayEnv
     }
     reread->second.backfill = true; // drained: phase 2 reads the inbox from its start
     cursors_.erase(relay);
-    log().info << "relay inbox " << relay << ": read on to its end; now once from its start";
+    log().info << "relay inbox " << pp::delivery::RelayKeyForLog(relay)
+               << ": read on to its end; now once from its start";
     SaveCursorsLocked();
     return true;
   }
   if (read_through) {
     rereads_.erase(reread); // read through: from now on as any inbox
     phase1_taken_.erase(relay);
-    log().info << "relay inbox " << relay << ": the re-read of an older app's file is done";
+    log().info << "relay inbox " << pp::delivery::RelayKeyForLog(relay)
+               << ": the re-read of an older app's file is done";
     SaveCursorsLocked();
     return false;
   }
@@ -410,7 +415,8 @@ bool RelayInboxCoordinator::ApplyReread(const Inbox& inbox, std::vector<RelayEnv
     return taken != phase1_taken_.end() && taken->second.contains(envelope.message_id);
   });
   if (messages.size() < before) {
-    log().info << "relay inbox " << relay << ": re-read from its start skipped " << (before - messages.size())
+    log().info << "relay inbox " << pp::delivery::RelayKeyForLog(relay) << ": re-read from its start skipped "
+               << (before - messages.size())
                << " record(s): stored before an older app last wrote its file, or taken in already";
   }
   return false;

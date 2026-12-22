@@ -3,6 +3,7 @@
 #include "pricing/InitiationPricing.h"
 
 #include "calls/types/Names.h"
+#include "common/LogText.h"
 
 namespace pp::calls {
 
@@ -90,7 +91,7 @@ bool CallInitiationBilling::TakeInboundOffer(const std::string& sender_identity,
   }
   // When we charge (local floor > 0), offers below it are refused.
   if (auto ok = InitiationPricing::CheckOfferAgainstFloor(invite.offer_amount_minor, local_floor); !ok) {
-    log().info << "CallInvite rejected offer_too_low call_id=" << invite.call_id
+    log().info << "CallInvite rejected offer_too_low call_id=" << pp::logging::LogId(invite.call_id)
                << " offer=" << invite.offer_amount_minor << " floor=" << local_floor;
     return false;
   }

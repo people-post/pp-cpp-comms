@@ -9,6 +9,7 @@
 #include "common/Metrics.h"
 #include "common/Logger.h"
 #include "common/Utilities.h"
+#include "common/LogText.h"
 
 #include <algorithm>
 #include <chrono>
@@ -125,7 +126,7 @@ void AudioIo::ActivateSession() {
   voip_claim_.WaitApplied();
   // What the call wants and what the route is after it (the route push itself is the session's decision).
   if (const std::string route = AudioSession::RouteStateForLog(); !route.empty()) {
-    IoLog().info << "audio session held by " << holder_ << " " << route;
+    IoLog().info << "audio session held by " << pp::logging::LogId(holder_) << " " << route;
   }
 }
 

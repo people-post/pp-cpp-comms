@@ -1,6 +1,7 @@
 #include "delivery/RecipientRelays.h"
 
 #include "common/Utilities.h"
+#include "common/LogText.h"
 #include "core/net/certificate/RelayOrigins.h"
 #include "core/net/OrgBackendClientsImpl.h"
 #include "core/people/DeviceFeatures.h"
@@ -11,6 +12,7 @@
 #include <memory>
 #include <utility>
 #include "delivery/types/Names.h"
+#include "delivery/OurNodeRelays.h"
 
 namespace pp::delivery {
 
@@ -95,7 +97,8 @@ void RecipientRelays::AskDirectories(const std::string& account_id) {
     }
     // The card the account registered there: kept when it verifies and is newer than ours (newest wins).
     if (auto added = keys_.AddCarriedCard(**stored, util::NowUnixMs(), "directory", account_id); !added) {
-      log().warning << "a stored card from " << RelayOriginKey(origin) << " not kept: " << added.error().message;
+      log().warning << "a stored card from " << pp::delivery::RelayKeyForLog(RelayOriginKey(origin))
+                    << " not kept: " << added.error().message;
     }
   }
 }
@@ -107,7 +110,7 @@ std::vector<AmpRelay> RecipientRelays::AmpOf(const std::string& account_id) {
   }
   auto relays = ReadAmpRelays((*kept)->newest_card->ext);
   if (!relays) {
-    log().warning << "amp_relays of " << account_id << " not read: " << relays.error().message;
+    log().warning << "amp_relays of " << pp::logging::LogId(account_id) << " not read: " << relays.error().message;
     return {};
   }
   return std::move(*relays);

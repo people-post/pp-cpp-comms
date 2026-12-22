@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "delivery/types/Names.h"
+#include "delivery/OurNodeRelays.h"
 
 namespace pp::delivery {
 
@@ -227,19 +228,22 @@ void RelayAccess::NoteOrgRelayWithoutId(const Settings& settings, const std::str
   }
   if (settings.org_relay_pending) {
     // The build's placeholder: that environment's operator set is not made yet. Fails closed.
-    log().error << "the backend's relay at " << origin << " is named by a placeholder relay ID (pending its operator "
+    log().error << "the backend's relay at " << pp::delivery::RelayKeyForLog(origin)
+                << " is named by a placeholder relay ID (pending its operator "
                 << "set): it is not used";
     return;
   }
   if (!relay_id.empty()) {
-    log().error << "the backend's relay at " << origin << ": " << setting << " is not a relay ID: it is not used";
+    log().error << "the backend's relay at " << pp::delivery::RelayKeyForLog(origin) << ": " << setting
+                << " is not a relay ID: it is not used";
     return;
   }
   if (settings.org_first_use) {
     return;
   }
   // A release build takes no relay on its first answer, the org's neither (Me → Network says so).
-  log().error << "the backend's relay at " << origin << " names no relay ID: it is not used (set " << setting
+  log().error << "the backend's relay at " << pp::delivery::RelayKeyForLog(origin)
+              << " names no relay ID: it is not used (set " << setting
               << " to the relay:… after # in the relay's link)";
 }
 
@@ -363,7 +367,7 @@ void RelayAccess::MarkRelayRowFailed(const std::string& origin, const std::strin
     if (entry.registration.state == RelayRegistrationRecord::State::Failed && entry.registration.reason == reason) {
       return; // said so already
     }
-    log().warning << "relay " << origin << " " << why;
+    log().warning << "relay " << pp::delivery::RelayKeyForLog(origin) << " " << why;
     RelayRegistrationRecord record = entry.registration; // its registration id stays (a revoke names it)
     record.state = RelayRegistrationRecord::State::Failed;
     record.reason = reason;
@@ -485,7 +489,8 @@ void RelayAccess::FillMyRelaysPorts(MyRelaysWorkflow::Ports& ports) {
       return Error(MyRelaysWorkflow::kClosed);
     }
     if (auto unbound = PushDeviceCoordinator::UnregisterOn(*this, origin); !unbound) {
-      log().info << "push binding on " << origin << " not removed: " << unbound.error().message;
+      log().info << "push binding on " << pp::delivery::RelayKeyForLog(origin)
+                 << " not removed: " << unbound.error().message;
     }
     if (!ports_.registrations) {
       return {};

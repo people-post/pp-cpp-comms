@@ -5,6 +5,7 @@
 
 #include <utility>
 #include "calls/types/Names.h"
+#include "common/LogText.h"
 
 namespace pp::calls {
 
@@ -60,19 +61,20 @@ Roe<CallMediaKeyExchange::EpochKey> CallMediaKeyExchange::Current(const std::str
 Roe<void> CallMediaKeyExchange::Send(const std::string& call_id, const std::string& peer_identity,
                                      const EpochKey& key) {
   if (auto sent = transport_.send_media_key(call_id, peer_identity, key.epoch, key.key_id, key.key); !sent) {
-    log().warning << "CallMediaKey send failed call_id=" << call_id << " peer=" << peer_identity
-                  << " err=" << sent.error().message;
+    log().warning << "CallMediaKey send failed call_id=" << pp::logging::LogId(call_id)
+                  << " peer=" << pp::logging::LogId(peer_identity) << " err=" << sent.error().message;
     return sent.error();
   }
-  log().info << "CallMediaKey sent call_id=" << call_id << " peer=" << peer_identity << " epoch=" << key.epoch;
+  log().info << "CallMediaKey sent call_id=" << pp::logging::LogId(call_id)
+             << " peer=" << pp::logging::LogId(peer_identity) << " epoch=" << key.epoch;
   return {};
 }
 
 Roe<void> CallMediaKeyExchange::SendCurrent(const std::string& call_id, const std::string& peer_identity) {
   auto key = Current(call_id);
   if (!key) {
-    log().warning << "CallMediaKey not sent call_id=" << call_id << " peer=" << peer_identity
-                  << " err=" << key.error().message;
+    log().warning << "CallMediaKey not sent call_id=" << pp::logging::LogId(call_id)
+                  << " peer=" << pp::logging::LogId(peer_identity) << " err=" << key.error().message;
     return key.error();
   }
   return Send(call_id, peer_identity, *key);
@@ -88,7 +90,7 @@ std::optional<ByteVector> CallMediaKeyExchange::OpenKey(const std::string& media
   if (key && key->size() == kCallMediaKeyBytes) {
     return std::move(*key);
   }
-  log().warning << what << " media key malformed from=" << sender_identity;
+  log().warning << what << " media key malformed from=" << pp::logging::LogId(sender_identity);
   return std::nullopt;
 }
 
@@ -103,7 +105,8 @@ bool CallMediaKeyExchange::TakeKey(const std::string& call_id, const uint32_t ep
     log().warning << what << " media key store failed: " << put.error().message;
     return false;
   }
-  log().info << what << " media key stored call_id=" << call_id << " epoch=" << epoch << " key_id=" << key_id;
+  log().info << what << " media key stored call_id=" << pp::logging::LogId(call_id) << " epoch=" << epoch
+             << " key_id=" << key_id;
   return true;
 }
 
@@ -113,8 +116,8 @@ Roe<std::optional<CallMediaKeyExchange::TakenKey>> CallMediaKeyExchange::HandleI
   if (!key) {
     return key.error();
   }
-  log().info << "Inbound CallMediaKey call_id=" << key->call_id << " epoch=" << key->media_epoch
-             << " from=" << sender_identity;
+  log().info << "Inbound CallMediaKey call_id=" << pp::logging::LogId(key->call_id) << " epoch=" << key->media_epoch
+             << " from=" << pp::logging::LogId(sender_identity);
   // The key first: the session moves to an epoch only once that epoch's key is here. Moving it first
   // left a call whose key failed to open on an epoch with no key, which a resend could not repair.
   if (!TakeKey(key->call_id, key->media_epoch, key->media_key_id, key->media_key_b64, sender_identity,

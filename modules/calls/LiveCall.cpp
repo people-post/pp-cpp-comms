@@ -2,6 +2,7 @@
 
 #include "common/Logger.h"
 #include "common/Utilities.h"
+#include "common/LogText.h"
 
 #include <algorithm>
 #include "calls/types/Names.h"
@@ -286,7 +287,8 @@ void LiveCalls::NotePath(const std::string& call_id, const CallMediaPath path) {
     return;
   }
   call->progress_.path = path;
-  LiveCallLog().info << "media path call_id=" << call->call_id_ << " path=" << CallMediaPathName(path);
+  LiveCallLog().info << "media path call_id=" << pp::logging::LogId(call->call_id_)
+                     << " path=" << CallMediaPathName(path);
   Changed();
 }
 
@@ -344,8 +346,8 @@ void LiveCalls::StartSettingUp(LiveCall& call, const char* reason) {
     return;
   }
   call.progress_.setting_up = true;
-  LiveCallLog().info << "media setting up call_id=" << call.call_id_ << " reason=" << (reason ? reason : "")
-                     << " phase=" << CallPhaseName(call.Phase());
+  LiveCallLog().info << "media setting up call_id=" << pp::logging::LogId(call.call_id_)
+                     << " reason=" << (reason ? reason : "") << " phase=" << CallPhaseName(call.Phase());
   Changed();
 }
 
@@ -373,7 +375,8 @@ void LiveCalls::NoteSessionPath(const std::string& call_id, const LiveSessionPat
   LiveCallLog().info << "status=" << CallMediaStatusName(prev) << "->" << CallMediaStatusName(call->MediaStatus())
                      << " phase=" << CallPhaseName(prev_phase) << "->" << CallPhaseName(call->Phase())
                      << " path=" << LivePathStateName(path.state) << "/" << LivePathTakeName(path.take)
-                     << " call_id=" << call->call_id_ << " armed=" << CallArmedPlannerName(PlannerFor(progress.path));
+                     << " call_id=" << pp::logging::LogId(call->call_id_)
+                     << " armed=" << CallArmedPlannerName(PlannerFor(progress.path));
   Changed();
 }
 
@@ -424,8 +427,8 @@ void LiveCalls::NoteMediaFailure(const std::string& call_id, const LiveCallFailu
     return; // a call being left ends as left, not as failed
   }
   call->failure_ = failure;
-  LiveCallLog().info << "media failed call_id=" << call_id << " kind=" << static_cast<int>(failure.kind)
-                     << " missing_mic=" << (failure.missing_mic ? 1 : 0)
+  LiveCallLog().info << "media failed call_id=" << pp::logging::LogId(call_id)
+                     << " kind=" << static_cast<int>(failure.kind) << " missing_mic=" << (failure.missing_mic ? 1 : 0)
                      << " seed_unreachable=" << (failure.seed_unreachable ? 1 : 0);
 }
 
@@ -457,7 +460,7 @@ LiveCall& LiveCalls::Admit(const std::string& call_id, const LiveCallOrigin orig
       call.peers_.push_back(peer);
     }
   }
-  LiveCallLog().info << "admit call_id=" << call_id << " instance=" << call.instance_
+  LiveCallLog().info << "admit call_id=" << pp::logging::LogId(call_id) << " instance=" << call.instance_
                      << " origin=" << (origin == LiveCallOrigin::Placed ? "placed" : "invited")
                      << " state=" << LiveCallStateName(state) << " peers=" << call.peers_.size();
   Changed();
@@ -472,7 +475,7 @@ void LiveCalls::MarkAccepting(const std::string& call_id) {
   WarnIfSecondActive(call_id);
   call->state_ = LiveCallState::Accepting;
   call->progress_ = {};
-  LiveCallLog().info << "accepting call_id=" << call_id;
+  LiveCallLog().info << "accepting call_id=" << pp::logging::LogId(call_id);
   Changed();
 }
 
@@ -482,7 +485,7 @@ void LiveCalls::MarkAcceptFailed(const std::string& call_id) {
     return;
   }
   call->state_ = LiveCallState::Ringing;
-  LiveCallLog().info << "accept failed, ringing again call_id=" << call_id;
+  LiveCallLog().info << "accept failed, ringing again call_id=" << pp::logging::LogId(call_id);
   Changed();
 }
 
@@ -494,7 +497,7 @@ void LiveCalls::MarkJoined(const std::string& call_id) {
   if (call->state_ == LiveCallState::Ringing) {
     WarnIfSecondActive(call_id);
   }
-  LiveCallLog().info << "joined call_id=" << call_id << " from=" << LiveCallStateName(call->state_);
+  LiveCallLog().info << "joined call_id=" << pp::logging::LogId(call_id) << " from=" << LiveCallStateName(call->state_);
   const bool our_accept = call->origin_ == LiveCallOrigin::Invited;
   call->state_ = LiveCallState::Joined;
   if (our_accept && !call->progress_.setting_up) {
@@ -528,7 +531,7 @@ void LiveCalls::MarkLeaving(const std::string& call_id) {
     return;
   }
   call->leaving_ = true;
-  LiveCallLog().info << "leaving call_id=" << call_id << " instance=" << call->instance_
+  LiveCallLog().info << "leaving call_id=" << pp::logging::LogId(call_id) << " instance=" << call->instance_
                      << " status=" << CallMediaStatusName(call->MediaStatus());
 }
 
@@ -537,7 +540,7 @@ void LiveCalls::Close(const std::string& call_id, const LiveCallEndReason reason
   if (!call || !call->IsOpen()) {
     return;
   }
-  LiveCallLog().info << "close call_id=" << call_id << " instance=" << call->instance_
+  LiveCallLog().info << "close call_id=" << pp::logging::LogId(call_id) << " instance=" << call->instance_
                      << " was=" << LiveCallStateName(call->state_) << " reason=" << LiveCallEndReasonName(reason);
   call->state_at_close_ = call->state_;
   call->state_ = LiveCallState::Ended;
@@ -556,8 +559,8 @@ void LiveCalls::Close(const std::string& call_id, const LiveCallEndReason reason
 void LiveCalls::WarnIfSecondActive(const std::string& call_id) const {
   for (const auto& [id, call] : calls_) {
     if (id != call_id && IsActiveState(call.state_)) {
-      LiveCallLog().warning << "second active call call_id=" << call_id << " while call_id=" << id << " is "
-                            << LiveCallStateName(call.state_);
+      LiveCallLog().warning << "second active call call_id=" << pp::logging::LogId(call_id)
+                            << " while call_id=" << pp::logging::LogId(id) << " is " << LiveCallStateName(call.state_);
       return;
     }
   }

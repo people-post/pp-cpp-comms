@@ -11,6 +11,7 @@
 #include "common/runtime/AppRuntime.h"
 #include "core/types/Localized.h"
 #include "common/Utilities.h"
+#include "common/LogText.h"
 #include "calls/types/Names.h"
 
 #include <algorithm>
@@ -118,7 +119,7 @@ void CallSessionWorkflow::AnswerARosterThatLacksSomeone(const CallRosterDetail& 
         roster.participants.begin(), roster.participants.end(),
         [&](const CallRosterEntry& e) { return e.identity == who && e.state == CallParticipantState::Joined; });
     if (!listed && who != sender) {
-      gap += who + ",";
+      gap += pp::logging::LogId(who) + ",";
     }
   }
   if (gap.empty()) {
@@ -137,8 +138,8 @@ void CallSessionWorkflow::AnswerARosterThatLacksSomeone(const CallRosterDetail& 
     return;
   }
   if (auto json = CallControlCodec::EncodeRoster(*ours); json) {
-    log().info << "CallRoster: its sender lacks who we have joined, ours goes back call_id=" << roster.call_id
-               << " to=" << sender << " lacks=" << gap;
+    log().info << "CallRoster: its sender lacks who we have joined, ours goes back call_id="
+               << pp::logging::LogId(roster.call_id) << " to=" << pp::logging::LogId(sender) << " lacks=" << gap;
     (void)host_.wire.send_direct(sender, CallControlType::CallRoster, *json, "Call roster", true);
   }
 }
@@ -191,7 +192,8 @@ Roe<void> CallSessionWorkflow::LeaveCallIfActiveExcept(const std::string& keep_c
       continue;
     }
     if (auto left = LeaveCall(session.call_id, LiveCallEndReason::Superseded); !left) {
-      log().warning << "LeaveCallIfActiveExcept failed for " << session.call_id << ": " << left.error().message;
+      log().warning << "LeaveCallIfActiveExcept failed for " << pp::logging::LogId(session.call_id) << ": "
+                    << left.error().message;
       return left.error();
     }
   }
@@ -218,7 +220,8 @@ Roe<CallSession> CallSessionWorkflow::StartCall(const std::string& origin_thread
   }
   // From here the new call exists on disk: a step that fails ends it, so nothing is left ringing.
   if (auto placed = PlaceCall(*session, invitee_identities, *local); !placed) {
-    log().warning << "StartCall failed call_id=" << session->call_id << " err=" << placed.error().message;
+    log().warning << "StartCall failed call_id=" << pp::logging::LogId(session->call_id)
+                  << " err=" << placed.error().message;
     (void)LeaveCall(session->call_id, LiveCallEndReason::StartFailed);
     return placed.error();
   }
@@ -278,7 +281,8 @@ bool CallSessionWorkflow::IsOneToOneInvite(const CallSession& session, const std
 void CallSessionWorkflow::RenewRingPark(const workflow_event::RingParkRenew& renew) {
   const LiveCall* call = live_calls_.Find(renew.call_id);
   if (!call || call->State() != LiveCallState::Calling || !call->IsOpen()) {
-    log().info << "ring park ends call_id=" << renew.call_id; // answered, declined, cancelled or timed out
+    log().info << "ring park ends call_id="
+               << pp::logging::LogId(renew.call_id); // answered, declined, cancelled or timed out
     return;
   }
   if (host_.reach.ensure_circuit_ready) {
@@ -366,8 +370,8 @@ Roe<void> CallSessionWorkflow::InviteAll(const std::string& call_id, const std::
       continue;
     }
     if (auto invited = InviteParticipant(call_id, invitee, invitee_identities); !invited) {
-      log().warning << "invite not sent call_id=" << call_id << " peer=" << invitee
-                    << " err=" << invited.error().message;
+      log().warning << "invite not sent call_id=" << pp::logging::LogId(call_id)
+                    << " peer=" << pp::logging::LogId(invitee) << " err=" << invited.error().message;
       if (!first_failure) {
         first_failure = invited.error();
       }
@@ -410,7 +414,8 @@ Roe<void> CallSessionWorkflow::InviteParticipant(const std::string& call_id, con
   const CallAddVerdict add = DecideAdd(**session, *local, invitee_identity);
   if (add == CallAddVerdict::Refused) {
     const auto self = StandingIn(**session, *local);
-    log().info << "CallInvite refused (guest rule) call_id=" << call_id << " peer=" << invitee_identity;
+    log().info << "CallInvite refused (guest rule) call_id=" << pp::logging::LogId(call_id)
+               << " peer=" << pp::logging::LogId(invitee_identity);
     return Error(self && self->member ? "In this group only the owner and admins can bring guests into its call"
                                       : "Guests can't add people to this call");
   }
@@ -441,7 +446,8 @@ Roe<void> CallSessionWorkflow::InviteParticipant(const std::string& call_id, con
   if (auto recorded = RecordInviteSent(**session, *invite); !recorded) {
     return recorded.error();
   }
-  log().info << "CallInvite sent call_id=" << call_id << " peer=" << invitee_identity
+  log().info << "CallInvite sent call_id=" << pp::logging::LogId(call_id)
+             << " peer=" << pp::logging::LogId(invitee_identity)
              << " media_key_embedded=" << (invite->media_key_b64.empty() ? 0 : 1)
              << " listen_addrs=" << invite->listen_multiaddrs.size();
   return {};
@@ -572,16 +578,16 @@ Roe<void> CallSessionWorkflow::AcceptInvite(const std::string& call_id, Initiati
   }
   const bool voice_only_accept = pending_accept_voice_only_;
   pending_accept_voice_only_ = false;
-  log().info << "AcceptInvite start call_id=" << call_id
+  log().info << "AcceptInvite start call_id=" << pp::logging::LogId(call_id)
              << " charge=" << InitiationChargeDecisionToWire(charge_decision);
   auto local = host_.wire.local_account_identity();
   if (!local) {
-    log().warning << "AcceptInvite end call_id=" << call_id << " err=" << local.error().message;
+    log().warning << "AcceptInvite end call_id=" << pp::logging::LogId(call_id) << " err=" << local.error().message;
     return local.error();
   }
   SweepExpiredInvites();
   if (auto cleared = LeaveCallIfActiveExcept(call_id); !cleared) {
-    log().warning << "AcceptInvite end call_id=" << call_id << " err=" << cleared.error().message;
+    log().warning << "AcceptInvite end call_id=" << pp::logging::LogId(call_id) << " err=" << cleared.error().message;
     return cleared.error();
   }
   live_calls_.MarkAccepting(call_id);
@@ -591,8 +597,8 @@ Roe<void> CallSessionWorkflow::AcceptInvite(const std::string& call_id, Initiati
   // register (within its 14 s envelope), so a park that lands a moment later still serves it.
   if (host_.reach.park_circuit) {
     host_.reach.park_circuit(12000, [call_id](bool ready) { // may answer after this workflow is gone
-      logging::getLogger("CallSessionWorkflow").info << "AcceptInvite circuit park call_id=" << call_id
-                                                     << " ready=" << (ready ? 1 : 0);
+      logging::getLogger("CallSessionWorkflow").info
+          << "AcceptInvite circuit park call_id=" << pp::logging::LogId(call_id) << " ready=" << (ready ? 1 : 0);
     });
   }
   Roe<void> accepted = CommitAccept(call_id, charge_decision, voice_only_accept, *local);
@@ -609,13 +615,13 @@ Roe<void> CallSessionWorkflow::CommitAccept(const std::string& call_id, Initiati
   call_media_.StopMediaExcept(call_id);
   auto pending = LoadAcceptableInvite(call_id, local_identity);
   if (!pending) {
-    log().warning << "AcceptInvite end call_id=" << call_id << " err=" << pending.error().message;
+    log().warning << "AcceptInvite end call_id=" << pp::logging::LogId(call_id) << " err=" << pending.error().message;
     return pending.error();
   }
   const std::string inviter = pending->inviter_identity;
   const int64_t offer_minor = billing_.OfferFrom(inviter);
   if (auto payable = CallInitiationBilling::CheckCanAccept(charge_decision, offer_minor); !payable) {
-    log().warning << "AcceptInvite end call_id=" << call_id << " err=payment_unavailable take_all";
+    log().warning << "AcceptInvite end call_id=" << pp::logging::LogId(call_id) << " err=payment_unavailable take_all";
     return payable.error();
   }
   CallSession row = SessionRowForAccept(*pending);
@@ -627,21 +633,21 @@ Roe<void> CallSessionWorkflow::CommitAccept(const std::string& call_id, Initiati
     row.video_allowed = false;
   }
   if (auto joinable = CheckAcceptJoinable(call_id); !joinable) {
-    log().warning << "AcceptInvite end call_id=" << call_id << " err=" << joinable.error().message;
+    log().warning << "AcceptInvite end call_id=" << pp::logging::LogId(call_id) << " err=" << joinable.error().message;
     return joinable.error();
   }
   // CallAccept on the wire before Joined / chrome / planner arm — a failed send must not leave
   // local Joined or SoftMigrate half-started.
   auto accept = SendCallAccept(call_id, local_identity, inviter, narrow_to_voice, offer_minor, charge_decision);
   if (!accept) {
-    log().warning << "AcceptInvite end call_id=" << call_id << " err=" << accept.error().message;
+    log().warning << "AcceptInvite end call_id=" << pp::logging::LogId(call_id) << " err=" << accept.error().message;
     return accept.error();
   }
   if (LiveDiagBudget::Shared().Allow(call_id, LiveDiagEvent::Signal)) {
     LiveSignalLine("accept_out", call_id, accept->listen_multiaddrs, util::NowUnixMs() - row.created_at, false).Emit();
   }
   if (auto joined = CommitLocalJoin(row, local_identity); !joined) {
-    log().warning << "AcceptInvite end call_id=" << call_id << " err=" << joined.error().message;
+    log().warning << "AcceptInvite end call_id=" << pp::logging::LogId(call_id) << " err=" << joined.error().message;
     return joined.error();
   }
   if (AcceptSuperseded(call_id)) {
@@ -650,7 +656,7 @@ Roe<void> CallSessionWorkflow::CommitAccept(const std::string& call_id, Initiati
   GrantJoinedPeers(call_id, local_identity); // the caller and anyone in it already: their signaling is a contact's
   ArmMediaAfterAccept(row, inviter, *accept);
   PostRosterAfterAccept(call_id, inviter, local_identity);
-  log().info << "AcceptInvite end call_id=" << call_id << " ok";
+  log().info << "AcceptInvite end call_id=" << pp::logging::LogId(call_id) << " ok";
   return {};
 }
 
@@ -734,7 +740,8 @@ Roe<CallAcceptDetail> CallSessionWorkflow::SendCallAccept(const std::string& cal
     return detail.error();
   }
   if (auto sent = host_.wire.send_direct(inviter, CallControlType::CallAccept, *detail, "Call accepted", true); !sent) {
-    log().warning << "CallAccept send failed call_id=" << call_id << " err=" << sent.error().message;
+    log().warning << "CallAccept send failed call_id=" << pp::logging::LogId(call_id)
+                  << " err=" << sent.error().message;
     return sent.error();
   }
   billing_.NoteAccepted(inviter);
@@ -773,8 +780,8 @@ bool CallSessionWorkflow::AcceptSuperseded(const std::string& call_id) {
   if (ours && ours->IsOpen() && !live_calls_.HasOtherActive(call_id)) {
     return false;
   }
-  log().info << "AcceptInvite superseded after CallAccept call_id=" << call_id
-             << " accepting=" << live_calls_.AcceptingCallId();
+  log().info << "AcceptInvite superseded after CallAccept call_id=" << pp::logging::LogId(call_id)
+             << " accepting=" << pp::logging::LogId(live_calls_.AcceptingCallId());
   if (auto latest = sessions_.LoadSession(call_id);
       latest && latest->has_value() && (*latest)->state != CallSessionState::Ended) {
     (void)LeaveCall(call_id, LiveCallEndReason::Superseded);
@@ -798,7 +805,7 @@ void CallSessionWorkflow::ArmMediaAfterAccept(CallSession& row, const std::strin
   if (topology_took_media) {
     pending_answerer_kick_call_id_.clear();
     pending_answerer_kick_peer_.clear();
-    log().info << "AcceptInvite topology owns media (no ScheduleStart) call_id=" << call_id
+    log().info << "AcceptInvite topology owns media (no ScheduleStart) call_id=" << pp::logging::LogId(call_id)
                << " planner_n=" << planner_n << " sfu_hint=" << (row.sfu_hint && !row.sfu_hint->empty() ? 1 : 0);
     reports_.Emit(workflow_report::Changed{});
   } else {
@@ -813,9 +820,10 @@ void CallSessionWorkflow::ArmMediaAfterAccept(CallSession& row, const std::strin
     pending_answerer_kick_peer_ = inviter;
     reports_.Emit(workflow_report::Changed{});
     // ScheduleStart after CallAccept is on the wire so offerer can arm inbound while we dial.
-    log().info << "AcceptInvite → ScheduleStartDirectMedia (answerer) call_id=" << call_id << " inviter=" << inviter
-               << " planner_n=" << planner_n << " listen_mas=" << accept.listen_multiaddrs.size()
-               << " peer_id=" << (accept.libp2p_peer_id.empty() ? 0 : 1);
+    log().info << "AcceptInvite → ScheduleStartDirectMedia (answerer) call_id=" << pp::logging::LogId(call_id)
+               << " inviter=" << pp::logging::LogId(inviter) << " planner_n=" << planner_n
+               << " listen_mas=" << accept.listen_multiaddrs.size()
+               << " peer_id=" << (accept.libp2p_peer_id.empty() ? 0 : 1); // log-text: whether a PeerId came, 0 or 1
     if (host_.duplex.schedule_start_direct) {
       host_.duplex.schedule_start_direct(call_id, inviter, false);
     }
@@ -941,7 +949,7 @@ Roe<void> CallSessionWorkflow::DeclineInvite(const std::string& call_id) {
   if (auto sent = host_.wire.send_direct((*pending)->inviter_identity, CallControlType::CallDecline, *detail,
                                          "Call declined", true);
       !sent) {
-    log().warning << "decline not sent call_id=" << call_id << " err=" << sent.error().message;
+    log().warning << "decline not sent call_id=" << pp::logging::LogId(call_id) << " err=" << sent.error().message;
   }
 
   CallParticipant participant;
@@ -1025,7 +1033,7 @@ Roe<void> CallSessionWorkflow::RotateMediaKeyAmong(const std::string& call_id,
       roster_json = *encoded;
     }
   } else {
-    log().warning << "media key rotated without a roster (unreadable) call_id=" << call_id
+    log().warning << "media key rotated without a roster (unreadable) call_id=" << pp::logging::LogId(call_id)
                   << " err=" << roster.error().message;
   }
   for (const std::string& peer : remaining) {
@@ -1087,7 +1095,8 @@ void CallSessionWorkflow::SendSummary(const CallSession& session, const LiveCall
     return;
   }
   if (auto sent = host_.wire.send_summary(*session.origin_thread_id, plan->detail, plan->local_only, write); !sent) {
-    log().warning << "call summary not written call_id=" << session.call_id << " err=" << sent.error().message;
+    log().warning << "call summary not written call_id=" << pp::logging::LogId(session.call_id)
+                  << " err=" << sent.error().message;
   }
 }
 
@@ -1212,7 +1221,7 @@ void CallSessionWorkflow::ReportMissedGroupRing(const CallSession& session) {
     missed_group_rings_reported_.erase(missed_group_rings_order_.front());
     missed_group_rings_order_.pop_front();
   }
-  log().info << "group call rang unanswered call_id=" << session.call_id;
+  log().info << "group call rang unanswered call_id=" << pp::logging::LogId(session.call_id);
   reports_.Emit(
       workflow_report::MissedGroupCall{*session.origin_thread_id, session.media_mode == CallMediaMode::Video});
 }
@@ -1300,7 +1309,7 @@ Roe<void> CallSessionWorkflow::LeaveCall(const std::string& call_id, const LiveC
     group = CallSessionLogic::IsGroupCall(**session, rows->size());
   } else {
     group = GroupCallWithoutRoster(**session, live_peers);
-    log().warning << "LeaveCall: the call's people could not be read call_id=" << call_id
+    log().warning << "LeaveCall: the call's people could not be read call_id=" << pp::logging::LogId(call_id)
                   << (group ? " (a group's: left, the call not ended for the others)" : " (1:1: ended)")
                   << " err=" << rows.error().message;
     if (group) {
@@ -1384,9 +1393,9 @@ void CallSessionWorkflow::SweepExpiredInvites() {
         CallSessionLogic::ShouldAutoLeaveOutboundUnanswered(true, false, (*active)->created_at, now)) {
       const std::string call_id = (*active)->call_id;
       if (calling->Id() == call_id) {
-        log().warning << "outbound unanswered timeout call_id=" << call_id;
+        log().warning << "outbound unanswered timeout call_id=" << pp::logging::LogId(call_id);
         if (auto left = LeaveCall(call_id, LiveCallEndReason::Unanswered); !left) {
-          log().warning << "outbound unanswered LeaveCall failed call_id=" << call_id
+          log().warning << "outbound unanswered LeaveCall failed call_id=" << pp::logging::LogId(call_id)
                         << " err=" << left.error().message;
           auto session = sessions_.LoadSession(call_id);
           if (session && session->has_value() && (*session)->state != CallSessionState::Ended) {
@@ -1477,16 +1486,18 @@ Roe<std::optional<std::string>> CallSessionWorkflow::HandleInboundInvite(
   const std::string& inviter = sender_identity; // ShouldIgnoreInvite: the inviter is the sender
   const std::optional<CallSession> crossed = CrossedCall(*invite, inviter, local_identity);
   if (crossed && crossed->call_id < invite->call_id) {
-    log().info << "Calling each other: our call_id=" << crossed->call_id << " wins over call_id=" << invite->call_id
-               << " from " << inviter;
+    log().info << "Calling each other: our call_id=" << pp::logging::LogId(crossed->call_id)
+               << " wins over call_id=" << pp::logging::LogId(invite->call_id) << " from "
+               << pp::logging::LogId(inviter);
     SwallowCrossedInvite(*invite, inviter);
     return Answer{};
   }
   if (!crossed) {
     if (auto merged = CrossedAnsweredCall(*invite, inviter, local_identity)) {
       // Ringing it over the call both are in, answered, ended that call and joined one the inviter had left.
-      log().info << "Calling each other: call_id=" << invite->call_id << " from " << inviter
-                 << " crossed our call_id=" << merged->call_id << ", which they answered — dropped";
+      log().info << "Calling each other: call_id=" << pp::logging::LogId(invite->call_id) << " from "
+                 << pp::logging::LogId(inviter) << " crossed our call_id=" << pp::logging::LogId(merged->call_id)
+                 << ", which they answered — dropped";
       SwallowCrossedInvite(*invite, inviter);
       return Answer{};
     }
@@ -1516,17 +1527,19 @@ Roe<std::optional<std::string>> CallSessionWorkflow::HandleInboundInvite(
   }
   if (join_requested_until_ms_.erase(invite->call_id) > 0) {
     // V053: the answer to our join request — accept it as asked (no ring).
-    log().info << "Joining call_id=" << invite->call_id << " (invite from " << inviter << ")";
+    log().info << "Joining call_id=" << pp::logging::LogId(invite->call_id) << " (invite from "
+               << pp::logging::LogId(inviter) << ")";
     pending_accept_voice_only_ = !session->video_allowed;
     reports_.Emit(workflow_report::Changed{});
     return Answer{invite->call_id};
   }
   if (crossed) {
     // Their call wins: ours gives way (no history entry) and theirs is answered as ours was placed.
-    log().info << "Calling each other: call_id=" << invite->call_id << " from " << inviter
-               << " wins over our call_id=" << crossed->call_id << " — answering it";
+    log().info << "Calling each other: call_id=" << pp::logging::LogId(invite->call_id) << " from "
+               << pp::logging::LogId(inviter) << " wins over our call_id=" << pp::logging::LogId(crossed->call_id)
+               << " — answering it";
     if (auto left = LeaveCall(crossed->call_id, LiveCallEndReason::Merged); !left) {
-      log().warning << "Calling each other: leaving call_id=" << crossed->call_id
+      log().warning << "Calling each other: leaving call_id=" << pp::logging::LogId(crossed->call_id)
                     << " failed: " << left.error().message;
     }
     pending_accept_voice_only_ = !crossed->video_allowed;
@@ -1596,15 +1609,16 @@ bool CallSessionWorkflow::ShouldIgnoreInvite(const CallInviteDetail& invite, con
   // naming someone else would ring as that caller, send our accept to them, and make them the
   // call's initiator — whom SenderIsInCall then trusts.
   if (!invite.inviter_identity.empty() && invite.inviter_identity != sender_identity) {
-    log().warning << "CallInvite ignored: inviter " << invite.inviter_identity << " is not the sender "
-                  << sender_identity << " call_id=" << invite.call_id;
+    log().warning << "CallInvite ignored: inviter " << pp::logging::LogId(invite.inviter_identity)
+                  << " is not the sender " << pp::logging::LogId(sender_identity)
+                  << " call_id=" << pp::logging::LogId(invite.call_id);
     return true;
   }
   // Already joined this call — ignore redelivered / duplicate invites (would demote to Ringing
   // and flicker ring chrome over the in-call banner).
   if (auto existing = sessions_.FindParticipant(invite.call_id, local_identity);
       existing && existing->has_value() && (*existing)->state == CallParticipantState::Joined) {
-    log().info << "CallInvite ignored; already joined call_id=" << invite.call_id;
+    log().info << "CallInvite ignored; already joined call_id=" << pp::logging::LogId(invite.call_id);
     return true;
   }
   // MC002 3: the caller's copy of the group first — behind or ahead, the conversation asks the caller for a catch-up.
@@ -1618,12 +1632,12 @@ bool CallSessionWorkflow::ShouldIgnoreInvite(const CallInviteDetail& invite, con
             : GroupCopyOrder::Unknown;
     if (KnownOutOfGroup(*invite.origin_group_id, sender_identity)) {
       if (order != GroupCopyOrder::Behind) {
-        log().info << "CallInvite ignored; sender not in the group call_id=" << invite.call_id;
+        log().info << "CallInvite ignored; sender not in the group call_id=" << pp::logging::LogId(invite.call_id);
         return true;
       }
       log().info << "CallInvite from a sender our copy of the group does not list rings: their copy is newer "
                     "(catching up) call_id="
-                 << invite.call_id;
+                 << pp::logging::LogId(invite.call_id);
     }
   }
   // A replayed invite for a call this device already ended must not re-arm the ring (it hijacked the accept button
@@ -1631,7 +1645,7 @@ bool CallSessionWorkflow::ShouldIgnoreInvite(const CallInviteDetail& invite, con
   if (auto ended = sessions_.LoadSession(invite.call_id); ended && ended->has_value() &&
                                                           (*ended)->state == CallSessionState::Ended &&
                                                           !join_requested_until_ms_.contains(invite.call_id)) {
-    log().info << "CallInvite ignored (ended session) call_id=" << invite.call_id;
+    log().info << "CallInvite ignored (ended session) call_id=" << pp::logging::LogId(invite.call_id);
     return true;
   }
   // When we charge (local floor > 0), auto-reject offers below floor.
@@ -1651,7 +1665,7 @@ bool CallSessionWorkflow::ShouldIgnoreInvite(const CallInviteDetail& invite, con
       // V053: too late to ring, not too late to join — the group's call may still be going on.
       RecordMissedGroupCall(invite, sender_identity, local_identity, relay_created_at_ms.value_or(now));
     }
-    log().warning << "CallInvite dropped as stale call_id=" << invite.call_id
+    log().warning << "CallInvite dropped as stale call_id=" << pp::logging::LogId(invite.call_id)
                   << " expires_at=" << (invite.expires_at ? std::to_string(*invite.expires_at) : "none")
                   << " now=" << now
                   << " relay_created=" << (relay_created_at_ms ? std::to_string(*relay_created_at_ms) : "none")
@@ -1661,7 +1675,7 @@ bool CallSessionWorkflow::ShouldIgnoreInvite(const CallInviteDetail& invite, con
   // Near-live invite: re-arm ring TTL from local receipt (skew-safe). Relay-age gate already
   // dropped long-backlogged inbox rows when create/now samples were present.
   if (CallSessionLogic::IsInviteExpired(invite, now)) {
-    log().info << "CallInvite past wire expires_at; re-arming locally call_id=" << invite.call_id
+    log().info << "CallInvite past wire expires_at; re-arming locally call_id=" << pp::logging::LogId(invite.call_id)
                << " expires_at=" << (invite.expires_at ? std::to_string(*invite.expires_at) : "none") << " now=" << now;
   }
   return false;
@@ -1787,11 +1801,13 @@ Roe<void> CallSessionWorkflow::HandleInboundAccept(const std::string& detail_jso
     return accept.error();
   }
   if (!accept->identity.empty() && accept->identity != sender_identity) {
-    log().warning << "Inbound CallAccept dropped: names " << accept->identity << " but comes from " << sender_identity;
+    log().warning << "Inbound CallAccept dropped: names " << pp::logging::LogId(accept->identity) << " but comes from "
+                  << pp::logging::LogId(sender_identity);
     return {};
   }
   const std::string identity = sender_identity;
-  log().info << "Inbound CallAccept call_id=" << accept->call_id << " from=" << identity;
+  log().info << "Inbound CallAccept call_id=" << pp::logging::LogId(accept->call_id)
+             << " from=" << pp::logging::LogId(identity);
   return ApplyRemoteAccept(*accept, identity, local_identity, /*implicit=*/false);
 }
 
@@ -1804,7 +1820,7 @@ Roe<void> CallSessionWorkflow::ApplyImplicitAccept(const std::string& call_id, c
     return {};
   }
   log().info << "Implicit CallAccept (the callee arrived under the call's key before its CallAccept) call_id="
-             << call_id << " from=" << identity;
+             << pp::logging::LogId(call_id) << " from=" << pp::logging::LogId(identity);
   CallAcceptDetail accept;
   accept.call_id = call_id;
   accept.identity = identity;
@@ -1820,8 +1836,9 @@ Roe<void> CallSessionWorkflow::ApplyAcceptOnLeg(const std::string& call_id, cons
     return accept.error();
   }
   if (accept->call_id != call_id || (!accept->identity.empty() && accept->identity != identity)) {
-    log().warning << "accept on the leg dropped: names call " << accept->call_id << " / " << accept->identity
-                  << " on the leg of " << call_id << " / " << identity;
+    log().warning << "accept on the leg dropped: names call " << pp::logging::LogId(accept->call_id) << " / "
+                  << pp::logging::LogId(accept->identity) << " on the leg of " << pp::logging::LogId(call_id) << " / "
+                  << pp::logging::LogId(identity);
     return {};
   }
   // Only while the answer is still on the way: the message's copy (or an earlier leg's) already applied it.
@@ -1834,7 +1851,8 @@ Roe<void> CallSessionWorkflow::ApplyAcceptOnLeg(const std::string& call_id, cons
   if (!on_the_way) {
     return {};
   }
-  log().info << "CallAccept on the leg call_id=" << call_id << " from=" << identity;
+  log().info << "CallAccept on the leg call_id=" << pp::logging::LogId(call_id)
+             << " from=" << pp::logging::LogId(identity);
   if (accept->libp2p_peer_id.empty()) {
     accept->libp2p_peer_id = peer_id;
   }
@@ -1858,7 +1876,8 @@ Roe<void> CallSessionWorkflow::ApplyRemoteAccept(const CallAcceptDetail& accept,
     return session.error();
   }
   if (session->has_value() && (*session)->state == CallSessionState::Ended) {
-    log().info << "Inbound CallAccept ignored (ended session) call_id=" << accept.call_id << " from=" << identity;
+    log().info << "Inbound CallAccept ignored (ended session) call_id=" << pp::logging::LogId(accept.call_id)
+               << " from=" << pp::logging::LogId(identity);
     reports_.Emit(workflow_report::Changed{});
     return {};
   }
@@ -1938,7 +1957,7 @@ Roe<std::optional<CallSession>> CallSessionWorkflow::CommitRemoteJoin(const Call
     if (accept.video_allowed && !*accept.video_allowed && session->video_allowed &&
         CallSessionLogic::VoiceAnswerNarrowsCall(*session)) {
       session->video_allowed = false;
-      log().info << "call accept voice-only → video disallowed call_id=" << accept.call_id;
+      log().info << "call accept voice-only → video disallowed call_id=" << pp::logging::LogId(accept.call_id);
     }
     (void)sessions_.UpsertSession(*session);
   }
@@ -1979,13 +1998,14 @@ Roe<void> CallSessionWorkflow::HandleInboundDecline(const std::string& detail_js
   // MC003: a decline is its own account's word, and never over a join (another device of a joined account may still
   // decline its own ring).
   if (!sender_identity.empty() && identity != sender_identity) {
-    log().info << "CallDecline ignored: it names someone else call_id=" << decline->call_id
-               << " from=" << sender_identity << " names=" << identity;
+    log().info << "CallDecline ignored: it names someone else call_id=" << pp::logging::LogId(decline->call_id)
+               << " from=" << pp::logging::LogId(sender_identity) << " names=" << pp::logging::LogId(identity);
     return {};
   }
   if (auto row = sessions_.FindParticipant(decline->call_id, identity);
       row && row->has_value() && (*row)->state == CallParticipantState::Joined) {
-    log().info << "CallDecline ignored: they are in the call call_id=" << decline->call_id << " who=" << identity;
+    log().info << "CallDecline ignored: they are in the call call_id=" << pp::logging::LogId(decline->call_id)
+               << " who=" << pp::logging::LogId(identity);
     return {};
   }
   CallParticipant participant;
@@ -2005,9 +2025,9 @@ Roe<void> CallSessionWorkflow::HandleInboundDecline(const std::string& detail_js
     auto parts = sessions_.ListParticipants(decline->call_id);
     if (!parts) {
       const bool group = GroupCallWithoutRoster(**session, LivePeerCount(live_calls_, decline->call_id));
-      log().warning << "CallDecline: the call's people could not be read call_id=" << decline->call_id
-                    << " from=" << identity << (group ? " (a group's: decided later)" : " (1:1: ended)")
-                    << " err=" << parts.error().message;
+      log().warning << "CallDecline: the call's people could not be read call_id="
+                    << pp::logging::LogId(decline->call_id) << " from=" << pp::logging::LogId(identity)
+                    << (group ? " (a group's: decided later)" : " (1:1: ended)") << " err=" << parts.error().message;
       if (!group) {
         // The only one asked said no: the end, no count needed.
         std::optional<int64_t> duration;
@@ -2069,12 +2089,14 @@ void CallSessionWorkflow::NoteParticipantLost(const std::string& call_id, const 
   if (auto remaining = JoinedWithout(call_id, identity); remaining) {
     const auto coordinator = CallSessionLogic::SelectEpochCoordinator(*remaining);
     if (coordinator && *coordinator != *local) {
-      log().warning << "can't hear a participant; kept in the call, the key's coordinator decides call_id=" << call_id
-                    << " who=" << identity << " coordinator=" << *coordinator;
+      log().warning << "can't hear a participant; kept in the call, the key's coordinator decides call_id="
+                    << pp::logging::LogId(call_id) << " who=" << pp::logging::LogId(identity)
+                    << " coordinator=" << *coordinator;
       return;
     }
   } // unreadable: taken as gone, as before (ParticipantGone decides later)
-  log().warning << "participant lost connection call_id=" << call_id << " who=" << identity;
+  log().warning << "participant lost connection call_id=" << pp::logging::LogId(call_id)
+                << " who=" << pp::logging::LogId(identity);
   (void)ParticipantGone(call_id, identity, *local);
 }
 
@@ -2085,8 +2107,8 @@ void CallSessionWorkflow::NotePublisherHeard(const std::string& call_id, const s
       (*row)->state == CallParticipantState::Joined || (*row)->state == CallParticipantState::Left) {
     return;
   }
-  log().info << "taken as joined: their frames open under the call's key call_id=" << call_id << " who=" << identity
-             << " was=" << CallParticipantStateToString((*row)->state);
+  log().info << "taken as joined: their frames open under the call's key call_id=" << pp::logging::LogId(call_id)
+             << " who=" << pp::logging::LogId(identity) << " was=" << CallParticipantStateToString((*row)->state);
   CallParticipant joined = **row;
   joined.state = CallParticipantState::Joined;
   (void)WriteParticipant(joined);
@@ -2117,7 +2139,8 @@ Roe<void> CallSessionWorkflow::ParticipantGone(const std::string& call_id, const
   // The relay inbox replays old call-control; an ended call's Leave must not re-run EndCallLocal (which stops whatever
   // media a newer call is using).
   if (session && session->has_value() && (*session)->state == CallSessionState::Ended) {
-    log().info << "Inbound CallLeave ignored (ended session) call_id=" << call_id << " from=" << identity;
+    log().info << "Inbound CallLeave ignored (ended session) call_id=" << pp::logging::LogId(call_id)
+               << " from=" << pp::logging::LogId(identity);
     return {};
   }
   if (identity == local_identity) {
@@ -2140,9 +2163,9 @@ Roe<void> CallSessionWorkflow::ParticipantGone(const std::string& call_id, const
     auto rows = sessions_.ListParticipants(call_id);
     if (!rows) {
       const bool group = GroupCallWithoutRoster(**session, LivePeerCount(live_calls_, call_id));
-      log().warning << "a participant left but the call's people could not be read call_id=" << call_id
-                    << " who=" << identity << (group ? " (a group's: decided later)" : " (1:1: ended)")
-                    << " err=" << rows.error().message;
+      log().warning << "a participant left but the call's people could not be read call_id="
+                    << pp::logging::LogId(call_id) << " who=" << pp::logging::LogId(identity)
+                    << (group ? " (a group's: decided later)" : " (1:1: ended)") << " err=" << rows.error().message;
       if (!group) {
         // 1:1: its one peer is gone — the end, as ever; no count needed.
         std::optional<int64_t> duration;
@@ -2165,7 +2188,7 @@ Roe<void> CallSessionWorkflow::ParticipantGone(const std::string& call_id, const
     if (group && next != CallSessionState::Ended && remaining == 1 &&
         call_queries::JoinedRemoteIdentities(sessions_, call_id, local_identity).empty()) {
       alone_since_ms_[call_id] = util::MonotonicNowMs(); // V053: waiting for others, for a while
-      log().info << "Alone in group call call_id=" << call_id;
+      log().info << "Alone in group call call_id=" << pp::logging::LogId(call_id);
     }
     if (next == CallSessionState::Ended) {
       std::optional<int64_t> duration;
@@ -2197,7 +2220,8 @@ void CallSessionWorkflow::NotePeerEndedCall(const std::string& call_id, const st
   if (who.empty()) {
     return;
   }
-  log().info << "the peer ended the call on its device; waiting for its leave call_id=" << call_id << " peer=" << who;
+  log().info << "the peer ended the call on its device; waiting for its leave call_id=" << pp::logging::LogId(call_id)
+             << " peer=" << pp::logging::LogId(who);
   const uint64_t bye = ++last_peer_bye_;
   pending_peer_byes_[PeerByeKey(call_id, who)] = bye;
   (void)outbox_.After(peer_bye_leave_grace_, workflow_event::PeerByeGraceOver{call_id, who, followup_epoch_, bye});
@@ -2227,8 +2251,8 @@ void CallSessionWorkflow::EndForPeerBye(const workflow_event::PeerByeGraceOver& 
       !peer->has_value() || (*peer)->state != CallParticipantState::Joined || !local) {
     return; // its call_leave came (or the call ended some other way)
   }
-  log().info << "no leave followed the peer's bye: taking it as the leave call_id=" << over.call_id
-             << " peer=" << over.peer;
+  log().info << "no leave followed the peer's bye: taking it as the leave call_id=" << pp::logging::LogId(over.call_id)
+             << " peer=" << pp::logging::LogId(over.peer);
   (void)ParticipantGone(over.call_id, over.peer, *local);
 }
 
@@ -2250,8 +2274,9 @@ Roe<void> CallSessionWorkflow::HandleInboundRoster(const std::string& detail_jso
     return applied.error();
   }
   for (const std::string& who : applied->demotions_refused) {
-    log().info << "CallRoster: not taken out of the call on the sender's word call_id=" << roster->call_id
-               << " from=" << sender_identity << " who=" << who;
+    log().info << "CallRoster: not taken out of the call on the sender's word call_id="
+               << pp::logging::LogId(roster->call_id) << " from=" << pp::logging::LogId(sender_identity)
+               << " who=" << pp::logging::LogId(who);
   }
   if (local) {
     AnswerARosterThatLacksSomeone(*roster, sender_identity, *local);
@@ -2385,7 +2410,7 @@ Roe<void> CallSessionWorkflow::StopRingingAnsweredElsewhere(const std::string& c
     return {}; // not ringing here (taken here too, or already over): nothing to stop
   }
   (void)sessions_.UpdateInviteStatus(call_id, local_identity, "expired");
-  log().info << "call answered on another of our devices: ringing stopped call_id=" << call_id;
+  log().info << "call answered on another of our devices: ringing stopped call_id=" << pp::logging::LogId(call_id);
   return EndCallLocal(**session, std::nullopt, LiveCallEndReason::AnsweredElsewhere);
 }
 
@@ -2397,7 +2422,8 @@ Roe<void> CallSessionWorkflow::HandleInboundEnded(const std::string& detail_json
   }
   if (auto rows = sessions_.ListParticipants(ended->call_id);
       rows && !CallSessionLogic::CallEndedStands(*rows, sender_identity, local_identity)) {
-    log().info << "call_ended from " << sender_identity << ", no longer in call_id=" << ended->call_id
+    log().info << "call_ended from " << pp::logging::LogId(sender_identity)
+               << ", no longer in call_id=" << pp::logging::LogId(ended->call_id)
                << ", while others are: the call goes on";
     return {};
   }
@@ -2485,7 +2511,7 @@ Roe<void> CallSessionWorkflow::SendJoinRequest(const std::string& call_id, const
   join_requested_until_ms_[call_id] = util::MonotonicNowMs() + CallSessionLogic::kJoinRequestTimeoutMs;
   join_any_retry_sent_.erase(call_id);
   SendToEveryoneOffered(call_id, CallControlType::CallJoinRequest, *detail, "Joining the call", local_identity);
-  log().info << "Join requested call_id=" << call_id;
+  log().info << "Join requested call_id=" << pp::logging::LogId(call_id);
   return {};
 }
 
@@ -2504,7 +2530,8 @@ Roe<void> CallSessionWorkflow::RejoinCall(const std::string& call_id) {
     return Error("You are no longer in this group");
   }
   rejoining_in_place_.insert(call_id);
-  log().info << "Asking back into call_id=" << call_id << " (cut off: the others took this device as gone)";
+  log().info << "Asking back into call_id=" << pp::logging::LogId(call_id)
+             << " (cut off: the others took this device as gone)";
   return SendJoinRequest(call_id, *local);
 }
 
@@ -2529,7 +2556,8 @@ void CallSessionWorkflow::EndOurPartToRejoin(const std::string& call_id, const s
   if (!session || !session->has_value() || (*session)->state == CallSessionState::Ended) {
     return;
   }
-  log().info << "Rejoining call_id=" << call_id << ": this device's part ends here, the invite takes it back in";
+  log().info << "Rejoining call_id=" << pp::logging::LogId(call_id)
+             << ": this device's part ends here, the invite takes it back in";
   CallParticipant self;
   self.call_id = call_id;
   self.identity = local_identity;
@@ -2566,7 +2594,8 @@ Roe<void> CallSessionWorkflow::HandleInboundJoinRequest(const std::string& detai
       !reads_.InGroup(*(*call)->origin_group_id, sender_identity)) {
     // V062 4: a guest who left asks in vain too (not in the group); a guest's own device holds no roster and lets
     // nobody in this way.
-    log().info << "Join request dropped (not in the group) call_id=" << request->call_id << " from=" << sender_identity;
+    log().info << "Join request dropped (not in the group) call_id=" << pp::logging::LogId(request->call_id)
+               << " from=" << pp::logging::LogId(sender_identity);
     return {};
   }
   // Only someone in the call can let them in (it has the key, the roster and the hop).
@@ -2585,7 +2614,8 @@ Roe<void> CallSessionWorkflow::HandleInboundJoinRequest(const std::string& detai
   if (!request->any && !call_queries::IsStickyInitiator(sessions_, request->call_id, local_identity)) {
     return {};
   }
-  log().info << "Join request call_id=" << request->call_id << " from=" << sender_identity << " — inviting";
+  log().info << "Join request call_id=" << pp::logging::LogId(request->call_id)
+             << " from=" << pp::logging::LogId(sender_identity) << " — inviting";
   return InviteParticipant(request->call_id, sender_identity, {}, /*reply_to_join=*/true);
 }
 
@@ -2625,7 +2655,8 @@ void CallSessionWorkflow::LogUncheckedEntries(const CallSession& session, const 
         entry.brought_by.empty() ? std::nullopt : StandingIn(session, entry.brought_by);
     if (!TakesCallRosterEntry(StandingIn(session, entry.identity), entry.brought_by, bringer)) {
       log().info << "Roster entry kept unchecked (not a member here, nor brought by one allowed to) call_id="
-                 << session.call_id << " who=" << entry.identity << " brought_by=" << entry.brought_by;
+                 << pp::logging::LogId(session.call_id) << " who=" << pp::logging::LogId(entry.identity)
+                 << " brought_by=" << entry.brought_by;
     }
   }
 }
@@ -2670,7 +2701,8 @@ Roe<void> CallSessionWorkflow::RemoveFromCall(const std::string& call_id, const 
   if (host_.wire.send_to_each) {
     host_.wire.send_to_each(peers, CallControlType::CallRemove, *detail, "Removed from the call");
   }
-  log().info << "Guest removed from the call call_id=" << call_id << " who=" << identity;
+  log().info << "Guest removed from the call call_id=" << pp::logging::LogId(call_id)
+             << " who=" << pp::logging::LogId(identity);
   return ParticipantGone(call_id, identity, *local);
 }
 
@@ -2693,11 +2725,12 @@ Roe<void> CallSessionWorkflow::HandleInboundRemove(const std::string& detail_jso
   check.target_labelled_guest = row && row->has_value() && !(*row)->brought_by.empty();
   switch (DecideCallRemove(check)) {
     case CallRemoveVerdict::Refused:
-      log().info << "call_remove refused call_id=" << remove->call_id << " who=" << remove->identity
-                 << " from=" << sender_identity;
+      log().info << "call_remove refused call_id=" << pp::logging::LogId(remove->call_id)
+                 << " who=" << pp::logging::LogId(remove->identity) << " from=" << pp::logging::LogId(sender_identity);
       return {};
     case CallRemoveVerdict::Leave: {
-      log().info << "Removed from the call by " << sender_identity << " — leaving call_id=" << remove->call_id;
+      log().info << "Removed from the call by " << pp::logging::LogId(sender_identity)
+                 << " — leaving call_id=" << pp::logging::LogId(remove->call_id);
       const LiveCall* call = live_calls_.Find(remove->call_id);
       if (call && call->State() == LiveCallState::Ringing) {
         (void)DeclineInvite(remove->call_id);
@@ -2714,8 +2747,8 @@ Roe<void> CallSessionWorkflow::HandleInboundRemove(const std::string& detail_jso
       (*row)->state == CallParticipantState::Declined || (*row)->state == CallParticipantState::Missed) {
     return {};
   }
-  log().info << "Guest removed from the call call_id=" << remove->call_id << " who=" << remove->identity
-             << " by=" << sender_identity;
+  log().info << "Guest removed from the call call_id=" << pp::logging::LogId(remove->call_id)
+             << " who=" << pp::logging::LogId(remove->identity) << " by=" << pp::logging::LogId(sender_identity);
   return ParticipantGone(remove->call_id, remove->identity, local_identity);
 }
 
@@ -2745,7 +2778,7 @@ void CallSessionWorkflow::OnGroupMembersGone(const std::string& group_id, const 
       continue;
     }
     if (!identity || *identity == *local) {
-      log().info << "No longer in the group — leaving its call call_id=" << call_id;
+      log().info << "No longer in the group — leaving its call call_id=" << pp::logging::LogId(call_id);
       const LiveCall* call = live_calls_.Find(call_id);
       if (call && call->State() == LiveCallState::Ringing) {
         (void)DeclineInvite(call_id);
@@ -2763,12 +2796,13 @@ void CallSessionWorkflow::OnGroupMembersGone(const std::string& group_id, const 
         (*row)->state == CallParticipantState::Missed) {
       // Not in the call, yet holding a key: every invite carries the current one. Out of the group, they keep none
       // that works: the key moves on among who is in the call (the coordinator mints; nobody else does).
-      log().info << "Out of the group — the call's key moves on without them call_id=" << call_id
-                 << " who=" << *identity;
+      log().info << "Out of the group — the call's key moves on without them call_id=" << pp::logging::LogId(call_id)
+                 << " who=" << pp::logging::LogId(*identity);
       (void)MaybeRotateMediaKey(call_id, *identity);
       continue;
     }
-    log().info << "Out of the group — out of its call call_id=" << call_id << " who=" << *identity;
+    log().info << "Out of the group — out of its call call_id=" << pp::logging::LogId(call_id)
+               << " who=" << pp::logging::LogId(*identity);
     (void)ParticipantGone(call_id, *identity, *local);
   }
 }
@@ -2819,7 +2853,7 @@ void CallSessionWorkflow::ResolveUnreadRosters(const std::string& local_identity
         }
       }
     } else if (++pending.failed_reads < kUnreadRosterMaxReads) {
-      log().warning << "group call's people still unreadable; asking again call_id=" << call_id
+      log().warning << "group call's people still unreadable; asking again call_id=" << pp::logging::LogId(call_id)
                     << " reads=" << pending.failed_reads << " err=" << rows.error().message;
       pending.next_try_ms = mono_ms + unread_roster_retry_ms_;
       unread_roster_[call_id] = std::move(pending);
@@ -2831,7 +2865,7 @@ void CallSessionWorkflow::ResolveUnreadRosters(const std::string& local_identity
       remote_interest = !live->Peers().empty();
       log().warning << "group call's people unreadable after " << pending.failed_reads
                     << " reads; deciding from the live call's " << live->Peers().size()
-                    << " peer(s) call_id=" << call_id << " err=" << rows.error().message;
+                    << " peer(s) call_id=" << pp::logging::LogId(call_id) << " err=" << rows.error().message;
     }
     const bool remote_joined = std::any_of(remaining.begin(), remaining.end(), [&](const std::string& who) {
       return !who.empty() && who != local_identity;
@@ -2856,7 +2890,7 @@ void CallSessionWorkflow::ResolveUnreadRosters(const std::string& local_identity
       }
       if (!remote_joined && !alone_since_ms_.contains(call_id)) {
         alone_since_ms_[call_id] = mono_ms; // V053: waiting for others, for a while
-        log().info << "Alone in group call call_id=" << call_id;
+        log().info << "Alone in group call call_id=" << pp::logging::LogId(call_id);
       }
       (*session)->state = next;
       (void)sessions_.UpsertSession(**session);
@@ -2889,13 +2923,13 @@ void CallSessionWorkflow::SweepJoinsAndAloneCalls(const std::string& local_ident
     }
     if (rejoining_in_place_.erase(it->first) > 0) {
       // V067 8: still in the call; its group path decides what no answer means (ask again, wait alone, or leave).
-      log().info << "Ask back into call_id=" << it->first << " unanswered";
+      log().info << "Ask back into call_id=" << pp::logging::LogId(it->first) << " unanswered";
       join_any_retry_sent_.erase(it->first);
       it = join_requested_until_ms_.erase(it);
       continue;
     }
     // Nobody in the call answered: it is over (or no one left in it can reach us).
-    log().info << "Join request unanswered call_id=" << it->first << " — the call has ended";
+    log().info << "Join request unanswered call_id=" << pp::logging::LogId(it->first) << " — the call has ended";
     MarkEveryoneLeft(it->first, local_identity);
     reports_.Emit(workflow_report::Notice{Localized("call.notice.call_ended"), "call.notice.call_ended"});
     it = join_requested_until_ms_.erase(it);
@@ -2923,8 +2957,8 @@ void CallSessionWorkflow::SweepJoinsAndAloneCalls(const std::string& local_ident
       });
     } else if (++alone_unread_reads_[call_id] < kUnreadRosterMaxReads) {
       // A failed read is not "nobody else": looked at again in a second.
-      log().warning << "Alone in group call: the call's people could not be read; asking again call_id=" << call_id
-                    << " err=" << joined.error().message;
+      log().warning << "Alone in group call: the call's people could not be read; asking again call_id="
+                    << pp::logging::LogId(call_id) << " err=" << joined.error().message;
       it->second = mono_ms - CallSessionLogic::kAloneInGroupCallMs + unread_roster_retry_ms_;
       ++it;
       continue;
@@ -2933,13 +2967,13 @@ void CallSessionWorkflow::SweepJoinsAndAloneCalls(const std::string& local_ident
       alone_unread_reads_.erase(call_id);
       others = LivePeerCount(live_calls_, call_id) > 0;
       log().warning << "Alone in group call: the call's people still unreadable; the live call has "
-                    << LivePeerCount(live_calls_, call_id) << " peer(s) call_id=" << call_id
+                    << LivePeerCount(live_calls_, call_id) << " peer(s) call_id=" << pp::logging::LogId(call_id)
                     << " err=" << joined.error().message;
     }
     it = alone_since_ms_.erase(it);
     if (!others) {
       log().info << "Alone in group call for " << CallSessionLogic::kAloneInGroupCallMs / 1000
-                 << " s — leaving call_id=" << call_id;
+                 << " s — leaving call_id=" << pp::logging::LogId(call_id);
       (void)LeaveCall(call_id, LiveCallEndReason::LocalLeave);
     }
   }
@@ -2973,7 +3007,7 @@ void CallSessionWorkflow::RecordMissedGroupCall(const CallInviteDetail& invite, 
   self.identity = local_identity;
   self.state = CallParticipantState::Missed;
   (void)WriteParticipant(self);
-  log().info << "Missed group call recorded (joinable while it lasts) call_id=" << invite.call_id;
+  log().info << "Missed group call recorded (joinable while it lasts) call_id=" << pp::logging::LogId(invite.call_id);
   ReportMissedGroupRing(session); // too late to ring is still unanswered and undeclined
   reports_.Emit(workflow_report::Changed{});
 }

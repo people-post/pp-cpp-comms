@@ -6,6 +6,7 @@
 #include "calls/PeerCapsLogic.h"
 #include "core/runtime/AppLifecycle.h"
 #include "common/runtime/AppRuntime.h"
+#include "common/LogText.h"
 #include "live/types/MediaSessionsOwner.h"
 #include "mesh/reachability/Reachability.h"
 #include "mesh/reachability/AmpObservedAddrs.h"
@@ -230,7 +231,7 @@ void CallStack::NoteDisclosureAnswer(const std::string& call_id, const LiveCall*
       disclosure_logged_.clear(); // a few calls' worth; a forgotten call logs once more
     }
   }
-  log().info << "path disclosure call_id=" << call_id << " " << line;
+  log().info << "path disclosure call_id=" << pp::logging::LogId(call_id) << " " << line;
 }
 
 void CallStack::DetachMeshMedia() {
@@ -722,7 +723,7 @@ void CallStack::AbortCallMediaForShutdownOnOwner() {
   // leave Connecting instead of sitting on a half-open stream after we detach.
   if (call_sessions_) {
     if (auto active = reads_->ActiveLocalCall(); active && active->has_value()) {
-      log().info << "AbortCallMediaForShutdown LeaveCall call_id=" << (*active)->call_id;
+      log().info << "AbortCallMediaForShutdown LeaveCall call_id=" << pp::logging::LogId((*active)->call_id);
       (void)call_sessions_->LeaveCall((*active)->call_id, LiveCallEndReason::Shutdown);
     }
   }

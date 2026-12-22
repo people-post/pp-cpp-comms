@@ -87,6 +87,7 @@
 #include <unordered_set>
 
 #include "common/ValueJson.h"
+#include "common/LogText.h"
 #include "messaging/types/Names.h"
 
 namespace pp::messaging {
@@ -2800,7 +2801,8 @@ void ConversationsHub::BindGroupRosterSyncFamily() {
         AppRuntime::PostWorkerNormal([this, request = std::move(request), asker = std::move(asker)]() {
           if (group_membership_) {
             if (auto answered = group_membership_->AnswerRosterRequest(request, asker); !answered) {
-              log().warning << "Roster answer to " << asker << " failed: " << answered.error().message;
+              log().warning << "Roster answer to " << pp::logging::LogId(asker)
+                            << " failed: " << answered.error().message;
             }
           }
         });

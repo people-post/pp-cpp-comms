@@ -158,3 +158,4 @@ CI's lint job runs, and each can run locally:
 | `scripts/check/check_core_cmake_copies.sh` | the CMake modules a root loads before fetching pp-cpp-core are core's at its pin |
 | `scripts/check/check_common_cmake_copies.sh` | `cmake/PpFetchPin.cmake` is pp-cpp-common's at its pin |
 | `scripts/check/check_third_party_notices.py` | `THIRD_PARTY_NOTICES.md` is in step with `third_party/UPSTREAM.json`, `third_party/` and what the build fetches (pp-cpp-common's script, copied unchanged) |
+| `scripts/check/check_log_text.py` | a log line writes an account, device or peer id only through `LogId` and an address only through `LogAddress` (`common/LogText.h`; pp-cpp-common's script, copied unchanged) |

@@ -8,6 +8,7 @@
 #include "core/people/MeshHopPolicy.h"
 #include "core/types/MultiaddrPeerId.h"
 #include "common/runtime/AppRuntime.h"
+#include "common/LogText.h"
 #include "mesh/reachability/AmpObservedAddrs.h"
 #include "mesh/reachability/Reachability.h"
 
@@ -241,7 +242,8 @@ void PeerAccess::RegisterEndpoints(const std::string& peer_key, const std::vecto
     }
   }
   if (target.empty()) {
-    log().debug << "addresses naming no PeerId for " << peer_key << ": not booked (no one device to book them under)";
+    log().debug << "addresses naming no PeerId for " << pp::logging::LogId(peer_key)
+                << ": not booked (no one device to book them under)";
     return;
   }
   Book(target, unnamed);

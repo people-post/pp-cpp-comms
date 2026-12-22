@@ -5,6 +5,7 @@
 
 #include "common/Logger.h"
 #include "common/Utilities.h"
+#include "common/LogText.h"
 
 #include <utility>
 #include "conversation/types/Names.h"
@@ -39,7 +40,7 @@ Roe<void> ApplyRequest(IGroupRosterStore& roster, const std::string& local_accou
   }
   const bool answering = *member && asker != local_account && answer;
   logging::getLogger(kGroupRosterSyncLogger).info << "Roster request group_id=" << request->group_id
-                                                  << " from=" << asker
+                                                  << " from=" << pp::logging::LogId(asker)
                                                   << (answering ? " (answering)" : " (not a member here: no answer)");
   if (answering) {
     answer(std::move(*request), asker);
@@ -90,7 +91,7 @@ Roe<void> ApplySiblingDissolved(IGroupRosterStore& roster, const std::string& lo
                                 const std::string& sender, const DissolvedFn& on_dissolved) {
   if (sender != local_account) {
     logging::getLogger(kGroupRosterSyncLogger).info << "sibling dissolve refused (not from our own account) from="
-                                                    << sender;
+                                                    << pp::logging::LogId(sender);
     return {}; // only our own devices speak for our account
   }
   auto statement = group_roster_sync_codec::DecodeStatement(detail);

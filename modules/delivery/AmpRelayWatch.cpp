@@ -10,6 +10,7 @@
 #include <utility>
 #include "common/Logger.h"
 #include "common/ValueJson.h"
+#include "common/LogText.h"
 #include "delivery/types/Names.h"
 
 namespace pp::delivery {
@@ -151,7 +152,8 @@ struct AmpRelayWatch::State : std::enable_shared_from_this<State> {
     // The relay's close, a reset or the link dropping (our own Close comes after `gen` ended: ignored).
     handlers.on_closed = [weak, gen](const pp::amp::ChannelEnd& end) {
       if (auto s = weak.lock(); s && s->Current(gen)) {
-        logging::getLogger("AmpRelayWatch").info << "watch on " << s->options.relay_peer_id << " closed: " << end.text;
+        logging::getLogger("AmpRelayWatch").info << "watch on " << pp::logging::LogId(s->options.relay_peer_id)
+                                                 << " closed: " << end.text;
         s->Fail(gen, false);
       }
     };
@@ -210,8 +212,8 @@ struct AmpRelayWatch::State : std::enable_shared_from_this<State> {
       // Refused: answered like any call, then closed.
       auto answer = ReadRelayAmpAnswer(frame);
       const bool client_error = answer && answer->status >= 400 && answer->status < 500;
-      logging::getLogger("AmpRelayWatch").warning << "watch refused by " << options.relay_peer_id << ": "
-                                                  << (answer ? answer->body : frame);
+      logging::getLogger("AmpRelayWatch").warning << "watch refused by " << pp::logging::LogId(options.relay_peer_id)
+                                                  << ": " << (answer ? answer->body : frame);
       if (answer && options.on_refused) {
         OnWorker([on_refused = options.on_refused, answer = *answer] { on_refused(answer); });
       }
@@ -248,7 +250,8 @@ struct AmpRelayWatch::State : std::enable_shared_from_this<State> {
       quiet = Now() - last_frame_ms;
     }
     if (quiet >= options.silence_ms) {
-      logging::getLogger("AmpRelayWatch").info << "watch on " << options.relay_peer_id << " silent: opening again";
+      logging::getLogger("AmpRelayWatch").info << "watch on " << pp::logging::LogId(options.relay_peer_id)
+                                               << " silent: opening again";
       Fail(gen, false);
     } else {
       CheckSilenceAfter(gen, options.silence_ms - quiet);
