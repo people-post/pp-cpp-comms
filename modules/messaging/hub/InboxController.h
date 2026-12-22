@@ -138,6 +138,7 @@ public:
 
   using ThreadChangedCallback = std::function<void()>;
   void SetOnThreadChanged(ThreadChangedCallback callback);
+  /** The thread list changed: the callback runs on the UI thread (posted while the runtime runs, from any thread). */
   void NotifyThreadChanged();
 
   void SetProfileDataDir(std::string profile_dir);
