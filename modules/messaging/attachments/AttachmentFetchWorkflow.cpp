@@ -163,6 +163,11 @@ void AttachmentFetchWorkflow::SetFetchDependencies(IThreadStore* store, Contacts
   store_ = store;
   contacts_ = contacts;
   identity_ = identity;
+  SetPeerClient(peer_client);
+}
+
+void AttachmentFetchWorkflow::SetPeerClient(IChatBlobPeerClient* peer_client) {
+  std::lock_guard lock(mutex_);
   peer_client_ = peer_client;
 }
 
@@ -662,10 +667,10 @@ void AttachmentFetchWorkflow::EnqueueJob(Job job, const bool force) {
   AttachmentFetchContext fetch_context;
   fetch_context.thread_id = job.thread_id;
   fetch_context.store = store_;
-  fetch_context.peer_client = peer_client_;
   fetch_context.profile_data_dir = profile_dir_;
   {
     std::lock_guard lock(mutex_);
+    fetch_context.peer_client = peer_client_;
     fetch_context.node_stores = node_stores_;
   }
   SetOfferedPlaces(fetch_context, file_offers_);
@@ -1160,12 +1165,12 @@ void AttachmentFetchWorkflow::RunJobAsync(Job job, std::function<void()> on_done
   context.store = store_;
   context.contacts = contacts_;
   context.identity = identity_;
-  context.peer_client = peer_client_;
   context.profile_data_dir = profile_dir_;
   context.allow_local_cdn_for_test = allow_local_cdn_for_test_;
   context.run_peer_answer_inline_for_test = run_peer_answer_inline_for_test_;
   {
     std::lock_guard lock(mutex_);
+    context.peer_client = peer_client_;
     context.node_stores = node_stores_;
   }
   SetOfferedPlaces(context, file_offers_);

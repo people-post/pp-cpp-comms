@@ -2569,6 +2569,12 @@ void MeshDeliveryOrchestrator::SetAttachmentDownloads(AttachmentFetchWorkflow* d
 }
 
 bool MeshDeliveryOrchestrator::AttachAmpTransports(std::function<void(std::function<void()>)> worker_post) {
+  // A re-attach is a detach followed by an attach: what holds the transports lets go of them first, whatever the
+  // attach does next (the network moves its own transports off a node it is about to let go of).
+  if (chat_sync_) {
+    chat_sync_->SetPeerHistoryClient(nullptr);
+  }
+  card_service_.Attach(nullptr);
   if (!network_->Attach(std::move(worker_post))) {
     return false;
   }
