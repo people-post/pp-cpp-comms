@@ -3,7 +3,7 @@
 #include "delivery/AmpRelayTransport.h"
 #include "delivery/AmpStoreChannel.h"
 #include "core/net/NodeClaimCode.h"
-#include "delivery/AmpRelayWatch.h"
+#include "delivery/IRelayWatch.h"
 #include "delivery/NodeRelayMembers.h"
 #include "delivery/RelayInboxCoordinator.h"
 #include "delivery/hub/NodeRelayPayments.h"
@@ -175,7 +175,7 @@ private:
     std::shared_ptr<AmpRelayTransport> transport;
     std::shared_ptr<RelayMailboxClient> mailbox;
     std::shared_ptr<RelayRegistrationClient> registration;
-    std::shared_ptr<AmpRelayWatch> watch;
+    std::shared_ptr<IRelayWatch> watch;
     RelayId relay_id;
     std::shared_ptr<IRelayAudience> audience;
     /** The store's bytes channels (StoreReachOf). */
@@ -212,8 +212,9 @@ private:
   std::unique_ptr<NodeRelayPayments> payments_;
   AccountPorts account_ports_; // guarded by mu_
   mutable std::mutex mu_;
-  std::shared_ptr<PeerPort> call_port_;                    // guarded by mu_: the relay protocol, RelayCallPolicy
-  std::shared_ptr<PeerPort> watch_port_;                   // guarded by mu_: the relay protocol, RelayWatchPolicy
+  std::shared_ptr<PeerPort> call_port_; // guarded by mu_: the relay protocol, RelayCallPolicy
+  /** Makes a relay watch (null while detached): on the relay protocol's port with RelayWatchPolicy. Under mu_. */
+  std::function<std::shared_ptr<IRelayWatch>(RelayWatchOptions)> make_watch_;
   std::shared_ptr<PeerPort> store_port_;                   // guarded by mu_: the store's bytes, RelayStoreChannelPolicy
   std::function<void(std::function<void()>)> post_worker_; // guarded by mu_
   RelayAuthSigner signer_;                                 // guarded by mu_

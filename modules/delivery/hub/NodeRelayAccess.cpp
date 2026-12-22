@@ -1,6 +1,7 @@
 #include "delivery/hub/NodeRelayAccess.h"
 
 #include "delivery/AmpRelayIdentity.h"
+#include "delivery/AmpRelayWatch.h"
 
 #include "core/error/AppError.h"
 #include "core/net/RelayAudience.h"
@@ -354,7 +355,9 @@ void NodeRelayAccess::AttachMesh(PeerPorts& ports, std::function<void(std::funct
   {
     std::lock_guard lock(mu_);
     call_port_ = std::move(call);
-    watch_port_ = std::move(watch);
+    make_watch_ = [port = std::move(watch)](RelayWatchOptions options) -> std::shared_ptr<IRelayWatch> {
+      return std::make_shared<AmpRelayWatch>(port, std::move(options));
+    };
     store_port_ = std::move(store);
     post_worker_ = std::move(post_worker);
   }
@@ -366,7 +369,7 @@ void NodeRelayAccess::DetachMesh() {
   {
     std::lock_guard lock(mu_);
     call_port_ = nullptr;
-    watch_port_ = nullptr;
+    make_watch_ = nullptr;
     store_port_ = nullptr;
     post_worker_ = nullptr;
     going = std::move(clients_);
@@ -468,11 +471,10 @@ void NodeRelayAccess::Rebuild() {
 }
 
 void NodeRelayAccess::StartWatchLocked(Clients& clients) {
-  if (clients.watch || watch_port_ == nullptr) {
+  if (clients.watch || !make_watch_) {
     return;
   }
-  AmpRelayWatch::Options options;
-  options.port = watch_port_;
+  RelayWatchOptions options;
   const OurNodeRelaysList list = store_->List();
   const OurNodeRelay* relay = list.FindKey(clients.key);
   if (relay == nullptr) {
@@ -503,7 +505,7 @@ void NodeRelayAccess::StartWatchLocked(Clients& clients) {
   };
   options.post_worker = post_worker_;
   options.now_ms = [] { return util::MonotonicNowMs(); };
-  clients.watch = std::make_shared<AmpRelayWatch>(std::move(options));
+  clients.watch = make_watch_(std::move(options));
   clients.watch->Start();
 }
 

@@ -5,6 +5,7 @@
 #include "delivery/AmpRelayWatch.h"
 #include "delivery/AmpStoreChannel.h"
 #include "delivery/IAccountCardExchange.h"
+#include "delivery/IRelayWatch.h"
 #include "delivery/RelayClients.h"
 #include "delivery/types/IDirectMessageClient.h"
 #include "delivery/types/Lane.h"
@@ -36,6 +37,7 @@ TEST(TrafficClassesTest, EachPortNamesItsLane) {
   EXPECT_EQ(IChatHistoryPeerClient::kLane, Lane::Catchup);
   EXPECT_EQ(IChatBlobPeerClient::kLane, Lane::WantedFile);
   EXPECT_EQ(kRelayTransportLane, Lane::RelayService);
+  EXPECT_EQ(IRelayWatch::kLane, Lane::RelayService);
   EXPECT_EQ(kStoreChannelLane, Lane::WantedFile);
 }
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/net/RelayTransport.h"
+#include "delivery/IRelayWatch.h"
 #include "delivery/PeerPort.h"
 
 #include <chrono>
@@ -37,41 +38,27 @@ pp::amp::ChannelPolicy RelayWatchPolicy();
  * thread (none: inline); the opens are asynchronous and nothing parks. Callbacks that come after Stop or a later
  * opening are ignored; the watch may be destroyed at any time after Stop.
  */
-class AmpRelayWatch {
+class AmpRelayWatch : public IRelayWatch {
 public:
-  using WorkerPost = std::function<void(std::function<void()>)>;
-  using IoAfter = std::function<void(std::chrono::milliseconds, std::function<void()>)>;
+  using WorkerPost = RelayWatchOptions::WorkerPost;
+  using IoAfter = RelayWatchOptions::IoAfter;
 
-  struct Options {
+  /** Records' options (no `post_after`: the port's node's timers, AmpRuntime::PostAfter), and the port. */
+  struct Options : RelayWatchOptions {
     /** The relay protocol's port with RelayWatchPolicy (the timers are its node's lane). */
     std::shared_ptr<PeerPort> port;
-    std::string relay_peer_id;
-    std::vector<std::string> hints;
-    /** A fresh signed `poll_inbox` body (RelayMailboxClient::SignedPollInboxBody), on the worker. */
-    std::function<Roe<Object>()> signed_body;
-    /** Mail may be waiting: poll the relay. On the worker. */
-    std::function<void()> on_mail;
-    /** The relay refused the watch with this answer. On the worker. */
-    std::function<void(const RelayAnswer& answer)> on_refused;
-    WorkerPost post_worker;
-    /** Timers: the back-off and the silence check. None: the port's node's (AmpRuntime::PostAfter). */
-    IoAfter post_after;
-    /** Monotonic ms: when a frame was last heard. None: the steady clock. */
-    std::function<int64_t()> now_ms;
-    int64_t silence_ms = 90'000;
-    int64_t first_retry_ms = 2'000;
-    int64_t max_retry_ms = 300'000;
   };
 
   explicit AmpRelayWatch(Options options);
-  ~AmpRelayWatch();
+  /** On `port` (the relay protocol's, RelayWatchPolicy). */
+  AmpRelayWatch(std::shared_ptr<PeerPort> port, RelayWatchOptions options);
+  ~AmpRelayWatch() override;
   AmpRelayWatch(const AmpRelayWatch&) = delete;
   AmpRelayWatch& operator=(const AmpRelayWatch&) = delete;
 
-  void Start();
-  void Stop();
-  /** A watch is held now: its channel open and the watch sent. */
-  bool Watching() const;
+  void Start() override;
+  void Stop() override;
+  bool Watching() const override;
 
 private:
   struct State;

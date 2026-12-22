@@ -34,7 +34,7 @@ pp::amp::ChannelPolicy RelayWatchPolicy() {
   policy.read_once = false;
   policy.read_timeout = std::chrono::milliseconds{0};
   policy.keepalive = pp::amp::KeepaliveTier::Warm;
-  policy.traffic = AmpTrafficClassOf(kRelayTransportLane);
+  policy.traffic = AmpTrafficClassOf(IRelayWatch::kLane);
   return policy;
 }
 
@@ -291,6 +291,9 @@ struct AmpRelayWatch::State : std::enable_shared_from_this<State> {
 };
 
 AmpRelayWatch::AmpRelayWatch(Options options) : state_(std::make_shared<State>(std::move(options))) {}
+
+AmpRelayWatch::AmpRelayWatch(std::shared_ptr<PeerPort> port, RelayWatchOptions options)
+    : AmpRelayWatch(Options{std::move(options), std::move(port)}) {}
 
 AmpRelayWatch::~AmpRelayWatch() {
   Stop();
