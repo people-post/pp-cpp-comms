@@ -89,3 +89,7 @@ orchestrator; `HubMeshOwner` over messaging's `HubNetworkOwner`; `IRelayLinks`; 
 Both open points of R1 were accepted in R2's review (PHASES R4): records' `Audience` stays two values and the binding
 maps the network's setting to it; the link view takes option (a) (`Waiting`, a retry asked on the same port,
 `PeerLink::carried`).
+
+From the review of v0.53.1 (#122), for R4's facade work: the `SetOnThreadChanged` doc says that unwiring does not stop
+a call already posted (an app clears it behind the runtime's teardown gate); and `on_thread_changed_` is set on the
+owner's thread but read on any, a race that predates v0.53.1: set it once before the runtime runs, or guard it.
