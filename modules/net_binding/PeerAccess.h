@@ -5,6 +5,7 @@
 #include "delivery/IPeerReach.h"
 #include "net_binding/PeerPort.h"
 #include "net_binding/PeerWarmMarks.h"
+#include "common/Lifetime.h"
 #include "common/Module.h"
 #include "delivery/types/IDirectMessageClient.h"
 #include "delivery/types/RelayEnvelope.h"
@@ -29,6 +30,14 @@ struct Contact;
 namespace pp::delivery {
 
 /**
+ * Each of the directory's nodes with a PeerId and addresses, its addresses ranked for this device (best first), handed to
+ * `book`; a node with neither is skipped. The dial ranking stays the binding's (PeerAccess, RegisterDirectoryNodes).
+ */
+void ForEachRankedNode(
+    const std::vector<mesh::MeshDirectoryNode>& nodes,
+    const std::function<void(const std::string& peer_id, const std::vector<std::string>& ranked)>& book);
+
+/**
  * Reaching peers directly, on the records plane below the products (its third cut out of messaging's
  * MeshDeliveryOrchestrator): the node's protocol ports (the single entry; PeerPorts — the mesh's MeshPort in an app),
  * the direct-chat transport and the account-card exchange on them; who a key names (an account's devices — the PeerIds
@@ -49,7 +58,11 @@ namespace pp::delivery {
  * it): where an inbound direct-chat envelope goes (the receive pipeline) and an account's devices from its kept card.
  *
  * Threads: Attach / Detach and the setters on the owner's thread (the hub's, UI); the transports are safe to use from
- * any thread while attached; the warm marks and the alias book hold their own locks. The registrations and the reads go
+ * any thread, also held across a Detach (an empty shell then); the warm marks and the alias book hold their own locks.
+ * What an attach hands out that calls back into this (the targets' hooks, the inbound handler) is bound to that attach:
+ * Detach makes it a no-op and waits for a call of it in progress on another thread, so once Detach returns nothing of
+ * the attach reaches this or its Ports, and the owner may let both go (the destructor detaches). Ports must not wait for
+ * the thread that detaches. The registrations and the reads go
  * to the node's guest (its reads are what the io lane published while the host publishes link state); warming a link
  * never waits for the lane.
  */
@@ -81,13 +94,19 @@ public:
    * app's workers). Setup thread: the ports are made here.
    */
   bool Attach(PeerPorts* node, WorkerPost worker_post = {});
-  /** The transports go (they stop serving), then the warm marks. What rides the node is detached first. */
+  /**
+   * The transports go (they stop serving), then the warm marks; the hooks handed out since Attach go quiet, and a call
+   * of one in progress is waited for. What rides the node is detached first.
+   */
   void Detach();
   bool Attached() const { return node_ != nullptr; }
 
   /** The node the transports' ports are on (null while detached): messaging's history and blobs open there too. */
   PeerPorts* Node() const { return node_; }
-  /** Who a key names and how each may be reached (PeerIdsOf, ReachOf): what people-facing transports open by. */
+  /**
+   * Who a key names and how each may be reached (PeerIdsOf, ReachOf): what people-facing transports open by. Until the
+   * next Detach; after it, no PeerIds (and ExistingLinkOnly).
+   */
   PeerTargets Targets() const;
   /**
    * `/pp/chat/…` (null while detached). Any thread. Held like messaging's transports (PeerTransports' rules): a call
@@ -169,6 +188,8 @@ private:
   /** Alias → the PeerIds it names, in the order learned (an account's devices; a contact's other keys). */
   mutable std::mutex aliases_mu_;
   std::unordered_map<std::string, std::vector<std::string>> aliases_; // guarded by aliases_mu_
+  /** What calls back into this from other threads (the targets' hooks, the inbound handler), until the next Detach. */
+  pp::Lifetime hooks_;
 };
 
 } // namespace pp::delivery

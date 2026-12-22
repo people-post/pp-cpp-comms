@@ -143,8 +143,10 @@ void AmpDirectChatTransport::Stop() {
 }
 
 void AmpDirectChatTransport::SetInboundHandler(InboundHandler handler) {
-  if (CopyWire().phase == Phase::Stopped) {
-    return; // a shell serves nothing (one set meanwhile is never called: Serve checks `stopped` first)
+  // The phase and the set under one lock: a Stop either sees this one set (and clears it) or comes first.
+  std::lock_guard wire_lock(wire_mutex_);
+  if (phase_ == Phase::Stopped) {
+    return; // a shell serves nothing
   }
   std::lock_guard lock(impl_->handler_mutex);
   impl_->inbound = std::move(handler);

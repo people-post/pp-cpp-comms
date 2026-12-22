@@ -69,11 +69,11 @@ bool PeerAccess::Attach(PeerPorts* node, WorkerPost worker_post) {
   cards->Start();
 
   auto chat = std::make_shared<AmpDirectChatTransport>(std::move(chat_port), worker_post);
-  chat->SetInboundHandler([this](RelayEnvelope envelope, std::string from_peer_id) {
+  chat->SetInboundHandler(hooks_.Bind([this](RelayEnvelope envelope, std::string from_peer_id) {
     if (ports_.inbound) {
       ports_.inbound(std::move(envelope), std::move(from_peer_id));
     }
-  });
+  }));
   chat->SetTargets(Targets());
   chat->Start();
   {
@@ -110,6 +110,7 @@ void PeerAccess::Detach() {
   if (cards) {
     cards->Stop();
   }
+  hooks_.InvalidateAndWait(); // a send or a Serve that copied a hook before the stop
   chat.reset();
   cards.reset();
   warm_marks_.Reset();
@@ -119,8 +120,21 @@ void PeerAccess::Detach() {
 
 PeerTargets PeerAccess::Targets() const {
   PeerTargets targets;
-  targets.peer_ids_of = [this](const std::string& key) { return PeerIdsOf(key); };
-  targets.reach_of = [this](const std::string& key, const std::string& peer_id) { return ReachOf(key, peer_id); };
+  // Bound to this attach (hooks_): a bound call returns nothing, so the answer comes back through `out`.
+  targets.peer_ids_of = [ids = hooks_.Bind([this](const std::string& key, std::vector<std::string>* out) {
+    *out = PeerIdsOf(key);
+  })](const std::string& key) {
+    std::vector<std::string> out;
+    ids(key, &out);
+    return out;
+  };
+  targets.reach_of = [reach = hooks_.Bind([this](const std::string& key, const std::string& peer_id, PeerReach* out) {
+    *out = ReachOf(key, peer_id);
+  })](const std::string& key, const std::string& peer_id) {
+    PeerReach out = PeerReach::ExistingLinkOnly;
+    reach(key, peer_id, &out);
+    return out;
+  };
   return targets;
 }
 
@@ -332,14 +346,22 @@ void PeerAccess::NoteContact(const Contact& contact) {
   }
 }
 
-void PeerAccess::RegisterNodeEndpoints(const std::vector<mesh::MeshDirectoryNode>& nodes) {
+void ForEachRankedNode(
+    const std::vector<mesh::MeshDirectoryNode>& nodes,
+    const std::function<void(const std::string& peer_id, const std::vector<std::string>& ranked)>& book) {
   const mesh::AmpDialLocalContext local_ctx = mesh::CollectAmpDialLocalContext();
   for (const mesh::MeshDirectoryNode& node : nodes) {
     if (node.peer_id.empty() || node.multiaddrs.empty()) {
       continue;
     }
-    RegisterEndpoints(node.peer_id, mesh::RankAmpDialMultiaddrs(node.multiaddrs, local_ctx));
+    book(node.peer_id, mesh::RankAmpDialMultiaddrs(node.multiaddrs, local_ctx));
   }
+}
+
+void PeerAccess::RegisterNodeEndpoints(const std::vector<mesh::MeshDirectoryNode>& nodes) {
+  ForEachRankedNode(nodes, [this](const std::string& peer_id, const std::vector<std::string>& ranked) {
+    RegisterEndpoints(peer_id, ranked);
+  });
 }
 
 void PeerAccess::NoteDirectChat(const std::string& peer_key, DirectChatEvent event) {

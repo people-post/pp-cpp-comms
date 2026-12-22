@@ -14,9 +14,12 @@
 #include <sodium.h>
 
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <string>
@@ -230,6 +233,55 @@ TEST_F(PeerAccessTest, SendsRacingAttachAndDetachAreSafe) {
   }
   EXPECT_FALSE(reach_.Attached());
   EXPECT_TRUE(node_->record.served.empty());
+}
+
+// A send that copied the targets before a detach may still call them on its own thread: Detach waits for that call,
+// and once it returns the hooks reach neither PeerAccess nor its ports (the owner may let both go).
+TEST_F(PeerAccessTest, DetachWaitsForAHookInProgressAndQuietsTheRest) {
+  std::mutex mu;
+  std::condition_variable cv;
+  bool entered = false;
+  bool release = false;
+  std::atomic<int> asked{0};
+  PeerAccess::Ports ports;
+  ports.devices_of = [&](const std::string&) {
+    asked.fetch_add(1);
+    std::unique_lock lock(mu);
+    entered = true;
+    cv.notify_all();
+    cv.wait(lock, [&] { return release; });
+    return std::vector<std::string>{"device-1"};
+  };
+  reach_.SetPorts(std::move(ports));
+  ASSERT_TRUE(reach_.Attach(node_.get(), [](std::function<void()> task) { task(); }));
+  const PeerTargets targets = reach_.Targets();
+
+  std::vector<std::string> during;
+  std::thread send([&] { during = targets.PeerIdsOf(bob_); });
+  {
+    std::unique_lock lock(mu);
+    cv.wait(lock, [&] { return entered; });
+  }
+  std::atomic<bool> detached{false};
+  std::thread detach([&] {
+    reach_.Detach();
+    detached.store(true);
+  });
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  EXPECT_FALSE(detached.load()) << "Detach waits for the call in progress";
+  {
+    std::lock_guard lock(mu);
+    release = true;
+  }
+  cv.notify_all();
+  send.join();
+  detach.join();
+  EXPECT_TRUE(detached.load());
+  EXPECT_EQ(during, (std::vector<std::string>{bob_, "device-1"})) << "the call in progress finished as it began";
+
+  EXPECT_TRUE(targets.PeerIdsOf(bob_).empty()) << "after Detach: no PeerIds";
+  EXPECT_EQ(targets.ReachOf(bob_, bob_), PeerReach::ExistingLinkOnly);
+  EXPECT_EQ(asked.load(), 1) << "the ports are not asked after Detach";
 }
 
 TEST_F(PeerAccessTest, ReachAndLinkAreTheDirectChatsAndNothingWhileDetached) {
