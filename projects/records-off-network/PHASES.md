@@ -68,7 +68,8 @@ Lands before R3.
 - Five mesh includes in the hub name nothing their file uses (`CircuitRelayTypes.h` in `ConversationsHub.h` and
   `.cpp`, `MediaRelayTypes.h` and `PeerReachSelect.h` in `ConversationsHub.cpp`, `AmpObservedAddrs.h` in
   `MeshDeliveryOrchestrator.cpp`): they go first, in their own commit, and never reach a list.
-- The third list, each entry with the item that empties it:
+- The third list, each entry with the item that empties it; each entry is a file and the include it is listed for,
+  so "take it off the list" fires on the exact line:
 
   | File | Mesh proper it uses | Removed by |
   |---|---|---|
@@ -80,16 +81,19 @@ Lands before R3.
 - A check that a list only shrinks: an entry whose file no longer includes what it is listed for fails the check
   ("take it off the list"), as does a file not on a list that includes something only listed files may.
 
-**Proposed (found when a consumer's module-only build took v0.52.0):** the peer RPC (`PeerPort`, `PeerRpc`) moved into
-`net_binding` with R2, and `net_binding` links the messaging hub. The peer RPC itself uses only Amp, the mesh, common
-and `delivery/types/Names.h`, but a consumer that builds only what it uses now builds messaging too to have it. Two ways:
+**A module's floor is what its files need** (decided 2026-12-22). The peer RPC (`PeerPort`, `PeerRpc`) showed why:
+R2 moved it into `net_binding`, which links the messaging hub, though its files need only delivery's names, Amp and
+the mesh; a consumer building only the modules it uses then had to build messaging to have it, and found that in its
+own CI, not in ours.
 
-- (a) A module `peer_rpc` below messaging (below it: base, people, payment, net, content, delivery) holding the two,
-  allowed `amp/` and mesh proper like `net_binding`; `net_binding` uses it. The two headers' path changes once more
-  (`peer_rpc/…`), with forwarding headers in `net_binding/compat/` until the app has moved.
-- (b) Leave them in `net_binding`: a peer RPC user names messaging below it.
-
-(a) is the proposal: the peer RPC is no records' code, and a module's floor should be what it uses.
+- [ ] `peer_rpc`: the peer RPC in a module of its own below messaging (below it: base, people, payment, net, content,
+      delivery), allowed `amp/` and mesh proper like `net_binding`, which uses it. Released alone (v0.53.0), with no
+      forwarding headers: nothing had pinned v0.52.0, and the app moves its includes in the same pin.
+- [ ] The check holds the floor: comms' CI fails when a module's link closure leaves its declared below-list
+      (`PP_CAPABILITY_BELOW_<module>`), either by reading the targets' link lists against the table or by a leg that
+      configures each module alone with only what its list names, whichever is smaller.
+- [ ] No fourth list, ever: a new file that needs `amp/` or mesh proper goes into a binding module (`net_binding`,
+      `peer_rpc`, `live`), or the design changes first. The check's header says so.
 
 ## R4 — The app's surface
 
@@ -117,15 +121,16 @@ Accepted for R4 (review of R2, 2026-12-22), not built yet:
       and the listen addresses it publishes with a relay registration (`AdvertisedListenMultiaddrs`, the ADP listen,
       `PublishesAddresses(audience)`). Both become the owner port's, in records' words (`Running()`,
       `PublishedAddresses()`: the binding decides from the audience), and `Host()` leaves the port.
-      `ConversationsHub::Mesh()` is deprecated by doc comment (the app reads its mesh owner; the shell ports in
+      `PublishedAddresses()` hands the hub opaque texts it passes on; the hub never parses one. If the registration's
+      wait would poll `Running()`, the owner tells the hub once instead (the wait ends on an event, no timer in the
+      records). `ConversationsHub::Mesh()` is deprecated by doc comment (the app reads its mesh owner; the shell ports in
       `net_binding` read the owner too).
 - [ ] The app told what to read instead and which include paths changed (`PeerPort.h`, `PeerRpc.h` from
       `net_binding`, listed in its `interface.txt`); the release and its pin order lined up.
 - [ ] After the app has moved: the deprecated members and the forwarding headers removed (a later release).
-      **Removal point of the five forwarding headers** (`net_binding/compat/`: `delivery/PeerPort.h`,
-      `delivery/PeerRpc.h`, `delivery/AmpDirectChatTransport.h`, `messaging/hub/MessagingShellPorts.h`,
-      `messaging/hub/HubMeshOwner.h`): the app moves all five includes at its pin of R2's release (its include check
-      flags the old paths once delivery and messaging stop listing them), so any release after that pin has merged
-      drops them, at the latest R4's removal release. They are not kept past it.
+      **Removal point of the three forwarding headers left** (`net_binding/compat/`: `delivery/AmpDirectChatTransport.h`,
+      `messaging/hub/MessagingShellPorts.h`, `messaging/hub/HubMeshOwner.h`; the peer RPC's two went with v0.53.0):
+      the app moves its includes at its pin of R2's release (its include check flags the old paths once delivery and
+      messaging stop listing them), so the release after that pin has merged drops them. They are not kept past it.
 
 **Size:** about 150 lines added now; about 300 removed later.
