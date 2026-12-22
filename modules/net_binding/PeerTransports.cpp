@@ -19,28 +19,38 @@ PeerTransports::~PeerTransports() {
 
 void PeerTransports::SetProfileDataDir(std::string profile_data_dir) {
   profile_data_dir_ = std::move(profile_data_dir);
-  if (blob_) {
-    blob_->SetProfileDataDir(profile_data_dir_);
+  if (const auto blob = Blob()) {
+    blob->SetProfileDataDir(profile_data_dir_);
   }
 }
 
 void PeerTransports::SetContent(std::shared_ptr<CasStore> content) {
   content_ = std::move(content);
-  if (blob_) {
-    blob_->SetContent(content_);
+  if (const auto blob = Blob()) {
+    blob->SetContent(content_);
   }
 }
 
-IChatBlobPeerClient* PeerTransports::BlobClient() const {
-  return blob_.get();
+std::shared_ptr<AmpChatBlobTransport> PeerTransports::Blob() const {
+  std::lock_guard lock(mutex_);
+  return blob_;
 }
 
-IChatBlobPeerService* PeerTransports::BlobService() const {
-  return blob_.get();
+std::shared_ptr<IChatHistoryPeerClient> PeerTransports::History() const {
+  std::lock_guard lock(mutex_);
+  return history_;
+}
+
+std::shared_ptr<IChatBlobPeerClient> PeerTransports::BlobClient() const {
+  return Blob();
+}
+
+std::shared_ptr<IChatBlobPeerService> PeerTransports::BlobService() const {
+  return Blob();
 }
 
 void PeerTransports::Attach(delivery::PeerPorts& node, delivery::PeerTargets targets, WorkerPost worker_post) {
-  if (node_ == &node && history_ && blob_) {
+  if (node_ == &node && History() && BlobClient()) {
     return; // already attached to this node
   }
   Detach();
@@ -56,7 +66,7 @@ void PeerTransports::Attach(delivery::PeerPorts& node, delivery::PeerTargets tar
   }
   node_ = &node;
 
-  auto blob = std::make_unique<AmpChatBlobTransport>(std::move(blob_port), store_, identity_, signing_key_resolver_,
+  auto blob = std::make_shared<AmpChatBlobTransport>(std::move(blob_port), store_, identity_, signing_key_resolver_,
                                                      worker_post);
   blob->SetTargets(targets);
   blob->Start();
@@ -64,21 +74,36 @@ void PeerTransports::Attach(delivery::PeerPorts& node, delivery::PeerTargets tar
     blob->SetProfileDataDir(profile_data_dir_);
   }
   blob->SetContent(content_);
-  blob_ = std::move(blob);
 
-  auto history = std::make_unique<AmpChatHistoryTransport>(std::move(history_port), store_, identity_, psk_store_,
+  auto history = std::make_shared<AmpChatHistoryTransport>(std::move(history_port), store_, identity_, psk_store_,
                                                            signing_key_resolver_, worker_post);
   history->SetTargets(std::move(targets));
   history->Start();
-  history_ = std::move(history);
+  {
+    std::lock_guard lock(mutex_);
+    blob_ = std::move(blob);
+    history_ = std::move(history);
+  }
   // Delivery's PeerAccess attached direct chat and the account cards on this node just before.
   log().info << "direct chat/history/blob/account-card transport=amp";
 }
 
 void PeerTransports::Detach() {
-  // The transports stop serving their ports (a port the mesh detached already touches nothing).
-  history_.reset();
-  blob_.reset();
+  std::shared_ptr<AmpChatHistoryTransport> history;
+  std::shared_ptr<AmpChatBlobTransport> blob;
+  {
+    std::lock_guard lock(mutex_);
+    history = std::move(history_);
+    blob = std::move(blob_);
+  }
+  // Empty shells from here (rule 2): they stop serving their ports and let go of them (a port the mesh detached
+  // already touches nothing). A job still holding one frees it when it ends (rule 3); nothing here waits for it.
+  if (history) {
+    history->Stop();
+  }
+  if (blob) {
+    blob->Stop();
+  }
   node_ = nullptr;
 }
 

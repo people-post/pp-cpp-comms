@@ -192,15 +192,16 @@ void ConversationsHub::DetachFromMesh() {
 void ConversationsHub::ReleaseTransportHolders() {
   // The hub's holders of the peer blob transport let go of it before it goes (at a detach, and at a re-attach, which
   // replaces it): the profile key's consumers and the downloads' peer client. WireAttachmentDownloads hands the new
-  // one out again.
+  // one out again. A tidy-up: the downloads keep the client weakly, and the detach stops the transport, an empty shell
+  // to a job still holding it (PeerTransports). Unregistered first, it is handed no key after the stop.
   if (!mesh_messaging_) {
     return;
   }
-  if (auto* peer_blob = mesh_messaging_->PeerBlobService(); peer_blob && secrets_ != nullptr) {
-    secrets_->UnregisterDekConsumer(peer_blob);
+  if (const auto peer_blob = mesh_messaging_->PeerBlobService(); peer_blob && secrets_ != nullptr) {
+    secrets_->UnregisterDekConsumer(peer_blob.get());
   }
   if (attachment_downloads_) {
-    attachment_downloads_->SetPeerClient(nullptr);
+    attachment_downloads_->SetPeerClient({});
   }
 }
 
@@ -397,14 +398,14 @@ void ConversationsHub::DiscardMessagingBringUp() {
   CloseGroups();
   group_membership_.reset();
   group_messaging_.reset();
-  // Unregister DEK consumers before StopMesh DetachAmpTransports destroys peer_blob.
+  // Unregister DEK consumers before StopMesh: DetachAmpTransports stops peer_blob.
   if (secrets_ != nullptr) {
     if (attachment_downloads_) {
       secrets_->UnregisterDekConsumer(attachment_downloads_.get());
     }
     if (mesh_messaging_) {
-      if (auto* peer_blob = mesh_messaging_->PeerBlobService()) {
-        secrets_->UnregisterDekConsumer(peer_blob);
+      if (const auto peer_blob = mesh_messaging_->PeerBlobService()) {
+        secrets_->UnregisterDekConsumer(peer_blob.get());
       }
     }
   }
@@ -2308,13 +2309,13 @@ void ConversationsHub::WireAttachmentDownloads() {
   }
   if (mesh_messaging_) {
     mesh_messaging_->SetAttachmentDownloads(attachment_downloads_.get());
-    if (auto* peer_blob = mesh_messaging_->PeerBlobService()) {
+    if (const auto peer_blob = mesh_messaging_->PeerBlobService()) {
       // The receiver's own pace and disk limits apply to what a contact pushes straight to this device too.
       peer_blob->SetPushGate([workflow = attachment_downloads_.get()](const std::string& sender, const uint64_t bytes) {
         return workflow->TryAcceptDirectPush(sender, bytes);
       });
       if (secrets_ != nullptr) {
-        secrets_->RegisterDekConsumer(peer_blob);
+        secrets_->RegisterDekConsumer(peer_blob.get());
         if (secrets_->IsUnlocked()) {
           (void)secrets_->RedistributeUnlockedDek();
         }
@@ -3145,8 +3146,8 @@ void ConversationsHub::UnregisterDekConsumers() {
       secrets_->UnregisterDekConsumer(attachment_downloads_.get());
     }
     if (mesh_messaging_) {
-      if (auto* peer_blob = mesh_messaging_->PeerBlobService()) {
-        secrets_->UnregisterDekConsumer(peer_blob);
+      if (const auto peer_blob = mesh_messaging_->PeerBlobService()) {
+        secrets_->UnregisterDekConsumer(peer_blob.get());
       }
     }
     if (identity_) {
@@ -3222,8 +3223,8 @@ void ConversationsHub::Shutdown() {
     identity_->Flush();
   }
   actions_.reset();
-  // Unregister DEK consumers before StopMesh → DetachAmpTransports destroys peer_blob
-  // (otherwise ProfileSecretsEngine::Shutdown ClearDek UAFs the stale pointer).
+  // Unregister DEK consumers before StopMesh → DetachAmpTransports stops peer_blob: the profile key's engine keeps no
+  // entry for a transport that went.
   UnregisterDekConsumers();
   // The session stops the mesh (joins MeshPump) before dropping session façade; messaging's transports detach on its
   // way down (DetachFromMesh).

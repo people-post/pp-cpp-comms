@@ -75,11 +75,14 @@ public:
   virtual IDirectMessageClient* DirectChat() const = 0;
   /** The account-card exchange (null while detached). */
   virtual IAccountCardExchange* AccountCards() const = 0;
-  /** Chat history asked of a peer (null while detached). */
-  virtual IChatHistoryPeerClient* History() const = 0;
+  /**
+   * Chat history asked of a peer (null while detached). Like the blob transports below, for a call or a started job to
+   * hold, or a holder to keep weakly: a detach stops it, and one still held answers "detached".
+   */
+  virtual std::shared_ptr<IChatHistoryPeerClient> History() const = 0;
   /** Chat blobs pushed to and pulled from a peer (null while detached). */
-  virtual IChatBlobPeerClient* BlobClient() const = 0;
-  virtual IChatBlobPeerService* BlobService() const = 0;
+  virtual std::shared_ptr<IChatBlobPeerClient> BlobClient() const = 0;
+  virtual std::shared_ptr<IChatBlobPeerService> BlobService() const = 0;
   /** Our node relays' links on the attached network, made now (none while detached). Setup thread. */
   virtual std::shared_ptr<delivery::IRelayLinks> RelayLinks() = 0;
 

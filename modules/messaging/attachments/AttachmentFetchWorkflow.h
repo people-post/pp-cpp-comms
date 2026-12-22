@@ -70,9 +70,12 @@ public:
   /** The profile's content store (the hub's); none: nothing is stored or found. */
   void SetContent(std::shared_ptr<CasStore> content);
   void SetFetchDependencies(IThreadStore* store, ContactsStore* contacts, IdentityStore* identity,
-                            IChatBlobPeerClient* peer_client);
-  /** Only the direct peer client (none: no direct fetch); its owner clears it before the client goes. Any thread. */
-  void SetPeerClient(IChatBlobPeerClient* peer_client);
+                            std::weak_ptr<IChatBlobPeerClient> peer_client);
+  /**
+   * Only the direct peer client (none: no direct fetch), kept weakly: a job locks it when it starts and holds it to its
+   * end, so the client's owner can let it go at any time. Any thread.
+   */
+  void SetPeerClient(std::weak_ptr<IChatBlobPeerClient> peer_client);
   void SetSuppressionStore(AttachmentSuppressionStore* suppression);
   /** Our node relays' stores, for a version 2 reference's holders (AttachmentFetchContext::node_stores). Any thread. */
   void SetNodeStores(NodeStoreLookup node_stores);
@@ -490,7 +493,7 @@ private:
   IThreadStore* store_ = nullptr;
   ContactsStore* contacts_ = nullptr;
   IdentityStore* identity_ = nullptr;
-  IChatBlobPeerClient* peer_client_ = nullptr; // under mutex_
+  std::weak_ptr<IChatBlobPeerClient> peer_client_; // under mutex_
   AttachmentSuppressionStore* suppression_ = nullptr;
   NodeStoreLookup node_stores_; // under mutex_
   /** Shared with the fetches under way (a context may outlive a rewire). */

@@ -24,6 +24,8 @@
 
 #include <atomic>
 #include <chrono>
+#include <future>
+#include <memory>
 #include <string>
 #include <thread>
 
@@ -158,6 +160,38 @@ TEST(AmpDirectChatMeshPumpTest, SyncSendFromNonDriveThreadIsAcked) {
   b_chat.reset();
   a->Stop();
   b->Stop();
+  AppRuntime::Shutdown();
+}
+
+// A transport's call may hold its port past the mesh's stop (it copied the port before its transport stopped). The port
+// is detached by the stop (pp-cpp-mesh's MeshPort): Guest is none, Warm does nothing and an open answers a failure, and
+// none of them reaches the host that went.
+TEST(AmpDirectChatMeshPumpTest, APortHeldPastTheMeshStopAnswersWithoutTheMesh) {
+  ASSERT_GE(sodium_init(), 0);
+  AppRuntime::Initialize(AppRuntimeConfig{});
+  auto a = MakePumpedHost();
+  ASSERT_TRUE(static_cast<bool>(a)) << a.error().message;
+  std::shared_ptr<PeerPort> port = a->ports->Port(kDirectChatProtocolId, AmpDirectChatTransport::OpenPolicy());
+  ASSERT_NE(port, nullptr);
+  ASSERT_TRUE(port->Guest().has_value());
+
+  // The app's order: the mesh stops and its host goes; the connectivity (the mesh owner's) stays.
+  a->Stop();
+  a->ports.reset();
+  a->host.reset();
+
+  EXPECT_FALSE(port->Guest().has_value());
+  port->Warm("QmGonePeer");
+  port->ClearWarm("QmGonePeer");
+  auto answered = std::make_shared<std::promise<bool>>();
+  auto future = answered->get_future();
+  port->Open("QmGonePeer", PeerReach::Full, std::chrono::seconds(1), {},
+             [answered](mesh::MeshPortOpenRoe opened) { answered->set_value(static_cast<bool>(opened)); });
+  ASSERT_EQ(future.wait_for(std::chrono::seconds(10)), std::future_status::ready) << "the open was never answered";
+  EXPECT_FALSE(future.get());
+  port->Open("QmGonePeer", PeerReach::ExistingLinkOnly, std::chrono::seconds(1), {}, [](mesh::MeshPortOpenRoe) {});
+
+  port.reset(); // the last holder lets go, after the mesh
   AppRuntime::Shutdown();
 }
 

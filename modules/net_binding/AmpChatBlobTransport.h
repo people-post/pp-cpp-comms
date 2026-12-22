@@ -14,6 +14,7 @@
 
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 #include <chrono>
@@ -25,6 +26,12 @@ namespace pp::messaging {
  * `/pp/blob/1.0.0` over a port of the mesh (delivery::PeerPort; single entry when Amp is attached): a fetch or a push
  * per channel, opened to the PeerId the request's peer names (PeerTargets) and reached as they say — the mesh's full
  * reach, or a link already up for a peer outside the address-disclosure audience.
+ *
+ * Shared (PeerTransports hands it out as a std::shared_ptr; a job that started with it may hold it past a detach).
+ * Stop makes it an empty shell for good: it lets go of its port and targets, the push gate, the content store and the
+ * profile key, and every call after it answers at once that the transport is detached, touching nothing. Its
+ * destructor runs on whichever thread lets go of it last: after Stop it needs neither the node nor the owner's thread.
+ * Start, Stop and the setters on the owner's thread; the calls from any thread.
  */
 class AmpChatBlobTransport : public IChatBlobPeerService {
 public:
@@ -50,10 +57,17 @@ public:
   /** Who a request's peer names and how each may be reached (set before Start; none: the key is the PeerId). */
   void SetTargets(delivery::PeerTargets targets);
   void Start();
+  /**
+   * The empty shell (above): serving stops, and the port, the targets, the push gate, the content store and the key go.
+   * Final (a later Start does nothing) and idempotent. Its owner unregisters it from the profile key's consumers first.
+   */
   void Stop();
 
+  /** Once stopped it keeps no key: one handed to it is wiped and reported (an error log line), and it answers success. */
   Roe<void> SetDek(ByteVector dek) override;
   void ClearDek() override;
+  /** Tests: a profile key is held now. */
+  bool HoldsDekForTest() const;
 
   bool IsPeerReachable(const std::string& peer_identity_value) const override;
   Roe<std::vector<uint8_t>> FetchChatBlob(const ChatBlobRequest& request) override;
@@ -66,12 +80,22 @@ public:
 
 private:
   struct Impl;
+  enum class Phase { Built, Started, Stopped };
+  /** What a call opens with: copied under wire_mutex_ when it begins, so a Stop meanwhile cannot pull it away. */
+  struct Wire {
+    Phase phase = Phase::Built;
+    std::shared_ptr<delivery::PeerPort> port; // none once stopped
+    delivery::PeerTargets targets;
+  };
+  Wire CopyWire() const;
+
   std::shared_ptr<Impl> impl_;
-  std::shared_ptr<delivery::PeerPort> port_;
   WorkerPost post_worker_;
-  delivery::PeerTargets targets_;
-  bool started_ = false;
   std::string local_peer_id_override_;
+  mutable std::mutex wire_mutex_;
+  Phase phase_ = Phase::Built;               // wire_mutex_
+  std::shared_ptr<delivery::PeerPort> port_; // wire_mutex_
+  delivery::PeerTargets targets_;            // wire_mutex_
 };
 
 } // namespace pp::messaging

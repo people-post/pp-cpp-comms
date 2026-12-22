@@ -833,11 +833,11 @@ void MeshDeliveryOrchestrator::SetControlLaneSeen(IControlLaneSeenStore* seen) {
   }
 }
 
-IChatBlobPeerClient* MeshDeliveryOrchestrator::PeerBlobClient() const {
+std::shared_ptr<IChatBlobPeerClient> MeshDeliveryOrchestrator::PeerBlobClient() const {
   return network_->BlobClient();
 }
 
-IChatBlobPeerService* MeshDeliveryOrchestrator::PeerBlobService() const {
+std::shared_ptr<IChatBlobPeerService> MeshDeliveryOrchestrator::PeerBlobService() const {
   return network_->BlobService();
 }
 
@@ -2572,7 +2572,7 @@ bool MeshDeliveryOrchestrator::AttachAmpTransports(std::function<void(std::funct
   // A re-attach is a detach followed by an attach: what holds the transports lets go of them first, whatever the
   // attach does next (the network moves its own transports off a node it is about to let go of).
   if (chat_sync_) {
-    chat_sync_->SetPeerHistoryClient(nullptr);
+    chat_sync_->SetPeerHistoryClient({});
   }
   card_service_.Attach(nullptr);
   if (!network_->Attach(std::move(worker_post))) {
@@ -2596,7 +2596,7 @@ bool MeshDeliveryOrchestrator::AttachAmpTransports(std::function<void(std::funct
 
 void MeshDeliveryOrchestrator::DetachAmpTransports() {
   if (chat_sync_) {
-    chat_sync_->SetPeerHistoryClient(nullptr);
+    chat_sync_->SetPeerHistoryClient({});
   }
   card_service_.Attach(nullptr);
   network_->Detach();

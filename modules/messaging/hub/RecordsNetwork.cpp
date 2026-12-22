@@ -41,9 +41,9 @@ public:
   bool Attached() const override { return false; }
   IDirectMessageClient* DirectChat() const override { return nullptr; }
   IAccountCardExchange* AccountCards() const override { return nullptr; }
-  IChatHistoryPeerClient* History() const override { return nullptr; }
-  IChatBlobPeerClient* BlobClient() const override { return nullptr; }
-  IChatBlobPeerService* BlobService() const override { return nullptr; }
+  std::shared_ptr<IChatHistoryPeerClient> History() const override { return nullptr; }
+  std::shared_ptr<IChatBlobPeerClient> BlobClient() const override { return nullptr; }
+  std::shared_ptr<IChatBlobPeerService> BlobService() const override { return nullptr; }
   std::shared_ptr<delivery::IRelayLinks> RelayLinks() override { return nullptr; }
   IPeerReach& Reach() override { return reach_; }
   const IPeerReach& Reach() const override { return reach_; }

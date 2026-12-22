@@ -23,6 +23,7 @@
 #include <optional>
 #include <sodium.h>
 #include <string>
+#include <utility>
 #include <vector>
 #include "common/ValueJson.h"
 #include "messaging/types/Names.h"
@@ -89,6 +90,13 @@ Roe<void> ParsePushAckBody(const std::vector<uint8_t>& body) {
   return {};
 }
 
+/** What every call of a stopped transport answers. */
+constexpr const char* kDetached = "amp chat-blob: detached";
+
+Error DetachedError() {
+  return Error(kDetached);
+}
+
 /** The one refusal a peer sees (the reason is logged here, not told to the asker). */
 constexpr const char* kChatBlobRefused = "Not available";
 
@@ -141,6 +149,8 @@ struct AmpChatBlobTransport::Impl {
     return push_gate;
   }
   std::atomic<bool> stopped{true};
+  /** Stopped for good (Stop): the setters keep nothing from then on. Set before each is cleared, under its mutex. */
+  std::atomic<bool> detached{false};
 
   ByteVector CopyDek() const {
     std::lock_guard lock(dek_mutex);
@@ -255,8 +265,8 @@ AmpChatBlobTransport::AmpChatBlobTransport(std::shared_ptr<delivery::PeerPort> p
                                            IdentityStore& identity, IPeerSigningKeyResolver& signing_keys,
                                            WorkerPost post_worker)
     : impl_(std::make_shared<Impl>(store, identity, signing_keys)),
-      port_(std::move(port)),
-      post_worker_(std::move(post_worker)) {
+      post_worker_(std::move(post_worker)),
+      port_(std::move(port)) {
   std::weak_ptr<Impl> weak = impl_;
   impl_->server = std::make_unique<delivery::PeerRpcServer>(delivery::PeerRpcServer::Options{
       .inbound_policy = InboundPolicy(),
@@ -281,11 +291,17 @@ void AmpChatBlobTransport::SetProfileDataDir(std::string profile_data_dir) {
 
 void AmpChatBlobTransport::SetPushGate(std::function<bool(const std::string&, uint64_t)> gate) {
   std::lock_guard lock(impl_->gate_mutex);
+  if (impl_->detached.load(std::memory_order_acquire)) {
+    return; // a shell keeps no callback into its owner's side
+  }
   impl_->push_gate = std::move(gate);
 }
 
 void AmpChatBlobTransport::SetContent(std::shared_ptr<CasStore> content) {
   std::lock_guard lock(impl_->content_mutex);
+  if (impl_->detached.load(std::memory_order_acquire)) {
+    return;
+  }
   impl_->content = std::move(content);
 }
 
@@ -294,6 +310,15 @@ Roe<void> AmpChatBlobTransport::SetDek(ByteVector dek) {
     return Error("Invalid DEK size");
   }
   std::lock_guard lock(impl_->dek_mutex);
+  if (impl_->detached.load(std::memory_order_acquire)) {
+    // A shell keeps no key: this one is wiped and reported, never refused. A refusal would lock the whole profile
+    // again (the key's engine locks on any consumer's refusal), so a missed unregister would stop the right PIN
+    // from opening it; the report names the missed unregister instead.
+    sodium_memzero(dek.data(), dek.size());
+    logging::getLogger("AmpChatBlobTransport").error
+        << "chat-blob: a stopped transport was handed the profile key (still registered for it): wiped";
+    return {};
+  }
   if (!impl_->dek.empty()) {
     sodium_memzero(impl_->dek.data(), impl_->dek.size());
   }
@@ -309,32 +334,72 @@ void AmpChatBlobTransport::ClearDek() {
   }
 }
 
+bool AmpChatBlobTransport::HoldsDekForTest() const {
+  std::lock_guard lock(impl_->dek_mutex);
+  return !impl_->dek.empty();
+}
+
 void AmpChatBlobTransport::SetTargets(delivery::PeerTargets targets) {
-  targets_ = std::move(targets);
+  std::lock_guard lock(wire_mutex_);
+  if (phase_ != Phase::Stopped) {
+    targets_ = std::move(targets);
+  }
+}
+
+AmpChatBlobTransport::Wire AmpChatBlobTransport::CopyWire() const {
+  std::lock_guard lock(wire_mutex_);
+  return Wire{.phase = phase_, .port = port_, .targets = targets_};
 }
 
 void AmpChatBlobTransport::Start() {
-  if (started_ || !port_) {
-    return;
+  std::shared_ptr<delivery::PeerPort> port;
+  {
+    std::lock_guard lock(wire_mutex_);
+    if (phase_ != Phase::Built || !port_) {
+      return;
+    }
+    phase_ = Phase::Started;
+    port = port_;
   }
-  started_ = true;
   impl_->stopped.store(false, std::memory_order_release);
-  (void)impl_->server->Attach(port_);
+  (void)impl_->server->Attach(std::move(port));
 }
 
 void AmpChatBlobTransport::Stop() {
-  // Idempotent: the destructor Stops again, after the mesh went (the port is detached then: nothing to undo).
-  if (!started_) {
-    return;
+  // Idempotent: the destructor Stops again, on whichever thread lets go last; there is nothing left to undo then.
+  Wire wire;
+  bool was_started = false;
+  {
+    std::lock_guard lock(wire_mutex_);
+    if (phase_ == Phase::Stopped) {
+      return;
+    }
+    was_started = phase_ == Phase::Started;
+    phase_ = Phase::Stopped;
+    wire.port = std::exchange(port_, nullptr);
+    wire.targets = std::exchange(targets_, {});
   }
-  started_ = false;
+  impl_->detached.store(true, std::memory_order_release);
   impl_->stopped.store(true, std::memory_order_release);
-  impl_->server->Stop();
+  if (was_started) {
+    impl_->server->Stop(); // the server lets go of its port too
+  }
+  {
+    std::lock_guard lock(impl_->gate_mutex);
+    impl_->push_gate = nullptr;
+  }
+  {
+    std::lock_guard lock(impl_->content_mutex);
+    impl_->content.reset();
+  }
+  ClearDek();
+  // The port and the targets' hooks go with `wire`, outside the lock.
 }
 
 bool AmpChatBlobTransport::IsPeerReachable(const std::string& peer_identity_value) const {
   // The guest's reads: what the io lane published while the host publishes link state.
-  return port_ && !targets_.Pick(port_->Guest(), peer_identity_value).empty();
+  const Wire wire = CopyWire();
+  return wire.port && !wire.targets.Pick(wire.port->Guest(), peer_identity_value).empty();
 }
 
 namespace {
@@ -358,7 +423,7 @@ void OpenAndAsk(const std::shared_ptr<delivery::PeerPort>& port, const delivery:
                                              .timeout = kChatBlobOperationTimeout},
                     [done = std::move(done), stopped = std::move(stopped)](delivery::PeerRpcRoe answer) {
                       if (stopped()) {
-                        done(Error("amp chat-blob service stopped"));
+                        done(DetachedError());
                       } else if (!answer) {
                         done(Error("amp chat-blob: " + answer.error().message));
                       } else {
@@ -371,6 +436,14 @@ void OpenAndAsk(const std::shared_ptr<delivery::PeerPort>& port, const delivery:
 
 void AmpChatBlobTransport::FetchChatBlobAsync(const ChatBlobRequest& request,
                                               std::function<void(Roe<std::vector<uint8_t>>)> on_done) {
+  const Wire wire = CopyWire();
+  if (wire.phase == Phase::Stopped) {
+    // A shell answers at once, on the caller's thread (never the io lane), touching nothing.
+    if (on_done) {
+      on_done(DetachedError());
+    }
+    return;
+  }
   // Every completion below runs on the io lane (a frame, a timeout, an open that failed): the caller's continuation
   // goes to a worker, never runs there. It may fetch from the relay's CDN or decrypt the whole file.
   auto finish = std::make_shared<std::function<void(Roe<std::vector<uint8_t>>)>>(
@@ -382,11 +455,11 @@ void AmpChatBlobTransport::FetchChatBlobAsync(const ChatBlobRequest& request,
         });
       });
 
-  if (!started_) {
+  if (wire.phase != Phase::Started || !wire.port) {
     (*finish)(Error("amp chat-blob service not started"));
     return;
   }
-  if (!IsPeerReachable(request.peer_identity_value)) {
+  if (wire.targets.Pick(wire.port->Guest(), request.peer_identity_value).empty()) {
     (*finish)(Error("Peer-direct endpoint not registered"));
     return;
   }
@@ -399,7 +472,7 @@ void AmpChatBlobTransport::FetchChatBlobAsync(const ChatBlobRequest& request,
   frames.push_back(JsonToBody(DumpJson(ChatBlobRequestToJson(*signed_request))));
   std::weak_ptr<Impl> weak = impl_;
   OpenAndAsk(
-      port_, targets_, request.peer_identity_value, std::move(frames),
+      wire.port, wire.targets, request.peer_identity_value, std::move(frames),
       [finish](Roe<std::vector<uint8_t>> frame) {
         (*finish)(frame ? ParseFetchResponseBody(*frame) : Roe<std::vector<uint8_t>>(frame.error()));
       },
@@ -434,11 +507,16 @@ void AmpChatBlobTransport::PushChatBlobAsync(const ChatBlobRequest& request, con
     }
   });
 
-  if (!started_) {
+  const Wire wire = CopyWire();
+  if (wire.phase == Phase::Stopped) {
+    (*finish)(DetachedError()); // at once: a shell touches nothing
+    return;
+  }
+  if (wire.phase != Phase::Started || !wire.port) {
     (*finish)(Error("amp chat-blob service not started"));
     return;
   }
-  if (!IsPeerReachable(request.peer_identity_value)) {
+  if (wire.targets.Pick(wire.port->Guest(), request.peer_identity_value).empty()) {
     (*finish)(Error("Peer-direct endpoint not registered"));
     return;
   }
@@ -456,7 +534,7 @@ void AmpChatBlobTransport::PushChatBlobAsync(const ChatBlobRequest& request, con
   frames.push_back(ciphertext);
   std::weak_ptr<Impl> weak = impl_;
   OpenAndAsk(
-      port_, targets_, request.peer_identity_value, std::move(frames),
+      wire.port, wire.targets, request.peer_identity_value, std::move(frames),
       [finish](Roe<std::vector<uint8_t>> frame) {
         (*finish)(frame ? ParsePushAckBody(*frame) : Roe<void>(frame.error()));
       },
