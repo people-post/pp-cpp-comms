@@ -3001,6 +3001,32 @@ TEST_F(CallRemovedSetComposeTest, AtTheBoundARemovalLandsAndALiftPastItIsIgnored
   EXPECT_FALSE(device_->Workflow().MayHoldCallKey(call_id, erin, KeyHandout::ToTheirRow));
 }
 
+// A set filled with held entries for members (each with a row) cannot block a guest's removal: they give way first.
+TEST_F(CallRemovedSetComposeTest, ASetFullOfHeldMembersStillTakesAGuestsRemoval) {
+  const std::string call_id = "call:set-full-of-members";
+  SeedWithGuestIn(call_id, CallParticipantState::Joined);
+  standings_[local_identity_] = OwnerStanding();
+  CallRemovals stuffed;
+  for (size_t i = 0; i < CallRemovedSet::kMaxIdentities; ++i) {
+    const std::string member = "account:~member" + std::to_string(i);
+    standings_[member] = MemberStanding(false);
+    CallParticipant row;
+    row.call_id = call_id;
+    row.identity = member;
+    row.state = CallParticipantState::Joined;
+    ASSERT_TRUE(sessions_->UpsertParticipant(row));
+    stuffed.push_back({member, 1});
+  }
+  ASSERT_TRUE(ReceiveSet(call_id, stuffed, "account:~bob"));
+  EXPECT_EQ(StateOf(call_id, "account:~member0"), CallParticipantState::Joined) << "held, never applied";
+
+  const std::string erin = "account:~erin";
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->RemoveFromCall(call_id, erin); }));
+  EXPECT_EQ(StateOf(call_id, erin), CallParticipantState::Removed);
+  EXPECT_EQ(StoredCount(call_id, erin), 1);
+  EXPECT_FALSE(device_->Workflow().MayHoldCallKey(call_id, erin, KeyHandout::ToTheirRow));
+}
+
 // The set comes only from the group: a sender this device's copy does not list as a member is ignored.
 TEST_F(CallRemovedSetComposeTest, ANonMembersSetIsIgnored) {
   const std::string call_id = "call:set-stranger";

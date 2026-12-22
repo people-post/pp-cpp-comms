@@ -17,7 +17,7 @@ uint32_t CallRemovedSet::NextLift(const std::string& identity) const {
   return n % 2 == 1 ? n + 1 : n;
 }
 
-CallRemovedSet::Taken CallRemovedSet::Merge(const CallRemovalCount& count, const HasRow& has_row) {
+CallRemovedSet::Taken CallRemovedSet::Merge(const CallRemovalCount& count, const IsGuestHere& is_guest_here) {
   if (count.identity.empty() || count.n == 0 || count.n > kMaxCount) {
     return Taken::Same;
   }
@@ -29,17 +29,17 @@ CallRemovedSet::Taken CallRemovedSet::Merge(const CallRemovalCount& count, const
     return Taken::Changed;
   }
   if (counts_.size() >= kMaxIdentities) {
-    auto rowless = counts_.end();
+    auto yields = counts_.end();
     for (auto it = counts_.begin(); it != counts_.end(); ++it) {
-      if (!has_row || !has_row(it->first)) {
-        rowless = it;
+      if (!is_guest_here || !is_guest_here(it->first)) {
+        yields = it;
         break;
       }
     }
-    if (rowless == counts_.end()) {
+    if (yields == counts_.end()) {
       return Taken::Full;
     }
-    counts_.erase(rowless);
+    counts_.erase(yields);
   }
   counts_.emplace(count.identity, count.n);
   return Taken::Changed;

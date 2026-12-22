@@ -14,7 +14,7 @@ namespace pp::calls {
  * MC007: one call's removed set. Per identity a counter: odd while removed, even once readmitted, 0 never removed.
  * Merging keeps the larger, so order and repeats do not matter and absence lifts nothing. A removal moves an even
  * number to the next odd one, a lift an odd one to the next even; either on the other state changes nothing. At most
- * kMaxIdentities: a new identity, when full, takes the place of one this device has no row for, or is refused. Pure.
+ * kMaxIdentities: a new identity, when full, takes the place of one that is no guest here, or is refused. Pure.
  */
 class CallRemovedSet {
 public:
@@ -25,15 +25,18 @@ public:
    */
   static constexpr uint32_t kMaxCount = (uint32_t{1} << 20) + 1;
 
-  /** Whether `identity` has a row in the call here (a full set gives way for those without one first). */
-  using HasRow = std::function<bool(const std::string& identity)>;
+  /**
+   * Whether `identity` has a row labelled a guest here: a full set keeps those, and gives way for anyone else first (a
+   * held entry naming a member, or someone with no row, cannot block a guest's removal).
+   */
+  using IsGuestHere = std::function<bool(const std::string& identity)>;
 
   enum class Taken : uint8_t {
     /** The count moved up. */
     Changed,
     /** Nothing new: the same or an older count. */
     Same,
-    /** A new identity with no room for it (full of identities with rows): ignored. */
+    /** A new identity with no room for it (full of guests' removals): ignored. */
     Full,
   };
 
@@ -50,7 +53,7 @@ public:
   uint32_t NextLift(const std::string& identity) const;
 
   /** Take `count` in: the larger of it and what is held. A count of 0 or above kMaxCount changes nothing. */
-  Taken Merge(const CallRemovalCount& count, const HasRow& has_row);
+  Taken Merge(const CallRemovalCount& count, const IsGuestHere& is_guest_here);
 
   /** The whole set, for the wire (`removals`). */
   CallRemovals Snapshot() const;

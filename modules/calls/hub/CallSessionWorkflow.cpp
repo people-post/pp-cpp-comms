@@ -2949,7 +2949,7 @@ CallRemovedSet& CallSessionWorkflow::RemovedSet(const std::string& call_id) cons
 bool CallSessionWorkflow::MergeRemoval(const std::string& call_id, const CallRemovalCount& count) {
   const CallRemovedSet::Taken taken = RemovedSet(call_id).Merge(count, [&](const std::string& identity) {
     auto row = sessions_.FindParticipant(call_id, identity);
-    return row && row->has_value();
+    return row && row->has_value() && !(*row)->brought_by.empty(); // held entries for anyone else give way
   });
   if (taken == CallRemovedSet::Taken::Full) {
     log().info << "removed set full, not taken call_id=" << pp::logging::LogId(call_id)

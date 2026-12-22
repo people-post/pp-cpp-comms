@@ -290,8 +290,9 @@ key. A re-invite of a removed guest has the opposite gap: it lifts `Removed` onl
 8. **Applying a removal** is the removal as today: the row becomes `Removed`, the key gate refuses it, and the key's
    coordinator rotates when that row held the key. A `Removed` row cannot rejoin by a roster's stamp, so the leak above
    is closed on every device that holds the removal. A lift that takes an identity out lifts its `Removed` row.
-9. **Bound.** At most 32 identities per call. When full, identities this device has no row for give way first;
-   beyond that, new ones are ignored and logged. A count is taken only up to 2^20 + 1, odd, so nothing wraps around
+9. **Bound.** At most 32 identities per call. When full, an entry gives way unless its identity has a row labelled
+   a guest here, so held entries (members, or nobody here) cannot block a guest's removal; only 32 real guests removed
+   in one call fill it, and beyond that new ones are ignored and logged. A count is taken only up to 2^20 + 1, odd, so nothing wraps around
    and at the bound the identity stays removed: an invite afresh whose lift cannot be taken is not sent, and neither
    is a removal the set cannot take (the row and the set never disagree).
 10. **Restart.** Each row keeps its `removal_n` once it has had a removal or a lift (the store keeps the larger of
