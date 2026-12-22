@@ -51,7 +51,7 @@ logging::ShareWord FetchSourceWord(const AttachmentFetchSource source) {
 
 /**
  * `attachment.fetch`: one line per finished download. `source` pushed / peer / node / server, `ms` from its start to stored,
- * `bytes` the declared size, `result` ok / failed / not_ready / not_stored / cancelled, `queued` the jobs still waiting
+ * `bytes` the declared size, `result` ok / failed / not_ready / not_stored / no_key / cancelled, `queued` the jobs still waiting
  * when it started, `own` 1 when another of the account's devices sent it. No ids, names, hashes or links.
  */
 void EmitAttachmentFetchMetric(const AttachmentFetchSource source, const int64_t ms, const uint64_t bytes,
@@ -1268,7 +1268,21 @@ void AttachmentFetchWorkflow::RunJobAsync(Job job, std::function<void()> on_done
           const ByteVector bytes = std::move(*plaintext); // no second whole-file copy
           const ByteVector dek_copy = CopyDek();
           const std::shared_ptr<CasStore> content = Content();
-          if (dek_copy.empty() || !content) {
+          if (dek_copy.empty()) {
+            // Locked while the bytes came: nothing can be stored, and the lock is no failure of the file's. It ends as
+            // if it had not run (its limits given back); the look after the next unlock asks again.
+            if (!EndTransfer(job, TransferEnd::NotRun)) {
+              end_cancelled();
+              return;
+            }
+            RefundBudget(job);
+            fetch_metric("no_key");
+            if (on_done) {
+              on_done();
+            }
+            return;
+          }
+          if (!content) {
             end_failed(/*spent=*/true, "not_stored"); // the bytes came, so the download was spent
             return;
           }
@@ -1406,7 +1420,7 @@ bool AttachmentFetchWorkflow::EndTransfer(const Job& job, const TransferEnd end)
     pending_.erase(key);
     if (end == TransferEnd::Ready) {
       failed_.erase(key);
-    } else {
+    } else if (end != TransferEnd::NotRun) {
       failed_.insert(key);
     }
   }
