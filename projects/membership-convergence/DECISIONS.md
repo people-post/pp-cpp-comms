@@ -271,10 +271,11 @@ key. A re-invite of a removed guest has the opposite gap: it lifts `Removed` onl
    that missed a removal leave the identity out of what they send, which changes nothing.
 4. **`call_remove` carries its number** (`n`, additive): the remover sends the next odd number above what it holds,
    and every device applies that number, so a copy applied again changes nothing. A `call_remove` without one (an
-   older app) is taken as the next odd number above what this device holds.
+   older app) changes nothing for an identity already removed here (odd), and otherwise moves it to the next odd
+   number: resends, old or new, never count twice.
 5. **A re-invite lifts explicitly.** An invite afresh of a removed guest, from someone allowed to bring guests, moves
-   their `n` to the next even number, and the lift travels in the set like a removal. A later removal moves it on to
-   the next odd number, so an old lift cannot undo it.
+   their `n` to the next even number, and the lift travels in the set like a removal; for an identity not removed here
+   (even, or 0) it changes nothing. A later removal moves it on to the next odd number, so an old lift cannot undo it.
 6. **One sender check.** A `call_remove` and a set are checked by the same rule (V062 3). With the group's list here,
    a `call_remove` from the owner or an admin, and a set from any member in the call. With no list here (a guest's own
    device, which can be the key's coordinator), both only about someone labelled a guest, as `call_remove` is today.
@@ -299,7 +300,8 @@ key. A re-invite of a removed guest has the opposite gap: it lifts `Removed` onl
 - **An older app as the key's coordinator** mints and sends keys without the set. New devices keep what they hold, as
   absence lifts nothing, but a new device that missed every removal and takes its key from an older coordinator is no
   better off than before MC007.
-- **An older app's `call_remove`** carries no number: a late resend of it after a re-invite can remove the guest again.
+- **An older app's `call_remove`** carries no number: one case is left, a late copy of it arriving after a re-invite
+  removes the guest again.
 - **A store that does not keep `removal_n`:** a `Removed` row rebuilds as 1 after a restart. That is right for a first
   removal; after remove, re-invite and remove again across a restart, the restarted device carries 1 and may let the
   guest back in locally. The app's session store has to keep the field for a restart to be fully right.

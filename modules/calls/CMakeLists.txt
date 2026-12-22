@@ -15,6 +15,7 @@ if(NOT PP_HEADLESS)
       CallControlGate.cpp
       CallControlFamily.cpp
       CallGuests.cpp
+      CallRemovedSet.cpp
       CallHopAttachLogic.cpp
       CallGroupRelay.cpp
       CallHopJoinLogic.cpp

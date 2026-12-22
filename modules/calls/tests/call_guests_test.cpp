@@ -120,6 +120,28 @@ TEST(CallGuestsTest, AGuestDeviceFollowsARemoval) {
   EXPECT_EQ(DecideCallRemove(other), CallRemoveVerdict::Refused) << "someone not labelled a guest";
 }
 
+// MC007 6: one sender check for a call_remove and a carried set. With the roster, a set comes from any member (the
+// key's coordinator carries it), a call_remove only from the owner or an admin; with none, only about a labelled guest.
+TEST(CallGuestsTest, ACarriedSetComesFromAnyMemberAndAGuestDeviceFollowsItAboutGuests) {
+  CallRemoveCheck check{.group_call = true, .sender = ManagedMember(), .target = Stranger(), .carried = true};
+  EXPECT_TRUE(TakesRemovalFrom(check));
+  check.carried = false;
+  EXPECT_FALSE(TakesRemovalFrom(check)) << "a plain member's own call_remove";
+  check.carried = true;
+  check.sender = Stranger();
+  EXPECT_FALSE(TakesRemovalFrom(check)) << "a non-member carries no set";
+  check.sender = std::nullopt;
+  EXPECT_FALSE(TakesRemovalFrom(check));
+  // No roster here: the same as a call_remove, about someone labelled a guest only.
+  CallRemoveCheck guest_device{.group_call = true, .target_labelled_guest = true, .carried = true};
+  EXPECT_TRUE(TakesRemovalFrom(guest_device));
+  guest_device.target_labelled_guest = false;
+  EXPECT_FALSE(TakesRemovalFrom(guest_device));
+  guest_device.group_call = false;
+  guest_device.target_labelled_guest = true;
+  EXPECT_FALSE(TakesRemovalFrom(guest_device)) << "no group, no removals";
+}
+
 // V062 1: the guest label: a group's call, brought by someone, not (or no longer) a member here.
 TEST(CallGuestsTest, GuestLabel) {
   EXPECT_TRUE(ShowsAsGuest(true, "account:bob", Stranger()));
