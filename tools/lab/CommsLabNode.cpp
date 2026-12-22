@@ -1117,6 +1117,8 @@ private:
         return "Declined";
       case CallParticipantState::Missed:
         return "Missed";
+      case CallParticipantState::Removed:
+        return "Removed";
     }
     return "Unknown";
   }
