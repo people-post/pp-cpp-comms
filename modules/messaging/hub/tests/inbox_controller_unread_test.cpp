@@ -9,6 +9,7 @@
 #include "messaging/EditMessage.h"
 #include "conversation/GroupMembershipCodec.h"
 #include "common/Utilities.h"
+#include "common/runtime/AppRuntime.h"
 #include "core/people/ProfileIconCache.h"
 #include "messaging/hub/PeerDisplaySources.h"
 
@@ -758,6 +759,30 @@ TEST(InboxControllerUnreadTest, QuietDirectThreadLookupDoesNotActivateOrMarkRead
   ASSERT_TRUE(env.inbox->GetActiveThread());
   EXPECT_EQ(env.inbox->GetActiveThread()->id, first->id);
   EXPECT_EQ(env.inbox->SumUnreadForContact("contact-ann"), 0);
+}
+
+// A change of the thread list reached from a worker (a contact's update, the hub's receive path) reaches the app's
+// callback on the UI thread, as an edit's or a delete's does; the posted call needs nothing of the controller.
+TEST(InboxControllerUnreadTest, AThreadChangeFromAWorkerReachesTheCallbackOnTheUiThread) {
+  struct Runtime {
+    Runtime() { AppRuntime::Initialize(); }
+    ~Runtime() { AppRuntime::Shutdown(); }
+  } runtime;
+  int calls = 0;
+  std::thread::id ran_on;
+  {
+    InboxTestEnv env("thread_changed_posted");
+    env.inbox->SetOnThreadChanged([&calls, &ran_on]() {
+      ++calls;
+      ran_on = std::this_thread::get_id();
+    });
+    std::thread worker([&env]() { env.inbox->NotifyThreadChanged(); });
+    worker.join();
+    EXPECT_EQ(calls, 0) << "not on the worker";
+  } // the controller is gone before the UI thread runs the call
+  AppRuntime::RunUITasks();
+  EXPECT_EQ(calls, 1);
+  EXPECT_EQ(ran_on, std::this_thread::get_id());
 }
 
 } // namespace
