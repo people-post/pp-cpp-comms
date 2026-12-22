@@ -18,7 +18,7 @@ uint32_t CallRemovedSet::NextLift(const std::string& identity) const {
 }
 
 CallRemovedSet::Taken CallRemovedSet::Merge(const CallRemovalCount& count, const HasRow& has_row) {
-  if (count.identity.empty() || count.n == 0) {
+  if (count.identity.empty() || count.n == 0 || count.n > kMaxCount) {
     return Taken::Same;
   }
   if (auto it = counts_.find(count.identity); it != counts_.end()) {

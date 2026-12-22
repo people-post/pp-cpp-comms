@@ -295,7 +295,9 @@ key. A re-invite of a removed guest has the opposite gap: it lifts `Removed` onl
 **Limits, stated:**
 
 - **The remover is not proven.** The set is unsigned: a member with a modified app can put a guest out (an invite
-  afresh brings them back) or fill the set up to its bound. A proven remover is MC007's alternative (a), for when a
+  afresh brings them back) or fill the set up to its bound. A count is taken only up to 2^20, so nothing wraps
+  around; a modified app that pushes a guest's count to that bound freezes that guest's removal state for the call. A
+  proven remover is MC007's alternative (a), for when a
   product needs it.
 - **An older app as the key's coordinator** mints and sends keys without the set. New devices keep what they hold, as
   absence lifts nothing, but a new device that missed every removal and takes its key from an older coordinator is no
