@@ -146,7 +146,7 @@ TEST(TransportSourceRulesTest, TheChatHeaderReadsWhatTheLanePublished) {
   ASSERT_FALSE(orchestrator.empty());
   const std::string header = FunctionBody(orchestrator, "MeshDeliveryOrchestrator::GetThreadPeerLink");
   ASSERT_FALSE(header.empty()) << "GetThreadPeerLink not found";
-  EXPECT_TRUE(Contains(header, "network_->LinkSnapshot(peer)")) << "the peer's link, as the network reads it";
+  EXPECT_TRUE(Contains(header, "Reach().LinkOf(peer)")) << "the peer's link, as the network reads it";
   ExpectReadsOnlyTheGuest("GetThreadPeerLink", header);
   EXPECT_FALSE(Contains(header, "GetLinkSnapshot(")) << "no read of its own";
 

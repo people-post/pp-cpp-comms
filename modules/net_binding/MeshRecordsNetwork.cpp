@@ -84,7 +84,6 @@ public:
     peers_.RegisterEndpoints(peer_key, multiaddrs);
   }
   void SecondPassed() override { peers_.TickWarmth(); } // the warm marks whose spell ran out come off
-  mesh::MeshPeerLinkSnapshot LinkSnapshot(const std::string& key) const override { return peers_.LinkSnapshot(key); }
   void ReachDevice(const std::string& peer_id, std::function<void(bool reached)> done) override {
     WorkerPost post;
     {

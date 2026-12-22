@@ -437,6 +437,7 @@ TEST_F(PeerAccessTest, ALinkIsShownByItsDeviceAndPhase) {
   const PeerLink linked = reach_.LinkOf("account:bob");
   EXPECT_EQ(linked.phase, PeerLinkPhase::Linked);
   EXPECT_EQ(linked.device, bob_);
+  EXPECT_FALSE(linked.carried) << "straight to the device";
 }
 
 TEST_F(PeerAccessTest, AnAccountIsReachedOverALinkToADeviceItsOwnerNames) {

@@ -71,7 +71,6 @@
 #include "common/SettledWait.h"
 #include "core/people/ContactAddressDisclosure.h"
 #include "core/people/MeshHopPolicy.h"
-#include "mesh/host/MeshPorts.h"
 #include "mesh/reachability/Reachability.h"
 #include "common/StartupTiming.h"
 #include "common/Utilities.h"

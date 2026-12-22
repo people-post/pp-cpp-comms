@@ -113,6 +113,14 @@ Accepted for R4 (review of R2, 2026-12-22), not built yet:
   `RecordsNetwork::LinkSnapshot` (today `mesh::MeshPeerLinkSnapshot`, which brings `mesh/host/MeshPorts.h` into every
   record module that includes the bundle) returns this `PeerLink`, and the chat's link view is made from it.
 
+- [x] **The link view (a), built.** `PeerLinkPhase::Waiting` and `PeerLink::carried`; the binding maps a backoff to
+      Waiting and a carrier-backed link to carried. `RecordsNetwork::LinkSnapshot` is gone: the chat's view is
+      `PeerLinkViewOf(Reach().LinkOf(peer), relay)` (messaging's `PeerLinkViews.h`, one test per phase), and the retry
+      is the reach's `NoteDirectChat(Opened)` as before. `ThreadPeerLinkView` loses its four network-worded fields
+      (`phase`, `backoff_seconds`, `has_direct_endpoint`, `carrier_backed`: the app reads none of them), and `detail`
+      stays one release, deprecated and always empty (the network logs its own failures). `mesh/host/MeshPorts.h`
+      leaves the records: five entries off the `[records]` list.
+
 - [ ] The facade's network status (reachability, probe, UPnP, link count, last error, relay load), its warm and retry
       dial calls, and its mesh types (`ReachabilitySnapshot`, `MeshPeerLinkPhase`, the audiences) deprecated by doc
       comments, with the records' words beside them (RO004, RO005: an opened chat, the link phase, the audience).

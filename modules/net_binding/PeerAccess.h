@@ -120,7 +120,8 @@ public:
   bool Reaches(const std::string& peer_key) const override;
   /** A link to `peer_id` is up (a device's copy goes over it). */
   bool Linked(const std::string& peer_id) const override;
-  /** LinkSnapshot's device and its phase in records' words: Dialing and Handshaking reach; a Backoff waits, Idle. */
+  /** LinkSnapshot's device and its phase in records' words: Dialing and Handshaking reach, a Backoff waits, Idle stays
+   *  Idle; a link up through another node is carried. */
   PeerLink LinkOf(const std::string& key) const override;
   /**
    * `key`'s link as a UI shows it: the PeerId it names with a link up, else one with an address, else its first; an

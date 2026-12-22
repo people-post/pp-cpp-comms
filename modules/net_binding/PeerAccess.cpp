@@ -189,14 +189,17 @@ PeerLink PeerAccess::LinkOf(const std::string& key) const {
   switch (snap.phase) {
     case mesh::MeshPeerLinkPhase::Connected:
       link.phase = PeerLinkPhase::Linked;
+      link.carried = snap.carrier_backed;
       break;
     case mesh::MeshPeerLinkPhase::Dialing:
     case mesh::MeshPeerLinkPhase::Handshaking:
-      link.phase = PeerLinkPhase::Reaching;
+      link.phase = PeerLinkPhase::Reaching; // a punch burst too
       break;
     case mesh::MeshPeerLinkPhase::Idle:
-    case mesh::MeshPeerLinkPhase::Backoff:
       link.phase = PeerLinkPhase::Idle;
+      break;
+    case mesh::MeshPeerLinkPhase::Backoff:
+      link.phase = PeerLinkPhase::Waiting; // the backoff's time stays here
       break;
     case mesh::MeshPeerLinkPhase::Unavailable:
     default:

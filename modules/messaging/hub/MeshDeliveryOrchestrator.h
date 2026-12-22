@@ -43,7 +43,6 @@
 #include "messaging/hub/QueuedResend.h"
 #include "messaging/RelayReceivePipeline.h"
 #include "conversation/GroupInviteGate.h"
-#include "mesh/host/MeshPorts.h"
 #include "core/net/OrgBackendClients.h"
 #include "common/Utilities.h"
 
