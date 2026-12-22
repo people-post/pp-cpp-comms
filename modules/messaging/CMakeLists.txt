@@ -142,6 +142,8 @@ if(NOT PP_HEADLESS)
       hub/QueuedResend.cpp
       hub/PeerTransports.cpp
       hub/AmpChatHistoryTransport.cpp
+      hub/RecordsNetwork.cpp
+      hub/MeshRecordsNetwork.cpp
       hub/ProfileData.cpp
       hub/SessionRuntimes.cpp
     PUBLIC_LIBS

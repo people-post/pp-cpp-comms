@@ -2,8 +2,6 @@
 
 #include "messaging/PeerLinkViews.h"
 #include "delivery/RelayClients.h"
-#include "delivery/MeshAudience.h"
-#include "delivery/PeerPort.h"
 #include "common/Lifetime.h"
 #include "common/Module.h"
 #include "core/people/ContactsStore.h"
@@ -41,8 +39,7 @@
 #include "delivery/types/IControlLaneSeenStore.h"
 #include "delivery/E2ePublicSessionKeys.h"
 #include "delivery/hub/DeliveryHost.h"
-#include "delivery/hub/PeerAccess.h"
-#include "messaging/hub/PeerTransports.h"
+#include "messaging/hub/RecordsNetwork.h"
 #include "messaging/hub/QueuedResend.h"
 #include "messaging/RelayReceivePipeline.h"
 #include "conversation/GroupInviteGate.h"
@@ -78,11 +75,18 @@ class AttachmentFetchWorkflow;
 
 class MeshDeliveryOrchestrator : public Module {
 public:
-  /** Amp single entry for chat / history / blob: the mesh's transports attach later (AttachAmpTransports). */
+  /** Builds the network the records reach peers over, on the orchestrator's stores (none: NoRecordsNetwork). */
+  using BuildNetwork = std::function<std::unique_ptr<RecordsNetwork>(RecordsNetwork::Stores)>;
+
+  /**
+   * Amp single entry for chat / history / blob: the network `build_network` makes now; its transports attach later
+   * (AttachAmpTransports).
+   */
   MeshDeliveryOrchestrator(IThreadStore& store, ContactsStore& contacts, IdentityStore& identity,
                            std::shared_ptr<IRelayClient> relay, InboxController& inbox,
                            AccountKeyResolver& account_keys, IPeerSessionStore& psk_store,
-                           IGroupRosterStore& group_roster, GroupInviteGate* invite_gate = nullptr);
+                           IGroupRosterStore& group_roster, GroupInviteGate* invite_gate = nullptr,
+                           const BuildNetwork& build_network = {});
   /** Waits out a copy's note (CopyAcceptedHook) running on another thread; later ones do nothing. */
   ~MeshDeliveryOrchestrator();
 
@@ -183,7 +187,7 @@ public:
   void SetGroupMembership(GroupMembershipWorkflow* groups);
   void SetInitiationBillingStore(InitiationBillingStore* store);
   void SetProfileDataDir(std::string profile_data_dir);
-  /** The profile's content store, for the blob transport (PeerTransports::SetContent). */
+  /** The profile's content store, for the blob transport (RecordsNetwork::SetContent). */
   void SetContent(std::shared_ptr<CasStore> content);
   /** The control lane's applied ids (the hub's store; null: none kept, every copy applies). */
   void SetControlLaneSeen(IControlLaneSeenStore* seen);
@@ -200,15 +204,6 @@ public:
    * Prefer this over destroying/recreating the orchestrator after messaging is ready —
    * in-flight SyncInbox / PostWorker lambdas still hold `this`.
    */
-  /**
-   * Chat, attachments and history dial only peers this gate allows (others over a link that is already up, else the
-   * relay). Set before AttachAmpTransports. Not owned.
-   */
-  void SetAddressDisclosure(const mesh::AddressDisclosureGate* gate) {
-    peers_.SetAddressDisclosure(gate);
-    card_service_.SetAudience(
-        [gate]() { return gate ? delivery::AudienceOf(gate->Snapshot()->audience) : delivery::Audience::Contacts; });
-  }
   /** Account cards between devices (the card exchange over Amp). */
   AccountCardService& AccountCards() { return card_service_; }
   /** This account's own key card and device list. */
@@ -264,15 +259,12 @@ public:
   /** Another account asks for our newer card (`card_ask`): the device named sends it (`device_list`). */
   void AnswerCardAsk(const std::string& to_device, const std::string& asker_account);
   /**
-   * The mesh's transports on ports of `node` (it outlives them: DetachAmpTransports first): delivery's (PeerAccess:
-   * direct chat, the account cards), then messaging's (chat history, chat blobs) with its targets; the chat sync and
-   * the card exchange take them. `worker_post` runs their work off the io lane (none: the app's workers). Setup thread.
+   * The network's transports on the running network (RecordsNetwork::Attach: direct chat, the account cards, chat
+   * history, chat blobs); the chat sync and the card exchange take them. False: none attached (no network, or not
+   * wired). `worker_post` runs their work off the io lane (none: the app's workers). Setup thread.
    */
-  void AttachAmpTransports(delivery::PeerPorts* node, std::function<void(std::function<void()>)> worker_post = {});
-  /**
-   * Stop serving the ports and drop the transport objects (messaging's, then PeerAccess's) before the node they are
-   * on goes.
-   */
+  bool AttachAmpTransports(std::function<void(std::function<void()>)> worker_post = {});
+  /** Stop serving the ports and drop the transport objects before the network goes. */
   void DetachAmpTransports();
   /** Peer-direct attachment blobs (null when mesh unavailable). */
   IChatBlobPeerClient* PeerBlobClient() const;
@@ -334,16 +326,16 @@ public:
   Roe<void> ImportPskRawBase64(const std::string& thread_id, const std::string& raw_b64);
   Roe<void> ImportPskBundleJson(const std::string& thread_id, const std::string& bundle_json);
   Roe<void> MarkPskVerified(const std::string& thread_id);
-  /** PeerAccess::RegisterEndpoint. */
+  /** RecordsNetwork::RegisterEndpoint. */
   void RegisterPeerDirectEndpoint(const std::string& peer_account_id, const std::string& multiaddr);
-  /** B28: best-first candidate list (RankAmpDialMultiaddrs order) via Amp RegisterEndpoints (PeerAccess). */
+  /** B28: best-first candidate list (RankAmpDialMultiaddrs order) via Amp RegisterEndpoints (RecordsNetwork). */
   void RegisterPeerDirectEndpoints(const std::string& peer_account_id, const std::vector<std::string>& multiaddrs);
   /** Register all multiaddrs from a contact (keyed by its Account ID; IPeerReach::NoteContact). */
   void RegisterContactDirectEndpoints(const Contact& contact);
   /** Fetch one older-history page when scrolled to top. */
   void ScrollBackfill(const std::string& thread_id, std::function<void(Roe<ChatSyncResult>)> on_complete = {});
   void TailSyncActiveE2eThread();
-  /** The hub's 1 s tick: the warm marks whose spell ran out come off (PeerAccess::TickWarmth). */
+  /** The hub's 1 s tick: the warm marks whose spell ran out come off (RecordsNetwork::TickWarmth). */
   void TickMesh();
   /** A direct thread is opened, or about to be used: its peer's key is told (IPeerReach::NoteDirectChat, Opened). */
   void NoteChatOpened(const std::string& thread_id);
@@ -358,10 +350,10 @@ public:
   void RetryPeerDial(const std::string& thread_id);
 
   /**
-   * Delivery's peer reach: the node's ports and the direct-chat transport, who a key names, the dial book, the warm
-   * marks. Owned here (its transports' ports reach this orchestrator), from construction to its end.
+   * The network the records reach peers over: its transports, who a key names, the dial book, the warm marks. Owned
+   * here (its transports reach this orchestrator), from construction to its end.
    */
-  PeerAccess& Peers() { return peers_; }
+  RecordsNetwork& Network() { return *network_; }
 
   // --- Delivery's (DeliveryHost): forwards until the callers reach it -----------------------------------------
   /** The outbox, the control lane, relay grants, recipients' relays and our relay inboxes this orchestrator rides. */
@@ -423,9 +415,9 @@ private:
   /** A message to or from a peer over its link (IPeerReach::NoteDirectChat, Exchanged): the device and the chat's peer. */
   void NoteMessageActivity(const std::string& thread_id, const std::string& device_peer_id);
   TrustLevel ResolveThreadTrust(const Thread& thread) const;
-  /** Reaching peers directly, as records ask it (PeerAccess implements it). */
-  IPeerReach& Reach() { return peers_; }
-  const IPeerReach& Reach() const { return peers_; }
+  /** Reaching peers directly, as records ask it. */
+  IPeerReach& Reach() { return network_->Reach(); }
+  const IPeerReach& Reach() const { return network_->Reach(); }
   /** The direct-chat transport is attached and reaches `peer_key` now. */
   bool AmpReaches(const std::string& peer_key) const { return Reach().Reaches(peer_key); }
   /** The peer's account KEM public key (directory). */
@@ -520,13 +512,10 @@ private:
   IControlLaneSeenStore* control_lane_seen_ = nullptr;
   std::unique_ptr<RelayReceivePipeline> receive_pipeline_;
   /**
-   * Delivery's peer reach: the peer links, direct chat and the account cards over them, the peers' dial endpoints, the
-   * warm marks. After the pipeline its inbound port feeds, so it goes first; before transports_, which rides its gated
-   * links, so it outlives them.
+   * The network: the peer links, direct chat and the account cards over them, chat history and chat blobs, the peers'
+   * dial endpoints, the warm marks. After the pipeline its inbound port feeds, so it goes first.
    */
-  PeerAccess peers_;
-  /** Messaging's mesh transports (chat history, chat blobs) on peers_'s gated links. */
-  PeerTransports transports_;
+  std::unique_ptr<RecordsNetwork> network_;
   std::unique_ptr<ChatSyncWorkflow> chat_sync_;
   EpochBumpCoordinator epoch_coordinator_;
   PskSessionCoordinator psk_coordinator_;

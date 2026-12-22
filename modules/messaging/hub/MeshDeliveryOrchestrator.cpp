@@ -6,9 +6,6 @@
 #include "conversation/hub/GroupMembershipWorkflow.h"
 #include "conversation/hub/MembershipFollowUp.h"
 #include "messaging/attachments/AttachmentFetchWorkflow.h"
-#include "messaging/attachments/AmpChatBlobTransport.h"
-#include "messaging/hub/AmpChatHistoryTransport.h"
-#include "delivery/AmpDirectChatTransport.h"
 #include "delivery/DeliveryRowMark.h"
 #include "messaging/hub/MeshDeliveryOrchestrator.h"
 #include "messaging/hub/QueuedResend.h"
@@ -87,7 +84,7 @@ MeshDeliveryOrchestrator::MeshDeliveryOrchestrator(IThreadStore& store, Contacts
                                                    IdentityStore& identity, std::shared_ptr<IRelayClient> relay,
                                                    InboxController& inbox, AccountKeyResolver& account_keys,
                                                    IPeerSessionStore& psk_store, IGroupRosterStore& group_roster,
-                                                   GroupInviteGate* invite_gate)
+                                                   GroupInviteGate* invite_gate, const BuildNetwork& build_network)
     : store_(store),
       contacts_(contacts),
       identity_(identity),
@@ -95,7 +92,11 @@ MeshDeliveryOrchestrator::MeshDeliveryOrchestrator(IThreadStore& store, Contacts
       account_keys_(account_keys),
       psk_store_(psk_store),
       group_roster_(group_roster),
-      transports_(store, identity, account_keys.Signing(), psk_store),
+      network_(build_network ? build_network({.threads = store,
+                                              .identity = identity,
+                                              .signing_keys = account_keys.Signing(),
+                                              .sessions = psk_store})
+                             : NoRecordsNetwork()),
       epoch_coordinator_(store),
       psk_coordinator_(store, psk_store),
       public_lock_(store, psk_store),
@@ -109,7 +110,7 @@ MeshDeliveryOrchestrator::MeshDeliveryOrchestrator(IThreadStore& store, Contacts
   WireOutbox();
   // Blob + chat/history: Amp single entry, attached with the mesh (AttachAmpTransports).
   chat_sync_ = std::make_unique<ChatSyncWorkflow>(store_, identity_, delivery_.PreferredRelay(), *receive_pipeline_,
-                                                  inbox_, transports_.History());
+                                                  inbox_, network_->History());
   chat_sync_->SetOnMessagesChanged([this]() {
     if (on_messages_changed_) {
       AppRuntime::PostUI([this]() { on_messages_changed_(); });
@@ -225,15 +226,17 @@ void MeshDeliveryOrchestrator::WireReceivePipeline(GroupInviteGate* invite_gate)
 }
 
 void MeshDeliveryOrchestrator::WireOutbox() {
-  PeerAccess::Ports reach;
+  RecordsNetwork::Ports reach;
   reach.inbound = [this](RelayEnvelope envelope, std::string from_peer_id) {
     HandleDirectInbound(std::move(envelope), from_peer_id);
   };
   // Chat reaches an account over a live link to one of the devices its card lists.
   reach.devices_of = [this](const std::string& key) { return card_service_.DevicesOf(key); };
-  peers_.SetPorts(std::move(reach));
+  network_->SetPorts(std::move(reach));
+  // Who may have our card unasked: as the network's audience says now (the setting may change at any time).
+  card_service_.SetAudience([this]() { return network_->CardAudience(); });
   DeliveryHost::Ports ports;
-  ports.direct_chat = [this]() { return peers_.DirectChat(); };
+  ports.direct_chat = [this]() { return network_->DirectChat(); };
   ports.ask_card = [this](const std::string& peer_id, const std::string& account_id,
                           std::function<void(Roe<PeerCardRecord>)> done) {
     card_service_.Fetch(peer_id, account_id, std::move(done));
@@ -815,12 +818,12 @@ void MeshDeliveryOrchestrator::SetGroupMembership(GroupMembershipWorkflow* group
 
 void MeshDeliveryOrchestrator::SetProfileDataDir(std::string profile_data_dir) {
   profile_data_dir_ = std::move(profile_data_dir);
-  transports_.SetProfileDataDir(profile_data_dir_);
+  network_->SetProfileDataDir(profile_data_dir_);
   delivery_.SetProfileDataDir(profile_data_dir_); // the inboxes' cursors live in the profile
 }
 
 void MeshDeliveryOrchestrator::SetContent(std::shared_ptr<CasStore> content) {
-  transports_.SetContent(std::move(content));
+  network_->SetContent(std::move(content));
 }
 
 void MeshDeliveryOrchestrator::SetControlLaneSeen(IControlLaneSeenStore* seen) {
@@ -831,21 +834,21 @@ void MeshDeliveryOrchestrator::SetControlLaneSeen(IControlLaneSeenStore* seen) {
 }
 
 IChatBlobPeerClient* MeshDeliveryOrchestrator::PeerBlobClient() const {
-  return transports_.BlobClient();
+  return network_->BlobClient();
 }
 
 IChatBlobPeerService* MeshDeliveryOrchestrator::PeerBlobService() const {
-  return transports_.BlobService();
+  return network_->BlobService();
 }
 
 void MeshDeliveryOrchestrator::RegisterPeerDirectEndpoint(const std::string& peer_account_id,
                                                           const std::string& multiaddr) {
-  peers_.RegisterEndpoint(peer_account_id, multiaddr);
+  network_->RegisterEndpoint(peer_account_id, multiaddr);
 }
 
 void MeshDeliveryOrchestrator::RegisterPeerDirectEndpoints(const std::string& peer_account_id,
                                                            const std::vector<std::string>& multiaddrs) {
-  peers_.RegisterEndpoints(peer_account_id, multiaddrs);
+  network_->RegisterEndpoints(peer_account_id, multiaddrs);
 }
 
 void MeshDeliveryOrchestrator::RegisterContactDirectEndpoints(const Contact& contact) {
@@ -1099,11 +1102,11 @@ void MeshDeliveryOrchestrator::HandleDirectInbound(RelayEnvelope envelope, const
 void MeshDeliveryOrchestrator::TickMesh() {
   // Amp mesh pump is MeshHost::Tick via ConversationsHub; no PeerSessionManager. Peers quiet past
   // kRecentPeerWarmMs lose their warm mark.
-  peers_.TickWarmth();
+  network_->TickWarmth();
 }
 
 void MeshDeliveryOrchestrator::NoteChatOpened(const std::string& thread_id) {
-  if (!peers_.Attached()) {
+  if (!network_->Attached()) {
     return;
   }
   auto thread = store_.GetThread(thread_id);
@@ -1153,14 +1156,14 @@ ThreadPeerLinkView MeshDeliveryOrchestrator::GetThreadPeerLink(const std::string
   const std::string& peer = (*thread)->peer_identity_value;
   // The relay delivers to the peer's Account ID.
   view.relay_available = delivery_.PreferredRelay() != nullptr && IsAccountIdentityValue(peer);
-  if (peer.empty() || !peers_.Attached()) {
+  if (peer.empty() || !network_->Attached()) {
     view.path_kind = view.relay_available && !peer.empty() ? ThreadPeerPathKind::ViaRelay : ThreadPeerPathKind::Failed;
     return view;
   }
   // The UI's read (the chat header every 400 ms, each new message, the call screen) never waits for the io lock, which
   // the pump holds for a whole turn: the node's guest reads the link state as the lane last published it while the host
-  // publishes it. The peer is an account: the link shown is its device's (PeerAccess::LinkSnapshot).
-  const mesh::MeshPeerLinkSnapshot snap = peers_.LinkSnapshot(peer);
+  // publishes it. The peer is an account: the link shown is its device's (RecordsNetwork::LinkSnapshot).
+  const mesh::MeshPeerLinkSnapshot snap = network_->LinkSnapshot(peer);
   view.phase = snap.phase;
   view.has_direct_endpoint = snap.has_endpoint;
   view.carrier_backed = snap.carrier_backed;
@@ -1190,7 +1193,7 @@ ThreadPeerLinkView MeshDeliveryOrchestrator::GetThreadPeerLink(const std::string
 }
 
 void MeshDeliveryOrchestrator::RetryPeerDial(const std::string& thread_id) {
-  if (!peers_.Attached()) {
+  if (!network_->Attached()) {
     return;
   }
   auto thread = store_.GetThread(thread_id);
@@ -2565,20 +2568,14 @@ void MeshDeliveryOrchestrator::SetAttachmentDownloads(AttachmentFetchWorkflow* d
   }
 }
 
-void MeshDeliveryOrchestrator::AttachAmpTransports(delivery::PeerPorts* node,
-                                                   std::function<void(std::function<void()>)> worker_post) {
-  if (node && peers_.Node() != node) {
-    transports_.Detach(); // they open on the node PeerAccess is about to let go of
+bool MeshDeliveryOrchestrator::AttachAmpTransports(std::function<void(std::function<void()>)> worker_post) {
+  if (!network_->Attach(std::move(worker_post))) {
+    return false;
   }
-  // Delivery's direct chat and account cards first, then messaging's history and blobs on the same node and targets.
-  if (!peers_.Attach(node, worker_post)) {
-    return;
-  }
-  transports_.Attach(*peers_.Node(), peers_.Targets(), std::move(worker_post));
   if (chat_sync_) {
-    chat_sync_->SetPeerHistoryClient(transports_.History());
+    chat_sync_->SetPeerHistoryClient(network_->History());
   }
-  card_service_.Attach(peers_.AccountCards());
+  card_service_.Attach(network_->AccountCards());
   // Once a start, with other devices on our list: they hear our card again (a notice lost to a restart). A
   // mesh that comes up again later (network change, foreground) does not repeat it for the same card (that was one
   // notice per bring-up, each refused and retried).
@@ -2588,6 +2585,7 @@ void MeshDeliveryOrchestrator::AttachAmpTransports(delivery::PeerPorts* node,
       NotifySiblings();
     }
   });
+  return true;
 }
 
 void MeshDeliveryOrchestrator::DetachAmpTransports() {
@@ -2595,8 +2593,7 @@ void MeshDeliveryOrchestrator::DetachAmpTransports() {
     chat_sync_->SetPeerHistoryClient(nullptr);
   }
   card_service_.Attach(nullptr);
-  transports_.Detach(); // they open on PeerAccess's node: before it
-  peers_.Detach();
+  network_->Detach();
 }
 
 void MeshDeliveryOrchestrator::SetOnSiblingCopy(std::function<void(const ThreadMessage&)> callback) {
