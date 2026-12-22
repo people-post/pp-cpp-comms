@@ -2203,7 +2203,7 @@ void ConversationsHub::WireAttachmentDownloads() {
   attachment_downloads_->SetTransferLane(&transfer_lane_);
   // Automatic downloads wait while a call or a live session is on (TC010); the owner outlives the hub.
   attachment_downloads_->SetBackgroundHold(
-      [owner = mesh_owner_] { return owner && owner->TransferBudget(pp::amp::TrafficClass::Background).paused; });
+      [wait = static_cast<const TransferWait*>(mesh_owner_)] { return wait && wait->AutomaticDownloadsWait(); });
   attachment_downloads_->SetFetchDependencies(&Store(), contacts_, identity_,
                                               mesh_messaging_ ? mesh_messaging_->PeerBlobClient() : nullptr);
   attachment_downloads_->SetSuppressionStore(attachment_suppressions_.get());

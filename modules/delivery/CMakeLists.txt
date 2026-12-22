@@ -67,6 +67,7 @@ if(NOT PP_HEADLESS)
       PeerPort.cpp
       PeerRpc.cpp
       AmpLane.cpp
+      MeshAudience.cpp
       AmpDirectChatTransport.cpp
       AmpRelayTransport.cpp
       AmpStoreChannel.cpp

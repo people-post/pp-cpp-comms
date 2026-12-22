@@ -1,10 +1,12 @@
 #pragma once
 
 #include "amp/L3/TrafficClass.h"
+#include "delivery/AmpLane.h"
 #include "mesh/connectivity/MeshConnectivity.h"
 #include "mesh/host/MeshHost.h"
 #include "mesh/reachability/Reachability.h"
 #include "mesh/types/AddressDisclosure.h"
+#include "messaging/TransferWait.h"
 
 #include <cstddef>
 #include <functional>
@@ -23,7 +25,7 @@ namespace pp::messaging {
  *
  * Set on the hub before Initialize; it outlives the hub. Any thread unless noted.
  */
-class HubMeshOwner {
+class HubMeshOwner : public TransferWait {
 public:
   virtual ~HubMeshOwner() = default;
 
@@ -54,6 +56,10 @@ public:
   virtual pp::amp::TrafficBudget TransferBudget(pp::amp::TrafficClass cls) const {
     (void)cls;
     return {};
+  }
+  /** TransferWait: the catch-up lane's budget says paused. */
+  bool AutomaticDownloadsWait() const override {
+    return TransferBudget(delivery::AmpTrafficClassOf(delivery::Lane::Catchup)).paused;
   }
   /**
    * The app's callback when reachability was measured again, or a Node's outbound-only state lasted (the banner).

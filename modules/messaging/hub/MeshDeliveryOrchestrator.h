@@ -2,6 +2,7 @@
 
 #include "messaging/PeerLinkViews.h"
 #include "delivery/RelayClients.h"
+#include "delivery/MeshAudience.h"
 #include "delivery/PeerPort.h"
 #include "common/Lifetime.h"
 #include "common/Module.h"
@@ -205,8 +206,8 @@ public:
    */
   void SetAddressDisclosure(const mesh::AddressDisclosureGate* gate) {
     peers_.SetAddressDisclosure(gate);
-    card_service_.SetAudienceEveryone(
-        [gate]() { return gate && gate->Snapshot()->audience == mesh::DirectAudience::Everyone; });
+    card_service_.SetAudience(
+        [gate]() { return gate ? delivery::AudienceOf(gate->Snapshot()->audience) : delivery::Audience::Contacts; });
   }
   /** Account cards between devices (the card exchange over Amp). */
   AccountCardService& AccountCards() { return card_service_; }

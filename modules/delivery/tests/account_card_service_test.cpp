@@ -92,6 +92,21 @@ TEST_F(AccountCardServiceTest, AttachingAnswersAsksThroughThePort) {
   EXPECT_FALSE(exchange_.Ask(stranger, "device-stranger").card.has_value());
 }
 
+// A stranger (an ask that does not prove its account) gets our key card only while our audience is everyone.
+TEST_F(AccountCardServiceTest, AStrangerGetsTheKeyCardOnlyWhenTheAudienceIsEveryone) {
+  service_->Attach(&exchange_);
+  AccountCardRequest stranger;
+  stranger.account_id = identity_->Get()->account_id;
+  EXPECT_FALSE(exchange_.Ask(stranger, "device-stranger").key_card.has_value()) << "no audience given: contacts";
+  Audience audience = Audience::Contacts;
+  service_->SetAudience([&audience] { return audience; });
+  EXPECT_FALSE(exchange_.Ask(stranger, "device-stranger").key_card.has_value());
+  audience = Audience::Everyone;
+  const AccountCardReply everyone = exchange_.Ask(stranger, "device-stranger");
+  EXPECT_TRUE(everyone.key_card.has_value());
+  EXPECT_FALSE(everyone.card.has_value()) << "never the account card itself";
+}
+
 TEST_F(AccountCardServiceTest, AsksTheDeviceThenTheAccountWhenNeitherIsReached) {
   service_->Attach(&exchange_);
   auto got = FetchNow("device-1", "account:bob");

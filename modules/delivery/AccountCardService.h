@@ -1,6 +1,7 @@
 #pragma once
 
 #include "delivery/IAccountCardExchange.h"
+#include "delivery/types/Audience.h"
 #include "core/people/AccountKeyResolver.h"
 #include "core/people/OwnCards.h"
 #include "core/people/ContactsStore.h"
@@ -28,8 +29,8 @@ class AccountCardService : public Module {
 public:
   AccountCardService(IdentityStore& identity, OwnCards& own, AccountKeyResolver& keys, ContactsStore& contacts);
 
-  /** Our address audience is Everyone (then an unauthenticated asker gets our key card). */
-  void SetAudienceEveryone(std::function<bool()> everyone) { audience_everyone_ = std::move(everyone); }
+  /** Who may learn our address now: Everyone gives an unauthenticated asker our key card. None: Contacts. */
+  void SetAudience(std::function<Audience()> audience) { audience_ = std::move(audience); }
   /**
    * Make a device reachable when no link to it is up (a circuit through the seed it is parked on, then a
    * punch): `done(true)` once a link is up. Without it, only devices already linked are asked.
@@ -78,7 +79,7 @@ private:
   OwnCards& own_;
   AccountKeyResolver& keys_;
   ContactsStore& contacts_;
-  std::function<bool()> audience_everyone_;
+  std::function<Audience()> audience_;
   std::function<void(const std::string&, std::function<void(bool)>)> reach_;
   /** FetchOver, and when nothing was reached, once more after making `peer_id` reachable. */
   void FetchReaching(const std::string& peer_id, const std::string& account_id,

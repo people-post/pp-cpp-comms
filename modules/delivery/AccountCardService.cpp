@@ -69,7 +69,7 @@ AccountCardReply AccountCardService::Answer(const AccountCardRequest& request, c
     auto blocked = contacts_.IsAccountBlocked(account_id);
     return blocked && *blocked;
   };
-  context.audience_everyone = audience_everyone_;
+  context.audience_everyone = [audience = audience_] { return audience && audience() == Audience::Everyone; };
   AccountCardReply reply = AnswerCardRequest(request, remote_peer_id, context);
   if (update_needed) {
     // A request this app cannot read: told so, not answered as a stranger's.
