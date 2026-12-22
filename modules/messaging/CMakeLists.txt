@@ -92,8 +92,8 @@ if(NOT PP_HEADLESS)
   endif()
   pp_add_test_subdirectory(voice/tests)
 
-  # Chat attachments for any feature: the peer-direct blob request and its mesh transport (`/pp/blob/1.0.0`,
-  # AmpChatBlobTransport), sending one (a direct push raced with the server upload, staging and resume:
+  # Chat attachments for any feature: the peer-direct blob request (its transport, `/pp/blob/1.0.0`, is
+  # net_binding's), sending one (a direct push raced with the server upload, staging and resume:
   # AttachmentClient), fetching one (pending → peer → server: AttachmentFetch), background fetch + decrypt
   # (AttachmentFetchWorkflow), and the content store binding (AttachmentContent). Sealing, relay files, the
   # large-transfer lanes and the transfer metric are content's.
@@ -124,8 +124,9 @@ if(NOT PP_HEADLESS)
       pp_amp_link)
   pp_add_test_subdirectory(attachments/tests)
 
-  # The conversations hub and what it runs: the inbox, routing, chat sync and history over the mesh, the delivery
-  # orchestration, contact actions, the facade the app and its probes use, and the profile's data and runtimes.
+  # The conversations hub and what it runs: the inbox, routing, chat sync and history from peers, the delivery
+  # orchestration and the records' network it owns (RecordsNetwork, which its network owner builds: HubNetworkOwner),
+  # contact actions, the facade the app and its probes use, and the profile's data and runtimes.
   pp_comms_add_library(pp_messaging_hub
     SOURCES
       hub/ChatSyncWorkflow.cpp

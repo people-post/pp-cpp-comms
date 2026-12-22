@@ -14,6 +14,7 @@ The comms modules people-post's apps build their messaging and calls on, on top 
 | `live` | the live plane's media session calls and broadcast share: a call's session on the mesh's live paths, the live-session engine | media |
 | `messaging` | chat: the inbox, attachments, history, voice messages, the conversations hub | conversation, account, media |
 | `calls` | 1:1 and group calls: vocabulary, stores, the call stack | conversation, live |
+| `net_binding` | the records' ports bound to Amp and the mesh: transports, peer reach, the hub's records' network | messaging |
 
 Each module is `modules/<name>/`, included as `"<name>/…"`, in namespace `pp::<name>`
 ([pp-specs cpp-source-layout](https://github.com/people-post/pp-specs) CS001, CS006). Its folders:
@@ -30,10 +31,12 @@ Add this repo at a tag to the app's pins, its `cmake/` to the module path after 
 
 ```cmake
 include(PpComms)
-pp_comms_add_modules(messaging calls) # each with the modules below it
+pp_comms_add_modules(net_binding calls) # each with the modules below it
 ```
 
-The modules on the mesh (delivery, live, messaging, calls) link pp-cpp-mesh and pp-cpp-amp, which pp-cpp-core no longer
+The records reach Amp and the mesh only through `net_binding`, which the app links (`pp_net_binding`): its mesh owner
+derives `HubMeshOwner` and builds the records' network the hub takes. The modules on the mesh (delivery, live,
+messaging, net_binding, calls) link pp-cpp-mesh and pp-cpp-amp, which pp-cpp-core no longer
 adds (v3.0.0): the app adds them first, as `cmake/PpCppAmp.cmake` and `cmake/PpCppMesh.cmake` do (a serving node's
 files, kept identical here; this repo's own root loads them through `cmake/PpCommsMesh.cmake`).
 

@@ -42,9 +42,9 @@ nothing once a stop replaced those objects:
 These hold their state weakly; their inbound handlers and finishes lock a `std::weak_ptr` and do nothing once the
 transport is gone. They capture no raw self into queued work, so they are not on the rule 7 list:
 
-- `delivery::AmpDirectChatTransport`, `delivery::AmpAccountCardTransport` (`weak_ptr<Impl>`)
-- `messaging::AmpChatHistoryTransport` (`hub/`), `messaging::AmpChatBlobTransport` (`attachments/`) (`weak_ptr<Impl>`)
-- `delivery::AmpRelayWatch` (`weak_from_this` on its state)
+- `delivery::AmpDirectChatTransport`, `delivery::AmpAccountCardTransport` (`weak_ptr<Impl>`; in `net_binding/`)
+- `messaging::AmpChatHistoryTransport`, `messaging::AmpChatBlobTransport` (`weak_ptr<Impl>`; in `net_binding/`)
+- `delivery::AmpRelayWatch` (`weak_from_this` on its state; in `net_binding/`)
 
 Where the rules show up in checks: `check_owner_runners.sh` keeps posting, scheduling and waiting to a hub's runner
 (AGENTS.md).
