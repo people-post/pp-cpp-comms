@@ -172,11 +172,11 @@ TEST_F(PeerAccessTest, TheTransportsServeTheirPortsAndStopServingThem) {
 TEST_F(PeerAccessTest, ReachAndLinkAreTheDirectChatsAndNothingWhileDetached) {
   Link();
   EXPECT_FALSE(reach_.Reaches(bob_));
-  EXPECT_FALSE(reach_.LinkedTo(bob_));
+  EXPECT_FALSE(reach_.Linked(bob_));
   ASSERT_TRUE(reach_.Attach(node_.get()));
-  EXPECT_TRUE(reach_.LinkedTo(bob_));
+  EXPECT_TRUE(reach_.Linked(bob_));
   EXPECT_TRUE(reach_.Reaches(bob_));
-  EXPECT_FALSE(reach_.LinkedTo(mesh_->peer_id_a + "x"));
+  EXPECT_FALSE(reach_.Linked(mesh_->peer_id_a + "x"));
 }
 
 TEST_F(PeerAccessTest, UndialableAdpHostsNeverReachTheDialBook) {
@@ -235,14 +235,14 @@ TEST_F(PeerAccessTest, AContactsAddressesAreBookedUnderTheDevicesItNames) {
   Contact bob;
   bob.ids = {mesh::ContactId{.kind = mesh::ContactIdKind::Account, .value = "account:bob", .primary = true}};
   bob.remote.endpoints = {mesh::DirectoryEndpoint{.peer_id = bob_, .multiaddrs = {public2_, public_}}};
-  reach_.RegisterContactEndpoints(bob);
+  reach_.NoteContact(bob);
   EXPECT_EQ(Preferred(bob_), Ranked({public2_, public_}).front());
   EXPECT_FALSE(Booked("account:bob"));
   EXPECT_EQ(reach_.PeerIdsOf("account:bob"), (std::vector<std::string>{bob_}));
 
   Contact nobody; // no Account ID: no key
   nobody.multiaddrs = {public_};
-  reach_.RegisterContactEndpoints(nobody);
+  reach_.NoteContact(nobody);
   EXPECT_TRUE(reach_.PeerIdsOf("").empty());
 }
 
@@ -282,18 +282,46 @@ TEST_F(PeerAccessTest, WarmingMarksTheResolvedPeerIdsAndDialsOnlyThoseItMayReach
   reach_.SetAddressDisclosure(&gate);
   ASSERT_TRUE(reach_.Attach(node_.get()));
   reach_.RegisterEndpoints("account:bob", {public_});
-  reach_.WarmByKey("account:bob");
+  reach_.NoteDirectChat("account:bob", DirectChatEvent::Opened);
   EXPECT_EQ(node_->record.warmed, (std::vector<std::string>{bob_})) << "the warm mark goes on the device's link";
   EXPECT_TRUE(node_->record.prefetched.empty()) << "outside the audience: never dialed";
   mesh::AddressDisclosurePolicy policy;
   policy.contacts = {"account:bob"};
   gate.Publish(policy);
-  reach_.WarmByKey("account:bob");
+  reach_.NoteDirectChat("account:bob", DirectChatEvent::Opened);
   EXPECT_EQ(node_->record.prefetched, (std::vector<std::string>{bob_}));
 
   reach_.Detach();
-  reach_.WarmByKey("account:bob");
+  reach_.NoteDirectChat("account:bob", DirectChatEvent::Opened);
   EXPECT_EQ(node_->record.prefetched.size(), 1u) << "detached: nothing to warm";
+}
+
+// A message over a link keeps a warm mark; on its own it marks and dials nobody (only an opened chat does).
+TEST_F(PeerAccessTest, AnExchangeAloneWarmsAndDialsNobody) {
+  ASSERT_TRUE(reach_.Attach(node_.get()));
+  reach_.RegisterEndpoints("account:bob", {public_});
+  reach_.NoteDirectChat("account:bob", DirectChatEvent::Exchanged);
+  reach_.NoteDirectChat(bob_, DirectChatEvent::Exchanged);
+  EXPECT_TRUE(node_->record.warmed.empty());
+  EXPECT_TRUE(node_->record.prefetched.empty());
+  reach_.NoteDirectChat("account:bob", DirectChatEvent::Opened);
+  EXPECT_EQ(node_->record.warmed, (std::vector<std::string>{bob_}));
+  EXPECT_EQ(node_->record.prefetched, (std::vector<std::string>{bob_}));
+}
+
+// The chat's view of a link, in records' words: the device it is to and its phase.
+TEST_F(PeerAccessTest, ALinkIsShownByItsDeviceAndPhase) {
+  EXPECT_EQ(reach_.LinkOf("account:bob").phase, PeerLinkPhase::Unavailable) << "detached";
+  ASSERT_TRUE(reach_.Attach(node_.get()));
+  EXPECT_EQ(reach_.LinkOf("account:bob").phase, PeerLinkPhase::Unavailable) << "no device known";
+  reach_.RegisterEndpoints("account:bob", {public_});
+  const PeerLink idle = reach_.LinkOf("account:bob");
+  EXPECT_EQ(idle.phase, PeerLinkPhase::Idle);
+  EXPECT_EQ(idle.device, bob_);
+  Link();
+  const PeerLink linked = reach_.LinkOf("account:bob");
+  EXPECT_EQ(linked.phase, PeerLinkPhase::Linked);
+  EXPECT_EQ(linked.device, bob_);
 }
 
 TEST_F(PeerAccessTest, AnAccountIsReachedOverALinkToADeviceItsOwnerNames) {
@@ -304,9 +332,9 @@ TEST_F(PeerAccessTest, AnAccountIsReachedOverALinkToADeviceItsOwnerNames) {
                                                                       : std::vector<std::string>{};
                                     }});
   ASSERT_TRUE(reach_.Attach(node_.get()));
-  EXPECT_FALSE(reach_.LinkedTo("account:bob"));
+  EXPECT_FALSE(reach_.Linked("account:bob"));
   Link();
-  EXPECT_TRUE(reach_.LinkedTo("account:bob")) << "a link to one of the devices its kept card lists";
+  EXPECT_TRUE(reach_.Linked("account:bob")) << "a link to one of the devices its kept card lists";
   EXPECT_TRUE(reach_.Reaches("account:bob"));
   EXPECT_FALSE(devices_asked.empty());
   EXPECT_EQ(devices_asked.front(), "account:bob");

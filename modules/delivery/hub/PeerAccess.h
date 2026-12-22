@@ -1,6 +1,7 @@
 #pragma once
 
 #include "delivery/AmpAccountCardTransport.h"
+#include "delivery/IPeerReach.h"
 #include "delivery/PeerPort.h"
 #include "delivery/hub/PeerWarmMarks.h"
 #include "common/Module.h"
@@ -37,8 +38,9 @@ namespace pp::delivery {
  * warm mark on a peer's link while a call or a chat with it is recent (PeerWarmMarks).
  *
  * Which peers' endpoints go to it is the owner's decision, split with the mesh's owner: the hub chooses (its contacts,
- * the mesh owner's directory nodes and seeds, LAN finds), and messaging decides when chat warms a peer (opening a chat:
- * a thread resolved to its peer key; a thread is not delivery's). Chat history and chat blobs are messaging's
+ * the mesh owner's directory nodes and seeds, LAN finds); messaging says what happened in a direct chat (IPeerReach:
+ * opened, or a message exchanged; a thread resolved to its peer key, since a thread is not delivery's) and this decides
+ * what it means for the links. Chat history and chat blobs are messaging's
  * (thread-scoped): they open on the same node's ports with the same targets (Node, Targets), attached after it and
  * detached before it.
  *
@@ -50,7 +52,7 @@ namespace pp::delivery {
  * to the node's guest (its reads are what the io lane published while the host publishes link state); warming a link
  * never waits for the lane.
  */
-class PeerAccess : public Module {
+class PeerAccess : public Module, public IPeerReach {
 public:
   using WorkerPost = std::function<void(std::function<void()>)>;
 
@@ -91,9 +93,11 @@ public:
   /** `/pp/account-card/1.0.0` (null while detached). */
   IAccountCardExchange* AccountCards() const { return account_card_.get(); }
   /** The direct-chat transport is attached and reaches `peer_key` now. */
-  bool Reaches(const std::string& peer_key) const;
+  bool Reaches(const std::string& peer_key) const override;
   /** A link to `peer_id` is up (a device's copy goes over it). */
-  bool LinkedTo(const std::string& peer_id) const;
+  bool Linked(const std::string& peer_id) const override;
+  /** LinkSnapshot's device and its phase in records' words: Dialing and Handshaking reach; a Backoff waits, Idle. */
+  PeerLink LinkOf(const std::string& key) const override;
   /**
    * `key`'s link as a UI shows it: the PeerId it names with a link up, else one with an address, else its first; an
    * address it may not dial (outside the audience, no link up) reads as none. Unavailable while detached.
@@ -122,23 +126,26 @@ public:
   /** `multiaddrs` in any order, ranked for this device first (a DHT answer). */
   void RegisterRankedEndpoints(const std::string& peer_key, const std::vector<std::string>& multiaddrs);
   /** Everything a contact says about where it listens, ranked for this device, and the PeerIds its account names. */
-  void RegisterContactEndpoints(const Contact& contact);
+  void NoteContact(const Contact& contact) override;
   /** The directory's nodes, each by its PeerId with its addresses ranked for this device; one with neither is skipped. */
   void RegisterNodeEndpoints(const std::vector<mesh::MeshDirectoryNode>& nodes);
 
   // --- Warm links ----------------------------------------------------------------------------
   /**
-   * Warm the links to the PeerIds `peer_key` names (a call prefetch shares this with chat): each keeps the warm cadence
-   * for kRecentPeerWarmMs after the last call or message with it (PeerWarmMarks), and one this node may dial is dialed
-   * now (PeerPorts::Prefetch). Never waits for the io lane.
+   * What a direct chat's event means for the links to the PeerIds `peer_key` names. Opened: each is warm-marked (the
+   * warm cadence for kRecentPeerWarmMs after the last call or message with it, PeerWarmMarks) and one this node may
+   * dial is dialed now (PeerPorts::Prefetch). Exchanged: a warm mark lasts longer; nothing new is warmed. Never waits
+   * for the io lane.
    */
-  void WarmByKey(const std::string& peer_key);
-  /** A message to or from `peer_key` (a device, or the thread's peer): a warm peer stays warm. */
-  void NotePeerActivity(const std::string& peer_key);
+  void NoteDirectChat(const std::string& peer_key, DirectChatEvent event) override;
   /** Clear the warm marks whose spell ran out (the hub's 1 s tick). */
   void TickWarmth();
 
 private:
+  void WarmByKey(const std::string& peer_key);
+  void NotePeerActivity(const std::string& peer_key);
+  /** The PeerId `key`'s link is shown by (LinkSnapshot), and its snapshot; none while detached. */
+  std::pair<std::string, mesh::MeshPeerLinkSnapshot> ShownLink(const std::string& key) const;
   /** `peer_key` names `peer_id` too (alias book). */
   void NoteAlias(const std::string& peer_key, const std::string& peer_id);
   /** Book `multiaddrs` (best first) under `peer_id` with the node. */

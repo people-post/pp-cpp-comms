@@ -337,17 +337,15 @@ public:
   void RegisterPeerDirectEndpoint(const std::string& peer_account_id, const std::string& multiaddr);
   /** B28: best-first candidate list (RankAmpDialMultiaddrs order) via Amp RegisterEndpoints (PeerAccess). */
   void RegisterPeerDirectEndpoints(const std::string& peer_account_id, const std::vector<std::string>& multiaddrs);
-  /** Register all multiaddrs from a contact (keyed by its Account ID; PeerAccess::RegisterContactEndpoints). */
+  /** Register all multiaddrs from a contact (keyed by its Account ID; IPeerReach::NoteContact). */
   void RegisterContactDirectEndpoints(const Contact& contact);
   /** Fetch one older-history page when scrolled to top. */
   void ScrollBackfill(const std::string& thread_id, std::function<void(Roe<ChatSyncResult>)> on_complete = {});
   void TailSyncActiveE2eThread();
   /** The hub's 1 s tick: the warm marks whose spell ran out come off (PeerAccess::TickWarmth). */
   void TickMesh();
-  /** Warm connection for an open direct thread (background): its peer's key, warmed by PeerAccess. */
-  void WarmPeerForThread(const std::string& thread_id);
-  /** Warm Amp association by PeerId / dial key (call prefetch shares this with chat; PeerAccess::WarmByKey). */
-  void WarmPeerByKey(const std::string& peer_key);
+  /** A direct thread is opened, or about to be used: its peer's key is told (IPeerReach::NoteDirectChat, Opened). */
+  void NoteChatOpened(const std::string& thread_id);
   /**
    * Our card to each of `accounts` on the control lane (the `device_list` notice, as to our siblings): a device
    * they do not know yet — one restored from a recovery phrase — is on their list before they next write.
@@ -421,11 +419,14 @@ private:
    * send's outcome on its row, the paused threads), and the transports' inbound and device lookups.
    */
   void WireOutbox();
-  /** A message to or from a peer over its link: its warm mark lasts (PeerWarmMarks::Touch). */
+  /** A message to or from a peer over its link (IPeerReach::NoteDirectChat, Exchanged): the device and the chat's peer. */
   void NoteMessageActivity(const std::string& thread_id, const std::string& device_peer_id);
   TrustLevel ResolveThreadTrust(const Thread& thread) const;
-  /** The direct-chat transport is attached and reaches `peer_key` now (PeerAccess::Reaches). */
-  bool AmpReaches(const std::string& peer_key) const { return peers_.Reaches(peer_key); }
+  /** Reaching peers directly, as records ask it (PeerAccess implements it). */
+  IPeerReach& Reach() { return peers_; }
+  const IPeerReach& Reach() const { return peers_; }
+  /** The direct-chat transport is attached and reaches `peer_key` now. */
+  bool AmpReaches(const std::string& peer_key) const { return Reach().Reaches(peer_key); }
   /** The peer's account KEM public key (directory). */
   Roe<ByteVector> PeerKemPublicKey(const PeerSessionKey& key) const;
   void NotifyDeliveryIssue(const Thread& thread, const std::string& message_id, SendFailure failure,
@@ -650,8 +651,8 @@ private:
   void NotifySiblings();
   /** The issue time of the own card our siblings were last told (a mesh bring-up does not repeat it). */
   std::atomic<int64_t> siblings_told_card_at_{0};
-  /** A link to device `peer_id` is up (its copy goes over it; PeerAccess::LinkedTo). */
-  bool LinkedTo(const std::string& peer_id) const { return peers_.LinkedTo(peer_id); }
+  /** A link to device `peer_id` is up (its copy goes over it). */
+  bool LinkedTo(const std::string& peer_id) const { return Reach().Linked(peer_id); }
   /** The pair's e2e_public sessions (the control lane, call media-key wraps); delivery_'s lane seals in them. */
   E2ePublicSessionKeys session_keys_;
   /** Our cards: the key card carried with every key_init, the account card served to who asks. */

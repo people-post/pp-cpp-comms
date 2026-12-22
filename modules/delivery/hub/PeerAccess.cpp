@@ -133,12 +133,39 @@ bool PeerAccess::Reaches(const std::string& peer_key) const {
   return chat && chat->IsPeerReachable(peer_key);
 }
 
-bool PeerAccess::LinkedTo(const std::string& peer_id) const {
+bool PeerAccess::Linked(const std::string& peer_id) const {
   IDirectMessageClient* chat = direct_chat_.get();
   return chat && chat->IsPeerConnected(peer_id);
 }
 
 mesh::MeshPeerLinkSnapshot PeerAccess::LinkSnapshot(const std::string& key) const {
+  return ShownLink(key).second;
+}
+
+PeerLink PeerAccess::LinkOf(const std::string& key) const {
+  auto [device, snap] = ShownLink(key);
+  PeerLink link{.device = std::move(device)};
+  switch (snap.phase) {
+    case mesh::MeshPeerLinkPhase::Connected:
+      link.phase = PeerLinkPhase::Linked;
+      break;
+    case mesh::MeshPeerLinkPhase::Dialing:
+    case mesh::MeshPeerLinkPhase::Handshaking:
+      link.phase = PeerLinkPhase::Reaching;
+      break;
+    case mesh::MeshPeerLinkPhase::Idle:
+    case mesh::MeshPeerLinkPhase::Backoff:
+      link.phase = PeerLinkPhase::Idle;
+      break;
+    case mesh::MeshPeerLinkPhase::Unavailable:
+    default:
+      link.phase = PeerLinkPhase::Unavailable;
+      break;
+  }
+  return link;
+}
+
+std::pair<std::string, mesh::MeshPeerLinkSnapshot> PeerAccess::ShownLink(const std::string& key) const {
   const std::optional<pp::amp::AmpGuest> guest = node_ ? node_->Guest() : std::nullopt;
   const std::vector<std::string> peer_ids = PeerIdsOf(key);
   if (!guest || peer_ids.empty()) {
@@ -166,7 +193,7 @@ mesh::MeshPeerLinkSnapshot PeerAccess::LinkSnapshot(const std::string& key) cons
   if (snap.phase != mesh::MeshPeerLinkPhase::Connected && ReachOf(key, shown) != PeerReach::Full) {
     snap.has_endpoint = false; // there is an address, but not one we may dial
   }
-  return snap;
+  return {std::move(shown), std::move(snap)};
 }
 
 void PeerAccess::NoteAlias(const std::string& peer_key, const std::string& peer_id) {
@@ -253,7 +280,7 @@ void PeerAccess::RegisterRankedEndpoints(const std::string& peer_key, const std:
   RegisterEndpoints(peer_key, mesh::RankAmpDialMultiaddrs(multiaddrs, mesh::CollectAmpDialLocalContext()));
 }
 
-void PeerAccess::RegisterContactEndpoints(const Contact& contact) {
+void PeerAccess::NoteContact(const Contact& contact) {
   const DirectChatTarget target = DirectChatTargetFromContact(contact, ThreadChannel::E2ePublic);
   if (target.peer_identity_value.empty()) {
     return;
@@ -285,6 +312,17 @@ void PeerAccess::RegisterNodeEndpoints(const std::vector<mesh::MeshDirectoryNode
       continue;
     }
     RegisterEndpoints(node.peer_id, mesh::RankAmpDialMultiaddrs(node.multiaddrs, local_ctx));
+  }
+}
+
+void PeerAccess::NoteDirectChat(const std::string& peer_key, DirectChatEvent event) {
+  switch (event) {
+    case DirectChatEvent::Opened:
+      WarmByKey(peer_key);
+      return;
+    case DirectChatEvent::Exchanged:
+      NotePeerActivity(peer_key);
+      return;
   }
 }
 

@@ -849,7 +849,7 @@ void MeshDeliveryOrchestrator::RegisterPeerDirectEndpoints(const std::string& pe
 }
 
 void MeshDeliveryOrchestrator::RegisterContactDirectEndpoints(const Contact& contact) {
-  peers_.RegisterContactEndpoints(contact);
+  Reach().NoteContact(contact);
 }
 
 void MeshDeliveryOrchestrator::NoteVerifiedSender(const RelayEnvelope& envelope, const bool sender_verified) {
@@ -1102,7 +1102,7 @@ void MeshDeliveryOrchestrator::TickMesh() {
   peers_.TickWarmth();
 }
 
-void MeshDeliveryOrchestrator::WarmPeerForThread(const std::string& thread_id) {
+void MeshDeliveryOrchestrator::NoteChatOpened(const std::string& thread_id) {
   if (!peers_.Attached()) {
     return;
   }
@@ -1114,21 +1114,17 @@ void MeshDeliveryOrchestrator::WarmPeerForThread(const std::string& thread_id) {
   if (peer.empty()) {
     return;
   }
-  WarmPeerByKey(peer);
-}
-
-void MeshDeliveryOrchestrator::WarmPeerByKey(const std::string& peer_key) {
-  peers_.WarmByKey(peer_key);
+  Reach().NoteDirectChat(peer, DirectChatEvent::Opened);
 }
 
 void MeshDeliveryOrchestrator::NoteMessageActivity(const std::string& thread_id, const std::string& device_peer_id) {
   // The mark sits on whichever key warmed it: the thread's peer (chat) or the device's PeerId (a call).
-  peers_.NotePeerActivity(device_peer_id);
+  Reach().NoteDirectChat(device_peer_id, DirectChatEvent::Exchanged);
   if (thread_id.empty()) {
     return;
   }
   if (auto thread = store_.GetThread(thread_id); thread && *thread && (*thread)->kind == ThreadKind::Direct) {
-    peers_.NotePeerActivity((*thread)->peer_identity_value);
+    Reach().NoteDirectChat((*thread)->peer_identity_value, DirectChatEvent::Exchanged);
   }
 }
 
@@ -1205,7 +1201,7 @@ void MeshDeliveryOrchestrator::RetryPeerDial(const std::string& thread_id) {
   if (peer.empty()) {
     return;
   }
-  WarmPeerByKey(peer);
+  Reach().NoteDirectChat(peer, DirectChatEvent::Opened);
 }
 
 bool MeshDeliveryOrchestrator::IsE2ePrivateThread(const std::string& thread_id) const {
@@ -1499,7 +1495,7 @@ void MeshDeliveryOrchestrator::NotifyDeliveryIssue(const Thread& thread, const s
 }
 
 void MeshDeliveryOrchestrator::MaybeTailSync(const std::string& thread_id) {
-  WarmPeerForThread(thread_id);
+  NoteChatOpened(thread_id);
   if (!chat_sync_) {
     return;
   }

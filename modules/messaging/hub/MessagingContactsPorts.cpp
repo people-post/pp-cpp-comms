@@ -76,9 +76,7 @@ MessagingContactsPorts MakeMessagingContactsPorts(ConversationsHub& hub) {
   ports.register_contact_direct_endpoints = [&hub](const Contact& contact) {
     hub.MeshMessaging().RegisterContactDirectEndpoints(contact);
   };
-  ports.warm_peer_for_thread = [&hub](const std::string& thread_id) {
-    hub.MeshMessaging().WarmPeerForThread(thread_id);
-  };
+  ports.warm_peer_for_thread = [&hub](const std::string& thread_id) { hub.MeshMessaging().NoteChatOpened(thread_id); };
   ports.ensure_psk_generated = [&hub](const std::string& thread_id) {
     auto result = hub.MeshMessaging().EnsurePskGenerated(thread_id);
     if (!result) {

@@ -161,7 +161,7 @@ ContactActionDispatcher::DispatchResult ContactActionDispatcher::Run(
       if (contact && *contact) {
         mesh_messaging_->RegisterContactDirectEndpoints(**contact);
       }
-      mesh_messaging_->WarmPeerForThread(thread->id);
+      mesh_messaging_->NoteChatOpened(thread->id);
     }
     if (on_action_message_) {
       on_action_message_(ActionNotice{ActionNotice::Kind::OpenedConversation, thread->title});
@@ -184,7 +184,7 @@ ContactActionDispatcher::DispatchResult ContactActionDispatcher::Run(
         mesh_messaging_->RegisterContactDirectEndpoints(**contact);
       }
       (void)mesh_messaging_->EnsurePskGenerated(thread->id);
-      mesh_messaging_->WarmPeerForThread(thread->id);
+      mesh_messaging_->NoteChatOpened(thread->id);
     }
     if (on_action_message_) {
       on_action_message_(ActionNotice{ActionNotice::Kind::OpenedSecureConversation, thread->title});

@@ -3085,7 +3085,7 @@ void ConversationsHub::OnAppForeground() {
   relays_.RecheckRelayIdentitiesSoon(); // a relay not checked yet is asked now (it may have failed while suspended)
   own_account_.RetryOwnCardRecoverySoon();
   if (const std::string active = inbox_->ActiveThreadId(); !active.empty()) {
-    mesh_messaging_->WarmPeerForThread(active);
+    mesh_messaging_->NoteChatOpened(active);
   }
 }
 
