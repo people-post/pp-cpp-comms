@@ -130,7 +130,7 @@ Merging is a max per identity, so order and repeats do not matter, and nothing i
   `n` is odd and whose row is labelled a guest becomes `Removed` (the existing removal: key gate, coordinator
   rotation), and each whose `n` turned even has its `Removed` row lifted.
 - *Kept:* `removal_n` on the participant row (the larger of stored and written, like `brought_by` once known); the set
-  is rebuilt from the rows at start, a `Removed` row with none as 1.
+  is rebuilt from the rows when the call is next read (a restart, a rejoin), a `Removed` row with none as 1.
 - *Bounded:* 32 identities per call; identities with no row here give way first.
 
 **The direct pair's doorway** takes a hello only under the current epoch, or the previous one within the key ring's

@@ -281,16 +281,16 @@ key. A re-invite of a removed guest has the opposite gap: it lifts `Removed` onl
    device, which can be the key's coordinator), both only about someone labelled a guest, as `call_remove` is today.
    From anyone else, ignored and logged.
 7. **Only a labelled guest.** A removal applies only to a row labelled a guest (MC002 7). For anyone else it is held,
-   not applied, and the group's catch-up runs (MC002 5); nobody is dropped. A held removal applies if the row is
-   later labelled a guest.
+   not applied, and checked again at every later key, invite and roster (the group's own catch-up, MC002 1–3, brings
+   the list up to date); nobody is dropped (MC002 5). A held removal applies once the row is labelled a guest.
 8. **Applying a removal** is the removal as today: the row becomes `Removed`, the key gate refuses it, and the key's
    coordinator rotates when that row held the key. A `Removed` row cannot rejoin by a roster's stamp, so the leak above
    is closed on every device that holds the removal. A lift that takes an identity out lifts its `Removed` row.
 9. **Bound.** At most 32 identities per call. When full, identities this device has no row for give way first;
    beyond that, new ones are ignored and logged.
 10. **Restart.** Each row keeps its `removal_n` once it has had a removal or a lift (the store keeps the larger of
-    the stored and the written), and the set is rebuilt from the rows at start. A `Removed` row stored with no number
-    (a store without the field) rebuilds as 1.
+    the stored and the written), and the set is rebuilt from the rows when the call is next read (a restart, a
+    rejoin). A `Removed` row stored with no number (a store without the field) rebuilds as 1.
 
 **Limits, stated:**
 

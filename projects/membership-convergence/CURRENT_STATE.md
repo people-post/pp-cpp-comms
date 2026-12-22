@@ -1,8 +1,9 @@
 # Membership convergence — current state
 
 **Updated:** 2026-12-21
-**Phase:** M6, a guest's removal travels with the key (MC007, accepted 2026-12-21): the design, then the build. M1–M5
-done (M1–M2 released in v0.27.0, M3 in v0.28.0, M4 in v0.31.0). MC001–MC006 accepted (Hongwei, 2026-12-12).
+**Phase:** M6, a guest's removal travels with the key (MC007, accepted 2026-12-21): built; the mixed-version lab run
+left. M1–M5 done (M1–M2 released in v0.27.0, M3 in v0.28.0, M4 in v0.31.0). MC001–MC006 accepted (Hongwei,
+2026-12-12).
 
 Ordering and checkboxes: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
 
@@ -58,8 +59,14 @@ Ordering and checkboxes: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.m
    newer join stamp could bring them back and the next key with them. MC007 (Hongwei, 2026-12-21): the removed set,
    unsigned, a counter per identity (odd removed, even readmitted), rides in every key, invite and roster;
    merged by max, explicit lifts, guests only, kept on the rows across a restart. The design is in
-   [DESIGN § A guest's removal and the key](DESIGN.md#a-guests-removal-and-the-key-mc007); the build follows in the
-   same PR, with the direct pair's doorway limited to the current epoch.
+   [DESIGN § A guest's removal and the key](DESIGN.md#a-guests-removal-and-the-key-mc007). Built, one commit per
+   step: the wire (`removals` on the key, the invite and the roster; `n` on `call_remove`); `CallRemovedSet` and one
+   sender check shared with `call_remove` (`TakesRemovalFrom`); the workflow (made, carried, taken, applied, kept on
+   the rows); the direct pair's doorway (the current epoch or the one before in the key ring's grace, and the key
+   gate). The bed's case (every `call_remove` dropped to one device) was red without the set: that device held the
+   guest Left, and a member's roster with a newer join stamp put her back in there with the key; green with it. Found
+   on the way: when the guest's own leave rotates the key before the coordinator has the removal, that first key
+   carries no set; its resends (2, 6, 15 s) do. Left: the mixed-version lab run.
 
 ## Related
 
