@@ -1,6 +1,7 @@
 // Invites to node relays (node_invite): one opening, a line in the 1:1 chat; the relay holds membership. The owner reads
-// joined from its relay and ends what it revokes or what ran out; the invitee joins (stale-safe), puts it off on this
-// device, or drops the relay when the relay says it was revoked. Nothing else travels between the apps.
+// who joined and who was revoked from its relay's member list, on every device, and ends what ran out; the invitee
+// joins (stale-safe), puts it off on this device, or drops the relay when the relay says it was revoked. Nothing else
+// travels between the apps.
 
 #include "delivery/hub/RelayInvites.h"
 
@@ -84,12 +85,16 @@ struct Side {
       revoked.push_back(issued.invitee_account_id + (delete_mail ? " +mail" : ""));
       return {};
     };
-    ports.joined = [this](const IssuedInvite& issued) -> Roe<bool> {
-      ++cards_read;
+    ports.members = [this](const RelayId&, const NodeRelayLink&) -> Roe<NodeRelayMembers> {
+      ++members_read;
       if (relay_down) {
         return Error("relay down");
       }
-      return registered.count(issued.invitee_account_id) > 0;
+      NodeRelayMembers members{.checked_at = now};
+      for (const auto& [account, member] : held) {
+        members.members.push_back(member);
+      }
+      return members;
     };
     ports.still_admitted = [this](const RelayId&) -> Roe<bool> {
       ++asked;
@@ -106,6 +111,11 @@ struct Side {
     ports.drop_relay = [this](const RelayId& relay_id) { dropped.push_back(relay_id); };
     ports.now_ms = [this] { return now; };
     return ports;
+  }
+
+  /** The relay admitted `account` now (owner-members lists it). */
+  void Holds(const std::string& account, const RelayMemberStanding standing = RelayMemberStanding::kMember) {
+    held[account] = RelayOwnerMember{.account_id = account, .standing = standing, .registered_at = now};
   }
 
   struct Marked {
@@ -125,9 +135,9 @@ struct Side {
   std::vector<RelayId> dropped;
   std::vector<RelayId> joined;
   std::set<std::string> blocked;
-  /** Who our relay knows (account_card: registered). */
-  std::set<std::string> registered;
-  int cards_read = 0;
+  /** Who our relay holds (owner-members), by account. */
+  std::map<std::string, RelayOwnerMember> held;
+  int members_read = 0;
   std::optional<bool> admitted = true;
   int asked = 0;
   bool relay_down = false;
@@ -203,7 +213,7 @@ TEST_F(RelayInvitesTest, TheOpeningIsALineAndTheOwnerReadsJoinedFromItsRelay) {
   EXPECT_NE(bob_.rows[0].chat_actions[0].payload->find(relay_invite::kJoinActionType), std::string::npos);
 
   ann.Check();
-  EXPECT_EQ(ann_.cards_read, 1) << "the relay asked";
+  EXPECT_EQ(ann_.members_read, 1) << "the relay asked";
   EXPECT_TRUE(ann_.marked.empty()) << "not registered yet: still waiting";
 
   ASSERT_TRUE(bob.Join(IdOf(0x21)));
@@ -213,14 +223,15 @@ TEST_F(RelayInvitesTest, TheOpeningIsALineAndTheOwnerReadsJoinedFromItsRelay) {
   EXPECT_TRUE(bob_.rows[0].chat_actions.empty()) << "joined: no actions";
   EXPECT_TRUE(bob_.opened.empty()) << "nothing sent to the owner";
 
-  ann_.registered.insert(bob_.me.id); // the relay registered Bob
+  ann_.Holds(bob_.me.id); // the relay registered Bob
   ann.Check();
   EXPECT_TRUE(ann.IssuedTo(IdOf(0x21))[0].joined);
   ASSERT_EQ(ann_.marked.size(), 1u);
   EXPECT_EQ(ann_.marked[0].account, bob_.me.id) << "in its chat with the invitee";
   EXPECT_EQ(ann_.marked[0].state, LineState::Joined) << "Ann's line reads joined";
   ann.Check();
-  EXPECT_EQ(ann_.cards_read, 2) << "a joined invite is not read again";
+  EXPECT_EQ(ann_.members_read, 3) << "read again: a revoke shows there";
+  EXPECT_EQ(ann_.marked.size(), 1u) << "nothing new";
   ann_.now += kMaxRelayInviteLifetimeMs;
   ann.Check();
   EXPECT_EQ(ann.IssuedTo(IdOf(0x21)).size(), 1u) << "joined: the relay holds the membership, not the invite";
@@ -265,7 +276,7 @@ TEST_F(RelayInvitesTest, AnInviteThatRanOutUnjoinedEndsAndWhoIsNoLongerAContactI
 
   ann_.now = kNow;
   ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
-  ann_.registered.insert(bob_.me.id);
+  ann_.Holds(bob_.me.id);
   ann.Check();
   ASSERT_TRUE(ann.IssuedTo(IdOf(0x21))[0].joined);
   ann_.blocked.insert(bob_.me.id);
@@ -403,7 +414,7 @@ TEST_F(RelayInvitesTest, AnotherDeviceOfTheOwnerKeepsTheInviteFromItsSentCopyAnd
   EXPECT_EQ(ann_other.IssuedTo(IdOf(0x21))[0].link.peer_id, "QmAnnsRelay") << "where to read it, unlisted here";
   EXPECT_EQ(ann_other.IssuedTo(IdOf(0x21))[0], ann.IssuedTo(IdOf(0x21))[0]) << "the same record as the sender's";
 
-  ann_phone.registered.insert(bob_.me.id);
+  ann_phone.Holds(bob_.me.id);
   ann_other.Check();
   EXPECT_TRUE(ann_other.IssuedTo(IdOf(0x21))[0].joined);
   ASSERT_EQ(ann_phone.marked.size(), 1u);
@@ -421,27 +432,74 @@ TEST_F(RelayInvitesTest, AnotherDeviceOfTheOwnerKeepsTheInviteFromItsSentCopyAnd
   EXPECT_TRUE(ann_late.IssuedTo(IdOf(0x21)).empty());
 }
 
-// The app looked (the relay's invites, the chat with the invitee): a waiting invite is read then, at most once per few
-// minutes; the 6-hour check reads every one.
-TEST_F(RelayInvitesTest, AnInviteIsReadWhenTheAppLooksAtMostOncePerFewMinutes) {
+// A revoke made on one device of the owner shows on every other: the relay lists the account revoked, and the line
+// there ends too. An invite issued since that registration waits for its own.
+TEST_F(RelayInvitesTest, ARevokeAnotherDeviceMadeEndsTheLineHereAndAnInviteSinceWaits) {
   RelayInvites ann(ann_.store, ann_.Ports(&known_));
+  Side ann_phone(ann_.me, (dir_ / "ann_phone").string());
+  RelayInvites ann_other(ann_phone.store, ann_phone.Ports(&known_));
   ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
-  ann.Read(IdOf(0x21), std::nullopt);
-  EXPECT_EQ(ann_.cards_read, 1);
-  ann.Read(std::nullopt, bob_.me.id);
-  EXPECT_EQ(ann_.cards_read, 1) << "read a moment ago";
-  ann.Read(IdOf(0x22), std::nullopt);
-  EXPECT_EQ(ann_.cards_read, 1) << "another relay: none of ours there";
+  ThreadMessage copy = ann_.opened.at(0).second;
+  ann_phone.rows.push_back(copy);
+  ann_other.OnOwnOpening(**relay_invite::Parse(copy));
+  ann_phone.now += 1;
+  ann_phone.Holds(bob_.me.id); // Bob registered after the invite
+  ann_other.Check();
+  ASSERT_TRUE(ann_other.IssuedTo(IdOf(0x21))[0].joined);
+
+  ASSERT_TRUE(ann.Revoke(bob_.me.id, false)); // on the laptop: the relay is told
+  ann_phone.held[bob_.me.id].standing = RelayMemberStanding::kRevoked;
+  ann_phone.held[bob_.me.id].revoked_why = RelayRevokedWhy::kRemoved;
+  ann_other.Check();
+  EXPECT_TRUE(ann_other.IssuedTo(IdOf(0x21)).empty()) << "ended on the phone too";
+  EXPECT_EQ(ann_phone.marked.back().state, LineState::Ended);
+  EXPECT_EQ((*relay_invite::Parse(ann_phone.rows[0]))->state, LineState::Ended) << "its line reads ended";
+
+  // Invited again: the relay still lists the old registration revoked until Bob registers with the new invite.
+  ann_.now = ann_phone.now + kDayMs;
+  ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
+  ann_.held = ann_phone.held;
   ann.Check();
-  EXPECT_EQ(ann_.cards_read, 2) << "the check reads every one";
-  ann_.now += RelayInvites::kReadAgainMs;
-  ann_.registered.insert(bob_.me.id);
-  ann.Read(std::nullopt, bob_.me.id);
-  EXPECT_EQ(ann_.cards_read, 3);
-  EXPECT_TRUE(ann.IssuedTo(IdOf(0x21))[0].joined);
+  ASSERT_EQ(ann.IssuedTo(IdOf(0x21)).size(), 1u) << "newer than the revoked registration: it waits";
+  EXPECT_FALSE(ann.IssuedTo(IdOf(0x21))[0].joined);
+  ann_.Holds(bob_.me.id);
+  ann.Check();
+  EXPECT_TRUE(ann.IssuedTo(IdOf(0x21))[0].joined) << "registered with it";
+}
+
+// The relay's member list is one call for all our invites there. The app looked (the relay's invites, the chat with the
+// invitee): the relay is read then, at most once per few minutes; the 6-hour check reads every one.
+TEST_F(RelayInvitesTest, ARelayIsReadOnceForAllItsInvitesAndWhenTheAppLooksAtMostOncePerFewMinutes) {
+  RelayInvites ann(ann_.store, ann_.Ports(&known_));
+  const Account carol = Account::Of(0x44);
+  known_[carol.id] = carol;
+  ASSERT_TRUE(ann.Invite(bob_.me.id, IdOf(0x21)));
+  ASSERT_TRUE(ann.Invite(carol.id, IdOf(0x21)));
+  ann_.Holds(carol.id);
+  ann.Check();
+  EXPECT_EQ(ann_.members_read, 1) << "one call for the relay, not one per invite";
+  EXPECT_TRUE(ann.IssuedTo(IdOf(0x21))[1].joined);
+
   ann_.now += RelayInvites::kReadAgainMs;
   ann.Read(IdOf(0x21), std::nullopt);
-  EXPECT_EQ(ann_.cards_read, 3) << "joined: not read again";
+  EXPECT_EQ(ann_.members_read, 2);
+  ann.Read(std::nullopt, bob_.me.id);
+  EXPECT_EQ(ann_.members_read, 2) << "read a moment ago";
+  ann.Read(IdOf(0x22), std::nullopt);
+  EXPECT_EQ(ann_.members_read, 2) << "another relay: none of ours there";
+  ann.Check();
+  EXPECT_EQ(ann_.members_read, 3) << "the check reads every relay";
+  ann_.now += RelayInvites::kReadAgainMs;
+  ann_.Holds(bob_.me.id);
+  ann.Read(std::nullopt, bob_.me.id);
+  EXPECT_EQ(ann_.members_read, 4);
+  EXPECT_TRUE(ann.IssuedTo(IdOf(0x21))[0].joined);
+
+  ann_.now += RelayInvites::kReadAgainMs;
+  ann.Apply(IdOf(0x21), NodeRelayMembers{}); // the app read the list itself (NodeRelayAccess::OwnerMembers)
+  ann.Read(IdOf(0x21), std::nullopt);
+  EXPECT_EQ(ann_.members_read, 4) << "a list the app read counts as a read";
+  EXPECT_EQ(ann.IssuedTo(IdOf(0x21)).size(), 2u) << "a joined account no longer listed stays joined";
 }
 
 TEST(RelayInviteFactTest, TheOpeningRoundTripsAndItsMarksAreTheDevicesOwn) {

@@ -14,6 +14,10 @@ the renewal sweep and the invite's answer. The owner reads joined from its relay
 relay that says `"membership": "revoked"` on a `poll_inbox`, `pay-quote` or status answer (pp-cpp-core v7.12.0). The
 invite and pay rows hold data only (`ReadNodeRelayLine`); delivery's text keys are gone.
 
+**2026-12-22:** on `feat/node-owner-status` (v0.49.0): the owner reads who joined, and who was revoked, from its relay's
+`owner-members` (one call per relay, the same on every device of the owner) in place of one `account_card` per invite;
+a revoke made on one device now ends the line on the others.
+
 **Behaviour changes** (release notes):
 
 - Call signaling on the lane is taken up to 2 minutes old, its relay tier (it was 5 minutes): a call message that

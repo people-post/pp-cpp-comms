@@ -2568,7 +2568,7 @@ void ConversationsHub::SweepRelayGrantsSoon() {
     grants.EnsureGranted(grant_peers_->All());
     if (RelayInvites* invites = relays_.NodeRelays().Invites()) {
       invites
-          ->Check(); // invites to our relays: joined or run out (read there), revoked for whom is no longer a contact
+          ->Check(); // invites to our relays: joined, revoked or run out (read there); ended for who is no longer a contact
     }
     registrations_.SweepReceipts(); // provider receipts: renewed with two days left, dropped when ended
   });
@@ -3596,7 +3596,7 @@ void ConversationsHub::ReadRelayInvitesSoon(const std::optional<RelayId>& relay_
       return;
     }
     if (RelayInvites* invites = relays_.NodeRelays().Invites()) {
-      invites->Read(relay_id, invitee); // each invite at most once per RelayInvites::kReadAgainMs
+      invites->Read(relay_id, invitee); // each relay at most once per RelayInvites::kReadAgainMs
     }
   });
 }
@@ -3670,6 +3670,14 @@ Roe<NodeRelayPayment> ConversationsHub::NodeRelayPayStatus(const RelayId& relay_
   auto status = payments ? payments->Status(relay_id) : Roe<NodeRelayPayment>(Error(NodeRelaysWorkflow::kClosed));
   NotePayment(relay_id, status);
   return status;
+}
+
+Roe<RelayOwnerStatus> ConversationsHub::NodeRelayOwnerStatus(const RelayId& relay_id) {
+  return relays_.NodeRelays().OwnerStatus(relay_id);
+}
+
+Roe<NodeRelayMembers> ConversationsHub::NodeRelayOwnerMembers(const RelayId& relay_id) {
+  return relays_.NodeRelays().OwnerMembers(relay_id);
 }
 
 Roe<void> ConversationsHub::SetDelivery(const DeliveryMode mode) {

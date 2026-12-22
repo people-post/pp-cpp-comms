@@ -169,6 +169,15 @@ public:
                                               const std::optional<RelayPayTo>& pay_to);
   Roe<NodeRelayPayment> NodeRelayPayQuote(const RelayId& relay_id, uint64_t periods);
   Roe<NodeRelayPayment> NodeRelayPayStatus(const RelayId& relay_id);
+  /**
+   * Our node relay as its owner reads it (pp-specs contracts/relay/OWNER_STATUS.md; NodeRelayAccess::OwnerStatus):
+   * `owner-status`, the node's snapshot; `owner-members`, every registration it holds, standing and paid time, which
+   * our invites' lines then follow. Data only (Unix ms, bytes): the app words it. Errors: relay_not_listed,
+   * relay_not_ours; Unreachable while the mesh is down; the relay's `owner_only` (IsOwnerOnly) and
+   * `relay_upgrade_required` typed. Block: a worker.
+   */
+  Roe<RelayOwnerStatus> NodeRelayOwnerStatus(const RelayId& relay_id);
+  Roe<NodeRelayMembers> NodeRelayOwnerMembers(const RelayId& relay_id);
   /** Adds the node relay a `pp-relay-v1:` link in `text` names (ours, or one we hold its owner's invite to). */
   Roe<void> AddNodeRelay(const std::string& text);
   Roe<void> RemoveNodeRelay(const RelayId& relay_id);

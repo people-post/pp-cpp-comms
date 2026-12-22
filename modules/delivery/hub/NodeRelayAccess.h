@@ -4,6 +4,7 @@
 #include "delivery/AmpStoreChannel.h"
 #include "core/net/NodeClaimCode.h"
 #include "delivery/AmpRelayWatch.h"
+#include "delivery/NodeRelayMembers.h"
 #include "delivery/RelayInboxCoordinator.h"
 #include "delivery/hub/NodeRelayPayments.h"
 #include "delivery/hub/NodeRelaysWorkflow.h"
@@ -19,6 +20,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 #include "delivery/types/Names.h"
@@ -153,6 +155,17 @@ public:
   std::optional<StoreReach> StoreReachOf(const RelayId& relay_id) const;
   /** The listed relays whose store we can reach now (StoreReachOf has one), in the list's order. Any thread. */
   std::vector<RelayId> StoreRelays() const;
+  /**
+   * Our relay `relay_id` as its owner reads it (pp-specs contracts/relay/OWNER_STATUS.md), data only: `owner-status`, a
+   * snapshot of the node; `owner-members`, every registration it holds, which our invites there then follow
+   * (RelayInvites::Apply). Errors: NodeRelaysWorkflow::kNotListed (not on our list), kNotOurs (listed, another
+   * account's); Unreachable while the mesh is down; the relay's `owner_only`, typed (IsOwnerOnly: its certificate names
+   * another owner now); `relay_upgrade_required` (a relay from before the calls). Blocking (Amp): a worker.
+   */
+  Roe<RelayOwnerStatus> OwnerStatus(const RelayId& relay_id);
+  Roe<NodeRelayMembers> OwnerMembers(const RelayId& relay_id);
+  /** `owner-members` is read to at most this many pages (each up to kRelayOwnerMembersPageMax rows). */
+  static constexpr size_t kMaxMemberPages = 100;
   static constexpr int64_t kAmpProvenForMs = 60 * 60 * 1000;
   static constexpr size_t kMaxOtherAmpClients = 16;
 
@@ -168,12 +181,16 @@ private:
     /** The store's bytes channels (StoreReachOf). */
     std::shared_ptr<AmpStoreChannelOpener> store_opener;
   };
-  /** Our relay of `issued`: its clients' transport when listed here, else one to the opening's link (none: no mesh). */
-  std::shared_ptr<AmpRelayTransport> OwnRelayTransport(const IssuedInvite& issued);
+  /** Our relay `relay_id`: its clients' transport when listed here, else one to `link` (none: no mesh). */
+  std::shared_ptr<AmpRelayTransport> OwnRelayTransport(const RelayId& relay_id, const NodeRelayLink& link);
+  /** Our listed relay `relay_id`'s link; kNotListed, or kNotOurs for another account's. */
+  Roe<NodeRelayLink> OwnedLink(const RelayId& relay_id) const;
+  /** The owner's calls to our relay `relay_id`, reached as OwnRelayTransport reaches it (none: no mesh, no account). */
+  std::optional<RelayOwnerClient> OwnerClient(const RelayId& relay_id, const NodeRelayLink& link);
+  /** Every `owner-members` page of our relay `relay_id`, reached as OwnerClient reaches it. */
+  Roe<NodeRelayMembers> ReadMembers(const RelayId& relay_id, const NodeRelayLink& link);
   /** Our relay is told the invite `issued` ended: its signed `invite-revoke`, over Amp. */
   Roe<void> RevokeAtRelay(const IssuedInvite& issued, bool delete_mail);
-  /** Whether our relay knows the invitee of `issued` (`account_card`: its card, or not registered). */
-  Roe<bool> JoinedAtRelay(const IssuedInvite& issued);
   /**
    * Another account's relay `relay_id` says its owner revoked us (a poll's or a quote's `"membership": "revoked"`): it
    * goes at once (RelayInvites::Revoked), on a worker, off the caller's thread (the poll's, a quote's).
