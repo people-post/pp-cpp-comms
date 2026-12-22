@@ -57,7 +57,8 @@ Lands before R3.
       the hub's files that still include mesh proper (`messaging/hub`: `MeshHost.h`, `Reachability.h`,
       `PeerReachSelect.h`, the circuit and media relay types, about 20 include lines), each entry naming the R4 item
       that removes it. The check lands now and guards what R2 won; R4 empties the third list. Built: the lists are
-      `scripts/check/network_includes.txt` (`[calls]` 37 include lines, `[mesh-types]` 37, `[records]` 13); the
+      `scripts/check/network_includes.txt`, by files as planned and by entries (a file and one include):
+      `[calls]` 24 files, 37 entries; `[mesh-types]` 33 files, 37 entries; `[records]` 8 files, 13 entries. The
       binding modules are `net_binding`, `peer_rpc` and `live`.
 
 **Size:** about 80 lines (the check and its three lists).
@@ -130,15 +131,13 @@ Accepted for R4 (review of R2, 2026-12-22), not built yet:
       `net_binding` read the owner too).
 - [ ] The app told what to read instead and which include paths changed (`PeerPort.h`, `PeerRpc.h` from
       `peer_rpc` since v0.53.0, listed in its `interface.txt`); the release and its pin order lined up.
-- [ ] **The namespaces of the moved files** (for decision): `peer_rpc`'s files keep `pp::delivery` and `net_binding`'s
-      keep `pp::delivery` and `pp::messaging`, against CS006 (a module's namespace is its name). Either they follow
-      their modules at R4's cut (`pp::peer_rpc`, `pp::net_binding`), with the old names kept one release as aliases
-      in the old namespaces (`using`, deprecated by doc comment) so the app's pin moves only includes, then removed
-      with the forwarding headers; or they stay, and CS006 gets a written exception for the two modules.
-      **Recommended: follow at R4's cut.** A file's namespace then says which module it is in, the source rules and
-      the edges check read one name per module, and the cost is one rename in comms plus the app's sites at a pin
-      that already moves its includes; the aliases keep that pin from widening. Staying keeps a second meaning on
-      `pp::delivery` (records and the network's binding), the separation this project exists to make.
+- [ ] **The namespaces follow their modules at R4's cut** (decided 2026-12-22, CS002: `pp::<module>` is the module's
+      namespace): `peer_rpc`'s files leave `pp::delivery` for `pp::peer_rpc`, `net_binding`'s leave `pp::delivery`
+      and `pp::messaging` for `pp::net_binding`; no exception is written. The old names live on as aliases for exactly
+      one release, all of them in one header per old namespace (not spread through the files), so their removal is
+      deleting those headers at the same point as the three forwarding headers. Nothing inside comms uses an alias
+      from the release that adds them (the source rules check it). The rename is one scripted commit with no hand
+      edits mixed in.
 - [ ] After the app has moved: the deprecated members and the forwarding headers removed (a later release).
       **Removal point of the three forwarding headers left** (`net_binding/compat/`: `delivery/AmpDirectChatTransport.h`,
       `messaging/hub/MessagingShellPorts.h`, `messaging/hub/HubMeshOwner.h`; the peer RPC's two went with v0.53.0):
