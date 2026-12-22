@@ -80,6 +80,12 @@ void LiveDoorway::OnHello(std::shared_ptr<LiveInboundReply> hello) {
     hello->Reject();
     return;
   }
+  if (ports_.may_take && !ports_.may_take(params.session_id, params.peer_key)) {
+    log().info << "Inbound rejected: the peer may not hold the session's key call_id="
+               << pp::logging::LogId(params.session_id);
+    hello->Reject();
+    return;
+  }
   if (!TryLoadKey(params)) {
     // The key rides the invite (LS009 change 2): none stored, none coming. The offerer tries again.
     log().warning << "Inbound rejected: no media key call_id=" << pp::logging::LogId(params.session_id)

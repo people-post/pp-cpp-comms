@@ -253,6 +253,11 @@ public:
    */
   void AdoptMediaEpoch(const std::string& call_id, uint32_t epoch, const std::string& key_id,
                        CallMediaKeyOrigin origin = CallMediaKeyOrigin::Taken);
+  /**
+   * The direct pair's doorway (live's load_key): a hello's `epoch` is taken when it is the call's current one, or the
+   * one before within LiveKeyRing::kPreviousEpochGraceMs of moving on (`now_mono_ms`).
+   */
+  bool TakesHelloEpoch(const std::string& call_id, uint32_t epoch, int64_t now_mono_ms) const;
   /** This device's mic / camera in `call_id` changed: its participant row, then the roster to the others. */
   struct LocalMedia {
     std::optional<bool> audio_muted;
@@ -647,6 +652,8 @@ private:
   std::vector<RemoveResend> remove_resends_;
   /** MC007: each call's removed set (dropped when this device's part of the call ends; the rows keep the counts). */
   mutable std::map<std::string, CallRemovedSet> removed_sets_; // a cache of the rows' counts, rebuilt on demand
+  /** When each call moved to its current epoch here (monotonic ms): the doorway's grace for the one before. */
+  std::map<std::string, int64_t> epoch_moved_at_ms_;
   void ResendRemoves(const std::string& local_identity, int64_t mono_ms);
   /** Everyone but this device in `call_id`, ringing or invited: whom a call_remove goes to. */
   std::vector<std::string> InOrRinging(const std::string& call_id, const std::string& local_identity) const;

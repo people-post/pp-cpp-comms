@@ -59,6 +59,8 @@ struct InboundFixture {
   std::atomic<bool> session_open{true};
   std::atomic<bool> takes_pair{true};
   std::atomic<bool> key_stored{false};
+  std::atomic<bool> may_take{true};
+  std::string asked_about; // the peer the last may_take named
   std::atomic<int> accepted{0};
   std::mutex mu;
   std::string accepted_peer;
@@ -67,6 +69,11 @@ struct InboundFixture {
     LiveInboundPorts ports;
     ports.session_open = [this](const std::string&) { return session_open.load(); };
     ports.takes_pair = [this](const std::string&) { return takes_pair.load(); };
+    ports.may_take = [this](const std::string&, const std::string& peer_key) {
+      std::lock_guard lock(mu);
+      asked_about = peer_key;
+      return may_take.load();
+    };
     ports.load_key = [this](const std::string&, uint32_t) -> std::optional<ByteVector> {
       if (key_stored.load()) {
         return ByteVector(32, 0x22);
@@ -149,6 +156,23 @@ TEST_F(LiveDoorwayTest, AHelloWithoutItsKeyIsRefusedAtOnce) {
   EXPECT_TRUE(params.media_key.empty()) << "empty key → transport NACKs";
   EXPECT_FALSE(cbs.on_connected);
   EXPECT_EQ(fx.accepted.load(), 0);
+}
+
+// A peer the product's key gate refuses (a guest taken out) is refused at the door, its key never loaded, whatever
+// epoch it names.
+TEST_F(LiveDoorwayTest, AHelloFromAPeerThatMayNotHoldTheKeyIsRefused) {
+  InboundFixture fx;
+  fx.key_stored = true;
+  fx.may_take = false;
+  doorway_->SetPorts(fx.Ports());
+  auto params = InboundParams();
+  LivePairCallbacks cbs;
+  ASSERT_TRUE(transport_->DeliverHello(params, cbs));
+  EXPECT_TRUE(params.media_key.empty()) << "refused: the transport NACKs";
+  EXPECT_FALSE(cbs.on_connected);
+  EXPECT_EQ(fx.accepted.load(), 0);
+  std::lock_guard lock(fx.mu);
+  EXPECT_EQ(fx.asked_about, kPeer) << "asked about the dialer, as the mesh authenticates it";
 }
 
 // Teardown drops the raw-this handler; a later hello reaches nothing.

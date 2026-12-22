@@ -45,7 +45,15 @@ struct LiveInboundPorts {
    * hello is refused, as one for a session no longer open. Unset: it does.
    */
   std::function<bool(const std::string& session_id)> takes_pair;
-  /** Epoch key for the hello, if stored (the invite carried it, LS009 change 2); none: the hello is refused. */
+  /**
+   * Whether the peer that dialed (`peer_key`, as the mesh authenticates it) may hold the session's key; false: the
+   * hello is refused, as one with no key. Unset: any.
+   */
+  std::function<bool(const std::string& session_id, const std::string& peer_key)> may_take;
+  /**
+   * Epoch key for the hello, if stored (the invite carried it, LS009 change 2) and the product takes that epoch now;
+   * none: the hello is refused.
+   */
   std::function<std::optional<ByteVector>(const std::string& session_id, uint32_t epoch)> load_key;
   /** The product's seal context for the session's pair frames (calls: CallMediaPairContext); empty: none (rejected). */
   std::function<std::string(const std::string& session_id)> frame_context;

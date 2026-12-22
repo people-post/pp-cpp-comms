@@ -1,5 +1,6 @@
 #include "calls/hub/CallSessionWorkflow.h"
 
+#include "live/LiveKeyRing.h"
 #include "live/hub/LiveConnectDiag.h"
 #include "calls/CallSessionQueries.h"
 #include "calls/CallSummaryLogic.h"
@@ -1243,6 +1244,10 @@ void CallSessionWorkflow::AdoptMediaEpoch(const std::string& call_id, const uint
     (*session)->media_epoch = epoch;
     (*session)->media_key_id = key_id;
     (void)sessions_.UpsertSession(**session);
+    if (epoch_moved_at_ms_.size() > 256) {
+      epoch_moved_at_ms_.clear(); // calls long over: the one before is past its grace anyway
+    }
+    epoch_moved_at_ms_[call_id] = util::MonotonicNowMs();
   }
   if (CallMedia* call = call_media_.Find(call_id)) {
     call->OnMediaKeyInstalled(origin);
@@ -3023,6 +3028,23 @@ void CallSessionWorkflow::ApplyRemovedSet(const std::string& call_id, const std:
     }
     reports_.Emit(workflow_report::Notice{Localized("call.notice.removed"), "call.notice.removed"});
   }
+}
+
+bool CallSessionWorkflow::TakesHelloEpoch(const std::string& call_id, const uint32_t epoch,
+                                          const int64_t now_mono_ms) const {
+  auto session = sessions_.LoadSession(call_id);
+  if (!session || !session->has_value()) {
+    return false;
+  }
+  const uint32_t current = (*session)->media_epoch;
+  if (epoch == current) {
+    return true;
+  }
+  if (epoch + 1 != current) {
+    return false; // older than the one before, or one not taken here yet
+  }
+  const auto moved = epoch_moved_at_ms_.find(call_id);
+  return moved != epoch_moved_at_ms_.end() && now_mono_ms - moved->second < live::LiveKeyRing::kPreviousEpochGraceMs;
 }
 
 Roe<CallRosterDetail> CallSessionWorkflow::BuildRoster(const std::string& call_id) const {

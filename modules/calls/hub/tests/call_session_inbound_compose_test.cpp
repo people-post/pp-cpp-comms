@@ -15,6 +15,7 @@
 #include "media/MediaEngine.h"
 #include "media/MediaEngineAdapter.h"
 #include "calls/CallControlCodec.h"
+#include "live/LiveKeyRing.h"
 #include "calls/CallMediaKeyExchange.h"
 #include "calls/CallGuests.h"
 #include "calls/types/ICallMediaKeyStore.h"
@@ -3013,6 +3014,27 @@ TEST_F(CallRemovedSetComposeTest, TheSetIsRebuiltFromTheRows) {
   const CallRemovals sent = CallControlCodec::DecodeMediaKey(Detail(last_sent_key_payload_)).value().removals;
   EXPECT_EQ(CountIn(sent, "account:~erin"), 1u) << "a store without the count: a first removal";
   EXPECT_EQ(CountIn(sent, "account:~zed"), 4u);
+}
+
+// The direct pair's doorway takes a hello under the call's current epoch, or the one before for the key ring's grace
+// after moving on (a handed clock), never an older one or one not taken here; who was taken out holds only those.
+TEST_F(CallRemovedSetComposeTest, TheDoorwayTakesTheCurrentEpochOrTheOneBeforeInItsGrace) {
+  const std::string call_id = "call:doorway-epoch";
+  SeedRemovedGuest(call_id); // the removal moved the key to epoch 2
+  CallSessionWorkflow& workflow = device_->Workflow();
+  ASSERT_EQ(MediaEpoch(call_id), 2u);
+  const int64_t moved_by = util::MonotonicNowMs(); // the move's time is at most this
+  EXPECT_TRUE(workflow.TakesHelloEpoch(call_id, 2, moved_by));
+  EXPECT_TRUE(workflow.TakesHelloEpoch(call_id, 1, moved_by)) << "the one before, inside the grace";
+  EXPECT_FALSE(workflow.TakesHelloEpoch(call_id, 1, moved_by + live::LiveKeyRing::kPreviousEpochGraceMs))
+      << "the one before, past the grace";
+  EXPECT_TRUE(workflow.TakesHelloEpoch(call_id, 2, moved_by + 60'000)) << "the current one, any time";
+  EXPECT_FALSE(workflow.TakesHelloEpoch(call_id, 3, moved_by)) << "one not taken here";
+  OnCallsOwner([&] { workflow.AdoptMediaEpoch(call_id, 4, "mk:4"); });
+  EXPECT_FALSE(workflow.TakesHelloEpoch(call_id, 2, util::MonotonicNowMs())) << "older than the one before";
+  EXPECT_FALSE(workflow.TakesHelloEpoch("call:none", 1, util::MonotonicNowMs()));
+  EXPECT_FALSE(workflow.MayHoldCallKey(call_id, "account:~erin", KeyHandout::ToTheirRow))
+      << "the doorway's peer check: the removed guest's hello is refused at once";
 }
 
 TEST_F(CallGuestNeverJoinedTest, APlainMemberStillRemovesNoGuestWhoDeclined) {

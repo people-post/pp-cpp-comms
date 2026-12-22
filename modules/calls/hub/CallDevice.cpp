@@ -721,7 +721,25 @@ LiveInboundPorts CallDevice::MakeDoorwayPorts() {
   ports.frame_context = [](const std::string& call_id) { return CallMediaPairContext(call_id); };
   // Privacy: a relay-only pair's answer takes the peer's set relay-only, whatever reach the offerer dialed with.
   ports.relay_only = [this](const std::string& call_id) { return live_policy_.PathPolicy(call_id).relay_only; };
+  // Who was taken out holds an older key: a hello under it is refused after the rotation's grace, and one from a peer
+  // the key gate refuses is refused at once (MC007). A PeerId not mapped to an account is left to the epoch.
+  ports.may_take = [this](const std::string& call_id, const std::string& peer_key) {
+    std::string identity = peer_key;
+    if (identity.rfind("account:", 0) != 0) {
+      auto mapped = RelayIdentityForMeshPeerId(call_id, peer_key);
+      if (!mapped || !mapped->has_value() || (*mapped)->empty()) {
+        return true;
+      }
+      identity = **mapped;
+    }
+    return workflow_.MayHoldCallKey(call_id, identity, KeyHandout::ToTheirRow);
+  };
   ports.load_key = [this](const std::string& call_id, const uint32_t epoch) -> std::optional<ByteVector> {
+    if (!workflow_.TakesHelloEpoch(call_id, epoch, util::MonotonicNowMs())) {
+      log().info << "Inbound hello under an epoch not taken now call_id=" << pp::logging::LogId(call_id)
+                 << " epoch=" << epoch;
+      return std::nullopt;
+    }
     if (auto key = media_keys_.LoadEpochKey(call_id, epoch); key && key->has_value()) {
       return **key;
     }
