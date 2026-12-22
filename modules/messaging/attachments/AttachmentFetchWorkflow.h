@@ -394,6 +394,11 @@ private:
     Failed,
     /** Failed after the relay answered: one of the file's few downloads is spent, no automatic retry asks again. */
     FailedSpent,
+    /**
+     * The bytes came but no key was there to store them (locked meanwhile): nothing is kept or marked, as if it had not
+     * run, so the look after the next unlock asks again by itself.
+     */
+    NotRun,
   };
   /**
    * The transfer `job` ends: when it is still the one running for its key, `end` is recorded (and true returned).
