@@ -6,6 +6,10 @@
 #include "net_binding/PeerAccess.h"
 #include "net_binding/PeerTransports.h"
 
+#include "common/runtime/AppRuntime.h"
+
+#include <functional>
+#include <mutex>
 #include <utility>
 #include "messaging/types/Names.h"
 
@@ -37,6 +41,10 @@ public:
   void SetContent(std::shared_ptr<CasStore> content) override { transports_.SetContent(std::move(content)); }
 
   bool Attach(WorkerPost worker_post) override {
+    {
+      std::lock_guard lock(worker_mu_);
+      worker_post_ = worker_post;
+    }
     std::unique_ptr<delivery::PeerPorts> node = delivery::MeshPeerPorts(connectivity_);
     if (node && peers_.Node() != node.get()) {
       transports_.Detach(); // they open on the node PeerAccess is about to let go of
@@ -75,11 +83,23 @@ public:
   void RegisterEndpoints(const std::string& peer_key, const std::vector<std::string>& multiaddrs) override {
     peers_.RegisterEndpoints(peer_key, multiaddrs);
   }
-  void TickWarmth() override { peers_.TickWarmth(); }
+  void SecondPassed() override { peers_.TickWarmth(); } // the warm marks whose spell ran out come off
   mesh::MeshPeerLinkSnapshot LinkSnapshot(const std::string& key) const override { return peers_.LinkSnapshot(key); }
   void ReachDevice(const std::string& peer_id, std::function<void(bool reached)> done) override {
+    WorkerPost post;
+    {
+      std::lock_guard lock(worker_mu_);
+      post = worker_post_;
+    }
+    if (!post) {
+      post = [](std::function<void()> task) { AppRuntime::PostWorkerNormal(std::move(task)); };
+    }
+    // The answer comes on the mesh's lane: the caller's continuation goes to a worker, never runs there.
     connectivity_.TryEnsurePeerReachableAsync(
-        peer_id, [on_done = std::move(done)](mesh::CircuitReachRoe reached) { on_done(static_cast<bool>(reached)); });
+        peer_id, [post = std::move(post), on_done = std::move(done)](mesh::CircuitReachRoe reached) mutable {
+          const bool ok = static_cast<bool>(reached);
+          post([on_done = std::move(on_done), ok]() { on_done(ok); });
+        });
   }
 
 private:
@@ -91,6 +111,9 @@ private:
   PeerAccess peers_;
   /** Messaging's transports (chat history, chat blobs) on peers_'s node. */
   PeerTransports transports_;
+  /** Where ReachDevice's answer runs: the last attach's (any thread reads it). */
+  mutable std::mutex worker_mu_;
+  WorkerPost worker_post_;
 };
 
 } // namespace

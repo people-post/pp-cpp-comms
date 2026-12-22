@@ -341,7 +341,7 @@ public:
   /** Fetch one older-history page when scrolled to top. */
   void ScrollBackfill(const std::string& thread_id, std::function<void(Roe<ChatSyncResult>)> on_complete = {});
   void TailSyncActiveE2eThread();
-  /** The hub's 1 s tick: the warm marks whose spell ran out come off (RecordsNetwork::TickWarmth). */
+  /** The hub's 1 s tick: the warm marks whose spell ran out come off (RecordsNetwork::SecondPassed). */
   void TickMesh();
   /** A direct thread is opened, or about to be used: its peer's key is told (IPeerReach::NoteDirectChat, Opened). */
   void NoteChatOpened(const std::string& thread_id);

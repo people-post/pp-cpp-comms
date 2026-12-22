@@ -95,13 +95,14 @@ public:
   virtual void RegisterEndpoint(const std::string& peer_key, const std::string& multiaddr) = 0;
   /** A best-first candidate list for `peer_key`. */
   virtual void RegisterEndpoints(const std::string& peer_key, const std::vector<std::string>& multiaddrs) = 0;
-  /** Clear the warm marks whose spell ran out (the hub's 1 s tick). */
-  virtual void TickWarmth() = 0;
+  /** A second passed (the hub's 1 s tick): what the network keeps by time moves on. Records' thread. */
+  virtual void SecondPassed() = 0;
   /** `key`'s link as a chat shows it (Unavailable while detached). */
   virtual mesh::MeshPeerLinkSnapshot LinkSnapshot(const std::string& key) const = 0;
   /**
    * Reach the device `peer_id` with no link up, through the node it is parked on: `done(true)` once it can be opened.
-   * Any thread; `done` on the network's lane.
+   * Any thread; `done` runs on a worker (the attach's `worker_post`, else the app's workers), never on the network's
+   * lane, so it may do slow work and call the bundle.
    */
   virtual void ReachDevice(const std::string& peer_id, std::function<void(bool reached)> done) = 0;
 };

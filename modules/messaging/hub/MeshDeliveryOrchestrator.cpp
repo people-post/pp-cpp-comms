@@ -1102,7 +1102,7 @@ void MeshDeliveryOrchestrator::HandleDirectInbound(RelayEnvelope envelope, const
 void MeshDeliveryOrchestrator::TickMesh() {
   // Amp mesh pump is MeshHost::Tick via ConversationsHub; no PeerSessionManager. Peers quiet past
   // kRecentPeerWarmMs lose their warm mark.
-  network_->TickWarmth();
+  network_->SecondPassed();
 }
 
 void MeshDeliveryOrchestrator::NoteChatOpened(const std::string& thread_id) {

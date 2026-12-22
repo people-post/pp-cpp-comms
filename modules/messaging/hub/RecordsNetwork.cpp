@@ -56,7 +56,7 @@ public:
     (void)peer_key;
     (void)multiaddrs;
   }
-  void TickWarmth() override {}
+  void SecondPassed() override {}
   mesh::MeshPeerLinkSnapshot LinkSnapshot(const std::string& key) const override {
     (void)key;
     return {};

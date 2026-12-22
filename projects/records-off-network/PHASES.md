@@ -36,12 +36,28 @@ As built: 4,400 lines of code and 3,400 of tests moved (53 renames at 91–100 %
 changed); about 650 new or changed lines of code before the moves (the relay links port 180, the bundle and the
 owner's split 470), and 170 of docs, forwarding headers and the tests' split after them.
 
+## R2b — Direct chat and the card exchange held like the other transports
+
+Review of R2 (2026-12-22): `RecordsNetwork::DirectChat()` and `AccountCards()` are still raw pointers, "null while
+detached", and a send takes `DirectChat()` from a getter at each send (`DeliveryHost`) on its own thread while a detach
+resets the transport on the setup thread. Nothing makes that safe; it was so on main before this project too.
+
+- [ ] Both take the transports' rule from #118 (`PeerTransports`): the bundle hands them out shared, a long-lived
+      holder (the card service, the outbox's getter) keeps a weak one, a call holds a shared one to its end, and a
+      detach stops them: an empty shell that answers "detached" and touches nothing.
+- [ ] Tests: a send holding direct chat across a detach is answered "detached"; a card fetch the same.
+
+Lands before R3.
+
 ## R3 — The check
 
 - [ ] `check_module_edges.py`: `amp/` and mesh proper only in `net_binding` and `live`; calls' files on a list that
-      only shrinks; `mesh/types/` outside those on a second list that only shrinks.
+      only shrinks; `mesh/types/` outside those on a second list that only shrinks; a third list that only shrinks for
+      the hub's files that still include mesh proper (`messaging/hub`: `MeshHost.h`, `Reachability.h`,
+      `PeerReachSelect.h`, the circuit and media relay types, about 20 include lines), each entry naming the R4 item
+      that removes it. The check lands now and guards what R2 won; R4 empties the third list.
 
-**Size:** about 60 lines (the check and its two lists).
+**Size:** about 80 lines (the check and its three lists).
 
 ## R4 — The app's surface
 
@@ -54,6 +70,8 @@ Accepted for R4 (review of R2, 2026-12-22), not built yet:
 - **The link view, option (a).** `PeerLinkPhase` gains `Waiting` ("not trying now; can be asked to try now"; no
   timer, count or reason crosses). A retry is an ask on the same port in records' words ("try to reach this peer
   now"). `PeerLink` gets a bool `carried` ("goes through another node"); routing never branches on it.
+  `RecordsNetwork::LinkSnapshot` (today `mesh::MeshPeerLinkSnapshot`, which brings `mesh/host/MeshPorts.h` into every
+  record module that includes the bundle) returns this `PeerLink`, and the chat's link view is made from it.
 
 - [ ] The facade's network status (reachability, probe, UPnP, link count, last error, relay load), its warm and retry
       dial calls, and its mesh types (`ReachabilitySnapshot`, `MeshPeerLinkPhase`, the audiences) deprecated by doc
