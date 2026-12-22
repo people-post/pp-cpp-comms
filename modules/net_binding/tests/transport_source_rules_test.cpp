@@ -103,7 +103,7 @@ TEST(TransportSourceRulesTest, ReachChecksReadOnlyTheGuestsPublishedState) {
        {"Pick(", "wire.port->Guest()"}},
       {"net_binding/AmpDirectChatTransport.cpp", "AmpDirectChatTransport::ReachableKey", {"Pick(", "->Guest()"}},
       {"net_binding/AmpDirectChatTransport.cpp", "AmpDirectChatTransport::IsPeerConnected", {"->Guest()"}},
-      {"net_binding/PeerPort.cpp", "PeerTargets::Pick", {"guest->GetLinkSnapshot("}},
+      {"peer_rpc/PeerPort.cpp", "PeerTargets::Pick", {"guest->GetLinkSnapshot("}},
   };
   for (const ReachRead& read : reads) {
     const std::string source = ReadModuleSource(read.file);
@@ -174,7 +174,7 @@ TEST(TransportSourceRulesTest, OpeningAChatWarmsTheLinkOnTheLane) {
     EXPECT_FALSE(Contains(warm, forbidden)) << "WarmByKey uses " << forbidden;
   }
   const std::string prefetch =
-      MemberBody(ReadModuleSource("net_binding/PeerPort.cpp"), "void Prefetch(const std::string& peer_id) override {");
+      MemberBody(ReadModuleSource("peer_rpc/PeerPort.cpp"), "void Prefetch(const std::string& peer_id) override {");
   ASSERT_FALSE(prefetch.empty()) << "the mesh ports' Prefetch not found";
   const size_t post = prefetch.find("lane->Post(");
   ASSERT_NE(post, std::string::npos) << "posted to the lane";
@@ -187,7 +187,7 @@ TEST(TransportSourceRulesTest, OpeningAChatWarmsTheLinkOnTheLane) {
 // still the ones it was posted for before it touches them.
 TEST(TransportSourceRulesTest, ALaneTaskAfterADetachTouchesNothing) {
   const std::string prefetch =
-      MemberBody(ReadModuleSource("net_binding/PeerPort.cpp"), "void Prefetch(const std::string& peer_id) override {");
+      MemberBody(ReadModuleSource("peer_rpc/PeerPort.cpp"), "void Prefetch(const std::string& peer_id) override {");
   ASSERT_FALSE(prefetch.empty()) << "the mesh ports' Prefetch not found";
   const size_t alive = prefetch.find("pp::Lifetime::Alive(token, snapshot)");
   ASSERT_NE(alive, std::string::npos) << "a queued task checks the wiring it was posted for";

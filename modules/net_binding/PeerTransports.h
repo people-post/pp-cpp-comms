@@ -7,7 +7,7 @@
 #include "delivery/types/IPeerSessionStore.h"
 #include "core/people/PeerSigningKeyStore.h"
 #include "core/people/IdentityStore.h"
-#include "net_binding/PeerPort.h"
+#include "peer_rpc/PeerPort.h"
 
 #include <chrono>
 #include <functional>

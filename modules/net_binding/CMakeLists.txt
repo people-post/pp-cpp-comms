@@ -1,12 +1,10 @@
 # The net_binding module: the records' ports bound to Amp and the mesh, the one module that includes them for the
-# records. Includes read "net_binding/…". It uses messaging, delivery and what is below them; nothing in comms uses it.
+# records. Includes read "net_binding/…". It uses messaging, peer_rpc, delivery and what is below them; nothing in comms uses it.
 pp_comms_module(net_binding)
 
 if(NOT PP_HEADLESS)
   pp_comms_add_library(pp_net_binding
     SOURCES
-      PeerPort.cpp
-      PeerRpc.cpp
       AmpLane.cpp
       MeshAudience.cpp
       AmpDirectChatTransport.cpp
@@ -23,6 +21,7 @@ if(NOT PP_HEADLESS)
       MessagingShellPorts.cpp
       MeshRecordsNetwork.cpp
     PUBLIC_LIBS
+      pp_peer_rpc
       pp_messaging_hub
       pp_messaging_attachments
       pp_mesh

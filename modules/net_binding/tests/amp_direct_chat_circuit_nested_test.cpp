@@ -3,7 +3,7 @@
 
 #include "delivery/types/MessagingJson.h"
 #include "delivery/testing/TypedBlobFakes.h"
-#include "net_binding/PeerPort.h"
+#include "peer_rpc/PeerPort.h"
 #include "mesh/l4/circuit/CircuitRelayTypes.h"
 #include "mesh/l4/circuit/client/AmpCircuitHopRegistry.h"
 #include "mesh/l4/circuit/client/CircuitClientCoordinator.h"

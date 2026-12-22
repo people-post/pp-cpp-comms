@@ -5,7 +5,7 @@
 #include "delivery/types/IPeerSessionStore.h"
 #include "conversation/types/IThreadStore.h"
 #include "conversation/types/ThreadTypes.h"
-#include "net_binding/PeerPort.h"
+#include "peer_rpc/PeerPort.h"
 #include "core/net/OrgBackendClients.h"
 #include "core/people/IdentityStore.h"
 

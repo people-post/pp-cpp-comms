@@ -4,7 +4,7 @@
 #include "net_binding/AmpStoreChannel.h"
 
 #include "amp/L3/ChannelSession.h"
-#include "net_binding/PeerPort.h"
+#include "peer_rpc/PeerPort.h"
 #include "delivery/testing/PumpInBackground.h"
 #include "mesh/testing/mesh_test_harness.h"
 

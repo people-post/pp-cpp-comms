@@ -1,7 +1,7 @@
 #pragma once
 
 #include "delivery/IRelayLinks.h"
-#include "net_binding/PeerPort.h"
+#include "peer_rpc/PeerPort.h"
 
 #include <memory>
 #include "delivery/types/Names.h"

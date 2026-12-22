@@ -1,4 +1,4 @@
-#include "net_binding/PeerRpc.h"
+#include "peer_rpc/PeerRpc.h"
 
 #include "amp/L3/ChannelSession.h"
 #include "amp/link/AmpGuest.h"

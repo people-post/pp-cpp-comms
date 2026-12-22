@@ -2,7 +2,7 @@
 
 #include "core/people/AccountCardRequest.h"
 #include "delivery/IAccountCardExchange.h"
-#include "net_binding/PeerPort.h"
+#include "peer_rpc/PeerPort.h"
 
 #include "common/Error.h"
 
