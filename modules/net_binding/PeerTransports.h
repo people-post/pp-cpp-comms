@@ -8,6 +8,7 @@
 #include "core/people/PeerSigningKeyStore.h"
 #include "core/people/IdentityStore.h"
 #include "peer_rpc/PeerPort.h"
+#include "delivery/RelayClients.h"
 
 #include <chrono>
 #include <functional>
@@ -16,12 +17,6 @@
 #include <string>
 #include <vector>
 #include "messaging/types/Names.h"
-
-namespace pp::delivery {
-class IChatBlobPeerClient;
-class IChatBlobPeerService;
-class IChatHistoryPeerClient;
-} // namespace pp::delivery
 
 namespace pp::messaging {
 

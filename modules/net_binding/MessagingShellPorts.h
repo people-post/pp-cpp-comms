@@ -11,6 +11,12 @@
 #include "messaging/types/Names.h"
 #include "mesh/host/MeshHost.h"
 
+namespace pp {
+namespace messaging {
+class ConversationsHub; // messaging's (written nested: it stays in messaging's namespace)
+} // namespace messaging
+} // namespace pp
+
 namespace pp::messaging {
 
 /** Cumulative mesh traffic at one moment (node-monitoring M3: the popover's rates are deltas). */
@@ -104,7 +110,6 @@ struct MessagingShellPorts {
   std::function<void()> open_network_settings;
 };
 
-class ConversationsHub;
 class HubMeshOwner;
 
 /**
