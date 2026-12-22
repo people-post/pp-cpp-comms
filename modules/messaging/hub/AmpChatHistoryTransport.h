@@ -12,6 +12,7 @@
 #include <chrono>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 #include "messaging/types/Names.h"
 
@@ -21,6 +22,12 @@ namespace pp::messaging {
  * Peer-direct history on `/pp/rpc/history/1.0.0` — the path when Amp is attached: one request and its page per
  * channel, on a port of the mesh (delivery::PeerPort), opened to the PeerId the request's peer names (PeerTargets) and
  * reached as they say.
+ *
+ * Shared (PeerTransports hands it out as a std::shared_ptr; a sync that started with it may hold it past a detach).
+ * Stop makes it an empty shell for good: it lets go of its port and targets, and every call after it answers at once
+ * that the transport is detached, touching nothing. Its destructor runs on whichever thread lets go of it last: after
+ * Stop it needs neither the node nor the owner's thread. Start, Stop and SetTargets on the owner's thread; the calls
+ * from any thread.
  */
 class AmpChatHistoryTransport : public IChatHistoryPeerClient {
 public:
@@ -40,6 +47,7 @@ public:
   /** Who a request's peer names and how each may be reached (set before Start; none: the key is the PeerId). */
   void SetTargets(delivery::PeerTargets targets);
   void Start();
+  /** The empty shell (above): serving stops, the port and the targets go. Final (a later Start does nothing). */
   void Stop();
 
   /** The wire (kept as released peers see it): what the port opens with, and what a peer's channel is bound with. */
@@ -53,12 +61,22 @@ public:
 
 private:
   struct Impl;
+  enum class Phase { Built, Started, Stopped };
+  /** What a call opens with: copied under wire_mutex_ when it begins, so a Stop meanwhile cannot pull it away. */
+  struct Wire {
+    Phase phase = Phase::Built;
+    std::shared_ptr<delivery::PeerPort> port; // none once stopped
+    delivery::PeerTargets targets;
+  };
+  Wire CopyWire() const;
+
   std::shared_ptr<Impl> impl_;
-  std::shared_ptr<delivery::PeerPort> port_;
   WorkerPost post_worker_;
-  delivery::PeerTargets targets_;
-  bool started_ = false;
   std::string local_peer_id_override_;
+  mutable std::mutex wire_mutex_;
+  Phase phase_ = Phase::Built;               // wire_mutex_
+  std::shared_ptr<delivery::PeerPort> port_; // wire_mutex_
+  delivery::PeerTargets targets_;            // wire_mutex_
 };
 
 } // namespace pp::messaging

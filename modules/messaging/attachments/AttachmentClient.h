@@ -29,7 +29,11 @@
 namespace pp::messaging {
 
 struct ChatAttachmentUploadOptions {
-  IChatBlobPeerClient* peer_client = nullptr;
+  /**
+   * The direct push's client, kept weakly (the options may wait on a lane): the send locks it when it starts and holds
+   * it to its end. Expired or none: no direct push.
+   */
+  std::weak_ptr<IChatBlobPeerClient> peer_client;
   ContactsStore* contacts = nullptr;
   /** Owned copy — required for async upload (no stack Thread*). */
   std::optional<Thread> thread;

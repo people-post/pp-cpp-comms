@@ -34,14 +34,16 @@ Roe<std::string> RequireRegisteredAccountId(IdentityStore& identity) {
   return loaded->account_id;
 }
 
+/** `peer`: the client the send started with (ChatAttachmentUploadOptions::peer_client, locked then). */
 void TryPeerPushAsync(const PreparedChatAttachment& prepared, IdentityStore& identity,
-                      const ChatAttachmentUploadOptions& options, std::function<void(Roe<void>)> on_done) {
+                      const std::shared_ptr<IChatBlobPeerClient>& peer, const ChatAttachmentUploadOptions& options,
+                      std::function<void(Roe<void>)> on_done) {
   auto finish = [on_done = std::move(on_done)](Roe<void> value) {
     if (on_done) {
       on_done(std::move(value));
     }
   };
-  if (!options.peer_client || !options.contacts || !options.thread || options.thread_id.empty()) {
+  if (!peer || !options.contacts || !options.thread || options.thread_id.empty()) {
     finish(Error("Peer blob client not configured"));
     return;
   }
@@ -55,11 +57,11 @@ void TryPeerPushAsync(const PreparedChatAttachment& prepared, IdentityStore& ide
     finish(request.error());
     return;
   }
-  if (!options.peer_client->IsPeerReachable(request->peer_identity_value)) {
+  if (!peer->IsPeerReachable(request->peer_identity_value)) {
     finish(Error("Peer-direct endpoint not registered"));
     return;
   }
-  options.peer_client->PushChatBlobAsync(*request, prepared.ciphertext, std::move(finish));
+  peer->PushChatBlobAsync(*request, prepared.ciphertext, std::move(finish));
 }
 
 int64_t MsSince(const std::chrono::steady_clock::time_point since) {
@@ -210,7 +212,8 @@ void LogDelivered(const char* won, const uint64_t plaintext_bytes, const int64_t
  * Direct push of a staged attachment when allowed, the server beside it after the push's head start (or on its
  * failure), else the server alone, streamed from the file.
  */
-void DeliverStaged(const std::shared_ptr<IBlobClient>& blob, IdentityStore& identity, OutgoingAttachmentRecord record,
+void DeliverStaged(const std::shared_ptr<IBlobClient>& blob, IdentityStore& identity,
+                   const std::shared_ptr<IChatBlobPeerClient>& peer, OutgoingAttachmentRecord record,
                    std::shared_ptr<PreparedChatAttachment> in_memory, ChatAttachmentUploadOptions options,
                    std::function<void(Roe<ContentRef>)> finish, const bool resuming = false) {
   auto account_id = RequireRegisteredAccountId(identity);
@@ -335,7 +338,7 @@ void DeliverStaged(const std::shared_ptr<IBlobClient>& blob, IdentityStore& iden
     if (in_memory) {
       race->direct_pending = true; // nothing else holds `race` yet
       TryPeerPushAsync(
-          *in_memory, identity, options,
+          *in_memory, identity, peer, options,
           [record, store, dek, finish, to_server, in_memory, race](Roe<void> pushed) mutable {
             const int64_t direct_ms = MsSince(race->started);
             auto next = [record, store, dek, finish, to_server, race, pushed = std::move(pushed), direct_ms]() mutable {
@@ -452,6 +455,8 @@ void UploadChatAttachmentAsync(std::shared_ptr<IBlobClient> blob, IdentityStore&
     finish(account_id.error());
     return;
   }
+  // The send holds the peer client it starts with to its end (a detach meanwhile leaves it answering "detached").
+  const std::shared_ptr<IChatBlobPeerClient> peer = options.peer_client.lock();
 
   // Read before `on_staged`: the caller may free the plaintext there (it is not touched again after staging).
   const size_t plaintext_size = plaintext.size();
@@ -482,7 +487,7 @@ void UploadChatAttachmentAsync(std::shared_ptr<IBlobClient> blob, IdentityStore&
     } else {
       std::vector<uint8_t>().swap(prepared->ciphertext);
     }
-    DeliverStaged(blob, identity, std::move(record), std::move(in_memory), std::move(options), finish);
+    DeliverStaged(blob, identity, peer, std::move(record), std::move(in_memory), std::move(options), finish);
     return;
   }
 
@@ -496,7 +501,7 @@ void UploadChatAttachmentAsync(std::shared_ptr<IBlobClient> blob, IdentityStore&
     const std::string relay_id = *account_id;
     const auto prepared_shared = std::make_shared<PreparedChatAttachment>(std::move(*prepared));
     TryPeerPushAsync(
-        *prepared_shared, identity, options, [blob, relay_id, prepared_shared, finish](Roe<void> pushed) mutable {
+        *prepared_shared, identity, peer, options, [blob, relay_id, prepared_shared, finish](Roe<void> pushed) mutable {
           auto continue_result = [blob, relay_id, prepared_shared, finish = std::move(finish),
                                   pushed = std::move(pushed)]() mutable {
             if (pushed) {
@@ -543,7 +548,9 @@ void ResumeChatAttachmentAsync(std::shared_ptr<IBlobClient> blob, IdentityStore&
     finish(Error("The encrypted copy of the attachment is gone"));
     return;
   }
-  DeliverStaged(blob, identity, record, nullptr, std::move(options), finish, /*resuming=*/true);
+  // As an upload: the peer client it starts with, held to its end (taken before `options` moves).
+  const std::shared_ptr<IChatBlobPeerClient> peer = options.peer_client.lock();
+  DeliverStaged(blob, identity, peer, record, nullptr, std::move(options), finish, /*resuming=*/true);
 }
 
 } // namespace pp::messaging

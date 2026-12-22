@@ -24,11 +24,11 @@ namespace pp::messaging {
 
 ChatSyncWorkflow::ChatSyncWorkflow(IThreadStore& store, IdentityStore& identity, std::shared_ptr<IRelayClient> relay,
                                    RelayReceivePipeline& receive_pipeline, InboxController& inbox,
-                                   IChatHistoryPeerClient* peer_client)
+                                   std::weak_ptr<IChatHistoryPeerClient> peer_client)
     : store_(store),
       identity_(identity),
       relay_(std::move(relay)),
-      peer_client_(peer_client),
+      peer_client_(std::move(peer_client)),
       receive_pipeline_(receive_pipeline),
       inbox_(inbox) {}
 
@@ -50,8 +50,14 @@ std::shared_ptr<IRelayClient> ChatSyncWorkflow::HistoryRelay() const {
   return relay_;
 }
 
-void ChatSyncWorkflow::SetPeerHistoryClient(IChatHistoryPeerClient* peer_client) {
-  peer_client_ = peer_client;
+void ChatSyncWorkflow::SetPeerHistoryClient(std::weak_ptr<IChatHistoryPeerClient> peer_client) {
+  std::lock_guard lock(peer_mu_);
+  peer_client_ = std::move(peer_client);
+}
+
+std::shared_ptr<IChatHistoryPeerClient> ChatSyncWorkflow::PeerHistoryClient() const {
+  std::lock_guard lock(peer_mu_);
+  return peer_client_.lock();
 }
 
 Roe<ChatHistoryRequest> ChatSyncWorkflow::BuildRequest(const Thread& thread, const uint32_t session_epoch,
@@ -231,6 +237,8 @@ void ChatSyncWorkflow::FetchChatTargetMessagesAsync(const std::string& thread_id
       on_done(std::move(value));
     }
   };
+  // The peer client this sync begins with, held to its end (a detach meanwhile leaves it answering "detached").
+  const std::shared_ptr<IChatHistoryPeerClient> peer = PeerHistoryClient();
 
   auto thread = store_.GetThread(thread_id);
   if (!thread || !*thread) {
@@ -266,8 +274,8 @@ void ChatSyncWorkflow::FetchChatTargetMessagesAsync(const std::string& thread_id
     finish(IngestHistoryResponse(thread_id, request, *response, transport));
   };
 
-  if (peer_client_ && peer_client_->IsPeerReachable(request.peer_identity_value)) {
-    peer_client_->FetchChatHistoryAsync(
+  if (peer && peer->IsPeerReachable(request.peer_identity_value)) {
+    peer->FetchChatHistoryAsync(
         request, [this, thread_id, request, finish, ingest_and_finish](Roe<ChatHistoryResponse> peer_response) {
           auto continue_on_worker = [this, thread_id, request, finish, ingest_and_finish,
                                      peer_response = std::move(peer_response)]() mutable {

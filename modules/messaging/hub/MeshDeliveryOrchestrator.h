@@ -269,13 +269,16 @@ public:
    */
   void AttachAmpTransports(delivery::PeerPorts* node, std::function<void(std::function<void()>)> worker_post = {});
   /**
-   * Stop serving the ports and drop the transport objects (messaging's, then PeerAccess's) before the node they are
-   * on goes.
+   * Stop serving the ports and let go of the transports (messaging's, then PeerAccess's) before the node they are on
+   * goes. Messaging's are stopped as they go: empty shells to a call or a job still holding one (PeerTransports).
    */
   void DetachAmpTransports();
-  /** Peer-direct attachment blobs (null when mesh unavailable). */
-  IChatBlobPeerClient* PeerBlobClient() const;
-  IChatBlobPeerService* PeerBlobService() const;
+  /**
+   * Peer-direct attachment blobs (null when mesh unavailable): for a call or a started job to hold, or a holder to keep
+   * weakly (PeerTransports' rule 1). Any thread.
+   */
+  std::shared_ptr<IChatBlobPeerClient> PeerBlobClient() const;
+  std::shared_ptr<IChatBlobPeerService> PeerBlobService() const;
   void SetOnMessagesChanged(std::function<void()> callback);
   void NotifyMessagesChanged();
   void SetOnDeliveryNotice(std::function<void(const DeliveryNotice&)> callback);

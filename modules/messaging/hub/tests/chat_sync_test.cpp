@@ -12,6 +12,8 @@
 #include "core/crypto/MlDsa.h"
 #include "core/people/IdentityStore.h"
 #include "messaging/hub/ChatSyncWorkflow.h"
+#include "messaging/hub/PeerTransports.h"
+#include "messaging/hub/tests/QuietPeerPorts.h"
 #include "core/people/DirectoryShadowCache.h"
 #include "messaging/hub/InboxController.h"
 #include "messaging/hub/PeerDisplaySources.h"
@@ -22,6 +24,7 @@
 
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <gtest/gtest.h>
 #include <memory>
 #include <mutex>
@@ -58,8 +61,20 @@ public:
     return rows;
   }
 
+  /** Run once inside the next sync state read: the point where a sync has started and not yet asked anyone. */
+  Roe<PeerSyncState> GetPeerSyncState(const std::string& thread_id, uint32_t session_epoch,
+                                      const std::string& sender_device = {}) const override {
+    if (sync_state_hook) {
+      std::function<void()> once = std::move(sync_state_hook);
+      sync_state_hook = nullptr;
+      once();
+    }
+    return InMemoryConversationStore::GetPeerSyncState(thread_id, session_epoch, sender_device);
+  }
+
   mutable std::function<bool(const SeqRangeQuery&)> arm;
   mutable std::function<void()> hook;
+  mutable std::function<void()> sync_state_hook;
 };
 
 class SyncTestHarness {
@@ -82,7 +97,7 @@ public:
               return account == "account:peer" ? std::optional<AccountCard>(peer.DeviceCard()) : std::nullopt;
             },
             psk_store, LocalKeysFromIdentity(identity), roster_store),
-        sync(store, identity, relay, receive_pipeline, inbox, &peer_history) {
+        sync(store, identity, relay, receive_pipeline, inbox, peer_history_owner) {
     std::filesystem::remove_all(data_dir);
     if (!identity.SetDek(TestDek()) || !psk_store.SetDek(TestDek()) || !store.SetDek(TestDek())) {
       throw std::runtime_error("Failed to set test DEK");
@@ -198,7 +213,9 @@ public:
   IdentityStore identity;
   InMemoryPeerSessions psk_store;
   std::shared_ptr<MockRelayClient> relay = std::make_shared<MockRelayClient>();
-  MockChatHistoryPeerClient peer_history;
+  std::shared_ptr<MockChatHistoryPeerClient> peer_history_owner =
+      std::make_shared<MockChatHistoryPeerClient>(); // the sync keeps it weakly
+  MockChatHistoryPeerClient& peer_history = *peer_history_owner;
   /** The peer: its device signs what it sends. */
   test::TestAccount peer;
   InMemoryGroupRosterStore roster_store;
@@ -595,4 +612,50 @@ TEST(ChatSyncTest, ACopyTakenWhileTheTailMovesThroughStoredRowsIsKept) {
                                       << ")";
   EXPECT_EQ(state.contiguous_peer_seq, 4u);
   EXPECT_EQ(state.phase, PeerSyncPhase::Ok);
+}
+
+// A sync holds the peer history client it started with to its end. The transports detaching meanwhile (the mesh went)
+// leave it a client that answers at once without the mesh: the sync asks the relay instead.
+TEST(ChatSyncTest, ASyncHoldingThePeerClientAcrossADetachAsksTheRelay) {
+  SyncTestHarness harness("detach_mid_sync");
+  harness.SeedPeerSeq(1, "one");
+  harness.relay->AddDeliveredEnvelope(harness.MakePeerEnvelope(2, "via-relay"));
+
+  PeerSigningKeyStore keys;
+  PeerSigningKeyResolver keys_resolver{keys};
+  QuietPeerPorts node;
+  PeerTransports transports(harness.store, harness.identity, keys_resolver, harness.psk_store);
+  transports.Attach(node, {}, [](std::function<void()> task) { task(); });
+  harness.sync.SetPeerHistoryClient(transports.History());
+  harness.store.sync_state_hook = [&transports]() { transports.Detach(); }; // once the sync has started
+
+  ChatHistoryRequest request;
+  request.requester_identity_kind = "account";
+  request.requester_identity_value = harness.local_account_id;
+  request.peer_identity_kind = "account";
+  request.peer_identity_value = "account:peer";
+  request.channel = ThreadChannel::E2e;
+  request.session_epoch = 1;
+  request.min_sender_seq = 2;
+  request.max_sender_seq = 2;
+  request.limit = 10;
+  request.order = "asc";
+  auto promise = std::make_shared<std::promise<Roe<ChatSyncResult>>>();
+  auto future = promise->get_future();
+  harness.sync.FetchChatTargetMessagesAsync(harness.thread.id, request, [promise](Roe<ChatSyncResult> value) {
+    try {
+      promise->set_value(std::move(value));
+    } catch (const std::future_error&) {
+    }
+  });
+  ASSERT_EQ(future.wait_for(std::chrono::seconds(30)), std::future_status::ready);
+  auto result = future.get();
+  EXPECT_FALSE(harness.store.sync_state_hook) << "the transports detached during the sync";
+  ASSERT_TRUE(result) << result.error().message;
+  EXPECT_EQ(result->ingested, 1u);
+  auto messages = harness.store.GetMessages(harness.thread.id);
+  ASSERT_TRUE(messages);
+  ASSERT_EQ(messages->size(), 2u);
+  EXPECT_EQ(messages->back().text, "via-relay");
+  EXPECT_EQ(*messages->back().transport, MessageTransport::Relay);
 }

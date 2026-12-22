@@ -115,7 +115,7 @@ protected:
 
   ChatAttachmentUploadOptions Options(const Thread& thread) {
     ChatAttachmentUploadOptions options;
-    options.peer_client = &peer_;
+    options.peer_client = peer_owner_;
     options.contacts = contacts_.get();
     options.thread = thread;
     options.thread_id = thread.id;
@@ -135,7 +135,8 @@ protected:
   std::unique_ptr<ContactsStore> contacts_;
   Thread direct_;
   Thread group_;
-  FakePeerClient peer_;
+  std::shared_ptr<FakePeerClient> peer_owner_ = std::make_shared<FakePeerClient>(); // the options keep it weakly
+  FakePeerClient& peer_ = *peer_owner_;
   std::shared_ptr<MockBlobClient> blob_ = std::make_shared<MockBlobClient>();
 };
 
