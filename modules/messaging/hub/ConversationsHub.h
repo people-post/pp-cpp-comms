@@ -1063,6 +1063,8 @@ private:
   /** Shutdown's steps: the orchestrator's and the inbox's hooks into the hub go; the DEK consumers are unregistered. */
   void UnhookMessaging();
   void UnregisterDekConsumers();
+  /** The hub's holders of the peer blob transport (key consumers, downloads) let go before it is detached or replaced. */
+  void ReleaseTransportHolders();
   /** OwnAccount's ports: what of the hub (the stores, our own card and its sends, the locker, the lifecycle) it reads. */
   OwnAccount::Ports OwnAccountPorts();
   /** KnownPeople's ports: what of the hub (the stores, the directories, the card fetch and routes, the redraw) it reads. */

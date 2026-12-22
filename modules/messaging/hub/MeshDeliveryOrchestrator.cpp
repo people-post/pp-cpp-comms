@@ -2571,6 +2571,12 @@ void MeshDeliveryOrchestrator::SetAttachmentDownloads(AttachmentFetchWorkflow* d
 
 void MeshDeliveryOrchestrator::AttachAmpTransports(delivery::PeerPorts* node,
                                                    std::function<void(std::function<void()>)> worker_post) {
+  // A re-attach is a detach followed by an attach: what holds the transports lets go of them first, whatever the
+  // attach does next.
+  if (chat_sync_) {
+    chat_sync_->SetPeerHistoryClient(nullptr);
+  }
+  card_service_.Attach(nullptr);
   if (node && peers_.Node() != node) {
     transports_.Detach(); // they open on the node PeerAccess is about to let go of
   }

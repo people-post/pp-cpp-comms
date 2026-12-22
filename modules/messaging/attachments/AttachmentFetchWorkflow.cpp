@@ -166,6 +166,10 @@ void AttachmentFetchWorkflow::SetFetchDependencies(IThreadStore* store, Contacts
   peer_client_ = peer_client;
 }
 
+void AttachmentFetchWorkflow::SetPeerClient(IChatBlobPeerClient* peer_client) {
+  peer_client_ = peer_client;
+}
+
 namespace {
 
 /** The ladder's step 5 from the offers kept for the file. */
