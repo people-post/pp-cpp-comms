@@ -18,17 +18,22 @@ one branch, a commit per step; draft until done. No wire change in any phase; ea
 
 ## R2 — `net_binding`, and the moves
 
-- [ ] The module, its build target and its place in `cmake/PpComms.cmake`.
-- [ ] The Amp transports, `PeerPort`, `PeerRpc`, `PeerAccess`, `MessagingShellPorts` and `HubMeshOwner` move; the
-      `RecordsNetwork` bundle; `AttachToMesh` / `DetachFromMesh` take it; `NodeRelayAccess` and the orchestrator take
-      their transports from it.
-- [ ] The 11 real-network test files move with them, in the default run; `traffic_classes_test` splits.
-- [ ] Forwarding headers at the old paths for what the app includes (`PeerPort.h`, `PeerRpc.h`, `HubMeshOwner.h`),
-      deprecated by their doc comments.
-- [ ] `net_binding`'s `interface.txt`: `PeerPort.h` and `PeerRpc.h` under `[app]`; `HubMeshOwner.h` and the
+- [x] The module, its build target and its place in `cmake/PpComms.cmake` (the top of the default build).
+- [x] The Amp transports, `PeerPort`, `PeerRpc`, `PeerAccess`, `MessagingShellPorts` and `HubMeshOwner` move; the
+      `RecordsNetwork` bundle; `NodeRelayAccess` and the orchestrator take their transports from it. As built: the
+      orchestrator owns the bundle from its construction, built by the network's owner; `AttachToMesh` /
+      `DetachFromMesh` keep their signatures and attach it ([DESIGN § As built in R2](DESIGN.md#as-built-in-r2)).
+- [x] The 11 real-network test files move with them, in the default run; `traffic_classes_test` splits.
+- [x] Forwarding headers at the old include paths for what the app includes (`PeerPort.h`, `PeerRpc.h`,
+      `HubMeshOwner.h`, and `AmpDirectChatTransport.h`, `MessagingShellPorts.h`), deprecated by their doc comments;
+      in `net_binding/compat/`.
+- [x] `net_binding`'s `interface.txt`: `PeerPort.h` and `PeerRpc.h` under `[app]`; `HubMeshOwner.h` and the
       `RecordsNetwork` bundle's builder under `[composition]` (the app's include check refuses a header not listed).
 
 **Size:** about 3,300 lines of code and 3,000 of tests moved; about 250 new or changed (the bundle, the hubs' wiring).
+As built: 4,400 lines of code and 3,400 of tests moved (53 renames at 91–100 % similarity: only include paths
+changed); about 650 new or changed lines of code before the moves (the relay links port 180, the bundle and the
+owner's split 470), and 170 of docs, forwarding headers and the tests' split after them.
 
 ## R3 — The check
 
@@ -38,6 +43,16 @@ one branch, a commit per step; draft until done. No wire change in any phase; ea
 **Size:** about 60 lines (the check and its two lists).
 
 ## R4 — The app's surface
+
+Accepted for R4 (review of R2, 2026-12-22), not built yet:
+
+- **Audience.** Records ask one question, "may a stranger have our card": `Audience { Everyone, Contacts }`. The
+  four-value setting is the network's, and the live invite's audience stays live's. The binding maps the setting to
+  the records' answer with a switch and no default; a test pins today's answer for each of the four values; records
+  never cache the answer past a setting change (the bundle's `CardAudience` is read at each ask).
+- **The link view, option (a).** `PeerLinkPhase` gains `Waiting` ("not trying now; can be asked to try now"; no
+  timer, count or reason crosses). A retry is an ask on the same port in records' words ("try to reach this peer
+  now"). `PeerLink` gets a bool `carried` ("goes through another node"); routing never branches on it.
 
 - [ ] The facade's network status (reachability, probe, UPnP, link count, last error, relay load), its warm and retry
       dial calls, and its mesh types (`ReachabilitySnapshot`, `MeshPeerLinkPhase`, the audiences) deprecated by doc

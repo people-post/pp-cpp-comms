@@ -1,7 +1,7 @@
 # Records off the network — current state
 
 **Updated:** 2026-12-22
-**Phase:** R1 built (draft PR); R2, the module and the moves, next.
+**Phase:** R1 and R2 built (draft PR); R3, the check, next.
 
 Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
 
@@ -24,6 +24,18 @@ Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
      (HubMeshOwner answers it from the catch-up lane's budget; the hub's download hold asks it).
    - Fakes in delivery/testing (account cards, relay watch, peer reach) and messaging/testing (transfer wait).
 
+3. **R2 — `net_binding`, and the moves.** No behaviour or wire change; ctest 4446 as after R1 (89 of them now
+   net_binding's), with the lab built.
+   - Two edits before the moves: `IRelayLinks` (delivery) for our node relays; `RecordsNetwork` (messaging/hub), the
+     bundle the orchestrator owns, built by the network's owner (`HubNetworkOwner::BuildRecordsNetwork`;
+     `HubMeshOwner` builds `MeshRecordsNetwork`).
+   - Two pure moves (`git mv`, include paths and CMake only): messaging's binding, then delivery's, with their tests.
+   - Then `interface.txt`, `docs/README.md` and the forwarding headers (`net_binding/compat/`); the records' checks
+     split out of the binding's tests (`lanes_test`, messaging's `transfer_wait_test`); the docs.
+   - For the app at its next pin: link `pp_net_binding` (its mesh owner's `BuildRecordsNetwork` is there); its probes'
+     CMake names `modules/delivery/AmpDirectChatTransport.cpp`, now `modules/net_binding/`; its include check sees
+     the forwarding headers as net_binding's.
+
 ## What R1 changed in the design
 
 - The port is `IPeerReach`: `PeerReach` is already delivery's enum (Full / ExistingLinkOnly), on about 20 lines.
@@ -32,11 +44,15 @@ Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
   and a device not on the account's card yet is not among the account's devices.
 - `IRelayTransport` and `IStoreChannelOpener` are core's: their lanes are named constants in delivery's `Lane.h`.
 
-## Open for R4
+## What R2 changed in the design
 
-- The mesh's `DirectAudience` has four values (Friendly and Nobody too), and the live session's invite setting is an
-  `InboundAudience` with Nobody: `Audience { Everyone, Contacts }` covers what records read (whether a stranger may
-  have our key card), not the settings themselves. R4 decides whether `Audience` grows or the settings stay the
-  network's.
-- The chat's link view shows a retry on Backoff and "via a hop" for a carried link; `PeerLinkPhase` has neither. The
-  view keeps the mesh's snapshot until R4 decides what the chat shows of them.
+See [DESIGN § As built in R2](DESIGN.md#as-built-in-r2): the bundle built once by the owner and owned by the
+orchestrator; `HubMeshOwner` over messaging's `HubNetworkOwner`; `IRelayLinks`; `PeerTransports`, `AmpLane`,
+`MeshAudience` and `PeerWarmMarks` moved too, `AmpRelayIdentity` stayed; the forwarding headers in
+`net_binding/compat/`; the mesh proper still in messaging for R3 or R4.
+
+## Settled for R4
+
+Both open points of R1 were accepted in R2's review (PHASES R4): records' `Audience` stays two values and the binding
+maps the network's setting to it; the link view takes option (a) (`Waiting`, a retry asked on the same port,
+`PeerLink::carried`).
