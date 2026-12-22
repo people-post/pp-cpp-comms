@@ -5,14 +5,14 @@ one branch, a commit per step; draft until done. No wire change in any phase; ea
 
 ## R0 — The design reviewed
 
-- [ ] The design and RO001–RO006 reviewed; the open points settled.
+- [x] The design and RO001–RO006 reviewed; the open points settled.
 
 ## R1 — The ports, additive
 
-- [ ] `Lane` and each port's lane; the lane-to-class map with its build check, and a test pinning today's classes.
-- [ ] `IAccountCardExchange`, `IRelayWatch`, `PeerReach` (its chat events instead of warm marks; records' devices as
+- [x] `Lane` and each port's lane; the lane-to-class map with its build check, and a test pinning today's classes.
+- [x] `IAccountCardExchange`, `IRelayWatch`, `IPeerReach` (its chat events instead of warm marks; records' devices as
       an input), `Audience`, `PeerLinkPhase`, `TransferWait`, with fakes in the modules' testing kits.
-- [ ] The existing transports implement the new ports; the records' users move to them. Nothing moves yet.
+- [x] The existing transports implement the new ports; the records' users move to them. Nothing moves yet.
 
 **Size:** about 350 new lines and 200 of fakes; about 300 changed where records call the transports today.
 

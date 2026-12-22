@@ -1,22 +1,42 @@
 # Records off the network — current state
 
 **Updated:** 2026-12-22
-**Phase:** R0, the design: proposed, for review before any code.
+**Phase:** R1 built (draft PR); R2, the module and the moves, next.
 
 Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
 
-## Now
+## Done
 
-1. **R0 — the design.** The inventory is measured at v0.50.0 (`6cde44f5`): 31 non-test records files include Amp or
-   the mesh (account 4, delivery 14, messaging 13), and 12 test files (delivery 11, messaging 1). The ports, the
-   module and the check are in [DESIGN](DESIGN.md). Revised after review: the three points where the design differs
-   from the first rulings are accepted (RO003 with its reason rule); `PeerReach` says what records know (a direct
-   chat opened, a message exchanged) and has no devices call.
+1. **R0 — the design** reviewed and merged (#114). The app's owner checked RO004, RO005 and R4: no objection; its
+   reads of the network's status switch to its mesh owner, `PeerLinkPhase` touches one mapper, and the include moves
+   go in one small change after R4's release.
 
-2. **The app's side.** RO004, RO005 and phase R4 went to the app's owner for a consumer check. Answer: no objection.
-   - The app's reads of the network's status (`Reachability`, `RunReachabilityProbe`, `TryUpnpPortMapping`,
-     `LastMeshError`, `LinkCount`) already go to its mesh owner's overrides, which the hub only forwards; they switch
-     to the mesh owner directly.
-   - `PeerLinkPhase` touches one mapper in the app; `PeerPort` / `PeerRpc` from `net_binding` are three includes.
-   - Window: one small pins-and-move change in the app's first batch after R4's deprecating release is tagged
-     (usually within a day or two); the removal release follows the batch after that.
+2. **R1 — the ports, additive.** No wire change; every class pinned by a test.
+   - `Lane` (delivery/types) on each port (`kLane`), and named lanes for core's relay and store ports. `AmpLane` maps
+     each to Amp's class with a switch and no default, built with `-Werror=switch` (`/we4062`) whatever the warning
+     options; every transport's policy takes its class from it. `traffic_classes_test` in delivery and messaging.
+   - `IAccountCardExchange` (AmpAccountCardTransport; AccountCardService takes it; its first tests run on the fake).
+   - `IRelayWatch` with `RelayWatchOptions` (AmpRelayWatch; NodeRelayAccess makes its watches through one factory set
+     when the mesh attaches).
+   - `IPeerReach`, `PeerLink`, `PeerLinkPhase`, `DirectChatEvent` (PeerAccess; the orchestrator reaches it through
+     the port; `WarmPeerForThread` / `WarmPeerByKey` became `NoteChatOpened`, the facade's name stays for R4).
+   - `Audience` with its mesh mapping (`MeshAudience`; AccountCardService takes `SetAudience`), and `TransferWait`
+     (HubMeshOwner answers it from the catch-up lane's budget; the hub's download hold asks it).
+   - Fakes in delivery/testing (account cards, relay watch, peer reach) and messaging/testing (transfer wait).
+
+## What R1 changed in the design
+
+- The port is `IPeerReach`: `PeerReach` is already delivery's enum (Full / ExistingLinkOnly), on about 20 lines.
+- `PeerLinkPhase` lives in delivery/types, since delivery's port returns it.
+- `NoteDirectChat` takes a peer key, not only an account: a copy exchanged over a device's link marks that device,
+  and a device not on the account's card yet is not among the account's devices.
+- `IRelayTransport` and `IStoreChannelOpener` are core's: their lanes are named constants in delivery's `Lane.h`.
+
+## Open for R4
+
+- The mesh's `DirectAudience` has four values (Friendly and Nobody too), and the live session's invite setting is an
+  `InboundAudience` with Nobody: `Audience { Everyone, Contacts }` covers what records read (whether a stranger may
+  have our key card), not the settings themselves. R4 decides whether `Audience` grows or the settings stay the
+  network's.
+- The chat's link view shows a retry on Backoff and "via a hop" for a carried link; `PeerLinkPhase` has neither. The
+  view keeps the mesh's snapshot until R4 decides what the chat shows of them.

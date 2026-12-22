@@ -72,10 +72,10 @@ two more their own words, and adds the lane.
 | `IChatBlobPeerService` (messaging, exists) | Push and pull a chat's file to and from a peer | as today | `AmpChatBlobTransport` | the existing fake |
 | `IAccountCardExchange` (delivery, new) | Fetch a peer's account card; answer with ours | `FetchAsync(peer, request, done)`, `SetAnswer(answer)`; `AccountCardRequest` / `AccountCardReply` as today | `AmpAccountCardTransport` | new, in delivery/testing |
 | `IRelayWatch` (delivery, new) | Hear that a relay holds mail for us, while we watch it | `Start()`, `Stop()`, `Watching()`; options as today without the port (relay, hints, signed body, on mail, on refused, clock) | `AmpRelayWatch` | new, in delivery/testing |
-| `PeerReach` (delivery, replaces what records read of `PeerAccess`) | Whether a peer can be reached directly now and over which device's link; what happened in a direct chat; a contact's listed addresses | `Reaches(key)`, `Linked(device)`, `LinkOf(key) -> PeerLink {phase, device}`; `NoteDirectChat(account, DirectChatEvent)` with `Opened` or `Exchanged`; `NoteContact(contact)` | `PeerAccess` (moved whole: the dial book, ranking, warm marks, the disclosure gate) | new, in delivery/testing |
+| `IPeerReach` (delivery, replaces what records read of `PeerAccess`; `PeerReach` is already delivery's enum of how a PeerId may be reached) | Whether a peer can be reached directly now and over which device's link; what happened in a direct chat; a contact's listed addresses | `Reaches(key)`, `Linked(device)`, `LinkOf(key) -> PeerLink {phase, device}`; `NoteDirectChat(peer_key, DirectChatEvent)` with `Opened` or `Exchanged` (the chat's account, or the device a copy went over: a device not on the account's card yet is not among its devices); `NoteContact(contact)` | `PeerAccess` (moved whole: the dial book, ranking, warm marks, the disclosure gate) | new, in delivery/testing |
 | `Lane` (delivery/types, new) | Which lane a port's traffic takes | see [§ Lanes](#lanes) | a total map to Amp's classes | n/a |
-| `Audience` (delivery/types, new) | Who may learn our address, and whose invites we take | `Everyone`, `Contacts` (the setting records keep) | mapped to the mesh's `DirectAudience` / `InboundAudience` | n/a |
-| `PeerLinkPhase` (messaging, new) | What the chat shows of a peer's link | `Unavailable`, `Idle`, `Reaching`, `Linked` | mapped from the mesh's link phases | n/a |
+| `Audience` (delivery/types, new) | Who may learn our address, and whose invites we take | `Everyone`, `Contacts` (the setting records keep) | mapped to the mesh's `DirectAudience` (its Friendly and Nobody read as Contacts) / `InboundAudience` (R4: its Nobody) | n/a |
+| `PeerLinkPhase` (delivery/types, new: `IPeerReach` returns it) | What the chat shows of a peer's link | `Unavailable`, `Idle`, `Reaching`, `Linked` | mapped from the mesh's link phases | n/a |
 | `TransferWait` (messaging, replaces `HubMeshOwner::TransferBudget`) | Whether automatic downloads wait now (a call or a live session is on) | `bool AutomaticDownloadsWait()` | Amp's `TransferBudget(Background).paused` | a bool |
 
 **What records know about a chat, and what the binding makes of it.** Records never say "warm". Today the warm
@@ -99,7 +99,7 @@ timer.
 owner's `devices_of` port, which the orchestrator fills from the account-card service
 (`MeshDeliveryOrchestrator.cpp:233`, `card_service_.DevicesOf`: the devices the account's kept card lists). Records
 never ask the port for it. The binding adds only what the network itself learns: a PeerId named in an address it was
-told (`PeerAccess::NoteAlias`, from a contact's or the directory's multiaddrs). So `PeerReach` has no devices call;
+told (`PeerAccess::NoteAlias`, from a contact's or the directory's multiaddrs). So `IPeerReach` has no devices call;
 `net_binding` takes records' `DevicesOf(account)` when it builds the bundle.
 
 **Not records' need, so not a port:** the mesh's reachability, its probe and UPnP, its link count, its last start error,
