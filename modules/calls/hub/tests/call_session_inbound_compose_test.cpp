@@ -213,6 +213,8 @@ protected:
           last_sent_accept_payload_ = msg.payload_json;
         } else if (type == "call_roster") {
           ++sent_rosters_;
+          rosters_sent_to_.push_back(peer);
+          last_sent_roster_payload_ = msg.payload_json;
         } else if (type == "call_invite") {
           invite_urgent_.push_back(urgent);
           last_sent_invite_payload_ = msg.payload_json;
@@ -221,6 +223,8 @@ protected:
           ++sent_ended_;
         } else if (type == "call_media_key") {
           media_keys_sent_to_.push_back(peer);
+        } else if (type == "call_remove") {
+          removes_sent_to_.push_back(peer);
         }
       }
       return {};
@@ -519,6 +523,9 @@ protected:
   int sent_rosters_ = 0;
   std::vector<std::string> media_keys_sent_to_; // who each call_media_key went to, in order
   std::vector<std::string> invites_sent_to_;    // who each call_invite went to, in order
+  std::vector<std::string> removes_sent_to_;    // who each call_remove went to, in order
+  std::vector<std::string> rosters_sent_to_;    // who each call_roster went to, in order
+  std::string last_sent_roster_payload_;
   /** Who the calls asked to get our relay grant, in order. */
   std::vector<std::string> granted_;
   /** CallEnded put on the wire. */
@@ -2612,7 +2619,102 @@ protected:
   size_t InvitesTo(const std::string& who) const {
     return static_cast<size_t>(std::count(invites_sent_to_.begin(), invites_sent_to_.end(), who));
   }
+  size_t RemovesTo(const std::string& who) const {
+    return static_cast<size_t>(std::count(removes_sent_to_.begin(), removes_sent_to_.end(), who));
+  }
+  size_t RostersTo(const std::string& who) const {
+    return static_cast<size_t>(std::count(rosters_sent_to_.begin(), rosters_sent_to_.end(), who));
+  }
+  void ResendsAt(const int64_t mono_ms) {
+    OnCallsOwner([&] { device_->Workflow().ResendsForTest(mono_ms); });
+  }
 };
+
+// A removal has no ack: the remover sends call_remove again at the key's resend times (2, 6 and 15 s), then no more.
+TEST_F(CallKeyGateTest, ARemovalIsResentOnTheKeysSchedule) {
+  const std::string call_id = "call:gate-remove-resent";
+  SeedWithGuestIn(call_id, CallParticipantState::Declined);
+  standings_[local_identity_] = OwnerStanding();
+  removes_sent_to_.clear();
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->RemoveFromCall(call_id, "account:~erin"); }));
+  const int64_t removed_by = util::MonotonicNowMs(); // the removal's time is at most this
+  EXPECT_EQ(RemovesTo("account:~bob"), 1u);
+  EXPECT_EQ(RemovesTo("account:~owner"), 1u);
+  EXPECT_EQ(RemovesTo("account:~erin"), 0u) << "who declined is not in the call: not told";
+
+  ResendsAt(removed_by + 1'000);
+  EXPECT_EQ(RemovesTo("account:~bob"), 1u) << "too early";
+  size_t sends = 1;
+  for (const int64_t at : {2'000, 6'000, 15'000}) {
+    ResendsAt(removed_by + at);
+    ++sends;
+    EXPECT_EQ(RemovesTo("account:~bob"), sends) << "at " << at << " ms";
+    EXPECT_EQ(RemovesTo("account:~owner"), sends) << "at " << at << " ms";
+  }
+  ResendsAt(removed_by + 60'000);
+  EXPECT_EQ(RemovesTo("account:~bob"), sends) << "three resends, then no more";
+}
+
+// A resent key goes with the roster as it stands then: who was removed is in it as left.
+TEST_F(CallKeyGateTest, AResentKeyGoesWithTheRoster) {
+  const std::string call_id = "call:gate-key-roster";
+  SeedRemovedGuest(call_id);
+  rosters_sent_to_.clear();
+  ResendsAt(util::MonotonicNowMs() + 2'000);
+  EXPECT_EQ(KeysTo("account:~bob"), 1u);
+  EXPECT_EQ(RostersTo("account:~bob"), 1u) << "the roster with the resent key";
+  EXPECT_EQ(KeysTo("account:~erin"), 0u);
+  auto payload = TryParseObject(last_sent_roster_payload_);
+  ASSERT_TRUE(payload);
+  auto roster = CallControlCodec::DecodeRoster(payload->getString("detail").value_or(""));
+  ASSERT_TRUE(roster);
+  EXPECT_EQ(roster->media_epoch, MediaEpoch(call_id));
+  bool listed = false;
+  for (const CallRosterEntry& entry : roster->participants) {
+    if (entry.identity == "account:~erin") {
+      listed = true;
+      EXPECT_EQ(entry.state, CallParticipantState::Left) << "a removal goes on the wire as left";
+    }
+  }
+  EXPECT_TRUE(listed);
+}
+
+// A member that missed the call_remove (it still holds the guest as ringing) takes the coordinator's resent roster:
+// the guest is left here, and their accept is dropped.
+TEST_F(CallKeyGateTest, AMemberThatMissedTheRemovalDropsTheGuestsAcceptAfterAResentRoster) {
+  const std::string call_id = "call:gate-missed-remove";
+  SeedWithGuestIn(call_id, CallParticipantState::Ringing);
+  const std::string coordinator = "account:!coord"; // the least id: the key's coordinator
+  ASSERT_LT(coordinator, local_identity_);
+  CallParticipant coord;
+  coord.call_id = call_id;
+  coord.identity = coordinator;
+  coord.state = CallParticipantState::Joined;
+  ASSERT_TRUE(sessions_->UpsertParticipant(coord));
+  standings_[coordinator] = MemberStanding(true);
+
+  CallRosterDetail roster; // the coordinator's, resent with the epoch-2 key after it removed ~erin
+  roster.call_id = call_id;
+  roster.media_epoch = 2;
+  for (const std::string& joined :
+       {coordinator, local_identity_, std::string("account:~bob"), std::string("account:~owner")}) {
+    CallRosterEntry entry;
+    entry.identity = joined;
+    entry.state = CallParticipantState::Joined;
+    roster.participants.push_back(entry);
+  }
+  CallRosterEntry erin;
+  erin.identity = "account:~erin";
+  erin.state = CallParticipantState::Removed; // the coordinator's row: on the wire, left
+  erin.brought_by = "account:~bob";
+  roster.participants.push_back(erin);
+  ASSERT_TRUE(Receive(CallControlType::CallRoster, CallControlCodec::EncodeRoster(roster).value(), coordinator));
+  ASSERT_EQ(StateOf(call_id, "account:~erin"), CallParticipantState::Left);
+
+  ASSERT_TRUE(ReceiveAccept(call_id, "account:~erin"));
+  EXPECT_EQ(StateOf(call_id, "account:~erin"), CallParticipantState::Left) << "not let in";
+  EXPECT_EQ(KeysTo("account:~erin"), 0u);
+}
 
 // Every sender of the call's key, each asked for a removed guest: the CallMediaKey sends (the answer to an accept, a
 // rotation's fan-out, its resends: CallMediaKeyExchange::Send / SendCurrent) and the invite's key (ForInvite: our

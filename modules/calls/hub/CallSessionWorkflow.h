@@ -193,6 +193,8 @@ public:
   void SetAloneSinceForTest(const std::string& call_id, int64_t since_ms) { alone_since_ms_[call_id] = since_ms; }
   /** Calls owner: how soon a decision put off by an unreadable roster is tried again (1 s). */
   void SetUnreadRosterRetryForTest(int64_t ms) { unread_roster_retry_ms_ = ms; }
+  /** Tests: the resends (the key with its roster, call_remove) as a sweep at `mono_ms` (MonotonicNowMs) runs them. */
+  void ResendsForTest(int64_t mono_ms);
   static constexpr size_t kMissedGroupRingsRemembered = 64;
   /** Test seam: how many missed group rings are remembered (never above kMissedGroupRingsRemembered). */
   size_t MissedGroupRingsRememberedForTest() const { return missed_group_rings_reported_.size(); }
@@ -608,7 +610,22 @@ private:
     size_t sent = 0;
   };
   std::unordered_map<std::string, MediaKeyResend> media_key_resends_;
+  /** The key's resends, each with the roster as it stands then. */
   void ResendRotatedMediaKeys(const std::string& local_identity, int64_t mono_ms);
+  /** The roster of `call_id` at key `epoch`, encoded; none when unreadable (logged). */
+  std::optional<std::string> RosterAtEpoch(const std::string& call_id, uint32_t epoch) const;
+  /** A guest this device took out of a call, the call_remove resent at the key's resend times while they stay out. */
+  struct RemoveResend {
+    std::string call_id;
+    std::string guest;
+    bool guest_told = false; // in the call or ringing when removed: told too
+    int64_t removed_at_ms = 0;
+    size_t sent = 0;
+  };
+  std::vector<RemoveResend> remove_resends_;
+  void ResendRemoves(const std::string& local_identity, int64_t mono_ms);
+  /** Everyone but this device in `call_id`, ringing or invited: whom a call_remove goes to. */
+  std::vector<std::string> InOrRinging(const std::string& call_id, const std::string& local_identity) const;
   /** V053: the group's members at the last check, per group call this device is in or rung for. */
 };
 

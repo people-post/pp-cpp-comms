@@ -292,8 +292,8 @@ Every way the call's key leaves this device passes one gate, `CallSessionWorkflo
 
 - **Removal is not for good.** A guest the owner or an admin took out is `Removed` here (`GuestRemoved`). Nothing they send (accept, join request, decline) and no roster moves the row back (`WriteParticipant` and `ApplyCallRosterToStore` keep it); only an invite afresh from someone allowed to bring guests does (`RecordInviteSent`). Someone taken off the group is refused by membership, not by a mark: back in the group, they may join again.
 - **On the wire** `Removed` goes as `left` in a roster (the app's released versions read it so), and a roster saying `removed` is read as `left`: no roster removes anyone.
-- **Who answers an accept with the key:** the inviter only (the accept goes to it), and only for a row the control gate takes the accept from (invited, ringing, joined: `SenderIsInCall`). A join request is answered by the earliest joiner (or anyone joined, on the retry), for a member only.
-- **Not yet bound:** the new key does not carry what it was rotated for. The roster goes beside it as its own message (not with the resends, nor when unreadable) and names no removal, so a member who missed the `call_remove` can hold the new key and still hold the guest as ringing: that member, their inviter, answers their accept with it. Binding the removal to the key (on `call_media_key` or the roster) is a wire addition, not built.
+- **Resends.** The remover sends `call_remove` again at the key's resend times (2, 6 and 15 s) while the guest stays removed; each resent key goes with the roster as it stands then.
+- **Not yet bound:** a removal reaches each device by its own message, resent; it is not yet carried with the key or the roster, so a device that missed it does not know of it.
 
 ## Topology rules (V021 + V026 + V038)
 
