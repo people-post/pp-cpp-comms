@@ -106,7 +106,7 @@ relay answers, with its own store, marks and resends.
 ## MK009 — An unknown kind shows by its fallback, or not at all
 
 **Date:** 2026-12-22
-**Status:** Proposed (in review with the pull request that builds it).
+**Status:** Accepted (Hongwei, 2026-12-22).
 **Decision:** A system kind this build does not declare is shown by its fallback text, as before. One that carries no
 fallback text (empty or white space) is not shown: no line, not counted unread, not previewed or notified, and it never
 wakes. A message that names no kind (an ordinary one, or a System message without a `control_type`) is untouched. The
