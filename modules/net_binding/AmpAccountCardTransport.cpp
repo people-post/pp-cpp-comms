@@ -9,6 +9,7 @@
 #include <chrono>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 #include "delivery/types/Names.h"
 
@@ -82,31 +83,63 @@ AmpAccountCardTransport::~AmpAccountCardTransport() {
   Stop();
 }
 
+AmpAccountCardTransport::Wire AmpAccountCardTransport::CopyWire() const {
+  std::lock_guard lock(wire_mutex_);
+  return Wire{.phase = phase_, .port = port_, .targets = targets_};
+}
+
 void AmpAccountCardTransport::Start() {
-  if (started_ || !port_) {
-    return;
+  std::shared_ptr<PeerPort> port;
+  {
+    std::lock_guard lock(wire_mutex_);
+    if (phase_ != Phase::Built || !port_) {
+      return;
+    }
+    phase_ = Phase::Started;
+    port = port_;
   }
-  started_ = true;
   impl_->stopped.store(false, std::memory_order_release);
-  (void)impl_->server->Attach(port_);
+  (void)impl_->server->Attach(std::move(port));
 }
 
 void AmpAccountCardTransport::Stop() {
-  if (!started_) {
-    return;
+  // Idempotent: the destructor Stops again, on whichever thread lets go last; there is nothing left to undo then.
+  Wire wire;
+  bool was_started = false;
+  {
+    std::lock_guard lock(wire_mutex_);
+    if (phase_ == Phase::Stopped) {
+      return;
+    }
+    was_started = phase_ == Phase::Started;
+    phase_ = Phase::Stopped;
+    wire.port = std::exchange(port_, nullptr);
+    wire.targets = std::exchange(targets_, {});
   }
-  started_ = false;
   impl_->stopped.store(true, std::memory_order_release);
-  impl_->server->Stop();
+  if (was_started) {
+    impl_->server->Stop(); // the server lets go of its port too
+  }
+  {
+    std::lock_guard lock(impl_->answer_mutex);
+    impl_->answer = nullptr; // what it captured (the card service) is not called again
+  }
+  // The port and the targets' hooks go with `wire`, outside the lock.
 }
 
 void AmpAccountCardTransport::SetAnswer(Answer answer) {
+  if (CopyWire().phase == Phase::Stopped) {
+    return; // a shell serves nothing (one set meanwhile is never called: Serve checks `stopped` first)
+  }
   std::lock_guard lock(impl_->answer_mutex);
   impl_->answer = std::move(answer);
 }
 
 void AmpAccountCardTransport::SetTargets(PeerTargets targets) {
-  targets_ = std::move(targets);
+  std::lock_guard lock(wire_mutex_);
+  if (phase_ != Phase::Stopped) {
+    targets_ = std::move(targets);
+  }
 }
 
 void AmpAccountCardTransport::FetchAsync(const std::string& peer_id, const AccountCardRequest& request,
@@ -122,16 +155,21 @@ void AmpAccountCardTransport::FetchAsync(const std::string& peer_id, const Accou
     };
     post_worker ? post_worker(std::move(deliver)) : deliver();
   };
-  if (!started_) {
+  const Wire wire = CopyWire();
+  if (wire.phase == Phase::Stopped) {
+    finish(Error("account card: detached")); // a shell answers at once, touching nothing
+    return;
+  }
+  if (wire.phase != Phase::Started) {
     finish(Error("account card service not started"));
     return;
   }
   PeerRpcRequest ask{.peer_id = peer_id,
-                     .reach = targets_.ReachOf(peer_id, peer_id),
+                     .reach = wire.targets.ReachOf(peer_id, peer_id),
                      .frames = {Body(EncodeAccountCardRequest(request))},
                      .timeout = kFetchTimeout};
   std::weak_ptr<Impl> weak = impl_;
-  AskPeer(port_, std::move(ask), [weak, finish](PeerRpcRoe answer) {
+  AskPeer(wire.port, std::move(ask), [weak, finish](PeerRpcRoe answer) {
     auto impl = weak.lock();
     if (!impl || impl->stopped.load(std::memory_order_acquire)) {
       finish(Error("account card service stopped"));

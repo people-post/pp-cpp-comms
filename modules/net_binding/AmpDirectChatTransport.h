@@ -7,6 +7,7 @@
 
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 #include "delivery/types/Names.h"
 
@@ -19,6 +20,10 @@ namespace pp::delivery {
  * A send to a key — an Account ID, or a device's PeerId — opens to one PeerId it names (PeerTargets: a device with a
  * link up first, else one this node may dial), reached as the targets say: the mesh's full reach (dial, punch, relay
  * circuit), or only a link already up for a peer outside the address-disclosure audience.
+ *
+ * Held like the other transports on a node (PeerTransports' rules): a call holds it shared to its end, a long-lived
+ * holder keeps it weakly. Stop makes it an empty shell: it lets go of its port and targets, serves nothing, and every
+ * call answers at once on the caller's thread ("detached"), so one held across a detach is safe on any thread.
  */
 class AmpDirectChatTransport : public IDirectMessageClient {
 public:
@@ -26,7 +31,7 @@ public:
   using InboundHandler = std::function<void(RelayEnvelope envelope, std::string from_peer_id)>;
   using WorkerPost = std::function<void(std::function<void()>)>;
 
-  /** On `port` (the chat protocol's; outlives nothing: the transport holds it). Null: every send is NotStarted. */
+  /** On `port` (the chat protocol's; the transport holds it until Stop). Null: every send is NotStarted. */
   explicit AmpDirectChatTransport(std::shared_ptr<PeerPort> port, WorkerPost post_worker = {});
   ~AmpDirectChatTransport() override;
 
@@ -34,6 +39,7 @@ public:
   AmpDirectChatTransport& operator=(const AmpDirectChatTransport&) = delete;
 
   void Start();
+  /** Serving stops and the port and targets go: an empty shell from here on (idempotent; any thread). */
   void Stop();
 
   void SetInboundHandler(InboundHandler handler);
@@ -54,12 +60,22 @@ public:
   static DirectSendFailure WrapOpenFailure(const pp::amp::PortOpenFailure& open);
 
 private:
+  enum class Phase { Built, Started, Stopped };
+  /** What a call reads: copied under wire_mutex_ when it begins, so a Stop meanwhile cannot pull it away. */
+  struct Wire {
+    Phase phase = Phase::Built;
+    std::shared_ptr<PeerPort> port;
+    PeerTargets targets;
+  };
+  Wire CopyWire() const;
+
   struct Impl;
   std::shared_ptr<Impl> impl_;
-  std::shared_ptr<PeerPort> port_;
   WorkerPost post_worker_;
-  PeerTargets targets_;
-  bool started_ = false;
+  mutable std::mutex wire_mutex_;
+  Phase phase_ = Phase::Built;     // wire_mutex_
+  std::shared_ptr<PeerPort> port_; // wire_mutex_
+  PeerTargets targets_;            // wire_mutex_
 };
 
 } // namespace pp::delivery

@@ -79,60 +79,60 @@ protected:
   std::unique_ptr<OwnCards> own_;
   std::unique_ptr<ContactsStore> contacts_;
   std::unique_ptr<AccountCardService> service_;
-  FakeAccountCardExchange exchange_;
+  std::shared_ptr<FakeAccountCardExchange> exchange_ = std::make_shared<FakeAccountCardExchange>();
 };
 
 TEST_F(AccountCardServiceTest, AttachingAnswersAsksThroughThePort) {
-  EXPECT_FALSE(exchange_.Answers());
-  service_->Attach(&exchange_);
-  ASSERT_TRUE(exchange_.Answers());
+  EXPECT_FALSE(exchange_->Answers());
+  service_->Attach(exchange_);
+  ASSERT_TRUE(exchange_->Answers());
   // An ask that does not prove its account gets no account card.
   AccountCardRequest stranger;
   stranger.account_id = identity_->Get()->account_id;
-  EXPECT_FALSE(exchange_.Ask(stranger, "device-stranger").card.has_value());
+  EXPECT_FALSE(exchange_->Ask(stranger, "device-stranger").card.has_value());
 }
 
 // A stranger (an ask that does not prove its account) gets our key card only while our audience is everyone.
 TEST_F(AccountCardServiceTest, AStrangerGetsTheKeyCardOnlyWhenTheAudienceIsEveryone) {
-  service_->Attach(&exchange_);
+  service_->Attach(exchange_);
   AccountCardRequest stranger;
   stranger.account_id = identity_->Get()->account_id;
-  EXPECT_FALSE(exchange_.Ask(stranger, "device-stranger").key_card.has_value()) << "no audience given: contacts";
+  EXPECT_FALSE(exchange_->Ask(stranger, "device-stranger").key_card.has_value()) << "no audience given: contacts";
   Audience audience = Audience::Contacts;
   service_->SetAudience([&audience] { return audience; });
-  EXPECT_FALSE(exchange_.Ask(stranger, "device-stranger").key_card.has_value());
+  EXPECT_FALSE(exchange_->Ask(stranger, "device-stranger").key_card.has_value());
   audience = Audience::Everyone;
-  const AccountCardReply everyone = exchange_.Ask(stranger, "device-stranger");
+  const AccountCardReply everyone = exchange_->Ask(stranger, "device-stranger");
   EXPECT_TRUE(everyone.key_card.has_value());
   EXPECT_FALSE(everyone.card.has_value()) << "never the account card itself";
 }
 
 TEST_F(AccountCardServiceTest, AsksTheDeviceThenTheAccountWhenNeitherIsReached) {
-  service_->Attach(&exchange_);
+  service_->Attach(exchange_);
   auto got = FetchNow("device-1", "account:bob");
   ASSERT_TRUE(got.has_value());
   EXPECT_FALSE(static_cast<bool>(*got));
-  EXPECT_EQ(exchange_.Asked(), (std::vector<std::string>{"device-1", "account:bob"}));
+  EXPECT_EQ(exchange_->Asked(), (std::vector<std::string>{"device-1", "account:bob"}));
 }
 
 TEST_F(AccountCardServiceTest, AnAnswerThatIsNotACardEndsTheAsk) {
-  service_->Attach(&exchange_);
-  exchange_.SetReply([](const std::string&, const AccountCardRequest&) -> Roe<AccountCardReply> {
+  service_->Attach(exchange_);
+  exchange_->SetReply([](const std::string&, const AccountCardRequest&) -> Roe<AccountCardReply> {
     return AccountCardReply{.error = "not_available"};
   });
   auto got = FetchNow("device-1", "account:bob");
   ASSERT_TRUE(got.has_value());
   EXPECT_FALSE(static_cast<bool>(*got));
-  EXPECT_EQ(exchange_.Asked(), (std::vector<std::string>{"device-1"})) << "answered: the account is not asked too";
+  EXPECT_EQ(exchange_->Asked(), (std::vector<std::string>{"device-1"})) << "answered: the account is not asked too";
 }
 
 TEST_F(AccountCardServiceTest, DetachedAsksNothing) {
-  service_->Attach(&exchange_);
+  service_->Attach(exchange_);
   service_->Attach(nullptr);
   auto got = FetchNow("device-1", "account:bob");
   ASSERT_TRUE(got.has_value());
   EXPECT_FALSE(static_cast<bool>(*got));
-  EXPECT_TRUE(exchange_.Asked().empty());
+  EXPECT_TRUE(exchange_->Asked().empty());
 }
 
 } // namespace

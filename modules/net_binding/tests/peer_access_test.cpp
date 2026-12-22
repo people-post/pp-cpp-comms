@@ -13,12 +13,14 @@
 #include <gtest/gtest.h>
 #include <sodium.h>
 
+#include <atomic>
 #include <functional>
 #include <map>
 #include <memory>
 #include <optional>
 #include <set>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 #include "delivery/types/Names.h"
@@ -167,6 +169,67 @@ TEST_F(PeerAccessTest, TheTransportsServeTheirPortsAndStopServingThem) {
   EXPECT_TRUE(node_->record.served.empty()) << "they stop serving before the mesh goes";
   EXPECT_EQ(reach_.DirectChat(), nullptr);
   EXPECT_EQ(reach_.AccountCards(), nullptr);
+}
+
+// Held like messaging's transports (PeerTransports' rules): a send or a card fetch that took the transport before a
+// detach keeps an empty shell, which answers "detached" at once on the caller's thread and reaches no one.
+TEST_F(PeerAccessTest, DirectChatAndTheCardsHeldAcrossADetachAnswerDetached) {
+  Link();
+  ASSERT_TRUE(reach_.Attach(node_.get(), [](std::function<void()> task) { task(); }));
+  const std::shared_ptr<IDirectMessageClient> chat = reach_.DirectChat();
+  const std::shared_ptr<IAccountCardExchange> cards = reach_.AccountCards();
+  ASSERT_TRUE(chat && cards);
+  EXPECT_TRUE(chat->IsPeerReachable(bob_));
+
+  reach_.Detach();
+  EXPECT_EQ(reach_.DirectChat(), nullptr);
+  EXPECT_FALSE(chat->IsPeerReachable(bob_)) << "a shell reaches no one";
+  EXPECT_FALSE(chat->IsPeerConnected(bob_));
+  std::optional<DirectSendRoe> sent;
+  chat->SendEnvelopeAsync(bob_, RelayEnvelope{}, [&sent](DirectSendRoe value) { sent = std::move(value); });
+  ASSERT_TRUE(sent.has_value()) << "answered at once, on this thread";
+  ASSERT_FALSE(*sent);
+  EXPECT_EQ(sent->error().GetCode(), DirectSendErr::NotStarted);
+  EXPECT_NE(sent->error().message.find("detached"), std::string::npos) << sent->error().message;
+
+  std::optional<Roe<AccountCardReply>> fetched;
+  cards->FetchAsync(bob_, AccountCardRequest{},
+                    [&fetched](Roe<AccountCardReply> value) { fetched = std::move(value); });
+  ASSERT_TRUE(fetched.has_value()) << "answered at once";
+  ASSERT_FALSE(*fetched);
+  EXPECT_NE(fetched->error().message.find("detached"), std::string::npos) << fetched->error().message;
+  EXPECT_TRUE(node_->record.served.empty()) << "a shell serves nothing";
+}
+
+// A send takes the transport from the getter on its own thread while the setup thread attaches and detaches: the
+// getter's read and the transport it hands out are safe against both (the race is the read itself, not only the use).
+TEST_F(PeerAccessTest, SendsRacingAttachAndDetachAreSafe) {
+  std::atomic<bool> stop{false};
+  std::atomic<int> answered{0};
+  std::vector<std::thread> senders;
+  for (int t = 0; t < 4; ++t) {
+    senders.emplace_back([&] {
+      while (!stop.load(std::memory_order_acquire)) {
+        if (const std::shared_ptr<IDirectMessageClient> chat = reach_.DirectChat()) {
+          (void)chat->IsPeerReachable("peer-nobody");
+          chat->SendEnvelopeAsync("peer-nobody", RelayEnvelope{},
+                                  [&answered](const DirectSendRoe&) { answered.fetch_add(1); });
+        }
+        (void)reach_.AccountCards();
+        (void)reach_.Reaches("peer-nobody");
+      }
+    });
+  }
+  for (int round = 0; round < 200; ++round) {
+    ASSERT_TRUE(reach_.Attach(node_.get(), [](std::function<void()> task) { task(); }));
+    reach_.Detach();
+  }
+  stop.store(true, std::memory_order_release);
+  for (std::thread& sender : senders) {
+    sender.join();
+  }
+  EXPECT_FALSE(reach_.Attached());
+  EXPECT_TRUE(node_->record.served.empty());
 }
 
 TEST_F(PeerAccessTest, ReachAndLinkAreTheDirectChatsAndNothingWhileDetached) {

@@ -42,10 +42,11 @@ Review of R2 (2026-12-22): `RecordsNetwork::DirectChat()` and `AccountCards()` a
 detached", and a send takes `DirectChat()` from a getter at each send (`DeliveryHost`) on its own thread while a detach
 resets the transport on the setup thread. Nothing makes that safe; it was so on main before this project too.
 
-- [ ] Both take the transports' rule from #118 (`PeerTransports`): the bundle hands them out shared, a long-lived
+- [x] Both take the transports' rule from #118 (`PeerTransports`): the bundle hands them out shared, a long-lived
       holder (the card service, the outbox's getter) keeps a weak one, a call holds a shared one to its end, and a
       detach stops them: an empty shell that answers "detached" and touches nothing.
-- [ ] Tests: a send holding direct chat across a detach is answered "detached"; a card fetch the same.
+- [x] Tests: a send holding direct chat across a detach is answered "detached"; a card fetch the same; sends racing
+      attach and detach on other threads (run under the thread sanitizer too).
 
 Lands before R3.
 

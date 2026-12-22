@@ -1,6 +1,7 @@
 #pragma once
 
 #include "net_binding/AmpAccountCardTransport.h"
+#include "net_binding/AmpDirectChatTransport.h"
 #include "delivery/IPeerReach.h"
 #include "net_binding/PeerPort.h"
 #include "net_binding/PeerWarmMarks.h"
@@ -88,10 +89,14 @@ public:
   PeerPorts* Node() const { return node_; }
   /** Who a key names and how each may be reached (PeerIdsOf, ReachOf): what people-facing transports open by. */
   PeerTargets Targets() const;
-  /** `/pp/chat/…` (null while detached). */
-  IDirectMessageClient* DirectChat() const { return direct_chat_.get(); }
-  /** `/pp/account-card/1.0.0` (null while detached). */
-  IAccountCardExchange* AccountCards() const { return account_card_.get(); }
+  /**
+   * `/pp/chat/…` (null while detached). Any thread. Held like messaging's transports (PeerTransports' rules): a call
+   * holds it shared to its end, a long-lived holder keeps it weakly; Detach stops it, and one still held is an empty
+   * shell that answers "detached".
+   */
+  std::shared_ptr<IDirectMessageClient> DirectChat() const;
+  /** `/pp/account-card/1.0.0` (null while detached), held the same way. Any thread. */
+  std::shared_ptr<IAccountCardExchange> AccountCards() const;
   /** The direct-chat transport is attached and reaches `peer_key` now. */
   bool Reaches(const std::string& peer_key) const override;
   /** A link to `peer_id` is up (a device's copy goes over it). */
@@ -154,8 +159,10 @@ private:
   Ports ports_;
   const mesh::AddressDisclosureGate* address_disclosure_ = nullptr;
   PeerPorts* node_ = nullptr;
-  std::unique_ptr<AmpAccountCardTransport> account_card_;
-  std::unique_ptr<IDirectMessageClient> direct_chat_;
+  /** The transports, read from any thread (a send's getter) while Attach / Detach run on the setup thread. */
+  mutable std::mutex transports_mu_;
+  std::shared_ptr<AmpAccountCardTransport> account_card_; // transports_mu_
+  std::shared_ptr<AmpDirectChatTransport> direct_chat_;   // transports_mu_
   /** The chat port: what the warm marks mark and clear on (Amp's warm mark is the link's, whichever port sets it). */
   std::shared_ptr<PeerPort> warm_port_;
   PeerWarmMarks warm_marks_;

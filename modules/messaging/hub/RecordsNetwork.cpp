@@ -39,8 +39,8 @@ public:
   }
   void Detach() override {}
   bool Attached() const override { return false; }
-  IDirectMessageClient* DirectChat() const override { return nullptr; }
-  IAccountCardExchange* AccountCards() const override { return nullptr; }
+  std::shared_ptr<IDirectMessageClient> DirectChat() const override { return nullptr; }
+  std::shared_ptr<IAccountCardExchange> AccountCards() const override { return nullptr; }
   std::shared_ptr<IChatHistoryPeerClient> History() const override { return nullptr; }
   std::shared_ptr<IChatBlobPeerClient> BlobClient() const override { return nullptr; }
   std::shared_ptr<IChatBlobPeerService> BlobService() const override { return nullptr; }

@@ -12,6 +12,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -38,8 +39,11 @@ public:
   void SetReach(std::function<void(const std::string& peer_id, std::function<void(bool reached)> done)> reach) {
     reach_ = std::move(reach);
   }
-  /** Serve and ask over `exchange`; null while the network is down. */
-  void Attach(IAccountCardExchange* exchange);
+  /**
+   * Serve and ask over `exchange`; null while the network is down. Kept weakly: each fetch holds it to its end, and
+   * one the network stopped meanwhile answers "detached".
+   */
+  void Attach(const std::shared_ptr<IAccountCardExchange>& exchange);
 
   /** Ask device `peer_id` for `account_id`'s card; kept when it proves itself and lists that device. */
   void Fetch(const std::string& peer_id, const std::string& account_id,
@@ -85,7 +89,7 @@ private:
   void FetchReaching(const std::string& peer_id, const std::string& account_id,
                      std::function<void(Outcome, Roe<PeerCardRecord>)> on_done);
   std::mutex mutex_;
-  IAccountCardExchange* exchange_ = nullptr;
+  std::weak_ptr<IAccountCardExchange> exchange_;
   struct Asking {
     int64_t next_allowed_ms = 0; // util::MonotonicNowMs
     int tries = 0;

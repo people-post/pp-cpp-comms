@@ -23,7 +23,7 @@ AccountCardService::AccountCardService(IdentityStore& identity, OwnCards& own, A
   redirectLogger("AccountCardService");
 }
 
-void AccountCardService::Attach(IAccountCardExchange* exchange) {
+void AccountCardService::Attach(const std::shared_ptr<IAccountCardExchange>& exchange) {
   {
     std::lock_guard lock(mutex_);
     exchange_ = exchange;
@@ -129,10 +129,10 @@ void AccountCardService::FetchReaching(const std::string& peer_id, const std::st
 void AccountCardService::FetchOver(std::vector<std::string> link_keys, const std::string& peer_id,
                                    const std::string& account_id,
                                    std::function<void(Outcome, Roe<PeerCardRecord>)> on_done) {
-  IAccountCardExchange* exchange = nullptr;
+  std::shared_ptr<IAccountCardExchange> exchange;
   {
     std::lock_guard lock(mutex_);
-    exchange = exchange_;
+    exchange = exchange_.lock(); // held to the end of this fetch
   }
   auto identity = identity_.Get();
   auto local_peer_id = own_.DevicePeerId();

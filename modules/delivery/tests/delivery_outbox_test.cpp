@@ -171,7 +171,7 @@ protected:
 
   /** Freed like the app frees it (before the runtime stops): it posts raw `this` onto the workers. */
   test::TestOwner<DeliveryOutbox> MakeOutbox(IRelayClient& relay) {
-    test::TestOwner<DeliveryOutbox> outbox([]() -> IDirectMessageClient* { return nullptr; });
+    test::TestOwner<DeliveryOutbox> outbox([]() -> std::shared_ptr<IDirectMessageClient> { return nullptr; });
     outbox->SetRelayClient(&relay);
     outbox->SetOnOutcome([this](const DeliveryOutcome& outcome) {
       std::lock_guard lock(mu_);
@@ -248,7 +248,8 @@ TEST_F(DeliveryOutboxTest, CallControlAlsoGoesOverALiveLinkAtOnce) {
   for (const bool connected : {true, false}) {
     FakeRelay relay(0);
     FakeDirect direct(connected);
-    test::TestOwner<DeliveryOutbox> outbox([&direct]() -> IDirectMessageClient* { return &direct; });
+    test::TestOwner<DeliveryOutbox> outbox(
+        [&direct]() { return std::shared_ptr<IDirectMessageClient>(std::shared_ptr<void>(), &direct); });
     outbox->SetRelayClient(&relay);
     DeliveryRequest control;
     control.envelope.message_id = "ctl-1";
@@ -463,7 +464,8 @@ TEST_F(DeliveryOutboxTest, ARecipientNotOnTheRelayFailsAtOnceAndIsNotQueued) {
 TEST_F(DeliveryOutboxTest, ARecipientNotOnTheRelayIsReachedOverALinkWhenOneCanBeHad) {
   FakeRelay relay(1, AppError::Network(Err::Network::RecipientNotRegistered, "recipient_not_registered"));
   FakeDirect direct(false);
-  test::TestOwner<DeliveryOutbox> outbox([&direct]() -> IDirectMessageClient* { return &direct; });
+  test::TestOwner<DeliveryOutbox> outbox(
+      [&direct]() { return std::shared_ptr<IDirectMessageClient>(std::shared_ptr<void>(), &direct); });
   outbox->SetRelayClient(&relay);
   outbox->SetOnOutcome([this](const DeliveryOutcome& outcome) {
     std::lock_guard lock(mu_);
@@ -530,7 +532,7 @@ TEST_F(DeliveryOutboxTest, ASendThatEndsAtOnceLeavesNothingActive) {
   EXPECT_FALSE(outbox->SendStartedMs("delivered"));
   EXPECT_FALSE(outbox->SendStartedMs("no-route"));
 
-  test::TestOwner<DeliveryOutbox> no_relay([]() -> IDirectMessageClient* { return nullptr; });
+  test::TestOwner<DeliveryOutbox> no_relay([]() -> std::shared_ptr<IDirectMessageClient> { return nullptr; });
   no_relay->Send(ToRelay("t1", "no-relay"));
   Drain();
   EXPECT_FALSE(no_relay->SendStartedMs("no-relay"));
@@ -539,7 +541,8 @@ TEST_F(DeliveryOutboxTest, ASendThatEndsAtOnceLeavesNothingActive) {
 TEST_F(DeliveryOutboxTest, ADirectDeliveryEndsTheActiveSend) {
   FakeRelay relay(0);
   FakeDirect direct(false);
-  test::TestOwner<DeliveryOutbox> outbox([&direct]() -> IDirectMessageClient* { return &direct; });
+  test::TestOwner<DeliveryOutbox> outbox(
+      [&direct]() { return std::shared_ptr<IDirectMessageClient>(std::shared_ptr<void>(), &direct); });
   outbox->SetRelayClient(&relay);
   DeliveryRequest request = ToRelay("t1", "m1");
   request.amp_peer_key = "account:bob";
@@ -774,7 +777,7 @@ protected:
   }
 
   test::TestOwner<DeliveryOutbox> MakeRowOutbox(IRelayClient& relay) {
-    test::TestOwner<DeliveryOutbox> outbox([]() -> IDirectMessageClient* { return nullptr; });
+    test::TestOwner<DeliveryOutbox> outbox([]() -> std::shared_ptr<IDirectMessageClient> { return nullptr; });
     outbox->SetRelayClient(&relay);
     DeliveryOutbox* raw = &*outbox;
     outbox->SetOnOutcome([this, raw](const DeliveryOutcome& outcome) {
@@ -957,7 +960,8 @@ TEST_F(OutboxRowTest, ADirectSendThatIsNeverAnsweredEndsAndTheRelayGoesNext) {
     ASSERT_TRUE(store_.UpdateMessageDelivery(thread_id_, "m1", MessageDelivery::Pending, std::nullopt, false));
     SilentDirect direct(drop);
     FakeRelay relay(0);
-    test::TestOwner<DeliveryOutbox> outbox([&direct]() -> IDirectMessageClient* { return &direct; });
+    test::TestOwner<DeliveryOutbox> outbox(
+        [&direct]() { return std::shared_ptr<IDirectMessageClient>(std::shared_ptr<void>(), &direct); });
     outbox->SetRelayClient(&relay);
     outbox->SetDirectSendTimeoutForTest(std::chrono::milliseconds(100));
     DeliveryOutbox* raw = &*outbox;
@@ -978,7 +982,8 @@ TEST_F(OutboxRowTest, ADirectSendThatIsNeverAnsweredEndsAndTheRelayGoesNext) {
 TEST_F(OutboxRowTest, ARetryOverALinkThatNeverAnswersStillEnds) {
   SilentDirect direct(/*drop=*/true);
   FakeRelay relay(1000);
-  test::TestOwner<DeliveryOutbox> outbox([&direct]() -> IDirectMessageClient* { return &direct; });
+  test::TestOwner<DeliveryOutbox> outbox(
+      [&direct]() { return std::shared_ptr<IDirectMessageClient>(std::shared_ptr<void>(), &direct); });
   outbox->SetRelayClient(&relay);
   outbox->SetDirectSendTimeoutForTest(std::chrono::milliseconds(50));
   DeliveryOutbox* raw = &*outbox;
@@ -1061,7 +1066,8 @@ TEST_F(OutboxRowTest, EveryPathLetsItsBackgroundTimeGo) {
   {
     FakeDirect linked(false);
     FakeRelay relay(0);
-    test::TestOwner<DeliveryOutbox> outbox([&linked]() -> IDirectMessageClient* { return &linked; });
+    test::TestOwner<DeliveryOutbox> outbox(
+        [&linked]() { return std::shared_ptr<IDirectMessageClient>(std::shared_ptr<void>(), &linked); });
     outbox->SetRelayClient(&relay);
     DeliveryRequest request = Request();
     request.amp_peer_key = "account:bob";
@@ -1073,7 +1079,8 @@ TEST_F(OutboxRowTest, EveryPathLetsItsBackgroundTimeGo) {
   {
     SilentDirect silent(/*drop=*/false);
     FakeRelay relay(0);
-    test::TestOwner<DeliveryOutbox> outbox([&silent]() -> IDirectMessageClient* { return &silent; });
+    test::TestOwner<DeliveryOutbox> outbox(
+        [&silent]() { return std::shared_ptr<IDirectMessageClient>(std::shared_ptr<void>(), &silent); });
     outbox->SetRelayClient(&relay);
     outbox->SetDirectSendTimeoutForTest(std::chrono::milliseconds(50));
     DeliveryRequest request = Request();
@@ -1189,7 +1196,7 @@ private:
 class OutboxOrderTest : public DeliveryOutboxTest {
 protected:
   test::TestOwner<DeliveryOutbox> MakeOrderedOutbox(ScriptedRelay& relay) {
-    test::TestOwner<DeliveryOutbox> outbox([]() -> IDirectMessageClient* { return nullptr; });
+    test::TestOwner<DeliveryOutbox> outbox([]() -> std::shared_ptr<IDirectMessageClient> { return nullptr; });
     outbox->SetRelayClient(&relay);
     outbox->SetOnOutcome([this, &relay](const DeliveryOutcome& outcome) {
       if (outcome.ok) {

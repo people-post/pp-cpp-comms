@@ -48,7 +48,7 @@ enum class SiblingNotice {
 class ControlLane : public Module {
 public:
   ControlLane(IdentityStore& identity, OwnCards& own_keys, AccountKeyResolver& peer_cards, E2ePublicSessionKeys& keys,
-              std::function<IDirectMessageClient*()> direct_chat, DeliveryOutbox& outbox);
+              std::function<std::shared_ptr<IDirectMessageClient>()> direct_chat, DeliveryOutbox& outbox);
   /** Waits out a send to many that is resolving; the rest of it is dropped. */
   ~ControlLane();
 
@@ -103,7 +103,7 @@ private:
   AccountKeyResolver& peer_cards_;
   E2ePublicSessionKeys& keys_;
   /** The mesh's direct chat client while Amp is attached; null otherwise. */
-  std::function<IDirectMessageClient*()> direct_chat_;
+  std::function<std::shared_ptr<IDirectMessageClient>()> direct_chat_;
   DeliveryOutbox& outbox_;
   std::atomic<uint64_t> order_key_{0};
   /**

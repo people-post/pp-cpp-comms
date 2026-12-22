@@ -63,8 +63,8 @@ public:
     node_.reset(); // after everything on it
   }
   bool Attached() const override { return peers_.Attached(); }
-  IDirectMessageClient* DirectChat() const override { return peers_.DirectChat(); }
-  IAccountCardExchange* AccountCards() const override { return peers_.AccountCards(); }
+  std::shared_ptr<IDirectMessageClient> DirectChat() const override { return peers_.DirectChat(); }
+  std::shared_ptr<IAccountCardExchange> AccountCards() const override { return peers_.AccountCards(); }
   std::shared_ptr<IChatHistoryPeerClient> History() const override { return transports_.History(); }
   std::shared_ptr<IChatBlobPeerClient> BlobClient() const override { return transports_.BlobClient(); }
   std::shared_ptr<IChatBlobPeerService> BlobService() const override { return transports_.BlobService(); }

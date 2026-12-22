@@ -1,7 +1,7 @@
 # Records off the network — current state
 
 **Updated:** 2026-12-22
-**Phase:** R1 and R2 built (draft PR); R3, the check, next.
+**Phase:** R1, R2 and R2b built (this PR); R3, the check, and R4 in the next PR.
 
 Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
 
@@ -35,6 +35,16 @@ Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
    - For the app at its next pin: link `pp_net_binding` (its mesh owner's `BuildRecordsNetwork` is there); its probes'
      CMake names `modules/delivery/AmpDirectChatTransport.cpp`, now `modules/net_binding/`; its include check sees
      the forwarding headers as net_binding's.
+
+4. **R2b — direct chat and the card exchange held like the other transports.** No wire change.
+   - `RecordsNetwork::DirectChat()` and `AccountCards()` hand out shared pointers; `PeerAccess` holds both under one
+     mutex, and a detach takes them out and stops them outside it. A stopped transport is an empty shell: a send is
+     answered "detached" (`NotStarted`), a card fetch "account card: detached", and its handlers are cleared.
+   - The long-lived holders keep a weak or a getter's shared pointer (`AccountCardService`, `DeliveryOutbox`,
+     `ControlLane`, `DeliveryHost`); a send holds the transport to its end.
+   - Tests: a send and a card fetch held across a detach are answered "detached"; four sending threads against 200
+     attach and detach rounds, also run under the thread sanitizer (no report).
+   - For the app: nothing; it does not call these getters.
 
 ## What R1 changed in the design
 

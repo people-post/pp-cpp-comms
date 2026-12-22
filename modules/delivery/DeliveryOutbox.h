@@ -97,7 +97,7 @@ struct DeliveryOutcome {
 class DeliveryOutbox : public Module {
 public:
   /** `direct_chat`: the attached direct-chat transport now (null: none — relay only). */
-  explicit DeliveryOutbox(std::function<IDirectMessageClient*()> direct_chat);
+  explicit DeliveryOutbox(std::function<std::shared_ptr<IDirectMessageClient>()> direct_chat);
   /** Cancels the control lane's pending retries and waits out one that is running. */
   ~DeliveryOutbox();
 
@@ -216,15 +216,15 @@ private:
   bool TryAmpFallback(const DeliveryRequest& request, uint64_t serial, const Error& relay_failure,
                       std::shared_ptr<BackgroundActivity> background);
   /** `chat`'s SendEnvelopeAsync, ended by `direct_send_timeout_` when the transport never answers. */
-  void SendDirect(IDirectMessageClient* chat, const std::string& peer_key, const RelayEnvelope& envelope,
-                  std::function<void(DirectSendRoe)> on_done);
+  void SendDirect(const std::shared_ptr<IDirectMessageClient>& chat, const std::string& peer_key,
+                  const RelayEnvelope& envelope, std::function<void(DirectSendRoe)> on_done);
   /** Schedule the control-lane send again after `failure` (ControlRetryAfter); false: given up. */
   bool RetryControlLater(Pending item, const Error& failure);
   /** A control-lane retry's turn: over the relay, again later when that fails. */
   void RetryControlNow(Pending item);
   bool Paused(const std::string& thread_id) const { return !thread_id.empty() && paused_ && paused_(thread_id); }
 
-  std::function<IDirectMessageClient*()> direct_chat_;
+  std::function<std::shared_ptr<IDirectMessageClient>()> direct_chat_;
   /** A direct send's answer is waited for this long (the transport's own deadline is a few seconds). */
   std::chrono::milliseconds direct_send_timeout_{30000};
   std::atomic<IRelayClient*> relay_{nullptr};

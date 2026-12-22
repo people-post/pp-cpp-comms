@@ -11,6 +11,7 @@
 #include <chrono>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 #include "common/Logger.h"
 #include "common/ValueJson.h"
@@ -76,7 +77,7 @@ pp::amp::ChannelPolicy AmpDirectChatTransport::InboundPolicy() {
 }
 
 AmpDirectChatTransport::AmpDirectChatTransport(std::shared_ptr<PeerPort> port, WorkerPost post_worker)
-    : impl_(std::make_shared<Impl>()), port_(std::move(port)), post_worker_(std::move(post_worker)) {
+    : impl_(std::make_shared<Impl>()), post_worker_(std::move(post_worker)), port_(std::move(port)) {
   std::weak_ptr<Impl> weak = impl_;
   impl_->server = std::make_unique<PeerRpcServer>(
       PeerRpcServer::Options{.inbound_policy = InboundPolicy(),
@@ -94,37 +95,66 @@ AmpDirectChatTransport::~AmpDirectChatTransport() {
   Stop();
 }
 
+AmpDirectChatTransport::Wire AmpDirectChatTransport::CopyWire() const {
+  std::lock_guard lock(wire_mutex_);
+  return Wire{.phase = phase_, .port = port_, .targets = targets_};
+}
+
 void AmpDirectChatTransport::Start() {
-  if (started_ || !port_) {
-    return;
+  std::shared_ptr<PeerPort> port;
+  {
+    std::lock_guard lock(wire_mutex_);
+    if (phase_ != Phase::Built || !port_) {
+      return;
+    }
+    phase_ = Phase::Started;
+    port = port_;
   }
-  started_ = true;
   impl_->stopped.store(false, std::memory_order_release);
-  if (!impl_->server->Attach(port_)) {
+  if (!impl_->server->Attach(std::move(port))) {
     // Sends still go: another server of the protocol on this node answers its peers (a probe's own).
     logging::getLogger("AmpDirectChatTransport").warning << "chat is served by another port on this node";
   }
 }
 
 void AmpDirectChatTransport::Stop() {
-  // Idempotent: the destructor Stops again, after the mesh went (the port is detached then: nothing to undo).
-  if (!started_) {
-    return;
+  // Idempotent: the destructor Stops again, on whichever thread lets go last; there is nothing left to undo then.
+  Wire wire;
+  bool was_started = false;
+  {
+    std::lock_guard lock(wire_mutex_);
+    if (phase_ == Phase::Stopped) {
+      return;
+    }
+    was_started = phase_ == Phase::Started;
+    phase_ = Phase::Stopped;
+    wire.port = std::exchange(port_, nullptr);
+    wire.targets = std::exchange(targets_, {});
   }
-  started_ = false;
   impl_->stopped.store(true, std::memory_order_release);
-  impl_->server->Stop();
-  std::lock_guard lock(impl_->handler_mutex);
-  impl_->inbound = nullptr;
+  if (was_started) {
+    impl_->server->Stop(); // the server lets go of its port too
+  }
+  {
+    std::lock_guard lock(impl_->handler_mutex);
+    impl_->inbound = nullptr;
+  }
+  // The port and the targets' hooks go with `wire`, outside the lock.
 }
 
 void AmpDirectChatTransport::SetInboundHandler(InboundHandler handler) {
+  if (CopyWire().phase == Phase::Stopped) {
+    return; // a shell serves nothing (one set meanwhile is never called: Serve checks `stopped` first)
+  }
   std::lock_guard lock(impl_->handler_mutex);
   impl_->inbound = std::move(handler);
 }
 
 void AmpDirectChatTransport::SetTargets(PeerTargets targets) {
-  targets_ = std::move(targets);
+  std::lock_guard lock(wire_mutex_);
+  if (phase_ != Phase::Stopped) {
+    targets_ = std::move(targets);
+  }
 }
 
 DirectSendFailure AmpDirectChatTransport::WrapOpenFailure(const pp::amp::PortOpenFailure& open) {
@@ -164,15 +194,17 @@ DirectSendFailure AmpDirectChatTransport::WrapOpenFailure(const pp::amp::PortOpe
 std::string AmpDirectChatTransport::ReachableKey(const std::string& key) const {
   // The guest's reads: what the io lane published while the host publishes link state, so the send path never waits for
   // its turn.
-  return port_ ? targets_.Pick(port_->Guest(), key) : std::string();
+  const Wire wire = CopyWire();
+  return wire.port ? wire.targets.Pick(wire.port->Guest(), key) : std::string();
 }
 
 bool AmpDirectChatTransport::IsPeerConnected(const std::string& peer_key) const {
-  const std::optional<pp::amp::AmpGuest> guest = port_ ? port_->Guest() : std::nullopt;
+  const Wire wire = CopyWire();
+  const std::optional<pp::amp::AmpGuest> guest = wire.port ? wire.port->Guest() : std::nullopt;
   if (!guest || peer_key.empty()) {
     return false;
   }
-  for (const std::string& peer_id : targets_.PeerIdsOf(peer_key)) {
+  for (const std::string& peer_id : wire.targets.PeerIdsOf(peer_key)) {
     if (guest->IsConnected(peer_id)) {
       return true;
     }
@@ -191,22 +223,28 @@ void AmpDirectChatTransport::SendEnvelopeAsync(const std::string& peer_account_i
       on_done(std::move(value));
     }
   };
-  if (!started_) {
+  const Wire wire = CopyWire();
+  if (wire.phase == Phase::Stopped) {
+    // A shell answers at once, on the caller's thread, touching nothing.
+    finish(DirectSendFailure::Of(DirectSendErr::NotStarted, "amp direct chat: detached"));
+    return;
+  }
+  if (wire.phase != Phase::Started) {
     finish(DirectSendFailure::Of(DirectSendErr::NotStarted, "amp direct chat service not started"));
     return;
   }
-  const std::string peer_id = ReachableKey(peer_account_id);
+  const std::string peer_id = wire.targets.Pick(wire.port->Guest(), peer_account_id);
   if (peer_id.empty()) {
     finish(DirectSendFailure::Of(DirectSendErr::NoAddress, "Peer-direct endpoint not registered"));
     return;
   }
   PeerRpcRequest request{.peer_id = peer_id,
-                         .reach = targets_.ReachOf(peer_account_id, peer_id),
+                         .reach = wire.targets.ReachOf(peer_account_id, peer_id),
                          .frames = {JsonToBody(DumpJson(RelayEnvelopeToJson(envelope)))},
                          .timeout = kSendTimeout};
   std::weak_ptr<Impl> weak = impl_;
   // Any answer is the peer's ack.
-  AskPeer(port_, std::move(request), [weak, finish](PeerRpcRoe answer) {
+  AskPeer(wire.port, std::move(request), [weak, finish](PeerRpcRoe answer) {
     auto impl = weak.lock();
     if (!impl || impl->stopped.load(std::memory_order_acquire)) {
       finish(DirectSendFailure::Of(DirectSendErr::NotStarted, "amp direct chat service stopped"));

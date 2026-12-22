@@ -16,7 +16,7 @@
 
 namespace pp::delivery {
 
-DeliveryOutbox::DeliveryOutbox(std::function<IDirectMessageClient*()> direct_chat)
+DeliveryOutbox::DeliveryOutbox(std::function<std::shared_ptr<IDirectMessageClient>()> direct_chat)
     : direct_chat_(std::move(direct_chat)) {
   redirectLogger("DeliveryOutbox");
 }
@@ -315,7 +315,7 @@ void DeliveryOutbox::Send(DeliveryRequest request) {
       Finish(std::move(outcome));
     };
 
-    IDirectMessageClient* chat = direct_chat_ ? direct_chat_() : nullptr;
+    const std::shared_ptr<IDirectMessageClient> chat = direct_chat_ ? direct_chat_() : nullptr;
     const bool reachable = chat && !request.amp_peer_key.empty() && chat->IsPeerReachable(request.amp_peer_key);
     const bool connected = chat && !request.amp_peer_key.empty() && chat->IsPeerConnected(request.amp_peer_key);
     if (ControlAlsoGoesDirect(connected, request.relay_recipient.has_value(), request.critical_lane)) {
@@ -367,8 +367,8 @@ void DeliveryOutbox::Send(DeliveryRequest request) {
   }
 }
 
-void DeliveryOutbox::SendDirect(IDirectMessageClient* chat, const std::string& peer_key, const RelayEnvelope& envelope,
-                                std::function<void(DirectSendRoe)> on_done) {
+void DeliveryOutbox::SendDirect(const std::shared_ptr<IDirectMessageClient>& chat, const std::string& peer_key,
+                                const RelayEnvelope& envelope, std::function<void(DirectSendRoe)> on_done) {
   // Whatever the transport does, the attempt ends — its answer, or after direct_send_timeout_ a retryable "not
   // confirmed" (the relay next, or the queue). Whichever comes first is the one; the other is dropped. A transport that
   // drops the callback unanswered leaves the timer's copy to end it.
@@ -431,7 +431,7 @@ void DeliveryOutbox::EndBatch(const std::vector<std::string>& lanes, std::vector
 
 bool DeliveryOutbox::TryAmpFallback(const DeliveryRequest& request, const uint64_t serial, const Error& relay_failure,
                                     std::shared_ptr<BackgroundActivity> background) {
-  IDirectMessageClient* chat = direct_chat_ ? direct_chat_() : nullptr;
+  const std::shared_ptr<IDirectMessageClient> chat = direct_chat_ ? direct_chat_() : nullptr;
   if (request.amp_fallback_key.empty() || !chat || !chat->IsPeerReachable(request.amp_fallback_key)) {
     return false;
   }
@@ -735,7 +735,7 @@ void DeliveryOutbox::Retry(const std::string& only_thread) {
         }
         (*process)(index + 1);
       };
-      IDirectMessageClient* chat = direct_chat_ ? direct_chat_() : nullptr;
+      const std::shared_ptr<IDirectMessageClient> chat = direct_chat_ ? direct_chat_() : nullptr;
       const std::string peer_key =
           !item.amp_peer_key.empty() ? item.amp_peer_key : item.envelope.recipient_account_id.value_or("");
       if (!peer_key.empty() && chat && chat->IsPeerReachable(peer_key)) {

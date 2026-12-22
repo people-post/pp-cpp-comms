@@ -68,7 +68,7 @@ public:
   /** What the owner answers for it. Set once (SetPorts), before anything is sent or polled; one not set: nothing. */
   struct Ports {
     /** The mesh's direct-chat transport while it is attached (null: none — the relay only). Any thread. */
-    std::function<IDirectMessageClient*()> direct_chat;
+    std::function<std::shared_ptr<IDirectMessageClient>()> direct_chat;
     /**
      * Asks a device of `account_id` for its newest card (the card exchange over the mesh, RecipientRelays::DeviceAsk).
      * Not set: no device is asked (the directories are).
@@ -196,7 +196,7 @@ public:
 
 private:
   /** Ports::direct_chat (null when not set). */
-  IDirectMessageClient* DirectChat() const;
+  std::shared_ptr<IDirectMessageClient> DirectChat() const;
   RelayInboxCoordinator::Ports InboxPorts();
   bool InboxReady(const std::string& origin) const;
   std::string InboxMailbox(const std::string& origin, bool preferred) const;

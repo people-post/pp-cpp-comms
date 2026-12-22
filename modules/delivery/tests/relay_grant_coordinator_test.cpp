@@ -111,10 +111,11 @@ protected:
     psk_ = std::make_unique<InMemoryPeerSessionStore>();
     ASSERT_TRUE(static_cast<bool>(psk_->SetDek(TestDek())));
     keys_ = std::make_unique<E2ePublicSessionKeys>(*psk_, peer_kem_);
-    outbox_ = std::make_unique<DeliveryOutbox>([]() -> IDirectMessageClient* { return nullptr; });
+    outbox_ = std::make_unique<DeliveryOutbox>([]() -> std::shared_ptr<IDirectMessageClient> { return nullptr; });
     outbox_->SetRelayClient(&relay_);
     lane_ = std::make_unique<ControlLane>(
-        *identity_, *own_, *account_keys_, *keys_, []() -> IDirectMessageClient* { return nullptr; }, *outbox_);
+        *identity_, *own_, *account_keys_, *keys_, []() -> std::shared_ptr<IDirectMessageClient> { return nullptr; },
+        *outbox_);
     grants_ = std::make_unique<RelayGrantCoordinator>(*identity_, *account_keys_, *lane_);
     grants_->SetStore(&grant_store_);
     grants_->SetGrantedPeer([this](const std::string& account) {

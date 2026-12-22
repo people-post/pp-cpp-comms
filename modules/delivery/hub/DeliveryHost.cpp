@@ -64,7 +64,7 @@ void DeliveryHost::SetPorts(Ports ports) {
   outbox_.SetThreadPaused(ports_.thread_paused);
 }
 
-IDirectMessageClient* DeliveryHost::DirectChat() const {
+std::shared_ptr<IDirectMessageClient> DeliveryHost::DirectChat() const {
   return ports_.direct_chat ? ports_.direct_chat() : nullptr;
 }
 

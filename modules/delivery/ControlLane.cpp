@@ -49,7 +49,7 @@ int64_t LaneTtlSecondsOf(const ThreadMessage& control) {
 } // namespace
 
 ControlLane::ControlLane(IdentityStore& identity, OwnCards& own_keys, AccountKeyResolver& peer_cards,
-                         E2ePublicSessionKeys& keys, std::function<IDirectMessageClient*()> direct_chat,
+                         E2ePublicSessionKeys& keys, std::function<std::shared_ptr<IDirectMessageClient>()> direct_chat,
                          DeliveryOutbox& outbox)
     : identity_(identity),
       own_keys_(own_keys),
@@ -170,7 +170,7 @@ Roe<void> ControlLane::Send(const std::string& peer_identity, const ThreadMessag
 
   // The relay delivers to the peer's Account ID (its inbox); Amp to a peer it reaches.
   const bool relay_addressable = IsAccountIdentityValue(peer_identity);
-  IDirectMessageClient* chat = direct_chat_ ? direct_chat_() : nullptr;
+  const std::shared_ptr<IDirectMessageClient> chat = direct_chat_ ? direct_chat_() : nullptr;
   if (!relay_addressable && !(chat && chat->IsPeerReachable(peer_identity))) {
     return Error("No route to the peer");
   }

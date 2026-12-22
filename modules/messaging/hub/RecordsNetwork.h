@@ -71,14 +71,14 @@ public:
   /** The transports stop serving and go, then the warm marks. Before the network goes. */
   virtual void Detach() = 0;
   virtual bool Attached() const = 0;
-  /** `/pp/chat/…` (null while detached). */
-  virtual IDirectMessageClient* DirectChat() const = 0;
-  /** The account-card exchange (null while detached). */
-  virtual IAccountCardExchange* AccountCards() const = 0;
   /**
-   * Chat history asked of a peer (null while detached). Like the blob transports below, for a call or a started job to
-   * hold, or a holder to keep weakly: a detach stops it, and one still held answers "detached".
+   * `/pp/chat/…` (null while detached). Every transport here is for a call or a started job to hold, or a holder to
+   * keep weakly: a detach stops it, and one still held is an empty shell that answers "detached". Any thread.
    */
+  virtual std::shared_ptr<IDirectMessageClient> DirectChat() const = 0;
+  /** The account-card exchange (null while detached). */
+  virtual std::shared_ptr<IAccountCardExchange> AccountCards() const = 0;
+  /** Chat history asked of a peer (null while detached). */
   virtual std::shared_ptr<IChatHistoryPeerClient> History() const = 0;
   /** Chat blobs pushed to and pulled from a peer (null while detached). */
   virtual std::shared_ptr<IChatBlobPeerClient> BlobClient() const = 0;

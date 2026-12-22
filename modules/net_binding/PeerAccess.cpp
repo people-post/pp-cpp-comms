@@ -46,7 +46,7 @@ bool PeerAccess::Attach(PeerPorts* node, WorkerPost worker_post) {
     log().warning << "Attach: no node";
     return false;
   }
-  if (node_ == node && direct_chat_ && account_card_) {
+  if (node_ == node && DirectChat() && AccountCards()) {
     return true; // already attached to this node
   }
   Detach();
@@ -64,12 +64,11 @@ bool PeerAccess::Attach(PeerPorts* node, WorkerPost worker_post) {
   warm_marks_.Bind([port = warm_port_](const std::string& peer_id) { port->Warm(peer_id); },
                    [port = warm_port_](const std::string& peer_id) { port->ClearWarm(peer_id); });
 
-  auto cards = std::make_unique<AmpAccountCardTransport>(std::move(card_port), worker_post);
+  auto cards = std::make_shared<AmpAccountCardTransport>(std::move(card_port), worker_post);
   cards->SetTargets(Targets());
   cards->Start();
-  account_card_ = std::move(cards);
 
-  auto chat = std::make_unique<AmpDirectChatTransport>(std::move(chat_port), worker_post);
+  auto chat = std::make_shared<AmpDirectChatTransport>(std::move(chat_port), worker_post);
   chat->SetInboundHandler([this](RelayEnvelope envelope, std::string from_peer_id) {
     if (ports_.inbound) {
       ports_.inbound(std::move(envelope), std::move(from_peer_id));
@@ -77,14 +76,42 @@ bool PeerAccess::Attach(PeerPorts* node, WorkerPost worker_post) {
   });
   chat->SetTargets(Targets());
   chat->Start();
-  direct_chat_ = std::move(chat);
+  {
+    std::lock_guard lock(transports_mu_);
+    account_card_ = std::move(cards);
+    direct_chat_ = std::move(chat);
+  }
   return true;
 }
 
+std::shared_ptr<IDirectMessageClient> PeerAccess::DirectChat() const {
+  std::lock_guard lock(transports_mu_);
+  return direct_chat_;
+}
+
+std::shared_ptr<IAccountCardExchange> PeerAccess::AccountCards() const {
+  std::lock_guard lock(transports_mu_);
+  return account_card_;
+}
+
 void PeerAccess::Detach() {
-  // The transports stop serving their ports (a port the mesh detached already touches nothing).
-  direct_chat_.reset();
-  account_card_.reset();
+  // The transports stop serving their ports and let go of them (a port the mesh detached already touches nothing): a
+  // call or a holder that still has one keeps an empty shell. Stopped outside the lock.
+  std::shared_ptr<AmpDirectChatTransport> chat;
+  std::shared_ptr<AmpAccountCardTransport> cards;
+  {
+    std::lock_guard lock(transports_mu_);
+    chat = std::move(direct_chat_);
+    cards = std::move(account_card_);
+  }
+  if (chat) {
+    chat->Stop();
+  }
+  if (cards) {
+    cards->Stop();
+  }
+  chat.reset();
+  cards.reset();
   warm_marks_.Reset();
   warm_port_ = nullptr;
   node_ = nullptr;
@@ -129,12 +156,12 @@ PeerReach PeerAccess::ReachOf(const std::string& key, const std::string& peer_id
 }
 
 bool PeerAccess::Reaches(const std::string& peer_key) const {
-  IDirectMessageClient* chat = direct_chat_.get();
+  const std::shared_ptr<IDirectMessageClient> chat = DirectChat();
   return chat && chat->IsPeerReachable(peer_key);
 }
 
 bool PeerAccess::Linked(const std::string& peer_id) const {
-  IDirectMessageClient* chat = direct_chat_.get();
+  const std::shared_ptr<IDirectMessageClient> chat = DirectChat();
   return chat && chat->IsPeerConnected(peer_id);
 }
 
