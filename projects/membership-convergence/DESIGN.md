@@ -86,7 +86,7 @@ can report). The log lines below are for the lab, the test bed and a developer's
 | Fact | Authority | Travels as |
 |------|-----------|-----------|
 | Who is in the group | The owner's signed statement, and the signed changes valid under it | The statement and changes themselves (any member hands them on; the signatures prove them) |
-| Who is in the call | Each person for themselves (join, leave, decline); the owner and admins for a guest's removal (V062 3); the key's coordinator for "gone" (it rotates the key) | Their own messages, and the coordinator's roster with the rotated key |
+| Who is in the call | Each person for themselves (join, leave, decline); the owner and admins for a guest's removal (V062 3); the key's coordinator for "gone" (it rotates the key) | Their own messages, the coordinator's roster with the rotated key, and the removed set inside every key, invite and roster (MC007) |
 | Whether a guest is a guest | The group's list (above) | The group's catch-up, started by the caller's copy state in the invite (MC002) |
 | What this device hears | This device | Nothing: it is local (MC004) |
 
@@ -106,6 +106,44 @@ agree on:
 The field case is the first scenario, red before the fixes with the symptoms above. Then the same invariants over
 seeded random drops (the seed in the failure, so it replays), unit tests per rule, and a lab scenario in which one
 node misses an add (the real stack; the lab shows no screens).
+
+## A guest's removal and the key (MC007)
+
+**Requirement.** Nobody holds a call's key without the removals that key was rotated for. Who holds the key then
+follows who the call shows as in, for a removed guest; the other cases are listed below.
+
+**On the wire** (additive, both optional; released builds read named keys only and ignore them):
+
+| Field | On | What |
+|-------|----|------|
+| `removed: [{identity, epoch}]` | `call_media_key`, `call_invite`, `call_roster` | Every entry this device holds for the call |
+| `readmitted: [{identity, epoch}]` | the same | Every lift this device holds: an invite afresh of a removed guest, naming the entry's epoch |
+
+Per identity a device keeps the newest entry epoch and the newest lift epoch; the identity is removed while the entry
+is newer. Merging is a max per identity, so order and repeats do not matter, and nothing is lost by absence.
+
+**Where it is read and written** (calls only; the group's list is read through the existing standing port, MC002 3):
+
+- *Made:* applying a `call_remove` (an entry at the held epoch plus one); an invite afresh of a `Removed` guest (a lift
+  at that guest's entry epoch).
+- *Carried:* every key the exchange sends (`Send`, `SendCurrent`, `ForInvite`, the resends) and every roster and invite,
+  each with the whole set as it stands at sending.
+- *Taken:* from a sender in the call who is a member by this device's copy; merged; then each entry that is removed
+  and names a row labelled a guest marks it `Removed` (the existing removal: key gate, coordinator rotation). A lift
+  that takes an identity out of the set lifts its `Removed` row, so the guest may join again; today only the
+  inviter's own device does that.
+- *Bounded:* 32 identities with entries and 32 with lifts per call.
+
+**The direct pair's doorway** takes a hello only under the current epoch, or the previous one within the key ring's
+3 s grace after a rotation, and only from a peer the key gate allows. Today it loads whatever epoch the hello names
+that this device still stores.
+
+**Not covered here** (each would be its own decision):
+
+- Declined and missed invitees hold the key their invite carried, by design, so they can join later (V053).
+- The hop admits by attach, not by key, until the relay's attach credential is bound to the epoch (a later feature).
+- An unlinked device holds the key until the coordinator's device has the newer account card (v0.48.2 rotates then):
+  the window is that card's delivery delay.
 
 ## Wire compatibility
 

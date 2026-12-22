@@ -1,6 +1,6 @@
 # Membership convergence — decisions
 
-Prefix **MC**. MC001–MC006 accepted 2026-12-12 (Hongwei), MC001, MC002 and MC004 narrowed 2026-12-13 (Hongwei: code
+Prefix **MC**. MC007 accepted 2026-12-21 (Hongwei). MC001–MC006 accepted 2026-12-12 (Hongwei), MC001, MC002 and MC004 narrowed 2026-12-13 (Hongwei: code
 quality over features that do not fit), from Hongwei's direction of the same day: the group chat resolves its
 own differences with the owner's copy as the golden one; a call checks its starting state before it relies on it;
 what follows when someone says a peer dropped is to be settled. Context: [DESIGN](DESIGN.md) (the field case, F1–F10).
@@ -244,3 +244,66 @@ are: nothing on a step drops a joiner's stream.
 
 **Rationale:** Every case here is about who received which message; only a bed that can withhold messages tests it,
 and invariants catch the cases nobody thought of.
+
+---
+
+## MC007 — A guest's removal travels with the call's key
+
+**Date:** 2026-12-21
+**Status:** Accepted (Hongwei, 2026-12-21: the unsigned set, accepting that a group member with a modified app could
+put a guest out of a call). Adds to V062 3 (a guest's removal) and MC003 1 (to Left: a removal).
+
+**Context:** A removal (`call_remove`, the owner or an admin, V062 3) reaches each device only by its own message,
+resent at 2, 6 and 15 s. The coordinator's rotation without the guest carries a roster that says `left`. So a device
+that missed every `call_remove` holds the guest as Left, not `Removed`, and MC003's rejoin rule still applies to them
+there: a roster entry with a newer join stamp moves them back to Joined, and the key gate then passes them the next
+key. A re-invite of a removed guest has the opposite gap: it lifts `Removed` only on the inviter's device.
+
+**Requirement:** nobody holds a call's key without the removals that key was rotated for.
+
+**Decision:**
+
+1. **The removed set.** Each entry is `{identity, epoch}`, where `epoch` is the first epoch the guest must not hold
+   (the epoch the removal's rotation mints; the device that applies a `call_remove` names its held epoch plus one).
+2. **It rides with the key.** The set goes inside `call_media_key` on every send and resend, and on `call_invite` and
+   `call_roster`. A device cannot adopt an epoch without the removals that epoch was minted for.
+3. **Union, and absence never lifts.** A receiver merges what it gets into what it holds. An entry leaves only by an
+   explicit lift: older apps and devices that missed a removal leave the entry out of what they send.
+4. **A re-invite lifts explicitly.** An invite afresh of a removed guest carries a lift `{identity, epoch}` naming the
+   entry it lifts, and the lift travels the same way as the set. An identity is removed while its newest entry is newer
+   than its newest lift, so a later removal (a newer epoch) is not undone by an old lift, as in G018 R2.
+5. **Only a labelled guest.** An entry applies only to a row labelled a guest (MC002 7). For anyone else it is held,
+   not applied, and the group's catch-up runs (MC002 5); nobody is dropped. A held entry applies if the row is later
+   labelled a guest.
+6. **From the group only.** A set or lift is taken from a sender in the call who is a member by this device's copy of
+   the group. From anyone else it is ignored and logged; the members carry the same entries.
+7. **Applying an entry** is the removal as today: the row becomes `Removed`, the key gate refuses it, and the key's
+   coordinator rotates when that row held the key. A `Removed` row cannot rejoin by a roster's stamp, so the leak above
+   is closed on every device that holds the entry.
+8. **Bounds.** At most 32 entries and 32 lifts per call; beyond that they are ignored and logged.
+
+**Limits, stated:**
+
+- **The remover is not proven.** The set is unsigned: a member with a modified app can put a guest out (an invite
+  afresh with its lift brings them back) or fill the set up to its bound. A proven remover is MC007's alternative (a),
+  for when a product needs it.
+- **An older app as the key's coordinator** mints and sends keys without the set. New devices keep what they hold, as
+  absence lifts nothing, but a new device that missed every removal and takes its key from an older coordinator is no
+  better off than before MC007.
+- **A restart** keeps `Removed` rows (they are stored) but rebuilds no entries. The device learns the set again from the
+  next key, invite or roster; until then it carries none, which costs the others nothing (3).
+
+**Rationale:** The removal is a call-scoped fact about guests, and the key is the one message everyone in the call
+must take. Riding with it makes "holds the key" follow "was told of the removal" without a new message, an ack or a
+signed format. Rules 3–5 make an unsigned set safe to merge: it only ever grows, a lift is as explicit as the removal,
+and it can reach no member.
+**Alternatives:**
+
+- (a) a signed removal record, relayed by any member and checked against the remover's standing: about twice the code
+  and a new signed format; kept for when a product needs a proven remover.
+- (b) the remover resends `call_remove` until each device acks: rests on the remover staying, and does not close the
+  leak.
+- (d) the key only after an accept: a round trip before first audio, a guest stranded when their bringer has left, and
+  floor apps' calls fail on a keyless invite.
+- A half-step (MC003's rejoin by roster stamp refused for a row the coordinator took out): not needed once the set
+  rides with the key.

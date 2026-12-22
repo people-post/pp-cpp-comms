@@ -79,3 +79,16 @@ symptoms 1–2: a device behind catches up at the next group copy, change or cal
       its `state` says each row's `membership` and each participant's `hearing`.
 - [x] CALLS.md and the module docs say the rules as built (CALLS.md § Group calls, "Membership in a group's call", and
       § Participant liveness; live's README and the live-sessions design: `hearing`).
+
+## M6 — A guest's removal travels with the key (MC007)
+
+- [ ] The removed set and its lifts: entries, merge, bounds, the sender check, the guest-only rule (held otherwise).
+- [ ] Carried in every key send and resend, every invite and every roster; a re-invite lifts.
+- [ ] The rejoin-by-stamp leak shown red in the bed (every `call_remove` dropped to one device), then green; a late
+      joiner learns the set from its invite; the remover gone; a lift against a stale entry; absence lifts nothing.
+- [ ] The direct pair's doorway: the current epoch or the grace, and the key gate.
+- [ ] CALLS.md (Removal, Key gate) and MESSAGE_CATEGORIES say the fields; the mixed-version run against the newest
+      older tag.
+
+**Wire:** two optional fields on three messages (released builds ignore them). **Size:** M.
+

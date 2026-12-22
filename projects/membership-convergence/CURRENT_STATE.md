@@ -1,9 +1,8 @@
 # Membership convergence — current state
 
-**Updated:** 2026-12-13
-**Phase:** M5, the lab scenario and the docs: the last phase (M1–M2 released in v0.27.0, M3 in v0.28.0, M4 in
-v0.31.0). MC001–MC006 accepted (Hongwei,
-2026-12-12).
+**Updated:** 2026-12-21
+**Phase:** M6, a guest's removal travels with the key (MC007, accepted 2026-12-21): the design, then the build. M1–M5
+done (M1–M2 released in v0.27.0, M3 in v0.28.0, M4 in v0.31.0). MC001–MC006 accepted (Hongwei, 2026-12-12).
 
 Ordering and checkboxes: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
 
@@ -53,6 +52,13 @@ Ordering and checkboxes: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.m
    the three others on the relay, and the device behind keeps the one it missed, labelled Unverified (the lab has no
    catch-up, so it stays behind for the whole call). C16 runs with either of the two on the newest older tag. CALLS.md
    says the rules as built (membership in a group's call; "can't hear" in participant liveness).
+
+8. **M6 — a guest's removal travels with the key.** v0.48.2 made a removal stick on every device that received it and
+   gated every key on it, but a device that missed every `call_remove` still held the guest as Left, so a roster's
+   newer join stamp could bring them back and the next key with them. MC007 (Hongwei, 2026-12-21): the removed set,
+   unsigned, rides in every key, invite and roster; union, explicit lifts, guests only. The design is in
+   [DESIGN § A guest's removal and the key](DESIGN.md#a-guests-removal-and-the-key-mc007); the build follows in the
+   same PR, with the direct pair's doorway limited to the current epoch.
 
 ## Related
 
