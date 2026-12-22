@@ -3,8 +3,8 @@
 #include "core/people/DevicePeerId.h"
 #include "delivery/PeerRequestAuth.h"
 
-#include "delivery/AmpLane.h"
-#include "delivery/PeerRpc.h"
+#include "net_binding/AmpLane.h"
+#include "net_binding/PeerRpc.h"
 
 #include "core/crypto/CryptoConstants.h"
 #include "content/CasLibrary.h"

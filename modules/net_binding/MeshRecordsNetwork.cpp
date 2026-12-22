@@ -1,9 +1,9 @@
 #include "net_binding/MeshRecordsNetwork.h"
 
-#include "delivery/AmpRelayLinks.h"
-#include "delivery/MeshAudience.h"
-#include "delivery/PeerPort.h"
-#include "delivery/hub/PeerAccess.h"
+#include "net_binding/AmpRelayLinks.h"
+#include "net_binding/MeshAudience.h"
+#include "net_binding/PeerPort.h"
+#include "net_binding/PeerAccess.h"
 #include "net_binding/PeerTransports.h"
 
 #include <utility>

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "amp/L3/TrafficClass.h"
-#include "delivery/AmpLane.h"
+#include "net_binding/AmpLane.h"
 #include "mesh/connectivity/MeshConnectivity.h"
 #include "messaging/hub/HubNetworkOwner.h"
 #include "net_binding/MeshRecordsNetwork.h"

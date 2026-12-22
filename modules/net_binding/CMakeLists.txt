@@ -5,6 +5,18 @@ pp_comms_module(net_binding)
 if(NOT PP_HEADLESS)
   pp_comms_add_library(pp_net_binding
     SOURCES
+      PeerPort.cpp
+      PeerRpc.cpp
+      AmpLane.cpp
+      MeshAudience.cpp
+      AmpDirectChatTransport.cpp
+      AmpRelayTransport.cpp
+      AmpRelayLinks.cpp
+      AmpStoreChannel.cpp
+      AmpRelayWatch.cpp
+      AmpAccountCardTransport.cpp
+      PeerAccess.cpp
+      PeerWarmMarks.cpp
       AmpChatBlobTransport.cpp
       AmpChatHistoryTransport.cpp
       PeerTransports.cpp
@@ -15,5 +27,11 @@ if(NOT PP_HEADLESS)
       pp_messaging_attachments
       pp_mesh
       pp_amp_link)
+  # The lane map names every lane, and a lane added without a class fails the build whatever the warning options.
+  if(MSVC)
+    set_source_files_properties(AmpLane.cpp PROPERTIES COMPILE_OPTIONS "/we4062")
+  else()
+    set_source_files_properties(AmpLane.cpp PROPERTIES COMPILE_OPTIONS "-Werror=switch")
+  endif()
   pp_add_test_subdirectory(tests)
 endif()
