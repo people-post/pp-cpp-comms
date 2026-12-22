@@ -49,23 +49,23 @@ bool TakesCallRosterEntry(const std::optional<CallGroupStanding>& entry, const s
   return !brought_by.empty() && bringer && bringer->member && bringer->may_bring_guest;
 }
 
-CallRemoveVerdict DecideCallRemove(const CallRemoveCheck& check) {
+bool TakesRemovalFrom(const CallRemoveCheck& check) {
   if (!check.group_call) {
-    return CallRemoveVerdict::Refused;
-  }
-  if (check.target && check.target->member) {
-    return CallRemoveVerdict::Refused; // members are not removed from a call
+    return false;
   }
   if (!check.target) {
     // No roster here: nothing to check the sender by. About someone labelled a guest it follows the members — about
-    // itself only when it came as a guest (it leaves); a member's device without the roster yet stays.
-    if (!check.target_labelled_guest) {
-      return CallRemoveVerdict::Refused;
-    }
-    return check.names_local ? CallRemoveVerdict::Leave : CallRemoveVerdict::Remove;
+    // itself only when it came as a guest; a member's device without the roster yet is no guest's.
+    return check.target_labelled_guest;
   }
-  const bool sender_may = check.sender && check.sender->member && check.sender->may_remove_guest;
-  if (!sender_may) {
+  return check.sender && check.sender->member && (check.carried || check.sender->may_remove_guest);
+}
+
+CallRemoveVerdict DecideCallRemove(const CallRemoveCheck& check) {
+  if (check.target && check.target->member) {
+    return CallRemoveVerdict::Refused; // members are not removed from a call
+  }
+  if (!TakesRemovalFrom(check)) {
     return CallRemoveVerdict::Refused;
   }
   return check.names_local ? CallRemoveVerdict::Leave : CallRemoveVerdict::Remove;

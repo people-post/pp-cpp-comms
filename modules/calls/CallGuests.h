@@ -106,7 +106,20 @@ struct CallRemoveCheck {
    * (the guest invite left its row so).
    */
   bool target_labelled_guest = false;
+  /**
+   * MC007: a removed set carried with a key, an invite or a roster (any member may carry it), not the remover's own
+   * `call_remove` (the owner or an admin).
+   */
+  bool carried = false;
 };
+
+/**
+ * V062 3, MC007 6: whether the sender may say the named one is removed (or readmitted): the one sender check for a
+ * `call_remove` and a removed set. With the roster here: a `call_remove` from the owner or an admin, a set from any
+ * member. With none (a guest's own device, which can be the key's coordinator): only about someone labelled a guest.
+ * Who it names (a member is never removed) is DecideCallRemove's and the set's own guest rule.
+ */
+bool TakesRemovalFrom(const CallRemoveCheck& check);
 
 /**
  * V062 3: a received `call_remove`. Members are never removed from a call (they could tap Join again; removal from the

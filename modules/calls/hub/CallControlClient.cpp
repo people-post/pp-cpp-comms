@@ -180,13 +180,14 @@ Roe<void> CallControlClient::FanOutToJoinedAndRinging(const std::string& call_id
 
 Roe<void> CallControlClient::SendMediaKey(const std::string& call_id, const std::string& peer_identity,
                                           const uint32_t media_epoch, const std::string& media_key_id,
-                                          const ByteVector& key_bytes) {
+                                          const ByteVector& key_bytes, const CallRemovals& removals) {
   CallMediaKeyDetail key_detail;
   key_detail.call_id = call_id;
   key_detail.media_epoch = media_epoch;
   key_detail.media_key_id = media_key_id;
   // The key itself: the lane copy each of the peer's devices reads is sealed in that device's session.
   key_detail.media_key_b64 = Base64Encode(key_bytes);
+  key_detail.removals = removals; // MC007: nobody takes the key without the removals it was minted for
   auto key_json = CallControlCodec::EncodeMediaKey(key_detail);
   if (!key_json) {
     return key_json.error();

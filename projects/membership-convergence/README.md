@@ -8,8 +8,8 @@ the owner included, saw her in the call ([DESIGN § The field case](DESIGN.md#th
 
 | File | What |
 |------|------|
-| [DESIGN.md](DESIGN.md) | The field case, how the code produced it, the principle, the test bed |
-| [DECISIONS.md](DECISIONS.md) | MC001–MC006 (accepted 2026-12-12) |
+| [DESIGN.md](DESIGN.md) | The field case, how the code produced it, the principle, a guest's removal and the key, the test bed |
+| [DECISIONS.md](DECISIONS.md) | MC001–MC006 (accepted 2026-12-12), MC007 (accepted 2026-12-21) |
 | [PHASES.md](PHASES.md) | Test bed first, then one phase per decision group |
 | [CURRENT_STATE.md](CURRENT_STATE.md) | Where it stands |
 

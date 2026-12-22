@@ -188,6 +188,12 @@ struct CallParticipant {
   std::string brought_by;
   std::optional<int64_t> joined_at;
   std::optional<int64_t> left_at;
+  /**
+   * MC007: the identity's count in the call's removed set (odd removed, even readmitted; 0 never), from its first
+   * removal on. A store keeps the larger of the stored and the written: a write without it leaves it. The set is rebuilt
+   * from the rows; a `Removed` row stored with 0 (a store without the field) counts as 1.
+   */
+  int64_t removal_n = 0;
 };
 
 struct PendingCallInvite {
@@ -239,6 +245,20 @@ struct CallPeerCaps {
   bool present = false;
 };
 
+/**
+ * MC007: one identity's place in a call's removed set: a counter, odd while removed, even once readmitted (0: never
+ * removed). A removal moves an even `n` to the next odd, an invite afresh an odd one to the next even; merging keeps the
+ * larger.
+ */
+struct CallRemovalCount {
+  std::string identity;
+  uint32_t n = 0;
+  bool operator==(const CallRemovalCount&) const = default;
+};
+
+/** MC007: the removed set as a key, an invite and a roster carry it (`removals`). Additive; absence lifts nothing. */
+using CallRemovals = std::vector<CallRemovalCount>;
+
 struct CallInviteDetail {
   std::string call_id;
   std::string inviter_identity;
@@ -287,6 +307,8 @@ struct CallInviteDetail {
    * too). Additive: a released callee ignores it. Relay ids only, never addresses.
    */
   std::vector<std::string> circuit_parked;
+  /** MC007: the caller's removed set for the call. */
+  CallRemovals removals;
   /**
    * Initiation offer: pp_credit minor units the caller prepared before dial. Missing on wire → 0 (free).
    */
@@ -378,6 +400,8 @@ struct CallGroupRelayDetail {
 struct CallRemoveDetail {
   std::string call_id;
   std::string identity;
+  /** MC007: the removal's number (odd), the remover's; none from an older app (the receiver takes its next odd). */
+  std::optional<uint32_t> n;
 };
 
 /**
@@ -394,6 +418,8 @@ struct CallRosterDetail {
   std::string call_id;
   uint32_t media_epoch = 1;
   std::vector<CallRosterEntry> participants;
+  /** MC007: the sender's removed set for the call. */
+  CallRemovals removals;
 };
 
 struct CallMediaKeyDetail {
@@ -405,6 +431,8 @@ struct CallMediaKeyDetail {
    * session (or the account copy in the account pair's): the copy is the wrap.
    */
   std::string media_key_b64;
+  /** MC007: the sender's removed set for the call: nobody takes the key without the removals it was minted for. */
+  CallRemovals removals;
 };
 
 struct CallEndedDetail {
