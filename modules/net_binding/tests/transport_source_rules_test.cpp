@@ -1,5 +1,6 @@
 // Rules the peer transports keep that no behaviour test can see in time, read from their sources: what a reach check
-// reads, and where a fetch's caller continues.
+// reads, where a fetch's caller continues, and that the reads the app's UI makes (a chat's link, warming it, a
+// contact's addresses, the status bar) never wait for the io lane's turn.
 
 #include <gtest/gtest.h>
 #include <fstream>
@@ -56,6 +57,19 @@ std::string CallStatement(const std::string& body, const std::string& call) {
 
 bool Contains(const std::string& text, const std::string& what) {
   return text.find(what) != std::string::npos;
+}
+
+/** An in-class member's body: from `signature` to the closing brace at the signature line's own indent. */
+std::string MemberBody(const std::string& source, const std::string& signature) {
+  const size_t at = source.find(signature);
+  if (at == std::string::npos) {
+    return {};
+  }
+  const size_t line = source.rfind('\n', at);
+  const size_t line_start = line == std::string::npos ? 0 : line + 1;
+  const std::string indent = source.substr(line_start, at - line_start);
+  const size_t end = source.find("\n" + indent + "}\n", at);
+  return end == std::string::npos ? std::string() : source.substr(at, end - at);
 }
 
 /** What a reach check must never do: take the io lane's turn, or read the node past its guest view. */
@@ -123,6 +137,91 @@ TEST(TransportSourceRulesTest, ABlobFetchHandsItsCallerToTheWorker) {
   ASSERT_FALSE(ask.empty()) << "no OpenAndAsk";
   EXPECT_TRUE(Contains(ask, "(*finish)(")) << "OpenAndAsk's completion bypasses finish";
   EXPECT_FALSE(Contains(ask, "on_done")) << "OpenAndAsk's completion calls the caller directly";
+}
+
+// The chat header reads a peer's link every 400 ms on the UI thread, which the io lane may be posting to: the read goes
+// to the network's link view, which reads the node's guest (what the lane last published), never the lane itself.
+TEST(TransportSourceRulesTest, TheChatHeaderReadsWhatTheLanePublished) {
+  const std::string orchestrator = ReadModuleSource("messaging/hub/MeshDeliveryOrchestrator.cpp");
+  ASSERT_FALSE(orchestrator.empty());
+  const std::string header = FunctionBody(orchestrator, "MeshDeliveryOrchestrator::GetThreadPeerLink");
+  ASSERT_FALSE(header.empty()) << "GetThreadPeerLink not found";
+  EXPECT_TRUE(Contains(header, "network_->LinkSnapshot(peer)")) << "the peer's link, as the network reads it";
+  ExpectReadsOnlyTheGuest("GetThreadPeerLink", header);
+  EXPECT_FALSE(Contains(header, "GetLinkSnapshot(")) << "no read of its own";
+
+  const std::string peers = ReadModuleSource("net_binding/PeerAccess.cpp");
+  ASSERT_FALSE(peers.empty());
+  const std::string shown = FunctionBody(peers, "PeerAccess::ShownLink");
+  ASSERT_FALSE(shown.empty()) << "PeerAccess::ShownLink not found";
+  EXPECT_TRUE(Contains(shown, "node_->Guest()")) << "the guest's reads";
+  ExpectReadsOnlyTheGuest("PeerAccess::ShownLink", shown);
+  for (const char* via : {"PeerAccess::LinkSnapshot", "PeerAccess::LinkOf"}) {
+    const std::string body = FunctionBody(peers, via);
+    ASSERT_FALSE(body.empty()) << via << " not found";
+    EXPECT_TRUE(Contains(body, "ShownLink(")) << via << " reads through ShownLink";
+    ExpectReadsOnlyTheGuest(via, body);
+  }
+}
+
+// Opening a chat (the UI thread) warms its peer's link: a task on the lane (the node's prefetch) dials, the caller never
+// reads or dials itself.
+TEST(TransportSourceRulesTest, OpeningAChatWarmsTheLinkOnTheLane) {
+  const std::string warm = FunctionBody(ReadModuleSource("net_binding/PeerAccess.cpp"), "PeerAccess::WarmByKey");
+  ASSERT_FALSE(warm.empty()) << "WarmByKey not found";
+  EXPECT_TRUE(Contains(warm, "node_->Prefetch(peer_id)")) << "the warm-up is the node's prefetch";
+  for (const char* forbidden : {"GetLinkSnapshot(", "EnsureAssociation(", "WithIoLock", "RunOnLane"}) {
+    EXPECT_FALSE(Contains(warm, forbidden)) << "WarmByKey uses " << forbidden;
+  }
+  const std::string prefetch =
+      MemberBody(ReadModuleSource("net_binding/PeerPort.cpp"), "void Prefetch(const std::string& peer_id) override {");
+  ASSERT_FALSE(prefetch.empty()) << "the mesh ports' Prefetch not found";
+  const size_t post = prefetch.find("lane->Post(");
+  ASSERT_NE(post, std::string::npos) << "posted to the lane";
+  const size_t dial = prefetch.find("EnsureAssociation(");
+  ASSERT_NE(dial, std::string::npos);
+  EXPECT_GT(dial, post) << "the dial runs in the posted task";
+}
+
+// A prefetch queued before a rewire (which replaces the dial registry) or a stop checks the connectivity's objects are
+// still the ones it was posted for before it touches them.
+TEST(TransportSourceRulesTest, ALaneTaskAfterADetachTouchesNothing) {
+  const std::string prefetch =
+      MemberBody(ReadModuleSource("net_binding/PeerPort.cpp"), "void Prefetch(const std::string& peer_id) override {");
+  ASSERT_FALSE(prefetch.empty()) << "the mesh ports' Prefetch not found";
+  const size_t alive = prefetch.find("pp::Lifetime::Alive(token, snapshot)");
+  ASSERT_NE(alive, std::string::npos) << "a queued task checks the wiring it was posted for";
+  const size_t dial = prefetch.find("connectivity->Dial()");
+  ASSERT_NE(dial, std::string::npos);
+  EXPECT_LT(alive, dial) << "before it reads the dial registry";
+}
+
+// A contact's addresses are registered from the UI thread (after a reachability update), per contact: it registers
+// them under the PeerIds they name and reads no link state, so nothing in it waits for the lane's turn.
+TEST(TransportSourceRulesTest, AContactsRegistrationReadsNoLinkState) {
+  const std::string body = FunctionBody(ReadModuleSource("net_binding/PeerAccess.cpp"), "PeerAccess::NoteContact");
+  ASSERT_FALSE(body.empty()) << "PeerAccess::NoteContact not found";
+  for (const char* read : {"PreferredMultiaddr(", "GetLinkSnapshot(", "IsConnected(", "WithIoLock", "RunOnLane"}) {
+    EXPECT_FALSE(Contains(body, read)) << "NoteContact reads " << read;
+  }
+  EXPECT_TRUE(Contains(body, "RegisterEndpoints(")) << "it registers";
+}
+
+// The app's status bar is drawn inside the window system's event watch during a live resize: its ports must never wait
+// for the io lane, which may post to the UI from its turn. They read the mesh's operator snapshot and the link count the
+// lane published.
+TEST(TransportSourceRulesTest, TheStatusBarPortsTakeNoLaneTurn) {
+  const std::string source = ReadModuleSource("net_binding/MessagingShellPorts.cpp");
+  ASSERT_FALSE(source.empty()) << "MessagingShellPorts.cpp not read";
+  for (const char* forbidden : {"WithIoLock", "RunAndWait", "RunOnLane", ".Links()"}) {
+    EXPECT_FALSE(Contains(source, forbidden)) << "the status bar's ports use " << forbidden;
+  }
+  EXPECT_TRUE(Contains(source, "hub.MeshLinkCount()")) << "the link count the lane published";
+  EXPECT_TRUE(Contains(source, "->OperatorSnapshot()")) << "the relays, parked relays and reachability";
+  for (const char* pointer : {"->Reachability()", "->Amp()", "->AmpCircuitServer()", "->AmpMediaRelayServer()",
+                              "->AmpCircuitClient()", "->AmpDht()"}) {
+    EXPECT_FALSE(Contains(source, pointer)) << "read through the snapshot, not " << pointer;
+  }
 }
 
 } // namespace

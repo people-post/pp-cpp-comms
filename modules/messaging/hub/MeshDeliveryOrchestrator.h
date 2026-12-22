@@ -345,6 +345,8 @@ public:
   void TickMesh();
   /** A direct thread is opened, or about to be used: its peer's key is told (IPeerReach::NoteDirectChat, Opened). */
   void NoteChatOpened(const std::string& thread_id);
+  /** The same for a peer's key with no thread (a call's invite or accept): IPeerReach::NoteDirectChat, Opened. */
+  void NoteDirectChatOpened(const std::string& peer_key) { Reach().NoteDirectChat(peer_key, DirectChatEvent::Opened); }
   /**
    * Our card to each of `accounts` on the control lane (the `device_list` notice, as to our siblings): a device
    * they do not know yet — one restored from a recovery phrase — is on their list before they next write.

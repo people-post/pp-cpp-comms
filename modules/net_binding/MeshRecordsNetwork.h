@@ -4,8 +4,10 @@
 
 #include "mesh/connectivity/MeshConnectivity.h"
 #include "mesh/types/AddressDisclosure.h"
+#include "mesh/types/MeshConfigTypes.h"
 
 #include <memory>
+#include <vector>
 #include "messaging/types/Names.h"
 
 namespace pp::messaging {
@@ -20,5 +22,12 @@ namespace pp::messaging {
 std::unique_ptr<RecordsNetwork> MeshRecordsNetwork(mesh::MeshConnectivity& connectivity,
                                                    const mesh::AddressDisclosureGate* gate,
                                                    RecordsNetwork::Stores stores);
+
+/**
+ * The mesh's directory nodes into `network`'s dial book, each under its PeerId with its addresses ranked for this device
+ * (ForEachRankedNode). For the app's mesh session, which knows the directory; no record registers a node, so this is
+ * the network's side, not the records' port (the first piece of the app's network surface, R4).
+ */
+void RegisterDirectoryNodes(RecordsNetwork& network, const std::vector<mesh::MeshDirectoryNode>& nodes);
 
 } // namespace pp::messaging

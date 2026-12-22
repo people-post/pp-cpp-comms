@@ -124,4 +124,10 @@ std::unique_ptr<RecordsNetwork> MeshRecordsNetwork(mesh::MeshConnectivity& conne
   return std::make_unique<MeshNetwork>(connectivity, gate, stores);
 }
 
+void RegisterDirectoryNodes(RecordsNetwork& network, const std::vector<mesh::MeshDirectoryNode>& nodes) {
+  delivery::ForEachRankedNode(nodes, [&network](const std::string& peer_id, const std::vector<std::string>& ranked) {
+    network.RegisterEndpoints(peer_id, ranked);
+  });
+}
+
 } // namespace pp::messaging

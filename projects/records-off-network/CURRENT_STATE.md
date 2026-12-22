@@ -42,9 +42,24 @@ Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
      answered "detached" (`NotStarted`), a card fetch "account card: detached", and its handlers are cleared.
    - The long-lived holders keep a weak or a getter's shared pointer (`AccountCardService`, `DeliveryOutbox`,
      `ControlLane`, `DeliveryHost`); a send holds the transport to its end.
-   - Tests: a send and a card fetch held across a detach are answered "detached"; four sending threads against 200
+   - What PeerAccess hands out that calls back into it (the targets' hooks, the inbound handler) is bound to the
+     attach (`pp::Lifetime`): Detach makes it a no-op and waits for a call in progress on another thread, so once
+     Detach returns the owner may let PeerAccess and its ports go (a send or a Serve that copied a hook before the
+     stop). Before, nothing waited for such a call between the mesh's stop and the orchestrator's end.
+   - Tests: a send and a card fetch held across a detach are answered "detached"; a hook call in progress holds Detach
+     until it ends, and the hooks answer nothing after; four sending threads against 200
      attach and detach rounds, also run under the thread sanitizer (no report).
-   - For the app: nothing; it does not call these getters.
+   - A transport's handler (the inbound handler, the card answer) is set under the lock its Stop takes: a set racing
+     a stop either is cleared by it or does nothing.
+   - The UI's reads keep off the io lane, now checked here (`transport_source_rules_test`): a chat's link read through
+     the guest, warming on the lane, a queued prefetch checking its wiring, a contact's registration reading no link
+     state, the status bar's ports.
+   - For the app at its next pin: link `pp_net_binding`. The orchestrator's `WarmPeerForThread` is `NoteChatOpened`,
+     `WarmPeerByKey` is `NoteDirectChatOpened`, and `Peers().RegisterNodeEndpoints(nodes)` is
+     `RegisterDirectoryNodes(Network(), nodes)` (`net_binding/MeshRecordsNetwork.h`: the network's side, ranked there;
+     no record registers a node, so it is not the records' port: the first piece of R4's app network surface). Its
+     source checks of the moved files (`peer_link_io_lock_wiring_test`'s three, `send_path_io_lock_wiring_test`'s
+     contact registration, `statusbar_io_lock_wiring_test`'s ports) are this repository's now and drop there.
 
 ## What R1 changed in the design
 
