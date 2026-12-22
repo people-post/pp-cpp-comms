@@ -72,11 +72,35 @@ two more their own words, and adds the lane.
 | `IChatBlobPeerService` (messaging, exists) | Push and pull a chat's file to and from a peer | as today | `AmpChatBlobTransport` | the existing fake |
 | `IAccountCardExchange` (delivery, new) | Fetch a peer's account card; answer with ours | `FetchAsync(peer, request, done)`, `SetAnswer(answer)`; `AccountCardRequest` / `AccountCardReply` as today | `AmpAccountCardTransport` | new, in delivery/testing |
 | `IRelayWatch` (delivery, new) | Hear that a relay holds mail for us, while we watch it | `Start()`, `Stop()`, `Watching()`; options as today without the port (relay, hints, signed body, on mail, on refused, clock) | `AmpRelayWatch` | new, in delivery/testing |
-| `PeerReach` (delivery, replaces what records read of `PeerAccess`) | Who a key names (an account's device ids), whether one is linked now, keep a peer warm while a chat is recent, tell where a peer may listen | `DevicesOf(key)`, `LinkOf(key) -> PeerLink {phase, device}`, `Warm(key)`, `NoteActivity(key)`, `KnowAddresses(key, addresses)`; the addresses are opaque strings | `PeerAccess` (moved whole: the dial book, ranking, warm marks, the disclosure gate) | new, in delivery/testing |
+| `PeerReach` (delivery, replaces what records read of `PeerAccess`) | Whether a peer can be reached directly now and over which device's link; what happened in a direct chat; a contact's listed addresses | `Reaches(key)`, `Linked(device)`, `LinkOf(key) -> PeerLink {phase, device}`; `NoteDirectChat(account, DirectChatEvent)` with `Opened` or `Exchanged`; `NoteContact(contact)` | `PeerAccess` (moved whole: the dial book, ranking, warm marks, the disclosure gate) | new, in delivery/testing |
 | `Lane` (delivery/types, new) | Which lane a port's traffic takes | see [§ Lanes](#lanes) | a total map to Amp's classes | n/a |
 | `Audience` (delivery/types, new) | Who may learn our address, and whose invites we take | `Everyone`, `Contacts` (the setting records keep) | mapped to the mesh's `DirectAudience` / `InboundAudience` | n/a |
 | `PeerLinkPhase` (messaging, new) | What the chat shows of a peer's link | `Unavailable`, `Idle`, `Reaching`, `Linked` | mapped from the mesh's link phases | n/a |
 | `TransferWait` (messaging, replaces `HubMeshOwner::TransferBudget`) | Whether automatic downloads wait now (a call or a live session is on) | `bool AutomaticDownloadsWait()` | Amp's `TransferBudget(Background).paused` | a bool |
+
+**What records know about a chat, and what the binding makes of it.** Records never say "warm". Today the warm
+calls come from two record events, and step 1 names those events instead:
+
+- *A direct chat is opened, or about to be used:* a contact's chat opened (`ContactActionDispatcher.cpp:164`, `:187`;
+  `MessagingContactsPorts.cpp:80`), the app back in front with a chat open (`ConversationsHub.cpp:3088`), the app's
+  own call when a chat shows (`ConversationsFacade::WarmPeerForThread`), and the user's retry on a chat's link
+  (`MeshDeliveryOrchestrator::RetryPeerDial`). All reach `PeerAccess::WarmByKey`: a warm mark on each device, and a
+  dial ahead when the peer may be reached fully.
+- *A message went or came over a direct link:* a direct message received (`MeshDeliveryOrchestrator.cpp:1019`) and a
+  copy sent over a device's link (`:1792`). Both reach `PeerAccess::NotePeerActivity`: an existing mark lasts longer,
+  nothing new is warmed.
+
+So it is one call, `NoteDirectChat(account, Opened | Exchanged)`, and the binding decides what each means for the
+link (start a mark and dial ahead, or extend one). The event stays because the two differ: a received message must not
+start a dial on its own. The marks' 1 s expiry (`TickWarmth`, today driven by the hub's tick) becomes the binding's own
+timer.
+
+**Who an account's devices are** is records' answer, not the network's: `PeerAccess::PeerIdsOf` takes it from the
+owner's `devices_of` port, which the orchestrator fills from the account-card service
+(`MeshDeliveryOrchestrator.cpp:233`, `card_service_.DevicesOf`: the devices the account's kept card lists). Records
+never ask the port for it. The binding adds only what the network itself learns: a PeerId named in an address it was
+told (`PeerAccess::NoteAlias`, from a contact's or the directory's multiaddrs). So `PeerReach` has no devices call;
+`net_binding` takes records' `DevicesOf(account)` when it builds the bundle.
 
 **Not records' need, so not a port:** the mesh's reachability, its probe and UPnP, its link count, its last start error,
 the relays' load. They are the network's own state for the app's status and settings; the app reads them from the
@@ -110,6 +134,10 @@ running mesh and hands them over as one bundle; nothing else in it decides anyth
 **What moves there** (class i above): the Amp transports (direct chat, account card, relay, relay watch, store channel,
 relay identity, chat history, chat blobs), `PeerPort`, `PeerRpc`, `PeerAccess`, `MessagingShellPorts`, and
 `HubMeshOwner` (the app's view of its mesh owner). Their real-Amp tests move with them.
+
+**What the app may include from it:** `interface.txt` lists `PeerPort.h` and `PeerRpc.h` under `[app]`, and
+`HubMeshOwner.h` and the `RecordsNetwork` builder under `[composition]`; the app's include check refuses anything not
+listed. Forwarding headers at the old delivery and messaging paths stay until the app has moved (R4).
 
 **The hubs stay composition.** `ConversationsHub::AttachToMesh` today builds the transports from the mesh. It takes
 a `RecordsNetwork` bundle instead (the ports above, built by `net_binding` from the mesh owner), and `DetachFromMesh`
@@ -147,6 +175,8 @@ reproduces today's classes exactly (a test pins each).
   with the mesh's owner first, since its shape depends on step 3.
 - **Step 3:** the mesh's live, reach and media plane joining comms' live as one unit; across repos, planned with the
   mesh's owner.
-- **media**'s two includes of `mesh/types/MediaChannel.h` (the engine and the video level profile): the mesh's vocabulary
-  in a unit the graph says knows no network; on the vocabulary list, for step 2.
+- **media**'s two includes of `mesh/types/MediaChannel.h` (the engine and the video level profile): on the vocabulary
+  list until step 2 decides what it is. If it is a value media and live must mean identically (a stream's kind, say),
+  it stays a shared value, under whatever name and home step 2 gives it; if it is live's own word, it moves to live and
+  media takes what it needs through live's port.
 - **The identity step:** the directory's and contacts' words leaving `mesh/types`, in core and records together.
