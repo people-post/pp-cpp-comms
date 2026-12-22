@@ -3,9 +3,10 @@
 
 peer_rpc's files leave `pp::delivery` for `pp::peer_rpc`; net_binding's leave `pp::delivery` and `pp::messaging` for
 `pp::net_binding`. Each module gets its `types/Names.h` (the names its code reads unqualified, as every module has).
-The old names of the public headers' declarations (each module's interface.txt) live on for one release as aliases,
-all of them in one header per module and old namespace (`Deprecated<Old>Aliases.h`), which each public header includes
-at its end; removing them is deleting those headers and their include lines.
+Every renamed file reads its module's names. A qualified name that moved (`delivery::PeerPorts`) takes its new
+namespace. The old names of the public headers' declarations (each module's interface.txt) live on for one release as
+aliases, one header per public header (`<module>/deprecated/<Header>.h`), which that header includes at its end;
+removing them is deleting `deprecated/` and those include lines.
 
 Run once from the repository root; the commit it makes has no hand edits. It is kept for the record:
 
@@ -117,20 +118,22 @@ def declared(header: Path, namespace: str) -> list[tuple[str, str]]:
     return names
 
 
-def alias_header(module: str, old: str, names: list[tuple[str, str]], headers: list[str]) -> str:
-    includes = "\n".join(f'#include "{module}/{h}"' for h in headers)
-    lines = []
+def alias_header(module: str, old: str, names: list[tuple[str, str]], header: str) -> str:
+    lines: list[str] = []
+    run: list[str] = []  # consecutive using-declarations, sorted as clang-format sorts them
     for kind, name in names:
         if kind == "type":
-            lines.append(f"using {name} = ::pp::{module}::{name};")
+            lines += sorted(run) + [f"using {name} = ::pp::{module}::{name};"]
+            run = []
         else:
-            lines.append(f"using ::pp::{module}::{name};")
-    body = "\n".join(lines)
+            run.append(f"using ::pp::{module}::{name};")
+    body = "\n".join(lines + sorted(run))
     return f"""#pragma once
-// Deprecated: the old names of {module}'s public declarations in `pp::{old}`, for one release (records-off-network R4;
-// pp-specs CS002: a module's namespace is `pp::<module>`). Write `pp::{module}::…`. This header goes in a later
-// release; nothing inside comms uses these names (scripts/check/check_module_edges.py).
-{includes}
+// Deprecated: the old names of {module}/{header}'s declarations in `pp::{old}`, for one release (records-off-network
+// R4; pp-specs CS002: a module's namespace is `pp::<module>`). Write `pp::{module}::…`. This header goes in a later
+// release; nothing inside comms uses these names (scripts/check/check_module_edges.py). {header} includes it at its
+// end, so the names are there for whoever includes {header}.
+#include "{module}/{header}"
 
 namespace pp::{old} {{
 {body}
@@ -139,14 +142,26 @@ namespace pp::{old} {{
 
 
 def main() -> int:
-    # The names that move, by old namespace, before any file changes.
+    # The names that move, by old namespace, before any file changes; and each public header's own.
+    public = {(m, h): declared(MODULES / m / h, o) for m, hs in PUBLIC.items() for h, o in hs.items()}
     moved: dict[str, dict[str, list[tuple[str, str]]]] = {}
-    for module, headers in PUBLIC.items():
-        for header, old in headers.items():
-            moved.setdefault(module, {}).setdefault(old, [])
-            for decl in declared(MODULES / module / header, old):
-                if decl not in moved[module][old]:
-                    moved[module][old].append(decl)
+    for module, olds in OLD.items():
+        for path in module_files(module):
+            if path.suffix != ".h":
+                continue
+            for old in olds:
+                for decl in declared(path, old):
+                    moved.setdefault(module, {}).setdefault(old, [])
+                    if decl not in moved[module][old]:
+                        moved[module][old].append(decl)
+    # A moved name the old module also declares would be ambiguous to rewrite: stop instead.
+    for module, by_old in moved.items():
+        for old, decls in by_old.items():
+            for path in (MODULES / old).rglob("*.h"):
+                for decl in declared(path, old):
+                    if decl in decls or ("type", decl[1]) in decls or ("function", decl[1]) in decls:
+                        print(f"{decl[1]}: in both {module} and {old} ({path})", file=sys.stderr)
+                        return 1
 
     for module, olds in OLD.items():
         for path in module_files(module):
@@ -156,16 +171,21 @@ def main() -> int:
                 new = new.replace(f"namespace pp::{old} {{", f"namespace pp::{module} {{")
                 new = new.replace(f"}} // namespace pp::{old}", f"}} // namespace pp::{module}")
                 new = new.replace(f'#include "{old}/types/Names.h"', f'#include "{module}/types/Names.h"')
-            # One include of the module's names where two old ones were.
+            # One include of the module's names where two old ones were, and one where none was.
             include = f'#include "{module}/types/Names.h"\n'
             first = new.find(include)
             if first != -1:
                 new = new[: first + len(include)] + new[first + len(include) :].replace(include, "")
-            # A qualified name that moved: its new namespace.
+            elif new != text and f"namespace pp::{module} {{" in new:
+                lines = new.split("\n")
+                at = max((i for i, line in enumerate(lines) if line.startswith(("#include", "#pragma once"))), default=-1)
+                lines.insert(at + 1, include.rstrip("\n"))
+                new = "\n".join(lines)
+            # A qualified name that moved: its new namespace, written as qualified as before.
             for other, by_old in moved.items():
                 for old, decls in by_old.items():
                     for _, name in decls:
-                        new = re.sub(rf"(?<![\w:])(?:::)?(?:pp::)?{old}::{name}\b", f"{other}::{name}", new)
+                        new = re.sub(rf"(?<![\w:])((?:::)?(?:pp::)?){old}::{name}\b", rf"\g<1>{other}::{name}", new)
             if new != text:
                 path.write_text(new)
 
@@ -173,16 +193,15 @@ def main() -> int:
         (MODULES / module / "types").mkdir(exist_ok=True)
         (MODULES / module / "types" / "Names.h").write_text(text)
 
-    for module, by_old in moved.items():
-        for old, decls in by_old.items():
-            headers = [h for h, o in PUBLIC[module].items() if o == old]
-            name = f"Deprecated{old.capitalize()}Aliases.h"
-            (MODULES / module / name).write_text(alias_header(module, old, decls, headers))
-            for header in headers:
-                path = MODULES / module / header
-                text = path.read_text().rstrip("\n")
-                path.write_text(f'{text}\n\n#include "{module}/{name}" // the old names, one release (deprecated)\n')
-            print(f"{module}/{name}: {len(decls)} names")
+    for module, headers in PUBLIC.items():
+        (MODULES / module / "deprecated").mkdir(exist_ok=True)
+        for header, old in headers.items():
+            decls = public[(module, header)]
+            (MODULES / module / "deprecated" / header).write_text(alias_header(module, old, decls, header))
+            path = MODULES / module / header
+            text = path.read_text().rstrip("\n")
+            path.write_text(f'{text}\n\n#include "{module}/deprecated/{header}" // the old names, one release\n')
+            print(f"{module}/deprecated/{header}: {len(decls)} names")
     return 0
 
 
