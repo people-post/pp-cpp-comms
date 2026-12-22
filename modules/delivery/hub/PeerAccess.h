@@ -89,7 +89,7 @@ public:
   /** `/pp/chat/…` (null while detached). */
   IDirectMessageClient* DirectChat() const { return direct_chat_.get(); }
   /** `/pp/account-card/1.0.0` (null while detached). */
-  AmpAccountCardTransport* AccountCards() const { return account_card_.get(); }
+  IAccountCardExchange* AccountCards() const { return account_card_.get(); }
   /** The direct-chat transport is attached and reaches `peer_key` now. */
   bool Reaches(const std::string& peer_key) const;
   /** A link to `peer_id` is up (a device's copy goes over it). */

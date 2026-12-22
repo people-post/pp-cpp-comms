@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/people/AccountCardRequest.h"
+#include "delivery/IAccountCardExchange.h"
 #include "delivery/PeerPort.h"
 
 #include "common/Error.h"
@@ -18,22 +19,20 @@ namespace pp::delivery {
  * account's card — reached as the targets say (the disclosure gate: a device outside the audience only over a link
  * already up). Codecs and checks stay Amp-free.
  */
-class AmpAccountCardTransport {
+class AmpAccountCardTransport : public IAccountCardExchange {
 public:
   using WorkerPost = std::function<void(std::function<void()>)>;
-  /** What to answer `request` from the device `remote_peer_id` (the link's authenticated PeerId). Worker thread. */
-  using Answer = std::function<AccountCardReply(const AccountCardRequest& request, const std::string& remote_peer_id)>;
 
   /** On `port` (the card protocol's). Null: every fetch fails. */
   AmpAccountCardTransport(std::shared_ptr<PeerPort> port, WorkerPost post_worker);
-  ~AmpAccountCardTransport();
+  ~AmpAccountCardTransport() override;
 
   AmpAccountCardTransport(const AmpAccountCardTransport&) = delete;
   AmpAccountCardTransport& operator=(const AmpAccountCardTransport&) = delete;
 
   void Start();
   void Stop();
-  void SetAnswer(Answer answer);
+  void SetAnswer(Answer answer) override;
   /** How a device is reached (set before Start; none: fully). */
   void SetTargets(PeerTargets targets);
 
@@ -42,7 +41,7 @@ public:
   static pp::amp::ChannelPolicy InboundPolicy();
   /** Ask device `peer_id` for a card; `on_done` once, on a worker thread (none given: the io lane). */
   void FetchAsync(const std::string& peer_id, const AccountCardRequest& request,
-                  std::function<void(Roe<AccountCardReply>)> on_done);
+                  std::function<void(Roe<AccountCardReply>)> on_done) override;
 
 private:
   struct Impl;

@@ -54,7 +54,7 @@ struct AmpAccountCardTransport::Impl {
 pp::amp::ChannelPolicy AmpAccountCardTransport::OpenPolicy() {
   // Card exchange shares by weight, after a call's audio and control (pp-specs traffic-classes TC001).
   pp::amp::ChannelPolicy policy = pp::amp::ControlJsonChannelPolicy();
-  policy.traffic = AmpTrafficClassOf(Lane::Messages);
+  policy.traffic = AmpTrafficClassOf(kLane);
   return policy;
 }
 

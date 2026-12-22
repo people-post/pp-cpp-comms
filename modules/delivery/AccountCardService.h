@@ -1,6 +1,6 @@
 #pragma once
 
-#include "delivery/AmpAccountCardTransport.h"
+#include "delivery/IAccountCardExchange.h"
 #include "core/people/AccountKeyResolver.h"
 #include "core/people/OwnCards.h"
 #include "core/people/ContactsStore.h"
@@ -37,8 +37,8 @@ public:
   void SetReach(std::function<void(const std::string& peer_id, std::function<void(bool reached)> done)> reach) {
     reach_ = std::move(reach);
   }
-  /** Serve and ask over `transport`; null while the mesh is down. */
-  void Attach(AmpAccountCardTransport* transport);
+  /** Serve and ask over `exchange`; null while the network is down. */
+  void Attach(IAccountCardExchange* exchange);
 
   /** Ask device `peer_id` for `account_id`'s card; kept when it proves itself and lists that device. */
   void Fetch(const std::string& peer_id, const std::string& account_id,
@@ -84,7 +84,7 @@ private:
   void FetchReaching(const std::string& peer_id, const std::string& account_id,
                      std::function<void(Outcome, Roe<PeerCardRecord>)> on_done);
   std::mutex mutex_;
-  AmpAccountCardTransport* transport_ = nullptr;
+  IAccountCardExchange* exchange_ = nullptr;
   struct Asking {
     int64_t next_allowed_ms = 0; // util::MonotonicNowMs
     int tries = 0;
