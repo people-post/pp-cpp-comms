@@ -2,6 +2,8 @@
 // of a blob whose send failed after start, the server copy's delete, the log redaction of the link's token, and
 // the one-GET-per-failure rule of the download budget.
 #include "messaging/attachments/AttachmentClient.h"
+#include "content/testing/InMemoryObjectIndex.h"
+#include "messaging/attachments/AttachmentContent.h"
 #include "content/RelayFileTransfer.h"
 #include "messaging/attachments/AttachmentFetch.h"
 #include "messaging/attachments/AttachmentFetchWorkflow.h"
@@ -17,6 +19,7 @@
 #include "content/AttachmentContentCipher.h"
 #include "delivery/ChatPayloadCodec.h"
 #include "conversation/testing/InMemoryConversationStore.h"
+#include "messaging/AttachmentCache.h"
 #include "messaging/AttachmentSuppressionStore.h"
 #include "messaging/ChatAttachmentPrepare.h"
 #include "messaging/AttachmentLimits.h"
@@ -442,6 +445,36 @@ TEST_F(AttachmentDownloadSuppressionTest, AStoreFailureAfterTheDownloadIsHeldBac
   workflow_.EnqueueFromMessage("t1", message);
   std::this_thread::sleep_for(std::chrono::milliseconds(300));
   EXPECT_EQ(Gets(), 1u);
+}
+
+// Locked while the bytes were on their way: with no key nothing can be stored, and the download ends as if it had
+// not run (no failure, nothing held back, nothing written); the look after the next unlock asks again by itself.
+TEST_F(AttachmentDownloadSuppressionTest, ADownloadThatFindsNoKeyAtStoreEndsAsIfNotRun) {
+  workflow_.SetDownloadPolicy(AttachmentDownloadPolicy::AlwaysAuto);
+  const auto content = MakeInMemoryIndexedCasStore(dir_.string(), "test");
+  workflow_.SetContent(content);
+  ContentRef fields;
+  const ThreadMessage message = Message(server_.Origin(), "m-lock", &fields);
+  const std::string cipher = cipher_;
+  std::atomic<bool> lock_on_get{true};
+  server_.SetHandler([this, cipher, &lock_on_get](const ScriptedHttpServer::Request&) {
+    if (lock_on_get.exchange(false)) {
+      workflow_.ClearDek(); // the profile locks while the bytes are on their way
+    }
+    return ScriptedHttpServer::Reply{.status = 200, .headers = {}, .body = cipher};
+  });
+  const std::string key = "t1|" + AttachmentHashHex(fields.content_hash);
+  workflow_.EnqueueFromMessage("t1", message, /*force=*/true);
+  ASSERT_TRUE(WaitFor([&] { return Gets() == 1u && !workflow_.ForcedForTest(key); })) << "the tapped download ended";
+  EXPECT_NE(State(fields), AttachmentFetchWorkflow::DownloadState::Failed) << "not shown as a failure";
+  EXPECT_FALSE(suppression_->IsSuppressed("t1", fields.content_hash)) << "not held back as a spent download";
+  EXPECT_FALSE(AttachmentBlobExists(*content, fields.content_hash)) << "nothing written";
+
+  // Unlocked: the chat's look queues it again by itself, and this time it is stored.
+  ASSERT_TRUE(workflow_.SetDek(TestDek()));
+  workflow_.EnqueueFromMessage("t1", message);
+  ASSERT_TRUE(WaitFor([&] { return State(fields) == AttachmentFetchWorkflow::DownloadState::Ready; }));
+  EXPECT_EQ(Gets(), 2u);
 }
 
 TEST_F(AttachmentDownloadSuppressionTest, AFailedDownloadIsNotFetchedAgainUntilTheRetryTap) {
