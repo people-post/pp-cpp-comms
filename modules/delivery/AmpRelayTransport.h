@@ -3,6 +3,7 @@
 #include "core/net/RelayLink.h"
 #include "core/net/RelayTransport.h"
 #include "core/types/ProtocolIds.h"
+#include "delivery/IRelayLinks.h"
 #include "delivery/PeerPort.h"
 
 #include <atomic>
@@ -41,7 +42,7 @@ Roe<RelayAnswer> ReadRelayAmpAnswer(const std::string& frame);
  * Call blocks until the answer: a worker thread, never the io lane. Errors: no answer is Err::Network Unreachable (no
  * link, no channel) or Timeout.
  */
-class AmpRelayTransport : public IRelayTransport {
+class AmpRelayTransport : public IRelayLink {
 public:
   /** The relay protocol's port (RelayCallPolicy; several transports may share one). */
   AmpRelayTransport(std::shared_ptr<PeerPort> port, std::string relay_peer_id, std::vector<std::string> hints);
@@ -55,7 +56,7 @@ public:
    * The mesh is going (its port with it): every call from now on is refused (Unreachable) without touching the port.
    * A call already under way ends on its own deadline. Any thread.
    */
-  void Detach() { detached_.store(true, std::memory_order_release); }
+  void Detach() override { detached_.store(true, std::memory_order_release); }
   /** How long a call waits for its answer (8 s; tests shorten it). */
   void SetAnswerTimeoutForTest(std::chrono::milliseconds timeout) { answer_timeout_ = timeout; }
 

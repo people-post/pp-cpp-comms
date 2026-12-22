@@ -70,6 +70,7 @@ if(NOT PP_HEADLESS)
       MeshAudience.cpp
       AmpDirectChatTransport.cpp
       AmpRelayTransport.cpp
+      AmpRelayLinks.cpp
       AmpStoreChannel.cpp
       AmpRelayWatch.cpp
       AmpAccountCardTransport.cpp

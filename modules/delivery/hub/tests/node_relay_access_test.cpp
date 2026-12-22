@@ -6,6 +6,8 @@
 #include "core/error/AppError.h"
 #include "amp/link/InboundReply.h"
 #include "mesh/testing/mesh_test_harness.h"
+#include "delivery/AmpRelayLinks.h"
+#include "delivery/AmpRelayTransport.h"
 #include "delivery/PeerPort.h"
 #include "delivery/testing/PumpInBackground.h"
 #include "amp/L3/ChannelPolicy.h"
@@ -73,7 +75,7 @@ protected:
   /** The mesh is up: A's ports (its relay calls and watches) on the harness's runtime. */
   void Attach() {
     ports_a_ = AmpPeerPorts(*mesh_->runtime_a);
-    access_.AttachMesh(*ports_a_, {});
+    access_.AttachMesh(AmpRelayLinks(*ports_a_), {});
   }
   /** The calls block, as on a worker: the harness is driven meanwhile, as a product's driver thread does. */
   void PumpInBackground() {
@@ -571,7 +573,7 @@ TEST_F(NodeRelayAccessTest, TheRelaysANodeNamesAreNamedToTheMeshBeforeItIsDialle
   const std::string relay_b = "Qm" + std::string(44, 'b');
   using Named = std::vector<std::pair<std::string, std::vector<std::string>>>;
   RecordingPorts ports(*mesh_->runtime_a);
-  access_.AttachMesh(ports, {});
+  access_.AttachMesh(AmpRelayLinks(ports), {});
   EXPECT_TRUE(ports.log->Taken().empty()) << "the listed node names none";
 
   NodeClaimCode code{.peer_id = mesh_->peer_id_b, .secret = "s3cret", .addrs = {mesh_->ma_b}};
@@ -585,7 +587,7 @@ TEST_F(NodeRelayAccessTest, TheRelaysANodeNamesAreNamedToTheMeshBeforeItIsDialle
   list.relays[0].relays = {relay_a, relay_b};
   ASSERT_TRUE(access_.Store()->Replace(list));
   access_.DetachMesh();
-  access_.AttachMesh(ports, {});
+  access_.AttachMesh(AmpRelayLinks(ports), {});
   EXPECT_EQ(ports.log->Taken(), (Named{{mesh_->peer_id_b, {relay_a, relay_b}}})) << "named again at the attach";
   access_.DetachMesh();
   EXPECT_EQ(access_.ClaimTransport(code), nullptr) << "no mesh: nothing named, nothing dialled";
@@ -596,7 +598,7 @@ TEST_F(NodeRelayAccessTest, TheRelaysANodeNamesAreNamedToTheMeshBeforeItIsDialle
 // read timeout, its link kept warm).
 TEST_F(NodeRelayAccessTest, ItOpensTheRelayProtocolWithTheReleasedPolicies) {
   RecordingPorts ports(*mesh_->runtime_a);
-  access_.AttachMesh(ports, {});
+  access_.AttachMesh(AmpRelayLinks(ports), {});
   ASSERT_EQ(ports.made.size(), 3u);
   EXPECT_EQ(ports.made[0].first, "/pp/rpc/relay/1.0.0");
   EXPECT_EQ(ports.made[1].first, "/pp/rpc/relay/1.0.0");

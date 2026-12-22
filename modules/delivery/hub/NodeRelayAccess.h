@@ -1,9 +1,7 @@
 #pragma once
 
-#include "delivery/AmpRelayTransport.h"
-#include "delivery/AmpStoreChannel.h"
 #include "core/net/NodeClaimCode.h"
-#include "delivery/IRelayWatch.h"
+#include "delivery/IRelayLinks.h"
 #include "delivery/NodeRelayMembers.h"
 #include "delivery/RelayInboxCoordinator.h"
 #include "delivery/hub/NodeRelayPayments.h"
@@ -15,7 +13,6 @@
 #include "core/net/internal/RelayRegistrationClient.h"
 #include "core/net/ProviderReceipts.h"
 #include "core/net/RelayRegistrationsWorkflow.h"
-#include "delivery/PeerPort.h"
 
 #include <functional>
 #include <memory>
@@ -29,9 +26,9 @@ namespace pp::delivery {
 
 /**
  * Our node relays at work: the list (OurNodeRelaysStore) and its workflow, and for each relay, while the mesh is
- * attached, its clients over Amp — one AmpRelayTransport (the mesh's full reach, no disclosure gate: a relay's operator
- * sees addresses) carrying the mailbox (RelayMailboxClient), our registration (RelayRegistrationClient) and a held
- * watch (AmpRelayWatch).
+ * attached, its clients over the network's relay links (IRelayLinks) — one link (the network's full reach, no disclosure
+ * gate: a relay's operator sees addresses) carrying the mailbox (RelayMailboxClient), our registration
+ * (RelayRegistrationClient) and a held watch (IRelayWatch).
  *
  * What it hands on: the inboxes messaging polls (after the https relays': never the preferred one), the relays our
  * registrations follow (keyed by NodeRelayKey; no push binding), and the card's `amp_relays` / `owned_relays`. A
@@ -67,11 +64,10 @@ public:
   /** A watch said mail is waiting (any thread): poll now. */
   void SetOnMail(std::function<void()> on_mail);
   /**
-   * The mesh is up: the relay protocol's ports are made on `ports` (a call's and a watch's; no disclosure gate: a
-   * relay's operator sees addresses), the watches' callbacks go to `post_worker`. The clients are built for the list
-   * now (Rebuild). Setup thread (the ports are made here).
+   * The mesh is up: the relays are reached by `links` (none: no relay can be reached, as detached), the watches'
+   * callbacks go to `post_worker`. The clients are built for the list now (Rebuild). Setup thread.
    */
-  void AttachMesh(PeerPorts& ports, std::function<void(std::function<void()>)> post_worker);
+  void AttachMesh(std::shared_ptr<IRelayLinks> links, std::function<void(std::function<void()>)> post_worker);
   /** The mesh goes: every watch stops and every client goes (before the mesh does). */
   void DetachMesh();
   /** The clients follow the list (an Add, a Remove, a start). Watches start for the relays we hold a registration at. */
@@ -172,17 +168,17 @@ public:
 private:
   struct Clients {
     std::string key;
-    std::shared_ptr<AmpRelayTransport> transport;
+    std::shared_ptr<IRelayLink> transport;
     std::shared_ptr<RelayMailboxClient> mailbox;
     std::shared_ptr<RelayRegistrationClient> registration;
     std::shared_ptr<IRelayWatch> watch;
     RelayId relay_id;
     std::shared_ptr<IRelayAudience> audience;
     /** The store's bytes channels (StoreReachOf). */
-    std::shared_ptr<AmpStoreChannelOpener> store_opener;
+    std::shared_ptr<IStoreChannelOpener> store_opener;
   };
   /** Our relay `relay_id`: its clients' transport when listed here, else one to `link` (none: no mesh). */
-  std::shared_ptr<AmpRelayTransport> OwnRelayTransport(const RelayId& relay_id, const NodeRelayLink& link);
+  std::shared_ptr<IRelayLink> OwnRelayTransport(const RelayId& relay_id, const NodeRelayLink& link);
   /** Our listed relay `relay_id`'s link; kNotListed, or kNotOurs for another account's. */
   Roe<NodeRelayLink> OwnedLink(const RelayId& relay_id) const;
   /** The owner's calls to our relay `relay_id`, reached as OwnRelayTransport reaches it (none: no mesh, no account). */
@@ -212,10 +208,7 @@ private:
   std::unique_ptr<NodeRelayPayments> payments_;
   AccountPorts account_ports_; // guarded by mu_
   mutable std::mutex mu_;
-  std::shared_ptr<PeerPort> call_port_; // guarded by mu_: the relay protocol, RelayCallPolicy
-  /** Makes a relay watch (null while detached): on the relay protocol's port with RelayWatchPolicy. Under mu_. */
-  std::function<std::shared_ptr<IRelayWatch>(RelayWatchOptions)> make_watch_;
-  std::shared_ptr<PeerPort> store_port_;                   // guarded by mu_: the store's bytes, RelayStoreChannelPolicy
+  std::shared_ptr<IRelayLinks> links_;                     // guarded by mu_: null while detached
   std::function<void(std::function<void()>)> post_worker_; // guarded by mu_
   RelayAuthSigner signer_;                                 // guarded by mu_
   std::function<void()> on_mail_;                          // guarded by mu_
@@ -224,13 +217,13 @@ private:
   struct Other {
     RelayId relay_id;
     std::string peer_id;
-    std::shared_ptr<AmpRelayTransport> transport;
+    std::shared_ptr<IRelayLink> transport;
     std::shared_ptr<RelayMailboxClient> client;
     int64_t proven_ms = 0;
   };
   std::vector<Other> others_; // guarded by mu_: the newest proven last
   /** Transports handed out (ClaimTransport, a pending invite's PaymentReach), detached with the mesh. */
-  std::vector<std::weak_ptr<AmpRelayTransport>> claims_; // guarded by mu_
+  std::vector<std::weak_ptr<IRelayLink>> claims_; // guarded by mu_
 };
 
 } // namespace pp::delivery

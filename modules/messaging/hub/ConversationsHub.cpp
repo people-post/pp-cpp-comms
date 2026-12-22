@@ -39,6 +39,7 @@
 #include "account/hub/ContactCardExchange.h"
 #include "account/hub/ContactRefreshWorkflow.h"
 #include "delivery/PeerRequestAuth.h"
+#include "delivery/AmpRelayLinks.h"
 #include "core/people/RelayGrantSigner.h"
 #include "core/people/PeerCards.h"
 
@@ -1021,7 +1022,7 @@ Roe<void> ConversationsHub::AttachAmpMessagingStack() {
     });
   });
   // Our node relays on the same node: the relay's protocol, the mesh's full reach and no disclosure gate.
-  relays_.NodeRelays().AttachMesh(*ports, worker);
+  relays_.NodeRelays().AttachMesh(delivery::AmpRelayLinks(*ports), worker);
   peer_ports_ = std::move(ports);
   WireOurRelays(); // their inboxes and registrations join ours
   WireAttachmentDownloads();

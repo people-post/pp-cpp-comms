@@ -1,7 +1,6 @@
 #include "delivery/hub/NodeRelayAccess.h"
 
 #include "delivery/AmpRelayIdentity.h"
-#include "delivery/AmpRelayWatch.h"
 
 #include "core/error/AppError.h"
 #include "core/net/RelayAudience.h"
@@ -183,8 +182,7 @@ void NodeRelayAccess::SetAccountPorts(AccountPorts ports) {
   account_ports_ = std::move(ports);
 }
 
-std::shared_ptr<AmpRelayTransport> NodeRelayAccess::OwnRelayTransport(const RelayId& relay_id,
-                                                                      const NodeRelayLink& link) {
+std::shared_ptr<IRelayLink> NodeRelayAccess::OwnRelayTransport(const RelayId& relay_id, const NodeRelayLink& link) {
   const std::string key = NodeRelayKey(relay_id);
   std::lock_guard lock(mu_);
   for (const Clients& clients : clients_) {
@@ -192,22 +190,21 @@ std::shared_ptr<AmpRelayTransport> NodeRelayAccess::OwnRelayTransport(const Rela
       return clients.transport; // listed here
     }
   }
-  if (call_port_ == nullptr || link.peer_id.empty()) {
+  if (links_ == nullptr || link.peer_id.empty()) {
     return nullptr;
   }
   // Not listed on this device (another device of ours invited): reached at the opening's link.
   if (!link.relays.empty()) {
-    call_port_->NameRelays(link.peer_id, link.relays);
+    links_->NameRelays(link.peer_id, link.relays);
   }
-  auto transport =
-      std::make_shared<AmpRelayTransport>(call_port_, link.peer_id, RelayDialHints(link.peer_id, link.addrs));
-  std::erase_if(claims_, [](const std::weak_ptr<AmpRelayTransport>& held) { return held.expired(); });
+  auto transport = links_->Link(link.peer_id, RelayDialHints(link.peer_id, link.addrs));
+  std::erase_if(claims_, [](const std::weak_ptr<IRelayLink>& held) { return held.expired(); });
   claims_.push_back(transport);
   return transport;
 }
 
 Roe<void> NodeRelayAccess::RevokeAtRelay(const IssuedInvite& issued, const bool delete_mail) {
-  const std::shared_ptr<AmpRelayTransport> transport = OwnRelayTransport(issued.relay_id, issued.link);
+  const std::shared_ptr<IRelayLink> transport = OwnRelayTransport(issued.relay_id, issued.link);
   RelayAuthSigner signer;
   {
     std::lock_guard lock(mu_);
@@ -270,7 +267,7 @@ Roe<NodeRelayLink> NodeRelayAccess::OwnedLink(const RelayId& relay_id) const {
 }
 
 std::optional<RelayOwnerClient> NodeRelayAccess::OwnerClient(const RelayId& relay_id, const NodeRelayLink& link) {
-  std::shared_ptr<AmpRelayTransport> transport = OwnRelayTransport(relay_id, link);
+  std::shared_ptr<IRelayLink> transport = OwnRelayTransport(relay_id, link);
   RelayAuthSigner signer;
   {
     std::lock_guard lock(mu_);
@@ -348,17 +345,11 @@ void NodeRelayAccess::SetOnMail(std::function<void()> on_mail) {
   on_mail_ = std::move(on_mail);
 }
 
-void NodeRelayAccess::AttachMesh(PeerPorts& ports, std::function<void(std::function<void()>)> post_worker) {
-  std::shared_ptr<PeerPort> call = ports.Port(kRpcRelayProtocolId, RelayCallPolicy());
-  std::shared_ptr<PeerPort> watch = ports.Port(kRpcRelayProtocolId, RelayWatchPolicy());
-  std::shared_ptr<PeerPort> store = ports.Port(std::string(kRelayStoreProtocol), RelayStoreChannelPolicy());
+void NodeRelayAccess::AttachMesh(std::shared_ptr<IRelayLinks> links,
+                                 std::function<void(std::function<void()>)> post_worker) {
   {
     std::lock_guard lock(mu_);
-    call_port_ = std::move(call);
-    make_watch_ = [port = std::move(watch)](RelayWatchOptions options) -> std::shared_ptr<IRelayWatch> {
-      return std::make_shared<AmpRelayWatch>(port, std::move(options));
-    };
-    store_port_ = std::move(store);
+    links_ = std::move(links);
     post_worker_ = std::move(post_worker);
   }
   Rebuild();
@@ -368,9 +359,7 @@ void NodeRelayAccess::DetachMesh() {
   std::vector<Clients> going;
   {
     std::lock_guard lock(mu_);
-    call_port_ = nullptr;
-    make_watch_ = nullptr;
-    store_port_ = nullptr;
+    links_ = nullptr;
     post_worker_ = nullptr;
     going = std::move(clients_);
     clients_.clear();
@@ -390,13 +379,13 @@ void NodeRelayAccess::DetachMesh() {
   for (Other& other : others) {
     other.transport->Detach(); // a copy still holding it reaches no port either
   }
-  std::vector<std::weak_ptr<AmpRelayTransport>> claims;
+  std::vector<std::weak_ptr<IRelayLink>> claims;
   {
     std::lock_guard lock(mu_);
     claims = std::move(claims_);
     claims_.clear();
   }
-  for (const std::weak_ptr<AmpRelayTransport>& held : claims) {
+  for (const std::weak_ptr<IRelayLink>& held : claims) {
     if (const auto transport = held.lock()) {
       transport->Detach(); // a claim still under way reaches no port
     }
@@ -411,10 +400,10 @@ void NodeRelayAccess::Rebuild() {
     std::vector<Clients> next;
     for (const OurNodeRelay& relay : list.relays) {
       const std::string key = NodeRelayKey(relay.relay_id);
-      if (call_port_ != nullptr && !relay.relays.empty()) {
+      if (links_ != nullptr && !relay.relays.empty()) {
         // The relays its link names, tried by the mesh when its addresses do not answer. Again at each attach: a
         // mesh started anew knows none.
-        call_port_->NameRelays(relay.peer_id, relay.relays);
+        links_->NameRelays(relay.peer_id, relay.relays);
       }
       // A relay listed before keeps its clients (and its watch): a poll or a registration in flight holds them.
       auto kept = std::find_if(clients_.begin(), clients_.end(), [&key](const Clients& c) { return c.key == key; });
@@ -423,17 +412,15 @@ void NodeRelayAccess::Rebuild() {
         clients_.erase(kept);
         continue;
       }
-      if (call_port_ == nullptr) {
+      if (links_ == nullptr) {
         continue; // no mesh: no client
       }
       Clients clients{.key = key};
-      clients.transport = std::make_shared<AmpRelayTransport>(call_port_, relay.peer_id, relay.addrs);
+      clients.transport = links_->Link(relay.peer_id, relay.addrs);
       const auto audience = std::make_shared<NodeRelayAudience>(relay.peer_id);
       clients.relay_id = relay.relay_id;
       clients.audience = audience;
-      if (store_port_ != nullptr) {
-        clients.store_opener = std::make_shared<AmpStoreChannelOpener>(store_port_, relay.peer_id, relay.addrs);
-      }
+      clients.store_opener = links_->StoreOpener(relay.peer_id, relay.addrs);
       const std::string ours = ports_.account_id ? ports_.account_id() : std::string();
       clients.mailbox = std::make_shared<RelayMailboxClient>(clients.transport);
       clients.mailbox->SetAuthSigner(signer_);
@@ -471,7 +458,7 @@ void NodeRelayAccess::Rebuild() {
 }
 
 void NodeRelayAccess::StartWatchLocked(Clients& clients) {
-  if (clients.watch || !make_watch_) {
+  if (clients.watch || links_ == nullptr) {
     return;
   }
   RelayWatchOptions options;
@@ -505,7 +492,7 @@ void NodeRelayAccess::StartWatchLocked(Clients& clients) {
   };
   options.post_worker = post_worker_;
   options.now_ms = [] { return util::MonotonicNowMs(); };
-  clients.watch = make_watch_(std::move(options));
+  clients.watch = links_->Watch(std::move(options));
   clients.watch->Start();
 }
 
@@ -518,15 +505,14 @@ void NodeRelayAccess::Close() {
 
 std::shared_ptr<IRelayTransport> NodeRelayAccess::ClaimTransport(const NodeClaimCode& code) {
   std::lock_guard lock(mu_);
-  if (call_port_ == nullptr || code.peer_id.empty()) {
+  if (links_ == nullptr || code.peer_id.empty()) {
     return nullptr;
   }
   if (!code.relays.empty()) {
-    call_port_->NameRelays(code.peer_id, code.relays); // a node at home, reached through the relays it names
+    links_->NameRelays(code.peer_id, code.relays); // a node at home, reached through the relays it names
   }
-  auto transport =
-      std::make_shared<AmpRelayTransport>(call_port_, code.peer_id, RelayDialHints(code.peer_id, code.addrs));
-  std::erase_if(claims_, [](const std::weak_ptr<AmpRelayTransport>& held) { return held.expired(); });
+  auto transport = links_->Link(code.peer_id, RelayDialHints(code.peer_id, code.addrs));
+  std::erase_if(claims_, [](const std::weak_ptr<IRelayLink>& held) { return held.expired(); });
   claims_.push_back(transport);
   return transport;
 }
@@ -534,7 +520,7 @@ std::shared_ptr<IRelayTransport> NodeRelayAccess::ClaimTransport(const NodeClaim
 std::optional<NodeRelayReach> NodeRelayAccess::PaymentReach(const RelayId& relay_id) {
   const OurNodeRelaysList list = store_ ? store_->List() : OurNodeRelaysList{};
   std::lock_guard lock(mu_);
-  if (call_port_ == nullptr) {
+  if (links_ == nullptr) {
     return std::nullopt;
   }
   if (const OurNodeRelay* listed = list.Find(relay_id)) {
@@ -554,33 +540,32 @@ std::optional<NodeRelayReach> NodeRelayAccess::PaymentReach(const RelayId& relay
   // Invited, not added: its price may be read and a quote asked for before the person accepts.
   const NodeRelayLink& link = invite->link;
   if (!link.relays.empty()) {
-    call_port_->NameRelays(link.peer_id, link.relays);
+    links_->NameRelays(link.peer_id, link.relays);
   }
-  auto transport =
-      std::make_shared<AmpRelayTransport>(call_port_, link.peer_id, RelayDialHints(link.peer_id, link.addrs));
-  std::erase_if(claims_, [](const std::weak_ptr<AmpRelayTransport>& held) { return held.expired(); });
+  auto transport = links_->Link(link.peer_id, RelayDialHints(link.peer_id, link.addrs));
+  std::erase_if(claims_, [](const std::weak_ptr<IRelayLink>& held) { return held.expired(); });
   claims_.push_back(transport);
   return NodeRelayReach{.transport = transport, .audience = std::make_shared<NodeRelayAudience>(link.peer_id)};
 }
 
 Roe<RelayCertificate> NodeRelayAccess::CheckIdentity(const NodeRelayLink& link) const {
-  std::shared_ptr<AmpRelayTransport> transport;
+  std::shared_ptr<IRelayLink> transport;
   {
     std::lock_guard lock(mu_);
-    if (call_port_ == nullptr) {
+    if (links_ == nullptr) {
       return AppError::Network(Err::Network::Unreachable, "the mesh is not up: no relay can be reached over Amp");
     }
     if (!link.relays.empty()) {
-      call_port_->NameRelays(link.peer_id, link.relays);
+      links_->NameRelays(link.peer_id, link.relays);
     }
-    transport = std::make_shared<AmpRelayTransport>(call_port_, link.peer_id, link.addrs);
+    transport = links_->Link(link.peer_id, link.addrs);
   }
   return FetchAmpRelayIdentity(*transport, link.peer_id, link.relay_id, util::NowUnixMs());
 }
 
 std::shared_ptr<IRelayClient> NodeRelayAccess::AmpClient(const AmpRelay& relay, const RelaySendHooks& hooks) {
   const std::string key = NodeRelayKey(relay.relay_id);
-  std::shared_ptr<AmpRelayTransport> transport;
+  std::shared_ptr<IRelayLink> transport;
   std::string peer_id;
   RelayAuthSigner signer;
   {
@@ -597,7 +582,7 @@ std::shared_ptr<IRelayClient> NodeRelayAccess::AmpClient(const AmpRelay& relay, 
         return other.client;
       }
     }
-    if (call_port_ == nullptr) {
+    if (links_ == nullptr) {
       return nullptr;
     }
     // Its PeerId: what its first hint names after /p2p/ (the card's hints always end so: RelayDialHints).
@@ -610,7 +595,7 @@ std::shared_ptr<IRelayClient> NodeRelayAccess::AmpClient(const AmpRelay& relay, 
     if (peer_id.empty()) {
       return nullptr;
     }
-    transport = std::make_shared<AmpRelayTransport>(call_port_, peer_id, relay.hints);
+    transport = links_->Link(peer_id, relay.hints);
     signer = signer_;
   }
   auto proven = FetchAmpRelayIdentity(*transport, peer_id, relay.relay_id, util::NowUnixMs());
