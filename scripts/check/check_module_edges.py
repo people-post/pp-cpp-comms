@@ -2,7 +2,11 @@
 """Each module includes only what it builds on.
 
 A module's files (modules/<name>/, tests included) may include its own headers, the modules below it, pp-cpp-core's
-capabilities below it, and the pinned libraries every module may use (pp-cpp-common, -crypto, -amp, -mesh). SDL
+capabilities below it, and pp-cpp-common and -crypto. Amp and the mesh (amp/, mesh/, mesh/types/) are the binding
+modules' (net_binding, peer_rpc, live); elsewhere an include of them must be on a list of scripts/check/
+network_includes.txt, and every list only shrinks: an entry its file no longer includes fails, so does an include on no
+list. There is never a fourth list: a new file that needs Amp or the mesh goes into a binding module, or the design
+changes first (projects/records-off-network R3). SDL
 (<SDL3/…>) is media's alone: only its device backend includes it (pp-specs cpp-source-layout CS022). What a
 module builds on is cmake/PpComms.cmake's PP_CAPABILITY_BELOW_<name> table, read here, so the two cannot drift. The
 links are held by the build itself (a module linking a pp_* target above it fails its configure).
@@ -28,8 +32,42 @@ CORE = {
     "payment": {"payment"},
     "net": {"net"},
 }
-# The pinned libraries every module may include: pp-cpp-common, pp-cpp-crypto, pp-cpp-amp, pp-cpp-mesh.
-LIBRARIES = {"common", "crypto", "amp", "mesh"}
+# The pinned libraries every module may include: pp-cpp-common, pp-cpp-crypto.
+LIBRARIES = {"common", "crypto"}
+# Amp and the mesh: the binding modules include them freely; any other file only by an entry of network_includes.txt.
+NETWORK = {"amp", "mesh"}
+BINDING = {"net_binding", "peer_rpc", "live"}
+LISTS = {"calls", "mesh-types", "records"}
+
+
+def network_lists() -> dict[tuple[str, str], str]:
+    """(file under modules/, include) → the list it is on."""
+    path = ROOT / "scripts" / "check" / "network_includes.txt"
+    entries: dict[tuple[str, str], str] = {}
+    section = ""
+    for n, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        if line.startswith("["):
+            section = line.strip("[]")
+            if section not in LISTS:
+                sys.exit(f"{path.name}:{n}: [{section}] is no list (lists: {', '.join(sorted(LISTS))}; never a fourth)")
+            continue
+        parts = line.split()
+        if not section or len(parts) != 2:
+            sys.exit(f"{path.name}:{n}: an entry is '<file under modules/> <include>' under a list")
+        if (parts[0], parts[1]) in entries:
+            sys.exit(f"{path.name}:{n}: listed twice")
+        entries[(parts[0], parts[1])] = section
+    return entries
+
+
+def network_list_for(own: str, header: str) -> str:
+    """The list an include of Amp or the mesh by a module outside the binding ones belongs on."""
+    if header.startswith("mesh/types/"):
+        return "mesh-types"
+    return "calls" if own == "calls" else "records"
 
 
 def below() -> dict[str, set[str]]:
@@ -43,6 +81,8 @@ def below() -> dict[str, set[str]]:
 def main() -> int:
     table = below()
     modules = set(table)
+    listed = network_lists()
+    seen: set[tuple[str, str]] = set()
     files = subprocess.run(["git", "ls-files", "modules"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.split()
     wrong: list[str] = []
     for rel in files:
@@ -63,6 +103,20 @@ def main() -> int:
             top, rest = header.split("/", 1)
             if top == own or top in LIBRARIES:
                 continue
+            if top in NETWORK:
+                if own in BINDING:
+                    continue
+                key = (rel[len("modules/"):], header)
+                want = network_list_for(own, header)
+                if key not in listed:
+                    wrong.append(
+                        f"{rel}: {own} includes {header}, on no list: Amp and the mesh are the binding modules' "
+                        "(scripts/check/network_includes.txt only shrinks)"
+                    )
+                elif listed[key] != want:
+                    wrong.append(f"{rel}: {header} is on [{listed[key]}], belongs on [{want}]")
+                seen.add(key)
+                continue
             if top in modules:
                 if top not in allowed:
                     wrong.append(f"{rel}: {own} includes {header} ({top} is not below {own})")
@@ -73,6 +127,9 @@ def main() -> int:
                     wrong.append(f"{rel}: {own} includes {header} (core/{folder} is not below {own})")
                 continue
             wrong.append(f"{rel}: {own} includes {header} (not a module, pp-cpp-core or a pinned library)")
+    for (file, header), section in sorted(listed.items()):
+        if (file, header) not in seen:
+            wrong.append(f"scripts/check/network_includes.txt [{section}]: modules/{file} no longer includes {header}: take it off the list")
     for line in wrong:
         print(f"FAIL: {line}")
     if wrong:

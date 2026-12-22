@@ -52,11 +52,13 @@ Lands before R3.
 
 ## R3 — The check
 
-- [ ] `check_module_edges.py`: `amp/` and mesh proper only in `net_binding` and `live`; calls' files on a list that
+- [x] `check_module_edges.py`: `amp/` and mesh proper only in `net_binding` and `live`; calls' files on a list that
       only shrinks; `mesh/types/` outside those on a second list that only shrinks; a third list that only shrinks for
       the hub's files that still include mesh proper (`messaging/hub`: `MeshHost.h`, `Reachability.h`,
       `PeerReachSelect.h`, the circuit and media relay types, about 20 include lines), each entry naming the R4 item
-      that removes it. The check lands now and guards what R2 won; R4 empties the third list.
+      that removes it. The check lands now and guards what R2 won; R4 empties the third list. Built: the lists are
+      `scripts/check/network_includes.txt` (`[calls]` 37 include lines, `[mesh-types]` 37, `[records]` 13); the
+      binding modules are `net_binding`, `peer_rpc` and `live`.
 
 **Size:** about 80 lines (the check and its three lists).
 
@@ -89,10 +91,11 @@ own CI, not in ours.
 - [ ] `peer_rpc`: the peer RPC in a module of its own below messaging (below it: base, people, payment, net, content,
       delivery), allowed `amp/` and mesh proper like `net_binding`, which uses it. Released alone (v0.53.0), with no
       forwarding headers: nothing had pinned v0.52.0, and the app moves its includes in the same pin.
-- [ ] The check holds the floor: comms' CI fails when a module's link closure leaves its declared below-list
-      (`PP_CAPABILITY_BELOW_<module>`), either by reading the targets' link lists against the table or by a leg that
-      configures each module alone with only what its list names, whichever is smaller.
-- [ ] No fourth list, ever: a new file that needs `amp/` or mesh proper goes into a binding module (`net_binding`,
+- [x] The check holds the floor: comms' CI fails when a module's link closure leaves its declared below-list
+      (`PP_CAPABILITY_BELOW_<module>`). Built as the smaller of the two: `cmake/PpComms.cmake` refuses a `pp_*` name a
+      module's target links that is no target when the module is added, and `scripts/check/check_module_floors.sh`
+      (in the lint job) configures each module alone, so a link to a module not below it fails there.
+- [x] No fourth list, ever: a new file that needs `amp/` or mesh proper goes into a binding module (`net_binding`,
       `peer_rpc`, `live`), or the design changes first. The check's header says so.
 
 ## R4 — The app's surface
