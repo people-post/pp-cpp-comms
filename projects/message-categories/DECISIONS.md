@@ -8,7 +8,7 @@ Prefix **MK**. Status in [CURRENT_STATE.md](CURRENT_STATE.md); the architecture 
 ## MK001 — Four categories, every kind declared
 
 **Date:** 2026-12-21
-**Status:** Proposed (in review with the pull request that builds it).
+**Status:** Accepted 2026-12-21: direction Hongwei's, text settled in review; built in v0.46.0.
 **Decision:** A system message kind is a Signal (fresh or lost), an Ask (a machine question and its answer), a Fact
 (arrives or expires at its lifetime, applied once or again to the same effect) or a Local line (never sent). Each kind
 declares its category, audience, one lifetime and a sender rule, in one registry (`MessageKinds`). A kind that is not
@@ -23,7 +23,7 @@ by apps out there by its old meaning.
 ## MK002 — How a kind travels is derived
 
 **Date:** 2026-12-21
-**Status:** Proposed (in review with the pull request that builds it).
+**Status:** Accepted 2026-12-21: direction Hongwei's, text settled in review; built in v0.46.0.
 **Decision:** From the declaration: the carrier (lane for Signals, Asks and no-line Facts; stream for a Fact with a
 line or one released apps read there), the relay's `ttl_s` (the smallest fixed tier not shorter than the lifetime, else
 the full window), the age a receiver takes it at, how long its sender tries, how long its id is remembered, whether it
@@ -36,7 +36,7 @@ call message that waited 2–5 minutes is now dropped. Landed as its own commit,
 
 **Date:** 2026-12-21
 **Status:** The state-Fact rule withdrawn, 2026-12-21, with its only use (MK007: the relay holds membership, pp-specs
-NODE_RELAY_RECORDS.md § Membership); `FactField` is deleted. The stale rule stands.
+NODE_RELAY_RECORDS.md § Membership); `FactField` is deleted. The stale rule stands (built v0.46.0).
 **Decision (withdrawn):** ~~A state Fact names its subject and carries one field per author: a state and a version the
 author raises. A receiver keeps the highest version per field; two authors are two fields.~~
 **Decision (stands):** A Fact something can become of later says how a device that missed it learns it.
@@ -49,22 +49,22 @@ none.
 ## MK004 — Fact rules
 
 **Date:** 2026-12-21
-**Status:** Proposed (in review with the pull request that builds it). The lane-arrival and hand-over text withdrawn,
-2026-12-21, with its only use (MK007): ~~on the lane a Fact has arrived once it is handed to the relay, which keeps it
-for its tier; across a restart the sender keeps a mark per field of its own, "handed over at version n"
-(`HandOverMark`), and at a start sends the kept state when the mark is behind~~. The rest stands.
+**Status:** Accepted 2026-12-21: direction Hongwei's, text settled in review; built in v0.46.0. The lane-arrival and
+hand-over text withdrawn, 2026-12-21, with its only use (MK007): ~~on the lane a Fact has arrived once it is handed to
+the relay, which keeps it for its tier; across a restart the sender keeps a mark per field of its own, "handed over at
+version n" (`HandOverMark`), and at a start sends the kept state when the mark is behind~~. The rest stands.
 **Decision:** A Fact with a line rides the stream: held, retried, resent after a restart and mirrored to our other
 devices as any message of ours, for its lifetime. A Fact with no line rides the lane. An app that doesn't know a lane
 kind drops it unseen, so a no-line kind needs nothing more. A kind with a line carries a fallback text. On the lane a
-Fact's sender tries for the kind's lifetime while the app runs. A no-line Fact to our own devices rides the lane too. A Fact is never held as a stranger's message and never charged. The receiver
-refuses a sender its rule does not allow, and fails closed: a rule it cannot check (its port not bound) refuses. A Fact
-with no line never wakes. A Fact's line is in its own direct chat; elsewhere it shows as a Local line its receiver
-wrote.
+Fact's sender tries for the kind's lifetime while the app runs. A no-line Fact to our own devices rides the lane too. A
+Fact is never held as a stranger's message and never charged. The receiver refuses a sender its rule does not allow, and
+fails closed: a rule it cannot check (its port not bound) refuses. A Fact with no line never wakes. A Fact's line is in
+its own direct chat; elsewhere it shows as a Local line its receiver wrote.
 
 ## MK005 — Local lines are derived, with deterministic ids
 
 **Date:** 2026-12-21
-**Status:** Proposed (in review with the pull request that builds it).
+**Status:** Accepted 2026-12-21: direction Hongwei's, text settled in review; built in v0.46.0.
 **Decision:** A Local line is written from what a device reads, with an id derived from its type and subject
 (`LocalLineId`), only when its fact is new to the chat. An account-scoped line is derivable on every device of the
 account (two devices that read the same answers write the same lines). Device-scoped lines are named as the exception:
@@ -79,9 +79,9 @@ so a no-line Fact needs no gate (MK004). Nothing of it is built.
 ## MK007 — The node relay invite: one opening; the relay holds membership
 
 **Date:** 2026-12-21
-**Status:** Proposed (in review with the pull request that builds it). Rewritten 2026-12-21 (v0.47.0) after pp-specs
-moved membership to the relay (NODE_RELAY_RECORDS.md § Membership): the first text — one state Fact with the owner's
-and the invitee's versioned fields, its later states on the lane — is withdrawn with its code.
+**Status:** Accepted 2026-12-21: the relay holds membership (Hongwei); built in v0.47.0. Rewritten 2026-12-21 (v0.47.0)
+after pp-specs moved membership to the relay (NODE_RELAY_RECORDS.md § Membership): the first text — one state Fact with
+the owner's and the invitee's versioned fields, its later states on the lane — is withdrawn with its code.
 **Decision:** `node_invite` is one opening: a line in the 1:1 chat on the stream, stale-safe, with Join / Not now on
 the invitee's line and a fallback text. Its sender rule and audience are a contact. Nothing else travels between the
 apps: the relay holds membership. The owner's line reads waiting → joined → ended: joined when its relay's
@@ -123,8 +123,8 @@ fill, but gap sync never asks for a closed seq: a kind that needs its records on
 A stream kind with a line always carries a fallback text, for as long as it is declared, released or not: a build older
 than the kind would hide it otherwise. `released` no longer excuses a fallback. The only exceptions are the eight kinds
 released before this decision (`group_invite`, `call_summary`, `initiation_offer`, `initiation_accept`,
-`charge_required`, `promise_offer`, `promise_accept`, `promise_outcome`): every build that hides an unknown kind declares
-them. That list is closed. The registry test holds both rules.
+`charge_required`, `promise_offer`, `promise_accept`, `promise_outcome`): every build that hides an unknown kind
+declares them. That list is closed. The registry test holds both rules.
 
 Receiving side only: no wire change, no new field, nothing a sender does differently.
 
