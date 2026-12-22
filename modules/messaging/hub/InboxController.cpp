@@ -248,17 +248,7 @@ void InboxController::AfterMessageEdited(const std::string& thread_id, const Thr
     updated.preview = after.text;
     (void)store_.UpsertThread(updated); // updated_at untouched: an edit does not move the chat up the list
   }
-  if (on_thread_changed_) {
-    if (AppRuntime::IsRunning()) {
-      AppRuntime::PostUI([this]() {
-        if (on_thread_changed_) {
-          on_thread_changed_();
-        }
-      });
-    } else {
-      on_thread_changed_();
-    }
-  }
+  NotifyThreadChanged();
 }
 
 void InboxController::AfterMessageDeleted(const std::string& thread_id, const ThreadMessage& original) {
@@ -313,17 +303,7 @@ void InboxController::AfterMessageDeleted(const std::string& thread_id, const Th
     }
     if (row_updated) {
       // Reached from workers too (delete for everyone, a peer's retract): the UI refresh runs on the UI thread.
-      if (on_thread_changed_) {
-        if (AppRuntime::IsRunning()) {
-          AppRuntime::PostUI([this]() {
-            if (on_thread_changed_) {
-              on_thread_changed_();
-            }
-          });
-        } else {
-          on_thread_changed_();
-        }
-      }
+      NotifyThreadChanged();
     }
   }
 }
@@ -601,9 +581,16 @@ void InboxController::SetOnThreadChanged(ThreadChangedCallback callback) {
 }
 
 void InboxController::NotifyThreadChanged() {
-  if (on_thread_changed_) {
-    on_thread_changed_();
+  if (!on_thread_changed_) {
+    return;
   }
+  if (!AppRuntime::IsRunning()) {
+    on_thread_changed_();
+    return;
+  }
+  // On the UI thread, whatever thread changed the row: the callback refreshes the app's lists. The task holds its own
+  // copy of the callback, so it touches nothing of the controller's if it runs after the controller is gone.
+  AppRuntime::PostUI([callback = on_thread_changed_]() { callback(); });
 }
 
 PeerDisplayLabel InboxController::ResolveThreadLabel(const Thread& thread) const {

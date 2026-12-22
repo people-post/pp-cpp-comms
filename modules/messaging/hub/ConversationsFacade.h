@@ -257,7 +257,8 @@ public:
   Roe<void> NameAiThreadFromFirstMessage(const std::string& thread_id, const std::string& first_message);
   Roe<Thread> FindOrCreateDirectThread(const std::string& contact_id, ThreadChannel channel);
   void NotifyThreadChanged();
-  /** A receive path's callback too: it may post, never wait (SetOnMessagesChanged). */
+  /** Runs on the UI thread while the runtime runs, posted from whichever thread changed the list (a receive path's
+   *  too): it never waits for the session's thread (SetOnMessagesChanged). */
   void SetOnThreadChanged(std::function<void()> callback);
   PeerDisplayLabel ResolveThreadLabel(const Thread& thread);
   /** The name a message's sender (a contact id, or a group member's account id) shows; `trust` says how sure it is. */
