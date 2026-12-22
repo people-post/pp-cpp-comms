@@ -139,7 +139,8 @@ relay identity, chat history, chat blobs), `PeerPort`, `PeerRpc`, `PeerAccess`, 
 under `[app]`, and `HubMeshOwner.h`, the `RecordsNetwork` builder and `AmpDirectChatTransport.h` (the app's probes)
 under `[composition]`; the app's include check refuses anything not listed. Forwarding headers at the five old
 delivery and messaging paths stay until the app's pin of R2's release has moved its includes; any release after that
-drops them, at the latest R4's removal release (PHASES R4).
+drops them, at the latest R4's removal release (PHASES R4). Since v0.53.0 `PeerPort.h` and `PeerRpc.h` are
+`peer_rpc`'s (its own `interface.txt`), and their two forwarding headers are gone; three remain.
 
 **The hubs stay composition.** `ConversationsHub::AttachToMesh` today builds the transports from the mesh. It takes
 a `RecordsNetwork` bundle instead (the ports above, built by `net_binding` from the mesh owner), and `DetachFromMesh`

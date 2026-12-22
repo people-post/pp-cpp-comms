@@ -88,7 +88,7 @@ R2 moved it into `net_binding`, which links the messaging hub, though its files 
 the mesh; a consumer building only the modules it uses then had to build messaging to have it, and found that in its
 own CI, not in ours.
 
-- [ ] `peer_rpc`: the peer RPC in a module of its own below messaging (below it: base, people, payment, net, content,
+- [x] `peer_rpc`: the peer RPC in a module of its own below messaging (below it: base, people, payment, net, content,
       delivery), allowed `amp/` and mesh proper like `net_binding`, which uses it. Released alone (v0.53.0), with no
       forwarding headers: nothing had pinned v0.52.0, and the app moves its includes in the same pin.
 - [x] The check holds the floor: comms' CI fails when a module's link closure leaves its declared below-list
@@ -129,7 +129,16 @@ Accepted for R4 (review of R2, 2026-12-22), not built yet:
       records). `ConversationsHub::Mesh()` is deprecated by doc comment (the app reads its mesh owner; the shell ports in
       `net_binding` read the owner too).
 - [ ] The app told what to read instead and which include paths changed (`PeerPort.h`, `PeerRpc.h` from
-      `net_binding`, listed in its `interface.txt`); the release and its pin order lined up.
+      `peer_rpc` since v0.53.0, listed in its `interface.txt`); the release and its pin order lined up.
+- [ ] **The namespaces of the moved files** (for decision): `peer_rpc`'s files keep `pp::delivery` and `net_binding`'s
+      keep `pp::delivery` and `pp::messaging`, against CS006 (a module's namespace is its name). Either they follow
+      their modules at R4's cut (`pp::peer_rpc`, `pp::net_binding`), with the old names kept one release as aliases
+      in the old namespaces (`using`, deprecated by doc comment) so the app's pin moves only includes, then removed
+      with the forwarding headers; or they stay, and CS006 gets a written exception for the two modules.
+      **Recommended: follow at R4's cut.** A file's namespace then says which module it is in, the source rules and
+      the edges check read one name per module, and the cost is one rename in comms plus the app's sites at a pin
+      that already moves its includes; the aliases keep that pin from widening. Staying keeps a second meaning on
+      `pp::delivery` (records and the network's binding), the separation this project exists to make.
 - [ ] After the app has moved: the deprecated members and the forwarding headers removed (a later release).
       **Removal point of the three forwarding headers left** (`net_binding/compat/`: `delivery/AmpDirectChatTransport.h`,
       `messaging/hub/MessagingShellPorts.h`, `messaging/hub/HubMeshOwner.h`; the peer RPC's two went with v0.53.0):

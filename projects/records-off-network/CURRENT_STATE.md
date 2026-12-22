@@ -1,7 +1,8 @@
 # Records off the network — current state
 
 **Updated:** 2026-12-22
-**Phase:** R1, R2 and R2b built (this PR); R3, the check, and R4 in the next PR.
+**Phase:** R1, R2 and R2b released (v0.52.0); the peer RPC's own module released (v0.53.0); R3, the check, built (this
+PR); R4 next, on this branch.
 
 Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
 
@@ -60,6 +61,13 @@ Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
      no record registers a node, so it is not the records' port: the first piece of R4's app network surface). Its
      source checks of the moved files (`peer_link_io_lock_wiring_test`'s three, `send_path_io_lock_wiring_test`'s
      contact registration, `statusbar_io_lock_wiring_test`'s ports) are this repository's now and drop there.
+5. **The peer RPC's module** (v0.53.0, #120): `PeerPort` and `PeerRpc` in `peer_rpc`, below messaging; a consumer that
+   builds only what it uses found that `net_binding` raised their floor to messaging. No forwarding headers.
+6. **R3 — the check** (this PR): Amp and the mesh only in the binding modules (`net_binding`, `peer_rpc`, `live`);
+   everything else on `scripts/check/network_includes.txt`, three lists that only shrink, never a fourth. Each
+   module's floor is what its files need: a module configured alone links only what is below it
+   (`scripts/check/check_module_floors.sh`, a lint step). Five unused mesh includes gone first.
+   `NotifyThreadChanged` posts to the UI thread like an edit's and a delete's notification.
 
 ## What R1 changed in the design
 
