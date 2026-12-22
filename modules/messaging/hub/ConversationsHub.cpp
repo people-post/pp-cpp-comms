@@ -183,10 +183,26 @@ void ConversationsHub::DetachFromMesh() {
   // Our node relays' clients open on the node's ports: detached first (a poll still holding one is refused without
   // touching them); their inboxes and registrations are rebuilt at the next attach.
   relays_.NodeRelays().DetachMesh();
+  ReleaseTransportHolders();
   if (mesh_messaging_) {
     mesh_messaging_->DetachAmpTransports();
   }
   peer_ports_.reset(); // after everything on it
+}
+
+void ConversationsHub::ReleaseTransportHolders() {
+  // The hub's holders of the peer blob transport let go of it before it goes (at a detach, and at a re-attach, which
+  // replaces it): the profile key's consumers and the downloads' peer client. WireAttachmentDownloads hands the new
+  // one out again.
+  if (!mesh_messaging_) {
+    return;
+  }
+  if (auto* peer_blob = mesh_messaging_->PeerBlobService(); peer_blob && secrets_ != nullptr) {
+    secrets_->UnregisterDekConsumer(peer_blob);
+  }
+  if (attachment_downloads_) {
+    attachment_downloads_->SetPeerClient(nullptr);
+  }
 }
 
 ConversationsHub::~ConversationsHub() {
@@ -1005,6 +1021,7 @@ Roe<void> ConversationsHub::AttachAmpMessagingStack() {
   // the last one. The transports move onto them before the old ones go.
   std::unique_ptr<delivery::PeerPorts> ports = delivery::MeshPeerPorts(mesh_owner_->Connectivity());
   const auto worker = [](std::function<void()> task) { AppRuntime::PostWorkerNormal(std::move(task)); };
+  ReleaseTransportHolders(); // the attach replaces the transports: nothing of ours may keep the old ones
   // Keep the same MeshDeliveryOrchestrator instance — timers / SyncInbox workers may already
   // hold `this`. Recreating here caused "mutex lock failed: Invalid argument" + segfault.
   mesh_messaging_->AttachAmpTransports(ports.get(), worker);
