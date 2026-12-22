@@ -117,7 +117,8 @@ hidden by the same rule.
 On receipt, in a 1:1 chat or a group, such a message is dropped unseen once its copy is acknowledged. Nothing of its
 body is kept. Its seq is closed as empty (`empty_closed_seqs`), as a refused message's is: sync does not wait on it, and
 a resend is a late fill, dropped again, not a rewind that would latch a private chat as compromised. The closed seq is
-the stream's form of the id a lane record leaves.
+the stream's form of the id a lane record leaves. A build that later learns the kind takes a copy of that seq as a late
+fill, but gap sync never asks for a closed seq: a kind that needs its records on every device brings its own catch-up.
 
 A stream kind with a line always carries a fallback text, for as long as it is declared, released or not: a build older
 than the kind would hide it otherwise. `released` no longer excuses a fallback. The only exceptions are the eight kinds
