@@ -56,7 +56,8 @@ Ordering and checkboxes: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.m
 8. **M6 — a guest's removal travels with the key.** v0.48.2 made a removal stick on every device that received it and
    gated every key on it, but a device that missed every `call_remove` still held the guest as Left, so a roster's
    newer join stamp could bring them back and the next key with them. MC007 (Hongwei, 2026-12-21): the removed set,
-   unsigned, rides in every key, invite and roster; union, explicit lifts, guests only. The design is in
+   unsigned, a counter per identity (odd removed, even readmitted), rides in every key, invite and roster;
+   merged by max, explicit lifts, guests only, kept on the rows across a restart. The design is in
    [DESIGN § A guest's removal and the key](DESIGN.md#a-guests-removal-and-the-key-mc007); the build follows in the
    same PR, with the direct pair's doorway limited to the current epoch.
 

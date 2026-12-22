@@ -112,27 +112,26 @@ node misses an add (the real stack; the lab shows no screens).
 **Requirement.** Nobody holds a call's key without the removals that key was rotated for. Who holds the key then
 follows who the call shows as in, for a removed guest; the other cases are listed below.
 
-**On the wire** (additive, both optional; released builds read named keys only and ignore them):
+**On the wire** (additive; released builds read named keys only and ignore them):
 
 | Field | On | What |
 |-------|----|------|
-| `removed: [{identity, epoch}]` | `call_media_key`, `call_invite`, `call_roster` | Every entry this device holds for the call |
-| `readmitted: [{identity, epoch}]` | the same | Every lift this device holds: an invite afresh of a removed guest, naming the entry's epoch |
+| `removals: [{identity, n}]` | `call_media_key`, `call_invite`, `call_roster` | The whole set this device holds for the call: per identity, odd `n` removed, even readmitted |
+| `n` | `call_remove` | The removal's number: the next odd one above what the remover holds |
 
-Per identity a device keeps the newest entry epoch and the newest lift epoch; the identity is removed while the entry
-is newer. Merging is a max per identity, so order and repeats do not matter, and nothing is lost by absence.
+Merging is a max per identity, so order and repeats do not matter, and nothing is lost by absence.
 
 **Where it is read and written** (calls only; the group's list is read through the existing standing port, MC002 3):
 
-- *Made:* applying a `call_remove` (an entry at the held epoch plus one); an invite afresh of a `Removed` guest (a lift
-  at that guest's entry epoch).
+- *Made:* sending a `call_remove` (the next odd `n`); an invite afresh of a `Removed` guest (the next even `n`).
 - *Carried:* every key the exchange sends (`Send`, `SendCurrent`, `ForInvite`, the resends) and every roster and invite,
   each with the whole set as it stands at sending.
-- *Taken:* from a sender in the call who is a member by this device's copy; merged; then each entry that is removed
-  and names a row labelled a guest marks it `Removed` (the existing removal: key gate, coordinator rotation). A lift
-  that takes an identity out of the set lifts its `Removed` row, so the guest may join again; today only the
-  inviter's own device does that.
-- *Bounded:* 32 identities with entries and 32 with lifts per call.
+- *Taken:* a `call_remove` or a set, through one sender check (`DecideCallRemove`); merged; then each identity whose
+  `n` is odd and whose row is labelled a guest becomes `Removed` (the existing removal: key gate, coordinator
+  rotation), and each whose `n` turned even has its `Removed` row lifted.
+- *Kept:* `removal_n` on the participant row (the larger of stored and written, like `brought_by` once known); the set
+  is rebuilt from the rows at start, a `Removed` row with none as 1.
+- *Bounded:* 32 identities per call; identities with no row here give way first.
 
 **The direct pair's doorway** takes a hello only under the current epoch, or the previous one within the key ring's
 3 s grace after a rotation, and only from a peer the key gate allows. Today it loads whatever epoch the hello names

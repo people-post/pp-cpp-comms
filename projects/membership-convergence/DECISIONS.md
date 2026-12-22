@@ -263,40 +263,53 @@ key. A re-invite of a removed guest has the opposite gap: it lifts `Removed` onl
 
 **Decision:**
 
-1. **The removed set.** Each entry is `{identity, epoch}`, where `epoch` is the first epoch the guest must not hold
-   (the epoch the removal's rotation mints; the device that applies a `call_remove` names its held epoch plus one).
-2. **It rides with the key.** The set goes inside `call_media_key` on every send and resend, and on `call_invite` and
-   `call_roster`. A device cannot adopt an epoch without the removals that epoch was minted for.
-3. **Union, and absence never lifts.** A receiver merges what it gets into what it holds. An entry leaves only by an
-   explicit lift: older apps and devices that missed a removal leave the entry out of what they send.
-4. **A re-invite lifts explicitly.** An invite afresh of a removed guest carries a lift `{identity, epoch}` naming the
-   entry it lifts, and the lift travels the same way as the set. An identity is removed while its newest entry is newer
-   than its newest lift, so a later removal (a newer epoch) is not undone by an old lift, as in G018 R2.
-5. **Only a labelled guest.** An entry applies only to a row labelled a guest (MC002 7). For anyone else it is held,
-   not applied, and the group's catch-up runs (MC002 5); nobody is dropped. A held entry applies if the row is later
-   labelled a guest.
-6. **From the group only.** A set or lift is taken from a sender in the call who is a member by this device's copy of
-   the group. From anyone else it is ignored and logged; the members carry the same entries.
-7. **Applying an entry** is the removal as today: the row becomes `Removed`, the key gate refuses it, and the key's
+1. **A counter per identity.** The call's removed set holds, per identity, a number `n`: odd is removed, even is
+   readmitted, 0 is never removed. A removal moves an even `n` to `n + 1`; a lift moves an odd `n` to `n + 1`.
+2. **It rides with the key.** The set (`removals: [{identity, n}]`) goes inside `call_media_key` on every send and
+   resend, and on `call_invite` and `call_roster`. A device cannot adopt a key without the removals it was minted for.
+3. **Merge is the max; absence never lifts.** A receiver keeps the larger `n` per identity. Older apps and devices
+   that missed a removal leave the identity out of what they send, which changes nothing.
+4. **`call_remove` carries its number** (`n`, additive): the remover sends the next odd number above what it holds,
+   and every device applies that number, so a copy applied again changes nothing. A `call_remove` without one (an
+   older app) is taken as the next odd number above what this device holds.
+5. **A re-invite lifts explicitly.** An invite afresh of a removed guest, from someone allowed to bring guests, moves
+   their `n` to the next even number, and the lift travels in the set like a removal. A later removal moves it on to
+   the next odd number, so an old lift cannot undo it.
+6. **One sender check.** A `call_remove` and a set are checked by the same rule (V062 3). With the group's list here,
+   a `call_remove` from the owner or an admin, and a set from any member in the call. With no list here (a guest's own
+   device, which can be the key's coordinator), both only about someone labelled a guest, as `call_remove` is today.
+   From anyone else, ignored and logged.
+7. **Only a labelled guest.** A removal applies only to a row labelled a guest (MC002 7). For anyone else it is held,
+   not applied, and the group's catch-up runs (MC002 5); nobody is dropped. A held removal applies if the row is
+   later labelled a guest.
+8. **Applying a removal** is the removal as today: the row becomes `Removed`, the key gate refuses it, and the key's
    coordinator rotates when that row held the key. A `Removed` row cannot rejoin by a roster's stamp, so the leak above
-   is closed on every device that holds the entry.
-8. **Bounds.** At most 32 entries and 32 lifts per call; beyond that they are ignored and logged.
+   is closed on every device that holds the removal. A lift that takes an identity out lifts its `Removed` row.
+9. **Bound.** At most 32 identities per call. When full, identities this device has no row for give way first;
+   beyond that, new ones are ignored and logged.
+10. **Restart.** Each row keeps its `removal_n` once it has had a removal or a lift (the store keeps the larger of
+    the stored and the written), and the set is rebuilt from the rows at start. A `Removed` row stored with no number
+    (a store without the field) rebuilds as 1.
 
 **Limits, stated:**
 
 - **The remover is not proven.** The set is unsigned: a member with a modified app can put a guest out (an invite
-  afresh with its lift brings them back) or fill the set up to its bound. A proven remover is MC007's alternative (a),
-  for when a product needs it.
+  afresh brings them back) or fill the set up to its bound. A proven remover is MC007's alternative (a), for when a
+  product needs it.
 - **An older app as the key's coordinator** mints and sends keys without the set. New devices keep what they hold, as
   absence lifts nothing, but a new device that missed every removal and takes its key from an older coordinator is no
   better off than before MC007.
-- **A restart** keeps `Removed` rows (they are stored) but rebuilds no entries. The device learns the set again from the
-  next key, invite or roster; until then it carries none, which costs the others nothing (3).
+- **An older app's `call_remove`** carries no number: a late resend of it after a re-invite can remove the guest again.
+- **A store that does not keep `removal_n`:** a `Removed` row rebuilds as 1 after a restart. That is right for a first
+  removal; after remove, re-invite and remove again across a restart, the restarted device carries 1 and may let the
+  guest back in locally. The app's session store has to keep the field for a restart to be fully right.
 
 **Rationale:** The removal is a call-scoped fact about guests, and the key is the one message everyone in the call
 must take. Riding with it makes "holds the key" follow "was told of the removal" without a new message, an ack or a
-signed format. Rules 3–5 make an unsigned set safe to merge: it only ever grows, a lift is as explicit as the removal,
-and it can reach no member.
+signed format. The carriage already ties the set to the key, so numbering removals by epoch would buy nothing; a
+counter per identity makes a removal and a lift unable to race from one state (each moves `n` past the other), and
+the max makes the merge order-free. Rules 3, 6 and 7 make an unsigned set safe to merge: it never shrinks by absence,
+it comes only from those a `call_remove` would, and it can reach no member.
 **Alternatives:**
 
 - (a) a signed removal record, relayed by any member and checked against the remover's standing: about twice the code
@@ -305,5 +318,7 @@ and it can reach no member.
   leak.
 - (d) the key only after an accept: a round trip before first audio, a guest stranded when their bringer has left, and
   floor apps' calls fail on a keyless invite.
+- Entries `{identity, epoch}` with separate lifts (the first draft): two lists and an epoch to pick on each device;
+  the counter does the same with one number.
 - A half-step (MC003's rejoin by roster stamp refused for a row the coordinator took out): not needed once the set
   rides with the key.

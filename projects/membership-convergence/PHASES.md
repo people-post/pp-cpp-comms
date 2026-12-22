@@ -82,7 +82,9 @@ symptoms 1–2: a device behind catches up at the next group copy, change or cal
 
 ## M6 — A guest's removal travels with the key (MC007)
 
-- [ ] The removed set and its lifts: entries, merge, bounds, the sender check, the guest-only rule (held otherwise).
+- [ ] The removed set: a counter per identity, merge by max, the bound, one sender check with `call_remove`, the
+      guest-only rule (held otherwise); `call_remove` carries `n`; `removal_n` kept on the rows, the set rebuilt at
+      start.
 - [ ] Carried in every key send and resend, every invite and every roster; a re-invite lifts.
 - [ ] The rejoin-by-stamp leak shown red in the bed (every `call_remove` dropped to one device), then green; a late
       joiner learns the set from its invite; the remover gone; a lift against a stale entry; absence lifts nothing.
@@ -90,5 +92,6 @@ symptoms 1–2: a device behind catches up at the next group copy, change or cal
 - [ ] CALLS.md (Removal, Key gate) and MESSAGE_CATEGORIES say the fields; the mixed-version run against the newest
       older tag.
 
-**Wire:** two optional fields on three messages (released builds ignore them). **Size:** M.
+**Wire:** one optional list on three messages and one optional number on `call_remove` (released builds ignore them).
+**Size:** M.
 
