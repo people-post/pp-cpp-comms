@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include "delivery/types/Names.h"
 
 namespace pp::delivery {
@@ -354,10 +355,19 @@ bool KeptAWeek(const std::string_view control_type) {
   return kind != nullptr && KeptAWeek(*kind);
 }
 
+bool UnknownKindWithoutFallback(const ThreadMessage& message) {
+  const std::string type = ControlTypeOf(message);
+  if (type.empty() || FindMessageKind(type) != nullptr) {
+    return false;
+  }
+  return std::all_of(message.text.begin(), message.text.end(),
+                     [](const unsigned char c) { return std::isspace(c) != 0; });
+}
+
 bool InTimeline(const ThreadMessage& message, const bool direct_thread) {
   const MessageKind* kind = KindOf(message);
   if (kind == nullptr) {
-    return true;
+    return !UnknownKindWithoutFallback(message); // MK009: shown by its fallback, or not at all
   }
   switch (kind->category) {
     case MessageCategory::Signal:
@@ -377,17 +387,26 @@ bool InTimeline(const ThreadMessage& message, const bool direct_thread) {
 
 bool HiddenInDirectThread(const ThreadMessage& message) {
   const MessageKind* kind = KindOf(message);
-  return kind != nullptr && kind->category == MessageCategory::Fact && !InTimeline(message, true);
+  if (kind == nullptr) {
+    return UnknownKindWithoutFallback(message);
+  }
+  return kind->category == MessageCategory::Fact && !InTimeline(message, true);
 }
 
 bool QuietByKind(const ThreadMessage& message) {
   const MessageKind* kind = KindOf(message);
-  return kind != nullptr && kind->line == MessageLine::Quiet;
+  if (kind == nullptr) {
+    return UnknownKindWithoutFallback(message);
+  }
+  return kind->line == MessageLine::Quiet;
 }
 
 bool MayWakeByKind(const ThreadMessage& message) {
   const MessageKind* kind = KindOf(message);
-  return kind == nullptr || (kind->line != MessageLine::None && kind->line != MessageLine::Quiet);
+  if (kind == nullptr) {
+    return !UnknownKindWithoutFallback(message);
+  }
+  return kind->line != MessageLine::None && kind->line != MessageLine::Quiet;
 }
 
 std::string LocalLineId(const std::string_view control_type, const std::string_view subject) {

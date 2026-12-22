@@ -177,14 +177,29 @@ bool KeptAWeek(const MessageKind& kind);
  * - a Fact is its line in the direct chat it travels in: none when it declares no line (a group's event in the 1:1 chat
  *   with its sender: the group's own chat has its line — a Local line its receiver wrote);
  * - a Local line always is;
- * - anything else (not System, no type, a type this app does not know) is, as its own text.
+ * - a type this app does not know is, by its fallback text; with none, it is not (MK009);
+ * - anything else (not System, no type) is, as its own text.
  */
 bool InTimeline(const ThreadMessage& message, bool direct_thread);
-/** A System row with no line in a 1:1 chat: `!InTimeline(message, true)` for a declared Fact. */
+/**
+ * A System message of a type this app does not declare, carrying no fallback text (MK009): no line, never news, never
+ * a wake. Received, it is dropped unseen with its seq consumed. One of an unknown type with a fallback shows by it.
+ */
+bool UnknownKindWithoutFallback(const ThreadMessage& message);
+/**
+ * A System row with no line in a 1:1 chat: `!InTimeline(message, true)` for a declared Fact, and an unknown kind without
+ * a fallback (MK009; in any chat).
+ */
 bool HiddenInDirectThread(const ThreadMessage& message);
-/** A line that is not news, by its kind (Quiet); a ByMessage kind's answer is its family's. */
+/**
+ * A line that is not news, by its kind (Quiet); a ByMessage kind's answer is its family's. True for an unknown kind
+ * without a fallback (MK009).
+ */
 bool QuietByKind(const ThreadMessage& message);
-/** A send of `message` may wake its recipient by its kind: never a no-line or a quiet one. True for an undeclared one. */
+/**
+ * A send of `message` may wake its recipient by its kind: never a no-line or a quiet one. True for an undeclared one
+ * with a fallback text; never for one without (MK009).
+ */
 bool MayWakeByKind(const ThreadMessage& message);
 
 /** A Local line's id: the same on every device of the account for the same fact (`kind` + its subject parts). */

@@ -18,6 +18,10 @@ invite and pay rows hold data only (`ReadNodeRelayLine`); delivery's text keys a
 `owner-members` (one call per relay, the same on every device of the owner) in place of one `account_card` per invite;
 a revoke made on one device now ends the line on the others.
 
+**2026-12-22:** on `feat/unknown-kind-hidden`: a system kind this build does not know, with no fallback text, is no
+line and is dropped unseen with its seq consumed (MK009); every stream kind with a line carries a fallback but eight
+released before it (a closed list, in the registry test).
+
 **Behaviour changes** (release notes):
 
 - Call signaling on the lane is taken up to 2 minutes old, its relay tier (it was 5 minutes): a call message that
@@ -27,6 +31,8 @@ a revoke made on one device now ends the line on the others.
   renewed (one lasts its 90 days); "Not now" hides the invite on that device only.
 - v0.47.0: the node invite and pay rows carry no words: no text, no action labels, no text keys. The app words them
   from `ReadNodeRelayLine`.
+- MK009: a system message of a kind this build does not know and with no fallback text is no longer shown as an empty
+  line, counted unread or woken for; it is dropped unseen. One with a fallback text shows by it, as before.
 
 **Debt (next):** the Fact service lost its first kind: `node_invite` keeps no state to sync. A shared mechanism waits
 for two kinds that need it (`relay_grant` and one more); until then none is built.
@@ -43,3 +49,5 @@ A category mechanism is accepted when two kinds use it and their own send, retry
 **Open:**
 
 - A stream Fact that reached Failed (its five outbox attempts) is not resumed at a start; only queued ones are.
+- The closed-as-empty seqs (`empty_closed_seqs`) have no cap (MK009 § Known limit): hold them as ranges, since a run of
+  hidden or refused records is mostly contiguous. Later, not in MK009's change.

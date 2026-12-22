@@ -102,3 +102,36 @@ relay answers, with its own store, marks and resends.
 
 **Date:** 2026-12-21
 **Status:** Withdrawn in review, 2026-12-21, with MK006: no gate, so no `device_features` bit is asked of pp-specs.
+
+## MK009 — An unknown kind shows by its fallback, or not at all
+
+**Date:** 2026-12-22
+**Status:** Accepted (Hongwei, 2026-12-22).
+**Decision:** A system kind this build does not declare is shown by its fallback text, as before. One that carries no
+fallback text (empty or white space) is not shown: no line, not counted unread, not previewed or notified, and it never
+wakes. A message that names no kind (an ordinary one, or a System message without a `control_type`) is untouched. The
+timeline rule gives the whole answer (`InTimeline`, `HiddenInDirectThread`, `QuietByKind`, `MayWakeByKind`, through
+`UnknownKindWithoutFallback`), so a store that asks it needs nothing kind-specific; a row an older build stored is
+hidden by the same rule.
+
+On receipt, in a 1:1 chat or a group, such a message is dropped unseen once its copy is acknowledged. Nothing of its
+body is kept. Its seq is closed as empty (`empty_closed_seqs`), as a refused message's is: sync does not wait on it, and
+a resend is a late fill, dropped again, not a rewind that would latch a private chat as compromised. The closed seq is
+the stream's form of the id a lane record leaves. A build that later learns the kind takes a copy of that seq as a late
+fill, but gap sync never asks for a closed seq: a kind that needs its records on every device brings its own catch-up.
+
+A stream kind with a line always carries a fallback text, for as long as it is declared, released or not: a build older
+than the kind would hide it otherwise. `released` no longer excuses a fallback. The only exceptions are the eight kinds
+released before this decision (`group_invite`, `call_summary`, `initiation_offer`, `initiation_accept`,
+`charge_required`, `promise_offer`, `promise_accept`, `promise_outcome`): every build that hides an unknown kind declares
+them. That list is closed. The registry test holds both rules.
+
+Receiving side only: no wire change, no new field, nothing a sender does differently.
+
+**Known limit:** the closed-as-empty list has no cap. One entry is one 64-bit seq in the pair's stored sync state, held
+for that pair's epoch. A contact can already grow it with refused messages; MK009 adds no new way to grow it, but a
+newer app's many no-fallback records would grow it faster. Holding those seqs as ranges is noted for later
+(CURRENT_STATE.md § Open).
+**Rationale:** A newer app's no-line record that rides the stream (a kind an older build cannot route to the lane) would
+otherwise show as an empty line, count unread and wake the reader. Hiding it costs a build nothing it could have shown;
+a record meant to be seen carries its fallback.
