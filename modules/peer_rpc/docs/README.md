@@ -15,8 +15,8 @@ transports ride (`net_binding`) and an app capability's own protocol may ride to
 what its files need.
 
 **Paths** (`modules/peer_rpc/`, included as `"peer_rpc/…"`): the files keep the namespace they had (`pp::delivery`).
-`interface.txt` lists both headers for the app. The old paths `delivery/PeerPort.h` and `delivery/PeerRpc.h` forward
-here from `net_binding`'s `compat/`, deprecated, until the app's includes have moved.
+`interface.txt` lists both headers for the app. No old path forwards here: the app moves its includes in the same
+pin.
 
 **Below it:** delivery, content and the base; Amp and the mesh.
 
