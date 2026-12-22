@@ -174,10 +174,17 @@ Accepted for R4 (review of R2, 2026-12-22), not built yet:
       lines. `check_module_edges.py` fails on an old name written anywhere in `modules/` and on an include of a
       `deprecated/` header by any file but its own header. An old name read unqualified needs its header, and the
       modules of the old namespaces sit below the ones that declare the names, so they cannot include it.
-- [ ] After the app has moved: the deprecated members and the forwarding headers removed (a later release).
-      **Removal point of the three forwarding headers left** (`net_binding/compat/`: `delivery/AmpDirectChatTransport.h`,
-      `messaging/hub/MessagingShellPorts.h`, `messaging/hub/HubMeshOwner.h`; the peer RPC's two went with v0.53.0):
-      the app moves its includes at its pin of R2's release (its include check flags the old paths once delivery and
-      messaging stop listing them), so the release after that pin has merged drops them. They are not kept past it.
+- [ ] **One removal step, in one release, after the app has moved** (its pin of v0.54.0 and its calls' move, in the
+      same pins batch). Together:
+      - the old names: both `deprecated/` folders (`peer_rpc/deprecated/`, `net_binding/deprecated/`) and the include
+        line at the end of each of the six public headers;
+      - the three forwarding headers left in `net_binding/compat/` (`delivery/AmpDirectChatTransport.h`,
+        `messaging/hub/MessagingShellPorts.h`, `messaging/hub/HubMeshOwner.h`; the peer RPC's two went with v0.53.0)
+        and the include path that serves them;
+      - the members deprecated by doc comment in R4 (the facade's and the hub's network status, `WarmPeerForThread`,
+        `RetryPeerDial`, the hub-only `MakeMessagingShellPorts`, `HubNetworkOwner::Host()` with
+        `ConversationsHub::Mesh()`, `ThreadPeerLinkView::detail`).
+      The app's include check already flags the old paths, since delivery and messaging no longer list them. Nothing
+      of these is kept past that release, and none goes earlier on its own.
 
 **Size:** about 150 lines added now; about 300 removed later.
