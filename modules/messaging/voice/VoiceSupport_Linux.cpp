@@ -4,11 +4,11 @@
 namespace pp::messaging {
 
 bool VoiceMessagesSupported() {
-  return false; // no microphone button
+  return true; // recorder captures through SDL audio via the arbiter, like calls
 }
 
 bool VoicePlaybackSupported() {
-  return true; // VoicePlayer plays through SDL audio; only the recorder is unsupported
+  return true; // VoicePlayer plays through SDL audio
 }
 
 } // namespace pp::messaging

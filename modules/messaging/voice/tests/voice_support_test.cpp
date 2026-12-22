@@ -12,8 +12,8 @@ TEST(VoiceSupport, RecordingImpliesPlayback) {
 }
 
 #if defined(__linux__) && !defined(__ANDROID__)
-TEST(VoiceSupport, LinuxPlaysButDoesNotRecord) {
-  EXPECT_FALSE(VoiceMessagesSupported());
+TEST(VoiceSupport, LinuxRecordsAndPlays) {
+  EXPECT_TRUE(VoiceMessagesSupported());
   EXPECT_TRUE(VoicePlaybackSupported());
 }
 #endif
