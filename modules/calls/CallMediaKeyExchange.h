@@ -17,6 +17,16 @@ namespace pp::calls {
 /** A call media key's size (ICallMediaKeyStore::GenerateEpochKey). */
 inline constexpr size_t kCallMediaKeyBytes = 32;
 
+/** Why the call's key goes to someone: what the key gate (CallMediaKeyExchange::SetKeyGate) weighs. */
+enum class KeyHandout : uint8_t {
+  /** A CallMediaKey (the answer to their accept, a rotation, a resend): by the row this device holds of them. */
+  ToTheirRow,
+  /** Our invite of them, from someone allowed to add them: an invite afresh, which takes a removed guest back. */
+  InFreshInvite,
+  /** Our invite answering their ask to join: as their row stands (who was removed stays out). */
+  InJoinAnswer,
+};
+
 /**
  * A call's media epoch keys between the peers: mint (a new call, a rotation), put into an invite, send as CallMediaKey
  * (on accept, after a rotation), and take a peer's key in (invite or CallMediaKey) — stored. The invite always carries
@@ -57,14 +67,24 @@ public:
 
   CallMediaKeyExchange(const ICallSessionReader& sessions, ICallMediaKeyStore& keys, Transport transport);
 
+  /** Whether `identity` may be handed `call_id`'s key, and why it would be. */
+  using KeyGate = std::function<bool(const std::string& call_id, const std::string& identity, KeyHandout why)>;
+  /**
+   * The one gate every handing out of a call's key passes (Send, SendCurrent, ForInvite): none set, none goes. The
+   * session workflow sets it (MayHoldCallKey).
+   */
+  void SetKeyGate(KeyGate gate);
+
   /** A new key for `call_id` at `epoch`, stored. The caller records epoch / key id on the session. */
   Roe<EpochKey> Mint(const std::string& call_id, uint32_t epoch);
   /** The next epoch's key (the session's epoch + 1), stored; the caller records it on the session. */
   Roe<EpochKey> Rotate(const std::string& call_id);
-  /** The call's current key (per its session). */
+  /** The call's current key (per its session), for this device's own use. */
   Roe<EpochKey> Current(const std::string& call_id) const;
+  /** The call's current key for an invite to `invitee` (`why`: InFreshInvite or InJoinAnswer), once the gate lets it. */
+  Roe<EpochKey> ForInvite(const std::string& call_id, const std::string& invitee, KeyHandout why) const;
 
-  /** Send `key` to `peer_identity` as CallMediaKey. */
+  /** Send `key` to `peer_identity` as CallMediaKey, once the gate lets it. */
   Roe<void> Send(const std::string& call_id, const std::string& peer_identity, const EpochKey& key);
   /** Send the call's current key to `peer_identity`. */
   Roe<void> SendCurrent(const std::string& call_id, const std::string& peer_identity);
@@ -84,9 +104,13 @@ private:
   std::optional<ByteVector> OpenKey(const std::string& media_key_b64, const std::string& sender_identity,
                                     const char* what) const;
 
+  /** The gate's answer, logged when no (`what`: where the key would have gone). */
+  bool Gate(const std::string& call_id, const std::string& identity, KeyHandout why, const char* what) const;
+
   const ICallSessionReader& sessions_;
   ICallMediaKeyStore& keys_;
   Transport transport_;
+  KeyGate gate_;
 };
 
 } // namespace pp::calls

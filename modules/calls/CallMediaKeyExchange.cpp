@@ -15,6 +15,20 @@ CallMediaKeyExchange::CallMediaKeyExchange(const ICallSessionReader& sessions, I
   redirectLogger("CallMediaKeyExchange");
 }
 
+void CallMediaKeyExchange::SetKeyGate(KeyGate gate) {
+  gate_ = std::move(gate);
+}
+
+bool CallMediaKeyExchange::Gate(const std::string& call_id, const std::string& identity, const KeyHandout why,
+                                const char* what) const {
+  if (gate_ && gate_(call_id, identity, why)) {
+    return true;
+  }
+  log().info << what << " refused: not someone who may hold the call's key call_id=" << pp::logging::LogId(call_id)
+             << " peer=" << pp::logging::LogId(identity);
+  return false;
+}
+
 Roe<CallMediaKeyExchange::EpochKey> CallMediaKeyExchange::Mint(const std::string& call_id, const uint32_t epoch) {
   auto key = keys_.GenerateEpochKey();
   if (!key) {
@@ -58,8 +72,20 @@ Roe<CallMediaKeyExchange::EpochKey> CallMediaKeyExchange::Current(const std::str
   return EpochKey{epoch, (*session)->media_key_id, std::move(**key)};
 }
 
+Roe<CallMediaKeyExchange::EpochKey> CallMediaKeyExchange::ForInvite(const std::string& call_id,
+                                                                    const std::string& invitee,
+                                                                    const KeyHandout why) const {
+  if (!Gate(call_id, invitee, why, "The call's key in an invite")) {
+    return Error("They may not hold this call's key");
+  }
+  return Current(call_id);
+}
+
 Roe<void> CallMediaKeyExchange::Send(const std::string& call_id, const std::string& peer_identity,
                                      const EpochKey& key) {
+  if (!Gate(call_id, peer_identity, KeyHandout::ToTheirRow, "CallMediaKey")) {
+    return Error("They may not hold this call's key");
+  }
   if (auto sent = transport_.send_media_key(call_id, peer_identity, key.epoch, key.key_id, key.key); !sent) {
     log().warning << "CallMediaKey send failed call_id=" << pp::logging::LogId(call_id)
                   << " peer=" << pp::logging::LogId(peer_identity) << " err=" << sent.error().message;

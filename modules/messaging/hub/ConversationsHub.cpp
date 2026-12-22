@@ -375,6 +375,7 @@ void ConversationsHub::DiscardMessagingBringUp() {
   relays_.Clients().Sender().SetOnCopyAccepted(nullptr);
   if (peer_cards_) {
     peer_cards_->SetOnDevicesAdded(nullptr);
+    peer_cards_->SetOnDevicesRemoved(nullptr);
   }
   own_account_.CloseLocker();
   group_links_.reset();
@@ -736,6 +737,10 @@ void ConversationsHub::SetOnMeshReady(std::function<void()> callback) {
 
 void ConversationsHub::SetOnParticipantWake(std::function<void()> callback) {
   on_participant_wake_ = std::move(callback);
+}
+
+void ConversationsHub::SetOnAccountDevicesRemoved(std::function<void(const std::string& account_id)> callback) {
+  on_account_devices_removed_ = std::move(callback);
 }
 
 void ConversationsHub::NotifyMessagingReady() {
@@ -2532,6 +2537,21 @@ void ConversationsHub::WireRelayGrants() {
         }
       });
     });
+    // A card dropped a device (an unlink): what that device held must stop working; the app's calls move their keys on.
+    peer_cards_->SetOnDevicesRemoved([this](const std::string& account, const std::vector<std::string>& removed) {
+      if (account == OwnAccountId() && mesh_messaging_) {
+        if (auto self = mesh_messaging_->OwnAccountCards().DevicePeerId();
+            self && std::find(removed.begin(), removed.end(), *self) != removed.end()) {
+          return; // this device is the one taken off: nothing of ours to move on
+        }
+      }
+      log().info << "devices unlinked account=" << pp::logging::LogId(account) << " count=" << removed.size();
+      AppRuntime::PostWorkerNormal([this, account]() {
+        if (on_account_devices_removed_ && !shutdown_requested_.load(std::memory_order_acquire)) {
+          on_account_devices_removed_(account);
+        }
+      });
+    });
   }
 }
 
@@ -3180,6 +3200,7 @@ void ConversationsHub::Shutdown() {
   contacts_->Flush();
   StopCoordinatorTimers();
   on_participant_wake_ = nullptr;
+  on_account_devices_removed_ = nullptr;
   on_messaging_ready_ = nullptr;
   if (messaging_ready_) {
     identity_->Flush();
@@ -3209,6 +3230,7 @@ void ConversationsHub::Shutdown() {
   system_controls_.Unbind(kFileOfferFamily);
   if (peer_cards_) {
     peer_cards_->SetOnDevicesAdded(nullptr);
+    peer_cards_->SetOnDevicesRemoved(nullptr);
   }
   // Destroy P2P before groups — P2P held a non-owning Groups pointer.
   UnbindLinkStatus();

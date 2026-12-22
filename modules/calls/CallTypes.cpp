@@ -94,6 +94,8 @@ std::string CallParticipantStateToString(const CallParticipantState state) {
       return "declined";
     case CallParticipantState::Missed:
       return "missed";
+    case CallParticipantState::Removed:
+      return "removed";
   }
   return "invited";
 }
@@ -113,6 +115,9 @@ CallParticipantState CallParticipantStateFromString(const std::string& value) {
   }
   if (value == "missed") {
     return CallParticipantState::Missed;
+  }
+  if (value == "removed") {
+    return CallParticipantState::Removed;
   }
   return CallParticipantState::Invited;
 }

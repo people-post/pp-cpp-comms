@@ -165,6 +165,8 @@ public:
   void OnObservedAddressChanged();
   /** V058 3 (any thread): `identity` is no longer in the group (`nullopt`: the group ended); its call drops them. */
   void OnGroupMembersGone(const std::string& group_id, std::optional<std::string> identity);
+  /** (any thread): a device of `identity` was unlinked; each of its live calls moves its key on. */
+  void OnAccountDevicesRemoved(const std::string& identity);
   /** k6: re-read the mobility override (config `mesh.mobility` / `--mobility=`) — any thread. */
   void ReloadMobilityOverride();
   /** k6: this endpoint's mobility class as advertised in caps (any thread). */

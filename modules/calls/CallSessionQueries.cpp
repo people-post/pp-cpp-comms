@@ -164,6 +164,7 @@ bool SenderIsInCall(const ICallSessionReader& sessions, const std::string& call_
     case CallParticipantState::Left:
     case CallParticipantState::Declined:
     case CallParticipantState::Missed:
+    case CallParticipantState::Removed:
       return false;
   }
   return false;
@@ -390,6 +391,10 @@ Roe<CallRosterApplied> ApplyCallRosterToStore(const ICallSessionStore& sessions,
   for (const CallRosterEntry& entry : roster.participants) {
     if (entry.identity.empty()) {
       continue;
+    }
+    if (auto held = sessions.FindParticipant(roster.call_id, entry.identity);
+        held && held->has_value() && (*held)->state == CallParticipantState::Removed) {
+      continue; // taken out of the call here: no roster brings them back, only a fresh invite
     }
     if (!local_identity.empty() && entry.identity == local_identity) {
       if (entry.joined_at) {

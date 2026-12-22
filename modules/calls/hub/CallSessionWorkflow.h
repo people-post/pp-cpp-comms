@@ -193,6 +193,8 @@ public:
   void SetAloneSinceForTest(const std::string& call_id, int64_t since_ms) { alone_since_ms_[call_id] = since_ms; }
   /** Calls owner: how soon a decision put off by an unreadable roster is tried again (1 s). */
   void SetUnreadRosterRetryForTest(int64_t ms) { unread_roster_retry_ms_ = ms; }
+  /** Tests: the resends (the key with its roster, call_remove) as a sweep at `mono_ms` (MonotonicNowMs) runs them. */
+  void ResendsForTest(int64_t mono_ms);
   static constexpr size_t kMissedGroupRingsRemembered = 64;
   /** Test seam: how many missed group rings are remembered (never above kMissedGroupRingsRemembered). */
   size_t MissedGroupRingsRememberedForTest() const { return missed_group_rings_reported_.size(); }
@@ -339,10 +341,26 @@ public:
    * them as well.
    */
   void OnGroupMembersGone(const std::string& group_id, const std::optional<std::string>& identity);
+  /**
+   * A device of `identity` was unlinked (its newest card no longer lists it). Every invite and every rotation sent that
+   * device the call's key, so each live or ringing call where `identity` has a row moves its key on among who is
+   * joined; the new key goes only to the devices the newer card lists. `identity` stays in the call.
+   */
+  void OnAccountDevicesRemoved(const std::string& identity);
+  /**
+   * The key gate (CallMediaKeyExchange::SetKeyGate): whether `identity` may be handed `call_id`'s key. Allowed only
+   * while the call goes on, to a row that may still join (any state but Removed; an invite afresh needs none and takes
+   * a removed guest back) and, in a group's call whose roster this device holds, to a member now or a guest (their
+   * row says who brought them, or our invite brings them as one).
+   */
+  bool MayHoldCallKey(const std::string& call_id, const std::string& identity, KeyHandout why) const;
 
 private:
-  /** A participant row written (the workflow is the rows' one writer, V055), and the call's media told who is in. */
-  Roe<void> WriteParticipant(const CallParticipant& row);
+  /**
+   * A participant row written (the workflow is the rows' one writer, V055), and the call's media told who is in. A
+   * removed guest's row stays Removed: only an invite afresh (`fresh_invite`) writes over it.
+   */
+  Roe<void> WriteParticipant(const CallParticipant& row, bool fresh_invite = false);
   /** Who is joined in `call_id`, by the rows, with each other's sender state (none: unreadable, or this device
    * unknown). */
   std::optional<CallMediaPeople> PeopleJoined(const std::string& call_id) const;
@@ -382,8 +400,11 @@ private:
                            const std::string& local_identity) const;
   /** A roster this device holds that lacks `identity`; a roster it does not hold (nullopt) is not "out". */
   bool KnownOutOfGroup(const std::string& group_id, const std::string& identity) const;
-  /** `identity` is no longer in the call (left, or out of its group). */
-  Roe<void> ParticipantGone(const std::string& call_id, const std::string& identity, const std::string& local_identity);
+  /** `identity` is no longer in the call (left, or out of its group; `gone_as` Removed: a guest taken out). */
+  Roe<void> ParticipantGone(const std::string& call_id, const std::string& identity, const std::string& local_identity,
+                            CallParticipantState gone_as = CallParticipantState::Left);
+  /** A guest taken out of `call_id` (call_remove): Removed here, the key moving on without them. */
+  Roe<void> GuestRemoved(const CallParticipant& row, const std::string& local_identity);
   /** V053: a group call's invite that arrived too late to ring: recorded as missed, still joinable. */
   void RecordMissedGroupCall(const CallInviteDetail& invite, const std::string& sender_identity,
                              const std::string& local_identity, int64_t created_at);
@@ -423,10 +444,13 @@ private:
   bool MayLearnOurAddress(const std::string& peer) const {
     return !host_.reach.may_learn_our_address || host_.reach.may_learn_our_address(peer);
   }
-  /** The CallInvite for `invitee_identity`: roster + co-invitees, wrapped media key, listen addrs, caps, offer. */
+  /**
+   * The CallInvite for `invitee_identity`: roster + co-invitees, wrapped media key (`why`: through the key gate),
+   * listen addrs, caps, offer.
+   */
   Roe<CallInviteDetail> BuildInvite(const CallSession& session, const std::string& local_identity,
                                     const std::string& invitee_identity, const std::vector<std::string>& co_invitees,
-                                    int64_t expires_at);
+                                    int64_t expires_at, KeyHandout why);
   /** The invite is on the wire: the invitee Ringing, its pending row, the offer booked, the LiveCall's peer. */
   Roe<void> RecordInviteSent(const CallSession& session, const CallInviteDetail& invite);
   // --- HandleInboundInvite steps ---
@@ -586,7 +610,22 @@ private:
     size_t sent = 0;
   };
   std::unordered_map<std::string, MediaKeyResend> media_key_resends_;
+  /** The key's resends, each with the roster as it stands then. */
   void ResendRotatedMediaKeys(const std::string& local_identity, int64_t mono_ms);
+  /** The roster of `call_id` at key `epoch`, encoded; none when unreadable (logged). */
+  std::optional<std::string> RosterAtEpoch(const std::string& call_id, uint32_t epoch) const;
+  /** A guest this device took out of a call, the call_remove resent at the key's resend times while they stay out. */
+  struct RemoveResend {
+    std::string call_id;
+    std::string guest;
+    bool guest_told = false; // in the call or ringing when removed: told too
+    int64_t removed_at_ms = 0;
+    size_t sent = 0;
+  };
+  std::vector<RemoveResend> remove_resends_;
+  void ResendRemoves(const std::string& local_identity, int64_t mono_ms);
+  /** Everyone but this device in `call_id`, ringing or invited: whom a call_remove goes to. */
+  std::vector<std::string> InOrRinging(const std::string& call_id, const std::string& local_identity) const;
   /** V053: the group's members at the last check, per group call this device is in or rung for. */
 };
 

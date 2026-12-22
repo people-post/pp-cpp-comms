@@ -869,6 +869,12 @@ public:
    * on the UI thread, before the inbox syncs. Set by the app (its calls' screen); nullptr clears it.
    */
   void SetOnParticipantWake(std::function<void()> callback);
+  /**
+   * A device of `account_id` was unlinked: its newest card no longer lists it (ours included, on every device of ours
+   * that learns the card; never for this device itself). Told on a worker, once per card. Set by the app before
+   * messaging starts (its calls: a live call's key moves on, CallStack::OnAccountDevicesRemoved); nullptr clears it.
+   */
+  void SetOnAccountDevicesRemoved(std::function<void(const std::string& account_id)> callback);
 
   /** L4: PeerId-only OK when Amp address book has a dial path (or relay / pasted ma). */
   bool IsContactReachable(const Contact& contact) const;
@@ -1176,6 +1182,7 @@ private:
   std::function<void()> on_messaging_ready_;
   std::function<void()> on_mesh_ready_;
   std::function<void()> on_participant_wake_;
+  std::function<void(const std::string& account_id)> on_account_devices_removed_;
   bool initialized_ = false;
   /** WithGroups may run: set when the messaging stack built the groups, cleared (CloseGroups) before they go. */
   std::atomic<bool> groups_open_{false};

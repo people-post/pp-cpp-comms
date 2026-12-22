@@ -96,7 +96,9 @@ std::string ReadBroughtBy(const Object& json) {
 Object EncodeRosterEntry(const CallRosterEntry& entry) {
   Object row;
   row.set("identity", entry.identity);
-  row.set("state", CallParticipantStateToString(entry.state));
+  // A removal is this device's own (CallParticipantState::Removed): the wire says they left.
+  row.set("state", CallParticipantStateToString(
+                       entry.state == CallParticipantState::Removed ? CallParticipantState::Left : entry.state));
   row.set("audio_muted", entry.audio_muted);
   row.set("video_enabled", entry.video_enabled);
   if (entry.on_hold) {
@@ -132,6 +134,9 @@ void ReadParticipants(const Object& json, std::vector<CallRosterEntry>& particip
     CallRosterEntry entry;
     entry.identity = *identity;
     entry.state = CallParticipantStateFromString(row->getString("state").value_or("joined"));
+    if (entry.state == CallParticipantState::Removed) {
+      entry.state = CallParticipantState::Left; // no roster removes anyone here
+    }
     entry.audio_muted = row->getIf<bool>("audio_muted").value_or(false);
     entry.video_enabled = row->getIf<bool>("video_enabled").value_or(false);
     entry.on_hold = row->getIf<bool>("on_hold").value_or(false);

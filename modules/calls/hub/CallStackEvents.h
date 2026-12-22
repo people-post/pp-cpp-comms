@@ -66,6 +66,10 @@ struct GroupMembersGone {
   std::string group_id;
   std::optional<std::string> identity;
 };
+/** A device of `identity` was unlinked (its newest card dropped it): its live calls' keys move on. */
+struct AccountDevicesRemoved {
+  std::string identity;
+};
 /** A command from the UI edge (`CallUiBackend`); `calls` is null without a session manager. */
 struct SessionsCommand {
   std::function<void(CallSessionManager* calls)> run;
@@ -83,7 +87,8 @@ using CallStackEvent =
     std::variant<calls_event::LocalNetworkChanged, calls_event::ObservedAddressChanged,
                  calls_event::MobilityOverrideChanged, calls_event::MobilityWake, calls_event::CallControlReceived,
                  calls_event::RelayChosen, calls_event::SignalingPunchRequested, calls_event::MeshPeerIdLearned,
-                 calls_event::GroupMembersGone, calls_event::SessionsCommand, calls_event::ForSessions>;
+                 calls_event::GroupMembersGone, calls_event::AccountDevicesRemoved, calls_event::SessionsCommand,
+                 calls_event::ForSessions>;
 
 /** For logs: the event's name. */
 const char* CallStackEventName(const CallStackEvent& event);
