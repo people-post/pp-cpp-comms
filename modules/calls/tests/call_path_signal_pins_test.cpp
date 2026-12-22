@@ -181,6 +181,63 @@ TEST(CallPathSignalPinsTest, MediaKeyIsPinned) {
   EXPECT_TRUE(bare_out.media_key_b64.empty());
 }
 
+// --- The removed set (MC007): `removals` on call_media_key, call_roster, call_invite; `n` on call_remove -------------
+
+TEST(CallPathSignalPinsTest, RemovalsOnTheKeyArePinned) {
+  CallMediaKeyDetail in;
+  in.call_id = "call:pin";
+  in.media_epoch = 3;
+  in.media_key_id = "k3";
+  in.removals = {{"account:erin", 1}, {"account:finn", 2}};
+  const std::string json = CallControlCodec::EncodeMediaKey(in).value();
+  EXPECT_EQ(json, R"({"call_id":"call:pin","media_epoch":3,"media_key_id":"k3",)"
+                  R"("removals":[{"identity":"account:erin","n":1},{"identity":"account:finn","n":2}]})");
+  EXPECT_EQ(CallControlCodec::DecodeMediaKey(json).value().removals, in.removals);
+
+  // None held: the field stays off the wire, and a key without it carries none.
+  in.removals.clear();
+  const std::string bare = CallControlCodec::EncodeMediaKey(in).value();
+  EXPECT_EQ(bare.find("removals"), std::string::npos);
+  EXPECT_TRUE(CallControlCodec::DecodeMediaKey(bare).value().removals.empty());
+}
+
+TEST(CallPathSignalPinsTest, RemovalsOnTheRosterAndTheInviteRoundTrip) {
+  const CallRemovals removals = {{"account:erin", 3}};
+  CallRosterDetail roster;
+  roster.call_id = "call:pin";
+  roster.removals = removals;
+  const std::string roster_json = CallControlCodec::EncodeRoster(roster).value();
+  EXPECT_NE(roster_json.find(R"("removals":[{"identity":"account:erin","n":3}])"), std::string::npos);
+  EXPECT_EQ(CallControlCodec::DecodeRoster(roster_json).value().removals, removals);
+
+  CallInviteDetail invite;
+  invite.call_id = "call:pin";
+  invite.removals = removals;
+  EXPECT_EQ(CallControlCodec::DecodeInvite(CallControlCodec::EncodeInvite(invite).value()).value().removals, removals);
+}
+
+TEST(CallPathSignalPinsTest, MalformedRemovalsAreSkipped) {
+  // No identity, an empty one, no number, zero, a negative, one too large, not an object: each skipped, the rest read.
+  const std::string json = R"({"call_id":"call:pin","media_epoch":2,"media_key_id":"k2","removals":[)"
+                           R"({"n":1},{"identity":"","n":1},{"identity":"account:a"},{"identity":"account:b","n":0},)"
+                           R"({"identity":"account:c","n":-1},{"identity":"account:d","n":4294967296},"x",)"
+                           R"({"identity":"account:erin","n":5}]})";
+  const CallRemovals expected = {{"account:erin", 5}};
+  EXPECT_EQ(CallControlCodec::DecodeMediaKey(json).value().removals, expected);
+}
+
+TEST(CallPathSignalPinsTest, RemoveCarriesItsNumber) {
+  CallRemoveDetail in{"call:pin", "account:erin", 3u};
+  const std::string json = CallControlCodec::EncodeRemove(in).value();
+  EXPECT_EQ(json, R"({"call_id":"call:pin","identity":"account:erin","n":3})");
+  EXPECT_EQ(CallControlCodec::DecodeRemove(json).value().n, std::optional<uint32_t>(3));
+
+  // An older app's call_remove has none.
+  const CallRemoveDetail old =
+      CallControlCodec::DecodeRemove(R"({"call_id":"call:pin","identity":"account:erin"})").value();
+  EXPECT_FALSE(old.n.has_value());
+}
+
 // --- LiveCaps: call_caps_update (V030, K005) ------------------------------------------------------------------------
 
 TEST(CallPathSignalPinsTest, CapsUpdateIsPinned) {

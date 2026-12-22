@@ -5,6 +5,8 @@
 #include "calls/types/Names.h"
 
 #include <algorithm>
+#include <cstdint>
+#include <limits>
 
 namespace pp::calls {
 namespace {
@@ -147,6 +149,57 @@ void ReadParticipants(const Object& json, std::vector<CallRosterEntry>& particip
   }
 }
 
+/** MC007: the most entries a message is read for (the set itself keeps fewer, CallRemovedSet). */
+constexpr size_t kMaxRemovalsRead = 64;
+
+void WriteRemovals(Object& json, const CallRemovals& removals) {
+  std::vector<Value> arr;
+  for (const CallRemovalCount& count : removals) {
+    if (count.identity.empty() || count.n == 0) {
+      continue;
+    }
+    Object row;
+    row.set("identity", count.identity);
+    row.setJsonUInt("n", count.n);
+    arr.push_back(ObjectValue(std::move(row)));
+  }
+  if (!arr.empty()) {
+    json.set("removals", ArrayValue(std::move(arr)));
+  }
+}
+
+std::optional<uint32_t> ReadRemovalNumber(const Object& json) {
+  auto n = json.getNonNegInt("n");
+  if (!n || *n == 0 || *n > std::numeric_limits<uint32_t>::max()) {
+    return std::nullopt;
+  }
+  return static_cast<uint32_t>(*n);
+}
+
+CallRemovals ReadRemovals(const Object& json) {
+  CallRemovals out;
+  const Array* arr = json.getArray("removals");
+  if (!arr) {
+    return out;
+  }
+  for (const Value& row_value : arr->elements) {
+    if (out.size() >= kMaxRemovalsRead) {
+      break;
+    }
+    const Object* row = asObject(row_value);
+    if (!row) {
+      continue;
+    }
+    auto identity = row->getString("identity");
+    auto n = ReadRemovalNumber(*row);
+    if (!identity || identity->empty() || !n) {
+      continue; // malformed: skipped, the rest still read
+    }
+    out.push_back(CallRemovalCount{*identity, *n});
+  }
+  return out;
+}
+
 } // namespace
 
 Roe<std::string> CallControlCodec::EncodeInvite(const CallInviteDetail& detail) {
@@ -207,6 +260,7 @@ Roe<std::string> CallControlCodec::EncodeInvite(const CallInviteDetail& detail) 
   }
   json.set("video_allowed", detail.video_allowed);
   WriteStringArray(json, "circuit_parked", ParkedRelaysForWire(detail.circuit_parked));
+  WriteRemovals(json, detail.removals);
   return DumpJson(json);
 }
 
@@ -245,6 +299,7 @@ Roe<CallInviteDetail> CallControlCodec::DecodeInvite(const std::string& detail_j
   detail.currency = json->getString("currency").value_or(std::string(kPaymentCurrencyId));
   detail.video_allowed = json->getIf<bool>("video_allowed").value_or(false);
   detail.circuit_parked = ParkedRelaysForWire(ReadStringArray(*json, "circuit_parked"));
+  detail.removals = ReadRemovals(*json);
   return detail;
 }
 
@@ -364,6 +419,9 @@ Roe<std::string> CallControlCodec::EncodeRemove(const CallRemoveDetail& detail) 
   Object json;
   json.set("call_id", detail.call_id);
   json.set("identity", detail.identity);
+  if (detail.n) {
+    json.setJsonUInt("n", *detail.n);
+  }
   return DumpJson(json);
 }
 
@@ -374,7 +432,7 @@ Roe<CallRemoveDetail> CallControlCodec::DecodeRemove(const std::string& detail_j
   if (!json || !call_id || call_id->empty() || !identity || identity->empty()) {
     return Error("Invalid call_remove detail");
   }
-  return CallRemoveDetail{*call_id, *identity};
+  return CallRemoveDetail{*call_id, *identity, ReadRemovalNumber(*json)};
 }
 
 Roe<std::string> CallControlCodec::EncodeGroupRelay(const CallGroupRelayDetail& detail) {
@@ -439,6 +497,7 @@ Roe<std::string> CallControlCodec::EncodeRoster(const CallRosterDetail& detail) 
   json.set("call_id", detail.call_id);
   json.setJsonUInt("media_epoch", detail.media_epoch);
   json.set("participants", ArrayValue(std::move(participants)));
+  WriteRemovals(json, detail.removals);
   return DumpJson(json);
 }
 
@@ -452,6 +511,7 @@ Roe<CallRosterDetail> CallControlCodec::DecodeRoster(const std::string& detail_j
   detail.call_id = *call_id;
   detail.media_epoch = static_cast<uint32_t>(json->getNonNegInt("media_epoch").value_or(1));
   ReadParticipants(*json, detail.participants);
+  detail.removals = ReadRemovals(*json);
   return detail;
 }
 
@@ -463,6 +523,7 @@ Roe<std::string> CallControlCodec::EncodeMediaKey(const CallMediaKeyDetail& deta
   if (!detail.media_key_b64.empty()) {
     json.set("media_key_b64", detail.media_key_b64);
   }
+  WriteRemovals(json, detail.removals);
   return DumpJson(json);
 }
 
@@ -477,6 +538,7 @@ Roe<CallMediaKeyDetail> CallControlCodec::DecodeMediaKey(const std::string& deta
   detail.media_epoch = static_cast<uint32_t>(json->getNonNegInt("media_epoch").value_or(1));
   detail.media_key_id = json->getString("media_key_id").value_or("");
   detail.media_key_b64 = json->getString("media_key_b64").value_or("");
+  detail.removals = ReadRemovals(*json);
   return detail;
 }
 
