@@ -1,5 +1,5 @@
-#include "messaging/attachments/AmpChatBlobTransport.h"
-#include "messaging/hub/AmpChatHistoryTransport.h"
+#include "net_binding/AmpChatBlobTransport.h"
+#include "net_binding/AmpChatHistoryTransport.h"
 
 #include "amp/L3/ChannelPolicy.h"
 #include "amp/L3/TrafficClass.h"

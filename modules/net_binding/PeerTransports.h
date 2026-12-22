@@ -1,6 +1,6 @@
 #pragma once
 
-#include "messaging/attachments/AmpChatBlobTransport.h"
+#include "net_binding/AmpChatBlobTransport.h"
 #include "content/CasStore.h"
 #include "common/Module.h"
 #include "conversation/types/IThreadStore.h"

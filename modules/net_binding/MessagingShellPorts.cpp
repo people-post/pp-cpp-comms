@@ -1,4 +1,4 @@
-#include "messaging/hub/MessagingShellPorts.h"
+#include "net_binding/MessagingShellPorts.h"
 
 #include "messaging/hub/ConversationsHub.h"
 #include "messaging/hub/MeshDeliveryOrchestrator.h"

@@ -85,7 +85,7 @@ endif()
 if(NOT DEFINED PP_VERSION)
   set(PP_VERSION "${PROJECT_VERSION}")
 endif()
-set(PP_CAPABILITIES_DEFAULT "messaging;calls") # all nine
+set(PP_CAPABILITIES_DEFAULT "net_binding;calls") # all ten
 set(PP_APP_ROOT "${_pp_root}")
 
 if(PROJECT_IS_TOP_LEVEL)

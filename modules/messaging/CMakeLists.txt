@@ -99,7 +99,6 @@ if(NOT PP_HEADLESS)
   # large-transfer lanes and the transfer metric are content's.
   pp_comms_add_library(pp_messaging_attachments
     SOURCES
-      attachments/AmpChatBlobTransport.cpp
       attachments/AttachmentClient.cpp
       attachments/AttachmentContent.cpp
       attachments/AttachmentFetch.cpp
@@ -136,14 +135,10 @@ if(NOT PP_HEADLESS)
       hub/ConversationsHub.cpp
       hub/MessagingContactsPorts.cpp
       hub/ConversationsFacade.cpp
-      hub/MessagingShellPorts.cpp
       hub/MessagingCompatPorts.cpp
       hub/MeshDeliveryOrchestrator.cpp
       hub/QueuedResend.cpp
-      hub/PeerTransports.cpp
-      hub/AmpChatHistoryTransport.cpp
       hub/RecordsNetwork.cpp
-      hub/MeshRecordsNetwork.cpp
       hub/ProfileData.cpp
       hub/SessionRuntimes.cpp
     PUBLIC_LIBS

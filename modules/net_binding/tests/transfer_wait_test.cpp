@@ -1,4 +1,4 @@
-#include "messaging/hub/HubMeshOwner.h"
+#include "net_binding/HubMeshOwner.h"
 #include "messaging/testing/FakeTransferWait.h"
 
 #include "amp/L3/TrafficClass.h"

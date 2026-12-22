@@ -1,4 +1,4 @@
-#include "messaging/attachments/AmpChatBlobTransport.h"
+#include "net_binding/AmpChatBlobTransport.h"
 
 #include "core/people/DevicePeerId.h"
 #include "delivery/PeerRequestAuth.h"

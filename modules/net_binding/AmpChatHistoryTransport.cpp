@@ -1,4 +1,4 @@
-#include "messaging/hub/AmpChatHistoryTransport.h"
+#include "net_binding/AmpChatHistoryTransport.h"
 
 #include "core/people/DevicePeerId.h"
 #include "delivery/AmpLane.h"

@@ -1,10 +1,10 @@
-#include "messaging/hub/MeshRecordsNetwork.h"
+#include "net_binding/MeshRecordsNetwork.h"
 
 #include "delivery/AmpRelayLinks.h"
 #include "delivery/MeshAudience.h"
 #include "delivery/PeerPort.h"
 #include "delivery/hub/PeerAccess.h"
-#include "messaging/hub/PeerTransports.h"
+#include "net_binding/PeerTransports.h"
 
 #include <utility>
 #include "messaging/types/Names.h"

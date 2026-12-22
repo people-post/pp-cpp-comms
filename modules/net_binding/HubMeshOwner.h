@@ -4,7 +4,7 @@
 #include "delivery/AmpLane.h"
 #include "mesh/connectivity/MeshConnectivity.h"
 #include "messaging/hub/HubNetworkOwner.h"
-#include "messaging/hub/MeshRecordsNetwork.h"
+#include "net_binding/MeshRecordsNetwork.h"
 
 #include <cstddef>
 #include <functional>

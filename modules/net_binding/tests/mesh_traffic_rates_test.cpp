@@ -1,5 +1,5 @@
 // The status bar popover's traffic rates: deltas between samples (MeshTrafficSampler).
-#include "messaging/hub/MessagingShellPorts.h"
+#include "net_binding/MessagingShellPorts.h"
 
 #include <chrono>
 

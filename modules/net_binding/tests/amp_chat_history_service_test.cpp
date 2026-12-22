@@ -1,8 +1,8 @@
 #include "core/people/PeerSigningKeyStore.h"
 #include "core/people/CardKeys.h"
-#include "messaging/hub/AmpChatHistoryTransport.h"
-#include "messaging/attachments/AmpChatBlobTransport.h"
-#include "messaging/hub/PeerTransports.h"
+#include "net_binding/AmpChatHistoryTransport.h"
+#include "net_binding/AmpChatBlobTransport.h"
+#include "net_binding/PeerTransports.h"
 
 #include "core/crypto/CryptoConstants.h"
 #include "core/crypto/CryptoUtil.h"

@@ -1,7 +1,7 @@
-#include "messaging/hub/PeerTransports.h"
+#include "net_binding/PeerTransports.h"
 
-#include "messaging/attachments/AmpChatBlobTransport.h"
-#include "messaging/hub/AmpChatHistoryTransport.h"
+#include "net_binding/AmpChatBlobTransport.h"
+#include "net_binding/AmpChatHistoryTransport.h"
 #include "common/runtime/AppRuntime.h"
 #include "messaging/types/Names.h"
 
