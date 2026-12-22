@@ -459,6 +459,7 @@ public:
   /** `backends/{backend id}/` in the profile: what this device keeps of its backend's services. */
   const std::string& BackendDataDir() const { return backend_data_dir_; }
   /** Last mesh start failure (empty if ok; the mesh owner keeps it). For Network settings UX. */
+  /** Deprecated: the app's mesh owner's LastError (records-off-network R4, RO004). Goes in a later release. */
   std::string LastMeshError() const;
 
   /** Desktop Node "Help the network" posture (node_enabled → MeshRole::Node). */
@@ -783,6 +784,7 @@ public:
   Roe<ThreadMessage> BuildPaymentPromiseControlMessage(const std::string& thread_id, PaymentPromiseControlType type,
                                                        const PaymentPromise& promise, const std::string& body_text);
 
+  // Deprecated, these three: the app's mesh owner's own (records-off-network R4, RO004). They go in a later release.
   mesh::ReachabilitySnapshot Reachability() const;
   void RunReachabilityProbe(bool try_upnp);
   void TryUpnpPortMapping();
@@ -806,6 +808,8 @@ public:
    * The mesh's link count as the io lane last published it (once a second, desktop: the status bar's traffic popover).
    * Never takes the io lock: the status bar is drawn inside SDL's event watch during a live resize, where waiting for
    * it can deadlock against the pump posting to the UI. 0 before the mesh is up.
+   *
+   * Deprecated: the app's mesh owner's LinkCount (records-off-network R4, RO004). Goes in a later release.
    */
   size_t MeshLinkCount() const;
   /**
@@ -834,6 +838,11 @@ public:
    */
   std::vector<GroupInviteGate::InviteInSession> GroupInvitesInSession(const std::string& session_id) const;
 
+  /**
+   * Deprecated: set the callback on the app's mesh owner itself (HubMeshOwner::SetOnReachabilityUpdated), which fires
+   * it; the hub only forwards it (records-off-network R4, RO004). Goes in a later release. The status line's state
+   * below (SetOnLinkStateChanged) is records' own and stays.
+   */
   void SetOnReachabilityUpdated(std::function<void()> callback);
   /**
    * The status line's state: the OS network and the relay's last poll, combined — delivery's LinkStatus, which the hub

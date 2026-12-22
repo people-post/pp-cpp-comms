@@ -121,13 +121,20 @@ Accepted for R4 (review of R2, 2026-12-22), not built yet:
       stays one release, deprecated and always empty (the network logs its own failures). `mesh/host/MeshPorts.h`
       leaves the records: five entries off the `[records]` list.
 
-- [ ] The facade's network status (reachability, probe, UPnP, link count, last error, relay load), its warm and retry
+- [x] The facade's network status (reachability, probe, UPnP, link count, last error, relay load), its warm and retry
       dial calls, and its mesh types (`ReachabilitySnapshot`, `MeshPeerLinkPhase`, the audiences) deprecated by doc
       comments, with the records' words beside them (RO004, RO005: an opened chat, the link phase, the audience).
-- [ ] The facade's `SetOnReachabilityUpdated` deprecated, its comment pointing to the mesh owner's own
+- [x] The facade's `SetOnReachabilityUpdated` deprecated, its comment pointing to the mesh owner's own
       `HubMeshOwner::SetOnReachabilityUpdated` (in `net_binding`), which the app's mesh owner fires itself; the hub
       only forwarded it. `SetOnLinkStateChanged` stays: the status line's state (`LinkStatus::State`) is already
       delivery's word, and a peer's link is `PeerLinkPhase` (RO005).
+      Built: deprecated by doc comment on the facade (`Reachability`, `RunReachabilityProbe`, `TryUpnpPortMapping`,
+      `LastMeshError`, `WarmPeerForThread`, `RetryPeerDial`) and the hub (the same four, `MeshLinkCount`,
+      `SetOnReachabilityUpdated`), each naming what to read instead. Records' words beside them: the facade's
+      `NoteChatOpened` (an opened chat, and the link view's retry). The status bar's ports get a builder that reads the
+      mesh owner (`MakeMessagingShellPorts(hub, owner)`); the hub-only one is deprecated. The relay load already came
+      from the mesh in the binding. Also from the review of v0.53.1: the thread-changed callback is read under a lock
+      on every path, and its doc says an unwire does not stop a call already posted.
 - [x] **The hub off the host** (found measuring R3): the hub reaches `mesh::MeshHost` through
       `HubNetworkOwner::Host()` for two things only, whether the mesh runs (attach, the relay registration's wait)
       and the listen addresses it publishes with a relay registration (`AdvertisedListenMultiaddrs`, the ADP listen,

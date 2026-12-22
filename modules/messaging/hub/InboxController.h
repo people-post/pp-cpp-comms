@@ -137,6 +137,11 @@ public:
   DirectoryShadowCache* Shadows() { return shadows_; }
 
   using ThreadChangedCallback = std::function<void()>;
+  /**
+   * Any thread; nullptr unwires it. Unwiring does not stop a call NotifyThreadChanged already posted, which runs the
+   * callback it copied: an app clears it behind its runtime's teardown gate (posted tasks from before it never run), or
+   * makes the callback safe to run once more.
+   */
   void SetOnThreadChanged(ThreadChangedCallback callback);
   /** The thread list changed: the callback runs on the UI thread (posted while the runtime runs, from any thread). */
   void NotifyThreadChanged();
@@ -201,6 +206,11 @@ private:
   IThreadMentionsStore* mentions_ = nullptr;
   std::function<void(const std::string&)> cancel_pending_send_;
   std::function<bool(const std::string&)> file_ask_senders_;
+  // The callback now (a copy): set on the owner's thread, read on any.
+  ThreadChangedCallback ThreadChangedCallbackNow() const;
+  // The list changed by a call on the caller's own thread (the UI's): the callback runs here, now.
+  void ThreadChangedHere() const;
+  mutable std::mutex on_thread_changed_mu_;
   ThreadChangedCallback on_thread_changed_;
 };
 

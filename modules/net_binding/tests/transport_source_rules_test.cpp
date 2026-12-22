@@ -222,6 +222,18 @@ TEST(TransportSourceRulesTest, TheStatusBarPortsTakeNoLaneTurn) {
                               "->AmpCircuitClient()", "->AmpDht()"}) {
     EXPECT_FALSE(Contains(source, pointer)) << "read through the snapshot, not " << pointer;
   }
+  // The builder that takes the mesh owner reads the network's state from it, none through the hub (RO004).
+  const size_t from = source.find("MakeMessagingShellPorts(ConversationsHub& hub, HubMeshOwner& owner) {");
+  ASSERT_NE(from, std::string::npos) << "the owner's builder not found";
+  const std::string owners = source.substr(from, source.find("\n}\n", from) - from);
+  for (const char* hub_read :
+       {"hub.Mesh()", "hub.LastMeshError()", "hub.RunReachabilityProbe(", "hub.MeshLinkCount()"}) {
+    EXPECT_FALSE(Contains(owners, hub_read)) << hub_read;
+  }
+  for (const char* owner_read :
+       {"owner.Host()", "owner.LastError()", "owner.RunReachabilityProbe(", "owner.LinkCount()"}) {
+    EXPECT_TRUE(Contains(owners, owner_read)) << owner_read;
+  }
 }
 
 // The hub reads of the network only whether it runs and what it publishes (records-off-network R4, the hub off the

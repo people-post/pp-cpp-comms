@@ -105,6 +105,7 @@ struct MessagingShellPorts {
 };
 
 class ConversationsHub;
+class HubMeshOwner;
 
 /**
  * Hub-owned bits shell chrome still needs that do not live on MeshHost.
@@ -136,7 +137,18 @@ mesh::RelayRuntimeStats CollectRelayRuntimeStats(mesh::MeshHost* mesh);
 /** Core builder: mesh reads via deps.mesh(), hub-owned bits via the deps lambdas. */
 MessagingShellPorts MakeMessagingShellPorts(MessagingShellPortsDeps deps);
 
-/** Thin wrapper: passes hub.Mesh() + hub-projected lambdas to the core builder. */
+/**
+ * The status bar's ports: the network's state read from the app's mesh owner (its mesh, last start error, probe and
+ * link count), messaging's from the hub (ready, the relay's polls, the role's help-the-network posture).
+ */
+MessagingShellPorts MakeMessagingShellPorts(ConversationsHub& hub, HubMeshOwner& owner);
+
+/**
+ * The same, with the network's state read through the hub.
+ *
+ * Deprecated: pass the mesh owner too (the overload above); the hub's network reads leave it (records-off-network R4).
+ * Goes in a later release.
+ */
 MessagingShellPorts MakeMessagingShellPorts(ConversationsHub& hub);
 
 } // namespace pp::messaging

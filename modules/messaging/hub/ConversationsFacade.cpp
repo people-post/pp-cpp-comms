@@ -738,8 +738,12 @@ void ConversationsFacade::TailSyncActiveE2eThread() {
   hub_.MeshMessaging().TailSyncActiveE2eThread();
 }
 
-void ConversationsFacade::WarmPeerForThread(const std::string& thread_id) {
+void ConversationsFacade::NoteChatOpened(const std::string& thread_id) {
   hub_.MeshMessaging().NoteChatOpened(thread_id);
+}
+
+void ConversationsFacade::WarmPeerForThread(const std::string& thread_id) {
+  NoteChatOpened(thread_id);
 }
 
 ThreadPeerLinkView ConversationsFacade::GetThreadPeerLink(const std::string& thread_id) {

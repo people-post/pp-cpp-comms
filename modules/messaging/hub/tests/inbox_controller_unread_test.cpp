@@ -18,6 +18,7 @@
 #include <memory>
 #include <set>
 #include <stdexcept>
+#include <atomic>
 #include <thread>
 #include "messaging/types/Names.h"
 
@@ -783,6 +784,37 @@ TEST(InboxControllerUnreadTest, AThreadChangeFromAWorkerReachesTheCallbackOnTheU
   AppRuntime::RunUITasks();
   EXPECT_EQ(calls, 1);
   EXPECT_EQ(ran_on, std::this_thread::get_id());
+}
+
+// The callback is set on the owner's thread while workers notify: each notify takes a copy of whichever callback is
+// set (under the sanitizers, no data race), and one posted before an unwire still runs, as the doc says.
+TEST(InboxControllerUnreadTest, ACallbackSetWhileWorkersNotifyIsReadWhole) {
+  struct Runtime {
+    Runtime() { AppRuntime::Initialize(); }
+    ~Runtime() { AppRuntime::Shutdown(); }
+  } runtime;
+  std::atomic<int> calls{0};
+  InboxTestEnv env("thread_changed_set_while_notified");
+  std::atomic<bool> stop{false};
+  std::thread worker([&env, &stop]() {
+    while (!stop.load()) {
+      env.inbox->NotifyThreadChanged();
+    }
+  });
+  for (int i = 0; i < 200; ++i) {
+    env.inbox->SetOnThreadChanged([&calls]() { ++calls; });
+    env.inbox->SetOnThreadChanged(nullptr);
+  }
+  stop.store(true);
+  worker.join();
+  AppRuntime::RunUITasks(); // what was posted runs the copy it took
+
+  env.inbox->SetOnThreadChanged([&calls]() { ++calls; });
+  env.inbox->NotifyThreadChanged();
+  env.inbox->SetOnThreadChanged(nullptr);
+  const int before = calls.load();
+  AppRuntime::RunUITasks();
+  EXPECT_EQ(calls.load(), before + 1) << "posted before the unwire: it still runs";
 }
 
 } // namespace
