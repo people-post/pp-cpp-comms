@@ -111,7 +111,7 @@ struct TranscriptFacts {
   /** This account's id: a group line about it reads "you". */
   std::string local_account;
   /**
-   * Voice messages: drawn as a play / pause bubble when this build can play them (false on Linux: a file row),
+   * Voice messages: drawn as a play / pause bubble when this build can play them (otherwise a file row),
    * with the length clamped to `voice_max_seconds` and the progress `voice_state` gives. The GUI sets these.
    */
   bool voice_supported = false;
