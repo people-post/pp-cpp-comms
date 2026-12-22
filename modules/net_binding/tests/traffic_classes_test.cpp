@@ -4,10 +4,6 @@
 #include "net_binding/AmpRelayTransport.h"
 #include "net_binding/AmpRelayWatch.h"
 #include "net_binding/AmpStoreChannel.h"
-#include "delivery/IAccountCardExchange.h"
-#include "delivery/IRelayWatch.h"
-#include "delivery/RelayClients.h"
-#include "delivery/types/IDirectMessageClient.h"
 #include "delivery/types/Lane.h"
 
 #include "amp/L3/ChannelPolicy.h"
@@ -15,8 +11,9 @@
 
 #include <gtest/gtest.h>
 
-// pp-specs traffic-classes TC001–TC002: the products name their channels' classes. Records name a lane per port; the
-// binding maps each lane to Amp's class. These pin today's classes, so the lanes change nothing on the wire.
+// pp-specs traffic-classes TC001–TC002: the products name their channels' classes. Records name a lane per port
+// (delivery's lanes_test); the binding maps each lane to Amp's class. These pin today's classes, so the lanes change
+// nothing on the wire.
 
 namespace pp::delivery {
 namespace {
@@ -29,16 +26,6 @@ TEST(TrafficClassesTest, EachLaneKeepsTodaysClass) {
   EXPECT_EQ(AmpTrafficClassOf(Lane::RelayService), TrafficClass::Control);
   EXPECT_EQ(AmpTrafficClassOf(Lane::WantedFile), TrafficClass::ForegroundTransfer);
   EXPECT_EQ(AmpTrafficClassOf(Lane::Catchup), TrafficClass::Background);
-}
-
-TEST(TrafficClassesTest, EachPortNamesItsLane) {
-  EXPECT_EQ(IDirectMessageClient::kLane, Lane::Messages);
-  EXPECT_EQ(IAccountCardExchange::kLane, Lane::Messages);
-  EXPECT_EQ(IChatHistoryPeerClient::kLane, Lane::Catchup);
-  EXPECT_EQ(IChatBlobPeerClient::kLane, Lane::WantedFile);
-  EXPECT_EQ(kRelayTransportLane, Lane::RelayService);
-  EXPECT_EQ(IRelayWatch::kLane, Lane::RelayService);
-  EXPECT_EQ(kStoreChannelLane, Lane::WantedFile);
 }
 
 TEST(TrafficClassesTest, ChatAndCardsAreMessages) {

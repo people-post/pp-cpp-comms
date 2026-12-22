@@ -1,5 +1,4 @@
 #include "net_binding/HubMeshOwner.h"
-#include "messaging/testing/FakeTransferWait.h"
 
 #include "amp/L3/TrafficClass.h"
 
@@ -46,13 +45,6 @@ TEST(TransferWaitTest, DownloadsWaitWhileTheCatchUpLanesBudgetIsPaused) {
   owner.paused = true;
   EXPECT_TRUE(wait.AutomaticDownloadsWait());
   EXPECT_EQ(owner.asked, pp::amp::TrafficClass::Background);
-}
-
-TEST(TransferWaitTest, TheFakeIsABool) {
-  FakeTransferWait wait;
-  EXPECT_FALSE(wait.AutomaticDownloadsWait());
-  wait.wait = true;
-  EXPECT_TRUE(wait.AutomaticDownloadsWait());
 }
 
 } // namespace
