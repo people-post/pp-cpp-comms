@@ -8,6 +8,8 @@ ChatPayloadValidator.h
 PskFingerprint.h
 PskRotateCodec.h
 RelayClients.h
+# What the owner reads of its own relay's members (the facade's NodeRelayOwnerMembers returns it).
+NodeRelayMembers.h
 # A record's payload format and its text spans, and the delivery notices' rows (the app's store keeps and filters them).
 ChatPayloadCodec.h
 TextSpans.h
