@@ -1,0 +1,402 @@
+#include "net_binding/PeerAccess.h"
+
+#include "net_binding/AmpDirectChatTransport.h"
+#include "delivery/DirectChatTargetFromContact.h"
+#include "amp/L3/ChannelPolicy.h"
+#include "core/people/ContactIdentity.h"
+#include "core/people/ContactTypes.h"
+#include "core/people/MeshHopPolicy.h"
+#include "core/types/MultiaddrPeerId.h"
+#include "common/runtime/AppRuntime.h"
+#include "common/LogText.h"
+#include "mesh/reachability/AmpObservedAddrs.h"
+#include "mesh/reachability/Reachability.h"
+
+#include <algorithm>
+#include <utility>
+#include "delivery/types/Names.h"
+
+namespace pp::delivery {
+
+namespace {
+
+int64_t SteadyNowMs() {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
+
+void AppendOnce(std::vector<std::string>& into, const std::string& value) {
+  if (!value.empty() && std::find(into.begin(), into.end(), value) == into.end()) {
+    into.push_back(value);
+  }
+}
+
+} // namespace
+
+PeerAccess::PeerAccess() {
+  redirectLogger("PeerAccess");
+}
+
+PeerAccess::~PeerAccess() {
+  Detach();
+}
+
+bool PeerAccess::Attach(PeerPorts* node, WorkerPost worker_post) {
+  if (!node) {
+    log().warning << "Attach: no node";
+    return false;
+  }
+  if (node_ == node && DirectChat() && AccountCards()) {
+    return true; // already attached to this node
+  }
+  Detach();
+  std::shared_ptr<PeerPort> chat_port = node->Port(kDirectChatProtocolId, AmpDirectChatTransport::OpenPolicy());
+  std::shared_ptr<PeerPort> card_port = node->Port(kAccountCardProtocolId, AmpAccountCardTransport::OpenPolicy());
+  if (!chat_port || !card_port) {
+    log().warning << "Attach: no ports on the node (the mesh is not wired)";
+    return false;
+  }
+  node_ = node;
+  if (!worker_post) {
+    worker_post = [](std::function<void()> task) { AppRuntime::PostWorkerNormal(std::move(task)); };
+  }
+  warm_port_ = chat_port;
+  warm_marks_.Bind([port = warm_port_](const std::string& peer_id) { port->Warm(peer_id); },
+                   [port = warm_port_](const std::string& peer_id) { port->ClearWarm(peer_id); });
+
+  auto cards = std::make_shared<AmpAccountCardTransport>(std::move(card_port), worker_post);
+  cards->SetTargets(Targets());
+  cards->Start();
+
+  auto chat = std::make_shared<AmpDirectChatTransport>(std::move(chat_port), worker_post);
+  chat->SetInboundHandler(hooks_.Bind([this](RelayEnvelope envelope, std::string from_peer_id) {
+    if (ports_.inbound) {
+      ports_.inbound(std::move(envelope), std::move(from_peer_id));
+    }
+  }));
+  chat->SetTargets(Targets());
+  chat->Start();
+  {
+    std::lock_guard lock(transports_mu_);
+    account_card_ = std::move(cards);
+    direct_chat_ = std::move(chat);
+  }
+  return true;
+}
+
+std::shared_ptr<IDirectMessageClient> PeerAccess::DirectChat() const {
+  std::lock_guard lock(transports_mu_);
+  return direct_chat_;
+}
+
+std::shared_ptr<IAccountCardExchange> PeerAccess::AccountCards() const {
+  std::lock_guard lock(transports_mu_);
+  return account_card_;
+}
+
+void PeerAccess::Detach() {
+  // The transports stop serving their ports and let go of them (a port the mesh detached already touches nothing): a
+  // call or a holder that still has one keeps an empty shell. Stopped outside the lock.
+  std::shared_ptr<AmpDirectChatTransport> chat;
+  std::shared_ptr<AmpAccountCardTransport> cards;
+  {
+    std::lock_guard lock(transports_mu_);
+    chat = std::move(direct_chat_);
+    cards = std::move(account_card_);
+  }
+  if (chat) {
+    chat->Stop();
+  }
+  if (cards) {
+    cards->Stop();
+  }
+  hooks_.InvalidateAndWait(); // a send or a Serve that copied a hook before the stop
+  chat.reset();
+  cards.reset();
+  warm_marks_.Reset();
+  warm_port_ = nullptr;
+  node_ = nullptr;
+}
+
+PeerTargets PeerAccess::Targets() const {
+  PeerTargets targets;
+  // Bound to this attach (hooks_): a bound call returns nothing, so the answer comes back through `out`.
+  targets.peer_ids_of = [ids = hooks_.Bind([this](const std::string& key, std::vector<std::string>* out) {
+    *out = PeerIdsOf(key);
+  })](const std::string& key) {
+    std::vector<std::string> out;
+    ids(key, &out);
+    return out;
+  };
+  targets.reach_of = [reach = hooks_.Bind([this](const std::string& key, const std::string& peer_id, PeerReach* out) {
+    *out = ReachOf(key, peer_id);
+  })](const std::string& key, const std::string& peer_id) {
+    PeerReach out = PeerReach::ExistingLinkOnly;
+    reach(key, peer_id, &out);
+    return out;
+  };
+  return targets;
+}
+
+std::vector<std::string> PeerAccess::PeerIdsOf(const std::string& key) const {
+  std::vector<std::string> peer_ids;
+  if (key.empty()) {
+    return peer_ids;
+  }
+  if (!IsAccountIdentityValue(key)) {
+    peer_ids.push_back(key); // a PeerId (or a device's own key): the port opens by it
+  }
+  {
+    std::lock_guard lock(aliases_mu_);
+    if (auto it = aliases_.find(key); it != aliases_.end()) {
+      for (const std::string& peer_id : it->second) {
+        AppendOnce(peer_ids, peer_id);
+      }
+    }
+  }
+  if (ports_.devices_of) {
+    for (const std::string& device : ports_.devices_of(key)) {
+      AppendOnce(peer_ids, device);
+    }
+  }
+  return peer_ids;
+}
+
+PeerReach PeerAccess::ReachOf(const std::string& key, const std::string& peer_id) const {
+  if (!address_disclosure_ || address_disclosure_->AllowsDirect(key) || address_disclosure_->AllowsDirect(peer_id)) {
+    return PeerReach::Full;
+  }
+  return PeerReach::ExistingLinkOnly; // outside the audience: never reached actively
+}
+
+bool PeerAccess::Reaches(const std::string& peer_key) const {
+  const std::shared_ptr<IDirectMessageClient> chat = DirectChat();
+  return chat && chat->IsPeerReachable(peer_key);
+}
+
+bool PeerAccess::Linked(const std::string& peer_id) const {
+  const std::shared_ptr<IDirectMessageClient> chat = DirectChat();
+  return chat && chat->IsPeerConnected(peer_id);
+}
+
+mesh::MeshPeerLinkSnapshot PeerAccess::LinkSnapshot(const std::string& key) const {
+  return ShownLink(key).second;
+}
+
+PeerLink PeerAccess::LinkOf(const std::string& key) const {
+  auto [device, snap] = ShownLink(key);
+  PeerLink link{.device = std::move(device)};
+  switch (snap.phase) {
+    case mesh::MeshPeerLinkPhase::Connected:
+      link.phase = PeerLinkPhase::Linked;
+      break;
+    case mesh::MeshPeerLinkPhase::Dialing:
+    case mesh::MeshPeerLinkPhase::Handshaking:
+      link.phase = PeerLinkPhase::Reaching;
+      break;
+    case mesh::MeshPeerLinkPhase::Idle:
+    case mesh::MeshPeerLinkPhase::Backoff:
+      link.phase = PeerLinkPhase::Idle;
+      break;
+    case mesh::MeshPeerLinkPhase::Unavailable:
+    default:
+      link.phase = PeerLinkPhase::Unavailable;
+      break;
+  }
+  return link;
+}
+
+std::pair<std::string, mesh::MeshPeerLinkSnapshot> PeerAccess::ShownLink(const std::string& key) const {
+  const std::optional<pp::amp::AmpGuest> guest = node_ ? node_->Guest() : std::nullopt;
+  const std::vector<std::string> peer_ids = PeerIdsOf(key);
+  if (!guest || peer_ids.empty()) {
+    return {};
+  }
+  std::string shown;
+  for (const std::string& peer_id : peer_ids) {
+    if (PeerTargets::Linked(*guest, peer_id)) {
+      shown = peer_id;
+      break;
+    }
+  }
+  if (shown.empty()) {
+    for (const std::string& peer_id : peer_ids) {
+      if (guest->GetLinkSnapshot(peer_id).has_endpoint) {
+        shown = peer_id;
+        break;
+      }
+    }
+  }
+  if (shown.empty()) {
+    shown = peer_ids.front();
+  }
+  mesh::MeshPeerLinkSnapshot snap = mesh::ToMeshPeerLinkSnapshot(guest->GetLinkSnapshot(shown));
+  if (snap.phase != mesh::MeshPeerLinkPhase::Connected && ReachOf(key, shown) != PeerReach::Full) {
+    snap.has_endpoint = false; // there is an address, but not one we may dial
+  }
+  return {std::move(shown), std::move(snap)};
+}
+
+void PeerAccess::NoteAlias(const std::string& peer_key, const std::string& peer_id) {
+  if (peer_key.empty() || peer_id.empty() || peer_key == peer_id) {
+    return;
+  }
+  std::lock_guard lock(aliases_mu_);
+  AppendOnce(aliases_[peer_key], peer_id);
+}
+
+void PeerAccess::Book(const std::string& peer_id, const std::vector<std::string>& multiaddrs) {
+  const std::optional<pp::amp::AmpGuest> guest = node_ ? node_->Guest() : std::nullopt;
+  if (!guest || peer_id.empty() || multiaddrs.empty()) {
+    return;
+  }
+  const bool all_adp =
+      std::all_of(multiaddrs.begin(), multiaddrs.end(), [](const std::string& ma) { return mesh::IsAdpMultiaddr(ma); });
+  if (all_adp) {
+    (void)guest->RegisterEndpoints(peer_id, multiaddrs); // B28: atomic best-first candidate list
+    return;
+  }
+  // Another kind of address: last RegisterEndpoint wins Preferred — register worst→best.
+  for (auto it = multiaddrs.rbegin(); it != multiaddrs.rend(); ++it) {
+    (void)guest->RegisterEndpoint(peer_id, *it);
+  }
+}
+
+void PeerAccess::RegisterEndpoint(const std::string& peer_key, const std::string& multiaddr) {
+  RegisterEndpoints(peer_key, {multiaddr});
+}
+
+void PeerAccess::RegisterEndpoints(const std::string& peer_key, const std::vector<std::string>& multiaddrs) {
+  if (peer_key.empty() || multiaddrs.empty()) {
+    return;
+  }
+  // Best first, grouped by the PeerId each names (a port opens by PeerId: an alias's addresses go under it).
+  std::vector<std::pair<std::string, std::vector<std::string>>> named;
+  std::vector<std::string> unnamed;
+  for (const std::string& ma : multiaddrs) {
+    if (ma.empty()) {
+      continue;
+    }
+    // Never register undialable ADP hosts (0.0.0.0 / :: / link-local) into the dial book.
+    if (mesh::IsAdpMultiaddr(ma) && !mesh::IsUsableAdpListen(ma)) {
+      continue;
+    }
+    const std::optional<std::string> peer_id = mesh::PeerIdFromAdpMultiaddr(ma);
+    if (!peer_id || peer_id->empty()) {
+      unnamed.push_back(ma);
+      continue;
+    }
+    auto group = std::find_if(named.begin(), named.end(), [&](const auto& g) { return g.first == *peer_id; });
+    if (group == named.end()) {
+      named.emplace_back(*peer_id, std::vector<std::string>{ma});
+    } else {
+      group->second.push_back(ma);
+    }
+  }
+  for (const auto& [peer_id, addrs] : named) {
+    NoteAlias(peer_key, peer_id);
+    Book(peer_id, addrs);
+  }
+  if (unnamed.empty()) {
+    return;
+  }
+  std::string target;
+  if (!IsAccountIdentityValue(peer_key)) {
+    target = peer_key;
+  } else {
+    std::lock_guard lock(aliases_mu_);
+    if (auto it = aliases_.find(peer_key); it != aliases_.end() && it->second.size() == 1) {
+      target = it->second.front(); // the account's one device we know of
+    }
+  }
+  if (target.empty()) {
+    log().debug << "addresses naming no PeerId for " << pp::logging::LogId(peer_key)
+                << ": not booked (no one device to book them under)";
+    return;
+  }
+  Book(target, unnamed);
+}
+
+void PeerAccess::RegisterRankedEndpoints(const std::string& peer_key, const std::vector<std::string>& multiaddrs) {
+  RegisterEndpoints(peer_key, mesh::RankAmpDialMultiaddrs(multiaddrs, mesh::CollectAmpDialLocalContext()));
+}
+
+void PeerAccess::NoteContact(const Contact& contact) {
+  const DirectChatTarget target = DirectChatTargetFromContact(contact, ThreadChannel::E2ePublic);
+  if (target.peer_identity_value.empty()) {
+    return;
+  }
+  // The PeerIds the contact names first: an address naming none may then go under the account's one device.
+  for (const std::string& peer_id : PeerIdsFromContact(contact)) {
+    NoteAlias(target.peer_identity_value, peer_id);
+  }
+  const mesh::AmpDialLocalContext local_ctx = mesh::CollectAmpDialLocalContext();
+  if (!contact.remote.endpoints.empty()) {
+    for (const mesh::DirectoryEndpoint& endpoint : contact.remote.endpoints) {
+      const auto ranked = mesh::RankAmpDialMultiaddrs(endpoint.multiaddrs, local_ctx);
+      if (!endpoint.peer_id.empty()) {
+        NoteAlias(target.peer_identity_value, endpoint.peer_id);
+        RegisterEndpoints(endpoint.peer_id, ranked);
+      } else {
+        RegisterEndpoints(target.peer_identity_value, ranked);
+      }
+    }
+  } else if (!contact.multiaddrs.empty()) {
+    RegisterEndpoints(target.peer_identity_value, mesh::RankAmpDialMultiaddrs(contact.multiaddrs, local_ctx));
+  }
+}
+
+void ForEachRankedNode(
+    const std::vector<mesh::MeshDirectoryNode>& nodes,
+    const std::function<void(const std::string& peer_id, const std::vector<std::string>& ranked)>& book) {
+  const mesh::AmpDialLocalContext local_ctx = mesh::CollectAmpDialLocalContext();
+  for (const mesh::MeshDirectoryNode& node : nodes) {
+    if (node.peer_id.empty() || node.multiaddrs.empty()) {
+      continue;
+    }
+    book(node.peer_id, mesh::RankAmpDialMultiaddrs(node.multiaddrs, local_ctx));
+  }
+}
+
+void PeerAccess::RegisterNodeEndpoints(const std::vector<mesh::MeshDirectoryNode>& nodes) {
+  ForEachRankedNode(nodes, [this](const std::string& peer_id, const std::vector<std::string>& ranked) {
+    RegisterEndpoints(peer_id, ranked);
+  });
+}
+
+void PeerAccess::NoteDirectChat(const std::string& peer_key, DirectChatEvent event) {
+  switch (event) {
+    case DirectChatEvent::Opened:
+      WarmByKey(peer_key);
+      return;
+    case DirectChatEvent::Exchanged:
+      NotePeerActivity(peer_key);
+      return;
+  }
+}
+
+void PeerAccess::WarmByKey(const std::string& peer_key) {
+  if (!node_ || peer_key.empty()) {
+    return;
+  }
+  const int64_t now_ms = SteadyNowMs();
+  for (const std::string& peer_id : PeerIdsOf(peer_key)) {
+    warm_marks_.Warm(peer_id, now_ms);
+    if (ReachOf(peer_key, peer_id) == PeerReach::Full) {
+      node_->Prefetch(peer_id); // on the lane: opening a chat runs on the UI thread, which must not wait for it
+    }
+  }
+}
+
+void PeerAccess::NotePeerActivity(const std::string& peer_key) {
+  const int64_t now_ms = SteadyNowMs();
+  for (const std::string& peer_id : PeerIdsOf(peer_key)) {
+    warm_marks_.Touch(peer_id, now_ms);
+  }
+}
+
+void PeerAccess::TickWarmth() {
+  warm_marks_.Tick(SteadyNowMs());
+}
+
+} // namespace pp::delivery

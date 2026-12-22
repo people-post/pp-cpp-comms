@@ -1,5 +1,6 @@
 # pp-cpp-comms: the comms modules — the records plane (content, delivery, pricing, conversation, account, messaging) and
-# the realtime plane (media, live, calls) — on pp-cpp-core.
+# the realtime plane (media, live, calls) — on pp-cpp-core, and net_binding, the records' ports bound to Amp and the
+# mesh.
 #
 # An app adds this repo's cmake/ to its module path after pp-cpp-core's, includes this file, and calls
 # pp_comms_add_modules(<names>): each named module with the modules below it, in their order. This repo's own root
@@ -18,8 +19,9 @@ set(PP_CAPABILITY_BELOW_media base)
 set(PP_CAPABILITY_BELOW_live base people payment net media)
 set(PP_CAPABILITY_BELOW_messaging base people payment net content delivery pricing conversation account media)
 set(PP_CAPABILITY_BELOW_calls base people payment net content delivery pricing conversation media live)
+set(PP_CAPABILITY_BELOW_net_binding base people payment net content delivery pricing conversation account media messaging)
 # The order their targets need the ones below them defined first.
-set(PP_COMMS_MODULES content delivery pricing conversation account media live messaging calls)
+set(PP_COMMS_MODULES content delivery pricing conversation account media live messaging net_binding calls)
 
 include(PpCommsModule)
 

@@ -185,9 +185,8 @@ void ConversationsHub::DetachFromMesh() {
   relays_.NodeRelays().DetachMesh();
   ReleaseTransportHolders();
   if (mesh_messaging_) {
-    mesh_messaging_->DetachAmpTransports();
+    mesh_messaging_->DetachAmpTransports(); // the network's node goes after everything on it
   }
-  peer_ports_.reset(); // after everything on it
 }
 
 void ConversationsHub::ReleaseTransportHolders() {
@@ -878,9 +877,14 @@ void ConversationsHub::UnbindLinkStatus() {
 }
 
 void ConversationsHub::BuildMessagingObjects() {
-  mesh_messaging_ =
-      std::make_unique<MeshDeliveryOrchestrator>(*store_, *contacts_, *identity_, relays_.Relay(), *inbox_,
-                                                 *account_keys_, *psk_store_, *group_roster_, group_invite_gate_.get());
+  // The records' network on the owner's mesh (none: no owner, relay messaging only).
+  MeshDeliveryOrchestrator::BuildNetwork build_network;
+  if (mesh_owner_) {
+    build_network = [owner = mesh_owner_](RecordsNetwork::Stores stores) { return owner->BuildRecordsNetwork(stores); };
+  }
+  mesh_messaging_ = std::make_unique<MeshDeliveryOrchestrator>(*store_, *contacts_, *identity_, relays_.Relay(),
+                                                               *inbox_, *account_keys_, *psk_store_, *group_roster_,
+                                                               group_invite_gate_.get(), build_network);
   BindLinkStatus();
   own_account_.SetCardRelays();                           // before the first card is asked for
   own_account_.DeviceFeatures().Set(kThisDeviceFeatures); // so is what this device can do
@@ -930,15 +934,13 @@ void ConversationsHub::BuildMessagingObjects() {
         done(false);
         return;
       }
-      mesh_owner_->Connectivity().TryEnsurePeerReachableAsync(
-          peer_id, [done](mesh::CircuitReachRoe reached) { done(static_cast<bool>(reached)); });
+      mesh_messaging_->Network().ReachDevice(peer_id, done);
     });
   });
   mesh_messaging_->SetProfileDataDir(data_dir_);
   WireOurRelays(); // the inboxes keep their cursors in the profile
   mesh_messaging_->SetContent(content_);
   mesh_messaging_->SetControlLaneSeen(control_lane_seen_);
-  mesh_messaging_->SetAddressDisclosure(mesh_owner_ ? &mesh_owner_->AddressDisclosure() : nullptr);
   mesh_messaging_->SetInitiationBillingStore(initiation_billing_);
   WireAttachmentDownloads();
   CleanStaleAttachmentFiles(); // once per start: staged sends older than a day, half-finished downloads
@@ -1018,15 +1020,13 @@ Roe<void> ConversationsHub::AttachAmpMessagingStack() {
     return Error("local messaging stack not built");
   }
 
-  // The node's ports, on the mesh's connectivity (MeshPort): new at each attach, since a rewire detaches the ports of
-  // the last one. The transports move onto them before the old ones go.
-  std::unique_ptr<delivery::PeerPorts> ports = delivery::MeshPeerPorts(mesh_owner_->Connectivity());
+  // The network's transports on the running mesh (its node's ports are new at each attach, since a rewire detaches the
+  // ports of the last one; the transports move onto them before the old ones go).
   const auto worker = [](std::function<void()> task) { AppRuntime::PostWorkerNormal(std::move(task)); };
   ReleaseTransportHolders(); // the attach replaces the transports: nothing of ours may keep the old ones
   // Keep the same MeshDeliveryOrchestrator instance — timers / SyncInbox workers may already
   // hold `this`. Recreating here caused "mutex lock failed: Invalid argument" + segfault.
-  mesh_messaging_->AttachAmpTransports(ports.get(), worker);
-  if (!mesh_messaging_->Peers().Attached()) {
+  if (!mesh_messaging_->AttachAmpTransports(worker)) {
     log().warning << "AttachAmpMessagingStack: no ports on the mesh (not wired)";
     return {};
   }
@@ -1039,8 +1039,7 @@ Roe<void> ConversationsHub::AttachAmpMessagingStack() {
     });
   });
   // Our node relays on the same node: the relay's protocol, the mesh's full reach and no disclosure gate.
-  relays_.NodeRelays().AttachMesh(*ports, worker);
-  peer_ports_ = std::move(ports);
+  relays_.NodeRelays().AttachMesh(mesh_messaging_->Network().RelayLinks(), worker);
   WireOurRelays(); // their inboxes and registrations join ours
   WireAttachmentDownloads();
   // Same orchestrator, now with Amp transports: what rides the hub keeps what it built on it (rebuilding
@@ -2221,7 +2220,7 @@ void ConversationsHub::WireAttachmentDownloads() {
   attachment_downloads_->SetTransferLane(&transfer_lane_);
   // Automatic downloads wait while a call or a live session is on (TC010); the owner outlives the hub.
   attachment_downloads_->SetBackgroundHold(
-      [owner = mesh_owner_] { return owner && owner->TransferBudget(pp::amp::TrafficClass::Background).paused; });
+      [wait = static_cast<const TransferWait*>(mesh_owner_)] { return wait && wait->AutomaticDownloadsWait(); });
   attachment_downloads_->SetFetchDependencies(&Store(), contacts_, identity_,
                                               mesh_messaging_ ? mesh_messaging_->PeerBlobClient() : nullptr);
   attachment_downloads_->SetSuppressionStore(attachment_suppressions_.get());
@@ -3103,7 +3102,7 @@ void ConversationsHub::OnAppForeground() {
   relays_.RecheckRelayIdentitiesSoon(); // a relay not checked yet is asked now (it may have failed while suspended)
   own_account_.RetryOwnCardRecoverySoon();
   if (const std::string active = inbox_->ActiveThreadId(); !active.empty()) {
-    mesh_messaging_->WarmPeerForThread(active);
+    mesh_messaging_->NoteChatOpened(active);
   }
 }
 

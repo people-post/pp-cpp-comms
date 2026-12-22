@@ -1,8 +1,8 @@
 # pp-cpp-comms (people-post): the comms modules — content, delivery, pricing, conversation, account, messaging, media,
-# live, calls — on pp-cpp-core, the mesh and Amp. Another project adds this root (add_subdirectory, FetchContent,
-# pp_pin_make_available; docs/BUILD.md) and gets the modules it asks for (PP_CAPABILITIES); an app may instead include
-# cmake/PpComms.cmake, which builds the same targets. As the top-level project the root also builds the tests, for this
-# repo's CI (the mesh and Amp added by cmake/PpCommsMesh.cmake, since pp-cpp-core v3.0.0 adds neither):
+# live, calls, net_binding — on pp-cpp-core, the mesh and Amp. Another project adds this root (add_subdirectory,
+# FetchContent, pp_pin_make_available; docs/BUILD.md) and gets the modules it asks for (PP_CAPABILITIES); an app may
+# instead include cmake/PpComms.cmake, which builds the same targets. As the top-level project the root also builds the
+# tests, for this repo's CI (the mesh and Amp added by cmake/PpCommsMesh.cmake, since pp-cpp-core v3.0.0 adds neither):
 #
 #   cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 #   cmake --build build -j
@@ -36,7 +36,7 @@ if(WIN32)
   # CMAKE_ASM_COMPILE_OBJECT unset at generate time unless the root declares generic ASM. Generic ASM must not claim `.asm` (the extension map is last-wins: it would
   # take BoringSSL's NASM sources), and has no MSVC mapping: a cl-compatible stub, and empty runtime-library options.
   set(CMAKE_ASM_SOURCE_FILE_EXTENSIONS "s;S")
-  project(pp-cpp-comms VERSION 0.51.1 LANGUAGES CXX C ASM_MASM ASM ASM_NASM)
+  project(pp-cpp-comms VERSION 0.52.0 LANGUAGES CXX C ASM_MASM ASM ASM_NASM)
   if(NOT CMAKE_ASM_COMPILE_OBJECT)
     set(CMAKE_ASM_COMPILE_OBJECT "<CMAKE_C_COMPILER> <DEFINES> <INCLUDES> <FLAGS> /c /Fo<OBJECT> <SOURCE>")
   endif()
@@ -45,9 +45,9 @@ if(WIN32)
   endforeach()
   unset(_rt)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "iOS" OR (CMAKE_HOST_APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "Android"))
-  project(pp-cpp-comms VERSION 0.51.1 LANGUAGES CXX C OBJCXX) # media's devices and voice are Objective-C++ on Apple
+  project(pp-cpp-comms VERSION 0.52.0 LANGUAGES CXX C OBJCXX) # media's devices and voice are Objective-C++ on Apple
 else()
-  project(pp-cpp-comms VERSION 0.51.1 LANGUAGES CXX C)
+  project(pp-cpp-comms VERSION 0.52.0 LANGUAGES CXX C)
 endif()
 
 # Release unless the command line says otherwise, for this repo's own builds (a single-config generator, no build type
@@ -85,7 +85,7 @@ endif()
 if(NOT DEFINED PP_VERSION)
   set(PP_VERSION "${PROJECT_VERSION}")
 endif()
-set(PP_CAPABILITIES_DEFAULT "messaging;calls") # all nine
+set(PP_CAPABILITIES_DEFAULT "net_binding;calls") # all ten
 set(PP_APP_ROOT "${_pp_root}")
 
 if(PROJECT_IS_TOP_LEVEL)

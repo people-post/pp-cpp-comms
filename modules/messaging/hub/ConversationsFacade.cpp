@@ -739,7 +739,7 @@ void ConversationsFacade::TailSyncActiveE2eThread() {
 }
 
 void ConversationsFacade::WarmPeerForThread(const std::string& thread_id) {
-  hub_.MeshMessaging().WarmPeerForThread(thread_id);
+  hub_.MeshMessaging().NoteChatOpened(thread_id);
 }
 
 ThreadPeerLinkView ConversationsFacade::GetThreadPeerLink(const std::string& thread_id) {

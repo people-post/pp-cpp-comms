@@ -14,17 +14,11 @@ NodeRelayMembers.h
 ChatPayloadCodec.h
 TextSpans.h
 DeliveryNotice.h
-# The node's protocol ports a peer protocol serves and opens on (the mesh's MeshPort, or Amp's in a harness): comms'
-# transports and an app capability's own (a broadcast, say) share the one seam.
-PeerPort.h
-# One request, one answer on a port (AskPeer, PeerRpcServer): comms' request transports and an app capability's own.
-PeerRpc.h
 
 [composition]
 # The backend's clients our relays' access holds, which the session's settings project into.
 BackendClientSet.h
-# Direct chat's transport and a peer request's signature, which the app's probes drive.
-AmpDirectChatTransport.h
+# A peer request's signature, which the app's probes drive (direct chat's transport is net_binding's).
 PeerRequestAuth.h
 # Our relays' access, which the app's session owns.
 hub/RelayAccess.h

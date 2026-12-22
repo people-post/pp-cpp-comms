@@ -23,13 +23,13 @@ AccountCardService::AccountCardService(IdentityStore& identity, OwnCards& own, A
   redirectLogger("AccountCardService");
 }
 
-void AccountCardService::Attach(AmpAccountCardTransport* transport) {
+void AccountCardService::Attach(const std::shared_ptr<IAccountCardExchange>& exchange) {
   {
     std::lock_guard lock(mutex_);
-    transport_ = transport;
+    exchange_ = exchange;
   }
-  if (transport) {
-    transport->SetAnswer([this](const AccountCardRequest& request, const std::string& remote_peer_id) {
+  if (exchange) {
+    exchange->SetAnswer([this](const AccountCardRequest& request, const std::string& remote_peer_id) {
       return Answer(request, remote_peer_id);
     });
   }
@@ -69,7 +69,7 @@ AccountCardReply AccountCardService::Answer(const AccountCardRequest& request, c
     auto blocked = contacts_.IsAccountBlocked(account_id);
     return blocked && *blocked;
   };
-  context.audience_everyone = audience_everyone_;
+  context.audience_everyone = [audience = audience_] { return audience && audience() == Audience::Everyone; };
   AccountCardReply reply = AnswerCardRequest(request, remote_peer_id, context);
   if (update_needed) {
     // A request this app cannot read: told so, not answered as a stranger's.
@@ -129,15 +129,15 @@ void AccountCardService::FetchReaching(const std::string& peer_id, const std::st
 void AccountCardService::FetchOver(std::vector<std::string> link_keys, const std::string& peer_id,
                                    const std::string& account_id,
                                    std::function<void(Outcome, Roe<PeerCardRecord>)> on_done) {
-  AmpAccountCardTransport* transport = nullptr;
+  std::shared_ptr<IAccountCardExchange> exchange;
   {
     std::lock_guard lock(mutex_);
-    transport = transport_;
+    exchange = exchange_.lock(); // held to the end of this fetch
   }
   auto identity = identity_.Get();
   auto local_peer_id = own_.DevicePeerId();
   auto own_keys = own_.Keys();
-  if (!transport || !identity || !local_peer_id || !own_keys || link_keys.empty()) {
+  if (!exchange || !identity || !local_peer_id || !own_keys || link_keys.empty()) {
     on_done(Outcome::NotReached, Error("account cards not available"));
     return;
   }
@@ -154,47 +154,47 @@ void AccountCardService::FetchOver(std::vector<std::string> link_keys, const std
   }
   const std::string link_key = link_keys.front();
   link_keys.erase(link_keys.begin());
-  transport->FetchAsync(link_key, request,
-                        [this, link_key, link_keys = std::move(link_keys), peer_id, account_id, sibling,
-                         on_done](Roe<AccountCardReply> reply) mutable {
-                          if (!reply) {
-                            log().info << "card ask over " << pp::logging::LogId(link_key)
-                                       << " failed: " << reply.error().message;
-                            if (!link_keys.empty()) {
-                              FetchOver(std::move(link_keys), peer_id, account_id, std::move(on_done));
-                              return;
-                            }
-                            on_done(Outcome::NotReached, reply.error());
-                            return;
-                          }
-                          const int64_t now = util::NowUnixMs();
-                          auto card = AcceptCardReply(*reply, account_id, peer_id, now);
-                          if (!card) {
-                            on_done(Outcome::Answered, card.error());
-                            return;
-                          }
-                          if (sibling) {
-                            // A sibling's device list: taken into ours (OwnCards::Learn), not filed as a peer's.
-                            if (auto learned = own_.Learn(*card, now); !learned) {
-                              on_done(Outcome::Answered, learned.error());
-                              return;
-                            }
-                            auto kept = keys_.Kept(account_id);
-                            if (!kept || !kept->has_value()) {
-                              on_done(Outcome::Answered, Error("own card not kept"));
-                              return;
-                            }
-                            on_done(Outcome::Answered, std::move(**kept));
-                            return;
-                          }
-                          auto kept = keys_.AddAccountCard(*card, now, "device");
-                          if (!kept) {
-                            on_done(Outcome::Answered, kept.error());
-                            return;
-                          }
-                          AddDevicesToContact(*kept);
-                          on_done(Outcome::Answered, std::move(kept.value()));
-                        });
+  exchange->FetchAsync(link_key, request,
+                       [this, link_key, link_keys = std::move(link_keys), peer_id, account_id, sibling,
+                        on_done](Roe<AccountCardReply> reply) mutable {
+                         if (!reply) {
+                           log().info << "card ask over " << pp::logging::LogId(link_key)
+                                      << " failed: " << reply.error().message;
+                           if (!link_keys.empty()) {
+                             FetchOver(std::move(link_keys), peer_id, account_id, std::move(on_done));
+                             return;
+                           }
+                           on_done(Outcome::NotReached, reply.error());
+                           return;
+                         }
+                         const int64_t now = util::NowUnixMs();
+                         auto card = AcceptCardReply(*reply, account_id, peer_id, now);
+                         if (!card) {
+                           on_done(Outcome::Answered, card.error());
+                           return;
+                         }
+                         if (sibling) {
+                           // A sibling's device list: taken into ours (OwnCards::Learn), not filed as a peer's.
+                           if (auto learned = own_.Learn(*card, now); !learned) {
+                             on_done(Outcome::Answered, learned.error());
+                             return;
+                           }
+                           auto kept = keys_.Kept(account_id);
+                           if (!kept || !kept->has_value()) {
+                             on_done(Outcome::Answered, Error("own card not kept"));
+                             return;
+                           }
+                           on_done(Outcome::Answered, std::move(**kept));
+                           return;
+                         }
+                         auto kept = keys_.AddAccountCard(*card, now, "device");
+                         if (!kept) {
+                           on_done(Outcome::Answered, kept.error());
+                           return;
+                         }
+                         AddDevicesToContact(*kept);
+                         on_done(Outcome::Answered, std::move(kept.value()));
+                       });
 }
 
 void AccountCardService::NoteDevice(const std::string& account_id, const std::string& peer_id) {

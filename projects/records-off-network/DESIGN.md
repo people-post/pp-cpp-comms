@@ -72,10 +72,10 @@ two more their own words, and adds the lane.
 | `IChatBlobPeerService` (messaging, exists) | Push and pull a chat's file to and from a peer | as today | `AmpChatBlobTransport` | the existing fake |
 | `IAccountCardExchange` (delivery, new) | Fetch a peer's account card; answer with ours | `FetchAsync(peer, request, done)`, `SetAnswer(answer)`; `AccountCardRequest` / `AccountCardReply` as today | `AmpAccountCardTransport` | new, in delivery/testing |
 | `IRelayWatch` (delivery, new) | Hear that a relay holds mail for us, while we watch it | `Start()`, `Stop()`, `Watching()`; options as today without the port (relay, hints, signed body, on mail, on refused, clock) | `AmpRelayWatch` | new, in delivery/testing |
-| `PeerReach` (delivery, replaces what records read of `PeerAccess`) | Whether a peer can be reached directly now and over which device's link; what happened in a direct chat; a contact's listed addresses | `Reaches(key)`, `Linked(device)`, `LinkOf(key) -> PeerLink {phase, device}`; `NoteDirectChat(account, DirectChatEvent)` with `Opened` or `Exchanged`; `NoteContact(contact)` | `PeerAccess` (moved whole: the dial book, ranking, warm marks, the disclosure gate) | new, in delivery/testing |
+| `IPeerReach` (delivery, replaces what records read of `PeerAccess`; `PeerReach` is already delivery's enum of how a PeerId may be reached) | Whether a peer can be reached directly now and over which device's link; what happened in a direct chat; a contact's listed addresses | `Reaches(key)`, `Linked(device)`, `LinkOf(key) -> PeerLink {phase, device}`; `NoteDirectChat(peer_key, DirectChatEvent)` with `Opened` or `Exchanged` (the chat's account, or the device a copy went over: a device not on the account's card yet is not among its devices); `NoteContact(contact)` | `PeerAccess` (moved whole: the dial book, ranking, warm marks, the disclosure gate) | new, in delivery/testing |
 | `Lane` (delivery/types, new) | Which lane a port's traffic takes | see [§ Lanes](#lanes) | a total map to Amp's classes | n/a |
-| `Audience` (delivery/types, new) | Who may learn our address, and whose invites we take | `Everyone`, `Contacts` (the setting records keep) | mapped to the mesh's `DirectAudience` / `InboundAudience` | n/a |
-| `PeerLinkPhase` (messaging, new) | What the chat shows of a peer's link | `Unavailable`, `Idle`, `Reaching`, `Linked` | mapped from the mesh's link phases | n/a |
+| `Audience` (delivery/types, new) | Who may learn our address, and whose invites we take | `Everyone`, `Contacts` (the setting records keep) | mapped to the mesh's `DirectAudience` (its Friendly and Nobody read as Contacts) / `InboundAudience` (R4: its Nobody) | n/a |
+| `PeerLinkPhase` (delivery/types, new: `IPeerReach` returns it) | What the chat shows of a peer's link | `Unavailable`, `Idle`, `Reaching`, `Linked` | mapped from the mesh's link phases | n/a |
 | `TransferWait` (messaging, replaces `HubMeshOwner::TransferBudget`) | Whether automatic downloads wait now (a call or a live session is on) | `bool AutomaticDownloadsWait()` | Amp's `TransferBudget(Background).paused` | a bool |
 
 **What records know about a chat, and what the binding makes of it.** Records never say "warm". Today the warm
@@ -99,7 +99,7 @@ timer.
 owner's `devices_of` port, which the orchestrator fills from the account-card service
 (`MeshDeliveryOrchestrator.cpp:233`, `card_service_.DevicesOf`: the devices the account's kept card lists). Records
 never ask the port for it. The binding adds only what the network itself learns: a PeerId named in an address it was
-told (`PeerAccess::NoteAlias`, from a contact's or the directory's multiaddrs). So `PeerReach` has no devices call;
+told (`PeerAccess::NoteAlias`, from a contact's or the directory's multiaddrs). So `IPeerReach` has no devices call;
 `net_binding` takes records' `DevicesOf(account)` when it builds the bundle.
 
 **Not records' need, so not a port:** the mesh's reachability, its probe and UPnP, its link count, its last start error,
@@ -135,9 +135,11 @@ running mesh and hands them over as one bundle; nothing else in it decides anyth
 relay identity, chat history, chat blobs), `PeerPort`, `PeerRpc`, `PeerAccess`, `MessagingShellPorts`, and
 `HubMeshOwner` (the app's view of its mesh owner). Their real-Amp tests move with them.
 
-**What the app may include from it:** `interface.txt` lists `PeerPort.h` and `PeerRpc.h` under `[app]`, and
-`HubMeshOwner.h` and the `RecordsNetwork` builder under `[composition]`; the app's include check refuses anything not
-listed. Forwarding headers at the old delivery and messaging paths stay until the app has moved (R4).
+**What the app may include from it:** `interface.txt` lists `PeerPort.h`, `PeerRpc.h` and `MessagingShellPorts.h`
+under `[app]`, and `HubMeshOwner.h`, the `RecordsNetwork` builder and `AmpDirectChatTransport.h` (the app's probes)
+under `[composition]`; the app's include check refuses anything not listed. Forwarding headers at the five old
+delivery and messaging paths stay until the app's pin of R2's release has moved its includes; any release after that
+drops them, at the latest R4's removal release (PHASES R4).
 
 **The hubs stay composition.** `ConversationsHub::AttachToMesh` today builds the transports from the mesh. It takes
 a `RecordsNetwork` bundle instead (the ports above, built by `net_binding` from the mesh owner), and `DetachFromMesh`
@@ -152,6 +154,45 @@ records modules.
 crypto, amp, mesh). After step 1: `amp/` and `mesh/` (outside `mesh/types/`) only in `net_binding` and `live`; `calls`
 on a named allow-list of files that only shrinks (step 2 empties it); `mesh/types/` outside those only on a second
 named allow-list (records' vocabulary through the ground, and media's `MediaChannel`), which also only shrinks.
+
+### As built in R2
+
+What building R2 changed in the plan above; the rest held.
+
+- **The bundle is built once, by the network's owner, and owned by the orchestrator.** `RecordsNetwork`
+  (messaging/hub) is the ports above plus the dial book, the warm marks' tick, the card's audience and a device's
+  reach. It holds what outlives an attach (the dial book's aliases, the blob transport's content and folder), so it is
+  built when messaging is built (`HubNetworkOwner::BuildRecordsNetwork`, called with the orchestrator's stores) and
+  lives as `PeerAccess` and `PeerTransports` did; `AttachToMesh` / `DetachFromMesh` keep their signatures and attach
+  it (`RecordsNetwork::Attach` makes the node's ports, `Detach` drops them after everything on them). With no owner
+  the hub runs on `NoRecordsNetwork`, which never attaches, as an unattached `PeerAccess` did.
+- **`HubMeshOwner` splits.** The hub reads `HubNetworkOwner` (messaging): the host, the disclosure gate, the status
+  RO004 moves out in R4, and `BuildRecordsNetwork`. `HubMeshOwner` (net_binding) adds the connectivity and the
+  transfer budget and builds `MeshRecordsNetwork`. The app's mesh owner derives `HubMeshOwner` as before and builds
+  the bundle with no change of its own.
+- **Our node relays got a port too:** `IRelayLinks` (delivery): a relay's link (`IRelayLink`, core's
+  `IRelayTransport` its holder can cut), its store's byte streams, a mail watch, and the relays a node's link names.
+  `AmpRelayLinks` makes them on a node's ports as `NodeRelayAccess::AttachMesh` did.
+- **More moved than the inventory listed:** `PeerTransports` (messaging's half of the old attach), `AmpLane`,
+  `MeshAudience`, `PeerWarmMarks`, and the test helper three direct-chat tests share. **`AmpRelayIdentity` stays** in
+  delivery: it checks a relay's answer over core's `IRelayTransport` and names no Amp (only its name does).
+- **The forwarding headers live in `net_binding/compat/`**, on `pp_net_binding`'s include path: one in delivery or
+  messaging that includes `net_binding/` is an edge upward, which the module check refuses. The app's include lines
+  compile unchanged once it links `pp_net_binding`; its include check sees them as net_binding's until it moves (R4).
+- **Mesh proper left in messaging after R2**, for R3's list or R4 first: `HubNetworkOwner`'s host and reachability
+  (RO004's status, R4) and the bundle's `LinkSnapshot` (`mesh/host/MeshPorts.h`, the chat's link view until R4's
+  option (a)). The files in net_binding keep their namespaces (`pp::delivery`, `pp::messaging`) until the app has
+  moved.
+
+**Two questions from R2's review, answered:**
+
+- *`NoteDirectChat`'s peer key* is a ground id records already hold: an Account ID (a chat's peer) or a device's id as
+  core's account card names it (`AccountCardDevice::peer_id`, the PeerId a copy went over). It is a plain string from
+  core's card, not a mesh-types type, so it adds nothing to RO003's list.
+- *A lane at core's two ports* (`IRelayTransport`, `IStoreChannelOpener`): nothing crosses them; the lane is records'
+  own word, named beside them in delivery's `Lane.h` (`kRelayTransportLane`, `kStoreChannelLane`), and the binding
+  maps it to Amp's class where it makes the port (`RelayCallPolicy`, `RelayStoreChannelPolicy`). Nothing for RO003's
+  list either.
 
 ## Vocabulary through the ground
 

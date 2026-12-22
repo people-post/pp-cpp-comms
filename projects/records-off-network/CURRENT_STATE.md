@@ -1,22 +1,83 @@
 # Records off the network — current state
 
 **Updated:** 2026-12-22
-**Phase:** R0, the design: proposed, for review before any code.
+**Phase:** R1, R2 and R2b built (this PR); R3, the check, and R4 in the next PR.
 
 Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
 
-## Now
+## Done
 
-1. **R0 — the design.** The inventory is measured at v0.50.0 (`6cde44f5`): 31 non-test records files include Amp or
-   the mesh (account 4, delivery 14, messaging 13), and 12 test files (delivery 11, messaging 1). The ports, the
-   module and the check are in [DESIGN](DESIGN.md). Revised after review: the three points where the design differs
-   from the first rulings are accepted (RO003 with its reason rule); `PeerReach` says what records know (a direct
-   chat opened, a message exchanged) and has no devices call.
+1. **R0 — the design** reviewed and merged (#114). The app's owner checked RO004, RO005 and R4: no objection; its
+   reads of the network's status switch to its mesh owner, `PeerLinkPhase` touches one mapper, and the include moves
+   go in one small change after R4's release.
 
-2. **The app's side.** RO004, RO005 and phase R4 went to the app's owner for a consumer check. Answer: no objection.
-   - The app's reads of the network's status (`Reachability`, `RunReachabilityProbe`, `TryUpnpPortMapping`,
-     `LastMeshError`, `LinkCount`) already go to its mesh owner's overrides, which the hub only forwards; they switch
-     to the mesh owner directly.
-   - `PeerLinkPhase` touches one mapper in the app; `PeerPort` / `PeerRpc` from `net_binding` are three includes.
-   - Window: one small pins-and-move change in the app's first batch after R4's deprecating release is tagged
-     (usually within a day or two); the removal release follows the batch after that.
+2. **R1 — the ports, additive.** No wire change; every class pinned by a test.
+   - `Lane` (delivery/types) on each port (`kLane`), and named lanes for core's relay and store ports. `AmpLane` maps
+     each to Amp's class with a switch and no default, built with `-Werror=switch` (`/we4062`) whatever the warning
+     options; every transport's policy takes its class from it. `traffic_classes_test` in delivery and messaging.
+   - `IAccountCardExchange` (AmpAccountCardTransport; AccountCardService takes it; its first tests run on the fake).
+   - `IRelayWatch` with `RelayWatchOptions` (AmpRelayWatch; NodeRelayAccess makes its watches through one factory set
+     when the mesh attaches).
+   - `IPeerReach`, `PeerLink`, `PeerLinkPhase`, `DirectChatEvent` (PeerAccess; the orchestrator reaches it through
+     the port; `WarmPeerForThread` / `WarmPeerByKey` became `NoteChatOpened`, the facade's name stays for R4).
+   - `Audience` with its mesh mapping (`MeshAudience`; AccountCardService takes `SetAudience`), and `TransferWait`
+     (HubMeshOwner answers it from the catch-up lane's budget; the hub's download hold asks it).
+   - Fakes in delivery/testing (account cards, relay watch, peer reach) and messaging/testing (transfer wait).
+
+3. **R2 — `net_binding`, and the moves.** No behaviour or wire change; ctest 4446 as after R1 (89 of them now
+   net_binding's), with the lab built.
+   - Two edits before the moves: `IRelayLinks` (delivery) for our node relays; `RecordsNetwork` (messaging/hub), the
+     bundle the orchestrator owns, built by the network's owner (`HubNetworkOwner::BuildRecordsNetwork`;
+     `HubMeshOwner` builds `MeshRecordsNetwork`).
+   - Two pure moves (`git mv`, include paths and CMake only): messaging's binding, then delivery's, with their tests.
+   - Then `interface.txt`, `docs/README.md` and the forwarding headers (`net_binding/compat/`); the records' checks
+     split out of the binding's tests (`lanes_test`, messaging's `transfer_wait_test`); the docs.
+   - For the app at its next pin: link `pp_net_binding` (its mesh owner's `BuildRecordsNetwork` is there); its probes'
+     CMake names `modules/delivery/AmpDirectChatTransport.cpp`, now `modules/net_binding/`; its include check sees
+     the forwarding headers as net_binding's.
+
+4. **R2b — direct chat and the card exchange held like the other transports.** No wire change.
+   - `RecordsNetwork::DirectChat()` and `AccountCards()` hand out shared pointers; `PeerAccess` holds both under one
+     mutex, and a detach takes them out and stops them outside it. A stopped transport is an empty shell: a send is
+     answered "detached" (`NotStarted`), a card fetch "account card: detached", and its handlers are cleared.
+   - The long-lived holders keep a weak or a getter's shared pointer (`AccountCardService`, `DeliveryOutbox`,
+     `ControlLane`, `DeliveryHost`); a send holds the transport to its end.
+   - What PeerAccess hands out that calls back into it (the targets' hooks, the inbound handler) is bound to the
+     attach (`pp::Lifetime`): Detach makes it a no-op and waits for a call in progress on another thread, so once
+     Detach returns the owner may let PeerAccess and its ports go (a send or a Serve that copied a hook before the
+     stop). Before, nothing waited for such a call between the mesh's stop and the orchestrator's end.
+   - Tests: a send and a card fetch held across a detach are answered "detached"; a hook call in progress holds Detach
+     until it ends, and the hooks answer nothing after; four sending threads against 200
+     attach and detach rounds, also run under the thread sanitizer (no report).
+   - A transport's handler (the inbound handler, the card answer) is set under the lock its Stop takes: a set racing
+     a stop either is cleared by it or does nothing.
+   - The UI's reads keep off the io lane, now checked here (`transport_source_rules_test`): a chat's link read through
+     the guest, warming on the lane, a queued prefetch checking its wiring, a contact's registration reading no link
+     state, the status bar's ports.
+   - For the app at its next pin: link `pp_net_binding`. The orchestrator's `WarmPeerForThread` is `NoteChatOpened`,
+     `WarmPeerByKey` is `NoteDirectChatOpened`, and `Peers().RegisterNodeEndpoints(nodes)` is
+     `RegisterDirectoryNodes(Network(), nodes)` (`net_binding/MeshRecordsNetwork.h`: the network's side, ranked there;
+     no record registers a node, so it is not the records' port: the first piece of R4's app network surface). Its
+     source checks of the moved files (`peer_link_io_lock_wiring_test`'s three, `send_path_io_lock_wiring_test`'s
+     contact registration, `statusbar_io_lock_wiring_test`'s ports) are this repository's now and drop there.
+
+## What R1 changed in the design
+
+- The port is `IPeerReach`: `PeerReach` is already delivery's enum (Full / ExistingLinkOnly), on about 20 lines.
+- `PeerLinkPhase` lives in delivery/types, since delivery's port returns it.
+- `NoteDirectChat` takes a peer key, not only an account: a copy exchanged over a device's link marks that device,
+  and a device not on the account's card yet is not among the account's devices.
+- `IRelayTransport` and `IStoreChannelOpener` are core's: their lanes are named constants in delivery's `Lane.h`.
+
+## What R2 changed in the design
+
+See [DESIGN § As built in R2](DESIGN.md#as-built-in-r2): the bundle built once by the owner and owned by the
+orchestrator; `HubMeshOwner` over messaging's `HubNetworkOwner`; `IRelayLinks`; `PeerTransports`, `AmpLane`,
+`MeshAudience` and `PeerWarmMarks` moved too, `AmpRelayIdentity` stayed; the forwarding headers in
+`net_binding/compat/`; the mesh proper still in messaging for R3 or R4.
+
+## Settled for R4
+
+Both open points of R1 were accepted in R2's review (PHASES R4): records' `Audience` stays two values and the binding
+maps the network's setting to it; the link view takes option (a) (`Waiting`, a retry asked on the same port,
+`PeerLink::carried`).

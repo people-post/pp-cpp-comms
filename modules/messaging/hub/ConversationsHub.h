@@ -4,7 +4,6 @@
 
 #include "content/CasStore.h"
 #include "delivery/HttpRelayClient.h"
-#include "delivery/PeerPort.h"
 #include "core/base/Secret.h"
 
 #include "delivery/types/SystemControl.h"
@@ -48,7 +47,6 @@
 #include "core/payment/PaymentPromiseInbound.h"
 #include "pricing/InitiationBillingStore.h"
 #include "common/Lifetime.h"
-#include "mesh/connectivity/MeshConnectivity.h"
 #include "core/types/NetworkChange.h"
 #include "messaging/AttachmentDownloadPolicy.h"
 #include "mesh/types/AddressDisclosure.h"
@@ -76,7 +74,7 @@
 #include "mesh/reachability/Reachability.h"
 #include "mesh/types/MeshConfigTypes.h"
 #include "mesh/host/MeshHost.h"
-#include "messaging/hub/HubMeshOwner.h"
+#include "messaging/hub/HubNetworkOwner.h"
 #include "messaging/hub/HubSettings.h"
 #include "delivery/BackendClientSet.h"
 #include "delivery/hub/LinkStatus.h"
@@ -181,8 +179,8 @@ private:
  *     `directory_shadows_`; the KEM keys reach the hub through the resolver).
  * - **The mesh (MeshHost):** its owner's (the app's mesh owner, which builds it for the profile's role and holds its
  *   mechanics); the profile session brings it up and stops it (its mesh part) at the points the hub reports, and
- *   decides on it (who may learn our address, the LAN, the ephemeral listen). The hub reads it through `HubMeshOwner`
- *   (the running host, connectivity, reachability) and keeps the settings it publishes from (MeshSettings).
+ *   decides on it (who may learn our address, the LAN, the ephemeral listen). The hub reads it through `HubNetworkOwner`
+ *   (the running host, reachability, the records' network it builds) and keeps the settings it publishes from (MeshSettings).
  * - **Its one listener (`HubLifecycleListener`):** the profile session, which runs the features riding the profile as
  *   its participants, messaging being one of them. The hub reports the points of its lifecycle (stores opened,
  *   messaging built, the mesh's points, teardown) to it, at the points, threads and order it always drove its
@@ -380,7 +378,12 @@ public:
    * ready (IsMeshReady) and tells the app (SetOnMeshReady).
    */
   bool AttachToMesh();
-  /** The mesh is stopping (the session's StopMesh): messaging's Amp transports let go of it, before it stops. */
+  /**
+   * The mesh is stopping (the session's StopMesh): messaging's Amp transports let go of it, before it stops. It waits
+   * for an inbound envelope being handled on a worker (the receive path and every callback it makes, the app's
+   * included: SetOnMessagesChanged and the others the facade lists), so the caller holds no lock such a callback takes,
+   * and no such callback waits for the caller's thread. The hub itself holds no lock here.
+   */
   void DetachFromMesh();
   MessageRouter& Router();
   ContactActionDispatcher& Actions();
@@ -807,7 +810,7 @@ public:
    * Who builds the mesh for the profile's role and frees it (the app's mesh owner); set before Initialize, outlives the
    * hub's Shutdown. None: no mesh, relay messaging only.
    */
-  void SetMeshOwner(HubMeshOwner* owner) { mesh_owner_ = owner; }
+  void SetMeshOwner(HubNetworkOwner* owner) { mesh_owner_ = owner; }
   /** What the app runs on (the app's to know): a phone is always a mesh client and is reached by push. */
   struct Host {
     bool mobile = false;
@@ -1169,9 +1172,7 @@ private:
   std::atomic<HubLifecycleListener*> listener_{nullptr};
 
   // --- The mesh (the owner's; the session starts and stops it) ---------------------------------------------
-  HubMeshOwner* mesh_owner_ = nullptr;
-  /** The node's ports on the mesh's connectivity, from AttachAmpMessagingStack to DetachFromMesh (owner's thread). */
-  std::unique_ptr<delivery::PeerPorts> peer_ports_;
+  HubNetworkOwner* mesh_owner_ = nullptr;
   Host host_;
   std::function<void()> on_peer_icons_changed_;
   /** Me → Storage's callbacks: set on the UI thread, read (copied under the lock) where a change is reported. */

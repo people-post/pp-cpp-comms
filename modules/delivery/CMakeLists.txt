@@ -23,9 +23,9 @@ pp_add_test_subdirectory(types/tests)
 if(NOT PP_HEADLESS)
   # Sessions (key derivation, AAD, PSK bundles and fingerprints, auto key establishment), envelopes and their signing,
   # the record payload codecs, the control lane's envelopes, the relay's message client, a received envelope's sender
-  # check and copy (InboundSender, InboundCopy); and getting an envelope to a peer — the mesh transport for direct chat
-  # (`/pp/chat/…`), account cards over the mesh, relays over Amp, and the send path (routes, outbox, retries, the
-  # control lane, grants, recipients' relays, our inbox polls).
+  # check and copy (InboundSender, InboundCopy); and getting an envelope to a peer through the network's ports in
+  # delivery's words (net_binding binds them to Amp and the mesh): the account cards' service and the send path
+  # (routes, outbox, retries, the control lane, grants, recipients' relays, our inbox polls).
   pp_comms_add_library(pp_delivery
     SOURCES
       AutoKeyEstablishment.cpp
@@ -64,13 +64,6 @@ if(NOT PP_HEADLESS)
       PeerSessions.cpp
       TextSpans.cpp
       TypedSigning.cpp
-      PeerPort.cpp
-      PeerRpc.cpp
-      AmpDirectChatTransport.cpp
-      AmpRelayTransport.cpp
-      AmpStoreChannel.cpp
-      AmpRelayWatch.cpp
-      AmpAccountCardTransport.cpp
       AccountCardService.cpp
       DeliveryOutbox.cpp
       DeliveryRowMark.cpp
@@ -105,7 +98,7 @@ if(NOT PP_HEADLESS)
 
   # Its runtime, composed here rather than in messaging's hub: relay access (RelayAccess: the backend's clients, the
   # relays this account uses and their identity pins, My relays, node relays and their invites, the push bindings on
-  # them), the sends and inboxes (DeliveryHost), reaching peers directly (PeerAccess, PeerWarmMarks) and the status
+  # them), the sends and inboxes (DeliveryHost), our node relays (NodeRelayAccess, over IRelayLinks) and the status
   # line's state (LinkStatus). The account's registrations are account's, asked through AccountRegistrations.
   pp_comms_add_library(pp_delivery_hub
     SOURCES
@@ -116,8 +109,6 @@ if(NOT PP_HEADLESS)
       hub/NodeRelayAccess.cpp
       hub/NodeRelayPayments.cpp
       hub/RelayInvites.cpp
-      hub/PeerAccess.cpp
-      hub/PeerWarmMarks.cpp
       hub/RelayAccess.cpp
       hub/PushDeviceCoordinator.cpp
     PUBLIC_LIBS

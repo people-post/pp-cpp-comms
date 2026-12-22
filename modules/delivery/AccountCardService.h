@@ -1,6 +1,7 @@
 #pragma once
 
-#include "delivery/AmpAccountCardTransport.h"
+#include "delivery/IAccountCardExchange.h"
+#include "delivery/types/Audience.h"
 #include "core/people/AccountKeyResolver.h"
 #include "core/people/OwnCards.h"
 #include "core/people/ContactsStore.h"
@@ -11,6 +12,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -28,8 +30,8 @@ class AccountCardService : public Module {
 public:
   AccountCardService(IdentityStore& identity, OwnCards& own, AccountKeyResolver& keys, ContactsStore& contacts);
 
-  /** Our address audience is Everyone (then an unauthenticated asker gets our key card). */
-  void SetAudienceEveryone(std::function<bool()> everyone) { audience_everyone_ = std::move(everyone); }
+  /** Who may learn our address now: Everyone gives an unauthenticated asker our key card. None: Contacts. */
+  void SetAudience(std::function<Audience()> audience) { audience_ = std::move(audience); }
   /**
    * Make a device reachable when no link to it is up (a circuit through the seed it is parked on, then a
    * punch): `done(true)` once a link is up. Without it, only devices already linked are asked.
@@ -37,8 +39,11 @@ public:
   void SetReach(std::function<void(const std::string& peer_id, std::function<void(bool reached)> done)> reach) {
     reach_ = std::move(reach);
   }
-  /** Serve and ask over `transport`; null while the mesh is down. */
-  void Attach(AmpAccountCardTransport* transport);
+  /**
+   * Serve and ask over `exchange`; null while the network is down. Kept weakly: each fetch holds it to its end, and
+   * one the network stopped meanwhile answers "detached".
+   */
+  void Attach(const std::shared_ptr<IAccountCardExchange>& exchange);
 
   /** Ask device `peer_id` for `account_id`'s card; kept when it proves itself and lists that device. */
   void Fetch(const std::string& peer_id, const std::string& account_id,
@@ -78,13 +83,13 @@ private:
   OwnCards& own_;
   AccountKeyResolver& keys_;
   ContactsStore& contacts_;
-  std::function<bool()> audience_everyone_;
+  std::function<Audience()> audience_;
   std::function<void(const std::string&, std::function<void(bool)>)> reach_;
   /** FetchOver, and when nothing was reached, once more after making `peer_id` reachable. */
   void FetchReaching(const std::string& peer_id, const std::string& account_id,
                      std::function<void(Outcome, Roe<PeerCardRecord>)> on_done);
   std::mutex mutex_;
-  AmpAccountCardTransport* transport_ = nullptr;
+  std::weak_ptr<IAccountCardExchange> exchange_;
   struct Asking {
     int64_t next_allowed_ms = 0; // util::MonotonicNowMs
     int tries = 0;

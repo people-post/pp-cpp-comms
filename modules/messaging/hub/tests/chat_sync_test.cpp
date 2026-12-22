@@ -12,8 +12,6 @@
 #include "core/crypto/MlDsa.h"
 #include "core/people/IdentityStore.h"
 #include "messaging/hub/ChatSyncWorkflow.h"
-#include "messaging/hub/PeerTransports.h"
-#include "messaging/hub/tests/QuietPeerPorts.h"
 #include "core/people/DirectoryShadowCache.h"
 #include "messaging/hub/InboxController.h"
 #include "messaging/hub/PeerDisplaySources.h"
@@ -22,6 +20,7 @@
 #include "messaging/testing/TestAccount.h"
 #include "delivery/LocalKeysFromIdentity.h"
 
+#include <atomic>
 #include <filesystem>
 #include <functional>
 #include <future>
@@ -614,20 +613,27 @@ TEST(ChatSyncTest, ACopyTakenWhileTheTailMovesThroughStoredRowsIsKept) {
   EXPECT_EQ(state.phase, PeerSyncPhase::Ok);
 }
 
+/** A peer history client whose transport was stopped after the reach check: every ask is answered "detached". */
+class DetachedHistoryClient final : public IChatHistoryPeerClient {
+public:
+  bool IsPeerReachable(const std::string&) const override { return true; }
+  Roe<ChatHistoryResponse> FetchChatHistory(const ChatHistoryRequest&) override {
+    ++asks;
+    return Error("amp chat-history: detached");
+  }
+  std::atomic<int> asks{0};
+};
+
 // A sync holds the peer history client it started with to its end. The transports detaching meanwhile (the mesh went)
-// leave it a client that answers at once without the mesh: the sync asks the relay instead.
+// leave it a client that answers at once without the mesh (the binding's tests cover that answer): the sync asks the
+// relay instead.
 TEST(ChatSyncTest, ASyncHoldingThePeerClientAcrossADetachAsksTheRelay) {
   SyncTestHarness harness("detach_mid_sync");
   harness.SeedPeerSeq(1, "one");
   harness.relay->AddDeliveredEnvelope(harness.MakePeerEnvelope(2, "via-relay"));
 
-  PeerSigningKeyStore keys;
-  PeerSigningKeyResolver keys_resolver{keys};
-  QuietPeerPorts node;
-  PeerTransports transports(harness.store, harness.identity, keys_resolver, harness.psk_store);
-  transports.Attach(node, {}, [](std::function<void()> task) { task(); });
-  harness.sync.SetPeerHistoryClient(transports.History());
-  harness.store.sync_state_hook = [&transports]() { transports.Detach(); }; // once the sync has started
+  const auto client = std::make_shared<DetachedHistoryClient>();
+  harness.sync.SetPeerHistoryClient(client);
 
   ChatHistoryRequest request;
   request.requester_identity_kind = "account";
@@ -650,7 +656,7 @@ TEST(ChatSyncTest, ASyncHoldingThePeerClientAcrossADetachAsksTheRelay) {
   });
   ASSERT_EQ(future.wait_for(std::chrono::seconds(30)), std::future_status::ready);
   auto result = future.get();
-  EXPECT_FALSE(harness.store.sync_state_hook) << "the transports detached during the sync";
+  EXPECT_EQ(client->asks.load(), 1) << "the peer was asked first";
   ASSERT_TRUE(result) << result.error().message;
   EXPECT_EQ(result->ingested, 1u);
   auto messages = harness.store.GetMessages(harness.thread.id);

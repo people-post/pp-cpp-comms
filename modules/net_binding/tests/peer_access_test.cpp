@@ -1,0 +1,459 @@
+// Reaching peers directly (PeerAccess): the transports serve their ports on the node and stop serving them, a key is
+// resolved to the PeerIds a port opens by (an account's devices: the addresses that named them, its kept card), where
+// peers listen reaches the dial book under the PeerId each address names (ranked, undialable hosts dropped, ADP lists
+// at once), the disclosure gate says how each PeerId may be reached, and warming marks and dials the resolved PeerIds.
+#include "net_binding/PeerAccess.h"
+
+#include "net_binding/AmpAccountCardTransport.h"
+#include "net_binding/AmpDirectChatTransport.h"
+#include "core/people/ContactTypes.h"
+#include "mesh/reachability/Reachability.h"
+#include "mesh/testing/mesh_test_harness.h"
+
+#include <gtest/gtest.h>
+#include <sodium.h>
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <set>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+#include "delivery/types/Names.h"
+
+namespace pp::delivery {
+namespace {
+
+using Addrs = std::vector<std::string>;
+
+/** What a node's ports were asked: the ports made, the protocols served, the warm marks and the prefetches. */
+struct Record {
+  std::vector<std::pair<std::string, pp::amp::ChannelPolicy>> made;
+  std::set<std::string> served;
+  std::vector<std::string> warmed;
+  std::vector<std::string> cleared;
+  std::vector<std::string> prefetched;
+};
+
+/** A port that records; its node's reads and registrations are a real runtime's (the harness's A). */
+class RecordingPort final : public PeerPort {
+public:
+  RecordingPort(std::string protocol_id, pp::amp::AmpRuntime& runtime, Record& record)
+      : protocol_id_(std::move(protocol_id)), runtime_(runtime), record_(record) {}
+  const std::string& ProtocolId() const override { return protocol_id_; }
+  bool Serve(pp::amp::ProtocolPort::Inbound) override { return record_.served.insert(protocol_id_).second; }
+  void StopServing() override { record_.served.erase(protocol_id_); }
+  void Open(const std::string&, PeerReach, std::chrono::milliseconds, pp::amp::PortHandlers,
+            mesh::MeshPortOpenCb) override {}
+  void Warm(const std::string& peer_id) override { record_.warmed.push_back(peer_id); }
+  void ClearWarm(const std::string& peer_id) override { record_.cleared.push_back(peer_id); }
+  std::optional<pp::amp::AmpGuest> Guest() const override { return runtime_.Guest(); }
+
+private:
+  std::string protocol_id_;
+  pp::amp::AmpRuntime& runtime_;
+  Record& record_;
+};
+
+class RecordingPorts final : public PeerPorts {
+public:
+  explicit RecordingPorts(pp::amp::AmpRuntime& runtime) : runtime_(runtime) {}
+  std::shared_ptr<PeerPort> Port(const std::string& protocol_id, pp::amp::ChannelPolicy policy) override {
+    record.made.emplace_back(protocol_id, policy);
+    return std::make_shared<RecordingPort>(protocol_id, runtime_, record);
+  }
+  std::optional<pp::amp::AmpGuest> Guest() const override { return runtime_.Guest(); }
+  void Prefetch(const std::string& peer_id) override { record.prefetched.push_back(peer_id); }
+
+  Record record;
+
+private:
+  pp::amp::AmpRuntime& runtime_;
+};
+
+/** A policy as the wire sees it (the class, the message limit) and as the channel keeps it locally. */
+void ExpectPolicy(const pp::amp::ChannelPolicy& got, const pp::amp::ChannelClass cls, const bool read_once,
+                  const size_t max_message_bytes, const std::chrono::milliseconds read_timeout,
+                  const pp::amp::KeepaliveTier keepalive) {
+  EXPECT_EQ(got.cls, cls);
+  EXPECT_EQ(got.read_once, read_once);
+  EXPECT_EQ(got.max_message_bytes, max_message_bytes);
+  EXPECT_EQ(got.read_timeout, read_timeout);
+  EXPECT_EQ(got.keepalive, keepalive);
+}
+
+class PeerAccessTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    ASSERT_GE(sodium_init(), 0);
+    auto created = mesh::test::AmpMeshHarness::Create();
+    ASSERT_TRUE(static_cast<bool>(created));
+    mesh_ = std::move(*created);
+    node_ = std::make_unique<RecordingPorts>(*mesh_->runtime_a);
+    bob_ = mesh_->peer_id_b;
+    public_ = "/ip4/203.0.113.7/udp/443/adp/2/p2p/" + bob_;
+    public2_ = "/ip4/203.0.113.8/udp/443/adp/2/p2p/" + bob_;
+    wildcard_ = "/ip4/0.0.0.0/udp/443/adp/2/p2p/" + bob_;
+  }
+  void TearDown() override {
+    reach_.Detach();
+    node_.reset();
+    mesh_.reset();
+  }
+
+  bool Booked(const std::string& key) const { return mesh_->runtime_a->GetLinkSnapshot(key).has_endpoint; }
+  std::optional<std::string> Preferred(const std::string& key) const {
+    return mesh_->runtime_a->PreferredMultiaddr(key);
+  }
+  /** A's link to B, up. */
+  void Link() {
+    ASSERT_TRUE(mesh_->runtime_a->RegisterEndpoint(bob_, mesh_->ma_b));
+    mesh_->runtime_a->EnsureAssociation(bob_, [](pp::amp::LinkRoe) {});
+    mesh_->PumpUntil([this] { return mesh_->runtime_a->IsConnected(bob_); }, 2000);
+    ASSERT_TRUE(mesh_->runtime_a->IsConnected(bob_));
+  }
+
+  std::unique_ptr<mesh::test::AmpMeshHarness> mesh_;
+  std::unique_ptr<RecordingPorts> node_;
+  PeerAccess reach_;
+  std::string bob_;
+  std::string public_;
+  std::string public2_;
+  std::string wildcard_;
+};
+
+Addrs Ranked(const Addrs& addrs) {
+  return mesh::RankAmpDialMultiaddrs(addrs, mesh::CollectAmpDialLocalContext());
+}
+
+// The wire as released peers see it: each transport's protocol id and the policy its port opens with, and the policy
+// a peer's channel is bound with (a request kept open for its reply).
+TEST_F(PeerAccessTest, TheTransportsOpenAndServeTheirProtocolsWithTheReleasedPolicies) {
+  ASSERT_TRUE(reach_.Attach(node_.get()));
+  ASSERT_EQ(node_->record.made.size(), 2u);
+  EXPECT_EQ(node_->record.made[0].first, "/pp/rpc/chat/1.0.0");
+  EXPECT_EQ(node_->record.made[1].first, "/pp/account-card/1.0.0");
+  using pp::amp::AmpChannelLimits;
+  using pp::amp::ChannelClass;
+  using pp::amp::KeepaliveTier;
+  constexpr auto k8s = std::chrono::milliseconds(8000);
+  for (const auto& [protocol, policy] : node_->record.made) {
+    SCOPED_TRACE(protocol);
+    ExpectPolicy(policy, ChannelClass::Control, true, AmpChannelLimits::kMaxChatStreamJsonBytes, k8s,
+                 KeepaliveTier::None);
+  }
+  ExpectPolicy(AmpDirectChatTransport::InboundPolicy(), ChannelClass::Control, false,
+               AmpChannelLimits::kMaxChatStreamJsonBytes, k8s, KeepaliveTier::None);
+  ExpectPolicy(AmpAccountCardTransport::InboundPolicy(), ChannelClass::Control, false,
+               AmpChannelLimits::kMaxChatStreamJsonBytes, k8s, KeepaliveTier::None);
+}
+
+TEST_F(PeerAccessTest, TheTransportsServeTheirPortsAndStopServingThem) {
+  EXPECT_FALSE(reach_.Attached());
+  EXPECT_FALSE(reach_.Attach(nullptr)) << "no node: no attach";
+  ASSERT_TRUE(reach_.Attach(node_.get()));
+  EXPECT_TRUE(reach_.Attached());
+  EXPECT_EQ(reach_.Node(), node_.get());
+  EXPECT_NE(reach_.DirectChat(), nullptr);
+  EXPECT_NE(reach_.AccountCards(), nullptr);
+  EXPECT_EQ(node_->record.served, (std::set<std::string>{"/pp/rpc/chat/1.0.0", "/pp/account-card/1.0.0"}));
+  EXPECT_TRUE(reach_.Attach(node_.get())) << "the same node again: kept";
+  EXPECT_EQ(node_->record.made.size(), 2u);
+
+  reach_.Detach();
+  EXPECT_FALSE(reach_.Attached());
+  EXPECT_TRUE(node_->record.served.empty()) << "they stop serving before the mesh goes";
+  EXPECT_EQ(reach_.DirectChat(), nullptr);
+  EXPECT_EQ(reach_.AccountCards(), nullptr);
+}
+
+// Held like messaging's transports (PeerTransports' rules): a send or a card fetch that took the transport before a
+// detach keeps an empty shell, which answers "detached" at once on the caller's thread and reaches no one.
+TEST_F(PeerAccessTest, DirectChatAndTheCardsHeldAcrossADetachAnswerDetached) {
+  Link();
+  ASSERT_TRUE(reach_.Attach(node_.get(), [](std::function<void()> task) { task(); }));
+  const std::shared_ptr<IDirectMessageClient> chat = reach_.DirectChat();
+  const std::shared_ptr<IAccountCardExchange> cards = reach_.AccountCards();
+  ASSERT_TRUE(chat && cards);
+  EXPECT_TRUE(chat->IsPeerReachable(bob_));
+
+  reach_.Detach();
+  EXPECT_EQ(reach_.DirectChat(), nullptr);
+  EXPECT_FALSE(chat->IsPeerReachable(bob_)) << "a shell reaches no one";
+  EXPECT_FALSE(chat->IsPeerConnected(bob_));
+  std::optional<DirectSendRoe> sent;
+  chat->SendEnvelopeAsync(bob_, RelayEnvelope{}, [&sent](DirectSendRoe value) { sent = std::move(value); });
+  ASSERT_TRUE(sent.has_value()) << "answered at once, on this thread";
+  ASSERT_FALSE(*sent);
+  EXPECT_EQ(sent->error().GetCode(), DirectSendErr::NotStarted);
+  EXPECT_NE(sent->error().message.find("detached"), std::string::npos) << sent->error().message;
+
+  std::optional<Roe<AccountCardReply>> fetched;
+  cards->FetchAsync(bob_, AccountCardRequest{},
+                    [&fetched](Roe<AccountCardReply> value) { fetched = std::move(value); });
+  ASSERT_TRUE(fetched.has_value()) << "answered at once";
+  ASSERT_FALSE(*fetched);
+  EXPECT_NE(fetched->error().message.find("detached"), std::string::npos) << fetched->error().message;
+  EXPECT_TRUE(node_->record.served.empty()) << "a shell serves nothing";
+}
+
+// A send takes the transport from the getter on its own thread while the setup thread attaches and detaches: the
+// getter's read and the transport it hands out are safe against both (the race is the read itself, not only the use).
+TEST_F(PeerAccessTest, SendsRacingAttachAndDetachAreSafe) {
+  std::atomic<bool> stop{false};
+  std::atomic<int> answered{0};
+  std::vector<std::thread> senders;
+  for (int t = 0; t < 4; ++t) {
+    senders.emplace_back([&] {
+      while (!stop.load(std::memory_order_acquire)) {
+        if (const std::shared_ptr<IDirectMessageClient> chat = reach_.DirectChat()) {
+          (void)chat->IsPeerReachable("peer-nobody");
+          chat->SendEnvelopeAsync("peer-nobody", RelayEnvelope{},
+                                  [&answered](const DirectSendRoe&) { answered.fetch_add(1); });
+        }
+        (void)reach_.AccountCards();
+        (void)reach_.Reaches("peer-nobody");
+      }
+    });
+  }
+  for (int round = 0; round < 200; ++round) {
+    ASSERT_TRUE(reach_.Attach(node_.get(), [](std::function<void()> task) { task(); }));
+    reach_.Detach();
+  }
+  stop.store(true, std::memory_order_release);
+  for (std::thread& sender : senders) {
+    sender.join();
+  }
+  EXPECT_FALSE(reach_.Attached());
+  EXPECT_TRUE(node_->record.served.empty());
+}
+
+// A send that copied the targets before a detach may still call them on its own thread: Detach waits for that call,
+// and once it returns the hooks reach neither PeerAccess nor its ports (the owner may let both go).
+TEST_F(PeerAccessTest, DetachWaitsForAHookInProgressAndQuietsTheRest) {
+  std::mutex mu;
+  std::condition_variable cv;
+  bool entered = false;
+  bool release = false;
+  std::atomic<int> asked{0};
+  PeerAccess::Ports ports;
+  ports.devices_of = [&](const std::string&) {
+    asked.fetch_add(1);
+    std::unique_lock lock(mu);
+    entered = true;
+    cv.notify_all();
+    cv.wait(lock, [&] { return release; });
+    return std::vector<std::string>{"device-1"};
+  };
+  reach_.SetPorts(std::move(ports));
+  ASSERT_TRUE(reach_.Attach(node_.get(), [](std::function<void()> task) { task(); }));
+  const PeerTargets targets = reach_.Targets();
+
+  std::vector<std::string> during;
+  std::thread send([&] { during = targets.PeerIdsOf(bob_); });
+  {
+    std::unique_lock lock(mu);
+    cv.wait(lock, [&] { return entered; });
+  }
+  std::atomic<bool> detached{false};
+  std::thread detach([&] {
+    reach_.Detach();
+    detached.store(true);
+  });
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  EXPECT_FALSE(detached.load()) << "Detach waits for the call in progress";
+  {
+    std::lock_guard lock(mu);
+    release = true;
+  }
+  cv.notify_all();
+  send.join();
+  detach.join();
+  EXPECT_TRUE(detached.load());
+  EXPECT_EQ(during, (std::vector<std::string>{bob_, "device-1"})) << "the call in progress finished as it began";
+
+  EXPECT_TRUE(targets.PeerIdsOf(bob_).empty()) << "after Detach: no PeerIds";
+  EXPECT_EQ(targets.ReachOf(bob_, bob_), PeerReach::ExistingLinkOnly);
+  EXPECT_EQ(asked.load(), 1) << "the ports are not asked after Detach";
+}
+
+TEST_F(PeerAccessTest, ReachAndLinkAreTheDirectChatsAndNothingWhileDetached) {
+  Link();
+  EXPECT_FALSE(reach_.Reaches(bob_));
+  EXPECT_FALSE(reach_.Linked(bob_));
+  ASSERT_TRUE(reach_.Attach(node_.get()));
+  EXPECT_TRUE(reach_.Linked(bob_));
+  EXPECT_TRUE(reach_.Reaches(bob_));
+  EXPECT_FALSE(reach_.Linked(mesh_->peer_id_a + "x"));
+}
+
+TEST_F(PeerAccessTest, UndialableAdpHostsNeverReachTheDialBook) {
+  ASSERT_TRUE(reach_.Attach(node_.get()));
+  reach_.RegisterEndpoint(bob_, wildcard_);
+  EXPECT_FALSE(Booked(bob_));
+  reach_.RegisterEndpoints(bob_, {wildcard_, public_, public2_, ""});
+  EXPECT_TRUE(Booked(bob_));
+  EXPECT_EQ(Preferred(bob_), public_) << "an ADP list goes in at once, best first (B28)";
+  reach_.RegisterEndpoints("", {public2_});
+  EXPECT_EQ(Preferred(bob_), public_) << "no key: nothing booked";
+}
+
+TEST_F(PeerAccessTest, NothingIsBookedWhileDetached) {
+  reach_.RegisterEndpoint(bob_, public_);
+  ASSERT_TRUE(reach_.Attach(node_.get()));
+  reach_.Detach();
+  reach_.RegisterEndpoint(bob_, public_);
+  EXPECT_FALSE(Booked(bob_));
+}
+
+// A port opens by PeerId: an address registered under an alias (an account) is booked under the PeerId it names, and
+// the alias resolves to it; one naming none goes under the account's one known device, or nowhere.
+TEST_F(PeerAccessTest, AnAliasesAddressesAreBookedUnderThePeerIdTheyName) {
+  ASSERT_TRUE(reach_.Attach(node_.get()));
+  const std::string unnamed = "/ip4/203.0.113.9/udp/443/adp/2";
+  reach_.RegisterEndpoints("account:carol", {unnamed});
+  EXPECT_FALSE(Booked("account:carol")) << "no device known: nowhere to book it";
+  EXPECT_TRUE(reach_.PeerIdsOf("account:carol").empty());
+
+  reach_.RegisterEndpoints("account:bob", {public_});
+  EXPECT_FALSE(Booked("account:bob")) << "never under the alias";
+  EXPECT_EQ(Preferred(bob_), public_);
+  EXPECT_EQ(reach_.PeerIdsOf("account:bob"), (std::vector<std::string>{bob_}));
+  reach_.RegisterEndpoints("account:bob", {unnamed});
+  EXPECT_FALSE(Booked("account:bob")) << "an address naming none goes to the account's one device, never the alias";
+  EXPECT_EQ(reach_.PeerIdsOf(bob_), (std::vector<std::string>{bob_})) << "a PeerId names itself";
+}
+
+TEST_F(PeerAccessTest, DirectoryNodesAreBookedRankedForThisDevice) {
+  ASSERT_TRUE(reach_.Attach(node_.get()));
+  mesh::MeshDirectoryNode node;
+  node.peer_id = bob_;
+  node.multiaddrs = {public2_, public_};
+  mesh::MeshDirectoryNode bare;
+  bare.peer_id = mesh_->peer_id_a;
+  reach_.RegisterNodeEndpoints({node, bare});
+  const Addrs ranked = Ranked(node.multiaddrs);
+  ASSERT_FALSE(ranked.empty());
+  EXPECT_EQ(Preferred(bob_), ranked.front());
+  EXPECT_FALSE(Booked(mesh_->peer_id_a)) << "a node with no addresses is skipped";
+}
+
+TEST_F(PeerAccessTest, AContactsAddressesAreBookedUnderTheDevicesItNames) {
+  ASSERT_TRUE(reach_.Attach(node_.get()));
+  Contact bob;
+  bob.ids = {mesh::ContactId{.kind = mesh::ContactIdKind::Account, .value = "account:bob", .primary = true}};
+  bob.remote.endpoints = {mesh::DirectoryEndpoint{.peer_id = bob_, .multiaddrs = {public2_, public_}}};
+  reach_.NoteContact(bob);
+  EXPECT_EQ(Preferred(bob_), Ranked({public2_, public_}).front());
+  EXPECT_FALSE(Booked("account:bob"));
+  EXPECT_EQ(reach_.PeerIdsOf("account:bob"), (std::vector<std::string>{bob_}));
+
+  Contact nobody; // no Account ID: no key
+  nobody.multiaddrs = {public_};
+  reach_.NoteContact(nobody);
+  EXPECT_TRUE(reach_.PeerIdsOf("").empty());
+}
+
+// A peer outside the address-disclosure audience is reached only over a link already up; the audience (by its account
+// or the device's PeerId) with the mesh's full reach.
+TEST_F(PeerAccessTest, TheGateSaysHowEachPeerIdMayBeReached) {
+  EXPECT_EQ(reach_.ReachOf("account:bob", bob_), PeerReach::Full) << "no gate: everyone";
+  mesh::AddressDisclosureGate gate;
+  reach_.SetAddressDisclosure(&gate);
+  EXPECT_EQ(reach_.ReachOf("account:bob", bob_), PeerReach::ExistingLinkOnly) << "nothing published: nobody";
+  mesh::AddressDisclosurePolicy policy;
+  policy.contacts = {"account:bob"};
+  gate.Publish(policy);
+  EXPECT_EQ(reach_.ReachOf("account:bob", bob_), PeerReach::Full) << "its account is a contact";
+  EXPECT_EQ(reach_.ReachOf(bob_, bob_), PeerReach::ExistingLinkOnly) << "by its PeerId alone: not in the audience";
+  policy.contacts = {bob_};
+  gate.Publish(policy);
+  EXPECT_EQ(reach_.ReachOf("account:other", bob_), PeerReach::Full) << "the device itself is";
+}
+
+TEST_F(PeerAccessTest, AnAddressOutsideTheAudienceShowsAsNone) {
+  mesh::AddressDisclosureGate gate;
+  reach_.SetAddressDisclosure(&gate);
+  ASSERT_TRUE(reach_.Attach(node_.get()));
+  reach_.RegisterEndpoints("account:bob", {public_});
+  EXPECT_FALSE(reach_.LinkSnapshot("account:bob").has_endpoint) << "an address we may not dial";
+  EXPECT_FALSE(reach_.Reaches("account:bob"));
+  mesh::AddressDisclosurePolicy policy;
+  policy.contacts = {"account:bob"};
+  gate.Publish(policy);
+  EXPECT_TRUE(reach_.LinkSnapshot("account:bob").has_endpoint);
+  EXPECT_TRUE(reach_.Reaches("account:bob"));
+}
+
+TEST_F(PeerAccessTest, WarmingMarksTheResolvedPeerIdsAndDialsOnlyThoseItMayReach) {
+  mesh::AddressDisclosureGate gate;
+  reach_.SetAddressDisclosure(&gate);
+  ASSERT_TRUE(reach_.Attach(node_.get()));
+  reach_.RegisterEndpoints("account:bob", {public_});
+  reach_.NoteDirectChat("account:bob", DirectChatEvent::Opened);
+  EXPECT_EQ(node_->record.warmed, (std::vector<std::string>{bob_})) << "the warm mark goes on the device's link";
+  EXPECT_TRUE(node_->record.prefetched.empty()) << "outside the audience: never dialed";
+  mesh::AddressDisclosurePolicy policy;
+  policy.contacts = {"account:bob"};
+  gate.Publish(policy);
+  reach_.NoteDirectChat("account:bob", DirectChatEvent::Opened);
+  EXPECT_EQ(node_->record.prefetched, (std::vector<std::string>{bob_}));
+
+  reach_.Detach();
+  reach_.NoteDirectChat("account:bob", DirectChatEvent::Opened);
+  EXPECT_EQ(node_->record.prefetched.size(), 1u) << "detached: nothing to warm";
+}
+
+// A message over a link keeps a warm mark; on its own it marks and dials nobody (only an opened chat does).
+TEST_F(PeerAccessTest, AnExchangeAloneWarmsAndDialsNobody) {
+  ASSERT_TRUE(reach_.Attach(node_.get()));
+  reach_.RegisterEndpoints("account:bob", {public_});
+  reach_.NoteDirectChat("account:bob", DirectChatEvent::Exchanged);
+  reach_.NoteDirectChat(bob_, DirectChatEvent::Exchanged);
+  EXPECT_TRUE(node_->record.warmed.empty());
+  EXPECT_TRUE(node_->record.prefetched.empty());
+  reach_.NoteDirectChat("account:bob", DirectChatEvent::Opened);
+  EXPECT_EQ(node_->record.warmed, (std::vector<std::string>{bob_}));
+  EXPECT_EQ(node_->record.prefetched, (std::vector<std::string>{bob_}));
+}
+
+// The chat's view of a link, in records' words: the device it is to and its phase.
+TEST_F(PeerAccessTest, ALinkIsShownByItsDeviceAndPhase) {
+  EXPECT_EQ(reach_.LinkOf("account:bob").phase, PeerLinkPhase::Unavailable) << "detached";
+  ASSERT_TRUE(reach_.Attach(node_.get()));
+  EXPECT_EQ(reach_.LinkOf("account:bob").phase, PeerLinkPhase::Unavailable) << "no device known";
+  reach_.RegisterEndpoints("account:bob", {public_});
+  const PeerLink idle = reach_.LinkOf("account:bob");
+  EXPECT_EQ(idle.phase, PeerLinkPhase::Idle);
+  EXPECT_EQ(idle.device, bob_);
+  Link();
+  const PeerLink linked = reach_.LinkOf("account:bob");
+  EXPECT_EQ(linked.phase, PeerLinkPhase::Linked);
+  EXPECT_EQ(linked.device, bob_);
+}
+
+TEST_F(PeerAccessTest, AnAccountIsReachedOverALinkToADeviceItsOwnerNames) {
+  std::vector<std::string> devices_asked;
+  reach_.SetPorts(PeerAccess::Ports{.inbound = {}, .devices_of = [this, &devices_asked](const std::string& account) {
+                                      devices_asked.push_back(account);
+                                      return account == "account:bob" ? std::vector<std::string>{bob_}
+                                                                      : std::vector<std::string>{};
+                                    }});
+  ASSERT_TRUE(reach_.Attach(node_.get()));
+  EXPECT_FALSE(reach_.Linked("account:bob"));
+  Link();
+  EXPECT_TRUE(reach_.Linked("account:bob")) << "a link to one of the devices its kept card lists";
+  EXPECT_TRUE(reach_.Reaches("account:bob"));
+  EXPECT_FALSE(devices_asked.empty());
+  EXPECT_EQ(devices_asked.front(), "account:bob");
+}
+
+} // namespace
+} // namespace pp::delivery
