@@ -430,6 +430,8 @@ private:
    * else's stays held. A readmitted one's Removed row is lifted (Left: they may join again). Every row keeps its count.
    */
   void ApplyRemovedSet(const std::string& call_id, const std::string& local_identity);
+  /** MC007: a grown set goes to the key's coordinator with the roster, and from the coordinator to everyone in the call. */
+  void ShareGrownRemovedSet(const std::string& call_id, const std::string& local_identity);
   /** The roster this device sends for `call_id` (the host's), with the call's removed set. */
   Roe<CallRosterDetail> BuildRoster(const std::string& call_id) const;
   /** V053: a group call's invite that arrived too late to ring: recorded as missed, still joinable. */

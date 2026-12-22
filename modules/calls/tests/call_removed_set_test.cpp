@@ -80,17 +80,17 @@ TEST(CallRemovedSetTest, TheSnapshotIsTheWholeSet) {
   EXPECT_EQ(set.Snapshot(), expected);
 }
 
-TEST(CallRemovedSetTest, ACountAboveTheBoundIsIgnoredSoNothingWrapsAround) {
+TEST(CallRemovedSetTest, ACountAboveTheBoundIsIgnoredAndAtTheBoundTheyStayRemoved) {
   CallRemovedSet set;
   EXPECT_EQ(set.Merge({"account:gus", 0xFFFFFFFFu}, kAllRows), CallRemovedSet::Taken::Same);
   EXPECT_EQ(set.Merge({"account:gus", CallRemovedSet::kMaxCount + 1}, kAllRows), CallRemovedSet::Taken::Same);
   EXPECT_EQ(set.Count("account:gus"), 0u);
-  // At the bound's last odd count a lift still lands on the bound; a removal past it is ignored.
+  // The bound is odd: from the last even count a removal still lands on it, and a lift past it is ignored.
   EXPECT_EQ(set.Merge({"account:gus", CallRemovedSet::kMaxCount - 1}, kAllRows), CallRemovedSet::Taken::Changed);
-  EXPECT_EQ(set.Merge({"account:gus", set.NextLift("account:gus")}, kAllRows), CallRemovedSet::Taken::Changed);
+  EXPECT_EQ(set.Merge({"account:gus", set.NextRemoval("account:gus")}, kAllRows), CallRemovedSet::Taken::Changed);
   EXPECT_EQ(set.Count("account:gus"), CallRemovedSet::kMaxCount);
-  EXPECT_EQ(set.Merge({"account:gus", set.NextRemoval("account:gus")}, kAllRows), CallRemovedSet::Taken::Same);
-  EXPECT_FALSE(set.IsRemoved("account:gus"));
+  EXPECT_EQ(set.Merge({"account:gus", set.NextLift("account:gus")}, kAllRows), CallRemovedSet::Taken::Same);
+  EXPECT_TRUE(set.IsRemoved("account:gus"));
 }
 
 } // namespace

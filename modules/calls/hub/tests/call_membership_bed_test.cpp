@@ -419,8 +419,8 @@ TEST_F(CallMembershipBedTest, ADeviceThatMissedEveryRemovalLearnsItWithTheKey) {
 
   bed.board.Add({.kind = CallControlType::CallRemove, .to = 2, .fate = Switchboard::Fate::Drop});
   ASSERT_TRUE(Intent(bed, [&](auto done) { bed.Side(0).ui->RemoveFromCall(call_id, bed.Id(guest), done); }));
-  // Her own device leaves on the removal, and her leave may rotate the key before the coordinator has the removal: the
-  // key's resends (2, 6, 15 s) and the rosters with them carry it then.
+  // Her own device leaves on the removal, and her leave may rotate the key before the coordinator has the removal, or
+  // device 2 may be the coordinator itself: each device whose set grows sends it to the coordinator, which sends it on.
   bed.RunUntil([&]() { return StateOn(bed, 2, call_id, guest) == CallParticipantState::Removed; }, 20000);
   ASSERT_EQ(StateOn(bed, 2, call_id, guest), CallParticipantState::Removed) << "learnt with the key or a roster";
 

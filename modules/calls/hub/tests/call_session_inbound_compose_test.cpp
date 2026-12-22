@@ -2972,6 +2972,35 @@ TEST_F(CallRemovedSetComposeTest, OurInviteAfreshCarriesTheLift) {
   EXPECT_EQ(StoredCount(call_id, erin), 2) << "not removed: no lift";
 }
 
+// At the set's bound (odd) the guest stays removed: our invite afresh cannot carry a lift, so it is not sent.
+TEST_F(CallRemovedSetComposeTest, AtTheBoundNoInviteAfreshGoes) {
+  const std::string call_id = "call:set-bound-invite";
+  SeedRemovedGuest(call_id);
+  const std::string erin = "account:~erin";
+  ASSERT_TRUE(ReceiveSet(call_id, {{erin, CallRemovedSet::kMaxCount}}, "account:~bob"));
+  EXPECT_EQ(StoredCount(call_id, erin), CallRemovedSet::kMaxCount);
+  EXPECT_FALSE(OnCallsOwner([&] { return csm_->InviteParticipant(call_id, erin); }));
+  EXPECT_EQ(InvitesTo(erin), 0u);
+  EXPECT_EQ(StateOf(call_id, erin), CallParticipantState::Removed);
+  EXPECT_EQ(StoredCount(call_id, erin), CallRemovedSet::kMaxCount);
+}
+
+// From the last even count a removal still lands on the bound, and a lift past it is ignored: removed it stays.
+TEST_F(CallRemovedSetComposeTest, AtTheBoundARemovalLandsAndALiftPastItIsIgnored) {
+  const std::string call_id = "call:set-bound-remove";
+  SeedWithGuestIn(call_id, CallParticipantState::Joined);
+  standings_[local_identity_] = OwnerStanding();
+  const std::string erin = "account:~erin";
+  ASSERT_TRUE(ReceiveSet(call_id, {{erin, CallRemovedSet::kMaxCount - 1}}, "account:~bob"));
+  ASSERT_NE(StateOf(call_id, erin), CallParticipantState::Removed);
+  ASSERT_TRUE(OnCallsOwner([&] { return csm_->RemoveFromCall(call_id, erin); }));
+  EXPECT_EQ(StateOf(call_id, erin), CallParticipantState::Removed);
+  EXPECT_EQ(StoredCount(call_id, erin), CallRemovedSet::kMaxCount);
+  ASSERT_TRUE(ReceiveSet(call_id, {{erin, CallRemovedSet::kMaxCount + 1}}, "account:~bob"));
+  EXPECT_EQ(StateOf(call_id, erin), CallParticipantState::Removed);
+  EXPECT_FALSE(device_->Workflow().MayHoldCallKey(call_id, erin, KeyHandout::ToTheirRow));
+}
+
 // The set comes only from the group: a sender this device's copy does not list as a member is ignored.
 TEST_F(CallRemovedSetComposeTest, ANonMembersSetIsIgnored) {
   const std::string call_id = "call:set-stranger";

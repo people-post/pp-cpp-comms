@@ -20,10 +20,10 @@ class CallRemovedSet {
 public:
   static constexpr size_t kMaxIdentities = 32;
   /**
-   * The largest count taken in, even (readmitted). A count above it is ignored, so nothing a peer sends can make the
-   * next removal or lift wrap around; an honest call never comes near it.
+   * The largest count taken in, odd: at the bound the identity stays removed. A count above it is ignored, so nothing a
+   * peer sends can make the next removal or lift wrap around; an honest call never comes near it.
    */
-  static constexpr uint32_t kMaxCount = uint32_t{1} << 20;
+  static constexpr uint32_t kMaxCount = (uint32_t{1} << 20) + 1;
 
   /** Whether `identity` has a row in the call here (a full set gives way for those without one first). */
   using HasRow = std::function<bool(const std::string& identity)>;
@@ -41,12 +41,12 @@ public:
   uint32_t Count(const std::string& identity) const;
   bool IsRemoved(const std::string& identity) const { return Count(identity) % 2 == 1; }
 
-  /**
-   * The number a removal of `identity` gives: the current one when already removed, the next odd one otherwise (above
-   * kMaxCount, so Merge ignores it, once the count is at the bound).
-   */
+  /** The number a removal of `identity` gives: the current one when already removed, the next odd one otherwise. */
   uint32_t NextRemoval(const std::string& identity) const;
-  /** The number a lift of `identity` gives: the next even one when removed, the current one otherwise. */
+  /**
+   * The number a lift of `identity` gives: the next even one when removed (above kMaxCount at the bound, so Merge
+   * ignores it and they stay removed), the current one otherwise.
+   */
   uint32_t NextLift(const std::string& identity) const;
 
   /** Take `count` in: the larger of it and what is held. A count of 0 or above kMaxCount changes nothing. */

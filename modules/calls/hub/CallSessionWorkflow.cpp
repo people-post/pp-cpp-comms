@@ -458,6 +458,12 @@ Roe<void> CallSessionWorkflow::InviteParticipant(const std::string& call_id, con
   if (!reply_to_join && RemovedSet(call_id).IsRemoved(invitee_identity)) {
     // MC007 5: an invite afresh of a removed guest lifts the removal, and the lift travels in the set like it.
     (void)MergeRemoval(call_id, {invitee_identity, RemovedSet(call_id).NextLift(invitee_identity)});
+    if (RemovedSet(call_id).IsRemoved(invitee_identity)) {
+      // At the set's bound the last state is removed: no lift can be carried, so no invite goes.
+      log().info << "Invite afresh not sent, the removal cannot be lifted call_id=" << pp::logging::LogId(call_id)
+                 << " who=" << pp::logging::LogId(invitee_identity);
+      return Error("They can't be invited back into this call");
+    }
     log().info << "Removal lifted by an invite afresh call_id=" << pp::logging::LogId(call_id)
                << " who=" << pp::logging::LogId(invitee_identity);
   }
@@ -1244,9 +1250,6 @@ void CallSessionWorkflow::AdoptMediaEpoch(const std::string& call_id, const uint
     (*session)->media_epoch = epoch;
     (*session)->media_key_id = key_id;
     (void)sessions_.UpsertSession(**session);
-    if (epoch_moved_at_ms_.size() > 256) {
-      epoch_moved_at_ms_.clear(); // calls long over: the one before is past its grace anyway
-    }
     epoch_moved_at_ms_[call_id] = util::MonotonicNowMs();
   }
   if (CallMedia* call = call_media_.Find(call_id)) {
@@ -1408,6 +1411,7 @@ Roe<void> CallSessionWorkflow::LeaveCall(const std::string& call_id, const LiveC
   media_key_resends_.erase(call_id);
   std::erase_if(remove_resends_, [&](const RemoveResend& resend) { return resend.call_id == call_id; });
   removed_sets_.erase(call_id); // the rows keep the counts
+  epoch_moved_at_ms_.erase(call_id);
   unread_roster_.erase(call_id);
   alone_unread_reads_.erase(call_id);
   auto rows = sessions_.ListParticipants(call_id);
@@ -2688,6 +2692,7 @@ void CallSessionWorkflow::EndOurPartToRejoin(const std::string& call_id, const s
   media_key_resends_.erase(call_id);
   std::erase_if(remove_resends_, [&](const RemoveResend& resend) { return resend.call_id == call_id; });
   removed_sets_.erase(call_id); // the rows keep the counts
+  epoch_moved_at_ms_.erase(call_id);
   unread_roster_.erase(call_id);
   alone_unread_reads_.erase(call_id);
   // No call_leave, no call_ended: the others took us as gone already, and the call goes on for them.
@@ -2818,6 +2823,12 @@ Roe<void> CallSessionWorkflow::RemoveFromCall(const std::string& call_id, const 
   // MC007 4: the removal's number goes with it, so every device counts it once.
   const uint32_t n = RemovedSet(call_id).NextRemoval(identity);
   (void)MergeRemoval(call_id, {identity, n});
+  if (!RemovedSet(call_id).IsRemoved(identity)) {
+    // The set could not take it (full): the row stays as it is, so the row and the set never disagree.
+    log().info << "call_remove not sent, the removed set cannot take it call_id=" << pp::logging::LogId(call_id)
+               << " who=" << pp::logging::LogId(identity);
+    return Error("This call can't take more removals");
+  }
   auto detail = CallControlCodec::EncodeRemove({call_id, identity, n});
   if (!detail) {
     return detail.error();
@@ -2834,6 +2845,7 @@ Roe<void> CallSessionWorkflow::RemoveFromCall(const std::string& call_id, const 
              << " who=" << pp::logging::LogId(identity) << " n=" << n;
   auto done = GuestRemoved(**row, *local);
   ApplyRemovedSet(call_id, *local); // the row keeps the count
+  ShareGrownRemovedSet(call_id, *local);
   return done;
 }
 
@@ -2910,6 +2922,7 @@ Roe<void> CallSessionWorkflow::HandleInboundRemove(const std::string& detail_jso
              << " who=" << pp::logging::LogId(remove->identity) << " by=" << pp::logging::LogId(sender_identity);
   auto done = GuestRemoved(**row, local_identity);
   ApplyRemovedSet(remove->call_id, local_identity); // the row keeps the count
+  ShareGrownRemovedSet(remove->call_id, local_identity);
   return done;
 }
 
@@ -2956,6 +2969,7 @@ void CallSessionWorkflow::TakeRemovals(const std::string& call_id, const CallRem
     return;
   }
   size_t refused = 0;
+  bool changed = false;
   for (const CallRemovalCount& count : removals) {
     auto row = sessions_.FindParticipant(call_id, count.identity);
     CallRemoveCheck check;
@@ -2969,13 +2983,46 @@ void CallSessionWorkflow::TakeRemovals(const std::string& call_id, const CallRem
       ++refused;
       continue;
     }
-    (void)MergeRemoval(call_id, count);
+    changed = MergeRemoval(call_id, count) || changed;
   }
   if (refused > 0) {
     log().info << "removed set entries refused call_id=" << pp::logging::LogId(call_id)
                << " from=" << pp::logging::LogId(sender_identity) << " count=" << refused;
   }
   ApplyRemovedSet(call_id, local_identity);
+  if (changed) {
+    ShareGrownRemovedSet(call_id, local_identity);
+  }
+}
+
+void CallSessionWorkflow::ShareGrownRemovedSet(const std::string& call_id, const std::string& local_identity) {
+  // MC007: the key in use may have been minted without this removal (the guest's own leave can rotate it first, or the
+  // key's coordinator missed the removal), and its resends stop for whoever already seals with it. So a set that grows
+  // goes to the key's coordinator with this device's roster, and the coordinator sends it on to everyone in the call.
+  auto joined = JoinedWithout(call_id, std::string());
+  if (!joined) {
+    return;
+  }
+  const auto coordinator = CallSessionLogic::SelectEpochCoordinator(*joined);
+  if (!coordinator) {
+    return;
+  }
+  auto session = sessions_.LoadSession(call_id);
+  if (!session || !session->has_value() || (*session)->state == CallSessionState::Ended) {
+    return;
+  }
+  const std::optional<std::string> roster_json = RosterAtEpoch(call_id, (*session)->media_epoch);
+  if (!roster_json) {
+    return;
+  }
+  if (*coordinator == local_identity) {
+    log().info << "removed set grew; roster to the call call_id=" << pp::logging::LogId(call_id);
+    (void)host_.wire.fan_out_joined(call_id, CallControlType::CallRoster, *roster_json, "Call roster", local_identity);
+  } else {
+    log().info << "removed set grew; roster to the key's coordinator call_id=" << pp::logging::LogId(call_id)
+               << " coordinator=" << pp::logging::LogId(*coordinator);
+    (void)host_.wire.send_direct(*coordinator, CallControlType::CallRoster, *roster_json, "Call roster", true);
+  }
 }
 
 void CallSessionWorkflow::ApplyRemovedSet(const std::string& call_id, const std::string& local_identity) {

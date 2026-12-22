@@ -267,6 +267,10 @@ key. A re-invite of a removed guest has the opposite gap: it lifts `Removed` onl
    readmitted, 0 is never removed. A removal moves an even `n` to `n + 1`; a lift moves an odd `n` to `n + 1`.
 2. **It rides with the key.** The set (`removals: [{identity, n}]`) goes inside `call_media_key` on every send and
    resend, and on `call_invite` and `call_roster`. A device cannot adopt a key without the removals it was minted for.
+   A key may be minted before its coordinator has a removal (the guest's own leave can rotate it first, or the
+   coordinator missed the removal), and its resends stop for whoever already seals with it; so a set that grows goes
+   with the device's roster to the key's coordinator, and from the coordinator to everyone in the call (found by the
+   test bed: one run in four had the device that missed the removal as the coordinator).
 3. **Merge is the max; absence never lifts.** A receiver keeps the larger `n` per identity. Older apps and devices
    that missed a removal leave the identity out of what they send, which changes nothing.
 4. **`call_remove` carries its number** (`n`, additive): the remover sends the next odd number above what it holds,
@@ -287,7 +291,9 @@ key. A re-invite of a removed guest has the opposite gap: it lifts `Removed` onl
    coordinator rotates when that row held the key. A `Removed` row cannot rejoin by a roster's stamp, so the leak above
    is closed on every device that holds the removal. A lift that takes an identity out lifts its `Removed` row.
 9. **Bound.** At most 32 identities per call. When full, identities this device has no row for give way first;
-   beyond that, new ones are ignored and logged.
+   beyond that, new ones are ignored and logged. A count is taken only up to 2^20 + 1, odd, so nothing wraps around
+   and at the bound the identity stays removed: an invite afresh whose lift cannot be taken is not sent, and neither
+   is a removal the set cannot take (the row and the set never disagree).
 10. **Restart.** Each row keeps its `removal_n` once it has had a removal or a lift (the store keeps the larger of
     the stored and the written), and the set is rebuilt from the rows when the call is next read (a restart, a
     rejoin). A `Removed` row stored with no number (a store without the field) rebuilds as 1.
@@ -295,8 +301,8 @@ key. A re-invite of a removed guest has the opposite gap: it lifts `Removed` onl
 **Limits, stated:**
 
 - **The remover is not proven.** The set is unsigned: a member with a modified app can put a guest out (an invite
-  afresh brings them back) or fill the set up to its bound. A count is taken only up to 2^20, so nothing wraps
-  around; a modified app that pushes a guest's count to that bound freezes that guest's removal state for the call. A
+  afresh brings them back) or fill the set up to its bound. At the count's bound (rule 9) an invite afresh cannot
+  bring the guest back in that call; a new call is not affected. A
   proven remover is MC007's alternative (a), for when a
   product needs it.
 - **An older app as the key's coordinator** mints and sends keys without the set. New devices keep what they hold, as
@@ -307,6 +313,9 @@ key. A re-invite of a removed guest has the opposite gap: it lifts `Removed` onl
 - **A store that does not keep `removal_n`:** a `Removed` row rebuilds as 1 after a restart. That is right for a first
   removal; after remove, re-invite and remove again across a restart, the restarted device carries 1 and may let the
   guest back in locally. The app's session store has to keep the field for a restart to be fully right.
+- **The first key after a removal** can be minted without it (rule 2): a device that missed every `call_remove` holds
+  that key without the removal until the set reaches it through the coordinator, one control-lane hop or two later.
+  The removed guest gets no such key; the window is for the other devices' view.
 
 **Rationale:** The removal is a call-scoped fact about guests, and the key is the one message everyone in the call
 must take. Riding with it makes "holds the key" follow "was told of the removal" without a new message, an ack or a
