@@ -60,6 +60,37 @@ Lands before R3.
 
 **Size:** about 80 lines (the check and its three lists).
 
+**As measured at v0.52.0** (design for this step, before the code):
+
+- Outside `net_binding` and `live`, 32 files include `amp/` or mesh proper: 24 in calls (the first list; calls off
+  the network is a later project, not this one) and 8 in messaging (the third list, below). 33 include `mesh/types/`
+  (account 4, calls 13, delivery 3, media 9, messaging 4: the second list).
+- Five mesh includes in the hub name nothing their file uses (`CircuitRelayTypes.h` in `ConversationsHub.h` and
+  `.cpp`, `MediaRelayTypes.h` and `PeerReachSelect.h` in `ConversationsHub.cpp`, `AmpObservedAddrs.h` in
+  `MeshDeliveryOrchestrator.cpp`): they go first, in their own commit, and never reach a list.
+- The third list, each entry with the item that empties it:
+
+  | File | Mesh proper it uses | Removed by |
+  |---|---|---|
+  | `messaging/PeerLinkViews.h`, `messaging/hub/RecordsNetwork.h`, `messaging/hub/MeshDeliveryOrchestrator.h` | `MeshPorts.h` (`MeshPeerLinkSnapshot`, the phase) | R4 link view (a): `LinkSnapshot` → `PeerLink` |
+  | `messaging/hub/MeshDeliveryOrchestrator.cpp` | the link snapshot; the reachability snapshot | R4 link view (a); R4 facade network status |
+  | `messaging/hub/ConversationsFacade.h` | `Reachability.h` (`ReachabilitySnapshot`) | R4 facade network status |
+  | `messaging/hub/HubNetworkOwner.h`, `messaging/hub/ConversationsHub.h`, `messaging/hub/ConversationsHub.cpp` | `MeshHost.h` (`Host()`, `Mesh()`), `AmpObservedAddrs.h` (the ADP listen), `Reachability.h` | R4 the hub off the host (new, below); R4 facade network status |
+
+- A check that a list only shrinks: an entry whose file no longer includes what it is listed for fails the check
+  ("take it off the list"), as does a file not on a list that includes something only listed files may.
+
+**Proposed (found when a consumer's module-only build took v0.52.0):** the peer RPC (`PeerPort`, `PeerRpc`) moved into
+`net_binding` with R2, and `net_binding` links the messaging hub. The peer RPC itself uses only Amp, the mesh, common
+and `delivery/types/Names.h`, but a consumer that builds only what it uses now builds messaging too to have it. Two ways:
+
+- (a) A module `peer_rpc` below messaging (below it: base, people, payment, net, content, delivery) holding the two,
+  allowed `amp/` and mesh proper like `net_binding`; `net_binding` uses it. The two headers' path changes once more
+  (`peer_rpc/…`), with forwarding headers in `net_binding/compat/` until the app has moved.
+- (b) Leave them in `net_binding`: a peer RPC user names messaging below it.
+
+(a) is the proposal: the peer RPC is no records' code, and a module's floor should be what it uses.
+
 ## R4 — The app's surface
 
 Accepted for R4 (review of R2, 2026-12-22), not built yet:
@@ -81,6 +112,13 @@ Accepted for R4 (review of R2, 2026-12-22), not built yet:
       `HubMeshOwner::SetOnReachabilityUpdated` (in `net_binding`), which the app's mesh owner fires itself; the hub
       only forwarded it. `SetOnLinkStateChanged` stays: the status line's state (`LinkStatus::State`) is already
       delivery's word, and a peer's link is `PeerLinkPhase` (RO005).
+- [ ] **The hub off the host** (found measuring R3): the hub reaches `mesh::MeshHost` through
+      `HubNetworkOwner::Host()` for two things only, whether the mesh runs (attach, the relay registration's wait)
+      and the listen addresses it publishes with a relay registration (`AdvertisedListenMultiaddrs`, the ADP listen,
+      `PublishesAddresses(audience)`). Both become the owner port's, in records' words (`Running()`,
+      `PublishedAddresses()`: the binding decides from the audience), and `Host()` leaves the port.
+      `ConversationsHub::Mesh()` is deprecated by doc comment (the app reads its mesh owner; the shell ports in
+      `net_binding` read the owner too).
 - [ ] The app told what to read instead and which include paths changed (`PeerPort.h`, `PeerRpc.h` from
       `net_binding`, listed in its `interface.txt`); the release and its pin order lined up.
 - [ ] After the app has moved: the deprecated members and the forwarding headers removed (a later release).
