@@ -1,5 +1,6 @@
 #include "live/LiveMediaClaim.h"
 #include "live/types/Names.h"
+#include "common/LogText.h"
 
 namespace pp::live {
 LiveMediaClaim::LiveMediaClaim() {
@@ -33,7 +34,8 @@ LiveMediaClaim::Token LiveMediaClaim::Acquire(const std::string& session_id) {
   // Prior bind: force teardown before bumping epoch (awaited/ordered). Do not use the
   // epoch-guarded async path — that would race NoteStart on the new call.
   if (!release_other.empty()) {
-    log().info << "Acquire releasing prior call_id=" << release_other << " for=" << session_id;
+    log().info << "Acquire releasing prior call_id=" << pp::logging::LogId(release_other)
+               << " for=" << pp::logging::LogId(session_id);
     InvokeTeardown(release_other, /*epoch_at_post=*/0, /*force=*/true);
   }
 
@@ -44,7 +46,7 @@ LiveMediaClaim::Token LiveMediaClaim::Acquire(const std::string& session_id) {
     bound_session_id_ = session_id;
     out.epoch = epoch_;
     out.session_id = session_id;
-    log().info << "Acquire call_id=" << session_id << " epoch=" << epoch_;
+    log().info << "Acquire call_id=" << pp::logging::LogId(session_id) << " epoch=" << epoch_;
   }
   return out;
 }
@@ -62,11 +64,13 @@ void LiveMediaClaim::Release(const std::string& session_id) {
       bound_session_id_.clear();
     }
     // Epoch stays put — NoteStart/Acquire bump to invalidate in-flight Stop.
-    log().info << "Release call_id=" << target << " epoch=" << epoch_at_post << " bound_now=" << bound_session_id_;
+    log().info << "Release call_id=" << pp::logging::LogId(target) << " epoch=" << epoch_at_post
+               << " bound_now=" << pp::logging::LogId(bound_session_id_);
     // A stale Leave/Ended for an *older* call (relay inbox replays them on every poll) must not stop the engine that a
     // live, different call is holding.
     if (!bound_session_id_.empty() && bound_session_id_ != target) {
-      log().info << "Release ignored: seat held by another call bound=" << bound_session_id_ << " release=" << target;
+      log().info << "Release ignored: seat held by another call bound=" << pp::logging::LogId(bound_session_id_)
+                 << " release=" << pp::logging::LogId(target);
       return;
     }
   }
@@ -80,8 +84,8 @@ void LiveMediaClaim::Release(const Token& token) {
   {
     std::lock_guard lock(mu_);
     if (token.epoch != epoch_) {
-      log().info << "Release skip stale token call_id=" << token.session_id << " token_epoch=" << token.epoch
-                 << " seat_epoch=" << epoch_;
+      log().info << "Release skip stale token call_id=" << pp::logging::LogId(token.session_id)
+                 << " token_epoch=" << token.epoch << " seat_epoch=" << epoch_;
       return;
     }
   }
@@ -96,10 +100,10 @@ void LiveMediaClaim::NoteStart(const std::string& session_id) {
   ++epoch_;
   if (bound_session_id_ != session_id) {
     bound_session_id_ = session_id;
-    log().info << "NoteStart bind call_id=" << session_id << " epoch=" << epoch_;
+    log().info << "NoteStart bind call_id=" << pp::logging::LogId(session_id) << " epoch=" << epoch_;
     return;
   }
-  log().info << "NoteStart call_id=" << session_id << " epoch=" << epoch_;
+  log().info << "NoteStart call_id=" << pp::logging::LogId(session_id) << " epoch=" << epoch_;
 }
 
 bool LiveMediaClaim::IsBound(const std::string& session_id) const {

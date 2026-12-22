@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "common/ValueJson.h"
+#include "common/LogText.h"
 #include "conversation/types/Names.h"
 
 namespace pp::conversation {
@@ -836,7 +837,7 @@ Roe<void> GroupMembershipWorkflow::RemoveAsAdmin(const std::string& group_id, co
   if (auto metadata = roster_.LoadMetadata(group_id); metadata && *metadata) {
     (void)group_change_lines::Append(store_, group_id, {removal}, (*metadata)->roster_epoch, *local);
   }
-  log().info << "member removed by admin group=" << group_id << " member=" << removal.member;
+  log().info << "member removed by admin group=" << group_id << " member=" << pp::logging::LogId(removal.member);
   return {};
 }
 
@@ -1158,7 +1159,7 @@ void GroupMembershipWorkflow::ResumePendingGroupSends(const size_t attempt) {
       (void)roster_.DeletePendingSend(send);
     } else {
       all_sent = false;
-      log().warning << "Group send to " << send.recipient << " not queued (" << send.control_type
+      log().warning << "Group send to " << pp::logging::LogId(send.recipient) << " not queued (" << send.control_type
                     << "): " << sent.error().message;
     }
   }
@@ -1645,7 +1646,7 @@ Roe<size_t> GroupMembershipWorkflow::RemoveEveryoneAddedBy(const std::string& gr
     if (auto removed = RemoveMemberInternal(group_id, identity); removed) {
       ++sent;
     } else {
-      log().warning << "bulk remove skipped member=" << identity << ": " << removed.error().message;
+      log().warning << "bulk remove skipped member=" << pp::logging::LogId(identity) << ": " << removed.error().message;
     }
   }
   return sent;
@@ -1661,7 +1662,8 @@ Roe<size_t> GroupMembershipWorkflow::ReinviteEveryoneRemovedBy(const std::string
     if (auto invited = InviteByIdentity(group_id, identity); invited) {
       ++sent;
     } else {
-      log().warning << "bulk re-invite skipped account=" << identity << ": " << invited.error().message;
+      log().warning << "bulk re-invite skipped account=" << pp::logging::LogId(identity) << ": "
+                    << invited.error().message;
     }
   }
   return sent;
@@ -1966,7 +1968,7 @@ Roe<void> GroupMembershipWorkflow::AdmitNewcomer(std::unique_lock<std::recursive
     }
   }
   log().info << "member added " << (by_invite ? "by invite" : "by link") << " group=" << group_id
-             << " member=" << member_identity << (add->readmits.empty() ? "" : " (re-admitted)");
+             << " member=" << pp::logging::LogId(member_identity) << (add->readmits.empty() ? "" : " (re-admitted)");
   return SendJoinBundle(group_id, member_identity, admission.bundle_nonce, *local, add_id);
 }
 
@@ -2185,15 +2187,15 @@ Roe<void> GroupMembershipWorkflow::AnswerRosterRequest(const group_roster_sync_c
     }
     reply = std::move(**answer);
   }
-  log().info << "Roster answer group=" << request.group_id << " to=" << asker
+  log().info << "Roster answer group=" << request.group_id << " to=" << pp::logging::LogId(asker)
              << " statement=" << (reply.statement ? reply.statement->roster_epoch : 0) << " removed=" << reply.removed
              << " changes=" << reply.changes.size() << (reply.more ? "+" : "");
   auto sent = SendRosterControl(asker, GroupMembershipControlType::GroupRosterReply,
                                 group_roster_sync_codec::EncodeReply(reply), "Group members", *local);
   // MC002 3: an asker that holds what we lack is asked back.
   if (group_roster_sync::AskerHoldsWhatWeLack(request, group_roster_sync::CopyState(roster_, request.group_id))) {
-    log().info << "Roster request from " << asker << " holds a newer roster (statement " << request.statement_epoch
-               << ") group=" << request.group_id;
+    log().info << "Roster request from " << pp::logging::LogId(asker) << " holds a newer roster (statement "
+               << request.statement_epoch << ") group=" << request.group_id;
     (void)StartCatchUp(request.group_id, asker);
   }
   return sent;
@@ -2370,7 +2372,8 @@ Roe<void> GroupMembershipWorkflow::StartRosterCheckAttempt(const std::string& gr
         }
         for (const ControlSendResult& result : results) {
           if (!result.queued) {
-            log().info << "roster check not sent group=" << group_id << " to=" << result.peer_identity
+            log().info << "roster check not sent group=" << group_id
+                       << " to=" << pp::logging::LogId(result.peer_identity)
                        << " err=" << result.queued.error().message;
           }
         }

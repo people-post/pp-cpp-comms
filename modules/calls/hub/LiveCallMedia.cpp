@@ -4,6 +4,7 @@
 #include "calls/hub/CallHopPath.h"
 
 #include "common/Logger.h"
+#include "common/LogText.h"
 
 #include "calls/types/Names.h"
 
@@ -62,7 +63,7 @@ CallMedia* LiveCallMedia::Media(const std::string& call_id) {
   Sweep();
   const LiveCall* call = live_.Find(call_id);
   if (!call) {
-    LiveCallMediaLog().warning << "media for a call not admitted here call_id=" << call_id;
+    LiveCallMediaLog().warning << "media for a call not admitted here call_id=" << pp::logging::LogId(call_id);
     return nullptr;
   }
   Entry& entry = media_[call_id]; // Sweep dropped an earlier admission's
@@ -106,10 +107,11 @@ void LiveCallMedia::StopMediaExcept(const std::string& keep_call_id) {
   }
   const std::string leftover = engine->ActiveSessionId();
   if (!leftover.empty() && leftover != keep_call_id) {
-    LiveCallMediaLog().info << "stopping leftover media call_id=" << leftover << " for=" << keep_call_id;
+    LiveCallMediaLog().info << "stopping leftover media call_id=" << pp::logging::LogId(leftover)
+                            << " for=" << pp::logging::LogId(keep_call_id);
     StopMedia(leftover);
   } else if (leftover.empty()) {
-    LiveCallMediaLog().info << "stopping zombie engine (no call id) for=" << keep_call_id;
+    LiveCallMediaLog().info << "stopping zombie engine (no call id) for=" << pp::logging::LogId(keep_call_id);
     StopMedia({});
   }
 }

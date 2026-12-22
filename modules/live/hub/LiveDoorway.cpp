@@ -1,6 +1,7 @@
 #include "live/hub/LiveDoorway.h"
 
 #include "common/runtime/AppRuntime.h"
+#include "common/LogText.h"
 #include "live/types/MediaSessionsOwner.h"
 
 #include <type_traits>
@@ -67,21 +68,22 @@ void LiveDoorway::InstallHandler() {
 void LiveDoorway::OnHello(std::shared_ptr<LiveInboundReply> hello) {
   PP_ASSERT_ON_OWNER(kMediaSessionsOwner);
   LivePairConnectParams& params = hello->Params();
-  log().info << "Inbound hello call_id=" << params.session_id << " epoch=" << params.media_epoch
+  log().info << "Inbound hello call_id=" << pp::logging::LogId(params.session_id) << " epoch=" << params.media_epoch
              << " peer=" << (params.peer_key.empty() ? "(empty)" : params.peer_key);
   if (shut_down_.load(std::memory_order_acquire) || !ports_.session_open || !ports_.session_open(params.session_id)) {
-    log().warning << "Inbound rejected: no open session call_id=" << params.session_id;
+    log().warning << "Inbound rejected: no open session call_id=" << pp::logging::LogId(params.session_id);
     hello->Reject();
     return;
   }
   if (ports_.takes_pair && !ports_.takes_pair(params.session_id)) {
-    log().info << "Inbound rejected: the session's relay has it call_id=" << params.session_id;
+    log().info << "Inbound rejected: the session's relay has it call_id=" << pp::logging::LogId(params.session_id);
     hello->Reject();
     return;
   }
   if (!TryLoadKey(params)) {
     // The key rides the invite (LS009 change 2): none stored, none coming. The offerer tries again.
-    log().warning << "Inbound rejected: no media key call_id=" << params.session_id << " epoch=" << params.media_epoch;
+    log().warning << "Inbound rejected: no media key call_id=" << pp::logging::LogId(params.session_id)
+                  << " epoch=" << params.media_epoch;
     hello->Reject();
     return;
   }

@@ -20,6 +20,7 @@
 #include "common/Logger.h"
 #include "common/Utilities.h"
 #include "common/ValueJson.h"
+#include "common/LogText.h"
 #include "conversation/types/Names.h"
 
 #include <algorithm>
@@ -511,8 +512,9 @@ void ThreadReceivePipeline::ProcessDirect(const RelayEnvelope& envelope, const s
 
   if (classified.decision == IngestDecision::SilentDiscard || classified.decision == IngestDecision::BenignDuplicate) {
     if (classified.decision == IngestDecision::SilentDiscard) {
-      log().info << "drop message_id=" << envelope.message_id << " sender=" << envelope.sender_contact_id
-                 << " epoch=" << envelope.session_epoch << " seq=" << envelope.sender_seq << ": " << classified.reason;
+      log().info << "drop message_id=" << envelope.message_id
+                 << " sender=" << pp::logging::LogId(envelope.sender_contact_id) << " epoch=" << envelope.session_epoch
+                 << " seq=" << envelope.sender_seq << ": " << classified.reason;
     }
     // Out-of-order controls (a live session's keys and answers, membership) are idempotent — do not skip when
     // the classifier drops a resent seq/id.
@@ -521,8 +523,9 @@ void ThreadReceivePipeline::ProcessDirect(const RelayEnvelope& envelope, const s
   }
   const bool strict_channel = envelope.route.channel == ThreadChannel::E2e;
   if (classified.decision == IngestDecision::SoftCompromised || classified.decision == IngestDecision::HardReject) {
-    log().info << "refuse message_id=" << envelope.message_id << " sender=" << envelope.sender_contact_id
-               << " epoch=" << envelope.session_epoch << " seq=" << envelope.sender_seq << ": " << classified.reason;
+    log().info << "refuse message_id=" << envelope.message_id
+               << " sender=" << pp::logging::LogId(envelope.sender_contact_id) << " epoch=" << envelope.session_epoch
+               << " seq=" << envelope.sender_seq << ": " << classified.reason;
     if (classified.decision == IngestDecision::SoftCompromised && strict_channel) {
       // Private e2e latches compromised until rotate/pause.
       timeline_.LatchCompromised(copy, classified);
@@ -662,7 +665,7 @@ void ThreadReceivePipeline::ProcessGroup(const RelayEnvelope& envelope, const st
   // The same envelope bounds as the direct path: known version, bounded size.
   // MC001 6: each refusal below says why (those with a receive failure are logged where it is surfaced).
   const auto refuse = [&](const std::string_view why) {
-    log().info << "group copy refused (" << why << ") from=" << envelope.sender_contact_id
+    log().info << "group copy refused (" << why << ") from=" << pp::logging::LogId(envelope.sender_contact_id)
                << " message_id=" << envelope.message_id;
     outcome.decision = IngestDecision::HardReject;
   };

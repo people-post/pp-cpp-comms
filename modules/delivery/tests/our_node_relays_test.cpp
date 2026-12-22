@@ -45,6 +45,12 @@ TEST(OurNodeRelaysTest, TheKeyIsLowerCaseHexAnOriginKeyLeavesAlone) {
   EXPECT_FALSE(SameRelay(key, NodeRelayKey(IdOf(0xAC))));
 }
 
+TEST(OurNodeRelaysTest, ALogWritesANodeRelaysKeyShortAndAnOriginWhole) {
+  const std::string key = NodeRelayKey(IdOf(0xAB));
+  EXPECT_EQ(RelayKeyForLog(key), "node-relay:abababab");
+  EXPECT_EQ(RelayKeyForLog("https://relay.example.org"), "https://relay.example.org");
+}
+
 TEST(OurNodeRelaysTest, FourAtMostOnceEach) {
   OurNodeRelaysList list;
   for (uint8_t i = 1; i <= 4; ++i) {

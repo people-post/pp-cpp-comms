@@ -24,12 +24,14 @@
 #include "core/people/RegistrationStatus.h"
 #include "common/runtime/AppRuntime.h"
 #include "common/Utilities.h"
+#include "common/LogText.h"
 
 #include <algorithm>
 #include <chrono>
 #include <utility>
 
 #include "account/types/Names.h"
+#include "delivery/OurNodeRelays.h"
 
 namespace pp::account {
 
@@ -264,7 +266,8 @@ OwnCardAnswers OwnAccount::AskOurRelaysForOwnCard(const std::string& account_id)
     }
     auto stored = FetchStoredAccountCard(origin, account_id);
     if (!stored) {
-      log().info << "our card not asked of " << RelayOriginKey(origin) << ": " << stored.error().message;
+      log().info << "our card not asked of " << pp::delivery::RelayKeyForLog(RelayOriginKey(origin)) << ": "
+                 << stored.error().message;
       ++answers.unreached;
       continue;
     }
@@ -366,7 +369,8 @@ Roe<void> OwnAccount::RemoveOwnDevice(const std::string& peer_id) {
   if (AccountLockerWorkflow* const locker = Locker()) {
     locker->ForgetDeviceName(peer_id, util::NowUnixMs());
   }
-  log().info << "Device " << peer_id << " taken off the account; " << card->devices.size() << " left";
+  log().info << "Device " << pp::logging::LogId(peer_id) << " taken off the account; " << card->devices.size()
+             << " left";
   AppRuntime::PostWorkerNormal([this]() { SyncLockerThenAnnounceOwnDevices(); });
   return {};
 }
@@ -380,7 +384,7 @@ Roe<void> OwnAccount::MakeMainDevice(const std::string& peer_id) {
   if (!card) {
     return card.error();
   }
-  log().info << "Main device handed to " << peer_id;
+  log().info << "Main device handed to " << pp::logging::LogId(peer_id);
   AppRuntime::PostWorkerNormal([this]() { SyncLockerThenAnnounceOwnDevices(); });
   return {};
 }
@@ -918,7 +922,7 @@ Roe<ByteVector> OwnAccount::SealLinkReply(const std::string& scanned_or_pasted) 
     return reply.error();
   }
   ExpectDeviceJoin(kLinkWindowMs);
-  log().info << "Link: sealed a reply for a new device (code " << LinkConfirmationCode(*offer) << ")";
+  log().info << "Link: sealed a reply for a new device (its confirmation code shown)";
   return reply;
 }
 

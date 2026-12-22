@@ -6,6 +6,7 @@
 
 #include "common/Diag.h"
 #include "common/Logger.h"
+#include "common/LogText.h"
 
 #include <algorithm>
 #include <atomic>
@@ -496,7 +497,8 @@ struct AudioDeviceLease::State : LeaseSlot<IAudioEndpoint> {
     const auto wanted = [this]() { return !Released() && (!still_wanted || still_wanted()); };
     auto opened = backend.OpenAudio(kind, format, wanted, &error);
     if (!opened) {
-      ArbiterLog().info << MediaDeviceKindName(kind) << " open for " << holder << " gave no device: " << error;
+      ArbiterLog().info << MediaDeviceKindName(kind) << " open for " << pp::logging::LogId(holder)
+                        << " gave no device: " << error;
     } else if (kind == MediaDeviceKind::Mic) {
       opened = std::make_unique<CountedMicEndpoint>(std::move(opened));
     }
@@ -742,14 +744,14 @@ Error NotResponding(MediaDeviceKind kind, const std::string& what, std::chrono::
 
 Roe<std::unique_ptr<AudioDeviceLease>> MediaDeviceArbiter::AcquireAudio(const AudioLeaseRequest& request) {
   if (auto responsive = core_->Responsive(request.kind); !responsive) {
-    ArbiterLog().warning << "refused " << MediaDeviceKindName(request.kind) << " to " << request.holder << ": "
-                         << responsive.error().message;
+    ArbiterLog().warning << "refused " << MediaDeviceKindName(request.kind) << " to "
+                         << pp::logging::LogId(request.holder) << ": " << responsive.error().message;
     return responsive.error();
   }
   auto held = core_->Hold(request.kind, request.holder);
   if (!held) {
-    ArbiterLog().info << "refused " << MediaDeviceKindName(request.kind) << " to " << request.holder << ": "
-                      << held.error().message;
+    ArbiterLog().info << "refused " << MediaDeviceKindName(request.kind) << " to " << pp::logging::LogId(request.holder)
+                      << ": " << held.error().message;
     return held.error();
   }
   return OpenHeldAudio(request, request.kind, *held);
@@ -780,18 +782,21 @@ Roe<std::unique_ptr<AudioDeviceLease>> MediaDeviceArbiter::OpenHeldAudio(const A
 
 Roe<MediaDeviceArbiter::VoiceDuplexLeases> MediaDeviceArbiter::AcquireVoiceDuplex(const AudioLeaseRequest& request) {
   if (auto responsive = core_->Responsive(MediaDeviceKind::Mic); !responsive) {
-    ArbiterLog().warning << "refused voice duplex to " << request.holder << ": " << responsive.error().message;
+    ArbiterLog().warning << "refused voice duplex to " << pp::logging::LogId(request.holder) << ": "
+                         << responsive.error().message;
     return responsive.error();
   }
   auto mic_held = core_->Hold(MediaDeviceKind::Mic, request.holder);
   if (!mic_held) {
-    ArbiterLog().info << "refused voice duplex to " << request.holder << ": " << mic_held.error().message;
+    ArbiterLog().info << "refused voice duplex to " << pp::logging::LogId(request.holder) << ": "
+                      << mic_held.error().message;
     return mic_held.error();
   }
   auto speaker_held = core_->Hold(MediaDeviceKind::Speaker, request.holder);
   if (!speaker_held) {
     core_->Unhold(*mic_held);
-    ArbiterLog().info << "refused voice duplex to " << request.holder << ": " << speaker_held.error().message;
+    ArbiterLog().info << "refused voice duplex to " << pp::logging::LogId(request.holder) << ": "
+                      << speaker_held.error().message;
     return speaker_held.error();
   }
   const auto make_state = [&](MediaDeviceKind kind, uint64_t id) {
@@ -863,7 +868,7 @@ Roe<MediaDeviceArbiter::VoiceDuplexLeases> MediaDeviceArbiter::AcquireVoiceDuple
     return Error(unavailable);
   }
   // Separate devices under the holds already taken: between the two attempts the mic is never free for another holder.
-  ArbiterLog().info << "voice duplex for " << request.holder << " unavailable (" << unavailable
+  ArbiterLog().info << "voice duplex for " << pp::logging::LogId(request.holder) << " unavailable (" << unavailable
                     << "): separate mic and speaker under its holds";
   auto mic_lease = OpenHeldAudio(request, MediaDeviceKind::Mic, *mic_held);
   if (!mic_lease) {
@@ -882,12 +887,13 @@ Roe<MediaDeviceArbiter::VoiceDuplexLeases> MediaDeviceArbiter::AcquireVoiceDuple
 
 Roe<std::unique_ptr<CameraDeviceLease>> MediaDeviceArbiter::AcquireCamera(const CameraLeaseRequest& request) {
   if (auto responsive = core_->Responsive(MediaDeviceKind::Camera); !responsive) {
-    ArbiterLog().warning << "refused camera to " << request.holder << ": " << responsive.error().message;
+    ArbiterLog().warning << "refused camera to " << pp::logging::LogId(request.holder) << ": "
+                         << responsive.error().message;
     return responsive.error();
   }
   auto held = core_->Hold(MediaDeviceKind::Camera, request.holder);
   if (!held) {
-    ArbiterLog().info << "refused camera to " << request.holder << ": " << held.error().message;
+    ArbiterLog().info << "refused camera to " << pp::logging::LogId(request.holder) << ": " << held.error().message;
     return held.error();
   }
   auto state = std::make_shared<CameraDeviceLease::State>();

@@ -6,6 +6,7 @@
 #include <type_traits>
 #include <variant>
 #include "calls/types/Names.h"
+#include "common/LogText.h"
 
 namespace pp::calls {
 
@@ -43,7 +44,8 @@ void CallHopPlanning::OnProbeAnswered(const planning_event::ProbeAnswered& answe
     return; // a probe round since replaced (or dropped)
   }
   probes->second[answer.hop_peer_id] = answer.ok;
-  log().info << "hop probe call_id=" << answer.call_id << " hop=" << answer.hop_peer_id << " ok=" << (answer.ok ? 1 : 0)
+  log().info << "hop probe call_id=" << pp::logging::LogId(answer.call_id)
+             << " hop=" << pp::logging::LogId(answer.hop_peer_id) << " ok=" << (answer.ok ? 1 : 0)
              << (answer.ok ? "" : " err=" + answer.error);
 }
 
@@ -67,7 +69,7 @@ std::optional<CallPlannedHop> CallHopPlanning::Plan(const std::vector<std::strin
   for (const mesh::MeshHopCandidate& hop : ranked) {
     if (!hop.peer_id.empty()) {
       CallPlannedHop planned{hop.peer_id, hop.multiaddr.empty() ? ranking_.HopMultiaddr(hop.peer_id) : hop.multiaddr};
-      log().info << "planned hop=" << planned.peer_id << " scope=" << static_cast<int>(scope)
+      log().info << "planned hop=" << pp::logging::LogId(planned.peer_id) << " scope=" << static_cast<int>(scope)
                  << " invitees=" << remotes.size();
       return planned;
     }
@@ -186,14 +188,15 @@ CallHopPlanning::JoinOutcome CallHopPlanning::ResolveAtJoin(const std::string& c
       return {};
     case GroupHopAtJoin::UseAlternative: {
       // The one adjustment replaces the plan (not a re-pick): SoftMigrate ranks the planned hop first.
-      log().info << "group hop adjustment call_id=" << call_id << " planned=" << in.planned_hop << " → " << decision.hop
-                 << " (a participant cannot use the planned hop: unreachable or full)";
+      log().info << "group hop adjustment call_id=" << pp::logging::LogId(call_id) << " planned=" << in.planned_hop
+                 << " → " << decision.hop << " (a participant cannot use the planned hop: unreachable or full)";
       return JoinOutcome{JoinOutcome::Action::Proceed,
                          CallPlannedHop{decision.hop, ranking_.HopMultiaddr(decision.hop)}};
     }
     case GroupHopAtJoin::RefuseJoiner:
-      log().warning << "group hop: no hop every participant reaches — refuse joiner=" << joiner_identity
-                    << " call_id=" << call_id << " planned=" << in.planned_hop << " ranked=" << in.ranked_hops.size()
+      log().warning << "group hop: no hop every participant reaches — refuse joiner="
+                    << pp::logging::LogId(joiner_identity) << " call_id=" << pp::logging::LogId(call_id)
+                    << " planned=" << in.planned_hop << " ranked=" << in.ranked_hops.size()
                     << " reports=" << in.reports.size();
       return JoinOutcome{JoinOutcome::Action::RefuseJoiner, std::nullopt};
   }
@@ -218,7 +221,8 @@ std::vector<std::string> CallHopPlanning::UsableForMembers(const std::string& ca
     if (HopUsableForAllReporters(hop, reported)) {
       out.push_back(hop);
     } else {
-      log().info << "hop hint: " << hop << " skipped — a member reported it unreachable call_id=" << call_id;
+      log().info << "hop hint: " << hop
+                 << " skipped — a member reported it unreachable call_id=" << pp::logging::LogId(call_id);
     }
   }
   return out;

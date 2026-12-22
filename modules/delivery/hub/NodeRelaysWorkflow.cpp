@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <utility>
 #include "delivery/types/Names.h"
+#include "common/LogText.h"
 
 namespace pp::delivery {
 
@@ -54,7 +55,7 @@ Roe<void> NodeRelaysWorkflow::Add(const std::string& text) {
   }
   auto certificate = ports_.identity(*link);
   if (!certificate) {
-    logging::getLogger("NodeRelays").info << "node relay " << link->relay_id.ToString()
+    logging::getLogger("NodeRelays").info << "node relay " << pp::logging::LogId(link->relay_id.ToString())
                                           << " not added: " << certificate.error().message;
     return Error(IdentityErrorCode(certificate.error()));
   }

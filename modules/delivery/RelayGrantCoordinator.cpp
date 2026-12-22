@@ -2,6 +2,7 @@
 
 #include "common/Utilities.h"
 #include "common/runtime/AppRuntime.h"
+#include "common/LogText.h"
 #include "core/error/AppError.h"
 #include "delivery/ControlLane.h"
 #include "core/people/AccountKeyResolver.h"
@@ -128,11 +129,11 @@ std::optional<RelayGrant> RelayGrantCoordinator::IssueTo(const std::string& own,
   auto grant = IssueRelayGrant(own, account, Now(),
                                [this](const std::vector<uint8_t>& bytes) { return identity_.SignBytes(bytes); });
   if (!grant) {
-    log().warning << "relay grant to " << account << " not signed: " << grant.error().message;
+    log().warning << "relay grant to " << pp::logging::LogId(account) << " not signed: " << grant.error().message;
     return std::nullopt;
   }
   if (auto kept = store->PutIssued(IRelayGrantStore::Issued{.grant = *grant}); !kept) {
-    log().warning << "relay grant to " << account << " not kept: " << kept.error().message;
+    log().warning << "relay grant to " << pp::logging::LogId(account) << " not kept: " << kept.error().message;
     return std::nullopt;
   }
   return grant.value();
@@ -255,7 +256,7 @@ void RelayGrantCoordinator::NoteNewDevices(const std::string& account) {
       !Due(new_device_at_, account, kResendOnNewDeviceMs)) {
     return;
   }
-  log().info << "relay grant to " << account << " goes again: its card lists a new device";
+  log().info << "relay grant to " << pp::logging::LogId(account) << " goes again: its card lists a new device";
   SendGrants({(*issued)->grant});
 }
 
@@ -283,7 +284,7 @@ void RelayGrantCoordinator::GrantRefused(const std::string& recipient) {
     std::lock_guard lock(mutex_);
     store = store_;
   }
-  log().info << "relay refused the grant from " << recipient << "; asking for a new one";
+  log().info << "relay refused the grant from " << pp::logging::LogId(recipient) << "; asking for a new one";
   if (store) {
     (void)store->DropReceived(recipient);
   }
@@ -302,7 +303,7 @@ void RelayGrantCoordinator::NoteNewerGrant(const std::string& grantor, const std
       return;
     }
   }
-  log().info << "relay grant from " << grantor << " not readable here (a newer app's): " << why;
+  log().info << "relay grant from " << pp::logging::LogId(grantor) << " not readable here (a newer app's): " << why;
 }
 
 void RelayGrantCoordinator::Ask(const std::string& account, const bool refused) {
@@ -316,7 +317,7 @@ void RelayGrantCoordinator::Ask(const std::string& account, const bool refused) 
   if (!ask) {
     return;
   }
-  log().info << "asking " << account << " for a relay grant";
+  log().info << "asking " << pp::logging::LogId(account) << " for a relay grant";
   lane_.SendToMany({ControlSend{.peer_identity = account, .control = std::move(*ask)}}, {}, WorkerLane::Normal);
 }
 

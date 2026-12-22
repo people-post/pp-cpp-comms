@@ -11,6 +11,7 @@
 #include "common/Utilities.h"
 #include "delivery/types/SystemControl.h"
 #include "common/runtime/AppRuntime.h"
+#include "common/LogText.h"
 
 #include <algorithm>
 #include <memory>
@@ -137,8 +138,8 @@ Roe<std::vector<ControlLaneCopy>> ControlLane::CopiesFor(const std::string& peer
     }
     auto session = keys_.ResolveDevice(peer_identity, device);
     if (!session) {
-      log().warning << "control lane: no session with device " << device.peer_id << " of " << peer_identity << ": "
-                    << session.error().message;
+      log().warning << "control lane: no session with device " << pp::logging::LogId(device.peer_id) << " of "
+                    << pp::logging::LogId(peer_identity) << ": " << session.error().message;
       failure = session.error();
       continue;
     }

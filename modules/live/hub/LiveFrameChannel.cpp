@@ -8,6 +8,7 @@
 
 #include <utility>
 #include "live/types/Names.h"
+#include "common/LogText.h"
 
 namespace pp::live {
 
@@ -213,7 +214,7 @@ std::function<void(mesh::MediaDataFrame)> LiveFrameChannel::MakeFrameSink(std::s
       if (n < 8 || (n % 100) == 0) {
         self->log().warning << "frame did not open stream=" << frame.stream_id << " ch=" << frame.channel_id
                             << " bytes=" << frame.payload.size() << " n=" << n << " err=" << plain.error().message
-                            << " session=" << self->session_id_;
+                            << " session=" << pp::logging::LogId(self->session_id_);
       }
       return;
     }

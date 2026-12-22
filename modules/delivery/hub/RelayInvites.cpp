@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <utility>
 #include "delivery/types/Names.h"
+#include "common/LogText.h"
 
 namespace pp::delivery {
 
@@ -114,7 +115,8 @@ Roe<void> RelayInvites::Revoke(const std::string& invitee, const bool delete_mai
     auto told = ports_.revoke_at_relay ? ports_.revoke_at_relay(issued, delete_mail)
                                        : Roe<void>(Error("relay invite: no relay to tell"));
     if (!told) {
-      Log().warning << "invite to " << issued.relay_id.ToString() << " not revoked there yet: " << told.error().message;
+      Log().warning << "invite to " << pp::logging::LogId(issued.relay_id.ToString())
+                    << " not revoked there yet: " << told.error().message;
       result = told.error();
       continue;
     }
@@ -187,7 +189,8 @@ void RelayInvites::ReadAt(const std::function<bool(const IssuedInvite&)>& which,
   for (const IssuedInvite& issued : waiting) {
     auto joined = ports_.joined ? ports_.joined(issued) : Roe<bool>(Error("relay invite: no relay to ask"));
     if (!joined) {
-      Log().info << "invite to " << issued.relay_id.ToString() << " not read: " << joined.error().message;
+      Log().info << "invite to " << pp::logging::LogId(issued.relay_id.ToString())
+                 << " not read: " << joined.error().message;
       continue; // not known: nothing changes
     }
     if (*joined) {
@@ -312,7 +315,7 @@ Roe<void> RelayInvites::Join(const RelayId& relay_id) {
     stale = admitted && !*admitted; // not reached: the Join goes on, and meets the relay there
   }
   if (stale) {
-    Log().info << "invite to " << relay_id.ToString() << " ended: the Join is refused";
+    Log().info << "invite to " << pp::logging::LogId(relay_id.ToString()) << " ended: the Join is refused";
     Ended(relay_id);
     return Error(kInviteEnded);
   }
@@ -353,7 +356,7 @@ void RelayInvites::Revoked(const RelayId& relay_id) {
     const std::string ours = Ours();
     added = relay != nullptr && (ours.empty() || relay->owner != ours);
   }
-  Log().info << "relay " << relay_id.ToString() << " says our membership was revoked";
+  Log().info << "relay " << pp::logging::LogId(relay_id.ToString()) << " says our membership was revoked";
   if (added && ports_.drop_relay) {
     ports_.drop_relay(relay_id);
   }

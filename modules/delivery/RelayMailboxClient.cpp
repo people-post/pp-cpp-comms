@@ -12,6 +12,7 @@
 #include "core/people/CardKeys.h"
 
 #include "common/Logger.h"
+#include "common/LogText.h"
 #include "delivery/types/Names.h"
 
 namespace pp::delivery {
@@ -143,9 +144,10 @@ Roe<void> RelayMailboxClient::PostSend(RelayWireSendRecord& record, const RelayE
   const std::string& body = answer->body;
   const std::string code = RelayRefusalCode(body);
   // Which recipient the relay refused (a group fan-out sends one envelope per member).
-  logging::getLogger("RelayMailboxClient").warning
-      << "relay send refused status=" << status << " code=" << code << " recipient=" << record.recipient_account_id
-      << " route=" << envelope.route.kind << " grant=" << (record.grant ? "yes" : "no");
+  logging::getLogger("RelayMailboxClient").warning << "relay send refused status=" << status << " code=" << code
+                                                   << " recipient=" << pp::logging::LogId(record.recipient_account_id)
+                                                   << " route=" << envelope.route.kind
+                                                   << " grant=" << (record.grant ? "yes" : "no");
   if (status == 401 && code == "sender_key_required" && record.sender_public_key_b64.empty()) {
     retry = SendRetry::WithKey; // the relay does not hold our key (we are not registered there): it hashes to us
   } else if (status == 401 && (code == "grant_expired" || code == "invalid_grant") && record.grant) {
@@ -253,8 +255,8 @@ Roe<RelayPollResult> RelayMailboxClient::PollInbox(const std::string& requester_
         if (!envelope) {
           // The cursor moves past it: an envelope we cannot read is never seen again.
           logging::getLogger("RelayMailboxClient").warning
-              << "inbox record skipped sender=" << inbound->sender_account_id << " stream=" << inbound->stream_id
-              << ": " << envelope.error().message;
+              << "inbox record skipped sender=" << pp::logging::LogId(inbound->sender_account_id)
+              << " stream=" << inbound->stream_id << ": " << envelope.error().message;
           continue;
         }
         if (result.server_time_ms) {

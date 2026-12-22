@@ -7,6 +7,7 @@
 #include "calls/hub/CallLivePolicy.h"
 
 #include "common/Logger.h"
+#include "common/LogText.h"
 
 #include <algorithm>
 #include <utility>
@@ -71,7 +72,7 @@ CallHopPath* CallMedia::Hop() {
     hop_serial_ = ++resources_.next_path_serial;
     hop_ = resources_.make_hop(call_id_, hop_serial_, session_, hop_carries_media_);
     if (hop_) {
-      CallMediaLog().info << "group path built call_id=" << call_id_ << " serial=" << hop_serial_;
+      CallMediaLog().info << "group path built call_id=" << pp::logging::LogId(call_id_) << " serial=" << hop_serial_;
     }
   }
   return hop_.get();
@@ -82,7 +83,7 @@ CallDirectPath* CallMedia::Direct() {
     direct_serial_ = ++resources_.next_path_serial;
     direct_ = resources_.make_direct(call_id_, direct_serial_, session_, hop_carries_media_);
     if (direct_) {
-      CallMediaLog().info << "1:1 path built call_id=" << call_id_ << " serial=" << direct_serial_;
+      CallMediaLog().info << "1:1 path built call_id=" << pp::logging::LogId(call_id_) << " serial=" << direct_serial_;
     }
   }
   return direct_.get();
@@ -97,7 +98,7 @@ Roe<void> CallMedia::StartEngine(const CallMediaPath path, MediaPacketSendFn sen
   if (auto started = session_.StartEngineFor(LegOf(path), std::move(send)); !started) {
     return started;
   }
-  CallMediaLog().info << "engine started call_id=" << call_id_ << " path=" << PathName(path);
+  CallMediaLog().info << "engine started call_id=" << pp::logging::LogId(call_id_) << " path=" << PathName(path);
   return {};
 }
 
@@ -105,8 +106,8 @@ void CallMedia::StopEngine(const char* why) {
   const std::string running = session_.EngineRunningSession();
   if (!running.empty() && running != call_id_) {
     // Parity: the stop paths always stopped leftover media (a drifted engine is worse than a stop).
-    CallMediaLog().warning << "stopping engine running call_id=" << running << " for call_id=" << call_id_ << " ("
-                           << (why ? why : "") << ")";
+    CallMediaLog().warning << "stopping engine running call_id=" << pp::logging::LogId(running)
+                           << " for call_id=" << pp::logging::LogId(call_id_) << " (" << (why ? why : "") << ")";
   }
   session_.StopEngine();
 }
@@ -117,7 +118,8 @@ Roe<void> CallMedia::BeginDirect(const std::string& peer_identity, const bool of
     return Error("direct media path unavailable");
   }
   session_.HoldMediaClaim();
-  CallMediaLog().info << "begin direct call_id=" << call_id_ << " role=" << (offerer ? "offerer" : "answerer");
+  CallMediaLog().info << "begin direct call_id=" << pp::logging::LogId(call_id_)
+                      << " role=" << (offerer ? "offerer" : "answerer");
   direct->ScheduleDirectStart(call_id_, peer_identity, offerer);
   return {};
 }
@@ -146,7 +148,7 @@ CallMediaPath CallMedia::DecideOnLocalAccept(const size_t n_joined, const std::o
   CallHopPath* hop = Hop();
   const CallMediaPath path =
       hop && hop->OnLocalAcceptJoined(call_id_, n_joined, sfu_hint) ? CallMediaPath::Hop : CallMediaPath::Direct;
-  CallMediaLog().info << "local accept call_id=" << call_id_ << " n=" << n_joined
+  CallMediaLog().info << "local accept call_id=" << pp::logging::LogId(call_id_) << " n=" << n_joined
                       << " mode=" << CallMediaPathName(path);
   return path;
 }
@@ -159,8 +161,8 @@ CallMediaPath CallMedia::DecideOnRemoteAccept(const size_t n_joined, const std::
       (current == CallMediaPath::Hop && !session_.Policy().MayMigrate(call_id_, LiveMigration::RelayToPair))) {
     path = CallMediaPath::Hop; // a group call never goes back to 1:1 (V050)
   }
-  CallMediaLog().info << "remote accept call_id=" << call_id_ << " n=" << n_joined << " joiner=" << joiner_identity
-                      << " mode=" << CallMediaPathName(path);
+  CallMediaLog().info << "remote accept call_id=" << pp::logging::LogId(call_id_) << " n=" << n_joined
+                      << " joiner=" << pp::logging::LogId(joiner_identity) << " mode=" << CallMediaPathName(path);
   return path;
 }
 

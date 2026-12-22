@@ -7,6 +7,7 @@
 #include "live/LiveMobility.h"
 
 #include "calls/types/Names.h"
+#include "common/LogText.h"
 
 namespace pp::calls {
 
@@ -93,10 +94,12 @@ void CallReachSignals::BindExchangePorts() {
       return false;
     }
     if (auto sent = control_.SendDirect(target->second, CallControlType::CallCircuitR1, *encoded, ""); !sent) {
-      log().warning << "CallCircuitR1 send failed call_id=" << target->first << " err=" << sent.error().message;
+      log().warning << "CallCircuitR1 send failed call_id=" << pp::logging::LogId(target->first)
+                    << " err=" << sent.error().message;
       return false;
     }
-    log().info << "CallCircuitR1 sent call_id=" << target->first << " peer=" << target->second << " r1=" << circuit_r1;
+    log().info << "CallCircuitR1 sent call_id=" << pp::logging::LogId(target->first)
+               << " peer=" << pp::logging::LogId(target->second) << " r1=" << circuit_r1;
     if (LiveDiagBudget::Shared().Allow(target->first, LiveDiagEvent::Relay)) {
       LiveRelayLine("out", target->first, circuit_r1).Emit();
     }
@@ -147,7 +150,8 @@ Roe<void> CallReachSignals::SendPunch(const CallControlType type, const mesh::Pu
     return sent.error();
   }
   log().info << (type == CallControlType::CallPunchOffer ? "CallPunchOffer" : "CallPunchAnswer")
-             << " sent call_id=" << target->first << " peer=" << target->second << " epoch=" << signal.epoch_id;
+             << " sent call_id=" << pp::logging::LogId(target->first) << " peer=" << pp::logging::LogId(target->second)
+             << " epoch=" << signal.epoch_id;
   if (LiveDiagBudget::Shared().Allow(target->first, LiveDiagEvent::Punch)) {
     LivePunchLine(
         type == CallControlType::CallPunchOffer ? logging::ShareWord("offer_out") : logging::ShareWord("answer_out"),
@@ -174,10 +178,12 @@ void CallReachSignals::AnnounceCapsUpdate() {
     return;
   }
   if (auto sent = control_.SendDirect(target->second, CallControlType::CallCapsUpdate, *encoded, ""); !sent) {
-    log().warning << "caps update send failed call_id=" << target->first << " err=" << sent.error().message;
+    log().warning << "caps update send failed call_id=" << pp::logging::LogId(target->first)
+                  << " err=" << sent.error().message;
     return;
   }
-  log().info << "caps update sent call_id=" << target->first << " mobility=" << MobilityClassWire(detail.caps.mobility);
+  log().info << "caps update sent call_id=" << pp::logging::LogId(target->first)
+             << " mobility=" << MobilityClassWire(detail.caps.mobility);
 }
 
 Roe<void> CallReachSignals::HandleInboundCircuitR1(const std::string& detail_json) {
@@ -186,11 +192,12 @@ Roe<void> CallReachSignals::HandleInboundCircuitR1(const std::string& detail_jso
     return decoded.error();
   }
   if (!IsActiveCall(decoded->call_id)) {
-    log().info << "CallCircuitR1 ignored; no matching active call call_id=" << decoded->call_id
+    log().info << "CallCircuitR1 ignored; no matching active call call_id=" << pp::logging::LogId(decoded->call_id)
                << " r1=" << decoded->circuit_r1;
     return {};
   }
-  log().info << "CallCircuitR1 inbound call_id=" << decoded->call_id << " r1=" << decoded->circuit_r1;
+  log().info << "CallCircuitR1 inbound call_id=" << pp::logging::LogId(decoded->call_id)
+             << " r1=" << decoded->circuit_r1;
   if (LiveDiagBudget::Shared().Allow(decoded->call_id, LiveDiagEvent::Relay)) {
     LiveRelayLine("in", decoded->call_id, decoded->circuit_r1).Emit();
   }
@@ -206,7 +213,7 @@ Roe<void> CallReachSignals::HandleInboundCapsUpdate(const std::string& detail_js
   if (!IsActiveCall(decoded->call_id)) {
     return {}; // not our live call: nothing to re-plan
   }
-  log().info << "caps update inbound call_id=" << decoded->call_id
+  log().info << "caps update inbound call_id=" << pp::logging::LogId(decoded->call_id)
              << " mobility=" << MobilityClassWire(decoded->caps.mobility);
   if (call_.on_peer_caps) {
     call_.on_peer_caps(decoded->call_id, decoded->identity, decoded->caps);
@@ -234,7 +241,7 @@ Roe<void> CallReachSignals::HandleInboundPunchOffer(const std::string& detail_js
     return decoded.error();
   }
   if (!IsActiveCall(decoded->call_id)) {
-    log().info << "CallPunchOffer ignored; no matching active call call_id=" << decoded->call_id;
+    log().info << "CallPunchOffer ignored; no matching active call call_id=" << pp::logging::LogId(decoded->call_id);
     return {};
   }
   if (LiveDiagBudget::Shared().Allow(decoded->call_id, LiveDiagEvent::Punch)) {

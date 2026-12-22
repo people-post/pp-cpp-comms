@@ -10,6 +10,7 @@
 #include <type_traits>
 #include <utility>
 #include "live/types/Names.h"
+#include "common/LogText.h"
 
 namespace pp::live {
 
@@ -50,13 +51,14 @@ void LiveRelayPath::SyncSubscriptions(const bool seated) {
     channel_.AddRemoteStream(stream);
     to_subscribe.push_back(stream);
     ++subscribed;
-    log().info << "subscribe participant=" << participant->Id() << " stream=" << stream << " session=" << session_;
+    log().info << "subscribe participant=" << pp::logging::LogId(participant->Id()) << " stream=" << stream
+               << " session=" << pp::logging::LogId(session_);
   }
   const size_t announced = channel_.RemoteStreamCount();
   for (const uint32_t stream : to_subscribe) {
     Subscribe(stream);
   }
-  log().info << "subscriptions synced session=" << session_ << " participants=" << subscribed
+  log().info << "subscriptions synced session=" << pp::logging::LogId(session_) << " participants=" << subscribed
              << " announced=" << announced;
 }
 
@@ -71,7 +73,7 @@ void LiveRelayPath::OnSignal(const LiveSignal& signal, const bool seated) {
   }
   channel_.AddRemoteStream(notice->stream_id);
   if (seated && engine_.Runs()) {
-    log().info << "subscribe announced stream=" << notice->stream_id << " session=" << session_;
+    log().info << "subscribe announced stream=" << notice->stream_id << " session=" << pp::logging::LogId(session_);
     Subscribe(notice->stream_id);
   }
 }
@@ -127,11 +129,11 @@ void LiveRelayPath::SetWantedVideo(std::optional<std::vector<uint32_t>> streams)
       seat_.SubscribeVideo(stream, ports_.video_channel);
       video_subscribed_.insert(stream);
       AskKeyframe(stream); // its decoder starts on a key frame, not the next delta
-      log().info << "video subscribed stream=" << stream << " session=" << session_;
+      log().info << "video subscribed stream=" << stream << " session=" << pp::logging::LogId(session_);
     } else if (!want && video_subscribed_.contains(stream)) {
       seat_.UnsubscribeVideo(stream, ports_.video_channel);
       video_subscribed_.erase(stream);
-      log().info << "video unsubscribed stream=" << stream << " session=" << session_;
+      log().info << "video unsubscribed stream=" << stream << " session=" << pp::logging::LogId(session_);
     }
   }
 }
@@ -147,7 +149,8 @@ bool LiveRelayPath::DropParticipant(const LiveParticipantId& who) {
   channel_.DropRemoteStream(stream);
   engine_.ReleaseRemoteStream(stream);
   people_.OnStreamDropped(who);
-  log().info << "stream dropped participant=" << who << " stream=" << stream << " session=" << session_;
+  log().info << "stream dropped participant=" << pp::logging::LogId(who) << " stream=" << stream
+             << " session=" << pp::logging::LogId(session_);
   return true;
 }
 
@@ -171,7 +174,8 @@ bool LiveRelayPath::InstallKey(const uint32_t epoch, const ByteVector& key, cons
     }
   }
   channel_.InstallKey(epoch, key, hold_for);
-  log().info << "media key now epoch=" << epoch << " waiting_for=" << hold_for.size() << " session=" << session_;
+  log().info << "media key now epoch=" << epoch << " waiting_for=" << hold_for.size()
+             << " session=" << pp::logging::LogId(session_);
   return true;
 }
 
@@ -204,7 +208,7 @@ void LiveRelayPath::RefreshAdaptation(const bool camera_wanted, const bool video
     adaptation_logged_ = logged;
     log().info << "adaptation " << logged << " camera=" << camera_wanted << " video_allowed=" << video_allowed
                << " muted=" << in.muted << " pressure=" << pressure << " up_bps=" << in.per_user_up_bps
-               << " session=" << session_;
+               << " session=" << pp::logging::LogId(session_);
   }
   engine_.ApplyTargets(LiveAdaptation::ToMediaTargets(decision));
 }
@@ -266,7 +270,8 @@ void LiveRelayPath::ReportUnclaimedStreamsHeard() {
   });
   for (const uint32_t stream : announced) {
     if (unclaimed(stream) && channel_.LastFreshFrameMs(stream) > 0 && heard_unclaimed_.insert(stream).second) {
-      log().info << "heard a stream no participant publishes on stream=" << stream << " session=" << session_;
+      log().info << "heard a stream no participant publishes on stream=" << stream
+                 << " session=" << pp::logging::LogId(session_);
       events_.Emit(live_event::Heard{stream});
     }
   }

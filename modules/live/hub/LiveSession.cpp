@@ -3,6 +3,7 @@
 #include "live/types/MediaRelayStream.h"
 #include "live/types/MediaSessionsOwner.h"
 #include "common/runtime/AppRuntime.h"
+#include "common/LogText.h"
 
 #include <algorithm>
 #include <utility>
@@ -234,7 +235,7 @@ void LiveSession::ChooseVideo() {
     }
     text = "[" + text + "]";
   }
-  VideoLog().info << "video taken=" << text << " session=" << session_id_;
+  VideoLog().info << "video taken=" << text << " session=" << pp::logging::LogId(session_id_);
   ApplyVideoChoice();
 }
 

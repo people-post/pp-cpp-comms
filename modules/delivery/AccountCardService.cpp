@@ -6,6 +6,7 @@
 
 #include "common/Utilities.h"
 #include "common/runtime/AppRuntime.h"
+#include "common/LogText.h"
 #include "delivery/types/Names.h"
 
 #include <algorithm>
@@ -74,7 +75,7 @@ AccountCardReply AccountCardService::Answer(const AccountCardRequest& request, c
     // A request this app cannot read: told so, not answered as a stranger's.
     reply = AccountCardReply{.error = kAccountCardUpdateNeeded};
   }
-  log().info << "card asked by " << remote_peer_id << ": "
+  log().info << "card asked by " << pp::logging::LogId(remote_peer_id) << ": "
              << (reply.card       ? "card"
                  : reply.key_card ? "key card"
                                   : reply.error);
@@ -108,7 +109,8 @@ void AccountCardService::FetchReaching(const std::string& peer_id, const std::st
                     if (settled->exchange(true) || alive.expired()) {
                       return;
                     }
-                    log().info << "card ask: reaching " << peer_id << " did not settle in " << kReachTimeoutMs << " ms";
+                    log().info << "card ask: reaching " << pp::logging::LogId(peer_id) << " did not settle in "
+                               << kReachTimeoutMs << " ms";
                     on_done(Outcome::NotReached, result);
                   });
               reach_(peer_id, [this, alive, settled, peer_id, account_id, on_done, result](bool reached) mutable {
@@ -156,7 +158,8 @@ void AccountCardService::FetchOver(std::vector<std::string> link_keys, const std
                         [this, link_key, link_keys = std::move(link_keys), peer_id, account_id, sibling,
                          on_done](Roe<AccountCardReply> reply) mutable {
                           if (!reply) {
-                            log().info << "card ask over " << link_key << " failed: " << reply.error().message;
+                            log().info << "card ask over " << pp::logging::LogId(link_key)
+                                       << " failed: " << reply.error().message;
                             if (!link_keys.empty()) {
                               FetchOver(std::move(link_keys), peer_id, account_id, std::move(on_done));
                               return;
@@ -218,7 +221,7 @@ void AccountCardService::NoteDevice(const std::string& account_id, const std::st
           return;
         }
         if (!result) {
-          log().info << "card from " << peer_id << " not taken: " << result.error().message;
+          log().info << "card from " << pp::logging::LogId(peer_id) << " not taken: " << result.error().message;
         }
         bool retry = false;
         {

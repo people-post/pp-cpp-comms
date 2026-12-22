@@ -9,6 +9,7 @@
 #include "common/runtime/AppRuntime.h"
 #include "account/types/Names.h"
 #include "common/Utilities.h"
+#include "common/LogText.h"
 
 #include <algorithm>
 #include <optional>
@@ -262,7 +263,7 @@ void ContactCardExchange::FetchCard(const std::string& account_id, std::vector<s
       }
       auto resolved = keys_.Resolve(account_id);
       if (!resolved) {
-        log().info << "no card for " << account_id
+        log().info << "no card for " << pp::logging::LogId(account_id)
                    << " from its devices or the directory: " << resolved.error().message;
       }
       done(static_cast<bool>(resolved));
@@ -296,7 +297,8 @@ void ContactCardExchange::RefreshIfMissing(const Contact& contact, std::function
     last = now;
   }
   std::vector<std::string> devices = ContactDevices(contact);
-  log().info << "asking again for the card of " << account_id << " (" << devices.size() << " device(s))";
+  log().info << "asking again for the card of " << pp::logging::LogId(account_id) << " (" << devices.size()
+             << " device(s))";
   FetchCard(account_id, std::move(devices), contact.remote.locator_relay, std::move(done));
 }
 
@@ -329,7 +331,7 @@ void ContactCardExchange::AskDevices(const Contact& contact, std::function<void(
     done(*just_asked); // asked again at once: the devices were just asked
     return;
   }
-  log().info << "refresh: asking " << devices.size() << " device(s) for the card of " << account_id;
+  log().info << "refresh: asking " << devices.size() << " device(s) for the card of " << pp::logging::LogId(account_id);
   FetchFromDevices(std::move(devices), account_id, [this, account_id, done = std::move(done)](bool kept) {
     const DeviceAsk outcome = kept ? DeviceAsk::Kept : DeviceAsk::NotReached;
     {

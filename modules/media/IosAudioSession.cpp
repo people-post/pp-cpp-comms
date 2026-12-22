@@ -3,6 +3,7 @@
 #include "common/Logger.h"
 #include "common/Utilities.h"
 #include "common/Metrics.h"
+#include "common/LogText.h"
 #include "media/AudioOwner.h"
 #include "media/AudioSession.h"
 
@@ -1058,7 +1059,7 @@ void IosAudioSession::NoteToneStreamClosed(const char* holder, const int64_t sin
   if (!AudioSession::DiagnosticsEnabled() || holder == nullptr || std::strncmp(holder, "ring", 4) != 0) {
     return;
   }
-  SessionLog().info << "tone stream closed holder=" << holder << " since_stop_ms=" << since_stop_ms
+  SessionLog().info << "tone stream closed holder=" << pp::logging::LogId(holder) << " since_stop_ms=" << since_stop_ms
                     << " t_ms=" << port_.UptimeMs();
 }
 

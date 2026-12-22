@@ -10,6 +10,7 @@
 #include "core/people/AccountCard.h"
 #include "common/Utilities.h"
 #include "common/ValueJson.h"
+#include "common/LogText.h"
 
 #include <algorithm>
 #include "conversation/types/Names.h"
@@ -242,7 +243,7 @@ Roe<void> InboundMembership::ApplyJoinBundle(ThreadMessage& message,
     outcome->catch_up_ask = actor_identity;
   }
   FinishView(joined.group_id, *applied, local_account, outcome);
-  log().info << "joined group_id=" << joined.group_id << " from=" << actor_identity
+  log().info << "joined group_id=" << joined.group_id << " from=" << pp::logging::LogId(actor_identity)
              << " members=" << applied->view->members.size() << " changes=" << carried.changes.size();
   return {};
 }
@@ -280,7 +281,7 @@ void InboundMembership::NoteCopyState(const std::string& group_id, const GroupCo
 
 void InboundMembership::LogRefused(const char* what, const char* why, const std::string& group_id,
                                    const std::string& from) const {
-  log().info << what << " refused (" << why << ") group_id=" << group_id << " from=" << from;
+  log().info << what << " refused (" << why << ") group_id=" << group_id << " from=" << pp::logging::LogId(from);
 }
 
 void InboundMembership::NoteChangeBase(const GroupChange& change, const std::string& sender,
@@ -294,8 +295,8 @@ void InboundMembership::NoteChangeBase(const GroupChange& change, const std::str
 void InboundMembership::CatchUpFrom(const std::string& group_id, const std::string& sender, const char* what,
                                     const uint64_t their_epoch, const uint64_t our_epoch,
                                     MembershipOutcome& outcome) const {
-  log().info << what << " from " << sender << " holds a newer roster (statement " << their_epoch << ", ours "
-             << our_epoch << ") group_id=" << group_id;
+  log().info << what << " from " << pp::logging::LogId(sender) << " holds a newer roster (statement " << their_epoch
+             << ", ours " << our_epoch << ") group_id=" << group_id;
   outcome.catch_up_group_id = group_id;
   outcome.catch_up_ask = sender;
 }
