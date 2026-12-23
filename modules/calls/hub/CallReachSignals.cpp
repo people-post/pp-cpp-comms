@@ -13,104 +13,49 @@ namespace pp::calls {
 
 CallReachSignals::CallReachSignals(CallControlClient& control) : control_(control) {
   redirectLogger("CallReachSignals");
-  BindExchangePorts();
 }
 
 void CallReachSignals::SetCallPorts(CallPorts ports) {
   call_ = std::move(ports);
+  LiveReachSignaling::DevicePorts device;
+  device.local_listen_addrs = call_.local_listen_addrs;
+  device.local_peer_id = call_.local_peer_id;
+  device.may_learn_our_address = call_.may_learn_our_address;
+  device.register_listen = call_.register_listen;
+  signals_.SetDevicePorts(std::move(device));
 }
 
 void CallReachSignals::SetMeshPorts(MeshPorts ports) {
-  mesh_ = std::move(ports);
+  signals_.SetNetworkPorts(std::move(ports));
 }
 
-void CallReachSignals::BindExchangePorts() {
-  // The exchange's ports read call_ / mesh_ at use: either side may be (re)bound later.
-  mesh::SignalingPunchExchange::Ports punch;
-  punch.send_offer = [this](const mesh::PunchSignal& offer) {
-    return SendPunch(CallControlType::CallPunchOffer, offer);
-  };
-  punch.send_answer = [this](const mesh::PunchSignal& answer) {
-    return SendPunch(CallControlType::CallPunchAnswer, answer);
-  };
-  punch.burst = [this](const std::vector<std::string>& addrs, int window_ms,
-                       mesh::SignalingPunchExchange::DoneFn done) {
-    if (!mesh_.punch_burst) {
-      done(Error("signaling punch burst unavailable"));
-      return;
-    }
-    // The result may come from another thread; the line needs only the call, the window and the clock.
-    const auto active = ActivePairParticipant();
-    if (!active || !LiveDiagBudget::Shared().Allow(active->first, LiveDiagEvent::Punch)) {
-      mesh_.punch_burst(addrs, window_ms, std::move(done));
-      return;
-    }
-    LivePunchLine("burst_start", active->first, window_ms, addrs.size(), 0).Emit();
-    mesh_.punch_burst(
-        addrs, window_ms,
-        [call_id = active->first, window_ms, count = addrs.size(), started = std::chrono::steady_clock::now(),
-         done = std::move(done)](Roe<void> result) {
-          const auto ms =
-              std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
-          if (LiveDiagBudget::Shared().Allow(call_id, LiveDiagEvent::Punch)) {
-            LivePunchLine(result ? logging::ShareWord("burst_ok") : logging::ShareWord("burst_fail"), call_id,
-                          window_ms, count, ms)
-                .Emit();
-          }
-          done(std::move(result));
-        });
-  };
-  punch.register_listen = [this](const std::string& key, const std::vector<std::string>& addrs) {
-    if (call_.register_listen) {
-      call_.register_listen(key, addrs);
-    }
-  };
-  punch.local_candidates = [this]() {
-    std::vector<std::string> addrs = mesh_.local_punch_addrs ? mesh_.local_punch_addrs() : std::vector<std::string>{};
-    if (addrs.empty() && call_.local_listen_addrs) {
-      addrs = call_.local_listen_addrs();
-    }
-    return addrs;
-  };
-  punch.local_peer_id = [this]() { return call_.local_peer_id ? call_.local_peer_id() : std::string{}; };
-  // The authenticated signalling sender only: the offer's peer_id is self-declared (PR 249 review).
-  punch.may_answer = [this](const std::string& sender_key) {
-    return !call_.may_learn_our_address || call_.may_learn_our_address(sender_key);
-  };
-  punch_.SetPorts(std::move(punch));
+std::optional<LiveSessionId> CallReachSignals::ActiveSession() const {
+  if (const auto active = ActivePairParticipant()) {
+    return active->first;
+  }
+  return std::nullopt;
+}
 
-  mesh::CircuitR1Hint::Ports r1;
-  r1.send = [this](const std::string& circuit_r1) {
-    auto target = ActivePairParticipant();
-    if (!target) {
-      log().debug << "circuit R1 pending (no active call's pair participant) r1=" << circuit_r1;
-      return false;
-    }
-    CallCircuitR1Detail detail;
-    detail.call_id = target->first;
-    detail.circuit_r1 = circuit_r1;
-    auto encoded = CallControlCodec::EncodeCircuitR1(detail);
-    if (!encoded) {
-      return false;
-    }
-    if (auto sent = control_.SendDirect(target->second, CallControlType::CallCircuitR1, *encoded, ""); !sent) {
-      log().warning << "CallCircuitR1 send failed call_id=" << pp::logging::LogId(target->first)
-                    << " err=" << sent.error().message;
-      return false;
-    }
-    log().info << "CallCircuitR1 sent call_id=" << pp::logging::LogId(target->first)
-               << " peer=" << pp::logging::LogId(target->second) << " r1=" << circuit_r1;
-    if (LiveDiagBudget::Shared().Allow(target->first, LiveDiagEvent::Relay)) {
-      LiveRelayLine("out", target->first, circuit_r1).Emit();
-    }
-    return true;
-  };
-  r1.prefer_late_reserve = [this](const std::string& circuit_r1) {
-    if (mesh_.prefer_late_reserve) {
-      mesh_.prefer_late_reserve(circuit_r1);
-    }
-  };
-  r1_.SetPorts(std::move(r1));
+bool CallReachSignals::SendRelayHint(const LiveRelayHint& hint) {
+  auto target = ActivePairParticipant();
+  if (!target) {
+    return false;
+  }
+  CallCircuitR1Detail detail;
+  detail.call_id = target->first;
+  detail.circuit_r1 = hint.relay;
+  auto encoded = CallControlCodec::EncodeCircuitR1(detail);
+  if (!encoded) {
+    return false;
+  }
+  if (auto sent = control_.SendDirect(target->second, CallControlType::CallCircuitR1, *encoded, ""); !sent) {
+    log().warning << "CallCircuitR1 send failed call_id=" << pp::logging::LogId(target->first)
+                  << " err=" << sent.error().message;
+    return false;
+  }
+  log().info << "CallCircuitR1 sent call_id=" << pp::logging::LogId(target->first)
+             << " peer=" << pp::logging::LogId(target->second) << " r1=" << hint.relay;
+  return true;
 }
 
 std::optional<std::pair<std::string, std::string>> CallReachSignals::ActivePairParticipant() const {
@@ -130,14 +75,14 @@ bool CallReachSignals::IsActiveCall(const std::string& call_id) const {
   return active && *active == call_id;
 }
 
-Roe<void> CallReachSignals::SendPunch(const CallControlType type, const mesh::PunchSignal& signal) {
+Roe<void> CallReachSignals::SendPunch(const bool offer, const LivePunchSignal& signal) {
   auto target = ActivePairParticipant();
   if (!target) {
     return Error("signaling punch: no active call's pair participant");
   }
   // Live's punch on calls' wire (call_punch_offer / call_punch_answer).
   LivePunch punch;
-  punch.offer = type == CallControlType::CallPunchOffer;
+  punch.offer = offer;
   punch.epoch_id = signal.epoch_id;
   punch.window_ms = signal.window_ms;
   punch.addrs = signal.addrs;
@@ -149,15 +94,8 @@ Roe<void> CallReachSignals::SendPunch(const CallControlType type, const mesh::Pu
   if (auto sent = control_.SendDirect(target->second, wire->type, wire->detail_json, wire->display); !sent) {
     return sent.error();
   }
-  log().info << (type == CallControlType::CallPunchOffer ? "CallPunchOffer" : "CallPunchAnswer")
-             << " sent call_id=" << pp::logging::LogId(target->first) << " peer=" << pp::logging::LogId(target->second)
-             << " epoch=" << signal.epoch_id;
-  if (LiveDiagBudget::Shared().Allow(target->first, LiveDiagEvent::Punch)) {
-    LivePunchLine(
-        type == CallControlType::CallPunchOffer ? logging::ShareWord("offer_out") : logging::ShareWord("answer_out"),
-        target->first, signal.window_ms, signal.addrs.size(), 0)
-        .Emit();
-  }
+  log().info << (offer ? "CallPunchOffer" : "CallPunchAnswer") << " sent call_id=" << pp::logging::LogId(target->first)
+             << " peer=" << pp::logging::LogId(target->second) << " epoch=" << signal.epoch_id;
   return {};
 }
 
@@ -201,7 +139,7 @@ Roe<void> CallReachSignals::HandleInboundCircuitR1(const std::string& detail_jso
   if (LiveDiagBudget::Shared().Allow(decoded->call_id, LiveDiagEvent::Relay)) {
     LiveRelayLine("in", decoded->call_id, decoded->circuit_r1).Emit();
   }
-  r1_.OnInbound(decoded->circuit_r1);
+  signals_.OnRelayHint(LiveRelayHint{decoded->circuit_r1});
   return {};
 }
 
@@ -223,8 +161,8 @@ Roe<void> CallReachSignals::HandleInboundCapsUpdate(const std::string& detail_js
 
 namespace {
 
-mesh::PunchSignal SignalFromDetail(CallPunchDetail detail) {
-  mesh::PunchSignal signal;
+LivePunchSignal SignalFromDetail(CallPunchDetail detail) {
+  LivePunchSignal signal;
   signal.epoch_id = std::move(detail.epoch_id);
   signal.window_ms = detail.window_ms;
   signal.addrs = std::move(detail.addrs);
@@ -247,7 +185,7 @@ Roe<void> CallReachSignals::HandleInboundPunchOffer(const std::string& detail_js
   if (LiveDiagBudget::Shared().Allow(decoded->call_id, LiveDiagEvent::Punch)) {
     LivePunchLine("offer_in", decoded->call_id, decoded->window_ms, decoded->addrs.size(), 0).Emit();
   }
-  return punch_.OnOffer(SignalFromDetail(std::move(*decoded)), sender_identity);
+  return signals_.OnPunchOffer(SignalFromDetail(std::move(*decoded)), sender_identity);
 }
 
 Roe<void> CallReachSignals::HandleInboundPunchAnswer(const std::string& detail_json) {
@@ -258,7 +196,7 @@ Roe<void> CallReachSignals::HandleInboundPunchAnswer(const std::string& detail_j
   if (IsActiveCall(decoded->call_id) && LiveDiagBudget::Shared().Allow(decoded->call_id, LiveDiagEvent::Punch)) {
     LivePunchLine("answer_in", decoded->call_id, decoded->window_ms, decoded->addrs.size(), 0).Emit();
   }
-  return punch_.OnAnswer(SignalFromDetail(std::move(*decoded)));
+  return signals_.OnPunchAnswer(SignalFromDetail(std::move(*decoded)));
 }
 
 } // namespace pp::calls

@@ -32,7 +32,7 @@ call scenarios.
       dial key, forget and release), and the group probes' reach. The reach coordinator itself moves to
       `LiveMeshNetwork` with the binding.
 - [ ] Calls give their seat by `SeatAsk`; `ILiveRelayPathHost::SeatRequest` goes.
-- [ ] The punch exchange and the relay hint into live, with calls as their carrier (CT004).
+- [x] The punch exchange and the relay hint into live (`LiveReachSignaling`), with calls as their carrier (CT004).
 - [ ] `LiveMeshNetwork`: what `CallMediaPlane`, `CallMeshGlue`, the deps headers, the connectivity hooks, the
       disclosure answer, our addresses and `LocalNetworkReaction` do today. `CallStackDeps` takes it. Its make refuses
       a second binding of one connectivity in every build, and a make without the app's relay-chosen function;

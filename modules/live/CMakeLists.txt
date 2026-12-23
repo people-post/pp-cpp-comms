@@ -80,8 +80,9 @@ pp_add_test_subdirectory(transport/tests)
 # its paths share it (LiveDataPlane, traffic-classes TC009); its seat on a media
 # relay (LiveRelaySeat); its two paths (LS003 3): the pair path (LivePairPath: the connect sequence, its Diag lines in
 # LiveConnectDiag, the receive side, the recovery) and the relay path (LiveRelayPath: the seat taken and
-# kept, its streams, the liveness step, the recovery); the policy and signals ports (ILivePolicy, ILiveSignals); this
-# device's side (LiveDevice, LiveDoorway).
+# kept, its streams, the liveness step, the recovery); the policy and signals ports (ILivePolicy, ILiveSignals); the
+# reach signals a product carries for the pair (LiveReachSignaling: the signalled punch, the relay hint); this device's
+# side (LiveDevice, LiveDoorway).
 pp_comms_add_library(pp_live_hub
   SOURCES
     hub/LiveConnectDiag.cpp
@@ -98,6 +99,7 @@ pp_comms_add_library(pp_live_hub
     hub/LivePairPath.cpp
     hub/LivePairPathRecovery.cpp
     hub/LiveParticipant.cpp
+    hub/LiveReachSignaling.cpp
     hub/LiveRelayPath.cpp
     hub/LiveRelayPathRecovery.cpp
     hub/LiveRelayPathSeat.cpp

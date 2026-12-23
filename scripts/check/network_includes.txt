@@ -23,8 +23,6 @@ calls/hub/CallMediaPlane.cpp mesh/reach/PeerReachSelect.h
 calls/hub/CallMediaPlane.h mesh/connectivity/MeshConnectivity.h
 calls/hub/CallMediaPlane.h mesh/host/MeshHost.h
 calls/hub/CallMediaPlane.h mesh/media_plane/MeshMediaRelay.h
-calls/hub/CallReachSignals.h mesh/reach/CircuitR1Hint.h
-calls/hub/CallReachSignals.h mesh/reach/SignalingPunchExchange.h
 calls/hub/CallStack.cpp mesh/reachability/AmpObservedAddrs.h
 calls/hub/CallStack.cpp mesh/reachability/Reachability.h
 calls/hub/CallStack.h mesh/host/MeshHost.h

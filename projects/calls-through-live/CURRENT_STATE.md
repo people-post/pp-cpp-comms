@@ -42,6 +42,11 @@ Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
   live's words (`LivePairLink`); it builds no mesh request. It still lends the coordinator and calls it for the
   upgrade, the dial key, forget and release: those go with the coordinator's move.
 
+- **Live's reach signals sit behind a carrier port.** `LiveReachSignaling` holds the mesh's punch exchange and
+  relay hint (behind its own `Mesh` part, so its header names no mesh type); calls' `CallReachSignals` is its
+  `ILiveReachCarrier`, encoding them on calls' wire as before and handing back what it receives. The outgoing and
+  burst Diag lines are live's; the incoming ones stay with the carrier, which knows the call they came for.
+
 ## Settled in review
 
 - The mesh side read by its owner: no mesh change; all five of step 3's inherited choices can be kept; a relay serving

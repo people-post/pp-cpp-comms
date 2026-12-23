@@ -669,7 +669,7 @@ TEST_F(CallDualStackComposeTest, ReachSignalsTravelOverCallControl) {
   for (auto [side, fake] : {std::pair{&offer_, &offer_mesh}, std::pair{&answer_, &answer_mesh}}) {
     CallReachSignals::MeshPorts ports;
     ports.local_punch_addrs = [fake]() { return fake->candidates; };
-    ports.punch_burst = [fake](const std::vector<std::string>& addrs, int, mesh::SignalingPunchExchange::DoneFn done) {
+    ports.punch_burst = [fake](const std::vector<std::string>& addrs, int, std::function<void(Roe<void>)> done) {
       fake->bursts.push_back(addrs);
       done(Roe<void>{});
     };
