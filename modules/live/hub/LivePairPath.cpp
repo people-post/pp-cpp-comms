@@ -1,4 +1,5 @@
 #include "live/hub/LivePairPath.h"
+#include "live/hub/LiveMeshValues.h"
 
 #include "mesh/types/MediaChannel.h"
 
@@ -144,6 +145,40 @@ int64_t LivePairPath::DiagMs() const {
       .count();
 }
 
+void LivePairPath::Start(LivePairConnectParams params, LivePairCallbacks callbacks, const LivePairIntent& intent,
+                         LivePairConnectHooks hooks, const uint64_t epoch) {
+  LivePairConnectRequest request;
+  request.params = std::move(params);
+  request.callbacks = std::move(callbacks);
+  request.reach = MeshReachRequest(LivePairReachCase::Connect, intent, PathPolicy());
+  Start(std::move(request), std::move(hooks), epoch);
+}
+
+LivePairReachId LivePairPath::Reach(const LivePairReachCase reach_case, const LivePairIntent& intent,
+                                    LivePairReachDone done) {
+  PP_ASSERT_ON_OWNER(kMediaSessionsOwner);
+  mesh::PeerReachRequest request = MeshReachRequest(reach_case, intent, PathPolicy());
+  log().debug << "reach " << LivePairReachCaseName(reach_case) << " call_id=" << pp::logging::LogId(session_)
+              << " peer=" << pp::logging::LogId(intent.peer_keys.empty() ? std::string{} : intent.peer_keys.front());
+  return reach_.Ensure(std::move(request), [done = std::move(done)](mesh::PeerReachCoordinator::ReachRoe reached) {
+    if (!done) {
+      return;
+    }
+    if (!reached) {
+      done(WrapReachFailure(reached.error()));
+      return;
+    }
+    done(LivePairLinkOf(reached->kind));
+  });
+}
+
+void LivePairPath::CancelReach(const LivePairReachId id) {
+  PP_ASSERT_ON_OWNER(kMediaSessionsOwner);
+  if (id != 0) {
+    reach_.Cancel(id);
+  }
+}
+
 void LivePairPath::Start(LivePairConnectRequest request, LivePairConnectHooks hooks, const uint64_t epoch) {
   PP_ASSERT_ON_OWNER(kMediaSessionsOwner);
   Abort();
@@ -224,6 +259,9 @@ void LivePairPath::OnLinkReady(const int attempt, mesh::PeerReachCoordinator::Re
   attempt_reused_link_ = reached->reused_link;
   if (hooks_.on_link_ready) {
     hooks_.on_link_ready(reached->kind); // the link's kind, noted: it runs nothing
+  }
+  if (hooks_.on_link) {
+    hooks_.on_link(LivePairLinkOf(reached->kind));
   }
   OpenBundle(attempt);
 }

@@ -361,6 +361,75 @@ TEST(LivePairPathWrapTest, AReachFailureIsWrappedAsTransportCodes) {
   EXPECT_NE(wrap(ReachErr::NoAnswer).message.find("why"), std::string::npos);
 }
 
+// Live's words (calls-through-live CT001): the product gives whom and in which role, live builds the connect's reach.
+TEST_F(LivePairPathTest, ConnectsFromTheProductsIntent) {
+  LivePairIntent intent;
+  intent.peer_keys = {kPeer};
+  intent.offerer = true;
+  std::optional<LivePairLink> link;
+  LivePairConnectHooks hooks = Hooks();
+  hooks.on_link = [&link](const LivePairLink settled) { link = settled; };
+  const LivePairConnectRequest request = Request();
+  OnMediaSessionsOwner([&] { connect_->Start(request.params, request.callbacks, intent, std::move(hooks), ++epoch_); });
+  ASSERT_TRUE(PumpUntil([&] { return finished_ > 0; }, std::chrono::seconds(5)));
+  ASSERT_TRUE(result_ && *result_) << result_->error().message;
+  EXPECT_EQ(last_kind_, mesh::PeerLinkKind::Direct);
+  ASSERT_TRUE(link.has_value());
+  EXPECT_EQ(link->kind, LiveLinkKind::Direct);
+  EXPECT_FALSE(link->punched);
+}
+
+// A reach beside the connect (here a re-anchor) settles in live's words.
+TEST_F(LivePairPathTest, AReachBesideTheConnectSettlesInLivesWords) {
+  LivePairIntent intent;
+  intent.peer_keys = {kPeer};
+  std::mutex mu;
+  std::optional<LivePairReachRoe> reached;
+  LivePairReachId id = 0;
+  OnMediaSessionsOwner([&] {
+    id = connect_->Reach(LivePairReachCase::Reanchor, intent, [&](LivePairReachRoe roe) {
+      std::lock_guard lock(mu);
+      reached = std::move(roe);
+    });
+  });
+  EXPECT_NE(id, 0u);
+  ASSERT_TRUE(PumpUntil(
+      [&] {
+        std::lock_guard lock(mu);
+        return reached.has_value();
+      },
+      std::chrono::seconds(5)));
+  std::lock_guard lock(mu);
+  ASSERT_TRUE(*reached) << reached->error().message;
+  EXPECT_EQ((*reached)->kind, LiveLinkKind::Direct);
+}
+
+// A cancelled reach ends at once, Aborted, as a connect's reach does.
+TEST_F(LivePairPathTest, ACancelledReachEndsAborted) {
+  {
+    std::lock_guard lock(dial_->mu);
+    dial_->connected.clear(); // the answerer awaits a link that does not come
+  }
+  LivePairIntent intent;
+  intent.peer_keys = {kPeer};
+  intent.offerer = false;
+  int done = 0;
+  std::optional<LiveTransportErr> code;
+  OnMediaSessionsOwner([&] {
+    const LivePairReachId id = connect_->Reach(LivePairReachCase::TxOnlyEscalate, intent, [&](LivePairReachRoe roe) {
+      ++done;
+      if (!roe) {
+        code = roe.error().GetCode();
+      }
+    });
+    connect_->CancelReach(id);
+  });
+  EXPECT_EQ(done, 1);
+  EXPECT_EQ(code, LiveTransportErr::Aborted);
+  PumpFor(std::chrono::milliseconds(300)); // past the test's dial budget: it ran once
+  EXPECT_EQ(done, 1);
+}
+
 // Cancel / abort: abort clears InFlight itself and completes nothing.
 TEST_F(LivePairPathTest, AbortClearsInFlightWithoutFinishing) {
   connect_->SetAttemptTimeoutMsForTest(100);

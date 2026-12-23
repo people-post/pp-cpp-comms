@@ -100,5 +100,96 @@ TEST(LiveMeshValues, ASenderInstanceIsNeverZeroAndNotRepeated) {
   EXPECT_NE(first, second);
 }
 
+LivePairIntent IntentFor(const bool offerer) {
+  LivePairIntent intent;
+  intent.peer_keys = {"12D3KooWPeer", "account:bob"};
+  intent.offerer = offerer;
+  intent.advertised_relays = {"12D3KooWRelayA", "12D3KooWRelayB"};
+  intent.await_hold_ms = 9000;
+  return intent;
+}
+
+LivePathPolicy RacingPolicy() {
+  LivePathPolicy policy;
+  policy.punch_at_start = false;
+  policy.race_circuit_at_start = true;
+  policy.standby_priority = LiveStandbyPriority::Low;
+  return policy;
+}
+
+TEST(LiveMeshValues, AConnectReachesAsOffererAndAwaitsAsAnswerer) {
+  const mesh::PeerReachRequest reach = MeshReachRequest(LivePairReachCase::Connect, IntentFor(true), RacingPolicy());
+  EXPECT_EQ(reach.keys, (std::vector<std::string>{"12D3KooWPeer", "account:bob"}));
+  EXPECT_EQ(reach.mode, mesh::PeerReachMode::Reach);
+  EXPECT_FALSE(reach.exclude_direct);
+  EXPECT_FALSE(reach.allow_punch);
+  EXPECT_TRUE(reach.race_circuit);
+  EXPECT_EQ(reach.advertised_relays.size(), 2u);
+  EXPECT_EQ(reach.await_hold_ms, 0); // the offerer holds no wait
+
+  const mesh::PeerReachRequest await = MeshReachRequest(LivePairReachCase::Connect, IntentFor(false), RacingPolicy());
+  EXPECT_EQ(await.mode, mesh::PeerReachMode::Await);
+  EXPECT_FALSE(await.race_circuit);             // no dial to race
+  EXPECT_TRUE(await.advertised_relays.empty()); // a reach's only
+  EXPECT_EQ(await.await_hold_ms, 9000);
+}
+
+TEST(LiveMeshValues, AConnectIsRelayedWhenThePolicyOrTheIntentSaysSo) {
+  LivePathPolicy relay_only = RacingPolicy();
+  relay_only.relay_only = true;
+  EXPECT_TRUE(MeshReachRequest(LivePairReachCase::Connect, IntentFor(true), relay_only).exclude_direct);
+  LivePairIntent insisting = IntentFor(true);
+  insisting.insist_relayed = true;
+  EXPECT_TRUE(MeshReachRequest(LivePairReachCase::Connect, insisting, RacingPolicy()).exclude_direct);
+}
+
+TEST(LiveMeshValues, AnAnswerersDialAndAReanchorReachWithTheConnectsPolicy) {
+  for (const LivePairReachCase reach_case : {LivePairReachCase::AnswererDial, LivePairReachCase::Reanchor}) {
+    LivePathPolicy policy = RacingPolicy();
+    policy.relay_only = true;
+    // The answerer reaches here too: the role does not decide.
+    const mesh::PeerReachRequest reach = MeshReachRequest(reach_case, IntentFor(false), policy);
+    EXPECT_EQ(reach.mode, mesh::PeerReachMode::Reach) << LivePairReachCaseName(reach_case);
+    EXPECT_TRUE(reach.exclude_direct);
+    EXPECT_FALSE(reach.allow_punch);
+    EXPECT_TRUE(reach.race_circuit);
+    EXPECT_EQ(reach.advertised_relays.size(), 2u);
+    EXPECT_EQ(reach.await_hold_ms, 0);
+  }
+}
+
+TEST(LiveMeshValues, AStandbyIsACircuitAtThePolicysPriority) {
+  const mesh::PeerReachRequest dialled = MeshReachRequest(LivePairReachCase::Standby, IntentFor(false), RacingPolicy());
+  EXPECT_EQ(dialled.mode, mesh::PeerReachMode::Reach);
+  EXPECT_TRUE(dialled.exclude_direct);
+  EXPECT_EQ(dialled.circuit_standby_priority, mesh::CircuitStandbyPriority::Low);
+  EXPECT_FALSE(dialled.race_circuit);
+  EXPECT_TRUE(dialled.advertised_relays.empty());
+  LivePairIntent punched = IntentFor(false);
+  punched.on_punched_link = true;
+  EXPECT_EQ(MeshReachRequest(LivePairReachCase::Standby, punched, RacingPolicy()).circuit_standby_priority,
+            mesh::CircuitStandbyPriority::Medium);
+}
+
+TEST(LiveMeshValues, ATxOnlyEscalationIsACircuitByRole) {
+  const mesh::PeerReachRequest offerer =
+      MeshReachRequest(LivePairReachCase::TxOnlyEscalate, IntentFor(true), RacingPolicy());
+  EXPECT_EQ(offerer.mode, mesh::PeerReachMode::Reach);
+  EXPECT_TRUE(offerer.exclude_direct);
+  EXPECT_FALSE(offerer.race_circuit);
+  EXPECT_TRUE(offerer.advertised_relays.empty());
+  EXPECT_EQ(MeshReachRequest(LivePairReachCase::TxOnlyEscalate, IntentFor(false), RacingPolicy()).mode,
+            mesh::PeerReachMode::Await);
+}
+
+TEST(LiveMeshValues, ALinkKindKeepsAPunchedDirectLink) {
+  EXPECT_EQ(LivePairLinkOf(mesh::PeerLinkKind::Direct).kind, LiveLinkKind::Direct);
+  EXPECT_FALSE(LivePairLinkOf(mesh::PeerLinkKind::Direct).punched);
+  EXPECT_EQ(LivePairLinkOf(mesh::PeerLinkKind::Punched).kind, LiveLinkKind::Direct);
+  EXPECT_TRUE(LivePairLinkOf(mesh::PeerLinkKind::Punched).punched);
+  EXPECT_EQ(LivePairLinkOf(mesh::PeerLinkKind::Relayed).kind, LiveLinkKind::Relayed);
+  EXPECT_EQ(LivePairLinkOf(mesh::PeerLinkKind::Unknown).kind, LiveLinkKind::Unknown);
+}
+
 } // namespace
 } // namespace pp::live

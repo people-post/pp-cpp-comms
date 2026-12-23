@@ -54,4 +54,77 @@ LiveNetworkChange LiveNetworkChangeOf(const MobilityAttachment& attachment,
   return change;
 }
 
+namespace {
+
+mesh::CircuitStandbyPriority MeshStandbyPriority(const LiveStandbyPriority priority) {
+  switch (priority) {
+    case LiveStandbyPriority::High:
+      return mesh::CircuitStandbyPriority::High;
+    case LiveStandbyPriority::Medium:
+      return mesh::CircuitStandbyPriority::Medium;
+    case LiveStandbyPriority::Low:
+      return mesh::CircuitStandbyPriority::Low;
+  }
+  return mesh::CircuitStandbyPriority::Low;
+}
+
+/** The pair policy's part of a reach: relay-only, the punch, the race and the peer's relays (a reach only). */
+void ApplyPathPolicy(mesh::PeerReachRequest& request, const LivePairIntent& intent, const LivePathPolicy& policy) {
+  const bool reach = request.mode == mesh::PeerReachMode::Reach;
+  request.exclude_direct = policy.relay_only;
+  request.allow_punch = policy.punch_at_start;
+  request.race_circuit = policy.race_circuit_at_start && reach;
+  if (reach) {
+    request.advertised_relays = intent.advertised_relays;
+  }
+}
+
+} // namespace
+
+mesh::PeerReachRequest MeshReachRequest(const LivePairReachCase reach_case, const LivePairIntent& intent,
+                                        const LivePathPolicy& policy) {
+  mesh::PeerReachRequest request;
+  request.keys = intent.peer_keys;
+  const mesh::PeerReachMode by_role = intent.offerer ? mesh::PeerReachMode::Reach : mesh::PeerReachMode::Await;
+  switch (reach_case) {
+    case LivePairReachCase::Connect:
+      request.mode = by_role;
+      ApplyPathPolicy(request, intent, policy);
+      request.exclude_direct = intent.insist_relayed || request.exclude_direct;
+      if (!intent.offerer) {
+        request.await_hold_ms = intent.await_hold_ms;
+      }
+      break;
+    case LivePairReachCase::AnswererDial:
+    case LivePairReachCase::Reanchor:
+      request.mode = mesh::PeerReachMode::Reach;
+      ApplyPathPolicy(request, intent, policy);
+      break;
+    case LivePairReachCase::Standby:
+      request.mode = mesh::PeerReachMode::Reach;
+      request.exclude_direct = true;
+      request.circuit_standby_priority = MeshStandbyPriority(StandbyPriorityFor(policy, intent.on_punched_link));
+      break;
+    case LivePairReachCase::TxOnlyEscalate:
+      request.mode = by_role;
+      request.exclude_direct = true;
+      break;
+  }
+  return request;
+}
+
+LivePairLink LivePairLinkOf(const mesh::PeerLinkKind kind) {
+  switch (kind) {
+    case mesh::PeerLinkKind::Direct:
+      return LivePairLink{LiveLinkKind::Direct, false};
+    case mesh::PeerLinkKind::Punched:
+      return LivePairLink{LiveLinkKind::Direct, true};
+    case mesh::PeerLinkKind::Relayed:
+      return LivePairLink{LiveLinkKind::Relayed, false};
+    case mesh::PeerLinkKind::Unknown:
+      break;
+  }
+  return LivePairLink{};
+}
+
 } // namespace pp::live

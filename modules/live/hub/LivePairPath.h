@@ -11,6 +11,7 @@
 #include "live/hub/LivePairEvents.h"
 #include "live/LiveIds.h"
 #include "live/LivePairPathLogic.h"
+#include "live/LivePairReach.h"
 #include "mesh/reach/PeerReachCoordinator.h"
 #include "common/runtime/OwnerOutbox.h"
 
@@ -54,6 +55,8 @@ struct LivePairConnectRequest {
 struct LivePairConnectHooks {
   /** Link settled for an attempt. */
   std::function<void(mesh::PeerLinkKind kind)> on_link_ready;
+  /** Link settled for an attempt, in live's words (beside `on_link_ready`). */
+  std::function<void(LivePairLink link)> on_link;
   /**
    * Sequence ended on its own: ok = bundle MediaReady, error = the last attempt's code (attempts
    * exhausted), or the peer reach's wrapped (`WrapReachFailure`). Runs as its own event; skipped
@@ -113,6 +116,21 @@ public:
    * bumps it for each connect). After Shutdown: fails the callbacks.
    */
   void Start(LivePairConnectRequest request, LivePairConnectHooks hooks, uint64_t epoch);
+  /**
+   * Start, in live's words (calls-through-live CT001): the connect's reach is built here from `intent` and the pair's
+   * path policy (`ILivePolicy::PathPolicy`), as `MeshReachRequest` builds it for `LivePairReachCase::Connect`.
+   */
+  void Start(LivePairConnectParams params, LivePairCallbacks callbacks, const LivePairIntent& intent,
+             LivePairConnectHooks hooks, uint64_t epoch);
+
+  /**
+   * Reach the peer for `reach_case` beside the connect sequence (an answerer's dial, a standby, a re-anchor, a TX-only
+   * escalation), built from `intent` and the pair's path policy. `done` runs once (see `LivePairReachDone`); the id
+   * cancels it. The owner keeps the id and drops a late `done` it no longer waits for.
+   */
+  LivePairReachId Reach(LivePairReachCase reach_case, const LivePairIntent& intent, LivePairReachDone done);
+  /** Cancel a reach `Reach` returned (0, or one already done: nothing). Its `done` runs inline, `Aborted`. */
+  void CancelReach(LivePairReachId id);
   /**
    * Invalidates the sequence, cancels timers and the pending reach, clears InFlight. Completes nothing (the caller
    * initiated it — the cancel / abort contract).
