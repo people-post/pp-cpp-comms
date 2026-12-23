@@ -39,7 +39,7 @@ is unused.
 | CallHopPlan.*, PeerCapsLogic.* | `MeshHopCandidate`, `MeshHopAffinity`, `MeshHopDial` predicates, `MeshDirectoryNode`: hop scope, selection, media-relay ads | ii |
 | hub/CallDevice.* | `PeerMediaRelayCaps` (who advertised a media relay), `AllowsDirect(gate, peer)` (may answer a punch), a probe `PeerReachCoordinator` (group probes) | ii |
 | hub/CallReachSignals.* | owns `SignalingPunchExchange` (H012) and `CircuitR1Hint` (H011); call-control carries their signals | ii, iii |
-| CallTypes.h, hub/CallSessionManager.* | `InboundAudience`: who may call me, and why an invite was dropped | iii, iv |
+| CallTypes.h, hub/CallSessionManager.* | `InboundAudience`: who may call me, and why an invite was dropped; the app passes messaging's stored preference (`HubPolicyPrefs::live_session_invite_policy`, the same type) | iii, iv |
 | hub/CallFunctionalPorts.h | `ContactIdKind` (identity's vocabulary, through pp-cpp-core) | iv; stays (§ Vocabulary) |
 | hub/CallHopRelayDeps.h `amp/link/Types.h`; `MediaRelayTypes.h` there; hub/CallSessionEvents.h `PeerReachCoordinator.h` | nothing | vi |
 
@@ -69,8 +69,8 @@ Signatures are settled in phase C1; the shapes below are what the review is aske
 | Reach signals over the call's signalling | live owns the punch exchange and the relay hint; it hands calls `LivePunchSignal` / `LiveRelayHint` to send to the pair peer through a carrier port calls implements, and takes the ones calls receives. Calls' codec encodes them as today | `mesh::SignalingPunchExchange`, `mesh::CircuitR1Hint`, `mesh::PunchSignal` in CallReachSignals |
 | Our addresses to put in an invite | live's network binding gives them filtered and ranked | `IsUsableAdpListen`, `RankAmpDialMultiaddrs` in CallStack |
 | A sender instance when audio numbering restarts | live's frame channel (`LiveFrameChannel`) | `mesh::NewMediaSenderInstance` |
-| A clock | `LiveClock` in live's types: the one name calls uses; its tests take live's manual clock | `pp::adp::Clock`, `VirtualClock` |
-| The network changed | `LiveNetworkChange{attachment, changed, moved}`, from live's binding | `mesh::LocalNetworkChange` in LocalNetworkReaction |
+| A clock | `LiveClock`: live's own one-call interface (`NowMs`); inside live one adapter hands it to the mesh where the mesh takes Amp's clock; live's manual clock for tests | `pp::adp::Clock`, `VirtualClock` |
+| The network changed | `LiveNetworkChange{attachment, changed, moved}`, from live's binding (§ Where the mesh is wired) | `mesh::LocalNetworkChange` in LocalNetworkReaction |
 
 **What calls keeps:** who is in a call and the group's membership; the signalling (invite, accept, bye, glare, the
 caps and mobility class each side sends) and its codec; the call's key; the pair's mobility policy
@@ -91,9 +91,18 @@ and relay deps that `CallMediaPlane` builds today, binds the connectivity's hook
 network changes). `CallStackDeps` takes it in place of the mesh pointers. `LiveHost::StartTransport(MeshHost&,
 MeshConnectivity&)` already lives there; it becomes the network binding's.
 
-It is one object, built by whoever owns the mesh (the app, or the lab node), and handed to calls and to any other
-product on live. `CallMediaPlane`, `CallMeshGlue`, `CallHopRelayDeps.h`, `CallDirectPathDeps.h` and
-`LocalNetworkReaction` leave calls.
+**One per mesh.** The connectivity's two hooks each hold one function, and a second set replaces the first without a
+word. So there is exactly one `LiveMeshNetwork` per `MeshConnectivity`, built by whoever owns the mesh (the app, or the
+lab node) and shared by calls and every other product on live, never one each. In debug builds `LiveMeshNetwork`
+refuses to bind a connectivity another one has bound.
+
+**The network change.** The mesh has no event for it: `MeshHost::OnLocalNetworkChanged` is an input the app calls.
+The app keeps that call, which is the mesh's, and calls `LiveMeshNetwork::OnLocalNetworkChanged` beside it with the
+same change; live's binding turns it into `LiveNetworkChange` for live's users. It replaces the app's
+`ReactCallsToNetworkChange`. Routing the mesh's own input through live would make live the way in for a change the
+whole mesh (records' binding too) depends on; a mesh observer hook would add a second way in for one caller.
+
+`CallMediaPlane`, `CallMeshGlue`, `CallHopRelayDeps.h`, `CallDirectPathDeps.h` and `LocalNetworkReaction` leave calls.
 
 ## The check
 
@@ -117,6 +126,14 @@ through a relay, read by both ends and by the relay. Unlike the channel byte it 
 Amp's traffic class. In step 2 calls stops seeing it (its one use moves to live's frame channel, its tests use live's
 kit); where it lives is step 3's choice (§ Step 3).
 
+**Who may call: one word for one preference.** The stored preference "who can call me" (`call_invite_policy`:
+`everyone`, `contacts_only`, `nobody`) is read by messaging (`HubPolicyPrefs::live_session_invite_policy`) and applied
+by calls to an invite; today both hold the mesh's `InboundAudience`. It is a rule about people, so it is records' word:
+`LiveInvitePolicy` (Everyone, Contacts, Nobody) in `conversation/types`, beside `GroupInvitePolicy`, with its name
+functions writing and reading the stored names as today. Calls and messaging both take it in C2, so the app passes the
+one value it reads; messaging's `[mesh-types]` entry for it goes with it. A test pins each value's stored name both
+ways and the fallback for an unknown name.
+
 **Identity's vocabulary** (`ContactIdKind` through core) stays, as for records, until the identity step.
 
 ## The app's surface
@@ -126,8 +143,8 @@ What the app sees change (calls' `[composition]` and `[app]`, live's `[compositi
 | Today | After |
 |-------|-------|
 | `CallStackDeps` with `mesh::MeshHost*()`, `MeshConnectivity*`, `MeshMediaRelay*`, `AddressDisclosureGate*`, `MeshSeed`s, `MeshDirectoryNode`s | `CallStackDeps` with a `LiveMeshNetwork` the app builds from the same objects |
-| `CallStack::SetInboundCallAudience(mesh::InboundAudience)`, `CallSessionManager::SetInboundCallAudience`, `BlockedCallInvite::audience` | calls' own `CallAudience` (Everyone, Contacts, Nobody), stored under the same names |
-| `ReactCallsToNetworkChange(NetworkChange, const mesh::LocalNetworkChange*, CallStack&)` | live's binding hears the mesh's change and tells live's users; the app's call goes |
+| `CallStack::SetInboundCallAudience(mesh::InboundAudience)`, `CallSessionManager::SetInboundCallAudience`, `BlockedCallInvite::audience`; messaging's `HubPolicyPrefs::live_session_invite_policy`; the app's `InboundAudienceFromName` and `InboundAudienceName` (reading the preference, naming a blocked invite's setting) | records' `LiveInvitePolicy` in each, and its `LiveInvitePolicyFromName` and `LiveInvitePolicyName`, under the same stored names |
+| `ReactCallsToNetworkChange(NetworkChange, const mesh::LocalNetworkChange*, CallStack&)` | `LiveMeshNetwork::OnLocalNetworkChanged`, beside the app's own `MeshHost` call |
 | `CallStack::BindTestMediaPath(…, IDialRegistry*, ICircuitHopReach*, IMediaRelayClient*)`, `LocalMeshView()` | on `LiveMeshNetwork`, or gone where nothing outside calls reads them |
 | calls/testing `ConfiguredSeeds.h`, `call_stack_compose_support.h` (mesh types) | live/testing |
 
@@ -150,8 +167,8 @@ Step 3 moves the mesh's live half (`live`, `media_plane`, and the three call-onl
 4. **The media frame's home.** A relay serving hops (the mesh's media relay, run by a node) decodes a frame's header,
    so the frame cannot move into comms with the live session. It stays a shared value in the mesh or in its vocabulary
    repository; step 3 decides which.
-5. **The clock.** `LiveClock` names Amp's clock in one place. If the ground gains a clock, it points there; step 3
-   needs nothing from it.
+5. **The clock.** `LiveClock` is live's own interface, adapted to Amp's clock in one place inside live. If the ground
+   gains a clock, `LiveClock` can become it; step 3 needs nothing from it.
 
 ## Wire
 
@@ -163,7 +180,5 @@ calls–live line only. The lab's call scenarios run at every phase.
 
 - **Step 3**, the live session as one unit across repositories (above).
 - **The identity step**: `ContactIdKind` and the directory's words.
-- **Records' remaining `InboundAudience`** (`HubPolicyPrefs::live_session_invite_policy`, messaging): records' list,
-  not this one.
 - **Broadcast** and other products on live: they gain live's hop service and network binding; moving them onto it is
   their own change.

@@ -16,5 +16,6 @@ it.
 | [PHASES.md](PHASES.md) | Live's words, the moves, the check, the app's surface; one branch |
 | [CURRENT_STATE.md](CURRENT_STATE.md) | Where it stands |
 
-Modules: `calls`, `live`, and `media` (its one vocabulary include). Out of scope: the mesh's live half joining comms'
-`live` (step 3), the identity step, any change to the wire or to stored data.
+Modules: `calls`, `live`, `media` (its one vocabulary include), and `conversation` and `messaging` for the one
+preference both read (CT006). Out of scope: the mesh's live half joining comms' `live` (step 3), the identity step, any
+change to the wire or to stored data.

@@ -27,17 +27,19 @@ call scenarios.
 - [ ] The punch exchange and the relay hint into live, with calls as their carrier (CT004).
 - [ ] `LiveMeshNetwork`: what `CallMediaPlane`, `CallMeshGlue`, the deps headers, the connectivity hooks, the
       disclosure answer, our addresses and `LocalNetworkReaction` do today. `CallStackDeps` takes it.
-- [ ] `CallAudience` (CT006).
+- [ ] `LiveInvitePolicy` (CT006) in conversation/types with its name functions and their test; messaging's preference
+      and calls take it together.
 
 ## C3 — The check
 
 - [ ] `[calls]` empty and removed; the checker's header says so.
 - [ ] `MediaChannel.h` allowed by name; calls' and media's entries for it off `[mesh-types]`; calls' other
-      `[mesh-types]` entries gone with their code.
+      `[mesh-types]` entries, and messaging's `HubPolicyPrefs.h` entry, gone with their code.
 - [ ] Calls' tests on live's kit; `live_timing_pins_test` in live.
 
 ## C4 — The app's surface
 
 - [ ] Each changed member (DESIGN § The app's surface) deprecated by doc comment, naming its replacement, in one
       release; the app told what to move, and in what pin order.
-- [ ] The removal in a later release, once the app's pin has moved.
+- [ ] The removal in a later release, once the app's pin has moved. Before either release is tagged, the app's
+      `main` is built against the candidate (a removal can break a read the grep missed).

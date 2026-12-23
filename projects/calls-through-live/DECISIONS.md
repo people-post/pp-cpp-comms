@@ -31,7 +31,8 @@ does not: calls would still decide paths, and the next product on live would pla
 `PeerReachRequest`, `PeerLinkKind`, `MediaRelayAttachRequest`, `MediaRelayAttachPorts`, `MeshHopCandidate`,
 `MediaRelayQuote`, `MediaRelayClientHealth`, `adp::Clock`), they take live's own types: `LiveLinkKind` and
 `LiveRelayHealth` (exist), `LiveRelayCandidate`, `LiveRelayQuote`, `LivePeerCaps`, `LivePunchSignal`, `LiveRelayHint`,
-`LiveNetworkChange` and `LiveClock` (new). An alias of a mesh type does not count as live's word.
+`LiveNetworkChange` and `LiveClock` (new). An alias of a mesh or Amp type does not count as live's word, with no
+exception: `LiveClock` is live's own one-call interface, adapted to Amp's clock inside live.
 
 **Rationale:** the include check sees only direct includes; a calls file that names `mesh::` through a live header is
 still stated in reach's words. Live's own types are also the surface step 3 keeps when the mesh's half moves under it.
@@ -47,8 +48,10 @@ still stated in reach's words. Live's own types are also the surface step 3 keep
 **Decision:** a composition header in live, `LiveMeshNetwork`, takes the mesh objects the app holds (host,
 connectivity, media relay, the disclosure gate, seeds and directory rows), builds what the pair and relay paths run on,
 binds the connectivity's relay-chosen and signalling-punch hooks, and answers live's questions of the network (may a
-direct path to this peer be used, our addresses to advertise, the network changed). `CallStackDeps` takes it in place
-of the mesh pointers; `CallMediaPlane`, `CallMeshGlue`, the paths' deps headers and `LocalNetworkReaction` leave calls.
+direct path to this peer be used, our addresses to advertise). There is exactly one per `MeshConnectivity`, shared by
+every product on live, since each hook holds one function; a debug check refuses a second binding. The app tells it of
+a network change beside its own `MeshHost::OnLocalNetworkChanged` call. `CallStackDeps` takes it in place of the mesh
+pointers; `CallMediaPlane`, `CallMeshGlue`, the paths' deps headers and `LocalNetworkReaction` leave calls.
 
 **Rationale:** wiring the mesh is no call's job. One object, built by whoever owns the mesh, serves every product on
 live, and is the one place step 3 rewires.
@@ -89,18 +92,22 @@ traffic class, so it is not ground today; a relay serving hops reads it, so it c
 
 ---
 
-## CT006 — Who may call is calls' word
+## CT006 — Who may call is records' word, taken by calls and messaging alike
 
 **Date:** 2026-12-23
 **Status:** Proposed
 
-**Decision:** calls name `CallAudience` (Everyone, Contacts, Nobody) for who may call this device, in
-`CallStack::SetInboundCallAudience`, `CallSessionManager` and `BlockedCallInvite`, in place of the mesh's
-`InboundAudience`. It is stored and logged under today's names.
+**Decision:** the stored preference "who can call me" is `LiveInvitePolicy` (Everyone, Contacts, Nobody) in
+`conversation/types`, beside `GroupInvitePolicy`, in place of the mesh's `InboundAudience`. Messaging's
+`HubPolicyPrefs::live_session_invite_policy` and calls' `SetInboundCallAudience`, `CallSessionManager` and
+`BlockedCallInvite` all take it, in the same phase. Its name functions write and read today's stored names
+(`everyone`, `contacts_only`, `nobody`, unknown names reading as the given fallback), pinned by a test.
 
-**Rationale:** whether a person may call is a call's rule about people, applied to an invite calls decode; the network
-has no part in it. Records' `Audience` has no Nobody, and its meaning (who learns our address) is not this one.
-**Alternatives:** records' `Audience` with a Nobody added (two meanings on one word).
+**Rationale:** whether a person may call is a rule about people; the network has no part in it. One preference is one
+word: a calls-own type beside records' would make the app convert between two enums for one setting. Calls sit above
+conversation, so both can take it from there.
+**Alternatives:** a calls-own `CallAudience` (the app converts; records keep the mesh's word); records' `Audience` with
+a Nobody added (two meanings on one word: it says who learns our address).
 
 ---
 
