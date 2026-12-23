@@ -5,6 +5,7 @@
 #include "live/hub/LiveRelayPath.h"
 #include "live/testing/FakeLivePolicy.h"
 #include "live/testing/FakeParticipantsOwner.h"
+#include "live/testing/FakeRelayPathHost.h"
 #include "live/testing/FakeLiveSignals.h"
 #include "live/testing/FakeSessionEngine.h"
 
@@ -13,6 +14,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <optional>
 #include <thread>
 #include <variant>
 #include <vector>
@@ -359,6 +361,36 @@ TEST(LiveRelayPathRecoveryTest, ARepeatForASeatThatChangedSinceIsDropped) {
   paths.LeaveRelay();
   paths.OnAnnounceDue(due, /*seated=*/true, 77);
   EXPECT_TRUE(signals.sent.empty());
+}
+
+TEST(LiveRelayPathRecoveryTest, AnAttachIsOneTakeAtATimeAndAFailedTakeEndsItsDial) {
+  const FakeLivePolicy policy = Policy();
+  pp::adp::VirtualClock clock;
+  FakeLiveSignals signals;
+  Rig rig(policy, signals, clock);
+  live_testing::FakeRelayPathHost host("session:1", rig.engine);
+  rig.path.SetHost(&host);
+  LiveRelayPath& path = rig.path;
+
+  const LiveSeatNotice relay_a{"peerA", "", 7};
+  const LiveSeatNotice relay_b{"peerB", "", 7};
+  EXPECT_EQ(path.BeginAttach(relay_a), LiveRelayPath::AttachStart::Started);
+  EXPECT_EQ(path.DialingRelay(), "peerA");
+  EXPECT_EQ(path.AttachingRelay(), "peerA");
+  EXPECT_EQ(path.BeginAttach(relay_a), LiveRelayPath::AttachStart::SameRelay) << "joins the take in flight";
+  EXPECT_EQ(path.BeginAttach(relay_b), LiveRelayPath::AttachStart::OtherRelay) << "waits: one take at a time";
+  EXPECT_EQ(path.DialingRelay(), "peerA");
+
+  host.has_key = false;
+  LiveSeatAttach at;
+  at.target = relay_a;
+  std::optional<Roe<void>> taken;
+  path.TakeAttached(at, [&](Roe<void> r) { taken = std::move(r); });
+  ASSERT_TRUE(taken);
+  EXPECT_FALSE(*taken) << "no key, no seat (fail closed)";
+  EXPECT_TRUE(path.DialingRelay().empty()) << "a failed take ends its dial";
+  EXPECT_TRUE(path.AttachingRelay().empty());
+  EXPECT_EQ(path.BeginAttach(relay_b), LiveRelayPath::AttachStart::Started) << "so the next attach may start";
 }
 
 } // namespace

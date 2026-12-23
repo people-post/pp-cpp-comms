@@ -430,11 +430,7 @@ private:
   void FailHopPick(HopPick& pick, const std::vector<std::string>& failures);
   void RecordPickedHop(HopPick& pick, const std::string& hop_peer_id);
 
-  // Hop attach steps (AttachLocalToSfuAsync → claim → key → local hop / relay → CompleteHopAttach on the calls owner).
-  /** True = this attempt owns the attach; false = coalesced into another (done, not an error). */
-  Roe<bool> ClaimHopAttachFlight(const std::string& call_id, const CallSfuAttachDetail& attach);
-  std::function<void(Roe<void>)> ReleaseHopAttachFlightOnError(const std::string& call_id, const std::string& hop,
-                                                               std::function<void(Roe<void>)> on_done);
+  // Hop attach steps (AttachLocalToSfuAsync → live's BeginAttach → TakeAttached: key → local hop / relay → commit).
   void ReleaseDirectAfterHopAttach(const LiveSeatAttach& at);
 
   // --- What live's relay path asks of the call (ILiveRelayPathHost): calls' key, request, checks, engine hold, words

@@ -20,6 +20,9 @@ public:
   FakeRelayPathHost(std::string session, IMediaSessionEngine& engine) : session_(std::move(session)), engine_(engine) {}
 
   Roe<void> LoadKey(LiveSeatAttach& at) override {
+    if (!has_key) {
+      return Error("no key");
+    }
     at.epoch = 1;
     at.key = ByteVector(32, 0x11);
     return {};
@@ -50,6 +53,7 @@ public:
   Error Failure(LiveErrorCode code) override { return Error(LiveErrorCodeName(code)); }
 
   bool admits = true;
+  bool has_key = true;
   int engine_starts = 0;
 
 private:

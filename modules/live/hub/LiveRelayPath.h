@@ -363,6 +363,21 @@ public:
    * the owner; `done` gets its outcome.
    */
   void TakeSeat(LiveSeatAttach at, std::function<void(Roe<void>)> done);
+
+  /**
+   * How an attach to a relay began (calls-through-live C2, the hop service's attach half): its take started (`Started`:
+   * `TakeAttached` goes on), the session is on a seat already (`OnSeat`: the seat's relay is now `target`'s), or a
+   * take is in flight — on the same relay (`SameRelay`: this joins it) or on another (`OtherRelay`: the product holds
+   * this one as the next take, `HoldNext`). Only `Started` begins a dial.
+   */
+  enum class AttachStart : uint8_t { Started, OnSeat, SameRelay, OtherRelay };
+  /** Begin an attach to `target`'s relay: one take at a time (one take, one next). */
+  AttachStart BeginAttach(const LiveSeatNotice& target);
+  /**
+   * The take `BeginAttach` started: the product's key (`ILiveRelayPathHost::LoadKey`), then `TakeSeat`; a take that
+   * fails ends its dial, so the next attach may start.
+   */
+  void TakeAttached(LiveSeatAttach at, std::function<void(Roe<void>)> done);
   /**
    * Leave the seat (the session moves, or re-picks): the relay is told, the seat no longer carries the media, the
    * session is on no relay.

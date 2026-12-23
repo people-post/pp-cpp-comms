@@ -2072,72 +2072,37 @@ void CallHopPath::AttachLocalToSfuAsync(const std::string& call_id, const CallSf
              << " hop=" << pp::logging::LogId(attach_in.hop_peer_id) << " ma="
              << (attach_in.hop_multiaddr.empty() ? "(empty)" : pp::logging::LogAddress(attach_in.hop_multiaddr))
              << " already_sfu=" << (path_.Seated() ? 1 : 0);
-  // Same call already owns SFU duplex — never open a parallel AcceptAndAttach (Detach kills RX).
-  if (path_.LiveOnSeat()) {
-    log().info << "AttachLocalToSfu no-op already duplex call_id=" << pp::logging::LogId(call_id)
-               << " hop=" << pp::logging::LogId(attach_in.hop_peer_id)
-               << " attached_hop=" << pp::logging::LogId(path_.AttachedRelay());
-    NoteRemotePublisherFromAttach(attach_in);
-    SyncSfuSubscriptions(call_id);
-    path_.SetAttachedRelay(attach_in.hop_peer_id);
-    reports_.Emit(hop_report::Activity{call_id_, {}});
-    on_done(Roe<void>());
-    return;
-  }
-  if (auto claimed = ClaimHopAttachFlight(call_id, attach_in); !claimed || !*claimed) {
-    on_done(claimed ? Roe<void>() : Roe<void>(claimed.error()));
-    return;
-  }
-  on_done = ReleaseHopAttachFlightOnError(call_id, attach_in.hop_peer_id, std::move(on_done));
-  if (auto keyed = LoadKey(at); !keyed) {
-    on_done(keyed.error());
-    return;
-  }
-  // Live takes the seat (our own relay, or the call's hop) and commits it, asking this path at each choice.
-  session_.TakeSeat(std::move(at), std::move(on_done)); // the session's seat, on the relay calls picked
-}
-
-Roe<bool> CallHopPath::ClaimHopAttachFlight(const std::string& call_id, const CallSfuAttachDetail& attach) {
-  if (attach.hop_peer_id.empty()) {
-    return Error("attach rejected");
-  }
-  // One take in flight (live-sessions DESIGN, "One take, one next"): a pick names its relay (AttachingRelay) before
-  // the dial starts here; the same relay already dialing is a parallel entry (coalesce), another relay's waits.
-  switch (path_.BeginDial(attach.hop_peer_id)) {
-    case LiveRelayPath::DialStart::OtherRelay:
+  switch (path_.BeginAttach(at.target)) {
+    case LiveRelayPath::AttachStart::OnSeat:
+      log().info << "AttachLocalToSfu no-op already duplex call_id=" << pp::logging::LogId(call_id)
+                 << " hop=" << pp::logging::LogId(attach_in.hop_peer_id)
+                 << " attached_hop=" << pp::logging::LogId(path_.AttachedRelay());
+      NoteRemotePublisherFromAttach(attach_in);
+      SyncSfuSubscriptions(call_id);
+      reports_.Emit(hop_report::Activity{call_id_, {}});
+      on_done(Roe<void>());
+      return;
+    case LiveRelayPath::AttachStart::OtherRelay:
       log().info << "AttachLocalToSfu coalesce (other hop in flight) call_id=" << pp::logging::LogId(call_id)
                  << " in_flight_hop=" << pp::logging::LogId(path_.DialingRelay())
-                 << " requested=" << pp::logging::LogId(attach.hop_peer_id);
-      DeferInboundSfuAttach(call_id, attach);
+                 << " requested=" << pp::logging::LogId(attach_in.hop_peer_id);
+      DeferInboundSfuAttach(call_id, attach_in);
       BeginSfuAttachWait(call_id);
-      return false;
-    case LiveRelayPath::DialStart::SameRelay:
+      on_done(Roe<void>()); // coalesced into the take in flight: done, not an error
+      return;
+    case LiveRelayPath::AttachStart::SameRelay:
       log().info << "AttachLocalToSfu coalesce (same hop in flight) call_id=" << pp::logging::LogId(call_id)
-                 << " hop=" << pp::logging::LogId(attach.hop_peer_id);
-      path_.SetAttachingRelay(attach.hop_peer_id);
-      NoteRemotePublisherFromAttach(attach);
+                 << " hop=" << pp::logging::LogId(attach_in.hop_peer_id);
+      NoteRemotePublisherFromAttach(attach_in);
       BeginSfuAttachWait(call_id);
-      return false;
-    case LiveRelayPath::DialStart::Started:
+      on_done(Roe<void>());
+      return;
+    case LiveRelayPath::AttachStart::Started:
       break;
   }
-  path_.SetAttachingRelay(attach.hop_peer_id);
-  return true;
-}
-
-std::function<void(Roe<void>)> CallHopPath::ReleaseHopAttachFlightOnError(const std::string& call_id,
-                                                                          const std::string& hop,
-                                                                          std::function<void(Roe<void>)> on_done) {
-  // Any failure clears the attach flight so SoftMigrate / inbound can retry.
-  return [this, call_id, hop, on_done = std::move(on_done)](Roe<void> r) {
-    if (!r) {
-      if (path_.AttachingRelay() == hop) {
-        path_.SetAttachingRelay({});
-      }
-      path_.EndDial(hop);
-    }
-    on_done(std::move(r));
-  };
+  // Live takes the seat (our own relay, or the call's hop), with calls' key, and commits it, asking this path at each
+  // choice.
+  path_.TakeAttached(std::move(at), std::move(on_done));
 }
 
 Roe<void> CallHopPath::LoadKey(LiveSeatAttach& at) {

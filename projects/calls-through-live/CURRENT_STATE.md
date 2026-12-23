@@ -72,6 +72,14 @@ Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
   the relays one day gets a policy answer then, in live's words.
 - **A seat is asked only in live's words.** `ILiveRelayPathHost::SeatAsk` returns a `LiveRelaySeatRequest` and is
   pure; `SeatRequest` (the mesh's attach request) and calls' `MakeRelayAttachRequest` went.
+- **What peers say of themselves is the device's.** `LiveDevice` keeps each peer's latest `LivePeerCaps` (whether it
+  serves as a media relay) until a reset; calls tell it what an invite, an answer or a caps update said, and read it
+  for the ranking's media-relay ads (the reads move into live with the binding, `LiveMeshNetwork`).
+- **An attach begins in live.** `LiveRelayPath::BeginAttach` keeps one take at a time: it says whether the take
+  started, the session is on a seat already, or a take is in flight on the same relay or another; `TakeAttached` loads
+  the product's key, takes the seat and ends the dial when the take fails. Calls keep what each start means for a call:
+  the publisher the notice named, the subscriptions, holding a notice for another relay as the next take, the attach
+  wait, their words. The attach notice itself (`CallSfuAttachDetail`) stays calls' wire.
 
 ## Settled in review
 
