@@ -3067,6 +3067,25 @@ TEST_F(CallKeySenderTest, AnInitiatorWhoLeftSteersNothing) {
   EXPECT_EQ(KeysTo(initiator), 0u);
 }
 
+// A leave that names someone else counts only from someone joined; one's own always does.
+TEST_F(CallKeySenderTest, ALeaveForSomeoneElseIsTakenOnlyFromSomeoneJoined) {
+  const std::string call_id = "call:leave-for-another";
+  SeedWithGuestIn(call_id, CallParticipantState::Joined);
+  const std::string erin = "account:~erin";
+  const std::string cara = "account:~cara";
+  standings_[cara] = MemberStanding(true);
+  const std::string for_erin = CallControlCodec::EncodeLeave({call_id, erin}).value();
+  for (const auto state : {CallParticipantState::Invited, CallParticipantState::Ringing}) {
+    SetRow(call_id, cara, state);
+    ASSERT_TRUE(Receive(CallControlType::CallLeave, for_erin, cara));
+    EXPECT_EQ(StateOf(call_id, erin), CallParticipantState::Joined) << CallParticipantStateToString(state);
+  }
+  ASSERT_TRUE(Receive(CallControlType::CallLeave, CallControlCodec::EncodeLeave({call_id, cara}).value(), cara));
+  EXPECT_EQ(StateOf(call_id, cara), CallParticipantState::Left) << "their own";
+  ASSERT_TRUE(Receive(CallControlType::CallLeave, for_erin, "account:~bob"));
+  EXPECT_EQ(StateOf(call_id, erin), CallParticipantState::Left) << "from someone joined";
+}
+
 // An invite to a call this device is in changes nothing of it. Once we left, a member still in it may ring us back into
 // it (the invite's caller and key are the new ring's); someone taken out of it may not.
 TEST_F(CallKeySenderTest, AnInviteToACallWeAreInChangesNothing) {
