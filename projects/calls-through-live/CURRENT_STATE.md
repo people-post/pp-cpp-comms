@@ -37,6 +37,11 @@ Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
   The old members and the bridges go in C4's removal; messaging's `[mesh-types]` entry for `HubPolicyPrefs.h` goes
   with them, so C3's check follows that removal.
 
+- **Calls' 1:1 path reaches through the pair path.** `CallDirectPath` gives a case and an intent (its peer's keys,
+  its role, the relays the peer advertised, the answerer's hold, a TX-only restart's insistence) and keeps the link in
+  live's words (`LivePairLink`); it builds no mesh request. It still lends the coordinator and calls it for the
+  upgrade, the dial key, forget and release: those go with the coordinator's move.
+
 ## Settled in review
 
 - The mesh side read by its owner: no mesh change; all five of step 3's inherited choices can be kept; a relay serving

@@ -26,8 +26,11 @@ call scenarios.
 - [ ] The hop service into live: `CallHopRanking`, `CallHopPlanning`, `CallHopPlan`, `PeerCapsLogic`, the hop pick
       and attach half of `CallHopPath`, `PeerMediaRelayCaps`; their tests with them. Calls ask for a hop and carry the
       plan in the invite.
-- [ ] The pair's reach into live: `CallDirectPath`'s reach requests and link kind; the group probes' reach. Calls drive
-      the pair in call terms. The reach coordinator itself moves to `LiveMeshNetwork` with the binding.
+- [x] `CallDirectPath`'s reach requests and link kind: through the pair path in live's words (a case and an intent;
+      `LivePairLink`).
+- [ ] The rest of the pair's reach into live: the coordinator's other calls in `CallDirectPath` (the upgrade, the
+      dial key, forget and release), and the group probes' reach. The reach coordinator itself moves to
+      `LiveMeshNetwork` with the binding.
 - [ ] Calls give their seat by `SeatAsk`; `ILiveRelayPathHost::SeatRequest` goes.
 - [ ] The punch exchange and the relay hint into live, with calls as their carrier (CT004).
 - [ ] `LiveMeshNetwork`: what `CallMediaPlane`, `CallMeshGlue`, the deps headers, the connectivity hooks, the

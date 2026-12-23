@@ -225,6 +225,9 @@ public:
   void StopRelayPath();
   /** Connect the pair to its participant as the product asks (who dials is the product's, V038). */
   void ConnectPair(LivePairConnectRequest request, LivePairConnectHooks hooks);
+  /** The same, in live's words: the pair path builds the connect's reach from `intent` (calls-through-live CT001). */
+  void ConnectPair(LivePairConnectParams params, LivePairCallbacks callbacks, const LivePairIntent& intent,
+                   LivePairConnectHooks hooks);
   /** Abort the pair's connect in flight: its late completions are no longer current (the path's epoch moved). */
   void AbortPair();
 

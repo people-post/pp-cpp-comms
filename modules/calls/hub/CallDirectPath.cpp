@@ -285,7 +285,7 @@ std::string CallDirectPath::MediaPathKind() const {
   // A direct bound link wins over a relay hop still registered for the peer: after a k3
   // migration the relay stays the call's fallback, not its path.
   const bool bound_direct = direct_.IsActive() && direct_.ActiveLinkKind() == LiveLinkKind::Direct;
-  if (bound_direct && reach_kind_ == mesh::PeerLinkKind::Relayed) {
+  if (bound_direct && reach_link_.kind == LiveLinkKind::Relayed) {
     // Same rule the other way: the reach loop settled over the circuit while the call is bound on a
     // direct (punched) link the peer's hello opened — that call is not relayed (hard-lab FLIP race:
     // "circuit" skipped the relay standby and ran a pointless direct upgrade).
@@ -294,14 +294,12 @@ std::string CallDirectPath::MediaPathKind() const {
   if (!bound_direct && reach_.HasRelayHop(media_peer_identity_)) {
     return "circuit";
   }
-  switch (reach_kind_) {
-    case mesh::PeerLinkKind::Direct:
-      return "direct";
-    case mesh::PeerLinkKind::Punched:
-      return "punched";
-    case mesh::PeerLinkKind::Relayed:
+  switch (reach_link_.kind) {
+    case LiveLinkKind::Direct:
+      return reach_link_.punched ? "punched" : "direct";
+    case LiveLinkKind::Relayed:
       return "circuit";
-    case mesh::PeerLinkKind::Unknown:
+    case LiveLinkKind::Unknown:
       break;
   }
   return {};
@@ -538,11 +536,11 @@ void CallDirectPath::OnPathChanged(const std::string& call_id, const LiveLinkKin
     CancelDirectUpgrade();
     ArmRelayStandby(call_id); // after a failover onto a direct standby, keep a relay behind it
     // Off the relay onto a link the upgrade punch (or the peer's punch) opened.
-    if (reach_kind_ == mesh::PeerLinkKind::Relayed || reach_kind_ == mesh::PeerLinkKind::Unknown) {
-      reach_kind_ = mesh::PeerLinkKind::Punched;
+    if (reach_link_.kind != LiveLinkKind::Direct) {
+      reach_link_ = LivePairLink{LiveLinkKind::Direct, true};
     }
   } else {
-    reach_kind_ = mesh::PeerLinkKind::Relayed;
+    reach_link_ = LivePairLink{LiveLinkKind::Relayed, false};
   }
   Step(LivePathEvent::Migrated, call_id);
   if (relayed_from_live) {
@@ -671,8 +669,7 @@ void CallDirectPath::ScheduleRelayStandby() {
 void CallDirectPath::CancelRelayStandby() {
   pair_.CancelStandbyTimer();
   if (standby_reach_id_ != 0) {
-    reach_.Cancel(standby_reach_id_);
-    standby_reach_id_ = 0;
+    pair_.CancelReach(std::exchange(standby_reach_id_, 0));
   }
   pair_.DisarmStandby();
 }
@@ -693,14 +690,11 @@ void CallDirectPath::OnRelayStandbyFire() {
   }
   const int attempt = pair_.BeginStandbyAttempt();
   const std::string peer_id = CallPeerMeshId();
-  mesh::PeerReachRequest request;
-  request.keys.push_back(peer_id);
-  request.mode = mesh::PeerReachMode::Reach;
-  request.exclude_direct = true; // a circuit, beside the direct link the call is on
-  const LiveStandbyPriority priority = StandbyPriorityFor(PathPolicyFor(call_id), MediaPathKind() == "punched");
-  request.circuit_standby_priority = priority == LiveStandbyPriority::High     ? mesh::CircuitStandbyPriority::High
-                                     : priority == LiveStandbyPriority::Medium ? mesh::CircuitStandbyPriority::Medium
-                                                                               : mesh::CircuitStandbyPriority::Low;
+  // A circuit, beside the direct link the call is on (live builds it: LivePairReachCase::Standby).
+  LivePairIntent intent;
+  intent.peer_keys = {peer_id};
+  intent.on_punched_link = MediaPathKind() == "punched";
+  const LiveStandbyPriority priority = StandbyPriorityFor(PathPolicyFor(call_id), intent.on_punched_link);
   log().info << "relay standby attempt=" << attempt << " call_id=" << pp::logging::LogId(call_id)
              << " peer=" << pp::logging::LogId(peer_id) << " priority=" << LiveStandbyPriorityName(priority);
   const auto retry = [this, call_id]() {
@@ -708,32 +702,30 @@ void CallDirectPath::OnRelayStandbyFire() {
       ScheduleRelayStandby();
     }
   };
-  standby_reach_id_ = reach_.Ensure(
-      std::move(request), OnOwner<mesh::PeerReachCoordinator::ReachRoe>(
-                              [this, call_id, retry](mesh::PeerReachCoordinator::ReachRoe reached) {
-                                if (!(pair_.StandbyArmed() && call_id == call_id_)) {
-                                  return;
-                                }
-                                standby_reach_id_ = 0;
-                                if (!reached) {
-                                  log().info << "relay standby: no circuit (" << reached.error().message << ")";
-                                  retry();
-                                  return;
-                                }
-                                direct_.AddStandby(
-                                    LiveLinkKind::Relayed, OnOwner<Roe<void>>([this, call_id, retry](Roe<void> added) {
-                                      if (!(pair_.StandbyArmed() && call_id == call_id_)) {
-                                        return;
-                                      }
-                                      if (!added) {
-                                        log().info << "relay standby: not added (" << added.error().message << ")";
-                                        retry();
-                                        return;
-                                      }
-                                      log().info << "relay standby up call_id=" << pp::logging::LogId(call_id);
-                                      pair_.DisarmStandby();
-                                    }));
-                              }));
+  standby_reach_id_ = pair_.Reach(
+      LivePairReachCase::Standby, intent, OnOwner<LivePairReachRoe>([this, call_id, retry](LivePairReachRoe reached) {
+        if (!(pair_.StandbyArmed() && call_id == call_id_)) {
+          return;
+        }
+        standby_reach_id_ = 0;
+        if (!reached) {
+          log().info << "relay standby: no circuit (" << reached.error().message << ")";
+          retry();
+          return;
+        }
+        direct_.AddStandby(LiveLinkKind::Relayed, OnOwner<Roe<void>>([this, call_id, retry](Roe<void> added) {
+                             if (!(pair_.StandbyArmed() && call_id == call_id_)) {
+                               return;
+                             }
+                             if (!added) {
+                               log().info << "relay standby: not added (" << added.error().message << ")";
+                               retry();
+                               return;
+                             }
+                             log().info << "relay standby up call_id=" << pp::logging::LogId(call_id);
+                             pair_.DisarmStandby();
+                           }));
+      }));
 }
 
 void CallDirectPath::ApplyPathPolicyToTransport(const std::string& call_id) {
@@ -794,8 +786,7 @@ void CallDirectPath::ScheduleReanchor(const LivePairPath::ReanchorWhen when) {
 void CallDirectPath::CancelReanchor() {
   pair_.CancelReanchorTimer();
   if (reanchor_reach_id_ != 0) {
-    reach_.Cancel(reanchor_reach_id_);
-    reanchor_reach_id_ = 0;
+    pair_.CancelReach(std::exchange(reanchor_reach_id_, 0));
   }
   pair_.DisarmReanchor();
 }
@@ -805,24 +796,20 @@ void CallDirectPath::Reanchor(const std::string& call_id) {
     return;
   }
   const std::string peer_id = CallPeerMeshId();
-  mesh::PeerReachRequest request;
-  request.keys.push_back(peer_id);
-  request.mode = mesh::PeerReachMode::Reach;
   // The same pair policy and H013 relays as the first connect (a relay-only pair stays relay-only).
-  ApplyReachPolicy(request, call_id);
+  const LivePairIntent intent = IntentFor(call_id, {peer_id}, /*offerer=*/true);
+  const LivePathPolicy policy = PathPolicyFor(call_id);
   log().info << "reconnect: reaching the peer again call_id=" << pp::logging::LogId(call_id)
-             << " peer=" << pp::logging::LogId(peer_id) << " advertised_relays=" << request.advertised_relays.size()
-             << " exclude_direct=" << (request.exclude_direct ? 1 : 0)
-             << " race_circuit=" << (request.race_circuit ? 1 : 0);
+             << " peer=" << pp::logging::LogId(peer_id) << " advertised_relays=" << intent.advertised_relays.size()
+             << " exclude_direct=" << (policy.relay_only ? 1 : 0)
+             << " race_circuit=" << (policy.race_circuit_at_start ? 1 : 0);
   const auto retry = [this, call_id]() {
     if (PairPath().Recovering(LiveSessionPath::Why::LinkLost) && pair_.ReanchorArmed() && call_id == call_id_) {
       ScheduleReanchor(LivePairPath::ReanchorWhen::AfterMiss); // K014: every 2 s for the window
     }
   };
-  reanchor_reach_id_ = reach_.Ensure(
-      std::move(request),
-      OnOwner<mesh::PeerReachCoordinator::ReachRoe>([this, call_id,
-                                                     retry](mesh::PeerReachCoordinator::ReachRoe reached) {
+  reanchor_reach_id_ = pair_.Reach(
+      LivePairReachCase::Reanchor, intent, OnOwner<LivePairReachRoe>([this, call_id, retry](LivePairReachRoe reached) {
         if (!(pair_.ReanchorArmed() && call_id == call_id_)) {
           return;
         }
@@ -835,8 +822,7 @@ void CallDirectPath::Reanchor(const std::string& call_id) {
           retry();
           return;
         }
-        const LiveLinkKind kind =
-            reached->kind == mesh::PeerLinkKind::Relayed ? LiveLinkKind::Relayed : LiveLinkKind::Direct;
+        const LiveLinkKind kind = reached->kind == LiveLinkKind::Relayed ? LiveLinkKind::Relayed : LiveLinkKind::Direct;
         direct_.MigrateTo(kind, OnOwner<Roe<void>>([this, call_id, retry](Roe<void> moved) {
                             if (!(pair_.ReanchorArmed() && call_id == call_id_)) {
                               return;
@@ -860,8 +846,7 @@ void CallDirectPath::Reanchor(const std::string& call_id) {
 
 void CallDirectPath::CancelEscalateReach() {
   if (escalate_reach_id_ != 0) {
-    reach_.Cancel(escalate_reach_id_);
-    escalate_reach_id_ = 0;
+    pair_.CancelReach(std::exchange(escalate_reach_id_, 0));
   }
 }
 
@@ -873,19 +858,17 @@ void CallDirectPath::DialCallerAtAccept(const std::string& call_id, const std::s
                << pp::logging::LogId(call_id);
     return;
   }
-  mesh::PeerReachRequest request;
-  request.keys.push_back(peer_id);
+  std::vector<std::string> keys{peer_id};
   if (peer_id != peer_identity) {
-    request.keys.push_back(peer_identity);
+    keys.push_back(peer_identity);
   }
-  request.mode = mesh::PeerReachMode::Reach;
-  ApplyReachPolicy(request, call_id);
+  // The answerer reaches here: its role does not decide (LivePairReachCase::AnswererDial).
+  const LivePairIntent intent = IntentFor(call_id, std::move(keys), /*offerer=*/false);
   log().info << "callee dial: reaching the caller beside the wait call_id=" << pp::logging::LogId(call_id)
-             << " peer=" << pp::logging::LogId(peer_id) << " relays=" << request.advertised_relays.size()
-             << " relay_only=" << (request.exclude_direct ? 1 : 0);
-  answerer_dial_reach_id_ = reach_.Ensure(
-      std::move(request),
-      OnOwner<mesh::PeerReachCoordinator::ReachRoe>([this, call_id](mesh::PeerReachCoordinator::ReachRoe reached) {
+             << " peer=" << pp::logging::LogId(peer_id) << " relays=" << intent.advertised_relays.size()
+             << " relay_only=" << (PathPolicyFor(call_id).relay_only ? 1 : 0);
+  answerer_dial_reach_id_ = pair_.Reach(
+      LivePairReachCase::AnswererDial, intent, OnOwner<LivePairReachRoe>([this, call_id](LivePairReachRoe reached) {
         answerer_dial_reach_id_ = 0;
         if (reached) {
           log().info << "callee dial reached the caller call_id=" << pp::logging::LogId(call_id);
@@ -898,7 +881,7 @@ void CallDirectPath::DialCallerAtAccept(const std::string& call_id, const std::s
 
 void CallDirectPath::CancelAnswererDial() {
   if (answerer_dial_reach_id_ != 0) {
-    reach_.Cancel(std::exchange(answerer_dial_reach_id_, 0));
+    pair_.CancelReach(std::exchange(answerer_dial_reach_id_, 0));
   }
 }
 
@@ -1175,42 +1158,40 @@ void CallDirectPath::EscalateTxOnlyViaCircuit(const std::string& call_id, const 
     EscalateBreakBeforeMake(call_id, peer);
     return;
   }
-  mesh::PeerReachRequest request;
-  request.keys.push_back(peer_id);
-  request.mode = session_offerer_ ? mesh::PeerReachMode::Reach : mesh::PeerReachMode::Await;
-  request.exclude_direct = true;
+  LivePairIntent intent;
+  intent.peer_keys = {peer_id};
+  intent.offerer = session_offerer_; // the offerer reaches, the answerer awaits: a circuit only
   log().info << "TX-only escalate: building a circuit under the live call call_id=" << pp::logging::LogId(call_id)
              << " peer=" << pp::logging::LogId(peer_id);
-  escalate_reach_id_ = reach_.Ensure(
-      std::move(request), OnOwner<mesh::PeerReachCoordinator::ReachRoe>(
-                              [this, call_id, peer](mesh::PeerReachCoordinator::ReachRoe reached) {
-                                escalate_reach_id_ = 0;
-                                if (!engine_->Runs() || !PairPath().Recovering(LiveSessionPath::Why::NeverHeard)) {
-                                  return;
-                                }
-                                if (!reached) {
-                                  log().warning << "TX-only escalate: circuit failed (" << reached.error().message
-                                                << ") — restarting via circuit";
-                                  EscalateBreakBeforeMake(call_id, peer);
-                                  return;
-                                }
-                                direct_.MigrateTo(
-                                    LiveLinkKind::Relayed, OnOwner<Roe<void>>([this, call_id, peer](Roe<void> moved) {
-                                      if (!engine_->Runs()) {
-                                        return;
-                                      }
-                                      if (moved) {
-                                        log().info << "TX-only escalate: call moved onto the circuit call_id="
-                                                   << pp::logging::LogId(call_id);
-                                        return; // on_path_changed → PathMigrated brings the planner back to Live
-                                      }
-                                      if (PairPath().Recovering(LiveSessionPath::Why::NeverHeard)) {
-                                        log().warning << "TX-only escalate: migration failed (" << moved.error().message
-                                                      << ") — restarting via circuit";
-                                        EscalateBreakBeforeMake(call_id, peer);
-                                      }
-                                    }));
-                              }));
+  escalate_reach_id_ =
+      pair_.Reach(LivePairReachCase::TxOnlyEscalate, intent,
+                  OnOwner<LivePairReachRoe>([this, call_id, peer](LivePairReachRoe reached) {
+                    escalate_reach_id_ = 0;
+                    if (!engine_->Runs() || !PairPath().Recovering(LiveSessionPath::Why::NeverHeard)) {
+                      return;
+                    }
+                    if (!reached) {
+                      log().warning << "TX-only escalate: circuit failed (" << reached.error().message
+                                    << ") — restarting via circuit";
+                      EscalateBreakBeforeMake(call_id, peer);
+                      return;
+                    }
+                    direct_.MigrateTo(LiveLinkKind::Relayed, OnOwner<Roe<void>>([this, call_id, peer](Roe<void> moved) {
+                                        if (!engine_->Runs()) {
+                                          return;
+                                        }
+                                        if (moved) {
+                                          log().info << "TX-only escalate: call moved onto the circuit call_id="
+                                                     << pp::logging::LogId(call_id);
+                                          return; // on_path_changed → PathMigrated brings the planner back to Live
+                                        }
+                                        if (PairPath().Recovering(LiveSessionPath::Why::NeverHeard)) {
+                                          log().warning << "TX-only escalate: migration failed ("
+                                                        << moved.error().message << ") — restarting via circuit";
+                                          EscalateBreakBeforeMake(call_id, peer);
+                                        }
+                                      }));
+                  }));
 }
 
 void CallDirectPath::EscalateBreakBeforeMake(const std::string& call_id, const std::string& peer) {
@@ -1219,12 +1200,12 @@ void CallDirectPath::EscalateBreakBeforeMake(const std::string& call_id, const s
                << pp::logging::LogId(call_id);
     return;
   }
-  reach_kind_ = mesh::PeerLinkKind::Unknown;
+  reach_link_ = {};
   direct_connected_at_ms_ = 0;
   reach_.ForgetPath(peer);
   // Re-open transport under circuit without full engine Stop (keep capture).
   AbortConnectSequence();
-  force_circuit_ensure_ = true; // consumed by the next reach (BuildReachRequest)
+  force_circuit_ensure_ = true; // consumed by the next connect (its intent insists on a relayed link)
   direct_.Detach(call_id_);
   outbox_.Emit(direct_event::EscalateRestart{call_id, peer, session_.PathEpoch()});
 }
@@ -1348,44 +1329,38 @@ std::string CallDirectPath::ReachPeerIdFor(const std::string& key) {
   return key;
 }
 
-mesh::PeerReachRequest CallDirectPath::BuildReachRequest(const LivePairConnectParams& params) {
-  mesh::PeerReachRequest request;
-  // Keep the account as an alias the mesh may know too (hard-lab / dogfood NAT: "endpoint not
-  // registered").
-  const std::string reach_key = ReachPeerIdFor(params.peer_key);
-  request.keys.push_back(reach_key);
-  if (reach_key != params.peer_key) {
-    request.keys.push_back(params.peer_key);
+LivePairIntent CallDirectPath::IntentFor(const std::string& call_id, std::vector<std::string> keys,
+                                         const bool offerer) const {
+  LivePairIntent intent;
+  intent.peer_keys = std::move(keys);
+  intent.offerer = offerer;
+  if (advertised_relays_) {
+    // H013: the answerer said where it is parked; V070: the caller did, on its invite. Their relays go first (a
+    // reach's only: live drops them for an await).
+    intent.advertised_relays = advertised_relays_(call_id);
   }
-  // The offerer reaches; the answerer awaits the offerer's link (invite/accept is the agreement).
-  request.mode = params.offerer ? mesh::PeerReachMode::Reach : mesh::PeerReachMode::Await;
-  ApplyReachPolicy(request, params.session_id);
-  // TX-only escalation: this connect insists on a relayed link (once).
-  request.exclude_direct = std::exchange(force_circuit_ensure_, false) || request.exclude_direct;
-  if (!params.offerer) {
-    // H013: the caller starts only once our CallAccept crossed its inbox — wait for it, until it tells
-    // us it gave up (OnPeerGaveUpReaching), the link comes up, or this hold ends.
-    request.await_hold_ms = answerer_await_hold_ms_;
-  }
-  return request;
+  // H013: the caller starts only once our CallAccept crossed its inbox — an answerer's connect waits for it, until it
+  // tells us it gave up (OnPeerGaveUpReaching), the link comes up, or this hold ends.
+  intent.await_hold_ms = answerer_await_hold_ms_;
+  return intent;
 }
 
-void CallDirectPath::ApplyReachPolicy(mesh::PeerReachRequest& request, const std::string& call_id) const {
-  const LivePathPolicy policy = PathPolicyFor(call_id);
-  request.exclude_direct = policy.relay_only;
-  request.allow_punch = policy.punch_at_start;
-  // An anchor pair's offerer builds the circuit beside its dial; a re-anchor too — the call is silent meanwhile. Await
-  // has no dial to race.
-  request.race_circuit = policy.race_circuit_at_start && request.mode == mesh::PeerReachMode::Reach;
-  if (request.mode == mesh::PeerReachMode::Reach && advertised_relays_) {
-    // H013: the answerer said where it is parked; V070: the caller did, on its invite. Their relays go first.
-    request.advertised_relays = advertised_relays_(call_id);
+LivePairIntent CallDirectPath::ConnectIntent(const LivePairConnectParams& params) {
+  // Keep the account as an alias the mesh may know too (hard-lab / dogfood NAT: "endpoint not registered").
+  const std::string reach_key = ReachPeerIdFor(params.peer_key);
+  std::vector<std::string> keys{reach_key};
+  if (reach_key != params.peer_key) {
+    keys.push_back(params.peer_key);
   }
+  LivePairIntent intent = IntentFor(params.session_id, std::move(keys), params.offerer);
+  // TX-only escalation: this connect insists on a relayed link (once).
+  intent.insist_relayed = std::exchange(force_circuit_ensure_, false);
+  return intent;
 }
 
 LivePairConnectHooks CallDirectPath::MakeConnectHooks(const std::string& call_id) {
   LivePairConnectHooks hooks;
-  hooks.on_link_ready = [this](const mesh::PeerLinkKind kind) { reach_kind_ = kind; };
+  hooks.on_link = [this](const LivePairLink link) { reach_link_ = link; };
   hooks.on_finished = [this, call_id](LiveTransportRoe result) {
     if (DirectMediaReady()) {
       CommitDirectConnected(call_id);
@@ -1566,11 +1541,11 @@ void CallDirectPath::StartDirectConnect(const std::string& call_id, const std::s
   // V049 / B31: both roles dial immediately (simultaneous open). CallMediaDirect claims one
   // stream and elects under A026; inbound still wins if it lands first (keep_inbound).
   ApplyPathPolicyToTransport(call_id);
-  LivePairConnectRequest request;
-  request.reach = BuildReachRequest(params);
-  request.params = std::move(params);
-  request.callbacks = MakeBundleCallbacks(call_id, session_.StreamIdOf(peer_identity), "Call-media");
-  session_.ConnectPair(std::move(request), MakeConnectHooks(call_id)); // the session's pair, as calls asked
+  const LivePairIntent intent = ConnectIntent(params);
+  // The session's pair, as calls asked; live builds the connect's reach from the intent.
+  session_.ConnectPair(std::move(params),
+                       MakeBundleCallbacks(call_id, session_.StreamIdOf(peer_identity), "Call-media"), intent,
+                       MakeConnectHooks(call_id));
 }
 
 Roe<void> CallDirectPath::StartMediaAsOfferer(const std::string& call_id, const std::string& peer_identity) {
@@ -1713,7 +1688,7 @@ void CallDirectPath::StopMeshMedia(const std::string& call_id) {
     direct_.Detach(call_id_); // the call stays open (a failed connect, a restart): a lost path to the peer
   }
   media_peer_identity_.clear();
-  reach_kind_ = mesh::PeerLinkKind::Unknown;
+  reach_link_ = {};
   force_circuit_ensure_ = false;
   session_offerer_ = false;
   direct_connected_at_ms_ = 0;
@@ -1791,7 +1766,7 @@ void CallDirectPath::ReleaseDirectTransportBody() {
   control_peer_ = media_peer_identity_;
   direct_.Detach(call_id_);
   media_peer_identity_.clear();
-  reach_kind_ = mesh::PeerLinkKind::Unknown;
+  reach_link_ = {};
   inbound_deferred_peer_id_.clear();
   receive_->remote_stream.store(0, std::memory_order_release);
   // Do not clear the remote audio tracks here — SoftMigrate+2s would wipe live media_relay tracks

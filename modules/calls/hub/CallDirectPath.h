@@ -162,7 +162,7 @@ public:
     pair_.SetUpgradeWaitForTest(std::chrono::milliseconds(delay_ms));
   }
   /** Test-only (calls owner): what the reach loop last settled on — may differ from the bound link. */
-  void SetReachKindForTest(mesh::PeerLinkKind kind) { reach_kind_ = kind; }
+  void SetReachLinkForTest(LivePairLink link) { reach_link_ = link; }
   /** Shrink per-attempt ConnectAsync timeout (and watchdog margin) for gtests (0 = production default). */
   void SetConnectAttemptTimeoutMsForTest(int timeout_ms);
 
@@ -247,9 +247,11 @@ private:
   Roe<void> StartMediaAsOfferer(const std::string& call_id, const std::string& peer_identity);
   Roe<void> StartMediaAsAnswerer(const std::string& call_id, const std::string& peer_identity);
   /** Link to reach for this session's Connect (call roster → mesh keys, offerer → Reach). */
-  mesh::PeerReachRequest BuildReachRequest(const LivePairConnectParams& params);
+  /** The pair's intent for a reach of `keys` (the peer's relays, the answerer's hold): live builds the request. */
+  LivePairIntent IntentFor(const std::string& call_id, std::vector<std::string> keys, bool offerer) const;
+  /** The connect's intent: the peer's keys and its account alias, and a TX-only restart's insistence (taken once). */
+  LivePairIntent ConnectIntent(const LivePairConnectParams& params);
   /** The pair's path policy and H013 advertised relays on a reach for the call (first connect and re-anchor). */
-  void ApplyReachPolicy(mesh::PeerReachRequest& request, const std::string& call_id) const;
   /** Call-side reactions to the connect sequence (media key resend, path label, commit / fail). */
   LivePairConnectHooks MakeConnectHooks(const std::string& call_id);
   /**
@@ -410,7 +412,7 @@ private:
    */
   LivePairPath& pair_;
   /** Link kind the last successful reach settled on (calls owner). */
-  mesh::PeerLinkKind reach_kind_ = mesh::PeerLinkKind::Unknown;
+  LivePairLink reach_link_;
   /** Next connect sequence must insist on a relayed link (TX-only escalate). */
   bool force_circuit_ensure_ = false;
   bool session_offerer_ = false;
@@ -468,12 +470,12 @@ private:
   void OnPathChanged(const std::string& call_id, LiveLinkKind kind);
   uint64_t direct_health_timer_id_ = 0;
   uint64_t reserve_renew_timer_id_ = 0;
-  mesh::PeerReachId standby_reach_id_ = 0;
+  LivePairReachId standby_reach_id_ = 0;
   /** k3-4: circuit being built under a TX-only call (0 = none). */
-  mesh::PeerReachId escalate_reach_id_ = 0;
-  mesh::PeerReachId reanchor_reach_id_ = 0;
+  LivePairReachId escalate_reach_id_ = 0;
+  LivePairReachId reanchor_reach_id_ = 0;
   /** V070 2: the callee's dial at its accept (0 = none). */
-  mesh::PeerReachId answerer_dial_reach_id_ = 0;
+  LivePairReachId answerer_dial_reach_id_ = 0;
   const ILivePolicy* live_policy_ = nullptr;
   AdvertisedRelaysProvider advertised_relays_;
   int64_t answerer_await_hold_ms_ = kCallAnswererAwaitHoldMs;

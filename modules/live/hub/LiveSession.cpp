@@ -145,6 +145,14 @@ void LiveSession::ConnectPair(LivePairConnectRequest request, LivePairConnectHoo
   }
 }
 
+void LiveSession::ConnectPair(LivePairConnectParams params, LivePairCallbacks callbacks, const LivePairIntent& intent,
+                              LivePairConnectHooks hooks) {
+  ++path_epoch_; // a connect supersedes the pair's earlier work
+  if (pair_path_) {
+    pair_path_->Start(std::move(params), std::move(callbacks), intent, std::move(hooks), path_epoch_);
+  }
+}
+
 void LiveSession::AbortPair() {
   ++path_epoch_;
   if (pair_path_) {
