@@ -8,14 +8,15 @@ call scenarios.
 
 - [x] The mesh side read by its owner; the design and CT001–CT007 reviewed and accepted (2026-12-23); the
       review's points written in.
-- [ ] The design PR approved and merged.
+- [x] The design PR approved and merged (#128, 2026-12-23).
 
 ## C1 — Live's words, additive
 
-- [ ] The three dead includes off `[calls]` (`amp/link/Types.h` and `MediaRelayTypes.h` in CallHopRelayDeps.h,
+- [x] The three dead includes off `[calls]` (`amp/link/Types.h` and `MediaRelayTypes.h` in CallHopRelayDeps.h,
       `PeerReachCoordinator.h` in CallSessionEvents.h).
-- [ ] `LiveClock` and live's manual clock; `LiveRelayCandidate`, `LiveRelayQuote` (no longer aliases), `LivePeerCaps`,
-      `LivePunchSignal`, `LiveRelayHint`, `LiveNetworkChange`; the sender instance from live's frame channel.
+- [x] `LiveClock` and live's manual clock; `LiveRelayQuote` (no longer an alias), `LivePeerCaps`, `LivePunchSignal`,
+      `LiveRelayHint`, `LiveNetworkChange`; the sender instance from live (`LiveRelayCandidate` waits for C2:
+      CURRENT_STATE § What C1 changed).
 - [ ] `LivePairPath` able to own its reach and take a call's intent; the relay path able to build its own attach
       request. Both beside today's entry points; nothing moves yet.
 
