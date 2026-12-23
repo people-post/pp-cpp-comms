@@ -47,10 +47,15 @@ bool IsStickyInitiator(const ICallSessionReader& sessions, const std::string& ca
                        const std::string& local_identity);
 
 /**
- * `sender_identity` is in call `call_id`: its initiator, or a participant invited, ringing or joined.
- * Controls other than an invite or a summary are taken only from them.
+ * `sender_identity` is in call `call_id`: a participant invited, ringing or joined, by the row held of them alone (who
+ * placed the call is no exception). Controls other than an invite or a summary are taken only from them.
  */
 bool SenderIsInCall(const ICallSessionReader& sessions, const std::string& call_id, const std::string& sender_identity);
+/**
+ * `sender_identity` is joined in call `call_id`, by the row held of them alone (who placed the call is no exception):
+ * whose word moves the call's key.
+ */
+bool SenderIsJoined(const ICallSessionReader& sessions, const std::string& call_id, const std::string& sender_identity);
 
 /**
  * This device (`local_identity`) is in the live call `call_id` right now and so is `identity`: the call has not ended

@@ -1755,6 +1755,22 @@ bool CallSessionWorkflow::ShouldIgnoreInvite(const CallInviteDetail& invite, con
                  << pp::logging::LogId(invite.call_id);
     }
   }
+  // An invite carries the call's key and names its caller. A call open here takes none, unless it still rings and the
+  // sender is joined in it (whose word moves the key, CallControlGate): the call stands as it is otherwise.
+  if (const LiveCall* open = live_calls_.Find(invite.call_id);
+      open && open->IsOpen() &&
+      (open->State() != LiveCallState::Ringing ||
+       !call_queries::SenderIsJoined(sessions_, invite.call_id, sender_identity))) {
+    log().info << "CallInvite ignored; the call is open here already call_id=" << pp::logging::LogId(invite.call_id)
+               << " from=" << pp::logging::LogId(sender_identity);
+    return true;
+  }
+  if (auto held = sessions_.FindParticipant(invite.call_id, sender_identity);
+      held && held->has_value() && (*held)->state == CallParticipantState::Removed) {
+    log().info << "CallInvite ignored; the sender was taken out of the call call_id="
+               << pp::logging::LogId(invite.call_id) << " from=" << pp::logging::LogId(sender_identity);
+    return true;
+  }
   // A replayed invite for a call this device already ended must not re-arm the ring (it hijacked the accept button
   // mid-call and joined a dead call id).
   if (auto ended = sessions_.LoadSession(invite.call_id); ended && ended->has_value() &&
@@ -2193,7 +2209,16 @@ Roe<void> CallSessionWorkflow::HandleInboundLeave(const std::string& detail_json
   if (!leave) {
     return leave.error();
   }
-  return ParticipantGone(leave->call_id, leave->identity.empty() ? sender_identity : leave->identity, local_identity);
+  const std::string& identity = leave->identity.empty() ? sender_identity : leave->identity;
+  // A leave is the leaver's own word. The group path's, for someone it could not bring along, names another: that takes
+  // someone joined.
+  if (identity != sender_identity && !call_queries::SenderIsJoined(sessions_, leave->call_id, sender_identity)) {
+    log().info << "CallLeave ignored: it names someone else and its sender is not joined call_id="
+               << pp::logging::LogId(leave->call_id) << " from=" << pp::logging::LogId(sender_identity)
+               << " names=" << pp::logging::LogId(identity);
+    return {};
+  }
+  return ParticipantGone(leave->call_id, identity, local_identity);
 }
 
 void CallSessionWorkflow::NoteParticipantLost(const std::string& call_id, const std::string& identity) {

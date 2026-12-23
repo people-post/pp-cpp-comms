@@ -746,8 +746,8 @@ ApplyInboundControl(type)                     (CallSessionManager, calls owner)
   CallAnsweredElsewhere   → own account only
   the sender gate (`WhoMaySend`, lib/calls/CallControlGate — V057): an invite from anyone the audience
                           lets through; CallAnsweredElsewhere from our own account; JoinRequest / Ended from
-                          someone in the call or offered it (V053); everything else from someone in the call;
-                          the summary is not signaling here → anyone else dropped, silently
+                          someone in the call or offered it (V053); CallMediaKey from someone joined in it;
+                          everything else from someone in the call; the summary is not signaling here → anyone else dropped, silently
   CallInvite / Accept / JoinRequest / Decline / Leave / Roster / Ended / SfuAttach* / RelayRefuse / Remove
                           → CallSessionWorkflow::HandleInbound* (store rows, LiveCalls, then the paths:
                             Topology.OnRemoteAcceptJoined / OnInboundSfuAttach, media stop on end)
