@@ -162,7 +162,7 @@ own).
 Live-sessions S4 gives a session's choices a port, `ILivePolicy` (`feature/live/ILivePolicy.h`, DESIGN § Ports): what a
 session may do, asked of the product that holds it, in neutral words — the pair leg's path policy (`PathPolicy`: punch,
 race the circuit, upgrade, the relay's role), whether its media may move between topologies (`MayMigrate`: pair to
-hop, hop to pair, to another relay), the relays it could take a seat on, best first (`RelayCandidates`), the payment
+hop, hop to pair, to another relay), the payment
 gate on a relay's quote (`QuoteGate`: a function the relay client's I/O runs, holding nothing of the owner's), how it
 recovers a loss (`Recovery`: quick attempts, the backoff each failure earns, then a steady pace; `LiveRecovery`) and its
 participants' liveness windows (`Liveness`). Live owns the mechanism and asks at each choice; the product answers from

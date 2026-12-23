@@ -391,7 +391,7 @@ private:
    */
   const std::shared_ptr<LiveKeyRing> keys_;
   /**
-   * Calls' policy, as the call's live session was lent it (live-sessions S4, ILivePolicy): the relays a pick ranks, the
+   * Calls' policy, as the call's live session was lent it (live-sessions S4, ILivePolicy): the
    * quote's payment gate, the guest reattach's pace.
    */
   const ILivePolicy& policy_;
@@ -422,8 +422,11 @@ private:
   void OnHopPicked(HopPick& pick, LiveHopPick::Result result);
   /** Live's ask for this pick: the call's other members, the named hop or the invite's planned one. */
   LiveHopAsk HopAskFor(const HopPick& pick, const std::string& prefer_hop_peer_id) const;
-  /** Walk `ranked` with live's pick: calls' words before each attach, calls' attach, the verdict to `OnHopPicked`. */
-  void WalkHops(std::shared_ptr<HopPick> pick, const LiveHopAsk& ask, std::vector<LiveRelayCandidate> ranked);
+  /**
+   * Live's pick for `ask`: calls' words once it has hops to try (`walking_words`) and before each attach, calls'
+   * attach, the verdict to `OnHopPicked` (no hop to try: `call.error.no_media_relay_hop`).
+   */
+  void WalkHops(std::shared_ptr<HopPick> pick, const LiveHopAsk& ask, std::string walking_words);
   void FailHopPick(HopPick& pick, const std::vector<std::string>& failures);
   void RecordPickedHop(HopPick& pick, const std::string& hop_peer_id);
 
@@ -437,7 +440,7 @@ private:
   // --- What live's relay path asks of the call (ILiveRelayPathHost): calls' key, request, checks, engine hold, words
   /** The call's current epoch key from calls' store, taken into the session's ring (fail closed). */
   Roe<void> LoadKey(LiveSeatAttach& at) override;
-  mesh::MediaRelayAttachRequest SeatRequest(const LiveSeatNotice& target) override;
+  LiveRelaySeatRequest SeatAsk(const LiveSeatNotice& target) override;
   std::string RelayAddr(const std::string& relay) override;
   bool MayHostSeats() override;
   int64_t OwnRelayUpBps() override;
@@ -460,9 +463,6 @@ private:
   Error Failure(LiveErrorCode code) override;
   void ReleaseDirectSettled(const hop_migrate_event::ReleaseDirectAfterAttach& release);
   void ReleaseDirectFor(const std::string& call_id);
-  /** Call policy for a relay attach: session id / auth = call id; quote sized by roster + video. */
-  mesh::MediaRelayAttachRequest MakeRelayAttachRequest(const std::string& call_id,
-                                                       const CallSfuAttachDetail& attach) const;
 
   /** The move-to-hop / attach flows' follow-ups (their events; steps share `steps_`). */
   OwnerOutbox<HopMigrateEvent> migrate_outbox_;
@@ -560,7 +560,7 @@ private:
    */
   LiveRelayPath& path_ = OpenRelayPath();
   /** The hop pick on this path (live's; calls say who picks and when). */
-  LiveHopPick pick_{relay_deps_, ranking_, policy_, path_};
+  LiveHopPick pick_{relay_deps_, ranking_, path_};
 };
 
 } // namespace pp::calls

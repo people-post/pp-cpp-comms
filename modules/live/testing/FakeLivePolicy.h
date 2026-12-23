@@ -22,7 +22,6 @@ public:
   bool pair_to_relay = true;
   bool relay_to_pair = false;
   bool relay_move = true;
-  std::vector<LiveRelayCandidate> relay_candidates;
   /** Empty: every quote accepted. */
   LiveQuoteGate quote_gate;
   std::chrono::milliseconds attach_wait{0};
@@ -47,10 +46,6 @@ public:
         return relay_move;
     }
     return false;
-  }
-  std::vector<LiveRelayCandidate> RelayCandidates(const LiveSessionId& session) const override {
-    Ask("RelayCandidates", session);
-    return relay_candidates;
   }
   LiveQuoteGate QuoteGate(const LiveSessionId& session) const override {
     Ask("QuoteGate", session);

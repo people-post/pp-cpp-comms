@@ -2,7 +2,6 @@
 
 #include "live/LiveHopTypes.h"
 #include "live/LiveIds.h"
-#include "live/hub/ILivePolicy.h"
 
 #include "common/Error.h"
 #include "common/Module.h"
@@ -33,13 +32,15 @@ struct LiveHopTry {
 /**
  * What a product asks the pick for (calls-through-live CT001: the hop choice is live's). The session's other members
  * judge the hop's scope and whether their LAN is confirmed; a named hop (a re-pick) goes first, else the planned hop
- * its invite carried. `expected_gen`: the relay path's generation the ask was made in (0: any).
+ * its invite carried; `avoid_hop` (a relay just lost) is not tried. `expected_gen`: the relay path's generation the
+ * ask was made in (0: any).
  */
 struct LiveHopAsk {
   LiveSessionId session_id;
   std::vector<std::string> peer_identities;
   std::string prefer_hop;
   std::optional<LivePlannedHop> planned_hop;
+  std::string avoid_hop;
   uint64_t expected_gen = 0;
 };
 
@@ -68,6 +69,8 @@ public:
 
   struct Hooks {
     AttachFn attach;
+    /** Optional: once, when the ranking found hops to try (none: the walk ends at once, with no failures). */
+    std::function<void()> walking;
     /** Optional: just before each attach (the product's words, a self hop's record). */
     std::function<void(const LiveHopTry& hop)> trying;
   };
@@ -83,25 +86,25 @@ public:
   };
   using Done = std::function<void(Result)>;
 
-  LiveHopPick(const LiveHopRelayDeps& deps, const LiveHopRanking& ranking, const ILivePolicy& policy,
-              LiveRelayPath& path);
+  LiveHopPick(const LiveHopRelayDeps& deps, const LiveHopRanking& ranking, LiveRelayPath& path);
 
   void SetOutbox(OwnerOutbox<LiveHopPickEvent> outbox) { outbox_ = std::move(outbox); }
 
   /** This device's peer id on its relay client (empty when it has none). */
   std::string LocalPeerId() const;
 
-  /** The relays for `ask`, best first: the policy's candidates ranked for the peers' scope, then the named hop or the
-   * planned one first. */
-  std::vector<LiveRelayCandidate> Rank(const LiveHopAsk& ask) const;
-
-  /** Walk `ranked` in order; `done` once a hop holds, all failed, or the path moved on. */
-  void Walk(const LiveHopAsk& ask, std::vector<LiveRelayCandidate> ranked, Hooks hooks, Done done);
+  /**
+   * Rank the device's relays for `ask` (live's hop ranking, ordered for the peers' scope, then the named hop or the
+   * planned one first) and walk them in order; `done` once a hop holds, all failed, or the path moved on.
+   */
+  void Walk(const LiveHopAsk& ask, Hooks hooks, Done done);
 
   void Handle(LiveHopPickEvent& event);
 
 private:
   struct Walking;
+  struct Ranked;
+  Ranked Rank(const LiveHopAsk& ask) const;
   void Try(std::shared_ptr<Walking> walk, size_t index);
   void Attach(std::shared_ptr<Walking> walk, size_t index);
   void OnAttached(const std::shared_ptr<Walking>& walk, size_t index, const LiveHopTry& hop, Roe<void> attached);
@@ -110,7 +113,6 @@ private:
 
   const LiveHopRelayDeps& deps_;
   const LiveHopRanking& ranking_;
-  const ILivePolicy& policy_;
   LiveRelayPath& path_;
   OwnerOutbox<LiveHopPickEvent> outbox_;
   OwnerSteps steps_;

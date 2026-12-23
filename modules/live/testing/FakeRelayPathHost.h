@@ -24,8 +24,8 @@ public:
     at.key = ByteVector(32, 0x11);
     return {};
   }
-  /** In live's words: the path makes the mesh's request of it (the product's own request is the fallback's). */
-  std::optional<LiveRelaySeatRequest> SeatAsk(const LiveSeatNotice& /*target*/) override {
+  /** In live's words: the path makes the mesh's request of it. */
+  LiveRelaySeatRequest SeatAsk(const LiveSeatNotice& /*target*/) override {
     return MakeLiveRelaySeatRequest(LiveRole::PublisherAndSubscriber, session_, 3, 32'000, 64'000);
   }
   std::string RelayAddr(const std::string& /*relay*/) override { return {}; }

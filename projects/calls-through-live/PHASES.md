@@ -35,7 +35,9 @@ call scenarios.
 - [ ] The rest of the pair's reach into live: the coordinator's other calls in `CallDirectPath` (the upgrade, the
       dial key, forget and release), and the group probes' reach. The reach coordinator itself moves to
       `LiveMeshNetwork` with the binding.
-- [ ] Calls give their seat by `SeatAsk`; `ILiveRelayPathHost::SeatRequest` goes.
+- [x] Calls give their seat by `SeatAsk`; `ILiveRelayPathHost::SeatRequest` goes.
+- [x] The relays leave the product's port (`ILivePolicy::RelayCandidates`, the `LiveRelayCandidate` alias): the pick
+      reads live's ranking; an ask names a hop to avoid.
 - [x] The punch exchange and the relay hint into live (`LiveReachSignaling`), with calls as their carrier (CT004).
 - [ ] `LiveMeshNetwork`: what `CallMediaPlane`, `CallMeshGlue`, the deps headers, the connectivity hooks, the
       disclosure answer, our addresses and `LocalNetworkReaction` do today. `CallStackDeps` takes it. Its make refuses

@@ -419,7 +419,6 @@ protected:
     dial_ = std::make_unique<FakeDialRegistry>();
     relay_ = std::make_unique<FakeMediaRelayClient>();
     hops_ = std::make_unique<LiveHopService>(PlannedHopOfSessions(*sessions_), *contacts_);
-    live_policy_.SetRanking(&hops_->Ranking());
 
     CallHopPath::MediaRelayDeps deps;
     deps.relay = relay_.get();

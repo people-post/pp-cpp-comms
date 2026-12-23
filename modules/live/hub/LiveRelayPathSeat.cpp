@@ -128,10 +128,7 @@ void LiveRelayPath::TakeSeatThroughRelay(LiveSeatAttach at, std::function<void(R
 }
 
 mesh::MediaRelayAttachRequest LiveRelayPath::SeatRequestFor(const LiveSeatNotice& target) {
-  if (std::optional<LiveRelaySeatRequest> seat = host_->SeatAsk(target)) {
-    return ToMediaRelayAttachRequest(*seat, target.relay_peer_id, target.relay_addr);
-  }
-  return host_->SeatRequest(target);
+  return ToMediaRelayAttachRequest(host_->SeatAsk(target), target.relay_peer_id, target.relay_addr);
 }
 
 void LiveRelayPath::AttachThroughSeat(LiveSeatAttach at, mesh::MediaRelayAttachHooks hooks,

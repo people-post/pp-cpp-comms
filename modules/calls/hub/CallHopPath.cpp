@@ -1355,7 +1355,7 @@ void CallHopPath::FinishSupersededInboundSfuAttach(const std::string& call_id, c
 
 std::vector<std::string> CallHopPath::DialableHopPeerIds() const {
   std::vector<std::string> out;
-  for (const LiveRelayCandidate& hop : policy_.RelayCandidates(call_id_)) {
+  for (const mesh::MeshHopCandidate& hop : ranking_.Ranked()) {
     if (hop.peer_id.empty()) {
       continue;
     }
@@ -1872,15 +1872,8 @@ void CallHopPath::RunSoftMigrate(const std::string& call_id, SoftMigrateTrigger 
   }
 
   const LiveHopAsk ask = HopAskFor(*pick, prefer_hop_peer_id);
-  auto ranked = pick_.Rank(ask);
-  if (ranked.empty()) {
-    pick->on_done(UserError(Localized("call.error.no_media_relay_hop")));
-    return;
-  }
-  reports_.Emit(hop_report::Activity{
-      call_id_, repick ? Localized("call.status.switching_media_path") : Localized("call.status.finding_media_path")});
-  reports_.Emit(hop_report::Changed{call_id_});
-  WalkHops(std::move(pick), ask, std::move(ranked));
+  WalkHops(std::move(pick), ask,
+           repick ? Localized("call.status.switching_media_path") : Localized("call.status.finding_media_path"));
 }
 
 LiveHopAsk CallHopPath::HopAskFor(const HopPick& pick, const std::string& prefer_hop_peer_id) const {
@@ -1895,10 +1888,13 @@ LiveHopAsk CallHopPath::HopAskFor(const HopPick& pick, const std::string& prefer
   return ask;
 }
 
-void CallHopPath::WalkHops(std::shared_ptr<HopPick> pick, const LiveHopAsk& ask,
-                           std::vector<LiveRelayCandidate> ranked) {
+void CallHopPath::WalkHops(std::shared_ptr<HopPick> pick, const LiveHopAsk& ask, std::string walking_words) {
   const std::string call_id = pick->call_id;
   LiveHopPick::Hooks hooks;
+  hooks.walking = [this, walking_words = std::move(walking_words)]() {
+    reports_.Emit(hop_report::Activity{call_id_, walking_words});
+    reports_.Emit(hop_report::Changed{call_id_});
+  };
   hooks.trying = [this, pick](const LiveHopTry& hop) {
     reports_.Emit(hop_report::Activity{call_id_, Localized("call.status.connecting_media_relay")});
     reports_.Emit(hop_report::Changed{call_id_});
@@ -1914,7 +1910,7 @@ void CallHopPath::WalkHops(std::shared_ptr<HopPick> pick, const LiveHopAsk& ask,
     attach.publisher_stream_id = PublisherStreamIdForLocal();
     AttachLocalToSfuAsync(call_id, attach, std::move(done));
   };
-  pick_.Walk(ask, std::move(ranked), std::move(hooks),
+  pick_.Walk(ask, std::move(hooks),
              [this, pick](LiveHopPick::Result result) { OnHopPicked(*pick, std::move(result)); });
 }
 
@@ -2050,23 +2046,6 @@ void CallHopPath::RecordPickedHop(HopPick& pick, const std::string& hop_peer_id)
     pick.session->sfu_hint = hop_peer_id;
   }
   notes_.NoteCallHop(pick.call_id, hop_peer_id);
-}
-
-mesh::MediaRelayAttachRequest CallHopPath::MakeRelayAttachRequest(const std::string& call_id,
-                                                                  const CallSfuAttachDetail& attach) const {
-  auto joined = sessions_.CountJoined(call_id);
-  const int participants = joined ? static_cast<int>(*joined) : 2;
-  const bool video_allowed = [&]() {
-    if (auto session = sessions_.LoadSession(call_id); session && session->has_value()) {
-      return (*session)->video_allowed;
-    }
-    return false;
-  }();
-  // Everyone in a group call publishes and subscribes: up its own media, down everyone else's.
-  const int64_t up_bps = LiveAdaptation::QuoteWantUpBps(video_allowed);
-  const int64_t down_bps = up_bps * std::max(1, participants - 1);
-  return LiveRelaySeat::Request(LiveRole::PublisherAndSubscriber, call_id, participants, up_bps, down_bps,
-                                attach.hop_peer_id, attach.hop_multiaddr);
 }
 
 // --- attach (start) -------------------------------------------------------------------------------
@@ -2227,11 +2206,17 @@ Roe<void> CallHopPath::Admits(const LiveSeatAttach& at) {
 
 // --- What live's relay path asks of the call (ILiveRelayPathHost) ----------------------------------------------------
 
-mesh::MediaRelayAttachRequest CallHopPath::SeatRequest(const LiveSeatNotice& target) {
-  CallSfuAttachDetail attach;
-  attach.hop_peer_id = target.relay_peer_id;
-  attach.hop_multiaddr = target.relay_addr;
-  return MakeRelayAttachRequest(call_id_, attach);
+LiveRelaySeatRequest CallHopPath::SeatAsk(const LiveSeatNotice& /*target*/) {
+  auto joined = sessions_.CountJoined(call_id_);
+  const int participants = joined ? static_cast<int>(*joined) : 2;
+  bool video_allowed = false;
+  if (auto session = sessions_.LoadSession(call_id_); session && session->has_value()) {
+    video_allowed = (*session)->video_allowed;
+  }
+  // Everyone in a group call publishes and subscribes: up its own media, down everyone else's.
+  const int64_t up_bps = LiveAdaptation::QuoteWantUpBps(video_allowed);
+  const int64_t down_bps = up_bps * std::max(1, participants - 1);
+  return MakeLiveRelaySeatRequest(LiveRole::PublisherAndSubscriber, call_id_, participants, up_bps, down_bps);
 }
 
 std::string CallHopPath::RelayAddr(const std::string& relay) {
@@ -2460,18 +2445,9 @@ void CallHopPath::RepickAfterRelayLost(const std::string& call_id) {
   if (auto session = sessions_.LoadSession(call_id); session && session->has_value()) {
     pick->session = **session;
   }
-  const LiveHopAsk ask = HopAskFor(*pick, {});
-  std::vector<LiveRelayCandidate> ranked = pick_.Rank(ask);
-  ranked.erase(std::remove_if(ranked.begin(), ranked.end(),
-                              [&lost](const LiveRelayCandidate& hop) { return hop.peer_id == lost; }),
-               ranked.end());
-  if (ranked.empty()) {
-    pick->on_done(UserError(Localized("call.error.no_media_relay_hop")));
-    return;
-  }
-  reports_.Emit(hop_report::Activity{call_id_, Localized("call.status.switching_media_path")});
-  reports_.Emit(hop_report::Changed{call_id_});
-  WalkHops(std::move(pick), ask, std::move(ranked));
+  LiveHopAsk ask = HopAskFor(*pick, {});
+  ask.avoid_hop = lost;
+  WalkHops(std::move(pick), ask, Localized("call.status.switching_media_path"));
 }
 
 void CallHopPath::FinishRelayLostRepick(const std::string& call_id, const LiveRelayPath::Take& take,

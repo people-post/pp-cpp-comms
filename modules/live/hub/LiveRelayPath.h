@@ -102,21 +102,10 @@ public:
   /** The product's key for the attach (`at.epoch`, `at.key`), taken into the session's ring; error: none (fail closed). */
   virtual Roe<void> LoadKey(LiveSeatAttach& at) = 0;
   /**
-   * The product's seat for `target` in live's words (its rates, the seat's auth; calls-through-live CT002): the path
-   * makes the mesh's attach request of it. None: the path asks `SeatRequest` instead.
+   * The product's seat for `target` in live's words (its role's rates, the seat's auth; calls-through-live CT002): the
+   * path makes the mesh's attach request of it.
    */
-  virtual std::optional<LiveRelaySeatRequest> SeatAsk(const LiveSeatNotice& target) {
-    (void)target;
-    return std::nullopt;
-  }
-  /**
-   * The product's seat request for `target` as the mesh's attach request, asked only when `SeatAsk` gives none; it
-   * goes once every product gives its seat in live's words (calls-through-live C2).
-   */
-  virtual mesh::MediaRelayAttachRequest SeatRequest(const LiveSeatNotice& target) {
-    (void)target;
-    return {};
-  }
+  virtual LiveRelaySeatRequest SeatAsk(const LiveSeatNotice& target) = 0;
   /** The address the product knows for `relay` (empty: none). */
   virtual std::string RelayAddr(const std::string& relay) = 0;
   /** This device may host the session's seats on its own relay. */

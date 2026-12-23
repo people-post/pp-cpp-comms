@@ -375,7 +375,7 @@ Roe<void> LiveInBand::LoadKey(LiveSeatAttach& at) {
   return {};
 }
 
-std::optional<LiveRelaySeatRequest> LiveInBand::SeatAsk(const LiveSeatNotice& /*target*/) {
+LiveRelaySeatRequest LiveInBand::SeatAsk(const LiveSeatNotice& /*target*/) {
   LiveRelaySeatRequest seat =
       MakeLiveRelaySeatRequest(spec_.role, session_.Id(), spec_.participants, spec_.up_bps, spec_.down_bps);
   seat.publishers = true; // who publishes: a joiner the link did not name is heard (joining in band)

@@ -1,8 +1,9 @@
-// calls-through-live C2: a session's hop pick (LiveHopPick) — the relays ranked for a product's ask, then walked in
-// order: a hop not dialable skipped, one reached by circuit first, the product's attach asked of each until one holds,
+// calls-through-live C2: a session's hop pick (LiveHopPick) — the device's relays (live's ranking) ordered for a
+// product's ask, then walked in order: a hop not dialable skipped, one reached by circuit first, the product's attach asked of each until one holds,
 // and a walk the relay path left behind stopped without a verdict. Passive: what it gives back comes as its events
 // through the outbox a test plays here.
 #include "live/hub/LiveHopPick.h"
+#include "live/hub/LiveHopPlan.h"
 #include "live/hub/LiveHopRanking.h"
 #include "live/hub/LiveHopRelayDeps.h"
 #include "live/hub/LiveRelayPath.h"
@@ -78,29 +79,42 @@ private:
   Dial& dial_;
 };
 
-LiveRelayCandidate Hop(const std::string& peer, const std::string& ma = {}) {
-  LiveRelayCandidate hop;
-  hop.peer_id = peer;
-  hop.multiaddr = ma;
-  return hop;
-}
+const std::vector<std::string> kPeers = {"12D3KooWCmqCKgBL47m25WzUgiAPayf3GqKiRosmPvAqp2MQUFYR",
+                                         "12D3KooW9xCm2jWjNVrwh51SWCQBMYdMyeU3NpT85QhLVkF6PcNM",
+                                         "12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXTN"};
 
-std::vector<std::string> Peers(const std::vector<LiveRelayCandidate>& hops) {
-  std::vector<std::string> out;
-  for (const LiveRelayCandidate& hop : hops) {
-    out.push_back(hop.peer_id);
-  }
-  return out;
+std::string SeedAddr(const std::string& peer) {
+  return "/ip4/203.0.113." + std::to_string(1 + (peer.back() % 50)) + "/udp/4001/quic-v1/p2p/" + peer;
 }
 
 /** A relay path with its lent parts and a pick on it; the pick's events are kept for the test to hand back. */
 struct Rig {
-  Rig() : channel("session:1", "frames|session:1", handle, nullptr, clock) {
+  explicit Rig(std::vector<std::string> seeds = kPeers)
+      : channel("session:1", "frames|session:1", handle, nullptr, clock) {
     deps.dial = &dial;
     deps.circuit_reach = &reach;
+    deps.prefer_contacts = false;
+    deps.effective_seeds = [seeds]() {
+      std::vector<mesh::MeshSeed> out;
+      for (const std::string& peer : seeds) {
+        out.push_back({peer, SeedAddr(peer), mesh::MeshSeedOrigin::Configured, true});
+      }
+      return out;
+    };
+    ranking.SetMediaRelayDeps(&deps);
     OwnerOutbox<LiveHopPickEvent>::Sink sink;
     sink.emit = [this](LiveHopPickEvent event) { events.push_back(std::move(event)); };
     pick.SetOutbox(OwnerOutbox<LiveHopPickEvent>(std::move(sink)));
+  }
+
+  /** The device's relays as a wide-scope pick orders them, with nothing named or planned. */
+  std::vector<std::string> Base() const {
+    std::vector<std::string> out;
+    for (const mesh::MeshHopCandidate& hop :
+         SelectMediaHop(ranking.Ranked(), LiveHopScope::Wide, "", false, "", false)) {
+      out.push_back(hop.peer_id);
+    }
+    return out;
   }
 
   /** Hand the pick its events, as its owner does, until none is left. */
@@ -114,12 +128,32 @@ struct Rig {
 
   LiveHopPick::Hooks Hooks() {
     LiveHopPick::Hooks hooks;
+    hooks.walking = [this]() { ++walking; };
     hooks.trying = [this](const LiveHopTry& hop) { tried.push_back(hop.peer_id); };
     hooks.attach = [this](const LiveHopTry& hop, std::function<void(Roe<void>)> done) {
       attached.push_back(hop);
       done(failing.count(hop.peer_id) > 0 ? Roe<void>(Error("attach refused")) : Roe<void>());
     };
     return hooks;
+  }
+
+  /** Walk `ask` with every hop dialable and every attach refused: the order the pick tries them in. */
+  std::vector<std::string> Order(const LiveHopAsk& ask) {
+    deps.circuit_reach = nullptr;
+    attached.clear();
+    for (const std::string& peer : kPeers) {
+      dial.dialable.insert(peer);
+      failing.insert(peer);
+    }
+    dial.dialable.insert("peerP");
+    failing.insert("peerP");
+    pick.Walk(ask, Hooks(), [](LiveHopPick::Result) {});
+    Drain();
+    std::vector<std::string> out;
+    for (const LiveHopTry& hop : attached) {
+      out.push_back(hop.peer_id);
+    }
+    return out;
   }
 
   FakeLivePolicy policy;
@@ -138,69 +172,78 @@ struct Rig {
   Dial dial;
   Reach reach{dial};
   LiveHopRelayDeps deps;
-  LiveHopPick pick{deps, ranking, policy, path};
+  LiveHopPick pick{deps, ranking, path};
 
   std::vector<LiveHopPickEvent> events;
   std::set<std::string> failing;
+  int walking = 0;
   std::vector<std::string> tried;
   std::vector<LiveHopTry> attached;
 };
 
-TEST(LiveHopPickTest, TheNamedHopGoesFirstElseThePlannedOne) {
+TEST(LiveHopPickTest, TheRankingsOrderThenTheNamedOrPlannedHopFirst) {
   Rig rig;
-  rig.policy.relay_candidates = {Hop("peerA"), Hop("peerB"), Hop("peerC")};
+  const std::vector<std::string> base = rig.Base();
+  ASSERT_EQ(base.size(), 3U) << "the device's three seeds are its relays";
   LiveHopAsk ask;
   ask.session_id = "session:1";
-  ask.planned_hop = LivePlannedHop{"peerC", ""};
-  EXPECT_EQ(Peers(rig.pick.Rank(ask)), (std::vector<std::string>{"peerC", "peerA", "peerB"}));
+  EXPECT_EQ(rig.Order(ask), base);
 
-  ask.prefer_hop = "peerB";
-  EXPECT_EQ(Peers(rig.pick.Rank(ask)), (std::vector<std::string>{"peerB", "peerA", "peerC"}))
+  ask.planned_hop = LivePlannedHop{base[2], ""};
+  EXPECT_EQ(rig.Order(ask), (std::vector<std::string>{base[2], base[0], base[1]})) << "the invite's plan first";
+
+  ask.prefer_hop = base[1];
+  EXPECT_EQ(rig.Order(ask), (std::vector<std::string>{base[1], base[0], base[2]}))
       << "a re-pick's named hop beats the invite's plan";
 
   ask.prefer_hop.clear();
   ask.planned_hop = LivePlannedHop{"peerP", "/ip4/203.0.113.9/udp/4001/quic-v1/p2p/peerP"};
-  EXPECT_EQ(Peers(rig.pick.Rank(ask)), (std::vector<std::string>{"peerP", "peerA", "peerB", "peerC"}))
-      << "a planned hop not among the candidates joins them first, by its address";
+  EXPECT_EQ(rig.Order(ask), (std::vector<std::string>{"peerP", base[0], base[1], base[2]}))
+      << "a planned hop not among the relays joins them first, by its address";
+
+  ask.planned_hop.reset();
+  ask.avoid_hop = base[0];
+  EXPECT_EQ(rig.Order(ask), (std::vector<std::string>{base[1], base[2]})) << "a relay just lost is not tried";
 }
 
 TEST(LiveHopPickTest, AHopNotDialableIsSkippedAndAFailedAttachTriesTheNext) {
   Rig rig;
+  const std::vector<std::string> base = rig.Base();
+  ASSERT_EQ(base.size(), 3U);
   rig.deps.circuit_reach = nullptr; // no reach: a hop not dialable is skipped at once
-  rig.dial.dialable = {"peerB", "peerC"};
-  rig.failing = {"peerB"};
+  rig.dial.dialable = {base[1], base[2]};
+  rig.failing = {base[1]};
   std::optional<LiveHopPick::Result> result;
   LiveHopAsk ask;
   ask.session_id = "session:1";
-  rig.pick.Walk(ask, {Hop("peerA"), Hop("peerB", "/ip4/203.0.113.2/udp/4001/quic-v1/p2p/peerB"), Hop("peerC")},
-                rig.Hooks(), [&](LiveHopPick::Result r) { result = std::move(r); });
+  rig.pick.Walk(ask, rig.Hooks(), [&](LiveHopPick::Result r) { result = std::move(r); });
   EXPECT_FALSE(result) << "a failed attach goes on as the pick's next event, not inside the attach's answer";
   rig.Drain();
 
   ASSERT_TRUE(result);
   ASSERT_TRUE(result->picked);
-  EXPECT_EQ(result->picked->peer_id, "peerC");
-  EXPECT_EQ(result->picked->multiaddr, "/ip4/198.51.100.7/udp/4001/quic-v1/p2p/peerC")
-      << "a hop with no address of its own takes the dial registry's";
+  EXPECT_EQ(result->picked->peer_id, base[2]);
+  EXPECT_EQ(result->picked->multiaddr, SeedAddr(base[2]));
   EXPECT_FALSE(result->stale);
   ASSERT_EQ(result->failures.size(), 2U);
-  EXPECT_EQ(result->failures[0], "hop not dialable (hop=peerA)");
-  EXPECT_EQ(result->failures[1], "attach refused (hop=peerB)");
-  EXPECT_EQ(rig.tried, (std::vector<std::string>{"peerB", "peerC"})) << "the product hears each hop it attaches to";
-  EXPECT_EQ(rig.path.AttachingRelay(), "peerC");
-  EXPECT_EQ(rig.dial.registered, (std::vector<std::string>{})) << "a dialable hop's address is not registered again";
+  EXPECT_EQ(result->failures[0], "hop not dialable (hop=" + base[0] + ")");
+  EXPECT_EQ(result->failures[1], "attach refused (hop=" + base[1] + ")");
+  EXPECT_EQ(rig.walking, 1);
+  EXPECT_EQ(rig.tried, (std::vector<std::string>{base[1], base[2]})) << "the product hears each hop it attaches to";
+  EXPECT_EQ(rig.path.AttachingRelay(), base[2]);
+  EXPECT_EQ(rig.dial.registered, (std::vector<std::string>{base[0] + " " + SeedAddr(base[0])}))
+      << "only a hop not dialable has its published address registered";
 }
 
 TEST(LiveHopPickTest, AHopNotDialableIsReachedByCircuitFirst) {
-  Rig rig;
+  Rig rig({kPeers[0]});
   std::optional<LiveHopPick::Result> result;
   LiveHopAsk ask;
   ask.session_id = "session:1";
-  rig.pick.Walk(ask, {Hop("peerA", "/ip4/203.0.113.1/udp/4001/quic-v1/p2p/peerA")}, rig.Hooks(),
-                [&](LiveHopPick::Result r) { result = std::move(r); });
-  EXPECT_EQ(rig.dial.registered, (std::vector<std::string>{"peerA /ip4/203.0.113.1/udp/4001/quic-v1/p2p/peerA"}))
+  rig.pick.Walk(ask, rig.Hooks(), [&](LiveHopPick::Result r) { result = std::move(r); });
+  EXPECT_EQ(rig.dial.registered, (std::vector<std::string>{kPeers[0] + " " + SeedAddr(kPeers[0])}))
       << "a seed's published address is registered before the dial";
-  EXPECT_EQ(rig.reach.asked, (std::vector<std::string>{"peerA"}));
+  EXPECT_EQ(rig.reach.asked, (std::vector<std::string>{kPeers[0]}));
   EXPECT_TRUE(rig.attached.empty()) << "no attach before the reach answers";
 
   ASSERT_TRUE(rig.reach.answer);
@@ -209,20 +252,22 @@ TEST(LiveHopPickTest, AHopNotDialableIsReachedByCircuitFirst) {
   rig.Drain();
   ASSERT_TRUE(result);
   ASSERT_TRUE(result->picked);
-  EXPECT_EQ(result->picked->peer_id, "peerA");
+  EXPECT_EQ(result->picked->peer_id, kPeers[0]);
   EXPECT_TRUE(result->failures.empty());
 }
 
 TEST(LiveHopPickTest, AWalkThePathLeftBehindStopsWithoutAVerdict) {
   Rig rig;
+  const std::vector<std::string> base = rig.Base();
+  ASSERT_EQ(base.size(), 3U);
   rig.deps.circuit_reach = nullptr;
-  rig.dial.dialable = {"peerA", "peerB"};
-  rig.failing = {"peerA"};
+  rig.dial.dialable = {base[0], base[1], base[2]};
+  rig.failing = {base[0]};
   std::optional<LiveHopPick::Result> result;
   LiveHopAsk ask;
   ask.session_id = "session:1";
   ask.expected_gen = rig.path.ClaimFlight();
-  rig.pick.Walk(ask, {Hop("peerA"), Hop("peerB")}, rig.Hooks(), [&](LiveHopPick::Result r) { result = std::move(r); });
+  rig.pick.Walk(ask, rig.Hooks(), [&](LiveHopPick::Result r) { result = std::move(r); });
   (void)rig.path.ClaimFlight(); // a newer flight: the walk's generation is gone
   rig.Drain();
 
@@ -230,17 +275,18 @@ TEST(LiveHopPickTest, AWalkThePathLeftBehindStopsWithoutAVerdict) {
   EXPECT_TRUE(result->stale);
   EXPECT_FALSE(result->picked);
   ASSERT_EQ(rig.attached.size(), 1U) << "the next hop is not tried for a path that moved on";
-  EXPECT_EQ(rig.attached[0].peer_id, "peerA");
+  EXPECT_EQ(rig.attached[0].peer_id, base[0]);
 }
 
-TEST(LiveHopPickTest, NothingRankedEndsWithNoFailures) {
-  Rig rig;
+TEST(LiveHopPickTest, NoRelayEndsAtOnceWithNoFailures) {
+  Rig rig({});
   std::optional<LiveHopPick::Result> result;
-  rig.pick.Walk(LiveHopAsk{}, {}, rig.Hooks(), [&](LiveHopPick::Result r) { result = std::move(r); });
+  rig.pick.Walk(LiveHopAsk{}, rig.Hooks(), [&](LiveHopPick::Result r) { result = std::move(r); });
   ASSERT_TRUE(result);
   EXPECT_FALSE(result->picked);
   EXPECT_FALSE(result->stale);
   EXPECT_TRUE(result->failures.empty());
+  EXPECT_EQ(rig.walking, 0) << "the product's words for a walk are not said when there is none";
 }
 
 } // namespace

@@ -71,35 +71,6 @@ TEST(CallLivePolicyTest, ACallsTopologyOnlyMovesUp) {
   EXPECT_FALSE(policy.MayMigrate("call:1", LiveMigration::RelayToPair));
 }
 
-TEST(CallLivePolicyTest, TheRelayCandidatesAreTheDevicesHopRanking) {
-  const std::filesystem::path dir =
-      std::filesystem::temp_directory_path() / ("pp_call_live_policy_" + util::GenerateUuid());
-  std::filesystem::create_directories(dir);
-  {
-    ContactsStore contacts(dir.string());
-    LiveHopRanking ranking(contacts);
-    LiveHopRelayDeps deps;
-    deps.effective_seeds =
-        ConfiguredSeeds({"/ip4/1.2.3.4/tcp/443/p2p/12D3KooWCmqCKgBL47m25WzUgiAPayf3GqKiRosmPvAqp2MQUFYR"});
-    deps.prefer_contacts = false;
-    ranking.SetMediaRelayDeps(&deps);
-
-    CallLivePolicy policy;
-    EXPECT_TRUE(policy.RelayCandidates("call:1").empty()) << "no ranking: no relays (a harness)";
-    policy.SetRanking(&ranking);
-    const std::vector<LiveRelayCandidate> got = policy.RelayCandidates("call:1");
-    const std::vector<mesh::MeshHopCandidate> want = ranking.Ranked();
-    ASSERT_FALSE(want.empty());
-    ASSERT_EQ(got.size(), want.size());
-    for (size_t i = 0; i < want.size(); ++i) {
-      EXPECT_EQ(got[i].peer_id, want[i].peer_id) << i;
-      EXPECT_EQ(got[i].multiaddr, want[i].multiaddr) << i;
-    }
-    policy.SetRanking(nullptr);
-  }
-  std::filesystem::remove_all(dir);
-}
-
 TEST(CallLivePolicyTest, TheRankingTakesTheMeshsConfiguredSeedsAsOrgSeeds) {
   // MB001: the mesh's effective seeds; a directory node's entry comes in as a directory node, not as an org seed.
   const std::string configured = "12D3KooWCmqCKgBL47m25WzUgiAPayf3GqKiRosmPvAqp2MQUFYR";
@@ -219,7 +190,6 @@ TEST(CallLivePolicyTest, UnboundAnswersAsADeviceWithNothingBehindIt) {
   const CallLivePolicy& unbound = CallLivePolicy::Unbound();
   EXPECT_EQ(&unbound, &CallLivePolicy::Unbound());
   ExpectSamePathPolicy(unbound.PathPolicy("call:1"), LivePathPolicy{});
-  EXPECT_TRUE(unbound.RelayCandidates("call:1").empty());
   EXPECT_FALSE(unbound.MayMigrate("call:1", LiveMigration::RelayToPair));
   EXPECT_EQ(unbound.Liveness("call:1").gone_ms, kParticipantGoneMs);
 }

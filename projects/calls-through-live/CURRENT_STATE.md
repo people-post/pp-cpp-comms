@@ -15,7 +15,8 @@ Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
   live's own and the candidates leave the product's port; a struct now would be converted twice for nothing.
   **CT002 is not met for this word until C2:** CT002 counts no alias. No release hands the alias to the app as live's
   word: C1 and C2 ride one tag, or the app names `LiveRelayCandidate` only from the tag where it is live's own type.
-  The app names it nowhere today (checked 2026-12-23).
+  The app names it nowhere today (checked 2026-12-23). Met in C2 by the second way: the word is gone (§ What C2
+  changed).
 - **The sender instance is a function, `NewLiveSenderInstance()`** (hub/LiveSenderInstance.h, no mesh include), not a
   member of `LiveFrameChannel`: the pair path asks for it, and the frame channel is the relay seat's.
 - **The mesh's values convert in one place,** hub/LiveMeshValues: the quote and the gate, the punch signal, the
@@ -26,7 +27,7 @@ Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
   when `LiveMeshNetwork` builds it. Whether a direct link was punched travels as `LivePairLink::punched`:
   `LiveLinkKind` keeps its three values, and calls' standby priority reads it.
 - **The relay seat in live's words is `LiveRelaySeatRequest`,** which gained `publishers`; the port's `SeatAsk` gives
-  it, the old `SeatRequest` answers only while a product gives none.
+  it, the old `SeatRequest` answers only while a product gives none (gone in C2).
 
 ## What C2 changed in the design
 
@@ -62,6 +63,16 @@ Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
   calls' seat notice), the record and the group's relay announce. A walk's continuations are the pick's own events;
   calls' `hop_migrate_event::Continue` went.
 
+- **The relays left the product's port; `LiveRelayCandidate` is not built.** With the ranking live's own, a product
+  had nothing to answer in `ILivePolicy::RelayCandidates` but live's ranking handed back, so the method and the alias
+  went: the pick reads live's ranking, and an ask names a hop to avoid (the relay just lost) instead of the product
+  filtering the list. No candidate crosses the port in either direction; inside live the ranking stays in the mesh's
+  type, which is live's binding. DECISIONS CT002 lists `LiveRelayCandidate` among live's words: this takes the second
+  way the C1 condition allowed (it leaves the port) rather than the first (a struct). A product that wants to narrow
+  the relays one day gets a policy answer then, in live's words.
+- **A seat is asked only in live's words.** `ILiveRelayPathHost::SeatAsk` returns a `LiveRelaySeatRequest` and is
+  pure; `SeatRequest` (the mesh's attach request) and calls' `MakeRelayAttachRequest` went.
+
 ## Settled in review
 
 - The mesh side read by its owner: no mesh change; all five of step 3's inherited choices can be kept; a relay serving
@@ -72,7 +83,7 @@ Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
 
 ## Open
 
-1. **Signatures** of live's words: C1's. Of the words built, `LiveRelayCandidate` is the one still an alias (C2, above).
+1. **Signatures** of live's words: C1's. No word is an alias now (`LiveRelayCandidate` left the port in C2).
 2. **The media frame's home** after step 3: the mesh proper or its vocabulary repository (step 3's choice).
 3. **Pricing.** The known point where a pricing need comes first is a relay quote's price: a paid media relay
    (pp-specs' bank program). If pricing needs the price in its own words, or opaque, `LiveRelayQuote` follows it, and

@@ -612,7 +612,6 @@ protected:
     deps.dial = &c_dial_;
     deps.prefer_local_as_hop = false;
     hops_->SetMediaRelayDeps(std::move(deps));
-    live_policy_.SetRanking(&hops_->Ranking());
     topo_ = std::make_unique<CallHopPath>(kCall, sessions_, notes_, *contacts_, live_session_, *hops_, sim_.Clock());
     topo_->SetOutbox(events_.Get());
     topo_->SetReports(reports_.Get());
