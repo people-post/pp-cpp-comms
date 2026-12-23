@@ -45,18 +45,20 @@ still stated in reach's words. Live's own types are also the surface step 3 keep
 **Date:** 2026-12-23
 **Status:** Accepted 2026-12-23: from the dependency graph (the direction Hongwei's), text settled in review
 
-**Decision:** a composition header in live, `LiveMeshNetwork`, takes the mesh objects the app holds (host,
-connectivity, media relay, the disclosure gate, seeds and directory rows), builds what the pair and relay paths run on,
-binds the connectivity's relay-chosen and signalling-punch hooks, and answers live's questions of the network (may a
-direct path to this peer be used, our addresses to advertise). There is exactly one per `MeshConnectivity`, shared by
-every product on live, since each hook holds one function: its make fails in every build when another holds that
-connectivity. It unbinds both hooks itself in `Close()`, after every product on live has stopped and before the mesh
-objects go. The app tells it of a network change after its own `MeshHost::OnLocalNetworkChanged` call, with the same
-change. No callback changes thread: the hooks arrive on the connectivity's owner or Amp's IO and are posted to each
-user's owner, as calls post them to their loop today; the questions are answered on the asking owner from the
-any-thread snapshots read today (the disclosure gate's, the connectivity's local view); the network change is posted
-to each user's owner, never run inline. `CallStackDeps` takes it in place of the mesh pointers; `CallMediaPlane`,
-`CallMeshGlue`, the paths' deps headers and `LocalNetworkReaction` leave calls.
+**Decision:** a composition header in live, `LiveMeshNetwork`, takes the mesh objects the app holds (host, connectivity,
+media relay, the disclosure gate, seeds and directory rows), builds what the pair and relay paths run on, sets the
+connectivity's signalling-punch hook and subscribes to relay-chosen through the function the connectivity's owner gives
+(that slot stays the owner's), and answers live's questions of the network (may a direct path to this peer be used, our
+addresses to advertise). There is exactly one per `MeshConnectivity`, shared by every product on live, since each hook
+holds one function: its make fails in every build when another holds that connectivity. In `Close()`, after every
+product on live has stopped and before the mesh objects go, it empties the punch hook and unsubscribes its relay-chosen
+function through the owner's function. The app tells it of a network change after its own
+`MeshHost::OnLocalNetworkChanged` call, with the same change. No callback changes thread: the hooks arrive on the
+connectivity's owner or Amp's IO and are posted to each user's owner, as calls post them to their loop today; the
+questions are answered on the asking owner from the any-thread snapshots read today (the disclosure gate's, the
+connectivity's local view); the network change is posted to each user's owner, never run inline. `CallStackDeps` takes
+it in place of the mesh pointers; `CallMediaPlane`, `CallMeshGlue`, the paths' deps headers and `LocalNetworkReaction`
+leave calls.
 
 **Rationale:** wiring the mesh is no call's job. One object, built by whoever owns the mesh, serves every product on
 live, and is the one place step 3 rewires.

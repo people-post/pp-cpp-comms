@@ -89,11 +89,11 @@ that need comes first and this type follows it.
 
 Today calls wires the mesh: `CallStack` takes `MeshHost`, `MeshConnectivity`, `MeshMediaRelay`, the disclosure gate and
 the seed and directory lists in `CallStackDeps`, and `CallMediaPlane` turns them into the paths' deps. After step 2,
-**live** wires them. A composition header in live, `LiveMeshNetwork`, takes the same mesh objects, builds the direct
-and relay deps that `CallMediaPlane` builds today, binds the connectivity's hooks that `CallStack` binds
-(`SetOnRelayChosen`, `SetSignalingPunch`), and answers the questions in the table above (disclosure, our addresses,
-network changes). `CallStackDeps` takes it in place of the mesh pointers. `LiveHost::StartTransport(MeshHost&,
-MeshConnectivity&)` already lives there; it becomes the network binding's.
+**live** wires them. A composition header in live, `LiveMeshNetwork`, takes the same mesh objects, builds the direct and
+relay deps that `CallMediaPlane` builds today, takes over the two hooks `CallStack` uses (it sets the connectivity's
+`SetSignalingPunch`; it subscribes to relay-chosen through the function its owner gives), and answers the questions in
+the table above (disclosure, our addresses, network changes). `CallStackDeps` takes it in place of the mesh pointers.
+`LiveHost::StartTransport(MeshHost&, MeshConnectivity&)` already lives there; it becomes the network binding's.
 
 **One per mesh, in every build.** The connectivity's two hooks each hold one function, and a second set replaces the
 first without a word: a call whose punch or relay hint stops, silently. So there is exactly one `LiveMeshNetwork` per
@@ -114,19 +114,22 @@ the relay hint's pending state), so a new make for the next profile starts clean
 closed binding gets an error from each call, never a crash. Tests: a make, close and remake on one connectivity; a
 call on a closed binding refused.
 
-**Teardown.** `LiveMeshNetwork` binds two hooks on a connectivity it does not own, with closures into itself. It
-unbinds both itself, in `Close()` (and in its destructor if `Close` was not called), on the connectivity's owner, as
-`CallStack::ReleaseOnOwner` clears them today. The order at shutdown is fixed:
+**Teardown.** `LiveMeshNetwork` hooks into a connectivity it does not own, with closures into itself: it sets the
+connectivity's signalling-punch slot, and subscribes its relay-chosen function through the function its owner gave
+(the slot itself stays the owner's). It undoes both itself, in `Close()` (and in its destructor if `Close` was not
+called), on the connectivity's owner, as `CallStack::ReleaseOnOwner` does today: the punch slot set back to empty, its
+relay-chosen function unsubscribed through the owner's function. The order at shutdown is fixed:
 
 1. every product on live stops (calls: `CallStack::Shutdown`), so nothing asks the binding any more;
-2. `LiveMeshNetwork::Close()`: both hooks set back to empty, its deps dropped, its connectivity freed for a later make;
+2. `LiveMeshNetwork::Close()`: the punch slot emptied, its relay-chosen function unsubscribed, its deps dropped, its
+   connectivity freed for a later make;
 3. the mesh objects stop and go.
 
 The hooks' closures hold a token of the binding's life, not the binding: a hook already running when `Close` starts
 finds the token spent and drops its event, as today's closures hold the calls loop's reference and not the stack. The
 app owns the order; the binding refuses use after `Close` instead of reaching a freed mesh. A test builds the binding
-on the mesh's harness connectivity, closes and destroys it, fires both hooks, and checks nothing is called and a new
-make succeeds; it runs in the sanitizer job.
+on the mesh's harness connectivity, closes and destroys it, fires both hooks, and checks nothing of live's is called,
+a relay chosen still reaches the owner's own function, and a new make succeeds; it runs in the sanitizer job.
 
 **The network change.** The mesh has no event for it: `MeshHost::OnLocalNetworkChanged` is an input the app calls.
 The app keeps that call, which is the mesh's, and calls `LiveMeshNetwork::OnLocalNetworkChanged` beside it with the
@@ -206,8 +209,8 @@ Step 3 moves the mesh's live half (`live`, `media_plane`, and the three call-onl
 1. **Live's surface toward calls** (the table above) is the unit's surface after step 3 too. Step 3 changes what is
    under it, not what calls sees. A shape step 3 cannot keep should be named in this review.
 2. **The three call-only reach pieces run in comms' live from step 2**: live owns the `SignalingPunchExchange` and
-   `CircuitR1Hint` instances and a peer's media-relay caps, and binds the connectivity's two hooks. Their code stays in
-   the mesh until step 3 moves it; then only include paths change in live.
+   `CircuitR1Hint` instances and a peer's media-relay caps, sets the punch hook and subscribes to relay-chosen through
+   its owner. Their code stays in the mesh until step 3 moves it; then only include paths change in live.
 3. **`LiveMeshNetwork` is the seam.** After step 3 it binds comms' live to the mesh's reach and connectivity only; the
    mesh's `live` and `media_plane` it wraps today come inside.
 4. **The media frame's home.** A relay serving hops (the mesh's media relay, run by a node) decodes a frame's header,
