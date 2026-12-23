@@ -1,14 +1,14 @@
 # Calls through live — decisions
 
-Prefix **CT**. Proposed 2026-12-23, from the dependency graph (pp-specs `programs/dependency-graph`, step 2). Context:
-[DESIGN](DESIGN.md).
+Prefix **CT**. Accepted 2026-12-23 (structure decisions under the dependency graph; the text settled in review), from
+the dependency graph (pp-specs `programs/dependency-graph`, step 2). Context: [DESIGN](DESIGN.md).
 
 ---
 
 ## CT001 — Path choice is the live session's; calls ask live for it
 
 **Date:** 2026-12-23
-**Status:** Proposed
+**Status:** Accepted 2026-12-23: from the dependency graph (the direction Hongwei's), text settled in review
 
 **Decision:** calls include neither Amp nor mesh proper. Choosing a path to a call's peer (every reach request: connect,
 standby, re-anchor, TX-only escalation, upgrade), choosing and attaching a hop for a group call (ranking, planning and
@@ -25,7 +25,7 @@ does not: calls would still decide paths, and the next product on live would pla
 ## CT002 — Live's surface toward calls names no Amp or mesh type
 
 **Date:** 2026-12-23
-**Status:** Proposed
+**Status:** Accepted 2026-12-23: from the dependency graph (the direction Hongwei's), text settled in review
 
 **Decision:** where live's headers that calls use now pass a mesh or Amp type through (`PeerReachCoordinator`,
 `PeerReachRequest`, `PeerLinkKind`, `MediaRelayAttachRequest`, `MediaRelayAttachPorts`, `MeshHopCandidate`,
@@ -43,15 +43,20 @@ still stated in reach's words. Live's own types are also the surface step 3 keep
 ## CT003 — Live wires the mesh, in one binding object
 
 **Date:** 2026-12-23
-**Status:** Proposed
+**Status:** Accepted 2026-12-23: from the dependency graph (the direction Hongwei's), text settled in review
 
 **Decision:** a composition header in live, `LiveMeshNetwork`, takes the mesh objects the app holds (host,
 connectivity, media relay, the disclosure gate, seeds and directory rows), builds what the pair and relay paths run on,
 binds the connectivity's relay-chosen and signalling-punch hooks, and answers live's questions of the network (may a
 direct path to this peer be used, our addresses to advertise). There is exactly one per `MeshConnectivity`, shared by
-every product on live, since each hook holds one function; a debug check refuses a second binding. The app tells it of
-a network change beside its own `MeshHost::OnLocalNetworkChanged` call. `CallStackDeps` takes it in place of the mesh
-pointers; `CallMediaPlane`, `CallMeshGlue`, the paths' deps headers and `LocalNetworkReaction` leave calls.
+every product on live, since each hook holds one function: its make fails in every build when another holds that
+connectivity. It unbinds both hooks itself in `Close()`, after every product on live has stopped and before the mesh
+objects go. The app tells it of a network change after its own `MeshHost::OnLocalNetworkChanged` call, with the same
+change. No callback changes thread: the hooks arrive on the connectivity's owner or Amp's IO and are posted to each
+user's owner, as calls post them to their loop today; the questions are answered on the asking owner from the
+any-thread snapshots read today (the disclosure gate's, the connectivity's local view); the network change is posted
+to each user's owner, never run inline. `CallStackDeps` takes it in place of the mesh pointers; `CallMediaPlane`,
+`CallMeshGlue`, the paths' deps headers and `LocalNetworkReaction` leave calls.
 
 **Rationale:** wiring the mesh is no call's job. One object, built by whoever owns the mesh, serves every product on
 live, and is the one place step 3 rewires.
@@ -63,7 +68,7 @@ live directly from its mesh owner (more of the mesh on the app's side of comms' 
 ## CT004 — Calls carry live's reach signals; the bytes do not change
 
 **Date:** 2026-12-23
-**Status:** Proposed
+**Status:** Accepted 2026-12-23: from the dependency graph (the direction Hongwei's), text settled in review
 
 **Decision:** live owns the signalled punch exchange (H012) and the relay hint (H011). It hands calls a
 `LivePunchSignal` or a `LiveRelayHint` to send to the call's pair peer through a carrier port calls implement, and
@@ -79,7 +84,7 @@ for the same wire; possible later, not needed now).
 ## CT005 — The media channel byte is a ground value; the media frame stays behind live
 
 **Date:** 2026-12-23
-**Status:** Proposed
+**Status:** Accepted 2026-12-23: from the dependency graph (the direction Hongwei's), text settled in review
 
 **Decision:** `mesh/types/MediaChannel.h` is one word for media, live and a relay, and a plain value in the vocabulary
 repository DG003 counts as the ground. Media keeps its include; the module check allows that header by name to media,
@@ -95,7 +100,7 @@ traffic class, so it is not ground today; a relay serving hops reads it, so it c
 ## CT006 — Who may call is records' word, taken by calls and messaging alike
 
 **Date:** 2026-12-23
-**Status:** Proposed
+**Status:** Accepted 2026-12-23: from the dependency graph (the direction Hongwei's), text settled in review
 
 **Decision:** the stored preference "who can call me" is `LiveInvitePolicy` (Everyone, Contacts, Nobody) in
 `conversation/types`, beside `GroupInvitePolicy`, in place of the mesh's `InboundAudience`. Messaging's
@@ -114,7 +119,7 @@ a Nobody added (two meanings on one word: it says who learns our address).
 ## CT007 — The tests move with what they test; `[calls]` closes
 
 **Date:** 2026-12-23
-**Status:** Proposed
+**Status:** Accepted 2026-12-23: from the dependency graph (the direction Hongwei's), text settled in review
 
 **Decision:** tests of the code that moves into live move with it; calls' tests that used a fake relay client, sealed
 frames, a manual Amp clock or real mesh objects use live's test kit (`SimRelay`, `SimPair`, `LiveSim`, live's manual

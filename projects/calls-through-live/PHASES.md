@@ -6,7 +6,9 @@ call scenarios.
 
 ## C0 — The design reviewed
 
-- [ ] The mesh side read by its owner; the design and CT001–CT007 reviewed; the open points settled.
+- [x] The mesh side read by its owner; the design and CT001–CT007 reviewed and accepted (2026-12-23); the
+      review's points written in.
+- [ ] The design PR approved and merged.
 
 ## C1 — Live's words, additive
 
@@ -26,7 +28,9 @@ call scenarios.
       the pair in call terms.
 - [ ] The punch exchange and the relay hint into live, with calls as their carrier (CT004).
 - [ ] `LiveMeshNetwork`: what `CallMediaPlane`, `CallMeshGlue`, the deps headers, the connectivity hooks, the
-      disclosure answer, our addresses and `LocalNetworkReaction` do today. `CallStackDeps` takes it.
+      disclosure answer, our addresses and `LocalNetworkReaction` do today. `CallStackDeps` takes it. Its make refuses
+      a second binding of one connectivity in every build; `Close()` unbinds both hooks; tests for the refusal, the
+      teardown (in the sanitizer job) and the network change's order (DESIGN § Where the mesh is wired).
 - [ ] `LiveInvitePolicy` (CT006) in conversation/types with its name functions and their test; messaging's preference
       and calls take it together.
 

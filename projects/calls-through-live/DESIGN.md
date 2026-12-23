@@ -77,9 +77,13 @@ caps and mobility class each side sends) and its codec; the call's key; the pair
 (`DecideCallPathPolicy`, K013, already in live's words); billing; when a path opens, migrates and closes in call terms;
 what the app's screen reads. The planned hop travels in calls' invite as today: live chooses it, calls carries it.
 
-**The quote and its price.** A relay's quote carries a price. The quote gate (`ILivePolicy::QuoteGate`) is the
-product's policy and stays a port; `LiveRelayQuote` holds the same fields as today. If pricing needs the price in its
-own words, or opaque, that need comes first and this type follows it.
+**The quote and its price.** A relay's quote carries a price (`pricing_mode`, `rate`, `ceiling_bytes`,
+`ceiling_amount`). Today nothing in live or calls reads it except the quote gate: calls' `CallLivePolicy::QuoteGate`
+hands `rate` to pricing's `CheckRelayQuotePayable`. Ranking, planning, the probe's pick and the attach read the quote's
+outcome, bandwidths and video levels, never its price. So live carries the price and does not read it; pricing can
+change its form later without touching live's logic. The gate (`ILivePolicy::QuoteGate`) is the product's policy and
+stays a port; `LiveRelayQuote` holds the same fields as today. If pricing needs the price in its own words, or opaque,
+that need comes first and this type follows it.
 
 ## Where the mesh is wired: live's network binding
 
@@ -91,16 +95,47 @@ and relay deps that `CallMediaPlane` builds today, binds the connectivity's hook
 network changes). `CallStackDeps` takes it in place of the mesh pointers. `LiveHost::StartTransport(MeshHost&,
 MeshConnectivity&)` already lives there; it becomes the network binding's.
 
-**One per mesh.** The connectivity's two hooks each hold one function, and a second set replaces the first without a
-word. So there is exactly one `LiveMeshNetwork` per `MeshConnectivity`, built by whoever owns the mesh (the app, or the
-lab node) and shared by calls and every other product on live, never one each. In debug builds `LiveMeshNetwork`
-refuses to bind a connectivity another one has bound.
+**One per mesh, in every build.** The connectivity's two hooks each hold one function, and a second set replaces the
+first without a word: a call whose punch or relay hint stops, silently. So there is exactly one `LiveMeshNetwork` per
+`MeshConnectivity`, built by whoever owns the mesh (the app, or the lab node) and shared by calls and every other
+product on live, never one each. Its make fails, in every build, when another `LiveMeshNetwork` holds that connectivity
+(live keeps the set of bound connectivities); a second product asks the first object for its share. If the mesh's
+owner prefers the connectivity itself to refuse a second set, that is a mesh change, taken later, and the make's
+refusal stays until then. The relay-chosen hook is the app's slot today (the app keeps it to remember the relay and
+hands calls a `set_on_relay_chosen` function); `LiveMeshNetwork` takes that function the same way and binds the slot
+itself only when it is not given one.
+
+**Teardown.** `LiveMeshNetwork` binds two hooks on a connectivity it does not own, with closures into itself. It
+unbinds both itself, in `Close()` (and in its destructor if `Close` was not called), on the connectivity's owner, as
+`CallStack::ReleaseOnOwner` clears them today. The order at shutdown is fixed:
+
+1. every product on live stops (calls: `CallStack::Shutdown`), so nothing asks the binding any more;
+2. `LiveMeshNetwork::Close()`: both hooks set back to empty, its deps dropped, its connectivity freed for a later make;
+3. the mesh objects stop and go.
+
+The hooks' closures hold a token of the binding's life, not the binding: a hook already running when `Close` starts
+finds the token spent and drops its event, as today's closures hold the calls loop's reference and not the stack. The
+app owns the order; the binding refuses use after `Close` instead of reaching a freed mesh. A test builds the binding
+on the mesh's harness connectivity, closes and destroys it, fires both hooks, and checks nothing is called and a new
+make succeeds; it runs in the sanitizer job.
 
 **The network change.** The mesh has no event for it: `MeshHost::OnLocalNetworkChanged` is an input the app calls.
 The app keeps that call, which is the mesh's, and calls `LiveMeshNetwork::OnLocalNetworkChanged` beside it with the
-same change; live's binding turns it into `LiveNetworkChange` for live's users. It replaces the app's
-`ReactCallsToNetworkChange`. Routing the mesh's own input through live would make live the way in for a change the
-whole mesh (records' binding too) depends on; a mesh observer hook would add a second way in for one caller.
+same change. It replaces the app's `ReactCallsToNetworkChange`. Routing the mesh's own input through live would make
+live the way in for a change the whole mesh (records' binding too) depends on; a mesh observer hook would add a second
+way in for one caller.
+
+- **Order:** the mesh's call first, then live's, with the same change, as the app does today (the mesh reacts, then
+  each participant).
+- **What live reads while it reacts:** the change itself (whether the attachment changed) and the mesh's own decision
+  on it (`DecideLocalNetworkReaction`'s `probe_links`, which becomes `moved`); then, on each user's owner, a moved
+  network makes the pair path and the hop re-dial, which reads the mesh's dial registry, listen view and reach record
+  as the mesh's call has just left them. Called in the other order, those re-dials would run on the old view.
+- **Only the mesh's call made:** live's users do not hear of the change. Their paths recover by their own liveness
+  (silence, failover, path lost) and their mobility class stays stale until the next change: slower, never wrong in
+  state. The binding's doc comment says the two calls go together.
+- **Test:** at the binding, on the mesh's harness, the change in the app's order reaches each user once, on its owner,
+  with `moved` as the mesh decides it.
 
 `CallMediaPlane`, `CallMeshGlue`, `CallHopRelayDeps.h`, `CallDirectPathDeps.h` and `LocalNetworkReaction` leave calls.
 

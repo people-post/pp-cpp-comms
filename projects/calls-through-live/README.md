@@ -12,7 +12,7 @@ it.
 | File | What |
 |------|------|
 | [DESIGN.md](DESIGN.md) | The rule, the inventory (measured at v0.58.0), live's words, what moves, the check, the app's surface, what step 3 inherits |
-| [DECISIONS.md](DECISIONS.md) | CT001–CT007 (proposed) |
+| [DECISIONS.md](DECISIONS.md) | CT001–CT007 (accepted) |
 | [PHASES.md](PHASES.md) | Live's words, the moves, the check, the app's surface; one branch |
 | [CURRENT_STATE.md](CURRENT_STATE.md) | Where it stands |
 
