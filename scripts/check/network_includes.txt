@@ -15,9 +15,7 @@ calls/hub/CallHopPath.cpp mesh/media_plane/MediaRelayAttach.h
 calls/hub/CallHopPath.h amp/L1/Clock.h
 calls/hub/CallHopPath.h mesh/media_plane/MediaRelayAttach.h
 calls/hub/CallHopPlanning.cpp mesh/media_plane/MediaRelayAttach.h
-calls/hub/CallHopRelayDeps.h amp/link/Types.h
 calls/hub/CallHopRelayDeps.h mesh/host/MeshBootstrap.h
-calls/hub/CallHopRelayDeps.h mesh/l4/media_relay/MediaRelayTypes.h
 calls/hub/CallHopRelayDeps.h mesh/l4/media_relay/client/IMediaRelayClient.h
 calls/hub/CallHopRelayDeps.h mesh/media_plane/MediaRelayAttach.h
 calls/hub/CallHopRelayDeps.h mesh/reach/MeshReachPorts.h
@@ -27,7 +25,6 @@ calls/hub/CallMediaPlane.h mesh/host/MeshHost.h
 calls/hub/CallMediaPlane.h mesh/media_plane/MeshMediaRelay.h
 calls/hub/CallReachSignals.h mesh/reach/CircuitR1Hint.h
 calls/hub/CallReachSignals.h mesh/reach/SignalingPunchExchange.h
-calls/hub/CallSessionEvents.h mesh/reach/PeerReachCoordinator.h
 calls/hub/CallStack.cpp mesh/reachability/AmpObservedAddrs.h
 calls/hub/CallStack.cpp mesh/reachability/Reachability.h
 calls/hub/CallStack.h mesh/host/MeshHost.h

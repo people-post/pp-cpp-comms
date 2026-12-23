@@ -5,7 +5,6 @@
 #include "live/hub/LiveRelayPath.h"
 #include "live/hub/LiveRelaySeat.h"
 #include "live/types/ILiveTransport.h"
-#include "mesh/reach/PeerReachCoordinator.h"
 #include "calls/CallTypes.h"
 #include "live/LiveSignal.h"
 #include "live/LiveSessionPath.h"

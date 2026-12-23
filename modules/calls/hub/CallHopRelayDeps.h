@@ -6,10 +6,8 @@
 #include "mesh/host/MeshBootstrap.h"
 #include "mesh/l4/media_relay/client/IMediaRelayClient.h"
 #include "mesh/media_plane/MediaRelayAttach.h"
-#include "mesh/l4/media_relay/MediaRelayTypes.h"
 #include "mesh/types/ServiceLoad.h"
 #include "live/types/LiveHealth.h"
-#include "amp/link/Types.h"
 
 #include "common/Error.h"
 
