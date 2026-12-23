@@ -67,9 +67,8 @@ Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
   had nothing to answer in `ILivePolicy::RelayCandidates` but live's ranking handed back, so the method and the alias
   went: the pick reads live's ranking, and an ask names a hop to avoid (the relay just lost) instead of the product
   filtering the list. No candidate crosses the port in either direction; inside live the ranking stays in the mesh's
-  type, which is live's binding. DECISIONS CT002 lists `LiveRelayCandidate` among live's words: this takes the second
-  way the C1 condition allowed (it leaves the port) rather than the first (a struct). A product that wants to narrow
-  the relays one day gets a policy answer then, in live's words.
+  type, which is live's binding. This takes the second way the C1 condition allowed (it leaves the port) rather than
+  the first (a struct); accepted in review, recorded as CT002's amendment (DECISIONS).
 - **A seat is asked only in live's words.** `ILiveRelayPathHost::SeatAsk` returns a `LiveRelaySeatRequest` and is
   pure; `SeatRequest` (the mesh's attach request) and calls' `MakeRelayAttachRequest` went.
 - **What peers say of themselves is the device's.** `LiveDevice` keeps each peer's latest `LivePeerCaps` (whether it

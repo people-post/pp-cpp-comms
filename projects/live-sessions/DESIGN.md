@@ -245,7 +245,8 @@ attach), so the walk in Taking only moves from one candidate to the next.
 struct LiveSeatChoice {
   std::vector<LiveRelayCandidate> ranked;  // best first; one entry for an announced seat
   LiveParticipantId told_by;               // who announced it (empty: the product's own pick)
-};
+};  // earlier shape: since calls-through-live C2 (2026-12-23) no candidate crosses the port; the product asks live's
+    // pick (`LiveHopAsk`: the named, planned and avoided hop by peer id) and live walks its own ranking
 enum class LiveRelayState { Idle, Waiting, Taking, Seated, Recovering, Stopped };
 
 class LiveSession {                        // the relay path's commands; the path stays hidden (LS007)
@@ -696,6 +697,8 @@ public:
   void ConnectPair(const LiveParticipantId&, bool offerer);   // Pair: who dials is the product's (V038)
   void TakeSeat(const LiveRelayCandidate&);                    // Hop / Tree: which relay is the product's (V054; the ladder)
   void MoveSeat(const LiveRelayCandidate&);                    // asked of MayMigrate; Pair → Hop included
+  // (TakeSeat / MoveSeat by candidate: the earlier shape; since calls-through-live C2 the seat is named by a
+  //  `LiveSeatNotice` and the pick is live's `LiveHopPick`)
   void InstallKey(uint32_t epoch, ByteVector key, std::chrono::milliseconds hold_for); // minted by the product (LS001)
   void OnSignal(const LiveParticipantId& from, const LiveSignal&);
   void OnNetworkMoved();
@@ -842,7 +845,6 @@ public:
   virtual ~ILivePolicy() = default;
   virtual LivePathPolicy PathPolicy(const LiveSessionId&) const = 0;     // today's DecideCallPathPolicy (K013)
   virtual bool MayMigrate(const LiveSessionId&, LiveMigration) const = 0; // PairToRelay, RelayToPair, RelayMove; Tree: none
-  virtual std::vector<LiveRelayCandidate> RelayCandidates(const LiveSessionId&) const = 0; // best first
   virtual LiveQuoteGate QuoteGate(const LiveSessionId&) const = 0;        // the payment gate, run on the relay's I/O
   virtual std::chrono::milliseconds AttachWait(const LiveSessionId&) const = 0; // waiting to be told the relay (45 s)
   virtual LiveRecovery Recovery(const LiveSessionId&, LiveLoss) const = 0;  // quick attempts, backoff, steady pace
@@ -850,8 +852,10 @@ public:
 };
 struct LiveRecovery { ms first_wait, after_network_move; int quick_attempts; std::vector<ms> backoff; ms steady_retry; };
 enum class LiveLoss { RelaySeat, PairPath, PairDirect, PairStandby };  // a seat; a pair's path, direct link, standby
-// LiveRelayCandidate, LiveRelayQuote: the mesh's MeshHopCandidate, MediaRelayQuote; LivePathPolicy: lib/live's
-// LivePathPolicy (renamed in S5); LiveQuoteGate: std::function<Roe<void>(const LiveRelayQuote&)>.
+// LiveRelayQuote: live's own value (calls-through-live C1); LivePathPolicy: lib/live's LivePathPolicy (renamed in S5);
+// LiveQuoteGate: std::function<Roe<void>(const LiveRelayQuote&)>. RelayCandidates (best-first relays, the mesh's
+// MeshHopCandidate as LiveRelayCandidate) was here until calls-through-live C2 (2026-12-23): the ranking is live's and
+// no candidate crosses the port.
 
 namespace live_event {               // up, through the session's OwnerOutbox<LiveEvent>
 struct Joined { LiveParticipantId who; LiveRole role; };
@@ -920,7 +924,7 @@ becomes under LS007. **Hidden** means it is kept but held by the session, so no 
 | `CallDirectDriver`, `CallHopDriver` | Removed once `CallMedia` talks to the session instead of to the paths |
 | Calls' aliases of `LiveEngineHandle`, `LiveFrameChannel` and the pair leg | Removed (S5b) |
 | `CallLivePolicy`, `CallLiveSignals`, `CallReachSignals` | Stay calls' (the ports it fills). The punch carrier is addressed by participant id, not "the active call's peer" |
-| `CallHopService`, `CallHopRanking`, `CallHopPlanning`, `SoftMigrateLogic`, `CallHopJoinLogic`, `CallHopPlan`, `PeerCapsLogic` | Stay calls' (who picks, joins, caps; inputs to `RelayCandidates`) |
+| `CallHopService`, `CallHopRanking`, `CallHopPlanning`, `SoftMigrateLogic`, `CallHopJoinLogic`, `CallHopPlan`, `PeerCapsLogic` | Stay calls' (who picks, joins, caps; inputs to `RelayCandidates`). Since calls-through-live C2 (2026-12-23) the hop service, ranking, planning, plan and caps are live's (`LiveHopService`, `LiveHopRanking`, `LiveHopPlanning`, `LiveHopPlan`, `LiveRelayCaps`, `LiveHopPick`); who picks and joins stays calls' (`SoftMigrateLogic`, `CallHopJoinLogic`) |
 | `CallSessionWorkflow`, `LiveCall`, the rows, `CallMediaKeyExchange`, `ICallMediaKeyStore` | Stay calls'. On a roster change the workflow calls `Admit`, `Remove` and `SetSenderState`; keys are minted here and installed into the session |
 | `CallUiState`, `CallUiBackend`, `CallReads` | Stay calls'. The snapshot carries the `LiveSessionView` (`quiet_participants` goes into it); per-participant commands go by id; the rows still give names, guests and who may remove whom |
 | `CallPresenter`, `CallMediaFrame`, `CallRosterCache`, `CallVideoTiles`, `CallActiveSpeaker`, `CallController`, the renderer | Stay the UI's. They read each participant from the view (its stream id included, never hashed again) and keep their own tile state |
@@ -1009,7 +1013,7 @@ or alone when a second app needs it. Blockers found, and the step that removes e
 | The engine is GUI-only: path code uses `lib/media/MediaEngine.h` (`MediaPacket`, `PacketSendFn`, `StartDuplex`), and `pp_lib_media` exists only when `PP_BROWSER_HEADLESS` is off (calls' and broadcast's features too) | `LiveFrameChannel`, `CallMedia`, `LiveEngineHandle`; `capabilities/media/CMakeLists.txt` | S3: a neutral engine port (packet type in `pp_media_common`), the app adapts `MediaEngine` — done: `IMediaSessionEngine` and `MediaPacket` in `common/media_engine`, `MediaEngineAdapter` in media's lib, built beside the engine (`CallStack`; the app's profile session with `LiveDevice`) |
 | The pricing hook: the hop quote gate calls `InitiationPricing::CheckRelayQuotePayable`; live may not include pricing | `CallHopPath::RelayQuotePricingGate` | S4: `ILivePolicy::QuoteGate` — done: calls' `CallLivePolicy` holds the pricing call; the hop path asks the port |
 | User text: 31 `Localized(...)` calls in the two paths; `CallNoticeIsLocalizedCopy` compares against translated copy; the `call.*` keys are the app's catalogs | `CallHopPath`, `CallDirectPath`, `lib/live/CallMediaErrorText` | S5: live reports `LiveErrorCode`s; products own words — done: `CallMediaErrorText` is calls', its copy check gone (calls' notices carry their key), live's give-ups are codes; left: the quality label keys in `common/live/LiveHealth` (the app's words) |
-| Contacts and caps in relay ranking (`IContactBook`, `MeshNodeReputation`, V030 caps learned from call control) | `CallHopRanking` | stays calls, behind `ILivePolicy::RelayCandidates` |
+| Contacts and caps in relay ranking (`IContactBook`, `MeshNodeReputation`, V030 caps learned from call control) | `CallHopRanking` | stays calls, behind `ILivePolicy::RelayCandidates` — since calls-through-live C2 (2026-12-23): live's (`LiveHopRanking`; caps on `LiveDevice::NotePeerCaps`), `RelayCandidates` gone |
 | Call vocabulary in live's names (`Call*` files, `common/live/`, `domain/transport/`) | live | S5 renames (LS003); wire names unchanged |
 | The gate and the standalone build know no `feature/live` | `check_capability_edges.py`, the app's capabilities CMake, `check_owner_runners.sh` | S3; a `capabilities` CI job for `-DPP_CAPABILITIES=live` in S5 |
 | Namespaces stay the app's, with mirrored include paths | all | deferred as for every capability; here since the cut, `pp::<module>` ([pp-specs cpp-source-layout](https://github.com/people-post/pp-specs) CS001) |

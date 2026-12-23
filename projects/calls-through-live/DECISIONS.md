@@ -34,6 +34,11 @@ does not: calls would still decide paths, and the next product on live would pla
 `LiveNetworkChange` and `LiveClock` (new). An alias of a mesh or Amp type does not count as live's word, with no
 exception: `LiveClock` is live's own one-call interface, adapted to Amp's clock inside live.
 
+**Amended 2026-12-23 (C2, settled in review):** `LiveRelayCandidate` is not built. With the hop ranking live's own,
+the relays left the product's port (`ILivePolicy::RelayCandidates` went): live's pick reads live's ranking, and a
+product's ask names hops by peer id (`LiveHopAsk`: the named, planned and avoided hop). A product that must narrow the
+relays later gets a policy answer in live's words then.
+
 **Rationale:** the include check sees only direct includes; a calls file that names `mesh::` through a live header is
 still stated in reach's words. Live's own types are also the surface step 3 keeps when the mesh's half moves under it.
 **Alternatives:** stop at the include check (the list closes, the dependency stays).
