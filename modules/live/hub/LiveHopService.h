@@ -4,6 +4,7 @@
 #include "live/hub/LiveHopRanking.h"
 #include "live/hub/LiveHopRelayDeps.h"
 #include "live/hub/LiveDevice.h"
+#include "live/hub/LiveRelaySeat.h"
 #include "live/hub/LiveSendPort.h"
 #include "core/people/IContactBook.h"
 #include "common/runtime/OwnerOutbox.h"
@@ -41,6 +42,22 @@ public:
   const LiveHopRelayDeps& RelayDeps() const { return relay_deps_; }
   /** The relay client's send port, for the hops' data planes (null: no client; closed once the deps change). */
   std::shared_ptr<LiveSendPort> RelayPort() const { return device_->Relay()->send; }
+
+  /** What a session's relay path takes its seat through, read at each attach (`LiveRelayPathSpec::seat_ports`). */
+  LiveRelaySeat::PortsFn SeatPorts() const {
+    return [this]() { return relay_deps_.AttachPorts(); };
+  }
+
+  // --- What this device's relay client says -----------------------------------------------------
+  bool HasRelay() const { return relay_deps_.relay != nullptr; }
+  /** There is one, with a dial registry beside it: a session may move onto a hop (false: the mesh is not up). */
+  bool CanTakeHops() const { return relay_deps_.relay && relay_deps_.dial; }
+  /** This device hosts the hop its session is on now. */
+  bool HostsHop() const { return relay_deps_.relay && relay_deps_.relay->IsLocalHopAttached(); }
+  /** This device may host a session's hop (a durable node; never a phone, V027). */
+  bool MayHostHop() const { return relay_deps_.prefer_local_as_hop; }
+  /** This device's id as a hop; empty without a relay client. */
+  std::string OwnHopId() const { return ranking_.LocalPeerId(); }
 
   LiveHopRanking& Ranking() { return ranking_; }
   const LiveHopRanking& Ranking() const { return ranking_; }

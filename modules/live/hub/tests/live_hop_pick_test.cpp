@@ -3,6 +3,7 @@
 // and a walk the relay path left behind stopped without a verdict. Passive: what it gives back comes as its events
 // through the outbox a test plays here.
 #include "live/hub/LiveHopPick.h"
+#include "live/testing/LiveManualClock.h"
 #include "live/hub/LiveHopPlan.h"
 #include "live/hub/LiveHopRanking.h"
 #include "live/hub/LiveHopRelayDeps.h"
@@ -16,6 +17,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <set>
@@ -157,7 +159,7 @@ struct Rig {
   }
 
   FakeLivePolicy policy;
-  pp::adp::VirtualClock clock{1'000};
+  live_testing::LiveManualClock clock{1'000};
   FakeLiveSignals signals;
   live_testing::FakeSessionEngine engine;
   std::shared_ptr<LiveEngineHandle> handle = std::make_shared<LiveEngineHandle>("session:1", engine);
@@ -287,6 +289,31 @@ TEST(LiveHopPickTest, NoRelayEndsAtOnceWithNoFailures) {
   EXPECT_FALSE(result->stale);
   EXPECT_TRUE(result->failures.empty());
   EXPECT_EQ(rig.walking, 0) << "the product's words for a walk are not said when there is none";
+}
+
+// What a product asks of the hops besides a pick, in peer ids (calls-through-live CT002).
+TEST(LiveHopRankingTest, SaysWhichHopsCanBeReachedByPeerId) {
+  Rig rig;
+  const std::vector<std::string> base = rig.Base();
+  ASSERT_EQ(base.size(), 3U);
+  rig.dial.dialable = {base[0]};
+  const std::vector<std::string> dialable = rig.ranking.DialableHopIds();
+  EXPECT_NE(std::find(dialable.begin(), dialable.end(), base[0]), dialable.end());
+  EXPECT_TRUE(rig.ranking.CanReach(base[1])) << "not dialled yet, but it has an address";
+  EXPECT_FALSE(rig.ranking.CanReach(""));
+  EXPECT_FALSE(rig.ranking.OnOurLan(base[0])) << "nobody said so";
+  rig.deps.peer_lan_confirmed = [&](const std::string& peer) { return peer == base[0]; };
+  EXPECT_TRUE(rig.ranking.OnOurLan(base[0]));
+  EXPECT_FALSE(rig.ranking.OnOurLan(base[1]));
+
+  LiveHopRanking unbound(rig.contacts); // before the mesh is up
+  EXPECT_TRUE(unbound.DialableHopIds().empty());
+  EXPECT_FALSE(unbound.CanReach(base[0]));
+  EXPECT_FALSE(unbound.OnOurLan(base[0]));
+
+  EXPECT_TRUE(IsPrivateHopMa("/ip4/192.168.1.4/udp/1/adp/2"));
+  EXPECT_FALSE(IsPrivateHopMa("/ip4/203.0.113.4/udp/1/adp/2"));
+  EXPECT_FALSE(IsPrivateHopMa(""));
 }
 
 } // namespace

@@ -47,6 +47,11 @@ call scenarios.
       a remake for the next profile, a closed binding, the network change with and without the mesh's decision, and a
       stack that lets a lent binding go. The old fields of `CallStackDeps` work until C4's removal, as a binding the
       stack makes itself.
+- [x] The mesh's words that reached calls through live's headers (found in review): live's hub and calls take `LiveClock`
+      (Amp's clock stays in live's transport and its mesh binding); the relay client, the dial registry and the ranked
+      candidates that `CallHopPath` read are questions of live's relay path (`Health`, `OnRelayChanged`), hop service
+      (`CanTakeHops`, `HostsHop`, `MayHostHop`, `OwnHopId`, `SeatPorts`) and ranking (`DialableHopIds`, `CanReach`,
+      `OnOurLan`), with hops named by peer id.
 - [x] `LiveInvitePolicy` (CT006) in conversation/types with its name functions and their test; messaging's preference
       and calls take it together (beside the mesh's word, deprecated: CURRENT_STATE § What C2 changed).
 

@@ -1,4 +1,5 @@
 #include "calls/hub/CallDirectPath.h"
+#include "live/types/LiveClock.h"
 #include "live/hub/LiveSenderInstance.h"
 
 #include "calls/CallMediaFrameContext.h"
@@ -30,8 +31,7 @@ namespace pp::calls {
 
 CallDirectPath::CallDirectPath(std::string call_id, CallDirectPathQueries& host, const ICallSessionReader& sessions,
                                ICallMediaKeyStore& media_keys, LiveSession& session, ILiveTransport& direct,
-                               const LivePairReachDeps& reach, const pp::adp::Clock& clock,
-                               const pp::adp::Clock& wait_clock)
+                               const LivePairReachDeps& reach, const LiveClock& clock, const LiveClock& wait_clock)
     : call_id_(std::move(call_id)),
       host_(host),
       sessions_(sessions),

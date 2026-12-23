@@ -3,9 +3,7 @@
 #include "calls/hub/LiveCallMedia.h"
 #include "calls/hub/CallDirectPath.h"
 #include "calls/hub/CallLivePolicy.h"
-#include "live/transport/MonotonicClock.h"
-#include "live/transport/MonotonicNowClock.h"
-#include "amp/L1/Clock.h"
+#include "live/testing/LiveManualClock.h"
 #include "live/LivePairPathLogic.h"
 #include "common/runtime/RuntimeOwnerExecutor.h"
 #include "live/types/MediaSessionsOwner.h"
@@ -585,9 +583,9 @@ protected:
    * The path's clocks: the process's (as CallDevice passes them) unless a test runs it on `manual_clock_`, which
    * starts at the process's time (the engine's own times are on it) and moves only when the test moves it.
    */
-  pp::adp::VirtualClock manual_clock_{util::MonotonicNowMs()};
-  const pp::adp::Clock* path_clock_ = &MonotonicNowClock::Process();
-  const pp::adp::Clock* wait_clock_ = &MonotonicClock::Process();
+  live_testing::LiveManualClock manual_clock_{util::MonotonicNowMs()};
+  const LiveClock* path_clock_ = &MonotonicNowLiveClock();
+  const LiveClock* wait_clock_ = &SteadyLiveClock();
   /** Before the path is built. */
   void UseManualClock() { path_clock_ = wait_clock_ = &manual_clock_; }
   /** The path's health tick, as its timer delivers it. */

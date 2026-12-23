@@ -1,4 +1,5 @@
 #include "live/hub/LiveFrameChannel.h"
+#include "live/types/LiveClock.h"
 
 #include "live/LiveSignalCodec.h"
 #include "mesh/l4/shared/MediaFrame.h"
@@ -25,7 +26,7 @@ uint64_t NewDataInstance() {
 
 LiveFrameChannel::LiveFrameChannel(std::string session_id, std::string frame_context,
                                    std::shared_ptr<LiveEngineHandle> engine, std::shared_ptr<LiveSendPort> send,
-                                   const pp::adp::Clock& clock)
+                                   const LiveClock& clock)
     : session_id_(std::move(session_id)),
       frame_context_(std::move(frame_context)),
       engine_(std::move(engine)),

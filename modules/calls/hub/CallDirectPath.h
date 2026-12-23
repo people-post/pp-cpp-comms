@@ -20,7 +20,7 @@
 #include "live/hub/LiveSession.h"
 #include "live/hub/LiveDoorway.h"
 #include "live/types/ILiveTransport.h"
-#include "amp/L1/Clock.h"
+#include "live/types/LiveClock.h"
 
 #include "common/Module.h"
 
@@ -72,14 +72,14 @@ class CallDirectPath : public Module {
 public:
   /**
    * The 1:1 path of `call_id` (V056): built for that call by its `CallMedia`, lives with it. Its clocks are its
-   * owner's (a test passes one `VirtualClock` for both): `clock` (`MonotonicNowClock` in the product) times the
-   * connect timeout, the stream gone and TX-only waits; `wait_clock` (`MonotonicClock`, steady_clock) the short waits
+   * owner's (a test passes one `LiveManualClock` for both): `clock` (`MonotonicNowLiveClock` in the product) times the
+   * connect timeout, the stream gone and TX-only waits; `wait_clock` (`SteadyLiveClock`, steady_clock) the short waits
    * that never span a suspend — a seed park, the inbound rebind throttle on the transport's I/O thread. Both are safe
    * to read from any thread and outlive the path and every callback it hands out.
    */
   CallDirectPath(std::string call_id, CallDirectPathQueries& host, const ICallSessionReader& sessions,
                  ICallMediaKeyStore& media_keys, LiveSession& session, ILiveTransport& direct,
-                 const LivePairReachDeps& reach, const pp::adp::Clock& clock, const pp::adp::Clock& wait_clock);
+                 const LivePairReachDeps& reach, const LiveClock& clock, const LiveClock& wait_clock);
   const std::string& CallId() const { return call_id_; }
   /** The call's "the hop carries its media" flag: once set, 1:1 frames are dropped (before any traffic). */
   void SetHopCarriesMediaFlag(std::shared_ptr<const std::atomic<bool>> flag) {
@@ -385,9 +385,9 @@ private:
   std::shared_ptr<LiveEngineHandle> engine_;
   ILiveTransport& direct_;
   /** Monotonic ms that count a suspend (the constructor says which waits). */
-  const pp::adp::Clock& clock_;
+  const LiveClock& clock_;
   /** Monotonic ms for short waits (steady_clock in the product); read on I/O threads too. */
-  const pp::adp::Clock& wait_clock_;
+  const LiveClock& wait_clock_;
   CallDirectArmingPorts arming_;
   OwnerOutbox<DirectReport> reports_;
   CallDirectSeatPorts seat_;

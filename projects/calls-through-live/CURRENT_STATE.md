@@ -63,11 +63,15 @@ Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
   - `CallStack` lets a lent binding go at the end of `ResetSessions` and of `Shutdown`; its owner closes it then.
   - `LiveHost::StartTransport` takes the binding. `CallStack::BindTestMediaPath` and `LocalMeshView` went: a test stands
     in for the mesh on the binding (`BindTestPath`) and for the transport on the stack (`BindTestTransport`).
+- **No mesh word reaches calls through a live header.** The include check sees only direct includes, and the first
+  account of C2 missed what calls still read through live's: the mesh's clock, its relay client, its dial registry and
+  its hop candidates. Outside the deprecated surface (C4) calls now name only `MediaChannel` (CT005) and identity's
+  `ContactIdKind` (its own step). Live's hub takes `LiveClock` everywhere; `MonotonicNowClock` went.
 - **Two of CT003's names stay in calls, without the mesh.** `CallMeshGlue` is calls' own ports now (what a call asks of
   this node, answered by the binding, the app and the stack) and names no mesh type; its tests and a probe outside this
   repository fill single members of it. `CallDirectPathDeps` holds the transport, live's `LivePairReachDeps` and calls'
   own policy. `LocalNetworkReaction` stays, deprecated, until C4's removal: it is the way for a stack that makes its own
-  binding.
+  binding (CT003's amendment has the first two).
 
 - **Live's reach signals sit behind a carrier port.** `LiveReachSignaling` holds the mesh's punch exchange and
   relay hint (behind its own `Mesh` part, so its header names no mesh type); calls' `CallReachSignals` is its

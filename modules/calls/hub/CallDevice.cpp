@@ -22,8 +22,7 @@
 #include "core/people/MeshHopPolicy.h"
 #include "common/runtime/AppRuntime.h"
 #include "common/Utilities.h"
-#include "live/transport/MonotonicClock.h"
-#include "live/transport/MonotonicNowClock.h"
+#include "live/types/LiveClock.h"
 
 #include <algorithm>
 #include <type_traits>
@@ -624,8 +623,8 @@ std::unique_ptr<CallDirectPath> CallDevice::MakeDirectPath(const std::string& ca
   }
   // The path's clocks are this process's: the one util::MonotonicNowMs reads, and steady_clock for its short waits.
   auto path = std::make_unique<CallDirectPath>(call_id, AsDirectPathQueries(), sessions_, media_keys_, session,
-                                               *direct_deps_.transport, direct_deps_.reach,
-                                               MonotonicNowClock::Process(), MonotonicClock::Process());
+                                               *direct_deps_.transport, direct_deps_.reach, MonotonicNowLiveClock(),
+                                               SteadyLiveClock());
   path->SetOutbox(outbox_.For<DirectPathEvent>([call_id, serial](DirectPathEvent event) {
     return SessionEvent{session_event::ForDirectPath{call_id, serial, std::move(event)}};
   }));
@@ -644,7 +643,7 @@ std::unique_ptr<CallHopPath> CallDevice::MakeHopPath(const std::string& call_id,
                                                      LiveSession& session,
                                                      std::shared_ptr<std::atomic<bool>> hop_carries_media) {
   auto path = std::make_unique<CallHopPath>(call_id, sessions_, workflow_, contacts_, session, hop_service_,
-                                            MonotonicNowClock::Process());
+                                            MonotonicNowLiveClock());
   path->SetCarriesMediaFlag(std::move(hop_carries_media));
   path->SetOutbox(outbox_.For<HopPathEvent>([call_id, serial](HopPathEvent event) {
     return SessionEvent{session_event::ForHopPath{call_id, serial, std::move(event)}};

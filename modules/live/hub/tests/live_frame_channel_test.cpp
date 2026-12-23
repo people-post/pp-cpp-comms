@@ -1,7 +1,6 @@
 #include "live/hub/LiveFrameChannel.h"
 #include "live/testing/FakeSessionEngine.h"
-#include "live/transport/MonotonicNowClock.h"
-#include "amp/L1/Clock.h"
+#include "live/testing/LiveManualClock.h"
 
 #include "mesh/l4/shared/MediaFrame.h"
 #include "mesh/types/MediaChannel.h"
@@ -37,9 +36,9 @@ using live_testing::FakeSessionEngine;
 // calls' group path runs it under the call's frame context ("call-media-sfu|<call id>").
 class LiveFrameChannelTest : public ::testing::Test {
 protected:
-  void SetUp() override { channel_ = MakeChannel("call:hop", MonotonicNowClock::Process()); }
+  void SetUp() override { channel_ = MakeChannel("call:hop", MonotonicNowLiveClock()); }
 
-  std::shared_ptr<LiveFrameChannel> MakeChannel(const std::string& session_id, const pp::adp::Clock& clock) {
+  std::shared_ptr<LiveFrameChannel> MakeChannel(const std::string& session_id, const LiveClock& clock) {
     return std::make_shared<LiveFrameChannel>(session_id, RelayContext(session_id),
                                               std::make_shared<LiveEngineHandle>(session_id, engine_), nullptr, clock);
   }
@@ -164,7 +163,7 @@ TEST_F(LiveFrameChannelTest, NoKeyNothingIsSent) {
 // changes the frame's header, its stream, its context or its seal fails here.
 TEST_F(LiveFrameChannelTest, ItsSealedFrameIsTheOnePinned) {
   SentFramesRelay relay;
-  auto channel = MakeChannel("call:pin", MonotonicNowClock::Process());
+  auto channel = MakeChannel("call:pin", MonotonicNowLiveClock());
   UseRelay(relay, *channel);
   channel->SetLocalStreamId(2267157479u); // PublisherStreamIdForIdentity("alice")
   auto keys = std::make_shared<LiveKeyRing>();
@@ -341,7 +340,7 @@ protected:
     RelayFrameLivenessTest::TearDown();
   }
 
-  pp::adp::VirtualClock clock_{50'000};
+  live_testing::LiveManualClock clock_{50'000};
 };
 
 TEST_F(RelayChannelOnAManualClockTest, AFrameIsNotedAtTheChannelsTime) {

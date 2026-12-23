@@ -2,7 +2,7 @@
 
 #include "common/runtime/OwnerOutbox.h"
 #include "live/LiveSignalCodec.h"
-#include "live/transport/MonotonicNowClock.h"
+#include "live/types/LiveClock.h"
 #include "mesh/media_plane/MeshMediaRelay.h"
 
 #include "crypto/MlDsa.h"
@@ -130,7 +130,7 @@ void LabLive::Live(const Object& cmd) {
   }
   session_ = std::make_unique<live::LiveSession>(session_id_, host_.SessionEngine(), policy_);
   session_->SetOutbox(MakeOwnerOutbox<live::LiveEvent>(tasks_, [this](live::LiveEvent& event) { OnEvent(event); }));
-  session_->SetDataClock(&live::MonotonicNowClock::Process());
+  session_->SetDataClock(&live::MonotonicNowLiveClock());
   session_->EnableDataChannel(kLabChannel);
   if (const pp::common::Array* members = cmd.getArray("members")) {
     for (const Value& member : members->elements) {
@@ -154,7 +154,7 @@ void LabLive::Live(const Object& cmd) {
   spec.key = std::vector<uint8_t>(32, 0x44); // the link's session key: the lab's devices share it
   spec.seat_ports = [device = &host_.Device()]() { return device->Relay()->ports; };
   spec.send = host_.Device().Relay()->send;
-  spec.clock = &live::MonotonicNowClock::Process();
+  spec.clock = &live::MonotonicNowLiveClock();
   session_->StartInBand(std::move(spec), [this](Roe<void> seated) {
     seated_ = static_cast<bool>(seated);
     emit_(Answer("live", seated));

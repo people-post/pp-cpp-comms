@@ -5,7 +5,7 @@
 #include "calls/testing/call_stack_compose_support.h"
 #include "calls/testing/InMemoryCallStores.h"
 #include "media/MediaEngineAdapter.h"
-#include "amp/L1/Clock.h"
+#include "live/testing/LiveManualClock.h"
 
 #include <gtest/gtest.h>
 
@@ -69,7 +69,7 @@ protected:
   InMemoryCallMediaKeyStore keys_;
   FakeCallMediaTransport transport_;
   FakeDialRegistry dial_;
-  pp::adp::VirtualClock clock_{1'000};
+  live_testing::LiveManualClock clock_{1'000};
   DirectQueries queries_;
   std::vector<DirectPathEvent> path_events_;
   CallMediaResources with_seat_;

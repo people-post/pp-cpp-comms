@@ -1,4 +1,5 @@
 #include "live/hub/LivePairPath.h"
+#include "live/types/LiveClock.h"
 #include "live/SeedParkOutcome.h"
 #include "live/hub/LiveMeshValues.h"
 
@@ -35,7 +36,7 @@ logging::Logger& ReceiveLog() {
 } // namespace
 
 LivePairPath::LivePairPath(LiveSessionId session, const ILivePolicy& policy, ILiveTransport& transport,
-                           const LivePairReachDeps& reach, const pp::adp::Clock& wait_clock)
+                           const LivePairReachDeps& reach, const LiveClock& wait_clock)
     : transport_(transport),
       wait_clock_(wait_clock),
       reach_(MeshReachPorts(reach)),
@@ -436,7 +437,7 @@ void LivePairPath::Finish(LiveTransportRoe result) {
 }
 
 void LivePairPath::Receive(ReceiveGate& gate, LiveEngineHandle& engine,
-                           const OwnerOutbox<LivePairStreamUnbound>& unbound, const pp::adp::Clock& wait_clock,
+                           const OwnerOutbox<LivePairStreamUnbound>& unbound, const LiveClock& wait_clock,
                            const std::string& session_id, const uint32_t fixed_stream, const uint8_t channel,
                            const LiveFrameInfo& info, const std::vector<uint8_t>& payload) {
   // The data plane stays on I/O, like the relay seat's frames: only atomics and the engine's thread-safe surface here.

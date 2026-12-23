@@ -81,6 +81,17 @@ void ApplyPathPolicy(mesh::PeerReachRequest& request, const LivePairIntent& inte
 
 } // namespace
 
+LiveRelayHealth LiveRelayHealthOf(const mesh::MediaRelayClientHealth& relay) {
+  LiveRelayHealth health;
+  health.attached = relay.attached;
+  health.link = LiveLinkCounters{.available = relay.link_available,
+                                 .link_id = relay.link_id,
+                                 .reliable_sent = relay.reliable_sent,
+                                 .retransmits = relay.retransmits,
+                                 .srtt_ms = relay.srtt_ms};
+  return health;
+}
+
 mesh::PeerReachPorts MeshReachPorts(const LivePairReachDeps& deps) {
   return {deps.dial, deps.circuit_reach, deps.lane, deps.local_listen_addrs, deps.now_ms};
 }

@@ -137,6 +137,10 @@ bool PreferLocalAllowedForScope(LiveHopScope scope, bool prefer_local_as_hop, co
   return mesh::MultiaddrHasPublicDialHost(local_advertise_ma);
 }
 
+bool IsPrivateHopMa(const std::string& hop_multiaddr) {
+  return !hop_multiaddr.empty() && mesh::MultiaddrHasPrivateIpv4Host(hop_multiaddr);
+}
+
 bool GuestMayDialPrivateHopMa(const std::string& hop_multiaddr, const std::vector<std::string>& local_mas) {
   if (hop_multiaddr.empty() || !mesh::MultiaddrHasPrivateIpv4Host(hop_multiaddr)) {
     return true;

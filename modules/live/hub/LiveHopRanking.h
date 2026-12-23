@@ -26,6 +26,12 @@ public:
   std::vector<mesh::MeshHopCandidate> Ranked() const;
   /** A hop we could move to now (or we host one). */
   bool HasCandidates() const;
+  /** The ranked hops this device can dial now, best first, by peer id. */
+  std::vector<std::string> DialableHopIds() const;
+  /** `hop_peer_id` can be dialled, or has an address to dial. */
+  bool CanReach(const std::string& hop_peer_id) const;
+  /** `peer_id` is on this device's LAN (V035: seen there, not only by its address). */
+  bool OnOurLan(const std::string& peer_id) const;
   /** A dialable multiaddr for `hop_peer_id` (ranked candidates, then the dial registry); empty if none. */
   std::string HopMultiaddr(const std::string& hop_peer_id) const;
 

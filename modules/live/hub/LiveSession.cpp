@@ -1,4 +1,5 @@
 #include "live/hub/LiveSession.h"
+#include "live/types/LiveClock.h"
 
 #include "live/types/MediaRelayStream.h"
 #include "live/types/MediaSessionsOwner.h"
@@ -398,7 +399,7 @@ void LiveSession::StepData() {
   }
 }
 
-void LiveSession::SetDataClock(const pp::adp::Clock* clock) {
+void LiveSession::SetDataClock(const LiveClock* clock) {
   data_clock_ = clock;
   data_->SetClock(clock);
   BindDataEvents();

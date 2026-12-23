@@ -9,6 +9,8 @@
 #include "mesh/host/LocalNetworkChange.h"
 #include "mesh/l4/media_relay/MediaRelayTypes.h"
 #include "live/hub/LivePairReachDeps.h"
+#include "live/types/LiveHealth.h"
+#include "mesh/l4/media_relay/client/IMediaRelayClient.h"
 #include "mesh/reach/PeerReachCoordinator.h"
 #include "mesh/reach/SignalingPunchExchange.h"
 
@@ -35,6 +37,9 @@ mesh::PunchSignal MeshPunchSignal(const LivePunchSignal& signal);
  */
 LiveNetworkChange LiveNetworkChangeOf(const MobilityAttachment& attachment,
                                       const mesh::LocalNetworkChange* mesh_change);
+
+/** A relay session's health as the mesh's client reports it. */
+LiveRelayHealth LiveRelayHealthOf(const mesh::MediaRelayClientHealth& relay);
 
 /** The coordinator's ports for a pair's reach. */
 mesh::PeerReachPorts MeshReachPorts(const LivePairReachDeps& deps);

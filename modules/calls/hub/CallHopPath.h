@@ -28,7 +28,7 @@
 #include "live/LiveMediaClaim.h"
 #include "live/LiveSessionPath.h"
 #include "calls/CallParticipantLiveness.h"
-#include "amp/L1/Clock.h"
+#include "live/types/LiveClock.h"
 
 #include "common/Error.h"
 #include "common/Module.h"
@@ -45,7 +45,6 @@
 #include <unordered_set>
 #include <vector>
 #include <chrono>
-#include "mesh/media_plane/MediaRelayAttach.h"
 #include "live/hub/LiveFrameChannel.h"
 #include "calls/types/Names.h"
 
@@ -94,12 +93,12 @@ public:
   /**
    * The group path of `call_id` (V056): built for that call by its `CallMedia`, lives with it. `session` is the call's
    * live session (live-sessions S3): the path drives the engine through its handle, seals and opens with its one key
-   * ring and steps its participants' clocks; it outlives the path. `clock` (its owner's: `MonotonicNowClock` in the
-   * product, a test's `VirtualClock`) times the attach wait, liveness, adaptation and the keys' windows, and its media
+   * ring and steps its participants' clocks; it outlives the path. `clock` (its owner's: `MonotonicNowLiveClock` in the
+   * product, a test's `LiveManualClock`) times the attach wait, liveness, adaptation and the keys' windows, and its media
    * channel's on the data threads; it outlives the path and its channel.
    */
   CallHopPath(std::string call_id, const ICallSessionReader& sessions, ICallSessionNotes& notes,
-              const IContactBook& contacts, LiveSession& session, LiveHopService& hops, const pp::adp::Clock& clock);
+              const IContactBook& contacts, LiveSession& session, LiveHopService& hops, const LiveClock& clock);
   const std::string& CallId() const { return call_id_; }
   ~CallHopPath() override;
   CallHopPath(const CallHopPath&) = delete;
@@ -259,7 +258,6 @@ private:
   void RefuseGuest(const hop_path_event::RefuseGuest& refuse_event);
   /** Run `step` as the next event (owner). */
   void Defer(std::function<void()> step);
-  std::vector<std::string> DialableHopPeerIds() const;
   /**
    * A migrate finished with its generation current: release the flight. True when the call is on the hop now (the
    * attach wait, subscriptions and the deferred attach settled, the ring refreshed) — nothing more to do.
@@ -484,11 +482,10 @@ private:
   SharedPorts<CallHopArmingPorts> arming_;
   /** The device's hop side (V056): relay client / hop discovery, ranking and V050 planning. */
   LiveHopService& hops_;
-  const MediaRelayDeps& relay_deps_;
   LiveHopRanking& ranking_;
   LiveHopPlanning& planning_;
   /** The path's clock (monotonic ms; any thread may read it). */
-  const pp::adp::Clock& clock_;
+  const LiveClock& clock_;
   /**
    * The call's seat on its hop (live's LiveRelaySeat, the session's since live-sessions S5c): the attach, the frame
    * reader, the subscriptions and the transport-loss watch, on the device's relay client (read each time from the
@@ -556,7 +553,7 @@ private:
    */
   LiveRelayPath& path_ = OpenRelayPath();
   /** The hop pick on this path (live's; calls say who picks and when). */
-  LiveHopPick pick_{relay_deps_, ranking_, path_};
+  LiveHopPick pick_{hops_.RelayDeps(), ranking_, path_};
 };
 
 } // namespace pp::calls

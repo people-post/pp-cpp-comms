@@ -1,6 +1,6 @@
 #include "calls/hub/CallMedia.h"
 
-#include "live/transport/MonotonicNowClock.h"
+#include "live/types/LiveClock.h"
 
 #include "calls/hub/CallDirectPath.h"
 #include "calls/hub/CallHopPath.h"
@@ -58,7 +58,7 @@ CallMedia::CallMedia(std::string call_id, CallMediaResources& resources)
   }
   // The call's data channel (TC009): carried on either path, its wake on the paths' clock.
   session_.EnableDataChannel(kCallDataChannel);
-  session_.SetDataClock(&MonotonicNowClock::Process());
+  session_.SetDataClock(&MonotonicNowLiveClock());
 }
 
 Roe<void> CallMedia::SendData(const std::vector<uint8_t>& message, const uint16_t lifetime_ms) {

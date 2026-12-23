@@ -191,5 +191,23 @@ TEST(LiveMeshValues, ALinkKindKeepsAPunchedDirectLink) {
   EXPECT_EQ(LivePairLinkOf(mesh::PeerLinkKind::Unknown).kind, LiveLinkKind::Unknown);
 }
 
+TEST(LiveMeshValuesTest, ARelaysHealthIsItsSessionAndTheLinkToIt) {
+  mesh::MediaRelayClientHealth relay;
+  relay.attached = true;
+  relay.link_available = true;
+  relay.link_id = 7;
+  relay.reliable_sent = 100;
+  relay.retransmits = 3;
+  relay.srtt_ms = 42;
+  const LiveRelayHealth health = LiveRelayHealthOf(relay);
+  EXPECT_TRUE(health.attached);
+  EXPECT_TRUE(health.link.available);
+  EXPECT_EQ(health.link.link_id, 7u);
+  EXPECT_EQ(health.link.reliable_sent, 100u);
+  EXPECT_EQ(health.link.retransmits, 3u);
+  EXPECT_EQ(health.link.srtt_ms, 42);
+  EXPECT_FALSE(LiveRelayHealthOf({}).link.available) << "attached to this device's own hop: no link";
+}
+
 } // namespace
 } // namespace pp::live

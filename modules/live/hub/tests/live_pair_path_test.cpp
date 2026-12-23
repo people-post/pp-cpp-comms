@@ -13,7 +13,7 @@
 #include "common/runtime/AppRuntime.h"
 #include "core/diagnostics/DiagnosticsSelfCheck.h"
 #include "core/diagnostics/LogFile.h"
-#include "amp/L1/Clock.h"
+#include "live/testing/LiveManualClock.h"
 #include "mesh/reach/PeerReachCoordinator.h"
 
 #include "mesh/types/MediaChannel.h"
@@ -134,7 +134,7 @@ protected:
 
   std::unique_ptr<FakePairDial> dial_;
   std::unique_ptr<FakePairCircuitReach> circuit_;
-  pp::adp::VirtualClock wait_clock_{1'000};
+  live_testing::LiveManualClock wait_clock_{1'000};
   std::unique_ptr<FakePairTransport> transport_;
   live_testing::FakeLivePolicy policy_;
   std::unique_ptr<LivePairPath> connect_;
@@ -585,7 +585,7 @@ protected:
   LivePairPath::ReceiveGate gate_;
   std::shared_ptr<std::atomic<int>> asks_ = std::make_shared<std::atomic<int>>(0);
   OwnerOutbox<LivePairStreamUnbound> unbound_ = CountingOutbox(asks_);
-  pp::adp::VirtualClock clock_{10'000};
+  live_testing::LiveManualClock clock_{10'000};
 };
 
 // The data track (traffic-classes TC009): a pair's data frame goes to the session's data track, never the engine, and

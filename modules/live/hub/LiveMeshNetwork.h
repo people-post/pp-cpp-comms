@@ -72,7 +72,8 @@ struct LiveDirectAnswer {
  * - **The owner's order.** Every product on live stops, then `Close`, then the mesh's objects go. One per profile: a new
  *   one may be made on the same connectivity once this one is closed.
  * - **After `Close`** each question has an empty answer, no direct path is allowed, and each request fails: a product
- *   that still asks reaches no mesh object. What it handed out before (`PairReach`, `HopRelay`) must have been let go.
+ *   that still asks reaches no mesh object. What it handed out before (`PairReach`, `HopRelay`,
+ *   and `ReachPorts`, which holds the binding itself) must have been let go.
  *
  * Threading: `Make`, `Close` and `BindTestPath` on a product's owner or the app's threads, never the mesh's lane (they
  * set the connectivity's hooks and wait for it). The questions are safe from any thread before `Close`: they read

@@ -11,7 +11,8 @@
 #include "live/LiveIds.h"
 #include "live/ParticipantLiveness.h"
 #include "live/LiveKeyRing.h"
-#include "amp/L1/Clock.h"
+#include "live/types/LiveClock.h"
+#include "live/types/LiveHealth.h"
 #include "common/runtime/OwnerOutbox.h"
 #include "common/runtime/OwnerSteps.h"
 #include "mesh/media_plane/MediaRelayAttach.h"
@@ -200,7 +201,7 @@ public:
   LiveRelayPath(LiveSessionId session, LiveFrameChannel& channel, LiveRelaySeat& seat, LiveEngineHandle& engine,
                 std::shared_ptr<LiveKeyRing> keys, ILiveParticipantsOwner& participants,
                 ParticipantLivenessWatch& liveness, ILiveSignals& signals, const ILivePolicy& policy,
-                const pp::adp::Clock& clock);
+                const LiveClock& clock);
   LiveRelayPath(const LiveRelayPath&) = delete;
   LiveRelayPath& operator=(const LiveRelayPath&) = delete;
 
@@ -355,6 +356,14 @@ public:
   bool OnRemoteSeat() const { return remote_seat_active_; }
   /** The session's media stopped: no seat, no remote seat. */
   void ForgetSeat();
+  /**
+   * The device's relay client was replaced (the mesh rewired, or stopped and started), `send` its port: the frames go
+   * there and its loss is watched. A client with no session now under a held seat is a lost seat (its loss came while
+   * nobody watched), and is taken again as one.
+   */
+  void OnRelayChanged(std::shared_ptr<LiveSendPort> send);
+  /** The seat's health: its relay session, the link to it, the frames no key opened; empty while not seated. */
+  LiveRelayHealth Health() const;
   /** Announce this device's seat on `target`'s relay (its publisher stream), while seated with a stream. */
   void AnnounceSeat(const LiveSeatNotice& target);
   /**
@@ -507,7 +516,7 @@ private:
   ParticipantLivenessWatch& liveness_;
   ILiveSignals& signals_;
   const ILivePolicy& policy_;
-  const pp::adp::Clock& clock_;
+  const LiveClock& clock_;
   LiveRelayPathPorts ports_;
   ILiveRelayPathHost* host_ = nullptr;
   OwnerSteps steps_;

@@ -65,6 +65,11 @@ connectivity's local view); the network change is posted to each user's owner, n
 it in place of the mesh pointers; `CallMediaPlane`, `CallMeshGlue`, the paths' deps headers and `LocalNetworkReaction`
 leave calls.
 
+**Amended 2026-12-23 (C2, settled in review):** `CallMeshGlue` and `CallDirectPathDeps` stay in calls as calls' own
+ports, and name no mesh type. A punch request has one answer, so a second product that takes them is refused: for now
+the first product to take punch requests has them all. When a second one needs them, a request goes to the user that has
+a session with that target, not to whoever subscribed first (a direction, not built).
+
 **Rationale:** wiring the mesh is no call's job. One object, built by whoever owns the mesh, serves every product on
 live, and is the one place step 3 rewires.
 **Alternatives:** the wiring in `net_binding` (records' binding; live is the realtime binding already); the app wiring

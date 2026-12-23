@@ -94,6 +94,25 @@ void LiveRelayPath::TakeSeat(LiveSeatAttach at, std::function<void(Roe<void>)> d
   }
 }
 
+void LiveRelayPath::OnRelayChanged(std::shared_ptr<LiveSendPort> send) {
+  channel_.SetSendPort(std::move(send)); // the old client's port closed with the swap
+  seat_.UnwatchLoss();                   // no-op when the deps' owner unwatched before it swapped them
+  seat_.WatchLoss();
+  if (const mesh::IMediaRelayClient* relay = seat_.Relay(); relay && !relay->IsAttached()) {
+    OnSeatLost();
+  }
+}
+
+LiveRelayHealth LiveRelayPath::Health() const {
+  const mesh::IMediaRelayClient* relay = seat_.Relay();
+  if (!relay || !Seated()) {
+    return {};
+  }
+  LiveRelayHealth health = LiveRelayHealthOf(relay->HealthSnapshot());
+  health.unopened_frames = channel_.UnopenedFrames();
+  return health;
+}
+
 LiveRelayPath::AttachStart LiveRelayPath::BeginAttach(const LiveSeatNotice& target) {
   if (LiveOnSeat()) {
     // Never a parallel take while the seat carries the media (a second attach would detach the one receiving).

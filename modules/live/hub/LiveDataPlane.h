@@ -1,6 +1,6 @@
 #pragma once
 
-#include "amp/L1/Clock.h"
+#include "live/types/LiveClock.h"
 #include "live/LiveDataTrack.h"
 
 #include <atomic>
@@ -48,7 +48,7 @@ public:
    * The clock every time of the receiving end is on (lent; it outlives the plane). Without one, the times callers pass
    * are used (tests); with one, a path's own clock never mixes in.
    */
-  void SetClock(const pp::adp::Clock* clock) { clock_.store(clock); }
+  void SetClock(const LiveClock* clock) { clock_.store(clock); }
 
   const LiveDataTiming& Timing() const { return timing_; }
   void SetHandlers(OnMessage on_message, OnLost on_lost);
@@ -85,12 +85,12 @@ public:
 
 private:
   int64_t Now(const int64_t fallback) const {
-    const pp::adp::Clock* clock = clock_.load();
+    const LiveClock* clock = clock_.load();
     return clock ? clock->NowMs() : fallback;
   }
 
   const LiveDataTiming timing_;
-  std::atomic<const pp::adp::Clock*> clock_{nullptr};
+  std::atomic<const LiveClock*> clock_{nullptr};
   LiveDataReceiver receiver_;
   mutable std::mutex mu_;
   OnMessage on_message_;

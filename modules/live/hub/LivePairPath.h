@@ -2,7 +2,7 @@
 
 #include "live/hub/LiveDataPlane.h"
 
-#include "amp/L1/Clock.h"
+#include "live/types/LiveClock.h"
 #include "live/types/ILiveTransport.h"
 #include "live/hub/LiveConnectDiag.h"
 #include "live/hub/LiveEngineHandle.h"
@@ -96,7 +96,7 @@ public:
    * suspend); it is read on the park's thread and outlives the park.
    */
   LivePairPath(LiveSessionId session, const ILivePolicy& policy, ILiveTransport& transport,
-               const LivePairReachDeps& reach, const pp::adp::Clock& wait_clock);
+               const LivePairReachDeps& reach, const LiveClock& wait_clock);
 
   /** A peer reach that found no link, as this layer's code (a coded failure: wrap the child). */
   static LiveTransportFailure WrapReachFailure(const mesh::PeerReachCoordinator::Failure& child);
@@ -211,7 +211,7 @@ public:
    * engine, and it marks no one heard (V067 is audio's and video's).
    */
   static void Receive(ReceiveGate& gate, LiveEngineHandle& engine, const OwnerOutbox<LivePairStreamUnbound>& unbound,
-                      const pp::adp::Clock& wait_clock, const std::string& session_id, uint32_t fixed_stream,
+                      const LiveClock& wait_clock, const std::string& session_id, uint32_t fixed_stream,
                       uint8_t channel, const LiveFrameInfo& info, const std::vector<uint8_t>& payload);
 
   void SetPolicy(const ILivePolicy& policy) { policy_ = &policy; }
@@ -325,7 +325,7 @@ private:
   void CancelTimers();
   const char* Role() const;
   ILiveTransport& transport_;
-  const pp::adp::Clock& wait_clock_;
+  const LiveClock& wait_clock_;
   mesh::PeerReachCoordinator reach_;
   std::shared_ptr<SeedPark> seed_park_ = std::make_shared<SeedPark>();
   /** The session's path epoch the running sequence was started under (0: none runs). */

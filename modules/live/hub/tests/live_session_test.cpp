@@ -7,7 +7,7 @@
 #include "live/testing/FakeLiveSignals.h"
 #include "live/testing/FakeSessionEngine.h"
 
-#include "amp/L1/Clock.h"
+#include "live/testing/LiveManualClock.h"
 
 #include <gtest/gtest.h>
 
@@ -323,7 +323,7 @@ TEST(LiveSessionTest, TheSessionHoldsTheRelayPathItsProductOpens) {
   const FakeLivePolicy policy = Policy();
   LiveSession session("session:1", engine, policy);
   live_testing::FakeLiveSignals signals;
-  pp::adp::VirtualClock clock;
+  live_testing::LiveManualClock clock;
   std::optional<Roe<void>> refused;
   session.TakeSeat({}, [&](Roe<void> r) { refused = std::move(r); });
   ASSERT_TRUE(refused.has_value());
@@ -352,7 +352,7 @@ TEST(LiveSessionTest, AnUnwatchedParticipantsStreamGoesWithTheirRemoval) {
   const FakeLivePolicy policy = Policy();
   LiveSession session("session:1", engine, policy);
   live_testing::FakeLiveSignals signals;
-  pp::adp::VirtualClock clock;
+  live_testing::LiveManualClock clock;
   LiveRelayPathSpec spec;
   spec.frame_context = "frames|session:1";
   spec.seat_ports = []() { return mesh::MediaRelayAttachPorts{}; };
@@ -382,7 +382,7 @@ TEST(LiveSessionTest, ARemovalNamedByTheParticipantsOwnIdDropsTheirStream) {
   const FakeLivePolicy policy = Policy();
   LiveSession session("session:1", engine, policy);
   live_testing::FakeLiveSignals signals;
-  pp::adp::VirtualClock clock;
+  live_testing::LiveManualClock clock;
   LiveRelayPathSpec spec;
   spec.frame_context = "frames|session:1";
   spec.seat_ports = []() { return mesh::MediaRelayAttachPorts{}; };
@@ -420,7 +420,7 @@ TEST(LiveSessionTest, TheDataTrackSpeaksThroughTheOutboxAndArmsItsOwnWake) {
   };
   sink.cancel = [](OwnerExecutor::TimerId) {};
   session.SetOutbox(OwnerOutbox<LiveEvent>(std::move(sink)));
-  pp::adp::VirtualClock clock(5'000);
+  live_testing::LiveManualClock clock(5'000);
   session.SetDataClock(&clock);
   session.EnableDataChannel(0);
 

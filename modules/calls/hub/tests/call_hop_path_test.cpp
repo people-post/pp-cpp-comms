@@ -2,8 +2,7 @@
 #include "calls/testing/ConfiguredSeeds.h"
 #include "calls/hub/CallPlannedHopOf.h"
 #include "calls/hub/CallHopPath.h"
-#include "live/transport/MonotonicNowClock.h"
-#include "amp/L1/Clock.h"
+#include "live/testing/LiveManualClock.h"
 #include "live/hub/LiveHopRelayDeps.h"
 #include "calls/hub/CallLivePolicy.h"
 #include "live/LiveMediaClaim.h"
@@ -103,9 +102,9 @@ public:
     call_media.BindDirectPathFactory([this, &sessions, &keys](const std::string& call_id, uint64_t,
                                                               LiveSession& session,
                                                               std::shared_ptr<std::atomic<bool>> carries) {
-      auto path = std::make_unique<CallDirectPath>(call_id, *this, sessions, keys, session, direct_transport,
-                                                   LivePairReachDeps{}, MonotonicNowClock::Process(),
-                                                   MonotonicNowClock::Process());
+      auto path =
+          std::make_unique<CallDirectPath>(call_id, *this, sessions, keys, session, direct_transport,
+                                           LivePairReachDeps{}, MonotonicNowLiveClock(), MonotonicNowLiveClock());
       path->SetHopCarriesMediaFlag(std::move(carries));
       return path;
     });
@@ -566,8 +565,8 @@ protected:
    * The group path's clock: the process's (as CallDevice passes it) unless a test runs it on `manual_clock_`, which
    * starts at the process's time (the engine's own times are on it) and moves only when the test moves it.
    */
-  pp::adp::VirtualClock manual_clock_{util::MonotonicNowMs()};
-  const pp::adp::Clock* path_clock_ = &MonotonicNowClock::Process();
+  live_testing::LiveManualClock manual_clock_{util::MonotonicNowMs()};
+  const LiveClock* path_clock_ = &MonotonicNowLiveClock();
   std::filesystem::path data_dir_;
   std::unique_ptr<InMemoryConversationStore> store_;
   std::unique_ptr<InMemoryCallSessionStore> sessions_;

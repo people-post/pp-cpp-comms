@@ -6,19 +6,12 @@
 
 [calls]
 # amp/ and mesh proper in calls: projects/calls-through-live empties and closes it.
-calls/hub/CallDirectPath.h amp/L1/Clock.h
-calls/hub/CallHopPath.cpp mesh/media_plane/MediaRelayAttach.h
-calls/hub/CallHopPath.h amp/L1/Clock.h
-calls/hub/CallHopPath.h mesh/media_plane/MediaRelayAttach.h
 calls/hub/LocalNetworkReaction.h mesh/host/LocalNetworkChange.h
-calls/hub/tests/call_direct_path_test.cpp amp/L1/Clock.h
 calls/hub/tests/call_group_bed.h mesh/l4/media_relay/client/IMediaRelayClient.h
 calls/hub/tests/call_group_stack_compose_test.cpp mesh/l4/media_relay/client/IMediaRelayClient.h
-calls/hub/tests/call_hop_path_test.cpp amp/L1/Clock.h
 calls/hub/tests/call_hop_path_test.cpp mesh/l4/shared/MediaFrame.h
 calls/hub/tests/call_live_sim_fixtures.h mesh/l4/shared/MediaFrame.h
 calls/hub/tests/call_live_sim_fixtures.h mesh/media_plane/MediaRelayAttach.h
-calls/hub/tests/call_media_test.cpp amp/L1/Clock.h
 calls/hub/tests/live_timing_pins_test.cpp mesh/live/LivePathLogic.h
 calls/testing/ConfiguredSeeds.h mesh/host/MeshBootstrap.h
 
@@ -32,7 +25,6 @@ account/hub/PeopleSearch.h mesh/types/IDirectoryClient.h
 calls/CallTypes.h mesh/types/AddressDisclosure.h
 calls/hub/CallDirectPath.cpp mesh/types/MediaChannel.h
 calls/hub/CallHopPath.cpp mesh/types/MediaChannel.h
-calls/hub/CallHopPath.cpp mesh/types/MeshHopDial.h
 calls/hub/CallStack.h mesh/types/AddressDisclosure.h
 calls/hub/tests/call_hop_path_test.cpp mesh/types/MediaChannel.h
 delivery/OurNodeRelays.cpp mesh/types/RelayNames.h

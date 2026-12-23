@@ -6,7 +6,7 @@
 #include "live/testing/FakeLivePolicy.h"
 #include "live/testing/PairPathFakes.h"
 
-#include "amp/L1/Clock.h"
+#include "live/testing/LiveManualClock.h"
 
 #include <gtest/gtest.h>
 
@@ -46,7 +46,7 @@ struct PairRig {
       : path("session:1", policy, transport, LivePairReachDeps{&dial, circuit ? &circuit_reach : nullptr}, clock) {}
   live_testing::FakePairDial dial;
   live_testing::FakePairCircuitReach circuit_reach{dial};
-  pp::adp::VirtualClock clock{1'000};
+  live_testing::LiveManualClock clock{1'000};
   live_testing::FakePairTransport transport;
   LivePairPath path;
 };

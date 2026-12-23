@@ -1,6 +1,7 @@
 #pragma once
 
 #include "media/types/IMediaSessionEngine.h"
+#include "live/types/LiveClock.h"
 #include "media/types/MediaPacket.h"
 #include "live/hub/ILivePolicy.h"
 #include "live/hub/LiveDataPlane.h"
@@ -49,7 +50,7 @@ struct LiveRelayPathSpec {
   /** The device's relay client and dial registry, read at each attach. */
   LiveRelaySeat::PortsFn seat_ports;
   ILiveSignals* signals = nullptr;
-  const pp::adp::Clock* clock = nullptr;
+  const LiveClock* clock = nullptr;
 };
 
 /** What a product lends a session's pair path when it opens it: the device's transport and what the pair reaches through. */
@@ -57,7 +58,7 @@ struct LivePairPathSpec {
   ILiveTransport* transport = nullptr;
   LivePairReachDeps reach;
   /** Times the pair's short waits (`LivePairPath`'s constructor). */
-  const pp::adp::Clock* wait_clock = nullptr;
+  const LiveClock* wait_clock = nullptr;
 };
 
 /**
@@ -274,7 +275,7 @@ public:
    * tells the product what the data track finds (`live_event::DataMessage`, `DataLost`) and arms its own wake through
    * the outbox (`live_event::DataWake`, answered with OnDataWake). Owner.
    */
-  void SetDataClock(const pp::adp::Clock* clock);
+  void SetDataClock(const LiveClock* clock);
   /** The product's answer to `live_event::DataWake`: the data track's step now, and its next wake armed. Owner. */
   void OnDataWake();
 
@@ -338,7 +339,7 @@ private:
   OwnerOutbox<LiveEvent> events_;
   LiveMediaClaim* claim_ = nullptr;
   const std::shared_ptr<LiveDataPlane> data_ = std::make_shared<LiveDataPlane>();
-  const pp::adp::Clock* data_clock_ = nullptr;
+  const LiveClock* data_clock_ = nullptr;
   OwnerExecutor::TimerId data_wake_ = 0;
   /** When this session last sent anything (-1: no path yet); its keepalive counts from it. Media frames go on the
    * engine's thread: they raise media_sent_, which the next data step folds in. */

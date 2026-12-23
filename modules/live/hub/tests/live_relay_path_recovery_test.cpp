@@ -3,6 +3,7 @@
 // recovery on the policy's attempts, backoff and steady pace. Passive: its timers are delayed events through the outbox
 // a test plays here (each `After` recorded, nothing run by itself).
 #include "live/hub/LiveRelayPath.h"
+#include "live/testing/LiveManualClock.h"
 #include "live/testing/FakeLivePolicy.h"
 #include "live/testing/FakeParticipantsOwner.h"
 #include "live/testing/FakeRelayPathHost.h"
@@ -52,7 +53,7 @@ struct Timers {
 
 /** A relay path with its lent parts (a seat on no relay, a fake engine): these tests drive its recovery alone. */
 struct Rig {
-  Rig(const ILivePolicy& policy, ILiveSignals& signals, const pp::adp::Clock& clock)
+  Rig(const ILivePolicy& policy, ILiveSignals& signals, const LiveClock& clock)
       : channel("session:1", "frames|session:1", handle, nullptr, clock),
         path("session:1", channel, seat, *handle, keys, participants, liveness, signals, policy, clock) {}
   live_testing::FakeSessionEngine engine;
@@ -76,7 +77,7 @@ FakeLivePolicy Policy() {
 
 TEST(LiveRelayPathRecoveryTest, AFlightFencesEveryEarlierContinuation) {
   const FakeLivePolicy policy = Policy();
-  pp::adp::VirtualClock clock(1'000);
+  live_testing::LiveManualClock clock(1'000);
   FakeLiveSignals signals;
   Rig rig(policy, signals, clock);
   LiveRelayPath& paths = rig.path;
@@ -108,7 +109,7 @@ TEST(LiveRelayPathRecoveryTest, AFlightFencesEveryEarlierContinuation) {
 
 TEST(LiveRelayPathRecoveryTest, TheRelaysAndAMoveWaitingForTheFlight) {
   const FakeLivePolicy policy = Policy();
-  pp::adp::VirtualClock clock;
+  live_testing::LiveManualClock clock;
   FakeLiveSignals signals;
   Rig rig(policy, signals, clock);
   LiveRelayPath& paths = rig.path;
@@ -136,7 +137,7 @@ TEST(LiveRelayPathRecoveryTest, TheRelaysAndAMoveWaitingForTheFlight) {
 TEST(LiveRelayPathRecoveryTest, OneTakeWaitsAndTheGroupsVersionPicksIt) {
   using Next = LiveRelayPath::NextTake;
   const FakeLivePolicy policy = Policy();
-  pp::adp::VirtualClock clock;
+  live_testing::LiveManualClock clock;
   FakeLiveSignals signals;
   Rig rig(policy, signals, clock);
   LiveRelayPath& paths = rig.path;
@@ -157,7 +158,7 @@ TEST(LiveRelayPathRecoveryTest, OneTakeWaitsAndTheGroupsVersionPicksIt) {
 // stop (what the device's attach ticket did, now the session's own).
 TEST(LiveRelayPathRecoveryTest, OneDialAtATime) {
   const FakeLivePolicy policy = Policy();
-  pp::adp::VirtualClock clock;
+  live_testing::LiveManualClock clock;
   FakeLiveSignals signals;
   Rig rig(policy, signals, clock);
   LiveRelayPath& paths = rig.path;
@@ -177,7 +178,7 @@ TEST(LiveRelayPathRecoveryTest, OneDialAtATime) {
 
 TEST(LiveRelayPathRecoveryTest, MovesAreThePolicys) {
   FakeLivePolicy policy = Policy();
-  pp::adp::VirtualClock clock;
+  live_testing::LiveManualClock clock;
   FakeLiveSignals signals;
   Rig rig(policy, signals, clock);
   LiveRelayPath& paths = rig.path;
@@ -190,7 +191,7 @@ TEST(LiveRelayPathRecoveryTest, MovesAreThePolicys) {
 
 TEST(LiveRelayPathRecoveryTest, TheAttachWaitRunsOnThePolicysWindowAndAStaleDeadlineIsDropped) {
   FakeLivePolicy policy = Policy();
-  pp::adp::VirtualClock clock(10'000);
+  live_testing::LiveManualClock clock(10'000);
   Timers timers;
   FakeLiveSignals signals;
   Rig rig(policy, signals, clock);
@@ -228,7 +229,7 @@ TEST(LiveRelayPathRecoveryTest, TheAttachWaitRunsOnThePolicysWindowAndAStaleDead
 
 TEST(LiveRelayPathRecoveryTest, TheSeatsRecoveryFollowsThePolicyAndStartsOverOnSuccessAndOnANetworkMove) {
   FakeLivePolicy policy = Policy();
-  pp::adp::VirtualClock clock;
+  live_testing::LiveManualClock clock;
   Timers timers;
   FakeLiveSignals signals;
   Rig rig(policy, signals, clock);
@@ -286,7 +287,7 @@ TEST(LiveRelayPathRecoveryTest, TheSeatsRecoveryFollowsThePolicyAndStartsOverOnS
 TEST(LiveRelayPathRecoveryTest, TheGenerationIsReadOnAnyThread) {
   // An attach's still-wanted check runs on the relay's I/O while the owner claims and cancels flights.
   const FakeLivePolicy policy = Policy();
-  pp::adp::VirtualClock clock;
+  live_testing::LiveManualClock clock;
   FakeLiveSignals signals;
   Rig rig(policy, signals, clock);
   LiveRelayPath& paths = rig.path;
@@ -313,7 +314,7 @@ TEST(LiveRelayPathRecoveryTest, TheGenerationIsReadOnAnyThread) {
 
 TEST(LiveRelayPathRecoveryTest, ASeatIsAnnouncedToEveryoneAndAgainTwoSecondsLater) {
   const FakeLivePolicy policy = Policy();
-  pp::adp::VirtualClock clock(1'000);
+  live_testing::LiveManualClock clock(1'000);
   FakeLiveSignals signals;
   Rig rig(policy, signals, clock);
   LiveRelayPath& paths = rig.path;
@@ -339,7 +340,7 @@ TEST(LiveRelayPathRecoveryTest, ASeatIsAnnouncedToEveryoneAndAgainTwoSecondsLate
 
 TEST(LiveRelayPathRecoveryTest, ARepeatForASeatThatChangedSinceIsDropped) {
   const FakeLivePolicy policy = Policy();
-  pp::adp::VirtualClock clock(1'000);
+  live_testing::LiveManualClock clock(1'000);
   FakeLiveSignals signals;
   Rig rig(policy, signals, clock);
   LiveRelayPath& paths = rig.path;
@@ -365,7 +366,7 @@ TEST(LiveRelayPathRecoveryTest, ARepeatForASeatThatChangedSinceIsDropped) {
 
 TEST(LiveRelayPathRecoveryTest, AnAttachIsOneTakeAtATimeAndAFailedTakeEndsItsDial) {
   const FakeLivePolicy policy = Policy();
-  pp::adp::VirtualClock clock;
+  live_testing::LiveManualClock clock;
   FakeLiveSignals signals;
   Rig rig(policy, signals, clock);
   live_testing::FakeRelayPathHost host("session:1", rig.engine);

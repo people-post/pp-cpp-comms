@@ -63,6 +63,9 @@ bool PreferLocalAllowedForScope(LiveHopScope scope, bool prefer_local_as_hop, co
 /** True when local advertise includes a publicly dialable IPv4 or global IPv6 host. */
 bool LocalAdvertiseHasPublicIpv4(const std::vector<std::string>& local_mas);
 
+/** A hop address only its own network can dial (a private IPv4 host). */
+bool IsPrivateHopMa(const std::string& hop_multiaddr);
+
 /**
  * Guest: may dial a private hop MA only when same /24 as local private advertise
  * and local is not also advertising a public IPv4 (WAN node must not dial PreferLocal LAN).

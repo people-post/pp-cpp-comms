@@ -123,6 +123,25 @@ bool LiveHopRanking::HasCandidates() const {
   return false;
 }
 
+std::vector<std::string> LiveHopRanking::DialableHopIds() const {
+  std::vector<std::string> out;
+  for (const mesh::MeshHopCandidate& hop : Ranked()) {
+    if (!hop.peer_id.empty() && (hop.dialable || (deps_->dial && deps_->dial->IsDialable(hop.peer_id)))) {
+      out.push_back(hop.peer_id);
+    }
+  }
+  return out;
+}
+
+bool LiveHopRanking::CanReach(const std::string& hop_peer_id) const {
+  return deps_ && deps_->dial && !hop_peer_id.empty() &&
+         (deps_->dial->IsDialable(hop_peer_id) || !HopMultiaddr(hop_peer_id).empty());
+}
+
+bool LiveHopRanking::OnOurLan(const std::string& peer_id) const {
+  return deps_ && deps_->peer_lan_confirmed && deps_->peer_lan_confirmed(peer_id);
+}
+
 std::string LiveHopRanking::HopMultiaddr(const std::string& hop_peer_id) const {
   if (hop_peer_id.empty()) {
     return {};
