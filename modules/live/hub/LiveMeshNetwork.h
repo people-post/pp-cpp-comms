@@ -146,7 +146,9 @@ public:
   /**
    * This device's network changed: the app calls it right after its own `MeshHost::OnLocalNetworkChanged`, with the same
    * change, so what the users read when they react is the mesh as that call left it. The two calls go together: with
-   * only the mesh's made, live's paths recover by their own liveness, later. `mesh_change` null: the mesh made nothing of
+   * only the mesh's made, live's paths recover by their own liveness, later. Heard only by who is subscribed now: a
+   * change before a product subscribed, or after `Close`, reaches nobody, so the app makes the binding and builds the
+   * product before it starts to watch the network (a watch tells its first state once). `mesh_change` null: the mesh made nothing of
    * it (not running, or the baseline), and only the attachment is news.
    */
   void OnLocalNetworkChanged(const NetworkState& now, const mesh::LocalNetworkChange* mesh_change);
