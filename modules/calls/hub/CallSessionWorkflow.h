@@ -16,7 +16,7 @@
 #include "common/runtime/OwnerOutbox.h"
 #include "calls/hub/LiveCallMedia.h"
 #include "calls/hub/CallReads.h"
-#include "calls/hub/CallHopService.h"
+#include "live/hub/LiveHopService.h"
 #include "calls/hub/ICallSessionNotes.h"
 
 #include <chrono>
@@ -148,7 +148,7 @@ public:
   };
 
   CallSessionWorkflow(const IThreadCatalog& threads, ICallSessionStore& sessions, const CallReads& reads,
-                      CallHopService& hops, CallMediaKeyExchange& key_exchange, CallInitiationBilling& billing,
+                      LiveHopService& hops, CallMediaKeyExchange& key_exchange, CallInitiationBilling& billing,
                       LiveCalls& live_calls, LiveCallMedia& call_media);
   ~CallSessionWorkflow() override;
 
@@ -552,7 +552,7 @@ private:
   /** The calls' durable reads (the stack's): what this device is in, what it may join. */
   const CallReads& reads_;
   /** The device's hop side (planning, ranking): the group hop at a placed call, an accept's report. */
-  CallHopService& hops_;
+  LiveHopService& hops_;
   /** The call's media keys between the peers (owned by CallDevice). */
   CallMediaKeyExchange& key_exchange_;
   /** Initiation pricing on invite / accept (owned by CallDevice). */

@@ -1,4 +1,5 @@
 #include "live/hub/LiveRelayPath.h"
+#include "live/types/LiveClock.h"
 
 #include "live/hub/LiveLivenessStep.h"
 
@@ -17,7 +18,7 @@ namespace pp::live {
 LiveRelayPath::LiveRelayPath(LiveSessionId session, LiveFrameChannel& channel, LiveRelaySeat& seat,
                              LiveEngineHandle& engine, std::shared_ptr<LiveKeyRing> keys,
                              ILiveParticipantsOwner& participants, ParticipantLivenessWatch& liveness,
-                             ILiveSignals& signals, const ILivePolicy& policy, const pp::adp::Clock& clock)
+                             ILiveSignals& signals, const ILivePolicy& policy, const LiveClock& clock)
     : session_(std::move(session)),
       channel_(channel),
       seat_(seat),

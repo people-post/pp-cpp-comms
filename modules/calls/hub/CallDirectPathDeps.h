@@ -1,13 +1,10 @@
 #pragma once
 
 #include "live/types/ILiveTransport.h"
-#include "mesh/reach/PeerReachCoordinator.h"
 #include "live/LivePathPolicy.h"
-#include "live/hub/LiveConnectDiag.h"
-#include "calls/hub/CallHopRelayDeps.h"
+#include "live/hub/LivePairReachDeps.h"
 
 #include <functional>
-#include <memory>
 #include <string>
 #include <vector>
 #include "calls/types/Names.h"
@@ -16,29 +13,20 @@ namespace pp::calls {
 
 /**
  * What the 1:1 path runs on, handed to the device (CallDevice builds each call's path from it) when mesh media is
- * wired: the call-media transport and the mesh reach it dials through (not owned), the rendezvous
+ * wired: the call-media transport (not owned) and what the pair reaches through (live's), the rendezvous
  * seed hooks, and this pair's path policy.
  */
 struct CallDirectPathDeps {
   ILiveTransport* transport = nullptr;
-  mesh::IDialRegistry* dial = nullptr;
-  mesh::ICircuitHopReach* circuit_reach = nullptr;
-  /** Where reach runs: the mesh's io lane (a test's lane on the test path). */
-  std::shared_ptr<pp::SerialExecutor> lane;
-  /** This node's listen multiaddrs, read on the lane (reach dials a same-LAN peer before the seed park). */
-  std::function<std::vector<std::string>()> local_listen_addrs;
+  LivePairReachDeps reach;
   std::function<void()> seed_warm;
   std::function<void()> seed_reserve;
-  std::function<void(std::function<void(bool)> done, int timeout_ms)> seed_park_await;
   /** The pair's path policy per call (the stack's): the device's `CallLivePolicy` answers each 1:1 path's ask with it. */
   std::function<LivePathPolicy(const std::string& call_id)> path_policy;
-  /** Read by the connect sequence's Diag lines on the calls owner (this device and the mesh as it stands). */
-  LiveConnectEnvProbe diag_env;
   /** H013: the relays the call's answerer said it is parked on (its CallAccept); the caller tries them first. */
   std::function<std::vector<std::string>(const std::string& call_id)> advertised_relays;
 
-  bool IsUsable() const { return transport && dial; }
-  mesh::PeerReachPorts Reach() const { return {dial, circuit_reach, lane, local_listen_addrs}; }
+  bool IsUsable() const { return transport && reach.IsUsable(); }
 };
 
 } // namespace pp::calls

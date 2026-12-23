@@ -15,6 +15,7 @@ mesh::MediaRelayAttachRequest ToMediaRelayAttachRequest(const LiveRelaySeatReque
   request.quote.participants = seat.participants;
   request.quote.want_up_bps = seat.up_bps;
   request.quote.want_down_bps = seat.down_bps;
+  request.quote.publishers = seat.publishers;
   return request;
 }
 

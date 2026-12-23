@@ -5,7 +5,7 @@
 #include "live/hub/LiveRelayPath.h"
 #include "live/hub/LiveRelaySeat.h"
 #include "live/hub/LiveSendPort.h"
-#include "amp/L1/Clock.h"
+#include "live/types/LiveClock.h"
 #include "common/Module.h"
 
 #include <cstdint>
@@ -52,7 +52,7 @@ struct LiveInBandSpec {
   /** The device's relay client and dial registry, and the send port onto the client (LiveHost's device). */
   LiveRelaySeat::PortsFn seat_ports;
   std::shared_ptr<LiveSendPort> send;
-  const pp::adp::Clock* clock = nullptr;
+  const LiveClock* clock = nullptr;
   /** The frames' AEAD context every member uses (empty: `live-session|<session id>`). */
   std::string frame_context;
 };
@@ -119,7 +119,7 @@ public:
 
   // --- ILiveRelayPathHost: the seat ----------------------------------------------------------------
   Roe<void> LoadKey(LiveSeatAttach& at) override;
-  mesh::MediaRelayAttachRequest SeatRequest(const LiveSeatNotice& target) override;
+  LiveRelaySeatRequest SeatAsk(const LiveSeatNotice& target) override;
   std::string RelayAddr(const std::string& relay) override;
   /** A link that names this device's relay seats it there (the only way to take that seat). */
   bool MayHostSeats() override { return true; }

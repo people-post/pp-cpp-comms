@@ -10,7 +10,6 @@
 #include "calls/CallControlCodec.h"
 #include "common/ValueJson.h"
 
-#include "mesh/l4/media_relay/client/IMediaRelayClient.h"
 #include "calls/ICallSessionStore.h"
 #include "calls/CallSummaryLogic.h"
 #include "core/people/types/DirectoryJson.h"

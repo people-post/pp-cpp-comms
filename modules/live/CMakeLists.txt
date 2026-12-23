@@ -5,9 +5,10 @@
 # types, the mesh and Amp.
 pp_comms_module(live)
 
-# Its types: the media leg's health and wire names, the relay stream id, the media sessions' owner — shared by calls,
-# broadcast and the app.
+# Its types: the media leg's health and wire names, the relay stream id, the media sessions' owner, live's clock —
+# shared by calls, broadcast and the app.
 add_library(pp_live_types STATIC
+  types/LiveClock.cpp
   types/LiveHealth.cpp)
 target_include_directories(pp_live_types PUBLIC ${PP_CAPABILITY_SRC})
 target_link_libraries(pp_live_types PUBLIC pp_core_base pp_media_types)
@@ -18,7 +19,7 @@ pp_comms_apply_warnings(pp_live_types)
 # (LiveControlCodec), which transport/ runs; the media seat (LiveMediaClaim), mobility and the path policy
 # (LiveMobility, LivePathPolicy, LivePathMobility), adaptation (LiveAdaptation), the direct and hop planners' decisions
 # (LiveSessionPath: the session's path; LivePairPathLogic, LivePlannerSelectLogic, LiveTxOnlyEscalation,
-# SeedParkOutcome), the hop's epoch key ring (LiveKeyRing), the session's roles (LiveRole), the participants'
+# SeedParkOutcome), why and whom a pair path reaches (LivePairReach), the hop's epoch key ring (LiveKeyRing), the session's roles (LiveRole), the participants'
 # liveness clocks and a frame's freshness (ParticipantLiveness, V067; the windows stay the product's), and the data
 # track's numbering, resends and gaps (LiveDataTrack, traffic-classes TC009).
 pp_comms_add_library(pp_live
@@ -32,6 +33,7 @@ pp_comms_add_library(pp_live
     LiveMediaClaim.cpp
     LiveMobility.cpp
     LivePairPathLogic.cpp
+    LivePairReach.cpp
     LiveSessionPath.cpp
     LivePairSessionLogic.cpp
     LivePathMobility.cpp
@@ -78,8 +80,10 @@ pp_add_test_subdirectory(transport/tests)
 # its paths share it (LiveDataPlane, traffic-classes TC009); its seat on a media
 # relay (LiveRelaySeat); its two paths (LS003 3): the pair path (LivePairPath: the connect sequence, its Diag lines in
 # LiveConnectDiag, the receive side, the recovery) and the relay path (LiveRelayPath: the seat taken and
-# kept, its streams, the liveness step, the recovery); the policy and signals ports (ILivePolicy, ILiveSignals); this
-# device's side (LiveDevice, LiveDoorway).
+# kept, its streams, the liveness step, the recovery); the policy and signals ports (ILivePolicy, ILiveSignals); the
+# reach signals a product carries for the pair (LiveReachSignaling: the signalled punch, the relay hint); the hop service
+# (LiveHopService: the relay hops a session may use, their caps, ranking and planning — LiveRelayCaps, LiveHopRanking,
+# LiveHopPlanning, LiveHopPlan); this device's side (LiveDevice, LiveDoorway).
 pp_comms_add_library(pp_live_hub
   SOURCES
     hub/LiveConnectDiag.cpp
@@ -88,25 +92,37 @@ pp_comms_add_library(pp_live_hub
     hub/LiveDoorway.cpp
     hub/LiveEngineHandle.cpp
     hub/LiveFrameChannel.cpp
+    hub/LiveHopPick.cpp
+    hub/LiveHopPlan.cpp
+    hub/LiveHopPlanning.cpp
+    hub/LiveHopRanking.cpp
+    hub/LiveHopService.cpp
     hub/LiveHost.cpp
     hub/LiveInBand.cpp
     hub/LiveLivenessStep.cpp
+    hub/LiveMeshNetwork.cpp
+    hub/LiveMeshValues.cpp
     hub/LiveNoMediaEngine.cpp
     hub/LivePairPath.cpp
     hub/LivePairPathRecovery.cpp
+    hub/LivePeerProbe.cpp
     hub/LiveParticipant.cpp
+    hub/LiveReachSignaling.cpp
+    hub/LiveRelayCaps.cpp
     hub/LiveRelayPath.cpp
     hub/LiveRelayPathRecovery.cpp
     hub/LiveRelayPathSeat.cpp
     hub/LiveRelaySeat.cpp
     hub/LiveSendPort.cpp
+    hub/LiveSenderInstance.cpp
     hub/LiveSession.cpp
   PUBLIC_LIBS
     pp_live_types
     pp_live
     pp_live_transport
     pp_media_types
-    pp_mesh_connectivity)
+    pp_mesh_connectivity
+    pp_core_people)
 
 if(PP_BUILD_TESTS)
   # pp_live_testing (live-sessions S2, LS004): the deterministic fake-network simulator live's, calls' and broadcast's
@@ -117,6 +133,7 @@ if(PP_BUILD_TESTS)
   pp_comms_add_library(pp_live_testing
     SOURCES
       testing/LiveSim.cpp
+      testing/SealedFrames.cpp
       testing/SimEngine.cpp
       testing/SimGolden.cpp
       testing/SimNet.cpp

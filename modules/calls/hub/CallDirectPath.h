@@ -13,15 +13,14 @@
 #include "calls/hub/CallSessionEvents.h"
 #include "common/runtime/OwnerOutbox.h"
 #include "live/LiveSessionPath.h"
-#include "calls/hub/CallHopRelayDeps.h"
+#include "live/hub/LiveHopRelayDeps.h"
 #include "calls/hub/CallDirectPathDeps.h"
 #include "calls/hub/CallMedia.h"
 #include "live/hub/LivePairPath.h"
 #include "live/hub/LiveSession.h"
 #include "live/hub/LiveDoorway.h"
-#include "mesh/reach/PeerReachCoordinator.h"
 #include "live/types/ILiveTransport.h"
-#include "amp/L1/Clock.h"
+#include "live/types/LiveClock.h"
 
 #include "common/Module.h"
 
@@ -73,14 +72,14 @@ class CallDirectPath : public Module {
 public:
   /**
    * The 1:1 path of `call_id` (V056): built for that call by its `CallMedia`, lives with it. Its clocks are its
-   * owner's (a test passes one `VirtualClock` for both): `clock` (`MonotonicNowClock` in the product) times the
-   * connect timeout, the stream gone and TX-only waits; `wait_clock` (`MonotonicClock`, steady_clock) the short waits
+   * owner's (a test passes one `LiveManualClock` for both): `clock` (`MonotonicNowLiveClock` in the product) times the
+   * connect timeout, the stream gone and TX-only waits; `wait_clock` (`SteadyLiveClock`, steady_clock) the short waits
    * that never span a suspend — a seed park, the inbound rebind throttle on the transport's I/O thread. Both are safe
    * to read from any thread and outlive the path and every callback it hands out.
    */
   CallDirectPath(std::string call_id, CallDirectPathQueries& host, const ICallSessionReader& sessions,
                  ICallMediaKeyStore& media_keys, LiveSession& session, ILiveTransport& direct,
-                 mesh::PeerReachPorts reach, const pp::adp::Clock& clock, const pp::adp::Clock& wait_clock);
+                 const LivePairReachDeps& reach, const LiveClock& clock, const LiveClock& wait_clock);
   const std::string& CallId() const { return call_id_; }
   /** The call's "the hop carries its media" flag: once set, 1:1 frames are dropped (before any traffic). */
   void SetHopCarriesMediaFlag(std::shared_ptr<const std::atomic<bool>> flag) {
@@ -162,7 +161,7 @@ public:
     pair_.SetUpgradeWaitForTest(std::chrono::milliseconds(delay_ms));
   }
   /** Test-only (calls owner): what the reach loop last settled on — may differ from the bound link. */
-  void SetReachKindForTest(mesh::PeerLinkKind kind) { reach_kind_ = kind; }
+  void SetReachLinkForTest(LivePairLink link) { reach_link_ = link; }
   /** Shrink per-attempt ConnectAsync timeout (and watchdog margin) for gtests (0 = production default). */
   void SetConnectAttemptTimeoutMsForTest(int timeout_ms);
 
@@ -194,26 +193,19 @@ public:
    * accepted for existing callers and unused. Anything armed completes on cancel.
    */
   void PrepareForTeardown(int timeout_ms = 0);
+  /** The mesh stops: the pair reaches through nothing. */
   void DetachReach();
+  /** What the pair reaches through, and its seed hooks, as the mesh is wired now (the mobile listen sync rewires it). */
   void AttachReach(const CallDirectPathDeps& deps);
   CallDirectPathStatus Status() const;
 
   /** True while an async Connect sequence is in flight (shutdown measurement). */
   bool IsConnectWorkerInflight() const { return pair_.InFlight(); }
 
-  /** Keep dial/circuit pointers valid when ConversationsHub rewires deps (the mobile listen sync). */
-  void SetReachDeps(mesh::PeerReachPorts reach);
   /** Fire-and-forget bootstrap seed warm (CallStack::WarmBootstrapSeedSessions). */
-  /** The connect sequence's Diag-line probe (calls owner); empty clears it. */
-  void SetConnectDiagProbe(LiveConnectEnvProbe probe);
   void SetSeedWarm(std::function<void()> warm);
   /** Both roles: park circuit reserve on org seed (CallStack::ReserveOnBootstrapSeeds). */
   void SetSeedReserve(std::function<void()> reserve);
-  /**
-   * Await at least one bootstrap/directory seed Connected before circuit/punch
-   * (MeshConnectivity rendezvous EnsureBootstrapSeedParkedAsync). Forwarded to PeerReachCoordinator.
-   */
-  void SetSeedParkAwait(mesh::PeerReachCoordinator::SeedParkAwait park);
 
   void SetDirectArmingPorts(CallDirectArmingPorts ports);
   /** V036 exclusive media epoch — Stack installs; Bridge must not hold LiveMediaClaim*. */
@@ -247,9 +239,11 @@ private:
   Roe<void> StartMediaAsOfferer(const std::string& call_id, const std::string& peer_identity);
   Roe<void> StartMediaAsAnswerer(const std::string& call_id, const std::string& peer_identity);
   /** Link to reach for this session's Connect (call roster → mesh keys, offerer → Reach). */
-  mesh::PeerReachRequest BuildReachRequest(const LivePairConnectParams& params);
+  /** The pair's intent for a reach of `keys` (the peer's relays, the answerer's hold): live builds the request. */
+  LivePairIntent IntentFor(const std::string& call_id, std::vector<std::string> keys, bool offerer) const;
+  /** The connect's intent: the peer's keys and its account alias, and a TX-only restart's insistence (taken once). */
+  LivePairIntent ConnectIntent(const LivePairConnectParams& params);
   /** The pair's path policy and H013 advertised relays on a reach for the call (first connect and re-anchor). */
-  void ApplyReachPolicy(mesh::PeerReachRequest& request, const std::string& call_id) const;
   /** Call-side reactions to the connect sequence (media key resend, path label, commit / fail). */
   LivePairConnectHooks MakeConnectHooks(const std::string& call_id);
   /**
@@ -391,26 +385,24 @@ private:
   std::shared_ptr<LiveEngineHandle> engine_;
   ILiveTransport& direct_;
   /** Monotonic ms that count a suspend (the constructor says which waits). */
-  const pp::adp::Clock& clock_;
+  const LiveClock& clock_;
   /** Monotonic ms for short waits (steady_clock in the product); read on I/O threads too. */
-  const pp::adp::Clock& wait_clock_;
+  const LiveClock& wait_clock_;
   CallDirectArmingPorts arming_;
   OwnerOutbox<DirectReport> reports_;
   CallDirectSeatPorts seat_;
   std::function<void()> seed_warm_;
   std::function<void()> seed_reserve_;
-  /** Peer link establishment (reach loop); owns no call state. */
-  mesh::PeerReachCoordinator reach_;
   /**
    * The call's pair path (live's LivePairPath, held by the call's live session since S5c, which this path opens on its
-   * transport and reach; the pair leg and the pair path manager of live-sessions S4c, folded in S5b): connect
-   * attempts (reach + bundle open, watchdog, retry), the upgrade's and the standby's schedules, the re-anchor's, the
-   * TX-only escalation's once — each asking the policy (calls' unless set). It owns no call state: this path acts on
-   * what it reports (the reach, the migration, the standby's add).
+   * transport and what it reaches through; the pair leg and the pair path manager of live-sessions S4c, folded in
+   * S5b): the pair's reach, the connect attempts (reach + bundle open, watchdog, retry), the upgrade's and the
+   * standby's schedules, the re-anchor's, the TX-only escalation's once — each asking the policy (calls' unless set).
+   * It owns no call state: this path acts on what it reports (the reach, the migration, the standby's add).
    */
   LivePairPath& pair_;
   /** Link kind the last successful reach settled on (calls owner). */
-  mesh::PeerLinkKind reach_kind_ = mesh::PeerLinkKind::Unknown;
+  LivePairLink reach_link_;
   /** Next connect sequence must insist on a relayed link (TX-only escalate). */
   bool force_circuit_ensure_ = false;
   bool session_offerer_ = false;
@@ -434,15 +426,6 @@ private:
   enum class MediaFailure : uint8_t { None, ConnectFailed, Dropped };
   MediaFailure media_failure_ = MediaFailure::None;
   bool mesh_connect_missing_mic_ = false;
-  /**
-   * Outcome of the seed parks for the current connect (SeedParkOutcome). Written on the park's
-   * completion thread, which may outlive this bridge; read by the UI state snapshot.
-   */
-  struct SeedParkState {
-    std::atomic<bool> unreachable{false};
-    std::atomic<uint64_t> epoch{0}; // bumped by ClearMediaFailure
-  };
-  std::shared_ptr<SeedParkState> seed_park_state_ = std::make_shared<SeedParkState>();
   /** Bumped by AbortConnectSequence; the StartDuplex send fn drops TX from an older generation. */
   std::atomic<uint64_t> connect_generation_{0};
   OwnerOutbox<DirectPathEvent> outbox_;
@@ -468,12 +451,12 @@ private:
   void OnPathChanged(const std::string& call_id, LiveLinkKind kind);
   uint64_t direct_health_timer_id_ = 0;
   uint64_t reserve_renew_timer_id_ = 0;
-  mesh::PeerReachId standby_reach_id_ = 0;
+  LivePairReachId standby_reach_id_ = 0;
   /** k3-4: circuit being built under a TX-only call (0 = none). */
-  mesh::PeerReachId escalate_reach_id_ = 0;
-  mesh::PeerReachId reanchor_reach_id_ = 0;
+  LivePairReachId escalate_reach_id_ = 0;
+  LivePairReachId reanchor_reach_id_ = 0;
   /** V070 2: the callee's dial at its accept (0 = none). */
-  mesh::PeerReachId answerer_dial_reach_id_ = 0;
+  LivePairReachId answerer_dial_reach_id_ = 0;
   const ILivePolicy* live_policy_ = nullptr;
   AdvertisedRelaysProvider advertised_relays_;
   int64_t answerer_await_hold_ms_ = kCallAnswererAwaitHoldMs;

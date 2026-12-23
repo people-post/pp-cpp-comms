@@ -1,7 +1,5 @@
 #pragma once
 
-#include "mesh/host/MeshBootstrap.h"
-
 #include "calls/testing/InMemoryCallStores.h"
 #include "delivery/types/SystemControl.h"
 
@@ -27,6 +25,7 @@
 #include "common/Utilities.h"
 #include "conversation/types/ThreadRecordTypes.h"
 #include "live/testing/InboundHelloFake.h"
+#include "live/testing/LiveTestMesh.h"
 
 #include <gtest/gtest.h>
 
@@ -189,11 +188,10 @@ struct StackSide {
   std::unique_ptr<InMemoryConversationStore> store;
   std::unique_ptr<ContactsStore> contacts;
   std::unique_ptr<IdentityStore> identity;
-  // Outlive the stack (connectivity first: the relay is built on it).
-  std::unique_ptr<mesh::MeshConnectivity> connectivity = std::make_unique<mesh::MeshConnectivity>();
-  std::unique_ptr<mesh::MeshMediaRelay> media_relay = std::make_unique<mesh::MeshMediaRelay>(*connectivity);
-  /** Who may see this device's addresses, when the side was built with a policy (StackSideOptions::disclosure). */
-  mesh::AddressDisclosureGate disclosure;
+  /** The device's mesh, outliving the stack; its disclosure gate judges when the side was built with a policy. */
+  std::unique_ptr<live::live_testing::LiveTestMesh> mesh = std::make_unique<live::live_testing::LiveTestMesh>();
+  /** The mesh as live binds it, lent to the stack; closed after it. */
+  std::unique_ptr<LiveMeshNetwork> network;
   std::unique_ptr<CallStack> stack;
   std::unique_ptr<CallUiBackend> ui;
   std::unique_ptr<FakeCallMediaTransport> transport;
@@ -233,6 +231,24 @@ struct StackSideOptions {
   /** Who may see this device's addresses (the stack's disclosure gate); unset = no gate. */
   std::optional<mesh::AddressDisclosurePolicy> disclosure;
 };
+
+/** The side's mesh as live binds it: made by the mesh's owner (here the test), lent to the stack. */
+inline void BindSideNetwork(StackSide& side, const StackSideOptions& options = {}) {
+  LiveMeshNetwork::Deps deps = side.mesh->Deps();
+  deps.mesh_config = [&side]() { return std::make_shared<const MeshConfig>(side.mesh_config); };
+  // No MeshHost here: its effective seeds are the side's configured ones, read as the test sets them.
+  deps.effective_seeds = [&side]() {
+    return live::live_testing::LiveTestMesh::SeedsOf(side.mesh_config.bootstrap_peers);
+  };
+  deps.seed_dial_ok = [ok = options.seed_dial_ok]() { return ok; };
+  if (options.disclosure) {
+    side.mesh->disclosure.Publish(*options.disclosure);
+    deps.address_disclosure = &side.mesh->disclosure;
+  }
+  auto network = LiveMeshNetwork::Make(std::move(deps));
+  ASSERT_TRUE(network) << network.error().message;
+  side.network = std::move(*network);
+}
 
 /** Build `side` (tag = profile id, dirs under temp). Set `side.mesh_config` / `on_send` before. */
 inline void BuildStackSide(StackSide& side, const std::string& tag, uint8_t dek_seed,
@@ -317,23 +333,12 @@ inline void BuildStackSide(StackSide& side, const std::string& tag, uint8_t dek_
   side.conversation = conversation;
   deps.conversation = std::move(conversation);
   deps.delivery.sync_inbox_from_wake = [](bool) {};
-  deps.mesh_config = [&side]() { return std::make_shared<const MeshConfig>(side.mesh_config); };
-  deps.mesh = []() -> mesh::MeshHost* { return nullptr; };
-  deps.list_directory_nodes = []() { return std::vector<mesh::MeshDirectoryNode>{}; };
-  deps.list_dht_nodes = []() { return std::vector<mesh::MeshDirectoryNode>{}; };
-  // No MeshHost here: its effective seeds are the side's configured ones, read as the test sets them.
-  deps.effective_seeds = [&side]() { return mesh::EffectiveMeshSeeds(side.mesh_config.bootstrap_peers, {}); };
-  deps.seed_dial_ok = [ok = options.seed_dial_ok]() { return ok; };
   deps.prefetch_peer_reachability = [](const std::string&) {};
   deps.sync_mobile_ephemeral_listen = []() {};
   deps.system_controls = &side.controls;
 
-  deps.connectivity = side.connectivity.get();
-  deps.media_relay = side.media_relay.get();
-  if (options.disclosure) {
-    side.disclosure.Publish(*options.disclosure);
-    deps.address_disclosure = &side.disclosure;
-  }
+  BindSideNetwork(side, options);
+  deps.network = side.network.get();
   side.deps = deps;
   side.stack->BuildSessions(deps);
   ASSERT_TRUE(side.ui->Available());
@@ -344,7 +349,8 @@ inline void BuildStackSide(StackSide& side, const std::string& tag, uint8_t dek_
 
   side.transport = std::make_unique<FakeCallMediaTransport>();
   side.dial = std::make_unique<FakeDialRegistry>();
-  side.stack->BindTestMediaPath(side.transport.get(), side.dial.get(), nullptr, options.relay);
+  side.network->BindTestPath(side.dial.get(), nullptr, options.relay);
+  side.stack->BindTestTransport(side.transport.get());
 }
 
 /** Stop the stack (before AppRuntime shutdown). */
@@ -355,6 +361,7 @@ inline void SoftStopStackSide(StackSide& side) {
     side.stack->Shutdown();
   }
   side.stack.reset();
+  side.network.reset();
   side.transport.reset();
   side.dial.reset();
 }

@@ -132,9 +132,8 @@ public:
     at.key = ByteVector(32, 0x33); // the session's key, which every member got with the session
     return {};
   }
-  mesh::MediaRelayAttachRequest SeatRequest(const LiveSeatNotice& target) override {
-    return LiveRelaySeat::Request(LiveRole::PublisherAndSubscriber, session_, 3, 32'000, 64'000, target.relay_peer_id,
-                                  target.relay_addr);
+  LiveRelaySeatRequest SeatAsk(const LiveSeatNotice& /*target*/) override {
+    return MakeLiveRelaySeatRequest(LiveRole::PublisherAndSubscriber, session_, 3, 32'000, 64'000);
   }
   std::string RelayAddr(const std::string&) override { return {}; }
   bool MayHostSeats() override { return false; }

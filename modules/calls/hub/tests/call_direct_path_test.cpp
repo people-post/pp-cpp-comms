@@ -3,13 +3,11 @@
 #include "calls/hub/LiveCallMedia.h"
 #include "calls/hub/CallDirectPath.h"
 #include "calls/hub/CallLivePolicy.h"
-#include "live/transport/MonotonicClock.h"
-#include "live/transport/MonotonicNowClock.h"
-#include "amp/L1/Clock.h"
+#include "live/testing/LiveManualClock.h"
 #include "live/LivePairPathLogic.h"
 #include "common/runtime/RuntimeOwnerExecutor.h"
 #include "live/types/MediaSessionsOwner.h"
-#include "calls/hub/CallHopRelayDeps.h"
+#include "live/hub/LiveHopRelayDeps.h"
 #include "calls/hub/tests/calls_loopback_outbox.h"
 #include "live/hub/LiveDoorway.h"
 #include "calls/hub/tests/calls_on_owner.h"
@@ -544,8 +542,7 @@ protected:
     bridge_session_ = std::make_unique<LiveSession>(call_id, *media_port_, CallLivePolicy::Unbound());
     bridge_ = std::make_unique<CallDirectPath>(
         call_id, *host_, *sessions_, *keys_, *bridge_session_, *transport_,
-        mesh::PeerReachPorts{dial_.get(), circuit_.get(), AppRuntime::MakeLaneForTesting()}, *path_clock_,
-        *wait_clock_);
+        LivePairReachDeps{dial_.get(), circuit_.get(), AppRuntime::MakeLaneForTesting()}, *path_clock_, *wait_clock_);
     // Calls' schedules (upgrade, standby, re-anchor) as the device's policy answers them; the pair policy per test.
     live_policy_.recovery_for = [](const LiveLoss loss) { return CallLivePolicy::Unbound().Recovery({}, loss); };
     bridge_->SetLivePolicy(&live_policy_);
@@ -586,9 +583,9 @@ protected:
    * The path's clocks: the process's (as CallDevice passes them) unless a test runs it on `manual_clock_`, which
    * starts at the process's time (the engine's own times are on it) and moves only when the test moves it.
    */
-  pp::adp::VirtualClock manual_clock_{util::MonotonicNowMs()};
-  const pp::adp::Clock* path_clock_ = &MonotonicNowClock::Process();
-  const pp::adp::Clock* wait_clock_ = &MonotonicClock::Process();
+  live_testing::LiveManualClock manual_clock_{util::MonotonicNowMs()};
+  const LiveClock* path_clock_ = &MonotonicNowLiveClock();
+  const LiveClock* wait_clock_ = &SteadyLiveClock();
   /** Before the path is built. */
   void UseManualClock() { path_clock_ = wait_clock_ = &manual_clock_; }
   /** The path's health tick, as its timer delivers it. */
@@ -1808,7 +1805,8 @@ TEST_F(CallDirectPathTest, DirectBoundCallReachedOverTheRelayStillGetsAStandby) 
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
   ASSERT_TRUE(media_->IsActive());
-  CallsOwner().RunAndWait([&] { bridge_->SetReachKindForTest(mesh::PeerLinkKind::Relayed); }); // reach loop: circuit
+  CallsOwner().RunAndWait(
+      [&] { bridge_->SetReachLinkForTest(LivePairLink{LiveLinkKind::Relayed, false}); }); // reach loop: circuit
   for (int i = 0; i < 400 && transport_->add_standby_calls.load() < 1; ++i) {
     AppRuntime::RunUIAndOwnerTasks();
     std::this_thread::sleep_for(std::chrono::milliseconds(10));

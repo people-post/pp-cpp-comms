@@ -4,10 +4,12 @@
 # namespace pp::conversation (cpp-source-layout CS001, CS006).
 pp_comms_module(conversation)
 
-# Its vocabulary: the thread model (rows, records, the memory) and the store ports (IThreadStore and its parts).
+# Its vocabulary: the thread model (rows, records, the memory), the store ports (IThreadStore and its parts) and who may
+# invite a person into a live session (LiveInvitePolicy).
 add_library(pp_conversation_types STATIC
   types/GroupTypes.cpp
   types/IGroupRosterStore.cpp
+  types/LiveInvitePolicy.cpp
   types/ThreadJson.cpp)
 target_include_directories(pp_conversation_types PUBLIC ${PP_CAPABILITY_SRC})
 target_link_libraries(pp_conversation_types PUBLIC pp_core_base pp_delivery_types)

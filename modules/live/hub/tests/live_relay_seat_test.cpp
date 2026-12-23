@@ -1,6 +1,7 @@
 // live-sessions S3: a session's seat on a media relay — the seat request, the attach through the mesh's own, the frame
 // reader and the subscriptions, the transport-loss watch — on the simulator (manual clock, one queue).
 #include "live/hub/LiveRelaySeat.h"
+#include "live/transport/LiveRelayAttach.h"
 #include "live/testing/LiveSim.h"
 #include "live/testing/SimEngine.h"
 #include "live/testing/SimNet.h"
@@ -86,6 +87,17 @@ TEST_F(LiveRelaySeatTest, TheSeatRequestPassesTheRatesAndTheSessionIsTheAuth) {
   EXPECT_EQ(publisher.quote.participants, 3);
   EXPECT_EQ(publisher.quote.want_up_bps, 64'000);
   EXPECT_EQ(publisher.quote.want_down_bps, 0) << "a publisher receives nothing";
+}
+
+TEST_F(LiveRelaySeatTest, ASeatInLivesWordsAsksWhoPublishesOnlyWhenItSaysSo) {
+  LiveRelaySeatRequest seat = MakeLiveRelaySeatRequest(LiveRole::PublisherAndSubscriber, "s", 2, 32'000, 32'000);
+  EXPECT_FALSE(ToMediaRelayAttachRequest(seat, "peerRelay", "").quote.publishers);
+  seat.publishers = true;
+  const mesh::MediaRelayAttachRequest request = ToMediaRelayAttachRequest(seat, "peerRelay", "/ip4/192.0.2.1/udp/1");
+  EXPECT_TRUE(request.quote.publishers);
+  EXPECT_EQ(request.hop_peer_id, "peerRelay");
+  EXPECT_EQ(request.hop_multiaddr, "/ip4/192.0.2.1/udp/1");
+  EXPECT_EQ(request.quote.want_up_bps, 32'000);
 }
 
 TEST_F(LiveRelaySeatTest, AnAttachIsAnsweredOnTheOwnerOnce) {

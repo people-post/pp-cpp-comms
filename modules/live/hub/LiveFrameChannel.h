@@ -1,6 +1,6 @@
 #pragma once
 
-#include "amp/L1/Clock.h"
+#include "live/types/LiveClock.h"
 #include "media/types/MediaPacket.h"
 #include "live/hub/LiveEngineHandle.h"
 #include "live/hub/LivePathView.h"
@@ -38,7 +38,7 @@ namespace pp::live {
  * no key, no frame, in either direction (rule 5). What the data threads learn — each publisher's last fresh frame, the
  * frames no key opened — is counted here (atomics, and the freshness under its own lock) for the owner to read.
  *
- * Its clock is the path's (`MonotonicNowClock` in the product, a test's `VirtualClock`): the keys' windows and the
+ * Its clock is the path's (`MonotonicNowLiveClock` in the product, a test's `LiveManualClock`): the keys' windows and the
  * frames' freshness count on it; it is read on the data threads too and outlives the channel and what it built.
  */
 class LiveFrameChannel : public Module, public std::enable_shared_from_this<LiveFrameChannel> {
@@ -48,7 +48,7 @@ public:
    * CallMediaSfuContext(call id)); `send` the port frames go to now (null: none yet).
    */
   LiveFrameChannel(std::string session_id, std::string frame_context, std::shared_ptr<LiveEngineHandle> engine,
-                   std::shared_ptr<LiveSendPort> send, const pp::adp::Clock& clock);
+                   std::shared_ptr<LiveSendPort> send, const LiveClock& clock);
 
   // --- The view (owner) -------------------------------------------------------------------------
   /** What the data threads read now. */
@@ -132,7 +132,7 @@ private:
   const std::string session_id_;
   const std::string frame_context_;
   const std::shared_ptr<LiveEngineHandle> engine_;
-  const pp::adp::Clock& clock_;
+  const LiveClock& clock_;
 
   // The owner's state, from which each view is built (any thread may call the owner's methods; they serialize here).
   mutable std::mutex owner_mu_;

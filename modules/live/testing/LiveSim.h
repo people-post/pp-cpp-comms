@@ -1,7 +1,7 @@
 #pragma once
 
 #include "live/testing/SimTrace.h"
-#include "amp/L1/Clock.h"
+#include "live/testing/LiveManualClock.h"
 #include "common/SerialExecutor.h"
 #include "common/runtime/OwnerTasks.h"
 
@@ -54,8 +54,8 @@ public:
   LiveSim(const LiveSim&) = delete;
   LiveSim& operator=(const LiveSim&) = delete;
 
-  /** The manual clock: the components' `pp::adp::Clock`. Only `Advance` moves it. */
-  pp::adp::VirtualClock& Clock() { return clock_; }
+  /** The manual clock: the components' `LiveClock`. Only `Advance` moves it. */
+  live_testing::LiveManualClock& Clock() { return clock_; }
   int64_t NowMs() const { return clock_.NowMs(); }
   /** Time since the simulation began (the trace's times). */
   int64_t ElapsedMs() const { return clock_.NowMs() - start_ms_; }
@@ -127,7 +127,7 @@ private:
   bool TakeDue(Entry& out);
   void Run(Entry& entry);
 
-  pp::adp::VirtualClock clock_;
+  live_testing::LiveManualClock clock_;
   const int64_t start_ms_;
   SimRandom random_;
   SimTrace trace_;

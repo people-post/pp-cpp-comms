@@ -3,13 +3,10 @@
 
 #include "core/types/MeshConfig.h"
 #include "calls/CallTypes.h"
-#include "calls/PeerCapsLogic.h"
 #include "core/runtime/AppLifecycle.h"
 #include "common/runtime/AppRuntime.h"
 #include "common/LogText.h"
 #include "live/types/MediaSessionsOwner.h"
-#include "mesh/reachability/Reachability.h"
-#include "mesh/reachability/AmpObservedAddrs.h"
 #include "calls/hub/CallDirectPath.h"
 #include "calls/types/CallLifecycleTypes.h"
 
@@ -24,7 +21,6 @@ namespace pp::calls {
 
 CallStack::CallStack() {
   redirectLogger("CallStack");
-  media_plane_ = std::make_unique<CallMediaPlane>();
   publish_hook_ = executor_.AddAfterTaskHook([this]() { PublishUiState(); });
 }
 
@@ -144,8 +140,7 @@ void CallStack::Dispatch(CallStackEvent& event) {
 }
 
 void CallStack::ApplyMobilityOverrideOnOwner() {
-  const auto cfg = mesh_config();
-  const auto pinned = ResolveMobilityOverride(cfg ? cfg->mobility : std::string("auto"));
+  const auto pinned = ResolveMobilityOverride(network_->Config()->mobility);
   AfterMobilityEvent(mobility_.SetOverride(pinned, LivePathMobility::Clock::now()));
 }
 
@@ -167,13 +162,17 @@ void CallStack::NotifyPathPolicyChangedOnOwner(const std::string& call_id) {
   }
 }
 
-void CallStack::SetInboundCallAudience(const mesh::InboundAudience audience) {
-  inbound_call_audience_.store(audience, std::memory_order_relaxed);
-  executor_.RunAndWait([this, audience]() {
+void CallStack::SetCallInvitePolicy(const conversation::LiveInvitePolicy policy) {
+  inbound_call_policy_.store(policy, std::memory_order_relaxed);
+  executor_.RunAndWait([this, policy]() {
     if (call_sessions_) {
-      call_sessions_->SetInboundCallAudience(audience);
+      call_sessions_->SetCallInvitePolicy(policy);
     }
   });
+}
+
+void CallStack::SetInboundCallAudience(const mesh::InboundAudience audience) {
+  SetCallInvitePolicy(LiveInvitePolicyOf(audience));
 }
 
 void CallStack::SetDevFailCallRead(std::function<bool()> fail) {
@@ -204,15 +203,13 @@ LivePathPolicy CallStack::PathPolicyFor(const std::string& call_id) const {
   const std::optional<std::string> pair = call_sessions_ ? call_device_->PairParticipant(call_id) : std::nullopt;
   const LivePathPolicy policy =
       DecideCallPathPolicy(mobility_.OwnClass(), pair ? mobility_.RemoteClass(call_id, *pair) : MobilityClass::Unknown);
-  if (!deps_.address_disclosure) {
-    return policy;
-  }
-  const auto disclosure = deps_.address_disclosure->Snapshot();
   const LiveCall* call = call_sessions_ ? call_device_->Live().Find(call_id) : nullptr;
   const std::optional<std::string> peer = call ? call->SolePeer() : std::nullopt;
-  const bool allows = peer ? disclosure->AllowsDirect(*peer) : disclosure->audience == mesh::DirectAudience::Everyone;
-  NoteDisclosureAnswer(call_id, call, peer, *disclosure, allows);
-  if (allows) {
+  const LiveDirectAnswer answer = network_->MayReachDirectly(peer);
+  if (answer.gated) {
+    NoteDisclosureAnswer(call_id, call, peer, answer);
+  }
+  if (answer.allowed) {
     return policy;
   }
   // Outside the audience — or, with a narrower audience, a peer not known yet: disclosure is the risk.
@@ -220,14 +217,12 @@ LivePathPolicy CallStack::PathPolicyFor(const std::string& call_id) const {
 }
 
 void CallStack::NoteDisclosureAnswer(const std::string& call_id, const LiveCall* call,
-                                     const std::optional<std::string>& peer,
-                                     const mesh::AddressDisclosurePolicy& disclosure, const bool allows) const {
+                                     const std::optional<std::string>& peer, const LiveDirectAnswer& answer) const {
   // What the call's direct-or-relay answer was judged on, once per call and change: the key, the audience, the sets.
   std::string line = std::string("key=") + (peer ? *peer : std::string("-")) +
                      " peers=" + std::to_string(call ? call->Peers().size() : 0) +
-                     " audience=" + std::to_string(static_cast<int>(disclosure.audience)) +
-                     " contacts=" + std::to_string(disclosure.contacts.size()) +
-                     " friendly=" + std::to_string(disclosure.friendly.size()) + " direct=" + (allows ? "1" : "0");
+                     " audience=" + std::to_string(answer.audience) + " contacts=" + std::to_string(answer.contacts) +
+                     " friendly=" + std::to_string(answer.friendly) + " direct=" + (answer.allowed ? "1" : "0");
   {
     std::lock_guard lock(disclosure_log_mu_);
     std::string& last = disclosure_logged_[call_id];
@@ -321,80 +316,67 @@ void CallStack::PublishUiState() {
   ui_state_.Set(std::move(state));
 }
 
-std::shared_ptr<const MeshConfig> CallStack::mesh_config() const {
-  auto cfg = deps_.mesh_config ? deps_.mesh_config() : nullptr;
-  return cfg ? cfg : std::make_shared<const MeshConfig>();
-}
-
-void CallStack::SyncMediaPlaneDeps() {
-  if (!media_plane_) {
-    return;
+void CallStack::BindNetwork() {
+  ReleaseNetwork();
+  if (deps_.network) {
+    own_network_ = LiveMeshNetwork::Unbound();
+    network_ = deps_.network;
+  } else {
+    // The deprecated fields, as a binding of the stack's own (calls-through-live C4 removes them).
+    own_network_ = LiveMeshNetwork::Unbound(); // the one before goes first: it holds the connectivity
+    if (deps_.connectivity) {
+      LiveMeshNetwork::Deps deps;
+      deps.connectivity = deps_.connectivity;
+      deps.media_relay = deps_.media_relay;
+      deps.host = deps_.mesh;
+      deps.set_on_relay_chosen = deps_.set_on_relay_chosen;
+      if (!deps.set_on_relay_chosen) {
+        deps.set_on_relay_chosen = LiveMeshNetwork::RelayChosenSlotOf(*deps_.connectivity);
+      }
+      deps.address_disclosure = deps_.address_disclosure;
+      deps.mesh_config = deps_.mesh_config;
+      deps.list_directory_nodes = deps_.list_directory_nodes;
+      deps.list_dht_nodes = deps_.list_dht_nodes;
+      deps.node_reputation = deps_.node_reputation;
+      deps.effective_seeds = deps_.effective_seeds;
+      deps.seed_dial_ok = deps_.seed_dial_ok;
+      if (auto made = LiveMeshNetwork::Make(std::move(deps))) {
+        own_network_ = std::move(*made);
+      } else {
+        log().error << "calls have no network: " << made.error().message;
+      }
+    }
+    network_ = own_network_.get();
   }
-  CallMediaPlaneDeps plane_deps;
-  plane_deps.mesh = deps_.mesh;
-  plane_deps.mesh_config = deps_.mesh_config;
-  plane_deps.list_directory_nodes = deps_.list_directory_nodes;
-  plane_deps.node_reputation = deps_.node_reputation;
-  plane_deps.list_dht_nodes = deps_.list_dht_nodes;
-  plane_deps.effective_seeds = deps_.effective_seeds;
-  plane_deps.seed_dial_ok = deps_.seed_dial_ok;
-  plane_deps.local_listen_multiaddrs = [this]() { return LocalCallListenMultiaddrs(); };
-  plane_deps.peer_has_media_relay = [this](const std::string& peer_id) {
-    if (call_sessions_ && call_device_->PeerHasMediaRelayCap(peer_id)) {
-      return true;
-    }
-    // Mesh directory / DHT ads — SoftMigrate must not wait for Invite/Accept caps (V030).
-    if (deps_.list_directory_nodes && PeerHasMediaRelayInDirectory(peer_id, deps_.list_directory_nodes())) {
-      return true;
-    }
-    if (deps_.list_dht_nodes && PeerHasMediaRelayInDirectory(peer_id, deps_.list_dht_nodes())) {
-      return true;
-    }
-    return false;
+  // Each comes on another thread (the mesh's lane, the app's): hop to the calls owner. They hold the loop's ref, not the
+  // stack: a late one after teardown is a no-op.
+  LiveNetworkUser user;
+  // H011: the relay our circuit reach chose is announced to the call peer.
+  user.on_relay_chosen = [loop = loop_.Share()](const std::string& relay) {
+    loop.Enqueue(calls_event::RelayChosen{relay});
   };
-  plane_deps.list_media_relay_peers = [this]() {
-    std::vector<std::string> from_caps;
-    if (call_sessions_) {
-      from_caps = call_device_->ListMediaRelayCapablePeerIds();
-    }
-    const std::vector<mesh::MeshDirectoryNode> directory =
-        deps_.list_directory_nodes ? deps_.list_directory_nodes() : std::vector<mesh::MeshDirectoryNode>{};
-    const std::vector<mesh::MeshDirectoryNode> dht =
-        deps_.list_dht_nodes ? deps_.list_dht_nodes() : std::vector<mesh::MeshDirectoryNode>{};
-    return MergeMediaRelayCapablePeerIds(from_caps, directory, dht);
-  };
-  plane_deps.note_mesh_peer_id_for_relay = [loop = loop_.Share()](const std::string& account,
-                                                                  const std::string& peer_id) {
-    loop.Enqueue(calls_event::MeshPeerIdLearned{account, peer_id}); // connectivity owner → calls owner
-  };
-  media_plane_->SetDeps(std::move(plane_deps));
-  media_plane_->SetMesh(connectivity(), media_relay());
-  BindMeshMediaHooks();
-}
-
-void CallStack::BindMeshMediaHooks() {
-  mesh::MeshConnectivity* shared = connectivity();
-  if (!shared) {
-    return;
-  }
-  // Connectivity runs these on its owner / Amp IO: hop to the calls owner.
-  // H011: the rendezvous R1 our circuit reach chose is announced to the call peer.
-  // The hooks hold the loop's ref, not the stack: connectivity outlives it.
-  SetRelayChosenHook(
-      [loop = loop_.Share()](const std::string& circuit_r1) { loop.Enqueue(calls_event::RelayChosen{circuit_r1}); });
   // H012: when Amp introducers are exhausted, exchange punch candidates over call-control.
-  shared->SetSignalingPunch([loop = loop_.Share()](const std::string& target_peer_id,
-                                                   const std::vector<std::string>& my_addrs,
-                                                   std::function<void(Roe<void>)> on_done) {
+  user.on_punch_request = [loop = loop_.Share()](const std::string& target_peer_id,
+                                                 const std::vector<std::string>& my_addrs,
+                                                 std::function<void(Roe<void>)> on_done) {
     loop.Enqueue(calls_event::SignalingPunchRequested{target_peer_id, my_addrs, std::move(on_done)});
-  });
+  };
+  user.on_network_change = [loop = loop_.Share()](const LiveNetworkChange& change) {
+    loop.Enqueue(calls_event::LocalNetworkChanged{change.attachment, change.changed, change.moved});
+  };
+  if (auto subscribed = network_->Subscribe(std::move(user))) {
+    network_user_ = *subscribed;
+  } else if (deps_.network || deps_.connectivity) {
+    log().error << "calls hear nothing from the network: " << subscribed.error().message;
+  }
 }
 
-void CallStack::SetRelayChosenHook(std::function<void(const std::string& relay_peer_id)> hook) {
-  if (deps_.set_on_relay_chosen) {
-    deps_.set_on_relay_chosen(std::move(hook));
-  } else if (mesh::MeshConnectivity* shared = connectivity()) {
-    shared->SetOnRelayChosen(std::move(hook));
+void CallStack::ReleaseNetwork() {
+  if (network_user_) {
+    network_->Unsubscribe(*std::exchange(network_user_, std::nullopt));
+  }
+  if (network_ != own_network_.get()) {
+    network_ = own_network_.get(); // the lent one's owner closes it now
   }
 }
 
@@ -406,20 +388,31 @@ void CallStack::DetachMeshMediaOnOwner() {
 }
 
 void CallStack::RebindMeshMediaOnOwner() {
-  SyncMediaPlaneDeps();
   BindMediaProducts();
   ApplyMobilityOverrideOnOwner();
 }
 
 void CallStack::BindMediaProducts() {
-  if (!media_plane_ || !call_sessions_ || !call_session_store_ || !call_media_keys_ || !call_media_engine_) {
+  if (!live_host_ || !call_sessions_ || !call_session_store_ || !call_media_keys_ || !call_media_engine_) {
     return;
   }
-  CallDirectPathDeps direct = media_plane_->DirectPathDeps();
+  call_device_->AttachDirectPath(DirectPathDeps());
+  call_device_->SetMediaRelayDeps(network_->HopRelay(live_host_->Device()));
+  // Call state ports (mesh stop cleared them): one bind point with BuildSessions.
+  BindCallState();
+  PublishUiState();
+}
+
+CallDirectPathDeps CallStack::DirectPathDeps() {
+  CallDirectPathDeps direct;
+  direct.transport = live_host_->Transport();
+  direct.reach = network_->PairReach();
+  direct.seed_warm = [this]() { network_->WarmSeeds(); };
+  direct.seed_reserve = [this]() { network_->ReserveOnSeeds(); };
   direct.path_policy = [this](const std::string& call_id) { return PathPolicyFor(call_id); };
-  if (direct.diag_env) {
+  if (direct.reach.diag_env) {
     // The attachment is the stack's (the mesh knows nothing of cellular); both are read on the owner.
-    direct.diag_env = [this, mesh_env = std::move(direct.diag_env)](const std::string& peer_key) {
+    direct.reach.diag_env = [this, mesh_env = std::move(direct.reach.diag_env)](const std::string& peer_key) {
       LiveConnectEnv env = mesh_env(peer_key);
       env.attachment_known = attachment_known_;
       env.attachment = last_attachment_;
@@ -434,11 +427,7 @@ void CallStack::BindMediaProducts() {
     }
     return std::vector<std::string>{};
   };
-  call_device_->AttachDirectPath(std::move(direct));
-  call_device_->SetMediaRelayDeps(media_plane_->BuildMediaRelayDeps());
-  // Call state ports (mesh stop cleared them): one bind point with BuildSessions.
-  BindCallState();
-  PublishUiState();
+  return direct;
 }
 
 Roe<void> CallStack::InitializeStores(CallStores stores) {
@@ -457,10 +446,6 @@ Roe<void> CallStack::InitializeStoresOnOwner(CallStores stores) {
   call_media_engine_ = std::make_unique<MediaEngine>();
   call_media_session_engine_ = std::make_unique<MediaEngineAdapter>(*call_media_engine_);
   live_host_ = std::make_unique<LiveHost>(LiveHost::Deps{call_media_session_engine_.get()});
-  if (!media_plane_) {
-    media_plane_ = std::make_unique<CallMediaPlane>();
-  }
-  media_plane_->SetHost(live_host_.get());
   return {};
 }
 
@@ -473,6 +458,7 @@ void CallStack::BuildSessionsOnOwner(const CallStackDeps& deps) {
     return;
   }
   deps_ = deps;
+  BindNetwork();
   reads_ = std::make_unique<CallReads>(*call_session_store_, *deps_.account, *deps_.threads, deps_.conversation.get(),
                                        deps_.initiation_billing);
   {
@@ -492,16 +478,16 @@ void CallStack::BuildSessionsOnOwner(const CallStackDeps& deps) {
   // No manager tracks the calls left open in the store (a previous run, or one reset since).
   call_sessions_->AbandonOrphanedCallsAfterRestart();
   call_device_->SetOnRingChangedMesh([this]() { SyncHubEphemeralListen(); });
-  call_device_->SetMeshGlue(MakeMeshGlue());
-  call_sessions_->SetInboundCallAudience(
-      inbound_call_audience_.load(std::memory_order_relaxed)); // a rebuilt session manager keeps the choice
+  call_device_->SetNodePorts(MakeNodePorts());
+  call_sessions_->SetCallInvitePolicy(
+      inbound_call_policy_.load(std::memory_order_relaxed)); // a rebuilt session manager keeps the choice
   if (on_invite_blocked_) {
     call_sessions_->SetOnInviteBlocked(on_invite_blocked_); // and the GUI's listener
   }
   if (on_call_data_) {
     call_device_->SetOnCallData(on_call_data_); // the calls' messages, to the GUI's listener
   }
-  BindSessionMeshReach();
+  call_device_->ReachSignals().SetMeshPorts(network_->ReachPorts());
   BindCallState();
   RebindMeshMedia();
 }
@@ -538,57 +524,48 @@ void CallStack::BindCallControlInbound() {
 }
 
 /** What the sessions read about this node: listen addrs, mesh PeerId, caps; and where peers' addrs go. */
-CallMeshGlue CallStack::MakeMeshGlue() {
-  CallMeshGlue glue;
-  glue.note_peer_device = deps_.note_peer_device;
-  glue.prefetch_peer_reach = [prefetch = deps_.prefetch_peer_reachability](const std::string& identity) {
+CallNodePorts CallStack::MakeNodePorts() {
+  CallNodePorts ports;
+  ports.note_peer_device = deps_.note_peer_device;
+  ports.prefetch_peer_reach = [prefetch = deps_.prefetch_peer_reachability](const std::string& identity) {
     // Warm only (async association / DHT lookup) — on the hub's thread, which owns what it reads.
     // Captures the hub's port, not this stack: a teardown may race the post.
     if (prefetch) {
       AppRuntime::PostUI([prefetch, identity]() { prefetch(identity); });
     }
   };
-  glue.local_listen_multiaddrs = [this]() { return LocalCallListenMultiaddrs(); };
-  glue.address_disclosure = deps_.address_disclosure;
-  // Providers read the connectivity owner's published view of this node's mesh (never the
-  // MeshHost the hub may be tearing down under a running call flow).
-  glue.local_mesh_peer_id = [this]() -> std::string { return LocalMeshView()->local_peer_id; };
-  glue.own_account_device = deps_.own_account_device;
-  glue.on_peer_caps = [this](const std::string& call_id, const std::string& identity, const CallPeerCaps& caps) {
+  ports.local_listen_multiaddrs = [this]() { return network_->LocalListenAddrs(); };
+  ports.may_learn_our_address = [this](const std::string& peer) { return network_->MayReachDirectly(peer).allowed; };
+  ports.knows_contact = [this](const std::string& account) { return network_->KnowsContact(account); };
+  ports.local_mesh_peer_id = [this]() { return network_->LocalPeerId(); };
+  ports.own_account_device = deps_.own_account_device;
+  ports.on_peer_caps = [this](const std::string& call_id, const std::string& identity, const CallPeerCaps& caps) {
     if (mobility_.NoteRemote(call_id, identity, caps.mobility)) {
       NotifyPathPolicyChangedOnOwner(call_id);
     }
   };
-  glue.local_peer_caps = [this]() { return LocalPeerCaps(); };
-  // H013: what our CallAccept advertises (the published view, never the MeshHost) and what the
+  ports.local_peer_caps = [this]() { return LocalPeerCaps(); };
+  // H013: what our CallAccept advertises and what the
   // answerer's advertised (kept for the call our reach is for: one 1:1 call reaches at a time).
-  glue.parked_relays = [this]() { return LocalMeshView()->parked_relays; };
-  glue.on_peer_parked_relays = [this](const std::string& call_id, const std::vector<std::string>& relays) {
+  ports.parked_relays = [this]() { return network_->ParkedRelays(); };
+  ports.on_peer_parked_relays = [this](const std::string& call_id, const std::vector<std::string>& relays) {
     std::erase_if(peer_parked_, [&call_id](const PeerParkedRelays& parked) { return parked.call_id == call_id; });
     if (peer_parked_.size() >= kPeerParkedCalls) {
       peer_parked_.erase(peer_parked_.begin());
     }
     peer_parked_.push_back(PeerParkedRelays{call_id, relays});
   };
-  glue.register_peer_listen_multiaddrs = [this](const std::string& identity,
-                                                const std::vector<std::string>& multiaddrs) {
+  ports.register_peer_listen_multiaddrs = [this](const std::string& identity,
+                                                 const std::vector<std::string>& multiaddrs) {
     RegisterCallPeerListenMultiaddrs(identity, multiaddrs);
   };
-  // Connectivity: park on org hops so this peer is ServeDial-reachable.
-  glue.ensure_circuit_ready = [this]() {
-    if (mesh::MeshConnectivity* shared = connectivity()) {
-      shared->Rendezvous().ReserveOnBootstrapSeeds();
-    }
+  // Park on the org's hops, so a peer reaches this device by circuit.
+  ports.ensure_circuit_ready = [this]() { network_->ReserveOnSeeds(); };
+  // The park completes on the mesh's thread (or at a deadline); the workflow reports it as an event.
+  ports.park_circuit = [this](int timeout_ms, std::function<void(bool)> done) {
+    network_->AwaitSeedParked(timeout_ms, std::move(done));
   };
-  // Park completes on the Amp IO thread (or at a coordinator deadline); the workflow reports it as an event.
-  glue.park_circuit = [this](int timeout_ms, std::function<void(bool)> done) {
-    if (mesh::MeshConnectivity* shared = connectivity()) {
-      shared->Rendezvous().EnsureBootstrapSeedParkedAsync(std::move(done), timeout_ms);
-    } else {
-      done(false);
-    }
-  };
-  return glue;
+  return ports;
 }
 
 /** This node's caps for invite / accept / caps update (V030, k6). */
@@ -597,76 +574,26 @@ CallPeerCaps CallStack::LocalPeerCaps() const {
   caps.v = kCallPeerCapsVersion;
   caps.present = true;
   caps.mobility = LocalMobility();
-  // Durable Node host only — never advertise media_relay for ephemeral listen-only (V030).
-  const auto view = LocalMeshView();
-  const auto cfg = mesh_config();
-  caps.media_relay =
-      MeshRoleOf(*cfg) == MeshRole::Node && cfg->capabilities.media_relay && view->amp_up && view->media_relay_started;
+  caps.media_relay = network_->ServesMediaRelay();
   return caps;
 }
 
-/** Connectivity for the sessions: circuit readiness / park, and the reach signals' mesh side. */
-void CallStack::BindSessionMeshReach() {
-  CallReachSignals::MeshPorts reach;
-  reach.prefer_late_reserve = [this](const std::string& relay_peer_id) {
-    if (mesh::MeshConnectivity* shared = connectivity()) {
-      shared->Rendezvous().PreferLateReserve(relay_peer_id);
-    }
-  };
-  reach.local_punch_addrs = [this]() -> std::vector<std::string> { return LocalMeshView()->punch_candidate_addrs; };
-  reach.punch_burst = [this](const std::vector<std::string>& peer_addrs, int window_ms,
-                             std::function<void(Roe<void>)> on_done) {
-    mesh::MeshConnectivity* shared = connectivity();
-    if (!shared) {
-      if (on_done) {
-        on_done(Error("amp punch unavailable"));
-      }
-      return;
-    }
-    shared->SignalingPunchBurstAsync(peer_addrs, window_ms, std::move(on_done));
-  };
-  call_device_->ReachSignals().SetMeshPorts(std::move(reach));
-}
-
 void CallStack::OnMeshServicesStartedOnOwner() {
-  SyncMediaPlaneDeps();
-  if (media_plane_) {
-    media_plane_->OnMeshStarted();
+  if (live_host_ && live_host_->StartTransport(*network_)) {
+    log().info << "call-media transport=live-paths";
   }
   BindMediaProducts();
   ApplyMobilityOverrideOnOwner();
 }
 
-void CallStack::BindTestMediaPath(ILiveTransport* transport, mesh::IDialRegistry* dial) {
-  BindTestMediaPath(transport, dial, nullptr);
+void CallStack::BindTestTransport(ILiveTransport* transport) {
+  executor_.RunAndWait([&]() { BindTestTransportOnOwner(transport); });
 }
 
-void CallStack::BindTestMediaPath(ILiveTransport* transport, mesh::IDialRegistry* dial,
-                                  mesh::ICircuitHopReach* circuit_reach) {
-  BindTestMediaPath(transport, dial, circuit_reach, nullptr);
-}
-
-void CallStack::BindTestMediaPath(ILiveTransport* transport, mesh::IDialRegistry* dial,
-                                  mesh::ICircuitHopReach* circuit_reach, mesh::IMediaRelayClient* relay) {
-  executor_.RunAndWait([&]() { BindTestMediaPathOnOwner(transport, dial, circuit_reach, relay); });
-}
-
-void CallStack::BindTestMediaPathOnOwner(ILiveTransport* transport, mesh::IDialRegistry* dial,
-                                         mesh::ICircuitHopReach* circuit_reach, mesh::IMediaRelayClient* relay) {
-  SyncMediaPlaneDeps();
+void CallStack::BindTestTransportOnOwner(ILiveTransport* transport) {
   DetachMeshMedia();
-  if (media_plane_) {
-    media_plane_->BindTestMediaPath(transport);
-  }
-  if (mesh::MeshConnectivity* shared = connectivity()) {
-    // Reach runs on a lane of its own, as on the mesh's io lane; Manual runtimes drain it with the owners.
-    if (!test_lane_) {
-      test_lane_ = AppRuntime::MakeLaneForTesting();
-    }
-    shared->BindTestPath(dial, circuit_reach, test_lane_);
-  }
-  if (mesh::MeshMediaRelay* relay_host = media_relay()) {
-    relay_host->BindTestRelay(relay);
+  if (live_host_) {
+    live_host_->BindTestTransport(transport);
   }
   BindMediaProducts();
 }
@@ -704,8 +631,8 @@ void CallStack::PrepareForMeshStopOnOwner(const std::function<void()>& abort_inf
   if (abort_inflight_circuit) {
     abort_inflight_circuit();
   }
-  if (media_plane_) {
-    media_plane_->StopTransport();
+  if (live_host_) {
+    live_host_->StopTransport();
   }
 }
 
@@ -713,20 +640,16 @@ void CallStack::FinishMeshStopOnOwner() {
   if (call_sessions_) {
     call_device_->DropDirectPath(); // before its transport goes
   }
-  if (media_plane_) {
-    media_plane_->FinishMeshStop();
+  if (live_host_) {
+    live_host_->ReleaseTransport();
   }
 }
 
 void CallStack::AbortCallMediaForShutdownOnOwner() {
   // Unblock Connect workers stuck in circuit RequestBridge (~8–10s) BEFORE waiting/joining.
-  if (mesh::MeshHost* m = mesh()) {
-    m->AbortInflightCircuitRequests();
-  }
+  network_->AbortCircuitRequests();
   // Group SFU: close media_relay before LeaveCall joins capture (BlockingWrite hang on quit).
-  if (media_plane_) {
-    media_plane_->DetachRelayClient();
-  }
+  network_->DetachRelayClient();
   // Tell the peer the call ended (fire-and-forget relay Critical send) so they StopMedia /
   // leave Connecting instead of sitting on a half-open stream after we detach.
   if (call_sessions_) {
@@ -738,8 +661,8 @@ void CallStack::AbortCallMediaForShutdownOnOwner() {
   if (call_sessions_) {
     call_device_->PrepareDirectPathForStop();
   }
-  if (media_plane_) {
-    media_plane_->DetachTransport();
+  if (live_host_) {
+    live_host_->DetachTransport();
   }
 }
 
@@ -747,38 +670,16 @@ bool CallStack::IsConnectWorkerInflight() const {
   return UiState()->connect_in_flight;
 }
 
-std::shared_ptr<const mesh::MeshLocalView> CallStack::LocalMeshView() const {
-  mesh::MeshConnectivity* shared = connectivity();
-  return shared ? shared->LocalView() : std::make_shared<const mesh::MeshLocalView>();
-}
-
-std::vector<std::string> CallStack::LocalCallListenMultiaddrs() const {
-  const auto view = LocalMeshView();
-  const bool amp_up = view->amp_up && !view->amp_listen_multiaddr.empty();
-  if (!amp_up) {
-    return {};
-  }
-
-  const bool listening = MeshRoleOf(*mesh_config()) == MeshRole::Node || amp_up || WantEphemeralListen();
-  if (!listening) {
-    return {};
-  }
-
-  std::vector<std::string> addrs = view->advertised_listen_multiaddrs;
-  if (addrs.empty()) {
-    addrs.push_back(view->amp_listen_multiaddr);
-  }
-  // A peer once dialed our 169.254.x link-local address first. Never advertise addresses the peer cannot dial
-  // (link-local, wildcard, loopback) in call signaling.
-  std::erase_if(addrs, [](const std::string& ma) { return !mesh::IsUsableAdpListen(ma); });
-  return mesh::RankAmpDialMultiaddrs(std::move(addrs));
-}
-
 void CallStack::RegisterCallPeerListenMultiaddrsOnOwner(const std::string& identity,
                                                         const std::vector<std::string>& multiaddrs) {
-  if (media_plane_) {
-    media_plane_->RegisterCallPeerListenMultiaddrs(identity, multiaddrs);
+  if (identity.rfind("account:", 0) != 0) {
+    network_->RegisterPeerListen(identity, multiaddrs);
+    return;
   }
+  // An account's addresses name its device: account → PeerId, learned on the mesh's thread, noted on the calls owner.
+  network_->RegisterPeerListen(identity, multiaddrs, [loop = loop_.Share(), identity](const std::string& peer_id) {
+    loop.Enqueue(calls_event::MeshPeerIdLearned{identity, peer_id});
+  });
 }
 
 CallSessionManager* CallStack::Calls() {
@@ -851,6 +752,9 @@ void CallStack::ResetSessionsOnOwner() {
   call_sessions_.reset();
   DropDevice();
   reads_.reset();
+  if (network_ != own_network_.get()) {
+    ReleaseNetwork(); // the lent binding's owner closes it after this
+  }
   ++sessions_generation_;      // its events still queued go nowhere
   chrome_self_.Invalidate();   // refreshes queued for the dropped sessions (a later bind posts fresh ones)
   OnCallStateChangedOnOwner(); // nothing is shown any more
@@ -877,26 +781,22 @@ void CallStack::ReleaseOnOwner() {
   PP_ASSERT_ON_OWNER(kMediaSessionsOwner);
   mobility_wake_.Disarm();
   DetachMeshMedia();
-  SetRelayChosenHook({});
-  if (mesh::MeshConnectivity* shared = connectivity()) {
-    shared->SetSignalingPunch({});
-  }
   // Capture / receive threads call into the bridge (send callback): stop them before it goes.
   if (call_media_engine_ && (call_media_engine_->IsActive() || call_media_engine_->IsPacketMode())) {
     call_media_engine_->Stop();
   }
   if (call_sessions_) {
-    call_device_->DropDirectPath(); // before its transport goes with the plane
+    call_device_->DropDirectPath(); // before its transport goes
   }
-  if (media_plane_) {
-    media_plane_->Clear();
+  if (live_host_) {
+    live_host_->ReleaseTransport();
+    live_host_->BindTestTransport(nullptr);
   }
   call_sessions_.reset();
   DropDevice();
   reads_.reset();
-  if (media_plane_) {
-    media_plane_->SetHost(nullptr);
-  }
+  ReleaseNetwork();
+  own_network_->Close();
   live_host_.reset(); // it borrows the engine's port: before it
   call_media_session_engine_.reset();
   call_media_engine_.reset();

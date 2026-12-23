@@ -1,6 +1,8 @@
 #pragma once
 
 #include "conversation/types/GroupCopyState.h"
+#include "conversation/types/LiveInvitePolicy.h"
+#include "live/LiveHopTypes.h"
 #include "live/LiveMobility.h"
 #include "pricing/types/PricingTypes.h"
 #include "mesh/types/AddressDisclosure.h"
@@ -151,10 +153,8 @@ struct CallParticipantMedia {
  * V050 planned hop: the media_relay the initiator picked at StartCall from the invite list. Not
  * attached until the third join; carried in CallInvite so invitees can check it while ringing.
  */
-struct CallPlannedHop {
-  std::string peer_id;
-  std::string multiaddr;
-};
+/** The hop a group call is planned on (V050): live's hop service chooses it; calls carry it in the invite and record. */
+using CallPlannedHop = live::LivePlannedHop;
 
 struct CallSession {
   std::string call_id;
@@ -325,7 +325,9 @@ struct CallInviteDetail {
 struct BlockedCallInvite {
   std::string call_id;
   std::string sender_identity;
-  /** The setting that dropped it: ContactsOnly or Nobody. */
+  /** The setting that dropped it: Contacts or Nobody. */
+  conversation::LiveInvitePolicy policy = conversation::LiveInvitePolicy::Contacts;
+  /** Deprecated: use `policy` (calls-through-live CT006). The same setting in the mesh's word; goes in a later release. */
   mesh::InboundAudience audience = mesh::InboundAudience::ContactsOnly;
   /** The invite names a group (origin_group_id): a group's call. */
   bool from_group = false;
@@ -336,16 +338,17 @@ struct BlockedCallInvite {
 };
 
 /**
+ * Deprecated bridges between the mesh's word for who may call and records' (calls-through-live CT006): they serve the
+ * deprecated members only and go with them.
+ */
+conversation::LiveInvitePolicy LiveInvitePolicyOf(mesh::InboundAudience audience);
+mesh::InboundAudience InboundAudienceOf(conversation::LiveInvitePolicy policy);
+
+/**
  * V050 gt4: what an invitee found while ringing, carried in CallAccept (absent: nothing found).
  * `planned_hop_ok` unset = unknown (no plan, or the probe had not finished).
  */
-struct CallHopReport {
-  std::optional<bool> planned_hop_ok;
-  /** Hops (PeerIds) this invitee reached (media_relay quote ok) — the planned one included when ok. */
-  std::vector<std::string> reachable_hops;
-  /** Hops it tried and could not reach. A hop still being probed is in neither list (unknown). */
-  std::vector<std::string> unreachable_hops;
-};
+using CallHopReport = live::LiveHopReport;
 
 struct CallAcceptDetail {
   std::string call_id;

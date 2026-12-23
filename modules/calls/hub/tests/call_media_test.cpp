@@ -5,7 +5,7 @@
 #include "calls/testing/call_stack_compose_support.h"
 #include "calls/testing/InMemoryCallStores.h"
 #include "media/MediaEngineAdapter.h"
-#include "amp/L1/Clock.h"
+#include "live/testing/LiveManualClock.h"
 
 #include <gtest/gtest.h>
 
@@ -51,7 +51,7 @@ protected:
     with_seat_.make_direct = [this](const std::string& call_id, uint64_t, LiveSession& session,
                                     std::shared_ptr<std::atomic<bool>> carries) {
       auto path = std::make_unique<CallDirectPath>(call_id, queries_, sessions_, keys_, session, transport_,
-                                                   mesh::PeerReachPorts{&dial_, nullptr, nullptr}, clock_, clock_);
+                                                   LivePairReachDeps{&dial_, nullptr, nullptr}, clock_, clock_);
       path->SetHopCarriesMediaFlag(std::move(carries));
       OwnerOutbox<DirectPathEvent>::Sink sink; // what the path asks to run next, recorded
       sink.emit = [this](DirectPathEvent event) { path_events_.push_back(std::move(event)); };
@@ -69,7 +69,7 @@ protected:
   InMemoryCallMediaKeyStore keys_;
   FakeCallMediaTransport transport_;
   FakeDialRegistry dial_;
-  pp::adp::VirtualClock clock_{1'000};
+  live_testing::LiveManualClock clock_{1'000};
   DirectQueries queries_;
   std::vector<DirectPathEvent> path_events_;
   CallMediaResources with_seat_;

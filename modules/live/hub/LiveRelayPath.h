@@ -11,7 +11,8 @@
 #include "live/LiveIds.h"
 #include "live/ParticipantLiveness.h"
 #include "live/LiveKeyRing.h"
-#include "amp/L1/Clock.h"
+#include "live/types/LiveClock.h"
+#include "live/types/LiveHealth.h"
 #include "common/runtime/OwnerOutbox.h"
 #include "common/runtime/OwnerSteps.h"
 #include "mesh/media_plane/MediaRelayAttach.h"
@@ -101,8 +102,11 @@ public:
   virtual ~ILiveRelayPathHost() = default;
   /** The product's key for the attach (`at.epoch`, `at.key`), taken into the session's ring; error: none (fail closed). */
   virtual Roe<void> LoadKey(LiveSeatAttach& at) = 0;
-  /** The product's seat request for `target` (its rates, the seat's auth). */
-  virtual mesh::MediaRelayAttachRequest SeatRequest(const LiveSeatNotice& target) = 0;
+  /**
+   * The product's seat for `target` in live's words (its role's rates, the seat's auth; calls-through-live CT002): the
+   * path makes the mesh's attach request of it.
+   */
+  virtual LiveRelaySeatRequest SeatAsk(const LiveSeatNotice& target) = 0;
   /** The address the product knows for `relay` (empty: none). */
   virtual std::string RelayAddr(const std::string& relay) = 0;
   /** This device may host the session's seats on its own relay. */
@@ -197,7 +201,7 @@ public:
   LiveRelayPath(LiveSessionId session, LiveFrameChannel& channel, LiveRelaySeat& seat, LiveEngineHandle& engine,
                 std::shared_ptr<LiveKeyRing> keys, ILiveParticipantsOwner& participants,
                 ParticipantLivenessWatch& liveness, ILiveSignals& signals, const ILivePolicy& policy,
-                const pp::adp::Clock& clock);
+                const LiveClock& clock);
   LiveRelayPath(const LiveRelayPath&) = delete;
   LiveRelayPath& operator=(const LiveRelayPath&) = delete;
 
@@ -352,6 +356,14 @@ public:
   bool OnRemoteSeat() const { return remote_seat_active_; }
   /** The session's media stopped: no seat, no remote seat. */
   void ForgetSeat();
+  /**
+   * The device's relay client was replaced (the mesh rewired, or stopped and started), `send` its port: the frames go
+   * there and its loss is watched. A client with no session now under a held seat is a lost seat (its loss came while
+   * nobody watched), and is taken again as one.
+   */
+  void OnRelayChanged(std::shared_ptr<LiveSendPort> send);
+  /** The seat's health: its relay session, the link to it, the frames no key opened; empty while not seated. */
+  LiveRelayHealth Health() const;
   /** Announce this device's seat on `target`'s relay (its publisher stream), while seated with a stream. */
   void AnnounceSeat(const LiveSeatNotice& target);
   /**
@@ -360,6 +372,21 @@ public:
    * the owner; `done` gets its outcome.
    */
   void TakeSeat(LiveSeatAttach at, std::function<void(Roe<void>)> done);
+
+  /**
+   * How an attach to a relay began (calls-through-live C2, the hop service's attach half): its take started (`Started`:
+   * `TakeAttached` goes on), the session is on a seat already (`OnSeat`: the seat's relay is now `target`'s), or a
+   * take is in flight — on the same relay (`SameRelay`: this joins it) or on another (`OtherRelay`: the product holds
+   * this one as the next take, `HoldNext`). Only `Started` begins a dial.
+   */
+  enum class AttachStart : uint8_t { Started, OnSeat, SameRelay, OtherRelay };
+  /** Begin an attach to `target`'s relay: one take at a time (one take, one next). */
+  AttachStart BeginAttach(const LiveSeatNotice& target);
+  /**
+   * The take `BeginAttach` started: the product's key (`ILiveRelayPathHost::LoadKey`), then `TakeSeat`; a take that
+   * fails ends its dial, so the next attach may start.
+   */
+  void TakeAttached(LiveSeatAttach at, std::function<void(Roe<void>)> done);
   /**
    * Leave the seat (the session moves, or re-picks): the relay is told, the seat no longer carries the media, the
    * session is on no relay.
@@ -450,6 +477,8 @@ public:
 private:
   void TakeOwnRelaySeat(LiveSeatAttach at, std::function<void(Roe<void>)> done);
   void TakeSeatThroughRelay(LiveSeatAttach at, std::function<void(Roe<void>)> done);
+  /** The mesh's attach request for `target`: of the host's seat in live's words, else the host's own request. */
+  mesh::MediaRelayAttachRequest SeatRequestFor(const LiveSeatNotice& target);
   void AttachThroughSeat(LiveSeatAttach at, mesh::MediaRelayAttachHooks hooks, std::function<void(Roe<void>)> done,
                          bool reattach);
   std::function<void(mesh::MediaDataFrame)> FrameSink(const LiveSeatAttach& at);
@@ -487,7 +516,7 @@ private:
   ParticipantLivenessWatch& liveness_;
   ILiveSignals& signals_;
   const ILivePolicy& policy_;
-  const pp::adp::Clock& clock_;
+  const LiveClock& clock_;
   LiveRelayPathPorts ports_;
   ILiveRelayPathHost* host_ = nullptr;
   OwnerSteps steps_;

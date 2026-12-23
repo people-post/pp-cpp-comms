@@ -1,6 +1,7 @@
 #pragma once
 
 #include "media/types/IMediaSessionEngine.h"
+#include "live/types/LiveClock.h"
 #include "media/types/MediaPacket.h"
 #include "live/hub/ILivePolicy.h"
 #include "live/hub/LiveDataPlane.h"
@@ -49,13 +50,15 @@ struct LiveRelayPathSpec {
   /** The device's relay client and dial registry, read at each attach. */
   LiveRelaySeat::PortsFn seat_ports;
   ILiveSignals* signals = nullptr;
-  const pp::adp::Clock* clock = nullptr;
+  const LiveClock* clock = nullptr;
 };
 
-/** What a product lends a session's pair path when it opens it: the device's transport and the pair's reach. */
+/** What a product lends a session's pair path when it opens it: the device's transport and what the pair reaches through. */
 struct LivePairPathSpec {
   ILiveTransport* transport = nullptr;
-  mesh::PeerReachCoordinator* reach = nullptr;
+  LivePairReachDeps reach;
+  /** Times the pair's short waits (`LivePairPath`'s constructor). */
+  const LiveClock* wait_clock = nullptr;
 };
 
 /**
@@ -209,7 +212,7 @@ public:
   /** The relay path's data plane (shared with the relay's I/O and the engine's send function). */
   const std::shared_ptr<LiveFrameChannel>& FrameChannel() const { return frame_channel_; }
   /** Open the pair path on what the product lends; one at a time. */
-  LivePairPath& OpenPairPath(LivePairPathSpec spec);
+  LivePairPath& OpenPairPath(const LivePairPathSpec& spec);
   void ClosePairPath() { pair_path_.reset(); }
   LivePairPath* PairPath() { return pair_path_.get(); }
   const LivePairPath* PairPath() const { return pair_path_.get(); }
@@ -223,8 +226,12 @@ public:
   void LeaveSeat();
   /** The session's media stopped: its relay path lets go of everything (flights, seat, streams, liveness, recovery). */
   void StopRelayPath();
-  /** Connect the pair to its participant as the product asks (who dials is the product's, V038). */
-  void ConnectPair(LivePairConnectRequest request, LivePairConnectHooks hooks);
+  /**
+   * Connect the pair to its participant as the product asks (who dials is the product's, V038): the pair path builds the
+   * connect's reach from `intent` (calls-through-live CT001).
+   */
+  void ConnectPair(LivePairConnectParams params, LivePairCallbacks callbacks, const LivePairIntent& intent,
+                   LivePairConnectHooks hooks);
   /** Abort the pair's connect in flight: its late completions are no longer current (the path's epoch moved). */
   void AbortPair();
 
@@ -268,7 +275,7 @@ public:
    * tells the product what the data track finds (`live_event::DataMessage`, `DataLost`) and arms its own wake through
    * the outbox (`live_event::DataWake`, answered with OnDataWake). Owner.
    */
-  void SetDataClock(const pp::adp::Clock* clock);
+  void SetDataClock(const LiveClock* clock);
   /** The product's answer to `live_event::DataWake`: the data track's step now, and its next wake armed. Owner. */
   void OnDataWake();
 
@@ -332,7 +339,7 @@ private:
   OwnerOutbox<LiveEvent> events_;
   LiveMediaClaim* claim_ = nullptr;
   const std::shared_ptr<LiveDataPlane> data_ = std::make_shared<LiveDataPlane>();
-  const pp::adp::Clock* data_clock_ = nullptr;
+  const LiveClock* data_clock_ = nullptr;
   OwnerExecutor::TimerId data_wake_ = 0;
   /** When this session last sent anything (-1: no path yet); its keepalive counts from it. Media frames go on the
    * engine's thread: they raise media_sent_, which the next data step folds in. */

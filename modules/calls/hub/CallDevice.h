@@ -1,13 +1,12 @@
 #pragma once
 
-#include "mesh/types/AddressDisclosure.h"
 #include "media/types/IMediaSessionEngine.h"
 #include "calls/CallControlCodec.h"
 #include "calls/types/CallLifecycleTypes.h"
 #include "calls/CallMediaError.h"
 #include "calls/ICallSessionStore.h"
 #include "calls/hub/CallReads.h"
-#include "calls/hub/CallMeshGlue.h"
+#include "calls/hub/CallNodePorts.h"
 #include "pricing/types/PricingTypes.h"
 #include "pricing/IInitiationBillingBook.h"
 #include "conversation/types/IThreadCatalog.h"
@@ -18,7 +17,6 @@
 #include "calls/hub/CallControlClient.h"
 #include "calls/hub/CallDeliveryPorts.h"
 #include "conversation/types/ILiveSessionConversation.h"
-#include "mesh/reach/PeerMediaRelayCaps.h"
 #include "core/people/PeerAccountBook.h"
 #include "calls/hub/CallInitiationBilling.h"
 #include "calls/CallMediaKeyExchange.h"
@@ -29,6 +27,7 @@
 #include "live/hub/LiveHost.h"
 #include "live/LiveMediaClaim.h"
 #include "calls/hub/CallDirectPathDeps.h"
+#include "live/hub/LivePeerProbe.h"
 #include "calls/hub/CallDirectPath.h"
 #include "calls/hub/CallDirectPathQueries.h"
 #include "calls/hub/CallHopPath.h"
@@ -107,10 +106,12 @@ public:
   void SetOnCallData(std::function<void(const CallDataEvent&)> fn) { on_call_data_ = std::move(fn); }
   /** Send a message on `call_id`'s data channel to its other participants (kept `lifetime_ms` for repair). */
   Roe<void> SendCallData(const std::string& call_id, const std::vector<uint8_t>& message, uint16_t lifetime_ms);
-  /** What calls asks of this node's mesh and tells it (the stack's, once at build). */
-  void SetMeshGlue(CallMeshGlue glue) { mesh_ = std::move(glue); }
-  /** The glue, for a harness that adjusts one of it after the build. */
-  CallMeshGlue& MeshGlue() { return mesh_; }
+  /** What calls asks of this node and tells it (the stack's, once at build). */
+  void SetNodePorts(CallNodePorts ports) { node_ = std::move(ports); }
+  /** The ports, for a harness that adjusts one of them after the build. */
+  CallNodePorts& NodePorts() { return node_; }
+  /** Deprecated (calls-through-live C4): `NodePorts`. */
+  CallNodePorts& MeshGlue() { return node_; }
   void SetMediaRelayDeps(MediaRelayDeps deps);
   /** Optional initiation billing (outbound dial gate + inbound offer check). */
   void SetInitiationBillingStore(IInitiationBillingBook* store);
@@ -232,7 +233,7 @@ private:
   Roe<std::optional<std::string>> RelayIdentityForMeshPeerId(const std::string& call_id,
                                                              const std::string& peer_id) const override;
   bool OwnAccountDevice(const std::string& call_id, const std::string& peer_id) const override;
-  bool KnowsOwnAccountDevices() const override { return static_cast<bool>(mesh_.own_account_device); }
+  bool KnowsOwnAccountDevices() const override { return static_cast<bool>(node_.own_account_device); }
   std::optional<std::string> AcceptSentForCall(const std::string& call_id) const override;
   // What the 1:1 path reported (DirectReport)
   void ApplyArrival(const std::string& call_id, const std::string& identity, const std::string& peer_id);
@@ -297,7 +298,7 @@ private:
   LiveMediaClaim& seat_;
   uint64_t doorway_generation_ = 0;
   /** The device's hop side (V056): relay deps, hop ranking and planning; the hop path reads it. */
-  CallHopService hop_service_;
+  LiveHopService hop_service_;
   /**
    * Calls' answers to live's policy port (live-sessions S4): lent to every call's live session and 1:1 path; reads the
    * hop ranking above. Before the calls' media, which hold it.
@@ -319,9 +320,7 @@ private:
   // Swapped at mesh start / stop and lifecycle bind; read as one snapshot per operation.
   RingChangedFn on_ring_changed_;
   RingChangedFn on_ring_changed_mesh_;
-  CallMeshGlue mesh_;
-  /** PeerId → advertised media_relay (V030). Unknown = fail closed. */
-  mesh::PeerMediaRelayCaps media_relay_caps_;
+  CallNodePorts node_;
   /** mesh PeerId ↔ account learned from CallAccept / Invite / mDNS, over the contacts. */
   PeerAccountBook peer_accounts_;
   std::optional<CallMediaError> last_media_error_;
@@ -334,7 +333,7 @@ private:
   /** What each call's 1:1 path is built from (device level, V056); empty: none attached. */
   CallDirectPathDeps direct_deps_;
   /** The probes the group path asks for (S5e 6d), on the same reach deps as the 1:1 paths; rebuilt when they change. */
-  std::unique_ptr<mesh::PeerReachCoordinator> probe_reach_;
+  std::unique_ptr<LivePeerProbe> peer_probe_;
   void ReachPeer(const std::string& identity, std::function<void(bool)> done);
 };
 

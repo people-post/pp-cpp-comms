@@ -1,6 +1,5 @@
 #include "calls/hub/CallLivePolicy.h"
 
-#include "calls/hub/CallHopRanking.h"
 #include "calls/CallHopAttachLogic.h"
 #include "calls/CallParticipantLiveness.h"
 #include "live/LivePairPathLogic.h"
@@ -53,12 +52,6 @@ bool CallLivePolicy::MayMigrate(const LiveSessionId& /*call_id*/, const LiveMigr
       return false;
   }
   return false;
-}
-
-std::vector<LiveRelayCandidate> CallLivePolicy::RelayCandidates(const LiveSessionId& /*call_id*/) const {
-  // The device's ranking (contacts ∪ directory ∪ DHT ∪ seeds, durable relays first, V054); the group path orders them
-  // for a pick (scope, its own Node on a confirmed LAN, the planned or named hop first: V035, V050).
-  return ranking_ ? ranking_->Ranked() : std::vector<LiveRelayCandidate>{};
 }
 
 LiveQuoteGate CallLivePolicy::QuoteGate(const LiveSessionId& /*call_id*/) const {

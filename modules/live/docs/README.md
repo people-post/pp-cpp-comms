@@ -36,8 +36,8 @@ call: `transport/LivePairLegs` runs a leg per call on a path set — its session
 `hello_ack`, the dual-dial glare between this end's set and the peer's, busy, a hello for another peer, a fresh hello replacing a
 reconnecting leg, `bye`), its media key (seal, open, the send guard), the connect deadline, and the calls' path choices
 as `LivePathSpec`s (a move or standby onto a link of a kind; the automatic upgrade on or off; the reconnect window's
-length). `transport/LivePathsTransport` (was `LiveAmpTransport`) puts it behind `ILiveTransport`; calls'
-`CallMediaPlane` builds it from the connectivity's live paths and the mesh's Amp guest view. Since v0.4.0 (mesh v12) the
+length). `transport/LivePathsTransport` (was `LiveAmpTransport`) puts it behind `ILiveTransport`;
+`LiveMeshNetwork` builds it from the connectivity's live paths and the mesh's Amp guest view. Since v0.4.0 (mesh v12) the
 mesh names no product protocol: the call passes its own, `LivePathsTransport::Protocol()` — `/pp/realtime/1.0.0` with
 `CallMediaControlChannelPolicy` and `CallMediaChannelPolicy` by class, as released peers open and serve it
 (`live_paths_transport_test` pins it) — and the transport has no io pump (the mesh's driver runs the lane).
@@ -138,7 +138,7 @@ is the path manager's since S5, through the product's signals. Its tests (`live_
 simulator's relay.
 
 A session's pair link came from calls in S3: one Amp bundle to one participant. Its connect sequence — per attempt a
-link from `PeerReachCoordinator`, then the bundle opened on it, a watchdog per attempt, retries on a fresh link, the
+link from its own `PeerReachCoordinator` (over the `LivePairReachDeps` its product hands on), then the bundle opened on it, a watchdog per attempt, retries on a fresh link, the
 give-up — with the Diag channel's connect lines (`LiveConnectDiag`, moved with it), and its receive side on the
 transport's I/O (`Receive`, reading only the atomics of its `ReceiveGate`: open, the bound stream, the next bind ask,
 whether the relay seat carries the media); since S5b it is part of the pair path, `LivePairPath` (below). The pieces of
@@ -162,7 +162,7 @@ own).
 Live-sessions S4 gives a session's choices a port, `ILivePolicy` (`feature/live/ILivePolicy.h`, DESIGN § Ports): what a
 session may do, asked of the product that holds it, in neutral words — the pair leg's path policy (`PathPolicy`: punch,
 race the circuit, upgrade, the relay's role), whether its media may move between topologies (`MayMigrate`: pair to
-hop, hop to pair, to another relay), the relays it could take a seat on, best first (`RelayCandidates`), the payment
+hop, hop to pair, to another relay), the payment
 gate on a relay's quote (`QuoteGate`: a function the relay client's I/O runs, holding nothing of the owner's), how it
 recovers a loss (`Recovery`: quick attempts, the backoff each failure earns, then a steady pace; `LiveRecovery`) and its
 participants' liveness windows (`Liveness`). Live owns the mechanism and asks at each choice; the product answers from

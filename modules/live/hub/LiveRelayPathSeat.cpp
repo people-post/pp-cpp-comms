@@ -3,10 +3,14 @@
 // From calls' CallHopPath (live-sessions S5); the product's checks, key and words are asked of its ILiveRelayPathHost.
 #include "live/hub/LiveRelayPath.h"
 
+#include "live/hub/LiveMeshValues.h"
+#include "live/transport/LiveRelayAttach.h"
+
 #include "live/types/MediaSessionsOwner.h"
 #include "common/runtime/AppRuntime.h"
 #include "common/LogText.h"
 
+#include <optional>
 #include <utility>
 #include "live/types/Names.h"
 
@@ -90,6 +94,63 @@ void LiveRelayPath::TakeSeat(LiveSeatAttach at, std::function<void(Roe<void>)> d
   }
 }
 
+void LiveRelayPath::OnRelayChanged(std::shared_ptr<LiveSendPort> send) {
+  channel_.SetSendPort(std::move(send)); // the old client's port closed with the swap
+  seat_.UnwatchLoss();                   // no-op when the deps' owner unwatched before it swapped them
+  seat_.WatchLoss();
+  if (const mesh::IMediaRelayClient* relay = seat_.Relay(); relay && !relay->IsAttached()) {
+    OnSeatLost();
+  }
+}
+
+LiveRelayHealth LiveRelayPath::Health() const {
+  const mesh::IMediaRelayClient* relay = seat_.Relay();
+  if (!relay || !Seated()) {
+    return {};
+  }
+  LiveRelayHealth health = LiveRelayHealthOf(relay->HealthSnapshot());
+  health.unopened_frames = channel_.UnopenedFrames();
+  return health;
+}
+
+LiveRelayPath::AttachStart LiveRelayPath::BeginAttach(const LiveSeatNotice& target) {
+  if (LiveOnSeat()) {
+    // Never a parallel take while the seat carries the media (a second attach would detach the one receiving).
+    SetAttachedRelay(target.relay_peer_id);
+    return AttachStart::OnSeat;
+  }
+  switch (BeginDial(target.relay_peer_id)) {
+    case DialStart::OtherRelay:
+      return AttachStart::OtherRelay;
+    case DialStart::SameRelay:
+      SetAttachingRelay(target.relay_peer_id);
+      return AttachStart::SameRelay;
+    case DialStart::Started:
+      break;
+  }
+  SetAttachingRelay(target.relay_peer_id);
+  return AttachStart::Started;
+}
+
+void LiveRelayPath::TakeAttached(LiveSeatAttach at, std::function<void(Roe<void>)> done) {
+  const std::string relay = at.target.relay_peer_id;
+  // Any failure ends the take's dial, so a pick or a notice may try again.
+  auto finish = [this, relay, done = std::move(done)](Roe<void> taken) {
+    if (!taken) {
+      if (AttachingRelay() == relay) {
+        SetAttachingRelay({});
+      }
+      EndDial(relay);
+    }
+    done(std::move(taken));
+  };
+  if (auto keyed = host_->LoadKey(at); !keyed) {
+    finish(keyed.error());
+    return;
+  }
+  TakeSeat(std::move(at), std::move(finish));
+}
+
 std::function<void(mesh::MediaDataFrame)> LiveRelayPath::FrameSink(const LiveSeatAttach& at) {
   return channel_.MakeFrameSink(keys_, at.frames_ready);
 }
@@ -105,7 +166,7 @@ void LiveRelayPath::TakeOwnRelaySeat(LiveSeatAttach at, std::function<void(Roe<v
   }
   log().info << "seat on our own relay session=" << pp::logging::LogId(session_);
   // Who publishes, when the product's seat asks for it (a session joined in band hears its newcomers there too).
-  auto attached = seat_.AttachLocal(session_, FrameSink(at), host_->SeatRequest(at.target).quote.publishers);
+  auto attached = seat_.AttachLocal(session_, FrameSink(at), SeatRequestFor(at.target).quote.publishers);
   if (!attached || !attached->ok) {
     done(Error(attached ? attached->error : attached.error().message));
     return;
@@ -118,14 +179,18 @@ void LiveRelayPath::TakeSeatThroughRelay(LiveSeatAttach at, std::function<void(R
     at.target.relay_addr = host_->RelayAddr(at.target.relay_peer_id);
   }
   mesh::MediaRelayAttachHooks hooks;
-  hooks.accept_quote = policy_.QuoteGate(session_);
+  hooks.accept_quote = MeshQuoteGate(policy_.QuoteGate(session_));
   hooks.on_frame = FrameSink(at);
   AttachThroughSeat(std::move(at), std::move(hooks), std::move(done), /*reattach=*/false);
 }
 
+mesh::MediaRelayAttachRequest LiveRelayPath::SeatRequestFor(const LiveSeatNotice& target) {
+  return ToMediaRelayAttachRequest(host_->SeatAsk(target), target.relay_peer_id, target.relay_addr);
+}
+
 void LiveRelayPath::AttachThroughSeat(LiveSeatAttach at, mesh::MediaRelayAttachHooks hooks,
                                       std::function<void(Roe<void>)> done, const bool reattach) {
-  mesh::MediaRelayAttachRequest request = host_->SeatRequest(at.target);
+  mesh::MediaRelayAttachRequest request = SeatRequestFor(at.target);
   if (const auto data = channel_.View()->data; data && data->Any()) {
     request.quote.data = true; // the session's data channels are carried (TC009); a relay before it says no
   }
@@ -399,7 +464,7 @@ void LiveRelayPath::Reattach(std::function<void(Roe<void>)> done) {
     at.target.relay_addr = host_->RelayAddr(at.target.relay_peer_id);
   }
   mesh::MediaRelayAttachHooks hooks;
-  hooks.accept_quote = policy_.QuoteGate(session_);
+  hooks.accept_quote = MeshQuoteGate(policy_.QuoteGate(session_));
   hooks.still_wanted = [this, gen = at.gen_at_start]() { return IsGenerationCurrent(gen); };
   hooks.on_frame = FrameSink(at);
   AttachThroughSeat(std::move(at), std::move(hooks), std::move(done), /*reattach=*/true);

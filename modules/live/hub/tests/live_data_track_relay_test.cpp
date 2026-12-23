@@ -1,6 +1,6 @@
 #include "live/hub/LiveFrameChannel.h"
 #include "live/testing/FakeSessionEngine.h"
-#include "amp/L1/Clock.h"
+#include "live/testing/LiveManualClock.h"
 
 #include "mesh/l4/shared/MediaFrame.h"
 #include "mesh/types/MediaChannel.h"
@@ -70,7 +70,7 @@ protected:
     std::vector<uint32_t> seqs;
   };
 
-  pp::adp::VirtualClock clock_{10'000};
+  live_testing::LiveManualClock clock_{10'000};
   FakeSessionEngine engine_;
   ByteVector key_ = ByteVector(32, 0x22);
   std::shared_ptr<LiveKeyRing> keys_ = std::make_shared<LiveKeyRing>();

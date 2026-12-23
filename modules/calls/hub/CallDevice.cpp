@@ -1,4 +1,5 @@
 #include "calls/hub/CallDevice.h"
+#include "calls/hub/CallPlannedHopOf.h"
 
 #include "calls/CallLiveSignalWire.h"
 #include "calls/CallMediaFrameContext.h"
@@ -6,7 +7,7 @@
 #include "core/types/Localized.h"
 #include "calls/CallSessionQueries.h"
 #include "calls/hub/CallControlClient.h"
-#include "calls/CallListenAddrsLogic.h"
+#include "calls/hub/CallListenAddrsLogic.h"
 #include "calls/CallAnswererKickLogic.h"
 #include "live/LivePlannerSelectLogic.h"
 
@@ -14,15 +15,14 @@
 #include "live/LiveAdaptation.h"
 #include "calls/CallSessionLogic.h"
 #include "delivery/DirectChatTargetFromContact.h"
-#include "calls/PeerCapsLogic.h"
+#include "live/hub/LiveRelayCaps.h"
 #include "delivery/types/SendRelayOptions.h"
 #include "core/people/ContactIdentity.h"
 #include "core/people/ContactTypes.h"
 #include "core/people/MeshHopPolicy.h"
 #include "common/runtime/AppRuntime.h"
 #include "common/Utilities.h"
-#include "live/transport/MonotonicClock.h"
-#include "live/transport/MonotonicNowClock.h"
+#include "live/types/LiveClock.h"
 
 #include <algorithm>
 #include <type_traits>
@@ -82,7 +82,7 @@ CallDevice::CallDevice(const IThreadCatalog& threads, IThreadTranscript& transcr
       media_(host.SessionEngine()),
       device_(host.Device()),
       seat_(device_.Seat()),
-      hop_service_(sessions, contacts, &device_),
+      hop_service_(PlannedHopOfSessions(sessions), contacts, &device_),
       control_(transcript, account, sessions, delivery_),
       key_exchange_(sessions, media_keys,
                     CallMediaKeyExchange::Transport{
@@ -96,7 +96,6 @@ CallDevice::CallDevice(const IThreadCatalog& threads, IThreadTranscript& transcr
       workflow_(threads, sessions, reads, hop_service_, key_exchange_, billing_, live_calls_, call_media_),
       peer_accounts_(contacts) {
   redirectLogger("CallDevice");
-  live_policy_.SetRanking(&hop_service_.Ranking());
   BindSeat();
   call_media_.BindHopPathFactory([this](const std::string& call_id, const uint64_t serial, LiveSession& session,
                                         std::shared_ptr<std::atomic<bool>> carries) {
@@ -138,22 +137,14 @@ void CallDevice::ReachPeer(const std::string& identity, std::function<void(bool)
     done(false); // no mesh to probe through: nothing is concluded from it
     return;
   }
-  if (!probe_reach_) {
-    probe_reach_ = std::make_unique<mesh::PeerReachCoordinator>(direct_deps_.Reach());
+  if (!peer_probe_) {
+    peer_probe_ = std::make_unique<LivePeerProbe>(direct_deps_.reach);
   }
   std::string key = identity;
   if (auto mapped = MeshPeerIdForAccount(identity); mapped && mapped->has_value() && !(*mapped)->empty()) {
     key = **mapped;
   }
-  mesh::PeerReachRequest request;
-  request.keys.push_back(key);
-  request.mode = mesh::PeerReachMode::Reach;
-  // The circuit beside the dial from the start: a live member answers within the probe's budget even when only the
-  // relay reaches it (kOwnerProbeBudgetMs).
-  request.race_circuit = true;
-  (void)probe_reach_->Ensure(std::move(request), [done = std::move(done)](mesh::PeerReachCoordinator::ReachRoe r) {
-    done(static_cast<bool>(r));
-  });
+  peer_probe_->Probe(key, std::move(done)); // answers within the round's budget (kOwnerProbeBudgetMs)
 }
 
 void CallDevice::OnHopReport(const HopReport& report) {
@@ -283,8 +274,8 @@ void CallDevice::OnWorkflowReport(const WorkflowReport& report) {
 CallSessionWorkflow::ReachPorts CallDevice::MakeWorkflowReachPorts() {
   CallSessionWorkflow::ReachPorts ports;
   ports.register_peer_listen = [this](const std::string& identity, const std::vector<std::string>& mas) {
-    if (mesh_.register_peer_listen_multiaddrs) {
-      mesh_.register_peer_listen_multiaddrs(identity, mas);
+    if (node_.register_peer_listen_multiaddrs) {
+      node_.register_peer_listen_multiaddrs(identity, mas);
     }
   };
   ports.note_caps_for_identity = [this](const std::string& identity, const CallPeerCaps& caps,
@@ -293,29 +284,29 @@ CallSessionWorkflow::ReachPorts CallDevice::MakeWorkflowReachPorts() {
   };
   ports.note_call_peer_caps = [this](const std::string& call_id, const std::string& identity,
                                      const CallPeerCaps& caps) {
-    if (mesh_.on_peer_caps) {
-      mesh_.on_peer_caps(call_id, identity, caps);
+    if (node_.on_peer_caps) {
+      node_.on_peer_caps(call_id, identity, caps);
     }
   };
   ports.parked_relays = [this]() -> std::vector<std::string> {
-    return mesh_.parked_relays ? mesh_.parked_relays() : std::vector<std::string>{};
+    return node_.parked_relays ? node_.parked_relays() : std::vector<std::string>{};
   };
   ports.note_call_peer_parked_relays = [this](const std::string& call_id, const std::vector<std::string>& relays) {
-    if (mesh_.on_peer_parked_relays) {
-      mesh_.on_peer_parked_relays(call_id, relays);
+    if (node_.on_peer_parked_relays) {
+      node_.on_peer_parked_relays(call_id, relays);
     }
   };
   ports.prefetch_reach = [this](const std::string& identity) {
-    PrefetchReachForIdentity(mesh_.prefetch_peer_reach, identity);
+    PrefetchReachForIdentity(node_.prefetch_peer_reach, identity);
   };
   ports.ensure_circuit_ready = [this]() {
-    if (mesh_.ensure_circuit_ready) {
-      mesh_.ensure_circuit_ready();
+    if (node_.ensure_circuit_ready) {
+      node_.ensure_circuit_ready();
     }
   };
   ports.park_circuit = [this](int timeout_ms, std::function<void(bool)> done) {
-    if (mesh_.park_circuit) {
-      mesh_.park_circuit(timeout_ms, std::move(done));
+    if (node_.park_circuit) {
+      node_.park_circuit(timeout_ms, std::move(done));
     } else {
       done(false);
     }
@@ -324,16 +315,16 @@ CallSessionWorkflow::ReachPorts CallDevice::MakeWorkflowReachPorts() {
     NoteMeshPeerIdForRelay(relay, peer_id);
   };
   ports.local_listen_multiaddrs = [this]() -> std::vector<std::string> {
-    return mesh_.local_listen_multiaddrs ? mesh_.local_listen_multiaddrs() : std::vector<std::string>{};
+    return node_.local_listen_multiaddrs ? node_.local_listen_multiaddrs() : std::vector<std::string>{};
   };
   ports.may_learn_our_address = [this](const std::string& peer) {
-    return AllowsDirect(mesh_.address_disclosure, peer);
+    return !node_.may_learn_our_address || node_.may_learn_our_address(peer);
   };
   ports.local_peer_caps = [this]() -> CallPeerCaps {
-    return mesh_.local_peer_caps ? mesh_.local_peer_caps() : CallPeerCaps{};
+    return node_.local_peer_caps ? node_.local_peer_caps() : CallPeerCaps{};
   };
   ports.local_mesh_peer_id = [this]() -> std::string {
-    return mesh_.local_mesh_peer_id ? mesh_.local_mesh_peer_id() : std::string{};
+    return node_.local_mesh_peer_id ? node_.local_mesh_peer_id() : std::string{};
   };
   return ports;
 }
@@ -353,23 +344,23 @@ void CallDevice::BindReachSignalPorts() {
     return local ? *local : std::string{};
   };
   ports.local_caps = [this]() -> std::optional<CallPeerCaps> {
-    return mesh_.local_peer_caps ? std::optional<CallPeerCaps>{mesh_.local_peer_caps()} : std::nullopt;
+    return node_.local_peer_caps ? std::optional<CallPeerCaps>{node_.local_peer_caps()} : std::nullopt;
   };
   ports.local_listen_addrs = [this]() {
-    return mesh_.local_listen_multiaddrs ? mesh_.local_listen_multiaddrs() : std::vector<std::string>{};
+    return node_.local_listen_multiaddrs ? node_.local_listen_multiaddrs() : std::vector<std::string>{};
   };
-  ports.local_peer_id = [this]() { return mesh_.local_mesh_peer_id ? mesh_.local_mesh_peer_id() : std::string{}; };
+  ports.local_peer_id = [this]() { return node_.local_mesh_peer_id ? node_.local_mesh_peer_id() : std::string{}; };
   ports.may_learn_our_address = [this](const std::string& peer) {
-    return AllowsDirect(mesh_.address_disclosure, peer);
+    return !node_.may_learn_our_address || node_.may_learn_our_address(peer);
   };
   ports.register_listen = [this](const std::string& key, const std::vector<std::string>& addrs) {
-    if (mesh_.register_peer_listen_multiaddrs) {
-      mesh_.register_peer_listen_multiaddrs(key, addrs);
+    if (node_.register_peer_listen_multiaddrs) {
+      node_.register_peer_listen_multiaddrs(key, addrs);
     }
   };
   ports.on_peer_caps = [this](const std::string& call_id, const std::string& identity, const CallPeerCaps& caps) {
-    if (mesh_.on_peer_caps) {
-      mesh_.on_peer_caps(call_id, identity, caps);
+    if (node_.on_peer_caps) {
+      node_.on_peer_caps(call_id, identity, caps);
     }
   };
   reach_signals_.SetCallPorts(std::move(ports));
@@ -459,8 +450,8 @@ void CallDevice::SetOutbox(OwnerOutbox<SessionEvent> outbox) {
   workflow_.SetOutbox(outbox_.For<WorkflowEvent>([](WorkflowEvent event) { return SessionEvent{std::move(event)}; }));
   workflow_.SetReports(outbox_.For<WorkflowReport>(
       [](WorkflowReport report) { return SessionEvent{session_event::FromWorkflow{std::move(report)}}; }));
-  hop_service_.SetOutbox(outbox_.For<PlanningEvent>(
-      [](PlanningEvent event) { return SessionEvent{session_event::ForHopService{std::move(event)}}; }));
+  hop_service_.SetOutbox(outbox_.For<LiveHopPlanningEvent>(
+      [](LiveHopPlanningEvent event) { return SessionEvent{session_event::ForHopService{std::move(event)}}; }));
 }
 
 void CallDevice::Handle(SessionEvent& event) {
@@ -616,7 +607,7 @@ void CallDevice::AttachDirectPath(CallDirectPathDeps deps) {
     call_media_.ForEachDirectPath([&deps](CallDirectPath& path) { path.AttachReach(deps); });
   }
   live_policy_.SetPathPolicySource(deps.path_policy); // the 1:1 paths built or kept ask it (k6)
-  probe_reach_.reset();                               // it rode the old deps
+  peer_probe_.reset();                                // it rode the old deps
   direct_deps_ = std::move(deps);
   call_media_.BindDirectPathFactory([this](const std::string& call_id, const uint64_t serial, LiveSession& session,
                                            std::shared_ptr<std::atomic<bool>> carries) {
@@ -632,8 +623,8 @@ std::unique_ptr<CallDirectPath> CallDevice::MakeDirectPath(const std::string& ca
   }
   // The path's clocks are this process's: the one util::MonotonicNowMs reads, and steady_clock for its short waits.
   auto path = std::make_unique<CallDirectPath>(call_id, AsDirectPathQueries(), sessions_, media_keys_, session,
-                                               *direct_deps_.transport, direct_deps_.Reach(),
-                                               MonotonicNowClock::Process(), MonotonicClock::Process());
+                                               *direct_deps_.transport, direct_deps_.reach, MonotonicNowLiveClock(),
+                                               SteadyLiveClock());
   path->SetOutbox(outbox_.For<DirectPathEvent>([call_id, serial](DirectPathEvent event) {
     return SessionEvent{session_event::ForDirectPath{call_id, serial, std::move(event)}};
   }));
@@ -652,7 +643,7 @@ std::unique_ptr<CallHopPath> CallDevice::MakeHopPath(const std::string& call_id,
                                                      LiveSession& session,
                                                      std::shared_ptr<std::atomic<bool>> hop_carries_media) {
   auto path = std::make_unique<CallHopPath>(call_id, sessions_, workflow_, contacts_, session, hop_service_,
-                                            MonotonicNowClock::Process());
+                                            MonotonicNowLiveClock());
   path->SetCarriesMediaFlag(std::move(hop_carries_media));
   path->SetOutbox(outbox_.For<HopPathEvent>([call_id, serial](HopPathEvent event) {
     return SessionEvent{session_event::ForHopPath{call_id, serial, std::move(event)}};
@@ -757,7 +748,7 @@ void CallDevice::DropDirectPath() {
   call_media_.BindDirectPathFactory({});
   device_.DropDoorway();
   call_media_.DropDirectPaths();
-  probe_reach_.reset();
+  peer_probe_.reset();
   direct_deps_ = {};
 }
 
@@ -922,7 +913,7 @@ void CallDevice::SetOnRingChangedMesh(RingChangedFn callback) {
 
 void CallDevice::NotePeerMediaRelayCap(const std::string& peer_id, bool media_relay) {
   // Topology owns SoftMigrate nudge (N≥3 / attach-wait only — V038).
-  if (media_relay_caps_.Note(peer_id, media_relay)) {
+  if (device_.NotePeerCaps(peer_id, LivePeerCaps{media_relay})) {
     if (auto active = reads_.ActiveLocalCall(); active && active->has_value()) {
       if (CallMedia* call = call_media_.Find((*active)->call_id)) {
         call->OnPeerMediaRelayCapLearned(peer_id);
@@ -932,8 +923,8 @@ void CallDevice::NotePeerMediaRelayCap(const std::string& peer_id, bool media_re
 }
 
 void CallDevice::NoteMeshPeerIdForRelay(const std::string& relay_identity, const std::string& peer_id) {
-  if (mesh_.note_peer_device && relay_identity.rfind("account:", 0) == 0) {
-    mesh_.note_peer_device(relay_identity, peer_id);
+  if (node_.note_peer_device && relay_identity.rfind("account:", 0) == 0) {
+    node_.note_peer_device(relay_identity, peer_id);
   }
   if (!peer_accounts_.Learn(relay_identity, peer_id)) {
     return;
@@ -942,11 +933,11 @@ void CallDevice::NoteMeshPeerIdForRelay(const std::string& relay_identity, const
 }
 
 bool CallDevice::PeerHasMediaRelayCap(const std::string& peer_id) const {
-  return media_relay_caps_.Has(peer_id);
+  return device_.PeerIsMediaRelay(peer_id);
 }
 
 std::vector<std::string> CallDevice::ListMediaRelayCapablePeerIds() const {
-  return media_relay_caps_.ListCapable();
+  return device_.MediaRelayPeers();
 }
 
 void CallDevice::NotifyRingChanged() {
@@ -1073,10 +1064,10 @@ Roe<std::optional<std::string>> CallDevice::RelayIdentityForMeshPeerId(const std
 }
 
 bool CallDevice::OwnAccountDevice(const std::string& call_id, const std::string& peer_id) const {
-  if (mesh_.local_mesh_peer_id && peer_id == mesh_.local_mesh_peer_id()) {
+  if (node_.local_mesh_peer_id && peer_id == node_.local_mesh_peer_id()) {
     return true;
   }
-  if (mesh_.own_account_device && mesh_.own_account_device(peer_id)) {
+  if (node_.own_account_device && node_.own_account_device(peer_id)) {
     return true;
   }
   auto local = control_.LocalAccountIdentity();

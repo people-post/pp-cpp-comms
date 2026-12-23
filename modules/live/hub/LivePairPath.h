@@ -2,7 +2,7 @@
 
 #include "live/hub/LiveDataPlane.h"
 
-#include "amp/L1/Clock.h"
+#include "live/types/LiveClock.h"
 #include "live/types/ILiveTransport.h"
 #include "live/hub/LiveConnectDiag.h"
 #include "live/hub/LiveEngineHandle.h"
@@ -11,6 +11,8 @@
 #include "live/hub/LivePairEvents.h"
 #include "live/LiveIds.h"
 #include "live/LivePairPathLogic.h"
+#include "live/LivePairReach.h"
+#include "live/hub/LivePairReachDeps.h"
 #include "mesh/reach/PeerReachCoordinator.h"
 #include "common/runtime/OwnerOutbox.h"
 
@@ -42,18 +44,9 @@ struct ReanchorDue {};
 using LivePairPathEvent =
     std::variant<live_pair_path_event::UpgradeDue, live_pair_path_event::StandbyDue, live_pair_path_event::ReanchorDue>;
 
-/** One connect sequence: the link to reach and the pair bundle to open on it. */
-struct LivePairConnectRequest {
-  /** Bundle params (session id / epoch / key / seal context / glare role) — passed to the transport as-is. */
-  LivePairConnectParams params;
-  LivePairCallbacks callbacks;
-  /** Link for the first attempt; later attempts drop exclude_direct and set fresh_link as needed. */
-  mesh::PeerReachRequest reach;
-};
-
 struct LivePairConnectHooks {
   /** Link settled for an attempt. */
-  std::function<void(mesh::PeerLinkKind kind)> on_link_ready;
+  std::function<void(LivePairLink link)> on_link;
   /**
    * Sequence ended on its own: ok = bundle MediaReady, error = the last attempt's code (attempts
    * exhausted), or the peer reach's wrapped (`WrapReachFailure`). Runs as its own event; skipped
@@ -80,7 +73,10 @@ struct LivePairConnectHooks {
  *   often `Recovery(LiveLoss::PairStandby)`;
  * - **the re-anchor (k4, K012, K014):** a pair that lost its last path reaches its peer again, at once, a while after
  *   a network change, and again after each miss — `Recovery(LiveLoss::PairPath)`;
- * - **the TX-only escalation (k3-4):** once per session.
+ * - **the TX-only escalation (k3-4):** once per session;
+ * - **the reach itself:** it owns the pair's reach (the mesh's PeerReachCoordinator) over what its product hands it
+ *   (`LivePairReachDeps`), and is the only one to call it: a connect's, a reach beside it, the punch, the path forgotten
+ *   or released, and whether a connect found no bootstrap seed.
  *
  * Knows the bundle protocol, not the product: what each attempt does (the reach, the migration, the standby's add)
  * and the pair's facts (the offerer, the planner's phase) are its owner's — today calls' 1:1 path, which drives it and
@@ -95,11 +91,12 @@ struct LivePairConnectHooks {
 class LivePairPath : public Module {
 public:
   /**
-   * `policy` outlives the path (the session's product; `SetPolicy` replaces it); the transport and the reach outlive it
-   * too.
+   * `policy` outlives the path (the session's product; `SetPolicy` replaces it), and so do the transport and what
+   * `reach` names (until `SetReach` replaces it). `wait_clock` times the seed park (a short wait that spans no
+   * suspend); it is read on the park's thread and outlives the park.
    */
   LivePairPath(LiveSessionId session, const ILivePolicy& policy, ILiveTransport& transport,
-               mesh::PeerReachCoordinator& reach);
+               const LivePairReachDeps& reach, const LiveClock& wait_clock);
 
   /** A peer reach that found no link, as this layer's code (a coded failure: wrap the child). */
   static LiveTransportFailure WrapReachFailure(const mesh::PeerReachCoordinator::Failure& child);
@@ -110,9 +107,61 @@ public:
 
   /**
    * Aborts any sequence in flight, then starts a new one under the session's path `epoch` (a fresh one: the session
-   * bumps it for each connect). After Shutdown: fails the callbacks.
+   * bumps it for each connect). After Shutdown: fails the callbacks. The connect's reach is built here from `intent`
+   * and the pair's path policy (`ILivePolicy::PathPolicy`; calls-through-live CT001), as `MeshReachRequest` builds it
+   * for `LivePairReachCase::Connect`; `params` go to the transport as they are.
    */
-  void Start(LivePairConnectRequest request, LivePairConnectHooks hooks, uint64_t epoch);
+  void Start(LivePairConnectParams params, LivePairCallbacks callbacks, const LivePairIntent& intent,
+             LivePairConnectHooks hooks, uint64_t epoch);
+
+  /**
+   * Reach the peer for `reach_case` beside the connect sequence (an answerer's dial, a standby, a re-anchor, a TX-only
+   * escalation), built from `intent` and the pair's path policy. `done` runs once (see `LivePairReachDone`); the id
+   * cancels it. The owner keeps the id and drops a late `done` it no longer waits for.
+   */
+  LivePairReachId Reach(LivePairReachCase reach_case, const LivePairIntent& intent, LivePairReachDone done);
+  /** Cancel a reach `Reach` returned (0, or one already done: nothing). Its `done` runs inline, `Aborted`. */
+  void CancelReach(LivePairReachId id);
+
+  // --- The pair's reach ---------------------------------------------------------------------------------------------
+  /**
+   * What the pair reaches through now (the mesh rewired, stopped: empty). On the same lane a reach in flight goes on
+   * with it; on another, or none, it fails.
+   */
+  void SetReach(const LivePairReachDeps& reach);
+  /** A relay circuit can be built (whether one would succeed is the reach's to find). */
+  bool HasCircuitReach() const { return reach_.HasCircuitReach(); }
+  /** The link to `peer_key` rides a relay (a circuit hop is registered for it). */
+  bool OnRelayHop(const std::string& peer_key) const { return reach_.HasRelayHop(peer_key); }
+  /**
+   * The key to dial a peer known both by `alias` (its account) and by its mesh `peer_id`: the peer id, whose link is the
+   * real one, unless only the alias can be dialled.
+   */
+  std::string DialKeyFor(const std::string& alias, const std::string& peer_id) {
+    return reach_.PreferDialKey(alias, peer_id);
+  }
+  /**
+   * The upgrade's attempt (k3): punch toward `peer_key` with the circuit's relay as introducer. `done` runs once, on the
+   * reach's lane or inline (the owner posts it home): ok once a direct link is connected, and the pair moves onto it by
+   * itself.
+   */
+  void PunchForDirect(const std::string& peer_key, std::function<void(LiveTransportRoe)> done);
+  /** The way to `peer_key` was no good (one-way media): its relay hop and backoff go, the next reach starts afresh. */
+  void ForgetPath(const std::string& peer_key) { reach_.ForgetPath(peer_key); }
+  /** Stop dialling `peer_key`; a connected link stays. */
+  void AbandonDial(const std::string& peer_key) { reach_.AbandonDial(peer_key); }
+  /** The pair needs no link to `peer_key` any more: its dial stops, its relay hop goes. */
+  void ReleasePeer(const std::string& peer_key) { reach_.ReleasePeer(peer_key); }
+  /** Stop every circuit and punch being built. The device's circuit reach is one: this stops other owners' too. */
+  void AbortCircuitAttempts() { reach_.AbortCircuitAttempts(); }
+  /**
+   * A seed park of this connect ran to its deadline: no bootstrap seed was reachable (a VPN or firewall dropping UDP;
+   * `SeedParkOutcome`). Any thread.
+   */
+  bool SeedUnreachable() const { return seed_park_->unreachable.load(std::memory_order_acquire); }
+  /** A new connect is judged afresh: a park still out from an earlier one says nothing about it. */
+  void ClearSeedOutcome();
+
   /**
    * Invalidates the sequence, cancels timers and the pending reach, clears InFlight. Completes nothing (the caller
    * initiated it — the cancel / abort contract).
@@ -132,12 +181,8 @@ public:
 
   /** Per-attempt ConnectAsync timeout (<= 0 = production default). */
   void SetAttemptTimeoutMsForTest(int timeout_ms);
-
-  /**
-   * What the connect lines of the Diag channel read of this device and the mesh (owner; empty =
-   * lines without it). Cleared when the mesh ports are detached.
-   */
-  void SetDiagProbe(LiveConnectEnvProbe probe);
+  /** The reach's direct dial budget (<= 0 = production default). */
+  void SetDialBudgetMsForTest(int budget_ms) { reach_.SetDialBudgetMsForTest(budget_ms); }
 
   // --- The receive side (the transport's I/O) --------------------------------------------------
   /**
@@ -166,7 +211,7 @@ public:
    * engine, and it marks no one heard (V067 is audio's and video's).
    */
   static void Receive(ReceiveGate& gate, LiveEngineHandle& engine, const OwnerOutbox<LivePairStreamUnbound>& unbound,
-                      const pp::adp::Clock& wait_clock, const std::string& session_id, uint32_t fixed_stream,
+                      const LiveClock& wait_clock, const std::string& session_id, uint32_t fixed_stream,
                       uint8_t channel, const LiveFrameInfo& info, const std::vector<uint8_t>& payload);
 
   void SetPolicy(const ILivePolicy& policy) { policy_ = &policy; }
@@ -184,7 +229,6 @@ public:
     bool has_session = false;
     bool same_session = false;
     bool on_relay = false;
-    bool has_circuit_reach = false;
   };
 
   // --- The upgrade (k3) ---------------------------------------------------------------------------------------------
@@ -252,6 +296,22 @@ public:
   static std::optional<std::chrono::milliseconds> NextWait(const LiveRecovery& recovery, int attempt);
 
 private:
+  /** One connect sequence: the pair bundle to open, and the link to reach for it. */
+  struct ConnectRequest {
+    LivePairConnectParams params;
+    LivePairCallbacks callbacks;
+    /** Link for the first attempt; later attempts drop exclude_direct and set fresh_link as needed. */
+    mesh::PeerReachRequest reach;
+  };
+  /**
+   * The seed parks' outcome for the current connect. Written on the park's completion thread, which may outlive this
+   * path; read by any.
+   */
+  struct SeedPark {
+    std::atomic<bool> unreachable{false};
+    std::atomic<uint64_t> epoch{0}; // bumped by ClearSeedOutcome
+  };
+
   /** `epoch` is the running sequence's (and the path is not shut down): an event under it is current. */
   bool Current(uint64_t epoch) const;
   bool MediaReady() const;
@@ -265,7 +325,9 @@ private:
   void CancelTimers();
   const char* Role() const;
   ILiveTransport& transport_;
-  mesh::PeerReachCoordinator& reach_;
+  const LiveClock& wait_clock_;
+  mesh::PeerReachCoordinator reach_;
+  std::shared_ptr<SeedPark> seed_park_ = std::make_shared<SeedPark>();
   /** The session's path epoch the running sequence was started under (0: none runs). */
   uint64_t epoch_ = 0;
   /** A sequence runs: started, not yet finished or aborted (one connect at a time). */
@@ -274,7 +336,7 @@ private:
   OwnerOutbox<ConnectEvent> connect_outbox_;
 
   // Calls owner.
-  LivePairConnectRequest request_;
+  ConnectRequest request_;
   LivePairConnectHooks hooks_;
   mesh::PeerReachId reach_id_ = 0;
   int attempt_current_ = 0;

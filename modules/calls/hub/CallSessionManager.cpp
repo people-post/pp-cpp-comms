@@ -3,7 +3,7 @@
 #include "calls/CallSessionQueries.h"
 #include "calls/CallControlGate.h"
 #include "calls/hub/CallControlClient.h"
-#include "calls/CallListenAddrsLogic.h"
+#include "calls/hub/CallListenAddrsLogic.h"
 #include "calls/CallAnswererKickLogic.h"
 #include "live/LivePlannerSelectLogic.h"
 
@@ -11,7 +11,7 @@
 #include "live/LiveAdaptation.h"
 #include "calls/CallSessionLogic.h"
 #include "delivery/DirectChatTargetFromContact.h"
-#include "calls/PeerCapsLogic.h"
+#include "live/hub/LiveRelayCaps.h"
 #include "delivery/types/SendRelayOptions.h"
 #include "core/people/ContactIdentity.h"
 #include "core/people/ContactTypes.h"
@@ -482,15 +482,14 @@ Roe<void> CallSessionManager::HandleInboundEnded(const std::string& detail_json,
 }
 
 bool CallSessionManager::AllowsInboundCall(const std::string& caller) const {
-  switch (inbound_call_audience_) {
-    case mesh::InboundAudience::Everyone:
+  switch (inbound_call_policy_) {
+    case conversation::LiveInvitePolicy::Everyone:
       return true;
-    case mesh::InboundAudience::Nobody:
+    case conversation::LiveInvitePolicy::Nobody:
       return false;
-    case mesh::InboundAudience::ContactsOnly:
+    case conversation::LiveInvitePolicy::Contacts:
       // No gate wired (tests, tools): nothing to judge by — let it ring.
-      return !device_.MeshGlue().address_disclosure ||
-             device_.MeshGlue().address_disclosure->Snapshot()->contacts.contains(caller);
+      return !device_.NodePorts().knows_contact || device_.NodePorts().knows_contact(caller);
   }
   return true;
 }
@@ -501,7 +500,8 @@ bool CallSessionManager::SenderMaySend(const CallControlType type, const std::st
     case CallControlSender::Anyone:
       if (type == CallControlType::CallInvite && !AllowsInboundCall(sender_identity)) {
         // Silent: a decline would tell the caller we exist and are online.
-        log().info << "call invite dropped (who can call me: " << mesh::InboundAudienceName(inbound_call_audience_)
+        log().info << "call invite dropped (who can call me: "
+                   << conversation::LiveInvitePolicyName(inbound_call_policy_)
                    << ") from=" << pp::logging::LogId(sender_identity);
         return false;
       }
@@ -552,7 +552,8 @@ void CallSessionManager::ReportBlockedInvite(const std::string& detail_json, con
   BlockedCallInvite blocked;
   blocked.call_id = invite->call_id;
   blocked.sender_identity = sender_identity;
-  blocked.audience = inbound_call_audience_;
+  blocked.policy = inbound_call_policy_;
+  blocked.audience = InboundAudienceOf(inbound_call_policy_);
   blocked.from_group = invite->origin_group_id && !invite->origin_group_id->empty();
   // The workflow's own rule for an invite too old to ring (ShouldIgnoreInvite).
   blocked.expired =

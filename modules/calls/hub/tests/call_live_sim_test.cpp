@@ -307,7 +307,7 @@ TEST_F(HopOnTheSimulatorTest, AMeshStopAndStartUnderALiveCallReattachesThroughTh
   c_client_ = std::make_unique<SimRelayClient>(net_, relays_, "C");
   OnCallsOwner([&] {
     topo_->UnwatchRelay();
-    CallHopMediaRelayDeps deps;
+    LiveHopRelayDeps deps;
     deps.relay = c_client_.get();
     deps.dial = &c_dial_;
     hops_->SetMediaRelayDeps(std::move(deps));
@@ -336,7 +336,7 @@ TEST_F(HopOnTheSimulatorTest, ARewireThatKeepsTheClientAndItsSessionDoesNotReatt
   const int attaches = c_client_->AttachCalls();
   OnCallsOwner([&] {
     topo_->UnwatchRelay();
-    CallHopMediaRelayDeps deps;
+    LiveHopRelayDeps deps;
     deps.relay = c_client_.get();
     deps.dial = &c_dial_;
     hops_->SetMediaRelayDeps(std::move(deps));

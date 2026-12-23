@@ -4,10 +4,10 @@
 #include "live/hub/LiveConnectDiag.h"
 #include "calls/CallSessionQueries.h"
 #include "calls/CallSummaryLogic.h"
-#include "calls/CallListenAddrsLogic.h"
+#include "calls/hub/CallListenAddrsLogic.h"
 #include "live/LivePlannerSelectLogic.h"
 #include "calls/CallSessionLogic.h"
-#include "calls/PeerCapsLogic.h"
+#include "live/hub/LiveRelayCaps.h"
 #include "core/crypto/CryptoUtil.h"
 #include "common/runtime/AppRuntime.h"
 #include "core/types/Localized.h"
@@ -52,7 +52,7 @@ std::string PeerByeKey(const std::string& call_id, const std::string& peer) {
 } // namespace
 
 CallSessionWorkflow::CallSessionWorkflow(const IThreadCatalog& threads, ICallSessionStore& sessions,
-                                         const CallReads& reads, CallHopService& hops,
+                                         const CallReads& reads, LiveHopService& hops,
                                          CallMediaKeyExchange& key_exchange, CallInitiationBilling& billing,
                                          LiveCalls& live_calls, LiveCallMedia& call_media)
     : threads_(threads),

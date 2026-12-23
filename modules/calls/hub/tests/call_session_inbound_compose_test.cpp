@@ -9,7 +9,7 @@
 #include "live/LiveMediaClaim.h"
 #include "calls/hub/CallSessionManager.h"
 #include "calls/hub/CallHopPath.h"
-#include "calls/hub/CallHopRelayDeps.h"
+#include "live/hub/LiveHopRelayDeps.h"
 #include "calls/types/CallLifecycleTypes.h"
 
 #include "media/MediaEngine.h"
@@ -278,8 +278,8 @@ protected:
     // The manager owns the 1:1 path, as in the product: attach it on the fake transport.
     CallDirectPathDeps direct;
     direct.transport = transport_.get();
-    direct.dial = dial_.get();
-    direct.lane = AppRuntime::MakeLaneForTesting(); // stands in for the mesh's io lane
+    direct.reach.dial = dial_.get();
+    direct.reach.lane = AppRuntime::MakeLaneForTesting(); // stands in for the mesh's io lane
     device_->AttachDirectPath(std::move(direct));
 
     dial_->force_dialable["account:peer"] = true;
@@ -762,7 +762,7 @@ TEST_F(CallSessionInboundComposeTest, AcceptClickedDedupesWhileInFlight) {
   ASSERT_TRUE(OnCallsOwner([&] { return csm_->ApplyInboundControl(*msg, "account:peer"); }));
   ASSERT_TRUE(keys_->PutEpochKey(call_id, 1, TestMediaKey()));
   int parks = 0;
-  device_->MeshGlue().park_circuit = ([&](int /*timeout_ms*/, std::function<void(bool)> /*done*/) { ++parks; });
+  device_->NodePorts().park_circuit = ([&](int /*timeout_ms*/, std::function<void(bool)> /*done*/) { ++parks; });
 
   OnCallsOwner([&] { return csm_->Apply(CallLifecycleEvent::AcceptClicked, {}); }); // the ring's call
   OnCallsOwner([&] { return csm_->Apply(CallLifecycleEvent::AcceptClicked, call_id); });
@@ -783,7 +783,7 @@ TEST_F(CallSessionInboundComposeTest, AcceptParksWithoutWaitingForThePark) {
   ASSERT_TRUE(keys_->PutEpochKey(call_id, 1, TestMediaKey()));
 
   std::function<void(bool)> park_done;
-  device_->MeshGlue().park_circuit =
+  device_->NodePorts().park_circuit =
       ([&](int /*timeout_ms*/, std::function<void(bool)> done) { park_done = std::move(done); });
   const Roe<void> accepted = OnCallsOwner([&] { return csm_->AcceptInvite(call_id); });
   AppRuntime::RunAllOwnerTasks();
@@ -975,7 +975,7 @@ TEST_F(CallSessionInboundComposeTest, InboundAcceptAsOffererSchedulesDirectMedia
 TEST_F(CallSessionInboundComposeTest, AcceptAdvertisesTheRelaysWeAreParkedOn) {
   const std::string call_id = "call:advertise-parked";
   OnCallsOwner([&] {
-    device_->MeshGlue().parked_relays = ([]() { return std::vector<std::string>{"QmRelayA", "QmRelayB"}; });
+    device_->NodePorts().parked_relays = ([]() { return std::vector<std::string>{"QmRelayA", "QmRelayB"}; });
     return Roe<void>{};
   });
   auto msg = MakeInviteMessage(call_id);
@@ -997,7 +997,7 @@ TEST_F(CallSessionInboundComposeTest, InboundAcceptReportsTheAnswerersParkedRela
   std::string noted_call;
   std::vector<std::string> noted_relays;
   OnCallsOwner([&] {
-    device_->MeshGlue().on_peer_parked_relays = ([&](const std::string& cid, const std::vector<std::string>& relays) {
+    device_->NodePorts().on_peer_parked_relays = ([&](const std::string& cid, const std::vector<std::string>& relays) {
       noted_call = cid;
       noted_relays = relays;
     });
@@ -1882,8 +1882,8 @@ TEST_F(CallSessionInboundComposeTest, TheCallerParksWhileItsCallRings) {
   ASSERT_TRUE(store_->UpsertThread(thread));
   std::atomic<int> parks{0};
   OnCallsOwner([&] {
-    device_->MeshGlue().parked_relays = ([]() { return std::vector<std::string>{"QmCallerRelay"}; });
-    device_->MeshGlue().ensure_circuit_ready = ([&parks]() { ++parks; });
+    device_->NodePorts().parked_relays = ([]() { return std::vector<std::string>{"QmCallerRelay"}; });
+    device_->NodePorts().ensure_circuit_ready = ([&parks]() { ++parks; });
     device_->Workflow().SetRingParkRenewForTest(std::chrono::milliseconds(30));
     return Roe<void>{};
   });
@@ -1909,7 +1909,7 @@ TEST_F(CallSessionInboundComposeTest, AnInviteFromAParkedCallerNamesItsRelays) {
   std::string noted_call;
   std::vector<std::string> noted_relays;
   OnCallsOwner([&] {
-    device_->MeshGlue().on_peer_parked_relays = ([&](const std::string& cid, const std::vector<std::string>& relays) {
+    device_->NodePorts().on_peer_parked_relays = ([&](const std::string& cid, const std::vector<std::string>& relays) {
       noted_call = cid;
       noted_relays = relays;
     });

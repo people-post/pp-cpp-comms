@@ -1,4 +1,5 @@
 #include "live/hub/LiveSession.h"
+#include "live/types/LiveClock.h"
 
 #include "live/types/MediaRelayStream.h"
 #include "live/types/MediaSessionsOwner.h"
@@ -105,8 +106,8 @@ void LiveSession::CloseRelayPath() {
   frame_channel_.reset();
 }
 
-LivePairPath& LiveSession::OpenPairPath(const LivePairPathSpec spec) {
-  pair_path_ = std::make_unique<LivePairPath>(session_id_, policy_, *spec.transport, *spec.reach);
+LivePairPath& LiveSession::OpenPairPath(const LivePairPathSpec& spec) {
+  pair_path_ = std::make_unique<LivePairPath>(session_id_, policy_, *spec.transport, spec.reach, *spec.wait_clock);
   return *pair_path_;
 }
 
@@ -138,10 +139,11 @@ void LiveSession::StopRelayPath() {
   }
 }
 
-void LiveSession::ConnectPair(LivePairConnectRequest request, LivePairConnectHooks hooks) {
+void LiveSession::ConnectPair(LivePairConnectParams params, LivePairCallbacks callbacks, const LivePairIntent& intent,
+                              LivePairConnectHooks hooks) {
   ++path_epoch_; // a connect supersedes the pair's earlier work
   if (pair_path_) {
-    pair_path_->Start(std::move(request), std::move(hooks), path_epoch_);
+    pair_path_->Start(std::move(params), std::move(callbacks), intent, std::move(hooks), path_epoch_);
   }
 }
 
@@ -397,7 +399,7 @@ void LiveSession::StepData() {
   }
 }
 
-void LiveSession::SetDataClock(const pp::adp::Clock* clock) {
+void LiveSession::SetDataClock(const LiveClock* clock) {
   data_clock_ = clock;
   data_->SetClock(clock);
   BindDataEvents();

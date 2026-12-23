@@ -3,8 +3,7 @@
 #include "live/LivePathPolicy.h"
 #include "live/LiveIds.h"
 #include "live/ParticipantLiveness.h"
-#include "mesh/l4/media_relay/MediaRelayTypes.h"
-#include "mesh/types/MeshHopTypes.h"
+#include "live/types/LiveRelayQuote.h"
 
 #include "common/Error.h"
 
@@ -18,10 +17,6 @@
 
 namespace pp::live {
 
-/** A media relay a session could take a seat on, as the product ranked it. */
-using LiveRelayCandidate = mesh::MeshHopCandidate;
-/** A media relay's quote for a seat (its rate, its uplink). */
-using LiveRelayQuote = mesh::MediaRelayQuote;
 /**
  * A gate on a relay's quote: ok accepts it, an error declines it (the attach fails with `QuoteDeclined`). It runs on
  * the relay client's I/O thread, so it holds nothing its owner replaces (DESIGN § Threads rule 2).
@@ -95,8 +90,6 @@ public:
    * direct link is the pair's path policy (`LivePathPolicy::upgrade_to_direct`), not this.
    */
   virtual bool MayMigrate(const LiveSessionId& session, LiveMigration move) const = 0;
-  /** The relays the session could take a seat on, best first (calls: contacts ∪ directory ∪ DHT ∪ seeds, V054). */
-  virtual std::vector<LiveRelayCandidate> RelayCandidates(const LiveSessionId& session) const = 0;
   /** The payment gate on a relay's quote for the session's seat (calls: volunteer / free relays only today). */
   virtual LiveQuoteGate QuoteGate(const LiveSessionId& session) const = 0;
   /** How long the session waits to be told its relay before its product decides to give up (calls: 45 s). */

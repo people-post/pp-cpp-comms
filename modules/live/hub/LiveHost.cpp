@@ -1,10 +1,7 @@
 #include "live/hub/LiveHost.h"
 
+#include "live/hub/LiveMeshNetwork.h"
 #include "live/transport/LivePathsTransport.h"
-#include "live/transport/MonotonicClock.h"
-#include "mesh/connectivity/MeshConnectivity.h"
-#include "mesh/host/MeshHost.h"
-#include "mesh/live/LivePaths.h"
 
 #include <optional>
 #include <utility>
@@ -48,23 +45,12 @@ void LiveHost::ReleaseDevice() {
 
 // --- The pair transport --------------------------------------------------------------------------------------------
 
-bool LiveHost::StartTransport(mesh::MeshHost& mesh, mesh::MeshConnectivity& connectivity) {
+bool LiveHost::StartTransport(const LiveMeshNetwork& network) {
   transport_.reset();
-  if (!mesh.IsRunning()) {
+  transport_ = network.MakePairTransport();
+  if (!transport_) {
     return false;
   }
-  // The pair's paths are the mesh's: its live paths on the connectivity's port, timed on a monotonic clock (the Amp
-  // clock follows the wall clock); the legs post and time on Amp's lane.
-  std::optional<pp::amp::AmpGuest> lane = mesh.AmpGuest();
-  mesh::LivePaths::Options options;
-  options.timer_clock = &MonotonicClock::Process();
-  options.protocol = LivePathsTransport::Protocol(); // the realtime protocol: the mesh names no product protocol (v12)
-  std::shared_ptr<mesh::LivePaths> paths = lane ? mesh::LivePaths::Create(connectivity, options) : nullptr;
-  if (!paths) {
-    log().warning << "pair transport unavailable (the mesh's live paths need Amp and a wired connectivity)";
-    return false;
-  }
-  transport_ = std::make_unique<LivePathsTransport>(std::move(paths), *lane, MonotonicClock::Process());
   transport_->Start();
   log().info << "pair transport=live-paths";
   return true;

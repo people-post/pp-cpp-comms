@@ -4,22 +4,23 @@
 #include "calls/types/CallLifecycleTypes.h"
 #include "calls/CallControlCodec.h"
 #include "calls/CallGroupRelay.h"
-#include "calls/CallHopPlan.h"
+#include "live/hub/LiveHopPick.h"
+#include "live/hub/LiveHopPlan.h"
 #include "calls/ICallSessionReader.h"
 #include "calls/hub/ICallSessionNotes.h"
 #include "live/hub/LiveEngineHandle.h"
 #include "live/hub/ILivePolicy.h"
 #include "live/hub/LiveRelayPath.h"
 #include "live/hub/LiveSession.h"
-#include "calls/PeerCapsLogic.h"
+#include "live/hub/LiveRelayCaps.h"
 #include "calls/SoftMigrateLogic.h"
 #include "core/people/IContactBook.h"
 #include "core/people/MeshHopPolicy.h"
 #include "calls/types/ICallMediaKeyStore.h"
-#include "calls/hub/CallHopService.h"
+#include "live/hub/LiveHopService.h"
 #include "calls/hub/CallHopPathHostPorts.h"
 #include "calls/hub/CallSessionEvents.h"
-#include "calls/hub/CallHopRelayDeps.h"
+#include "live/hub/LiveHopRelayDeps.h"
 #include "calls/hub/CallLiveSignals.h"
 #include "common/runtime/OwnerOutbox.h"
 #include "common/runtime/OwnerSteps.h"
@@ -27,7 +28,7 @@
 #include "live/LiveMediaClaim.h"
 #include "live/LiveSessionPath.h"
 #include "calls/CallParticipantLiveness.h"
-#include "amp/L1/Clock.h"
+#include "live/types/LiveClock.h"
 
 #include "common/Error.h"
 #include "common/Module.h"
@@ -44,7 +45,6 @@
 #include <unordered_set>
 #include <vector>
 #include <chrono>
-#include "mesh/media_plane/MediaRelayAttach.h"
 #include "live/hub/LiveFrameChannel.h"
 #include "calls/types/Names.h"
 
@@ -88,17 +88,17 @@ struct CallHopPathSeatPorts {
 class CallHopPath : public Module, private ILiveRelayPathHost {
 public:
   using HostPorts = CallHopPathHostPorts;
-  using MediaRelayDeps = CallHopMediaRelayDeps;
+  using MediaRelayDeps = LiveHopRelayDeps;
 
   /**
    * The group path of `call_id` (V056): built for that call by its `CallMedia`, lives with it. `session` is the call's
    * live session (live-sessions S3): the path drives the engine through its handle, seals and opens with its one key
-   * ring and steps its participants' clocks; it outlives the path. `clock` (its owner's: `MonotonicNowClock` in the
-   * product, a test's `VirtualClock`) times the attach wait, liveness, adaptation and the keys' windows, and its media
+   * ring and steps its participants' clocks; it outlives the path. `clock` (its owner's: `MonotonicNowLiveClock` in the
+   * product, a test's `LiveManualClock`) times the attach wait, liveness, adaptation and the keys' windows, and its media
    * channel's on the data threads; it outlives the path and its channel.
    */
   CallHopPath(std::string call_id, const ICallSessionReader& sessions, ICallSessionNotes& notes,
-              const IContactBook& contacts, LiveSession& session, CallHopService& hops, const pp::adp::Clock& clock);
+              const IContactBook& contacts, LiveSession& session, LiveHopService& hops, const LiveClock& clock);
   const std::string& CallId() const { return call_id_; }
   ~CallHopPath() override;
   CallHopPath(const CallHopPath&) = delete;
@@ -258,15 +258,11 @@ private:
   void RefuseGuest(const hop_path_event::RefuseGuest& refuse_event);
   /** Run `step` as the next event (owner). */
   void Defer(std::function<void()> step);
-  std::vector<std::string> DialableHopPeerIds() const;
   /**
    * A migrate finished with its generation current: release the flight. True when the call is on the hop now (the
    * attach wait, subscriptions and the deferred attach settled, the ring refreshed) — nothing more to do.
    */
   bool SettleFinishedMigrate(const std::string& call_id);
-  /** Local advertise MA + InferCallHopScope for SoftMigrate (V035). */
-  CallHopScope InferScopeForCall(const std::string& call_id, const std::string& local_identity) const;
-  bool LanReachabilityConfirmedForCall(const std::string& call_id, const std::string& local_identity) const;
   /** Joined remotes of the call (local excluded) — the peers SoftMigrate scope / LAN checks cover. */
   std::vector<std::string> JoinedRemoteIdentities(const std::string& call_id, const std::string& local_identity) const;
   bool IsActiveCallForTopology(const std::string& call_id) const;
@@ -393,7 +389,7 @@ private:
    */
   const std::shared_ptr<LiveKeyRing> keys_;
   /**
-   * Calls' policy, as the call's live session was lent it (live-sessions S4, ILivePolicy): the relays a pick ranks, the
+   * Calls' policy, as the call's live session was lent it (live-sessions S4, ILivePolicy): the
    * quote's payment gate, the guest reattach's pace.
    */
   const ILivePolicy& policy_;
@@ -410,7 +406,7 @@ private:
   /** The path manager's timers, back from the queue. */
   void HandlePathEvent(LiveRelayPathEvent& event);
 
-  // SoftMigrate steps (MaybeSoftMigrateToSfuAsync → gate → control thread → pick hops in order).
+  // SoftMigrate steps (MaybeSoftMigrateToSfuAsync → gate → control thread → live's pick walks the hops in order).
   /** False when the arming state settles the request here (`on_done` already called). */
   bool PassSoftMigrateArmingGate(const std::string& call_id, SoftMigrateTrigger trigger,
                                  const std::string& prefer_hop_peer_id, const std::function<void(Roe<void>)>& on_done);
@@ -420,25 +416,25 @@ private:
                                            const std::vector<CallParticipant>& participants);
   /** Re-pick while attached: true when settled on the current hop, false after detaching to re-pick. */
   bool SettleRepickOnCurrentHop(HopPick& pick, const std::string& prefer_hop_peer_id);
-  std::vector<mesh::MeshHopCandidate> RankHopsForSoftMigrate(HopPick& pick, const std::string& prefer_hop_peer_id);
-  void TryPickHop(std::shared_ptr<HopPick> pick, size_t index);
-  void FailHopPick(HopPick& pick);
-  void AttachPickedHop(std::shared_ptr<HopPick> pick, size_t index);
-  void OnPickedHopAttached(const std::shared_ptr<HopPick>& pick, size_t index, const CallSfuAttachDetail& attach,
-                           Roe<void> attached);
+  /** The walk's verdict (live's pick): the hop recorded and announced, or the pick's failure in calls' words. */
+  void OnHopPicked(HopPick& pick, LiveHopPick::Result result);
+  /** Live's ask for this pick: the call's other members, the named hop or the invite's planned one. */
+  LiveHopAsk HopAskFor(const HopPick& pick, const std::string& prefer_hop_peer_id) const;
+  /**
+   * Live's pick for `ask`: calls' words once it has hops to try (`walking_words`) and before each attach, calls'
+   * attach, the verdict to `OnHopPicked` (no hop to try: `call.error.no_media_relay_hop`).
+   */
+  void WalkHops(std::shared_ptr<HopPick> pick, const LiveHopAsk& ask, std::string walking_words);
+  void FailHopPick(HopPick& pick, const std::vector<std::string>& failures);
   void RecordPickedHop(HopPick& pick, const std::string& hop_peer_id);
 
-  // Hop attach steps (AttachLocalToSfuAsync → claim → key → local hop / relay → CompleteHopAttach on the calls owner).
-  /** True = this attempt owns the attach; false = coalesced into another (done, not an error). */
-  Roe<bool> ClaimHopAttachFlight(const std::string& call_id, const CallSfuAttachDetail& attach);
-  std::function<void(Roe<void>)> ReleaseHopAttachFlightOnError(const std::string& call_id, const std::string& hop,
-                                                               std::function<void(Roe<void>)> on_done);
+  // Hop attach steps (AttachLocalToSfuAsync → live's BeginAttach → TakeAttached: key → local hop / relay → commit).
   void ReleaseDirectAfterHopAttach(const LiveSeatAttach& at);
 
   // --- What live's relay path asks of the call (ILiveRelayPathHost): calls' key, request, checks, engine hold, words
   /** The call's current epoch key from calls' store, taken into the session's ring (fail closed). */
   Roe<void> LoadKey(LiveSeatAttach& at) override;
-  mesh::MediaRelayAttachRequest SeatRequest(const LiveSeatNotice& target) override;
+  LiveRelaySeatRequest SeatAsk(const LiveSeatNotice& target) override;
   std::string RelayAddr(const std::string& relay) override;
   bool MayHostSeats() override;
   int64_t OwnRelayUpBps() override;
@@ -461,9 +457,6 @@ private:
   Error Failure(LiveErrorCode code) override;
   void ReleaseDirectSettled(const hop_migrate_event::ReleaseDirectAfterAttach& release);
   void ReleaseDirectFor(const std::string& call_id);
-  /** Call policy for a relay attach: session id / auth = call id; quote sized by roster + video. */
-  mesh::MediaRelayAttachRequest MakeRelayAttachRequest(const std::string& call_id,
-                                                       const CallSfuAttachDetail& attach) const;
 
   /** The move-to-hop / attach flows' follow-ups (their events; steps share `steps_`). */
   OwnerOutbox<HopMigrateEvent> migrate_outbox_;
@@ -488,12 +481,11 @@ private:
   SharedPorts<CallHopPathSeatPorts> seat_;
   SharedPorts<CallHopArmingPorts> arming_;
   /** The device's hop side (V056): relay client / hop discovery, ranking and V050 planning. */
-  CallHopService& hops_;
-  const MediaRelayDeps& relay_deps_;
-  CallHopRanking& ranking_;
-  CallHopPlanning& planning_;
+  LiveHopService& hops_;
+  LiveHopRanking& ranking_;
+  LiveHopPlanning& planning_;
   /** The path's clock (monotonic ms; any thread may read it). */
-  const pp::adp::Clock& clock_;
+  const LiveClock& clock_;
   /**
    * The call's seat on its hop (live's LiveRelaySeat, the session's since live-sessions S5c): the attach, the frame
    * reader, the subscriptions and the transport-loss watch, on the device's relay client (read each time from the
@@ -560,6 +552,8 @@ private:
    * decides, and what the call does about what it reports.
    */
   LiveRelayPath& path_ = OpenRelayPath();
+  /** The hop pick on this path (live's; calls say who picks and when). */
+  LiveHopPick pick_ = hops_.PickOn(path_);
 };
 
 } // namespace pp::calls

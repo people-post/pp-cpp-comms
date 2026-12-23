@@ -8,6 +8,8 @@
 #include <gtest/gtest.h>
 
 #include <memory>
+#include <string>
+#include <vector>
 #include "live/types/Names.h"
 
 namespace pp::live::live_testing {
@@ -83,6 +85,26 @@ TEST_F(LiveDeviceTest, AResetIsANewDevice) {
   EXPECT_EQ(device_.Doorway(), nullptr);
   EXPECT_EQ(device_.Relay()->ports.relay, nullptr);
   EXPECT_FALSE(view->send->IsOpen()) << "the relay's port closed";
+}
+
+TEST(LiveDeviceCapsTest, APeersLatestWordOnBeingAMediaRelayIsKeptUntilAReset) {
+  LiveDevice device;
+  EXPECT_FALSE(device.PeerIsMediaRelay("peerA")) << "a peer that said nothing is no relay";
+  EXPECT_TRUE(device.NotePeerCaps("peerA", LivePeerCaps{true})) << "newly known as a relay";
+  EXPECT_FALSE(device.NotePeerCaps("peerA", LivePeerCaps{true})) << "known already";
+  EXPECT_FALSE(device.NotePeerCaps("peerB", LivePeerCaps{false}));
+  EXPECT_FALSE(device.NotePeerCaps("", LivePeerCaps{true})) << "no peer id, no word";
+  EXPECT_TRUE(device.PeerIsMediaRelay("peerA"));
+  EXPECT_FALSE(device.PeerIsMediaRelay("peerB"));
+  EXPECT_EQ(device.MediaRelayPeers(), (std::vector<std::string>{"peerA"}));
+
+  EXPECT_FALSE(device.NotePeerCaps("peerA", LivePeerCaps{false})) << "it stopped serving";
+  EXPECT_FALSE(device.PeerIsMediaRelay("peerA"));
+  EXPECT_TRUE(device.NotePeerCaps("peerA", LivePeerCaps{true})) << "and is new again when it serves again";
+
+  device.Reset();
+  EXPECT_FALSE(device.PeerIsMediaRelay("peerA")) << "a reset device has heard no peer";
+  EXPECT_TRUE(device.MediaRelayPeers().empty());
 }
 
 } // namespace

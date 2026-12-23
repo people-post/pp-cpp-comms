@@ -4,10 +4,14 @@
 #include "live/hub/LiveDoorway.h"
 #include "live/hub/LiveSendPort.h"
 #include "live/LiveMediaClaim.h"
+#include "live/LiveReachSignals.h"
 #include "mesh/media_plane/MediaRelayAttach.h"
 
+#include <map>
 #include <memory>
 #include <mutex>
+#include <string>
+#include <vector>
 #include "live/types/Names.h"
 
 namespace pp::live {
@@ -23,8 +27,9 @@ struct LiveRelayView {
 /**
  * This device's side of every live session (live-sessions S3, DESIGN § Components; LS006): what is one per device and
  * never a "current session" — the media seat (`LiveMediaClaim`: one session has the media, V036 / V055 3), the pair
- * doorway (`LiveDoorway`: an inbound pair hello answered at once, handed to the session it names), and the mesh's one
- * relay client (L013) as a published view with its send port. The app's session builds it and lends it to the products'
+ * doorway (`LiveDoorway`: an inbound pair hello answered at once, handed to the session it names), the mesh's one
+ * relay client (L013) as a published view with its send port, and what peers said of themselves in a product's
+ * signalling (`LivePeerCaps`: who serves as a media relay, V030). The app's session builds it and lends it to the products'
  * runners (calls today, broadcast in S6); a product's stack built without one (tests, probes) builds its own.
  *
  * Passive (LS006): it never posts, schedules or waits; the runner that holds it drives it, on the owner
@@ -60,9 +65,20 @@ public:
   /** The relay view now (any thread). */
   std::shared_ptr<const LiveRelayView> Relay() const;
 
+  // --- What peers said of themselves ------------------------------------------------------------
   /**
-   * The product that held it let go (its stack was released): a fresh seat, no doorway, the relay's port closed and
-   * no relay — as a newly built device, for the next one.
+   * What `peer_id` said of itself in a product's signalling (an invite, an answer, a caps update; calls-through-live
+   * C2), the latest word kept. True when it is newly known as a media relay (a pick waiting for one may go on).
+   */
+  bool NotePeerCaps(const std::string& peer_id, const LivePeerCaps& caps);
+  /** `peer_id` said it serves as a media relay. */
+  bool PeerIsMediaRelay(const std::string& peer_id) const;
+  /** Every peer that said it serves as a media relay, by peer id. */
+  std::vector<std::string> MediaRelayPeers() const;
+
+  /**
+   * The product that held it let go (its stack was released): a fresh seat, no doorway, the relay's port closed, no
+   * relay and no peer's word — as a newly built device, for the next one.
    */
   void Reset();
 
@@ -71,6 +87,7 @@ private:
   std::unique_ptr<LiveDoorway> doorway_;
   mutable std::mutex relay_mu_;
   std::shared_ptr<const LiveRelayView> relay_;
+  std::map<std::string, LivePeerCaps> peer_caps_;
 };
 
 } // namespace pp::live

@@ -35,6 +35,8 @@ struct LiveRelaySeatRequest {
   /** What the seat asks to send and to receive; 0 in the direction its role does not use. */
   int64_t up_bps = 0;
   int64_t down_bps = 0;
+  /** The relay tells the seat who publishes in its session (a session joined in band hears its newcomers there). */
+  bool publishers = false;
 };
 
 /**

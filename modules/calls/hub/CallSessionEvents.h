@@ -1,11 +1,13 @@
 #pragma once
 
+#include "live/hub/LiveHopPick.h"
+#include "live/hub/LiveHopPlanning.h"
+
 #include "live/hub/LivePairEvents.h"
 #include "live/hub/LivePairPath.h"
 #include "live/hub/LiveRelayPath.h"
 #include "live/hub/LiveRelaySeat.h"
 #include "live/types/ILiveTransport.h"
-#include "mesh/reach/PeerReachCoordinator.h"
 #include "calls/CallTypes.h"
 #include "live/LiveSignal.h"
 #include "live/LiveSessionPath.h"
@@ -113,29 +115,9 @@ struct ReleaseDirectAfterAttach {
   CallSfuAttachDetail fanout;
   bool self_hop = false;
 };
-/** A stored step's turn (a deferred step, or the circuit reach answered for a picked hop). */
-struct Continue {
-  uint64_t id = 0;
-};
 } // namespace hop_migrate_event
 
-using HopMigrateEvent = std::variant<hop_migrate_event::ReleaseDirectAfterAttach, hop_migrate_event::Continue>;
-
-/** V050 hop planning's own events. */
-namespace planning_event {
-
-/** A hop quote probe answered (from a worker / I/O); `round` names the invite's probe round. */
-struct ProbeAnswered {
-  std::string call_id;
-  uint64_t round = 0;
-  std::string hop_peer_id;
-  bool ok = false;
-  std::string error;
-};
-
-} // namespace planning_event
-
-using PlanningEvent = std::variant<planning_event::ProbeAnswered>;
+using HopMigrateEvent = std::variant<hop_migrate_event::ReleaseDirectAfterAttach>;
 
 /** The topology controller's own events. */
 namespace hop_path_event {
@@ -171,9 +153,9 @@ struct ProbeDue {
 } // namespace hop_path_event
 
 /** The relay seat's own events (an attach's answer, the transport lost) come first: the seat takes them back. */
-using HopPathEvent =
-    std::variant<LiveRelaySeatEvent, LiveRelayPathEvent, hop_path_event::RefuseGuest, hop_path_event::Continue,
-                 hop_path_event::SeatLostLong, hop_path_event::PeerProbed, hop_path_event::ProbeDue, HopMigrateEvent>;
+using HopPathEvent = std::variant<LiveRelaySeatEvent, LiveRelayPathEvent, hop_path_event::RefuseGuest,
+                                  hop_path_event::Continue, hop_path_event::SeatLostLong, hop_path_event::PeerProbed,
+                                  hop_path_event::ProbeDue, HopMigrateEvent, LiveHopPickEvent>;
 
 /** The 1:1 path's (CallDirectPath) own events. */
 /** What the 1:1 connect sequence (`LivePairPath`) reports to itself. */
@@ -428,7 +410,7 @@ struct ForSession {
 };
 /** An event of the device's hop service (planning's probe answers). */
 struct ForHopService {
-  PlanningEvent event;
+  LiveHopPlanningEvent event;
 };
 /** What the session workflow reported. */
 struct FromWorkflow {

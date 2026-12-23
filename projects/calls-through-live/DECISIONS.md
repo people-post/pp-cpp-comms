@@ -34,6 +34,11 @@ does not: calls would still decide paths, and the next product on live would pla
 `LiveNetworkChange` and `LiveClock` (new). An alias of a mesh or Amp type does not count as live's word, with no
 exception: `LiveClock` is live's own one-call interface, adapted to Amp's clock inside live.
 
+**Amended 2026-12-23 (C2, settled in review):** `LiveRelayCandidate` is not built. With the hop ranking live's own,
+the relays left the product's port (`ILivePolicy::RelayCandidates` went): live's pick reads live's ranking, and a
+product's ask names hops by peer id (`LiveHopAsk`: the named, planned and avoided hop). A product that must narrow the
+relays later gets a policy answer in live's words then.
+
 **Rationale:** the include check sees only direct includes; a calls file that names `mesh::` through a live header is
 still stated in reach's words. Live's own types are also the surface step 3 keeps when the mesh's half moves under it.
 **Alternatives:** stop at the include check (the list closes, the dependency stays).
@@ -59,6 +64,11 @@ questions are answered on the asking owner from the any-thread snapshots read to
 connectivity's local view); the network change is posted to each user's owner, never run inline. `CallStackDeps` takes
 it in place of the mesh pointers; `CallMediaPlane`, `CallMeshGlue`, the paths' deps headers and `LocalNetworkReaction`
 leave calls.
+
+**Amended 2026-12-23 (C2, settled in review):** `CallMeshGlue` and `CallDirectPathDeps` stay in calls as calls' own
+ports, and name no mesh type. A punch request has one answer, so a second product that takes them is refused: for now
+the first product to take punch requests has them all. When a second one needs them, a request goes to the user that has
+a session with that target, not to whoever subscribed first (a direction, not built).
 
 **Rationale:** wiring the mesh is no call's job. One object, built by whoever owns the mesh, serves every product on
 live, and is the one place step 3 rewires.
