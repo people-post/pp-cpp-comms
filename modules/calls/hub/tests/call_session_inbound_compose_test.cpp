@@ -3039,9 +3039,9 @@ TEST_F(CallKeySenderTest, ARosterFromSomeoneNotJoinedCountsForThemAlone) {
   EXPECT_FALSE(dan && dan->has_value());
 }
 
-// Who placed the call and left is out like anyone who left: their controls are not taken.
-TEST_F(CallKeySenderTest, AnInitiatorWhoLeftSteersNothing) {
-  const std::string call_id = "call:initiator-left";
+// Who placed the call is judged by their row for every control, as anyone is.
+TEST_F(CallKeySenderTest, TheInitiatorsControlsFollowTheirRow) {
+  const std::string call_id = "call:initiator-row";
   SeedWithGuestIn(call_id, CallParticipantState::Joined);
   const std::string initiator = "account:~owner"; // the group's owner: could remove a guest while in the call
   auto session = sessions_->LoadSession(call_id);
