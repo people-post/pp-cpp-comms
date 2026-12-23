@@ -102,6 +102,7 @@ pp_comms_add_library(pp_live_hub
     hub/LiveRelayPathSeat.cpp
     hub/LiveRelaySeat.cpp
     hub/LiveSendPort.cpp
+    hub/LiveSenderInstance.cpp
     hub/LiveSession.cpp
   PUBLIC_LIBS
     pp_live_types

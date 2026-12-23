@@ -30,4 +30,28 @@ std::function<Roe<void>(const mesh::MediaRelayQuote&)> MeshQuoteGate(LiveQuoteGa
   return [gate = std::move(gate)](const mesh::MediaRelayQuote& quote) { return gate(LiveRelayQuoteOf(quote)); };
 }
 
+LivePunchSignal LivePunchSignalOf(const mesh::PunchSignal& signal) {
+  return LivePunchSignal{signal.epoch_id, signal.window_ms, signal.addrs, signal.peer_id};
+}
+
+mesh::PunchSignal MeshPunchSignal(const LivePunchSignal& signal) {
+  mesh::PunchSignal out;
+  out.epoch_id = signal.epoch_id;
+  out.window_ms = signal.window_ms;
+  out.addrs = signal.addrs;
+  out.peer_id = signal.peer_id;
+  return out;
+}
+
+LiveNetworkChange LiveNetworkChangeOf(const MobilityAttachment& attachment,
+                                      const mesh::LocalNetworkChange* mesh_change) {
+  LiveNetworkChange change;
+  change.attachment = attachment;
+  if (mesh_change) {
+    change.changed = mesh_change->attachment_changed;
+    change.moved = mesh::DecideLocalNetworkReaction(*mesh_change).probe_links;
+  }
+  return change;
+}
+
 } // namespace pp::live

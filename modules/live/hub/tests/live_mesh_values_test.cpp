@@ -1,4 +1,5 @@
 #include "live/hub/LiveMeshValues.h"
+#include "live/hub/LiveSenderInstance.h"
 
 #include <gtest/gtest.h>
 
@@ -52,6 +53,51 @@ TEST(LiveMeshValues, TheProductsGateDecidesOnTheMeshsQuote) {
   ASSERT_TRUE(gate);
   EXPECT_FALSE(gate(FullQuote()));
   EXPECT_DOUBLE_EQ(seen, 0.5);
+}
+
+TEST(LiveMeshValues, APunchSignalCrossesBothWaysUnchanged) {
+  mesh::PunchSignal mesh_signal;
+  mesh_signal.epoch_id = "e-7";
+  mesh_signal.window_ms = 900;
+  mesh_signal.addrs = {"/ip4/192.0.2.1/udp/4001", "/ip4/198.51.100.2/udp/4002"};
+  mesh_signal.peer_id = "12D3KooWpeer";
+  const LivePunchSignal live = LivePunchSignalOf(mesh_signal);
+  EXPECT_EQ(live.epoch_id, "e-7");
+  EXPECT_EQ(live.window_ms, 900);
+  EXPECT_EQ(live.addrs, mesh_signal.addrs);
+  EXPECT_EQ(live.peer_id, "12D3KooWpeer");
+  const mesh::PunchSignal back = MeshPunchSignal(live);
+  EXPECT_EQ(back.epoch_id, mesh_signal.epoch_id);
+  EXPECT_EQ(back.window_ms, mesh_signal.window_ms);
+  EXPECT_EQ(back.addrs, mesh_signal.addrs);
+  EXPECT_EQ(back.peer_id, mesh_signal.peer_id);
+}
+
+TEST(LiveMeshValues, ANetworkChangeTakesTheMeshsDecisionOrNone) {
+  MobilityAttachment attachment;
+  attachment.online = true;
+  attachment.cellular = true;
+  // No mesh change to give (the mesh not running): the attachment only, as the calls' reaction did with a null.
+  const LiveNetworkChange alone = LiveNetworkChangeOf(attachment, nullptr);
+  EXPECT_TRUE(alone.attachment.cellular);
+  EXPECT_FALSE(alone.changed);
+  EXPECT_FALSE(alone.moved);
+  // With one, `moved` is the mesh's own decision to probe its links again.
+  mesh::LocalNetworkChange mesh_change;
+  mesh_change.was_online = true;
+  mesh_change.online = true;
+  mesh_change.attachment_changed = true;
+  const LiveNetworkChange with = LiveNetworkChangeOf(attachment, &mesh_change);
+  EXPECT_TRUE(with.changed);
+  EXPECT_EQ(with.moved, mesh::DecideLocalNetworkReaction(mesh_change).probe_links);
+}
+
+TEST(LiveMeshValues, ASenderInstanceIsNeverZeroAndNotRepeated) {
+  const uint64_t first = NewLiveSenderInstance();
+  const uint64_t second = NewLiveSenderInstance();
+  EXPECT_NE(first, 0u);
+  EXPECT_NE(second, 0u);
+  EXPECT_NE(first, second);
 }
 
 } // namespace
