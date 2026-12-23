@@ -3,6 +3,8 @@
 // From calls' CallHopPath (live-sessions S5); the product's checks, key and words are asked of its ILiveRelayPathHost.
 #include "live/hub/LiveRelayPath.h"
 
+#include "live/hub/LiveMeshValues.h"
+
 #include "live/types/MediaSessionsOwner.h"
 #include "common/runtime/AppRuntime.h"
 #include "common/LogText.h"
@@ -118,7 +120,7 @@ void LiveRelayPath::TakeSeatThroughRelay(LiveSeatAttach at, std::function<void(R
     at.target.relay_addr = host_->RelayAddr(at.target.relay_peer_id);
   }
   mesh::MediaRelayAttachHooks hooks;
-  hooks.accept_quote = policy_.QuoteGate(session_);
+  hooks.accept_quote = MeshQuoteGate(policy_.QuoteGate(session_));
   hooks.on_frame = FrameSink(at);
   AttachThroughSeat(std::move(at), std::move(hooks), std::move(done), /*reattach=*/false);
 }
@@ -399,7 +401,7 @@ void LiveRelayPath::Reattach(std::function<void(Roe<void>)> done) {
     at.target.relay_addr = host_->RelayAddr(at.target.relay_peer_id);
   }
   mesh::MediaRelayAttachHooks hooks;
-  hooks.accept_quote = policy_.QuoteGate(session_);
+  hooks.accept_quote = MeshQuoteGate(policy_.QuoteGate(session_));
   hooks.still_wanted = [this, gen = at.gen_at_start]() { return IsGenerationCurrent(gen); };
   hooks.on_frame = FrameSink(at);
   AttachThroughSeat(std::move(at), std::move(hooks), std::move(done), /*reattach=*/true);

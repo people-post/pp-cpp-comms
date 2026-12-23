@@ -3,7 +3,7 @@
 #include "live/LivePathPolicy.h"
 #include "live/LiveIds.h"
 #include "live/ParticipantLiveness.h"
-#include "mesh/l4/media_relay/MediaRelayTypes.h"
+#include "live/types/LiveRelayQuote.h"
 #include "mesh/types/MeshHopTypes.h"
 
 #include "common/Error.h"
@@ -20,8 +20,6 @@ namespace pp::live {
 
 /** A media relay a session could take a seat on, as the product ranked it. */
 using LiveRelayCandidate = mesh::MeshHopCandidate;
-/** A media relay's quote for a seat (its rate, its uplink). */
-using LiveRelayQuote = mesh::MediaRelayQuote;
 /**
  * A gate on a relay's quote: ok accepts it, an error declines it (the attach fails with `QuoteDeclined`). It runs on
  * the relay client's I/O thread, so it holds nothing its owner replaces (DESIGN § Threads rule 2).
