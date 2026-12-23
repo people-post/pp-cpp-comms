@@ -1,0 +1,43 @@
+# Calls through live — phases
+
+Ordering only; status lives in [CURRENT_STATE.md](CURRENT_STATE.md). Design: [DESIGN.md](DESIGN.md). One project,
+one branch, a commit per step; draft until done. No wire change in any phase; each runs the full ctest and the lab's
+call scenarios.
+
+## C0 — The design reviewed
+
+- [ ] The mesh side read by its owner; the design and CT001–CT007 reviewed; the open points settled.
+
+## C1 — Live's words, additive
+
+- [ ] The three dead includes off `[calls]` (`amp/link/Types.h` and `MediaRelayTypes.h` in CallHopRelayDeps.h,
+      `PeerReachCoordinator.h` in CallSessionEvents.h).
+- [ ] `LiveClock` and live's manual clock; `LiveRelayCandidate`, `LiveRelayQuote` (no longer aliases), `LivePeerCaps`,
+      `LivePunchSignal`, `LiveRelayHint`, `LiveNetworkChange`; the sender instance from live's frame channel.
+- [ ] `LivePairPath` able to own its reach and take a call's intent; the relay path able to build its own attach
+      request. Both beside today's entry points; nothing moves yet.
+
+## C2 — The moves
+
+- [ ] The hop service into live: `CallHopRanking`, `CallHopPlanning`, `CallHopPlan`, `PeerCapsLogic`, the hop pick
+      and attach half of `CallHopPath`, `PeerMediaRelayCaps`; their tests with them. Calls ask for a hop and carry the
+      plan in the invite.
+- [ ] The pair's reach into live: `CallDirectPath`'s reach requests and link kind; the group probes' reach. Calls drive
+      the pair in call terms.
+- [ ] The punch exchange and the relay hint into live, with calls as their carrier (CT004).
+- [ ] `LiveMeshNetwork`: what `CallMediaPlane`, `CallMeshGlue`, the deps headers, the connectivity hooks, the
+      disclosure answer, our addresses and `LocalNetworkReaction` do today. `CallStackDeps` takes it.
+- [ ] `CallAudience` (CT006).
+
+## C3 — The check
+
+- [ ] `[calls]` empty and removed; the checker's header says so.
+- [ ] `MediaChannel.h` allowed by name; calls' and media's entries for it off `[mesh-types]`; calls' other
+      `[mesh-types]` entries gone with their code.
+- [ ] Calls' tests on live's kit; `live_timing_pins_test` in live.
+
+## C4 — The app's surface
+
+- [ ] Each changed member (DESIGN § The app's surface) deprecated by doc comment, naming its replacement, in one
+      release; the app told what to move, and in what pin order.
+- [ ] The removal in a later release, once the app's pin has moved.

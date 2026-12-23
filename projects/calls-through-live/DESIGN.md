@@ -1,0 +1,169 @@
+# Calls through live — design
+
+## The rule
+
+A unit depends on another only when its job is stated in the other's words (pp-specs DG001). A call is stated in
+records' words (who is in it, its signalling), the live session's (its frames, its paths) and media's (its devices and
+codecs). It is not stated in reach's: which address to dial, which relay to attach, how to punch. Those are the live
+session's job, and the live session sits on reach (DG002).
+
+**Requirement (step 2):** no calls file includes `amp/` or mesh proper (`mesh/` outside `mesh/types/`). What calls
+asks of the network it asks of `live`, and the part of live's surface that calls uses names no Amp or mesh type, so
+calls is not stated in reach's words through live either. `[calls]` in `scripts/check/network_includes.txt` closes
+empty. Neither the wire nor stored data changes.
+
+`live` is a binding module already (step 1): it may include Amp and the mesh, and it does, in 23 non-test files. So the
+work is of two kinds: code that does path choice moves from calls into live, and live's surface toward calls takes
+live's own words where it now passes the mesh's types through.
+
+## Inventory (measured at v0.58.0)
+
+`[calls]` holds 37 entries in 24 files, 15 of them not tests; `[mesh-types]` holds 15 calls entries. The calls
+modules' non-test files, by what they use the network for. Classes: **(i)** wiring the mesh: it leaves calls for
+live's network binding; **(ii)** path choice: it moves into live; **(iii)** calls logic that keeps its job and takes
+live's word; **(iv)** the app's surface; **(v)** a value calls shares with live and media; **(vi)** dead: the include
+is unused.
+
+| File | Uses (from) | Class |
+|------|-------------|-------|
+| hub/CallMediaPlane.* | `MeshConnectivity`, `MeshHost`, `MeshMediaRelay`, `PeerReachSelect`, `MeshHopTypes`: fills the direct and relay deps from the shared mesh objects, starts live's transport | i |
+| hub/CallStack.* | `MeshHost` (handle, abort at stop), `Reachability`/`AmpObservedAddrs` (rank and filter our listen addresses), `AddressDisclosure` (relay-only when the peer may not learn our address; who may call); binds the connectivity's hooks (`SetOnRelayChosen`, `SetSignalingPunch`) | i, iii, iv |
+| hub/CallMeshGlue.h | `AddressDisclosureGate` among closures over the mesh (listen addresses, caps, parked relays, circuits) | i |
+| hub/LocalNetworkReaction.* | `LocalNetworkChange`, `DecideLocalNetworkReaction`: maps the mesh's change to `CallStack::OnLocalNetwork` | i, iv |
+| hub/CallHopRelayDeps.h | `IMediaRelayClient`, `MediaRelayAttachPorts`, `IDialRegistry`, `ICircuitHopReach`, `MeshSeed`, `MeshDirectoryNode`, `ServiceLoad` | i |
+| hub/CallDirectPathDeps.h | `PeerReachPorts`, `IDialRegistry`, `ICircuitHopReach` | i |
+| hub/CallDirectPath.* | owns a `PeerReachCoordinator` and lends it to live's `LivePairPath`; builds every `PeerReachRequest` (connect, standby, re-anchor, TX-only escalation, upgrade); `PeerLinkKind`; `adp::Clock`; `NewMediaSenderInstance`; `MediaChannel` (classify packets) | ii, iii, v |
+| hub/CallHopPath.* | implements live's `ILiveRelayPathHost` by returning a `MediaRelayAttachRequest`; picks a hop (register it, reach it by circuit, read the relay client's health); `MeshHopCandidate`, `MeshHopDial`; `adp::Clock`; `MediaChannel` | ii, iii, v |
+| hub/CallHopPlanning.* | quote probes of the planned hop (`QuoteMediaRelayAsync`), the private-hop rule | ii |
+| hub/CallHopRanking.* | `MeshHopCandidate`, `MeshSeed`, `MeshDirectoryNode`, `ServiceLoadRefusesNew` (no include of its own) | ii |
+| CallHopPlan.*, PeerCapsLogic.* | `MeshHopCandidate`, `MeshHopAffinity`, `MeshHopDial` predicates, `MeshDirectoryNode`: hop scope, selection, media-relay ads | ii |
+| hub/CallDevice.* | `PeerMediaRelayCaps` (who advertised a media relay), `AllowsDirect(gate, peer)` (may answer a punch), a probe `PeerReachCoordinator` (group probes) | ii |
+| hub/CallReachSignals.* | owns `SignalingPunchExchange` (H012) and `CircuitR1Hint` (H011); call-control carries their signals | ii, iii |
+| CallTypes.h, hub/CallSessionManager.* | `InboundAudience`: who may call me, and why an invite was dropped | iii, iv |
+| hub/CallFunctionalPorts.h | `ContactIdKind` (identity's vocabulary, through pp-cpp-core) | iv; stays (§ Vocabulary) |
+| hub/CallHopRelayDeps.h `amp/link/Types.h`; `MediaRelayTypes.h` there; hub/CallSessionEvents.h `PeerReachCoordinator.h` | nothing | vi |
+
+media: `MediaEngine.cpp`, `VideoLevelProfile.h` and its test kit include `mesh/types/MediaChannel.h`, nothing else
+from the network (v).
+
+**Tests.** Nine calls test files are on `[calls]`: three use `adp::VirtualClock`; `call_group_bed.h` and
+`call_group_stack_compose_test` a fake `IMediaRelayClient`; `call_hop_path_test` and `call_live_sim_fixtures.h` seal
+and open `MediaDataFrame`s and attach simulated members; `live_timing_pins_test` pins calls' timings to the mesh's
+`LivePathLogic`; `testing/ConfiguredSeeds.h` and `call_stack_compose_support.h` compose a `CallStack` on real mesh
+objects. Live's test kit has the same pieces in live's hands (`testing/SimRelay`, `SimPair`, `LiveSim`).
+
+## Live's words
+
+What calls asks for, as live names it. Several exist and pass a mesh type through; those take a live type of their own.
+Signatures are settled in phase C1; the shapes below are what the review is asked to agree.
+
+| Need | Live's word (new, or what changes) | Replaces in calls' view |
+|------|-----------------------------------|-------------------------|
+| A path to the call's one peer | `LivePairPath` owns its reach. Calls opens it with the peer and the call's intent; live builds the reach request for each case (connect, standby, re-anchor, TX-only escalation, upgrade) | `LivePairPathSpec{transport, mesh::PeerReachCoordinator*}`, `LivePairConnectRequest{mesh::PeerReachRequest}`, `CallDirectPathDeps::Reach()` |
+| What kind of link the pair is on | `LiveLinkKind` (exists) in every pair event | `mesh::PeerLinkKind` |
+| May a direct path to this peer be used | live reads the address-disclosure gate from its network binding and applies relay-only itself | `CallStack::PathPolicyFor`'s disclosure half; `AllowsDirect(gate, peer)` in CallDevice |
+| A hop for a group call | live's hop service: ranking, planning, the invite's planned hop and its quote probes, SoftMigrate pick, attach and re-attach. Calls asks "a hop for this call" and gets the plan to put in its invite | `CallHopService` with `CallHopRanking`/`CallHopPlanning`, `CallHopPlan`, `PeerCapsLogic`; `ILiveRelayPathHost::SeatRequest -> mesh::MediaRelayAttachRequest` |
+| A relay candidate, a relay's quote | `LiveRelayCandidate`, `LiveRelayQuote`: live's own value types | today aliases of `mesh::MeshHopCandidate` and `mesh::MediaRelayQuote` in `ILivePolicy.h` |
+| A relay's health | `LiveRelayHealth` (exists) | `mesh::MediaRelayClientHealth` |
+| Who advertised a media relay | `LiveDevice::NotePeerCaps(peer, LivePeerCaps)`: calls tells live what an invite, an accept or a caps update said | `mesh::PeerMediaRelayCaps` in CallDevice |
+| Reach signals over the call's signalling | live owns the punch exchange and the relay hint; it hands calls `LivePunchSignal` / `LiveRelayHint` to send to the pair peer through a carrier port calls implements, and takes the ones calls receives. Calls' codec encodes them as today | `mesh::SignalingPunchExchange`, `mesh::CircuitR1Hint`, `mesh::PunchSignal` in CallReachSignals |
+| Our addresses to put in an invite | live's network binding gives them filtered and ranked | `IsUsableAdpListen`, `RankAmpDialMultiaddrs` in CallStack |
+| A sender instance when audio numbering restarts | live's frame channel (`LiveFrameChannel`) | `mesh::NewMediaSenderInstance` |
+| A clock | `LiveClock` in live's types: the one name calls uses; its tests take live's manual clock | `pp::adp::Clock`, `VirtualClock` |
+| The network changed | `LiveNetworkChange{attachment, changed, moved}`, from live's binding | `mesh::LocalNetworkChange` in LocalNetworkReaction |
+
+**What calls keeps:** who is in a call and the group's membership; the signalling (invite, accept, bye, glare, the
+caps and mobility class each side sends) and its codec; the call's key; the pair's mobility policy
+(`DecideCallPathPolicy`, K013, already in live's words); billing; when a path opens, migrates and closes in call terms;
+what the app's screen reads. The planned hop travels in calls' invite as today: live chooses it, calls carries it.
+
+**The quote and its price.** A relay's quote carries a price. The quote gate (`ILivePolicy::QuoteGate`) is the
+product's policy and stays a port; `LiveRelayQuote` holds the same fields as today. If pricing needs the price in its
+own words, or opaque, that need comes first and this type follows it.
+
+## Where the mesh is wired: live's network binding
+
+Today calls wires the mesh: `CallStack` takes `MeshHost`, `MeshConnectivity`, `MeshMediaRelay`, the disclosure gate and
+the seed and directory lists in `CallStackDeps`, and `CallMediaPlane` turns them into the paths' deps. After step 2,
+**live** wires them. A composition header in live, `LiveMeshNetwork`, takes the same mesh objects, builds the direct
+and relay deps that `CallMediaPlane` builds today, binds the connectivity's hooks that `CallStack` binds
+(`SetOnRelayChosen`, `SetSignalingPunch`), and answers the questions in the table above (disclosure, our addresses,
+network changes). `CallStackDeps` takes it in place of the mesh pointers. `LiveHost::StartTransport(MeshHost&,
+MeshConnectivity&)` already lives there; it becomes the network binding's.
+
+It is one object, built by whoever owns the mesh (the app, or the lab node), and handed to calls and to any other
+product on live. `CallMediaPlane`, `CallMeshGlue`, `CallHopRelayDeps.h`, `CallDirectPathDeps.h` and
+`LocalNetworkReaction` leave calls.
+
+## The check
+
+- `[calls]` closes empty and its section goes, as `[records]` did: the header then says no module but the binding
+  modules may include Amp or the mesh.
+- `[mesh-types]`'s calls entries go with the code that has them, except identity's vocabulary arriving through
+  pp-cpp-core (`ContactIdKind`), which waits for the identity step as records' does (RO003).
+- `mesh/types/MediaChannel.h` stops being on a list (CT005): the checker allows that one header to media, live and
+  calls by name.
+
+## Vocabulary
+
+**The media channel byte** (`mesh/types/MediaChannel.h`: the kind in the high nibble, the video level or data channel
+number in the low one; pp-specs contracts/media MEDIA_CHANNELS) is one word: media labels its packets with it, live
+carries them, a relay reads it for its class. It is a plain value with no behaviour in the vocabulary repository all
+three pin, which DG003 counts as the ground. So it stays where it is and media keeps its one include; a copy in media
+would give one word two spellings (DG004, 2).
+
+**The media frame** (`mesh/l4/shared/MediaFrame.h`) is one word as well: the same sealed bytes on a direct path and
+through a relay, read by both ends and by the relay. Unlike the channel byte it lives in mesh proper and depends on
+Amp's traffic class. In step 2 calls stops seeing it (its one use moves to live's frame channel, its tests use live's
+kit); where it lives is step 3's choice (§ Step 3).
+
+**Identity's vocabulary** (`ContactIdKind` through core) stays, as for records, until the identity step.
+
+## The app's surface
+
+What the app sees change (calls' `[composition]` and `[app]`, live's `[composition]`):
+
+| Today | After |
+|-------|-------|
+| `CallStackDeps` with `mesh::MeshHost*()`, `MeshConnectivity*`, `MeshMediaRelay*`, `AddressDisclosureGate*`, `MeshSeed`s, `MeshDirectoryNode`s | `CallStackDeps` with a `LiveMeshNetwork` the app builds from the same objects |
+| `CallStack::SetInboundCallAudience(mesh::InboundAudience)`, `CallSessionManager::SetInboundCallAudience`, `BlockedCallInvite::audience` | calls' own `CallAudience` (Everyone, Contacts, Nobody), stored under the same names |
+| `ReactCallsToNetworkChange(NetworkChange, const mesh::LocalNetworkChange*, CallStack&)` | live's binding hears the mesh's change and tells live's users; the app's call goes |
+| `CallStack::BindTestMediaPath(…, IDialRegistry*, ICircuitHopReach*, IMediaRelayClient*)`, `LocalMeshView()` | on `LiveMeshNetwork`, or gone where nothing outside calls reads them |
+| calls/testing `ConfiguredSeeds.h`, `call_stack_compose_support.h` (mesh types) | live/testing |
+
+As in step 1: the old members are deprecated by doc comment, each naming what to call instead, in one release; the
+app moves its pin and its calls; a later release removes them (PHASES C4). The app's own Amp and mesh includes are its
+own business; this project changes only what comms' headers bring.
+
+## Step 3
+
+Step 3 moves the mesh's live half (`live`, `media_plane`, and the three call-only reach pieces) into comms' `live`
+(DG003, 3; DG005, 3). These choices in step 2 are ones step 3 builds on:
+
+1. **Live's surface toward calls** (the table above) is the unit's surface after step 3 too. Step 3 changes what is
+   under it, not what calls sees. A shape step 3 cannot keep should be named in this review.
+2. **The three call-only reach pieces run in comms' live from step 2**: live owns the `SignalingPunchExchange` and
+   `CircuitR1Hint` instances and a peer's media-relay caps, and binds the connectivity's two hooks. Their code stays in
+   the mesh until step 3 moves it; then only include paths change in live.
+3. **`LiveMeshNetwork` is the seam.** After step 3 it binds comms' live to the mesh's reach and connectivity only; the
+   mesh's `live` and `media_plane` it wraps today come inside.
+4. **The media frame's home.** A relay serving hops (the mesh's media relay, run by a node) decodes a frame's header,
+   so the frame cannot move into comms with the live session. It stays a shared value in the mesh or in its vocabulary
+   repository; step 3 decides which.
+5. **The clock.** `LiveClock` names Amp's clock in one place. If the ground gains a clock, it points there; step 3
+   needs nothing from it.
+
+## Wire
+
+Unchanged: the call-control messages and their codec, the punch and relay-hint signals, the planned hop in an invite,
+the live path messages, the media frames, every timeout. Code moves between modules, and types change names at the
+calls–live line only. The lab's call scenarios run at every phase.
+
+## Out of scope
+
+- **Step 3**, the live session as one unit across repositories (above).
+- **The identity step**: `ContactIdKind` and the directory's words.
+- **Records' remaining `InboundAudience`** (`HubPolicyPrefs::live_session_invite_policy`, messaging): records' list,
+  not this one.
+- **Broadcast** and other products on live: they gain live's hop service and network binding; moving them onto it is
+  their own change.

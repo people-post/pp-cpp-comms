@@ -1,0 +1,118 @@
+# Calls through live — decisions
+
+Prefix **CT**. Proposed 2026-12-23, from the dependency graph (pp-specs `programs/dependency-graph`, step 2). Context:
+[DESIGN](DESIGN.md).
+
+---
+
+## CT001 — Path choice is the live session's; calls ask live for it
+
+**Date:** 2026-12-23
+**Status:** Proposed
+
+**Decision:** calls include neither Amp nor mesh proper. Choosing a path to a call's peer (every reach request: connect,
+standby, re-anchor, TX-only escalation, upgrade), choosing and attaching a hop for a group call (ranking, planning and
+its quote probes, the pick, re-attach), and keeping who advertised a media relay move into `live`. Calls keep who is in
+a call, its signalling and codec, its key, its billing, and when a path opens and closes in call terms.
+
+**Rationale:** a call is stated in records', the live session's and media's words, not in reach's (DG002). The hop
+service in live serves any product on live, not calls alone.
+**Alternatives:** calls keep hop planning and the reach requests, retyped in live's words (the words move but the job
+does not: calls would still decide paths, and the next product on live would plan hops again).
+
+---
+
+## CT002 — Live's surface toward calls names no Amp or mesh type
+
+**Date:** 2026-12-23
+**Status:** Proposed
+
+**Decision:** where live's headers that calls use now pass a mesh or Amp type through (`PeerReachCoordinator`,
+`PeerReachRequest`, `PeerLinkKind`, `MediaRelayAttachRequest`, `MediaRelayAttachPorts`, `MeshHopCandidate`,
+`MediaRelayQuote`, `MediaRelayClientHealth`, `adp::Clock`), they take live's own types: `LiveLinkKind` and
+`LiveRelayHealth` (exist), `LiveRelayCandidate`, `LiveRelayQuote`, `LivePeerCaps`, `LivePunchSignal`, `LiveRelayHint`,
+`LiveNetworkChange` and `LiveClock` (new). An alias of a mesh type does not count as live's word.
+
+**Rationale:** the include check sees only direct includes; a calls file that names `mesh::` through a live header is
+still stated in reach's words. Live's own types are also the surface step 3 keeps when the mesh's half moves under it.
+**Alternatives:** stop at the include check (the list closes, the dependency stays).
+
+---
+
+## CT003 — Live wires the mesh, in one binding object
+
+**Date:** 2026-12-23
+**Status:** Proposed
+
+**Decision:** a composition header in live, `LiveMeshNetwork`, takes the mesh objects the app holds (host,
+connectivity, media relay, the disclosure gate, seeds and directory rows), builds what the pair and relay paths run on,
+binds the connectivity's relay-chosen and signalling-punch hooks, and answers live's questions of the network (may a
+direct path to this peer be used, our addresses to advertise, the network changed). `CallStackDeps` takes it in place
+of the mesh pointers; `CallMediaPlane`, `CallMeshGlue`, the paths' deps headers and `LocalNetworkReaction` leave calls.
+
+**Rationale:** wiring the mesh is no call's job. One object, built by whoever owns the mesh, serves every product on
+live, and is the one place step 3 rewires.
+**Alternatives:** the wiring in `net_binding` (records' binding; live is the realtime binding already); the app wiring
+live directly from its mesh owner (more of the mesh on the app's side of comms' surface).
+
+---
+
+## CT004 — Calls carry live's reach signals; the bytes do not change
+
+**Date:** 2026-12-23
+**Status:** Proposed
+
+**Decision:** live owns the signalled punch exchange (H012) and the relay hint (H011). It hands calls a
+`LivePunchSignal` or a `LiveRelayHint` to send to the call's pair peer through a carrier port calls implement, and
+takes the ones calls receive. Calls' control codec encodes them as today, field for field.
+
+**Rationale:** the signals are the live session's (DG003, 3); the signalling that carries them is the call's. The
+carrier port keeps the call-control wire as it is.
+**Alternatives:** live encoding the signal and calls carrying opaque bytes (the codec's JSON fields would move into live
+for the same wire; possible later, not needed now).
+
+---
+
+## CT005 — The media channel byte is a ground value; the media frame stays behind live
+
+**Date:** 2026-12-23
+**Status:** Proposed
+
+**Decision:** `mesh/types/MediaChannel.h` is one word for media, live and a relay, and a plain value in the vocabulary
+repository DG003 counts as the ground. Media keeps its include; the module check allows that header by name to media,
+live and calls, off the `[mesh-types]` list. Calls stop seeing the media frame (`mesh/l4/shared/MediaFrame.h`): its
+one use moves to live's frame channel and its tests use live's kit. Where the frame lives is step 3's choice.
+
+**Rationale:** a copy in media would spell one word twice (DG004, 2). The frame is mesh proper and depends on Amp's
+traffic class, so it is not ground today; a relay serving hops reads it, so it cannot move with the live session alone.
+**Alternatives:** a media-own channel type converted at live's line (two spellings, a conversion on every packet).
+
+---
+
+## CT006 — Who may call is calls' word
+
+**Date:** 2026-12-23
+**Status:** Proposed
+
+**Decision:** calls name `CallAudience` (Everyone, Contacts, Nobody) for who may call this device, in
+`CallStack::SetInboundCallAudience`, `CallSessionManager` and `BlockedCallInvite`, in place of the mesh's
+`InboundAudience`. It is stored and logged under today's names.
+
+**Rationale:** whether a person may call is a call's rule about people, applied to an invite calls decode; the network
+has no part in it. Records' `Audience` has no Nobody, and its meaning (who learns our address) is not this one.
+**Alternatives:** records' `Audience` with a Nobody added (two meanings on one word).
+
+---
+
+## CT007 — The tests move with what they test; `[calls]` closes
+
+**Date:** 2026-12-23
+**Status:** Proposed
+
+**Decision:** tests of the code that moves into live move with it; calls' tests that used a fake relay client, sealed
+frames, a manual Amp clock or real mesh objects use live's test kit (`SimRelay`, `SimPair`, `LiveSim`, live's manual
+clock) and `LiveMeshNetwork`. `live_timing_pins_test` moves to live. All stay in the default run. When the last entry
+goes, `[calls]` and its section are removed.
+
+**Rationale:** as RO006: a test lives with the code it tests, and nothing leaves the default run.
+**Alternatives:** keep calls' mesh-backed tests on a test-only list (a list that never empties).
