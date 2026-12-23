@@ -101,8 +101,22 @@ public:
   virtual ~ILiveRelayPathHost() = default;
   /** The product's key for the attach (`at.epoch`, `at.key`), taken into the session's ring; error: none (fail closed). */
   virtual Roe<void> LoadKey(LiveSeatAttach& at) = 0;
-  /** The product's seat request for `target` (its rates, the seat's auth). */
-  virtual mesh::MediaRelayAttachRequest SeatRequest(const LiveSeatNotice& target) = 0;
+  /**
+   * The product's seat for `target` in live's words (its rates, the seat's auth; calls-through-live CT002): the path
+   * makes the mesh's attach request of it. None: the path asks `SeatRequest` instead.
+   */
+  virtual std::optional<LiveRelaySeatRequest> SeatAsk(const LiveSeatNotice& target) {
+    (void)target;
+    return std::nullopt;
+  }
+  /**
+   * The product's seat request for `target` as the mesh's attach request, asked only when `SeatAsk` gives none; it
+   * goes once every product gives its seat in live's words (calls-through-live C2).
+   */
+  virtual mesh::MediaRelayAttachRequest SeatRequest(const LiveSeatNotice& target) {
+    (void)target;
+    return {};
+  }
   /** The address the product knows for `relay` (empty: none). */
   virtual std::string RelayAddr(const std::string& relay) = 0;
   /** This device may host the session's seats on its own relay. */
@@ -450,6 +464,8 @@ public:
 private:
   void TakeOwnRelaySeat(LiveSeatAttach at, std::function<void(Roe<void>)> done);
   void TakeSeatThroughRelay(LiveSeatAttach at, std::function<void(Roe<void>)> done);
+  /** The mesh's attach request for `target`: of the host's seat in live's words, else the host's own request. */
+  mesh::MediaRelayAttachRequest SeatRequestFor(const LiveSeatNotice& target);
   void AttachThroughSeat(LiveSeatAttach at, mesh::MediaRelayAttachHooks hooks, std::function<void(Roe<void>)> done,
                          bool reattach);
   std::function<void(mesh::MediaDataFrame)> FrameSink(const LiveSeatAttach& at);

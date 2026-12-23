@@ -4,11 +4,13 @@
 #include "live/hub/LiveRelayPath.h"
 
 #include "live/hub/LiveMeshValues.h"
+#include "live/transport/LiveRelayAttach.h"
 
 #include "live/types/MediaSessionsOwner.h"
 #include "common/runtime/AppRuntime.h"
 #include "common/LogText.h"
 
+#include <optional>
 #include <utility>
 #include "live/types/Names.h"
 
@@ -107,7 +109,7 @@ void LiveRelayPath::TakeOwnRelaySeat(LiveSeatAttach at, std::function<void(Roe<v
   }
   log().info << "seat on our own relay session=" << pp::logging::LogId(session_);
   // Who publishes, when the product's seat asks for it (a session joined in band hears its newcomers there too).
-  auto attached = seat_.AttachLocal(session_, FrameSink(at), host_->SeatRequest(at.target).quote.publishers);
+  auto attached = seat_.AttachLocal(session_, FrameSink(at), SeatRequestFor(at.target).quote.publishers);
   if (!attached || !attached->ok) {
     done(Error(attached ? attached->error : attached.error().message));
     return;
@@ -125,9 +127,16 @@ void LiveRelayPath::TakeSeatThroughRelay(LiveSeatAttach at, std::function<void(R
   AttachThroughSeat(std::move(at), std::move(hooks), std::move(done), /*reattach=*/false);
 }
 
+mesh::MediaRelayAttachRequest LiveRelayPath::SeatRequestFor(const LiveSeatNotice& target) {
+  if (std::optional<LiveRelaySeatRequest> seat = host_->SeatAsk(target)) {
+    return ToMediaRelayAttachRequest(*seat, target.relay_peer_id, target.relay_addr);
+  }
+  return host_->SeatRequest(target);
+}
+
 void LiveRelayPath::AttachThroughSeat(LiveSeatAttach at, mesh::MediaRelayAttachHooks hooks,
                                       std::function<void(Roe<void>)> done, const bool reattach) {
-  mesh::MediaRelayAttachRequest request = host_->SeatRequest(at.target);
+  mesh::MediaRelayAttachRequest request = SeatRequestFor(at.target);
   if (const auto data = channel_.View()->data; data && data->Any()) {
     request.quote.data = true; // the session's data channels are carried (TC009); a relay before it says no
   }

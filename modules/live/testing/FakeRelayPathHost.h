@@ -4,6 +4,7 @@
 #include "media/types/IMediaSessionEngine.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <utility>
 #include "live/types/Names.h"
@@ -11,8 +12,8 @@
 namespace pp::live::live_testing {
 
 /**
- * A product's side of a relay path as a test writes it (ILiveRelayPathHost): a key for each attach, a seat request for
- * the relay named, admission as set, the engine started on the fake port; the engine's starts counted.
+ * A product's side of a relay path as a test writes it (ILiveRelayPathHost): a key for each attach, its seat in live's
+ * words, admission as set, the engine started on the fake port; the engine's starts counted.
  */
 class FakeRelayPathHost final : public ILiveRelayPathHost {
 public:
@@ -23,9 +24,9 @@ public:
     at.key = ByteVector(32, 0x11);
     return {};
   }
-  mesh::MediaRelayAttachRequest SeatRequest(const LiveSeatNotice& target) override {
-    return LiveRelaySeat::Request(LiveRole::PublisherAndSubscriber, session_, 3, 32'000, 64'000, target.relay_peer_id,
-                                  target.relay_addr);
+  /** In live's words: the path makes the mesh's request of it (the product's own request is the fallback's). */
+  std::optional<LiveRelaySeatRequest> SeatAsk(const LiveSeatNotice& /*target*/) override {
+    return MakeLiveRelaySeatRequest(LiveRole::PublisherAndSubscriber, session_, 3, 32'000, 64'000);
   }
   std::string RelayAddr(const std::string& /*relay*/) override { return {}; }
   bool MayHostSeats() override { return false; }

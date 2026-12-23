@@ -375,12 +375,11 @@ Roe<void> LiveInBand::LoadKey(LiveSeatAttach& at) {
   return {};
 }
 
-mesh::MediaRelayAttachRequest LiveInBand::SeatRequest(const LiveSeatNotice& target) {
-  mesh::MediaRelayAttachRequest request =
-      LiveRelaySeat::Request(spec_.role, session_.Id(), spec_.participants, spec_.up_bps, spec_.down_bps,
-                             target.relay_peer_id, target.relay_addr);
-  request.quote.publishers = true; // who publishes: a joiner the link did not name is heard (joining in band)
-  return request;
+std::optional<LiveRelaySeatRequest> LiveInBand::SeatAsk(const LiveSeatNotice& /*target*/) {
+  LiveRelaySeatRequest seat =
+      MakeLiveRelaySeatRequest(spec_.role, session_.Id(), spec_.participants, spec_.up_bps, spec_.down_bps);
+  seat.publishers = true; // who publishes: a joiner the link did not name is heard (joining in band)
+  return seat;
 }
 
 std::string LiveInBand::RelayAddr(const std::string& relay) {

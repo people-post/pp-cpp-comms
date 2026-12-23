@@ -119,7 +119,7 @@ public:
 
   // --- ILiveRelayPathHost: the seat ----------------------------------------------------------------
   Roe<void> LoadKey(LiveSeatAttach& at) override;
-  mesh::MediaRelayAttachRequest SeatRequest(const LiveSeatNotice& target) override;
+  std::optional<LiveRelaySeatRequest> SeatAsk(const LiveSeatNotice& target) override;
   std::string RelayAddr(const std::string& relay) override;
   /** A link that names this device's relay seats it there (the only way to take that seat). */
   bool MayHostSeats() override { return true; }
