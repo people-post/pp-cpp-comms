@@ -12,9 +12,10 @@
 // channel's) or its transport.
 #include "calls/testing/InMemoryCallStores.h"
 #include "live/testing/SessionPaths.h"
+#include "calls/hub/CallPlannedHopOf.h"
 #include "calls/hub/CallDirectPath.h"
 #include "calls/hub/CallHopPath.h"
-#include "calls/hub/CallHopRelayDeps.h"
+#include "live/hub/LiveHopRelayDeps.h"
 #include "calls/hub/CallLivePolicy.h"
 #include "calls/hub/LiveCallMedia.h"
 #include "calls/hub/tests/calls_on_owner.h"
@@ -588,7 +589,7 @@ protected:
     data_dir_ = std::filesystem::temp_directory_path() / ("pp_live_sim_" + util::GenerateUuid());
     std::filesystem::create_directories(data_dir_);
     contacts_ = std::make_unique<ContactsStore>(data_dir_.string());
-    hops_ = std::make_unique<CallHopService>(sessions_, *contacts_);
+    hops_ = std::make_unique<LiveHopService>(PlannedHopOfSessions(sessions_), *contacts_);
 
     net_.AddEndpoint("relay", kHop, "1.2.3.4");
     relays_.Add(relay_);
@@ -606,7 +607,7 @@ protected:
 
     // C: the device under test.
     c_client_ = std::make_unique<SimRelayClient>(net_, relays_, "C");
-    CallHopMediaRelayDeps deps;
+    LiveHopRelayDeps deps;
     deps.relay = c_client_.get();
     deps.dial = &c_dial_;
     deps.prefer_local_as_hop = false;
@@ -894,7 +895,7 @@ protected:
     LiveCalls live;
     LiveCallMedia call_media{live};
   } host_;
-  std::unique_ptr<CallHopService> hops_;
+  std::unique_ptr<LiveHopService> hops_;
   std::unique_ptr<SimRelayClient> c_client_;
   /** Who C's session holds as quiet now (V067), by id. */
   std::vector<std::string> QuietNow() const {

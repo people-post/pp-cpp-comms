@@ -9,7 +9,7 @@
 
 #include "live/LiveAdaptation.h"
 #include "live/LiveRole.h"
-#include "calls/CallHopPlan.h"
+#include "live/hub/LiveHopPlan.h"
 #include "calls/CallHopAttachLogic.h"
 #include "core/types/Localized.h"
 #include "core/people/ContactTypes.h"
@@ -58,7 +58,7 @@ hop_report::MediaError WordedError(const std::string& call_id, const char* key) 
 } // namespace
 
 CallHopPath::CallHopPath(std::string call_id, const ICallSessionReader& sessions, ICallSessionNotes& notes,
-                         const IContactBook& contacts, LiveSession& session, CallHopService& hops,
+                         const IContactBook& contacts, LiveSession& session, LiveHopService& hops,
                          const pp::adp::Clock& clock)
     : keys_(session.Keys()),
       policy_(session.Policy()),
@@ -529,7 +529,7 @@ bool CallHopPath::ResolveGroupHopForJoin(const std::string& call_id, const std::
   if (outcome.adjusted_plan) {
     notes_.NotePlannedHop(call_id, *outcome.adjusted_plan);
   }
-  if (outcome.action == CallHopPlanning::JoinOutcome::Action::RefuseJoiner) {
+  if (outcome.action == LiveHopPlanning::JoinOutcome::Action::RefuseJoiner) {
     RefuseGuestNoSharedHop(call_id, joiner_identity);
     return false;
   }
@@ -540,7 +540,7 @@ bool CallHopPath::AwaitsOwnInviteeAccept(const std::string& call_id, const std::
   return call_queries::AwaitsOwnInviteeAccept(sessions_, call_id, local_identity);
 }
 
-CallHopScope CallHopPath::InferScopeForCall(const std::string& call_id, const std::string& local_identity) const {
+LiveHopScope CallHopPath::InferScopeForCall(const std::string& call_id, const std::string& local_identity) const {
   return ranking_.ScopeForPeers(JoinedRemoteIdentities(call_id, local_identity));
 }
 
@@ -1992,15 +1992,15 @@ std::vector<mesh::MeshHopCandidate> CallHopPath::RankHopsForSoftMigrate(HopPick&
     pick.local_peer_id = *pid;
   }
   const std::string local_ma = ranking_.LocalAdvertiseMa(pick.local_peer_id);
-  const CallHopScope hop_scope = InferScopeForCall(pick.call_id, pick.local_identity);
+  const LiveHopScope hop_scope = InferScopeForCall(pick.call_id, pick.local_identity);
   const bool lan_ok = LanReachabilityConfirmedForCall(pick.call_id, pick.local_identity);
   const bool prefer_local_flag =
       relay_deps_.prefer_local_as_hop && relay_deps_.relay->IsStarted() && !pick.local_peer_id.empty();
   if (prefer_local_flag && local_ma.empty()) {
     log().warning << "PreferLocal skipped: no advertise multiaddr for local hop";
   }
-  auto ranked = SelectCallMediaHop(policy_.RelayCandidates(pick.call_id), hop_scope, pick.local_peer_id,
-                                   prefer_local_flag, local_ma, lan_ok);
+  auto ranked = SelectMediaHop(policy_.RelayCandidates(pick.call_id), hop_scope, pick.local_peer_id, prefer_local_flag,
+                               local_ma, lan_ok);
   log().info << "SoftMigrate PickHop scope=" << static_cast<int>(hop_scope) << " lan_ok=" << (lan_ok ? 1 : 0)
              << " prefer_local=" << (prefer_local_flag ? 1 : 0)
              << " first=" << pp::logging::LogId((ranked.empty() ? "" : ranked.front().peer_id))

@@ -10,9 +10,11 @@
 #include <vector>
 #include "calls/types/Names.h"
 
-namespace pp::calls {
+namespace pp::live {
+class LiveHopRanking;
+} // namespace pp::live
 
-class CallHopRanking;
+namespace pp::calls {
 
 /**
  * Calls' answers to live's `ILivePolicy` (live-sessions S4, LS001: the mechanism live's, the choices the product's):
@@ -56,7 +58,7 @@ public:
   /** Where the pair's path policy comes from (unset: `LivePathPolicy{}`, as a 1:1 path without one had). */
   void SetPathPolicySource(PathPolicySource source) { path_policy_ = std::move(source); }
   /** The device's ranked hops (V054); null: none. It outlives this, or is unset first. */
-  void SetRanking(const CallHopRanking* ranking) { ranking_ = ranking; }
+  void SetRanking(const LiveHopRanking* ranking) { ranking_ = ranking; }
 
   LivePathPolicy PathPolicy(const LiveSessionId& call_id) const override;
   bool MayMigrate(const LiveSessionId& call_id, LiveMigration move) const override;
@@ -68,7 +70,7 @@ public:
 
 private:
   PathPolicySource path_policy_;
-  const CallHopRanking* ranking_ = nullptr;
+  const LiveHopRanking* ranking_ = nullptr;
 };
 
 } // namespace pp::calls

@@ -1,14 +1,14 @@
-#include "calls/hub/CallHopRanking.h"
+#include "live/hub/LiveHopRanking.h"
 #include "core/people/RelaySetRules.h"
 
-#include "calls/PeerCapsLogic.h"
+#include "live/hub/LiveRelayCaps.h"
 
 #include <unordered_map>
-#include "calls/types/Names.h"
+#include "live/types/Names.h"
 
-namespace pp::calls {
+namespace pp::live {
 
-void CallHopRanking::FillDialInfo(std::vector<mesh::MeshHopCandidate>& ranked,
+void LiveHopRanking::FillDialInfo(std::vector<mesh::MeshHopCandidate>& ranked,
                                   const bool published_ma_is_dialable) const {
   if (!deps_->dial) {
     return;
@@ -33,7 +33,7 @@ void CallHopRanking::FillDialInfo(std::vector<mesh::MeshHopCandidate>& ranked,
   }
 }
 
-std::vector<mesh::MeshHopCandidate> CallHopRanking::Ranked() const {
+std::vector<mesh::MeshHopCandidate> LiveHopRanking::Ranked() const {
   if (!deps_) {
     return {};
   }
@@ -108,7 +108,7 @@ std::vector<mesh::MeshHopCandidate> CallHopRanking::Ranked() const {
   return ApplyRelaySetRules(std::move(ranked), context);
 }
 
-bool CallHopRanking::HasCandidates() const {
+bool LiveHopRanking::HasCandidates() const {
   if (!deps_ || !deps_->relay || !deps_->dial) {
     return false;
   }
@@ -123,7 +123,7 @@ bool CallHopRanking::HasCandidates() const {
   return false;
 }
 
-std::string CallHopRanking::HopMultiaddr(const std::string& hop_peer_id) const {
+std::string LiveHopRanking::HopMultiaddr(const std::string& hop_peer_id) const {
   if (hop_peer_id.empty()) {
     return {};
   }
@@ -140,7 +140,7 @@ std::string CallHopRanking::HopMultiaddr(const std::string& hop_peer_id) const {
   return {};
 }
 
-std::vector<std::string> CallHopRanking::LocalAdvertiseMas() const {
+std::vector<std::string> LiveHopRanking::LocalAdvertiseMas() const {
   if (!deps_) {
     return {};
   }
@@ -159,7 +159,7 @@ std::vector<std::string> CallHopRanking::LocalAdvertiseMas() const {
   return {};
 }
 
-std::string CallHopRanking::LocalAdvertiseMa(const std::string& local_peer_id) const {
+std::string LiveHopRanking::LocalAdvertiseMa(const std::string& local_peer_id) const {
   const auto mas = LocalAdvertiseMas();
   if (mas.empty()) {
     return {};
@@ -171,7 +171,7 @@ std::string CallHopRanking::LocalAdvertiseMa(const std::string& local_peer_id) c
   return local_ma;
 }
 
-CallHopScope CallHopRanking::ScopeForPeers(const std::vector<std::string>& remote_identities) const {
+LiveHopScope LiveHopRanking::ScopeForPeers(const std::vector<std::string>& remote_identities) const {
   std::unordered_map<std::string, std::vector<std::string>> known;
   if (deps_ && deps_->resolve_remote_listen_by_peer) {
     known = deps_->resolve_remote_listen_by_peer();
@@ -182,10 +182,10 @@ CallHopScope CallHopRanking::ScopeForPeers(const std::vector<std::string>& remot
     auto it = known.find(identity);
     remotes[identity] = it != known.end() ? it->second : std::vector<std::string>{};
   }
-  return InferCallHopScope(LocalAdvertiseMas(), remotes);
+  return InferHopScope(LocalAdvertiseMas(), remotes);
 }
 
-bool CallHopRanking::LanConfirmedForPeers(const std::vector<std::string>& remote_identities) const {
+bool LiveHopRanking::LanConfirmedForPeers(const std::vector<std::string>& remote_identities) const {
   if (!deps_ || !deps_->peer_lan_confirmed) {
     return false;
   }
@@ -218,7 +218,7 @@ bool CallHopRanking::LanConfirmedForPeers(const std::vector<std::string>& remote
   return false;
 }
 
-std::string CallHopRanking::LocalPeerId() const {
+std::string LiveHopRanking::LocalPeerId() const {
   if (deps_ && deps_->relay) {
     if (auto pid = deps_->relay->LocalPeerIdBase58()) {
       return *pid;
@@ -227,4 +227,4 @@ std::string CallHopRanking::LocalPeerId() const {
   return {};
 }
 
-} // namespace pp::calls
+} // namespace pp::live

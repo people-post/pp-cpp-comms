@@ -3,7 +3,7 @@
 
 #include "core/types/MeshConfig.h"
 #include "calls/CallTypes.h"
-#include "calls/PeerCapsLogic.h"
+#include "live/hub/LiveRelayCaps.h"
 #include "core/runtime/AppLifecycle.h"
 #include "common/runtime/AppRuntime.h"
 #include "common/LogText.h"

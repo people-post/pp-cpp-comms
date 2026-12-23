@@ -126,7 +126,7 @@ Doctrine: promote downward; purpose IDs `B-CALL-*` / `B-HARD-CALL`.
 | Gate | Purpose / evidence | Status |
 |------|-------------------|--------|
 | **D2 policy** | Lifecycle + topology Status gates; [`LiveTxOnlyEscalation`](../../modules/live/LiveTxOnlyEscalation.h) | **PASS** (gtest) |
-| **D3 dial without mDNS** | [`CallListenAddrsLogic`](../../modules/calls/CallListenAddrsLogic.h) + invite encode round-trip; CSM fills invite/accept from provider | **PASS** (gtest) |
+| **D3 dial without mDNS** | [`CallListenAddrsLogic`](../../modules/calls/hub/CallListenAddrsLogic.h) + invite encode round-trip; CSM fills invite/accept from provider | **PASS** (gtest) |
 | **D3 direct duplex** | `B-CALL-DIRECT`: Bridge + Kick + CSM compose + CallUiBackend + dual-stack (Invite/InCall/Leave + K-cycle + conflict) + `pp_call_direct_smoke` / `pp_call_conflict_smoke` | **Improved** (in-process product wire + K-cycle + conflict); Amp smokes green |
 | **D4 circuit duplex** | `B-CALL-HOP`: `AmpCircuitPairComposeTest` + `pp_call_hop_smoke` | **PASS** loopback; smoke scaffold |
 | **D4 forced NAT stand-in** | `B-HARD-CALL` / `--suite hard` (A↛B netns → circuit) | Scaffold / nightly — **replaces** “two NATed phones” as regression wall |

@@ -35,7 +35,7 @@ pp-cpp-mesh's `MeshConnectivity` owns the ticket for the objects a mesh stop rep
 nothing once a stop replaced those objects:
 
 - `delivery::PeerPort` (`peer_rpc/PeerPort.cpp`), `MeshPorts::Prefetch`: the association it posts to the mesh lane.
-- `calls::CallHopMediaRelayDeps::objects_alive` (`hub/CallHopRelayDeps.h`; CALLS.md, A2): the relay deps' objects.
+- `live::LiveHopRelayDeps::objects_alive` (`live/hub/LiveHopRelayDeps.h`; CALLS.md, A2): the relay deps' objects.
 
 ## Weak, not a ticket (rule 5)
 

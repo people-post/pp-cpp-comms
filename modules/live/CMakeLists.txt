@@ -81,8 +81,9 @@ pp_add_test_subdirectory(transport/tests)
 # relay (LiveRelaySeat); its two paths (LS003 3): the pair path (LivePairPath: the connect sequence, its Diag lines in
 # LiveConnectDiag, the receive side, the recovery) and the relay path (LiveRelayPath: the seat taken and
 # kept, its streams, the liveness step, the recovery); the policy and signals ports (ILivePolicy, ILiveSignals); the
-# reach signals a product carries for the pair (LiveReachSignaling: the signalled punch, the relay hint); this device's
-# side (LiveDevice, LiveDoorway).
+# reach signals a product carries for the pair (LiveReachSignaling: the signalled punch, the relay hint); the hop service
+# (LiveHopService: the relay hops a session may use, their caps, ranking and planning — LiveRelayCaps, LiveHopRanking,
+# LiveHopPlanning, LiveHopPlan); this device's side (LiveDevice, LiveDoorway).
 pp_comms_add_library(pp_live_hub
   SOURCES
     hub/LiveConnectDiag.cpp
@@ -91,6 +92,10 @@ pp_comms_add_library(pp_live_hub
     hub/LiveDoorway.cpp
     hub/LiveEngineHandle.cpp
     hub/LiveFrameChannel.cpp
+    hub/LiveHopPlan.cpp
+    hub/LiveHopPlanning.cpp
+    hub/LiveHopRanking.cpp
+    hub/LiveHopService.cpp
     hub/LiveHost.cpp
     hub/LiveInBand.cpp
     hub/LiveLivenessStep.cpp
@@ -100,6 +105,7 @@ pp_comms_add_library(pp_live_hub
     hub/LivePairPathRecovery.cpp
     hub/LiveParticipant.cpp
     hub/LiveReachSignaling.cpp
+    hub/LiveRelayCaps.cpp
     hub/LiveRelayPath.cpp
     hub/LiveRelayPathRecovery.cpp
     hub/LiveRelayPathSeat.cpp
@@ -112,7 +118,8 @@ pp_comms_add_library(pp_live_hub
     pp_live
     pp_live_transport
     pp_media_types
-    pp_mesh_connectivity)
+    pp_mesh_connectivity
+    pp_core_people)
 
 if(PP_BUILD_TESTS)
   # pp_live_testing (live-sessions S2, LS004): the deterministic fake-network simulator live's, calls' and broadcast's

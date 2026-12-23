@@ -297,7 +297,7 @@ private:
   LiveMediaClaim& seat_;
   uint64_t doorway_generation_ = 0;
   /** The device's hop side (V056): relay deps, hop ranking and planning; the hop path reads it. */
-  CallHopService hop_service_;
+  LiveHopService hop_service_;
   /**
    * Calls' answers to live's policy port (live-sessions S4): lent to every call's live session and 1:1 path; reads the
    * hop ranking above. Before the calls' media, which hold it.

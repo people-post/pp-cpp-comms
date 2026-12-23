@@ -1,9 +1,10 @@
 #include "calls/testing/InMemoryCallStores.h"
 #include "calls/testing/ConfiguredSeeds.h"
+#include "calls/hub/CallPlannedHopOf.h"
 #include "calls/hub/CallHopPath.h"
 #include "live/transport/MonotonicNowClock.h"
 #include "amp/L1/Clock.h"
-#include "calls/hub/CallHopRelayDeps.h"
+#include "live/hub/LiveHopRelayDeps.h"
 #include "calls/hub/CallLivePolicy.h"
 #include "live/LiveMediaClaim.h"
 #include "calls/hub/LiveCallMedia.h"
@@ -417,7 +418,7 @@ protected:
     host_->BindDirectPaths(*sessions_, *keys_);
     dial_ = std::make_unique<FakeDialRegistry>();
     relay_ = std::make_unique<FakeMediaRelayClient>();
-    hops_ = std::make_unique<CallHopService>(*sessions_, *contacts_);
+    hops_ = std::make_unique<LiveHopService>(PlannedHopOfSessions(*sessions_), *contacts_);
     live_policy_.SetRanking(&hops_->Ranking());
 
     CallHopPath::MediaRelayDeps deps;
@@ -584,7 +585,7 @@ protected:
   std::unique_ptr<FakeDialRegistry> dial_;
   std::unique_ptr<FakeMediaRelayClient> relay_;
   /** The device's hop side the topology reads (outlives it). */
-  std::unique_ptr<CallHopService> hops_;
+  std::unique_ptr<LiveHopService> hops_;
   std::unique_ptr<CallHopPath> topo_;
 
   /**

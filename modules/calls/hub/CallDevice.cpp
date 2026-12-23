@@ -1,4 +1,5 @@
 #include "calls/hub/CallDevice.h"
+#include "calls/hub/CallPlannedHopOf.h"
 
 #include "calls/CallLiveSignalWire.h"
 #include "calls/CallMediaFrameContext.h"
@@ -6,7 +7,7 @@
 #include "core/types/Localized.h"
 #include "calls/CallSessionQueries.h"
 #include "calls/hub/CallControlClient.h"
-#include "calls/CallListenAddrsLogic.h"
+#include "calls/hub/CallListenAddrsLogic.h"
 #include "calls/CallAnswererKickLogic.h"
 #include "live/LivePlannerSelectLogic.h"
 
@@ -14,7 +15,7 @@
 #include "live/LiveAdaptation.h"
 #include "calls/CallSessionLogic.h"
 #include "delivery/DirectChatTargetFromContact.h"
-#include "calls/PeerCapsLogic.h"
+#include "live/hub/LiveRelayCaps.h"
 #include "delivery/types/SendRelayOptions.h"
 #include "core/people/ContactIdentity.h"
 #include "core/people/ContactTypes.h"
@@ -82,7 +83,7 @@ CallDevice::CallDevice(const IThreadCatalog& threads, IThreadTranscript& transcr
       media_(host.SessionEngine()),
       device_(host.Device()),
       seat_(device_.Seat()),
-      hop_service_(sessions, contacts, &device_),
+      hop_service_(PlannedHopOfSessions(sessions), contacts, &device_),
       control_(transcript, account, sessions, delivery_),
       key_exchange_(sessions, media_keys,
                     CallMediaKeyExchange::Transport{
@@ -459,8 +460,8 @@ void CallDevice::SetOutbox(OwnerOutbox<SessionEvent> outbox) {
   workflow_.SetOutbox(outbox_.For<WorkflowEvent>([](WorkflowEvent event) { return SessionEvent{std::move(event)}; }));
   workflow_.SetReports(outbox_.For<WorkflowReport>(
       [](WorkflowReport report) { return SessionEvent{session_event::FromWorkflow{std::move(report)}}; }));
-  hop_service_.SetOutbox(outbox_.For<PlanningEvent>(
-      [](PlanningEvent event) { return SessionEvent{session_event::ForHopService{std::move(event)}}; }));
+  hop_service_.SetOutbox(outbox_.For<LiveHopPlanningEvent>(
+      [](LiveHopPlanningEvent event) { return SessionEvent{session_event::ForHopService{std::move(event)}}; }));
 }
 
 void CallDevice::Handle(SessionEvent& event) {

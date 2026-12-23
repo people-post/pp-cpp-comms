@@ -13,7 +13,7 @@
 #include "calls/hub/CallSessionEvents.h"
 #include "common/runtime/OwnerOutbox.h"
 #include "live/LiveSessionPath.h"
-#include "calls/hub/CallHopRelayDeps.h"
+#include "live/hub/LiveHopRelayDeps.h"
 #include "calls/hub/CallDirectPathDeps.h"
 #include "calls/hub/CallMedia.h"
 #include "live/hub/LivePairPath.h"

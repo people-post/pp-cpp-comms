@@ -1,15 +1,15 @@
 #pragma once
 
-#include "calls/CallHopPlan.h"
+#include "live/hub/LiveHopPlan.h"
 #include "core/people/IContactBook.h"
 #include "core/people/MeshHopPolicy.h"
-#include "calls/hub/CallHopRelayDeps.h"
+#include "live/hub/LiveHopRelayDeps.h"
 
 #include <string>
 #include <vector>
-#include "calls/types/Names.h"
+#include "live/types/Names.h"
 
-namespace pp::calls {
+namespace pp::live {
 
 /**
  * The media hops this device could use, ranked (contacts ∪ directory ∪ DHT ∪ seeds, escalating, V030
@@ -17,11 +17,11 @@ namespace pp::calls {
  * listen addrs imply (V035) and whether one is LAN-confirmed. Reads the topology's relay deps
  * (non-owning; rebound on SetMediaRelayDeps). Calls owner.
  */
-class CallHopRanking {
+class LiveHopRanking {
 public:
-  explicit CallHopRanking(const IContactBook& contacts) : contacts_(contacts) {}
+  explicit LiveHopRanking(const IContactBook& contacts) : contacts_(contacts) {}
 
-  void SetMediaRelayDeps(const CallHopMediaRelayDeps* deps) { deps_ = deps; }
+  void SetMediaRelayDeps(const LiveHopRelayDeps* deps) { deps_ = deps; }
 
   std::vector<mesh::MeshHopCandidate> Ranked() const;
   /** A hop we could move to now (or we host one). */
@@ -34,7 +34,7 @@ public:
   /** The first of them, with `/p2p/<local_peer_id>` when it lacks one. */
   std::string LocalAdvertiseMa(const std::string& local_peer_id) const;
   /** The hop scope these remotes' listen addrs imply (unknown → Wide). */
-  CallHopScope ScopeForPeers(const std::vector<std::string>& remote_identities) const;
+  LiveHopScope ScopeForPeers(const std::vector<std::string>& remote_identities) const;
   /** One of these remotes (or a PeerId in its listen addrs) is LAN-confirmed. */
   bool LanConfirmedForPeers(const std::vector<std::string>& remote_identities) const;
   /** Our mesh PeerId from the relay client; empty without one. */
@@ -44,7 +44,7 @@ private:
   void FillDialInfo(std::vector<mesh::MeshHopCandidate>& ranked, bool published_ma_is_dialable) const;
 
   const IContactBook& contacts_;
-  const CallHopMediaRelayDeps* deps_ = nullptr;
+  const LiveHopRelayDeps* deps_ = nullptr;
 };
 
-} // namespace pp::calls
+} // namespace pp::live

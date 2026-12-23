@@ -47,6 +47,13 @@ Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
   `ILiveReachCarrier`, encoding them on calls' wire as before and handing back what it receives. The outgoing and
   burst Diag lines are live's; the incoming ones stay with the carrier, which knows the call they came for.
 
+- **The hop service is live's.** The device's relay deps, the hop ranking, V050's planning, the hop plan and the
+  relay caps moved to live's hub under live's names; `CallPlannedHop` and `CallHopReport` are aliases of live's
+  `LivePlannedHop` and `LiveHopReport` (the app's store builds them). Planning no longer reads calls' sessions: it
+  asks a planned-hop port, which calls bind to the session record (`PlannedHopOfSessions`). The listen-address
+  helpers that read a peer id off an address went to calls' hub with their test, because they use the relay caps'
+  parser. `[calls]` lost 11 entries.
+
 ## Settled in review
 
 - The mesh side read by its owner: no mesh change; all five of step 3's inherited choices can be kept; a relay serving

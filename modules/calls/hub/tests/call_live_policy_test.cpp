@@ -7,8 +7,8 @@
 #include "calls/testing/ConfiguredSeeds.h"
 #include "live/hub/LivePairPath.h"
 
-#include "calls/hub/CallHopRanking.h"
-#include "calls/hub/CallHopRelayDeps.h"
+#include "live/hub/LiveHopRanking.h"
+#include "live/hub/LiveHopRelayDeps.h"
 #include "calls/CallHopAttachLogic.h"
 #include "calls/CallParticipantLiveness.h"
 #include "live/LivePathPolicy.h"
@@ -77,8 +77,8 @@ TEST(CallLivePolicyTest, TheRelayCandidatesAreTheDevicesHopRanking) {
   std::filesystem::create_directories(dir);
   {
     ContactsStore contacts(dir.string());
-    CallHopRanking ranking(contacts);
-    CallHopMediaRelayDeps deps;
+    LiveHopRanking ranking(contacts);
+    LiveHopRelayDeps deps;
     deps.effective_seeds =
         ConfiguredSeeds({"/ip4/1.2.3.4/tcp/443/p2p/12D3KooWCmqCKgBL47m25WzUgiAPayf3GqKiRosmPvAqp2MQUFYR"});
     deps.prefer_contacts = false;
@@ -109,8 +109,8 @@ TEST(CallLivePolicyTest, TheRankingTakesTheMeshsConfiguredSeedsAsOrgSeeds) {
   std::filesystem::create_directories(dir);
   {
     ContactsStore contacts(dir.string());
-    CallHopRanking ranking(contacts);
-    CallHopMediaRelayDeps deps;
+    LiveHopRanking ranking(contacts);
+    LiveHopRelayDeps deps;
     deps.effective_seeds = [&] {
       return std::vector<mesh::MeshSeed>{
           {directory, "/ip4/5.6.7.8/tcp/443/p2p/" + directory, mesh::MeshSeedOrigin::DirectoryNode, false},

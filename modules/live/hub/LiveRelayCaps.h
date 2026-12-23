@@ -1,15 +1,14 @@
 #pragma once
 
-#include "calls/CallTypes.h"
 #include "mesh/types/MeshHopTypes.h"
 #include "mesh/types/MeshConfigTypes.h"
 
 #include <functional>
 #include <string>
 #include <vector>
-#include "calls/types/Names.h"
+#include "live/types/Names.h"
 
-namespace pp::calls {
+namespace pp::live {
 
 /**
  * SoftMigrate hop filter (V030): keep org seeds always; keep contacts only when known to
@@ -50,4 +49,4 @@ std::vector<std::string> MergeMediaRelayCapablePeerIds(const std::vector<std::st
                                                        const std::vector<mesh::MeshDirectoryNode>& directory_nodes,
                                                        const std::vector<mesh::MeshDirectoryNode>& dht_nodes = {});
 
-} // namespace pp::calls
+} // namespace pp::live

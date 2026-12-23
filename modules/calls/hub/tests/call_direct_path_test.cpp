@@ -9,7 +9,7 @@
 #include "live/LivePairPathLogic.h"
 #include "common/runtime/RuntimeOwnerExecutor.h"
 #include "live/types/MediaSessionsOwner.h"
-#include "calls/hub/CallHopRelayDeps.h"
+#include "live/hub/LiveHopRelayDeps.h"
 #include "calls/hub/tests/calls_loopback_outbox.h"
 #include "live/hub/LiveDoorway.h"
 #include "calls/hub/tests/calls_on_owner.h"

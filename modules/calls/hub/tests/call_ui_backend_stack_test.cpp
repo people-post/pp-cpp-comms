@@ -1,7 +1,7 @@
 #include "calls/testing/InMemoryCallStores.h"
 #include "calls/hub/CallStack.h"
 #include "calls/hub/CallUiBackend.h"
-#include "calls/hub/CallHopRelayDeps.h"
+#include "live/hub/LiveHopRelayDeps.h"
 
 #include "live/types/ILiveTransport.h"
 #include "calls/CallControlCodec.h"

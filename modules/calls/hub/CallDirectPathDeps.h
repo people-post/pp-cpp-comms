@@ -4,7 +4,7 @@
 #include "mesh/reach/PeerReachCoordinator.h"
 #include "live/LivePathPolicy.h"
 #include "live/hub/LiveConnectDiag.h"
-#include "calls/hub/CallHopRelayDeps.h"
+#include "live/hub/LiveHopRelayDeps.h"
 
 #include <functional>
 #include <memory>

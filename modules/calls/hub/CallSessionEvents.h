@@ -1,5 +1,7 @@
 #pragma once
 
+#include "live/hub/LiveHopPlanning.h"
+
 #include "live/hub/LivePairEvents.h"
 #include "live/hub/LivePairPath.h"
 #include "live/hub/LiveRelayPath.h"
@@ -119,22 +121,6 @@ struct Continue {
 } // namespace hop_migrate_event
 
 using HopMigrateEvent = std::variant<hop_migrate_event::ReleaseDirectAfterAttach, hop_migrate_event::Continue>;
-
-/** V050 hop planning's own events. */
-namespace planning_event {
-
-/** A hop quote probe answered (from a worker / I/O); `round` names the invite's probe round. */
-struct ProbeAnswered {
-  std::string call_id;
-  uint64_t round = 0;
-  std::string hop_peer_id;
-  bool ok = false;
-  std::string error;
-};
-
-} // namespace planning_event
-
-using PlanningEvent = std::variant<planning_event::ProbeAnswered>;
 
 /** The topology controller's own events. */
 namespace hop_path_event {
@@ -427,7 +413,7 @@ struct ForSession {
 };
 /** An event of the device's hop service (planning's probe answers). */
 struct ForHopService {
-  PlanningEvent event;
+  LiveHopPlanningEvent event;
 };
 /** What the session workflow reported. */
 struct FromWorkflow {

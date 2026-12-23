@@ -1,12 +1,12 @@
-#include "calls/PeerCapsLogic.h"
+#include "live/hub/LiveRelayCaps.h"
 
 #include <gtest/gtest.h>
-#include "calls/types/Names.h"
+#include "live/types/Names.h"
 
-namespace pp::calls {
+namespace pp::live {
 namespace {
 
-TEST(PeerCapsLogicTest, KeepsOrgSeedsDropsUnknownContacts) {
+TEST(LiveRelayCapsTest, KeepsOrgSeedsDropsUnknownContacts) {
   mesh::MeshHopCandidate contact;
   contact.peer_id = "12D3KooWPhone";
   contact.affinity = mesh::MeshHopAffinity::Contact;
@@ -29,7 +29,7 @@ TEST(PeerCapsLogicTest, KeepsOrgSeedsDropsUnknownContacts) {
   EXPECT_EQ(ranked[1].peer_id, "12D3KooWDesktop");
 }
 
-TEST(PeerCapsLogicTest, KeepsDirectoryNodesWithMediaRelay) {
+TEST(LiveRelayCapsTest, KeepsDirectoryNodesWithMediaRelay) {
   mesh::MeshHopCandidate directory;
   directory.peer_id = "12D3KooWNode";
   directory.affinity = mesh::MeshHopAffinity::DirectoryNode;
@@ -45,7 +45,7 @@ TEST(PeerCapsLogicTest, KeepsDirectoryNodesWithMediaRelay) {
   EXPECT_EQ(ranked[0].peer_id, "12D3KooWNode");
 }
 
-TEST(PeerCapsLogicTest, KeepsDhtNodesWithMediaRelay) {
+TEST(LiveRelayCapsTest, KeepsDhtNodesWithMediaRelay) {
   mesh::MeshHopCandidate dht;
   dht.peer_id = "12D3KooWDht";
   dht.affinity = mesh::MeshHopAffinity::DhtDiscovered;
@@ -61,7 +61,7 @@ TEST(PeerCapsLogicTest, KeepsDhtNodesWithMediaRelay) {
   EXPECT_EQ(ranked[0].peer_id, "12D3KooWDht");
 }
 
-TEST(PeerCapsLogicTest, NullAdsKeepsOnlySeeds) {
+TEST(LiveRelayCapsTest, NullAdsKeepsOnlySeeds) {
   mesh::MeshHopCandidate contact;
   contact.peer_id = "12D3KooWPhone";
   contact.affinity = mesh::MeshHopAffinity::Contact;
@@ -75,7 +75,7 @@ TEST(PeerCapsLogicTest, NullAdsKeepsOnlySeeds) {
   EXPECT_EQ(ranked[0].peer_id, "12D3KooWSeed");
 }
 
-TEST(PeerCapsLogicTest, PeerIdsFromListenMultiaddrs) {
+TEST(LiveRelayCapsTest, PeerIdsFromListenMultiaddrs) {
   const auto ids = PeerIdsFromListenMultiaddrs({"/ip4/10.0.0.1/tcp/18517/p2p/12D3KooWAlice",
                                                 "/ip4/10.0.0.2/tcp/18517/p2p/12D3KooWAlice",
                                                 "/ip4/10.0.0.3/tcp/18517/p2p/12D3KooWBob"});
@@ -84,7 +84,7 @@ TEST(PeerCapsLogicTest, PeerIdsFromListenMultiaddrs) {
   EXPECT_EQ(ids[1], "12D3KooWBob");
 }
 
-TEST(PeerCapsLogicTest, MergeAdvertisedMediaRelayHopsPrependsMissing) {
+TEST(LiveRelayCapsTest, MergeAdvertisedMediaRelayHopsPrependsMissing) {
   mesh::MeshHopCandidate seed;
   seed.peer_id = "12D3KooWSeed";
   seed.affinity = mesh::MeshHopAffinity::OrgSeed;
@@ -99,7 +99,7 @@ TEST(PeerCapsLogicTest, MergeAdvertisedMediaRelayHopsPrependsMissing) {
   EXPECT_EQ(ranked[1].peer_id, "12D3KooWSeed");
 }
 
-TEST(PeerCapsLogicTest, DirectoryMediaRelayLookupAndMerge) {
+TEST(LiveRelayCapsTest, DirectoryMediaRelayLookupAndMerge) {
   mesh::MeshDirectoryNode with_relay;
   with_relay.peer_id = "12D3KooWNode";
   with_relay.media_relay = true;
@@ -124,4 +124,4 @@ TEST(PeerCapsLogicTest, DirectoryMediaRelayLookupAndMerge) {
 }
 
 } // namespace
-} // namespace pp::calls
+} // namespace pp::live

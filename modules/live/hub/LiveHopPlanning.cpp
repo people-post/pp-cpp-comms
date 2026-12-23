@@ -1,14 +1,16 @@
-#include "calls/hub/CallHopPlanning.h"
+#include "live/hub/LiveHopPlanning.h"
 
 #include "mesh/types/MeshHopDial.h"
 #include "mesh/media_plane/MediaRelayAttach.h"
 
+#include <optional>
 #include <type_traits>
+#include <utility>
 #include <variant>
-#include "calls/types/Names.h"
+#include "live/types/Names.h"
 #include "common/LogText.h"
 
-namespace pp::calls {
+namespace pp::live {
 
 namespace {
 
@@ -19,25 +21,25 @@ constexpr size_t kOtherProbedHops = 2;
 
 } // namespace
 
-CallHopPlanning::CallHopPlanning(const ICallSessionReader& sessions, const CallHopRanking& ranking)
-    : sessions_(sessions), ranking_(ranking) {
-  redirectLogger("CallHopPlanning");
+LiveHopPlanning::LiveHopPlanning(PlannedHopOf planned_hop, const LiveHopRanking& ranking)
+    : planned_hop_(std::move(planned_hop)), ranking_(ranking) {
+  redirectLogger("LiveHopPlanning");
 }
 
-void CallHopPlanning::Handle(PlanningEvent& event) {
+void LiveHopPlanning::Handle(LiveHopPlanningEvent& event) {
   std::visit(
       [this](auto& e) {
         using E = std::decay_t<decltype(e)>;
-        if constexpr (std::is_same_v<E, planning_event::ProbeAnswered>) {
+        if constexpr (std::is_same_v<E, live_hop_planning_event::ProbeAnswered>) {
           OnProbeAnswered(e);
         } else {
-          static_assert(!sizeof(E), "handle every PlanningEvent");
+          static_assert(!sizeof(E), "handle every LiveHopPlanningEvent");
         }
       },
       event);
 }
 
-void CallHopPlanning::OnProbeAnswered(const planning_event::ProbeAnswered& answer) {
+void LiveHopPlanning::OnProbeAnswered(const live_hop_planning_event::ProbeAnswered& answer) {
   const auto round = probe_round_.find(answer.call_id);
   auto probes = probes_.find(answer.call_id);
   if (round == probe_round_.end() || round->second != answer.round || probes == probes_.end()) {
@@ -49,7 +51,7 @@ void CallHopPlanning::OnProbeAnswered(const planning_event::ProbeAnswered& answe
              << (answer.ok ? "" : " err=" + answer.error);
 }
 
-std::optional<CallPlannedHop> CallHopPlanning::Plan(const std::vector<std::string>& invitees,
+std::optional<LivePlannedHop> LiveHopPlanning::Plan(const std::vector<std::string>& invitees,
                                                     const std::string& local_identity) const {
   if (!deps_ || !deps_->relay) {
     return std::nullopt;
@@ -62,13 +64,13 @@ std::optional<CallPlannedHop> CallHopPlanning::Plan(const std::vector<std::strin
   }
   const std::string local_peer_id = ranking_.LocalPeerId();
   const std::string local_ma = ranking_.LocalAdvertiseMa(local_peer_id);
-  const CallHopScope scope = ranking_.ScopeForPeers(remotes);
+  const LiveHopScope scope = ranking_.ScopeForPeers(remotes);
   const bool lan_ok = ranking_.LanConfirmedForPeers(remotes);
   const bool prefer_local = deps_->prefer_local_as_hop && deps_->relay->IsStarted() && !local_peer_id.empty();
-  const auto ranked = SelectCallMediaHop(ranking_.Ranked(), scope, local_peer_id, prefer_local, local_ma, lan_ok);
+  const auto ranked = SelectMediaHop(ranking_.Ranked(), scope, local_peer_id, prefer_local, local_ma, lan_ok);
   for (const mesh::MeshHopCandidate& hop : ranked) {
     if (!hop.peer_id.empty()) {
-      CallPlannedHop planned{hop.peer_id, hop.multiaddr.empty() ? ranking_.HopMultiaddr(hop.peer_id) : hop.multiaddr};
+      LivePlannedHop planned{hop.peer_id, hop.multiaddr.empty() ? ranking_.HopMultiaddr(hop.peer_id) : hop.multiaddr};
       log().info << "planned hop=" << pp::logging::LogId(planned.peer_id) << " scope=" << static_cast<int>(scope)
                  << " invitees=" << remotes.size();
       return planned;
@@ -77,12 +79,12 @@ std::optional<CallPlannedHop> CallHopPlanning::Plan(const std::vector<std::strin
   return std::nullopt;
 }
 
-void CallHopPlanning::ProbeInvite(const std::string& call_id) {
-  auto session = sessions_.LoadSession(call_id);
-  if (!session || !session->has_value() || !(*session)->planned_hop || !deps_ || !deps_->relay) {
+void LiveHopPlanning::ProbeInvite(const std::string& call_id) {
+  const std::optional<LivePlannedHop> plan = planned_hop_ ? planned_hop_(call_id) : std::nullopt;
+  if (!plan || !deps_ || !deps_->relay) {
     return;
   }
-  const CallPlannedHop planned = *(*session)->planned_hop;
+  const LivePlannedHop planned = *plan;
   if (probes_.size() > kMaxTrackedCalls) {
     probes_.clear();
     probe_planned_hop_.clear();
@@ -113,7 +115,7 @@ void CallHopPlanning::ProbeInvite(const std::string& call_id) {
   }
 }
 
-void CallHopPlanning::QuoteProbe(const std::string& call_id, const std::string& hop_peer_id,
+void LiveHopPlanning::QuoteProbe(const std::string& call_id, const std::string& hop_peer_id,
                                  const std::string& hop_multiaddr) {
   probes_[call_id][hop_peer_id] = std::nullopt;
   mesh::MediaRelayAttachRequest request;
@@ -126,24 +128,24 @@ void CallHopPlanning::QuoteProbe(const std::string& call_id, const std::string& 
   auto done = [outbox = outbox_, call_id, round = probe_round_[call_id],
                hop_peer_id](mesh::MediaRelayRoe<mesh::MediaRelayQuote> quote) {
     const bool ok = quote && quote->ok;
-    outbox.Emit(planning_event::ProbeAnswered{call_id, round, hop_peer_id, ok,
-                                              ok ? std::string() : (quote ? quote->error : quote.error().message)});
+    outbox.Emit(live_hop_planning_event::ProbeAnswered{
+        call_id, round, hop_peer_id, ok, ok ? std::string() : (quote ? quote->error : quote.error().message)});
   };
   // Same reach steps as a real attach (register, circuit when not dialable), then quote only.
   mesh::QuoteMediaRelayAsync(deps_->AttachPorts(), std::move(request), std::move(done));
 }
 
-CallHopReport CallHopPlanning::ReportForAccept(const std::string& call_id) const {
+LiveHopReport LiveHopPlanning::ReportForAccept(const std::string& call_id) const {
   auto probes = probes_.find(call_id);
   auto planned = probe_planned_hop_.find(call_id);
   if (probes == probes_.end() || planned == probe_planned_hop_.end()) {
     return {};
   }
-  return BuildCallHopReport(probes->second, planned->second);
+  return BuildHopReport(probes->second, planned->second);
 }
 
-void CallHopPlanning::NoteAcceptReport(const std::string& call_id, const std::string& identity,
-                                       const CallHopReport& report) {
+void LiveHopPlanning::NoteAcceptReport(const std::string& call_id, const std::string& identity,
+                                       const LiveHopReport& report) {
   if (call_id.empty() || identity.empty()) {
     return;
   }
@@ -153,21 +155,21 @@ void CallHopPlanning::NoteAcceptReport(const std::string& call_id, const std::st
   accept_reports_[call_id][identity] = report;
 }
 
-CallHopPlanning::JoinOutcome CallHopPlanning::ResolveAtJoin(const std::string& call_id,
+LiveHopPlanning::JoinOutcome LiveHopPlanning::ResolveAtJoin(const std::string& call_id,
                                                             const std::string& joiner_identity,
                                                             const std::vector<std::string>& joined_remotes) {
   if (resolved_.count(call_id) != 0) {
     return {}; // one resolution (and at most one adjustment) per call
   }
-  auto session = sessions_.LoadSession(call_id);
-  if (!session || !session->has_value() || !(*session)->planned_hop) {
+  const std::optional<LivePlannedHop> plan = planned_hop_ ? planned_hop_(call_id) : std::nullopt;
+  if (!plan) {
     return {};
   }
   if (resolved_.size() > kMaxTrackedCalls) {
     resolved_.clear();
   }
   GroupHopJoinInput in;
-  in.planned_hop = (*session)->planned_hop->peer_id;
+  in.planned_hop = plan->peer_id;
   for (const mesh::MeshHopCandidate& hop : ranking_.Ranked()) {
     in.ranked_hops.push_back(hop.peer_id);
   }
@@ -191,7 +193,7 @@ CallHopPlanning::JoinOutcome CallHopPlanning::ResolveAtJoin(const std::string& c
       log().info << "group hop adjustment call_id=" << pp::logging::LogId(call_id) << " planned=" << in.planned_hop
                  << " → " << decision.hop << " (a participant cannot use the planned hop: unreachable or full)";
       return JoinOutcome{JoinOutcome::Action::Proceed,
-                         CallPlannedHop{decision.hop, ranking_.HopMultiaddr(decision.hop)}};
+                         LivePlannedHop{decision.hop, ranking_.HopMultiaddr(decision.hop)}};
     }
     case GroupHopAtJoin::RefuseJoiner:
       log().warning << "group hop: no hop every participant reaches — refuse joiner="
@@ -203,14 +205,14 @@ CallHopPlanning::JoinOutcome CallHopPlanning::ResolveAtJoin(const std::string& c
   return {};
 }
 
-std::vector<std::string> CallHopPlanning::UsableForMembers(const std::string& call_id,
+std::vector<std::string> LiveHopPlanning::UsableForMembers(const std::string& call_id,
                                                            const std::vector<std::string>& members,
                                                            const std::vector<std::string>& hops) const {
   auto reports = accept_reports_.find(call_id);
   if (reports == accept_reports_.end()) {
     return hops;
   }
-  std::map<std::string, CallHopReport> reported;
+  std::map<std::string, LiveHopReport> reported;
   for (const std::string& identity : members) {
     if (auto it = reports->second.find(identity); it != reports->second.end()) {
       reported[identity] = it->second;
@@ -228,4 +230,4 @@ std::vector<std::string> CallHopPlanning::UsableForMembers(const std::string& ca
   return out;
 }
 
-} // namespace pp::calls
+} // namespace pp::live

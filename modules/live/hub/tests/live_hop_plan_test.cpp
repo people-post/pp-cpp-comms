@@ -1,42 +1,42 @@
-#include "calls/CallHopPlan.h"
+#include "live/hub/LiveHopPlan.h"
 
 #include <gtest/gtest.h>
-#include "calls/types/Names.h"
+#include "live/types/Names.h"
 
-namespace pp::calls {
+namespace pp::live {
 namespace {
 
-TEST(CallHopPlanTest, EmptyRemotesIsWide) {
-  EXPECT_EQ(InferCallHopScope({"/ip4/10.0.0.1/tcp/1/p2p/local"}, {}), CallHopScope::Wide);
+TEST(LiveHopPlanTest, EmptyRemotesIsWide) {
+  EXPECT_EQ(InferHopScope({"/ip4/10.0.0.1/tcp/1/p2p/local"}, {}), LiveHopScope::Wide);
 }
 
-TEST(CallHopPlanTest, MissingRemoteMasIsWide) {
+TEST(LiveHopPlanTest, MissingRemoteMasIsWide) {
   std::unordered_map<std::string, std::vector<std::string>> remotes;
   remotes["account:B"] = {};
-  EXPECT_EQ(InferCallHopScope({"/ip4/10.0.0.1/tcp/1/p2p/local"}, remotes), CallHopScope::Wide);
+  EXPECT_EQ(InferHopScope({"/ip4/10.0.0.1/tcp/1/p2p/local"}, remotes), LiveHopScope::Wide);
 }
 
-TEST(CallHopPlanTest, SameSlash24IsLink) {
+TEST(LiveHopPlanTest, SameSlash24IsLink) {
   std::unordered_map<std::string, std::vector<std::string>> remotes;
   remotes["account:B"] = {"/ip4/10.0.0.2/tcp/1/p2p/b"};
   remotes["account:C"] = {"/ip4/10.0.0.3/udp/4001/adp/2/p2p/c"};
-  EXPECT_EQ(InferCallHopScope({"/ip4/10.0.0.1/tcp/18517/p2p/local"}, remotes), CallHopScope::Link);
+  EXPECT_EQ(InferHopScope({"/ip4/10.0.0.1/tcp/18517/p2p/local"}, remotes), LiveHopScope::Link);
 }
 
-TEST(CallHopPlanTest, MixedPrivatePublicIsWide) {
+TEST(LiveHopPlanTest, MixedPrivatePublicIsWide) {
   std::unordered_map<std::string, std::vector<std::string>> remotes;
   remotes["account:B"] = {"/ip4/10.0.0.2/tcp/1/p2p/b"};
   remotes["account:C"] = {"/ip4/54.1.2.3/tcp/443/p2p/c"};
-  EXPECT_EQ(InferCallHopScope({"/ip4/10.0.0.1/tcp/1/p2p/local"}, remotes), CallHopScope::Wide);
+  EXPECT_EQ(InferHopScope({"/ip4/10.0.0.1/tcp/1/p2p/local"}, remotes), LiveHopScope::Wide);
 }
 
-TEST(CallHopPlanTest, AllPrivateDifferentSubnetIsSite) {
+TEST(LiveHopPlanTest, AllPrivateDifferentSubnetIsSite) {
   std::unordered_map<std::string, std::vector<std::string>> remotes;
   remotes["account:B"] = {"/ip4/192.168.1.2/tcp/1/p2p/b"};
-  EXPECT_EQ(InferCallHopScope({"/ip4/10.0.0.1/tcp/1/p2p/local"}, remotes), CallHopScope::Site);
+  EXPECT_EQ(InferHopScope({"/ip4/10.0.0.1/tcp/1/p2p/local"}, remotes), LiveHopScope::Site);
 }
 
-TEST(CallHopPlanTest, SelectLinkPrefersLocalOnlyWhenLanConfirmed) {
+TEST(LiveHopPlanTest, SelectLinkPrefersLocalOnlyWhenLanConfirmed) {
   std::vector<mesh::MeshHopCandidate> ranked;
   mesh::MeshHopCandidate seed;
   seed.peer_id = "seed";
@@ -45,18 +45,18 @@ TEST(CallHopPlanTest, SelectLinkPrefersLocalOnlyWhenLanConfirmed) {
   seed.dialable = true;
   ranked.push_back(seed);
 
-  auto no_lan = SelectCallMediaHop(ranked, CallHopScope::Link, "local", true, "/ip4/10.0.0.1/tcp/1/p2p/local", false);
+  auto no_lan = SelectMediaHop(ranked, LiveHopScope::Link, "local", true, "/ip4/10.0.0.1/tcp/1/p2p/local", false);
   ASSERT_FALSE(no_lan.empty());
   EXPECT_EQ(no_lan.front().peer_id, "seed");
 
   auto with_lan =
-      SelectCallMediaHop(std::move(ranked), CallHopScope::Link, "local", true, "/ip4/10.0.0.1/tcp/1/p2p/local", true);
+      SelectMediaHop(std::move(ranked), LiveHopScope::Link, "local", true, "/ip4/10.0.0.1/tcp/1/p2p/local", true);
   ASSERT_FALSE(with_lan.empty());
   EXPECT_EQ(with_lan.front().peer_id, "local");
 }
 
-TEST(CallHopPlanTest, SelectSiteNeverPreferLocal) {
-  EXPECT_FALSE(PreferLocalAllowedForScope(CallHopScope::Site, true, "/ip4/10.0.0.1/tcp/1/p2p/local", true));
+TEST(LiveHopPlanTest, SelectSiteNeverPreferLocal) {
+  EXPECT_FALSE(PreferLocalAllowedForScope(LiveHopScope::Site, true, "/ip4/10.0.0.1/tcp/1/p2p/local", true));
   std::vector<mesh::MeshHopCandidate> ranked;
   mesh::MeshHopCandidate seed;
   seed.peer_id = "seed";
@@ -65,12 +65,12 @@ TEST(CallHopPlanTest, SelectSiteNeverPreferLocal) {
   seed.dialable = true;
   ranked.push_back(seed);
   auto out =
-      SelectCallMediaHop(std::move(ranked), CallHopScope::Site, "local", true, "/ip4/10.0.0.1/tcp/1/p2p/local", true);
+      SelectMediaHop(std::move(ranked), LiveHopScope::Site, "local", true, "/ip4/10.0.0.1/tcp/1/p2p/local", true);
   ASSERT_FALSE(out.empty());
   EXPECT_EQ(out.front().peer_id, "seed");
 }
 
-TEST(CallHopPlanTest, SelectWidePromotesPublicSeedNotPrivateLocal) {
+TEST(LiveHopPlanTest, SelectWidePromotesPublicSeedNotPrivateLocal) {
   std::vector<mesh::MeshHopCandidate> ranked;
   mesh::MeshHopCandidate contact;
   contact.peer_id = "contact";
@@ -85,7 +85,7 @@ TEST(CallHopPlanTest, SelectWidePromotesPublicSeedNotPrivateLocal) {
   seed.dialable = true;
   ranked.push_back(seed);
 
-  auto out = SelectCallMediaHop(std::move(ranked), CallHopScope::Wide, "local", true, "/ip4/10.0.0.1/tcp/1/p2p/local");
+  auto out = SelectMediaHop(std::move(ranked), LiveHopScope::Wide, "local", true, "/ip4/10.0.0.1/tcp/1/p2p/local");
   ASSERT_FALSE(out.empty());
   EXPECT_EQ(out.front().peer_id, "seed");
   for (const auto& hop : out) {
@@ -93,7 +93,7 @@ TEST(CallHopPlanTest, SelectWidePromotesPublicSeedNotPrivateLocal) {
   }
 }
 
-TEST(CallHopPlanTest, SelectWideAllowsPublicPreferLocal) {
+TEST(LiveHopPlanTest, SelectWideAllowsPublicPreferLocal) {
   std::vector<mesh::MeshHopCandidate> ranked;
   mesh::MeshHopCandidate seed;
   seed.peer_id = "seed";
@@ -102,38 +102,37 @@ TEST(CallHopPlanTest, SelectWideAllowsPublicPreferLocal) {
   seed.dialable = true;
   ranked.push_back(seed);
 
-  auto out =
-      SelectCallMediaHop(std::move(ranked), CallHopScope::Wide, "local", true, "/ip4/54.9.8.7/tcp/443/p2p/local");
+  auto out = SelectMediaHop(std::move(ranked), LiveHopScope::Wide, "local", true, "/ip4/54.9.8.7/tcp/443/p2p/local");
   ASSERT_FALSE(out.empty());
   EXPECT_EQ(out.front().peer_id, "local");
-  EXPECT_FALSE(PreferLocalAllowedForScope(CallHopScope::Wide, true, "/ip4/10.0.0.1/tcp/1/p2p/local"));
-  EXPECT_TRUE(PreferLocalAllowedForScope(CallHopScope::Wide, true, "/ip4/54.9.8.7/tcp/443/p2p/local"));
+  EXPECT_FALSE(PreferLocalAllowedForScope(LiveHopScope::Wide, true, "/ip4/10.0.0.1/tcp/1/p2p/local"));
+  EXPECT_TRUE(PreferLocalAllowedForScope(LiveHopScope::Wide, true, "/ip4/54.9.8.7/tcp/443/p2p/local"));
 }
 
-TEST(CallHopPlanTest, GuestMayDialPrivateHopRejectsWhenLocalHasPublic) {
+TEST(LiveHopPlanTest, GuestMayDialPrivateHopRejectsWhenLocalHasPublic) {
   EXPECT_FALSE(GuestMayDialPrivateHopMa("/ip4/192.168.1.132/udp/1/p2p/hop",
                                         {"/ip4/10.0.0.1/tcp/1/p2p/local", "/ip4/54.1.2.3/tcp/443/p2p/local"}));
   EXPECT_TRUE(GuestMayDialPrivateHopMa("/ip4/10.0.0.5/tcp/1/p2p/hop", {"/ip4/10.0.0.1/tcp/1/p2p/local"}));
   EXPECT_FALSE(GuestMayDialPrivateHopMa("/ip4/192.168.1.132/udp/1/p2p/hop", {"/ip4/10.0.0.1/tcp/1/p2p/local"}));
 }
 
-TEST(CallHopPlanTest, LocalAdvertiseHasPublicTreatsGlobalIpv6) {
+TEST(LiveHopPlanTest, LocalAdvertiseHasPublicTreatsGlobalIpv6) {
   EXPECT_TRUE(LocalAdvertiseHasPublicIpv4({"/ip6/2001:db8::1/udp/19001/adp/2/p2p/local"}));
   EXPECT_FALSE(LocalAdvertiseHasPublicIpv4({"/ip6/fe80::1/udp/19001/adp/2/p2p/local"}));
   EXPECT_FALSE(
       GuestMayDialPrivateHopMa("/ip4/192.168.1.132/udp/1/p2p/hop", {"/ip6/2001:db8::1/udp/19001/adp/2/p2p/local"}));
-  EXPECT_TRUE(PreferLocalAllowedForScope(CallHopScope::Wide, true, "/ip6/2001:db8::1/udp/19001/adp/2/p2p/local"));
+  EXPECT_TRUE(PreferLocalAllowedForScope(LiveHopScope::Wide, true, "/ip6/2001:db8::1/udp/19001/adp/2/p2p/local"));
   // Link-local / loopback /ip6 must not count as publicly dialable PreferLocal.
-  EXPECT_FALSE(PreferLocalAllowedForScope(CallHopScope::Wide, true, "/ip6/fe80::1/udp/19001/adp/2/p2p/local"));
-  EXPECT_FALSE(PreferLocalAllowedForScope(CallHopScope::Wide, true, "/ip6/::1/udp/19001/adp/2/p2p/local"));
-  EXPECT_FALSE(PreferLocalAllowedForScope(CallHopScope::Link, true, "/ip6/fe80::1/udp/19001/adp/2/p2p/local", true));
+  EXPECT_FALSE(PreferLocalAllowedForScope(LiveHopScope::Wide, true, "/ip6/fe80::1/udp/19001/adp/2/p2p/local"));
+  EXPECT_FALSE(PreferLocalAllowedForScope(LiveHopScope::Wide, true, "/ip6/::1/udp/19001/adp/2/p2p/local"));
+  EXPECT_FALSE(PreferLocalAllowedForScope(LiveHopScope::Link, true, "/ip6/fe80::1/udp/19001/adp/2/p2p/local", true));
 }
 
 // --- V050 gt4: the hop a group forms on at the third join ---------------------------------------
 
-CallHopReport Report(std::optional<bool> planned_ok, std::vector<std::string> reachable,
+LiveHopReport Report(std::optional<bool> planned_ok, std::vector<std::string> reachable,
                      std::vector<std::string> unreachable = {}) {
-  CallHopReport r;
+  LiveHopReport r;
   r.planned_hop_ok = planned_ok;
   r.reachable_hops = std::move(reachable);
   r.unreachable_hops = std::move(unreachable);
@@ -208,9 +207,9 @@ TEST(GroupHopAtJoinTest, NoPlanMeansTheUsualPick) {
 }
 
 } // namespace
-} // namespace pp::calls
+} // namespace pp::live
 
-namespace pp::calls {
+namespace pp::live {
 namespace {
 
 std::vector<mesh::MeshHopCandidate> Hops(std::initializer_list<const char*> ids) {
@@ -236,7 +235,7 @@ TEST(CallHopOrderTest, NamedAndPlannedHopsGoFirst) {
   EXPECT_EQ(Ids(PreferNamedHopFirst(Hops({"a", "b"}), "z")), (std::vector<std::string>{"a", "b"})) << "not listed";
   EXPECT_EQ(Ids(PreferNamedHopFirst(Hops({"a", "b"}), "")), (std::vector<std::string>{"a", "b"}));
 
-  CallPlannedHop planned;
+  LivePlannedHop planned;
   planned.peer_id = "p";
   EXPECT_EQ(Ids(PlannedHopFirst(Hops({"a"}), planned)), (std::vector<std::string>{"a"})) << "unlisted, no address";
   planned.multiaddr = "/ip4/203.0.113.1/tcp/1";
@@ -247,24 +246,24 @@ TEST(CallHopOrderTest, NamedAndPlannedHopsGoFirst) {
 }
 
 } // namespace
-} // namespace pp::calls
+} // namespace pp::live
 
-namespace pp::calls {
+namespace pp::live {
 namespace {
 
 TEST(CallHopReportTest, WhatAnInviteeReports) {
   const std::map<std::string, std::optional<bool>> probes{
       {"hop:a", true}, {"hop:b", false}, {"hop:planned", std::nullopt}};
-  CallHopReport report = BuildCallHopReport(probes, "hop:planned");
+  LiveHopReport report = BuildHopReport(probes, "hop:planned");
   EXPECT_EQ(report.reachable_hops, std::vector<std::string>{"hop:a"});
   EXPECT_EQ(report.unreachable_hops, std::vector<std::string>{"hop:b"});
   EXPECT_FALSE(report.planned_hop_ok) << "its quote is still in flight";
-  report = BuildCallHopReport(probes, "hop:b");
+  report = BuildHopReport(probes, "hop:b");
   EXPECT_EQ(report.planned_hop_ok, std::optional<bool>(false));
 }
 
 // A group call's SFU hop is a durable relay when one is usable; a contact's node is the fallback.
-TEST(CallHopPlanTest, DurableRelaysComeBeforeContactsNodes) {
+TEST(LiveHopPlanTest, DurableRelaysComeBeforeContactsNodes) {
   auto hop = [](const std::string& id, mesh::MeshHopAffinity affinity) {
     mesh::MeshHopCandidate c;
     c.peer_id = id;
@@ -282,4 +281,4 @@ TEST(CallHopPlanTest, DurableRelaysComeBeforeContactsNodes) {
 }
 
 } // namespace
-} // namespace pp::calls
+} // namespace pp::live

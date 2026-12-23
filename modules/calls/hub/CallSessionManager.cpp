@@ -3,7 +3,7 @@
 #include "calls/CallSessionQueries.h"
 #include "calls/CallControlGate.h"
 #include "calls/hub/CallControlClient.h"
-#include "calls/CallListenAddrsLogic.h"
+#include "calls/hub/CallListenAddrsLogic.h"
 #include "calls/CallAnswererKickLogic.h"
 #include "live/LivePlannerSelectLogic.h"
 
@@ -11,7 +11,7 @@
 #include "live/LiveAdaptation.h"
 #include "calls/CallSessionLogic.h"
 #include "delivery/DirectChatTargetFromContact.h"
-#include "calls/PeerCapsLogic.h"
+#include "live/hub/LiveRelayCaps.h"
 #include "delivery/types/SendRelayOptions.h"
 #include "core/people/ContactIdentity.h"
 #include "core/people/ContactTypes.h"

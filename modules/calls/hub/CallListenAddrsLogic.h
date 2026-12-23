@@ -1,6 +1,6 @@
 #pragma once
 
-#include "calls/PeerCapsLogic.h"
+#include "live/hub/LiveRelayCaps.h"
 
 #include <string>
 #include <vector>

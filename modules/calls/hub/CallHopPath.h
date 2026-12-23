@@ -4,22 +4,22 @@
 #include "calls/types/CallLifecycleTypes.h"
 #include "calls/CallControlCodec.h"
 #include "calls/CallGroupRelay.h"
-#include "calls/CallHopPlan.h"
+#include "live/hub/LiveHopPlan.h"
 #include "calls/ICallSessionReader.h"
 #include "calls/hub/ICallSessionNotes.h"
 #include "live/hub/LiveEngineHandle.h"
 #include "live/hub/ILivePolicy.h"
 #include "live/hub/LiveRelayPath.h"
 #include "live/hub/LiveSession.h"
-#include "calls/PeerCapsLogic.h"
+#include "live/hub/LiveRelayCaps.h"
 #include "calls/SoftMigrateLogic.h"
 #include "core/people/IContactBook.h"
 #include "core/people/MeshHopPolicy.h"
 #include "calls/types/ICallMediaKeyStore.h"
-#include "calls/hub/CallHopService.h"
+#include "live/hub/LiveHopService.h"
 #include "calls/hub/CallHopPathHostPorts.h"
 #include "calls/hub/CallSessionEvents.h"
-#include "calls/hub/CallHopRelayDeps.h"
+#include "live/hub/LiveHopRelayDeps.h"
 #include "calls/hub/CallLiveSignals.h"
 #include "common/runtime/OwnerOutbox.h"
 #include "common/runtime/OwnerSteps.h"
@@ -88,7 +88,7 @@ struct CallHopPathSeatPorts {
 class CallHopPath : public Module, private ILiveRelayPathHost {
 public:
   using HostPorts = CallHopPathHostPorts;
-  using MediaRelayDeps = CallHopMediaRelayDeps;
+  using MediaRelayDeps = LiveHopRelayDeps;
 
   /**
    * The group path of `call_id` (V056): built for that call by its `CallMedia`, lives with it. `session` is the call's
@@ -98,7 +98,7 @@ public:
    * channel's on the data threads; it outlives the path and its channel.
    */
   CallHopPath(std::string call_id, const ICallSessionReader& sessions, ICallSessionNotes& notes,
-              const IContactBook& contacts, LiveSession& session, CallHopService& hops, const pp::adp::Clock& clock);
+              const IContactBook& contacts, LiveSession& session, LiveHopService& hops, const pp::adp::Clock& clock);
   const std::string& CallId() const { return call_id_; }
   ~CallHopPath() override;
   CallHopPath(const CallHopPath&) = delete;
@@ -264,8 +264,8 @@ private:
    * attach wait, subscriptions and the deferred attach settled, the ring refreshed) — nothing more to do.
    */
   bool SettleFinishedMigrate(const std::string& call_id);
-  /** Local advertise MA + InferCallHopScope for SoftMigrate (V035). */
-  CallHopScope InferScopeForCall(const std::string& call_id, const std::string& local_identity) const;
+  /** Local advertise MA + InferHopScope for SoftMigrate (V035). */
+  LiveHopScope InferScopeForCall(const std::string& call_id, const std::string& local_identity) const;
   bool LanReachabilityConfirmedForCall(const std::string& call_id, const std::string& local_identity) const;
   /** Joined remotes of the call (local excluded) — the peers SoftMigrate scope / LAN checks cover. */
   std::vector<std::string> JoinedRemoteIdentities(const std::string& call_id, const std::string& local_identity) const;
@@ -488,10 +488,10 @@ private:
   SharedPorts<CallHopPathSeatPorts> seat_;
   SharedPorts<CallHopArmingPorts> arming_;
   /** The device's hop side (V056): relay client / hop discovery, ranking and V050 planning. */
-  CallHopService& hops_;
+  LiveHopService& hops_;
   const MediaRelayDeps& relay_deps_;
-  CallHopRanking& ranking_;
-  CallHopPlanning& planning_;
+  LiveHopRanking& ranking_;
+  LiveHopPlanning& planning_;
   /** The path's clock (monotonic ms; any thread may read it). */
   const pp::adp::Clock& clock_;
   /**

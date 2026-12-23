@@ -1,11 +1,11 @@
-#include "calls/PeerCapsLogic.h"
+#include "live/hub/LiveRelayCaps.h"
 
 #include "core/types/MultiaddrPeerId.h"
 
 #include <unordered_set>
-#include "calls/types/Names.h"
+#include "live/types/Names.h"
 
-namespace pp::calls {
+namespace pp::live {
 
 std::vector<mesh::MeshHopCandidate> FilterHopsByMediaRelayAds(
     std::vector<mesh::MeshHopCandidate> ranked,
@@ -136,4 +136,4 @@ std::vector<std::string> MergeMediaRelayCapablePeerIds(const std::vector<std::st
   return out;
 }
 
-} // namespace pp::calls
+} // namespace pp::live

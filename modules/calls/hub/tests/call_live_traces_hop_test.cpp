@@ -231,7 +231,7 @@ TEST_F(HopTraceTest, MeshRewireWhileSending) {
   c_client_ = std::make_unique<SimRelayClient>(net_, relays_, "C");
   OnCallsOwner([&] {
     topo_->UnwatchRelay();
-    CallHopMediaRelayDeps deps;
+    LiveHopRelayDeps deps;
     deps.relay = c_client_.get();
     deps.dial = &c_dial_;
     hops_->SetMediaRelayDeps(std::move(deps));
@@ -417,7 +417,7 @@ protected:
     }
     OnCallsOwner([&] {
       topo_->UnwatchRelay();
-      CallHopMediaRelayDeps deps;
+      LiveHopRelayDeps deps;
       deps.relay = c_client_.get();
       deps.dial = &c_dial_;
       deps.effective_seeds = ConfiguredSeeds({HopMultiaddr(kHop), HopMultiaddr(kHop2)});
@@ -948,7 +948,7 @@ protected:
     c_client_->SetOwnRelay(&relay_c_);
     OnCallsOwner([&] {
       topo_->UnwatchRelay();
-      CallHopMediaRelayDeps deps;
+      LiveHopRelayDeps deps;
       deps.relay = c_client_.get();
       deps.dial = &c_dial_;
       deps.effective_seeds = ConfiguredSeeds({HopMultiaddr(kHop), HopMultiaddr(kHop2)});

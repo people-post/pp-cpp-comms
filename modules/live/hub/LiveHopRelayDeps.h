@@ -18,15 +18,15 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
-#include "calls/types/Names.h"
+#include "live/types/Names.h"
 
-namespace pp::calls {
+namespace pp::live {
 
 /**
  * SoftMigrate / hop pick wiring (mesh clients + hop discovery).
- * The device's (CallHopService); each call's CallHopPath reads it.
+ * The device's (LiveHopService); each session's hop path reads it.
  */
-struct CallHopMediaRelayDeps {
+struct LiveHopRelayDeps {
   mesh::IMediaRelayClient* relay = nullptr;
   mesh::IDialRegistry* dial = nullptr;
   mesh::ICircuitHopReach* circuit_reach = nullptr;
@@ -66,7 +66,7 @@ struct CallHopMediaRelayDeps {
   /** For same-/24 hop ranking only (wildcard bind cleared). */
   std::string local_listen_multiaddr;
   /**
-   * Dialable listen multiaddrs for PreferLocalMediaHop CallSfuAttach fan-out
+   * Dialable listen multiaddrs for PreferLocalMediaHop seat fan-out
    * (LAN IPs + /p2p/<self>, same shape as call invite listen_multiaddrs).
    * SoftMigrate prefers `resolve_local_advertise` when set (live listen state).
    */
@@ -81,7 +81,7 @@ struct CallHopMediaRelayDeps {
   std::function<std::vector<std::string>()> list_media_relay_peers;
   /**
    * V035: joined remotes’ invite/accept listen multiaddrs (identity → MAs).
-   * SoftMigrate InferCallHopScope; missing → Wide.
+   * SoftMigrate InferHopScope; missing → Wide.
    */
   std::function<std::unordered_map<std::string, std::vector<std::string>>()> resolve_remote_listen_by_peer;
   /**
@@ -103,4 +103,4 @@ struct CallHopMediaRelayDeps {
   }
 };
 
-} // namespace pp::calls
+} // namespace pp::live

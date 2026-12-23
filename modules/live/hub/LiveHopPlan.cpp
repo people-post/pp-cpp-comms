@@ -1,11 +1,11 @@
-#include "calls/CallHopPlan.h"
+#include "live/hub/LiveHopPlan.h"
 
 #include "mesh/types/MeshHopDial.h"
 
 #include <algorithm>
-#include "calls/types/Names.h"
+#include "live/types/Names.h"
 
-namespace pp::calls {
+namespace pp::live {
 
 std::vector<mesh::MeshHopCandidate> DurableRelaysFirst(std::vector<mesh::MeshHopCandidate> hops) {
   std::stable_partition(hops.begin(), hops.end(), [](const mesh::MeshHopCandidate& hop) {
@@ -77,10 +77,10 @@ bool HopHasPublicMa(const mesh::MeshHopCandidate& hop) {
 
 } // namespace
 
-CallHopScope InferCallHopScope(const std::vector<std::string>& local_mas,
-                               const std::unordered_map<std::string, std::vector<std::string>>& remote_mas_by_peer) {
+LiveHopScope InferHopScope(const std::vector<std::string>& local_mas,
+                           const std::unordered_map<std::string, std::vector<std::string>>& remote_mas_by_peer) {
   if (remote_mas_by_peer.empty()) {
-    return CallHopScope::Wide;
+    return LiveHopScope::Wide;
   }
 
   bool all_link = true;
@@ -88,7 +88,7 @@ CallHopScope InferCallHopScope(const std::vector<std::string>& local_mas,
   for (const auto& [peer, mas] : remote_mas_by_peer) {
     (void)peer;
     if (mas.empty()) {
-      return CallHopScope::Wide;
+      return LiveHopScope::Wide;
     }
     if (!PeerSharesLink(local_mas, mas)) {
       all_link = false;
@@ -99,12 +99,12 @@ CallHopScope InferCallHopScope(const std::vector<std::string>& local_mas,
   }
 
   if (all_link && !local_mas.empty()) {
-    return CallHopScope::Link;
+    return LiveHopScope::Link;
   }
   if (all_site && AnyPrivateLocal(local_mas)) {
-    return CallHopScope::Site;
+    return LiveHopScope::Site;
   }
-  return CallHopScope::Wide;
+  return LiveHopScope::Wide;
 }
 
 bool LocalAdvertiseHasPublicIpv4(const std::vector<std::string>& local_mas) {
@@ -116,16 +116,16 @@ bool LocalAdvertiseHasPublicIpv4(const std::vector<std::string>& local_mas) {
   return false;
 }
 
-bool PreferLocalAllowedForScope(CallHopScope scope, bool prefer_local_as_hop, const std::string& local_advertise_ma,
+bool PreferLocalAllowedForScope(LiveHopScope scope, bool prefer_local_as_hop, const std::string& local_advertise_ma,
                                 bool lan_reachability_confirmed) {
   if (!prefer_local_as_hop || local_advertise_ma.empty()) {
     return false;
   }
-  if (scope == CallHopScope::Site) {
+  if (scope == LiveHopScope::Site) {
     // Different private subnets cannot dial PreferLocal RFC1918 MA.
     return false;
   }
-  if (scope == CallHopScope::Link) {
+  if (scope == LiveHopScope::Link) {
     if (mesh::MultiaddrHasPrivateIpv4Host(local_advertise_ma)) {
       // Coincidental same-/24 on different LANs is common — require positive LAN evidence.
       return lan_reachability_confirmed;
@@ -151,10 +151,10 @@ bool GuestMayDialPrivateHopMa(const std::string& hop_multiaddr, const std::vecto
   return AnySameSubnet24(local_mas, hop_multiaddr);
 }
 
-std::vector<mesh::MeshHopCandidate> SelectCallMediaHop(std::vector<mesh::MeshHopCandidate> ranked, CallHopScope scope,
-                                                       const std::string& local_peer_id, bool prefer_local_as_hop,
-                                                       const std::string& local_advertise_ma,
-                                                       bool lan_reachability_confirmed) {
+std::vector<mesh::MeshHopCandidate> SelectMediaHop(std::vector<mesh::MeshHopCandidate> ranked, LiveHopScope scope,
+                                                   const std::string& local_peer_id, bool prefer_local_as_hop,
+                                                   const std::string& local_advertise_ma,
+                                                   bool lan_reachability_confirmed) {
   if (PreferLocalAllowedForScope(scope, prefer_local_as_hop, local_advertise_ma, lan_reachability_confirmed)) {
     return mesh::PreferLocalMediaHop(std::move(ranked), local_peer_id, local_advertise_ma);
   }
@@ -180,7 +180,7 @@ std::vector<mesh::MeshHopCandidate> SelectCallMediaHop(std::vector<mesh::MeshHop
   return public_org;
 }
 
-bool HopUsableForAllReporters(const std::string& hop, const std::map<std::string, CallHopReport>& reports) {
+bool HopUsableForAllReporters(const std::string& hop, const std::map<std::string, LiveHopReport>& reports) {
   auto listed = [&hop](const std::vector<std::string>& hops) {
     return std::find(hops.begin(), hops.end(), hop) != hops.end();
   };
@@ -234,7 +234,7 @@ std::vector<mesh::MeshHopCandidate> PreferNamedHopFirst(std::vector<mesh::MeshHo
 }
 
 std::vector<mesh::MeshHopCandidate> PlannedHopFirst(std::vector<mesh::MeshHopCandidate> ranked,
-                                                    const CallPlannedHop& planned) {
+                                                    const LivePlannedHop& planned) {
   if (planned.peer_id.empty()) {
     return ranked;
   }
@@ -250,9 +250,8 @@ std::vector<mesh::MeshHopCandidate> PlannedHopFirst(std::vector<mesh::MeshHopCan
   return PreferNamedHopFirst(std::move(ranked), planned.peer_id);
 }
 
-CallHopReport BuildCallHopReport(const std::map<std::string, std::optional<bool>>& probes,
-                                 const std::string& planned_hop) {
-  CallHopReport report;
+LiveHopReport BuildHopReport(const std::map<std::string, std::optional<bool>>& probes, const std::string& planned_hop) {
+  LiveHopReport report;
   for (const auto& [hop, ok] : probes) {
     if (ok) {
       (*ok ? report.reachable_hops : report.unreachable_hops).push_back(hop);
@@ -264,4 +263,4 @@ CallHopReport BuildCallHopReport(const std::map<std::string, std::optional<bool>
   return report;
 }
 
-} // namespace pp::calls
+} // namespace pp::live

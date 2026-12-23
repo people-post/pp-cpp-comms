@@ -1,6 +1,6 @@
 #include "calls/hub/CallLivePolicy.h"
 
-#include "calls/hub/CallHopRanking.h"
+#include "live/hub/LiveHopRanking.h"
 #include "calls/CallHopAttachLogic.h"
 #include "calls/CallParticipantLiveness.h"
 #include "live/LivePairPathLogic.h"

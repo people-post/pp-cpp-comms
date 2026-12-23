@@ -9,7 +9,7 @@
 #include "live/LiveMediaClaim.h"
 #include "calls/hub/CallSessionManager.h"
 #include "calls/hub/CallHopPath.h"
-#include "calls/hub/CallHopRelayDeps.h"
+#include "live/hub/LiveHopRelayDeps.h"
 #include "calls/types/CallLifecycleTypes.h"
 
 #include "media/MediaEngine.h"

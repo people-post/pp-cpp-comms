@@ -19,7 +19,6 @@ if(NOT PP_HEADLESS)
       CallHopAttachLogic.cpp
       CallGroupRelay.cpp
       CallHopJoinLogic.cpp
-      CallHopPlan.cpp
       types/CallLifecycleTypes.cpp
       CallLiveSignalWire.cpp
       CallMediaErrorText.cpp
@@ -31,7 +30,6 @@ if(NOT PP_HEADLESS)
       CallSummaryLogic.cpp
       CallTypes.cpp
       LiveCall.cpp
-      PeerCapsLogic.cpp
       SoftMigrateLogic.cpp
     PUBLIC_LIBS
       pp_live_types
@@ -69,7 +67,6 @@ if(NOT PP_HEADLESS)
   pp_comms_add_library(pp_calls_hub
     SOURCES
       hub/CallDirectPath.cpp
-      hub/CallHopService.cpp
       hub/CallMediaPlane.cpp
       hub/CallSessionWorkflow.cpp
       hub/CallDevice.cpp
@@ -85,8 +82,6 @@ if(NOT PP_HEADLESS)
       hub/CallControlClient.cpp
       hub/CallInitiationBilling.cpp
       hub/CallReachSignals.cpp
-      hub/CallHopRanking.cpp
-      hub/CallHopPlanning.cpp
       hub/CallLivePolicy.cpp
       hub/CallLiveSignals.cpp
     PUBLIC_LIBS

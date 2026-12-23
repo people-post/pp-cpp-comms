@@ -12,7 +12,7 @@
 #include "live/LiveMediaClaim.h"
 #include "calls/hub/CallDirectPathQueries.h"
 #include "calls/hub/CallHopPath.h"
-#include "calls/hub/CallHopRelayDeps.h"
+#include "live/hub/LiveHopRelayDeps.h"
 #include "live/hub/LiveHost.h"
 #include "live/types/ILiveTransport.h"
 #include "mesh/host/MeshHost.h"

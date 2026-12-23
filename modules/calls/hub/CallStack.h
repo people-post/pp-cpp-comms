@@ -31,7 +31,7 @@
 #include "common/runtime/RuntimeOwnerExecutor.h"
 #include "live/types/MediaSessionsOwner.h"
 #include "calls/hub/SharedPorts.h"
-#include "calls/hub/CallHopRelayDeps.h"
+#include "live/hub/LiveHopRelayDeps.h"
 #include "delivery/types/SystemControl.h"
 #include "live/types/ILiveTransport.h"
 #include "mesh/host/MeshHost.h"

@@ -43,7 +43,7 @@ protected:
     return std::make_shared<LiveFrameChannel>(session_id, RelayContext(session_id),
                                               std::make_shared<LiveEngineHandle>(session_id, engine_), nullptr, clock);
   }
-  /** The device's relay client now carries `channel`'s frames (a port onto it, as CallHopService opens one). */
+  /** The device's relay client now carries `channel`'s frames (a port onto it, as LiveHopService opens one). */
   void UseRelay(mesh::IMediaRelayClient& relay, LiveFrameChannel& channel) {
     port_ = LiveSendPort::ToRelay(relay);
     channel.SetSendPort(port_);
