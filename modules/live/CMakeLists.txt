@@ -5,9 +5,10 @@
 # types, the mesh and Amp.
 pp_comms_module(live)
 
-# Its types: the media leg's health and wire names, the relay stream id, the media sessions' owner — shared by calls,
-# broadcast and the app.
+# Its types: the media leg's health and wire names, the relay stream id, the media sessions' owner, live's clock —
+# shared by calls, broadcast and the app.
 add_library(pp_live_types STATIC
+  types/LiveClock.cpp
   types/LiveHealth.cpp)
 target_include_directories(pp_live_types PUBLIC ${PP_CAPABILITY_SRC})
 target_link_libraries(pp_live_types PUBLIC pp_core_base pp_media_types)
