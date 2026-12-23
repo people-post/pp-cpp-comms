@@ -32,6 +32,9 @@ LiveSignalCodec.h
 # take the no-media engine), the device's live side, the pair transport and the doorway's routing by namespace.
 hub/LiveHost.h
 hub/LiveNoMediaEngine.h
+# Live's one binding on the mesh, which the mesh's owner makes, lends to each product and closes (calls-through-live
+# CT003).
+hub/LiveMeshNetwork.h
 # This device's side of live (its doorway and the sessions' device), which the app's product stack owns.
 hub/LiveDevice.h
 # Mobility (the network's changes), which the app's start wires; the 1:1 legs on the mesh's live paths, their transport

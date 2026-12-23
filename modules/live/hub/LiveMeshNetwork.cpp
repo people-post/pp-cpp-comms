@@ -75,6 +75,8 @@ struct LiveMeshNetwork::Users {
   bool open = true;                                   // mu
   LiveNetworkUserId next_id = 1;                      // mu
   std::map<LiveNetworkUserId, LiveNetworkUser> users; // mu
+  /** What this device was last said to be attached to (none: not told yet), for who subscribes next. */
+  std::optional<MobilityAttachment> attachment; // mu
 
   bool Open() {
     std::lock_guard lock(mu);
@@ -108,6 +110,10 @@ struct LiveMeshNetwork::Users {
 
   void NetworkChanged(const LiveNetworkChange& change) {
     std::lock_guard lock(mu);
+    if (!open) {
+      return;
+    }
+    attachment = change.attachment;
     for (const auto& [id, user] : users) {
       if (user.on_network_change) {
         user.on_network_change(change);
@@ -119,6 +125,7 @@ struct LiveMeshNetwork::Users {
     std::lock_guard lock(mu);
     open = false;
     users.clear();
+    attachment.reset();
   }
 };
 
@@ -200,7 +207,11 @@ Roe<LiveNetworkUserId> LiveMeshNetwork::Subscribe(LiveNetworkUser user) {
     }
   }
   const LiveNetworkUserId id = users_->next_id++;
-  users_->users.emplace(id, std::move(user));
+  const LiveNetworkUser& added = users_->users.emplace(id, std::move(user)).first->second;
+  if (users_->attachment && added.on_network_change) {
+    added.on_network_change(
+        LiveNetworkChange{.attachment = *users_->attachment}); // in order with the changes: one lock
+  }
   return id;
 }
 
