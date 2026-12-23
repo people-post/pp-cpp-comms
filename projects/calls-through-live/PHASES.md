@@ -57,12 +57,11 @@ call scenarios.
 
 ## C3 — The check
 
-- [ ] `[calls]` empty and removed; the checker's header says so (one entry left, `LocalNetworkReaction.h`: with C4's
-      removal).
+- [x] `[calls]` empty and removed; the checker's header says so.
 - [x] `MediaChannel.h` allowed by name for media and calls (`SHARED_WORDS` in check_module_edges.py); its entries off
       `[mesh-types]`.
-- [ ] Calls' other `[mesh-types]` entries (`AddressDisclosure.h` in `CallTypes.h` and `CallStack.h`) and messaging's
-      `HubPolicyPrefs.h` entry, gone with C4's removal.
+- [x] Calls' other `[mesh-types]` entries (`AddressDisclosure.h` in `CallTypes.h` and `CallStack.h`) and messaging's
+      `HubPolicyPrefs.h` entry are gone. Calls' only mesh include is `MediaChannel.h`.
 - [x] Calls' tests on live's kit: the shared hop, the scripted relay client, sealed frames, a member's seat, the seeds
       and the bare mesh are in live/testing; the paths' timing pins are live's
       (live/transport/tests/live_path_timing_pins_test.cpp), calls' own stay in calls. Calls' dial registry fakes stay:
@@ -71,6 +70,6 @@ call scenarios.
 ## C4 — The app's surface
 
 - [x] Each changed member deprecated by doc comment, naming its replacement; what an app moves is in CURRENT_STATE.
-- [ ] The release with both ways, once an app's `main` has built against its candidate.
-- [ ] The removal in a later release, once the app's pin has moved, with the same build before its tag (a removal can
-      break a read the grep missed).
+- [x] The release with both ways, once an app's `main` has built against its candidate (v0.59.0; v0.59.1 completes it).
+- [x] The removal in a later release (v0.60.0), once the app's pin has moved, with the same build before its tag (a
+      removal can break a read the grep missed).

@@ -237,28 +237,4 @@ std::optional<CallControlType> CallControlTypeFromWire(const std::string& value)
   return std::nullopt;
 }
 
-conversation::LiveInvitePolicy LiveInvitePolicyOf(const mesh::InboundAudience audience) {
-  switch (audience) {
-    case mesh::InboundAudience::Everyone:
-      return conversation::LiveInvitePolicy::Everyone;
-    case mesh::InboundAudience::ContactsOnly:
-      return conversation::LiveInvitePolicy::Contacts;
-    case mesh::InboundAudience::Nobody:
-      return conversation::LiveInvitePolicy::Nobody;
-  }
-  return conversation::LiveInvitePolicy::Everyone;
-}
-
-mesh::InboundAudience InboundAudienceOf(const conversation::LiveInvitePolicy policy) {
-  switch (policy) {
-    case conversation::LiveInvitePolicy::Everyone:
-      return mesh::InboundAudience::Everyone;
-    case conversation::LiveInvitePolicy::Contacts:
-      return mesh::InboundAudience::ContactsOnly;
-    case conversation::LiveInvitePolicy::Nobody:
-      return mesh::InboundAudience::Nobody;
-  }
-  return mesh::InboundAudience::Everyone;
-}
-
 } // namespace pp::calls

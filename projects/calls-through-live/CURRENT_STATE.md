@@ -1,9 +1,9 @@
 # Calls through live — current state
 
 **Updated:** 2026-12-23
-**Phase:** C1 and C2 are built and read in review (PR #129): calls reach the network only through live. With them, on
-the same branch: C3 but its close, and C4's deprecations, so the first release has both ways. Left after it: an app moves
-(§ What an app moves), then the removal, which also closes `[calls]`.
+**Phase:** done. Calls reach the network only through live (C1, C2, v0.59.0), an app moved to the new members (C4), and
+v0.60.0 removes the old ones and closes `[calls]` (C3). What is left open is below (§ Open), each with the work it waits
+for.
 Every release of this project is tagged only after the app's `main` has built against its candidate.
 
 Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
@@ -35,8 +35,8 @@ Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
   word arrives as `HubPolicyPrefs::live_invite_policy`, `BlockedCallInvite::policy` and
   `CallStack::SetCallInvitePolicy` (and the session manager's), beside the mesh-typed members, which are deprecated by
   doc comment and bridged (`LiveInvitePolicyOf`, `InboundAudienceOf` in CallTypes.h). Calls hold records' word inside.
-  The old members and the bridges go in C4's removal; messaging's `[mesh-types]` entry for `HubPolicyPrefs.h` goes
-  with them, so C3's check follows that removal.
+  The old members and the bridges went in v0.60.0, and messaging's `[mesh-types]` entry for `HubPolicyPrefs.h` with
+  them.
 
 - **Calls' 1:1 path reaches through the pair path.** `CallDirectPath` gives a case and an intent (its peer's keys,
   its role, the relays the peer advertised, the answerer's hold, a TX-only restart's insistence) and keeps the link in
@@ -64,13 +64,12 @@ Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
     in for the mesh on the binding (`BindTestPath`) and for the transport on the stack (`BindTestTransport`).
 - **No mesh word reaches calls through a live header.** The include check sees only direct includes, and the first
   account of C2 missed what calls still read through live's: the mesh's clock, its relay client, its dial registry and
-  its hop candidates. Outside the deprecated surface (C4) calls' code now names only `MediaChannel` (CT005) and identity's
+  its hop candidates. Calls' code names only `MediaChannel` (CT005) and identity's
   `ContactIdKind` (its own step). Live's hub takes `LiveClock` everywhere; `MonotonicNowClock` went.
 - **Two of CT003's names stay in calls, without the mesh.** `CallMeshGlue` is calls' own ports now, renamed `CallNodePorts` for what it is (what a call asks of
   this node, answered by the binding, the app and the stack) and names no mesh type; its tests and a probe outside this
   repository fill single members of it. `CallDirectPathDeps` holds the transport, live's `LivePairReachDeps` and calls'
-  own policy. `LocalNetworkReaction` stays, deprecated, until C4's removal: it is the way for a stack that makes its own
-  binding (CT003's amendment has the first two).
+  own policy (CT003's amendment). `LocalNetworkReaction` went with C4's removal, as did the binding a stack made itself.
 
 - **Live's reach signals sit behind a carrier port.** `LiveReachSignaling` holds the mesh's punch exchange and
   relay hint (behind its own `Mesh` part, so its header names no mesh type); calls' `CallReachSignals` is its
@@ -111,7 +110,7 @@ Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
 
 ## What an app moves (C4)
 
-Each old member works until the removal, and names its replacement in its doc comment. In any order, in one change:
+The old members are gone since v0.60.0. From an earlier release, in any order, in one change:
 
 1. **`CallStackDeps::network`** in place of `mesh`, `mesh_config`, `list_directory_nodes`, `node_reputation`,
    `list_dht_nodes`, `effective_seeds`, `seed_dial_ok`, `connectivity`, `media_relay`, `set_on_relay_chosen` and

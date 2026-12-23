@@ -72,7 +72,6 @@ if(NOT PP_HEADLESS)
       hub/CallSessionManager.cpp
       hub/CallReads.cpp
       hub/CallStack.cpp
-      hub/LocalNetworkReaction.cpp
       hub/CallsLoop.cpp
       hub/CallHopPath.cpp
       hub/CallUiBackend.cpp

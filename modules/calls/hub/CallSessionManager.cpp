@@ -558,7 +558,6 @@ void CallSessionManager::ReportBlockedInvite(const std::string& detail_json, con
   blocked.call_id = invite->call_id;
   blocked.sender_identity = sender_identity;
   blocked.policy = inbound_call_policy_;
-  blocked.audience = InboundAudienceOf(inbound_call_policy_);
   blocked.from_group = invite->origin_group_id && !invite->origin_group_id->empty();
   // The workflow's own rule for an invite too old to ring (ShouldIgnoreInvite).
   blocked.expired =

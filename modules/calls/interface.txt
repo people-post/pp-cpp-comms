@@ -28,7 +28,6 @@ hub/CallUiState.h
 hub/CallFunctionalPorts.h
 
 [composition]
-# The call stack and its session manager, which the app's product stack owns; the network reaction its start wires.
+# The call stack and its session manager, which the app's product stack owns.
 hub/CallStack.h
 hub/CallSessionManager.h
-hub/LocalNetworkReaction.h
