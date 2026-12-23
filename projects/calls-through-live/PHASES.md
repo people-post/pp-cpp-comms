@@ -40,12 +40,13 @@ call scenarios.
 - [x] The relays leave the product's port (`ILivePolicy::RelayCandidates`, the `LiveRelayCandidate` alias): the pick
       reads live's ranking; an ask names a hop to avoid.
 - [x] The punch exchange and the relay hint into live (`LiveReachSignaling`), with calls as their carrier (CT004).
-- [ ] `LiveMeshNetwork`: what `CallMediaPlane`, `CallMeshGlue`, the deps headers, the connectivity hooks, the
-      disclosure answer, our addresses and `LocalNetworkReaction` do today. `CallStackDeps` takes it. Its make refuses
-      a second binding of one connectivity in every build, and a make without the app's relay-chosen function;
-      `Close()` unbinds both hooks and drops what the binding learned; tests for the refusals, the teardown (in the
-      sanitizer job), a remake for the next profile, a call on a closed binding, and the network change's order and
-      its no-decision case (DESIGN § Where the mesh is wired).
+- [x] `LiveMeshNetwork` (hub/LiveMeshNetwork.h): what `CallMediaPlane`, the connectivity's hooks, the disclosure
+      answer, our addresses and the network change did in calls. `CallStackDeps::network` lends it. Its make refuses a
+      second binding of one connectivity in every build, and one without its owner's relay-chosen function; `Close()`
+      undoes both hooks and waits out a running one. Tests: the refusals, the teardown (it runs in the sanitizer job),
+      a remake for the next profile, a closed binding, the network change with and without the mesh's decision, and a
+      stack that lets a lent binding go. The old fields of `CallStackDeps` work until C4's removal, as a binding the
+      stack makes itself.
 - [x] `LiveInvitePolicy` (CT006) in conversation/types with its name functions and their test; messaging's preference
       and calls take it together (beside the mesh's word, deprecated: CURRENT_STATE § What C2 changed).
 

@@ -1,7 +1,6 @@
 #pragma once
 
 #include "calls/CallTypes.h"
-#include "mesh/types/AddressDisclosure.h"
 
 #include <functional>
 #include <string>
@@ -11,9 +10,9 @@
 namespace pp::calls {
 
 /**
- * What calls asks of this node's mesh, and what it tells it back — handed over once by the stack when
- * it builds the calls (the published mesh view, never the MeshHost). An empty member: that ask has no
- * answer here (harness), the tell goes nowhere. Calls owner.
+ * What calls asks of this node, and what it tells it back — handed over once by the stack when it builds the calls,
+ * answered by live's network binding (`LiveMeshNetwork`), the app and the stack itself. An empty member: that ask has
+ * no answer here (harness), the tell goes nowhere. Calls owner.
  */
 struct CallMeshGlue {
   // --- asks
@@ -30,8 +29,10 @@ struct CallMeshGlue {
    * only this device's own PeerId and a PeerId the calls map to this account count.
    */
   std::function<bool(const std::string& peer_id)> own_account_device;
-  /** Privacy: who may learn our listen addresses (and gets a signalling punch answer). Null = anyone. */
-  const mesh::AddressDisclosureGate* address_disclosure = nullptr;
+  /** Privacy: `peer` may learn our listen addresses (and gets a signalling punch answer). Empty: anyone may. */
+  std::function<bool(const std::string& peer)> may_learn_our_address;
+  /** `account` is a contact, for "who can call me". Empty: nothing to judge by, so it is. */
+  std::function<bool(const std::string& account)> knows_contact;
 
   // --- tells
   /** Make this peer reachable by circuit (reserve on the bootstrap seeds). */

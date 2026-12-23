@@ -1,3 +1,4 @@
+#include "live/testing/LiveTestMesh.h"
 #include "calls/testing/InMemoryCallStores.h"
 #include "calls/hub/CallStack.h"
 #include "calls/hub/CallUiBackend.h"
@@ -224,12 +225,14 @@ protected:
     deps.sync_mobile_ephemeral_listen = [this]() { ++listen_desires_; };
     deps.system_controls = &controls_;
 
-    deps.connectivity = &connectivity_;
-    deps.media_relay = &media_relay_;
+    // The deprecated fields: the stack makes its own binding of them, until they go (calls-through-live C4). The
+    // two-party bed (call_stack_compose_support.h) lends one.
+    deps.connectivity = &mesh_.connectivity;
+    deps.media_relay = &mesh_.media_relay;
     mesh::AddressDisclosurePolicy everyone;
     everyone.audience = mesh::DirectAudience::Everyone;
-    disclosure_.Publish(everyone);
-    deps.address_disclosure = &disclosure_;
+    mesh_.disclosure.Publish(everyone);
+    deps.address_disclosure = &mesh_.disclosure;
     deps_ = deps;
     stack_->BuildSessions(deps);
     ASSERT_TRUE(ui_->Available());
@@ -243,7 +246,16 @@ protected:
     dial_ = std::make_unique<FakeDialRegistry>();
     dial_->connected["account:peer"] = true;
     dial_->endpoints["account:peer"] = "/ip4/127.0.0.1/udp/47100/adp/2/p2p/12D3KooWPeer";
-    stack_->BindTestMediaPath(transport_.get(), dial_.get());
+    BindTestPath();
+  }
+
+  /** The fakes in place of the mesh's dial registry and the pair transport. */
+  void BindTestPath() {
+    if (!lane_) {
+      lane_ = AppRuntime::MakeLaneForTesting();
+    }
+    mesh_.connectivity.BindTestPath(dial_.get(), nullptr, lane_);
+    stack_->BindTestTransport(transport_.get());
   }
 
   void TearDown() override {
@@ -309,13 +321,12 @@ protected:
   std::unique_ptr<ContactsStore> contacts_;
   std::unique_ptr<IdentityStore> identity_;
   // Outlive stack_ (declared first; connectivity before the relay built on it).
-  mesh::MeshConnectivity connectivity_;
-  mesh::MeshMediaRelay media_relay_{connectivity_};
-  mesh::AddressDisclosureGate disclosure_;
+  live::live_testing::LiveTestMesh mesh_;
   std::unique_ptr<CallStack> stack_;
   std::unique_ptr<CallUiBackend> ui_;
   std::unique_ptr<FakeCallMediaTransport> transport_;
   std::unique_ptr<FakeDialRegistry> dial_;
+  std::shared_ptr<pp::SerialExecutor> lane_;
   MeshConfig mesh_config_;
   const void* sessions_identity_ = nullptr;
   std::string local_identity_;
@@ -376,7 +387,7 @@ TEST_F(CallUiBackendStackTest, ContactsOnlyCallAudienceDropsAStrangersInvite) {
   mesh::AddressDisclosurePolicy with_peer;
   with_peer.audience = mesh::DirectAudience::Everyone;
   with_peer.contacts.insert("account:peer");
-  disclosure_.Publish(with_peer);
+  mesh_.disclosure.Publish(with_peer);
   ASSERT_TRUE(IngestInvite("call:contact"));
   ui_->Apply(CallLifecycleEvent::InviteSeen, "call:contact");
   AppRuntime::RunUIAndOwnerTasks();
@@ -406,7 +417,7 @@ TEST_F(CallUiBackendStackTest, NobodyDropsAContactsInviteAndSaysSo) {
   mesh::AddressDisclosurePolicy with_peer;
   with_peer.audience = mesh::DirectAudience::Everyone;
   with_peer.contacts.insert("account:peer");
-  disclosure_.Publish(with_peer);
+  mesh_.disclosure.Publish(with_peer);
   // Through the deprecated setter (calls-through-live CT006): it still applies, and both words say Nobody.
   stack_->SetInboundCallAudience(mesh::InboundAudience::Nobody);
   ASSERT_TRUE(IngestInvite("call:contact"));
@@ -618,7 +629,7 @@ TEST_F(CallUiBackendStackTest, PinnedMobilityRidesTheAcceptAndSetsThePolicy) {
 TEST_F(CallUiBackendStackTest, PeerOutsideTheAudienceGetsARelayOnlyCall) {
   mesh::AddressDisclosurePolicy contacts_only;
   contacts_only.audience = mesh::DirectAudience::Contacts;
-  disclosure_.Publish(contacts_only);
+  mesh_.disclosure.Publish(contacts_only);
   const std::string call_id = "call:stranger";
   CallPeerCaps remote;
   remote.present = true;
@@ -632,7 +643,7 @@ TEST_F(CallUiBackendStackTest, PeerOutsideTheAudienceGetsARelayOnlyCall) {
   EXPECT_EQ(policy.relay_role, LiveRelayRole::Anchor);
 
   contacts_only.contacts.insert("account:peer");
-  disclosure_.Publish(contacts_only);
+  mesh_.disclosure.Publish(contacts_only);
   policy = stack_->PathPolicyFor(call_id);
   EXPECT_FALSE(policy.relay_only) << "a contact may learn our address";
 }
@@ -644,7 +655,7 @@ TEST_F(CallUiBackendStackTest, ACallersPolicyBeforeAnyAnswerIsJudgedOnWhomItCall
   mesh::AddressDisclosurePolicy contacts_only;
   contacts_only.audience = mesh::DirectAudience::Contacts;
   contacts_only.contacts.insert("account:peer");
-  disclosure_.Publish(contacts_only);
+  mesh_.disclosure.Publish(contacts_only);
   Thread thread;
   thread.id = "thread-ui-policy";
   thread.kind = ThreadKind::Direct;
@@ -657,7 +668,7 @@ TEST_F(CallUiBackendStackTest, ACallersPolicyBeforeAnyAnswerIsJudgedOnWhomItCall
   EXPECT_FALSE(stack_->PathPolicyFor(call_id).relay_only) << "a contact, called: direct allowed while it rings";
 
   contacts_only.contacts.clear();
-  disclosure_.Publish(contacts_only);
+  mesh_.disclosure.Publish(contacts_only);
   EXPECT_TRUE(stack_->PathPolicyFor(call_id).relay_only) << "not a contact: relay only, as the callee would judge us";
 
   ui_->LeaveCall(call_id);
@@ -736,7 +747,7 @@ TEST_F(CallUiBackendStackTest, ThePairsPolicyReadsThePairsParticipantNotTheLastC
 }
 
 TEST_F(CallUiBackendStackTest, InviteAcceptMediaPathThroughBackend) {
-  // BindTestMediaPath: full CallStack → Bridge → StartDuplex → ConnectAsync → Leave.
+  // BindTestTransport: full CallStack → Bridge → StartDuplex → ConnectAsync → Leave.
   const std::string call_id = "call:ui-media";
   ASSERT_TRUE(IngestInvite(call_id));
   ASSERT_TRUE(stack_->MediaKeys()->PutEpochKey(call_id, 1, TestMediaKey()));
@@ -838,7 +849,7 @@ TEST_F(CallUiBackendStackTest, RingChangesDoNotRebindCallStatePorts) {
   // Genuine teardown / recreate re-binds.
   stack_->PrepareForMeshStop({});
   stack_->FinishMeshStop();
-  stack_->BindTestMediaPath(transport_.get(), dial_.get());
+  BindTestPath();
   ASSERT_NE(stack_->Calls(), nullptr);
   EXPECT_GT(stack_->CallStateBindsForTest(), binds);
   EXPECT_TRUE(ui_->Available());

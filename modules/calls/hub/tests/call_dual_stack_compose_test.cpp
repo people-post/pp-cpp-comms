@@ -1,4 +1,5 @@
 #include "calls/testing/call_stack_compose_support.h"
+#include "core/types/NetworkChange.h"
 #include "live/types/MediaSessionsOwner.h"
 #include "calls/CallControlCodec.h"
 #include "common/ValueJson.h"
@@ -1357,6 +1358,38 @@ TEST_F(CallDualStackComposeTest, CallAgainReachesASideThatAlreadyPressedTryLater
     return BothIn(again);
   });
   EXPECT_TRUE(BothIn(again));
+}
+
+// The network binding is lent (calls-through-live CT003): the calls hear this device's network through it on their own
+// owner, and let it go with their sessions, so its owner may close it and lend another for the next profile.
+TEST_F(CallDualStackComposeTest, ALentNetworkBringsItsNewsAndIsLetGoWithTheSessions) {
+  NetworkState cellular;
+  cellular.online = true;
+  cellular.transport = NetworkTransport::Cellular;
+  ASSERT_NE(offer_.stack->LocalMobility(), MobilityClass::Mobile);
+  offer_.network->OnLocalNetworkChanged(cellular, nullptr);
+  EXPECT_NE(offer_.stack->LocalMobility(), MobilityClass::Mobile) << "posted to the calls owner, never run inline";
+  AppRuntime::RunUIAndOwnerTasks();
+  EXPECT_EQ(offer_.stack->LocalMobility(), MobilityClass::Mobile);
+
+  offer_.stack->ResetSessions();
+  offer_.network.reset(); // closed by its owner; the stack asks it nothing more
+  offer_.stack->OnMeshServicesStarted();
+  offer_.stack->AbortCallMediaForShutdown();
+  offer_.stack->FinishMeshStop();
+
+  BindSideNetwork(offer_);
+  offer_.deps.network = offer_.network.get();
+  offer_.stack->BuildSessions(offer_.deps);
+  AppRuntime::RunUIAndOwnerTasks();
+  EXPECT_TRUE(offer_.ui->Available());
+  NetworkState wired;
+  wired.online = true;
+  wired.transport = NetworkTransport::Wifi;
+  offer_.network->OnLocalNetworkChanged(wired, nullptr);
+  offer_.network->OnLocalNetworkChanged(cellular, nullptr);
+  AppRuntime::RunUIAndOwnerTasks();
+  EXPECT_EQ(offer_.stack->LocalMobility(), MobilityClass::Mobile) << "heard through the new binding";
 }
 
 } // namespace

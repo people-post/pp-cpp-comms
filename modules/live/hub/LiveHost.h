@@ -13,13 +13,9 @@
 #include <string>
 #include "live/types/Names.h"
 
-namespace pp::mesh {
-class MeshConnectivity;
-class MeshHost;
-} // namespace pp::mesh
-
 namespace pp::live {
 
+class LiveMeshNetwork;
 class LivePathsTransport;
 
 /**
@@ -65,10 +61,10 @@ public:
 
   // --- The pair transport ------------------------------------------------------------------------
   /**
-   * The mesh started: the pair transport on its live paths (the connectivity's port, timed on a monotonic clock; the
-   * legs post and time on Amp's lane), started. False: no transport (no Amp, or the connectivity not wired).
+   * The mesh started: the pair transport on its live paths (`LiveMeshNetwork::MakePairTransport`), started. False: no
+   * transport (no mesh, no Amp, or the connectivity not wired).
    */
-  bool StartTransport(mesh::MeshHost& mesh, mesh::MeshConnectivity& connectivity);
+  bool StartTransport(const LiveMeshNetwork& network);
   /** The pair transport now (a test's stands in when bound); null: none. */
   ILiveTransport* Transport();
   /** Tests: stand in for the pair transport (non-owning; null: back to the host's own). */

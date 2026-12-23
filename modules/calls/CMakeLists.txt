@@ -67,7 +67,6 @@ if(NOT PP_HEADLESS)
   pp_comms_add_library(pp_calls_hub
     SOURCES
       hub/CallDirectPath.cpp
-      hub/CallMediaPlane.cpp
       hub/CallSessionWorkflow.cpp
       hub/CallDevice.cpp
       hub/CallSessionManager.cpp

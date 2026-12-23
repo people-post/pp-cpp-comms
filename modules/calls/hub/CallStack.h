@@ -7,6 +7,7 @@
 #include "media/MediaEngineAdapter.h"
 #include "live/hub/LiveDevice.h"
 #include "live/hub/LiveHost.h"
+#include "live/hub/LiveMeshNetwork.h"
 #include "calls/ICallSessionStore.h"
 #include "calls/CallStores.h"
 #include "common/Error.h"
@@ -19,7 +20,7 @@
 #include "calls/hub/CallDeliveryPorts.h"
 #include "live/LivePathPolicy.h"
 #include "calls/hub/CallDirectPath.h"
-#include "calls/hub/CallMediaPlane.h"
+#include "calls/hub/CallMeshGlue.h"
 #include "live/LiveMediaClaim.h"
 #include "live/LivePathMobility.h"
 #include "calls/types/ICallMediaKeyStore.h"
@@ -34,7 +35,6 @@
 #include "live/hub/LiveHopRelayDeps.h"
 #include "delivery/types/SystemControl.h"
 #include "live/types/ILiveTransport.h"
-#include "mesh/host/MeshHost.h"
 
 #include <unordered_map>
 #include <atomic>
@@ -50,9 +50,9 @@ namespace pp::calls {
 
 /**
  * The calls capability assembled (Wave 3 / V040): the owner thread and its event loop, the call stores, the media
- * engine, the device (CallDevice: the live calls, the seat, each call's media and the other parts), the session manager over it (the UI's intents, inbound call control) and `CallMediaPlane`
- * (the call_media transport) over the hub's borrowed `MeshConnectivity` / `MeshMediaRelay` (L015). The app's
- * `CallsParticipant` owns it and maps the hub's lifecycle onto it; CallStackDeps brings the mesh / config glue.
+ * engine, the device (CallDevice: the live calls, the seat, each call's media and the other parts), the session manager over it (the UI's intents, inbound call control), and
+ * live's host (the pair transport) on the network binding it is lent (`LiveMeshNetwork`, calls-through-live CT003). The
+ * app's `CallsParticipant` owns it and maps the hub's lifecycle onto it.
  * It publishes the calls' UI snapshot (`UiState`).
  *
  * CallUiBackend binds a CallStack& directly (not the hub) for call APIs.
@@ -82,10 +82,18 @@ struct CallStackDeps {
   /** Where call control is bound as a system-control family (after the session manager is built; unbound with it). */
   SystemControlRegistry* system_controls = nullptr;
 
-  /** Current MeshHost (null before StartMesh, reset on stop). */
+  /**
+   * This node's mesh as live binds it (calls-through-live CT003): made by the mesh's owner, lent to every product on
+   * live. It is open from `BuildSessions` to the end of `ResetSessions` (or `Shutdown`), after which its owner closes
+   * it. Null: the stack makes a binding of its own from the deprecated fields below, and closes it itself.
+   */
+  LiveMeshNetwork* network = nullptr;
+
+  // --- Deprecated (calls-through-live C4): each is a field of `LiveMeshNetwork::Deps`, read only when `network` is null;
+  // they go in a later release.
+  /** Deprecated: `LiveMeshNetwork::Deps::host`. Current MeshHost (null before StartMesh, reset on stop). */
   std::function<mesh::MeshHost*()> mesh;
-  /** The live mesh config (role, caps, bootstrap, listen multiaddrs), from the app. */
-  /** The app's mesh config as last published (immutable snapshot — read from any owner). */
+  /** Deprecated: `LiveMeshNetwork::Deps`' of the same name, as each below. The app's mesh config as last published. */
   std::function<std::shared_ptr<const MeshConfig>()> mesh_config;
 
   /** Cached mesh_node rows from the org's directory (n-dir). */
@@ -98,6 +106,13 @@ struct CallStackDeps {
   std::function<std::vector<mesh::MeshSeed>()> effective_seeds;
   /** Reachability seed probe — when false, hop policy skips org seed candidates. */
   std::function<bool()> seed_dial_ok;
+  mesh::MeshConnectivity* connectivity = nullptr;
+  mesh::MeshMediaRelay* media_relay = nullptr;
+  /** None: the stack's own binding takes the connectivity's slot itself (a bench, the call probe). */
+  std::function<void(std::function<void(const std::string& relay_peer_id)> hook)> set_on_relay_chosen;
+  /** Who may learn our address (privacy). Null = anyone. */
+  const mesh::AddressDisclosureGate* address_disclosure = nullptr;
+  // --- (end of the deprecated fields)
 
   /** The app's mesh glue the call stack cannot own (the profile session's: the prefetch, a phone's listen). */
   std::function<void(const std::string& identity)> prefetch_peer_reachability;
@@ -109,23 +124,6 @@ struct CallStackDeps {
   std::function<bool(const std::string& peer_id)> own_account_device;
   /** A call's peer named its device: ask that device for the account's card (AccountCardService). */
   std::function<void(const std::string& account, const std::string& peer_id)> note_peer_device;
-
-  /**
-   * Neutral mesh objects — owned by the product hub, outlive the stack (L015): connectivity (dial,
-   * reach, rendezvous parking, punch) and the media_relay client built on it. The owner calls
-   * `DetachMeshMedia` before replacing their objects and `RebindMeshMedia` after.
-   */
-  mesh::MeshConnectivity* connectivity = nullptr;
-  mesh::MeshMediaRelay* media_relay = nullptr;
-  /**
-   * Where calls hear which relay circuit reach chose (H011: announced to the call peer). Connectivity has one
-   * such slot; when its owner keeps it (the app's mesh also remembers the relay, call-path-resilience K015) it
-   * forwards each choice, on connectivity's lane, to the hook set here — empty stops it. None: calls take
-   * connectivity's slot themselves (a bench, the call probe).
-   */
-  std::function<void(std::function<void(const std::string& relay_peer_id)> hook)> set_on_relay_chosen;
-  /** Who may learn our address (privacy; hub-owned, outlives the stack). Null = anyone. */
-  const mesh::AddressDisclosureGate* address_disclosure = nullptr;
 };
 
 class CallStack : public Module {
@@ -144,14 +142,10 @@ public:
   /** Phase B (mesh up, mesh media wired by the owner): start Amp call-media transport + bind. */
   void OnMeshServicesStarted();
   /**
-   * Test-only: bind CallDirectPath without Amp mesh.
-   * `transport` / `dial` / `circuit_reach` are non-owning; call after BuildSessions.
+   * Test-only: run the calls' paths on `transport` (not owned) without an Amp mesh; after BuildSessions. What they reach
+   * through is the binding's (`LiveMeshNetwork::BindTestPath`, called first).
    */
-  void BindTestMediaPath(ILiveTransport* transport, mesh::IDialRegistry* dial);
-  void BindTestMediaPath(ILiveTransport* transport, mesh::IDialRegistry* dial, mesh::ICircuitHopReach* circuit_reach);
-  /** Test-only, group calls: also stand in for the hub's media_relay client (SoftMigrate / hop attach). */
-  void BindTestMediaPath(ILiveTransport* transport, mesh::IDialRegistry* dial, mesh::ICircuitHopReach* circuit_reach,
-                         mesh::IMediaRelayClient* relay);
+  void BindTestTransport(ILiveTransport* transport);
   /** Teardown before mesh Stop: clear bindings, PrepareForTeardown; abort circuit via callback. */
   void PrepareForMeshStop(const std::function<void()>& abort_inflight_circuit);
   /** Teardown after mesh Stop: drop the bridge and the call-media transport. */
@@ -251,9 +245,6 @@ public:
   bool WantEphemeralListen() const;
   bool HasActiveLocalCall();
 
-  std::vector<std::string> LocalCallListenMultiaddrs() const;
-  /** This node's mesh as the connectivity owner last published it (empty without mesh media). */
-  std::shared_ptr<const mesh::MeshLocalView> LocalMeshView() const;
   void RegisterCallPeerListenMultiaddrs(const std::string& identity, const std::vector<std::string>& multiaddrs);
 
 private:
@@ -265,10 +256,8 @@ private:
   /** What the sessions ask of this node's mesh and tell it (built once per device). */
   CallMeshGlue MakeMeshGlue();
   CallPeerCaps LocalPeerCaps() const;
-  void BindSessionMeshReach();
   void OnMeshServicesStartedOnOwner();
-  void BindTestMediaPathOnOwner(ILiveTransport* transport, mesh::IDialRegistry* dial,
-                                mesh::ICircuitHopReach* circuit_reach, mesh::IMediaRelayClient* relay);
+  void BindTestTransportOnOwner(ILiveTransport* transport);
   void PrepareForMeshStopOnOwner(const std::function<void()>& abort_inflight_circuit);
   void FinishMeshStopOnOwner();
   void DetachMeshMediaOnOwner();
@@ -282,18 +271,13 @@ private:
   /** Wake the hub's mobile listen sync (on UI) after publishing the listen desire. */
   void SyncHubEphemeralListen();
 
-  mesh::MeshHost* mesh() const { return deps_.mesh ? deps_.mesh() : nullptr; }
-  /** Mesh config snapshot (defaults when none is wired). */
-  std::shared_ptr<const MeshConfig> mesh_config() const;
-  void SyncMediaPlaneDeps();
-  /** The device's 1:1 deps (on the plane's transport) + its topology relay deps. */
+  /** The binding the deps lend, else one made from their deprecated fields; the stack subscribes to it. */
+  void BindNetwork();
+  /** Hear nothing more from the binding; a lent one is let go (its owner closes it next). */
+  void ReleaseNetwork();
+  /** The device's 1:1 deps (on the host's transport) + its topology relay deps. */
   void BindMediaProducts();
-  /** Hear (or, empty, stop hearing) which relay circuit reach chose: through the owner when it keeps the slot. */
-  void SetRelayChosenHook(std::function<void(const std::string& relay_peer_id)> hook);
-  /** Calls' hooks on the shared connectivity (announce chosen R1, signaling punch). */
-  void BindMeshMediaHooks();
-  mesh::MeshConnectivity* connectivity() const { return deps_.connectivity; }
-  mesh::MeshMediaRelay* media_relay() const { return deps_.media_relay; }
+  CallDirectPathDeps DirectPathDeps();
   /** What the calls show may have changed: refresh chrome, wake the mobile listen when its desire flips. */
   void OnCallStateChangedOnOwner();
 
@@ -303,6 +287,11 @@ private:
   /** The calls owner's event queue: every input and delayed event goes through Dispatch. */
   CallsLoop loop_{executor_, [this](CallStackEvent& event) { Dispatch(event); }};
   CallStackDeps deps_;
+  /** The stack's own binding (the deps lent none), until the next build or the end; else one to no mesh. */
+  std::unique_ptr<LiveMeshNetwork> own_network_ = LiveMeshNetwork::Unbound();
+  /** The binding in use: lent or `own_network_`; never null. Owner. */
+  LiveMeshNetwork* network_ = own_network_.get();
+  std::optional<LiveNetworkUserId> network_user_;
   /** Written by the owner of the settings (UI), read when the calls owner rebuilds its session manager. */
   std::atomic<conversation::LiveInvitePolicy> inbound_call_policy_{conversation::LiveInvitePolicy::Everyone};
   /** The GUI's listener for dropped invites (owner thread). */
@@ -327,7 +316,6 @@ private:
   /** The parts (before the session manager, which drives them). */
   std::unique_ptr<CallDevice> call_device_;
   std::unique_ptr<CallSessionManager> call_sessions_;
-  std::unique_ptr<CallMediaPlane> media_plane_;
   /** k6: this device's and each call peer's mobility → the call's path policy. */
   LivePathMobility mobility_;
   /** The device's last reported attachment (owner), for the connect lines of the Diag channel. */
@@ -360,11 +348,9 @@ private:
   bool want_ephemeral_listen_ = false;
   /** Chrome refreshes posted to UI drop once the stack is gone. */
   pp::Lifetime chrome_self_;
-  /** BindTestMediaPath's stand-in for the mesh's io lane (fake dial registries); one per stack. */
-  std::shared_ptr<pp::SerialExecutor> test_lane_;
   /** Logs what PathPolicyFor judged the call's disclosure on, when it changes for the call. */
   void NoteDisclosureAnswer(const std::string& call_id, const LiveCall* call, const std::optional<std::string>& peer,
-                            const mesh::AddressDisclosurePolicy& disclosure, bool allows) const;
+                            const LiveDirectAnswer& answer) const;
   /** PathPolicyFor's last disclosure answer per call, logged only when it changes (any thread). */
   mutable std::mutex disclosure_log_mu_;
   mutable std::unordered_map<std::string, std::string> disclosure_logged_;

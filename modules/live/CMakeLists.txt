@@ -100,6 +100,7 @@ pp_comms_add_library(pp_live_hub
     hub/LiveHost.cpp
     hub/LiveInBand.cpp
     hub/LiveLivenessStep.cpp
+    hub/LiveMeshNetwork.cpp
     hub/LiveMeshValues.cpp
     hub/LiveNoMediaEngine.cpp
     hub/LivePairPath.cpp

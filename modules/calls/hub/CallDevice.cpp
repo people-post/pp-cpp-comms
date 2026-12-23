@@ -319,7 +319,7 @@ CallSessionWorkflow::ReachPorts CallDevice::MakeWorkflowReachPorts() {
     return mesh_.local_listen_multiaddrs ? mesh_.local_listen_multiaddrs() : std::vector<std::string>{};
   };
   ports.may_learn_our_address = [this](const std::string& peer) {
-    return AllowsDirect(mesh_.address_disclosure, peer);
+    return !mesh_.may_learn_our_address || mesh_.may_learn_our_address(peer);
   };
   ports.local_peer_caps = [this]() -> CallPeerCaps {
     return mesh_.local_peer_caps ? mesh_.local_peer_caps() : CallPeerCaps{};
@@ -352,7 +352,7 @@ void CallDevice::BindReachSignalPorts() {
   };
   ports.local_peer_id = [this]() { return mesh_.local_mesh_peer_id ? mesh_.local_mesh_peer_id() : std::string{}; };
   ports.may_learn_our_address = [this](const std::string& peer) {
-    return AllowsDirect(mesh_.address_disclosure, peer);
+    return !mesh_.may_learn_our_address || mesh_.may_learn_our_address(peer);
   };
   ports.register_listen = [this](const std::string& key, const std::vector<std::string>& addrs) {
     if (mesh_.register_peer_listen_multiaddrs) {

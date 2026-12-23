@@ -36,8 +36,8 @@ call: `transport/LivePairLegs` runs a leg per call on a path set — its session
 `hello_ack`, the dual-dial glare between this end's set and the peer's, busy, a hello for another peer, a fresh hello replacing a
 reconnecting leg, `bye`), its media key (seal, open, the send guard), the connect deadline, and the calls' path choices
 as `LivePathSpec`s (a move or standby onto a link of a kind; the automatic upgrade on or off; the reconnect window's
-length). `transport/LivePathsTransport` (was `LiveAmpTransport`) puts it behind `ILiveTransport`; calls'
-`CallMediaPlane` builds it from the connectivity's live paths and the mesh's Amp guest view. Since v0.4.0 (mesh v12) the
+length). `transport/LivePathsTransport` (was `LiveAmpTransport`) puts it behind `ILiveTransport`;
+`LiveMeshNetwork` builds it from the connectivity's live paths and the mesh's Amp guest view. Since v0.4.0 (mesh v12) the
 mesh names no product protocol: the call passes its own, `LivePathsTransport::Protocol()` — `/pp/realtime/1.0.0` with
 `CallMediaControlChannelPolicy` and `CallMediaChannelPolicy` by class, as released peers open and serve it
 (`live_paths_transport_test` pins it) — and the transport has no io pump (the mesh's driver runs the lane).

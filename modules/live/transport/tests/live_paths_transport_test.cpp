@@ -24,7 +24,7 @@ std::shared_ptr<mesh::LivePaths> PathsOn(pp::amp::AmpRuntime& runtime, const pp:
 }
 
 /**
- * One transport serves a device's calls in turn (CallMediaPlane builds one per mesh; each call's
+ * One transport serves a device's calls in turn (LiveHost builds one per mesh; each call's
  * 1:1 path borrows it, V056). Its hang-up and detach name the call: a late stop of an ended call
  * must not say `bye` on, or tear down, the next call's leg (K014).
  */

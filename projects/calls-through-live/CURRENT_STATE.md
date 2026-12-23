@@ -3,7 +3,8 @@
 **Updated:** 2026-12-23
 **Phase:** C0 done (the design merged, 2026-12-23). C1's items are built on this branch (draft PR #129): the unused
 includes off `[calls]`, `LiveClock`, `LiveRelayQuote`, the reach signals, the network change, the sender instance, the
-pair path's reach in live's words and the relay path's own attach request. C2 (the moves) is next, on the same branch.
+pair path's reach in live's words and the relay path's own attach request. C2 (the moves) is built on the same branch;
+C3 (the check) closes `[calls]` after C4's removal.
 Every release of this project is tagged only after the app's `main` has built against its candidate.
 
 Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
@@ -47,8 +48,26 @@ Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
   dial registry, the circuit reach, the lane, the seed park, the Diag probe — and call the pair path for the rest: the
   punch, the dial key, a path forgotten or released, whether a connect found no seed. A mesh rewire or stop is one
   `SetReach`. The mesh-typed ways in (`LivePairConnectRequest`, `on_link_ready`, the lent coordinator) went. The group
-  path's probe of a member's device has its own reach, `LivePeerProbe`, so it never disturbs a pair's. What is left for
-  the binding is to make the deps, which `CallMediaPlane` does today.
+  path's probe of a member's device has its own reach, `LivePeerProbe`, so it never disturbs a pair's. The binding
+  makes the deps (`LiveMeshNetwork::PairReach`).
+
+- **`LiveMeshNetwork` wires the mesh, and products subscribe to it.** Calls' `CallMediaPlane` went. Beyond CT003:
+  - Both hooks are set once, at the make. A product subscribes its functions (`LiveNetworkUser`: a relay chosen, a
+    punch request, a network change), each of which only posts to its own owner. A punch request has one answer, so a
+    second product that takes them is refused.
+  - A hook runs a product's function under the users' lock, which `Unsubscribe` and `Close` take: neither returns while
+    a hook is inside one. `Close` empties the slots before it takes the lock, since that waits for the mesh's lane.
+  - After `Close` a direct path is allowed to nobody (it fails closed), and a punch request is answered with an error
+    instead of dropped.
+  - What peers said of themselves is on `LiveDevice` (above), which a reset clears, so `Close` has none to drop.
+  - `CallStack` lets a lent binding go at the end of `ResetSessions` and of `Shutdown`; its owner closes it then.
+  - `LiveHost::StartTransport` takes the binding. `CallStack::BindTestMediaPath` and `LocalMeshView` went: a test stands
+    in for the mesh on the binding (`BindTestPath`) and for the transport on the stack (`BindTestTransport`).
+- **Two of CT003's names stay in calls, without the mesh.** `CallMeshGlue` is calls' own ports now (what a call asks of
+  this node, answered by the binding, the app and the stack) and names no mesh type; its tests and a probe outside this
+  repository fill single members of it. `CallDirectPathDeps` holds the transport, live's `LivePairReachDeps` and calls'
+  own policy. `LocalNetworkReaction` stays, deprecated, until C4's removal: it is the way for a stack that makes its own
+  binding.
 
 - **Live's reach signals sit behind a carrier port.** `LiveReachSignaling` holds the mesh's punch exchange and
   relay hint (behind its own `Mesh` part, so its header names no mesh type); calls' `CallReachSignals` is its

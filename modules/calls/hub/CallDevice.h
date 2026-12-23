@@ -1,6 +1,5 @@
 #pragma once
 
-#include "mesh/types/AddressDisclosure.h"
 #include "media/types/IMediaSessionEngine.h"
 #include "calls/CallControlCodec.h"
 #include "calls/types/CallLifecycleTypes.h"

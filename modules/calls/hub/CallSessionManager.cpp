@@ -489,8 +489,7 @@ bool CallSessionManager::AllowsInboundCall(const std::string& caller) const {
       return false;
     case conversation::LiveInvitePolicy::Contacts:
       // No gate wired (tests, tools): nothing to judge by — let it ring.
-      return !device_.MeshGlue().address_disclosure ||
-             device_.MeshGlue().address_disclosure->Snapshot()->contacts.contains(caller);
+      return !device_.MeshGlue().knows_contact || device_.MeshGlue().knows_contact(caller);
   }
   return true;
 }
