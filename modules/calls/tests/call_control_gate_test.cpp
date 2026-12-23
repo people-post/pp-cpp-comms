@@ -16,12 +16,13 @@ TEST(CallControlGateTest, EachTypeHasItsSenders) {
   EXPECT_EQ(WhoMaySend(CallControlType::CallEnded), CallControlSender::OfferedOrInCall);
   for (const auto type :
        {CallControlType::CallAccept, CallControlType::CallDecline, CallControlType::CallLeave,
-        CallControlType::CallRoster, CallControlType::CallMediaKey, CallControlType::CallSfuAttach,
-        CallControlType::CallSfuAttachFailed, CallControlType::CallHopRefuse, CallControlType::CallVideoRefresh,
-        CallControlType::CallCircuitR1, CallControlType::CallPunchOffer, CallControlType::CallPunchAnswer,
-        CallControlType::CallCapsUpdate, CallControlType::CallConnectGiveUp}) {
+        CallControlType::CallRoster, CallControlType::CallSfuAttach, CallControlType::CallSfuAttachFailed,
+        CallControlType::CallHopRefuse, CallControlType::CallVideoRefresh, CallControlType::CallCircuitR1,
+        CallControlType::CallPunchOffer, CallControlType::CallPunchAnswer, CallControlType::CallCapsUpdate,
+        CallControlType::CallConnectGiveUp}) {
     EXPECT_EQ(WhoMaySend(type), CallControlSender::InCall) << static_cast<int>(type) << " steers a call: in it only";
   }
+  EXPECT_EQ(WhoMaySend(CallControlType::CallMediaKey), CallControlSender::Joined) << "the key: from someone joined";
   EXPECT_EQ(WhoMaySend(CallControlType::CallSummary), CallControlSender::Nobody) << "the summary is chat history";
 }
 

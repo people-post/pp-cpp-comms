@@ -121,6 +121,7 @@ private:
                            std::optional<int64_t> relay_server_time_ms);
   /** The control's call (its detail's call_id) has `sender_identity` as initiator or current participant. */
   bool SenderIsInCall(const std::string& detail_json, const std::string& sender_identity) const;
+  bool SenderIsJoined(const std::string& detail_json, const std::string& sender_identity) const;
   /** V053: the call was offered to the sender (a group call): it may ask to join, or say it ended. */
   bool SenderMayJoin(const std::string& detail_json, const std::string& sender_identity) const;
   // Inbound call-control arms — thin delegates to the workflow and the call's media.

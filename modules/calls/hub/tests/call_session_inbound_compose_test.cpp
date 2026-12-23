@@ -2877,6 +2877,229 @@ TEST_F(CallRemovedSetComposeTest, TheRemovalGoesWithEveryKeyRosterAndInvite) {
   EXPECT_EQ(CountIn(CallControlCodec::DecodeInvite(Detail(last_sent_invite_payload_)).value().removals, erin), 1u);
 }
 
+/** Whose word moves a call's key on this device (the call's key gate, inbound). */
+class CallKeySenderTest : public CallRemovedSetComposeTest {
+protected:
+  static constexpr uint8_t kSentByte = 0x5a;
+
+  Roe<void> ReceiveKey(const std::string& call_id, const uint32_t epoch, const std::string& from,
+                       const CallRemovals& removals = {}) {
+    CallMediaKeyDetail key;
+    key.call_id = call_id;
+    key.media_epoch = epoch;
+    key.media_key_id = "mk:sent";
+    key.media_key_b64 = Base64Encode(ByteVector(kCallMediaKeyBytes, kSentByte));
+    key.removals = removals;
+    return Receive(CallControlType::CallMediaKey, CallControlCodec::EncodeMediaKey(key).value(), from);
+  }
+
+  Roe<void> ReceiveInviteWithKey(const std::string& call_id, const uint32_t epoch, const uint8_t key_byte,
+                                 const std::string& from, const std::vector<std::string>& also_joined = {}) {
+    CallInviteDetail invite;
+    invite.call_id = call_id;
+    invite.origin_group_id = "group:g";
+    invite.inviter_identity = from;
+    invite.invitee_identity = local_identity_;
+    invite.media_epoch = epoch;
+    invite.media_key_id = "mk:invite";
+    invite.media_key_b64 = Base64Encode(ByteVector(kCallMediaKeyBytes, key_byte));
+    invite.expires_at = util::NowUnixMs() + kDefaultCallInviteTtlMs;
+    for (const std::string& who : also_joined) {
+      CallRosterEntry entry;
+      entry.identity = who;
+      invite.participants.push_back(entry);
+    }
+    return Receive(CallControlType::CallInvite, CallControlCodec::EncodeInvite(invite).value(), from);
+  }
+
+  void SetRow(const std::string& call_id, const std::string& who, const CallParticipantState state) {
+    CallParticipant row;
+    row.call_id = call_id;
+    row.identity = who;
+    row.state = state;
+    ASSERT_TRUE(sessions_->UpsertParticipant(row));
+  }
+
+  std::optional<ByteVector> StoredKey(const std::string& call_id, const uint32_t epoch) {
+    auto key = keys_->LoadEpochKey(call_id, epoch);
+    return key ? *key : std::nullopt;
+  }
+
+  std::string InitiatorOf(const std::string& call_id) {
+    auto session = sessions_->LoadSession(call_id);
+    return session && session->has_value() ? (*session)->initiator_identity : std::string{};
+  }
+};
+
+// A key is taken only from someone who is in the call now: no row but a joined one counts, whoever placed the call.
+TEST_F(CallKeySenderTest, AKeyIsTakenOnlyFromSomeoneJoined) {
+  const std::string call_id = "call:key-sender";
+  SeedWithGuestIn(call_id, CallParticipantState::Joined);
+  const std::string who = "account:~cara";
+  standings_[who] = MemberStanding(true);
+  const uint32_t before = MediaEpoch(call_id);
+  ASSERT_TRUE(ReceiveKey(call_id, before + 1, who));
+  EXPECT_EQ(MediaEpoch(call_id), before) << "no row";
+  for (const auto state :
+       {CallParticipantState::Invited, CallParticipantState::Ringing, CallParticipantState::Left,
+        CallParticipantState::Declined, CallParticipantState::Missed, CallParticipantState::Removed}) {
+    SetRow(call_id, who, state);
+    ASSERT_TRUE(ReceiveKey(call_id, before + 1, who));
+    EXPECT_EQ(MediaEpoch(call_id), before) << CallParticipantStateToString(state);
+    EXPECT_FALSE(StoredKey(call_id, before + 1)) << "not stored either: " << CallParticipantStateToString(state);
+  }
+  SetRow(call_id, who, CallParticipantState::Joined);
+  ASSERT_TRUE(ReceiveKey(call_id, before + 1, who));
+  EXPECT_EQ(MediaEpoch(call_id), before + 1) << "joined: their key is the call's";
+  EXPECT_EQ(StoredKey(call_id, before + 1), ByteVector(kCallMediaKeyBytes, kSentByte));
+}
+
+// Who placed the call is judged by their row like everyone else.
+TEST_F(CallKeySenderTest, TheInitiatorsKeyIsTakenWhileTheyAreJoined) {
+  const std::string call_id = "call:key-initiator";
+  SeedWithGuestIn(call_id, CallParticipantState::Joined);
+  const std::string initiator = "account:~owner";
+  auto session = sessions_->LoadSession(call_id);
+  ASSERT_TRUE(session && session->has_value());
+  (*session)->initiator_identity = initiator;
+  ASSERT_TRUE(sessions_->UpsertSession(**session));
+  const uint32_t before = MediaEpoch(call_id);
+  ASSERT_TRUE(ReceiveKey(call_id, before + 1, initiator));
+  EXPECT_EQ(MediaEpoch(call_id), before + 1);
+  SetRow(call_id, initiator, CallParticipantState::Left);
+  ASSERT_TRUE(ReceiveKey(call_id, before + 7, initiator));
+  EXPECT_EQ(MediaEpoch(call_id), before + 1);
+  EXPECT_FALSE(StoredKey(call_id, before + 7));
+}
+
+// A key not taken brings nothing else with it: the removals it carries are not taken either.
+TEST_F(CallKeySenderTest, AKeyNotTakenBringsNoRemovals) {
+  const std::string call_id = "call:key-removals";
+  SeedWithGuestIn(call_id, CallParticipantState::Joined);
+  SetRow(call_id, "account:~cara", CallParticipantState::Ringing);
+  standings_["account:~cara"] = MemberStanding(true);
+  ASSERT_TRUE(ReceiveKey(call_id, MediaEpoch(call_id) + 1, "account:~cara", {{"account:~erin", 1}}));
+  EXPECT_EQ(StateOf(call_id, "account:~erin"), CallParticipantState::Joined);
+}
+
+// While a call rings here, another invite to it is taken only from someone in it as this device knows it: the ring keeps
+// its caller, its epoch and its key.
+TEST_F(CallKeySenderTest, ARingingCallTakesAnotherInviteOnlyFromSomeoneJoined) {
+  const std::string call_id = "call:key-ringing";
+  standings_["account:peer"] = OwnerStanding();
+  standings_["account:~bob"] = MemberStanding(true);
+  standings_["account:~cara"] = MemberStanding(true);
+  standings_[local_identity_] = MemberStanding(true);
+  ASSERT_TRUE(ReceiveInviteWithKey(call_id, 2, 0x11, "account:peer", {"account:~bob"}));
+  ASSERT_EQ(MediaEpoch(call_id), 2u);
+
+  ASSERT_TRUE(ReceiveInviteWithKey(call_id, 9, 0x22, "account:~cara"));
+  EXPECT_EQ(MediaEpoch(call_id), 2u);
+  EXPECT_EQ(InitiatorOf(call_id), "account:peer");
+  EXPECT_EQ(StoredKey(call_id, 2), ByteVector(kCallMediaKeyBytes, 0x11));
+  EXPECT_FALSE(StoredKey(call_id, 9));
+
+  ASSERT_TRUE(ReceiveInviteWithKey(call_id, 3, 0x33, "account:~bob")) << "the key moved on; a member invites again";
+  EXPECT_EQ(MediaEpoch(call_id), 3u);
+  EXPECT_EQ(StoredKey(call_id, 3), ByteVector(kCallMediaKeyBytes, 0x33));
+}
+
+// A roster from someone not joined here yet says that they are in, and nothing of the others or of the epoch.
+TEST_F(CallKeySenderTest, ARosterFromSomeoneNotJoinedCountsForThemAlone) {
+  const std::string call_id = "call:key-roster";
+  SeedWithGuestIn(call_id, CallParticipantState::Joined);
+  const std::string who = "account:~cara";
+  standings_[who] = MemberStanding(true);
+  const uint32_t before = MediaEpoch(call_id);
+  CallRosterDetail roster;
+  roster.call_id = call_id;
+  roster.media_epoch = before + 5;
+  for (const auto& [identity, state] : {std::pair{who, CallParticipantState::Joined},
+                                        std::pair{std::string("account:~bob"), CallParticipantState::Left},
+                                        std::pair{std::string("account:~dan"), CallParticipantState::Joined}}) {
+    CallRosterEntry entry;
+    entry.identity = identity;
+    entry.state = state;
+    entry.joined_at = util::NowUnixMs() + 60'000;
+    roster.participants.push_back(entry);
+  }
+  const std::string detail = CallControlCodec::EncodeRoster(roster).value();
+
+  SetRow(call_id, who, CallParticipantState::Left);
+  ASSERT_TRUE(Receive(CallControlType::CallRoster, detail, who));
+  EXPECT_EQ(StateOf(call_id, who), CallParticipantState::Left) << "who left comes back by an invite, not by a roster";
+  EXPECT_EQ(MediaEpoch(call_id), before);
+
+  SetRow(call_id, who, CallParticipantState::Ringing);
+  ASSERT_TRUE(Receive(CallControlType::CallRoster, detail, who));
+  EXPECT_EQ(StateOf(call_id, who), CallParticipantState::Joined) << "their own join";
+  EXPECT_EQ(MediaEpoch(call_id), before) << "not the epoch";
+  EXPECT_EQ(StateOf(call_id, "account:~bob"), CallParticipantState::Joined) << "not the others";
+  auto dan = sessions_->FindParticipant(call_id, "account:~dan");
+  EXPECT_FALSE(dan && dan->has_value());
+}
+
+// Who placed the call and left is out like anyone who left: their controls are not taken.
+TEST_F(CallKeySenderTest, AnInitiatorWhoLeftSteersNothing) {
+  const std::string call_id = "call:initiator-left";
+  SeedWithGuestIn(call_id, CallParticipantState::Joined);
+  const std::string initiator = "account:~owner"; // the group's owner: could remove a guest while in the call
+  auto session = sessions_->LoadSession(call_id);
+  ASSERT_TRUE(session && session->has_value());
+  (*session)->initiator_identity = initiator;
+  ASSERT_TRUE(sessions_->UpsertSession(**session));
+  SetRow(call_id, initiator, CallParticipantState::Left);
+  ASSERT_TRUE(ReceiveRemove(call_id, "account:~erin", initiator));
+  EXPECT_EQ(StateOf(call_id, "account:~erin"), CallParticipantState::Joined);
+  CallRosterDetail roster;
+  roster.call_id = call_id;
+  roster.media_epoch = MediaEpoch(call_id) + 5;
+  CallRosterEntry self;
+  self.identity = initiator;
+  self.state = CallParticipantState::Joined;
+  self.joined_at = util::NowUnixMs() + 60'000;
+  roster.participants = {self};
+  ASSERT_TRUE(Receive(CallControlType::CallRoster, CallControlCodec::EncodeRoster(roster).value(), initiator));
+  EXPECT_EQ(StateOf(call_id, initiator), CallParticipantState::Left);
+  EXPECT_NE(MediaEpoch(call_id), roster.media_epoch);
+  ASSERT_TRUE(ReceiveAccept(call_id, initiator));
+  EXPECT_EQ(StateOf(call_id, initiator), CallParticipantState::Left);
+  EXPECT_EQ(KeysTo(initiator), 0u);
+}
+
+// An invite to a call this device is in changes nothing of it. Once we left, a member still in it may ring us back into
+// it (the invite's caller and key are the new ring's); someone taken out of it may not.
+TEST_F(CallKeySenderTest, AnInviteToACallWeAreInChangesNothing) {
+  const std::string call_id = "call:key-in-call";
+  standings_["account:~bob"] = OwnerStanding();
+  standings_[local_identity_] = MemberStanding(true);
+  SeedConnectedCall(call_id, /*group=*/true, {"account:~bob"});
+  const uint32_t epoch = MediaEpoch(call_id);
+  const auto key = StoredKey(call_id, epoch);
+  const std::string initiator = InitiatorOf(call_id);
+  const auto unchanged = [&](const char* when) {
+    EXPECT_EQ(MediaEpoch(call_id), epoch) << when;
+    EXPECT_EQ(StoredKey(call_id, epoch), key) << when;
+    EXPECT_EQ(InitiatorOf(call_id), initiator) << when;
+    EXPECT_FALSE(StoredKey(call_id, epoch + 1)) << when;
+  };
+  ASSERT_TRUE(ReceiveInviteWithKey(call_id, epoch + 1, 0x22, "account:~bob"));
+  ASSERT_TRUE(ReceiveInviteWithKey(call_id, epoch, 0x22, "account:~bob"));
+  unchanged("in the call");
+  SetRow(call_id, local_identity_, CallParticipantState::Ringing); // the row alone does not decide it
+  ASSERT_TRUE(ReceiveInviteWithKey(call_id, epoch + 1, 0x22, "account:~bob"));
+  unchanged("in the call, its own row behind");
+  SetRow(call_id, local_identity_, CallParticipantState::Joined);
+  ASSERT_TRUE(OnCallsOwner([&] { return device_->Workflow().LeaveCall(call_id, LiveCallEndReason::LocalLeave); }));
+  standings_["account:~cara"] = MemberStanding(true);
+  SetRow(call_id, "account:~cara", CallParticipantState::Removed);
+  ASSERT_TRUE(ReceiveInviteWithKey(call_id, epoch + 3, 0x22, "account:~cara"));
+  unchanged("left; invited by someone taken out");
+  ASSERT_TRUE(ReceiveInviteWithKey(call_id, epoch + 1, 0x33, "account:~bob"));
+  EXPECT_EQ(MediaEpoch(call_id), epoch + 1) << "rung back in";
+  EXPECT_EQ(InitiatorOf(call_id), "account:~bob");
+}
+
 // A device that missed every call_remove (it holds the guest as ringing) learns the removal from the key, from any
 // member (the remover need not be in the call any more): the guest is Removed here, and a roster's newer join stamp
 // takes them back nowhere.

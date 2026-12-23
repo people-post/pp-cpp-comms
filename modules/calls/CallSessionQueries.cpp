@@ -148,10 +148,6 @@ bool SenderIsInCall(const ICallSessionReader& sessions, const std::string& call_
   if (call_id.empty() || sender_identity.empty()) {
     return false;
   }
-  if (auto session = sessions.LoadSession(call_id);
-      session && session->has_value() && (*session)->initiator_identity == sender_identity) {
-    return true;
-  }
   auto participant = sessions.FindParticipant(call_id, sender_identity);
   if (!participant || !participant->has_value()) {
     return false;
@@ -168,6 +164,15 @@ bool SenderIsInCall(const ICallSessionReader& sessions, const std::string& call_
       return false;
   }
   return false;
+}
+
+bool SenderIsJoined(const ICallSessionReader& sessions, const std::string& call_id,
+                    const std::string& sender_identity) {
+  if (call_id.empty() || sender_identity.empty()) {
+    return false;
+  }
+  auto participant = sessions.FindParticipant(call_id, sender_identity);
+  return participant && participant->has_value() && (*participant)->state == CallParticipantState::Joined;
 }
 
 bool SenderMayJoin(const ICallSessionReader& sessions, const std::string& call_id, const std::string& sender_identity) {
@@ -373,8 +378,12 @@ std::vector<RecentCall> RecentCalls(const ICallSessionReader& sessions, const st
 Roe<CallRosterApplied> ApplyCallRosterToStore(const ICallSessionStore& sessions, const CallRosterDetail& roster,
                                               const std::string& local_identity, const std::string& sender_identity) {
   CallRosterApplied applied;
+  // Someone not joined here yet (their accept reaches only who invited them) says one thing by a roster: that they are
+  // in. The others' rows and the epoch are the word of someone joined.
+  const bool own_row_only =
+      !sender_identity.empty() && !call_queries::SenderIsJoined(sessions, roster.call_id, sender_identity);
   bool coordinators = false; // MC003 4: the key's coordinator's roster, recognised by what it carries
-  if (auto session = sessions.LoadSession(roster.call_id); session && session->has_value()) {
+  if (auto session = sessions.LoadSession(roster.call_id); !own_row_only && session && session->has_value()) {
     std::vector<std::string> joined;
     for (const CallRosterEntry& entry : roster.participants) {
       if (entry.state == CallParticipantState::Joined) {
@@ -389,7 +398,7 @@ Roe<CallRosterApplied> ApplyCallRosterToStore(const ICallSessionStore& sessions,
     }
   }
   for (const CallRosterEntry& entry : roster.participants) {
-    if (entry.identity.empty()) {
+    if (entry.identity.empty() || (own_row_only && entry.identity != sender_identity)) {
       continue;
     }
     if (auto held = sessions.FindParticipant(roster.call_id, entry.identity);

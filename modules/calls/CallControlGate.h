@@ -16,8 +16,10 @@ enum class CallControlSender {
   OwnAccount,
   /** Someone in the call, or someone a group call was offered to (V053: join requests, its end). */
   OfferedOrInCall,
-  /** The call's initiator or a current participant. */
+  /** A participant invited, ringing or joined, as this device's row of them stands (the initiator too). */
   InCall,
+  /** Someone joined in the call, as this device's row of them stands; the initiator too (the call's key). */
+  Joined,
   /** Nobody: not signaling here (the summary is chat history). */
   Nobody,
 };

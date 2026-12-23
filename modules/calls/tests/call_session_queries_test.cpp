@@ -70,6 +70,13 @@ TEST_F(CallSessionQueriesTest, WhoIsInTheCall) {
   EXPECT_FALSE(call_queries::SenderIsInCall(*calls_, kCall, "account:eve")) << "never in it";
   EXPECT_FALSE(call_queries::SenderIsInCall(*calls_, "call:other", "account:alice")) << "another call";
 
+  EXPECT_TRUE(call_queries::SenderIsJoined(*calls_, kCall, "account:alice"));
+  EXPECT_TRUE(call_queries::SenderIsJoined(*calls_, kCall, "account:bob"));
+  EXPECT_FALSE(call_queries::SenderIsJoined(*calls_, kCall, "account:carol")) << "ringing";
+  EXPECT_FALSE(call_queries::SenderIsJoined(*calls_, kCall, "account:dave")) << "left";
+  EXPECT_FALSE(call_queries::SenderIsJoined(*calls_, kCall, "account:eve")) << "never in it";
+  EXPECT_FALSE(call_queries::SenderIsJoined(*calls_, "call:other", "account:alice")) << "another call";
+
   EXPECT_EQ(call_queries::JoinedRemoteIdentities(*calls_, kCall, "account:alice"),
             std::vector<std::string>{"account:bob"});
   auto peer = call_queries::FirstRemoteParticipant(*calls_, kCall, "account:alice");

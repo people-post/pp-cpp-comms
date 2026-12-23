@@ -518,6 +518,11 @@ bool CallSessionManager::SenderMaySend(const CallControlType type, const std::st
         return true;
       }
       break;
+    case CallControlSender::Joined:
+      if (SenderIsJoined(detail_json, sender_identity)) {
+        return true;
+      }
+      break;
     case CallControlSender::Nobody:
       log().debug << "call control not signaling here type=" << static_cast<int>(type)
                   << " from=" << pp::logging::LogId(sender_identity);
@@ -678,6 +683,12 @@ bool CallSessionManager::SenderIsInCall(const std::string& detail_json, const st
   auto detail = TryParseObject(detail_json);
   auto call_id = detail ? detail->getString("call_id") : std::nullopt;
   return call_id && call_queries::SenderIsInCall(sessions_, *call_id, sender_identity);
+}
+
+bool CallSessionManager::SenderIsJoined(const std::string& detail_json, const std::string& sender_identity) const {
+  auto detail = TryParseObject(detail_json);
+  auto call_id = detail ? detail->getString("call_id") : std::nullopt;
+  return call_id && call_queries::SenderIsJoined(sessions_, *call_id, sender_identity);
 }
 
 } // namespace pp::calls
