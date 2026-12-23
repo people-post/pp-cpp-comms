@@ -5,7 +5,7 @@
 # new file that needs amp/ or the mesh goes into a binding module, or the design changes first.
 
 [calls]
-# amp/ and mesh proper in calls: calls off the network is a later project.
+# amp/ and mesh proper in calls: projects/calls-through-live empties and closes it.
 calls/hub/CallDevice.h mesh/reach/PeerMediaRelayCaps.h
 calls/hub/CallDirectPath.cpp mesh/l4/shared/MediaFrame.h
 calls/hub/CallDirectPath.h amp/L1/Clock.h
