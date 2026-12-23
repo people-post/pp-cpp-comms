@@ -97,7 +97,6 @@ CallDevice::CallDevice(const IThreadCatalog& threads, IThreadTranscript& transcr
       workflow_(threads, sessions, reads, hop_service_, key_exchange_, billing_, live_calls_, call_media_),
       peer_accounts_(contacts) {
   redirectLogger("CallDevice");
-  live_policy_.SetRanking(&hop_service_.Ranking());
   BindSeat();
   call_media_.BindHopPathFactory([this](const std::string& call_id, const uint64_t serial, LiveSession& session,
                                         std::shared_ptr<std::atomic<bool>> carries) {
@@ -923,7 +922,7 @@ void CallDevice::SetOnRingChangedMesh(RingChangedFn callback) {
 
 void CallDevice::NotePeerMediaRelayCap(const std::string& peer_id, bool media_relay) {
   // Topology owns SoftMigrate nudge (N≥3 / attach-wait only — V038).
-  if (media_relay_caps_.Note(peer_id, media_relay)) {
+  if (device_.NotePeerCaps(peer_id, LivePeerCaps{media_relay})) {
     if (auto active = reads_.ActiveLocalCall(); active && active->has_value()) {
       if (CallMedia* call = call_media_.Find((*active)->call_id)) {
         call->OnPeerMediaRelayCapLearned(peer_id);
@@ -943,11 +942,11 @@ void CallDevice::NoteMeshPeerIdForRelay(const std::string& relay_identity, const
 }
 
 bool CallDevice::PeerHasMediaRelayCap(const std::string& peer_id) const {
-  return media_relay_caps_.Has(peer_id);
+  return device_.PeerIsMediaRelay(peer_id);
 }
 
 std::vector<std::string> CallDevice::ListMediaRelayCapablePeerIds() const {
-  return media_relay_caps_.ListCapable();
+  return device_.MediaRelayPeers();
 }
 
 void CallDevice::NotifyRingChanged() {

@@ -18,7 +18,6 @@
 #include "calls/hub/CallControlClient.h"
 #include "calls/hub/CallDeliveryPorts.h"
 #include "conversation/types/ILiveSessionConversation.h"
-#include "mesh/reach/PeerMediaRelayCaps.h"
 #include "core/people/PeerAccountBook.h"
 #include "calls/hub/CallInitiationBilling.h"
 #include "calls/CallMediaKeyExchange.h"
@@ -320,8 +319,6 @@ private:
   RingChangedFn on_ring_changed_;
   RingChangedFn on_ring_changed_mesh_;
   CallMeshGlue mesh_;
-  /** PeerId → advertised media_relay (V030). Unknown = fail closed. */
-  mesh::PeerMediaRelayCaps media_relay_caps_;
   /** mesh PeerId ↔ account learned from CallAccept / Invite / mDNS, over the contacts. */
   PeerAccountBook peer_accounts_;
   std::optional<CallMediaError> last_media_error_;

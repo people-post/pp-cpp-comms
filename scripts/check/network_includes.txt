@@ -6,7 +6,6 @@
 
 [calls]
 # amp/ and mesh proper in calls: projects/calls-through-live empties and closes it.
-calls/hub/CallDevice.h mesh/reach/PeerMediaRelayCaps.h
 calls/hub/CallDirectPath.cpp mesh/l4/shared/MediaFrame.h
 calls/hub/CallDirectPath.h amp/L1/Clock.h
 calls/hub/CallDirectPath.h mesh/reach/PeerReachCoordinator.h
