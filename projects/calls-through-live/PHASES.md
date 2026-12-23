@@ -26,8 +26,10 @@ call scenarios.
 - [x] The hop service into live: `LiveHopService`, `LiveHopRanking`, `LiveHopPlanning`, `LiveHopPlan` and
       `LiveRelayCaps` (were `CallHop*` and `PeerCapsLogic`), the relay deps (`LiveHopRelayDeps`), the hop words
       (`LiveHopTypes.h`); their tests with them. Planning reads a call's planned hop through a port.
-- [ ] The hop pick and attach half of `CallHopPath` and `PeerMediaRelayCaps` into live; calls ask for a hop and
-      carry the plan in the invite.
+- [x] The hop pick's walk into live (`LiveHopPick`: the ranking for an ask, the register, the circuit reach, the
+      skips, each attach asked of the product, the stale stop); calls say who picks and when, their words, the record.
+- [ ] The attach half of `CallHopPath` and `PeerMediaRelayCaps` into live; calls ask for a hop and carry the plan in
+      the invite.
 - [x] `CallDirectPath`'s reach requests and link kind: through the pair path in live's words (a case and an intent;
       `LivePairLink`).
 - [ ] The rest of the pair's reach into live: the coordinator's other calls in `CallDirectPath` (the upgrade, the

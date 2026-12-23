@@ -1,5 +1,6 @@
 #pragma once
 
+#include "live/hub/LiveHopPick.h"
 #include "live/hub/LiveHopPlanning.h"
 
 #include "live/hub/LivePairEvents.h"
@@ -114,13 +115,9 @@ struct ReleaseDirectAfterAttach {
   CallSfuAttachDetail fanout;
   bool self_hop = false;
 };
-/** A stored step's turn (a deferred step, or the circuit reach answered for a picked hop). */
-struct Continue {
-  uint64_t id = 0;
-};
 } // namespace hop_migrate_event
 
-using HopMigrateEvent = std::variant<hop_migrate_event::ReleaseDirectAfterAttach, hop_migrate_event::Continue>;
+using HopMigrateEvent = std::variant<hop_migrate_event::ReleaseDirectAfterAttach>;
 
 /** The topology controller's own events. */
 namespace hop_path_event {
@@ -156,9 +153,9 @@ struct ProbeDue {
 } // namespace hop_path_event
 
 /** The relay seat's own events (an attach's answer, the transport lost) come first: the seat takes them back. */
-using HopPathEvent =
-    std::variant<LiveRelaySeatEvent, LiveRelayPathEvent, hop_path_event::RefuseGuest, hop_path_event::Continue,
-                 hop_path_event::SeatLostLong, hop_path_event::PeerProbed, hop_path_event::ProbeDue, HopMigrateEvent>;
+using HopPathEvent = std::variant<LiveRelaySeatEvent, LiveRelayPathEvent, hop_path_event::RefuseGuest,
+                                  hop_path_event::Continue, hop_path_event::SeatLostLong, hop_path_event::PeerProbed,
+                                  hop_path_event::ProbeDue, HopMigrateEvent, LiveHopPickEvent>;
 
 /** The 1:1 path's (CallDirectPath) own events. */
 /** What the 1:1 connect sequence (`LivePairPath`) reports to itself. */

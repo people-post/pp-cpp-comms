@@ -983,6 +983,7 @@ resume: change 1), A3 (`stopping_`: E and the path's Stopped).
 | pp-cpp-mesh `reach/SignalingPunchExchange.*`, `CircuitR1Hint.h` | H012 punch over a signaling carrier (offer / answer epochs, bursts); H011 R1 hint (kept until a carrier exists) — carrier-agnostic |
 | `modules/calls/hub/CallReachSignals.*` | Call-control as their carrier to the active call's peer, plus the K005 caps update; the session manager routes the inbound types to it |
 | `modules/live/hub/LiveHopRanking.*` | Media hops ranked (contacts ∪ directory ∪ DHT ∪ seeds, V030 ads, dialable), hop scope / LAN confirmation for the call's peers — shared by Topology, SoftMigrate and planning |
+| `modules/live/hub/LiveHopPick.*` | A session's hop pick: the relays ranked for an ask (scope, LAN, prefer-local, the named or planned hop first), walked in order (register, circuit reach, skips), each attach asked of the product; the hop that holds, each failure, or a stale stop |
 | `modules/live/hub/LiveHopPlanning.*` | V050: planned hop at StartCall, invitee probes while ringing, accept reports, join resolution (keep / one adjustment / refuse), hop-hint member filter |
 | `modules/live/LivePathMobility.*` | k6: this device's mobility class (attachment, rebinds, override, timed re-evaluation) and each call peer's → the call's path policy; the stack reacts to a flip (caps update + re-plan) |
 | `modules/calls/CallScreen.*` | The screen model and `DecideInCallStatus` (the in-call status line, pure) |

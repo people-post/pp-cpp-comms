@@ -54,6 +54,14 @@ Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
   helpers that read a peer id off an address went to calls' hub with their test, because they use the relay caps'
   parser. `[calls]` lost 11 entries.
 
+- **The hop pick walks in live.** `LiveHopPick` (one per relay path) ranks the relays for an ask (the session's
+  other members, a named hop, the invite's planned hop) and walks them: it registers a seed's address, reaches a hop
+  by circuit, skips one not dialable or one another dial holds, and asks the product to attach to each in turn. Its
+  verdict is the hop that holds, each failure, or a stale stop when the relay path moved on. Calls keep who picks
+  (`DecideSoftMigrate`), the re-pick on the current hop, their words before each attach, the attach itself (still
+  calls' seat notice), the record and the group's relay announce. A walk's continuations are the pick's own events;
+  calls' `hop_migrate_event::Continue` went.
+
 ## Settled in review
 
 - The mesh side read by its owner: no mesh change; all five of step 3's inherited choices can be kept; a relay serving

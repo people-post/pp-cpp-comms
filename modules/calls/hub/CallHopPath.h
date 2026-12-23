@@ -4,6 +4,7 @@
 #include "calls/types/CallLifecycleTypes.h"
 #include "calls/CallControlCodec.h"
 #include "calls/CallGroupRelay.h"
+#include "live/hub/LiveHopPick.h"
 #include "live/hub/LiveHopPlan.h"
 #include "calls/ICallSessionReader.h"
 #include "calls/hub/ICallSessionNotes.h"
@@ -264,9 +265,6 @@ private:
    * attach wait, subscriptions and the deferred attach settled, the ring refreshed) — nothing more to do.
    */
   bool SettleFinishedMigrate(const std::string& call_id);
-  /** Local advertise MA + InferHopScope for SoftMigrate (V035). */
-  LiveHopScope InferScopeForCall(const std::string& call_id, const std::string& local_identity) const;
-  bool LanReachabilityConfirmedForCall(const std::string& call_id, const std::string& local_identity) const;
   /** Joined remotes of the call (local excluded) — the peers SoftMigrate scope / LAN checks cover. */
   std::vector<std::string> JoinedRemoteIdentities(const std::string& call_id, const std::string& local_identity) const;
   bool IsActiveCallForTopology(const std::string& call_id) const;
@@ -410,7 +408,7 @@ private:
   /** The path manager's timers, back from the queue. */
   void HandlePathEvent(LiveRelayPathEvent& event);
 
-  // SoftMigrate steps (MaybeSoftMigrateToSfuAsync → gate → control thread → pick hops in order).
+  // SoftMigrate steps (MaybeSoftMigrateToSfuAsync → gate → control thread → live's pick walks the hops in order).
   /** False when the arming state settles the request here (`on_done` already called). */
   bool PassSoftMigrateArmingGate(const std::string& call_id, SoftMigrateTrigger trigger,
                                  const std::string& prefer_hop_peer_id, const std::function<void(Roe<void>)>& on_done);
@@ -420,12 +418,13 @@ private:
                                            const std::vector<CallParticipant>& participants);
   /** Re-pick while attached: true when settled on the current hop, false after detaching to re-pick. */
   bool SettleRepickOnCurrentHop(HopPick& pick, const std::string& prefer_hop_peer_id);
-  std::vector<mesh::MeshHopCandidate> RankHopsForSoftMigrate(HopPick& pick, const std::string& prefer_hop_peer_id);
-  void TryPickHop(std::shared_ptr<HopPick> pick, size_t index);
-  void FailHopPick(HopPick& pick);
-  void AttachPickedHop(std::shared_ptr<HopPick> pick, size_t index);
-  void OnPickedHopAttached(const std::shared_ptr<HopPick>& pick, size_t index, const CallSfuAttachDetail& attach,
-                           Roe<void> attached);
+  /** The walk's verdict (live's pick): the hop recorded and announced, or the pick's failure in calls' words. */
+  void OnHopPicked(HopPick& pick, LiveHopPick::Result result);
+  /** Live's ask for this pick: the call's other members, the named hop or the invite's planned one. */
+  LiveHopAsk HopAskFor(const HopPick& pick, const std::string& prefer_hop_peer_id) const;
+  /** Walk `ranked` with live's pick: calls' words before each attach, calls' attach, the verdict to `OnHopPicked`. */
+  void WalkHops(std::shared_ptr<HopPick> pick, const LiveHopAsk& ask, std::vector<LiveRelayCandidate> ranked);
+  void FailHopPick(HopPick& pick, const std::vector<std::string>& failures);
   void RecordPickedHop(HopPick& pick, const std::string& hop_peer_id);
 
   // Hop attach steps (AttachLocalToSfuAsync → claim → key → local hop / relay → CompleteHopAttach on the calls owner).
@@ -560,6 +559,8 @@ private:
    * decides, and what the call does about what it reports.
    */
   LiveRelayPath& path_ = OpenRelayPath();
+  /** The hop pick on this path (live's; calls say who picks and when). */
+  LiveHopPick pick_{relay_deps_, ranking_, policy_, path_};
 };
 
 } // namespace pp::calls
