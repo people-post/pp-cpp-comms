@@ -122,9 +122,9 @@ Each old member works until the removal, and names its replacement in its doc co
    after `ResetSessions`, or after `Shutdown`, and before the mesh's objects go.
 2. **`LiveMeshNetwork::OnLocalNetworkChanged`** in place of `ReactCallsToNetworkChange`, right after the app's own
    `MeshHost::OnLocalNetworkChanged`, with the same change (null when the mesh made nothing of it). With 1, or not at
-   all: a lent binding tells the calls itself, so making both calls would count each change twice. The old call reached
-   the stack at any time; the binding tells only a stack that has its sessions. Start to watch the network after
-   `BuildSessions` and stop before `ResetSessions`, or the first state a watch reports is lost.
+   all: a lent binding tells the calls itself, so making both calls would count each change twice. The binding
+   keeps the last attachment for a stack built later, so the watch may start any time after the make; an app that
+   watches on across bindings tells each new one the current state once.
 3. **`SetCallInvitePolicy`**, `BlockedCallInvite::policy` and `HubPolicyPrefs::live_invite_policy` in place of
    `SetInboundCallAudience`, `audience` and `live_session_invite_policy`; the stored names read and written with
    `LiveInvitePolicyFromName` and `LiveInvitePolicyName` are the same ones.

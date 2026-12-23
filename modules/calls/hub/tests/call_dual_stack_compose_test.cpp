@@ -1378,15 +1378,17 @@ TEST_F(CallDualStackComposeTest, ALentNetworkBringsItsNewsAndIsLetGoWithTheSessi
   offer_.stack->AbortCallMediaForShutdown();
   offer_.stack->FinishMeshStop();
 
+  // The next profile's binding hears the device's network before the sessions are built on it.
   BindSideNetwork(offer_);
+  NetworkState wifi;
+  wifi.online = true;
+  wifi.transport = NetworkTransport::Wifi;
+  offer_.network->OnLocalNetworkChanged(wifi, nullptr);
   offer_.deps.network = offer_.network.get();
   offer_.stack->BuildSessions(offer_.deps);
   AppRuntime::RunUIAndOwnerTasks();
   EXPECT_TRUE(offer_.ui->Available());
-  NetworkState wired;
-  wired.online = true;
-  wired.transport = NetworkTransport::Wifi;
-  offer_.network->OnLocalNetworkChanged(wired, nullptr);
+  EXPECT_NE(offer_.stack->LocalMobility(), MobilityClass::Mobile) << "told when the stack came to it";
   offer_.network->OnLocalNetworkChanged(cellular, nullptr);
   AppRuntime::RunUIAndOwnerTasks();
   EXPECT_EQ(offer_.stack->LocalMobility(), MobilityClass::Mobile) << "heard through the new binding";

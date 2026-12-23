@@ -263,6 +263,42 @@ TEST_F(LiveMeshNetworkTest, ANetworkChangeReachesEachProductOnceAsTheMeshDecided
   EXPECT_FALSE(first[1].moved);
 }
 
+// A watch may report before a product is built (its first state comes once): who subscribes later is told what holds now.
+TEST_F(LiveMeshNetworkTest, AProductThatComesLaterHearsWhatTheDeviceIsAttachedTo) {
+  NetworkState wifi;
+  wifi.online = true;
+  wifi.transport = NetworkTransport::Wifi;
+  NetworkState cellular = wifi;
+  cellular.transport = NetworkTransport::Cellular;
+  mesh::LocalNetworkChange moved;
+  moved.was_online = true;
+  moved.online = true;
+  moved.attachment_changed = true;
+
+  auto network = Make();
+  std::vector<LiveNetworkChange> early;
+  ASSERT_TRUE(network->Subscribe({.on_network_change = [&](const LiveNetworkChange& c) { early.push_back(c); }}));
+  EXPECT_TRUE(early.empty()) << "not told yet: nothing is guessed";
+  network->OnLocalNetworkChanged(wifi, nullptr);
+  network->OnLocalNetworkChanged(cellular, &moved);
+  EXPECT_EQ(early.size(), 2u);
+
+  std::vector<LiveNetworkChange> late;
+  ASSERT_TRUE(network->Subscribe({.on_network_change = [&](const LiveNetworkChange& c) { late.push_back(c); }}));
+  ASSERT_EQ(late.size(), 1u) << "the last one only";
+  EXPECT_TRUE(late[0].attachment.cellular);
+  EXPECT_FALSE(late[0].changed) << "no change for a product that had no paths then: no churn, no re-dial";
+  EXPECT_FALSE(late[0].moved);
+  EXPECT_EQ(early.size(), 2u) << "nobody else hears it again";
+  EXPECT_TRUE(network->Subscribe({})) << "a product that takes no network news";
+
+  network->Close();
+  network = Make(); // the next profile's: it was told nothing
+  std::vector<LiveNetworkChange> next;
+  ASSERT_TRUE(network->Subscribe({.on_network_change = [&](const LiveNetworkChange& c) { next.push_back(c); }}));
+  EXPECT_TRUE(next.empty());
+}
+
 TEST_F(LiveMeshNetworkTest, ARelayIsWhoSaidSoOrWhoTheDirectoryLists) {
   LiveMeshNetwork::Deps deps = Deps();
   const auto row = [](const std::string& peer, const bool relay) {
