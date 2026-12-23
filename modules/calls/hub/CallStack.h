@@ -173,6 +173,8 @@ public:
   MobilityClass LocalMobility() const { return mobility_.LocalClass(); }
   /** k6: the path policy of a call (calls owner). */
   /** Privacy: who may call us (applied on the calls owner). */
+  void SetCallInvitePolicy(conversation::LiveInvitePolicy policy);
+  /** Deprecated: use `SetCallInvitePolicy` (calls-through-live CT006); goes in a later release. */
   void SetInboundCallAudience(mesh::InboundAudience audience);
   /** CallSessionManager::SetOnInviteBlocked, kept here so a rebuilt session manager has it too. */
   void SetOnInviteBlocked(std::function<void(const BlockedCallInvite&)> callback);
@@ -302,7 +304,7 @@ private:
   CallsLoop loop_{executor_, [this](CallStackEvent& event) { Dispatch(event); }};
   CallStackDeps deps_;
   /** Written by the owner of the settings (UI), read when the calls owner rebuilds its session manager. */
-  std::atomic<mesh::InboundAudience> inbound_call_audience_{mesh::InboundAudience::Everyone};
+  std::atomic<conversation::LiveInvitePolicy> inbound_call_policy_{conversation::LiveInvitePolicy::Everyone};
   /** The GUI's listener for dropped invites (owner thread). */
   std::function<void(const BlockedCallInvite&)> on_invite_blocked_;
   std::function<void(const CallDataEvent&)> on_call_data_;

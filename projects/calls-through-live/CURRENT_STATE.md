@@ -28,6 +28,15 @@ Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
 - **The relay seat in live's words is `LiveRelaySeatRequest`,** which gained `publishers`; the port's `SeatAsk` gives
   it, the old `SeatRequest` answers only while a product gives none.
 
+## What C2 changed in the design
+
+- **Who may call takes new member names beside the old.** A member's type cannot be deprecated in place, so records'
+  word arrives as `HubPolicyPrefs::live_invite_policy`, `BlockedCallInvite::policy` and
+  `CallStack::SetCallInvitePolicy` (and the session manager's), beside the mesh-typed members, which are deprecated by
+  doc comment and bridged (`LiveInvitePolicyOf`, `InboundAudienceOf` in CallTypes.h). Calls hold records' word inside.
+  The old members and the bridges go in C4's removal; messaging's `[mesh-types]` entry for `HubPolicyPrefs.h` goes
+  with them, so C3's check follows that removal.
+
 ## Settled in review
 
 - The mesh side read by its owner: no mesh change; all five of step 3's inherited choices can be kept; a relay serving

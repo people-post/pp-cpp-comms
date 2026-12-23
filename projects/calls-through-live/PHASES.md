@@ -36,8 +36,8 @@ call scenarios.
       `Close()` unbinds both hooks and drops what the binding learned; tests for the refusals, the teardown (in the
       sanitizer job), a remake for the next profile, a call on a closed binding, and the network change's order and
       its no-decision case (DESIGN § Where the mesh is wired).
-- [ ] `LiveInvitePolicy` (CT006) in conversation/types with its name functions and their test; messaging's preference
-      and calls take it together.
+- [x] `LiveInvitePolicy` (CT006) in conversation/types with its name functions and their test; messaging's preference
+      and calls take it together (beside the mesh's word, deprecated: CURRENT_STATE § What C2 changed).
 
 ## C3 — The check
 

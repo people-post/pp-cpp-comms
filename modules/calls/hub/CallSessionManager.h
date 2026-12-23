@@ -93,7 +93,9 @@ public:
                                 std::optional<int64_t> relay_created_at_ms = std::nullopt,
                                 std::optional<int64_t> relay_server_time_ms = std::nullopt);
   /** Privacy: who may call us; an invite from outside is dropped silently. */
-  void SetInboundCallAudience(mesh::InboundAudience audience) { inbound_call_audience_ = audience; }
+  void SetCallInvitePolicy(conversation::LiveInvitePolicy policy) { inbound_call_policy_ = policy; }
+  /** Deprecated: use `SetCallInvitePolicy` (calls-through-live CT006); goes in a later release. */
+  void SetInboundCallAudience(mesh::InboundAudience audience) { SetCallInvitePolicy(LiveInvitePolicyOf(audience)); }
   /**
    * An invite the audience dropped, told to this device (on the calls owner); nothing goes to the caller. Ones
    * dropped while no callback is set (the newest kUnclaimedBlockedKept) are handed to the callback when it is set.
@@ -158,7 +160,7 @@ private:
   CallControlClient& control_;
   CallMediaKeyExchange& key_exchange_;
   CallReachSignals& reach_signals_;
-  mesh::InboundAudience inbound_call_audience_ = mesh::InboundAudience::Everyone;
+  conversation::LiveInvitePolicy inbound_call_policy_ = conversation::LiveInvitePolicy::Everyone;
   std::function<void(const BlockedCallInvite&)> on_invite_blocked_;
   /** Dropped while on_invite_blocked_ was unset, oldest first (at most kUnclaimedBlockedKept). */
   std::deque<BlockedCallInvite> unclaimed_blocked_;

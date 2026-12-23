@@ -364,7 +364,7 @@ TEST_F(CallUiBackendStackTest, AvailableAndSessionsIdentityStable) {
 // Privacy: "who can call me" — with contacts only, a stranger's invite never rings (and nothing is sent back); a
 // contact's does.
 TEST_F(CallUiBackendStackTest, ContactsOnlyCallAudienceDropsAStrangersInvite) {
-  stack_->SetInboundCallAudience(mesh::InboundAudience::ContactsOnly);
+  stack_->SetCallInvitePolicy(conversation::LiveInvitePolicy::Contacts);
   AppRuntime::RunUIAndOwnerTasks();
   const int sent_before = sent_control_;
   ASSERT_TRUE(IngestInvite("call:stranger"));
@@ -388,14 +388,14 @@ TEST_F(CallUiBackendStackTest, ContactsOnlyCallAudienceDropsAStrangersInvite) {
 // to the caller.
 TEST_F(CallUiBackendStackTest, AnInviteTheAudienceDropsIsToldToTheUiOnce) {
   ListenForBlocked();
-  stack_->SetInboundCallAudience(mesh::InboundAudience::ContactsOnly);
+  stack_->SetCallInvitePolicy(conversation::LiveInvitePolicy::Contacts);
   const int sent_before = sent_control_;
   ASSERT_TRUE(IngestInvite("call:stranger"));
   AppRuntime::RunUIAndOwnerTasks();
   ASSERT_EQ(blocked_.size(), 1u);
   EXPECT_EQ(blocked_[0].call_id, "call:stranger");
   EXPECT_EQ(blocked_[0].sender_identity, "account:peer");
-  EXPECT_EQ(blocked_[0].audience, mesh::InboundAudience::ContactsOnly);
+  EXPECT_EQ(blocked_[0].policy, conversation::LiveInvitePolicy::Contacts);
   EXPECT_FALSE(blocked_[0].from_group);
   EXPECT_FALSE(blocked_[0].expired);
   EXPECT_EQ(sent_control_, sent_before) << "the caller was told";
@@ -407,17 +407,19 @@ TEST_F(CallUiBackendStackTest, NobodyDropsAContactsInviteAndSaysSo) {
   with_peer.audience = mesh::DirectAudience::Everyone;
   with_peer.contacts.insert("account:peer");
   disclosure_.Publish(with_peer);
+  // Through the deprecated setter (calls-through-live CT006): it still applies, and both words say Nobody.
   stack_->SetInboundCallAudience(mesh::InboundAudience::Nobody);
   ASSERT_TRUE(IngestInvite("call:contact"));
   AppRuntime::RunUIAndOwnerTasks();
   ASSERT_EQ(blocked_.size(), 1u);
   EXPECT_EQ(blocked_[0].call_id, "call:contact");
+  EXPECT_EQ(blocked_[0].policy, conversation::LiveInvitePolicy::Nobody);
   EXPECT_EQ(blocked_[0].audience, mesh::InboundAudience::Nobody);
 }
 
 TEST_F(CallUiBackendStackTest, EveryoneDropsNothingAndTellsNothing) {
   ListenForBlocked();
-  stack_->SetInboundCallAudience(mesh::InboundAudience::Everyone);
+  stack_->SetCallInvitePolicy(conversation::LiveInvitePolicy::Everyone);
   ASSERT_TRUE(IngestInvite("call:anyone"));
   ui_->Apply(CallLifecycleEvent::InviteSeen, "call:anyone");
   AppRuntime::RunUIAndOwnerTasks();
@@ -427,7 +429,7 @@ TEST_F(CallUiBackendStackTest, EveryoneDropsNothingAndTellsNothing) {
 
 TEST_F(CallUiBackendStackTest, OtherCallControlDroppedFromAStrangerIsNotABlockedCall) {
   ListenForBlocked();
-  stack_->SetInboundCallAudience(mesh::InboundAudience::ContactsOnly);
+  stack_->SetCallInvitePolicy(conversation::LiveInvitePolicy::Contacts);
   auto ended = CallControlCodec::BuildSystemMessage("thread:inbox", CallControlType::CallEnded, "Call ended",
                                                     R"({"call_id":"call:nobody-has"})", "account:peer");
   ASSERT_TRUE(ended);
@@ -440,7 +442,7 @@ TEST_F(CallUiBackendStackTest, OtherCallControlDroppedFromAStrangerIsNotABlocked
 
 TEST_F(CallUiBackendStackTest, AnInviteFromOurOwnAccountIsNeverToldAsBlocked) {
   ListenForBlocked();
-  stack_->SetInboundCallAudience(mesh::InboundAudience::Nobody);
+  stack_->SetCallInvitePolicy(conversation::LiveInvitePolicy::Nobody);
   CallInviteDetail invite = StrangerInvite("call:sibling");
   invite.inviter_identity = local_identity_;
   ASSERT_TRUE(IngestInviteDetail(invite, local_identity_));
@@ -450,7 +452,7 @@ TEST_F(CallUiBackendStackTest, AnInviteFromOurOwnAccountIsNeverToldAsBlocked) {
 
 TEST_F(CallUiBackendStackTest, ADroppedGroupCallInviteSaysItIsAGroups) {
   ListenForBlocked();
-  stack_->SetInboundCallAudience(mesh::InboundAudience::ContactsOnly);
+  stack_->SetCallInvitePolicy(conversation::LiveInvitePolicy::Contacts);
   CallInviteDetail invite = StrangerInvite("call:group");
   invite.origin_group_id = "group:g1";
   ASSERT_TRUE(IngestInviteDetail(invite));
@@ -461,7 +463,7 @@ TEST_F(CallUiBackendStackTest, ADroppedGroupCallInviteSaysItIsAGroups) {
 
 TEST_F(CallUiBackendStackTest, ADroppedInviteTooOldToRingIsMarkedExpired) {
   ListenForBlocked();
-  stack_->SetInboundCallAudience(mesh::InboundAudience::ContactsOnly);
+  stack_->SetCallInvitePolicy(conversation::LiveInvitePolicy::Contacts);
   CallInviteDetail invite = StrangerInvite("call:old");
   invite.expires_at = util::NowUnixMs() - kCallInviteWireSkewSlackMs - 60'000; // the workflow would not ring it
   ASSERT_TRUE(IngestInviteDetail(invite));
@@ -472,7 +474,7 @@ TEST_F(CallUiBackendStackTest, ADroppedInviteTooOldToRingIsMarkedExpired) {
 
 // A cold start from the call's alert: the invite may be fetched and dropped before the GUI listens.
 TEST_F(CallUiBackendStackTest, AnInviteDroppedBeforeAnyoneListensIsToldOnceWhenTheyDo) {
-  stack_->SetInboundCallAudience(mesh::InboundAudience::ContactsOnly);
+  stack_->SetCallInvitePolicy(conversation::LiveInvitePolicy::Contacts);
   ASSERT_TRUE(IngestInvite("call:early"));
   AppRuntime::RunUIAndOwnerTasks();
   EXPECT_TRUE(blocked_.empty());
@@ -485,7 +487,7 @@ TEST_F(CallUiBackendStackTest, AnInviteDroppedBeforeAnyoneListensIsToldOnceWhenT
 
 TEST_F(CallUiBackendStackTest, ARebuiltSessionManagerStillTellsTheListener) {
   ListenForBlocked();
-  stack_->SetInboundCallAudience(mesh::InboundAudience::ContactsOnly);
+  stack_->SetCallInvitePolicy(conversation::LiveInvitePolicy::Contacts);
   stack_->ResetSessions();
   stack_->BuildSessions(deps_);
   ASSERT_TRUE(ui_->Available());
@@ -498,7 +500,7 @@ TEST_F(CallUiBackendStackTest, ARebuiltSessionManagerStillTellsTheListener) {
 
 TEST_F(CallUiBackendStackTest, AnInviteFromOurOwnAccountIsNotReported) {
   ListenForBlocked();
-  stack_->SetInboundCallAudience(mesh::InboundAudience::ContactsOnly);
+  stack_->SetCallInvitePolicy(conversation::LiveInvitePolicy::Contacts);
   CallInviteDetail invite = StrangerInvite("call:own");
   invite.inviter_identity = local_identity_;
   ASSERT_TRUE(IngestInviteDetail(invite, local_identity_));

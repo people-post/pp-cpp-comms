@@ -167,13 +167,17 @@ void CallStack::NotifyPathPolicyChangedOnOwner(const std::string& call_id) {
   }
 }
 
-void CallStack::SetInboundCallAudience(const mesh::InboundAudience audience) {
-  inbound_call_audience_.store(audience, std::memory_order_relaxed);
-  executor_.RunAndWait([this, audience]() {
+void CallStack::SetCallInvitePolicy(const conversation::LiveInvitePolicy policy) {
+  inbound_call_policy_.store(policy, std::memory_order_relaxed);
+  executor_.RunAndWait([this, policy]() {
     if (call_sessions_) {
-      call_sessions_->SetInboundCallAudience(audience);
+      call_sessions_->SetCallInvitePolicy(policy);
     }
   });
+}
+
+void CallStack::SetInboundCallAudience(const mesh::InboundAudience audience) {
+  SetCallInvitePolicy(LiveInvitePolicyOf(audience));
 }
 
 void CallStack::SetDevFailCallRead(std::function<bool()> fail) {
@@ -493,8 +497,8 @@ void CallStack::BuildSessionsOnOwner(const CallStackDeps& deps) {
   call_sessions_->AbandonOrphanedCallsAfterRestart();
   call_device_->SetOnRingChangedMesh([this]() { SyncHubEphemeralListen(); });
   call_device_->SetMeshGlue(MakeMeshGlue());
-  call_sessions_->SetInboundCallAudience(
-      inbound_call_audience_.load(std::memory_order_relaxed)); // a rebuilt session manager keeps the choice
+  call_sessions_->SetCallInvitePolicy(
+      inbound_call_policy_.load(std::memory_order_relaxed)); // a rebuilt session manager keeps the choice
   if (on_invite_blocked_) {
     call_sessions_->SetOnInviteBlocked(on_invite_blocked_); // and the GUI's listener
   }
