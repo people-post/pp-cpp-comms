@@ -278,8 +278,8 @@ protected:
     // The manager owns the 1:1 path, as in the product: attach it on the fake transport.
     CallDirectPathDeps direct;
     direct.transport = transport_.get();
-    direct.dial = dial_.get();
-    direct.lane = AppRuntime::MakeLaneForTesting(); // stands in for the mesh's io lane
+    direct.reach.dial = dial_.get();
+    direct.reach.lane = AppRuntime::MakeLaneForTesting(); // stands in for the mesh's io lane
     device_->AttachDirectPath(std::move(direct));
 
     dial_->force_dialable["account:peer"] = true;

@@ -105,8 +105,8 @@ void LiveSession::CloseRelayPath() {
   frame_channel_.reset();
 }
 
-LivePairPath& LiveSession::OpenPairPath(const LivePairPathSpec spec) {
-  pair_path_ = std::make_unique<LivePairPath>(session_id_, policy_, *spec.transport, *spec.reach);
+LivePairPath& LiveSession::OpenPairPath(const LivePairPathSpec& spec) {
+  pair_path_ = std::make_unique<LivePairPath>(session_id_, policy_, *spec.transport, spec.reach, *spec.wait_clock);
   return *pair_path_;
 }
 
@@ -135,13 +135,6 @@ void LiveSession::LeaveSeat() {
 void LiveSession::StopRelayPath() {
   if (relay_path_) {
     relay_path_->Stop();
-  }
-}
-
-void LiveSession::ConnectPair(LivePairConnectRequest request, LivePairConnectHooks hooks) {
-  ++path_epoch_; // a connect supersedes the pair's earlier work
-  if (pair_path_) {
-    pair_path_->Start(std::move(request), std::move(hooks), path_epoch_);
   }
 }
 

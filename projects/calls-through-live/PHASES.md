@@ -33,9 +33,9 @@ call scenarios.
 - [x] `PeerMediaRelayCaps` into live (`LiveDevice::NotePeerCaps`).
 - [x] `CallDirectPath`'s reach requests and link kind: through the pair path in live's words (a case and an intent;
       `LivePairLink`).
-- [ ] The rest of the pair's reach into live: the coordinator's other calls in `CallDirectPath` (the upgrade, the
-      dial key, forget and release), and the group probes' reach. The reach coordinator itself moves to
-      `LiveMeshNetwork` with the binding.
+- [x] The rest of the pair's reach into live: `LivePairPath` owns the coordinator and is the only one to call it (the
+      punch, the dial key, forget and release, the seed park's outcome), over `LivePairReachDeps`; the group probes'
+      reach is `LivePeerProbe`; the 1:1 path's sender instance is live's. `LiveMeshNetwork` makes the deps.
 - [x] Calls give their seat by `SeatAsk`; `ILiveRelayPathHost::SeatRequest` goes.
 - [x] The relays leave the product's port (`ILivePolicy::RelayCandidates`, the `LiveRelayCandidate` alias): the pick
       reads live's ranking; an ask names a hop to avoid.

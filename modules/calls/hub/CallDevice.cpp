@@ -138,22 +138,14 @@ void CallDevice::ReachPeer(const std::string& identity, std::function<void(bool)
     done(false); // no mesh to probe through: nothing is concluded from it
     return;
   }
-  if (!probe_reach_) {
-    probe_reach_ = std::make_unique<mesh::PeerReachCoordinator>(direct_deps_.Reach());
+  if (!peer_probe_) {
+    peer_probe_ = std::make_unique<LivePeerProbe>(direct_deps_.reach);
   }
   std::string key = identity;
   if (auto mapped = MeshPeerIdForAccount(identity); mapped && mapped->has_value() && !(*mapped)->empty()) {
     key = **mapped;
   }
-  mesh::PeerReachRequest request;
-  request.keys.push_back(key);
-  request.mode = mesh::PeerReachMode::Reach;
-  // The circuit beside the dial from the start: a live member answers within the probe's budget even when only the
-  // relay reaches it (kOwnerProbeBudgetMs).
-  request.race_circuit = true;
-  (void)probe_reach_->Ensure(std::move(request), [done = std::move(done)](mesh::PeerReachCoordinator::ReachRoe r) {
-    done(static_cast<bool>(r));
-  });
+  peer_probe_->Probe(key, std::move(done)); // answers within the round's budget (kOwnerProbeBudgetMs)
 }
 
 void CallDevice::OnHopReport(const HopReport& report) {
@@ -616,7 +608,7 @@ void CallDevice::AttachDirectPath(CallDirectPathDeps deps) {
     call_media_.ForEachDirectPath([&deps](CallDirectPath& path) { path.AttachReach(deps); });
   }
   live_policy_.SetPathPolicySource(deps.path_policy); // the 1:1 paths built or kept ask it (k6)
-  probe_reach_.reset();                               // it rode the old deps
+  peer_probe_.reset();                                // it rode the old deps
   direct_deps_ = std::move(deps);
   call_media_.BindDirectPathFactory([this](const std::string& call_id, const uint64_t serial, LiveSession& session,
                                            std::shared_ptr<std::atomic<bool>> carries) {
@@ -632,7 +624,7 @@ std::unique_ptr<CallDirectPath> CallDevice::MakeDirectPath(const std::string& ca
   }
   // The path's clocks are this process's: the one util::MonotonicNowMs reads, and steady_clock for its short waits.
   auto path = std::make_unique<CallDirectPath>(call_id, AsDirectPathQueries(), sessions_, media_keys_, session,
-                                               *direct_deps_.transport, direct_deps_.Reach(),
+                                               *direct_deps_.transport, direct_deps_.reach,
                                                MonotonicNowClock::Process(), MonotonicClock::Process());
   path->SetOutbox(outbox_.For<DirectPathEvent>([call_id, serial](DirectPathEvent event) {
     return SessionEvent{session_event::ForDirectPath{call_id, serial, std::move(event)}};
@@ -757,7 +749,7 @@ void CallDevice::DropDirectPath() {
   call_media_.BindDirectPathFactory({});
   device_.DropDoorway();
   call_media_.DropDirectPaths();
-  probe_reach_.reset();
+  peer_probe_.reset();
   direct_deps_ = {};
 }
 

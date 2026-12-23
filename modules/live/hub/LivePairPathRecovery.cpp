@@ -24,7 +24,7 @@ PathKeepingInput LivePairPath::Keeping(const Facts& facts, const bool armed) con
   in.has_call = facts.has_session;
   in.on_relay = facts.on_relay;
   in.already_for_call = armed && facts.same_session;
-  in.has_circuit_reach = facts.has_circuit_reach;
+  in.has_circuit_reach = HasCircuitReach();
   return in;
 }
 

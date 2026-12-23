@@ -1,6 +1,7 @@
 // live-sessions S3: a pair leg's connect sequence (from calls' call_media_connect_coordinator_test): reach, open, retry
 // on a fresh link, the watchdog, give-up, abort, shutdown; and its Diag channel lines.
 #include "live/hub/LivePairPath.h"
+#include "live/hub/LivePeerProbe.h"
 #include "live/testing/FakeLivePolicy.h"
 #include "live/testing/FakeSessionEngine.h"
 #include "live/testing/LoopbackOutbox.h"
@@ -29,6 +30,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 #include "live/types/Names.h"
 
@@ -48,42 +50,55 @@ protected:
     AppRuntime::InitializeUI();
     dial_ = std::make_unique<FakePairDial>();
     circuit_ = std::make_unique<FakePairCircuitReach>(*dial_);
-    reach_ = std::make_unique<mesh::PeerReachCoordinator>(
-        mesh::PeerReachPorts{dial_.get(), circuit_.get(), AppRuntime::MakeLaneForTesting()});
-    reach_->SetDialBudgetMsForTest(200);
     transport_ = std::make_unique<FakePairTransport>();
-    connect_ = std::make_unique<LivePairPath>("session:1", policy_, *transport_, *reach_);
+    connect_ = std::make_unique<LivePairPath>("session:1", policy_, *transport_, Reach(*circuit_), wait_clock_);
+    connect_->SetDialBudgetMsForTest(200);
     events_ = Loopback(connect_.get());
     dial_->connected.insert(kPeer);
   }
 
   void TearDown() override {
     OnMediaSessionsOwner([&] { connect_->Shutdown(); });
-    reach_->CancelAll();
     AppRuntime::Shutdown();
     events_.reset();
     connect_.reset();
     transport_.reset();
-    reach_.reset();
     circuit_.reset();
     dial_.reset();
     AppRuntime::ShutdownUI();
   }
 
-  LivePairConnectRequest Request() const {
-    LivePairConnectRequest r;
+  /** What the pair reaches through: the fake dial and `circuit`, on a test lane. */
+  LivePairReachDeps Reach(mesh::ICircuitHopReach& circuit) const {
+    return {dial_.get(), &circuit, AppRuntime::MakeLaneForTesting()};
+  }
+
+  /** A connect as a product asks for it. */
+  struct ConnectAsk {
+    LivePairConnectParams params;
+    LivePairCallbacks callbacks;
+    LivePairIntent intent;
+  };
+  void Connect(ConnectAsk ask) { Connect(std::move(ask), Hooks()); }
+  void Connect(ConnectAsk ask, LivePairConnectHooks hooks) {
+    connect_->Start(std::move(ask.params), std::move(ask.callbacks), ask.intent, std::move(hooks), ++epoch_);
+  }
+
+  ConnectAsk Request() const {
+    ConnectAsk r;
     r.params.session_id = "call:connect";
     r.params.peer_key = kPeer;
     r.params.media_key = ByteVector(32, 0x11);
     r.params.frame_context = "frames|pair"; // the product's seal context (calls: CallMediaPairContext)
     r.params.offerer = true;
-    r.reach.keys = {kPeer};
+    r.intent.peer_keys = {kPeer};
+    r.intent.offerer = true;
     return r;
   }
 
   LivePairConnectHooks Hooks() {
     LivePairConnectHooks h;
-    h.on_link_ready = [this](mesh::PeerLinkKind kind) { last_kind_ = kind; };
+    h.on_link = [this](const LivePairLink link) { last_link_ = link; };
     h.on_finished = [this](LiveTransportRoe r) {
       ++finished_;
       result_ = std::move(r);
@@ -119,7 +134,7 @@ protected:
 
   std::unique_ptr<FakePairDial> dial_;
   std::unique_ptr<FakePairCircuitReach> circuit_;
-  std::unique_ptr<mesh::PeerReachCoordinator> reach_;
+  pp::adp::VirtualClock wait_clock_{1'000};
   std::unique_ptr<FakePairTransport> transport_;
   live_testing::FakeLivePolicy policy_;
   std::unique_ptr<LivePairPath> connect_;
@@ -128,17 +143,17 @@ protected:
   uint64_t epoch_ = 0; // the session's path epoch: each Start runs under a fresh one, as the session bumps it
   int finished_ = 0;
   std::optional<LiveTransportRoe> result_;
-  mesh::PeerLinkKind last_kind_ = mesh::PeerLinkKind::Unknown;
+  LivePairLink last_link_;
 };
 
 TEST_F(LivePairPathTest, ConnectsOnFirstAttempt) {
-  OnMediaSessionsOwner([&] { connect_->Start(Request(), Hooks(), ++epoch_); });
+  OnMediaSessionsOwner([&] { Connect(Request()); });
   EXPECT_TRUE(connect_->InFlight());
   ASSERT_TRUE(PumpUntil([&] { return finished_ > 0; }, std::chrono::seconds(5)));
   ASSERT_TRUE(result_ && *result_);
   EXPECT_EQ(finished_, 1);
   EXPECT_EQ(transport_->connect_calls, 1);
-  EXPECT_EQ(last_kind_, mesh::PeerLinkKind::Direct);
+  EXPECT_EQ(last_link_.kind, LiveLinkKind::Direct);
   EXPECT_FALSE(connect_->InFlight());
 }
 
@@ -148,7 +163,7 @@ TEST_F(LivePairPathTest, ConnectsOnFirstAttempt) {
 // "call-media stream closed (peer_close)").
 TEST_F(LivePairPathTest, AttemptKeepsAHelloAdmittedWhileItReached) {
   transport_->hello_admitted_before_detach = true;
-  OnMediaSessionsOwner([&] { connect_->Start(Request(), Hooks(), ++epoch_); });
+  OnMediaSessionsOwner([&] { Connect(Request()); });
   ASSERT_TRUE(PumpUntil([&] { return finished_ > 0; }, std::chrono::seconds(5)));
   ASSERT_TRUE(result_ && *result_) << result_->error().message;
   EXPECT_EQ(transport_->detach_unless_active_calls, 1);
@@ -158,7 +173,7 @@ TEST_F(LivePairPathTest, AttemptKeepsAHelloAdmittedWhileItReached) {
 // An attempt that failed on a reused "connected" link makes the next reach drop it and redial.
 TEST_F(LivePairPathTest, FailureOnReusedLinkRedialsFresh) {
   transport_->fail_first_n = 1;
-  OnMediaSessionsOwner([&] { connect_->Start(Request(), Hooks(), ++epoch_); });
+  OnMediaSessionsOwner([&] { Connect(Request()); });
   ASSERT_TRUE(PumpUntil([&] { return finished_ > 0; }, std::chrono::seconds(10)));
   ASSERT_TRUE(result_ && *result_) << result_->error().message;
   EXPECT_EQ(transport_->connect_calls, 2);
@@ -169,7 +184,7 @@ TEST_F(LivePairPathTest, FailureOnReusedLinkRedialsFresh) {
 TEST_F(LivePairPathTest, WatchdogFailsOnlyTheAttempt) {
   connect_->SetAttemptTimeoutMsForTest(100);
   transport_->hang_first_n = 1;
-  OnMediaSessionsOwner([&] { connect_->Start(Request(), Hooks(), ++epoch_); });
+  OnMediaSessionsOwner([&] { Connect(Request()); });
   ASSERT_TRUE(PumpUntil([&] { return finished_ > 0; }, std::chrono::seconds(10)));
   ASSERT_TRUE(result_ && *result_);
   EXPECT_EQ(transport_->connect_calls, 2);
@@ -184,7 +199,7 @@ TEST_F(LivePairPathTest, WatchdogFailsOnlyTheAttempt) {
 
 TEST_F(LivePairPathTest, GivesUpAfterAllAttempts) {
   transport_->fail_first_n = 100;
-  OnMediaSessionsOwner([&] { connect_->Start(Request(), Hooks(), ++epoch_); });
+  OnMediaSessionsOwner([&] { Connect(Request()); });
   ASSERT_TRUE(PumpUntil([&] { return finished_ > 0; }, std::chrono::seconds(20)));
   ASSERT_TRUE(result_);
   ASSERT_FALSE(*result_);
@@ -230,7 +245,8 @@ protected:
     env.peer_fail = mesh::PeerReachFailure::NoAnswer;
     env.peer_fails_in_row = 3;
     env.peer_pref_family = 6;
-    connect_->SetDiagProbe([env](const std::string&) { return env; });
+    diag_env_ = [env](const std::string&) { return env; };
+    SetReach(*circuit_);
   }
   void TearDown() override {
     LivePairPathTest::TearDown();
@@ -238,8 +254,14 @@ protected:
     std::filesystem::remove_all(dir_, ec);
   }
 
-  LivePairConnectRequest RequestFor(const std::string& session_id) const {
-    LivePairConnectRequest r = Request();
+  void SetReach(mesh::ICircuitHopReach& circuit) {
+    LivePairReachDeps reach = Reach(circuit);
+    reach.diag_env = diag_env_;
+    connect_->SetReach(reach);
+  }
+
+  ConnectAsk RequestFor(const std::string& session_id) const {
+    ConnectAsk r = Request();
     r.params.session_id = session_id;
     return r;
   }
@@ -259,10 +281,11 @@ protected:
 
   std::filesystem::path dir_;
   std::string diag_path_;
+  LiveConnectEnvProbe diag_env_;
 };
 
 TEST_F(LiveConnectDiagSequenceTest, SuccessWritesNetReachAndResult) {
-  OnMediaSessionsOwner([&] { connect_->Start(RequestFor("call:5ca1ab0100000000"), Hooks(), ++epoch_); });
+  OnMediaSessionsOwner([&] { Connect(RequestFor("call:5ca1ab0100000000")); });
   ASSERT_TRUE(PumpUntil([&] { return finished_ > 0; }, std::chrono::seconds(5)));
   ASSERT_TRUE(result_ && *result_);
   const std::vector<std::string> lines = Lines();
@@ -283,7 +306,7 @@ TEST_F(LiveConnectDiagSequenceTest, SuccessWritesNetReachAndResult) {
 TEST_F(LiveConnectDiagSequenceTest, GiveUpWritesOneReachLinePerAttemptAndTheReason) {
   transport_->fail_first_n = 100;
   transport_->fail_code = LiveTransportErr::Timeout;
-  OnMediaSessionsOwner([&] { connect_->Start(RequestFor("call:5ca1ab0200000000"), Hooks(), ++epoch_); });
+  OnMediaSessionsOwner([&] { Connect(RequestFor("call:5ca1ab0200000000")); });
   ASSERT_TRUE(PumpUntil([&] { return finished_ > 0; }, std::chrono::seconds(20)));
   ASSERT_TRUE(result_ && !*result_);
   const std::vector<std::string> lines = Lines();
@@ -305,8 +328,8 @@ TEST_F(LiveConnectDiagSequenceTest, GiveUpWritesOneReachLinePerAttemptAndTheReas
 TEST_F(LiveConnectDiagSequenceTest, ARefusedCircuitIsNamedWithoutItsText) {
   dial_->connected.clear();
   RefusingCircuitReach refusing;
-  reach_->SetDeps(mesh::PeerReachPorts{dial_.get(), &refusing, AppRuntime::MakeLaneForTesting()});
-  OnMediaSessionsOwner([&] { connect_->Start(RequestFor("call:5ca1ab0300000000"), Hooks(), ++epoch_); });
+  SetReach(refusing);
+  OnMediaSessionsOwner([&] { Connect(RequestFor("call:5ca1ab0300000000")); });
   ASSERT_TRUE(PumpUntil([&] { return finished_ > 0; }, std::chrono::seconds(20)));
   ASSERT_TRUE(result_ && !*result_);
   const std::vector<std::string> lines = Lines();
@@ -322,7 +345,7 @@ TEST_F(LiveConnectDiagSequenceTest, ARefusedCircuitIsNamedWithoutItsText) {
 
 // Whatever the sequence wrote must pass the gate every send goes through, or no send happens at all.
 TEST_F(LiveConnectDiagSequenceTest, TheLinesPassTheBundleSelfCheck) {
-  OnMediaSessionsOwner([&] { connect_->Start(RequestFor("call:5ca1ab0400000000"), Hooks(), ++epoch_); });
+  OnMediaSessionsOwner([&] { Connect(RequestFor("call:5ca1ab0400000000")); });
   ASSERT_TRUE(PumpUntil([&] { return finished_ > 0; }, std::chrono::seconds(5)));
   std::ifstream in(diag_path_);
   const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
@@ -334,7 +357,7 @@ TEST_F(LiveConnectDiagSequenceTest, TheLinesPassTheBundleSelfCheck) {
 TEST_F(LiveConnectDiagSequenceTest, ARestartLoopIsBoundedPerSession) {
   for (int i = 0; i < 20; ++i) {
     finished_ = 0;
-    OnMediaSessionsOwner([&] { connect_->Start(RequestFor("call:5ca1ab0500000000"), Hooks(), ++epoch_); });
+    OnMediaSessionsOwner([&] { Connect(RequestFor("call:5ca1ab0500000000")); });
     ASSERT_TRUE(PumpUntil([&] { return finished_ > 0; }, std::chrono::seconds(5)));
     transport_->active = false;
   }
@@ -363,17 +386,12 @@ TEST(LivePairPathWrapTest, AReachFailureIsWrappedAsTransportCodes) {
 
 // Live's words (calls-through-live CT001): the product gives whom and in which role, live builds the connect's reach.
 TEST_F(LivePairPathTest, ConnectsFromTheProductsIntent) {
-  LivePairIntent intent;
-  intent.peer_keys = {kPeer};
-  intent.offerer = true;
   std::optional<LivePairLink> link;
   LivePairConnectHooks hooks = Hooks();
   hooks.on_link = [&link](const LivePairLink settled) { link = settled; };
-  const LivePairConnectRequest request = Request();
-  OnMediaSessionsOwner([&] { connect_->Start(request.params, request.callbacks, intent, std::move(hooks), ++epoch_); });
+  OnMediaSessionsOwner([&] { Connect(Request(), std::move(hooks)); });
   ASSERT_TRUE(PumpUntil([&] { return finished_ > 0; }, std::chrono::seconds(5)));
   ASSERT_TRUE(result_ && *result_) << result_->error().message;
-  EXPECT_EQ(last_kind_, mesh::PeerLinkKind::Direct);
   ASSERT_TRUE(link.has_value());
   EXPECT_EQ(link->kind, LiveLinkKind::Direct);
   EXPECT_FALSE(link->punched);
@@ -434,7 +452,7 @@ TEST_F(LivePairPathTest, ACancelledReachEndsAborted) {
 TEST_F(LivePairPathTest, AbortClearsInFlightWithoutFinishing) {
   connect_->SetAttemptTimeoutMsForTest(100);
   transport_->hang_first_n = 1;
-  OnMediaSessionsOwner([&] { connect_->Start(Request(), Hooks(), ++epoch_); });
+  OnMediaSessionsOwner([&] { Connect(Request()); });
   ASSERT_TRUE(PumpUntil([&] { return transport_->connect_calls > 0; }, std::chrono::seconds(5)));
   OnMediaSessionsOwner([&] { connect_->Abort(); });
   EXPECT_FALSE(connect_->InFlight());
@@ -459,7 +477,7 @@ TEST_F(LivePairPathTest, StaleGiveUpIsNotDelivered) {
       });
     }
   };
-  OnMediaSessionsOwner([&] { connect_->Start(Request(), Hooks(), ++epoch_); });
+  OnMediaSessionsOwner([&] { Connect(Request()); });
   ASSERT_TRUE(PumpUntil([&] { return transport_->connect_calls >= 5; }, std::chrono::seconds(20)));
   PumpFor(std::chrono::milliseconds(200));
   EXPECT_EQ(finished_, 0);
@@ -470,10 +488,79 @@ TEST_F(LivePairPathTest, ShutdownRejectsStart) {
   std::string failure;
   auto req = Request();
   req.callbacks.on_failed = [&failure](const LiveTransportFailure& why) { failure = why.message; };
-  OnMediaSessionsOwner([&] { connect_->Start(std::move(req), Hooks(), ++epoch_); });
+  OnMediaSessionsOwner([&] { Connect(std::move(req)); });
   EXPECT_EQ(failure, "shutdown in progress");
   EXPECT_FALSE(connect_->InFlight());
   EXPECT_EQ(transport_->connect_calls, 0);
+}
+
+// --- The pair's reach (calls-through-live C2) ------------------------------------------------------------------------
+
+// Why a connect failed is the pair's to say: only a seed park that ran to its deadline, in this connect.
+TEST_F(LivePairPathTest, ASeedParkThatRanOutSaysNoSeedWasReachable) {
+  std::mutex mu;
+  std::function<void(bool)> parked;
+  int timeout_ms = 0;
+  LivePairReachDeps reach = Reach(*circuit_);
+  reach.seed_park_await = [&](std::function<void(bool)> done, const int budget_ms) {
+    std::lock_guard lock(mu);
+    parked = std::move(done);
+    timeout_ms = budget_ms;
+  };
+  const auto take_park = [&] {
+    std::lock_guard lock(mu);
+    return std::exchange(parked, {});
+  };
+  const auto has_park = [&] {
+    std::lock_guard lock(mu);
+    return static_cast<bool>(parked);
+  };
+  dial_->connected.clear(); // no link yet: the reach waits for a seed before its circuit
+  OnMediaSessionsOwner([&] { connect_->SetReach(reach); });
+
+  OnMediaSessionsOwner([&] { Connect(Request()); });
+  ASSERT_TRUE(PumpUntil(has_park, std::chrono::seconds(5)));
+  EXPECT_FALSE(connect_->SeedUnreachable());
+  wait_clock_.Advance(timeout_ms);
+  take_park()(false);
+  EXPECT_TRUE(connect_->SeedUnreachable());
+
+  // The next connect is judged afresh, and a park still out from this one says nothing about it.
+  dial_->connected.clear();
+  OnMediaSessionsOwner([&] {
+    connect_->ClearSeedOutcome();
+    Connect(Request());
+  });
+  EXPECT_FALSE(connect_->SeedUnreachable());
+  ASSERT_TRUE(PumpUntil(has_park, std::chrono::seconds(5)));
+  OnMediaSessionsOwner([&] { connect_->ClearSeedOutcome(); });
+  wait_clock_.Advance(timeout_ms);
+  take_park()(false);
+  EXPECT_FALSE(connect_->SeedUnreachable());
+}
+
+TEST_F(LivePairPathTest, WithNoReachAPunchFailsInTransportCodes) {
+  EXPECT_TRUE(connect_->HasCircuitReach());
+  OnMediaSessionsOwner([&] { connect_->SetReach({}); }); // the mesh stopped
+  EXPECT_FALSE(connect_->HasCircuitReach());
+  std::optional<LiveTransportRoe> punched;
+  OnMediaSessionsOwner([&] { connect_->PunchForDirect(kPeer, [&](LiveTransportRoe up) { punched = std::move(up); }); });
+  ASSERT_TRUE(punched.has_value());
+  EXPECT_FALSE(*punched);
+}
+
+TEST_F(LivePairPathTest, AProbeSaysWhetherThePeersDeviceAnswers) {
+  std::atomic<int> yes{0};
+  std::atomic<int> no{0};
+  const auto count = [&](const bool reached) { ++(reached ? yes : no); };
+  LivePeerProbe probe(Reach(*circuit_));
+  probe.Probe(kPeer, count);
+  ASSERT_TRUE(PumpUntil([&] { return yes == 1; }, std::chrono::seconds(5)));
+  EXPECT_EQ(no, 0);
+
+  LivePeerProbe no_mesh(LivePairReachDeps{});
+  no_mesh.Probe(kPeer, count);
+  EXPECT_EQ(no, 1) << "no mesh to probe through: at once";
 }
 
 // --- The receive side, on the transport's I/O (DESIGN § Threads rules 1–2) ------------------------------------------

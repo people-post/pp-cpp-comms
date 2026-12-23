@@ -381,7 +381,7 @@ protected:
     }));
 
     bridge_ = std::make_unique<CallDirectPath>(kCall, host_, sessions_, keys_, live_session_, a_,
-                                               mesh::PeerReachPorts{&dial_, &circuit_, sim_.Lane(), {}, sim_.NowFn()},
+                                               LivePairReachDeps{&dial_, &circuit_, sim_.Lane(), {}, sim_.NowFn()},
                                                sim_.Clock(), sim_.Clock());
     CallDirectArmingPorts arming;
     arming.direct_ops_allowed = [this]() { return host_.live.AllowsDirectPath(); };

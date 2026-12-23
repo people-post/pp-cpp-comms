@@ -421,9 +421,9 @@ void CallStack::BindMediaProducts() {
   }
   CallDirectPathDeps direct = media_plane_->DirectPathDeps();
   direct.path_policy = [this](const std::string& call_id) { return PathPolicyFor(call_id); };
-  if (direct.diag_env) {
+  if (direct.reach.diag_env) {
     // The attachment is the stack's (the mesh knows nothing of cellular); both are read on the owner.
-    direct.diag_env = [this, mesh_env = std::move(direct.diag_env)](const std::string& peer_key) {
+    direct.reach.diag_env = [this, mesh_env = std::move(direct.reach.diag_env)](const std::string& peer_key) {
       LiveConnectEnv env = mesh_env(peer_key);
       env.attachment_known = attachment_known_;
       env.attachment = last_attachment_;

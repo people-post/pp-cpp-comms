@@ -138,7 +138,7 @@ is the path manager's since S5, through the product's signals. Its tests (`live_
 simulator's relay.
 
 A session's pair link came from calls in S3: one Amp bundle to one participant. Its connect sequence — per attempt a
-link from `PeerReachCoordinator`, then the bundle opened on it, a watchdog per attempt, retries on a fresh link, the
+link from its own `PeerReachCoordinator` (over the `LivePairReachDeps` its product hands on), then the bundle opened on it, a watchdog per attempt, retries on a fresh link, the
 give-up — with the Diag channel's connect lines (`LiveConnectDiag`, moved with it), and its receive side on the
 transport's I/O (`Receive`, reading only the atomics of its `ReceiveGate`: open, the bound stream, the next bind ask,
 whether the relay seat carries the media); since S5b it is part of the pair path, `LivePairPath` (below). The pieces of

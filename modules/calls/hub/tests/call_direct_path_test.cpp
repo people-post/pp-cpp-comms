@@ -544,8 +544,7 @@ protected:
     bridge_session_ = std::make_unique<LiveSession>(call_id, *media_port_, CallLivePolicy::Unbound());
     bridge_ = std::make_unique<CallDirectPath>(
         call_id, *host_, *sessions_, *keys_, *bridge_session_, *transport_,
-        mesh::PeerReachPorts{dial_.get(), circuit_.get(), AppRuntime::MakeLaneForTesting()}, *path_clock_,
-        *wait_clock_);
+        LivePairReachDeps{dial_.get(), circuit_.get(), AppRuntime::MakeLaneForTesting()}, *path_clock_, *wait_clock_);
     // Calls' schedules (upgrade, standby, re-anchor) as the device's policy answers them; the pair policy per test.
     live_policy_.recovery_for = [](const LiveLoss loss) { return CallLivePolicy::Unbound().Recovery({}, loss); };
     bridge_->SetLivePolicy(&live_policy_);

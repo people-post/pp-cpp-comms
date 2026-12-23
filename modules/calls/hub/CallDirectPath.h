@@ -19,7 +19,6 @@
 #include "live/hub/LivePairPath.h"
 #include "live/hub/LiveSession.h"
 #include "live/hub/LiveDoorway.h"
-#include "mesh/reach/PeerReachCoordinator.h"
 #include "live/types/ILiveTransport.h"
 #include "amp/L1/Clock.h"
 
@@ -80,7 +79,7 @@ public:
    */
   CallDirectPath(std::string call_id, CallDirectPathQueries& host, const ICallSessionReader& sessions,
                  ICallMediaKeyStore& media_keys, LiveSession& session, ILiveTransport& direct,
-                 mesh::PeerReachPorts reach, const pp::adp::Clock& clock, const pp::adp::Clock& wait_clock);
+                 const LivePairReachDeps& reach, const pp::adp::Clock& clock, const pp::adp::Clock& wait_clock);
   const std::string& CallId() const { return call_id_; }
   /** The call's "the hop carries its media" flag: once set, 1:1 frames are dropped (before any traffic). */
   void SetHopCarriesMediaFlag(std::shared_ptr<const std::atomic<bool>> flag) {
@@ -194,26 +193,19 @@ public:
    * accepted for existing callers and unused. Anything armed completes on cancel.
    */
   void PrepareForTeardown(int timeout_ms = 0);
+  /** The mesh stops: the pair reaches through nothing. */
   void DetachReach();
+  /** What the pair reaches through, and its seed hooks, as the mesh is wired now (the mobile listen sync rewires it). */
   void AttachReach(const CallDirectPathDeps& deps);
   CallDirectPathStatus Status() const;
 
   /** True while an async Connect sequence is in flight (shutdown measurement). */
   bool IsConnectWorkerInflight() const { return pair_.InFlight(); }
 
-  /** Keep dial/circuit pointers valid when ConversationsHub rewires deps (the mobile listen sync). */
-  void SetReachDeps(mesh::PeerReachPorts reach);
   /** Fire-and-forget bootstrap seed warm (CallStack::WarmBootstrapSeedSessions). */
-  /** The connect sequence's Diag-line probe (calls owner); empty clears it. */
-  void SetConnectDiagProbe(LiveConnectEnvProbe probe);
   void SetSeedWarm(std::function<void()> warm);
   /** Both roles: park circuit reserve on org seed (CallStack::ReserveOnBootstrapSeeds). */
   void SetSeedReserve(std::function<void()> reserve);
-  /**
-   * Await at least one bootstrap/directory seed Connected before circuit/punch
-   * (MeshConnectivity rendezvous EnsureBootstrapSeedParkedAsync). Forwarded to PeerReachCoordinator.
-   */
-  void SetSeedParkAwait(mesh::PeerReachCoordinator::SeedParkAwait park);
 
   void SetDirectArmingPorts(CallDirectArmingPorts ports);
   /** V036 exclusive media epoch — Stack installs; Bridge must not hold LiveMediaClaim*. */
@@ -401,14 +393,12 @@ private:
   CallDirectSeatPorts seat_;
   std::function<void()> seed_warm_;
   std::function<void()> seed_reserve_;
-  /** Peer link establishment (reach loop); owns no call state. */
-  mesh::PeerReachCoordinator reach_;
   /**
    * The call's pair path (live's LivePairPath, held by the call's live session since S5c, which this path opens on its
-   * transport and reach; the pair leg and the pair path manager of live-sessions S4c, folded in S5b): connect
-   * attempts (reach + bundle open, watchdog, retry), the upgrade's and the standby's schedules, the re-anchor's, the
-   * TX-only escalation's once — each asking the policy (calls' unless set). It owns no call state: this path acts on
-   * what it reports (the reach, the migration, the standby's add).
+   * transport and what it reaches through; the pair leg and the pair path manager of live-sessions S4c, folded in
+   * S5b): the pair's reach, the connect attempts (reach + bundle open, watchdog, retry), the upgrade's and the
+   * standby's schedules, the re-anchor's, the TX-only escalation's once — each asking the policy (calls' unless set).
+   * It owns no call state: this path acts on what it reports (the reach, the migration, the standby's add).
    */
   LivePairPath& pair_;
   /** Link kind the last successful reach settled on (calls owner). */
@@ -436,15 +426,6 @@ private:
   enum class MediaFailure : uint8_t { None, ConnectFailed, Dropped };
   MediaFailure media_failure_ = MediaFailure::None;
   bool mesh_connect_missing_mic_ = false;
-  /**
-   * Outcome of the seed parks for the current connect (SeedParkOutcome). Written on the park's
-   * completion thread, which may outlive this bridge; read by the UI state snapshot.
-   */
-  struct SeedParkState {
-    std::atomic<bool> unreachable{false};
-    std::atomic<uint64_t> epoch{0}; // bumped by ClearMediaFailure
-  };
-  std::shared_ptr<SeedParkState> seed_park_state_ = std::make_shared<SeedParkState>();
   /** Bumped by AbortConnectSequence; the StartDuplex send fn drops TX from an older generation. */
   std::atomic<uint64_t> connect_generation_{0};
   OwnerOutbox<DirectPathEvent> outbox_;

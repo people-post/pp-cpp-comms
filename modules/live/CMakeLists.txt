@@ -104,6 +104,7 @@ pp_comms_add_library(pp_live_hub
     hub/LiveNoMediaEngine.cpp
     hub/LivePairPath.cpp
     hub/LivePairPathRecovery.cpp
+    hub/LivePeerProbe.cpp
     hub/LiveParticipant.cpp
     hub/LiveReachSignaling.cpp
     hub/LiveRelayCaps.cpp

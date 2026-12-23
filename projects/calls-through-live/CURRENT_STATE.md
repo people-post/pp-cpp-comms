@@ -24,7 +24,7 @@ Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
 - **The pair path's reach takes a case and an intent** (`LivePairReach.h`): the product says why (connect, answerer
   dial, standby, re-anchor, TX-only escalation) and whom (the peer's keys, its role, the peer's relays, the answerer's
   hold); live builds the rest from the pair's path policy. The coordinator object stays the product's lend until C2,
-  when `LiveMeshNetwork` builds it. Whether a direct link was punched travels as `LivePairLink::punched`:
+  when the pair path owns it (§ What C2 changed). Whether a direct link was punched travels as `LivePairLink::punched`:
   `LiveLinkKind` keeps its three values, and calls' standby priority reads it.
 - **The relay seat in live's words is `LiveRelaySeatRequest`,** which gained `publishers`; the port's `SeatAsk` gives
   it, the old `SeatRequest` answers only while a product gives none (gone in C2).
@@ -40,8 +40,15 @@ Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
 
 - **Calls' 1:1 path reaches through the pair path.** `CallDirectPath` gives a case and an intent (its peer's keys,
   its role, the relays the peer advertised, the answerer's hold, a TX-only restart's insistence) and keeps the link in
-  live's words (`LivePairLink`); it builds no mesh request. It still lends the coordinator and calls it for the
-  upgrade, the dial key, forget and release: those go with the coordinator's move.
+  live's words (`LivePairLink`); it builds no mesh request.
+
+- **The pair path owns its reach, not `LiveMeshNetwork`.** One coordinator per pair, inside `LivePairPath`, as
+  DESIGN's table has it (C1's note and PHASES had the binding build it). Calls hand on `LivePairReachDeps` whole — the
+  dial registry, the circuit reach, the lane, the seed park, the Diag probe — and call the pair path for the rest: the
+  punch, the dial key, a path forgotten or released, whether a connect found no seed. A mesh rewire or stop is one
+  `SetReach`. The mesh-typed ways in (`LivePairConnectRequest`, `on_link_ready`, the lent coordinator) went. The group
+  path's probe of a member's device has its own reach, `LivePeerProbe`, so it never disturbs a pair's. What is left for
+  the binding is to make the deps, which `CallMediaPlane` does today.
 
 - **Live's reach signals sit behind a carrier port.** `LiveReachSignaling` holds the mesh's punch exchange and
   relay hint (behind its own `Mesh` part, so its header names no mesh type); calls' `CallReachSignals` is its

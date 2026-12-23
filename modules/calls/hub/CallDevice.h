@@ -28,6 +28,7 @@
 #include "live/hub/LiveHost.h"
 #include "live/LiveMediaClaim.h"
 #include "calls/hub/CallDirectPathDeps.h"
+#include "live/hub/LivePeerProbe.h"
 #include "calls/hub/CallDirectPath.h"
 #include "calls/hub/CallDirectPathQueries.h"
 #include "calls/hub/CallHopPath.h"
@@ -331,7 +332,7 @@ private:
   /** What each call's 1:1 path is built from (device level, V056); empty: none attached. */
   CallDirectPathDeps direct_deps_;
   /** The probes the group path asks for (S5e 6d), on the same reach deps as the 1:1 paths; rebuilt when they change. */
-  std::unique_ptr<mesh::PeerReachCoordinator> probe_reach_;
+  std::unique_ptr<LivePeerProbe> peer_probe_;
   void ReachPeer(const std::string& identity, std::function<void(bool)> done);
 };
 

@@ -81,6 +81,10 @@ void ApplyPathPolicy(mesh::PeerReachRequest& request, const LivePairIntent& inte
 
 } // namespace
 
+mesh::PeerReachPorts MeshReachPorts(const LivePairReachDeps& deps) {
+  return {deps.dial, deps.circuit_reach, deps.lane, deps.local_listen_addrs, deps.now_ms};
+}
+
 mesh::PeerReachRequest MeshReachRequest(const LivePairReachCase reach_case, const LivePairIntent& intent,
                                         const LivePathPolicy& policy) {
   mesh::PeerReachRequest request;

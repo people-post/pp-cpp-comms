@@ -1,13 +1,12 @@
 #include "calls/hub/CallDirectPath.h"
+#include "live/hub/LiveSenderInstance.h"
 
 #include "calls/CallMediaFrameContext.h"
 #include "calls/CallControlCodec.h"
 
 #include "live/LivePairPathLogic.h"
-#include "mesh/l4/shared/MediaFrame.h"
 #include "mesh/types/MediaChannel.h"
 #include "live/LiveTxOnlyEscalation.h"
-#include "live/SeedParkOutcome.h"
 
 #include "core/types/Localized.h"
 #include "calls/CallHopAttachLogic.h"
@@ -31,7 +30,7 @@ namespace pp::calls {
 
 CallDirectPath::CallDirectPath(std::string call_id, CallDirectPathQueries& host, const ICallSessionReader& sessions,
                                ICallMediaKeyStore& media_keys, LiveSession& session, ILiveTransport& direct,
-                               mesh::PeerReachPorts reach, const pp::adp::Clock& clock,
+                               const LivePairReachDeps& reach, const pp::adp::Clock& clock,
                                const pp::adp::Clock& wait_clock)
     : call_id_(std::move(call_id)),
       host_(host),
@@ -42,8 +41,7 @@ CallDirectPath::CallDirectPath(std::string call_id, CallDirectPathQueries& host,
       direct_(direct),
       clock_(clock),
       wait_clock_(wait_clock),
-      reach_(std::move(reach)),
-      pair_(session.OpenPairPath(LivePairPathSpec{&direct, &reach_})) {
+      pair_(session.OpenPairPath(LivePairPathSpec{&direct, reach, &wait_clock})) {
   redirectLogger("CallDirectPath");
   receive_->data = session.Data(); // the pair's data frames go to the session's data track (TC009), set before traffic
 }
@@ -233,15 +231,7 @@ bool CallDirectPath::YieldsToHop(const std::string& call_id, const std::string& 
 
 CallDirectPath::~CallDirectPath() {
   receive_->open.store(false, std::memory_order_release); // frames still in flight on I/O drop
-  session_.ClosePairPath();                               // it rides what this path lent it (the transport, the reach)
-}
-
-void CallDirectPath::SetReachDeps(mesh::PeerReachPorts reach) {
-  reach_.SetDeps(std::move(reach));
-}
-
-void CallDirectPath::SetConnectDiagProbe(LiveConnectEnvProbe probe) {
-  pair_.SetDiagProbe(std::move(probe));
+  session_.ClosePairPath();                               // it rides what this path lent it (the transport)
 }
 
 void CallDirectPath::SetSeedWarm(std::function<void()> warm) {
@@ -250,26 +240,6 @@ void CallDirectPath::SetSeedWarm(std::function<void()> warm) {
 
 void CallDirectPath::SetSeedReserve(std::function<void()> reserve) {
   seed_reserve_ = std::move(reserve);
-}
-
-void CallDirectPath::SetSeedParkAwait(mesh::PeerReachCoordinator::SeedParkAwait park) {
-  // Remember the outcome so the UI can say why a connect failed (no seed reachable, e.g. a VPN
-  // that drops UDP) — the reach coordinator itself keeps nothing across attempts.
-  reach_.SetSeedParkAwait([state = seed_park_state_, wait_clock = &wait_clock_, park = std::move(park)](
-                              std::function<void(bool)> done, int timeout_ms) {
-    const int64_t started = wait_clock->NowMs();
-    const uint64_t epoch = state->epoch.load(std::memory_order_acquire);
-    park(
-        [state, wait_clock, done = std::move(done), started, epoch, timeout_ms](bool parked) {
-          const int64_t elapsed_ms = wait_clock->NowMs() - started;
-          if (SeedParkOutcome::SeedUnreachable(parked, elapsed_ms, timeout_ms, epoch,
-                                               state->epoch.load(std::memory_order_acquire))) {
-            state->unreachable.store(true, std::memory_order_release);
-          }
-          done(parked);
-        },
-        timeout_ms);
-  });
 }
 
 LiveLinkCounters CallDirectPath::MediaLinkCounters() const {
@@ -291,7 +261,7 @@ std::string CallDirectPath::MediaPathKind() const {
     // "circuit" skipped the relay standby and ran a pointless direct upgrade).
     return "punched";
   }
-  if (!bound_direct && reach_.HasRelayHop(media_peer_identity_)) {
+  if (!bound_direct && pair_.OnRelayHop(media_peer_identity_)) {
     return "circuit";
   }
   switch (reach_link_.kind) {
@@ -314,7 +284,7 @@ void CallDirectPath::SetDirectArmingPorts(CallDirectArmingPorts ports) {
 }
 
 void CallDirectPath::SetDialWaitBudgetMsForTest(const int budget_ms) {
-  reach_.SetDialBudgetMsForTest(budget_ms);
+  pair_.SetDialBudgetMsForTest(budget_ms);
 }
 
 void CallDirectPath::SetConnectAttemptTimeoutMsForTest(const int timeout_ms) {
@@ -595,7 +565,6 @@ LivePairPath::Facts CallDirectPath::PathFacts(const std::string& call_id) {
   facts.has_session = !call_id.empty();
   facts.same_session = call_id == call_id_;
   facts.on_relay = MediaPathKind() == "circuit";
-  facts.has_circuit_reach = reach_.HasCircuitReach();
   return facts;
 }
 
@@ -633,21 +602,19 @@ void CallDirectPath::OnDirectUpgradeFire() {
   const std::string peer_id = CallPeerMeshId();
   log().info << "direct upgrade attempt=" << attempt << " call_id=" << pp::logging::LogId(call_id)
              << " peer=" << pp::logging::LogId(peer_id);
-  reach_.UpgradeToDirect(
-      peer_id,
-      OnOwner<mesh::PeerReachCoordinator::UpgradeRoe>([this, call_id](mesh::PeerReachCoordinator::UpgradeRoe result) {
-        if (!pair_.UpgradeArmed()) {
-          return;
-        }
-        if (result) {
-          log().info << "direct upgrade: direct link up call_id=" << pp::logging::LogId(call_id)
-                     << " (the call moves onto it)";
-          return; // PathMigrated cancels the schedule; a failed migration retries from the transport
-        }
-        log().info << "direct upgrade miss call_id=" << pp::logging::LogId(call_id)
-                   << " err=" << result.error().message;
-        ScheduleDirectUpgrade();
-      }));
+  pair_.PunchForDirect(peer_id, OnOwner<LiveTransportRoe>([this, call_id](LiveTransportRoe result) {
+                         if (!pair_.UpgradeArmed()) {
+                           return;
+                         }
+                         if (result) {
+                           log().info << "direct upgrade: direct link up call_id=" << pp::logging::LogId(call_id)
+                                      << " (the call moves onto it)";
+                           return; // PathMigrated cancels the schedule; a failed migration retries from the transport
+                         }
+                         log().info << "direct upgrade miss call_id=" << pp::logging::LogId(call_id)
+                                    << " err=" << result.error().message;
+                         ScheduleDirectUpgrade();
+                       }));
 }
 
 // --- k6: a direct call keeps a relayed standby (K003) -----------------------------------------------
@@ -1048,14 +1015,13 @@ bool CallDirectPath::MeshConnectMissingMic() const {
 }
 
 bool CallDirectPath::MeshConnectSeedUnreachable() const {
-  return seed_park_state_->unreachable.load(std::memory_order_acquire);
+  return pair_.SeedUnreachable();
 }
 
 void CallDirectPath::ClearMediaFailure() {
   media_failure_ = MediaFailure::None;
   mesh_connect_missing_mic_ = false;
-  seed_park_state_->unreachable.store(false, std::memory_order_release);
-  seed_park_state_->epoch.fetch_add(1, std::memory_order_acq_rel);
+  pair_.ClearSeedOutcome();
 }
 
 void CallDirectPath::PollMeshConnectHealth() {
@@ -1131,7 +1097,7 @@ void CallDirectPath::MaybeEscalateTxOnlyDirect() {
   in.stopping = PairPath().Is(LiveSessionPath::State::Stopped);
   // Bound-link truth: never "escalate via circuit" when media already rides a relay carrier.
   in.media_path_kind = MediaPathKind();
-  in.has_circuit_reach = reach_.HasCircuitReach();
+  in.has_circuit_reach = pair_.HasCircuitReach();
   in.direct_active = direct_.IsActive();
   in.active_session_id = call_id;
   in.media_session_id = PairPath().Runs() ? call_id_ : std::string{};
@@ -1154,7 +1120,7 @@ void CallDirectPath::EscalateTxOnlyViaCircuit(const std::string& call_id, const 
   // k3-4 make-before-break: the call keeps running on its path while a circuit to the peer is
   // built, then moves onto it. Only if that fails does the old break-before-make restart run.
   const std::string peer_id = CallPeerMeshId();
-  if (peer_id.empty() || !reach_.HasCircuitReach()) {
+  if (peer_id.empty() || !pair_.HasCircuitReach()) {
     EscalateBreakBeforeMake(call_id, peer);
     return;
   }
@@ -1202,7 +1168,7 @@ void CallDirectPath::EscalateBreakBeforeMake(const std::string& call_id, const s
   }
   reach_link_ = {};
   direct_connected_at_ms_ = 0;
-  reach_.ForgetPath(peer);
+  pair_.ForgetPath(peer);
   // Re-open transport under circuit without full engine Stop (keep capture).
   AbortConnectSequence();
   force_circuit_ensure_ = true; // consumed by the next connect (its intent insists on a relayed link)
@@ -1285,11 +1251,11 @@ void CallDirectPath::SurfaceDropped(const std::string& call_id, const std::strin
 
 void CallDirectPath::StopFailedMedia(const std::string& call_id, const bool stop_media) {
   // Stop late EnsureViaCircuit / StartBridge before chrome refresh (dogfood SIGSEGV after give-up).
-  reach_.AbortCircuitAttempts();
+  pair_.AbortCircuitAttempts();
   if (stop_media && engine_->Runs()) {
     StopMeshMedia(call_id); // it clears the failure: the caller records it after
   } else if (!media_peer_identity_.empty()) {
-    reach_.AbandonDial(media_peer_identity_);
+    pair_.AbandonDial(media_peer_identity_);
   }
 }
 
@@ -1450,7 +1416,7 @@ void CallDirectPath::ResetDirectSessionState(const std::string& call_id, const s
     receive_->remote_stream.store(session_.StreamIdOf(peer_identity), std::memory_order_release);
   }
   audio_seq_.store(0);
-  audio_instance_.store(mesh::NewMediaSenderInstance()); // a restarted numbering is a new sender instance
+  audio_instance_.store(NewLiveSenderInstance()); // a restarted numbering is a new sender instance
   ClearMediaFailure();
 }
 
@@ -1533,7 +1499,7 @@ void CallDirectPath::StartDirectConnect(const std::string& call_id, const std::s
     // Account → PeerId is roster knowledge (here); which key the mesh can dial is link knowledge.
     if (auto mapped = host_.MeshPeerIdForAccount(peer_identity);
         mapped && mapped->has_value() && !mapped->value().empty()) {
-      params.peer_key = reach_.PreferDialKey(peer_identity, **mapped);
+      params.peer_key = pair_.DialKeyFor(peer_identity, **mapped);
     } else {
       log().info << "CallMedia dial key account (no PeerId map) account=" << pp::logging::LogId(peer_identity);
     }
@@ -1667,7 +1633,7 @@ void CallDirectPath::StopMeshMedia(const std::string& call_id) {
   }
   receive_->remote_stream.store(0, std::memory_order_release); // the next call binds its own
   // Abort any Connect sequence before Detach — LeaveCall can run while Connect is mid-dial.
-  reach_.AbortCircuitAttempts();
+  pair_.AbortCircuitAttempts();
   Step(LivePathEvent::Stop, call_id, media_peer_identity_);
   AbortConnectSequence();
   CancelDirectHealthTimer();
@@ -1678,9 +1644,9 @@ void CallDirectPath::StopMeshMedia(const std::string& call_id) {
   CancelReanchor();
   CancelAnswererDial();
   const std::string peer = media_peer_identity_;
-  reach_.ReleasePeer(peer);
+  pair_.ReleasePeer(peer);
   if (!control_peer_.empty()) {
-    reach_.ReleasePeer(std::exchange(control_peer_, std::string{})); // the link kept for control goes with the media
+    pair_.ReleasePeer(std::exchange(control_peer_, std::string{})); // the link kept for control goes with the media
   }
   if (CallOverHere()) {
     direct_.HangUp(call_id_); // K014: the peer hears `bye` — the close that follows is the call's end
@@ -1796,16 +1762,13 @@ void CallDirectPath::NotePeerIdRelayMapping(const std::string& peer_id, const st
 }
 
 void CallDirectPath::DetachReach() {
-  SetReachDeps({});
-  SetConnectDiagProbe({}); // it reads the dial registry the reach just let go
+  pair_.SetReach({});
 }
 
 void CallDirectPath::AttachReach(const CallDirectPathDeps& deps) {
-  SetReachDeps(deps.Reach());
-  SetConnectDiagProbe(deps.diag_env);
+  pair_.SetReach(deps.reach);
   SetSeedWarm(deps.seed_warm);
   SetSeedReserve(deps.seed_reserve);
-  SetSeedParkAwait(deps.seed_park_await);
   SetAdvertisedRelaysProvider(deps.advertised_relays);
 }
 
@@ -1822,7 +1785,7 @@ void CallDirectPath::PrepareForTeardown(int /*timeout_ms*/) {
   arming_ = {};
   seat_ = {};
   receive_->remote_stream.store(0, std::memory_order_release);
-  reach_.AbortCircuitAttempts();
+  pair_.AbortCircuitAttempts();
   const bool ran = PairPath().Runs() || engine_->RunsOn(LivePathKind::Pair); // this path ran the call's media
   Step(LivePathEvent::Stop, call_id_, media_peer_identity_);
   AbortConnectSequence();
@@ -1835,9 +1798,9 @@ void CallDirectPath::PrepareForTeardown(int /*timeout_ms*/) {
   CancelReanchor();
   CancelAnswererDial();
   const std::string peer = media_peer_identity_;
-  reach_.ReleasePeer(peer);
+  pair_.ReleasePeer(peer);
   if (!control_peer_.empty()) {
-    reach_.ReleasePeer(std::exchange(control_peer_, std::string{})); // the link kept for control goes with the media
+    pair_.ReleasePeer(std::exchange(control_peer_, std::string{})); // the link kept for control goes with the media
   }
   direct_.Detach(call_id_);
   media_peer_identity_.clear();

@@ -51,7 +51,7 @@ protected:
     with_seat_.make_direct = [this](const std::string& call_id, uint64_t, LiveSession& session,
                                     std::shared_ptr<std::atomic<bool>> carries) {
       auto path = std::make_unique<CallDirectPath>(call_id, queries_, sessions_, keys_, session, transport_,
-                                                   mesh::PeerReachPorts{&dial_, nullptr, nullptr}, clock_, clock_);
+                                                   LivePairReachDeps{&dial_, nullptr, nullptr}, clock_, clock_);
       path->SetHopCarriesMediaFlag(std::move(carries));
       OwnerOutbox<DirectPathEvent>::Sink sink; // what the path asks to run next, recorded
       sink.emit = [this](DirectPathEvent event) { path_events_.push_back(std::move(event)); };

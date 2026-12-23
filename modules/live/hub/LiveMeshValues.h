@@ -8,6 +8,7 @@
 #include "live/types/LiveRelayQuote.h"
 #include "mesh/host/LocalNetworkChange.h"
 #include "mesh/l4/media_relay/MediaRelayTypes.h"
+#include "live/hub/LivePairReachDeps.h"
 #include "mesh/reach/PeerReachCoordinator.h"
 #include "mesh/reach/SignalingPunchExchange.h"
 
@@ -34,6 +35,9 @@ mesh::PunchSignal MeshPunchSignal(const LivePunchSignal& signal);
  */
 LiveNetworkChange LiveNetworkChangeOf(const MobilityAttachment& attachment,
                                       const mesh::LocalNetworkChange* mesh_change);
+
+/** The coordinator's ports for a pair's reach. */
+mesh::PeerReachPorts MeshReachPorts(const LivePairReachDeps& deps);
 
 /**
  * The mesh's reach request for a pair's `reach_case` (calls-through-live CT001): whom and in which role from `intent`,

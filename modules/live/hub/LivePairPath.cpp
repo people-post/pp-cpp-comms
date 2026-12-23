@@ -1,4 +1,5 @@
 #include "live/hub/LivePairPath.h"
+#include "live/SeedParkOutcome.h"
 #include "live/hub/LiveMeshValues.h"
 
 #include "mesh/types/MediaChannel.h"
@@ -34,13 +35,15 @@ logging::Logger& ReceiveLog() {
 } // namespace
 
 LivePairPath::LivePairPath(LiveSessionId session, const ILivePolicy& policy, ILiveTransport& transport,
-                           mesh::PeerReachCoordinator& reach)
+                           const LivePairReachDeps& reach, const pp::adp::Clock& wait_clock)
     : transport_(transport),
-      reach_(reach),
+      wait_clock_(wait_clock),
+      reach_(MeshReachPorts(reach)),
       attempt_timeout_ms_(kConnectAttemptTimeoutMs),
       session_(std::move(session)),
       policy_(&policy) {
   redirectLogger("LivePairPath");
+  SetReach(reach);
 }
 
 LivePairPath::~LivePairPath() {
@@ -132,8 +135,41 @@ void LivePairPath::Shutdown() {
   Abort();
 }
 
-void LivePairPath::SetDiagProbe(LiveConnectEnvProbe probe) {
-  diag_probe_ = std::move(probe);
+void LivePairPath::SetReach(const LivePairReachDeps& reach) {
+  reach_.SetDeps(MeshReachPorts(reach));
+  diag_probe_ = reach.diag_env; // it reads the dial registry: they come and go together
+  if (!reach.seed_park_await) {
+    reach_.SetSeedParkAwait({});
+    return;
+  }
+  // The outcome is kept so the product can say why a connect failed; the reach itself keeps nothing across attempts.
+  reach_.SetSeedParkAwait([state = seed_park_, wait_clock = &wait_clock_, park = reach.seed_park_await](
+                              std::function<void(bool)> done, int timeout_ms) {
+    const int64_t started = wait_clock->NowMs();
+    const uint64_t epoch = state->epoch.load(std::memory_order_acquire);
+    park(
+        [state, wait_clock, done = std::move(done), started, epoch, timeout_ms](bool parked) {
+          const int64_t elapsed_ms = wait_clock->NowMs() - started;
+          if (SeedParkOutcome::SeedUnreachable(parked, elapsed_ms, timeout_ms, epoch,
+                                               state->epoch.load(std::memory_order_acquire))) {
+            state->unreachable.store(true, std::memory_order_release);
+          }
+          done(parked);
+        },
+        timeout_ms);
+  });
+}
+
+void LivePairPath::ClearSeedOutcome() {
+  seed_park_->unreachable.store(false, std::memory_order_release);
+  seed_park_->epoch.fetch_add(1, std::memory_order_acq_rel);
+}
+
+void LivePairPath::PunchForDirect(const std::string& peer_key, std::function<void(LiveTransportRoe)> done) {
+  PP_ASSERT_ON_OWNER(kMediaSessionsOwner);
+  reach_.UpgradeToDirect(peer_key, [done = std::move(done)](mesh::PeerReachCoordinator::UpgradeRoe up) {
+    done(up ? LiveTransportRoe{} : LiveTransportRoe(WrapReachFailure(up.error())));
+  });
 }
 
 LiveConnectEnv LivePairPath::DiagEnv() const {
@@ -143,15 +179,6 @@ LiveConnectEnv LivePairPath::DiagEnv() const {
 int64_t LivePairPath::DiagMs() const {
   return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - diag_started_)
       .count();
-}
-
-void LivePairPath::Start(LivePairConnectParams params, LivePairCallbacks callbacks, const LivePairIntent& intent,
-                         LivePairConnectHooks hooks, const uint64_t epoch) {
-  LivePairConnectRequest request;
-  request.params = std::move(params);
-  request.callbacks = std::move(callbacks);
-  request.reach = MeshReachRequest(LivePairReachCase::Connect, intent, PathPolicy());
-  Start(std::move(request), std::move(hooks), epoch);
 }
 
 LivePairReachId LivePairPath::Reach(const LivePairReachCase reach_case, const LivePairIntent& intent,
@@ -179,17 +206,20 @@ void LivePairPath::CancelReach(const LivePairReachId id) {
   }
 }
 
-void LivePairPath::Start(LivePairConnectRequest request, LivePairConnectHooks hooks, const uint64_t epoch) {
+void LivePairPath::Start(LivePairConnectParams params, LivePairCallbacks callbacks, const LivePairIntent& intent,
+                         LivePairConnectHooks hooks, const uint64_t epoch) {
   PP_ASSERT_ON_OWNER(kMediaSessionsOwner);
   Abort();
   if (AppRuntime::IsShuttingDown() || shut_down_.load(std::memory_order_acquire)) {
-    log().debug << "Start rejected: shutting down call_id=" << pp::logging::LogId(request.params.session_id);
-    if (request.callbacks.on_failed) {
-      request.callbacks.on_failed(LiveTransportFailure::Of(LiveTransportErr::Aborted, "shutdown in progress"));
+    log().debug << "Start rejected: shutting down call_id=" << pp::logging::LogId(params.session_id);
+    if (callbacks.on_failed) {
+      callbacks.on_failed(LiveTransportFailure::Of(LiveTransportErr::Aborted, "shutdown in progress"));
     }
     return;
   }
-  request_ = std::move(request);
+  request_.params = std::move(params);
+  request_.callbacks = std::move(callbacks);
+  request_.reach = MeshReachRequest(LivePairReachCase::Connect, intent, PathPolicy());
   hooks_ = std::move(hooks);
   epoch_ = epoch;
   fresh_link_next_ = false;
@@ -199,7 +229,7 @@ void LivePairPath::Start(LivePairConnectRequest request, LivePairConnectHooks ho
   // V049 / B31: simultaneous open — both roles dial immediately. Carrier / home NAT only pass
   // flows the inside host started. Amp A026 elects one PeerLink; the transport claims one stream.
   reach_.AbandonDial(request_.params.peer_key);
-  // The reach the owner's path policy asked for (calls: CallDirectPath::ApplyReachPolicy).
+  // The reach the pair's path policy asked for.
   log().info << "Connect start call_id=" << pp::logging::LogId(request_.params.session_id)
              << " peer=" << pp::logging::LogId(request_.params.peer_key) << " role=" << Role()
              << " exclude_direct=" << (request_.reach.exclude_direct ? 1 : 0)
@@ -257,11 +287,8 @@ void LivePairPath::OnLinkReady(const int attempt, mesh::PeerReachCoordinator::Re
         .Emit();
   }
   attempt_reused_link_ = reached->reused_link;
-  if (hooks_.on_link_ready) {
-    hooks_.on_link_ready(reached->kind); // the link's kind, noted: it runs nothing
-  }
   if (hooks_.on_link) {
-    hooks_.on_link(LivePairLinkOf(reached->kind));
+    hooks_.on_link(LivePairLinkOf(reached->kind)); // the link's kind, noted: it runs nothing
   }
   OpenBundle(attempt);
 }

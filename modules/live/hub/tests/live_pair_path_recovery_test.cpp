@@ -6,6 +6,8 @@
 #include "live/testing/FakeLivePolicy.h"
 #include "live/testing/PairPathFakes.h"
 
+#include "amp/L1/Clock.h"
+
 #include <gtest/gtest.h>
 
 #include <chrono>
@@ -38,10 +40,13 @@ struct Timers {
   }
 };
 
-/** A pair path with idle lent parts (a reach with no ports, a fake transport): these tests drive its recovery alone. */
+/** A pair path with idle lent parts (a circuit reach never asked, a fake transport): these tests drive its recovery alone. */
 struct PairRig {
-  explicit PairRig(const ILivePolicy& policy) : path("session:1", policy, transport, reach) {}
-  mesh::PeerReachCoordinator reach{mesh::PeerReachPorts{}};
+  explicit PairRig(const ILivePolicy& policy, const bool circuit = true)
+      : path("session:1", policy, transport, LivePairReachDeps{&dial, circuit ? &circuit_reach : nullptr}, clock) {}
+  live_testing::FakePairDial dial;
+  live_testing::FakePairCircuitReach circuit_reach{dial};
+  pp::adp::VirtualClock clock{1'000};
   live_testing::FakePairTransport transport;
   LivePairPath path;
 };
@@ -82,7 +87,6 @@ LivePairPath::Facts Offerer(const bool on_relay) {
   facts.has_session = true;
   facts.same_session = true;
   facts.on_relay = on_relay;
-  facts.has_circuit_reach = true;
   return facts;
 }
 
@@ -149,9 +153,7 @@ TEST(LivePairPathRecoveryTest, TheStandbyIsThePolicysAndRunsOnItsSchedule) {
   LivePairPath& paths = rig.path;
   paths.SetOutbox(timers.Outbox());
   EXPECT_FALSE(paths.MayArmStandby(Offerer(/*on_relay=*/true))) << "a relayed pair needs no relayed standby";
-  LivePairPath::Facts no_circuit = Offerer(false);
-  no_circuit.has_circuit_reach = false;
-  EXPECT_FALSE(paths.MayArmStandby(no_circuit));
+  EXPECT_FALSE(PairRig(policy, /*circuit=*/false).path.MayArmStandby(Offerer(false))) << "nothing to build one with";
   policy.path_policy = [](const LiveSessionId&) {
     LivePathPolicy relay_only;
     relay_only.want_relay_standby = false;

@@ -119,15 +119,15 @@ CallDirectPathDeps CallMediaPlane::DirectPathDeps() {
   if (!connectivity_) {
     return deps;
   }
-  deps.dial = connectivity_->Dial();
-  deps.circuit_reach = connectivity_->CircuitReach();
-  deps.lane = connectivity_->Lane();
-  deps.local_listen_addrs = [connectivity = connectivity_]() {
+  deps.reach.dial = connectivity_->Dial();
+  deps.reach.circuit_reach = connectivity_->CircuitReach();
+  deps.reach.lane = connectivity_->Lane();
+  deps.reach.local_listen_addrs = [connectivity = connectivity_]() {
     return connectivity->LocalView()->advertised_listen_multiaddrs; // a published snapshot: any thread
   };
   // The connect sequence's Diag lines (a handful of reads per call, on the calls owner). The dial registry
   // is the one handed to the reach: the stack detaches this probe where it detaches the reach.
-  deps.diag_env = [connectivity = connectivity_, dial = deps.dial](const std::string& peer_key) {
+  deps.reach.diag_env = [connectivity = connectivity_, dial = deps.reach.dial](const std::string& peer_key) {
     LiveConnectEnv env;
     env.local = CountAddrs(connectivity->LocalView()->advertised_listen_multiaddrs);
     const int64_t now_ms = mesh::PeerReachRecord::NowMs();
@@ -153,7 +153,7 @@ CallDirectPathDeps CallMediaPlane::DirectPathDeps() {
   mesh::CircuitRendezvousCoordinator* rendezvous = &connectivity_->Rendezvous();
   deps.seed_warm = [rendezvous]() { rendezvous->WarmBootstrapSeedSessions(); };
   deps.seed_reserve = [rendezvous]() { rendezvous->ReserveOnBootstrapSeeds(); };
-  deps.seed_park_await = [rendezvous](std::function<void(bool)> done, int timeout_ms) {
+  deps.reach.seed_park_await = [rendezvous](std::function<void(bool)> done, int timeout_ms) {
     rendezvous->EnsureBootstrapSeedParkedAsync(std::move(done), timeout_ms);
   };
   return deps;

@@ -104,7 +104,7 @@ public:
                                                               LiveSession& session,
                                                               std::shared_ptr<std::atomic<bool>> carries) {
       auto path = std::make_unique<CallDirectPath>(call_id, *this, sessions, keys, session, direct_transport,
-                                                   mesh::PeerReachPorts{}, MonotonicNowClock::Process(),
+                                                   LivePairReachDeps{}, MonotonicNowClock::Process(),
                                                    MonotonicNowClock::Process());
       path->SetHopCarriesMediaFlag(std::move(carries));
       return path;
