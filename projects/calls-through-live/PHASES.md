@@ -29,8 +29,10 @@ call scenarios.
 - [ ] The punch exchange and the relay hint into live, with calls as their carrier (CT004).
 - [ ] `LiveMeshNetwork`: what `CallMediaPlane`, `CallMeshGlue`, the deps headers, the connectivity hooks, the
       disclosure answer, our addresses and `LocalNetworkReaction` do today. `CallStackDeps` takes it. Its make refuses
-      a second binding of one connectivity in every build; `Close()` unbinds both hooks; tests for the refusal, the
-      teardown (in the sanitizer job) and the network change's order (DESIGN § Where the mesh is wired).
+      a second binding of one connectivity in every build, and a make without the app's relay-chosen function;
+      `Close()` unbinds both hooks and drops what the binding learned; tests for the refusals, the teardown (in the
+      sanitizer job), a remake for the next profile, a call on a closed binding, and the network change's order and
+      its no-decision case (DESIGN § Where the mesh is wired).
 - [ ] `LiveInvitePolicy` (CT006) in conversation/types with its name functions and their test; messaging's preference
       and calls take it together.
 

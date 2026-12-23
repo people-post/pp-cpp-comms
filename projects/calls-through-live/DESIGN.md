@@ -101,9 +101,18 @@ first without a word: a call whose punch or relay hint stops, silently. So there
 product on live, never one each. Its make fails, in every build, when another `LiveMeshNetwork` holds that connectivity
 (live keeps the set of bound connectivities); a second product asks the first object for its share. If the mesh's
 owner prefers the connectivity itself to refuse a second set, that is a mesh change, taken later, and the make's
-refusal stays until then. The relay-chosen hook is the app's slot today (the app keeps it to remember the relay and
-hands calls a `set_on_relay_chosen` function); `LiveMeshNetwork` takes that function the same way and binds the slot
-itself only when it is not given one.
+refusal stays until then. The relay-chosen hook is the app's slot today (the app keeps it to remember the relay, K015,
+and hands calls a `set_on_relay_chosen` function). `LiveMeshNetwork` requires that function: its make fails without
+it, and it never sets the relay-chosen slot itself, so it cannot replace the app's. Whoever owns the connectivity (the
+lab node too) hands in how to subscribe.
+
+**What it holds, and per profile.** The connectivity and the media relay live as long as their owner; the host does
+not (the app builds a new one at each mesh start). So `LiveMeshNetwork` takes the host as a getter, as `CallStackDeps`
+does today, and never keeps a host pointer. The app makes the binding per profile, with its sessions, and closes it
+after resetting them. `Close()` drops everything the binding learned (peers' media-relay caps, the punch exchange's and
+the relay hint's pending state), so a new make for the next profile starts clean; a product stack still holding a
+closed binding gets an error from each call, never a crash. Tests: a make, close and remake on one connectivity; a
+call on a closed binding refused.
 
 **Teardown.** `LiveMeshNetwork` binds two hooks on a connectivity it does not own, with closures into itself. It
 unbinds both itself, in `Close()` (and in its destructor if `Close` was not called), on the connectivity's owner, as
@@ -131,6 +140,8 @@ way in for one caller.
   on it (`DecideLocalNetworkReaction`'s `probe_links`, which becomes `moved`); then, on each user's owner, a moved
   network makes the pair path and the hop re-dial, which reads the mesh's dial registry, listen view and reach record
   as the mesh's call has just left them. Called in the other order, those re-dials would run on the old view.
+- **No mesh decision:** when the app has no mesh change to give (the mesh not running), `LiveNetworkChange` carries
+  the new attachment with `changed` and `moved` false, as today's null pointer does.
 - **Only the mesh's call made:** live's users do not hear of the change. Their paths recover by their own liveness
   (silence, failover, path lost) and their mobility class stays stale until the next change: slower, never wrong in
   state. The binding's doc comment says the two calls go together.
