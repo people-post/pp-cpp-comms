@@ -478,7 +478,7 @@ void CallStack::BuildSessionsOnOwner(const CallStackDeps& deps) {
   // No manager tracks the calls left open in the store (a previous run, or one reset since).
   call_sessions_->AbandonOrphanedCallsAfterRestart();
   call_device_->SetOnRingChangedMesh([this]() { SyncHubEphemeralListen(); });
-  call_device_->SetMeshGlue(MakeMeshGlue());
+  call_device_->SetNodePorts(MakeNodePorts());
   call_sessions_->SetCallInvitePolicy(
       inbound_call_policy_.load(std::memory_order_relaxed)); // a rebuilt session manager keeps the choice
   if (on_invite_blocked_) {
@@ -524,48 +524,48 @@ void CallStack::BindCallControlInbound() {
 }
 
 /** What the sessions read about this node: listen addrs, mesh PeerId, caps; and where peers' addrs go. */
-CallMeshGlue CallStack::MakeMeshGlue() {
-  CallMeshGlue glue;
-  glue.note_peer_device = deps_.note_peer_device;
-  glue.prefetch_peer_reach = [prefetch = deps_.prefetch_peer_reachability](const std::string& identity) {
+CallNodePorts CallStack::MakeNodePorts() {
+  CallNodePorts ports;
+  ports.note_peer_device = deps_.note_peer_device;
+  ports.prefetch_peer_reach = [prefetch = deps_.prefetch_peer_reachability](const std::string& identity) {
     // Warm only (async association / DHT lookup) — on the hub's thread, which owns what it reads.
     // Captures the hub's port, not this stack: a teardown may race the post.
     if (prefetch) {
       AppRuntime::PostUI([prefetch, identity]() { prefetch(identity); });
     }
   };
-  glue.local_listen_multiaddrs = [this]() { return network_->LocalListenAddrs(); };
-  glue.may_learn_our_address = [this](const std::string& peer) { return network_->MayReachDirectly(peer).allowed; };
-  glue.knows_contact = [this](const std::string& account) { return network_->KnowsContact(account); };
-  glue.local_mesh_peer_id = [this]() { return network_->LocalPeerId(); };
-  glue.own_account_device = deps_.own_account_device;
-  glue.on_peer_caps = [this](const std::string& call_id, const std::string& identity, const CallPeerCaps& caps) {
+  ports.local_listen_multiaddrs = [this]() { return network_->LocalListenAddrs(); };
+  ports.may_learn_our_address = [this](const std::string& peer) { return network_->MayReachDirectly(peer).allowed; };
+  ports.knows_contact = [this](const std::string& account) { return network_->KnowsContact(account); };
+  ports.local_mesh_peer_id = [this]() { return network_->LocalPeerId(); };
+  ports.own_account_device = deps_.own_account_device;
+  ports.on_peer_caps = [this](const std::string& call_id, const std::string& identity, const CallPeerCaps& caps) {
     if (mobility_.NoteRemote(call_id, identity, caps.mobility)) {
       NotifyPathPolicyChangedOnOwner(call_id);
     }
   };
-  glue.local_peer_caps = [this]() { return LocalPeerCaps(); };
+  ports.local_peer_caps = [this]() { return LocalPeerCaps(); };
   // H013: what our CallAccept advertises and what the
   // answerer's advertised (kept for the call our reach is for: one 1:1 call reaches at a time).
-  glue.parked_relays = [this]() { return network_->ParkedRelays(); };
-  glue.on_peer_parked_relays = [this](const std::string& call_id, const std::vector<std::string>& relays) {
+  ports.parked_relays = [this]() { return network_->ParkedRelays(); };
+  ports.on_peer_parked_relays = [this](const std::string& call_id, const std::vector<std::string>& relays) {
     std::erase_if(peer_parked_, [&call_id](const PeerParkedRelays& parked) { return parked.call_id == call_id; });
     if (peer_parked_.size() >= kPeerParkedCalls) {
       peer_parked_.erase(peer_parked_.begin());
     }
     peer_parked_.push_back(PeerParkedRelays{call_id, relays});
   };
-  glue.register_peer_listen_multiaddrs = [this](const std::string& identity,
-                                                const std::vector<std::string>& multiaddrs) {
+  ports.register_peer_listen_multiaddrs = [this](const std::string& identity,
+                                                 const std::vector<std::string>& multiaddrs) {
     RegisterCallPeerListenMultiaddrs(identity, multiaddrs);
   };
   // Park on the org's hops, so a peer reaches this device by circuit.
-  glue.ensure_circuit_ready = [this]() { network_->ReserveOnSeeds(); };
+  ports.ensure_circuit_ready = [this]() { network_->ReserveOnSeeds(); };
   // The park completes on the mesh's thread (or at a deadline); the workflow reports it as an event.
-  glue.park_circuit = [this](int timeout_ms, std::function<void(bool)> done) {
+  ports.park_circuit = [this](int timeout_ms, std::function<void(bool)> done) {
     network_->AwaitSeedParked(timeout_ms, std::move(done));
   };
-  return glue;
+  return ports;
 }
 
 /** This node's caps for invite / accept / caps update (V030, k6). */

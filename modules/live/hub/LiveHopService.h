@@ -1,5 +1,6 @@
 #pragma once
 
+#include "live/hub/LiveHopPick.h"
 #include "live/hub/LiveHopPlanning.h"
 #include "live/hub/LiveHopRanking.h"
 #include "live/hub/LiveHopRelayDeps.h"
@@ -39,7 +40,6 @@ public:
     device_->SetRelay(deps.AttachPorts()); // live's relay view (LiveDevice): the old port closes, a new one opens
     relay_deps_ = std::move(deps);
   }
-  const LiveHopRelayDeps& RelayDeps() const { return relay_deps_; }
   /** The relay client's send port, for the hops' data planes (null: no client; closed once the deps change). */
   std::shared_ptr<LiveSendPort> RelayPort() const { return device_->Relay()->send; }
 
@@ -47,6 +47,9 @@ public:
   LiveRelaySeat::PortsFn SeatPorts() const {
     return [this]() { return relay_deps_.AttachPorts(); };
   }
+
+  /** The hop pick on a session's relay path: it reads this service's ranking and relay client. Both outlive it. */
+  LiveHopPick PickOn(LiveRelayPath& path) const { return LiveHopPick(relay_deps_, ranking_, path); }
 
   // --- What this device's relay client says -----------------------------------------------------
   bool HasRelay() const { return relay_deps_.relay != nullptr; }

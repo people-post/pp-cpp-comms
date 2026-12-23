@@ -35,8 +35,7 @@
 #include "media/MediaEngine.h"
 #include "media/MediaEngineAdapter.h"
 #include "core/people/ContactsStore.h"
-#include "mesh/l4/shared/MediaFrame.h"
-#include "mesh/media_plane/MediaRelayAttach.h"
+#include "live/testing/SealedFrames.h"
 #include "core/crypto/CryptoConstants.h"
 #include "common/Utilities.h"
 #include "live/testing/SimGolden.h"
@@ -56,6 +55,9 @@
 
 namespace pp::calls::live_sim {
 
+using live::live_testing::OpenFrame;
+using live::live_testing::SeatMemberOn;
+using live::live_testing::SendSealed;
 using live_testing::LiveSim;
 using live_testing::SimAppRuntime;
 using live_testing::SimCircuitReach;
@@ -743,9 +745,9 @@ protected:
     member.got = std::make_unique<SimReceiver>(sim_, name);
     SimReceiver* got = member.got.get();
     Member* self = &member; // members_ is a map: its elements stay put
-    member.client->SetFrameTap([got, self](const mesh::MediaDataFrame& frame) {
+    member.client->SetFrameTap([got, self](const auto& frame) {
       for (auto it = self->keys.rbegin(); it != self->keys.rend(); ++it) { // the newest key first
-        if (auto opened = mesh::OpenMediaFrame(it->second, CallMediaSfuContext(kCall), it->first, frame)) {
+        if (auto opened = OpenFrame(it->second, CallMediaSfuContext(kCall), it->first, frame)) {
           std::string sender;
           uint32_t seq = 0;
           if (SimSender::ParsePayload(*opened, sender, seq)) {
@@ -760,16 +762,7 @@ protected:
     const uint32_t stream = PublisherStreamIdForIdentity(member.identity);
     SimRelayClient* client = member.client.get();
     member.sender = std::make_unique<SimSender>(sim_, name, [client, stream, self](const SimPacket& p) {
-      mesh::MediaDataFrame frame;
-      frame.stream_id = stream;
-      frame.channel_id = p.channel;
-      frame.seq = p.seq;
-      frame.instance = p.instance;
-      frame.capture_ts = p.capture_ts;
-      if (mesh::SealMediaFrame(self->keys[self->seal_epoch], CallMediaSfuContext(kCall), self->seal_epoch, frame,
-                               p.payload)) {
-        (void)client->SendFrame(frame);
-      }
+      SendSealed(*client, self->keys[self->seal_epoch], CallMediaSfuContext(kCall), self->seal_epoch, stream, p);
     });
   }
 
@@ -779,35 +772,21 @@ protected:
    */
   void SeatMember(const std::string& name, const std::string& hop_peer_id, std::function<void(bool)> done = {}) {
     Member& member = members_[name];
-    mesh::MediaRelayAttachPorts ports;
-    ports.relay = member.client.get();
-    ports.dial = member.dial.get();
-    mesh::MediaRelayAttachRequest request;
-    request.hop_peer_id = hop_peer_id;
-    request.hop_multiaddr = HopMultiaddr(hop_peer_id);
-    request.session_id = kCall;
-    request.auth = kCall;
-    request.quote.session_id = kCall;
-    Member* self = &member;
-    mesh::AttachToMediaRelayAsync(
-        ports, request, {}, [this, self, done = std::move(done)](mesh::MediaRelayRoe<mesh::MediaRelayAttached> r) {
-          bool ok = static_cast<bool>(r);
-          if (ok) {
-            self->client->StartClientFrameReader();
-            for (const std::string other : {"account:A", "account:B", "account:C"}) {
-              if (other != self->identity) {
-                ok = static_cast<bool>(
-                         self->client->Subscribe(PublisherStreamIdForIdentity(other), mesh::kMediaChannelAudio)) &&
-                     ok;
-              }
-            }
-          } else {
-            sim_.Note(self->client->Name(), "attach failed");
-          }
-          if (done) {
-            done(ok);
-          }
-        });
+    std::vector<uint32_t> others;
+    for (const std::string other : {"account:A", "account:B", "account:C"}) {
+      if (other != member.identity) {
+        others.push_back(PublisherStreamIdForIdentity(other));
+      }
+    }
+    SeatMemberOn(*member.client, *member.dial, hop_peer_id, HopMultiaddr(hop_peer_id), kCall, std::move(others),
+                 [this, client = member.client.get(), done = std::move(done)](bool ok) {
+                   if (!ok) {
+                     sim_.Note(client->Name(), "attach failed");
+                   }
+                   if (done) {
+                     done(ok);
+                   }
+                 });
   }
 
   /** ` hop=<relay>` when a signal's detail names a relay of the simulation (by its PeerId); empty otherwise. */

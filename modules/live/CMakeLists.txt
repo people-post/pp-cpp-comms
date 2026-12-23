@@ -133,6 +133,7 @@ if(PP_BUILD_TESTS)
   pp_comms_add_library(pp_live_testing
     SOURCES
       testing/LiveSim.cpp
+      testing/SealedFrames.cpp
       testing/SimEngine.cpp
       testing/SimGolden.cpp
       testing/SimNet.cpp

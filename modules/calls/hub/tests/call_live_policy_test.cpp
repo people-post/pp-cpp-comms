@@ -4,7 +4,7 @@
 // V067's liveness windows, and how long a joiner waits for the hop's attach. A change of any is a decision first, then
 // here.
 #include "calls/hub/CallLivePolicy.h"
-#include "calls/testing/ConfiguredSeeds.h"
+#include "live/testing/ConfiguredSeeds.h"
 #include "live/hub/LivePairPath.h"
 
 #include "live/hub/LiveHopRanking.h"

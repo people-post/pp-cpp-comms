@@ -14,7 +14,7 @@ namespace pp::calls {
  * answered by live's network binding (`LiveMeshNetwork`), the app and the stack itself. An empty member: that ask has
  * no answer here (harness), the tell goes nowhere. Calls owner.
  */
-struct CallMeshGlue {
+struct CallNodePorts {
   // --- asks
   /** Local `/ip4/…/tcp/…/p2p/…` listen set for call-control dial bootstrap. */
   std::function<std::vector<std::string>()> local_listen_multiaddrs;

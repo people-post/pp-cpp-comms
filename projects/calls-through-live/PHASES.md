@@ -57,14 +57,20 @@ call scenarios.
 
 ## C3 — The check
 
-- [ ] `[calls]` empty and removed; the checker's header says so.
-- [ ] `MediaChannel.h` allowed by name; calls' and media's entries for it off `[mesh-types]`; calls' other
-      `[mesh-types]` entries, and messaging's `HubPolicyPrefs.h` entry, gone with their code.
-- [ ] Calls' tests on live's kit; `live_timing_pins_test` in live.
+- [ ] `[calls]` empty and removed; the checker's header says so (one entry left, `LocalNetworkReaction.h`: with C4's
+      removal).
+- [x] `MediaChannel.h` allowed by name for media and calls (`SHARED_WORDS` in check_module_edges.py); its entries off
+      `[mesh-types]`.
+- [ ] Calls' other `[mesh-types]` entries (`AddressDisclosure.h` in `CallTypes.h` and `CallStack.h`) and messaging's
+      `HubPolicyPrefs.h` entry, gone with C4's removal.
+- [x] Calls' tests on live's kit: the shared hop, the scripted relay client, sealed frames, a member's seat, the seeds
+      and the bare mesh are in live/testing; the paths' timing pins are live's
+      (live/transport/tests/live_path_timing_pins_test.cpp), calls' own stay in calls. Calls' dial registry fakes stay:
+      each scripts its own suite's links.
 
 ## C4 — The app's surface
 
-- [ ] Each changed member (DESIGN § The app's surface) deprecated by doc comment, naming its replacement, in one
-      release; the app told what to move, and in what pin order.
-- [ ] The removal in a later release, once the app's pin has moved. Before either release is tagged, the app's
-      `main` is built against the candidate (a removal can break a read the grep missed).
+- [x] Each changed member deprecated by doc comment, naming its replacement; what an app moves is in CURRENT_STATE.
+- [ ] The release with both ways, once an app's `main` has built against its candidate.
+- [ ] The removal in a later release, once the app's pin has moved, with the same build before its tag (a removal can
+      break a read the grep missed).

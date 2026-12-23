@@ -6,7 +6,7 @@
 #include "calls/CallMediaError.h"
 #include "calls/ICallSessionStore.h"
 #include "calls/hub/CallReads.h"
-#include "calls/hub/CallMeshGlue.h"
+#include "calls/hub/CallNodePorts.h"
 #include "pricing/types/PricingTypes.h"
 #include "pricing/IInitiationBillingBook.h"
 #include "conversation/types/IThreadCatalog.h"
@@ -106,10 +106,12 @@ public:
   void SetOnCallData(std::function<void(const CallDataEvent&)> fn) { on_call_data_ = std::move(fn); }
   /** Send a message on `call_id`'s data channel to its other participants (kept `lifetime_ms` for repair). */
   Roe<void> SendCallData(const std::string& call_id, const std::vector<uint8_t>& message, uint16_t lifetime_ms);
-  /** What calls asks of this node's mesh and tells it (the stack's, once at build). */
-  void SetMeshGlue(CallMeshGlue glue) { mesh_ = std::move(glue); }
-  /** The glue, for a harness that adjusts one of it after the build. */
-  CallMeshGlue& MeshGlue() { return mesh_; }
+  /** What calls asks of this node and tells it (the stack's, once at build). */
+  void SetNodePorts(CallNodePorts ports) { node_ = std::move(ports); }
+  /** The ports, for a harness that adjusts one of them after the build. */
+  CallNodePorts& NodePorts() { return node_; }
+  /** Deprecated (calls-through-live C4): `NodePorts`. */
+  CallNodePorts& MeshGlue() { return node_; }
   void SetMediaRelayDeps(MediaRelayDeps deps);
   /** Optional initiation billing (outbound dial gate + inbound offer check). */
   void SetInitiationBillingStore(IInitiationBillingBook* store);
@@ -231,7 +233,7 @@ private:
   Roe<std::optional<std::string>> RelayIdentityForMeshPeerId(const std::string& call_id,
                                                              const std::string& peer_id) const override;
   bool OwnAccountDevice(const std::string& call_id, const std::string& peer_id) const override;
-  bool KnowsOwnAccountDevices() const override { return static_cast<bool>(mesh_.own_account_device); }
+  bool KnowsOwnAccountDevices() const override { return static_cast<bool>(node_.own_account_device); }
   std::optional<std::string> AcceptSentForCall(const std::string& call_id) const override;
   // What the 1:1 path reported (DirectReport)
   void ApplyArrival(const std::string& call_id, const std::string& identity, const std::string& peer_id);
@@ -318,7 +320,7 @@ private:
   // Swapped at mesh start / stop and lifecycle bind; read as one snapshot per operation.
   RingChangedFn on_ring_changed_;
   RingChangedFn on_ring_changed_mesh_;
-  CallMeshGlue mesh_;
+  CallNodePorts node_;
   /** mesh PeerId ↔ account learned from CallAccept / Invite / mDNS, over the contacts. */
   PeerAccountBook peer_accounts_;
   std::optional<CallMediaError> last_media_error_;

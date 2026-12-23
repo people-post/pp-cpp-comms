@@ -5,15 +5,9 @@
 # new file that needs amp/ or the mesh goes into a binding module, or the design changes first.
 
 [calls]
-# amp/ and mesh proper in calls: projects/calls-through-live empties and closes it.
+# amp/ and mesh proper in calls: the last entry goes with the deprecated call it declares (projects/calls-through-live
+# C4), and the list closes with it.
 calls/hub/LocalNetworkReaction.h mesh/host/LocalNetworkChange.h
-calls/hub/tests/call_group_bed.h mesh/l4/media_relay/client/IMediaRelayClient.h
-calls/hub/tests/call_group_stack_compose_test.cpp mesh/l4/media_relay/client/IMediaRelayClient.h
-calls/hub/tests/call_hop_path_test.cpp mesh/l4/shared/MediaFrame.h
-calls/hub/tests/call_live_sim_fixtures.h mesh/l4/shared/MediaFrame.h
-calls/hub/tests/call_live_sim_fixtures.h mesh/media_plane/MediaRelayAttach.h
-calls/hub/tests/live_timing_pins_test.cpp mesh/live/LivePathLogic.h
-calls/testing/ConfiguredSeeds.h mesh/host/MeshBootstrap.h
 
 [mesh-types]
 # mesh/types/ outside the binding modules.
@@ -23,22 +17,10 @@ account/hub/OwnProfileIconSync.h mesh/types/IDirectoryClient.h
 account/hub/PeopleSearch.h mesh/types/DirectoryTypes.h
 account/hub/PeopleSearch.h mesh/types/IDirectoryClient.h
 calls/CallTypes.h mesh/types/AddressDisclosure.h
-calls/hub/CallDirectPath.cpp mesh/types/MediaChannel.h
-calls/hub/CallHopPath.cpp mesh/types/MediaChannel.h
 calls/hub/CallStack.h mesh/types/AddressDisclosure.h
-calls/hub/tests/call_hop_path_test.cpp mesh/types/MediaChannel.h
 delivery/OurNodeRelays.cpp mesh/types/RelayNames.h
 delivery/OurRelaysDirectory.h mesh/types/IDirectoryClient.h
 delivery/hub/NodeRelaysWorkflow.cpp mesh/types/RelayNames.h
-media/MediaEngine.cpp mesh/types/MediaChannel.h
-media/VideoLevelProfile.h mesh/types/MediaChannel.h
-media/testing/PhoneCallRig.cpp mesh/types/MediaChannel.h
-media/tests/media_device_arbiter_test.cpp mesh/types/MediaChannel.h
-media/tests/media_engine_decode_lock_test.cpp mesh/types/MediaChannel.h
-media/tests/media_engine_frame_read_test.cpp mesh/types/MediaChannel.h
-media/tests/media_engine_liveness_test.cpp mesh/types/MediaChannel.h
-media/tests/media_session_spec_test.cpp mesh/types/MediaChannel.h
-media/tests/remote_video_limit_test.cpp mesh/types/MediaChannel.h
 messaging/hub/ContactActionDispatcher.h mesh/types/IDirectoryClient.h
 messaging/hub/ConversationsHub.h mesh/types/AddressDisclosure.h
 messaging/hub/ConversationsHub.h mesh/types/MeshConfigTypes.h

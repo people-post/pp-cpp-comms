@@ -7,7 +7,8 @@ modules' (net_binding, peer_rpc, live); elsewhere an include of them must be on 
 network_includes.txt ([calls], [mesh-types]), and every list only shrinks: an entry its file no longer includes fails,
 so does an include on no list. There is never another list: the records' modules include no Amp and no mesh proper
 (their list closed empty, projects/records-off-network), and a new file that needs either goes into a binding module,
-or the design changes first. SDL
+or the design changes first. One header is a shared word, on no list: the media channel byte (mesh/types/MediaChannel.h),
+which media labels its packets with, live carries and calls read (projects/calls-through-live CT005). SDL
 (<SDL3/…>) is media's alone: only its device backend includes it (pp-specs cpp-source-layout CS022). What a
 module builds on is cmake/PpComms.cmake's PP_CAPABILITY_BELOW_<name> table, read here, so the two cannot drift. The
 links are held by the build itself (a module linking a pp_* target above it fails its configure).
@@ -39,6 +40,8 @@ LIBRARIES = {"common", "crypto"}
 NETWORK = {"amp", "mesh"}
 BINDING = {"net_binding", "peer_rpc", "live"}
 LISTS = {"calls", "mesh-types"}
+# A mesh header a module may include by name (CT005): one word with no behaviour, the same in every module that has it.
+SHARED_WORDS = {"mesh/types/MediaChannel.h": {"media", "calls"}}
 
 
 def network_lists() -> dict[tuple[str, str], str]:
@@ -105,7 +108,7 @@ def main() -> int:
             if top == own or top in LIBRARIES:
                 continue
             if top in NETWORK:
-                if own in BINDING:
+                if own in BINDING or own in SHARED_WORDS.get(header, set()):
                     continue
                 key = (rel[len("modules/"):], header)
                 want = network_list_for(own, header)

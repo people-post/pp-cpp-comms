@@ -553,7 +553,7 @@ private:
    */
   LiveRelayPath& path_ = OpenRelayPath();
   /** The hop pick on this path (live's; calls say who picks and when). */
-  LiveHopPick pick_{hops_.RelayDeps(), ranking_, path_};
+  LiveHopPick pick_ = hops_.PickOn(path_);
 };
 
 } // namespace pp::calls

@@ -454,7 +454,7 @@ About 30 pure units in `lib/calls` and `lib/live` (the path's step, codecs, logi
 | `LiveHopService`, `LiveHopRelayDeps`, `LiveHopRanking`, `LiveHopPlanning` | 77, 105, 269, 327 | The device's relay deps, hop ranking and V050 planning | each joiner's accept report, per call |
 | `CallLivePolicy`, `CallLiveSignals` | 166, 82 | Calls' answers to `ILivePolicy`; live's signals on the `call_*` wire | none (fans out to the joined roster) |
 | `CallReachSignals` | 345 | Punches, R1 and caps updates to the active call's pair participant (the one other participant of its session) | none (it asks who the pair is with) |
-| `CallMeshGlue`, `LocalNetworkReaction` | 50, 47 | What calls asks of this node and tells it; the paths' deps, the mesh's hooks and our addresses are live's `LiveMeshNetwork`'s since calls-through-live C2, the pair transport `LiveHost`'s | none |
+| `CallNodePorts`, `LocalNetworkReaction` | 50, 47 | What calls asks of this node and tells it; the paths' deps, the mesh's hooks and our addresses are live's `LiveMeshNetwork`'s since calls-through-live C2, the pair transport `LiveHost`'s | none |
 | `LiveMeshNetwork` (live) | 480 | Live on this node's mesh: the paths' deps, the connectivity's two hooks for every product, the disclosure answer, our addresses, the network change | its users |
 
 **Live: session, legs, managers**
@@ -963,7 +963,7 @@ resume: change 1), A3 (`stopping_`: E and the path's Stopped).
 | `modules/calls/hub/ICallSessionNotes.h` | What a call's group path records on its row (hop, planned hop, an ejected participant), through the workflow |
 | `modules/calls/hub/CallSessionManager.*` | The UI's intents and inbound call control over the device's parts |
 | `modules/calls/hub/CallDevice.*` | The parts and their wiring: owns them, builds each call's paths and the ports (`Make*Ports`), routes their events (`Handle`), holds what the device shows |
-| `modules/calls/hub/CallMeshGlue.h` | What calls asks of this node and tells it, handed over once by the stack: answered by live's `LiveMeshNetwork`, the app and the stack; no mesh type |
+| `modules/calls/hub/CallNodePorts.h` | What calls asks of this node and tells it, handed over once by the stack: answered by live's `LiveMeshNetwork`, the app and the stack; no mesh type |
 | `modules/calls/hub/CallDirectPathQueries.h` | What the 1:1 path asks the device (queries only; what it tells is a `DirectReport`, V057) |
 | `modules/live/LiveKeyRing.*` | One hop attach's epoch keys: which seals (a minted one once the others hold it), which open (V068) |
 | `modules/calls/CallParticipantLiveness.h` | V067's windows, calls' numbers for live's watch |

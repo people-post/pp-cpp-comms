@@ -1,10 +1,9 @@
 # Calls through live — current state
 
 **Updated:** 2026-12-23
-**Phase:** C0 done (the design merged, 2026-12-23). C1's items are built on this branch (draft PR #129): the unused
-includes off `[calls]`, `LiveClock`, `LiveRelayQuote`, the reach signals, the network change, the sender instance, the
-pair path's reach in live's words and the relay path's own attach request. C2 (the moves) is built on the same branch;
-C3 (the check) closes `[calls]` after C4's removal.
+**Phase:** C1 and C2 are built and read in review (PR #129): calls reach the network only through live. With them, on
+the same branch: C3 but its close, and C4's deprecations, so the first release has both ways. Left after it: an app moves
+(§ What an app moves), then the removal, which also closes `[calls]`.
 Every release of this project is tagged only after the app's `main` has built against its candidate.
 
 Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
@@ -65,9 +64,9 @@ Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
     in for the mesh on the binding (`BindTestPath`) and for the transport on the stack (`BindTestTransport`).
 - **No mesh word reaches calls through a live header.** The include check sees only direct includes, and the first
   account of C2 missed what calls still read through live's: the mesh's clock, its relay client, its dial registry and
-  its hop candidates. Outside the deprecated surface (C4) calls now name only `MediaChannel` (CT005) and identity's
+  its hop candidates. Outside the deprecated surface (C4) calls' code now names only `MediaChannel` (CT005) and identity's
   `ContactIdKind` (its own step). Live's hub takes `LiveClock` everywhere; `MonotonicNowClock` went.
-- **Two of CT003's names stay in calls, without the mesh.** `CallMeshGlue` is calls' own ports now (what a call asks of
+- **Two of CT003's names stay in calls, without the mesh.** `CallMeshGlue` is calls' own ports now, renamed `CallNodePorts` for what it is (what a call asks of
   this node, answered by the binding, the app and the stack) and names no mesh type; its tests and a probe outside this
   repository fill single members of it. `CallDirectPathDeps` holds the transport, live's `LivePairReachDeps` and calls'
   own policy. `LocalNetworkReaction` stays, deprecated, until C4's removal: it is the way for a stack that makes its own
@@ -109,6 +108,25 @@ Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
   the product's key, takes the seat and ends the dial when the take fails. Calls keep what each start means for a call:
   the publisher the notice named, the subscriptions, holding a notice for another relay as the next take, the attach
   wait, their words. The attach notice itself (`CallSfuAttachDetail`) stays calls' wire.
+
+## What an app moves (C4)
+
+Each old member works until the removal, and names its replacement in its doc comment. In any order, in one change:
+
+1. **`CallStackDeps::network`** in place of `mesh`, `mesh_config`, `list_directory_nodes`, `node_reputation`,
+   `list_dht_nodes`, `effective_seeds`, `seed_dial_ok`, `connectivity`, `media_relay`, `set_on_relay_chosen` and
+   `address_disclosure`: the same values, as `LiveMeshNetwork::Deps` (`mesh` is `host` there), in one
+   `LiveMeshNetwork::Make`. `set_on_relay_chosen` is required: an owner with no use of the slot passes
+   `LiveMeshNetwork::RelayChosenSlotOf`. Make it once per profile, before the first `BuildSessions` (a repeated
+   `BuildSessions` keeps its sessions and its binding, and a second make is refused while the first is open); `Close` it
+   after `ResetSessions`, or after `Shutdown`, and before the mesh's objects go.
+2. **`LiveMeshNetwork::OnLocalNetworkChanged`** in place of `ReactCallsToNetworkChange`, right after the app's own
+   `MeshHost::OnLocalNetworkChanged`, with the same change (null when the mesh made nothing of it). With 1, or not at
+   all: a lent binding tells the calls itself, so making both calls would count each change twice.
+3. **`SetCallInvitePolicy`**, `BlockedCallInvite::policy` and `HubPolicyPrefs::live_invite_policy` in place of
+   `SetInboundCallAudience`, `audience` and `live_session_invite_policy`; the stored names read and written with
+   `LiveInvitePolicyFromName` and `LiveInvitePolicyName` are the same ones.
+4. **`CallDevice::NodePorts`** in place of `MeshGlue` (a probe that filters what it registers).
 
 ## Settled in review
 

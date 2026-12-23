@@ -8,7 +8,7 @@
 // opening what the relay forwards them with every key it holds. A trace counts per window what reached C's relay
 // client (`frames A:25 B:25`) and what each member opened by sender and epoch (`opened C@1:25`), not each frame.
 #include "calls/hub/tests/call_live_sim_fixtures.h"
-#include "calls/testing/ConfiguredSeeds.h"
+#include "live/testing/ConfiguredSeeds.h"
 #include "live/testing/SessionPaths.h"
 #include "calls/CallHopAttachLogic.h"
 
@@ -420,7 +420,7 @@ protected:
       LiveHopRelayDeps deps;
       deps.relay = c_client_.get();
       deps.dial = &c_dial_;
-      deps.effective_seeds = ConfiguredSeeds({HopMultiaddr(kHop), HopMultiaddr(kHop2)});
+      deps.effective_seeds = live::live_testing::ConfiguredSeeds({HopMultiaddr(kHop), HopMultiaddr(kHop2)});
       hops_->SetMediaRelayDeps(std::move(deps));
       topo_->OnRelayDepsChanged();
     });
@@ -951,7 +951,7 @@ protected:
       LiveHopRelayDeps deps;
       deps.relay = c_client_.get();
       deps.dial = &c_dial_;
-      deps.effective_seeds = ConfiguredSeeds({HopMultiaddr(kHop), HopMultiaddr(kHop2)});
+      deps.effective_seeds = live::live_testing::ConfiguredSeeds({HopMultiaddr(kHop), HopMultiaddr(kHop2)});
       deps.prefer_local_as_hop = true;
       deps.local_advertise_multiaddrs = {"/ip4/9.9.9.3/udp/443/p2p/" + net_.PeerIdOf("C")};
       hops_->SetMediaRelayDeps(std::move(deps));

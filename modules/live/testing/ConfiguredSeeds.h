@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-namespace pp::calls {
+namespace pp::live::live_testing {
 
 /**
  * A host's effective seeds with these configured ones and no directory, as MeshHost::EffectiveSeeds lists them, for a
@@ -28,4 +28,4 @@ inline std::function<std::vector<mesh::MeshSeed>()> ConfiguredSeeds(std::vector<
   };
 }
 
-} // namespace pp::calls
+} // namespace pp::live::live_testing

@@ -20,7 +20,7 @@
 #include "calls/hub/CallDeliveryPorts.h"
 #include "live/LivePathPolicy.h"
 #include "calls/hub/CallDirectPath.h"
-#include "calls/hub/CallMeshGlue.h"
+#include "calls/hub/CallNodePorts.h"
 #include "live/LiveMediaClaim.h"
 #include "live/LivePathMobility.h"
 #include "calls/types/ICallMediaKeyStore.h"
@@ -254,7 +254,7 @@ private:
   void BindSessionOutbox();
   void BindCallControlInbound();
   /** What the sessions ask of this node's mesh and tell it (built once per device). */
-  CallMeshGlue MakeMeshGlue();
+  CallNodePorts MakeNodePorts();
   CallPeerCaps LocalPeerCaps() const;
   void OnMeshServicesStartedOnOwner();
   void BindTestTransportOnOwner(ILiveTransport* transport);
