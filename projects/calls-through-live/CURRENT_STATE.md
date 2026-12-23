@@ -143,3 +143,6 @@ Each old member works until the removal, and names its replacement in its doc co
 3. **Pricing.** The known point where a pricing need comes first is a relay quote's price: a paid media relay
    (pp-specs' bank program). If pricing needs the price in its own words, or opaque, `LiveRelayQuote` follows it, and
    that work goes before C1.
+4. **Calls' tests script the mesh's reach.** Their fakes implement `mesh::IDialRegistry` and `mesh::ICircuitHopReach`,
+   seen through live's headers, so the include check does not list them. Step 3 inherits it: when the interfaces' home or
+   shape changes, these fakes follow.
