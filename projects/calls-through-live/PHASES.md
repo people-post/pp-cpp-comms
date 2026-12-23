@@ -17,8 +17,9 @@ call scenarios.
 - [x] `LiveClock` and live's manual clock; `LiveRelayQuote` (no longer an alias), `LivePeerCaps`, `LivePunchSignal`,
       `LiveRelayHint`, `LiveNetworkChange`; the sender instance from live (`LiveRelayCandidate` waits for C2:
       CURRENT_STATE § What C1 changed).
-- [ ] `LivePairPath` able to own its reach and take a call's intent; the relay path able to build its own attach
-      request. Both beside today's entry points; nothing moves yet.
+- [x] `LivePairPath` able to own its reach and take a call's intent (`LivePairReach.h`: the case, the intent, the
+      link; `Start` with an intent, `Reach`, `CancelReach`); the relay path able to build its own attach request
+      (`ILiveRelayPathHost::SeatAsk`). Both beside today's entry points; nothing moves yet.
 
 ## C2 — The moves
 
@@ -26,7 +27,8 @@ call scenarios.
       and attach half of `CallHopPath`, `PeerMediaRelayCaps`; their tests with them. Calls ask for a hop and carry the
       plan in the invite.
 - [ ] The pair's reach into live: `CallDirectPath`'s reach requests and link kind; the group probes' reach. Calls drive
-      the pair in call terms.
+      the pair in call terms. The reach coordinator itself moves to `LiveMeshNetwork` with the binding.
+- [ ] Calls give their seat by `SeatAsk`; `ILiveRelayPathHost::SeatRequest` goes.
 - [ ] The punch exchange and the relay hint into live, with calls as their carrier (CT004).
 - [ ] `LiveMeshNetwork`: what `CallMediaPlane`, `CallMeshGlue`, the deps headers, the connectivity hooks, the
       disclosure answer, our addresses and `LocalNetworkReaction` do today. `CallStackDeps` takes it. Its make refuses

@@ -1,10 +1,10 @@
 # Calls through live — current state
 
 **Updated:** 2026-12-23
-**Phase:** C0 done (the design merged, 2026-12-23). C1 in progress on this branch: the unused includes off `[calls]`,
-`LiveClock`, `LiveRelayQuote`, the reach signals, the network change and the sender instance are built; the pair path
-owning its reach and the relay path building its own attach request are next. Every release of this project is tagged
-only after the app's `main` has built against its candidate.
+**Phase:** C0 done (the design merged, 2026-12-23). C1's items are built on this branch (draft PR #129): the unused
+includes off `[calls]`, `LiveClock`, `LiveRelayQuote`, the reach signals, the network change, the sender instance, the
+pair path's reach in live's words and the relay path's own attach request. C2 (the moves) is next, on the same branch.
+Every release of this project is tagged only after the app's `main` has built against its candidate.
 
 Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
 
@@ -19,7 +19,14 @@ Ordering: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.md).
 - **The sender instance is a function, `NewLiveSenderInstance()`** (hub/LiveSenderInstance.h, no mesh include), not a
   member of `LiveFrameChannel`: the pair path asks for it, and the frame channel is the relay seat's.
 - **The mesh's values convert in one place,** hub/LiveMeshValues: the quote and the gate, the punch signal, the
-  network change.
+  network change, the pair's reach request and its link.
+- **The pair path's reach takes a case and an intent** (`LivePairReach.h`): the product says why (connect, answerer
+  dial, standby, re-anchor, TX-only escalation) and whom (the peer's keys, its role, the peer's relays, the answerer's
+  hold); live builds the rest from the pair's path policy. The coordinator object stays the product's lend until C2,
+  when `LiveMeshNetwork` builds it. Whether a direct link was punched travels as `LivePairLink::punched`:
+  `LiveLinkKind` keeps its three values, and calls' standby priority reads it.
+- **The relay seat in live's words is `LiveRelaySeatRequest`,** which gained `publishers`; the port's `SeatAsk` gives
+  it, the old `SeatRequest` answers only while a product gives none.
 
 ## Settled in review
 
