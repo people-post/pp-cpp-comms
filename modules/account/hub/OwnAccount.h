@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/people/AccountKeyResolver.h"
 #include "core/people/OwnCards.h"
 #include "account/ContactLocator.h"
 #include "core/net/RegistrationClient.h"
