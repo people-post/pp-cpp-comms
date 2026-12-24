@@ -544,7 +544,8 @@ TEST_F(GroupPictureDeviceTest, AnOlderOwnerFoldsTheEntryAwayAndTheDeviceKeepsThe
   EXPECT_EQ(Held(empty), 1u);
 
   // A removal lists only what the statement is not done with, so the picture goes with its setter at once.
-  auto removal = grs::DraftRemove(*dave_d.roster, kGroupId, alice.Id(), alice.Device().peer_id, carol.Id(), kNowMs);
+  auto removal =
+      grs::DraftRemove(*dave_d.roster, kGroupId, alice.Id(), alice.Device().peer_id, carol.Id(), book.Lookup(), kNowMs);
   ASSERT_TRUE(removal) << removal.error().message;
   EXPECT_TRUE(removal->keeps.empty());
   Receive(dave_d, alice.Signed(*removal));

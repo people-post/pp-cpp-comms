@@ -233,7 +233,7 @@ TEST_F(GroupMemberInvitesTest, TheOwnersOwnAcceptAddsAtOnceAndSaysWhoAdded) {
 
 TEST_F(GroupMemberInvitesTest, AnAdminReadmitsSomeoneRemovedAndAMemberMayNot) {
   Seed(Statement());
-  auto removal = grs::DraftRemove(*roster_, kGroupId, bob.Id(), bob.Device().peer_id, dave.Id(), kNowMs);
+  auto removal = grs::DraftRemove(*roster_, kGroupId, bob.Id(), bob.Device().peer_id, dave.Id(), Cards(), kNowMs);
   ASSERT_TRUE(removal) << removal.error().message;
   const GroupChange remove = bob.Signed(std::move(*removal));
   Receive(remove);
@@ -381,7 +381,7 @@ TEST_F(GroupMemberInvitesTest, RemoveEveryoneAMemberAddedTargetsWhomTheRoleMayRe
 
   // Bob's one removal each takes them out.
   for (const std::string& target : targets) {
-    auto draft = grs::DraftRemove(*roster_, kGroupId, bob.Id(), bob.Device().peer_id, target, kNowMs);
+    auto draft = grs::DraftRemove(*roster_, kGroupId, bob.Id(), bob.Device().peer_id, target, Cards(), kNowMs);
     ASSERT_TRUE(draft) << draft.error().message;
     Receive(bob.Signed(std::move(*draft)));
   }
@@ -408,7 +408,7 @@ TEST_F(GroupMemberInvitesTest, ReinviteEveryoneAnAdminRemovedFindsThoseStillOut)
     d.removed = {{.identity = dave.Id(), .removal = "r-dave", .removed_by = bob.Id()},
                  {.identity = erin.Id(), .removal = "r-erin", .removed_by = alice.Id()}};
   }));
-  auto removal = grs::DraftRemove(*roster_, kGroupId, bob.Id(), bob.Device().peer_id, carol.Id(), kNowMs);
+  auto removal = grs::DraftRemove(*roster_, kGroupId, bob.Id(), bob.Device().peer_id, carol.Id(), Cards(), kNowMs);
   ASSERT_TRUE(removal);
   Receive(bob.Signed(std::move(*removal))); // and Carol, not folded yet
 

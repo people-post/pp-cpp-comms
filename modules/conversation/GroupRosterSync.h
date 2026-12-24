@@ -105,18 +105,20 @@ Roe<ChangeReceived> ReceiveChange(IGroupRosterStore& roster, const GroupChange& 
 
 /**
  * Our `leave`, unsigned: `adds` the held adds that brought us in and the ids our statement folded (a receiver that
- * missed that statement may still hold the add that brought us in), `keeps` our own held changes; its base epoch the
- * statement we hold. The owner does not leave.
+ * missed that statement may still hold the add that brought us in), `keeps` our own held changes that count; its base
+ * epoch the statement we hold. The owner does not leave.
  */
 Roe<GroupChange> DraftLeave(IGroupRosterStore& roster, const std::string& group_id, const std::string& local_identity,
-                            const std::string& local_device, int64_t now_ms);
+                            const std::string& local_device, const GroupCardLookup& cards, int64_t now_ms);
 /**
  * Our `remove` of `member`, unsigned: `adds` the held adds of the member we saw and the ids our statement folded (as
- * DraftLeave's), `keeps` the member's held changes. Errors when the roster we hold does not let us (GroupAllows: the
+ * DraftLeave's), `keeps` the member's held changes that count on the roster we hold: one not proved yet
+ * is not kept. Errors when the roster we hold does not let us (GroupAllows: the
  * owner anyone, an admin members).
  */
 Roe<GroupChange> DraftRemove(IGroupRosterStore& roster, const std::string& group_id, const std::string& local_identity,
-                             const std::string& local_device, const std::string& member, int64_t now_ms);
+                             const std::string& local_device, const std::string& member, const GroupCardLookup& cards,
+                             int64_t now_ms);
 
 /**
  * Our `add` of `member` for the invite `invite_nonce`, unsigned. Errors unless the roster we hold lets us (GroupAllows

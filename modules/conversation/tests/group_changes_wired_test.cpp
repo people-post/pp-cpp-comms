@@ -237,13 +237,14 @@ TEST_F(GroupChangesWiredTest, ALeaveNamesTheAddThatBroughtUsInAndOurOwnChanges) 
   Receive(brings_erin);
   const GroupChange erins_add = erin.Add("account:frank");
   Receive(erins_add);
-  auto leave = grs::DraftLeave(*roster_, kGroupId, erin.Id(), erin.Device().peer_id, kNowMs);
+  auto leave = grs::DraftLeave(*roster_, kGroupId, erin.Id(), erin.Device().peer_id, Cards(), kNowMs);
   ASSERT_TRUE(leave) << leave.error().message;
   EXPECT_EQ(leave->kind, GroupChangeKind::Leave);
   EXPECT_EQ(leave->base_epoch, 5u) << "the statement it was made against";
   EXPECT_EQ(leave->adds, std::vector<std::string>{grc::Id(brings_erin)});
   EXPECT_EQ(leave->keeps, std::vector<std::string>{grc::Id(erins_add)}) << "Frank, whom Erin brought, stays (R3)";
-  EXPECT_FALSE(grs::DraftLeave(*roster_, kGroupId, alice.Id(), alice.Device().peer_id, kNowMs)) << "not the owner";
+  EXPECT_FALSE(grs::DraftLeave(*roster_, kGroupId, alice.Id(), alice.Device().peer_id, Cards(), kNowMs))
+      << "not the owner";
 
   // Signed by Erin's device, it takes Erin out and keeps Frank.
   Receive(erin.Signed(*leave));
@@ -257,17 +258,17 @@ TEST_F(GroupChangesWiredTest, ARemovalIsDraftedOnlyWhereTheRosterAllowsIt) {
   Receive(brings_erin);
   const GroupChange erins_add = erin.Add("account:frank");
   Receive(erins_add);
-  auto removal = grs::DraftRemove(*roster_, kGroupId, bob.Id(), bob.Device().peer_id, erin.Id(), kNowMs);
+  auto removal = grs::DraftRemove(*roster_, kGroupId, bob.Id(), bob.Device().peer_id, erin.Id(), Cards(), kNowMs);
   ASSERT_TRUE(removal) << removal.error().message;
   EXPECT_EQ(removal->member, erin.Id());
   EXPECT_EQ(removal->adds, std::vector<std::string>{grc::Id(brings_erin)});
   EXPECT_EQ(removal->keeps, std::vector<std::string>{grc::Id(erins_add)});
 
-  EXPECT_FALSE(grs::DraftRemove(*roster_, kGroupId, bob.Id(), bob.Device().peer_id, alice.Id(), kNowMs))
+  EXPECT_FALSE(grs::DraftRemove(*roster_, kGroupId, bob.Id(), bob.Device().peer_id, alice.Id(), Cards(), kNowMs))
       << "an admin removes members only";
-  EXPECT_FALSE(grs::DraftRemove(*roster_, kGroupId, dave.Id(), dave.Device().peer_id, carol.Id(), kNowMs))
+  EXPECT_FALSE(grs::DraftRemove(*roster_, kGroupId, dave.Id(), dave.Device().peer_id, carol.Id(), Cards(), kNowMs))
       << "a member removes no one";
-  EXPECT_TRUE(grs::DraftRemove(*roster_, kGroupId, alice.Id(), alice.Device().peer_id, bob.Id(), kNowMs))
+  EXPECT_TRUE(grs::DraftRemove(*roster_, kGroupId, alice.Id(), alice.Device().peer_id, bob.Id(), Cards(), kNowMs))
       << "the owner removes an admin";
 }
 

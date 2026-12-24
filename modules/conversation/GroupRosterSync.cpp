@@ -130,28 +130,12 @@ Roe<void> SettleHeld(IGroupRosterStore& roster, const std::string& group_id, std
   return {};
 }
 
-/** Ids of held adds naming `member`, and of held changes signed by `signer` (a leave or remove names them). */
+/** Ids of held adds naming `member` (a leave or remove names them). */
 std::vector<std::string> AddsOf(const std::vector<GroupChange>& held, const std::string& member) {
   std::vector<std::string> ids;
   for (const GroupChange& c : held) {
     if (c.kind == GroupChangeKind::Add && c.member == member) {
       ids.push_back(group_change::Id(c));
-    }
-  }
-  return ids;
-}
-
-/** The held changes `signer` signed that `statement` is not done with: what a leave or a removal of them keeps. */
-std::vector<std::string> SignedBy(const std::vector<GroupChange>& held, const std::string& signer,
-                                  const std::optional<GroupRosterStatement>& statement) {
-  std::vector<std::string> ids;
-  for (const GroupChange& c : held) {
-    if (c.signer != signer) {
-      continue;
-    }
-    std::string id = group_change::Id(c);
-    if (!statement || !Settles(*statement, id, c.base_epoch)) {
-      ids.push_back(std::move(id));
     }
   }
   return ids;
@@ -440,8 +424,37 @@ Roe<ChangeReceived> ReceiveChange(IGroupRosterStore& roster, const GroupChange& 
   return received;
 }
 
+namespace {
+
+/**
+ * What a leave or a removal of `signer` keeps: their held changes that count on the roster held here. A rename another
+ * one won over counts too, and so does an add its member's leave undid (that member's own adds stand on it).
+ */
+std::vector<std::string> CountedBy(IGroupRosterStore& roster, const GroupMetadata& metadata, const std::string& signer,
+                                   const GroupCardLookup& cards, const int64_t now_ms) {
+  std::vector<GroupRosterStatementMember> rows;
+  if (auto members = roster.ListMembers(metadata.group_id)) {
+    for (const GroupRosterMember& m : *members) {
+      rows.push_back({.identity = m.member_identity, .role = m.role, .joined_at = m.joined_at, .added_by = m.added_by});
+    }
+  }
+  GroupRosterStatement base;
+  const GroupRosterView view = FoldBase(roster, metadata, rows, cards, now_ms, base);
+  std::vector<std::string> ids;
+  for (const GroupChangeVerdict& v : view.verdicts) {
+    const bool counts = v.status == GroupChangeStatus::Applied || v.status == GroupChangeStatus::Superseded ||
+                        (v.status == GroupChangeStatus::Undone && v.reason == GroupChangeReason::NamedByLeave);
+    if (v.signer == signer && counts) {
+      ids.push_back(v.id);
+    }
+  }
+  return ids;
+}
+
+} // namespace
+
 Roe<GroupChange> DraftLeave(IGroupRosterStore& roster, const std::string& group_id, const std::string& local_identity,
-                            const std::string& local_device, const int64_t now_ms) {
+                            const std::string& local_device, const GroupCardLookup& cards, const int64_t now_ms) {
   auto change = DraftOn(roster, group_id, local_identity, local_device, GroupChangeKind::Leave, now_ms);
   if (!change) {
     return change.error();
@@ -455,13 +468,14 @@ Roe<GroupChange> DraftLeave(IGroupRosterStore& roster, const std::string& group_
   }
   const std::vector<GroupChange> held = HeldChanges(roster, group_id);
   change->adds = NamedAdds(held, local_identity, Held(*metadata));
-  change->keeps = SignedBy(held, local_identity, Held(*metadata));
+  change->keeps = CountedBy(roster, *metadata, local_identity, cards, now_ms);
   Bound(change->keeps);
   return change;
 }
 
 Roe<GroupChange> DraftRemove(IGroupRosterStore& roster, const std::string& group_id, const std::string& local_identity,
-                             const std::string& local_device, const std::string& member, const int64_t now_ms) {
+                             const std::string& local_device, const std::string& member, const GroupCardLookup& cards,
+                             const int64_t now_ms) {
   auto change = DraftOn(roster, group_id, local_identity, local_device, GroupChangeKind::Remove, now_ms);
   if (!change) {
     return change.error();
@@ -487,7 +501,7 @@ Roe<GroupChange> DraftRemove(IGroupRosterStore& roster, const std::string& group
   const std::vector<GroupChange> held = HeldChanges(roster, group_id);
   change->member = member;
   change->adds = NamedAdds(held, member, Held(*metadata));
-  change->keeps = SignedBy(held, member, Held(*metadata));
+  change->keeps = CountedBy(roster, *metadata, member, cards, now_ms);
   Bound(change->keeps);
   return change;
 }
