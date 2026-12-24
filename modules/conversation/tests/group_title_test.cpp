@@ -329,5 +329,73 @@ TEST_F(GroupTitleTest, NothingSaidBeforeAStartOverComesBackNotAfterASecondOneEit
   }
 }
 
+TEST_F(GroupTitleTest, OfTwoRenamesAtOnceEveryDeviceShowsTheSame) {
+  const GroupChange a = carol.Rename("Climbers", 2);
+  const GroupChange b = dave.Rename("Walkers", 2);
+  Device one(hikers);
+  Device other(hikers);
+  for (Device* d : {&one, &other}) {
+    d->Hears(hikers.Statement(1));
+    d->Hears(d == &one ? a : b);
+    d->Hears(d == &one ? b : a);
+  }
+  EXPECT_EQ(one.Title(), other.Title());
+  EXPECT_EQ(one.Folds().title, other.Title());
+}
+
+/** Members and the owner rename as they like, messages arrive late and in any order: all end with one title. */
+TEST_F(GroupTitleTest, HonestRenamesEndTheSameEverywhere) {
+  for (unsigned seed = 0; seed < 20; ++seed) {
+    std::mt19937 rng(seed);
+    std::vector<std::unique_ptr<Device>> devices;
+    std::vector<std::vector<std::function<void(Device&)>>> mail(4);
+    for (int d = 0; d < 4; ++d) {
+      devices.push_back(std::make_unique<Device>(hikers));
+      devices.back()->Hears(hikers.Statement(1));
+    }
+    const std::vector<Person*> who = {&alice, &bob, &carol, &dave};
+    const auto send = [&](const size_t from, const std::function<void(Device&)>& message) {
+      for (size_t d = 0; d < devices.size(); ++d) {
+        if (d != from) {
+          mail[d].push_back(message);
+        }
+      }
+    };
+    const auto deliver = [&](const size_t d) {
+      if (!mail[d].empty()) {
+        const size_t i = rng() % mail[d].size();
+        mail[d][i](*devices[d]);
+        mail[d].erase(mail[d].begin() + static_cast<std::ptrdiff_t>(i));
+      }
+    };
+    for (int step = 0; step < 40; ++step) {
+      const size_t d = rng() % devices.size();
+      if (rng() % 3 != 0) {
+        deliver(d);
+      } else if (d == 0) {
+        const GroupRosterStatement next = devices[0]->Folds();
+        send(0, [next](Device& to) { to.Hears(next); });
+      } else {
+        const auto rename = devices[d]->Renames(*who[d], "Title " + std::to_string(step));
+        ASSERT_TRUE(rename);
+        devices[d]->Hears(*rename);
+        send(d, [change = *rename](Device& to) { to.Hears(change); });
+      }
+    }
+    for (size_t d = 0; d < devices.size(); ++d) {
+      while (!mail[d].empty()) {
+        deliver(d);
+      }
+    }
+    const GroupRosterStatement last = devices[0]->Folds();
+    for (const auto& device : devices) {
+      device->Hears(last);
+      EXPECT_EQ(device->Title(), last.title) << "seed " << seed;
+      EXPECT_EQ(device->Version(), last.title_version) << "seed " << seed;
+      EXPECT_EQ(grs::CopyState(device->roster, kGroupId), grs::CopyState(devices[0]->roster, kGroupId));
+    }
+  }
+}
+
 } // namespace
 } // namespace pp::conversation

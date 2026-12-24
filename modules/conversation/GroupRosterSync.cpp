@@ -57,7 +57,7 @@ std::optional<GroupChange> ParseChange(const StoredGroupChange& stored) {
 /** TitleHeld, with `view` computed over `held`. */
 GroupTitleHeld TitleOver(const GroupMetadata& metadata, const GroupRosterStatement& held, const GroupRosterView& view) {
   const bool counts = group_title::Counts(metadata.title_version, held.title_version);
-  if (counts && (view.title.empty() || view.title_version <= metadata.title_version)) {
+  if (counts && (view.title.empty() || view.title_version < metadata.title_version)) {
     return {.title = metadata.title, .version = metadata.title_version};
   }
   return {.title = view.title.empty() ? metadata.title : view.title, .version = view.title_version};

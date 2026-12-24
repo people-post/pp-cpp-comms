@@ -195,7 +195,8 @@ struct GroupTitleHeld {
   uint64_t version = 0;
 };
 /**
- * The title that counts here: the newer of the one `metadata` keeps and the roster's (the held statement and changes).
+ * The title that counts here: the newer of the one `metadata` keeps and the roster's (the held statement and changes);
+ * the roster's at one version, so that of renames made at the same time every device shows the one R4 picks.
  * A kept one out of the statement's reach (group_title::Counts) gives way to the roster's, whose version may be lower.
  */
 GroupTitleHeld TitleHeld(IGroupRosterStore& roster, const GroupMetadata& metadata, const GroupCardLookup& cards,
