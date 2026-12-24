@@ -1,7 +1,7 @@
 #include "live/transport/LivePairLegs.h"
 #include "live/transport/LivePathsTransport.h"
-#include "mesh/live/LivePathPort.h"
-#include "mesh/live/LivePaths.h"
+#include "live/transport/LivePathPort.h"
+#include "live/transport/LivePaths.h"
 #include "mesh/testing/mesh_test_harness.h"
 
 #include <gtest/gtest.h>
@@ -17,10 +17,10 @@ namespace pp::live {
 namespace {
 
 /** `runtime`'s live paths through Amp's port, timed on `clock` (the harness's). */
-std::shared_ptr<mesh::LivePaths> PathsOn(pp::amp::AmpRuntime& runtime, const pp::adp::Clock& clock) {
-  mesh::LivePaths::Options options;
+std::shared_ptr<LivePaths> PathsOn(pp::amp::AmpRuntime& runtime, const pp::adp::Clock& clock) {
+  LivePaths::Options options;
   options.timer_clock = &clock;
-  return mesh::LivePaths::Create(runtime, mesh::AmpLivePathPort(runtime, LivePathsTransport::Protocol()), options);
+  return LivePaths::Create(runtime, AmpLivePathPort(runtime, LivePathsTransport::Protocol()), options);
 }
 
 /**
@@ -133,9 +133,9 @@ TEST_F(LivePathsTransportTest, HangUpOrDetachOfAnUnknownSessionDropsNothing) {
 // The wire as released peers see it: the call's protocol id on the mesh's live paths, its control (reliable, held hot,
 // no read timeout) and its media (best effort, no read timeout) by class.
 TEST(LivePathsTransportWireTest, TheCallsProtocolIsTheReleasedOne) {
-  const mesh::LivePathProtocol protocol = LivePathsTransport::Protocol();
+  const LivePathProtocol protocol = LivePathsTransport::Protocol();
   EXPECT_EQ(protocol.protocol_id, "/pp/realtime/1.0.0");
-  EXPECT_TRUE(mesh::IsLivePathProtocol(protocol));
+  EXPECT_TRUE(IsLivePathProtocol(protocol));
   ASSERT_EQ(protocol.policies.size(), 2u);
   const pp::amp::ChannelPolicy& control = protocol.policies[0];
   EXPECT_EQ(control.cls, pp::amp::ChannelClass::RealtimeControl);
@@ -150,7 +150,7 @@ TEST(LivePathsTransportWireTest, TheCallsProtocolIsTheReleasedOne) {
   EXPECT_EQ(media.read_timeout, std::chrono::milliseconds(0));
   EXPECT_EQ(media.keepalive, pp::amp::KeepaliveTier::None);
   // The mesh's own (what its lab and harnesses run): the same policies.
-  const pp::amp::PortPolicies mesh_policies = mesh::LivePathPolicies();
+  const pp::amp::PortPolicies mesh_policies = LivePathPolicies();
   ASSERT_EQ(mesh_policies.size(), 2u);
   EXPECT_EQ(mesh_policies[0].cls, control.cls);
   EXPECT_EQ(mesh_policies[1].cls, media.cls);

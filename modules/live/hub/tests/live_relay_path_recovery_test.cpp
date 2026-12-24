@@ -59,7 +59,7 @@ struct Rig {
   live_testing::FakeSessionEngine engine;
   std::shared_ptr<LiveEngineHandle> handle = std::make_shared<LiveEngineHandle>("session:1", engine);
   LiveFrameChannel channel;
-  LiveRelaySeat seat{[]() { return mesh::MediaRelayAttachPorts{}; }};
+  LiveRelaySeat seat{[]() { return mesh::MediaRelayReachPorts{}; }};
   live_testing::FakeParticipantsOwner participants;
   ParticipantLivenessWatch liveness{LiveLivenessWindows{}};
   std::shared_ptr<LiveKeyRing> keys = std::make_shared<LiveKeyRing>();

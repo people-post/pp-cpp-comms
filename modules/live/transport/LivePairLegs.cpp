@@ -1,6 +1,6 @@
 #include "live/transport/LivePairLegs.h"
 
-#include "mesh/live/LivePathLogic.h"
+#include "live/transport/LivePathLogic.h"
 
 #include "live/LiveControlCodec.h"
 #include "live/LiveDataTrack.h"
@@ -73,7 +73,7 @@ LiveTransportFailure Aborted() {
 }
 
 /** A move's or standby's result as the calls read it: the code a LiveTransportErr (AlreadyOnLink: nothing to move). */
-Roe<void> MoveResult(const mesh::LivePathRoe& moved) {
+Roe<void> MoveResult(const LivePathRoe& moved) {
   if (moved) {
     return Roe<void>();
   }
@@ -82,8 +82,8 @@ Roe<void> MoveResult(const mesh::LivePathRoe& moved) {
 }
 
 /** The reach a move or standby onto a link of `kind` asks for (the calls reached the peer just before). */
-mesh::LivePathSpec SpecForKind(const LiveLinkKind kind) {
-  mesh::LivePathSpec spec;
+LivePathSpec SpecForKind(const LiveLinkKind kind) {
+  LivePathSpec spec;
   spec.reach.mode = mesh::PeerReachMode::Reach;
   spec.reach.exclude_direct = kind == LiveLinkKind::Relayed;
   return spec;
@@ -116,11 +116,11 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
     /** The peer's authenticated PeerId (an inbound set's, or the outbound set's link once control is up). */
     std::string remote_peer_id;
     /** This end's set: its hello goes out on it. Null: none, or yielded to the peer's (glare). */
-    std::shared_ptr<mesh::LivePathSet> out;
+    std::shared_ptr<LivePathSet> out;
     /** The peer's set: its hello came on it. */
-    std::shared_ptr<mesh::LivePathSet> in;
+    std::shared_ptr<LivePathSet> in;
     /** The set the call's media rides once ready (`out` or `in`); the other is closed then. */
-    std::shared_ptr<mesh::LivePathSet> live;
+    std::shared_ptr<LivePathSet> live;
     /** k4: the live set lost its last path and waits the reconnect window. */
     bool reconnecting = false;
     /**
@@ -129,7 +129,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
      * kHeldHelloMs pass (a stray retry, or a peer migrating by hello: refused as busy, k3-0).
      */
     struct HeldHello {
-      std::shared_ptr<mesh::LivePathSet> set;
+      std::shared_ptr<LivePathSet> set;
       std::string peer_id;
       std::vector<uint8_t> first;
       uint64_t gen = 0;
@@ -149,13 +149,13 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
     uint64_t data_instance = mesh::NewMediaSenderInstance();
 
     /** The set that carries the call now: the live one, else this end's, else the peer's. */
-    std::shared_ptr<mesh::LivePathSet> Carrier() const { return live ? live : out ? out : in; }
+    std::shared_ptr<LivePathSet> Carrier() const { return live ? live : out ? out : in; }
   };
 
-  Impl(std::shared_ptr<mesh::LivePaths> live_paths, pp::amp::AmpGuest amp_lane, const pp::adp::Clock& timer_clock)
+  Impl(std::shared_ptr<LivePaths> live_paths, pp::amp::AmpGuest amp_lane, const pp::adp::Clock& timer_clock)
       : paths(std::move(live_paths)), lane(amp_lane), clock(timer_clock) {}
 
-  const std::shared_ptr<mesh::LivePaths> paths;
+  const std::shared_ptr<LivePaths> paths;
   const pp::amp::AmpGuest lane;
   const pp::adp::Clock& clock;
 
@@ -245,7 +245,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
         continue;
       }
       if (call->phase == LiveBundlePhase::InboundHello && !call->out && call->in &&
-          call->in->State().phase == mesh::LivePathState::Phase::Closed) {
+          call->in->State().phase == LivePathSetState::Phase::Closed) {
         continue; // its peer's set ended before the answer (unreported until then): no call to be busy with
       }
       if (call->phase == LiveBundlePhase::MediaReady || call->phase == LiveBundlePhase::AwaitingMedia ||
@@ -257,7 +257,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
   }
 
   /** `set` is one of `call`'s now (a set the call let go of is not). */
-  static bool Holds(const std::shared_ptr<mesh::LivePathSet>& slot, const uint64_t set_id) {
+  static bool Holds(const std::shared_ptr<LivePathSet>& slot, const uint64_t set_id) {
     return slot && slot->Id() == set_id;
   }
 
@@ -270,8 +270,8 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
                                       remote_peer_id.empty() ? call.remote_peer_id : remote_peer_id);
   }
 
-  mesh::LivePathSetOptions SetOptions(const Call& call) const {
-    mesh::LivePathSetOptions options;
+  LivePathSetOptions SetOptions(const Call& call) const {
+    LivePathSetOptions options;
     options.tag = call.session_id;
     options.offerer = call.offerer;
     options.remote_offerer = call.remote_offerer;
@@ -282,9 +282,9 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
   }
 
   /** The events of a set of `session_id`'s; each finds the call again, and acts only while the set is still its. */
-  mesh::LivePathEvents Events(const std::string& session_id, const std::shared_ptr<SetTag>& tag) {
+  LivePathEvents Events(const std::string& session_id, const std::shared_ptr<SetTag>& tag) {
     std::weak_ptr<Impl> weak = weak_from_this();
-    mesh::LivePathEvents events;
+    LivePathEvents events;
     events.on_ready = [weak, session_id, tag]() {
       if (auto self = weak.lock()) {
         self->OnReady(session_id, *tag);
@@ -295,7 +295,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
         self->OnControl(session_id, *tag, message);
       }
     };
-    events.on_media = [weak, session_id, tag](const mesh::LiveMediaFrame& frame) {
+    events.on_media = [weak, session_id, tag](const LiveMediaFrame& frame) {
       if (auto self = weak.lock()) {
         self->OnMedia(session_id, *tag, frame);
       }
@@ -310,7 +310,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
         self->OnPathLost(session_id, *tag);
       }
     };
-    events.on_paths_gone = [weak, session_id, tag](const mesh::LivePathsGone why) {
+    events.on_paths_gone = [weak, session_id, tag](const LivePathsGone why) {
       if (auto self = weak.lock()) {
         self->OnPathsGone(session_id, *tag, why);
       }
@@ -510,22 +510,22 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
                   << " role=" << (params.offerer ? "offerer" : "answerer")
                   << " relay_only=" << (params.relay_only ? 1 : 0);
     // Relay only: the open, and every path the set takes after, relayed (the mesh holds it).
-    mesh::LivePathSpec spec;
+    LivePathSpec spec;
     spec.relay_only = params.relay_only;
     auto tag = std::make_shared<SetTag>();
     std::weak_ptr<Impl> weak = weak_from_this();
-    call.out = paths->Open(params.peer_key, spec, SetOptions(call), std::chrono::milliseconds(within_ms),
-                           Events(params.session_id, tag),
-                           [weak, session_id = params.session_id, tag](mesh::LivePathRoe opened) {
-                             if (auto self = weak.lock()) {
-                               self->OnOutboundControl(session_id, *tag, std::move(opened));
-                             }
-                           });
+    call.out =
+        paths->Open(params.peer_key, spec, SetOptions(call), std::chrono::milliseconds(within_ms),
+                    Events(params.session_id, tag), [weak, session_id = params.session_id, tag](LivePathRoe opened) {
+                      if (auto self = weak.lock()) {
+                        self->OnOutboundControl(session_id, *tag, std::move(opened));
+                      }
+                    });
     tag->id = call.out ? call.out->Id() : 0;
   }
 
   /** The outbound set's control channel is up (say hello on it), or why not. */
-  void OnOutboundControl(const std::string& session_id, const SetTag& tag, mesh::LivePathRoe opened) {
+  void OnOutboundControl(const std::string& session_id, const SetTag& tag, LivePathRoe opened) {
     CallbackLock lock(*this);
     Call* call = Find(session_id);
     if (!call || !Holds(call->out, tag.id)) {
@@ -545,7 +545,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
       call->out.reset();
       return;
     }
-    const mesh::LivePathState state = call->out->State();
+    const LivePathSetState state = call->out->State();
     if (call->remote_peer_id.empty()) {
       call->remote_peer_id = state.peer_id; // the link's authenticated PeerId (the open named a dial key)
     }
@@ -588,7 +588,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
       case LiveHelloAckDecision::ProceedToMedia: {
         call->phase = LiveBundlePhase::AwaitingMedia;
         // Media after the session's answer (an older peer drops a media channel that comes first).
-        call->out->OpenMedia([weak = weak_from_this(), session_id, set_id = tag.id](mesh::LivePathRoe opened) {
+        call->out->OpenMedia([weak = weak_from_this(), session_id, set_id = tag.id](LivePathRoe opened) {
           auto self = weak.lock();
           if (!self || opened) {
             return; // ready follows (on_ready)
@@ -611,7 +611,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
   // ---- inbound -----------------------------------------------------------------------------------------------------
 
   /** How long a fresh hello waits for its call's live path to end (the paths' silence to lose it, and a margin). */
-  static constexpr int64_t kHeldHelloMs = mesh::kLivePathActiveSilenceLostMs + 1000;
+  static constexpr int64_t kHeldHelloMs = kLivePathActiveSilenceLostMs + 1000;
 
   /** Under `mu`: answer a held hello as busy, on its own set (k3-0), and close that set only. */
   static void RefuseHeldHello(Call::HeldHello& held) {
@@ -620,7 +620,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
   }
 
   /** Under `mu` (Call::held_hello): hold `set`'s hello; one held before it is refused (the newer redial wins). */
-  void HoldHello(Call& call, const std::shared_ptr<mesh::LivePathSet>& set, const std::string& peer_id,
+  void HoldHello(Call& call, const std::shared_ptr<LivePathSet>& set, const std::string& peer_id,
                  const std::vector<uint8_t>& first) {
     if (call.held_hello) {
       RefuseHeldHello(*call.held_hello);
@@ -659,7 +659,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
   }
 
   /** A peer's set: its first control message, which must be the call's `hello`. On the lane. */
-  void OnInboundSet(const std::shared_ptr<mesh::LivePathSet>& set, const std::string& peer_id,
+  void OnInboundSet(const std::shared_ptr<LivePathSet>& set, const std::string& peer_id,
                     const std::vector<uint8_t>& first) {
     const auto hello = DecodeLiveControl(std::string(first.begin(), first.end()));
     if (!hello || hello->type != LiveControlType::Hello || hello->session_id.empty()) {
@@ -693,7 +693,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
    * Under `mu`: settle a hello against the call's leg (a hello for another peer, a reconnecting leg, busy, glare) and take its set, or
    * refuse it on its own set. The params to ask the inbound handler with when it is taken.
    */
-  std::optional<LivePairConnectParams> AdmitInboundHello(const std::shared_ptr<mesh::LivePathSet>& set,
+  std::optional<LivePairConnectParams> AdmitInboundHello(const std::shared_ptr<LivePathSet>& set,
                                                          const std::string& peer_id, const LiveControl& hello,
                                                          const std::vector<uint8_t>& first) {
     const std::string& session_id = hello.session_id;
@@ -792,7 +792,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
     return params;
   }
 
-  void RejectHelloWithoutHandler(const std::shared_ptr<mesh::LivePathSet>& set, const std::string& session_id) {
+  void RejectHelloWithoutHandler(const std::shared_ptr<LivePathSet>& set, const std::string& session_id) {
     set->SendControl(Utf8Body(EncodeLiveHelloAck(false, "no handler")));
     set->Close(false);
     CallbackLock lock(*this);
@@ -809,7 +809,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
   }
 
   /** The handler's answer (any thread): `hello_ack` and await the peer's media, or refuse. */
-  void AckInboundHello(const std::shared_ptr<mesh::LivePathSet>& set, const std::string& peer_id,
+  void AckInboundHello(const std::shared_ptr<LivePathSet>& set, const std::string& peer_id,
                        const std::string& session_id, LivePairConnectParams answer_params,
                        LivePairCallbacks answer_cbs) {
     CallbackLock lock(*this);
@@ -831,7 +831,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
     if (!call->leg_id) {
       call->leg_id = LiveLinkId{next_leg_id.fetch_add(1, std::memory_order_relaxed)};
     }
-    if (set->State().phase == mesh::LivePathState::Phase::Closed) {
+    if (set->State().phase == LivePathSetState::Phase::Closed) {
       // The peer's set ended while the call waited for its answer (its close goes unreported before the set is
       // taken): nothing to answer on.
       TearDown(*call, false, false, Fail(LiveTransportErr::Closed, "call-media stream closed before the answer"));
@@ -859,7 +859,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
   // ---- the sets' events (the lane) ---------------------------------------------------------------------------------
 
   /** `set` by value: it is one of the call's slots, which this resets. */
-  void EnterMediaReady(Call& call, std::shared_ptr<mesh::LivePathSet> set) {
+  void EnterMediaReady(Call& call, std::shared_ptr<LivePathSet> set) {
     if (call.phase == LiveBundlePhase::MediaReady) {
       return;
     }
@@ -918,7 +918,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
 
   /** The peer asks for our data frames again (TC009): those the leg still keeps go as they were sealed. */
   void HandleRepair(const std::string& session_id, const SetTag& tag, const LiveControl& repair) {
-    std::shared_ptr<mesh::LivePathSet> set;
+    std::shared_ptr<LivePathSet> set;
     std::shared_ptr<LiveDataSender> sender;
     {
       CallbackLock lock(*this);
@@ -981,7 +981,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
              Fail(LiveTransportErr::StreamClosed, "amp call-media: the peer ended the call (bye)"));
   }
 
-  void OnMedia(const std::string& session_id, const SetTag& tag, const mesh::LiveMediaFrame& frame) {
+  void OnMedia(const std::string& session_id, const SetTag& tag, const LiveMediaFrame& frame) {
     LivePairCallbacks cbs;
     LivePairConnectParams params;
     {
@@ -1041,19 +1041,19 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
   }
 
   /** A set of the call's is gone by itself: a live one had no path within the window; one not ready failed. */
-  void OnPathsGone(const std::string& session_id, const SetTag& tag, const mesh::LivePathsGone why) {
+  void OnPathsGone(const std::string& session_id, const SetTag& tag, const LivePathsGone why) {
     CallbackLock lock(*this);
     Call* call = Find(session_id);
     if (!call) {
       return;
     }
-    const std::string what = std::string("live paths gone: ") + mesh::LivePathsGoneName(why);
+    const std::string what = std::string("live paths gone: ") + LivePathsGoneName(why);
     if (Holds(call->live, tag.id)) {
       call->live.reset();
       LegLog().warning << "CallMediaLeg " << what << " call_id=" << pp::logging::LogId(session_id);
       // Reported up as a dropped call (TearDown: the leg had connected).
       TearDown(*call, false, true,
-               Fail(LiveTransportErr::Closed, why == mesh::LivePathsGone::ReconnectWindow
+               Fail(LiveTransportErr::Closed, why == LivePathsGone::ReconnectWindow
                                                   ? "amp call-media: no path within the reconnect window"
                                                   : "amp call-media: " + what));
       return;
@@ -1075,19 +1075,19 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
       return;
     }
     switch (why) {
-      case mesh::LivePathsGone::Timeout:
+      case LivePathsGone::Timeout:
         TearDown(*call, false, false,
                  Fail(LiveTransportErr::Timeout, "amp call-media connect timed out (" + what + ")"));
         return;
-      case mesh::LivePathsGone::ClosedByPeer:
+      case LivePathsGone::ClosedByPeer:
         // The peer closing or resetting the stream is a clean end (the calls keep a call the hop carries).
         TearDown(*call, false, true, Fail(LiveTransportErr::StreamClosed, "call-media stream closed (peer_close)"));
         return;
-      case mesh::LivePathsGone::LinkLost:
-      case mesh::LivePathsGone::ReconnectWindow:
+      case LivePathsGone::LinkLost:
+      case LivePathsGone::ReconnectWindow:
         TearDown(*call, false, true, Fail(LiveTransportErr::Closed, "amp call-media: peer link lost"));
         return;
-      case mesh::LivePathsGone::Closed:
+      case LivePathsGone::Closed:
         TearDown(*call, false, false, Fail(LiveTransportErr::Closed, "call-media stream closed (" + what + ")"));
         return;
     }
@@ -1096,8 +1096,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
 
 // ---- LivePairLegs ---------------------------------------------------------------------------------------------------
 
-LiveTransportFailure LivePairLegs::FromPaths(const mesh::LivePathFailure& failure) {
-  using mesh::LivePathErr;
+LiveTransportFailure LivePairLegs::FromPaths(const LivePathFailure& failure) {
   LiveTransportErr code = LiveTransportErr::Generic;
   switch (failure.GetCode()) {
     case LivePathErr::Ok:
@@ -1143,7 +1142,7 @@ LiveTransportFailure LivePairLegs::FromPaths(const mesh::LivePathFailure& failur
       break;
   }
   return LiveTransportFailure::Of(
-      code, ::pp::detail::AppendFrom("amp call-media", mesh::LivePathErrName(failure.GetCode()), failure.message));
+      code, ::pp::detail::AppendFrom("amp call-media", LivePathErrName(failure.GetCode()), failure.message));
 }
 
 LiveLinkKind LivePairLegs::KindOf(const mesh::PeerLinkKind kind) {
@@ -1159,8 +1158,7 @@ LiveLinkKind LivePairLegs::KindOf(const mesh::PeerLinkKind kind) {
   return LiveLinkKind::Unknown;
 }
 
-LivePairLegs::LivePairLegs(std::shared_ptr<mesh::LivePaths> paths, pp::amp::AmpGuest lane,
-                           const pp::adp::Clock& timer_clock)
+LivePairLegs::LivePairLegs(std::shared_ptr<LivePaths> paths, pp::amp::AmpGuest lane, const pp::adp::Clock& timer_clock)
     : impl_(std::make_shared<Impl>(std::move(paths), lane, timer_clock)) {}
 
 LivePairLegs::~LivePairLegs() {
@@ -1172,7 +1170,7 @@ void LivePairLegs::Start() {
       impl_->started.exchange(true, std::memory_order_acq_rel)) {
     return;
   }
-  const bool serving = impl_->paths->Serve([weak = std::weak_ptr<Impl>(impl_)](std::shared_ptr<mesh::LivePathSet> set,
+  const bool serving = impl_->paths->Serve([weak = std::weak_ptr<Impl>(impl_)](std::shared_ptr<LivePathSet> set,
                                                                                const std::string& peer_id,
                                                                                const std::vector<uint8_t>& first) {
     if (auto impl = weak.lock()) {
@@ -1345,7 +1343,7 @@ std::string LivePairLegs::ActiveRemotePeerId() const {
 }
 
 LiveLinkKind LivePairLegs::ActiveLinkKind() const {
-  std::shared_ptr<mesh::LivePathSet> set;
+  std::shared_ptr<LivePathSet> set;
   {
     std::lock_guard lock(impl_->mu);
     if (const Impl::Call* call = impl_->Primary()) {
@@ -1356,7 +1354,7 @@ LiveLinkKind LivePairLegs::ActiveLinkKind() const {
 }
 
 LiveLinkCounters LivePairLegs::ActiveLinkCounters() const {
-  std::shared_ptr<mesh::LivePathSet> set;
+  std::shared_ptr<LivePathSet> set;
   {
     std::lock_guard lock(impl_->mu);
     if (const Impl::Call* call = impl_->Primary()) {
@@ -1367,7 +1365,7 @@ LiveLinkCounters LivePairLegs::ActiveLinkCounters() const {
     return {};
   }
   // What the io lane published: never under the io lock, nor the legs' lock.
-  const mesh::LivePathCounters counters = set->Counters();
+  const LivePathCounters counters = set->Counters();
   if (!counters.available) {
     return {};
   }
@@ -1399,8 +1397,7 @@ LiveBundlePhase LivePairLegs::BundlePhase(const LiveLinkId id) const {
 namespace {
 
 /** The live set of leg `id`, or a refusal for `done`. */
-std::shared_ptr<mesh::LivePathSet> LiveSetOf(LivePairLegs::LinkFinished& done,
-                                             const std::shared_ptr<mesh::LivePathSet>& live) {
+std::shared_ptr<LivePathSet> LiveSetOf(LivePairLegs::LinkFinished& done, const std::shared_ptr<LivePathSet>& live) {
   if (!live && done) {
     done(Error(static_cast<int32_t>(LiveTransportErr::Closed), "call-media migrate: no live leg"));
   }
@@ -1410,7 +1407,7 @@ std::shared_ptr<mesh::LivePathSet> LiveSetOf(LivePairLegs::LinkFinished& done,
 } // namespace
 
 void LivePairLegs::MigrateLinkToKind(const LiveLinkId id, const LiveLinkKind kind, LinkFinished done) {
-  std::shared_ptr<mesh::LivePathSet> live;
+  std::shared_ptr<LivePathSet> live;
   {
     std::lock_guard lock(impl_->mu);
     if (const Impl::Call* call = impl_->FindByLeg(id)) {
@@ -1419,7 +1416,7 @@ void LivePairLegs::MigrateLinkToKind(const LiveLinkId id, const LiveLinkKind kin
   }
   if (auto set = LiveSetOf(done, live)) {
     set->MigrateTo(SpecForKind(kind), std::chrono::milliseconds(kLivePathMoveWithinMs),
-                   [done = std::move(done)](mesh::LivePathRoe moved) {
+                   [done = std::move(done)](LivePathRoe moved) {
                      if (done) {
                        done(MoveResult(moved));
                      }
@@ -1428,7 +1425,7 @@ void LivePairLegs::MigrateLinkToKind(const LiveLinkId id, const LiveLinkKind kin
 }
 
 void LivePairLegs::MigrateLink(const LiveLinkId id, const pp::amp::LinkHandle link, LinkFinished done) {
-  std::shared_ptr<mesh::LivePathSet> live;
+  std::shared_ptr<LivePathSet> live;
   {
     std::lock_guard lock(impl_->mu);
     if (const Impl::Call* call = impl_->FindByLeg(id)) {
@@ -1436,7 +1433,7 @@ void LivePairLegs::MigrateLink(const LiveLinkId id, const pp::amp::LinkHandle li
     }
   }
   if (auto set = LiveSetOf(done, live)) {
-    set->MigrateTo(link, [done = std::move(done)](mesh::LivePathRoe moved) {
+    set->MigrateTo(link, [done = std::move(done)](LivePathRoe moved) {
       if (done) {
         done(MoveResult(moved));
       }
@@ -1445,7 +1442,7 @@ void LivePairLegs::MigrateLink(const LiveLinkId id, const pp::amp::LinkHandle li
 }
 
 void LivePairLegs::AddStandbyLinkOfKind(const LiveLinkId id, const LiveLinkKind kind, LinkFinished done) {
-  std::shared_ptr<mesh::LivePathSet> live;
+  std::shared_ptr<LivePathSet> live;
   {
     std::lock_guard lock(impl_->mu);
     if (const Impl::Call* call = impl_->FindByLeg(id)) {
@@ -1454,7 +1451,7 @@ void LivePairLegs::AddStandbyLinkOfKind(const LiveLinkId id, const LiveLinkKind 
   }
   if (auto set = LiveSetOf(done, live)) {
     set->AddStandby(SpecForKind(kind), std::chrono::milliseconds(kLivePathMoveWithinMs),
-                    [done = std::move(done)](mesh::LivePathRoe added) {
+                    [done = std::move(done)](LivePathRoe added) {
                       if (done) {
                         done(MoveResult(added));
                       }
@@ -1463,7 +1460,7 @@ void LivePairLegs::AddStandbyLinkOfKind(const LiveLinkId id, const LiveLinkKind 
 }
 
 LivePathState LivePairLegs::PathState(const LiveLinkId id) const {
-  std::shared_ptr<mesh::LivePathSet> set;
+  std::shared_ptr<LivePathSet> set;
   {
     std::lock_guard lock(impl_->mu);
     if (const Impl::Call* call = impl_->FindByLeg(id)) {
@@ -1474,7 +1471,7 @@ LivePathState LivePairLegs::PathState(const LiveLinkId id) const {
   if (!set) {
     return state;
   }
-  const mesh::LivePathState paths = set->State();
+  const LivePathSetState paths = set->State();
   state.active_kind = KindOf(paths.active_kind);
   state.active_gen = paths.active_gen;
   state.candidate = paths.candidate;
@@ -1486,7 +1483,7 @@ LivePathState LivePairLegs::PathState(const LiveLinkId id) const {
 }
 
 void LivePairLegs::SetAutoMigrateToDirect(const bool enable) {
-  std::vector<std::shared_ptr<mesh::LivePathSet>> live;
+  std::vector<std::shared_ptr<LivePathSet>> live;
   {
     std::lock_guard lock(impl_->mu);
     impl_->auto_upgrade.store(enable, std::memory_order_relaxed);
@@ -1504,7 +1501,7 @@ void LivePairLegs::SetAutoMigrateToDirect(const bool enable) {
 Roe<void> LivePairLegs::SendMedia(const LiveLinkId id, const uint8_t channel, const std::vector<uint8_t>& payload,
                                   const uint32_t seq, const uint8_t mark, const uint64_t instance,
                                   const uint32_t capture_ts) {
-  std::shared_ptr<mesh::LivePathSet> set;
+  std::shared_ptr<LivePathSet> set;
   LivePairConnectParams params;
   std::shared_ptr<mesh::MediaFrameSendGuard> guard;
   uint64_t own_instance = 0;
@@ -1538,7 +1535,7 @@ Roe<void> LivePairLegs::SendMedia(const LiveLinkId id, const uint8_t channel, co
   // Onto the active path from this thread: the paths post it to the lane, never waiting for its turn; past the frames
   // that may wait, refused.
   if (auto sent = set->Send(mesh::EncodeMediaDataFrame(frame)); !sent) {
-    return Error(::pp::detail::AppendFrom("amp call-media: send", mesh::LivePathErrName(sent.error().GetCode()),
+    return Error(::pp::detail::AppendFrom("amp call-media: send", LivePathErrName(sent.error().GetCode()),
                                           sent.error().message));
   }
   return Roe<void>();
@@ -1555,7 +1552,7 @@ Roe<void> LivePairLegs::SendData(const LiveLinkId id, const uint8_t channel, con
       lifetime_ms > kLiveDataMaxLifetimeMs || channel > mesh::kMaxDataChannel) {
     return Error("amp call-media: a message over 4 KiB, a lifetime out of 1-60000 ms, or no such data channel");
   }
-  std::shared_ptr<mesh::LivePathSet> set;
+  std::shared_ptr<LivePathSet> set;
   LivePairConnectParams params;
   std::shared_ptr<mesh::MediaFrameSendGuard> guard;
   std::shared_ptr<LiveDataSender> sender;
@@ -1589,7 +1586,7 @@ Roe<void> LivePairLegs::SendData(const LiveLinkId id, const uint8_t channel, con
   std::vector<uint8_t> bytes = mesh::EncodeMediaDataFrame(frame);
   sender->Keep(channel, frame.seq, lifetime_ms, bytes, now);
   if (auto sent = set->Send(std::move(bytes)); !sent) {
-    return Error(::pp::detail::AppendFrom("amp call-media: send data", mesh::LivePathErrName(sent.error().GetCode()),
+    return Error(::pp::detail::AppendFrom("amp call-media: send data", LivePathErrName(sent.error().GetCode()),
                                           sent.error().message)); // kept: the peer may still ask for it
   }
   return Roe<void>();
@@ -1599,7 +1596,7 @@ Roe<void> LivePairLegs::SendNote(const std::string& session_id, const std::vecto
   if (note.size() > kLiveNoteMaxBytes) {
     return Error("amp call-media: a note over 2 KiB");
   }
-  std::shared_ptr<mesh::LivePathSet> set;
+  std::shared_ptr<LivePathSet> set;
   LivePairConnectParams params;
   {
     std::lock_guard lock(impl_->mu);
@@ -1627,7 +1624,7 @@ Roe<void> LivePairLegs::SendNote(const std::string& session_id, const std::vecto
 }
 
 Roe<void> LivePairLegs::AskData(const LiveLinkId id, const uint8_t channel, const std::vector<uint32_t>& seqs) {
-  std::shared_ptr<mesh::LivePathSet> set;
+  std::shared_ptr<LivePathSet> set;
   {
     std::lock_guard lock(impl_->mu);
     const Impl::Call* call = impl_->FindByLeg(id);
@@ -1641,7 +1638,7 @@ Roe<void> LivePairLegs::AskData(const LiveLinkId id, const uint8_t channel, cons
 }
 
 void LivePairLegs::StepData(const LiveLinkId id) {
-  std::shared_ptr<mesh::LivePathSet> set;
+  std::shared_ptr<LivePathSet> set;
   std::shared_ptr<LiveDataSender> sender;
   {
     std::lock_guard lock(impl_->mu);
@@ -1671,7 +1668,7 @@ std::optional<int64_t> LivePairLegs::DataDueInMs(const LiveLinkId id) const {
   return due ? std::optional<int64_t>(std::max<int64_t>(0, *due - impl_->clock.NowMs())) : std::nullopt;
 }
 
-mesh::LivePaths* LivePairLegs::PathsForTest() const {
+LivePaths* LivePairLegs::PathsForTest() const {
   return impl_->stopped.load(std::memory_order_acquire) ? nullptr : impl_->paths.get();
 }
 

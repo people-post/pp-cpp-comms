@@ -16,34 +16,32 @@ void LiveRelaySeat::SetOutbox(OwnerOutbox<LiveRelaySeatEvent> outbox) {
   }
 }
 
-mesh::MediaRelayAttachRequest LiveRelaySeat::Request(const LiveRole role, const std::string& session_id,
-                                                     const int participants, const int64_t up_bps,
-                                                     const int64_t down_bps, const std::string& relay_peer_id,
-                                                     const std::string& relay_multiaddr) {
+MediaRelayAttachRequest LiveRelaySeat::Request(const LiveRole role, const std::string& session_id,
+                                               const int participants, const int64_t up_bps, const int64_t down_bps,
+                                               const std::string& relay_peer_id, const std::string& relay_multiaddr) {
   return ToMediaRelayAttachRequest(MakeLiveRelaySeatRequest(role, session_id, participants, up_bps, down_bps),
                                    relay_peer_id, relay_multiaddr);
 }
 
-void LiveRelaySeat::Attach(const mesh::MediaRelayAttachRequest& request, mesh::MediaRelayAttachHooks hooks,
-                           AttachDone done) {
+void LiveRelaySeat::Attach(const MediaRelayAttachRequest& request, MediaRelayAttachHooks hooks, AttachDone done) {
   const uint64_t id = ++next_attach_;
   attaches_.emplace(id, std::move(done));
   if (mesh::IMediaRelayClient* relay = Relay(); relay && request.quote.publishers) {
     ListenForPublishers(*relay); // before the attach: the relay sends the whole set right after its reply
   }
   // Edge: the relay answers on its I/O thread — it only reports.
-  mesh::AttachToMediaRelayAsync(ports_(), request, std::move(hooks),
-                                [outbox = outbox_, id](mesh::MediaRelayRoe<mesh::MediaRelayAttached> attached) {
-                                  live_seat_event::Attached answer;
-                                  answer.id = id;
-                                  answer.ok = static_cast<bool>(attached);
-                                  if (attached) {
-                                    answer.a_up_bps = attached->a_up_bps;
-                                  } else {
-                                    answer.error = attached.error().message;
-                                  }
-                                  outbox.Emit(LiveRelaySeatEvent{std::move(answer)});
-                                });
+  AttachToMediaRelayAsync(ports_(), request, std::move(hooks),
+                          [outbox = outbox_, id](mesh::MediaRelayRoe<MediaRelayAttached> attached) {
+                            live_seat_event::Attached answer;
+                            answer.id = id;
+                            answer.ok = static_cast<bool>(attached);
+                            if (attached) {
+                              answer.a_up_bps = attached->a_up_bps;
+                            } else {
+                              answer.error = attached.error().message;
+                            }
+                            outbox.Emit(LiveRelaySeatEvent{std::move(answer)});
+                          });
 }
 
 mesh::MediaRelayRoe<mesh::MediaRelayAttachResult> LiveRelaySeat::AttachLocal(

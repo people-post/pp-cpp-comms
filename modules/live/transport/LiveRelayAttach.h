@@ -1,7 +1,7 @@
 #pragma once
 
 #include "live/LiveRole.h"
-#include "mesh/media_plane/MediaRelayAttach.h"
+#include "live/transport/MediaRelayAttach.h"
 
 #include <string>
 #include "live/types/Names.h"
@@ -13,8 +13,7 @@ namespace pp::live {
  * its own way): the seat's session id, auth, participants and rates. The quote's video offer keeps the mesh's
  * defaults; a product that offers otherwise (a broadcaster's levels, a viewer's none) sets it after.
  */
-mesh::MediaRelayAttachRequest ToMediaRelayAttachRequest(const LiveRelaySeatRequest& seat,
-                                                        const std::string& relay_peer_id,
-                                                        const std::string& relay_multiaddr);
+MediaRelayAttachRequest ToMediaRelayAttachRequest(const LiveRelaySeatRequest& seat, const std::string& relay_peer_id,
+                                                  const std::string& relay_multiaddr);
 
 } // namespace pp::live

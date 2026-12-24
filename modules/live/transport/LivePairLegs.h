@@ -4,7 +4,7 @@
 #include "amp/link/AmpGuest.h"
 #include "live/LiveBundleLogic.h"
 #include "live/types/ILiveTransport.h"
-#include "mesh/live/LivePaths.h"
+#include "live/transport/LivePaths.h"
 
 #include <chrono>
 #include <cstdint>
@@ -31,7 +31,7 @@ struct LivePathState {
 };
 
 /**
- * A device's 1:1 call-media legs on the mesh's live paths (`mesh::LivePaths`): the call's session on a path set. The
+ * A device's 1:1 call-media legs on the mesh's live paths (`LivePaths`): the call's session on a path set. The
  * mesh owns the paths — opening control and media on a reached link, make-before-break migration, heartbeats, silence,
  * failover, quiet rebind, the reconnect window, de-dupe across paths — and this keeps what is the call's:
  *
@@ -47,7 +47,7 @@ struct LivePathState {
  * handler answers — with the call's epoch, its roles and this end's pair policy, so a relay-only answerer's set takes
  * relayed paths only, whatever reach the offerer dialed with (LivePairConnectParams::relay_only). The wire is
  * LiveLinkCoordinator's, byte for byte: the session's messages (LiveControlCodec) and the path messages, which the mesh
- * writes (mesh/live/LivePathMessages.h).
+ * writes (live/transport/LivePathMessages.h).
  *
  * Threading: any thread calls in; the live paths' events arrive on the Amp lane. State is behind one lock, taken after
  * the lane's and before the live paths' (whose calls post to the lane and never wait); user callbacks run after it is
@@ -62,16 +62,16 @@ public:
   using InboundHandler = LiveInboundHandler;
 
   /** What a live-paths failure reads as at the call (its coded failure, call-media leg). */
-  static LiveTransportFailure FromPaths(const mesh::LivePathFailure& failure);
+  static LiveTransportFailure FromPaths(const LivePathFailure& failure);
   static LiveLinkKind KindOf(mesh::PeerLinkKind kind);
 
   /**
-   * On `paths` (the product's: `mesh::LivePaths::Create(connectivity, …)`; a harness's on its runtime) and `lane`, the
+   * On `paths` (the product's: `LivePaths::Create(connectivity, …)`; a harness's on its runtime) and `lane`, the
    * same Amp's guest view (posts and timers). `timer_clock` outlives the legs: monotonic in the product
    * (MonotonicClock::Process(), also the paths' `Options::timer_clock`), a harness's VirtualClock in tests. The legs
    * own `paths` from Start: Stop stops them.
    */
-  LivePairLegs(std::shared_ptr<mesh::LivePaths> paths, pp::amp::AmpGuest lane, const pp::adp::Clock& timer_clock);
+  LivePairLegs(std::shared_ptr<LivePaths> paths, pp::amp::AmpGuest lane, const pp::adp::Clock& timer_clock);
   ~LivePairLegs();
 
   LivePairLegs(const LivePairLegs&) = delete;
@@ -165,7 +165,7 @@ public:
   std::optional<int64_t> DataDueInMs(LiveLinkId id) const;
 
   /** The live paths under the legs, for their test seams (null after Stop). */
-  mesh::LivePaths* PathsForTest() const;
+  LivePaths* PathsForTest() const;
   /** k4: the reconnect window of legs started after this (the calls' policy: kLiveReconnectWindowMs). */
   void SetReconnectWindowForTest(std::chrono::milliseconds window);
 

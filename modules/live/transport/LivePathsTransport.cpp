@@ -15,13 +15,12 @@ using Clock = std::chrono::steady_clock;
 
 } // namespace
 
-mesh::LivePathProtocol LivePathsTransport::Protocol() {
-  return mesh::LivePathProtocol{
-      .protocol_id = kLivePairProtocolId,
-      .policies = {pp::amp::CallMediaControlChannelPolicy(), pp::amp::CallMediaChannelPolicy()}};
+LivePathProtocol LivePathsTransport::Protocol() {
+  return LivePathProtocol{.protocol_id = kLivePairProtocolId,
+                          .policies = {pp::amp::CallMediaControlChannelPolicy(), pp::amp::CallMediaChannelPolicy()}};
 }
 
-LivePathsTransport::LivePathsTransport(std::shared_ptr<mesh::LivePaths> paths, pp::amp::AmpGuest lane,
+LivePathsTransport::LivePathsTransport(std::shared_ptr<LivePaths> paths, pp::amp::AmpGuest lane,
                                        const pp::adp::Clock& timer_clock)
     : legs_(std::move(paths), lane, timer_clock) {}
 

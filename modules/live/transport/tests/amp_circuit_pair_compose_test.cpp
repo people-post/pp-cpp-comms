@@ -3,9 +3,9 @@
 #include "live/LiveBundleLogic.h"
 #include "live/transport/LivePairLegs.h"
 #include "live/transport/LivePathsTransport.h"
-#include "mesh/live/LivePathLogic.h"
-#include "mesh/live/LivePathPort.h"
-#include "mesh/live/LivePaths.h"
+#include "live/transport/LivePathLogic.h"
+#include "live/transport/LivePathPort.h"
+#include "live/transport/LivePaths.h"
 #include "live/LivePairSessionLogic.h"
 #include "mesh/l4/circuit/client/CircuitClientCoordinator.h"
 #include "mesh/l4/circuit/serve/CircuitRelayServer.h"
@@ -128,11 +128,11 @@ protected:
 
   /** Legs on `runtime`: its live paths through Amp's port, timed on the harness's clock. */
   std::unique_ptr<LivePairLegs> MakeLegs(pp::amp::AmpRuntime& runtime) {
-    mesh::LivePaths::Options options;
+    LivePaths::Options options;
     options.timer_clock = harness_->clock.get();
     return std::make_unique<LivePairLegs>(
-        mesh::LivePaths::Create(runtime, mesh::AmpLivePathPort(runtime, LivePathsTransport::Protocol()), options),
-        runtime.Guest(), *harness_->clock);
+        LivePaths::Create(runtime, AmpLivePathPort(runtime, LivePathsTransport::Protocol()), options), runtime.Guest(),
+        *harness_->clock);
   }
 
   template <typename Result>
@@ -579,7 +579,7 @@ protected:
 
   /** The call under way a moment: each end has heard the other's heartbeats (silence on the path then means it died). */
   void HearEachOther() {
-    PumpVirtualUntil([] { return false; }, std::chrono::milliseconds(2 * mesh::kLivePathActiveHeartbeatMs));
+    PumpVirtualUntil([] { return false; }, std::chrono::milliseconds(2 * kLivePathActiveHeartbeatMs));
   }
 
   /** The relay goes silent until `reconnecting` holds (both ends: the path is lost, no other link). */

@@ -178,19 +178,19 @@ void LiveRelayPath::TakeSeatThroughRelay(LiveSeatAttach at, std::function<void(R
   if (at.target.relay_addr.empty()) {
     at.target.relay_addr = host_->RelayAddr(at.target.relay_peer_id);
   }
-  mesh::MediaRelayAttachHooks hooks;
+  MediaRelayAttachHooks hooks;
   hooks.accept_quote = MeshQuoteGate(policy_.QuoteGate(session_));
   hooks.on_frame = FrameSink(at);
   AttachThroughSeat(std::move(at), std::move(hooks), std::move(done), /*reattach=*/false);
 }
 
-mesh::MediaRelayAttachRequest LiveRelayPath::SeatRequestFor(const LiveSeatNotice& target) {
+MediaRelayAttachRequest LiveRelayPath::SeatRequestFor(const LiveSeatNotice& target) {
   return ToMediaRelayAttachRequest(host_->SeatAsk(target), target.relay_peer_id, target.relay_addr);
 }
 
-void LiveRelayPath::AttachThroughSeat(LiveSeatAttach at, mesh::MediaRelayAttachHooks hooks,
+void LiveRelayPath::AttachThroughSeat(LiveSeatAttach at, MediaRelayAttachHooks hooks,
                                       std::function<void(Roe<void>)> done, const bool reattach) {
-  mesh::MediaRelayAttachRequest request = SeatRequestFor(at.target);
+  MediaRelayAttachRequest request = SeatRequestFor(at.target);
   if (const auto data = channel_.View()->data; data && data->Any()) {
     request.quote.data = true; // the session's data channels are carried (TC009); a relay before it says no
   }
@@ -463,7 +463,7 @@ void LiveRelayPath::Reattach(std::function<void(Roe<void>)> done) {
   if (at.target.relay_addr.empty()) {
     at.target.relay_addr = host_->RelayAddr(at.target.relay_peer_id);
   }
-  mesh::MediaRelayAttachHooks hooks;
+  MediaRelayAttachHooks hooks;
   hooks.accept_quote = MeshQuoteGate(policy_.QuoteGate(session_));
   hooks.still_wanted = [this, gen = at.gen_at_start]() { return IsGenerationCurrent(gen); };
   hooks.on_frame = FrameSink(at);

@@ -4,7 +4,7 @@
 #include "amp/link/AmpGuest.h"
 #include "live/transport/LivePairLegs.h"
 #include "live/types/ILiveTransport.h"
-#include "mesh/live/LivePaths.h"
+#include "live/transport/LivePaths.h"
 
 #include <atomic>
 #include <functional>
@@ -24,15 +24,15 @@ public:
   /**
    * The call's protocol on the mesh's live paths (the mesh names none since v12): `/pp/realtime/1.0.0`
    * (kLivePairProtocolId), its control and media by class — CallMediaControlChannelPolicy, CallMediaChannelPolicy — as
-   * released peers open and serve them. What `mesh::LivePaths::Options::protocol` is given.
+   * released peers open and serve them. What `LivePaths::Options::protocol` is given.
    */
-  static mesh::LivePathProtocol Protocol();
+  static LivePathProtocol Protocol();
 
   /**
-   * On `paths` and `lane` (LivePairLegs): the product's from the mesh's connectivity (`mesh::LivePaths::Create` with
+   * On `paths` and `lane` (LivePairLegs): the product's from the mesh's connectivity (`LivePaths::Create` with
    * Protocol()) and `MeshHost::AmpGuest()`; `timer_clock` the legs' timers — MonotonicClock::Process() in the product.
    */
-  LivePathsTransport(std::shared_ptr<mesh::LivePaths> paths, pp::amp::AmpGuest lane, const pp::adp::Clock& timer_clock);
+  LivePathsTransport(std::shared_ptr<LivePaths> paths, pp::amp::AmpGuest lane, const pp::adp::Clock& timer_clock);
   ~LivePathsTransport() override;
 
   LivePathsTransport(const LivePathsTransport&) = delete;

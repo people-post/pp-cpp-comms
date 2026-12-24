@@ -25,8 +25,8 @@ protected:
   }
   void TearDown() override { relays_.Remove(relay_); }
 
-  mesh::MediaRelayAttachPorts PortsOnto(SimRelayClient& client) {
-    mesh::MediaRelayAttachPorts ports;
+  mesh::MediaRelayReachPorts PortsOnto(SimRelayClient& client) {
+    mesh::MediaRelayReachPorts ports;
     ports.relay = &client;
     return ports;
   }

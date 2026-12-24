@@ -2,8 +2,8 @@
 
 #include "live/hub/LiveConnectDiag.h"
 #include "live/hub/LiveMeshValues.h"
-#include "mesh/reach/CircuitR1Hint.h"
-#include "mesh/reach/SignalingPunchExchange.h"
+#include "live/transport/CircuitR1Hint.h"
+#include "live/transport/SignalingPunchExchange.h"
 
 #include "common/LogText.h"
 
@@ -15,8 +15,8 @@
 namespace pp::live {
 
 struct LiveReachSignaling::Mesh {
-  mesh::SignalingPunchExchange punch;
-  mesh::CircuitR1Hint hint;
+  SignalingPunchExchange punch;
+  CircuitR1Hint hint;
 };
 
 LiveReachSignaling::LiveReachSignaling(ILiveReachCarrier& carrier)
@@ -45,8 +45,8 @@ void LiveReachSignaling::OnRelayHint(const LiveRelayHint& hint) {
 }
 
 void LiveReachSignaling::BindExchangePorts() {
-  mesh::SignalingPunchExchange::Ports punch;
-  const auto send = [this](const bool offer, const mesh::PunchSignal& signal) -> Roe<void> {
+  SignalingPunchExchange::Ports punch;
+  const auto send = [this](const bool offer, const PunchSignal& signal) -> Roe<void> {
     if (auto sent = carrier_.SendPunch(offer, LivePunchSignalOf(signal)); !sent) {
       return sent;
     }
@@ -58,10 +58,9 @@ void LiveReachSignaling::BindExchangePorts() {
     }
     return {};
   };
-  punch.send_offer = [send](const mesh::PunchSignal& offer) { return send(true, offer); };
-  punch.send_answer = [send](const mesh::PunchSignal& answer) { return send(false, answer); };
-  punch.burst = [this](const std::vector<std::string>& addrs, int window_ms,
-                       mesh::SignalingPunchExchange::DoneFn done) {
+  punch.send_offer = [send](const PunchSignal& offer) { return send(true, offer); };
+  punch.send_answer = [send](const PunchSignal& answer) { return send(false, answer); };
+  punch.burst = [this](const std::vector<std::string>& addrs, int window_ms, SignalingPunchExchange::DoneFn done) {
     if (!network_.punch_burst) {
       done(Error("signaling punch burst unavailable"));
       return;
@@ -107,7 +106,7 @@ void LiveReachSignaling::BindExchangePorts() {
   };
   mesh_->punch.SetPorts(std::move(punch));
 
-  mesh::CircuitR1Hint::Ports hint;
+  CircuitR1Hint::Ports hint;
   hint.send = [this](const std::string& relay) {
     if (!carrier_.SendRelayHint(LiveRelayHint{relay})) {
       log().debug << "relay hint pending (no pair participant to tell) relay=" << relay;

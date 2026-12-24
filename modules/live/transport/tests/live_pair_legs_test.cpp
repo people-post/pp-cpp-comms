@@ -5,8 +5,8 @@
 #include "live/transport/LivePairLegs.h"
 #include "live/transport/LivePathsTransport.h"
 #include "mesh/l4/shared/ProductChannelPolicies.h"
-#include "mesh/live/LivePathPort.h"
-#include "mesh/live/LivePaths.h"
+#include "live/transport/LivePathPort.h"
+#include "live/transport/LivePaths.h"
 #include "mesh/types/MediaChannel.h"
 #include "mesh/testing/mesh_harness_support.h"
 #include "mesh/testing/mesh_test_harness.h"
@@ -56,11 +56,11 @@ struct LinkCompletion {
 
 /** Legs on `runtime`: its live paths through Amp's port, timed on `clock` (the harness's). */
 std::unique_ptr<LivePairLegs> MakeLegs(pp::amp::AmpRuntime& runtime, const pp::adp::Clock& clock) {
-  mesh::LivePaths::Options options;
+  LivePaths::Options options;
   options.timer_clock = &clock;
   return std::make_unique<LivePairLegs>(
-      mesh::LivePaths::Create(runtime, mesh::AmpLivePathPort(runtime, LivePathsTransport::Protocol()), options),
-      runtime.Guest(), clock);
+      LivePaths::Create(runtime, AmpLivePathPort(runtime, LivePathsTransport::Protocol()), options), runtime.Guest(),
+      clock);
 }
 
 class LivePairLegsTest : public ::testing::Test {
@@ -1226,22 +1226,22 @@ TEST_F(LivePairLegsTest, AMoveOntoTheLinkTheCallRidesSaysAlreadyOnLink) {
 // What a live-paths failure reads as at the call: a stale link is the paths' LinkGone (the link went under the open:
 // the next attempt dials fresh); the link kinds fold punched into direct.
 TEST(LivePairLegsCodesTest, APathsFailureReadsAsTheCallsCode) {
-  const auto code = [](const mesh::LivePathErr err) {
-    return LivePairLegs::FromPaths(mesh::LivePathFailure::Of(err, "x")).GetCode();
+  const auto code = [](const LivePathErr err) {
+    return LivePairLegs::FromPaths(LivePathFailure::Of(err, "x")).GetCode();
   };
-  EXPECT_EQ(code(mesh::LivePathErr::LinkGone), LiveTransportErr::StaleLink);
-  EXPECT_EQ(code(mesh::LivePathErr::NoAddress), LiveTransportErr::Unreachable);
-  EXPECT_EQ(code(mesh::LivePathErr::Unreachable), LiveTransportErr::Unreachable);
-  EXPECT_EQ(code(mesh::LivePathErr::VersionMismatch), LiveTransportErr::Unreachable);
-  EXPECT_EQ(code(mesh::LivePathErr::Refused), LiveTransportErr::ChannelFailed);
-  EXPECT_EQ(code(mesh::LivePathErr::RefusedNoHandler), LiveTransportErr::ChannelFailed);
-  EXPECT_EQ(code(mesh::LivePathErr::Busy), LiveTransportErr::LinkFailed);
-  EXPECT_EQ(code(mesh::LivePathErr::HandshakeFailed), LiveTransportErr::LinkFailed);
-  EXPECT_EQ(code(mesh::LivePathErr::Timeout), LiveTransportErr::Timeout);
-  EXPECT_EQ(code(mesh::LivePathErr::AlreadyOnLink), LiveTransportErr::AlreadyOnLink);
-  EXPECT_EQ(code(mesh::LivePathErr::Closed), LiveTransportErr::Closed);
-  EXPECT_EQ(code(mesh::LivePathErr::NotStarted), LiveTransportErr::NotStarted);
-  EXPECT_EQ(code(mesh::LivePathErr::PeerRefused), LiveTransportErr::Generic);
+  EXPECT_EQ(code(LivePathErr::LinkGone), LiveTransportErr::StaleLink);
+  EXPECT_EQ(code(LivePathErr::NoAddress), LiveTransportErr::Unreachable);
+  EXPECT_EQ(code(LivePathErr::Unreachable), LiveTransportErr::Unreachable);
+  EXPECT_EQ(code(LivePathErr::VersionMismatch), LiveTransportErr::Unreachable);
+  EXPECT_EQ(code(LivePathErr::Refused), LiveTransportErr::ChannelFailed);
+  EXPECT_EQ(code(LivePathErr::RefusedNoHandler), LiveTransportErr::ChannelFailed);
+  EXPECT_EQ(code(LivePathErr::Busy), LiveTransportErr::LinkFailed);
+  EXPECT_EQ(code(LivePathErr::HandshakeFailed), LiveTransportErr::LinkFailed);
+  EXPECT_EQ(code(LivePathErr::Timeout), LiveTransportErr::Timeout);
+  EXPECT_EQ(code(LivePathErr::AlreadyOnLink), LiveTransportErr::AlreadyOnLink);
+  EXPECT_EQ(code(LivePathErr::Closed), LiveTransportErr::Closed);
+  EXPECT_EQ(code(LivePathErr::NotStarted), LiveTransportErr::NotStarted);
+  EXPECT_EQ(code(LivePathErr::PeerRefused), LiveTransportErr::Generic);
   EXPECT_EQ(LivePairLegs::KindOf(mesh::PeerLinkKind::Direct), LiveLinkKind::Direct);
   EXPECT_EQ(LivePairLegs::KindOf(mesh::PeerLinkKind::Punched), LiveLinkKind::Direct);
   EXPECT_EQ(LivePairLegs::KindOf(mesh::PeerLinkKind::Relayed), LiveLinkKind::Relayed);

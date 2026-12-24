@@ -118,7 +118,7 @@ protected:
   SimRelayClient a_{net_, relays_, "A"};
   SimDial a_dial_{net_, "A"};
   LiveRelaySeat seat_{[this]() {
-    mesh::MediaRelayAttachPorts ports;
+    mesh::MediaRelayReachPorts ports;
     ports.relay = &a_;
     ports.dial = &a_dial_;
     return ports;

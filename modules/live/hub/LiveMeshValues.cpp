@@ -30,12 +30,12 @@ std::function<Roe<void>(const mesh::MediaRelayQuote&)> MeshQuoteGate(LiveQuoteGa
   return [gate = std::move(gate)](const mesh::MediaRelayQuote& quote) { return gate(LiveRelayQuoteOf(quote)); };
 }
 
-LivePunchSignal LivePunchSignalOf(const mesh::PunchSignal& signal) {
+LivePunchSignal LivePunchSignalOf(const PunchSignal& signal) {
   return LivePunchSignal{signal.epoch_id, signal.window_ms, signal.addrs, signal.peer_id};
 }
 
-mesh::PunchSignal MeshPunchSignal(const LivePunchSignal& signal) {
-  mesh::PunchSignal out;
+PunchSignal MeshPunchSignal(const LivePunchSignal& signal) {
+  PunchSignal out;
   out.epoch_id = signal.epoch_id;
   out.window_ms = signal.window_ms;
   out.addrs = signal.addrs;

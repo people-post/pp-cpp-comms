@@ -45,7 +45,7 @@ struct Member {
         client(net, relays, name),
         dial(net, name),
         session(kSession, (host.UseDevice(nullptr), host.SessionEngine()), policy) {
-    host.Device().SetRelay(mesh::MediaRelayAttachPorts{.relay = &client, .dial = &dial});
+    host.Device().SetRelay(mesh::MediaRelayReachPorts{.relay = &client, .dial = &dial});
     policy.liveness = windows;
     // The product's runner: what the session finds comes back on the owner; its own work goes back to it.
     session.SetOutbox(MakeOwnerOutbox<LiveEvent>(tasks, [this](LiveEvent& event) {

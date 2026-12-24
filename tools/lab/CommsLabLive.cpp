@@ -3,7 +3,7 @@
 #include "common/runtime/OwnerOutbox.h"
 #include "live/LiveSignalCodec.h"
 #include "live/types/LiveClock.h"
-#include "mesh/media_plane/MeshMediaRelay.h"
+#include "mesh/connectivity/MeshMediaRelay.h"
 
 #include "crypto/MlDsa.h"
 

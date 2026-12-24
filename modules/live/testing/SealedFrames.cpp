@@ -1,7 +1,7 @@
 #include "live/testing/SealedFrames.h"
 
 #include "mesh/l4/shared/MediaFrame.h"
-#include "mesh/media_plane/MediaRelayAttach.h"
+#include "live/transport/MediaRelayAttach.h"
 #include "mesh/types/MediaChannel.h"
 
 #include <cstdlib>
@@ -45,27 +45,27 @@ void SendSealed(SimRelayClient& client, const ByteVector& key, const std::string
 void SeatMemberOn(SimRelayClient& client, SimDial& dial, const std::string& hop_peer_id,
                   const std::string& hop_multiaddr, const std::string& session, std::vector<uint32_t> streams,
                   std::function<void(bool)> done) {
-  mesh::MediaRelayAttachPorts ports;
+  mesh::MediaRelayReachPorts ports;
   ports.relay = &client;
   ports.dial = &dial;
-  mesh::MediaRelayAttachRequest request;
+  MediaRelayAttachRequest request;
   request.hop_peer_id = hop_peer_id;
   request.hop_multiaddr = hop_multiaddr;
   request.session_id = session;
   request.auth = session;
   request.quote.session_id = session;
-  mesh::AttachToMediaRelayAsync(ports, request, {},
-                                [&client, streams = std::move(streams),
-                                 done = std::move(done)](mesh::MediaRelayRoe<mesh::MediaRelayAttached> attached) {
-                                  bool ok = static_cast<bool>(attached);
-                                  if (ok) {
-                                    client.StartClientFrameReader();
-                                    for (const uint32_t stream : streams) {
-                                      ok = static_cast<bool>(client.Subscribe(stream, mesh::kMediaChannelAudio)) && ok;
-                                    }
-                                  }
-                                  done(ok);
-                                });
+  AttachToMediaRelayAsync(ports, request, {},
+                          [&client, streams = std::move(streams),
+                           done = std::move(done)](mesh::MediaRelayRoe<MediaRelayAttached> attached) {
+                            bool ok = static_cast<bool>(attached);
+                            if (ok) {
+                              client.StartClientFrameReader();
+                              for (const uint32_t stream : streams) {
+                                ok = static_cast<bool>(client.Subscribe(stream, mesh::kMediaChannelAudio)) && ok;
+                              }
+                            }
+                            done(ok);
+                          });
 }
 
 } // namespace pp::live::live_testing

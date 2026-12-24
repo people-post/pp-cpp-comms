@@ -57,13 +57,19 @@ pp_add_test_subdirectory(tests)
 pp_comms_add_library(pp_live_transport
   SOURCES
     transport/LivePairLegs.cpp
+    transport/LivePathLogic.cpp
+    transport/LivePathMessages.cpp
+    transport/LivePathPort.cpp
+    transport/LivePaths.cpp
     transport/LivePathsTransport.cpp
     transport/LiveRelayAttach.cpp
+    transport/MediaRelayAttach.cpp
+    transport/SignalingPunchExchange.cpp
   PUBLIC_LIBS
     pp_live_types
     pp_live
-    pp_mesh_live
-    pp_mesh_media_plane
+    pp_mesh_connectivity
+    pp_mesh_media_relay
     pp_mesh_shared
     pp_core_crypto
     pp_amp_link)

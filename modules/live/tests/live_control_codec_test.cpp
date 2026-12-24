@@ -2,7 +2,7 @@
 // path messages, which the mesh's live paths write (no wire change: a call between a comms on LiveLinkCoordinator,
 // v0.2, and one on the live paths moves, keeps and releases its paths).
 #include "live/LiveControlCodec.h"
-#include "mesh/live/LivePathMessages.h"
+#include "live/transport/LivePathMessages.h"
 
 #include <gtest/gtest.h>
 
@@ -62,25 +62,25 @@ TEST(LiveControlCodecTest, EachMessageIsPinned) {
 // mesh's: the same bytes, so a peer on either side reads the other. The bye the live paths send on a hang-up is the
 // session's. And none of them reaches the call: they decode here as no session message.
 TEST(LiveControlCodecTest, ThePathMessagesTheMeshWritesAreTheOnesCommsWrote) {
-  EXPECT_EQ(mesh::EncodeLivePathHeartbeat(true), R"({"v":1,"type":"hb","active":true})");
-  EXPECT_EQ(mesh::EncodeLivePathHeartbeat(false), R"({"v":1,"type":"hb"})");
-  EXPECT_EQ(mesh::EncodeLivePathMigrate("call:pin", 3, 7, /*standby_only=*/false),
+  EXPECT_EQ(EncodeLivePathHeartbeat(true), R"({"v":1,"type":"hb","active":true})");
+  EXPECT_EQ(EncodeLivePathHeartbeat(false), R"({"v":1,"type":"hb"})");
+  EXPECT_EQ(EncodeLivePathMigrate("call:pin", 3, 7, /*standby_only=*/false),
             R"({"v":1,"type":"migrate","call_id":"call:pin","media_epoch":3,"path_gen":7})");
-  EXPECT_EQ(mesh::EncodeLivePathMigrate("call:pin", 4294967295u, 4294967295u, false),
+  EXPECT_EQ(EncodeLivePathMigrate("call:pin", 4294967295u, 4294967295u, false),
             R"({"v":1,"type":"migrate","call_id":"call:pin","media_epoch":4294967295,"path_gen":4294967295})");
-  EXPECT_EQ(mesh::EncodeLivePathMigrate("call:pin", 3, 8, /*standby_only=*/true),
+  EXPECT_EQ(EncodeLivePathMigrate("call:pin", 3, 8, /*standby_only=*/true),
             R"({"v":1,"type":"path_add","call_id":"call:pin","media_epoch":3,"path_gen":8})");
-  EXPECT_EQ(mesh::EncodeLivePathMigrateAck(true, 7), R"({"v":1,"type":"migrate_ack","ok":true,"path_gen":7})");
-  EXPECT_EQ(mesh::EncodeLivePathMigrateAck(false, 7, "no link"),
+  EXPECT_EQ(EncodeLivePathMigrateAck(true, 7), R"({"v":1,"type":"migrate_ack","ok":true,"path_gen":7})");
+  EXPECT_EQ(EncodeLivePathMigrateAck(false, 7, "no link"),
             R"({"v":1,"type":"migrate_ack","ok":false,"path_gen":7,"error":"no link"})");
-  EXPECT_EQ(mesh::EncodeLivePathRelease(false, 4), R"({"v":1,"type":"path_release","path_gen":4})");
-  EXPECT_EQ(mesh::EncodeLivePathRelease(true, 4), R"({"v":1,"type":"path_release_ack","path_gen":4})");
-  EXPECT_EQ(mesh::EncodeLivePathBye(), EncodeLiveBye());
+  EXPECT_EQ(EncodeLivePathRelease(false, 4), R"({"v":1,"type":"path_release","path_gen":4})");
+  EXPECT_EQ(EncodeLivePathRelease(true, 4), R"({"v":1,"type":"path_release_ack","path_gen":4})");
+  EXPECT_EQ(EncodeLivePathBye(), EncodeLiveBye());
 
   for (const std::string& path_message :
-       {mesh::EncodeLivePathHeartbeat(true), mesh::EncodeLivePathMigrate("call:pin", 3, 7, false),
-        mesh::EncodeLivePathMigrate("call:pin", 3, 8, true), mesh::EncodeLivePathMigrateAck(true, 7),
-        mesh::EncodeLivePathRelease(false, 4), mesh::EncodeLivePathRelease(true, 4)}) {
+       {EncodeLivePathHeartbeat(true), EncodeLivePathMigrate("call:pin", 3, 7, false),
+        EncodeLivePathMigrate("call:pin", 3, 8, true), EncodeLivePathMigrateAck(true, 7),
+        EncodeLivePathRelease(false, 4), EncodeLivePathRelease(true, 4)}) {
     const auto in = DecodeLiveControl(path_message);
     ASSERT_TRUE(in) << path_message;
     EXPECT_EQ(in->type, LiveControlType::Unknown) << path_message;
@@ -88,9 +88,9 @@ TEST(LiveControlCodecTest, ThePathMessagesTheMeshWritesAreTheOnesCommsWrote) {
   // The session's own pass the mesh up unread: it decodes hello, hello_ack and bye as no path message.
   for (const std::string& session_message :
        {EncodeLiveHello("call:pin", 3, true), EncodeLiveHelloAck(false, "busy"), std::string(EncodeLiveBye())}) {
-    const auto in = mesh::DecodeLivePathMessage(session_message);
+    const auto in = DecodeLivePathMessage(session_message);
     ASSERT_TRUE(in) << session_message;
-    EXPECT_EQ(in->type, mesh::LivePathMessageType::Other) << session_message;
+    EXPECT_EQ(in->type, LivePathMessageType::Other) << session_message;
   }
 }
 
