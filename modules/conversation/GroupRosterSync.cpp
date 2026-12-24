@@ -11,6 +11,7 @@
 #include <limits>
 #include <set>
 #include <sstream>
+#include <unordered_map>
 #include "conversation/types/Names.h"
 
 namespace pp::conversation {
@@ -52,6 +53,44 @@ std::optional<GroupChange> ParseChange(const StoredGroupChange& stored) {
     return std::nullopt;
   }
   return std::move(*change);
+}
+
+/**
+ * The base epoch of a stored change, read from its JSON once: its id is the hash of every byte signed, so the epoch
+ * under an id never changes. A group copy sent or received asks for that of every change held. Thread-safe.
+ */
+class BaseEpochs {
+public:
+  static constexpr size_t kMost = 16'384;
+
+  /** None for a row that no longer reads as a change. */
+  std::optional<uint64_t> Of(const StoredGroupChange& stored) {
+    {
+      std::lock_guard lock(mutex_);
+      if (const auto known = epochs_.find(stored.change_id); known != epochs_.end()) {
+        return known->second;
+      }
+    }
+    const std::optional<GroupChange> change = ParseChange(stored);
+    if (!change) {
+      return std::nullopt;
+    }
+    std::lock_guard lock(mutex_);
+    if (epochs_.size() >= kMost) {
+      epochs_.clear(); // all of them are read again once
+    }
+    epochs_[stored.change_id] = change->base_epoch;
+    return change->base_epoch;
+  }
+
+private:
+  std::mutex mutex_;
+  std::unordered_map<std::string, uint64_t> epochs_;
+};
+
+BaseEpochs& KnownBaseEpochs() {
+  static BaseEpochs epochs;
+  return epochs;
 }
 
 /** TitleHeld, with `view` computed over `held`. */
@@ -1003,8 +1042,8 @@ GroupCopyState CopyState(IGroupRosterStore& roster, const std::string& group_id)
   std::vector<std::string> ids;
   if (auto stored = roster.ListGroupChanges(group_id)) {
     for (const StoredGroupChange& row : *stored) {
-      const std::optional<GroupChange> change = held ? ParseChange(row) : std::nullopt;
-      if (!change || !Settles(*held, row.change_id, change->base_epoch)) { // one kept for an entry is not counted
+      const std::optional<uint64_t> base_epoch = held ? KnownBaseEpochs().Of(row) : std::nullopt;
+      if (!base_epoch || !Settles(*held, row.change_id, *base_epoch)) { // one kept for an entry is not counted
         ids.push_back(row.change_id);
       }
     }
