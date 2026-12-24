@@ -957,6 +957,90 @@ TEST_F(CallGroupStackComposeTest, LaterJoinerThatCannotReachTheHopMovesTheGroupO
   EXPECT_TRUE(GroupLive(call_id, kOtherHopPeerId)) << "the group did not move for D:" << Describe(call_id);
 }
 
+// A failed attach is its sender's own word: one that names someone else moves and refuses nobody.
+TEST_F(CallGroupStackComposeTest, AFailedAttachIsOnlyAboutItsSender) {
+  OfferBothHops();
+  relays_[kD]->MakeUnreachable(kHopPeerId);
+  const std::string call_id = RunGroupCallToHopLive();
+  ASSERT_FALSE(call_id.empty());
+  InviteAndAcceptD(call_id);
+  const auto live_on_other = [&]() {
+    PumpWire();
+    return GroupLive(call_id, kOtherHopPeerId);
+  };
+  DrainUntil(live_on_other, 20000);
+  ASSERT_TRUE(live_on_other()) << "the group moved for D:" << Describe(call_id);
+
+  for (int k = 0; k < 4; ++k) { // past the tries a member gets on the group's relay
+    CallSfuAttachFailedDetail failed;
+    failed.call_id = call_id;
+    failed.identity = sides_[kD].local_identity;
+    failed.failed_hop_peer_id = kOtherHopPeerId;
+    failed.preferred_hop_peer_ids = {kHopPeerId};
+    failed.report_id = "report:" + std::to_string(k);
+    auto msg = CallControlCodec::BuildSystemMessage("thread:x", CallControlType::CallSfuAttachFailed, "",
+                                                    CallControlCodec::EncodeSfuAttachFailed(failed).value(),
+                                                    sides_[kB].local_identity);
+    ASSERT_TRUE(msg);
+    Route(kB, sides_[kA].local_identity, *msg);
+    DrainUntil(
+        [&]() {
+          PumpWire();
+          return false;
+        },
+        400);
+  }
+  EXPECT_EQ(sides_[kD].ui->Phase(), CallPhase::InCall) << "D said nothing";
+  EXPECT_TRUE(GroupLive(call_id, kOtherHopPeerId)) << Describe(call_id);
+}
+
+// D's accept comes again while D is in the call: what D failed on still stands, so the group does not go back there for C.
+TEST_F(CallGroupStackComposeTest, AnAcceptThatComesAgainForgetsNoFailedAttach) {
+  OfferBothHops();
+  edit_accept_ = [](size_t /*from*/, CallHopReport& report) { report = {}; };
+  relays_[kD]->MakeUnreachable(kHopPeerId);
+  const std::string call_id = RunGroupCallToHopLive();
+  ASSERT_FALSE(call_id.empty());
+  std::optional<ThreadMessage> accept;
+  hold_ = [&](const size_t to, const Envelope& env) {
+    if (to == kA && CallControlCodec::ControlTypeFromMessage(env.msg) == CallControlType::CallAccept) {
+      accept = env.msg;
+    }
+    return false;
+  };
+  InviteAndAcceptD(call_id);
+  const auto live_on_other = [&]() {
+    PumpWire();
+    return GroupLive(call_id, kOtherHopPeerId);
+  };
+  DrainUntil(live_on_other, 20000);
+  ASSERT_TRUE(live_on_other()) << "the group moved for D:" << Describe(call_id);
+  ASSERT_TRUE(accept);
+  Route(kD, sides_[kA].local_identity, *accept);
+  members_ = {kA, kB, kD};
+  for (int k = 0; k < 4; ++k) { // past the tries C gets on the group's relay
+    CallSfuAttachFailedDetail failed;
+    failed.call_id = call_id;
+    failed.identity = sides_[kC].local_identity;
+    failed.failed_hop_peer_id = kOtherHopPeerId;
+    failed.preferred_hop_peer_ids = {kHopPeerId};
+    failed.report_id = "report:" + std::to_string(k);
+    auto msg = CallControlCodec::BuildSystemMessage("thread:x", CallControlType::CallSfuAttachFailed, "",
+                                                    CallControlCodec::EncodeSfuAttachFailed(failed).value(),
+                                                    sides_[kC].local_identity);
+    ASSERT_TRUE(msg);
+    Route(kC, sides_[kA].local_identity, *msg);
+    DrainUntil(
+        [&]() {
+          PumpWire();
+          return OnHopFor(kA, call_id);
+        },
+        400);
+    EXPECT_FALSE(OnHopFor(kA, call_id)) << "back on the relay D failed on";
+  }
+  EXPECT_TRUE(GroupLive(call_id, kOtherHopPeerId)) << Describe(call_id);
+}
+
 // V050 gt5: D cannot reach the hop, and B never reached the alternative — moving would strand B, so
 // D is refused and the group stays where it is.
 TEST_F(CallGroupStackComposeTest, LaterJoinerRefusedWhenNoHopServesEveryone) {

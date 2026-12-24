@@ -84,10 +84,12 @@ public:
   void ProbeInvite(const std::string& call_id);
   /** Planned-hop reachability + reached hops for our answer (unknown while pending). */
   LiveHopReport ReportForAccept(const std::string& call_id) const;
-  /** Initiator: what a joiner reported in its answer. A new answer is a new stay: what failed before it is forgotten. */
+  /** Initiator: what a joiner reported in its answer. */
   void NoteAcceptReport(const std::string& call_id, const std::string& identity, const LiveHopReport& report);
   /** Initiator: `identity` could not attach to `hop`: out of its reach for as long as it stays in the call. */
   void NoteAttachFailed(const std::string& call_id, const std::string& identity, const std::string& hop);
+  /** Initiator: `identity` came into the call, not being in it: what it failed on in an earlier stay is forgotten. */
+  void NoteNewStay(const std::string& call_id, const std::string& identity);
 
   /**
    * The first group migrate with these joined remotes: keep the planned hop, make the one adjustment
@@ -122,7 +124,7 @@ private:
   std::unordered_map<std::string, std::string> probe_planned_hop_;
   /** Initiator: joiner identity → its accept report, per call. */
   std::unordered_map<std::string, std::map<std::string, LiveHopReport>> accept_reports_;
-  /** Initiator: identity → the hops it failed to attach to since its answer, per call. */
+  /** Initiator: identity → the hops it failed to attach to in this stay, per call. */
   std::unordered_map<std::string, std::map<std::string, std::set<std::string>>> attach_failures_;
   /** Calls whose first group hop is settled (planned kept or the one adjustment made). */
   std::unordered_set<std::string> resolved_;

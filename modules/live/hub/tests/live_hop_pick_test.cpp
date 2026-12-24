@@ -392,8 +392,10 @@ TEST(LiveHopPlanningTest, AFailedAttachRulesTheHopOutWhileTheMemberIsInTheCall) 
             HopList{"X"})
       << "nothing noted: unknown stays";
 
-  on.planning.NoteAcceptReport("call:1", "d", {}); // d answers a new invite
-  EXPECT_EQ(on.For("b", {"c", "d"}), HopList{"X"}) << "a new stay: d's earlier failure is forgotten";
+  on.planning.NoteAcceptReport("call:1", "d", {});
+  EXPECT_TRUE(on.For("b", {"c", "d"}).empty()) << "d's accept again: no new stay";
+  on.planning.NoteNewStay("call:1", "d");
+  EXPECT_EQ(on.For("b", {"c", "d"}), HopList{"X"}) << "d left and came back: its earlier failure is forgotten";
   on.planning.Forget("call:1");
   EXPECT_EQ(on.For("b", {"c", "d"}), (HopList{"X", "Y", "Z"})) << "the call's media is over";
 }

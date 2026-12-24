@@ -156,6 +156,9 @@ void LiveHopPlanning::NoteAcceptReport(const std::string& call_id, const std::st
     accept_reports_.clear();
   }
   accept_reports_[call_id][identity] = report;
+}
+
+void LiveHopPlanning::NoteNewStay(const std::string& call_id, const std::string& identity) {
   if (auto failures = attach_failures_.find(call_id); failures != attach_failures_.end()) {
     failures->second.erase(identity);
   }
