@@ -154,21 +154,41 @@ TEST_F(GroupTitleTest, TheNumbers) {
   }
 }
 
-TEST_F(GroupTitleTest, ARenameOutOfReachIsHeldAndDoesNotCount) {
+TEST_F(GroupTitleTest, ARenameOutOfReachDoesNotCountAndTheOwnerFoldsIt) {
   Device owner(hikers);
-  owner.Hears(hikers.Statement(3));
+  Device member(hikers);
   const GroupChange far = bob.Rename("Far", 4 + kMaxVersionStep);
-  owner.Hears(far);
-  EXPECT_EQ(owner.Title(), "Hikers");
-  EXPECT_EQ(owner.Reason(far), GroupChangeReason::TitleTooFar);
-  EXPECT_FALSE(owner.HoldsFoldable()) << "it may count under a later statement, and asks for none";
-  EXPECT_EQ(owner.roster.ListGroupChanges(kGroupId).value().size(), 1u);
-
   const GroupChange last = carol.Rename("Last", 3 + kMaxVersionStep);
-  owner.Hears(last);
-  EXPECT_EQ(owner.Title(), "Last") << "the last version within reach";
-  EXPECT_EQ(owner.Folds().title_version, 3 + kMaxVersionStep);
-  EXPECT_EQ(owner.Title(), "Far") << "and now the other one is";
+  for (Device* d : {&owner, &member}) {
+    d->Hears(hikers.Statement(3));
+    d->Hears(far);
+    EXPECT_EQ(d->Title(), "Hikers");
+    EXPECT_EQ(d->Reason(far), GroupChangeReason::TitleTooFar);
+    d->Hears(last);
+    EXPECT_EQ(d->Title(), "Last") << "the last version within reach";
+  }
+  EXPECT_TRUE(owner.HoldsFoldable());
+  const GroupRosterStatement next = owner.Folds();
+  EXPECT_TRUE(next.Folded(grc::Id(far)));
+  EXPECT_EQ(next.title_version, 3 + kMaxVersionStep);
+  member.Hears(next);
+  member.Hears(far);
+  for (Device* d : {&owner, &member}) {
+    EXPECT_EQ(d->Title(), "Last") << "one folded without counting never counts";
+    EXPECT_TRUE(d->roster.ListGroupChanges(kGroupId).value().empty());
+  }
+}
+
+TEST_F(GroupTitleTest, AKeptTitleOutOfReachGivesWayToTheDefaultWhenTheStatementSaysNone) {
+  Device device(hikers);
+  device.Hears(hikers.Statement(0, ""));
+  device.Kept("Set by hand", 0);
+  device.Recompute();
+  EXPECT_EQ(device.Title(), "Set by hand") << "one within reach stays";
+  device.Kept("Far", kLastVersion);
+  device.Recompute();
+  EXPECT_EQ(device.Title(), kDefaultGroupTitle);
+  EXPECT_EQ(device.Version(), 0u);
 }
 
 TEST_F(GroupTitleTest, TheOwnersMessageCountsWithinReachOnly) {

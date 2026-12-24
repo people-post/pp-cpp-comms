@@ -77,6 +77,9 @@ inline constexpr const char kInviteRefusedGroupDissolved[] = "group_dissolved";
  */
 inline constexpr const char kInviteRefusedNotAllowed[] = "not_allowed";
 
+/** What a group is called here when nothing says its title. */
+inline constexpr const char kDefaultGroupTitle[] = "Group chat";
+
 /** Why an invite or a rename is refused here (i18n keys the GUI words). */
 inline constexpr const char kGroupInviteNotAllowedError[] = "chat.group.err.invite_not_allowed";
 inline constexpr const char kGroupInviteRemovedError[] = "chat.group.err.invite_removed";

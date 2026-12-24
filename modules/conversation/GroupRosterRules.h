@@ -100,7 +100,7 @@ enum class GroupChangeReason : uint8_t {
   OlderTitle,
   /** R4: another rename won. */
   LostRename,
-  /** R4: a title version too far above the statement's (GroupTitle); it may count under a later one. */
+  /** R4: a title version too far above the statement's (GroupTitle). It may count under a newer one: the owner, who holds the newest, folds it. */
   TitleTooFar,
 };
 

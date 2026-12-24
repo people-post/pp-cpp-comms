@@ -38,9 +38,6 @@ namespace {
  */
 constexpr size_t kRosterCardsBudgetBytes = 128 * 1024;
 
-/** A group whose invite named no title. */
-constexpr const char kDefaultGroupTitle[] = "Group chat";
-
 /** The line an app that does not know `group_invite_refused` shows for it. */
 std::string RefusedDisplay(const std::string& reason) {
   return reason == kInviteRefusedGroupDissolved ? "Group invitation refused: the group was dissolved"

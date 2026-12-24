@@ -60,7 +60,7 @@ GroupTitleHeld TitleOver(const GroupMetadata& metadata, const GroupRosterStateme
   if (counts && (view.title.empty() || view.title_version < metadata.title_version)) {
     return {.title = metadata.title, .version = metadata.title_version};
   }
-  return {.title = view.title.empty() ? metadata.title : view.title, .version = view.title_version};
+  return {.title = view.title.empty() ? kDefaultGroupTitle : view.title, .version = view.title_version};
 }
 
 /** The roster rows become the view's members; the contact ids we had stay. */

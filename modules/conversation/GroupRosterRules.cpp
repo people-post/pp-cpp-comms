@@ -897,6 +897,7 @@ bool FoldsIn(const GroupChangeVerdict& verdict) {
     case Reason::NotReadmitted:
     case Reason::GroupFull:
     case Reason::DuplicateLink:
+    case Reason::TitleTooFar:
       return true;
     default:
       return false;
