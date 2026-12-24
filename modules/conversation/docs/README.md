@@ -23,7 +23,8 @@ group's chat stores for them (`GroupChangeLines`; how a transcript words them is
 (`PeerThreadLogic`). Its workflows (`feature/conversation`, `pp_feature_conversation`): a group's membership
 (`GroupMembershipWorkflow`: making a group, during a call too, invites and their answers, removals and
 leaves, the statement, roles and the preset, dissolving, the member check, the locker's groups), invite links
-(`GroupInviteLinkWorkflow`) and a batch of invites (`GroupInviteBatch`). What they send goes to messaging through
+(`GroupInviteLinkWorkflow`), a batch of invites (`GroupInviteBatch`) and the bytes of a group's picture
+(`GroupAssets`, over the app's `IGroupAssetStore`: put, held and fetched at relays' stores). What they send goes to messaging through
 `IGroupMembershipMessaging` — a direct message, the control lane, our own devices, our cards, the inbox's notice of a
 group ended elsewhere — which the conversations hub fills over its delivery orchestrator; the hub owns them. Its group
 stores in memory (`InMemoryGroupStores`: rosters and invite links) are for tests. Messaging keeps a group's chat: the

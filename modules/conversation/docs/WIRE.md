@@ -80,6 +80,21 @@ without them just holds no statement).
 - `group_roster_request` (a member checking its roster, e.g. after a restore → the owner and the members it knows) `detail`: `{ group_id, request_id, roster_epoch, statement_epoch, changes_hash?, after? }` — `statement_epoch` and `changes_hash` what the asker holds (as its group copies carry them). A check still unanswered is asked again (a new `request_id`) after 15 s, 60 s and 5 min, as well as when a member's group message arrives or messaging starts: an answer can be lost, sealed for a device the member did not know yet, on a lane that does not resend. **Catch-up (G018 item 5):** the same request, to the one member whose group copy showed a newer roster, while the group stays active (sends go on); `after` asks for the changes after that id when a reply had more.
 - `group_roster_reply` (→ the asker) `detail`: `{ group_id, request_id, roster_statement?, removed, changes[]?, more? }`. The owner answers with a statement signed now (folding first what it holds); a member with the one it holds, and `removed: true` when its roster no longer has the asker (not while it is checking its own). When the asker's `changes_hash` is not the replier's, `changes` carries the unfolded changes the replier holds (after `after`, in id order; each signer's card once), at most 64 and about 96 KB — `more: true` when there are more, and the asker asks again `after` the last one. The asker keeps those that prove themselves and recomputes its roster.
 
+## The group's picture and slots
+
+What a group has beside its roster is said by entries of the signed extension area (`ext_b64`), in the owner's statement and on a `rename` change ([G024 and G025](../../../projects/group-chat/DECISIONS.md); types in pp-specs [EXTENSION_TYPES](https://github.com/people-post/pp-specs/blob/main/contracts/EXTENSION_TYPES.md), cases in its `vectors/group_roster_vectors.json`: `picture_*`, `slot_*`). None is critical: an app from before them takes the change or statement as it would without it. Integers are big-endian; a value is read exactly.
+
+| Type | Entry | Value |
+|---|---|---|
+| `0x0008` | `group_picture` (`GroupPicture`) | `u64` version ‖ `u8` has picture (0, 1) ‖ with 1: `u8` image type (1 JPEG, 2 PNG, 3 WebP) ‖ 33 bytes blob id ‖ `u64` sealed length (at most 131072) ‖ 32 bytes key ‖ 24 bytes nonce ‖ `u8` n (at most 4) ‖ n × 32 bytes relay id. With 0 the picture was taken away |
+| `0x0200`–`0x020b` | `group_slot` (`GroupEntries`) | `u64` version ‖ the bytes of the slot's use; 8 to 240 bytes in all. No use is given out yet: every app counts, keeps and folds them all |
+
+- **A value that is not so says nothing**, and never refuses the object that carries it. A slot's bytes after its version never decide what counts.
+- **Which one counts (R7)**, for each type on its own: among the statement's and those of the renames that count by R3, the highest version (at most 1000000 above the statement's), then the higher role, then the lower change id. Who may change it: the picture and `0x0200`–`0x0207` whoever may rename; `0x0208`–`0x020b` the owner and admins.
+- **The change** repeats the statement's title and `title_version`, so R4 passes over it; in a group never renamed, the title the device shows at version 1.
+- **The picture's file** is sealed with XChaCha20-Poly1305 under the entry's key and nonce, no associated data, and is the blob the id names: at a relay's store, held for anyone to read (pp-specs STORE.md). A reader asks only a relay the entry names that it uses anyway or that its app comes with, without naming its account.
+- `group_picture_changed` is a device's own chat line, detail `{ group_id, taken_away }`. It is never sent, and refused from the wire.
+
 ## Group dissolved
 
 G016. `group_dissolved` (owner → each member, a stored DM) `detail`: `{ group_id, roster_statement }` where
