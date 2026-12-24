@@ -48,6 +48,12 @@ struct SealedPictureBytes {
 Roe<SealedPictureBytes> SealPicture(const ByteVector& picture);
 
 /**
+ * The sealed bytes of `picture` once more, from the file it opens to: the same bytes, so the same blob. Refused: a file
+ * that is not that picture's. For whoever puts the blob again without having kept it sealed.
+ */
+Roe<ByteVector> SealAgain(const SealedPicture& picture, const ByteVector& opened);
+
+/**
  * Open sealed bytes fetched for `picture`: their length and id are the ones named, the seal opens, and what is inside
  * is of the named type. The picture is still a file from outside: whoever decodes it bounds its pixels.
  */

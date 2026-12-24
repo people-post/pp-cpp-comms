@@ -209,6 +209,32 @@ TEST(BackendClientSetTest, OurOtherRelaysGetClientsOfTheirOwnAfterThePreferredOn
   EXPECT_EQ(clients.OurRelays()[1].relay.get(), b) << "unchanged: kept";
 }
 
+// Whose store may be asked: the relays the app comes with first, ours or not, then the ones the person added.
+TEST(BackendClientSetTest, TheStoreRelaysAreTheDeploymentsThenOurOthersEachOnce) {
+  SwitchableDirectoryClient directory;
+  BackendClientSet clients(directory);
+  auto endpoints =
+      At("https://org.example/api/relay", "https://org.example/api/relay", "https://org.example/api/relay");
+  endpoints.extra_relays = {"https://extra.example/api/relay"};
+  endpoints.our_relays = {"https://added.example/api/relay", "https://org.example/api/relay"};
+  clients.Apply(endpoints);
+  EXPECT_TRUE(clients.StoreRelays().empty()) << "nothing is signed for a relay without pins";
+  clients.SetPins(std::make_shared<RelayPins>(""));
+  clients.Apply(endpoints);
+  const auto stores = clients.StoreRelays();
+  ASSERT_EQ(stores.size(), 3u);
+  EXPECT_EQ(stores[0].origin, "https://org.example/api/relay");
+  EXPECT_TRUE(stores[0].configured && stores[0].ours && !stores[0].public_only);
+  EXPECT_EQ(stores[1].origin, "https://extra.example/api/relay");
+  EXPECT_TRUE(stores[1].configured && !stores[1].ours) << "the app comes with it; the person took it off their list";
+  EXPECT_EQ(stores[2].origin, "https://added.example/api/relay");
+  EXPECT_TRUE(!stores[2].configured && stores[2].ours && stores[2].public_only);
+  for (const auto& store : stores) {
+    EXPECT_NE(store.transport, nullptr);
+    EXPECT_NE(store.audience, nullptr);
+  }
+}
+
 TEST(BackendClientSetTest, NoPreferredRelayMeansNoOtherRelaysEither) {
   SwitchableDirectoryClient directory;
   BackendClientSet clients(directory);

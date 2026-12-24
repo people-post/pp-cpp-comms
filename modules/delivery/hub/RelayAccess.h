@@ -177,6 +177,18 @@ public:
   /** Keeps this device's push binding off the running backend while a switch to another one awaits restart. */
   PushBindingGate& PushGate() { return push_gate_; }
 
+  // --- The relays' stores (pp-specs contracts/relay/STORE.md) ------------------------
+  /** A relay this device may ask for a blob without being told to: one it uses, or one the app comes with. */
+  struct StoreRelay {
+    RelayId relay_id;
+    /** Our account may hold there (the relay itself says whether it does). */
+    bool ours = false;
+  };
+  /** Those the app comes with first, then our other https relays, then our node relays. Any thread. */
+  std::vector<StoreRelay> StoreRelays() const;
+  /** What the store at `relay_id`, one of StoreRelays', needs. None: not one of them now, or no account. Any thread. */
+  std::optional<NodeRelayAccess::StoreReach> StoreReachOf(const RelayId& relay_id) const;
+
   // --- Our relays and their identities ---------------------------------------------
   /** My relays' list; null before the profile opens. */
   OurRelaysStore* Store() const { return our_relays_.get(); }
@@ -305,6 +317,7 @@ private:
   std::shared_ptr<IPushDeviceClient> push_devices_;
   std::shared_ptr<IClientCompatClient> client_compat_;
   std::shared_ptr<IBlobClient> blob_;
+  std::vector<BackendClientSet::StoreRelay> https_stores_;
 
   /** My relays: the profile's list and each relay's last registration. */
   std::unique_ptr<OurRelaysStore> our_relays_;

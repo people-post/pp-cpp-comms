@@ -63,13 +63,14 @@ void BackendClientSet::Apply(const Endpoints& endpoints) {
   const std::string org_relay = OrDefault(endpoints.relay.base_url, defaults_.relay.base_url);
   // What the deployment configures; any other relay of ours is one the person added (Add held it to a public host):
   // its clients stay on public addresses (a name that resolves inside later is refused at connect time).
-  configured_ = endpoints.extra_relays;
+  configured_.clear();
   for (const std::string& url :
        {org_relay, OrDefault(endpoints.registration.base_url, defaults_.registration.base_url)}) {
     if (!url.empty()) {
       configured_.push_back(url);
     }
   }
+  configured_.insert(configured_.end(), endpoints.extra_relays.begin(), endpoints.extra_relays.end());
   const std::vector<std::string> ours = OursFor(endpoints);
   const std::string preferred = ours.empty() ? std::string() : ours.front();
   ApplyOrg(org_relay);
@@ -379,6 +380,35 @@ std::optional<ProviderRegistrar> BackendClientSet::Registrar(const std::string& 
   }
   return ProviderRegistrar{.transport = std::make_shared<HttpRelayTransport>(origin, PublicOnly(origin)),
                            .audience = std::move(audience)};
+}
+
+std::vector<BackendClientSet::StoreRelay> BackendClientSet::StoreRelays() const {
+  std::vector<StoreRelay> out;
+  const std::vector<OurRelay> ours = OurRelays();
+  const auto add = [this, &out](const std::string& url, const bool configured, const bool is_ours) {
+    const std::string origin = NormalizeRegistrationBackend(url);
+    if (origin.empty() || std::any_of(out.begin(), out.end(),
+                                      [&origin](const StoreRelay& relay) { return SameRelay(relay.origin, origin); })) {
+      return;
+    }
+    if (auto audience = AudienceOf(origin)) {
+      const bool public_only = PublicOnly(origin);
+      out.push_back({.origin = origin,
+                     .configured = configured,
+                     .ours = is_ours,
+                     .transport = std::make_shared<HttpRelayTransport>(origin, public_only),
+                     .audience = std::move(audience),
+                     .public_only = public_only});
+    }
+  };
+  for (const std::string& url : configured_) {
+    add(url, true,
+        std::any_of(ours.begin(), ours.end(), [&url](const OurRelay& relay) { return SameRelay(relay.origin, url); }));
+  }
+  for (const OurRelay& relay : ours) {
+    add(relay.origin, false, true);
+  }
+  return out;
 }
 
 std::shared_ptr<IRelayAudience> BackendClientSet::AudienceOf(const std::string& url) const {

@@ -75,6 +75,18 @@ public:
     std::shared_ptr<IRegistrationClient> registration;
   };
 
+  /** An https relay whose store may be asked (pp-specs contracts/relay/STORE.md § Over HTTPS), and how. */
+  struct StoreRelay {
+    std::string origin;
+    /** The deployment configures it: the app comes with it. */
+    bool configured = false;
+    /** One of ours: our account may hold there. */
+    bool ours = false;
+    std::shared_ptr<IRelayTransport> transport;
+    std::shared_ptr<IRelayAudience> audience;
+    bool public_only = false;
+  };
+
   explicit BackendClientSet(SwitchableDirectoryClient& directory);
 
   /**
@@ -148,6 +160,9 @@ public:
    * clients), signed for its pin. None without pins.
    */
   std::optional<ProviderRegistrar> Registrar(const std::string& origin) const;
+
+  /** The relays the deployment configures, then our others, each once; none without pins. The owner's thread. */
+  std::vector<StoreRelay> StoreRelays() const;
 
 private:
   /** Ours, preferred first, for `endpoints` (BoundOurRelays). */

@@ -73,6 +73,20 @@ Roe<SealedPictureBytes> SealPicture(const ByteVector& picture) {
                             .sealed = std::move(sealed->ciphertext)};
 }
 
+Roe<ByteVector> SealAgain(const SealedPicture& picture, const ByteVector& opened) {
+  if (picture.key.size() != kSessionKeySize) {
+    return Error("Invalid picture key size");
+  }
+  auto sealed = MessageCipher::Encrypt(picture.key, opened, {}, picture.nonce);
+  if (!sealed) {
+    return sealed.error();
+  }
+  if (sealed->ciphertext.size() != picture.blob_length || BlobId::Of(sealed->ciphertext) != picture.blob_id) {
+    return Error("The file is not this picture's");
+  }
+  return std::move(sealed->ciphertext);
+}
+
 Roe<ByteVector> OpenPicture(const SealedPicture& picture, const ByteVector& sealed) {
   if (sealed.empty() || sealed.size() > kMaxSealedPictureBytes || sealed.size() != picture.blob_length ||
       BlobId::Of(sealed) != picture.blob_id) {

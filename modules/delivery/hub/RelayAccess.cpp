@@ -120,6 +120,7 @@ void RelayAccess::ApplyClients(const Settings& settings) {
     client_compat_ = clients_.ClientCompat();
     registration_ = clients_.Registration();
     blob_ = clients_.Blob();
+    https_stores_ = clients_.StoreRelays();
   }
 }
 
@@ -471,6 +472,7 @@ void RelayAccess::CloseClients() {
     client_compat_.reset();
     registration_.reset();
     blob_.reset();
+    https_stores_.clear();
   }
 }
 
@@ -620,6 +622,49 @@ std::optional<ProviderRegistrar> RelayAccess::Registrar(const std::string& name)
     return node_relays_.Registrar(name);
   }
   return clients_.Registrar(name);
+}
+
+std::vector<RelayAccess::StoreRelay> RelayAccess::StoreRelays() const {
+  std::vector<BackendClientSet::StoreRelay> https;
+  {
+    std::lock_guard lock(clients_mu_);
+    https = https_stores_;
+  }
+  std::vector<StoreRelay> out;
+  if (const std::shared_ptr<RelayPins> pins = Pins()) {
+    for (const BackendClientSet::StoreRelay& relay : https) {
+      if (const std::optional<RelayId> id = pins->PinnedRelayId(relay.origin); id && !id->empty()) {
+        out.push_back({.relay_id = *id, .ours = relay.ours});
+      }
+    }
+  }
+  for (const RelayId& id : node_relays_.StoreRelays()) {
+    out.push_back({.relay_id = id, .ours = true});
+  }
+  return out;
+}
+
+std::optional<NodeRelayAccess::StoreReach> RelayAccess::StoreReachOf(const RelayId& relay_id) const {
+  std::vector<BackendClientSet::StoreRelay> https;
+  {
+    std::lock_guard lock(clients_mu_);
+    https = https_stores_;
+  }
+  const std::string account_id = ports_.account_id ? ports_.account_id() : std::string();
+  if (const std::shared_ptr<RelayPins> pins = Pins(); pins && !account_id.empty()) {
+    for (const BackendClientSet::StoreRelay& relay : https) {
+      if (const std::optional<RelayId> id = pins->PinnedRelayId(relay.origin); id && *id == relay_id) {
+        return NodeRelayAccess::StoreReach{
+            .relay_id = relay_id,
+            .transport = relay.transport,
+            .audience = relay.audience,
+            .https = StoreHttpsBinding{.base_url = relay.origin, .public_only = relay.public_only},
+            .account_id = account_id,
+            .sign = clients_.Signer()};
+      }
+    }
+  }
+  return node_relays_.StoreReachOf(relay_id);
 }
 
 std::shared_ptr<IBlobClient> RelayAccess::BlobClient() const {

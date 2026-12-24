@@ -88,6 +88,19 @@ TEST(SealedPictureTest, OnlyTheBytesNamedOpen) {
   EXPECT_FALSE(OpenPicture(other, sealed->sealed)) << "a JPEG named a PNG";
 }
 
+TEST(SealedPictureTest, SealedAgainItIsTheSameBlob) {
+  const ByteVector picture = Jpeg(9000);
+  const auto sealed = SealPicture(picture);
+  ASSERT_TRUE(sealed);
+  const auto again = SealAgain(sealed->picture, picture);
+  ASSERT_TRUE(again) << again.error().message;
+  EXPECT_EQ(*again, sealed->sealed);
+  EXPECT_FALSE(SealAgain(sealed->picture, Jpeg(9001))) << "another file under the same key is never made";
+  SealedPicture other = sealed->picture;
+  other.key.pop_back();
+  EXPECT_FALSE(SealAgain(other, picture));
+}
+
 TEST(SealedPictureTest, ARelayIsAskedOnlyWhenItIsNamedAndOurs) {
   const std::vector<RelayId> named{Relay(3), Relay(1), Relay(9), Relay(1)};
   EXPECT_EQ(RelaysToAsk(named, std::vector<RelayId>{Relay(1), Relay(2), Relay(3)}),
