@@ -2,6 +2,7 @@
 
 #include "conversation/GroupMembershipApply.h"
 #include "conversation/GroupPermissions.h"
+#include "conversation/GroupTitle.h"
 
 #include "common/Utilities.h"
 #include "common/ValueJson.h"
@@ -51,6 +52,15 @@ std::optional<GroupChange> ParseChange(const StoredGroupChange& stored) {
     return std::nullopt;
   }
   return std::move(*change);
+}
+
+/** TitleHeld, with `view` computed over `held`. */
+GroupTitleHeld TitleOver(const GroupMetadata& metadata, const GroupRosterStatement& held, const GroupRosterView& view) {
+  const bool counts = group_title::Counts(metadata.title_version, held.title_version);
+  if (counts && (view.title.empty() || view.title_version < metadata.title_version)) {
+    return {.title = metadata.title, .version = metadata.title_version};
+  }
+  return {.title = view.title.empty() ? kDefaultGroupTitle : view.title, .version = view.title_version};
 }
 
 /** The roster rows become the view's members; the contact ids we had stay. */
@@ -284,12 +294,11 @@ Roe<GroupViewApplied> ApplyView(IGroupRosterStore& roster, const std::string& gr
   updated.owner_identity = held->owner_identity;
   updated.roster_epoch = held->roster_epoch;
   updated.policy.preset = held->preset;
-  if (!view.title.empty() && view.title_version > updated.title_version) {
-    updated.title = view.title;
-    updated.title_version = view.title_version;
-    if (updated.title != now->title) {
-      applied.new_title = updated.title;
-    }
+  GroupTitleHeld title = TitleOver(updated, *held, view);
+  updated.title = std::move(title.title);
+  updated.title_version = title.version;
+  if (updated.title != now->title) {
+    applied.new_title = updated.title;
   }
   const bool same = updated.owner_identity == now->owner_identity && updated.roster_epoch == now->roster_epoch &&
                     updated.policy.preset == now->policy.preset && updated.title == now->title &&
@@ -541,6 +550,21 @@ std::optional<GroupRosterView> CurrentView(IGroupRosterStore& roster, const std:
   return ComputeRosterChecked(*held, CheckChanges(HeldChanges(roster, group_id), cards, now_ms), now_ms);
 }
 
+GroupTitleHeld TitleHeld(IGroupRosterStore& roster, const GroupMetadata& metadata, const GroupCardLookup& cards,
+                         const int64_t now_ms) {
+  const std::optional<GroupRosterStatement> held = Held(metadata);
+  const auto view = held ? CurrentView(roster, metadata.group_id, cards, now_ms) : std::nullopt;
+  return view ? TitleOver(metadata, *held, *view)
+              : GroupTitleHeld{.title = metadata.title, .version = metadata.title_version};
+}
+
+bool RenameFitsAMessage(IGroupRosterStore& roster, const GroupMetadata& metadata, const GroupCardLookup& cards,
+                        const int64_t now_ms) {
+  const uint64_t version = TitleHeld(roster, metadata, cards, now_ms).version;
+  const std::optional<GroupRosterStatement> held = Held(metadata);
+  return group_title::HasRoom(version) && (!held || group_title::Counts(version + 1, held->title_version));
+}
+
 std::optional<GroupRemovedMember> RemovedEntry(IGroupRosterStore& roster, const std::string& group_id,
                                                const std::string& member, const GroupCardLookup& cards,
                                                const int64_t now_ms) {
@@ -723,12 +747,26 @@ Roe<GroupChange> DraftRename(IGroupRosterStore& roster, const std::string& group
   if (!role || !GroupAllows(GroupAction::Rename, *role, metadata->policy.preset)) {
     return Error(kGroupRenameNotAllowedError);
   }
-  uint64_t version = metadata->title_version;
-  if (const std::optional<GroupRosterView> view = CurrentView(roster, group_id, cards, now_ms)) {
-    version = std::max(version, view->title_version);
-  }
   change->title = title;
-  change->title_version = version + 1;
+  const std::optional<GroupRosterStatement> held = Held(*metadata);
+  if (!held) {
+    change->title_version = metadata->title_version + 1; // nothing to compare it with yet
+    return change;
+  }
+  std::vector<CheckedGroupChange> changes = CheckChanges(HeldChanges(roster, group_id), cards, now_ms);
+  const uint64_t counted =
+      std::max(held->title_version, TitleOver(*metadata, *held, ComputeRosterChecked(*held, changes, now_ms)).version);
+  const uint64_t reach = std::min(held->title_version, group_title::kLastVersion - group_title::kMaxVersionStep) +
+                         group_title::kMaxVersionStep;
+  change->title_version = std::min(counted, reach - 1) + 1;
+  const std::string id = group_change::Id(*change);
+  changes.push_back({.change = *change, .id = id, .proof = GroupChangeProof::Proved, .device_current = true});
+  const GroupRosterView with = ComputeRosterChecked(*held, changes, now_ms);
+  const GroupChangeVerdict* verdict = with.Verdict(id);
+  if (!verdict || verdict->reason == GroupChangeReason::LostRename ||
+      verdict->reason == GroupChangeReason::OlderTitle) {
+    return Error(kGroupRenameNotSetError);
+  }
   return change;
 }
 
@@ -880,8 +918,16 @@ GroupRosterStatement OwnerDraft(IGroupRosterStore& roster, const GroupMetadata& 
   }
   draft.owner_chain = std::move(chain);
   draft.preset = metadata.policy.preset;
-  draft.title = metadata.title;
-  draft.title_version = metadata.title_version;
+  GroupTitleHeld title{.title = metadata.title, .version = metadata.title_version};
+  if (!base.owner_signature_b64.empty()) { // before the first statement there is nothing to compare it with
+    title = TitleOver(metadata, base, view);
+  }
+  draft.title = title.title;
+  const auto set_title_version = [&draft, &title] {
+    draft.title_version =
+        group_title::HasRoom(title.version) ? title.version : group_title::StartOver(draft.roster_epoch);
+  };
+  set_title_version();
   for (const GroupRemovedMember& r : view.removed) {
     if (!draft.Lists(r.identity)) {
       draft.removed.push_back(r); // one the owner brought back is a member, not removed
@@ -898,6 +944,7 @@ GroupRosterStatement OwnerDraft(IGroupRosterStore& roster, const GroupMetadata& 
   const bool same_epoch = !base.owner_signature_b64.empty() && draft.roster_epoch == base.roster_epoch;
   if (same_epoch && group_roster_statement::SignBytes(draft) != group_roster_statement::SignBytes(base)) {
     draft.roster_epoch += 1; // it says something new: never two statements at one epoch
+    set_title_version();
     FoldInto(base, view, draft);
   }
   return draft;
@@ -917,7 +964,8 @@ bool HoldsFoldable(IGroupRosterStore& roster, const std::string& group_id, const
   }
   GroupRosterStatement base;
   const GroupRosterView view = FoldBase(roster, **metadata, rows, cards, now_ms, base);
-  if (std::any_of(view.verdicts.begin(), view.verdicts.end(), [](const GroupChangeVerdict& v) { return FoldsIn(v); })) {
+  if (!group_title::HasRoom(base.title_version) ||
+      std::any_of(view.verdicts.begin(), view.verdicts.end(), [](const GroupChangeVerdict& v) { return FoldsIn(v); })) {
     return true;
   }
   GroupRosterStatement next = base; // an entry whose change an earlier fold left out of its statement

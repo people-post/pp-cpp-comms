@@ -13,6 +13,7 @@ chat.group.err.picture_no_relay
 chat.group.err.picture_not_set
 chat.group.err.picture_unreachable
 chat.group.err.rename_not_allowed
+chat.group.err.rename_not_set
 chat.group.invite_expired
 chat.group.removed
 group_join.err.own_link

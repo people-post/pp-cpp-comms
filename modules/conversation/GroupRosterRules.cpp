@@ -1,6 +1,7 @@
 #include "conversation/GroupRosterRules.h"
 
 #include "conversation/GroupPermissions.h"
+#include "conversation/GroupTitle.h"
 
 #include <algorithm>
 #include <map>
@@ -341,24 +342,24 @@ private:
   }
 
   /**
-   * R3 and R6 for `c`: kept by a remove of its signer (counts outright); else its device on the newest card
-   * (or the signer's leave kept it), its signer in the group (or present and leave-kept), and the action allowed
-   * at the signer's role under the latest statement. `role` gets the role it was judged at.
+   * R3 and R6 for `c`: the action allowed at the signer's role under the latest statement, and then either a remove of
+   * its signer kept it, or its device is on the newest card (or the signer's leave kept it) and its signer in the group
+   * (or present and leave-kept). `role` gets the role it was judged at.
    */
   template <typename State>
   Reason Entitlement(const CheckedGroupChange& c, const GroupAction action, const MemberRole target, State state,
                      MemberRole* role = nullptr) {
     const std::string& signer = c.change.signer;
     MemberRole acting = StatementRole(signer);
+    // The statement's role is the most the signer can hold: a cheap refusal before any recursion. No keep adds to it.
+    if (!GroupAllows(action, acting, s_.preset, target)) {
+      return Reason::NotAllowed;
+    }
     if (RemoveKept(c)) {
       if (role) {
         *role = acting;
       }
       return Reason::None;
-    }
-    // The statement's role is the most the signer can hold: a cheap refusal before any recursion.
-    if (!GroupAllows(action, acting, s_.preset, target)) {
-      return Reason::NotAllowed;
     }
     const bool leave_kept = LeaveKept(c);
     if (!c.device_current && !leave_kept) {
@@ -529,7 +530,7 @@ private:
     }
   }
 
-  /** R4: the highest title version, then the higher role, then the lower change id. */
+  /** R4: the highest title version within reach of the statement's, then the higher role, then the lower change id. */
   void JudgeRenames() {
     const CheckedGroupChange* best = nullptr;
     std::tuple<uint64_t, int> best_rank{0, 0};
@@ -544,6 +545,10 @@ private:
       }
       if (c->change.title_version <= s_.title_version) {
         Mark(*c, Status::Superseded, Reason::OlderTitle);
+        continue;
+      }
+      if (!group_title::Counts(c->change.title_version, s_.title_version)) {
+        Mark(*c, Status::Void, Reason::TitleTooFar);
         continue;
       }
       Mark(*c, Status::Superseded, Reason::LostRename);
@@ -860,6 +865,8 @@ const char* GroupChangeReasonToString(const GroupChangeReason reason) {
       return "older_title";
     case GroupChangeReason::LostRename:
       return "lost_rename";
+    case GroupChangeReason::TitleTooFar:
+      return "title_too_far";
   }
   return "?";
 }
@@ -890,6 +897,7 @@ bool FoldsIn(const GroupChangeVerdict& verdict) {
     case Reason::NotReadmitted:
     case Reason::GroupFull:
     case Reason::DuplicateLink:
+    case Reason::TitleTooFar:
       return true;
     default:
       return false;

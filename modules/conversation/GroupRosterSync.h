@@ -153,8 +153,9 @@ Roe<GroupChange> DraftLinkRevoke(IGroupRosterStore& roster, const std::string& g
                                  const std::string& local_identity, const std::string& local_device,
                                  const std::string& link_id, const GroupCardLookup& cards, int64_t now_ms);
 /**
- * Our `rename` to `title` (1–256 bytes), unsigned, one past the title version the roster holds. Errors unless the
- * preset lets our role rename (`kGroupRenameNotAllowedError`).
+ * Our `rename` to `title` (1–256 bytes), unsigned, one past the title version that counts, at most
+ * group_title::kMaxVersionStep above the statement's. Errors unless the preset lets our role rename
+ * (`kGroupRenameNotAllowedError`); one the rules would not count is refused (`kGroupRenameNotSetError`).
  */
 Roe<GroupChange> DraftRename(IGroupRosterStore& roster, const std::string& group_id, const std::string& local_identity,
                              const std::string& local_device, const std::string& title, const GroupCardLookup& cards,
@@ -188,6 +189,25 @@ std::vector<std::string> RemovedBy(IGroupRosterStore& roster, const std::string&
  */
 std::string VerdictLine(const GroupChange& change, const std::optional<GroupRosterView>& view);
 
+/** The group's title and its version. */
+struct GroupTitleHeld {
+  std::string title;
+  uint64_t version = 0;
+};
+/**
+ * The title that counts here: the newer of the one `metadata` keeps and the roster's (the held statement and changes);
+ * the roster's at one version, so that of renames made at the same time every device shows the one R4 picks.
+ * A kept one out of the statement's reach (group_title::Counts) gives way to the roster's, whose version may be lower (one that says no title: the default's).
+ */
+GroupTitleHeld TitleHeld(IGroupRosterStore& roster, const GroupMetadata& metadata, const GroupCardLookup& cards,
+                         int64_t now_ms);
+/**
+ * Whether the owner's rename can go out as its message alone: one past the title that counts is within reach of the
+ * held statement's version, and leaves room. Else the owner signs a statement before it, and one that says it.
+ */
+bool RenameFitsAMessage(IGroupRosterStore& roster, const GroupMetadata& metadata, const GroupCardLookup& cards,
+                        int64_t now_ms);
+
 /** The roster as this device holds it now: the held statement plus the held changes; none without a statement. */
 std::optional<GroupRosterView> CurrentView(IGroupRosterStore& roster, const std::string& group_id,
                                            const GroupCardLookup& cards, int64_t now_ms);
@@ -211,8 +231,8 @@ GroupRosterView FoldBase(IGroupRosterStore& roster, const GroupMetadata& metadat
  * changes held), one source (MC001 5); only the identities in `edited`, the ones the owner's own act changes, are read
  * from `rows` (the roster as the owner's device holds it, that act in): listed as there, or left out when not there.
  * Before the first statement the rows are the base itself. Then the epoch at least `metadata`'s and the held
- * statement's (one past it when what it says changed), `metadata`'s preset and title, the owner chain as given, and the
- * fold (FoldInto): the removed the changes leave (not re-added), the live links of makers still in, the changes folded,
+ * statement's (one past it when what it says changed), `metadata`'s preset, the title that counts (its version started
+ * over, group_title::StartOver, when the old one has no room), the owner chain as given, and the fold (FoldInto): the removed the changes leave (not re-added), the live links of makers still in, the changes folded,
  * the change floor raised. `rows_off` gets the other identities whose row disagrees with the view (listed or not, or
  * their role): the view wins, and the caller's ApplyView rebuilds those rows.
  */
@@ -223,7 +243,7 @@ GroupRosterStatement OwnerDraft(IGroupRosterStore& roster, const GroupMetadata& 
                                 const GroupCardLookup& cards, int64_t now_ms,
                                 std::vector<std::string>* rows_off = nullptr);
 
-/** The group holds a change its owner would fold now (FoldsIn). */
+/** The owner has something to sign: a change it would fold now (FoldsIn), or a title version with no room left. */
 bool HoldsFoldable(IGroupRosterStore& roster, const std::string& group_id, const GroupCardLookup& cards,
                    int64_t now_ms);
 
