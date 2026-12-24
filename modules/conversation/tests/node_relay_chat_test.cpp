@@ -6,7 +6,7 @@
 
 #include "conversation/testing/InMemoryConversationStore.h"
 #include "core/crypto/CryptoUtil.h"
-#include "core/people/types/DirectoryJson.h"
+#include "core/directory/DirectoryCodecs.h"
 #include "delivery/RelayInviteFact.h"
 #include "delivery/RelayPayLines.h"
 #include "delivery/types/MessageKinds.h"
@@ -40,7 +40,7 @@ public:
     return all;
   }
   Roe<std::optional<Contact>> FindByIdentity(const std::string& identity_value,
-                                             std::optional<mesh::ContactIdKind> /*kind*/) const override {
+                                             std::optional<core::ContactIdKind> /*kind*/) const override {
     const auto it = by_identity_.find(identity_value);
     return it == by_identity_.end() ? std::optional<Contact>() : std::optional<Contact>(it->second);
   }

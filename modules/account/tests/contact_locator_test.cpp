@@ -9,6 +9,7 @@
 
 #include <string>
 #include "account/types/Names.h"
+#include "core/directory/DirectoryWords.h"
 
 namespace pp::account {
 namespace {
@@ -45,10 +46,10 @@ TEST(ContactLocatorTest, AFriendsCardCarriesHisOwnNicknameNotTheRemarkAndHisDevi
   friend_contact.id = "c-1";
   friend_contact.local.display_name = "Mom (private remark)";
   friend_contact.remote.nickname = "Alice";
-  friend_contact.remote.ids = {{mesh::ContactIdKind::Account, kAccountId, true},
-                               {mesh::ContactIdKind::PeerId, phone, true},
-                               {mesh::ContactIdKind::PeerId, laptop, false},
-                               {mesh::ContactIdKind::PeerId, "not-a-peer-id", true}};
+  friend_contact.remote.ids = {{core::ContactIdKind::Account, kAccountId, true},
+                               {core::ContactIdKind::PeerId, phone, true},
+                               {core::ContactIdKind::PeerId, laptop, false},
+                               {core::ContactIdKind::PeerId, "not-a-peer-id", true}};
   SyncContactMirrors(friend_contact);
   const std::string encoded = ContactShareLocator(friend_contact);
   EXPECT_EQ(encoded.rfind(kCardTextPrefix, 0), 0u) << encoded;
@@ -156,7 +157,7 @@ TEST(ContactLocatorTest, ASharedCardFileIsNamedForItsPerson) {
 
 TEST(ContactLocatorTest, AContactWithoutAnAccountIdHasNoLocator) {
   Contact devices_only;
-  devices_only.remote.ids = {{mesh::ContactIdKind::PeerId, "QmPhone", true}};
+  devices_only.remote.ids = {{core::ContactIdKind::PeerId, "QmPhone", true}};
   SyncContactMirrors(devices_only);
   EXPECT_TRUE(ContactShareLocator(devices_only).empty());
 }

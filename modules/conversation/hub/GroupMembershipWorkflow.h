@@ -10,7 +10,7 @@
 #include "core/people/IdentityStore.h"
 #include "conversation/GroupInviteGate.h"
 #include "conversation/hub/IGroupMembershipMessaging.h"
-#include "core/people/AccountKeyResolver.h"
+#include "core/net/AccountKeyResolver.h"
 
 #include "common/Module.h"
 

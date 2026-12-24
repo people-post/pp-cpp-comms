@@ -3,7 +3,7 @@
 #include "messaging/hub/SessionRuntimes.h"
 #include "messaging/hub/tests/InMemoryProfileStorage.h"
 
-#include "core/people/types/DirectoryJson.h"
+#include "core/directory/DirectoryCodecs.h"
 #include "core/base/testing/TeardownLikeTheApp.h"
 #include "core/crypto/CryptoConstants.h"
 #include "core/crypto/MlDsa.h"
@@ -452,7 +452,7 @@ TEST_F(HubProfileLifetimeTest, ThePaymentPromiseFamilyChecksSignaturesWithTheSes
   const std::string bob_id = "account:bob";
   auto bob_key = WriteTypedBlobB64(pp::crypto::BlobKind::kSignaturePublicKey, bob.public_key);
   ASSERT_TRUE(bob_key);
-  runtimes_.signing_keys.PutUncheckedForTest(ContactIdKindToString(mesh::ContactIdKind::Account), bob_id,
+  runtimes_.signing_keys.PutUncheckedForTest(ContactIdKindToString(core::ContactIdKind::Account), bob_id,
                                              {.signing_public_key_b64 = *bob_key, .source = "test"});
 
   // Bob's signed offer to us, as it arrives in the chat stream.

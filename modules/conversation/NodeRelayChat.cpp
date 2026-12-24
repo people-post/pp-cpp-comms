@@ -1,7 +1,7 @@
 #include "conversation/NodeRelayChat.h"
 
 #include "conversation/LiveSessionConversation.h"
-#include "core/people/types/DirectoryJson.h"
+#include "core/directory/DirectoryCodecs.h"
 #include "delivery/RelayPayLines.h"
 #include "delivery/types/ThreadChannel.h"
 
@@ -67,7 +67,7 @@ void NodeRelayChat::Mark(const std::string& account, const RelayId& relay_id, co
   std::vector<std::string> changed;
   for (const ThreadChannel channel : {ThreadChannel::E2e, ThreadChannel::E2ePublic}) {
     DirectChatTarget target;
-    target.peer_identity_kind = ContactIdKindToString(mesh::ContactIdKind::Account);
+    target.peer_identity_kind = ContactIdKindToString(core::ContactIdKind::Account);
     target.peer_identity_value = account;
     target.channel = channel;
     auto thread = store_.FindDirectThread(target);

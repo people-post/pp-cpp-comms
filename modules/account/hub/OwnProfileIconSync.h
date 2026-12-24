@@ -2,7 +2,7 @@
 
 #include "common/Error.h"
 #include "account/types/Names.h"
-#include "mesh/types/IDirectoryClient.h"
+#include "core/directory/IPeopleDirectory.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -45,22 +45,21 @@ public:
   };
 
   using FetchFn = std::function<Roe<void>(const std::string& profile_dir, const std::string& cache_key,
-                                          const mesh::ProfileIconRef& icon)>;
+                                          const core::ProfileIconRef& icon)>;
 
   /**
    * `own_account_id` returns "" while there is no registered account; `own_device_count` how many devices the
    * account's own card lists (0 when unknown or signed out); `now_ms` is a clock for its gaps (production:
    * util::MonotonicNowMs).
    */
-  OwnProfileIconSync(std::string profile_dir, mesh::IDirectoryClient& directory,
-                     std::function<std::string()> own_account_id, std::function<size_t()> own_device_count,
-                     FetchFn fetch, std::function<int64_t()> now_ms);
+  OwnProfileIconSync(std::string profile_dir, IPeopleDirectory& directory, std::function<std::string()> own_account_id,
+                     std::function<size_t()> own_device_count, FetchFn fetch, std::function<int64_t()> now_ms);
 
   Outcome Refresh();
 
 private:
   std::string profile_dir_;
-  mesh::IDirectoryClient& directory_;
+  IPeopleDirectory& directory_;
   std::function<std::string()> own_account_id_;
   std::function<size_t()> own_device_count_;
   FetchFn fetch_;

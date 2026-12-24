@@ -1,7 +1,7 @@
 #include "delivery/AccountCardService.h"
 
 #include "delivery/testing/FakeAccountCardExchange.h"
-#include "core/people/AccountKeyResolver.h"
+#include "core/net/AccountKeyResolver.h"
 #include "core/people/ContactsStore.h"
 #include "core/people/IdentityStore.h"
 #include "core/people/OwnCards.h"
@@ -19,16 +19,17 @@
 #include <string>
 #include <vector>
 #include "delivery/types/Names.h"
+#include "core/directory/DirectoryWords.h"
 
 // The account-card service over its port (IAccountCardExchange), on the port's in-memory fake: no network.
 
 namespace pp::delivery {
 namespace {
 
-class NoDirectory : public mesh::IDirectoryClient {
+class NoDirectory : public core::IPeopleDirectory {
 public:
-  Roe<std::vector<mesh::DirectoryHit>> SearchPeople(const std::string&) override { return None(); }
-  Roe<mesh::DirectoryHit> LookupByAccount(const std::string&) override { return None(); }
+  Roe<std::vector<core::DirectoryHit>> SearchPeople(const std::string&) override { return None(); }
+  Roe<core::DirectoryHit> LookupByAccount(const std::string&) override { return None(); }
 
 private:
   static Error None() { return Error("Directory not configured"); }

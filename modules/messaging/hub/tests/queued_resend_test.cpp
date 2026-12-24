@@ -7,7 +7,7 @@
 
 #include "common/runtime/AppRuntime.h"
 #include "core/error/AppError.h"
-#include "core/people/AccountKeyResolver.h"
+#include "core/net/AccountKeyResolver.h"
 #include "core/people/DirectoryShadowCache.h"
 #include "messaging/hub/InboxController.h"
 #include "messaging/hub/MeshDeliveryOrchestrator.h"
@@ -24,7 +24,7 @@
 
 #include "common/Utilities.h"
 #include "delivery/types/RelayStreamKey.h"
-#include "core/people/types/DirectoryJson.h"
+#include "core/directory/DirectoryCodecs.h"
 #include "core/crypto/CryptoConstants.h"
 #include "core/crypto/CryptoUtil.h"
 #include "delivery/OutboundMessage.h"
@@ -92,7 +92,7 @@ struct Side {
 
   Thread PublicChatWith(const Side& peer) {
     DirectChatTarget target;
-    target.peer_identity_kind = ContactIdKindToString(mesh::ContactIdKind::Account);
+    target.peer_identity_kind = ContactIdKindToString(core::ContactIdKind::Account);
     target.peer_identity_value = peer.keys.account_id;
     target.channel = ThreadChannel::E2ePublic;
     auto thread = store->FindOrCreateDirectThread(target, "", "peer");
@@ -137,7 +137,7 @@ struct Side {
   /** How many rows with `id` the chat with `peer` holds. */
   size_t Rows(const Side& peer, const std::string& id) {
     DirectChatTarget target;
-    target.peer_identity_kind = ContactIdKindToString(mesh::ContactIdKind::Account);
+    target.peer_identity_kind = ContactIdKindToString(core::ContactIdKind::Account);
     target.peer_identity_value = peer.keys.account_id;
     target.channel = ThreadChannel::E2ePublic;
     auto thread = store->FindDirectThread(target);

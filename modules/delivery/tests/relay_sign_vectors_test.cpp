@@ -14,7 +14,7 @@
 #include "common/ValueJson.h"
 #include "delivery/types/MessagingJson.h"
 #include "delivery/types/RelayStreamKey.h"
-#include "core/people/types/DirectoryJson.h"
+#include "core/directory/DirectoryCodecs.h"
 #include "core/sockets/testing/ScriptedHttpServer.h"
 #include "core/base/testing/VectorFile.h"
 #include "core/crypto/CryptoUtil.h"
@@ -1229,7 +1229,7 @@ TEST(RelaySignVectorsTest, TheAppReadsEachAnswerFixture) {
 
   const Object* row = Response("users.by_account");
   ASSERT_NE(row, nullptr);
-  const mesh::DirectoryHit hit = DirectoryHitFromJson(*row);
+  const core::DirectoryHit hit = DirectoryHitFromJson(*row);
   EXPECT_EQ(hit.nickname, "alice");
   EXPECT_EQ(hit.signing_public_key_b64.value_or(""), Base64Encode(keys.typed_public_key));
   EXPECT_EQ(hit.kem_binding_b64.value_or(""), Str(*row, "kem_binding_b64"));

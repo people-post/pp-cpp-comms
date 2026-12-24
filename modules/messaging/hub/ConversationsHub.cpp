@@ -27,7 +27,7 @@
 #include "pricing/PricingControlFamilies.h"
 #include "conversation/GroupRosterSyncFamily.h"
 #include "core/crypto/CryptoUtil.h"
-#include "core/people/types/DirectoryJson.h"
+#include "core/directory/DirectoryCodecs.h"
 #include "common/ValueJson.h"
 
 #include "core/people/ContactReachability.h"
@@ -35,7 +35,7 @@
 #include "conversation/GroupInviteStanding.h"
 #include "messaging/attachments/AttachmentFetchWorkflow.h"
 #include "conversation/hub/GroupMembershipWorkflow.h"
-#include "core/people/AccountKeyResolver.h"
+#include "core/net/AccountKeyResolver.h"
 #include "account/hub/ContactCardExchange.h"
 #include "account/hub/ContactRefreshWorkflow.h"
 #include "delivery/PeerRequestAuth.h"
@@ -416,7 +416,7 @@ bool ConversationsHub::IsContactReachable(const Contact& contact) const {
   if (account_keys_) {
     if (auto account = ContactAccountId(contact)) {
       keys_known = static_cast<bool>(
-          account_keys_->KeptSigning().Resolve(ContactIdKindToString(mesh::ContactIdKind::Account), *account));
+          account_keys_->KeptSigning().Resolve(ContactIdKindToString(core::ContactIdKind::Account), *account));
     }
   }
   return IsContactReachableForMessaging(contact, relays_.Relay() != nullptr, keys_known);
@@ -642,7 +642,7 @@ Roe<void> ConversationsHub::Initialize(const HubSettings& settings, ProfileData&
       inbox_->NotifyThreadChanged();
     }
   });
-  directory_shadows_->SetOnHitCached([this](const mesh::DirectoryHit& hit) {
+  directory_shadows_->SetOnHitCached([this](const core::DirectoryHit& hit) {
     known_people_.OnDirectoryHitCached(hit); // its photo, and the nickname of a contact added from a bare id
     if (!initiation_billing_) {
       return;
@@ -1302,7 +1302,7 @@ std::string ConversationsHub::IdentityIconLocalPath(const std::string& identity)
   return known_people_.IdentityIconLocalPath(identity);
 }
 
-void ConversationsHub::EnsureDirectoryHitIconCached(const mesh::DirectoryHit& hit) {
+void ConversationsHub::EnsureDirectoryHitIconCached(const core::DirectoryHit& hit) {
   known_people_.EnsureDirectoryHitIconCached(hit);
 }
 
@@ -2473,7 +2473,7 @@ AccountSigningKeyLookup ConversationsHub::AccountSigningKeys() const {
     if (!keys) {
       return Error("account signing keys unavailable");
     }
-    auto record = keys->Signing().Resolve(ContactIdKindToString(mesh::ContactIdKind::Account), account_id);
+    auto record = keys->Signing().Resolve(ContactIdKindToString(core::ContactIdKind::Account), account_id);
     if (!record) {
       return record.error();
     }
@@ -2511,7 +2511,7 @@ void ConversationsHub::WireRelayGrants() {
        },
        .contact =
            [contacts = contacts_](const std::string& account) {
-             auto contact = contacts->FindByIdentity(account, mesh::ContactIdKind::Account);
+             auto contact = contacts->FindByIdentity(account, core::ContactIdKind::Account);
              return contact && *contact && (*contact)->trust != TrustLevel::Blocked;
            },
        .peer = [peers = grant_peers_.get()](

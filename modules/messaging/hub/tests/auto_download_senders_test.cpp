@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <gtest/gtest.h>
 #include "messaging/types/Names.h"
+#include "core/directory/DirectoryWords.h"
 
 namespace pp::messaging {
 namespace {
@@ -23,7 +24,7 @@ namespace {
 Contact Person(const std::string& id, const std::string& account, const TrustLevel trust = TrustLevel::Unknown) {
   Contact contact;
   contact.id = id;
-  contact.ids.push_back(mesh::ContactId{.kind = mesh::ContactIdKind::Account, .value = account, .primary = true});
+  contact.ids.push_back(core::ContactId{.kind = core::ContactIdKind::Account, .value = account, .primary = true});
   contact.trust = trust;
   return contact;
 }
@@ -99,7 +100,7 @@ protected:
     contact.id = id;
     contact.local.display_name = id;
     contact.remote.ids.push_back(
-        mesh::ContactId{.kind = mesh::ContactIdKind::Account, .value = account, .primary = true});
+        core::ContactId{.kind = core::ContactIdKind::Account, .value = account, .primary = true});
     SyncContactMirrors(contact);
     return static_cast<bool>(contacts_->Upsert(contact));
   }

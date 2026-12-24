@@ -30,7 +30,7 @@ SDL = re.compile(r'^\s*#\s*(?:include|import)\s+<(SDL3(?:_image)?/[^>]+)>', re.M
 # pp-cpp-core's capabilities and their include folders (core/<folder>/…).
 CORE = {
     "base": {"types", "base", "error", "runtime", "diagnostics", "sockets", "tls", "crypto"},
-    "people": {"people"},
+    "people": {"directory", "people"},
     "payment": {"payment"},
     "net": {"net"},
 }

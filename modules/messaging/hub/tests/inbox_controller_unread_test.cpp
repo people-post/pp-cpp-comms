@@ -21,6 +21,7 @@
 #include <atomic>
 #include <thread>
 #include "messaging/types/Names.h"
+#include "core/directory/DirectoryWords.h"
 
 namespace pp::messaging {
 namespace {
@@ -738,7 +739,7 @@ TEST(InboxControllerUnreadTest, QuietDirectThreadLookupDoesNotActivateOrMarkRead
   Contact ann;
   ann.id = "contact-ann";
   ann.display_name = "Ann";
-  ann.remote.ids = {{mesh::ContactIdKind::Account, "account:ann", true}};
+  ann.remote.ids = {{core::ContactIdKind::Account, "account:ann", true}};
   SyncContactMirrors(ann);
   ASSERT_TRUE(env.contacts->Upsert(ann));
 

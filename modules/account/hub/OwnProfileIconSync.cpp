@@ -9,7 +9,7 @@
 
 namespace pp::account {
 
-OwnProfileIconSync::OwnProfileIconSync(std::string profile_dir, mesh::IDirectoryClient& directory,
+OwnProfileIconSync::OwnProfileIconSync(std::string profile_dir, IPeopleDirectory& directory,
                                        std::function<std::string()> own_account_id,
                                        std::function<size_t()> own_device_count, FetchFn fetch,
                                        std::function<int64_t()> now_ms)

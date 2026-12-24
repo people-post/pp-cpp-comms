@@ -5,7 +5,7 @@
 #include "common/LogText.h"
 #include "core/error/AppError.h"
 #include "delivery/ControlLane.h"
-#include "core/people/AccountKeyResolver.h"
+#include "core/net/AccountKeyResolver.h"
 #include "core/people/RelayGrantSigner.h"
 #include "core/people/ContactIdentity.h"
 #include "core/people/IdentityStore.h"

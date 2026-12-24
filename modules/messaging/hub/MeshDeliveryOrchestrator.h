@@ -23,7 +23,7 @@
 #include "core/people/PeerSigningKeyStore.h"
 #include "delivery/types/SendRelayOptions.h"
 #include "messaging/hub/ChatSyncWorkflow.h"
-#include "core/people/AccountKeyResolver.h"
+#include "core/net/AccountKeyResolver.h"
 #include "core/people/OwnCards.h"
 #include "delivery/OutboundMessage.h"
 #include "delivery/AccountCardService.h"
@@ -58,6 +58,7 @@
 #include <unordered_map>
 #include <vector>
 #include "messaging/types/Names.h"
+#include "core/directory/DirectoryWords.h"
 
 namespace pp::conversation {
 class GroupMembershipWorkflow;
@@ -301,7 +302,7 @@ public:
    * The keys a directory entry carries for its account: the signing key (kept when it hashes to the
    * Account ID) and the KEM key (kept when the account bound it to itself). Either store refuses the rest.
    */
-  void RegisterPeerKeysFromDirectory(const mesh::DirectoryHit& hit);
+  void RegisterPeerKeysFromDirectory(const core::DirectoryHit& hit);
 
   /** Spine B: local tip publisher (device ML-DSA); null when Amp/identity not ready. */
 

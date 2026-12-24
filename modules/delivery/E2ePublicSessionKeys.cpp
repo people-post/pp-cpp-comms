@@ -1,7 +1,7 @@
 #include "delivery/E2ePublicSessionKeys.h"
 
 #include "common/Utilities.h"
-#include "core/people/types/DirectoryJson.h"
+#include "core/directory/DirectoryCodecs.h"
 #include "core/people/CardKeys.h"
 #include "core/crypto/CryptoUtil.h"
 #include "delivery/types/Names.h"
@@ -16,7 +16,7 @@ Roe<E2ePublicSessionKeys::Session> E2ePublicSessionKeys::Resolve(const std::stri
     return Error("Peer identity required");
   }
   Session session;
-  session.target_key.peer_identity_kind = ContactIdKindToString(mesh::ContactIdKind::Account);
+  session.target_key.peer_identity_kind = ContactIdKindToString(core::ContactIdKind::Account);
   session.target_key.peer_identity_value = peer_identity;
   session.target_key.channel = CryptoChannel::E2ePublic;
   // The account pair's session, at its stored epoch; the peer's KEM key (maybe a directory lookup) only to open it.
@@ -37,7 +37,7 @@ Roe<E2ePublicSessionKeys::Session> E2ePublicSessionKeys::ResolveDevice(const std
     return Error("Peer device required");
   }
   Session session;
-  session.target_key.peer_identity_kind = ContactIdKindToString(mesh::ContactIdKind::Account);
+  session.target_key.peer_identity_kind = ContactIdKindToString(core::ContactIdKind::Account);
   session.target_key.peer_identity_value = peer_identity;
   session.target_key.channel = CryptoChannel::E2ePublic;
   session.target_key.peer_device = device.peer_id;

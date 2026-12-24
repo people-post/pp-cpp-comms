@@ -11,6 +11,7 @@
 #include <optional>
 #include <utility>
 #include "delivery/types/Names.h"
+#include "core/directory/DirectoryWords.h"
 
 namespace pp::delivery {
 
@@ -77,7 +78,7 @@ void OurRelaysDirectory::NoteReach(const std::string& origin, const Error* error
   NoteReachIn(*health_, origin, error);
 }
 
-Roe<std::vector<mesh::DirectoryHit>> OurRelaysDirectory::SearchPeople(const std::string& query) {
+Roe<std::vector<core::DirectoryHit>> OurRelaysDirectory::SearchPeople(const std::string& query) {
   if (sources_.empty()) {
     return Error("Directory not configured");
   }
@@ -113,7 +114,7 @@ Roe<std::vector<mesh::DirectoryHit>> OurRelaysDirectory::SearchPeople(const std:
   return Merged(answers, first_error);
 }
 
-Roe<std::vector<mesh::DirectoryHit>> OurRelaysDirectory::Merged(const std::vector<DirectoryAnswer>& answers,
+Roe<std::vector<core::DirectoryHit>> OurRelaysDirectory::Merged(const std::vector<DirectoryAnswer>& answers,
                                                                 const std::optional<Error>& first_error) {
   std::string unreached;
   bool any = false;
@@ -150,7 +151,7 @@ std::vector<const OurRelaysDirectory::Source*> OurRelaysDirectory::LookupOrder()
   return order;
 }
 
-Roe<mesh::DirectoryHit> OurRelaysDirectory::LookupByAccount(const std::string& account_id) {
+Roe<core::DirectoryHit> OurRelaysDirectory::LookupByAccount(const std::string& account_id) {
   bool not_found = false;
   std::optional<Error> first_failure;
   for (const Source* source : LookupOrder()) {

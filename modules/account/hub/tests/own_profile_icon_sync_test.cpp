@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 #include "account/types/Names.h"
+#include "core/directory/DirectoryWords.h"
 
 namespace pp::account {
 namespace {
@@ -18,12 +19,12 @@ namespace {
 constexpr int64_t kNow = 1'761'235'200'000;
 const char kAccount[] = "account:me";
 
-class FakeDirectory : public mesh::IDirectoryClient {
+class FakeDirectory : public core::IPeopleDirectory {
 public:
-  Roe<std::vector<mesh::DirectoryHit>> SearchPeople(const std::string&) override {
-    return std::vector<mesh::DirectoryHit>{};
+  Roe<std::vector<core::DirectoryHit>> SearchPeople(const std::string&) override {
+    return std::vector<core::DirectoryHit>{};
   }
-  Roe<mesh::DirectoryHit> LookupByAccount(const std::string& account_id) override {
+  Roe<core::DirectoryHit> LookupByAccount(const std::string& account_id) override {
     ++lookups;
     last_account_id = account_id;
     if (fail) {
@@ -35,7 +36,7 @@ public:
   int lookups = 0;
   bool fail = false;
   std::string last_account_id;
-  mesh::DirectoryHit answer;
+  core::DirectoryHit answer;
 };
 
 class OwnProfileIconSyncTest : public ::testing::Test {
@@ -48,7 +49,7 @@ protected:
     directory_.answer.account_id = kAccount;
     sync_ = std::make_unique<OwnProfileIconSync>(
         dir_.string(), directory_, [this]() { return account_; }, [this]() { return devices_; },
-        [this](const std::string& profile_dir, const std::string& key, const mesh::ProfileIconRef& icon) -> Roe<void> {
+        [this](const std::string& profile_dir, const std::string& key, const core::ProfileIconRef& icon) -> Roe<void> {
           ++fetches;
           fetched_urls.push_back(icon.url);
           if (fetch_fails) {
@@ -94,7 +95,7 @@ protected:
 };
 
 TEST_F(OwnProfileIconSyncTest, ALinkedDeviceWithNoPhotoFetchesTheOneTheDirectoryShows) {
-  directory_.answer.icon = mesh::ProfileIconRef{"https://cdn.example/me-1.png", "b1", "png"};
+  directory_.answer.icon = core::ProfileIconRef{"https://cdn.example/me-1.png", "b1", "png"};
   EXPECT_TRUE(ProfileIconLocalPath(dir_.string()).empty());
   EXPECT_EQ(sync_->Refresh(), OwnProfileIconSync::Outcome::Fetched);
   EXPECT_EQ(directory_.last_account_id, kAccount) << "looked up by our own Account ID";
@@ -103,7 +104,7 @@ TEST_F(OwnProfileIconSyncTest, ALinkedDeviceWithNoPhotoFetchesTheOneTheDirectory
 }
 
 TEST_F(OwnProfileIconSyncTest, ACachedPhotoThatIsStillCurrentIsNotFetchedAgain) {
-  directory_.answer.icon = mesh::ProfileIconRef{"https://cdn.example/me-1.png", "b1", "png"};
+  directory_.answer.icon = core::ProfileIconRef{"https://cdn.example/me-1.png", "b1", "png"};
   ASSERT_EQ(sync_->Refresh(), OwnProfileIconSync::Outcome::Fetched);
   Advance(OwnProfileIconSync::kLookupGapMs + 1);
   EXPECT_EQ(sync_->Refresh(), OwnProfileIconSync::Outcome::Unchanged);
@@ -112,9 +113,9 @@ TEST_F(OwnProfileIconSyncTest, ACachedPhotoThatIsStillCurrentIsNotFetchedAgain) 
 }
 
 TEST_F(OwnProfileIconSyncTest, APhotoChangedOnAnotherDeviceIsFetchedAgain) {
-  directory_.answer.icon = mesh::ProfileIconRef{"https://cdn.example/me-1.png", "b1", "png"};
+  directory_.answer.icon = core::ProfileIconRef{"https://cdn.example/me-1.png", "b1", "png"};
   ASSERT_EQ(sync_->Refresh(), OwnProfileIconSync::Outcome::Fetched);
-  directory_.answer.icon = mesh::ProfileIconRef{"https://cdn.example/me-2.png", "b2", "png"};
+  directory_.answer.icon = core::ProfileIconRef{"https://cdn.example/me-2.png", "b2", "png"};
   Advance(OwnProfileIconSync::kLookupGapMs + 1);
   EXPECT_EQ(sync_->Refresh(), OwnProfileIconSync::Outcome::Fetched);
   EXPECT_EQ(fetched_urls.back(), "https://cdn.example/me-2.png");
@@ -124,7 +125,7 @@ TEST_F(OwnProfileIconSyncTest, APhotoChangedOnAnotherDeviceIsFetchedAgain) {
 }
 
 TEST_F(OwnProfileIconSyncTest, AnAnswerIsNotAskedForAgainWithinTheGapButAFailedOneIs) {
-  directory_.answer.icon = mesh::ProfileIconRef{"https://cdn.example/me-1.png", "b1", "png"};
+  directory_.answer.icon = core::ProfileIconRef{"https://cdn.example/me-1.png", "b1", "png"};
   ASSERT_EQ(sync_->Refresh(), OwnProfileIconSync::Outcome::Fetched);
   EXPECT_EQ(sync_->Refresh(), OwnProfileIconSync::Outcome::Skipped);
   EXPECT_EQ(directory_.lookups, 1);
@@ -134,12 +135,12 @@ TEST_F(OwnProfileIconSyncTest, AnAnswerIsNotAskedForAgainWithinTheGapButAFailedO
   directory_.fail = true;
   EXPECT_EQ(sync_->Refresh(), OwnProfileIconSync::Outcome::Failed);
   directory_.fail = false;
-  directory_.answer.icon = mesh::ProfileIconRef{"https://cdn.example/me-1.png", "b1", "png"};
+  directory_.answer.icon = core::ProfileIconRef{"https://cdn.example/me-1.png", "b1", "png"};
   EXPECT_EQ(sync_->Refresh(), OwnProfileIconSync::Outcome::Fetched) << "no wait after a failure";
 }
 
 TEST_F(OwnProfileIconSyncTest, AFailedDownloadLeavesNoPhotoAndTriesAgainNextTime) {
-  directory_.answer.icon = mesh::ProfileIconRef{"https://cdn.example/me-1.png", "b1", "png"};
+  directory_.answer.icon = core::ProfileIconRef{"https://cdn.example/me-1.png", "b1", "png"};
   fetch_fails = true;
   EXPECT_EQ(sync_->Refresh(), OwnProfileIconSync::Outcome::Failed);
   EXPECT_TRUE(ProfileIconLocalPath(dir_.string()).empty());
@@ -155,7 +156,7 @@ TEST_F(OwnProfileIconSyncTest, NoAccountYetMeansNoLookup) {
 
 TEST_F(OwnProfileIconSyncTest, AnAnswerForAnotherAccountTakesNothing) {
   directory_.answer.account_id = "account:someone-else";
-  directory_.answer.icon = mesh::ProfileIconRef{"https://cdn.example/other.png", "bx", "png"};
+  directory_.answer.icon = core::ProfileIconRef{"https://cdn.example/other.png", "bx", "png"};
   EXPECT_EQ(sync_->Refresh(), OwnProfileIconSync::Outcome::Failed);
   EXPECT_EQ(fetches, 0);
   EXPECT_TRUE(ProfileIconLocalPath(dir_.string()).empty());
@@ -163,7 +164,7 @@ TEST_F(OwnProfileIconSyncTest, AnAnswerForAnotherAccountTakesNothing) {
 
 // Two or more devices: cleared only after two no-photo answers at least kClearGraceMs apart in this run.
 TEST_F(OwnProfileIconSyncTest, APhotoRemovedOnAnotherDeviceIsClearedAfterTwoNoPhotoAnswersApart) {
-  directory_.answer.icon = mesh::ProfileIconRef{"https://cdn.example/me-1.png", "b1", "png"};
+  directory_.answer.icon = core::ProfileIconRef{"https://cdn.example/me-1.png", "b1", "png"};
   ASSERT_EQ(sync_->Refresh(), OwnProfileIconSync::Outcome::Fetched);
   directory_.answer.icon.reset();
 
@@ -209,7 +210,7 @@ TEST_F(OwnProfileIconSyncTest, AnAnswerWithThePhotoStartsTheCountOver) {
   EXPECT_EQ(sync_->Refresh(), OwnProfileIconSync::Outcome::Unchanged); // no photo: counted
 
   Advance(OwnProfileIconSync::kLookupGapMs + 1);
-  directory_.answer.icon = mesh::ProfileIconRef{"https://cdn.example/me-old.png", "b0", "png"};
+  directory_.answer.icon = core::ProfileIconRef{"https://cdn.example/me-old.png", "b0", "png"};
   EXPECT_EQ(sync_->Refresh(), OwnProfileIconSync::Outcome::Unchanged) << "the cached photo is the current one";
 
   directory_.answer.icon.reset();

@@ -13,7 +13,7 @@
 #include "core/crypto/CryptoUtil.h"
 #include "core/net/certificate/RelayOrigins.h"
 #include "core/net/testing/MockOrgBackendClients.h"
-#include "core/people/AccountKeyResolver.h"
+#include "core/net/AccountKeyResolver.h"
 #include "core/people/ContactsStore.h"
 #include "core/people/DirectoryShadowCache.h"
 #include "core/people/IdentityStore.h"

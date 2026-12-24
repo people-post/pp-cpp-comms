@@ -7,7 +7,7 @@
 #include "conversation/ThreadTimelineIngest.h"
 #include "delivery/ChatPayloadCodec.h"
 #include "delivery/types/MessagingJson.h"
-#include "core/people/types/DirectoryJson.h"
+#include "core/directory/DirectoryCodecs.h"
 #include "delivery/RelayWirePayload.h"
 #include "delivery/types/MessagingLimits.h"
 #include "core/people/ContactTypes.h"
@@ -78,9 +78,9 @@ Roe<ChatHistoryRequest> ChatSyncWorkflow::BuildRequest(const Thread& thread, con
   if (local_identity->account_id.empty() || thread.peer_identity_value.rfind("account:", 0) != 0) {
     return Error("Direct thread missing an Account ID for history");
   }
-  request.requester_identity_kind = ContactIdKindToString(mesh::ContactIdKind::Account);
+  request.requester_identity_kind = ContactIdKindToString(core::ContactIdKind::Account);
   request.requester_identity_value = local_identity->account_id;
-  request.peer_identity_kind = ContactIdKindToString(mesh::ContactIdKind::Account);
+  request.peer_identity_kind = ContactIdKindToString(core::ContactIdKind::Account);
   request.peer_identity_value = thread.peer_identity_value;
   request.channel = thread.channel;
   request.session_epoch = session_epoch;

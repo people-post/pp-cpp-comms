@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 #include "messaging/types/Names.h"
+#include "core/directory/DirectoryWords.h"
 
 namespace pp::messaging {
 
@@ -42,8 +43,8 @@ struct MessagingContactsPorts {
   std::function<Roe<std::optional<Contact>>(const std::string& contact_id)> get_contact;
   std::function<Roe<Contact>(const Contact& contact)> upsert_contact;
   /** Directory search (exact id or ranked name search, self dropped) for "add contact". */
-  std::function<Roe<std::vector<mesh::DirectoryHit>>(const std::string& query)> search_people;
-  std::function<Roe<Contact>(const mesh::DirectoryHit& hit)> add_contact_from_directory_hit;
+  std::function<Roe<std::vector<core::DirectoryHit>>(const std::string& query)> search_people;
+  std::function<Roe<Contact>(const core::DirectoryHit& hit)> add_contact_from_directory_hit;
   std::function<Roe<bool>(const std::string& contact_id)> remove_contact;
 
   std::function<Roe<std::vector<Thread>>()> list_threads;
@@ -59,7 +60,7 @@ struct MessagingContactsPorts {
 
   std::function<std::string(const Contact& contact)> contact_icon_local_path;
   std::function<void(const Contact& contact)> ensure_contact_icon_cached;
-  std::function<void(const mesh::DirectoryHit& hit)> ensure_directory_hit_icon_cached;
+  std::function<void(const core::DirectoryHit& hit)> ensure_directory_hit_icon_cached;
 
   std::function<void(const Contact& contact)> register_contact_direct_endpoints;
   std::function<void(const std::string& thread_id)> warm_peer_for_thread;
@@ -85,7 +86,7 @@ struct MessagingContactsPorts {
   /** The chat sends nothing for now (the recipient has not added us; ConversationsFacade::ChatSendHeld). */
   std::function<bool(const std::string& thread_id)> send_held;
   /** The keys a directory entry carries for its account (each kept only when it proves to be the account's). */
-  std::function<void(const mesh::DirectoryHit& hit)> register_peer_keys_from_directory;
+  std::function<void(const core::DirectoryHit& hit)> register_peer_keys_from_directory;
 
   std::function<bool(const Contact& contact)> is_contact_reachable;
   /**

@@ -7,6 +7,7 @@
 #include "account/hub/PeopleSearch.h"
 #include "messaging/types/Names.h"
 #include "common/Utilities.h"
+#include "core/directory/DirectoryWords.h"
 
 #include <algorithm>
 #include <memory>
@@ -21,7 +22,7 @@ MessagingContactsPorts MakeMessagingContactsPorts(ConversationsHub& hub) {
   ports.get_contact = [&hub](const std::string& contact_id) { return hub.Contacts().Get(contact_id); };
   ports.upsert_contact = [&hub](const Contact& contact) { return hub.Contacts().Upsert(contact); };
   ports.search_people = [&hub](const std::string& query) { return SearchDirectoryPeople(hub.PeopleSearch(), query); };
-  ports.add_contact_from_directory_hit = [&hub](const mesh::DirectoryHit& hit) {
+  ports.add_contact_from_directory_hit = [&hub](const core::DirectoryHit& hit) {
     return hub.Contacts().AddFromDirectoryHit(hit);
   };
   ports.remove_contact = [&hub](const std::string& contact_id) { return hub.Contacts().Remove(contact_id); };
@@ -70,7 +71,7 @@ MessagingContactsPorts MakeMessagingContactsPorts(ConversationsHub& hub) {
   };
   ports.contact_icon_local_path = [&hub](const Contact& contact) { return hub.ContactIconLocalPath(contact); };
   ports.ensure_contact_icon_cached = [&hub](const Contact& contact) { hub.EnsureContactIconCached(contact); };
-  ports.ensure_directory_hit_icon_cached = [&hub](const mesh::DirectoryHit& hit) {
+  ports.ensure_directory_hit_icon_cached = [&hub](const core::DirectoryHit& hit) {
     hub.EnsureDirectoryHitIconCached(hit);
   };
   ports.register_contact_direct_endpoints = [&hub](const Contact& contact) {
@@ -126,7 +127,7 @@ MessagingContactsPorts MakeMessagingContactsPorts(ConversationsHub& hub) {
   ports.send_held = [&hub](const std::string& thread_id) {
     return hub.IsMessagingReady() && hub.MeshMessaging().ChatSendHeld(thread_id);
   };
-  ports.register_peer_keys_from_directory = [&hub](const mesh::DirectoryHit& hit) {
+  ports.register_peer_keys_from_directory = [&hub](const core::DirectoryHit& hit) {
     hub.MeshMessaging().RegisterPeerKeysFromDirectory(hit);
   };
   ports.is_contact_reachable = [&hub](const Contact& contact) { return hub.IsContactReachable(contact); };

@@ -8,13 +8,14 @@
 #include <optional>
 #include <string>
 #include "messaging/types/Names.h"
+#include "core/directory/DirectoryWords.h"
 
 namespace pp::messaging {
 
 /** What naming a peer needs beyond the contacts. */
 struct PeerDisplaySources {
   /** A stranger's directory entry as cached (unverified; never a lookup); none when unknown. */
-  std::function<std::optional<mesh::DirectoryHit>(const std::string& identity)> directory;
+  std::function<std::optional<core::DirectoryHit>(const std::string& identity)> directory;
   /** A group's shared title (its roster metadata); none when unknown. */
   std::function<std::optional<std::string>(const std::string& group_id)> group_title;
 };

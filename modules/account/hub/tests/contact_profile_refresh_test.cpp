@@ -9,18 +9,19 @@
 #include <memory>
 #include <string>
 #include "account/types/Names.h"
+#include "core/directory/DirectoryWords.h"
 
 namespace pp::account {
 namespace {
 
 constexpr int64_t kNow = 1'761'235'200'000;
 
-class CountingDirectory : public mesh::IDirectoryClient {
+class CountingDirectory : public core::IPeopleDirectory {
 public:
-  Roe<std::vector<mesh::DirectoryHit>> SearchPeople(const std::string&) override {
-    return std::vector<mesh::DirectoryHit>{};
+  Roe<std::vector<core::DirectoryHit>> SearchPeople(const std::string&) override {
+    return std::vector<core::DirectoryHit>{};
   }
-  Roe<mesh::DirectoryHit> LookupByAccount(const std::string& account_id) override {
+  Roe<core::DirectoryHit> LookupByAccount(const std::string& account_id) override {
     ++lookups;
     last_account_id = account_id;
     if (on_account_lookup) {
@@ -35,7 +36,7 @@ public:
   int lookups = 0;
   bool fail = false;
   std::string last_account_id;
-  mesh::DirectoryHit answer;
+  core::DirectoryHit answer;
   std::function<void()> on_account_lookup; // runs inside the lookup (an overlapping call)
 };
 
@@ -49,17 +50,17 @@ protected:
     contacts_ = std::make_unique<ContactsStore>(dir_.string());
     refresh_ = std::make_unique<ContactProfileRefresh>(*contacts_, directory_);
 
-    mesh::DirectoryHit hit;
+    core::DirectoryHit hit;
     hit.account_id = "account:ada";
     hit.nickname = "Ada";
-    hit.ids = {{mesh::ContactIdKind::Account, "account:ada", true}};
-    hit.icon = mesh::ProfileIconRef{"https://cdn.example/avatars/old.png", "old", ""};
+    hit.ids = {{core::ContactIdKind::Account, "account:ada", true}};
+    hit.icon = core::ProfileIconRef{"https://cdn.example/avatars/old.png", "old", ""};
     auto added = contacts_->AddFromDirectoryHit(hit);
     ASSERT_TRUE(static_cast<bool>(added));
     id_ = added->id;
     directory_.answer = hit;
     directory_.answer.nickname = "Ada L.";
-    directory_.answer.icon = mesh::ProfileIconRef{"https://cdn.example/avatars/new.png", "new", ""};
+    directory_.answer.icon = core::ProfileIconRef{"https://cdn.example/avatars/new.png", "new", ""};
   }
   void TearDown() override {
     refresh_.reset();
@@ -116,7 +117,7 @@ TEST_F(ContactProfileRefreshTest, AnAnswerForAnotherAccountChangesNothing) {
   SetFetchedAt(kNow - ContactProfileRefresh::kStaleMs - 1);
   const Contact before = **contacts_->Get(id_);
   directory_.answer.account_id = "account:mallory";
-  directory_.answer.ids = {{mesh::ContactIdKind::Account, "account:mallory", true}};
+  directory_.answer.ids = {{core::ContactIdKind::Account, "account:mallory", true}};
   auto result = refresh_->RefreshIfStale(id_, kNow, kNow);
   EXPECT_TRUE(result.looked_up);
   EXPECT_FALSE(result.updated.has_value());
@@ -149,15 +150,15 @@ protected:
     // Added from a QR code: Account ID and a device, a fetch time of "just now".
     Contact contact;
     contact.id = "scanned";
-    contact.remote.ids = {{mesh::ContactIdKind::Account, "account:bob", true},
-                          {mesh::ContactIdKind::PeerId, "12D3KooWBob", false}};
+    contact.remote.ids = {{core::ContactIdKind::Account, "account:bob", true},
+                          {core::ContactIdKind::PeerId, "12D3KooWBob", false}};
     contact.remote.nickname = "Bob";
     contact.remote.fetched_at = kNow;
     ASSERT_TRUE(static_cast<bool>(contacts_->Upsert(contact)));
-    directory_.answer = mesh::DirectoryHit{};
+    directory_.answer = core::DirectoryHit{};
     directory_.answer.account_id = "account:bob";
     directory_.answer.nickname = "Bob B.";
-    directory_.answer.ids = {{mesh::ContactIdKind::Account, "account:bob", true}};
+    directory_.answer.ids = {{core::ContactIdKind::Account, "account:bob", true}};
   }
   void SetScannedFetchedAt(const int64_t fetched_at) {
     Contact contact = **contacts_->Get("scanned");
@@ -180,14 +181,14 @@ TEST_F(ScannedContactRefreshTest, AFreshScannedContactIsNotDueByItselfButAForced
 }
 
 TEST_F(ScannedContactRefreshTest, TheAutomaticPathTakesNoneOfTheAnswersDevices) {
-  directory_.answer.ids.push_back({mesh::ContactIdKind::PeerId, "12D3KooWOther", false});
-  directory_.answer.endpoints = {mesh::DirectoryEndpoint{.peer_id = "12D3KooWOther"}};
+  directory_.answer.ids.push_back({core::ContactIdKind::PeerId, "12D3KooWOther", false});
+  directory_.answer.endpoints = {core::DirectoryDevice{.peer_id = "12D3KooWOther"}};
   directory_.answer.multiaddrs = {"/ip4/9.9.9.9/tcp/9"};
   const Contact before = **contacts_->Get("scanned");
   auto result = refresh_->RefreshIfStale("scanned", kNow, kNow, true);
   ASSERT_TRUE(result.updated.has_value());
-  EXPECT_EQ(PrimaryIdOfKind(*result.updated, mesh::ContactIdKind::PeerId), "12D3KooWBob");
-  for (const mesh::ContactId& id : result.updated->remote.ids) {
+  EXPECT_EQ(PrimaryIdOfKind(*result.updated, core::ContactIdKind::PeerId), "12D3KooWBob");
+  for (const core::ContactId& id : result.updated->remote.ids) {
     EXPECT_NE(id.value, "12D3KooWOther");
   }
   EXPECT_EQ(result.updated->remote.endpoints.size(), before.remote.endpoints.size());
@@ -248,7 +249,7 @@ TEST_F(ScannedContactRefreshTest, TheGapBetweenLookupsDoesNotMoveWithTheWallCloc
 
 TEST_F(ScannedContactRefreshTest, AnAnswerForAnotherAccountFillsNothingIn) {
   directory_.answer.account_id = "account:mallory";
-  directory_.answer.ids = {{mesh::ContactIdKind::Account, "account:mallory", true}};
+  directory_.answer.ids = {{core::ContactIdKind::Account, "account:mallory", true}};
   auto result = refresh_->RefreshIfStale("scanned", kNow, kNow, true);
   EXPECT_TRUE(result.looked_up);
   EXPECT_FALSE(result.updated.has_value());

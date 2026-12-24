@@ -8,7 +8,7 @@
 #include "delivery/ChatPayloadValidator.h"
 #include "delivery/E2eRelayPayloadCodec.h"
 #include "delivery/types/MessagingLimits.h"
-#include "core/people/types/DirectoryJson.h"
+#include "core/directory/DirectoryCodecs.h"
 #include "messaging/types/Names.h"
 
 #include <algorithm>
@@ -19,7 +19,7 @@ namespace pp::messaging {
 PeerSessionKey GroupE2ePayloadCodec::PairTargetKey(const std::string& member_identity,
                                                    const std::string& member_device) {
   PeerSessionKey key;
-  key.peer_identity_kind = ContactIdKindToString(mesh::ContactIdKind::Account);
+  key.peer_identity_kind = ContactIdKindToString(core::ContactIdKind::Account);
   key.peer_identity_value = member_identity;
   key.channel = CryptoChannel::E2ePublic;
   key.peer_device = member_device;

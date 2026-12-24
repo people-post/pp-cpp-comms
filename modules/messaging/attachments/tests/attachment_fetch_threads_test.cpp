@@ -32,6 +32,7 @@
 #include <thread>
 #include <utility>
 #include "messaging/types/Names.h"
+#include "core/directory/DirectoryWords.h"
 
 namespace pp::messaging {
 namespace {
@@ -144,7 +145,7 @@ protected:
     contacts_ = std::make_unique<ContactsStore>(dir_.string());
     Contact peer;
     peer.id = "contact-peer";
-    peer.remote.ids.push_back(mesh::ContactId{.kind = mesh::ContactIdKind::Account, .value = "account:peer"});
+    peer.remote.ids.push_back(core::ContactId{.kind = core::ContactIdKind::Account, .value = "account:peer"});
     SyncContactMirrors(peer);
     ASSERT_TRUE(contacts_->Upsert(peer));
     Thread direct;
