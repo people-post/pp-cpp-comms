@@ -140,7 +140,7 @@ private:
                                   const std::string& local_identity);
   Roe<void> HandleInboundSfuAttach(const std::string& detail_json, const std::string& sender_identity);
   Roe<void> HandleInboundSfuAttachFailed(const std::string& detail_json, const std::string& sender_identity);
-  Roe<void> HandleInboundHopRefuse(const std::string& detail_json);
+  Roe<void> HandleInboundHopRefuse(const std::string& detail_json, const std::string& sender_identity);
   Roe<void> HandleInboundVideoRefresh(const std::string& detail_json, const std::string& sender_identity);
   /** H013: our 1:1 caller stopped trying to reach us; the answerer stops waiting. */
   Roe<void> HandleInboundConnectGiveUp(const std::string& detail_json, const std::string& sender_identity);

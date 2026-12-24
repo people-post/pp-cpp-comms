@@ -143,7 +143,8 @@ Roe<void> CallReachSignals::HandleInboundCircuitR1(const std::string& detail_jso
   return {};
 }
 
-Roe<void> CallReachSignals::HandleInboundCapsUpdate(const std::string& detail_json) {
+Roe<void> CallReachSignals::HandleInboundCapsUpdate(const std::string& detail_json,
+                                                    const std::string& sender_identity) {
   auto decoded = CallControlCodec::DecodeCapsUpdate(detail_json);
   if (!decoded) {
     return decoded.error();
@@ -151,10 +152,15 @@ Roe<void> CallReachSignals::HandleInboundCapsUpdate(const std::string& detail_js
   if (!IsActiveCall(decoded->call_id)) {
     return {}; // not our live call: nothing to re-plan
   }
+  if (!decoded->identity.empty() && decoded->identity != sender_identity) {
+    log().info << "caps update ignored: it names someone else call_id=" << pp::logging::LogId(decoded->call_id)
+               << " from=" << pp::logging::LogId(sender_identity) << " names=" << pp::logging::LogId(decoded->identity);
+    return {};
+  }
   log().info << "caps update inbound call_id=" << pp::logging::LogId(decoded->call_id)
              << " mobility=" << MobilityClassWire(decoded->caps.mobility);
   if (call_.on_peer_caps) {
-    call_.on_peer_caps(decoded->call_id, decoded->identity, decoded->caps);
+    call_.on_peer_caps(decoded->call_id, sender_identity, decoded->caps);
   }
   return {};
 }

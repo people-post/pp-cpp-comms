@@ -740,6 +740,14 @@ TEST_F(CallUiBackendStackTest, ThePairsPolicyReadsThePairsParticipantNotTheLastC
 
   EXPECT_EQ(stack_->PathPolicyFor(call_id).relay_role, LiveRelayRole::Standby)
       << "the pair is with account:peer (stationary); carol is not on its link";
+
+  update.identity = "account:peer";
+  detail = CallControlCodec::EncodeCapsUpdate(update);
+  ASSERT_TRUE(detail);
+  ASSERT_NO_FATAL_FAILURE(apply(CallControlType::CallCapsUpdate, *detail, "account:carol"));
+  EXPECT_EQ(stack_->PathPolicyFor(call_id).relay_role, LiveRelayRole::Standby) << "a caps update counts for its sender";
+  ASSERT_NO_FATAL_FAILURE(apply(CallControlType::CallCapsUpdate, *detail, "account:peer"));
+  EXPECT_NE(stack_->PathPolicyFor(call_id).relay_role, LiveRelayRole::Standby) << "the peer's own word";
   ui_->Apply(CallLifecycleEvent::LeaveClicked, call_id);
   EXPECT_TRUE(AppRuntime::DrainWorkersThenUI(std::chrono::milliseconds(2000)));
 }

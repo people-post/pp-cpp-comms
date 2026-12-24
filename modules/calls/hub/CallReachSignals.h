@@ -61,7 +61,7 @@ public:
   void AnnounceCapsUpdate();
 
   Roe<void> HandleInboundCircuitR1(const std::string& detail_json);
-  Roe<void> HandleInboundCapsUpdate(const std::string& detail_json);
+  Roe<void> HandleInboundCapsUpdate(const std::string& detail_json, const std::string& sender_identity);
   Roe<void> HandleInboundPunchOffer(const std::string& detail_json, const std::string& sender_identity);
   Roe<void> HandleInboundPunchAnswer(const std::string& detail_json);
 
