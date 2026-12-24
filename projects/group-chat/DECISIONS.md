@@ -431,7 +431,7 @@ Items 1–4 and 6 (what the user sees: "Make a group…" on the call screen, the
 
 ## G025 — A group's slots: what this version carries for later ones
 
-**Status:** Proposed (2026-12-24). Hongwei agreed on the direction: slots are reserved in the release that brings the picture. The split in 4 is his to decide.
+**Status:** Accepted (Hongwei, 2026-12-24)
 
 **Context:** The picture (G024) is the first thing a group owns that is not its roster: a rule of the group says who may change it, a signed version says which one is current, and somebody's account keeps the bytes. Others will follow, a pinned message or file first. Without this decision, an app that knows the picture and not the next one would, as the group's owner, fold its change and sign a statement without it, as an app from before G024 does to the picture. So the version that brings the picture also carries what it does not know yet.
 
