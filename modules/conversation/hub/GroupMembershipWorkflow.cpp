@@ -38,6 +38,9 @@ namespace {
  */
 constexpr size_t kRosterCardsBudgetBytes = 128 * 1024;
 
+/** How often the owner's rename signs a statement to bring the next title version within reach. */
+constexpr int kRenameTries = 3;
+
 /** The line an app that does not know `group_invite_refused` shows for it. */
 std::string RefusedDisplay(const std::string& reason) {
   return reason == kInviteRefusedGroupDissolved ? "Group invitation refused: the group was dissolved"
@@ -1529,15 +1532,26 @@ Roe<void> GroupMembershipWorkflow::RenameGroupShared(const std::string& group_id
 
   // Out of the statement's reach, or with no room after it, a rename is not counted from its message: the statement moves
   // up first (it folds the title that counts, or starts the version over), and the next one says the new title.
-  const bool by_message = group_roster_sync::RenameFitsAMessage(roster_, *metadata, ChangeCards(), util::NowUnixMs());
-  if (!by_message) {
-    if (auto sent = SignAndSendRoster(group_id); !sent) {
-      return sent.error();
-    }
+  // From the title's version to its write the roster holds still, so neither a change nor a statement comes between.
+  bool by_message = true;
+  auto update = IGroupRosterStore::LockForUpdate();
+  for (int tries = 0;; ++tries) {
     metadata = LoadMetadataOrError(group_id);
     if (!metadata) {
       return metadata.error();
     }
+    if (group_roster_sync::RenameFitsAMessage(roster_, *metadata, ChangeCards(), util::NowUnixMs())) {
+      break;
+    }
+    if (tries == kRenameTries) {
+      return Error(kGroupRenameNotSetError); // renames at the edge of reach keep coming in between
+    }
+    update.unlock();
+    by_message = false;
+    if (auto sent = SignAndSendRoster(group_id); !sent) {
+      return sent.error();
+    }
+    update.lock();
   }
   metadata->title_version =
       group_roster_sync::TitleHeld(roster_, *metadata, ChangeCards(), util::NowUnixMs()).version + 1;
@@ -1545,6 +1559,7 @@ Roe<void> GroupMembershipWorkflow::RenameGroupShared(const std::string& group_id
   if (auto saved = roster_.UpsertMetadata(*metadata); !saved) {
     return saved.error();
   }
+  update.unlock();
 
   auto thread = store_.FindGroupThread(group_id);
   if (!thread) {
@@ -2294,7 +2309,9 @@ Roe<void> GroupMembershipWorkflow::AnswerRosterRequest(const group_roster_sync_c
   if (group_roster_sync::AskerHoldsWhatWeLack(request, group_roster_sync::CopyState(roster_, request.group_id))) {
     log().info << "Roster request from " << pp::logging::LogId(asker) << " holds a newer roster (statement "
                << request.statement_epoch << ") group=" << request.group_id;
-    (void)StartCatchUp(request.group_id, asker);
+    (void)StartCatchUp(
+        request.group_id, asker, {},
+        GroupCopyState{.statement_epoch = request.statement_epoch, .changes_hash = request.changes_hash});
   }
   return sent;
 }
@@ -2358,7 +2375,7 @@ void GroupMembershipWorkflow::FoldHeldChanges() {
 }
 
 Roe<void> GroupMembershipWorkflow::StartCatchUp(const std::string& group_id, const std::string& ask,
-                                                const std::string& after) {
+                                                const std::string& after, const std::optional<GroupCopyState>& theirs) {
   auto local = LocalAccountIdentity();
   if (!local) {
     return local.error();
@@ -2368,8 +2385,14 @@ Roe<void> GroupMembershipWorkflow::StartCatchUp(const std::string& group_id, con
   }
   // A fresh ask, whatever started it (a group copy, a change, an invite, a request): at most one per group per gap. A
   // reply's next page (`after`) is part of the same ask.
-  if (after.empty() && !catch_up_limiter_.Allow(group_id, util::MonotonicNowMs())) {
-    return {};
+  if (after.empty()) {
+    std::optional<group_roster_sync::CatchUpReason> reason;
+    if (theirs) {
+      reason = {.ours = group_roster_sync::CopyState(roster_, group_id), .theirs = *theirs};
+    }
+    if (!catch_up_limiter_.Allow(group_id, util::MonotonicNowMs(), reason)) {
+      return {};
+    }
   }
   auto request = group_roster_sync::BeginCatchUp(roster_, group_id, util::NowUnixMs(), after);
   if (!request) {

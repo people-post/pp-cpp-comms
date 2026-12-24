@@ -10,6 +10,7 @@
 #include "conversation/GroupRosterSyncCodec.h"
 #include "common/Error.h"
 
+#include <array>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -275,18 +276,38 @@ GroupCopyOrder CompareCopies(const GroupCopyState& ours, const GroupCopyState& t
  */
 bool AskerHoldsWhatWeLack(const group_roster_sync_codec::RosterRequest& request, const GroupCopyState& ours);
 
+/** What a catch-up is about: the state held here, and the one a peer's copy or request said. */
+struct CatchUpReason {
+  GroupCopyState ours;
+  GroupCopyState theirs;
+  bool operator==(const CatchUpReason&) const = default;
+};
+
 /**
- * Ask at most once per group per kCatchUpGapMs (on util::MonotonicNowMs), however many copies a burst brings.
- * Thread-safe.
+ * Ask at most once per group per kCatchUpGapMs (on util::MonotonicNowMs), however many copies a burst brings. An ask for
+ * a reason asked for before changed nothing here: the peer holds what this device does not (or the reply was lost), and
+ * the same reason waits longer each time (kSameReasonGapsMs). Thread-safe.
  */
 class CatchUpLimiter {
 public:
   static constexpr int64_t kCatchUpGapMs = 30'000;
-  bool Allow(const std::string& group_id, int64_t now_ms);
+  static constexpr std::array<int64_t, 3> kSameReasonGapsMs = {kCatchUpGapMs, 5 * 60'000, 60 * 60'000};
+  /** Reasons remembered per group; the one asked for longest ago goes first. */
+  static constexpr size_t kReasons = 16;
+  bool Allow(const std::string& group_id, int64_t now_ms, const std::optional<CatchUpReason>& reason = std::nullopt);
 
 private:
+  struct Asked {
+    CatchUpReason reason;
+    int64_t at = 0;
+    size_t times = 0;
+  };
+  struct Group {
+    std::optional<int64_t> last;
+    std::vector<Asked> asked;
+  };
   std::mutex mutex_;
-  std::map<std::string, int64_t> last_;
+  std::map<std::string, Group> groups_;
 };
 
 /**

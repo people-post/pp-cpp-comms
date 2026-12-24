@@ -240,9 +240,11 @@ public:
   /**
    * A member's copy says its roster is newer than ours: ask it (the control lane, the member check's request) for the
    * statement and the changes we lack, from `after` on when a reply had more. A fresh ask (no `after`) goes at most
-   * once per group per CatchUpLimiter::kCatchUpGapMs, whatever started it.
+   * once per group per CatchUpLimiter::kCatchUpGapMs, whatever started it; with `theirs`, the state the member said it
+   * holds, one that would ask for the same again waits longer (CatchUpLimiter).
    */
-  Roe<void> StartCatchUp(const std::string& group_id, const std::string& ask, const std::string& after = {});
+  Roe<void> StartCatchUp(const std::string& group_id, const std::string& ask, const std::string& after = {},
+                         const std::optional<GroupCopyState>& theirs = std::nullopt);
   /** The changes that count now (a member check reply's, a card that arrived): their lines in the group's chat. */
   void OnChangesApplied(const std::string& group_id, const std::vector<GroupChange>& changes);
   /** `account`'s card arrived: a change of theirs held without it may count now. */

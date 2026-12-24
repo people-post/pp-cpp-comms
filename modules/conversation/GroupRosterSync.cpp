@@ -1040,16 +1040,31 @@ bool AskerHoldsWhatWeLack(const group_roster_sync_codec::RosterRequest& request,
                                                                     .changes_hash = request.changes_hash});
 }
 
-bool CatchUpLimiter::Allow(const std::string& group_id, const int64_t now_ms) {
+bool CatchUpLimiter::Allow(const std::string& group_id, const int64_t now_ms,
+                           const std::optional<CatchUpReason>& reason) {
   std::lock_guard lock(mutex_);
-  auto [slot, fresh] = last_.emplace(group_id, now_ms);
-  if (fresh) {
-    return true;
-  }
-  if (now_ms - slot->second < kCatchUpGapMs) {
+  Group& group = groups_[group_id];
+  if (group.last && now_ms - *group.last < kCatchUpGapMs) {
     return false;
   }
-  slot->second = now_ms;
+  if (reason) {
+    const auto same = std::find_if(group.asked.begin(), group.asked.end(),
+                                   [&reason](const Asked& asked) { return asked.reason == *reason; });
+    if (same != group.asked.end()) {
+      if (now_ms - same->at < kSameReasonGapsMs[std::min(same->times, kSameReasonGapsMs.size()) - 1]) {
+        return false;
+      }
+      same->at = now_ms;
+      ++same->times;
+    } else {
+      if (group.asked.size() >= kReasons) {
+        group.asked.erase(std::min_element(group.asked.begin(), group.asked.end(),
+                                           [](const Asked& a, const Asked& b) { return a.at < b.at; }));
+      }
+      group.asked.push_back({.reason = *reason, .at = now_ms, .times = 1});
+    }
+  }
+  group.last = now_ms;
   return true;
 }
 

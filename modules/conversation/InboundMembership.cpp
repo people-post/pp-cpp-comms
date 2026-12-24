@@ -288,6 +288,7 @@ void InboundMembership::NoteCopyState(const std::string& group_id, const GroupCo
   const GroupCopyState ours = group_roster_sync::CopyState(group_roster_, group_id);
   if (group_roster_sync::NeedsCatchUp(ours, theirs)) {
     CatchUpFrom(group_id, sender, "group copy", theirs.statement_epoch, ours.statement_epoch, outcome);
+    outcome.catch_up_theirs = theirs;
   }
 }
 

@@ -2,6 +2,7 @@
 
 #include "conversation/GroupPermissions.h"
 #include "conversation/GroupTitle.h"
+#include "conversation/ProvedChanges.h"
 
 #include <algorithm>
 #include <map>
@@ -49,6 +50,11 @@ std::vector<AccountCard> ProvedCards(const std::string& account, const std::vect
   return proved;
 }
 
+ProvedChanges& Proved() {
+  static ProvedChanges proved;
+  return proved;
+}
+
 CheckedGroupChange CheckOne(const GroupChange& change, const std::vector<AccountCard>& cards) {
   CheckedGroupChange checked{.change = change, .id = group_change::Id(change)};
   if (!group_change::CheckShape(change)) {
@@ -57,7 +63,7 @@ CheckedGroupChange CheckOne(const GroupChange& change, const std::vector<Account
   }
   for (const AccountCard& card : cards) {
     if (const AccountCardDevice* device = FindCardDevice(card, change.signer_device)) {
-      checked.proof = group_change::VerifyDeviceSignature(change, *device) ? Proof::Proved : Proof::BadSignature;
+      checked.proof = Proved().Proves(change, checked.id, *device) ? Proof::Proved : Proof::BadSignature;
       checked.device_current = &card == &cards.front();
       return checked;
     }

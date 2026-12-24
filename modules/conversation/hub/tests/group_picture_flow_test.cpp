@@ -22,10 +22,12 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <deque>
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <thread>
 #include "conversation/types/Names.h"
 
 namespace pp::conversation {
@@ -355,6 +357,27 @@ TEST_F(GroupPictureFlowTest, TheOwnersRenamePastTheReachOfTheStatementIsSaidByOn
   for (Party* p : {&alice, &bob, &carol}) {
     EXPECT_EQ(p->Metadata().title, "Walkers");
   }
+}
+
+TEST_F(GroupPictureFlowTest, TheOwnersRenameNeverPutsAnOlderStatementBack) {
+  std::atomic<bool> done = false;
+  std::thread signs([&] { // the fold's thread, while the owner renames on another
+    while (!done) {
+      EXPECT_TRUE(alice.groups.SignRoster(kGroup));
+    }
+  });
+  uint64_t newest = 0;
+  for (int n = 0; n < 300; ++n) {
+    ASSERT_TRUE(alice.groups.RenameGroupShared(kGroup, "Title " + std::to_string(n)));
+    const auto held = group_roster_sync::Held(alice.Metadata());
+    ASSERT_TRUE(held);
+    EXPECT_GE(held->roster_epoch, newest);
+    newest = std::max(newest, held->roster_epoch);
+  }
+  done = true;
+  signs.join();
+  EXPECT_EQ(alice.Metadata().title, "Title 299");
+  EXPECT_GE(group_roster_sync::Held(alice.Metadata())->roster_epoch, newest);
 }
 
 } // namespace

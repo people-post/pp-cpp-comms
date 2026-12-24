@@ -1,6 +1,7 @@
 // Which changes a device holds of a group (G018): those of people the group knows; and a statement that names what it
 // folded and still fits in a message.
 #include "conversation/GroupRosterSyncCodec.h"
+#include "conversation/ProvedChanges.h"
 #include "conversation/tests/GroupDeviceTestKit.h"
 #include "delivery/ChatPayloadCodec.h"
 
@@ -212,6 +213,51 @@ TEST_F(GroupChangesHeldTest, ChangesThatSayALaterEpochAreNamedSomeAtATime) {
   EXPECT_LE(next.change_floor_epoch, next.roster_epoch);
   EXPECT_TRUE(group_roster_statement::Verify(test::SignedStatement(alice, next), alice.Id()));
   EXPECT_TRUE(FitsAMessage(next));
+}
+
+TEST_F(GroupChangesHeldTest, AnAskThatChangedNothingWaitsLongerForTheSameReason) {
+  using Limiter = grs::CatchUpLimiter;
+  const grs::CatchUpReason same{.ours = {.statement_epoch = 5, .changes_hash = "ours"},
+                                .theirs = {.statement_epoch = 5, .changes_hash = "theirs"}};
+  Limiter limiter;
+  int64_t now = 1'000;
+  size_t asked = 0;
+  for (const int64_t end = now + 24 * 60 * 60'000; now < end; now += 1'000) { // a copy a second for a day
+    asked += limiter.Allow(kGroupId, now, same) ? 1 : 0;
+  }
+  EXPECT_GE(asked, 24u) << "a lost reply does not end it";
+  EXPECT_LE(asked, 27u) << "30 s, 5 min, then once an hour";
+  grs::CatchUpReason moved = same;
+  moved.ours.changes_hash = "ours, moved";
+  now += Limiter::kCatchUpGapMs;
+  EXPECT_TRUE(limiter.Allow(kGroupId, now, moved)) << "another state is another reason";
+  moved.theirs.changes_hash = "theirs, moved";
+  EXPECT_FALSE(limiter.Allow(kGroupId, now + 1, moved)) << "still one per gap, whatever the reason";
+  EXPECT_TRUE(limiter.Allow(kGroupId, now + Limiter::kCatchUpGapMs)) << "with no reason given, the gap alone";
+}
+
+TEST_F(GroupChangesHeldTest, ASignatureIsCheckedOnceAndOnlyTheSameOneIsRemembered) {
+  ProvedChanges proved;
+  const GroupChange change = carol.Rename("Climbers", 2);
+  const std::string id = grc::Id(change);
+  const AccountCardDevice device = carol.Device().Entry();
+  EXPECT_TRUE(proved.Proves(change, id, device));
+  EXPECT_TRUE(proved.Proves(change, id, device));
+  EXPECT_EQ(proved.Checked(), 1u);
+
+  GroupChange forged = change; // the same change and id, with a signature by another key
+  forged.signature_b64 = dave.Signed(change).signature_b64;
+  EXPECT_FALSE(proved.Proves(forged, id, device));
+  EXPECT_FALSE(proved.Proves(forged, id, device));
+  EXPECT_EQ(proved.Checked(), 3u) << "a bad one is not remembered";
+  AccountCardDevice other_key = device;
+  other_key.signing_public_key_b64 = dave.Device().Entry().signing_public_key_b64;
+  EXPECT_FALSE(proved.Proves(change, id, other_key)) << "a newer card may list the device with another key";
+  AccountCardDevice other_device = device;
+  other_device.peer_id = dave.Device().peer_id;
+  EXPECT_FALSE(proved.Proves(change, id, other_device));
+  EXPECT_TRUE(proved.Proves(change, id, device));
+  EXPECT_EQ(proved.Checked(), 5u);
 }
 
 } // namespace

@@ -79,6 +79,8 @@ struct MembershipOutcome {
    */
   std::optional<std::string> catch_up_group_id;
   std::string catch_up_ask;
+  /** What the copy said its sender holds (StartCatchUp waits longer to ask for the same again). */
+  std::optional<GroupCopyState> catch_up_theirs;
   /** We are this group's new owner; sign its roster with the transfer we were handed. */
   std::optional<std::string> took_ownership_group_id;
   std::optional<GroupOwnerTransfer> took_ownership_transfer;
