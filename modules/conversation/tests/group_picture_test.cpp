@@ -76,6 +76,7 @@ TEST(GroupPictureEntryTest, AnythingNotExactlySoSaysNothing) {
   EXPECT_FALSE(group_picture::Decode(changed(kTypeAt, 0)));
   EXPECT_FALSE(group_picture::Decode(changed(kTypeAt, 4)));
   EXPECT_FALSE(group_picture::Decode(changed(kSchemeAt, 0))) << "no blob id";
+  EXPECT_TRUE(group_picture::Decode(changed(kSchemeAt, 0xff))) << "a scheme to come still counts";
   EXPECT_FALSE(group_picture::Decode(changed(kRelayCountAt, 2))) << "a relay past the end";
 
   // The bounds themselves pass; one more does not, and is never written.
@@ -204,6 +205,23 @@ TEST_F(GroupPictureTest, TheOwnersFoldSaysItAndCarriesTheOtherEntries) {
 
   s.ext = pp::ExtArea::FromEntries({{.type = 0x0123, .value = std::vector<uint8_t>(4000)}}).value();
   EXPECT_EQ(FoldChanges(s, Compute(s, {carol.SetsPicture(PictureAt(1))})).ext, s.ext) << "no room: nothing is lost";
+}
+
+TEST_F(GroupPictureTest, ADissolvedGroupKeepsItsStatementsPictureWhateverChangesAreHeld) {
+  const GroupChange folded = carol.SetsPicture(PictureAt(2, 2));
+  const GroupChange under_floor = bob.SetsPicture(PictureAt(3, 3), "Hikers", 1, /*base_epoch=*/2);
+  const GroupChange unfolded = alice.SetsPicture(PictureAt(4, 4));
+  GroupRosterStatement s = Draft();
+  s.change_floor_epoch = 4;
+  s.folded = {{.id = grc::Id(folded), .base_epoch = 5}};
+  ASSERT_EQ(Compute(s, {folded, under_floor}).picture_change, grc::Id(under_floor)) << "they count while it lives";
+  s.dissolved = true;
+  for (const bool stated : {false, true}) {
+    s.ext = stated ? group_picture::With({}, PictureAt(1)).value() : pp::ExtArea{};
+    const GroupRosterView view = Compute(s, {folded, under_floor, unfolded});
+    EXPECT_EQ(view.picture, stated ? std::optional(PictureAt(1)) : std::nullopt);
+    EXPECT_TRUE(view.picture_change.empty());
+  }
 }
 
 /**
@@ -421,6 +439,36 @@ TEST_F(GroupPictureDeviceTest, AnOlderOwnerFoldsTheEntryAwayAndTheDeviceKeepsThe
   Receive(dave_d, alice.Signed(*removal));
   EXPECT_FALSE(Shown(dave_d));
   EXPECT_EQ(Held(dave_d), 1u) << "the removal alone";
+}
+
+// A limit G024 names: a device keeps only the picture that counts, so when that one stops counting it does not go back
+// to the one before, which a device that never held the later one still shows.
+TEST_F(GroupPictureDeviceTest, UnderAnOlderOwnerAPictureThatStopsCountingLeavesNoneWhereItWasHeld) {
+  Device owner, held_both, held_first;
+  const GroupRosterStatement s = test::SignedStatement(alice, Draft());
+  const GroupChange first = dave.SetsPicture(PictureAt(1, 1));
+  const GroupChange second = carol.SetsPicture(PictureAt(2, 2));
+  for (Device* d : {&owner, &held_both, &held_first}) {
+    Seed(*d, s);
+    Receive(*d, first);
+  }
+  Receive(owner, second);
+  Receive(held_both, second);
+  const GroupRosterStatement next = OwnerFolds(owner, /*keeps_entries=*/false);
+  Take(held_both, next);
+  Take(held_first, next);
+  EXPECT_EQ(Shown(held_both), PictureAt(2, 2));
+  EXPECT_EQ(Shown(held_first), PictureAt(1, 1));
+  const GroupChange leave = carol.Leave();
+  Receive(held_both, leave);
+  Receive(held_first, leave);
+  EXPECT_FALSE(Shown(held_both));
+  EXPECT_EQ(Shown(held_first), PictureAt(1, 1));
+  EXPECT_EQ(Hash(held_both), Hash(held_first)) << "no catch-up tells them apart";
+  const GroupChange third = dave.SetsPicture(PictureAt(2, 3));
+  Receive(held_both, third);
+  Receive(held_first, third);
+  EXPECT_EQ(Shown(held_both), Shown(held_first)) << "the next picture ends it";
 }
 
 TEST_F(GroupPictureDeviceTest, AnOwnerOnThisVersionFoldsItInAndNobodyKeepsTheChange) {

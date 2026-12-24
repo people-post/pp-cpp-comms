@@ -194,6 +194,8 @@ std::vector<PictureCase> PictureCases() {
       {"taken_away", group_picture::Encode({.version = 8}).value(), "a version and no picture"},
       {"four_relays", most, "the most an entry names"},
       {"length_at_the_bound", length(0), "131072 sealed bytes"},
+      {"blob_id_scheme_unknown", with(kSchemeAt, 0xff),
+       "it counts as any other: which schemes can be fetched is the blob's layer"},
       {"empty_value", {}, "no version"},
       {"past_the_end", ByteVector(good.begin(), good.end() - 1), "the last relay id is a byte short"},
       {"left_over", left_over, "a byte after the relays"},
