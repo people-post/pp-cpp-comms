@@ -65,7 +65,7 @@ Roe<void> ApplyMemberRemovedToRoster(IGroupRosterStore& roster,
 /**
  * Apply an owner-signed group_renamed: the actor must be the owner, and the rename must be newer
  * than the title we hold (`title_version`) — a late or re-delivered rename does not bring an old
- * title back. True when the title changed.
+ * title back — and within reach of the held statement's (GroupTitle). True when the title changed.
  */
 Roe<bool> ApplyGroupRenamedToRoster(IGroupRosterStore& roster, const GroupMembershipCodec::GroupRenamedPayload& payload,
                                     const std::string& actor_identity);

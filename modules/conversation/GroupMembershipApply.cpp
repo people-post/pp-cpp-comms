@@ -3,6 +3,7 @@
 #include "conversation/GroupPermissions.h"
 #include "conversation/GroupRosterStatement.h"
 #include "conversation/GroupRosterSync.h"
+#include "conversation/GroupTitle.h"
 
 #include "common/Utilities.h"
 
@@ -295,7 +296,14 @@ Roe<bool> ApplyGroupRenamedToRoster(IGroupRosterStore& roster, const GroupMember
   if (actor_identity.empty() || metadata->owner_identity != actor_identity) {
     return Error("Rename rejected: actor is not the group owner");
   }
-  if (payload.title_version <= metadata->title_version) {
+  uint64_t kept = metadata->title_version;
+  if (const auto held = group_roster_sync::Held(*metadata)) {
+    if (!group_title::Counts(payload.title_version, held->title_version)) {
+      return false;
+    }
+    kept = group_title::Counts(kept, held->title_version) ? kept : held->title_version;
+  }
+  if (payload.title_version <= kept) {
     return false; // not newer than the title we hold
   }
   GroupMetadata updated = *metadata;

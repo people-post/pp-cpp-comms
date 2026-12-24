@@ -77,11 +77,16 @@ inline constexpr const char kInviteRefusedGroupDissolved[] = "group_dissolved";
  */
 inline constexpr const char kInviteRefusedNotAllowed[] = "not_allowed";
 
+/** What a group is called here when nothing says its title. */
+inline constexpr const char kDefaultGroupTitle[] = "Group chat";
+
 /** Why an invite or a rename is refused here (i18n keys the GUI words). */
 inline constexpr const char kGroupInviteNotAllowedError[] = "chat.group.err.invite_not_allowed";
 inline constexpr const char kGroupInviteRemovedError[] = "chat.group.err.invite_removed";
 inline constexpr const char kGroupAlreadyMemberError[] = "chat.group.err.already_member";
 inline constexpr const char kGroupRenameNotAllowedError[] = "chat.group.err.rename_not_allowed";
+/** A rename the rules would not count: another at the highest version allowed now stands until the owner's next statement. */
+inline constexpr const char kGroupRenameNotSetError[] = "chat.group.err.rename_not_set";
 /** A picture the rules would not count: another at the highest version allowed now, by a higher role, stands. */
 inline constexpr const char kGroupPictureNotSetError[] = "chat.group.err.picture_not_set";
 /** No relay of ours offers to hold a picture every member can read, or the ones that may cannot be reached now. */
