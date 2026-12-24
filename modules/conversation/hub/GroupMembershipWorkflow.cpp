@@ -1595,6 +1595,85 @@ Roe<void> GroupMembershipWorkflow::RenameAsMember(const std::string& group_id, c
   return {};
 }
 
+Roe<void> GroupMembershipWorkflow::MaySetPicture(const std::string& group_id) {
+  auto local = LocalAccountIdentity();
+  auto device = OwnDevice();
+  if (!local || !device) {
+    return !local ? local.error() : device.error();
+  }
+  auto draft = group_roster_sync::DraftPicture(roster_, group_id, *local, *device, std::nullopt, {}, ChangeCards(),
+                                               util::NowUnixMs());
+  return draft ? Roe<void>() : Roe<void>(draft.error());
+}
+
+Roe<void> GroupMembershipWorkflow::SignPicture(const std::string& group_id,
+                                               const std::optional<content::SealedPicture>& picture,
+                                               const std::vector<RelayId>& relays) {
+  auto local = LocalAccountIdentity();
+  auto device = OwnDevice();
+  if (!local || !device) {
+    return !local ? local.error() : device.error();
+  }
+  auto draft = group_roster_sync::DraftPicture(roster_, group_id, *local, *device, picture, relays, ChangeCards(),
+                                               util::NowUnixMs());
+  if (!draft) {
+    return draft.error();
+  }
+  if (auto change = CommitOwnChange(std::move(*draft)); !change) {
+    return change.error();
+  }
+  log().info << "group picture " << (picture ? "set" : "taken away") << " group=" << group_id;
+  return {};
+}
+
+GroupMembershipWorkflow::PictureNow GroupMembershipWorkflow::PictureOf(const std::string& group_id) {
+  PictureNow now;
+  auto metadata = roster_.LoadMetadata(group_id);
+  if (!metadata) {
+    return {.in_group = true}; // not read: nothing is known, so nothing is let go
+  }
+  now.in_group = *metadata && ((*metadata)->sync_state == GroupSyncState::Active ||
+                               (*metadata)->sync_state == GroupSyncState::Checking);
+  if (!now.in_group) {
+    now.known = true;
+    return now;
+  }
+  if (const auto view = group_roster_sync::CurrentView(roster_, group_id, ChangeCards(), util::NowUnixMs())) {
+    now.known = true;
+    now.picture = view->Picture();
+  }
+  return now;
+}
+
+void GroupMembershipWorkflow::SetOnPicture(std::function<void(const std::string& group_id)> on_picture) {
+  std::lock_guard lock(on_picture_mutex_);
+  on_picture_ = std::move(on_picture);
+}
+
+void GroupMembershipWorkflow::NotePicture(const std::string& group_id) {
+  std::function<void(const std::string&)> on_picture;
+  {
+    std::lock_guard lock(on_picture_mutex_);
+    on_picture = on_picture_;
+  }
+  if (on_picture) {
+    on_picture(group_id);
+  }
+}
+
+void GroupMembershipWorkflow::OnPictureApplied(const std::string& group_id, const GroupChange& change) {
+  if (auto line = group_change_lines::AppendPicture(store_, group_id, change); !line) {
+    log().warning << "group picture line not written group=" << group_id << ": " << line.error().message;
+  }
+  NotePicture(group_id);
+  if (auto local = LocalAccountIdentity(); local) {
+    if (auto metadata = roster_.LoadMetadata(group_id);
+        metadata && *metadata && (*metadata)->owner_identity == *local) {
+      ScheduleFold(group_id);
+    }
+  }
+}
+
 std::optional<MemberRole> GroupMembershipWorkflow::LocalRole(const std::string& group_id) const {
   auto local = LocalAccountIdentity();
   auto metadata = roster_.LoadMetadata(group_id);
@@ -1995,8 +2074,14 @@ Roe<GroupChange> GroupMembershipWorkflow::CommitOwnChange(GroupChange draft) {
   if (applied->new_title) {
     (void)group_change_lines::FollowTitle(store_, group_id, *applied->new_title);
   }
+  if (group_picture::Of(*change)) { // it repeats the title: the picture is its news
+    (void)group_change_lines::AppendPicture(store_, group_id, *change);
+    NotePicture(group_id);
+  }
   if (auto metadata = roster_.LoadMetadata(group_id); metadata && *metadata) {
-    (void)group_change_lines::Append(store_, group_id, {*change}, (*metadata)->roster_epoch, *local);
+    if (!group_picture::Of(*change)) {
+      (void)group_change_lines::Append(store_, group_id, {*change}, (*metadata)->roster_epoch, *local);
+    }
     if ((*metadata)->owner_identity == *local) {
       ScheduleFold(group_id);
     }
@@ -2309,6 +2394,9 @@ void GroupMembershipWorkflow::RecheckChangesBy(const std::string& account) {
       continue;
     }
     OnChangesApplied(group_id, applied->newly_applied);
+    if (applied->picture_change) {
+      OnPictureApplied(group_id, *applied->picture_change);
+    }
   }
 }
 

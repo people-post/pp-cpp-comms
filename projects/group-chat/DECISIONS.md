@@ -378,3 +378,85 @@ Items 1–4 and 6 (what the user sees: "Make a group…" on the call screen, the
 **Later:** padding and send jitter, so N copies of one message at the same moment, of the same size, do not stand out.
 **Rationale:** Openness is about who can come in, not about what was said before they came or what the relay can see. Item 1 costs nothing; item 3 is work other features share, so it gets its own design rather than riding in this one.
 **Alternatives:** Full history by default (shares members' past messages with people they did not pick); fold items 2 and 3 into O (a wire and relay change, and a new inbox, inside a group feature).
+
+## G024 — The group's picture rides a rename; the bytes are a sealed blob
+
+**Status:** Accepted (Hongwei, 2026-12-24)
+
+**Context:** People want to set a group's picture. The picture's bytes go to a relay's store (pp-specs `contracts/relay/STORE.md`); the group's state has to say which picture it is, in a way an app from before this accepts. What such an app does, run on v0.51.1:
+
+- A `group_change` of a kind it does not know is "made by a newer app": it is not held, so that device's changes hash differs from the others' for good.
+- A signed change or statement with a non-critical extension entry it does not know verifies, and the entry is kept.
+- As the owner, it folds such a change and signs its next statement without the entry (`OwnerDraft` builds the statement afresh). Every other device then drops the change, as folded.
+
+**Decision:**
+
+1. **The carrier is a `rename` that repeats the title.** Setting a picture is a signed `rename` with the title and `title_version` of the statement its signer holds, and the picture's extension entry. By R4 such a rename is superseded: no title changes and no line is shown. A group whose title was never changed is at version 0, which a rename may not say; there the change says the title the device shows, at 1, so that when it ties with a rename the device has seen, the title is the same whichever wins. An older app then shows a line, "Group renamed to" the name it has: for the first such change, and again when a later one wins the tie at 1, until the owner's next statement, which is at version 1 and ends it. An app from this version writes no such line. The owner sets a picture the same way, by a signed change.
+2. **R7 — the picture.** The candidates are the latest statement's entry, and every held change that carries an entry, passes the test in 3 and has an `icon_version` above the statement's. The highest `icon_version` counts, then the higher role, then the lower change id. With no candidate the group has no picture. R7 never reads the title fields, and R4 never reads the entry: a rename that changes the title and carries a picture is judged twice, each on its own. The picture is a function of the statement and the changes held, in any order: two devices with the same set show the same one (a property test, as for R1–R6, with a removal and a leave of the signer both before and after the picture is folded).
+3. **When a picture change counts.** By R3 as it stands, for the action `rename`, against the latest statement: its signer is in the group and its role may rename under the preset; or a valid `remove` of the signer, or the signer's own valid `leave`, lists it in `keeps`. No new route: every app, older ones too, lists the signer's unfolded changes there, a picture among them. On either route the signer's role in the latest statement has to allow a rename under the preset. Two things differ from other changes, for the picture only:
+   - **Folded:** a change the statement names in `folded` is still judged, by the same test, while the statement carries no entry with its version or a higher one. Being folded proves nothing (the owner folds void changes too), so it adds no right: once the signer is out of the group, or may no longer rename, the change stops counting.
+   - **The change floor** does not apply. It bounds the list of folded changes; whether a picture change counts never depends on that list. Someone who joins later checks it as anyone does: the signature, the signer's card (the change carries it), and the signer's place and role in the statement they hold. A signer who passes that could as well sign a new one.
+4. **What a device keeps and hands on.** After a fold it keeps the one picture change that counts, until a statement carries its version or a higher one, or it stops counting. It hands the change on with the roster. The changes hash leaves it out, so it agrees with an older app's. An older app drops it on arrival.
+5. **No entry says nothing.** A statement without the entry leaves the picture to the changes held. Taking a picture away is an entry with a version and no blob.
+6. **The owner folds it.** An owner's app from this version puts the picture that counts into its statement, and carries every other entry of the statement before it. When the picture does not fit beside those (the extension area holds 4 KiB), the area stays as it was and the picture stays with its change, which devices keep (4).
+7. **The bound on versions.** An `icon_version` more than 1,000,000 above the statement's does not count.
+   - *An owner with this version:* its next statement carries the version that counts, the window moves up with it, and anyone who may set a picture can again.
+   - *An owner on an older app:* the window never moves. A member who signs its top holds the picture against other members. An admin or the owner undoes it at any time by signing the same version (the higher role counts), and so does an update of the owner's app. Removing the member undoes it too, but when depends on the order:
+     - the picture change is folded already: at once, since the `remove` can list only unfolded changes and the signer is out;
+     - it is not folded yet: when the owner has folded the removal. Until then the `remove` lists it in `keeps`, so it still counts.
+
+     A signer who leaves is the same case, by their own `leave`. (With an owner on this version, a picture that counts when the owner folds goes into the statement and stays; the window has then moved up.)
+8. **The entry** is type `0x0008`, `group_picture`, not critical, in the group statement and the group change only (the registry of extension types is shared by every signed object). Its value: `icon_version`; the blob id and length; the seal, XChaCha20-Poly1305 with a key and a nonce of its own; the image type (JPEG, PNG or WebP); and the relays that hold the blob, at most 4. The sealed bytes are at most 128 KiB, which a 512-pixel picture fits. A reader refuses a longer one before asking for it. The blob id is read as 33 bytes with a scheme that is not 0; which schemes an app can fetch is the blob's layer, not the entry's: a picture of a scheme an app does not know counts there too, and shows the initials.
+
+   **An entry that is not as said here says nothing.** A value that does not read exactly (a length past its end, bytes left over, an unknown image type), a blob over 128 KiB, more than 4 relays, or an entry on a change that is not a `rename`: the change or the statement is taken as it would be without it, and the entry is kept as bytes. It never refuses the object: an older app holds that change, and the changes hashes must agree. The vectors have a case of each, with the outcome "held, no picture said".
+
+   So another image type or a larger picture cannot be added to this entry later: older and newer apps would disagree on which picture counts. Such a change takes a new entry type.
+9. **The blob** is held by the account that set the picture, at one relay it uses, for as long as that relay allows. When it uses a relay the app comes with, that one: it is the only relay every reader fetches from without being asked (10). Otherwise the first of its relays that offers what follows. The hold is renewed while that picture is the group's, and released when another counts. It is sealed, and readable by anyone who has its id: members use different relays, and an unsigned read does not tell the relay which account reads. A relay that does not offer that is not used. When none of the account's relays does, setting a picture is refused with that reason, rather than a picture only some members can read.
+10. **Where a device fetches without being asked:** only from a relay it already uses, or one its app comes with. The entry's relays say which of those to ask, in order; it skips the others. This is today's rule for a file in a group: a holder that is not one of the reader's own relays is never contacted. What the entry names is a member's word, and asking a relay tells it the reader's address, so the entry alone never makes a device connect. Such a picture shows the initials. Fetching it from the relay named, when the person asks for it, is a later step.
+11. **Cost.** A device fetches only the picture that counts, once per blob id, and keeps it. Without being asked it fetches at most one picture per group in 10 minutes, the one that counts when the time is up. The image is decoded as any picture from outside, with a bound on its pixels; one a device cannot decode shows the initials there. So whoever may rename the group can make each device fetch at most 128 KiB in 10 minutes for it, for as long as they keep changing the picture.
+
+**Alternatives:** a change kind of its own (older apps refuse it and drift apart); a field in the statement only (a member could not set it, and an owner on an older app would erase it); the picture's bytes in the change (every copy of the roster would carry them).
+
+**Limits.** Where devices can show different pictures, or none:
+
+- *The owner is on an older app and a device missed the change:* it shows the picture once someone who holds the change hands it on. A device handed an older picture change first shows that one until then.
+- *The owner is on an older app and the one who set the picture leaves, is removed, or may no longer rename:* the picture stops counting for everyone (at once or at the owner's next fold, 7), and the group shows the initials until someone sets one. With an owner on this version it stays.
+- *The owner is on an older app and the picture that counts stops counting:* a device that held it kept only that one, and shows the initials. A device that never held it still holds the picture before it, and shows that one until someone sets a picture.
+- *A picture that counted stops counting and an earlier one counts again:* its holder let the earlier one go when the later one counted, so a device that has not kept it shows the initials.
+- *Devices with different statements* can differ until the later one arrives, as for the title.
+- *Older apps* show no picture.
+- *The relay dropped the blob* (the account that set it is gone, or its time there ended): devices that have the picture keep it; others show the initials until someone sets one again. The owner's app could hold it as well; that is a later step.
+- *At the same moment:* of two pictures one counts, by R7. In a group never renamed, a picture and the first rename tie at version 1, and the rename can lose.
+
+---
+
+## G025 — A group's slots: what this version carries for later ones
+
+**Status:** Accepted (Hongwei, 2026-12-24)
+
+**Context:** The picture (G024) is the first thing a group owns that is not its roster: a rule of the group says who may change it, a signed version says which one is current, and somebody's account keeps the bytes. Others will follow, a pinned message or file first. Without this decision, an app that knows the picture and not the next one would, as the group's owner, fold its change and sign a statement without it, as an app from before G024 does to the picture. So the version that brings the picture also carries what it does not know yet.
+
+**Decision:**
+
+1. **A slot is an entry type.** Twelve types, `0x0200` to `0x020b`, not critical, are the group's slots, in the group statement and on a `rename` only. Each means that slot of a group from now on. What a slot is used for is listed in the registry of extension types when it is given out, and never changes after; none is given out here. The picture keeps its own type, `0x0008`, and its format.
+2. **What every app reads of a slot:** its value is `u64 BE version`, then bytes that belong to the slot's use; at most 240 bytes in all. The bytes after the version never change which entry counts: an app that knows the use and finds them wrong shows nothing for the slot, and still counts, keeps and folds the entry as any other app does. A value under 8 bytes or over 240, or one on a change that is not a `rename`, says nothing. An empty slot is a version with no bytes after it.
+
+   The 240 bytes and the twelve slots can never be raised for these types: this version reads a longer value as saying nothing. A use that needs more puts it in its blob.
+3. **The picture's rules hold for each slot on its own:** R7 with its window, when a change counts, what a device keeps after a fold and leaves out of the changes hash, no entry says nothing (G024 2–5, 7). A change may carry several entries; each is judged alone, and a device keeps a change while it counts for any of them. An app follows these rules for all twelve, those it has no use for too.
+4. **Who may change a slot depends on its type alone,** so that every app agrees whether it knows the use or not:
+   - `0x0200` to `0x0207`: whoever may rename the group.
+   - `0x0208` to `0x020b`: the owner and admins, under any preset.
+
+   The role is the signer's in the latest statement, on every route by which a change counts, as R7 reads it to break a tie. An admin made a member again: their change stops counting with the statement that says so, unless a statement carries the entry already. A later version cannot narrow a type's right, so the second group is set apart now.
+5. **The owner folds every slot,** known or not, with the bytes as they came. The statement's extension area holds 4 KiB; the picture and twelve full slots take 3194 bytes. Entries that do not all fit: the owner's app chooses which go in, and the others stay with their changes. No other device checks that choice, so a later version may choose differently. A change that repeats the title and carries a slot's entry gets no "Group renamed to" line in this version.
+6. **Which one is current and who keeps the bytes are two things.** A device's store of a group's assets is by group and slot. Who keeps the bytes may change later; how is not decided here. The blob id stays the same whoever keeps it.
+
+**What the first use needs from slots, checked:** pinned messages and files.
+
+- Several at once: each in a slot of its own, so two made at one time in different slots both stand.
+- A pointer to a sealed blob fits: blob id, length, key, nonce and four relays are 226 bytes of the 232.
+- It reaches people who join later: a statement's entry does, and so does a change handed on with the roster. That people who join later see what is pinned, from before they joined too, is agreed (Hongwei, 2026-12-24), an exception to G023 1 that the pins' own decision makes.
+
+**Alternatives:** a new type for each use, when it comes (an owner on this version would erase it); one entry with the list of what is pinned (of two changes at one time one is lost); slots without a common start of their value (an app could not judge what it does not know).
+
+**Limits.** Under an owner from before this version, slots have the limits the picture has (G024). Such an app shows a line for a slot's change as G024 1 says for the picture's: only in a group never renamed, and only until the owner's next statement.

@@ -2,8 +2,11 @@
 // dereferencing null; what it asks of the account's registrations goes to the one its owner hands it (or none).
 #include "delivery/hub/RelayAccess.h"
 
+#include "core/net/testing/TestRelayCertificates.h"
+
 #include <gtest/gtest.h>
 
+#include <filesystem>
 #include <string>
 #include "delivery/types/Names.h"
 
@@ -62,6 +65,45 @@ TEST(OurRelaysTest, WithoutPortsMessagingIsNotUpAndNoAccountIsRegistered) {
   EXPECT_TRUE(relays.MessagingReady());
   EXPECT_EQ(relays.RegisteredAccountId(), "account:me") << "the account's, asked of the registrations";
   EXPECT_TRUE(relays.OtherRelayPushDevices().empty()) << "no relay of ours yet: none to bind";
+}
+
+// The stores a device may ask unasked, by relay id: the relay the app comes with, once its certificate proves its id.
+TEST(OurRelaysTest, TheAppsRelayGivesItsStoreOnceItProvesItsId) {
+  const auto dir = std::filesystem::temp_directory_path() / "pp_relay_access_stores";
+  std::filesystem::remove_all(dir);
+  std::filesystem::create_directories(dir);
+  {
+    const std::string origin = "https://org.example/api/relay";
+    const test::TestRelay org(0x23);
+    RelayAccess relays;
+    relays.SetPorts({.account_id = []() { return std::string("account:me"); }});
+    RelayAccess::Settings settings;
+    settings.relay.base_url = origin;
+    settings.relay.relay_id = org.Id().ToString();
+    relays.Open(settings, dir.string(), {});
+    relays.ApplyClients(settings);
+    EXPECT_TRUE(relays.StoreRelays().empty()) << "no certificate held yet";
+    ASSERT_NE(relays.Pins(), nullptr);
+    ASSERT_TRUE(relays.Pins()->Expect(origin, org.Id()));
+    ASSERT_TRUE(relays.Pins()->OfferCertificate(org.Id(), org.Certificate(1, {origin}, 0x33), "the build"));
+
+    const auto stores = relays.StoreRelays();
+    ASSERT_EQ(stores.size(), 1u);
+    EXPECT_EQ(stores[0].relay_id, org.Id());
+    EXPECT_TRUE(stores[0].ours);
+    const auto reach = relays.StoreReachOf(org.Id());
+    ASSERT_TRUE(reach);
+    ASSERT_TRUE(reach->https);
+    EXPECT_EQ(reach->https->base_url, origin);
+    EXPECT_FALSE(reach->https->public_only) << "the deployment's";
+    EXPECT_EQ(reach->account_id, "account:me");
+    EXPECT_EQ(reach->opener, nullptr);
+    EXPECT_FALSE(relays.StoreReachOf(test::TestRelay(0x24).Id())) << "a relay nobody here uses";
+    relays.CloseWorkflows();
+    relays.CloseClients();
+    EXPECT_TRUE(relays.StoreRelays().empty());
+  }
+  std::filesystem::remove_all(dir);
 }
 
 } // namespace

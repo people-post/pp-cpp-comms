@@ -33,6 +33,8 @@ struct GroupRosterSyncHooks {
   GroupCardLookup cards;
   /** A reply's changes that count now (each wants its line in the group's chat). */
   std::function<void(std::string group_id, std::vector<GroupChange> applied)> on_applied;
+  /** Of those, the one that sets the group's picture (its own line, and the picture to fetch). */
+  std::function<void(std::string group_id, GroupChange change)> on_picture;
   /** A reply carried only part of the changes (`more`): ask `replier` again for those after `after`. */
   std::function<void(std::string group_id, std::string replier, std::string after)> ask_more;
 };

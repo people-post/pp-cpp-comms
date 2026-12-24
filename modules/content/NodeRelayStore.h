@@ -55,11 +55,15 @@ private:
   uint64_t byte_length_ = 0;
 };
 
+/** Who asks for a blob: our account (a signed read), or nobody (a blob anyone may read: the relay learns no account). */
+enum class StoreReader : uint8_t { OurAccount, Anyone };
+
 /**
- * One node relay's store, for our account (pp-specs contracts/relay/STORE.md): its usage, a hold with its put, a get,
- * a release. The relay's calls go over `transport` (the relay protocol) and its bytes over channels `opener` opens;
- * both signed for `audience` by our account key. A refusal of `relayed` is tried once more on a new link, as the
- * contract allows; every other refusal comes back as the result's outcome.
+ * One relay's store, for our account (pp-specs contracts/relay/STORE.md): its usage, a hold with its put, a get, a
+ * release. The relay's calls go over `transport` (the relay protocol, on Amp or HTTPS); its bytes over channels
+ * `opener` opens, or as requests under `https` when it is set. All are signed for `audience` by our account key. A
+ * refusal of `relayed` is tried once more on a new link, as the contract allows; every other refusal comes back as the
+ * result's outcome, a relay that does not serve the store over HTTPS among them (kStoreUnavailable, kNotServed).
  *
  * Blocking: worker threads (the large-transfer lane for a file over 4 MiB).
  */
@@ -69,7 +73,10 @@ public:
     RelayId relay_id;
     std::shared_ptr<IRelayTransport> transport;
     std::shared_ptr<IRelayAudience> audience;
+    /** The bytes' channels on Amp; not used when `https` is set. */
     std::shared_ptr<IStoreChannelOpener> opener;
+    /** The store over HTTPS at this relay: its bytes go as requests. `transport` is then an HttpRelayTransport. */
+    std::optional<StoreHttpsBinding> https;
     std::string account_id;
     RelayAuthSigner sign;
     /** Unix milliseconds (the signed calls' timestamp, and a hold's start). */
@@ -84,15 +91,21 @@ public:
   Roe<StoreResult<StoreUsage>> Usage();
 
   /**
-   * Holds `tree`'s blob until `until` (Unix ms) and puts the chunks the relay needs, read from `source`. A blob the
-   * relay has whole needs no bytes. `complete` once the relay has it all.
+   * Holds `tree`'s blob until `until` (Unix ms; 0: no end) for `read` and puts the chunks the relay needs, read from
+   * `source`. A blob the relay has whole needs no bytes. `complete` once the relay has it all.
    */
   Roe<StorePutResult> Put(const BlobTree& tree, IStoreChunkSource& source, int64_t until,
-                          const StoreTransferControl& control = {});
+                          const StoreTransferControl& control = {}, StoreRead read = StoreRead::kAccounts);
 
-  /** Gets `blob_id` into `sink` as our account (a signed open), each chunk checked against the id. */
+  /**
+   * Holds the blob until `until` for `read` without putting bytes: a hold we have changes its end. The answer's `need`
+   * is not empty when the relay lacks bytes: Put them.
+   */
+  Roe<StoreResult<StoreHoldAnswer>> Hold(const BlobId& blob_id, uint64_t blob_length, int64_t until, StoreRead read);
+
+  /** Gets `blob_id` into `sink` as `reader`, each chunk checked against the id. */
   Roe<StoreGetResult> Get(const BlobId& blob_id, IStoreChunkSink& sink, const StoreGetOptions& options,
-                          const StoreTransferControl& control = {});
+                          const StoreTransferControl& control = {}, StoreReader reader = StoreReader::OurAccount);
 
   /** Ends our hold on `blob_id`, or its unfinished upload. Releasing what we do not hold succeeds. */
   Roe<StoreOutcome> Release(const BlobId& blob_id);

@@ -10,6 +10,13 @@ namespace {
 
 constexpr char kStandingActive[] = "active";
 
+RelayStoreTransfer TransferOf(const NodeRelayStore::Parts& parts) {
+  if (parts.https) {
+    return RelayStoreTransfer(*parts.https, parts.audience, parts.account_id, parts.sign);
+  }
+  return RelayStoreTransfer(parts.opener, parts.audience, parts.account_id, parts.sign);
+}
+
 } // namespace
 
 int64_t FileHoldUntil(const StoreUsage& usage, const int64_t now_ms) {
@@ -64,7 +71,7 @@ Roe<void> MemoryChunkSink::WriteChunk(const uint64_t index, std::span<const uint
 NodeRelayStore::NodeRelayStore(Parts parts)
     : parts_(std::move(parts)),
       client_(parts_.transport, parts_.audience, parts_.account_id, parts_.sign),
-      transfer_(parts_.opener, parts_.audience, parts_.account_id, parts_.sign) {}
+      transfer_(TransferOf(parts_)) {}
 
 Roe<StoreResult<StoreUsage>> NodeRelayStore::Usage() {
   auto page = client_.List("", 1, parts_.now_ms());
@@ -79,10 +86,10 @@ Roe<StoreResult<StoreUsage>> NodeRelayStore::Usage() {
 }
 
 Roe<StorePutResult> NodeRelayStore::Put(const BlobTree& tree, IStoreChunkSource& source, const int64_t until,
-                                        const StoreTransferControl& control) {
+                                        const StoreTransferControl& control, const StoreRead read) {
   StorePutResult result;
   for (int attempt = 0; attempt < 2; ++attempt) {
-    auto held = client_.Hold(tree.id(), tree.byte_length(), until, StoreRead::kAccounts, parts_.now_ms());
+    auto held = client_.Hold(tree.id(), tree.byte_length(), until, read, parts_.now_ms());
     if (!held) {
       return held.error();
     }
@@ -93,11 +100,10 @@ Roe<StorePutResult> NodeRelayStore::Put(const BlobTree& tree, IStoreChunkSource&
       }
       return result;
     }
-    if (held->answer && held->answer->state == StoreState::kComplete) {
-      result.complete = true;
-      return result;
+    if (!held->answer) {
+      return Error("node relay store: the hold has no answer");
     }
-    auto put = transfer_.Put(tree, source, parts_.now_ms(), control);
+    auto put = transfer_.Put(tree, *held->answer, source, parts_.now_ms(), control); // a whole blob needs no bytes
     if (!put) {
       return put.error();
     }
@@ -109,11 +115,16 @@ Roe<StorePutResult> NodeRelayStore::Put(const BlobTree& tree, IStoreChunkSource&
   return result;
 }
 
+Roe<StoreResult<StoreHoldAnswer>> NodeRelayStore::Hold(const BlobId& blob_id, const uint64_t blob_length,
+                                                       const int64_t until, const StoreRead read) {
+  return client_.Hold(blob_id, blob_length, until, read, parts_.now_ms());
+}
+
 Roe<StoreGetResult> NodeRelayStore::Get(const BlobId& blob_id, IStoreChunkSink& sink, const StoreGetOptions& options,
-                                        const StoreTransferControl& control) {
+                                        const StoreTransferControl& control, const StoreReader reader) {
   StoreGetOptions resumed = options;
   for (int attempt = 0;; ++attempt) {
-    auto got = transfer_.Get(blob_id, sink, true, parts_.now_ms(), resumed, control);
+    auto got = transfer_.Get(blob_id, sink, reader == StoreReader::OurAccount, parts_.now_ms(), resumed, control);
     if (!got) {
       return got.error();
     }

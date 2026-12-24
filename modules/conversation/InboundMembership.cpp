@@ -74,6 +74,14 @@ void InboundMembership::FinishView(const std::string& group_id, group_roster_syn
   if (!about_us) {
     log().warning << "group change lines not written group_id=" << group_id << ": " << about_us.error().message;
   }
+  if (applied.picture_change) {
+    if (auto line = group_change_lines::AppendPicture(store_, group_id, *applied.picture_change); !line) {
+      log().warning << "group picture line not written group_id=" << group_id << ": " << line.error().message;
+    }
+    if (outcome) {
+      outcome->picture_group_id = group_id;
+    }
+  }
   const bool we_left = !local_account.empty() &&
                        std::find(applied.gone.begin(), applied.gone.end(), local_account) != applied.gone.end();
   if (we_left) {
@@ -607,6 +615,10 @@ Roe<void> InboundMembership::Apply(ThreadMessage& message, const std::string& ac
     }
     return !*is_member; // true => ignore
   };
+
+  if (kind == GroupMembershipControlType::GroupPictureChanged) {
+    return Error("group_picture_changed is a device's own line, never sent");
+  }
 
   if (kind == GroupMembershipControlType::GroupInviteRefused) {
     return ApplyInviteRefused(message, actor_identity, local_account, outcome);

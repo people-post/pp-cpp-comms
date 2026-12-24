@@ -202,6 +202,13 @@ InMemoryStoreRelay::Account* InMemoryStoreRelay::AccountLocked(const std::string
   return it == accounts_.end() ? nullptr : &it->second;
 }
 
+bool InMemoryStoreRelay::AnyoneMayReadLocked(const BlobId& blob_id) const {
+  return std::any_of(accounts_.begin(), accounts_.end(), [&blob_id](const auto& entry) {
+    const auto hold = entry.second.holds.find(blob_id);
+    return hold != entry.second.holds.end() && hold->second.read == StoreRead::kAnyone;
+  });
+}
+
 StoreUsage InMemoryStoreRelay::UsageOfLocked(const Account& account) const {
   StoreUsage usage = limits;
   usage.standing = account.standing;
@@ -245,6 +252,7 @@ Roe<RelayAnswer> InMemoryStoreRelay::Call(const std::string_view op, const Objec
       page.holds.push_back(StoreHoldRow{.blob_id = id,
                                         .byte_length = hold.byte_length,
                                         .until = hold.until,
+                                        .read = hold.read,
                                         .state = blob.tree ? StoreState::kComplete : StoreState::kPending,
                                         .need_count = blob.tree ? std::nullopt : std::optional(blob.Missing())});
     }
@@ -263,8 +271,13 @@ Roe<RelayAnswer> InMemoryStoreRelay::HoldLocked(const Object& body) {
   const auto id = BlobId::Parse(body.getString("blob_id").value_or(""));
   const uint64_t byte_length = body.getNonNegInt("byte_length").value_or(0);
   const int64_t until = body.getIf<int64_t>("until").value_or(0);
+  const StoreRead read =
+      body.getString("read") == StoreReadName(StoreRead::kAnyone) ? StoreRead::kAnyone : StoreRead::kAccounts;
   if (!id || byte_length == 0) {
     return Refused(400, "invalid_request");
+  }
+  if (read == StoreRead::kAnyone && !limits.anyone_allowed) {
+    return Refused(403, kNotOfferedCode);
   }
   if (account.standing != "active") {
     return Refused(403, kReadOnlyCode);
@@ -286,9 +299,10 @@ Roe<RelayAnswer> InMemoryStoreRelay::HoldLocked(const Object& body) {
   } else if (blob.byte_length != byte_length) {
     return Refused(400, "invalid_request");
   }
-  account.holds[*id] = Hold{.byte_length = byte_length, .until = until};
+  account.holds[*id] = Hold{.byte_length = byte_length, .until = until, .read = read};
   StoreHoldAnswer answer{.state = blob.tree ? StoreState::kComplete : StoreState::kPending,
                          .until = until,
+                         .read = read,
                          .chunk_count = BlobChunkCount(byte_length)};
   if (!blob.tree) {
     answer.need = blob.Need();
@@ -357,15 +371,16 @@ void InMemoryStoreRelay::OnChannelMessage(ChannelState& channel, const std::span
     const Object* open = json->getObject("body");
     channel.account_id = open ? open->getString("account_id").value_or("") : "";
     channel.blob_id = BlobId::Parse(open ? open->getString("blob_id").value_or("") : "");
+    const bool unsigned_get = channel.op == "get" && channel.account_id.empty();
     Account* account = AccountLocked(channel.account_id);
-    if (account == nullptr) {
+    if (account == nullptr && !unsigned_get) {
       out.push_back(Frame(StoreAnswerFrame(403, "not_registered", Object{})));
       return;
     }
     const auto blob = channel.blob_id ? blobs_.find(*channel.blob_id) : blobs_.end();
     if (channel.op == "get") {
       ++gets_opened_;
-      if (blob == blobs_.end() || !blob->second.tree) {
+      if (blob == blobs_.end() || !blob->second.tree || (unsigned_get && !AnyoneMayReadLocked(*channel.blob_id))) {
         out.push_back(Frame(StoreAnswerFrame(404, kBlobNotFoundCode, Object{})));
         return;
       }

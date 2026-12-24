@@ -34,6 +34,7 @@
 #include "core/people/PeerSigningKeyStore.h"
 #include "conversation/GroupInviteGate.h"
 #include "conversation/hub/GroupInviteLinkWorkflow.h"
+#include "conversation/hub/GroupAssets.h"
 #include "conversation/hub/GroupMembershipWorkflow.h"
 #include "messaging/hub/HubGroupMembershipMessaging.h"
 #include "messaging/hub/HubLifecycleListener.h"
@@ -49,7 +50,6 @@
 #include "common/Lifetime.h"
 #include "core/types/NetworkChange.h"
 #include "messaging/AttachmentDownloadPolicy.h"
-#include "mesh/types/AddressDisclosure.h"
 #include "content/LargeTransferLane.h"
 #include "messaging/attachments/OutgoingAttachmentStore.h"
 #include "messaging/attachments/StoredAttachments.h"
@@ -70,7 +70,6 @@
 #include "core/net/RelayPins.h"
 #include "core/net/SwitchableDirectoryClient.h"
 #include "core/net/IPushDeviceClient.h"
-#include "mesh/types/MeshConfigTypes.h"
 #include "messaging/hub/HubNetworkOwner.h"
 #include "messaging/hub/HubSettings.h"
 #include "delivery/BackendClientSet.h"
@@ -358,6 +357,10 @@ public:
   SystemControlRegistry& SystemControls() { return system_controls_; }
   /** The group rosters (from stores open to hub teardown; null outside that). */
   IGroupRosterStore* GroupRosterOrNull() { return group_roster_; }
+  /** The groups' pictures; null before messaging is built, and in an app that keeps none. Any thread. */
+  std::shared_ptr<GroupAssets> GroupPictures() const;
+  /** The picture a group shows changed (its id). Any thread. nullptr: none. */
+  void SetOnGroupPictureChanged(std::function<void(const std::string& group_id)> callback);
   /** The profile's content store (private and public objects; Me → Storage), from Initialize to teardown. */
   std::shared_ptr<CasStore> Content() const { return content_; }
   const std::string& ProfileId() const { return profile_id_; }
@@ -1084,6 +1087,15 @@ private:
   /** The invite links this device made; may be null (a test's stores). */
   IGroupInviteLinkStore* invite_links_ = nullptr;
   std::unique_ptr<GroupInviteLinkWorkflow> group_links_;
+  /** The groups' pictures (an app without them gives no store). */
+  IGroupAssetStore* group_asset_store_ = nullptr;
+  /**
+   * Their bytes: made after group_membership_ and closed before anything it asks goes; none without a store. Read on
+   * any thread (GroupPictures: a roster changes on a worker), under group_picture_mu_.
+   */
+  std::shared_ptr<GroupAssets> group_assets_;
+  mutable std::mutex group_picture_mu_;
+  std::function<void(const std::string&)> on_group_picture_changed_;
   /** Account cards this device has checked and kept (people's PeerCards over profile.db's rows). */
   PeerCards* peer_cards_ = nullptr;
   /**
@@ -1130,6 +1142,10 @@ private:
   void SetFileCopies(ChatAttachmentUploadOptions& options, const Thread& thread, bool large);
   /** The store of our node relay `relay_id` for our account; null when it cannot be reached now. Any thread. */
   std::shared_ptr<content::NodeRelayStore> OurNodeStore(const RelayId& relay_id);
+  /** The store at one of the relays a device may ask unasked (RelayAccess::StoreRelays), over HTTPS or Amp. Any thread. */
+  std::shared_ptr<content::NodeRelayStore> StoreAt(const RelayId& relay_id);
+  void BuildGroupAssets();
+  void DropGroupAssets();
   void ResumeAttachmentNow(const std::string& thread_id, const std::string& record_id,
                            std::function<void(Roe<ThreadMessage>)> on_done,
                            std::function<bool(uint64_t done, uint64_t total)> progress,

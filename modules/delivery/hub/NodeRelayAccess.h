@@ -13,6 +13,7 @@
 #include "core/net/internal/RelayRegistrationClient.h"
 #include "core/net/ProviderReceipts.h"
 #include "core/net/RelayRegistrationsWorkflow.h"
+#include "core/net/RelayStoreTransfer.h"
 
 #include <functional>
 #include <memory>
@@ -140,7 +141,10 @@ public:
     RelayId relay_id;
     std::shared_ptr<IRelayTransport> transport;
     std::shared_ptr<IRelayAudience> audience;
+    /** On Amp; none over HTTPS. */
     std::shared_ptr<IStoreChannelOpener> opener;
+    /** Over HTTPS (an https relay's, RelayAccess::StoreReachOf). */
+    std::optional<StoreHttpsBinding> https;
     std::string account_id;
     RelayAuthSigner sign;
   };

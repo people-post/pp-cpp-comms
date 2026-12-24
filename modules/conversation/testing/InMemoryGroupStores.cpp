@@ -384,4 +384,50 @@ Roe<void> InMemoryGroupInviteLinkStore::ForgetExpiredBefore(const int64_t before
   return {};
 }
 
+namespace {
+
+/** One hold: the blob at the relay for the slot. */
+bool SameHold(const GroupAssetHold& a, const GroupAssetHold& b) {
+  return a.group_id == b.group_id && a.slot == b.slot && a.blob_id == b.blob_id && a.relay_id == b.relay_id;
+}
+
+} // namespace
+
+Roe<std::optional<StoredGroupAsset>> InMemoryGroupAssetStore::Load(const std::string& group_id,
+                                                                   const uint16_t slot) const {
+  std::lock_guard lock(mutex_);
+  const auto found = assets_.find({group_id, slot});
+  return found == assets_.end() ? std::optional<StoredGroupAsset>() : std::optional<StoredGroupAsset>(found->second);
+}
+
+Roe<void> InMemoryGroupAssetStore::Save(const StoredGroupAsset& asset) const {
+  std::lock_guard lock(mutex_);
+  assets_[{asset.group_id, asset.slot}] = asset;
+  return {};
+}
+
+Roe<void> InMemoryGroupAssetStore::Remove(const std::string& group_id, const uint16_t slot) const {
+  std::lock_guard lock(mutex_);
+  assets_.erase({group_id, slot});
+  return {};
+}
+
+Roe<std::vector<GroupAssetHold>> InMemoryGroupAssetStore::ListHolds() const {
+  std::lock_guard lock(mutex_);
+  return holds_;
+}
+
+Roe<void> InMemoryGroupAssetStore::SaveHold(const GroupAssetHold& hold) const {
+  std::lock_guard lock(mutex_);
+  std::erase_if(holds_, [&hold](const GroupAssetHold& kept) { return SameHold(kept, hold); });
+  holds_.push_back(hold);
+  return {};
+}
+
+Roe<void> InMemoryGroupAssetStore::DeleteHold(const GroupAssetHold& hold) const {
+  std::lock_guard lock(mutex_);
+  std::erase_if(holds_, [&hold](const GroupAssetHold& kept) { return SameHold(kept, hold); });
+  return {};
+}
+
 } // namespace pp::conversation

@@ -9,6 +9,9 @@ chat.group.err.invite_removed
 chat.group.err.link_gone
 chat.group.err.link_not_allowed
 chat.group.err.link_revoke_not_allowed
+chat.group.err.picture_no_relay
+chat.group.err.picture_not_set
+chat.group.err.picture_unreachable
 chat.group.err.rename_not_allowed
 chat.group.invite_expired
 chat.group.removed

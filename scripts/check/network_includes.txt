@@ -16,5 +16,3 @@ delivery/OurNodeRelays.cpp mesh/types/RelayNames.h
 delivery/OurRelaysDirectory.h mesh/types/IDirectoryClient.h
 delivery/hub/NodeRelaysWorkflow.cpp mesh/types/RelayNames.h
 messaging/hub/ContactActionDispatcher.h mesh/types/IDirectoryClient.h
-messaging/hub/ConversationsHub.h mesh/types/AddressDisclosure.h
-messaging/hub/ConversationsHub.h mesh/types/MeshConfigTypes.h

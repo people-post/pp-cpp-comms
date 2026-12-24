@@ -5,6 +5,7 @@
 #include "delivery/types/IControlLaneSeenStore.h"
 #include "delivery/types/IPeerSessionStore.h"
 #include "delivery/types/IRelayGrantStore.h"
+#include "conversation/types/IGroupAssetStore.h"
 #include "conversation/types/IGroupInviteLinkStore.h"
 #include "conversation/types/IGroupRosterStore.h"
 #include "messaging/types/IThreadLocalPrefsStore.h"
@@ -35,6 +36,8 @@ struct ProfileStores {
   std::unique_ptr<IGroupRosterStore> rosters;
   /** The invite links this device made, their secrets encrypted; none: links are made but not shown again. */
   std::unique_ptr<IGroupInviteLinkStore> invite_links;
+  /** The groups' pictures and what our account holds for them; none: groups show initials, and none can be set. */
+  std::unique_ptr<IGroupAssetStore> group_assets;
   std::unique_ptr<IThreadLocalPrefsStore> thread_prefs;
   std::unique_ptr<IThreadMentionsStore> thread_mentions;
   /** Peers' cards (people's rows; PeerCards is the logic over them). */

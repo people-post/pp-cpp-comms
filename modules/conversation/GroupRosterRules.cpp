@@ -130,6 +130,9 @@ public:
     for (const GroupRemovedMember& r : s_.removed) {
       s_removed_[r.identity] = &r;
     }
+    for (auto& [type, entry] : group_entries::Of(s_)) {
+      entries_[type] = {.entry = std::move(entry), .change = {}};
+    }
   }
 
   GroupRosterView Run(const std::vector<CheckedGroupChange>& changes) {
@@ -142,6 +145,7 @@ public:
     JudgeAdds();
     JudgeRemovesAndLeaves();
     JudgeRenames();
+    JudgeEntries();
     JudgeLinks();
     return Build();
   }
@@ -169,8 +173,10 @@ private:
         Mark(c, Status::Dropped, Reason::OtherGroup);
       } else if (folded.count(c.id) > 0) {
         Mark(c, Status::Dropped, Reason::Folded);
+        KeepForEntries(c);
       } else if (c.change.base_epoch < s_.change_floor_epoch) {
         Mark(c, Status::Dropped, Reason::TooOld);
+        KeepForEntries(c);
       } else if (s_.dissolved) {
         Mark(c, Status::Dropped, Reason::Dissolved);
       } else if (c.proof == Proof::Malformed) {
@@ -185,6 +191,13 @@ private:
       }
     }
     joining_.erase(std::string());
+  }
+
+  /** R7 judges a proved rename the statement is done with as it does a held one. */
+  void KeepForEntries(const CheckedGroupChange& c) {
+    if (c.proof == Proof::Proved && c.change.kind == Kind::Rename) {
+      settled_renames_.push_back(&c);
+    }
   }
 
   void Index() {
@@ -549,6 +562,39 @@ private:
     }
   }
 
+  /** R7, for each type on its own: the highest version, then the higher role, then the lower change id. */
+  void JudgeEntries() {
+    const group_entries::Said stated = group_entries::Of(s_);
+    std::map<uint16_t, std::tuple<uint64_t, int>> best;
+    Changes renames = renames_;
+    renames.insert(renames.end(), settled_renames_.begin(), settled_renames_.end());
+    for (const CheckedGroupChange* c : renames) {
+      group_entries::Said said = group_entries::Of(c->change);
+      std::erase_if(said, [&stated](const auto& one) {
+        const auto in = stated.find(one.first);
+        const uint64_t from = in == stated.end() ? 0 : in->second.version;
+        return one.second.version <= from || one.second.version - from > group_entries::kMaxVersionStep;
+      });
+      MemberRole role = MemberRole::Member;
+      if (said.empty() || Entitlement(
+                              *c, GroupAction::Rename, MemberRole::Member,
+                              [this](const std::string& who) { return FromRoster(who); }, &role) != Reason::None) {
+        continue;
+      }
+      for (auto& [type, entry] : said) {
+        if (!group_entries::Allows(type, role, s_.preset)) {
+          continue;
+        }
+        const std::tuple<uint64_t, int> rank{entry.version, RoleRank(role)};
+        const auto had = best.find(type);
+        if (had == best.end() || rank > had->second || (rank == had->second && c->id < entries_[type].change)) {
+          best[type] = rank;
+          entries_[type] = {.entry = std::move(entry), .change = c->id};
+        }
+      }
+    }
+  }
+
   void JudgeLinkAdds() {
     for (const GroupInviteLink& link : s_.links) {
       links_[link.link_id] = link;
@@ -682,6 +728,7 @@ private:
                          .dissolved = s_.dissolved};
     view.title = s_.dissolved ? s_.title : title_;
     view.title_version = s_.dissolved ? s_.title_version : title_version_;
+    view.entries = entries_;
     if (!s_.dissolved) {
       for (const std::string& identity : in_) {
         view.members.push_back(MemberRow(identity));
@@ -703,6 +750,8 @@ private:
   std::map<std::string, const CheckedGroupChange*> held_;
   std::map<std::string, GroupChangeVerdict> verdicts_;
   Changes adds_, renames_, link_adds_, link_revokes_;
+  /** Proved renames the statement folded or has its floor above: only an entry of theirs may still count. */
+  Changes settled_renames_;
   std::map<std::string, Changes> removes_of_, leaves_by_, kept_by_remove_, kept_by_leave_;
   /** Accounts some held add (proved or not) names: a leave by one of them may matter. */
   std::set<std::string> joining_;
@@ -715,6 +764,7 @@ private:
   std::map<std::string, const CheckedGroupChange*> joined_by_;
   std::string title_;
   uint64_t title_version_ = 0;
+  std::map<uint16_t, GroupViewEntry> entries_;
   std::map<std::string, GroupInviteLink> links_;
   /** Links whose link_add is void only because its maker is out (by id, the lowest change id's). */
   std::map<std::string, GroupInviteLink> gone_makers_links_;
@@ -814,6 +864,13 @@ const char* GroupChangeReasonToString(const GroupChangeReason reason) {
   return "?";
 }
 
+bool Settles(const GroupRosterStatement& statement, const std::string& change_id, const uint64_t base_epoch) {
+  return base_epoch < statement.change_floor_epoch ||
+         std::any_of(
+             statement.folded.begin(), statement.folded.end(),
+             [&change_id](const GroupFoldedChange& f) { return f.id == change_id; });
+}
+
 bool FoldsIn(const GroupChangeVerdict& verdict) {
   switch (verdict.status) {
     case Status::Applied:
@@ -876,6 +933,30 @@ void FoldInto(const GroupRosterStatement& current, const GroupRosterView& view, 
       next.folded.push_back({.id = id, .base_epoch = base_epoch});
     }
   }
+  next.ext = current.ext;
+  for (const auto& [type, counted] : view.entries) { // the picture's type is the lowest
+    if (counted.change.empty()) {
+      continue;
+    }
+    if (auto with = group_entries::With(next.ext, type, counted.entry.value)) {
+      next.ext = std::move(*with);
+    }
+  }
+}
+
+std::optional<GroupPicture> GroupRosterView::Picture() const {
+  const auto said = entries.find(group_entries::kPicture);
+  return said == entries.end() ? std::nullopt : group_picture::Decode(said->second.entry.value);
+}
+
+std::string GroupRosterView::EntryChange(const uint16_t type) const {
+  const auto said = entries.find(type);
+  return said == entries.end() ? std::string() : said->second.change;
+}
+
+bool GroupRosterView::KeptForAnEntry(const std::string& change_id) const {
+  return std::any_of(entries.begin(), entries.end(),
+                     [&change_id](const auto& one) { return one.second.change == change_id; });
 }
 
 bool GroupRosterView::Lists(const std::string& identity) const {

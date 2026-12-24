@@ -9,6 +9,7 @@
 // sends, in one step; a member's pair numbering restarts at 1 in a newer pair epoch.
 
 #include "conversation/testing/InMemoryConversationStore.h"
+#include "conversation/types/IGroupAssetStore.h"
 #include "conversation/types/IGroupInviteLinkStore.h"
 #include "conversation/types/IGroupRosterStore.h"
 
@@ -111,6 +112,22 @@ public:
 private:
   mutable std::mutex mutex_;
   mutable std::map<std::string, KeptInviteLink> links_;
+};
+
+/** The groups' assets and our holds, in memory. */
+class InMemoryGroupAssetStore : public IGroupAssetStore {
+public:
+  Roe<std::optional<StoredGroupAsset>> Load(const std::string& group_id, uint16_t slot) const override;
+  Roe<void> Save(const StoredGroupAsset& asset) const override;
+  Roe<void> Remove(const std::string& group_id, uint16_t slot) const override;
+  Roe<std::vector<GroupAssetHold>> ListHolds() const override;
+  Roe<void> SaveHold(const GroupAssetHold& hold) const override;
+  Roe<void> DeleteHold(const GroupAssetHold& hold) const override;
+
+private:
+  mutable std::mutex mutex_;
+  mutable std::map<std::pair<std::string, uint16_t>, StoredGroupAsset> assets_;
+  mutable std::vector<GroupAssetHold> holds_;
 };
 
 } // namespace pp::conversation

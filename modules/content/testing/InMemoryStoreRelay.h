@@ -32,7 +32,8 @@ struct ChannelState {
 /**
  * A node relay's store in memory (pp-specs contracts/relay/STORE.md), for tests and the lab: blobs by id, each
  * account's holds and use, the calls on the relay protocol (`Transport`) and the bytes protocol (`Opener`). Signatures
- * are not checked: the account is the one the call names. A registered account is active unless set otherwise.
+ * are not checked: the account is the one the call names; a get that names none reads what is held for anyone. A
+ * registered account is active unless set otherwise.
  * Thread-safe.
  */
 class InMemoryStoreRelay : public std::enable_shared_from_this<InMemoryStoreRelay> {
@@ -94,6 +95,7 @@ private:
   struct Hold {
     uint64_t byte_length = 0;
     int64_t until = 0;
+    StoreRead read = StoreRead::kAccounts;
   };
   struct Account {
     std::string standing = "active";
@@ -103,6 +105,8 @@ private:
   StoreUsage UsageOfLocked(const Account& account) const;
   Roe<RelayAnswer> HoldLocked(const Object& body);
   Account* AccountLocked(const std::string& account_id);
+  /** Some account holds the blob for anyone to read (an unsigned get). */
+  bool AnyoneMayReadLocked(const BlobId& blob_id) const;
 
   mutable std::mutex mu_;
   std::map<std::string, Account> accounts_;

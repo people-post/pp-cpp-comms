@@ -19,6 +19,9 @@ void FollowUpMembershipAfterIngest(GroupMembershipWorkflow* groups, const Member
     // We invited as a member or admin — our device signs the add and sends it.
     (void)groups->AdmitInvitee(*outcome.admit_group_id, outcome.admit_invite_nonce, outcome.admit_member);
   }
+  if (outcome.picture_group_id) {
+    groups->NotePicture(*outcome.picture_group_id);
+  }
   if (outcome.fold_group_id) {
     groups->ScheduleFold(*outcome.fold_group_id); // debounced, a burst of changes folds once
   }

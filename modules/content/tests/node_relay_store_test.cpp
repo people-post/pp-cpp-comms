@@ -3,6 +3,8 @@
 
 #include "content/NodeRelayStore.h"
 #include "content/testing/InMemoryStoreRelay.h"
+#include "content/testing/StoreHttpsFront.h"
+#include "core/net/HttpRelayTransport.h"
 #include "core/net/testing/FakeRelaySigner.h"
 
 #include <gtest/gtest.h>
@@ -173,6 +175,96 @@ TEST(NodeRelayStoreTest, AReleaseEndsTheHoldAndTheLastHoldTakesTheBlob) {
   auto again = f.store.Release(tree.id());
   ASSERT_TRUE(static_cast<bool>(again));
   EXPECT_TRUE(again->ok());
+}
+
+/** The same relay, reached over HTTPS. */
+struct HttpsFixture {
+  std::shared_ptr<testing::InMemoryStoreRelay> relay = testing::InMemoryStoreRelay::Make();
+  testing::StoreHttpsFront front{relay};
+  NodeRelayStore store{NodeRelayStore::Parts{.relay_id = *RelayId::FromRaw(std::vector<uint8_t>(kRelayIdBytes, 7)),
+                                             .transport = std::make_shared<HttpRelayTransport>(front.Origin()),
+                                             .audience = std::make_shared<FixedRelayAudience>("12D3KooWNodeRelay"),
+                                             .https = StoreHttpsBinding{.base_url = front.Origin()},
+                                             .account_id = kUs,
+                                             .sign = test::FakeRelaySigner(),
+                                             .now_ms = [] { return kNowMs; }}};
+
+  HttpsFixture() {
+    relay->limits.anyone_allowed = true;
+    relay->Register(kUs);
+  }
+};
+
+TEST(NodeRelayStoreHttpsTest, APutAGetAndAReleaseGoAsOnAmp) {
+  HttpsFixture f;
+  const std::vector<uint8_t> sealed = Pattern(2 * kBlobChunkBytes + 99);
+  const BlobTree tree = BlobIdBuilder().Update(sealed).Finish();
+  MemoryChunkSource source(sealed);
+  auto put = f.store.Put(tree, source, kNowMs + kFileHoldMs);
+  ASSERT_TRUE(static_cast<bool>(put)) << put.error().message;
+  EXPECT_TRUE(put->complete);
+  EXPECT_EQ(f.relay->BytesOf(tree.id()), sealed);
+
+  MemoryChunkSink sink;
+  auto got = f.store.Get(tree.id(), sink, StoreGetOptions{.expected_length = sealed.size()});
+  ASSERT_TRUE(static_cast<bool>(got)) << got.error().message;
+  EXPECT_TRUE(got->complete());
+  EXPECT_EQ(sink.Take(), sealed);
+
+  // Again: the relay has it whole, so no bytes go.
+  const uint64_t written = f.relay->ChunksWritten();
+  auto again = f.store.Put(tree, source, kNowMs + kFileHoldMs);
+  ASSERT_TRUE(static_cast<bool>(again)) << again.error().message;
+  EXPECT_TRUE(again->complete);
+  EXPECT_EQ(f.relay->ChunksWritten(), written);
+
+  auto released = f.store.Release(tree.id());
+  ASSERT_TRUE(static_cast<bool>(released)) << released.error().message;
+  EXPECT_FALSE(f.relay->HasWhole(tree.id()));
+}
+
+TEST(NodeRelayStoreHttpsTest, ABlobHeldForAnyoneIsReadWithoutSayingWhoReads) {
+  HttpsFixture f;
+  const std::vector<uint8_t> open_blob = Pattern(5000, 1);
+  const std::vector<uint8_t> closed_blob = Pattern(5000, 2);
+  const BlobTree open_tree = BlobIdBuilder().Update(open_blob).Finish();
+  const BlobTree closed_tree = BlobIdBuilder().Update(closed_blob).Finish();
+  MemoryChunkSource open_source(open_blob);
+  MemoryChunkSource closed_source(closed_blob);
+  ASSERT_TRUE(f.store.Put(open_tree, open_source, 0, {}, StoreRead::kAnyone)->complete);
+  ASSERT_TRUE(f.store.Put(closed_tree, closed_source, 0)->complete);
+
+  MemoryChunkSink sink;
+  auto got = f.store.Get(open_tree.id(), sink, {}, {}, StoreReader::Anyone);
+  ASSERT_TRUE(static_cast<bool>(got)) << got.error().message;
+  EXPECT_TRUE(got->complete());
+  EXPECT_EQ(sink.Take(), open_blob);
+  ASSERT_FALSE(f.front.Gets().empty());
+  for (const Object& get : f.front.Gets()) {
+    EXPECT_FALSE(get.getString("account_id").has_value()) << "the relay learns no account";
+    EXPECT_FALSE(get.getString("signature").has_value());
+  }
+  MemoryChunkSink refused;
+  auto closed = f.store.Get(closed_tree.id(), refused, {}, {}, StoreReader::Anyone);
+  ASSERT_TRUE(static_cast<bool>(closed));
+  EXPECT_EQ(closed->outcome.code, StoreCode::kBlobNotFound) << "held for accounts only";
+}
+
+TEST(NodeRelayStoreHttpsTest, WhatTheRelayDoesNotOfferComesBackAsAnOutcome) {
+  HttpsFixture f;
+  f.relay->limits.anyone_allowed = false;
+  const std::vector<uint8_t> sealed = Pattern(3000);
+  const BlobTree tree = BlobIdBuilder().Update(sealed).Finish();
+  MemoryChunkSource source(sealed);
+  auto put = f.store.Put(tree, source, 0, {}, StoreRead::kAnyone);
+  ASSERT_TRUE(static_cast<bool>(put)) << put.error().message;
+  EXPECT_EQ(put->outcome.code, StoreCode::kNotOffered);
+
+  f.front.StopServing();
+  auto none = f.store.Put(tree, source, 0);
+  ASSERT_TRUE(static_cast<bool>(none)) << none.error().message;
+  EXPECT_EQ(none->outcome.code, StoreCode::kStoreUnavailable);
+  EXPECT_EQ(none->outcome.reason, StoreUnavailableReason::kNotServed);
 }
 
 } // namespace

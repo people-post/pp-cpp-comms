@@ -138,6 +138,15 @@ public:
   };
   static Roe<GroupRenamedPayload> DecodeGroupRenamed(const std::string& detail_json);
   static Roe<GroupRenamedPayload> DecodeGroupRenamedFromMessage(const ThreadMessage& message);
+
+  /** The detail of a device's own `group_picture_changed` line; who set it is the line's sender. */
+  struct GroupPictureChangedPayload {
+    std::string group_id;
+    /** The picture was taken away. */
+    bool taken_away = false;
+  };
+  static std::string EncodeGroupPictureChanged(const GroupPictureChangedPayload& payload);
+  static Roe<GroupPictureChangedPayload> DecodeGroupPictureChangedFromMessage(const ThreadMessage& message);
   static Roe<std::string> EncodeGroupForked(const GroupForkPayload& payload);
   /**
    * The group's own "dissolved" line: `{ group_id, owner }`, no signature. The wire form is the owner-signed roster

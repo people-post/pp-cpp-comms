@@ -57,6 +57,8 @@ enum class GroupMembershipControlType {
    * the account a removal names): `{ group_id, change }`.
    */
   GroupChange,
+  /** A device's own line, never sent: the group's picture was set or taken away (G024). Refused from the wire. */
+  GroupPictureChanged,
 };
 
 /** A group has at most this many active members (the owner included; pending invites do not count). */
@@ -80,6 +82,11 @@ inline constexpr const char kGroupInviteNotAllowedError[] = "chat.group.err.invi
 inline constexpr const char kGroupInviteRemovedError[] = "chat.group.err.invite_removed";
 inline constexpr const char kGroupAlreadyMemberError[] = "chat.group.err.already_member";
 inline constexpr const char kGroupRenameNotAllowedError[] = "chat.group.err.rename_not_allowed";
+/** A picture the rules would not count: another at the highest version allowed now, by a higher role, stands. */
+inline constexpr const char kGroupPictureNotSetError[] = "chat.group.err.picture_not_set";
+/** No relay of ours offers to hold a picture every member can read, or the ones that may cannot be reached now. */
+inline constexpr const char kGroupPictureNoRelayError[] = "chat.group.err.picture_no_relay";
+inline constexpr const char kGroupPictureUnreachableError[] = "chat.group.err.picture_unreachable";
 /** Why making or revoking an invite link is refused here. */
 inline constexpr const char kGroupLinkNotAllowedError[] = "chat.group.err.link_not_allowed";
 inline constexpr const char kGroupLinkRevokeNotAllowedError[] = "chat.group.err.link_revoke_not_allowed";

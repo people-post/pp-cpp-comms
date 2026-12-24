@@ -1,0 +1,298 @@
+// A group's picture from one member's device to another's: the real membership workflow, inbound step and picture
+// bytes on each device, a relay in memory between them, and the messages carried by the test.
+#include "conversation/hub/GroupAssets.h"
+#include "conversation/hub/GroupMembershipWorkflow.h"
+#include "conversation/hub/MembershipFollowUp.h"
+
+#include "content/testing/InMemoryStoreRelay.h"
+#include "conversation/GroupMembershipCodec.h"
+#include "conversation/InboundMembership.h"
+#include "conversation/testing/InMemoryConversationStore.h"
+#include "conversation/testing/InMemoryGroupStores.h"
+#include "core/crypto/CryptoConstants.h"
+#include "core/net/SwitchableDirectoryClient.h"
+#include "core/net/testing/FakeRelaySigner.h"
+#include "core/people/OwnCards.h"
+#include "core/people/testing/InMemoryPeerCards.h"
+
+#include "common/Utilities.h"
+
+#include <gtest/gtest.h>
+
+#include <deque>
+#include <filesystem>
+#include <map>
+#include <memory>
+#include "conversation/types/Names.h"
+
+namespace pp::conversation {
+namespace {
+
+using content::NodeRelayStore;
+using content::testing::InMemoryStoreRelay;
+constexpr char kGroup[] = "group:hikers";
+
+const RelayId& TheRelay() {
+  static const RelayId id = RelayId::FromRaw(ByteVector(kRelayIdBytes, 1)).value();
+  return id;
+}
+
+std::vector<uint8_t> Png(const uint8_t n) {
+  std::vector<uint8_t> file = {0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
+  file.resize(2000, n);
+  return file;
+}
+
+/** The file a device shows; empty when it shows none. */
+std::vector<uint8_t> FileOf(const GroupAssets& assets) {
+  auto shown = assets.Picture(kGroup);
+  return shown ? std::move(shown->file) : std::vector<uint8_t>{};
+}
+
+struct Sent {
+  std::string from;
+  std::string to;
+  std::string payload_json;
+};
+
+/** What the workflow sends, for the test to carry. */
+class Post final : public IGroupMembershipMessaging {
+public:
+  Post(std::deque<Sent>& mail, InMemoryConversationStore& threads, OwnCards& own, GroupCardLookup cards)
+      : mail_(mail), threads_(threads), own_(own), cards_(std::move(cards)) {}
+
+  Roe<ThreadMessage> SendUserMessage(const std::string& thread_id, const std::string&,
+                                     const SendRelayOptions& options) override {
+    auto thread = threads_.GetThread(thread_id);
+    if (!thread || !*thread) {
+      return Error("no thread");
+    }
+    mail_.push_back(
+        {.from = me, .to = (*thread)->peer_identity_value, .payload_json = options.payload_json.value_or("")});
+    return ThreadMessage{};
+  }
+  Roe<void> SendControl(const std::string&, const ThreadMessage&, bool, bool) override { return {}; }
+  void SendControlToMany(std::vector<ControlSend>, ControlSendsDone, WorkerLane) override {}
+  Roe<void> NotifyOwnDevices(const ThreadMessage&) override { return {}; }
+  OwnCards& OwnAccountCards() override { return own_; }
+  GroupCardLookup GroupChangeCards() override { return cards_; }
+  void SurfaceGroupDissolved(const std::string&) override {}
+
+  std::string me;
+
+private:
+  std::deque<Sent>& mail_;
+  InMemoryConversationStore& threads_;
+  OwnCards& own_;
+  GroupCardLookup cards_;
+};
+
+class Party {
+public:
+  Party(const std::string& name, std::deque<Sent>& mail, std::shared_ptr<InMemoryStoreRelay> relay)
+      : dir_(std::filesystem::temp_directory_path() / ("pp_picture_flow_" + name + "_" + util::GenerateUuid())),
+        identity_((std::filesystem::create_directories(dir_), dir_.string()), name),
+        contacts_(dir_.string()),
+        relay_(std::move(relay)),
+        post_(mail, threads, own_, [](const std::string&) { return std::optional<AccountCard>(); }) {
+    EXPECT_TRUE(identity_.SetDek(ByteVector(kDataEncryptionKeySize, 7)));
+    EXPECT_TRUE(identity_.LoadOrCreate());
+    EXPECT_TRUE(threads.ListThreads());
+    id = own_.Card(util::NowUnixMs()).value().keys.account_id;
+    post_.me = id;
+    relay_->Register(id);
+    keys_local_.account_id = [this]() -> Roe<std::string> { return id; };
+    pictures = std::make_unique<GroupAssets>(
+        assets, GroupAssets::Ports{
+                    .relays = []() { return std::vector<GroupAssets::Relay>{{TheRelay(), true}}; },
+                    .store = [this](const RelayId&) { return Store(); },
+                    .groups = []() { return std::vector<std::string>{kGroup}; },
+                    .counted = [this](const std::string& group) { return groups.PictureOf(group); },
+                    .may_set = [this](const std::string& group) { return groups.MaySetPicture(group); },
+                    .sign = [this](const std::string& group, const std::optional<content::SealedPicture>& picture,
+                                   const std::vector<RelayId>& at) { return groups.SignPicture(group, picture, at); },
+                    .changed = [](const std::string&) {},
+                    .post = [this](std::function<void()> job) { jobs_.push_back(std::move(job)); },
+                    .later = [](int64_t, std::function<void()>) {},
+                    .now_ms = []() { return util::NowUnixMs(); },
+                    .monotonic_ms = [this]() { return monotonic += GroupAssets::kFetchGapMs; }});
+    groups.SetOnPicture([this](const std::string& group) { pictures->Follow(group); });
+  }
+  ~Party() {
+    pictures.reset();
+    std::error_code ec;
+    std::filesystem::remove_all(dir_, ec);
+  }
+
+  /** The group as `owner` has it, with its members; the statement comes by Take. */
+  void Knows(const Party& owner, const std::vector<const Party*>& members) {
+    GroupMetadata metadata;
+    metadata.group_id = kGroup;
+    metadata.owner_identity = owner.id;
+    metadata.title = "Hikers";
+    ASSERT_TRUE(roster.UpsertMetadata(metadata));
+    for (const Party* member : members) {
+      ASSERT_TRUE(roster.UpsertMember(
+          kGroup, {.member_identity = member->id, .role = member == &owner ? MemberRole::Owner : MemberRole::Member}));
+    }
+    ASSERT_TRUE(threads.FindOrCreateGroupThread(kGroup, "Hikers", {}));
+  }
+
+  Roe<void> Take(const Sent& sent) {
+    ThreadMessage message;
+    message.id = util::GenerateUuid();
+    message.content_type = ChatContentType::System;
+    message.payload_json = sent.payload_json;
+    message.sender_contact_id = sent.from;
+    MembershipOutcome outcome;
+    auto applied = inbound_.Apply(message, sent.from, &outcome);
+    FollowUpMembershipAfterIngest(&groups, outcome);
+    return applied;
+  }
+
+  void Work() {
+    while (!jobs_.empty()) {
+      auto job = std::move(jobs_.front());
+      jobs_.pop_front();
+      job();
+    }
+  }
+
+  /** The kinds of the lines in the group's chat. */
+  std::vector<GroupMembershipControlType> Lines() {
+    std::vector<GroupMembershipControlType> kinds;
+    const auto thread = threads.FindGroupThread(kGroup).value();
+    const auto rows = threads.GetMessages(thread->id).value();
+    for (const ThreadMessage& row : rows) {
+      if (const auto kind = GroupMembershipCodec::ControlTypeFromMessage(row)) {
+        kinds.push_back(*kind);
+      }
+    }
+    return kinds;
+  }
+
+private:
+  std::shared_ptr<NodeRelayStore> Store() {
+    return std::make_shared<NodeRelayStore>(
+        NodeRelayStore::Parts{.relay_id = TheRelay(),
+                              .transport = relay_->Transport(),
+                              .audience = std::make_shared<FixedRelayAudience>("12D3KooWRelay"),
+                              .opener = relay_->Opener(),
+                              .account_id = id,
+                              .sign = test::FakeRelaySigner(),
+                              .now_ms = []() { return util::NowUnixMs(); }});
+  }
+
+  std::filesystem::path dir_;
+  IdentityStore identity_;
+  ContactsStore contacts_;
+  std::shared_ptr<InMemoryStoreRelay> relay_;
+  InMemoryPeerCardStore card_rows_;
+  PeerCards cards_{card_rows_};
+  PeerSigningKeyStore signing_keys_;
+  PeerKemKeyStore kem_keys_;
+  SwitchableDirectoryClient directory_;
+  AccountKeyResolver keys_{signing_keys_, kem_keys_, cards_, directory_};
+  OwnCards own_{identity_, keys_};
+  std::deque<std::function<void()>> jobs_;
+  LocalKeys keys_local_;
+  InboundSender sender_{[](const std::string&) { return std::optional<AccountCard>(); }};
+
+public:
+  std::string id;
+  int64_t monotonic = 0;
+  InMemoryConversationStore threads;
+  InMemoryGroupRosterStore roster{threads};
+  InMemoryGroupAssetStore assets;
+
+private:
+  GroupInviteGate gate_{[](const std::string&) { return GroupInviteGate::InviterStanding::Contact; }, roster};
+  Post post_;
+  InboundMembership inbound_{threads, roster, sender_, keys_local_};
+
+public:
+  GroupMembershipWorkflow groups{threads, contacts_, identity_, roster, gate_, post_, keys_};
+  std::unique_ptr<GroupAssets> pictures;
+};
+
+class GroupPictureFlowTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    relay_->limits.anyone_allowed = true;
+    const std::vector<const Party*> all = {&alice, &bob, &carol};
+    for (Party* p : {&alice, &bob, &carol}) {
+      p->Knows(alice, all);
+    }
+    ASSERT_TRUE(alice.groups.SignAndSendRoster(kGroup));
+    Carry();
+  }
+
+  /** Every message to whom it is for, and what each device then does. */
+  void Carry() {
+    while (!mail_.empty()) {
+      const Sent sent = mail_.front();
+      mail_.pop_front();
+      for (Party* p : {&alice, &bob, &carol}) {
+        if (p->id == sent.to) {
+          const auto taken = p->Take(sent);
+          EXPECT_TRUE(taken) << taken.error().message;
+        }
+      }
+    }
+    for (Party* p : {&alice, &bob, &carol}) {
+      p->Work();
+    }
+  }
+
+  std::deque<Sent> mail_;
+  std::shared_ptr<InMemoryStoreRelay> relay_ = InMemoryStoreRelay::Make();
+  Party alice{"alice", mail_, relay_};
+  Party bob{"bob", mail_, relay_};
+  Party carol{"carol", mail_, relay_};
+};
+
+TEST_F(GroupPictureFlowTest, AMembersPictureReachesEveryoneAndStaysOnceTheOwnerFoldedIt) {
+  using Kind = GroupMembershipControlType;
+  const auto set = bob.pictures->SetPicture(kGroup, Png(1));
+  ASSERT_TRUE(set) << set.error().message;
+  Carry();
+  for (Party* p : {&alice, &bob, &carol}) {
+    EXPECT_EQ(FileOf(*p->pictures), Png(1));
+    EXPECT_EQ(p->Lines(), std::vector<Kind>{Kind::GroupPictureChanged}) << "one line, and none about the title";
+    EXPECT_EQ(p->roster.LoadMetadata(kGroup).value()->title, "Hikers");
+  }
+
+  ASSERT_TRUE(alice.groups.FoldNow(kGroup).value());
+  Carry();
+  EXPECT_FALSE(alice.groups.FoldNow(kGroup).value()) << "said once";
+  for (Party* p : {&alice, &bob, &carol}) {
+    EXPECT_TRUE(p->roster.ListGroupChanges(kGroup).value().empty());
+    EXPECT_EQ(FileOf(*p->pictures), Png(1));
+    EXPECT_EQ(p->Lines().size(), 1u);
+  }
+  EXPECT_EQ(bob.assets.ListHolds().value().size(), 1u) << "bob's account holds it on";
+
+  ASSERT_TRUE(alice.pictures->SetPicture(kGroup, Png(2))); // the owner's goes the same way
+  Carry();
+  EXPECT_EQ(FileOf(*carol.pictures), Png(2));
+  EXPECT_TRUE(bob.assets.ListHolds().value().empty()) << "another counts: bob's is let go";
+
+  ASSERT_TRUE(carol.pictures->ClearPicture(kGroup));
+  Carry();
+  for (Party* p : {&alice, &bob, &carol}) {
+    EXPECT_FALSE(p->pictures->Picture(kGroup));
+    EXPECT_EQ(p->Lines().size(), 3u);
+  }
+}
+
+TEST_F(GroupPictureFlowTest, APictureLineFromTheWireIsRefused) {
+  const auto line = GroupMembershipCodec::BuildSystemMessage(
+      "direct", GroupMembershipControlType::GroupPictureChanged, "x",
+      GroupMembershipCodec::EncodeGroupPictureChanged({.group_id = kGroup}), bob.id);
+  ASSERT_TRUE(line);
+  EXPECT_FALSE(carol.Take({.from = bob.id, .to = carol.id, .payload_json = line->payload_json}));
+  EXPECT_TRUE(carol.Lines().empty());
+}
+
+} // namespace
+} // namespace pp::conversation

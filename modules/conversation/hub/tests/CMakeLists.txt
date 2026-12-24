@@ -1,2 +1,2 @@
 pp_comms_add_folder_tests(pp_conversation_hub pp_conversation_hub_test
-  LINK_LIBS pp_conversation_testing)
+  LINK_LIBS pp_conversation_testing pp_content_testing pp_core_people_testing)
