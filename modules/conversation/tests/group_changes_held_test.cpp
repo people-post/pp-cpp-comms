@@ -9,6 +9,8 @@
 
 #include <gtest/gtest.h>
 
+#include <set>
+
 #include "conversation/types/Names.h"
 
 namespace pp::conversation {
@@ -255,6 +257,61 @@ TEST_F(GroupChangesHeldTest, WhatOneFoldCannotNameIsNamedByTheNextAndNothingName
   EXPECT_EQ(second.change_floor_epoch, 40u);
 }
 
+TEST_F(GroupChangesHeldTest, WhatAFoldLeavesForTheNextIsNotInItsStatementAndNothingCountsTwice) {
+  // More than one statement names: people joined by a link, a removal, a leave, renames and a picture among them.
+  Device owner(hikers);
+  Device member(hikers);
+  GroupRosterStatement start = hikers.Statement(1);
+  start.links = {
+      {.link_id = "L1", .secret_hash = "h", .maker = carol.Id(), .expires_at = kNowMs + 1'000'000, .max_uses = 0}};
+  start = test::SignedStatement(alice, start);
+  std::vector<GroupChange> all;
+  for (int n = 0; n < 30; ++n) {
+    all.push_back(carol.AddByLink("account:joined-" + std::to_string(n), "L1"));
+  }
+  all.push_back(bob.Remove(hikers.erin.Id()));
+  all.push_back(dave.Leave());
+  all.push_back(carol.SetsPicture(test::PictureAt(1), "Hikers", 1));
+  for (int n = 0; n < 700; ++n) {
+    all.push_back(carol.Rename("T" + std::to_string(n), 2 + static_cast<uint64_t>(n % 5)));
+  }
+  for (Device* d : {&owner, &member}) {
+    d->Hears(start);
+  }
+  for (const GroupChange& c : all) { // held whatever the room says
+    ASSERT_TRUE(owner.roster.UpsertGroupChange(
+        {.group_id = kGroupId, .change_id = grc::Id(c), .change_json = DumpJson(grc::ToJson(c))}));
+  }
+  std::set<std::string> settled;
+  int folds = 0;
+  for (; owner.HoldsFoldable(); ++folds) {
+    ASSERT_LT(folds, 5);
+    const GroupRosterStatement next = owner.Folds();
+    member.Hears(next);
+    for (const GroupChange& c : all) { // what a statement holds of a change, it is done with
+      if (Settles(next, grc::Id(c), c.base_epoch)) {
+        settled.insert(grc::Id(c));
+      }
+      const bool in_it = c.kind == GroupChangeKind::Add      ? next.Lists(c.member)
+                         : c.kind == GroupChangeKind::Remove ? !next.Lists(c.member)
+                         : c.kind == GroupChangeKind::Leave
+                             ? !next.Lists(c.signer)
+                             : c.title == next.title && c.title_version == next.title_version && next.title != "Hikers";
+      EXPECT_TRUE(!in_it || settled.contains(grc::Id(c))) << "fold " << folds << " " << grc::KindToString(c.kind);
+    }
+  }
+  EXPECT_EQ(folds, 2);
+  EXPECT_EQ(settled.size(), all.size());
+  const GroupRosterStatement last = *grs::Held(owner.Metadata());
+  ASSERT_EQ(last.links.size(), 1u);
+  EXPECT_EQ(last.links[0].uses, 30u) << "each joined once";
+  EXPECT_EQ(last.title_version, 6u);
+  EXPECT_EQ(last.members.size(), 3u + 30u);
+  EXPECT_TRUE(group_picture::Of(last));
+  EXPECT_EQ(member.State(), owner.State());
+  EXPECT_EQ(member.Title(), owner.Title());
+}
+
 TEST_F(GroupChangesHeldTest, ChangesThatSayALaterEpochAreNamedSomeAtATime) {
   Device owner(hikers);
   owner.Hears(hikers.Statement(1, "Hikers", 40));
@@ -297,7 +354,12 @@ TEST_F(GroupChangesHeldTest, AnAskThatChangedNothingWaitsLongerForTheSameReason)
   EXPECT_TRUE(limiter.Allow(kGroupId, now, moved)) << "another state is another reason";
   moved.theirs.changes_hash = "theirs, moved";
   EXPECT_FALSE(limiter.Allow(kGroupId, now + 1, moved)) << "still one per gap, whatever the reason";
-  EXPECT_TRUE(limiter.Allow(kGroupId, now + Limiter::kCatchUpGapMs)) << "with no reason given, the gap alone";
+  now += Limiter::kCatchUpGapMs;
+  EXPECT_TRUE(limiter.Allow(kGroupId, now)) << "with no reason given, the gap alone";
+  now += Limiter::kCatchUpGapMs;
+  EXPECT_FALSE(limiter.Allow(kGroupId, now, same));
+  limiter.Forget(kGroupId); // a card came: what the ask brings may count now
+  EXPECT_TRUE(limiter.Allow(kGroupId, now, same));
 }
 
 TEST_F(GroupChangesHeldTest, ASignatureIsCheckedOnceAndOnlyTheSameOneIsRemembered) {

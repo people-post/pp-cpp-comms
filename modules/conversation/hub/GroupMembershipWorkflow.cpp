@@ -2428,6 +2428,7 @@ void GroupMembershipWorkflow::OnChangesApplied(const std::string& group_id, cons
 
 void GroupMembershipWorkflow::RecheckChangesBy(const std::string& account) {
   for (const std::string& group_id : group_roster_sync::GroupsWithChangesBy(roster_, account)) {
+    catch_up_limiter_.Forget(group_id); // an add of theirs may count now, and what its newcomer signed with it
     auto applied = group_roster_sync::ApplyView(roster_, group_id, ChangeCards(), util::NowUnixMs());
     if (!applied) {
       log().warning << "recheck failed group=" << group_id << ": " << applied.error().message;

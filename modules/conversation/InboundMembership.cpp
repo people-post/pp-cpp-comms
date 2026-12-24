@@ -119,23 +119,18 @@ void InboundMembership::FinishView(const std::string& group_id, group_roster_syn
   }
 }
 
-void InboundMembership::KeepChangeNewcomer(ThreadMessage& message, const GroupChange& change,
-                                           const std::string& local_account) const {
+std::optional<group_roster_sync_codec::ChangeNewcomer> InboundMembership::TakeNewcomer(ThreadMessage& message,
+                                                                                       const GroupChange& change) {
   auto detail = group_roster_sync_codec::DetailOf(message);
   auto newcomer = detail ? group_roster_sync_codec::NewcomerIn(*detail) : std::nullopt;
-  if (!newcomer) {
-    return;
+  if (newcomer) {
+    // What is stored keeps the change, not the card (it is kept as a card).
+    Object payload;
+    payload.set("control_type", GroupMembershipControlTypeToWire(GroupMembershipControlType::GroupChange));
+    payload.set("detail", group_roster_sync_codec::EncodeChange(change));
+    message.payload_json = DumpJson(payload);
   }
-  auto in = group_roster_.IsMember(change.group_id, change.member);
-  if (change.kind == GroupChangeKind::Add && newcomer->member_identity == change.member &&
-      change.member != local_account && in && *in && on_roster_member_) {
-    on_roster_member_({.member_identity = newcomer->member_identity, .card = newcomer->card});
-  }
-  // What is stored keeps the change, not the card (it is kept as a card).
-  Object payload;
-  payload.set("control_type", GroupMembershipControlTypeToWire(GroupMembershipControlType::GroupChange));
-  payload.set("detail", group_roster_sync_codec::EncodeChange(change));
-  message.payload_json = DumpJson(payload);
+  return newcomer;
 }
 
 Roe<void> InboundMembership::ApplyGroupChange(ThreadMessage& message, const std::string& actor_identity,
@@ -167,71 +162,129 @@ Roe<void> InboundMembership::ApplyGroupChange(ThreadMessage& message, const std:
   }
   // MC001 2: signed over a newer statement than ours, it shows this device is behind (whether or not it counts here).
   NoteChangeBase(*change, actor_identity, outcome);
+  const std::string group_id = change->group_id;
+  Came came{.newcomer = TakeNewcomer(message, *change), .from = actor_identity};
+  came.change = std::move(*change);
+  if (const int64_t wait = later_ ? spacer_.WaitMs(group_id) : 0; wait > 0) {
+    return Queue(std::move(came), wait);
+  }
+  const std::string id = group_change::Id(came.change);
+  std::vector<Came> all = TakeQueued(group_id);
+  all.push_back(std::move(came));
+  auto taken = TakeIn(group_id, std::move(all), local_account, outcome);
+  if (!taken) {
+    return taken.error();
+  }
+  if (taken->refused.contains(id)) {
+    return Error("group_change: it does not prove itself (forged, damaged, or the group holds too many)");
+  }
+  return {};
+}
+
+Roe<void> InboundMembership::Queue(Came came, const int64_t wait_ms) const {
+  const std::string group_id = came.change.group_id;
+  const bool listed = group_roster_sync::Lists(group_roster_, group_id, came.change.signer);
+  bool first = false;
+  {
+    std::lock_guard lock(queue_mutex_);
+    std::vector<Came>& queue = queued_[group_id];
+    // The room of a group's changes, shared as there: people it does not list take none from those it does.
+    const auto taken =
+        listed
+            ? static_cast<size_t>(std::count_if(queue.begin(), queue.end(), [](const Came& one) { return one.listed; }))
+            : queue.size();
+    if (taken >= group_roster_sync::kMaxHeldChanges) {
+      return Error("group_change: too many of the group's changes wait");
+    }
+    first = queue.empty();
+    came.listed = listed;
+    queue.push_back(std::move(came));
+  }
+  if (first) {
+    later_(group_id, wait_ms);
+  }
+  return {};
+}
+
+std::vector<InboundMembership::Came> InboundMembership::TakeQueued(const std::string& group_id) const {
+  std::lock_guard lock(queue_mutex_);
+  auto queued = queued_.extract(group_id);
+  return queued ? std::move(queued.mapped()) : std::vector<Came>{};
+}
+
+Roe<bool> InboundMembership::TakeInQueued(const std::string& group_id, MembershipOutcome* outcome) const {
+  std::vector<Came> all = TakeQueued(group_id);
+  if (all.empty()) {
+    return false; // a change that came once the wait was over took them in
+  }
+  const auto local = local_keys_.account_id();
+  auto taken = TakeIn(group_id, std::move(all), local ? *local : std::string(), outcome);
+  if (!taken) {
+    return taken.error();
+  }
+  return taken->wrote;
+}
+
+Roe<InboundMembership::Taken> InboundMembership::TakeIn(const std::string& group_id, std::vector<Came> all,
+                                                        const std::string& local_account,
+                                                        MembershipOutcome* outcome) const {
   const int64_t now_ms = util::NowUnixMs();
-  if (const int64_t wait = outcome ? spacer_.WaitMs(change->group_id) : 0; wait > 0) {
-    return HoldInBurst(*change, now_ms, wait, *outcome);
-  }
-  auto received = spacer_.Run(change->group_id, [&] {
-    return group_roster_sync::ReceiveChange(group_roster_, *change, sender_.AccountCards(), now_ms);
-  });
-  if (!received) {
-    return received.error();
-  }
-  if (received->held == group_roster_sync::ChangeHeld::Refused) {
-    return Error("group_change: it does not prove itself (forged, damaged, or the group holds too many)");
-  }
-  if (received->held == group_roster_sync::ChangeHeld::UnknownSigner) {
-    LogRefused("group change", "by someone the group does not know", change->group_id, actor_identity);
-    return {}; // one that came before its signer's add comes again by catch-up
-  }
-  if (received->held == group_roster_sync::ChangeHeld::NoCard) {
-    sender_.AskForCard(change->signer, change->signer_device, now_ms); // verified once its card is here
-  }
-  if (received->held == group_roster_sync::ChangeHeld::Proved && change->signer_card &&
-      change->signer_card->keys.account_id == change->signer && VerifyAccountCard(*change->signer_card, now_ms)) {
-    sender_.KeepCard(*change->signer_card); // newer than ours, it is kept
-  }
-  log().info << "group change " << group_change::KindToString(change->kind) << " group_id=" << change->group_id
-             << " by=" << change->signer
-             << (received->held == group_roster_sync::ChangeHeld::NoCard ? " (no card yet)" : "");
-  // Whether it counted here, and whether the account it is about is still listed after it (VerdictLine).
-  log().info << "group change verdict " << group_roster_sync::VerdictLine(*change, received->applied.view);
-  FinishView(change->group_id, received->applied, local_account, outcome);
-  KeepChangeNewcomer(message, *change, local_account);
-  return {};
-}
-
-Roe<void> InboundMembership::HoldInBurst(const GroupChange& change, const int64_t now_ms, const int64_t wait_ms,
-                                         MembershipOutcome& outcome) const {
-  auto held = group_roster_sync::HoldChange(group_roster_, change, sender_.AccountCards(), now_ms);
-  if (!held) {
-    return held.error();
-  }
-  if (*held == group_roster_sync::ChangeHeld::Refused) {
-    return Error("group_change: it does not prove itself (forged, damaged, or the group holds too many)");
-  }
-  // A card is asked for only for a member: whether the group knows anyone else shows once it is recomputed.
-  if (auto member = group_roster_.IsMember(change.group_id, change.signer);
-      *held == group_roster_sync::ChangeHeld::NoCard && member && *member) {
-    sender_.AskForCard(change.signer, change.signer_device, now_ms);
-  }
-  if (spacer_.Owe(change.group_id)) {
-    outcome.recompute_group_id = change.group_id;
-    outcome.recompute_in_ms = wait_ms;
-  }
-  return {};
-}
-
-Roe<void> InboundMembership::Recompute(const std::string& group_id, MembershipOutcome* outcome) const {
-  auto applied = spacer_.Run(group_id, [&] {
-    return group_roster_sync::ApplyView(group_roster_, group_id, sender_.AccountCards(), util::NowUnixMs());
+  Taken taken;
+  auto applied = spacer_.Run(group_id, [&]() -> Roe<group_roster_sync::GroupViewApplied> {
+    const auto lock = IGroupRosterStore::LockForUpdate(); // what is held has been through the view, for everyone else
+    for (Came& one : all) {
+      auto held = group_roster_sync::HoldChange(group_roster_, one.change, sender_.AccountCards(), now_ms);
+      if (!held) {
+        return held.error();
+      }
+      one.held = *held;
+      if (*held == group_roster_sync::ChangeHeld::Refused) {
+        taken.refused.insert(group_change::Id(one.change));
+      }
+    }
+    return group_roster_sync::ApplyView(group_roster_, group_id, sender_.AccountCards(), now_ms);
   });
   if (!applied) {
     return applied.error();
   }
-  const auto local = local_keys_.account_id();
-  FinishView(group_id, *applied, local ? *local : std::string(), outcome);
-  return {};
+  taken.wrote = applied->new_title || applied->picture_change || !applied->newly_applied.empty() ||
+                !applied->gone.empty() || !applied->joined.empty();
+  FinishView(group_id, *applied, local_account, outcome);
+  for (const Came& one : all) {
+    FinishChange(one, applied->view, local_account, now_ms);
+  }
+  return taken;
+}
+
+void InboundMembership::FinishChange(const Came& came, const std::optional<GroupRosterView>& view,
+                                     const std::string& local_account, const int64_t now_ms) const {
+  using group_roster_sync::ChangeHeld;
+  const GroupChange& change = came.change;
+  if (came.held == ChangeHeld::Refused) {
+    LogRefused("group change", "it does not prove itself, or the group holds too many", change.group_id, came.from);
+    return;
+  }
+  if (view && !view->known.contains(change.signer)) {
+    LogRefused("group change", "by someone the group does not know", change.group_id, came.from);
+    return; // one that came before its signer's add comes again by catch-up
+  }
+  if (came.held == ChangeHeld::NoCard) {
+    sender_.AskForCard(change.signer, change.signer_device, now_ms); // verified once its card is here
+  }
+  if (came.held == ChangeHeld::Proved && change.signer_card && change.signer_card->keys.account_id == change.signer &&
+      VerifyAccountCard(*change.signer_card, now_ms)) {
+    sender_.KeepCard(*change.signer_card); // newer than ours, it is kept
+  }
+  log().info << "group change " << group_change::KindToString(change.kind) << " group_id=" << change.group_id
+             << " by=" << change.signer << (came.held == ChangeHeld::NoCard ? " (no card yet)" : "");
+  // Whether it counted here, and whether the account it is about is still listed after it (VerdictLine).
+  log().info << "group change verdict " << group_roster_sync::VerdictLine(change, view);
+  if (came.newcomer && change.kind == GroupChangeKind::Add && came.newcomer->member_identity == change.member &&
+      change.member != local_account && on_roster_member_) {
+    if (auto in = group_roster_.IsMember(change.group_id, change.member); in && *in) {
+      on_roster_member_({.member_identity = came.newcomer->member_identity, .card = came.newcomer->card});
+    }
+  }
 }
 
 Roe<void> InboundMembership::ApplyJoinBundle(ThreadMessage& message,

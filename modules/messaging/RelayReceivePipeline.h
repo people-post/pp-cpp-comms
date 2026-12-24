@@ -134,6 +134,8 @@ public:
   void SetOnRosterMember(std::function<void(const GroupMembershipCodec::MemberJoinedEntry&)> callback) {
     threads_.Membership().SetOnRosterMember(std::move(callback));
   }
+  /** InboundMembership::SetTakeInLater, for whichever path a change comes by. */
+  void SetTakeInLater(InboundMembership::Later later) { threads_.Membership().SetTakeInLater(std::move(later)); }
   /** Called after a sender's retract wiped one of their messages here (`original` = the row before). */
   void SetOnMessageRetracted(
       std::function<void(const std::string& thread_id, const ThreadMessage& original)> callback) {
@@ -161,7 +163,7 @@ public:
    * sync state through it too (ThreadTimelineIngest::UpdateSyncState), so neither drops the other's write.
    */
   ThreadTimelineIngest& Timeline() { return threads_.Timeline(); }
-  /** The membership step (a group's recompute that waited out a burst). */
+  /** The membership step (a group's changes that queued in a burst). */
   const InboundMembership& Membership() const { return threads_.Membership(); }
 
   RelayReceiveOutcome ProcessEnvelope(const RelayEnvelope& envelope, const std::string& local_account_id,

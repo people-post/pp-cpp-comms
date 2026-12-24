@@ -197,6 +197,8 @@ void MeshDeliveryOrchestrator::WireReceivePipeline(GroupInviteGate* invite_gate)
       });
   receive_pipeline_->SetAccountCardFloor(
       [this](const std::string& account_id) { return account_keys_.CardFloor(account_id); });
+  receive_pipeline_->SetTakeInLater(
+      [this](const std::string& group_id, const int64_t delay_ms) { TakeInQueuedLater(group_id, delay_ms); });
   receive_pipeline_->SetOnRosterMember([this](const GroupMembershipCodec::MemberJoinedEntry& member) {
     if (member.card) {
       if (auto kept =
@@ -861,15 +863,6 @@ void MeshDeliveryOrchestrator::NoteVerifiedSender(const RelayEnvelope& envelope,
   }
 }
 
-void MeshDeliveryOrchestrator::FollowUpMembership(const RelayReceiveOutcome& outcome) {
-  FollowUpMembershipAfterIngest(groups_, outcome);
-  if (outcome.recompute_group_id) {
-    PostLater(outcome.recompute_in_ms, [this, group_id = *outcome.recompute_group_id, tell = BoundNotice()]() {
-      RecomputeGroup(group_id, tell);
-    });
-  }
-}
-
 std::function<void(const MeshDeliveryOrchestrator::BackgroundNotice&)> MeshDeliveryOrchestrator::BoundNotice() {
   return copies_lifetime_.Bind([this](const BackgroundNotice& notice) {
     if (on_background_unread_) {
@@ -878,17 +871,27 @@ std::function<void(const MeshDeliveryOrchestrator::BackgroundNotice&)> MeshDeliv
   });
 }
 
-void MeshDeliveryOrchestrator::RecomputeGroup(const std::string& group_id,
-                                              const std::function<void(const BackgroundNotice&)>& tell) {
-  RelayReceiveOutcome outcome;
-  if (auto done = receive_pipeline_->Membership().Recompute(group_id, &outcome); !done) {
-    log().warning << "group not recomputed group=" << group_id << ": " << done.error().message;
-    return;
-  }
-  FollowUpMembershipAfterIngest(groups_, outcome);
-  if (auto notice = NoteEventAboutUs(outcome)) {
-    AppRuntime::PostUI([tell, notice = std::move(*notice)]() { tell(notice); });
-  }
+void MeshDeliveryOrchestrator::TakeInQueuedLater(const std::string& group_id, const int64_t delay_ms) {
+  auto refresh = copies_lifetime_.Bind([this]() {
+    if (on_messages_changed_) {
+      on_messages_changed_();
+    }
+  });
+  PostLater(delay_ms, [this, group_id, tell = BoundNotice(), refresh = std::move(refresh)]() {
+    RelayReceiveOutcome outcome;
+    const auto wrote = receive_pipeline_->Membership().TakeInQueued(group_id, &outcome);
+    if (!wrote) {
+      log().warning << "queued group changes not taken in group=" << group_id << ": " << wrote.error().message;
+      return;
+    }
+    FollowUpMembershipAfterIngest(groups_, outcome);
+    if (auto notice = NoteEventAboutUs(outcome)) {
+      AppRuntime::PostUI([tell, notice = std::move(*notice)]() { tell(notice); });
+    }
+    if (*wrote) {
+      AppRuntime::PostUI(refresh); // the lines, the title and the roster came after the ingest's own refresh
+    }
+  });
 }
 
 void MeshDeliveryOrchestrator::PostLater(const int64_t delay_ms, std::function<void()> job) {
@@ -896,16 +899,6 @@ void MeshDeliveryOrchestrator::PostLater(const int64_t delay_ms, std::function<v
   AppRuntime::ScheduleCoordinatorOneShot(
       std::chrono::milliseconds(delay_ms),
       [bound = copies_lifetime_.Bind(std::move(job))]() { AppRuntime::PostWorkerNormal(bound); });
-}
-
-void MeshDeliveryOrchestrator::RecomputeHeldGroups() {
-  auto groups = group_roster_.ListGroupsWithChanges();
-  if (!groups) {
-    return;
-  }
-  for (const std::string& group_id : *groups) {
-    RecomputeGroup(group_id, BoundNotice());
-  }
 }
 
 void MeshDeliveryOrchestrator::ReplayHeldControl(const std::string& account) {
@@ -921,7 +914,7 @@ void MeshDeliveryOrchestrator::ReplayHeldControl(const std::string& account) {
     for (const auto& replayed : receive_pipeline_->ReplayHeldControl(account, identity->account_id)) {
       const RelayReceiveOutcome& outcome = replayed.outcome;
       NoteVerifiedSender(replayed.envelope, outcome.sender_verified);
-      FollowUpMembership(outcome);
+      FollowUpMembershipAfterIngest(groups_, outcome);
       if (outcome.from_sibling && on_sibling_notice_) {
         on_sibling_notice_();
       }
@@ -1070,7 +1063,7 @@ void MeshDeliveryOrchestrator::HandleDirectInbound(RelayEnvelope envelope, const
   if (outcome.sender_verified) {
     card_service_.NoteDevice(envelope.sender_contact_id, from_peer_id);
   }
-  FollowUpMembership(outcome);
+  FollowUpMembershipAfterIngest(groups_, outcome);
   MaybeSurfaceReceiveFailure(outcome);
   if (outcome.show_card_to) {
     ShowCardTo(*outcome.show_card_to);
@@ -2488,7 +2481,7 @@ void MeshDeliveryOrchestrator::IngestRelayEnvelope(const RelayEnvelope& envelope
     notes.changed = true; // a copy through another relay changes nothing else
   }
   NoteVerifiedSender(envelope, outcome.sender_verified);
-  FollowUpMembership(outcome);
+  FollowUpMembershipAfterIngest(groups_, outcome);
   if (outcome.from_sibling && on_sibling_notice_) {
     on_sibling_notice_();
   }

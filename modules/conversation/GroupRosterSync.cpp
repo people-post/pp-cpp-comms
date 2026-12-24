@@ -98,19 +98,12 @@ KnownFacts& Facts() {
   return facts;
 }
 
-/**
- * Whether there is room for one more change by `signer` beside `stored`. The accounts the statement lists (as members or
- * as removed) and those on the roster now have the whole of it to themselves. With no statement held, everyone does.
- */
-bool HasRoom(IGroupRosterStore& roster, const GroupMetadata& metadata, const std::vector<StoredGroupChange>& stored,
-             const std::string& signer) {
-  if (stored.size() < kMaxHeldChanges) {
-    return true;
-  }
+/** The accounts the statement lists, as members or as removed, and those on the roster now; none with no statement. */
+std::optional<std::set<std::string>> Listed(IGroupRosterStore& roster, const GroupMetadata& metadata) {
   const std::optional<GroupRosterStatement> held = Held(metadata);
   const auto members = roster.ListMembers(metadata.group_id);
   if (!held || !members) {
-    return false;
+    return std::nullopt;
   }
   std::set<std::string> listed;
   for (const GroupRosterStatementMember& m : held->members) {
@@ -122,12 +115,22 @@ bool HasRoom(IGroupRosterStore& roster, const GroupMetadata& metadata, const std
   for (const GroupRosterMember& m : *members) {
     listed.insert(m.member_identity);
   }
-  if (!listed.contains(signer)) {
+  return listed;
+}
+
+/** Whether there is room for one more change by `signer` beside `stored`: the listed have all of it to themselves. */
+bool HasRoom(IGroupRosterStore& roster, const GroupMetadata& metadata, const std::vector<StoredGroupChange>& stored,
+             const std::string& signer) {
+  if (stored.size() < kMaxHeldChanges) {
+    return true;
+  }
+  const std::optional<std::set<std::string>> listed = Listed(roster, metadata);
+  if (!listed || !listed->contains(signer)) {
     return false;
   }
   const auto theirs = std::count_if(stored.begin(), stored.end(), [&listed](const StoredGroupChange& row) {
     const std::optional<ChangeFacts> facts = Facts().Of(row);
-    return facts && listed.contains(facts->signer);
+    return facts && listed->contains(facts->signer);
   });
   return static_cast<size_t>(theirs) < kMaxHeldChanges;
 }
@@ -307,6 +310,12 @@ std::optional<GroupRosterStatement> Held(const GroupMetadata& metadata) {
     return std::nullopt;
   }
   return std::move(*statement);
+}
+
+bool Lists(IGroupRosterStore& roster, const std::string& group_id, const std::string& account) {
+  const auto metadata = roster.LoadMetadata(group_id);
+  const auto listed = metadata && *metadata ? Listed(roster, **metadata) : std::nullopt;
+  return !listed || listed->contains(account);
 }
 
 std::vector<GroupChange> HeldChanges(IGroupRosterStore& roster, const std::string& group_id) {
@@ -942,6 +951,42 @@ std::vector<std::string> RemovedBy(IGroupRosterStore& roster, const std::string&
   return removed;
 }
 
+namespace {
+
+/**
+ * The view one statement folds: over all of `changes`, or, when it would fold more than a statement names, over them
+ * without the ones left for the next. Those are as if they had not come yet, so nothing is folded without being named
+ * and nothing is applied twice. What closes goes first (leaves, removals, revokes), then adds, then the rest, each by id.
+ */
+GroupRosterView FoldableView(const GroupRosterStatement& base, std::vector<CheckedGroupChange> changes,
+                             const int64_t now_ms) {
+  const auto rank = [](const GroupChangeKind kind) {
+    return kind == GroupChangeKind::Add                                          ? 1
+           : kind == GroupChangeKind::Rename || kind == GroupChangeKind::LinkAdd ? 2
+                                                                                 : 0;
+  };
+  while (true) {
+    GroupRosterView view = ComputeRosterChecked(base, changes, now_ms);
+    std::vector<std::pair<int, std::string>> folds;
+    for (const GroupChangeVerdict& v : view.verdicts) {
+      if (FoldsIn(v)) {
+        folds.emplace_back(rank(v.kind), v.id);
+      }
+    }
+    if (folds.size() <= kMaxFolded) {
+      return view;
+    }
+    std::sort(folds.begin(), folds.end());
+    std::set<std::string> later;
+    for (size_t i = kMaxFolded; i < folds.size(); ++i) {
+      later.insert(std::move(folds[i].second));
+    }
+    std::erase_if(changes, [&later](const CheckedGroupChange& c) { return later.contains(c.id); });
+  }
+}
+
+} // namespace
+
 GroupRosterView FoldBase(IGroupRosterStore& roster, const GroupMetadata& metadata,
                          const std::vector<GroupRosterStatementMember>& rows, const GroupCardLookup& cards,
                          const int64_t now_ms, GroupRosterStatement& base) {
@@ -954,7 +999,7 @@ GroupRosterView FoldBase(IGroupRosterStore& roster, const GroupMetadata& metadat
     base.preset = metadata.policy.preset;
     base.owner_identity = metadata.owner_identity;
   }
-  return ComputeRosterChecked(base, CheckChanges(HeldChanges(roster, metadata.group_id), cards, now_ms), now_ms);
+  return FoldableView(base, CheckChanges(HeldChanges(roster, metadata.group_id), cards, now_ms), now_ms);
 }
 
 GroupRosterStatement OwnerDraft(IGroupRosterStore& roster, const GroupMetadata& metadata,
@@ -1144,6 +1189,13 @@ bool CatchUpLimiter::Allow(const std::string& group_id, const int64_t now_ms,
   }
   group.last = now_ms;
   return true;
+}
+
+void CatchUpLimiter::Forget(const std::string& group_id) {
+  std::lock_guard lock(mutex_);
+  if (const auto group = groups_.find(group_id); group != groups_.end()) {
+    group->second.asked.clear();
+  }
 }
 
 Roe<std::optional<group_roster_sync_codec::RosterRequest>> BeginCatchUp(IGroupRosterStore& roster,

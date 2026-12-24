@@ -78,6 +78,9 @@ enum class ChangeHeld {
   UnknownSigner,
 };
 
+/** Whether the group's statement (as a member or as removed) or its roster lists `account`; with none held, everyone. */
+bool Lists(IGroupRosterStore& roster, const std::string& group_id, const std::string& account);
+
 /**
  * Keep `change` for its group as HoldChange decides, `line_shown` when its line is already written (our own). A copy
  * already held under its id is replaced only by one that carries the signer's card (it proves more).
@@ -299,6 +302,8 @@ public:
   /** Reasons remembered per group; the one asked for longest ago goes first. */
   static constexpr size_t kReasons = 16;
   bool Allow(const std::string& group_id, int64_t now_ms, const std::optional<CatchUpReason>& reason = std::nullopt);
+  /** What an ask would bring may count here now (a card came): the reasons asked for start afresh. */
+  void Forget(const std::string& group_id);
 
 private:
   struct Asked {
