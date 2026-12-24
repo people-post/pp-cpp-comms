@@ -471,6 +471,69 @@ TEST_F(GroupPictureDeviceTest, InAGroupNeverRenamedThePictureIsNoNewsOfTheTitle)
   EXPECT_FALSE(applied.new_title);
 }
 
+TEST_F(GroupPictureDeviceTest, ADraftRepeatsTheStatementsTitleAndGoesOneAboveWhatCounts) {
+  Device d;
+  Seed(d, test::SignedStatement(alice, Draft()));
+  GroupMetadata metadata = d.roster->LoadMetadata(kGroupId).value().value();
+  metadata.title = "Climbers"; // the owner's rename came as a message: newer than its statement
+  metadata.title_version = 2;
+  ASSERT_TRUE(d.roster->UpsertMetadata(metadata));
+  const auto draft = [&](const Person& who, const GroupPicture& says) {
+    return grs::DraftPicture(*d.roster, kGroupId, who.Id(), who.Device().peer_id, says.picture, says.relays,
+                             book.Lookup(), kNowMs);
+  };
+  auto first = draft(carol, PictureAt(1, 1));
+  ASSERT_TRUE(first) << first.error().message;
+  EXPECT_EQ(first->title, "Hikers");
+  EXPECT_EQ(first->title_version, 1u);
+  EXPECT_EQ(group_picture::Of(*first), PictureAt(1, 1));
+  Receive(d, carol.Signed(*first));
+  EXPECT_EQ(d.roster->LoadMetadata(kGroupId).value()->title, "Climbers");
+
+  auto away = draft(dave, {});
+  ASSERT_TRUE(away) << away.error().message;
+  EXPECT_EQ(group_picture::Of(*away), (GroupPicture{.version = 2}));
+  Receive(d, dave.Signed(*away));
+  EXPECT_FALSE(Shown(d)->picture);
+}
+
+TEST_F(GroupPictureDeviceTest, ADraftInAGroupNeverRenamedSaysTheTitleHeldHereAtOne) {
+  Device d;
+  GroupRosterStatement draft = Draft();
+  draft.title_version = 0;
+  Seed(d, test::SignedStatement(alice, draft));
+  GroupMetadata metadata = d.roster->LoadMetadata(kGroupId).value().value();
+  metadata.title = "Climbers";
+  metadata.title_version = 3;
+  ASSERT_TRUE(d.roster->UpsertMetadata(metadata));
+  auto change = grs::DraftPicture(*d.roster, kGroupId, carol.Id(), carol.Device().peer_id, PictureAt(1).picture, {},
+                                  book.Lookup(), kNowMs);
+  ASSERT_TRUE(change) << change.error().message;
+  EXPECT_EQ(change->title, "Climbers");
+  EXPECT_EQ(change->title_version, 1u);
+}
+
+TEST_F(GroupPictureDeviceTest, ADraftNobodyWouldCountIsRefusedAndAHigherRoleTakesTheTopBack) {
+  Device d;
+  Seed(d, test::SignedStatement(alice, Draft()));
+  Receive(d, bob.SetsPicture(PictureAt(group_picture::kMaxVersionStep, 1)));
+  const auto draft = [&](const Person& who) {
+    return grs::DraftPicture(*d.roster, kGroupId, who.Id(), who.Device().peer_id, PictureAt(1, 2).picture, {},
+                             book.Lookup(), kNowMs);
+  };
+  auto member = draft(carol);
+  ASSERT_FALSE(member);
+  EXPECT_EQ(member.error().message, kGroupPictureNotSetError);
+  auto owner = draft(alice);
+  ASSERT_TRUE(owner) << owner.error().message;
+  EXPECT_EQ(group_picture::Of(*owner)->version, group_picture::kMaxVersionStep);
+
+  GroupRosterStatement managed = Draft(6);
+  managed.preset = GroupPreset::Managed;
+  Take(d, test::SignedStatement(alice, managed));
+  EXPECT_EQ(draft(carol).error().message, kGroupRenameNotAllowedError);
+}
+
 // A fold records a base epoch to come as the statement's own, so the floor passes that record before it passes the
 // change: the change is then held as any unfolded one, on every app, and the next fold settles it again.
 TEST_F(GroupPictureDeviceTest, AChangeWithABaseEpochToComeStaysOnePicture) {

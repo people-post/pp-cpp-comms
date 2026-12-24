@@ -7,6 +7,7 @@
 #include "common/ValueJson.h"
 
 #include <algorithm>
+#include <limits>
 #include <set>
 #include <sstream>
 #include "conversation/types/Names.h"
@@ -714,6 +715,53 @@ Roe<GroupChange> DraftRename(IGroupRosterStore& roster, const std::string& group
   }
   change->title = title;
   change->title_version = version + 1;
+  return change;
+}
+
+Roe<GroupChange> DraftPicture(IGroupRosterStore& roster, const std::string& group_id, const std::string& local_identity,
+                              const std::string& local_device, const std::optional<content::SealedPicture>& picture,
+                              const std::vector<RelayId>& relays, const GroupCardLookup& cards, const int64_t now_ms) {
+  auto change = DraftOn(roster, group_id, local_identity, local_device, GroupChangeKind::Rename, now_ms);
+  if (!change) {
+    return change.error();
+  }
+  auto metadata = MetadataOf(roster, group_id);
+  if (!metadata) {
+    return metadata.error();
+  }
+  const std::optional<GroupRosterStatement> held = Held(*metadata);
+  if (!held) {
+    return Error(kGroupCheckingError); // no statement to judge it against yet
+  }
+  const std::optional<MemberRole> role = OwnRole(roster, *metadata, local_identity);
+  if (!role || !GroupAllows(GroupAction::Rename, *role, metadata->policy.preset)) {
+    return Error(kGroupRenameNotAllowedError);
+  }
+  const bool renamed = held->title_version > 0;
+  change->title = renamed || metadata->title.empty() ? held->title : metadata->title;
+  change->title_version = renamed ? held->title_version : 1;
+
+  std::vector<CheckedGroupChange> changes = CheckChanges(HeldChanges(roster, group_id), cards, now_ms);
+  const GroupRosterView before = ComputeRosterChecked(*held, changes, now_ms);
+  const std::optional<GroupPicture> stated = group_picture::Of(*held);
+  const uint64_t from = stated ? stated->version : 0;
+  const uint64_t now = before.picture ? before.picture->version : 0;
+  // One above what counts (never below the statement's), within the step the rules allow above the statement's.
+  const uint64_t above = std::min(now - from + 1, group_picture::kMaxVersionStep);
+  if (above > std::numeric_limits<uint64_t>::max() - from) {
+    return Error(kGroupPictureNotSetError);
+  }
+  auto ext = group_picture::With(
+      {}, {.version = from + above, .picture = picture, .relays = picture ? relays : std::vector<RelayId>{}});
+  if (!ext) {
+    return ext.error();
+  }
+  change->ext = std::move(*ext);
+  const std::string id = group_change::Id(*change);
+  changes.push_back({.change = *change, .id = id, .proof = GroupChangeProof::Proved, .device_current = true});
+  if (ComputeRosterChecked(*held, changes, now_ms).picture_change != id) {
+    return Error(kGroupPictureNotSetError);
+  }
   return change;
 }
 

@@ -157,6 +157,15 @@ Roe<GroupChange> DraftLinkRevoke(IGroupRosterStore& roster, const std::string& g
 Roe<GroupChange> DraftRename(IGroupRosterStore& roster, const std::string& group_id, const std::string& local_identity,
                              const std::string& local_device, const std::string& title, const GroupCardLookup& cards,
                              int64_t now_ms);
+/**
+ * Our picture change (G024): `picture` held at `relays`, or none to take the group's picture away. A rename that repeats
+ * the statement's title, so the title rule passes over it; in a group never renamed, the title held here at version 1.
+ * Its picture version is one above the one that counts, at most kMaxVersionStep above the statement's. Who may rename
+ * may set it (`kGroupRenameNotAllowedError`); one the rules would not count is refused (`kGroupPictureNotSetError`).
+ */
+Roe<GroupChange> DraftPicture(IGroupRosterStore& roster, const std::string& group_id, const std::string& local_identity,
+                              const std::string& local_device, const std::optional<content::SealedPicture>& picture,
+                              const std::vector<RelayId>& relays, const GroupCardLookup& cards, int64_t now_ms);
 
 /**
  * "Remove everyone {name} added": the members `account` brought in (their added_by) who are still in and whom

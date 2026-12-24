@@ -80,6 +80,8 @@ inline constexpr const char kGroupInviteNotAllowedError[] = "chat.group.err.invi
 inline constexpr const char kGroupInviteRemovedError[] = "chat.group.err.invite_removed";
 inline constexpr const char kGroupAlreadyMemberError[] = "chat.group.err.already_member";
 inline constexpr const char kGroupRenameNotAllowedError[] = "chat.group.err.rename_not_allowed";
+/** A picture the rules would not count: another at the highest version allowed now, by a higher role, stands. */
+inline constexpr const char kGroupPictureNotSetError[] = "chat.group.err.picture_not_set";
 /** Why making or revoking an invite link is refused here. */
 inline constexpr const char kGroupLinkNotAllowedError[] = "chat.group.err.link_not_allowed";
 inline constexpr const char kGroupLinkRevokeNotAllowedError[] = "chat.group.err.link_revoke_not_allowed";
