@@ -191,6 +191,70 @@ TEST_F(GroupChangesHeldTest, HoweverManyChangesAreFoldedTheStatementFitsInAMessa
   EXPECT_EQ(member.State(), owner.State());
 }
 
+TEST_F(GroupChangesHeldTest, AChangeMadeAgainstTheStatementBeforeIsNeverTooOld) {
+  Device owner(hikers);
+  Device member(hikers);
+  for (Device* d : {&owner, &member}) {
+    d->Hears(hikers.Statement(1, "Hikers", 40));
+  }
+  for (int fold = 0; fold < 3; ++fold) {
+    const uint64_t before = owner.Metadata().roster_epoch;
+    for (size_t n = 0; n < kMaxFolded; ++n) {
+      ASSERT_TRUE(grs::HoldChange(owner.roster,
+                                  RenameAt(carol, before, std::to_string(fold) + "/" + std::to_string(n), 2),
+                                  hikers.book.Lookup(), kNowMs));
+    }
+    const GroupRosterStatement next = owner.Folds();
+    EXPECT_LE(next.change_floor_epoch, before);
+    member.Hears(next);
+  }
+  GroupChange leave = dave.Draft(GroupChangeKind::Leave); // on its way while the owner signed
+  leave.base_epoch = owner.Metadata().roster_epoch - 1;
+  leave = dave.Signed(std::move(leave));
+  GroupChange removal = bob.Draft(GroupChangeKind::Remove);
+  removal.base_epoch = leave.base_epoch;
+  removal.member = carol.Id();
+  removal = bob.Signed(std::move(removal));
+  for (Device* d : {&owner, &member}) {
+    d->Hears(leave);
+    d->Hears(removal);
+    EXPECT_FALSE(d->View().Lists(dave.Id()));
+    EXPECT_FALSE(d->View().Lists(carol.Id()));
+  }
+}
+
+TEST_F(GroupChangesHeldTest, WhatOneFoldCannotNameIsNamedByTheNextAndNothingNamedIsForgotten) {
+  Device owner(hikers);
+  owner.Hears(hikers.Statement(1, "Hikers", 40));
+  const GroupRosterStatement held = *grs::Held(owner.Metadata());
+  const auto verdicts = [&](const size_t from, const size_t to) {
+    std::vector<GroupChangeVerdict> out;
+    for (size_t n = from; n < to; ++n) {
+      out.push_back({.id = std::string(60, '0') + std::to_string(9999 - n),
+                     .signer = carol.Id(),
+                     .base_epoch = 40,
+                     .status = GroupChangeStatus::Superseded,
+                     .reason = GroupChangeReason::LostRename});
+    }
+    return out;
+  };
+  GroupRosterView view = owner.View();
+  view.verdicts = verdicts(0, 100);
+  GroupRosterStatement first = held;
+  first.roster_epoch = 40; // the same epoch: nothing else new to say yet
+  FoldInto(held, view, first);
+  ASSERT_EQ(first.folded.size(), 100u);
+  view.verdicts = verdicts(100, 700);
+  GroupRosterStatement second = first;
+  second.roster_epoch = 41;
+  FoldInto(first, view, second);
+  EXPECT_EQ(second.folded.size(), kMaxFolded);
+  for (const GroupFoldedChange& f : first.folded) {
+    EXPECT_TRUE(second.Folded(f.id)) << "named before, still named";
+  }
+  EXPECT_EQ(second.change_floor_epoch, 40u);
+}
+
 TEST_F(GroupChangesHeldTest, ChangesThatSayALaterEpochAreNamedSomeAtATime) {
   Device owner(hikers);
   owner.Hears(hikers.Statement(1, "Hikers", 40));

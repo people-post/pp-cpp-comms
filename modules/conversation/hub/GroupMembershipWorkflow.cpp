@@ -2359,6 +2359,9 @@ Roe<bool> GroupMembershipWorkflow::FoldNow(const std::string& group_id) {
     return sent.error();
   }
   log().info << "changes folded group=" << group_id;
+  if (group_roster_sync::HoldsFoldable(roster_, group_id, ChangeCards(), util::NowUnixMs())) {
+    ScheduleFold(group_id); // more than one statement names (kMaxFolded)
+  }
   return true;
 }
 

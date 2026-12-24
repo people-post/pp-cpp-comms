@@ -16,12 +16,13 @@ namespace pp::conversation {
  * How soon a group's roster is recomputed after a change came. At once, as long as that is quick. When the last one took
  * long enough to notice (kNoticeableMs), the next starts no sooner than kRest times as long after it: the changes of a
  * burst are held as they come and go into one recompute, so however many come, the rules take about a tenth of a core.
- * Thread-safe.
+ * Never later than kMostMs: a recompute can have looked long because the process stood still. Thread-safe.
  */
 class RecomputeSpacer {
 public:
   static constexpr int64_t kNoticeableMs = 5;
   static constexpr int64_t kRest = 10;
+  static constexpr int64_t kMostMs = 3'000;
 
   explicit RecomputeSpacer(std::function<int64_t()> monotonic_ms) : now_(std::move(monotonic_ms)) {}
 
@@ -50,7 +51,7 @@ public:
     const int64_t ended = now_();
     std::lock_guard lock(mutex_);
     if (ended - started >= kNoticeableMs) {
-      next_[group_id] = ended + kRest * (ended - started);
+      next_[group_id] = ended + std::min(kRest * std::min(ended - started, kMostMs), kMostMs);
     } else {
       next_.erase(group_id);
     }

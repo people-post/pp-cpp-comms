@@ -409,7 +409,7 @@ The statement as built, with these fields added inside what the owner signs. **B
 | `removed[]` | `{identity, removal, by}`: accounts removed and not re-admitted (G018 R2, G020); `removal` is the id of the `remove` change a re-admit names |
 | `links[]` | live links: `{link_id, secret_hash, maker, expires_at, max_uses?, uses?}` (G021); `max_uses` omitted (0) means no limit; `uses` the joins by it the owner folded (o5) |
 | `folded[]` | `{id, base_epoch}` of **every** change the owner has folded, in this statement and earlier ones (carried forward, so a device that missed a statement still drops what it folded) — but none whose `base_epoch` is below the floor; `base_epoch` as the change states it, at most the epoch of the statement that folded it |
-| `change_floor_epoch` | a change made against an older statement (`base_epoch` below it) is dropped as too old, so `folded` need not name it. Folding at epoch e raises it to e − `kChangeFloorLag` (32), never lower; higher, up to e, when `folded` would name more than `kMaxFolded` (512) |
+| `change_floor_epoch` | a change made against an older statement (`base_epoch` below it) is dropped as too old, so `folded` need not name it. Folding at epoch e raises it to e − `kChangeFloorLag` (32), never lower; higher, up to e − 1, when `folded` would name more than `kMaxFolded` (512) |
 
 JSON omits `added_by`, `title`/`title_version`, `removed`, `links`, `folded` and `change_floor_epoch` when empty or 0.
 

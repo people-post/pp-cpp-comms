@@ -31,7 +31,11 @@ std::optional<GroupRosterStatement> Held(const GroupMetadata& metadata);
 
 // ---- The changes on top of the statement ----
 
-/** At most this many unfolded changes per group: past it a new one is refused until the owner folds. */
+/**
+ * At most this many unfolded changes per group: past it a new one is refused until the owner folds. Changes by accounts
+ * neither the statement nor the roster has take no room from the others: they are held while there is room for all, and
+ * the next recompute drops those of people the group does not know.
+ */
 inline constexpr size_t kMaxHeldChanges = 512;
 
 /** The changes a group holds, parsed (one that no longer parses is skipped; ApplyView drops it). */

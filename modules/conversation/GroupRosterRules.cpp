@@ -941,50 +941,58 @@ GroupRosterStatement FoldChanges(const GroupRosterStatement& current, const Grou
 
 namespace {
 
-/** A change a fold names: the epoch it was made at, and whether that is one the group has not reached. */
+/** A change a fold names: the epoch it was made at, and whether the statement before named it already. */
 struct Named {
+  std::string id;
   uint64_t base_epoch = 0;
-  bool ahead = false;
+  bool carried = false;
 };
 
-/** `next.folded` from `folded` (by id): at most kMaxFolded of them, and the floor that takes. */
-void NameFolded(const std::map<std::string, Named>& folded, GroupRosterStatement& next) {
-  std::vector<uint64_t> epochs;
-  for (const auto& [id, named] : folded) {
-    if (named.base_epoch >= next.change_floor_epoch) {
-      epochs.push_back(named.base_epoch);
-    }
-  }
-  if (epochs.size() > kMaxFolded) { // the floor goes above the newest epoch whose changes do not all fit
-    const auto first_out = epochs.begin() + static_cast<std::ptrdiff_t>(kMaxFolded);
-    std::nth_element(epochs.begin(), first_out, epochs.end(), std::greater<>());
-    next.change_floor_epoch = std::min(*first_out + 1, next.roster_epoch);
+/**
+ * `next.folded` from `named`: at most kMaxFolded, and the floor that takes. It rises no further than `held_epoch`, the
+ * statement before: a change made against that one may still be on its way. Of those, the ones named already come
+ * first, and what does not fit stays held for the next fold.
+ */
+void NameFolded(std::vector<Named> named, const uint64_t held_epoch, GroupRosterStatement& next) {
+  std::sort(named.begin(), named.end(), [](const Named& a, const Named& b) {
+    return std::tie(b.base_epoch, b.carried, a.id) < std::tie(a.base_epoch, a.carried, b.id); // the newest first
+  });
+  if (named.size() > kMaxFolded) {
+    const uint64_t takes = named[kMaxFolded].base_epoch + 1;
+    next.change_floor_epoch = std::max(next.change_floor_epoch, std::min(takes, held_epoch));
+    named.resize(kMaxFolded);
   }
   next.folded.clear();
-  for (const auto& [id, named] : folded) {
-    const uint64_t base_epoch = named.ahead ? std::max(named.base_epoch, next.change_floor_epoch) : named.base_epoch;
-    if (base_epoch >= next.change_floor_epoch && next.folded.size() < kMaxFolded) {
-      next.folded.push_back({.id = id, .base_epoch = base_epoch});
+  for (Named& one : named) {
+    if (one.base_epoch >= next.change_floor_epoch) {
+      next.folded.push_back({.id = std::move(one.id), .base_epoch = one.base_epoch});
     }
   }
+  std::sort(next.folded.begin(), next.folded.end(),
+            [](const GroupFoldedChange& a, const GroupFoldedChange& b) { return a.id < b.id; });
 }
 
 } // namespace
 
 void FoldInto(const GroupRosterStatement& current, const GroupRosterView& view, GroupRosterStatement& next) {
-  std::map<std::string, Named> folded;
+  const uint64_t lagged = next.roster_epoch > kChangeFloorLag ? next.roster_epoch - kChangeFloorLag : 0;
+  next.change_floor_epoch = std::max(current.change_floor_epoch, lagged);
+  std::set<std::string> ids;
+  std::vector<Named> named;
+  const auto name = [&](const std::string& id, const uint64_t base_epoch, const bool carried) {
+    if (base_epoch >= next.change_floor_epoch && ids.insert(id).second) {
+      named.push_back({.id = id, .base_epoch = base_epoch, .carried = carried});
+    }
+  };
   for (const GroupFoldedChange& f : current.folded) {
-    folded[f.id] = {.base_epoch = f.base_epoch};
+    name(f.id, f.base_epoch, true);
   }
   for (const GroupChangeVerdict& v : view.verdicts) {
     if (FoldsIn(v)) {
-      folded.emplace(v.id, Named{.base_epoch = std::min(v.base_epoch, current.roster_epoch),
-                                 .ahead = v.base_epoch > current.roster_epoch});
+      name(v.id, std::min(v.base_epoch, current.roster_epoch), false);
     }
   }
-  const uint64_t lagged = next.roster_epoch > kChangeFloorLag ? next.roster_epoch - kChangeFloorLag : 0;
-  next.change_floor_epoch = std::max(current.change_floor_epoch, lagged);
-  NameFolded(folded, next);
+  NameFolded(std::move(named), current.roster_epoch, next);
   next.ext = current.ext;
   for (const auto& [type, counted] : view.entries) { // the picture's type is the lowest
     if (counted.change.empty()) {

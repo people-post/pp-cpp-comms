@@ -420,6 +420,63 @@ TEST_F(GroupBurstTest, TheNextBurstIsOwedItsOwnRecompute) {
   }
 }
 
+TEST_F(GroupBurstTest, ChangesByPeopleTheGroupDoesNotKnowTakeNoRoomInABurst) {
+  Start();
+  const test::Person& frank = test::Named("frank");
+  cost = 100;
+  MembershipOutcome slow;
+  ASSERT_TRUE(ReceiveChange(carol.Rename("T1", 1), carol, slow));
+  cost = 0;
+  size_t taken = 0;
+  for (uint64_t n = 0; n < group_roster_sync::kMaxHeldChanges + 40; ++n) {
+    MembershipOutcome outcome;
+    taken += ReceiveChange(frank.Rename("F" + std::to_string(n), n + 1), frank, outcome) ? 1 : 0;
+  }
+  EXPECT_LT(taken, group_roster_sync::kMaxHeldChanges) << "never more than there is room for";
+  MembershipOutcome held;
+  EXPECT_TRUE(ReceiveChange(alice.Rename("Alice's", 2), alice, held));
+  EXPECT_TRUE(ReceiveChange(carol.Leave(), carol, held)) << "a leave and a removal are held all the same";
+  EXPECT_TRUE(ReceiveChange(alice.Remove(bob.Id()), alice, held));
+  MembershipOutcome outcome;
+  ASSERT_TRUE(membership_->Recompute(test::kGroupId, &outcome));
+  EXPECT_EQ(Title(), "Alice's");
+  EXPECT_FALSE(*roster_->IsMember(test::kGroupId, carol.Id()));
+  EXPECT_FALSE(*roster_->IsMember(test::kGroupId, bob.Id()));
+  EXPECT_EQ(roster_->ListGroupChanges(test::kGroupId).value().size(), 4u) << "none of Frank's are left";
+}
+
+TEST_F(GroupBurstTest, SomeoneWhoJoinsInABurstJoinsAndWhatTheySignCounts) {
+  Start();
+  const test::Person& frank = test::Named("frank");
+  cost = 100;
+  MembershipOutcome slow;
+  ASSERT_TRUE(ReceiveChange(carol.LinkAdd("L1"), carol, slow));
+  cost = 0;
+  MembershipOutcome held;
+  ASSERT_TRUE(ReceiveChange(frank.Rename("Frank's", 1), frank, held)) << "before the add that brings him in";
+  ASSERT_TRUE(ReceiveChange(carol.AddByLink(frank.Id(), "L1"), carol, held));
+  ASSERT_TRUE(held.recompute_group_id);
+  ASSERT_TRUE(membership_->Recompute(test::kGroupId, &held));
+  EXPECT_TRUE(*roster_->IsMember(test::kGroupId, frank.Id()));
+  EXPECT_EQ(Title(), "Frank's");
+}
+
+TEST_F(GroupBurstTest, ARecomputeTheProcessStoodStillInPutsTheNextOffForSecondsAtMost) {
+  Start();
+  cost = 20 * 60'000; // twenty minutes asleep in the middle of one
+  MembershipOutcome slow;
+  ASSERT_TRUE(ReceiveChange(carol.Rename("T1", 1), carol, slow));
+  cost = 0;
+  MembershipOutcome held;
+  ASSERT_TRUE(ReceiveChange(carol.Rename("T2", 2), carol, held));
+  ASSERT_TRUE(held.recompute_group_id);
+  EXPECT_LE(held.recompute_in_ms, RecomputeSpacer::kMostMs);
+  now += RecomputeSpacer::kMostMs;
+  MembershipOutcome after;
+  ASSERT_TRUE(ReceiveChange(carol.Rename("T3", 3), carol, after));
+  EXPECT_EQ(Title(), "T3") << "at once again";
+}
+
 TEST_F(GroupBurstTest, ARemovalOfUsThatWaitedOutABurstIsToldAsOneThatCame) {
   Start();
   cost = 100;

@@ -55,19 +55,25 @@ std::optional<GroupChange> ParseChange(const StoredGroupChange& stored) {
   return std::move(*change);
 }
 
+/** What is asked of every change held at once, without reading them all. */
+struct ChangeFacts {
+  uint64_t base_epoch = 0;
+  std::string signer;
+};
+
 /**
- * The base epoch of a stored change, read from its JSON once: its id is the hash of every byte signed, so the epoch
- * under an id never changes. A group copy sent or received asks for that of every change held. Thread-safe.
+ * The facts of a stored change, read from its JSON once: its id is the hash of every byte signed, so those under an id
+ * never change. A group copy sent or received asks for them of every change held. Thread-safe.
  */
-class BaseEpochs {
+class KnownFacts {
 public:
   static constexpr size_t kMost = 16'384;
 
   /** None for a row that no longer reads as a change. */
-  std::optional<uint64_t> Of(const StoredGroupChange& stored) {
+  std::optional<ChangeFacts> Of(const StoredGroupChange& stored) {
     {
       std::lock_guard lock(mutex_);
-      if (const auto known = epochs_.find(stored.change_id); known != epochs_.end()) {
+      if (const auto known = facts_.find(stored.change_id); known != facts_.end()) {
         return known->second;
       }
     }
@@ -76,21 +82,54 @@ public:
       return std::nullopt;
     }
     std::lock_guard lock(mutex_);
-    if (epochs_.size() >= kMost) {
-      epochs_.clear(); // all of them are read again once
+    if (facts_.size() >= kMost) {
+      facts_.clear(); // all of them are read again once
     }
-    epochs_[stored.change_id] = change->base_epoch;
-    return change->base_epoch;
+    return facts_[stored.change_id] = ChangeFacts{.base_epoch = change->base_epoch, .signer = change->signer};
   }
 
 private:
   std::mutex mutex_;
-  std::unordered_map<std::string, uint64_t> epochs_;
+  std::unordered_map<std::string, ChangeFacts> facts_;
 };
 
-BaseEpochs& KnownBaseEpochs() {
-  static BaseEpochs epochs;
-  return epochs;
+KnownFacts& Facts() {
+  static KnownFacts facts;
+  return facts;
+}
+
+/**
+ * Whether there is room for one more change by `signer` beside `stored`. The accounts the statement lists (as members or
+ * as removed) and those on the roster now have the whole of it to themselves. With no statement held, everyone does.
+ */
+bool HasRoom(IGroupRosterStore& roster, const GroupMetadata& metadata, const std::vector<StoredGroupChange>& stored,
+             const std::string& signer) {
+  if (stored.size() < kMaxHeldChanges) {
+    return true;
+  }
+  const std::optional<GroupRosterStatement> held = Held(metadata);
+  const auto members = roster.ListMembers(metadata.group_id);
+  if (!held || !members) {
+    return false;
+  }
+  std::set<std::string> listed;
+  for (const GroupRosterStatementMember& m : held->members) {
+    listed.insert(m.identity);
+  }
+  for (const GroupRemovedMember& r : held->removed) {
+    listed.insert(r.identity);
+  }
+  for (const GroupRosterMember& m : *members) {
+    listed.insert(m.member_identity);
+  }
+  if (!listed.contains(signer)) {
+    return false;
+  }
+  const auto theirs = std::count_if(stored.begin(), stored.end(), [&listed](const StoredGroupChange& row) {
+    const std::optional<ChangeFacts> facts = Facts().Of(row);
+    return facts && listed.contains(facts->signer);
+  });
+  return static_cast<size_t>(theirs) < kMaxHeldChanges;
 }
 
 /** TitleHeld, with `view` computed over `held`. */
@@ -374,7 +413,7 @@ Roe<ChangeHeld> HoldChange(IGroupRosterStore& roster, const GroupChange& change,
   }
   const auto had =
       std::find_if(stored->begin(), stored->end(), [&](const StoredGroupChange& row) { return row.change_id == id; });
-  if (had == stored->end() && stored->size() >= kMaxHeldChanges) {
+  if (had == stored->end() && !HasRoom(roster, **metadata, *stored, change.signer)) {
     return ChangeHeld::Refused;
   }
   const ChangeHeld held = checked.front().proof == GroupChangeProof::Proved ? ChangeHeld::Proved : ChangeHeld::NoCard;
@@ -1042,8 +1081,8 @@ GroupCopyState CopyState(IGroupRosterStore& roster, const std::string& group_id)
   std::vector<std::string> ids;
   if (auto stored = roster.ListGroupChanges(group_id)) {
     for (const StoredGroupChange& row : *stored) {
-      const std::optional<uint64_t> base_epoch = held ? KnownBaseEpochs().Of(row) : std::nullopt;
-      if (!base_epoch || !Settles(*held, row.change_id, *base_epoch)) { // one kept for an entry is not counted
+      const std::optional<ChangeFacts> facts = held ? Facts().Of(row) : std::nullopt;
+      if (!facts || !Settles(*held, row.change_id, facts->base_epoch)) { // one kept for an entry is not counted
         ids.push_back(row.change_id);
       }
     }

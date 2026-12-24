@@ -245,9 +245,9 @@ bool FoldsIn(const GroupChangeVerdict& verdict);
  * The fold's bookkeeping on `next` (its `roster_epoch` already set): `folded` = `current.folded` plus every change of
  * `view` that FoldsIn (its base epoch at most `current`'s epoch: no change is made against a statement not yet
  * signed), the change floor raised to `next.roster_epoch` - kChangeFloorLag (never lowered), and `folded` trimmed to
- * the floor. Were more than kMaxFolded left, the floor rises as far as that takes, up to `next`'s epoch, which settles
- * every change made against `current` or before without naming it. A change that says a later epoch is above any floor: it
- * is named, and those past kMaxFolded stay held for the next fold. The extension area is `current`'s, with each entry that counts by a change (R7): the picture first, then
+ * the floor. Were more than kMaxFolded left, the floor rises as far as that takes, up to `current`'s epoch: every change
+ * made before `current` is then settled without being named, and those made against it that do not fit stay held for the
+ * next fold. The extension area is `current`'s, with each entry that counts by a change (R7): the picture first, then
  * the slots by type; one there is no room for stays with its change. `view` is ComputeRoster over `current`.
  */
 void FoldInto(const GroupRosterStatement& current, const GroupRosterView& view, GroupRosterStatement& next);
