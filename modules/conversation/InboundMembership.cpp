@@ -196,7 +196,7 @@ Roe<void> InboundMembership::Queue(Came came, const int64_t wait_ms) const {
   {
     std::lock_guard lock(queue_mutex_);
     std::vector<Came>& queue = queued_[group_id];
-    if (queue.size() >= group_roster_sync::kMaxHeldChanges) { // as many as a group holds, by the same rule
+    if (queue.size() >= group_roster_sync::kMaxHeldChanges) { // as many as a group holds, the listed first there too
       const auto gives_way =
           listed ? std::find_if(queue.rbegin(), queue.rend(), [](const Came& one) { return !one.listed; })
                  : queue.rend();
@@ -242,20 +242,22 @@ Roe<InboundMembership::Taken> InboundMembership::TakeIn(const std::string& group
   if (auto in = group_roster_.IsMember(group_id, local_account); !in || !*in) {
     return taken; // we are out since these queued
   }
+  bool failed = false;
   auto applied = spacer_.Run(group_id, [&]() -> Roe<group_roster_sync::GroupViewApplied> {
     const auto lock = IGroupRosterStore::LockForUpdate(); // what is held has been through the view, for everyone else
     for (Came& one : all) {
       auto held = group_roster_sync::HoldChange(group_roster_, one.change, sender_.AccountCards(), now_ms);
       one.held = held ? *held : group_roster_sync::ChangeHeld::Refused;
       if (!held) {
+        failed = true;
         log().warning << "group change not kept group_id=" << group_id << ": " << held.error().message;
       }
       if (one.held == group_roster_sync::ChangeHeld::Refused) {
         taken.refused.insert(group_change::Id(one.change));
       }
     }
-    if (taken.refused.size() == all.size()) {
-      return group_roster_sync::GroupViewApplied{}; // the group is as it was
+    if (taken.refused.size() == all.size() && !failed) { // failed: another may have given way first
+      return group_roster_sync::GroupViewApplied{};      // the group is as it was
     }
     return group_roster_sync::ApplyView(group_roster_, group_id, sender_.AccountCards(), now_ms);
   });

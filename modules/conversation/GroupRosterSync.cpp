@@ -8,6 +8,7 @@
 #include "common/ValueJson.h"
 
 #include <algorithm>
+#include <charconv>
 #include <limits>
 #include <set>
 #include <sstream>
@@ -56,14 +57,21 @@ std::optional<GroupChange> ParseChange(const StoredGroupChange& stored) {
   return std::move(*change);
 }
 
+/** The first 64 bits of a change's id, a hash: enough to tell those of one group apart. */
+uint64_t ShortId(const std::string& id) {
+  uint64_t value = 0;
+  (void)std::from_chars(id.data(), id.data() + std::min<size_t>(id.size(), 16), value, 16);
+  return value;
+}
+
 /** What is asked of every change held at once, without reading them all. */
 struct ChangeFacts {
   uint64_t base_epoch = 0;
   std::string signer;
   GroupChangeKind kind = GroupChangeKind::Add;
   std::string member;
-  /** A leave or a removal: it names adds, which it undoes. */
-  bool names_adds = false;
+  /** The adds a leave names (ShortId). */
+  std::vector<uint64_t> adds;
 };
 
 /**
@@ -108,11 +116,14 @@ public:
     if (facts_.size() >= kMost) {
       facts_.clear(); // all of them are read again once
     }
-    return facts_[id] = ChangeFacts{.base_epoch = change.base_epoch,
-                                    .signer = change.signer,
-                                    .kind = change.kind,
-                                    .member = change.member,
-                                    .names_adds = !change.adds.empty()};
+    ChangeFacts facts{
+        .base_epoch = change.base_epoch, .signer = change.signer, .kind = change.kind, .member = change.member};
+    if (change.kind == GroupChangeKind::Leave) {
+      for (const std::string& add : change.adds) {
+        facts.adds.push_back(ShortId(add));
+      }
+    }
+    return facts_[id] = std::move(facts);
   }
 
 private:
@@ -147,27 +158,10 @@ std::optional<std::set<std::string>> Listed(IGroupRosterStore& roster, const Gro
 }
 
 /**
- * What of an account that is not listed gives way first when a group is full: what undoes nothing (a rename, a link, a
- * leave that names no add: only an add can have brought it in), then adds, then what does.
- */
-int GivesWay(const ChangeFacts& facts) {
-  switch (facts.kind) {
-    case GroupChangeKind::Add:
-      return 1;
-    case GroupChangeKind::Leave:
-      return facts.names_adds ? 0 : 2;
-    case GroupChangeKind::Remove:
-    case GroupChangeKind::LinkRevoke:
-      return 0;
-    default:
-      return 2;
-  }
-}
-
-/**
  * Room for one more change by `signer` beside `stored`, which holds as many as a group may. The listed come first: one
- * by an account that is not listed gives way to theirs, of the one that has the most, by GivesWay and then the highest
- * id. False: there is none.
+ * by an account that is not listed gives way to theirs, of the one that has the most: its adds last, the others by the
+ * highest id. A leave that undoes an add held here (one for each) never does: its signer would be back in the group, and
+ * could leave again and again. There are no more of those than adds of the listed. False: there is no room.
  */
 Roe<bool> MakeRoom(IGroupRosterStore& roster, const GroupMetadata& metadata,
                    const std::vector<StoredGroupChange>& stored, const std::string& signer) {
@@ -175,11 +169,29 @@ Roe<bool> MakeRoom(IGroupRosterStore& roster, const GroupMetadata& metadata,
   if (!listed || !listed->contains(signer)) {
     return false;
   }
-  std::map<std::string, std::vector<std::pair<int, std::string>>> others;
+  std::map<std::string, ChangeFacts> all;     // by id, so that of two leaves that undo one add the lower stays
+  std::map<uint64_t, std::string> brought_in; // the adds held, and whom each brings in
   for (const StoredGroupChange& row : stored) {
-    const std::optional<ChangeFacts> facts = Facts().Of(row);
-    if (const std::string by = facts ? facts->signer : std::string(); !listed->contains(by)) {
-      others[by].emplace_back(facts ? GivesWay(*facts) : 2, row.change_id);
+    all[row.change_id] = Facts().Of(row).value_or(ChangeFacts{.kind = GroupChangeKind::Rename});
+    if (all[row.change_id].kind == GroupChangeKind::Add) {
+      brought_in[ShortId(row.change_id)] = all[row.change_id].member;
+    }
+  }
+  std::map<std::string, std::vector<std::pair<int, std::string>>> others;
+  for (const auto& [id, facts] : all) {
+    if (listed->contains(facts.signer)) {
+      continue;
+    }
+    bool undoes = false;
+    for (const uint64_t add : facts.adds) {
+      const auto in = brought_in.find(add);
+      if (in != brought_in.end() && in->second == facts.signer) {
+        brought_in.erase(in);
+        undoes = true;
+      }
+    }
+    if (!undoes) {
+      others[facts.signer].emplace_back(facts.kind == GroupChangeKind::Add ? 0 : 1, id);
     }
   }
   if (others.empty()) {

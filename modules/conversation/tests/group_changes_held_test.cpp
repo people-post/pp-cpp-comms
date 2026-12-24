@@ -328,39 +328,70 @@ TEST_F(GroupChangesHeldTest, AFoldOfAFullGroupOverAFullStatementSaysAllThatWasHe
   }
 }
 
-TEST_F(GroupChangesHeldTest, WhenTheGroupIsFullTheListedComeFirst) {
+TEST_F(GroupChangesHeldTest, WhenTheGroupIsFullTheListedComeFirstAndNobodyIsBackByIt) {
   Device device(hikers);
   device.Hears(hikers.Statement(1));
   const GroupChange add_frank = carol.Add(frank.Id());
   const GroupChange add_gina = carol.Add(gina.Id());
-  const GroupChange by_gina = gina.Rename("Gina's", 9);
-  const GroupChange left = frank.Leave({grc::Id(add_frank)});
-  for (const GroupChange& c : {add_frank, add_gina, by_gina, left}) {
+  const GroupChange frank_adds = frank.Add("account:by-frank");
+  const GroupChange frank_left = frank.Leave({grc::Id(add_frank)}, {grc::Id(frank_adds)});
+  const GroupChange gina_left = gina.Leave({grc::Id(add_gina)});
+  for (const GroupChange& c : {add_frank, add_gina, frank_adds, frank_left, gina_left}) {
     device.Hears(c);
   }
-  std::vector<GroupChange> more = {frank.LinkAdd("F"), frank.Add("account:by-frank")};
-  for (int n = 0; device.HeldCount() + more.size() < grs::kMaxHeldChanges; ++n) {
-    GroupChange again = frank.Draft(GroupChangeKind::Leave); // each a leave of its own
-    again.at = kNowMs + n;
-    more.push_back(frank.Signed(std::move(again)));
+  // Frank fills the group: leaves that name nothing, another's add, or his own add a second time.
+  int64_t at = kNowMs;
+  const auto leaves = [&at](const Person& who, std::vector<std::string> adds) {
+    GroupChange c = who.Draft(GroupChangeKind::Leave);
+    c.at = ++at; // each a leave of its own
+    c.adds = std::move(adds);
+    return who.Signed(std::move(c));
+  };
+  const std::vector<std::vector<std::string>> names = {
+      {}, {grc::Id(add_gina)}, {grc::Id(add_frank)}, {std::string(64, 'f')}};
+  std::vector<GroupChange> more = {frank.LinkAdd("F")};
+  while (device.HeldCount() + more.size() < grs::kMaxHeldChanges) {
+    more.push_back(leaves(frank, names[more.size() % names.size()]));
   }
   ASSERT_TRUE(grs::HoldCarried(device.roster, more, hikers.book.Lookup(), kNowMs));
   device.Recompute();
   ASSERT_EQ(device.HeldCount(), grs::kMaxHeldChanges);
-
   EXPECT_EQ(grs::HoldChange(device.roster, frank.Rename("No room", 10), hikers.book.Lookup(), kNowMs).value(),
             grs::ChangeHeld::Refused);
-  for (int n = 0; n < 40; ++n) {
-    device.Hears(dave.Rename("Dave's " + std::to_string(n), 20 + static_cast<uint64_t>(n)));
+
+  const auto out = [&] {
+    const GroupRosterView view = device.View();
+    return !view.Lists(frank.Id()) && !view.Lists(gina.Id());
+  };
+  size_t taken = 0; // the listed fill it in turn, till nothing is left that may give way
+  for (int n = 0; n < 600; ++n) {
+    const auto held = grs::HoldChange(device.roster, RenameAt(dave, 5, "Dave's " + std::to_string(n), 2),
+                                      hikers.book.Lookup(), kNowMs);
+    if (*held == grs::ChangeHeld::Refused) {
+      break;
+    }
+    ++taken;
+    if (n % 100 == 0) {
+      ASSERT_TRUE(out()) << n;
+    }
+    if (taken == more.size()) {
+      EXPECT_TRUE(device.Holds(frank_adds)) << "his add is the last";
+    }
   }
-  device.Hears(bob.Remove(hikers.erin.Id()));
+  EXPECT_EQ(taken, more.size() + 1);
+  EXPECT_FALSE(device.Holds(frank_adds));
+  EXPECT_TRUE(out());
   EXPECT_EQ(device.HeldCount(), grs::kMaxHeldChanges);
-  EXPECT_EQ(device.Title(), "Dave's 39");
-  EXPECT_FALSE(device.View().Lists(hikers.erin.Id()));
-  EXPECT_TRUE(device.Holds(left)) << "the leave that undoes his add stays, after those that undo nothing";
-  EXPECT_TRUE(device.Holds(more[1])) << "and so does an add";
-  EXPECT_TRUE(device.Holds(by_gina)) << "she is in: hers do not give way";
-  EXPECT_FALSE(device.View().Lists(frank.Id())) << "still out";
+
+  for (int n = 0; n < 10; ++n) { // and leaving once more gets neither of them anything
+    for (const auto& [who, add] : {std::pair<const Person&, const GroupChange&>{frank, add_frank}, {gina, add_gina}}) {
+      const GroupChange again = leaves(who, {grc::Id(add)});
+      EXPECT_FALSE(grs::TakesAMemberOut(device.roster, again, true, hikers.book.Lookup(), kNowMs));
+      EXPECT_EQ(grs::HoldChange(device.roster, again, hikers.book.Lookup(), kNowMs).value(), grs::ChangeHeld::Refused);
+    }
+  }
+  device.Recompute();
+  EXPECT_TRUE(out());
 }
 
 TEST_F(GroupChangesHeldTest, OneThatGaveWayAndComesAgainGetsNoSecondLineAndTheRosterIsRight) {
