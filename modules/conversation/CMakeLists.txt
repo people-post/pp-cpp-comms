@@ -79,6 +79,7 @@ if(NOT PP_HEADLESS)
   # (RelayGrantPeers) and a stranger's hold (StrangerHold); the conversations hub owns them.
   pp_comms_add_library(pp_conversation_hub
     SOURCES
+      hub/GroupAssets.cpp
       hub/GroupInviteBatch.cpp
       hub/GroupInviteLinkWorkflow.cpp
       hub/GroupMembershipWorkflow.cpp
@@ -87,6 +88,7 @@ if(NOT PP_HEADLESS)
       hub/StrangerHold.cpp
     PUBLIC_LIBS
       pp_conversation
+      pp_content
       pp_delivery
       pp_core_people_peers
       pp_core_people

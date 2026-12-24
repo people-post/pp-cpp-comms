@@ -97,6 +97,12 @@ public:
   Roe<StorePutResult> Put(const BlobTree& tree, IStoreChunkSource& source, int64_t until,
                           const StoreTransferControl& control = {}, StoreRead read = StoreRead::kAccounts);
 
+  /**
+   * Holds the blob until `until` for `read` without putting bytes: a hold we have changes its end. The answer's `need`
+   * is not empty when the relay lacks bytes: Put them.
+   */
+  Roe<StoreResult<StoreHoldAnswer>> Hold(const BlobId& blob_id, uint64_t blob_length, int64_t until, StoreRead read);
+
   /** Gets `blob_id` into `sink` as `reader`, each chunk checked against the id. */
   Roe<StoreGetResult> Get(const BlobId& blob_id, IStoreChunkSink& sink, const StoreGetOptions& options,
                           const StoreTransferControl& control = {}, StoreReader reader = StoreReader::OurAccount);

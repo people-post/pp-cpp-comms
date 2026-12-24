@@ -115,6 +115,11 @@ Roe<StorePutResult> NodeRelayStore::Put(const BlobTree& tree, IStoreChunkSource&
   return result;
 }
 
+Roe<StoreResult<StoreHoldAnswer>> NodeRelayStore::Hold(const BlobId& blob_id, const uint64_t blob_length,
+                                                       const int64_t until, const StoreRead read) {
+  return client_.Hold(blob_id, blob_length, until, read, parts_.now_ms());
+}
+
 Roe<StoreGetResult> NodeRelayStore::Get(const BlobId& blob_id, IStoreChunkSink& sink, const StoreGetOptions& options,
                                         const StoreTransferControl& control, const StoreReader reader) {
   StoreGetOptions resumed = options;
