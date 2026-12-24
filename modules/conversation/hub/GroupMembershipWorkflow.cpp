@@ -745,9 +745,9 @@ Roe<void> GroupMembershipWorkflow::RemoveMemberInternal(const std::string& group
   }
   // The removal is this device's signed `remove` (it names the adds and changes of the member it holds).
   auto device = OwnDevice();
-  auto draft =
-      device ? group_roster_sync::DraftRemove(roster_, group_id, *local, *device, member_identity, util::NowUnixMs())
-             : Roe<GroupChange>(device.error());
+  auto draft = device ? group_roster_sync::DraftRemove(roster_, group_id, *local, *device, member_identity,
+                                                       ChangeCards(), util::NowUnixMs())
+                      : Roe<GroupChange>(device.error());
   std::optional<GroupChange> removal;
   if (draft) {
     if (auto signed_change = SignOwnChange(std::move(*draft))) {
@@ -873,7 +873,7 @@ Roe<void> GroupMembershipWorkflow::LeaveGroup(const std::string& group_id) {
   // member while we still hold the roster. Best-effort: leaving here always proceeds, so a close cannot get stuck.
   const int64_t now_ms = util::NowUnixMs();
   auto device = OwnDevice();
-  auto draft = device ? group_roster_sync::DraftLeave(roster_, group_id, *local, *device, now_ms)
+  auto draft = device ? group_roster_sync::DraftLeave(roster_, group_id, *local, *device, ChangeCards(), now_ms)
                       : Roe<GroupChange>(device.error());
   auto leave = draft ? SignOwnChange(std::move(*draft)) : Roe<GroupChange>(draft.error());
   if (leave) {

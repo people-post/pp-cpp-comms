@@ -95,7 +95,7 @@ protected:
 
   /** Erin's device drafts and signs its leave from what it holds (GroupMembershipWorkflow::LeaveGroup). */
   GroupChange ErinLeaves(Device& d) {
-    auto draft = grs::DraftLeave(*d.roster, kGroupId, erin.Id(), erin.Device().peer_id, kNowMs);
+    auto draft = grs::DraftLeave(*d.roster, kGroupId, erin.Id(), erin.Device().peer_id, Cards(), kNowMs);
     EXPECT_TRUE(draft) << draft.error().message;
     return erin.Signed(*draft);
   }
@@ -344,7 +344,8 @@ TEST_F(GroupLeaveAfterAddTest, TheLongerListIsHarmlessToAReceiverHoldingTheFoldi
   Receive(carol_d, zeds);
   Receive(erin_d, zeds);
 
-  GroupChange draft = grs::DraftLeave(*erin_d.roster, kGroupId, erin.Id(), erin.Device().peer_id, kNowMs).value();
+  GroupChange draft =
+      grs::DraftLeave(*erin_d.roster, kGroupId, erin.Id(), erin.Device().peer_id, Cards(), kNowMs).value();
   draft.adds.push_back(grc::Id(zeds)); // and, by hand, an add that is not Erin's and that Carol holds unfolded
   std::sort(draft.adds.begin(), draft.adds.end());
   ASSERT_EQ(draft.adds.size(), 3u) << "statement 6's two folded ids and Zed's add";
@@ -414,7 +415,7 @@ TEST_F(GroupLeaveAfterAddTest, AnAdminRemovesSomeoneWhoseOwnersAddTheReceiverHol
     const GroupRosterStatement s6 = OwnerFolds(alice_d);
     ASSERT_TRUE(*grs::KeepAndCatchUp(*bob_d.roster, s6, Cards(), kNowMs)); // Carol misses it
 
-    auto draft = grs::DraftRemove(*bob_d.roster, kGroupId, bob.Id(), bob.Device().peer_id, erin.Id(), kNowMs);
+    auto draft = grs::DraftRemove(*bob_d.roster, kGroupId, bob.Id(), bob.Device().peer_id, erin.Id(), Cards(), kNowMs);
     ASSERT_TRUE(draft) << draft.error().message;
     EXPECT_TRUE(std::find(draft->adds.begin(), draft->adds.end(), grc::Id(add)) != draft->adds.end())
         << "the folded add, from statement 6's folded list";
