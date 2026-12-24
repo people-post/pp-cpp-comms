@@ -479,41 +479,39 @@ void MeshDeliveryOrchestrator::NoteMissingCopy(const RelayReceiveOutcome::Missin
       return;
     }
   }
-  AppRuntime::ScheduleCoordinatorOneShot(std::chrono::milliseconds(kMissingCopyWaitMs), [this, missing]() {
-    AppRuntime::PostWorkerNormal([this, missing]() {
-      // Arrived another way meanwhile (a copy over a link, or the sender learned of us): nothing to ask.
-      Roe<std::optional<Thread>> thread = std::optional<Thread>{};
-      if (!missing.group_id.empty()) {
-        thread = store_.FindGroupThread(missing.group_id);
-      } else {
-        thread = store_.FindDirectThread(DirectChatTarget{.peer_identity_kind = "account",
-                                                          .peer_identity_value = missing.sender_account,
-                                                          .channel = ThreadChannel::E2ePublic});
-      }
-      if (thread && *thread) {
-        if (auto seen = store_.HasMessageId((*thread)->id, missing.message_id); seen && *seen) {
-          return;
-        }
-      }
-      auto self = own_cards_.DevicePeerId();
-      if (!self) {
+  PostLater(kMissingCopyWaitMs, [this, missing]() {
+    // Arrived another way meanwhile (a copy over a link, or the sender learned of us): nothing to ask.
+    Roe<std::optional<Thread>> thread = std::optional<Thread>{};
+    if (!missing.group_id.empty()) {
+      thread = store_.FindGroupThread(missing.group_id);
+    } else {
+      thread = store_.FindDirectThread(DirectChatTarget{.peer_identity_kind = "account",
+                                                        .peer_identity_value = missing.sender_account,
+                                                        .channel = ThreadChannel::E2ePublic});
+    }
+    if (thread && *thread) {
+      if (auto seen = store_.HasMessageId((*thread)->id, missing.message_id); seen && *seen) {
         return;
       }
-      auto notice = copy_ask::BuildNotice(CopyAsk{.message_id = missing.message_id,
-                                                  .group_id = missing.group_id,
-                                                  .to_device = missing.sender_device,
-                                                  .from_device = *self});
-      if (!notice) {
-        return;
-      }
-      // With our card: the asker's device may be one the sender does not know yet (that is why it missed a copy).
-      if (auto asked = delivery_.Lane().Send(missing.sender_account, *notice, false, true); !asked) {
-        log().info << "copy not asked for message_id=" << missing.message_id << ": " << asked.error().message;
-        return;
-      }
-      log().info << "copy asked for message_id=" << missing.message_id << " from "
-                 << pp::logging::LogId(missing.sender_device);
-    });
+    }
+    auto self = own_cards_.DevicePeerId();
+    if (!self) {
+      return;
+    }
+    auto notice = copy_ask::BuildNotice(CopyAsk{.message_id = missing.message_id,
+                                                .group_id = missing.group_id,
+                                                .to_device = missing.sender_device,
+                                                .from_device = *self});
+    if (!notice) {
+      return;
+    }
+    // With our card: the asker's device may be one the sender does not know yet (that is why it missed a copy).
+    if (auto asked = delivery_.Lane().Send(missing.sender_account, *notice, false, true); !asked) {
+      log().info << "copy not asked for message_id=" << missing.message_id << ": " << asked.error().message;
+      return;
+    }
+    log().info << "copy asked for message_id=" << missing.message_id << " from "
+               << pp::logging::LogId(missing.sender_device);
   });
 }
 
@@ -866,27 +864,38 @@ void MeshDeliveryOrchestrator::NoteVerifiedSender(const RelayEnvelope& envelope,
 void MeshDeliveryOrchestrator::FollowUpMembership(const RelayReceiveOutcome& outcome) {
   FollowUpMembershipAfterIngest(groups_, outcome);
   if (outcome.recompute_group_id) {
-    AppRuntime::ScheduleCoordinatorOneShot(
-        std::chrono::milliseconds(outcome.recompute_in_ms), [this, group_id = *outcome.recompute_group_id]() {
-          AppRuntime::PostWorkerNormal([this, group_id]() { RecomputeGroup(group_id); });
-        });
+    PostLater(outcome.recompute_in_ms, [this, group_id = *outcome.recompute_group_id, tell = BoundNotice()]() {
+      RecomputeGroup(group_id, tell);
+    });
   }
 }
 
-void MeshDeliveryOrchestrator::RecomputeGroup(const std::string& group_id) {
+std::function<void(const MeshDeliveryOrchestrator::BackgroundNotice&)> MeshDeliveryOrchestrator::BoundNotice() {
+  return copies_lifetime_.Bind([this](const BackgroundNotice& notice) {
+    if (on_background_unread_) {
+      on_background_unread_(notice.title, notice.body, notice.thread_id, false);
+    }
+  });
+}
+
+void MeshDeliveryOrchestrator::RecomputeGroup(const std::string& group_id,
+                                              const std::function<void(const BackgroundNotice&)>& tell) {
   RelayReceiveOutcome outcome;
   if (auto done = receive_pipeline_->Membership().Recompute(group_id, &outcome); !done) {
     log().warning << "group not recomputed group=" << group_id << ": " << done.error().message;
     return;
   }
   FollowUpMembershipAfterIngest(groups_, outcome);
-  if (auto notice = NoteEventAboutUs(outcome); notice && on_background_unread_) {
-    AppRuntime::PostUI([this, notice = std::move(*notice)]() mutable {
-      if (on_background_unread_) {
-        on_background_unread_(std::move(notice.title), std::move(notice.body), std::move(notice.thread_id), false);
-      }
-    });
+  if (auto notice = NoteEventAboutUs(outcome)) {
+    AppRuntime::PostUI([tell, notice = std::move(*notice)]() { tell(notice); });
   }
+}
+
+void MeshDeliveryOrchestrator::PostLater(const int64_t delay_ms, std::function<void()> job) {
+  // Bound now, not when the timer fires: a job bound while this goes away would run after it. So is what `job` posts.
+  AppRuntime::ScheduleCoordinatorOneShot(
+      std::chrono::milliseconds(delay_ms),
+      [bound = copies_lifetime_.Bind(std::move(job))]() { AppRuntime::PostWorkerNormal(bound); });
 }
 
 void MeshDeliveryOrchestrator::RecomputeHeldGroups() {
@@ -895,7 +904,7 @@ void MeshDeliveryOrchestrator::RecomputeHeldGroups() {
     return;
   }
   for (const std::string& group_id : *groups) {
-    RecomputeGroup(group_id);
+    RecomputeGroup(group_id, BoundNotice());
   }
 }
 

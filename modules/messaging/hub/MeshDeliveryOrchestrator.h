@@ -409,6 +409,8 @@ public:
   }
   Roe<void> NotifyOwnDevices(const ThreadMessage& control) { return delivery_.NotifyOwnDevices(control); }
 
+  /** `job` on a worker, that much later; never once this has gone. */
+  void PostLater(int64_t delay_ms, std::function<void()> job);
   /** Every group that holds changes is recomputed (when messaging comes up: a burst may have ended with the app). */
   void RecomputeHeldGroups();
 
@@ -576,6 +578,9 @@ private:
    * quiet: the GROUP thread counts it unread, and the user away gets a notice for it.
    */
   std::optional<BackgroundNotice> NoteEventAboutUs(const RelayReceiveOutcome& outcome);
+  /** Shows a notice, on the UI thread; bound to this object's life where it is made. */
+  std::function<void(const BackgroundNotice&)> BoundNotice();
+  void RecomputeGroup(const std::string& group_id, const std::function<void(const BackgroundNotice&)>& tell);
   /**
    * A group dissolved. Its chat gets the one unread count / preview, and the notice for a user who is away;
    * the DM that carried the news gets none. None when the outcome dissolved no group.
@@ -619,7 +624,6 @@ private:
   void ReplayHeldControl(const std::string& account);
   /** What the membership step left to do; in a burst of changes, the group's recompute once its wait is over. */
   void FollowUpMembership(const RelayReceiveOutcome& outcome);
-  void RecomputeGroup(const std::string& group_id);
   static constexpr int64_t kShowCardGapMs = 10 * 60 * 1000;
   std::map<std::string, int64_t> cards_shown_; // account → when last told, monotonic (under card_asks_mutex_)
   /** A message of ours someone asked about, its thread, and the asking device as the asker's card lists it. */
