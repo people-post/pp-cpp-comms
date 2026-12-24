@@ -353,6 +353,8 @@ public:
    */
   void Stop();
   bool Stopped() const;
+  /** How long the active path may be silent, with no standby, before it is lost: the limit these paths run on. */
+  std::chrono::milliseconds ActiveSilenceLost() const;
   /** The sets now (inbound ones not yet accepted included). Any thread. */
   size_t SetCount() const;
 
