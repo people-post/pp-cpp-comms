@@ -5,7 +5,6 @@
 #include "live/LiveHopTypes.h"
 #include "live/LiveMobility.h"
 #include "pricing/types/PricingTypes.h"
-#include "mesh/types/AddressDisclosure.h"
 
 #include <cstdint>
 #include <optional>
@@ -327,8 +326,6 @@ struct BlockedCallInvite {
   std::string sender_identity;
   /** The setting that dropped it: Contacts or Nobody. */
   conversation::LiveInvitePolicy policy = conversation::LiveInvitePolicy::Contacts;
-  /** Deprecated: use `policy` (calls-through-live CT006). The same setting in the mesh's word; goes in a later release. */
-  mesh::InboundAudience audience = mesh::InboundAudience::ContactsOnly;
   /** The invite names a group (origin_group_id): a group's call. */
   bool from_group = false;
   /** Too old to ring had it been allowed (the stale-invite rule the workflow applies). */
@@ -336,13 +333,6 @@ struct BlockedCallInvite {
   /** When the invite was sent (relay time, else the message's), if known. */
   std::optional<int64_t> created_at_ms;
 };
-
-/**
- * Deprecated bridges between the mesh's word for who may call and records' (calls-through-live CT006): they serve the
- * deprecated members only and go with them.
- */
-conversation::LiveInvitePolicy LiveInvitePolicyOf(mesh::InboundAudience audience);
-mesh::InboundAudience InboundAudienceOf(conversation::LiveInvitePolicy policy);
 
 /**
  * V050 gt4: what an invitee found while ringing, carried in CallAccept (absent: nothing found).

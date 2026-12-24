@@ -55,10 +55,6 @@ void CallStack::FinishMeshStop() {
 
 // --- edge adapters: other threads enqueue; Dispatch routes on the owner ------------------------------
 
-void CallStack::OnLocalNetwork(const MobilityAttachment& attachment, const bool changed, const bool moved) {
-  loop_.Enqueue(calls_event::LocalNetworkChanged{attachment, changed, moved});
-}
-
 void CallStack::OnObservedAddressChanged() {
   loop_.Enqueue(calls_event::ObservedAddressChanged{});
 }
@@ -169,10 +165,6 @@ void CallStack::SetCallInvitePolicy(const conversation::LiveInvitePolicy policy)
       call_sessions_->SetCallInvitePolicy(policy);
     }
   });
-}
-
-void CallStack::SetInboundCallAudience(const mesh::InboundAudience audience) {
-  SetCallInvitePolicy(LiveInvitePolicyOf(audience));
 }
 
 void CallStack::SetDevFailCallRead(std::function<bool()> fail) {
@@ -319,34 +311,7 @@ void CallStack::PublishUiState() {
 void CallStack::BindNetwork() {
   ReleaseNetwork();
   if (deps_.network) {
-    own_network_ = LiveMeshNetwork::Unbound();
     network_ = deps_.network;
-  } else {
-    // The deprecated fields, as a binding of the stack's own (calls-through-live C4 removes them).
-    own_network_ = LiveMeshNetwork::Unbound(); // the one before goes first: it holds the connectivity
-    if (deps_.connectivity) {
-      LiveMeshNetwork::Deps deps;
-      deps.connectivity = deps_.connectivity;
-      deps.media_relay = deps_.media_relay;
-      deps.host = deps_.mesh;
-      deps.set_on_relay_chosen = deps_.set_on_relay_chosen;
-      if (!deps.set_on_relay_chosen) {
-        deps.set_on_relay_chosen = LiveMeshNetwork::RelayChosenSlotOf(*deps_.connectivity);
-      }
-      deps.address_disclosure = deps_.address_disclosure;
-      deps.mesh_config = deps_.mesh_config;
-      deps.list_directory_nodes = deps_.list_directory_nodes;
-      deps.list_dht_nodes = deps_.list_dht_nodes;
-      deps.node_reputation = deps_.node_reputation;
-      deps.effective_seeds = deps_.effective_seeds;
-      deps.seed_dial_ok = deps_.seed_dial_ok;
-      if (auto made = LiveMeshNetwork::Make(std::move(deps))) {
-        own_network_ = std::move(*made);
-      } else {
-        log().error << "calls have no network: " << made.error().message;
-      }
-    }
-    network_ = own_network_.get();
   }
   // Each comes on another thread (the mesh's lane, the app's): hop to the calls owner. They hold the loop's ref, not the
   // stack: a late one after teardown is a no-op.
@@ -366,7 +331,7 @@ void CallStack::BindNetwork() {
   };
   if (auto subscribed = network_->Subscribe(std::move(user))) {
     network_user_ = *subscribed;
-  } else if (deps_.network || deps_.connectivity) {
+  } else if (deps_.network) {
     log().error << "calls hear nothing from the network: " << subscribed.error().message;
   }
 }
@@ -375,9 +340,7 @@ void CallStack::ReleaseNetwork() {
   if (network_user_) {
     network_->Unsubscribe(*std::exchange(network_user_, std::nullopt));
   }
-  if (network_ != own_network_.get()) {
-    network_ = own_network_.get(); // the lent one's owner closes it now
-  }
+  network_ = no_network_.get(); // the lent one's owner closes it now
 }
 
 void CallStack::DetachMeshMediaOnOwner() {
@@ -752,9 +715,7 @@ void CallStack::ResetSessionsOnOwner() {
   call_sessions_.reset();
   DropDevice();
   reads_.reset();
-  if (network_ != own_network_.get()) {
-    ReleaseNetwork(); // the lent binding's owner closes it after this
-  }
+  ReleaseNetwork();            // its owner closes it after this
   ++sessions_generation_;      // its events still queued go nowhere
   chrome_self_.Invalidate();   // refreshes queued for the dropped sessions (a later bind posts fresh ones)
   OnCallStateChangedOnOwner(); // nothing is shown any more
@@ -796,7 +757,6 @@ void CallStack::ReleaseOnOwner() {
   DropDevice();
   reads_.reset();
   ReleaseNetwork();
-  own_network_->Close();
   live_host_.reset(); // it borrows the engine's port: before it
   call_media_session_engine_.reset();
   call_media_engine_.reset();

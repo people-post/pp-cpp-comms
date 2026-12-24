@@ -454,7 +454,7 @@ About 30 pure units in `lib/calls` and `lib/live` (the path's step, codecs, logi
 | `LiveHopService`, `LiveHopRelayDeps`, `LiveHopRanking`, `LiveHopPlanning` | 77, 105, 269, 327 | The device's relay deps, hop ranking and V050 planning | each joiner's accept report, per call |
 | `CallLivePolicy`, `CallLiveSignals` | 166, 82 | Calls' answers to `ILivePolicy`; live's signals on the `call_*` wire | none (fans out to the joined roster) |
 | `CallReachSignals` | 345 | Punches, R1 and caps updates to the active call's pair participant (the one other participant of its session) | none (it asks who the pair is with) |
-| `CallNodePorts`, `LocalNetworkReaction` | 50, 47 | What calls asks of this node and tells it; the paths' deps, the mesh's hooks and our addresses are live's `LiveMeshNetwork`'s since calls-through-live C2, the pair transport `LiveHost`'s | none |
+| `CallNodePorts` | 50 | What calls asks of this node and tells it; the paths' deps, the mesh's hooks and our addresses are live's `LiveMeshNetwork`'s since calls-through-live C2, the pair transport `LiveHost`'s | none |
 | `LiveMeshNetwork` (live) | 480 | Live on this node's mesh: the paths' deps, the connectivity's two hooks for every product, the disclosure answer, our addresses, the network change | its users |
 
 **Live: session, legs, managers**
@@ -568,8 +568,8 @@ UI must not choose P2P vs SFU. It posts clicks to `CallSessionManager::Apply` an
 |-------|------|---------------------------|-------------------|
 | **CallStack** | `unique_ptr`s + deps | all siblings (composition root) | wires everyone |
 | **LiveMediaClaim** | exclusive media epoch (owned by `CallDevice`) | none | teardown hooks from the device |
-| **LiveMeshNetwork** (live's; lent in `CallStackDeps::network`, or the stack's own) | the connectivity's punch and relay-chosen hooks, its users | borrows `MeshConnectivity` + `MeshMediaRelay`, asks for the `MeshHost` | `PairReach`, `HopRelay`, `Subscribe` |
-| **CallDevice** | the parts + their wiring | stores (ctor); owns Workflow + LiveCalls + LiveCallMedia (each call's `CallMedia`, which owns its 1:1 path and group path) + the hop service (the seat and the inbound doorway are the lent `LiveDevice`'s) + control / keys / billing / reach signals; builds each call's paths and the parts' ports | `SetMeshGlue` (once, from the stack), `SetOutbox`, `AttachDirectPath`, `SetMediaRelayDeps` |
+| **LiveMeshNetwork** (live's; lent in `CallStackDeps::network`) | the connectivity's punch and relay-chosen hooks, its users | borrows `MeshConnectivity` + `MeshMediaRelay`, asks for the `MeshHost` | `PairReach`, `HopRelay`, `Subscribe` |
+| **CallDevice** | the parts + their wiring | stores (ctor); owns Workflow + LiveCalls + LiveCallMedia (each call's `CallMedia`, which owns its 1:1 path and group path) + the hop service (the seat and the inbound doorway are the lent `LiveDevice`'s) + control / keys / billing / reach signals; builds each call's paths and the parts' ports | `SetNodePorts` (once, from the stack), `SetOutbox`, `AttachDirectPath`, `SetMediaRelayDeps` |
 | **CallSessionManager** | UI intents + inbound call control | the device (ctor) — the parts it drives | none |
 
 ### CallSessionManager and CallDevice

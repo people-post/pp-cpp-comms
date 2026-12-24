@@ -1,8 +1,5 @@
 #pragma once
 
-#include "core/people/MeshNodeReputation.h"
-#include "mesh/types/AddressDisclosure.h"
-#include "core/types/MeshConfig.h"
 #include "media/MediaEngine.h"
 #include "media/MediaEngineAdapter.h"
 #include "live/hub/LiveDevice.h"
@@ -85,34 +82,9 @@ struct CallStackDeps {
   /**
    * This node's mesh as live binds it (calls-through-live CT003): made by the mesh's owner, lent to every product on
    * live. It is open from `BuildSessions` to the end of `ResetSessions` (or `Shutdown`), after which its owner closes
-   * it. Null: the stack makes a binding of its own from the deprecated fields below, and closes it itself.
+   * it. Null: no mesh (calls reach nobody).
    */
   LiveMeshNetwork* network = nullptr;
-
-  // --- Deprecated (calls-through-live C4): each is a field of `LiveMeshNetwork::Deps`, read only when `network` is null;
-  // they go in a later release.
-  /** Deprecated: `LiveMeshNetwork::Deps::host`. Current MeshHost (null before StartMesh, reset on stop). */
-  std::function<mesh::MeshHost*()> mesh;
-  /** Deprecated: `LiveMeshNetwork::Deps`' of the same name, as each below. The app's mesh config as last published. */
-  std::function<std::shared_ptr<const MeshConfig>()> mesh_config;
-
-  /** Cached mesh_node rows from the org's directory (n-dir). */
-  std::function<std::vector<mesh::MeshDirectoryNode>()> list_directory_nodes;
-  /** This profile's verdicts on mesh nodes (the media hop ranking demotes what it distrusts). */
-  std::function<std::shared_ptr<MeshNodeReputation>()> node_reputation;
-  /** DHT peer_routing cache (n2-caps); directory-shaped nodes. */
-  std::function<std::vector<mesh::MeshDirectoryNode>()> list_dht_nodes;
-  /** The mesh's effective seeds (calls' relay ranking); null = the current MeshHost's (EffectiveSeeds). */
-  std::function<std::vector<mesh::MeshSeed>()> effective_seeds;
-  /** Reachability seed probe — when false, hop policy skips org seed candidates. */
-  std::function<bool()> seed_dial_ok;
-  mesh::MeshConnectivity* connectivity = nullptr;
-  mesh::MeshMediaRelay* media_relay = nullptr;
-  /** None: the stack's own binding takes the connectivity's slot itself (a bench, the call probe). */
-  std::function<void(std::function<void(const std::string& relay_peer_id)> hook)> set_on_relay_chosen;
-  /** Who may learn our address (privacy). Null = anyone. */
-  const mesh::AddressDisclosureGate* address_disclosure = nullptr;
-  // --- (end of the deprecated fields)
 
   /** The app's mesh glue the call stack cannot own (the profile session's: the prefetch, a phone's listen). */
   std::function<void(const std::string& identity)> prefetch_peer_reachability;
@@ -150,11 +122,6 @@ public:
   void PrepareForMeshStop(const std::function<void()>& abort_inflight_circuit);
   /** Teardown after mesh Stop: drop the bridge and the call-media transport. */
   void FinishMeshStop();
-  /**
-   * k5 / k6 (any thread): the device's attachment. Feeds the mobility class (`changed` = a network
-   * change, counted as churn); `moved` = the mesh moved (re-validate paths: re-anchor / re-punch).
-   */
-  void OnLocalNetwork(const MobilityAttachment& attachment, bool changed, bool moved);
   /** k6 (any thread): our observed public address moved without a local change (NAT rebind). */
   void OnObservedAddressChanged();
   /** V058 3 (any thread): `identity` is no longer in the group (`nullopt`: the group ended); its call drops them. */
@@ -168,8 +135,6 @@ public:
   /** k6: the path policy of a call (calls owner). */
   /** Privacy: who may call us (applied on the calls owner). */
   void SetCallInvitePolicy(conversation::LiveInvitePolicy policy);
-  /** Deprecated: use `SetCallInvitePolicy` (calls-through-live CT006); goes in a later release. */
-  void SetInboundCallAudience(mesh::InboundAudience audience);
   /** CallSessionManager::SetOnInviteBlocked, kept here so a rebuilt session manager has it too. */
   void SetOnInviteBlocked(std::function<void(const BlockedCallInvite&)> callback);
   /** CallDevice::SetOnCallData, kept here so a rebuilt device has it too. */
@@ -271,7 +236,7 @@ private:
   /** Wake the hub's mobile listen sync (on UI) after publishing the listen desire. */
   void SyncHubEphemeralListen();
 
-  /** The binding the deps lend, else one made from their deprecated fields; the stack subscribes to it. */
+  /** Take the binding the deps lend (none: one to no mesh) and subscribe to it. */
   void BindNetwork();
   /** Hear nothing more from the binding; a lent one is let go (its owner closes it next). */
   void ReleaseNetwork();
@@ -287,10 +252,10 @@ private:
   /** The calls owner's event queue: every input and delayed event goes through Dispatch. */
   CallsLoop loop_{executor_, [this](CallStackEvent& event) { Dispatch(event); }};
   CallStackDeps deps_;
-  /** The stack's own binding (the deps lent none), until the next build or the end; else one to no mesh. */
-  std::unique_ptr<LiveMeshNetwork> own_network_ = LiveMeshNetwork::Unbound();
-  /** The binding in use: lent or `own_network_`; never null. Owner. */
-  LiveMeshNetwork* network_ = own_network_.get();
+  /** A binding to no mesh: in use before a build, after the lent one is let go, and when the deps lend none. */
+  const std::unique_ptr<LiveMeshNetwork> no_network_ = LiveMeshNetwork::Unbound();
+  /** The binding in use: lent or `no_network_`; never null. Owner. */
+  LiveMeshNetwork* network_ = no_network_.get();
   std::optional<LiveNetworkUserId> network_user_;
   /** Written by the owner of the settings (UI), read when the calls owner rebuilds its session manager. */
   std::atomic<conversation::LiveInvitePolicy> inbound_call_policy_{conversation::LiveInvitePolicy::Everyone};

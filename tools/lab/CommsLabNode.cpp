@@ -42,7 +42,6 @@
 #include "calls/hub/CallStack.h"
 #include "calls/hub/CallUiBackend.h"
 #include "calls/hub/CallDevice.h"
-#include "calls/hub/LocalNetworkReaction.h"
 #include "calls/LiveCall.h"
 #include "calls/testing/InMemoryCallStores.h"
 #include "calls/types/CallLifecycleTypes.h"
@@ -68,6 +67,7 @@
 #include "delivery/types/SystemControl.h"
 #include "live/LiveHearing.h"
 #include "live/LiveSessionPath.h"
+#include "live/hub/LiveMeshNetwork.h"
 #include "live/types/MediaSessionsOwner.h"
 #include "media/MediaEngine.h"
 #include "mesh/connectivity/MeshConnectivity.h"
@@ -435,6 +435,7 @@ public:
     if (stack_) {
       stack_->Shutdown();
     }
+    network_.reset(); // the stack let it go; before the mesh's objects are cleared
     Step("runtime");
     if (media_relay_) {
       media_relay_->Clear();
@@ -594,11 +595,6 @@ private:
     deps.account = identity_.get();
     deps.conversation = std::move(conversation);
     deps.system_controls = &controls_;
-    deps.mesh = [this]() -> mesh::MeshHost* { return host_.get(); };
-    deps.mesh_config = [mesh_config]() { return mesh_config; };
-    deps.list_directory_nodes = [this]() { return SeedNodes(); };
-    deps.list_dht_nodes = []() { return std::vector<mesh::MeshDirectoryNode>{}; };
-    deps.seed_dial_ok = []() { return true; };
     deps.prefetch_peer_reachability = [](const std::string&) {};
     deps.sync_mobile_ephemeral_listen = []() {};
     deps.delivery.sync_inbox_from_wake = [](bool) {};
@@ -614,8 +610,22 @@ private:
       msg.content_type = send_options.content_type.value_or(ChatContentType::System);
       return msg;
     };
-    deps.connectivity = connectivity_.get();
-    deps.media_relay = media_relay_.get();
+    live::LiveMeshNetwork::Deps mesh_deps;
+    mesh_deps.connectivity = connectivity_.get();
+    mesh_deps.media_relay = media_relay_.get();
+    mesh_deps.host = [this]() -> mesh::MeshHost* { return host_.get(); };
+    mesh_deps.set_on_relay_chosen = live::LiveMeshNetwork::RelayChosenSlotOf(*connectivity_);
+    mesh_deps.mesh_config = [mesh_config]() { return mesh_config; };
+    mesh_deps.list_directory_nodes = [this]() { return SeedNodes(); };
+    mesh_deps.list_dht_nodes = []() { return std::vector<mesh::MeshDirectoryNode>{}; };
+    mesh_deps.seed_dial_ok = []() { return true; };
+    auto network = live::LiveMeshNetwork::Make(std::move(mesh_deps));
+    if (!network) {
+      Fail("ready", "live's binding: " + network.error().message);
+      return false;
+    }
+    network_ = std::move(*network);
+    deps.network = network_.get();
     stack_->BuildSessions(deps);
     if (!ui_->Available()) {
       Fail("ready", "the call stack did not build");
@@ -973,7 +983,7 @@ private:
     change.previous.fingerprint = "lab:" + std::to_string(network_generation_ - 1);
     change.current.online = true;
     change.current.fingerprint = "lab:" + std::to_string(network_generation_); // another attachment
-    ReactCallsToNetworkChange(change, &local, *stack_);
+    network_->OnLocalNetworkChanged(change.current, &local);
     Object o = Event("network");
     o.set("ok", true);
     Emit(o);
@@ -1211,6 +1221,8 @@ private:
   // Outlive the stack (connectivity first: the relay client is built on it).
   std::unique_ptr<mesh::MeshConnectivity> connectivity_;
   std::unique_ptr<mesh::MeshMediaRelay> media_relay_;
+  /** Live on this node's mesh, lent to the calls' stack (null in a `--live` node: no calls). */
+  std::unique_ptr<live::LiveMeshNetwork> network_;
   /** The devices and the emulated phone (--tone, --phone): outlive the stack's engine. */
   std::unique_ptr<LabAudio> audio_;
   std::unique_ptr<CallStack> stack_;

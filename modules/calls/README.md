@@ -66,9 +66,10 @@ composition is its calls participant (with its mesh owner and its profile sessio
 **Delivery and the mesh** (`CallStackDeps`)
 - `CallDeliveryPorts`: send call control (one peer, many, our own other devices), send a summary into a thread, grant
   call peers our relay, sync the inbox on a wake, note a missed group call.
-- The mesh: the current `MeshHost`, its published `MeshConfig`, the neutral mesh objects (`MeshConnectivity`,
-  `MeshMediaRelay`, owned by the host and lent), directory and DHT nodes, node reputation, the seed probe, reach
-  prefetch, the relay-chosen hook, the address-disclosure gate.
+- The mesh: `network`, live's binding to it (`LiveMeshNetwork`, made and closed by the mesh's owner, which gives it the
+  mesh's objects and what the app knows of its nodes); none: calls reach nobody. The app calls the binding, not the
+  stack, when the device's network changes.
+- Reach prefetch and the mobile listen (the app's own mesh glue).
 
 **Runtime**
 - The owner thread calls runs on: `kMediaSessionsOwner` (live's `live/types/MediaSessionsOwner.h`), which the host registers

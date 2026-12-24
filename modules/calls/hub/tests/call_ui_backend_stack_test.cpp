@@ -216,23 +216,21 @@ protected:
     };
     deps.conversation = std::make_shared<FakeLiveSessionConversation>(); // the pair's "dm:" + peer
     deps.delivery.sync_inbox_from_wake = [this](bool /*force*/) { ++inbox_syncs_; };
-    deps.mesh_config = [this]() { return std::make_shared<const MeshConfig>(mesh_config_); };
-    deps.mesh = []() -> mesh::MeshHost* { return nullptr; };
-    deps.list_directory_nodes = []() { return std::vector<mesh::MeshDirectoryNode>{}; };
-    deps.list_dht_nodes = []() { return std::vector<mesh::MeshDirectoryNode>{}; };
-    deps.seed_dial_ok = []() { return false; };
     deps.prefetch_peer_reachability = [](const std::string&) {};
     deps.sync_mobile_ephemeral_listen = [this]() { ++listen_desires_; };
     deps.system_controls = &controls_;
 
-    // The deprecated fields: the stack makes its own binding of them, until they go (calls-through-live C4). The
-    // two-party bed (call_stack_compose_support.h) lends one.
-    deps.connectivity = &mesh_.connectivity;
-    deps.media_relay = &mesh_.media_relay;
+    LiveMeshNetwork::Deps mesh_deps = mesh_.Deps();
+    mesh_deps.mesh_config = [this]() { return std::make_shared<const MeshConfig>(mesh_config_); };
+    mesh_deps.seed_dial_ok = []() { return false; };
     mesh::AddressDisclosurePolicy everyone;
     everyone.audience = mesh::DirectAudience::Everyone;
     mesh_.disclosure.Publish(everyone);
-    deps.address_disclosure = &mesh_.disclosure;
+    mesh_deps.address_disclosure = &mesh_.disclosure;
+    auto network = LiveMeshNetwork::Make(std::move(mesh_deps));
+    ASSERT_TRUE(network) << network.error().message;
+    network_ = std::move(*network);
+    deps.network = network_.get();
     deps_ = deps;
     stack_->BuildSessions(deps);
     ASSERT_TRUE(ui_->Available());
@@ -267,6 +265,7 @@ protected:
       stack_->Shutdown();
     }
     stack_.reset();
+    network_.reset(); // the stack let it go; its close waits for the mesh's lane, so before the runtime's end
     transport_.reset();
     dial_.reset();
     AppRuntime::ShutdownUI();
@@ -320,8 +319,9 @@ protected:
   std::unique_ptr<InMemoryConversationStore> store_;
   std::unique_ptr<ContactsStore> contacts_;
   std::unique_ptr<IdentityStore> identity_;
-  // Outlive stack_ (declared first; connectivity before the relay built on it).
+  // Outlive stack_ (declared first; the mesh's objects before the binding to them).
   live::live_testing::LiveTestMesh mesh_;
+  std::unique_ptr<LiveMeshNetwork> network_;
   std::unique_ptr<CallStack> stack_;
   std::unique_ptr<CallUiBackend> ui_;
   std::unique_ptr<FakeCallMediaTransport> transport_;
@@ -418,14 +418,12 @@ TEST_F(CallUiBackendStackTest, NobodyDropsAContactsInviteAndSaysSo) {
   with_peer.audience = mesh::DirectAudience::Everyone;
   with_peer.contacts.insert("account:peer");
   mesh_.disclosure.Publish(with_peer);
-  // Through the deprecated setter (calls-through-live CT006): it still applies, and both words say Nobody.
-  stack_->SetInboundCallAudience(mesh::InboundAudience::Nobody);
+  stack_->SetCallInvitePolicy(conversation::LiveInvitePolicy::Nobody);
   ASSERT_TRUE(IngestInvite("call:contact"));
   AppRuntime::RunUIAndOwnerTasks();
   ASSERT_EQ(blocked_.size(), 1u);
   EXPECT_EQ(blocked_[0].call_id, "call:contact");
   EXPECT_EQ(blocked_[0].policy, conversation::LiveInvitePolicy::Nobody);
-  EXPECT_EQ(blocked_[0].audience, mesh::InboundAudience::Nobody);
 }
 
 TEST_F(CallUiBackendStackTest, EveryoneDropsNothingAndTellsNothing) {

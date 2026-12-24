@@ -110,8 +110,6 @@ public:
   void SetNodePorts(CallNodePorts ports) { node_ = std::move(ports); }
   /** The ports, for a harness that adjusts one of them after the build. */
   CallNodePorts& NodePorts() { return node_; }
-  /** Deprecated (calls-through-live C4): `NodePorts`. */
-  CallNodePorts& MeshGlue() { return node_; }
   void SetMediaRelayDeps(MediaRelayDeps deps);
   /** Optional initiation billing (outbound dial gate + inbound offer check). */
   void SetInitiationBillingStore(IInitiationBillingBook* store);

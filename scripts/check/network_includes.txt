@@ -1,13 +1,9 @@
-# Includes of Amp and the mesh outside the binding modules (net_binding, peer_rpc, live), each a file under modules/ and
-# the include it is listed for. scripts/check/check_module_edges.py reads it. Every list only shrinks: an entry whose
-# file no longer includes it fails ("take it off the list"), and so does such an include that is on no list. The
-# records' modules have none: their list closed empty (projects/records-off-network). There is never another list: a
-# new file that needs amp/ or the mesh goes into a binding module, or the design changes first.
-
-[calls]
-# amp/ and mesh proper in calls: the last entry goes with the deprecated call it declares (projects/calls-through-live
-# C4), and the list closes with it.
-calls/hub/LocalNetworkReaction.h mesh/host/LocalNetworkChange.h
+# Includes of the mesh's types (mesh/types/) outside the binding modules (net_binding, peer_rpc, live), each a file under
+# modules/ and the include it is listed for. scripts/check/check_module_edges.py reads it. The list only shrinks: an
+# entry whose file no longer includes it fails ("take it off the list"), and so does such an include that is not on it.
+# Amp and the mesh proper have no list: the records' and calls' closed empty (projects/records-off-network,
+# projects/calls-through-live). There is never another list: a new file that needs amp/ or the mesh goes into a binding
+# module, or the design changes first.
 
 [mesh-types]
 # mesh/types/ outside the binding modules.
@@ -16,12 +12,9 @@ account/hub/KnownPeople.h mesh/types/DirectoryTypes.h
 account/hub/OwnProfileIconSync.h mesh/types/IDirectoryClient.h
 account/hub/PeopleSearch.h mesh/types/DirectoryTypes.h
 account/hub/PeopleSearch.h mesh/types/IDirectoryClient.h
-calls/CallTypes.h mesh/types/AddressDisclosure.h
-calls/hub/CallStack.h mesh/types/AddressDisclosure.h
 delivery/OurNodeRelays.cpp mesh/types/RelayNames.h
 delivery/OurRelaysDirectory.h mesh/types/IDirectoryClient.h
 delivery/hub/NodeRelaysWorkflow.cpp mesh/types/RelayNames.h
 messaging/hub/ContactActionDispatcher.h mesh/types/IDirectoryClient.h
 messaging/hub/ConversationsHub.h mesh/types/AddressDisclosure.h
 messaging/hub/ConversationsHub.h mesh/types/MeshConfigTypes.h
-messaging/hub/HubPolicyPrefs.h mesh/types/AddressDisclosure.h
