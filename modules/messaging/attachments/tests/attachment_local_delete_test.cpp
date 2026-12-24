@@ -25,7 +25,6 @@
 #include <filesystem>
 #include <future>
 #include <iostream>
-#include <limits>
 #include <map>
 #include <mutex>
 #include <thread>
@@ -926,46 +925,70 @@ TEST_F(AttachmentLocalDeleteTest, TheListReadsEveryMessageOfALongChatAndSkipsWha
   EXPECT_FALSE(by_message["direct"].has_server_copy);
 }
 
-// The storage screen lists on open. Two checks, neither tied to how fast one machine happens to be:
-// - it scales linearly: ten times the items (and chats) list in at most 20x the time of the small set (a quadratic
-//   regression would take ~100x);
-// - an outer budget with room for a shared CI runner: about 200 ms is usual in an optimized build (Debug ~1.3x), so
-//   2x that, rather than a bound at the usual time that a busy runner crosses now and then (Windows, 212 ms).
-//   A sanitized build (ASan: 2-3x) gets 4x the optimized budget; the scale check is the same.
-#if defined(__SANITIZE_ADDRESS__)
-#define PP_LIST_TEST_SANITIZED 1
-#elif defined(__has_feature)
-#if __has_feature(address_sanitizer)
-#define PP_LIST_TEST_SANITIZED 1
-#endif
-#endif
-#if defined(PP_LIST_TEST_SANITIZED)
-constexpr int64_t kListBoundMs = 1600;
-#elif defined(NDEBUG)
-constexpr int64_t kListBoundMs = 400;
-#else
-constexpr int64_t kListBoundMs = 800;
-#endif
-/**
- * 10x the items and chats: linear code lists them in 15–20x the time on a real filesystem (each stored file's size is
- * looked up in a folder ten times fuller; 25x seen on macOS CI), quadratic code in about 100x. The bound sits between.
- */
-constexpr int64_t kListScaleBound = 40;
-/**
- * The small listing's time, at least this, is what the scale bound multiplies: a 2 ms listing moved by a stall of a
- * few hundred microseconds is not a measurement. A listing that grows quadratically is still over the bound for a
- * small time over 1 ms (100 ms against 40 x 2.5 ms), and kListBoundMs holds below that.
- */
-constexpr int64_t kListScaleFloorUs = 2500;
+/** The threads and messages in memory, counting what a listing reads of them. */
+class CountingConversationStore final : public InMemoryConversationStore {
+public:
+  Roe<std::vector<Thread>> ListThreads() const override {
+    ++thread_lists;
+    return InMemoryConversationStore::ListThreads();
+  }
+  Roe<std::optional<Thread>> GetThread(const std::string& thread_id) const override {
+    ++other_reads;
+    return InMemoryConversationStore::GetThread(thread_id);
+  }
+  Roe<std::vector<ThreadMessage>> GetMessages(const std::string& thread_id) const override {
+    ++other_reads;
+    return InMemoryConversationStore::GetMessages(thread_id);
+  }
+  Roe<std::vector<ThreadMessage>> GetMessagesPage(const std::string& thread_id,
+                                                  const std::optional<int64_t> before_display_order,
+                                                  const size_t limit) const override {
+    auto page = InMemoryConversationStore::GetMessagesPage(thread_id, before_display_order, limit);
+    ++pages;
+    messages += page ? page->size() : 0;
+    return page;
+  }
 
-TEST_F(AttachmentLocalDeleteTest, ListingThreeThousandItemsInFiftyChatsIsQuick) {
-  const auto add_chats = [&](const int first, const int last) {
-    for (int chat = first; chat < last; ++chat) {
+  mutable size_t thread_lists = 0;
+  mutable size_t pages = 0;
+  mutable size_t messages = 0;
+  mutable size_t other_reads = 0;
+};
+
+/** The content index in memory, counting its reads. */
+class CountingObjectIndex final : public content::InMemoryObjectIndex {
+public:
+  Roe<std::optional<content::CasObjectMeta>> Lookup(const content::CasRealm realm,
+                                                    const ByteVector& content_id) const override {
+    ++lookups;
+    return InMemoryObjectIndex::Lookup(realm, content_id);
+  }
+  Roe<std::vector<content::CasObjectMeta>> List(const std::optional<content::CasRealm> realm,
+                                                const std::optional<bool> pinned) const override {
+    ++lists;
+    return InMemoryObjectIndex::List(realm, pinned);
+  }
+
+  mutable size_t lookups = 0;
+  mutable size_t lists = 0;
+};
+
+// Me → Storage lists everything kept, however many chats there are: each message is read once, whatever else is
+// stored. Counted, not timed: a listing that reads a chat again per item, or the index, shows at any machine's speed.
+TEST_F(AttachmentLocalDeleteTest, AListingReadsEachMessageOnce) {
+  constexpr size_t kPerChat = 60;
+  CountingConversationStore store;
+  auto counting_index = std::make_unique<CountingObjectIndex>();
+  const CountingObjectIndex& index = *counting_index;
+  content_ = std::make_shared<CasStore>(dir_.string(), "test", std::move(counting_index));
+  workflow_->SetContent(content_);
+  const auto add_chats = [&](const size_t first, const size_t last) {
+    for (size_t chat = first; chat < last; ++chat) {
       Thread thread;
       thread.id = "chat" + std::to_string(chat);
       thread.kind = ThreadKind::Direct;
-      ASSERT_TRUE(threads_.UpsertThread(thread));
-      for (int i = 0; i < 60; ++i) {
+      ASSERT_TRUE(store.UpsertThread(thread));
+      for (size_t i = 0; i < kPerChat; ++i) {
         std::vector<uint8_t> plain(64, 0);
         plain[0] = static_cast<uint8_t>(chat);
         plain[1] = static_cast<uint8_t>(i);
@@ -976,32 +999,25 @@ TEST_F(AttachmentLocalDeleteTest, ListingThreeThousandItemsInFiftyChatsIsQuick) 
         fields.url = "https://example.invalid/f";
         ASSERT_TRUE(
             SaveAttachmentPlaintext(*content_, fields.content_hash, fields.mime, plain, fields.filename, Dek()));
-        Post(thread.id, "m" + std::to_string(i), fields);
+        ASSERT_TRUE(store.AppendMessage(Message(thread.id, "m" + std::to_string(i), fields)));
       }
     }
   };
-  // The fastest of three listings, so one stall on a busy machine is not the measurement.
-  const auto fastest_listing = [&](const size_t expected) {
-    int64_t fastest = std::numeric_limits<int64_t>::max();
-    for (int run = 0; run < 3; ++run) {
-      const auto started = std::chrono::steady_clock::now();
-      const auto items = workflow_->ListStoredAttachments(threads_);
-      const auto took =
-          std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - started).count();
-      EXPECT_EQ(items.size(), expected);
-      fastest = std::min(fastest, took);
-    }
-    return fastest;
+  const auto expect_one_read_each = [&](const size_t chats) {
+    store.thread_lists = store.pages = store.messages = store.other_reads = 0;
+    index.lookups = index.lists = 0;
+    EXPECT_EQ(workflow_->ListStoredAttachments(store).size(), chats * kPerChat);
+    EXPECT_EQ(store.thread_lists, 1u) << chats << " chats";
+    EXPECT_EQ(store.pages, chats) << "each fits one page";
+    EXPECT_EQ(store.messages, chats * kPerChat);
+    EXPECT_EQ(store.other_reads, 0u) << chats << " chats";
+    EXPECT_EQ(index.lookups, 0u) << "sizes come from the files, " << chats << " chats";
+    EXPECT_EQ(index.lists, 0u) << chats << " chats";
   };
-  add_chats(0, 5);
-  const int64_t small_us = fastest_listing(300);
-  add_chats(5, 50);
-  const int64_t large_us = fastest_listing(3000);
-  std::cout << "[ list ] 300 items / 5 chats in " << small_us / 1000 << " ms, 3000 items / 50 chats in "
-            << large_us / 1000 << " ms\n";
-  EXPECT_LT(large_us, kListBoundMs * 1000) << "listing 3000 items took " << large_us / 1000 << " ms";
-  EXPECT_LT(large_us, kListScaleBound * std::max<int64_t>(small_us, kListScaleFloorUs))
-      << "listing grew more than linearly: " << small_us / 1000 << " ms -> " << large_us / 1000 << " ms";
+  ASSERT_NO_FATAL_FAILURE(add_chats(0, 5));
+  expect_one_read_each(5);
+  ASSERT_NO_FATAL_FAILURE(add_chats(5, 50));
+  expect_one_read_each(50);
 }
 
 } // namespace
