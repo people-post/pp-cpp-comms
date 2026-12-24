@@ -165,7 +165,7 @@ Roe<void> InboundMembership::ApplyGroupChange(ThreadMessage& message, const std:
   const std::string group_id = change->group_id;
   Came came{.newcomer = TakeNewcomer(message, *change), .from = actor_identity};
   came.change = std::move(*change);
-  if (const int64_t wait = later_ ? spacer_.WaitMs(group_id) : 0; wait > 0) {
+  if (const int64_t wait = later_ ? spacer_.WaitMs(group_id) : 0; wait > 0 && MayWait(came.change, local_account)) {
     return Queue(std::move(came), wait);
   }
   const std::string id = group_change::Id(came.change);
@@ -179,6 +179,13 @@ Roe<void> InboundMembership::ApplyGroupChange(ThreadMessage& message, const std:
     return Error("group_change: it does not prove itself (forged, damaged, or the group holds too many)");
   }
   return {};
+}
+
+bool InboundMembership::MayWait(const GroupChange& change, const std::string& local_account) const {
+  const bool takes_us_out =
+      change.signer == local_account || (change.kind == GroupChangeKind::Remove && change.member == local_account);
+  return !takes_us_out ||
+         !group_roster_sync::IsProvedNews(group_roster_, change, sender_.AccountCards(), util::NowUnixMs());
 }
 
 Roe<void> InboundMembership::Queue(Came came, const int64_t wait_ms) const {

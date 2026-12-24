@@ -205,6 +205,12 @@ private:
     std::set<std::string> refused;
     bool wrote = false;
   };
+  /**
+   * What queues is in memory until it is taken in: were the app to end first, the next group copy of a member who holds
+   * it shows another state, and the catch-up brings it. Once we are out no copy comes any more, so our removal, and what
+   * another device of ours signed, do not wait. (One that is no news, or not proved, may: nobody gains by sending it.)
+   */
+  bool MayWait(const GroupChange& change, const std::string& local_account) const;
   Roe<void> Queue(Came came, int64_t wait_ms) const;
   std::vector<Came> TakeQueued(const std::string& group_id) const;
   /**

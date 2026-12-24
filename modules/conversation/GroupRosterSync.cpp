@@ -318,6 +318,23 @@ bool Lists(IGroupRosterStore& roster, const std::string& group_id, const std::st
   return !listed || listed->contains(account);
 }
 
+bool IsProvedNews(IGroupRosterStore& roster, const GroupChange& change, const GroupCardLookup& cards,
+                  const int64_t now_ms) {
+  const std::string id = group_change::Id(change);
+  const auto metadata = roster.LoadMetadata(change.group_id);
+  const auto stored = roster.ListGroupChanges(change.group_id);
+  if (!metadata || !*metadata || !stored ||
+      std::any_of(stored->begin(), stored->end(),
+                  [&id](const StoredGroupChange& row) { return row.change_id == id; })) {
+    return false;
+  }
+  if (const auto held = Held(**metadata); held && Settles(*held, id, change.base_epoch)) {
+    return false;
+  }
+  const std::vector<CheckedGroupChange> checked = CheckChanges({change}, cards, now_ms);
+  return !checked.empty() && checked.front().proof == GroupChangeProof::Proved;
+}
+
 std::vector<GroupChange> HeldChanges(IGroupRosterStore& roster, const std::string& group_id) {
   std::vector<GroupChange> changes;
   auto stored = roster.ListGroupChanges(group_id);

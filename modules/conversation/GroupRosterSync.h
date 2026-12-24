@@ -81,6 +81,9 @@ enum class ChangeHeld {
 /** Whether the group's statement (as a member or as removed) or its roster lists `account`; with none held, everyone. */
 bool Lists(IGroupRosterStore& roster, const std::string& group_id, const std::string& account);
 
+/** Whether `change` proves itself here and is neither held yet nor settled by the statement held. Nothing is written. */
+bool IsProvedNews(IGroupRosterStore& roster, const GroupChange& change, const GroupCardLookup& cards, int64_t now_ms);
+
 /**
  * Keep `change` for its group as HoldChange decides, `line_shown` when its line is already written (our own). A copy
  * already held under its id is replaced only by one that carries the signer's card (it proves more).
