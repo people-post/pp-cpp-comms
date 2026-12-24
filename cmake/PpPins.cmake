@@ -16,4 +16,4 @@ pp_pin(pp-cpp-mesh        TAG v15.0.0)        # the mesh host, its services (cma
 pp_pin(pp-cpp-core        TAG v7.24.0)        # base, people, payment, net (cmake/PpCore.cmake)
 pp_pin(pp-cpp-sdl         TAG v1.1.3)         # SDL3 for media's devices (not built headless; cmake/PpCommsSdl.cmake)
 pp_pin(pp-cpp-third-party TAG v1.2.1)         # tests: googletest
-pp_pin(pp-specs           TAG v1.13.0)        # tests: the shared contracts' frozen vectors
+pp_pin(pp-specs           TAG v1.15.0)        # tests: the shared contracts' frozen vectors
