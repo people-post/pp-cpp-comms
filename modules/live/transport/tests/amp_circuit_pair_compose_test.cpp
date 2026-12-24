@@ -127,8 +127,9 @@ protected:
   }
 
   /** Legs on `runtime`: its live paths through Amp's port, timed on the harness's clock. */
-  std::unique_ptr<LivePairLegs> MakeLegs(pp::amp::AmpRuntime& runtime) {
+  std::unique_ptr<LivePairLegs> MakeLegs(pp::amp::AmpRuntime& runtime, const mesh::MeshLimits& limits = {}) {
     LivePaths::Options options;
+    options.limits = limits;
     options.timer_clock = harness_->clock.get();
     return std::make_unique<LivePairLegs>(
         LivePaths::Create(runtime.Guest(), AmpLivePathPort(runtime.Guest(), LivePathsTransport::Protocol()), options),
@@ -541,6 +542,37 @@ protected:
     }
   }
 
+  /**
+   * A hears B on the relay, the relay goes silent, and A redials on a direct link while B still holds the old path: the
+   * redial is taken, `within` this long.
+   */
+  void RedialBeforeBNoticesTheOldPathsEnd(const std::chrono::seconds within) {
+    LiveRelayedSessionWithDirectLink(/*with_direct=*/false);
+    HearEachOther();
+    ASSERT_EQ(b_call_->Phase(), LivePairSessionPhase::MediaReady);
+    harness_->io_r->SetDropRate(1.0); // the old path's close never reaches B: B learns of its end by silence
+    a_call_->DetachLink(leg_);
+    harness_->PumpAll();
+    ConnectDirectLink();
+    ASSERT_FALSE(b_call_->PathState(b_call_->PrimaryLinkId()).reconnecting) << "B has noticed nothing yet";
+    b_connected_ = false;
+    LivePairConnectParams params;
+    params.peer_key = "b-direct";
+    params.session_id = call_id_;
+    params.media_epoch = 1;
+    params.media_key = key_;
+    params.frame_context = "frames|pair";
+    params.offerer = true;
+    leg_ = a_call_->StartLink(params, {}, redial_.Fn(), static_cast<int>(within.count() * 1000) + 2000);
+    ASSERT_TRUE(leg_);
+    ASSERT_TRUE(PumpVirtualUntil([&] { return redial_.finished.load() && b_connected_.load(); }, within));
+    ASSERT_TRUE(redial_.result) << "the fresh hello was refused: " << redial_.result.error().message;
+    EXPECT_EQ(b_call_->Phase(), LivePairSessionPhase::MediaReady);
+    EXPECT_EQ(b_call_->ActiveLinkKind(), LiveLinkKind::Direct);
+    EXPECT_GE(b_lost_.load(), 1) << "told as a lost path first, as when the close comes first";
+    EXPECT_FALSE(b_failed_.load());
+  }
+
   /** Bring up the direct A↔B link ("b-direct" on A). */
   void ConnectDirectLink() {
     ASSERT_TRUE(static_cast<bool>(harness_->runtime_a->RegisterEndpoint("b-direct", harness_->ma_b)));
@@ -600,6 +632,8 @@ protected:
   const std::string call_id_ = "call-k3-migrate";
   ByteVector key_ = ByteVector(32, 0x33);
   LiveLinkId leg_{};
+  /** A redial's end; the fixture's, so a leg stopped at teardown still has it. */
+  LinkCompletion redial_;
   pp::amp::LinkHandle direct_link_{};
   uint32_t seq_ = 0;
   std::mutex mu_;
@@ -774,31 +808,14 @@ TEST_F(LivePairOnPathsTest, FreshHelloFromARedialingPeerReplacesAReconnectingSes
 // fresh hello waits for the old path's end — then it is taken, the path lost first, as when the close came first —
 // rather than being refused as busy at once.
 TEST_F(LivePairOnPathsTest, FreshHelloBeforeTheOldPathsEndWaitsForItAndIsTaken) {
-  LiveRelayedSessionWithDirectLink(/*with_direct=*/false);
-  HearEachOther();
-  ASSERT_EQ(b_call_->Phase(), LivePairSessionPhase::MediaReady);
-  harness_->io_r->SetDropRate(1.0); // the old path's close never reaches B: B learns of its end by silence
-  a_call_->DetachLink(leg_);
-  harness_->PumpAll();
-  ConnectDirectLink();
-  ASSERT_FALSE(b_call_->PathState(b_call_->PrimaryLinkId()).reconnecting) << "B has noticed nothing yet";
-  b_connected_ = false;
-  LivePairConnectParams params;
-  params.peer_key = "b-direct";
-  params.session_id = call_id_;
-  params.media_epoch = 1;
-  params.media_key = key_;
-  params.frame_context = "frames|pair";
-  params.offerer = true;
-  LinkCompletion redial;
-  leg_ = a_call_->StartLink(params, {}, redial.Fn(), 8000);
-  ASSERT_TRUE(leg_);
-  ASSERT_TRUE(PumpVirtualUntil([&] { return redial.finished.load() && b_connected_.load(); }, std::chrono::seconds(6)));
-  ASSERT_TRUE(redial.result) << "the fresh hello was refused: " << redial.result.error().message;
-  EXPECT_EQ(b_call_->Phase(), LivePairSessionPhase::MediaReady);
-  EXPECT_EQ(b_call_->ActiveLinkKind(), LiveLinkKind::Direct);
-  EXPECT_GE(b_lost_.load(), 1) << "told as a lost path first, as when the close comes first";
-  EXPECT_FALSE(b_failed_.load());
+  RedialBeforeBNoticesTheOldPathsEnd(std::chrono::seconds(6));
+}
+
+// The hello waits as long as B's own paths take to lose a silent one: a host may be set to a longer silence.
+TEST_F(LivePairOnPathsTest, AFreshHelloWaitsAsLongAsThePathsTakeToLoseTheOldOne) {
+  b_call_ = MakeLegs(*harness_->runtime_b, {.active_silence_lost = std::chrono::seconds(6)});
+  b_call_->Start();
+  RedialBeforeBNoticesTheOldPathsEnd(std::chrono::seconds(9));
 }
 
 // k4-3, K014: no new path within the reconnect window (the calls' length, each set's) → the paths are gone, and the call

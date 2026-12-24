@@ -2165,6 +2165,10 @@ bool LivePaths::Stopped() const {
   return !impl_ || impl_->stopped.load(std::memory_order_acquire);
 }
 
+std::chrono::milliseconds LivePaths::ActiveSilenceLost() const {
+  return std::chrono::milliseconds(impl_ ? LivePathsImpl::Ms(impl_->limits.active_silence_lost) : 0);
+}
+
 size_t LivePaths::SetCount() const {
   std::lock_guard lock(impl_->mu);
   return impl_->sets.size();

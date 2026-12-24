@@ -126,7 +126,7 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
     /**
      * A fresh hello from the call's own peer while its live set still carries media: held until that set's path is
      * lost (the peer tore it down and redialed, its close still on the way — then the hello is taken, as k4) or
-     * kHeldHelloMs pass (a stray retry, or a peer migrating by hello: refused as busy, k3-0).
+     * HeldHelloFor passes (a stray retry, or a peer migrating by hello: refused as busy, k3-0).
      */
     struct HeldHello {
       std::shared_ptr<LivePathSet> set;
@@ -610,8 +610,11 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
 
   // ---- inbound -----------------------------------------------------------------------------------------------------
 
-  /** How long a fresh hello waits for its call's live path to end (the paths' silence to lose it, and a margin). */
-  static constexpr int64_t kHeldHelloMs = kLivePathActiveSilenceLostMs + 1000;
+  /**
+   * How long a fresh hello waits for its call's live path to end: the silence after which these paths lose it (their
+   * limits, which a host's configuration may change), and a margin.
+   */
+  std::chrono::milliseconds HeldHelloFor() const { return paths->ActiveSilenceLost() + std::chrono::seconds(1); }
 
   /** Under `mu`: answer a held hello as busy, on its own set (k3-0), and close that set only. */
   static void RefuseHeldHello(Call::HeldHello& held) {
@@ -629,19 +632,18 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
     call.held_hello = Call::HeldHello{set, peer_id, first, gen};
     LegLog().info << "CallMediaLeg fresh hello held for the live set's end call_id="
                   << pp::logging::LogId(call.session_id);
-    lane.PostAfter(std::chrono::milliseconds(kHeldHelloMs),
-                   [weak = weak_from_this(), session_id = call.session_id, gen]() {
-                     if (auto self = weak.lock()) {
-                       CallbackLock lock(*self);
-                       Call* held_call = self->Find(session_id);
-                       if (held_call && held_call->held_hello && held_call->held_hello->gen == gen) {
-                         LegLog().info << "CallMediaLeg inbound hello reject call_id=" << pp::logging::LogId(session_id)
-                                       << " reason=busy (held)";
-                         RefuseHeldHello(*held_call->held_hello);
-                         held_call->held_hello.reset();
-                       }
-                     }
-                   });
+    lane.PostAfter(HeldHelloFor(), [weak = weak_from_this(), session_id = call.session_id, gen]() {
+      if (auto self = weak.lock()) {
+        CallbackLock lock(*self);
+        Call* held_call = self->Find(session_id);
+        if (held_call && held_call->held_hello && held_call->held_hello->gen == gen) {
+          LegLog().info << "CallMediaLeg inbound hello reject call_id=" << pp::logging::LogId(session_id)
+                        << " reason=busy (held)";
+          RefuseHeldHello(*held_call->held_hello);
+          held_call->held_hello.reset();
+        }
+      }
+    });
   }
 
   /** Under `mu`: the call's live path ended — a hello held for it goes through as the peer's redial (k4). */
