@@ -269,6 +269,11 @@ public:
   Roe<void> RestoreGroup(const AccountStateGroup& group);
 
 private:
+  /**
+   * The roster after an act of ours, and what follows from it beside the act: it may have made another change give way, so
+   * that a third one counts now (its line, the title, the picture).
+   */
+  Roe<group_roster_sync::GroupViewApplied> Recompute(const std::string& group_id);
   /** Who an add brings in and why: an invite of ours (`invite_nonce`) or a join by our link (`link_id`). */
   struct Admission {
     std::string group_id;

@@ -829,7 +829,7 @@ Roe<void> GroupMembershipWorkflow::RemoveAsAdmin(const std::string& group_id, co
     return Error("The removal does not prove itself on this device (its card is not here)");
   }
   FanOutChange(group_id, removal, removal.member); // while the roster still lists everyone to tell
-  auto applied = group_roster_sync::ApplyView(roster_, group_id, ChangeCards(), now_ms);
+  auto applied = Recompute(group_id);
   if (!applied) {
     return applied.error();
   }
@@ -2052,13 +2052,13 @@ Roe<void> GroupMembershipWorkflow::AdmitNewcomer(std::unique_lock<std::recursive
   if (!held || *held != group_roster_sync::ChangeHeld::Proved) {
     return held ? Error("The add does not prove itself on this device") : held.error();
   }
-  auto applied = group_roster_sync::ApplyView(roster_, group_id, ChangeCards(), now_ms);
+  auto applied = Recompute(group_id);
   if (!applied || !applied->view || !applied->view->Lists(member_identity)) {
     // It does not count here (R5: the group filled meanwhile): it goes nowhere, and the caller tells them.
     const GroupChangeVerdict* verdict = applied && applied->view ? applied->view->Verdict(add_id) : nullptr;
     const bool full = verdict && verdict->reason == GroupChangeReason::GroupFull;
     (void)roster_.DeleteGroupChanges(group_id, {add_id});
-    (void)group_roster_sync::ApplyView(roster_, group_id, ChangeCards(), now_ms);
+    (void)Recompute(group_id);
     return Error(full ? std::string(kGroupFullError) : std::string(kGroupInviteNotAllowedError));
   }
   if (by_invite) {
@@ -2095,14 +2095,10 @@ Roe<GroupChange> GroupMembershipWorkflow::CommitOwnChange(GroupChange draft) {
   if (!held || *held != group_roster_sync::ChangeHeld::Proved) {
     return held ? Error("The change does not prove itself on this device") : held.error();
   }
-  auto applied = group_roster_sync::ApplyView(roster_, group_id, ChangeCards(), now_ms);
-  if (!applied) {
+  if (auto applied = Recompute(group_id); !applied) {
     return applied.error();
   }
   FanOutChange(group_id, *change);
-  if (applied->new_title) {
-    (void)group_change_lines::FollowTitle(store_, group_id, *applied->new_title);
-  }
   if (group_picture::Of(*change)) { // it repeats the title: the picture is its news
     (void)group_change_lines::AppendPicture(store_, group_id, *change);
     NotePicture(group_id);
@@ -2222,7 +2218,7 @@ Roe<GroupRosterStatement> GroupMembershipWorkflow::SignRoster(const std::string&
     return kept.error();
   }
   // What it folded is dropped here too; the rows are what it says.
-  if (auto applied = group_roster_sync::ApplyView(roster_, group_id, ChangeCards(), now_ms); !applied) {
+  if (auto applied = Recompute(group_id); !applied) {
     return applied.error();
   }
   return statement;
@@ -2421,6 +2417,20 @@ void GroupMembershipWorkflow::OnChangesApplied(const std::string& group_id, cons
   if ((*metadata)->owner_identity == *local) {
     ScheduleFold(group_id);
   }
+}
+
+Roe<group_roster_sync::GroupViewApplied> GroupMembershipWorkflow::Recompute(const std::string& group_id) {
+  auto applied = group_roster_sync::ApplyView(roster_, group_id, ChangeCards(), util::NowUnixMs());
+  if (!applied) {
+    return applied;
+  }
+  if (applied->new_title || !applied->newly_applied.empty()) {
+    OnChangesApplied(group_id, applied->newly_applied);
+  }
+  if (applied->picture_change) {
+    OnPictureApplied(group_id, *applied->picture_change);
+  }
+  return applied;
 }
 
 void GroupMembershipWorkflow::RecheckChangesBy(const std::string& account) {

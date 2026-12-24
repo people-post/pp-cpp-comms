@@ -243,12 +243,12 @@ Roe<void> WriteRows(IGroupRosterStore& roster, const std::string& group_id, cons
 }
 
 /**
- * Drop what the view drops; mark (and return) the changes that count now and have no line yet. `title` is the title so
- * far: a change that carries an entry and wins as a rename only repeats it (a group never renamed), which is no news of the title.
+ * Drop what the view drops; mark (and return) the changes that count now and have no line yet. `kept` is the title so
+ * far: a rename older than it, and one that carries an entry and only repeats it (a group never renamed), is no news.
  */
 Roe<void> SettleHeld(IGroupRosterStore& roster, const std::string& group_id, std::vector<StoredGroupChange>& stored,
-                     const std::vector<std::string>& unreadable, const GroupRosterView& view, const std::string& title,
-                     GroupViewApplied& applied) {
+                     const std::vector<std::string>& unreadable, const GroupRosterView& view,
+                     const GroupTitleHeld& kept, GroupViewApplied& applied) {
   std::vector<std::string> drop = unreadable;
   for (const GroupChangeVerdict& v : view.verdicts) {
     const bool dropped = v.status == GroupChangeStatus::Dropped && !view.KeptForAnEntry(v.id);
@@ -277,8 +277,10 @@ Roe<void> SettleHeld(IGroupRosterStore& roster, const std::string& group_id, std
     if (sets_picture) {
       applied.picture_change = *change;
     }
-    const bool repeats_title = !group_entries::Of(*change).empty() && change->title == title;
-    if (applied_now && !repeats_title) {
+    const bool rename = change->kind == GroupChangeKind::Rename;
+    const bool no_news = rename && (change->title_version < kept.version ||
+                                    (!group_entries::Of(*change).empty() && change->title == kept.title));
+    if (applied_now && !no_news) {
       applied.newly_applied.push_back(std::move(*change));
     }
   }
@@ -466,7 +468,10 @@ Roe<GroupViewApplied> ApplyView(IGroupRosterStore& roster, const std::string& gr
     }
   }
   GroupRosterView view = ComputeRosterChecked(*held, CheckChanges(changes, cards, now_ms), now_ms);
-  if (auto settled = SettleHeld(roster, group_id, *stored, unreadable, view, metadata->title, applied); !settled) {
+  // A title kept out of the statement's reach is not what the chat goes on showing.
+  const bool counts = group_title::Counts(metadata->title_version, held->title_version);
+  const GroupTitleHeld kept{.title = metadata->title, .version = counts ? metadata->title_version : 0};
+  if (auto settled = SettleHeld(roster, group_id, *stored, unreadable, view, kept, applied); !settled) {
     return settled.error();
   }
   if (auto written = WriteRows(roster, group_id, view, applied); !written) {
