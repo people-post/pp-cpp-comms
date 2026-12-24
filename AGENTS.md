@@ -17,7 +17,7 @@ keys, identity and the base runtime are pp-cpp-core's.
 All pinned in `cmake/PpPins.cmake`:
 
 - pp-cpp-core: base, people, payment, net;
-- pp-cpp-mesh and pp-cpp-amp: the mesh host, a call's live paths, the relays; delivery's direct transport;
+- pp-cpp-mesh and pp-cpp-amp: the mesh host, the relays; delivery's direct transport;
 - pp-cpp-mesh-types, pp-cpp-crypto, pp-cpp-common: the mesh's vocabulary, keys, the runtime;
 - pp-cpp-sdl: SDL3 for media's devices (left out with `PP_HEADLESS`);
 - pp-specs: the shared contracts' frozen vectors, for tests;

@@ -34,7 +34,7 @@ What the device shows about calls is a **projection of its calls** ([`LiveCalls`
 | **LivePairPath** | The outbound 1:1 bundle: per attempt reach a link then open the bundle; watchdog, 5 retries, fresh-link feedback (a stale link after a failed attempt is dropped) |
 | **LiveDoorway** | Device level (V056; live's, held by `LiveDevice`): owns the call-media transport's inbound handler — a hello is an event on the calls owner, parked until its epoch key is available, then handed to the call's 1:1 path (`LiveInboundPorts::on_accepted`) |
 | **PeerReachCoordinator** | Call-agnostic link establishment to one peer (dial → circuit → punch, seed park); `Reach` / `Await` modes. A pair's is owned by its `LivePairPath`; a group's member probe has its own (`LivePeerProbe`) |
-| **ILiveTransport** | 1:1 `/pp/realtime/1.0.0` — `LivePathsTransport` / `LivePairLegs` on the mesh's live paths (one transport entry per protocol) |
+| **ILiveTransport** | 1:1 `/pp/realtime/1.0.0` — `LivePathsTransport` / `LivePairLegs` on the live paths (one transport entry per protocol) |
 | **ConversationsHub** | Call-scoped listen + mDNS as **call-driven** commands (`WantEphemeralListen`), not tick side effects |
 
 The projection, per call (first match wins for a Calling / Joined call):
@@ -186,7 +186,7 @@ flowchart TB
 
 ## Call media paths (1:1 — call-path-resilience)
 
-A 1:1 call's media rides a **path**: control + media channels bound on one link to the peer, either direct (ADP, dialed or punched) or relayed (a nested link over a circuit carrier). The call keeps a small **path set** and moves between paths without restarting — the mesh's live paths (`mesh::LivePaths`, pp-cpp-mesh v11.4) own it, live's `LivePairLegs` holds the call's session on it, and `CallDirectPath` (calls) decides when to ask (a move or a standby by link kind, the upgrade on or off). Wire: [pp-cpp-mesh README § A call's paths: the live paths](https://github.com/people-post/pp-cpp-mesh/blob/main/README.md#a-calls-paths-the-live-paths). Decisions: [projects/call-path-resilience/DECISIONS.md](../../projects/call-path-resilience/DECISIONS.md).
+A 1:1 call's media rides a **path**: control + media channels bound on one link to the peer, either direct (ADP, dialed or punched) or relayed (a nested link over a circuit carrier). The call keeps a small **path set** and moves between paths without restarting — the live paths (`live`'s `transport/LivePaths`) own it, `LivePairLegs` holds the call's session on it, and `CallDirectPath` (calls) decides when to ask (a move or a standby by link kind, the upgrade on or off). The paths and their wire: [LIVE_PATHS](../../modules/live/docs/LIVE_PATHS.md). Decisions: [projects/call-path-resilience/DECISIONS.md](../../projects/call-path-resilience/DECISIONS.md).
 
 | Path | Meaning |
 |------|---------|
@@ -487,7 +487,7 @@ About 30 pure units in `lib/calls` and `lib/live` (the path's step, codecs, logi
 
 | Class | Lines | Job | Per peer |
 |-------|------:|-----|----------|
-| `LivePathsTransport`, `LivePairLegs` | 357, 1547 | The pair's session on the mesh's live paths: hello, glare, busy, bye, frame crypto, the connect deadline (own lock, after the lane's); the paths' failover is the mesh's | a leg per session, with its remote PeerId and path set |
+| `LivePathsTransport`, `LivePairLegs` | 357, 1547 | The pair's session on the live paths: hello, glare, busy, bye, frame crypto, the connect deadline (own lock, after the lane's); the paths' failover is `LivePaths`' | a leg per session, with its remote PeerId and path set |
 | `PeerReachCoordinator`, the `media_relay` client (`AttachToMediaRelayAsync`) | pp-cpp-mesh | Reach a peer or a relay; the relay session | none |
 
 ### Where each peer's state lives
@@ -539,7 +539,7 @@ surface, testable alone). The target's cards are
 |---------|-------|-------|--------|
 | Session rows, invites, participants | `lib/calls` | `ICallSessionStore` (written only by the session workflow) over `ICallSessionReader` (what every other part holds), `CallTypes`, `CallSessionLogic`; what a call's rows say and a peer's roster applied to them in **`CallSessionQueries`** (`call_queries::*`, `ApplyCallRosterToStore`) | Unchanged |
 | Control encode/decode | `lib/calls` | `CallControlCodec` | Unchanged |
-| 1:1 media legs on the mesh | live's `transport/` + `lib/live` | `LivePathsTransport`, `LivePairLegs` (the call's session and frame crypto on the mesh's live paths; LiveLinkCoordinator's bundles and failover moved to the mesh); the leg's vocabulary and pure decisions (`LivePairSessionTypes`, `LivePairSessionLogic`, `LiveBundleLogic`) and its control channel's messages (`LiveControlCodec`) | Moved from calls: the live session calls and broadcast share |
+| 1:1 media legs on the mesh | live's `transport/` + `lib/live` | `LivePathsTransport`, `LivePairLegs` (the call's session and frame crypto on the live paths; the paths and their failover are `LivePaths`'); the leg's vocabulary and pure decisions (`LivePairSessionTypes`, `LivePairSessionLogic`, `LiveBundleLogic`) and its control channel's messages (`LiveControlCodec`) | Moved from calls: the live session calls and broadcast share |
 | PC / Opus / H264 / SDL | `lib/media` | `MediaEngine` | libp2p/SFU packet transport only |
 | Adaptation policy | `lib/live` (live) | `LiveAdaptation`, `LiveTopology` (the engine applies `MediaTargets`) | Moved from `lib/media`, then to live |
 | Call stack ownership (phase assembly) | `feature/calls` | **`CallStack`** on live's **`LiveMeshNetwork`** | Stack owns stores / the device (`CallDevice`) and the session manager over it / the read side (`CallReads`) and starts and stops live's pair transport (`LiveHost`); the binding builds the 1:1 path's deps and the topology's relay deps (the device owns the seat; each call's `CallMedia` its paths) ([V040](../../projects/p2p-av-calls/DECISIONS.md#v040--callmediaplane--callstack-ownership-collapse)); dial registry / circuit reach / parking are the hub's shared `MeshConnectivity` and the media_relay client its `MeshMediaRelay`, both borrowed by the binding ([L015](../../projects/media-client-layers/DECISIONS.md#l015--a-neutral-meshmediaplane-in-libmesh-owned-by-the-product-hub-lent-to-calls-and-broadcast)); the app's calls participant owns the stack and drives it from the hub's lifecycle; `CallUiBackend` binds the stack |
@@ -971,7 +971,7 @@ resume: change 1), A3 (`stopping_`: E and the path's Stopped).
 | `modules/calls/CallParticipantLiveness.h` | V067's windows, calls' numbers for live's watch |
 | `modules/live/ParticipantLiveness.*`, `modules/live/hub/LiveLivenessStep.*` | V067's rule, pure: which frames are fresh (`PublisherFrameFreshness`), who is quiet / gone (`ParticipantLivenessWatch`, `LiveParticipantState`); the step either path runs (`SampleParticipants`, `ReportLivenessStep`) |
 | `modules/calls/hub/CallDirectPath.*` | Amp 1:1 media — key defer, dial/retry, connect-fail; embeds `CallDirectArmingPorts` / `CallDirectSeatPorts` (V048); its connect sequence and receive side are live's `LivePairPath` (`modules/live/hub/`, aliased `LivePairPath` until S5's rename); the offerer's key resend answers the pair leg's `KeyNeeded` (live-sessions S5) |
-| `modules/live/transport/LivePathsTransport.*`, `LivePairLegs.*` | The call-media transport (`pp_live_transport`: the realtime protocol's session on the mesh's live paths, a client of the mesh) |
+| `modules/live/transport/LivePathsTransport.*`, `LivePairLegs.*` | The call-media transport (`pp_live_transport`: the realtime protocol's session on the live paths, a client of the mesh) |
 | `modules/calls/CallMediaFrameContext.h` | The seal contexts of a call's media frames: 1:1 (`CallMediaPairContext`, which calls pass in the pair's connect params and the doorway's answer) and through a hop (`CallMediaSfuContext`, which calls pass to live's relay seat channel); live spells neither (live-sessions S5c) |
 | `modules/calls/hub/CallHopPath.*` | The group path: its steps of the session's path, the group's relay, the 6d probe; embeds `CallHopArmingPorts` / `CallHopPathSeatPorts`; projects into owned Workflow (V046/V048) |
 | `modules/calls/hub/CallHopPathHostPorts.h` | CallDevice→Topology HostPorts (V046); Topology projects migrate subset to Workflow |

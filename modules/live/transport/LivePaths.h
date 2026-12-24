@@ -258,8 +258,7 @@ private:
 };
 
 /**
- * The mesh's live paths (README § A call's paths): a call's path MECHANICS, moved out of the call layer's
- * coordinator. One path set per call (its tag), many sets at once. A set's paths — active, candidate
+ * The live paths (docs/LIVE_PATHS.md): a call's path MECHANICS, apart from the call. One path set per call (its tag), many sets at once. A set's paths — active, candidate
  * (a migration in flight), retiring (draining after a switch), standby (warm) — are each a link with the call's control
  * and media channels on it, its kind (direct, punched, relayed), a generation and liveness stamps. The service opens
  * them through one port of `/pp/realtime/1.0.0` (LivePathPolicies: control and media by class), serves inbound ones,
@@ -272,7 +271,7 @@ private:
  * The wire is the call layer's (LivePathMessages.h): the same protocol id, classes, policies and path messages,
  * so a peer on either works with the other.
  *
- * Threading (docs/THREADING.md): its state lives on the Amp lane behind one lock, taken after the lane's (the lane
+ * Threading (docs/LIVE_PATHS.md § Threads): its state lives on the Amp lane behind one lock, taken after the lane's (the lane
  * calls in with the io lock held) and never held while calling out — events and dones run after it is released.
  * Timers run on the lane: an io due tick on Amp's clock (or `Options::timer_clock`), so a VirtualClock harness drives
  * every one. Only the mesh's and Amp's supported surface: the port and the host's guest view of Amp (AmpGuest: the lane,

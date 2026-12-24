@@ -15,7 +15,7 @@
 
 namespace pp::live {
 
-/** A call's paths (call-path-resilience k3), as the mesh's live paths hold them: the one media flows on, and others. */
+/** A call's paths (call-path-resilience k3), as the live paths hold them: the one media flows on, and others. */
 struct LivePathState {
   LiveLinkKind active_kind = LiveLinkKind::Unknown;
   uint32_t active_gen = 0;
@@ -31,7 +31,7 @@ struct LivePathState {
 };
 
 /**
- * A device's 1:1 call-media legs on the mesh's live paths (`LivePaths`): the call's session on a path set. The
+ * A device's 1:1 call-media legs on the live paths (`LivePaths`): the call's session on a path set. The
  * mesh owns the paths — opening control and media on a reached link, make-before-break migration, heartbeats, silence,
  * failover, quiet rebind, the reconnect window, de-dupe across paths — and this keeps what is the call's:
  *

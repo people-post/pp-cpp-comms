@@ -21,7 +21,7 @@ class LivePathsTransport;
 /**
  * What every live product builds once per device (live-products LP001; composition): the engine its sessions take,
  * this device's live side (`LiveDevice`: the media seat, the pair doorway, the relay client), the pair transport on the
- * mesh's live paths, and the doorway's routing — each product registers the namespace its session ids carry
+ * live paths, and the doorway's routing — each product registers the namespace its session ids carry
  * (calls: `call:`), and a pair hello goes to the product whose namespace names its session.
  *
  * The engine is lent: a product with audio and video lends its media engine's session port; a product whose sessions

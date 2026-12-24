@@ -15,14 +15,14 @@
 namespace pp::live {
 
 /**
- * The 1:1 call-media transport on the mesh's live paths: the device's legs (LivePairLegs) behind ILiveTransport, with
+ * The 1:1 call-media transport on the live paths: the device's legs (LivePairLegs) behind ILiveTransport, with
  * the call the device shows (the active leg). Prefer ConnectAsync — the mesh's driver drives Amp; sync Connect is for
  * tests/harnesses.
  */
 class LivePathsTransport : public ILiveTransport {
 public:
   /**
-   * The call's protocol on the mesh's live paths (the mesh names none since v12): `/pp/realtime/1.0.0`
+   * The call's protocol on the live paths (the mesh names none since v12): `/pp/realtime/1.0.0`
    * (kLivePairProtocolId), its control and media by class — CallMediaControlChannelPolicy, CallMediaChannelPolicy — as
    * released peers open and serve them. What `LivePaths::Options::protocol` is given.
    */

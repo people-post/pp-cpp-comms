@@ -1,5 +1,5 @@
 // The live paths' wire and decisions. The path messages are pinned byte for byte as the call layer's coordinator
-// writes them (pinned there too): a call between an app on that coordinator and one on the mesh's live paths moves its
+// writes them (pinned there too): a call between an app on that coordinator and one on the live paths moves its
 // paths only while these stay equal. The decisions are the call layer's, with their tests.
 #include "common/LogText.h"
 #include "live/transport/LivePathLogic.h"

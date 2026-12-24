@@ -388,7 +388,7 @@ std::unique_ptr<LivePathsTransport> LiveMeshNetwork::MakePairTransport() const {
   options.protocol = LivePathsTransport::Protocol(); // the realtime protocol: the mesh names no product protocol (v12)
   std::shared_ptr<LivePaths> paths = lane ? LivePaths::Create(*connectivity, options) : nullptr;
   if (!paths) {
-    log().warning << "pair transport unavailable (the mesh's live paths need Amp and a wired connectivity)";
+    log().warning << "pair transport unavailable (the live paths need Amp and a wired connectivity)";
     return nullptr;
   }
   return std::make_unique<LivePathsTransport>(std::move(paths), *lane, MonotonicClock::Process());

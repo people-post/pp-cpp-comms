@@ -1,4 +1,4 @@
-// The timings of a pair's paths (the mesh's live paths, live/transport/LivePathLogic.h) that live-sessions S2's traces depend
+// The timings of a pair's paths (the live paths, live/transport/LivePathLogic.h) that live-sessions S2's traces depend
 // on (LS004, DESIGN § Risks and pins: "a timing moves"), pinned with the decision each comes from: a change is a
 // decision first, then here. Calls' own are in calls (live_timing_pins_test.cpp).
 #include "live/LiveBundleLogic.h"

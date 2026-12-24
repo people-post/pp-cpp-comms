@@ -1,4 +1,4 @@
-// The mesh's live paths: a call's path mechanics, ported from the call layer's coordinator (the call itself stays
+// The live paths: a call's path mechanics, ported from the call layer's coordinator (the call itself stays
 // there).
 #include "live/transport/LivePaths.h"
 #include "mesh/shared/ChannelEnds.h"

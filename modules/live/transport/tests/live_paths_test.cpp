@@ -555,7 +555,7 @@ TEST_F(LivePathsTest, AWallClockStepLeavesTheReconnectWindowToTheTimerClock) {
   EXPECT_EQ(call.log->gone_why.load(), LivePathsGone::ReconnectWindow);
 }
 
-// Threads (docs/THREADING.md): the lane runs on its own thread while the app's threads place calls, send, read state,
+// Threads (docs/LIVE_PATHS.md § Threads): the lane runs on its own thread while the app's threads place calls, send, read state,
 // ask for moves and close — and a capture thread sends at the same time. The service's lock is taken inside the lane's,
 // never around a call out (TSan watches this one).
 TEST_F(LivePathsTest, CallersOnOtherThreadsWhileTheLaneRunsOnItsOwn) {

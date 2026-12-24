@@ -9,7 +9,7 @@ namespace pp::live {
 /**
  * The path messages of a call's control channel (`/pp/realtime/1.0.0`, class RealtimeControl): JSON v1, byte for byte
  * as the call layer writes them (no wire change), so a call between an app on the call layer's coordinator and one
- * on the mesh's live paths still moves, keeps and releases its paths. The live paths handle these types and pass every
+ * on the live paths still moves, keeps and releases its paths. The live paths handle these types and pass every
  * other message on the channel (the call's own: hello, hello_ack, bye, …) up unread.
  */
 enum class LivePathMessageType : uint8_t {

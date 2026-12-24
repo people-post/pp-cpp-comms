@@ -132,7 +132,7 @@ TEST_F(LivePathsTransportTest, HangUpOrDetachOfAnUnknownSessionDropsNothing) {
   EXPECT_EQ(b_->Phase(), LivePairSessionPhase::MediaReady);
 }
 
-// The wire as released peers see it: the call's protocol id on the mesh's live paths, its control (reliable, held hot,
+// The wire as released peers see it: the call's protocol id on the live paths, its control (reliable, held hot,
 // no read timeout) and its media (best effort, no read timeout) by class.
 /** The harness's clock, counting who reads it: live's ticks and link events all do. */
 class CountingClock final : public pp::adp::Clock {
