@@ -55,7 +55,9 @@ protected:
   }
 
   void TearDown() override {
-    a_->Stop();
+    if (a_) {
+      a_->Stop();
+    }
     b_->Stop();
     a_.reset();
     b_.reset();
@@ -132,6 +134,60 @@ TEST_F(LivePathsTransportTest, HangUpOrDetachOfAnUnknownSessionDropsNothing) {
 
 // The wire as released peers see it: the call's protocol id on the mesh's live paths, its control (reliable, held hot,
 // no read timeout) and its media (best effort, no read timeout) by class.
+/** The harness's clock, counting who reads it: live's ticks and link events all do. */
+class CountingClock final : public pp::adp::Clock {
+public:
+  explicit CountingClock(const pp::adp::Clock& clock) : clock_(clock) {}
+  int64_t NowMs() const override {
+    reads.fetch_add(1, std::memory_order_acq_rel);
+    return clock_.NowMs();
+  }
+  mutable std::atomic<int> reads{0};
+
+private:
+  const pp::adp::Clock& clock_;
+};
+
+// LiveHost::ReleaseTransport drops the transport, as every stop of the mesh does, and a start or an attach that replaces
+// its stack: nothing of live runs on the lane after it, not a tick, not for a link that drops.
+TEST_F(LivePathsTransportTest, AReleasedTransportRunsNothingOnTheLane) {
+  const auto drive = [this](const int seconds) {
+    for (int i = 0; i < seconds * 10; ++i) {
+      harness_->clock->Advance(100);
+      harness_->PumpBoth();
+    }
+  };
+  CountingClock first(*harness_->clock);
+  a_->Stop();
+  a_ = std::make_unique<LivePathsTransport>(PathsOn(*harness_->runtime_a, first), harness_->runtime_a->Guest(), first);
+  a_->Start();
+  Connect("call:1", 1);
+  int before = first.reads.load();
+  drive(2);
+  ASSERT_GT(first.reads.load(), before) << "its ticks run while it is there";
+
+  a_.reset(); // no Stop first: the release alone
+  before = first.reads.load();
+  ASSERT_GT(harness_->runtime_a->RequestDropLink("b"), 0u);
+  drive(60); // past every heartbeat, the silence windows and the reconnect window
+  EXPECT_EQ(first.reads.load(), before) << "something of the released transport still ran";
+
+  // Its successor on the same lane is the only one that runs, and goes the same way.
+  CountingClock second(*harness_->clock);
+  a_ =
+      std::make_unique<LivePathsTransport>(PathsOn(*harness_->runtime_a, second), harness_->runtime_a->Guest(), second);
+  a_->Start();
+  Connect("call:2", 2);
+  drive(2);
+  EXPECT_GT(second.reads.load(), 0);
+  EXPECT_EQ(first.reads.load(), before);
+  a_.reset();
+  const int second_before = second.reads.load();
+  harness_->stack_a->Stop(); // the stack goes only after what holds it
+  drive(5);
+  EXPECT_EQ(second.reads.load(), second_before);
+}
+
 TEST(LivePathsTransportWireTest, TheCallsProtocolIsTheReleasedOne) {
   const LivePathProtocol protocol = LivePathsTransport::Protocol();
   EXPECT_EQ(protocol.protocol_id, "/pp/realtime/1.0.0");
