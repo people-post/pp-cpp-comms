@@ -426,3 +426,29 @@ Items 1–4 and 6 (what the user sees: "Make a group…" on the call screen, the
 - *Older apps* show no picture.
 - *The relay dropped the blob* (the account that set it is gone, or its time there ended): devices that have the picture keep it; others show the initials until someone sets one again. The owner's app could hold it as well; that is a later step.
 - *At the same moment:* of two pictures one counts, by R7. In a group never renamed, a picture and the first rename tie at version 1, and the rename can lose.
+
+---
+
+## G025 — A group's slots: what this version carries for later ones
+
+**Status:** Proposed (2026-12-24). Hongwei agreed on the two choices in it: slots are reserved in the release that brings the picture (1–4), and people who join later see what is pinned (6). It needs a read before code.
+
+**Context:** The picture (G024) is the first thing a group owns that is not its roster: a rule of the group says who may change it, a signed version says which one is current, and somebody's account keeps the bytes. A pinned message or file is the same kind of thing. Without this decision, an app that knows the picture and not pins would, as the group's owner, fold a pin's change and sign a statement without it, as an app from before G024 does to the picture. So the version that brings the picture also carries what it does not know yet.
+
+**Decision:**
+
+1. **A slot is an entry type.** Twelve types, `0x0200` to `0x020b`, not critical, are the group's slots, in the group statement and on a `rename` only. The registry of extension types lists the block; what a slot is for is listed there when it is given out. The picture keeps its own type, `0x0008`, and its format.
+2. **What every app reads of a slot:** its value is `u64 BE version`, then bytes that belong to the slot's use; at most 240 bytes in all. The bytes after the version never change which entry counts: an app that knows the use and finds them wrong shows nothing for the slot, and still counts, keeps and folds the entry as any other app does. A value under 8 bytes or over 240, or one on a change that is not a `rename`, says nothing. An empty slot is a version with no bytes after it.
+3. **The picture's rules hold for each slot on its own:** R7 with its window, when a change counts, what a device keeps after a fold and leaves out of the changes hash, no entry says nothing (G024 2–5, 7). A change may carry several entries; each is judged alone, and a device keeps a change while it counts for any of them. An app follows these rules for all twelve, those it has no use for too.
+4. **The owner folds every slot,** known or not, with the bytes as they came. When not all fit in the statement's extension area (4 KiB; the picture and twelve full slots take 3194 bytes), the picture goes first, then the slots by type; one that does not fit stays with its change. A change that repeats the title and carries a slot's entry gets no "Group renamed to" line, as in G024 1.
+5. **Which one is current and who keeps the bytes are two things.** A device's store of a group's assets is by group and slot: the blob, the relay where this account holds it, until when. An entry with a higher version, the same blob and other relays moves an asset to a new keeper; a device that has the blob does not fetch it again. When an app does that by itself is a later decision. It has to keep a new keeper's entry from beating a new picture made at the same version.
+6. **Pins, the first use, are a decision of their own.** What is settled now:
+   - A pin takes one slot of `0x0200` to `0x0207`. Two pins at one time in different slots both stand; in one slot, one counts and the other's app takes a free slot.
+   - The entry points at a small sealed blob with a copy of the message, as the picture's does. The copy is the word of whoever pinned it, and is shown so; a device that has the message shows its own.
+   - A pinned file is held by the account that pinned it: the same sealed bytes, so the same blob id, for longer than a sent file's 30 days.
+   - **People who join later see what is pinned,** a message from before they joined too. This is an exception to G023 1: pinning is a deliberate act.
+   - A message its author deletes for everyone is unpinned: by the author's app, or, when the author may not change the group's slots, by an app of someone who may.
+
+**Alternatives:** a new type for each use, when it comes (an owner on this version would erase it); one entry with the list of pins (two pins at one time, and one is lost); slots without a common start of their value (an app could not judge what it does not know).
+
+**Limits.** Under an owner from before this version, slots have the limits the picture has (G024). Who may rename may change every slot, since the change is a `rename`. A later version may allow a use to fewer people only if older apps are not asked to judge that.
