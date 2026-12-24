@@ -1,6 +1,7 @@
 #pragma once
 
 #include "conversation/GroupChange.h"
+#include "conversation/GroupPicture.h"
 #include "conversation/GroupRosterStatement.h"
 #include "core/people/AccountCard.h"
 
@@ -151,7 +152,9 @@ inline constexpr uint64_t kChangeFloorLag = 32;
  * re-admit naming the removal brings them back. R3: a change counts while its signer is in the group (or a `remove`
  * or `leave` of the signer keeps it) and may make it under the latest statement. R4: of renames, the highest title
  * version wins, then the higher role, then the lower change id. R5: at most 50 members. R6: a change's device is on
- * the signer's newest card (unless folded or kept).
+ * the signer's newest card (unless folded or kept). R7: the picture is the entry (GroupPicture) with the highest
+ * version, then the higher role, then the lower change id, among the statement's and those of the renames R3 lets
+ * count, a folded or older-than-the-floor one too; apart from R4, neither reads the other's fields.
  */
 struct GroupRosterView {
   std::string group_id;
@@ -172,6 +175,13 @@ struct GroupRosterView {
   std::vector<GroupEndedLink> ended_links;
   std::string title;
   uint64_t title_version = 0;
+  /** R7: what counts for the group's picture (one with no blob: it was taken away); none: nothing says anything. */
+  std::optional<GroupPicture> picture;
+  /**
+   * The change that says it; empty when the statement does. It may be one the rules drop as folded or too old: a device
+   * keeps that one, outside the changes hash.
+   */
+  std::string picture_change;
   /** One per distinct change id given, sorted by id. */
   std::vector<GroupChangeVerdict> verdicts;
 
@@ -197,6 +207,13 @@ GroupRosterView ComputeRoster(const GroupRosterStatement& latest, const std::vec
 GroupRosterView ComputeRosterChecked(const GroupRosterStatement& latest, const std::vector<CheckedGroupChange>& changes,
                                      int64_t now_ms);
 
+/**
+ * The statement is done with a change made at `base_epoch`: it folded it, or its floor is above it. Such a change is
+ * outside the changes hash, and no `leave` or `remove` lists it in its keeps, even while a device keeps it for its
+ * picture (R7).
+ */
+bool Settles(const GroupRosterStatement& statement, const std::string& change_id, uint64_t base_epoch);
+
 /** Whether the owner folds a change with this verdict: all held changes but those that may yet count. */
 bool FoldsIn(const GroupChangeVerdict& verdict);
 
@@ -204,7 +221,8 @@ bool FoldsIn(const GroupChangeVerdict& verdict);
  * The fold's bookkeeping on `next` (its `roster_epoch` already set): `folded` = `current.folded` plus every change of
  * `view` that FoldsIn (its base epoch at most `current`'s epoch: no change is made against a statement not yet
  * signed), the change floor raised to `next.roster_epoch` - kChangeFloorLag (never lowered), and `folded` trimmed to
- * the floor. `view` is ComputeRoster over `current`.
+ * the floor. The extension area is `current`'s, with the picture that counts (R7) when a change says it. `view` is
+ * ComputeRoster over `current`.
  */
 void FoldInto(const GroupRosterStatement& current, const GroupRosterView& view, GroupRosterStatement& next);
 

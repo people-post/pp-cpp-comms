@@ -47,6 +47,8 @@ struct GroupViewApplied {
   std::vector<std::string> joined;
   /** The group's shared title changed (a rename change, or a statement naming a newer title): the chat's follows. */
   std::optional<std::string> new_title;
+  /** A change that sets or takes away the picture counts now and had no line yet (now marked as having one). */
+  std::optional<GroupChange> picture_change;
 };
 
 /**

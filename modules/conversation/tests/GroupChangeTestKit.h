@@ -4,6 +4,7 @@
 // with named devices (their keys sign changes), and a book of the cards a device holds.
 
 #include "conversation/GroupChange.h"
+#include "conversation/GroupPicture.h"
 #include "conversation/GroupRosterRules.h"
 #include "conversation/GroupRosterStatement.h"
 #include "core/people/tests/TestAccount.h"
@@ -109,6 +110,17 @@ public:
     return Signed(std::move(c), device);
   }
 
+  /** A picture change: a rename that repeats the title, with the entry (G024). */
+  GroupChange SetsPicture(const GroupPicture& picture, const std::string& title = "Hikers", const uint64_t version = 1,
+                          const uint64_t base_epoch = 5) const {
+    GroupChange c = Draft(GroupChangeKind::Rename);
+    c.base_epoch = base_epoch;
+    c.title = title;
+    c.title_version = version;
+    c.ext = group_picture::With({}, picture).value();
+    return Signed(std::move(c));
+  }
+
   GroupChange LinkAdd(const std::string& link_id, const int64_t expires_at = kNowMs + 86'400'000,
                       const std::string& device = "1") const {
     GroupChange c = Draft(GroupChangeKind::LinkAdd, device);
@@ -169,10 +181,27 @@ inline GroupRosterStatement SignedStatement(Person& owner, GroupRosterStatement 
   return group_roster_statement::SignStatement(owner, owner.Key(), std::move(draft)).value();
 }
 
+/** A picture at `version`, a different blob per `n`, held at one relay. */
+inline GroupPicture PictureAt(const uint64_t version, const uint8_t n = 1) {
+  const ByteVector bytes(40, n);
+  return {.version = version,
+          .picture = content::SealedPicture{.type = content::PictureType::Png,
+                                            .blob_id = BlobId::Of(bytes),
+                                            .blob_length = bytes.size(),
+                                            .key = ByteVector(32, n),
+                                            .nonce = ByteVector(24, n)},
+          .relays = {RelayId::FromRaw(ByteVector(32, 7)).value()}};
+}
+
 /** Everything a view says, in one string: equal strings are equal rosters. */
 inline std::string Describe(const GroupRosterView& view, const bool with_verdicts = true) {
   std::ostringstream out;
   out << "epoch " << view.statement_epoch << " title " << view.title << "@" << view.title_version << "\n";
+  if (view.picture) {
+    out << "picture @" << view.picture->version << " "
+        << (view.picture->picture ? view.picture->picture->blob_id.ToString() : "none") << " by change "
+        << view.picture_change << "\n";
+  }
   for (const GroupRosterViewMember& m : view.members) {
     out << "member " << m.identity << " " << MemberRoleToString(m.role) << " by " << m.added_by << " in " << m.added_in
         << " at " << m.joined_at << "\n";

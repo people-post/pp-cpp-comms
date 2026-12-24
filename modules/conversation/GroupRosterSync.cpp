@@ -87,13 +87,16 @@ Roe<void> WriteRows(IGroupRosterStore& roster, const std::string& group_id, cons
   return {};
 }
 
-/** Drop what the view drops; mark (and return) the changes that count now and have no line yet. */
+/**
+ * Drop what the view drops; mark (and return) the changes that count now and have no line yet. `title` is the title so
+ * far: a picture change that wins as a rename only repeats it (a group never renamed), which is no news of the title.
+ */
 Roe<void> SettleHeld(IGroupRosterStore& roster, const std::string& group_id, std::vector<StoredGroupChange>& stored,
-                     const std::vector<std::string>& unreadable, const GroupRosterView& view,
+                     const std::vector<std::string>& unreadable, const GroupRosterView& view, const std::string& title,
                      GroupViewApplied& applied) {
   std::vector<std::string> drop = unreadable;
   for (const GroupChangeVerdict& v : view.verdicts) {
-    if (v.status == GroupChangeStatus::Dropped) {
+    if (v.status == GroupChangeStatus::Dropped && v.id != view.picture_change) { // R7 may keep one
       drop.push_back(v.id);
     }
   }
@@ -102,7 +105,9 @@ Roe<void> SettleHeld(IGroupRosterStore& roster, const std::string& group_id, std
   }
   for (StoredGroupChange& row : stored) {
     const GroupChangeVerdict* verdict = view.Verdict(row.change_id);
-    if (row.line_shown || !verdict || verdict->status != GroupChangeStatus::Applied) {
+    const bool sets_picture = row.change_id == view.picture_change;
+    const bool applied_now = verdict && verdict->status == GroupChangeStatus::Applied;
+    if (row.line_shown || (!applied_now && !sets_picture)) {
       continue;
     }
     auto change = ParseChange(row);
@@ -113,7 +118,13 @@ Roe<void> SettleHeld(IGroupRosterStore& roster, const std::string& group_id, std
     if (auto kept = roster.UpsertGroupChange(row); !kept) {
       return kept.error();
     }
-    applied.newly_applied.push_back(std::move(*change));
+    if (sets_picture) {
+      applied.picture_change = *change;
+    }
+    const bool repeats_title = group_picture::Of(*change) && change->title == title;
+    if (applied_now && !repeats_title) {
+      applied.newly_applied.push_back(std::move(*change));
+    }
   }
   return {};
 }
@@ -129,11 +140,17 @@ std::vector<std::string> AddsOf(const std::vector<GroupChange>& held, const std:
   return ids;
 }
 
-std::vector<std::string> SignedBy(const std::vector<GroupChange>& held, const std::string& signer) {
+/** The held changes `signer` signed that `statement` is not done with: what a leave or a removal of them keeps. */
+std::vector<std::string> SignedBy(const std::vector<GroupChange>& held, const std::string& signer,
+                                  const std::optional<GroupRosterStatement>& statement) {
   std::vector<std::string> ids;
   for (const GroupChange& c : held) {
-    if (c.signer == signer) {
-      ids.push_back(group_change::Id(c));
+    if (c.signer != signer) {
+      continue;
+    }
+    std::string id = group_change::Id(c);
+    if (!statement || !Settles(*statement, id, c.base_epoch)) {
+      ids.push_back(std::move(id));
     }
   }
   return ids;
@@ -268,7 +285,7 @@ Roe<GroupViewApplied> ApplyView(IGroupRosterStore& roster, const std::string& gr
     }
   }
   GroupRosterView view = ComputeRosterChecked(*held, CheckChanges(changes, cards, now_ms), now_ms);
-  if (auto settled = SettleHeld(roster, group_id, *stored, unreadable, view, applied); !settled) {
+  if (auto settled = SettleHeld(roster, group_id, *stored, unreadable, view, metadata->title, applied); !settled) {
     return settled.error();
   }
   if (auto written = WriteRows(roster, group_id, view, applied); !written) {
@@ -437,7 +454,7 @@ Roe<GroupChange> DraftLeave(IGroupRosterStore& roster, const std::string& group_
   }
   const std::vector<GroupChange> held = HeldChanges(roster, group_id);
   change->adds = NamedAdds(held, local_identity, Held(*metadata));
-  change->keeps = SignedBy(held, local_identity);
+  change->keeps = SignedBy(held, local_identity, Held(*metadata));
   Bound(change->keeps);
   return change;
 }
@@ -469,7 +486,7 @@ Roe<GroupChange> DraftRemove(IGroupRosterStore& roster, const std::string& group
   const std::vector<GroupChange> held = HeldChanges(roster, group_id);
   change->member = member;
   change->adds = NamedAdds(held, member, Held(*metadata));
-  change->keeps = SignedBy(held, member);
+  change->keeps = SignedBy(held, member, Held(*metadata));
   Bound(change->keeps);
   return change;
 }
@@ -833,8 +850,12 @@ bool HoldsFoldable(IGroupRosterStore& roster, const std::string& group_id, const
   }
   GroupRosterStatement base;
   const GroupRosterView view = FoldBase(roster, **metadata, rows, cards, now_ms, base);
-  return std::any_of(view.verdicts.begin(), view.verdicts.end(),
-                     [](const GroupChangeVerdict& v) { return FoldsIn(v); });
+  if (std::any_of(view.verdicts.begin(), view.verdicts.end(), [](const GroupChangeVerdict& v) { return FoldsIn(v); })) {
+    return true;
+  }
+  GroupRosterStatement next = base; // a picture whose change an earlier fold left out of its statement
+  FoldInto(base, view, next);
+  return next.ext != base.ext;
 }
 
 std::vector<std::string> GroupsWithChangesBy(IGroupRosterStore& roster, const std::string& signer) {
@@ -854,15 +875,19 @@ std::vector<std::string> GroupsWithChangesBy(IGroupRosterStore& roster, const st
 
 GroupCopyState CopyState(IGroupRosterStore& roster, const std::string& group_id) {
   GroupCopyState state;
+  std::optional<GroupRosterStatement> held;
   auto metadata = roster.LoadMetadata(group_id);
   if (metadata && *metadata) {
-    const std::optional<GroupRosterStatement> held = Held(**metadata);
+    held = Held(**metadata);
     state.statement_epoch = held ? held->roster_epoch : 0;
   }
   std::vector<std::string> ids;
   if (auto stored = roster.ListGroupChanges(group_id)) {
     for (const StoredGroupChange& row : *stored) {
-      ids.push_back(row.change_id);
+      const std::optional<GroupChange> change = held ? ParseChange(row) : std::nullopt;
+      if (!change || !Settles(*held, row.change_id, change->base_epoch)) { // one kept for its picture is not counted
+        ids.push_back(row.change_id);
+      }
     }
   }
   state.changes_hash = group_change::ChangesHash(std::move(ids));

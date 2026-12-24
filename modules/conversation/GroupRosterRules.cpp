@@ -142,6 +142,7 @@ public:
     JudgeAdds();
     JudgeRemovesAndLeaves();
     JudgeRenames();
+    JudgePictures();
     JudgeLinks();
     return Build();
   }
@@ -169,8 +170,10 @@ private:
         Mark(c, Status::Dropped, Reason::OtherGroup);
       } else if (folded.count(c.id) > 0) {
         Mark(c, Status::Dropped, Reason::Folded);
+        KeepForPicture(c);
       } else if (c.change.base_epoch < s_.change_floor_epoch) {
         Mark(c, Status::Dropped, Reason::TooOld);
+        KeepForPicture(c);
       } else if (s_.dissolved) {
         Mark(c, Status::Dropped, Reason::Dissolved);
       } else if (c.proof == Proof::Malformed) {
@@ -185,6 +188,13 @@ private:
       }
     }
     joining_.erase(std::string());
+  }
+
+  /** R7 judges a proved rename the statement is done with as it does a held one. */
+  void KeepForPicture(const CheckedGroupChange& c) {
+    if (c.proof == Proof::Proved && c.change.kind == Kind::Rename) {
+      settled_renames_.push_back(&c);
+    }
   }
 
   void Index() {
@@ -549,6 +559,33 @@ private:
     }
   }
 
+  /** R7: the highest picture version, then the higher role, then the lower change id; no title field is read. */
+  void JudgePictures() {
+    const uint64_t from = picture_ ? picture_->version : 0;
+    std::tuple<uint64_t, int> best_rank{0, 0};
+    Changes renames = renames_;
+    renames.insert(renames.end(), settled_renames_.begin(), settled_renames_.end());
+    for (const CheckedGroupChange* c : renames) {
+      std::optional<GroupPicture> said = group_picture::Of(c->change);
+      if (!said || said->version <= from || said->version - from > group_picture::kMaxVersionStep) {
+        continue;
+      }
+      MemberRole role = MemberRole::Member;
+      const Reason reason = Entitlement(
+          *c, GroupAction::Rename, MemberRole::Member, [this](const std::string& who) { return FromRoster(who); },
+          &role);
+      if (reason != Reason::None) {
+        continue;
+      }
+      const std::tuple<uint64_t, int> rank{said->version, RoleRank(role)};
+      if (picture_change_.empty() || rank > best_rank || (rank == best_rank && c->id < picture_change_)) {
+        best_rank = rank;
+        picture_ = std::move(said);
+        picture_change_ = c->id;
+      }
+    }
+  }
+
   void JudgeLinkAdds() {
     for (const GroupInviteLink& link : s_.links) {
       links_[link.link_id] = link;
@@ -682,6 +719,8 @@ private:
                          .dissolved = s_.dissolved};
     view.title = s_.dissolved ? s_.title : title_;
     view.title_version = s_.dissolved ? s_.title_version : title_version_;
+    view.picture = picture_;
+    view.picture_change = picture_change_;
     if (!s_.dissolved) {
       for (const std::string& identity : in_) {
         view.members.push_back(MemberRow(identity));
@@ -703,6 +742,8 @@ private:
   std::map<std::string, const CheckedGroupChange*> held_;
   std::map<std::string, GroupChangeVerdict> verdicts_;
   Changes adds_, renames_, link_adds_, link_revokes_;
+  /** Proved renames the statement folded or has its floor above: only a picture of theirs may still count. */
+  Changes settled_renames_;
   std::map<std::string, Changes> removes_of_, leaves_by_, kept_by_remove_, kept_by_leave_;
   /** Accounts some held add (proved or not) names: a leave by one of them may matter. */
   std::set<std::string> joining_;
@@ -715,6 +756,8 @@ private:
   std::map<std::string, const CheckedGroupChange*> joined_by_;
   std::string title_;
   uint64_t title_version_ = 0;
+  std::optional<GroupPicture> picture_ = group_picture::Of(s_);
+  std::string picture_change_;
   std::map<std::string, GroupInviteLink> links_;
   /** Links whose link_add is void only because its maker is out (by id, the lowest change id's). */
   std::map<std::string, GroupInviteLink> gone_makers_links_;
@@ -814,6 +857,13 @@ const char* GroupChangeReasonToString(const GroupChangeReason reason) {
   return "?";
 }
 
+bool Settles(const GroupRosterStatement& statement, const std::string& change_id, const uint64_t base_epoch) {
+  return base_epoch < statement.change_floor_epoch ||
+         std::any_of(
+             statement.folded.begin(), statement.folded.end(),
+             [&change_id](const GroupFoldedChange& f) { return f.id == change_id; });
+}
+
 bool FoldsIn(const GroupChangeVerdict& verdict) {
   switch (verdict.status) {
     case Status::Applied:
@@ -874,6 +924,13 @@ void FoldInto(const GroupRosterStatement& current, const GroupRosterView& view, 
   for (const auto& [id, base_epoch] : folded) {
     if (base_epoch >= next.change_floor_epoch) {
       next.folded.push_back({.id = id, .base_epoch = base_epoch});
+    }
+  }
+  next.ext = current.ext;
+  if (!view.picture_change.empty() && view.picture) {
+    // With no room beside the statement's other entries the picture stays with its change, which devices keep.
+    if (auto with = group_picture::With(current.ext, *view.picture)) {
+      next.ext = std::move(*with);
     }
   }
 }

@@ -5,6 +5,7 @@
 // PP_WRITE_GROUP_ROSTER_VECTORS=<path> writes a fresh file.
 
 #include "conversation/GroupChange.h"
+#include "conversation/GroupPicture.h"
 #include "conversation/GroupRosterStatement.h"
 
 #include "common/ValueJson.h"
@@ -126,6 +127,86 @@ GroupChange Change(const ExtArea& ext = {}) {
   return grc::Sign(change, [](const ByteVector& bytes) { return DeviceKey().SignAccountBytes(bytes); }).value();
 }
 
+/** A picture change's entry (G024): fixed inputs. */
+GroupPicture Picture() {
+  const ByteVector sealed(1000, 0x5a);
+  return {.version = 7,
+          .picture = content::SealedPicture{.type = content::PictureType::Webp,
+                                            .blob_id = BlobId::Of(sealed),
+                                            .blob_length = sealed.size(),
+                                            .key = ByteVector(32, 0x11),
+                                            .nonce = ByteVector(24, 0x22)},
+          .relays = {RelayId::FromRaw(ByteVector(32, 0x33)).value(), RelayId::FromRaw(ByteVector(32, 0x44)).value()}};
+}
+
+ExtArea PictureArea(const ByteVector& value) {
+  return ExtArea::FromEntries({{.type = group_picture::kExtType, .value = value}}).value();
+}
+
+GroupChange LeaveWithPicture() {
+  GroupChange change = Change();
+  change.kind = GroupChangeKind::Leave;
+  change.title.clear();
+  change.title_version = 0;
+  change.ext = PictureArea(group_picture::Encode(Picture()).value());
+  return grc::Sign(change, [](const ByteVector& bytes) { return DeviceKey().SignAccountBytes(bytes); }).value();
+}
+
+/** What an entry, or an object with one, says: `picture`, `taken_away` or `nothing`. */
+std::string Says(const std::optional<GroupPicture>& picture) {
+  return !picture ? "nothing" : picture->picture ? "picture" : "taken_away";
+}
+
+struct PictureCase {
+  std::string name;
+  ByteVector value;
+  std::string why;
+};
+
+/** The entry's values: read, and each way one is not as said. */
+std::vector<PictureCase> PictureCases() {
+  constexpr size_t kTypeAt = 9;
+  constexpr size_t kSchemeAt = 10;
+  constexpr size_t kLengthAt = 43;
+  constexpr size_t kRelaysAt = 107;
+  const ByteVector good = group_picture::Encode(Picture()).value();
+  const auto with = [&good](const size_t at, const uint8_t to) {
+    ByteVector value = good;
+    value[at] = to;
+    return value;
+  };
+  const auto length = [&with](const uint8_t low) {
+    ByteVector value = with(kLengthAt + 5, 2);
+    value[kLengthAt + 6] = 0;
+    value[kLengthAt + 7] = low;
+    return value;
+  };
+  GroupPicture four = Picture();
+  four.relays.assign(4, four.relays.front());
+  const ByteVector most = group_picture::Encode(four).value();
+  ByteVector five = most;
+  five[kRelaysAt] = 5;
+  five.insert(five.end(), 32, 0x33);
+  ByteVector left_over = good;
+  left_over.push_back(0);
+  return {
+      {"picture", good, "version 7, a WebP of 1000 sealed bytes, two relays"},
+      {"taken_away", group_picture::Encode({.version = 8}).value(), "a version and no picture"},
+      {"four_relays", most, "the most an entry names"},
+      {"length_at_the_bound", length(0), "131072 sealed bytes"},
+      {"empty_value", {}, "no version"},
+      {"past_the_end", ByteVector(good.begin(), good.end() - 1), "the last relay id is a byte short"},
+      {"left_over", left_over, "a byte after the relays"},
+      {"taken_away_left_over", with(8, 0), "no picture, and bytes after that"},
+      {"has_picture_2", with(8, 2), "neither 0 nor 1"},
+      {"image_type_0", with(kTypeAt, 0), "no image type"},
+      {"image_type_4", with(kTypeAt, 4), "an image type not known"},
+      {"blob_id_scheme_0", with(kSchemeAt, 0), "not a blob id"},
+      {"length_over_the_bound", length(1), "131073 sealed bytes"},
+      {"five_relays", five, "one more than an entry names"},
+  };
+}
+
 AccountCardDevice Device() {
   return AccountCardDevice{.peer_id = kDevice,
                            .signing_public_key_b64 = DeviceKey().TypedKeyB64()}; // as a card holds it
@@ -238,6 +319,39 @@ Object BuildVectors() {
              Set(change, "body", ObjectValue(Set(*change.getObject("body"), "title", std::string("Edited")))),
              "refused", "the signature covers it");
 
+  // An object with a bad picture entry is held as it would be without it; the entry says nothing.
+  const auto said = [](const Object& json, const std::optional<GroupPicture>& picture) {
+    return Set(json, "picture_says", Says(picture));
+  };
+  std::vector<Value> pictures;
+  for (const PictureCase& c : PictureCases()) {
+    Object row;
+    row.set("name", c.name);
+    row.set("value_hex", BytesToHex(c.value));
+    row.set("says", Says(group_picture::Decode(c.value)));
+    row.set("why", c.why);
+    pictures.push_back(ObjectValue(row));
+  }
+  const ByteVector good = group_picture::Encode(Picture()).value();
+  ByteVector left_over = good;
+  left_over.push_back(0);
+  std::vector<Value> with_pictures;
+  const auto add_picture_change = [&](const std::string& name, const GroupChange& c, const std::string& why) {
+    with_pictures.push_back(ObjectValue(
+        said(Row(name, "change", grc::ToJson(c), ChangeVerdict(grc::ToJson(c)), why), group_picture::Of(c))));
+  };
+  add_picture_change("rename", Change(PictureArea(good)), "a rename may set the picture");
+  add_picture_change("rename_bad_entry", Change(PictureArea(left_over)), "held; no picture said");
+  add_picture_change("leave", LeaveWithPicture(), "held; only a rename says a picture");
+  std::vector<Value> statements_with_pictures;
+  const auto add_picture_statement = [&](const std::string& name, const GroupRosterStatement& s,
+                                         const std::string& why) {
+    statements_with_pictures.push_back(ObjectValue(
+        said(Row(name, "statement", grs::ToJson(s), StatementVerdict(grs::ToJson(s)), why), group_picture::Of(s))));
+  };
+  add_picture_statement("statement", Statement(PictureArea(good)), "the owner folded it");
+  add_picture_statement("statement_bad_entry", Statement(PictureArea(left_over)), "held; no picture said");
+
   Object root;
   root.set("format", std::string(kFormat));
   root.set("statement_layout",
@@ -266,6 +380,12 @@ Object BuildVectors() {
   root.set("change_id", ObjectValue(id));
   root.set("statements", ArrayValue(std::move(statements)));
   root.set("changes", ArrayValue(std::move(changes)));
+  root.set("picture_entry_layout",
+           std::string("entry 0x0008: u64(version) u8(has_picture: 0, 1) then with 1: u8(1 JPEG, 2 PNG, 3 WebP) blob "
+                       "id(33) u64(sealed length, at most 131072) key(32) nonce(24) u8(n, at most 4) n relay ids(32)"));
+  root.set("picture_entries", ArrayValue(std::move(pictures)));
+  root.set("picture_changes", ArrayValue(std::move(with_pictures)));
+  root.set("picture_statements", ArrayValue(std::move(statements_with_pictures)));
   return root;
 }
 
@@ -297,6 +417,33 @@ TEST(GroupRosterVectorsTest, EachFixtureGetsItsVerdict) {
       EXPECT_EQ(key == "statement" ? StatementVerdict(json) : ChangeVerdict(json),
                 row.getString("verdict").value_or(""))
           << list << " " << row.getString("name").value_or("");
+    }
+  }
+}
+
+// The picture's entry says what the file has it say, alone and in the objects that carry it; none is refused for it.
+TEST(GroupRosterVectorsTest, EachPictureEntrySaysWhatTheFileSays) {
+  const Object committed = kFile.Read();
+  const Array* entries = committed.getArray("picture_entries");
+  ASSERT_NE(entries, nullptr);
+  for (const Value& item : entries->elements) {
+    const Object& row = *pp::common::asObject(item);
+    EXPECT_EQ(Says(group_picture::Decode(HexToBytes(row.getString("value_hex").value()).value())),
+              row.getString("says").value_or(""))
+        << row.getString("name").value_or("");
+  }
+  for (const auto& [list, key] :
+       {std::pair<std::string, std::string>{"picture_statements", "statement"}, {"picture_changes", "change"}}) {
+    const Array* rows = committed.getArray(list);
+    ASSERT_NE(rows, nullptr) << list;
+    for (const Value& item : rows->elements) {
+      const Object& row = *pp::common::asObject(item);
+      const Object& json = *row.getObject(key);
+      const std::string name = list + " " + row.getString("name").value_or("");
+      EXPECT_EQ(key == "statement" ? StatementVerdict(json) : ChangeVerdict(json), "accepted") << name;
+      const std::optional<GroupPicture> picture = key == "statement" ? group_picture::Of(grs::FromJson(json).value())
+                                                                     : group_picture::Of(grc::FromJson(json).value());
+      EXPECT_EQ(Says(picture), row.getString("picture_says").value_or("")) << name;
     }
   }
 }

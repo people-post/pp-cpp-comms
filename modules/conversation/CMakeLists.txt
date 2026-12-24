@@ -33,6 +33,7 @@ if(NOT PP_HEADLESS)
       GroupMembershipApply.cpp
       GroupMembershipCodec.cpp
       GroupPermissions.cpp
+      GroupPicture.cpp
       GroupRosterRules.cpp
       GroupRosterStatement.cpp
       GroupRosterSync.cpp
