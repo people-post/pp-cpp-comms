@@ -184,7 +184,7 @@ std::vector<PictureCase> PictureCases() {
     return value;
   };
   GroupPicture four = Picture();
-  four.relays.assign(4, four.relays.front());
+  four.relays = std::vector<RelayId>(4, four.relays.front()); // not assign: it may not take its own element
   const ByteVector most = group_picture::Encode(four).value();
   ByteVector five = most;
   five[kRelaysAt] = 5;

@@ -94,7 +94,7 @@ TEST(GroupPictureEntryTest, AnythingNotExactlySoSaysNothing) {
   // The bounds themselves pass; one more does not, and is never written.
   GroupPicture bound = PictureAt(3);
   bound.picture->blob_length = content::kMaxSealedPictureBytes;
-  bound.relays.assign(4, bound.relays.front());
+  bound.relays = std::vector<RelayId>(4, bound.relays.front()); // not assign: it may not take its own element
   const std::vector<uint8_t> at_bound = group_picture::Encode(bound).value();
   EXPECT_EQ(group_picture::Decode(at_bound), bound);
   std::vector<uint8_t> five = at_bound;
@@ -431,7 +431,7 @@ TEST_F(GroupPictureTest, ADemotedAdminsSlotStopsCountingWithTheStatementThatSays
 TEST_F(GroupPictureTest, EverySlotFullAndThePictureFitInOneStatement) {
   GroupRosterStatement s = Draft();
   GroupPicture picture = PictureAt(1);
-  picture.relays.assign(4, picture.relays.front());
+  picture.relays = std::vector<RelayId>(4, picture.relays.front()); // not assign: it may not take its own element
   GroupChange change = alice.Draft(Kind::Rename);
   change.title = "Hikers";
   change.title_version = 1;
