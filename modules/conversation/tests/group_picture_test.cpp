@@ -1,4 +1,4 @@
-// The group's picture (G024): the entry's bytes, R7 over the statement and the changes, the owner's fold, and what a
+// The group's picture (G024) and slots (G025): the picture's bytes, R7 over the statement and the changes, the owner's fold, and what a
 // device keeps, hands on and counts in its changes hash once the owner folded the change.
 #include "conversation/GroupPicture.h"
 #include "conversation/GroupRosterRules.h"
@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <map>
 #include <memory>
 #include <random>
 #include <tuple>
@@ -30,13 +31,24 @@ using Status = GroupChangeStatus;
 namespace grc = group_change;
 namespace grs = group_roster_sync;
 
+using group_entries::kPicture;
+
 constexpr size_t kTypeAt = 9;
 constexpr size_t kSchemeAt = 10;
 constexpr size_t kLengthAt = 43;
 constexpr size_t kRelayCountAt = 107;
 
 pp::ExtArea AreaOf(std::vector<uint8_t> value) {
-  return pp::ExtArea::FromEntries({{.type = group_picture::kExtType, .value = std::move(value)}}).value();
+  return pp::ExtArea::FromEntries({{.type = group_entries::kPicture, .value = std::move(value)}}).value();
+}
+
+std::vector<uint8_t> SlotValue(const uint64_t version, const std::vector<uint8_t>& rest) {
+  std::vector<uint8_t> value;
+  for (int shift = 56; shift >= 0; shift -= 8) {
+    value.push_back(static_cast<uint8_t>(version >> shift));
+  }
+  value.insert(value.end(), rest.begin(), rest.end());
+  return value;
 }
 
 // ---- The entry ----
@@ -139,37 +151,37 @@ TEST_F(GroupPictureTest, TheHighestVersionThenTheHigherRoleThenTheLowerIdCountsA
   const GroupChange member = carol.SetsPicture(PictureAt(2, 2));
   const GroupChange admin = bob.SetsPicture(PictureAt(2, 3));
   GroupRosterView view = Compute(Draft(), {low, member, admin});
-  EXPECT_EQ(view.picture, PictureAt(2, 3)) << "the admin's over the member's at one version";
-  EXPECT_EQ(view.picture_change, grc::Id(admin));
+  EXPECT_EQ(view.Picture(), PictureAt(2, 3)) << "the admin's over the member's at one version";
+  EXPECT_EQ(view.EntryChange(kPicture), grc::Id(admin));
   EXPECT_EQ(view.title, "Hikers");
   EXPECT_EQ(view.title_version, 1u);
   EXPECT_EQ(view.Verdict(grc::Id(admin))->status, Status::Superseded) << "as a rename it says nothing new";
 
   const GroupChange other = dave.SetsPicture(PictureAt(2, 4));
   view = Compute(Draft(), {member, other});
-  EXPECT_EQ(view.picture_change, std::min(grc::Id(member), grc::Id(other)));
+  EXPECT_EQ(view.EntryChange(kPicture), std::min(grc::Id(member), grc::Id(other)));
 }
 
 TEST_F(GroupPictureTest, NothingSaysNothingAndTakingItAwayIsAnEntryWithNoBlob) {
-  EXPECT_FALSE(Compute(Draft(), {carol.Rename("Climbers", 2)}).picture);
+  EXPECT_FALSE(Compute(Draft(), {carol.Rename("Climbers", 2)}).Picture());
   GroupRosterStatement s = Draft();
-  s.ext = group_picture::With({}, PictureAt(4)).value();
-  EXPECT_EQ(Compute(s, {}).picture, PictureAt(4));
-  EXPECT_EQ(Compute(s, {carol.SetsPicture(PictureAt(4, 9))}).picture, PictureAt(4)) << "not above the statement's";
+  s.ext = AreaOf(group_picture::Encode(PictureAt(4)).value());
+  EXPECT_EQ(Compute(s, {}).Picture(), PictureAt(4));
+  EXPECT_EQ(Compute(s, {carol.SetsPicture(PictureAt(4, 9))}).Picture(), PictureAt(4)) << "not above the statement's";
   const GroupRosterView view = Compute(s, {carol.SetsPicture({.version = 5})});
-  ASSERT_TRUE(view.picture);
-  EXPECT_FALSE(view.picture->picture);
+  ASSERT_TRUE(view.Picture());
+  EXPECT_FALSE(view.Picture()->picture);
 }
 
 TEST_F(GroupPictureTest, AVersionTooFarAboveTheStatementsDoesNotCount) {
   const GroupChange top = carol.SetsPicture(PictureAt(1'000'000));
-  EXPECT_EQ(Compute(Draft(), {top}).picture_change, grc::Id(top));
+  EXPECT_EQ(Compute(Draft(), {top}).EntryChange(kPicture), grc::Id(top));
   const GroupChange past = carol.SetsPicture(PictureAt(1'000'001));
-  EXPECT_FALSE(Compute(Draft(), {past}).picture);
-  EXPECT_FALSE(Compute(Draft(), {carol.SetsPicture(PictureAt(UINT64_MAX))}).picture);
+  EXPECT_FALSE(Compute(Draft(), {past}).Picture());
+  EXPECT_FALSE(Compute(Draft(), {carol.SetsPicture(PictureAt(UINT64_MAX))}).Picture());
   GroupRosterStatement moved = Draft();
-  moved.ext = group_picture::With({}, PictureAt(1)).value();
-  EXPECT_EQ(Compute(moved, {past}).picture_change, grc::Id(past)) << "the window moves with the statement";
+  moved.ext = AreaOf(group_picture::Encode(PictureAt(1)).value());
+  EXPECT_EQ(Compute(moved, {past}).EntryChange(kPicture), grc::Id(past)) << "the window moves with the statement";
 }
 
 TEST_F(GroupPictureTest, ABadEntryIsHeldAndSaysNoPicture) {
@@ -184,14 +196,14 @@ TEST_F(GroupPictureTest, ABadEntryIsHeldAndSaysNoPicture) {
   leave.ext = AreaOf(group_picture::Encode(PictureAt(3)).value());
   leave = dave.Signed(leave);
   const GroupRosterView view = Compute(Draft(), {bad, leave});
-  EXPECT_FALSE(view.picture);
+  EXPECT_FALSE(view.Picture());
   EXPECT_EQ(view.title, "Climbers") << "the rename counts as it would without the entry";
   EXPECT_FALSE(view.Lists(dave.Id())) << "so does the leave";
   EXPECT_EQ(view.HeldIds().size(), 2u);
 
   GroupRosterStatement s = Draft();
   s.ext = AreaOf(bytes);
-  EXPECT_FALSE(Compute(s, {}).picture);
+  EXPECT_FALSE(Compute(s, {}).Picture());
   EXPECT_EQ(FoldChanges(s, Compute(s, {bad})).ext, s.ext) << "kept as bytes";
 }
 
@@ -214,30 +226,37 @@ TEST_F(GroupPictureTest, ADissolvedGroupKeepsItsStatementsPictureWhateverChanges
   GroupRosterStatement s = Draft();
   s.change_floor_epoch = 4;
   s.folded = {{.id = grc::Id(folded), .base_epoch = 5}};
-  ASSERT_EQ(Compute(s, {folded, under_floor}).picture_change, grc::Id(under_floor)) << "they count while it lives";
+  ASSERT_EQ(Compute(s, {folded, under_floor}).EntryChange(kPicture), grc::Id(under_floor))
+      << "they count while it lives";
   s.dissolved = true;
   for (const bool stated : {false, true}) {
-    s.ext = stated ? group_picture::With({}, PictureAt(1)).value() : pp::ExtArea{};
+    s.ext = stated ? AreaOf(group_picture::Encode(PictureAt(1)).value()) : pp::ExtArea{};
     const GroupRosterView view = Compute(s, {folded, under_floor, unfolded});
-    EXPECT_EQ(view.picture, stated ? std::optional(PictureAt(1)) : std::nullopt);
-    EXPECT_TRUE(view.picture_change.empty());
+    EXPECT_EQ(view.Picture(), stated ? std::optional(PictureAt(1)) : std::nullopt);
+    EXPECT_TRUE(view.EntryChange(kPicture).empty());
   }
 }
 
 /**
- * Random groups and changes. A removal and a leave of picture setters are among them, folded or not, listing the
- * picture changes in their keeps or not; the statement folded some changes, by an app that keeps the entry or one that
- * does not. Checked: the picture is the best of the changes that count, where a change the statement is done with
- * counts exactly when R3 lets the same rename, not yet folded, count; every order gives the same; an owner that folds
- * it changes no picture.
+ * Random groups and changes, for the picture and three slots at once. A removal and a leave of signers are among them,
+ * folded or not, listing their changes in keeps or not; the statement folded some changes, by an app that keeps the
+ * entries or one that does not. Checked for each type on its own: what counts is the best of the changes that count,
+ * where a change the statement is done with counts exactly when R3 lets the same rename, not yet folded, count, and its
+ * signer's role in the statement may change that type; every order gives the same; an owner that folds them changes
+ * nothing.
  */
-TEST_F(GroupPictureTest, ThePictureIsAFunctionOfTheStatementAndTheChanges) {
+TEST_F(GroupPictureTest, WhatCountsIsAFunctionOfTheStatementAndTheChanges) {
+  constexpr uint16_t kTypes[] = {kPicture, 0x0200, 0x0201, 0x0208};
   std::mt19937 rng(20261224);
   const auto pick = [&rng](const int n) { return static_cast<int>(rng() % static_cast<unsigned>(n)); };
+  const auto value_of = [](const uint16_t type, const uint64_t version, const uint8_t n) {
+    return type == kPicture ? group_picture::Encode(PictureAt(version, n)).value() : SlotValue(version, {n, n});
+  };
   const std::vector<Person*> people = {&alice, &bob, &carol, &dave};
   size_t settled_counted = 0;
   size_t kept_counted = 0;
   size_t stopped = 0;
+  size_t no_right = 0;
   for (int round = 0; round < 6000; ++round) {
     GroupRosterStatement s = Draft(50);
     s.preset = pick(4) == 0 ? GroupPreset::Managed : GroupPreset::Open;
@@ -245,8 +264,10 @@ TEST_F(GroupPictureTest, ThePictureIsAFunctionOfTheStatementAndTheChanges) {
     if (pick(3) == 0) {
       s.members.pop_back(); // Dave is out already, his removal folded
     }
-    if (pick(3) == 0) {
-      s.ext = group_picture::With({}, PictureAt(1 + pick(3), 99)).value();
+    for (const uint16_t type : kTypes) {
+      if (pick(3) == 0) {
+        s.ext = group_entries::With(s.ext, type, value_of(type, 1 + pick(3), 99)).value();
+      }
     }
     std::vector<CheckedGroupChange> all;
     const auto take = [&](GroupChange c) {
@@ -262,7 +283,11 @@ TEST_F(GroupPictureTest, ThePictureIsAFunctionOfTheStatementAndTheChanges) {
       c.at += i;
       c.title = "Hikers";
       c.title_version = 1 + pick(2);
-      c.ext = group_picture::With({}, PictureAt(1 + pick(4), static_cast<uint8_t>(i + 1))).value();
+      for (const uint16_t type : kTypes) {
+        if (pick(2) == 0) {
+          c.ext = group_entries::With(c.ext, type, value_of(type, 1 + pick(4), static_cast<uint8_t>(i + 1))).value();
+        }
+      }
       by[who].push_back(take(std::move(c)));
       if (pick(2) == 0) {
         s.folded.push_back({.id = by[who].back(), .base_epoch = 40});
@@ -286,17 +311,13 @@ TEST_F(GroupPictureTest, ThePictureIsAFunctionOfTheStatementAndTheChanges) {
       take(std::move(leave));
     }
 
-    const GroupRosterView view = ComputeRosterChecked(s, all, kNowMs);
-    std::optional<GroupPicture> expected = group_picture::Of(s);
-    const uint64_t from = expected ? expected->version : 0;
-    std::string expected_id;
-    std::tuple<uint64_t, int> best{0, 0};
+    // Which renames R3 lets count, each asked as one not yet folded.
+    std::map<std::string, bool> counts;
     for (const CheckedGroupChange& c : all) {
-      const std::optional<GroupPicture> said = group_picture::Of(c.change);
-      if (!said || said->version <= from) {
+      if (c.change.kind != Kind::Rename) {
         continue;
       }
-      GroupRosterStatement before = s; // the same statement, not yet done with this change
+      GroupRosterStatement before = s;
       std::erase_if(before.folded, [&c](const GroupFoldedChange& f) { return f.id == c.id; });
       std::vector<CheckedGroupChange> changes = all;
       for (CheckedGroupChange& other : changes) {
@@ -304,28 +325,47 @@ TEST_F(GroupPictureTest, ThePictureIsAFunctionOfTheStatementAndTheChanges) {
           other.change.base_epoch = 40;
         }
       }
-      const GroupRosterView as_rename = ComputeRosterChecked(before, changes, kNowMs);
-      const Status status = as_rename.Verdict(c.id)->status;
-      const bool settled = Settles(s, c.id, c.change.base_epoch);
-      if (status != Status::Applied && status != Status::Superseded) {
-        stopped += settled ? 1 : 0;
-        continue;
-      }
-      const bool owner = c.change.signer == alice.Id();
-      const bool admin = c.change.signer == bob.Id();
-      const std::tuple<uint64_t, int> rank{said->version, owner ? 2 : admin ? 1 : 0};
-      if (expected_id.empty() || rank > best || (rank == best && c.id < expected_id)) {
-        best = rank;
-        expected = said;
-        expected_id = c.id;
-      }
+      const Status status = ComputeRosterChecked(before, changes, kNowMs).Verdict(c.id)->status;
+      counts[c.id] = status == Status::Applied || status == Status::Superseded;
+      stopped += !counts[c.id] && Settles(s, c.id, c.change.base_epoch) ? 1 : 0;
     }
-    ASSERT_EQ(view.picture, expected) << "round " << round << "\n" << test::Describe(view);
-    ASSERT_EQ(view.picture_change, expected_id) << "round " << round;
-    if (!expected_id.empty()) {
-      const auto won = std::find_if(all.begin(), all.end(), [&](const auto& c) { return c.id == expected_id; });
-      settled_counted += Settles(s, won->id, won->change.base_epoch) ? 1 : 0;
-      kept_counted += view.Lists(won->change.signer) ? 0 : 1;
+    const GroupRosterView view = ComputeRosterChecked(s, all, kNowMs);
+    const group_entries::Said stated = group_entries::Of(s);
+    for (const uint16_t type : kTypes) {
+      const auto had = stated.find(type);
+      const uint64_t from = had == stated.end() ? 0 : had->second.version;
+      std::optional<GroupEntry> expected = had == stated.end() ? std::nullopt : std::optional(had->second);
+      std::string expected_id;
+      std::tuple<uint64_t, int> best{0, 0};
+      for (const CheckedGroupChange& c : all) {
+        const group_entries::Said said = group_entries::Of(c.change);
+        const auto one = said.find(type);
+        if (one == said.end() || one->second.version <= from || !counts[c.id]) {
+          continue;
+        }
+        const int role = c.change.signer == alice.Id() ? 2 : c.change.signer == bob.Id() ? 1 : 0;
+        if (role == 0 && (type == 0x0208 || s.preset == GroupPreset::Managed)) {
+          ++no_right;
+          continue;
+        }
+        const std::tuple<uint64_t, int> rank{one->second.version, role};
+        if (expected_id.empty() || rank > best || (rank == best && c.id < expected_id)) {
+          best = rank;
+          expected = one->second;
+          expected_id = c.id;
+        }
+      }
+      const auto counted = view.entries.find(type);
+      ASSERT_EQ(counted != view.entries.end(), expected.has_value()) << "round " << round << " type " << type;
+      if (expected) {
+        ASSERT_EQ(counted->second.entry, *expected) << "round " << round << " type " << type;
+      }
+      ASSERT_EQ(view.EntryChange(type), expected_id) << "round " << round << " type " << type;
+      if (!expected_id.empty()) {
+        const auto won = std::find_if(all.begin(), all.end(), [&](const auto& c) { return c.id == expected_id; });
+        settled_counted += Settles(s, won->id, won->change.base_epoch) ? 1 : 0;
+        kept_counted += view.Lists(won->change.signer) ? 0 : 1;
+      }
     }
 
     std::vector<CheckedGroupChange> shuffled = all;
@@ -334,12 +374,83 @@ TEST_F(GroupPictureTest, ThePictureIsAFunctionOfTheStatementAndTheChanges) {
 
     const GroupRosterStatement folded = FoldChanges(s, view);
     const GroupRosterView after = ComputeRosterChecked(folded, all, kNowMs);
-    ASSERT_EQ(after.picture, view.picture) << "round " << round;
-    ASSERT_TRUE(after.picture_change.empty()) << "round " << round;
+    ASSERT_EQ(after.entries.size(), view.entries.size()) << "round " << round;
+    for (const auto& [type, counted] : view.entries) {
+      ASSERT_EQ(after.entries.at(type).entry, counted.entry) << "round " << round;
+      ASSERT_TRUE(after.EntryChange(type).empty()) << "round " << round;
+    }
   }
-  EXPECT_GT(settled_counted, 300u);
-  EXPECT_GT(kept_counted, 100u);
+  EXPECT_GT(settled_counted, 1000u);
+  EXPECT_GT(kept_counted, 300u);
   EXPECT_GT(stopped, 300u);
+  EXPECT_GT(no_right, 300u);
+}
+
+// ---- Slots (G025) ----
+
+TEST(GroupSlotTest, OnlyAValuesLengthDecidesThatItSaysAVersion) {
+  const auto says = [](const uint16_t type, const size_t bytes) {
+    GroupRosterStatement s;
+    s.ext = pp::ExtArea::FromEntries({{.type = type, .value = std::vector<uint8_t>(bytes, 1)}}).value();
+    return group_entries::Of(s).size() == 1;
+  };
+  EXPECT_FALSE(says(0x0200, 7));
+  EXPECT_TRUE(says(0x0200, 8)) << "an empty slot: a version alone";
+  EXPECT_TRUE(says(0x0200, 240));
+  EXPECT_FALSE(says(0x0200, 241));
+  EXPECT_TRUE(says(0x020b, 100)) << "the last one";
+  EXPECT_FALSE(says(0x020c, 100));
+  EXPECT_FALSE(says(0x01ff, 100));
+}
+
+TEST(GroupSlotTest, WhoMayChangeASlotDependsOnItsTypeAlone) {
+  for (const GroupPreset preset : {GroupPreset::Open, GroupPreset::Managed}) {
+    for (uint16_t type = 0x0200; type <= 0x020b; ++type) {
+      const bool open = type < 0x0208 && preset == GroupPreset::Open;
+      EXPECT_EQ(group_entries::Allows(type, MemberRole::Member, preset), open) << type;
+      EXPECT_TRUE(group_entries::Allows(type, MemberRole::Admin, preset)) << type;
+      EXPECT_TRUE(group_entries::Allows(type, MemberRole::Owner, preset)) << type;
+    }
+  }
+}
+
+TEST_F(GroupPictureTest, ADemotedAdminsSlotStopsCountingWithTheStatementThatSaysSo) {
+  GroupChange change = bob.Draft(Kind::Rename);
+  change.title = "Hikers";
+  change.title_version = 1;
+  change.ext = group_entries::With({}, 0x0208, SlotValue(1, {7})).value();
+  change = bob.Signed(change);
+  GroupRosterStatement s = Draft();
+  EXPECT_EQ(Compute(s, {change}).EntryChange(0x0208), grc::Id(change));
+  s.members[1].role = MemberRole::Member;
+  EXPECT_TRUE(Compute(s, {change}).entries.empty());
+  s.ext = group_entries::With({}, 0x0208, SlotValue(1, {7})).value();
+  EXPECT_EQ(Compute(s, {change}).entries.at(0x0208).entry.value, SlotValue(1, {7})) << "a statement said it already";
+}
+
+TEST_F(GroupPictureTest, EverySlotFullAndThePictureFitInOneStatement) {
+  GroupRosterStatement s = Draft();
+  GroupPicture picture = PictureAt(1);
+  picture.relays.assign(4, picture.relays.front());
+  GroupChange change = alice.Draft(Kind::Rename);
+  change.title = "Hikers";
+  change.title_version = 1;
+  change.ext = AreaOf(group_picture::Encode(picture).value());
+  for (uint16_t type = 0x0200; type <= 0x020b; ++type) {
+    change.ext = group_entries::With(change.ext, type, SlotValue(1, std::vector<uint8_t>(232, 1))).value();
+  }
+  const GroupRosterStatement next = FoldChanges(s, Compute(s, {alice.Signed(change)}));
+  EXPECT_EQ(next.ext, change.ext);
+  EXPECT_EQ(next.ext.EntriesBytes(), 3194u);
+
+  // With less room, the picture goes in first, and what does not fit stays with its change.
+  s.ext = pp::ExtArea::FromEntries({{.type = 0x0123, .value = std::vector<uint8_t>(3600)}}).value();
+  const GroupChange held = alice.Signed(change);
+  const GroupRosterStatement tight = FoldChanges(s, Compute(s, {held}));
+  EXPECT_TRUE(tight.ext.Find(kPicture));
+  EXPECT_TRUE(tight.ext.Find(0x0200));
+  EXPECT_FALSE(tight.ext.Find(0x0201));
+  EXPECT_EQ(Compute(tight, {held}).EntryChange(0x0201), grc::Id(held));
 }
 
 // ---- What a device keeps ----
@@ -398,7 +509,7 @@ protected:
 
   std::optional<GroupPicture> Shown(Device& d) {
     auto view = grs::CurrentView(*d.roster, kGroupId, book.Lookup(), kNowMs);
-    return view ? view->picture : std::nullopt;
+    return view ? view->Picture() : std::nullopt;
   }
 
   size_t Held(Device& d) { return d.roster->ListGroupChanges(kGroupId).value().size(); }
@@ -492,6 +603,35 @@ TEST_F(GroupPictureDeviceTest, AnOwnerOnThisVersionFoldsItInAndNobodyKeepsTheCha
   EXPECT_EQ(Shown(dave_d), PictureAt(1)) << "in the statement, it outlives its setter";
 }
 
+TEST_F(GroupPictureDeviceTest, ASlotsChangeIsKeptAfterAnOlderFoldFoldedByThisOneAndWritesNoLine) {
+  Device owner, dave_d;
+  GroupRosterStatement draft = Draft();
+  draft.title_version = 0; // never renamed: the change wins as a rename
+  const GroupRosterStatement s = test::SignedStatement(alice, draft);
+  for (Device* d : {&owner, &dave_d}) {
+    Seed(*d, s);
+    GroupMetadata metadata = d->roster->LoadMetadata(kGroupId).value().value();
+    metadata.title = "Hikers";
+    ASSERT_TRUE(d->roster->UpsertMetadata(metadata));
+  }
+  GroupChange change = carol.Draft(Kind::Rename);
+  change.title = "Hikers";
+  change.title_version = 1;
+  change.ext = group_entries::With({}, 0x0203, SlotValue(1, {0xca, 0xfe})).value();
+  change = carol.Signed(change);
+  Receive(owner, change);
+  const grs::GroupViewApplied applied = Receive(dave_d, change);
+  EXPECT_TRUE(applied.newly_applied.empty());
+  EXPECT_FALSE(applied.picture_change);
+  Take(dave_d, OwnerFolds(owner, /*keeps_entries=*/false));
+  EXPECT_EQ(Held(dave_d), 1u);
+  EXPECT_TRUE(Foldable(owner));
+  const GroupRosterStatement next = OwnerFolds(owner, /*keeps_entries=*/true);
+  EXPECT_EQ(next.ext, change.ext) << "with its bytes, whatever they mean";
+  Take(dave_d, next);
+  EXPECT_EQ(Held(dave_d), 0u);
+}
+
 TEST_F(GroupPictureDeviceTest, ANewPictureIsToldOnce) {
   Device dave_d;
   Seed(dave_d, test::SignedStatement(alice, Draft()));
@@ -578,13 +718,13 @@ TEST_F(GroupPictureDeviceTest, InAGroupNeverRenamedAPictureThatTiesWithTheFirstR
   EXPECT_EQ(applied.view->Verdict(grc::Id(rename))->status, Status::Superseded);
   EXPECT_EQ(applied.view->title, "Climbers");
   EXPECT_EQ(d.roster->LoadMetadata(kGroupId).value()->title, "Climbers");
-  EXPECT_EQ(applied.view->picture_change, grc::Id(picture));
+  EXPECT_EQ(applied.view->EntryChange(kPicture), grc::Id(picture));
 }
 
 TEST_F(GroupPictureDeviceTest, ADraftNobodyWouldCountIsRefusedAndAHigherRoleTakesTheTopBack) {
   Device d;
   Seed(d, test::SignedStatement(alice, Draft()));
-  Receive(d, bob.SetsPicture(PictureAt(group_picture::kMaxVersionStep, 1)));
+  Receive(d, bob.SetsPicture(PictureAt(group_entries::kMaxVersionStep, 1)));
   const auto draft = [&](const Person& who) {
     return grs::DraftPicture(*d.roster, kGroupId, who.Id(), who.Device().peer_id, PictureAt(1, 2).picture, {},
                              book.Lookup(), kNowMs);
@@ -594,7 +734,7 @@ TEST_F(GroupPictureDeviceTest, ADraftNobodyWouldCountIsRefusedAndAHigherRoleTake
   EXPECT_EQ(member.error().message, kGroupPictureNotSetError);
   auto owner = draft(alice);
   ASSERT_TRUE(owner) << owner.error().message;
-  EXPECT_EQ(group_picture::Of(*owner)->version, group_picture::kMaxVersionStep);
+  EXPECT_EQ(group_picture::Of(*owner)->version, group_entries::kMaxVersionStep);
 
   GroupRosterStatement managed = Draft(6);
   managed.preset = GroupPreset::Managed;

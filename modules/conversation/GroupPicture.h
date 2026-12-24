@@ -31,11 +31,7 @@ struct GroupPicture {
 
 namespace group_picture {
 
-/** The entry's type in the extension area, not critical. The registry is shared by every signed object. */
-inline constexpr uint16_t kExtType = 0x0008;
 inline constexpr size_t kMaxRelays = 4;
-/** A version further than this above the statement's does not count: no one version can be the last. */
-inline constexpr uint64_t kMaxVersionStep = 1'000'000;
 
 /**
  * The entry's value:
@@ -57,9 +53,6 @@ std::optional<GroupPicture> Decode(std::span<const uint8_t> value);
 std::optional<GroupPicture> Of(const GroupChange& change);
 /** What `statement` says of the picture. */
 std::optional<GroupPicture> Of(const GroupRosterStatement& statement);
-
-/** `area` with this picture's entry in place of any it had, every other entry as it was. Refused: over the area's cap. */
-Roe<pp::ExtArea> With(const pp::ExtArea& area, const GroupPicture& picture);
 
 } // namespace group_picture
 

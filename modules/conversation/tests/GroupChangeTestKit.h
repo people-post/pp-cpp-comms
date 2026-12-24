@@ -4,9 +4,11 @@
 // with named devices (their keys sign changes), and a book of the cards a device holds.
 
 #include "conversation/GroupChange.h"
+#include "conversation/GroupEntries.h"
 #include "conversation/GroupPicture.h"
 #include "conversation/GroupRosterRules.h"
 #include "conversation/GroupRosterStatement.h"
+#include "core/crypto/CryptoUtil.h"
 #include "core/people/tests/TestAccount.h"
 #include "core/people/types/IAccountSigningAccess.h"
 
@@ -117,7 +119,7 @@ public:
     c.base_epoch = base_epoch;
     c.title = title;
     c.title_version = version;
-    c.ext = group_picture::With({}, picture).value();
+    c.ext = group_entries::With({}, group_entries::kPicture, group_picture::Encode(picture).value()).value();
     return Signed(std::move(c));
   }
 
@@ -197,10 +199,9 @@ inline GroupPicture PictureAt(const uint64_t version, const uint8_t n = 1) {
 inline std::string Describe(const GroupRosterView& view, const bool with_verdicts = true) {
   std::ostringstream out;
   out << "epoch " << view.statement_epoch << " title " << view.title << "@" << view.title_version << "\n";
-  if (view.picture) {
-    out << "picture @" << view.picture->version << " "
-        << (view.picture->picture ? view.picture->picture->blob_id.ToString() : "none") << " by change "
-        << view.picture_change << "\n";
+  for (const auto& [type, counted] : view.entries) {
+    out << "entry " << type << " @" << counted.entry.version << " " << BytesToHex(counted.entry.value) << " by change "
+        << counted.change << "\n";
   }
   for (const GroupRosterViewMember& m : view.members) {
     out << "member " << m.identity << " " << MemberRoleToString(m.role) << " by " << m.added_by << " in " << m.added_in

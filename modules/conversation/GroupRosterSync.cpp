@@ -90,14 +90,14 @@ Roe<void> WriteRows(IGroupRosterStore& roster, const std::string& group_id, cons
 
 /**
  * Drop what the view drops; mark (and return) the changes that count now and have no line yet. `title` is the title so
- * far: a picture change that wins as a rename only repeats it (a group never renamed), which is no news of the title.
+ * far: a change that carries an entry and wins as a rename only repeats it (a group never renamed), which is no news of the title.
  */
 Roe<void> SettleHeld(IGroupRosterStore& roster, const std::string& group_id, std::vector<StoredGroupChange>& stored,
                      const std::vector<std::string>& unreadable, const GroupRosterView& view, const std::string& title,
                      GroupViewApplied& applied) {
   std::vector<std::string> drop = unreadable;
   for (const GroupChangeVerdict& v : view.verdicts) {
-    if (v.status == GroupChangeStatus::Dropped && v.id != view.picture_change) { // R7 may keep one
+    if (v.status == GroupChangeStatus::Dropped && !view.KeptForAnEntry(v.id)) {
       drop.push_back(v.id);
     }
   }
@@ -106,7 +106,7 @@ Roe<void> SettleHeld(IGroupRosterStore& roster, const std::string& group_id, std
   }
   for (StoredGroupChange& row : stored) {
     const GroupChangeVerdict* verdict = view.Verdict(row.change_id);
-    const bool sets_picture = row.change_id == view.picture_change;
+    const bool sets_picture = row.change_id == view.EntryChange(group_entries::kPicture);
     const bool applied_now = verdict && verdict->status == GroupChangeStatus::Applied;
     if (row.line_shown || (!applied_now && !sets_picture)) {
       continue;
@@ -122,7 +122,7 @@ Roe<void> SettleHeld(IGroupRosterStore& roster, const std::string& group_id, std
     if (sets_picture) {
       applied.picture_change = *change;
     }
-    const bool repeats_title = group_picture::Of(*change) && change->title == title;
+    const bool repeats_title = !group_entries::Of(*change).empty() && change->title == title;
     if (applied_now && !repeats_title) {
       applied.newly_applied.push_back(std::move(*change));
     }
@@ -745,21 +745,26 @@ Roe<GroupChange> DraftPicture(IGroupRosterStore& roster, const std::string& grou
   const GroupRosterView before = ComputeRosterChecked(*held, changes, now_ms);
   const std::optional<GroupPicture> stated = group_picture::Of(*held);
   const uint64_t from = stated ? stated->version : 0;
-  const uint64_t now = before.picture ? before.picture->version : 0;
+  const std::optional<GroupPicture> counted = before.Picture();
+  const uint64_t now = counted ? counted->version : 0;
   // One above what counts (never below the statement's), within the step the rules allow above the statement's.
-  const uint64_t above = std::min(now - from + 1, group_picture::kMaxVersionStep);
+  const uint64_t above = std::min(now - from + 1, group_entries::kMaxVersionStep);
   if (above > std::numeric_limits<uint64_t>::max() - from) {
     return Error(kGroupPictureNotSetError);
   }
-  auto ext = group_picture::With(
-      {}, {.version = from + above, .picture = picture, .relays = picture ? relays : std::vector<RelayId>{}});
+  const auto value = group_picture::Encode(
+      {.version = from + above, .picture = picture, .relays = picture ? relays : std::vector<RelayId>{}});
+  if (!value) {
+    return value.error();
+  }
+  auto ext = group_entries::With({}, group_entries::kPicture, *value);
   if (!ext) {
     return ext.error();
   }
   change->ext = std::move(*ext);
   const std::string id = group_change::Id(*change);
   changes.push_back({.change = *change, .id = id, .proof = GroupChangeProof::Proved, .device_current = true});
-  if (ComputeRosterChecked(*held, changes, now_ms).picture_change != id) {
+  if (ComputeRosterChecked(*held, changes, now_ms).EntryChange(group_entries::kPicture) != id) {
     return Error(kGroupPictureNotSetError);
   }
   return change;
@@ -901,7 +906,7 @@ bool HoldsFoldable(IGroupRosterStore& roster, const std::string& group_id, const
   if (std::any_of(view.verdicts.begin(), view.verdicts.end(), [](const GroupChangeVerdict& v) { return FoldsIn(v); })) {
     return true;
   }
-  GroupRosterStatement next = base; // a picture whose change an earlier fold left out of its statement
+  GroupRosterStatement next = base; // an entry whose change an earlier fold left out of its statement
   FoldInto(base, view, next);
   return next.ext != base.ext;
 }
@@ -933,7 +938,7 @@ GroupCopyState CopyState(IGroupRosterStore& roster, const std::string& group_id)
   if (auto stored = roster.ListGroupChanges(group_id)) {
     for (const StoredGroupChange& row : *stored) {
       const std::optional<GroupChange> change = held ? ParseChange(row) : std::nullopt;
-      if (!change || !Settles(*held, row.change_id, change->base_epoch)) { // one kept for its picture is not counted
+      if (!change || !Settles(*held, row.change_id, change->base_epoch)) { // one kept for an entry is not counted
         ids.push_back(row.change_id);
       }
     }

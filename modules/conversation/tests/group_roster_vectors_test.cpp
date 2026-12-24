@@ -5,7 +5,9 @@
 // PP_WRITE_GROUP_ROSTER_VECTORS=<path> writes a fresh file.
 
 #include "conversation/GroupChange.h"
+#include "conversation/GroupEntries.h"
 #include "conversation/GroupPicture.h"
+#include "conversation/GroupRosterRules.h"
 #include "conversation/GroupRosterStatement.h"
 
 #include "common/ValueJson.h"
@@ -140,7 +142,7 @@ GroupPicture Picture() {
 }
 
 ExtArea PictureArea(const ByteVector& value) {
-  return ExtArea::FromEntries({{.type = group_picture::kExtType, .value = value}}).value();
+  return ExtArea::FromEntries({{.type = group_entries::kPicture, .value = value}}).value();
 }
 
 GroupChange LeaveWithPicture() {
@@ -209,6 +211,50 @@ std::vector<PictureCase> PictureCases() {
   };
 }
 
+/** A slot's value (G025): a version, then `rest`. */
+ByteVector SlotValue(const uint64_t version, const ByteVector& rest) {
+  ByteVector value;
+  for (int shift = 56; shift >= 0; shift -= 8) {
+    value.push_back(static_cast<uint8_t>(version >> shift));
+  }
+  value.insert(value.end(), rest.begin(), rest.end());
+  return value;
+}
+
+ExtArea Entries(const std::vector<std::pair<uint16_t, ByteVector>>& entries) {
+  std::vector<ExtArea::Entry> list;
+  for (const auto& [type, value] : entries) {
+    list.push_back({.type = type, .value = value});
+  }
+  return ExtArea::FromEntries(std::move(list)).value();
+}
+
+/** The statement a slot's change is judged by: the device's account is in it with `role`; its title is at version 1. */
+GroupRosterStatement SlotStatement(const MemberRole role, const GroupPreset preset, const ExtArea& ext = {},
+                                   const std::vector<GroupFoldedChange>& folded = {}) {
+  GroupRosterStatement draft = Statement();
+  draft.members = {{.identity = Owner().id(), .role = MemberRole::Owner, .joined_at = 10},
+                   {.identity = DeviceKey().id(), .role = role, .joined_at = 20}};
+  draft.preset = preset;
+  draft.folded = folded;
+  draft.ext = ext;
+  return grs::SignStatement(Owner(), Owner().KeyB64(), draft).value();
+}
+
+/** A `rename` that repeats the statement's title, with these entries; `leave`: a leave with them. */
+GroupChange SlotChange(const ExtArea& ext, const bool leave = false) {
+  GroupChange change = Change();
+  change.title = "Vectors";
+  change.title_version = 1;
+  if (leave) {
+    change.kind = GroupChangeKind::Leave;
+    change.title.clear();
+    change.title_version = 0;
+  }
+  change.ext = ext;
+  return grc::Sign(change, [](const ByteVector& bytes) { return DeviceKey().SignAccountBytes(bytes); }).value();
+}
+
 AccountCardDevice Device() {
   return AccountCardDevice{.peer_id = kDevice,
                            .signing_public_key_b64 = DeviceKey().TypedKeyB64()}; // as a card holds it
@@ -228,6 +274,34 @@ std::string StatementVerdict(const Object& json) {
     return Verdict(Roe<void>(statement.error()));
   }
   return Verdict(grs::Verify(*statement, FormerOwner().id()));
+}
+
+/**
+ * What counts (R7) by `statement` and one `change` whose device the signer's newest card lists, by type: the value, and
+ * whether the statement or the change says it; whether a device keeps the change once a statement folds it with no
+ * entry; and the extension area of the owner's next statement.
+ */
+Object SlotOutcome(const GroupRosterStatement& statement, const GroupChange& change) {
+  const std::string id = grc::Id(change);
+  const std::vector<CheckedGroupChange> checked = {
+      {.change = change, .id = id, .proof = GroupChangeProof::Proved, .device_current = true}};
+  const GroupRosterView view = ComputeRosterChecked(statement, checked, change.at);
+  std::vector<Value> counts;
+  for (const auto& [type, counted] : view.entries) {
+    Object row;
+    row.set("type", static_cast<int64_t>(type));
+    row.set("value_hex", BytesToHex(counted.entry.value));
+    row.set("said_by", std::string(counted.change.empty() ? "statement" : "change"));
+    counts.push_back(ObjectValue(row));
+  }
+  GroupRosterStatement older = statement; // the next one, by an app that folds the change and drops its entries
+  older.roster_epoch += 1;
+  older.folded = {{.id = id, .base_epoch = change.base_epoch}};
+  Object outcome;
+  outcome.set("counts", ArrayValue(std::move(counts)));
+  outcome.set("kept_after_a_fold_without_it", ComputeRosterChecked(older, checked, change.at).KeptForAnEntry(id));
+  outcome.set("next_statement_ext_b64", Base64Encode(FoldChanges(statement, view).ext.EncodeEntries()));
+  return outcome;
 }
 
 std::string ChangeVerdict(const Object& json) {
@@ -354,6 +428,69 @@ Object BuildVectors() {
   add_picture_statement("statement", Statement(PictureArea(good)), "the owner folded it");
   add_picture_statement("statement_bad_entry", Statement(PictureArea(left_over)), "held; no picture said");
 
+  std::vector<Value> slot_entries;
+  const auto add_slot = [&](const std::string& name, const uint16_t type, const ByteVector& value,
+                            const std::string& why) {
+    GroupRosterStatement s;
+    s.ext = Entries({{type, value}});
+    const group_entries::Said said = group_entries::Of(s);
+    Object row;
+    row.set("name", name);
+    row.set("type", static_cast<int64_t>(type));
+    row.set("value_hex", BytesToHex(value));
+    row.set("says", said.empty() ? std::string("nothing") : "version " + std::to_string(said.at(type).version));
+    row.set("why", why);
+    slot_entries.push_back(ObjectValue(row));
+  };
+  add_slot("slot", 0x0200, SlotValue(7, {0xca, 0xfe}), "a version, then bytes only the slot's use reads");
+  add_slot("empty_slot", 0x0200, SlotValue(8, {}), "a version alone: the slot is empty");
+  add_slot("240_bytes", 0x0207, SlotValue(7, ByteVector(232, 0x5a)), "the most a value has");
+  add_slot("last_slot", 0x020b, SlotValue(7, {0xca, 0xfe}), "0x020b is a slot");
+  add_slot("7_bytes", 0x0200, ByteVector(7, 0), "no whole version");
+  add_slot("241_bytes", 0x0207, SlotValue(7, ByteVector(233, 0x5a)), "one byte too many");
+  add_slot("after_the_last_slot", 0x020c, SlotValue(7, {0xca, 0xfe}), "0x020c is no slot");
+
+  std::vector<Value> slot_rosters;
+  const auto add_roster = [&](const std::string& name, const GroupRosterStatement& s, const GroupChange& c,
+                              const std::string& why) {
+    Object row;
+    row.set("name", name);
+    row.set("statement", ObjectValue(grs::ToJson(s)));
+    row.set("change", ObjectValue(grc::ToJson(c)));
+    row.set("outcome", ObjectValue(SlotOutcome(s, c)));
+    row.set("why", why);
+    slot_rosters.push_back(ObjectValue(row));
+  };
+  constexpr MemberRole kMember = MemberRole::Member;
+  constexpr MemberRole kAdmin = MemberRole::Admin;
+  constexpr GroupPreset kOpen = GroupPreset::Open;
+  const ByteVector v1 = SlotValue(1, {0xca, 0xfe});
+  const ByteVector v2 = SlotValue(2, {0xbe, 0xef});
+  const GroupChange in_0200 = SlotChange(Entries({{0x0200, v1}}));
+  const GroupChange in_0208 = SlotChange(Entries({{0x0208, v1}}));
+  add_roster("member_0200", SlotStatement(kMember, kOpen), in_0200, "whoever may rename may change it");
+  add_roster("member_0200_managed", SlotStatement(kMember, GroupPreset::Managed), in_0200,
+             "a member of a managed group may not rename");
+  add_roster("member_0208", SlotStatement(kMember, kOpen), in_0208, "the owner's and admins' under any preset");
+  add_roster("admin_0208", SlotStatement(kAdmin, kOpen), in_0208, "an admin's counts");
+  add_roster("several_entries", SlotStatement(kMember, kOpen),
+             SlotChange(Entries({{0x0008, group_picture::Encode(Picture()).value()}, {0x0200, v1}, {0x0208, v1}})),
+             "each judged alone: the picture and 0x0200 count, 0x0208 does not");
+  add_roster("folded_without_its_entry", SlotStatement(kMember, kOpen, {}, {{.id = grc::Id(in_0200), .base_epoch = 3}}),
+             in_0200, "the statement names the change and lacks the entry: it still counts");
+  add_roster("statement_says_higher", SlotStatement(kMember, kOpen, Entries({{0x0200, v2}})), in_0200,
+             "the statement's version is above the change's");
+  add_roster("change_empties_the_slot", SlotStatement(kMember, kOpen, Entries({{0x0200, v1}})),
+             SlotChange(Entries({{0x0200, SlotValue(2, {})}})), "a version alone, above the statement's");
+  add_roster("other_entries_carried", SlotStatement(kMember, kOpen, Entries({{0x0042, {0xca, 0xfe}}, {0x0201, v1}})),
+             in_0200, "the next statement has the change's entry and every other one of the statement before it");
+  add_roster("step_at_the_bound", SlotStatement(kMember, kOpen),
+             SlotChange(Entries({{0x0200, SlotValue(1'000'000, {})}})), "1000000 above the statement's");
+  add_roster("step_over_the_bound", SlotStatement(kMember, kOpen),
+             SlotChange(Entries({{0x0200, SlotValue(1'000'001, {})}})), "too far above the statement's");
+  add_roster("on_a_leave", SlotStatement(kMember, kOpen), SlotChange(Entries({{0x0200, v1}}), /*leave=*/true),
+             "only a rename says anything; the leave counts");
+
   Object root;
   root.set("format", std::string(kFormat));
   root.set("statement_layout",
@@ -388,6 +525,11 @@ Object BuildVectors() {
   root.set("picture_entries", ArrayValue(std::move(pictures)));
   root.set("picture_changes", ArrayValue(std::move(with_pictures)));
   root.set("picture_statements", ArrayValue(std::move(statements_with_pictures)));
+  root.set(
+      "slot_entry_layout",
+      std::string("entries 0x0200 to 0x020b: u64(version) then the bytes of the slot's use; 8 to 240 bytes in all"));
+  root.set("slot_entries", ArrayValue(std::move(slot_entries)));
+  root.set("slot_rosters", ArrayValue(std::move(slot_rosters)));
   return root;
 }
 
@@ -447,6 +589,34 @@ TEST(GroupRosterVectorsTest, EachPictureEntrySaysWhatTheFileSays) {
                                                                      : group_picture::Of(grc::FromJson(json).value());
       EXPECT_EQ(Says(picture), row.getString("picture_says").value_or("")) << name;
     }
+  }
+}
+
+// Each slot's value says what the file has it say, and each roster has the outcome the file says.
+TEST(GroupRosterVectorsTest, EachSlotCaseHasItsOutcome) {
+  const Object committed = kFile.Read();
+  const Array* entries = committed.getArray("slot_entries");
+  const Array* rosters = committed.getArray("slot_rosters");
+  ASSERT_TRUE(entries && rosters);
+  for (const Value& item : entries->elements) {
+    const Object& row = *pp::common::asObject(item);
+    const auto type = static_cast<uint16_t>(row.getNonNegInt("type").value());
+    GroupRosterStatement s;
+    s.ext = Entries({{type, HexToBytes(row.getString("value_hex").value()).value()}});
+    const group_entries::Said said = group_entries::Of(s);
+    EXPECT_EQ(said.empty() ? "nothing" : "version " + std::to_string(said.at(type).version),
+              row.getString("says").value_or(""))
+        << row.getString("name").value_or("");
+  }
+  for (const Value& item : rosters->elements) {
+    const Object& row = *pp::common::asObject(item);
+    const std::string name = row.getString("name").value_or("");
+    EXPECT_EQ(StatementVerdict(*row.getObject("statement")), "accepted") << name;
+    EXPECT_EQ(ChangeVerdict(*row.getObject("change")), "accepted") << name;
+    EXPECT_EQ(DumpJson(SlotOutcome(grs::FromJson(*row.getObject("statement")).value(),
+                                   grc::FromJson(*row.getObject("change")).value())),
+              DumpJson(*row.getObject("outcome")))
+        << name;
   }
 }
 

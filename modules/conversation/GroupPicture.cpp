@@ -1,5 +1,7 @@
 #include "conversation/GroupPicture.h"
 
+#include "conversation/GroupEntries.h"
+
 #include <algorithm>
 #include <string>
 #include <utility>
@@ -97,7 +99,7 @@ bool ReadPicture(Reader& in, GroupPicture& out) {
 }
 
 std::optional<GroupPicture> In(const pp::ExtArea& area) {
-  const pp::ExtArea::Entry* entry = area.Find(kExtType);
+  const pp::ExtArea::Entry* entry = area.Find(group_entries::kPicture);
   return entry ? Decode(entry->value) : std::nullopt;
 }
 
@@ -152,21 +154,6 @@ std::optional<GroupPicture> Of(const GroupChange& change) {
 
 std::optional<GroupPicture> Of(const GroupRosterStatement& statement) {
   return In(statement.ext);
-}
-
-Roe<pp::ExtArea> With(const pp::ExtArea& area, const GroupPicture& picture) {
-  auto value = Encode(picture);
-  if (!value) {
-    return value.error();
-  }
-  std::vector<pp::ExtArea::Entry> entries = area.entries();
-  std::erase_if(entries, [](const pp::ExtArea::Entry& entry) { return entry.type == kExtType; });
-  entries.push_back({.type = kExtType, .value = std::move(*value)});
-  auto with = pp::ExtArea::FromEntries(std::move(entries));
-  if (!with) {
-    return Error("The picture does not fit beside what the group already says");
-  }
-  return std::move(with.value());
 }
 
 } // namespace pp::conversation::group_picture
