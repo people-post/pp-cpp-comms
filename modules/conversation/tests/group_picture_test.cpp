@@ -561,6 +561,26 @@ TEST_F(GroupPictureDeviceTest, ADraftInAGroupNeverRenamedSaysTheTitleHeldHereAtO
   EXPECT_EQ(change->title_version, 1u);
 }
 
+TEST_F(GroupPictureDeviceTest, InAGroupNeverRenamedAPictureThatTiesWithTheFirstRenameKeepsItsTitle) {
+  Device d;
+  GroupRosterStatement draft = Draft();
+  draft.title_version = 0;
+  Seed(d, test::SignedStatement(alice, draft));
+  const GroupChange rename = carol.Rename("Climbers", 1);
+  Receive(d, rename);
+  auto change = grs::DraftPicture(*d.roster, kGroupId, alice.Id(), alice.Device().peer_id, PictureAt(1).picture, {},
+                                  book.Lookup(), kNowMs);
+  ASSERT_TRUE(change) << change.error().message;
+  const GroupChange picture = alice.Signed(*change);
+  const grs::GroupViewApplied applied = Receive(d, picture);
+  ASSERT_TRUE(applied.view);
+  EXPECT_EQ(applied.view->Verdict(grc::Id(picture))->status, Status::Applied) << "the owner's wins the tie at 1";
+  EXPECT_EQ(applied.view->Verdict(grc::Id(rename))->status, Status::Superseded);
+  EXPECT_EQ(applied.view->title, "Climbers");
+  EXPECT_EQ(d.roster->LoadMetadata(kGroupId).value()->title, "Climbers");
+  EXPECT_EQ(applied.view->picture_change, grc::Id(picture));
+}
+
 TEST_F(GroupPictureDeviceTest, ADraftNobodyWouldCountIsRefusedAndAHigherRoleTakesTheTopBack) {
   Device d;
   Seed(d, test::SignedStatement(alice, Draft()));
