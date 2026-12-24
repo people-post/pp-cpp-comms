@@ -68,6 +68,13 @@ Ordering and checkboxes: [PHASES.md](PHASES.md). Why: [DECISIONS.md](DECISIONS.m
    on the way: when the guest's own leave rotates the key before the coordinator has the removal, that first key
    carries no set; its resends (2, 6, 15 s) do. Left: the mixed-version lab run.
 
+9. **M7 — whose word moves the call's key.** MC008 (Hongwei, 2026-12-24): a key is taken with its sender's roster, from
+   the lowest identity joined, and the next coordinator's replaces the last one's at any epoch. Built with the bed's seven
+   scenarios. Found on the way: the owner's refusal at the hop answered one report, so a joiner that had sent a newer one
+   took it as stale and stayed; it is final now. And two devices left out together kept hearing each other, so neither
+   noticed; they ask back in now. Known red, a step of its own: a call whose answers are all lost on their way to the
+   caller never settles (`CallMembershipLostAnswersTest`, with the larger set).
+
 ## Related
 
 | Item | State |

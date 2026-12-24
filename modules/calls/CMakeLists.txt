@@ -22,6 +22,7 @@ if(NOT PP_HEADLESS)
       types/CallLifecycleTypes.cpp
       CallLiveSignalWire.cpp
       CallMediaErrorText.cpp
+      CallKeyAuthority.cpp
       CallMediaKeyExchange.cpp
       types/ICallMediaKeyStore.cpp
       CallScreen.cpp

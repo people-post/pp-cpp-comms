@@ -37,11 +37,8 @@ struct KnownRed {
 };
 
 const std::vector<KnownRed> kKnownReds = {
-    {.scenario = "AKeyFromAMemberWhoIsNotTheCoordinator", .fixed_by = "the key's authority"},
-    {.scenario = "TheNextCoordinatorsKeyReplacesTheLastOnes", .fixed_by = "the key's authority"},
-    {.scenario = "TwoKeysAtOneEpochSettleOnTheLowerIdentitys", .fixed_by = "the key's authority"},
-    {.scenario = "ARosterMovesNoEpoch", .fixed_by = "the key's authority"},
-    {.scenario = "ALeaveIsOnlyAboutItsSender", .fixed_by = "the key's authority"},
+    {.scenario = "ACallWhoseAnswersAreLostSettles", .fixed_by = "a step of its own"},
+    {.scenario = "SeededControlDrops 21", .fixed_by = "the same: the answers' accepts all lost", .may_hold = true},
 };
 
 const KnownRed* KnownRedOf(const std::string& scenario) {
@@ -499,6 +496,25 @@ protected:
     bed.Inject(from, to, CallControlType::CallMediaKey, CallControlCodec::EncodeMediaKey(key).value());
   }
 
+  /** Each of `devices`, in their order, lives `ms` more of its call's clock at once: its sweep second by second. */
+  static void Advance(GroupCallBed& bed, const std::vector<size_t>& devices, int64_t& offset_ms, const int64_t ms) {
+    const int64_t end = offset_ms + ms;
+    for (; offset_ms < end;) {
+      offset_ms += 1'000;
+      const int64_t now = util::MonotonicNowMs() + offset_ms;
+      for (size_t i : devices) {
+        bed.Side(i).stack->RunOnOwner([now](CallDevice& device) { device.Workflow().ResendsForTest(now); });
+        bed.Pump(2);
+      }
+    }
+  }
+
+  /** No call control from `device` reaches anyone, nor any reaches it; its frames go on. */
+  static void CutControl(GroupCallBed& bed, const size_t device) {
+    bed.board.Add({.from = device, .fate = Switchboard::Fate::Drop});
+    bed.board.Add({.to = device, .fate = Switchboard::Fate::Drop});
+  }
+
   /** The invariants, and one key everywhere in the call. */
   static std::vector<std::string> CheckWithKeys(GroupCallBed& bed, const std::string& call_id) {
     std::vector<std::string> broken = bed.Check(call_id);
@@ -586,6 +602,94 @@ TEST_F(CallKeyAuthorityBedTest, ALeaveIsOnlyAboutItsSender) {
   ExpectHolds("ALeaveIsOnlyAboutItsSender", CheckWithKeys(bed, call_id), "(2) device");
 }
 
+// The coordinator is gone but its frames still come (nobody takes it as silent), and a member leaves: the key that is due
+// comes from the next in line.
+TEST_F(CallKeyAuthorityBedTest, ACoordinatorWhoseFramesStillComeButWhoSendsNoKey) {
+  GroupCallBed& bed = Make(4);
+  const std::string call_id = CallEveryone(bed);
+  ASSERT_FALSE(call_id.empty());
+  const std::vector<size_t> by_id = ByIdentity(bed);
+  const uint32_t before = EpochOn(bed, by_id[1], call_id);
+  CutControl(bed, by_id[0]);
+  bed.Side(by_id[3]).ui->Apply(CallLifecycleEvent::LeaveClicked, call_id);
+  bed.RunFor(500);
+  int64_t clock = 0;
+  Advance(bed, {by_id[1], by_id[2]}, clock, 40'000);
+  EXPECT_EQ(EpochOn(bed, by_id[1], call_id), before);
+  EXPECT_EQ(StateOn(bed, by_id[1], call_id, by_id[0]), CallParticipantState::Joined);
+  Advance(bed, {by_id[1], by_id[2]}, clock, 8'000);
+  bed.RunFor(500);
+  for (size_t on : {by_id[1], by_id[2]}) {
+    EXPECT_EQ(EpochOn(bed, on, call_id), before + 1) << "device " << on;
+    EXPECT_EQ(StateOn(bed, on, call_id, by_id[0]), CallParticipantState::Left) << "device " << on;
+    EXPECT_EQ(StateOn(bed, on, call_id, by_id[3]), CallParticipantState::Left) << "device " << on;
+  }
+  EXPECT_EQ(KeyOn(bed, by_id[1], call_id), KeyOn(bed, by_id[2], call_id));
+}
+
+// A member tells one device alone that it leaves. That device follows the call's key all the same; once its turn comes
+// it makes one without them, and the call ends up on one key and one roster.
+TEST_F(CallKeyAuthorityBedTest, ALeaveToldToOneDeviceAlone) {
+  GroupCallBed& bed = Make(4);
+  const std::string call_id = CallEveryone(bed);
+  ASSERT_FALSE(call_id.empty());
+  const std::vector<size_t> by_id = ByIdentity(bed);
+  bed.Inject(by_id[3], by_id[1], CallControlType::CallLeave,
+             CallControlCodec::EncodeLeave({call_id, bed.Id(by_id[3])}).value());
+  ASSERT_EQ(StateOn(bed, by_id[1], call_id, by_id[3]), CallParticipantState::Left);
+  int64_t clock = 0;
+  Advance(bed, {by_id[1]}, clock, 46'000);
+  EXPECT_EQ(StateOn(bed, by_id[2], call_id, by_id[3]), CallParticipantState::Left) << "a real leave now";
+  bed.RunFor(45'000); // who was left out is shut out, and asks back in
+  ExpectHolds("ALeaveToldToOneDeviceAlone", CheckWithKeys(bed, call_id));
+}
+
+// Two devices take their turn at once, one of them not hearing the other: the lower identity's key stands, and who was
+// taken as gone comes back in.
+TEST_F(CallKeyAuthorityBedTest, TwoDevicesTakeTheirTurnAtOnce) {
+  GroupCallBed& bed = Make(5);
+  const std::string call_id = CallEveryone(bed);
+  ASSERT_FALSE(call_id.empty());
+  const std::vector<size_t> by_id = ByIdentity(bed);
+  bed.board.Add({.kind = CallControlType::CallMediaKey, .from = by_id[0], .fate = Switchboard::Fate::Drop});
+  bed.Side(by_id[2]).stack->RunOnOwner(
+      [&](CallDevice& device) { device.Workflow().NoteParticipantLost(call_id, bed.Id(by_id[1])); });
+  bed.board.Add(
+      {.from = by_id[4], .to = by_id[0], .fate = Switchboard::Fate::Drop}); // the coordinator misses the leave
+  bed.Side(by_id[4]).ui->Apply(CallLifecycleEvent::LeaveClicked, call_id);
+  bed.RunFor(500);
+  int64_t clock = 0;
+  Advance(bed, {by_id[2], by_id[1]}, clock, 46'000); // the one that does not hear the other goes first
+  bed.RunFor(45'000);
+  ExpectHolds("TwoDevicesTakeTheirTurnAtOnce", CheckWithKeys(bed, call_id));
+}
+
+/** Known not to hold: run with the larger set (`ctest -L membership-full`), out of CI. */
+class CallMembershipLostAnswersTest : public CallMembershipBedTest, public ::testing::WithParamInterface<uint32_t> {};
+
+// Three of the four answers lost on their way to the caller, and some of the rosters after them: what is left of the
+// answerers' rosters tells who is in, and the call settles.
+TEST_P(CallMembershipLostAnswersTest, ACallWhoseAnswersAreLostSettles) {
+  GroupCallBed& bed = Make(5);
+  const auto drop = [&bed](const CallControlType kind, const size_t from, const size_t to) {
+    bed.board.Add({.kind = kind, .from = from, .to = to, .fate = Switchboard::Fate::Drop, .times = 1});
+  };
+  drop(CallControlType::CallRoster, 1, 0);
+  drop(CallControlType::CallRoster, 1, 4);
+  drop(CallControlType::CallAccept, 2, 0);
+  drop(CallControlType::CallRoster, 2, 4);
+  drop(CallControlType::CallAccept, 3, 0);
+  drop(CallControlType::CallRoster, 3, 4);
+  drop(CallControlType::CallAccept, 4, 0);
+  drop(CallControlType::CallRoster, 4, 2);
+  const std::string call_id = CallEveryone(bed);
+  ASSERT_FALSE(call_id.empty());
+  bed.RunFor(5000);
+  ExpectHolds("ACallWhoseAnswersAreLostSettles", bed.Check(call_id));
+}
+
+INSTANTIATE_TEST_SUITE_P(SeedsFull, CallMembershipLostAnswersTest, ::testing::Values(0u));
+
 // Seeded drops (MC006): a share of the call's accepts, rosters and keys lost between devices, replayed by seed. Every
 // invariant must hold once the call settles: what one device missed, the others' later messages repair.
 class CallMembershipSeededTest : public CallMembershipBedTest, public ::testing::WithParamInterface<uint32_t> {};
@@ -604,7 +708,7 @@ TEST_P(CallMembershipSeededTest, SeededControlDrops) {
       broken.push_back("  " + line);
     }
   }
-  ExpectHolds("SeededControlDrops", broken);
+  ExpectHolds("SeededControlDrops " + std::to_string(GetParam()), broken);
 }
 
 INSTANTIATE_TEST_SUITE_P(Seeds, CallMembershipSeededTest, ::testing::Values(1u, 2u, 3u));

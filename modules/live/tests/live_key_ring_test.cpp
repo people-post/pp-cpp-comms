@@ -37,14 +37,41 @@ TEST(LiveKeyRingTest, SealsWithTheNewestAndOpensThePreviousForAGrace) {
       << "after the grace, the leaver's key opens nothing";
 }
 
-TEST(LiveKeyRingTest, OnlyMovesForward) {
+// Which key is the session's is the product's word: the one installed last seals, at whatever epoch.
+TEST(LiveKeyRingTest, AKeyReplacesTheOneBeforeItAtAnyEpoch) {
   LiveKeyRing ring;
-  ring.Install(3, KeyOf(3), 0);
-  ring.Install(2, KeyOf(2), 10); // a late CallMediaKey for an older epoch
-  ring.Install(3, KeyOf(9), 20); // the same epoch again
-  EXPECT_EQ(ring.Current(20).epoch, 3u);
-  EXPECT_EQ(ring.Current(20).key, KeyOf(3));
-  EXPECT_EQ(ring.ForOpen(20).size(), 1u);
+  ring.Install(9, KeyOf(9), 0);
+  ring.Install(2, KeyOf(2), 1000); // a lower epoch
+  EXPECT_EQ(ring.Current(1000).key, KeyOf(2));
+  ring.Install(2, KeyOf(3), 1500); // the same epoch, another key
+  EXPECT_EQ(ring.Current(1500).key, KeyOf(3));
+  const std::vector<LiveKeyRing::Key> open = ring.ForOpen(1500);
+  ASSERT_EQ(open.size(), 3u) << "those before it open for their grace";
+  EXPECT_EQ(open[0].key, KeyOf(3));
+  EXPECT_EQ(open[1].key, KeyOf(2));
+  EXPECT_EQ(ring.ForOpen(1500 + LiveKeyRing::kPreviousEpochGraceMs).size(), 1u);
+}
+
+TEST(LiveKeyRingTest, AKeyItHoldsChangesNothing) {
+  LiveKeyRing ring;
+  ring.Install(1, KeyOf(1), 0);
+  ring.Install(2, KeyOf(2), 10);
+  ring.Install(2, KeyOf(2), 20); // a resend
+  ring.Install(1, KeyOf(1), 30); // the one before, late
+  EXPECT_EQ(ring.Current(30).key, KeyOf(2));
+  EXPECT_EQ(ring.ForOpen(30).size(), 2u);
+}
+
+// A rotation's hold waits for its own key, not for its epoch: two keys may carry one.
+TEST(LiveKeyRingTest, AHoldCountsItsOwnKeyNotItsEpoch) {
+  LiveKeyRing ring;
+  ring.Install(1, KeyOf(1), 0);
+  ring.Install(2, KeyOf(2), 100);
+  ring.Install(2, KeyOf(3), 200, {7});
+  ring.NoteOpened(7, ring.ForOpen(200)[1].id, 210); // under the other key of epoch 2
+  EXPECT_EQ(ring.Current(210).key, KeyOf(2));
+  ring.NoteOpened(7, ring.ForOpen(200)[0].id, 220);
+  EXPECT_EQ(ring.Current(220).key, KeyOf(3));
 }
 
 TEST(LiveKeyRingTest, OurRotationSealsTheOldEpochUntilEachOtherHoldsTheNewOne) {

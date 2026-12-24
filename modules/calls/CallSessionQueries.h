@@ -147,22 +147,25 @@ std::vector<RecentCall> RecentCalls(const ICallSessionReader& sessions, const st
 /** What ApplyCallRosterToStore left alone that the roster said: the joined rows it would have taken out. */
 struct CallRosterApplied {
   std::vector<std::string> demotions_refused;
+  /** Joined here until this roster, and Left by its sender's word about them (not their own). */
+  std::vector<std::string> marked_gone;
 };
 
 /**
  * A peer's CallRoster applied to the stored participants. The sender's view of us is stale and only we
  * know our own media: of our own entry only the join stamp is taken (V050 stamps joins on the inviter's
  * clock). A stale fan-out does not resurrect a peer who left, declined or missed, nor demote a joined
- * one to ringing or invited (its media still updates). The media epoch follows the roster.
+ * one to ringing or invited (its media still updates). The media epoch does not follow a roster: a key moves it
+ * (CallKeyAuthority).
  *
  * MC003: a roster takes a Joined row out only on the person's own word (the sender's own entry) or as the key's
  * coordinator's roster — its sender is the coordinator of the Joined it lists (the lowest identity) and its
- * `media_epoch` is not older than ours — and a Left that names an older join than ours never ends a newer one.
+ * `media_epoch` is not older than ours, or it came `with_its_key`, a new one — and a Left that names an older join than ours never ends a newer one.
  * Anything else it says about a Joined row is refused (returned, for the caller's log). A row that is not Joined may
  * still be moved to Declined, Missed or Left by any roster: that is how the others learn an invitee's answer.
  */
 Roe<CallRosterApplied> ApplyCallRosterToStore(const ICallSessionStore& sessions, const CallRosterDetail& roster,
                                               const std::string& local_identity,
-                                              const std::string& sender_identity = {});
+                                              const std::string& sender_identity = {}, bool with_its_key = false);
 
 } // namespace pp::calls

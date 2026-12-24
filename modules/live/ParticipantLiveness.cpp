@@ -100,6 +100,7 @@ void ParticipantLivenessWatch::StepLive(const ParticipantLivenessSample& sample,
     SetQuiet({}, sample, step); // it is us: nobody is dimmed, nobody's clock decides
     return;
   }
+  StepOutvoted(sample, step);
   // Dimmed only once it cannot be us: while the others' last frames are within a moment of each other, the next steps
   // may still find everyone quiet together (StepCutOff).
   const bool may_be_us = MayBeQuietTogether(sample);
@@ -138,6 +139,36 @@ void ParticipantLivenessWatch::StepLive(const ParticipantLivenessSample& sample,
     }
   }
   SetQuiet(std::move(quiet), sample, step);
+}
+
+void ParticipantLivenessWatch::StepOutvoted(const ParticipantLivenessSample& sample, ParticipantLivenessStep& step) {
+  constexpr int64_t kAsksForgottenAfterWaits = 4;
+  const int64_t now = sample.now_ms;
+  int cannot = 0;
+  int can = 0;
+  for (const ParticipantLivenessSample::Peer& peer : sample.peers) {
+    // One frame of theirs that opened says whose they are, whatever else comes in their name.
+    if (peer.last_frame_ms > 0 && now - peer.last_frame_ms < windows_.quiet_ms) {
+      ++can;
+    } else if (peer.last_unopened_ms > 0 && now - peer.last_unopened_ms < windows_.quiet_ms) {
+      ++cannot;
+    }
+  }
+  if (windows_.shut_out_ms <= 0 || cannot == 0 || can == 0 || cannot < can) {
+    outvoted_since_ms_ = 0; // (none opens at all: StepCutOff's)
+    return;
+  }
+  outvoted_since_ms_ = outvoted_since_ms_ > 0 ? outvoted_since_ms_ : now;
+  if (outvoted_asked_ms_ > 0 && now - outvoted_asked_ms_ >= kAsksForgottenAfterWaits * windows_.rejoin_wait_ms) {
+    outvoted_asks_ = 0;
+  }
+  if (now - outvoted_since_ms_ < windows_.shut_out_ms || outvoted_asks_ >= windows_.rejoin_asks_max ||
+      (outvoted_asked_ms_ > 0 && now - outvoted_asked_ms_ < windows_.rejoin_wait_ms)) {
+    return;
+  }
+  outvoted_asked_ms_ = now;
+  ++outvoted_asks_;
+  step.rejoin = true;
 }
 
 bool ParticipantLivenessWatch::StepCutOff(const ParticipantLivenessSample& sample, ParticipantLivenessStep& step) {
@@ -217,6 +248,7 @@ void ParticipantLivenessWatch::Pause(const int64_t now_ms, const bool live, cons
                                      ParticipantLivenessStep& step) {
   live_since_ms_ = live ? now_ms : 0;
   shut_out_since_ms_ = 0;
+  outvoted_since_ms_ = 0;
   SetCutOff(false, step); // our side's own recovery says so meanwhile
   SetQuiet({}, sample, step);
 }

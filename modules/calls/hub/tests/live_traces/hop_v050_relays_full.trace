@@ -14,12 +14,11 @@
 +100 C report changed
 +125 relay2 quote q1 C
 +175 relay2 attach refused (full) C
-+200 C fan-out call_leave
 +200 C report changed
 +200 C report changed
 +200 C report changed
 +200 C report media-error
-+200 C send account:B call_leave
++200 C send account:B call_hop_refuse
 +200 C status None phase=Idle recovery=WaitingForHop
 +10000 A opened none
 +10000 B opened none

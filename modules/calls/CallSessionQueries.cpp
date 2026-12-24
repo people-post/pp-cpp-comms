@@ -376,10 +376,11 @@ std::vector<RecentCall> RecentCalls(const ICallSessionReader& sessions, const st
 } // namespace call_queries
 
 Roe<CallRosterApplied> ApplyCallRosterToStore(const ICallSessionStore& sessions, const CallRosterDetail& roster,
-                                              const std::string& local_identity, const std::string& sender_identity) {
+                                              const std::string& local_identity, const std::string& sender_identity,
+                                              const bool with_its_key) {
   CallRosterApplied applied;
   // Someone not joined here yet (their accept reaches only who invited them) says one thing by a roster: that they are
-  // in. The others' rows and the epoch are the word of someone joined.
+  // in. The others' rows are the word of someone joined.
   const bool own_row_only =
       !sender_identity.empty() && !call_queries::SenderIsJoined(sessions, roster.call_id, sender_identity);
   bool coordinators = false; // MC003 4: the key's coordinator's roster, recognised by what it carries
@@ -390,12 +391,8 @@ Roe<CallRosterApplied> ApplyCallRosterToStore(const ICallSessionStore& sessions,
         joined.push_back(entry.identity);
       }
     }
-    coordinators = !sender_identity.empty() && roster.media_epoch >= (*session)->media_epoch &&
+    coordinators = !sender_identity.empty() && (with_its_key || roster.media_epoch >= (*session)->media_epoch) &&
                    CallSessionLogic::SelectEpochCoordinator(joined) == sender_identity;
-    if (roster.media_epoch > (*session)->media_epoch) {
-      (*session)->media_epoch = roster.media_epoch; // epochs only move forward
-      (void)sessions.UpsertSession(**session);
-    }
   }
   for (const CallRosterEntry& entry : roster.participants) {
     if (entry.identity.empty() || (own_row_only && entry.identity != sender_identity)) {
@@ -461,6 +458,9 @@ Roe<CallRosterApplied> ApplyCallRosterToStore(const ICallSessionStore& sessions,
       if (!may || older_join) {
         applied.demotions_refused.push_back(entry.identity);
         continue;
+      }
+      if (joined_here && entry.state == CallParticipantState::Left && !own_word) {
+        applied.marked_gone.push_back(entry.identity);
       }
     }
     CallParticipant participant;

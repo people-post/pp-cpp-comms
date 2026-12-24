@@ -336,3 +336,77 @@ it comes only from those a `call_remove` would, and it can reach no member.
   the counter does the same with one number.
 - A half-step (MC003's rejoin by roster stamp refused for a row the coordinator took out): not needed once the set
   rides with the key.
+
+---
+
+## MC008 — Whose word moves the call's key
+
+**Date:** 2026-12-24
+**Status:** Accepted (Hongwei, 2026-12-24). Adds to V002 (the key's coordinator), V003 (rotation) and MC007 (the
+removals ride with the key); MC004's rule for silence is unchanged. Amends V067 8: when a device asks back in (8).
+
+**Context:** Everyone in a call holds its key, and until now any of them could send the next one: a device took the
+highest epoch it was sent. The key's coordinator (the lowest identity joined, V002) was only who *should* mint.
+
+**Requirement:** a device takes the call's key from its coordinator, and once a member is out, the coordinator's key is
+the one everyone ends up on.
+
+**Decision:**
+
+1. **A key and its roster are one.** A key is taken only with the same sender's roster at the same epoch, in whichever
+   order they come (kept for 15 s). The two are refused when that roster has someone joined who was taken out here
+   (`Removed`); this device then sends its own roster back, with the removals. For someone who only left here they are
+   taken, and a key without them stays due (7).
+2. **The lowest identity joined has the word,** its roster applied first (MC003 4). Its key is taken when it is newer,
+   or at any epoch when the one who gave the held key is no longer joined or is a higher identity. Anyone else's is
+   taken only when they gave the held key and theirs is newer: an inviter bringing a joiner's key up to date.
+3. **The coordinator says it again:** after a rotation (at once, then at 2, 6 and 15 s), to whoever it learns has
+   joined, and in a group call every 30 s for as long as the call lasts.
+4. **A key is its bytes,** not its epoch's number. One held before is never taken again, so a late copy moves nothing.
+   A key's epoch is at most 1024 above the held one's, and an invite's at most 2^31.
+5. **What one member said of another falls with that member.** A row that another's roster took out remembers who said
+   so. When they are taken out themselves (a removal, or out of the group), the row is joined again. Nobody returns by
+   their own word.
+6. **A roster moves no epoch, and a leave is only ever about its sender.** Someone who shares no relay with the call is
+   told (`call_hop_refuse`) and leaves on their own word. That refusal is taken from someone joined only, answers no one
+   report, and ends nothing a later join began.
+7. **A key that is due and does not come is noticed.** A leave or a removal makes a key due, unless the one held was
+   made without them already. After 45 s with none (new bytes, and a roster without them), the next in line takes those
+   before it as gone and mints; it passes over anyone it has not heard for the gone window. A device that is not next
+   leaves after 90 s and asks back in. The time a device slept does not count.
+8. **Left out together is left out.** A device asks back in when, for the shut-out window, at least as many of the
+   others send what it cannot open as send what it can (one opened frame in the quiet window counts a member as heard).
+   It only asks, twice at most and then not for a minute: a frame that does not open is nobody's word about who sent it,
+   so nobody is dimmed for it and no device leaves for it. A device that can open nothing leaves as before (V067 8).
+
+`CallKeyAuthority` holds the rules (1, 2, 4, 5, 7) as values; the session workflow keeps one per call.
+
+**Limits, stated:**
+
+- **A device that does not know someone is out** can still be moved by them, whatever their identity: until a roster
+  brings the removal (30 s, once it is reachable), or for someone out of the group, until the group's own list reaches it.
+- **A member still in the call can disrupt it:** say others are gone, or tell one device alone that it leaves. The second
+  can have a coordinator that is there taken as gone, once; it asks back in. So can a device that may not take the
+  coordinator's key for a reason of its own (4).
+- **A coordinator that never heard a leave** is taken as gone after 45 s, and asks back in.
+- **Someone gone who is kept "heard"** puts the turn (7) off to 90 s, when those who are not next leave and ask back in.
+- **A device that asks back in takes the first invite** from anyone joined, until the coordinator's next key (30 s). A
+  member could bring that about again and again, about once a minute: they disrupt that device, and hear nothing new.
+- **With three or more taken as gone at one turn** the call can stay in two.
+- **Older apps** follow the highest epoch as before, and send what a newer device needs: a key and a roster, on a
+  rotation and each resend.
+- **An epoch near the bound** (4) after a member walked it up: that call takes no one new; a new call is not affected.
+
+**Wire:** none. The roster goes before the key now; either order is read.
+**Cost:** two small messages to each member of a group call every 30 s, from one device.
+**Rationale:** Authority by each device's own rows needs no new message, no signature and no vote, and every device
+reaches the same answer from the same rows. The pair makes a key say whom it was made for, so a stale coordinator cannot
+bring anyone back. What a member sends stops counting when they are out, whatever they sent, so nothing they do before
+that has to be told apart from an honest mistake.
+**Alternatives:**
+
+- Who a device hears, as part of the authority: a frame is sealed with the key all of them hold, so it proves no
+  sender; and devices that hear different people would hold different keys (the call splits).
+- A signed key message: a member is entitled to sign one; the question is whose counts.
+- A device's own answer to "am I behind?" (asking for the current key, a group's version in the roster): left for a
+  later step; it shortens how long a device that missed everything stays so.

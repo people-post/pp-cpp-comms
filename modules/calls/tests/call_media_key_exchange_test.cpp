@@ -57,56 +57,35 @@ protected:
 };
 
 /** A CallMediaKey for `epoch`: the key itself. */
-std::string MediaKeyDetail(const char* call, uint32_t epoch, const ByteVector& key) {
+CallMediaKeyDetail MediaKeyDetail(const char* call, uint32_t epoch, const ByteVector& key) {
   CallMediaKeyDetail detail;
   detail.call_id = call;
   detail.media_epoch = epoch;
   detail.media_key_id = "mk:" + std::to_string(epoch);
   detail.media_key_b64 = Base64Encode(key);
-  return CallControlCodec::EncodeMediaKey(detail).value();
+  return detail;
 }
 
-// The key itself rides the lane copy sealed for this device; it is taken and stored. Moving the call to its epoch is
-// the workflow's (the rows' one writer): the exchange only says which key it took.
-TEST_F(CallMediaKeyExchangeTest, TheKeyItselfIsTaken) {
-  auto taken = exchange_->HandleInbound(MediaKeyDetail(kCall, 2, Bytes(0x77)), "account:caller");
-  ASSERT_TRUE(taken);
-  ASSERT_TRUE(*taken);
-  EXPECT_EQ((*taken)->call_id, kCall);
-  EXPECT_EQ((*taken)->epoch, 2u);
-  EXPECT_EQ((*taken)->key_id, "mk:2");
+// The key itself rides the lane copy sealed for this device. Reading it stores nothing: whether it is the call's is the
+// workflow's to say (CallKeyAuthority), and storing one it takes never writes the call's row.
+TEST_F(CallMediaKeyExchangeTest, AKeyIsReadAndStoredOnlyWhenTaken) {
+  const auto offer = exchange_->ReadKey(MediaKeyDetail(kCall, 2, Bytes(0x77)), "account:caller");
+  ASSERT_TRUE(offer);
+  EXPECT_EQ(offer->sender, "account:caller");
+  EXPECT_EQ(offer->epoch, 2u);
+  EXPECT_EQ(offer->key_id, "mk:2");
+  EXPECT_EQ(offer->key, Bytes(0x77));
+  EXPECT_FALSE(keys_->LoadEpochKey(kCall, 2).value());
+  ASSERT_TRUE(exchange_->Store(kCall, *offer));
   EXPECT_EQ(keys_->LoadEpochKey(kCall, 2).value().value(), Bytes(0x77));
   EXPECT_EQ(sessions_->LoadSession(kCall).value()->media_epoch, 1u) << "the exchange never writes the row";
 }
 
-// A CallMediaKey that carries no key is not taken: nothing stored, the call stays on the epoch it has a key for.
-TEST_F(CallMediaKeyExchangeTest, AMessageWithNoKeyIsNotTaken) {
-  CallMediaKeyDetail detail;
-  detail.call_id = kCall;
-  detail.media_epoch = 2;
-  detail.media_key_id = "mk:2";
-  auto taken = exchange_->HandleInbound(CallControlCodec::EncodeMediaKey(detail).value(), "account:caller");
-  ASSERT_TRUE(taken);
-  EXPECT_FALSE(*taken);
-  EXPECT_FALSE(keys_->LoadEpochKey(kCall, 2).value());
-}
-
-// A key of the wrong size is refused, not stored, and the call stays on the epoch it has a key for.
-TEST_F(CallMediaKeyExchangeTest, AMalformedKeyIsNotTaken) {
-  auto taken = exchange_->HandleInbound(MediaKeyDetail(kCall, 2, Bytes(0x10, 16)), "account:caller");
-  ASSERT_TRUE(taken);
-  EXPECT_FALSE(*taken);
-  EXPECT_FALSE(keys_->LoadEpochKey(kCall, 2).value());
-  EXPECT_EQ(sessions_->LoadSession(kCall).value()->media_epoch, 1u);
-}
-
-// Epochs only move forward: a newer key moves the call, the current one again installs again (a member
-// that missed the rotation catches up), an older one is not the key now.
-TEST_F(CallMediaKeyExchangeTest, EpochsOnlyMoveForward) {
-  using Step = CallMediaKeyExchange::EpochStep;
-  EXPECT_EQ(CallMediaKeyExchange::StepFor(1, 2), Step::Advance);
-  EXPECT_EQ(CallMediaKeyExchange::StepFor(2, 2), Step::Reinstall);
-  EXPECT_EQ(CallMediaKeyExchange::StepFor(2, 1), Step::Ignore);
+TEST_F(CallMediaKeyExchangeTest, AMessageWithNoKeyOrAMalformedOneBringsNone) {
+  CallMediaKeyDetail none = MediaKeyDetail(kCall, 2, Bytes(0x77));
+  none.media_key_b64.clear();
+  EXPECT_FALSE(exchange_->ReadKey(none, "account:caller"));
+  EXPECT_FALSE(exchange_->ReadKey(MediaKeyDetail(kCall, 2, Bytes(0x10, 16)), "account:caller")) << "the wrong size";
 }
 
 } // namespace

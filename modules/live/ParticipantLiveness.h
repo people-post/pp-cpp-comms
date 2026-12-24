@@ -126,6 +126,8 @@ struct ParticipantLivenessSample {
     int64_t last_frame_ms = 0;
     /** Their clock as it stands (a copy: the step returns it stepped, `ParticipantLivenessStep::clocks`). */
     LiveParticipantClock clock;
+    /** When a frame of theirs last came that no key we hold opened; 0: none. */
+    int64_t last_unopened_ms = 0;
   };
   /** The others joined in the call (this device not among them), also while `peers_known` is false (their quiet ends). */
   std::vector<Peer> peers;
@@ -205,6 +207,13 @@ private:
   /** Frames open again: whatever was said of being cut off starts over. */
   void ClearCutOff();
   bool SetCutOff(bool cut_off, ParticipantLivenessStep& step);
+  /**
+   * As many of the others send what no key we hold opens as send what one does, for the shut-out window: we may be left
+   * out together with those we hear (MC008), so we ask back in. Only that: a frame that does not open is nobody's word
+   * (anyone at the relay may send one in another's name), so nobody is dimmed for it, and we never leave for it. Two
+   * asks at most, a while apart, then none for a longer while.
+   */
+  void StepOutvoted(const ParticipantLivenessSample& sample, ParticipantLivenessStep& step);
   /** Two or more others (heard, not taken as gone) whose last frames came within kParticipantsQuietTogetherMs. */
   bool MayBeQuietTogether(const ParticipantLivenessSample& sample) const;
   /**
@@ -220,6 +229,10 @@ private:
   bool cut_off_ = false;
   /** Since when frames come that no key we hold opens, with nothing opening (0: not so). */
   int64_t shut_out_since_ms_ = 0;
+  /** StepOutvoted: since when it is so (0: not so), and the asks of the last while. */
+  int64_t outvoted_since_ms_ = 0;
+  int64_t outvoted_asked_ms_ = 0;
+  int outvoted_asks_ = 0;
   /** When we last asked to rejoin (0: not asked since frames last opened), and how often. */
   int64_t rejoin_asked_ms_ = 0;
   int rejoin_asks_ = 0;

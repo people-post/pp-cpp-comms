@@ -1,5 +1,7 @@
 #pragma once
 
+#include "calls/CallKeyAuthority.h"
+
 #include "common/Error.h"
 #include "common/Module.h"
 #include "calls/types/ICallMediaKeyStore.h"
@@ -49,23 +51,6 @@ public:
     std::string key_id;
     ByteVector key;
   };
-  /** A peer's key taken in: for the session workflow to move the call to (StepFor). */
-  struct TakenKey {
-    std::string call_id;
-    uint32_t epoch = 0;
-    std::string key_id;
-  };
-  /** What a key at an epoch does to a call on another: epochs only move forward. */
-  enum class EpochStep {
-    /** An older epoch (late or replayed): not the key now. */
-    Ignore,
-    /** The current epoch's key again (a resend): install it again — how a member that missed it catches up. */
-    Reinstall,
-    /** A newer epoch: the call moves to it. */
-    Advance,
-  };
-  static EpochStep StepFor(uint32_t current_epoch, uint32_t key_epoch);
-
   CallMediaKeyExchange(const ICallSessionReader& sessions, ICallMediaKeyStore& keys, Transport transport);
 
   /** Whether `identity` may be handed `call_id`'s key, and why it would be. */
@@ -102,8 +87,10 @@ public:
   bool TakeKey(const std::string& call_id, uint32_t epoch, const std::string& key_id, const std::string& media_key_b64,
                const std::string& sender_identity, const char* what);
 
-  /** An inbound CallMediaKey: its key, once taken (nothing when it cannot be opened yet). */
-  Roe<std::optional<TakenKey>> HandleInbound(const std::string& detail_json, const std::string& sender_identity);
+  /** The key an inbound CallMediaKey carries, not stored (none, or one of the wrong size: nothing, logged). */
+  std::optional<CallKeyOffer> ReadKey(const CallMediaKeyDetail& key, const std::string& sender_identity) const;
+  /** Store a key the session workflow takes (CallKeyAuthority), at its epoch. */
+  Roe<void> Store(const std::string& call_id, const CallKeyOffer& offer);
 
 private:
   /** The key a message carries; none when it carries none, or one of the wrong size (logged). */

@@ -245,6 +245,7 @@ ParticipantLivenessSample LiveRelayPath::LivenessSample(const bool our_media_liv
   in.people_known = !ports_.people_known || ports_.people_known();
   in.our_media_live = our_media_live;
   in.frame_ms = [this](const uint32_t stream) { return channel_.LastFreshFrameMs(stream); };
+  in.unopened_ms = [this](const uint32_t stream) { return channel_.LastUnopenedFrameMsOf(stream); };
   in.last_unopened_ms = channel_.LastUnopenedFrameMs();
   return SampleParticipants(participants_, in);
 }

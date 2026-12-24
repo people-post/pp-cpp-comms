@@ -32,6 +32,8 @@ struct LiveLivenessInput {
   /** This device's side carries the session now (else every clock pauses). */
   bool our_media_live = false;
   LiveFrameTimeFn frame_ms;
+  /** When a frame of a stream last came that no key held opened (none: a path with no keyed frames). */
+  LiveFrameTimeFn unopened_ms;
   /** When a frame last came that no key held opened (0: none; a path with no keyed frames says none). */
   int64_t last_unopened_ms = 0;
 };

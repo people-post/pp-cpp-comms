@@ -443,14 +443,7 @@ Roe<void> CallSessionManager::HandleInboundMediaKey(const std::string& detail_js
   if (auto key = CallControlCodec::DecodeMediaKey(detail_json); key) {
     workflow_.TakeRemovals(key->call_id, key->removals, sender_identity, local_identity);
   }
-  auto taken = key_exchange_.HandleInbound(detail_json, sender_identity);
-  if (!taken) {
-    return taken.error();
-  }
-  if (*taken) {
-    workflow_.AdoptMediaEpoch((*taken)->call_id, (*taken)->epoch, (*taken)->key_id);
-  }
-  return {};
+  return workflow_.HandleInboundMediaKey(detail_json, sender_identity, local_identity);
 }
 
 Roe<void> CallSessionManager::HandleInboundRoster(const std::string& detail_json, const std::string& sender_identity) {

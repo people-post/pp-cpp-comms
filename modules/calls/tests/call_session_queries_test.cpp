@@ -143,9 +143,9 @@ TEST_F(CallSessionQueriesTest, APeerRosterNeverOverridesOurOwnStateNorResurrects
   EXPECT_TRUE((*bob)->media.video_enabled) << "its media follows";
   EXPECT_EQ(StateOf("account:dave"), CallParticipantState::Left) << "not resurrected";
   EXPECT_EQ(StateOf("account:carol"), CallParticipantState::Invited) << "new co-invitee listed";
-  EXPECT_EQ(calls_->LoadSession(kCall).value()->media_epoch, 3u);
+  EXPECT_EQ(calls_->LoadSession(kCall).value()->media_epoch, 1u) << "a key moves the epoch, a roster does not";
 
-  // V053: back in — a join stamped after the one we know; and the epoch never moves back.
+  // V053: back in — a join stamped after the one we know.
   Participant("account:erin", CallParticipantState::Left, 25);
   Participant("account:fay", CallParticipantState::Declined);
   roster.media_epoch = 2;
@@ -153,7 +153,6 @@ TEST_F(CallSessionQueriesTest, APeerRosterNeverOverridesOurOwnStateNorResurrects
                          entry("account:dave", CallParticipantState::Joined, 30, false)};
   ASSERT_TRUE(ApplyCallRosterToStore(*calls_, roster, "account:me"));
   EXPECT_EQ(StateOf("account:erin"), CallParticipantState::Left) << "the old stamp: not back";
-  EXPECT_EQ(calls_->LoadSession(kCall).value()->media_epoch, 3u) << "an older epoch is not the key now";
   roster.participants = {entry("account:erin", CallParticipantState::Joined, 60, false),
                          entry("account:fay", CallParticipantState::Joined, 61, false)};
   ASSERT_TRUE(ApplyCallRosterToStore(*calls_, roster, "account:me"));

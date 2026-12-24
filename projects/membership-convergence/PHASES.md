@@ -95,3 +95,17 @@ symptoms 1–2: a device behind catches up at the next group copy, change or cal
 **Wire:** one optional list on three messages and one optional number on `call_remove` (released builds ignore them).
 **Size:** M.
 
+## M7 — Whose word moves the call's key (MC008)
+
+- [x] The key ring takes the product's word for which key is newest, at any epoch; a rotation's hold counts its key.
+- [x] `CallKeyAuthority` and its tests: whose key, the pair, what is due, who marked whom gone.
+- [x] The workflow: the pair taken or refused, the coordinator's steady sends and its key to whoever joins, the turn when
+      a key is due, leaving and asking back in.
+- [x] A leave about its sender alone; the hop's refusal final, and from someone joined only.
+- [x] The bed: a key from a member who is not the coordinator, the next coordinator's after the last one's, two keys at one
+      epoch, a roster that names another epoch, a coordinator whose frames come but whose key does not, a leave told to one
+      device alone, two devices that take their turn at once.
+- [x] Asking back in when as many of the others cannot be opened as can.
+- [ ] Later: a device that asks for the current key, and the group's version in the roster.
+
+**Wire:** none. **Size:** M.
