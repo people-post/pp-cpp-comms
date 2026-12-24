@@ -81,11 +81,16 @@ public:
     if (!change) {
       return std::nullopt;
     }
+    return Note(stored.change_id, *change);
+  }
+
+  /** Those of `change`, whose id is `id`, known from the start: it was at hand. */
+  ChangeFacts Note(const std::string& id, const GroupChange& change) {
     std::lock_guard lock(mutex_);
     if (facts_.size() >= kMost) {
       facts_.clear(); // all of them are read again once
     }
-    return facts_[stored.change_id] = ChangeFacts{.base_epoch = change->base_epoch, .signer = change->signer};
+    return facts_[id] = ChangeFacts{.base_epoch = change.base_epoch, .signer = change.signer};
   }
 
 private:
@@ -462,6 +467,7 @@ Roe<ChangeHeld> HoldChange(IGroupRosterStore& roster, const GroupChange& change,
   if (auto kept = roster.UpsertGroupChange(row); !kept) {
     return kept.error();
   }
+  Facts().Note(id, change);
   return held;
 }
 
