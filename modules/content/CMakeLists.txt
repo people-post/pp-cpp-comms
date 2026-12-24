@@ -22,6 +22,7 @@ if(NOT PP_HEADLESS)
       CasStore.cpp
       PrivateContent.cpp
       SealedContent.cpp
+      SealedPicture.cpp
       LargeTransferLane.cpp
       RelayFile.cpp
       RelayFileTransfer.cpp

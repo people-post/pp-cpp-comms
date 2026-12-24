@@ -53,7 +53,8 @@ private:
   using Reply = ::pp::core::test::ScriptedHttpServer::Reply;
 
   static Reply Json(const long status, const Object& body) {
-    return {.status = static_cast<int>(status), .headers = {{"Content-Type", "application/json"}}, .body = DumpJson(body)};
+    return {
+        .status = static_cast<int>(status), .headers = {{"Content-Type", "application/json"}}, .body = DumpJson(body)};
   }
   static Reply Refusal(const long status, const std::string& code, Object body = {}) {
     body.set("error", "refused");
