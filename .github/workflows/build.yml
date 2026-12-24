@@ -419,6 +419,63 @@ jobs:
           path: ${{ env.CCACHE_DIR }}
           key: ${{ steps.ccache-restore.outputs.cache-primary-key }}
 
+  # The fuzz targets (pp-specs cpp-source-layout CS027; docs/BUILD.md § Fuzz targets) under libFuzzer, ASan and UBSan:
+  # each runs its seeds and a fixed number of inputs from a fixed seed, so the same code gives the same result. Every
+  # other build replays the seeds as ordinary tests.
+  fuzz:
+    needs: changes
+    if: needs.changes.outputs.plan == 'full'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CCACHE_COMPRESSLEVEL: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Linux deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ccache clang ninja-build
+
+      - name: ccache directory and key
+        run: |
+          mkdir -p .cache/ccache
+          echo "CCACHE_DIR=${{ github.workspace }}/.cache/ccache" >> "$GITHUB_ENV"
+          echo "PP_RUNNER_IMAGE=${ImageOS:-self-hosted}-${ImageVersion:-none}" >> "$GITHUB_ENV"
+
+      - name: Restore ccache
+        id: ccache-restore
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: Linux-fuzz-ccache-v1-${{ env.PP_RUNNER_IMAGE }}-${{ hashFiles('CMakeLists.txt', 'cmake/**/*.cmake', '.github/workflows/build.yml') }}-${{ github.sha }}
+          restore-keys: |
+            Linux-fuzz-ccache-v1-${{ env.PP_RUNNER_IMAGE }}-${{ hashFiles('CMakeLists.txt', 'cmake/**/*.cmake', '.github/workflows/build.yml') }}-
+            Linux-fuzz-ccache-v1-${{ env.PP_RUNNER_IMAGE }}-
+
+      # Headless: no target needs media's devices.
+      - name: Configure
+        run: |
+          flags="-fsanitize=fuzzer-no-link"
+          cmake -B build -S . -G Ninja -DCMAKE_BUILD_TYPE=Release -DPP_HEADLESS=ON \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags" \
+            -DPP_FUZZ=ON -DPP_SANITIZE=address,undefined -DPP_COMPILER_CACHE=ON
+
+      - name: Build the fuzz targets
+        run: cmake --build build --target pp_fuzz_targets -j "$(cmake -P cmake/HostCores.cmake)"
+
+      - name: Run them
+        env:
+          UBSAN_OPTIONS: print_stacktrace=1
+        run: ctest --test-dir build -L fuzz -j --output-on-failure --no-tests=error
+
+      - name: Save ccache
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ${{ steps.ccache-restore.outputs.cache-primary-key }}
+
   consumer:
     needs: changes
     if: needs.changes.outputs.plan == 'full'
@@ -448,7 +505,7 @@ jobs:
   required:
     name: ${{ github.event.pull_request.draft && !contains(github.event.pull_request.labels.*.name, 'ci-full') && 'draft' || 'required' }}
     if: ${{ always() && !(cancelled() && github.event.pull_request.draft && !contains(github.event.pull_request.labels.*.name, 'ci-full')) }}
-    needs: [lint, changes, build, sanitizers, ios, android, consumer]
+    needs: [lint, changes, build, sanitizers, fuzz, ios, android, consumer]
     runs-on: ubuntu-24.04
     steps:
       - name: Every job ran as planned
@@ -461,7 +518,7 @@ jobs:
           case "$PLAN" in
             none) planned='lint changes' ;;
             draft) planned='lint changes build' ;;
-            full) planned='lint changes build sanitizers ios android consumer' ;;
+            full) planned='lint changes build sanitizers fuzz ios android consumer' ;;
             *) echo "::error::changes gave no plan"; exit 1 ;;
           esac
           if [ "$PLAN" = draft ] && [ "$STATE" != draft ]; then

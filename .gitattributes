@@ -3,3 +3,5 @@
 *_vectors.json -text
 # Golden traces (pp_live_testing) are compared byte for byte too: never convert their line endings on checkout.
 *.trace -text
+# Fuzz seeds and kept inputs are bytes, replayed as they are on every platform.
+modules/**/tests/fuzz/*/* -text
