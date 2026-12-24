@@ -1495,14 +1495,16 @@ void CallHopPath::OnInboundSfuAttachFailed(const CallSfuAttachFailedDetail& deta
   }
   in.guest = detail.identity;
   const std::string& guest = in.guest;
+  planning_.NoteAttachFailed(detail.call_id, guest, detail.failed_hop_peer_id);
   if (auto moved = hop_hint_repicked_.find(guest); moved != hop_hint_repicked_.end()) {
     in.already_moved_guest_to_failed_hop = moved->second == detail.failed_hop_peer_id;
   }
   if (!in.already_moved_guest_to_failed_hop) {
-    // V050: everyone moves, so the new hop must be one the other members reached too (their accept
-    // reports; members without a report do not constrain).
-    const std::vector<std::string> guest_prefs = planning_.UsableForMembers(
-        detail.call_id, JoinedMembersOtherThan(detail.call_id, guest), detail.preferred_hop_peer_ids);
+    // V050: everyone moves, so the new hop is one that no member ruled out: by its accept report, or by failing on it.
+    // The one the group is on (this report came late) takes no move.
+    const std::vector<std::string> guest_prefs = planning_.UsableForMove(
+        detail.call_id, guest, JoinedMembersOtherThan(detail.call_id, guest), detail.preferred_hop_peer_ids,
+        [this, &detail](const std::string& hop) { return IsOnOrHintedHop(detail.call_id, hop); });
     in.owner = DecideHopHintOwnerAction(guest_prefs, ranking_.DialableHopIds(), detail.failed_hop_peer_id);
     if (in.owner.action == HopHintOwnerAction::RePick) {
       in.may_leave_prefer_local = HopHintMayLeavePreferLocal(in.owner.preferred_hop_peer_id);

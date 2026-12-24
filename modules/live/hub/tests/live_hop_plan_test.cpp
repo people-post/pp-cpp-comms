@@ -181,8 +181,56 @@ TEST(GroupHopAtJoinTest, NoSharedHopRefusesTheJoiner) {
   EXPECT_EQ(DecideGroupHopAtJoin(in).action, GroupHopAtJoin::RefuseJoiner);
 
   in.reports["b"] = Report(true, {"P"});
-  in.reports["c"] = Report(false, {}, {"P"}); // c reached nothing: no evidence for any alternative
+  in.reports["c"] = Report(false, {}, {"P", "X"}); // c tried both and reached neither
   EXPECT_EQ(DecideGroupHopAtJoin(in).action, GroupHopAtJoin::RefuseJoiner);
+}
+
+// Someone answers when only the planned hop's refusal is back: what else they reach is unknown, and nobody is refused
+// for it. The group forms on a hop nobody ruled out; one they did reach comes before it.
+TEST(GroupHopAtJoinTest, AnAnswerBeforeTheOtherProbesRefusesNobody) {
+  GroupHopJoinInput in;
+  in.planned_hop = "P";
+  in.ranked_hops = {"P", "X", "Y"};
+  in.reports["b"] = Report(false, {}, {"P"}); // accepted with X and Y still being probed
+  in.reports["c"] = Report(false, {"X", "Y"}, {"P"});
+  auto out = DecideGroupHopAtJoin(in);
+  EXPECT_EQ(out.action, GroupHopAtJoin::UseAlternative);
+  EXPECT_EQ(out.hop, "X");
+
+  in.reports["b"] = Report(false, {"Y"}, {"P"});
+  out = DecideGroupHopAtJoin(in);
+  EXPECT_EQ(out.action, GroupHopAtJoin::UseAlternative);
+  EXPECT_EQ(out.hop, "Y") << "reached by both, though ranked after X";
+
+  in.reports["b"] = Report(false, {}, {"P"});
+  in.reports["c"] = Report(false, {"Y"}, {"P", "X"});
+  out = DecideGroupHopAtJoin(in);
+  EXPECT_EQ(out.action, GroupHopAtJoin::UseAlternative);
+  EXPECT_EQ(out.hop, "Y") << "c ruled X out";
+
+  in.reports["c"] = Report(false, {}, {"P", "X", "Y"});
+  EXPECT_EQ(DecideGroupHopAtJoin(in).action, GroupHopAtJoin::RefuseJoiner) << "nothing left";
+}
+
+// Of the hops nobody ruled out, one that others reached is likelier to serve everyone than the ranking's first.
+TEST(GroupHopAtJoinTest, AnUnknownHopThatOthersReachedComesFirst) {
+  GroupHopJoinInput in;
+  in.planned_hop = "P";
+  in.ranked_hops = {"P", "X", "Y"};
+  in.reports["b"] = Report(false, {}, {"P"});
+  EXPECT_EQ(DecideGroupHopAtJoin(in).hop, "X") << "nobody reached either: the first";
+  in.reports["c"] = Report(true, {"P", "Y"});
+  const auto out = DecideGroupHopAtJoin(in);
+  EXPECT_EQ(out.action, GroupHopAtJoin::UseAlternative);
+  EXPECT_EQ(out.hop, "Y") << "c reached it";
+}
+
+TEST(GroupHopAtJoinTest, ALaterMoveSkipsOnlyWhatAMemberRuledOut) {
+  std::map<std::string, LiveHopReport> members;
+  members["b"] = Report(false, {}, {"P"}); // accepted before its other probes finished
+  EXPECT_TRUE(NobodyReportedUnreachable("X", members));
+  EXPECT_FALSE(NobodyReportedUnreachable("P", members));
+  EXPECT_FALSE(ReachedByWhoRefusedThePlan("X", members));
 }
 
 // An invitee may accept before its probes finish: a hop it has not reported either way is

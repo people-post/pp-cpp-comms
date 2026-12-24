@@ -2275,9 +2275,13 @@ Roe<void> CallSessionWorkflow::ApplyRemoteAccept(const CallAcceptDetail& accept,
     return {};
   }
   NoteAccepterReach(accept, identity, implicit);
+  const bool was_in = call_queries::SenderIsJoined(sessions_, accept.call_id, identity); // an accept may come again
   auto session = CommitRemoteJoin(accept, identity, implicit);
   if (!session) {
     return session.error();
+  }
+  if (!was_in) {
+    hops_.Planning().NoteNewStay(accept.call_id, identity);
   }
   if (session->has_value() && (*session)->state == CallSessionState::Ended) {
     log().info << "Inbound CallAccept ignored (ended session) call_id=" << pp::logging::LogId(accept.call_id)
@@ -2812,9 +2816,13 @@ Roe<void> CallSessionWorkflow::HandleInboundSfuAttachFailed(const std::string& d
   if (!failed) {
     return failed.error();
   }
-  if (failed->identity.empty()) {
-    failed->identity = sender_identity;
+  // As a decline or a leave: its sender's own word. Every client names itself.
+  if (!failed->identity.empty() && failed->identity != sender_identity) {
+    log().info << "CallSfuAttachFailed ignored: it names someone else call_id=" << pp::logging::LogId(failed->call_id)
+               << " from=" << pp::logging::LogId(sender_identity) << " names=" << pp::logging::LogId(failed->identity);
+    return {};
   }
+  failed->identity = sender_identity;
   if (CallMedia* call = call_media_.Find(failed->call_id)) {
     call->OnInboundSfuAttachFailed(*failed);
   }

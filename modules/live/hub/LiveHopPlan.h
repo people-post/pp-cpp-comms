@@ -76,15 +76,18 @@ bool GuestMayDialPrivateHopMa(const std::string& hop_multiaddr, const std::vecto
 enum class GroupHopAtJoin {
   /** Nobody reported the planned hop unreachable (or there is no plan): migrate onto it. */
   UsePlanned = 0,
-  /** Someone cannot reach the planned hop; `hop` is reachable by everyone who reported — the one adjustment. */
+  /** Someone cannot reach the planned hop; `hop` is one nobody reported unreachable — the one adjustment. */
   UseAlternative = 1,
-  /** No hop every reporter reaches: keep the planned hop and refuse the joiner (no migration now). */
+  /**
+   * No other hop to try (each out of someone's reach, the initiator's included): keep the planned hop and refuse the
+   * joiner (no migration now).
+   */
   RefuseJoiner = 2,
 };
 
 struct GroupHopJoinInput {
   std::string planned_hop;
-  /** The initiator's hop ranking (best first) — alternatives are tried in this order. */
+  /** The hops the initiator can dial now, best first — alternatives are tried in this order. */
   std::vector<std::string> ranked_hops;
   /** Accept reports of the joined remotes, the joiner included (identity → report). */
   std::map<std::string, LiveHopReport> reports;
@@ -96,23 +99,24 @@ struct GroupHopJoinDecision {
 };
 
 /**
- * V050: `hop` is usable for everyone who reported: nobody reported it unreachable, and whoever
- * reported the planned hop unreachable (the participant the change is for) positively reached it.
- * A hop still being probed is unknown — it excludes nothing (an invitee may accept before its
- * probes finish).
- */
-/**
  * V050: what an invitee reports with its accept — the hops its probes reached and could not, and how
  * the planned hop fared (unknown while its quote is still in flight). `probes`: hop → reached
  * (none: still probing).
  */
 LiveHopReport BuildHopReport(const std::map<std::string, std::optional<bool>>& probes, const std::string& planned_hop);
 
-bool HopUsableForAllReporters(const std::string& hop, const std::map<std::string, LiveHopReport>& reports);
+/**
+ * V050: no report rules `hop` out. One in neither of a report's lists is unknown and excludes nothing: an invitee may
+ * accept before its probes finish, or never have probed it.
+ */
+bool NobodyReportedUnreachable(const std::string& hop, const std::map<std::string, LiveHopReport>& reports);
+/** V050: whoever reported the planned hop unreachable (the participant the change is for) said it reached `hop`. */
+bool ReachedByWhoRefusedThePlan(const std::string& hop, const std::map<std::string, LiveHopReport>& reports);
 
 /**
- * Pure (V050): keep the planned hop unless a report says it is unreachable; then the first ranked
- * hop usable for every reporter (`HopUsableForAllReporters`); none → refuse the joiner.
+ * Pure (V050): keep the planned hop unless a report says it is unreachable; then, of the hops nobody ruled out, the
+ * first ranked that whoever refused the plan has reached. None: one still unknown to them, which the most others
+ * reached. None left: refuse the joiner.
  */
 GroupHopJoinDecision DecideGroupHopAtJoin(const GroupHopJoinInput& in);
 
