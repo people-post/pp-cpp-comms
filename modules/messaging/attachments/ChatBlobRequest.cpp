@@ -5,6 +5,7 @@
 #include "core/people/ContactTypes.h"
 #include "core/people/ContactJson.h"
 #include "messaging/types/Names.h"
+#include "core/directory/DirectoryWords.h"
 
 namespace pp::messaging {
 
@@ -31,9 +32,9 @@ Roe<ChatBlobRequest> BuildChatBlobRequest(const Thread& thread, ContactsStore& /
 
   ChatBlobRequest request;
   request.op = op;
-  request.requester_identity_kind = ContactIdKindToString(mesh::ContactIdKind::Account);
+  request.requester_identity_kind = ContactIdKindToString(core::ContactIdKind::Account);
   request.requester_identity_value = local_identity->account_id;
-  request.peer_identity_kind = ContactIdKindToString(mesh::ContactIdKind::Account);
+  request.peer_identity_kind = ContactIdKindToString(core::ContactIdKind::Account);
   request.peer_identity_value = peer_account;
   // Sent empty: a thread id is local to each device and the receiver finds its chat from who signed. The field stays in
   // the signed bytes until the next auth version drops it.

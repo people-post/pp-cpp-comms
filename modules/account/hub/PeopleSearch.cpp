@@ -8,15 +8,16 @@
 
 #include <unordered_set>
 #include "account/types/Names.h"
+#include "core/directory/DirectoryWords.h"
 
 namespace pp::account {
 
-Roe<std::vector<mesh::DirectoryHit>> SearchDirectoryPeople(const PeopleSearchSources& sources,
+Roe<std::vector<core::DirectoryHit>> SearchDirectoryPeople(const PeopleSearchSources& sources,
                                                            const std::string& query) {
   if (sources.directory == nullptr) {
     return Error("Directory not configured");
   }
-  std::vector<mesh::DirectoryHit> hits;
+  std::vector<core::DirectoryHit> hits;
   bool searched_exact = false;
   if (const std::optional<std::string> exact_id = NormalizeExactPeopleId(query)) {
     const std::string& id = *exact_id;
@@ -50,9 +51,9 @@ Roe<std::vector<mesh::DirectoryHit>> SearchDirectoryPeople(const PeopleSearchSou
   if (self_ids.empty()) {
     return hits;
   }
-  std::vector<mesh::DirectoryHit> filtered;
+  std::vector<core::DirectoryHit> filtered;
   filtered.reserve(hits.size());
-  for (mesh::DirectoryHit& hit : hits) {
+  for (core::DirectoryHit& hit : hits) {
     if (DirectoryHitMatchesIdentities(hit, self_ids)) {
       continue;
     }

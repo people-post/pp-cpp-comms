@@ -6,7 +6,7 @@
 // logs. Its work runs on the test's queues (Runner), one task at a time, on this thread.
 #include "account/hub/KnownPeople.h"
 
-#include "core/people/AccountKeyResolver.h"
+#include "core/net/AccountKeyResolver.h"
 #include "delivery/hub/RelayAccess.h"
 #include "core/crypto/CryptoConstants.h"
 #include "delivery/BackendClientSet.h"
@@ -32,6 +32,7 @@
 #include <utility>
 #include <vector>
 #include "account/types/Names.h"
+#include "core/directory/DirectoryWords.h"
 
 namespace pp::account {
 namespace {
@@ -65,25 +66,25 @@ std::shared_ptr<Lines> CapturedLines() {
 }
 
 /** No directory: the key resolver never looks anyone up here. */
-class NoDirectory : public mesh::IDirectoryClient {
+class NoDirectory : public core::IPeopleDirectory {
 public:
-  Roe<std::vector<mesh::DirectoryHit>> SearchPeople(const std::string&) override { return Error("none"); }
-  Roe<mesh::DirectoryHit> LookupByAccount(const std::string&) override { return Error("none"); }
+  Roe<std::vector<core::DirectoryHit>> SearchPeople(const std::string&) override { return Error("none"); }
+  Roe<core::DirectoryHit> LookupByAccount(const std::string&) override { return Error("none"); }
 };
 
 /** Our relays' directory: counts the lookups and answers each with the account's hit under `nickname`. */
 class CountingDirectory : public mesh::IDirectoryClient {
 public:
-  Roe<std::vector<mesh::DirectoryHit>> SearchPeople(const std::string&) override {
-    return std::vector<mesh::DirectoryHit>{};
+  Roe<std::vector<core::DirectoryHit>> SearchPeople(const std::string&) override {
+    return std::vector<core::DirectoryHit>{};
   }
-  Roe<mesh::DirectoryHit> LookupByAccount(const std::string& account_id) override {
+  Roe<core::DirectoryHit> LookupByAccount(const std::string& account_id) override {
     looked_up.push_back(account_id);
-    mesh::DirectoryHit hit;
+    core::DirectoryHit hit;
     hit.hit_id = account_id;
     hit.account_id = account_id;
     hit.nickname = nickname;
-    hit.ids = {{mesh::ContactIdKind::Account, account_id, true}};
+    hit.ids = {{core::ContactIdKind::Account, account_id, true}};
     return hit;
   }
 
@@ -116,7 +117,7 @@ protected:
                              std::function<void()> task) { timers_.push_back({delay, std::move(task)}); },
          .now = [this]() { return now_; },
          .fetch_icon = [this](const std::string& profile_dir, const std::string& key,
-                              const mesh::ProfileIconRef& icon) -> Roe<void> {
+                              const core::ProfileIconRef& icon) -> Roe<void> {
            fetched_.push_back(key);
            if (!fetch_ok_) {
              return Error("offline");
@@ -151,12 +152,12 @@ protected:
   /** A contact the address book knows by its Account ID, its last directory answer at `fetched_at`. */
   Contact AddContact(const std::string& account_id, const int64_t fetched_at = kLongAgoMs,
                      const std::string& nickname = "someone") {
-    mesh::DirectoryHit hit;
+    core::DirectoryHit hit;
     hit.hit_id = account_id;
     hit.account_id = account_id;
     hit.nickname = nickname;
-    hit.ids = {{mesh::ContactIdKind::Account, account_id, true}};
-    hit.icon = mesh::ProfileIconRef{"https://cdn.example/avatars/" + account_id + ".png", "blob-1", ""};
+    hit.ids = {{core::ContactIdKind::Account, account_id, true}};
+    hit.icon = core::ProfileIconRef{"https://cdn.example/avatars/" + account_id + ".png", "blob-1", ""};
     auto added = contacts_->AddFromDirectoryHit(hit);
     EXPECT_TRUE(static_cast<bool>(added)) << added.error().message;
     Contact contact = *added;
@@ -325,12 +326,12 @@ TEST_F(KnownPeopleTest, ASweepStopsWhenTheOwnerShutsDown) {
 TEST_F(KnownPeopleTest, ADirectoryHitNamesAContactThatHasNoneAndItsPhotoIsFetched) {
   Open();
   Contact contact = AddContact("account:ada", kLongAgoMs, "");
-  mesh::DirectoryHit hit;
+  core::DirectoryHit hit;
   hit.hit_id = "account:ada";
   hit.account_id = "account:ada";
   hit.nickname = "Ada";
-  hit.ids = {{mesh::ContactIdKind::Account, "account:ada", true}};
-  hit.icon = mesh::ProfileIconRef{"https://cdn.example/avatars/ada-2.png", "blob-2", ""};
+  hit.ids = {{core::ContactIdKind::Account, "account:ada", true}};
+  hit.icon = core::ProfileIconRef{"https://cdn.example/avatars/ada-2.png", "blob-2", ""};
   fetch_ok_ = true;
   people_.OnDirectoryHitCached(hit);
   EXPECT_EQ((*contacts_->Get(contact.id))->remote.nickname, "Ada");
@@ -384,11 +385,11 @@ TEST_F(KnownPeopleTest, AContactsNicknameNeverReachesTheLogs) {
   people_.RefreshContactProfileIfStale(contact.id);
   ASSERT_TRUE(RunBackground());
   ASSERT_EQ(directory_->looked_up.size(), 1u);
-  mesh::DirectoryHit hit;
+  core::DirectoryHit hit;
   hit.hit_id = "account:ada";
   hit.account_id = "account:ada";
   hit.nickname = std::string(kMarker) + " hit";
-  hit.ids = {{mesh::ContactIdKind::Account, "account:ada", true}};
+  hit.ids = {{core::ContactIdKind::Account, "account:ada", true}};
   people_.OnDirectoryHitCached(hit);
   people_.EnsureContactIconCached(**contacts_->Get(contact.id));
   ASSERT_TRUE(RunBackground());

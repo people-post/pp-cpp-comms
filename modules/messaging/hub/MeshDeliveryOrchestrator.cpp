@@ -40,7 +40,7 @@
 #include "delivery/EnvelopeSigner.h"
 #include "delivery/InboundCopy.h"
 #include "delivery/types/MessagingJson.h"
-#include "core/people/types/DirectoryJson.h"
+#include "core/directory/DirectoryCodecs.h"
 #include "delivery/types/ReactionTypes.h"
 #include "delivery/PskRotateCodec.h"
 #include "delivery/OutboundMessage.h"
@@ -240,7 +240,7 @@ void MeshDeliveryOrchestrator::WireOutbox() {
   };
   // A contact added by QR is written to its locator's relay until its card is kept.
   ports.starting_relays = [this](const std::string& account_id) {
-    auto contact = contacts_.FindByIdentity(account_id, mesh::ContactIdKind::Account);
+    auto contact = contacts_.FindByIdentity(account_id, core::ContactIdKind::Account);
     return contact && *contact ? ContactRelays(**contact, std::nullopt).origins : std::vector<std::string>{};
   };
   ports.take = [this](const RelayInboxCoordinator::Batch& batch, const std::string& account_id) {
@@ -732,7 +732,7 @@ Roe<void> MeshDeliveryOrchestrator::SignEnvelope(RelayEnvelope& envelope) {
                               [this](const std::vector<uint8_t>& bytes) { return identity_.SignDeviceBytes(bytes); });
 }
 
-void MeshDeliveryOrchestrator::RegisterPeerKeysFromDirectory(const mesh::DirectoryHit& hit) {
+void MeshDeliveryOrchestrator::RegisterPeerKeysFromDirectory(const core::DirectoryHit& hit) {
   if (auto kept = account_keys_.AddDirectoryHit(hit); !kept) {
     log().warning << "Directory entry's keys not kept: " << kept.error().message;
   }
@@ -1835,13 +1835,13 @@ Roe<void> MeshDeliveryOrchestrator::SendChargeRequired(const std::string& peer_i
   const int64_t floor = floor_minor.value_or(identity->initiation_floor);
 
   DirectChatTarget direct_target;
-  direct_target.peer_identity_kind = ContactIdKindToString(mesh::ContactIdKind::Account);
+  direct_target.peer_identity_kind = ContactIdKindToString(core::ContactIdKind::Account);
   direct_target.peer_identity_value = peer_identity;
   direct_target.channel = ThreadChannel::E2ePublic;
 
   std::string contact_id;
   std::string dm_title = peer_identity;
-  if (auto contact = contacts_.FindByIdentity(peer_identity, mesh::ContactIdKind::Account)) {
+  if (auto contact = contacts_.FindByIdentity(peer_identity, core::ContactIdKind::Account)) {
     if (*contact) {
       contact_id = (*contact)->id;
       dm_title = (*contact)->display_name.empty() ? (*contact)->server_nickname : (*contact)->display_name;

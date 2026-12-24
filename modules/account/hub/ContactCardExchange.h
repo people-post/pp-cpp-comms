@@ -2,7 +2,7 @@
 
 #include "delivery/types/ChatPayloadTypes.h"
 #include "account/ContactLocator.h"
-#include "core/people/AccountKeyResolver.h"
+#include "core/net/AccountKeyResolver.h"
 #include "core/people/ContactsStore.h"
 
 #include "common/Error.h"

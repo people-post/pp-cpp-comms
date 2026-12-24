@@ -1,6 +1,6 @@
 #include "delivery/hub/DeliveryHost.h"
 
-#include "core/people/AccountKeyResolver.h"
+#include "core/net/AccountKeyResolver.h"
 #include "core/people/OwnCards.h"
 #include "core/people/ContactIdentity.h"
 #include "core/people/IdentityStore.h"

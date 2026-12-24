@@ -4,6 +4,7 @@
 
 #include <set>
 #include "conversation/types/Names.h"
+#include "core/directory/DirectoryWords.h"
 
 namespace pp::conversation {
 
@@ -22,7 +23,7 @@ bool RelayGrantPeers::Granted(const std::string& account_id) const {
   if (!IsAccountIdentityValue(account_id) || (self_ && account_id == self_())) {
     return false;
   }
-  if (auto contact = contacts_.FindByIdentity(account_id, mesh::ContactIdKind::Account); contact && *contact) {
+  if (auto contact = contacts_.FindByIdentity(account_id, core::ContactIdKind::Account); contact && *contact) {
     return (*contact)->trust != TrustLevel::Blocked;
   }
   auto groups = rosters_.ListGroupIds();
@@ -71,7 +72,7 @@ std::vector<std::string> RelayGrantPeers::All() const {
 }
 
 bool RelayGrantPeers::IsBlocked(const std::string& account_id) const {
-  auto contact = contacts_.FindByIdentity(account_id, mesh::ContactIdKind::Account);
+  auto contact = contacts_.FindByIdentity(account_id, core::ContactIdKind::Account);
   return contact && *contact && (*contact)->trust == TrustLevel::Blocked;
 }
 

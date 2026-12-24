@@ -8,7 +8,7 @@
 #include "core/people/ContactTypes.h"
 #include "core/people/ContactsStore.h"
 #include "core/people/IdentityStore.h"
-#include "mesh/types/DirectoryTypes.h"
+#include "core/directory/DirectoryWords.h"
 
 #include <chrono>
 #include <cstddef>
@@ -81,7 +81,7 @@ public:
 
   /** Fetches a photo into the profile's cache (FetchProfileIcon). Blocks. */
   using FetchIcon = std::function<Roe<void>(const std::string& profile_dir, const std::string& key,
-                                            const mesh::ProfileIconRef& icon)>;
+                                            const core::ProfileIconRef& icon)>;
 
   /**
    * Where its work runs, the clock its backoff reads and how a photo is fetched: AppRuntime (its workers' background
@@ -160,13 +160,13 @@ public:
    * The directory cached a hit: its photo is fetched, and a contact added from a bare id (a stranger who wrote first)
    * takes the hit's nickname while it has none of its own (the user's own remark is never touched).
    */
-  void OnDirectoryHitCached(const mesh::DirectoryHit& hit);
+  void OnDirectoryHitCached(const core::DirectoryHit& hit);
 
   // --- Photos ----------------------------------------------------------------------------
   std::string ContactIconLocalPath(const Contact& contact);
   /** A photo of someone known by `identity` (a contact's, else the cache entry for the identity); empty when none. */
   std::string IdentityIconLocalPath(const std::string& identity);
-  void EnsureDirectoryHitIconCached(const mesh::DirectoryHit& hit);
+  void EnsureDirectoryHitIconCached(const core::DirectoryHit& hit);
   void EnsureContactIconCached(const Contact& contact);
 
 private:
@@ -179,7 +179,7 @@ private:
     }
   }
 
-  void ScheduleDirectoryHitIconFetch(const mesh::DirectoryHit& hit);
+  void ScheduleDirectoryHitIconFetch(const core::DirectoryHit& hit);
   void ScheduleContactIconFetch(const Contact& contact);
   /** Blocking (a worker): refreshes one contact; true when a directory lookup was made. */
   bool RefreshContactProfileNow(const std::string& contact_id, bool force = false);

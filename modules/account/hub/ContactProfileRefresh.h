@@ -1,7 +1,7 @@
 #pragma once
 
 #include "core/people/ContactsStore.h"
-#include "mesh/types/IDirectoryClient.h"
+#include "core/directory/IPeopleDirectory.h"
 
 #include <cstdint>
 #include <map>
@@ -31,7 +31,7 @@ public:
     std::optional<Contact> updated;
   };
 
-  ContactProfileRefresh(ContactsStore& contacts, mesh::IDirectoryClient& directory);
+  ContactProfileRefresh(ContactsStore& contacts, IPeopleDirectory& directory);
 
   /**
    * True when the contact is known, has an Account ID, and a lookup is due: its last answer (stored, Unix ms) is
@@ -46,7 +46,7 @@ private:
   bool Due(const Contact& contact, int64_t now_ms, int64_t mono_ms, bool force) const;
 
   ContactsStore& contacts_;
-  mesh::IDirectoryClient& directory_;
+  IPeopleDirectory& directory_;
   mutable std::mutex mutex_;
   std::map<std::string, int64_t> last_attempt_ms_; // contact id -> when it was last looked up (monotonic)
   std::set<std::string> in_flight_;                // one lookup per contact at a time (detail and chat opened together)

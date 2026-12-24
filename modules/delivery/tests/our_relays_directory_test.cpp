@@ -12,6 +12,7 @@
 #include <thread>
 #include <vector>
 #include "delivery/types/Names.h"
+#include "core/directory/DirectoryWords.h"
 
 namespace pp::delivery {
 namespace {
@@ -19,8 +20,8 @@ namespace {
 // The directory as our relays answer it (a name search asks the relays the user has listed):
 // a search asks every relay of ours at once and merges, a lookup asks them in order; a relay down fails neither.
 
-mesh::DirectoryHit Entry(const std::string& account_id, const std::string& nickname) {
-  mesh::DirectoryHit hit;
+core::DirectoryHit Entry(const std::string& account_id, const std::string& nickname) {
+  core::DirectoryHit hit;
   hit.hit_id = account_id;
   hit.account_id = account_id;
   hit.nickname = nickname;
@@ -30,9 +31,9 @@ mesh::DirectoryHit Entry(const std::string& account_id, const std::string& nickn
 /** One relay's directory: its entries, or down; a slow one answers only once released. */
 class FakeDirectory : public mesh::IDirectoryClient {
 public:
-  explicit FakeDirectory(std::vector<mesh::DirectoryHit> entries) : entries_(std::move(entries)) {}
+  explicit FakeDirectory(std::vector<core::DirectoryHit> entries) : entries_(std::move(entries)) {}
 
-  Roe<std::vector<mesh::DirectoryHit>> SearchPeople(const std::string& /*query*/) override {
+  Roe<std::vector<core::DirectoryHit>> SearchPeople(const std::string& /*query*/) override {
     WaitIfSlow();
     std::lock_guard lock(mutex_);
     ++searches_;
@@ -41,13 +42,13 @@ public:
     }
     return entries_;
   }
-  Roe<mesh::DirectoryHit> LookupByAccount(const std::string& account_id) override {
+  Roe<core::DirectoryHit> LookupByAccount(const std::string& account_id) override {
     std::lock_guard lock(mutex_);
     looked_up_.push_back(account_id);
     if (down_) {
       return Error("Directory lookup failed with status 503");
     }
-    for (const mesh::DirectoryHit& hit : entries_) {
+    for (const core::DirectoryHit& hit : entries_) {
       if (hit.account_id == account_id) {
         return hit;
       }
@@ -88,7 +89,7 @@ private:
     released_.wait_for(lock, std::chrono::seconds(10), [this] { return !slow_; });
   }
 
-  std::vector<mesh::DirectoryHit> entries_;
+  std::vector<core::DirectoryHit> entries_;
   std::mutex mutex_;
   std::condition_variable released_;
   bool down_ = false;
@@ -121,9 +122,9 @@ protected:
         std::move(run), timeout_ms);
   }
 
-  static std::vector<std::string> Nicknames(const std::vector<mesh::DirectoryHit>& hits) {
+  static std::vector<std::string> Nicknames(const std::vector<core::DirectoryHit>& hits) {
     std::vector<std::string> out;
-    for (const mesh::DirectoryHit& hit : hits) {
+    for (const core::DirectoryHit& hit : hits) {
       out.push_back(hit.nickname);
     }
     return out;

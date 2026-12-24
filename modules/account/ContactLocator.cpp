@@ -14,6 +14,7 @@
 #include <utility>
 #include <variant>
 #include "account/types/Names.h"
+#include "core/directory/DirectoryWords.h"
 
 namespace pp::account {
 
@@ -173,8 +174,8 @@ std::string ContactShareLocator(const Contact& contact) {
     return {};
   }
   ContactLocator locator{.account_id = *account, .nickname = contact.remote.nickname};
-  for (const mesh::ContactId& id : contact.ids) {
-    if (id.kind == mesh::ContactIdKind::PeerId && !id.value.empty() && locator.devices.size() < kMaxLocatorDevices &&
+  for (const core::ContactId& id : contact.ids) {
+    if (id.kind == core::ContactIdKind::PeerId && !id.value.empty() && locator.devices.size() < kMaxLocatorDevices &&
         std::find(locator.devices.begin(), locator.devices.end(), id.value) == locator.devices.end()) {
       locator.devices.push_back(id.value);
     }

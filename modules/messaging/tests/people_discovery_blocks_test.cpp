@@ -4,6 +4,7 @@
 #include "delivery/types/MessagingLimits.h"
 #include "common/ValueJson.h"
 #include "messaging/types/Names.h"
+#include "core/directory/DirectoryWords.h"
 
 namespace {
 
@@ -16,11 +17,11 @@ TEST(PeopleDiscoveryBlocksTest, NoMatchesExplainsTheMissWithoutOfferingToAddAnyo
 }
 
 TEST(PeopleDiscoveryBlocksTest, DirectoryHitUsesIdentityAndPrimaryAdd) {
-  mesh::DirectoryHit hit;
+  pp::core::DirectoryHit hit;
   hit.hit_id = "hit_alice";
   hit.display_name = "Alice Example";
   hit.nickname = "alice";
-  hit.ids = {{mesh::ContactIdKind::Account, "account:alice123", false}};
+  hit.ids = {{pp::core::ContactIdKind::Account, "account:alice123", false}};
 
   const std::string blocks = BuildPeopleDiscoveryBlocksJson({hit}, {});
   EXPECT_NE(blocks.find("Alice Example"), std::string::npos);
@@ -51,15 +52,15 @@ TEST(PeopleDiscoveryBlocksTest, DirectoryHitUsesIdentityAndPrimaryAdd) {
 }
 
 TEST(PeopleDiscoveryBlocksTest, RowActionsNameThePersonOnly) {
-  mesh::DirectoryHit hit;
+  pp::core::DirectoryHit hit;
   hit.hit_id = "hit_alice";
   hit.display_name = "Alice Example";
   hit.nickname = "alice";
   hit.account_id = "account:alice123";
-  hit.ids = {{mesh::ContactIdKind::Account, "account:alice123", true}};
+  hit.ids = {{pp::core::ContactIdKind::Account, "account:alice123", true}};
   hit.signing_public_key_b64 = "SIGNKEY";
   hit.kem_public_key_b64 = "KEMKEY";
-  hit.endpoints.push_back(mesh::DirectoryEndpoint{.peer_id = "QmPeer"});
+  hit.endpoints.push_back(pp::core::DirectoryDevice{.peer_id = "QmPeer"});
 
   const Object list = [&] {
     auto doc = TryParseObject(BuildPeopleDiscoveryBlocksJson({hit}, {}));
@@ -91,17 +92,17 @@ TEST(PeopleDiscoveryBlocksTest, RowActionsNameThePersonOnly) {
 }
 
 TEST(PeopleDiscoveryBlocksTest, AlreadyContactPrefersMessageAndMeta) {
-  mesh::DirectoryHit hit;
+  pp::core::DirectoryHit hit;
   hit.hit_id = "hit_bob";
   hit.display_name = "Bob";
   hit.nickname = "bob";
-  hit.ids = {{mesh::ContactIdKind::Account, "account:bob1", true}};
+  hit.ids = {{pp::core::ContactIdKind::Account, "account:bob1", true}};
 
   PeopleDiscoveryContactView local;
   local.id = "c_bob";
   local.display_name = "Bob";
   local.server_nickname = "bob";
-  local.ids = {{mesh::ContactIdKind::Account, "account:bob1", true}};
+  local.ids = {{pp::core::ContactIdKind::Account, "account:bob1", true}};
 
   PeopleDiscoveryBuildOptions options;
   options.known_local_identity_values.insert("account:bob1");
@@ -119,7 +120,7 @@ TEST(PeopleDiscoveryBlocksTest, ContactRowShowsRemarkWithNicknameSmallOrJustTheN
   remarked.id = "c1";
   remarked.display_name = "Alice-work";
   remarked.server_nickname = "Alice";
-  remarked.ids = {{mesh::ContactIdKind::Account, "account:alice1", true}};
+  remarked.ids = {{pp::core::ContactIdKind::Account, "account:alice1", true}};
   PeopleDiscoveryContactView plain = remarked;
   plain.id = "c2";
   plain.display_name = "";
@@ -139,14 +140,14 @@ TEST(PeopleDiscoveryBlocksTest, ContactRowShowsRemarkWithNicknameSmallOrJustTheN
   EXPECT_EQ(without.getString("subtitle").value_or("").find("~Alice"), std::string::npos);
 }
 
-std::vector<mesh::DirectoryHit> NumberedHits(const int count) {
-  std::vector<mesh::DirectoryHit> hits;
+std::vector<pp::core::DirectoryHit> NumberedHits(const int count) {
+  std::vector<pp::core::DirectoryHit> hits;
   for (int i = 0; i < count; ++i) {
-    mesh::DirectoryHit hit;
+    pp::core::DirectoryHit hit;
     hit.hit_id = "hit_" + std::to_string(i);
     hit.display_name = "Person " + std::to_string(i);
     hit.nickname = "p" + std::to_string(i);
-    hit.ids = {{mesh::ContactIdKind::Account, "account:p" + std::to_string(i), true}};
+    hit.ids = {{pp::core::ContactIdKind::Account, "account:p" + std::to_string(i), true}};
     hits.push_back(std::move(hit));
   }
   return hits;
@@ -240,18 +241,18 @@ TEST(PeopleDiscoveryBlocksTest, ShortResultsHaveNoFooter) {
 }
 
 TEST(PeopleDiscoveryBlocksTest, DropsSelfIdentityHits) {
-  mesh::DirectoryHit self_hit;
+  pp::core::DirectoryHit self_hit;
   self_hit.hit_id = "hit_me";
   self_hit.display_name = "Me";
   self_hit.nickname = "me";
   self_hit.account_id = "account:me";
-  self_hit.ids = {{mesh::ContactIdKind::Account, "account:me", true}};
+  self_hit.ids = {{pp::core::ContactIdKind::Account, "account:me", true}};
 
-  mesh::DirectoryHit other;
+  pp::core::DirectoryHit other;
   other.hit_id = "hit_other";
   other.display_name = "Other";
   other.nickname = "other";
-  other.ids = {{mesh::ContactIdKind::Account, "account:other", true}};
+  other.ids = {{pp::core::ContactIdKind::Account, "account:other", true}};
 
   PeopleDiscoveryBuildOptions options;
   options.self_identity_values = {"account:me", "account:me"};
@@ -263,11 +264,11 @@ TEST(PeopleDiscoveryBlocksTest, DropsSelfIdentityHits) {
 }
 
 TEST(PeopleDiscoveryBlocksTest, NestedContactJsonAnnotatesAlreadyKnown) {
-  mesh::DirectoryHit hit;
+  pp::core::DirectoryHit hit;
   hit.hit_id = "hit_nested";
   hit.display_name = "Nested";
   hit.nickname = "nested";
-  hit.ids = {{mesh::ContactIdKind::Account, "account:nested1", true}};
+  hit.ids = {{pp::core::ContactIdKind::Account, "account:nested1", true}};
 
   const std::string contacts_json = R"([
     {
@@ -290,7 +291,7 @@ TEST(PeopleDiscoveryBlocksTest, NestedContactJsonAnnotatesAlreadyKnown) {
   PeopleDiscoveryContactView local;
   local.id = "c_nested";
   local.display_name = "Nested";
-  local.ids = {{mesh::ContactIdKind::Account, "account:nested1", true}};
+  local.ids = {{pp::core::ContactIdKind::Account, "account:nested1", true}};
   const std::string annotated = BuildPeopleDiscoveryBlocksJson({hit}, {local}, options);
   EXPECT_NE(annotated.find("In contacts"), std::string::npos);
   EXPECT_EQ(annotated.find("Add contact"), std::string::npos);
@@ -302,18 +303,18 @@ TEST(PeopleDiscoveryBlocksTest, NestedContactJsonAnnotatesAlreadyKnown) {
 // list stores every hit in the message text, which the thread store caps at kMaxComposeTextBytes. Row actions
 // therefore name the person only; the keys are looked up when Add / Message is used.
 TEST(PeopleDiscoveryBlocksTest, SeventeenKeyedHitsFitTheStoredMessage) {
-  std::vector<mesh::DirectoryHit> hits;
+  std::vector<pp::core::DirectoryHit> hits;
   for (int i = 0; i < 17; ++i) {
-    mesh::DirectoryHit hit;
+    pp::core::DirectoryHit hit;
     hit.hit_id = "hit_" + std::to_string(i);
     hit.display_name = "Person " + std::to_string(i);
     hit.nickname = "person" + std::to_string(i);
     hit.account_id = "account:" + std::string(43, 'A' + (i % 26));
-    hit.ids = {{mesh::ContactIdKind::Account, *hit.account_id, true}};
+    hit.ids = {{pp::core::ContactIdKind::Account, *hit.account_id, true}};
     hit.signing_public_key_b64 = std::string(2604, 'S'); // ML-DSA-65 public key, base64
     hit.kem_public_key_b64 = std::string(1580, 'K');     // ML-KEM-768 public key, base64
     hit.kem_binding_b64 = std::string(4412, 'B');
-    hit.endpoints.push_back(mesh::DirectoryEndpoint{.peer_id = "Qm" + std::string(44, 'p')});
+    hit.endpoints.push_back(pp::core::DirectoryDevice{.peer_id = "Qm" + std::string(44, 'p')});
     hits.push_back(hit);
   }
   const std::string json =
@@ -325,14 +326,14 @@ TEST(PeopleDiscoveryBlocksTest, SeventeenKeyedHitsFitTheStoredMessage) {
 
 // A result set over the list cap is cut and says so (a refine action), never past kMaxComposeTextBytes.
 TEST(PeopleDiscoveryBlocksTest, ThreeHundredKeyedHitsStayUnderTheStoreLimitAndOfferRefine) {
-  std::vector<mesh::DirectoryHit> hits;
+  std::vector<pp::core::DirectoryHit> hits;
   for (int i = 0; i < 300; ++i) {
-    mesh::DirectoryHit hit;
+    pp::core::DirectoryHit hit;
     hit.hit_id = "hit_" + std::to_string(i);
     hit.display_name = "Person " + std::to_string(i);
     hit.nickname = "person" + std::to_string(i);
     hit.account_id = "account:" + std::string(43, 'A' + (i % 26));
-    hit.ids = {{mesh::ContactIdKind::Account, *hit.account_id, true}};
+    hit.ids = {{pp::core::ContactIdKind::Account, *hit.account_id, true}};
     hit.signing_public_key_b64 = std::string(2604, 'S');
     hit.kem_public_key_b64 = std::string(1580, 'K');
     hit.kem_binding_b64 = std::string(4412, 'B');

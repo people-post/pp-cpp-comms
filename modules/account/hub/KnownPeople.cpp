@@ -1,6 +1,6 @@
 #include "account/hub/KnownPeople.h"
 
-#include "core/people/AccountKeyResolver.h"
+#include "core/net/AccountKeyResolver.h"
 #include "account/hub/ContactProfileRefresh.h"
 #include "delivery/hub/RelayAccess.h"
 #include "delivery/BackendClientSet.h"
@@ -17,6 +17,7 @@
 #include <utility>
 
 #include "account/types/Names.h"
+#include "core/directory/DirectoryWords.h"
 
 namespace pp::account {
 
@@ -46,7 +47,7 @@ void KnownPeople::SetRunner(Runner runner) {
     runner.now = []() { return std::chrono::steady_clock::now(); };
   }
   if (!runner.fetch_icon) {
-    runner.fetch_icon = [](const std::string& profile_dir, const std::string& key, const mesh::ProfileIconRef& icon) {
+    runner.fetch_icon = [](const std::string& profile_dir, const std::string& key, const core::ProfileIconRef& icon) {
       return FetchProfileIcon(profile_dir, key, icon);
     };
   }
@@ -218,14 +219,14 @@ void KnownPeople::ContinueContactProfileSweep(std::shared_ptr<const std::vector<
   });
 }
 
-void KnownPeople::OnDirectoryHitCached(const mesh::DirectoryHit& hit) {
+void KnownPeople::OnDirectoryHitCached(const core::DirectoryHit& hit) {
   EnsureDirectoryHitIconCached(hit);
   // A contact added from a bare id (a stranger who wrote first) gets the directory's nickname as soon as
   // it is known, so the list shows a name instead of the id. The user's own remark is never touched.
   ContactsStore* const contacts = Contacts();
   if (contacts != nullptr && !hit.nickname.empty()) {
     if (auto account = PrimaryAccountIdFromHit(hit)) {
-      if (auto contact = contacts->FindByIdentity(*account, mesh::ContactIdKind::Account);
+      if (auto contact = contacts->FindByIdentity(*account, core::ContactIdKind::Account);
           contact && *contact && (*contact)->remote.nickname.empty()) {
         (void)contacts->ApplyRemoteSnapshot((*contact)->id, hit, 0);
       }
@@ -251,7 +252,7 @@ std::string KnownPeople::IdentityIconLocalPath(const std::string& identity) {
   return ProfileIconLocalPathForIdentity(data_dir_, *contacts, identity);
 }
 
-void KnownPeople::EnsureDirectoryHitIconCached(const mesh::DirectoryHit& hit) {
+void KnownPeople::EnsureDirectoryHitIconCached(const core::DirectoryHit& hit) {
   ScheduleDirectoryHitIconFetch(hit);
 }
 
@@ -259,7 +260,7 @@ void KnownPeople::EnsureContactIconCached(const Contact& contact) {
   ScheduleContactIconFetch(contact);
 }
 
-void KnownPeople::ScheduleDirectoryHitIconFetch(const mesh::DirectoryHit& hit) {
+void KnownPeople::ScheduleDirectoryHitIconFetch(const core::DirectoryHit& hit) {
   if (!hit.icon || hit.icon->url.empty()) {
     return;
   }
@@ -267,7 +268,7 @@ void KnownPeople::ScheduleDirectoryHitIconFetch(const mesh::DirectoryHit& hit) {
   if (key.empty()) {
     return;
   }
-  const mesh::ProfileIconRef icon = *hit.icon;
+  const core::ProfileIconRef icon = *hit.icon;
   runner_.post_background([this, icon, key]() {
     if (!ProfileIconNeedsFetch(data_dir_, key, icon)) {
       return;
@@ -297,7 +298,7 @@ void KnownPeople::ScheduleContactIconFetch(const Contact& contact) {
     }
     icon_fetch_inflight_.insert(key);
   }
-  const mesh::ProfileIconRef icon = *contact.remote.icon;
+  const core::ProfileIconRef icon = *contact.remote.icon;
   runner_.post_background([this, icon, key]() {
     bool fetched = false;
     bool failed = false;

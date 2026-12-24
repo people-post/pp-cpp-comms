@@ -13,6 +13,7 @@
 
 #include "common/ValueJson.h"
 #include "messaging/types/Names.h"
+#include "core/directory/DirectoryWords.h"
 
 namespace pp::messaging {
 
@@ -20,8 +21,7 @@ ContactActionDispatcher::ContactActionDispatcher(InboxController& inbox, Contact
                                                  IdentityStore& identity, IThreadStore& store,
                                                  GroupMembershipWorkflow* groups,
                                                  std::shared_ptr<IRegistrationClient> registration,
-                                                 MeshDeliveryOrchestrator* mesh_messaging,
-                                                 mesh::IDirectoryClient* directory)
+                                                 MeshDeliveryOrchestrator* mesh_messaging, IPeopleDirectory* directory)
     : inbox_(inbox),
       contacts_(contacts),
       identity_(identity),
@@ -53,7 +53,7 @@ void ContactActionDispatcher::SetOnActionMessage(std::function<void(const Action
 
 namespace {
 
-void RegisterKeysFromHit(MeshDeliveryOrchestrator* mesh_messaging, const mesh::DirectoryHit& hit) {
+void RegisterKeysFromHit(MeshDeliveryOrchestrator* mesh_messaging, const core::DirectoryHit& hit) {
   if (!mesh_messaging) {
     return;
   }
@@ -61,7 +61,7 @@ void RegisterKeysFromHit(MeshDeliveryOrchestrator* mesh_messaging, const mesh::D
 }
 
 /** Blocking: HTTP. */
-Roe<mesh::DirectoryHit> LookUpAccount(mesh::IDirectoryClient* directory, const std::string& account_id) {
+Roe<core::DirectoryHit> LookUpAccount(IPeopleDirectory* directory, const std::string& account_id) {
   if (!directory) {
     return Error("Directory not configured");
   }
@@ -92,7 +92,7 @@ ContactActionDispatcher::DispatchResult ContactActionDispatcher::Dispatch(const 
   if (!payload) {
     return DispatchResult(std::optional<std::string>{});
   }
-  std::optional<mesh::DirectoryHit> looked_up;
+  std::optional<core::DirectoryHit> looked_up;
   if (const auto account_id = AccountToLookUp(*payload)) {
     auto hit = LookUpAccount(directory_, *account_id);
     if (!hit) {
@@ -111,11 +111,11 @@ void ContactActionDispatcher::DispatchAsync(const std::string& payload_json, std
     return;
   }
   // The directory is an HTTP call: off the UI thread. The contact and the thread are made back on it.
-  AppRuntime::PostWorkerAndReplyOnUI<Roe<mesh::DirectoryHit>>(
+  AppRuntime::PostWorkerAndReplyOnUI<Roe<core::DirectoryHit>>(
       WorkerLane::Normal,
       [directory = directory_, account_id = *account_id]() { return LookUpAccount(directory, account_id); },
       [this, alive = std::weak_ptr<int>(alive_), action = *payload,
-       done = std::move(done)](Roe<mesh::DirectoryHit> hit) {
+       done = std::move(done)](Roe<core::DirectoryHit> hit) {
         if (!alive.lock()) {
           return;
         }
@@ -123,12 +123,12 @@ void ContactActionDispatcher::DispatchAsync(const std::string& payload_json, std
           done(hit.error());
           return;
         }
-        done(Run(action, std::optional<mesh::DirectoryHit>(std::move(*hit))));
+        done(Run(action, std::optional<core::DirectoryHit>(std::move(*hit))));
       });
 }
 
 ContactActionDispatcher::DispatchResult ContactActionDispatcher::Run(
-    const Object& payload, const std::optional<mesh::DirectoryHit>& looked_up) {
+    const Object& payload, const std::optional<core::DirectoryHit>& looked_up) {
   auto type = payload.getString("type");
   if (!type) {
     return Roe<std::optional<std::string>>(std::optional<std::string>{});
@@ -312,7 +312,7 @@ ContactActionDispatcher::DispatchResult ContactActionDispatcher::Run(
     }
     bool updated = false;
     for (Contact& contact : *contacts) {
-      for (const mesh::ContactId& id : contact.ids) {
+      for (const core::ContactId& id : contact.ids) {
         if (id.value == *inviter_identity) {
           contact.trust = TrustLevel::Blocked;
           if (auto saved = contacts_.Upsert(contact); !saved) {
@@ -382,7 +382,7 @@ ContactActionDispatcher::DispatchResult ContactActionDispatcher::Run(
         if (groups_->IsMemberUnreachable(*group_id, member.member_identity)) {
           continue;
         }
-        if (auto contact = contacts_.FindByIdentity(member.member_identity, mesh::ContactIdKind::Account)) {
+        if (auto contact = contacts_.FindByIdentity(member.member_identity, core::ContactIdKind::Account)) {
           if (*contact) {
             member_contact_ids.push_back((*contact)->id);
           }

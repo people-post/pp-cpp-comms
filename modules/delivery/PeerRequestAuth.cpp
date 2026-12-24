@@ -6,7 +6,7 @@
 #include "core/crypto/SignedReceive.h"
 #include "core/crypto/TypedBlob.h"
 #include "delivery/types/ThreadChannel.h"
-#include "core/people/types/DirectoryJson.h"
+#include "core/directory/DirectoryCodecs.h"
 
 #include <cstdlib>
 #include "delivery/types/Names.h"
@@ -113,7 +113,7 @@ Roe<void> VerifyImpl(const Request& request, const std::string& remote_peer_id, 
 
 SigningKeySource ResolvedKey(IPeerSigningKeyResolver& keys, const std::string& account_id) {
   return [&keys, account_id]() -> Roe<std::string> {
-    auto key = keys.Resolve(ContactIdKindToString(mesh::ContactIdKind::Account), account_id);
+    auto key = keys.Resolve(ContactIdKindToString(core::ContactIdKind::Account), account_id);
     if (!key) {
       return key.error();
     }

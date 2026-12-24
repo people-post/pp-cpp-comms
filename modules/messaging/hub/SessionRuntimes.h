@@ -1,7 +1,7 @@
 #pragma once
 
 #include "delivery/types/SystemControl.h"
-#include "core/people/AccountKeyResolver.h"
+#include "core/net/AccountKeyResolver.h"
 #include "core/people/DirectoryShadowCache.h"
 #include "account/hub/KnownPeople.h"
 #include "account/hub/OwnAccount.h"

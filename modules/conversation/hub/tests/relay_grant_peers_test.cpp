@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <memory>
 #include "conversation/types/Names.h"
+#include "core/directory/DirectoryWords.h"
 
 namespace pp::conversation {
 namespace {
@@ -33,7 +34,7 @@ protected:
   void AddContact(const std::string& id, const std::string& account, const TrustLevel trust) {
     Contact contact;
     contact.id = id;
-    contact.remote.ids = {{mesh::ContactIdKind::Account, account, true}};
+    contact.remote.ids = {{core::ContactIdKind::Account, account, true}};
     contact.local.trust = trust;
     SyncContactMirrors(contact);
     ASSERT_TRUE(contacts_->Upsert(contact));

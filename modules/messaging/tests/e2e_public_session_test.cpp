@@ -22,7 +22,7 @@
 #include "messaging/testing/TestAccount.h"
 #include "core/crypto/CryptoConstants.h"
 #include "core/crypto/CryptoUtil.h"
-#include "core/people/types/DirectoryJson.h"
+#include "core/directory/DirectoryCodecs.h"
 #include "common/Diag.h"
 #include "common/Utilities.h"
 
@@ -150,7 +150,7 @@ struct Side {
   /** A lane signal to `peer`, as SendControl builds it (opening the session when there is none). */
   RelayEnvelope Signal(const Side& peer) {
     PeerSessionKey target;
-    target.peer_identity_kind = ContactIdKindToString(mesh::ContactIdKind::Account);
+    target.peer_identity_kind = ContactIdKindToString(core::ContactIdKind::Account);
     target.peer_identity_value = peer.account;
     target.channel = CryptoChannel::E2ePublic;
     auto record = psk->Load(target);
@@ -238,7 +238,7 @@ struct Side {
   /** A chat message to `peer` on the public channel, as a send builds it (opening the session when there is none). */
   RelayEnvelope Chat(const Side& peer, const std::string& text) {
     PeerSessionKey target;
-    target.peer_identity_kind = ContactIdKindToString(mesh::ContactIdKind::Account);
+    target.peer_identity_kind = ContactIdKindToString(core::ContactIdKind::Account);
     target.peer_identity_value = peer.account;
     target.channel = CryptoChannel::E2ePublic;
     auto record = psk->Load(target);
@@ -340,7 +340,7 @@ struct Side {
   /** What a send does first in a pair marked to restart (MeshDeliveryOrchestrator::StartNextEpochIfRestored). */
   void RestartIfPending(const Side& peer) {
     PeerSessionKey target;
-    target.peer_identity_kind = ContactIdKindToString(mesh::ContactIdKind::Account);
+    target.peer_identity_kind = ContactIdKindToString(core::ContactIdKind::Account);
     target.peer_identity_value = peer.account;
     target.channel = CryptoChannel::E2ePublic;
     auto record = psk->Load(target);

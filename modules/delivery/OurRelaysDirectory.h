@@ -1,6 +1,7 @@
 #pragma once
 
 #include "delivery/RelayHealth.h"
+#include "core/directory/IPeopleDirectory.h"
 #include "core/people/DirectoryAnswers.h"
 #include "common/Module.h"
 #include "mesh/types/IDirectoryClient.h"
@@ -29,9 +30,11 @@ namespace pp::delivery {
  *   none: the first failure.
  * - **Mesh nodes** are the first one's, as before.
  *
+ * It is both the people directory its readers take (IPeopleDirectory) and the mesh's client, whose node list it serves.
+ *
  * Thread-safe; a search's late answer is dropped.
  */
-class OurRelaysDirectory : public Module, public mesh::IDirectoryClient {
+class OurRelaysDirectory : public Module, public mesh::IDirectoryClient, public IPeopleDirectory {
 public:
   /** How long a search waits for the directories after the first, from its start. */
   static constexpr int64_t kAnswerTimeoutMs = 10 * 1000;
@@ -47,15 +50,15 @@ public:
   OurRelaysDirectory(std::vector<Source> sources, RunElsewhere run_elsewhere,
                      int64_t answer_timeout_ms = kAnswerTimeoutMs);
 
-  Roe<std::vector<mesh::DirectoryHit>> SearchPeople(const std::string& query) override;
-  Roe<mesh::DirectoryHit> LookupByAccount(const std::string& account_id) override;
+  Roe<std::vector<core::DirectoryHit>> SearchPeople(const std::string& query) override;
+  Roe<core::DirectoryHit> LookupByAccount(const std::string& account_id) override;
   Roe<std::vector<mesh::MeshNodeHit>> ListMeshNodes() override;
 
 private:
   /** Notes whether `origin` could be reached, by the error it gave (none: it answered). */
   void NoteReach(const std::string& origin, const Error* error);
   /** One list from what came; none came: the first one's error. Logs which gave none. */
-  Roe<std::vector<mesh::DirectoryHit>> Merged(const std::vector<DirectoryAnswer>& answers,
+  Roe<std::vector<core::DirectoryHit>> Merged(const std::vector<DirectoryAnswer>& answers,
                                               const std::optional<Error>& first_error);
   std::vector<const Source*> LookupOrder() const;
 

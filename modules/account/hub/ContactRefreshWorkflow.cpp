@@ -18,6 +18,7 @@
 #include <vector>
 #include "account/types/Names.h"
 #include "delivery/OurNodeRelays.h"
+#include "core/directory/DirectoryWords.h"
 
 namespace pp::account {
 
@@ -27,7 +28,7 @@ logging::Logger Log() {
   return logging::getLogger("ContactRefreshWorkflow");
 }
 
-bool SameIcon(const std::optional<mesh::ProfileIconRef>& a, const std::optional<mesh::ProfileIconRef>& b) {
+bool SameIcon(const std::optional<core::ProfileIconRef>& a, const std::optional<core::ProfileIconRef>& b) {
   const bool a_empty = !a || a->empty();
   const bool b_empty = !b || b->empty();
   if (a_empty || b_empty) {
@@ -44,8 +45,8 @@ bool NonEmpty(const std::optional<std::string>& value) {
   return value && !value->empty();
 }
 
-mesh::DirectoryEndpoint* FindEndpoint(Contact& contact, const std::string& peer_id) {
-  for (mesh::DirectoryEndpoint& row : contact.remote.endpoints) {
+core::DirectoryDevice* FindEndpoint(Contact& contact, const std::string& peer_id) {
+  for (core::DirectoryDevice& row : contact.remote.endpoints) {
     if (row.peer_id == peer_id) {
       return &row;
     }
@@ -69,19 +70,19 @@ void MergeCardDevices(Contact& contact, const ContactRefreshInputs& inputs, Cont
   }
   for (const std::string& peer_id : after.devices) {
     if (!peer_id.empty() && FindEndpoint(contact, peer_id) == nullptr) {
-      contact.remote.endpoints.push_back(mesh::DirectoryEndpoint{.peer_id = peer_id});
+      contact.remote.endpoints.push_back(core::DirectoryDevice{.peer_id = peer_id});
       result.devices_changed = true;
     }
   }
 }
 
 /** The directory's rows: a device it lists is added, a known one takes its addresses. */
-void MergeDirectoryEndpoints(Contact& contact, const mesh::DirectoryHit& hit, ContactRefreshResult& result) {
-  for (const mesh::DirectoryEndpoint& offered : hit.endpoints) {
+void MergeDirectoryEndpoints(Contact& contact, const core::DirectoryHit& hit, ContactRefreshResult& result) {
+  for (const core::DirectoryDevice& offered : hit.endpoints) {
     if (offered.peer_id.empty()) {
       continue;
     }
-    mesh::DirectoryEndpoint* row = FindEndpoint(contact, offered.peer_id);
+    core::DirectoryDevice* row = FindEndpoint(contact, offered.peer_id);
     if (row == nullptr) {
       contact.remote.endpoints.push_back(offered);
       result.devices_changed = true;
@@ -96,26 +97,26 @@ void MergeDirectoryEndpoints(Contact& contact, const mesh::DirectoryHit& hit, Co
 }
 
 /** The Account ID from an answer that verified (it is the relay's address too). */
-void MergeDirectoryIds(Contact& contact, const mesh::DirectoryHit& hit, ContactRefreshResult& result) {
+void MergeDirectoryIds(Contact& contact, const core::DirectoryHit& hit, ContactRefreshResult& result) {
   const auto offered_account = PrimaryAccountIdFromHit(hit);
   if (!ContactAccountId(contact) && offered_account) {
-    for (mesh::ContactId& id : contact.remote.ids) {
+    for (core::ContactId& id : contact.remote.ids) {
       id.primary = false;
     }
     contact.remote.ids.insert(contact.remote.ids.begin(),
-                              mesh::ContactId{mesh::ContactIdKind::Account, *offered_account, true});
+                              core::ContactId{core::ContactIdKind::Account, *offered_account, true});
     result.other_changed = true;
   }
 }
 
 /** The relay's row, when its answer verified: an unverified relay answer contributes nothing. */
-const mesh::DirectoryHit* VerifiedHit(const ContactRefreshInputs& inputs) {
+const core::DirectoryHit* VerifiedHit(const ContactRefreshInputs& inputs) {
   return inputs.hit && inputs.hit_keys_verified ? &*inputs.hit : nullptr;
 }
 
 void MergeNickname(Contact& contact, const ContactRefreshInputs& inputs, ContactRefreshResult& result) {
   std::string nickname;
-  const mesh::DirectoryHit* hit = VerifiedHit(inputs);
+  const core::DirectoryHit* hit = VerifiedHit(inputs);
   if (inputs.card_fresh && inputs.card_after && !inputs.card_after->nickname.empty()) {
     nickname = inputs.card_after->nickname; // signed by the account, fetched now
   } else if (hit && !hit->nickname.empty()) {
@@ -133,7 +134,7 @@ Contact MergeContactRefresh(Contact contact, const ContactRefreshInputs& inputs,
                             ContactRefreshResult& result) {
   MergeCardDevices(contact, inputs, result);
   MergeNickname(contact, inputs, result);
-  if (const mesh::DirectoryHit* hit = VerifiedHit(inputs)) {
+  if (const core::DirectoryHit* hit = VerifiedHit(inputs)) {
     if (!SameIcon(contact.remote.icon, hit->icon)) {
       contact.remote.icon = hit->icon;
       result.photo_changed = true;
@@ -159,7 +160,7 @@ struct ContactRefreshWorkflow::Run {
   std::string contact_id;
   std::string account_id;
   std::optional<PeerCardRecord> card_before;
-  std::optional<mesh::DirectoryHit> hit;
+  std::optional<core::DirectoryHit> hit;
   bool hit_keys_verified = false;
   /** A relay's stored card was kept now (it verified): the kept card is the newest word on the name. */
   bool relay_card_kept = false;
@@ -323,7 +324,7 @@ bool ContactRefreshWorkflow::TakeRelayAnswer(Run& run, StoredAccountRow row) {
     Log().warning << "refresh: a relay's answer is not used: " << why;
     return false;
   };
-  mesh::DirectoryHit& hit = row.hit;
+  core::DirectoryHit& hit = row.hit;
   if (PrimaryAccountIdFromHit(hit) != run.account_id) {
     return reject("it is for another account"); // asked for one account, answered for another (or for none)
   }

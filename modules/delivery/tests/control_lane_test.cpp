@@ -2,7 +2,7 @@
 
 #include "delivery/DeliveryOutbox.h"
 #include "delivery/E2ePublicSessionKeys.h"
-#include "core/people/AccountKeyResolver.h"
+#include "core/net/AccountKeyResolver.h"
 #include "core/people/OwnCards.h"
 #include "delivery/RelayClients.h"
 #include "delivery/testing/InMemoryDeliveryStores.h"
@@ -31,6 +31,7 @@
 #include <thread>
 #include <vector>
 #include "delivery/types/Names.h"
+#include "core/directory/DirectoryWords.h"
 
 namespace pp::delivery {
 namespace {
@@ -40,10 +41,10 @@ ByteVector TestDek() {
   return ByteVector(kDataEncryptionKeySize, 7);
 }
 
-class NoDirectory : public mesh::IDirectoryClient {
+class NoDirectory : public core::IPeopleDirectory {
 public:
-  Roe<std::vector<mesh::DirectoryHit>> SearchPeople(const std::string&) override { return None(); }
-  Roe<mesh::DirectoryHit> LookupByAccount(const std::string&) override { return None(); }
+  Roe<std::vector<core::DirectoryHit>> SearchPeople(const std::string&) override { return None(); }
+  Roe<core::DirectoryHit> LookupByAccount(const std::string&) override { return None(); }
 
 private:
   static Error None() { return Error("Directory not configured"); }

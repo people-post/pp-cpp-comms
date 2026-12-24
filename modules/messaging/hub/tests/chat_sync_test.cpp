@@ -30,6 +30,7 @@
 #include <stdexcept>
 #include <thread>
 #include "messaging/types/Names.h"
+#include "core/directory/DirectoryWords.h"
 
 namespace {
 
@@ -104,7 +105,7 @@ public:
 
     Contact peer_contact;
     peer_contact.id = "contact-peer";
-    peer_contact.remote.ids = {{mesh::ContactIdKind::Account, "account:peer", true}};
+    peer_contact.remote.ids = {{pp::core::ContactIdKind::Account, "account:peer", true}};
     SyncContactMirrors(peer_contact);
     if (!contacts.Upsert(peer_contact)) {
       throw std::runtime_error("Failed to upsert peer contact");

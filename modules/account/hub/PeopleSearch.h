@@ -1,6 +1,6 @@
 #pragma once
-#include "mesh/types/DirectoryTypes.h"
-#include "mesh/types/IDirectoryClient.h"
+#include "core/directory/DirectoryWords.h"
+#include "core/directory/IPeopleDirectory.h"
 #include "account/types/Names.h"
 
 #include <string>
@@ -17,7 +17,7 @@ namespace pp::account {
  * no HTTP directory provider is configured, and our own identities, to drop them from the hits (null: none dropped).
  */
 struct PeopleSearchSources {
-  mesh::IDirectoryClient* directory = nullptr;
+  IPeopleDirectory* directory = nullptr;
   IdentityStore* identity = nullptr;
 };
 
@@ -26,7 +26,7 @@ struct PeopleSearchSources {
  * a full Account ID ("account:…") is looked up exactly (not found = empty), anything else is searched,
  * our own identities are dropped, and exact nickname / display-name matches come first.
  */
-Roe<std::vector<mesh::DirectoryHit>> SearchDirectoryPeople(const PeopleSearchSources& sources,
+Roe<std::vector<core::DirectoryHit>> SearchDirectoryPeople(const PeopleSearchSources& sources,
                                                            const std::string& query);
 
 } // namespace pp::account

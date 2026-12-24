@@ -27,6 +27,7 @@
 #include "common/ValueJson.h"
 #include "common/LogText.h"
 #include "conversation/types/Names.h"
+#include "core/directory/DirectoryWords.h"
 
 namespace pp::conversation {
 
@@ -122,7 +123,7 @@ Roe<void> GroupMembershipWorkflow::SendInviteDirectMessage(const GroupInvitePayl
                                                            const std::string& invitee_contact_id) {
   // The DM with the invitee: their contact's, else (someone met in a call) the one with their account.
   DirectChatTarget direct_target;
-  direct_target.peer_identity_kind = ContactIdKindToString(mesh::ContactIdKind::Account);
+  direct_target.peer_identity_kind = ContactIdKindToString(core::ContactIdKind::Account);
   direct_target.peer_identity_value = invite.invitee_identity;
   direct_target.channel = ThreadChannel::E2ePublic;
   std::string contact_id = invitee_contact_id;
@@ -134,7 +135,7 @@ Roe<void> GroupMembershipWorkflow::SendInviteDirectMessage(const GroupInvitePayl
     }
     direct_target = DirectChatTargetFromContact(**contact, ThreadChannel::E2ePublic);
     dm_title = (*contact)->display_name;
-  } else if (auto contact = contacts_.FindByIdentity(invite.invitee_identity, mesh::ContactIdKind::Account);
+  } else if (auto contact = contacts_.FindByIdentity(invite.invitee_identity, core::ContactIdKind::Account);
              contact && *contact) {
     contact_id = (*contact)->id;
     dm_title = (*contact)->display_name.empty() ? (*contact)->server_nickname : (*contact)->display_name;
@@ -259,7 +260,7 @@ Roe<Thread> GroupMembershipWorkflow::CreateGroupFromSession(const std::string& t
   // The thread names contacts where they are (people met in the call may not be).
   std::vector<std::string> participants;
   for (const std::string& identity : invitees) {
-    if (auto contact = contacts_.FindByIdentity(identity, mesh::ContactIdKind::Account); contact && *contact) {
+    if (auto contact = contacts_.FindByIdentity(identity, core::ContactIdKind::Account); contact && *contact) {
       participants.push_back((*contact)->id);
     }
   }
@@ -298,7 +299,7 @@ Roe<void> GroupMembershipWorkflow::InviteByIdentity(const std::string& group_id,
     return Error("Choose someone to invite");
   }
   std::string contact_id;
-  if (auto contact = contacts_.FindByIdentity(invitee_identity, mesh::ContactIdKind::Account); contact && *contact) {
+  if (auto contact = contacts_.FindByIdentity(invitee_identity, core::ContactIdKind::Account); contact && *contact) {
     contact_id = (*contact)->id;
   }
   return InviteIdentity(group_id, invitee_identity, contact_id, {});
@@ -388,13 +389,13 @@ Roe<void> GroupMembershipWorkflow::SendInviteResponseDirectMessage(const std::st
                                                                    const std::string& group_id,
                                                                    const GroupMembershipControlType response_type) {
   DirectChatTarget direct_target;
-  direct_target.peer_identity_kind = ContactIdKindToString(mesh::ContactIdKind::Account);
+  direct_target.peer_identity_kind = ContactIdKindToString(core::ContactIdKind::Account);
   direct_target.peer_identity_value = inviter_identity;
   direct_target.channel = ThreadChannel::E2ePublic;
 
   std::string contact_id;
   std::string dm_title = inviter_identity;
-  if (auto contact = contacts_.FindByIdentity(inviter_identity, mesh::ContactIdKind::Account)) {
+  if (auto contact = contacts_.FindByIdentity(inviter_identity, core::ContactIdKind::Account)) {
     if (*contact) {
       contact_id = (*contact)->id;
       dm_title = (*contact)->display_name.empty() ? (*contact)->server_nickname : (*contact)->display_name;
@@ -607,7 +608,7 @@ Roe<void> GroupMembershipWorkflow::ResolveInviteCard(const std::string& inviter_
                                                      const std::string& invite_nonce, const InviteStatus status,
                                                      const std::string& status_text) {
   DirectChatTarget direct_target;
-  direct_target.peer_identity_kind = ContactIdKindToString(mesh::ContactIdKind::Account);
+  direct_target.peer_identity_kind = ContactIdKindToString(core::ContactIdKind::Account);
   direct_target.peer_identity_value = inviter_identity;
   direct_target.channel = ThreadChannel::E2ePublic;
   auto thread = store_.FindDirectThread(direct_target);
@@ -644,13 +645,13 @@ Roe<void> GroupMembershipWorkflow::SendMembershipDirectMessage(const std::string
                                                                const std::string& display,
                                                                const std::optional<std::string>& stored_detail_json) {
   DirectChatTarget direct_target;
-  direct_target.peer_identity_kind = ContactIdKindToString(mesh::ContactIdKind::Account);
+  direct_target.peer_identity_kind = ContactIdKindToString(core::ContactIdKind::Account);
   direct_target.peer_identity_value = peer_identity;
   direct_target.channel = ThreadChannel::E2ePublic;
 
   std::string contact_id;
   std::string dm_title = peer_identity;
-  if (auto contact = contacts_.FindByIdentity(peer_identity, mesh::ContactIdKind::Account)) {
+  if (auto contact = contacts_.FindByIdentity(peer_identity, core::ContactIdKind::Account)) {
     if (*contact) {
       contact_id = (*contact)->id;
       dm_title = (*contact)->display_name.empty() ? (*contact)->server_nickname : (*contact)->display_name;
@@ -1315,12 +1316,12 @@ Roe<Thread> GroupMembershipWorkflow::OpenOwnerDirectMessage(const std::string& o
     return Error("owner_identity required");
   }
   DirectChatTarget direct_target;
-  direct_target.peer_identity_kind = ContactIdKindToString(mesh::ContactIdKind::Account);
+  direct_target.peer_identity_kind = ContactIdKindToString(core::ContactIdKind::Account);
   direct_target.peer_identity_value = owner_identity;
   direct_target.channel = ThreadChannel::E2ePublic;
   std::string contact_id;
   std::string title = owner_identity;
-  if (auto contact = contacts_.FindByIdentity(owner_identity, mesh::ContactIdKind::Account)) {
+  if (auto contact = contacts_.FindByIdentity(owner_identity, core::ContactIdKind::Account)) {
     if (*contact) {
       contact_id = (*contact)->id;
       title = (*contact)->display_name.empty() ? (*contact)->server_nickname : (*contact)->display_name;

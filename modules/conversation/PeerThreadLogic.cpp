@@ -1,6 +1,6 @@
 #include "conversation/PeerThreadLogic.h"
 
-#include "core/people/types/DirectoryJson.h"
+#include "core/directory/DirectoryCodecs.h"
 #include "delivery/types/ThreadChannel.h"
 #include "conversation/types/Names.h"
 
@@ -12,7 +12,7 @@ Roe<std::string> ResolveDirectThreadForPeer(IThreadCatalog& store, const std::st
     return Error("Peer identity required");
   }
   DirectChatTarget target;
-  target.peer_identity_kind = ContactIdKindToString(mesh::ContactIdKind::Account);
+  target.peer_identity_kind = ContactIdKindToString(core::ContactIdKind::Account);
   target.peer_identity_value = peer_identity;
   target.channel = ThreadChannel::E2e;
   auto found = store.FindDirectThread(target);

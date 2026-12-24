@@ -27,6 +27,7 @@
 #include "delivery/hub/PushDeviceCoordinator.h"
 #include "common/Utilities.h"
 #include "messaging/types/Names.h"
+#include "core/directory/DirectoryWords.h"
 
 namespace pp::messaging {
 
@@ -517,7 +518,7 @@ TranscriptFacts ConversationsFacade::TranscriptFactsFor() {
 
 std::string ConversationsFacade::MemberPublicNameOf(const std::string& account_id) {
   std::optional<Contact> contact;
-  if (auto found = FindContactByIdentity(account_id, mesh::ContactIdKind::Account); found && *found) {
+  if (auto found = FindContactByIdentity(account_id, core::ContactIdKind::Account); found && *found) {
     contact = **found;
   }
   return MemberPublicName(account_id, KeptCardNickname(account_id), contact);
@@ -823,11 +824,11 @@ void ConversationsFacade::RegisterContactDirectEndpoints(const Contact& contact)
   hub_.MeshMessaging().RegisterContactDirectEndpoints(contact);
 }
 
-void ConversationsFacade::RegisterPeerKeysFromDirectory(const mesh::DirectoryHit& hit) {
+void ConversationsFacade::RegisterPeerKeysFromDirectory(const core::DirectoryHit& hit) {
   hub_.MeshMessaging().RegisterPeerKeysFromDirectory(hit);
 }
 
-Roe<Contact> ConversationsFacade::AddContactFromDirectoryHit(const mesh::DirectoryHit& hit) {
+Roe<Contact> ConversationsFacade::AddContactFromDirectoryHit(const core::DirectoryHit& hit) {
   return hub_.Contacts().AddFromDirectoryHit(hit);
 }
 
@@ -967,7 +968,7 @@ Roe<size_t> ConversationsFacade::ReinviteEveryoneRemovedBy(const std::string& gr
 }
 
 Roe<void> ConversationsFacade::InviteIdentity(const std::string& group_id, const std::string& account) {
-  if (auto contact = FindContactByIdentity(account, mesh::ContactIdKind::Account); contact && *contact) {
+  if (auto contact = FindContactByIdentity(account, core::ContactIdKind::Account); contact && *contact) {
     return InviteMember(group_id, (*contact)->id);
   }
   return hub_.Groups().InviteByIdentity(group_id, account);
@@ -1046,7 +1047,7 @@ Roe<void> ConversationsFacade::InviteMember(const std::string& group_id, const s
   // A re-invite (already on the roster) takes no new seat.
   std::vector<std::string> contact_keys{contact_id};
   if (auto contact = GetContact(contact_id); contact && *contact) {
-    for (const mesh::ContactId& id : (*contact)->ids) {
+    for (const core::ContactId& id : (*contact)->ids) {
       contact_keys.push_back(id.value);
     }
   }
@@ -1092,7 +1093,7 @@ std::optional<LocalIdentity> ConversationsFacade::GetIdentity() {
 }
 
 Roe<std::optional<Contact>> ConversationsFacade::FindContactByIdentity(const std::string& identity,
-                                                                       const mesh::ContactIdKind kind) {
+                                                                       const core::ContactIdKind kind) {
   return hub_.Contacts().FindByIdentity(identity, kind);
 }
 
@@ -1100,7 +1101,7 @@ Roe<std::optional<Contact>> ConversationsFacade::GetContact(const std::string& c
   return hub_.Contacts().Get(contact_id);
 }
 
-std::optional<mesh::DirectoryHit> ConversationsFacade::GetDirectoryShadow(const std::string& peer_id) {
+std::optional<core::DirectoryHit> ConversationsFacade::GetDirectoryShadow(const std::string& peer_id) {
   return hub_.DirectoryShadows().Get(peer_id);
 }
 
@@ -1625,7 +1626,7 @@ bool ConversationsFacade::IsHelpNetworkEnabled() {
 
 // --- Messaging tools helpers ------------------------------------------------
 
-Roe<std::vector<mesh::DirectoryHit>> ConversationsFacade::SearchPeople(const std::string& query) {
+Roe<std::vector<core::DirectoryHit>> ConversationsFacade::SearchPeople(const std::string& query) {
   return SearchDirectoryPeople(hub_.PeopleSearch(), query);
 }
 

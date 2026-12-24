@@ -7,12 +7,6 @@
 
 [mesh-types]
 # mesh/types/ outside the binding modules.
-account/hub/ContactProfileRefresh.h mesh/types/IDirectoryClient.h
-account/hub/KnownPeople.h mesh/types/DirectoryTypes.h
-account/hub/OwnProfileIconSync.h mesh/types/IDirectoryClient.h
-account/hub/PeopleSearch.h mesh/types/DirectoryTypes.h
-account/hub/PeopleSearch.h mesh/types/IDirectoryClient.h
 delivery/OurNodeRelays.cpp mesh/types/RelayNames.h
 delivery/OurRelaysDirectory.h mesh/types/IDirectoryClient.h
 delivery/hub/NodeRelaysWorkflow.cpp mesh/types/RelayNames.h
-messaging/hub/ContactActionDispatcher.h mesh/types/IDirectoryClient.h
