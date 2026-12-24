@@ -11,6 +11,7 @@
 #include "conversation/InboundMembership.h"
 #include "conversation/testing/InMemoryConversationStore.h"
 #include "conversation/testing/InMemoryGroupStores.h"
+#include "conversation/tests/GroupChangeTestKit.h"
 #include "core/crypto/CryptoConstants.h"
 #include "core/net/SwitchableDirectoryClient.h"
 #include "core/net/testing/FakeRelaySigner.h"
@@ -18,6 +19,7 @@
 #include "core/people/testing/InMemoryPeerCards.h"
 
 #include "common/Utilities.h"
+#include "common/ValueJson.h"
 
 #include <gtest/gtest.h>
 
@@ -427,6 +429,95 @@ TEST_F(OwnerBehindTest, WithoutACheckTheOwnersLaterStatementsPutItRight) {
   EXPECT_GT(State(alice).statement_epoch, newest);
   EXPECT_EQ(State(alice), State(bob));
   EXPECT_EQ(State(alice), State(carol));
+}
+
+/** The owner's folds as they are scheduled, and the statements they send. */
+class RepeatedFoldTest : public GroupPictureFlowTest {
+protected:
+  void SetUp() override {
+    GroupPictureFlowTest::SetUp();
+    ASSERT_TRUE(alice.roster.UpsertMember(kGroup, {.member_identity = zoe.Id(), .role = MemberRole::Member}));
+    ASSERT_TRUE(alice.groups.SignRoster(kGroup, {zoe.Id()}));
+    mail_.clear();
+    alice.groups.SetFoldLater([this](int64_t, std::function<void()> job) { folds.push_back(std::move(job)); });
+  }
+
+  /** Held at the owner beyond what one statement names, whatever its room says. */
+  void Holds(GroupChange change) {
+    change.group_id = kGroup;
+    change = zoe.Signed(std::move(change));
+    change.signer_card = zoe.Card();
+    ASSERT_TRUE(alice.roster.UpsertGroupChange({.group_id = kGroup,
+                                                .change_id = group_change::Id(change),
+                                                .change_json = DumpJson(group_change::ToJson(change))}));
+  }
+  void HoldsRenames(const size_t count, const uint64_t base_epoch) {
+    for (size_t n = 0; n < count; ++n) {
+      GroupChange change = zoe.Draft(GroupChangeKind::Rename);
+      change.base_epoch = base_epoch;
+      change.title = "T" + std::to_string(n);
+      change.title_version = 1;
+      Holds(std::move(change));
+    }
+  }
+  uint64_t Epoch() { return group_roster_sync::Held(alice.Metadata())->roster_epoch; }
+
+  /** Every fold that comes, each run once its wait is over; how many statements went out. Fails if they go on. */
+  size_t RunsFolds() {
+    const uint64_t before = Epoch();
+    alice.groups.ScheduleFold(kGroup);
+    for (size_t round = 0; !folds.empty(); ++round) {
+      if (round >= 10) {
+        ADD_FAILURE() << "folds go on";
+        break;
+      }
+      EXPECT_EQ(folds.size(), 1u) << "one at a time";
+      auto job = std::move(folds.front());
+      folds.pop_front();
+      job();
+    }
+    const size_t statements = Epoch() - before;
+    EXPECT_EQ(mail_.size(), statements * 3) << "to Bob, Carol and Zoe each time, and no more";
+    return statements;
+  }
+  void NothingIsLeftToFold() {
+    EXPECT_FALSE(group_roster_sync::HoldsFoldable(alice.roster, kGroup, {}, util::NowUnixMs()));
+    mail_.clear();
+    EXPECT_EQ(RunsFolds(), 0u) << "asked again, it signs nothing";
+  }
+
+  test::Person& zoe = test::Named("zoe");
+  std::deque<std::function<void()>> folds;
+};
+
+TEST_F(RepeatedFoldTest, WhatOneStatementNamesTakesOneFold) {
+  HoldsRenames(kMaxFolded, Epoch());
+  EXPECT_EQ(RunsFolds(), 1u);
+  EXPECT_TRUE(alice.roster.ListGroupChanges(kGroup).value().empty());
+  NothingIsLeftToFold();
+}
+
+TEST_F(RepeatedFoldTest, MoreTakesASecondAndThenNone) {
+  HoldsRenames(kMaxFolded + 88, Epoch());
+  EXPECT_EQ(RunsFolds(), 2u);
+  EXPECT_TRUE(alice.roster.ListGroupChanges(kGroup).value().empty());
+  NothingIsLeftToFold();
+}
+
+TEST_F(RepeatedFoldTest, SoDoChangesThatSayALaterEpoch) {
+  HoldsRenames(kMaxFolded + 88, 1'000'000);
+  EXPECT_EQ(RunsFolds(), 2u);
+  EXPECT_TRUE(alice.roster.ListGroupChanges(kGroup).value().empty());
+  NothingIsLeftToFold();
+}
+
+TEST_F(RepeatedFoldTest, AndWithAChangeKeptForItsPicture) {
+  GroupChange picture = zoe.SetsPicture(test::PictureAt(1), "Hikers", 1, Epoch());
+  Holds(picture);
+  HoldsRenames(kMaxFolded + 88, Epoch());
+  EXPECT_EQ(RunsFolds(), 2u);
+  EXPECT_TRUE(group_picture::Of(*group_roster_sync::Held(alice.Metadata()))) << "the statement says it";
+  NothingIsLeftToFold();
 }
 
 } // namespace
