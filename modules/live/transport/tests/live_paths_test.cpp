@@ -64,7 +64,7 @@ protected:
     }
     a_ = std::make_unique<LiveCallEnd>(*harness_->runtime_a, options);
     b_port_ = std::make_shared<live_testing::RecordingLivePathPort>(
-        AmpLivePathPort(*harness_->runtime_b, live_testing::WithTestProtocol(options).protocol));
+        AmpLivePathPort(harness_->runtime_b->Guest(), live_testing::WithTestProtocol(options).protocol));
     b_ = std::make_unique<LiveCallEnd>(*harness_->runtime_b, b_port_, options);
     ASSERT_TRUE(a_->Serve());
     ASSERT_TRUE(b_->Serve());
@@ -162,11 +162,11 @@ TEST_F(LivePathsTest, AProductCarriesItsOwnProtocolOnThePaths) {
 TEST_F(LivePathsTest, AProtocolWithoutAControlOrAMediaPolicyMakesNoService) {
   const LivePathProtocol no_media{live_testing::kLiveTestProtocolId, {pp::amp::CallMediaControlChannelPolicy()}};
   EXPECT_FALSE(IsLivePathProtocol(no_media));
-  EXPECT_EQ(AmpLivePathPort(*harness_->runtime_a, no_media), nullptr);
+  EXPECT_EQ(AmpLivePathPort(harness_->runtime_a->Guest(), no_media), nullptr);
   const LivePathProtocol no_id{"", LivePathPolicies()};
   EXPECT_FALSE(IsLivePathProtocol(no_id));
   EXPECT_FALSE(IsLivePathProtocol(LivePathProtocol{})) << "no default (v12): the caller names its protocol";
-  EXPECT_EQ(AmpLivePathPort(*harness_->runtime_a, LivePathProtocol{}), nullptr);
+  EXPECT_EQ(AmpLivePathPort(harness_->runtime_a->Guest(), LivePathProtocol{}), nullptr);
   EXPECT_TRUE(IsLivePathProtocol(live_testing::LiveTestProtocol()));
 }
 

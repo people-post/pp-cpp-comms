@@ -105,7 +105,7 @@ protected:
     }
     a_ = std::make_unique<LiveCallEnd>(*harness_->runtime_a, a_options_);
     b_port_ = std::make_shared<live_testing::RecordingLivePathPort>(
-        AmpLivePathPort(*harness_->runtime_b, live_testing::WithTestProtocol(b_options_).protocol));
+        AmpLivePathPort(harness_->runtime_b->Guest(), live_testing::WithTestProtocol(b_options_).protocol));
     b_ = std::make_unique<LiveCallEnd>(*harness_->runtime_b, b_port_, b_options_);
     a_->reconnect_window = reconnect_window_;
     b_->reconnect_window = reconnect_window_;

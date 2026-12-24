@@ -23,7 +23,7 @@ namespace {
 std::shared_ptr<LivePaths> PathsOn(pp::amp::AmpRuntime& runtime, const pp::adp::Clock& clock) {
   LivePaths::Options options;
   options.timer_clock = &clock;
-  return LivePaths::Create(runtime, AmpLivePathPort(runtime, LivePathsTransport::Protocol()), options);
+  return LivePaths::Create(runtime.Guest(), AmpLivePathPort(runtime.Guest(), LivePathsTransport::Protocol()), options);
 }
 
 /**

@@ -325,10 +325,6 @@ public:
   static std::shared_ptr<LivePaths> Create(const pp::amp::AmpGuest& guest, std::shared_ptr<LivePathPort> port,
                                            Options options);
   static std::shared_ptr<LivePaths> Create(const pp::amp::AmpGuest& guest, std::shared_ptr<LivePathPort> port);
-  /** Deprecated (v14.12), go at the next major: Create(runtime.Guest(), …). */
-  static std::shared_ptr<LivePaths> Create(pp::amp::AmpRuntime& runtime, std::shared_ptr<LivePathPort> port,
-                                           Options options);
-  static std::shared_ptr<LivePaths> Create(pp::amp::AmpRuntime& runtime, std::shared_ptr<LivePathPort> port);
 
   ~LivePaths();
   LivePaths(const LivePaths&) = delete;

@@ -131,8 +131,8 @@ protected:
     LivePaths::Options options;
     options.timer_clock = harness_->clock.get();
     return std::make_unique<LivePairLegs>(
-        LivePaths::Create(runtime, AmpLivePathPort(runtime, LivePathsTransport::Protocol()), options), runtime.Guest(),
-        *harness_->clock);
+        LivePaths::Create(runtime.Guest(), AmpLivePathPort(runtime.Guest(), LivePathsTransport::Protocol()), options),
+        runtime.Guest(), *harness_->clock);
   }
 
   template <typename Result>

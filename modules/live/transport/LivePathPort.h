@@ -67,14 +67,9 @@ std::shared_ptr<LivePathPort> MeshLivePathPort(std::shared_ptr<mesh::MeshPort> p
  * cannot carry a session's paths (IsLivePathProtocol).
  */
 std::shared_ptr<LivePathPort> AmpLivePathPort(const pp::amp::AmpGuest& guest, const LivePathProtocol& protocol);
-/** Deprecated (v14.12), goes at the next major: AmpLivePathPort(runtime.Guest(), protocol). */
-std::shared_ptr<LivePathPort> AmpLivePathPort(pp::amp::AmpRuntime& runtime, const LivePathProtocol& protocol);
 
 /** On the lane: the kind of `link` to `peer_id` now (Unknown: it is not up). */
 mesh::PeerLinkKind LivePathLinkKind(const pp::amp::AmpGuest& guest, const std::string& peer_id,
-                                    pp::amp::LinkHandle link);
-/** Deprecated (v14.12), goes at the next major: LivePathLinkKind(runtime.Guest(), peer_id, link). */
-mesh::PeerLinkKind LivePathLinkKind(const pp::amp::AmpRuntime& runtime, const std::string& peer_id,
                                     pp::amp::LinkHandle link);
 
 } // namespace pp::live

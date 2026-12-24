@@ -2099,15 +2099,6 @@ std::shared_ptr<LivePaths> LivePaths::Create(const pp::amp::AmpGuest& guest, std
   return Create(guest, std::move(port), Options{});
 }
 
-std::shared_ptr<LivePaths> LivePaths::Create(pp::amp::AmpRuntime& runtime, std::shared_ptr<LivePathPort> port,
-                                             Options options) {
-  return Create(runtime.Guest(), std::move(port), std::move(options));
-}
-
-std::shared_ptr<LivePaths> LivePaths::Create(pp::amp::AmpRuntime& runtime, std::shared_ptr<LivePathPort> port) {
-  return Create(runtime.Guest(), std::move(port), Options{});
-}
-
 std::shared_ptr<LivePaths> LivePaths::Create(mesh::MeshConnectivity& connectivity, Options options) {
   mesh::MeshHost* mesh = connectivity.Mesh();
   const std::optional<pp::amp::AmpGuest> guest = mesh ? mesh->AmpGuest() : std::nullopt;

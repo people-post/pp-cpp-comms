@@ -35,11 +35,6 @@ mesh::PeerLinkKind LivePathLinkKind(const pp::amp::AmpGuest& guest, const std::s
   return KindOf(guest.LinksOfPeer(peer_id), link);
 }
 
-mesh::PeerLinkKind LivePathLinkKind(const pp::amp::AmpRuntime& runtime, const std::string& peer_id,
-                                    const pp::amp::LinkHandle link) {
-  return KindOf(runtime.LinksOfPeer(peer_id), link);
-}
-
 namespace {
 
 class MeshPortAdapter final : public LivePathPort {
@@ -140,10 +135,6 @@ std::shared_ptr<LivePathPort> AmpLivePathPort(const pp::amp::AmpGuest& guest, co
   }
   auto port = guest.Port(protocol.protocol_id, protocol.policies);
   return port ? std::make_shared<AmpPortAdapter>(guest, std::move(port)) : nullptr;
-}
-
-std::shared_ptr<LivePathPort> AmpLivePathPort(pp::amp::AmpRuntime& runtime, const LivePathProtocol& protocol) {
-  return AmpLivePathPort(runtime.Guest(), protocol);
 }
 
 } // namespace pp::live

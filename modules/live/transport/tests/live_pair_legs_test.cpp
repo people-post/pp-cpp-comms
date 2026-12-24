@@ -59,8 +59,8 @@ std::unique_ptr<LivePairLegs> MakeLegs(pp::amp::AmpRuntime& runtime, const pp::a
   LivePaths::Options options;
   options.timer_clock = &clock;
   return std::make_unique<LivePairLegs>(
-      LivePaths::Create(runtime, AmpLivePathPort(runtime, LivePathsTransport::Protocol()), options), runtime.Guest(),
-      clock);
+      LivePaths::Create(runtime.Guest(), AmpLivePathPort(runtime.Guest(), LivePathsTransport::Protocol()), options),
+      runtime.Guest(), clock);
 }
 
 class LivePairLegsTest : public ::testing::Test {

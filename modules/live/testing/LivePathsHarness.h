@@ -161,11 +161,11 @@ public:
 
   /** On Amp's port of `options.protocol` (the test protocol when it names none). */
   explicit LiveCallEnd(pp::amp::AmpRuntime& runtime, LivePaths::Options options = {})
-      : paths(LivePaths::Create(runtime, AmpLivePathPort(runtime, WithTestProtocol(options).protocol),
+      : paths(LivePaths::Create(runtime.Guest(), AmpLivePathPort(runtime.Guest(), WithTestProtocol(options).protocol),
                                 WithTestProtocol(options))) {}
   /** The same on `port` (a RecordingLivePathPort over AmpLivePathPort, say). */
   LiveCallEnd(pp::amp::AmpRuntime& runtime, std::shared_ptr<LivePathPort> port, LivePaths::Options options = {})
-      : paths(LivePaths::Create(runtime, std::move(port), options)) {}
+      : paths(LivePaths::Create(runtime.Guest(), std::move(port), options)) {}
 
   ~LiveCallEnd() { Stop(); }
 
