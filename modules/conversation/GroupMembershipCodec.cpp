@@ -546,6 +546,28 @@ Roe<GroupMembershipCodec::GroupRenamedPayload> GroupMembershipCodec::DecodeGroup
   return DecodeGroupRenamed(*detail);
 }
 
+std::string GroupMembershipCodec::EncodeGroupPictureChanged(const GroupPictureChangedPayload& payload) {
+  Object json;
+  json.set("group_id", payload.group_id);
+  json.set("taken_away", payload.taken_away);
+  return DumpJson(json);
+}
+
+Roe<GroupMembershipCodec::GroupPictureChangedPayload> GroupMembershipCodec::DecodeGroupPictureChangedFromMessage(
+    const ThreadMessage& message) {
+  if (ControlTypeFromMessage(message) != GroupMembershipControlType::GroupPictureChanged) {
+    return Error("Not a group_picture_changed line");
+  }
+  const auto payload = TryParseObject(message.payload_json);
+  const auto detail = payload ? payload->getString("detail") : std::nullopt;
+  const auto json = detail ? TryParseObject(*detail) : std::nullopt;
+  if (!json) {
+    return Error("Invalid group_picture_changed detail");
+  }
+  return GroupPictureChangedPayload{.group_id = json->getString("group_id").value_or(""),
+                                    .taken_away = json->getIf<bool>("taken_away").value_or(false)};
+}
+
 Roe<std::string> GroupMembershipCodec::EncodeGroupForked(const GroupForkPayload& payload) {
   Object json;
   json.set("source_group_id", payload.source_group_id);

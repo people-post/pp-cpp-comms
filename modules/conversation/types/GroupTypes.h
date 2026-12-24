@@ -57,6 +57,8 @@ enum class GroupMembershipControlType {
    * the account a removal names): `{ group_id, change }`.
    */
   GroupChange,
+  /** A device's own line, never sent: the group's picture was set or taken away (G024). Refused from the wire. */
+  GroupPictureChanged,
 };
 
 /** A group has at most this many active members (the owner included; pending invites do not count). */

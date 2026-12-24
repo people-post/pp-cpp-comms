@@ -405,6 +405,18 @@ public:
    */
   bool PeerNeedsNewerApp(const std::string& account);
   Roe<void> RenameGroupShared(const std::string& group_id, const std::string& title);
+  /**
+   * The group's picture for everyone (G024): a JPEG, PNG or WebP file, already made small (512 pixels fits). Who may
+   * rename may set it. Blocking (network): a worker. The errors a person sees are text keys (GroupTypes.h).
+   */
+  Roe<void> SetGroupPicture(const std::string& group_id, const std::vector<uint8_t>& file);
+  Roe<void> ClearGroupPicture(const std::string& group_id);
+  /** The file to show for the group; none: its initials. From outside: bound its pixels when decoding. No network. */
+  std::optional<std::vector<uint8_t>> GroupPicture(const std::string& group_id);
+  /** The app keeps groups' pictures (ProfileStores::group_assets): "Set picture" can be offered. */
+  bool KeepsGroupPictures();
+  /** GroupPicture(group_id) changed. Any thread; must not wait for the hub's. nullptr: none. */
+  void SetOnGroupPictureChanged(std::function<void(const std::string& group_id)> callback);
   Roe<void> RemoveMemberByIdentity(const std::string& group_id, const std::string& member_identity);
   /** Owner-only: make a member an admin, or a member again (GroupMembershipWorkflow::SetMemberRole). */
   Roe<void> SetMemberRole(const std::string& group_id, const std::string& member_identity, MemberRole role);

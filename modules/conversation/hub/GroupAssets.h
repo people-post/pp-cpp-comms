@@ -3,6 +3,7 @@
 #include "content/NodeRelayStore.h"
 #include "content/SealedPicture.h"
 #include "conversation/GroupPicture.h"
+#include "conversation/hub/GroupMembershipWorkflow.h"
 #include "conversation/types/IGroupAssetStore.h"
 
 #include "common/Error.h"
@@ -53,11 +54,8 @@ public:
     std::function<std::shared_ptr<content::NodeRelayStore>(const RelayId&)> store;
     /** The groups this device knows. */
     std::function<std::vector<std::string>()> groups;
-    /** We are in the group, and this is what counts for its picture (none: nothing says one). Out of it: nullopt. */
-    struct Counted {
-      std::optional<GroupPicture> picture;
-    };
-    std::function<std::optional<Counted>(const std::string& group_id)> counted;
+    /** What counts for the group's picture (GroupMembershipWorkflow::PictureOf). */
+    std::function<GroupMembershipWorkflow::PictureNow(const std::string& group_id)> counted;
     /** Whether we may set the group's picture now, before anything is put anywhere. */
     std::function<Roe<void>(const std::string& group_id)> may_set;
     /** Signs the change that says this picture (none: taken away), and sends it to the members. */
@@ -130,7 +128,7 @@ private:
   /** The file `picture` names, from the relays `ask`. */
   std::optional<std::vector<uint8_t>> Get(const content::SealedPicture& picture, const std::vector<RelayId>& ask);
   void FollowLater(const std::string& group_id, int64_t delay_ms);
-  void KeepHolds(const std::string& group_id, const std::optional<Ports::Counted>& counted);
+  void KeepHolds(const std::string& group_id, const GroupMembershipWorkflow::PictureNow& counted);
   void Renew(const GroupAssetHold& hold, const content::SealedPicture& picture);
   void Release(const GroupAssetHold& hold);
   void LetRunOut(const GroupAssetHold& hold);

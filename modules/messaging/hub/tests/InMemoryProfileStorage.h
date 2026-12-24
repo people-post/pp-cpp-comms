@@ -31,6 +31,7 @@ inline Roe<ProfileStores> OpenInMemoryProfileStores(const std::string& /*profile
   stores.control_lane_seen = std::make_unique<InMemoryControlLaneSeenStore>();
   stores.relay_grants = std::make_unique<InMemoryRelayGrantStore>();
   stores.invite_links = std::make_unique<InMemoryGroupInviteLinkStore>();
+  stores.group_assets = std::make_unique<InMemoryGroupAssetStore>();
   stores.thread_prefs = std::make_unique<InMemoryThreadLocalPrefsStore>();
   stores.thread_mentions = std::make_unique<InMemoryThreadMentionsStore>();
   stores.peer_cards = std::make_unique<InMemoryPeerCardStore>();

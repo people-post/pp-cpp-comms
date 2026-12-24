@@ -1,6 +1,7 @@
 #include "conversation/GroupChangeLines.h"
 
 #include "conversation/GroupMembershipCodec.h"
+#include "conversation/GroupPicture.h"
 #include "conversation/types/GroupRosterVersion.h"
 
 #include "common/Utilities.h"
@@ -82,6 +83,30 @@ Roe<std::optional<std::string>> Append(IThreadStore& store, const std::string& g
   }
   GroupRosterVersion::Bump(); // the composer's `@` lines see the new roster
   return about_us;
+}
+
+Roe<void> AppendPicture(IThreadStore& store, const std::string& group_id, const GroupChange& change) {
+  const std::optional<GroupPicture> said = group_picture::Of(change);
+  if (!said) {
+    return {};
+  }
+  auto thread = store.FindGroupThread(group_id);
+  if (!thread) {
+    return thread.error();
+  }
+  if (!*thread) {
+    return {}; // the chat was deleted here
+  }
+  const bool taken_away = !said->picture;
+  auto line = GroupMembershipCodec::BuildSystemMessage(
+      (*thread)->id, GroupMembershipControlType::GroupPictureChanged,
+      taken_away ? "Group picture removed" : "Group picture changed",
+      GroupMembershipCodec::EncodeGroupPictureChanged({.group_id = group_id, .taken_away = taken_away}), change.signer);
+  if (!line) {
+    return line.error();
+  }
+  auto appended = store.AppendMessage(*line);
+  return appended ? Roe<void>() : Roe<void>(appended.error());
 }
 
 Roe<std::optional<std::string>> AppendRemovedUs(IThreadStore& store, const std::string& group_id, const uint64_t epoch,

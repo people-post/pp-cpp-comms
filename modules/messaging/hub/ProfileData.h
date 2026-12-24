@@ -70,6 +70,8 @@ struct ProfileData {
   std::unique_ptr<IGroupRosterStore> rosters;
   /** The invite links this device made; may be null (a test's stores). */
   std::unique_ptr<IGroupInviteLinkStore> invite_links;
+  /** The groups' pictures and our holds; may be null (no pictures). */
+  std::unique_ptr<IGroupAssetStore> group_assets;
   std::unique_ptr<IThreadLocalPrefsStore> thread_prefs;
   /** Unread mentions of this account (their marker). */
   std::unique_ptr<IThreadMentionsStore> thread_mentions;

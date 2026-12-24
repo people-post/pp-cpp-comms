@@ -384,6 +384,7 @@ void ConversationsHub::DiscardMessagingBringUp() {
     peer_cards_->SetOnDevicesRemoved(nullptr);
   }
   own_account_.CloseLocker();
+  DropGroupAssets();
   group_links_.reset();
   CloseGroups();
   group_membership_.reset();
@@ -563,6 +564,7 @@ Roe<void> ConversationsHub::Initialize(const HubSettings& settings, ProfileData&
   relay_grants_ = profile.relay_grants.get();
   group_roster_ = profile.rosters.get();
   invite_links_ = profile.invite_links.get();
+  group_asset_store_ = profile.group_assets.get();
   thread_prefs_ = profile.thread_prefs.get();
   thread_mentions_ = profile.thread_mentions.get();
   content_ = profile.content;
@@ -611,6 +613,9 @@ Roe<void> ConversationsHub::Initialize(const HubSettings& settings, ProfileData&
     SweepRelayGrantsSoon(); // a member who joined gets a grant
     if (mesh_messaging_) {
       mesh_messaging_->DecideHeldMentions(change.group_id); // a check that settled decides its held mentions
+    }
+    if (const std::shared_ptr<GroupAssets> pictures = GroupPictures()) {
+      pictures->Follow(change.group_id); // a new statement, a member gone: another picture may count
     }
     if (HubLifecycleListener* listener = Listener()) {
       listener->OnGroupRosterChanged(change);
@@ -941,6 +946,7 @@ void ConversationsHub::BuildMessagingObjects() {
   group_links_ = std::make_unique<GroupInviteLinkWorkflow>(*group_roster_, invite_links_, *group_membership_,
                                                            *group_messaging_, *identity_);
   BindGroupLinkJoinFamily();
+  BuildGroupAssets();
   // The account locker (OwnAccount's; what it keeps of groups, cards and grants is ours: LockerSources). The account's
   // devices keep one address book: a write here nudges the others; a nudge from one syncs here.
   own_account_.OpenLocker(*identity_, *contacts_, backend_data_dir_);
@@ -1374,6 +1380,9 @@ void ConversationsHub::ResumeGroupRosterChecks() {
       shutdown_requested_.load(std::memory_order_acquire)) {
     return;
   }
+  if (const std::shared_ptr<GroupAssets> pictures = GroupPictures()) {
+    pictures->Start();
+  }
   // A dissolve or a refusal that did not get sent (the app quit, or messaging was down) goes now.
   group_membership_->ResumePendingGroupSends();
   // Changes held for a group we own (they arrived while we were away, or before a fold went out).
@@ -1760,6 +1769,99 @@ std::shared_ptr<NodeRelayStore> ConversationsHub::OurNodeStore(const RelayId& re
                                                                 .account_id = std::move(reach->account_id),
                                                                 .sign = std::move(reach->sign),
                                                                 .now_ms = []() { return util::NowUnixMs(); }});
+}
+
+std::shared_ptr<NodeRelayStore> ConversationsHub::StoreAt(const RelayId& relay_id) {
+  auto reach = relays_.StoreReachOf(relay_id);
+  if (!reach) {
+    return nullptr;
+  }
+  return std::make_shared<NodeRelayStore>(NodeRelayStore::Parts{.relay_id = reach->relay_id,
+                                                                .transport = std::move(reach->transport),
+                                                                .audience = std::move(reach->audience),
+                                                                .opener = std::move(reach->opener),
+                                                                .https = std::move(reach->https),
+                                                                .account_id = std::move(reach->account_id),
+                                                                .sign = std::move(reach->sign),
+                                                                .now_ms = []() { return util::NowUnixMs(); }});
+}
+
+void ConversationsHub::BuildGroupAssets() {
+  if (group_asset_store_ == nullptr) {
+    return;
+  }
+  GroupMembershipWorkflow& groups = *group_membership_;
+  auto pictures = std::make_shared<GroupAssets>(
+      *group_asset_store_,
+      GroupAssets::Ports{
+          .relays =
+              [this]() {
+                std::vector<GroupAssets::Relay> relays;
+                for (const RelayAccess::StoreRelay& relay : relays_.StoreRelays()) {
+                  relays.push_back({.relay_id = relay.relay_id, .ours = relay.ours});
+                }
+                return relays;
+              },
+          .store = [this](const RelayId& relay_id) { return StoreAt(relay_id); },
+          .groups =
+              [roster = group_roster_]() {
+                auto ids = roster->ListGroupIds();
+                return ids ? std::move(*ids) : std::vector<std::string>{};
+              },
+          .counted = [&groups](const std::string& group_id) { return groups.PictureOf(group_id); },
+          .may_set = [&groups](const std::string& group_id) { return groups.MaySetPicture(group_id); },
+          .sign = [&groups](
+                      const std::string& group_id, const std::optional<content::SealedPicture>& picture,
+                      const std::vector<RelayId>& relays) { return groups.SignPicture(group_id, picture, relays); },
+          .changed =
+              [this](const std::string& group_id) {
+                std::function<void(const std::string&)> changed;
+                {
+                  std::lock_guard lock(group_picture_mu_);
+                  changed = on_group_picture_changed_;
+                }
+                if (changed) {
+                  changed(group_id);
+                }
+              },
+          .post = [](std::function<void()> job) { AppRuntime::PostWorkerNormal(std::move(job)); },
+          .later =
+              [](const int64_t delay_ms, std::function<void()> job) {
+                AppRuntime::ScheduleCoordinatorOneShot(std::chrono::milliseconds(delay_ms), std::move(job));
+              },
+          .now_ms = []() { return util::NowUnixMs(); },
+          .monotonic_ms = []() { return util::MonotonicNowMs(); }});
+  groups.SetOnPicture([weak = std::weak_ptr<GroupAssets>(pictures)](const std::string& group_id) {
+    if (const std::shared_ptr<GroupAssets> assets = weak.lock()) {
+      assets->Follow(group_id);
+    }
+  });
+  std::lock_guard lock(group_picture_mu_);
+  group_assets_ = std::move(pictures);
+}
+
+void ConversationsHub::DropGroupAssets() {
+  std::shared_ptr<GroupAssets> pictures;
+  {
+    std::lock_guard lock(group_picture_mu_);
+    pictures = std::move(group_assets_);
+  }
+  if (pictures) {
+    pictures->Close();
+    if (group_membership_) {
+      group_membership_->SetOnPicture(nullptr);
+    }
+  }
+}
+
+std::shared_ptr<GroupAssets> ConversationsHub::GroupPictures() const {
+  std::lock_guard lock(group_picture_mu_);
+  return group_assets_;
+}
+
+void ConversationsHub::SetOnGroupPictureChanged(std::function<void(const std::string& group_id)> callback) {
+  std::lock_guard lock(group_picture_mu_);
+  on_group_picture_changed_ = std::move(callback);
 }
 
 void ConversationsHub::SetFileCopies(ChatAttachmentUploadOptions& options, const Thread& thread, const bool large) {
@@ -2814,6 +2916,14 @@ void ConversationsHub::BindGroupRosterSyncFamily() {
                   }
                 });
               },
+          .on_picture =
+              [this](std::string group_id, GroupChange change) {
+                AppRuntime::PostWorkerNormal([this, group_id = std::move(group_id), change = std::move(change)]() {
+                  if (group_membership_) {
+                    group_membership_->OnPictureApplied(group_id, change);
+                  }
+                });
+              },
           .ask_more =
               [this](std::string group_id, std::string replier, std::string after) {
                 AppRuntime::PostWorkerNormal(
@@ -3117,6 +3227,9 @@ void ConversationsHub::Shutdown() {
   }
 
   shutdown_requested_.store(true, std::memory_order_release);
+  if (const std::shared_ptr<GroupAssets> pictures = GroupPictures()) {
+    pictures->Close(); // its transfers end; it asks the groups, the relays and messaging
+  }
   CloseGroups(); // a worker's step with the groups ends before anything it reaches goes
   // My relays first: a change in progress ends (its ports stop here) before anything it touches goes; then the
   // other relays' registrations (a queued run, a revoke), before the identity they sign with.
@@ -3206,6 +3319,7 @@ void ConversationsHub::Shutdown() {
   system_controls_.Unbind(kCardAskFamily);
   system_controls_.Unbind(kGroupLinkJoinFamily);
   own_account_.CloseLocker(); // before the identity it seals with goes
+  DropGroupAssets();
   group_links_.reset();
   group_membership_.reset();
   group_messaging_.reset();
@@ -3220,6 +3334,7 @@ void ConversationsHub::Shutdown() {
   }
   group_roster_ = nullptr;
   invite_links_ = nullptr;
+  group_asset_store_ = nullptr;
   thread_prefs_ = nullptr;
   if (inbox_) {
     inbox_->SetThreadMentions(nullptr);

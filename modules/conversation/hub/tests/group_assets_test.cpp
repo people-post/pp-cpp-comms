@@ -82,9 +82,11 @@ struct Device {
             .relays = [this]() { return this->relays; },
             .store = [this](const RelayId& id) { return StoreAt(id); },
             .groups = [this]() { return in ? std::vector<std::string>{kGroup} : std::vector<std::string>{}; },
-            .counted = [this](const std::string&) -> std::optional<GroupAssets::Ports::Counted> {
-              return in ? std::optional(GroupAssets::Ports::Counted{this->group.picture}) : std::nullopt;
-            },
+            .counted =
+                [this](const std::string&) {
+                  return GroupMembershipWorkflow::PictureNow{
+                      .in_group = in, .known = known, .picture = in ? this->group.picture : std::nullopt};
+                },
             .may_set = [this](const std::string&) { return may; },
             .sign = [this](const std::string&, const std::optional<content::SealedPicture>& picture,
                            const std::vector<RelayId>& at) -> Roe<void> {
@@ -138,6 +140,7 @@ struct Device {
   std::string account;
   std::vector<GroupAssets::Relay> relays;
   bool in = true;
+  bool known = true;
   Roe<void> may;
   Roe<void> signs;
   std::function<void()> on_sign;
@@ -365,6 +368,18 @@ TEST_F(GroupAssetsTest, OutOfTheGroupThePictureStaysAWhileForTheOthersAndOnThisD
   other.assets->Follow(kGroup);
   world.Drain();
   EXPECT_EQ(other.assets->Picture(kGroup), Png(1));
+}
+
+TEST_F(GroupAssetsTest, WithNoRosterToJudgeByNothingIsLetGo) {
+  Device us(world, group, "account:us", {{Relay(1), true}});
+  ASSERT_TRUE(us.assets->SetPicture(kGroup, Png(1)));
+  world.Drain();
+  us.known = false; // a restored group before its members answered
+  group.picture.reset();
+  us.assets->Follow(kGroup);
+  world.Drain();
+  EXPECT_EQ(us.assets->Picture(kGroup), Png(1));
+  EXPECT_EQ(us.Holds().size(), 1u);
 }
 
 TEST_F(GroupAssetsTest, ClosedNothingRunsAndNothingStarts) {

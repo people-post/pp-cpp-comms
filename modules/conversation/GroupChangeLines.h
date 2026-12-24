@@ -33,6 +33,12 @@ Roe<std::optional<std::string>> Append(IThreadStore& store, const std::string& g
                                        const std::string& local_identity);
 
 /**
+ * The line of a change that sets the group's picture or takes it away (G024), from its signer; nothing for a change that
+ * says no picture.
+ */
+Roe<void> AppendPicture(IThreadStore& store, const std::string& group_id, const GroupChange& change);
+
+/**
  * Our removal's line when the roster we hold no longer lists us and no change about us said so (a newer owner statement
  * leaves us out: our removal lost or not here yet): `member_removed` about `local_identity` naming no remover ("You
  * were removed from the group"), from `told_by` (who signed that roster). Returns the thread when the line was added,

@@ -902,6 +902,29 @@ Roe<void> ConversationsFacade::RenameGroupShared(const std::string& group_id, co
   return hub_.Groups().RenameGroupShared(group_id, title);
 }
 
+Roe<void> ConversationsFacade::SetGroupPicture(const std::string& group_id, const std::vector<uint8_t>& file) {
+  const std::shared_ptr<GroupAssets> pictures = hub_.GroupPictures();
+  return pictures ? pictures->SetPicture(group_id, file) : Roe<void>(Error(kGroupPictureUnreachableError));
+}
+
+Roe<void> ConversationsFacade::ClearGroupPicture(const std::string& group_id) {
+  const std::shared_ptr<GroupAssets> pictures = hub_.GroupPictures();
+  return pictures ? pictures->ClearPicture(group_id) : Roe<void>(Error(kGroupPictureUnreachableError));
+}
+
+std::optional<std::vector<uint8_t>> ConversationsFacade::GroupPicture(const std::string& group_id) {
+  const std::shared_ptr<GroupAssets> pictures = hub_.GroupPictures();
+  return pictures ? pictures->Picture(group_id) : std::nullopt;
+}
+
+bool ConversationsFacade::KeepsGroupPictures() {
+  return hub_.GroupPictures() != nullptr;
+}
+
+void ConversationsFacade::SetOnGroupPictureChanged(std::function<void(const std::string& group_id)> callback) {
+  hub_.SetOnGroupPictureChanged(std::move(callback));
+}
+
 Roe<void> ConversationsFacade::RemoveMemberByIdentity(const std::string& group_id, const std::string& member_identity) {
   return hub_.Groups().RemoveMemberByIdentity(group_id, member_identity);
 }

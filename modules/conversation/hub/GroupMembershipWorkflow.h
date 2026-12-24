@@ -118,6 +118,28 @@ public:
    * preset lets rename (Open, any member; Managed, admins): a signed `rename` change to the members.
    */
   Roe<void> RenameGroupShared(const std::string& group_id, const std::string& title);
+  /** Whether we may set the group's picture now, and the change would count (group_roster_sync::DraftPicture). */
+  Roe<void> MaySetPicture(const std::string& group_id);
+  /**
+   * Our signed change that says this picture, held at `relays` (none: taken away), to the members (G024). The owner's
+   * goes the same way, and is folded soon.
+   */
+  Roe<void> SignPicture(const std::string& group_id, const std::optional<content::SealedPicture>& picture,
+                        const std::vector<RelayId>& relays);
+  /** What the roster held here says of the group's picture. */
+  struct PictureNow {
+    /** We are in the group (not left, removed or dissolved). */
+    bool in_group = false;
+    /** The roster can be read; when not, nothing below is known yet. */
+    bool known = false;
+    std::optional<GroupPicture> picture;
+  };
+  PictureNow PictureOf(const std::string& group_id);
+  /** Told when the group's picture may be another one (any thread; GroupAssets follows it). */
+  void SetOnPicture(std::function<void(const std::string& group_id)> on_picture);
+  void NotePicture(const std::string& group_id);
+  /** A change that sets the picture counts now, from a member check's reply: its line, and NotePicture. */
+  void OnPictureApplied(const std::string& group_id, const GroupChange& change);
   /**
    * Owner-only: make `member_identity` an admin or a member again (never the owner: that is a transfer).
    * Re-signs the roster and fans out `member_role_changed` with it; a role it already has changes nothing.
@@ -367,6 +389,8 @@ private:
   ContactsStore& contacts_;
   IdentityStore& identity_;
   IGroupRosterStore& roster_;
+  std::mutex on_picture_mutex_;
+  std::function<void(const std::string&)> on_picture_;
   GroupInviteGate& invite_gate_;
   IGroupMembershipMessaging& messaging_;
   AccountKeyResolver& account_keys_;

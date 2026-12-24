@@ -69,6 +69,8 @@ struct MembershipOutcome {
   std::optional<std::string> admit_group_id;
   std::string admit_invite_nonce;
   std::string admit_member;
+  /** A change that sets this group's picture counts now: its bytes may have to come (GroupAssets::Follow). */
+  std::optional<std::string> picture_group_id;
   /** We own this group and hold changes on top of its statement — fold them (debounced). */
   std::optional<std::string> fold_group_id;
   /**
