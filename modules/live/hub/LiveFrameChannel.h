@@ -92,6 +92,8 @@ public:
   void DropRemoteStream(uint32_t id);
   /** When a fresh frame of `id` last opened (V067), on the channel's clock; 0: none since it was added. */
   int64_t LastFreshFrameMs(uint32_t id) const;
+  /** When a frame of `id` last came that no key of the ring opened, on the channel's clock; 0: none. */
+  int64_t LastUnopenedFrameMsOf(uint32_t id) const;
   /** When a frame last came that no key of the ring opened, on the channel's clock; 0: none. */
   int64_t LastUnopenedFrameMs() const { return last_unopened_ms_.load(std::memory_order_relaxed); }
   /** Frames that came and no key of the ring opened, since the seat was joined (media health; V068). */
@@ -159,6 +161,7 @@ private:
   mutable std::mutex fresh_mu_;
   PublisherFrameFreshness freshness_;
   std::unordered_map<uint32_t, int64_t> last_fresh_ms_;
+  std::unordered_map<uint32_t, int64_t> last_unopened_by_stream_;
   std::atomic<int64_t> last_unopened_ms_{0};
   std::atomic<uint64_t> unopened_frames_{0};
 };

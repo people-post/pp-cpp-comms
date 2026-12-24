@@ -18,7 +18,8 @@ enum class CallControlSender {
   OfferedOrInCall,
   /** A participant invited, ringing or joined, as this device's row of them stands (the initiator too). */
   InCall,
-  /** Someone joined in the call, as this device's row of them stands; the initiator too (the call's key). */
+  /** Someone joined in the call, as this device's row of them stands; the initiator too (the call's key; a refusal at the
+   * hop, which makes a device leave). */
   Joined,
   /** Nobody: not signaling here (the summary is chat history). */
   Nobody,

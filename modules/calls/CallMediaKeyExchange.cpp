@@ -53,13 +53,6 @@ Roe<CallMediaKeyExchange::EpochKey> CallMediaKeyExchange::Rotate(const std::stri
   return Mint(call_id, (*session)->media_epoch + 1);
 }
 
-CallMediaKeyExchange::EpochStep CallMediaKeyExchange::StepFor(const uint32_t current_epoch, const uint32_t key_epoch) {
-  if (key_epoch > current_epoch) {
-    return EpochStep::Advance;
-  }
-  return key_epoch == current_epoch ? EpochStep::Reinstall : EpochStep::Ignore;
-}
-
 Roe<CallMediaKeyExchange::EpochKey> CallMediaKeyExchange::Current(const std::string& call_id) const {
   auto session = sessions_.LoadSession(call_id);
   if (!session || !session->has_value()) {
@@ -142,21 +135,27 @@ bool CallMediaKeyExchange::TakeKey(const std::string& call_id, const uint32_t ep
   return true;
 }
 
-Roe<std::optional<CallMediaKeyExchange::TakenKey>> CallMediaKeyExchange::HandleInbound(
-    const std::string& detail_json, const std::string& sender_identity) {
-  auto key = CallControlCodec::DecodeMediaKey(detail_json);
-  if (!key) {
-    return key.error();
-  }
-  log().info << "Inbound CallMediaKey call_id=" << pp::logging::LogId(key->call_id) << " epoch=" << key->media_epoch
+std::optional<CallKeyOffer> CallMediaKeyExchange::ReadKey(const CallMediaKeyDetail& key,
+                                                          const std::string& sender_identity) const {
+  log().info << "Inbound CallMediaKey call_id=" << pp::logging::LogId(key.call_id) << " epoch=" << key.media_epoch
              << " from=" << pp::logging::LogId(sender_identity);
-  // The key first: the session moves to an epoch only once that epoch's key is here. Moving it first
-  // left a call whose key failed to open on an epoch with no key, which a resend could not repair.
-  if (!TakeKey(key->call_id, key->media_epoch, key->media_key_id, key->media_key_b64, sender_identity,
-               "CallMediaKey")) {
-    return std::optional<TakenKey>{};
+  auto bytes = OpenKey(key.media_key_b64, sender_identity, "CallMediaKey");
+  if (!bytes) {
+    return std::nullopt;
   }
-  return std::optional<TakenKey>{TakenKey{key->call_id, key->media_epoch, key->media_key_id}};
+  return CallKeyOffer{sender_identity, key.media_epoch, key.media_key_id, std::move(*bytes)};
+}
+
+bool CallMediaKeyExchange::Stored(const std::string& call_id, const CallKeyOffer& offer) const {
+  auto key = keys_.LoadEpochKey(call_id, offer.epoch);
+  return key && key->has_value() && **key == offer.key;
+}
+
+Roe<void> CallMediaKeyExchange::Store(const std::string& call_id, const CallKeyOffer& offer) {
+  if (auto put = keys_.PutEpochKey(call_id, offer.epoch, offer.key); !put) {
+    return put.error();
+  }
+  return {};
 }
 
 } // namespace pp::calls

@@ -202,13 +202,17 @@ std::function<void(mesh::MediaDataFrame)> LiveFrameChannel::MakeFrameSink(std::s
     for (const LiveKeyRing::Key& key : open_with) {
       plain = mesh::OpenMediaFrame(key.key, self->frame_context_, key.epoch, frame);
       if (plain) {
-        keys->NoteOpened(frame.stream_id, key.epoch, now); // its sender holds this key (a rotation's hold, V068)
+        keys->NoteOpened(frame.stream_id, key.id, now); // its sender holds this key (a rotation's hold, V068)
         break;
       }
     }
     if (!plain) {
       // The others seal with a key this device lacks (V067: the key moved on without us, or is still on its way).
       self->last_unopened_ms_.store(now, std::memory_order_relaxed);
+      if (self->View()->wanted.contains(frame.stream_id)) {
+        std::lock_guard lock(self->fresh_mu_);
+        self->last_unopened_by_stream_[frame.stream_id] = now;
+      }
       self->unopened_frames_.fetch_add(1, std::memory_order_relaxed);
       static std::atomic<int> decrypt_fail_log{0};
       const int n = decrypt_fail_log.fetch_add(1, std::memory_order_relaxed);
@@ -313,6 +317,13 @@ void LiveFrameChannel::DropRemoteStream(const uint32_t id) {
   std::lock_guard lock(fresh_mu_);
   freshness_.Forget(id);
   last_fresh_ms_.erase(id);
+  last_unopened_by_stream_.erase(id);
+}
+
+int64_t LiveFrameChannel::LastUnopenedFrameMsOf(const uint32_t id) const {
+  std::lock_guard lock(fresh_mu_);
+  const auto it = last_unopened_by_stream_.find(id);
+  return it != last_unopened_by_stream_.end() ? it->second : 0;
 }
 
 int64_t LiveFrameChannel::LastFreshFrameMs(const uint32_t id) const {
@@ -358,6 +369,7 @@ void LiveFrameChannel::ResetStreams() {
   std::lock_guard lock(fresh_mu_);
   freshness_.Clear();
   last_fresh_ms_.clear();
+  last_unopened_by_stream_.clear();
   last_unopened_ms_.store(0, std::memory_order_relaxed);
   unopened_frames_.store(0, std::memory_order_relaxed);
 }

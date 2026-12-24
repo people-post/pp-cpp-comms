@@ -363,6 +363,49 @@ struct CutCall {
   }
 };
 
+/** What a device said over `ms` of a call: `opened` others whose frames open, `unopened` whose frames come and do not. */
+struct OutvotedRun {
+  int asks = 0;
+  bool cut_off = false;
+  bool disconnected = false;
+};
+
+OutvotedRun RunWith(const int opened, const int unopened, const int64_t ms) {
+  constexpr int64_t kStart = 10'000;
+  ParticipantLivenessWatch watch(CallLivenessWindows());
+  Clocks clocks;
+  OutvotedRun run;
+  for (int64_t now = kStart; now <= kStart + ms; now += kParticipantLivenessStepMs) {
+    ParticipantLivenessSample sample;
+    sample.now_ms = now;
+    sample.our_media_live = true;
+    for (int i = 0; i < opened + unopened; ++i) {
+      const std::string who = "account:" + std::to_string(i);
+      const bool opens = i < opened;
+      sample.peers.push_back({who, opens ? now - 40 : kStart, clocks[who], opens ? 0 : now - 40});
+    }
+    sample.last_unopened_ms = unopened > 0 ? now - 40 : 0;
+    const ParticipantLivenessStep step = StepKeeping(watch, sample, clocks);
+    run.asks += step.rejoin ? 1 : 0;
+    run.cut_off = run.cut_off || step.cut_off;
+    run.disconnected = run.disconnected || step.disconnected;
+  }
+  return run;
+}
+
+// MC008: two left out together still hear each other, which does not make their key the call's. They ask back in. A
+// frame that does not open may be anyone's, so it never makes a device leave, nor say it is cut off.
+TEST(ParticipantCutOffTest, HearingNoMoreThanItCannotOpenAsksBackInAndNothingElse) {
+  EXPECT_EQ(RunWith(/*opened=*/1, /*unopened=*/2, 7'000).asks, 0) << "a rotation's gap, and a key's second resend";
+  EXPECT_EQ(RunWith(1, 2, 8'000).asks, 1);
+  EXPECT_EQ(RunWith(1, 1, 8'000).asks, 1) << "as many";
+  EXPECT_EQ(RunWith(3, 1, 120'000).asks, 0) << "one alone on another key: theirs to notice";
+  const OutvotedRun long_run = RunWith(1, 2, 60'000);
+  EXPECT_EQ(long_run.asks, 2) << "a while apart, and no more for a longer while";
+  EXPECT_FALSE(long_run.cut_off);
+  EXPECT_FALSE(long_run.disconnected);
+}
+
 TEST(ParticipantCutOffTest, EveryoneStoppingAtOnceIsOurOwnNetworkNotTheirs) {
   CutCall call;
   call.bob_ms = 10'000;

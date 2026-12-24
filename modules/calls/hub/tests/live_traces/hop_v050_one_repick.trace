@@ -74,12 +74,10 @@
 +15200 C send account:B call_sfu_attach hop=relay2
 +20200 B attach failed
 +20200 B attach failed: tells the owner
-+20200 C fan-out call_leave
 +20200 C report changed
 +20200 C report changed
 +20200 C report media-error
 +20200 C send account:B call_hop_refuse
-+20200 C send account:B call_leave
 +25100 A opened C@1:250
 +25100 A stopped sending
 +25100 B opened none

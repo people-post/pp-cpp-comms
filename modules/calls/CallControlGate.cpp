@@ -18,7 +18,6 @@ CallControlSender WhoMaySend(const CallControlType type) {
     case CallControlType::CallRoster:
     case CallControlType::CallSfuAttach:
     case CallControlType::CallSfuAttachFailed:
-    case CallControlType::CallHopRefuse:
     case CallControlType::CallVideoRefresh:
     case CallControlType::CallCircuitR1:
     case CallControlType::CallPunchOffer:
@@ -29,6 +28,7 @@ CallControlSender WhoMaySend(const CallControlType type) {
     case CallControlType::CallGroupRelay:
       return CallControlSender::InCall;
     case CallControlType::CallMediaKey:
+    case CallControlType::CallHopRefuse:
       return CallControlSender::Joined;
     case CallControlType::CallSummary:
       return CallControlSender::Nobody;

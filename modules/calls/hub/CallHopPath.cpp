@@ -330,26 +330,14 @@ void CallHopPath::EjectParticipantAfterMigrateFailure(const std::string& call_id
   if (identity.empty()) {
     return;
   }
+  // They are told, and leave on their own word: a leave is only ever about its sender (MC008). It answers no one report:
+  // they are out here from now, so one they sent since would be answered by nobody.
+  signals_.Send(call_id, {identity}, LiveSeatRefused{identity, LiveSeatRefusal::NoSharedRelay, {}});
   reports_.Emit(hop_report::MediaError{call_id_, reason, user});
   log().warning << "Ejecting " << pp::logging::LogId(identity) << " after soft-migrate failure: " << reason;
 
-  CallLeaveDetail leave;
-  leave.call_id = call_id;
-  leave.identity = identity;
-  auto detail = CallControlCodec::EncodeLeave(leave);
-  if (detail) {
-    (void)host_.send_direct(identity, CallControlType::CallLeave, *detail, "Left the call");
-  }
-
   notes_.NoteParticipantLeft(call_id, identity);
   OnParticipantGone(call_id, identity);
-
-  if (detail) {
-    auto local = host_.local_account_identity();
-    if (local) {
-      (void)host_.fan_out_joined(call_id, CallControlType::CallLeave, *detail, "Left the call", *local);
-    }
-  }
   reports_.Emit(hop_report::Changed{call_id_});
 }
 
@@ -1406,8 +1394,6 @@ void CallHopPath::RefuseGuest(const hop_path_event::RefuseGuest& refuse_event) {
   const std::string& guest_identity = refuse_event.guest_identity;
   log().info << "CallHopRefuse to guest=" << pp::logging::LogId(guest_identity)
              << " in_reply_to=" << (refuse_event.in_reply_to.empty() ? "(none)" : refuse_event.in_reply_to);
-  signals_.Send(call_id, {guest_identity},
-                LiveSeatRefused{guest_identity, LiveSeatRefusal::NoSharedRelay, refuse_event.in_reply_to});
   std::string display = guest_identity;
   if (auto hit = contacts_.FindByIdentity(guest_identity); hit && hit->has_value()) {
     const std::string title = FormatContactTitle(**hit);

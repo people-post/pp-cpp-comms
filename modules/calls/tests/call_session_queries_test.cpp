@@ -143,9 +143,9 @@ TEST_F(CallSessionQueriesTest, APeerRosterNeverOverridesOurOwnStateNorResurrects
   EXPECT_TRUE((*bob)->media.video_enabled) << "its media follows";
   EXPECT_EQ(StateOf("account:dave"), CallParticipantState::Left) << "not resurrected";
   EXPECT_EQ(StateOf("account:carol"), CallParticipantState::Invited) << "new co-invitee listed";
-  EXPECT_EQ(calls_->LoadSession(kCall).value()->media_epoch, 3u);
+  EXPECT_EQ(calls_->LoadSession(kCall).value()->media_epoch, 1u) << "a key moves the epoch, a roster does not";
 
-  // V053: back in — a join stamped after the one we know; and the epoch never moves back.
+  // V053: back in — a join stamped after the one we know.
   Participant("account:erin", CallParticipantState::Left, 25);
   Participant("account:fay", CallParticipantState::Declined);
   roster.media_epoch = 2;
@@ -153,7 +153,6 @@ TEST_F(CallSessionQueriesTest, APeerRosterNeverOverridesOurOwnStateNorResurrects
                          entry("account:dave", CallParticipantState::Joined, 30, false)};
   ASSERT_TRUE(ApplyCallRosterToStore(*calls_, roster, "account:me"));
   EXPECT_EQ(StateOf("account:erin"), CallParticipantState::Left) << "the old stamp: not back";
-  EXPECT_EQ(calls_->LoadSession(kCall).value()->media_epoch, 3u) << "an older epoch is not the key now";
   roster.participants = {entry("account:erin", CallParticipantState::Joined, 60, false),
                          entry("account:fay", CallParticipantState::Joined, 61, false)};
   ASSERT_TRUE(ApplyCallRosterToStore(*calls_, roster, "account:me"));
@@ -217,6 +216,56 @@ TEST_F(CallSessionQueriesTest, ARosterTakesAJoinedRowOutOnlyOnItsOwnWordOrTheCoo
   roster.media_epoch = 2;
   ASSERT_TRUE(ApplyCallRosterToStore(*calls_, roster, "account:me", "account:ann"));
   EXPECT_EQ(StateOf("account:carol"), CallParticipantState::Left) << "the coordinator's roster";
+}
+
+// The coordinator's Left of someone this device rang back in since is about their stay before: their accept is to come.
+TEST_F(CallSessionQueriesTest, TheCoordinatorsLeftLeavesOurOwnRingAlone) {
+  Participant("account:me", CallParticipantState::Joined, 10);
+  Participant("account:ann", CallParticipantState::Joined, 5);
+  Participant("account:erin", CallParticipantState::Ringing);
+  CallRosterDetail roster;
+  roster.call_id = kCall;
+  roster.media_epoch = 2;
+  CallRosterEntry ann;
+  ann.identity = "account:ann";
+  ann.state = CallParticipantState::Joined;
+  CallRosterEntry erin;
+  erin.identity = "account:erin";
+  erin.state = CallParticipantState::Left;
+  roster.participants = {ann, erin};
+
+  PendingCallInvite invite;
+  invite.call_id = kCall;
+  invite.inviter_identity = "account:me";
+  invite.invitee_identity = "account:erin";
+  invite.expires_at = util::NowUnixMs() + 60'000;
+  ASSERT_TRUE(calls_->UpsertPendingInvite(invite));
+  ASSERT_TRUE(ApplyCallRosterToStore(*calls_, roster, "account:me", "account:ann"));
+  EXPECT_EQ(StateOf("account:erin"), CallParticipantState::Ringing) << "rung by us, not answered yet";
+
+  ASSERT_TRUE(calls_->UpdateInviteStatus(kCall, "account:erin", "accepted"));
+  ASSERT_TRUE(ApplyCallRosterToStore(*calls_, roster, "account:me", "account:ann"));
+  EXPECT_EQ(StateOf("account:erin"), CallParticipantState::Left) << "no answer awaited";
+
+  Participant("account:erin", CallParticipantState::Ringing);
+  invite.inviter_identity = "account:bob";
+  ASSERT_TRUE(calls_->UpsertPendingInvite(invite));
+  ASSERT_TRUE(ApplyCallRosterToStore(*calls_, roster, "account:me", "account:ann"));
+  EXPECT_EQ(StateOf("account:erin"), CallParticipantState::Left) << "another's ring";
+
+  Participant("account:erin", CallParticipantState::Ringing);
+  invite.inviter_identity = "account:me";
+  invite.expires_at = util::NowUnixMs() - 1;
+  ASSERT_TRUE(calls_->UpsertPendingInvite(invite));
+  ASSERT_TRUE(ApplyCallRosterToStore(*calls_, roster, "account:me", "account:ann"));
+  EXPECT_EQ(StateOf("account:erin"), CallParticipantState::Left) << "a ring that ran out";
+
+  Participant("account:erin", CallParticipantState::Removed);
+  invite.expires_at = util::NowUnixMs() + 60'000;
+  ASSERT_TRUE(calls_->UpsertPendingInvite(invite));
+  roster.participants[1].state = CallParticipantState::Joined;
+  ASSERT_TRUE(ApplyCallRosterToStore(*calls_, roster, "account:me", "account:ann"));
+  EXPECT_EQ(StateOf("account:erin"), CallParticipantState::Removed) << "taken out stays out";
 }
 
 TEST_F(CallSessionQueriesTest, CallingEachOtherAndAnEarlyHello) {

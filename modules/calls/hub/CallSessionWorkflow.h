@@ -2,6 +2,7 @@
 
 #include "calls/CallControlCodec.h"
 #include "calls/CallGuests.h"
+#include "calls/CallKeyAuthority.h"
 #include "calls/CallRemovedSet.h"
 #include "calls/CallSummaryLogic.h"
 #include "calls/CallTypes.h"
@@ -248,11 +249,11 @@ public:
   /** The decisions DecideLaterUnread put off: made once readable, or from the live call after a few failed reads. */
   void ResolveUnreadRosters(const std::string& local_identity, int64_t mono_ms);
   /**
-   * The call's media key moved (ours rotated — `origin` Minted —, or a peer's taken in): epochs only move forward — a
-   * newer one is recorded on the session — and the call's media installs it (the current one again too).
+   * A member's CallMediaKey: kept until its roster is here too (one epoch, one sender), then taken or not as one
+   * (MC008, CallKeyAuthority). A device with no key yet takes it at once.
    */
-  void AdoptMediaEpoch(const std::string& call_id, uint32_t epoch, const std::string& key_id,
-                       CallMediaKeyOrigin origin = CallMediaKeyOrigin::Taken);
+  Roe<void> HandleInboundMediaKey(const std::string& detail_json, const std::string& sender_identity,
+                                  const std::string& local_identity);
   /**
    * The direct pair's doorway (live's load_key): a hello's `epoch` is taken when it is the call's current one, or the
    * one before within LiveKeyRing::kPreviousEpochGraceMs of moving on (`now_mono_ms`).
@@ -632,15 +633,54 @@ private:
   int64_t unread_roster_retry_ms_ = 1'000;
   /** The last sweep: a long gap means the app slept, and the alone waits start over. */
   int64_t last_alone_sweep_ms_ = 0;
-  /** An epoch this device rotated to, resent to the members a few times (no ack on the wire). */
-  struct MediaKeyResend {
-    uint32_t epoch = 0;
+  /** The key's coordinator's sends (no ack on the wire): a few after a rotation, then one at a steady pace. */
+  struct PairSends {
     int64_t rotated_at_ms = 0;
+    int64_t last_ms = 0;
+    /** Of those after the rotation. */
     size_t sent = 0;
   };
-  std::unordered_map<std::string, MediaKeyResend> media_key_resends_;
-  /** The key's resends, each with the roster as it stands then. */
-  void ResendRotatedMediaKeys(const std::string& local_identity, int64_t mono_ms);
+  std::unordered_map<std::string, PairSends> pair_sends_;
+  /** The key again, each time with the roster as it stands then. */
+  void ResendPairs(const std::string& local_identity, int64_t mono_ms);
+  /** `key` and this device's roster at its epoch to each of `peers`. */
+  void SendPair(const std::string& call_id, const CallMediaKeyExchange::EpochKey& key,
+                const std::vector<std::string>& peers, const std::string& local_identity);
+
+  // --- Whose key is the call's (MC008) ---
+  /**
+   * Per call this device was in or rung for: the key held and who gave it, what waits for its other half, what is due.
+   * Kept past its part in the call, for the keys it held (CallKeyAuthority::EndStay).
+   */
+  std::map<std::string, CallKeyAuthority> key_authority_;
+  /** `call_id`'s, made of the key it began with here when there is none yet. */
+  CallKeyAuthority& KeyAuthorityOf(const std::string& call_id);
+  /** This device's part in the call is over, or starts afresh. */
+  void EndKeyStay(const std::string& call_id);
+  /** Whether a key for `call_id` is weighed at all: this device is in the call, or being let in. */
+  bool TakesKeysFor(const std::string& call_id, const std::string& local_identity) const;
+  /** `offer`'s key was the call's here before, in this stay or an earlier one. */
+  bool HeldBefore(const std::string& call_id, const CallKeyAuthority& authority, const CallKeyOffer& offer) const;
+  /** Per call: who this device has not heard for the gone window, and has had no word from since. */
+  std::map<std::string, std::set<std::string>> not_heard_;
+  int64_t last_due_step_ms_ = 0;
+  /** `sender`'s key once its roster is here too: taken, or refused (someone taken out is in it: our roster goes back). */
+  void TakePairFrom(const std::string& call_id, const std::string& sender_identity);
+  void TakeKey(const std::string& call_id, const CallKeyOffer& offer, std::set<std::string> without);
+  /** The session moves to the key at `epoch`, stored already, and the call's media installs it. */
+  void MoveToKey(const std::string& call_id, uint32_t epoch, const std::string& key_id, CallMediaKeyOrigin origin);
+  /** `who` is in the call now: the key's coordinator sends them its key. */
+  void NoteJoined(const std::string& call_id, const std::string& who, const std::string& local_identity);
+  /** NoteJoined for everyone joined now who was not in `joined_before` (a roster just applied). */
+  void NoteThoseJoinedSince(const std::string& call_id, const std::vector<std::string>& joined_before,
+                            const std::string& local_identity);
+  /** `by` was taken out of the call or the group: those it alone had said were gone are in it again. */
+  void ReturnThoseMarkedBy(const std::string& call_id, const std::string& by);
+  /** A rotation that is due and does not come: the next in line makes it, and a device that is not next asks back in. */
+  void StepDueRotation(const std::string& local_identity, int64_t mono_ms);
+  bool IsKeyCoordinator(const std::string& call_id, const std::string& identity) const;
+  /** Everyone with a row in `call_id`. */
+  std::set<std::string> IdentitiesOf(const std::string& call_id) const;
   /** The roster of `call_id` at key `epoch`, encoded; none when unreadable (logged). */
   std::optional<std::string> RosterAtEpoch(const std::string& call_id, uint32_t epoch) const;
   /** A guest this device took out of a call, the call_remove resent at the key's resend times while they stay out. */

@@ -34,6 +34,7 @@
 #include <shared_mutex>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 #include "calls/types/Names.h"
@@ -79,6 +80,9 @@ public:
 
   void Add(Rule rule) { rules_.push_back({rule, 0}); }
 
+  /** No rule from now on (what is held stays held until ReleaseHeld). */
+  void Clear() { rules_.clear(); }
+
   /** Drop `share` of the call control of `kinds` (empty: every kind) between any two devices, from `seed`. */
   void SeedDrops(uint32_t seed, double share, std::set<CallControlType> kinds = {}) {
     rng_.seed(seed);
@@ -87,6 +91,9 @@ public:
   }
 
   Fate Judge(const Envelope& env) {
+    if (env.kind) {
+      ++sent_[{*env.kind, env.from, env.to}];
+    }
     for (auto& [rule, used] : rules_) {
       if ((rule.kind && rule.kind != env.kind) || (rule.group_kind && rule.group_kind != env.group_kind) ||
           (rule.from && *rule.from != env.from) || (rule.to && *rule.to != env.to) ||
@@ -108,6 +115,12 @@ public:
     return Fate::Deliver;
   }
 
+  /** How many of `kind` `from` has sent to `to`. */
+  int Sent(CallControlType kind, size_t from, size_t to) const {
+    const auto it = sent_.find({kind, from, to});
+    return it == sent_.end() ? 0 : it->second;
+  }
+
   /** What was dropped or held, one line each ("drop call_roster 2→0"). */
   const std::vector<std::string>& Log() const { return log_; }
 
@@ -123,6 +136,7 @@ private:
   }
 
   std::vector<std::pair<Rule, int>> rules_;
+  std::map<std::tuple<CallControlType, size_t, size_t>, int> sent_;
   std::mt19937 rng_{0};
   std::set<CallControlType> seeded_kinds_;
   double seeded_share_ = 0;
@@ -322,6 +336,14 @@ public:
     ASSERT_TRUE(msg) << msg.error().message;
     Route(from, Id(to), *msg);
     Pump();
+  }
+
+  /** The same, straight to `to` whatever the switchboard's rules say: a copy the relay hands over (again) now. */
+  void Redeliver(size_t from, size_t to, CallControlType kind, const std::string& detail_json) {
+    auto msg = CallControlCodec::BuildSystemMessage(kThreadId, kind, "", detail_json, Id(from));
+    ASSERT_TRUE(msg) << msg.error().message;
+    (void)sides_[to].Deliver(*msg, Id(from));
+    AppRuntime::RunUIAndOwnerTasks();
   }
 
   /** Deliver queued call control by the switchboard's rules; run the owners between rounds. */

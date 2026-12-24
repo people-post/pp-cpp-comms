@@ -22,8 +22,8 @@ ParticipantLivenessSample SampleParticipants(const LiveParticipants& people, con
   sample.peers_known = (in.self.has_value() || in.only.has_value()) && in.people_known;
   for (const LiveParticipant* participant : people.InSession()) {
     if (in.only ? participant->Id() == *in.only : (!in.self || participant->Id() != *in.self)) {
-      sample.peers.push_back(
-          {participant->Id(), in.frame_ms ? in.frame_ms(participant->StreamId()) : 0, participant->Clock()});
+      sample.peers.push_back({participant->Id(), in.frame_ms ? in.frame_ms(participant->StreamId()) : 0,
+                              participant->Clock(), in.unopened_ms ? in.unopened_ms(participant->StreamId()) : 0});
     }
   }
   for (const LiveParticipant* participant : people.Departed()) {

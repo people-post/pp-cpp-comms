@@ -849,7 +849,7 @@ TEST_F(CallHopPathTest, AMemberThatInvitedSomeoneNeverEjectsThem) {
   OnCallsOwner([&] { ASSERT_TRUE(topo_->OnRemoteAcceptJoined("call:eject", 3, "account:D")); });
   AppRuntime::RunUIAndOwnerTasks();
   for (const auto& d : host_->directs) {
-    EXPECT_FALSE(d.type == CallControlType::CallLeave && d.peer_identity == "account:D") << "not ours to eject";
+    EXPECT_FALSE(d.type == CallControlType::CallHopRefuse && d.peer_identity == "account:D") << "not ours to eject";
   }
 }
 
@@ -861,7 +861,8 @@ TEST_F(CallHopPathTest, TheOwnerEjectsAJoinerWhoseMoveFailed) {
   AppRuntime::RunUIAndOwnerTasks();
   bool ejected = false;
   for (const auto& d : host_->directs) {
-    ejected |= d.type == CallControlType::CallLeave && d.peer_identity == "account:D";
+    ejected |= d.type == CallControlType::CallHopRefuse && d.peer_identity == "account:D";
+    EXPECT_NE(d.type, CallControlType::CallLeave) << "a leave is only ever its sender's own";
   }
   EXPECT_TRUE(ejected);
 }
@@ -2139,9 +2140,8 @@ TEST_F(CallHopPathTest, TheOwnerSendsAGuestBackToItsWorkingHopBeforeRefusingIt) 
   EXPECT_EQ(relay_->detach_calls, detaches) << "the group stays where it is";
   for (const auto& d : host_->directs) {
     if (d.type == CallControlType::CallHopRefuse) {
-      EXPECT_EQ(CallControlCodec::DecodeHopRefuse(d.detail_json).value().in_reply_to,
-                "rep-" + std::to_string(kMaxSameHopRetries + 1))
-          << "the refusal names the report it answers";
+      EXPECT_EQ(CallControlCodec::DecodeHopRefuse(d.detail_json).value().in_reply_to, "")
+          << "final: they are out here, so it stands for any report they sent since";
     }
   }
 }

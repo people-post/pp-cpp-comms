@@ -375,11 +375,25 @@ std::vector<RecentCall> RecentCalls(const ICallSessionReader& sessions, const st
 
 } // namespace call_queries
 
+namespace {
+
+/** `local_identity` rang `identity` into the call and waits for the answer. */
+bool RungByUs(const ICallSessionStore& sessions, const std::string& call_id, const std::string& identity,
+              const std::string& local_identity) {
+  auto invite = sessions.LoadPendingInvite(call_id, identity);
+  return invite && invite->has_value() && (*invite)->status == "pending" &&
+         (*invite)->inviter_identity == local_identity &&
+         !CallSessionLogic::IsInviteExpired(**invite, util::NowUnixMs());
+}
+
+} // namespace
+
 Roe<CallRosterApplied> ApplyCallRosterToStore(const ICallSessionStore& sessions, const CallRosterDetail& roster,
-                                              const std::string& local_identity, const std::string& sender_identity) {
+                                              const std::string& local_identity, const std::string& sender_identity,
+                                              const bool with_its_key) {
   CallRosterApplied applied;
   // Someone not joined here yet (their accept reaches only who invited them) says one thing by a roster: that they are
-  // in. The others' rows and the epoch are the word of someone joined.
+  // in. The others' rows are the word of someone joined.
   const bool own_row_only =
       !sender_identity.empty() && !call_queries::SenderIsJoined(sessions, roster.call_id, sender_identity);
   bool coordinators = false; // MC003 4: the key's coordinator's roster, recognised by what it carries
@@ -390,12 +404,8 @@ Roe<CallRosterApplied> ApplyCallRosterToStore(const ICallSessionStore& sessions,
         joined.push_back(entry.identity);
       }
     }
-    coordinators = !sender_identity.empty() && roster.media_epoch >= (*session)->media_epoch &&
+    coordinators = !sender_identity.empty() && (with_its_key || roster.media_epoch >= (*session)->media_epoch) &&
                    CallSessionLogic::SelectEpochCoordinator(joined) == sender_identity;
-    if (roster.media_epoch > (*session)->media_epoch) {
-      (*session)->media_epoch = roster.media_epoch; // epochs only move forward
-      (void)sessions.UpsertSession(**session);
-    }
   }
   for (const CallRosterEntry& entry : roster.participants) {
     if (entry.identity.empty() || (own_row_only && entry.identity != sender_identity)) {
@@ -450,7 +460,10 @@ Roe<CallRosterApplied> ApplyCallRosterToStore(const ICallSessionStore& sessions,
       auto existing = sessions.FindParticipant(roster.call_id, entry.identity);
       const bool joined_here = existing && existing->has_value() && (*existing)->state == CallParticipantState::Joined;
       const bool own_word = entry.identity == sender_identity && entry.state != CallParticipantState::Missed;
-      const bool coordinator_left = coordinators && entry.state == CallParticipantState::Left;
+      // ... but the coordinator's Left of someone this device rang back in since is about the stay before.
+      const bool coordinator_left =
+          coordinators && entry.state == CallParticipantState::Left &&
+          (joined_here || !RungByUs(sessions, roster.call_id, entry.identity, local_identity));
       const bool older_join =
           joined_here && entry.joined_at && (*existing)->joined_at && *entry.joined_at < *(*existing)->joined_at;
       // MC003 1: a Left is its own word or the coordinator's, whatever this device holds of them (taken while they
@@ -461,6 +474,9 @@ Roe<CallRosterApplied> ApplyCallRosterToStore(const ICallSessionStore& sessions,
       if (!may || older_join) {
         applied.demotions_refused.push_back(entry.identity);
         continue;
+      }
+      if (joined_here && entry.state == CallParticipantState::Left && !own_word) {
+        applied.marked_gone.push_back(entry.identity);
       }
     }
     CallParticipant participant;
