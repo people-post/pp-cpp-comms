@@ -466,8 +466,9 @@ protected:
   size_t RunsFolds() {
     const uint64_t before = Epoch();
     alice.groups.ScheduleFold(kGroup);
-    for (size_t round = 0; !folds.empty(); ++round) {
-      if (round >= 10) {
+    size_t rounds = 0;
+    for (; !folds.empty(); ++rounds) {
+      if (rounds >= 10) {
         ADD_FAILURE() << "folds go on";
         break;
       }
@@ -477,6 +478,7 @@ protected:
       job();
     }
     const size_t statements = Epoch() - before;
+    EXPECT_EQ(rounds, std::max<size_t>(statements, 1)) << "none is scheduled once there is nothing left";
     EXPECT_EQ(mail_.size(), statements * 3) << "to Bob, Carol and Zoe each time, and no more";
     return statements;
   }
