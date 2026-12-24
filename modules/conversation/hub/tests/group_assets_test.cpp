@@ -12,6 +12,8 @@
 #include <deque>
 #include <map>
 #include <memory>
+#include <mutex>
+#include <thread>
 #include <utility>
 #include "conversation/types/Names.h"
 
@@ -391,6 +393,89 @@ TEST_F(GroupAssetsTest, ClosedNothingRunsAndNothingStarts) {
   us.assets.reset(); // what is queued finds it gone
   world.Pass(kDayMs);
   EXPECT_TRUE(us.asked.empty());
+}
+
+// Real threads: pictures set, groups looked at, pictures read and the whole closed, all at once. What is left agrees.
+TEST(GroupAssetsThreadsTest, SettingFollowingReadingAndClosingAtOnce) {
+  const auto relay = InMemoryStoreRelay::Make();
+  relay->limits.anyone_allowed = true;
+  relay->Register("account:us");
+  InMemoryGroupAssetStore store;
+  std::mutex mu;
+  std::optional<GroupPicture> counts;
+  std::vector<std::thread> workers;
+  const auto start = [&](std::function<void()> job) {
+    std::lock_guard lock(mu);
+    workers.emplace_back(std::move(job));
+  };
+  GroupAssets assets(
+      store, GroupAssets::Ports{
+                 .relays = []() { return std::vector<GroupAssets::Relay>{{Relay(1), true}}; },
+                 .store =
+                     [&](const RelayId& id) {
+                       return std::make_shared<NodeRelayStore>(
+                           NodeRelayStore::Parts{.relay_id = id,
+                                                 .transport = relay->Transport(),
+                                                 .audience = std::make_shared<FixedRelayAudience>("12D3KooWRelay"),
+                                                 .opener = relay->Opener(),
+                                                 .account_id = "account:us",
+                                                 .sign = test::FakeRelaySigner(),
+                                                 .now_ms = []() { return kStart; }});
+                     },
+                 .groups = []() { return std::vector<std::string>{kGroup}; },
+                 .counted =
+                     [&](const std::string&) {
+                       std::lock_guard lock(mu);
+                       return GroupMembershipWorkflow::PictureNow{.in_group = true, .known = true, .picture = counts};
+                     },
+                 .may_set = [](const std::string&) { return Roe<void>(); },
+                 .sign = [&](const std::string&, const std::optional<content::SealedPicture>& picture,
+                             const std::vector<RelayId>& at) -> Roe<void> {
+                   std::lock_guard lock(mu);
+                   counts = GroupPicture{.version = counts ? counts->version + 1 : 1, .picture = picture, .relays = at};
+                   return {};
+                 },
+                 .changed = [](const std::string&) {},
+                 .post = start,
+                 .later = [](int64_t, std::function<void()>) {},
+                 .now_ms = []() { return kStart; },
+                 .monotonic_ms = []() { return int64_t{0}; }});
+  assets.Start();
+  for (uint8_t n = 1; n <= 8; ++n) {
+    start([&assets, n]() { (void)assets.SetPicture(kGroup, Png(n)); });
+    start([&assets]() { assets.Follow(kGroup); });
+    start([&assets]() { (void)assets.Picture(kGroup); });
+  }
+  const auto join_all = [&]() {
+    for (;;) {
+      std::vector<std::thread> batch;
+      {
+        std::lock_guard lock(mu);
+        batch.swap(workers);
+      }
+      if (batch.empty()) {
+        return;
+      }
+      for (std::thread& worker : batch) {
+        worker.join();
+      }
+    }
+  };
+  join_all();
+  assets.Follow(kGroup);
+  join_all();
+  ASSERT_TRUE(counts && counts->picture);
+  const auto holds = store.ListHolds().value();
+  ASSERT_EQ(holds.size(), 1u) << "every picture that lost was let go";
+  EXPECT_EQ(holds[0].blob_id, counts->picture->blob_id);
+
+  start([&assets]() { (void)assets.SetPicture(kGroup, Png(9)); });
+  start([&assets]() { assets.Close(); });
+  join_all();
+  const int opened = relay->GetsOpened();
+  assets.Follow(kGroup);
+  join_all();
+  EXPECT_EQ(relay->GetsOpened(), opened) << "closed: nothing runs";
 }
 
 } // namespace

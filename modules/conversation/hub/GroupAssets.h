@@ -128,7 +128,7 @@ private:
   /** The file `picture` names, from the relays `ask`. */
   std::optional<std::vector<uint8_t>> Get(const content::SealedPicture& picture, const std::vector<RelayId>& ask);
   void FollowLater(const std::string& group_id, int64_t delay_ms);
-  void KeepHolds(const std::string& group_id, const GroupMembershipWorkflow::PictureNow& counted);
+  void KeepHolds(const std::string& group_id);
   void Renew(const GroupAssetHold& hold, const content::SealedPicture& picture);
   void Release(const GroupAssetHold& hold);
   void LetRunOut(const GroupAssetHold& hold);
@@ -139,6 +139,8 @@ private:
   IGroupAssetStore& store_;
   const Ports ports_;
   const std::shared_ptr<Gate> gate_ = std::make_shared<Gate>();
+  /** A kept file and what counts are read, and the file changed, as one. Taken before the roster's lock. */
+  std::mutex files_mu_;
   mutable std::mutex mu_;
   std::set<BlobId> setting_;
   std::map<std::string, Fetching> fetching_;

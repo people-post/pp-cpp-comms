@@ -160,30 +160,40 @@ void GroupAssets::Run(const std::string& group_id) {
 }
 
 void GroupAssets::LookAt(const std::string& group_id) {
-  const GroupMembershipWorkflow::PictureNow counted = ports_.counted(group_id);
-  if (!counted.known) {
-    return; // no roster to judge by yet: nothing is let go for that
-  }
-  if (counted.in_group) {
+  std::optional<GroupPicture> fetch;
+  {
+    // The file kept is judged by what counts after it was read, and nothing is kept meanwhile: a picture is signed
+    // before its file is kept, so a file seen here is never older than what counts.
+    std::unique_lock files(files_mu_);
     auto kept = store_.Load(group_id, kSlot);
     if (!kept) {
       log().warning << "group asset not read group=" << group_id << ": " << kept.error().message;
       return;
     }
-    const std::optional<SealedPicture> named = counted.picture ? counted.picture->picture : std::nullopt;
-    if (*kept && (!named || (*kept)->blob_id != named->blob_id)) {
-      if (auto removed = store_.Remove(group_id, kSlot); !removed) {
-        log().warning << "group asset not removed group=" << group_id << ": " << removed.error().message;
-        return;
-      }
-      kept->reset();
-      ports_.changed(group_id);
+    const GroupMembershipWorkflow::PictureNow counted = ports_.counted(group_id);
+    if (!counted.known) {
+      return; // no roster to judge by yet: nothing is let go for that
     }
-    if (named && !*kept && !Setting(named->blob_id)) {
-      Fetch(group_id, *counted.picture);
+    if (counted.in_group) {
+      const std::optional<SealedPicture> named = counted.picture ? counted.picture->picture : std::nullopt;
+      const bool shown = *kept && named && (*kept)->blob_id == named->blob_id;
+      if (named && !shown) {
+        fetch = counted.picture;
+      }
+      if (*kept && !shown) {
+        if (auto removed = store_.Remove(group_id, kSlot); !removed) {
+          log().warning << "group asset not removed group=" << group_id << ": " << removed.error().message;
+          return;
+        }
+        files.unlock();
+        ports_.changed(group_id);
+      }
     }
   }
-  KeepHolds(group_id, counted);
+  if (fetch && !Setting(fetch->picture->blob_id)) {
+    Fetch(group_id, *fetch);
+  }
+  KeepHolds(group_id);
 }
 
 // ---- Fetching ----
@@ -241,6 +251,7 @@ void GroupAssets::Fetch(const std::string& group_id, const GroupPicture& picture
     return;
   }
   // It may have been replaced while it came: what is kept is only what counts.
+  std::unique_lock files(files_mu_);
   const GroupMembershipWorkflow::PictureNow counted = ports_.counted(group_id);
   if (!counted.in_group || !counted.picture || !counted.picture->picture ||
       counted.picture->picture->blob_id != picture.picture->blob_id) {
@@ -253,6 +264,7 @@ void GroupAssets::Fetch(const std::string& group_id, const GroupPicture& picture
     log().warning << "group asset not kept group=" << group_id << ": " << saved.error().message;
     return;
   }
+  files.unlock();
   ports_.changed(group_id);
 }
 
@@ -356,7 +368,12 @@ Roe<void> GroupAssets::SetPicture(const std::string& group_id, const std::vector
     done(); // it does not count: its hold goes
     return signed_;
   }
-  if (auto saved = store_.Save({.group_id = group_id, .slot = kSlot, .blob_id = blob_id, .bytes = file}); saved) {
+  Roe<void> saved;
+  {
+    std::lock_guard files(files_mu_);
+    saved = store_.Save({.group_id = group_id, .slot = kSlot, .blob_id = blob_id, .bytes = file});
+  }
+  if (saved) {
     ports_.changed(group_id);
   } else {
     log().warning << "group asset not kept group=" << group_id << ": " << saved.error().message;
@@ -390,20 +407,32 @@ std::optional<std::vector<uint8_t>> GroupAssets::Picture(const std::string& grou
 
 // ---- What our account holds ----
 
-void GroupAssets::KeepHolds(const std::string& group_id, const GroupMembershipWorkflow::PictureNow& counted) {
+void GroupAssets::KeepHolds(const std::string& group_id) {
   auto holds = store_.ListHolds();
   if (!holds) {
     log().warning << "group asset holds not read: " << holds.error().message;
     return;
   }
+  std::erase_if(*holds, [this, &group_id](const GroupAssetHold& hold) {
+    return hold.group_id != group_id || hold.slot != kSlot || Setting(hold.blob_id);
+  });
+  if (holds->empty()) {
+    return;
+  }
+  // Read only now: a picture no longer being set was signed before, so what counts knows it.
+  const GroupMembershipWorkflow::PictureNow counted = ports_.counted(group_id);
+  if (!counted.known) {
+    return;
+  }
+  const std::optional<SealedPicture> named = counted.picture ? counted.picture->picture : std::nullopt;
   for (const GroupAssetHold& hold : *holds) {
-    if (hold.group_id != group_id || hold.slot != kSlot || Setting(hold.blob_id) || Closing()) {
-      continue;
+    if (Closing()) {
+      return;
     }
     if (!counted.in_group) {
       LetRunOut(hold);
-    } else if (counted.picture && counted.picture->picture && counted.picture->picture->blob_id == hold.blob_id) {
-      Renew(hold, *counted.picture->picture);
+    } else if (named && named->blob_id == hold.blob_id) {
+      Renew(hold, *named);
     } else {
       Release(hold);
     }
