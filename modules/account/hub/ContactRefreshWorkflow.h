@@ -1,7 +1,7 @@
 #pragma once
 
 #include "account/types/ContactRefreshResult.h"
-#include "core/people/AccountKeyResolver.h"
+#include "core/net/AccountKeyResolver.h"
 #include "account/hub/ContactCardExchange.h"
 #include "core/people/ContactsStore.h"
 #include "core/people/PeerCards.h"
@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 #include "account/types/Names.h"
+#include "core/directory/DirectoryWords.h"
 
 namespace pp::account {
 
@@ -50,7 +51,7 @@ struct ContactRefreshInputs {
   /** A device answered now, or a relay's stored card was kept: the kept card's nickname is the newest word. */
   bool card_fresh = false;
   /** The answering relay's row; merged only when its answer verified (`hit_keys_verified`). */
-  std::optional<mesh::DirectoryHit> hit;
+  std::optional<core::DirectoryHit> hit;
   /**
    * The answer verified against the contact's Account ID (its keys, or the card it carried, were kept): only then is
    * the row used at all — its name, photo, addresses and Account ID. An unverified relay answer contributes nothing.

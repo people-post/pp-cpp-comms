@@ -10,7 +10,7 @@
 #include "common/Utilities.h"
 #include "delivery/types/RelayStreamKey.h"
 #include "common/runtime/AppRuntime.h"
-#include "core/people/AccountKeyResolver.h"
+#include "core/net/AccountKeyResolver.h"
 #include "core/people/DirectoryShadowCache.h"
 #include "core/crypto/CryptoConstants.h"
 #include "core/crypto/CryptoUtil.h"

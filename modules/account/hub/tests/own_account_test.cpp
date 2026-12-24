@@ -7,7 +7,7 @@
 // photo and our locator say what they did. No AppRuntime: what is posted does not run.
 #include "account/hub/OwnAccount.h"
 
-#include "core/people/AccountKeyResolver.h"
+#include "core/net/AccountKeyResolver.h"
 #include "account/hub/AccountLockerWorkflow.h"
 #include "core/error/AppError.h"
 #include "account/ContactLocator.h"
@@ -30,6 +30,7 @@
 #include <string>
 #include <vector>
 #include "account/types/Names.h"
+#include "core/directory/DirectoryWords.h"
 
 namespace pp::account {
 namespace {
@@ -65,10 +66,10 @@ std::shared_ptr<Lines> CapturedLines() {
 }
 
 /** No directory: the key resolver never looks anyone up here. */
-class NoDirectory : public mesh::IDirectoryClient {
+class NoDirectory : public core::IPeopleDirectory {
 public:
-  Roe<std::vector<mesh::DirectoryHit>> SearchPeople(const std::string&) override { return Error("none"); }
-  Roe<mesh::DirectoryHit> LookupByAccount(const std::string&) override { return Error("none"); }
+  Roe<std::vector<core::DirectoryHit>> SearchPeople(const std::string&) override { return Error("none"); }
+  Roe<core::DirectoryHit> LookupByAccount(const std::string&) override { return Error("none"); }
 };
 
 class OwnAccountTest : public ::testing::Test {
@@ -125,11 +126,11 @@ protected:
 
   /** A contact the address book knows by its Account ID. */
   void AddContact(const std::string& account_id) {
-    mesh::DirectoryHit hit;
+    core::DirectoryHit hit;
     hit.hit_id = account_id;
     hit.account_id = account_id;
     hit.nickname = "someone";
-    hit.ids = {{mesh::ContactIdKind::Account, account_id, true}};
+    hit.ids = {{core::ContactIdKind::Account, account_id, true}};
     auto added = contacts_->AddFromDirectoryHit(hit);
     ASSERT_TRUE(static_cast<bool>(added)) << added.error().message;
   }

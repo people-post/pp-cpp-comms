@@ -1,6 +1,6 @@
 #include "account/hub/ContactRefreshWorkflow.h"
 
-#include "core/people/types/DirectoryJson.h"
+#include "core/directory/DirectoryCodecs.h"
 
 #include "core/people/tests/TestAccount.h"
 #include "core/people/AccountCard.h"
@@ -32,10 +32,10 @@ using Asked = std::vector<std::string>;
 using Ask = ContactRefreshResult::RelayAsk;
 
 /** No directory: the key resolver never looks anyone up here (the workflow asks relays itself). */
-class NoDirectory : public mesh::IDirectoryClient {
+class NoDirectory : public core::IPeopleDirectory {
 public:
-  Roe<std::vector<mesh::DirectoryHit>> SearchPeople(const std::string&) override { return Error("none"); }
-  Roe<mesh::DirectoryHit> LookupByAccount(const std::string&) override { return Error("none"); }
+  Roe<std::vector<core::DirectoryHit>> SearchPeople(const std::string&) override { return Error("none"); }
+  Roe<core::DirectoryHit> LookupByAccount(const std::string&) override { return Error("none"); }
 };
 
 Error Down() {
@@ -125,12 +125,12 @@ protected:
 
   /** Bob as a QR code adds him: his Account ID and a device (and the locator's relay, if any). */
   std::string AddBobByQr(const std::string& locator_relay = {}) {
-    mesh::DirectoryHit hit;
+    core::DirectoryHit hit;
     hit.hit_id = bob_.account_id;
     hit.account_id = bob_.account_id;
     hit.nickname = "bob";
-    hit.ids = {{mesh::ContactIdKind::Account, bob_.account_id, true}};
-    hit.endpoints = {mesh::DirectoryEndpoint{.peer_id = test::PeerIdOf("QmBobPhone")}};
+    hit.ids = {{core::ContactIdKind::Account, bob_.account_id, true}};
+    hit.endpoints = {core::DirectoryDevice{.peer_id = test::PeerIdOf("QmBobPhone")}};
     auto added = contacts_->AddFromDirectoryHit(hit);
     EXPECT_TRUE(added) << added.error().message;
     if (!added) {
@@ -144,16 +144,16 @@ protected:
 
   /** A relay's row for Bob, its keys his own (and, given one, the card he registered there). */
   StoredAccountRow RelayBob(std::optional<AccountCard> card = std::nullopt) {
-    mesh::DirectoryHit hit;
+    core::DirectoryHit hit;
     hit.hit_id = bob_.account_id;
     hit.account_id = bob_.account_id;
     hit.nickname = "Bob D.";
-    hit.ids = {{mesh::ContactIdKind::Account, bob_.account_id, true}};
+    hit.ids = {{core::ContactIdKind::Account, bob_.account_id, true}};
     hit.signing_public_key_b64 = bob_.TypedSigningPublicB64();
     hit.kem_public_key_b64 = bob_.TypedKemPublicB64();
     hit.kem_binding_b64 = bob_.KemBindingB64();
-    hit.icon = mesh::ProfileIconRef{"https://cdn.example/avatars/bob.png", "bob-photo", ""};
-    hit.endpoints = {mesh::DirectoryEndpoint{
+    hit.icon = core::ProfileIconRef{"https://cdn.example/avatars/bob.png", "bob-photo", ""};
+    hit.endpoints = {core::DirectoryDevice{
         .peer_id = test::PeerIdOf("QmBobPhone"), .multiaddrs = {"/ip4/192.0.2.7/udp/4001/quic-v1"}, .updated_at = 5}};
     StoredAccountRow row{.hit = std::move(hit)};
     if (card) {
@@ -172,7 +172,7 @@ protected:
   Contact Stored(const std::string& contact_id) { return **contacts_->Get(contact_id); }
   ContactRelayView PageRelay(const std::string& contact_id) { return workflow_->PreferredRelay(Stored(contact_id)); }
   bool HasKemKey(const std::string& account_id) {
-    return kem_.Get(ContactIdKindToString(mesh::ContactIdKind::Account), account_id).has_value();
+    return kem_.Get(ContactIdKindToString(core::ContactIdKind::Account), account_id).has_value();
   }
 
   std::filesystem::path dir_;
@@ -278,7 +278,7 @@ TEST_F(ContactRefreshWorkflowTest, TheDevicesCardAndTheRelaysRowMerge) {
   EXPECT_EQ(stored.remote.nickname, "Bob B.") << "the newest card names the account, not the relay's row";
   bool laptop = false;
   bool phone_addressed = false;
-  for (const mesh::DirectoryEndpoint& row : stored.remote.endpoints) {
+  for (const core::DirectoryDevice& row : stored.remote.endpoints) {
     laptop = laptop || row.peer_id == test::PeerIdOf("QmBobLaptop");
     phone_addressed = phone_addressed || (row.peer_id == test::PeerIdOf("QmBobPhone") && !row.multiaddrs.empty());
   }
@@ -327,7 +327,7 @@ TEST_F(ContactRefreshWorkflowTest, RelayKeysThatDoNotMatchTheAccountIdContribute
   forged.hit.kem_public_key_b64 = mallory_.TypedKemPublicB64();
   forged.hit.kem_binding_b64 = mallory_.KemBindingB64();
   forged.hit.nickname = "Mallory";
-  forged.hit.icon = mesh::ProfileIconRef{"https://evil.example/mallory.png", "mallory-photo", ""};
+  forged.hit.icon = core::ProfileIconRef{"https://evil.example/mallory.png", "mallory-photo", ""};
   Answers(kOurs, forged);
 
   const ContactRefreshResult alone = Refresh(id);
@@ -394,7 +394,7 @@ TEST_F(ContactRefreshWorkflowTest, AnAnswerForAnotherAccountIsNotUsedAtAll) {
   const std::string id = AddBobByQr();
   StoredAccountRow other = RelayBob();
   other.hit.account_id = mallory_.account_id;
-  other.hit.ids = {{mesh::ContactIdKind::Account, mallory_.account_id, true}};
+  other.hit.ids = {{core::ContactIdKind::Account, mallory_.account_id, true}};
   other.hit.signing_public_key_b64 = mallory_.TypedSigningPublicB64();
   other.hit.kem_public_key_b64 = mallory_.TypedKemPublicB64();
   other.hit.kem_binding_b64 = mallory_.KemBindingB64();
@@ -440,7 +440,7 @@ TEST_F(ContactRefreshWorkflowTest, AContactWithoutAnAccountIdAsksNoOne) {
   ASSERT_TRUE(empty);
   Contact other = *empty;
   other.remote.nickname = "bob";
-  other.remote.ids = {{mesh::ContactIdKind::Custom, "custom:bob", true}};
+  other.remote.ids = {{core::ContactIdKind::Custom, "custom:bob", true}};
   SyncContactMirrors(other);
   auto added = contacts_->Upsert(other);
   ASSERT_TRUE(added) << added.error().message;
@@ -532,8 +532,8 @@ TEST(MergeContactRefreshTest, TheUsersOwnFieldsAreNeverTouched) {
   contact.local.display_name = "My Bob";
   contact.local.trust = TrustLevel::Friendly;
   contact.remote.nickname = "bob";
-  contact.remote.ids = {{mesh::ContactIdKind::Account, "account:bob", true}};
-  mesh::DirectoryHit hit;
+  contact.remote.ids = {{core::ContactIdKind::Account, "account:bob", true}};
+  core::DirectoryHit hit;
   hit.account_id = "account:bob";
   hit.nickname = "Bob D.";
   ContactRefreshResult result;
@@ -549,12 +549,12 @@ TEST(MergeContactRefreshTest, AnUnverifiedRelayRowContributesNothing) {
   Contact contact;
   contact.id = "c1";
   contact.remote.nickname = "bob";
-  contact.remote.ids = {{mesh::ContactIdKind::Account, "account:bob", true}};
-  mesh::DirectoryHit hit;
+  contact.remote.ids = {{core::ContactIdKind::Account, "account:bob", true}};
+  core::DirectoryHit hit;
   hit.account_id = "account:bob";
   hit.nickname = "Mallory";
-  hit.icon = mesh::ProfileIconRef{"https://evil.example/m.png", "m", ""};
-  hit.endpoints = {mesh::DirectoryEndpoint{.peer_id = "QmMallory", .multiaddrs = {"/ip4/192.0.2.9/udp/1/quic-v1"}}};
+  hit.icon = core::ProfileIconRef{"https://evil.example/m.png", "m", ""};
+  hit.endpoints = {core::DirectoryDevice{.peer_id = "QmMallory", .multiaddrs = {"/ip4/192.0.2.9/udp/1/quic-v1"}}};
   ContactRefreshResult result;
   const Contact merged = MergeContactRefresh(contact, ContactRefreshInputs{.hit = hit}, kNow, result);
   EXPECT_EQ(merged.remote.nickname, "bob");

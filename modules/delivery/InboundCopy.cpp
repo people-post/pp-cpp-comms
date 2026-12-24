@@ -1,6 +1,6 @@
 #include "delivery/InboundCopy.h"
 
-#include "core/people/types/DirectoryJson.h"
+#include "core/directory/DirectoryCodecs.h"
 #include "delivery/types/Names.h"
 
 namespace pp::delivery {
@@ -25,7 +25,7 @@ Roe<ByteVector> CopyKemPrivateKey(const RelayEnvelope& envelope, const LocalKeys
 
 DirectChatTarget InboundTargetFromEnvelope(const RelayEnvelope& envelope) {
   DirectChatTarget target;
-  target.peer_identity_kind = ContactIdKindToString(mesh::ContactIdKind::Account);
+  target.peer_identity_kind = ContactIdKindToString(core::ContactIdKind::Account);
   target.peer_identity_value = envelope.sender_contact_id;
   target.channel = envelope.route.channel;
   return target;

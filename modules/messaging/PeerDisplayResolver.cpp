@@ -7,6 +7,7 @@
 
 #include <utility>
 #include "messaging/types/Names.h"
+#include "core/directory/DirectoryWords.h"
 
 namespace pp::messaging {
 
@@ -22,7 +23,7 @@ PeerDisplayLabel PeerDisplayResolver::ResolveDirectPeer(const std::string& peer_
     return label;
   }
 
-  std::optional<mesh::ContactIdKind> kind;
+  std::optional<core::ContactIdKind> kind;
   if (!peer_identity_kind.empty()) {
     kind = ContactIdKindFromString(peer_identity_kind);
   }
@@ -127,7 +128,7 @@ PeerDisplayLabel PeerDisplayResolver::ResolveSender(const std::string& sender_co
     }
   }
   // Sender may be a raw Account ID (inbound stranger threads).
-  return ResolveDirectPeer(ContactIdKindToString(mesh::ContactIdKind::Account), sender_contact_id);
+  return ResolveDirectPeer(ContactIdKindToString(core::ContactIdKind::Account), sender_contact_id);
 }
 
 } // namespace pp::messaging

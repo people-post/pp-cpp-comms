@@ -2,7 +2,7 @@
 
 #include "delivery/EnvelopeSigner.h"
 #include "core/error/AppError.h"
-#include "core/people/types/DirectoryJson.h"
+#include "core/directory/DirectoryCodecs.h"
 #include "common/Utilities.h"
 #include "delivery/types/Names.h"
 
@@ -31,7 +31,7 @@ Roe<bool> InboundSender::Verify(const RelayEnvelope& envelope, const DirectChatT
 
 SenderSignatureCheck InboundSender::Check(const RelayEnvelope& envelope, const DirectChatTarget& target) const {
   SenderSignatureCheck check;
-  if (target.peer_identity_kind != ContactIdKindToString(mesh::ContactIdKind::Account) ||
+  if (target.peer_identity_kind != ContactIdKindToString(core::ContactIdKind::Account) ||
       envelope.sender_device.empty()) {
     check.error = "Envelope names no sending device of an account";
     return check;

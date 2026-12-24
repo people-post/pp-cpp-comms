@@ -13,7 +13,7 @@
 #include "core/error/AppError.h"
 #include "delivery/types/MessagingJson.h"
 #include "delivery/types/MessagingLimits.h"
-#include "core/people/types/DirectoryJson.h"
+#include "core/directory/DirectoryCodecs.h"
 #include "core/people/types/IContactTrustAccess.h"
 #include "core/people/types/ShortPersonId.h"
 
@@ -710,7 +710,7 @@ void ThreadReceivePipeline::ProcessGroup(const RelayEnvelope& envelope, const st
   const std::string numbering = CopyNumbering(envelope);
 
   DirectChatTarget inbound_target;
-  inbound_target.peer_identity_kind = ContactIdKindToString(mesh::ContactIdKind::Account);
+  inbound_target.peer_identity_kind = ContactIdKindToString(core::ContactIdKind::Account);
   inbound_target.peer_identity_value = envelope.sender_contact_id;
   inbound_target.channel = ThreadChannel::E2ePublic;
 

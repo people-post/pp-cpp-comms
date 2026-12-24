@@ -8,6 +8,7 @@
 #include <map>
 #include <memory>
 #include "messaging/types/Names.h"
+#include "core/directory/DirectoryWords.h"
 
 namespace pp::messaging {
 namespace {
@@ -19,9 +20,9 @@ protected:
     std::filesystem::create_directories(data_dir_);
     contacts_ = std::make_unique<ContactsStore>(data_dir_.string());
     PeerDisplaySources sources;
-    sources.directory = [this](const std::string& id) -> std::optional<mesh::DirectoryHit> {
+    sources.directory = [this](const std::string& id) -> std::optional<core::DirectoryHit> {
       auto it = directory_.find(id);
-      return it == directory_.end() ? std::nullopt : std::optional<mesh::DirectoryHit>(it->second);
+      return it == directory_.end() ? std::nullopt : std::optional<core::DirectoryHit>(it->second);
     };
     sources.group_title = [this](const std::string& group_id) -> std::optional<std::string> {
       auto it = groups_.find(group_id);
@@ -37,7 +38,7 @@ protected:
 
   std::filesystem::path data_dir_;
   std::unique_ptr<ContactsStore> contacts_;
-  std::map<std::string, mesh::DirectoryHit> directory_;
+  std::map<std::string, core::DirectoryHit> directory_;
   std::map<std::string, std::string> groups_;
   std::unique_ptr<PeerDisplayResolver> resolver_;
 };
@@ -49,7 +50,7 @@ TEST_F(PeerDisplayResolverTest, AvatarSeedIsTheAccountIdOnEverySurface) {
   Contact contact;
   contact.id = "c1";
   contact.display_name = "Alice Example";
-  contact.ids = {{mesh::ContactIdKind::Account, account, true}};
+  contact.ids = {{core::ContactIdKind::Account, account, true}};
   ASSERT_TRUE(contacts_->Upsert(contact));
   Thread thread;
   thread.kind = ThreadKind::Direct;
@@ -74,10 +75,10 @@ TEST_F(PeerDisplayResolverTest, PrefersContactThenDirectoryThenShortId) {
   EXPECT_EQ(raw.trust, PeerLabelTrust::RawId);
   EXPECT_EQ(raw.title, "account:lHaE…");
 
-  mesh::DirectoryHit hit;
+  core::DirectoryHit hit;
   hit.nickname = "alice";
   hit.account_id = thread.peer_identity_value;
-  hit.ids = {{mesh::ContactIdKind::Account, thread.peer_identity_value, true}};
+  hit.ids = {{core::ContactIdKind::Account, thread.peer_identity_value, true}};
   directory_[thread.peer_identity_value] = hit;
   PeerDisplayLabel unverified = resolver_->ResolveThread(thread);
   EXPECT_EQ(unverified.trust, PeerLabelTrust::DirectoryUnverified);

@@ -97,6 +97,7 @@
 #include <string>
 #include <unordered_set>
 #include "messaging/types/Names.h"
+#include "core/directory/DirectoryWords.h"
 
 namespace pp::content {
 class NodeRelayStore;
@@ -734,7 +735,7 @@ public:
   void DeleteUploadedCopy(const ThreadMessage& message);
   std::string ContactIconLocalPath(const Contact& contact);
   std::string IdentityIconLocalPath(const std::string& identity);
-  void EnsureDirectoryHitIconCached(const mesh::DirectoryHit& hit);
+  void EnsureDirectoryHitIconCached(const core::DirectoryHit& hit);
   void EnsureContactIconCached(const Contact& contact);
   /**
    * When the contact's last directory answer is older than ContactProfileRefresh::kStaleMs, looks it up

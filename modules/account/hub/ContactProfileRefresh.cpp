@@ -7,7 +7,7 @@
 
 namespace pp::account {
 
-ContactProfileRefresh::ContactProfileRefresh(ContactsStore& contacts, mesh::IDirectoryClient& directory)
+ContactProfileRefresh::ContactProfileRefresh(ContactsStore& contacts, IPeopleDirectory& directory)
     : contacts_(contacts), directory_(directory) {}
 
 bool ContactProfileRefresh::Due(const Contact& contact, const int64_t now_ms, const int64_t mono_ms,

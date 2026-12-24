@@ -1,7 +1,7 @@
 #include "conversation/PeerDirectRequestChat.h"
 
 #include "delivery/types/MessageRecordTypes.h"
-#include "core/people/types/DirectoryJson.h"
+#include "core/directory/DirectoryCodecs.h"
 #include "core/crypto/AttachmentContentHash.h"
 #include "delivery/ChatPayloadCodec.h"
 #include "delivery/PeerRequestAuth.h"
@@ -15,7 +15,7 @@ namespace pp::conversation::PeerDirectRequestChat {
 Roe<Thread> RequesterDirectThread(const IThreadCatalog& catalog, const std::string& requester_account_id,
                                   const ThreadChannel channel) {
   DirectChatTarget target;
-  target.peer_identity_kind = ContactIdKindToString(mesh::ContactIdKind::Account);
+  target.peer_identity_kind = ContactIdKindToString(core::ContactIdKind::Account);
   target.peer_identity_value = requester_account_id;
   target.channel = channel;
 

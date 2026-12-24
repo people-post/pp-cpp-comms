@@ -1,6 +1,6 @@
 #include "account/hub/OwnAccount.h"
 
-#include "core/people/AccountKeyResolver.h"
+#include "core/net/AccountKeyResolver.h"
 #include "account/hub/OwnProfileIconSync.h"
 #include "account/hub/ProviderRegistrations.h"
 #include "delivery/hub/MyRelaysWorkflow.h"
@@ -32,6 +32,7 @@
 
 #include "account/types/Names.h"
 #include "delivery/OurNodeRelays.h"
+#include "core/directory/DirectoryWords.h"
 
 namespace pp::account {
 
@@ -118,7 +119,7 @@ void OwnAccount::Open(const std::string& profile_data_dir) {
         auto card = own->Card(util::NowUnixMs());
         return card ? card->devices.size() : 0;
       },
-      [](const std::string& profile_dir, const std::string& key, const mesh::ProfileIconRef& icon) {
+      [](const std::string& profile_dir, const std::string& key, const core::ProfileIconRef& icon) {
         return FetchProfileIcon(profile_dir, key, icon);
       },
       []() { return util::MonotonicNowMs(); });

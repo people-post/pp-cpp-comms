@@ -8,6 +8,7 @@
 #include "common/runtime/AppRuntime.h"
 #include "common/LogText.h"
 #include "delivery/types/Names.h"
+#include "core/directory/DirectoryWords.h"
 
 #include <algorithm>
 #include <atomic>
@@ -249,7 +250,7 @@ void AccountCardService::NoteDevice(const std::string& account_id, const std::st
 }
 
 void AccountCardService::AddDevicesToContact(const PeerCardRecord& record) {
-  auto found = contacts_.FindByIdentity(record.keys.account_id, mesh::ContactIdKind::Account);
+  auto found = contacts_.FindByIdentity(record.keys.account_id, core::ContactIdKind::Account);
   if (!found || !*found) {
     return;
   }
@@ -257,9 +258,9 @@ void AccountCardService::AddDevicesToContact(const PeerCardRecord& record) {
   bool changed = false;
   for (const std::string& peer_id : record.devices) {
     const bool listed = std::any_of(contact.remote.endpoints.begin(), contact.remote.endpoints.end(),
-                                    [&](const mesh::DirectoryEndpoint& row) { return row.peer_id == peer_id; });
+                                    [&](const core::DirectoryDevice& row) { return row.peer_id == peer_id; });
     if (!listed) {
-      contact.remote.endpoints.push_back(mesh::DirectoryEndpoint{.peer_id = peer_id});
+      contact.remote.endpoints.push_back(core::DirectoryDevice{.peer_id = peer_id});
       changed = true;
     }
   }

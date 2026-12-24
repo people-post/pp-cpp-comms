@@ -11,7 +11,7 @@
 #include "core/people/tests/TestAccount.h"
 
 #include "delivery/types/RelayStreamKey.h"
-#include "core/people/types/DirectoryJson.h"
+#include "core/directory/DirectoryCodecs.h"
 #include "common/Utilities.h"
 
 #include <gtest/gtest.h>
@@ -92,7 +92,7 @@ struct Side {
   void Know(const Side& peer) { cards[peer.account] = peer.keys.DeviceCard(); }
 
   Thread DirectThreadTo(const Side& peer) {
-    DirectChatTarget target{.peer_identity_kind = ContactIdKindToString(mesh::ContactIdKind::Account),
+    DirectChatTarget target{.peer_identity_kind = ContactIdKindToString(core::ContactIdKind::Account),
                             .peer_identity_value = peer.account,
                             .channel = ThreadChannel::E2ePublic};
     auto thread = store.FindOrCreateDirectThread(target, "", "peer");

@@ -2,7 +2,7 @@
 
 #include "delivery/IAccountCardExchange.h"
 #include "delivery/types/Audience.h"
-#include "core/people/AccountKeyResolver.h"
+#include "core/net/AccountKeyResolver.h"
 #include "core/people/OwnCards.h"
 #include "core/people/ContactsStore.h"
 #include "core/people/IdentityStore.h"

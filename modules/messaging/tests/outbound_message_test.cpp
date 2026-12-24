@@ -14,7 +14,7 @@
 #include "messaging/testing/TestAccount.h"
 #include "delivery/types/MessagingLimits.h"
 #include "delivery/types/RelayStreamKey.h"
-#include "core/people/types/DirectoryJson.h"
+#include "core/directory/DirectoryCodecs.h"
 #include "common/Utilities.h"
 #include "core/crypto/CryptoConstants.h"
 #include "core/crypto/CryptoUtil.h"
@@ -67,7 +67,7 @@ struct Device {
 
   Thread DirectThreadTo(const Device& peer, ThreadChannel channel) {
     DirectChatTarget target;
-    target.peer_identity_kind = ContactIdKindToString(mesh::ContactIdKind::Account);
+    target.peer_identity_kind = ContactIdKindToString(core::ContactIdKind::Account);
     target.peer_identity_value = peer.keys.account_id;
     target.channel = channel;
     auto thread = store->FindOrCreateDirectThread(target, "", "peer");

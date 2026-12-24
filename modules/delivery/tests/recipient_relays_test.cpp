@@ -1,6 +1,6 @@
 #include "delivery/RecipientRelays.h"
 
-#include "core/people/AccountKeyResolver.h"
+#include "core/net/AccountKeyResolver.h"
 #include "core/people/DeviceFeatures.h"
 #include "core/people/testing/InMemoryPeerCards.h"
 #include "core/people/tests/TestAccount.h"
@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "delivery/types/Names.h"
+#include "core/directory/DirectoryWords.h"
 
 namespace pp::delivery {
 namespace {
@@ -26,10 +27,10 @@ constexpr const char kBobsOld[] = "https://old.example/api/relay";
 constexpr const char kBobsNew[] = "https://new.example/api/relay";
 constexpr const char kLocators[] = "https://qr.example/api/relay";
 
-class NoDirectory : public mesh::IDirectoryClient {
+class NoDirectory : public core::IPeopleDirectory {
 public:
-  Roe<std::vector<mesh::DirectoryHit>> SearchPeople(const std::string&) override { return Error("none"); }
-  Roe<mesh::DirectoryHit> LookupByAccount(const std::string&) override { return Error("none"); }
+  Roe<std::vector<core::DirectoryHit>> SearchPeople(const std::string&) override { return Error("none"); }
+  Roe<core::DirectoryHit> LookupByAccount(const std::string&) override { return Error("none"); }
 };
 
 using Origins = std::vector<std::string>;

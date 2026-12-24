@@ -1,7 +1,7 @@
 #include "account/hub/ContactCardExchange.h"
 
 #include "common/ValueJson.h"
-#include "core/people/types/DirectoryJson.h"
+#include "core/directory/DirectoryCodecs.h"
 #include "core/people/types/KeyCard.h"
 #include "core/net/OrgBackendClientsImpl.h"
 #include "core/net/certificate/RelayOrigins.h"
@@ -19,8 +19,8 @@ namespace pp::account {
 
 namespace {
 
-std::string IdOfKind(const Contact& contact, mesh::ContactIdKind kind) {
-  for (const mesh::ContactId& id : contact.remote.ids) {
+std::string IdOfKind(const Contact& contact, core::ContactIdKind kind) {
+  for (const core::ContactId& id : contact.remote.ids) {
     if (id.kind == kind && !id.value.empty()) {
       return id.value;
     }
@@ -30,8 +30,8 @@ std::string IdOfKind(const Contact& contact, mesh::ContactIdKind kind) {
 
 std::vector<std::string> ContactDevices(const Contact& contact) {
   std::vector<std::string> devices;
-  for (const mesh::ContactId& id : contact.remote.ids) {
-    if (id.kind == mesh::ContactIdKind::PeerId && !id.value.empty()) {
+  for (const core::ContactId& id : contact.remote.ids) {
+    if (id.kind == core::ContactIdKind::PeerId && !id.value.empty()) {
       devices.push_back(id.value);
     }
   }
@@ -65,7 +65,7 @@ Roe<ChatContactCardFields> ContactCardExchange::CardFor(const std::string& conta
     return Error("Contact not found");
   }
   const Contact& contact = **found;
-  const std::string account_id = IdOfKind(contact, mesh::ContactIdKind::Account);
+  const std::string account_id = IdOfKind(contact, core::ContactIdKind::Account);
   if (account_id.empty()) {
     return Error("Contact has no account to share");
   }
@@ -100,21 +100,21 @@ Roe<Contact> ContactCardExchange::Add(const ChatContactCardFields& card, int64_t
   const PeerCardRecord& kept = added.value();
 
   const std::string& account_id = kept.keys.account_id;
-  auto existing = contacts_.FindByIdentity(account_id, mesh::ContactIdKind::Account);
+  auto existing = contacts_.FindByIdentity(account_id, core::ContactIdKind::Account);
   if (!existing) {
     return existing.error();
   }
   if (*existing) {
     return contacts_.ClearBlockOnAdd(**existing); // known already (its keys are refreshed above); adding ends a block
   }
-  mesh::DirectoryHit hit;
+  core::DirectoryHit hit;
   hit.hit_id = account_id;
   hit.account_id = account_id;
   hit.display_name = card.display_name;
   hit.nickname = kept.nickname.empty() ? card.display_name : kept.nickname;
-  hit.ids = {{mesh::ContactIdKind::Account, account_id, true}};
+  hit.ids = {{core::ContactIdKind::Account, account_id, true}};
   for (const std::string& peer_id : kept.devices) {
-    hit.endpoints.push_back(mesh::DirectoryEndpoint{.peer_id = peer_id});
+    hit.endpoints.push_back(core::DirectoryDevice{.peer_id = peer_id});
   }
   return contacts_.AddFromDirectoryHit(hit);
 }
@@ -165,16 +165,16 @@ void ContactCardExchange::FetchFromDevices(std::vector<std::string> devices, con
 
 void ContactCardExchange::AddFromLocator(const ContactLocator& locator, std::function<void(Roe<LocatorAdded>)> done,
                                          std::function<void(const Contact&)> stored) {
-  mesh::DirectoryHit hit;
+  core::DirectoryHit hit;
   hit.hit_id = locator.account_id;
   hit.account_id = locator.account_id;
   hit.nickname = locator.nickname;
   hit.display_name = locator.nickname;
-  hit.ids = {{mesh::ContactIdKind::Account, locator.account_id, true}};
+  hit.ids = {{core::ContactIdKind::Account, locator.account_id, true}};
   for (const std::string& peer_id : locator.devices) {
-    hit.endpoints.push_back(mesh::DirectoryEndpoint{.peer_id = peer_id});
+    hit.endpoints.push_back(core::DirectoryDevice{.peer_id = peer_id});
   }
-  auto existing = contacts_.FindByIdentity(locator.account_id, mesh::ContactIdKind::Account);
+  auto existing = contacts_.FindByIdentity(locator.account_id, core::ContactIdKind::Account);
   if (!existing) {
     done(existing.error());
     return;
@@ -190,7 +190,7 @@ void ContactCardExchange::AddFromLocator(const ContactLocator& locator, std::fun
     stored(*contact);
   }
   const auto finish = [this, account_id = locator.account_id, done](bool keys_known) {
-    auto latest = contacts_.FindByIdentity(account_id, mesh::ContactIdKind::Account);
+    auto latest = contacts_.FindByIdentity(account_id, core::ContactIdKind::Account);
     if (!latest || !*latest) {
       done(Error("Contact vanished"));
       return;
@@ -277,7 +277,7 @@ void ContactCardExchange::FetchCard(const std::string& account_id, std::vector<s
 }
 
 void ContactCardExchange::RefreshIfMissing(const Contact& contact, std::function<void(bool kept)> done) {
-  const std::string account_id = IdOfKind(contact, mesh::ContactIdKind::Account);
+  const std::string account_id = IdOfKind(contact, core::ContactIdKind::Account);
   if (account_id.empty()) {
     done(false);
     return;
@@ -303,7 +303,7 @@ void ContactCardExchange::RefreshIfMissing(const Contact& contact, std::function
 }
 
 void ContactCardExchange::AskDevices(const Contact& contact, std::function<void(DeviceAsk)> done) {
-  const std::string account_id = IdOfKind(contact, mesh::ContactIdKind::Account);
+  const std::string account_id = IdOfKind(contact, core::ContactIdKind::Account);
   // The account's own word on its devices first (the newest kept card), then the rows the contact has.
   std::vector<std::string> devices;
   if (!account_id.empty()) {

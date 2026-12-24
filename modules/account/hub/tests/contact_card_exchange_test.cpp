@@ -2,7 +2,7 @@
 #include "account/hub/ContactCardExchange.h"
 
 #include "common/ValueJson.h"
-#include "core/people/types/DirectoryJson.h"
+#include "core/directory/DirectoryCodecs.h"
 #include "core/people/AccountCard.h"
 #include "core/people/ContactIdentity.h"
 #include "core/people/tests/TestAccount.h"
@@ -74,7 +74,7 @@ TEST_F(ContactCardExchangeTest, AddingASignedCardKeepsTheKeysAndDevices) {
   EXPECT_EQ(contact->remote.nickname, "bob");
   ASSERT_EQ(contact->remote.endpoints.size(), 1u);
   EXPECT_EQ(contact->remote.endpoints[0].peer_id, test::PeerIdOf("QmBobPhone"));
-  const auto has = [&](mesh::ContactIdKind kind, const std::string& value) {
+  const auto has = [&](core::ContactIdKind kind, const std::string& value) {
     for (const auto& id : contact->remote.ids) {
       if (id.kind == kind && id.value == value) {
         return true;
@@ -82,9 +82,9 @@ TEST_F(ContactCardExchangeTest, AddingASignedCardKeepsTheKeysAndDevices) {
     }
     return false;
   };
-  EXPECT_TRUE(has(mesh::ContactIdKind::Account, bob_.account_id)) << "its Account ID is its relay inbox";
+  EXPECT_TRUE(has(core::ContactIdKind::Account, bob_.account_id)) << "its Account ID is its relay inbox";
   EXPECT_EQ(contact->remote.ids.size(), 2u) << "the account and its device, nothing else";
-  const std::string kind = ContactIdKindToString(mesh::ContactIdKind::Account);
+  const std::string kind = ContactIdKindToString(core::ContactIdKind::Account);
   EXPECT_TRUE(kem_.Get(kind, bob_.account_id).has_value()) << "Bob can be written to with no directory";
   EXPECT_TRUE(signing_.Get(kind, bob_.account_id).has_value());
 }
@@ -96,7 +96,7 @@ TEST_F(ContactCardExchangeTest, AForgedCardAddsNobody) {
   AccountCard tampered = SignedCard(bob_, test::Devices({"QmBobPhone"}));
   tampered.devices.push_back(test::NamedDevice("QmMallory").Entry());
   EXPECT_FALSE(exchange_->Add(Shared(DumpJson(AccountCardToJson(tampered))), kNow));
-  EXPECT_FALSE(contacts_->FindByIdentity(bob_.account_id, mesh::ContactIdKind::Account).value().has_value());
+  EXPECT_FALSE(contacts_->FindByIdentity(bob_.account_id, core::ContactIdKind::Account).value().has_value());
 }
 
 TEST_F(ContactCardExchangeTest, CheckingACardNamesItsAccountAndKeepsNothing) {
@@ -104,9 +104,9 @@ TEST_F(ContactCardExchangeTest, CheckingACardNamesItsAccountAndKeepsNothing) {
   auto account = ContactCardExchange::Check(Shared(DumpJson(AccountCardToJson(card))), kNow);
   ASSERT_TRUE(account) << account.error().message;
   EXPECT_EQ(*account, bob_.account_id);
-  const std::string kind = ContactIdKindToString(mesh::ContactIdKind::Account);
+  const std::string kind = ContactIdKindToString(core::ContactIdKind::Account);
   EXPECT_FALSE(kem_.Get(kind, bob_.account_id).has_value()) << "a check keeps no keys";
-  EXPECT_FALSE(contacts_->FindByIdentity(bob_.account_id, mesh::ContactIdKind::Account).value().has_value())
+  EXPECT_FALSE(contacts_->FindByIdentity(bob_.account_id, core::ContactIdKind::Account).value().has_value())
       << "and makes no contact";
 }
 
@@ -164,7 +164,7 @@ TEST_F(ContactCardExchangeTest, AnInviteAddsThePersonAndFetchesTheirCardFromALis
   ASSERT_TRUE(*result) << result->error().message;
   EXPECT_TRUE((*result)->keys_known);
   EXPECT_EQ(asked, (std::vector<std::string>{"QmBobPhone", "QmBobLaptop"})) << "listed devices, in turn";
-  const std::string kind = ContactIdKindToString(mesh::ContactIdKind::Account);
+  const std::string kind = ContactIdKindToString(core::ContactIdKind::Account);
   EXPECT_TRUE(kem_.Get(kind, bob_.account_id).has_value());
 }
 
@@ -182,7 +182,7 @@ TEST_F(ContactCardExchangeTest, AnInvitesPersonIsReportedStoredBeforeTheirCardIs
       [&](Roe<ContactCardExchange::LocatorAdded> added) { result = std::move(added); },
       [&](const Contact& contact) { stored = contact; });
   ASSERT_TRUE(stored.has_value());
-  auto kept = contacts_->FindByIdentity(bob_.account_id, mesh::ContactIdKind::Account);
+  auto kept = contacts_->FindByIdentity(bob_.account_id, core::ContactIdKind::Account);
   ASSERT_TRUE(kept && *kept);
   EXPECT_EQ(stored->id, (*kept)->id) << "in the address book already";
   EXPECT_FALSE(result.has_value()) << "while the card is still being asked for";
@@ -225,7 +225,7 @@ TEST_F(ContactCardExchangeTest, AnInviteWithARelayStartsTheContactsRelayListWith
   ASSERT_TRUE(result.has_value());
   ASSERT_TRUE(*result) << result->error().message;
   EXPECT_FALSE((*result)->keys_known);
-  auto stored = contacts_->FindByIdentity(bob_.account_id, mesh::ContactIdKind::Account);
+  auto stored = contacts_->FindByIdentity(bob_.account_id, core::ContactIdKind::Account);
   ASSERT_TRUE(stored && *stored);
   const ContactRelayList relays = ContactRelays(**stored, std::nullopt);
   EXPECT_EQ(relays.origins, (std::vector<std::string>{"https://relay.example/api/relay"}));
@@ -263,7 +263,7 @@ TEST_F(ContactCardExchangeTest, ALocatorsRelayAtALocalAddressIsLeftOutUnlessADev
                                              .relay = {.origin = relay, .relay_id = kLocatorRelayId}},
                               [&](Roe<ContactCardExchange::LocatorAdded> added) { result = std::move(added); });
     EXPECT_TRUE(result.has_value() && *result);
-    auto stored = contacts_->FindByIdentity(bob_.account_id, mesh::ContactIdKind::Account);
+    auto stored = contacts_->FindByIdentity(bob_.account_id, core::ContactIdKind::Account);
     return stored && *stored ? (*stored)->remote.locator_relay : std::string("missing");
   };
   EXPECT_EQ(add("https://192.168.1.5/api/relay"), "") << "the person is added, the relay left out";
@@ -346,7 +346,7 @@ TEST_F(ContactCardExchangeTest, ARefreshPressedAgainAtOnceDoesNotAskTheDevicesAg
 
 TEST_F(ContactCardExchangeTest, ARefreshOfAContactWithNoAccountAsksNoDevice) {
   Contact contact;
-  contact.remote.ids = {{mesh::ContactIdKind::PeerId, "QmSomeDevice", true}};
+  contact.remote.ids = {{core::ContactIdKind::PeerId, "QmSomeDevice", true}};
   std::optional<ContactCardExchange::DeviceAsk> outcome;
   exchange_->AskDevices(contact, [&](ContactCardExchange::DeviceAsk ask) { outcome = ask; });
   ASSERT_TRUE(outcome.has_value());

@@ -18,6 +18,7 @@
 #include <utility>
 #include <vector>
 #include "account/types/Names.h"
+#include "core/directory/DirectoryWords.h"
 
 namespace pp::account {
 namespace {
@@ -65,7 +66,7 @@ private:
 Contact AccountContact(const std::string& id, const std::string& account, const std::string& name) {
   Contact contact;
   contact.id = id;
-  contact.remote.ids.push_back({mesh::ContactIdKind::Account, account, true});
+  contact.remote.ids.push_back({core::ContactIdKind::Account, account, true});
   contact.local.display_name = name;
   SyncContactMirrors(contact);
   return contact;

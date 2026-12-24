@@ -54,6 +54,7 @@
 #include <string>
 #include <vector>
 #include "messaging/types/Names.h"
+#include "core/directory/DirectoryWords.h"
 
 namespace pp::messaging {
 
@@ -379,8 +380,8 @@ public:
   std::string SupportAccountId();
   void RegisterContactDirectEndpoints(const Contact& contact);
   /** The keys a directory entry carries for its account, each kept only when it proves to be the account's. */
-  void RegisterPeerKeysFromDirectory(const mesh::DirectoryHit& hit);
-  Roe<Contact> AddContactFromDirectoryHit(const mesh::DirectoryHit& hit);
+  void RegisterPeerKeysFromDirectory(const core::DirectoryHit& hit);
+  Roe<Contact> AddContactFromDirectoryHit(const core::DirectoryHit& hit);
   /** Block / unblock / trust from wherever the person is shown (chat row menu, contact detail). */
   Roe<void> SetContactTrust(const std::string& contact_id, TrustLevel level);
   Roe<RelayDeleteResult> ClearUndeliveredOlderThan(int older_than_days);
@@ -468,9 +469,9 @@ public:
   std::optional<LocalIdentity> GetIdentity();
   /** A group member's public name — what a mention inserts and a group line shows (GroupMentions.h). */
   std::string MemberPublicNameOf(const std::string& account_id);
-  Roe<std::optional<Contact>> FindContactByIdentity(const std::string& identity, mesh::ContactIdKind kind);
+  Roe<std::optional<Contact>> FindContactByIdentity(const std::string& identity, core::ContactIdKind kind);
   Roe<std::optional<Contact>> GetContact(const std::string& contact_id);
-  std::optional<mesh::DirectoryHit> GetDirectoryShadow(const std::string& peer_id);
+  std::optional<core::DirectoryHit> GetDirectoryShadow(const std::string& peer_id);
   /** Start a directory lookup for `peer_id` if none is cached or in flight; the result lands in the shadow cache. */
   void EnsureDirectoryLookup(const std::string& peer_id);
 
@@ -635,7 +636,7 @@ public:
   bool IsHelpNetworkEnabled();
 
   // --- Messaging tools helpers ----------------------------------------------
-  Roe<std::vector<mesh::DirectoryHit>> SearchPeople(const std::string& query);
+  Roe<std::vector<core::DirectoryHit>> SearchPeople(const std::string& query);
   Roe<std::vector<Contact>> SearchLocalContacts(const std::string& query);
   Roe<LocalIdentity> GetLocalIdentity();
   Roe<LocalIdentity> UpdateLocalIdentity(const LocalIdentity& identity);

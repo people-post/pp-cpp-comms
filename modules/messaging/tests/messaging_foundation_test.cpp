@@ -4,7 +4,7 @@
 #include "messaging/QuoteReply.h"
 #include "delivery/types/MessagingJson.h"
 #include "conversation/types/ThreadJson.h"
-#include "core/people/types/DirectoryJson.h"
+#include "core/directory/DirectoryCodecs.h"
 #include "core/people/types/PeopleDiscoveryBlocks.h"
 #include "delivery/RelayWirePayload.h"
 #include "delivery/testing/TypedBlobFakes.h"
@@ -56,11 +56,11 @@ TEST(MessagingFoundationTest, CoreMessagingUtilitiesRoundTrip) {
       TryParseObject(R"({"thread_id":"t1","message_id":"m2","body":{"text":"nope"}})").value_or(Object{});
   EXPECT_FALSE(static_cast<bool>(ParseRelayEnvelope(legacy)));
 
-  mesh::DirectoryHit hit;
+  pp::core::DirectoryHit hit;
   hit.hit_id = "hit_alice";
   hit.display_name = "Alice Example";
   hit.nickname = "alice";
-  hit.ids = {{mesh::ContactIdKind::Account, "account:alice123", true}};
+  hit.ids = {{pp::core::ContactIdKind::Account, "account:alice123", true}};
   const std::string blocks = BuildPeopleDiscoveryBlocksJson({hit}, std::vector<PeopleDiscoveryContactView>{});
   EXPECT_NE(blocks.find("long_list"), std::string::npos);
   EXPECT_NE(blocks.find("Alice Example"), std::string::npos);
@@ -237,7 +237,7 @@ TEST(MessagingFoundationTest, RelayEnvelopeParserRejectsOutOfRangeFields) {
 TEST(MessagingFoundationTest, PeerKemKeyStoreKeepsOnlyKeysTheAccountBound) {
   const test::TestAccount alice = test::TestAccount::Make();
   const test::TestAccount mallory = test::TestAccount::Make();
-  const std::string account = ContactIdKindToString(mesh::ContactIdKind::Account);
+  const std::string account = ContactIdKindToString(pp::core::ContactIdKind::Account);
   const PeerKemKeyRecord bound{.kem_public_key_b64 = alice.TypedKemPublicB64(),
                                .signing_public_key_b64 = alice.TypedSigningPublicB64(),
                                .kem_binding_b64 = alice.KemBindingB64(),

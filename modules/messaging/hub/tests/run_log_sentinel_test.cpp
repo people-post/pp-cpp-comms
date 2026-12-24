@@ -22,6 +22,7 @@
 #include <string>
 #include <vector>
 #include "messaging/types/Names.h"
+#include "core/directory/DirectoryWords.h"
 
 namespace pp::messaging {
 namespace {
@@ -106,7 +107,7 @@ protected:
     contact.id = id;
     contact.local.display_name = name;
     contact.remote.nickname = nickname;
-    contact.remote.ids = {{mesh::ContactIdKind::Account, "account:" + id, true}};
+    contact.remote.ids = {{core::ContactIdKind::Account, "account:" + id, true}};
     SyncContactMirrors(contact);
     auto saved = contacts_->Upsert(contact);
     EXPECT_TRUE(saved) << (saved ? "" : saved.error().message);

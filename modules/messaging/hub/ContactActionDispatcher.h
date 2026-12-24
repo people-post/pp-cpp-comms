@@ -8,7 +8,7 @@
 #include "messaging/hub/InboxController.h"
 #include "messaging/hub/MeshDeliveryOrchestrator.h"
 #include "core/net/OrgBackendClients.h"
-#include "mesh/types/IDirectoryClient.h"
+#include "core/directory/IPeopleDirectory.h"
 
 #include <functional>
 #include <memory>
@@ -36,8 +36,7 @@ public:
   /** `directory` (may be null: every lookup then fails) serves the account lookups; it outlives this. */
   ContactActionDispatcher(InboxController& inbox, ContactsStore& contacts, IdentityStore& identity, IThreadStore& store,
                           GroupMembershipWorkflow* groups, std::shared_ptr<IRegistrationClient> registration,
-                          MeshDeliveryOrchestrator* mesh_messaging = nullptr,
-                          mesh::IDirectoryClient* directory = nullptr);
+                          MeshDeliveryOrchestrator* mesh_messaging = nullptr, IPeopleDirectory* directory = nullptr);
 
   /** Runs the action now. One that needs a directory lookup blocks on HTTP: the UI thread uses DispatchAsync. */
   DispatchResult Dispatch(const std::string& payload_json);
@@ -54,7 +53,7 @@ public:
 
 private:
   /** `looked_up`: the directory's answer for DirectoryAccountToLookUp(payload), when that names one. */
-  DispatchResult Run(const Object& payload, const std::optional<mesh::DirectoryHit>& looked_up);
+  DispatchResult Run(const Object& payload, const std::optional<core::DirectoryHit>& looked_up);
 
   InboxController& inbox_;
   ContactsStore& contacts_;
@@ -65,7 +64,7 @@ private:
   mutable std::mutex registration_mu_;
   std::shared_ptr<IRegistrationClient> registration_;
   MeshDeliveryOrchestrator* mesh_messaging_ = nullptr;
-  mesh::IDirectoryClient* directory_ = nullptr;
+  IPeopleDirectory* directory_ = nullptr;
   std::function<void(const ActionNotice&)> on_action_message_;
   std::shared_ptr<int> alive_ = std::make_shared<int>(0);
 };
