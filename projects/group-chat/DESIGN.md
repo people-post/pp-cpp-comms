@@ -473,8 +473,8 @@ then the ext area
 | change | body |
 |---|---|
 | `add` | `member` (not the signer), exactly one of `invite_nonce` / `link_id`; a re-admit also `readmits` (the id of the removal it lifts) |
-| `leave` | `adds` (the signer's adds it saw, R1 — the held ones and, since its own may have been folded by a statement a receiver lacks, the ids its statement's `folded` lists), `keeps` (the signer's own unfolded changes, R3) |
-| `remove` | `member` (not the signer), `adds` (the adds of that member it saw: held, and the ids its statement's `folded` lists, as for `leave`), `keeps` (the removed member's unfolded changes the remover holds) |
+| `leave` | `adds` (the signer's adds it saw, R1 — the held ones and, since its own may have been folded by a statement a receiver lacks, the ids its statement's `folded` lists), `keeps` (the signer's own unfolded changes that count on the roster it holds, R3) |
+| `remove` | `member` (not the signer), `adds` (the adds of that member it saw: held, and the ids its statement's `folded` lists, as for `leave`), `keeps` (the removed member's unfolded changes that count on the roster the remover holds; one not proved there yet, its signer's card missing, is not kept) |
 | `rename` | `title` (1–256 bytes), `title_version` (> 0) |
 | `link_add` | `link_id`, `secret_hash`, `expires_at`, `max_uses`? |
 | `link_revoke` | `link_id` |
