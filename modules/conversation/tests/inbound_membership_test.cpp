@@ -390,12 +390,13 @@ protected:
     EXPECT_EQ(message.payload_json.find("newcomer"), std::string::npos) << "what is stored keeps no card";
     return applied;
   }
-  Roe<void> ReceiveWithoutCard(const GroupChange& change, const test::Person& signer, MembershipOutcome& outcome) {
+  /** `change` without its signer's card, from `sender`: its signer, or a member handing it on. */
+  Roe<void> ReceiveWithoutCard(const GroupChange& change, const test::Person& sender, MembershipOutcome& outcome) {
     ThreadMessage message =
         GroupMembershipCodec::BuildSystemMessage("direct", GroupMembershipControlType::GroupChange, "Group change",
-                                                 group_roster_sync_codec::EncodeChange(change), signer.Id())
+                                                 group_roster_sync_codec::EncodeChange(change), sender.Id())
             .value();
-    return membership_->Apply(message, signer.Id(), &outcome);
+    return membership_->Apply(message, sender.Id(), &outcome);
   }
   std::string Title() { return threads_.GetThread(group_thread_id_).value()->title; }
   size_t Held() { return roster_->ListGroupChanges(test::kGroupId).value().size(); }
@@ -452,27 +453,28 @@ TEST_F(GroupBurstTest, TheChangesOfABurstQueueAndGoIntoOneRecompute) {
   }
 }
 
-TEST_F(GroupBurstTest, WhateverChangeEndsABurstItEndsInTheSameFinish) {
-  // By its timer, or by a change that comes once the wait is over: a member's, one of a stranger, one that is forged.
+TEST_F(GroupBurstTest, WhateverElseComesABurstEndsWithItsTimerInTheSameFinish) {
+  // Nothing more, or once the wait is over but the timer still on its way: a member's change, a stranger's, a forged one.
   for (int by = 0; by < 4; ++by) {
     Start();
     SlowOne();
-    MembershipOutcome queued;
-    ASSERT_TRUE(ReceiveChange(carol.Rename("New name", 1), carol, queued));
-    // Our removal without its signer's card: not proved when it comes, so it queues as others do.
-    ASSERT_TRUE(ReceiveWithoutCard(alice.Remove(bob.Id()), alice, queued));
-    EXPECT_EQ(queued.about_us, MembershipOutcome::AboutUs::None);
     MembershipOutcome outcome;
-    if (by == 0) {
-      ASSERT_TRUE(TimeComes(outcome));
-    } else {
-      now += RecomputeSpacer::kMostMs;
-      GroupChange forged = carol.Rename("Forged", 9);
-      forged.signature_b64 = frank.Signed(forged).signature_b64;
-      (void)(by == 1   ? ReceiveChange(alice.LinkAdd("L"), alice, outcome)
-             : by == 2 ? ReceiveChange(frank.Rename("Frank's", 9), frank, outcome)
-                       : ReceiveChange(forged, carol, outcome));
+    ASSERT_TRUE(ReceiveChange(carol.Rename("New name", 1), carol, outcome));
+    // Our removal, handed on without its signer's card: not proved when it comes, so it queues as others do.
+    ASSERT_TRUE(ReceiveWithoutCard(alice.Remove(bob.Id()), carol, outcome));
+    now += RecomputeSpacer::kMostMs;
+    GroupChange forged = carol.Rename("Forged", 9);
+    forged.signature_b64 = frank.Signed(forged).signature_b64;
+    if (by > 0) {
+      EXPECT_TRUE(by == 1   ? ReceiveChange(alice.LinkAdd("L"), alice, outcome)
+                  : by == 2 ? ReceiveChange(frank.Rename("Frank's", 9), frank, outcome)
+                            : ReceiveChange(forged, carol, outcome))
+          << "it joins the queue";
     }
+    EXPECT_EQ(outcome.about_us, MembershipOutcome::AboutUs::None) << by;
+    EXPECT_EQ(waits.size(), 1u);
+    waits.clear();
+    EXPECT_TRUE(TimeComes(outcome).value()) << by;
     EXPECT_EQ(Title(), "New name") << by;
     EXPECT_EQ(outcome.about_us, MembershipOutcome::AboutUs::Removed) << by;
     EXPECT_EQ(outcome.about_us_group_thread_id, group_thread_id_) << by;
@@ -548,32 +550,54 @@ TEST_F(GroupBurstTest, ChangesByPeopleTheGroupDoesNotKnowTakeNoRoomInABurst) {
   EXPECT_EQ(Held(), 4u) << "none of Frank's are left";
 }
 
-TEST_F(GroupBurstTest, WhatTakesUsOutDoesNotWait) {
-  for (const bool ours : {false, true}) { // the owner removes us; another device of ours leaves
+TEST_F(GroupBurstTest, WhatTakesAMemberOutDoesNotWait) {
+  // The owner removes us; another device of ours leaves; a member leaves, with her card and, first of all, without.
+  for (int who = 0; who < 4; ++who) {
     Start();
     SlowOne();
+    const std::string name = "New name " + std::to_string(who);
     MembershipOutcome outcome;
-    ASSERT_TRUE(ReceiveChange(carol.Rename("New name", 1), carol, outcome));
-    const test::Person& signer = ours ? bob : alice;
-    ASSERT_TRUE(ReceiveChange(ours ? bob.Leave() : alice.Remove(bob.Id()), signer, outcome));
-    EXPECT_FALSE(In(bob.Id())) << ours;
-    EXPECT_EQ(Title(), "New name") << "with what had queued";
+    ASSERT_TRUE(ReceiveChange(alice.Rename(name, 1), alice, outcome));
+    const std::string out = who < 2 ? bob.Id() : carol.Id();
+    if (who == 0) {
+      ASSERT_TRUE(ReceiveChange(alice.Remove(bob.Id()), alice, outcome));
+    } else if (who == 3) {
+      ASSERT_TRUE(ReceiveWithoutCard(carol.Leave(), carol, outcome));
+      EXPECT_EQ(Held(), 2u) << "held at once, to count when her card comes";
+      EXPECT_TRUE(asked.contains(carol.Id()));
+    } else {
+      const test::Person& leaver = who == 1 ? bob : carol;
+      ASSERT_TRUE(ReceiveChange(leaver.Leave(), leaver, outcome));
+    }
+    EXPECT_EQ(In(out), who == 3) << who;
+    EXPECT_NE(Title(), name) << "what had queued waits for its timer";
+    const size_t held = Held();
+    EXPECT_EQ(TimeComes(outcome).value(), who >= 2) << who;
+    EXPECT_EQ(Title() == name, who >= 2) << "a group we are out of gets nothing more";
+    EXPECT_EQ(Held(), who >= 2 ? held + 1 : held);
   }
 }
 
-TEST_F(GroupBurstTest, OneThatIsNoNewsOrNotProvedWaitsLikeTheRest) {
+TEST_F(GroupBurstTest, NobodyGetsARecomputeWithACloseThatTakesNobodyOut) {
   Start();
   MembershipOutcome outcome;
-  const GroupChange no_right = carol.Remove(bob.Id());
-  ASSERT_TRUE(ReceiveChange(no_right, carol, outcome));
+  ASSERT_TRUE(ReceiveWithoutCard(carol.Leave(), carol, outcome)); // the first of hers, held till her card comes
   SlowOne();
-  ASSERT_TRUE(ReceiveChange(carol.Rename("New name", 1), carol, outcome));
-  ASSERT_TRUE(ReceiveChange(no_right, carol, outcome)) << "held already";
+  ASSERT_TRUE(ReceiveChange(alice.Rename("New name", 1), alice, outcome));
+  waits.clear();
+  const size_t held = Held();
+  GroupChange another = carol.Draft(GroupChangeKind::Leave);
+  another.at += 1;
   GroupChange forged = alice.Remove(bob.Id());
   forged.signature_b64 = carol.Signed(forged).signature_b64;
+  ASSERT_TRUE(ReceiveWithoutCard(carol.Signed(another), carol, outcome)) << "a second leave";
+  ASSERT_TRUE(ReceiveChange(carol.Remove(bob.Id()), carol, outcome)) << "a member may remove no one";
+  ASSERT_TRUE(ReceiveChange(alice.Remove(frank.Id()), alice, outcome)) << "he is not in";
   ASSERT_TRUE(ReceiveChange(forged, alice, outcome));
-  EXPECT_NE(Title(), "New name") << "neither set off a recompute";
-  EXPECT_TRUE(In(bob.Id()));
+  ASSERT_TRUE(ReceiveWithoutCard(alice.Remove(bob.Id()), carol, outcome)) << "handed on, and not proved here";
+  EXPECT_EQ(Held(), held);
+  EXPECT_NE(Title(), "New name");
+  EXPECT_TRUE(In(bob.Id()) && In(carol.Id()));
 }
 
 TEST_F(GroupBurstTest, AChangeLostWhileItQueuedShowsInTheNextGroupCopy) {

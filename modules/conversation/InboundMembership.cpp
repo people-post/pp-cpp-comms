@@ -165,13 +165,16 @@ Roe<void> InboundMembership::ApplyGroupChange(ThreadMessage& message, const std:
   const std::string group_id = change->group_id;
   Came came{.newcomer = TakeNewcomer(message, *change), .from = actor_identity};
   came.change = std::move(*change);
-  if (const int64_t wait = later_ ? spacer_.WaitMs(group_id) : 0; wait > 0 && MayWait(came.change, local_account)) {
-    return Queue(std::move(came), wait);
+  const bool at_once =
+      !later_ || group_roster_sync::TakesAMemberOut(group_roster_, came.change, came.from == came.change.signer,
+                                                    sender_.AccountCards(), util::NowUnixMs());
+  if (!at_once && (Queues(group_id) || spacer_.WaitMs(group_id) > 0)) {
+    return Queue(std::move(came), spacer_.WaitMs(group_id));
   }
   const std::string id = group_change::Id(came.change);
-  std::vector<Came> all = TakeQueued(group_id);
-  all.push_back(std::move(came));
-  auto taken = TakeIn(group_id, std::move(all), local_account, outcome);
+  std::vector<Came> one;
+  one.push_back(std::move(came));
+  auto taken = TakeIn(group_id, std::move(one), local_account, outcome);
   if (!taken) {
     return taken.error();
   }
@@ -181,11 +184,9 @@ Roe<void> InboundMembership::ApplyGroupChange(ThreadMessage& message, const std:
   return {};
 }
 
-bool InboundMembership::MayWait(const GroupChange& change, const std::string& local_account) const {
-  const bool takes_us_out =
-      change.signer == local_account || (change.kind == GroupChangeKind::Remove && change.member == local_account);
-  return !takes_us_out ||
-         !group_roster_sync::IsProvedNews(group_roster_, change, sender_.AccountCards(), util::NowUnixMs());
+bool InboundMembership::Queues(const std::string& group_id) const {
+  std::lock_guard lock(queue_mutex_);
+  return queued_.contains(group_id);
 }
 
 Roe<void> InboundMembership::Queue(Came came, const int64_t wait_ms) const {
@@ -195,13 +196,14 @@ Roe<void> InboundMembership::Queue(Came came, const int64_t wait_ms) const {
   {
     std::lock_guard lock(queue_mutex_);
     std::vector<Came>& queue = queued_[group_id];
-    // The room of a group's changes, shared as there: people it does not list take none from those it does.
-    const auto taken =
-        listed
-            ? static_cast<size_t>(std::count_if(queue.begin(), queue.end(), [](const Came& one) { return one.listed; }))
-            : queue.size();
-    if (taken >= group_roster_sync::kMaxHeldChanges) {
-      return Error("group_change: too many of the group's changes wait");
+    if (queue.size() >= group_roster_sync::kMaxHeldChanges) { // as many as a group holds, by the same rule
+      const auto gives_way =
+          listed ? std::find_if(queue.rbegin(), queue.rend(), [](const Came& one) { return !one.listed; })
+                 : queue.rend();
+      if (gives_way == queue.rend()) {
+        return Error("group_change: too many of the group's changes wait");
+      }
+      queue.erase(std::next(gives_way).base());
     }
     first = queue.empty();
     came.listed = listed;
@@ -222,7 +224,7 @@ std::vector<InboundMembership::Came> InboundMembership::TakeQueued(const std::st
 Roe<bool> InboundMembership::TakeInQueued(const std::string& group_id, MembershipOutcome* outcome) const {
   std::vector<Came> all = TakeQueued(group_id);
   if (all.empty()) {
-    return false; // a change that came once the wait was over took them in
+    return false;
   }
   const auto local = local_keys_.account_id();
   auto taken = TakeIn(group_id, std::move(all), local ? *local : std::string(), outcome);
@@ -237,17 +239,23 @@ Roe<InboundMembership::Taken> InboundMembership::TakeIn(const std::string& group
                                                         MembershipOutcome* outcome) const {
   const int64_t now_ms = util::NowUnixMs();
   Taken taken;
+  if (auto in = group_roster_.IsMember(group_id, local_account); !in || !*in) {
+    return taken; // we are out since these queued
+  }
   auto applied = spacer_.Run(group_id, [&]() -> Roe<group_roster_sync::GroupViewApplied> {
     const auto lock = IGroupRosterStore::LockForUpdate(); // what is held has been through the view, for everyone else
     for (Came& one : all) {
       auto held = group_roster_sync::HoldChange(group_roster_, one.change, sender_.AccountCards(), now_ms);
+      one.held = held ? *held : group_roster_sync::ChangeHeld::Refused;
       if (!held) {
-        return held.error();
+        log().warning << "group change not kept group_id=" << group_id << ": " << held.error().message;
       }
-      one.held = *held;
-      if (*held == group_roster_sync::ChangeHeld::Refused) {
+      if (one.held == group_roster_sync::ChangeHeld::Refused) {
         taken.refused.insert(group_change::Id(one.change));
       }
+    }
+    if (taken.refused.size() == all.size()) {
+      return group_roster_sync::GroupViewApplied{}; // the group is as it was
     }
     return group_roster_sync::ApplyView(group_roster_, group_id, sender_.AccountCards(), now_ms);
   });

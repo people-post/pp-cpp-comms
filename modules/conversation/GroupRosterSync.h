@@ -32,11 +32,11 @@ std::optional<GroupRosterStatement> Held(const GroupMetadata& metadata);
 // ---- The changes on top of the statement ----
 
 /**
- * At most this many unfolded changes per group: past it a new one is refused until the owner folds. Changes by accounts
- * neither the statement nor the roster has take no room from the others: they are held while there is room for all, and
- * the next recompute drops those of people the group does not know.
+ * At most this many unfolded changes per group, as many as a statement names (kMaxFolded), so that a fold is always of
+ * all the owner holds. The accounts the statement or the roster lists come first: when the group is full, a change by
+ * another gives way to theirs; with none left, a new one is refused until the owner folds.
  */
-inline constexpr size_t kMaxHeldChanges = 512;
+inline constexpr size_t kMaxHeldChanges = kMaxFolded;
 
 /** The changes a group holds, parsed (one that no longer parses is skipped; ApplyView drops it). */
 std::vector<GroupChange> HeldChanges(IGroupRosterStore& roster, const std::string& group_id);
@@ -81,8 +81,13 @@ enum class ChangeHeld {
 /** Whether the group's statement (as a member or as removed) or its roster lists `account`; with none held, everyone. */
 bool Lists(IGroupRosterStore& roster, const std::string& group_id, const std::string& account);
 
-/** Whether `change` proves itself here and is neither held yet nor settled by the statement held. Nothing is written. */
-bool IsProvedNews(IGroupRosterStore& roster, const GroupChange& change, const GroupCardLookup& cards, int64_t now_ms);
+/**
+ * Whether `change` is news that takes someone out who is in the group now: their own leave, or a removal by someone who
+ * may remove them; the first of its signer's held about them, not settled yet, and proved here, or straight from its
+ * signer's account when no card to prove it is here. Each such one changes the roster, or comes once.
+ */
+bool TakesAMemberOut(IGroupRosterStore& roster, const GroupChange& change, bool from_signer,
+                     const GroupCardLookup& cards, int64_t now_ms);
 
 /**
  * Keep `change` for its group as HoldChange decides, `line_shown` when its line is already written (our own). A copy

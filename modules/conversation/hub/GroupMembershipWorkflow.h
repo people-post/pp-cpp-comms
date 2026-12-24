@@ -233,9 +233,6 @@ public:
    */
   void ScheduleFold(const std::string& group_id);
   static constexpr int64_t kFoldDelayMs = 3'000;
-  /** Runs a scheduled fold that many ms later, on a worker (unset: the app's runtime does). Set before use. */
-  using Later = std::function<void(int64_t delay_ms, std::function<void()> job)>;
-  void SetFoldLater(Later later) { fold_later_ = std::move(later); }
   /** Fold now when we own the group and hold a change to fold; true when a statement went out. */
   Roe<bool> FoldNow(const std::string& group_id);
   /** Every group we own that holds changes folds them (when messaging comes up). */
@@ -405,7 +402,6 @@ private:
 
   group_roster_sync::CatchUpLimiter catch_up_limiter_;
   std::mutex fold_mutex_;
-  Later fold_later_;
   /** Groups with a fold scheduled (ScheduleFold). */
   std::set<std::string> folds_pending_;
 
