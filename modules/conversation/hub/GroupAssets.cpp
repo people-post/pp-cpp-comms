@@ -177,7 +177,7 @@ void GroupAssets::LookAt(const std::string& group_id) {
     if (counted.in_group) {
       const std::optional<SealedPicture> named = counted.picture ? counted.picture->picture : std::nullopt;
       const bool shown = *kept && named && (*kept)->blob_id == named->blob_id;
-      if (named && !shown) {
+      if (named && !shown && !Setting(named->blob_id)) { // read before a set can keep its file and end
         fetch = counted.picture;
       }
       if (*kept && !shown) {
@@ -190,7 +190,7 @@ void GroupAssets::LookAt(const std::string& group_id) {
       }
     }
   }
-  if (fetch && !Setting(fetch->picture->blob_id)) {
+  if (fetch) {
     Fetch(group_id, *fetch);
   }
   KeepHolds(group_id);
@@ -234,15 +234,18 @@ void GroupAssets::Fetch(const std::string& group_id, const GroupPicture& picture
     FollowLater(group_id, wait);
     return;
   }
-  const std::optional<std::vector<uint8_t>> file = Get(*picture.picture, ask);
+  const Got got = Get(*picture.picture, ask);
   if (Closing()) {
     return;
   }
-  if (!file) {
+  if (!got.file) {
     bool again = false;
     {
       std::lock_guard lock(mu_);
       Fetching& fetching = fetching_[group_id];
+      if (got.not_the_picture && fetching.blob_id == picture.picture->blob_id) {
+        fetching.tries = kMaxTries;
+      }
       again = fetching.tries < kMaxTries && !std::exchange(fetching.waiting, true);
     }
     if (again) {
@@ -259,7 +262,7 @@ void GroupAssets::Fetch(const std::string& group_id, const GroupPicture& picture
     return;
   }
   if (auto saved =
-          store_.Save({.group_id = group_id, .slot = kSlot, .blob_id = picture.picture->blob_id, .bytes = *file});
+          store_.Save({.group_id = group_id, .slot = kSlot, .blob_id = picture.picture->blob_id, .bytes = *got.file});
       !saved) {
     log().warning << "group asset not kept group=" << group_id << ": " << saved.error().message;
     return;
@@ -268,7 +271,7 @@ void GroupAssets::Fetch(const std::string& group_id, const GroupPicture& picture
   ports_.changed(group_id);
 }
 
-std::optional<std::vector<uint8_t>> GroupAssets::Get(const SealedPicture& picture, const std::vector<RelayId>& ask) {
+GroupAssets::Got GroupAssets::Get(const SealedPicture& picture, const std::vector<RelayId>& ask) {
   for (const RelayId& relay_id : ask) {
     const std::shared_ptr<NodeRelayStore> relay = Closing() ? nullptr : ports_.store(relay_id);
     if (!relay) {
@@ -286,11 +289,11 @@ std::optional<std::vector<uint8_t>> GroupAssets::Get(const SealedPicture& pictur
     auto file = content::OpenPicture(picture, sink.Take());
     if (!file) {
       log().warning << "group picture does not open: " << file.error().message;
-      return std::nullopt; // the bytes are the ones named: no other relay has better ones
+      return {.not_the_picture = true}; // the bytes are the ones named: nobody has better ones, now or later
     }
-    return std::move(*file);
+    return {.file = std::move(*file)};
   }
-  return std::nullopt;
+  return {};
 }
 
 // ---- Setting ----
@@ -368,15 +371,22 @@ Roe<void> GroupAssets::SetPicture(const std::string& group_id, const std::vector
     done(); // it does not count: its hold goes
     return signed_;
   }
-  Roe<void> saved;
+  bool kept = false;
   {
+    // Another change may count by now, and its file be kept already: ours is kept only while it is the one that counts.
     std::lock_guard files(files_mu_);
-    saved = store_.Save({.group_id = group_id, .slot = kSlot, .blob_id = blob_id, .bytes = file});
+    const GroupMembershipWorkflow::PictureNow counted = ports_.counted(group_id);
+    if (counted.in_group && counted.picture && counted.picture->picture &&
+        counted.picture->picture->blob_id == blob_id) {
+      auto saved = store_.Save({.group_id = group_id, .slot = kSlot, .blob_id = blob_id, .bytes = file});
+      kept = static_cast<bool>(saved);
+      if (!saved) {
+        log().warning << "group asset not kept group=" << group_id << ": " << saved.error().message;
+      }
+    }
   }
-  if (saved) {
+  if (kept) {
     ports_.changed(group_id);
-  } else {
-    log().warning << "group asset not kept group=" << group_id << ": " << saved.error().message;
   }
   done();
   return {};
@@ -397,12 +407,12 @@ Roe<void> GroupAssets::ClearPicture(const std::string& group_id) {
   return {};
 }
 
-std::optional<std::vector<uint8_t>> GroupAssets::Picture(const std::string& group_id) const {
+std::optional<GroupAssets::Shown> GroupAssets::Picture(const std::string& group_id) const {
   auto kept = store_.Load(group_id, kSlot);
   if (!kept || !*kept) {
     return std::nullopt;
   }
-  return std::move((*kept)->bytes);
+  return Shown{.id = (*kept)->blob_id.ToString(), .file = std::move((*kept)->bytes)};
 }
 
 // ---- What our account holds ----
@@ -444,7 +454,7 @@ void GroupAssets::Renew(const GroupAssetHold& hold, const SealedPicture& picture
   if (hold.until == 0 || now < hold.held_at + (hold.until - hold.held_at) / 2) {
     return;
   }
-  const std::shared_ptr<NodeRelayStore> relay = ports_.store(hold.relay_id);
+  const std::shared_ptr<NodeRelayStore> relay = Closing() ? nullptr : ports_.store(hold.relay_id);
   auto usage = relay ? relay->Usage() : Roe<StoreResult<StoreUsage>>(Error("not reachable"));
   if (!usage || !usage->outcome.ok() || !usage->answer) {
     return; // the next sweep asks again
@@ -476,7 +486,7 @@ void GroupAssets::Renew(const GroupAssetHold& hold, const SealedPicture& picture
 }
 
 void GroupAssets::Release(const GroupAssetHold& hold) {
-  const std::shared_ptr<NodeRelayStore> relay = ports_.store(hold.relay_id);
+  const std::shared_ptr<NodeRelayStore> relay = Closing() ? nullptr : ports_.store(hold.relay_id);
   auto released = relay ? relay->Release(hold.blob_id) : Roe<StoreOutcome>(Error("not reachable"));
   if (released && released->ok()) {
     (void)store_.DeleteHold(hold);
@@ -489,7 +499,7 @@ void GroupAssets::LetRunOut(const GroupAssetHold& hold) {
     (void)store_.DeleteHold(hold); // it ends by itself
     return;
   }
-  const std::shared_ptr<NodeRelayStore> relay = ports_.store(hold.relay_id);
+  const std::shared_ptr<NodeRelayStore> relay = Closing() ? nullptr : ports_.store(hold.relay_id);
   auto shortened = relay ? relay->Hold(hold.blob_id, hold.blob_length, end, StoreRead::kAnyone)
                          : Roe<StoreResult<StoreHoldAnswer>>(Error("not reachable"));
   if (shortened && shortened->outcome.ok()) {

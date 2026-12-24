@@ -912,7 +912,7 @@ Roe<void> ConversationsFacade::ClearGroupPicture(const std::string& group_id) {
   return pictures ? pictures->ClearPicture(group_id) : Roe<void>(Error(kGroupPictureUnreachableError));
 }
 
-std::optional<std::vector<uint8_t>> ConversationsFacade::GroupPicture(const std::string& group_id) {
+std::optional<GroupAssets::Shown> ConversationsFacade::GroupPicture(const std::string& group_id) {
   const std::shared_ptr<GroupAssets> pictures = hub_.GroupPictures();
   return pictures ? pictures->Picture(group_id) : std::nullopt;
 }

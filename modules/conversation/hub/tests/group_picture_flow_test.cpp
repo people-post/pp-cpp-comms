@@ -43,6 +43,12 @@ std::vector<uint8_t> Png(const uint8_t n) {
   return file;
 }
 
+/** The file a device shows; empty when it shows none. */
+std::vector<uint8_t> FileOf(const GroupAssets& assets) {
+  auto shown = assets.Picture(kGroup);
+  return shown ? std::move(shown->file) : std::vector<uint8_t>{};
+}
+
 struct Sent {
   std::string from;
   std::string to;
@@ -251,7 +257,7 @@ TEST_F(GroupPictureFlowTest, AMembersPictureReachesEveryoneAndStaysOnceTheOwnerF
   ASSERT_TRUE(set) << set.error().message;
   Carry();
   for (Party* p : {&alice, &bob, &carol}) {
-    EXPECT_EQ(p->pictures->Picture(kGroup), Png(1));
+    EXPECT_EQ(FileOf(*p->pictures), Png(1));
     EXPECT_EQ(p->Lines(), std::vector<Kind>{Kind::GroupPictureChanged}) << "one line, and none about the title";
     EXPECT_EQ(p->roster.LoadMetadata(kGroup).value()->title, "Hikers");
   }
@@ -261,14 +267,14 @@ TEST_F(GroupPictureFlowTest, AMembersPictureReachesEveryoneAndStaysOnceTheOwnerF
   EXPECT_FALSE(alice.groups.FoldNow(kGroup).value()) << "said once";
   for (Party* p : {&alice, &bob, &carol}) {
     EXPECT_TRUE(p->roster.ListGroupChanges(kGroup).value().empty());
-    EXPECT_EQ(p->pictures->Picture(kGroup), Png(1));
+    EXPECT_EQ(FileOf(*p->pictures), Png(1));
     EXPECT_EQ(p->Lines().size(), 1u);
   }
   EXPECT_EQ(bob.assets.ListHolds().value().size(), 1u) << "bob's account holds it on";
 
   ASSERT_TRUE(alice.pictures->SetPicture(kGroup, Png(2))); // the owner's goes the same way
   Carry();
-  EXPECT_EQ(carol.pictures->Picture(kGroup), Png(2));
+  EXPECT_EQ(FileOf(*carol.pictures), Png(2));
   EXPECT_TRUE(bob.assets.ListHolds().value().empty()) << "another counts: bob's is let go";
 
   ASSERT_TRUE(carol.pictures->ClearPicture(kGroup));

@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 
 #include <deque>
+#include <future>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -34,6 +35,12 @@ std::vector<uint8_t> Png(const uint8_t n, const size_t size = 3000) {
   std::vector<uint8_t> file = {0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
   file.resize(size, n);
   return file;
+}
+
+/** The file a device shows; empty when it shows none. */
+std::vector<uint8_t> FileOf(const GroupAssets& assets) {
+  auto shown = assets.Picture(kGroup);
+  return shown ? std::move(shown->file) : std::vector<uint8_t>{};
 }
 
 /** The clocks and what waits on them; a test's threads are one. */
@@ -106,7 +113,13 @@ struct Device {
               }
               return {};
             },
-            .changed = [this](const std::string&) { ++changes; },
+            .changed =
+                [this](const std::string&) {
+                  ++changes;
+                  if (const auto hook = on_changed) {
+                    hook();
+                  }
+                },
             .post = [&world](std::function<void()> job) { world.jobs.push_back(std::move(job)); },
             .later = [&world](const int64_t ms,
                               std::function<void()> job) { world.timers.emplace(world.now + ms, std::move(job)); },
@@ -147,6 +160,7 @@ struct Device {
   Roe<void> signs;
   std::function<void()> on_sign;
   std::function<void()> on_signed;
+  std::function<void()> on_changed;
   int changes = 0;
   std::vector<RelayId> asked;
   InMemoryGroupAssetStore store;
@@ -170,7 +184,7 @@ TEST_F(GroupAssetsTest, APictureIsPutBeforeItIsSignedAndAMemberWithNoAccountTher
   us.on_sign = [&]() { whole_when_signed = app_relay->HasWhole(us.Holds().at(0).blob_id); };
   ASSERT_TRUE(us.assets->SetPicture(kGroup, Png(1)));
   EXPECT_TRUE(whole_when_signed);
-  EXPECT_EQ(us.assets->Picture(kGroup), Png(1));
+  EXPECT_EQ(FileOf(*us.assets), Png(1));
   ASSERT_TRUE(group.picture);
   EXPECT_EQ(group.picture->relays, std::vector<RelayId>{Relay(1)}) << "the one the app comes with, first";
   EXPECT_EQ(us.Holds().at(0).until, 0) << "as long as the relay allows: no end";
@@ -180,7 +194,7 @@ TEST_F(GroupAssetsTest, APictureIsPutBeforeItIsSignedAndAMemberWithNoAccountTher
   EXPECT_FALSE(other.assets->Picture(kGroup));
   other.assets->Follow(kGroup);
   world.Drain();
-  EXPECT_EQ(other.assets->Picture(kGroup), Png(1));
+  EXPECT_EQ(FileOf(*other.assets), Png(1));
   EXPECT_EQ(other.changes, 1);
   other.assets->Follow(kGroup);
   world.Drain();
@@ -201,7 +215,7 @@ TEST_F(GroupAssetsTest, LookingAtTheGroupWhileAPictureIsSetNeitherLetsItGoNorFet
   ASSERT_EQ(us.Holds().size(), 1u);
   EXPECT_TRUE(app_relay->Holds("account:us", us.Holds()[0].blob_id));
   EXPECT_EQ(app_relay->GetsOpened(), 0);
-  EXPECT_EQ(us.assets->Picture(kGroup), Png(1));
+  EXPECT_EQ(FileOf(*us.assets), Png(1));
 }
 
 TEST_F(GroupAssetsTest, ARelayThatDoesNotOfferItToEveryoneIsPassedOverAndWithNoneItIsRefused) {
@@ -254,7 +268,7 @@ TEST_F(GroupAssetsTest, AnotherPictureEndsTheHoldAndTheOldOneGoesEverywhere) {
   world.Pass(GroupAssets::kFetchGapMs);
   EXPECT_FALSE(app_relay->Holds("account:us", first));
   EXPECT_TRUE(us.Holds().empty());
-  EXPECT_EQ(us.assets->Picture(kGroup), Png(2));
+  EXPECT_EQ(FileOf(*us.assets), Png(2));
 
   ASSERT_TRUE(us.assets->ClearPicture(kGroup));
   other.assets->Follow(kGroup);
@@ -293,7 +307,7 @@ TEST_F(GroupAssetsTest, ARelayOnlyTheEntryNamesIsNeverAsked) {
   us.relays.push_back({Relay(9), false}); // it is one of ours now
   us.assets->Follow(kGroup);
   world.Drain();
-  EXPECT_EQ(us.assets->Picture(kGroup), Png(1));
+  EXPECT_EQ(FileOf(*us.assets), Png(1));
 }
 
 TEST_F(GroupAssetsTest, OneFetchInTenMinutesTheOneThatCountsWhenTheTimeIsUp) {
@@ -310,7 +324,7 @@ TEST_F(GroupAssetsTest, OneFetchInTenMinutesTheOneThatCountsWhenTheTimeIsUp) {
   EXPECT_EQ(app_relay->GetsOpened(), 1);
   world.Pass(1);
   EXPECT_EQ(app_relay->GetsOpened(), 2);
-  EXPECT_EQ(us.assets->Picture(kGroup), Png(5));
+  EXPECT_EQ(FileOf(*us.assets), Png(5));
 }
 
 TEST_F(GroupAssetsTest, AFetchThatFailsIsTriedAgainABoundedNumberOfTimes) {
@@ -329,7 +343,7 @@ TEST_F(GroupAssetsTest, AFetchThatFailsIsTriedAgainABoundedNumberOfTimes) {
   ASSERT_TRUE(them.assets->SetPicture(kGroup, Png(2)));
   us.assets->Follow(kGroup);
   world.Drain();
-  EXPECT_EQ(us.assets->Picture(kGroup), Png(2)) << "another picture starts over";
+  EXPECT_EQ(FileOf(*us.assets), Png(2)) << "another picture starts over";
 }
 
 TEST_F(GroupAssetsTest, AHoldWithAnEndIsRenewedHalfWayAndPutAgainWhenTheRelayLostIt) {
@@ -366,10 +380,66 @@ TEST_F(GroupAssetsTest, OutOfTheGroupThePictureStaysAWhileForTheOthersAndOnThisD
   world.Drain();
   EXPECT_TRUE(us.Holds().empty()) << "nothing more to do for it";
   EXPECT_TRUE(app_relay->Holds("account:us", blob)) << "it runs out by itself";
-  EXPECT_EQ(us.assets->Picture(kGroup), Png(1)) << "the chat we kept";
+  EXPECT_EQ(FileOf(*us.assets), Png(1)) << "the chat we kept";
   other.assets->Follow(kGroup);
   world.Drain();
-  EXPECT_EQ(other.assets->Picture(kGroup), Png(1));
+  EXPECT_EQ(FileOf(*other.assets), Png(1));
+}
+
+// Another change counts between our signature and our file being kept: what is kept is the picture that counts.
+TEST_F(GroupAssetsTest, APictureReplacedWhileItIsSetIsNotShownInPlaceOfTheOneThatCounts) {
+  Device other(world, group, "account:other", {{Relay(1), true}});
+  ASSERT_TRUE(other.assets->SetPicture(kGroup, Png(7)));
+  const GroupPicture theirs{.version = 9, .picture = group.picture->picture, .relays = group.picture->relays};
+  group.picture.reset();
+  world.jobs.clear();
+
+  Device us(world, group, "account:us", {{Relay(1), true}});
+  us.on_signed = [&]() {
+    group.picture = theirs;
+    world.Drain();
+  };
+  ASSERT_TRUE(us.assets->SetPicture(kGroup, Png(1)));
+  EXPECT_EQ(FileOf(*us.assets), Png(7)) << "ours never counted by the time it could be kept";
+  EXPECT_EQ(us.changes, 1);
+  world.Drain();
+  EXPECT_EQ(FileOf(*us.assets), Png(7));
+  EXPECT_TRUE(us.Holds().empty());
+}
+
+// A look that began before our file was kept ends after it: it does not fetch what was just kept here.
+TEST_F(GroupAssetsTest, ALookThatSpansTheEndOfASetFetchesNothing) {
+  Device us(world, group, "account:us", {{Relay(1), true}});
+  ASSERT_TRUE(us.assets->SetPicture(kGroup, Png(1)));
+  world.Drain();
+  std::promise<void> is_signed;
+  std::promise<void> go_on;
+  us.on_signed = [&]() {
+    is_signed.set_value();
+    go_on.get_future().wait();
+  };
+  std::thread setting([&]() { EXPECT_TRUE(us.assets->SetPicture(kGroup, Png(2))); });
+  is_signed.get_future().wait();
+  us.on_changed = [&]() { // the look took the first picture away, and has let go of the files
+    us.on_changed = nullptr;
+    go_on.set_value();
+    setting.join();
+  };
+  world.Drain();
+  EXPECT_EQ(app_relay->GetsOpened(), 0);
+  EXPECT_EQ(FileOf(*us.assets), Png(2));
+}
+
+TEST_F(GroupAssetsTest, AFileThatIsNotThePictureNamedIsNotFetchedAgain) {
+  Device them(world, group, "account:them", {{Relay(1), true}});
+  Device us(world, group, "account:us", {{Relay(1), true}});
+  ASSERT_TRUE(them.assets->SetPicture(kGroup, Png(1)));
+  group.picture->picture->key[0] ^= 1; // the bytes are the ones named; the key does not open them
+  world.jobs.clear();
+  us.assets->Follow(kGroup);
+  world.Pass(kDayMs);
+  EXPECT_EQ(app_relay->GetsOpened(), 1);
+  EXPECT_FALSE(us.assets->Picture(kGroup));
 }
 
 TEST_F(GroupAssetsTest, WithNoRosterToJudgeByNothingIsLetGo) {
@@ -380,7 +450,7 @@ TEST_F(GroupAssetsTest, WithNoRosterToJudgeByNothingIsLetGo) {
   group.picture.reset();
   us.assets->Follow(kGroup);
   world.Drain();
-  EXPECT_EQ(us.assets->Picture(kGroup), Png(1));
+  EXPECT_EQ(FileOf(*us.assets), Png(1));
   EXPECT_EQ(us.Holds().size(), 1u);
 }
 

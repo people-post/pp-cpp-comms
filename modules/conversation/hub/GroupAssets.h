@@ -98,8 +98,15 @@ public:
   Roe<void> SetPicture(const std::string& group_id, const std::vector<uint8_t>& file);
   /** Takes the group's picture away. */
   Roe<void> ClearPicture(const std::string& group_id);
-  /** The picture to show; none: the initials. No network. The file comes from outside: bound its pixels. */
-  std::optional<std::vector<uint8_t>> Picture(const std::string& group_id) const;
+  /** A picture to show. */
+  struct Shown {
+    /** Another id is another picture: what was decoded for this one can be kept. */
+    std::string id;
+    /** A JPEG, PNG or WebP from outside: bound its pixels. One this device cannot decode shows the initials. */
+    std::vector<uint8_t> file;
+  };
+  /** The picture to show; none: the initials. No network. */
+  std::optional<Shown> Picture(const std::string& group_id) const;
 
 private:
   /** One fetch at a time per group, and not too often. */
@@ -125,8 +132,13 @@ private:
   /** Puts the sealed file at the first relay of ours that takes it. */
   Roe<GroupAssetHold> PutSomewhere(const std::string& group_id, const content::SealedPictureBytes& sealed);
   void Fetch(const std::string& group_id, const GroupPicture& picture);
+  struct Got {
+    std::optional<std::vector<uint8_t>> file;
+    /** The bytes named came, and are no such picture: trying again gives the same. */
+    bool not_the_picture = false;
+  };
   /** The file `picture` names, from the relays `ask`. */
-  std::optional<std::vector<uint8_t>> Get(const content::SealedPicture& picture, const std::vector<RelayId>& ask);
+  Got Get(const content::SealedPicture& picture, const std::vector<RelayId>& ask);
   void FollowLater(const std::string& group_id, int64_t delay_ms);
   void KeepHolds(const std::string& group_id);
   void Renew(const GroupAssetHold& hold, const content::SealedPicture& picture);
@@ -139,7 +151,7 @@ private:
   IGroupAssetStore& store_;
   const Ports ports_;
   const std::shared_ptr<Gate> gate_ = std::make_shared<Gate>();
-  /** A kept file and what counts are read, and the file changed, as one. Taken before the roster's lock. */
+  /** A kept file and what counts are read, and the file changed, as one. Taken before mu_ and the roster's lock. */
   std::mutex files_mu_;
   mutable std::mutex mu_;
   std::set<BlobId> setting_;

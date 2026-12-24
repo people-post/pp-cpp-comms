@@ -411,8 +411,11 @@ public:
    */
   Roe<void> SetGroupPicture(const std::string& group_id, const std::vector<uint8_t>& file);
   Roe<void> ClearGroupPicture(const std::string& group_id);
-  /** The file to show for the group; none: its initials. From outside: bound its pixels when decoding. No network. */
-  std::optional<std::vector<uint8_t>> GroupPicture(const std::string& group_id);
+  /**
+   * The picture to show for the group, and its id; none: its initials. From outside: bound its pixels when decoding, and
+   * show the initials for one this device cannot decode. No network.
+   */
+  std::optional<GroupAssets::Shown> GroupPicture(const std::string& group_id);
   /** The app keeps groups' pictures (ProfileStores::group_assets): "Set picture" can be offered. */
   bool KeepsGroupPictures();
   /** GroupPicture(group_id) changed. Any thread; must not wait for the hub's. nullptr: none. */
