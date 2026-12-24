@@ -191,7 +191,6 @@ TEST(GroupHopAtJoinTest, AnAnswerBeforeTheOtherProbesRefusesNobody) {
   GroupHopJoinInput in;
   in.planned_hop = "P";
   in.ranked_hops = {"P", "X", "Y"};
-  in.dialable_hops = {"P", "X", "Y"};
   in.reports["b"] = Report(false, {}, {"P"}); // accepted with X and Y still being probed
   in.reports["c"] = Report(false, {"X", "Y"}, {"P"});
   auto out = DecideGroupHopAtJoin(in);
@@ -213,18 +212,13 @@ TEST(GroupHopAtJoinTest, AnAnswerBeforeTheOtherProbesRefusesNobody) {
   EXPECT_EQ(DecideGroupHopAtJoin(in).action, GroupHopAtJoin::RefuseJoiner) << "nothing left";
 }
 
-// Of the hops nobody ruled out, one that others reached is likelier a relay for everyone than the ranking's first; one
-// that nobody reached counts only when this device can dial it.
-TEST(GroupHopAtJoinTest, AnUnknownHopNeedsSomethingInItsFavour) {
+// Of the hops nobody ruled out, one that others reached is likelier to serve everyone than the ranking's first.
+TEST(GroupHopAtJoinTest, AnUnknownHopThatOthersReachedComesFirst) {
   GroupHopJoinInput in;
   in.planned_hop = "P";
-  in.ranked_hops = {"P", "phone", "X", "Y"};
+  in.ranked_hops = {"P", "X", "Y"};
   in.reports["b"] = Report(false, {}, {"P"});
-  EXPECT_EQ(DecideGroupHopAtJoin(in).action, GroupHopAtJoin::RefuseJoiner) << "nobody reached or can dial any";
-
-  in.dialable_hops = {"X", "Y"};
-  EXPECT_EQ(DecideGroupHopAtJoin(in).hop, "X") << "the first this device can dial";
-
+  EXPECT_EQ(DecideGroupHopAtJoin(in).hop, "X") << "nobody reached either: the first";
   in.reports["c"] = Report(true, {"P", "Y"});
   const auto out = DecideGroupHopAtJoin(in);
   EXPECT_EQ(out.action, GroupHopAtJoin::UseAlternative);

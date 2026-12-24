@@ -79,18 +79,16 @@ enum class GroupHopAtJoin {
   /** Someone cannot reach the planned hop; `hop` is one nobody reported unreachable — the one adjustment. */
   UseAlternative = 1,
   /**
-   * No other hop to try (each out of someone's reach, or nobody's to dial): keep the planned hop and refuse the joiner
-   * (no migration now).
+   * No other hop to try (each out of someone's reach, the initiator's included): keep the planned hop and refuse the
+   * joiner (no migration now).
    */
   RefuseJoiner = 2,
 };
 
 struct GroupHopJoinInput {
   std::string planned_hop;
-  /** The initiator's hop ranking (best first) — alternatives are tried in this order. */
+  /** The hops the initiator can dial now, best first — alternatives are tried in this order. */
   std::vector<std::string> ranked_hops;
-  /** Those of them the initiator can dial now. */
-  std::vector<std::string> dialable_hops;
   /** Accept reports of the joined remotes, the joiner included (identity → report). */
   std::map<std::string, LiveHopReport> reports;
 };
@@ -117,8 +115,8 @@ bool ReachedByWhoRefusedThePlan(const std::string& hop, const std::map<std::stri
 
 /**
  * Pure (V050): keep the planned hop unless a report says it is unreachable; then, of the hops nobody ruled out, the
- * first ranked that whoever refused the plan has reached. None: one still unknown to them, which the most others reached
- * or at least the initiator can dial. None of those either: refuse the joiner.
+ * first ranked that whoever refused the plan has reached. None: one still unknown to them, which the most others
+ * reached. None left: refuse the joiner.
  */
 GroupHopJoinDecision DecideGroupHopAtJoin(const GroupHopJoinInput& in);
 

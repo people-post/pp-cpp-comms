@@ -170,10 +170,8 @@ LiveHopPlanning::JoinOutcome LiveHopPlanning::ResolveAtJoin(const std::string& c
   }
   GroupHopJoinInput in;
   in.planned_hop = plan->peer_id;
-  for (const mesh::MeshHopCandidate& hop : ranking_.Ranked()) {
-    in.ranked_hops.push_back(hop.peer_id);
-  }
-  in.dialable_hops = ranking_.DialableHopIds();
+  // Only what this device can dial: a pick skips the others, and could end on the hop someone refused.
+  in.ranked_hops = ranking_.DialableHopIds();
   if (auto reports = accept_reports_.find(call_id); reports != accept_reports_.end()) {
     for (const std::string& identity : joined_remotes) {
       if (auto it = reports->second.find(identity); it != reports->second.end()) {

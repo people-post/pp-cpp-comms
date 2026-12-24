@@ -5,6 +5,7 @@
 #include "live/hub/LiveHopPick.h"
 #include "live/testing/LiveManualClock.h"
 #include "live/hub/LiveHopPlan.h"
+#include "live/hub/LiveHopPlanning.h"
 #include "live/hub/LiveHopRanking.h"
 #include "live/hub/LiveHopRelayDeps.h"
 #include "live/hub/LiveRelayPath.h"
@@ -50,6 +51,9 @@ public:
   }
   bool IsDialable(const std::string& peer) const override { return dialable.count(peer) > 0; }
   std::optional<std::string> PreferredMultiaddr(const std::string& peer) const override {
+    if (no_address.count(peer) > 0) {
+      return std::nullopt;
+    }
     return "/ip4/198.51.100.7/udp/4001/quic-v1/p2p/" + peer;
   }
   void ClearDialBackoff(const std::string& /*peer*/) override {}
@@ -57,6 +61,7 @@ public:
   void ClearPeerCircuitHop(const std::string& /*peer*/) override {}
 
   std::set<std::string> dialable;
+  std::set<std::string> no_address;
   std::vector<std::string> registered;
 };
 
@@ -314,6 +319,45 @@ TEST(LiveHopRankingTest, SaysWhichHopsCanBeReachedByPeerId) {
   EXPECT_TRUE(IsPrivateHopMa("/ip4/192.168.1.4/udp/1/adp/2"));
   EXPECT_FALSE(IsPrivateHopMa("/ip4/203.0.113.4/udp/1/adp/2"));
   EXPECT_FALSE(IsPrivateHopMa(""));
+}
+
+// V050 at the third join: a relay this device cannot dial is no adjustment, whoever else reached it. The pick would skip
+// it and could end on the planned one, which someone in the call refused.
+TEST(LiveHopPlanningTest, TheAdjustmentIsARelayThisDeviceCanDial) {
+  const std::string planned = kPeers[0];
+  const std::string other = kPeers[1];
+  Rig rig({planned});
+  rig.dial.no_address.insert(other);
+  rig.deps.list_media_relay_peers = [other]() { return std::vector<std::string>{other}; };
+  const auto ranked = rig.ranking.Ranked();
+  ASSERT_TRUE(std::any_of(ranked.begin(), ranked.end(), [&](const auto& hop) { return hop.peer_id == other; }))
+      << "ranked, and with no way to dial it";
+
+  LiveHopPlanning planning([planned](const LiveSessionId&) { return LivePlannedHop{planned, SeedAddr(planned)}; },
+                           rig.ranking);
+  planning.SetMediaRelayDeps(&rig.deps);
+  const auto refused = [&](std::vector<std::string> reached) {
+    LiveHopReport report;
+    report.planned_hop_ok = false;
+    report.unreachable_hops = {planned};
+    report.reachable_hops = std::move(reached);
+    return report;
+  };
+  using Action = LiveHopPlanning::JoinOutcome::Action;
+  planning.NoteAcceptReport("call:1", "b", refused({}));
+  LiveHopReport reached;
+  reached.planned_hop_ok = true;
+  reached.reachable_hops = {planned, other};
+  planning.NoteAcceptReport("call:1", "c", reached);
+  EXPECT_EQ(planning.ResolveAtJoin("call:1", "c", {"b", "c"}).action, Action::RefuseJoiner) << "c alone reached it";
+  planning.NoteAcceptReport("call:1", "b", refused({other}));
+  EXPECT_EQ(planning.ResolveAtJoin("call:1", "c", {"b", "c"}).action, Action::RefuseJoiner) << "everyone else did";
+
+  rig.dial.dialable.insert(other);
+  const auto outcome = planning.ResolveAtJoin("call:1", "c", {"b", "c"});
+  EXPECT_EQ(outcome.action, Action::Proceed);
+  ASSERT_TRUE(outcome.adjusted_plan);
+  EXPECT_EQ(outcome.adjusted_plan->peer_id, other);
 }
 
 } // namespace

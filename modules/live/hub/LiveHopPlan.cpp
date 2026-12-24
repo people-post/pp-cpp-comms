@@ -234,8 +234,7 @@ GroupHopJoinDecision DecideGroupHopAtJoin(const GroupHopJoinInput& in) {
         static_cast<size_t>(std::count_if(in.reports.begin(), in.reports.end(), [&hop](const auto& entry) {
           return Listed(entry.second.reachable_hops, hop);
         }));
-    const bool likely = reached_by > 0 || Listed(in.dialable_hops, hop);
-    if (likely && (unknown.empty() || reached_by > unknown_reached_by)) {
+    if (unknown.empty() || reached_by > unknown_reached_by) {
       unknown = hop;
       unknown_reached_by = reached_by;
     }
