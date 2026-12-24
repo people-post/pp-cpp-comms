@@ -25,6 +25,11 @@ from netlab import PORT, Scenario, sh
 FRAMES_PER_SECOND = 25
 # The longest wait between two received frames on a steady call (the network's jitter and the receive path's).
 STEADY_MAX_GAP_MS = 400
+# A call that moves from a relayed link to a direct one: how long until it does, the longest wait between two frames
+# meanwhile, and the frames under way or between two reads of the counts.
+MOVE_S = 60
+MOVE_MAX_GAP_MS = 250
+MOVE_SLACK_FRAMES = 5
 # The hearing check's tones (media/HearingMeter.h kHearingToneHz): a current device sends the one at its place in
 # `devices`, and says whose it hears (audio-resilience B1).
 TONES_HZ = [440, 560, 680, 800, 920, 1040, 1160, 1280]
@@ -327,6 +332,17 @@ def mend(ns):
     sh(f"ip netns exec {ns} nft delete table inet labcut")
 
 
+def drop_udp_from(ns, ip):
+    """In `ns`, drop every UDP datagram from `ip` (undo: allow_udp)."""
+    sh(f"ip netns exec {ns} nft add table inet labdrop")
+    sh(f"ip netns exec {ns} nft 'add chain inet labdrop in {{ type filter hook input priority 0; }}'")
+    sh(f"ip netns exec {ns} nft add rule inet labdrop in ip saddr {ip} meta l4proto udp drop")
+
+
+def allow_udp(ns):
+    sh(f"ip netns exec {ns} nft delete table inet labdrop")
+
+
 def place_and_answer(s, caller, callee, timeout=45):
     """`caller` calls `callee`, who answers once it rings; both in the call with media live. The call id."""
     placed = caller.call(callee)
@@ -436,6 +452,46 @@ def punched_call(s):
         s.expect(f"{node.name}: in the call", in_call(st), st)
         s.expect(f"{node.name}: no gap past 1000 ms over the move", 0 < watch(st).get("max_gap_ms", -1) <= 1000,
                  watch(st))
+    hang_up(s, a, b, call_id)
+
+
+def relayed_call_goes_direct(s):
+    """C21 — C3's shape, each device dropping what comes from the other's NAT, so the call can only start relayed. With
+    media flowing the drops go, and the call moves onto a direct link make-before-break: the old path carries media
+    until the new one does. Expect both on a direct link, no gap past MOVE_MAX_GAP_MS over the move, and as many frames
+    received as the other sent (within MOVE_SLACK_FRAMES, what is under way when the counts are read)."""
+    seeds, ips = behind_nats(s, ["a", "b"], "cone", routed=True)
+    drop_udp_from("a", "11.0.2.3")  # b's NAT
+    drop_udp_from("b", "11.0.1.2")  # a's
+    a, b = devices(s, ["a", "b"], seeds)
+    introduce([(a, ips["a"]), (b, ips["b"])])
+    call_id, _ = place_and_answer(s, a, b, timeout=60)
+    steady(s, [a, b], seconds=10)  # long enough for the upgrade's punches, which must fail
+    first = {n.name: n.state().get("path_kind") for n in (a, b)}
+    s.expect("the call stays relayed while they are dropped", set(first.values()) == {"circuit"}, first)
+    for node in (a, b):
+        node.watch()
+    allow_udp("a")
+    allow_udp("b")
+    opened = time.monotonic()
+    direct = ("direct", "punched")
+    moved = until([a, b], lambda st: all(x.get("path_kind") in direct for x in st.values()), MOVE_S, step=0.5)
+    s.results["moved_after_s"] = round(time.monotonic() - opened, 1)
+    s.results["path_kind"] = {n: st.get("path_kind") for n, st in moved.items()}
+    s.expect("the call moves onto a direct link", all(x.get("path_kind") in direct for x in moved.values()),
+             s.results["path_kind"])
+    time.sleep(3)  # media on the new path a while
+    end = {n.name: n.state() for n in (a, b)}
+    for name, other in (("a", "b"), ("b", "a")):
+        got, sent = watch(end[name]), watch(end[other])
+        s.results[f"{name}_over_the_move"] = {"rx": got.get("rx"), "sent": sent.get("tx"),
+                                              "max_gap_ms": got.get("max_gap_ms")}
+        s.expect(f"{name}: in the call", in_call(end[name]), end[name])
+        s.expect(f"{name}: no gap past {MOVE_MAX_GAP_MS} ms over the move",
+                 0 < got.get("max_gap_ms", -1) <= MOVE_MAX_GAP_MS, got)
+        s.expect(f"{name}: no frame lost to the move", got.get("rx", 0) >= sent.get("tx", 0) - MOVE_SLACK_FRAMES,
+                 {"got": got, "sent": sent})
+    expect_heard(s, [a, b])
     hang_up(s, a, b, call_id)
 
 
@@ -971,6 +1027,7 @@ SCENARIOS = {
     "C18": taken_without_ended,
     "C19": session_rewritten,
     "C20": os_events_in_a_call,
+    "C21": relayed_call_goes_direct,
 }
 
 # Run again between versions (CL004): which devices take the older build, each way round.
@@ -980,6 +1037,7 @@ VERSIONS = {
     "C9": [{"b": "old"}, {"c": "old"}],
     "C10": [{"b": "old"}, {"a": "old"}],
     "C16": [{"c": "old"}, {"d": "old"}],
+    "C21": [{"a": "old"}, {"b": "old"}],
 }
 
 
