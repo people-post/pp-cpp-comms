@@ -1,7 +1,7 @@
 // A 1:1 call's session on the live paths (LivePairLegs): hello and its answer, the dual-dial glare, busy, bye,
 // the frames sealed under the call's key, the leg's lifecycle. Two Amp runtimes on the mesh's VirtualClock harness,
 // each with its legs on its own live paths (Amp's port). The paths' mechanics — migration, standby, failover, silence,
-// rebind, the reconnect window — are the mesh's, tested there (pp-cpp-mesh src/live/tests).
+// rebind, the reconnect window — are the live paths', tested in live_paths_test and live_path_migration_test.
 #include "live/transport/LivePairLegs.h"
 #include "live/transport/LivePathsTransport.h"
 #include "mesh/l4/shared/ProductChannelPolicies.h"
