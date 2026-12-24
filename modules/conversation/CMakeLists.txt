@@ -40,6 +40,7 @@ if(NOT PP_HEADLESS)
       GroupRosterSync.cpp
       GroupRosterSyncCodec.cpp
       GroupRosterSyncFamily.cpp
+      GroupTitle.cpp
       InboundMembership.cpp
       LiveGroups.cpp
       LiveSessionConversation.cpp

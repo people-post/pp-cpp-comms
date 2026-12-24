@@ -1530,8 +1530,21 @@ Roe<void> GroupMembershipWorkflow::RenameGroupShared(const std::string& group_id
     return RenameAsMember(group_id, title); // per the preset, as a signed change
   }
 
+  // Out of the statement's reach, or with no room after it, a rename is not counted from its message: the statement moves
+  // up first (it folds the title that counts, or starts the version over), and the next one says the new title.
+  const bool by_message = group_roster_sync::RenameFitsAMessage(roster_, *metadata, ChangeCards(), util::NowUnixMs());
+  if (!by_message) {
+    if (auto sent = SignAndSendRoster(group_id); !sent) {
+      return sent.error();
+    }
+    metadata = LoadMetadataOrError(group_id);
+    if (!metadata) {
+      return metadata.error();
+    }
+  }
+  metadata->title_version =
+      group_roster_sync::TitleHeld(roster_, *metadata, ChangeCards(), util::NowUnixMs()).version + 1;
   metadata->title = title;
-  metadata->title_version += 1;
   if (auto saved = roster_.UpsertMetadata(*metadata); !saved) {
     return saved.error();
   }
@@ -1559,6 +1572,9 @@ Roe<void> GroupMembershipWorkflow::RenameGroupShared(const std::string& group_id
     }
   }
 
+  if (!by_message) {
+    return SignAndSendRoster(group_id);
+  }
   auto members = roster_.ListMembers(group_id);
   if (!members) {
     return members.error();

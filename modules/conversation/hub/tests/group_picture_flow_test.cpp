@@ -6,6 +6,8 @@
 
 #include "content/testing/InMemoryStoreRelay.h"
 #include "conversation/GroupMembershipCodec.h"
+#include "conversation/GroupRosterSync.h"
+#include "conversation/GroupTitle.h"
 #include "conversation/InboundMembership.h"
 #include "conversation/testing/InMemoryConversationStore.h"
 #include "conversation/testing/InMemoryGroupStores.h"
@@ -19,6 +21,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <deque>
 #include <filesystem>
 #include <map>
@@ -158,6 +161,21 @@ public:
     }
   }
 
+  GroupMetadata Metadata() { return roster.LoadMetadata(kGroup).value().value(); }
+
+  /** On the owner's device: the statement after the held one, with `title` at `version`, whatever that is. */
+  GroupRosterStatement Says(const std::string& title, const uint64_t version) {
+    GroupRosterStatement next = group_roster_sync::Held(Metadata()).value();
+    next.roster_epoch += 1;
+    next.title = title;
+    next.title_version = version;
+    const std::string key = identity_.Get().value().account_signing_public_key_b64;
+    return group_roster_statement::SignStatement(identity_, key, std::move(next)).value();
+  }
+  void Hears(const GroupRosterStatement& statement) {
+    ASSERT_TRUE(group_roster_sync::KeepAndCatchUp(roster, statement, {}, util::NowUnixMs()));
+  }
+
   /** The kinds of the lines in the group's chat. */
   std::vector<GroupMembershipControlType> Lines() {
     std::vector<GroupMembershipControlType> kinds;
@@ -292,6 +310,51 @@ TEST_F(GroupPictureFlowTest, APictureLineFromTheWireIsRefused) {
   ASSERT_TRUE(line);
   EXPECT_FALSE(carol.Take({.from = bob.id, .to = carol.id, .payload_json = line->payload_json}));
   EXPECT_TRUE(carol.Lines().empty());
+}
+
+TEST_F(GroupPictureFlowTest, TheOwnersRenameGoesOutAsAMessage) {
+  const uint64_t epoch = alice.Metadata().roster_epoch;
+  ASSERT_TRUE(alice.groups.RenameGroupShared(kGroup, "Walkers"));
+  EXPECT_EQ(mail_.size(), 2u);
+  Carry();
+  for (Party* p : {&alice, &bob, &carol}) {
+    EXPECT_EQ(p->Metadata().title, "Walkers");
+    EXPECT_EQ(p->Metadata().roster_epoch, epoch) << "no statement was needed";
+  }
+}
+
+TEST_F(GroupPictureFlowTest, TheOwnerRenamesAGroupWhoseTitleVersionHasNoRoom) {
+  const GroupRosterStatement worn = alice.Says("Worn", group_title::kLastVersion);
+  alice.Hears(worn);
+  bob.Hears(worn); // Carol was away
+  ASSERT_TRUE(alice.groups.RenameGroupShared(kGroup, "Walkers"));
+  std::reverse(mail_.begin(), mail_.end()); // the later statement first
+  Carry();
+  for (Party* p : {&alice, &bob, &carol}) {
+    EXPECT_EQ(p->Metadata().title, "Walkers");
+    EXPECT_TRUE(group_title::HasRoom(p->Metadata().title_version));
+  }
+  ASSERT_TRUE(bob.groups.RenameGroupShared(kGroup, "Climbers"));
+  Carry();
+  for (Party* p : {&alice, &bob, &carol}) {
+    EXPECT_EQ(p->Metadata().title, "Climbers") << "and the group can be renamed as before";
+  }
+}
+
+TEST_F(GroupPictureFlowTest, TheOwnersRenamePastTheReachOfTheStatementIsSaidByOne) {
+  const uint64_t stated = group_roster_sync::Held(alice.Metadata())->title_version;
+  for (Party* p : {&alice, &bob, &carol}) { // the last version within reach is taken
+    GroupMetadata metadata = p->Metadata();
+    metadata.title = "Edge";
+    metadata.title_version = stated + group_title::kMaxVersionStep;
+    ASSERT_TRUE(p->roster.UpsertMetadata(metadata));
+  }
+  ASSERT_TRUE(alice.groups.RenameGroupShared(kGroup, "Walkers"));
+  std::reverse(mail_.begin(), mail_.end());
+  Carry();
+  for (Party* p : {&alice, &bob, &carol}) {
+    EXPECT_EQ(p->Metadata().title, "Walkers");
+  }
 }
 
 } // namespace

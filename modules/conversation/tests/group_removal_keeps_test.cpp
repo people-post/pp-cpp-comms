@@ -182,5 +182,61 @@ TEST_F(GroupRemovalKeepsTest, ALeaveKeepsTheLeaversChangesThatCount) {
   EXPECT_EQ(view.title, "Hikers");
 }
 
+/** `who`'s removal of `member` as an app that keeps whatever the member signed would make it. */
+GroupChange RemovesKeeping(const Person& who, const Person& member, const std::vector<GroupChange>& kept) {
+  Ids ids;
+  for (const GroupChange& c : kept) {
+    ids.push_back(grc::Id(c));
+  }
+  std::sort(ids.begin(), ids.end());
+  return who.Remove(member.Id(), {}, ids);
+}
+
+TEST_F(GroupRemovalKeepsTest, AKeptChangeStillNeedsItsSignersRight) {
+  Hold(GroupPreset::Managed);
+  const std::vector<GroupChange> changes = {carol.Rename("Climbers", 2), carol.Add(frank.Id()), carol.LinkAdd("L1"),
+                                            carol.Remove(dave.Id())};
+  const GroupChange removal = RemovesKeeping(bob, carol, changes);
+  Take(removal);
+  for (const GroupChange& c : changes) {
+    EXPECT_EQ(Take(c).Verdict(grc::Id(c))->reason, GroupChangeReason::NotAllowed);
+  }
+  const GroupRosterView view = Take(removal);
+  EXPECT_FALSE(view.Lists(carol.Id()));
+  EXPECT_FALSE(view.Lists(frank.Id()));
+  EXPECT_TRUE(view.Lists(dave.Id()));
+  EXPECT_TRUE(view.links.empty());
+  EXPECT_EQ(view.title, "Hikers");
+}
+
+TEST_P(GroupRemovalKeepsTest, AMembersKeptRemovalOfAnAdminDoesNotCountNorWhatItKeeps) {
+  Hold(GetParam());
+  const GroupChange rename = dave.Rename("Climbers", 2, "2"); // a device off Dave's card: only a keep lets it count
+  const GroupChange of_admin = RemovesKeeping(carol, dave, {rename});
+  for (const GroupChange& c : {rename, of_admin}) {
+    Take(c);
+  }
+  const GroupRosterView view = Take(RemovesKeeping(bob, carol, {of_admin}));
+  EXPECT_TRUE(view.Lists(dave.Id()));
+  EXPECT_EQ(view.title, "Hikers");
+}
+
+TEST_P(GroupRemovalKeepsTest, AnAdminsKeptChangesCountUntilAStatementTakesTheRight) {
+  Hold(GetParam());
+  const GroupChange of_erin = bob.Remove(erin.Id());
+  Take(of_erin);
+  EXPECT_FALSE(Take(RemovesKeeping(alice, bob, {of_erin})).Lists(erin.Id()));
+
+  GroupRosterStatement next = *grs::Held(roster->LoadMetadata(kGroupId).value().value());
+  next.roster_epoch += 1;
+  for (GroupRosterStatementMember& m : next.members) {
+    m.role = m.identity == bob.Id() ? MemberRole::Member : m.role;
+  }
+  ASSERT_TRUE(*grs::KeepAndCatchUp(*roster, test::SignedStatement(alice, next), book.Lookup(), kNowMs));
+  const auto view = grs::CurrentView(*roster, kGroupId, book.Lookup(), kNowMs);
+  EXPECT_TRUE(view->Lists(erin.Id())) << "judged by the latest statement, as every change";
+  EXPECT_FALSE(view->Lists(bob.Id()));
+}
+
 } // namespace
 } // namespace pp::conversation

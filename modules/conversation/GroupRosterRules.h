@@ -100,6 +100,8 @@ enum class GroupChangeReason : uint8_t {
   OlderTitle,
   /** R4: another rename won. */
   LostRename,
+  /** R4: a title version too far above the statement's (GroupTitle); it may count under a later one. */
+  TitleTooFar,
 };
 
 /** Lower-case names for logs ("applied", "signer_not_joined", ...). */
@@ -158,8 +160,8 @@ struct GroupViewEntry {
  * The roster: the latest statement plus every unfolded change, by six rules. R1: a `leave` or `remove` that names an
  * add undoes it. R2: a removal wins: a member's add of the removed account is void, and only an owner's or admin's
  * re-admit naming the removal brings them back. R3: a change counts while its signer is in the group (or a `remove`
- * or `leave` of the signer keeps it) and may make it under the latest statement. R4: of renames, the highest title
- * version wins, then the higher role, then the lower change id. R5: at most 50 members. R6: a change's device is on
+ * or `leave` of the signer keeps it) and may make it under the latest statement, a kept one too. R4: of renames, the
+ * highest title version within reach of the statement's (GroupTitle) wins, then the higher role, then the lower change id. R5: at most 50 members. R6: a change's device is on
  * the signer's newest card (unless folded or kept). R7: for the picture and each slot (GroupEntries), the entry
  * with the highest version counts, then the higher role, then the lower change id, among the statement's and those of
  * the renames R3 lets count whose signer's role may change it, a folded or older-than-the-floor one too; apart from
