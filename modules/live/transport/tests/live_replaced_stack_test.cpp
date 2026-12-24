@@ -169,5 +169,22 @@ TEST_F(LiveReplacedStackTest, WhatHeldTheFirstStackGoesBeforeItAndTheNextIsOnThe
   second.reset();
 }
 
+// The order of an app's mesh stop (LiveHost): the transport is stopped before the stack goes, and freed after it.
+TEST_F(LiveReplacedStackTest, ATransportStoppedBeforeTheStackGoesIsFreedAfterIt) {
+  auto first = std::make_unique<LivePathsTransport>(a_->Paths(), *a_->host.AmpGuest(), *clock_);
+  first->Start();
+  ASSERT_NO_FATAL_FAILURE(Connect(*first, "call:1"));
+
+  first->ClearInboundHandler();
+  first->Stop();
+  ASSERT_NO_FATAL_FAILURE(a_->Attach(pp::adp::IpEndpoint::V4(10, 0, 0, 3, 1000)));
+  first.reset();                        // the stack it was on is gone
+  RunUntil([] { return false; }, 6000); // past the silence after which b gives up the call it had
+
+  auto second = std::make_unique<LivePathsTransport>(a_->Paths(), *a_->host.AmpGuest(), *clock_);
+  second->Start();
+  ASSERT_NO_FATAL_FAILURE(Connect(*second, "call:2"));
+}
+
 } // namespace
 } // namespace pp::live

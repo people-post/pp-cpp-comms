@@ -65,7 +65,8 @@ is a stop for what held the first, in the same order.
   nothing: each call answers `NotStarted`.
 - A set's handle (`LivePathSet`) holds the service weakly.
 - `SignalingPunchExchange`: its bursts' completions hold a ticket (`alive_`) that its destructor invalidates.
-- `LiveMeshNetwork` makes the pair transport on them; `LiveHost::ReleaseTransport` lets it go at every stop.
+- `LiveMeshNetwork` makes the pair transport on them. `LiveHost::StopTransport` stops it before the mesh stops;
+  `ReleaseTransport` frees it, which may come after: a stopped transport touches nothing of the mesh.
 
 Tests: `LivePathsTransportTest.AReleasedTransportRunsNothingOnTheLane`, and `live_replaced_stack_test` on two real mesh
 hosts.
