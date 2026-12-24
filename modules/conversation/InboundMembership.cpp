@@ -18,8 +18,14 @@
 namespace pp::conversation {
 
 InboundMembership::InboundMembership(IThreadStore& store, IGroupRosterStore& group_roster, const InboundSender& sender,
-                                     const LocalKeys& local_keys, GroupInviteGate* invite_gate)
-    : store_(store), group_roster_(group_roster), sender_(sender), local_keys_(local_keys), invite_gate_(invite_gate) {
+                                     const LocalKeys& local_keys, GroupInviteGate* invite_gate,
+                                     std::function<int64_t()> monotonic_ms)
+    : store_(store),
+      group_roster_(group_roster),
+      sender_(sender),
+      local_keys_(local_keys),
+      invite_gate_(invite_gate),
+      spacer_(std::move(monotonic_ms)) {
   redirectLogger("InboundMembership");
 }
 
@@ -162,7 +168,12 @@ Roe<void> InboundMembership::ApplyGroupChange(ThreadMessage& message, const std:
   // MC001 2: signed over a newer statement than ours, it shows this device is behind (whether or not it counts here).
   NoteChangeBase(*change, actor_identity, outcome);
   const int64_t now_ms = util::NowUnixMs();
-  auto received = group_roster_sync::ReceiveChange(group_roster_, *change, sender_.AccountCards(), now_ms);
+  if (const int64_t wait = outcome ? spacer_.WaitMs(change->group_id) : 0; wait > 0) {
+    return HoldInBurst(*change, now_ms, wait, *outcome);
+  }
+  auto received = spacer_.Run(change->group_id, [&] {
+    return group_roster_sync::ReceiveChange(group_roster_, *change, sender_.AccountCards(), now_ms);
+  });
   if (!received) {
     return received.error();
   }
@@ -187,6 +198,39 @@ Roe<void> InboundMembership::ApplyGroupChange(ThreadMessage& message, const std:
   log().info << "group change verdict " << group_roster_sync::VerdictLine(*change, received->applied.view);
   FinishView(change->group_id, received->applied, local_account, outcome);
   KeepChangeNewcomer(message, *change, local_account);
+  return {};
+}
+
+Roe<void> InboundMembership::HoldInBurst(const GroupChange& change, const int64_t now_ms, const int64_t wait_ms,
+                                         MembershipOutcome& outcome) const {
+  auto held = group_roster_sync::HoldChange(group_roster_, change, sender_.AccountCards(), now_ms);
+  if (!held) {
+    return held.error();
+  }
+  if (*held == group_roster_sync::ChangeHeld::Refused) {
+    return Error("group_change: it does not prove itself (forged, damaged, or the group holds too many)");
+  }
+  // A card is asked for only for a member: whether the group knows anyone else shows once it is recomputed.
+  if (auto member = group_roster_.IsMember(change.group_id, change.signer);
+      *held == group_roster_sync::ChangeHeld::NoCard && member && *member) {
+    sender_.AskForCard(change.signer, change.signer_device, now_ms);
+  }
+  if (spacer_.Owe(change.group_id)) {
+    outcome.recompute_group_id = change.group_id;
+    outcome.recompute_in_ms = wait_ms;
+  }
+  return {};
+}
+
+Roe<void> InboundMembership::Recompute(const std::string& group_id, MembershipOutcome* outcome) const {
+  auto applied = spacer_.Run(group_id, [&] {
+    return group_roster_sync::ApplyView(group_roster_, group_id, sender_.AccountCards(), util::NowUnixMs());
+  });
+  if (!applied) {
+    return applied.error();
+  }
+  const auto local = local_keys_.account_id();
+  FinishView(group_id, *applied, local ? *local : std::string(), outcome);
   return {};
 }
 

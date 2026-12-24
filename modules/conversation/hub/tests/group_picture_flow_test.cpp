@@ -380,5 +380,54 @@ TEST_F(GroupPictureFlowTest, TheOwnersRenameNeverPutsAnOlderStatementBack) {
   EXPECT_GE(group_roster_sync::Held(alice.Metadata())->roster_epoch, newest);
 }
 
+/** The owner's device with an older statement put back over the one everyone has (what v0.64.1 and before could do). */
+class OwnerBehindTest : public GroupPictureFlowTest {
+protected:
+  void SetUp() override {
+    GroupPictureFlowTest::SetUp();
+    const GroupMetadata older = alice.Metadata();
+    ASSERT_TRUE(bob.groups.RenameGroupShared(kGroup, "Walkers"));
+    Carry();
+    ASSERT_TRUE(alice.groups.SignAndSendRoster(kGroup));
+    Carry();
+    newest = group_roster_sync::Held(bob.Metadata())->roster_epoch;
+    ASSERT_GT(newest, older.roster_epoch);
+    ASSERT_TRUE(alice.roster.UpsertMetadata(older));
+  }
+  GroupCopyState State(Party& p) { return group_roster_sync::CopyState(p.roster, kGroup); }
+  /** The member check's request and reply, as the control lane carries them. */
+  void AsksForTheRoster(Party& who, Party& member) {
+    const auto request = group_roster_sync::BeginCatchUp(who.roster, kGroup, util::NowUnixMs()).value().value();
+    const auto reply = group_roster_sync::Answer(member.roster, request, who.id).value().value();
+    ASSERT_TRUE(group_roster_sync::ApplyReply(who.roster, reply, who.id, member.id, {}, util::NowUnixMs()));
+  }
+
+  uint64_t newest = 0;
+};
+
+TEST_F(OwnerBehindTest, TheNextCheckWithAMemberPutsItRight) {
+  EXPECT_TRUE(group_roster_sync::NeedsCatchUp(State(alice), State(bob))) << "so a member's next copy asks";
+  AsksForTheRoster(alice, bob);
+  EXPECT_EQ(State(alice), State(bob));
+  EXPECT_EQ(alice.Metadata().title, "Walkers");
+}
+
+TEST_F(OwnerBehindTest, WithoutACheckTheOwnersLaterStatementsPutItRight) {
+  const auto renamed = [this](const std::string& title) {
+    ASSERT_TRUE(carol.groups.RenameGroupShared(kGroup, title));
+    Carry();
+    ASSERT_TRUE(alice.groups.SignAndSendRoster(kGroup));
+    Carry();
+    for (Party* p : {&alice, &bob, &carol}) {
+      EXPECT_EQ(p->Metadata().title, title);
+    }
+  };
+  renamed("Climbers"); // at the epoch the others already have: one of the two stands on each device
+  renamed("Runners");
+  EXPECT_GT(State(alice).statement_epoch, newest);
+  EXPECT_EQ(State(alice), State(bob));
+  EXPECT_EQ(State(alice), State(carol));
+}
+
 } // namespace
 } // namespace pp::conversation

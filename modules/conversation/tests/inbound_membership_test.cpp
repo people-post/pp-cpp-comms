@@ -343,5 +343,82 @@ TEST_F(GroupSettingTest, AChangeOverANewerStatementAsksForACatchUp) {
   EXPECT_EQ(newer.catch_up_ask, carol.Id());
 }
 
+/** The group's roster on a clock the test steps: a recompute takes `cost` ms. */
+class GroupBurstTest : public GroupSettingTest {
+protected:
+  void Start() {
+    Join(bob.Id());
+    membership_ = std::make_unique<InboundMembership>(threads_, *roster_, sender_, local_keys_, nullptr, [this] {
+      return now += cost; // read before and after a recompute
+    });
+    MembershipOutcome outcome;
+    ASSERT_TRUE(ReceiveStatement(5, {bob.Id(), carol.Id()}, outcome));
+  }
+  std::string Title() { return threads_.GetThread(group_thread_id_).value()->title; }
+
+  int64_t now = 1'000;
+  int64_t cost = 0;
+};
+
+TEST_F(GroupBurstTest, QuickRecomputesAreNeverPutOff) {
+  Start();
+  cost = RecomputeSpacer::kNoticeableMs - 1;
+  for (uint64_t n = 1; n <= 20; ++n) {
+    MembershipOutcome outcome;
+    ASSERT_TRUE(ReceiveChange(carol.Rename("T" + std::to_string(n), n), carol, outcome));
+    EXPECT_FALSE(outcome.recompute_group_id);
+    EXPECT_EQ(Title(), "T" + std::to_string(n));
+  }
+}
+
+TEST_F(GroupBurstTest, AfterASlowOneTheChangesOfABurstAreHeldAndGoIntoOneRecompute) {
+  Start();
+  cost = 100;
+  MembershipOutcome first;
+  ASSERT_TRUE(ReceiveChange(carol.Rename("T1", 1), carol, first));
+  EXPECT_EQ(Title(), "T1");
+  cost = 0;
+  size_t owed = 0;
+  int64_t wait = 0;
+  for (uint64_t n = 2; n <= 20; ++n) {
+    MembershipOutcome outcome;
+    ASSERT_TRUE(ReceiveChange(carol.Rename("T" + std::to_string(n), n), carol, outcome));
+    if (outcome.recompute_group_id) {
+      ++owed;
+      EXPECT_EQ(*outcome.recompute_group_id, test::kGroupId);
+      wait = outcome.recompute_in_ms;
+    }
+  }
+  EXPECT_EQ(owed, 1u) << "one is on its way for all of them";
+  EXPECT_EQ(wait, 100 * RecomputeSpacer::kRest);
+  EXPECT_EQ(Title(), "T1");
+  EXPECT_EQ(roster_->ListGroupChanges(test::kGroupId).value().size(), 20u) << "held as they came";
+  now += wait;
+  MembershipOutcome outcome;
+  ASSERT_TRUE(membership_->Recompute(test::kGroupId, &outcome));
+  EXPECT_EQ(Title(), "T20");
+  MembershipOutcome after;
+  ASSERT_TRUE(ReceiveChange(carol.Rename("T21", 21), carol, after));
+  EXPECT_FALSE(after.recompute_group_id) << "a quick one ends the waiting";
+  EXPECT_EQ(Title(), "T21");
+}
+
+TEST_F(GroupBurstTest, ARemovalOfUsThatWaitedOutABurstIsToldAsOneThatCame) {
+  Start();
+  cost = 100;
+  MembershipOutcome first;
+  ASSERT_TRUE(ReceiveChange(carol.Rename("T1", 1), carol, first));
+  cost = 0;
+  MembershipOutcome held;
+  ASSERT_TRUE(ReceiveChange(alice.Remove(bob.Id()), alice, held));
+  EXPECT_TRUE(held.recompute_group_id);
+  EXPECT_EQ(held.about_us, MembershipOutcome::AboutUs::None);
+  MembershipOutcome outcome;
+  ASSERT_TRUE(membership_->Recompute(test::kGroupId, &outcome));
+  EXPECT_EQ(outcome.about_us, MembershipOutcome::AboutUs::Removed);
+  EXPECT_EQ(outcome.about_us_group_thread_id, group_thread_id_);
+  EXPECT_EQ(roster_->LoadMetadata(test::kGroupId).value()->sync_state, GroupSyncState::Removed);
+}
+
 } // namespace
 } // namespace pp::conversation

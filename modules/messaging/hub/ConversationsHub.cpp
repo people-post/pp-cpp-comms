@@ -1386,6 +1386,7 @@ void ConversationsHub::ResumeGroupRosterChecks() {
   // A dissolve or a refusal that did not get sent (the app quit, or messaging was down) goes now.
   group_membership_->ResumePendingGroupSends();
   // Changes held for a group we own (they arrived while we were away, or before a fold went out).
+  mesh_messaging_->RecomputeHeldGroups();
   group_membership_->FoldHeldChanges();
   for (const AccountStateGroup& group : own_account_.TakeRestoredGroups()) {
     if (group.left || group.dissolved) {

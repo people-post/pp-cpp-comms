@@ -409,6 +409,9 @@ public:
   }
   Roe<void> NotifyOwnDevices(const ThreadMessage& control) { return delivery_.NotifyOwnDevices(control); }
 
+  /** Every group that holds changes is recomputed (when messaging comes up: a burst may have ended with the app). */
+  void RecomputeHeldGroups();
+
 private:
   /** The constructor's steps: card hooks (our card's changes). */
   void WireCardHooks();
@@ -614,6 +617,9 @@ private:
    * for one (RelayReceivePipeline::ReplayHeldControl) are checked again on a worker, and followed up as on arrival.
    */
   void ReplayHeldControl(const std::string& account);
+  /** What the membership step left to do; in a burst of changes, the group's recompute once its wait is over. */
+  void FollowUpMembership(const RelayReceiveOutcome& outcome);
+  void RecomputeGroup(const std::string& group_id);
   static constexpr int64_t kShowCardGapMs = 10 * 60 * 1000;
   std::map<std::string, int64_t> cards_shown_; // account → when last told, monotonic (under card_asks_mutex_)
   /** A message of ours someone asked about, its thread, and the asking device as the asker's card lists it. */

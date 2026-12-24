@@ -19,6 +19,8 @@
 #include "delivery/LocalKeys.h"
 #include "common/Error.h"
 #include "common/Module.h"
+#include "common/Utilities.h"
+#include "conversation/RecomputeSpacer.h"
 
 #include <cstdint>
 #include <functional>
@@ -93,6 +95,9 @@ struct MembershipOutcome {
   std::vector<std::pair<std::string, std::string>> voided_invite_cards;
   /** A newer invite from the same inviter to the same group replaced these: (inviter, nonce), their cards to close. */
   std::vector<std::pair<std::string, std::string>> superseded_invite_cards;
+  /** A change is held and the group's roster not recomputed yet (a burst): InboundMembership::Recompute, that much later. */
+  std::optional<std::string> recompute_group_id;
+  int64_t recompute_in_ms = 0;
   /** A group message arrived while our check went unanswered — ask again (its sender is online). */
   std::optional<std::string> restart_roster_check_group_id;
 };
@@ -105,7 +110,8 @@ struct MembershipOutcome {
 class InboundMembership : public Module {
 public:
   InboundMembership(IThreadStore& store, IGroupRosterStore& group_roster, const InboundSender& sender,
-                    const LocalKeys& local_keys, GroupInviteGate* invite_gate = nullptr);
+                    const LocalKeys& local_keys, GroupInviteGate* invite_gate = nullptr,
+                    std::function<int64_t()> monotonic_ms = util::MonotonicNowMs);
 
   /**
    * Another member as the group owner's roster (member_joined) gives them: their card — keep it if it
@@ -127,6 +133,8 @@ public:
    * its actions.
    */
   Roe<void> Apply(ThreadMessage& message, const std::string& actor_identity, MembershipOutcome* outcome) const;
+  /** The group's roster recomputed over the changes held, and what follows from it, as after a change that came. */
+  Roe<void> Recompute(const std::string& group_id, MembershipOutcome* outcome) const;
   /** A copy whose sender holds a newer roster than ours asks for a catch-up. */
   void NoteCopyState(const std::string& group_id, const GroupCopyState& theirs, const std::string& sender,
                      MembershipOutcome& outcome);
@@ -171,10 +179,13 @@ private:
   void MarkRemovedHere(const std::string& group_id) const;
   /**
    * A member's or admin's signed change (`group_change`), from a member: kept when it proves itself (or no card lists
-   * its device yet: kept, and the card asked for), the roster recomputed, its line written.
+   * its device yet: kept, and the card asked for), the roster recomputed, its line written. In a burst the change is
+   * kept, and the recompute left to `outcome` (RecomputeSpacer).
    */
   Roe<void> ApplyGroupChange(ThreadMessage& message, const std::string& actor_identity,
                              const std::string& local_account, MembershipOutcome* outcome) const;
+  /** The change kept, `outcome` asked for the recompute it waits for (`wait_ms`) unless one is on its way. */
+  Roe<void> HoldInBurst(const GroupChange& change, int64_t now_ms, int64_t wait_ms, MembershipOutcome& outcome) const;
   /**
    * The newcomer an `add` brought in (its card and route ride the `group_change`): kept once the add counts here; the
    * stored copy keeps no card.
@@ -223,6 +234,7 @@ private:
   const InboundSender& sender_;
   const LocalKeys& local_keys_;
   GroupInviteGate* invite_gate_ = nullptr;
+  mutable RecomputeSpacer spacer_;
   std::function<void(const GroupMembershipCodec::MemberJoinedEntry&)> on_roster_member_;
 };
 

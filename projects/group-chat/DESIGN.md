@@ -409,7 +409,7 @@ The statement as built, with these fields added inside what the owner signs. **B
 | `removed[]` | `{identity, removal, by}`: accounts removed and not re-admitted (G018 R2, G020); `removal` is the id of the `remove` change a re-admit names |
 | `links[]` | live links: `{link_id, secret_hash, maker, expires_at, max_uses?, uses?}` (G021); `max_uses` omitted (0) means no limit; `uses` the joins by it the owner folded (o5) |
 | `folded[]` | `{id, base_epoch}` of **every** change the owner has folded, in this statement and earlier ones (carried forward, so a device that missed a statement still drops what it folded) — but none whose `base_epoch` is below the floor; `base_epoch` as the change states it, at most the epoch of the statement that folded it |
-| `change_floor_epoch` | a change made against an older statement (`base_epoch` below it) is dropped as too old, so `folded` need not name it. Folding at epoch e raises it to e − `kChangeFloorLag` (32), never lower |
+| `change_floor_epoch` | a change made against an older statement (`base_epoch` below it) is dropped as too old, so `folded` need not name it. Folding at epoch e raises it to e − `kChangeFloorLag` (32), never lower; higher, up to e, when `folded` would name more than `kMaxFolded` (512) |
 
 JSON omits `added_by`, `title`/`title_version`, `removed`, `links`, `folded` and `change_floor_epoch` when empty or 0.
 
@@ -490,6 +490,7 @@ then the ext area
   - **R7:** the picture and each slot, each type alone ([WIRE § The group's picture and slots](../../modules/conversation/docs/WIRE.md#the-groups-picture-and-slots)): `JudgeEntries` over the held renames and those the statement folded or has its floor above. The one change that counts is kept past its fold (`GroupRosterView::KeptForAnEntry`), outside the changes hash and the `keeps` lists (`Settles`), until a statement carries the entry or it stops counting.
   - **Links:** a `link_add` (per preset) whose id is not taken; a `link_revoke` by the link's maker, an admin or the owner. A link is live while not revoked, not expired, and its maker is in the group.
 - **Floor:** a change whose `base_epoch` is below the latest statement's `change_floor_epoch` is dropped (`TooOld`) before any rule runs.
+- **Whose changes:** a change whose signer the group does not know (`GroupRosterView::known`) is dropped once the roster is computed; it does not count, so the roster is the same without it.
 - **Fold** (`FoldChanges`, owner side; the entries that count by a change go into the statement's extension area, every other entry of the one before is carried): the next statement (epoch + 1) holds the computed members (with `added_by`), removed, live links and title, and `folded` = the earlier `folded` plus every change the owner held except those that may still come to count (no card, a signer whose add has not arrived, a revoke of an unknown link). Void changes are folded too, so they stay void: a demoted admin's backdated removal must not count again if the owner later reappoints them.
 
 ### Wiring (o2, built)

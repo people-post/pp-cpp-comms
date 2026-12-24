@@ -161,6 +161,8 @@ public:
    * sync state through it too (ThreadTimelineIngest::UpdateSyncState), so neither drops the other's write.
    */
   ThreadTimelineIngest& Timeline() { return threads_.Timeline(); }
+  /** The membership step (a group's recompute that waited out a burst). */
+  const InboundMembership& Membership() const { return threads_.Membership(); }
 
   RelayReceiveOutcome ProcessEnvelope(const RelayEnvelope& envelope, const std::string& local_account_id,
                                       bool authorized_older_backfill = false,
