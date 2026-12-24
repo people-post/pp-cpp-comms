@@ -381,7 +381,7 @@ Items 1–4 and 6 (what the user sees: "Make a group…" on the call screen, the
 
 ## G024 — The group's picture rides a rename; the bytes are a sealed blob
 
-**Status:** Proposed (2026-12-24)
+**Status:** Accepted (Hongwei, 2026-12-24)
 
 **Context:** People want to set a group's picture. The picture's bytes go to a relay's store (pp-specs `contracts/relay/STORE.md`); the group's state has to say which picture it is, in a way an app from before this accepts. What such an app does, run on v0.51.1:
 
