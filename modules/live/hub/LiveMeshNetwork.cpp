@@ -282,7 +282,7 @@ LiveHopRelayDeps LiveMeshNetwork::HopRelay(const LiveDevice& device) const {
   if (!connectivity || !deps_.media_relay) {
     return deps;
   }
-  const mesh::MediaRelayReachPorts ports = deps_.media_relay->RelayAttachPorts();
+  const mesh::MediaRelayReachPorts ports = deps_.media_relay->RelayReachPorts();
   deps.relay = ports.relay;
   deps.dial = ports.dial;
   deps.circuit_reach = ports.service_reach;

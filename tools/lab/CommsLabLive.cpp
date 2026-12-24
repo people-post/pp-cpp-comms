@@ -66,7 +66,7 @@ LabLive::LabLive(mesh::MeshMediaRelay& relay, std::string self, std::vector<uint
       emit_(std::move(emit)) {
   executor_.RunAndWait([this]() {
     host_.UseDevice(nullptr);
-    host_.Device().SetRelay(relay_.RelayAttachPorts());
+    host_.Device().SetRelay(relay_.RelayReachPorts());
   });
 }
 
