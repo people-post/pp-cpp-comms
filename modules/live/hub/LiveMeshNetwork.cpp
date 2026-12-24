@@ -380,7 +380,7 @@ std::unique_ptr<LivePathsTransport> LiveMeshNetwork::MakePairTransport() const {
   if (!connectivity || !host || !host->IsRunning()) {
     return nullptr;
   }
-  // The pair's paths are the mesh's: its live paths on the connectivity's port, timed on a monotonic clock (the Amp
+  // The pair's paths are the live paths on the connectivity's port, timed on a monotonic clock (the Amp
   // clock follows the wall clock); the legs post and time on Amp's lane.
   std::optional<pp::amp::AmpGuest> lane = host->AmpGuest();
   LivePaths::Options options;

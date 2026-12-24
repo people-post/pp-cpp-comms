@@ -480,7 +480,7 @@ TEST_F(AmpCircuitPairComposeTest, SessionSurvivesRelaySilenceWithDirectPath) {
 // A relayed call A (offerer) → B on the legs, where the call's session meets the live paths: the moves by kind
 // (CallDirectPath's MigrateTo / AddStandby with a LiveLinkKind, as LivePathSpecs), the paths' events as the call's
 // (on_path_lost, on_path_changed, a dropped call), a fresh hello for a reconnecting call, the bye. The paths' own
-// mechanics — make-before-break, release, standby, failover, silence — are the mesh's (LivePathMigrationTest there).
+// mechanics — make-before-break, release, standby, failover, silence — are the live paths' (LivePathMigrationTest).
 class LivePairOnPathsTest : public AmpCircuitPairComposeTest {
 protected:
   /** Relayed call A (offerer) → B, plus (unless `with_direct` is false) a coexisting direct A↔B link. */

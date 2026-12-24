@@ -86,7 +86,7 @@ LiveLinkPhase LiveBundlePhaseToLinkPhase(LiveBundlePhase phase);
 
 bool LiveBundlePhaseIsActive(LiveBundlePhase phase);
 
-// --- The leg's timers (the calls' policy; the paths' own are the mesh's, live/transport/LivePathLogic.h) --------------
+// --- The leg's timers (the calls' policy; the paths' own: live/transport/LivePathLogic.h) -----------------------------
 // Milliseconds on the legs' timer clock (LivePairLegs): monotonic in the product, a VirtualClock in tests.
 
 /** A leg's connect (control hello → media ready) when its caller sets none; an inbound hello's leg too. */
