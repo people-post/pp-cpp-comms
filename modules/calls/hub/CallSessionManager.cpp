@@ -460,8 +460,9 @@ Roe<void> CallSessionManager::HandleInboundSfuAttachFailed(const std::string& de
   return workflow_.HandleInboundSfuAttachFailed(detail_json, sender_identity);
 }
 
-Roe<void> CallSessionManager::HandleInboundHopRefuse(const std::string& detail_json) {
-  return workflow_.HandleInboundHopRefuse(detail_json);
+Roe<void> CallSessionManager::HandleInboundHopRefuse(const std::string& detail_json,
+                                                     const std::string& sender_identity) {
+  return workflow_.HandleInboundHopRefuse(detail_json, sender_identity);
 }
 
 Roe<void> CallSessionManager::HandleInboundVideoRefresh(const std::string& detail_json,
@@ -618,13 +619,13 @@ Roe<void> CallSessionManager::ApplyInboundControl(ThreadMessage& message, const 
     case CallControlType::CallSfuAttachFailed:
       return HandleInboundSfuAttachFailed(detail_json, sender_identity);
     case CallControlType::CallHopRefuse:
-      return HandleInboundHopRefuse(detail_json);
+      return HandleInboundHopRefuse(detail_json, sender_identity);
     case CallControlType::CallVideoRefresh:
       return HandleInboundVideoRefresh(detail_json, sender_identity);
     case CallControlType::CallCircuitR1:
       return reach_signals_.HandleInboundCircuitR1(detail_json);
     case CallControlType::CallCapsUpdate:
-      return reach_signals_.HandleInboundCapsUpdate(detail_json);
+      return reach_signals_.HandleInboundCapsUpdate(detail_json, sender_identity);
     case CallControlType::CallPunchOffer:
       return reach_signals_.HandleInboundPunchOffer(detail_json, sender_identity);
     case CallControlType::CallPunchAnswer:

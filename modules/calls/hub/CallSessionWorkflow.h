@@ -328,7 +328,7 @@ public:
   /** LS009 change 5: the group's owner named the group's relay by number (`call_group_relay`). */
   Roe<void> HandleInboundGroupRelay(const std::string& detail_json, const std::string& sender_identity);
   Roe<void> HandleInboundSfuAttachFailed(const std::string& detail_json, const std::string& sender_identity);
-  Roe<void> HandleInboundHopRefuse(const std::string& detail_json);
+  Roe<void> HandleInboundHopRefuse(const std::string& detail_json, const std::string& sender_identity);
   Roe<void> HandleInboundVideoRefresh(const std::string& detail_json, const std::string& sender_identity);
   /** `sender_identity`: who ended it — a sender no longer in the call does not end it for those still in (V067 8). */
   Roe<void> HandleInboundEnded(const std::string& detail_json, const std::string& sender_identity,

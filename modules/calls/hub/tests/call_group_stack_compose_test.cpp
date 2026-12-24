@@ -1041,6 +1041,113 @@ TEST_F(CallGroupStackComposeTest, AnAcceptThatComesAgainForgetsNoFailedAttach) {
   EXPECT_TRUE(GroupLive(call_id, kOtherHopPeerId)) << Describe(call_id);
 }
 
+// A hop refusal is the call's owner's to give (V054): the earliest joined, and the next one once the owner has left.
+TEST_F(CallGroupStackComposeTest, AHopRefusalCountsFromTheCallsOwner) {
+  const std::string call_id = RunGroupCallToHopLive();
+  ASSERT_FALSE(call_id.empty());
+  const auto refuse_c = [&](const size_t from) {
+    CallHopRefuseDetail refuse;
+    refuse.call_id = call_id;
+    refuse.identity = sides_[kC].local_identity;
+    refuse.reason = "no_shared_hop";
+    auto msg = CallControlCodec::BuildSystemMessage("thread:x", CallControlType::CallHopRefuse, "",
+                                                    CallControlCodec::EncodeHopRefuse(refuse).value(),
+                                                    sides_[from].local_identity);
+    ASSERT_TRUE(msg);
+    Route(from, sides_[kC].local_identity, *msg);
+    DrainUntil(
+        [&]() {
+          PumpWire();
+          return sides_[kC].ui->Phase() == CallPhase::Idle;
+        },
+        1500);
+  };
+  ASSERT_EQ(OwnerSeenBy(kC, call_id), sides_[kA].local_identity);
+  ASSERT_NO_FATAL_FAILURE(refuse_c(kB));
+  EXPECT_EQ(sides_[kC].ui->Phase(), CallPhase::InCall) << "B is not the owner";
+  EXPECT_TRUE(GroupLive(call_id)) << Describe(call_id);
+
+  sides_[kA].ui->Apply(CallLifecycleEvent::LeaveClicked, call_id);
+  DrainUntil([&]() {
+    PumpWire();
+    return OwnerSeenBy(kC, call_id) == sides_[kB].local_identity;
+  });
+  ASSERT_EQ(OwnerSeenBy(kC, call_id), sides_[kB].local_identity);
+  ASSERT_NO_FATAL_FAILURE(refuse_c(kB));
+  EXPECT_EQ(sides_[kC].ui->Phase(), CallPhase::Idle) << "B is the owner now";
+}
+
+// C has not heard that the owner left, so the next owner's refusal does not count for it. B has put it out all the same,
+// and moved the key on: C does not stay in a call of its own. It hears nobody and asks back in; with the hop out of its
+// reach, its attach wait then ends its part.
+class MissedOwnerLeaveTest : public CallGroupStackComposeTest, public ::testing::WithParamInterface<bool> {};
+
+TEST_P(MissedOwnerLeaveTest, ARefusedMemberDoesNotStayForEver) {
+  const bool hop_gone_for_c = GetParam();
+  group_id_ = "group-1";
+  const std::string call_id = RunGroupCallToHopLive();
+  ASSERT_FALSE(call_id.empty());
+  bool deaf = true;
+  int refusals = 0;
+  hold_ = [&](const size_t to, const Envelope& env) {
+    const auto kind = CallControlCodec::ControlTypeFromMessage(env.msg);
+    if (to == kC && kind == CallControlType::CallHopRefuse) {
+      ++refusals;
+    }
+    // The leave is lost, and every roster and key that would tell C of it.
+    return to == kC && deaf &&
+           (kind == CallControlType::CallLeave || kind == CallControlType::CallRoster ||
+            kind == CallControlType::CallMediaKey);
+  };
+  sides_[kA].ui->Apply(CallLifecycleEvent::LeaveClicked, call_id);
+  DrainUntil([&]() {
+    PumpWire();
+    return OwnerSeenBy(kB, call_id) == sides_[kB].local_identity;
+  });
+  ASSERT_EQ(OwnerSeenBy(kC, call_id), sides_[kA].local_identity) << "C missed it";
+  if (hop_gone_for_c) {
+    relays_[kC]->MakeUnreachable(kHopPeerId);
+  }
+  for (int k = 0; k < 4 && refusals == 0; ++k) { // C's failures reach B, past the tries it gets: B refuses it
+    CallSfuAttachFailedDetail failed;
+    failed.call_id = call_id;
+    failed.identity = sides_[kC].local_identity;
+    failed.failed_hop_peer_id = kHopPeerId;
+    failed.report_id = "report:" + std::to_string(k);
+    auto msg = CallControlCodec::BuildSystemMessage("thread:x", CallControlType::CallSfuAttachFailed, "",
+                                                    CallControlCodec::EncodeSfuAttachFailed(failed).value(),
+                                                    sides_[kC].local_identity);
+    ASSERT_TRUE(msg);
+    Route(kC, sides_[kB].local_identity, *msg);
+    DrainUntil(
+        [&]() {
+          PumpWire();
+          return refusals > 0;
+        },
+        400);
+  }
+  ASSERT_EQ(refusals, 1);
+  const auto joined_at_b = [&]() {
+    auto row = sides_[kB].stack->Sessions()->FindParticipant(call_id, sides_[kC].local_identity);
+    return row && row->has_value() && (*row)->state == CallParticipantState::Joined;
+  };
+  ASSERT_FALSE(joined_at_b()) << "B put it out";
+  const auto ended = [&]() { return sides_[kC].ui->Phase() == CallPhase::Idle; };
+  DrainUntil(
+      [&]() {
+        PumpWire();
+        return hop_gone_for_c ? ended() : joined_at_b();
+      },
+      120'000);
+  EXPECT_EQ(ended(), hop_gone_for_c) << Describe(call_id);
+  EXPECT_EQ(joined_at_b(), !hop_gone_for_c) << Describe(call_id);
+}
+
+INSTANTIATE_TEST_SUITE_P(TheHop, MissedOwnerLeaveTest, ::testing::Bool(),
+                         [](const ::testing::TestParamInfo<bool>& info) {
+                           return std::string(info.param ? "OutOfItsReach" : "StillReached");
+                         });
+
 // V050 gt5: D cannot reach the hop, and B never reached the alternative — moving would strand B, so
 // D is refused and the group stays where it is.
 TEST_F(CallGroupStackComposeTest, LaterJoinerRefusedWhenNoHopServesEveryone) {

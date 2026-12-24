@@ -371,8 +371,8 @@ the one everyone ends up on.
    so. When they are taken out themselves (a removal, or out of the group), the row is joined again. Nobody returns by
    their own word.
 6. **A roster moves no epoch, and a leave is only ever about its sender.** Someone who shares no relay with the call is
-   told (`call_hop_refuse`) and leaves on their own word. That refusal is taken from someone joined only, answers no one
-   report, and ends nothing a later join began.
+   told (`call_hop_refuse`) and leaves on their own word. That refusal is taken from the call's owner only (V054;
+   narrowed 2026-12-24 from anyone joined), answers no one report, and ends nothing a later join began.
 7. **A key that is due and does not come is noticed.** A leave or a removal makes a key due, unless the one held was
    made without them already. After 45 s with none (new bytes, and a roster without them), the next in line takes those
    before it as gone and mints; it passes over anyone it has not heard for the gone window. A device that is not next

@@ -2830,10 +2830,19 @@ Roe<void> CallSessionWorkflow::HandleInboundSfuAttachFailed(const std::string& d
   return {};
 }
 
-Roe<void> CallSessionWorkflow::HandleInboundHopRefuse(const std::string& detail_json) {
+Roe<void> CallSessionWorkflow::HandleInboundHopRefuse(const std::string& detail_json,
+                                                      const std::string& sender_identity) {
   auto refused = CallControlCodec::DecodeHopRefuse(detail_json);
   if (!refused) {
     return refused.error();
+  }
+  // The call's owner decides it (V054), as this device sees who that is. While it has not heard that an owner left, the
+  // next one's refusal does not count. It is out for the others all the same, and does not stay: it hears nobody and asks
+  // back in (V067 8), or its attach wait runs out.
+  if (!call_queries::IsStickyInitiator(sessions_, refused->call_id, sender_identity)) {
+    log().info << "CallHopRefuse ignored: not from the call's owner call_id=" << pp::logging::LogId(refused->call_id)
+               << " from=" << pp::logging::LogId(sender_identity);
+    return {};
   }
   if (CallMedia* call = call_media_.Find(refused->call_id)) {
     call->OnInboundHopRefuse(*refused);
