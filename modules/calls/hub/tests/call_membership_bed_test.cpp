@@ -4,10 +4,13 @@
 #include "calls/hub/tests/call_group_bed.h"
 
 #include "calls/CallControlCodec.h"
+#include "calls/CallMediaKeyExchange.h"
 #include "calls/CallSessionLogic.h"
 
+#include <algorithm>
 #include <functional>
 #include <iostream>
+#include <numeric>
 #include <memory>
 #include <optional>
 #include <string>
@@ -33,7 +36,13 @@ struct KnownRed {
   bool may_hold = false;
 };
 
-const std::vector<KnownRed> kKnownReds = {};
+const std::vector<KnownRed> kKnownReds = {
+    {.scenario = "AKeyFromAMemberWhoIsNotTheCoordinator", .fixed_by = "the key's authority"},
+    {.scenario = "TheNextCoordinatorsKeyReplacesTheLastOnes", .fixed_by = "the key's authority"},
+    {.scenario = "TwoKeysAtOneEpochSettleOnTheLowerIdentitys", .fixed_by = "the key's authority"},
+    {.scenario = "ARosterMovesNoEpoch", .fixed_by = "the key's authority"},
+    {.scenario = "ALeaveIsOnlyAboutItsSender", .fixed_by = "the key's authority"},
+};
 
 const KnownRed* KnownRedOf(const std::string& scenario) {
   for (const KnownRed& red : kKnownReds) {
@@ -439,6 +448,142 @@ TEST_F(CallMembershipBedTest, ADeviceThatMissedEveryRemovalLearnsItWithTheKey) {
   EXPECT_EQ(StateOn(bed, 2, call_id, guest), CallParticipantState::Removed) << "a join stamp takes her back nowhere";
   EXPECT_FALSE(bed.Side(2).stack->Device()->Workflow().MayHoldCallKey(call_id, bed.Id(guest), KeyHandout::ToTheirRow))
       << "device 2 hands her no key";
+}
+
+// --- Whose word moves the call's key ----------------------------------------------------------------------------------
+
+class CallKeyAuthorityBedTest : public CallMembershipBedTest {
+protected:
+  /** The bed's devices by identity, the lowest (the key's coordinator while everyone is in) first. */
+  static std::vector<size_t> ByIdentity(const GroupCallBed& bed) {
+    std::vector<size_t> order(bed.Size());
+    std::iota(order.begin(), order.end(), size_t{0});
+    std::sort(order.begin(), order.end(), [&bed](size_t a, size_t b) { return bed.Id(a) < bed.Id(b); });
+    return order;
+  }
+
+  static uint32_t EpochOn(GroupCallBed& bed, size_t on, const std::string& call_id) {
+    auto session = bed.Side(on).stack->Sessions()->LoadSession(call_id);
+    return session && session->has_value() ? (*session)->media_epoch : 0;
+  }
+
+  /** The key device `on` holds for its session's epoch. */
+  static std::optional<ByteVector> KeyOn(GroupCallBed& bed, size_t on, const std::string& call_id) {
+    auto key = bed.Side(on).stack->MediaKeys()->LoadEpochKey(call_id, EpochOn(bed, on, call_id));
+    return key ? *key : std::nullopt;
+  }
+
+  /** `from`'s roster at `epoch`, everyone joined. */
+  static void SendRoster(GroupCallBed& bed, const std::string& call_id, size_t from, size_t to, uint32_t epoch) {
+    CallRosterDetail roster;
+    roster.call_id = call_id;
+    roster.media_epoch = epoch;
+    for (size_t i = 0; i < bed.Size(); ++i) {
+      CallRosterEntry entry;
+      entry.identity = bed.Id(i);
+      entry.state = CallParticipantState::Joined;
+      roster.participants.push_back(entry);
+    }
+    bed.Inject(from, to, CallControlType::CallRoster, CallControlCodec::EncodeRoster(roster).value());
+  }
+
+  /** A key of `from`'s own at `epoch`, with its roster, as a rotation sends the two. */
+  static void SendPair(GroupCallBed& bed, const std::string& call_id, size_t from, size_t to, uint32_t epoch,
+                       uint8_t key_byte) {
+    CallMediaKeyDetail key;
+    key.call_id = call_id;
+    key.media_epoch = epoch;
+    key.media_key_id = "mk:bed";
+    key.media_key_b64 = Base64Encode(ByteVector(kCallMediaKeyBytes, key_byte));
+    SendRoster(bed, call_id, from, to, epoch);
+    bed.Inject(from, to, CallControlType::CallMediaKey, CallControlCodec::EncodeMediaKey(key).value());
+  }
+
+  /** The invariants, and one key everywhere in the call. */
+  static std::vector<std::string> CheckWithKeys(GroupCallBed& bed, const std::string& call_id) {
+    std::vector<std::string> broken = bed.Check(call_id);
+    std::optional<size_t> first;
+    for (size_t i = 0; i < bed.Size(); ++i) {
+      if (bed.Side(i).ui->Phase() != CallPhase::InCall) {
+        continue;
+      }
+      if (!first) {
+        first = i;
+      } else if (KeyOn(bed, i, call_id) != KeyOn(bed, *first, call_id)) {
+        broken.push_back("(5) device " + std::to_string(i) + " holds another key than device " +
+                         std::to_string(*first));
+      }
+    }
+    return broken;
+  }
+};
+
+// A key from a member who is not its coordinator changes nothing on the device it reaches.
+TEST_F(CallKeyAuthorityBedTest, AKeyFromAMemberWhoIsNotTheCoordinator) {
+  GroupCallBed& bed = Make(4);
+  const std::string call_id = CallEveryone(bed);
+  ASSERT_FALSE(call_id.empty());
+  const std::vector<size_t> by_id = ByIdentity(bed);
+  SendPair(bed, call_id, /*from=*/by_id[3], /*to=*/by_id[2], EpochOn(bed, by_id[2], call_id) + 5, 0x51);
+  bed.RunFor(4000);
+  ExpectHolds("AKeyFromAMemberWhoIsNotTheCoordinator", CheckWithKeys(bed, call_id), "(3) device");
+}
+
+// The coordinator's key counts for as long as the coordinator is in the call: once it left, the next one's replaces it
+// on every device, whatever epoch each holds.
+TEST_F(CallKeyAuthorityBedTest, TheNextCoordinatorsKeyReplacesTheLastOnes) {
+  GroupCallBed& bed = Make(4);
+  const std::string call_id = CallEveryone(bed);
+  ASSERT_FALSE(call_id.empty());
+  const std::vector<size_t> by_id = ByIdentity(bed);
+  SendPair(bed, call_id, /*from=*/by_id[0], /*to=*/by_id[2], EpochOn(bed, by_id[2], call_id) + 5, 0x52);
+  bed.Side(by_id[0]).ui->Apply(CallLifecycleEvent::LeaveClicked, call_id);
+  bed.RunFor(20000); // past the rotation's last resend
+  ExpectHolds("TheNextCoordinatorsKeyReplacesTheLastOnes", CheckWithKeys(bed, call_id), "(3) device");
+}
+
+// Two members' keys at one epoch: the lower identity's stands everywhere, whichever came first.
+TEST_F(CallKeyAuthorityBedTest, TwoKeysAtOneEpochSettleOnTheLowerIdentitys) {
+  GroupCallBed& bed = Make(4);
+  const std::string call_id = CallEveryone(bed);
+  ASSERT_FALSE(call_id.empty());
+  const std::vector<size_t> by_id = ByIdentity(bed);
+  const uint32_t epoch = EpochOn(bed, by_id[3], call_id) + 1;
+  SendPair(bed, call_id, by_id[1], by_id[3], epoch, 0x53);
+  SendPair(bed, call_id, by_id[0], by_id[3], epoch, 0x54);
+  SendPair(bed, call_id, by_id[0], by_id[2], epoch, 0x54); // and the other way round
+  SendPair(bed, call_id, by_id[1], by_id[2], epoch, 0x53);
+  bed.RunFor(1000);
+  std::vector<std::string> broken;
+  for (size_t on : {by_id[2], by_id[3]}) {
+    if (KeyOn(bed, on, call_id) != ByteVector(kCallMediaKeyBytes, 0x54)) {
+      broken.push_back("(5) device " + std::to_string(on) + " does not hold the lower identity's key");
+    }
+  }
+  ExpectHolds("TwoKeysAtOneEpochSettleOnTheLowerIdentitys", broken, "(5) device");
+}
+
+// A roster says who is in the call; the epoch moves with a key only.
+TEST_F(CallKeyAuthorityBedTest, ARosterMovesNoEpoch) {
+  GroupCallBed& bed = Make(4);
+  const std::string call_id = CallEveryone(bed);
+  ASSERT_FALSE(call_id.empty());
+  const std::vector<size_t> by_id = ByIdentity(bed);
+  SendRoster(bed, call_id, by_id[1], by_id[2], EpochOn(bed, by_id[2], call_id) + 5);
+  bed.RunFor(1000);
+  ExpectHolds("ARosterMovesNoEpoch", CheckWithKeys(bed, call_id), "(3) device");
+}
+
+// A leave is its sender's own word: one that names someone else moves nobody.
+TEST_F(CallKeyAuthorityBedTest, ALeaveIsOnlyAboutItsSender) {
+  GroupCallBed& bed = Make(4);
+  const std::string call_id = CallEveryone(bed);
+  ASSERT_FALSE(call_id.empty());
+  const std::vector<size_t> by_id = ByIdentity(bed);
+  bed.Inject(by_id[1], by_id[2], CallControlType::CallLeave,
+             CallControlCodec::EncodeLeave({call_id, bed.Id(by_id[3])}).value());
+  bed.RunFor(1000);
+  ExpectHolds("ALeaveIsOnlyAboutItsSender", CheckWithKeys(bed, call_id), "(2) device");
 }
 
 // Seeded drops (MC006): a share of the call's accepts, rosters and keys lost between devices, replayed by seed. Every
