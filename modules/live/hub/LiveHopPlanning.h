@@ -92,7 +92,7 @@ public:
    */
   JoinOutcome ResolveAtJoin(const std::string& call_id, const std::string& joiner_identity,
                             const std::vector<std::string>& joined_remotes);
-  /** The hops (in order) usable for every one of `members`, per their reports. */
+  /** `hops` (in order) without those one of `members` reported unreachable; an unknown one stays. */
   std::vector<std::string> UsableForMembers(const std::string& call_id, const std::vector<std::string>& members,
                                             const std::vector<std::string>& hops) const;
   /** The call's group hop is no longer settled (its media stopped). */

@@ -173,6 +173,7 @@ LiveHopPlanning::JoinOutcome LiveHopPlanning::ResolveAtJoin(const std::string& c
   for (const mesh::MeshHopCandidate& hop : ranking_.Ranked()) {
     in.ranked_hops.push_back(hop.peer_id);
   }
+  in.dialable_hops = ranking_.DialableHopIds();
   if (auto reports = accept_reports_.find(call_id); reports != accept_reports_.end()) {
     for (const std::string& identity : joined_remotes) {
       if (auto it = reports->second.find(identity); it != reports->second.end()) {
@@ -220,7 +221,7 @@ std::vector<std::string> LiveHopPlanning::UsableForMembers(const std::string& ca
   }
   std::vector<std::string> out;
   for (const std::string& hop : hops) {
-    if (HopUsableForAllReporters(hop, reported)) {
+    if (NobodyReportedUnreachable(hop, reported)) {
       out.push_back(hop);
     } else {
       log().info << "hop hint: " << hop

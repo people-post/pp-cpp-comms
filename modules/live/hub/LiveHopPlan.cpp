@@ -184,21 +184,27 @@ std::vector<mesh::MeshHopCandidate> SelectMediaHop(std::vector<mesh::MeshHopCand
   return public_org;
 }
 
-bool HopUsableForAllReporters(const std::string& hop, const std::map<std::string, LiveHopReport>& reports) {
-  auto listed = [&hop](const std::vector<std::string>& hops) {
-    return std::find(hops.begin(), hops.end(), hop) != hops.end();
-  };
-  for (const auto& [identity, report] : reports) {
-    (void)identity;
-    if (listed(report.unreachable_hops)) {
-      return false;
-    }
-    const bool refused_plan = report.planned_hop_ok.has_value() && !*report.planned_hop_ok;
-    if (refused_plan && !listed(report.reachable_hops)) {
-      return false;
-    }
-  }
-  return true;
+namespace {
+
+bool Listed(const std::vector<std::string>& hops, const std::string& hop) {
+  return std::find(hops.begin(), hops.end(), hop) != hops.end();
+}
+
+bool RefusedPlan(const LiveHopReport& report) {
+  return report.planned_hop_ok.has_value() && !*report.planned_hop_ok;
+}
+
+} // namespace
+
+bool NobodyReportedUnreachable(const std::string& hop, const std::map<std::string, LiveHopReport>& reports) {
+  return std::none_of(reports.begin(), reports.end(),
+                      [&hop](const auto& entry) { return Listed(entry.second.unreachable_hops, hop); });
+}
+
+bool ReachedByWhoRefusedThePlan(const std::string& hop, const std::map<std::string, LiveHopReport>& reports) {
+  return std::all_of(reports.begin(), reports.end(), [&hop](const auto& entry) {
+    return !RefusedPlan(entry.second) || Listed(entry.second.reachable_hops, hop);
+  });
 }
 
 GroupHopJoinDecision DecideGroupHopAtJoin(const GroupHopJoinInput& in) {
@@ -207,18 +213,37 @@ GroupHopJoinDecision DecideGroupHopAtJoin(const GroupHopJoinInput& in) {
   if (in.planned_hop.empty()) {
     return out;
   }
-  const bool planned_refused = std::any_of(in.reports.begin(), in.reports.end(), [](const auto& entry) {
-    return entry.second.planned_hop_ok.has_value() && !*entry.second.planned_hop_ok;
-  });
+  const bool planned_refused =
+      std::any_of(in.reports.begin(), in.reports.end(), [](const auto& entry) { return RefusedPlan(entry.second); });
   if (!planned_refused) {
     return out;
   }
+  // The best that who refused the plan has not said it reached: by how many others did, then the ranking.
+  std::string unknown;
+  size_t unknown_reached_by = 0;
   for (const std::string& hop : in.ranked_hops) {
-    if (!hop.empty() && hop != in.planned_hop && HopUsableForAllReporters(hop, in.reports)) {
+    if (hop.empty() || hop == in.planned_hop || !NobodyReportedUnreachable(hop, in.reports)) {
+      continue;
+    }
+    if (ReachedByWhoRefusedThePlan(hop, in.reports)) {
       out.action = GroupHopAtJoin::UseAlternative;
       out.hop = hop;
       return out;
     }
+    const auto reached_by =
+        static_cast<size_t>(std::count_if(in.reports.begin(), in.reports.end(), [&hop](const auto& entry) {
+          return Listed(entry.second.reachable_hops, hop);
+        }));
+    const bool likely = reached_by > 0 || Listed(in.dialable_hops, hop);
+    if (likely && (unknown.empty() || reached_by > unknown_reached_by)) {
+      unknown = hop;
+      unknown_reached_by = reached_by;
+    }
+  }
+  if (!unknown.empty()) {
+    out.action = GroupHopAtJoin::UseAlternative;
+    out.hop = unknown;
+    return out;
   }
   out.action = GroupHopAtJoin::RefuseJoiner;
   return out;

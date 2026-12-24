@@ -861,6 +861,53 @@ TEST_F(CallGroupStackComposeTest, GuestAddedByANonInitiatorFormsTheGroupFromTheR
   EXPECT_TRUE(GroupLive(call_id)) << "A waited for an accept that only B receives:" << Describe(call_id);
 }
 
+// The first to answer accepts while only the planned hop has answered it (with a no): what else it reaches is not known
+// yet, and the next to answer is not refused for that.
+TEST_F(CallGroupStackComposeTest, AnAcceptBeforeTheOtherProbesFinishRefusesNobody) {
+  OfferBothHops();
+  relays_[kB]->MakeUnreachable(kHopPeerId);
+  const std::string call_id = StartGroupCall();
+  ASSERT_FALSE(call_id.empty());
+  AcceptInvite(kB, call_id);
+  for (int k = 0; k < 40; ++k) {
+    AppRuntime::RunUIAndOwnerTasks(); // B accepts and queues its CallAccept for A
+  }
+  {
+    std::lock_guard lock(wire_mu_);
+    size_t edited = 0;
+    for (Envelope& e : inboxes_[kA]) {
+      if (CallControlCodec::ControlTypeFromMessage(e.msg) != CallControlType::CallAccept) {
+        continue;
+      }
+      auto payload = TryParseObject(e.msg.payload_json);
+      ASSERT_TRUE(payload);
+      auto accept = CallControlCodec::DecodeAccept(payload->getString("detail").value_or(""));
+      ASSERT_TRUE(accept);
+      ASSERT_EQ(accept->hop_report.planned_hop_ok, std::optional<bool>(false));
+      accept->hop_report.reachable_hops.clear(); // the other hop's answer is still on its way
+      auto message = CallControlCodec::BuildSystemMessage(e.msg.thread_id, CallControlType::CallAccept, e.msg.text,
+                                                          CallControlCodec::EncodeAccept(*accept).value(), e.sender);
+      ASSERT_TRUE(message);
+      e.msg = *message;
+      ++edited;
+    }
+    ASSERT_EQ(edited, 1u);
+  }
+  DrainUntil([&]() {
+    PumpWire();
+    return DirectPairLive(kA, kB);
+  });
+  ASSERT_TRUE(DirectPairLive(kA, kB)) << Describe(call_id);
+  AcceptInvite(kC, call_id);
+  DrainUntil(
+      [&]() {
+        PumpWire();
+        return GroupLive(call_id, kOtherHopPeerId);
+      },
+      20000);
+  EXPECT_TRUE(GroupLive(call_id, kOtherHopPeerId)) << "C was refused, or the group did not form:" << Describe(call_id);
+}
+
 // V050 gt4: C reaches no hop the others can use — keep the plan, refuse C; A↔B stay direct.
 TEST_F(CallGroupStackComposeTest, NoSharedHopRefusesTheJoinerAndKeepsTheCall) {
   OfferBothHops();
