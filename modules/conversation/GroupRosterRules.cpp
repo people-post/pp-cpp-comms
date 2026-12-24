@@ -744,6 +744,16 @@ private:
     for (auto& [id, verdict] : verdicts_) {
       view.verdicts.push_back(std::move(verdict));
     }
+    view.known = present_;
+    for (const auto& [identity, m] : s_members_) {
+      view.known.insert(identity);
+    }
+    for (const auto& [identity, r] : s_removed_) {
+      view.known.insert(identity);
+    }
+    for (const GroupRemovedMember& r : view.removed) {
+      view.known.insert(r.identity);
+    }
     return view;
   }
 
@@ -923,24 +933,52 @@ GroupRosterStatement FoldChanges(const GroupRosterStatement& current, const Grou
   return next;
 }
 
+namespace {
+
+/** A change a fold names: the epoch it was made at, and whether that is one the group has not reached. */
+struct Named {
+  uint64_t base_epoch = 0;
+  bool ahead = false;
+};
+
+/** `next.folded` from `folded` (by id): at most kMaxFolded of them, and the floor that takes. */
+void NameFolded(const std::map<std::string, Named>& folded, GroupRosterStatement& next) {
+  std::vector<uint64_t> epochs;
+  for (const auto& [id, named] : folded) {
+    if (named.base_epoch >= next.change_floor_epoch) {
+      epochs.push_back(named.base_epoch);
+    }
+  }
+  if (epochs.size() > kMaxFolded) { // the floor goes above the newest epoch whose changes do not all fit
+    const auto first_out = epochs.begin() + static_cast<std::ptrdiff_t>(kMaxFolded);
+    std::nth_element(epochs.begin(), first_out, epochs.end(), std::greater<>());
+    next.change_floor_epoch = std::min(*first_out + 1, next.roster_epoch);
+  }
+  next.folded.clear();
+  for (const auto& [id, named] : folded) {
+    const uint64_t base_epoch = named.ahead ? std::max(named.base_epoch, next.change_floor_epoch) : named.base_epoch;
+    if (base_epoch >= next.change_floor_epoch && next.folded.size() < kMaxFolded) {
+      next.folded.push_back({.id = id, .base_epoch = base_epoch});
+    }
+  }
+}
+
+} // namespace
+
 void FoldInto(const GroupRosterStatement& current, const GroupRosterView& view, GroupRosterStatement& next) {
-  std::map<std::string, uint64_t> folded;
+  std::map<std::string, Named> folded;
   for (const GroupFoldedChange& f : current.folded) {
-    folded[f.id] = f.base_epoch;
+    folded[f.id] = {.base_epoch = f.base_epoch};
   }
   for (const GroupChangeVerdict& v : view.verdicts) {
     if (FoldsIn(v)) {
-      folded.emplace(v.id, std::min(v.base_epoch, current.roster_epoch));
+      folded.emplace(v.id, Named{.base_epoch = std::min(v.base_epoch, current.roster_epoch),
+                                 .ahead = v.base_epoch > current.roster_epoch});
     }
   }
   const uint64_t lagged = next.roster_epoch > kChangeFloorLag ? next.roster_epoch - kChangeFloorLag : 0;
   next.change_floor_epoch = std::max(current.change_floor_epoch, lagged);
-  next.folded.clear();
-  for (const auto& [id, base_epoch] : folded) {
-    if (base_epoch >= next.change_floor_epoch) {
-      next.folded.push_back({.id = id, .base_epoch = base_epoch});
-    }
-  }
+  NameFolded(folded, next);
   next.ext = current.ext;
   for (const auto& [type, counted] : view.entries) { // the picture's type is the lowest
     if (counted.change.empty()) {

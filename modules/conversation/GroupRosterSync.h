@@ -69,6 +69,8 @@ enum class ChangeHeld {
   NoCard,
   /** Forged, damaged, for a group we do not hold (or one that ended), or the group holds too many: not kept. */
   Refused,
+  /** By someone the group does not know (GroupRosterView::known): not kept. It comes again once their add is here. */
+  UnknownSigner,
 };
 
 /**
@@ -95,7 +97,7 @@ Roe<void> CheckJoin(IGroupRosterStore& roster, const GroupRosterStatement& state
                     const std::vector<GroupChange>& changes, const GroupCardLookup& cards, int64_t now_ms,
                     const std::string& identity);
 
-/** A change received: HoldChange, then ApplyView when it was kept. */
+/** A change received: HoldChange, then ApplyView when it was kept, which drops one by someone the group does not know. */
 struct ChangeReceived {
   ChangeHeld held = ChangeHeld::Refused;
   GroupViewApplied applied;

@@ -107,7 +107,8 @@ Roe<void> SettleHeld(IGroupRosterStore& roster, const std::string& group_id, std
                      GroupViewApplied& applied) {
   std::vector<std::string> drop = unreadable;
   for (const GroupChangeVerdict& v : view.verdicts) {
-    if (v.status == GroupChangeStatus::Dropped && !view.KeptForAnEntry(v.id)) {
+    const bool dropped = v.status == GroupChangeStatus::Dropped && !view.KeptForAnEntry(v.id);
+    if (dropped || !view.known.contains(v.signer)) {
       drop.push_back(v.id);
     }
   }
@@ -430,6 +431,9 @@ Roe<ChangeReceived> ReceiveChange(IGroupRosterStore& roster, const GroupChange& 
     return applied.error();
   }
   received.applied = std::move(*applied);
+  if (received.applied.view && !received.applied.view->known.contains(change.signer)) {
+    received.held = ChangeHeld::UnknownSigner;
+  }
   return received;
 }
 

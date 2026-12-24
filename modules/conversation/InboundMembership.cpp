@@ -169,6 +169,10 @@ Roe<void> InboundMembership::ApplyGroupChange(ThreadMessage& message, const std:
   if (received->held == group_roster_sync::ChangeHeld::Refused) {
     return Error("group_change: it does not prove itself (forged, damaged, or the group holds too many)");
   }
+  if (received->held == group_roster_sync::ChangeHeld::UnknownSigner) {
+    LogRefused("group change", "by someone the group does not know", change->group_id, actor_identity);
+    return {}; // one that came before its signer's add comes again by catch-up
+  }
   if (received->held == group_roster_sync::ChangeHeld::NoCard) {
     sender_.AskForCard(change->signer, change->signer_device, now_ms); // verified once its card is here
   }
