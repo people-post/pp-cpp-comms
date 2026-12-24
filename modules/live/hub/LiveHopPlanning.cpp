@@ -3,6 +3,7 @@
 #include "mesh/types/MeshHopDial.h"
 #include "mesh/media_plane/MediaRelayAttach.h"
 
+#include <algorithm>
 #include <optional>
 #include <type_traits>
 #include <utility>
@@ -18,6 +19,8 @@ namespace {
 constexpr size_t kMaxTrackedCalls = 4;
 /** Ranked hops an invitee probes besides the planned one. */
 constexpr size_t kOtherProbedHops = 2;
+/** Hops one member may fail on in a call (it names them): past this, every hop counts as failed. */
+constexpr size_t kMaxFailedHops = 16;
 
 } // namespace
 
@@ -153,6 +156,22 @@ void LiveHopPlanning::NoteAcceptReport(const std::string& call_id, const std::st
     accept_reports_.clear();
   }
   accept_reports_[call_id][identity] = report;
+  if (auto failures = attach_failures_.find(call_id); failures != attach_failures_.end()) {
+    failures->second.erase(identity);
+  }
+}
+
+void LiveHopPlanning::NoteAttachFailed(const std::string& call_id, const std::string& identity,
+                                       const std::string& hop) {
+  if (call_id.empty() || identity.empty() || hop.empty()) {
+    return;
+  }
+  if (attach_failures_.size() > kMaxTrackedCalls && attach_failures_.count(call_id) == 0) {
+    attach_failures_.clear();
+  }
+  if (auto& hops = attach_failures_[call_id][identity]; hops.size() < kMaxFailedHops) {
+    hops.insert(hop);
+  }
 }
 
 LiveHopPlanning::JoinOutcome LiveHopPlanning::ResolveAtJoin(const std::string& call_id,
@@ -204,26 +223,40 @@ LiveHopPlanning::JoinOutcome LiveHopPlanning::ResolveAtJoin(const std::string& c
   return {};
 }
 
-std::vector<std::string> LiveHopPlanning::UsableForMembers(const std::string& call_id,
-                                                           const std::vector<std::string>& members,
-                                                           const std::vector<std::string>& hops) const {
-  auto reports = accept_reports_.find(call_id);
-  if (reports == accept_reports_.end()) {
-    return hops;
-  }
-  std::map<std::string, LiveHopReport> reported;
-  for (const std::string& identity : members) {
-    if (auto it = reports->second.find(identity); it != reports->second.end()) {
-      reported[identity] = it->second;
+std::vector<std::string> LiveHopPlanning::UsableForMove(
+    const std::string& call_id, const std::string& guest, const std::vector<std::string>& others,
+    const std::vector<std::string>& hops, const std::function<bool(const std::string& hop)>& group_is_on) const {
+  const auto reports = accept_reports_.find(call_id);
+  const auto failures = attach_failures_.find(call_id);
+  const auto failed_on = [&](const std::string& identity, const std::string& hop) {
+    if (failures == attach_failures_.end()) {
+      return false;
     }
-  }
+    const auto theirs = failures->second.find(identity);
+    return theirs != failures->second.end() &&
+           (theirs->second.contains(hop) || theirs->second.size() >= kMaxFailedHops);
+  };
+  const auto ruled_out = [&](const std::string& identity, const std::string& hop) {
+    if (failed_on(identity, hop)) {
+      return true;
+    }
+    if (reports == accept_reports_.end()) {
+      return false;
+    }
+    const auto theirs = reports->second.find(identity);
+    return theirs != reports->second.end() && !NobodyReportedUnreachable(hop, {*theirs});
+  };
   std::vector<std::string> out;
   for (const std::string& hop : hops) {
-    if (NobodyReportedUnreachable(hop, reported)) {
+    const bool usable =
+        !failed_on(guest, hop) &&
+        (group_is_on(hop) || std::none_of(others.begin(), others.end(),
+                                          [&](const std::string& identity) { return ruled_out(identity, hop); }));
+    if (usable) {
       out.push_back(hop);
     } else {
-      log().info << "hop hint: " << hop
-                 << " skipped — a member reported it unreachable call_id=" << pp::logging::LogId(call_id);
+      log().info << "hop hint: " << pp::logging::LogId(hop)
+                 << " skipped — out of a member's reach call_id=" << pp::logging::LogId(call_id);
     }
   }
   return out;

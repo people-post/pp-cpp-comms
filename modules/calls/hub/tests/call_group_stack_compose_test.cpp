@@ -128,12 +128,28 @@ protected:
 
   static std::string MeshPeerIdOf(size_t i) { return std::string("12D3KooWGroupSide") + static_cast<char>('A' + i); }
 
+  /** `msg` with its hop report as `edit_accept_` leaves it, when it is a CallAccept. */
+  ThreadMessage AcceptEdited(size_t from, const ThreadMessage& msg) const {
+    if (CallControlCodec::ControlTypeFromMessage(msg) != CallControlType::CallAccept) {
+      return msg;
+    }
+    auto payload = TryParseObject(msg.payload_json);
+    auto accept = CallControlCodec::DecodeAccept(payload ? payload->getString("detail").value_or("") : std::string());
+    EXPECT_TRUE(accept);
+    edit_accept_(from, accept->hop_report);
+    auto edited = CallControlCodec::BuildSystemMessage(msg.thread_id, CallControlType::CallAccept, msg.text,
+                                                       CallControlCodec::EncodeAccept(*accept).value(),
+                                                       sides_[from].local_identity);
+    EXPECT_TRUE(edited);
+    return edited ? *edited : msg;
+  }
+
   /** Call-control from `from` on the lane, to `peer`. */
   void Route(size_t from, const std::string& peer, const ThreadMessage& msg) {
     for (size_t to = 0; to < kSides; ++to) {
       if (to != from && sides_[to].local_identity == peer) {
         std::lock_guard lock(wire_mu_);
-        inboxes_[to].push_back({msg, sides_[from].local_identity});
+        inboxes_[to].push_back({edit_accept_ ? AcceptEdited(from, msg) : msg, sides_[from].local_identity});
         return;
       }
     }
@@ -436,6 +452,8 @@ protected:
   std::deque<Envelope> inboxes_[kSides];
   /** Messages PumpWire holds back (to, envelope) while `hold_` says so. */
   std::function<bool(size_t to, const Envelope&)> hold_;
+  /** What `from`'s accept says of the relays, before it goes (a probe not back yet: in neither list). */
+  std::function<void(size_t from, CallHopReport&)> edit_accept_;
   std::vector<std::pair<size_t, Envelope>> held_;
 };
 
@@ -866,33 +884,15 @@ TEST_F(CallGroupStackComposeTest, GuestAddedByANonInitiatorFormsTheGroupFromTheR
 TEST_F(CallGroupStackComposeTest, AnAcceptBeforeTheOtherProbesFinishRefusesNobody) {
   OfferBothHops();
   relays_[kB]->MakeUnreachable(kHopPeerId);
+  edit_accept_ = [](const size_t from, CallHopReport& report) {
+    if (from == kB) {
+      EXPECT_EQ(report.planned_hop_ok, std::optional<bool>(false));
+      report.reachable_hops.clear(); // the other hop's answer is still on its way
+    }
+  };
   const std::string call_id = StartGroupCall();
   ASSERT_FALSE(call_id.empty());
   AcceptInvite(kB, call_id);
-  for (int k = 0; k < 40; ++k) {
-    AppRuntime::RunUIAndOwnerTasks(); // B accepts and queues its CallAccept for A
-  }
-  {
-    std::lock_guard lock(wire_mu_);
-    size_t edited = 0;
-    for (Envelope& e : inboxes_[kA]) {
-      if (CallControlCodec::ControlTypeFromMessage(e.msg) != CallControlType::CallAccept) {
-        continue;
-      }
-      auto payload = TryParseObject(e.msg.payload_json);
-      ASSERT_TRUE(payload);
-      auto accept = CallControlCodec::DecodeAccept(payload->getString("detail").value_or(""));
-      ASSERT_TRUE(accept);
-      ASSERT_EQ(accept->hop_report.planned_hop_ok, std::optional<bool>(false));
-      accept->hop_report.reachable_hops.clear(); // the other hop's answer is still on its way
-      auto message = CallControlCodec::BuildSystemMessage(e.msg.thread_id, CallControlType::CallAccept, e.msg.text,
-                                                          CallControlCodec::EncodeAccept(*accept).value(), e.sender);
-      ASSERT_TRUE(message);
-      e.msg = *message;
-      ++edited;
-    }
-    ASSERT_EQ(edited, 1u);
-  }
   DrainUntil([&]() {
     PumpWire();
     return DirectPairLive(kA, kB);
@@ -980,6 +980,44 @@ TEST_F(CallGroupStackComposeTest, LaterJoinerRefusedWhenNoHopServesEveryone) {
       1500);
   EXPECT_TRUE(GroupLive(call_id)) << "A, B, C must stay on their hop:" << Describe(call_id);
   EXPECT_FALSE(relays_[kD]->IsAttached());
+}
+
+// Two members, each out of reach of the other's relay, and neither's accept said so (their probes were still out): the
+// group moves for the one, does not move back for the other, and ends on one relay.
+TEST_F(CallGroupStackComposeTest, TheGroupDoesNotMoveBackToARelaySomeoneFailedOn) {
+  OfferBothHops();
+  edit_accept_ = [](size_t /*from*/, CallHopReport& report) { report = {}; };
+  relays_[kB]->MakeUnreachable(kOtherHopPeerId);
+  relays_[kD]->MakeUnreachable(kHopPeerId);
+  const std::string call_id = RunGroupCallToHopLive();
+  ASSERT_FALSE(call_id.empty());
+  InviteAndAcceptD(call_id);
+  int moves = 0;
+  std::string on = kHopPeerId;
+  const auto count_moves = [&]() {
+    PumpWire(1);
+    const std::string other = on == kHopPeerId ? kOtherHopPeerId : kHopPeerId;
+    if (OnHopFor(kA, call_id, other) && !OnHopFor(kA, call_id, on)) {
+      on = other;
+      ++moves;
+    }
+  };
+  members_ = {kA, kC, kD}; // B is out of the new relay's reach
+  DrainUntil(
+      [&]() {
+        count_moves();
+        return sides_[kB].ui->Phase() == CallPhase::Idle && GroupLive(call_id, kOtherHopPeerId);
+      },
+      20000);
+  EXPECT_EQ(sides_[kB].ui->Phase(), CallPhase::Idle) << Describe(call_id);
+  DrainUntil(
+      [&]() {
+        count_moves();
+        return false;
+      },
+      3000);
+  EXPECT_EQ(moves, 1);
+  EXPECT_TRUE(GroupLive(call_id, kOtherHopPeerId)) << Describe(call_id);
 }
 
 // V050 gt5: one hop change per joiner — D fails on the hop the group moved to for it: refuse D,

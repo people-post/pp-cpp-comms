@@ -13,6 +13,7 @@
 #include <map>
 #include <variant>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -83,8 +84,10 @@ public:
   void ProbeInvite(const std::string& call_id);
   /** Planned-hop reachability + reached hops for our answer (unknown while pending). */
   LiveHopReport ReportForAccept(const std::string& call_id) const;
-  /** Initiator: what a joiner reported in its answer. */
+  /** Initiator: what a joiner reported in its answer. A new answer is a new stay: what failed before it is forgotten. */
   void NoteAcceptReport(const std::string& call_id, const std::string& identity, const LiveHopReport& report);
+  /** Initiator: `identity` could not attach to `hop`: out of its reach for as long as it stays in the call. */
+  void NoteAttachFailed(const std::string& call_id, const std::string& identity, const std::string& hop);
 
   /**
    * The first group migrate with these joined remotes: keep the planned hop, make the one adjustment
@@ -92,11 +95,20 @@ public:
    */
   JoinOutcome ResolveAtJoin(const std::string& call_id, const std::string& joiner_identity,
                             const std::vector<std::string>& joined_remotes);
-  /** `hops` (in order) without those one of `members` reported unreachable; an unknown one stays. */
-  std::vector<std::string> UsableForMembers(const std::string& call_id, const std::vector<std::string>& members,
-                                            const std::vector<std::string>& hops) const;
+  /**
+   * Where `guest`, who failed on a hop, may meet the group: `hops` (in order) without those `guest` failed to attach to,
+   * and those one of `others` reported unreachable or failed to attach to. An unknown one stays, and so does one the
+   * group is on already (`group_is_on`), whatever the others said: that is no move. Each failure takes a hop away, so
+   * the moves end; who left or was refused is not in `others` and limits nobody.
+   */
+  std::vector<std::string> UsableForMove(const std::string& call_id, const std::string& guest,
+                                         const std::vector<std::string>& others, const std::vector<std::string>& hops,
+                                         const std::function<bool(const std::string& hop)>& group_is_on) const;
   /** The call's group hop is no longer settled (its media stopped). */
-  void Forget(const std::string& call_id) { resolved_.erase(call_id); }
+  void Forget(const std::string& call_id) {
+    resolved_.erase(call_id);
+    attach_failures_.erase(call_id);
+  }
 
 private:
   void QuoteProbe(const std::string& call_id, const std::string& hop_peer_id, const std::string& hop_multiaddr);
@@ -110,6 +122,8 @@ private:
   std::unordered_map<std::string, std::string> probe_planned_hop_;
   /** Initiator: joiner identity → its accept report, per call. */
   std::unordered_map<std::string, std::map<std::string, LiveHopReport>> accept_reports_;
+  /** Initiator: identity → the hops it failed to attach to since its answer, per call. */
+  std::unordered_map<std::string, std::map<std::string, std::set<std::string>>> attach_failures_;
   /** Calls whose first group hop is settled (planned kept or the one adjustment made). */
   std::unordered_set<std::string> resolved_;
   /** Per call: the invite's probe round (an answer from an earlier round is stale). */

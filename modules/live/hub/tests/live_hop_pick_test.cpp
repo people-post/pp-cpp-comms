@@ -360,5 +360,65 @@ TEST(LiveHopPlanningTest, TheAdjustmentIsARelayThisDeviceCanDial) {
   EXPECT_EQ(outcome.adjusted_plan->peer_id, other);
 }
 
+/** A planner on its own: what members said of their relays, and where the group may move for one of them. */
+struct MoveRig {
+  Rig rig;
+  LiveHopPlanning planning{[](const LiveSessionId&) { return std::optional<LivePlannedHop>{}; }, rig.ranking};
+  std::string group_on = "X";
+
+  std::vector<std::string> For(const std::string& guest, const std::vector<std::string>& others,
+                               const std::vector<std::string>& hops = {"X", "Y", "Z"}) const {
+    return planning.UsableForMove("call:1", guest, others, hops,
+                                  [this](const std::string& hop) { return hop == group_on; });
+  }
+};
+
+using HopList = std::vector<std::string>;
+
+// A hop someone failed on is out for as long as they are in the call: each failure takes one away, so the moves end.
+TEST(LiveHopPlanningTest, AFailedAttachRulesTheHopOutWhileTheMemberIsInTheCall) {
+  MoveRig on;
+  on.planning.NoteAttachFailed("call:1", "d", "X");
+  EXPECT_EQ(on.For("d", {"b", "c"}), (HopList{"Y", "Z"})) << "not back to it for d itself";
+  on.group_on = "Y";
+  on.planning.NoteAttachFailed("call:1", "b", "Y");
+  EXPECT_EQ(on.For("b", {"c", "d"}), HopList{"Z"}) << "nor to d's X";
+  on.planning.NoteAttachFailed("call:1", "c", "Z");
+  EXPECT_TRUE(on.For("b", {"c", "d"}).empty());
+  EXPECT_EQ(on.For("b", {"c"}), HopList{"X"}) << "d left, or was refused: its word limits nobody";
+  EXPECT_EQ(on.For("b", {}), (HopList{"X", "Z"})) << "alone with the owner";
+  EXPECT_EQ(LiveHopPlanning([](const LiveSessionId&) { return std::optional<LivePlannedHop>{}; }, on.rig.ranking)
+                .UsableForMove("call:1", "b", {"c", "d"}, {"X"}, [](const std::string&) { return false; }),
+            HopList{"X"})
+      << "nothing noted: unknown stays";
+
+  on.planning.NoteAcceptReport("call:1", "d", {}); // d answers a new invite
+  EXPECT_EQ(on.For("b", {"c", "d"}), HopList{"X"}) << "a new stay: d's earlier failure is forgotten";
+  on.planning.Forget("call:1");
+  EXPECT_EQ(on.For("b", {"c", "d"}), (HopList{"X", "Y", "Z"})) << "the call's media is over";
+}
+
+// A report about the hop the group has left comes late: the member is told where the group is, though someone else has
+// failed there. No one moves for that.
+TEST(LiveHopPlanningTest, TheHopTheGroupIsOnNeedsNoMove) {
+  MoveRig on;
+  on.group_on = "Y";
+  on.planning.NoteAttachFailed("call:1", "d", "X");
+  on.planning.NoteAttachFailed("call:1", "b", "Y");
+  EXPECT_EQ(on.For("d", {"b", "c"}, {"Y"}), HopList{"Y"});
+  on.planning.NoteAttachFailed("call:1", "d", "Y");
+  EXPECT_TRUE(on.For("d", {"b", "c"}, {"Y"}).empty()) << "d failed there itself";
+}
+
+TEST(LiveHopPlanningTest, AMemberThatNamesTooManyFailuresIsMovedForNoMore) {
+  MoveRig on;
+  for (int i = 0; i < 15; ++i) {
+    on.planning.NoteAttachFailed("call:1", "d", "hop:" + std::to_string(i));
+  }
+  EXPECT_EQ(on.For("d", {"b"}), (HopList{"X", "Y", "Z"}));
+  on.planning.NoteAttachFailed("call:1", "d", "hop:15");
+  EXPECT_TRUE(on.For("d", {"b"}).empty());
+}
+
 } // namespace
 } // namespace pp::live
