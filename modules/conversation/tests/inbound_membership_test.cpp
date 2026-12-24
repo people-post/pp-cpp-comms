@@ -403,6 +403,23 @@ TEST_F(GroupBurstTest, AfterASlowOneTheChangesOfABurstAreHeldAndGoIntoOneRecompu
   EXPECT_EQ(Title(), "T21");
 }
 
+TEST_F(GroupBurstTest, TheNextBurstIsOwedItsOwnRecompute) {
+  Start();
+  uint64_t version = 0;
+  for (int burst = 0; burst < 3; ++burst) {
+    cost = 100;
+    MembershipOutcome slow;
+    ASSERT_TRUE(ReceiveChange(carol.Rename("Slow", ++version), carol, slow));
+    cost = 0;
+    MembershipOutcome held;
+    ASSERT_TRUE(ReceiveChange(carol.Rename("Held " + std::to_string(burst), ++version), carol, held));
+    ASSERT_TRUE(held.recompute_group_id) << "burst " << burst;
+    now += held.recompute_in_ms;
+    ASSERT_TRUE(membership_->Recompute(test::kGroupId, &held));
+    EXPECT_EQ(Title(), "Held " + std::to_string(burst));
+  }
+}
+
 TEST_F(GroupBurstTest, ARemovalOfUsThatWaitedOutABurstIsToldAsOneThatCame) {
   Start();
   cost = 100;
