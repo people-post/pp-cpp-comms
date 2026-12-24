@@ -2,6 +2,7 @@
 
 #include "calls/CallTypes.h"
 #include "core/crypto/CryptoTypes.h"
+#include "crypto/Sha256.h"
 
 #include <cstdint>
 #include <map>
@@ -31,7 +32,8 @@ struct CallKeyPair {
  * Whose key is one call's (MC008), as one device sees it: the key held, who gave it, and what is still owed. A key
  * comes with its sender's roster, and the lowest identity joined has the word; the epoch's number alone decides
  * nothing. Values and rules only, no store and no clock of its own: the session workflow keeps one per call, tells it
- * what happened and carries out what it answers. Calls owner.
+ * what happened and carries out what it answers. It outlives this device's part in the call: a device that comes back in
+ * still knows the keys it held. It keeps their digests, not the keys. Calls owner.
  */
 class CallKeyAuthority {
 public:
@@ -60,9 +62,14 @@ public:
    * not to be joined when it was made (they never had it from a member).
    */
   void Hold(uint32_t epoch, const ByteVector& key, const std::string& issuer, std::set<std::string> without = {});
-  bool Holds() const { return !held_.key.empty(); }
+  bool Holds() const { return held_.key.has_value(); }
   uint32_t Epoch() const { return held_.epoch; }
   const std::string& Issuer() const { return held_.issuer; }
+  /**
+   * This device's part in the call ends, or begins again on an invite's key: nothing is held, waited for or due. The
+   * keys it held stay known as held before, the last one too; only an invite brings one of them again (Hold).
+   */
+  void EndStay();
 
   // --- A key and its roster --------------------------------------------------------------------
   void KeepKey(CallKeyOffer offer, int64_t now_ms);
@@ -98,9 +105,12 @@ public:
   std::vector<std::string> MarkedBy(const std::string& by);
 
 private:
+  using KeyDigest = pp::crypto::Sha256::Digest;
+  static KeyDigest DigestOf(const ByteVector& key);
+
   struct Held {
     uint32_t epoch = 0;
-    ByteVector key;
+    std::optional<KeyDigest> key;
     std::string issuer;
     std::set<std::string> without;
   };
@@ -113,7 +123,7 @@ private:
 
   Held held_;
   /** The keys held before: never taken again. */
-  std::vector<ByteVector> retired_;
+  std::set<KeyDigest> retired_;
   std::map<std::string, Waiting> waiting_;
   std::map<std::string, int64_t> due_;
   std::map<std::string, std::set<std::string>> marked_by_;

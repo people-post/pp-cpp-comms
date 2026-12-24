@@ -16,15 +16,30 @@ bool Contains(const std::vector<std::string>& identities, const std::string& who
 
 } // namespace
 
+CallKeyAuthority::KeyDigest CallKeyAuthority::DigestOf(const ByteVector& key) {
+  return pp::crypto::Sha256::Hash(key);
+}
+
 void CallKeyAuthority::Hold(const uint32_t epoch, const ByteVector& key, const std::string& issuer,
                             std::set<std::string> without) {
-  if (!held_.key.empty() && held_.key != key) {
-    retired_.push_back(std::move(held_.key));
+  const KeyDigest digest = DigestOf(key);
+  if (held_.key && held_.key != digest) {
+    retired_.insert(*held_.key);
   }
-  held_ = Held{epoch, key, issuer, std::move(without)};
+  held_ = Held{epoch, digest, issuer, std::move(without)};
   // What it was made without is no longer owed; a device that departed from someone who stays has no name, and any new
   // key settles it.
   std::erase_if(due_, [this](const auto& due) { return due.first.empty() || held_.without.contains(due.first); });
+}
+
+void CallKeyAuthority::EndStay() {
+  if (held_.key) {
+    retired_.insert(*held_.key);
+  }
+  held_ = {};
+  waiting_.clear();
+  due_.clear();
+  marked_by_.clear();
 }
 
 void CallKeyAuthority::KeepKey(CallKeyOffer offer, const int64_t now_ms) {
@@ -58,7 +73,8 @@ void CallKeyAuthority::DropPair(const std::string& sender) {
 }
 
 bool CallKeyAuthority::IsNew(const ByteVector& key) const {
-  return key != held_.key && std::find(retired_.begin(), retired_.end(), key) == retired_.end();
+  const KeyDigest digest = DigestOf(key);
+  return digest != held_.key && !retired_.contains(digest);
 }
 
 CallKeyAuthority::Verdict CallKeyAuthority::Judge(const CallKeyOffer& offer,
@@ -66,13 +82,16 @@ CallKeyAuthority::Verdict CallKeyAuthority::Judge(const CallKeyOffer& offer,
   if (offer.key.empty() || !Contains(joined, offer.sender)) {
     return Verdict::Refuse;
   }
+  if (held_.key == DigestOf(offer.key)) {
+    return Verdict::Same;
+  }
+  if (!IsNew(offer.key)) {
+    return Verdict::Refuse;
+  }
   if (!Holds()) {
     return Verdict::Take;
   }
-  if (offer.key == held_.key) {
-    return Verdict::Same;
-  }
-  if (!IsNew(offer.key) || (offer.epoch > held_.epoch && offer.epoch - held_.epoch > kMaxEpochAhead)) {
+  if (offer.epoch > held_.epoch && offer.epoch - held_.epoch > kMaxEpochAhead) {
     return Verdict::Refuse;
   }
   const bool newer = offer.epoch > held_.epoch;

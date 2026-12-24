@@ -496,6 +496,55 @@ protected:
     bed.Inject(from, to, CallControlType::CallMediaKey, CallControlCodec::EncodeMediaKey(key).value());
   }
 
+  /** The key `from` holds now and the roster it sends with it, as they went out: for a relay to hand over again. */
+  struct Pair {
+    std::string roster;
+    std::string key;
+    ByteVector bytes;
+    uint32_t epoch = 0;
+  };
+  static Pair PairOf(GroupCallBed& bed, const std::string& call_id, size_t from) {
+    Pair pair;
+    pair.epoch = EpochOn(bed, from, call_id);
+    pair.bytes = KeyOn(bed, from, call_id).value_or(ByteVector{});
+    CallRosterDetail roster;
+    roster.call_id = call_id;
+    roster.media_epoch = pair.epoch;
+    if (auto rows = bed.Side(from).stack->Sessions()->ListParticipants(call_id)) {
+      for (const CallParticipant& row : *rows) {
+        CallRosterEntry entry;
+        entry.identity = row.identity;
+        entry.state = row.state;
+        entry.joined_at = row.joined_at;
+        roster.participants.push_back(entry);
+      }
+    }
+    pair.roster = CallControlCodec::EncodeRoster(roster).value();
+    CallMediaKeyDetail key;
+    key.call_id = call_id;
+    key.media_epoch = pair.epoch;
+    key.media_key_id = "mk:bed";
+    key.media_key_b64 = Base64Encode(pair.bytes);
+    pair.key = CallControlCodec::EncodeMediaKey(key).value();
+    return pair;
+  }
+  static void Redeliver(GroupCallBed& bed, const Pair& pair, size_t from, size_t to) {
+    bed.Redeliver(from, to, CallControlType::CallRoster, pair.roster);
+    bed.Redeliver(from, to, CallControlType::CallMediaKey, pair.key);
+  }
+
+  /** `from`'s keys and rosters to `to` wait in the relay until ReleaseHeld (later ones too, until board.Clear). */
+  static void HoldPairs(GroupCallBed& bed, size_t from, size_t to) {
+    for (CallControlType kind : {CallControlType::CallMediaKey, CallControlType::CallRoster}) {
+      bed.board.Add({.kind = kind, .from = from, .to = to, .fate = Switchboard::Fate::Hold});
+    }
+  }
+
+  static bool InCallWith(GroupCallBed& bed, size_t on, const std::string& call_id, size_t who) {
+    return bed.Side(on).ui->Phase() == CallPhase::InCall &&
+           StateOn(bed, on, call_id, who) == CallParticipantState::Joined;
+  }
+
   /** Each of `devices`, in their order, lives `ms` more of its call's clock at once: its sweep second by second. */
   static void Advance(GroupCallBed& bed, const std::vector<size_t>& devices, int64_t& offset_ms, const int64_t ms) {
     const int64_t end = offset_ms + ms;
@@ -537,9 +586,10 @@ protected:
 // A key from a member who is not its coordinator changes nothing on the device it reaches.
 TEST_F(CallKeyAuthorityBedTest, AKeyFromAMemberWhoIsNotTheCoordinator) {
   GroupCallBed& bed = Make(4);
-  const std::string call_id = CallEveryone(bed);
-  ASSERT_FALSE(call_id.empty());
   const std::vector<size_t> by_id = ByIdentity(bed);
+  // The coordinator calls: whoever let a device in may bring its key up to date, so the sender is not that one.
+  const std::string call_id = Call(bed, by_id[0], {by_id[1], by_id[2], by_id[3]});
+  ASSERT_FALSE(call_id.empty());
   SendPair(bed, call_id, /*from=*/by_id[3], /*to=*/by_id[2], EpochOn(bed, by_id[2], call_id) + 5, 0x51);
   bed.RunFor(4000);
   ExpectHolds("AKeyFromAMemberWhoIsNotTheCoordinator", CheckWithKeys(bed, call_id), "(3) device");
@@ -665,6 +715,130 @@ TEST_F(CallKeyAuthorityBedTest, TwoDevicesTakeTheirTurnAtOnce) {
 }
 
 /** Known not to hold: run with the larger set (`ctest -L membership-full`), out of CI. */
+// A device leaves, the key moves on, and somebody who is not its coordinator lets the device back in. The relay hands it
+// the coordinator's old pair again before the fresh one: it never goes back to the old key, and ends on the call's.
+TEST_F(CallKeyAuthorityBedTest, AnOldPairAgainAfterALeaveAndARejoin) {
+  GroupCallBed& bed = Make(4);
+  const std::vector<size_t> by_id = ByIdentity(bed);
+  const size_t coordinator = by_id[0], inviter = by_id[1], back = by_id[2];
+  const std::string call_id = Call(bed, inviter, {coordinator, back, by_id[3]}); // the earliest joiner answers an ask
+  ASSERT_FALSE(call_id.empty());
+  const Pair old = PairOf(bed, call_id, coordinator);
+  ASSERT_EQ(KeyOn(bed, back, call_id), old.bytes);
+  HoldPairs(bed, coordinator, back);
+  bed.Side(back).ui->Apply(CallLifecycleEvent::LeaveClicked, call_id);
+  bed.RunUntil([&]() { return EpochOn(bed, inviter, call_id) > old.epoch; }, 5000);
+  ASSERT_GT(EpochOn(bed, inviter, call_id), old.epoch) << "the key moved on";
+  bed.Side(back).stack->RunOnOwner([&](CallDevice& device) { EXPECT_TRUE(device.Workflow().JoinCall(call_id)); });
+  bed.RunUntil([&]() { return InCallWith(bed, back, call_id, coordinator); }, 20000);
+  ASSERT_TRUE(InCallWith(bed, back, call_id, coordinator));
+  const std::optional<ByteVector> current = KeyOn(bed, inviter, call_id);
+  ASSERT_EQ(KeyOn(bed, back, call_id), current);
+
+  Redeliver(bed, old, coordinator, back);
+  std::vector<std::string> broken;
+  if (KeyOn(bed, back, call_id) != current) {
+    broken.push_back("(5) the device went back to the key it held before it left");
+  }
+  bed.board.Clear();
+  bed.ReleaseHeld();
+  bed.RunFor(1000);
+  for (std::string& line : CheckWithKeys(bed, call_id)) {
+    broken.push_back(std::move(line));
+  }
+  ExpectHolds("AnOldPairAgainAfterALeaveAndARejoin", broken);
+}
+
+// The same for a device that gives up at its turn's end: no key that was due came to it, so it leaves and asks back in.
+// The ask is answered before the key has moved on, or after: either way it comes back, and ends on the call's key.
+class CallKeyGiveUpBedTest : public CallKeyAuthorityBedTest, public ::testing::WithParamInterface<bool> {};
+
+TEST_P(CallKeyGiveUpBedTest, AnOldPairAgainAfterGivingUp) {
+  const bool asks_late = GetParam();
+  GroupCallBed& bed = Make(5);
+  const std::vector<size_t> by_id = ByIdentity(bed);
+  const size_t coordinator = by_id[0], inviter = by_id[1], back = by_id[2], leaver = by_id[4];
+  const std::string call_id = Call(bed, inviter, {coordinator, back, by_id[3], leaver});
+  ASSERT_FALSE(call_id.empty());
+  const Pair old = PairOf(bed, call_id, coordinator);
+  // The leave reaches one device alone, so a key is due to it that nobody makes. It hears the next in line: not its turn.
+  bed.Inject(leaver, back, CallControlType::CallLeave,
+             CallControlCodec::EncodeLeave({call_id, bed.Id(leaver)}).value());
+  HoldPairs(bed, coordinator, back);
+  if (asks_late) {
+    bed.board.Add({.kind = CallControlType::CallJoinRequest, .from = back, .fate = Switchboard::Fate::Hold});
+  }
+  int64_t clock = 0;
+  Advance(bed, {back}, clock, 88'000);
+  EXPECT_EQ(StateOn(bed, back, call_id, back), CallParticipantState::Joined) << "not before its time";
+  EXPECT_EQ(EpochOn(bed, inviter, call_id), old.epoch);
+  Advance(bed, {back}, clock, 4'000);
+  bed.RunUntil([&]() { return EpochOn(bed, inviter, call_id) > old.epoch; }, 5000);
+  ASSERT_GT(EpochOn(bed, inviter, call_id), old.epoch) << "it left: the key moved on";
+  if (asks_late) {
+    bed.board.Clear();
+    bed.ReleaseHeld();
+    HoldPairs(bed, coordinator, back);
+  }
+  const auto is_back = [&]() {
+    return bed.Side(back).ui->Phase() == CallPhase::InCall &&
+           StateOn(bed, back, call_id, back) == CallParticipantState::Joined &&
+           StateOn(bed, coordinator, call_id, back) == CallParticipantState::Joined;
+  };
+  bed.RunUntil(is_back, 20000);
+  ASSERT_TRUE(is_back()) << "and came back in";
+
+  Redeliver(bed, old, coordinator, back);
+  std::vector<std::string> broken;
+  if (asks_late && KeyOn(bed, back, call_id) != KeyOn(bed, inviter, call_id)) {
+    broken.push_back("(5) the device went back to the key it held before it left");
+  }
+  bed.board.Clear();
+  bed.ReleaseHeld();
+  bed.RunFor(500);
+  Redeliver(bed, old, coordinator, back);
+  bed.RunFor(500);
+  for (std::string& line : CheckWithKeys(bed, call_id)) {
+    broken.push_back(std::move(line));
+  }
+  ExpectHolds("AnOldPairAgainAfterGivingUp", broken);
+
+  // The coordinator's roster that the inviter did not follow is answered by nothing that asks for another.
+  const auto rosters = [&]() {
+    return bed.board.Sent(CallControlType::CallRoster, inviter, coordinator) +
+           bed.board.Sent(CallControlType::CallRoster, coordinator, inviter);
+  };
+  const int before = rosters();
+  EXPECT_LE(before, 20) << "since the call began";
+  bed.RunFor(3000);
+  EXPECT_LE(rosters() - before, 2) << "settled: the resends of a key at most";
+  std::cout << "[ rosters   ] between the two: " << before << " in all, then " << rosters() - before << " in 3 s\n";
+}
+
+INSTANTIATE_TEST_SUITE_P(AskAnswered, CallKeyGiveUpBedTest, ::testing::Bool(),
+                         [](const ::testing::TestParamInfo<bool>& info) {
+                           return std::string(info.param ? "AfterTheKeyMoved" : "BeforeTheKeyMoved");
+                         });
+
+// A device that left takes no key for the call: neither its store nor its session moves.
+TEST_F(CallKeyAuthorityBedTest, AKeyAfterALeaveIsNotTaken) {
+  GroupCallBed& bed = Make(4);
+  const std::string call_id = CallEveryone(bed);
+  ASSERT_FALSE(call_id.empty());
+  const std::vector<size_t> by_id = ByIdentity(bed);
+  const uint32_t epoch = EpochOn(bed, by_id[2], call_id);
+  const std::optional<ByteVector> held = KeyOn(bed, by_id[2], call_id);
+  bed.Side(by_id[2]).ui->Apply(CallLifecycleEvent::LeaveClicked, call_id);
+  bed.RunFor(500);
+  SendPair(bed, call_id, by_id[0], by_id[2], epoch + 5, 0x55);
+  bed.RunFor(500);
+  EXPECT_EQ(EpochOn(bed, by_id[2], call_id), epoch);
+  EXPECT_EQ(KeyOn(bed, by_id[2], call_id), held);
+  auto stored = bed.Side(by_id[2]).stack->MediaKeys()->LoadEpochKey(call_id, epoch + 5);
+  ASSERT_TRUE(stored);
+  EXPECT_FALSE(stored->has_value());
+}
+
 class CallMembershipLostAnswersTest : public CallMembershipBedTest, public ::testing::WithParamInterface<uint32_t> {};
 
 // Three of the four answers lost on their way to the caller, and some of the rosters after them: what is left of the

@@ -1115,6 +1115,29 @@ CallKeyAuthority& CallSessionWorkflow::KeyAuthorityOf(const std::string& call_id
   return authority;
 }
 
+void CallSessionWorkflow::EndKeyStay(const std::string& call_id) {
+  if (const auto held = key_authority_.find(call_id); held != key_authority_.end()) {
+    held->second.EndStay();
+  }
+}
+
+bool CallSessionWorkflow::TakesKeysFor(const std::string& call_id, const std::string& local_identity) const {
+  auto session = sessions_.LoadSession(call_id);
+  auto self = sessions_.FindParticipant(call_id, local_identity);
+  if (!session || !session->has_value() || (*session)->state == CallSessionState::Ended || !self ||
+      !self->has_value()) {
+    return false;
+  }
+  const CallParticipantState state = (*self)->state;
+  return state == CallParticipantState::Joined || state == CallParticipantState::Ringing ||
+         state == CallParticipantState::Invited;
+}
+
+bool CallSessionWorkflow::HeldBefore(const std::string& call_id, const CallKeyAuthority& authority,
+                                     const CallKeyOffer& offer) const {
+  return !authority.IsNew(offer.key) || key_exchange_.Stored(call_id, offer); // the store: from before a restart
+}
+
 std::set<std::string> CallSessionWorkflow::IdentitiesOf(const std::string& call_id) const {
   std::set<std::string> identities;
   if (auto rows = sessions_.ListParticipants(call_id)) {
@@ -1131,40 +1154,43 @@ bool CallSessionWorkflow::IsKeyCoordinator(const std::string& call_id, const std
 }
 
 Roe<void> CallSessionWorkflow::HandleInboundMediaKey(const std::string& detail_json, const std::string& sender_identity,
-                                                     const std::string& /*local_identity*/) {
+                                                     const std::string& local_identity) {
   auto detail = CallControlCodec::DecodeMediaKey(detail_json);
   if (!detail) {
     return detail.error();
+  }
+  const std::string& call_id = detail->call_id;
+  if (!TakesKeysFor(call_id, local_identity)) {
+    log().info << "call key not read (not in the call) call_id=" << pp::logging::LogId(call_id)
+               << " from=" << pp::logging::LogId(sender_identity);
+    return {};
   }
   auto offer = key_exchange_.ReadKey(*detail, sender_identity);
   if (!offer) {
     return {};
   }
-  const std::string& call_id = detail->call_id;
   not_heard_[call_id].erase(sender_identity);
   CallKeyAuthority& authority = KeyAuthorityOf(call_id);
   auto joined = JoinedWithout(call_id, std::string());
   if (!joined) {
     return joined.error();
   }
-  switch (authority.Judge(*offer, *joined)) {
-    case CallKeyAuthority::Verdict::Same:
-      authority.NoteSame(sender_identity, *joined);
-      return {};
-    case CallKeyAuthority::Verdict::Take:
-      if (!authority.Holds()) {
-        TakeKey(call_id, *offer, {}); // no key yet: nothing to weigh it against
-        return {};
-      }
-      break;
-    case CallKeyAuthority::Verdict::Refuse:
-      if (!authority.IsNew(offer->key)) {
-        log().info << "call key not taken (held before) call_id=" << pp::logging::LogId(call_id)
-                   << " from=" << pp::logging::LogId(sender_identity);
-        return {};
-      }
-      break; // its roster may say who has the word now
+  const CallKeyAuthority::Verdict verdict = authority.Judge(*offer, *joined);
+  if (verdict == CallKeyAuthority::Verdict::Same) {
+    authority.NoteSame(sender_identity, *joined);
+    return {};
   }
+  if (HeldBefore(call_id, authority, *offer)) {
+    log().info << "call key not taken (held before) call_id=" << pp::logging::LogId(call_id)
+               << " from=" << pp::logging::LogId(sender_identity) << " epoch=" << offer->epoch
+               << " held=" << authority.Epoch();
+    return {};
+  }
+  if (verdict == CallKeyAuthority::Verdict::Take && !authority.Holds()) {
+    TakeKey(call_id, *offer, {}); // no key yet: nothing to weigh it against
+    return {};
+  }
+  // Refused or not: its roster may say who has the word now.
   authority.KeepKey(std::move(*offer), util::MonotonicNowMs());
   TakePairFrom(call_id, sender_identity);
   return {};
@@ -1203,11 +1229,13 @@ void CallSessionWorkflow::TakePairFrom(const std::string& call_id, const std::st
       return;
     }
   }
+  const std::vector<std::string> joined_before = call_queries::JoinedRemoteIdentities(sessions_, call_id, *local);
   if (auto applied = ApplyCallRosterToStore(sessions_, pair->roster, *local, sender_identity, /*with_its_key=*/true)) {
     for (const std::string& who : applied->marked_gone) {
       authority.NoteMarkedGone(who, sender_identity);
     }
     TellMediaWhoIsIn(call_id);
+    NoteThoseJoinedSince(call_id, joined_before, *local);
   }
   auto joined = JoinedWithout(call_id, std::string());
   if (!joined || authority.Judge(pair->offer, *joined) != CallKeyAuthority::Verdict::Take) {
@@ -1456,7 +1484,7 @@ Roe<void> CallSessionWorkflow::EndCallLocal(CallSession& session, const std::opt
     DropRejoin(session.call_id);
   }
   pair_sends_.erase(session.call_id);
-  key_authority_.erase(session.call_id);
+  EndKeyStay(session.call_id);
   not_heard_.erase(session.call_id);
   live_calls_.Close(session.call_id, reason);
   // The decision is recorded before the media stops: nothing about a slow stop may leave the call looking live. The
@@ -1640,7 +1668,7 @@ Roe<void> CallSessionWorkflow::LeaveCall(const std::string& call_id, const LiveC
 
   alone_since_ms_.erase(call_id);
   pair_sends_.erase(call_id);
-  key_authority_.erase(call_id);
+  EndKeyStay(call_id);
   not_heard_.erase(call_id);
   std::erase_if(remove_resends_, [&](const RemoveResend& resend) { return resend.call_id == call_id; });
   removed_sets_.erase(call_id); // the rows keep the counts
@@ -1853,7 +1881,7 @@ Roe<std::optional<std::string>> CallSessionWorkflow::HandleInboundInvite(
   if (!session) {
     return session.error();
   }
-  key_authority_.erase(invite->call_id); // a ring begins (again) on this invite's key
+  EndKeyStay(invite->call_id); // a ring begins (again) on this invite's key
   // Media key embedded in invite (preferred); CallMediaKey message remains a backup.
   (void)key_exchange_.TakeKey(invite->call_id, session->media_epoch, invite->media_key_id, invite->media_key_b64,
                               sender_identity, "CallInvite");
@@ -2689,11 +2717,7 @@ Roe<void> CallSessionWorkflow::HandleInboundRoster(const std::string& detail_jso
     }
   }
   if (local) {
-    for (const std::string& who : joined_after) {
-      if (std::find(joined_before.begin(), joined_before.end(), who) == joined_before.end()) {
-        NoteJoined(roster->call_id, who, *local);
-      }
-    }
+    NoteThoseJoinedSince(roster->call_id, joined_before, *local);
   }
   if (std::any_of(joined_before.begin(), joined_before.end(), [&](const std::string& who) {
         return std::find(joined_after.begin(), joined_after.end(), who) == joined_after.end();
@@ -2724,15 +2748,24 @@ Roe<void> CallSessionWorkflow::HandleInboundRoster(const std::string& detail_jso
     }
   }
   if (local && !sender_identity.empty() && sender_identity != *local) {
-    not_heard_[roster->call_id].erase(sender_identity);
-    if (auto session = sessions_.LoadSession(roster->call_id);
-        session && session->has_value() && (*session)->state != CallSessionState::Ended) {
+    if (TakesKeysFor(roster->call_id, *local)) {
+      not_heard_[roster->call_id].erase(sender_identity);
       KeyAuthorityOf(roster->call_id).KeepRoster(sender_identity, *roster, util::MonotonicNowMs());
       TakePairFrom(roster->call_id, sender_identity);
     }
   }
   reports_.Emit(workflow_report::Changed{});
   return {};
+}
+
+void CallSessionWorkflow::NoteThoseJoinedSince(const std::string& call_id,
+                                               const std::vector<std::string>& joined_before,
+                                               const std::string& local_identity) {
+  for (const std::string& who : call_queries::JoinedRemoteIdentities(sessions_, call_id, local_identity)) {
+    if (std::find(joined_before.begin(), joined_before.end(), who) == joined_before.end()) {
+      NoteJoined(call_id, who, local_identity);
+    }
+  }
 }
 
 void CallSessionWorkflow::NoteJoined(const std::string& call_id, const std::string& who,
@@ -2997,7 +3030,7 @@ void CallSessionWorkflow::EndOurPartToRejoin(const std::string& call_id, const s
   (void)WriteParticipant(self);
   alone_since_ms_.erase(call_id);
   pair_sends_.erase(call_id);
-  key_authority_.erase(call_id);
+  EndKeyStay(call_id);
   not_heard_.erase(call_id);
   std::erase_if(remove_resends_, [&](const RemoveResend& resend) { return resend.call_id == call_id; });
   removed_sets_.erase(call_id); // the rows keep the counts

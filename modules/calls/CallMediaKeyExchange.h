@@ -89,6 +89,8 @@ public:
 
   /** The key an inbound CallMediaKey carries, not stored (none, or one of the wrong size: nothing, logged). */
   std::optional<CallKeyOffer> ReadKey(const CallMediaKeyDetail& key, const std::string& sender_identity) const;
+  /** Whether this device stored `offer`'s key for the call before, at its epoch. */
+  bool Stored(const std::string& call_id, const CallKeyOffer& offer) const;
   /** Store a key the session workflow takes (CallKeyAuthority), at its epoch. */
   Roe<void> Store(const std::string& call_id, const CallKeyOffer& offer);
 

@@ -375,6 +375,19 @@ std::vector<RecentCall> RecentCalls(const ICallSessionReader& sessions, const st
 
 } // namespace call_queries
 
+namespace {
+
+/** `local_identity` rang `identity` into the call and waits for the answer. */
+bool RungByUs(const ICallSessionStore& sessions, const std::string& call_id, const std::string& identity,
+              const std::string& local_identity) {
+  auto invite = sessions.LoadPendingInvite(call_id, identity);
+  return invite && invite->has_value() && (*invite)->status == "pending" &&
+         (*invite)->inviter_identity == local_identity &&
+         !CallSessionLogic::IsInviteExpired(**invite, util::NowUnixMs());
+}
+
+} // namespace
+
 Roe<CallRosterApplied> ApplyCallRosterToStore(const ICallSessionStore& sessions, const CallRosterDetail& roster,
                                               const std::string& local_identity, const std::string& sender_identity,
                                               const bool with_its_key) {
@@ -447,7 +460,10 @@ Roe<CallRosterApplied> ApplyCallRosterToStore(const ICallSessionStore& sessions,
       auto existing = sessions.FindParticipant(roster.call_id, entry.identity);
       const bool joined_here = existing && existing->has_value() && (*existing)->state == CallParticipantState::Joined;
       const bool own_word = entry.identity == sender_identity && entry.state != CallParticipantState::Missed;
-      const bool coordinator_left = coordinators && entry.state == CallParticipantState::Left;
+      // ... but the coordinator's Left of someone this device rang back in since is about the stay before.
+      const bool coordinator_left =
+          coordinators && entry.state == CallParticipantState::Left &&
+          (joined_here || !RungByUs(sessions, roster.call_id, entry.identity, local_identity));
       const bool older_join =
           joined_here && entry.joined_at && (*existing)->joined_at && *entry.joined_at < *(*existing)->joined_at;
       // MC003 1: a Left is its own word or the coordinator's, whatever this device holds of them (taken while they

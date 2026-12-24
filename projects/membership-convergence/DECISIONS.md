@@ -106,7 +106,8 @@ verified (a member could make a stranger look like a member).
 ## MC003 — A call participant's state has one writer per fact and only moves forward
 
 **Date:** 2026-12-12
-**Status:** Accepted (Hongwei, 2026-12-12); amended 2026-12-13 (Hongwei): a person's own frames are their join (5).
+**Status:** Accepted (Hongwei, 2026-12-12); amended 2026-12-13 (Hongwei): a person's own frames are their join (5);
+amended 2026-12-24 (Hongwei): the coordinator's Left leaves alone a device's own ring still waiting (1).
 Amends V067 7 (a roster that no longer lists someone as joined) and V053 (rejoin stamps).
 
 **Context:** F7, F8, F10. Every device sends its whole call roster after any change, and its view of others overwrites
@@ -119,7 +120,7 @@ theirs; a decline about anyone is taken from anyone.
    | A row's move | Taken from |
    |--------------|-----------|
    | to Joined | the person's own accept or join; their own frames under the call's current key (5); a roster entry with a join stamp newer than the one held (V053, as today) |
-   | to Left | the person's own leave; a signed removal (V062 3); the key's coordinator's roster sent with a rotation (V067 7) — whatever this device holds of them: a Left taken while they still ring here would refuse their own accept that follows (found by the test bed) |
+   | to Left | the person's own leave; a signed removal (V062 3); the key's coordinator's roster sent with a rotation (V067 7) — whatever this device holds of them except its own ring still waiting: that ring is newer than the join the Left ends (2). Once it is answered or has run out, the coordinator's next roster counts again. A Left from anyone else taken while they still ring here would refuse their own accept that follows. Both found by the test bed (the exception on 2026-12-24) |
    | to Declined | the person's own decline (the sender is the account it names), never over Joined; a roster's word only of a row that is not Joined (how the others learn an invitee's answer) |
    | to Missed | this device's own ring; a roster's word only of a row that is not Joined |
    | sender state (mute, camera, hold) | the person's own messages, and rosters, for that person's row only when newer |
@@ -362,7 +363,9 @@ the one everyone ends up on.
    taken only when they gave the held key and theirs is newer: an inviter bringing a joiner's key up to date.
 3. **The coordinator says it again:** after a rotation (at once, then at 2, 6 and 15 s), to whoever it learns has
    joined, and in a group call every 30 s for as long as the call lasts.
-4. **A key is its bytes,** not its epoch's number. One held before is never taken again, so a late copy moves nothing.
+4. **A key is its bytes,** not its epoch's number. One held before is never taken again, so a late copy moves nothing:
+   not after this device left and came back in either, and its key store tells of those from before a restart. Only an
+   invite brings one again. A device that is not in the call, nor being let in, reads no key.
    A key's epoch is at most 1024 above the held one's, and an invite's at most 2^31.
 5. **What one member said of another falls with that member.** A row that another's roster took out remembers who said
    so. When they are taken out themselves (a removal, or out of the group), the row is joined again. Nobody returns by

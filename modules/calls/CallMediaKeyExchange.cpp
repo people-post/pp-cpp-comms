@@ -146,6 +146,11 @@ std::optional<CallKeyOffer> CallMediaKeyExchange::ReadKey(const CallMediaKeyDeta
   return CallKeyOffer{sender_identity, key.media_epoch, key.media_key_id, std::move(*bytes)};
 }
 
+bool CallMediaKeyExchange::Stored(const std::string& call_id, const CallKeyOffer& offer) const {
+  auto key = keys_.LoadEpochKey(call_id, offer.epoch);
+  return key && key->has_value() && **key == offer.key;
+}
+
 Roe<void> CallMediaKeyExchange::Store(const std::string& call_id, const CallKeyOffer& offer) {
   if (auto put = keys_.PutEpochKey(call_id, offer.epoch, offer.key); !put) {
     return put.error();

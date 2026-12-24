@@ -3341,6 +3341,70 @@ TEST_F(CallKeySenderTest, AnInviteToACallWeAreInChangesNothing) {
   EXPECT_EQ(InitiatorOf(call_id), "account:~bob");
 }
 
+// After a restart only the key store knows what this device held: a key it holds at its epoch, older than the one held
+// now, is not taken again.
+TEST_F(CallKeySenderTest, AKeyStoredInAnEarlierStayIsNotTakenAgain) {
+  const std::string call_id = "call:key-stored";
+  standings_["account:~bob"] = OwnerStanding();
+  standings_[kCoord] = MemberStanding(true);
+  standings_[local_identity_] = MemberStanding(true);
+  ASSERT_TRUE(keys_->PutEpochKey(call_id, 3, ByteVector(kCallMediaKeyBytes, 0x33)));
+  ASSERT_TRUE(ReceiveInviteWithKey(call_id, 5, 0x55, "account:~bob", {kCoord}));
+  ASSERT_EQ(MediaEpoch(call_id), 5u);
+  ReceivePair(call_id, 3, kCoord, 0x33);
+  EXPECT_EQ(MediaEpoch(call_id), 5u) << "held before";
+  ReceivePair(call_id, 4, kCoord, 0x44);
+  EXPECT_EQ(MediaEpoch(call_id), 4u) << "never held: the coordinator's word, at any epoch";
+}
+
+// A device that is out of the call reads no key for it.
+TEST_F(CallKeySenderTest, AKeyForACallThisDeviceLeftIsNotRead) {
+  const std::string call_id = "call:key-after-leave";
+  SeedInLiveGroupCall(call_id, /*coordinator=*/true);
+  const uint32_t epoch = MediaEpoch(call_id);
+  ASSERT_TRUE(OnCallsOwner([&] { return device_->Workflow().LeaveCall(call_id, LiveCallEndReason::LocalLeave); }));
+  ReceivePair(call_id, epoch + 1, kCoord);
+  EXPECT_EQ(MediaEpoch(call_id), epoch);
+  EXPECT_FALSE(StoredKey(call_id, epoch + 1));
+  ReceivePair("call:key-unknown", 1, kCoord);
+  EXPECT_FALSE(StoredKey("call:key-unknown", 1));
+}
+
+// A roster taken with its key brings back someone whose leave made a key due: nothing is due for them any more, so the
+// coordinator is not taken as gone for it.
+TEST_F(CallKeySenderTest, SomeoneBackWithTheKeysRosterIsOwedNoKey) {
+  const std::string call_id = "call:key-back";
+  SeedInLiveGroupCall(call_id, /*coordinator=*/true);
+  const std::string cara = "account:~cara";
+  ASSERT_TRUE(Receive(CallControlType::CallLeave, CallControlCodec::EncodeLeave({call_id, cara}).value(), cara));
+  CallParticipant left;
+  left.call_id = call_id;
+  left.identity = cara;
+  left.state = CallParticipantState::Left;
+  left.joined_at = util::NowUnixMs() - 60'000;
+  ASSERT_TRUE(sessions_->UpsertParticipant(left));
+  // The coordinator's accept was missed here: its roster counts for itself alone, until it is taken with its key.
+  SetRow(call_id, kCoord, CallParticipantState::Ringing);
+  const int64_t now = util::MonotonicNowMs();
+  CallRosterDetail roster;
+  roster.call_id = call_id;
+  roster.media_epoch = MediaEpoch(call_id) + 1;
+  for (const std::string& who : {std::string(kCoord), local_identity_, std::string("account:~bob"), cara}) {
+    CallRosterEntry entry;
+    entry.identity = who;
+    entry.state = CallParticipantState::Joined;
+    entry.joined_at = util::NowUnixMs() + 60'000;
+    roster.participants.push_back(entry);
+  }
+  ASSERT_TRUE(Receive(CallControlType::CallRoster, CallControlCodec::EncodeRoster(roster).value(), kCoord));
+  ASSERT_TRUE(ReceiveKey(call_id, roster.media_epoch, kCoord));
+  ASSERT_EQ(MediaEpoch(call_id), roster.media_epoch);
+  ASSERT_EQ(StateOf(call_id, cara), CallParticipantState::Joined);
+  StepTo(now + CallKeyAuthority::kGiveUpMs + 5'000);
+  EXPECT_EQ(StateOf(call_id, kCoord), CallParticipantState::Joined);
+  EXPECT_EQ(StateOf(call_id, local_identity_), CallParticipantState::Joined);
+}
+
 // A device that missed every call_remove (it holds the guest as ringing) learns the removal from the key, from any
 // member (the remover need not be in the call any more): the guest is Removed here, and a roster's newer join stamp
 // takes them back nowhere.

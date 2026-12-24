@@ -104,7 +104,9 @@ symptoms 1–2: a device behind catches up at the next group copy, change or cal
 - [x] A leave about its sender alone; the hop's refusal final, and from someone joined only.
 - [x] The bed: a key from a member who is not the coordinator, the next coordinator's after the last one's, two keys at one
       epoch, a roster that names another epoch, a coordinator whose frames come but whose key does not, a leave told to one
-      device alone, two devices that take their turn at once.
+      device alone, two devices that take their turn at once, an old key and roster again after a leave and a rejoin and
+      after giving up at the turn's end (asked back in before the key moved on, and after).
+- [x] A device's own ring still waiting outlasts the coordinator's Left (MC003 1, amended).
 - [x] Asking back in when as many of the others cannot be opened as can.
 - [ ] Later: a device that asks for the current key, and the group's version in the roster.
 

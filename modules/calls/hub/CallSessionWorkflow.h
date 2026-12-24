@@ -648,10 +648,19 @@ private:
                 const std::vector<std::string>& peers, const std::string& local_identity);
 
   // --- Whose key is the call's (MC008) ---
-  /** Per call this device is in or rung for: the key held and who gave it, what waits for its other half, what is due. */
+  /**
+   * Per call this device was in or rung for: the key held and who gave it, what waits for its other half, what is due.
+   * Kept past its part in the call, for the keys it held (CallKeyAuthority::EndStay).
+   */
   std::map<std::string, CallKeyAuthority> key_authority_;
   /** `call_id`'s, made of the key it began with here when there is none yet. */
   CallKeyAuthority& KeyAuthorityOf(const std::string& call_id);
+  /** This device's part in the call is over, or starts afresh. */
+  void EndKeyStay(const std::string& call_id);
+  /** Whether a key for `call_id` is weighed at all: this device is in the call, or being let in. */
+  bool TakesKeysFor(const std::string& call_id, const std::string& local_identity) const;
+  /** `offer`'s key was the call's here before, in this stay or an earlier one. */
+  bool HeldBefore(const std::string& call_id, const CallKeyAuthority& authority, const CallKeyOffer& offer) const;
   /** Per call: who this device has not heard for the gone window, and has had no word from since. */
   std::map<std::string, std::set<std::string>> not_heard_;
   int64_t last_due_step_ms_ = 0;
@@ -662,6 +671,9 @@ private:
   void MoveToKey(const std::string& call_id, uint32_t epoch, const std::string& key_id, CallMediaKeyOrigin origin);
   /** `who` is in the call now: the key's coordinator sends them its key. */
   void NoteJoined(const std::string& call_id, const std::string& who, const std::string& local_identity);
+  /** NoteJoined for everyone joined now who was not in `joined_before` (a roster just applied). */
+  void NoteThoseJoinedSince(const std::string& call_id, const std::vector<std::string>& joined_before,
+                            const std::string& local_identity);
   /** `by` was taken out of the call or the group: those it alone had said were gone are in it again. */
   void ReturnThoseMarkedBy(const std::string& call_id, const std::string& by);
   /** A rotation that is due and does not come: the next in line makes it, and a device that is not next asks back in. */

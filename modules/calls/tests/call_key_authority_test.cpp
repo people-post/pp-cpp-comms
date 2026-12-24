@@ -83,6 +83,43 @@ TEST(CallKeyAuthorityTest, AKeyHeldBeforeIsNeverTakenAgain) {
   EXPECT_EQ(authority.Judge(Offer("a", 9, 1), kEveryone), Verdict::Refuse) << "at any epoch";
 }
 
+// A stay ends: what was held in it is remembered, and nothing else of it.
+TEST(CallKeyAuthorityTest, TheKeysOfAnEarlierStayAreHeldBefore) {
+  CallKeyAuthority authority;
+  authority.Hold(2, KeyOf(2), "b");
+  authority.Hold(3, KeyOf(3), "a");
+  authority.NoteDeparted("d", 100);
+  authority.KeepKey(Offer("a", 4, 4), 100);
+  authority.KeepRoster("a", Roster(4), 100);
+  authority.NoteMarkedGone("c", "b");
+  authority.EndStay();
+  EXPECT_FALSE(authority.Holds());
+  EXPECT_FALSE(authority.DueSince());
+  EXPECT_FALSE(authority.PairFrom("a", 100));
+  EXPECT_TRUE(authority.MarkedBy("b").empty());
+  EXPECT_EQ(authority.Judge(Offer("a", 2, 2), kEveryone), Verdict::Refuse) << "with no key held too";
+
+  authority.EndStay(); // a leave and the call's end: once more changes nothing
+  authority.Hold(4, KeyOf(4), "c");
+  EXPECT_EQ(authority.Judge(Offer("a", 3, 3), kEveryone), Verdict::Refuse) << "the key it left with";
+  EXPECT_EQ(authority.Judge(Offer("a", 5, 5), kEveryone), Verdict::Take);
+}
+
+// An invite may bring the key this device left with: it is held again, and gives way to the next like any other. Without
+// one it is not taken, however much newer it is than the key an invite brought.
+TEST(CallKeyAuthorityTest, OnlyAnInviteBringsAKeyOfAnEarlierStayAgain) {
+  CallKeyAuthority authority;
+  authority.Hold(900, KeyOf(9), "a");
+  authority.EndStay();
+  authority.Hold(2, KeyOf(2), "c");
+  EXPECT_EQ(authority.Judge(Offer("a", 900, 9), kEveryone), Verdict::Refuse);
+  EXPECT_EQ(authority.Judge(Offer("a", 3, 3), kEveryone), Verdict::Take);
+  authority.EndStay();
+  authority.Hold(900, KeyOf(9), "c");
+  EXPECT_EQ(authority.Judge(Offer("a", 900, 9), kEveryone), Verdict::Same);
+  EXPECT_EQ(authority.Judge(Offer("a", 901, 1), kEveryone), Verdict::Take);
+}
+
 TEST(CallKeyAuthorityTest, AnEpochFarAheadIsRefused) {
   CallKeyAuthority authority;
   authority.Hold(1, KeyOf(1), "a");
