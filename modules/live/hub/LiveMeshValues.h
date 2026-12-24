@@ -12,7 +12,7 @@
 #include "live/types/LiveHealth.h"
 #include "mesh/l4/media_relay/client/IMediaRelayClient.h"
 #include "mesh/reach/PeerReachCoordinator.h"
-#include "mesh/reach/SignalingPunchExchange.h"
+#include "live/transport/SignalingPunchExchange.h"
 
 #include "common/Error.h"
 
@@ -28,8 +28,8 @@ LiveRelayQuote LiveRelayQuoteOf(const mesh::MediaRelayQuote& quote);
 std::function<Roe<void>(const mesh::MediaRelayQuote&)> MeshQuoteGate(LiveQuoteGate gate);
 
 /** The mesh's punch signal in live's words, and back: every field as it is. */
-LivePunchSignal LivePunchSignalOf(const mesh::PunchSignal& signal);
-mesh::PunchSignal MeshPunchSignal(const LivePunchSignal& signal);
+LivePunchSignal LivePunchSignalOf(const PunchSignal& signal);
+PunchSignal MeshPunchSignal(const LivePunchSignal& signal);
 
 /**
  * A network change as live's users read it: the attachment, and, with the mesh's change (null: none to give), whether

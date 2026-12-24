@@ -124,3 +124,23 @@ function(pp_comms_add_folder_tests lib_target test_target)
   pp_comms_apply_warnings(${test_target})
   pp_comms_add_gtest(${test_target} LABELLED_FILTER "${ARG_LABELLED_FILTER}" LABEL "${ARG_LABEL}")
 endfunction()
+
+# A fuzz target of a module's decoder of outside bytes (pp-specs cpp-source-layout CS027; docs/BUILD.md § Fuzz targets),
+# from that folder's tests/CMakeLists.txt: target pp_comms_fuzz_<kind>, source fuzz/<kind>_fuzz.cpp, seeds fuzz/<kind>/.
+# Built by pp-cpp-common's pp_fuzz_target(): libFuzzer in the fuzz build (-DPP_FUZZ=ON), a replay of the seeds in every
+# other.
+#
+#   pp_comms_add_fuzz_target(<kind> LINK <targets...>)
+function(pp_comms_add_fuzz_target kind)
+  cmake_parse_arguments(PARSE_ARGV 1 ARG "" "" "LINK")
+  if(ARG_UNPARSED_ARGUMENTS)
+    message(FATAL_ERROR "pp_comms_add_fuzz_target(${kind}): unknown arguments ${ARG_UNPARSED_ARGUMENTS}")
+  endif()
+  if(NOT PP_BUILD_TESTS OR NOT PP_COMMS_BUILD_TESTS)
+    return()
+  endif()
+  set(_name pp_comms_fuzz_${kind})
+  pp_fuzz_target(${_name} SOURCES fuzz/${kind}_fuzz.cpp LINK ${ARG_LINK} SEEDS fuzz/${kind})
+  target_include_directories(${_name} PRIVATE ${PP_CAPABILITY_SRC})
+  pp_comms_apply_warnings(${_name})
+endfunction()

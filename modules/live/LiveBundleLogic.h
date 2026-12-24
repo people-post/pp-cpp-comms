@@ -86,14 +86,14 @@ LiveLinkPhase LiveBundlePhaseToLinkPhase(LiveBundlePhase phase);
 
 bool LiveBundlePhaseIsActive(LiveBundlePhase phase);
 
-// --- The leg's timers (the calls' policy; the paths' own are the mesh's, mesh/live/LivePathLogic.h) --------------
+// --- The leg's timers (the calls' policy; the paths' own are the mesh's, live/transport/LivePathLogic.h) --------------
 // Milliseconds on the legs' timer clock (LivePairLegs): monotonic in the product, a VirtualClock in tests.
 
 /** A leg's connect (control hello → media ready) when its caller sets none; an inbound hello's leg too. */
 inline constexpr int64_t kLiveConnectTimeoutMs = 15000;
 /**
  * k4 (K008): a call without any path waits this long for a new one before it fails — each path set's reconnect window
- * (mesh::LivePathSetOptions::reconnect_window, the mesh's default the same).
+ * (LivePathSetOptions::reconnect_window, the mesh's default the same).
  */
 inline constexpr int64_t kLiveReconnectWindowMs = 30000;
 /** k3 / k6: a move or a standby onto a link of a kind may take this long to reach the peer and open its channel. */

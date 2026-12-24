@@ -72,7 +72,7 @@
 #include "media/MediaEngine.h"
 #include "mesh/connectivity/MeshConnectivity.h"
 #include "mesh/host/MeshHost.h"
-#include "mesh/media_plane/MeshMediaRelay.h"
+#include "mesh/connectivity/MeshMediaRelay.h"
 
 #include <algorithm>
 #include <atomic>

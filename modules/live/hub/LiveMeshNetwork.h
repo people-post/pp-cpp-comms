@@ -165,7 +165,7 @@ public:
   LiveHopRelayDeps HopRelay(const LiveDevice& device) const;
   /** The network side of live's reach signals: the punch burst, our candidates, the late reserve's preference. */
   LiveReachSignaling::NetworkPorts ReachPorts() const;
-  /** The pair transport on the mesh's live paths, not started; null: the mesh is not running, or has no Amp. */
+  /** The pair transport on the live paths, not started; null: the mesh is not running, or has no Amp. */
   std::unique_ptr<LivePathsTransport> MakePairTransport() const;
 
   // --- Answers about this node (any thread) -----------------------------------------------------

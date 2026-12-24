@@ -1,8 +1,8 @@
 #include "live/LiveDataTrack.h"
 #include "live/LiveControlCodec.h"
 #include "live/transport/LivePathsTransport.h"
-#include "mesh/live/LivePathPort.h"
-#include "mesh/live/LivePaths.h"
+#include "live/transport/LivePathPort.h"
+#include "live/transport/LivePaths.h"
 #include "mesh/testing/mesh_test_harness.h"
 #include "mesh/types/MediaChannel.h"
 
@@ -20,10 +20,10 @@
 namespace pp::live {
 namespace {
 
-std::shared_ptr<mesh::LivePaths> PathsOn(pp::amp::AmpRuntime& runtime, const pp::adp::Clock& clock) {
-  mesh::LivePaths::Options options;
+std::shared_ptr<LivePaths> PathsOn(pp::amp::AmpRuntime& runtime, const pp::adp::Clock& clock) {
+  LivePaths::Options options;
   options.timer_clock = &clock;
-  return mesh::LivePaths::Create(runtime, mesh::AmpLivePathPort(runtime, LivePathsTransport::Protocol()), options);
+  return LivePaths::Create(runtime.Guest(), AmpLivePathPort(runtime.Guest(), LivePathsTransport::Protocol()), options);
 }
 
 /**

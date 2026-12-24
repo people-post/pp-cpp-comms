@@ -5,7 +5,7 @@
 #include "live/hub/LiveSendPort.h"
 #include "live/LiveMediaClaim.h"
 #include "live/LiveReachSignals.h"
-#include "mesh/media_plane/MediaRelayAttach.h"
+#include "live/transport/MediaRelayAttach.h"
 
 #include <map>
 #include <memory>
@@ -19,7 +19,7 @@ namespace pp::live {
 /** The mesh's relay client as a session's seat and frames reach it, published whole (DESIGN § Threads rule 2). */
 struct LiveRelayView {
   /** The relay client and the mesh objects an attach goes through (null relay: the mesh has none now). */
-  mesh::MediaRelayAttachPorts ports;
+  mesh::MediaRelayReachPorts ports;
   /** Frames to the client (null: no client); closed before the client goes. */
   std::shared_ptr<LiveSendPort> send;
 };
@@ -61,7 +61,7 @@ public:
    * The mesh's relay client now (L015's order: the old client's port closes first — a frame on its way is waited out,
    * none reaches it after — then the new view is published with a port onto the new client).
    */
-  void SetRelay(const mesh::MediaRelayAttachPorts& ports);
+  void SetRelay(const mesh::MediaRelayReachPorts& ports);
   /** The relay view now (any thread). */
   std::shared_ptr<const LiveRelayView> Relay() const;
 

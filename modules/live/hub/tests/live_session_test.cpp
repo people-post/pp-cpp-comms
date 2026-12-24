@@ -331,7 +331,7 @@ TEST(LiveSessionTest, TheSessionHoldsTheRelayPathItsProductOpens) {
 
   LiveRelayPathSpec spec;
   spec.frame_context = "frames|session:1";
-  spec.seat_ports = []() { return mesh::MediaRelayAttachPorts{}; };
+  spec.seat_ports = []() { return mesh::MediaRelayReachPorts{}; };
   spec.signals = &signals;
   spec.clock = &clock;
   LiveRelayPath& path = session.OpenRelayPath(std::move(spec));
@@ -355,7 +355,7 @@ TEST(LiveSessionTest, AnUnwatchedParticipantsStreamGoesWithTheirRemoval) {
   live_testing::LiveManualClock clock;
   LiveRelayPathSpec spec;
   spec.frame_context = "frames|session:1";
-  spec.seat_ports = []() { return mesh::MediaRelayAttachPorts{}; };
+  spec.seat_ports = []() { return mesh::MediaRelayReachPorts{}; };
   spec.signals = &signals;
   spec.clock = &clock;
   (void)session.OpenRelayPath(std::move(spec));
@@ -385,7 +385,7 @@ TEST(LiveSessionTest, ARemovalNamedByTheParticipantsOwnIdDropsTheirStream) {
   live_testing::LiveManualClock clock;
   LiveRelayPathSpec spec;
   spec.frame_context = "frames|session:1";
-  spec.seat_ports = []() { return mesh::MediaRelayAttachPorts{}; };
+  spec.seat_ports = []() { return mesh::MediaRelayReachPorts{}; };
   spec.signals = &signals;
   spec.clock = &clock;
   (void)session.OpenRelayPath(std::move(spec));

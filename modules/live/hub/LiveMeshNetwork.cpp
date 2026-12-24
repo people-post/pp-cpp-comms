@@ -8,8 +8,8 @@
 #include "mesh/connectivity/MeshConnectivity.h"
 #include "mesh/host/LocalNetworkChange.h"
 #include "mesh/host/MeshHost.h"
-#include "mesh/live/LivePaths.h"
-#include "mesh/media_plane/MeshMediaRelay.h"
+#include "live/transport/LivePaths.h"
+#include "mesh/connectivity/MeshMediaRelay.h"
 #include "mesh/reach/PeerReachSelect.h"
 #include "mesh/reachability/AmpObservedAddrs.h"
 #include "mesh/reachability/Reachability.h"
@@ -282,7 +282,7 @@ LiveHopRelayDeps LiveMeshNetwork::HopRelay(const LiveDevice& device) const {
   if (!connectivity || !deps_.media_relay) {
     return deps;
   }
-  const mesh::MediaRelayAttachPorts ports = deps_.media_relay->RelayAttachPorts();
+  const mesh::MediaRelayReachPorts ports = deps_.media_relay->RelayAttachPorts();
   deps.relay = ports.relay;
   deps.dial = ports.dial;
   deps.circuit_reach = ports.service_reach;
@@ -383,12 +383,12 @@ std::unique_ptr<LivePathsTransport> LiveMeshNetwork::MakePairTransport() const {
   // The pair's paths are the mesh's: its live paths on the connectivity's port, timed on a monotonic clock (the Amp
   // clock follows the wall clock); the legs post and time on Amp's lane.
   std::optional<pp::amp::AmpGuest> lane = host->AmpGuest();
-  mesh::LivePaths::Options options;
+  LivePaths::Options options;
   options.timer_clock = &MonotonicClock::Process();
   options.protocol = LivePathsTransport::Protocol(); // the realtime protocol: the mesh names no product protocol (v12)
-  std::shared_ptr<mesh::LivePaths> paths = lane ? mesh::LivePaths::Create(*connectivity, options) : nullptr;
+  std::shared_ptr<LivePaths> paths = lane ? LivePaths::Create(*connectivity, options) : nullptr;
   if (!paths) {
-    log().warning << "pair transport unavailable (the mesh's live paths need Amp and a wired connectivity)";
+    log().warning << "pair transport unavailable (the live paths need Amp and a wired connectivity)";
     return nullptr;
   }
   return std::make_unique<LivePathsTransport>(std::move(paths), *lane, MonotonicClock::Process());

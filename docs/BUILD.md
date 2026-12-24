@@ -117,7 +117,7 @@ before adding it leaves media without that device.
 |--------|------|--------|------------|
 | Docs only (`*.md`, `docs/`, `projects/`, `LICENSE`) | none | nothing (lint runs) | `draft` on a draft PR, else `required` |
 | A draft PR | draft | Linux (Release, with the lab's node), the full run's Linux job unchanged | `draft` |
-| A PR marked ready, a draft labelled `ci-full`, a push to main, a tag, a manual run | full | Linux (and headless), macOS, Windows, iOS, Android, the sanitizers, the consumer | `required` |
+| A PR marked ready, a draft labelled `ci-full`, a push to main, a tag, a manual run | full | Linux (and headless), macOS, Windows, iOS, Android, the sanitizers, the fuzz targets, the consumer | `required` |
 
 A draft's run is the quick check while the work goes on; marking it ready runs again, and that full run is the one
 branch protection reads (`required`, which a draft plan never reports). `ci-full` takes effect from the draft's next
@@ -142,6 +142,28 @@ ASAN_OPTIONS=detect_leaks=1 LSAN_OPTIONS=suppressions=$PWD/cmake/lsan-suppressio
 
 `cmake/sanitizer-ignorelist.txt` (Clang) and `cmake/lsan-suppressions.txt` list code outside this repo whose reports
 are its owner's, each with the pin that drops it. A report in this repo's own code is fixed, not listed.
+
+## Fuzz targets
+
+A decoder of bytes someone else wrote has a fuzz target beside its tests (pp-specs cpp-source-layout CS027), made by
+`pp_comms_add_fuzz_target()` (`cmake/PpCommsModule.cmake`): the target `pp_comms_fuzz_<kind>`, its source
+`tests/fuzz/<kind>_fuzz.cpp`, its seeds `tests/fuzz/<kind>/`. In CI's `fuzz` job each runs its seeds and then a fixed
+number of inputs from a fixed seed; in every other build it replays its seeds as a test. An input that found a fault
+stays as a seed, named for what it found.
+
+```sh
+cmake -S . -B build-fuzz -G Ninja -DCMAKE_BUILD_TYPE=Release -DPP_HEADLESS=ON -DCMAKE_C_COMPILER=clang \
+  -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_FLAGS=-fsanitize=fuzzer-no-link -DCMAKE_CXX_FLAGS=-fsanitize=fuzzer-no-link \
+  -DPP_FUZZ=ON -DPP_SANITIZE=address,undefined
+cmake --build build-fuzz --target pp_fuzz_targets
+ctest --test-dir build-fuzz -L fuzz --output-on-failure
+```
+
+`PP_FUZZ_SEARCH_SECONDS=<n>` for that `ctest` searches n seconds from a new seed instead.
+
+| Target | Decodes | Who can send it |
+|--------|---------|-----------------|
+| `pp_comms_fuzz_live_path_messages` | the live paths' control messages (`DecodeLivePathMessage`) | the other end of a live session |
 
 ## Checks
 

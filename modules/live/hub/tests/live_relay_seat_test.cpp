@@ -45,7 +45,7 @@ protected:
   }
   void TearDown() override { relays_.Remove(relay_); }
 
-  mesh::MediaRelayAttachRequest Request() const {
+  MediaRelayAttachRequest Request() const {
     return LiveRelaySeat::Request(LiveRole::PublisherAndSubscriber, "session:sim", 2, 32'000, 32'000, "peerRelay",
                                   "/ip4/1.2.3.4/udp/443/p2p/peerRelay");
   }
@@ -66,7 +66,7 @@ protected:
   SimRelayClient a_{net_, relays_, "A"};
   SimDial a_dial_{net_, "A"};
   LiveRelaySeat seat_{[this]() {
-    mesh::MediaRelayAttachPorts ports;
+    mesh::MediaRelayReachPorts ports;
     ports.relay = &a_;
     ports.dial = &a_dial_;
     return ports;
@@ -75,14 +75,14 @@ protected:
 };
 
 TEST_F(LiveRelaySeatTest, TheSeatRequestPassesTheRatesAndTheSessionIsTheAuth) {
-  const mesh::MediaRelayAttachRequest request = Request();
+  const MediaRelayAttachRequest request = Request();
   EXPECT_EQ(request.session_id, "session:sim");
   EXPECT_EQ(request.auth, "session:sim");
   EXPECT_EQ(request.hop_peer_id, "peerRelay");
   EXPECT_EQ(request.quote.participants, 2);
   EXPECT_EQ(request.quote.want_up_bps, 32'000);
   EXPECT_EQ(request.quote.want_down_bps, 32'000);
-  const mesh::MediaRelayAttachRequest publisher =
+  const MediaRelayAttachRequest publisher =
       LiveRelaySeat::Request(LiveRole::Publisher, "s", 3, 64'000, 64'000, "peerRelay", "");
   EXPECT_EQ(publisher.quote.participants, 3);
   EXPECT_EQ(publisher.quote.want_up_bps, 64'000);
@@ -93,7 +93,7 @@ TEST_F(LiveRelaySeatTest, ASeatInLivesWordsAsksWhoPublishesOnlyWhenItSaysSo) {
   LiveRelaySeatRequest seat = MakeLiveRelaySeatRequest(LiveRole::PublisherAndSubscriber, "s", 2, 32'000, 32'000);
   EXPECT_FALSE(ToMediaRelayAttachRequest(seat, "peerRelay", "").quote.publishers);
   seat.publishers = true;
-  const mesh::MediaRelayAttachRequest request = ToMediaRelayAttachRequest(seat, "peerRelay", "/ip4/192.0.2.1/udp/1");
+  const MediaRelayAttachRequest request = ToMediaRelayAttachRequest(seat, "peerRelay", "/ip4/192.0.2.1/udp/1");
   EXPECT_TRUE(request.quote.publishers);
   EXPECT_EQ(request.hop_peer_id, "peerRelay");
   EXPECT_EQ(request.hop_multiaddr, "/ip4/192.0.2.1/udp/1");

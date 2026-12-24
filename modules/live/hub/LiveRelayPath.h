@@ -15,7 +15,7 @@
 #include "live/types/LiveHealth.h"
 #include "common/runtime/OwnerOutbox.h"
 #include "common/runtime/OwnerSteps.h"
-#include "mesh/media_plane/MediaRelayAttach.h"
+#include "live/transport/MediaRelayAttach.h"
 
 #include "common/Module.h"
 
@@ -478,8 +478,8 @@ private:
   void TakeOwnRelaySeat(LiveSeatAttach at, std::function<void(Roe<void>)> done);
   void TakeSeatThroughRelay(LiveSeatAttach at, std::function<void(Roe<void>)> done);
   /** The mesh's attach request for `target`: of the host's seat in live's words, else the host's own request. */
-  mesh::MediaRelayAttachRequest SeatRequestFor(const LiveSeatNotice& target);
-  void AttachThroughSeat(LiveSeatAttach at, mesh::MediaRelayAttachHooks hooks, std::function<void(Roe<void>)> done,
+  MediaRelayAttachRequest SeatRequestFor(const LiveSeatNotice& target);
+  void AttachThroughSeat(LiveSeatAttach at, MediaRelayAttachHooks hooks, std::function<void(Roe<void>)> done,
                          bool reattach);
   std::function<void(mesh::MediaDataFrame)> FrameSink(const LiveSeatAttach& at);
   Roe<void> CommitSeat(const LiveSeatAttach& at, int64_t up_bps);

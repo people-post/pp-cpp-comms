@@ -8,7 +8,8 @@ closed empty, projects/records-off-network and projects/calls-through-live), and
 [mesh-types] of scripts/check/network_includes.txt, which only shrinks: an entry its file no longer includes fails, so
 does an include not on it. There is never another list: a new file that needs either goes into a binding module, or the
 design changes first. One header is a shared word, on no list: the media channel byte (mesh/types/MediaChannel.h),
-which media labels its packets with, live carries and calls read (projects/calls-through-live CT005). SDL
+which media labels its packets with, live carries and calls read (projects/calls-through-live CT005). What moved from
+the mesh into live (MOVED: the live paths, the relay attach client) no file includes from the mesh, tools/ included. SDL
 (<SDL3/…>) is media's alone: only its device backend includes it (pp-specs cpp-source-layout CS022). What a
 module builds on is cmake/PpComms.cmake's PP_CAPABILITY_BELOW_<name> table, read here, so the two cannot drift. The
 links are held by the build itself (a module linking a pp_* target above it fails its configure).
@@ -42,6 +43,16 @@ BINDING = {"net_binding", "peer_rpc", "live"}
 LISTS = {"mesh-types"}
 # A mesh header a module may include by name (CT005): one word with no behaviour, the same in every module that has it.
 SHARED_WORDS = {"mesh/types/MediaChannel.h": {"media", "calls"}}
+# Mesh headers no file includes, a binding module's neither: the live paths, the relay attach client and three pieces of
+# reach are live's own (modules/live/transport; dependency-graph DG007), and the mesh's copy goes at its next major.
+MOVED = (
+    "mesh/live/",
+    "mesh/media_plane/",
+    "mesh/reach/CircuitR1Hint.h",
+    "mesh/reach/PeerMediaRelayCaps.h",
+    "mesh/reach/SignalingPunchExchange.h",
+    "mesh/testing/live_paths_harness.h",
+)
 
 
 def network_lists() -> dict[tuple[str, str], str]:
@@ -85,10 +96,15 @@ def main() -> int:
     modules = set(table)
     listed = network_lists()
     seen: set[tuple[str, str]] = set()
-    files = subprocess.run(["git", "ls-files", "modules"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.split()
+    files = subprocess.run(["git", "ls-files", "modules", "tools"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.split()
     wrong: list[str] = []
     for rel in files:
         if not rel.endswith(SOURCE):
+            continue
+        for header in INCLUDE.findall((ROOT / rel).read_text(encoding="utf-8", errors="ignore")):
+            if header.startswith(MOVED):
+                wrong.append(f"{rel}: includes {header}, which is live's own now (modules/live)")
+        if not rel.startswith("modules/"):
             continue
         own = rel.split("/")[1]
         if own not in modules:

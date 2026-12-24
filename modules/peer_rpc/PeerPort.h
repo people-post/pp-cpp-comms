@@ -38,7 +38,7 @@ enum class PeerReach {
  * A protocol to a peer, as comms' transports use it: serve it, open it to a peer by PeerId, warm a peer, and the
  * node's guest view (link-state reads, dial registration, the io lane and its timers). `MeshPort` is that port in a
  * product (MeshPeerPorts); a host with no mesh — the in-memory harnesses, a tool — uses Amp's port (AmpPeerPorts), as
- * the mesh's live paths do (mesh::LivePathPort). Opens go by PeerId only: an account or other alias is resolved first
+ * live's paths do (live::LivePathPort). Opens go by PeerId only: an account or other alias is resolved first
  * (PeerTargets).
  *
  * Threading: Open, Warm, ClearWarm and Guest from any thread; callbacks (an open's answer, inbound channels, the

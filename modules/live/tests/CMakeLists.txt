@@ -5,4 +5,4 @@
 pp_comms_add_folder_tests(
   pp_live
   pp_live_test
-  LINK_LIBS pp_mesh_live)
+  LINK_LIBS pp_live_transport)

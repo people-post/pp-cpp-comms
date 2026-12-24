@@ -28,8 +28,8 @@ the direct leg's vocabulary (`LivePairSessionTypes`), its pure decisions (`LiveP
 glare; `LiveBundleLogic`: hello, close, failover) and its control channel's messages (`LiveControlCodec`).
 Calls' session drives them; the app's call probe links them too.
 
-Since pp-cpp-comms v0.3.0 a 1:1 call's paths are the mesh's: pp-cpp-mesh v11.4's live paths (`mesh::LivePaths`, one path
-set per call) own the mechanics `LiveLinkCoordinator` held — opening control and media on a reached link,
+A 1:1 call's paths are the **live paths** ([LIVE_PATHS](LIVE_PATHS.md); `transport/LivePaths`, one path set per call, in
+pp-cpp-mesh from v0.3.0 until they moved here in v0.62.0). They own the mechanics `LiveLinkCoordinator` held — opening control and media on a reached link,
 make-before-break migration, heartbeats and silence, failover to the standby, falling back, quiet rebind (relay-only
 held there too), the reconnect window, de-dupe across paths — and `LiveLinkCoordinator` is gone. What stays here is the
 call: `transport/LivePairLegs` runs a leg per call on a path set — its session on the set's control channel (`hello` /
@@ -37,12 +37,12 @@ call: `transport/LivePairLegs` runs a leg per call on a path set — its session
 reconnecting leg, `bye`), its media key (seal, open, the send guard), the connect deadline, and the calls' path choices
 as `LivePathSpec`s (a move or standby onto a link of a kind; the automatic upgrade on or off; the reconnect window's
 length). `transport/LivePathsTransport` (was `LiveAmpTransport`) puts it behind `ILiveTransport`;
-`LiveMeshNetwork` builds it from the connectivity's live paths and the mesh's Amp guest view. Since v0.4.0 (mesh v12) the
+`LiveMeshNetwork` builds it on the connectivity and the mesh's Amp guest view. Since v0.4.0 (mesh v12) the
 mesh names no product protocol: the call passes its own, `LivePathsTransport::Protocol()` — `/pp/realtime/1.0.0` with
 `CallMediaControlChannelPolicy` and `CallMediaChannelPolicy` by class, as released peers open and serve it
 (`live_paths_transport_test` pins it) — and the transport has no io pump (the mesh's driver runs the lane).
 `LiveBundleLogic` keeps the session's decisions, `LiveControlCodec` the session's messages; the path messages and
-decisions are the mesh's (`mesh/live/LivePathMessages.h`, `LivePathLogic.h`), the same bytes on the wire.
+decisions are the live paths' (`transport/LivePathMessages.h`, `LivePathLogic.h`), the same bytes on the wire.
 
 Step 4c brought the pure session logic from calls, to `lib/live`: the media seat, the exclusive lock on the devices'
 media with its epoch (`LiveMediaClaim`, V036; its attach ticket went in live-sessions S5e, to the relay path's dial); this device's mobility class and the pair's path policy
@@ -142,8 +142,8 @@ link from its own `PeerReachCoordinator` (over the `LivePairReachDeps` its produ
 give-up — with the Diag channel's connect lines (`LiveConnectDiag`, moved with it), and its receive side on the
 transport's I/O (`Receive`, reading only the atomics of its `ReceiveGate`: open, the bound stream, the next bind ask,
 whether the relay seat carries the media); since S5b it is part of the pair path, `LivePairPath` (below). The pieces of
-a pair are: the call's session on the mesh's live paths, `transport/` (`LivePathsTransport`, `LivePairLegs`; the paths'
-failover is the mesh's); the glare and the session phases, `lib/live` (`LivePairSessionLogic`); the connect sequence,
+a pair are: the call's session on the live paths, `transport/` (`LivePathsTransport`, `LivePairLegs`; the paths'
+failover is `LivePaths`'); the glare and the session phases, `lib/live` (`LivePairSessionLogic`); the connect sequence,
 the Diag lines and the receive side, `feature/live` (`LivePairPath`, `LiveConnectDiag`); an inbound hello's
 answer-once holder, `feature/live` (`LiveInboundReply`); the doorway that routes an inbound hello to its session, or refuses one without its key
 (`LiveDoorway`, LiveDevice's). Its tests: `live_pair_path_test` (the sequence, the Diag lines, the receive side with an
@@ -260,7 +260,7 @@ Its tests: `live_session_path_test`, `live_session_test`, and the calls' traces.
 A product outside this repository composes the engine through its host
 ([live-products](../../../projects/live-products/) LP001): **`LiveHost`** (`hub/LiveHost.h`), one per device,
 holds the engine its sessions take (the product's media engine lent, or none: `LiveNoMediaEngine` for sessions that
-carry data only), this device's `LiveDevice` (lent, or its own), the pair transport on the mesh's live paths, and the
+carry data only), this device's `LiveDevice` (lent, or its own), the pair transport on the live paths, and the
 doorway's routing: each product registers the namespace its session ids carry (`Register("call:", …)`), and a pair
 hello goes to the product whose namespace names its session; a hello for none is refused. Calls' stack builds on it.
 What a product may include is `interface.txt`'s lists; `docs/BUILD.md` § Live alone builds `live` without calls or
@@ -301,7 +301,7 @@ Above it: calls and broadcast.
 
 ## Docs about it
 
-- Architecture: [CALLS](../../../docs/architecture/CALLS.md) (the legs, the hop's relay stream and seat), pp-cpp-mesh's [THREADING](https://github.com/people-post/pp-cpp-mesh/blob/main/docs/THREADING.md) (the I/O lane, the live paths)
+- Architecture: [CALLS](../../../docs/architecture/CALLS.md) (the legs, the hop's relay stream and seat), pp-cpp-mesh's [THREADING](https://github.com/people-post/pp-cpp-mesh/blob/main/docs/THREADING.md) (the I/O lane); [LIVE_PATHS](LIVE_PATHS.md) (the paths under the legs)
 - Projects: [live-sessions](../../../projects/live-sessions/) (the engine, accepted 2026-12-01), [media-client-layers](../../../projects/media-client-layers/), [p2p-av-calls](../../../projects/p2p-av-calls/)
 
 This folder holds the capability's own docs: documentation lives with what it describes.

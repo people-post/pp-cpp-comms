@@ -12,7 +12,7 @@ namespace pp::live {
  * The 1:1 call-media session's messages on its control channel (JSON, v1), both directions: the hello that opens a
  * call's leg, its answer, and the bye of a call its sender ended. LivePairLegs sends and reads them. The channel also
  * carries the path messages (`migrate`, `path_add`, `migrate_ack`, `path_release`, `path_release_ack`, `hb`), which
- * are the mesh's live paths' (mesh/live/LivePathMessages.h): they never reach the call, and decode here as Unknown.
+ * are the live paths' (live/transport/LivePathMessages.h): they never reach the call, and decode here as Unknown.
  */
 enum class LiveControlType {
   Unknown,

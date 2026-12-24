@@ -56,7 +56,7 @@ TEST(LiveMeshValues, TheProductsGateDecidesOnTheMeshsQuote) {
 }
 
 TEST(LiveMeshValues, APunchSignalCrossesBothWaysUnchanged) {
-  mesh::PunchSignal mesh_signal;
+  PunchSignal mesh_signal;
   mesh_signal.epoch_id = "e-7";
   mesh_signal.window_ms = 900;
   mesh_signal.addrs = {"/ip4/192.0.2.1/udp/4001", "/ip4/198.51.100.2/udp/4002"};
@@ -66,7 +66,7 @@ TEST(LiveMeshValues, APunchSignalCrossesBothWaysUnchanged) {
   EXPECT_EQ(live.window_ms, 900);
   EXPECT_EQ(live.addrs, mesh_signal.addrs);
   EXPECT_EQ(live.peer_id, "12D3KooWpeer");
-  const mesh::PunchSignal back = MeshPunchSignal(live);
+  const PunchSignal back = MeshPunchSignal(live);
   EXPECT_EQ(back.epoch_id, mesh_signal.epoch_id);
   EXPECT_EQ(back.window_ms, mesh_signal.window_ms);
   EXPECT_EQ(back.addrs, mesh_signal.addrs);

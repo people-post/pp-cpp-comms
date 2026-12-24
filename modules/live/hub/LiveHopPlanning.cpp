@@ -1,7 +1,7 @@
 #include "live/hub/LiveHopPlanning.h"
 
 #include "mesh/types/MeshHopDial.h"
-#include "mesh/media_plane/MediaRelayAttach.h"
+#include "live/transport/MediaRelayAttach.h"
 
 #include <algorithm>
 #include <optional>
@@ -121,7 +121,7 @@ void LiveHopPlanning::ProbeInvite(const std::string& call_id) {
 void LiveHopPlanning::QuoteProbe(const std::string& call_id, const std::string& hop_peer_id,
                                  const std::string& hop_multiaddr) {
   probes_[call_id][hop_peer_id] = std::nullopt;
-  mesh::MediaRelayAttachRequest request;
+  MediaRelayAttachRequest request;
   request.hop_peer_id = hop_peer_id;
   request.hop_multiaddr = hop_multiaddr;
   request.session_id = call_id;
@@ -135,7 +135,7 @@ void LiveHopPlanning::QuoteProbe(const std::string& call_id, const std::string& 
         call_id, round, hop_peer_id, ok, ok ? std::string() : (quote ? quote->error : quote.error().message)});
   };
   // Same reach steps as a real attach (register, circuit when not dialable), then quote only.
-  mesh::QuoteMediaRelayAsync(deps_->AttachPorts(), std::move(request), std::move(done));
+  QuoteMediaRelayAsync(deps_->AttachPorts(), std::move(request), std::move(done));
 }
 
 LiveHopReport LiveHopPlanning::ReportForAccept(const std::string& call_id) const {

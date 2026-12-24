@@ -12,7 +12,7 @@ LiveDoorway& LiveDevice::BuildDoorway(ILiveTransport& transport) {
   return *doorway_;
 }
 
-void LiveDevice::SetRelay(const mesh::MediaRelayAttachPorts& ports) {
+void LiveDevice::SetRelay(const mesh::MediaRelayReachPorts& ports) {
   const std::shared_ptr<const LiveRelayView> before = Relay();
   if (before->send) {
     before->send->Close(); // before the old client can go

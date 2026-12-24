@@ -16,7 +16,7 @@ namespace {
 TEST(LiveRelayAttachTest, TheSeatBecomesTheMeshsAttachRequest) {
   const LiveRelaySeatRequest seat =
       MakeLiveRelaySeatRequest(LiveRole::PublisherAndSubscriber, "call:1", 4, 282'000, 846'000);
-  const mesh::MediaRelayAttachRequest request = ToMediaRelayAttachRequest(seat, "12D3KooWHop", "/ip4/1.2.3.4/tcp/443");
+  const MediaRelayAttachRequest request = ToMediaRelayAttachRequest(seat, "12D3KooWHop", "/ip4/1.2.3.4/tcp/443");
   EXPECT_EQ(request.hop_peer_id, "12D3KooWHop");
   EXPECT_EQ(request.hop_multiaddr, "/ip4/1.2.3.4/tcp/443");
   EXPECT_EQ(request.session_id, "call:1");
@@ -30,7 +30,7 @@ TEST(LiveRelayAttachTest, TheSeatBecomesTheMeshsAttachRequest) {
 }
 
 TEST(LiveRelayAttachTest, NoDialHintLeavesTheMultiaddrEmpty) {
-  const mesh::MediaRelayAttachRequest request =
+  const MediaRelayAttachRequest request =
       ToMediaRelayAttachRequest(MakeLiveRelaySeatRequest(LiveRole::Subscriber, "live:show", 1, 0, 64'000), "hop1", "");
   EXPECT_EQ(request.hop_peer_id, "hop1");
   EXPECT_TRUE(request.hop_multiaddr.empty());

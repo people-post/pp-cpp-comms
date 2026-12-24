@@ -3,7 +3,7 @@
 #include "common/runtime/OwnerOutbox.h"
 #include "live/LiveRole.h"
 #include "mesh/l4/media_relay/client/IMediaRelayClient.h"
-#include "mesh/media_plane/MediaRelayAttach.h"
+#include "live/transport/MediaRelayAttach.h"
 
 #include <cstdint>
 #include <functional>
@@ -51,7 +51,7 @@ using LiveRelaySeatEvent =
  */
 class LiveRelaySeat {
 public:
-  using PortsFn = std::function<mesh::MediaRelayAttachPorts()>;
+  using PortsFn = std::function<mesh::MediaRelayReachPorts()>;
   using AttachDone = std::function<void(const live_seat_event::Attached&)>;
 
   explicit LiveRelaySeat(PortsFn ports) : ports_(std::move(ports)) {}
@@ -68,16 +68,16 @@ public:
    * session (`session_id`, also the auth), the seats the quote is for and the rates — the product's policy, passed
    * through; the direction the role does not use is 0 (MakeLiveRelaySeatRequest).
    */
-  static mesh::MediaRelayAttachRequest Request(LiveRole role, const std::string& session_id, int participants,
-                                               int64_t up_bps, int64_t down_bps, const std::string& relay_peer_id,
-                                               const std::string& relay_multiaddr);
+  static MediaRelayAttachRequest Request(LiveRole role, const std::string& session_id, int participants, int64_t up_bps,
+                                         int64_t down_bps, const std::string& relay_peer_id,
+                                         const std::string& relay_multiaddr);
 
   /**
    * Attach through the relay client; `done` hears the answer when the owner hands it back (`OnAttached`). A request
    * whose quote asks for the session's publishers has the relay's word on them reported (live_seat_event::Publisher)
    * until the seat detaches.
    */
-  void Attach(const mesh::MediaRelayAttachRequest& request, mesh::MediaRelayAttachHooks hooks, AttachDone done);
+  void Attach(const MediaRelayAttachRequest& request, MediaRelayAttachHooks hooks, AttachDone done);
   /**
    * Seat on this device's own relay at once (no quote: `AttachAsLocalHop`); with `publishers`, who publishes is
    * reported as for an attach whose quote asked (live_seat_event::Publisher). No relay client: refused.

@@ -50,20 +50,27 @@ pp_comms_add_library(pp_live
     sodium)
 pp_add_test_subdirectory(tests)
 
-# The media legs on the mesh (transport/): the 1:1 call's session on the mesh's live paths (LivePairLegs: hello, glare,
-# busy, bye, frame crypto; the paths themselves — migration, failover, liveness — are the mesh's), the transport behind
-# ILiveTransport (LivePathsTransport), and a live seat's attach request (LiveRelayAttach), which calls' hop path and
-# broadcast's workflows build theirs with. A client of the mesh, not part of it.
+# The media legs on the mesh (transport/): the 1:1 call's session on the live paths (LivePairLegs: hello, glare,
+# busy, bye, frame crypto), the paths themselves (LivePaths: migration, failover, liveness; docs/LIVE_PATHS.md), the
+# transport behind ILiveTransport (LivePathsTransport), the punch exchange over a session's signalling
+# (SignalingPunchExchange), and a live seat's attach (MediaRelayAttach) with its request (LiveRelayAttach), which calls'
+# hop path and a consumer's workflows build theirs with. A client of the mesh, not part of it.
 pp_comms_add_library(pp_live_transport
   SOURCES
     transport/LivePairLegs.cpp
+    transport/LivePathLogic.cpp
+    transport/LivePathMessages.cpp
+    transport/LivePathPort.cpp
+    transport/LivePaths.cpp
     transport/LivePathsTransport.cpp
     transport/LiveRelayAttach.cpp
+    transport/MediaRelayAttach.cpp
+    transport/SignalingPunchExchange.cpp
   PUBLIC_LIBS
     pp_live_types
     pp_live
-    pp_mesh_live
-    pp_mesh_media_plane
+    pp_mesh_connectivity
+    pp_mesh_media_relay
     pp_mesh_shared
     pp_core_crypto
     pp_amp_link)

@@ -5,7 +5,7 @@
 #include "live/types/ILiveTransport.h"
 #include "mesh/host/MeshBootstrap.h"
 #include "mesh/l4/media_relay/client/IMediaRelayClient.h"
-#include "mesh/media_plane/MediaRelayAttach.h"
+#include "live/transport/MediaRelayAttach.h"
 #include "mesh/types/ServiceLoad.h"
 #include "live/types/LiveHealth.h"
 
@@ -91,8 +91,8 @@ struct LiveHopRelayDeps {
   std::function<bool(const std::string& peer_id)> peer_lan_confirmed;
 
   /** Attach / quote ports carrying the plane's liveness gate. */
-  mesh::MediaRelayAttachPorts AttachPorts() const {
-    mesh::MediaRelayAttachPorts ports;
+  mesh::MediaRelayReachPorts AttachPorts() const {
+    mesh::MediaRelayReachPorts ports;
     ports.relay = relay;
     ports.dial = dial;
     ports.service_reach = circuit_reach;

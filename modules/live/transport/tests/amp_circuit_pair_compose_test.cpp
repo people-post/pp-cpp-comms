@@ -3,9 +3,9 @@
 #include "live/LiveBundleLogic.h"
 #include "live/transport/LivePairLegs.h"
 #include "live/transport/LivePathsTransport.h"
-#include "mesh/live/LivePathLogic.h"
-#include "mesh/live/LivePathPort.h"
-#include "mesh/live/LivePaths.h"
+#include "live/transport/LivePathLogic.h"
+#include "live/transport/LivePathPort.h"
+#include "live/transport/LivePaths.h"
 #include "live/LivePairSessionLogic.h"
 #include "mesh/l4/circuit/client/CircuitClientCoordinator.h"
 #include "mesh/l4/circuit/serve/CircuitRelayServer.h"
@@ -128,10 +128,10 @@ protected:
 
   /** Legs on `runtime`: its live paths through Amp's port, timed on the harness's clock. */
   std::unique_ptr<LivePairLegs> MakeLegs(pp::amp::AmpRuntime& runtime) {
-    mesh::LivePaths::Options options;
+    LivePaths::Options options;
     options.timer_clock = harness_->clock.get();
     return std::make_unique<LivePairLegs>(
-        mesh::LivePaths::Create(runtime, mesh::AmpLivePathPort(runtime, LivePathsTransport::Protocol()), options),
+        LivePaths::Create(runtime.Guest(), AmpLivePathPort(runtime.Guest(), LivePathsTransport::Protocol()), options),
         runtime.Guest(), *harness_->clock);
   }
 
@@ -477,7 +477,7 @@ TEST_F(AmpCircuitPairComposeTest, SessionSurvivesRelaySilenceWithDirectPath) {
   EXPECT_EQ(received, opus) << "audio must keep flowing on the direct path";
 }
 
-// A relayed call A (offerer) → B on the legs, where the call's session meets the mesh's live paths: the moves by kind
+// A relayed call A (offerer) → B on the legs, where the call's session meets the live paths: the moves by kind
 // (CallDirectPath's MigrateTo / AddStandby with a LiveLinkKind, as LivePathSpecs), the paths' events as the call's
 // (on_path_lost, on_path_changed, a dropped call), a fresh hello for a reconnecting call, the bye. The paths' own
 // mechanics — make-before-break, release, standby, failover, silence — are the mesh's (LivePathMigrationTest there).
@@ -579,7 +579,7 @@ protected:
 
   /** The call under way a moment: each end has heard the other's heartbeats (silence on the path then means it died). */
   void HearEachOther() {
-    PumpVirtualUntil([] { return false; }, std::chrono::milliseconds(2 * mesh::kLivePathActiveHeartbeatMs));
+    PumpVirtualUntil([] { return false; }, std::chrono::milliseconds(2 * kLivePathActiveHeartbeatMs));
   }
 
   /** The relay goes silent until `reconnecting` holds (both ends: the path is lost, no other link). */

@@ -179,7 +179,7 @@ struct Member {
         dial(net, name),
         session(kSession, (host.UseDevice(nullptr), host.SessionEngine()), policy),
         relay_host(kSession, name, host.SessionEngine()) {
-    host.Device().SetRelay(mesh::MediaRelayAttachPorts{.relay = &client, .dial = &dial});
+    host.Device().SetRelay(mesh::MediaRelayReachPorts{.relay = &client, .dial = &dial});
     OwnerOutbox<LiveEvent>::Sink sink;
     sink.emit = [this](const LiveEvent& event) {
       if (const auto* message = std::get_if<live_event::DataMessage>(&event)) {

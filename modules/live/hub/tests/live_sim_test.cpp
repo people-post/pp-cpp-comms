@@ -7,7 +7,7 @@
 #include "live/testing/SimNet.h"
 #include "live/testing/SimPair.h"
 #include "live/testing/SimRelay.h"
-#include "mesh/media_plane/MediaRelayAttach.h"
+#include "live/transport/MediaRelayAttach.h"
 
 #include <gtest/gtest.h>
 
@@ -207,20 +207,20 @@ protected:
   void TearDown() override { relays_.Remove(relay_); }
 
   /** `name` attaches through the mesh's own attach (register the hint, quote, accept), as the paths do. */
-  std::optional<mesh::MediaRelayRoe<mesh::MediaRelayAttached>> Attach(const std::string& name) {
+  std::optional<mesh::MediaRelayRoe<MediaRelayAttached>> Attach(const std::string& name) {
     Device& device = devices_[name];
-    mesh::MediaRelayAttachPorts ports;
+    mesh::MediaRelayReachPorts ports;
     ports.relay = device.client.get();
     ports.dial = device.dial.get();
-    mesh::MediaRelayAttachRequest request;
+    MediaRelayAttachRequest request;
     request.hop_peer_id = "peerRelay";
     request.hop_multiaddr = "/ip4/1.2.3.4/udp/443/p2p/peerRelay";
     request.session_id = "call:sim";
     request.auth = "call:sim";
     request.quote.session_id = "call:sim";
-    std::optional<mesh::MediaRelayRoe<mesh::MediaRelayAttached>> result;
-    mesh::AttachToMediaRelayAsync(ports, request, {},
-                                  [&](mesh::MediaRelayRoe<mesh::MediaRelayAttached> r) { result = std::move(r); });
+    std::optional<mesh::MediaRelayRoe<MediaRelayAttached>> result;
+    AttachToMediaRelayAsync(ports, request, {},
+                            [&](mesh::MediaRelayRoe<MediaRelayAttached> r) { result = std::move(r); });
     sim_.AdvanceUntil([&] { return result.has_value(); }, 20'000);
     if (result && *result) {
       device.client->StartClientFrameReader();

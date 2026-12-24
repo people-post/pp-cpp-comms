@@ -3,7 +3,7 @@
 #include "live/hub/LiveMeshNetwork.h"
 #include "mesh/connectivity/MeshConnectivity.h"
 #include "mesh/host/MeshBootstrap.h"
-#include "mesh/media_plane/MeshMediaRelay.h"
+#include "mesh/connectivity/MeshMediaRelay.h"
 #include "mesh/types/AddressDisclosure.h"
 
 #include <string>
