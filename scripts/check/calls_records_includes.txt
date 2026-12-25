@@ -1,0 +1,48 @@
+# Calls' includes of the records modules, tests left out: each a file under modules/ and the include it is listed for.
+# scripts/check/check_module_edges.py reads it. The list only shrinks (pp-specs programs/dependency-graph DG011): an entry
+# whose file no longer includes it fails ("take it off the list"), and so does such an include that is not on it. What calls
+# needs of the records it comes to ask through ports of its own, and then the list goes.
+calls/CallControlCodec.h conversation/types/ThreadTypes.h
+calls/CallControlFamily.h delivery/types/SystemControl.h
+calls/CallGuests.h conversation/types/ILiveSessionConversation.h
+calls/CallSessionLogic.h conversation/types/ThreadTypes.h
+calls/CallTypes.h conversation/types/GroupCopyState.h
+calls/CallTypes.h conversation/types/LiveInvitePolicy.h
+calls/CallTypes.h pricing/types/PricingTypes.h
+calls/hub/CallControlClient.cpp delivery/types/SendRelayOptions.h
+calls/hub/CallControlClient.h conversation/types/IThreadTranscript.h
+calls/hub/CallDeliveryPorts.h conversation/types/ThreadTypes.h
+calls/hub/CallDeliveryPorts.h delivery/ControlSend.h
+calls/hub/CallDeliveryPorts.h delivery/types/SendRelayOptions.h
+calls/hub/CallDevice.cpp delivery/DirectChatTargetFromContact.h
+calls/hub/CallDevice.cpp delivery/types/SendRelayOptions.h
+calls/hub/CallDevice.h conversation/types/ILiveSessionConversation.h
+calls/hub/CallDevice.h conversation/types/IThreadCatalog.h
+calls/hub/CallDevice.h conversation/types/IThreadTranscript.h
+calls/hub/CallDevice.h pricing/IInitiationBillingBook.h
+calls/hub/CallDevice.h pricing/types/PricingTypes.h
+calls/hub/CallFunctionalPorts.h conversation/types/ThreadTypes.h
+calls/hub/CallInitiationBilling.cpp pricing/InitiationPricing.h
+calls/hub/CallInitiationBilling.h pricing/IInitiationBillingBook.h
+calls/hub/CallInitiationBilling.h pricing/types/PricingTypes.h
+calls/hub/CallLivePolicy.cpp pricing/InitiationPricing.h
+calls/hub/CallReads.cpp conversation/types/ThreadRecordTypes.h
+calls/hub/CallReads.h conversation/types/ILiveSessionConversation.h
+calls/hub/CallReads.h conversation/types/IThreadCatalog.h
+calls/hub/CallReads.h pricing/IInitiationBillingBook.h
+calls/hub/CallSessionManager.cpp delivery/DirectChatTargetFromContact.h
+calls/hub/CallSessionManager.cpp delivery/types/SendRelayOptions.h
+calls/hub/CallSessionManager.h conversation/types/ThreadRecordTypes.h
+calls/hub/CallSessionManager.h pricing/types/PricingTypes.h
+calls/hub/CallSessionWorkflow.h conversation/types/IThreadCatalog.h
+calls/hub/CallSessionWorkflow.h conversation/types/ThreadRecordTypes.h
+calls/hub/CallStack.h conversation/types/ILiveSessionConversation.h
+calls/hub/CallStack.h conversation/types/IThreadCatalog.h
+calls/hub/CallStack.h conversation/types/IThreadTranscript.h
+calls/hub/CallStack.h delivery/types/SystemControl.h
+calls/hub/CallStackEvents.h conversation/types/ThreadRecordTypes.h
+calls/hub/CallUiBackend.h pricing/types/PricingTypes.h
+calls/types/Names.h content/types/Names.h
+calls/types/Names.h conversation/types/Names.h
+calls/types/Names.h delivery/types/Names.h
+calls/types/Names.h pricing/types/Names.h
