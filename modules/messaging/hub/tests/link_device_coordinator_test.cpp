@@ -1,7 +1,7 @@
 #include "core/crypto/CryptoConstants.h"
 #include "delivery/PeerSessions.h"
 #include "core/crypto/CryptoUtil.h"
-#include "core/crypto/DataKeyVault.h"
+#include "core/crypto/ProfileSecretsEngine.h"
 #include "conversation/testing/InMemoryConversationStore.h"
 #include "core/people/IdentityStore.h"
 #include "core/people/LinkDeviceCoordinator.h"
@@ -95,16 +95,17 @@ TEST_F(LinkDeviceCoordinatorTest, TheReplySealsTheSeedAloneNoSessionsAndTheNewDe
   EXPECT_FALSE(bundle->relay.has_value());
 
   IdentityStore new_identity(new_dir_.string(), "new");
-  DataKeyVault new_vault(DataKeyVault::VaultPathForProfile(new_dir_.string()), "new");
-  auto imported = LinkDeviceCoordinator::ImportAccount(new_identity, new_vault, nullptr, bundle->seed, kCardIntentJoin,
-                                                       "", "device-pin");
+  ProfileSecretsEngine new_secrets; // after the identity it hands the DEK to, so that it goes first
+  ASSERT_TRUE(new_secrets.Initialize(new_dir_.string()));
+  auto imported =
+      LinkDeviceCoordinator::ImportAccount(new_identity, new_secrets, bundle->seed, kCardIntentJoin, "", "device-pin");
   ASSERT_TRUE(imported) << imported.error().message;
   EXPECT_EQ(imported->account_id, saved->account_id);
   EXPECT_NE(imported->peer_id, saved->peer_id);
   EXPECT_EQ(imported->kem_public_key_b64, saved->kem_public_key_b64);
   EXPECT_EQ(imported->kem_private_key_b64, saved->kem_private_key_b64);
   EXPECT_EQ(imported->card_intent, kCardIntentJoin);
-  EXPECT_NE(*new_vault.Dek(), main_dek) << "a DEK of its own, wrapped under this device's PIN";
+  EXPECT_NE(new_secrets.UnlockedDek().value(), main_dek) << "a DEK of its own, wrapped under this device's PIN";
 }
 
 } // namespace

@@ -103,7 +103,7 @@ public:
     std::function<std::vector<mesh::MeshDirectoryNode>()> list_directory_nodes;
     std::function<std::vector<mesh::MeshDirectoryNode>()> list_dht_nodes;
     /** This profile's verdicts on mesh nodes. */
-    std::function<std::shared_ptr<MeshNodeReputation>()> node_reputation;
+    std::function<std::shared_ptr<mesh::MeshNodeReputation>()> node_reputation;
     /** The effective seeds; null: the host's. */
     std::function<std::vector<mesh::MeshSeed>()> effective_seeds;
     /** False: the seeds are not reachable now, and no hop. Null: they are. */
