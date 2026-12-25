@@ -1,5 +1,5 @@
 // The bounds on a change (group_change::CheckShape) at a device: what is not within them is not held, one held from before
-// goes, and the owner's next statement names no account that cannot be one.
+// goes, and the owner's next statement keeps to them.
 #include "conversation/GroupRosterSync.h"
 #include "conversation/testing/InMemoryConversationStore.h"
 #include "conversation/testing/InMemoryGroupStores.h"
@@ -111,11 +111,15 @@ TEST_F(GroupChangeBoundsTest, OneHeldFromBeforeGoesAndWhatItBroughtInToo) {
   EXPECT_EQ(Members().size(), 3u);
 }
 
-TEST_F(GroupChangeBoundsTest, TheOwnersNextStatementNamesNoAccountThatCannotBeOne) {
+TEST_F(GroupChangeBoundsTest, TheOwnersNextStatementKeepsToTheBounds) {
   GroupRosterStatement before = Start(); // by an app without the bounds
   before.members.push_back(test::Row(no_account));
   before.removed = {{.identity = no_account + "2", .removal = std::string(64, 'a'), .removed_by = alice.Id()},
                     {.identity = "account:mallory", .removal = std::string(64, 'b'), .removed_by = alice.Id()}};
+  const auto link = [&](const std::string& id, const std::string& hash) {
+    return GroupInviteLink{.link_id = id, .secret_hash = hash, .maker = carol.Id(), .expires_at = kNowMs + 1000};
+  };
+  before.links = {link("good", "hash"), link(std::string(1000, 'x'), "hash"), link("bad", std::string(1000, 'x'))};
   Hears(before);
   ASSERT_EQ(Members().size(), 4u) << "a statement is taken as it is";
   const GroupRosterStatement next = Next();
@@ -124,6 +128,8 @@ TEST_F(GroupChangeBoundsTest, TheOwnersNextStatementNamesNoAccountThatCannotBeOn
   EXPECT_EQ(next.members.size(), 3u);
   ASSERT_EQ(next.removed.size(), 1u);
   EXPECT_EQ(next.removed.front().identity, "account:mallory") << "a removal of who can be an account stands";
+  ASSERT_EQ(next.links.size(), 1u);
+  EXPECT_EQ(next.links.front().link_id, "good");
   Hears(next);
   EXPECT_EQ(Members().size(), 3u);
 }

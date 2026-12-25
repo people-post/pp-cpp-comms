@@ -315,12 +315,12 @@ The preset's switch in the group's settings and its wording (what the user sees)
 | `adds`, `keeps` | 256 ids each |
 | `title` | 256 bytes |
 | the extension area (the picture and slots) | 4 KiB |
-| the card a change carries | 48 KiB of text |
+| `signature` | 8 KiB of base64 |
+| the card a change carries | 48 KiB: its texts and its extension area, and 64 bytes more for each device and relay |
 | what the device signs, all of it | 40 KiB |
 
-- **The owner's next statement names accounts only:** what cannot be an account's name is left out of its members and its removed list. No change can name it again.
-- **The owner signs no statement a message cannot take.** The act that asked for it fails and says so, nothing of that statement is kept, and the changes stay held.
-- **Stated limit:** an app without the bounds holds a change past them until the change floor passes it, up to 32 statements, and shows what it says until then.
+- **The owner's next statement keeps to them too.** What cannot be an account's name is left out of its members and its removed list, and a link whose id or secret hash is no id out of its links. No change can name them again.
+- **Scope:** the bounds hold on a device that runs a version with them; a group's statement keeps to them once its owner's device does.
 
 **Rationale:** Any-member invites (G017) cannot each wait for the owner's device. The first version of this entry made the roster a general log of changes that named the changes before them, merged by rank; review found it hard to build and to keep correct, with two holes: a demoted admin could sign removals that claimed to precede the demotion and every member would keep them, and a newcomer started from a snapshot signed by whoever added them, who could forge it. Keeping the owner's statement as the base and allowing only changes that combine in any order closes both — R3 checks every change against the latest statement, and a newcomer verifies everything — and leaves set operations to build and test instead of a merge of branches.
 **Signing keys, rationale:** Everyday openness must work from the phone in someone's hand, so changes use the device key, the path messages already take. The acts that cannot be undone — handing the group over, dissolving it, changing who is in charge — stay behind the account key, which M021 means to keep on one device; a stolen phone then cannot seize a group. Account key for everything (rejected: members could invite only from the master once M021 lands, and a stolen device could sign anything as the account until the key — and with it the account id — changes); device key for everything (rejected: a stolen phone could dissolve or transfer an owner's group, and the statement would have to carry the owner's card to stay checkable offline).

@@ -91,28 +91,26 @@ bool HasForm(std::string_view id, const std::string_view prefix, const size_t mo
   });
 }
 
-bool IsId(const std::string& id) {
-  return HasForm(id, {}, kMaxIdBytes);
-}
-
 bool DistinctBounded(const std::vector<std::string>& ids) {
   if (ids.size() > kMaxNamedChanges) {
     return false;
   }
   std::set<std::string> seen;
-  return std::all_of(ids.begin(), ids.end(), [&](const std::string& id) { return IsId(id) && seen.insert(id).second; });
+  return std::all_of(ids.begin(), ids.end(),
+                     [&](const std::string& id) { return IsAnId(id) && seen.insert(id).second; });
 }
 
-/** The bytes of a card's texts, without writing it out. */
-size_t TextBytes(const AccountCard& card) {
+/** What a card takes, without writing it out (kMaxCarriedCardBytes says what counts). */
+size_t BytesOf(const AccountCard& card) {
+  constexpr size_t kEach = 64; // a device or a relay, its texts apart: an empty one takes room too
   const auto keys = [](const auto& of) { return of.signing_public_key_b64.size() + of.kem_public_key_b64.size(); };
   size_t bytes = card.keys.account_id.size() + keys(card.keys) + card.keys.kem_binding_b64.size() +
-                 card.nickname.size() + card.card_signature_b64.size();
+                 card.nickname.size() + card.card_signature_b64.size() + card.ext.EntriesBytes();
   for (const AccountCardDevice& device : card.devices) {
-    bytes += device.peer_id.size() + keys(device);
+    bytes += kEach + device.peer_id.size() + keys(device);
   }
   for (const AccountCardRelay& relay : card.relays) {
-    bytes += relay.origin.size();
+    bytes += kEach + relay.origin.size() + relay.relay_id.raw().size();
   }
   return bytes;
 }
@@ -126,11 +124,14 @@ Roe<void> CheckBounds(const GroupChange& c) {
     return Error("roster change: names what is no account");
   }
   for (const std::string* id : {&c.signer_device, &c.invite_nonce, &c.link_id, &c.readmits, &c.secret_hash}) {
-    if (!id->empty() && !IsId(*id)) {
+    if (!id->empty() && !IsAnId(*id)) {
       return Error("roster change: carries what is no id");
     }
   }
-  if (c.signer_card && TextBytes(*c.signer_card) > kMaxCarriedCardBytes) {
+  if (c.signature_b64.size() > kMaxSignatureChars) {
+    return Error("roster change: its signature is too long");
+  }
+  if (c.signer_card && BytesOf(*c.signer_card) > kMaxCarriedCardBytes) {
     return Error("roster change: the card it carries is too large");
   }
   return {};
@@ -337,6 +338,10 @@ std::string Id(const GroupChange& change) {
 
 bool NamesAnAccount(const std::string_view id) {
   return HasForm(id, "account:", 43); // 32 bytes in base64url without padding
+}
+
+bool IsAnId(const std::string_view id) {
+  return HasForm(id, {}, kMaxIdBytes);
 }
 
 Roe<void> CheckShape(const GroupChange& change) {

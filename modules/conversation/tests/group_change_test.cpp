@@ -5,6 +5,8 @@
 #include "conversation/tests/GroupChangeTestKit.h"
 
 #include "common/ValueJson.h"
+#include "core/crypto/MlDsa.h"
+#include "core/crypto/RelayId.h"
 
 #include <gtest/gtest.h>
 
@@ -231,6 +233,21 @@ TEST(GroupChangeTest, AnAccountIsNamedByWhatAnAccountIdCanBe) {
   }
 }
 
+TEST(GroupChangeTest, EveryAccountIdNamesAnAccount) {
+  bool dash = false;
+  bool underscore = false;
+  for (uint32_t n = 0; n < 3000; ++n) { // an id is of a key's bytes, whatever they are
+    ByteVector key(kMlDsa65PublicKeyBytes, static_cast<uint8_t>(n));
+    key[0] = static_cast<uint8_t>(n >> 8);
+    const std::string id = AccountIdFromMlDsaPublicKey(key).value();
+    ASSERT_EQ(id.size(), 8u + 43u);
+    ASSERT_TRUE(grc::NamesAnAccount(id)) << id;
+    dash = dash || id.find('-') != std::string::npos;
+    underscore = underscore || id.find('_') != std::string::npos;
+  }
+  EXPECT_TRUE(dash && underscore);
+}
+
 TEST(GroupChangeTest, EveryFieldOfEveryKindIsBounded) {
   const Person& carol = Named("carol");
   struct Field {
@@ -260,6 +277,7 @@ TEST(GroupChangeTest, EveryFieldOfEveryKindIsBounded) {
     const std::string kind = grc::KindToString(c.kind) + " ";
     fields.push_back({kind + "group_id", c, [&](auto& x, size_t n) { x.group_id = "group:" + id(n - 6); }, 70});
     fields.push_back({kind + "signer", c, [&](auto& x, size_t n) { x.signer = account(n); }, 51});
+    fields.push_back({kind + "signature", c, [&](auto& x, size_t n) { x.signature_b64 = id(n); }, 8192});
     fields.push_back({kind + "signer_device", c, [&](auto& x, size_t n) { x.signer_device = id(n); }, 64});
   }
   for (const Field& f : fields) {
@@ -321,14 +339,23 @@ TEST(GroupChangeTest, TheLargestChangeAnAppMakesIsWithinTheBounds) {
   ASSERT_EQ(card.devices.size(), kMaxAccountCardDevices);
   card.nickname = std::string(256, 'n');
   for (size_t n = 0; n < kMaxAccountCardRelays; ++n) {
-    card.relays.push_back({.origin = "https://" + std::string(500, 'r') + std::to_string(n)});
+    card.relays.push_back(
+        {.origin = "https://" + std::string(500, 'r') + std::to_string(n),
+         .relay_id = RelayId::FromRaw(ByteVector(kRelayIdBytes, static_cast<uint8_t>(n + 1))).value()});
   }
+  card.ext = c.ext;
   c.signer_card = card;
   EXPECT_TRUE(grc::CheckShape(c));
   c.signer_card->nickname = std::string(grc::kMaxCarriedCardBytes, 'n');
   EXPECT_FALSE(grc::CheckShape(c));
   c.signer_card = card;
   c.signer_card->devices.front().peer_id = std::string(grc::kMaxCarriedCardBytes, 'p');
+  EXPECT_FALSE(grc::CheckShape(c));
+  c.signer_card = card;
+  c.signer_card->devices.resize(1000); // empty ones
+  EXPECT_FALSE(grc::CheckShape(c));
+  c.signer_card = card;
+  c.signer_card->relays.resize(1000);
   EXPECT_FALSE(grc::CheckShape(c));
 }
 

@@ -85,8 +85,13 @@ inline constexpr size_t kMaxTitleBytes = 256;
 inline constexpr size_t kMaxIdBytes = 64;
 /** What a device signs of a change, in bytes: two full lists of ids and a full extension area, and room to spare. */
 inline constexpr size_t kMaxSignedBytes = 40 * 1024;
-/** The text of the card a change carries, in bytes: five devices, four relays and a full extension area fit. */
+/**
+ * The card a change carries, in bytes: its texts, its extension area, and 64 more for each device and relay it lists. Five
+ * devices, four relays and a full area fit.
+ */
 inline constexpr size_t kMaxCarriedCardBytes = 48 * 1024;
+/** A change's signature as base64 of a typed one: ML-DSA-65's takes 4,416. */
+inline constexpr size_t kMaxSignatureChars = 8 * 1024;
 
 std::string KindToString(GroupChangeKind kind);
 std::optional<GroupChangeKind> KindFromString(const std::string& value);
@@ -109,10 +114,12 @@ std::string Id(const GroupChange& change);
  * Not that such an account exists, nor that it is a whole id (32 bytes).
  */
 bool NamesAnAccount(std::string_view id);
+/** `id` has the form of a link's id, a hash or a change's id (kMaxIdBytes). */
+bool IsAnId(std::string_view id);
 
 /**
  * Well formed for its kind: required fields set, foreign fields empty, no repeated ids; each id of its form, accounts named
- * as accounts (NamesAnAccount), and the title, the card carried and the whole change within the bounds above. A change that
+ * as accounts (NamesAnAccount), and the title, the signature, the card carried and the whole change within the bounds above. A change that
  * is not is refused as a forged one is, and one held from before is dropped.
  */
 Roe<void> CheckShape(const GroupChange& change);
