@@ -18,7 +18,7 @@ namespace {
 
 using namespace std::chrono_literals;
 
-constexpr auto kSlowStep = 300ms;
+constexpr auto kSlowStep = 1200ms;
 
 /** Audio endpoint stub; closing is queued on the arbiter's device thread, so it is not the slow part. */
 class QuietEndpoint final : public IAudioEndpoint {
