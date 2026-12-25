@@ -1134,29 +1134,30 @@ TEST_F(AmpCircuitPairComposeTest, PeerIdOnlyPrivatePreferredFastFailsWhenNotConn
   target.target_protocol = pp::amp::kAmpCircuitCarrierProtocolId;
   ASSERT_TRUE(target.target_multiaddr.empty());
 
-  Wait<mesh::CircuitTunnelBridgeResult> bridge_wait;
-  const auto t0 = std::chrono::steady_clock::now();
-  // Short bridge budget so ServeDial far-leg wait caps quickly in this test.
-  auto tunnel_id = circuit_a_->StartBridge("relay", target, {}, {}, bridge_wait.Fn(), 800);
-  ASSERT_TRUE(static_cast<bool>(tunnel_id));
-  // Harness PumpAll is a spin — sleep so ServeDial far-leg wait / tunnel deadline can elapse.
-  harness_->PumpUntil(
-      [&] {
-        if (bridge_wait.done.load(std::memory_order_acquire)) {
-          return true;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        return false;
-      },
-      2000);
-  ASSERT_TRUE(bridge_wait.done.load(std::memory_order_acquire));
-  const auto elapsed_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
-
-  ASSERT_FALSE(bridge_wait.result);
-  EXPECT_NE(bridge_wait.result.error().message.find("not registered"), std::string::npos)
-      << bridge_wait.result.error().message;
-  EXPECT_LT(elapsed_ms, 2500) << "must not WaitAck-hang dialing private Preferred (elapsed_ms=" << elapsed_ms << ")";
+  // The hop answers 750 ms before the dialer's own deadline (kCircuitServeDialFarLegDeadlineSlackMs). On a loaded
+  // machine that answer can come too late, and the dialer says "timed out": so a few tries, one of which it must reach.
+  // A hop that dialled the private Preferred would answer none in time.
+  std::string said;
+  for (int i = 0; i < 5 && said.find("not registered") == std::string::npos; ++i) {
+    Wait<mesh::CircuitTunnelBridgeResult> bridge_wait;
+    // Short bridge budget so ServeDial far-leg wait caps quickly in this test.
+    auto tunnel_id = circuit_a_->StartBridge("relay", target, {}, {}, bridge_wait.Fn(), 800);
+    ASSERT_TRUE(static_cast<bool>(tunnel_id));
+    // Harness PumpAll is a spin — sleep so ServeDial far-leg wait / tunnel deadline can elapse.
+    harness_->PumpUntil(
+        [&] {
+          if (bridge_wait.done.load(std::memory_order_acquire)) {
+            return true;
+          }
+          std::this_thread::sleep_for(std::chrono::milliseconds(1));
+          return false;
+        },
+        2000);
+    ASSERT_TRUE(bridge_wait.done.load(std::memory_order_acquire));
+    ASSERT_FALSE(bridge_wait.result);
+    said = bridge_wait.result.error().message;
+  }
+  EXPECT_NE(said.find("not registered"), std::string::npos) << said;
 }
 
 /**

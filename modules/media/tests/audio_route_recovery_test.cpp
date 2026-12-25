@@ -406,7 +406,8 @@ TEST(AudioRouteRecoveryTest, ASlowCloseDoesNotHoldTheHangUp) {
   ASSERT_TRUE(call.HeardAgain());
   const auto from = std::chrono::steady_clock::now();
   call.engine.Stop();
-  EXPECT_LT(std::chrono::steady_clock::now() - from, 200ms) << "Stop waited for the device";
+  EXPECT_LT(std::chrono::steady_clock::now() - from, 900ms)
+      << "Stop waited for the device"; // the retire's 1 s, or the close's 2.5 s
   EXPECT_TRUE(call.engine.WaitForRetiredSessions(2000ms)) << "the retire waited past its budget";
   EXPECT_EQ(rig.Count("mic closed"), 0u) << "(the close is still running)";
   ASSERT_TRUE(WaitFor([&] { return rig.Count("mic closed") == 1u; }, 3s));

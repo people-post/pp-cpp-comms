@@ -20,7 +20,7 @@ namespace {
 
 using namespace std::chrono_literals;
 
-constexpr auto kSlowDecode = 400ms;
+constexpr auto kSlowDecode = 1200ms;
 
 class QuietEndpoint final : public IAudioEndpoint {
 public:

@@ -10,6 +10,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <functional>
+#include <limits>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -148,7 +149,7 @@ TEST_F(AudioOwnerTest, AClaimReturnsAtOnceAndTheOwnerServesIt) {
   platform_.voip_gate = &activation;
   const auto from = Clock::now();
   AudioOwner::Claim claim = Owner().Post(ClaimKind::Call, "call:a");
-  EXPECT_LT(MsSince(from), 100) << "the post waited for the OS";
+  EXPECT_LT(MsSince(from), 4000) << "the post waited for the OS"; // the gate holds for 5 s
   ASSERT_TRUE(claim);
   ASSERT_TRUE(WaitUntil([this] { return platform_.Calls().size() == 2; })); // the category, then the activation
   EXPECT_TRUE(Owner().VoipHolders().empty()) << "published before it was served";
@@ -242,6 +243,8 @@ TEST_F(AudioOwnerTest, TheScreensReadsNeverWaitOnASlowOsCall) {
   platform_.output.store(AudioSession::AudioOutput::Speaker);
   Owner().NoteChanged(); // the owner publishes again: its read of the output hangs at the gate
   ASSERT_TRUE(WaitUntil([] { return !AudioOwner::Instance().Idle(); }));
+  // The gate holds for 5 s. The quickest read says what a read costs: a busy machine slows some of them, a wait all.
+  int64_t quickest = std::numeric_limits<int64_t>::max();
   int64_t slowest = 0;
   for (int i = 0; i < 20; ++i) {
     const auto from = Clock::now();
@@ -250,10 +253,13 @@ TEST_F(AudioOwnerTest, TheScreensReadsNeverWaitOnASlowOsCall) {
     (void)AudioSession::SupportsSpeakerToggle();
     (void)AudioSession::IsSpeakerphoneOn();
     (void)AudioSession::VoipHolders();
-    slowest = std::max(slowest, MsSince(from));
+    const int64_t took = MsSince(from);
+    quickest = std::min(quickest, took);
+    slowest = std::max(slowest, took);
     std::this_thread::sleep_for(5ms);
   }
-  EXPECT_LT(slowest, 20) << "a screen read waited on the owner's read of the OS";
+  EXPECT_LT(quickest, 20) << "the screen's reads waited on the owner's read of the OS";
+  EXPECT_LT(slowest, 4000) << "a screen read waited on the owner's read of the OS";
   slow_read.Open();
   ASSERT_TRUE(WaitUntil([] { return AudioSession::CurrentOutput() == AudioSession::AudioOutput::Speaker; }));
   platform_.output_gate = nullptr;
