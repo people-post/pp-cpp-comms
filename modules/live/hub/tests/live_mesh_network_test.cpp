@@ -8,14 +8,27 @@
 #include "live/testing/PairPathFakes.h"
 #include "live/transport/LivePathsTransport.h"
 
+#include "amp/L1/Clock.h"
+#include "amp/L1/MemoryDatagramIo.h"
+#include "amp/link/AdpMultiaddr.h"
+#include "amp/link/AmpStack.h"
+#include "common/metrics/MetricsRegistry.h"
+#include "crypto/MlDsa.h"
+#include "crypto/PeerId.h"
+#include "mesh/host/MeshHost.h"
+#include "mesh/testing/host_testing.h"
+#include "mesh/testing/mesh_harness_support.h"
+
 #include "mesh/host/LocalNetworkChange.h"
 
 #include "core/types/MeshConfig.h"
 #include "core/types/NetworkChange.h"
 
 #include <gtest/gtest.h>
+#include <sodium.h>
 
 #include <atomic>
+#include <chrono>
 #include <future>
 #include <memory>
 #include <optional>
@@ -27,6 +40,8 @@
 
 namespace pp::live {
 namespace {
+
+using namespace std::chrono_literals;
 
 /** The app's side: it keeps the connectivity's relay-chosen slot and passes each choice on, as it does (K015). */
 class LiveMeshNetworkTest : public ::testing::Test {
@@ -328,6 +343,77 @@ TEST_F(LiveMeshNetworkTest, ARelayIsWhoSaidSoOrWhoTheDirectoryLists) {
   (void)device.NotePeerCaps("said", LivePeerCaps{true}); // an invite or an answer said so
   EXPECT_TRUE(hops.peer_has_media_relay("said"));
   EXPECT_EQ(hops.list_media_relay_peers().size(), 3u);
+}
+
+/** A running mesh of one device, on a network in memory. */
+class LiveMeshNetworkOnAHostTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    ASSERT_GE(sodium_init(), 0);
+    mesh::MeshConnectivityDeps wiring;
+    wiring.mesh = [this] { return &host_; };
+    mesh_.connectivity.SetDeps(std::move(wiring));
+    auto keys = pp::crypto::MlDsa::GenerateKeyPair();
+    ASSERT_TRUE(keys);
+    auto id = pp::crypto::PeerIdFromMlDsaPublicKey(keys->public_key);
+    ASSERT_TRUE(id);
+    const pp::adp::IpEndpoint at = pp::adp::IpEndpoint::V4(10, 0, 0, 1, 1000);
+    pp::amp::AmpStack::Config config;
+    config.identity.ml_dsa_secret_key = std::move(keys->secret_key);
+    config.identity.ml_dsa_public_key = std::move(keys->public_key);
+    config.local_peer_id = *id;
+    config.link_config = mesh::test::AmpMeshTestLinkConfig();
+    auto stack =
+        pp::amp::AmpStack::Create(std::make_shared<pp::adp::MemoryDatagramIo>(net_, at), clock_, std::move(config));
+    ASSERT_TRUE(stack);
+    auto listen = pp::amp::FormatAdpMultiaddr(at, *id);
+    ASSERT_TRUE(listen);
+    ASSERT_TRUE(mesh::test::AttachAmpStack(host_, std::move(*stack), *listen).isOk());
+    mesh_.connectivity.Wire();
+  }
+  void TearDown() override {
+    mesh_.connectivity.InvalidateAsyncOps();
+    host_.Stop();
+    mesh_.connectivity.ResetAfterMeshStop();
+    mesh_.connectivity.Clear();
+  }
+
+  /** The timers a pair's paths run on when the host's settings name these. */
+  LivePathTimers TimersWith(const core::PathTimers& set) {
+    auto config = std::make_shared<MeshConfig>();
+    config->path_timers = set;
+    LiveMeshNetwork::Deps deps = mesh_.Deps();
+    deps.host = [this] { return &host_; };
+    deps.mesh_config = [config] { return config; };
+    auto network = LiveMeshNetwork::Make(std::move(deps));
+    EXPECT_TRUE(network);
+    auto transport = (*network)->MakePairTransport();
+    EXPECT_TRUE(transport);
+    return transport ? transport->Legs().PathsForTest()->Timers() : LivePathTimers{};
+  }
+
+  std::shared_ptr<pp::adp::VirtualClock> clock_ = std::make_shared<pp::adp::VirtualClock>();
+  std::shared_ptr<pp::adp::MemoryDatagramHub> net_ = std::make_shared<pp::adp::MemoryDatagramHub>();
+  mesh::MeshHost host_{mesh::MeshExecutors{}, MetricsRegistry::Global()};
+  live_testing::LiveTestMesh mesh_;
+};
+
+// The redial's hold, the failover and the heartbeats read these from the paths: a time the host's settings name must
+// arrive there (they come from its config file, which core's MeshConfigFromObject reads).
+TEST_F(LiveMeshNetworkOnAHostTest, ATimerInTheHostsSettingsReachesThePairsPaths) {
+  EXPECT_EQ(TimersWith({.active_heartbeat = 250ms,
+                        .standby_heartbeat = 7000ms,
+                        .active_silence_failover = 1250ms,
+                        .active_silence_lost = 4500ms,
+                        .migrate_timeout = 6500ms}),
+            (LivePathTimers{.active_heartbeat = 250ms,
+                            .standby_heartbeat = 7000ms,
+                            .active_silence_failover = 1250ms,
+                            .active_silence_lost = 4500ms,
+                            .migrate_timeout = 6500ms}));
+  EXPECT_EQ(TimersWith({.active_silence_lost = 4500ms}), (LivePathTimers{.active_silence_lost = 4500ms}))
+      << "the rest are live's own";
+  EXPECT_EQ(TimersWith({}), LivePathTimers{});
 }
 
 } // namespace

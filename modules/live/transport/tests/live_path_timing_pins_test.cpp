@@ -3,7 +3,7 @@
 // decision first, then here. Calls' own are in calls (live_timing_pins_test.cpp).
 #include "live/LiveBundleLogic.h"
 #include "live/transport/LivePathLogic.h"
-#include "mesh/host/AmpLinkConfig.h"
+#include "live/transport/LivePaths.h"
 
 #include <gtest/gtest.h>
 
@@ -30,19 +30,17 @@ TEST(LivePathTimingPinsTest, TheConstantsTheTracesDependOn) {
   EXPECT_EQ(kLivePathQuietRebindGraceMs, 1'000);
 }
 
-// What the paths run on is the mesh host's limits, not the constants above: each role's preset gives the same values. A
-// change there is a decision here too (the redial's hold, the traces and calls' own windows are built on them).
-TEST(LivePathTimingPinsTest, TheHostsPresetsGiveTheseTimes) {
+// What the paths run on is their options, which the redial's hold, the traces and calls' own windows are built on: unset,
+// they are the constants above.
+TEST(LivePathTimingPinsTest, TheDefaultsAreTheseTimes) {
   using std::chrono::milliseconds;
-  for (const mesh::MeshRole role : {mesh::MeshRole::Phone, mesh::MeshRole::Desktop, mesh::MeshRole::ServingNode}) {
-    const mesh::MeshLimits limits = mesh::PresetFor(role);
-    EXPECT_EQ(limits.active_heartbeat, milliseconds(kLivePathActiveHeartbeatMs));
-    EXPECT_EQ(limits.standby_heartbeat, milliseconds(kLivePathStandbyHeartbeatMs));
-    EXPECT_EQ(limits.active_silence_failover, milliseconds(kLivePathActiveSilenceFailoverMs));
-    EXPECT_EQ(limits.active_silence_lost, milliseconds(kLivePathActiveSilenceLostMs));
-    EXPECT_EQ(limits.reconnect_window, milliseconds(kLivePathReconnectWindowMs));
-    EXPECT_EQ(limits.migrate_timeout, milliseconds(kLivePathMigrateTimeoutMs));
-  }
+  const LivePathTimers timers;
+  EXPECT_EQ(timers.active_heartbeat, milliseconds(kLivePathActiveHeartbeatMs));
+  EXPECT_EQ(timers.standby_heartbeat, milliseconds(kLivePathStandbyHeartbeatMs));
+  EXPECT_EQ(timers.active_silence_failover, milliseconds(kLivePathActiveSilenceFailoverMs));
+  EXPECT_EQ(timers.active_silence_lost, milliseconds(kLivePathActiveSilenceLostMs));
+  EXPECT_EQ(timers.migrate_timeout, milliseconds(kLivePathMigrateTimeoutMs));
+  EXPECT_EQ(LivePathSetOptions{}.reconnect_window, milliseconds(kLivePathReconnectWindowMs));
 }
 
 // The values above are the ones the logic reads: stepped at the pinned times, it turns exactly there.
