@@ -6,6 +6,7 @@
 #include "core/crypto/TypedBlob.h"
 #include "core/error/AppError.h"
 #include "core/people/CardKeys.h"
+#include "conversation/types/GroupTypes.h"
 #include "common/ValueJson.h"
 
 #include <algorithm>
@@ -79,13 +80,60 @@ void PutBody(ByteVector& out, const GroupChange& c) {
   }
 }
 
+/** `prefix`, then 1 to `most` letters, digits, `-` or `_`: what every id here is made of. */
+bool HasForm(std::string_view id, const std::string_view prefix, const size_t most) {
+  if (!id.starts_with(prefix)) {
+    return false;
+  }
+  id.remove_prefix(prefix.size());
+  return !id.empty() && id.size() <= most && std::all_of(id.begin(), id.end(), [](const char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+  });
+}
+
+bool IsId(const std::string& id) {
+  return HasForm(id, {}, kMaxIdBytes);
+}
+
 bool DistinctBounded(const std::vector<std::string>& ids) {
   if (ids.size() > kMaxNamedChanges) {
     return false;
   }
   std::set<std::string> seen;
-  return std::all_of(ids.begin(), ids.end(),
-                     [&](const std::string& id) { return !id.empty() && seen.insert(id).second; });
+  return std::all_of(ids.begin(), ids.end(), [&](const std::string& id) { return IsId(id) && seen.insert(id).second; });
+}
+
+/** The bytes of a card's texts, without writing it out. */
+size_t TextBytes(const AccountCard& card) {
+  const auto keys = [](const auto& of) { return of.signing_public_key_b64.size() + of.kem_public_key_b64.size(); };
+  size_t bytes = card.keys.account_id.size() + keys(card.keys) + card.keys.kem_binding_b64.size() +
+                 card.nickname.size() + card.card_signature_b64.size();
+  for (const AccountCardDevice& device : card.devices) {
+    bytes += device.peer_id.size() + keys(device);
+  }
+  for (const AccountCardRelay& relay : card.relays) {
+    bytes += relay.origin.size();
+  }
+  return bytes;
+}
+
+/** The fields every kind has, and the ids of a body (its lists apart: CheckBody). */
+Roe<void> CheckBounds(const GroupChange& c) {
+  if (!HasForm(c.group_id, kGroupIdPrefix, kMaxIdBytes)) {
+    return Error("roster change: names what is no group");
+  }
+  if (!NamesAnAccount(c.signer) || (!c.member.empty() && !NamesAnAccount(c.member))) {
+    return Error("roster change: names what is no account");
+  }
+  for (const std::string* id : {&c.signer_device, &c.invite_nonce, &c.link_id, &c.readmits, &c.secret_hash}) {
+    if (!id->empty() && !IsId(*id)) {
+      return Error("roster change: carries what is no id");
+    }
+  }
+  if (c.signer_card && TextBytes(*c.signer_card) > kMaxCarriedCardBytes) {
+    return Error("roster change: the card it carries is too large");
+  }
+  return {};
 }
 
 /** Which body fields `kind` carries. */
@@ -287,6 +335,10 @@ std::string Id(const GroupChange& change) {
   return BytesToHex(Blake2b256(SignBytes(change)));
 }
 
+bool NamesAnAccount(const std::string_view id) {
+  return HasForm(id, "account:", 43); // 32 bytes in base64url without padding
+}
+
 Roe<void> CheckShape(const GroupChange& change) {
   if (change.group_id.empty() || change.signer.empty() || change.signer_device.empty()) {
     return Error("roster change: missing group, signer or device");
@@ -294,7 +346,16 @@ Roe<void> CheckShape(const GroupChange& change) {
   if (!NoForeignFields(change)) {
     return Error("roster change: carries a field its kind does not");
   }
-  return CheckBody(change);
+  if (auto bounds = CheckBounds(change); !bounds) {
+    return bounds.error();
+  }
+  if (auto body = CheckBody(change); !body) {
+    return body.error();
+  }
+  if (SignBytes(change).size() > kMaxSignedBytes) { // a field nobody bounded above
+    return Error("roster change: too large");
+  }
+  return {};
 }
 
 Roe<GroupChange> Sign(GroupChange change, const GroupDeviceSign& sign) {

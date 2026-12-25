@@ -241,7 +241,7 @@ The preset's switch in the group's settings and its wording (what the user sees)
 ## G018 — Members and admins sign roster changes on top of the owner's statement
 
 **Date:** 2026-11-05
-**Status:** Accepted (Hongwei, 2026-11-05) — item 7 built (2026-11-05): the stream id has no epoch and keeps the sending device (`v1:g:{hash}:from:{device}`: since M022 a record holds copies at several pair epochs). **Items 1–6, 8 and 9 built and wired 2026-11-05 (o2)**: the engine, one apply path, `group_change`, the owner's fold, the change floor, the copy state and the catch-up ([WIRE § Owner-signed roster](../../modules/conversation/docs/WIRE.md#owner-signed-roster), [DESIGN § Wiring](DESIGN.md#wiring-o2-built)); the producers are `leave`, an admin's `remove`, and since o4 (2026-11-05) a member's or admin's `add` (its inviter's, G019) and `rename` (G017); since o5 `link_add` / `link_revoke` and the `add` of a join by link (G021). Amended 2026-11-05: the change floor (limit 3 below). Amended 2026-12-24 (accepted, Hongwei, 2026-12-24): kept changes and title versions (below). Phases [PHASES § O](PHASES.md#o--open-groups-g017g023). Extends G012 (the owner's statement stays the base) and amends G006 (members and admins commit their own changes).
+**Status:** Accepted (Hongwei, 2026-11-05) — item 7 built (2026-11-05): the stream id has no epoch and keeps the sending device (`v1:g:{hash}:from:{device}`: since M022 a record holds copies at several pair epochs). **Items 1–6, 8 and 9 built and wired 2026-11-05 (o2)**: the engine, one apply path, `group_change`, the owner's fold, the change floor, the copy state and the catch-up ([WIRE § Owner-signed roster](../../modules/conversation/docs/WIRE.md#owner-signed-roster), [DESIGN § Wiring](DESIGN.md#wiring-o2-built)); the producers are `leave`, an admin's `remove`, and since o4 (2026-11-05) a member's or admin's `add` (its inviter's, G019) and `rename` (G017); since o5 `link_add` / `link_revoke` and the `add` of a join by link (G021). Amended 2026-11-05: the change floor (limit 3 below). Amended 2026-12-24 (accepted, Hongwei, 2026-12-24): kept changes and title versions (below). Proposed 2026-12-25: the bounds on a change (below). Phases [PHASES § O](PHASES.md#o--open-groups-g017g023). Extends G012 (the owner's statement stays the base) and amends G006 (members and admins commit their own changes).
 **Decision:**
 
 1. **The owner's statement stays the authority** (G012 as built: signed, linear by `roster_epoch`, with the owner chain). It holds the members, roles, the preset, the title, the removed list (below), live invite links, and the changes it folded in.
@@ -288,6 +288,24 @@ The preset's switch in the group's settings and its wording (what the user sees)
 - **R4, room.** When the title version has no room for further renames (above 2^63 − 1 − 2,000,000), the owner's next statement gives the title the version `roster_epoch` × 2^32, above every version of the epochs before it.
 - **The owner's rename** goes out as `group_renamed` when its version is within reach and leaves room; else the owner signs a statement first, and a second one says the new title.
 - **Of a title kept and a counting `rename` at the same version,** the `rename` stands, so renames made at the same time end the same on every device.
+
+**Proposed 2026-12-25 — the bounds on a change:**
+- **A change has bounds,** and one past them is malformed: it is refused as a forged one is, and one held from before is dropped. No kind and no field is without one:
+
+| Field | At most |
+|---|---|
+| `signer`, `member` | an account's name: `account:`, then 1 to 43 characters of base64url |
+| `group_id` | `group:`, then 1 to 64 letters, digits, `-` or `_` |
+| `signer_device`, `invite_nonce`, `link_id`, `secret_hash`, `readmits`, each id in `adds` and `keeps` | 1 to 64 letters, digits, `-` or `_`; empty where the kind may leave it out |
+| `adds`, `keeps` | 256 ids each |
+| `title` | 256 bytes |
+| the extension area (the picture and slots) | 4 KiB |
+| the card a change carries | 48 KiB of text |
+| what the device signs, all of it | 40 KiB |
+
+- **The owner's next statement names accounts only:** what cannot be an account's name is left out of its members and its removed list. No change can name it again.
+- **The owner signs no statement a message cannot take.** The act that asked for it fails and says so, nothing of that statement is kept, and the changes stay held.
+- **Stated limit:** an app without the bounds holds a change past them until the change floor passes it, up to 32 statements, and shows what it says until then.
 
 **Rationale:** Any-member invites (G017) cannot each wait for the owner's device. The first version of this entry made the roster a general log of changes that named the changes before them, merged by rank; review found it hard to build and to keep correct, with two holes: a demoted admin could sign removals that claimed to precede the demotion and every member would keep them, and a newcomer started from a snapshot signed by whoever added them, who could forge it. Keeping the owner's statement as the base and allowing only changes that combine in any order closes both — R3 checks every change against the latest statement, and a newcomer verifies everything — and leaves set operations to build and test instead of a merge of branches.
 **Signing keys, rationale:** Everyday openness must work from the phone in someone's hand, so changes use the device key, the path messages already take. The acts that cannot be undone — handing the group over, dissolving it, changing who is in charge — stay behind the account key, which M021 means to keep on one device; a stolen phone then cannot seize a group. Account key for everything (rejected: members could invite only from the master once M021 lands, and a stolen device could sign anything as the account until the key — and with it the account id — changes); device key for everything (rejected: a stolen phone could dissolve or transfer an owner's group, and the statement would have to carry the owner's card to stay checkable offline).

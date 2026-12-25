@@ -1,5 +1,7 @@
 #include "conversation/hub/GroupMembershipWorkflow.h"
 
+#include "delivery/types/MessagingLimits.h"
+
 #include "conversation/GroupPermissions.h"
 #include "conversation/types/GroupRosterVersion.h"
 
@@ -32,6 +34,9 @@
 namespace pp::conversation {
 
 namespace {
+
+/** A signed statement takes at most this much of a message, the message's own few words beside it. */
+constexpr size_t kMaxStatementBytes = delivery::kMaxE2ePlaintextBytes - size_t{4} * 1024;
 
 /**
  * Cards a member_joined may carry for the rest of the roster: about 9-13 KB each, so a large group
@@ -2196,6 +2201,11 @@ Roe<GroupRosterStatement> GroupMembershipWorkflow::SignRoster(const std::string&
   auto statement = group_roster_statement::SignStatement(identity_, *key, std::move(draft));
   if (!statement) {
     return statement.error();
+  }
+  // Nothing is kept of one no member could be sent: what we hold stays as the members have it.
+  if (const size_t bytes = group_roster_sync_codec::EncodeStatement(*statement).size(); bytes > kMaxStatementBytes) {
+    log().error << "roster not signed group=" << group_id << ": " << bytes << " bytes is more than a message takes";
+    return Error("The group's member list is too large to send");
   }
   if (statement->roster_epoch > metadata->roster_epoch) {
     metadata->roster_epoch = statement->roster_epoch;

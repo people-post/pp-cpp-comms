@@ -11,6 +11,7 @@
 #include "conversation/InboundMembership.h"
 #include "conversation/testing/InMemoryConversationStore.h"
 #include "conversation/testing/InMemoryGroupStores.h"
+#include "conversation/tests/GroupChangeTestKit.h"
 #include "core/crypto/CryptoConstants.h"
 #include "core/net/SwitchableDirectoryClient.h"
 #include "core/net/testing/FakeRelaySigner.h"
@@ -18,6 +19,7 @@
 #include "core/people/testing/InMemoryPeerCards.h"
 
 #include "common/Utilities.h"
+#include "common/ValueJson.h"
 
 #include <gtest/gtest.h>
 
@@ -355,6 +357,38 @@ TEST_F(GroupPictureFlowTest, TheOwnersRenamePastTheReachOfTheStatementIsSaidByOn
   for (Party* p : {&alice, &bob, &carol}) {
     EXPECT_EQ(p->Metadata().title, "Walkers");
   }
+}
+
+TEST_F(GroupPictureFlowTest, TheOwnerSignsNoStatementAMessageCannotTake) {
+  test::Person& zoe = test::Named("zoe");
+  ASSERT_TRUE(alice.roster.UpsertMember(kGroup, {.member_identity = zoe.Id(), .role = MemberRole::Member}));
+  ASSERT_TRUE(alice.groups.SignRoster(kGroup, {zoe.Id()}));
+  mail_.clear();
+  const auto holds = [&](const size_t from, const size_t to) {
+    for (size_t n = from; n < to; ++n) {
+      GroupChange change = zoe.LinkAdd("link-" + std::to_string(n), util::NowUnixMs() + 86'400'000);
+      change.group_id = kGroup;
+      change.base_epoch = group_roster_sync::Held(alice.Metadata())->roster_epoch;
+      change = zoe.Signed(std::move(change));
+      change.signer_card = zoe.Card();
+      ASSERT_TRUE(alice.roster.UpsertGroupChange({.group_id = kGroup,
+                                                  .change_id = group_change::Id(change),
+                                                  .change_json = DumpJson(group_change::ToJson(change))}));
+    }
+  };
+  holds(0, 700);
+  const uint64_t epoch = alice.Metadata().roster_epoch;
+  const auto refused = alice.groups.FoldNow(kGroup);
+  ASSERT_FALSE(refused);
+  EXPECT_EQ(refused.error().message, "The group's member list is too large to send");
+  EXPECT_TRUE(mail_.empty());
+  EXPECT_EQ(alice.Metadata().roster_epoch, epoch) << "nothing of it is kept";
+  EXPECT_EQ(alice.roster.ListGroupChanges(kGroup).value().size(), 700u);
+
+  // Once her links go, so does what made it too large.
+  ASSERT_TRUE(alice.roster.RemoveMember(kGroup, zoe.Id()));
+  ASSERT_TRUE(alice.groups.SignRoster(kGroup, {zoe.Id()}));
+  EXPECT_TRUE(group_roster_sync::Held(alice.Metadata())->links.empty());
 }
 
 } // namespace
