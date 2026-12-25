@@ -202,7 +202,7 @@ TEST(AudioIoTest, AVoiceUnitThatKeepsStarvingFallsBackToSeparateDevices) {
   script.Inject(Fault{FaultDevice::VoicePair, FaultOp::Read, FaultAction::Fail});
   EXPECT_TRUE(WaitUntil([&] { return std::string(rig.Io().ReadHealth().audio_io) == "sdl"; }, 20s))
       << "after three starved reopens";
-  EXPECT_TRUE(WaitUntil([&] { return rig.MicHeard(); }, 5s));
+  EXPECT_TRUE(WaitUntil([&] { return rig.BothWork(); }, 5s));
   EXPECT_TRUE(HoldsFor([&] { return rig.BothWork(); }));
   EXPECT_FALSE(rig.Client().LastVoice());
 }

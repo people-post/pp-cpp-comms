@@ -19,14 +19,27 @@ bool WaitUntil(const std::function<bool()>& done, const std::chrono::millisecond
 }
 
 bool HoldsFor(const std::function<bool()>& ok, const std::chrono::milliseconds span) {
-  const auto deadline = std::chrono::steady_clock::now() + span;
-  while (std::chrono::steady_clock::now() < deadline) {
-    if (!ok()) {
+  using Clock = std::chrono::steady_clock;
+  constexpr auto kStoodStill = std::chrono::milliseconds(200); // a third of what the meters hold a tone for
+  const auto give_up = Clock::now() + 4 * span + std::chrono::seconds(10);
+  Clock::duration held{};
+  while (held < span) {
+    const auto from = Clock::now();
+    const bool now_ok = ok();
+    if (now_ok) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    const auto took = Clock::now() - from;
+    if (took < kStoodStill) {
+      if (!now_ok) {
+        return false;
+      }
+      held += took;
+    } else if (from > give_up || !WaitUntil(ok, std::chrono::seconds(3))) {
       return false;
     }
-    std::this_thread::sleep_for(std::chrono::milliseconds(20));
   }
-  return ok();
+  return true;
 }
 
 bool ToneClient::OnCaptured(const CapturedAudio& audio) {

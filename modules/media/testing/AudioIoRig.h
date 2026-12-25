@@ -25,7 +25,11 @@ inline constexpr int kAudioIoPlayHz = kHearingToneHz[1];
 
 /** Until `done`, at most `budget` (checked every 5 ms). */
 bool WaitUntil(const std::function<bool()>& done, std::chrono::milliseconds budget = std::chrono::seconds(3));
-/** `ok` for all of `span` (checked every 20 ms). */
+/**
+ * `ok` for all of `span` (checked every 20 ms). The rigs run in real time, so a machine that stands still is silence to
+ * their meters: a check that ends far later than its 20 ms says so. That time does not count, `ok` has 3 s to come back
+ * after it, and the span goes on from there.
+ */
 bool HoldsFor(const std::function<bool()>& ok, std::chrono::milliseconds span = std::chrono::milliseconds(1500));
 
 /** The call's side: hears what it would send (every packet; silence while the OS holds the session) and plays

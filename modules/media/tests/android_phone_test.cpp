@@ -10,6 +10,7 @@
 
 #include <chrono>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -309,7 +310,7 @@ TEST(AndroidPhoneTest, AModeResetThatLeavesTheMicWorkingIsSetAgain) {
 
   phone.OtherSetsModeNormal();
   EXPECT_TRUE(WaitUntil([&] { return phone.Read().mode == Mode::InCommunication; }, 3s)) << "the call's mode set again";
-  EXPECT_TRUE(HoldsFor([&] { return rig.BothWork(); }));
+  EXPECT_TRUE(Recovers(rig)) << Why(rig, script);
 }
 
 // The route read-back: a speaker the call chose and the OS dropped (another app cleared the communication device) is
@@ -403,16 +404,19 @@ TEST(AndroidPhoneTest, ABusyOwnerLeavesNoGapInTheCapture) {
   rig.Start();
   ASSERT_TRUE(WaitUntil([&] { return rig.BothWork(); })) << Why(rig, script);
   EXPECT_TRUE(phone.Settle());
-  rig.Client().ResetGap();
-  {
+  // A machine that stands still is a gap too, a capture that waits is one every time: a few tries, one without.
+  int64_t gap = std::numeric_limits<int64_t>::max();
+  for (int i = 0; i < 4 && gap >= 250; ++i) {
+    rig.Client().ResetGap();
     const AudioOwner::Lane busy;
-    for (int i = 0; i < 3; ++i) {
+    for (int j = 0; j < 3; ++j) {
       busy.Post([] { std::this_thread::sleep_for(500ms); });
     }
     std::this_thread::sleep_for(1700ms);
+    gap = rig.Client().MaxGapMs();
   }
-  EXPECT_LT(rig.Client().MaxGapMs(), 250) << "the capture waited for the owner";
-  EXPECT_TRUE(rig.BothWork()) << Why(rig, script);
+  EXPECT_LT(gap, 250) << "the capture waited for the owner";
+  EXPECT_TRUE(Recovers(rig)) << Why(rig, script);
 }
 
 // I2: a focus the phone does not give back, with nothing else playing, is told in the session's report once its

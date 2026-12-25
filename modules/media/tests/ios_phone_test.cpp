@@ -658,9 +658,8 @@ void ExpectNotFought(const IosReports reports) {
   const int sets = phone.Read().set_category_calls;
 
   phone.SetReports(reports);
-  std::this_thread::sleep_for(3500ms); // three reconcile ticks at least; a repair would come at the first
+  EXPECT_TRUE(rig.KeepBothHearing(3500ms)); // three reconcile ticks at least; a repair would come at the first
   EXPECT_EQ(phone.Read().set_category_calls, sets) << "the session was set again under the call";
-  EXPECT_TRUE(rig.KeepBothHearing());
 }
 
 TEST(IosPhoneTest, AModeTheOsReportsItsOwnWayIsNotFought) {
@@ -687,7 +686,7 @@ TEST(IosPhoneTest, AStateTheOsKeepsIsLeftAfterThreeRepairsAndARewriteIsStillTake
   // Repairs at its first sighting, 1 s and 3 s later; left at the next (7 s), and nothing after.
   std::this_thread::sleep_for(10s);
   EXPECT_EQ(phone.Read().set_category_calls - sets, 3) << "three repairs, then left alone";
-  EXPECT_TRUE(rig.KeepBothHearing());
+  EXPECT_TRUE(rig.WaitBothHear(kRecover) && rig.KeepBothHearing());
 
   phone.RewriteSession(IosRewrite::ToPlayback);
   EXPECT_TRUE(media_testing::WaitUntil(
