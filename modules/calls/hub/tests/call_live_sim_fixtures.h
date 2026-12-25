@@ -830,7 +830,15 @@ protected:
    */
   void StartC() {
     if (media_.HealthSnapshot().active && media_.ActiveSessionId() == kCall) {
-      (void)media_.StartDuplex(kCall, [](const MediaEngine::MediaPacket& /*pkt*/) {}); // the same session: send swapped
+      // The same session: send swapped. The engine's thread may be in one last send by the old function, which would
+      // count as C's: gone on from here once it has sent by the new one.
+      auto swapped = std::make_shared<std::atomic<bool>>(false);
+      (void)media_.StartDuplex(kCall, [swapped](const MediaEngine::MediaPacket& /*pkt*/) { swapped->store(true); });
+      const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+      while (!swapped->load() && std::chrono::steady_clock::now() < until) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      }
+      EXPECT_TRUE(swapped->load()) << "the engine sends nothing of its own";
     }
     MediaEngine::PacketSendFn send = topo_->MediaChannelForTest()->MakeSendFn();
     c_send_ = std::make_unique<SimSender>(sim_, "C", [send](const SimPacket& p) { send(ToMediaPacket(p)); });
