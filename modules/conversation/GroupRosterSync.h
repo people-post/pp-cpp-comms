@@ -262,13 +262,22 @@ GroupRosterView FoldBase(IGroupRosterStore& roster, const GroupMetadata& metadat
                          const std::vector<GroupRosterStatementMember>& rows, const GroupCardLookup& cards,
                          int64_t now_ms, GroupRosterStatement& base);
 
-/** Whether `draft`, once signed, fits a message. */
-bool Fits(const GroupRosterStatement& draft);
+/** Whether `draft`, once signed, is at most group_roster_sync_codec::kMaxStatementBytes, with `beside` more of them free. */
+bool Fits(const GroupRosterStatement& draft, std::size_t beside = 0);
+
+/**
+ * Free after removed accounts were left out for room: some twenty removals more, so that the folds after this one name
+ * what they fold, and do not each have to settle whatever is still on its way (GroupFoldFloor::AtTheStatement).
+ */
+inline constexpr std::size_t kFreeAfterRemovedLeftOut = 6 * 1024;
 
 /** What OwnerDraft left out of the view it folds, for the log: counts only. */
 struct OwnerDraftLeftOut {
   std::size_t past_bounds = 0;    // members, removed accounts and links that no change can name (GroupChange's bounds)
   std::size_t links_for_room = 0; // live links left out for the statement to fit (MakeRoomInLinks)
+  bool settled_all = false;       // the floor went up to the statement itself, for room
+  std::size_t removed_for_room = 0; // removed accounts left out for room (MakeRoomInRemoved)
+  std::size_t names_for_room = 0;   // changes it takes in and does not name, for room: a fold has to follow
 };
 
 /**

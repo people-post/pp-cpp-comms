@@ -264,7 +264,7 @@ TEST_F(GroupLinkPlacesTest, OnlyAStatementTooLargeLeavesLinksOutAndNoMoreThanItT
   EXPECT_EQ(left_out.links_for_room, 702u - next.links.size());
   EXPECT_EQ(left_out.past_bounds, 0u);
   EXPECT_LT(next.links.size(), 702u);
-  EXPECT_GT(next.links.size(), 400u);
+  EXPECT_GT(next.links.size(), 350u);
   Ids kept;
   for (const GroupInviteLink& link : next.links) {
     kept.insert(link.link_id);

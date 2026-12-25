@@ -1003,9 +1003,12 @@ void NameFolded(std::vector<Named> named, const uint64_t held_epoch, GroupRoster
 
 } // namespace
 
-void FoldInto(const GroupRosterStatement& current, const GroupRosterView& view, GroupRosterStatement& next) {
+void FoldInto(const GroupRosterStatement& current, const GroupRosterView& view, GroupRosterStatement& next,
+              const GroupFoldFloor floor) {
+  const bool at_the_statement = floor == GroupFoldFloor::AtTheStatement;
   const uint64_t lagged = next.roster_epoch > kChangeFloorLag ? next.roster_epoch - kChangeFloorLag : 0;
-  next.change_floor_epoch = std::max(current.change_floor_epoch, lagged);
+  next.change_floor_epoch = std::max(current.change_floor_epoch, at_the_statement ? next.roster_epoch : lagged);
+  const uint64_t newest = at_the_statement ? next.roster_epoch : current.roster_epoch;
   std::set<std::string> ids;
   std::vector<Named> named;
   const auto name = [&](const std::string& id, const uint64_t base_epoch, const bool carried) {
@@ -1018,10 +1021,10 @@ void FoldInto(const GroupRosterStatement& current, const GroupRosterView& view, 
   }
   for (const GroupChangeVerdict& v : view.verdicts) {
     if (FoldsIn(v)) {
-      name(v.id, std::min(v.base_epoch, current.roster_epoch), false);
+      name(v.id, std::min(v.base_epoch, newest), false);
     }
   }
-  NameFolded(std::move(named), current.roster_epoch, next);
+  NameFolded(std::move(named), newest, next);
   next.ext = current.ext;
   for (const auto& [type, counted] : view.entries) { // the picture's type is the lowest
     if (counted.change.empty()) {

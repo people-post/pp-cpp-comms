@@ -120,9 +120,11 @@ public:
       rows.push_back({m.member_identity, m.role, m.joined_at, m.added_by});
     }
     const Person& alice = hikers_.alice;
+    using Chain = std::vector<GroupOwnerTransfer>;
+    const auto held = group_roster_sync::Held(Metadata());
     GroupRosterStatement next = test::SignedStatement(
-        hikers_.alice, group_roster_sync::OwnerDraft(roster, Metadata(), rows, {}, {}, alice.Id(), alice.Key(), Cards(),
-                                                     kNowMs, nullptr, left_out));
+        hikers_.alice, group_roster_sync::OwnerDraft(roster, Metadata(), rows, {}, held ? held->owner_chain : Chain{},
+                                                     alice.Id(), alice.Key(), Cards(), kNowMs, nullptr, left_out));
     Hears(next);
     return next;
   }

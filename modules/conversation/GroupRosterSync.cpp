@@ -1153,12 +1153,11 @@ GroupRosterView FoldBase(IGroupRosterStore& roster, const GroupMetadata& metadat
   return ComputeRosterChecked(base, CheckChanges(HeldChanges(roster, metadata.group_id), cards, now_ms), now_ms);
 }
 
-bool Fits(const GroupRosterStatement& draft) {
+bool Fits(const GroupRosterStatement& draft, const size_t beside) {
   constexpr size_t kSignatureChars = 4416; // ML-DSA-65's, typed, in base64
-  constexpr size_t kBeside = 4 * 1024; // the message's own few words, and what an event carries beside the statement
   GroupRosterStatement with = draft;
   with.owner_signature_b64.assign(kSignatureChars, 'A');
-  return group_roster_sync_codec::EncodeStatement(with).size() + kBeside <= delivery::kMaxE2ePlaintextBytes;
+  return group_roster_sync_codec::EncodeStatement(with).size() + beside <= group_roster_sync_codec::kMaxStatementBytes;
 }
 
 namespace {
@@ -1186,6 +1185,60 @@ void MakeRoomInLinks(GroupRosterStatement& draft) {
     }
     draft.links.erase(first);
   }
+}
+
+/**
+ * Still too large, `draft` leaves accounts removed out, until kFreeAfterRemovedLeftOut is free: those `before` lists first,
+ * and of the older or of the new ones by their removals' ids. Nothing says which has been out the longest, but every
+ * device of the owner's leaves out the same, and no one chooses their place by their account. An add of theirs from
+ * before is below the floor by then; what is lost is that a member may bring them in again.
+ */
+void MakeRoomInRemoved(const GroupRosterStatement& before, GroupRosterStatement& draft) {
+  if (Fits(draft)) {
+    return;
+  }
+  std::set<std::string> listed;
+  for (const GroupRemovedMember& r : before.removed) {
+    listed.insert(r.removal);
+  }
+  std::vector<GroupRemovedMember> all = std::move(draft.removed);
+  std::sort(all.begin(), all.end(), [&listed](const GroupRemovedMember& a, const GroupRemovedMember& b) {
+    const bool a_new = !listed.contains(a.removal);
+    const bool b_new = !listed.contains(b.removal);
+    return std::tie(a_new, a.removal, a.identity) < std::tie(b_new, b.removal, b.identity);
+  });
+  const auto without = [&all, &draft](const size_t first) {
+    draft.removed.assign(all.begin() + static_cast<std::ptrdiff_t>(first), all.end());
+  };
+  // Each row is as long as the next: halve what is left to look at, not one encoding for each of hundreds.
+  size_t low = 0;
+  size_t high = all.size();
+  while (low < high) {
+    const size_t middle = low + ((high - low) / 2);
+    without(middle);
+    if (Fits(draft, kFreeAfterRemovedLeftOut)) {
+      high = middle;
+    } else {
+      low = middle + 1;
+    }
+  }
+  without(low);
+}
+
+/**
+ * With nobody removed left to leave out, `draft` names fewer of the changes that say a later statement. What it says is as
+ * they have it, and those not named stay held: the next fold names them, and is signed soon after (OwnerDraftLeftOut).
+ */
+void MakeRoomInNames(GroupRosterStatement& draft) {
+  const std::vector<GroupFoldedChange> all = draft.folded; // in the order of their ids
+  size_t fit = 0;
+  size_t past = all.size() + 1;
+  while (past - fit > 1) {
+    const size_t middle = fit + ((past - fit) / 2);
+    draft.folded.assign(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(middle));
+    (Fits(draft) ? fit : past) = middle;
+  }
+  draft.folded.assign(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(fit));
 }
 
 } // namespace
@@ -1275,6 +1328,20 @@ GroupRosterStatement OwnerDraft(IGroupRosterStore& roster, const GroupMetadata& 
   const std::size_t links = draft.links.size();
   MakeRoomInLinks(draft);
   out.links_for_room = links - draft.links.size();
+  if (!Fits(draft)) {
+    if (!base.owner_signature_b64.empty() && draft.roster_epoch == base.roster_epoch) {
+      draft.roster_epoch += 1;
+      set_title_version();
+    }
+    FoldInto(base, view, draft, GroupFoldFloor::AtTheStatement);
+    const std::size_t removed = draft.removed.size();
+    MakeRoomInRemoved(base, draft);
+    out.settled_all = true;
+    out.removed_for_room = removed - draft.removed.size();
+    const std::size_t names = draft.folded.size();
+    MakeRoomInNames(draft);
+    out.names_for_room = names - draft.folded.size();
+  }
   if (left_out) {
     *left_out = out;
   }
