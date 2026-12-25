@@ -5,6 +5,7 @@
 #include "media/testing/EmulatedAndroidPhone.h"
 #include "media/testing/FaultDeviceBackend.h"
 #include "media/testing/PhoneCallRig.h"
+#include "media/testing/StandstillWatch.h"
 
 #include <gtest/gtest.h>
 
@@ -36,6 +37,7 @@ using media_testing::FaultDeviceBackend;
 using media_testing::FaultScript;
 using media_testing::HoldsFor;
 using media_testing::PhoneCallRig;
+using media_testing::StandstillWatch;
 using media_testing::StreamDeath;
 using media_testing::WaitUntil;
 using Mode = EmulatedAndroidPhone::Mode;
@@ -403,16 +405,29 @@ TEST(AndroidPhoneTest, ABusyOwnerLeavesNoGapInTheCapture) {
   rig.Start();
   ASSERT_TRUE(WaitUntil([&] { return rig.BothWork(); })) << Why(rig, script);
   EXPECT_TRUE(phone.Settle());
-  rig.Client().ResetGap();
-  {
-    const AudioOwner::Lane busy;
-    for (int i = 0; i < 3; ++i) {
-      busy.Post([] { std::this_thread::sleep_for(500ms); });
+  // A machine that stands still leaves a gap too: measured again after one, at most four times.
+  int64_t gap = 0;
+  std::chrono::milliseconds stood_still{};
+  for (int i = 0; i < 4; ++i) {
+    const auto before = StandstillWatch::Get().Total();
+    rig.Client().ResetGap();
+    {
+      const AudioOwner::Lane busy;
+      for (int j = 0; j < 3; ++j) {
+        busy.Post([] { std::this_thread::sleep_for(500ms); });
+      }
+      std::this_thread::sleep_for(1700ms);
     }
-    std::this_thread::sleep_for(1700ms);
+    gap = rig.Client().MaxGapMs();
+    stood_still = StandstillWatch::Get().Total() - before;
+    if (gap < 250 || stood_still == 0ms) {
+      break;
+    }
   }
-  EXPECT_LT(rig.Client().MaxGapMs(), 250) << "the capture waited for the owner";
-  EXPECT_TRUE(rig.BothWork()) << Why(rig, script);
+  EXPECT_LT(gap, 250) << (stood_still == 0ms ? "the capture waited for the owner"
+                                             : "not judged: the machine stood still in each try, in the last one for ")
+                      << (stood_still == 0ms ? "" : std::to_string(stood_still.count()) + " ms");
+  EXPECT_TRUE(HoldsFor([&] { return rig.BothWork(); })) << Why(rig, script);
 }
 
 // I2: a focus the phone does not give back, with nothing else playing, is told in the session's report once its

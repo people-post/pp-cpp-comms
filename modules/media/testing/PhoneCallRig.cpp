@@ -1,4 +1,7 @@
 #include "media/testing/PhoneCallRig.h"
+
+#include "media/testing/AudioIoRig.h"
+#include "media/testing/StandstillWatch.h"
 #include "common/Utilities.h"
 #include "mesh/types/MediaChannel.h"
 
@@ -117,6 +120,7 @@ HearingMeter::Reading FarEnd::Heard() const {
 }
 
 PhoneCallRig::PhoneCallRig(FaultScript& script, const FaultBackendOptions options) : script_(script) {
+  (void)StandstillWatch::Get();
   script_.SetMicSignal(Tone(kHearingToneHz[0]));
   devices_ = std::make_unique<MediaDeviceArbiter>(std::make_unique<FaultDeviceBackend>(script_, options));
   engine_ = std::make_unique<MediaEngine>(*devices_);
@@ -174,14 +178,7 @@ bool PhoneCallRig::WaitBothHear(const std::chrono::milliseconds within, const bo
 }
 
 bool PhoneCallRig::KeepBothHearing(const std::chrono::milliseconds span) const {
-  const auto until = std::chrono::steady_clock::now() + span;
-  while (std::chrono::steady_clock::now() < until) {
-    if (!PhoneHearsFar() || !FarHearsPhone()) {
-      return false;
-    }
-    std::this_thread::sleep_for(std::chrono::milliseconds(20));
-  }
-  return true;
+  return HoldsFor([&] { return PhoneHearsFar() && FarHearsPhone(); }, span);
 }
 
 bool PhoneCallRig::WaitPhoneHearsFar(const std::chrono::milliseconds within, const bool heard) const {

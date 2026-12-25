@@ -756,7 +756,8 @@ TEST_F(EngineDeviceLeaseTest, CameraOpensOffTheCallerThreadAndPublishesAPreview)
   EXPECT_EQ(backend_->last_display_rotation.load(), 0) << "rotation read on the caller, passed along";
   MediaEngine::VideoTileFrame preview;
   bool have_preview = false;
-  for (int i = 0; i < 200 && !have_preview; ++i) {
+  // The open's second comes first: 10 s in all, so that only a preview that never comes fails.
+  for (int i = 0; i < 2000 && !have_preview; ++i) {
     have_preview = engine.CopyLocalVideoFrame(preview);
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
