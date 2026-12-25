@@ -30,9 +30,9 @@ the session's control and media channels on it, its kind (direct, punched, relay
 - **Kept alive:** heartbeats (500 ms active, 10 s standby); silence (1.5 s to fail over, 3 s lost); failover to the
   standby; fall back to the retiring path; a quiet rebind onto another link to the peer (the loss is told only if it has
   not landed within 1 s); the reconnect window (per set, 30 s by default); media de-duped across paths by channel and
-  sequence. The timers are the mesh host's limits (`MeshLimits`, which a
-  host's configuration may change), or `Options::limits`; what is built on one asks the paths for it
-  (`ActiveSilenceLost`). `live_path_timing_pins_test` holds the presets to `LivePathLogic.h`'s constants.
+  sequence. The timers are live's own (`Options::timers`, by default `LivePathLogic.h`'s constants); a host's settings may
+  change five of them (`MeshConfig::path_timers`, by `LiveMeshNetwork::MakePairTransport`). What is timed by one asks the
+  paths for it (`LivePaths::Timers`).
 - **Relay-only holds everywhere:** the open, the moves and the standbys of a relay-only set refuse a link that is not
   relayed, a rebind takes relayed links only, the upgrade is off, and a peer's move onto a direct link is refused.
 - **Events**, on the lane with no lock held: `on_ready`, `on_control`, `on_media`, `on_path_changed`, `on_path_lost`,

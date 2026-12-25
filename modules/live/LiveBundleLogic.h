@@ -93,7 +93,7 @@ bool LiveBundlePhaseIsActive(LiveBundlePhase phase);
 inline constexpr int64_t kLiveConnectTimeoutMs = 15000;
 /**
  * k4 (K008): a call without any path waits this long for a new one before it fails — each path set's reconnect window
- * (LivePathSetOptions::reconnect_window, the mesh's default the same).
+ * (LivePathSetOptions::reconnect_window, whose default is the same).
  */
 inline constexpr int64_t kLiveReconnectWindowMs = 30000;
 /** k3 / k6: a move or a standby onto a link of a kind may take this long to reach the peer and open its channel. */

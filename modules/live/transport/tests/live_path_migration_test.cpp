@@ -664,7 +664,7 @@ TEST_F(LivePathMigrationTest, AFreshPathAddOnTheStandbysLinkReplacesItsOldChanne
 
 // A `path_add` the peer never answers: the add times out and the set is unharmed.
 TEST_F(LivePathMigrationTest, AnUnansweredStandbyAddLeavesTheSessionWithoutAStandby) {
-  a_options_.limits.migrate_timeout = 300ms;
+  a_options_.timers.migrate_timeout = 300ms;
   LiveRelayedCallWithDirectLink();
   b_->paths->SetIgnorePathRequestsForTest(true);
   Result added;
@@ -790,7 +790,7 @@ TEST_F(LivePathMigrationTest, LostCandidateLeavesTheSessionOnItsPath) {
 
 // A `migrate` the peer never answers: the driver gives up at its timeout and the set stays on its path.
 TEST_F(LivePathMigrationTest, AnUnansweredMigrateLeavesTheSessionOnItsPath) {
-  a_options_.limits.migrate_timeout = 200ms;
+  a_options_.timers.migrate_timeout = 200ms;
   LiveRelayedCallWithDirectLink();
   b_->paths->SetIgnorePathRequestsForTest(true);
   Result moved;

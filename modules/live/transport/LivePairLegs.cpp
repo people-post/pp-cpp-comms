@@ -612,9 +612,11 @@ struct LivePairLegs::Impl : std::enable_shared_from_this<Impl> {
 
   /**
    * How long a fresh hello waits for its call's live path to end: the silence after which these paths lose it (their
-   * limits, which a host's configuration may change), and a margin.
+   * timers, which a host's settings may change), and a margin.
    */
-  std::chrono::milliseconds HeldHelloFor() const { return paths->ActiveSilenceLost() + std::chrono::seconds(1); }
+  std::chrono::milliseconds HeldHelloFor() const {
+    return paths->Timers().active_silence_lost + std::chrono::seconds(1);
+  }
 
   /** Under `mu`: answer a held hello as busy, on its own set (k3-0), and close that set only. */
   static void RefuseHeldHello(Call::HeldHello& held) {

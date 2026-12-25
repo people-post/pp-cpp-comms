@@ -250,18 +250,10 @@ struct LivePathsImpl : std::enable_shared_from_this<LivePathsImpl> {
     Role role = Role::Control;
   };
 
-  LivePathsImpl(const pp::amp::AmpGuest& g, std::shared_ptr<LivePathPort> p, LivePaths::Options o,
-                const mesh::MeshLimits& base)
-      : guest(g),
-        port(std::move(p)),
-        options(o),
-        limits(mesh::EffectiveLimits(base, o.limits)),
-        frame_poster(o.send_queue_cap) {
+  LivePathsImpl(const pp::amp::AmpGuest& g, std::shared_ptr<LivePathPort> p, LivePaths::Options o)
+      : guest(g), port(std::move(p)), options(o), frame_poster(o.send_queue_cap) {
     dones.Open();
   }
-
-  /** A limit's value in ms (EffectiveLimits sets every field). */
-  static int64_t Ms(const std::optional<std::chrono::milliseconds>& limit) { return limit ? limit->count() : 0; }
 
   /** Hold `done` until answered (null: none to hold); the done to hand on answers it. Null when stopped (answered). */
   std::optional<LivePathDone> HoldDone(LivePathDone done) {
@@ -278,8 +270,6 @@ struct LivePathsImpl : std::enable_shared_from_this<LivePathsImpl> {
   pp::amp::AmpGuest guest; // the host's guest view of Amp: its runtime outlives this
   std::shared_ptr<LivePathPort> port;
   const LivePaths::Options options;
-  /** The timers (v12): the host's limits, or a Desktop's preset, with Options::limits' overrides. */
-  const mesh::MeshLimits limits;
   /** Send's frames onto their session: posted to the lane, never waiting for its turn; audio apart (TC014). */
   mutable mesh::MediaLanePosters frame_poster;
 
@@ -1100,7 +1090,7 @@ struct LivePathsImpl : std::enable_shared_from_this<LivePathsImpl> {
     set.candidate = std::move(candidate);
     LivePathsImpl::Set::Migration migration;
     migration.initiator = true;
-    migration.deadline = NowMs() + Ms(limits.migrate_timeout);
+    migration.deadline = NowMs() + options.timers.migrate_timeout.count();
     migration.done = std::move(done);
     migration.standby_only = standby_only;
     set.migration = std::move(migration);
@@ -1112,7 +1102,7 @@ struct LivePathsImpl : std::enable_shared_from_this<LivePathsImpl> {
     }
     const uint64_t token = NextId();
     const uint64_t id = set.id;
-    const auto within = std::chrono::milliseconds(Ms(limits.migrate_timeout));
+    const auto within = options.timers.migrate_timeout;
     Defer([self = shared_from_this(), id, gen, token, link, within]() {
       self->port->Open(link, pp::amp::ChannelClass::RealtimeControl, within, self->Handlers(token, Role::Control),
                        [weak = self->weak_from_this(), id, gen, token](mesh::MeshPortOpenRoe opened) {
@@ -1387,7 +1377,7 @@ struct LivePathsImpl : std::enable_shared_from_this<LivePathsImpl> {
     target->candidate = std::move(candidate);
     LivePathsImpl::Set::Migration migration;
     migration.initiator = false;
-    migration.deadline = NowMs() + Ms(limits.migrate_timeout);
+    migration.deadline = NowMs() + options.timers.migrate_timeout.count();
     migration.standby_only = standby_only;
     target->migration = std::move(migration);
     (void)held.session->Send(Bytes(EncodeLivePathMigrateAck(true, gen)));
@@ -1538,8 +1528,7 @@ struct LivePathsImpl : std::enable_shared_from_this<LivePathsImpl> {
     lost.gen = set.active.gen; // the next path is gen + 1
     DropPath(set.active);
     set.active = std::move(lost);
-    const int64_t window =
-        set.options.reconnect_window ? set.options.reconnect_window->count() : Ms(limits.reconnect_window);
+    const int64_t window = set.options.reconnect_window.count();
     set.reconnect_deadline = NowMs() + window;
     Log().warning << "live paths: path lost set=" << set.id << " reason=" << why << " — reconnecting (window " << window
                   << "ms)";
@@ -1648,9 +1637,9 @@ struct LivePathsImpl : std::enable_shared_from_this<LivePathsImpl> {
     if (!set.candidate && !set.retiring) {
       CheckActivePath(set, now);
     }
-    MaybeHeartbeat(set.active, now, Ms(limits.active_heartbeat), true);
+    MaybeHeartbeat(set.active, now, options.timers.active_heartbeat.count(), true);
     if (set.standby) {
-      MaybeHeartbeat(*set.standby, now, Ms(limits.standby_heartbeat), false);
+      MaybeHeartbeat(*set.standby, now, options.timers.standby_heartbeat.count(), false);
     }
     MaybeAutoUpgrade(set, now);
     if (set.migration && !TickMigration(set, now)) {
@@ -1673,8 +1662,8 @@ struct LivePathsImpl : std::enable_shared_from_this<LivePathsImpl> {
       in.since_failover_ms = MsSince(now, set.failed_over_at);
     }
     in.awaiting_bye = set.bye_await_deadline.has_value();
-    in.silence_failover_ms = Ms(limits.active_silence_failover);
-    in.silence_lost_ms = Ms(limits.active_silence_lost);
+    in.silence_failover_ms = options.timers.active_silence_failover.count();
+    in.silence_lost_ms = options.timers.active_silence_lost.count();
     return in;
   }
 
@@ -2089,8 +2078,7 @@ std::shared_ptr<LivePaths> LivePaths::Create(const pp::amp::AmpGuest& guest, std
     return nullptr;
   }
   std::shared_ptr<LivePaths> paths(new LivePaths());
-  paths->impl_ =
-      std::make_shared<LivePathsImpl>(guest, std::move(port), options, mesh::EffectiveLimits(mesh::MeshRole::Desktop));
+  paths->impl_ = std::make_shared<LivePathsImpl>(guest, std::move(port), options);
   paths->impl_->Start();
   return paths;
 }
@@ -2113,8 +2101,7 @@ std::shared_ptr<LivePaths> LivePaths::Create(mesh::MeshConnectivity& connectivit
     return nullptr;
   }
   std::shared_ptr<LivePaths> paths(new LivePaths());
-  paths->impl_ = std::make_shared<LivePathsImpl>(*guest, std::move(port), options,
-                                                 mesh->Limits()); // the host's limits, its live timers included
+  paths->impl_ = std::make_shared<LivePathsImpl>(*guest, std::move(port), options);
   paths->impl_->Start();
   return paths;
 }
@@ -2165,8 +2152,8 @@ bool LivePaths::Stopped() const {
   return !impl_ || impl_->stopped.load(std::memory_order_acquire);
 }
 
-std::chrono::milliseconds LivePaths::ActiveSilenceLost() const {
-  return std::chrono::milliseconds(impl_ ? LivePathsImpl::Ms(impl_->limits.active_silence_lost) : 0);
+LivePathTimers LivePaths::Timers() const {
+  return impl_ ? impl_->options.timers : LivePathTimers{};
 }
 
 size_t LivePaths::SetCount() const {

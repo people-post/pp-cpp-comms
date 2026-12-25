@@ -1,6 +1,7 @@
 #pragma once
 
 #include <bitset>
+#include <chrono>
 #include <climits>
 #include <cstdint>
 #include <string>
@@ -49,6 +50,22 @@ inline constexpr int64_t kLivePathRetireAfterSwitchMs = 1000;
 inline constexpr int64_t kLivePathRetireAtMostMs = 5000;
 /** A retiring path whose release was never acknowledged is dropped after this. */
 inline constexpr int64_t kLivePathRetireAbandonMs = 10000;
+
+/**
+ * The paths' timers: live's own, by default the times above, which a host's settings may change. How long a set
+ * without a path waits for a new one is the set's (LivePathSetOptions::reconnect_window).
+ */
+struct LivePathTimers {
+  /** A heartbeat on the active path at least this often, and on a standby. */
+  std::chrono::milliseconds active_heartbeat{kLivePathActiveHeartbeatMs};
+  std::chrono::milliseconds standby_heartbeat{kLivePathStandbyHeartbeatMs};
+  /** The active path's silence before failing over to a standby, and before it is lost with none. */
+  std::chrono::milliseconds active_silence_failover{kLivePathActiveSilenceFailoverMs};
+  std::chrono::milliseconds active_silence_lost{kLivePathActiveSilenceLostMs};
+  /** How long a move onto a new path may take. */
+  std::chrono::milliseconds migrate_timeout{kLivePathMigrateTimeoutMs};
+  bool operator==(const LivePathTimers&) const = default;
+};
 
 /** Which of a set's paths holds a channel. */
 enum class LivePathSlot : uint8_t {
@@ -136,7 +153,7 @@ struct LiveFailoverInput {
   int64_t since_failover_ms = INT64_MAX;
   /** The path waits for its control channel's word: silence decides nothing meanwhile; a lost link still does. */
   bool awaiting_bye = false;
-  /** The active path silent this long fails over, and is lost (MeshLimits; the presets' are these). */
+  /** The active path silent this long fails over, and is lost (LivePathTimers; its defaults are these). */
   int64_t silence_failover_ms = kLivePathActiveSilenceFailoverMs;
   int64_t silence_lost_ms = kLivePathActiveSilenceLostMs;
 };

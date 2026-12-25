@@ -52,6 +52,17 @@ private:
   }
 };
 
+/** Live's timers with what the host's settings name in their place. */
+LivePathTimers TimersOf(const core::PathTimers& set) {
+  LivePathTimers timers;
+  timers.active_heartbeat = set.active_heartbeat.value_or(timers.active_heartbeat);
+  timers.standby_heartbeat = set.standby_heartbeat.value_or(timers.standby_heartbeat);
+  timers.active_silence_failover = set.active_silence_failover.value_or(timers.active_silence_failover);
+  timers.active_silence_lost = set.active_silence_lost.value_or(timers.active_silence_lost);
+  timers.migrate_timeout = set.migrate_timeout.value_or(timers.migrate_timeout);
+  return timers;
+}
+
 MobilityAttachment AttachmentOf(const NetworkState& state) {
   MobilityAttachment attachment;
   attachment.online = state.online;
@@ -386,6 +397,7 @@ std::unique_ptr<LivePathsTransport> LiveMeshNetwork::MakePairTransport() const {
   LivePaths::Options options;
   options.timer_clock = &MonotonicClock::Process();
   options.protocol = LivePathsTransport::Protocol(); // the realtime protocol: the mesh names no product protocol (v12)
+  options.timers = TimersOf(Config()->path_timers);
   std::shared_ptr<LivePaths> paths = lane ? LivePaths::Create(*connectivity, options) : nullptr;
   if (!paths) {
     log().warning << "pair transport unavailable (the live paths need Amp and a wired connectivity)";
