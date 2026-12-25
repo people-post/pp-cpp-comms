@@ -3,6 +3,7 @@
 #include "content/CasStore.h"
 #include "content/types/IObjectIndex.h"
 #include "messaging/ProfileStores.h"
+#include "messaging/hub/WatchedPeerCards.h"
 #include "core/people/ContactsStore.h"
 #include "core/people/IdentityStore.h"
 #include "core/people/PeerCards.h"
@@ -50,7 +51,7 @@ struct ProfileData {
   static Roe<std::unique_ptr<ProfileData>> Open(const ProfileStorage& storage, const std::string& profile_data_dir,
                                                 const std::string& backend_id);
   /**
-   * Frees the stores and data objects: the relay grants, the group rosters, the invite links, the thread prefs and
+   * Frees the stores and data objects: the relay grants, the group rosters, the invite links, what the groups' members missed, the thread prefs and
    * mentions, the kept cards and their rows, the content store, the peer sessions, the control lane's seen ids, the
    * identity, the address book, the thread store, then the pricing stores. Idempotent.
    */
@@ -72,11 +73,15 @@ struct ProfileData {
   std::unique_ptr<IGroupInviteLinkStore> invite_links;
   /** The groups' pictures and our holds; may be null (no pictures). */
   std::unique_ptr<IGroupAssetStore> group_assets;
+  /** Our group messages a member did not get; may be null (known until the app stops). */
+  std::unique_ptr<IGroupMissedStore> group_missed;
   std::unique_ptr<IThreadLocalPrefsStore> thread_prefs;
   /** Unread mentions of this account (their marker). */
   std::unique_ptr<IThreadMentionsStore> thread_mentions;
   /** Account cards this device has checked and kept (profile.db). */
   std::unique_ptr<IPeerCardStore> peer_card_rows;
+  /** Those rows as `peer_cards` writes them: a card that changes what we know of an account is seen here. */
+  std::unique_ptr<WatchedPeerCards> watched_cards;
   /** The profile's content store, lent to attachments and the blob transport (they may outlive a teardown). */
   std::shared_ptr<CasStore> content;
   /** The stores encrypted at rest (the profile's data key goes to them). */

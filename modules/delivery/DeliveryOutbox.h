@@ -78,6 +78,8 @@ struct DeliveryOutcome {
    * request's end, so its row stays queued. False on every outcome that ends the request.
    */
   bool retrying = false;
+  /** The relay refused these bytes for good (RelayRefusedForGood): the same send would be refused at any time. */
+  bool refused = false;
   /** The relay refused it for its stranger quota (the recipient has not added us): the chat is held. */
   bool stranger_quota = false;
 };
