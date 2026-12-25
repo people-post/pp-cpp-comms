@@ -12,7 +12,7 @@
 
 #include "calls/ICallSessionStore.h"
 #include "calls/CallSummaryLogic.h"
-#include "core/people/types/DirectoryJson.h"
+#include "core/directory/DirectoryCodecs.h"
 #include "calls/SoftMigrateLogic.h"
 #include "core/crypto/CryptoUtil.h"
 

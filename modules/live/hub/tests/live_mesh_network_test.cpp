@@ -21,7 +21,7 @@
 
 #include "mesh/host/LocalNetworkChange.h"
 
-#include "core/types/MeshConfig.h"
+#include "core/product/MeshConfig.h"
 #include "core/types/NetworkChange.h"
 
 #include <gtest/gtest.h>

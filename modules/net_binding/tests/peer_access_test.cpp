@@ -350,8 +350,8 @@ TEST_F(PeerAccessTest, DirectoryNodesAreBookedRankedForThisDevice) {
 TEST_F(PeerAccessTest, AContactsAddressesAreBookedUnderTheDevicesItNames) {
   ASSERT_TRUE(reach_.Attach(node_.get()));
   Contact bob;
-  bob.ids = {mesh::ContactId{.kind = mesh::ContactIdKind::Account, .value = "account:bob", .primary = true}};
-  bob.remote.endpoints = {mesh::DirectoryEndpoint{.peer_id = bob_, .multiaddrs = {public2_, public_}}};
+  bob.ids = {core::ContactId{.kind = core::ContactIdKind::Account, .value = "account:bob", .primary = true}};
+  bob.remote.endpoints = {core::DirectoryDevice{.peer_id = bob_, .multiaddrs = {public2_, public_}}};
   reach_.NoteContact(bob);
   EXPECT_EQ(Preferred(bob_), Ranked({public2_, public_}).front());
   EXPECT_FALSE(Booked("account:bob"));

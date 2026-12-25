@@ -1,7 +1,7 @@
 #include "calls/hub/CallStack.h"
 #include "calls/CallControlFamily.h"
 
-#include "core/types/MeshConfig.h"
+#include "core/product/MeshConfig.h"
 #include "calls/CallTypes.h"
 #include "core/runtime/AppLifecycle.h"
 #include "common/runtime/AppRuntime.h"

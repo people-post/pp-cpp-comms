@@ -29,7 +29,7 @@ core::DirectoryHit Entry(const std::string& account_id, const std::string& nickn
 }
 
 /** One relay's directory: its entries, or down; a slow one answers only once released. */
-class FakeDirectory : public mesh::IDirectoryClient {
+class FakeDirectory : public core::IDirectoryBackend {
 public:
   explicit FakeDirectory(std::vector<core::DirectoryHit> entries) : entries_(std::move(entries)) {}
 

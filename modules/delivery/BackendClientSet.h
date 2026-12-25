@@ -182,7 +182,7 @@ private:
   /** The directory the holders see: the configured one, then the directory of each other relay of ours it does not name. */
   void WireDirectory();
   /** The directory client of our relay at `origin`, kept while it stays ours. */
-  std::shared_ptr<mesh::IDirectoryClient> RelayDirectory(const std::string& origin);
+  std::shared_ptr<core::IDirectoryBackend> RelayDirectory(const std::string& origin);
   /** A relay the person added (not one the deployment configures), outside developer builds: public addresses only. */
   bool PublicOnly(const std::string& origin) const;
   /** The audience of the relay at `url` (none without pins). */
@@ -212,10 +212,10 @@ private:
   std::string llm_token_url_;
   std::string directory_fingerprint_;
   /** The configured directory (its providers, failing over) and its providers' base URLs. */
-  std::shared_ptr<mesh::IDirectoryClient> configured_directory_;
+  std::shared_ptr<core::IDirectoryBackend> configured_directory_;
   std::vector<std::string> directory_providers_;
   /** Our relays' own directories (those the configured one does not name), by origin. */
-  std::vector<std::pair<std::string, std::shared_ptr<mesh::IDirectoryClient>>> relay_directories_;
+  std::vector<std::pair<std::string, std::shared_ptr<core::IDirectoryBackend>>> relay_directories_;
   /** What the holders' directory was built from; unchanged: kept. */
   std::string wired_directory_;
   OurRelaysDirectory::RunElsewhere directory_worker_;
