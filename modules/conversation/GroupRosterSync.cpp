@@ -1435,8 +1435,52 @@ Roe<std::optional<group_roster_sync_codec::RosterRequest>> BeginCatchUp(IGroupRo
   return std::optional<group_roster_sync_codec::RosterRequest>(std::move(request));
 }
 
+namespace {
+
+/**
+ * The first of `rows` that fit in `room` bytes (and in the bounds on a reply), `more` when that is not all: each signer's
+ * card once. The first change goes without its card when it does not fit with it, so that a full message still brings
+ * one; whoever takes it asks the signer's device for the card. With `at_least_one` it goes even with no room at all.
+ */
+group_roster_sync_codec::CarriedChanges Carry(const std::vector<StoredGroupChange>& rows, const size_t room,
+                                              const bool at_least_one = false) {
+  constexpr size_t kAround = 32; // the list's own key and `more`
+  const size_t most = std::min(group_roster_sync_codec::kReplyChangesBudgetBytes, room > kAround ? room - kAround : 0);
+  group_roster_sync_codec::CarriedChanges carried;
+  std::set<std::string> carded;
+  size_t bytes = 0;
+  for (const StoredGroupChange& row : rows) {
+    auto change = ParseChange(row);
+    if (!change) {
+      continue;
+    }
+    if (change->signer_card && carded.contains(change->signer)) {
+      change->signer_card.reset();
+    }
+    const auto size = [&change]() { return DumpJson(group_change::ToJson(*change)).size() + 1; };
+    size_t takes = size();
+    if (bytes + takes > most && carried.changes.empty() && change->signer_card) {
+      change->signer_card.reset();
+      takes = size();
+    }
+    const bool goes_anyway = at_least_one && carried.changes.empty();
+    if (carried.changes.size() >= group_roster_sync_codec::kMaxReplyChanges || (bytes + takes > most && !goes_anyway)) {
+      carried.more = true;
+      break;
+    }
+    if (change->signer_card) {
+      carded.insert(change->signer);
+    }
+    bytes += takes;
+    carried.changes.push_back(std::move(*change));
+  }
+  return carried;
+}
+
+} // namespace
+
 void AddChangesTo(IGroupRosterStore& roster, const group_roster_sync_codec::RosterRequest& request,
-                  group_roster_sync_codec::RosterReply& reply) {
+                  group_roster_sync_codec::RosterReply& reply, const size_t most) {
   if (CopyState(roster, request.group_id).changes_hash == request.changes_hash) {
     return; // the asker holds what we hold
   }
@@ -1444,38 +1488,26 @@ void AddChangesTo(IGroupRosterStore& roster, const group_roster_sync_codec::Rost
   if (!stored) {
     return;
   }
+  std::erase_if(*stored, [&request](const StoredGroupChange& row) {
+    return !request.after.empty() && row.change_id <= request.after;
+  });
   std::sort(stored->begin(), stored->end(),
             [](const StoredGroupChange& a, const StoredGroupChange& b) { return a.change_id < b.change_id; });
-  std::set<std::string> carded;
-  size_t bytes = 0;
-  for (const StoredGroupChange& row : *stored) {
-    if (!request.after.empty() && row.change_id <= request.after) {
-      continue;
-    }
-    auto change = ParseChange(row);
-    if (!change) {
-      continue;
-    }
-    if (change->signer_card && !carded.insert(change->signer).second) {
-      change->signer_card.reset(); // the signer's card rides this reply once
-    }
-    const size_t size = DumpJson(group_change::ToJson(*change)).size();
-    if (reply.changes.size() >= group_roster_sync_codec::kMaxReplyChanges ||
-        (!reply.changes.empty() && bytes + size > group_roster_sync_codec::kReplyChangesBudgetBytes)) {
-      reply.more = true;
-      return;
-    }
-    bytes += size;
-    reply.changes.push_back(std::move(*change));
-  }
+  // To one that has this statement the changes are what the reply is for. One goes whatever the statement leaves: a relay
+  // may refuse it and a link takes it, where none at all would end the asking.
+  const bool has_statement = reply.statement && reply.statement->roster_epoch == request.statement_epoch;
+  group_roster_sync_codec::CarriedChanges carried =
+      Carry(*stored, group_roster_sync_codec::RoomBeside(group_roster_sync_codec::EncodeReply(reply).size(), most),
+            has_statement);
+  reply.changes = std::move(carried.changes);
+  reply.more = carried.more;
 }
 
 group_roster_sync_codec::CarriedChanges ChangesForNewcomer(IGroupRosterStore& roster, const std::string& group_id,
-                                                           const std::string& first) {
-  group_roster_sync_codec::CarriedChanges carried;
+                                                           const std::string& first, const size_t room) {
   auto stored = roster.ListGroupChanges(group_id);
   if (!stored) {
-    return carried;
+    return {};
   }
   std::sort(stored->begin(), stored->end(), [&first](const StoredGroupChange& a, const StoredGroupChange& b) {
     if ((a.change_id == first) != (b.change_id == first)) {
@@ -1483,26 +1515,20 @@ group_roster_sync_codec::CarriedChanges ChangesForNewcomer(IGroupRosterStore& ro
     }
     return a.change_id < b.change_id;
   });
-  std::set<std::string> carded;
-  size_t bytes = 0;
-  for (const StoredGroupChange& row : *stored) {
-    auto change = ParseChange(row);
-    if (!change) {
-      continue;
-    }
-    if (change->signer_card && !carded.insert(change->signer).second) {
-      change->signer_card.reset(); // the signer's card rides the bundle once
-    }
-    const size_t size = DumpJson(group_change::ToJson(*change)).size();
-    if (carried.changes.size() >= group_roster_sync_codec::kMaxReplyChanges ||
-        (!carried.changes.empty() && bytes + size > group_roster_sync_codec::kReplyChangesBudgetBytes)) {
-      carried.more = true;
-      break;
-    }
-    bytes += size;
-    carried.changes.push_back(std::move(*change));
+  return Carry(*stored, room);
+}
+
+group_roster_sync_codec::CarriedChanges AddsOf(IGroupRosterStore& roster, const std::string& group_id,
+                                               const std::string& member, const size_t room) {
+  auto stored = roster.ListGroupChanges(group_id);
+  if (!stored) {
+    return {};
   }
-  return carried;
+  std::erase_if(*stored, [&member](const StoredGroupChange& row) {
+    const auto change = ParseChange(row);
+    return !change || change->kind != GroupChangeKind::Add || change->member != member;
+  });
+  return Carry(*stored, room);
 }
 
 Roe<bool> KeepStatement(IGroupRosterStore& roster, const GroupRosterStatement& statement) {
@@ -1593,7 +1619,7 @@ Roe<Check> BeginCheck(IGroupRosterStore& roster, const std::string& group_id, co
 
 Roe<std::optional<group_roster_sync_codec::RosterReply>> Answer(IGroupRosterStore& roster,
                                                                 const group_roster_sync_codec::RosterRequest& request,
-                                                                const std::string& asker) {
+                                                                const std::string& asker, const size_t most) {
   auto metadata = roster.LoadMetadata(request.group_id);
   if (!metadata) {
     return metadata.error();
@@ -1611,7 +1637,7 @@ Roe<std::optional<group_roster_sync_codec::RosterReply>> Answer(IGroupRosterStor
       return member.error();
     }
     reply.removed = !*member;
-    AddChangesTo(roster, request, reply);
+    AddChangesTo(roster, request, reply, most);
   }
   return std::optional<group_roster_sync_codec::RosterReply>(std::move(reply));
 }

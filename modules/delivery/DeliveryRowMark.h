@@ -15,6 +15,7 @@ namespace pp::delivery {
  * - a final failure marks it failed — unless another request of the same message is still under way
  *   (`still_under_way`: another copy, another member, a re-send), which then decides, and never over a delivered row
  *   nor over one already failed (so it is failed, and its reason told, once).
+ * It reads the row, then marks it: the caller runs one at a time, or two outcomes of a message may both be its first.
  */
 struct RowMarkResult {
   /** The row's stored state changed. */
