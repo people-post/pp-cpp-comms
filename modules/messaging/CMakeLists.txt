@@ -31,6 +31,7 @@ if(NOT PP_HEADLESS)
       CardAsk.cpp
       CardAskGate.cpp
       CardShowGate.cpp
+      CopyAnswerGate.cpp
       PeerLinkViews.cpp
       PeerUpdateMarks.cpp
       TranscriptAssembly.cpp

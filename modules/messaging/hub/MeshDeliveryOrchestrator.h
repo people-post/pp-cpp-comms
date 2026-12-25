@@ -12,6 +12,7 @@
 #include "messaging/CardAsk.h"
 #include "messaging/CardAskGate.h"
 #include "messaging/CardShowGate.h"
+#include "messaging/CopyAnswerGate.h"
 #include "messaging/PeerUpdateMarks.h"
 #include "messaging/CopyAsk.h"
 #include "messaging/FileAsk.h"
@@ -258,7 +259,8 @@ public:
   void NoteMissingCopy(const RelayReceiveOutcome::MissingCopy& missing);
   /**
    * Another account's device asks for a copy of a message we sent: if this device sent it and the asking device
-   * is on the asker's card, seal it one copy in their device pair and send it (direct or group).
+   * is on the asker's card, seal it one copy in their device pair and send it (direct or group), as often as
+   * CopyAnswerGate lets it.
    */
   void AnswerCopyAsk(const CopyAsk& ask, const std::string& asker_account);
   /**
@@ -656,6 +658,9 @@ private:
    */
   bool MaySendCardTo(const std::string& account);
   CardShowGate card_show_gate_; // under card_asks_mutex_
+  /** Counts one copy of `message_id` to `device` of `account`, in copy_answer_gate_ and with a mark; false: not now. */
+  bool MaySendCopyTo(const std::string& account, const std::string& device, const std::string& message_id);
+  CopyAnswerGate copy_answer_gate_; // under asked_copies_mutex_
   std::function<bool(const std::string& account)> tied_;
   /** A message of ours someone asked about, its thread, and the asking device as the asker's card lists it. */
   struct AskedMessage {

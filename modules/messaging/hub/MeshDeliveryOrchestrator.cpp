@@ -591,6 +591,26 @@ std::optional<MeshDeliveryOrchestrator::AskedMessage> MeshDeliveryOrchestrator::
   return std::nullopt;
 }
 
+bool MeshDeliveryOrchestrator::MaySendCopyTo(const std::string& account, const std::string& device,
+                                             const std::string& message_id) {
+  {
+    std::lock_guard lock(asked_copies_mutex_);
+    if (!copy_answer_gate_.Allow(account, device, message_id, util::MonotonicNowMs())) {
+      return false;
+    }
+  }
+  if (control_lane_seen_) {
+    // An earlier run may have sent it. Not readable: this run's count alone.
+    const auto first = control_lane_seen_->FirstSight(account, CopySentMark(message_id, device), util::NowUnixMs());
+    if (first && !*first) {
+      std::lock_guard lock(asked_copies_mutex_);
+      copy_answer_gate_.SentBefore(account);
+      return false;
+    }
+  }
+  return true;
+}
+
 void MeshDeliveryOrchestrator::AnswerCopyAsk(const CopyAsk& ask, const std::string& asker_account) {
   auto self = own_cards_.DevicePeerId();
   if (!self || *self != ask.to_device) {
@@ -599,6 +619,10 @@ void MeshDeliveryOrchestrator::AnswerCopyAsk(const CopyAsk& ask, const std::stri
   std::optional<AskedMessage> asked = FindAskedMessage(ask.message_id, ask.group_id, ask.from_device, asker_account);
   if (!asked || asked->message.sender_device) {
     return; // not one this device sent (a sibling's copy is not ours to seal again)
+  }
+  if (!MaySendCopyTo(asker_account, asked->device.peer_id, ask.message_id)) {
+    log().debug << "copy asked for again too soon, or too many in a day message_id=" << ask.message_id;
+    return;
   }
   auto sent = ask.group_id.empty() ? ResendDirectCopy(asked->thread, asked->message, asker_account, asked->device)
                                    : ResendGroupCopy(asked->thread, asked->message, asker_account, asked->device);
@@ -655,6 +679,10 @@ Roe<void> MeshDeliveryOrchestrator::ResendDirectCopy(const Thread& thread, const
                                                {DeviceCopy(device.peer_id, std::move(*copy))}, NextRelayOrderKey());
   if (auto signed_ok = SignEnvelope(envelope); !signed_ok) {
     return signed_ok.error();
+  }
+  {
+    std::lock_guard lock(asked_copies_mutex_);
+    copy_answer_gate_.Took(asker, RelayRecordBytes(envelope));
   }
   const bool linked = LinkedTo(device.peer_id);
   delivery_.Outbox().Send(DeliveryRequest{.envelope = std::move(envelope),
@@ -719,6 +747,10 @@ Roe<void> MeshDeliveryOrchestrator::ResendGroupCopy(const Thread& thread, const 
                                                     {std::move(copy)}, NextRelayOrderKey());
   if (auto signed_ok = SignEnvelope(envelope); !signed_ok) {
     return signed_ok.error();
+  }
+  {
+    std::lock_guard lock(asked_copies_mutex_);
+    copy_answer_gate_.Took(asker, RelayRecordBytes(envelope));
   }
   delivery_.Outbox().Send(DeliveryRequest{.envelope = std::move(envelope),
                                           .thread_id = thread.id,
