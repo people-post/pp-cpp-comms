@@ -1,5 +1,5 @@
-// Which changes a device holds of a group (G018): those of people the group knows; and a statement that names what it
-// folded and still fits in a message.
+// Which changes a device holds of a group (G018): those of people the group knows; and a statement that names at
+// most kMaxFolded of those it folded.
 #include "conversation/GroupChangePlaces.h"
 #include "conversation/GroupRosterSyncCodec.h"
 #include "conversation/ProvedChanges.h"

@@ -152,8 +152,8 @@ struct GroupEndedLink {
 inline constexpr uint64_t kChangeFloorLag = 32;
 
 /**
- * At most this many changes named in a statement's `folded`: about 57 KB, so that a statement always fits in a message
- * (delivery's kMaxE2ePlaintextBytes) beside its members, links and pictures. For more, the fold raises the floor further.
+ * At most this many changes named in a statement's `folded`: about 57 KB, less than half of a message (delivery's
+ * kMaxE2ePlaintextBytes). For more, the fold raises the floor further.
  */
 inline constexpr size_t kMaxFolded = 512;
 
