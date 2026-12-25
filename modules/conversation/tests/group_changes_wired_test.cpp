@@ -497,6 +497,64 @@ TEST_F(GroupChangesWiredTest, AReplyCarriesABoundedPartAndTheAskerAsksForMore) {
   EXPECT_EQ(Members(&asker), Members());
 }
 
+// The changes take only what the statement beside them leaves of a message, and the asker still gets them all.
+TEST_F(GroupChangesWiredTest, AReplyFitsAMessageHoweverLargeItsStatement) {
+  const auto large = [](const size_t removed) {
+    return [removed](GroupRosterStatement& d) {
+      for (size_t n = 0; n < removed; ++n) {
+        d.removed.push_back({.identity = "account:" + std::string(43, 'r') + std::to_string(1000 + n),
+                             .removal = std::string(60, 'a') + std::to_string(1000 + n),
+                             .removed_by = "account:" + std::string(43, 'b')});
+      }
+    };
+  };
+  for (const size_t removed : {size_t{0}, size_t{250}, size_t{500}}) {
+    SCOPED_TRACE(removed);
+    InMemoryConversationStore replier_threads, asker_threads;
+    InMemoryGroupRosterStore replier(replier_threads), asker(asker_threads);
+    Seed(replier, Statement(large(removed)));
+    Seed(asker, Statement(large(removed)));
+    constexpr size_t kChanges = 40;
+    for (size_t n = 0; n < kChanges; ++n) {
+      GroupChange add = carol.Add("account:guest-" + std::to_string(n), "invite-" + std::to_string(n));
+      add.signer_card = carol.Card();
+      ASSERT_TRUE(grs::ReceiveChange(replier, carol.Signed(add), Cards(), kNowMs));
+    }
+    std::string after;
+    bool more = true;
+    for (size_t asked = 0; more; ++asked) {
+      ASSERT_LT(asked, kChanges);
+      auto request = grs::BeginCatchUp(asker, kGroupId, kNowMs, after);
+      auto reply = grs::Answer(replier, **request, dave.Id());
+      ASSERT_TRUE(reply && *reply);
+      EXPECT_LE(group_roster_sync_codec::EncodeReply(**reply).size(), group_roster_sync_codec::kMaxDetailBytes);
+      ASSERT_FALSE((*reply)->changes.empty());
+      ASSERT_TRUE(grs::ApplyReply(asker, **reply, dave.Id(), carol.Id(), Cards(), kNowMs));
+      more = (*reply)->more;
+      after = grc::Id((*reply)->changes.back());
+    }
+    EXPECT_EQ(Held(&asker), kChanges);
+    EXPECT_EQ(Members(&asker), Members(&replier));
+  }
+}
+
+TEST_F(GroupChangesWiredTest, TheFirstChangeGoesWithoutItsCardWhenThereIsNoRoomForBoth) {
+  Seed(*roster_, Statement());
+  GroupChange add = carol.Add(erin.Id());
+  add.signer_card = carol.Card();
+  Receive(carol.Signed(add));
+  const size_t whole = DumpJson(grc::ToJson(carol.Signed(add))).size();
+  const std::string id = grc::Id(carol.Signed(add));
+  EXPECT_TRUE(grs::ChangesForNewcomer(*roster_, kGroupId, id, whole + 64).changes.front().signer_card);
+  const auto tight = grs::ChangesForNewcomer(*roster_, kGroupId, id, whole - 1);
+  ASSERT_EQ(tight.changes.size(), 1u);
+  EXPECT_FALSE(tight.changes.front().signer_card);
+  EXPECT_FALSE(tight.more);
+  const auto none = grs::ChangesForNewcomer(*roster_, kGroupId, id, 100);
+  EXPECT_TRUE(none.changes.empty());
+  EXPECT_TRUE(none.more) << "said, not dropped";
+}
+
 TEST_F(GroupChangesWiredTest, ACheckRunningIsNotOverriddenByACatchUp) {
   Seed(*roster_, Statement());
   ASSERT_TRUE(grs::BeginCheck(*roster_, kGroupId, dave.Id(), kNowMs));

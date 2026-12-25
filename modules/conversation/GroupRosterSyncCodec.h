@@ -3,8 +3,10 @@
 #include "conversation/GroupChange.h"
 #include "conversation/GroupRosterStatement.h"
 #include "conversation/types/ThreadTypes.h"
+#include "delivery/types/MessagingLimits.h"
 #include "common/Error.h"
 
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <vector>
@@ -43,9 +45,16 @@ struct RosterReply {
   bool more = false;
 };
 
+/** A detail of at most this many bytes fits a message, its control type and the line older apps show beside it. */
+inline constexpr size_t kMaxDetailBytes = delivery::kMaxE2ePlaintextBytes - 1024;
+/** What a detail of `bytes` leaves of that. */
+constexpr size_t RoomBeside(const size_t bytes) {
+  return bytes < kMaxDetailBytes ? kMaxDetailBytes - bytes : 0;
+}
+
 /** At most this many changes ride one member check reply. */
 inline constexpr size_t kMaxReplyChanges = 64;
-/** And at most this many bytes of them (a change with its card is ~15 KB; an envelope is at most 256 KB). */
+/** And at most this many bytes of them, or what the statement leaves of a message (RoomBeside) when that is less. */
 inline constexpr size_t kReplyChangesBudgetBytes = 96 * 1024;
 
 /**

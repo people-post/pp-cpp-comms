@@ -233,9 +233,9 @@ public:
    */
   void ScheduleFold(const std::string& group_id);
   static constexpr int64_t kFoldDelayMs = 3'000;
-  /** Runs a scheduled fold that many ms later, on a worker (unset: the app's runtime does). Set before use. */
+  /** Runs a scheduled fold, or a join bundle sent again, that many ms later, on a worker (unset: the app's runtime does). Set before use. */
   using Later = std::function<void(int64_t delay_ms, std::function<void()> job)>;
-  void SetFoldLater(Later later) { fold_later_ = std::move(later); }
+  void SetFoldLater(Later later) { later_ = std::move(later); }
   /** Fold now when we own the group and hold a change to fold; true when a statement went out. */
   Roe<bool> FoldNow(const std::string& group_id);
   /** Every group we own that holds changes folds them (when messaging comes up). */
@@ -347,14 +347,22 @@ private:
   /** `account`'s card as we keep it, carried (CarriedCardJson); none when we keep none. */
   std::optional<Object> KeptCard(const std::string& account_id);
   /**
-   * The join bundle's detail: `joined` with the members' routes and cards (within kRosterCardsBudgetBytes), `statement`
-   * and the held changes (`first` leading).
+   * The join bundle, as messages (each `member_joined`'s detail). The first: `statement`, then the held changes (`first`
+   * leading), then the cards of the members there is still room for. Those after it: `statement`, the add that brings the
+   * newcomer in, and the cards that are left. Cards go the owner's first, the others' in the order of their account ids,
+   * one that finds no room in the next message. Who is listed never depends on a card.
    */
-  Roe<std::string> JoinBundleDetail(GroupMembershipCodec::MemberJoinedPayload joined,
-                                    const GroupRosterStatement& statement, const std::string& first);
+  Roe<std::vector<std::string>> JoinBundles(GroupMembershipCodec::MemberJoinedPayload joined,
+                                            const GroupRosterStatement& statement, const std::string& first);
+  /**
+   * Sends them to the newcomer `joined` names. When one cannot be queued: the newcomer is marked not reached
+   * (MarkMemberUnreachable) and all go again after a while, a few times while the app runs; a device takes one twice.
+   */
+  Roe<void> SendBundles(const GroupMembershipCodec::MemberJoinedPayload& joined, const GroupRosterStatement& statement,
+                        const std::string& first, size_t attempt);
   /** The newcomer gets the join bundle from us (as a member: the statement we hold, the changes we hold). */
   Roe<void> SendJoinBundle(const std::string& group_id, const std::string& newcomer, const std::string& invite_nonce,
-                           const std::string& added_by, const std::string& first);
+                           const std::string& added_by, const std::string& first, size_t attempt = 0);
   /** A member's or admin's rename: our signed `rename`, held, applied, fanned out, its line. */
   Roe<void> RenameAsMember(const std::string& group_id, const std::string& title);
   /** The invite the add for `member_identity` answers was refused here: void it, tell them. */
@@ -410,7 +418,8 @@ private:
 
   group_roster_sync::CatchUpLimiter catch_up_limiter_;
   std::mutex fold_mutex_;
-  Later fold_later_;
+  Later later_;
+  void RunLater(int64_t delay_ms, std::function<void()> job);
   /** Groups with a fold scheduled (ScheduleFold). */
   std::set<std::string> folds_pending_;
 
