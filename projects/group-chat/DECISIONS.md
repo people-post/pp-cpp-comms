@@ -509,3 +509,25 @@ Items 1–4 and 6 (what the user sees: "Make a group…" on the call screen, the
 **Alternatives:** a new type for each use, when it comes (an owner on this version would erase it); one entry with the list of what is pinned (of two changes at one time one is lost); slots without a common start of their value (an app could not judge what it does not know).
 
 **Limits.** Under an owner from before this version, slots have the limits the picture has (G024). Such an app shows a line for a slot's change as G024 1 says for the picture's: only in a group never renamed, and only until the owner's next statement.
+
+---
+
+## G026 — What gives way in a full statement: the removals from before
+
+**Status:** Accepted (Hongwei, 2026-12-25)
+
+**Context:** The owner's statement lists every account removed and not back. R2 is judged by that list: a member's add of one of them does not count, and no link lets them in. The statement travels as one message, so it has a most.
+
+**Decision:**
+
+1. **The most.** An encoded statement is at most 82,136 bytes: what a relay keeps as one record when our account card has gone ahead of it (MESSAGE_ENCRYPTION), less 9,000 for what goes with it in one message. It is the same for every owner and either way of sending.
+2. **What gives way, in this order,** and only while the statement is over the most:
+   - links of a maker who has more than two, the first to expire first (G021);
+   - the names of the changes folded: the change floor goes up to the statement's own epoch. Named are only changes that say a later statement. A change made on an earlier statement and still on its way is then too old: whoever made it has to do it again;
+   - accounts removed, until 6 KiB are free for names: the ones in this statement, and those of the next folds. Those the statement before listed go first, then those removed since; of each, by the ids of their removals, the lowest first.
+   - names of the changes that say a later statement, when those 6 KiB do not hold them, since a name is for one statement and a removal is for good: first those whose signers the statement lists neither as members nor as removed, since a device holds no change from an account the group does not know. Another one is taken in without its name; it stays held, and the next statement, soon after, names it.
+3. **What it means for a person:** someone removed before, whose row went, is to the group as someone who was never in it: a member may invite them where members may invite, and a live link lets them in. An owner who minds can let only admins invite.
+
+**Which of the older ones go is not by age.** The signed list is sorted by account and does not say who has been out the longest. The ids of the removals serve as the order because every device of the owner's then leaves out the same accounts, and nobody can choose a place in it by choosing an account.
+
+**Alternatives:** the order kept in the statement, as an entry of its extension area (one more signed entry for every app to carry, for a choice among old removals); every removal below the floor goes (that is all of them, whoever was removed a minute ago too: the floor makes old adds too old, and not a new one).

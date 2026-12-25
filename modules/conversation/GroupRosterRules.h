@@ -254,8 +254,14 @@ bool FoldsIn(const GroupChangeVerdict& verdict);
  * made against `current` always fit. The extension area is `current`'s, with each entry that counts by a change (R7): the
  * picture first, then the slots by type; one there is no room for stays with its change. `view` is ComputeRoster over
  * `current`.
+ *
+ * With GroupFoldFloor::AtTheStatement the floor is `next`'s own epoch, so everything made on an earlier statement is
+ * settled without a name, one still on its way too: it is too old when it comes, and has to be made again. Named are only the
+ * changes of `view` that say a later statement, which no floor settles.
  */
-void FoldInto(const GroupRosterStatement& current, const GroupRosterView& view, GroupRosterStatement& next);
+enum class GroupFoldFloor : uint8_t { Lags, AtTheStatement };
+void FoldInto(const GroupRosterStatement& current, const GroupRosterView& view, GroupRosterStatement& next,
+              GroupFoldFloor floor = GroupFoldFloor::Lags);
 
 /**
  * The owner's next statement (unsigned; sign with group_roster_statement::SignStatement): `view`'s members, roles,

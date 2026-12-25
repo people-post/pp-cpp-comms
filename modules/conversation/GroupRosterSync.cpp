@@ -1153,12 +1153,11 @@ GroupRosterView FoldBase(IGroupRosterStore& roster, const GroupMetadata& metadat
   return ComputeRosterChecked(base, CheckChanges(HeldChanges(roster, metadata.group_id), cards, now_ms), now_ms);
 }
 
-bool Fits(const GroupRosterStatement& draft) {
+bool Fits(const GroupRosterStatement& draft, const size_t beside) {
   constexpr size_t kSignatureChars = 4416; // ML-DSA-65's, typed, in base64
-  constexpr size_t kBeside = 4 * 1024; // the message's own few words, and what an event carries beside the statement
   GroupRosterStatement with = draft;
   with.owner_signature_b64.assign(kSignatureChars, 'A');
-  return group_roster_sync_codec::EncodeStatement(with).size() + kBeside <= delivery::kMaxE2ePlaintextBytes;
+  return group_roster_sync_codec::EncodeStatement(with).size() + beside <= group_roster_sync_codec::kMaxStatementBytes;
 }
 
 namespace {
@@ -1186,6 +1185,91 @@ void MakeRoomInLinks(GroupRosterStatement& draft) {
     }
     draft.links.erase(first);
   }
+}
+
+/**
+ * `draft`, which names no change yet, leaves accounts removed out until kFreeForNames is free: those `before` lists first,
+ * and of the older or of the new ones by their removals' ids. Nothing says which has been out the longest, but every
+ * device of the owner's leaves out the same, and no one chooses their place by their account. An add of theirs from
+ * before is below the floor by then; what goes with the row is what kept a member from bringing them in again.
+ */
+void MakeRoomInRemoved(const GroupRosterStatement& before, GroupRosterStatement& draft) {
+  if (Fits(draft, kFreeForNames)) {
+    return;
+  }
+  std::set<std::string> listed;
+  for (const GroupRemovedMember& r : before.removed) {
+    listed.insert(r.removal);
+  }
+  std::vector<GroupRemovedMember> all = std::move(draft.removed);
+  std::sort(all.begin(), all.end(), [&listed](const GroupRemovedMember& a, const GroupRemovedMember& b) {
+    const bool a_new = !listed.contains(a.removal);
+    const bool b_new = !listed.contains(b.removal);
+    return std::tie(a_new, a.removal, a.identity) < std::tie(b_new, b.removal, b.identity);
+  });
+  const auto without = [&all, &draft](const size_t first) {
+    draft.removed.assign(all.begin() + static_cast<std::ptrdiff_t>(first), all.end());
+  };
+  // Each row is as long as the next: halve what is left to look at, not one encoding for each of hundreds.
+  size_t low = 0;
+  size_t high = all.size();
+  while (low < high) {
+    const size_t middle = low + ((high - low) / 2);
+    without(middle);
+    if (Fits(draft, kFreeForNames)) {
+      high = middle;
+    } else {
+      low = middle + 1;
+    }
+  }
+  without(low);
+}
+
+/**
+ * `draft` names as many of the changes in `draft.folded`, those that say a later statement, as it has room for: first those
+ * of accounts it lists, as members or as removed. No device holds one of `held` whose signer it does not know once it has
+ * the statement. Another that finds no room is taken in as they all are, and stays held: the next fold names it. How many
+ * those are.
+ */
+size_t MakeRoomInNames(const std::vector<GroupChange>& held, GroupRosterStatement& draft) {
+  if (Fits(draft)) {
+    return 0;
+  }
+  std::set<std::string> known;
+  for (const GroupRosterStatementMember& m : draft.members) {
+    known.insert(m.identity);
+  }
+  for (const GroupRemovedMember& r : draft.removed) {
+    known.insert(r.identity);
+  }
+  std::set<std::string> by_no_one_known;
+  for (const GroupChange& change : held) {
+    if (!known.contains(change.signer)) {
+      by_no_one_known.insert(group_change::Id(change));
+    }
+  }
+  std::vector<GroupFoldedChange> all = std::move(draft.folded);
+  const auto needed = std::stable_partition(all.begin(), all.end(), [&by_no_one_known](const GroupFoldedChange& f) {
+    return !by_no_one_known.contains(f.id);
+  });
+  const auto need = static_cast<size_t>(needed - all.begin());
+  size_t fit = 0;
+  size_t past = all.size();
+  while (past - fit > 1) {
+    const size_t middle = fit + ((past - fit) / 2);
+    draft.folded.assign(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(middle));
+    (Fits(draft) ? fit : past) = middle;
+  }
+  draft.folded.assign(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(fit));
+  return need > fit ? need - fit : 0;
+}
+
+/** What each says is the same, their epochs and floors apart. */
+bool SaysTheSame(const GroupRosterStatement& a, const GroupRosterStatement& b) {
+  GroupRosterStatement as = a;
+  as.roster_epoch = b.roster_epoch;
+  as.change_floor_epoch = b.change_floor_epoch;
+  return group_roster_statement::SignBytes(as) == group_roster_statement::SignBytes(b);
 }
 
 } // namespace
@@ -1275,6 +1359,27 @@ GroupRosterStatement OwnerDraft(IGroupRosterStore& roster, const GroupMetadata& 
   const std::size_t links = draft.links.size();
   MakeRoomInLinks(draft);
   out.links_for_room = links - draft.links.size();
+  if (!Fits(draft)) {
+    if (!base.owner_signature_b64.empty() && draft.roster_epoch == base.roster_epoch) {
+      draft.roster_epoch += 1;
+      set_title_version();
+    }
+    FoldInto(base, view, draft, GroupFoldFloor::AtTheStatement);
+    out.settled_all = true;
+    // A name is for one statement, and a removed account's row keeps them out for good: names push none out.
+    std::vector<GroupFoldedChange> names = std::move(draft.folded);
+    draft.folded.clear();
+    const std::size_t removed = draft.removed.size();
+    MakeRoomInRemoved(base, draft);
+    out.removed_for_room = removed - draft.removed.size();
+    draft.folded = std::move(names);
+    out.names_for_room = MakeRoomInNames(HeldChanges(roster, metadata.group_id), draft);
+    if (!base.owner_signature_b64.empty() && SaysTheSame(draft, base)) {
+      draft = base; // over the most with nothing to give: no statement after another for that
+      draft.owner_signature_b64.clear();
+      out.names_for_room = 0;
+    }
+  }
   if (left_out) {
     *left_out = out;
   }

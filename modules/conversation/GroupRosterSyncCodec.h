@@ -49,6 +49,14 @@ struct RosterReply {
 inline constexpr size_t kBesideDetailBytes = 1024;
 /** A detail of at most this many bytes reaches every device of its recipient, whatever account card rides with it. */
 inline constexpr size_t kMaxDetailBytes = delivery::kMaxCopyPlaintextBytes - kBesideDetailBytes;
+/** Kept free beside a statement: what proves a join (an add without its signer's card), or a member's change. */
+inline constexpr size_t kBesideStatementBytes = 9000;
+/**
+ * The most an owner's statement has, encoded: with the account card gone ahead (delivery's CardAhead) a relay keeps it, and
+ * so whoever holds it can hand it on, whatever their own card.
+ */
+inline constexpr size_t kMaxStatementBytes =
+    delivery::MaxCopyPlaintextBytes(0) - kBesideDetailBytes - kBesideStatementBytes;
 /** What a detail of `bytes` leaves of `most`. */
 constexpr size_t RoomBeside(const size_t bytes, const size_t most = kMaxDetailBytes) {
   return bytes < most ? most - bytes : 0;

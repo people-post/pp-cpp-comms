@@ -1,7 +1,6 @@
 // Changes made on a later statement than the one a device holds: a group keeps at most kPlacesFromLater of them, beside
 // the leaves of whoever is in and one removal of each member the statement lists.
 #include "conversation/GroupChangePlaces.h"
-#include "delivery/types/MessagingLimits.h"
 #include "conversation/GroupRosterSyncCodec.h"
 #include "conversation/tests/GroupDeviceTestKit.h"
 
@@ -226,7 +225,8 @@ TEST_F(GroupLaterStatementTest, ManyMoreThanThePlacesAreGoneAfterAFoldForEverySi
   });
 }
 
-// A store that holds more of them than there are places: the owner folds them all, and a member's go 64 with each fold.
+// A store that holds more of them than there are places: the owner's go with two folds, as one has not the
+// room to name them all, and a member's go 64 with each fold.
 TEST_F(GroupLaterStatementTest, AStoreWithMoreOfThemThanPlacesIsEmptiedAndTakesNewChanges) {
   for (const bool owners : {true, false}) {
     SCOPED_TRACE(owners ? "the owner's" : "a member's");
@@ -248,7 +248,7 @@ TEST_F(GroupLaterStatementTest, AStoreWithMoreOfThemThanPlacesIsEmptiedAndTakesN
       }
       member.Hears(owner.Folds());
     }
-    EXPECT_EQ(folds, owners ? 1u : kMaxHeldChanges / kPlacesFromLater);
+    EXPECT_EQ(folds, owners ? 2u : kMaxHeldChanges / kPlacesFromLater);
     const uint64_t epoch = full.Metadata().roster_epoch;
     EXPECT_EQ(Takes(full, On(epoch, dave, dave.Add(frank.Id()))), grs::ChangeHeld::Proved);
   }
@@ -380,13 +380,11 @@ TEST_F(GroupLaterStatementTest, AFullGroupOfEveryMixFitsAStatementAndIsEmptyAfte
   EXPECT_EQ(Out(owner), Out(member));
 }
 
-// The names these take at their most: the places, a leave and a removal for each member, and a leave for each add held. A
-// leave makes no removed row, so an add ended by a leave costs a name, and one ended by a removal a row. Either way they
-// fit with everything else a statement may have at its most, and beside the largest card a message carries (13 KB).
+// The names these take at their most: the places, a leave and a removal for each member, and a leave for each add held.
+// With every member's links and a full extension area they fit a statement, once the accounts removed have given way.
 TEST_F(GroupLaterStatementTest, TheirNamesFitBesideAFullGroup) {
   const std::string id(61, 'a');
   const auto nth = [&id](const size_t n) { return id + std::to_string(100 + n); };
-  size_t largest = 0;
   for (const size_t leaves : {size_t{0}, kPlacesForAny / 2, kPlacesForAny}) {
     GroupRosterStatement full = hikers.Statement(1);
     while (full.members.size() < kMaxGroupMembers) {
@@ -402,20 +400,12 @@ TEST_F(GroupLaterStatementTest, TheirNamesFitBesideAFullGroup) {
                               .expires_at = kNowMs});
       }
     }
-    for (size_t n = 0; n < kPlacesForAny - leaves; ++n) {
-      full.removed.push_back({.identity = "account:" + std::string(43, 'r') + std::to_string(n),
-                              .removal = nth(n),
-                              .removed_by = bob.Id()});
-    }
     for (size_t n = 0; n < kPlacesFromLater + 2 * kMaxGroupMembers + leaves; ++n) {
       full.folded.push_back({.id = nth(n), .base_epoch = kFar});
     }
-    largest = std::max(largest, group_roster_sync_codec::EncodeStatement(full).size());
+    full.ext = pp::ExtArea::FromEntries({{.type = 0x0042, .value = std::vector<uint8_t>(4090, 1)}}).value();
+    EXPECT_TRUE(grs::Fits(full)) << group_roster_sync_codec::EncodeStatement(full).size();
   }
-  constexpr size_t kExtensionArea = 6 * 1024; // 4 KiB in base64
-  constexpr size_t kOneTransfer = 7'500;
-  constexpr size_t kLargestCard = 13 * 1024;
-  EXPECT_LT(largest + kExtensionArea + kOneTransfer + kLargestCard, delivery::kMaxE2ePlaintextBytes) << largest;
 }
 
 // The owner's other device made the statement: a change on it is honest, and this device holds it

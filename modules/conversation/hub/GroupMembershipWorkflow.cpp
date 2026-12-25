@@ -2352,6 +2352,11 @@ Roe<GroupRosterStatement> GroupMembershipWorkflow::SignRoster(const std::string&
     log().warning << "owner's statement leaves out " << left_out.past_bounds << " past the bounds, "
                   << left_out.links_for_room << " link(s) for room group=" << group_id;
   }
+  if (left_out.settled_all) {
+    log().info << "owner's statement settles every change made before it, for room; " << left_out.removed_for_room
+               << " of the removed left out, " << left_out.names_for_room
+               << " change(s) for the next group=" << group_id;
+  }
   auto statement = group_roster_statement::SignStatement(identity_, *key, std::move(draft));
   if (!statement) {
     return statement.error();
@@ -2368,6 +2373,9 @@ Roe<GroupRosterStatement> GroupMembershipWorkflow::SignRoster(const std::string&
   // What it folded is dropped here too; the rows are what it says.
   if (auto applied = Recompute(group_id); !applied) {
     return applied.error();
+  }
+  if (left_out.names_for_room > 0 && !statement->folded.empty()) {
+    ScheduleFold(group_id); // for the rest; one that had no room for any name would be followed by the same for ever
   }
   return statement;
 }
