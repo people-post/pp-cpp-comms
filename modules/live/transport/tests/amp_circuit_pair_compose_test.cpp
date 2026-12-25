@@ -127,9 +127,9 @@ protected:
   }
 
   /** Legs on `runtime`: its live paths through Amp's port, timed on the harness's clock. */
-  std::unique_ptr<LivePairLegs> MakeLegs(pp::amp::AmpRuntime& runtime, const mesh::MeshLimits& limits = {}) {
+  std::unique_ptr<LivePairLegs> MakeLegs(pp::amp::AmpRuntime& runtime, const LivePathTimers& timers = {}) {
     LivePaths::Options options;
-    options.limits = limits;
+    options.timers = timers;
     options.timer_clock = harness_->clock.get();
     return std::make_unique<LivePairLegs>(
         LivePaths::Create(runtime.Guest(), AmpLivePathPort(runtime.Guest(), LivePathsTransport::Protocol()), options),

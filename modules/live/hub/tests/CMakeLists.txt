@@ -6,4 +6,4 @@
 pp_comms_add_folder_tests(
   pp_live_hub
   pp_live_hub_test
-  LINK_LIBS pp_live_testing pp_core_diagnostics)
+  LINK_LIBS pp_live_testing pp_core_diagnostics pp_mesh_testing pp_crypto)

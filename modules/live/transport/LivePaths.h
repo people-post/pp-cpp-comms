@@ -4,7 +4,6 @@
 #include "amp/link/AmpGuest.h"
 #include "amp/link/AmpRuntime.h"
 #include "common/CodedFailure.h"
-#include "mesh/host/AmpLinkConfig.h"
 #include "live/transport/LivePathLogic.h"
 #include "live/transport/LivePathPort.h"
 #include "mesh/reach/PeerReachCoordinator.h"
@@ -87,11 +86,8 @@ struct LivePathSetOptions {
   uint32_t media_epoch = 0;
   /** Every path relayed (LivePathSpec::relay_only, for the set's whole life: rebinds and upgrades included). */
   bool relay_only = false;
-  /**
-   * How long a set that lost its last path waits for a new one before it is gone. Unset: the service's limits'
-   * (MeshLimits::reconnect_window, v12).
-   */
-  std::optional<std::chrono::milliseconds> reconnect_window;
+  /** How long a set that lost its last path waits for a new one before it is gone. */
+  std::chrono::milliseconds reconnect_window{kLivePathReconnectWindowMs};
 };
 
 /** Why a set is gone (`on_paths_gone`). */
@@ -284,12 +280,7 @@ private:
 class LivePaths : public std::enable_shared_from_this<LivePaths> {
 public:
   struct Options {
-    /**
-     * The timers' overrides (v12, MeshLimits: active / standby heartbeat, active silence to fail over and to lose,
-     * reconnect window, migrate timeout): each set field replaces the host's (Create(connectivity, …): its
-     * MeshHost::Limits) or a Desktop's preset (Create(guest, …)). Other fields are not the live paths'.
-     */
-    mesh::MeshLimits limits{};
+    LivePathTimers timers;
     /** Frames that may wait for the lane (LaneFramePoster), audio's and video's each. */
     size_t send_queue_cap = mesh::LaneFramePoster::kDefaultCap;
     /**
@@ -353,8 +344,8 @@ public:
    */
   void Stop();
   bool Stopped() const;
-  /** How long the active path may be silent, with no standby, before it is lost: the limit these paths run on. */
-  std::chrono::milliseconds ActiveSilenceLost() const;
+  /** The timers these paths run on: what is timed by one asks here, never the constants. */
+  LivePathTimers Timers() const;
   /** The sets now (inbound ones not yet accepted included). Any thread. */
   size_t SetCount() const;
 
