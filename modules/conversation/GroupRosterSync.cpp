@@ -318,16 +318,22 @@ bool TakesAMemberOut(IGroupRosterStore& roster, const GroupChange& change, const
   }
   const std::string& out = leave ? change.signer : change.member;
   const auto metadata = roster.LoadMetadata(change.group_id);
-  const auto signer = roster.FindMember(change.group_id, change.signer);
-  const auto member = roster.FindMember(change.group_id, out);
-  if (!metadata || !*metadata || !signer || !*signer || !member || !*member) {
+  const auto signer_in = roster.IsMember(change.group_id, change.signer);
+  const auto member_in = roster.IsMember(change.group_id, out);
+  if (!metadata || !*metadata || !signer_in || !*signer_in || !member_in || !*member_in) {
     return false;
   }
-  const auto role = [&metadata](const GroupRosterMember& m) {
-    return m.member_identity == (*metadata)->owner_identity ? MemberRole::Owner : m.role;
+  const auto statement = Held(**metadata);
+  if (!statement || Settles(*statement, group_change::Id(change), change.base_epoch)) {
+    return false;
+  }
+  const auto role = [&statement](const std::string& account) { // R3: the statement's
+    const auto row = std::find_if(statement->members.begin(), statement->members.end(),
+                                  [&account](const auto& m) { return m.identity == account; });
+    return row == statement->members.end() ? MemberRole::Member : row->role;
   };
-  if (!GroupAllows(leave ? GroupAction::Leave : GroupAction::Remove, role(**signer), (*metadata)->policy.preset,
-                   role(**member))) {
+  if (!GroupAllows(leave ? GroupAction::Leave : GroupAction::Remove, role(change.signer), statement->preset,
+                   role(out))) {
     return false;
   }
   const auto stored = roster.ListGroupChanges(change.group_id);
@@ -340,14 +346,9 @@ bool TakesAMemberOut(IGroupRosterStore& roster, const GroupChange& change, const
         std::find(change.adds.begin(), change.adds.end(), row.change_id) != change.adds.end()) {
       continue;
     }
-    const auto adder = roster.FindMember(change.group_id, facts->signer);
-    const bool by_member = adder && (!*adder || role(**adder) == MemberRole::Member);
-    if (leave || !by_member) {
+    if (leave || role(facts->signer) != MemberRole::Member) {
       return false; // an add it does not undo keeps them in (R1, R2)
     }
-  }
-  if (const auto held = Held(**metadata); held && Settles(*held, group_change::Id(change), change.base_epoch)) {
-    return false;
   }
   const std::vector<CheckedGroupChange> checked = CheckChanges({change}, cards, now_ms);
   return !checked.empty() && checked.front().proof == GroupChangeProof::Proved && checked.front().device_current;
@@ -550,6 +551,9 @@ Roe<std::map<std::string, ChangeHeld>> HoldChanges(IGroupRosterStore& roster, co
       fresh.push_back(&one);
     }
   }
+  if (stored->size() >= kMaxHeldChanges) {
+    fresh.clear(); // no place for any, and no roster to compute
+  }
   if (!fresh.empty()) {
     for (const StoredGroupChange& row : *stored) {
       if (auto change = ParseChange(row)) {
@@ -557,7 +561,8 @@ Roe<std::map<std::string, ChangeHeld>> HoldChanges(IGroupRosterStore& roster, co
       }
     }
   }
-  const std::set<std::string> with = WithAPlace(**metadata, held, fresh, cards, now_ms, how.handed_on);
+  const std::set<std::string> with =
+      fresh.empty() ? std::set<std::string>{} : WithAPlace(**metadata, held, fresh, cards, now_ms, how.handed_on);
   for (const CheckedGroupChange& one : checked) {
     const auto row = had.find(one.id);
     if (!Proves(one) || one.change.group_id != group_id || (row == had.end() && !with.contains(one.id))) {

@@ -40,14 +40,16 @@ static_assert(2 * kPlacesForAny + kMaxGroupMembers <= kMaxHeldChanges);
  *   endings count by the `keeps` of a change that has not come yet may take less, and the rest once it has.
  *
  * What a fold does not settle (no card here, a revoke of a link nobody holds) keeps its place through every fold, so
- * kPlacesUnsettled bounds it; kPlacesOfOutsiders bounds what accounts that are not in sign.
+ * kPlacesUnsettled bounds it; kPlacesOfOutsiders bounds what accounts that are not in sign. Only an ending passes these
+ * two for the pair it makes.
  */
 class GroupChangePlaces {
 public:
   /**
    * `view`: over the changes held and the ones to be asked about, so that it has a verdict on each. `bound_outsiders`: the
    * changes come one by one, and accounts that are neither the statement's members nor in the view share kPlacesOfOutsiders;
-   * not for what a member hands on whole, who could sign as many.
+   * not for what a member hands on whole, who could sign as many. One the view has and that then gets no place may have
+   * let an ending count that does not without it: it is in no pair the next time.
    */
   GroupChangePlaces(const GroupRosterStatement& statement, const GroupRosterView& view, bool bound_outsiders);
 
@@ -91,8 +93,12 @@ private:
     size_t ending = 0;
   };
 
-  Account& Of(const std::string& account);
-  /** Of those held and in no pair, how many are `kind`. */
+  Account& AccountOf(const std::string& account);
+  const GroupChangeVerdict* VerdictOn(const std::string& id) const;
+  /** It is an ending: a leave or a removal that counts. */
+  bool Counts(const GroupChange& change, const std::string& id) const;
+  One Of(const GroupChange& change, const std::string& id) const;
+  /** Of those held, how many are `kind`, the endings in a pair apart. */
   size_t Count(bool One::* kind) const;
   /** Holds it, whatever the places; true when that made one more pair. */
   bool Put(const GroupChange& change, const std::string& id);

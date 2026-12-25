@@ -75,7 +75,7 @@ GroupChangePlaces::GroupChangePlaces(const GroupRosterStatement& statement, cons
   }
 }
 
-GroupChangePlaces::Account& GroupChangePlaces::Of(const std::string& account) {
+GroupChangePlaces::Account& GroupChangePlaces::AccountOf(const std::string& account) {
   const auto [slot, fresh] = accounts_.try_emplace(account);
   if (fresh && statement_.Lists(account)) {
     slot->second.Begin({});
@@ -89,18 +89,31 @@ size_t GroupChangePlaces::Count(bool One::* const kind) const {
   }));
 }
 
-bool GroupChangePlaces::Put(const GroupChange& change, const std::string& id) {
+const GroupChangeVerdict* GroupChangePlaces::VerdictOn(const std::string& id) const {
   const auto found = verdicts_.find(id);
-  const GroupChangeVerdict* verdict = found == verdicts_.end() ? nullptr : found->second;
-  One one{.unsettled = !verdict || !FoldsIn(*verdict),
+  return found == verdicts_.end() ? nullptr : found->second;
+}
+
+bool GroupChangePlaces::Counts(const GroupChange& change, const std::string& id) const {
+  const GroupChangeVerdict* verdict = VerdictOn(id);
+  return Ends(change) && verdict && verdict->status == GroupChangeStatus::Applied;
+}
+
+GroupChangePlaces::One GroupChangePlaces::Of(const GroupChange& change, const std::string& id) const {
+  const GroupChangeVerdict* verdict = VerdictOn(id);
+  return {.unsettled = !verdict || !FoldsIn(*verdict),
           .outsiders = bound_outsiders_ && !statement_.Lists(change.signer) && !view_.Lists(change.signer)};
+}
+
+bool GroupChangePlaces::Put(const GroupChange& change, const std::string& id) {
+  One one = Of(change, id);
   bool paired = false;
   if (change.kind == GroupChangeKind::Add) {
-    Account& account = Of(change.member);
+    Account& account = AccountOf(change.member);
     account.Begin({.id = id, .any_removal = !RunsTheGroup(statement_, change.signer)});
     paired = account.PairAny();
-  } else if (Ends(change) && verdict && verdict->status == GroupChangeStatus::Applied) {
-    Account& account = Of(change.kind == GroupChangeKind::Leave ? change.signer : change.member);
+  } else if (Counts(change, id)) {
+    Account& account = AccountOf(change.kind == GroupChangeKind::Leave ? change.signer : change.member);
     account.End(change);
     one.account = &account; // a map's nodes stay where they are
     one.ending = account.endings.size() - 1;
@@ -119,18 +132,19 @@ bool GroupChangePlaces::Take(const GroupChange& change, const std::string& id) {
   if (held_.size() >= kMaxHeldChanges) {
     return false;
   }
-  if (Put(change, id)) {
-    return true;
+  // An ending that counts is bound by neither when it makes a pair; an add is by both, whatever pair it makes.
+  const One one = Of(change, id);
+  const bool unbound = (!one.unsettled || Count(&One::unsettled) < kPlacesUnsettled) &&
+                       (!one.outsiders || Count(&One::outsiders) < kPlacesOfOutsiders);
+  if (!unbound && !Counts(change, id)) {
+    return false;
   }
-  const bool fits = held_.size() - pairs_ <= kPlacesForAny &&
-                    (!held_.back().unsettled || Count(&One::unsettled) <= kPlacesUnsettled) &&
-                    (!held_.back().outsiders || Count(&One::outsiders) <= kPlacesOfOutsiders);
-  if (fits) {
+  if (Put(change, id) || (unbound && held_.size() - pairs_ <= kPlacesForAny)) {
     return true;
   }
   // It made no pair, so taking it back leaves those there are.
   if (change.kind == GroupChangeKind::Add) {
-    Account& account = Of(change.member);
+    Account& account = AccountOf(change.member);
     account.begun.pop_back();
     account.ended_by.pop_back();
     for (Account::Ending& ending : account.endings) {
