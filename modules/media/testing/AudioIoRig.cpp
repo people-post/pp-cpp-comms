@@ -35,8 +35,12 @@ bool HoldsFor(const std::function<bool()>& ok, const std::chrono::milliseconds s
         return false;
       }
       held += took;
-    } else if (from > give_up || !WaitUntil(ok, std::chrono::seconds(3))) {
-      return false;
+    } else {
+      // The meters say what they last heard until they are fed again: read them once they were.
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+      if (from > give_up || !WaitUntil(ok, std::chrono::seconds(3))) {
+        return false;
+      }
     }
   }
   return true;
