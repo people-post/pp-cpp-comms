@@ -23,6 +23,8 @@ inline constexpr size_t kPlacesForAny = 224;
 /** Of those for anything, how many a fold may leave held (FoldsIn), and how many accounts that are not in may sign. */
 inline constexpr size_t kPlacesUnsettled = 64;
 inline constexpr size_t kPlacesOfOutsiders = 64;
+/** Of those for anything, how many may say a later statement than the one held (a change says the one it was made on). */
+inline constexpr size_t kPlacesFromLater = 64;
 static_assert(2 * kPlacesForAny + kMaxGroupMembers <= kMaxHeldChanges);
 
 /**
@@ -42,6 +44,11 @@ static_assert(2 * kPlacesForAny + kMaxGroupMembers <= kMaxHeldChanges);
  * What a fold does not settle (no card here, a revoke of a link nobody holds) keeps its place through every fold, so
  * kPlacesUnsettled bounds it; kPlacesOfOutsiders bounds what accounts that are not in sign. Only an ending passes these
  * two for the pair it makes.
+ *
+ * No statement's floor settles a change that says a later one: it takes a name. So kPlacesFromLater bounds them. Beside them
+ * there is room for the leaves of whoever is in, one for each add or place in the statement (who left is gone and cannot be
+ * asked again), and for one removal of each member the statement lists. One that finds no place is refused, and so is one
+ * no fold settles; it comes again by catch-up, and is as any other once the statement it was made on is held.
  */
 class GroupChangePlaces {
 public:
@@ -79,6 +86,8 @@ private:
     std::vector<Ending> endings;
 
     static bool Undoes(const Ending& ending, const Begun& one);
+    /** Of its endings from a later statement, how many have room beside the places: a leave for each add and place, a removal for its place. */
+    size_t RoomBeside(size_t later_leaves, size_t later_removals) const;
     void Begin(Begun one);
     void End(const GroupChange& change);
     /** Pairs `ending`, moving other pairs when that makes room (an augmenting path). */
@@ -89,6 +98,7 @@ private:
   struct One {
     bool unsettled = false;
     bool outsiders = false;
+    bool later = false;
     Account* account = nullptr;
     size_t ending = 0;
   };
@@ -100,6 +110,12 @@ private:
   One Of(const GroupChange& change, const std::string& id) const;
   /** Of those held, how many are `kind`, the endings in a pair apart. */
   size_t Count(bool One::* kind) const;
+  /**
+   * Of those held, how many say a later statement, less those with room beside the places (Account::RoomBeside); with one
+   * more leave or removal of the account given.
+   */
+  size_t CountLater(const Account* leaves = nullptr, const Account* removed = nullptr) const;
+  bool HasALaterPlace(const GroupChange& change, const std::string& id);
   /** Holds it, whatever the places; true when that made one more pair. */
   bool Put(const GroupChange& change, const std::string& id);
 
