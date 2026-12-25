@@ -42,7 +42,7 @@ jobs:
           sudo apt-get install -y ripgrep ninja-build libx11-dev libxext-dev libxcursor-dev libxinerama-dev libxi-dev libxrandr-dev libxfixes-dev libxrender-dev libxss-dev libgl-dev libdbus-1-dev libssl-dev libpulse-dev libasound2-dev
           pipx install clang-format==23.1.5
       - name: Module edges (each module includes only what it builds on; Amp and the mesh on shrinking lists)
-        run: python3 scripts/check/check_module_edges.py
+        run: python3 scripts/check/check_module_edges.py --self-test && python3 scripts/check/check_module_edges.py
       - name: Tests a pull request leaves out (none that what it changes can reach)
         run: python3 scripts/check/tests_left_out.py --self-test
       - name: Module floors (each module configures alone, linking only what is below it)
@@ -123,15 +123,17 @@ jobs:
             full) desktop="[$linux,$others]" ;;
           esac
           left_out=
+          read=0
           if [ "$EVENT" = pull_request ] && [ "$plan" != none ] && [ "$CI_FULL" != true ]; then
             # No list (or one the API cuts off) leaves out nothing.
             files=$(gh api --paginate "$PR_FILES" -q '.[] | {filename, previous_filename, patch} | tojson') || files=
+            read=$(grep -c . <<< "$files") || true
             left_out=$(python3 scripts/check/tests_left_out.py <<< "$files")
           fi
           echo "plan=$plan" >> "$GITHUB_OUTPUT"
           echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
           echo "left_out=$left_out" >> "$GITHUB_OUTPUT"
-          echo "Plan: $plan (desktop $desktop); tests left out: ${left_out:-none}"
+          echo "Plan: $plan (desktop $desktop); tests left out: ${left_out:-none}; changed files read: $read"
 
   build:
     needs: changes

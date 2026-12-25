@@ -12,14 +12,16 @@ which media labels its packets with, live carries and calls read (projects/calls
 one header: the host's mesh settings (HOST_SETTINGS). SDL
 (<SDL3/…>) is media's alone: only its device backend includes it (pp-specs cpp-source-layout CS022). What a
 module builds on is cmake/PpComms.cmake's PP_CAPABILITY_BELOW_<name> table, read here, so the two cannot drift. The
-links are held by the build itself (a module linking a pp_* target above it fails its configure).
+links are held by the build itself (a module linking a pp_* target above it fails its configure). An include in angle
+brackets is held to the same rules when its first folder is a module, pp-cpp-core or the network: modules/ is on every
+module's include path, so it compiles just as well.
 
 The two halves (pp-specs programs/dependency-graph DG011): the records build on nothing of the realtime half, but for
 messaging's voice, which takes its microphone and speaker from media (VOICE) until it has a port of its own. Calls' includes of
 the records are scripts/check/calls_records_includes.txt, which only shrinks until calls reaches them through its own
 ports; tests are left out of that list.
 
-Usage: scripts/check/check_module_edges.py
+Usage: scripts/check/check_module_edges.py [--self-test]
 """
 
 from __future__ import annotations
@@ -31,8 +33,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = (".h", ".hpp", ".cpp", ".cc", ".mm")
-INCLUDE = re.compile(r'^\s*#\s*(?:include|import)\s+"([^"]+)"', re.M)
-SDL = re.compile(r'^\s*#\s*(?:include|import)\s+<(SDL3(?:_image)?/[^>]+)>', re.M)
+QUOTED = re.compile(r'^\s*#\s*(?:include|import)\s*"([^"]+)"', re.M)
+ANGLED = re.compile(r'^\s*#\s*(?:include|import)\s*<([^>]+)>', re.M)
+SDL = re.compile(r'^\s*#\s*(?:include|import)\s*<(SDL3(?:_image)?/[^>]+)>', re.M)
 # pp-cpp-core's capabilities and their include folders (core/<folder>/…).
 CORE = {
     "base": {"types", "base", "error", "runtime", "diagnostics", "sockets", "tls", "crypto"},
@@ -109,7 +112,36 @@ def below() -> dict[str, set[str]]:
     return table
 
 
+def includes_of(text: str, modules: set[str]) -> list[str]:
+    """The includes of `text` the rules hold: every quoted one, and one in <…> whose first folder is one of ours."""
+    ours = modules | NETWORK | {"core"}
+    return QUOTED.findall(text) + [header for header in ANGLED.findall(text) if header.split("/", 1)[0] in ours]
+
+
+def self_test() -> int:
+    wrong = 0
+    for text, want in (
+        ('#include "content/a.h"', ["content/a.h"]),
+        ('#include"content/a.h"', ["content/a.h"]),
+        ("#include <content/a.h>", ["content/a.h"]),
+        ("  #  include <content/types/a.h>  // why", ["content/types/a.h"]),
+        ("#import <content/a.h>", ["content/a.h"]),
+        ("#include<mesh/a.h>\n#include <core/base/a.h>", ["mesh/a.h", "core/base/a.h"]),
+        ("#include <vector>\n#include <gtest/gtest.h>\n#include <contents/a.h>", []),
+        ("// #include <content/a.h>", []),
+    ):
+        got = includes_of(text, {"content"})
+        if got != want:
+            print(f"FAIL: {text!r} is held to {got}, not {want}")
+            wrong = 1
+    if not wrong:
+        print("module edges self-test: ok")
+    return wrong
+
+
 def main() -> int:
+    if sys.argv[1:] == ["--self-test"]:
+        return self_test()
     table = below()
     modules = set(table)
     listed = network_lists()
@@ -131,9 +163,12 @@ def main() -> int:
         if own != "media":
             for header in SDL.findall(text):
                 wrong.append(f"{rel}: {own} includes <{header}> (SDL is media's: reach the platform through media)")
-        for header in INCLUDE.findall(text):
+        for header in includes_of(text, modules):
             if "/" not in header:
                 continue  # beside the file
+            if ".." in header.split("/"):
+                wrong.append(f"{rel}: {own} includes {header} (name a header by its path under modules/, not by ..)")
+                continue
             top, rest = header.split("/", 1)
             if top == own or top in LIBRARIES:
                 continue

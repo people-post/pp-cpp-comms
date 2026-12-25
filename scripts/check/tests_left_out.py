@@ -26,15 +26,24 @@ from check_module_edges import below
 MOST_LISTED = 3000
 
 
-VERSION_LINE = re.compile(r"^[+-] *project\(pp-cpp-comms VERSION \d+\.\d+\.\d+ LANGUAGES [A-Z_ ]+\)( *#.*)?$")
+VERSION = re.compile(r"(?<=project\(pp-cpp-comms VERSION )\d+\.\d+\.\d+(?= )")
+
+
+def only_the_version(patch: str) -> bool:
+    """The lines `patch` takes out are the ones it puts in, but for the number in project(pp-cpp-comms VERSION …)."""
+    lines = patch.splitlines()
+    gone = [line[1:] for line in lines if line.startswith("-")]
+    come = [line[1:] for line in lines if line.startswith("+")]
+    if not gone or not all(VERSION.search(line) for line in gone + come):
+        return False
+    return [VERSION.sub("", line) for line in gone] == [VERSION.sub("", line) for line in come]
 
 
 def names_of(files: list[dict]) -> list[str]:
     """The paths of GitHub's `files`, both of one that moved; not the root CMakeLists.txt when only its version changed."""
     paths: list[str] = []
     for one in files:
-        edits = [line for line in (one.get("patch") or "").splitlines() if line[:1] in ("+", "-")]
-        if one["filename"] == "CMakeLists.txt" and edits and all(VERSION_LINE.match(line) for line in edits):
+        if one["filename"] == "CMakeLists.txt" and only_the_version(one.get("patch") or ""):
             continue
         paths += [one["filename"]] + ([one["previous_filename"]] if one.get("previous_filename") else [])
     return paths
@@ -46,8 +55,6 @@ def is_document(path: str) -> bool:
 
 def left_out(files: list[str], table: dict[str, set[str]]) -> list[str]:
     """The modules whose tests no file of `files` reaches; none when there are no files, or one is outside a module."""
-    if len(files) >= MOST_LISTED:
-        return []
     changed: set[str] = set()
     for path in files:
         if is_document(path):
@@ -59,6 +66,11 @@ def left_out(files: list[str], table: dict[str, set[str]]) -> list[str]:
     if not changed:
         return []
     return sorted(m for m in table if m not in changed and not (table[m] & changed))
+
+
+def left_out_by(listed: list[dict], table: dict[str, set[str]]) -> list[str]:
+    """The same for what GitHub listed: none when it may not be all."""
+    return [] if len(listed) >= MOST_LISTED else left_out(names_of(listed), table)
 
 
 def self_test(table: dict[str, set[str]]) -> int:
@@ -77,18 +89,32 @@ def self_test(table: dict[str, set[str]]) -> int:
     expect("no files", [], lambda out: not out)
     expect("documents alone", ["docs/BUILD.md", "modules/live/docs/a.md"], lambda out: not out)
     expect("a document beside", ["modules/live/README.md", "modules/content/a.cpp"], lambda out: out == {"live", "media"})
-    expect("a list cut off", ["modules/content/a.cpp"] * MOST_LISTED, lambda out: not out)
     expect("a move between halves", ["modules/content/a.cpp", "modules/live/a.cpp"], lambda out: "live" not in out)
     for path in ("cmake/PpPins.cmake", "CMakeLists.txt", "scripts/check/x.sh", "tools/lab/x.cpp", "modules/new/x.cpp", "modules/x.cmake"):
         expect(path, ["modules/content/a.cpp", path], lambda out: not out)
     for module in sorted(modules):
         reached = {module} | {m for m in modules if module in table[module] or module in table[m]}
         expect(module, [f"modules/{module}/a.cpp"], lambda out, reached=reached: out == modules - reached)
-    version = "-project(pp-cpp-comms VERSION 0.1.9 LANGUAGES CXX C)\n+project(pp-cpp-comms VERSION 0.2.0 LANGUAGES CXX C)"
-    for what, patch, counts in (("the version", version, False), ("more than the version", version + "\n+set(X 1)", True), ("no patch", None, True)):
+    was = "-  project(pp-cpp-comms VERSION 0.1.9 LANGUAGES CXX C)"
+    now = "+  project(pp-cpp-comms VERSION 0.2.0 LANGUAGES CXX C)"
+    context = "@@ -1,3 +1,3 @@ if(X)\n else()\n"
+    for what, patch, counts in (
+        ("the version", f"{context}{was}\n{now}", False),
+        ("the version on two lines", f"{was}\n{now}\n x\n{was}\n{now}", False),
+        ("a line beside the version", f"{was}\n{now}\n+set(X 1)", True),
+        ("a language with the version", f"{was}\n{now.replace('CXX C', 'CXX C ASM')}", True),
+        ("a language alone", f"{was}\n{was.replace('-', '+', 1).replace('CXX C', 'CXX')}", True),
+        ("a project() line more", f"{was}\n{now}\n{now}", True),
+        ("a project() line gone", was, True),
+        ("no patch", None, True),
+    ):
         names = names_of([{"filename": "CMakeLists.txt", "patch": patch}])
         if bool(names) != counts:
             wrong.append(f"{what} of the root CMakeLists.txt: {names}")
+    one = {"filename": "modules/content/a.cpp"}
+    release = {"filename": "CMakeLists.txt", "patch": f"{was}\n{now}"}
+    if not left_out_by([one, release], table) or left_out_by([one] * (MOST_LISTED - 1) + [release], table):
+        wrong.append("a list cut off: counted after the release commit's file was dropped")
     if names_of([{"filename": "a", "previous_filename": "b"}]) != ["a", "b"]:
         wrong.append("a file that moved: not both names")
     # What DG011 says, in its own words.
@@ -108,7 +134,8 @@ def main() -> int:
     table = below()
     if sys.argv[1:] == ["--self-test"]:
         return self_test(table)
-    out = left_out(names_of([json.loads(line) for line in sys.stdin if line.strip()]), table)
+    listed = [json.loads(line) for line in sys.stdin if line.strip()]
+    out = left_out_by(listed, table)
     print(f"^capability:({'|'.join(out)})$" if out else "")
     return 0
 
