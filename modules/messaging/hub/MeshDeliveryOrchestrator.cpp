@@ -1601,12 +1601,17 @@ bool MeshDeliveryOrchestrator::ChatSendHeld(const std::string& thread_id) const 
   return ActiveStrangerHold(store_, thread_id).has_value();
 }
 
+RowMarkResult MeshDeliveryOrchestrator::MarkRow(const DeliveryOutcome& outcome, const bool still_under_way) {
+  std::lock_guard lock(row_mark_mu_);
+  return ApplyOutcomeToRow(store_, outcome, still_under_way);
+}
+
 void MeshDeliveryOrchestrator::ApplySendOutcome(const DeliveryOutcome& outcome) {
   // The outbox ends a request before it reports it: anything of the message still known to it is another request
   // (another copy), which then decides. The delivery state only is written: a whole row read earlier would write back
   // words blanked since (a voided edit of ours).
   const bool still_under_way = delivery_.Outbox().SendStartedMs(outcome.message_id).has_value();
-  const RowMarkResult row = ApplyOutcomeToRow(store_, outcome, still_under_way);
+  const RowMarkResult row = MarkRow(outcome, still_under_way);
   if (row.delivered_now) {
     MirrorDelivered(outcome.thread_id, outcome.message_id);
   }
@@ -2176,7 +2181,7 @@ void MeshDeliveryOrchestrator::ApplyGroupMemberOutcome(const DeliveryOutcome& ou
     }
     NotifyGroupMembersMissed(outcome.thread_id, outcome.message_id);
     // The last member's copy to end, with none out: the message failed (a group's reason is not told per row).
-    if (ApplyOutcomeToRow(store_, outcome, delivery_.Outbox().SendStartedMs(outcome.message_id).has_value()).changed &&
+    if (MarkRow(outcome, delivery_.Outbox().SendStartedMs(outcome.message_id).has_value()).changed &&
         on_messages_changed_) {
       AppRuntime::PostUI([this]() { on_messages_changed_(); });
     }
@@ -2186,7 +2191,7 @@ void MeshDeliveryOrchestrator::ApplyGroupMemberOutcome(const DeliveryOutcome& ou
     groups_->ClearMemberUnreachable(*group_id, outcome.group_member);
   }
   // The first copy out marks the row; one member's failure does not unmark it.
-  const RowMarkResult row = ApplyOutcomeToRow(store_, outcome, false);
+  const RowMarkResult row = MarkRow(outcome, false);
   if (row.delivered_now) {
     MirrorDelivered(outcome.thread_id, outcome.message_id);
   }
