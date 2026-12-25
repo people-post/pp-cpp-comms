@@ -160,6 +160,19 @@ Roe<GroupChange> DraftLinkJoin(IGroupRosterStore& roster, const std::string& gro
                                const std::string& local_identity, const std::string& local_device,
                                const std::string& member, const std::string& link_id, const GroupCardLookup& cards,
                                int64_t now_ms);
+/** The local account's links in a group, as they take places (kMaxLiveLinks). */
+struct OwnLinks {
+  size_t running = 0;
+  /** Expired, and not revoked: each holds its place still. The first to expire first. */
+  std::vector<GroupInviteLink> expired;
+  /**
+   * Revoked by someone else, and named by the owner's statement or not folded yet. A link we make now may reach the owner
+   * before that revoke, and be settled as one too many: its place waits for the statement.
+   */
+  size_t revoked_by_others = 0;
+};
+OwnLinks OwnLinksIn(IGroupRosterStore& roster, const GroupRosterView& view, const std::string& local_identity);
+
 /**
  * Our `link_add`, unsigned. Errors unless the preset lets our role make links (`kGroupLinkNotAllowedError`), the expiry
  * is still to come and the roster knows no link of that id.
@@ -248,6 +261,9 @@ std::optional<GroupRemovedMember> RemovedEntry(IGroupRosterStore& roster, const 
 GroupRosterView FoldBase(IGroupRosterStore& roster, const GroupMetadata& metadata,
                          const std::vector<GroupRosterStatementMember>& rows, const GroupCardLookup& cards,
                          int64_t now_ms, GroupRosterStatement& base);
+
+/** Whether `draft`, once signed, fits a message. */
+bool Fits(const GroupRosterStatement& draft);
 
 /**
  * The owner's next statement, unsigned. Its members come from the view it folds (FoldBase: the held statement and the
