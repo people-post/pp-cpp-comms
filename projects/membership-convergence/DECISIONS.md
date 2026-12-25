@@ -121,8 +121,8 @@ theirs; a decline about anyone is taken from anyone.
    |--------------|-----------|
    | to Joined | the person's own accept or join; their own frames under the call's current key (5); a roster entry with a join stamp newer than the one held (V053, as today) |
    | to Left | the person's own leave; a signed removal (V062 3); the key's coordinator's roster sent with a rotation (V067 7) — whatever this device holds of them except its own ring still waiting: that ring is newer than the join the Left ends (2). Once it is answered or has run out, the coordinator's next roster counts again. A Left from anyone else taken while they still ring here would refuse their own accept that follows. Both found by the test bed (the exception on 2026-12-24) |
-   | to Declined | the person's own decline (the sender is the account it names), never over Joined; a roster's word only of a row that is not Joined (how the others learn an invitee's answer) |
-   | to Missed | this device's own ring; a roster's word only of a row that is not Joined |
+   | to Declined | the person's own decline (the sender is the account it names), never over Joined; a roster's word only of a row that is not Joined (how the others learn an invitee's answer), and not of one this device's own ring still waits for: that ring is newer than the answer the roster tells (extended 2026-12-25) |
+   | to Missed | this device's own ring; a roster's word as for Declined |
    | sender state (mute, camera, hold) | the person's own messages, and rosters, for that person's row only when newer |
 
    Anything else in a received roster about someone else's presence is ignored (logged once per call and sender).
@@ -144,7 +144,9 @@ theirs; a decline about anyone is taken from anyone.
    this device has Joined gets this device's roster back, to that sender alone, once per such gap. Two devices that
    each missed the other's accept and every roster naming the other never announce to each other, so neither hears
    the other's frames (5 cannot start); the one who has both answers them. It costs nothing while everyone agrees.
-   Found by the test bed (a seeded run where two members could not hear each other at all).
+   Found by the test bed (a seeded run where two members could not hear each other at all). Only a device that is in the
+   call answers (2026-12-25): of one who is not, the other takes its own row alone, and that may be older than its asking
+   to join.
 
 **Rationale:** One writer per fact removes the class of bug, not one path of it. The coordinator's rotation is the
 only "gone" that also cuts the person off, so it is the only one that can be everyone's without leaving them half in.
