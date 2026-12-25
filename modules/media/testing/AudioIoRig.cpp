@@ -1,9 +1,11 @@
 #include "media/testing/AudioIoRig.h"
 
 #include "common/Utilities.h"
+#include "media/testing/StandstillWatch.h"
 
 #include <algorithm>
 #include <cmath>
+#include <iostream>
 #include <memory>
 #include <numbers>
 #include <thread>
@@ -19,14 +21,45 @@ bool WaitUntil(const std::function<bool()>& done, const std::chrono::millisecond
 }
 
 bool HoldsFor(const std::function<bool()>& ok, const std::chrono::milliseconds span) {
-  const auto deadline = std::chrono::steady_clock::now() + span;
-  while (std::chrono::steady_clock::now() < deadline) {
-    if (!ok()) {
+  using Clock = StandstillWatch::Clock;
+  constexpr auto kBack = std::chrono::seconds(3); // for `ok` after a standstill
+  const StandstillWatch& watch = StandstillWatch::Get();
+  const auto give_up = Clock::now() + 4 * span + std::chrono::seconds(10);
+  Clock::duration held{};
+  auto since = Clock::now() - kBack; // a standstill just before the span has left the meters unfed too
+  int standstills = 0;
+  while (held < span) {
+    const auto from = Clock::now();
+    const bool now_ok = ok();
+    if (now_ok) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    if (watch.StoodStillSince(since)) {
+      // The meters say what they last heard until they are fed again: read them once they were.
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+      ++standstills;
+      if (from > give_up) {
+        std::cout << "[ STANDSTILL ] the machine did not hold still long enough to judge " << span.count() << " ms ("
+                  << standstills << " standstills)" << std::endl;
+        return false;
+      }
+      if (!WaitUntil(ok, kBack)) {
+        std::cout << "[ STANDSTILL ] the sound did not come back after the machine stood still" << std::endl;
+        return false;
+      }
+      since = Clock::now();
+      continue;
+    }
+    if (!now_ok) {
       return false;
     }
-    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    held += Clock::now() - from;
   }
-  return ok();
+  if (standstills > 0) {
+    std::cout << "[ STANDSTILL ] " << standstills << " left out of a check; the other " << span.count()
+              << " ms were judged" << std::endl;
+  }
+  return true;
 }
 
 bool ToneClient::OnCaptured(const CapturedAudio& audio) {
@@ -107,6 +140,7 @@ AudioIoRig::AudioIoRig(FaultScript& script, const FaultBackendOptions options, c
       devices_(std::make_unique<FaultDeviceBackend>(script, options)),
       closes_before_route_(closes_before_route),
       io_(AudioIo::Options{&devices_, nullptr, &closes_before_route_}, client_) {
+  (void)StandstillWatch::Get();
   script_.SetMicSignal(Tone(kAudioIoMicHz));
   // As the engine: an OS interruption's end reopens (and tries the voice pair again).
   handler_ = AudioSession::AddInterruptionEndedHandler([this] {

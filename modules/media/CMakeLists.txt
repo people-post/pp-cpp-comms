@@ -186,6 +186,7 @@ if(NOT PP_HEADLESS)
         testing/EmulatedIosPhone.cpp
         testing/FaultDeviceBackend.cpp
         testing/PhoneCallRig.cpp
+        testing/StandstillWatch.cpp
       PUBLIC_LIBS
         pp_media
       PRIVATE_LIBS

@@ -7,6 +7,7 @@
 #include "media/testing/EmulatedIosPhone.h"
 #include "media/testing/FaultDeviceBackend.h"
 #include "media/testing/PhoneCallRig.h"
+#include "media/testing/StandstillWatch.h"
 
 #include <gtest/gtest.h>
 
@@ -44,6 +45,7 @@ using media_testing::IosReleaseBusy;
 using media_testing::IosRouteMic;
 using media_testing::IosRules;
 using media_testing::PhoneCallRig;
+using media_testing::StandstillWatch;
 using Clock = std::chrono::steady_clock;
 using SystemCallKind = audio_owner::SystemCallKind;
 
@@ -131,11 +133,15 @@ TEST(IosOwnerCasesTest, AnswerInTheAppWhileThePushsSystemCallEnds) {
   const auto ended = Clock::now();
   std::this_thread::sleep_for(1200ms);
 
+  const auto stood_still = StandstillWatch::Get().Total();
   const auto answer = Clock::now();
   ASSERT_EQ(rig.Start(), "");
   ReleaseRingAfterTheCallsHold();
   const bool soon = rig.WaitBothHear(std::chrono::duration_cast<std::chrono::milliseconds>(kAnswerHeard));
-  Check("heard_soon", soon, "heard " + std::to_string(MsSince(answer)) + " ms after the answer");
+  // The limit is the promise to the user, so it stays; a machine that stood still in it is named.
+  Check("heard_soon", soon,
+        "waited " + std::to_string(MsSince(answer)) + " ms after the answer; the machine stood still for " +
+            std::to_string((StandstillWatch::Get().Total() - stood_still).count()) + " ms of it");
   // The call comes back once the refusal is over, whatever the owner does (a gate today).
   const auto cause_over =
       rules.priority_after_end - std::chrono::duration_cast<std::chrono::milliseconds>(answer - ended);
