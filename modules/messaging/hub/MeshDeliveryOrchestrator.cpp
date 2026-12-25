@@ -197,6 +197,8 @@ void MeshDeliveryOrchestrator::WireReceivePipeline(GroupInviteGate* invite_gate)
       });
   receive_pipeline_->SetAccountCardFloor(
       [this](const std::string& account_id) { return account_keys_.CardFloor(account_id); });
+  receive_pipeline_->SetTakeInLater(
+      [this](const std::string& group_id, const int64_t delay_ms) { TakeInQueuedLater(group_id, delay_ms); });
   receive_pipeline_->SetOnRosterMember([this](const GroupMembershipCodec::MemberJoinedEntry& member) {
     if (member.card) {
       if (auto kept =
@@ -479,41 +481,39 @@ void MeshDeliveryOrchestrator::NoteMissingCopy(const RelayReceiveOutcome::Missin
       return;
     }
   }
-  AppRuntime::ScheduleCoordinatorOneShot(std::chrono::milliseconds(kMissingCopyWaitMs), [this, missing]() {
-    AppRuntime::PostWorkerNormal([this, missing]() {
-      // Arrived another way meanwhile (a copy over a link, or the sender learned of us): nothing to ask.
-      Roe<std::optional<Thread>> thread = std::optional<Thread>{};
-      if (!missing.group_id.empty()) {
-        thread = store_.FindGroupThread(missing.group_id);
-      } else {
-        thread = store_.FindDirectThread(DirectChatTarget{.peer_identity_kind = "account",
-                                                          .peer_identity_value = missing.sender_account,
-                                                          .channel = ThreadChannel::E2ePublic});
-      }
-      if (thread && *thread) {
-        if (auto seen = store_.HasMessageId((*thread)->id, missing.message_id); seen && *seen) {
-          return;
-        }
-      }
-      auto self = own_cards_.DevicePeerId();
-      if (!self) {
+  PostLater(kMissingCopyWaitMs, [this, missing]() {
+    // Arrived another way meanwhile (a copy over a link, or the sender learned of us): nothing to ask.
+    Roe<std::optional<Thread>> thread = std::optional<Thread>{};
+    if (!missing.group_id.empty()) {
+      thread = store_.FindGroupThread(missing.group_id);
+    } else {
+      thread = store_.FindDirectThread(DirectChatTarget{.peer_identity_kind = "account",
+                                                        .peer_identity_value = missing.sender_account,
+                                                        .channel = ThreadChannel::E2ePublic});
+    }
+    if (thread && *thread) {
+      if (auto seen = store_.HasMessageId((*thread)->id, missing.message_id); seen && *seen) {
         return;
       }
-      auto notice = copy_ask::BuildNotice(CopyAsk{.message_id = missing.message_id,
-                                                  .group_id = missing.group_id,
-                                                  .to_device = missing.sender_device,
-                                                  .from_device = *self});
-      if (!notice) {
-        return;
-      }
-      // With our card: the asker's device may be one the sender does not know yet (that is why it missed a copy).
-      if (auto asked = delivery_.Lane().Send(missing.sender_account, *notice, false, true); !asked) {
-        log().info << "copy not asked for message_id=" << missing.message_id << ": " << asked.error().message;
-        return;
-      }
-      log().info << "copy asked for message_id=" << missing.message_id << " from "
-                 << pp::logging::LogId(missing.sender_device);
-    });
+    }
+    auto self = own_cards_.DevicePeerId();
+    if (!self) {
+      return;
+    }
+    auto notice = copy_ask::BuildNotice(CopyAsk{.message_id = missing.message_id,
+                                                .group_id = missing.group_id,
+                                                .to_device = missing.sender_device,
+                                                .from_device = *self});
+    if (!notice) {
+      return;
+    }
+    // With our card: the asker's device may be one the sender does not know yet (that is why it missed a copy).
+    if (auto asked = delivery_.Lane().Send(missing.sender_account, *notice, false, true); !asked) {
+      log().info << "copy not asked for message_id=" << missing.message_id << ": " << asked.error().message;
+      return;
+    }
+    log().info << "copy asked for message_id=" << missing.message_id << " from "
+               << pp::logging::LogId(missing.sender_device);
   });
 }
 
@@ -861,6 +861,44 @@ void MeshDeliveryOrchestrator::NoteVerifiedSender(const RelayEnvelope& envelope,
   if (sender_verified) {
     delivery_.RelayGrants().NoteHeardFrom(envelope.sender_contact_id);
   }
+}
+
+std::function<void(const MeshDeliveryOrchestrator::BackgroundNotice&)> MeshDeliveryOrchestrator::BoundNotice() {
+  return copies_lifetime_.Bind([this](const BackgroundNotice& notice) {
+    if (on_background_unread_) {
+      on_background_unread_(notice.title, notice.body, notice.thread_id, false);
+    }
+  });
+}
+
+void MeshDeliveryOrchestrator::TakeInQueuedLater(const std::string& group_id, const int64_t delay_ms) {
+  auto refresh = copies_lifetime_.Bind([this]() {
+    if (on_messages_changed_) {
+      on_messages_changed_();
+    }
+  });
+  PostLater(delay_ms, [this, group_id, tell = BoundNotice(), refresh = std::move(refresh)]() {
+    RelayReceiveOutcome outcome;
+    const auto wrote = receive_pipeline_->Membership().TakeInQueued(group_id, &outcome);
+    if (!wrote) {
+      log().warning << "queued group changes not taken in group=" << group_id << ": " << wrote.error().message;
+      return;
+    }
+    FollowUpMembershipAfterIngest(groups_, outcome);
+    if (auto notice = NoteEventAboutUs(outcome)) {
+      AppRuntime::PostUI([tell, notice = std::move(*notice)]() { tell(notice); });
+    }
+    if (*wrote) {
+      AppRuntime::PostUI(refresh); // the lines, the title and the roster came after the ingest's own refresh
+    }
+  });
+}
+
+void MeshDeliveryOrchestrator::PostLater(const int64_t delay_ms, std::function<void()> job) {
+  // Bound now, not when the timer fires: a job bound while this goes away would run after it. So is what `job` posts.
+  AppRuntime::ScheduleCoordinatorOneShot(
+      std::chrono::milliseconds(delay_ms),
+      [bound = copies_lifetime_.Bind(std::move(job))]() { AppRuntime::PostWorkerNormal(bound); });
 }
 
 void MeshDeliveryOrchestrator::ReplayHeldControl(const std::string& account) {

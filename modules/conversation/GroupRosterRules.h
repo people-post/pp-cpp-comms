@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <set>
 #include <map>
 #include <string>
 #include <vector>
@@ -150,6 +151,12 @@ struct GroupEndedLink {
  */
 inline constexpr uint64_t kChangeFloorLag = 32;
 
+/**
+ * At most this many changes named in a statement's `folded`: about 57 KB, less than half of a message (delivery's
+ * kMaxE2ePlaintextBytes). For more, the fold raises the floor further.
+ */
+inline constexpr size_t kMaxFolded = 512;
+
 /** An entry that counts (R7), and the change that says it (empty: the statement does). */
 struct GroupViewEntry {
   GroupEntry entry;
@@ -190,6 +197,11 @@ struct GroupRosterView {
   std::map<uint16_t, GroupViewEntry> entries;
   /** One per distinct change id given, sorted by id. */
   std::vector<GroupChangeVerdict> verdicts;
+  /**
+   * The accounts the group knows: the statement lists them, as members or as removed, or an add that counts brought them
+   * in (in still, or out again). What anyone else signs does not count, and a device does not hold it.
+   */
+  std::set<std::string> known;
 
   bool Lists(const std::string& identity) const;
   const GroupRosterViewMember* Find(const std::string& identity) const;
@@ -233,8 +245,11 @@ bool FoldsIn(const GroupChangeVerdict& verdict);
  * The fold's bookkeeping on `next` (its `roster_epoch` already set): `folded` = `current.folded` plus every change of
  * `view` that FoldsIn (its base epoch at most `current`'s epoch: no change is made against a statement not yet
  * signed), the change floor raised to `next.roster_epoch` - kChangeFloorLag (never lowered), and `folded` trimmed to
- * the floor. The extension area is `current`'s, with each entry that counts by a change (R7): the picture first, then
- * the slots by type; one there is no room for stays with its change. `view` is ComputeRoster over `current`.
+ * the floor. Were more than kMaxFolded left, the floor rises as far as that takes, up to `current`'s epoch: every change
+ * made before `current` is then settled without being named. A device holds no more than kMaxFolded, so those of `view`
+ * made against `current` always fit. The extension area is `current`'s, with each entry that counts by a change (R7): the
+ * picture first, then the slots by type; one there is no room for stays with its change. `view` is ComputeRoster over
+ * `current`.
  */
 void FoldInto(const GroupRosterStatement& current, const GroupRosterView& view, GroupRosterStatement& next);
 

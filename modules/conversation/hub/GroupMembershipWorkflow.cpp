@@ -39,6 +39,9 @@ namespace {
  */
 constexpr size_t kRosterCardsBudgetBytes = 128 * 1024;
 
+/** How often the owner's rename signs a statement to bring the next title version within reach. */
+constexpr int kRenameTries = 3;
+
 /** The line an app that does not know `group_invite_refused` shows for it. */
 std::string RefusedDisplay(const std::string& reason) {
   return reason == kInviteRefusedGroupDissolved ? "Group invitation refused: the group was dissolved"
@@ -826,7 +829,7 @@ Roe<void> GroupMembershipWorkflow::RemoveAsAdmin(const std::string& group_id, co
     return Error("The removal does not prove itself on this device (its card is not here)");
   }
   FanOutChange(group_id, removal, removal.member); // while the roster still lists everyone to tell
-  auto applied = group_roster_sync::ApplyView(roster_, group_id, ChangeCards(), now_ms);
+  auto applied = Recompute(group_id);
   if (!applied) {
     return applied.error();
   }
@@ -1530,15 +1533,26 @@ Roe<void> GroupMembershipWorkflow::RenameGroupShared(const std::string& group_id
 
   // Out of the statement's reach, or with no room after it, a rename is not counted from its message: the statement moves
   // up first (it folds the title that counts, or starts the version over), and the next one says the new title.
-  const bool by_message = group_roster_sync::RenameFitsAMessage(roster_, *metadata, ChangeCards(), util::NowUnixMs());
-  if (!by_message) {
-    if (auto sent = SignAndSendRoster(group_id); !sent) {
-      return sent.error();
-    }
+  // From the title's version to its write the roster holds still, so neither a change nor a statement comes between.
+  bool by_message = true;
+  auto update = IGroupRosterStore::LockForUpdate();
+  for (int tries = 0;; ++tries) {
     metadata = LoadMetadataOrError(group_id);
     if (!metadata) {
       return metadata.error();
     }
+    if (group_roster_sync::RenameFitsAMessage(roster_, *metadata, ChangeCards(), util::NowUnixMs())) {
+      break;
+    }
+    if (tries == kRenameTries) {
+      return Error(kGroupRenameNotSetError); // renames at the edge of reach keep coming in between
+    }
+    update.unlock();
+    by_message = false;
+    if (auto sent = SignAndSendRoster(group_id); !sent) {
+      return sent.error();
+    }
+    update.lock();
   }
   metadata->title_version =
       group_roster_sync::TitleHeld(roster_, *metadata, ChangeCards(), util::NowUnixMs()).version + 1;
@@ -1546,6 +1560,7 @@ Roe<void> GroupMembershipWorkflow::RenameGroupShared(const std::string& group_id
   if (auto saved = roster_.UpsertMetadata(*metadata); !saved) {
     return saved.error();
   }
+  update.unlock();
 
   auto thread = store_.FindGroupThread(group_id);
   if (!thread) {
@@ -2037,13 +2052,13 @@ Roe<void> GroupMembershipWorkflow::AdmitNewcomer(std::unique_lock<std::recursive
   if (!held || *held != group_roster_sync::ChangeHeld::Proved) {
     return held ? Error("The add does not prove itself on this device") : held.error();
   }
-  auto applied = group_roster_sync::ApplyView(roster_, group_id, ChangeCards(), now_ms);
+  auto applied = Recompute(group_id);
   if (!applied || !applied->view || !applied->view->Lists(member_identity)) {
     // It does not count here (R5: the group filled meanwhile): it goes nowhere, and the caller tells them.
     const GroupChangeVerdict* verdict = applied && applied->view ? applied->view->Verdict(add_id) : nullptr;
     const bool full = verdict && verdict->reason == GroupChangeReason::GroupFull;
     (void)roster_.DeleteGroupChanges(group_id, {add_id});
-    (void)group_roster_sync::ApplyView(roster_, group_id, ChangeCards(), now_ms);
+    (void)Recompute(group_id);
     return Error(full ? std::string(kGroupFullError) : std::string(kGroupInviteNotAllowedError));
   }
   if (by_invite) {
@@ -2080,14 +2095,10 @@ Roe<GroupChange> GroupMembershipWorkflow::CommitOwnChange(GroupChange draft) {
   if (!held || *held != group_roster_sync::ChangeHeld::Proved) {
     return held ? Error("The change does not prove itself on this device") : held.error();
   }
-  auto applied = group_roster_sync::ApplyView(roster_, group_id, ChangeCards(), now_ms);
-  if (!applied) {
+  if (auto applied = Recompute(group_id); !applied) {
     return applied.error();
   }
   FanOutChange(group_id, *change);
-  if (applied->new_title) {
-    (void)group_change_lines::FollowTitle(store_, group_id, *applied->new_title);
-  }
   if (group_picture::Of(*change)) { // it repeats the title: the picture is its news
     (void)group_change_lines::AppendPicture(store_, group_id, *change);
     NotePicture(group_id);
@@ -2207,7 +2218,7 @@ Roe<GroupRosterStatement> GroupMembershipWorkflow::SignRoster(const std::string&
     return kept.error();
   }
   // What it folded is dropped here too; the rows are what it says.
-  if (auto applied = group_roster_sync::ApplyView(roster_, group_id, ChangeCards(), now_ms); !applied) {
+  if (auto applied = Recompute(group_id); !applied) {
     return applied.error();
   }
   return statement;
@@ -2295,7 +2306,9 @@ Roe<void> GroupMembershipWorkflow::AnswerRosterRequest(const group_roster_sync_c
   if (group_roster_sync::AskerHoldsWhatWeLack(request, group_roster_sync::CopyState(roster_, request.group_id))) {
     log().info << "Roster request from " << pp::logging::LogId(asker) << " holds a newer roster (statement "
                << request.statement_epoch << ") group=" << request.group_id;
-    (void)StartCatchUp(request.group_id, asker);
+    (void)StartCatchUp(
+        request.group_id, asker, {},
+        GroupCopyState{.statement_epoch = request.statement_epoch, .changes_hash = request.changes_hash});
   }
   return sent;
 }
@@ -2307,23 +2320,24 @@ void GroupMembershipWorkflow::ScheduleFold(const std::string& group_id) {
       return; // one is on its way: it folds what arrives meanwhile too
     }
   }
-  AppRuntime::ScheduleCoordinatorOneShot(std::chrono::milliseconds(kFoldDelayMs), [this, group_id, alive = alive_]() {
-    if (!alive->load()) {
+  auto fold = [this, group_id, alive = alive_]() {
+    if (!alive->load() || AppRuntime::IsShuttingDown()) {
       return;
     }
-    AppRuntime::PostWorkerNormal([this, group_id, alive]() {
-      if (!alive->load() || AppRuntime::IsShuttingDown()) {
-        return;
-      }
-      {
-        std::lock_guard lock(fold_mutex_);
-        folds_pending_.erase(group_id);
-      }
-      if (auto folded = FoldNow(group_id); !folded) {
-        log().warning << "fold failed group=" << group_id << ": " << folded.error().message;
-      }
-    });
-  });
+    {
+      std::lock_guard lock(fold_mutex_);
+      folds_pending_.erase(group_id);
+    }
+    if (auto folded = FoldNow(group_id); !folded) {
+      log().warning << "fold failed group=" << group_id << ": " << folded.error().message;
+    }
+  };
+  if (fold_later_) {
+    fold_later_(kFoldDelayMs, std::move(fold));
+    return;
+  }
+  AppRuntime::ScheduleCoordinatorOneShot(std::chrono::milliseconds(kFoldDelayMs),
+                                         [fold = std::move(fold)]() { AppRuntime::PostWorkerNormal(fold); });
 }
 
 Roe<bool> GroupMembershipWorkflow::FoldNow(const std::string& group_id) {
@@ -2359,7 +2373,7 @@ void GroupMembershipWorkflow::FoldHeldChanges() {
 }
 
 Roe<void> GroupMembershipWorkflow::StartCatchUp(const std::string& group_id, const std::string& ask,
-                                                const std::string& after) {
+                                                const std::string& after, const std::optional<GroupCopyState>& theirs) {
   auto local = LocalAccountIdentity();
   if (!local) {
     return local.error();
@@ -2369,8 +2383,14 @@ Roe<void> GroupMembershipWorkflow::StartCatchUp(const std::string& group_id, con
   }
   // A fresh ask, whatever started it (a group copy, a change, an invite, a request): at most one per group per gap. A
   // reply's next page (`after`) is part of the same ask.
-  if (after.empty() && !catch_up_limiter_.Allow(group_id, util::MonotonicNowMs())) {
-    return {};
+  if (after.empty()) {
+    std::optional<group_roster_sync::CatchUpReason> reason;
+    if (theirs) {
+      reason = {.ours = group_roster_sync::CopyState(roster_, group_id), .theirs = *theirs};
+    }
+    if (!catch_up_limiter_.Allow(group_id, util::MonotonicNowMs(), reason)) {
+      return {};
+    }
   }
   auto request = group_roster_sync::BeginCatchUp(roster_, group_id, util::NowUnixMs(), after);
   if (!request) {
@@ -2400,8 +2420,23 @@ void GroupMembershipWorkflow::OnChangesApplied(const std::string& group_id, cons
   }
 }
 
+Roe<group_roster_sync::GroupViewApplied> GroupMembershipWorkflow::Recompute(const std::string& group_id) {
+  auto applied = group_roster_sync::ApplyView(roster_, group_id, ChangeCards(), util::NowUnixMs());
+  if (!applied) {
+    return applied;
+  }
+  if (applied->new_title || !applied->newly_applied.empty()) {
+    OnChangesApplied(group_id, applied->newly_applied);
+  }
+  if (applied->picture_change) {
+    OnPictureApplied(group_id, *applied->picture_change);
+  }
+  return applied;
+}
+
 void GroupMembershipWorkflow::RecheckChangesBy(const std::string& account) {
   for (const std::string& group_id : group_roster_sync::GroupsWithChangesBy(roster_, account)) {
+    catch_up_limiter_.Forget(group_id); // an add of theirs may count now, and what its newcomer signed with it
     auto applied = group_roster_sync::ApplyView(roster_, group_id, ChangeCards(), util::NowUnixMs());
     if (!applied) {
       log().warning << "recheck failed group=" << group_id << ": " << applied.error().message;

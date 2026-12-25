@@ -31,6 +31,7 @@ if(NOT PP_HEADLESS)
       GroupLinkJoin.cpp
       GroupLinkJoinFamily.cpp
       GroupMembershipApply.cpp
+      GroupChangePlaces.cpp
       GroupMembershipCodec.cpp
       GroupPermissions.cpp
       GroupEntries.cpp
@@ -41,6 +42,7 @@ if(NOT PP_HEADLESS)
       GroupRosterSyncCodec.cpp
       GroupRosterSyncFamily.cpp
       GroupTitle.cpp
+      ProvedChanges.cpp
       InboundMembership.cpp
       LiveGroups.cpp
       LiveSessionConversation.cpp

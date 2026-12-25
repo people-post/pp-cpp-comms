@@ -410,6 +410,9 @@ public:
   }
   Roe<void> NotifyOwnDevices(const ThreadMessage& control) { return delivery_.NotifyOwnDevices(control); }
 
+  /** `job` on a worker, that much later; never once this has gone. */
+  void PostLater(int64_t delay_ms, std::function<void()> job);
+
 private:
   /** The constructor's steps: card hooks (our card's changes). */
   void WireCardHooks();
@@ -574,6 +577,10 @@ private:
    * quiet: the GROUP thread counts it unread, and the user away gets a notice for it.
    */
   std::optional<BackgroundNotice> NoteEventAboutUs(const RelayReceiveOutcome& outcome);
+  /** Shows a notice, on the UI thread; bound to this object's life where it is made. */
+  std::function<void(const BackgroundNotice&)> BoundNotice();
+  /** The group's changes that queued in a burst, taken in that much later and followed up as on arrival. */
+  void TakeInQueuedLater(const std::string& group_id, int64_t delay_ms);
   /**
    * A group dissolved. Its chat gets the one unread count / preview, and the notice for a user who is away;
    * the DM that carried the news gets none. None when the outcome dissolved no group.
