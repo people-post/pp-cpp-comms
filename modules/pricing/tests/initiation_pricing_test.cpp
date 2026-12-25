@@ -5,6 +5,8 @@
 
 #include <filesystem>
 #include <fstream>
+#include "common/Utilities.h"
+
 #include <gtest/gtest.h>
 #include <iterator>
 #include <map>
@@ -77,8 +79,7 @@ TEST(InitiationBillingCodecTest, AcceptDecisionWire) {
 }
 
 TEST(InitiationBillingStoreTest, MarkClosedRelocks) {
-  const auto dir = std::filesystem::temp_directory_path() /
-                   ("pp_initiation_closed_" + std::to_string(::testing::UnitTest::GetInstance()->random_seed()));
+  const auto dir = std::filesystem::temp_directory_path() / ("pp_initiation_closed_" + util::GenerateUuid());
   std::filesystem::remove_all(dir);
   std::filesystem::create_directories(dir);
   InitiationBillingStore store(dir.string());
@@ -91,8 +92,7 @@ TEST(InitiationBillingStoreTest, MarkClosedRelocks) {
 }
 
 TEST(InitiationBillingStoreTest, PersistsState) {
-  const auto dir = std::filesystem::temp_directory_path() /
-                   ("pp_initiation_billing_" + std::to_string(::testing::UnitTest::GetInstance()->random_seed()));
+  const auto dir = std::filesystem::temp_directory_path() / ("pp_initiation_billing_" + util::GenerateUuid());
   std::filesystem::remove_all(dir);
   std::filesystem::create_directories(dir);
   {
@@ -117,8 +117,7 @@ TEST(InitiationBillingStoreTest, PersistsState) {
 // initiation_billing.json's floor is release 1's schema, 2: a version 1 file, an unversioned one and the flat form
 // before `peers` are refused, not read.
 TEST(InitiationBillingStoreTest, AFileBelowTheFloorIsRefused) {
-  const auto dir = std::filesystem::temp_directory_path() /
-                   ("pp_initiation_billing_v1_" + std::to_string(::testing::UnitTest::GetInstance()->random_seed()));
+  const auto dir = std::filesystem::temp_directory_path() / ("pp_initiation_billing_v1_" + util::GenerateUuid());
   for (const char* text : {R"({"schema_version":1,"peers":{"account:ann":{"state":"open","floor_minor":4}}})",
                            R"({"peers":{"account:ann":{"state":"open","floor_minor":4}}})",
                            R"({"account:ann":{"state":"open","floor_minor":4}})"}) {
@@ -138,8 +137,7 @@ TEST(InitiationBillingStoreTest, AFileBelowTheFloorIsRefused) {
 // A file the store could not read — a newer app's here — is never written over: this run's rows live in memory, every
 // save is refused, and the file stays as it was.
 TEST(InitiationBillingStoreTest, ANewerFileIsRefusedAndNeverWrittenOver) {
-  const auto dir = std::filesystem::temp_directory_path() /
-                   ("pp_initiation_billing_newer_" + std::to_string(::testing::UnitTest::GetInstance()->random_seed()));
+  const auto dir = std::filesystem::temp_directory_path() / ("pp_initiation_billing_newer_" + util::GenerateUuid());
   std::filesystem::remove_all(dir);
   std::filesystem::create_directories(dir);
   const std::string newer = R"({"schema_version":3,"peers":{"account:ann":{"state":"open"}},"later":true})";
@@ -160,15 +158,12 @@ TEST(InitiationBillingStoreTest, ANewerFileIsRefusedAndNeverWrittenOver) {
   std::filesystem::remove_all(dir);
 }
 
-// A stranger's price is its card's: the newest kept card says it; the relay's payment_required speaks over a card it
-// came after; the directory's entry and charge_required count only while no card is known.
+// A stranger's price is its card's: the newest kept card says it. A relay's payment_required, then the directory's entry
+// and charge_required, count only while no card is known.
 class PeerFloorTest : public ::testing::Test {
 protected:
   void SetUp() override {
-    dir_ = std::filesystem::temp_directory_path() /
-           ("pp_initiation_card_floor_" + std::to_string(::testing::UnitTest::GetInstance()->random_seed()) + "_" +
-            ::testing::UnitTest::GetInstance()->current_test_info()->name());
-    std::filesystem::remove_all(dir_);
+    dir_ = std::filesystem::temp_directory_path() / ("pp_initiation_card_floor_" + util::GenerateUuid());
     std::filesystem::create_directories(dir_);
     store_ = std::make_unique<InitiationBillingStore>(dir_.string());
     ASSERT_TRUE(store_->Load());
