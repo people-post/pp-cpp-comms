@@ -614,6 +614,10 @@ Object RelayWireSendRecordToJson(const RelayWireSendRecord& record) {
   return json;
 }
 
+size_t RelayRecordBytes(const RelayEnvelope& envelope) {
+  return DumpJson(RelayEnvelopeToApplicationJson(envelope)).size();
+}
+
 Roe<RelayWireSendRecord> RelayWireSendRecordFromEnvelope(const RelayEnvelope& envelope) {
   if (envelope.sender_contact_id.empty()) {
     return Error("Missing sender account for relay send");

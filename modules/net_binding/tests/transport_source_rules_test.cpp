@@ -10,8 +10,18 @@
 
 namespace {
 
+/**
+ * `relative`'s module is net_binding or one it builds on (cmake/PpComms.cmake). CI leaves this test out of a pull
+ * request that changes no such module, so a rule about any other module's source would not run when it is broken.
+ */
+bool IsOfAModuleBelow(const std::string& relative) {
+  const std::string below = std::string(",net_binding,") + PP_COMMS_BELOW_NET_BINDING + ",";
+  return below.find("," + relative.substr(0, relative.find('/')) + ",") != std::string::npos;
+}
+
 /** A source under modules/, its line ends made LF (a Windows checkout has CRLF). Empty when it cannot be read. */
 std::string ReadModuleSource(const std::string& relative) {
+  EXPECT_TRUE(IsOfAModuleBelow(relative)) << relative << " is of no module net_binding builds on";
   std::ifstream in(std::string(PP_COMMS_MODULES_DIR) + "/" + relative, std::ios::binary);
   if (!in) {
     return {};
@@ -77,6 +87,15 @@ void ExpectReadsOnlyTheGuest(const std::string& name, const std::string& body) {
   for (const char* forbidden : {"WithIoLock", "RunOnLane", "->Amp()", "Links()", "Reachability()"}) {
     EXPECT_FALSE(Contains(body, forbidden)) << name << " uses " << forbidden;
   }
+}
+
+TEST(TransportSourceRulesTest, OnlyAModuleBelowIsRead) {
+  EXPECT_TRUE(IsOfAModuleBelow("net_binding/PeerAccess.cpp"));
+  EXPECT_TRUE(IsOfAModuleBelow("peer_rpc/PeerPort.cpp"));
+  EXPECT_TRUE(IsOfAModuleBelow("messaging/hub/ConversationsHub.cpp"));
+  EXPECT_FALSE(IsOfAModuleBelow("calls/CallsFeature.cpp"));
+  EXPECT_FALSE(IsOfAModuleBelow("live/hub/LiveHub.cpp"));
+  EXPECT_FALSE(IsOfAModuleBelow("binding/PeerAccess.cpp"));
 }
 
 struct ReachRead {

@@ -63,7 +63,7 @@ Roe<ThreadMessage> ChatPayloadValidator::DecodeValidated(const std::vector<uint8
 }
 
 Roe<void> ChatPayloadValidator::ValidateOutboundText(const std::string& text) {
-  if (text.size() > kMaxComposeTextBytes) {
+  if (text.size() > kMaxSentTextBytes) {
     return Error("Message text exceeds compose limit");
   }
   return {};

@@ -165,7 +165,7 @@ Do **not** sign JSON dump. Build fixed binary bytes, then sign them with ML-DSA-
 
 Everything the receiver acts on is signed: the blob it decrypts (and, inside it, the group a group copy files into), the AutoKey session it may move to, and which device sent it and which device it is for.
 
-**Body shape (M022):** every envelope carries 1–8 copies (one per recipient device, at most one account copy); no envelope names a group; the control lane carries a copy per device or the account copy, as a direct record (M024). A group copy is a pairwise `e2e_public` message at the copy's `session_epoch` — its device pair's epoch, not a group's (G011): read and kept as a 1:1 message is (`ReconcileE2ePublicSession`); a group never selects, opens or writes a pair's session by any other epoch. Signer and parser refuse anything else, and unknown route kinds.
+**Body shape (M022):** every envelope carries 1–8 copies (one per recipient device, at most one account copy); no envelope names a group; the control lane carries a copy per device or the account copy, as a direct record (M024). A sealed envelope is at most 128 KiB on a relay (pp-specs `contracts/relay/AMP.md`, Limits): copies that do not fit together go in several envelopes of the same `message_id`, each signed and with its own `order_key`; a device reads the one with its copy and passes over the others (`delivery/RelayRecords.h`). A group copy is a pairwise `e2e_public` message at the copy's `session_epoch` — its device pair's epoch, not a group's (G011): read and kept as a 1:1 message is (`ReconcileE2ePublicSession`); a group never selects, opens or writes a pair's session by any other epoch. Signer and parser refuse anything else, and unknown route kinds.
 
 **Copy hash:**
 

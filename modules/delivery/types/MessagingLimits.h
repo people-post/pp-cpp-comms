@@ -6,10 +6,26 @@
 
 namespace pp::delivery {
 
+/**
+ * The most a text we send may have, a message's, a caption's or an edit's: bytes of UTF-8, checked before anything is
+ * stored. What a composer counts against.
+ */
+inline constexpr size_t kMaxSentTextBytes = 48 * 1024;
+/** The most a stored message's text has, a received one's too (an older app sends as much). */
 inline constexpr size_t kMaxComposeTextBytes = 64 * 1024;
+/** What a device still reads as one plaintext. What it sends stays within kMaxCopyPlaintextBytes. */
 inline constexpr size_t kMaxE2ePlaintextBytes = 128 * 1024;
 inline constexpr size_t kMaxRelayEnvelopeBytes = 256 * 1024;
 inline constexpr size_t kMaxRelayEnvelopeJsonBytes = 256 * 1024;
+/** What a relay keeps as one record: an envelope as it is sent (pp-specs contracts/relay/AMP.md, Limits). */
+inline constexpr size_t kMaxRelayRecordBytes = 128 * 1024;
+/**
+ * What a builder of large messages counts against: a plaintext of this size, sealed for one device, fits a relay record
+ * by itself with the largest account card beside it (relay_records_test.cpp builds that card), however many devices the
+ * recipient has. Nothing holds a send to it: a larger one goes as it is, and a relay that refuses it ends it. A text at
+ * its most is well within it, with the ranges it marks and what a group's copy adds.
+ */
+inline constexpr size_t kMaxCopyPlaintextBytes = 56 * 1024;
 inline constexpr size_t kMaxPollBatchMessages = 100;
 /** A group holds at most this many members (the owner's device checks it; a hard stop may come). */
 inline constexpr int kGroupMemberLimit = 50;

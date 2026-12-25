@@ -4,6 +4,7 @@
 #include "delivery/E2ePublicSessionKeys.h"
 #include "delivery/OutboundMessage.h"
 #include "delivery/ControlLaneEnvelope.h"
+#include "delivery/RelayRecords.h"
 #include "delivery/AutoKeyEstablishment.h"
 #include "core/crypto/CryptoUtil.h"
 #include "core/people/ContactIdentity.h"
@@ -196,31 +197,37 @@ Roe<void> ControlLane::Send(const std::string& peer_identity, const ThreadMessag
       params.sender_card = AccountCardToJson(*own);
     }
   }
-  params.order_key = NextOrderKey();
-  auto built = BuildControlLaneEnvelope(
-      params, control, [this](const std::vector<uint8_t>& bytes) { return identity_.SignDeviceBytes(bytes); });
-  if (!built) {
-    return built.error();
+  const std::vector<ControlLaneCopy> all = std::move(params.copies);
+  auto records = InRelayRecords(all.size(), [&](const CopyRange part) {
+    const auto first = all.begin() + static_cast<std::ptrdiff_t>(part.first);
+    params.copies.assign(first, first + static_cast<std::ptrdiff_t>(part.count));
+    params.order_key = NextOrderKey();
+    return BuildControlLaneEnvelope(
+        params, control, [this](const std::vector<uint8_t>& bytes) { return identity_.SignDeviceBytes(bytes); });
+  });
+  if (!records) {
+    return records.error();
   }
-  RelayEnvelope envelope = std::move(*built);
-  envelope.relay_wake_urgent = urgent;
-  if (urgent) {
-    envelope.relay_wake_hint = SanitizeWakeHint(SessionIdOf(control));
+  for (RelayEnvelope& envelope : *records) {
+    envelope.relay_wake_urgent = urgent;
+    if (urgent) {
+      envelope.relay_wake_hint = SanitizeWakeHint(SessionIdOf(control));
+    }
+    // Lane messages are useless once no family would take them: the relay drops them then, not after 90 days — but
+    // what the peer needs whenever it is back (`keep`: a relay grant) stays the relay's full window.
+    envelope.relay_ttl_s = keep ? 0 : LaneTtlSecondsOf(control);
+    const std::string message_id = envelope.message_id;
+    // Off the caller's thread, on the critical lane (signaling must not queue behind inbox polls); the relay when a
+    // route is known, and over a live link to the peer at once as well (an inbox can lag tens of seconds; the
+    // receiver's control lane takes the first copy). No row to mark: a relay failure is retried while fresh.
+    outbox_.Send(
+        DeliveryRequest{.envelope = std::move(envelope),
+                        .message_id = message_id,
+                        .amp_peer_key = peer_identity,
+                        .relay_recipient = relay_addressable ? std::optional<std::string>(peer_identity) : std::nullopt,
+                        .critical_lane = true,
+                        .control_window_ms = LaneRetryWindowMsOf(control)});
   }
-  // Lane messages are useless once no family would take them: the relay drops them then, not after 90 days — but
-  // what the peer needs whenever it is back (`keep`: a relay grant) stays the relay's full window.
-  envelope.relay_ttl_s = keep ? 0 : LaneTtlSecondsOf(control);
-  const std::string message_id = envelope.message_id;
-  // Off the caller's thread, on the critical lane (signaling must not queue behind inbox polls); the relay when a route
-  // is known, and over a live link to the peer at once as well (an inbox can lag tens of seconds; the receiver's
-  // control lane takes the first copy). No row to mark: a relay failure is retried while fresh.
-  outbox_.Send(
-      DeliveryRequest{.envelope = std::move(envelope),
-                      .message_id = message_id,
-                      .amp_peer_key = peer_identity,
-                      .relay_recipient = relay_addressable ? std::optional<std::string>(peer_identity) : std::nullopt,
-                      .critical_lane = true,
-                      .control_window_ms = LaneRetryWindowMsOf(control)});
   return {};
 }
 

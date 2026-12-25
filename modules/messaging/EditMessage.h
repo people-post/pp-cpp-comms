@@ -29,13 +29,8 @@ namespace pp::messaging {
 inline constexpr int64_t kEditWindowMs = 15 * 60'000;
 /** A receiver accepts an edit sent up to this much later still (clocks, a send queued at the last moment). */
 inline constexpr int64_t kEditArrivalSlackMs = 60'000;
-/** The new text's limit: a typed message's. */
+/** The new text's limit, one we take: a stored message's (ours: kMaxSentTextBytes). */
 inline constexpr size_t kMaxEditTextBytes = kMaxComposeTextBytes;
-/**
- * Room left under kMaxE2ePlaintextBytes beside an edit's ChatPayload: a group copy wraps it with the group id, roster
- * epoch and hash (GroupE2ePayloadCodec::EncodeCopyPlaintext), about a hundred bytes.
- */
-inline constexpr size_t kEditPayloadHeadroomBytes = 1024;
 
 /** `payload_json` keys of an edited message row. */
 inline constexpr const char* kEditedAtKey = "edited_at";
@@ -52,10 +47,8 @@ bool CanEditMessage(const ThreadMessage& message, ThreadKind thread_kind, int64_
 std::string BuildEditPayloadJson(const std::string& target_message_id, const std::string& text);
 
 /**
- * Whether an edit of `target_message_id` to `text` goes out in one payload: at most kMaxEditTextBytes, and its ChatPayload
- * as the send encodes it (ChatPayloadCodec::EncodeToRow: the text twice, top-level `text` and `value`) within
- * kMaxE2ePlaintextBytes less kEditPayloadHeadroomBytes. A typed message near the limit, or a long quote reply (its quote
- * is part of the text), fits as a message but not as an edit.
+ * Whether an edit of `target_message_id` to `text` goes out: at most a sent message's text (kMaxSentTextBytes), so what a
+ * person could send they can also edit.
  */
 bool EditFitsOnTheWire(const std::string& target_message_id, const std::string& text);
 
