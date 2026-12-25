@@ -11,7 +11,6 @@
 #include "conversation/InboundMembership.h"
 #include "conversation/testing/InMemoryConversationStore.h"
 #include "conversation/testing/InMemoryGroupStores.h"
-#include "conversation/tests/GroupChangeTestKit.h"
 #include "core/crypto/CryptoConstants.h"
 #include "core/net/SwitchableDirectoryClient.h"
 #include "core/net/testing/FakeRelaySigner.h"
@@ -428,71 +427,6 @@ TEST_F(OwnerBehindTest, WithoutACheckTheOwnersLaterStatementsPutItRight) {
   EXPECT_GT(State(alice).statement_epoch, newest);
   EXPECT_EQ(State(alice), State(bob));
   EXPECT_EQ(State(alice), State(carol));
-}
-
-/** A full group whose title is by someone who left again, with a member's older one behind it. */
-class FullGroupTest : public GroupPictureFlowTest {
-protected:
-  void SetUp() override {
-    GroupPictureFlowTest::SetUp();
-    ASSERT_TRUE(alice.roster.UpsertMember(kGroup, {.member_identity = zoe.Id(), .role = MemberRole::Member}));
-    ASSERT_TRUE(alice.groups.SignRoster(kGroup, {zoe.Id()}));
-    mail_.clear();
-    const GroupRosterStatement statement = group_roster_sync::Held(alice.Metadata()).value();
-    const GroupChange add = By(zoe, zoe.Add(yan.Id()));
-    const GroupChange title = By(yan, yan.Rename("Yan's", 9));
-    std::vector<GroupChange> changes = {add, title,
-                                        By(yan, yan.Leave({group_change::Id(add)}, {group_change::Id(title)})),
-                                        By(zoe, zoe.Rename("Zoe's", 5))};
-    while (changes.size() < group_roster_sync::kMaxHeldChanges) {
-      changes.push_back(By(zoe, zoe.LinkRevoke("none-" + std::to_string(changes.size()))));
-    }
-    for (Party* p : {&alice, &bob}) {
-      p->Hears(statement);
-      ASSERT_TRUE(group_roster_sync::HoldCarried(p->roster, changes, {}, util::NowUnixMs()));
-      auto applied = group_roster_sync::ApplyView(p->roster, kGroup, {}, util::NowUnixMs());
-      ASSERT_TRUE(applied);
-      p->groups.OnChangesApplied(kGroup, applied->newly_applied);
-      ASSERT_EQ(p->roster.ListGroupChanges(kGroup).value().size(), group_roster_sync::kMaxHeldChanges);
-      ASSERT_EQ(Title(*p), "Yan's");
-    }
-  }
-  static GroupChange By(const test::Person& who, GroupChange change) {
-    change.group_id = kGroup;
-    change = who.Signed(std::move(change));
-    change.signer_card = who.Card();
-    return change;
-  }
-  static std::string Title(Party& p) { return p.threads.FindGroupThread(kGroup).value()->title; }
-  static size_t Renames(Party& p) {
-    const auto lines = p.Lines();
-    return static_cast<size_t>(std::count(lines.begin(), lines.end(), GroupMembershipControlType::GroupRenamed));
-  }
-
-  test::Person& zoe = test::Named("zoe");
-  test::Person& yan = test::Named("yan");
-};
-
-TEST_F(FullGroupTest, WhenAnActOfOursMakesTheTitlesChangeGiveWayTheTitleStaysAndAnOlderOneGetsNoLine) {
-  const size_t lines = Renames(bob);
-  ASSERT_TRUE(bob.groups.SignPicture(kGroup, std::nullopt, {}));
-  EXPECT_EQ(Title(bob), "Yan's") << "no title goes back to an older one";
-  EXPECT_EQ(Renames(bob), lines);
-  ASSERT_TRUE(alice.groups.RemoveMemberByIdentity(kGroup, carol.id));
-  EXPECT_EQ(Title(alice), "Yan's");
-  EXPECT_EQ(group_roster_sync::Held(alice.Metadata())->title, "Yan's");
-}
-
-TEST_F(FullGroupTest, AndOneThatCountsNowGetsItsLineAndTheTitle) {
-  // At Bob's the title he kept is gone with a statement (its version started over): the one that counts now is Zoe's.
-  GroupMetadata metadata = bob.Metadata();
-  metadata.title = "Hikers";
-  metadata.title_version = 0;
-  ASSERT_TRUE(bob.roster.UpsertMetadata(metadata));
-  const size_t lines = Renames(bob);
-  ASSERT_TRUE(bob.groups.SignPicture(kGroup, std::nullopt, {}));
-  EXPECT_EQ(Title(bob), "Zoe's");
-  EXPECT_EQ(Renames(bob), lines + 1);
 }
 
 } // namespace

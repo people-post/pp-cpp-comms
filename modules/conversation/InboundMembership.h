@@ -273,7 +273,12 @@ private:
   Later later_;
   /** The changes of a burst, by group, in memory: what the store holds has always been through a recompute. */
   mutable std::mutex queue_mutex_;
-  mutable std::map<std::string, std::vector<Came>> queued_;
+  struct Waiting {
+    std::vector<Came> came;
+    /** When their timer is due (the spacer's clock). */
+    int64_t due = 0;
+  };
+  mutable std::map<std::string, Waiting> queued_;
   std::function<void(const GroupMembershipCodec::MemberJoinedEntry&)> on_roster_member_;
 };
 

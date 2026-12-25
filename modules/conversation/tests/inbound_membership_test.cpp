@@ -482,6 +482,23 @@ TEST_F(GroupBurstTest, WhateverElseComesABurstEndsWithItsTimerInTheSameFinish) {
   }
 }
 
+TEST_F(GroupBurstTest, ALostTimerIsSetAgainByWhatComesLater) {
+  Start();
+  SlowOne();
+  MembershipOutcome outcome;
+  ASSERT_TRUE(ReceiveChange(carol.Rename("T1", 1), carol, outcome));
+  ASSERT_EQ(waits.size(), 1u);
+  now += waits.front() + RecomputeSpacer::kMostMs; // due, and a while more: a busy runtime is not a lost one
+  ASSERT_TRUE(ReceiveChange(carol.Rename("T2", 2), carol, outcome));
+  EXPECT_EQ(waits.size(), 1u);
+  now += 1;
+  ASSERT_TRUE(ReceiveChange(carol.Rename("T3", 3), carol, outcome));
+  ASSERT_TRUE(ReceiveChange(carol.Rename("T4", 4), carol, outcome));
+  EXPECT_EQ(waits, (std::vector<int64_t>{100 * RecomputeSpacer::kRest, 0})) << "one more";
+  ASSERT_TRUE(TimeComes(outcome));
+  EXPECT_EQ(Title(), "T4");
+}
+
 TEST_F(GroupBurstTest, AStatementThatComesInABurstLeavesItsChangesTheirLines) {
   Start();
   SlowOne();
@@ -532,13 +549,13 @@ TEST_F(GroupBurstTest, WhatAChangeBringsIsKeptInABurstAsOutsideOne) {
 TEST_F(GroupBurstTest, ChangesByPeopleTheGroupDoesNotKnowTakeNoRoomInABurst) {
   Start();
   SlowOne();
-  constexpr size_t kMost = group_roster_sync::kMaxHeldChanges;
+  constexpr size_t kMost = group_roster_sync::kPlacesOfOthers;
   size_t taken = 0;
   for (uint64_t n = 0; n < kMost + 40; ++n) {
     MembershipOutcome outcome;
     taken += ReceiveChange(frank.Rename("F" + std::to_string(n), n + 1), frank, outcome) ? 1 : 0;
   }
-  EXPECT_EQ(taken, kMost) << "while there is room for all";
+  EXPECT_EQ(taken, kMost) << "a few places are theirs";
   MembershipOutcome queued;
   EXPECT_TRUE(ReceiveChange(alice.Rename("Alice's", 2), alice, queued));
   EXPECT_TRUE(ReceiveChange(carol.Leave(), carol, queued)) << "a leave and a removal are taken all the same";

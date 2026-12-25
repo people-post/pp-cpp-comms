@@ -25,6 +25,8 @@ public:
 
   explicit RecomputeSpacer(std::function<int64_t()> monotonic_ms) : now_(std::move(monotonic_ms)) {}
 
+  int64_t Now() const { return now_(); }
+
   /** How long the group's next recompute has to wait; 0: not at all. */
   int64_t WaitMs(const std::string& group_id) const {
     std::lock_guard lock(mutex_);

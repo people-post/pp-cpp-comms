@@ -33,10 +33,17 @@ std::optional<GroupRosterStatement> Held(const GroupMetadata& metadata);
 
 /**
  * At most this many unfolded changes per group, as many as a statement names (kMaxFolded), so that a fold is always of
- * all the owner holds. The accounts the statement or the roster lists come first: when the group is full, a change by
- * another gives way to theirs; with none left, a new one is refused until the owner folds.
+ * all the owner holds. A new one there is no place for is refused until the owner folds; none held is ever pushed out.
  */
 inline constexpr size_t kMaxHeldChanges = kMaxFolded;
+/**
+ * The last places are only for what takes a member out (TakesAMemberOut), and there is always one for it: each takes out
+ * someone who was in (at most kMaxGroupMembers) or whom an add held since brought in, and adds take the other places.
+ */
+inline constexpr size_t kPlacesToGetOut = 288;
+static_assert(kPlacesToGetOut >= kMaxGroupMembers + (kMaxHeldChanges - kPlacesToGetOut));
+/** Of the rest, accounts that are neither the statement's members nor on the roster add a new one while they have fewer. */
+inline constexpr size_t kPlacesOfOthers = 64;
 
 /** The changes a group holds, parsed (one that no longer parses is skipped; ApplyView drops it). */
 std::vector<GroupChange> HeldChanges(IGroupRosterStore& roster, const std::string& group_id);
@@ -78,23 +85,25 @@ enum class ChangeHeld {
   UnknownSigner,
 };
 
-/** Whether the group's statement (as a member or as removed) or its roster lists `account`; with none held, everyone. */
+/** Whether `account` is a member of the group's statement or on its roster; with no statement held, everyone is. */
 bool Lists(IGroupRosterStore& roster, const std::string& group_id, const std::string& account);
 
 /**
- * Whether `change` is news that takes someone out who is in the group now: their own leave, or a removal by someone who
- * may remove them; the first of its signer's held about them, not settled yet, and proved here, or straight from its
- * signer's account when no card to prove it is here. Each such one changes the roster, or comes once.
+ * Whether `change` takes someone out who is in the group now: their own leave, or a removal by someone who may remove
+ * them, that names every add held of them, from a device on its signer's card; the first of its signer's held about them,
+ * and not settled yet. So it does, or it is a leave straight from its signer whose card is not here (`from_signer`): that
+ * one waits for the card, once for each member.
  */
 bool TakesAMemberOut(IGroupRosterStore& roster, const GroupChange& change, bool from_signer,
                      const GroupCardLookup& cards, int64_t now_ms);
 
 /**
  * Keep `change` for its group as HoldChange decides, `line_shown` when its line is already written (our own). A copy
- * already held under its id is replaced only by one that carries the signer's card (it proves more).
+ * already held under its id is replaced only by one that carries the signer's card (it proves more). `from_signer`: it came
+ * straight from its signer's account (TakesAMemberOut).
  */
 Roe<ChangeHeld> HoldChange(IGroupRosterStore& roster, const GroupChange& change, const GroupCardLookup& cards,
-                           int64_t now_ms, bool line_shown = false);
+                           int64_t now_ms, bool line_shown = false, bool from_signer = false);
 
 /**
  * Changes that ride one message (a member check reply, a join bundle), each signer's card at most once: every change

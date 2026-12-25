@@ -8,12 +8,10 @@
 #include "common/ValueJson.h"
 
 #include <algorithm>
-#include <charconv>
 #include <limits>
 #include <set>
 #include <sstream>
 #include <unordered_map>
-#include <unordered_set>
 #include "conversation/types/Names.h"
 
 namespace pp::conversation {
@@ -57,21 +55,12 @@ std::optional<GroupChange> ParseChange(const StoredGroupChange& stored) {
   return std::move(*change);
 }
 
-/** The first 64 bits of a change's id, a hash: enough to tell those of one group apart. */
-uint64_t ShortId(const std::string& id) {
-  uint64_t value = 0;
-  (void)std::from_chars(id.data(), id.data() + std::min<size_t>(id.size(), 16), value, 16);
-  return value;
-}
-
 /** What is asked of every change held at once, without reading them all. */
 struct ChangeFacts {
   uint64_t base_epoch = 0;
   std::string signer;
   GroupChangeKind kind = GroupChangeKind::Add;
   std::string member;
-  /** The adds a leave names (ShortId). */
-  std::vector<uint64_t> adds;
 };
 
 /**
@@ -97,39 +86,19 @@ public:
     return Note(stored.change_id, *change);
   }
 
-  /** One whose line is written gave way: should it come again, it gets no second one (while this process runs). */
-  void GaveWay(const std::string& id) {
-    std::lock_guard lock(mutex_);
-    if (written_.size() >= kMost) {
-      written_.clear();
-    }
-    written_.insert(id);
-  }
-  bool HasItsLine(const std::string& id) {
-    std::lock_guard lock(mutex_);
-    return written_.contains(id);
-  }
-
   /** Those of `change`, whose id is `id`, known from the start: it was at hand. */
   ChangeFacts Note(const std::string& id, const GroupChange& change) {
     std::lock_guard lock(mutex_);
     if (facts_.size() >= kMost) {
       facts_.clear(); // all of them are read again once
     }
-    ChangeFacts facts{
-        .base_epoch = change.base_epoch, .signer = change.signer, .kind = change.kind, .member = change.member};
-    if (change.kind == GroupChangeKind::Leave) {
-      for (const std::string& add : change.adds) {
-        facts.adds.push_back(ShortId(add));
-      }
-    }
-    return facts_[id] = std::move(facts);
+    return facts_[id] = ChangeFacts{
+               .base_epoch = change.base_epoch, .signer = change.signer, .kind = change.kind, .member = change.member};
   }
 
 private:
   std::mutex mutex_;
   std::unordered_map<std::string, ChangeFacts> facts_;
-  std::unordered_set<std::string> written_;
 };
 
 KnownFacts& Facts() {
@@ -137,7 +106,7 @@ KnownFacts& Facts() {
   return facts;
 }
 
-/** The accounts the statement lists, as members or as removed, and those on the roster now; none with no statement. */
+/** The members the statement lists, and the accounts on the roster now; none with no statement. */
 std::optional<std::set<std::string>> Listed(IGroupRosterStore& roster, const GroupMetadata& metadata) {
   const std::optional<GroupRosterStatement> held = Held(metadata);
   const auto members = roster.ListMembers(metadata.group_id);
@@ -148,71 +117,42 @@ std::optional<std::set<std::string>> Listed(IGroupRosterStore& roster, const Gro
   for (const GroupRosterStatementMember& m : held->members) {
     listed.insert(m.identity);
   }
-  for (const GroupRemovedMember& r : held->removed) {
-    listed.insert(r.identity);
-  }
   for (const GroupRosterMember& m : *members) {
     listed.insert(m.member_identity);
   }
   return listed;
 }
 
-/**
- * Room for one more change by `signer` beside `stored`, which holds as many as a group may. The listed come first: one
- * by an account that is not listed gives way to theirs, of the one that has the most: its adds last, the others by the
- * highest id. A leave that undoes an add held here (one for each) never does: its signer would be back in the group, and
- * could leave again and again. There are no more of those than adds of the listed. False: there is no room.
- */
-Roe<bool> MakeRoom(IGroupRosterStore& roster, const GroupMetadata& metadata,
-                   const std::vector<StoredGroupChange>& stored, const std::string& signer) {
+/** Whether a group that holds `stored` has a place for `change` (kMaxHeldChanges says which are for what). */
+bool HasPlace(IGroupRosterStore& roster, const GroupMetadata& metadata, const std::vector<StoredGroupChange>& stored,
+              const GroupChange& change, const bool from_signer, const GroupCardLookup& cards, const int64_t now_ms) {
+  if (stored.size() >= kMaxHeldChanges) {
+    return false;
+  }
+  if (stored.size() >= kMaxHeldChanges - kPlacesToGetOut) {
+    return TakesAMemberOut(roster, change, from_signer, cards, now_ms);
+  }
+  if (stored.size() < kPlacesOfOthers) {
+    return true;
+  }
+  if (const auto in = roster.IsMember(metadata.group_id, change.signer); in && *in) {
+    return true;
+  }
   const std::optional<std::set<std::string>> listed = Listed(roster, metadata);
-  if (!listed || !listed->contains(signer)) {
-    return false;
+  if (!listed || listed->contains(change.signer)) {
+    return true;
   }
-  std::map<std::string, ChangeFacts> all;     // by id, so that of two leaves that undo one add the lower stays
-  std::map<uint64_t, std::string> brought_in; // the adds held, and whom each brings in
-  for (const StoredGroupChange& row : stored) {
-    all[row.change_id] = Facts().Of(row).value_or(ChangeFacts{.kind = GroupChangeKind::Rename});
-    if (all[row.change_id].kind == GroupChangeKind::Add) {
-      brought_in[ShortId(row.change_id)] = all[row.change_id].member;
-    }
-  }
-  std::map<std::string, std::vector<std::pair<int, std::string>>> others;
-  for (const auto& [id, facts] : all) {
-    if (listed->contains(facts.signer)) {
-      continue;
-    }
-    bool undoes = false;
-    for (const uint64_t add : facts.adds) {
-      const auto in = brought_in.find(add);
-      if (in != brought_in.end() && in->second == facts.signer) {
-        brought_in.erase(in);
-        undoes = true;
-      }
-    }
-    if (!undoes) {
-      others[facts.signer].emplace_back(facts.kind == GroupChangeKind::Add ? 0 : 1, id);
-    }
-  }
-  if (others.empty()) {
-    return false;
-  }
-  const auto most = std::max_element(others.begin(), others.end(),
-                                     [](const auto& a, const auto& b) { return a.second.size() < b.second.size(); });
-  const std::string goes = std::max_element(most->second.begin(), most->second.end())->second;
-  if (std::any_of(stored.begin(), stored.end(),
-                  [&goes](const StoredGroupChange& row) { return row.change_id == goes && row.line_shown; })) {
-    Facts().GaveWay(goes);
-  }
-  if (auto dropped = roster.DeleteGroupChanges(metadata.group_id, {goes}); !dropped) {
-    return dropped.error();
-  }
-  return true;
+  const auto others = std::count_if(stored.begin(), stored.end(), [&listed](const StoredGroupChange& row) {
+    const std::optional<ChangeFacts> facts = Facts().Of(row);
+    return !facts || !listed->contains(facts->signer);
+  });
+  return static_cast<size_t>(others) < kPlacesOfOthers;
 }
 
-/** TitleHeld, with `view` computed over `held`. */
-GroupTitleHeld TitleOver(const GroupMetadata& metadata, const GroupRosterStatement& held, const GroupRosterView& view) {
-  const bool counts = group_title::Counts(metadata.title_version, held.title_version);
+/** TitleHeld, with `view` computed over `held`; `gone`: what the kept one stood on is. */
+GroupTitleHeld TitleOver(const GroupMetadata& metadata, const GroupRosterStatement& held, const GroupRosterView& view,
+                         const bool gone = false) {
+  const bool counts = !gone && group_title::Counts(metadata.title_version, held.title_version);
   if (counts && (view.title.empty() || view.title_version < metadata.title_version)) {
     return {.title = metadata.title, .version = metadata.title_version};
   }
@@ -416,18 +356,28 @@ bool TakesAMemberOut(IGroupRosterStore& roster, const GroupChange& change, const
     return false;
   }
   const auto stored = roster.ListGroupChanges(change.group_id);
-  if (!stored || std::any_of(stored->begin(), stored->end(), [&change](const StoredGroupChange& row) {
-        const std::optional<ChangeFacts> facts = Facts().Of(row);
-        return facts && facts->signer == change.signer && facts->kind == change.kind && facts->member == change.member;
-      })) {
+  if (!stored) {
     return false;
+  }
+  for (const StoredGroupChange& row : *stored) {
+    const std::optional<ChangeFacts> facts = Facts().Of(row);
+    const bool same =
+        facts && facts->signer == change.signer && facts->kind == change.kind && facts->member == change.member;
+    const bool brings_in = facts && facts->kind == GroupChangeKind::Add && facts->member == out;
+    if (same || (brings_in && std::find(change.adds.begin(), change.adds.end(), row.change_id) == change.adds.end())) {
+      return false; // not the first, or an add it does not name keeps them in
+    }
   }
   if (const auto held = Held(**metadata); held && Settles(*held, group_change::Id(change), change.base_epoch)) {
     return false;
   }
   const std::vector<CheckedGroupChange> checked = CheckChanges({change}, cards, now_ms);
-  return !checked.empty() && (checked.front().proof == GroupChangeProof::Proved ||
-                              (from_signer && checked.front().proof == GroupChangeProof::NoCard));
+  if (checked.empty()) {
+    return false;
+  }
+  const CheckedGroupChange& one = checked.front();
+  return (one.proof == GroupChangeProof::Proved && one.device_current) ||
+         (leave && from_signer && one.proof == GroupChangeProof::NoCard);
 }
 
 std::vector<GroupChange> HeldChanges(IGroupRosterStore& roster, const std::string& group_id) {
@@ -480,9 +430,17 @@ Roe<GroupViewApplied> ApplyView(IGroupRosterStore& roster, const std::string& gr
     }
   }
   GroupRosterView view = ComputeRosterChecked(*held, CheckChanges(changes, cards, now_ms), now_ms);
-  // A title kept out of the statement's reach is not what the chat goes on showing.
-  const bool counts = group_title::Counts(metadata->title_version, held->title_version);
-  const GroupTitleHeld kept{.title = metadata->title, .version = counts ? metadata->title_version : 0};
+  // The title kept here stands on a rename held, a statement or the owner's message. It gives way when it is out of the
+  // statement's reach, and when its rename is dropped as too old: no other device shows it, or none will for long.
+  const bool gone = std::any_of(changes.begin(), changes.end(), [&view, &metadata](const GroupChange& c) {
+    if (c.kind != GroupChangeKind::Rename || c.title_version != metadata->title_version || c.title != metadata->title) {
+      return false;
+    }
+    const GroupChangeVerdict* verdict = view.Verdict(group_change::Id(c));
+    return verdict && verdict->reason == GroupChangeReason::TooOld;
+  });
+  const bool stands = !gone && group_title::Counts(metadata->title_version, held->title_version);
+  const GroupTitleHeld kept{.title = metadata->title, .version = stands ? metadata->title_version : 0};
   if (auto settled = SettleHeld(roster, group_id, *stored, unreadable, view, kept, applied); !settled) {
     return settled.error();
   }
@@ -497,7 +455,7 @@ Roe<GroupViewApplied> ApplyView(IGroupRosterStore& roster, const std::string& gr
   updated.owner_identity = held->owner_identity;
   updated.roster_epoch = held->roster_epoch;
   updated.policy.preset = held->preset;
-  GroupTitleHeld title = TitleOver(updated, *held, view);
+  GroupTitleHeld title = TitleOver(updated, *held, view, gone);
   updated.title = std::move(title.title);
   updated.title_version = title.version;
   if (updated.title != now->title) {
@@ -516,7 +474,7 @@ Roe<GroupViewApplied> ApplyView(IGroupRosterStore& roster, const std::string& gr
 }
 
 Roe<ChangeHeld> HoldChange(IGroupRosterStore& roster, const GroupChange& change, const GroupCardLookup& cards,
-                           const int64_t now_ms, const bool line_shown) {
+                           const int64_t now_ms, const bool line_shown, const bool from_signer) {
   auto lock = IGroupRosterStore::LockForUpdate();
   auto metadata = roster.LoadMetadata(change.group_id);
   if (!metadata) {
@@ -537,14 +495,8 @@ Roe<ChangeHeld> HoldChange(IGroupRosterStore& roster, const GroupChange& change,
   }
   const auto had =
       std::find_if(stored->begin(), stored->end(), [&](const StoredGroupChange& row) { return row.change_id == id; });
-  if (had == stored->end() && stored->size() >= kMaxHeldChanges) {
-    const auto room = MakeRoom(roster, **metadata, *stored, change.signer);
-    if (!room) {
-      return room.error();
-    }
-    if (!*room) {
-      return ChangeHeld::Refused;
-    }
+  if (had == stored->end() && !HasPlace(roster, **metadata, *stored, change, from_signer, cards, now_ms)) {
+    return ChangeHeld::Refused;
   }
   const ChangeHeld held = checked.front().proof == GroupChangeProof::Proved ? ChangeHeld::Proved : ChangeHeld::NoCard;
   if (had != stored->end()) {
@@ -562,7 +514,7 @@ Roe<ChangeHeld> HoldChange(IGroupRosterStore& roster, const GroupChange& change,
                         .change_id = id,
                         .change_json = DumpJson(group_change::ToJson(change)),
                         .received_at = now_ms,
-                        .line_shown = line_shown || (had != stored->end() ? had->line_shown : Facts().HasItsLine(id))};
+                        .line_shown = line_shown || (had != stored->end() && had->line_shown)};
   if (auto kept = roster.UpsertGroupChange(row); !kept) {
     return kept.error();
   }
@@ -579,7 +531,12 @@ Roe<void> HoldCarried(IGroupRosterStore& roster, const std::vector<GroupChange>&
       carried.emplace(change.signer, *change.signer_card);
     }
   }
-  for (GroupChange change : changes) {
+  // What takes people out last: it has places of its own, and leaves the others to the rest.
+  std::vector<GroupChange> ordered = changes;
+  std::stable_partition(ordered.begin(), ordered.end(), [](const GroupChange& c) {
+    return c.kind != GroupChangeKind::Leave && c.kind != GroupChangeKind::Remove;
+  });
+  for (GroupChange& change : ordered) {
     if (auto card = carried.find(change.signer); !change.signer_card && card != carried.end()) {
       change.signer_card = card->second;
     }

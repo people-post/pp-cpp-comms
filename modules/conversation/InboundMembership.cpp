@@ -192,24 +192,27 @@ bool InboundMembership::Queues(const std::string& group_id) const {
 Roe<void> InboundMembership::Queue(Came came, const int64_t wait_ms) const {
   const std::string group_id = came.change.group_id;
   const bool listed = group_roster_sync::Lists(group_roster_, group_id, came.change.signer);
-  bool first = false;
+  const int64_t now = spacer_.Now();
+  bool set_timer = false;
   {
     std::lock_guard lock(queue_mutex_);
-    std::vector<Came>& queue = queued_[group_id];
-    if (queue.size() >= group_roster_sync::kMaxHeldChanges) { // as many as a group holds, the listed first there too
-      const auto gives_way =
-          listed ? std::find_if(queue.rbegin(), queue.rend(), [](const Came& one) { return !one.listed; })
-                 : queue.rend();
-      if (gives_way == queue.rend()) {
-        return Error("group_change: too many of the group's changes wait");
-      }
-      queue.erase(std::next(gives_way).base());
+    Waiting& waiting = queued_[group_id];
+    // The places of a group's changes, but those for what takes a member out: that never queues.
+    const auto others =
+        std::count_if(waiting.came.begin(), waiting.came.end(), [](const Came& one) { return !one.listed; });
+    if (waiting.came.size() >= group_roster_sync::kMaxHeldChanges - group_roster_sync::kPlacesToGetOut ||
+        (!listed && static_cast<size_t>(others) >= group_roster_sync::kPlacesOfOthers)) {
+      return Error("group_change: too many of the group's changes wait");
     }
-    first = queue.empty();
+    // A timer long overdue is lost (the runtime was torn down and went on): this change sets another.
+    set_timer = waiting.came.empty() || now > waiting.due + RecomputeSpacer::kMostMs;
+    if (set_timer) {
+      waiting.due = now + wait_ms;
+    }
     came.listed = listed;
-    queue.push_back(std::move(came));
+    waiting.came.push_back(std::move(came));
   }
-  if (first) {
+  if (set_timer) {
     later_(group_id, wait_ms);
   }
   return {};
@@ -218,7 +221,7 @@ Roe<void> InboundMembership::Queue(Came came, const int64_t wait_ms) const {
 std::vector<InboundMembership::Came> InboundMembership::TakeQueued(const std::string& group_id) const {
   std::lock_guard lock(queue_mutex_);
   auto queued = queued_.extract(group_id);
-  return queued ? std::move(queued.mapped()) : std::vector<Came>{};
+  return queued ? std::move(queued.mapped().came) : std::vector<Came>{};
 }
 
 Roe<bool> InboundMembership::TakeInQueued(const std::string& group_id, MembershipOutcome* outcome) const {
@@ -242,22 +245,21 @@ Roe<InboundMembership::Taken> InboundMembership::TakeIn(const std::string& group
   if (auto in = group_roster_.IsMember(group_id, local_account); !in || !*in) {
     return taken; // we are out since these queued
   }
-  bool failed = false;
   auto applied = spacer_.Run(group_id, [&]() -> Roe<group_roster_sync::GroupViewApplied> {
     const auto lock = IGroupRosterStore::LockForUpdate(); // what is held has been through the view, for everyone else
     for (Came& one : all) {
-      auto held = group_roster_sync::HoldChange(group_roster_, one.change, sender_.AccountCards(), now_ms);
+      auto held = group_roster_sync::HoldChange(group_roster_, one.change, sender_.AccountCards(), now_ms, false,
+                                                one.from == one.change.signer);
       one.held = held ? *held : group_roster_sync::ChangeHeld::Refused;
       if (!held) {
-        failed = true;
         log().warning << "group change not kept group_id=" << group_id << ": " << held.error().message;
       }
       if (one.held == group_roster_sync::ChangeHeld::Refused) {
         taken.refused.insert(group_change::Id(one.change));
       }
     }
-    if (taken.refused.size() == all.size() && !failed) { // failed: another may have given way first
-      return group_roster_sync::GroupViewApplied{};      // the group is as it was
+    if (taken.refused.size() == all.size()) {
+      return group_roster_sync::GroupViewApplied{}; // the group is as it was
     }
     return group_roster_sync::ApplyView(group_roster_, group_id, sender_.AccountCards(), now_ms);
   });
