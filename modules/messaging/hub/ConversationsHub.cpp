@@ -2528,6 +2528,8 @@ void ConversationsHub::WireRelayGrants() {
            },
        .peer = [peers = grant_peers_.get()](
                    const std::string& account) { return peers->Granted(account) && !peers->IsBlocked(account); }});
+  mesh_messaging_->SetTied(
+      [peers = grant_peers_.get()](const std::string& account) { return peers->Granted(account); });
   // Invites to node relays (node_invite): the opening a line in the 1:1 chat with the other account, sent, held and
   // retried as any message; nothing more travels (the relay holds membership). A contact not blocked may be invited
   // to a relay we own. The invitee's chat with the owner also keeps Local lines of what paying for the relay came to.

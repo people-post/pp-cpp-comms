@@ -11,6 +11,7 @@
 #include "core/payment/PaymentPromiseStore.h"
 #include "messaging/CardAsk.h"
 #include "messaging/CardAskGate.h"
+#include "messaging/CardShowGate.h"
 #include "messaging/PeerUpdateMarks.h"
 #include "messaging/CopyAsk.h"
 #include "messaging/FileAsk.h"
@@ -267,8 +268,14 @@ public:
   std::optional<ContentRef> AskedFileReference(const FileAsk& ask, const std::string& asker_account);
   /** The main device of `account` as its card lists it (the first); none without a card. */
   std::optional<std::string> MainDeviceOf(const std::string& account);
-  /** Another account asks for our newer card (`card_ask`): the device named sends it (`device_list`). */
+  /**
+   * Another account asks for our newer card (`card_ask`): the device named sends it (`device_list`), as often as
+   * CardShowGate lets it.
+   */
   void AnswerCardAsk(const std::string& to_device, const std::string& asker_account);
+  /** Whether we have a tie with an account: a contact, or in a group with us. None: with nobody. Set before messaging runs. */
+  void SetTied(std::function<bool(const std::string& account)> tied) { tied_ = std::move(tied); }
+  bool Tied(const std::string& account) const { return tied_ && tied_(account); }
   /**
    * The network's transports on the running network (RecordsNetwork::Attach: direct chat, the account cards, chat
    * history, chat blobs); the chat sync and the card exchange take them. False: none attached (no network, or not
@@ -634,8 +641,8 @@ private:
   CardAskGate card_ask_gate_; // under card_asks_mutex_
   /**
    * A verified lane message from `account` this device could not read (no copy for it, or an account copy that did not
-   * open) — tell it our card (`device_list`), so its next message has a copy for this device. At most once per account
-   * per kShowCardGapMs. The message itself is not asked for: signaling is stale by then.
+   * open) — tell it our card (`device_list`), so its next message has a copy for this device, as often as CardShowGate
+   * lets it. The message itself is not asked for: signaling is stale by then.
    */
   void ShowCardTo(const std::string& account);
   /**
@@ -643,8 +650,13 @@ private:
    * for one (RelayReceivePipeline::ReplayHeldControl) are checked again on a worker, and followed up as on arrival.
    */
   void ReplayHeldControl(const std::string& account);
-  static constexpr int64_t kShowCardGapMs = 10 * 60 * 1000;
-  std::map<std::string, int64_t> cards_shown_; // account → when last told, monotonic (under card_asks_mutex_)
+  /**
+   * Counts one card to `account`, in card_show_gate_ and with a mark that outlives this run (CardShownMark); false: not
+   * now. Reads the address book and the rosters.
+   */
+  bool MaySendCardTo(const std::string& account);
+  CardShowGate card_show_gate_; // under card_asks_mutex_
+  std::function<bool(const std::string& account)> tied_;
   /** A message of ours someone asked about, its thread, and the asking device as the asker's card lists it. */
   struct AskedMessage {
     Thread thread;

@@ -446,16 +446,20 @@ void MeshDeliveryOrchestrator::ShowCardTo(const std::string& account) {
   if (account.empty() || own_cards_.SignedOut()) {
     return;
   }
+  const auto card = own_cards_.Card(util::NowUnixMs());
+  if (!card) {
+    return;
+  }
   {
     std::lock_guard lock(card_asks_mutex_);
-    const int64_t now = util::MonotonicNowMs();
-    auto [it, fresh] = cards_shown_.try_emplace(account, now);
-    if (!fresh && now - it->second < kShowCardGapMs) {
-      return;
+    if (card_show_gate_.ShownTo(account, card->issued_at, util::MonotonicNowMs())) {
+      return; // each message it sends that we cannot read comes here
     }
-    it->second = now;
   }
   AppRuntime::PostWorkerNormal([this, account]() {
+    if (!MaySendCardTo(account)) {
+      return;
+    }
     if (auto sent = delivery_.Lane().Send(account, DeviceListNotice(), false, true); !sent) {
       log().info << "card not shown to " << pp::logging::LogId(account) << ": " << sent.error().message;
       return;
@@ -465,10 +469,34 @@ void MeshDeliveryOrchestrator::ShowCardTo(const std::string& account) {
   });
 }
 
+bool MeshDeliveryOrchestrator::MaySendCardTo(const std::string& account) {
+  const int64_t now_ms = util::NowUnixMs();
+  const auto card = own_cards_.Card(now_ms);
+  if (!card) {
+    return false;
+  }
+  const bool tied = Tied(account);
+  {
+    std::lock_guard lock(card_asks_mutex_);
+    if (!card_show_gate_.Allow(account, tied, card->issued_at, util::MonotonicNowMs())) {
+      return false;
+    }
+  }
+  if (control_lane_seen_) {
+    // An earlier run may have sent it. Not readable: this run's count alone.
+    const auto first = control_lane_seen_->FirstSight(account, CardShownMark(card->issued_at, now_ms), now_ms);
+    return !first || *first;
+  }
+  return true;
+}
+
 void MeshDeliveryOrchestrator::AnswerCardAsk(const std::string& to_device, const std::string& asker_account) {
   auto self = own_cards_.DevicePeerId();
   if (!self || *self != to_device) {
     return; // the device named answers (its siblings hold the same list)
+  }
+  if (!MaySendCardTo(asker_account)) {
+    return;
   }
   if (auto sent = delivery_.Lane().Send(asker_account, DeviceListNotice(), false, true); !sent) {
     log().info << "card not sent to " << pp::logging::LogId(asker_account) << ": " << sent.error().message;
