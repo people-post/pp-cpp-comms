@@ -67,6 +67,8 @@ public:
    * account reads the same way: our card is kept among the others.
    */
   bool HasFeatures(const std::string& account_id, uint32_t features);
+  /** Its newest card asks for no payment from a stranger; false without a card, or with a price on it. */
+  bool FreeByCard(const std::string& account_id);
   /** Fetch `account_id`'s newest card and give its relays (blocking, bounded). */
   std::vector<AccountCardRelay> Refresh(const std::string& account_id);
   /** For the relay sends (RelaySendCoordinator::SetRoutes); valid while this lives. */

@@ -231,6 +231,18 @@ RelaySendCoordinator::Try RelaySendCoordinator::TryRelay(const AccountCardRelay&
   if (IsNetworkCode(failure, Err::Network::RecipientNotRegistered)) {
     return Try::Stale;
   }
+  if (IsNetworkCode(failure, Err::Network::PaymentRequired)) {
+    std::function<bool(const std::string&)> free_by_card;
+    {
+      std::lock_guard lock(mutex_);
+      free_by_card = routes_.free_by_card;
+    }
+    if (free_by_card && free_by_card(envelope.recipient_account_id.value_or(""))) {
+      log().warning << "relay send: " << pp::delivery::RelayKeyForLog(RelayOriginKey(relay.origin))
+                    << " asks for payment, the recipient's card for none; the next relay of the list";
+      return Try::AgainstTheCard; // not unhealthy: it may know a newer card than ours
+    }
+  }
   return Try::Answer; // the relay's answer for this recipient (a price, a quota, a refusal)
 }
 
@@ -294,7 +306,11 @@ RelaySendCoordinator::Pass RelaySendCoordinator::SendAlong(const std::vector<Acc
       continue;
     }
     ++tried;
-    if (outcome == Try::FailedItself) {
+    if (outcome == Try::AgainstTheCard) {
+      if (!failed_itself) {
+        pass.result = std::move(sent); // the answer when no other takes it: the card is fetched again then
+      }
+    } else if (outcome == Try::FailedItself) {
       failed_itself = true;
       pass.result = std::move(sent);
     } else if (++stale == tried) {

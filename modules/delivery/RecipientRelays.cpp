@@ -129,6 +129,11 @@ bool RecipientRelays::HasFeatures(const std::string& account_id, const uint32_t 
   return kept && *kept && (*kept)->newest_card && AccountHasFeatures(*(*kept)->newest_card, features);
 }
 
+bool RecipientRelays::FreeByCard(const std::string& account_id) {
+  auto kept = keys_.Kept(account_id);
+  return kept && *kept && KeptInitiationFloor(**kept) == 0;
+}
+
 std::vector<AccountCardRelay> RecipientRelays::Refresh(const std::string& account_id) {
   if (!AskDevices(account_id)) {
     AskDirectories(account_id);
@@ -142,6 +147,7 @@ RelayRoutes RecipientRelays::Routes() {
       .refresh_relays_of = [this](const std::string& account_id) { return Refresh(account_id); },
       .amp_relays_of = [this](const std::string& account_id) { return AmpOf(account_id); },
       .delivery_of = [this](const std::string& account_id) { return DeliveryOf(account_id); },
+      .free_by_card = [this](const std::string& account_id) { return FreeByCard(account_id); },
   };
 }
 

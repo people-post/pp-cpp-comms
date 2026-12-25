@@ -198,33 +198,38 @@ TEST_F(PeerFloorTest, TheCardsFloorOverTheDirectorysAndChargeRequireds) {
   EXPECT_EQ(store_->Get("account:bob").floor_minor, 0) << "the newest card: free again";
 }
 
-TEST_F(PeerFloorTest, TheRelaysPriceSpeaksUntilANewerCardIsKept) {
+// A relay's price is its own word: against a card that asks for none it changes nothing, the pair stays open.
+TEST_F(PeerFloorTest, TheCardsPriceStandsWhateverARelaySays) {
   cards_["account:bob"] = {.floor_minor = 0, .issued_at = 100};
-  auto refresh = store_->SetRelayFloor("account:bob", 9);
-  ASSERT_TRUE(refresh);
-  EXPECT_TRUE(*refresh) << "the relay says another price than our card: refresh the card";
-  EXPECT_EQ(store_->Get("account:bob").floor_minor, 9) << "the relay reads the card the peer registered";
+  ASSERT_TRUE(store_->MarkOpen("account:bob"));
+  ASSERT_TRUE(store_->RelayAsksPayment("account:bob", 9));
+  EXPECT_EQ(store_->Get("account:bob").floor_minor, 0);
+  EXPECT_TRUE(store_->IsOpen("account:bob"));
 
-  cards_["account:bob"] = {.floor_minor = 0, .issued_at = 100}; // the refresh found no newer card
-  EXPECT_EQ(store_->Get("account:bob").floor_minor, 9);
-  cards_["account:bob"] = {.floor_minor = 9, .issued_at = 150};
-  EXPECT_EQ(store_->Get("account:bob").floor_minor, 9) << "the newer card agrees";
-  cards_["account:bob"] = {.floor_minor = 4, .issued_at = 300};
-  EXPECT_EQ(store_->Get("account:bob").floor_minor, 4) << "a card newer than the relay's answer speaks over it";
+  cards_["account:bob"] = {.floor_minor = 4, .issued_at = 300}; // the card fetched again: they do charge
+  ASSERT_TRUE(store_->RelayAsksPayment("account:bob", 9));
+  EXPECT_EQ(store_->Get("account:bob").floor_minor, 4) << "their price, not the relay's";
+  EXPECT_FALSE(store_->IsOpen("account:bob"));
+}
 
-  refresh = store_->SetRelayFloor("account:bob", 4);
-  ASSERT_TRUE(refresh);
-  EXPECT_FALSE(*refresh) << "the relay agrees with our card: nothing to refresh";
+// What an app before this kept: a relay's price over a card.
+TEST_F(PeerFloorTest, ARelaysPriceKeptOverACardGivesWayToTheCard) {
+  std::ofstream(dir_ / "initiation_billing.json")
+      << R"({"schema_version":2,"peers":{"account:bob":{"state":"closed","floor_minor":0,"offer_minor":0,)"
+      << R"("currency":"pp_credit","relay_floor_minor":9,"relay_floor_card_issued_at":100}}})";
+  ASSERT_TRUE(store_->Load());
+  EXPECT_EQ(store_->Get("account:bob").floor_minor, 9) << "no card known";
+  cards_["account:bob"] = {.floor_minor = 0, .issued_at = 100};
+  EXPECT_EQ(store_->Get("account:bob").floor_minor, 0);
 }
 
 TEST_F(PeerFloorTest, WithNoCardTheRelaysPriceOverTheDirectorysAndItIsKept) {
   ASSERT_TRUE(store_->SetFloor("account:carol", 0));
-  auto refresh = store_->SetRelayFloor("account:carol", 5);
-  ASSERT_TRUE(refresh);
-  EXPECT_TRUE(*refresh) << "no card known: worth fetching";
+  ASSERT_TRUE(store_->RelayAsksPayment("account:carol", 5));
   EXPECT_EQ(store_->Get("account:carol").floor_minor, 5);
+  EXPECT_FALSE(store_->IsOpen("account:carol"));
   ASSERT_TRUE(store_->SetFloor("account:carol", 0)); // the directory's entry again
-  EXPECT_EQ(store_->Get("account:carol").floor_minor, 5) << "the relay's answer is the authority";
+  EXPECT_EQ(store_->Get("account:carol").floor_minor, 5) << "it answered later";
 
   InitiationBillingStore reopened(dir_.string());
   ASSERT_TRUE(reopened.Load());
@@ -234,7 +239,7 @@ TEST_F(PeerFloorTest, WithNoCardTheRelaysPriceOverTheDirectorysAndItIsKept) {
     const auto found = cards_.find(peer);
     return found == cards_.end() ? std::nullopt : std::optional<InitiationCardFloor>(found->second);
   });
-  EXPECT_EQ(reopened.Get("account:carol").floor_minor, 2) << "any card kept after the relay's answer is newer";
+  EXPECT_EQ(reopened.Get("account:carol").floor_minor, 2) << "a card, once known";
 }
 
 } // namespace

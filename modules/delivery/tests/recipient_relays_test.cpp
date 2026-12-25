@@ -120,6 +120,19 @@ TEST_F(RecipientRelaysTest, AnAccountHasAFeatureWhenItsNewestCardSaysEveryDevice
       << "every bit asked of";
 }
 
+TEST_F(RecipientRelaysTest, AnAccountIsFreeWhenItsNewestCardAsksForNothing) {
+  const RelayRoutes routes = relays_->Routes();
+  EXPECT_FALSE(routes.free_by_card(bob_.account_id)) << "no card";
+  AccountCard card = BobsCard(1000, {kOurs});
+  ASSERT_TRUE(keys_->AddAccountCard(card, 10'000, "device"));
+  EXPECT_TRUE(routes.free_by_card(bob_.account_id));
+  card.initiation_floor = 5;
+  card.issued_at = 2000;
+  card = SignAccountCard(card, [this](const ByteVector& bytes) { return bob_.Sign(bytes); }).value();
+  ASSERT_TRUE(keys_->AddAccountCard(card, 10'000, "device"));
+  EXPECT_FALSE(routes.free_by_card(bob_.account_id));
+}
+
 TEST_F(RecipientRelaysTest, AStartingRelayNamesNoRelayId) {
   relays_->SetStartingRelays([](const std::string&) { return Origins({kLocators}); });
   const auto relays = relays_->Of(bob_.account_id);

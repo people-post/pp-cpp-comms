@@ -6,6 +6,7 @@
 #include "core/sockets/testing/ScriptedHttpServer.h"
 #include "core/error/AppError.h"
 #include "delivery/HttpRelayClient.h"
+#include "delivery/OutboundMessage.h"
 #include "core/net/certificate/RelayOrigins.h"
 
 #include "core/crypto/TypedBlob.h"
@@ -160,6 +161,7 @@ protected:
       bobs_relays_ = bobs_newest_relays_;
       return Card(bobs_relays_);
     };
+    routes.free_by_card = [this](const std::string& account) { return account == kBob && bob_is_free_; };
     coordinator_.SetRoutes(std::move(routes));
   }
 
@@ -170,6 +172,9 @@ protected:
     }
     return relay;
   }
+
+  /** Bob's newest card asks a stranger for nothing. */
+  bool bob_is_free_ = false;
 
   std::vector<std::string> Tried() {
     std::vector<std::string> tried = *log_;
@@ -564,6 +569,40 @@ TEST(CardAheadTest, ASlowRelayHoldsNothingBackAtAnother) {
   other.join();
   EXPECT_TRUE(slow);
   EXPECT_TRUE(left_meanwhile);
+}
+
+// Bob's card, which he signed, asks for nothing. A relay that asks for payment for him is passed over.
+TEST_F(RelaySendCoordinatorTest, ARelayThatAsksForPaymentAgainstTheCardLeavesItToTheNext) {
+  bobs_relays_ = {kBobsA, kBobsB};
+  bob_is_free_ = true;
+  Relay(kBobsA)->AnswerAlways(Price());
+  EXPECT_TRUE(coordinator_.Send(EnvelopeTo(kBob)));
+  EXPECT_EQ(Tried(), (std::vector<std::string>{kBobsA, kBobsB}));
+  EXPECT_TRUE(coordinator_.Send(EnvelopeTo(kBob)));
+  EXPECT_EQ(Tried(), (std::vector<std::string>{kBobsA, kBobsB})) << "it keeps its place: not a relay that failed";
+}
+
+TEST_F(RelaySendCoordinatorTest, APriceIsTheAnswerWhenTheCardHasOneOrNoRelayTakesIt) {
+  bobs_relays_ = {kBobsA, kBobsB};
+  Relay(kBobsA)->AnswerAlways(Price());
+  Roe<void> sent = coordinator_.Send(EnvelopeTo(kBob)); // a price on his card, or no card
+  ASSERT_FALSE(sent);
+  EXPECT_TRUE(RelayPaymentRequired(sent.error()));
+  EXPECT_EQ(Tried(), (std::vector<std::string>{kBobsA}));
+
+  bob_is_free_ = true;
+  for (const Error& other : {Price(), NotHere()}) { // his card may be older than theirs
+    Relay(kBobsB)->AnswerAlways(other);
+    sent = coordinator_.Send(EnvelopeTo(kBob));
+    ASSERT_FALSE(sent);
+    EXPECT_TRUE(RelayPaymentRequired(sent.error()));
+    EXPECT_EQ(Tried(), (std::vector<std::string>{kBobsA, kBobsB}));
+  }
+  EXPECT_TRUE(refreshed_.empty());
+  Relay(kBobsB)->AnswerAlways(Down());
+  sent = coordinator_.Send(EnvelopeTo(kBob));
+  ASSERT_FALSE(sent);
+  EXPECT_FALSE(RelayPaymentRequired(sent.error())) << "it may carry it later";
 }
 
 } // namespace

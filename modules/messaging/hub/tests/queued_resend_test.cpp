@@ -868,8 +868,7 @@ TEST_F(StoredResendTest, AnotherRefusalReasonDoesNotHoldTheChat) {
 // recipient that charges takes it without a payment, and a stranger quota's refusal leaves it queued, no line.
 TEST_F(StoredResendTest, AFactIsNeverChargedAndNeverHoldsTheChat) {
   InitiationBillingStore billing(dir_.string());
-  ASSERT_TRUE(billing.SetRelayFloor(bob_.account_id, 100));
-  ASSERT_TRUE(billing.MarkClosed(bob_.account_id));
+  ASSERT_TRUE(billing.RelayAsksPayment(bob_.account_id, 100));
   mesh_->SetInitiationBillingStore(&billing);
   relay_->SetRefusal(kStrangerQuota);
   ThreadMessage fact = OurFact("fact", MessageDelivery::Failed, util::NowUnixMs() - 1000);
@@ -954,8 +953,7 @@ TEST_F(StoredResendTest, AResendInARestoredPairStartsItsNextEpochFirstAndThePeer
 // queued.
 TEST_F(StoredResendTest, ARecipientThatChargesRefusesAResendAsItRefusesANewSend) {
   InitiationBillingStore billing(dir_.string());
-  ASSERT_TRUE(billing.SetRelayFloor(bob_.account_id, 100)); // the relay's payment_required
-  ASSERT_TRUE(billing.MarkClosed(bob_.account_id));
+  ASSERT_TRUE(billing.RelayAsksPayment(bob_.account_id, 100)); // no card known here: the relay's word
   mesh_->SetInitiationBillingStore(&billing);
 
   auto fresh = mesh_->SendUserMessage(chat_.id, "new", SendRelayOptions{});
@@ -974,6 +972,47 @@ TEST_F(StoredResendTest, ARecipientThatChargesRefusesAResendAsItRefusesANewSend)
   EXPECT_EQ(Delivery(chat_.id, "queued"), MessageDelivery::Failed) << "red, not left queued";
   EXPECT_FALSE(mesh_->SendStartedMs("queued"));
   EXPECT_TRUE(relay_->Sent().empty()) << "nothing went to the relay";
+  mesh_->SetInitiationBillingStore(nullptr);
+}
+
+// A relay refuses for a price. What Bob charges is on the card he signed: it asks for nothing, so the message ends red, and
+// the next ones still go. When his card has a price, they are held before anything is stored.
+TEST_F(StoredResendTest, ARelaysPriceHoldsNoSendThatTheCardLetsGo) {
+  InitiationBillingStore billing(dir_.string());
+  billing.SetCardFloors([this](const std::string& peer) -> std::optional<InitiationCardFloor> {
+    const auto kept = keys_.Kept(peer);
+    const auto floor = kept && *kept ? KeptInitiationFloor(**kept) : std::nullopt;
+    return floor ? std::optional<InitiationCardFloor>({.floor_minor = *floor, .issued_at = (*kept)->issued_at})
+                 : std::nullopt;
+  });
+  mesh_->SetInitiationBillingStore(&billing);
+  const Error price = AppError::Network(Err::Network::PaymentRequired, "initiation_floor=100");
+  relay_->SetRefusal(price);
+  const auto refused = mesh_->SendUserMessage(chat_.id, "one", SendRelayOptions{});
+  ASSERT_TRUE(refused);
+  Drain();
+  Drain(); // the card is fetched again on a worker
+  EXPECT_EQ(Delivery(chat_.id, refused->id), MessageDelivery::Failed);
+  EXPECT_TRUE(billing.IsOpen(bob_.account_id));
+  relay_->SetRefusal(std::nullopt);
+  const auto next = mesh_->SendUserMessage(chat_.id, "two", SendRelayOptions{});
+  ASSERT_TRUE(next) << next.error().message;
+  Drain();
+  EXPECT_EQ(Delivery(chat_.id, next->id), MessageDelivery::Relayed);
+
+  AccountCard card = bob_.DeviceCard();
+  card.initiation_floor = 7;
+  card.issued_at = util::NowUnixMs();
+  card = SignAccountCard(card, [this](const ByteVector& bytes) { return bob_.Sign(bytes); }).value();
+  ASSERT_TRUE(keys_.AddAccountCard(card, util::NowUnixMs(), "test"));
+  relay_->SetRefusal(price);
+  ASSERT_TRUE(mesh_->SendUserMessage(chat_.id, "three", SendRelayOptions{}));
+  Drain();
+  Drain();
+  EXPECT_FALSE(billing.IsOpen(bob_.account_id));
+  EXPECT_EQ(billing.Get(bob_.account_id).floor_minor, 7) << "his price, not the relay's 100";
+  EXPECT_FALSE(mesh_->SendUserMessage(chat_.id, "four", SendRelayOptions{}));
+  relay_->SetRefusal(std::nullopt);
   mesh_->SetInitiationBillingStore(nullptr);
 }
 

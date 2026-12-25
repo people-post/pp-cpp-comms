@@ -47,6 +47,11 @@ struct RelayRoutes {
    * one copy; a stranger's always stops at the first relay that takes it. None: none held.
    */
   std::function<bool(const std::string& recipient_account_id)> grant_held;
+  /**
+   * The recipient charges nothing, by its newest kept card. A relay that asks for payment all the same speaks against what
+   * they signed: the next relay is tried. None, or false (no card, a price on it): the relay's refusal is the answer.
+   */
+  std::function<bool(const std::string& recipient_account_id)> free_by_card;
 };
 
 /**
@@ -153,7 +158,15 @@ private:
     bool not_registered_everywhere = false;
   };
   /** How one relay's try ended, for the pass. */
-  enum class Try { Sent, Answer, FailedItself, Stale, Skipped };
+  enum class Try {
+    Sent,
+    Answer,
+    FailedItself,
+    Stale,
+    Skipped,
+    /** It asks for payment for one whose card asks for none (RelayRoutes::free_by_card). */
+    AgainstTheCard,
+  };
 
   std::vector<AccountCardRelay> ListFor(const std::string& recipient, bool to_self);
   /**
