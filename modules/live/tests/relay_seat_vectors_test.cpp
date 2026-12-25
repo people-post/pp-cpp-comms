@@ -30,8 +30,9 @@ const VectorFile kFile{PP_MEDIA_RELAY_SEAT_VECTORS_PATH, "PP_WRITE_MEDIA_RELAY_S
 
 constexpr char kCallsLabel[] = "call_relay_seat";
 constexpr char kShowsLabel[] = "broadcast_relay_seat";
-constexpr char kRelayA[] = "12D3KooWVectorRelayA";
-constexpr char kRelayB[] = "12D3KooWVectorRelayB";
+// Two PeerIds as a relay has them (pp-cpp-crypto's golden ones, crypto/PeerId.h).
+constexpr char kRelayA[] = "QmTWkSQAcGsETogTFKrPJ3GzdHG3vP9UwXVyp2HeK9YBvP";
+constexpr char kRelayB[] = "QmeKYz9h9AozszFqAkRzwxx4xGheEMYRVrLHuh7EMG7Bie";
 constexpr char kCall[] = "call:00000000-0000-4000-8000-000000000001";
 constexpr char kShow[] = "live:show:00ff";
 
