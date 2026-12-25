@@ -361,12 +361,12 @@ def heard_tones(state):
     return {x["heard"]["tone"] for x in state.get("media", {}).get("streams", []) if x.get("heard", {}).get("tone")}
 
 
-def hears(node, others):
-    """`node` hears the tone of each of `others` that sends one (True when `node` has no hearing check)."""
+def hears(node, others, state):
+    """`node`, by its `state`, hears the tone of each of `others` that sends one (True when it has no hearing check)."""
     if node.tone is None:
         return True
     want = {o.tone for o in others if o.tone is not None}
-    return want <= heard_tones(node.state())
+    return want <= heard_tones(state)
 
 
 def expect_heard(s, nodes, within=0):
@@ -375,10 +375,11 @@ def expect_heard(s, nodes, within=0):
     end = time.monotonic() + within
     for node in nodes:
         others = [o for o in nodes if o is not node]
-        while not hears(node, others) and time.monotonic() < end:
+        state = node.state()  # one answer decides, and is the one reported: the next may say another thing
+        while not hears(node, others, state) and time.monotonic() < end:
             time.sleep(0.25)
-        state = node.state()
-        s.expect(f"{node.name}: hears the others", hears(node, others),
+            state = node.state()
+        s.expect(f"{node.name}: hears the others", hears(node, others, state),
                  {"heard": sorted(heard_tones(state)), "media": state.get("media", {})})
 
 

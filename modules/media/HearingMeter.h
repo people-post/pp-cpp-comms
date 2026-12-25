@@ -33,7 +33,11 @@ public:
    * can say a tone is.
    */
   void Feed(const int16_t* pcm, size_t samples, int64_t now_ms);
-  Reading Read() const { return reading_; }
+  /**
+   * What is heard at `now_ms`. With nothing fed for kHoldMs the tone is no longer heard: the last one before the audio
+   * stopped (a process the system suspended) is not read as heard until new audio comes.
+   */
+  Reading Read(int64_t now_ms) const;
 
 private:
   static constexpr int kRate = 48000;

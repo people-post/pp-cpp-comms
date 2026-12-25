@@ -34,7 +34,7 @@ HearingMeter::Reading Meter(const std::vector<int16_t>& pcm, const int64_t start
     const size_t n = std::min<size_t>(960, pcm.size() - at);
     meter.Feed(pcm.data() + at, n, start_ms + static_cast<int64_t>(at / 48));
   }
-  return meter.Read();
+  return meter.Read(start_ms + static_cast<int64_t>(pcm.size() / 48));
 }
 
 TEST(HearingMeterTest, EachParticipantsToneIsToldApart) {
@@ -64,14 +64,29 @@ TEST(HearingMeterTest, TheToneIsHeldOverAShortGapAndDroppedAfterALongOne) {
   const auto tone = Render(media_testing::Tone(680), 300);
   const std::vector<int16_t> quiet(48 * 300, 0);
   meter.Feed(tone.data(), tone.size(), 1000);
-  ASSERT_EQ(meter.Read().tone_hz, 680);
-  const int64_t heard_since = meter.Read().since_ms;
+  ASSERT_EQ(meter.Read(1000).tone_hz, 680);
+  const int64_t heard_since = meter.Read(1000).since_ms;
   meter.Feed(quiet.data(), quiet.size(), 1300); // under kHoldMs
-  EXPECT_EQ(meter.Read().tone_hz, 680);
-  EXPECT_EQ(meter.Read().since_ms, heard_since);
+  EXPECT_EQ(meter.Read(1300).tone_hz, 680);
+  EXPECT_EQ(meter.Read(1300).since_ms, heard_since);
   meter.Feed(quiet.data(), quiet.size(), 2000);
   meter.Feed(quiet.data(), quiet.size(), 2400);
-  EXPECT_EQ(meter.Read().tone_hz, 0);
+  EXPECT_EQ(meter.Read(2400).tone_hz, 0);
+}
+
+// Read before anything new is fed: the clock alone ends what was heard before the audio stopped.
+TEST(HearingMeterTest, AToneIsNotHeardOnceNothingWasFedForTheHold) {
+  HearingMeter meter;
+  const auto tone = Render(media_testing::Tone(680), 300);
+  meter.Feed(tone.data(), tone.size(), 1000);
+  EXPECT_EQ(meter.Read(1000 + HearingMeter::kHoldMs - 1).tone_hz, 680);
+  const HearingMeter::Reading after = meter.Read(1000 + HearingMeter::kHoldMs);
+  EXPECT_EQ(after.tone_hz, 0);
+  EXPECT_EQ(after.since_ms, 1000 + HearingMeter::kHoldMs);
+  // The next audio's first slot says the same of it.
+  meter.Feed(tone.data(), 960, 4000);
+  EXPECT_EQ(meter.Read(4000).tone_hz, 0);
+  EXPECT_EQ(meter.Read(4000).since_ms, after.since_ms);
 }
 
 // Nothing fed for longer than the hold (a mic that gave nothing, packets that stopped) is a gap: the tone heard before
@@ -82,17 +97,17 @@ TEST(HearingMeterTest, AToneIsNotHeardAgainAfterAGapUntilAFreshWindowCarriesIt) 
   for (size_t at = 0; at < tone.size(); at += 960) {
     meter.Feed(tone.data() + at, 960, 1000 + static_cast<int64_t>(at / 48));
   }
-  ASSERT_EQ(meter.Read().tone_hz, 680);
+  ASSERT_EQ(meter.Read(1300).tone_hz, 680);
   // 700 ms with nothing fed, then the first 20 ms slot: no window has ended, and the old reading is gone.
   const int64_t resumed = 1300 + HearingMeter::kHoldMs + 100;
   meter.Feed(tone.data(), 960, resumed);
-  EXPECT_EQ(meter.Read().tone_hz, 0);
-  EXPECT_EQ(meter.Read().since_ms, 1280 + HearingMeter::kHoldMs) << "not heard since the hold ran out";
+  EXPECT_EQ(meter.Read(resumed).tone_hz, 0);
+  EXPECT_EQ(meter.Read(resumed).since_ms, 1280 + HearingMeter::kHoldMs) << "not heard since the hold ran out";
   // A full window of the tone after the gap: heard again.
   for (int slot = 1; slot <= 5; ++slot) {
     meter.Feed(tone.data() + (960 * slot), 960, resumed + (20 * slot));
   }
-  EXPECT_EQ(meter.Read().tone_hz, 680);
+  EXPECT_EQ(meter.Read(resumed + 100).tone_hz, 680);
 }
 
 // Through the engines: Opus, the jitter buffer, the mix and the denoiser on the way.

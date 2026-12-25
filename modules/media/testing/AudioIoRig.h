@@ -68,7 +68,6 @@ private:
   mutable std::mutex mu_;
   HearingMeter meter_;
   std::vector<int16_t> silence_;
-  int64_t fed_ms_ = 0;
   std::optional<std::chrono::steady_clock::time_point> gap_from_; // the last packet since ResetGap
   int64_t max_gap_ms_ = 0;
   int64_t min_gap_ms_ = -1;

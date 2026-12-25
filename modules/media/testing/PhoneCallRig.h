@@ -49,7 +49,6 @@ private:
   mutable std::mutex rx_mu_;
   OpusDecoder* decoder_ = nullptr;
   HearingMeter meter_;
-  int64_t last_fed_ms_ = 0;
   std::atomic<bool> running_{false};
   std::thread sender_;
 };
