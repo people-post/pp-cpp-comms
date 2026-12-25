@@ -11,6 +11,8 @@
 #include "core/people/DirectoryShadowCache.h"
 #include "messaging/hub/InboxController.h"
 #include "messaging/hub/MeshDeliveryOrchestrator.h"
+#include "delivery/testing/InMemoryDeliveryStores.h"
+#include "core/people/RelayGrantSigner.h"
 #include "messaging/hub/PeerDisplaySources.h"
 #include "conversation/GroupRosterSync.h"
 #include "core/net/testing/MockOrgBackendClients.h"
@@ -1012,7 +1014,21 @@ TEST_F(StoredResendTest, ARelaysPriceHoldsNoSendThatTheCardLetsGo) {
   EXPECT_FALSE(billing.IsOpen(bob_.account_id));
   EXPECT_EQ(billing.Get(bob_.account_id).floor_minor, 7) << "his price, not the relay's 100";
   EXPECT_FALSE(mesh_->SendUserMessage(chat_.id, "four", SendRelayOptions{}));
+
+  // His grant, signed too, lets us in for nothing: a relay that asks all the same closes no pair.
+  InMemoryRelayGrantStore grants;
+  mesh_->SetRelayGrantStore(&grants);
+  ASSERT_TRUE(grants.PutReceived(
+      IssueRelayGrant(bob_.account_id, identity_.Get()->account_id, util::NowUnixMs(), [this](const ByteVector& bytes) {
+        return bob_.Sign(bytes);
+      }).value()));
+  ASSERT_TRUE(billing.MarkOpen(bob_.account_id));
+  ASSERT_TRUE(mesh_->SendUserMessage(chat_.id, "five", SendRelayOptions{}));
+  Drain();
+  Drain();
+  EXPECT_TRUE(billing.IsOpen(bob_.account_id));
   relay_->SetRefusal(std::nullopt);
+  mesh_->SetRelayGrantStore(nullptr);
   mesh_->SetInitiationBillingStore(nullptr);
 }
 

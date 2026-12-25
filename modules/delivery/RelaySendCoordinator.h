@@ -49,9 +49,12 @@ struct RelayRoutes {
   std::function<bool(const std::string& recipient_account_id)> grant_held;
   /**
    * The recipient charges nothing, by its newest kept card. A relay that asks for payment all the same speaks against what
-   * they signed: the next relay is tried. None, or false (no card, a price on it): the relay's refusal is the answer.
+   * they signed, as it does when we hold their grant (grant_held): the next relay is tried. Against the card, it may also know a
+   * newer one: the card is fetched again. Neither held: the relay's refusal is the answer.
    */
   std::function<bool(const std::string& recipient_account_id)> free_by_card;
+  /** Fetch the recipient's newest card for the sends after this one; returns at once. None: it is not fetched. */
+  std::function<void(const std::string& recipient_account_id)> refresh_later;
 };
 
 /**
@@ -156,6 +159,8 @@ private:
      * the recipient's list is stale.
      */
     bool not_registered_everywhere = false;
+    /** A relay asked for payment for one whose kept card asks for none. */
+    bool against_the_card = false;
   };
   /** How one relay's try ended, for the pass. */
   enum class Try {
@@ -164,8 +169,8 @@ private:
     FailedItself,
     Stale,
     Skipped,
-    /** It asks for payment for one whose card asks for none (RelayRoutes::free_by_card). */
-    AgainstTheCard,
+    /** It asks for payment for one whose card asks for none, or whose grant we hold (RelayRoutes::free_by_card). */
+    AgainstWhatTheySigned,
   };
 
   std::vector<AccountCardRelay> ListFor(const std::string& recipient, bool to_self);
@@ -180,6 +185,12 @@ private:
   bool Unusable(const std::string& recipient, const AccountCardRelay& relay);
   /** Sends into one relay; what came of it (`result` holds the send's answer). */
   Try TryRelay(const AccountCardRelay& relay, const RelayEnvelope& envelope, Roe<void>& result);
+  bool FreeByCard(const std::string& recipient) const;
+  /**
+   * Has the recipient's newest card fetched for the sends after this one (RelayRoutes::refresh_later), at most once per
+   * kRefreshAgainAfterMs per recipient.
+   */
+  void FetchCardForLater(const std::string& recipient);
   std::shared_ptr<IRelayClient> Preferred() const;
   std::vector<AccountCardRelay> OurRelayEntries() const;
   /**
@@ -187,6 +198,8 @@ private:
    * it runs). The fallback (our preferred relay) when it lists none.
    */
   std::vector<AccountCardRelay> NewestListOf(const std::string& recipient);
+  /** Requires `mutex_`. `recipient`'s card is fetched now. */
+  void NoteRefresh(const std::string& recipient);
   int64_t Now() const;
 
   mutable std::mutex mutex_;

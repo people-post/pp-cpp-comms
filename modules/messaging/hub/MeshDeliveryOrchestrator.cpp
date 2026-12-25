@@ -288,18 +288,27 @@ void MeshDeliveryOrchestrator::NotePaymentRequired(const std::string& recipient,
   // devices first, then the directories, and what it says holds the next sends or lets them go. With no card to be had, the
   // relay's word does.
   log().info << "relay refused a stranger's send: " << pp::logging::LogId(recipient) << " charges floor=" << floor;
-  AppRuntime::PostWorkerNormal([this, recipient, floor]() {
+  AppRuntime::PostWorkerNormal(copies_lifetime_.Bind([this, recipient, floor]() {
     (void)delivery_.Recipients().Refresh(recipient);
-    if (!initiation_billing_) {
-      return;
+    if (!initiation_billing_ || delivery_.RelayGrants().GrantFor(recipient)) {
+      return; // whose grant we hold does not charge us, whatever their relays say
     }
     if (auto noted = initiation_billing_->RelayAsksPayment(recipient, floor); !noted) {
       log().warning << "a relay's price not noted: " << noted.error().message;
     }
     if (on_messages_changed_) {
-      AppRuntime::PostUI([this]() { on_messages_changed_(); });
+      AppRuntime::PostUI(copies_lifetime_.Bind([this]() { on_messages_changed_(); }));
     }
-  });
+  }));
+}
+
+RelayRoutes MeshDeliveryOrchestrator::RecipientRelayRoutes() {
+  RelayRoutes routes = delivery_.RecipientRelayRoutes();
+  routes.refresh_later = [this](const std::string& recipient) {
+    AppRuntime::PostWorkerNormal(
+        copies_lifetime_.Bind([this, recipient]() { (void)delivery_.Recipients().Refresh(recipient); }));
+  };
+  return routes;
 }
 
 std::optional<Object> MeshDeliveryOrchestrator::OwnCardJson() {
