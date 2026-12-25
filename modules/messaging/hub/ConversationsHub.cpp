@@ -69,7 +69,6 @@
 #include "common/runtime/AppRuntime.h"
 #include "common/SettledWait.h"
 #include "core/people/ContactAddressDisclosure.h"
-#include "core/people/MeshHopPolicy.h"
 #include "common/StartupTiming.h"
 #include "common/Utilities.h"
 

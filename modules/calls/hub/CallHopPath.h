@@ -15,7 +15,6 @@
 #include "live/hub/LiveRelayCaps.h"
 #include "calls/SoftMigrateLogic.h"
 #include "core/people/IContactBook.h"
-#include "core/people/MeshHopPolicy.h"
 #include "calls/types/ICallMediaKeyStore.h"
 #include "live/hub/LiveHopService.h"
 #include "calls/hub/CallHopPathHostPorts.h"

@@ -77,7 +77,6 @@
 #include "delivery/hub/RelayAccess.h"
 #include "core/net/RelayRegistrationsWorkflow.h"
 #include "core/net/ProfileIconClient.h"
-#include "core/people/MeshHopPolicy.h"
 #include "core/payment/PaymentPromiseStore.h"
 #include "core/payment/PaymentPromiseLifecycle.h"
 #include "pricing/PaymentPromiseWireCodec.h"
