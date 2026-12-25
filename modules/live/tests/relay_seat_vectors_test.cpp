@@ -89,15 +89,17 @@ Value KeyRow(const char* name, const uint8_t first, const char* label, const std
 Object BuildVectors() {
   Object file;
   file.set("format", "pp media relay seat vectors v1");
-  file.set("about", "A seat at a media relay, control v2 (contracts/media/MEDIA_FRAMES.md, Seats and keys), from fixed "
-                    "inputs: the epoch secret of a media key under each product's label, a session's name at a relay, "
-                    "and a seat's key there. `_wire` is the base64url text a frame carries.");
+  file.set("about",
+           "A seat at a media relay, control v2 (contracts/media/MEDIA_FRAMES.md, Seats and keys), from fixed "
+           "inputs: the epoch secret of a media key under each product's label, a session's name at a relay, "
+           "and a seat's key there. `_wire` is the base64url text a frame carries.");
   file.set("epoch_secrets", ArrayValue({SecretRow("a call's first epoch", 0x00, kCallsLabel),
                                         SecretRow("a call's next epoch", 0x20, kCallsLabel),
                                         SecretRow("a show, from the same key as the call's", 0x00, kShowsLabel)}));
-  file.set("names", ArrayValue({NameRow("a call at relay A", kCall, kRelayA), NameRow("the call at relay B", kCall, kRelayB),
-                                NameRow("a show at relay A", kShow, kRelayA),
-                                NameRow("a session id beyond ASCII", "live:caf\xc3\xa9", kRelayA)}));
+  file.set("names",
+           ArrayValue({NameRow("a call at relay A", kCall, kRelayA), NameRow("the call at relay B", kCall, kRelayB),
+                       NameRow("a show at relay A", kShow, kRelayA),
+                       NameRow("a session id beyond ASCII", "live:caf\xc3\xa9", kRelayA)}));
   file.set("seat_keys", ArrayValue({KeyRow("a call's first epoch at relay A", 0x00, kCallsLabel, kCall, kRelayA),
                                     KeyRow("its next epoch at relay A", 0x20, kCallsLabel, kCall, kRelayA),
                                     KeyRow("its first epoch at relay B", 0x00, kCallsLabel, kCall, kRelayB),
@@ -130,7 +132,8 @@ TEST(RelaySeatKeysTest, RefusesWhatNoSeatCanHave) {
   EXPECT_FALSE(RelaySeatKeyAt(secret, std::string(65536, 'x'), name));
   EXPECT_TRUE(RelaySeatKeyAt(secret, kRelayA, name));
   const RelayEpochSecret taken = std::move(secret);
-  EXPECT_FALSE(RelaySeatKeyAt(secret, kRelayA, name)) << "a secret moved away is none"; // NOLINT(bugprone-use-after-move)
+  EXPECT_FALSE(RelaySeatKeyAt(secret, kRelayA, name))
+      << "a secret moved away is none"; // NOLINT(bugprone-use-after-move)
   EXPECT_TRUE(taken.IsSet());
 }
 

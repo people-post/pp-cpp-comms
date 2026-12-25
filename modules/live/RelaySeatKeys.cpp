@@ -37,8 +37,9 @@ Roe<RelayEpochSecret> RelayEpochSecretOf(const std::span<const uint8_t> media_ke
   if (media_key.size() != kRelaySeatSecretBytes || label.empty()) {
     return Error("relay seat: a media key is not 32 bytes, or its label is empty");
   }
-  auto secret = RelayEpochSecret::Filled(
-      [&](const std::span<uint8_t> out) { return crypto::HkdfSha256(Bytes(kSecretSalt), media_key, Bytes(label), out); });
+  auto secret = RelayEpochSecret::Filled([&](const std::span<uint8_t> out) {
+    return crypto::HkdfSha256(Bytes(kSecretSalt), media_key, Bytes(label), out);
+  });
   if (!secret) {
     return Error("relay seat: the epoch secret was not derived");
   }
