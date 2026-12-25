@@ -54,7 +54,7 @@ Dogfood / codebase board for **this week**. Stable code map: [docs/architecture/
 | Area | State |
 |------|-------|
 | Topology | N≥3 → sticky initiator `RankMediaHops` → quote/attach → `call_sfu_attach` |
-| Hop pick | Contacts ∪ org seed via `MeshHopPolicy`; PreferInCall; needs dialable **multiaddr** until L1 peerstore |
+| Hop pick | Contacts ∪ org seed via `LiveMediaHopRank`; PreferInCall; needs dialable **multiaddr** until L1 peerstore |
 | Budgets / framing | ↑/↓ budgets (V022) + the relay's generic framing on SFU path |
 | **m2 teardown** | libdatachannel unlinked; `CallP2pSignalingBridge` deleted; libp2p-only 1:1 |
 

@@ -69,7 +69,6 @@
 #include "common/runtime/AppRuntime.h"
 #include "common/SettledWait.h"
 #include "core/people/ContactAddressDisclosure.h"
-#include "core/people/MeshHopPolicy.h"
 #include "common/StartupTiming.h"
 #include "common/Utilities.h"
 
@@ -3851,7 +3850,7 @@ ContactShareResult ConversationsHub::ShareContactStaged(const std::string& threa
   return result;
 }
 
-mesh::IDirectoryClient& ConversationsHub::Directory() {
+core::IDirectoryBackend& ConversationsHub::Directory() {
   return relays_.Directory();
 }
 

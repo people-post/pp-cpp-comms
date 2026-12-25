@@ -2,7 +2,7 @@
 
 #include "live/hub/LiveHopPlan.h"
 #include "core/people/IContactBook.h"
-#include "core/people/MeshHopPolicy.h"
+#include "mesh/types/MeshHopTypes.h"
 #include "live/hub/LiveHopRelayDeps.h"
 
 #include <string>

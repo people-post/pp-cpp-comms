@@ -8,7 +8,7 @@
 
 #include "delivery/types/SystemControl.h"
 
-#include "core/types/MeshConfig.h"
+#include "core/product/MeshConfig.h"
 #include "conversation/types/GroupTypes.h"
 #include "core/people/AccountStateCodec.h"
 #include "core/net/HttpLockerClient.h"
@@ -77,7 +77,6 @@
 #include "delivery/hub/RelayAccess.h"
 #include "core/net/RelayRegistrationsWorkflow.h"
 #include "core/net/ProfileIconClient.h"
-#include "core/people/MeshHopPolicy.h"
 #include "core/payment/PaymentPromiseStore.h"
 #include "core/payment/PaymentPromiseLifecycle.h"
 #include "pricing/PaymentPromiseWireCodec.h"
@@ -395,7 +394,7 @@ public:
   /** The peer sessions (null before messaging is ready). */
   IPeerSessionStore* PeerSessions();
   ProfileSecretsEngine* Secrets();
-  mesh::IDirectoryClient& Directory();
+  core::IDirectoryBackend& Directory();
   ContactCardExchange& ContactCards();
   /** This account's card, text form (`pp-card-v1:`): Account ID, nickname, devices. */
   Roe<std::string> OwnContactLocator();

@@ -674,7 +674,7 @@ History: [V021](../../projects/p2p-av-calls/DECISIONS.md#v021--blind-media-forwa
 | `CallHopAttachLogic` | Attach-wait poll (**no TimeoutLeave while migrate in flight**); fan-out detail with empty `quote_id`; publisher stream id; hop-hint owner decision |
 | `ParticipantLivenessWatch` / `PublisherFrameFreshness` | V067: 3 s → reconnecting, 30 s → gone, our side's pauses and sleep, fresh frames only; cut off ourselves → ask back in ([§ Participant liveness](#participant-liveness-v067)) |
 | `LiveKeyRing` (live's `lib/live`) | V068: which epoch seals and which open ([§ Media key rotation](#media-key-rotation-v003-v068)) |
-| `MeshHopPolicy` (people) | Contact∪seed rank; `ExcludeSelfHop` — calls orders the group hop itself (`PreferLocalMediaHop`, `DurableRelaysFirst` in `live/hub/LiveHopPlan`) |
+| `LiveMediaHopRank` (live/hub) | Contact∪seed rank; `ExcludeSelfHop` — calls orders the group hop itself (`PreferLocalMediaHop`, `DurableRelaysFirst` in `live/hub/LiveHopPlan`) |
 
 ### 1. `CallHopPath` (feature adapter)
 Responsibilities:
@@ -1014,7 +1014,8 @@ resume: change 1), A3 (`stopping_`: E and the path's Stopped).
 | `modules/calls/CallControlCodec.*` | Wire JSON for call controls |
 | `modules/calls/CallGuests.*` | V062: guests in a group's call — who may bring one, whose roster entry is taken, what a `call_remove` is taken as and whose removal is taken (`TakesRemovalFrom`, MC007 6), the Guest label, who is offered "Add {name} to the group" (pure, over `CallGroupStanding`) |
 | `modules/calls/CallRemovedSet.*` | MC007: a call's removed set — a counter per identity, merged by the larger, the next removal and lift, the bound (pure) |
-| pp-cpp-core `core/people/MeshHopPolicy.*` | Contact∪seed hop rank / ExcludeSelfHop |
+| `modules/live/hub/LiveMediaHopRank.*` | Contact∪seed hop rank / ExcludeSelfHop |
+| pp-cpp-mesh `mesh/reach/relays/` | The hop list, the relay-set rules, the node reputation |
 | pp-cpp-mesh `l4/media_relay/serve/MediaRelayServer.*` | Blind SFU |
 
 The app's files (presenters, GUI, platform) are not listed here.

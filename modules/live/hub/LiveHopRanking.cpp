@@ -1,9 +1,14 @@
 #include "live/hub/LiveHopRanking.h"
-#include "core/people/RelaySetRules.h"
+#include "core/people/ContactPeerSets.h"
+#include "live/hub/LiveMediaHopRank.h"
+#include "mesh/reach/relays/CircuitHopList.h"
+#include "mesh/reach/relays/RelaySetRules.h"
 
 #include "live/hub/LiveRelayCaps.h"
 
+#include <memory>
 #include <unordered_map>
+#include <unordered_set>
 #include "live/types/Names.h"
 
 namespace pp::live {
@@ -58,9 +63,10 @@ std::vector<mesh::MeshHopCandidate> LiveHopRanking::Ranked() const {
       }
     }
   }
+  const std::unordered_set<std::string> friendly = FriendlyPeerIds(contacts);
   const bool include_seeds = !deps_->seed_dial_ok || deps_->seed_dial_ok();
-  auto merged =
-      BuildCircuitHopList(contacts, directory_nodes, dht_nodes, org_seeds, deps_->prefer_contacts, include_seeds);
+  auto merged = mesh::BuildCircuitHopList(ContactHopRows(contacts), directory_nodes, dht_nodes, org_seeds,
+                                          deps_->prefer_contacts, include_seeds);
   if (deps_->reach_held_down) {
     for (mesh::MeshHopCandidate& hop : merged) {
       hop.recently_failed = deps_->reach_held_down(hop.peer_id); // ranking drops it
@@ -96,16 +102,17 @@ std::vector<mesh::MeshHopCandidate> LiveHopRanking::Ranked() const {
     });
   }
   if (deps_->trusted_relays_only) { // privacy: a relay sees both ends' addresses
-    ranked = KeepTrustedRelays(std::move(ranked), TrustedRelayPeerIds(contacts, trusted_seeds));
+    ranked = mesh::KeepTrustedRelays(std::move(ranked), mesh::TrustedRelayPeerIds(friendly, trusted_seeds));
   }
   // Only group calls take a media hop: durable relays first, whatever prefer_contacts says.
   ranked = DurableRelaysFirst(std::move(ranked));
   // What this profile distrusts, a second relay of one operator, and old nodes are tried after the rest.
-  const std::shared_ptr<MeshNodeReputation> reputation = deps_->node_reputation ? deps_->node_reputation() : nullptr;
-  const RelaySetContext context =
-      MakeRelaySetContext(contacts, directory_nodes, org_seeds, deps_->preferred_min_node_version, reputation.get(),
-                          MeshNodeReputation::NowMs());
-  return ApplyRelaySetRules(std::move(ranked), context);
+  const std::shared_ptr<mesh::MeshNodeReputation> reputation =
+      deps_->node_reputation ? deps_->node_reputation() : nullptr;
+  const mesh::RelaySetContext context =
+      mesh::MakeRelaySetContext(friendly, directory_nodes, org_seeds, deps_->preferred_min_node_version,
+                                reputation.get(), mesh::MeshNodeReputation::NowMs());
+  return mesh::ApplyRelaySetRules(std::move(ranked), context);
 }
 
 bool LiveHopRanking::HasCandidates() const {

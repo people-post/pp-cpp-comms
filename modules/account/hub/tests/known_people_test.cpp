@@ -73,7 +73,7 @@ public:
 };
 
 /** Our relays' directory: counts the lookups and answers each with the account's hit under `nickname`. */
-class CountingDirectory : public mesh::IDirectoryClient {
+class CountingDirectory : public core::IDirectoryBackend {
 public:
   Roe<std::vector<core::DirectoryHit>> SearchPeople(const std::string&) override {
     return std::vector<core::DirectoryHit>{};

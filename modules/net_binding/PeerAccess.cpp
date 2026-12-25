@@ -5,7 +5,6 @@
 #include "amp/L3/ChannelPolicy.h"
 #include "core/people/ContactIdentity.h"
 #include "core/people/ContactTypes.h"
-#include "core/people/MeshHopPolicy.h"
 #include "core/types/MultiaddrPeerId.h"
 #include "common/runtime/AppRuntime.h"
 #include "common/LogText.h"
@@ -335,7 +334,7 @@ void PeerAccess::NoteContact(const Contact& contact) {
   }
   const mesh::AmpDialLocalContext local_ctx = mesh::CollectAmpDialLocalContext();
   if (!contact.remote.endpoints.empty()) {
-    for (const mesh::DirectoryEndpoint& endpoint : contact.remote.endpoints) {
+    for (const core::DirectoryDevice& endpoint : contact.remote.endpoints) {
       const auto ranked = mesh::RankAmpDialMultiaddrs(endpoint.multiaddrs, local_ctx);
       if (!endpoint.peer_id.empty()) {
         NoteAlias(target.peer_identity_value, endpoint.peer_id);

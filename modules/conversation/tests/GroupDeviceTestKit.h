@@ -113,7 +113,7 @@ public:
   }
 
   /** On the owner's device: its next statement, signed and kept. */
-  GroupRosterStatement Folds() {
+  GroupRosterStatement Folds(group_roster_sync::OwnerDraftLeftOut* left_out = nullptr) {
     std::vector<GroupRosterStatementMember> rows;
     const auto members = roster.ListMembers(kGroupId).value();
     for (const GroupRosterMember& m : members) {
@@ -121,8 +121,8 @@ public:
     }
     const Person& alice = hikers_.alice;
     GroupRosterStatement next = test::SignedStatement(
-        hikers_.alice,
-        group_roster_sync::OwnerDraft(roster, Metadata(), rows, {}, {}, alice.Id(), alice.Key(), Cards(), kNowMs));
+        hikers_.alice, group_roster_sync::OwnerDraft(roster, Metadata(), rows, {}, {}, alice.Id(), alice.Key(), Cards(),
+                                                     kNowMs, nullptr, left_out));
     Hears(next);
     return next;
   }

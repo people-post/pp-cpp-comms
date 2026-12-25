@@ -4,6 +4,8 @@
 #include "conversation/GroupMembershipApply.h"
 #include "conversation/GroupPermissions.h"
 #include "conversation/GroupTitle.h"
+#include "conversation/GroupRosterSyncCodec.h"
+#include "delivery/types/MessagingLimits.h"
 
 #include "common/Utilities.h"
 #include "common/ValueJson.h"
@@ -908,6 +910,33 @@ Roe<GroupChange> DraftLinkJoin(IGroupRosterStore& roster, const std::string& gro
   return DraftAddOf(roster, group_id, local_identity, local_device, member, {}, link_id, cards, now_ms);
 }
 
+OwnLinks OwnLinksIn(IGroupRosterStore& roster, const GroupRosterView& view, const std::string& local_identity) {
+  OwnLinks own;
+  for (const GroupInviteLink& link : view.links) {
+    own.running += link.maker == local_identity ? 1 : 0;
+  }
+  std::set<std::string> revoked_by_us;
+  for (const GroupChange& change : HeldChanges(roster, view.group_id)) {
+    if (change.kind == GroupChangeKind::LinkRevoke && change.signer == local_identity) {
+      revoked_by_us.insert(change.link_id);
+    }
+  }
+  for (const GroupEndedLink& ended : view.ended_links) {
+    if (ended.link.maker != local_identity) {
+      continue;
+    }
+    if (ended.end == GroupLinkEnd::Expired) {
+      own.expired.push_back(ended.link);
+    } else if (ended.end == GroupLinkEnd::Revoked && !revoked_by_us.contains(ended.link.link_id)) {
+      ++own.revoked_by_others;
+    }
+  }
+  std::sort(own.expired.begin(), own.expired.end(), [](const GroupInviteLink& a, const GroupInviteLink& b) {
+    return a.expires_at != b.expires_at ? a.expires_at < b.expires_at : a.link_id < b.link_id;
+  });
+  return own;
+}
+
 Roe<GroupChange> DraftLinkAdd(IGroupRosterStore& roster, const std::string& group_id, const std::string& local_identity,
                               const std::string& local_device, const std::string& link_id,
                               const std::string& secret_hash, const int64_t expires_at, const uint64_t max_uses,
@@ -930,6 +959,14 @@ Roe<GroupChange> DraftLinkAdd(IGroupRosterStore& roster, const std::string& grou
   if (const std::optional<GroupRosterView> view = CurrentView(roster, group_id, cards, now_ms);
       view && KnownLink(*view, link_id)) {
     return Error("That link id is taken");
+  } else if (view) {
+    const OwnLinks own = OwnLinksIn(roster, *view, local_identity);
+    if (own.running + own.expired.size() >= kMaxLiveLinks) {
+      return Error(kGroupLinksAtMostError);
+    }
+    if (own.running + own.expired.size() + own.revoked_by_others >= kMaxLiveLinks) {
+      return Error(kGroupLinkPlaceSoonError);
+    }
   }
   change->link_id = link_id;
   change->secret_hash = secret_hash;
@@ -951,6 +988,10 @@ Roe<GroupChange> DraftLinkRevoke(IGroupRosterStore& roster, const std::string& g
   }
   const std::optional<GroupRosterView> view = CurrentView(roster, group_id, cards, now_ms);
   const GroupInviteLink* link = view ? view->LiveLink(link_id) : nullptr;
+  if (const GroupEndedLink* ended = view ? view->EndedLink(link_id) : nullptr;
+      ended && ended->end == GroupLinkEnd::Expired && ended->link.maker == local_identity) {
+    link = &ended->link; // ours, to free its place
+  }
   if (!link) {
     return Error(kGroupLinkGoneError);
   }
@@ -1109,12 +1150,49 @@ GroupRosterView FoldBase(IGroupRosterStore& roster, const GroupMetadata& metadat
   return ComputeRosterChecked(base, CheckChanges(HeldChanges(roster, metadata.group_id), cards, now_ms), now_ms);
 }
 
+bool Fits(const GroupRosterStatement& draft) {
+  constexpr size_t kSignatureChars = 4416; // ML-DSA-65's, typed, in base64
+  constexpr size_t kBeside = 4 * 1024; // the message's own few words, and what an event carries beside the statement
+  GroupRosterStatement with = draft;
+  with.owner_signature_b64.assign(kSignatureChars, 'A');
+  return group_roster_sync_codec::EncodeStatement(with).size() + kBeside <= delivery::kMaxE2ePlaintextBytes;
+}
+
+namespace {
+
+/**
+ * A draft too large for a message leaves links out: of makers with more than kMaxLiveLinks (from before there was a most),
+ * those that expire first, and no more than it takes. A link is never left out only for being past the most.
+ */
+void MakeRoomInLinks(GroupRosterStatement& draft) {
+  while (!Fits(draft)) {
+    std::map<std::string, size_t> of;
+    for (const GroupInviteLink& link : draft.links) {
+      ++of[link.maker];
+    }
+    auto first = draft.links.end();
+    for (auto link = draft.links.begin(); link != draft.links.end(); ++link) {
+      if (of[link->maker] > kMaxLiveLinks &&
+          (first == draft.links.end() ||
+           std::tie(link->expires_at, link->link_id) < std::tie(first->expires_at, first->link_id))) {
+        first = link;
+      }
+    }
+    if (first == draft.links.end()) {
+      return;
+    }
+    draft.links.erase(first);
+  }
+}
+
+} // namespace
+
 GroupRosterStatement OwnerDraft(IGroupRosterStore& roster, const GroupMetadata& metadata,
                                 const std::vector<GroupRosterStatementMember>& rows,
                                 const std::vector<std::string>& edited, std::vector<GroupOwnerTransfer> chain,
                                 const std::string& owner_identity, const std::string& owner_key_b64,
-                                const GroupCardLookup& cards, const int64_t now_ms,
-                                std::vector<std::string>* rows_off) {
+                                const GroupCardLookup& cards, const int64_t now_ms, std::vector<std::string>* rows_off,
+                                OwnerDraftLeftOut* left_out) {
   GroupRosterStatement base;
   const GroupRosterView view = FoldBase(roster, metadata, rows, cards, now_ms, base);
   const auto is_edited = [&edited](const std::string& identity) {
@@ -1124,11 +1202,16 @@ GroupRosterStatement OwnerDraft(IGroupRosterStore& roster, const GroupMetadata& 
   draft.group_id = metadata.group_id;
   draft.roster_epoch = std::max(metadata.roster_epoch, base.roster_epoch);
   // What is past the bounds on a change (kept from before them) goes: no change can name it again.
+  OwnerDraftLeftOut out;
   for (const GroupRosterViewMember& m : view.members) {
-    if (!is_edited(m.identity) && group_change::NamesAnAccount(m.identity)) {
-      draft.members.push_back(
-          {.identity = m.identity, .role = m.role, .joined_at = m.joined_at, .added_by = m.added_by});
+    if (is_edited(m.identity)) {
+      continue;
     }
+    if (!group_change::NamesAnAccount(m.identity)) {
+      ++out.past_bounds;
+      continue;
+    }
+    draft.members.push_back({.identity = m.identity, .role = m.role, .joined_at = m.joined_at, .added_by = m.added_by});
   }
   for (const GroupRosterStatementMember& r : rows) {
     if (is_edited(r.identity)) {
@@ -1164,18 +1247,34 @@ GroupRosterStatement OwnerDraft(IGroupRosterStore& roster, const GroupMetadata& 
   };
   set_title_version();
   for (const GroupRemovedMember& r : view.removed) {
-    if (!draft.Lists(r.identity) && group_change::NamesAnAccount(r.identity)) {
-      draft.removed.push_back(r); // one the owner brought back is a member, not removed
+    if (draft.Lists(r.identity)) {
+      continue; // one the owner brought back is a member, not removed
     }
+    if (!group_change::NamesAnAccount(r.identity)) {
+      ++out.past_bounds;
+      continue;
+    }
+    draft.removed.push_back(r);
   }
   for (const GroupInviteLink& l : view.links) {
-    if (draft.Lists(l.maker) && group_change::IsAnId(l.link_id) && group_change::IsAnId(l.secret_hash)) {
-      draft.links.push_back(l);
+    if (!draft.Lists(l.maker)) {
+      continue;
     }
+    if (!group_change::IsAnId(l.link_id) || !group_change::IsAnId(l.secret_hash)) {
+      ++out.past_bounds;
+      continue;
+    }
+    draft.links.push_back(l);
   }
   draft.owner_identity = owner_identity;
   draft.owner_public_key_b64 = owner_key_b64;
   FoldInto(base, view, draft);
+  const std::size_t links = draft.links.size();
+  MakeRoomInLinks(draft);
+  out.links_for_room = links - draft.links.size();
+  if (left_out) {
+    *left_out = out;
+  }
   const bool same_epoch = !base.owner_signature_b64.empty() && draft.roster_epoch == base.roster_epoch;
   if (same_epoch && group_roster_statement::SignBytes(draft) != group_roster_statement::SignBytes(base)) {
     draft.roster_epoch += 1; // it says something new: never two statements at one epoch

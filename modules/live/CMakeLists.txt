@@ -92,7 +92,7 @@ pp_add_test_subdirectory(transport/tests)
 # kept, its streams, the liveness step, the recovery); the policy and signals ports (ILivePolicy, ILiveSignals); the
 # reach signals a product carries for the pair (LiveReachSignaling: the signalled punch, the relay hint); the hop service
 # (LiveHopService: the relay hops a session may use, their caps, ranking and planning — LiveRelayCaps, LiveHopRanking,
-# LiveHopPlanning, LiveHopPlan); this device's side (LiveDevice, LiveDoorway).
+# LiveHopPlanning, LiveHopPlan; what a relay scores, LiveMediaHopRank); this device's side (LiveDevice, LiveDoorway).
 pp_comms_add_library(pp_live_hub
   SOURCES
     hub/LiveConnectDiag.cpp
@@ -109,6 +109,7 @@ pp_comms_add_library(pp_live_hub
     hub/LiveHost.cpp
     hub/LiveInBand.cpp
     hub/LiveLivenessStep.cpp
+    hub/LiveMediaHopRank.cpp
     hub/LiveMeshNetwork.cpp
     hub/LiveMeshValues.cpp
     hub/LiveNoMediaEngine.cpp
@@ -131,6 +132,7 @@ pp_comms_add_library(pp_live_hub
     pp_live_transport
     pp_media_types
     pp_mesh_connectivity
+    pp_mesh_reach
     pp_core_people)
 
 if(PP_BUILD_TESTS)

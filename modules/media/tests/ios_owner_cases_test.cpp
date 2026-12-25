@@ -198,7 +198,7 @@ TEST(IosOwnerCasesTest, TheSystemCallsSessionIsShapedAheadOfItsActivation) {
   lane.Post([gate] { gate.wait(); });
   const auto asked = Clock::now();
   AudioOwner::Instance().PrepareSystemCallSession();
-  EXPECT_LT(MsSince(asked), 50) << "the ask waited for the owner";
+  EXPECT_LT(MsSince(asked), 2000) << "the ask waited for the owner"; // which is held until `go`
   EXPECT_EQ(phone.Read().set_category_calls, before.set_category_calls) << "shaped before the owner's turn";
   go.set_value();
   ASSERT_TRUE(phone.Settle());

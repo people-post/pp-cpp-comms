@@ -3,7 +3,7 @@
 #include "conversation/testing/InMemoryConversationStore.h"
 #include "conversation/testing/InMemoryGroupStores.h"
 #include "delivery/types/ThreadChannel.h"
-#include "core/people/types/DirectoryJson.h"
+#include "core/directory/DirectoryCodecs.h"
 
 #include <gtest/gtest.h>
 
@@ -103,7 +103,7 @@ class NoContacts : public IContactBook {
 public:
   Roe<std::vector<Contact>> List() const override { return std::vector<Contact>{}; }
   Roe<std::optional<Contact>> FindByIdentity(const std::string& /*identity_value*/,
-                                             std::optional<mesh::ContactIdKind> /*kind*/) const override {
+                                             std::optional<core::ContactIdKind> /*kind*/) const override {
     return std::optional<Contact>();
   }
   Roe<Contact> Upsert(const Contact& contact) override { return contact; }
@@ -169,7 +169,7 @@ public:
     return all;
   }
   Roe<std::optional<Contact>> FindByIdentity(const std::string& identity_value,
-                                             std::optional<mesh::ContactIdKind> /*kind*/) const override {
+                                             std::optional<core::ContactIdKind> /*kind*/) const override {
     const auto it = by_identity_.find(identity_value);
     return it == by_identity_.end() ? std::optional<Contact>() : std::optional<Contact>(it->second);
   }
@@ -192,7 +192,7 @@ class SessionThreadTest : public ::testing::Test {
 protected:
   Thread Dm(const std::string& peer, const ThreadChannel channel) {
     DirectChatTarget target;
-    target.peer_identity_kind = ContactIdKindToString(mesh::ContactIdKind::Account);
+    target.peer_identity_kind = ContactIdKindToString(core::ContactIdKind::Account);
     target.peer_identity_value = peer;
     target.channel = channel;
     auto thread = threads_.FindOrCreateDirectThread(target, "", peer);

@@ -46,7 +46,9 @@ bool ToneClient::OnCaptured(const CapturedAudio& audio) {
   }
   fed_ms_ = now;
   if (gap_from_ms_ != 0) {
-    max_gap_ms_ = std::max(max_gap_ms_, now - gap_from_ms_);
+    const int64_t gap = now - gap_from_ms_;
+    max_gap_ms_ = std::max(max_gap_ms_, gap);
+    min_gap_ms_ = min_gap_ms_ < 0 ? gap : std::min(min_gap_ms_, gap);
   }
   gap_from_ms_ = now;
   return send_.load();
@@ -57,10 +59,16 @@ int64_t ToneClient::MaxGapMs() const {
   return max_gap_ms_;
 }
 
+int64_t ToneClient::MinGapMs() const {
+  std::lock_guard lock(mu_);
+  return min_gap_ms_;
+}
+
 void ToneClient::ResetGap() {
   std::lock_guard lock(mu_);
   gap_from_ms_ = 0;
   max_gap_ms_ = 0;
+  min_gap_ms_ = -1;
 }
 
 int ToneClient::MixPlayout(const int slots, const bool has_output, const bool voice_out, int16_t* frames) {

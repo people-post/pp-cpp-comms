@@ -1,7 +1,7 @@
 #pragma once
 
-#include "core/people/MeshNodeReputation.h"
 #include "mesh/reach/MeshReachPorts.h"
+#include "mesh/reach/relays/MeshNodeReputation.h"
 #include "live/types/ILiveTransport.h"
 #include "mesh/host/MeshBootstrap.h"
 #include "mesh/l4/media_relay/client/IMediaRelayClient.h"
@@ -46,7 +46,7 @@ struct LiveHopRelayDeps {
   /** Cached mesh_node listings (n-dir). */
   std::function<std::vector<mesh::MeshDirectoryNode>()> list_directory_nodes;
   /** This profile's verdicts on mesh nodes (the media hop ranking demotes what it distrusts). */
-  std::function<std::shared_ptr<MeshNodeReputation>()> node_reputation;
+  std::function<std::shared_ptr<mesh::MeshNodeReputation>()> node_reputation;
   /** Relays said to run older than this (or nothing) are ranked after the others; empty = none. */
   std::string preferred_min_node_version;
   /** DHT peer_routing cache (n2-caps). */

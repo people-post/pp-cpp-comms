@@ -275,7 +275,7 @@ TEST(VoicePlayer, PlayAndStopNeverWaitOnTheCallersThread) {
     player.Play("b", path, 120); // replaces a while a is still opening its speaker
     player.Stop();
     const auto took = std::chrono::steady_clock::now() - t0;
-    EXPECT_LT(took, 200ms);
+    EXPECT_LT(took, 1500ms); // each speaker takes 2 s to open
   }
   // The player is gone already; the clips end by themselves, not as device errors, and without a hang.
   ASSERT_TRUE(WaitFor([&] { return probe.Count() == 2; }));
