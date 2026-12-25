@@ -570,6 +570,16 @@ AccountStateRelays OwnAccount::LockerRelays() const {
   return relays;
 }
 
+namespace {
+
+/** Why a restore failed, for the caller to word: `why`'s own category and code, its message saying what failed. */
+Error RestoreFailed(Error why) {
+  why.message = "Account restore failed: " + why.message;
+  return why;
+}
+
+} // namespace
+
 Roe<void> OwnAccount::RestoreFromRecoveryPhrase(const SecretText& phrase, const SecretText& pin,
                                                 const std::vector<std::string>& saved_copies) {
   if (!Initialized() || Secrets() == nullptr || !Secrets()->IsInitialized() || !locker_) {
@@ -582,7 +592,7 @@ Roe<void> OwnAccount::RestoreFromRecoveryPhrase(const SecretText& phrase, const 
   // The locker holds the relay binding (and the rest): without it there is no account to come back to here.
   auto fetched = locker_->Fetch(*seed, saved_copies);
   if (!fetched) {
-    return Error("Account restore failed: " + fetched.error().message);
+    return RestoreFailed(fetched.error());
   }
   if (!*fetched) {
     return Error("No account was found for this recovery phrase");
@@ -592,11 +602,11 @@ Roe<void> OwnAccount::RestoreFromRecoveryPhrase(const SecretText& phrase, const 
   if (auto imported =
           LinkDeviceCoordinator::ImportAccount(Identity(), *Secrets(), *seed, kCardIntentFresh, state.nickname, pin);
       !imported) {
-    return Error("Account restore failed: " + imported.error().message);
+    return RestoreFailed(imported.error());
   }
   for (const Contact& contact : state.contacts) {
     if (auto upserted = Contacts().Upsert(contact); !upserted) {
-      return Error("Account restore failed: " + upserted.error().message);
+      return RestoreFailed(upserted.error());
     }
   }
   relays_.Restore(state.extras.relays); // before the first card: it lists them, not the deployment's default

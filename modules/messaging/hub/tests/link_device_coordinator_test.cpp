@@ -150,8 +150,8 @@ TEST_F(LinkDeviceCoordinatorTest, AFirstRunsLinkGivesEveryStoreTheKey) {
 }
 
 // A store refuses the key on a first run: no account comes in, and what is left is a locked vault under that PIN. A
-// second try says to unlock first; the PIN then opens it (the store whole again), and the link goes through.
-TEST_F(LinkDeviceCoordinatorTest, AStoreThatRefusesTheKeyLeavesALockedVaultThePinOpens) {
+// second try with that PIN (the store whole again) opens it, and the link goes through.
+TEST_F(LinkDeviceCoordinatorTest, AStoreThatRefusesTheKeyLeavesALockedVaultTheSecondTryOpens) {
   Store store;
   store.refuses = true;
   IdentityStore identity(new_dir_.string(), "new");
@@ -171,13 +171,10 @@ TEST_F(LinkDeviceCoordinatorTest, AStoreThatRefusesTheKeyLeavesALockedVaultThePi
   EXPECT_TRUE(secrets.VerifyPin("device-pin"));
 
   store.refuses = false;
-  const auto again = link();
-  ASSERT_FALSE(again);
-  EXPECT_EQ(again.error().message, "Unlock this profile first");
-  ASSERT_TRUE(secrets.Unlock("device-pin"));
-  EXPECT_TRUE(store.HasKey());
   const auto linked = link();
   ASSERT_TRUE(linked) << linked.error().message;
+  EXPECT_TRUE(secrets.IsUnlocked());
+  EXPECT_TRUE(store.HasKey());
   EXPECT_EQ(identity.Get().value().account_id, linked->account_id);
 }
 
