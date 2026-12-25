@@ -27,16 +27,24 @@ namespace pp::messaging {
  * holds a short message beside the largest card. It is counted for each group: someone in several gets as much of each.
  */
 inline constexpr size_t kMaxLateBytesToMember = 4 * 1024 * 1024;
+inline constexpr size_t kMaxLateRecordsToMember = 250;
+/** What messages take on a relay. */
+struct LateTakes {
+  size_t bytes = 0;
+  size_t records = 0;
+  LateTakes operator+(const LateTakes& other) const { return {bytes + other.bytes, records + other.records}; }
+  bool Within(const LateTakes& most) const { return bytes <= most.bytes && records <= most.records; }
+};
 /** Handed over at a time to one member; the next when those have ended. */
 inline constexpr size_t kLateAtOnce = 10;
 /** This device's part of it in a group of `members` (the recipient and we are among them). */
-size_t LateShareBytes(size_t members);
+LateTakes LateShare(size_t members);
 
 /**
  * Our messages in a group that a member did not get, as we had no key of theirs: which they are is kept
  * (IGroupMissedStore), and they go to that member once a card of theirs is known — the same message id and time, sealed
  * anew, waking nobody. Text, pictures, files, cards and payments; reactions, edits and deletions do not go. The newest
- * go: as many as this device's share holds (LateShareBytes), at most kMaxMissedCopies.
+ * go: as many as this device's share holds (LateShare), at most kMaxMissedCopies.
  *
  * Our card is most of what a late copy takes, and a device drops a message whose sender's card it has not. So the first
  * goes alone, with the card, and the others go without once it is out: a mailbox is read in its order. That holds in
@@ -65,7 +73,7 @@ public:
     /** Hands `late`'s copies for every device of its member to the outbox: how many sends that made. */
     std::function<Roe<size_t>(const Late& late)> send;
     /** About what those copies take on a relay. */
-    std::function<size_t(const Late& late)> bytes;
+    std::function<LateTakes(const Late& late)> takes;
     /** Runs `job` on a worker. */
     std::function<void(std::function<void()> job)> post;
     std::function<int64_t()> now_ms;
@@ -121,7 +129,7 @@ private:
     GroupMissedCopy row;
     std::string thread_id;
     bool with_card = false;
-    size_t bytes = 0;
+    LateTakes takes;
     std::optional<size_t> sends; // not known until `send` has answered
     size_t ended = 0;
     /** How many of the sends each relay took (kDirect: that went over a link). */
@@ -168,8 +176,8 @@ private:
   /** The runs, and every write of the rows with what follows from it. */
   std::mutex mutex_;
   std::map<std::string, Run> runs_;
-  /** What went out late since this started, by member and group: LateShareBytes counts it. */
-  std::map<std::pair<std::string, std::string>, size_t> spent_;
+  /** What went out late since this started, by member and group: LateShare counts it. */
+  std::map<std::pair<std::string, std::string>, LateTakes> spent_;
   /** The members with rows. Its own lock, taken last and never held across a store: WaitsFor waits for nothing. */
   mutable std::mutex waiting_mutex_;
   std::set<std::string> waiting_;

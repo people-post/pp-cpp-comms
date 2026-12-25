@@ -821,18 +821,20 @@ TEST_F(RelayRecordsTest, ALateCopyIsCountedAsWhatItTakes) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
       }
       ASSERT_TRUE(AppRuntime::DrainWorkersThenUI());
-      std::map<std::string, size_t> taken;
+      std::map<std::string, LateTakes> taken;
       for (const RelayEnvelope& record : relay_->Take()) {
-        taken[record.message_id] += RelayRecordBytes(record);
+        LateTakes& of = taken[record.message_id];
+        of = of + LateTakes{.bytes = RelayRecordBytes(record), .records = 1};
       }
       for (const GroupMissedCopy& row : rows) {
-        const size_t counted = mesh_->LateCopyBytes({.message = **store_.GetMessage(chat, row.message_id),
-                                                     .member = {.member_identity = row.member_identity},
-                                                     .with_card = row.message_id == rows.front().message_id});
+        const LateTakes counted = mesh_->LateCopyTakes({.message = **store_.GetMessage(chat, row.message_id),
+                                                        .member = {.member_identity = row.member_identity},
+                                                        .with_card = row.message_id == rows.front().message_id});
         const std::string which = std::to_string(ours) + " of our devices, " + std::to_string(theirs) + " of theirs, " +
-                                  std::to_string(taken[row.message_id]) + " bytes";
-        EXPECT_GE(counted, taken[row.message_id]) << which;
-        EXPECT_LE(counted, taken[row.message_id] * 5 / 4) << which;
+                                  std::to_string(taken[row.message_id].bytes) + " bytes";
+        EXPECT_GE(counted.bytes, taken[row.message_id].bytes) << which;
+        EXPECT_LE(counted.bytes, taken[row.message_id].bytes * 5 / 4) << which;
+        EXPECT_EQ(counted.records, taken[row.message_id].records) << which;
       }
       ASSERT_TRUE(roster_.RemoveMember("group:g", far.account.account_id));
     }

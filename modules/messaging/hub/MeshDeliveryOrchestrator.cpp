@@ -764,7 +764,7 @@ void MeshDeliveryOrchestrator::KeepMissedCopies(IGroupMissedStore* kept) {
       kept, group_roster_, store_,
       LateCopies::Ports{.known = [this](const std::string& account_id) { return CardKept(account_id); },
                         .send = [this](const LateCopies::Late& late) { return SendLateCopy(late); },
-                        .bytes = [this](const LateCopies::Late& late) { return LateCopyBytes(late); },
+                        .takes = [this](const LateCopies::Late& late) { return LateCopyTakes(late); },
                         .post = [](std::function<void()> job) { AppRuntime::PostWorkerNormal(std::move(job)); },
                         .now_ms = [] { return util::NowUnixMs(); }});
 }
@@ -2034,7 +2034,7 @@ Roe<void> MeshDeliveryOrchestrator::DispatchGroup(const Thread& thread, const Th
   return {};
 }
 
-size_t MeshDeliveryOrchestrator::LateCopyBytes(const LateCopies::Late& late) {
+LateTakes MeshDeliveryOrchestrator::LateCopyTakes(const LateCopies::Late& late) {
   // relay_records_test.cpp holds this to what is sent.
   constexpr size_t kRecordFields = 5 * 1024; // the envelope's own and its signature
   constexpr size_t kCopyFields = 2 * 1024;   // a copy's own and the session's opener
@@ -2048,7 +2048,8 @@ size_t MeshDeliveryOrchestrator::LateCopyBytes(const LateCopies::Late& late) {
   const size_t plain = late.message.text.size() + late.message.payload_json.size();
   const size_t copy = kCopyFields + plain / 3 * 4; // sealed, as base64
   const size_t room = record + copy < kMaxRelayRecordBytes ? (kMaxRelayRecordBytes - record) / copy : 1;
-  return (devices + room - 1) / room * record + devices * copy;
+  const size_t records = (devices + room - 1) / room;
+  return {.bytes = records * record + devices * copy, .records = records};
 }
 
 Roe<size_t> MeshDeliveryOrchestrator::SendLateCopy(const LateCopies::Late& late) {

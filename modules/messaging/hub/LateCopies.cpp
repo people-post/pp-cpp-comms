@@ -10,8 +10,9 @@
 
 namespace pp::messaging {
 
-size_t LateShareBytes(const size_t members) {
-  return kMaxLateBytesToMember / (members > 1 ? members - 1 : 1);
+LateTakes LateShare(const size_t members) {
+  const size_t senders = members > 1 ? members - 1 : 1;
+  return {.bytes = kMaxLateBytesToMember / senders, .records = kMaxLateRecordsToMember / senders};
 }
 
 LateCopies::LateCopies(IGroupMissedStore* kept, IGroupRosterStore& roster, const IThreadStore& threads, Ports ports)
@@ -138,11 +139,9 @@ std::vector<LateCopies::Sendable> LateCopies::OfGroupLocked(const std::string& m
   if (!group_roster_sync::MaySend(**metadata)) {
     return {}; // they wait until the group's check has settled
   }
-  const auto spent = spent_.find({member, group_id});
-  const size_t whole = LateShareBytes(members->size());
-  const size_t share = spent == spent_.end() ? whole : whole - std::min(whole, spent->second);
+  const LateTakes share = LateShare(members->size());
   std::vector<Sendable> go;
-  size_t bytes = 0; // of those that go, without our card
+  LateTakes takes = spent_[{member, group_id}]; // and those that go, without our card
   bool full = false;
   for (auto row = rows.rbegin(); row != rows.rend(); ++row) {
     auto message = threads_.GetMessage((*thread)->id, row->message_id);
@@ -159,13 +158,13 @@ std::vector<LateCopies::Sendable> LateCopies::OfGroupLocked(const std::string& m
     Sendable next{.row = *row, .late = {.thread = **thread, .message = std::move(**message), .member = **listed}};
     // The oldest carries our card: this one, if none older goes.
     next.late.with_card = !card_shown;
-    if (bytes + ports_.bytes(next.late) > share) {
+    if (!(takes + ports_.takes(next.late)).Within(share)) {
       full = true; // an older one that fits would leave a gap
       (void)rows_.Forget(*row);
       continue;
     }
     next.late.with_card = false;
-    bytes += ports_.bytes(next.late);
+    takes = takes + ports_.takes(next.late);
     go.push_back(std::move(next));
   }
   std::reverse(go.begin(), go.end());
@@ -181,7 +180,7 @@ void LateCopies::HandOver(const std::string& member) {
       runs_[member].flying[KeyOf(next.row)] = Flight{.row = next.row,
                                                      .thread_id = next.late.thread.id,
                                                      .with_card = next.late.with_card,
-                                                     .bytes = ports_.bytes(next.late)};
+                                                     .takes = ports_.takes(next.late)};
     }
     auto sends = ports_.send(next.late);
     std::lock_guard lock(mutex_);
@@ -273,7 +272,8 @@ bool LateCopies::OverLocked(Run& run, const Flight& flight) {
   if (flight.refused) {
     return true;
   }
-  spent_[{flight.row.member_identity, flight.row.group_id}] += flight.bytes;
+  LateTakes& spent = spent_[{flight.row.member_identity, flight.row.group_id}];
+  spent = spent + flight.takes;
   std::set<std::string> whole; // the relays that took every part
   for (const auto& [relay, sends] : flight.taken_by) {
     if (sends >= *flight.sends) {

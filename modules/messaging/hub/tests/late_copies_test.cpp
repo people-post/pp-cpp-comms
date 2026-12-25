@@ -67,10 +67,11 @@ protected:
                             }
                             return sends_;
                           },
-                          .bytes =
+                          .takes =
                               [this](const LateCopies::Late& late) {
                                 const auto own = sizes_.find(late.message.id);
-                                return (own != sizes_.end() ? own->second : bytes_) + (late.with_card ? card_ : 0);
+                                const size_t bytes = own != sizes_.end() ? own->second : bytes_;
+                                return LateTakes{.bytes = bytes + (late.with_card ? card_ : 0), .records = records_};
                               },
                           .post = [this](std::function<void()> job) { jobs_.push_back(std::move(job)); },
                           .now_ms = [this] { return now_; }});
@@ -144,6 +145,7 @@ protected:
   Roe<size_t> sends_ = size_t{1};
   size_t bytes_ = 1000;
   size_t card_ = 20'000;
+  size_t records_ = 1;
   std::map<std::string, size_t> sizes_; // `bytes_` for the rest
   std::function<void(const std::string&)> on_send_;
   int64_t now_ = kNow;
@@ -199,11 +201,14 @@ TEST_F(LateCopiesTest, TenAtATimeAndTheNextWhenAllOfThoseEnded) {
 
 TEST_F(LateCopiesTest, TheNewestThatFitThisDevicesShareGo) {
   for (size_t members = 0; members <= 50; ++members) {
-    EXPECT_LE((std::max<size_t>(members, 2) - 1) * LateShareBytes(members), kMaxLateBytesToMember);
+    const size_t senders = std::max<size_t>(members, 2) - 1;
+    EXPECT_LE(senders * LateShare(members).bytes, kMaxLateBytesToMember);
+    EXPECT_LE(senders * LateShare(members).records, kMaxLateRecordsToMember);
+    EXPECT_GT(LateShare(members).records, 0u);
   }
-  EXPECT_EQ(LateShareBytes(3), kMaxLateBytesToMember / 2);
+  EXPECT_EQ(LateShare(3).bytes, kMaxLateBytesToMember / 2);
   BoMissesFrom(10, 30);
-  bytes_ = LateShareBytes(3) / 5;
+  bytes_ = LateShare(3).bytes / 5;
   card_ = bytes_;
   BosCardComes();
   EXPECT_EQ(TakeSent(), Sent{"bo m26 card"});
@@ -219,11 +224,19 @@ TEST_F(LateCopiesTest, TheNewestThatFitThisDevicesShareGo) {
   EXPECT_EQ(BosRows(), 0u);
 }
 
+TEST_F(LateCopiesTest, TheShareIsOneOfRecordsToo) {
+  BoMissesFrom(10, 30);
+  records_ = LateShare(3).records / 4;
+  BosCardComes();
+  EXPECT_EQ(TakeSent(), Sent{"bo m26 card"});
+  EXPECT_EQ(BosRows(), 4u);
+}
+
 TEST_F(LateCopiesTest, NothingGoesOverTheShareNorOlderThanTheFirstThatDoesNotFit) {
   BoMisses("small", kNow - 3);
   BoMisses("large", kNow - 2);
   BoMisses("newest", kNow - 1);
-  sizes_ = {{"small", 1}, {"large", LateShareBytes(3)}, {"newest", 1}};
+  sizes_ = {{"small", 1}, {"large", LateShare(3).bytes}, {"newest", 1}};
   BosCardComes();
   EXPECT_EQ(TakeSent(), Sent{"bo newest card"});
   EXPECT_EQ(BosRows(), 1u);
@@ -231,7 +244,7 @@ TEST_F(LateCopiesTest, NothingGoesOverTheShareNorOlderThanTheFirstThatDoesNotFit
 
 TEST_F(LateCopiesTest, OneThatFitsOnlyWithoutOurCardDoesNotGoAlone) {
   BoMisses("m1");
-  sizes_ = {{"m1", LateShareBytes(3) - card_ + 1}};
+  sizes_ = {{"m1", LateShare(3).bytes - card_ + 1}};
   BosCardComes();
   EXPECT_EQ(TakeSent(), Sent{});
   EXPECT_EQ(BosRows(), 0u);

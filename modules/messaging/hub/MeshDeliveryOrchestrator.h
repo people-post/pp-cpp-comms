@@ -201,7 +201,7 @@ public:
   /** The late copies; null without KeepMissedCopies. */
   LateCopies* Late() { return late_.get(); }
   /** About what `late`'s copies take on a relay; not less. */
-  size_t LateCopyBytes(const LateCopies::Late& late);
+  LateTakes LateCopyTakes(const LateCopies::Late& late);
   void SetAttachmentDownloads(AttachmentFetchWorkflow* downloads);
   /** Where a live message that mentions us is marked; null: not marked. */
   void SetThreadMentions(IThreadMentionsStore* mentions) { mentions_ = mentions; }
