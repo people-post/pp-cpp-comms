@@ -241,19 +241,9 @@ TEST_F(OutboundMessageTest, AnEditGoesOutAsAnEditAnnotationStampedAtTheTap) {
   EXPECT_TRUE(EditMarkOf(*said).has_value());
 }
 
-/** The longest edit text of 'a's that EditFitsOnTheWire takes for `target_id`. */
-size_t LongestEditThatFits(const std::string& target_id) {
-  size_t fits = kMaxEditTextBytes;
-  while (fits > 0 && !EditFitsOnTheWire(target_id, std::string(fits, 'a'))) {
-    --fits;
-  }
-  return fits;
-}
-
-// An edit carries its text twice (top-level `text` and `value`), so a text the composer takes as a message can be too
-// long as an edit. Such an edit is refused before anything is stored or sent: our message keeps its words, no edit row.
-// The longest one that fits goes out, and the peer applies it.
-TEST_F(OutboundMessageTest, AnEditTooLongForOnePayloadChangesNothingHereAndOneThatFitsGoesOut) {
+// What a person could send they can also edit: one limit for both. A longer edit is refused before anything is stored or
+// sent: our message keeps its words, no edit row. The longest one goes out, saying its words once, and the peer applies it.
+TEST_F(OutboundMessageTest, AnEditLongerThanAMessageChangesNothingHereAndOneAsLongGoesOut) {
   const Thread thread = alice_->DirectThreadTo(*bob_, ThreadChannel::E2ePublic);
   auto original = alice_->Send(thread, *bob_, "see you at 8");
   ASSERT_TRUE(original) << original.error().message;
@@ -263,16 +253,13 @@ TEST_F(OutboundMessageTest, AnEditTooLongForOnePayloadChangesNothingHereAndOneTh
   ASSERT_TRUE(alice_->store->UpdateMessage(target));
   const int64_t tapped_at = target.timestamp + 60'000;
 
-  const size_t fits = LongestEditThatFits(target.id);
-  ASSERT_LT(fits, kMaxComposeTextBytes) << "the composer takes texts that do not fit as an edit";
+  const size_t fits = kMaxSentTextBytes;
   ThreadMessage over_wire;
   over_wire.content_type = ChatContentType::Annotation;
-  over_wire.text = std::string(fits + 1, 'a');
+  over_wire.text = std::string(fits, 'a');
   over_wire.target_message_id = target.id;
   over_wire.payload_json = BuildEditPayloadJson(target.id, over_wire.text);
-  auto encoded = ChatPayloadCodec::EncodeToRow(over_wire);
-  EXPECT_TRUE(!encoded || encoded->size() + kEditPayloadHeadroomBytes > kMaxE2ePlaintextBytes)
-      << "one byte more is over the plaintext limit as the send encodes it";
+  EXPECT_LT(ChatPayloadCodec::EncodeToRow(over_wire).value().size(), fits + 256) << "its words once";
 
   std::optional<RelayEnvelope> sent;
   const auto send = [&](const std::string& edit_id, const std::string& text, const int64_t sent_at_ms) {

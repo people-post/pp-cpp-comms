@@ -1,0 +1,513 @@
+// A message to a person with several devices, from the send to each device's own reading of it: the relay records it goes
+// in (each within what a relay keeps as one), one copy for each device, and what a record taken or refused says of the
+// message.
+#include "messaging/hub/InboxController.h"
+#include "messaging/hub/MeshDeliveryOrchestrator.h"
+#include "messaging/hub/PeerDisplaySources.h"
+
+#include "common/Utilities.h"
+#include "common/ValueJson.h"
+#include "common/runtime/AppRuntime.h"
+#include "conversation/testing/InMemoryConversationStore.h"
+#include "conversation/testing/InMemoryGroupStores.h"
+#include "core/net/AccountKeyResolver.h"
+#include "core/net/testing/MockOrgBackendClients.h"
+#include "core/people/ContactsStore.h"
+#include "core/people/DirectoryShadowCache.h"
+#include "core/people/IdentityStore.h"
+#include "core/people/PeerCards.h"
+#include "core/people/PeerKemKeyStore.h"
+#include "core/people/PeerSigningKeyStore.h"
+#include "core/people/testing/InMemoryPeerCards.h"
+#include "delivery/ChatPayloadCodec.h"
+#include "delivery/TextSpans.h"
+#include "delivery/testing/InMemoryDeliveryStores.h"
+#include "delivery/types/MessagingJson.h"
+#include "delivery/types/MessagingLimits.h"
+#include "messaging/RelayReceivePipeline.h"
+#include "messaging/testing/TestAccount.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <filesystem>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <set>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "messaging/types/Names.h"
+
+namespace pp::messaging {
+namespace {
+
+ByteVector Dek(const uint8_t seed) {
+  return ByteVector(kDataEncryptionKeySize, seed);
+}
+
+/** Takes what a relay takes (pp-specs contracts/relay/AMP.md): a record of at most 128 KiB; `refuses` may say no too. */
+class KeepingRelay final : public IRelayClient {
+public:
+  Roe<void> Send(const RelayEnvelope& envelope) override {
+    const size_t bytes = DumpJson(RelayEnvelopeToApplicationJson(envelope)).size();
+    std::lock_guard lock(mu_);
+    largest_ = std::max(largest_, bytes);
+    ++asked_;
+    if (bytes > 128 * 1024 || (refuses && refuses(envelope))) {
+      return Error("refused");
+    }
+    kept_.push_back(envelope);
+    return {};
+  }
+  Roe<RelayPollResult> PollInbox(const std::string&, const std::string&) override { return RelayPollResult{}; }
+  Roe<RelayDeleteResult> AckInbox(const std::string&, const std::string&) override { return RelayDeleteResult{}; }
+  Roe<RelayDeleteResult> ClearInbox(const std::string&, const std::string&) override { return Error("unused"); }
+  Roe<ChatHistoryResponse> FetchChatHistory(const ChatHistoryRequest&) override { return ChatHistoryResponse{}; }
+
+  std::vector<RelayEnvelope> Take() {
+    std::lock_guard lock(mu_);
+    asked_ = 0;
+    largest_ = 0;
+    return std::exchange(kept_, {});
+  }
+  size_t Asked() {
+    std::lock_guard lock(mu_);
+    return asked_;
+  }
+  size_t Largest() {
+    std::lock_guard lock(mu_);
+    return largest_;
+  }
+  std::function<bool(const RelayEnvelope&)> refuses;
+
+private:
+  std::mutex mu_;
+  std::vector<RelayEnvelope> kept_;
+  size_t asked_ = 0;
+  size_t largest_ = 0;
+};
+
+/** One of the recipient's devices, reading what its account's mailbox holds. */
+class Reader {
+public:
+  Reader(const test::TestAccount& account, const test::TestDevice& device, const AccountCard& sender)
+      : psk_(store_),
+        roster_(store_),
+        pipeline_(
+            store_,
+            [sender](const std::string& id) {
+              return id == sender.keys.account_id ? std::optional<AccountCard>(sender) : std::nullopt;
+            },
+            psk_,
+            LocalKeys{[id = account.account_id]() -> Roe<std::string> { return id; },
+                      [kem = account.kem_private]() -> Roe<ByteVector> { return kem; },
+                      [id = device.peer_id]() -> Roe<std::string> { return id; },
+                      [kem = device.kem_private]() -> Roe<ByteVector> { return kem; }},
+            roster_),
+        account_(account.account_id) {
+    EXPECT_TRUE(psk_.SetDek(Dek(5)) && store_.SetDek(Dek(5)));
+    EXPECT_TRUE(store_.ListThreads());
+  }
+
+  void Reads(const std::vector<RelayEnvelope>& records) {
+    for (const RelayEnvelope& record : records) {
+      const RelayWireSendRecord sent = RelayWireSendRecordFromEnvelope(record).value();
+      const RelayEnvelope came = RelayEnvelopeFromInboundRecord({.sender_account_id = sent.sender_account_id,
+                                                                 .stream_id = sent.stream_id,
+                                                                 .index_key = sent.index_key,
+                                                                 .blob_b64 = sent.blob_b64})
+                                     .value();
+      const RelayReceiveOutcome outcome = pipeline_.ProcessEnvelope(came, account_);
+      taken += outcome.persisted ? 1 : 0;
+      quiet += outcome.decision == IngestDecision::SilentDiscard ? 1 : 0;
+      twice += outcome.decision == IngestDecision::BenignDuplicate ? 1 : 0;
+    }
+  }
+  std::vector<std::string> Texts() {
+    std::vector<std::string> texts;
+    const auto threads = store_.ListThreads().value();
+    for (const Thread& thread : threads) {
+      const auto rows = store_.GetMessages(thread.id).value();
+      for (const ThreadMessage& row : rows) {
+        texts.push_back(row.text);
+      }
+    }
+    return texts;
+  }
+  int taken = 0;
+  int quiet = 0;
+  int twice = 0;
+
+private:
+  InMemoryConversationStore store_;
+  InMemoryPeerSessions psk_;
+  InMemoryGroupRosterStore roster_;
+  RelayReceivePipeline pipeline_;
+  std::string account_;
+};
+
+class RelayRecordsTest : public ::testing::Test {
+protected:
+  RelayRecordsTest()
+      : dir_(std::filesystem::temp_directory_path() / ("pp_relay_records_" + util::GenerateUuid())),
+        identity_(dir_.string(), "test"),
+        psk_(store_),
+        roster_(store_),
+        contacts_(dir_.string()),
+        shadows_(directory_),
+        labels_(contacts_, PeerDisplaySourcesFrom(shadows_)),
+        inbox_(store_, contacts_, labels_, &shadows_),
+        cards_(card_rows_),
+        keys_(signing_, kem_, cards_, directory_) {}
+
+  void SetUp() override {
+    EnsureSodiumInit();
+    std::filesystem::create_directories(dir_);
+    AppRuntime::Initialize(AppRuntimeConfig{});
+    ASSERT_TRUE(identity_.SetDek(Dek(3)) && psk_.SetDek(Dek(3)) && store_.SetDek(Dek(3)));
+    ASSERT_TRUE(identity_.LoadOrCreate());
+    relay_ = std::make_shared<KeepingRelay>();
+    mesh_ =
+        std::make_unique<MeshDeliveryOrchestrator>(store_, contacts_, identity_, relay_, inbox_, keys_, psk_, roster_);
+    mesh_->SetProfileDataDir(dir_.string());
+    mesh_->SetRelayClients(MeshDeliveryOrchestrator::RelayClients{
+        .preferred = relay_, .history = relay_, .sender = relay_.get(), .inboxes = {RelayInbox{"https://r", relay_}}});
+  }
+
+  void TearDown() override {
+    (void)AppRuntime::DrainWorkersThenUI();
+    mesh_.reset();
+    AppRuntime::Shutdown();
+    std::error_code ec;
+    std::filesystem::remove_all(dir_, ec);
+  }
+
+  /** Our account's list with `devices` devices, this one among them: its card rides every session's opener. */
+  void WeHave(const size_t devices) {
+    AccountCard card = mesh_->OwnAccountCards().Card(util::NowUnixMs()).value();
+    for (size_t n = card.devices.size(); n < devices; ++n) {
+      card.devices.push_back(test::NamedDevice("ours-" + std::to_string(n)).Entry());
+    }
+    if (devices == kMaxAccountCardDevices) {
+      MakeLargest(card);
+    }
+    card.issued_at += 1;
+    const AccountCard signed_card =
+        SignAccountCard(card, [this](const auto& bytes) { return identity_.SignAccountBytes(bytes); }).value();
+    const auto learned = mesh_->OwnAccountCards().Learn(signed_card, util::NowUnixMs());
+    ASSERT_TRUE(learned) << learned.error().message;
+    (void)mesh_->OwnAccountCards().SetRelays(card.relays);
+    const AccountCard now = mesh_->OwnAccountCards().Card(util::NowUnixMs()).value();
+    ASSERT_EQ(now.devices.size(), devices);
+    if (devices == kMaxAccountCardDevices) {
+      ASSERT_GT(DumpJson(AccountCardToJson(now)).size(), 40u * 1024);
+      ASSERT_EQ(now.ext.EntriesBytes(), pp::ExtArea::kMaxEntriesBytes) << "the largest card is the one that rides";
+    }
+  }
+
+  /** The rest of the largest card: the most relays, long origins, a long name, a full extension area. */
+  static void MakeLargest(AccountCard& card) {
+    card.nickname = std::string(512, 'n');
+    card.relays.clear();
+    for (size_t n = 0; n < kMaxAccountCardRelays; ++n) {
+      card.relays.push_back({.origin = "https://" + std::string(kMaxCardRelayOriginBytes - 9, 'r') + std::to_string(n),
+                             .relay_id = test::RelayIdOf(static_cast<uint8_t>(n + 1))});
+    }
+    const size_t room = pp::ExtArea::kMaxEntriesBytes - card.ext.EntriesBytes() - pp::ExtArea::kEntryHeaderBytes;
+    std::vector<pp::ExtArea::Entry> entries = card.ext.entries();
+    entries.push_back({.type = 0x7000, .value = ByteVector(room, 1)});
+    card.ext = pp::ExtArea::FromEntries(std::move(entries)).value();
+  }
+
+  struct Peer {
+    test::TestAccount account = test::TestAccount::Make();
+    std::vector<const test::TestDevice*> devices;
+  };
+  Peer Someone(const size_t devices) {
+    Peer peer;
+    AccountCard card{.keys = peer.account.Card(), .nickname = "peer", .issued_at = 1000};
+    for (size_t n = 0; n < devices; ++n) {
+      peer.devices.push_back(&test::NamedDevice("theirs-" + std::to_string(n)));
+      card.devices.push_back(peer.devices.back()->Entry());
+    }
+    const AccountCard signed_card =
+        SignAccountCard(card, [&peer](const ByteVector& bytes) { return peer.account.Sign(bytes); }).value();
+    EXPECT_TRUE(keys_.AddAccountCard(signed_card, util::NowUnixMs(), "test"));
+    return peer;
+  }
+
+  std::string ChatWith(const Peer& peer) {
+    return store_
+        .FindOrCreateDirectThread({.peer_identity_kind = "account",
+                                   .peer_identity_value = peer.account.account_id,
+                                   .channel = ThreadChannel::E2ePublic},
+                                  "", "peer")
+        .value()
+        .id;
+  }
+
+  static SendRelayOptions Detail(const size_t bytes) {
+    SendRelayOptions options;
+    options.content_type = ChatContentType::System;
+    options.generation = "system";
+    Object payload;
+    payload.set("control_type", "member_joined");
+    payload.set("detail", std::string(bytes, 'x'));
+    options.payload_json = DumpJson(payload);
+    return options;
+  }
+
+  /** Until the relay was asked `records` times and nothing of the message but a retry is left. */
+  void Settle(const size_t records) {
+    for (int n = 0; n < 10'000 && relay_->Asked() < records; ++n) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    ASSERT_EQ(relay_->Asked(), records);
+    ASSERT_TRUE(AppRuntime::DrainWorkersThenUI());
+    ASSERT_TRUE(AppRuntime::DrainWorkersThenUI());
+    ASSERT_EQ(relay_->Asked(), records) << "and no more";
+  }
+
+  /** Each device of `peer` reads every record of `records`: its own copy once, the others in silence. */
+  void ExpectEachDeviceReadsItOnce(const Peer& peer, const std::vector<RelayEnvelope>& records,
+                                   const std::string& text) {
+    const AccountCard ours = mesh_->OwnAccountCards().Card(util::NowUnixMs()).value();
+    for (const test::TestDevice* device : peer.devices) {
+      Reader reader(peer.account, *device, ours);
+      reader.Reads(records);
+      EXPECT_EQ(reader.taken, 1);
+      EXPECT_EQ(reader.quiet, static_cast<int>(records.size()) - 1) << "the others' copies";
+      reader.Reads(records); // the mailbox read again
+      EXPECT_EQ(reader.taken, 1);
+      EXPECT_EQ(reader.Texts(), std::vector<std::string>{text});
+    }
+  }
+
+  MessageDelivery DeliveryOf(const std::string& chat, const std::string& id) {
+    return store_.GetMessage(chat, id).value().value().delivery;
+  }
+
+  std::filesystem::path dir_;
+  InMemoryConversationStore store_;
+  IdentityStore identity_;
+  InMemoryPeerSessions psk_;
+  InMemoryGroupRosterStore roster_;
+  ContactsStore contacts_;
+  MockDirectoryClient directory_;
+  DirectoryShadowCache shadows_;
+  PeerDisplayResolver labels_;
+  InboxController inbox_;
+  PeerSigningKeyStore signing_;
+  PeerKemKeyStore kem_;
+  InMemoryPeerCardStore card_rows_;
+  PeerCards cards_;
+  AccountKeyResolver keys_;
+  std::shared_ptr<KeepingRelay> relay_;
+  std::unique_ptr<MeshDeliveryOrchestrator> mesh_;
+};
+
+TEST_F(RelayRecordsTest, WhatFitsOneRecordGoesInOne) {
+  const Peer peer = Someone(3);
+  const std::string chat = ChatWith(peer);
+  ASSERT_TRUE(mesh_->SendUserMessage(chat, "hello"));
+  Settle(1);
+  const std::vector<RelayEnvelope> records = relay_->Take();
+  ASSERT_EQ(records.size(), 1u);
+  EXPECT_EQ(records.front().body.e2e.copies.size(), 3u);
+  ExpectEachDeviceReadsItOnce(peer, records, "hello");
+}
+
+TEST_F(RelayRecordsTest, ACopyAtItsMostFitsARecordForAnyNumberOfDevices) {
+  const std::string text(kMaxSentTextBytes, '"'); // nothing grows by being written as JSON
+  for (const size_t ours : {size_t{1}, kMaxAccountCardDevices}) {
+    WeHave(ours);
+    for (size_t theirs = 1; theirs <= kMaxAccountCardDevices; ++theirs) {
+      SCOPED_TRACE(std::to_string(ours) + " of ours, " + std::to_string(theirs) + " of theirs");
+      const Peer peer = Someone(theirs);
+      const std::string chat = ChatWith(peer);
+      const auto sent = mesh_->SendUserMessage(chat, text);
+      ASSERT_TRUE(sent) << sent.error().message;
+      Settle(theirs);
+      EXPECT_EQ(DeliveryOf(chat, sent->id), MessageDelivery::Relayed);
+      ExpectEachDeviceReadsItOnce(peer, relay_->Take(), text);
+      // As much as a copy may carry of anything else.
+      const std::string line = "line";
+      const auto detail = Detail(kMaxCopyPlaintextBytes);
+      ASSERT_TRUE(mesh_->SendUserMessage(chat, line, detail));
+      Settle(theirs);
+      EXPECT_EQ(relay_->Take().size(), theirs) << "each record was one the relay takes";
+    }
+  }
+}
+
+TEST_F(RelayRecordsTest, CopiesThatFitTogetherShareARecord) {
+  const Peer peer = Someone(5);
+  ASSERT_TRUE(mesh_->SendUserMessage(ChatWith(peer), std::string(30 * 1024, 'a')));
+  Settle(3);
+  size_t copies = 0;
+  const std::vector<RelayEnvelope> records = relay_->Take();
+  ASSERT_EQ(records.size(), 3u);
+  for (const RelayEnvelope& record : records) {
+    copies += record.body.e2e.copies.empty() ? 1 : record.body.e2e.copies.size();
+  }
+  EXPECT_EQ(copies, 5u);
+  ExpectEachDeviceReadsItOnce(peer, records, std::string(30 * 1024, 'a'));
+}
+
+TEST_F(RelayRecordsTest, OneRecordTakenIsDeliveredAndOnlyTheRefusedOneGoesAgain) {
+  const Peer peer = Someone(3);
+  const std::string chat = ChatWith(peer);
+  const std::string text(kMaxSentTextBytes, 'a');
+  std::vector<DeliveryNotice> notices;
+  mesh_->SetOnDeliveryNotice([&notices](const DeliveryNotice& notice) { notices.push_back(notice); });
+  relay_->refuses = [&peer](const RelayEnvelope& record) {
+    return record.recipient_device == peer.devices[1]->peer_id;
+  };
+  const auto sent = mesh_->SendUserMessage(chat, text);
+  ASSERT_TRUE(sent);
+  Settle(3);
+  EXPECT_EQ(DeliveryOf(chat, sent->id), MessageDelivery::Relayed) << "as when one device's link took it";
+  EXPECT_TRUE(notices.empty());
+  std::vector<RelayEnvelope> records = relay_->Take();
+  EXPECT_EQ(records.size(), 2u);
+
+  relay_->refuses = nullptr;
+  mesh_->SyncInboxFromWake(true); // the outbox tries again when the inbox is synced
+  Settle(1);
+  const std::vector<RelayEnvelope> again = relay_->Take();
+  ASSERT_EQ(again.size(), 1u);
+  EXPECT_EQ(again.front().recipient_device, peer.devices[1]->peer_id) << "the one record, not the message";
+  records.insert(records.end(), again.begin(), again.end());
+  ExpectEachDeviceReadsItOnce(peer, records, text);
+}
+
+TEST_F(RelayRecordsTest, ALaterMessageDoesNotOvertakeARecordThatWaits) {
+  const Peer peer = Someone(2);
+  const std::string chat = ChatWith(peer);
+  relay_->refuses = [&peer](const RelayEnvelope& record) {
+    return record.recipient_device == peer.devices[1]->peer_id;
+  };
+  ASSERT_TRUE(mesh_->SendUserMessage(chat, std::string(kMaxSentTextBytes, 'a')));
+  Settle(2);
+  ASSERT_TRUE(mesh_->SendUserMessage(chat, "second"));
+  Settle(2); // it waits
+  relay_->refuses = nullptr;
+  mesh_->SyncInboxFromWake(true);
+  Settle(4);
+  const std::vector<RelayEnvelope> records = relay_->Take();
+  Reader reader(peer.account, *peer.devices[1], mesh_->OwnAccountCards().Card(util::NowUnixMs()).value());
+  reader.Reads(records);
+  EXPECT_EQ(reader.Texts(), (std::vector<std::string>{std::string(kMaxSentTextBytes, 'a'), "second"}));
+}
+
+TEST_F(RelayRecordsTest, AGroupMembersCopiesAreSplitTheSameWay) {
+  const std::vector<Peer> peers = {Someone(1), Someone(5)};
+  const std::string me = identity_.Get()->account_id;
+  ASSERT_TRUE(roster_.UpsertMetadata({.group_id = "group:g", .owner_identity = me, .title = "g", .roster_epoch = 1}));
+  ASSERT_TRUE(roster_.UpsertMember("group:g", {.member_identity = me, .role = MemberRole::Owner}));
+  for (const Peer& peer : peers) {
+    ASSERT_TRUE(roster_.UpsertMember("group:g", {.member_identity = peer.account.account_id}));
+  }
+  const std::string chat = store_.FindOrCreateGroupThread("group:g", "g", {})->id;
+  const std::string text(kMaxSentTextBytes, 'a');
+  const auto sent = mesh_->SendGroupMessage(chat, text);
+  ASSERT_TRUE(sent) << sent.error().message;
+  Settle(1 + 5);
+  EXPECT_EQ(DeliveryOf(chat, sent->id), MessageDelivery::Relayed);
+  std::map<std::string, std::set<std::string>> devices;
+  const std::vector<RelayEnvelope> records = relay_->Take();
+  for (const RelayEnvelope& record : records) {
+    EXPECT_TRUE(devices[*record.recipient_account_id].insert(record.recipient_device).second) << "each once";
+  }
+  for (const Peer& peer : peers) {
+    EXPECT_EQ(devices[peer.account.account_id].size(), peer.devices.size());
+  }
+}
+
+TEST_F(RelayRecordsTest, TheControlLanesCopiesAreSplitTheSameWay) {
+  const Peer peer = Someone(4);
+  ThreadMessage control;
+  control.id = util::GenerateUuid();
+  control.text = "Group members";
+  control.content_type = ChatContentType::System;
+  Object payload;
+  payload.set("control_type", "group_roster_reply");
+  payload.set("detail", std::string(60 * 1024, 'x'));
+  control.payload_json = DumpJson(payload);
+  control.timestamp = util::NowUnixMs();
+  ASSERT_TRUE(mesh_->SendControl(peer.account.account_id, control));
+  Settle(4);
+  std::set<std::string> devices;
+  const std::vector<RelayEnvelope> records = relay_->Take();
+  for (const RelayEnvelope& record : records) {
+    EXPECT_EQ(record.message_id, control.id);
+    devices.insert(record.recipient_device);
+  }
+  EXPECT_EQ(devices.size(), 4u);
+}
+
+TEST_F(RelayRecordsTest, ATextOverTheMostIsRefusedBeforeAnythingIsWritten) {
+  const Peer peer = Someone(1);
+  const std::string chat = ChatWith(peer);
+  const std::string text = "@peer " + std::string(kMaxSentTextBytes, 'a');
+  SendRelayOptions mention;
+  mention.payload_json =
+      delivery::text_spans::ToPayloadJson(text, {{.kind = static_cast<uint8_t>(delivery::TextSpanKind::Mention),
+                                                  .start = 0,
+                                                  .end = 5,
+                                                  .account_id = peer.account.account_id}});
+  EXPECT_FALSE(mesh_->SendUserMessage(chat, text));
+  EXPECT_FALSE(mesh_->SendUserMessage(chat, text, mention));
+  EXPECT_TRUE(store_.GetMessages(chat)->empty());
+}
+
+// Someone's contact shared in a chat carries their whole signed card: here the largest there is.
+TEST_F(RelayRecordsTest, TheLargestCardSharedAsAContactReachesEveryDevice) {
+  WeHave(kMaxAccountCardDevices);
+  const test::TestAccount friend_ = test::TestAccount::Make();
+  AccountCard card{.keys = friend_.Card(), .issued_at = 1000};
+  for (size_t n = 0; n < kMaxAccountCardDevices; ++n) {
+    card.devices.push_back(test::NamedDevice("friends-" + std::to_string(n)).Entry());
+  }
+  MakeLargest(card);
+  const AccountCard shared =
+      SignAccountCard(card, [&friend_](const ByteVector& bytes) { return friend_.Sign(bytes); }).value();
+  SendRelayOptions options;
+  options.content_type = ChatContentType::ContactCard;
+  options.payload_json = ChatPayloadCodec::ContactCardFieldsToJson(
+      {.display_name = card.nickname, .card_json = DumpJson(AccountCardToJson(shared))});
+  const Peer peer = Someone(kMaxAccountCardDevices);
+  ASSERT_TRUE(mesh_->SendUserMessage(ChatWith(peer), card.nickname, options));
+  Settle(kMaxAccountCardDevices);
+  ExpectEachDeviceReadsItOnce(peer, relay_->Take(), card.nickname);
+}
+
+// The same words back as an edit, at their most, from the send to the reader's row.
+TEST_F(RelayRecordsTest, AnEditOfTheLongestTextReachesEveryDevice) {
+  WeHave(kMaxAccountCardDevices);
+  const Peer peer = Someone(3);
+  const std::string chat = ChatWith(peer);
+  const auto sent = mesh_->SendUserMessage(chat, "first");
+  ASSERT_TRUE(sent);
+  Settle(1);
+  std::vector<RelayEnvelope> records = relay_->Take();
+  const std::string text(kMaxSentTextBytes, 'b');
+  ASSERT_TRUE(mesh_->SendEdit(chat, sent->id, text, util::GenerateUuid(), util::NowUnixMs()));
+  Settle(3);
+  const std::vector<RelayEnvelope> edits = relay_->Take();
+  records.insert(records.end(), edits.begin(), edits.end());
+  for (const test::TestDevice* device : peer.devices) {
+    Reader reader(peer.account, *device, mesh_->OwnAccountCards().Card(util::NowUnixMs()).value());
+    reader.Reads(records);
+    const std::vector<std::string> texts = reader.Texts();
+    EXPECT_NE(std::find(texts.begin(), texts.end(), text), texts.end());
+    EXPECT_EQ(std::count(texts.begin(), texts.end(), "first"), 0);
+  }
+}
+
+} // namespace
+} // namespace pp::messaging

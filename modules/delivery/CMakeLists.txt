@@ -49,6 +49,7 @@ if(NOT PP_HEADLESS)
       InboundSender.cpp
       OurRelaysDirectory.cpp
       OutboundMessage.cpp
+      RelayRecords.cpp
       PairwiseFanoutLogic.cpp
       PeerRequestAuth.cpp
       PskRotateCodec.cpp

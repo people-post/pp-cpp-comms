@@ -34,17 +34,8 @@ std::string BuildEditPayloadJson(const std::string& target_message_id, const std
   return DumpJson(payload);
 }
 
-bool EditFitsOnTheWire(const std::string& target_message_id, const std::string& text) {
-  if (text.size() > kMaxEditTextBytes) {
-    return false;
-  }
-  ThreadMessage edit; // as the send puts it on the wire (EditSendOptions)
-  edit.content_type = ChatContentType::Annotation;
-  edit.text = text;
-  edit.target_message_id = target_message_id;
-  edit.payload_json = BuildEditPayloadJson(target_message_id, text);
-  auto row = ChatPayloadCodec::EncodeToRow(edit);
-  return row && row->size() + kEditPayloadHeadroomBytes <= kMaxE2ePlaintextBytes;
+bool EditFitsOnTheWire(const std::string&, const std::string& text) {
+  return text.size() <= kMaxSentTextBytes;
 }
 
 bool IsEditAnnotation(const ThreadMessage& message) {
