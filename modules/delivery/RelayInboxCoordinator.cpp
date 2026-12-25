@@ -209,7 +209,7 @@ bool RelayInboxCoordinator::TakePoll(const std::shared_ptr<Inbox>& inbox, const 
   }
   Batch batch{.origin = inbox->relay.origin, .preferred = inbox->preferred, .messages = std::move(poll->messages)};
   if (!ports_.ingest) {
-    return true;
+    return true; // a test's: nothing is taken in, so the file stays where it is
   }
   lifetime_.Post(ports_.ingest, [this, inbox, account_id, read, batch = std::move(batch)]() {
     if (ports_.take) {
