@@ -265,6 +265,12 @@ GroupRosterView FoldBase(IGroupRosterStore& roster, const GroupMetadata& metadat
 /** Whether `draft`, once signed, fits a message. */
 bool Fits(const GroupRosterStatement& draft);
 
+/** What OwnerDraft left out of the view it folds, for the log: counts only. */
+struct OwnerDraftLeftOut {
+  std::size_t past_bounds = 0;    // members, removed accounts and links that no change can name (GroupChange's bounds)
+  std::size_t links_for_room = 0; // live links left out for the statement to fit (MakeRoomInLinks)
+};
+
 /**
  * The owner's next statement, unsigned. Its members come from the view it folds (FoldBase: the held statement and the
  * changes held), one source (MC001 5); only the identities in `edited`, the ones the owner's own act changes, are read
@@ -273,14 +279,14 @@ bool Fits(const GroupRosterStatement& draft);
  * statement's (one past it when what it says changed), `metadata`'s preset, the title that counts (its version started
  * over, group_title::StartOver, when the old one has no room), the owner chain as given, and the fold (FoldInto): the removed the changes leave (not re-added), the live links of makers still in, the changes folded,
  * the change floor raised. `rows_off` gets the other identities whose row disagrees with the view (listed or not, or
- * their role): the view wins, and the caller's ApplyView rebuilds those rows.
+ * their role): the view wins, and the caller's ApplyView rebuilds those rows. `left_out` gets how much of the view it leaves out.
  */
 GroupRosterStatement OwnerDraft(IGroupRosterStore& roster, const GroupMetadata& metadata,
                                 const std::vector<GroupRosterStatementMember>& rows,
                                 const std::vector<std::string>& edited, std::vector<GroupOwnerTransfer> chain,
                                 const std::string& owner_identity, const std::string& owner_key_b64,
                                 const GroupCardLookup& cards, int64_t now_ms,
-                                std::vector<std::string>* rows_off = nullptr);
+                                std::vector<std::string>* rows_off = nullptr, OwnerDraftLeftOut* left_out = nullptr);
 
 /** The owner has something to sign: a change it would fold now (FoldsIn), or a title version with no room left. */
 bool HoldsFoldable(IGroupRosterStore& roster, const std::string& group_id, const GroupCardLookup& cards,

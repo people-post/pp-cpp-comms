@@ -258,8 +258,11 @@ TEST_F(GroupLinkPlacesTest, OnlyAStatementTooLargeLeavesLinksOutAndNoMoreThanItT
   Device full(hikers);
   full.Hears(test::SignedStatement(alice, start));
   full.Hears(dave.Rename("Walkers", 2));
-  const GroupRosterStatement next = full.Folds();
+  grs::OwnerDraftLeftOut left_out;
+  const GroupRosterStatement next = full.Folds(&left_out);
   EXPECT_TRUE(grs::Fits(next));
+  EXPECT_EQ(left_out.links_for_room, 702u - next.links.size());
+  EXPECT_EQ(left_out.past_bounds, 0u);
   EXPECT_LT(next.links.size(), 702u);
   EXPECT_GT(next.links.size(), 400u);
   Ids kept;

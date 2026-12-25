@@ -1191,8 +1191,8 @@ GroupRosterStatement OwnerDraft(IGroupRosterStore& roster, const GroupMetadata& 
                                 const std::vector<GroupRosterStatementMember>& rows,
                                 const std::vector<std::string>& edited, std::vector<GroupOwnerTransfer> chain,
                                 const std::string& owner_identity, const std::string& owner_key_b64,
-                                const GroupCardLookup& cards, const int64_t now_ms,
-                                std::vector<std::string>* rows_off) {
+                                const GroupCardLookup& cards, const int64_t now_ms, std::vector<std::string>* rows_off,
+                                OwnerDraftLeftOut* left_out) {
   GroupRosterStatement base;
   const GroupRosterView view = FoldBase(roster, metadata, rows, cards, now_ms, base);
   const auto is_edited = [&edited](const std::string& identity) {
@@ -1202,11 +1202,16 @@ GroupRosterStatement OwnerDraft(IGroupRosterStore& roster, const GroupMetadata& 
   draft.group_id = metadata.group_id;
   draft.roster_epoch = std::max(metadata.roster_epoch, base.roster_epoch);
   // What is past the bounds on a change (kept from before them) goes: no change can name it again.
+  OwnerDraftLeftOut out;
   for (const GroupRosterViewMember& m : view.members) {
-    if (!is_edited(m.identity) && group_change::NamesAnAccount(m.identity)) {
-      draft.members.push_back(
-          {.identity = m.identity, .role = m.role, .joined_at = m.joined_at, .added_by = m.added_by});
+    if (is_edited(m.identity)) {
+      continue;
     }
+    if (!group_change::NamesAnAccount(m.identity)) {
+      ++out.past_bounds;
+      continue;
+    }
+    draft.members.push_back({.identity = m.identity, .role = m.role, .joined_at = m.joined_at, .added_by = m.added_by});
   }
   for (const GroupRosterStatementMember& r : rows) {
     if (is_edited(r.identity)) {
@@ -1242,19 +1247,34 @@ GroupRosterStatement OwnerDraft(IGroupRosterStore& roster, const GroupMetadata& 
   };
   set_title_version();
   for (const GroupRemovedMember& r : view.removed) {
-    if (!draft.Lists(r.identity) && group_change::NamesAnAccount(r.identity)) {
-      draft.removed.push_back(r); // one the owner brought back is a member, not removed
+    if (draft.Lists(r.identity)) {
+      continue; // one the owner brought back is a member, not removed
     }
+    if (!group_change::NamesAnAccount(r.identity)) {
+      ++out.past_bounds;
+      continue;
+    }
+    draft.removed.push_back(r);
   }
   for (const GroupInviteLink& l : view.links) {
-    if (draft.Lists(l.maker) && group_change::IsAnId(l.link_id) && group_change::IsAnId(l.secret_hash)) {
-      draft.links.push_back(l);
+    if (!draft.Lists(l.maker)) {
+      continue;
     }
+    if (!group_change::IsAnId(l.link_id) || !group_change::IsAnId(l.secret_hash)) {
+      ++out.past_bounds;
+      continue;
+    }
+    draft.links.push_back(l);
   }
   draft.owner_identity = owner_identity;
   draft.owner_public_key_b64 = owner_key_b64;
   FoldInto(base, view, draft);
+  const std::size_t links = draft.links.size();
   MakeRoomInLinks(draft);
+  out.links_for_room = links - draft.links.size();
+  if (left_out) {
+    *left_out = out;
+  }
   const bool same_epoch = !base.owner_signature_b64.empty() && draft.roster_epoch == base.roster_epoch;
   if (same_epoch && group_roster_statement::SignBytes(draft) != group_roster_statement::SignBytes(base)) {
     draft.roster_epoch += 1; // it says something new: never two statements at one epoch
