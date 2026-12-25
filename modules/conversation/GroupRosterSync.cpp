@@ -1227,22 +1227,31 @@ void MakeRoomInRemoved(const GroupRosterStatement& before, GroupRosterStatement&
 
 /**
  * `draft` names as many of the changes in `draft.folded`, those that say a later statement, as it has room for: first those
- * of members. No device holds one of `held` whose signer the statement does not list once it has it. A member's that finds
- * no room is taken in as they all are, and stays held: the next fold names it. How many those are.
+ * of accounts it lists, as members or as removed. No device holds one of `held` whose signer it does not know once it has
+ * the statement. Another that finds no room is taken in as they all are, and stays held: the next fold names it. How many
+ * those are.
  */
 size_t MakeRoomInNames(const std::vector<GroupChange>& held, GroupRosterStatement& draft) {
   if (Fits(draft)) {
     return 0;
   }
-  std::set<std::string> by_no_one_here;
+  std::set<std::string> known;
+  for (const GroupRosterStatementMember& m : draft.members) {
+    known.insert(m.identity);
+  }
+  for (const GroupRemovedMember& r : draft.removed) {
+    known.insert(r.identity);
+  }
+  std::set<std::string> by_no_one_known;
   for (const GroupChange& change : held) {
-    if (!draft.Lists(change.signer)) {
-      by_no_one_here.insert(group_change::Id(change));
+    if (!known.contains(change.signer)) {
+      by_no_one_known.insert(group_change::Id(change));
     }
   }
   std::vector<GroupFoldedChange> all = std::move(draft.folded);
-  const auto needed = std::stable_partition(
-      all.begin(), all.end(), [&by_no_one_here](const GroupFoldedChange& f) { return !by_no_one_here.contains(f.id); });
+  const auto needed = std::stable_partition(all.begin(), all.end(), [&by_no_one_known](const GroupFoldedChange& f) {
+    return !by_no_one_known.contains(f.id);
+  });
   const auto need = static_cast<size_t>(needed - all.begin());
   size_t fit = 0;
   size_t past = all.size();

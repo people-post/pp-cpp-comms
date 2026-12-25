@@ -296,6 +296,43 @@ TEST_F(GroupStatementRoomTest, NamesPushOutNoOneRemoved) {
   EXPECT_EQ(owner.HeldCount(), 0u);
 }
 
+// Someone removed is still known, by their row: a device goes on holding what they signed, so it has a name before the
+// changes of who is not known at all.
+TEST_F(GroupStatementRoomTest, WhatSomeoneRemovedSignedIsNamedAsAMembersIs) {
+  GroupRosterStatement start = Full(170);
+  Device owner(hikers), member(hikers);
+  std::vector<GroupChange> all;
+  for (size_t n = 0; n < kPlacesFromLater; ++n) {
+    GroupChange title = carol.Rename("T" + std::to_string(n), 2 + n);
+    title.base_epoch = 1000;
+    all.push_back(carol.Signed(std::move(title)));
+  }
+  GroupChange out = bob.Remove(carol.Id(), {});
+  out.base_epoch = start.roster_epoch;
+  all.push_back(bob.Signed(std::move(out)));
+  for (size_t n = 0; n < 150; ++n) {
+    const Person& who = Passing(n);
+    GroupChange add = bob.Add(who.Id());
+    add.base_epoch = start.roster_epoch;
+    all.push_back(bob.Signed(std::move(add)));
+    GroupChange leave = who.Leave({grc::Id(all.back())});
+    leave.base_epoch = 1000;
+    all.push_back(who.Signed(std::move(leave)));
+  }
+  for (Device* d : {&owner, &member}) {
+    d->Hears(start);
+    ASSERT_TRUE(grs::HoldCarried(d->roster, all, hikers.book.Lookup(), kNowMs));
+    d->Recompute();
+  }
+  grs::OwnerDraftLeftOut left_out;
+  const GroupRosterStatement next = owner.Folds(&left_out);
+  member.Hears(next);
+  ASSERT_TRUE(Out(next).contains(carol.Id()));
+  EXPECT_EQ(owner.HeldCount(), left_out.names_for_room) << "what is still held has a statement to follow";
+  EXPECT_EQ(owner.HeldCount(), 0u) << "there is room for a member's most";
+  EXPECT_EQ(member.HeldCount(), 0u);
+}
+
 // Two devices of the owner's, that heard the same in another order, leave out the same: of those listed before, the ones
 // whose removals' ids are the lowest, and none of those removed since.
 TEST_F(GroupStatementRoomTest, EveryDeviceOfTheOwnersLeavesOutTheSameOfTheOlderOnes) {
