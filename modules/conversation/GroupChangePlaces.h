@@ -46,10 +46,9 @@ static_assert(2 * kPlacesForAny + kMaxGroupMembers <= kMaxHeldChanges);
  * two for the pair it makes.
  *
  * No statement's floor settles a change that says a later one: it takes a name. So kPlacesFromLater bounds them. Beside them
- * there is room for the leaves of whoever is in, one for each add or place in the statement: who left is gone and cannot be
- * asked again, and a leave makes no removed row, so its name costs a statement less than a removal does. And for one
- * removal of each member the statement lists. One that finds no place is refused, and so is one no fold settles; it comes
- * again by catch-up, and is as any other once the statement it was made on is held.
+ * there is room for the leaves of whoever is in, one for each add or place in the statement (who left is gone and cannot be
+ * asked again), and for one removal of each member the statement lists. One that finds no place is refused, and so is one
+ * no fold settles; it comes again by catch-up, and is as any other once the statement it was made on is held.
  */
 class GroupChangePlaces {
 public:
