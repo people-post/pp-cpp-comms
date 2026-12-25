@@ -29,6 +29,7 @@
 #include "pricing/InitiationPricing.h"
 #include "pricing/types/PricingTypes.h"
 #include "delivery/ChatPayloadCodec.h"
+#include "delivery/ChatPayloadValidator.h"
 #include "delivery/types/ChatPayloadTypes.h"
 #include "conversation/types/E2eIntegrityUtil.h"
 #include "delivery/E2eRelayPayloadCodec.h"
@@ -43,6 +44,7 @@
 #include "delivery/types/ReactionTypes.h"
 #include "delivery/PskRotateCodec.h"
 #include "delivery/OutboundMessage.h"
+#include "delivery/RelayRecords.h"
 #include "delivery/types/SendRelayOptions.h"
 #include "delivery/types/MessagingLimits.h"
 #include "core/types/EmojiKey.h"
@@ -68,6 +70,11 @@ namespace pp::messaging {
 namespace {
 
 /** Mark a message whose send could not even start as failed; returns the error to pass up. */
+std::vector<RelayCopy> PartOf(const std::vector<RelayCopy>& copies, const CopyRange part) {
+  const auto first = copies.begin() + static_cast<std::ptrdiff_t>(part.first);
+  return {first, first + static_cast<std::ptrdiff_t>(part.count)};
+}
+
 Error FailOutbound(IThreadStore& store, ThreadMessage& message, Error error) {
   message.delivery = MessageDelivery::Failed;
   (void)store.UpdateMessage(message);
@@ -1676,6 +1683,9 @@ Roe<void> MeshDeliveryOrchestrator::PrepareDirectDispatch(const Thread& thread, 
 
 Roe<ThreadMessage> MeshDeliveryOrchestrator::SendUserMessage(const std::string& thread_id, const std::string& text,
                                                              const SendRelayOptions& options) {
+  if (auto fits = ChatPayloadValidator::ValidateOutboundText(text); !fits) {
+    return fits.error(); // before anything is stored
+  }
   auto thread = store_.GetThread(thread_id);
   if (!thread) {
     return thread.error();
@@ -1815,20 +1825,28 @@ Roe<void> MeshDeliveryOrchestrator::DispatchDirect(const Thread& thread, const T
       any = true;
     }
     if (!relay_copies.empty()) {
-      RelayEnvelope envelope = BuildDirectEnvelope(wire, options, *sender, thread.channel, route_party,
-                                                   std::move(relay_copies), NextRelayOrderKey());
-      if (auto signed_ok = SignEnvelope(envelope); !signed_ok) {
-        failure = signed_ok.error();
+      // The relay (it reaches every device); a peer not on our relay, over a link to one of its devices.
+      auto records = InRelayRecords(relay_copies.size(), [&](const CopyRange part) -> Roe<RelayEnvelope> {
+        RelayEnvelope envelope = BuildDirectEnvelope(wire, options, *sender, thread.channel, route_party,
+                                                     PartOf(relay_copies, part), NextRelayOrderKey());
+        if (auto signed_ok = SignEnvelope(envelope); !signed_ok) {
+          return signed_ok.error();
+        }
+        return envelope;
+      });
+      if (!records) {
+        failure = records.error();
       } else {
-        // The relay (it reaches every device); a peer not on our relay, over a link to one of its devices.
-        delivery_.Outbox().Send(DeliveryRequest{.envelope = std::move(envelope),
-                                                .thread_id = thread.id,
-                                                .message_id = appended.id,
-                                                .amp_peer_key = relay_recipient ? std::string() : amp_peer_key,
-                                                .relay_recipient = relay_recipient,
-                                                .amp_fallback_key = amp_peer_key,
-                                                .critical_lane = options.critical_lane,
-                                                .copy_device = "relay"});
+        for (RelayEnvelope& envelope : *records) {
+          delivery_.Outbox().Send(DeliveryRequest{.envelope = std::move(envelope),
+                                                  .thread_id = thread.id,
+                                                  .message_id = appended.id,
+                                                  .amp_peer_key = relay_recipient ? std::string() : amp_peer_key,
+                                                  .relay_recipient = relay_recipient,
+                                                  .amp_fallback_key = amp_peer_key,
+                                                  .critical_lane = options.critical_lane,
+                                                  .copy_device = "relay"});
+        }
         any = true;
       }
     }
@@ -1926,6 +1944,9 @@ Roe<void> MeshDeliveryOrchestrator::SendChargeRequired(const std::string& peer_i
 
 Roe<ThreadMessage> MeshDeliveryOrchestrator::SendGroupMessage(const std::string& thread_id, const std::string& text,
                                                               const SendRelayOptions& options) {
+  if (auto fits = ChatPayloadValidator::ValidateOutboundText(text); !fits) {
+    return fits.error(); // before anything is stored
+  }
   auto thread = store_.GetThread(thread_id);
   if (!thread || !*thread || (*thread)->kind != ThreadKind::Group || !(*thread)->group_id) {
     return Error("Not a group thread");
@@ -2097,20 +2118,29 @@ Roe<void> MeshDeliveryOrchestrator::DispatchGroup(const Thread& thread, const Th
       any_missed = true;
       continue;
     }
-    RelayEnvelope envelope = BuildGroupMemberEnvelope(message, options, *sender, group_id, recipient,
-                                                      std::move(relay_copies[recipient]), NextRelayOrderKey());
-    if (auto signed_ok = SignEnvelope(envelope); !signed_ok) {
+    const std::vector<RelayCopy>& copies = relay_copies[recipient];
+    auto records = InRelayRecords(copies.size(), [&](const CopyRange part) -> Roe<RelayEnvelope> {
+      RelayEnvelope envelope = BuildGroupMemberEnvelope(message, options, *sender, group_id, recipient,
+                                                        PartOf(copies, part), NextRelayOrderKey());
+      if (auto signed_ok = SignEnvelope(envelope); !signed_ok) {
+        return signed_ok.error();
+      }
+      return envelope;
+    });
+    if (!records) {
       MarkGroupMemberMissed(group_id, recipient);
       any_missed = true;
       continue;
     }
-    delivery_.Outbox().Send(DeliveryRequest{.envelope = std::move(envelope),
-                                            .thread_id = thread.id,
-                                            .message_id = message.id,
-                                            .amp_peer_key = relay_recipient ? std::string() : recipient,
-                                            .relay_recipient = relay_recipient,
-                                            .amp_fallback_key = recipient,
-                                            .group_member = recipient});
+    for (RelayEnvelope& envelope : *records) {
+      delivery_.Outbox().Send(DeliveryRequest{.envelope = std::move(envelope),
+                                              .thread_id = thread.id,
+                                              .message_id = message.id,
+                                              .amp_peer_key = relay_recipient ? std::string() : recipient,
+                                              .relay_recipient = relay_recipient,
+                                              .amp_fallback_key = recipient,
+                                              .group_member = recipient});
+    }
   }
   if (any_missed) {
     NotifyGroupMembersMissed(thread.id, message.id);
