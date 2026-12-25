@@ -1,6 +1,7 @@
 #include "media/testing/PhoneCallRig.h"
 
 #include "media/testing/AudioIoRig.h"
+#include "media/testing/StandstillWatch.h"
 #include "common/Utilities.h"
 #include "mesh/types/MediaChannel.h"
 
@@ -119,6 +120,7 @@ HearingMeter::Reading FarEnd::Heard() const {
 }
 
 PhoneCallRig::PhoneCallRig(FaultScript& script, const FaultBackendOptions options) : script_(script) {
+  (void)StandstillWatch::Get();
   script_.SetMicSignal(Tone(kHearingToneHz[0]));
   devices_ = std::make_unique<MediaDeviceArbiter>(std::make_unique<FaultDeviceBackend>(script_, options));
   engine_ = std::make_unique<MediaEngine>(*devices_);

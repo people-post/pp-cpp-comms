@@ -27,8 +27,10 @@ inline constexpr int kAudioIoPlayHz = kHearingToneHz[1];
 bool WaitUntil(const std::function<bool()>& done, std::chrono::milliseconds budget = std::chrono::seconds(3));
 /**
  * `ok` for all of `span` (checked every 20 ms). The rigs run in real time, so a machine that stands still is silence to
- * their meters: a check that ends far later than its 20 ms says so. That time does not count, `ok` has 3 s to come back
- * after it, and the span goes on from there.
+ * their meters. The time it did (StandstillWatch) does not count, `ok` has 3 s to come back after it, and the span goes
+ * on from there; a standstill in the 3 s before the span is treated the same.
+ * So the whole span is judged, or the check fails: it gives up once 4 spans and 10 s have passed. It prints a line for
+ * what it left out.
  */
 bool HoldsFor(const std::function<bool()>& ok, std::chrono::milliseconds span = std::chrono::milliseconds(1500));
 
