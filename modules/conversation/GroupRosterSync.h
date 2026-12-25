@@ -277,7 +277,7 @@ struct OwnerDraftLeftOut {
   std::size_t links_for_room = 0; // live links left out for the statement to fit (MakeRoomInLinks)
   bool settled_all = false;       // the floor went up to the statement itself, for room
   std::size_t removed_for_room = 0; // removed accounts left out for room (MakeRoomInRemoved)
-  std::size_t names_for_room = 0;   // changes it takes in and does not name, for room: a fold has to follow
+  std::size_t names_for_room = 0;   // changes it takes in, does not name for room and leaves held: a fold has to follow
 };
 
 /**

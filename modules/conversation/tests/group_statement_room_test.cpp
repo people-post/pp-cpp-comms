@@ -65,14 +65,17 @@ protected:
     return all;
   }
 
-  /** Alice to Carol, to Dave, and to Alice. */
-  std::vector<GroupOwnerTransfer> HandedOnToAliceAgain() {
+  /** `times` handings-over, the last to Alice. */
+  std::vector<GroupOwnerTransfer> HandedOn(const size_t times) {
+    std::vector<Person*> owners = {&alice};
+    while (owners.size() <= times) { // backwards: Alice, from Carol, from Dave, from Carol, ...
+      owners.push_back(owners.back() == &carol ? &hikers.dave : &carol);
+    }
     std::vector<GroupOwnerTransfer> chain;
-    const std::vector<Person*> owners = {&alice, &carol, &hikers.dave, &alice};
-    for (size_t n = 0; n + 1 < owners.size(); ++n) {
-      chain.push_back(
-          group_roster_statement::SignTransfer(*owners[n], owners[n]->Key(), test::kGroupId, owners[n + 1]->Id(), n + 1)
-              .value());
+    for (size_t n = times; n > 0; --n) {
+      chain.push_back(group_roster_statement::SignTransfer(*owners[n], owners[n]->Key(), test::kGroupId,
+                                                           owners[n - 1]->Id(), chain.size() + 1)
+                          .value());
     }
     return chain;
   }
@@ -199,54 +202,70 @@ TEST_F(GroupStatementRoomTest, AfterRowsWentTheNextStatementsNameWhatTheyFold) {
   }
 }
 
-// The most that no floor settles, in a full group that was handed on three times: with no removed account left to go, the
-// changes are named a part at a time. A few statements later none is held, on a device that missed all but the last too.
-TEST_F(GroupStatementRoomTest, WhatHasNoRoomToBeNamedIsNamedByTheStatementsAfter) {
-  GroupRosterStatement start = Full(0);
-  start.owner_chain = HandedOnToAliceAgain();
-  start = test::SignedStatement(alice, start);
-  Device owner(hikers), member(hikers), away(hikers);
-  for (Device* d : {&owner, &member, &away}) {
-    d->Hears(start);
-  }
-  std::vector<GroupChange> all;
-  for (size_t n = 0; n < kPlacesForAny - 1; ++n) {
-    const Person& who = Passing(n);
-    GroupChange add = bob.Add(who.Id());
-    add.base_epoch = start.roster_epoch;
-    all.push_back(bob.Signed(std::move(add)));
-    GroupChange leave = who.Leave({grc::Id(all.back())});
-    leave.base_epoch = 1000;
-    all.push_back(who.Signed(std::move(leave)));
-  }
-  for (Device* d : {&owner, &member, &away}) {
-    ASSERT_TRUE(grs::HoldCarried(d->roster, all, hikers.book.Lookup(), kNowMs));
-    d->Recompute();
-    ASSERT_GT(d->HeldCount(), 400u);
-  }
-  grs::OwnerDraftLeftOut left_out;
-  GroupRosterStatement next = owner.Folds(&left_out);
-  EXPECT_GT(left_out.names_for_room, 0u);
-  size_t statements = 1;
-  for (; owner.HeldCount() > 0; ++statements) {
-    ASSERT_LT(statements, 6u);
+// The most that no floor settles, in a full group that was handed on: with no removed account left to go, names do. Those
+// of who is not in are not missed. Those of members that find no room are named by the statements after.
+TEST_F(GroupStatementRoomTest, WhatHasNoRoomToBeNamedIsNotHeldOrIsNamedByTheStatementsAfter) {
+  for (const bool all_find_room : {true, false}) {
+    SCOPED_TRACE(all_find_room);
+    GroupRosterStatement start = Full(0);
+    const std::vector<uint8_t> beside(all_find_room ? 4000 : 2000, 1);
+    start.ext = pp::ExtArea::FromEntries({{.type = 0x0042, .value = beside}}).value();
+    start.owner_chain = HandedOn(all_find_room ? 4 : 5);
+    start = test::SignedStatement(alice, start);
+    Device owner(hikers), member(hikers), away(hikers);
+    for (Device* d : {&owner, &member, &away}) {
+      d->Hears(start);
+    }
+    std::vector<GroupChange> all;
+    for (size_t n = 0; n < kPlacesFromLater; ++n) { // by a member: titles, each over the last
+      GroupChange title = carol.Rename("T" + std::to_string(n), 2 + n);
+      title.base_epoch = 1000;
+      all.push_back(carol.Signed(std::move(title)));
+    }
+    for (size_t n = 0; n < kPlacesForAny - kPlacesFromLater - 1; ++n) { // by who came and left again
+      const Person& who = Passing(n);
+      GroupChange add = bob.Add(who.Id());
+      add.base_epoch = start.roster_epoch;
+      all.push_back(bob.Signed(std::move(add)));
+      GroupChange leave = who.Leave({grc::Id(all.back())});
+      leave.base_epoch = 1000;
+      all.push_back(who.Signed(std::move(leave)));
+    }
+    for (Device* d : {&owner, &member, &away}) {
+      ASSERT_TRUE(grs::HoldCarried(d->roster, all, hikers.book.Lookup(), kNowMs));
+      d->Recompute();
+      ASSERT_GT(d->HeldCount(), 300u);
+    }
+    grs::OwnerDraftLeftOut left_out;
+    GroupRosterStatement next = owner.Folds(&left_out);
+    EXPECT_LT(next.folded.size(), kPlacesForAny - 1) << "not all have a name";
+    EXPECT_EQ(left_out.names_for_room > 0, !all_find_room);
+    EXPECT_EQ(owner.HeldCount(), left_out.names_for_room);
+    size_t statements = 1;
+    for (; owner.HeldCount() > 0; ++statements) {
+      ASSERT_LT(statements, 8u);
+      EXPECT_LE(Bytes(next), codec::kMaxStatementBytes);
+      member.Hears(next);
+      EXPECT_EQ(Says(member), Says(owner));
+      EXPECT_EQ(member.HeldCount(), owner.HeldCount());
+      next = owner.Folds(&left_out);
+    }
+    EXPECT_EQ(statements > 1, !all_find_room);
     EXPECT_LE(Bytes(next), codec::kMaxStatementBytes);
-    member.Hears(next);
-    EXPECT_EQ(Says(member), Says(owner));
-    next = owner.Folds(&left_out);
-  }
-  EXPECT_LE(Bytes(next), codec::kMaxStatementBytes);
-  for (Device* d : {&member, &away}) {
-    d->Hears(next);
-    EXPECT_EQ(Says(*d), Says(owner));
-  }
-  EXPECT_EQ(member.HeldCount(), 0u);
-  // All of it said again, as by a device that held it all along: who is in and out stays as it is.
-  const std::set<std::string> says = Says(owner);
-  for (Device* d : {&owner, &member, &away}) {
-    ASSERT_TRUE(grs::HoldCarried(d->roster, all, hikers.book.Lookup(), kNowMs));
-    d->Recompute();
-    EXPECT_EQ(Says(*d), says);
+    for (Device* d : {&member, &away}) {
+      d->Hears(next);
+      EXPECT_EQ(Says(*d), Says(owner));
+    }
+    EXPECT_EQ(member.HeldCount(), 0u);
+    EXPECT_EQ(owner.Title(), "T63");
+    // All of it said again, as by a device that held it all along: who is in and out stays as it is.
+    const std::set<std::string> says = Says(owner);
+    for (Device* d : {&owner, &member, &away}) {
+      ASSERT_TRUE(grs::HoldCarried(d->roster, all, hikers.book.Lookup(), kNowMs));
+      d->Recompute();
+      EXPECT_EQ(Says(*d), says);
+      EXPECT_EQ(d->Title(), "T63");
+    }
   }
 }
 

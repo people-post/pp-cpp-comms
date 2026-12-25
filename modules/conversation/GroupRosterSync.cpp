@@ -1226,19 +1226,33 @@ void MakeRoomInRemoved(const GroupRosterStatement& before, GroupRosterStatement&
 }
 
 /**
- * With nobody removed left to leave out, `draft` names fewer of the changes that say a later statement. What it says is as
- * they have it, and those not named stay held: the next fold names them, and is signed soon after (OwnerDraftLeftOut).
+ * With nobody removed left to leave out, `draft` names fewer of the changes that say a later statement: first not those of
+ * `held` whose signer it does not list, which no device holds once it has the statement. Another it has no room to name
+ * is taken in as they all are, and stays held: the next fold names it, and is signed soon after (names_for_room).
  */
-void MakeRoomInNames(GroupRosterStatement& draft) {
-  const std::vector<GroupFoldedChange> all = draft.folded; // in the order of their ids
+size_t MakeRoomInNames(const std::vector<GroupChange>& held, GroupRosterStatement& draft) {
+  if (Fits(draft)) {
+    return 0;
+  }
+  std::set<std::string> by_no_one_here;
+  for (const GroupChange& change : held) {
+    if (!draft.Lists(change.signer)) {
+      by_no_one_here.insert(group_change::Id(change));
+    }
+  }
+  std::vector<GroupFoldedChange> all = std::move(draft.folded);
+  const auto needed = std::stable_partition(
+      all.begin(), all.end(), [&by_no_one_here](const GroupFoldedChange& f) { return !by_no_one_here.contains(f.id); });
+  const auto need = static_cast<size_t>(needed - all.begin());
   size_t fit = 0;
-  size_t past = all.size() + 1;
+  size_t past = all.size();
   while (past - fit > 1) {
     const size_t middle = fit + ((past - fit) / 2);
     draft.folded.assign(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(middle));
     (Fits(draft) ? fit : past) = middle;
   }
   draft.folded.assign(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(fit));
+  return need > fit ? need - fit : 0;
 }
 
 } // namespace
@@ -1338,9 +1352,7 @@ GroupRosterStatement OwnerDraft(IGroupRosterStore& roster, const GroupMetadata& 
     MakeRoomInRemoved(base, draft);
     out.settled_all = true;
     out.removed_for_room = removed - draft.removed.size();
-    const std::size_t names = draft.folded.size();
-    MakeRoomInNames(draft);
-    out.names_for_room = names - draft.folded.size();
+    out.names_for_room = MakeRoomInNames(HeldChanges(roster, metadata.group_id), draft);
   }
   if (left_out) {
     *left_out = out;

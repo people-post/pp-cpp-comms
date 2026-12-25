@@ -2374,8 +2374,8 @@ Roe<GroupRosterStatement> GroupMembershipWorkflow::SignRoster(const std::string&
   if (auto applied = Recompute(group_id); !applied) {
     return applied.error();
   }
-  if (left_out.names_for_room > 0) {
-    ScheduleFold(group_id); // for those it had no room to name
+  if (left_out.names_for_room > 0 && !statement->folded.empty()) {
+    ScheduleFold(group_id); // for the rest; one that had no room for any name would be followed by the same for ever
   }
   return statement;
 }

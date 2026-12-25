@@ -129,7 +129,7 @@ public:
         identity_((std::filesystem::create_directories(dir_), dir_.string()), name),
         contacts_(dir_.string()),
         relay_(std::move(relay)),
-        post(mail, threads, own_, [](const std::string&) { return std::optional<AccountCard>(); }) {
+        post(mail, threads, own_, [this](const std::string& account) { return CardOf(account); }) {
     EXPECT_TRUE(identity_.SetDek(ByteVector(kDataEncryptionKeySize, 7)));
     EXPECT_TRUE(identity_.LoadOrCreate());
     EXPECT_TRUE(threads.ListThreads());
@@ -196,6 +196,10 @@ public:
   }
 
   bool KeepsCardOf(const std::string& account) { return keys_.Kept(account).value().has_value(); }
+  std::optional<AccountCard> CardOf(const std::string& account) {
+    const auto kept = keys_.Kept(account);
+    return kept && *kept ? (*kept)->newest_card : std::optional<AccountCard>();
+  }
   AccountCard Card() { return own_.Card(util::NowUnixMs()).value(); }
   void Keep(const AccountCard& card) { ASSERT_TRUE(keys_.AddAccountCard(card, util::NowUnixMs(), "device")); }
   /** The invite to this device, as its inbound step records it. */
@@ -222,6 +226,11 @@ public:
     next.title_version = version;
     const std::string key = identity_.Get().value().account_signing_public_key_b64;
     return group_roster_statement::SignStatement(identity_, key, std::move(next)).value();
+  }
+  /** On the owner's device: `draft`, signed. */
+  GroupRosterStatement Signs(GroupRosterStatement draft) {
+    const std::string key = identity_.Get().value().account_signing_public_key_b64;
+    return group_roster_statement::SignStatement(identity_, key, std::move(draft)).value();
   }
   /** The same with these links. */
   GroupRosterStatement Lists(std::vector<GroupInviteLink> with) {
