@@ -189,6 +189,7 @@ Roe<std::shared_ptr<CardAhead>> ControlLane::CardAheadOf(const std::string& peer
   if (!notice) {
     return notice.error();
   }
+  log().info << "our card goes ahead of a message to " << pp::logging::LogId(peer_identity);
   std::lock_guard lock(ahead_mutex_);
   Ahead& ahead = ahead_[peer_identity]; // two at once: the later one's, each good for the messages it is ahead of
   ahead = {.card = std::make_shared<CardAhead>(std::move(*notice)), .made_ms = now_ms, .card_at = card->issued_at};

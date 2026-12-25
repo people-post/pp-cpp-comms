@@ -297,6 +297,32 @@ TEST_F(JoinBundleTest, AnAddThatHasNoRoomBesideOurCardGoesWithoutIt) {
   ExpectDaveListsEveryone();
 }
 
+// A large group: only the first message, which lists everyone and has the add with its signer's card, has no room.
+TEST_F(JoinBundleTest, OurCardGoesAheadOfTheFirstMessageAlone) {
+  Grow(kMaxGroupMembers - 4, 1);
+  const GroupRosterStatement large = alice.Removed(203);
+  for (Party* p : {&alice, &bob}) {
+    p->Hears(large);
+  }
+  Accepts(bob);
+  EXPECT_EQ(bob.post.card_ahead, 1);
+  Carry({&dave});
+  ExpectDaveListsEveryone();
+}
+
+// The add has room beside our card, and the members' cards, of five devices each, have it only without.
+TEST_F(JoinBundleTest, OurCardGoesAheadWhereAMembersHasNoRoomBesideIt) {
+  Grow(3, 5);
+  const GroupRosterStatement large = alice.Removed(160);
+  for (Party* p : {&alice, &bob}) {
+    p->Hears(large);
+  }
+  Accepts(bob);
+  EXPECT_GT(bob.post.card_ahead, 0);
+  Carry({&dave});
+  ExpectDaveIsIn();
+}
+
 // The statement leaves no room for the add that brings them in: a bundle without it proves nothing, so none goes, and the
 // one who invited is told.
 TEST_F(JoinBundleTest, AnAddWithNoRoomBesideTheStatementIsSaid) {

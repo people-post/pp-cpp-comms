@@ -1849,7 +1849,6 @@ Roe<std::vector<std::string>> GroupMembershipWorkflow::JoinBundles(GroupMembersh
                                                                    const GroupRosterStatement& statement,
                                                                    const std::string& first) {
   namespace codec = group_roster_sync_codec;
-  constexpr size_t kRoomForACard = 20 * 1024; // a member's with one device
   auto local = LocalAccountIdentity();
   if (!local) {
     return local.error();
@@ -1868,27 +1867,6 @@ Roe<std::vector<std::string>> GroupMembershipWorkflow::JoinBundles(GroupMembersh
   // whoever the newcomer hands it on to; in those after it not, as a device that reads our message has our card.
   codec::CarriedChanges proof =
       group_roster_sync::AddsOf(roster_, joined.group_id, joined.member_identity, codec::kReplyChangesBudgetBytes);
-  // Beside our card, or with it gone ahead when the statement and what proves the join leave it no room (CardAhead).
-  size_t most = MaxDetailBytes();
-  if (const auto least = encode(joined, proof); least && least->size() + kRoomForACard > most) {
-    most = delivery::MaxCopyPlaintextBytes(0) - codec::kBesideDetailBytes;
-  }
-  const std::string lead = !first.empty() || proof.changes.empty() ? first : group_change::Id(proof.changes.front());
-  codec::CarriedChanges changes =
-      group_roster_sync::ChangesForNewcomer(roster_, joined.group_id, lead, codec::RoomBeside(bare->size(), most));
-  for (GroupChange& change : proof.changes) {
-    if (change.signer == *local) {
-      change.signer_card.reset();
-    }
-  }
-  const bool proven = statement.Lists(joined.member_identity) ||
-                      std::any_of(changes.changes.begin(), changes.changes.end(), [&joined](const GroupChange& change) {
-                        return change.kind == GroupChangeKind::Add && change.member == joined.member_identity;
-                      });
-  if (!proven) {
-    return Error("the add that brings them in has no room beside the owner's statement");
-  }
-
   // The newcomer keys every member pairwise; it takes a card only for someone the roster it proves lists.
   struct Card {
     GroupMembershipCodec::MemberJoinedEntry entry;
@@ -1910,6 +1888,38 @@ Roe<std::vector<std::string>> GroupMembershipWorkflow::JoinBundles(GroupMembersh
     return std::make_tuple(a.entry.role != MemberRole::Owner, std::cref(a.entry.member_identity)) <
            std::make_tuple(b.entry.role != MemberRole::Owner, std::cref(b.entry.member_identity));
   });
+
+  const std::string lead = !first.empty() || proof.changes.empty() ? first : group_change::Id(proof.changes.front());
+  const auto first_least = encode(joined, proof);
+  for (GroupChange& change : proof.changes) {
+    if (change.signer == *local) {
+      change.signer_card.reset();
+    }
+  }
+  GroupMembershipCodec::MemberJoinedPayload no_one = joined;
+  no_one.members.clear();
+  const auto later_least = encode(no_one, proof);
+  // Beside our own card, which MaxDetailBytes counts; or with ours gone ahead (CardAhead), when the first message's least
+  // has no room beside it, or a later one none for the largest card that waits.
+  size_t most = MaxDetailBytes();
+  size_t largest = 0;
+  for (const Card& card : waiting) {
+    largest = std::max(largest, card.bytes);
+  }
+  if ((first_least && first_least->size() > most) ||
+      (later_least && codec::RoomBeside(later_least->size(), most) < largest)) {
+    most = delivery::MaxCopyPlaintextBytes(0) - codec::kBesideDetailBytes;
+  }
+  codec::CarriedChanges changes =
+      group_roster_sync::ChangesForNewcomer(roster_, joined.group_id, lead, codec::RoomBeside(bare->size(), most));
+  const bool proven = statement.Lists(joined.member_identity) ||
+                      std::any_of(changes.changes.begin(), changes.changes.end(), [&joined](const GroupChange& change) {
+                        return change.kind == GroupChangeKind::Add && change.member == joined.member_identity;
+                      });
+  if (!proven) {
+    return Error("the add that brings them in has no room beside the owner's statement");
+  }
+
   /** Moves the cards of `waiting` that fit `room` into `payload`, in order. */
   const auto fill = [&waiting](GroupMembershipCodec::MemberJoinedPayload& payload, size_t room) {
     size_t moved = 0;
