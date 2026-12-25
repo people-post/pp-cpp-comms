@@ -20,9 +20,10 @@ inline constexpr size_t kMaxRelayEnvelopeJsonBytes = 256 * 1024;
 /** What a relay keeps as one record: an envelope as it is sent (pp-specs contracts/relay/AMP.md, Limits). */
 inline constexpr size_t kMaxRelayRecordBytes = 128 * 1024;
 /**
- * A plaintext of this size, sealed for one device, fits a relay record by itself with the largest account card beside it
- * (relay_records_test.cpp builds that card), however many devices the recipient has. A text at its most is well within
- * it, with the ranges it marks and what a group's copy adds.
+ * What a builder of large messages counts against: a plaintext of this size, sealed for one device, fits a relay record
+ * by itself with the largest account card beside it (relay_records_test.cpp builds that card), however many devices the
+ * recipient has. Nothing holds a send to it: a larger one goes as it is, and a relay that refuses it ends it. A text at
+ * its most is well within it, with the ranges it marks and what a group's copy adds.
  */
 inline constexpr size_t kMaxCopyPlaintextBytes = 56 * 1024;
 inline constexpr size_t kMaxPollBatchMessages = 100;

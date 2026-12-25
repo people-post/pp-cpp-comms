@@ -10,6 +10,7 @@
 #include "common/runtime/AppRuntime.h"
 #include "conversation/testing/InMemoryConversationStore.h"
 #include "conversation/testing/InMemoryGroupStores.h"
+#include "core/error/AppError.h"
 #include "core/net/AccountKeyResolver.h"
 #include "core/net/testing/MockOrgBackendClients.h"
 #include "core/people/ContactsStore.h"
@@ -53,12 +54,20 @@ ByteVector Dek(const uint8_t seed) {
 class KeepingRelay final : public IRelayClient {
 public:
   Roe<void> Send(const RelayEnvelope& envelope) override {
-    const size_t bytes = DumpJson(RelayEnvelopeToApplicationJson(envelope)).size();
+    // What the relay counts: the record as the client hands it over.
+    const size_t bytes = Base64Decode(RelayWireSendRecordFromEnvelope(envelope).value().blob_b64).value().size();
+    EXPECT_EQ(RelayRecordBytes(envelope), bytes);
     std::lock_guard lock(mu_);
     largest_ = std::max(largest_, bytes);
     ++asked_;
-    if (bytes > 128 * 1024 || (refuses && refuses(envelope))) {
-      return Error("refused");
+    if (bytes > 128 * 1024) {
+      return AppError::Network(Err::Network::HttpRejected, "blob_b64 exceeds max size"); // as a 400 is read
+    }
+    if (refuses_for_good && refuses_for_good(envelope)) {
+      return AppError::Network(Err::Network::HttpRejected, "refused");
+    }
+    if (refuses && refuses(envelope)) {
+      return Error("not now");
     }
     kept_.push_back(envelope);
     return {};
@@ -83,6 +92,7 @@ public:
     return largest_;
   }
   std::function<bool(const RelayEnvelope&)> refuses;
+  std::function<bool(const RelayEnvelope&)> refuses_for_good;
 
 private:
   std::mutex mu_;
@@ -250,6 +260,17 @@ protected:
         .id;
   }
 
+  /** A group of ours with `peers`, and its chat. */
+  std::string GroupOf(const std::vector<const Peer*>& peers) {
+    const std::string me = identity_.Get()->account_id;
+    EXPECT_TRUE(roster_.UpsertMetadata({.group_id = "group:g", .owner_identity = me, .title = "g", .roster_epoch = 1}));
+    EXPECT_TRUE(roster_.UpsertMember("group:g", {.member_identity = me, .role = MemberRole::Owner}));
+    for (const Peer* peer : peers) {
+      EXPECT_TRUE(roster_.UpsertMember("group:g", {.member_identity = peer->account.account_id}));
+    }
+    return store_.FindOrCreateGroupThread("group:g", "g", {})->id;
+  }
+
   static SendRelayOptions Detail(const size_t bytes) {
     SendRelayOptions options;
     options.content_type = ChatContentType::System;
@@ -385,6 +406,47 @@ TEST_F(RelayRecordsTest, OneRecordTakenIsDeliveredAndOnlyTheRefusedOneGoesAgain)
   ExpectEachDeviceReadsItOnce(peer, records, text);
 }
 
+// A copy larger than a record is refused for good: the message ends as failed, once, and holds nothing up.
+TEST_F(RelayRecordsTest, ACopyLargerThanARecordFailsAndIsNotSentAgain) {
+  const Peer peer = Someone(2);
+  const std::string chat = ChatWith(peer);
+  std::vector<DeliveryNotice> notices;
+  mesh_->SetOnDeliveryNotice([&notices](const DeliveryNotice& notice) { notices.push_back(notice); });
+  const auto sent = mesh_->SendUserMessage(chat, "line", Detail(100 * 1024));
+  ASSERT_TRUE(sent) << sent.error().message;
+  Settle(2);
+  EXPECT_EQ(DeliveryOf(chat, sent->id), MessageDelivery::Failed);
+  EXPECT_EQ(notices.size(), 1u);
+  mesh_->SyncInboxFromWake(true);
+  ASSERT_TRUE(mesh_->SendUserMessage(chat, "next"));
+  Settle(3); // the next one alone
+  const std::vector<RelayEnvelope> records = relay_->Take();
+  ASSERT_EQ(records.size(), 1u);
+  ExpectEachDeviceReadsItOnce(peer, records, "next");
+}
+
+// The same in a group: that member is missed and the sender is told; the others have it.
+TEST_F(RelayRecordsTest, AGroupMemberWhoseRecordsAreRefusedForGoodIsMissed) {
+  const Peer near = Someone(1);
+  const Peer far = Someone(2);
+  const std::string chat = GroupOf({&near, &far});
+  std::vector<DeliveryNotice> notices;
+  mesh_->SetOnDeliveryNotice([&notices](const DeliveryNotice& notice) { notices.push_back(notice); });
+  relay_->refuses_for_good = [&far](const RelayEnvelope& record) {
+    return record.recipient_account_id == far.account.account_id;
+  };
+  const auto sent = mesh_->SendGroupMessage(chat, std::string(kMaxSentTextBytes, 'a'));
+  ASSERT_TRUE(sent);
+  Settle(3);
+  EXPECT_EQ(DeliveryOf(chat, sent->id), MessageDelivery::Relayed);
+  ASSERT_FALSE(notices.empty());
+  EXPECT_EQ(notices.front().kind, DeliveryNotice::Kind::GroupMembersMissed);
+  mesh_->SyncInboxFromWake(true);
+  ASSERT_TRUE(AppRuntime::DrainWorkersThenUI());
+  EXPECT_EQ(relay_->Asked(), 3u) << "not sent again";
+  EXPECT_EQ(relay_->Take().size(), 1u);
+}
+
 TEST_F(RelayRecordsTest, ALaterMessageDoesNotOvertakeARecordThatWaits) {
   const Peer peer = Someone(2);
   const std::string chat = ChatWith(peer);
@@ -406,13 +468,7 @@ TEST_F(RelayRecordsTest, ALaterMessageDoesNotOvertakeARecordThatWaits) {
 
 TEST_F(RelayRecordsTest, AGroupMembersCopiesAreSplitTheSameWay) {
   const std::vector<Peer> peers = {Someone(1), Someone(5)};
-  const std::string me = identity_.Get()->account_id;
-  ASSERT_TRUE(roster_.UpsertMetadata({.group_id = "group:g", .owner_identity = me, .title = "g", .roster_epoch = 1}));
-  ASSERT_TRUE(roster_.UpsertMember("group:g", {.member_identity = me, .role = MemberRole::Owner}));
-  for (const Peer& peer : peers) {
-    ASSERT_TRUE(roster_.UpsertMember("group:g", {.member_identity = peer.account.account_id}));
-  }
-  const std::string chat = store_.FindOrCreateGroupThread("group:g", "g", {})->id;
+  const std::string chat = GroupOf({&peers[0], &peers[1]});
   const std::string text(kMaxSentTextBytes, 'a');
   const auto sent = mesh_->SendGroupMessage(chat, text);
   ASSERT_TRUE(sent) << sent.error().message;
