@@ -365,13 +365,18 @@ TEST_F(RelayRecordsTest, ACopyAtItsMostFitsARecordForAnyNumberOfDevices) {
   }
 }
 
-// The bound beside the card we have now, not the largest there can be.
+// The bound beside the card we have: from the smallest there is, one device and no more, to the largest (WeHave).
 TEST_F(RelayRecordsTest, ACopyAtItsMostBesideOurOwnCardFitsARecord) {
   for (const size_t ours : {size_t{1}, size_t{3}, kMaxAccountCardDevices}) {
     WeHave(ours);
     const size_t card = DumpJson(AccountCardToJson(mesh_->OwnAccountCards().Card(util::NowUnixMs()).value())).size();
     const size_t most = MaxCopyPlaintextBytes(card);
     EXPECT_GE(most, kMaxCopyPlaintextBytes);
+    if (ours == 1) {
+      EXPECT_LT(card, 18u * 1024);
+    } else if (ours == kMaxAccountCardDevices) {
+      EXPECT_GT(card, 40u * 1024);
+    }
     const Peer peer = Someone(2);
     ASSERT_TRUE(mesh_->SendUserMessage(ChatWith(peer), "line", Detail(most)));
     Settle(2);

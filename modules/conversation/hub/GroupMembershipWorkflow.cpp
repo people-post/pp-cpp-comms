@@ -1864,22 +1864,18 @@ Roe<std::vector<std::string>> GroupMembershipWorkflow::JoinBundles(GroupMembersh
   if (!bare) {
     return bare.error();
   }
-  // What proves the join: the statement lists them, or an add does. The add is ours, and whoever reads our message has our
-  // card: it goes without it, and leads.
+  // What proves the join: the statement lists them, or an add does. It leads. In the first message it has our card, for
+  // whoever the newcomer hands it on to; in those after it not, as a device that reads our message has our card.
   codec::CarriedChanges proof =
       group_roster_sync::AddsOf(roster_, joined.group_id, joined.member_identity, codec::kReplyChangesBudgetBytes);
   const std::string lead = !first.empty() || proof.changes.empty() ? first : group_change::Id(proof.changes.front());
-  const auto without_our_card = [&local](codec::CarriedChanges& carried) {
-    for (GroupChange& change : carried.changes) {
-      if (change.signer == *local) {
-        change.signer_card.reset();
-      }
-    }
-  };
   codec::CarriedChanges changes =
       group_roster_sync::ChangesForNewcomer(roster_, joined.group_id, lead, codec::RoomBeside(bare->size(), most));
-  without_our_card(changes);
-  without_our_card(proof);
+  for (GroupChange& change : proof.changes) {
+    if (change.signer == *local) {
+      change.signer_card.reset();
+    }
+  }
   const bool proven = statement.Lists(joined.member_identity) ||
                       std::any_of(changes.changes.begin(), changes.changes.end(), [&joined](const GroupChange& change) {
                         return change.kind == GroupChangeKind::Add && change.member == joined.member_identity;
@@ -1931,17 +1927,24 @@ Roe<std::vector<std::string>> GroupMembershipWorkflow::JoinBundles(GroupMembersh
     return moved;
   };
 
+  /** `payload` as it is sent. What does not fit is refused here: a relay would end it, and no one would be told. */
+  const auto finished = [&](const GroupMembershipCodec::MemberJoinedPayload& payload,
+                            const codec::CarriedChanges& carried) -> Roe<std::string> {
+    auto detail = encode(payload, carried);
+    if (detail && detail->size() > most) {
+      return Error("a message of the join is larger than one may be: " + std::to_string(detail->size()) + " bytes");
+    }
+    return detail;
+  };
+
   std::vector<std::string> bundles;
   // The first has everyone and every change it holds, all signed — the newcomer checks each and trusts no one, us included.
-  auto detail = encode(joined, changes);
+  auto detail = finished(joined, changes);
+  if (detail && fill(joined, codec::RoomBeside(detail->size(), most)) > 0) {
+    detail = finished(joined, changes);
+  }
   if (!detail) {
     return detail.error();
-  }
-  if (fill(joined, codec::RoomBeside(detail->size(), most)) > 0) {
-    detail = encode(joined, changes);
-    if (!detail) {
-      return detail.error();
-    }
   }
   bundles.push_back(std::move(*detail));
   // Those after it have what proves the join again, and the cards that are left.
@@ -1952,7 +1955,7 @@ Roe<std::vector<std::string>> GroupMembershipWorkflow::JoinBundles(GroupMembersh
     if (!detail || fill(more, codec::RoomBeside(detail->size(), most)) == 0) {
       break; // none of them has room beside the statement
     }
-    detail = encode(more, proof);
+    detail = finished(more, proof);
     if (!detail) {
       return detail.error();
     }

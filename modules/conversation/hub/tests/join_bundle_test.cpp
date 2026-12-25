@@ -157,7 +157,8 @@ TEST_P(JoinBundleSizeTest, TheNewcomerListsEveryoneAndHasTheirCardsWithTheOwnerO
   Carry({&dave});
   ExpectDaveListsEveryone();
   RecordProperty("cards", static_cast<int>(CardsDaveKeeps()));
-  EXPECT_GE(CardsDaveKeeps(), std::min<size_t>(others_.size(), 8)) << "at the least one with each message";
+  EXPECT_GE(CardsDaveKeeps(), std::min<size_t>(others_.size(), 7))
+      << "at the least one with each message after the first";
 }
 
 INSTANTIATE_TEST_SUITE_P(Groups, JoinBundleSizeTest,
@@ -195,6 +196,19 @@ TEST_F(JoinBundleTest, TheFirstMessageHasTheOwnersCardAndTheOthersFollowByAccoun
     from += cards.size();
   }
   EXPECT_EQ(from, expected.size());
+}
+
+// What the newcomer holds of the add is whole: whoever it hands the add on to can check it.
+TEST_F(JoinBundleTest, TheNewcomerCanHandTheAddOnWithItsSignersCard) {
+  Grow(15, 3);
+  Accepts(bob);
+  EXPECT_GT(Bundles().size(), 1u);
+  Carry({&dave});
+  codec::RosterRequest request{.group_id = kGroup, .request_id = "r1", .changes_hash = "none"};
+  const auto reply = group_roster_sync::Answer(dave.roster, request, alice.id).value().value();
+  ASSERT_EQ(reply.changes.size(), 1u);
+  ASSERT_TRUE(reply.changes.front().signer_card);
+  EXPECT_EQ(reply.changes.front().signer_card->keys.account_id, bob.id);
 }
 
 TEST_F(JoinBundleTest, EachMessageProvesTheJoinByItselfInAnyOrderAndTwice) {
@@ -282,6 +296,24 @@ TEST_F(JoinBundleTest, AnAddWithNoRoomBesideTheStatementIsSaid) {
   EXPECT_TRUE(bob.groups.IsMemberUnreachable(kGroup, dave.id));
   EXPECT_EQ(bob.groups.ListUnreachable(kGroup), std::vector<std::string>{dave.id});
   EXPECT_EQ(later.size(), 1u) << "tried again: the owner's next statement may list them";
+}
+
+// Whatever the count of what fits says, a message over the most is not queued: here the statement alone is.
+TEST_F(JoinBundleTest, AMessageOverTheMostIsRefusedAndSaid) {
+  std::vector<std::function<void()>> later;
+  bob.groups.SetFoldLater([&later](int64_t, std::function<void()> job) { later.push_back(std::move(job)); });
+  Grow(3, 1);
+  Accepts(bob);
+  Carry({&dave, &alice});
+  ASSERT_TRUE(alice.groups.FoldNow(kGroup).value());
+  mail_.clear();
+  const GroupRosterStatement larger = alice.Removed(420);
+  ASSERT_TRUE(larger.Lists(dave.id)) << "it proves the join by itself";
+  bob.Hears(larger);
+  EXPECT_FALSE(bob.groups.AdmitByLink(kGroup, "a link", dave.id, "again")) << "in already: the bundle again";
+  EXPECT_TRUE(Bundles().empty());
+  EXPECT_TRUE(bob.groups.IsMemberUnreachable(kGroup, dave.id));
+  EXPECT_EQ(later.size(), 1u);
 }
 
 // A group message that did not reach them is another matter: the bundle on its way does not clear that.
