@@ -1033,5 +1033,86 @@ TEST_F(RelayRecordsTest, AMessageWithAMarkForItsIdIsRefusedAsItIsRead) {
   EXPECT_FALSE(ParseRelayEnvelope(RelayEnvelopeToJson(envelope)));
 }
 
+// A device asks for its copy of a message of ours: one record, however often it asks, and in later runs too.
+TEST_F(RelayRecordsTest, ADeviceThatAsksForItsCopyGetsItOnce) {
+  WeHave(1);
+  const std::string self = mesh_->OwnAccountCards().DevicePeerId().value();
+  const Peer peer = Someone(2);
+  const Peer other = Someone(1);
+  const auto direct = mesh_->SendUserMessage(ChatWith(peer), "direct");
+  ASSERT_TRUE(direct);
+  Settle(1);
+  const auto group = mesh_->SendGroupMessage(GroupOf({&peer, &other}), "group");
+  ASSERT_TRUE(group);
+  Settle(3);
+  (void)relay_->Take();
+  const auto ask = [&](const Peer& asker, const size_t device, const std::string& message_id,
+                       const std::string& group_id) {
+    mesh_->AnswerCopyAsk({.message_id = message_id,
+                          .group_id = group_id,
+                          .to_device = self,
+                          .from_device = asker.devices[device]->peer_id},
+                         asker.account.account_id);
+  };
+  for (int n = 0; n < 3; ++n) {
+    ask(peer, 0, direct->id, "");
+    ask(peer, 0, group->id, "group:g");
+  }
+  Settle(2);
+  const std::vector<RelayEnvelope> copies = relay_->Take();
+  Reader reader(peer.account, *peer.devices[0], mesh_->OwnAccountCards().Card(util::NowUnixMs()).value());
+  reader.BelongsTo("group:g", identity_.Get()->account_id);
+  reader.Reads(copies);
+  EXPECT_EQ(reader.taken, 2);
+
+  ask(peer, 1, group->id, "group:g"); // the account's other device
+  ask(other, 0, group->id, "group:g");
+  Settle(2);
+  (void)relay_->Take();
+
+  ASSERT_TRUE(AppRuntime::DrainWorkersThenUI());
+  mesh_.reset();
+  StartMessaging();
+  ask(peer, 0, direct->id, "");
+  ask(peer, 1, group->id, "group:g");
+  ask(peer, 1, direct->id, ""); // not asked for before
+  Settle(1);
+  EXPECT_EQ(relay_->Take().front().message_id, direct->id);
+}
+
+// Long messages, in a chat of two and in a group: a day's part is counted in what the copies take on the relay.
+TEST_F(RelayRecordsTest, CopiesAskedForEndWithADaysPartOfBytes) {
+  WeHave(1);
+  const std::string self = mesh_->OwnAccountCards().DevicePeerId().value();
+  const Peer peer = Someone(1);
+  const std::string chat = ChatWith(peer);
+  const std::string group = GroupOf({&peer});
+  std::vector<CopyAsk> asks;
+  for (size_t n = 0; n < 36; ++n) {
+    const auto direct = mesh_->SendUserMessage(chat, std::string(kMaxSentTextBytes, 'a'));
+    const auto in_group = mesh_->SendGroupMessage(group, std::string(kMaxSentTextBytes, 'b'));
+    ASSERT_TRUE(direct && in_group);
+    asks.push_back({.message_id = direct->id, .to_device = self, .from_device = peer.devices[0]->peer_id});
+    asks.push_back({.message_id = in_group->id,
+                    .group_id = "group:g",
+                    .to_device = self,
+                    .from_device = peer.devices[0]->peer_id});
+  }
+  Settle(asks.size());
+  (void)relay_->Take();
+  for (const CopyAsk& ask : asks) {
+    mesh_->AnswerCopyAsk(ask, peer.account.account_id);
+  }
+  ASSERT_TRUE(AppRuntime::DrainWorkersThenUI());
+  const std::vector<RelayEnvelope> copies = relay_->Take();
+  size_t bytes = 0;
+  for (const RelayEnvelope& copy : copies) {
+    bytes += RelayRecordBytes(copy);
+  }
+  EXPECT_LT(copies.size(), asks.size());
+  EXPECT_GE(bytes, kCopyAnswerBytesPerDay);
+  EXPECT_LT(bytes, kCopyAnswerBytesPerDay + kMaxRelayRecordBytes);
+}
+
 } // namespace
 } // namespace pp::messaging
