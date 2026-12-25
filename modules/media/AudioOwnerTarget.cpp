@@ -278,7 +278,8 @@ std::optional<int64_t> SilenceAfterDisturbance(const int64_t silence_since_ms, c
   if (since > 0 && silence_since_ms >= since) {
     return silence_since_ms - since;
   }
-  if (latest_disturbance_ms > silence_since_ms &&
+  // In the same millisecond too: a disturbance then is the silence's cause or its companion, not a later one.
+  if (latest_disturbance_ms > 0 && latest_disturbance_ms >= silence_since_ms &&
       latest_disturbance_ms - silence_since_ms <= MicLevel::kDisturbanceWindowMs) {
     return 0;
   }

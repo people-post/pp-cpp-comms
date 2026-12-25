@@ -78,7 +78,6 @@ bool ToneClient::OnCaptured(const CapturedAudio& audio) {
   } else {
     meter_.Feed(audio.pcm, static_cast<size_t>(audio_io::kPacketSamples), now);
   }
-  fed_ms_ = now;
   if (gap_from_) {
     const int64_t gap = std::chrono::duration_cast<std::chrono::milliseconds>(taken - *gap_from_).count();
     max_gap_ms_ = std::max(max_gap_ms_, gap);
@@ -118,7 +117,7 @@ int ToneClient::MixPlayout(const int slots, const bool has_output, const bool vo
 
 int ToneClient::MicHz() const {
   std::lock_guard lock(mu_);
-  return util::MonotonicNowMs() - fed_ms_ > HearingMeter::kHoldMs ? 0 : meter_.Read().tone_hz;
+  return meter_.Read(util::MonotonicNowMs()).tone_hz;
 }
 
 uint64_t ToneClient::Packets(const CapturedAudio::Kind kind) const {

@@ -502,6 +502,8 @@ TEST(AudioOwnerMicHealthTest, ALaterDisturbanceKeepsTheAttribution) {
   // The notice comes 50 ms after the silence began: attributable.
   EXPECT_EQ(SilenceAfterDisturbance(kRoute, kOpened - 500, kRoute + 50, kOpened), std::optional<int64_t>{9'000});
   EXPECT_EQ(SilenceAfterDisturbance(kRoute, 0, kRoute + 50, 0), std::optional<int64_t>{0});
+  // In the same millisecond, as a clock that moves in steps may tell them: the same.
+  EXPECT_EQ(SilenceAfterDisturbance(kRoute, 0, kRoute, 0), std::optional<int64_t>{0});
   // One past the window after the silence began: not this silence's.
   EXPECT_EQ(SilenceAfterDisturbance(kRoute, 0, kRoute + MicLevel::kDisturbanceWindowMs + 1, 0), std::nullopt);
   // Nothing known at all.

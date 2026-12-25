@@ -56,7 +56,6 @@ void FarEnd::Start() {
   {
     std::lock_guard lock(rx_mu_);
     meter_ = HearingMeter();
-    last_fed_ms_ = 0;
   }
   sender_ = std::thread([this] { SendLoop(); });
 }
@@ -104,19 +103,13 @@ void FarEnd::Receive(const MediaPacket& packet) {
   const int n = opus_decode(decoder_, packet.payload.data(), static_cast<int>(packet.payload.size()), pcm.data(),
                             static_cast<int>(pcm.size()), 0);
   if (n > 0) {
-    last_fed_ms_ = util::MonotonicNowMs();
-    meter_.Feed(pcm.data(), static_cast<size_t>(n), last_fed_ms_);
+    meter_.Feed(pcm.data(), static_cast<size_t>(n), util::MonotonicNowMs());
   }
 }
 
 HearingMeter::Reading FarEnd::Heard() const {
   std::lock_guard lock(rx_mu_);
-  HearingMeter::Reading reading = meter_.Read();
-  // Nothing received for a while reads as not heard (the meter only moves when fed).
-  if (util::MonotonicNowMs() - last_fed_ms_ > HearingMeter::kHoldMs) {
-    reading.tone_hz = 0;
-  }
-  return reading;
+  return meter_.Read(util::MonotonicNowMs());
 }
 
 PhoneCallRig::PhoneCallRig(FaultScript& script, const FaultBackendOptions options) : script_(script) {

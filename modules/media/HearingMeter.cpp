@@ -49,6 +49,15 @@ void HearingMeter::Feed(const int16_t* pcm, const size_t samples, const int64_t 
   }
 }
 
+HearingMeter::Reading HearingMeter::Read(const int64_t now_ms) const {
+  Reading reading = reading_;
+  if (reading.tone_hz != 0 && now_ms - last_fed_ms_ >= kHoldMs) {
+    reading.tone_hz = 0;
+    reading.since_ms = last_seen_ms_ + kHoldMs;
+  }
+  return reading;
+}
+
 void HearingMeter::EndWindow(const int64_t now_ms) {
   const double n = static_cast<double>(kWindow);
   reading_.level = static_cast<float>(std::sqrt(energy_ / n));
