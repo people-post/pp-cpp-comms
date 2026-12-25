@@ -64,6 +64,8 @@ void RelayInboxCoordinator::SetInboxes(std::vector<RelayInbox> inboxes, std::str
       mailboxes_.clear();
       rereads_.clear();
       phase1_taken_.clear();
+      read_.clear();
+      stored_.clear();
     }
   }
   if (save) {
@@ -197,8 +199,9 @@ bool RelayInboxCoordinator::TakePoll(const std::shared_ptr<Inbox>& inbox, const 
   const bool from_start = ApplyReread(*inbox, poll->messages, poll->next_cursor);
   // The cursor moves on before the next poll: a follow-up must not fetch the same batch while it waits for ingest.
   const std::string next_cursor = from_start ? std::string() : poll->next_cursor;
+  std::optional<uint64_t> read;
   if (!next_cursor.empty()) {
-    KeepCursor(*inbox, account_id, next_cursor);
+    read = KeepCursor(*inbox, account_id, next_cursor);
   }
   if (!poll->messages.empty()) {
     log().info << "PollInbox ok relay=" << pp::delivery::RelayKeyForLog(RelayOriginKey(inbox->relay.origin))
@@ -208,16 +211,21 @@ bool RelayInboxCoordinator::TakePoll(const std::shared_ptr<Inbox>& inbox, const 
   if (!ports_.ingest) {
     return true;
   }
-  lifetime_.Post(ports_.ingest, [this, inbox, account_id, next_cursor, batch = std::move(batch)]() {
+  lifetime_.Post(ports_.ingest, [this, inbox, account_id, read, batch = std::move(batch)]() {
     if (ports_.take) {
       ports_.take(batch, account_id);
     }
-    if (next_cursor.empty() || !ports_.ack) {
+    if (!read) {
       return;
     }
+    // The file first, at once: the ack never goes past it, and little is read twice after a stop.
+    const std::optional<std::string> cursor = TakenIn(RelayOriginKey(inbox->relay.origin), *read);
+    if (!cursor || !ports_.ack) {
+      return; // a batch before it is still to be taken in: its turn acks both
+    }
     // Acked on the relay it came from, off the ingest lane (another HTTP round-trip).
-    ports_.ack([inbox, account_id, next_cursor]() {
-      auto ack = inbox->relay.client->AckInbox(account_id, next_cursor);
+    ports_.ack([inbox, account_id, cursor = *cursor]() {
+      auto ack = inbox->relay.client->AckInbox(account_id, cursor);
       if (!ack) {
         logging::getLogger("RelayInboxCoordinator").warning
             << "Relay inbox ack failed relay=" << pp::delivery::RelayKeyForLog(RelayOriginKey(inbox->relay.origin))
@@ -237,6 +245,8 @@ void RelayInboxCoordinator::LoadCursorsLocked(const std::string& account_id) {
   mailboxes_.clear();
   rereads_.clear();
   phase1_taken_.clear();
+  read_.clear();
+  stored_.clear();
   if (profile_data_dir_.empty()) {
     return;
   }
@@ -278,8 +288,46 @@ void RelayInboxCoordinator::LoadCursorsLocked(const std::string& account_id) {
     for (const auto& [relay, cursor] : cursors_) {
       rereads_[relay] = RelayInboxReread{.backfill = false, .floor_ms = floor};
     }
+    KeepLoadedLocked();
     SaveCursorsLocked();
+    return;
   }
+  KeepLoadedLocked();
+}
+
+void RelayInboxCoordinator::KeepLoadedLocked() {
+  for (const auto& [relay, cursor] : cursors_) {
+    stored_[relay] = PlaceLocked(relay);
+  }
+  for (const auto& [relay, mailbox] : mailboxes_) {
+    stored_[relay] = PlaceLocked(relay);
+  }
+  for (const auto& [relay, reread] : rereads_) {
+    stored_[relay] = PlaceLocked(relay);
+  }
+}
+
+RelayInboxCoordinator::Place RelayInboxCoordinator::PlaceLocked(const std::string& relay) const {
+  Place place;
+  if (const auto cursor = cursors_.find(relay); cursor != cursors_.end()) {
+    place.cursor = cursor->second;
+  }
+  if (const auto mailbox = mailboxes_.find(relay); mailbox != mailboxes_.end()) {
+    place.mailbox = mailbox->second;
+  }
+  if (const auto reread = rereads_.find(relay); reread != rereads_.end()) {
+    place.reread = reread->second;
+  }
+  return place;
+}
+
+void RelayInboxCoordinator::KeepPlaceLocked(const std::string& relay) {
+  if (const auto read = read_.find(relay); read != read_.end() && !read->second.empty()) {
+    read->second.back().place = PlaceLocked(relay);
+    return;
+  }
+  stored_[relay] = PlaceLocked(relay);
+  SaveCursorsLocked();
 }
 
 std::optional<int64_t> RelayInboxCoordinator::RereadFloor(const std::optional<int64_t> written_ms) {
@@ -315,14 +363,25 @@ void RelayInboxCoordinator::SaveCursorsLocked() {
   std::erase_if(mailboxes_, not_ours);
   std::erase_if(rereads_, not_ours);
   std::erase_if(phase1_taken_, not_ours);
+  std::erase_if(read_, not_ours);
+  std::erase_if(stored_, not_ours);
   if (profile_data_dir_.empty() || cursors_account_.empty()) {
     return;
   }
   RelayInboxCursors file;
-  file.registrations = mailboxes_;
-  file.rereads = rereads_;
+  file.registrations.emplace();
   // Every relay's cursor by its origin, the preferred one's too (no slot names a "preferred" relay).
-  file.others = cursors_;
+  for (const auto& [relay, place] : stored_) {
+    if (!place.cursor.empty()) {
+      file.others[relay] = place.cursor;
+    }
+    if (!place.mailbox.empty()) {
+      (*file.registrations)[relay] = place.mailbox;
+    }
+    if (place.reread) {
+      file.rereads[relay] = *place.reread;
+    }
+  }
   SaveRelayInboxCursors(profile_data_dir_, cursors_account_, file);
 }
 
@@ -336,7 +395,7 @@ std::string RelayInboxCoordinator::CursorOf(const Inbox& inbox, const std::strin
     const auto reread = rereads_.find(relay);
     if (kept_for.empty() && reread != rereads_.end() && !reread->second.backfill) {
       kept_for = mailbox; // an older app's cursor in phase 1: kept, as that app keeps it; its mailbox noted from now on
-      SaveCursorsLocked();
+      KeepPlaceLocked(relay);
     } else if (kept_for != mailbox) {
       // A fresh registration there (a new mailbox, numbered from the start: a cursor from the old one skips it until
       // its numbers pass it), or a cursor kept while the registration there was not known. Read it from its start.
@@ -357,7 +416,7 @@ std::string RelayInboxCoordinator::CursorOf(const Inbox& inbox, const std::strin
         restart.Add("preferred", inbox.preferred).Emit();
       }
       kept_for = mailbox;
-      SaveCursorsLocked();
+      KeepPlaceLocked(relay);
     }
   }
   const auto it = cursors_.find(relay);
@@ -392,7 +451,7 @@ bool RelayInboxCoordinator::ApplyReread(const Inbox& inbox, std::vector<RelayEnv
     cursors_.erase(relay);
     log().info << "relay inbox " << pp::delivery::RelayKeyForLog(relay)
                << ": read on to its end; now once from its start";
-    SaveCursorsLocked();
+    KeepPlaceLocked(relay);
     return true;
   }
   if (read_through) {
@@ -400,7 +459,7 @@ bool RelayInboxCoordinator::ApplyReread(const Inbox& inbox, std::vector<RelayEnv
     phase1_taken_.erase(relay);
     log().info << "relay inbox " << pp::delivery::RelayKeyForLog(relay)
                << ": the re-read of an older app's file is done";
-    SaveCursorsLocked();
+    KeepPlaceLocked(relay);
     return false;
   }
   const std::optional<int64_t> floor_ms = reread->second.floor_ms;
@@ -422,16 +481,48 @@ bool RelayInboxCoordinator::ApplyReread(const Inbox& inbox, std::vector<RelayEnv
   return false;
 }
 
-void RelayInboxCoordinator::KeepCursor(const Inbox& inbox, const std::string& account_id, const std::string& cursor) {
+std::optional<uint64_t> RelayInboxCoordinator::KeepCursor(const Inbox& inbox, const std::string& account_id,
+                                                          const std::string& cursor) {
   std::lock_guard lock(mutex_);
   const bool current = std::any_of(inboxes_.begin(), inboxes_.end(),
                                    [&inbox](const std::shared_ptr<Inbox>& known) { return known.get() == &inbox; });
   if (!current) {
-    return; // the inboxes changed meanwhile: this one's cursor is no longer ours to keep
+    return std::nullopt; // the inboxes changed meanwhile: this one's cursor is no longer ours to keep
   }
   LoadCursorsLocked(account_id);
-  cursors_[RelayOriginKey(inbox.relay.origin)] = cursor;
+  const std::string relay = RelayOriginKey(inbox.relay.origin);
+  cursors_[relay] = cursor;
+  const Place place = PlaceLocked(relay);
+  read_[relay].push_back({.batch = ++batches_, .place = place, .cursor = cursor, .mailbox = place.mailbox});
+  return batches_;
+}
+
+std::optional<std::string> RelayInboxCoordinator::TakenIn(const std::string& relay, const uint64_t batch) {
+  std::lock_guard lock(mutex_);
+  const auto kept = read_.find(relay);
+  if (kept == read_.end()) {
+    return std::nullopt; // the relay is no longer ours, or another account's inboxes are read
+  }
+  std::deque<Read>& read = kept->second;
+  const auto mine = std::find_if(read.begin(), read.end(), [batch](const Read& entry) { return entry.batch == batch; });
+  if (mine == read.end()) {
+    return std::nullopt;
+  }
+  mine->taken = true;
+  std::optional<Read> last;
+  while (!read.empty() && read.front().taken) {
+    last = std::move(read.front());
+    read.pop_front();
+  }
+  if (!last) {
+    return std::nullopt;
+  }
+  stored_[relay] = last->place;
   SaveCursorsLocked();
+  // A cursor counts in its own mailbox: in a new one it would name what was never read.
+  const auto mailbox = mailboxes_.find(relay);
+  const bool same = (mailbox == mailboxes_.end() ? std::string() : mailbox->second) == last->mailbox;
+  return same ? std::optional<std::string>(last->cursor) : std::nullopt;
 }
 
 } // namespace pp::delivery
