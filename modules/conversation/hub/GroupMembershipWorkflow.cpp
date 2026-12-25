@@ -2197,12 +2197,17 @@ Roe<GroupRosterStatement> GroupMembershipWorkflow::SignRoster(const std::string&
   }
   const int64_t now_ms = util::NowUnixMs();
   std::vector<std::string> rows_off;
+  group_roster_sync::OwnerDraftLeftOut left_out;
   GroupRosterStatement draft =
       group_roster_sync::OwnerDraft(roster_, *metadata, parts.rows, changed, std::move(parts.chain), *account, *key,
-                                    ChangeCards(), now_ms, &rows_off);
+                                    ChangeCards(), now_ms, &rows_off, &left_out);
   if (!rows_off.empty()) {
     log().warning << "owner's rows differ from its view for " << rows_off.size()
                   << " member(s); the view is signed and the rows rebuilt group=" << group_id;
+  }
+  if (left_out.past_bounds > 0 || left_out.links_for_room > 0) {
+    log().warning << "owner's statement leaves out " << left_out.past_bounds << " past the bounds, "
+                  << left_out.links_for_room << " link(s) for room group=" << group_id;
   }
   auto statement = group_roster_statement::SignStatement(identity_, *key, std::move(draft));
   if (!statement) {

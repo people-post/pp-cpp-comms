@@ -55,6 +55,9 @@ Roe<GroupInviteLinkWorkflow::MadeLink> GroupInviteLinkWorkflow::MakeLink(const s
     return !local ? local.error() : device.error();
   }
   const int64_t now_ms = util::NowUnixMs();
+  if (auto freed = FreeExpiredPlaces(group_id, *local, now_ms); !freed) {
+    return freed.error();
+  }
   const GroupJoinLink link =
       group_invite_link::Mint(*local, now_ms + (lifetime_ms > 0 ? lifetime_ms : group_invite_link::kDefaultLifetimeMs));
   auto draft = group_roster_sync::DraftLinkAdd(roster_, group_id, *local, *device, link.link_id,
@@ -87,6 +90,29 @@ Roe<GroupInviteLinkWorkflow::MadeLink> GroupInviteLinkWorkflow::MakeLink(const s
                   .text = group_invite_link::Encode(link),
                   .expires_at = link.expires_at,
                   .max_uses = max_uses};
+}
+
+Roe<void> GroupInviteLinkWorkflow::FreeExpiredPlaces(const std::string& group_id, const std::string& local,
+                                                     const int64_t now_ms) {
+  const auto view = group_roster_sync::CurrentView(roster_, group_id, messaging_.GroupChangeCards(), now_ms);
+  if (!view) {
+    return {};
+  }
+  const group_roster_sync::OwnLinks own = group_roster_sync::OwnLinksIn(roster_, *view, local);
+  size_t taken = own.running + own.revoked_by_others + own.expired.size();
+  if (own.running + own.revoked_by_others >= kMaxLiveLinks) {
+    return {}; // it would not be enough: the draft says why
+  }
+  for (const GroupInviteLink& link : own.expired) {
+    if (taken < kMaxLiveLinks) {
+      break;
+    }
+    if (auto revoked = RevokeLink(group_id, link.link_id); !revoked) {
+      return revoked.error();
+    }
+    --taken;
+  }
+  return {};
 }
 
 Roe<void> GroupInviteLinkWorkflow::RevokeLink(const std::string& group_id, const std::string& link_id) {

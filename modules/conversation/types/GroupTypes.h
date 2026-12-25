@@ -94,6 +94,12 @@ inline constexpr const char kGroupPictureNoRelayError[] = "chat.group.err.pictur
 inline constexpr const char kGroupPictureUnreachableError[] = "chat.group.err.picture_unreachable";
 /** Why making or revoking an invite link is refused here. */
 inline constexpr const char kGroupLinkNotAllowedError[] = "chat.group.err.link_not_allowed";
+/** We have kMaxLiveLinks running in this group: one is revoked first. */
+inline constexpr const char kGroupLinksAtMostError[] = "chat.group.err.links_at_most";
+/** Someone else revoked a link of ours, and the owner's statement still has it: its place is ours again soon. */
+inline constexpr const char kGroupLinkPlaceSoonError[] = "chat.group.err.link_place_soon";
+/** A member's live links in a group, at most. */
+inline constexpr size_t kMaxLiveLinks = 2;
 inline constexpr const char kGroupLinkRevokeNotAllowedError[] = "chat.group.err.link_revoke_not_allowed";
 inline constexpr const char kGroupLinkGoneError[] = "chat.group.err.link_gone";
 
