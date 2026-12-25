@@ -164,7 +164,7 @@ void BackendClientSet::ApplyDirectory(DirectoryConfig directory) {
     return;
   }
   NormalizeDirectoryConfig(directory);
-  std::vector<std::unique_ptr<mesh::IDirectoryClient>> backends;
+  std::vector<std::unique_ptr<core::IDirectoryBackend>> backends;
   std::vector<std::string> providers;
   std::string fingerprint;
   for (const ServiceEndpointConfig& provider : EffectiveDirectoryProviders(directory)) {
@@ -191,13 +191,13 @@ void BackendClientSet::ApplyDirectory(DirectoryConfig directory) {
   directory_fingerprint_ = std::move(fingerprint);
   directory_providers_ = std::move(providers);
   if (backends.size() == 1) {
-    configured_directory_ = std::shared_ptr<mesh::IDirectoryClient>(std::move(backends.front()));
+    configured_directory_ = std::shared_ptr<core::IDirectoryBackend>(std::move(backends.front()));
   } else {
     configured_directory_ = std::make_shared<FailoverDirectoryClient>(std::move(backends));
   }
 }
 
-std::shared_ptr<mesh::IDirectoryClient> BackendClientSet::RelayDirectory(const std::string& origin) {
+std::shared_ptr<core::IDirectoryBackend> BackendClientSet::RelayDirectory(const std::string& origin) {
   for (const auto& [known, client] : relay_directories_) {
     if (known == origin) {
       return client;
@@ -217,7 +217,7 @@ void BackendClientSet::WireDirectory() {
   }
   std::vector<OurRelaysDirectory::Source> sources{
       {.origin = directory_providers_.front(), .client = configured_directory_}};
-  std::vector<std::pair<std::string, std::shared_ptr<mesh::IDirectoryClient>>> relays;
+  std::vector<std::pair<std::string, std::shared_ptr<core::IDirectoryBackend>>> relays;
   std::string fingerprint = directory_fingerprint_ + (directory_worker_ ? "#worker" : "#");
   for (const OurRelay& relay : OurRelays()) {
     const bool named = std::any_of(directory_providers_.begin(), directory_providers_.end(),

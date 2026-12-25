@@ -5,7 +5,7 @@
 #include "common/Utilities.h"
 #include "common/ValueJson.h"
 #include "common/LogText.h"
-#include "core/people/types/DirectoryJson.h"
+#include "core/directory/DirectoryCodecs.h"
 #include "delivery/types/SendRelayOptions.h"
 #include "core/crypto/CryptoUtil.h"
 

@@ -54,6 +54,7 @@ if(NOT PP_HEADLESS)
       pp_media_types
       pp_core_base
       pp_core_error
+      pp_mesh_types # the media channel byte (mesh/types/MediaChannel.h), a word media and calls share with the mesh
       Opus::opus
     PRIVATE_LIBS
       # Only media's device backend and platform files include SDL (pp-specs cpp-source-layout CS022): the modules

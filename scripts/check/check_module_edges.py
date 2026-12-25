@@ -8,7 +8,8 @@ closed empty, projects/records-off-network and projects/calls-through-live), and
 [mesh-types] of scripts/check/network_includes.txt, which only shrinks: an entry its file no longer includes fails, so
 does an include not on it. There is never another list: a new file that needs either goes into a binding module, or the
 design changes first. One header is a shared word, on no list: the media channel byte (mesh/types/MediaChannel.h),
-which media labels its packets with, live carries and calls read (projects/calls-through-live CT005). SDL
+which media labels its packets with, live carries and calls read (projects/calls-through-live CT005). Of core/product/,
+one header: the host's mesh settings (HOST_SETTINGS). SDL
 (<SDL3/…>) is media's alone: only its device backend includes it (pp-specs cpp-source-layout CS022). What a
 module builds on is cmake/PpComms.cmake's PP_CAPABILITY_BELOW_<name> table, read here, so the two cannot drift. The
 links are held by the build itself (a module linking a pp_* target above it fails its configure).
@@ -42,6 +43,9 @@ BINDING = {"net_binding", "peer_rpc", "live"}
 LISTS = {"mesh-types"}
 # A mesh header a module may include by name (CT005): one word with no behaviour, the same in every module that has it.
 SHARED_WORDS = {"mesh/types/MediaChannel.h": {"media", "calls"}}
+# The one header of core/product/ a module may include, by name: the host's mesh settings as values, which the app hands
+# to the modules that run on its mesh (pp-specs programs/dependency-graph DG008, 2.4). The rest of product/ is the apps'.
+HOST_SETTINGS = {"core/product/MeshConfig.h": {"live", "messaging", "calls"}}
 
 
 def network_lists() -> dict[tuple[str, str], str]:
@@ -125,6 +129,8 @@ def main() -> int:
                 continue
             if top == "core":
                 folder = rest.split("/", 1)[0]
+                if own in HOST_SETTINGS.get(header, set()):
+                    continue
                 if not any(folder in CORE[c] for c in allowed if c in CORE):
                     wrong.append(f"{rel}: {own} includes {header} (core/{folder} is not below {own})")
                 continue

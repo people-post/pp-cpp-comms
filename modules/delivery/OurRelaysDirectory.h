@@ -1,7 +1,7 @@
 #pragma once
 
 #include "delivery/RelayHealth.h"
-#include "core/directory/IPeopleDirectory.h"
+#include "core/net/IDirectoryBackend.h"
 #include "core/people/DirectoryAnswers.h"
 #include "common/Module.h"
 #include "mesh/types/IDirectoryClient.h"
@@ -30,11 +30,11 @@ namespace pp::delivery {
  *   none: the first failure.
  * - **Mesh nodes** are the first one's, as before.
  *
- * It is both the people directory its readers take (IPeopleDirectory) and the mesh's client, whose node list it serves.
+ * It is a backend as its sources are: the people directory its readers take, and the mesh's node list.
  *
  * Thread-safe; a search's late answer is dropped.
  */
-class OurRelaysDirectory : public Module, public mesh::IDirectoryClient, public IPeopleDirectory {
+class OurRelaysDirectory : public Module, public core::IDirectoryBackend {
 public:
   /** How long a search waits for the directories after the first, from its start. */
   static constexpr int64_t kAnswerTimeoutMs = 10 * 1000;
@@ -42,7 +42,7 @@ public:
   struct Source {
     /** Its base URL (for the log and the health memory). */
     std::string origin;
-    std::shared_ptr<mesh::IDirectoryClient> client;
+    std::shared_ptr<core::IDirectoryBackend> client;
   };
   /** Runs `task` on another thread (a worker); none: a search asks each directory in turn on the caller's. */
   using RunElsewhere = std::function<void(std::function<void()> task)>;

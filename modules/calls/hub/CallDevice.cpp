@@ -49,7 +49,7 @@ void NoteCapsForIdentity(CallDevice& sessions, const IContactBook& contacts, con
   }
   std::vector<std::string> peer_ids = PeerIdsFromListenMultiaddrs(listen_multiaddrs);
   if (peer_ids.empty() && !identity.empty()) {
-    if (auto found = contacts.FindByIdentity(identity, mesh::ContactIdKind::Account); found && found->has_value()) {
+    if (auto found = contacts.FindByIdentity(identity, core::ContactIdKind::Account); found && found->has_value()) {
       const std::string peer_id = PeerIdFromContact(**found);
       if (!peer_id.empty()) {
         peer_ids.push_back(peer_id);
