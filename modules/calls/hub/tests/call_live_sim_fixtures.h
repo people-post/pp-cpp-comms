@@ -838,7 +838,7 @@ protected:
       while (!swapped->load() && std::chrono::steady_clock::now() < until) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
       }
-      EXPECT_TRUE(swapped->load()) << "the engine sends nothing of its own";
+      EXPECT_TRUE(swapped->load()) << "the engine never sent by the new function";
     }
     MediaEngine::PacketSendFn send = topo_->MediaChannelForTest()->MakeSendFn();
     c_send_ = std::make_unique<SimSender>(sim_, "C", [send](const SimPacket& p) { send(ToMediaPacket(p)); });

@@ -407,8 +407,9 @@ TEST(AndroidPhoneTest, ABusyOwnerLeavesNoGapInTheCapture) {
   EXPECT_TRUE(phone.Settle());
   // A machine that stands still leaves a gap too: measured again after one, at most four times.
   int64_t gap = 0;
+  std::chrono::milliseconds stood_still{};
   for (int i = 0; i < 4; ++i) {
-    const auto from = StandstillWatch::Clock::now();
+    const auto before = StandstillWatch::Get().Total();
     rig.Client().ResetGap();
     {
       const AudioOwner::Lane busy;
@@ -418,11 +419,14 @@ TEST(AndroidPhoneTest, ABusyOwnerLeavesNoGapInTheCapture) {
       std::this_thread::sleep_for(1700ms);
     }
     gap = rig.Client().MaxGapMs();
-    if (gap < 250 || !StandstillWatch::Get().StoodStillSince(from)) {
+    stood_still = StandstillWatch::Get().Total() - before;
+    if (gap < 250 || stood_still == 0ms) {
       break;
     }
   }
-  EXPECT_LT(gap, 250) << "the capture waited for the owner";
+  EXPECT_LT(gap, 250) << (stood_still == 0ms ? "the capture waited for the owner"
+                                             : "not judged: the machine stood still in each try, in the last one for ")
+                      << (stood_still == 0ms ? "" : std::to_string(stood_still.count()) + " ms");
   EXPECT_TRUE(HoldsFor([&] { return rig.BothWork(); })) << Why(rig, script);
 }
 
