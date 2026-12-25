@@ -3,6 +3,7 @@
 // an in-process blind forwarder (subscribed streams only, never back to the sender); call-control
 // is routed by each direct thread's peer. CALLS.md § Topology rules / § Soft-migrate 2→3.
 
+#include "calls/CallSessionQueries.h"
 #include "calls/hub/tests/call_group_bed.h"
 #include "calls/testing/InMemoryCallStores.h"
 #include "calls/testing/call_stack_compose_support.h"
@@ -1358,6 +1359,116 @@ TEST_F(CallGroupStackComposeTest, ADeclinerJoinsTheCallThatGoesOn) {
       },
       20000);
   EXPECT_TRUE(GroupLive(call_id)) << "C never got into the call:" << Describe(call_id);
+}
+
+// The same, and C's roster from before it asked to join reaches everyone late: after the ring that answers C's ask, and
+// again once C is in. What it says of C, declined, is about the first ring.
+TEST_F(CallGroupStackComposeTest, ADeclinersOldRosterDoesNotUndoItsJoining) {
+  group_id_ = "group-1";
+  const std::string call_id = StartGroupCall();
+  ASSERT_FALSE(call_id.empty());
+  sides_[kC].ui->Apply(CallLifecycleEvent::InviteSeen, call_id);
+  sides_[kC].ui->Apply(CallLifecycleEvent::DeclineClicked, call_id);
+  AcceptInvite(kB, call_id);
+  DrainUntil([&]() {
+    PumpWire();
+    return DirectPairLive(kA, kB);
+  });
+  ASSERT_TRUE(DirectPairLive(kA, kB)) << Describe(call_id);
+  const auto old = call_queries::RosterDetail(*sides_[kC].stack->Sessions(), call_id);
+  ASSERT_TRUE(old);
+  const std::string detail = CallControlCodec::EncodeRoster(*old).value();
+  const auto deliver_old = [&]() {
+    for (const size_t to : {kA, kB}) {
+      auto msg = CallControlCodec::BuildSystemMessage("thread-group-call", CallControlType::CallRoster, "Call roster",
+                                                      detail, sides_[kC].local_identity);
+      ASSERT_TRUE(msg);
+      (void)sides_[to].Deliver(*msg, sides_[kC].local_identity);
+    }
+    AppRuntime::RunUIAndOwnerTasks();
+  };
+  const auto c_at = [&](const size_t side) {
+    const auto row = sides_[side].stack->Sessions()->FindParticipant(call_id, sides_[kC].local_identity);
+    return row && row->has_value() ? (*row)->state : CallParticipantState::Invited;
+  };
+
+  hold_ = [&](const size_t, const Envelope& env) {
+    return env.sender == sides_[kC].local_identity && c_at(kA) == CallParticipantState::Ringing;
+  };
+  ASSERT_TRUE(StartCallNow(*sides_[kC].ui, "thread-group-call", false, {}));
+  DrainUntil([&]() {
+    PumpWire();
+    return c_at(kA) == CallParticipantState::Ringing && !held_.empty();
+  });
+  ASSERT_EQ(c_at(kA), CallParticipantState::Ringing) << "A answers C's ask with a ring" << Describe(call_id);
+  deliver_old();
+  EXPECT_EQ(c_at(kA), CallParticipantState::Ringing) << "A still waits for C's answer";
+  hold_ = nullptr;
+  auto held = std::exchange(held_, {});
+  for (auto& [to, env] : held) {
+    (void)sides_[to].Deliver(env.msg, env.sender);
+  }
+  DrainUntil(
+      [&]() {
+        PumpWire();
+        return GroupLive(call_id);
+      },
+      20000);
+  ASSERT_TRUE(GroupLive(call_id)) << "C never got into the call:" << Describe(call_id);
+  deliver_old();
+  EXPECT_EQ(c_at(kA), CallParticipantState::Joined);
+  EXPECT_EQ(c_at(kB), CallParticipantState::Joined);
+  EXPECT_TRUE(GroupLive(call_id)) << Describe(call_id);
+}
+
+// Whoever is in sends its roster back to one whose roster lacks someone. C, who declined, knows as much and sends none:
+// the one thing it could say, of itself, is out of date once it asks to join.
+TEST_F(CallGroupStackComposeTest, OneWhoIsNotInSendsNoRosterBack) {
+  group_id_ = "group-1";
+  const std::string call_id = StartGroupCall();
+  ASSERT_FALSE(call_id.empty());
+  sides_[kC].ui->Apply(CallLifecycleEvent::InviteSeen, call_id);
+  sides_[kC].ui->Apply(CallLifecycleEvent::DeclineClicked, call_id);
+  AcceptInvite(kB, call_id);
+  DrainUntil([&]() {
+    PumpWire();
+    return DirectPairLive(kA, kB);
+  });
+  ASSERT_TRUE(DirectPairLive(kA, kB)) << Describe(call_id);
+  PumpWire();
+
+  // A roster of A's from before B was in, to C and to B's own side for comparison (it lacks A for B).
+  const auto sends_back = [&](const size_t to, const std::string& who_is_known, const std::string& listed) {
+    CallParticipant known;
+    known.call_id = call_id;
+    known.identity = who_is_known;
+    known.state = CallParticipantState::Joined;
+    known.joined_at = 1;
+    EXPECT_TRUE(sides_[to].stack->Sessions()->UpsertParticipant(known));
+    CallRosterDetail roster;
+    roster.call_id = call_id;
+    roster.media_epoch = 1;
+    CallRosterEntry entry;
+    entry.identity = listed;
+    entry.state = CallParticipantState::Joined;
+    entry.joined_at = 1;
+    roster.participants = {entry};
+    bool sent = false;
+    hold_ = [&](const size_t, const Envelope& env) {
+      sent = sent ||
+             (env.sender == sides_[to].local_identity && env.msg.payload_json.find("call_roster") != std::string::npos);
+      return false;
+    };
+    auto msg = CallControlCodec::BuildSystemMessage("thread-group-call", CallControlType::CallRoster, "Call roster",
+                                                    CallControlCodec::EncodeRoster(roster).value(), listed);
+    EXPECT_TRUE(msg && sides_[to].Deliver(*msg, listed));
+    AppRuntime::RunUIAndOwnerTasks();
+    PumpWire();
+    hold_ = nullptr;
+    return sent;
+  };
+  EXPECT_FALSE(sends_back(kC, sides_[kB].local_identity, sides_[kA].local_identity)) << "C is not in";
+  EXPECT_TRUE(sends_back(kB, sides_[kD].local_identity, sides_[kA].local_identity)) << "B is";
 }
 
 // V053: once the last one leaves, the end reaches who declined too: nothing is left to join.

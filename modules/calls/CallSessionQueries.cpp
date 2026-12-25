@@ -459,18 +459,18 @@ Roe<CallRosterApplied> ApplyCallRosterToStore(const ICallSessionStore& sessions,
         entry.state == CallParticipantState::Missed) {
       auto existing = sessions.FindParticipant(roster.call_id, entry.identity);
       const bool joined_here = existing && existing->has_value() && (*existing)->state == CallParticipantState::Joined;
-      const bool own_word = entry.identity == sender_identity && entry.state != CallParticipantState::Missed;
-      // ... but the coordinator's Left of someone this device rang back in since is about the stay before.
-      const bool coordinator_left =
-          coordinators && entry.state == CallParticipantState::Left &&
-          (joined_here || !RungByUs(sessions, roster.call_id, entry.identity, local_identity));
+      const bool own_word = entry.identity == sender_identity;
+      // Someone this device rang back in since: what a roster says of them is about before that ring.
+      const bool rung_since = !joined_here && RungByUs(sessions, roster.call_id, entry.identity, local_identity);
+      const bool coordinator_left = coordinators && !rung_since;
       const bool older_join =
           joined_here && entry.joined_at && (*existing)->joined_at && *entry.joined_at < *(*existing)->joined_at;
       // MC003 1: a Left is its own word or the coordinator's, whatever this device holds of them (taken while they
-      // still ring here, it would refuse their own accept that follows); Declined and Missed, the ring's outcomes the
-      // others relay, only of a row that is not Joined.
+      // still ring here, it would refuse their own accept that follows). Declined and Missed, a ring's outcomes the
+      // others relay, are not of one who is in (they leave, they do not decline) nor of our ring that still waits: its
+      // answer comes to us, and their own roster may be older than their asking to join.
       const bool may =
-          entry.state == CallParticipantState::Left ? own_word || coordinator_left : !joined_here || own_word;
+          entry.state == CallParticipantState::Left ? own_word || coordinator_left : !joined_here && !rung_since;
       if (!may || older_join) {
         applied.demotions_refused.push_back(entry.identity);
         continue;
