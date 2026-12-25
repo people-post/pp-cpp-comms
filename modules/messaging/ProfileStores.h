@@ -7,6 +7,7 @@
 #include "delivery/types/IRelayGrantStore.h"
 #include "conversation/types/IGroupAssetStore.h"
 #include "conversation/types/IGroupInviteLinkStore.h"
+#include "conversation/types/IGroupMissedStore.h"
 #include "conversation/types/IGroupRosterStore.h"
 #include "messaging/types/IThreadLocalPrefsStore.h"
 #include "messaging/types/IThreadMentionsStore.h"
@@ -38,6 +39,8 @@ struct ProfileStores {
   std::unique_ptr<IGroupInviteLinkStore> invite_links;
   /** The groups' pictures and what our account holds for them; none: groups show initials, and none can be set. */
   std::unique_ptr<IGroupAssetStore> group_assets;
+  /** Our group messages a member did not get; none: known until the app stops. */
+  std::unique_ptr<IGroupMissedStore> group_missed;
   std::unique_ptr<IThreadLocalPrefsStore> thread_prefs;
   std::unique_ptr<IThreadMentionsStore> thread_mentions;
   /** Peers' cards (people's rows; PeerCards is the logic over them). */

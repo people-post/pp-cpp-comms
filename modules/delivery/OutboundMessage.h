@@ -109,6 +109,8 @@ struct EnvelopeSender {
   std::string device;
   /** Our account card (JSON), carried with every key_init so the peer can verify and answer every device. */
   std::optional<Object> card;
+  /** The recipient's mailbox has the card already, in a record before this one: it does not ride again. */
+  bool card_shown = false;
 };
 
 /** The account copy of a numbered message (every device of the account reads it). */
@@ -179,6 +181,11 @@ bool OutboxSendStillWanted(bool control_lane, int64_t age_ms, bool thread_paused
  */
 bool OutboxRetryAgain(int attempts, const Error& failure);
 
+/**
+ * The relay refused the record itself (malformed, too large): it takes these bytes at no time. Not so for a recipient it
+ * does not know, one that charges, or an app it finds too old: those may change.
+ */
+bool RelayRefusedForGood(const Error& failure);
 /** The relay answered a send `recipient_not_registered`: the recipient is not on this relay. Final. */
 bool RelayRecipientNotRegistered(const Error& failure);
 /** The relay answered a send `payment_required`: the recipient charges strangers. Final until paid. */

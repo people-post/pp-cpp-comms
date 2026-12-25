@@ -173,6 +173,35 @@ TEST_F(HubProfileLifetimeTest, ARosterChangeAfterShutdownNoLongerReachesTheHub) 
   hub_->SetLifecycleListener(nullptr);
 }
 
+// What a group's members missed (LateCopies) on the profile's store: a member who goes takes theirs along, and a card
+// the profile keeps, whoever brought it, lets what waits for its account go — here, of a group that is no more.
+TEST_F(HubProfileLifetimeTest, TheRosterAndTheKeptCardsReachWhatTheGroupsMembersMissed) {
+  AppRuntime::Initialize(AppRuntimeConfig{});
+  ASSERT_TRUE(Open());
+  const test::TestAccount bo = test::TestAccount::Make();
+  const test::TestAccount cy = test::TestAccount::Make();
+  for (const auto* account : {&bo, &cy}) {
+    ASSERT_TRUE(profile_->rosters->UpsertMember("g1", {.member_identity = account->account_id}));
+    ThreadMessage message;
+    message.id = "m1";
+    message.timestamp = util::NowUnixMs();
+    hub_->MeshMessaging().Late()->Missed("g1", account->account_id, message);
+  }
+  ASSERT_EQ(profile_->group_missed->ListMembers()->size(), 2u);
+  ASSERT_TRUE(profile_->rosters->RemoveMember("g1", bo.account_id));
+  ASSERT_TRUE(AppRuntime::DrainWorkersThenUI());
+  EXPECT_EQ(*profile_->group_missed->ListMembers(), (std::vector<std::string>{cy.account_id}));
+
+  ASSERT_TRUE(profile_->peer_cards->AddKeyCard(cy.Card(), "directory"));
+  ASSERT_TRUE(AppRuntime::DrainWorkersThenUI());
+  EXPECT_TRUE(profile_->group_missed->ListMembers()->empty());
+
+  hub_->Shutdown();
+  ASSERT_TRUE(profile_->peer_cards->AddKeyCard(bo.Card(), "directory")); // it reaches no messaging that is gone
+  Close();
+  AppRuntime::Shutdown();
+}
+
 TEST_F(HubProfileLifetimeTest, TheMessagingKnowsWhomWeHaveATieWith) {
   ASSERT_TRUE(Open());
   const test::TestAccount bo = test::TestAccount::Make();
@@ -625,6 +654,7 @@ Roe<ProfileStores> OpenNotedStores(const std::string&, const std::string&) {
   stores.control_lane_seen = std::make_unique<Noted<InMemoryControlLaneSeenStore>>("control_lane_seen");
   stores.relay_grants = std::make_unique<Noted<InMemoryRelayGrantStore>>("relay_grants");
   stores.invite_links = std::make_unique<Noted<InMemoryGroupInviteLinkStore>>("invite_links");
+  stores.group_missed = std::make_unique<Noted<GroupMissedMemory>>("group_missed");
   stores.thread_prefs = std::make_unique<Noted<InMemoryThreadLocalPrefsStore>>("thread_prefs");
   stores.thread_mentions = std::make_unique<Noted<InMemoryThreadMentionsStore>>("thread_mentions");
   stores.peer_cards = std::make_unique<Noted<InMemoryPeerCardStore>>("peer_card_rows");
@@ -642,12 +672,12 @@ TEST(ProfileDataTest, ClosesInTheOrderTheHubLetGoOfItsStores) {
                                   dir.string(), "");
   ASSERT_TRUE(opened);
   (*opened)->Close();
-  EXPECT_EQ(closed,
-            (std::vector<std::string>{"relay_grants", "rosters", "invite_links", "thread_prefs", "thread_mentions",
-                                      "peer_card_rows", "content", "peer_sessions", "control_lane_seen", "threads"}));
+  EXPECT_EQ(closed, (std::vector<std::string>{"relay_grants", "rosters", "invite_links", "group_missed", "thread_prefs",
+                                              "thread_mentions", "peer_card_rows", "content", "peer_sessions",
+                                              "control_lane_seen", "threads"}));
   (*opened)->Close(); // idempotent
   opened->reset();
-  EXPECT_EQ(closed.size(), 10u);
+  EXPECT_EQ(closed.size(), 11u);
   g_closed = nullptr;
   std::error_code ec;
   std::filesystem::remove_all(dir, ec);
