@@ -6,8 +6,6 @@
 #include <map>
 #include <string>
 
-#include "messaging/types/Names.h"
-
 namespace pp::messaging {
 
 /** An account is sent our card on its word (a card ask, a lane message it could not read) again no sooner than this. */
@@ -29,6 +27,8 @@ class CardShowGate {
 public:
   /** True when `account` is to be sent our card, issued at `card_at`, now (and it is counted). */
   bool Allow(const std::string& account, bool tied, int64_t card_at, int64_t mono_ms);
+  /** Whether `account` was sent that card within the gap: a first look that counts nothing. */
+  bool ShownTo(const std::string& account, int64_t card_at, int64_t mono_ms) const;
   size_t Size() const { return shown_.size(); }
 
 private:

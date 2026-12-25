@@ -18,7 +18,11 @@ constexpr int64_t kCard = 1'800'000'000'000;
 TEST(CardShowGateTest, OnceForAnAccountInTheGapAndAtOnceWithANewerCard) {
   for (const bool tied : {true, false}) {
     CardShowGate gate;
+    EXPECT_FALSE(gate.ShownTo("bob", kCard, kStart));
     EXPECT_TRUE(gate.Allow("bob", tied, kCard, kStart));
+    EXPECT_TRUE(gate.ShownTo("bob", kCard, kStart + kCardShowGapMs - 1));
+    EXPECT_FALSE(gate.ShownTo("bob", kCard, kStart + kCardShowGapMs));
+    EXPECT_FALSE(gate.ShownTo("bob", kCard + 1, kStart));
     EXPECT_FALSE(gate.Allow("bob", tied, kCard, kStart));
     EXPECT_FALSE(gate.Allow("bob", tied, kCard, kStart + kCardShowGapMs - 1));
     EXPECT_TRUE(gate.Allow("bob", tied, kCard + 1, kStart + kCardShowGapMs - 1)) << "a newer one";

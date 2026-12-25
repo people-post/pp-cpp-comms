@@ -446,6 +446,16 @@ void MeshDeliveryOrchestrator::ShowCardTo(const std::string& account) {
   if (account.empty() || own_cards_.SignedOut()) {
     return;
   }
+  const auto card = own_cards_.Card(util::NowUnixMs());
+  if (!card) {
+    return;
+  }
+  {
+    std::lock_guard lock(card_asks_mutex_);
+    if (card_show_gate_.ShownTo(account, card->issued_at, util::MonotonicNowMs())) {
+      return; // each message it sends that we cannot read comes here
+    }
+  }
   AppRuntime::PostWorkerNormal([this, account]() {
     if (!MaySendCardTo(account)) {
       return;
