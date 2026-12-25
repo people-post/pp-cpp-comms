@@ -3850,7 +3850,7 @@ ContactShareResult ConversationsHub::ShareContactStaged(const std::string& threa
   return result;
 }
 
-mesh::IDirectoryClient& ConversationsHub::Directory() {
+core::IDirectoryBackend& ConversationsHub::Directory() {
   return relays_.Directory();
 }
 

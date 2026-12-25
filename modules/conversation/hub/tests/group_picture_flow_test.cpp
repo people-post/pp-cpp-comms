@@ -1,6 +1,7 @@
 // A group's picture from one member's device to another's: the real membership workflow, inbound step and picture
 // bytes on each device, a relay in memory between them, and the messages carried by the test.
 #include "conversation/hub/GroupAssets.h"
+#include "conversation/hub/GroupInviteLinkWorkflow.h"
 #include "conversation/hub/GroupMembershipWorkflow.h"
 #include "conversation/hub/MembershipFollowUp.h"
 
@@ -176,6 +177,14 @@ public:
     const std::string key = identity_.Get().value().account_signing_public_key_b64;
     return group_roster_statement::SignStatement(identity_, key, std::move(next)).value();
   }
+  /** The same with these links. */
+  GroupRosterStatement Lists(std::vector<GroupInviteLink> with) {
+    GroupRosterStatement next = group_roster_sync::Held(Metadata()).value();
+    next.roster_epoch += 1;
+    next.links = std::move(with);
+    const std::string key = identity_.Get().value().account_signing_public_key_b64;
+    return group_roster_statement::SignStatement(identity_, key, std::move(next)).value();
+  }
   void Hears(const GroupRosterStatement& statement) {
     ASSERT_TRUE(group_roster_sync::KeepAndCatchUp(roster, statement, {}, util::NowUnixMs()));
   }
@@ -234,6 +243,8 @@ private:
 
 public:
   GroupMembershipWorkflow groups{threads, contacts_, identity_, roster, gate_, post_, keys_};
+  InMemoryGroupInviteLinkStore own_links;
+  GroupInviteLinkWorkflow links{roster, &own_links, groups, post_, identity_};
   std::unique_ptr<GroupAssets> pictures;
 };
 
@@ -429,6 +440,67 @@ TEST_F(OwnerBehindTest, WithoutACheckTheOwnersLaterStatementsPutItRight) {
   EXPECT_GT(State(alice).statement_epoch, newest);
   EXPECT_EQ(State(alice), State(bob));
   EXPECT_EQ(State(alice), State(carol));
+}
+
+TEST_F(GroupPictureFlowTest, AMemberHasTwoLinksAndMakesRoomByRevokingOne) {
+  const auto live = [&](Party& p) { return p.links.LiveLinks(kGroup).size(); };
+  const auto fold = [&] {
+    ASSERT_TRUE(alice.groups.FoldNow(kGroup));
+    Carry();
+  };
+  const auto first = bob.links.MakeLink(kGroup);
+  ASSERT_TRUE(first) << first.error().message;
+  ASSERT_TRUE(bob.links.MakeLink(kGroup));
+  Carry();
+  const auto third = bob.links.MakeLink(kGroup);
+  ASSERT_FALSE(third);
+  EXPECT_EQ(third.error().message, kGroupLinksAtMostError);
+  EXPECT_TRUE(mail_.empty()) << "nothing was signed";
+  EXPECT_TRUE(carol.links.MakeLink(kGroup)) << "each member has their own";
+  Carry();
+
+  ASSERT_TRUE(bob.links.RevokeLink(kGroup, first->link_id));
+  const auto again = bob.links.MakeLink(kGroup);
+  ASSERT_TRUE(again) << "at once after his own revoke";
+  Carry();
+  fold();
+  for (Party* p : {&alice, &bob, &carol}) {
+    EXPECT_EQ(live(*p), 3u);
+  }
+
+  ASSERT_TRUE(alice.links.RevokeLink(kGroup, again->link_id));
+  Carry();
+  EXPECT_EQ(bob.links.MakeLink(kGroup).error().message, kGroupLinkPlaceSoonError);
+  fold();
+  EXPECT_TRUE(bob.links.MakeLink(kGroup)) << "the owner's statement no longer lists it";
+}
+
+TEST_F(GroupPictureFlowTest, ExpiredLinksOfOursAreRevokedWhenANewOneNeedsTheirPlace) {
+  const int64_t now = util::NowUnixMs();
+  const auto stated = [&](const std::string& id, const int64_t ago) {
+    return GroupInviteLink{.link_id = id, .secret_hash = "hash", .maker = bob.id, .expires_at = now - ago};
+  };
+  const GroupRosterStatement with = alice.Lists({stated("newer", 1000), stated("older", 2000)});
+  for (Party* p : {&alice, &bob, &carol}) {
+    p->Hears(with);
+    EXPECT_TRUE(p->links.LiveLinks(kGroup).empty());
+  }
+  const auto made = bob.links.MakeLink(kGroup);
+  ASSERT_TRUE(made) << made.error().message;
+  EXPECT_EQ(mail_.size(), 4u) << "one revoke and the link, to Alice and Carol";
+  std::vector<std::string> revoked;
+  for (const GroupChange& change : group_roster_sync::HeldChanges(bob.roster, kGroup)) {
+    if (change.kind == GroupChangeKind::LinkRevoke) {
+      revoked.push_back(change.link_id);
+    }
+  }
+  EXPECT_EQ(revoked, std::vector<std::string>{"older"}) << "the first to expire, and no more than it takes";
+  Carry();
+  for (Party* p : {&alice, &bob, &carol}) {
+    const auto rows = p->links.LiveLinks(kGroup);
+    ASSERT_EQ(rows.size(), 1u);
+    EXPECT_EQ(rows.front().link_id, made->link_id);
+  }
 }
 
 /** The owner's folds as they are scheduled, and the statements they send. */

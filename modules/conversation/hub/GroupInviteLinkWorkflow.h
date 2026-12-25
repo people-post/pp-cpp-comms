@@ -80,6 +80,8 @@ public:
   std::optional<GroupJoinState> JoinState(const std::string& request_id) const;
 
 private:
+  /** Revokes our own expired links, as many as a new one needs places. */
+  Roe<void> FreeExpiredPlaces(const std::string& group_id, const std::string& local, int64_t now_ms);
   struct Answering {
     std::string joiner;
     std::string group_id;

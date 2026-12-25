@@ -94,6 +94,8 @@ enum class GroupChangeReason : uint8_t {
   GroupFull,
   /** A `link_add` for a link id already in the roster. */
   DuplicateLink,
+  /** Its maker has kMaxLiveLinks others that count. */
+  TooManyLinks,
   // Undone / superseded.
   NamedByLeave,
   NamedByRemove,
@@ -135,6 +137,8 @@ enum class GroupLinkEnd : uint8_t {
   /** Its maker left or was removed: its links die with its membership, whatever their expiry. */
   MakerOut,
   Expired,
+  /** Its maker had kMaxLiveLinks others: it never let anyone in here. */
+  TooMany,
 };
 
 /** A link the statement or a held `link_add` put in the roster that no longer works, and why. */

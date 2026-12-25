@@ -60,14 +60,14 @@ protected:
     return ids;
   }
   /** The owner's next statement. */
-  GroupRosterStatement Next() {
+  GroupRosterStatement Next(grs::OwnerDraftLeftOut* left_out = nullptr) {
     std::vector<GroupRosterStatementMember> rows;
     const auto members = roster.ListMembers(kGroupId).value();
     for (const GroupRosterMember& m : members) {
       rows.push_back({m.member_identity, m.role, m.joined_at, m.added_by});
     }
     return grs::OwnerDraft(roster, **roster.LoadMetadata(kGroupId), rows, {}, {}, alice.Id(), alice.Key(),
-                           book.Lookup(), kNowMs);
+                           book.Lookup(), kNowMs, nullptr, left_out);
   }
   /** As a device signs it, whatever its shape (Sign refuses one out of bounds). */
   static GroupChange SignedAnyway(const Person& who, GroupChange c) {
@@ -122,7 +122,8 @@ TEST_F(GroupChangeBoundsTest, TheOwnersNextStatementKeepsToTheBounds) {
   before.links = {link("good", "hash"), link(std::string(1000, 'x'), "hash"), link("bad", std::string(1000, 'x'))};
   Hears(before);
   ASSERT_EQ(Members().size(), 4u) << "a statement is taken as it is";
-  const GroupRosterStatement next = Next();
+  grs::OwnerDraftLeftOut left_out;
+  const GroupRosterStatement next = Next(&left_out);
   EXPECT_EQ(next.roster_epoch, before.roster_epoch + 1) << "it says something new";
   EXPECT_FALSE(next.Lists(no_account));
   EXPECT_EQ(next.members.size(), 3u);
@@ -130,8 +131,12 @@ TEST_F(GroupChangeBoundsTest, TheOwnersNextStatementKeepsToTheBounds) {
   EXPECT_EQ(next.removed.front().identity, "account:mallory") << "a removal of who can be an account stands";
   ASSERT_EQ(next.links.size(), 1u);
   EXPECT_EQ(next.links.front().link_id, "good");
+  EXPECT_EQ(left_out.past_bounds, 4u) << "a member, a removed account, two links";
+  EXPECT_EQ(left_out.links_for_room, 0u);
   Hears(next);
   EXPECT_EQ(Members().size(), 3u);
+  Next(&left_out);
+  EXPECT_EQ(left_out.past_bounds, 0u) << "said once: the next has nothing to leave out";
 }
 
 } // namespace

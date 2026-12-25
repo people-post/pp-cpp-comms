@@ -16,7 +16,7 @@
 #include "mesh/types/AddressDisclosure.h"
 
 #include "common/runtime/AppRuntime.h"
-#include "core/types/MeshConfig.h"
+#include "core/product/MeshConfig.h"
 #include "core/types/NetworkChange.h"
 
 #include <map>
