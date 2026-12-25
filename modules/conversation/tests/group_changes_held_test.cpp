@@ -362,6 +362,83 @@ TEST_F(GroupChangesHeldTest, TheLastPlacesAreForWhatTakesPeopleOut) {
       << "he is out";
 }
 
+TEST_F(GroupChangesHeldTest, OnlyWhatReallyTakesSomeoneOutHasThosePlaces) {
+  Device device(hikers);
+  device.Hears(hikers.Statement(1));
+  const Person& erin = hikers.erin;
+  const auto takes_out = [&](const GroupChange& c, const bool from_signer = false) {
+    return grs::TakesAMemberOut(device.roster, c, from_signer, hikers.book.Lookup(), kNowMs);
+  };
+  EXPECT_TRUE(takes_out(erin.Leave()));
+  EXPECT_TRUE(takes_out(bob.Remove(erin.Id())));
+  EXPECT_TRUE(takes_out(alice.Remove(bob.Id())));
+  EXPECT_FALSE(takes_out(bob.Remove(alice.Id()))) << "nobody removes the owner";
+  EXPECT_FALSE(takes_out(alice.Leave())) << "who does not leave either";
+  EXPECT_FALSE(takes_out(carol.Remove(erin.Id())));
+  EXPECT_FALSE(takes_out(erin.Rename("Out", 2)));
+
+  // An add held of them that it does not name would keep them in.
+  const GroupChange add = carol.Add(frank.Id());
+  device.Hears(add);
+  EXPECT_FALSE(takes_out(frank.Leave()));
+  EXPECT_TRUE(takes_out(frank.Leave({grc::Id(add)})));
+  EXPECT_FALSE(takes_out(bob.Remove(frank.Id())));
+  EXPECT_TRUE(takes_out(bob.Remove(frank.Id(), {grc::Id(add)})));
+
+  // From a device that is off its signer's card it does not count; with no card here, only a leave of their own waits.
+  hikers.book.Hold(erin.Card({"1", "2"}, 1000));
+  const GroupChange off_card = erin.Leave({}, {}, "2");
+  EXPECT_TRUE(takes_out(off_card));
+  GroupChange with_old_card = off_card; // proved by the card it brings, off the newer one here
+  with_old_card.signer_card = erin.Card({"1", "2"}, 1000);
+  hikers.book.Hold(erin.Card({"1"}, 2000));
+  EXPECT_FALSE(takes_out(with_old_card, true));
+  hikers.book.cards.erase(bob.Id());
+  hikers.book.cards.erase(erin.Id());
+  EXPECT_FALSE(takes_out(erin.Leave()));
+  EXPECT_TRUE(takes_out(erin.Leave(), true));
+  EXPECT_FALSE(takes_out(bob.Remove(erin.Id()), true));
+}
+
+TEST_F(GroupChangesHeldTest, OnesWhoWereRemovedAreAmongTheOthers) {
+  Device device(hikers);
+  GroupRosterStatement start = hikers.Statement(1);
+  start.removed = {{.identity = frank.Id(), .removal = std::string(64, 'a'), .removed_by = bob.Id()}};
+  device.Hears(test::SignedStatement(alice, start));
+  size_t taken = 0;
+  for (int n = 0; n < 100; ++n) {
+    taken += Hold(device, frank.Rename(std::to_string(n), 2)) == grs::ChangeHeld::Proved ? 1 : 0;
+  }
+  EXPECT_EQ(taken, grs::kPlacesOfOthers);
+  EXPECT_EQ(Hold(device, carol.Rename("Carol's", 2)), grs::ChangeHeld::Proved);
+}
+
+TEST_F(GroupChangesHeldTest, AReplyOfAFullGroupIsHeldWhole) {
+  Device whole(hikers);
+  Device empty(hikers);
+  for (Device* d : {&whole, &empty}) {
+    d->Hears(hikers.Statement(1));
+  }
+  constexpr size_t kRest = grs::kMaxHeldChanges - grs::kPlacesToGetOut;
+  std::vector<GroupChange> all;
+  for (size_t n = 0; n < kRest; ++n) {
+    all.push_back(RenameAt(bob, 5, std::to_string(n), 2));
+  }
+  const std::vector<GroupChange> closes = {hikers.erin.Leave(), dave.Leave(), bob.Remove(carol.Id())};
+  for (const GroupChange& c : all) {
+    ASSERT_EQ(Hold(whole, c), grs::ChangeHeld::Proved);
+  }
+  for (const GroupChange& c : closes) {
+    ASSERT_EQ(Hold(whole, c), grs::ChangeHeld::Proved);
+  }
+  all.insert(all.begin(), closes.begin(), closes.end()); // whichever way it lists them
+  ASSERT_TRUE(grs::HoldCarried(empty.roster, all, hikers.book.Lookup(), kNowMs));
+  whole.Recompute();
+  empty.Recompute();
+  EXPECT_EQ(empty.HeldCount(), kRest + closes.size());
+  EXPECT_EQ(empty.State(), whole.State());
+}
+
 TEST_F(GroupChangesHeldTest, WhoeverIsBroughtInThereIsAlwaysAPlaceToTakeSomeoneOut) {
   // Carol brings in as many of her own as she can, they leave, and she brings in more, until nothing more is taken.
   Device device(hikers);
