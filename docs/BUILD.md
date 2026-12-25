@@ -126,6 +126,11 @@ against its plan: each planned job passed, each unplanned one was skipped; a pla
 `sanitizers` job runs the same ctest on Linux under ASan, UBSan and LSan ([Sanitizer builds](#sanitizer-builds)).
 Pushes to main save the compiler caches every later run restores.
 
+A pull request's test steps leave out the tests of the modules that nothing it changes can reach, by the table in
+`cmake/PpComms.cmake` (`scripts/check/tests_left_out.py`); every job still builds everything. A change outside
+`modules/` (a pin, the build, a script) leaves out nothing, nor does the label `ci-full`, a push to main, a tag or a
+manual run.
+
 ## Sanitizer builds
 
 `-DPP_SANITIZE=address,undefined` (any `-fsanitize=` list; GCC or Clang) instruments this repo's own build and every
@@ -171,7 +176,8 @@ CI's lint job runs, and each can run locally:
 
 | Script | Holds |
 |--------|-------|
-| `scripts/check/check_module_edges.py` | each module includes only itself, the modules and core capabilities below it, and the pinned libraries |
+| `scripts/check/check_module_edges.py` | each module includes only itself, the modules and core capabilities below it, and the pinned libraries; the records include nothing of the realtime half |
+| `scripts/check/tests_left_out.py --self-test` | the rule for the tests a pull request leaves out: none that what it changes can reach |
 | `scripts/check/check_text_keys.py` | each module declares the catalog keys it passes to `Localized()` |
 | `scripts/check/check_platform_ifdefs.sh` | OS `#ifdef`s only in the platform backends (`*_Win32.*`, `*_Darwin.*`, …) |
 | `scripts/check/check_owner_runners.sh` | only a hub's runner posts, schedules or waits |
